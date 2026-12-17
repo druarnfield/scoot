@@ -1,0 +1,6 @@
+*
+!go.mod
+!go.sum
+!*.go
+!installer/
+!extensions.sha256
