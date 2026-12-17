@@ -6,6 +6,14 @@ Scoot loads data from source systems into tables on a SQL Server target. This gl
 
 ### Loading
 
+**Project**:
+The directory of files that declares a set of sources and pipelines loading one SQL Server instance.
+_Avoid_: Repo, workspace
+
+**Source**:
+A named connection to a system that pipelines read from. The table or view a pipeline reads in it is a source object.
+_Avoid_: Connection, source system; "source" for the table read
+
 **Pipeline**:
 The declaration of one load: one source query into one target table, under one strategy.
 _Avoid_: Job, task, model
