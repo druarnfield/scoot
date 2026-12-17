@@ -40,6 +40,20 @@ _Avoid_: Partition, slice, chunk
 The strategy under which every group present in the extract replaces that group's rows in the target. Groups absent from the extract are left alone.
 _Avoid_: Partition overwrite, delete-insert, replace-every-group as a description of full
 
+### Target tables
+
+**Target definition**:
+The columns of a target, each with its name, type and nullability, together with the target's clustered index if it has one.
+_Avoid_: Schema (a schema is the SQL Server namespace a target sits in), DDL, table shape
+
+**Column override**:
+A pipeline's declaration of the type or nullability of one target column, replacing what scoot would derive from the source.
+_Avoid_: Column mapping, cast, column config
+
+**Definition change**:
+A difference between the target definition a pipeline now derives and the definition its managed target has.
+_Avoid_: Schema drift, migration
+
 ### Running
 
 **Run**:
