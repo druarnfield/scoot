@@ -15,7 +15,7 @@ The SQL Server table a pipeline loads into.
 _Avoid_: Destination, sink
 
 **Extract**:
-The set of rows one run of a pipeline reads from its source.
+The set of rows one pipeline run reads from its source.
 _Avoid_: Batch, payload
 
 **Strategy**:
@@ -42,8 +42,24 @@ _Avoid_: Partition overwrite, delete-insert, replace-every-group as a descriptio
 
 ### Running
 
+**Run**:
+One invocation of scoot that executes a selection of pipelines.
+_Avoid_: Job, execution, batch
+
+**Pipeline run**:
+The execution of one pipeline within a run.
+_Avoid_: Task, step
+
+**Tag**:
+A label a pipeline declares so that selectors can pick it.
+_Avoid_: Group (a group is a set of rows), label, category
+
+**Selector**:
+An expression that picks pipelines by name or by tag.
+_Avoid_: Filter, pattern
+
 **Full refresh**:
-A run that discards a target's rows and rebuilds them from the current extract, whatever the pipeline's strategy.
+A run in which each pipeline run discards its target's rows and rebuilds them from the current extract, whatever the pipeline's strategy.
 _Avoid_: Rebuild, reset, backfill
 
 **Protected pipeline**:
