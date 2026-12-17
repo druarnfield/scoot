@@ -1,0 +1,72 @@
+    0.2s  
+    0.2s  === 3. session-owned applock in autocommit, mssql_reset_connection = true
+    0.2s  [A] SET mssql_reset_connection = true
+            -> (no rows) (1ms)
+    0.2s  [A] SELECT mssql_exec('ms', 'DECLARE @r int; EXEC @r = sp_getapplock @Resource = N''scoot_spike:p1'', @LockMode = ''Exclusive'', @LockOwner = ''Session'', @LockTimeout = 0; IF @r < 0 BEGIN DECLARE @m nvarchar(200) = CONCAT(N''scoot applock not granted, rc='', @r); THROW 50001, @m, 1; END') AS n
+            -> {n=1} (8ms)
+    0.2s  -- observer looks first with sys.dm_tran_locks:
+    0.2s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(request_session_id AS int) AS spid, CAST(request_mode AS varchar(10)) AS mode, CAST(request_owner_type AS varchar(30)) AS owner, CAST(request_status AS varchar(10)) AS status, CAST(resource_description AS varchar(100)) AS res FROM sys.dm_tran_locks WHERE r …
+            -> (no rows) (26ms)
+    0.2s  -- A's next autocommit statements (spid shows which pooled session each got):
+    0.2s  [A] SELECT * FROM mssql_scan('ms', 'SELECT CAST(@@SPID AS int) AS spid, APPLOCK_MODE(''public'', N''scoot_spike:p1'', ''Session'') AS mode')
+            -> {spid=52, mode=NoLock} (19ms)
+    0.3s  [A] SELECT * FROM mssql_scan('ms', 'SELECT CAST(@@SPID AS int) AS spid, APPLOCK_MODE(''public'', N''scoot_spike:p1'', ''Session'') AS mode')
+            -> {spid=52, mode=NoLock} (8ms)
+    0.3s  [A] SELECT * FROM mssql_scan('ms', 'SELECT CAST(@@SPID AS int) AS spid, APPLOCK_MODE(''public'', N''scoot_spike:p1'', ''Session'') AS mode')
+            -> {spid=52, mode=NoLock} (9ms)
+    0.3s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(request_session_id AS int) AS spid, CAST(request_mode AS varchar(10)) AS mode, CAST(request_owner_type AS varchar(30)) AS owner, CAST(request_status AS varchar(10)) AS status, CAST(resource_description AS varchar(100)) AS res FROM sys.dm_tran_locks WHERE r …
+            -> (no rows) (21ms)
+    0.3s  -- try to release from A in autocommit:
+    0.3s  [A] SELECT mssql_exec('ms', 'EXEC sp_releaseapplock @Resource = N''scoot_spike:p1'', @LockOwner = ''Session''') AS n
+            -> ERROR go=*errors.joinError duckdb.Type=32 msg="Invalid Input Error: MSSQL execution error: SQL Server error 1223: Cannot release the application lock (Database Principal: 'public', Resource: 'scoot_spike:p1') because it is not currently held." (27ms)
+    0.3s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(request_session_id AS int) AS spid, CAST(request_mode AS varchar(10)) AS mode, CAST(request_owner_type AS varchar(30)) AS owner, CAST(request_status AS varchar(10)) AS status, CAST(resource_description AS varchar(100)) AS res FROM sys.dm_tran_locks WHERE r …
+            -> (no rows) (12ms)
+    0.3s  
+    0.3s  === 3. session-owned applock in autocommit, mssql_reset_connection = false
+    0.3s  [A] SET mssql_reset_connection = false
+            -> (no rows) (3ms)
+    0.3s  [A] SELECT mssql_exec('ms', 'DECLARE @r int; EXEC @r = sp_getapplock @Resource = N''scoot_spike:p1'', @LockMode = ''Exclusive'', @LockOwner = ''Session'', @LockTimeout = 0; IF @r < 0 BEGIN DECLARE @m nvarchar(200) = CONCAT(N''scoot applock not granted, rc='', @r); THROW 50001, @m, 1; END') AS n
+            -> {n=1} (4ms)
+    0.3s  -- observer looks first with sys.dm_tran_locks:
+    0.3s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(request_session_id AS int) AS spid, CAST(request_mode AS varchar(10)) AS mode, CAST(request_owner_type AS varchar(30)) AS owner, CAST(request_status AS varchar(10)) AS status, CAST(resource_description AS varchar(100)) AS res FROM sys.dm_tran_locks WHERE r …
+            -> {spid=52, mode=X, owner=SESSION, status=GRANT, res=0:[scoot_spike:p1]:(00c2d620)                                                                       } (13ms)
+    0.3s  -- A's next autocommit statements (spid shows which pooled session each got):
+    0.4s  [A] SELECT * FROM mssql_scan('ms', 'SELECT CAST(@@SPID AS int) AS spid, APPLOCK_MODE(''public'', N''scoot_spike:p1'', ''Session'') AS mode')
+            -> {spid=52, mode=Exclusive} (5ms)
+    0.4s  [A] SELECT * FROM mssql_scan('ms', 'SELECT CAST(@@SPID AS int) AS spid, APPLOCK_MODE(''public'', N''scoot_spike:p1'', ''Session'') AS mode')
+            -> {spid=52, mode=Exclusive} (4ms)
+    0.4s  [A] SELECT * FROM mssql_scan('ms', 'SELECT CAST(@@SPID AS int) AS spid, APPLOCK_MODE(''public'', N''scoot_spike:p1'', ''Session'') AS mode')
+            -> {spid=52, mode=Exclusive} (5ms)
+    0.4s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(request_session_id AS int) AS spid, CAST(request_mode AS varchar(10)) AS mode, CAST(request_owner_type AS varchar(30)) AS owner, CAST(request_status AS varchar(10)) AS status, CAST(resource_description AS varchar(100)) AS res FROM sys.dm_tran_locks WHERE r …
+            -> {spid=52, mode=X, owner=SESSION, status=GRANT, res=0:[scoot_spike:p1]:(00c2d620)                                                                       } (13ms)
+    0.4s  -- try to release from A in autocommit:
+    0.4s  [A] SELECT mssql_exec('ms', 'EXEC sp_releaseapplock @Resource = N''scoot_spike:p1'', @LockOwner = ''Session''') AS n
+            -> {n=1} (4ms)
+    0.4s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(request_session_id AS int) AS spid, CAST(request_mode AS varchar(10)) AS mode, CAST(request_owner_type AS varchar(30)) AS owner, CAST(request_status AS varchar(10)) AS status, CAST(resource_description AS varchar(100)) AS res FROM sys.dm_tran_locks WHERE r …
+            -> (no rows) (12ms)
+    0.4s  [A] SET mssql_reset_connection = true
+            -> (no rows) (1ms)
+    0.4s  
+    0.4s  === 3. session-owned applock taken inside a DuckDB transaction, then COMMIT
+    0.4s  [A] BEGIN
+            -> (no rows) (2ms)
+    0.4s  [A] SELECT mssql_exec('ms', 'DECLARE @r int; EXEC @r = sp_getapplock @Resource = N''scoot_spike:p1'', @LockMode = ''Exclusive'', @LockOwner = ''Session'', @LockTimeout = 0; IF @r < 0 BEGIN DECLARE @m nvarchar(200) = CONCAT(N''scoot applock not granted, rc='', @r); THROW 50001, @m, 1; END') AS n
+            -> {n=1} (6ms)
+    0.4s  [A] COMMIT
+            -> (no rows) (3ms)
+    0.4s  A's pinned spid was 52
+    0.4s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(request_session_id AS int) AS spid, CAST(request_mode AS varchar(10)) AS mode, CAST(request_owner_type AS varchar(30)) AS owner, CAST(request_status AS varchar(10)) AS status, CAST(resource_description AS varchar(100)) AS res FROM sys.dm_tran_locks WHERE r …
+            -> (no rows) (15ms)
+    0.4s  -- cycle pooled connections until the one that held it is reused:
+    0.4s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(@@SPID AS int) AS spid')
+            -> {spid=52} (11ms)
+    0.4s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(@@SPID AS int) AS spid')
+            -> {spid=52} (6ms)
+    0.4s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(@@SPID AS int) AS spid')
+            -> {spid=52} (6ms)
+    0.5s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(@@SPID AS int) AS spid')
+            -> {spid=52} (8ms)
+    0.5s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(request_session_id AS int) AS spid, CAST(request_mode AS varchar(10)) AS mode, CAST(request_owner_type AS varchar(30)) AS owner, CAST(request_status AS varchar(10)) AS status, CAST(resource_description AS varchar(100)) AS res FROM sys.dm_tran_locks WHERE r …
+            -> (no rows) (13ms)
+    0.5s  [obs] SELECT * FROM mssql_pool_stats()
+            -> {db=ms, total_connections=1, idle_connections=1, active_connections=0, connections_created=1, connections_closed=0, acquire_count=28, acquire_timeout_count=0, pinned_count=0, creation_failures=0, last_create_error=, last_create_error_age_ms=<nil>} (4ms)

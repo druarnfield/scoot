@@ -1,0 +1,47 @@
+    0.2s  [holder] BEGIN
+            -> (no rows) (2ms)
+    0.2s  [holder] SELECT mssql_exec('ms', 'DECLARE @r int; EXEC @r = sp_getapplock @Resource = N''scoot_spike:p1'', @LockMode = ''Exclusive'', @LockOwner = ''Transaction'', @LockTimeout = 0; IF @r < 0 BEGIN DECLARE @m nvarchar(200) = CONCAT(N''scoot applock not granted, rc='', @r); THROW 50001, @m, 1; END') AS n
+            -> {n=1} (8ms)
+HELD pid=2805 spid=52
+--- second process tries to acquire
+    0.3s  [P2obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(request_session_id AS int) AS spid, CAST(request_mode AS varchar(10)) AS mode, CAST(request_owner_type AS varchar(30)) AS owner, CAST(request_status AS varchar(10)) AS status, CAST(resource_description AS varchar(100)) AS res FROM sys.dm_tran_locks WHERE r …
+            -> {spid=52, mode=X, owner=TRANSACTION, status=GRANT, res=0:[scoot_spike:p1]:(00c2d620)                                                                       } (31ms)
+    0.3s  [P2] BEGIN
+            -> (no rows) (1ms)
+    0.3s  [P2] SELECT mssql_exec('ms', 'DECLARE @r int; EXEC @r = sp_getapplock @Resource = N''scoot_spike:p1'', @LockMode = ''Exclusive'', @LockOwner = ''Transaction'', @LockTimeout = 0; IF @r < 0 BEGIN DECLARE @m nvarchar(200) = CONCAT(N''scoot applock not granted, rc='', @r); THROW 50001, @m, 1; END') AS n
+            -> ERROR go=*errors.joinError duckdb.Type=32 msg="Invalid Input Error: MSSQL execution error: SQL Server error 50001: scoot applock not granted, rc=-1" (9ms)
+    0.3s  [P2] ROLLBACK
+            -> (no rows) (4ms)
+    0.3s  [P2] BEGIN
+            -> (no rows) (1ms)
+    0.3s  [P2] SELECT * FROM mssql_scan('ms', 'DECLARE @r int; EXEC @r = sp_getapplock @Resource = N''scoot_spike:p1'', @LockMode = ''Exclusive'', @LockOwner = ''Transaction'', @LockTimeout = 0; SELECT @r AS rc')
+            -> {rc=-1} (17ms)
+    0.3s  -- wait longer than mssql_query_timeout (set to 5 s) with @LockTimeout = 20 s:
+    0.3s  [P2] SET mssql_query_timeout = 5
+            -> (no rows) (4ms)
+    5.4s  [P2] SELECT mssql_exec('ms', 'DECLARE @r int; EXEC @r = sp_getapplock @Resource = N''scoot_spike:p1'', @LockMode = ''Exclusive'', @LockOwner = ''Transaction'', @LockTimeout = 20000; IF @r < 0 BEGIN DECLARE @m nvarchar(200) = CONCAT(N''scoot applock not granted, rc='', @r); THROW 50001, @m, 1; END') AS n
+            -> ERROR go=*errors.joinError duckdb.Type=32 msg="Invalid Input Error: MSSQL execution error: Query timeout" (5.105s)
+    5.4s  [P2] SELECT * FROM mssql_scan('ms', 'SELECT CAST(@@SPID AS int) AS spid, @@TRANCOUNT AS trancount, CAST(XACT_STATE() AS int) AS xact_state, APPLOCK_MODE(''public'', N''scoot_spike:p1'', ''Transaction'') AS applock_mode')
+            -> ERROR go=*duckdb.Error duckdb.Type=10 msg="TransactionContext Error: Current transaction is aborted (please ROLLBACK)" (8ms)
+    5.4s  [P2] ROLLBACK
+            -> (no rows) (4ms)
+    5.4s  [P2] SET mssql_query_timeout = 30
+            -> (no rows) (1ms)
+    5.4s  [P2] BEGIN
+            -> (no rows) (11ms)
+    5.4s  -- @LockTimeout = 2 s, inside the query timeout:
+    7.4s  [P2] SELECT mssql_exec('ms', 'DECLARE @r int; EXEC @r = sp_getapplock @Resource = N''scoot_spike:p1'', @LockMode = ''Exclusive'', @LockOwner = ''Transaction'', @LockTimeout = 2000; IF @r < 0 BEGIN DECLARE @m nvarchar(200) = CONCAT(N''scoot applock not granted, rc='', @r); THROW 50001, @m, 1; END') AS n
+            -> ERROR go=*errors.joinError duckdb.Type=32 msg="Invalid Input Error: MSSQL execution error: SQL Server error 50001: scoot applock not granted, rc=-1" (2.02s)
+    7.5s  [P2] ROLLBACK
+            -> (no rows) (6ms)
+--- SIGKILL the holder (pid 2805) mid-transaction
+kill -9 at 1797547877.416638360
+    3.1s  no application lock on the server 2.803s after polling began (42 polls)
+poll finished at 1797547877.577091178
+--- second process acquires after the kill
+    0.4s  [sql] BEGIN
+            -> (no rows) (1ms)
+    0.4s  [sql] SELECT mssql_exec('ms', 'EXEC sp_getapplock @Resource = N''scoot_spike:p1'', @LockMode = ''Exclusive'', @LockOwner = ''Transaction'', @LockTimeout = 0') AS n
+            -> {n=1} (7ms)
+    0.4s  [sql] ROLLBACK
+            -> (no rows) (7ms)

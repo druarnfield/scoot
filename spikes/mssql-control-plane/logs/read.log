@@ -1,0 +1,43 @@
+    0.2s  [obs] SELECT mssql_exec('ms', 'DROP TABLE IF EXISTS scoot_spike.cp_state') AS n
+            -> {n=0} (5ms)
+    0.2s  [obs] SELECT mssql_exec('ms', 'CREATE TABLE scoot_spike.cp_state (pipeline varchar(100) NOT NULL PRIMARY KEY, watermark bigint NOT NULL, rows_loaded int NULL, fingerprint binary(8) NULL, ok bit NOT NULL, ratio decimal(9,4) NULL, note nvarchar(200) NULL, updated_at datetime2(3) NOT NULL, updated_tz datetim …
+            -> {n=0} (20ms)
+    0.2s  
+    0.2s  === 7. mssql_scan inside A's transaction sees A's uncommitted writes
+    0.2s  [A] BEGIN
+            -> (no rows) (2ms)
+    0.2s  [A] SELECT mssql_exec('ms', 'INSERT INTO scoot_spike.cp_state VALUES (''p1'', 9007199254740993, 1000000, 0x0102030405060708, 1, 0.1250, N''héllo ✓'', ''2026-12-18T01:02:03.456'', ''2026-12-18T01:02:03.456+10:00'', ''6F9619FF-8B86-D011-B42D-00C04FC964FF'')') AS n
+            -> {n=1} (19ms)
+    0.2s     pipeline     duckdb=VARCHAR                      go=string           value=p1
+    0.2s     watermark    duckdb=BIGINT                       go=int64            value=9007199254740993
+    0.2s     rows_loaded  duckdb=INTEGER                      go=int32            value=1000000
+    0.2s     fingerprint  duckdb=BLOB                         go=[]uint8          value=[1 2 3 4 5 6 7 8]
+    0.2s     ok           duckdb=BOOLEAN                      go=bool             value=true
+    0.2s     ratio        duckdb=DECIMAL(9,4)                 go=duckdb.Decimal   value=0.125
+    0.2s     note         duckdb=VARCHAR                      go=string           value=héllo ✓
+    0.2s     updated_at   duckdb=TIMESTAMP                    go=time.Time        value=2026-12-18 01:02:03.456 +0000 UTC
+    0.2s     updated_tz   duckdb=TIMESTAMPTZ                  go=time.Time        value=2026-12-17 15:02:03.456 +0000 UTC
+    0.2s     run_id       duckdb=UUID                         go=[]uint8          value=[111 150 25 255 139 134 208 17 180 45 0 192 79 201 100 255]
+    0.2s  -- typed Scan into Go variables:
+    0.3s     watermark=9007199254740993 ok=true updated_at=2026-12-18T01:02:03.456Z note="héllo ✓" err=<nil>
+    0.3s  -- the same row through the catalog, inside the transaction:
+    0.3s  [A] SELECT pipeline, watermark, ok FROM ms.scoot_spike.cp_state
+            -> {pipeline=p1, watermark=9007199254740993, ok=true} (29ms)
+    0.3s  -- from another connection (autocommit) while A is uncommitted, 5 s timeout:
+    0.3s  [obs] SET mssql_query_timeout = 5
+            -> (no rows) (1ms)
+    5.6s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT COUNT(*) AS n FROM scoot_spike.cp_state')
+            -> ERROR go=*errors.joinError duckdb.Type=28 msg="IO Error: Connection closed while waiting for COLMETADATA" (5.29s)
+    5.6s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT COUNT(*) AS n FROM scoot_spike.cp_state WITH (NOLOCK)')
+            -> {n=1} (41ms)
+    5.6s  [obs] SET mssql_query_timeout = 30
+            -> (no rows) (2ms)
+    5.6s  -- lock return code read with mssql_scan on A:
+    5.6s  [A] SELECT * FROM mssql_scan('ms', 'DECLARE @r int; EXEC @r = sp_getapplock @Resource = N''scoot_spike:p1'', @LockMode = ''Exclusive'', @LockOwner = ''Transaction'', @LockTimeout = 0; SELECT @r AS rc')
+            -> {rc=0} (11ms)
+    5.6s  [A] ROLLBACK
+            -> (no rows) (6ms)
+    5.7s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT COUNT(*) AS n_after_rollback FROM scoot_spike.cp_state')
+            -> {n_after_rollback=0} (12ms)
+    5.7s  [obs] SELECT mssql_exec('ms', 'DROP TABLE IF EXISTS scoot_spike.cp_state') AS n
+            -> {n=0} (22ms)

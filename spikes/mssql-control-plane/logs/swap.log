@@ -1,0 +1,208 @@
+    0.2s  
+    0.2s  === 5. swap by rename + state update, then ROLLBACK
+    0.2s  [obs] SELECT mssql_exec('ms', 'DROP TABLE IF EXISTS scoot_spike.cp_target') AS n
+            -> {n=0} (6ms)
+    0.2s  [obs] SELECT mssql_exec('ms', 'DROP TABLE IF EXISTS scoot_spike.cp_target_old') AS n
+            -> {n=0} (4ms)
+    0.2s  [obs] SELECT mssql_exec('ms', 'DROP TABLE IF EXISTS scoot_spike.cp_stage') AS n
+            -> {n=0} (8ms)
+    0.2s  [obs] SELECT mssql_exec('ms', 'DROP TABLE IF EXISTS scoot_spike.cp_state') AS n
+            -> {n=0} (4ms)
+    0.2s  [obs] SELECT mssql_exec('ms', 'CREATE TABLE scoot_spike.cp_target (id int NOT NULL, label nvarchar(50) NULL, amount decimal(12,2) NULL)') AS n
+            -> {n=0} (15ms)
+    0.2s  [obs] SELECT mssql_exec('ms', 'INSERT INTO scoot_spike.cp_target VALUES (1, N''old'', 1.00)') AS n
+            -> {n=1} (15ms)
+    0.2s  [obs] SELECT mssql_exec('ms', 'CREATE TABLE scoot_spike.cp_stage (id int NOT NULL, label nvarchar(50) NULL, amount decimal(12,2) NULL)') AS n
+            -> {n=0} (13ms)
+    0.2s  [obs] SELECT mssql_exec('ms', 'CREATE TABLE scoot_spike.cp_state (pipeline varchar(100) NOT NULL PRIMARY KEY, watermark bigint NOT NULL, updated_at datetime2(3) NOT NULL)') AS n
+            -> {n=0} (18ms)
+    0.3s  [obs] SELECT mssql_exec('ms', 'INSERT INTO scoot_spike.cp_state VALUES (''p1'', 0, SYSUTCDATETIME())') AS n
+            -> {n=1} (15ms)
+    0.3s  [obs] SELECT mssql_invalidate_cache('ms')
+            -> {mssql_invalidate_cache('ms')=true} (6ms)
+    0.9s  [B] INSERT INTO ms.scoot_spike.cp_stage SELECT i::INTEGER AS id, 'row ' || i AS label, (i * 1.5)::DECIMAL(12,2) AS amount FROM range(100000) t(i)
+            -> {Count=100000} (630ms)
+    0.9s  -- before
+    1.2s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT name FROM sys.tables WHERE schema_id = SCHEMA_ID(''scoot_spike'') AND name LIKE ''cp[_]%'' ORDER BY name')
+            -> {name=cp_stage} {name=cp_state} {name=cp_target} (278ms)
+    1.2s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT pipeline, watermark FROM scoot_spike.cp_state')
+            -> {pipeline=p1, watermark=0} (11ms)
+    1.2s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT COUNT(*) AS target_rows, MIN(label) AS min_label FROM scoot_spike.cp_target')
+            -> {target_rows=1, min_label=old} (16ms)
+    1.2s  [A] BEGIN
+            -> (no rows) (1ms)
+    1.2s  [A] SELECT mssql_exec('ms', 'DECLARE @r int; EXEC @r = sp_getapplock @Resource = N''scoot_spike:p1'', @LockMode = ''Exclusive'', @LockOwner = ''Transaction'', @LockTimeout = 0; IF @r < 0 BEGIN DECLARE @m nvarchar(200) = CONCAT(N''scoot applock not granted, rc='', @r); THROW 50001, @m, 1; END') AS n
+            -> {n=1} (5ms)
+    1.8s  [A] SELECT mssql_exec('ms', 'EXEC sp_rename N''scoot_spike.cp_target'', N''cp_target_old''') AS n
+            -> {n=0} (552ms)
+    1.8s  [A] SELECT mssql_exec('ms', 'EXEC sp_rename N''scoot_spike.cp_stage'', N''cp_target''') AS n
+            -> {n=0} (5ms)
+    1.8s  [A] SELECT mssql_exec('ms', 'UPDATE scoot_spike.cp_state SET watermark = 100000, updated_at = SYSUTCDATETIME() WHERE pipeline = ''p1''') AS n
+            -> {n=1} (6ms)
+    1.8s  [A] SELECT mssql_exec('ms', 'INSERT INTO scoot_spike.cp_state VALUES (''p2'', 7, SYSUTCDATETIME())') AS n
+            -> {n=1} (6ms)
+    1.8s  -- seen by A inside its transaction
+    1.8s  [A] SELECT * FROM mssql_scan('ms', 'SELECT name FROM sys.tables WHERE schema_id = SCHEMA_ID(''scoot_spike'') AND name LIKE ''cp[_]%'' ORDER BY name')
+            -> {name=cp_state} {name=cp_target} {name=cp_target_old} (31ms)
+    1.8s  [A] SELECT * FROM mssql_scan('ms', 'SELECT pipeline, watermark FROM scoot_spike.cp_state')
+            -> {pipeline=p1, watermark=100000} {pipeline=p2, watermark=7} (7ms)
+    1.8s  [A] SELECT * FROM mssql_scan('ms', 'SELECT COUNT(*) AS target_rows, MIN(label) AS min_label FROM scoot_spike.cp_target')
+            -> {target_rows=100000, min_label=row 0} (39ms)
+    1.9s  [A] ROLLBACK
+            -> (no rows) (7ms)
+    1.9s  -- seen by another connection after ROLLBACK
+    1.9s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT name FROM sys.tables WHERE schema_id = SCHEMA_ID(''scoot_spike'') AND name LIKE ''cp[_]%'' ORDER BY name')
+            -> {name=cp_stage} {name=cp_state} {name=cp_target} (6ms)
+    1.9s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT pipeline, watermark FROM scoot_spike.cp_state')
+            -> {pipeline=p1, watermark=0} (4ms)
+    1.9s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT COUNT(*) AS target_rows, MIN(label) AS min_label FROM scoot_spike.cp_target')
+            -> {target_rows=1, min_label=old} (6ms)
+    1.9s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT COUNT(*) AS stage_rows FROM scoot_spike.cp_stage')
+            -> {stage_rows=100000} (24ms)
+    1.9s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(request_session_id AS int) AS spid, CAST(request_mode AS varchar(10)) AS mode, CAST(request_owner_type AS varchar(30)) AS owner, CAST(request_status AS varchar(10)) AS status, CAST(resource_description AS varchar(100)) AS res FROM sys.dm_tran_locks WHERE r …
+            -> (no rows) (16ms)
+    1.9s  -- B through the catalog, no cache invalidation:
+    1.9s  [B] SELECT COUNT(*) AS n, MIN(label) AS min_label FROM ms.scoot_spike.cp_target
+            -> {n=1, min_label=old} (9ms)
+    1.9s  
+    1.9s  === 5. swap by switch + state update, then COMMIT
+    1.9s  [obs] SELECT mssql_exec('ms', 'DROP TABLE IF EXISTS scoot_spike.cp_target') AS n
+            -> {n=0} (9ms)
+    1.9s  [obs] SELECT mssql_exec('ms', 'DROP TABLE IF EXISTS scoot_spike.cp_target_old') AS n
+            -> {n=0} (3ms)
+    1.9s  [obs] SELECT mssql_exec('ms', 'DROP TABLE IF EXISTS scoot_spike.cp_stage') AS n
+            -> {n=0} (10ms)
+    2.0s  [obs] SELECT mssql_exec('ms', 'DROP TABLE IF EXISTS scoot_spike.cp_state') AS n
+            -> {n=0} (10ms)
+    2.0s  [obs] SELECT mssql_exec('ms', 'CREATE TABLE scoot_spike.cp_target (id int NOT NULL, label nvarchar(50) NULL, amount decimal(12,2) NULL)') AS n
+            -> {n=0} (11ms)
+    2.0s  [obs] SELECT mssql_exec('ms', 'INSERT INTO scoot_spike.cp_target VALUES (1, N''old'', 1.00)') AS n
+            -> {n=1} (15ms)
+    2.0s  [obs] SELECT mssql_exec('ms', 'CREATE TABLE scoot_spike.cp_stage (id int NOT NULL, label nvarchar(50) NULL, amount decimal(12,2) NULL)') AS n
+            -> {n=0} (14ms)
+    2.0s  [obs] SELECT mssql_exec('ms', 'CREATE TABLE scoot_spike.cp_state (pipeline varchar(100) NOT NULL PRIMARY KEY, watermark bigint NOT NULL, updated_at datetime2(3) NOT NULL)') AS n
+            -> {n=0} (10ms)
+    2.0s  [obs] SELECT mssql_exec('ms', 'INSERT INTO scoot_spike.cp_state VALUES (''p1'', 0, SYSUTCDATETIME())') AS n
+            -> {n=1} (11ms)
+    2.0s  [obs] SELECT mssql_invalidate_cache('ms')
+            -> {mssql_invalidate_cache('ms')=true} (1ms)
+    2.3s  [B] INSERT INTO ms.scoot_spike.cp_stage SELECT i::INTEGER AS id, 'row ' || i AS label, (i * 1.5)::DECIMAL(12,2) AS amount FROM range(100000) t(i)
+            -> {Count=100000} (307ms)
+    2.3s  -- before
+    2.4s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT name FROM sys.tables WHERE schema_id = SCHEMA_ID(''scoot_spike'') AND name LIKE ''cp[_]%'' ORDER BY name')
+            -> {name=cp_stage} {name=cp_state} {name=cp_target} (30ms)
+    2.4s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT pipeline, watermark FROM scoot_spike.cp_state')
+            -> {pipeline=p1, watermark=0} (6ms)
+    2.4s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT COUNT(*) AS target_rows, MIN(label) AS min_label FROM scoot_spike.cp_target')
+            -> {target_rows=1, min_label=old} (9ms)
+    2.4s  [A] BEGIN
+            -> (no rows) (2ms)
+    2.4s  [A] SELECT mssql_exec('ms', 'DECLARE @r int; EXEC @r = sp_getapplock @Resource = N''scoot_spike:p1'', @LockMode = ''Exclusive'', @LockOwner = ''Transaction'', @LockTimeout = 0; IF @r < 0 BEGIN DECLARE @m nvarchar(200) = CONCAT(N''scoot applock not granted, rc='', @r); THROW 50001, @m, 1; END') AS n
+            -> {n=1} (7ms)
+    2.4s  [A] SELECT mssql_exec('ms', 'TRUNCATE TABLE scoot_spike.cp_target') AS n
+            -> {n=0} (12ms)
+    2.4s  [A] SELECT mssql_exec('ms', 'ALTER TABLE scoot_spike.cp_stage SWITCH TO scoot_spike.cp_target') AS n
+            -> {n=0} (13ms)
+    2.4s  [A] SELECT mssql_exec('ms', 'UPDATE scoot_spike.cp_state SET watermark = 100000, updated_at = SYSUTCDATETIME() WHERE pipeline = ''p1''') AS n
+            -> {n=1} (6ms)
+    2.4s  [A] SELECT mssql_exec('ms', 'INSERT INTO scoot_spike.cp_state VALUES (''p2'', 7, SYSUTCDATETIME())') AS n
+            -> {n=1} (4ms)
+    2.4s  -- seen by A inside its transaction
+    2.4s  [A] SELECT * FROM mssql_scan('ms', 'SELECT name FROM sys.tables WHERE schema_id = SCHEMA_ID(''scoot_spike'') AND name LIKE ''cp[_]%'' ORDER BY name')
+            -> {name=cp_stage} {name=cp_state} {name=cp_target} (28ms)
+    2.4s  [A] SELECT * FROM mssql_scan('ms', 'SELECT pipeline, watermark FROM scoot_spike.cp_state')
+            -> {pipeline=p1, watermark=100000} {pipeline=p2, watermark=7} (7ms)
+    2.5s  [A] SELECT * FROM mssql_scan('ms', 'SELECT COUNT(*) AS target_rows, MIN(label) AS min_label FROM scoot_spike.cp_target')
+            -> {target_rows=100000, min_label=row 0} (41ms)
+    2.5s  [A] COMMIT
+            -> (no rows) (9ms)
+    2.5s  -- seen by another connection after COMMIT
+    2.5s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT name FROM sys.tables WHERE schema_id = SCHEMA_ID(''scoot_spike'') AND name LIKE ''cp[_]%'' ORDER BY name')
+            -> {name=cp_stage} {name=cp_state} {name=cp_target} (5ms)
+    2.5s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT pipeline, watermark FROM scoot_spike.cp_state')
+            -> {pipeline=p1, watermark=100000} {pipeline=p2, watermark=7} (5ms)
+    2.5s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT COUNT(*) AS target_rows, MIN(label) AS min_label FROM scoot_spike.cp_target')
+            -> {target_rows=100000, min_label=row 0} (32ms)
+    2.5s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT COUNT(*) AS stage_rows FROM scoot_spike.cp_stage')
+            -> {stage_rows=0} (8ms)
+    2.6s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(request_session_id AS int) AS spid, CAST(request_mode AS varchar(10)) AS mode, CAST(request_owner_type AS varchar(30)) AS owner, CAST(request_status AS varchar(10)) AS status, CAST(resource_description AS varchar(100)) AS res FROM sys.dm_tran_locks WHERE r …
+            -> (no rows) (19ms)
+    2.6s  -- B through the catalog, no cache invalidation:
+    2.6s  [B] SELECT COUNT(*) AS n, MIN(label) AS min_label FROM ms.scoot_spike.cp_target
+            -> {n=100000, min_label=row 0} (59ms)
+    2.6s  
+    2.6s  === 5. swap by switch + state update, then ROLLBACK
+    2.6s  [obs] SELECT mssql_exec('ms', 'DROP TABLE IF EXISTS scoot_spike.cp_target') AS n
+            -> {n=0} (10ms)
+    2.6s  [obs] SELECT mssql_exec('ms', 'DROP TABLE IF EXISTS scoot_spike.cp_target_old') AS n
+            -> {n=0} (4ms)
+    2.7s  [obs] SELECT mssql_exec('ms', 'DROP TABLE IF EXISTS scoot_spike.cp_stage') AS n
+            -> {n=0} (9ms)
+    2.7s  [obs] SELECT mssql_exec('ms', 'DROP TABLE IF EXISTS scoot_spike.cp_state') AS n
+            -> {n=0} (14ms)
+    2.7s  [obs] SELECT mssql_exec('ms', 'CREATE TABLE scoot_spike.cp_target (id int NOT NULL, label nvarchar(50) NULL, amount decimal(12,2) NULL)') AS n
+            -> {n=0} (12ms)
+    2.7s  [obs] SELECT mssql_exec('ms', 'INSERT INTO scoot_spike.cp_target VALUES (1, N''old'', 1.00)') AS n
+            -> {n=1} (13ms)
+    2.7s  [obs] SELECT mssql_exec('ms', 'CREATE TABLE scoot_spike.cp_stage (id int NOT NULL, label nvarchar(50) NULL, amount decimal(12,2) NULL)') AS n
+            -> {n=0} (13ms)
+    2.7s  [obs] SELECT mssql_exec('ms', 'CREATE TABLE scoot_spike.cp_state (pipeline varchar(100) NOT NULL PRIMARY KEY, watermark bigint NOT NULL, updated_at datetime2(3) NOT NULL)') AS n
+            -> {n=0} (14ms)
+    2.7s  [obs] SELECT mssql_exec('ms', 'INSERT INTO scoot_spike.cp_state VALUES (''p1'', 0, SYSUTCDATETIME())') AS n
+            -> {n=1} (11ms)
+    2.7s  [obs] SELECT mssql_invalidate_cache('ms')
+            -> {mssql_invalidate_cache('ms')=true} (1ms)
+    3.0s  [B] INSERT INTO ms.scoot_spike.cp_stage SELECT i::INTEGER AS id, 'row ' || i AS label, (i * 1.5)::DECIMAL(12,2) AS amount FROM range(100000) t(i)
+            -> {Count=100000} (293ms)
+    3.0s  -- before
+    3.1s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT name FROM sys.tables WHERE schema_id = SCHEMA_ID(''scoot_spike'') AND name LIKE ''cp[_]%'' ORDER BY name')
+            -> {name=cp_stage} {name=cp_state} {name=cp_target} (37ms)
+    3.1s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT pipeline, watermark FROM scoot_spike.cp_state')
+            -> {pipeline=p1, watermark=0} (9ms)
+    3.1s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT COUNT(*) AS target_rows, MIN(label) AS min_label FROM scoot_spike.cp_target')
+            -> {target_rows=1, min_label=old} (9ms)
+    3.1s  [A] BEGIN
+            -> (no rows) (3ms)
+    3.1s  [A] SELECT mssql_exec('ms', 'DECLARE @r int; EXEC @r = sp_getapplock @Resource = N''scoot_spike:p1'', @LockMode = ''Exclusive'', @LockOwner = ''Transaction'', @LockTimeout = 0; IF @r < 0 BEGIN DECLARE @m nvarchar(200) = CONCAT(N''scoot applock not granted, rc='', @r); THROW 50001, @m, 1; END') AS n
+            -> {n=1} (7ms)
+    3.1s  [A] SELECT mssql_exec('ms', 'TRUNCATE TABLE scoot_spike.cp_target') AS n
+            -> {n=0} (7ms)
+    3.1s  [A] SELECT mssql_exec('ms', 'ALTER TABLE scoot_spike.cp_stage SWITCH TO scoot_spike.cp_target') AS n
+            -> {n=0} (7ms)
+    3.1s  [A] SELECT mssql_exec('ms', 'UPDATE scoot_spike.cp_state SET watermark = 100000, updated_at = SYSUTCDATETIME() WHERE pipeline = ''p1''') AS n
+            -> {n=1} (7ms)
+    3.1s  [A] SELECT mssql_exec('ms', 'INSERT INTO scoot_spike.cp_state VALUES (''p2'', 7, SYSUTCDATETIME())') AS n
+            -> {n=1} (8ms)
+    3.1s  -- seen by A inside its transaction
+    3.2s  [A] SELECT * FROM mssql_scan('ms', 'SELECT name FROM sys.tables WHERE schema_id = SCHEMA_ID(''scoot_spike'') AND name LIKE ''cp[_]%'' ORDER BY name')
+            -> {name=cp_stage} {name=cp_state} {name=cp_target} (38ms)
+    3.2s  [A] SELECT * FROM mssql_scan('ms', 'SELECT pipeline, watermark FROM scoot_spike.cp_state')
+            -> {pipeline=p1, watermark=100000} {pipeline=p2, watermark=7} (14ms)
+    3.2s  [A] SELECT * FROM mssql_scan('ms', 'SELECT COUNT(*) AS target_rows, MIN(label) AS min_label FROM scoot_spike.cp_target')
+            -> {target_rows=100000, min_label=row 0} (37ms)
+    3.2s  [A] ROLLBACK
+            -> (no rows) (7ms)
+    3.2s  -- seen by another connection after ROLLBACK
+    3.2s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT name FROM sys.tables WHERE schema_id = SCHEMA_ID(''scoot_spike'') AND name LIKE ''cp[_]%'' ORDER BY name')
+            -> {name=cp_stage} {name=cp_state} {name=cp_target} (4ms)
+    3.2s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT pipeline, watermark FROM scoot_spike.cp_state')
+            -> {pipeline=p1, watermark=0} (4ms)
+    3.2s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT COUNT(*) AS target_rows, MIN(label) AS min_label FROM scoot_spike.cp_target')
+            -> {target_rows=1, min_label=old} (7ms)
+    3.3s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT COUNT(*) AS stage_rows FROM scoot_spike.cp_stage')
+            -> {stage_rows=100000} (24ms)
+    3.3s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(request_session_id AS int) AS spid, CAST(request_mode AS varchar(10)) AS mode, CAST(request_owner_type AS varchar(30)) AS owner, CAST(request_status AS varchar(10)) AS status, CAST(resource_description AS varchar(100)) AS res FROM sys.dm_tran_locks WHERE r …
+            -> (no rows) (18ms)
+    3.3s  -- B through the catalog, no cache invalidation:
+    3.3s  [B] SELECT COUNT(*) AS n, MIN(label) AS min_label FROM ms.scoot_spike.cp_target
+            -> {n=1, min_label=old} (9ms)
+    3.3s  [obs] SELECT mssql_exec('ms', 'DROP TABLE IF EXISTS scoot_spike.cp_target') AS n
+            -> {n=0} (9ms)
+    3.3s  [obs] SELECT mssql_exec('ms', 'DROP TABLE IF EXISTS scoot_spike.cp_target_old') AS n
+            -> {n=0} (4ms)
+    3.3s  [obs] SELECT mssql_exec('ms', 'DROP TABLE IF EXISTS scoot_spike.cp_stage') AS n
+            -> {n=0} (8ms)
+    3.3s  [obs] SELECT mssql_exec('ms', 'DROP TABLE IF EXISTS scoot_spike.cp_state') AS n
+            -> {n=0} (12ms)
+    3.3s  [obs] SELECT mssql_invalidate_cache('ms')
+            -> {mssql_invalidate_cache('ms')=true} (2ms)

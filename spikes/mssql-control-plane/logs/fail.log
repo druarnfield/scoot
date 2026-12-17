@@ -1,0 +1,365 @@
+    0.2s  [obs] SELECT mssql_exec('ms', 'DROP TABLE IF EXISTS scoot_spike.cp_state') AS n
+            -> {n=0} (7ms)
+    0.2s  [obs] SELECT mssql_exec('ms', 'CREATE TABLE scoot_spike.cp_state (pipeline varchar(100) NOT NULL PRIMARY KEY, watermark bigint NOT NULL)') AS n
+            -> {n=0} (19ms)
+    0.2s  [obs] SELECT mssql_exec('ms', 'INSERT INTO scoot_spike.cp_state VALUES (''p1'', 0)') AS n
+            -> {n=1} (19ms)
+    0.2s  
+    0.2s  === 6. constraint violation (duplicate key) via mssql_exec
+    0.2s  [A] BEGIN
+            -> (no rows) (1ms)
+            -> {n=1} (7ms)
+    0.2s  [A] SELECT mssql_exec('ms', 'UPDATE scoot_spike.cp_state SET watermark = watermark + 100 WHERE pipeline = ''p1''') AS n
+            -> {n=1} (15ms)
+    0.2s  -- the failing statement:
+    0.3s  [A] SELECT mssql_exec('ms', 'INSERT INTO scoot_spike.cp_state VALUES (''p1'', 5)')
+            -> ERROR go=*errors.joinError duckdb.Type=32 msg="Invalid Input Error: MSSQL execution error: SQL Server error 2627: Violation of PRIMARY KEY constraint 'PK__cp_state__F9DD9448FFAA8AF7'. Cannot insert duplicate key in object 'scoot_spike.cp_state'. The duplicate key value is (p1)." (19ms)
+    0.3s  [A] SET mssql_query_timeout = 30
+            -> ERROR go=*duckdb.Error duckdb.Type=10 msg="TransactionContext Error: Current transaction is aborted (please ROLLBACK)" (1ms)
+    0.3s  -- server side, seen from outside (A's spid 52):
+    0.3s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(session_id AS int) AS spid, CAST(open_transaction_count AS int) AS open_tran, CAST(status AS varchar(20)) AS status FROM sys.dm_exec_sessions WHERE session_id = 52')
+            -> {spid=52, open_tran=1, status=sleeping} (32ms)
+    0.3s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(request_session_id AS int) AS spid, CAST(request_mode AS varchar(10)) AS mode, CAST(request_owner_type AS varchar(30)) AS owner, CAST(request_status AS varchar(10)) AS status, CAST(resource_description AS varchar(100)) AS res FROM sys.dm_tran_locks WHERE r …
+            -> {spid=52, mode=X, owner=TRANSACTION, status=GRANT, res=0:[scoot_spike:p1]:(00c2d620)                                                                       } (23ms)
+    0.3s  -- can A carry on?
+    0.3s  [A] SELECT * FROM mssql_scan('ms', 'SELECT CAST(@@SPID AS int) AS spid, @@TRANCOUNT AS trancount, CAST(XACT_STATE() AS int) AS xact_state, APPLOCK_MODE(''public'', N''scoot_spike:p1'', ''Transaction'') AS applock_mode')
+            -> ERROR go=*duckdb.Error duckdb.Type=10 msg="TransactionContext Error: Current transaction is aborted (please ROLLBACK)" (5ms)
+    0.3s  [A] SELECT mssql_exec('ms', 'UPDATE scoot_spike.cp_state SET watermark = watermark + 1 WHERE pipeline = ''p1''') AS n
+            -> ERROR go=*duckdb.Error duckdb.Type=10 msg="TransactionContext Error: Current transaction is aborted (please ROLLBACK)" (1ms)
+    0.3s  -- A tries COMMIT:
+    0.3s  [A] COMMIT
+            -> (no rows) (4ms)
+    0.3s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(session_id AS int) AS spid, CAST(open_transaction_count AS int) AS open_tran, CAST(status AS varchar(20)) AS status FROM sys.dm_exec_sessions WHERE session_id = 52')
+            -> {spid=52, open_tran=0, status=sleeping} (5ms)
+    0.4s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(request_session_id AS int) AS spid, CAST(request_mode AS varchar(10)) AS mode, CAST(request_owner_type AS varchar(30)) AS owner, CAST(request_status AS varchar(10)) AS status, CAST(resource_description AS varchar(100)) AS res FROM sys.dm_tran_locks WHERE r …
+            -> (no rows) (13ms)
+    0.4s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT pipeline, watermark FROM scoot_spike.cp_state')
+            -> {pipeline=p1, watermark=0} (8ms)
+    0.4s  [obs] SELECT mssql_exec('ms', 'UPDATE scoot_spike.cp_state SET watermark = 0 WHERE pipeline = ''p1''') AS n
+            -> {n=1} (8ms)
+    0.4s  
+    0.4s  === 6. syntax error via mssql_exec
+    0.4s  [A] BEGIN
+            -> (no rows) (1ms)
+            -> {n=1} (4ms)
+    0.4s  [A] SELECT mssql_exec('ms', 'UPDATE scoot_spike.cp_state SET watermark = watermark + 100 WHERE pipeline = ''p1''') AS n
+            -> {n=1} (3ms)
+    0.4s  -- the failing statement:
+    0.4s  [A] SELECT mssql_exec('ms', 'SELEC 1 FROMM nowhere')
+            -> ERROR go=*errors.joinError duckdb.Type=32 msg="Invalid Input Error: MSSQL execution error: SQL Server error 102: Incorrect syntax near 'FROMM'." (6ms)
+    0.4s  [A] SET mssql_query_timeout = 30
+            -> ERROR go=*duckdb.Error duckdb.Type=10 msg="TransactionContext Error: Current transaction is aborted (please ROLLBACK)" (1ms)
+    0.4s  -- server side, seen from outside (A's spid 52):
+    0.4s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(session_id AS int) AS spid, CAST(open_transaction_count AS int) AS open_tran, CAST(status AS varchar(20)) AS status FROM sys.dm_exec_sessions WHERE session_id = 52')
+            -> {spid=52, open_tran=1, status=sleeping} (4ms)
+    0.4s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(request_session_id AS int) AS spid, CAST(request_mode AS varchar(10)) AS mode, CAST(request_owner_type AS varchar(30)) AS owner, CAST(request_status AS varchar(10)) AS status, CAST(resource_description AS varchar(100)) AS res FROM sys.dm_tran_locks WHERE r …
+            -> {spid=52, mode=X, owner=TRANSACTION, status=GRANT, res=0:[scoot_spike:p1]:(00c2d620)                                                                       } (11ms)
+    0.4s  -- can A carry on?
+    0.4s  [A] SELECT * FROM mssql_scan('ms', 'SELECT CAST(@@SPID AS int) AS spid, @@TRANCOUNT AS trancount, CAST(XACT_STATE() AS int) AS xact_state, APPLOCK_MODE(''public'', N''scoot_spike:p1'', ''Transaction'') AS applock_mode')
+            -> ERROR go=*duckdb.Error duckdb.Type=10 msg="TransactionContext Error: Current transaction is aborted (please ROLLBACK)" (6ms)
+    0.4s  [A] SELECT mssql_exec('ms', 'UPDATE scoot_spike.cp_state SET watermark = watermark + 1 WHERE pipeline = ''p1''') AS n
+            -> ERROR go=*duckdb.Error duckdb.Type=10 msg="TransactionContext Error: Current transaction is aborted (please ROLLBACK)" (1ms)
+    0.4s  -- A tries COMMIT:
+    0.4s  [A] COMMIT
+            -> (no rows) (3ms)
+    0.4s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(session_id AS int) AS spid, CAST(open_transaction_count AS int) AS open_tran, CAST(status AS varchar(20)) AS status FROM sys.dm_exec_sessions WHERE session_id = 52')
+            -> {spid=52, open_tran=0, status=sleeping} (4ms)
+    0.4s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(request_session_id AS int) AS spid, CAST(request_mode AS varchar(10)) AS mode, CAST(request_owner_type AS varchar(30)) AS owner, CAST(request_status AS varchar(10)) AS status, CAST(resource_description AS varchar(100)) AS res FROM sys.dm_tran_locks WHERE r …
+            -> (no rows) (11ms)
+    0.4s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT pipeline, watermark FROM scoot_spike.cp_state')
+            -> {pipeline=p1, watermark=0} (3ms)
+    0.4s  [obs] SELECT mssql_exec('ms', 'UPDATE scoot_spike.cp_state SET watermark = 0 WHERE pipeline = ''p1''') AS n
+            -> {n=1} (6ms)
+    0.4s  
+    0.4s  === 6. severity-16 THROW via mssql_exec
+    0.4s  [A] BEGIN
+            -> (no rows) (1ms)
+            -> {n=1} (4ms)
+    0.4s  [A] SELECT mssql_exec('ms', 'UPDATE scoot_spike.cp_state SET watermark = watermark + 100 WHERE pipeline = ''p1''') AS n
+            -> {n=1} (4ms)
+    0.5s  -- the failing statement:
+    0.5s  [A] SELECT mssql_exec('ms', 'THROW 50002, N''scoot test throw'', 1')
+            -> ERROR go=*errors.joinError duckdb.Type=32 msg="Invalid Input Error: MSSQL execution error: SQL Server error 50002: scoot test throw" (4ms)
+    0.5s  [A] SET mssql_query_timeout = 30
+            -> ERROR go=*duckdb.Error duckdb.Type=10 msg="TransactionContext Error: Current transaction is aborted (please ROLLBACK)" (1ms)
+    0.5s  -- server side, seen from outside (A's spid 53):
+    0.5s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(session_id AS int) AS spid, CAST(open_transaction_count AS int) AS open_tran, CAST(status AS varchar(20)) AS status FROM sys.dm_exec_sessions WHERE session_id = 53')
+            -> {spid=53, open_tran=1, status=sleeping} (12ms)
+    0.5s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(request_session_id AS int) AS spid, CAST(request_mode AS varchar(10)) AS mode, CAST(request_owner_type AS varchar(30)) AS owner, CAST(request_status AS varchar(10)) AS status, CAST(resource_description AS varchar(100)) AS res FROM sys.dm_tran_locks WHERE r …
+            -> {spid=53, mode=X, owner=TRANSACTION, status=GRANT, res=0:[scoot_spike:p1]:(00c2d620)                                                                       } (12ms)
+    0.5s  -- can A carry on?
+    0.5s  [A] SELECT * FROM mssql_scan('ms', 'SELECT CAST(@@SPID AS int) AS spid, @@TRANCOUNT AS trancount, CAST(XACT_STATE() AS int) AS xact_state, APPLOCK_MODE(''public'', N''scoot_spike:p1'', ''Transaction'') AS applock_mode')
+            -> ERROR go=*duckdb.Error duckdb.Type=10 msg="TransactionContext Error: Current transaction is aborted (please ROLLBACK)" (5ms)
+    0.5s  [A] SELECT mssql_exec('ms', 'UPDATE scoot_spike.cp_state SET watermark = watermark + 1 WHERE pipeline = ''p1''') AS n
+            -> ERROR go=*duckdb.Error duckdb.Type=10 msg="TransactionContext Error: Current transaction is aborted (please ROLLBACK)" (1ms)
+    0.5s  -- A tries COMMIT:
+    0.5s  [A] COMMIT
+            -> (no rows) (4ms)
+    0.5s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(session_id AS int) AS spid, CAST(open_transaction_count AS int) AS open_tran, CAST(status AS varchar(20)) AS status FROM sys.dm_exec_sessions WHERE session_id = 53')
+            -> {spid=53, open_tran=0, status=sleeping} (5ms)
+    0.5s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(request_session_id AS int) AS spid, CAST(request_mode AS varchar(10)) AS mode, CAST(request_owner_type AS varchar(30)) AS owner, CAST(request_status AS varchar(10)) AS status, CAST(resource_description AS varchar(100)) AS res FROM sys.dm_tran_locks WHERE r …
+            -> (no rows) (11ms)
+    0.5s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT pipeline, watermark FROM scoot_spike.cp_state')
+            -> {pipeline=p1, watermark=0} (3ms)
+    0.5s  [obs] SELECT mssql_exec('ms', 'UPDATE scoot_spike.cp_state SET watermark = 0 WHERE pipeline = ''p1''') AS n
+            -> {n=1} (7ms)
+    0.5s  
+    0.5s  === 6. RAISERROR severity 16 via mssql_exec
+    0.5s  [A] BEGIN
+            -> (no rows) (1ms)
+            -> {n=1} (4ms)
+    0.5s  [A] SELECT mssql_exec('ms', 'UPDATE scoot_spike.cp_state SET watermark = watermark + 100 WHERE pipeline = ''p1''') AS n
+            -> {n=1} (3ms)
+    0.5s  -- the failing statement:
+    0.5s  [A] SELECT mssql_exec('ms', 'RAISERROR(N''scoot raiserror %d'', 16, 1, 7)')
+            -> ERROR go=*errors.joinError duckdb.Type=32 msg="Invalid Input Error: MSSQL execution error: SQL Server error 50000: scoot raiserror 7" (3ms)
+    0.5s  [A] SET mssql_query_timeout = 30
+            -> ERROR go=*duckdb.Error duckdb.Type=10 msg="TransactionContext Error: Current transaction is aborted (please ROLLBACK)" (2ms)
+    0.5s  -- server side, seen from outside (A's spid 52):
+    0.5s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(session_id AS int) AS spid, CAST(open_transaction_count AS int) AS open_tran, CAST(status AS varchar(20)) AS status FROM sys.dm_exec_sessions WHERE session_id = 52')
+            -> {spid=52, open_tran=1, status=sleeping} (4ms)
+    0.6s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(request_session_id AS int) AS spid, CAST(request_mode AS varchar(10)) AS mode, CAST(request_owner_type AS varchar(30)) AS owner, CAST(request_status AS varchar(10)) AS status, CAST(resource_description AS varchar(100)) AS res FROM sys.dm_tran_locks WHERE r …
+            -> {spid=52, mode=X, owner=TRANSACTION, status=GRANT, res=0:[scoot_spike:p1]:(00c2d620)                                                                       } (11ms)
+    0.6s  -- can A carry on?
+    0.6s  [A] SELECT * FROM mssql_scan('ms', 'SELECT CAST(@@SPID AS int) AS spid, @@TRANCOUNT AS trancount, CAST(XACT_STATE() AS int) AS xact_state, APPLOCK_MODE(''public'', N''scoot_spike:p1'', ''Transaction'') AS applock_mode')
+            -> ERROR go=*duckdb.Error duckdb.Type=10 msg="TransactionContext Error: Current transaction is aborted (please ROLLBACK)" (3ms)
+    0.6s  [A] SELECT mssql_exec('ms', 'UPDATE scoot_spike.cp_state SET watermark = watermark + 1 WHERE pipeline = ''p1''') AS n
+            -> ERROR go=*duckdb.Error duckdb.Type=10 msg="TransactionContext Error: Current transaction is aborted (please ROLLBACK)" (1ms)
+    0.6s  -- A tries COMMIT:
+    0.6s  [A] COMMIT
+            -> (no rows) (3ms)
+    0.6s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(session_id AS int) AS spid, CAST(open_transaction_count AS int) AS open_tran, CAST(status AS varchar(20)) AS status FROM sys.dm_exec_sessions WHERE session_id = 52')
+            -> {spid=52, open_tran=0, status=sleeping} (4ms)
+    0.6s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(request_session_id AS int) AS spid, CAST(request_mode AS varchar(10)) AS mode, CAST(request_owner_type AS varchar(30)) AS owner, CAST(request_status AS varchar(10)) AS status, CAST(resource_description AS varchar(100)) AS res FROM sys.dm_tran_locks WHERE r …
+            -> (no rows) (11ms)
+    0.6s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT pipeline, watermark FROM scoot_spike.cp_state')
+            -> {pipeline=p1, watermark=0} (3ms)
+    0.6s  [obs] SELECT mssql_exec('ms', 'UPDATE scoot_spike.cp_state SET watermark = 0 WHERE pipeline = ''p1''') AS n
+            -> {n=1} (6ms)
+    0.6s  
+    0.6s  === 6. THROW with SET XACT_ABORT ON in the batch
+    0.6s  [A] BEGIN
+            -> (no rows) (1ms)
+            -> {n=1} (3ms)
+    0.6s  [A] SELECT mssql_exec('ms', 'UPDATE scoot_spike.cp_state SET watermark = watermark + 100 WHERE pipeline = ''p1''') AS n
+            -> {n=1} (2ms)
+    0.6s  -- the failing statement:
+    0.6s  [A] SELECT mssql_exec('ms', 'SET XACT_ABORT ON; THROW 50003, N''scoot xact_abort throw'', 1')
+            -> ERROR go=*errors.joinError duckdb.Type=32 msg="Invalid Input Error: MSSQL execution error: SQL Server error 50003: scoot xact_abort throw" (4ms)
+    0.6s  [A] SET mssql_query_timeout = 30
+            -> ERROR go=*duckdb.Error duckdb.Type=10 msg="TransactionContext Error: Current transaction is aborted (please ROLLBACK)" (1ms)
+    0.6s  -- server side, seen from outside (A's spid 53):
+    0.6s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(session_id AS int) AS spid, CAST(open_transaction_count AS int) AS open_tran, CAST(status AS varchar(20)) AS status FROM sys.dm_exec_sessions WHERE session_id = 53')
+            -> {spid=53, open_tran=0, status=sleeping} (3ms)
+    0.6s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(request_session_id AS int) AS spid, CAST(request_mode AS varchar(10)) AS mode, CAST(request_owner_type AS varchar(30)) AS owner, CAST(request_status AS varchar(10)) AS status, CAST(resource_description AS varchar(100)) AS res FROM sys.dm_tran_locks WHERE r …
+            -> (no rows) (11ms)
+    0.6s  -- can A carry on?
+    0.6s  [A] SELECT * FROM mssql_scan('ms', 'SELECT CAST(@@SPID AS int) AS spid, @@TRANCOUNT AS trancount, CAST(XACT_STATE() AS int) AS xact_state, APPLOCK_MODE(''public'', N''scoot_spike:p1'', ''Transaction'') AS applock_mode')
+            -> ERROR go=*duckdb.Error duckdb.Type=32 msg="Invalid Input Error: SQL Server error [3971, severity 16]: The server failed to resume the transaction. Desc:3500000004.\n\nLINE 1: SELECT * FROM mssql_scan('ms', 'SELECT CAST(@@SPID AS int) AS spid, @...\n                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^" (7ms)
+    0.6s  [A] SELECT mssql_exec('ms', 'UPDATE scoot_spike.cp_state SET watermark = watermark + 1 WHERE pipeline = ''p1''') AS n
+            -> ERROR go=*duckdb.Error duckdb.Type=10 msg="TransactionContext Error: Current transaction is aborted (please ROLLBACK)" (2ms)
+    0.6s  -- A tries COMMIT:
+    0.6s  [A] COMMIT
+            -> (no rows) (1ms)
+    0.6s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(session_id AS int) AS spid, CAST(open_transaction_count AS int) AS open_tran, CAST(status AS varchar(20)) AS status FROM sys.dm_exec_sessions WHERE session_id = 53')
+            -> (no rows) (4ms)
+    0.6s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(request_session_id AS int) AS spid, CAST(request_mode AS varchar(10)) AS mode, CAST(request_owner_type AS varchar(30)) AS owner, CAST(request_status AS varchar(10)) AS status, CAST(resource_description AS varchar(100)) AS res FROM sys.dm_tran_locks WHERE r …
+            -> (no rows) (12ms)
+    0.6s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT pipeline, watermark FROM scoot_spike.cp_state')
+            -> {pipeline=p1, watermark=0} (5ms)
+    0.7s  [obs] SELECT mssql_exec('ms', 'UPDATE scoot_spike.cp_state SET watermark = 0 WHERE pipeline = ''p1''') AS n
+            -> {n=1} (8ms)
+    0.7s  
+    0.7s  === 6. conversion error via mssql_scan
+    0.7s  [A] BEGIN
+            -> (no rows) (2ms)
+            -> {n=1} (5ms)
+    0.7s  [A] SELECT mssql_exec('ms', 'UPDATE scoot_spike.cp_state SET watermark = watermark + 100 WHERE pipeline = ''p1''') AS n
+            -> {n=1} (4ms)
+    0.7s  -- the failing statement:
+    0.7s  [A] SELECT * FROM mssql_scan('ms', 'SELECT CAST(''abc'' AS int) AS x')
+            -> ERROR go=*errors.joinError duckdb.Type=32 msg="Invalid Input Error: SQL Server error [245, severity 16]: Conversion failed when converting the varchar value 'abc' to data type int." (17ms)
+    0.7s  [A] SET mssql_query_timeout = 30
+            -> ERROR go=*duckdb.Error duckdb.Type=10 msg="TransactionContext Error: Current transaction is aborted (please ROLLBACK)" (1ms)
+    0.7s  -- server side, seen from outside (A's spid 52):
+    0.7s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(session_id AS int) AS spid, CAST(open_transaction_count AS int) AS open_tran, CAST(status AS varchar(20)) AS status FROM sys.dm_exec_sessions WHERE session_id = 52')
+            -> {spid=52, open_tran=0, status=running} (15ms)
+    0.7s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(request_session_id AS int) AS spid, CAST(request_mode AS varchar(10)) AS mode, CAST(request_owner_type AS varchar(30)) AS owner, CAST(request_status AS varchar(10)) AS status, CAST(resource_description AS varchar(100)) AS res FROM sys.dm_tran_locks WHERE r …
+            -> (no rows) (12ms)
+    0.7s  -- can A carry on?
+    0.7s  [A] SELECT * FROM mssql_scan('ms', 'SELECT CAST(@@SPID AS int) AS spid, @@TRANCOUNT AS trancount, CAST(XACT_STATE() AS int) AS xact_state, APPLOCK_MODE(''public'', N''scoot_spike:p1'', ''Transaction'') AS applock_mode')
+            -> ERROR go=*duckdb.Error duckdb.Type=28 msg="IO Error: Failed to execute SQL batch: Cannot execute: connection not in Idle state (current: Disconnected); it was taken to Executing by 'scan result stream' on thread 8856111, this is thread 16113127\n\nLINE 1: SELECT * FROM mssql_scan('ms', 'SELECT CAST(@@SPID AS int) AS spid, @...\n                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    0.7s  [A] SELECT mssql_exec('ms', 'UPDATE scoot_spike.cp_state SET watermark = watermark + 1 WHERE pipeline = ''p1''') AS n
+            -> ERROR go=*duckdb.Error duckdb.Type=10 msg="TransactionContext Error: Current transaction is aborted (please ROLLBACK)" (1ms)
+    0.7s  -- A tries COMMIT:
+    0.7s  [A] COMMIT
+            -> (no rows) (1ms)
+    0.7s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(session_id AS int) AS spid, CAST(open_transaction_count AS int) AS open_tran, CAST(status AS varchar(20)) AS status FROM sys.dm_exec_sessions WHERE session_id = 52')
+            -> {spid=52, open_tran=0, status=running} (4ms)
+    0.7s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(request_session_id AS int) AS spid, CAST(request_mode AS varchar(10)) AS mode, CAST(request_owner_type AS varchar(30)) AS owner, CAST(request_status AS varchar(10)) AS status, CAST(resource_description AS varchar(100)) AS res FROM sys.dm_tran_locks WHERE r …
+            -> (no rows) (11ms)
+    0.7s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT pipeline, watermark FROM scoot_spike.cp_state')
+            -> {pipeline=p1, watermark=0} (3ms)
+    0.7s  [obs] SELECT mssql_exec('ms', 'UPDATE scoot_spike.cp_state SET watermark = 0 WHERE pipeline = ''p1''') AS n
+            -> {n=1} (7ms)
+    0.7s  
+    0.7s  === 6. constraint violation via catalog INSERT
+    0.7s  [A] BEGIN
+            -> (no rows) (2ms)
+            -> {n=1} (4ms)
+    0.8s  [A] SELECT mssql_exec('ms', 'UPDATE scoot_spike.cp_state SET watermark = watermark + 100 WHERE pipeline = ''p1''') AS n
+            -> {n=1} (5ms)
+    0.8s  -- the failing statement:
+    0.8s  [A] INSERT INTO ms.scoot_spike.cp_state VALUES ('p1', 5)
+            -> ERROR go=*errors.joinError duckdb.Type=28 msg="IO Error: INSERT failed at statement 0 (rows 0-0): [2627] Violation of PRIMARY KEY constraint 'PK__cp_state__F9DD9448FFAA8AF7'. Cannot insert duplicate key in object 'scoot_spike.cp_state'. The duplicate key value is (p1).; the 0 row(s) from the batches before it are in the open transaction; ROLLBACK discards them" (39ms)
+    0.8s  [A] SET mssql_query_timeout = 30
+            -> ERROR go=*duckdb.Error duckdb.Type=10 msg="TransactionContext Error: Current transaction is aborted (please ROLLBACK)" (1ms)
+    0.8s  -- server side, seen from outside (A's spid 52):
+    0.8s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(session_id AS int) AS spid, CAST(open_transaction_count AS int) AS open_tran, CAST(status AS varchar(20)) AS status FROM sys.dm_exec_sessions WHERE session_id = 52')
+            -> {spid=52, open_tran=1, status=sleeping} (19ms)
+    0.8s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(request_session_id AS int) AS spid, CAST(request_mode AS varchar(10)) AS mode, CAST(request_owner_type AS varchar(30)) AS owner, CAST(request_status AS varchar(10)) AS status, CAST(resource_description AS varchar(100)) AS res FROM sys.dm_tran_locks WHERE r …
+            -> {spid=52, mode=X, owner=TRANSACTION, status=GRANT, res=0:[scoot_spike:p1]:(00c2d620)                                                                       } (12ms)
+    0.8s  -- can A carry on?
+    0.8s  [A] SELECT * FROM mssql_scan('ms', 'SELECT CAST(@@SPID AS int) AS spid, @@TRANCOUNT AS trancount, CAST(XACT_STATE() AS int) AS xact_state, APPLOCK_MODE(''public'', N''scoot_spike:p1'', ''Transaction'') AS applock_mode')
+            -> ERROR go=*duckdb.Error duckdb.Type=10 msg="TransactionContext Error: Current transaction is aborted (please ROLLBACK)" (6ms)
+    0.8s  [A] SELECT mssql_exec('ms', 'UPDATE scoot_spike.cp_state SET watermark = watermark + 1 WHERE pipeline = ''p1''') AS n
+            -> ERROR go=*duckdb.Error duckdb.Type=10 msg="TransactionContext Error: Current transaction is aborted (please ROLLBACK)" (1ms)
+    0.8s  -- A tries COMMIT:
+    0.8s  [A] COMMIT
+            -> (no rows) (3ms)
+    0.8s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(session_id AS int) AS spid, CAST(open_transaction_count AS int) AS open_tran, CAST(status AS varchar(20)) AS status FROM sys.dm_exec_sessions WHERE session_id = 52')
+            -> {spid=52, open_tran=0, status=sleeping} (4ms)
+    0.9s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(request_session_id AS int) AS spid, CAST(request_mode AS varchar(10)) AS mode, CAST(request_owner_type AS varchar(30)) AS owner, CAST(request_status AS varchar(10)) AS status, CAST(resource_description AS varchar(100)) AS res FROM sys.dm_tran_locks WHERE r …
+            -> (no rows) (17ms)
+    0.9s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT pipeline, watermark FROM scoot_spike.cp_state')
+            -> {pipeline=p1, watermark=0} (5ms)
+    0.9s  [obs] SELECT mssql_exec('ms', 'UPDATE scoot_spike.cp_state SET watermark = 0 WHERE pipeline = ''p1''') AS n
+            -> {n=1} (10ms)
+    0.9s  
+    0.9s  === 6. pure DuckDB error (no SQL Server involved)
+    0.9s  [A] BEGIN
+            -> (no rows) (2ms)
+            -> {n=1} (6ms)
+    0.9s  [A] SELECT mssql_exec('ms', 'UPDATE scoot_spike.cp_state SET watermark = watermark + 100 WHERE pipeline = ''p1''') AS n
+            -> {n=1} (6ms)
+    0.9s  -- the failing statement:
+    0.9s  [A] SELECT error('duckdb-side failure')
+            -> ERROR go=*errors.joinError duckdb.Type=32 msg="Invalid Input Error: duckdb-side failure" (3ms)
+    0.9s  [A] SET mssql_query_timeout = 30
+            -> ERROR go=*duckdb.Error duckdb.Type=10 msg="TransactionContext Error: Current transaction is aborted (please ROLLBACK)" (1ms)
+    0.9s  -- server side, seen from outside (A's spid 53):
+    0.9s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(session_id AS int) AS spid, CAST(open_transaction_count AS int) AS open_tran, CAST(status AS varchar(20)) AS status FROM sys.dm_exec_sessions WHERE session_id = 53')
+            -> {spid=53, open_tran=1, status=sleeping} (4ms)
+    0.9s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(request_session_id AS int) AS spid, CAST(request_mode AS varchar(10)) AS mode, CAST(request_owner_type AS varchar(30)) AS owner, CAST(request_status AS varchar(10)) AS status, CAST(resource_description AS varchar(100)) AS res FROM sys.dm_tran_locks WHERE r …
+            -> {spid=53, mode=X, owner=TRANSACTION, status=GRANT, res=0:[scoot_spike:p1]:(00c2d620)                                                                       } (15ms)
+    0.9s  -- can A carry on?
+    0.9s  [A] SELECT * FROM mssql_scan('ms', 'SELECT CAST(@@SPID AS int) AS spid, @@TRANCOUNT AS trancount, CAST(XACT_STATE() AS int) AS xact_state, APPLOCK_MODE(''public'', N''scoot_spike:p1'', ''Transaction'') AS applock_mode')
+            -> ERROR go=*duckdb.Error duckdb.Type=10 msg="TransactionContext Error: Current transaction is aborted (please ROLLBACK)" (6ms)
+    0.9s  [A] SELECT mssql_exec('ms', 'UPDATE scoot_spike.cp_state SET watermark = watermark + 1 WHERE pipeline = ''p1''') AS n
+            -> ERROR go=*duckdb.Error duckdb.Type=10 msg="TransactionContext Error: Current transaction is aborted (please ROLLBACK)" (3ms)
+    0.9s  -- A tries COMMIT:
+    0.9s  [A] COMMIT
+            -> (no rows) (3ms)
+    0.9s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(session_id AS int) AS spid, CAST(open_transaction_count AS int) AS open_tran, CAST(status AS varchar(20)) AS status FROM sys.dm_exec_sessions WHERE session_id = 53')
+            -> {spid=53, open_tran=0, status=sleeping} (5ms)
+    1.0s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(request_session_id AS int) AS spid, CAST(request_mode AS varchar(10)) AS mode, CAST(request_owner_type AS varchar(30)) AS owner, CAST(request_status AS varchar(10)) AS status, CAST(resource_description AS varchar(100)) AS res FROM sys.dm_tran_locks WHERE r …
+            -> (no rows) (15ms)
+    1.0s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT pipeline, watermark FROM scoot_spike.cp_state')
+            -> {pipeline=p1, watermark=0} (4ms)
+    1.0s  [obs] SELECT mssql_exec('ms', 'UPDATE scoot_spike.cp_state SET watermark = 0 WHERE pipeline = ''p1''') AS n
+            -> {n=1} (11ms)
+    1.0s  
+    1.0s  === 6. DuckDB parser error
+    1.0s  [A] BEGIN
+            -> (no rows) (1ms)
+            -> {n=1} (6ms)
+    1.0s  [A] SELECT mssql_exec('ms', 'UPDATE scoot_spike.cp_state SET watermark = watermark + 100 WHERE pipeline = ''p1''') AS n
+            -> {n=1} (5ms)
+    1.0s  -- the failing statement:
+    1.0s  [A] SELEC 1
+            -> ERROR go=*duckdb.Error duckdb.Type=14 msg="Parser Error: syntax error at or near \"SELEC\"\n\nLINE 1: SELEC 1\n        ^^^^^" (0s)
+    1.0s  [A] SET mssql_query_timeout = 30
+            -> ERROR go=*duckdb.Error duckdb.Type=10 msg="TransactionContext Error: Current transaction is aborted (please ROLLBACK)" (2ms)
+    1.0s  -- server side, seen from outside (A's spid 52):
+    1.0s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(session_id AS int) AS spid, CAST(open_transaction_count AS int) AS open_tran, CAST(status AS varchar(20)) AS status FROM sys.dm_exec_sessions WHERE session_id = 52')
+            -> {spid=52, open_tran=1, status=sleeping} (6ms)
+    1.0s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(request_session_id AS int) AS spid, CAST(request_mode AS varchar(10)) AS mode, CAST(request_owner_type AS varchar(30)) AS owner, CAST(request_status AS varchar(10)) AS status, CAST(resource_description AS varchar(100)) AS res FROM sys.dm_tran_locks WHERE r …
+            -> {spid=52, mode=X, owner=TRANSACTION, status=GRANT, res=0:[scoot_spike:p1]:(00c2d620)                                                                       } (12ms)
+    1.0s  -- can A carry on?
+    1.0s  [A] SELECT * FROM mssql_scan('ms', 'SELECT CAST(@@SPID AS int) AS spid, @@TRANCOUNT AS trancount, CAST(XACT_STATE() AS int) AS xact_state, APPLOCK_MODE(''public'', N''scoot_spike:p1'', ''Transaction'') AS applock_mode')
+            -> ERROR go=*duckdb.Error duckdb.Type=10 msg="TransactionContext Error: Current transaction is aborted (please ROLLBACK)" (5ms)
+    1.0s  [A] SELECT mssql_exec('ms', 'UPDATE scoot_spike.cp_state SET watermark = watermark + 1 WHERE pipeline = ''p1''') AS n
+            -> ERROR go=*duckdb.Error duckdb.Type=10 msg="TransactionContext Error: Current transaction is aborted (please ROLLBACK)" (2ms)
+    1.0s  -- A tries COMMIT:
+    1.0s  [A] COMMIT
+            -> (no rows) (3ms)
+    1.0s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(session_id AS int) AS spid, CAST(open_transaction_count AS int) AS open_tran, CAST(status AS varchar(20)) AS status FROM sys.dm_exec_sessions WHERE session_id = 52')
+            -> {spid=52, open_tran=0, status=sleeping} (5ms)
+    1.0s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(request_session_id AS int) AS spid, CAST(request_mode AS varchar(10)) AS mode, CAST(request_owner_type AS varchar(30)) AS owner, CAST(request_status AS varchar(10)) AS status, CAST(resource_description AS varchar(100)) AS res FROM sys.dm_tran_locks WHERE r …
+            -> (no rows) (12ms)
+    1.0s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT pipeline, watermark FROM scoot_spike.cp_state')
+            -> {pipeline=p1, watermark=0} (4ms)
+    1.1s  [obs] SELECT mssql_exec('ms', 'UPDATE scoot_spike.cp_state SET watermark = 0 WHERE pipeline = ''p1''') AS n
+            -> {n=1} (10ms)
+    1.1s  
+    1.1s  === 6. mssql_exec exceeding mssql_query_timeout (set to 3 s)
+    1.1s  [A] BEGIN
+            -> (no rows) (1ms)
+            -> {n=1} (6ms)
+    1.1s  [A] SELECT mssql_exec('ms', 'UPDATE scoot_spike.cp_state SET watermark = watermark + 100 WHERE pipeline = ''p1''') AS n
+            -> {n=1} (4ms)
+    1.1s  [A] SET mssql_query_timeout = 3
+            -> (no rows) (4ms)
+    1.1s  -- the failing statement:
+    4.1s  [A] SELECT mssql_exec('ms', 'WAITFOR DELAY ''00:00:08''')
+            -> ERROR go=*errors.joinError duckdb.Type=32 msg="Invalid Input Error: MSSQL execution error: Query timeout" (3.066s)
+    4.1s  [A] SET mssql_query_timeout = 30
+            -> ERROR go=*duckdb.Error duckdb.Type=10 msg="TransactionContext Error: Current transaction is aborted (please ROLLBACK)" (1ms)
+    4.1s  -- server side, seen from outside (A's spid 53):
+    4.1s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(session_id AS int) AS spid, CAST(open_transaction_count AS int) AS open_tran, CAST(status AS varchar(20)) AS status FROM sys.dm_exec_sessions WHERE session_id = 53')
+            -> {spid=53, open_tran=1, status=sleeping} (5ms)
+    4.2s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(request_session_id AS int) AS spid, CAST(request_mode AS varchar(10)) AS mode, CAST(request_owner_type AS varchar(30)) AS owner, CAST(request_status AS varchar(10)) AS status, CAST(resource_description AS varchar(100)) AS res FROM sys.dm_tran_locks WHERE r …
+            -> {spid=53, mode=X, owner=TRANSACTION, status=GRANT, res=0:[scoot_spike:p1]:(00c2d620)                                                                       } (13ms)
+    4.2s  -- can A carry on?
+    4.2s  [A] SELECT * FROM mssql_scan('ms', 'SELECT CAST(@@SPID AS int) AS spid, @@TRANCOUNT AS trancount, CAST(XACT_STATE() AS int) AS xact_state, APPLOCK_MODE(''public'', N''scoot_spike:p1'', ''Transaction'') AS applock_mode')
+            -> ERROR go=*duckdb.Error duckdb.Type=10 msg="TransactionContext Error: Current transaction is aborted (please ROLLBACK)" (5ms)
+    4.2s  [A] SELECT mssql_exec('ms', 'UPDATE scoot_spike.cp_state SET watermark = watermark + 1 WHERE pipeline = ''p1''') AS n
+            -> ERROR go=*duckdb.Error duckdb.Type=10 msg="TransactionContext Error: Current transaction is aborted (please ROLLBACK)" (4ms)
+    4.2s  -- A tries COMMIT:
+    4.2s  [A] COMMIT
+            -> (no rows) (5ms)
+    4.2s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(session_id AS int) AS spid, CAST(open_transaction_count AS int) AS open_tran, CAST(status AS varchar(20)) AS status FROM sys.dm_exec_sessions WHERE session_id = 53')
+            -> {spid=53, open_tran=0, status=sleeping} (5ms)
+    4.2s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(request_session_id AS int) AS spid, CAST(request_mode AS varchar(10)) AS mode, CAST(request_owner_type AS varchar(30)) AS owner, CAST(request_status AS varchar(10)) AS status, CAST(resource_description AS varchar(100)) AS res FROM sys.dm_tran_locks WHERE r …
+            -> (no rows) (15ms)
+    4.2s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT pipeline, watermark FROM scoot_spike.cp_state')
+            -> {pipeline=p1, watermark=0} (3ms)
+    4.2s  [obs] SELECT mssql_exec('ms', 'UPDATE scoot_spike.cp_state SET watermark = 0 WHERE pipeline = ''p1''') AS n
+            -> {n=1} (14ms)
+    4.2s  
+    4.2s  === 6. a failed statement on B while A is in a transaction
+    4.2s  [A] BEGIN
+            -> (no rows) (1ms)
+            -> {n=1} (6ms)
+    4.2s  [A] SELECT mssql_exec('ms', 'UPDATE scoot_spike.cp_state SET watermark = 555 WHERE pipeline = ''p1''') AS n
+            -> {n=1} (5ms)
+    4.2s  [B] SELECT mssql_exec('ms', 'THROW 50004, N''B autocommit failure'', 1') AS n
+            -> ERROR go=*errors.joinError duckdb.Type=32 msg="Invalid Input Error: MSSQL execution error: SQL Server error 50004: B autocommit failure" (7ms)
+    4.2s  [B] BEGIN
+            -> (no rows) (3ms)
+    4.2s  [B] SELECT mssql_exec('ms', 'SELEC nonsense') AS n
+            -> ERROR go=*errors.joinError duckdb.Type=32 msg="Invalid Input Error: MSSQL execution error: SQL Server error 2812: Could not find stored procedure 'SELEC'." (9ms)
+    4.2s  [B] ROLLBACK
+            -> (no rows) (4ms)
+    4.2s  [B] SELECT error('B duckdb failure')
+            -> ERROR go=*errors.joinError duckdb.Type=32 msg="Invalid Input Error: B duckdb failure" (2ms)
+    4.3s  [A] SELECT * FROM mssql_scan('ms', 'SELECT CAST(@@SPID AS int) AS spid, @@TRANCOUNT AS trancount, CAST(XACT_STATE() AS int) AS xact_state, APPLOCK_MODE(''public'', N''scoot_spike:p1'', ''Transaction'') AS applock_mode')
+            -> {spid=52, trancount=1, xact_state=1, applock_mode=Exclusive} (8ms)
+    4.3s  [A] SELECT * FROM mssql_scan('ms', 'SELECT watermark FROM scoot_spike.cp_state WHERE pipeline = ''p1''')
+            -> {watermark=555} (19ms)
+    4.3s  [A] COMMIT
+            -> (no rows) (15ms)
+    4.3s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT pipeline, watermark FROM scoot_spike.cp_state')
+            -> {pipeline=p1, watermark=555} (5ms)
+    4.3s  [obs] SELECT mssql_exec('ms', 'DROP TABLE IF EXISTS scoot_spike.cp_state') AS n
+            -> {n=0} (21ms)

@@ -1,0 +1,143 @@
+    0.2s  [obs] SELECT name, value FROM duckdb_settings() WHERE name LIKE 'mssql%' AND (name LIKE '%timeout%' OR name LIKE '%pool%' OR name LIKE '%connection%' OR name LIKE '%idle%' OR name LIKE '%cache%') ORDER BY name
+            -> {name=mssql_acquire_timeout, value=30} {name=mssql_attach_validation_timeout, value=0} {name=mssql_browser_timeout_seconds, value=3} {name=mssql_catalog_cache_ttl, value=0} {name=mssql_connection_cache, value=true} {name=mssql_connection_limit, value=64} {name=mssql_connection_timeout, value=30} {name=mssql_exec_invalidate_cache, value=false} {name=mssql_idle_timeout, value=300} {name=mssql_metadata_timeout, value=300} {name=mssql_min_connections, value=0} {name=mssql_query_timeout, value=30} … (14 rows) (20ms)
+    0.2s  [obs] SELECT mssql_exec('ms', 'DROP TABLE IF EXISTS scoot_spike.cp_target') AS n
+            -> {n=0} (4ms)
+    0.2s  [obs] SELECT mssql_exec('ms', 'DROP TABLE IF EXISTS scoot_spike.cp_target_old') AS n
+            -> {n=0} (7ms)
+    0.2s  [obs] SELECT mssql_exec('ms', 'DROP TABLE IF EXISTS scoot_spike.cp_stage') AS n
+            -> {n=0} (5ms)
+    0.2s  [obs] SELECT mssql_exec('ms', 'DROP TABLE IF EXISTS scoot_spike.cp_state') AS n
+            -> {n=0} (5ms)
+    0.2s  [obs] SELECT mssql_exec('ms', 'CREATE TABLE scoot_spike.cp_target (id int NOT NULL, label nvarchar(50) NULL, amount decimal(12,2) NULL)') AS n
+            -> {n=0} (25ms)
+    0.2s  [obs] SELECT mssql_exec('ms', 'INSERT INTO scoot_spike.cp_target VALUES (1, N''old'', 1.00)') AS n
+            -> {n=1} (16ms)
+    0.3s  [obs] SELECT mssql_exec('ms', 'CREATE TABLE scoot_spike.cp_stage (id int NOT NULL, label nvarchar(50) NULL, amount decimal(12,2) NULL, loaded_by varchar(10) NULL)') AS n
+            -> {n=0} (18ms)
+    0.3s  [obs] SELECT mssql_exec('ms', 'CREATE TABLE scoot_spike.cp_state (pipeline varchar(100) NOT NULL PRIMARY KEY, watermark bigint NOT NULL, updated_at datetime2(3) NOT NULL)') AS n
+            -> {n=0} (28ms)
+    0.3s  [obs] SELECT mssql_exec('ms', 'INSERT INTO scoot_spike.cp_state VALUES (''p1'', 0, SYSUTCDATETIME())') AS n
+            -> {n=1} (22ms)
+    0.3s  [obs] SELECT mssql_invalidate_cache('ms')
+            -> {mssql_invalidate_cache('ms')=true} (2ms)
+    0.3s  [obs] SELECT mssql_exec('ms', 'DROP TABLE IF EXISTS scoot_spike.cp_load_c') AS n
+            -> {n=0} (8ms)
+    0.3s  [obs] SELECT mssql_exec('ms', 'DROP TABLE IF EXISTS scoot_spike.cp_load_d') AS n
+            -> {n=0} (8ms)
+    0.3s  [obs] SELECT mssql_exec('ms', 'DROP TABLE IF EXISTS scoot_spike.cp_scratch_b') AS n
+            -> {n=0} (8ms)
+    0.3s  [obs] SELECT mssql_exec('ms', 'DROP TABLE IF EXISTS scoot_spike.cp_scratch_c') AS n
+            -> {n=0} (10ms)
+    0.4s  [obs] SELECT mssql_exec('ms', 'DROP TABLE IF EXISTS scoot_spike.cp_scratch_d') AS n
+            -> {n=0} (14ms)
+    0.4s  [obs] SELECT mssql_exec('ms', 'CREATE TABLE scoot_spike.cp_load_c (id int NOT NULL, label nvarchar(50) NULL, amount decimal(12,2) NULL)') AS n
+            -> {n=0} (15ms)
+    0.4s  [obs] SELECT mssql_exec('ms', 'CREATE TABLE scoot_spike.cp_load_d (id int NOT NULL, label nvarchar(50) NULL, amount decimal(12,2) NULL)') AS n
+            -> {n=0} (13ms)
+    0.4s  [obs] SELECT mssql_invalidate_cache('ms')
+            -> {mssql_invalidate_cache('ms')=true} (2ms)
+    0.4s  -- fill B's cache of the OLD cp_target shape through the catalog:
+    0.4s  [B] SELECT * FROM ms.scoot_spike.cp_target
+            -> {id=1, label=old, amount=1} (9ms)
+    0.4s  
+    0.4s  === 4. A takes the lock and goes idle; B, C, D work
+    0.4s  [A] BEGIN
+            -> (no rows) (1ms)
+    0.4s  [A] SELECT mssql_exec('ms', 'DECLARE @r int; EXEC @r = sp_getapplock @Resource = N''scoot_spike:p1'', @LockMode = ''Exclusive'', @LockOwner = ''Transaction'', @LockTimeout = 0; IF @r < 0 BEGIN DECLARE @m nvarchar(200) = CONCAT(N''scoot applock not granted, rc='', @r); THROW 50001, @m, 1; END') AS n
+            -> {n=1} (3ms)
+    0.4s  A pinned spid 52
+    0.4s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(request_session_id AS int) AS spid, CAST(request_mode AS varchar(10)) AS mode, CAST(request_owner_type AS varchar(30)) AS owner, CAST(request_status AS varchar(10)) AS status, CAST(resource_description AS varchar(100)) AS res FROM sys.dm_tran_locks WHERE r …
+            -> {spid=52, mode=X, owner=TRANSACTION, status=GRANT, res=0:[scoot_spike:p1]:(00c2d620)                                                                       } (36ms)
+    1.5s  [D] round 0 ok in 1.044s (spid now 55)
+    5.2s  [D] round 1 ok in 1.685s (spid now 57)
+    6.6s  [C] round 0 ok in 6.131s (spid now 55)
+    6.7s  [B] round 0 ok in 6.264s (spid now 56)
+   11.2s  [C] round 1 ok in 2.624s (spid now 55)
+   11.6s  [B] round 1 ok in 2.925s (spid now 54)
+   60.5s  A idle 1m0s; application locks on server: [[52 X TRANSACTION GRANT 0:[scoot_spike:p1]:(00c2d620)                                                                       ]]
+   73.2s  [C] round 15 FAILED after 2.638s: ERROR go=*errors.joinError duckdb.Type=32 msg="Invalid Input Error: MSSQL execution error: Query timeout"
+  120.5s  A idle 2m0s; application locks on server: [[52 X TRANSACTION GRANT 0:[scoot_spike:p1]:(00c2d620)                                                                       ]]
+  180.5s  A idle 3m0s; application locks on server: [[52 X TRANSACTION GRANT 0:[scoot_spike:p1]:(00c2d620)                                                                       ]]
+  240.5s  A idle 4m0s; application locks on server: [[52 X TRANSACTION GRANT 0:[scoot_spike:p1]:(00c2d620)                                                                       ]]
+  300.5s  A idle 5m0s; application locks on server: [[52 X TRANSACTION GRANT 0:[scoot_spike:p1]:(00c2d620)                                                                       ]]
+  360.6s  A idle 6m0s; application locks on server: [[52 X TRANSACTION GRANT 0:[scoot_spike:p1]:(00c2d620)                                                                       ]]
+  362.9s  worker rounds [ok failed]: map[B:[75 0] C:[77 1] D:[132 0]]
+  362.9s  [obs] SELECT * FROM mssql_pool_stats()
+            -> {db=ms, total_connections=6, idle_connections=5, active_connections=1, connections_created=6, connections_closed=0, acquire_count=2521, acquire_timeout_count=0, pinned_count=1, creation_failures=0, last_create_error=, last_create_error_age_ms=<nil>} (3ms)
+  362.9s  
+  362.9s  === 4. after the idle period: is A the same session, still holding the lock?
+  362.9s  A spid now 52 (was 52)
+  362.9s  [A] SELECT * FROM mssql_scan('ms', 'SELECT CAST(@@SPID AS int) AS spid, @@TRANCOUNT AS trancount, CAST(XACT_STATE() AS int) AS xact_state, APPLOCK_MODE(''public'', N''scoot_spike:p1'', ''Transaction'') AS applock_mode')
+            -> {spid=52, trancount=1, xact_state=1, applock_mode=Exclusive} (10ms)
+  362.9s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(request_session_id AS int) AS spid, CAST(request_mode AS varchar(10)) AS mode, CAST(request_owner_type AS varchar(30)) AS owner, CAST(request_status AS varchar(10)) AS status, CAST(resource_description AS varchar(100)) AS res FROM sys.dm_tran_locks WHERE r …
+            -> {spid=52, mode=X, owner=TRANSACTION, status=GRANT, res=0:[scoot_spike:p1]:(00c2d620)                                                                       } (16ms)
+  362.9s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(session_id AS int) AS spid, CAST(open_transaction_count AS int) AS open_tran, CAST(status AS varchar(20)) AS status FROM sys.dm_exec_sessions WHERE session_id = 52')
+            -> {spid=52, open_tran=1, status=sleeping} (13ms)
+  362.9s  
+  362.9s  === 5. swap by sp_rename + state update in A's transaction, COMMIT
+  363.0s  [A] SELECT mssql_exec('ms', 'EXEC sp_rename N''scoot_spike.cp_target'', N''cp_target_old''') AS n
+            -> {n=0} (65ms)
+  363.0s  [A] SELECT mssql_exec('ms', 'EXEC sp_rename N''scoot_spike.cp_stage'', N''cp_target''') AS n
+            -> {n=0} (11ms)
+  363.0s  [A] SELECT mssql_exec('ms', 'UPDATE scoot_spike.cp_state SET watermark = 1000000, updated_at = SYSUTCDATETIME() WHERE pipeline = ''p1''') AS n
+            -> {n=1} (9ms)
+  363.0s  [A] SELECT mssql_exec_params('ms', 'INSERT INTO scoot_spike.cp_state (pipeline, watermark, updated_at) VALUES (@p, @w, SYSUTCDATETIME())', {'p': 'p2', 'w': 42::BIGINT}) AS n
+            -> {n=1} (12ms)
+  363.0s  -- seen by A inside its transaction (uncommitted)
+  363.1s  [A] SELECT * FROM mssql_scan('ms', 'SELECT name FROM sys.tables WHERE schema_id = SCHEMA_ID(''scoot_spike'') AND name LIKE ''cp[_]%'' ORDER BY name')
+            -> {name=cp_load_c} {name=cp_load_d} {name=cp_scratch_b} {name=cp_scratch_c} {name=cp_scratch_d} {name=cp_state} {name=cp_target} {name=cp_target_old} (97ms)
+  363.1s  [A] SELECT * FROM mssql_scan('ms', 'SELECT pipeline, watermark FROM scoot_spike.cp_state')
+            -> {pipeline=p1, watermark=1000000} {pipeline=p2, watermark=42} (10ms)
+  363.2s  [A] SELECT * FROM mssql_scan('ms', 'SELECT COUNT(*) AS target_rows, MIN(label) AS min_label FROM scoot_spike.cp_target')
+            -> {target_rows=1000000, min_label=row 0} (56ms)
+  363.2s  -- B reads the target while A's rename is uncommitted (query timeout set to 5 s for this):
+  363.2s  [B] SET mssql_query_timeout = 5
+            -> (no rows) (1ms)
+  373.3s  [B] SELECT * FROM mssql_scan('ms', 'SELECT COUNT(*) AS n FROM scoot_spike.cp_target')
+            -> ERROR go=*duckdb.Error duckdb.Type=28 msg="IO Error: Connection closed while waiting for COLMETADATA\n\nLINE 1: SELECT * FROM mssql_scan('ms', 'SELECT COUNT(*) AS n FROM scoot_spike...\n                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^" (10.143s)
+  373.3s  [B] SELECT * FROM mssql_scan('ms', 'SELECT pipeline, watermark FROM scoot_spike.cp_state WITH (READPAST)')
+            -> (no rows) (8ms)
+  373.3s  [B] SET mssql_query_timeout = 30
+            -> (no rows) (2ms)
+  373.3s  [A] COMMIT
+            -> (no rows) (8ms)
+  373.3s  -- seen by another connection after COMMIT
+  373.4s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT name FROM sys.tables WHERE schema_id = SCHEMA_ID(''scoot_spike'') AND name LIKE ''cp[_]%'' ORDER BY name')
+            -> {name=cp_load_c} {name=cp_load_d} {name=cp_scratch_b} {name=cp_scratch_c} {name=cp_scratch_d} {name=cp_state} {name=cp_target} {name=cp_target_old} (36ms)
+  373.4s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT pipeline, watermark FROM scoot_spike.cp_state')
+            -> {pipeline=p1, watermark=1000000} {pipeline=p2, watermark=42} (9ms)
+  373.4s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT COUNT(*) AS target_rows, MIN(label) AS min_label FROM scoot_spike.cp_target')
+            -> {target_rows=1000000, min_label=row 0} (55ms)
+  373.5s  [obs] SELECT * FROM mssql_scan('ms', 'SELECT CAST(request_session_id AS int) AS spid, CAST(request_mode AS varchar(10)) AS mode, CAST(request_owner_type AS varchar(30)) AS owner, CAST(request_status AS varchar(10)) AS status, CAST(resource_description AS varchar(100)) AS res FROM sys.dm_tran_locks WHERE r …
+            -> (no rows) (12ms)
+  373.5s  -- B's catalog view of cp_target, before and after mssql_invalidate_cache:
+  373.5s  [B] SELECT * FROM ms.scoot_spike.cp_target LIMIT 1
+            -> {id=157248, label=row 157248, amount=235872} (13ms)
+  373.8s  [B] SELECT column_name FROM duckdb_columns() WHERE database_name = 'ms' AND schema_name = 'scoot_spike' AND table_name = 'cp_target'
+            -> {column_name=id} {column_name=label} {column_name=amount} (375ms)
+  373.8s  [B] SELECT mssql_invalidate_cache('ms')
+            -> {mssql_invalidate_cache('ms')=true} (2ms)
+  373.9s  [B] SELECT * FROM ms.scoot_spike.cp_target LIMIT 1
+            -> {id=157248, label=row 157248, amount=235872, loaded_by=B} (15ms)
+  373.9s  [B] SELECT * FROM mssql_scan('ms', 'SELECT TOP 1 * FROM scoot_spike.cp_target')
+            -> {id=157248, label=row 157248, amount=235872, loaded_by=B} (14ms)
+  373.9s  [obs] SELECT mssql_exec('ms', 'DROP TABLE IF EXISTS scoot_spike.cp_load_c') AS n
+            -> {n=0} (13ms)
+  373.9s  [obs] SELECT mssql_exec('ms', 'DROP TABLE IF EXISTS scoot_spike.cp_load_d') AS n
+            -> {n=0} (10ms)
+  373.9s  [obs] SELECT mssql_exec('ms', 'DROP TABLE IF EXISTS scoot_spike.cp_scratch_b') AS n
+            -> {n=0} (15ms)
+  373.9s  [obs] SELECT mssql_exec('ms', 'DROP TABLE IF EXISTS scoot_spike.cp_scratch_c') AS n
+            -> {n=0} (14ms)
+  373.9s  [obs] SELECT mssql_exec('ms', 'DROP TABLE IF EXISTS scoot_spike.cp_scratch_d') AS n
+            -> {n=0} (12ms)
+  374.0s  [obs] SELECT mssql_exec('ms', 'DROP TABLE IF EXISTS scoot_spike.cp_target') AS n
+            -> {n=0} (16ms)
+  374.0s  [obs] SELECT mssql_exec('ms', 'DROP TABLE IF EXISTS scoot_spike.cp_target_old') AS n
+            -> {n=0} (19ms)
+  374.0s  [obs] SELECT mssql_exec('ms', 'DROP TABLE IF EXISTS scoot_spike.cp_stage') AS n
+            -> {n=0} (6ms)
+  374.0s  [obs] SELECT mssql_exec('ms', 'DROP TABLE IF EXISTS scoot_spike.cp_state') AS n
+            -> {n=0} (12ms)
+  374.0s  [obs] SELECT mssql_invalidate_cache('ms')
+            -> {mssql_invalidate_cache('ms')=true} (1ms)
