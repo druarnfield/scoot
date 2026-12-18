@@ -1,0 +1,169 @@
+{
+  "project": "finance_dw",
+  "environment": "prod",
+  "full_refresh": false,
+  "run_key": null,
+  "state_schema_exists": true,
+  "summary": {
+    "selected": 6,
+    "would_run": 2,
+    "blocked": 4,
+    "skipped": 0,
+    "warnings": 0
+  },
+  "pipelines": [
+    {
+      "pipeline": "fact_costs",
+      "source": "erp",
+      "target": "dw.fact.costs",
+      "strategy": "group_replace",
+      "group_by": [
+        "Month Start",
+        "note",
+        "cost centre"
+      ],
+      "clustered_index": null,
+      "outcome": "blocked",
+      "action": null,
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": 300,
+      "definition": null,
+      "definition_changes": [],
+      "warnings": [],
+      "block": {
+        "code": "invalid_group_by",
+        "message": "the group_by of fact_costs cannot be used: column cost centre is not in the extract of dbo.sales; column note (nvarchar(max)) lands as a max type, which cannot be a grouping column; name columns of the extract that are not max types"
+      },
+      "skip": null
+    },
+    {
+      "pipeline": "fact_orders",
+      "source": "erp",
+      "target": "dw.fact.orders",
+      "strategy": "group_replace",
+      "group_by": [
+        "Month Start"
+      ],
+      "clustered_index": null,
+      "outcome": "blocked",
+      "action": null,
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": 1250,
+      "definition": null,
+      "definition_changes": [],
+      "warnings": [],
+      "block": {
+        "code": "strategy_changed",
+        "message": "the strategy of fact_orders is group_replace, and the last successful pipeline run into dw.fact.orders was append; run with --full-refresh to replace the table, which discards the 1,250 rows it holds and loads the current extract"
+      },
+      "skip": null
+    },
+    {
+      "pipeline": "fact_plans",
+      "source": "erp",
+      "target": "dw.fact.plans",
+      "strategy": "group_replace",
+      "group_by": [
+        "note"
+      ],
+      "clustered_index": null,
+      "outcome": "blocked",
+      "action": null,
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": null,
+      "definition": null,
+      "definition_changes": [],
+      "warnings": [],
+      "block": {
+        "code": "invalid_group_by",
+        "message": "the group_by of fact_plans cannot be used: column note (nvarchar(max)) lands as a max type, which cannot be a grouping column; name columns of the extract that are not max types"
+      },
+      "skip": null
+    },
+    {
+      "pipeline": "fact_returns",
+      "source": "erp",
+      "target": "dw.fact.returns",
+      "strategy": "group_replace",
+      "group_by": [
+        "Month Start",
+        "Region"
+      ],
+      "clustered_index": null,
+      "outcome": "blocked",
+      "action": null,
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": 1,
+      "definition": null,
+      "definition_changes": [],
+      "warnings": [],
+      "block": {
+        "code": "group_by_changed",
+        "message": "the grouping columns of fact_returns are Month Start, region, and the last successful pipeline run into dw.fact.returns grouped by Month Start; run with --full-refresh to replace the table, which discards the 1 row it holds and loads the current extract"
+      },
+      "skip": null
+    },
+    {
+      "pipeline": "fact_sales",
+      "source": "erp",
+      "target": "dw.fact.sales",
+      "strategy": "group_replace",
+      "group_by": [
+        "Region",
+        "Month Start"
+      ],
+      "clustered_index": null,
+      "outcome": "would_run",
+      "action": "replace_groups",
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": 4810220,
+      "definition": null,
+      "definition_changes": [],
+      "warnings": [],
+      "block": null,
+      "skip": null
+    },
+    {
+      "pipeline": "fact_stock",
+      "source": "erp",
+      "target": "dw.fact.stock",
+      "strategy": "group_replace",
+      "group_by": [
+        "Month Start"
+      ],
+      "clustered_index": null,
+      "outcome": "would_run",
+      "action": "replace_groups",
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": 91000,
+      "definition": null,
+      "definition_changes": [
+        {
+          "change": "column_added",
+          "column": "counted_by",
+          "from": null,
+          "to": {
+            "type": "nvarchar(40)",
+            "nullable": true,
+            "clustered_index": null
+          }
+        }
+      ],
+      "warnings": [],
+      "block": null,
+      "skip": null
+    }
+  ]
+}

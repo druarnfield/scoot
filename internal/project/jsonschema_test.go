@@ -1,0 +1,281 @@
+package project_test
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+	"os"
+	"path/filepath"
+	"reflect"
+	"regexp"
+	"strings"
+	"testing"
+
+	"go.yaml.in/yaml/v4"
+
+	"github.com/druarnfield/scoot/internal/project"
+)
+
+// committed reads a schema file from the repository's schemas directory.
+func committed(t *testing.T, kind string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("..", "..", "schemas", kind+".schema.json"))
+	if err != nil {
+		t.Fatalf("%v\nrun `make schemas` to generate it", err)
+	}
+	return data
+}
+
+func TestCommittedSchemasMatchTheDecodingTypes(t *testing.T) {
+	if len(project.SchemaKinds) != 3 {
+		t.Fatalf("want a schema for the project, source and pipeline file kinds, got %v", project.SchemaKinds)
+	}
+	for _, kind := range project.SchemaKinds {
+		want, err := project.Schema(kind)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := committed(t, kind); string(got) != string(want) {
+			t.Errorf("schemas/%s.schema.json has drifted from the Go types; run `make schemas` and commit the result", kind)
+		}
+	}
+}
+
+// check validates YAML text against the committed schema of a file kind and
+// returns what is wrong, one string per problem.
+func check(t *testing.T, kind, doc string) []string {
+	t.Helper()
+	var schema, value any
+	if err := json.Unmarshal(committed(t, kind), &schema); err != nil {
+		t.Fatal(err)
+	}
+	if err := yaml.Unmarshal([]byte(doc), &value); err != nil {
+		t.Fatal(err)
+	}
+	v := &validator{root: schema.(map[string]any)}
+	v.validate(schema.(map[string]any), value, "")
+	return v.errs
+}
+
+func wantValid(t *testing.T, kind, doc string) {
+	t.Helper()
+	if errs := check(t, kind, doc); len(errs) > 0 {
+		t.Errorf("%s file should be valid, got %v\n%s", kind, errs, doc)
+	}
+}
+
+func wantInvalid(t *testing.T, kind, doc, mention string) {
+	t.Helper()
+	errs := check(t, kind, doc)
+	if len(errs) == 0 {
+		t.Errorf("%s file should be rejected\n%s", kind, doc)
+	} else if !strings.Contains(strings.Join(errs, "\n"), mention) {
+		t.Errorf("errors %v should mention %q", errs, mention)
+	}
+}
+
+func TestTheSpecExamplesValidateAgainstTheSchemas(t *testing.T) {
+	proj := validProject()
+	for path, content := range proj {
+		switch {
+		case path == "scoot_project.yaml":
+			wantValid(t, "project", content)
+		case strings.HasPrefix(path, "sources/"):
+			wantValid(t, "source", content)
+		case strings.HasPrefix(path, "pipelines/"):
+			wantValid(t, "pipeline", content)
+		}
+	}
+	wantValid(t, "pipeline", `source: oracle_prod
+table: FIN.ACTIVITY
+target: stg.fact_activity
+strategy: group_replace
+group_by: [MONTH_START, REGION]
+tags: [nightly, finance]
+protected: false
+allow_empty: false
+clustered_index: [MONTH_START, REGION]
+columns:
+  ACCOUNT_ID: {type: int, nullable: false}
+  NOTES:      {type: nvarchar(max)}
+`)
+}
+
+func TestSchemasRejectUnknownKeysAtEveryLevel(t *testing.T) {
+	wantInvalid(t, "project", "name: a\nengine: 1.0.0\ndefault_environment: dev\nextra: 1\nenvironments:\n  dev: {host: h, database: d, user: u, password: {env: P}}\n", "extra")
+	wantInvalid(t, "project", "name: a\nengine: 1.0.0\ndefault_environment: dev\nenvironments:\n  dev: {host: h, database: d, user: u, password: {env: P}, encrypt: false}\n", "encrypt")
+	wantInvalid(t, "source", "type: oracle\nhost: h\nservice_name: s\nuser: u\npassword: {env: P}\ndatabase: d\n", "database")
+	wantInvalid(t, "source", "type: sqlserver\nhost: h\ndatabase: d\nuser: u\npassword: {env: P}\nservice_name: s\n", "service_name")
+	wantInvalid(t, "pipeline", "source: s\ntable: A.B\ntarget: a.b\nstrategy: full\nstrategey: full\n", "strategey")
+	wantInvalid(t, "pipeline", "source: s\ntable: A.B\ntarget: a.b\nstrategy: full\ncolumns:\n  X: {type: int, size: 3}\n", "size")
+}
+
+func TestSchemasExpressRequiredKeys(t *testing.T) {
+	wantInvalid(t, "project", "name: a\nengine: 1.0.0\nenvironments:\n  dev: {host: h, database: d, user: u, password: {env: P}}\n", "default_environment")
+	wantInvalid(t, "project", "name: a\nengine: 1.0.0\ndefault_environment: dev\nenvironments:\n  dev: {host: h, user: u, password: {env: P}}\n", "database")
+	wantInvalid(t, "source", "type: oracle\nhost: h\nuser: u\npassword: {env: P}\n", "service_name")
+	wantInvalid(t, "pipeline", "table: A.B\ntarget: a.b\nstrategy: full\n", "source")
+	wantInvalid(t, "pipeline", "source: s\ntable: A.B\ntarget: a.b\n", "strategy")
+	wantInvalid(t, "pipeline", "source: s\ntarget: a.b\nstrategy: full\n", "table")
+	wantInvalid(t, "pipeline", "source: s\ntable: A.B\nquery: select 1\ntarget: a.b\nstrategy: full\n", "table")
+}
+
+func TestSchemasExpressEnumerations(t *testing.T) {
+	wantInvalid(t, "pipeline", "source: s\ntable: A.B\ntarget: a.b\nstrategy: upsert\n", "upsert")
+	wantInvalid(t, "source", "type: mysql\nhost: h\n", "mysql")
+	wantValid(t, "pipeline", "source: s\ntable: A.B\ntarget: a.b\nstrategy: append\n")
+	wantInvalid(t, "pipeline", "source: s\ntable: A.B\ntarget: a.b\nstrategy: full\ndepends_on: [x]\n", "depends_on")
+	wantInvalid(t, "pipeline", "source: Bad-Name\ntable: A.B\ntarget: a.b\nstrategy: full\n", "source")
+}
+
+func TestSchemasExpressTheEnvReference(t *testing.T) {
+	proj := func(host string) string {
+		return "name: a\nengine: 1.0.0\ndefault_environment: dev\nenvironments:\n  dev: {host: " + host + ", database: d, user: u, password: {env: P}}\n"
+	}
+	wantValid(t, "project", proj("{env: HOST}"))
+	wantValid(t, "project", proj("sql01"))
+	wantInvalid(t, "project", proj("{env: 1BAD}"), "env")
+	wantInvalid(t, "project", proj("{name: HOST}"), "host")
+	wantInvalid(t, "project", proj("{env: HOST, extra: 1}"), "host")
+	// A port is a number or a reference.
+	wantValid(t, "project", "name: a\nengine: 1.0.0\ndefault_environment: dev\nenvironments:\n  dev: {host: h, port: {env: PORT}, database: d, user: u, password: {env: P}}\n")
+	wantInvalid(t, "project", "name: a\nengine: 1.0.0\ndefault_environment: dev\nenvironments:\n  dev: {host: h, port: abc, database: d, user: u, password: {env: P}}\n", "port")
+	// A password is only ever a reference.
+	wantInvalid(t, "project", "name: a\nengine: 1.0.0\ndefault_environment: dev\nenvironments:\n  dev: {host: h, database: d, user: u, password: hunter2}\n", "password")
+	wantInvalid(t, "source", "type: oracle\nhost: h\nservice_name: s\nuser: u\npassword: hunter2\n", "password")
+}
+
+// validator checks a value against the subset of JSON Schema the generated
+// schemas use.
+type validator struct {
+	root map[string]any
+	errs []string
+}
+
+func (v *validator) fail(path, format string, args ...any) {
+	v.errs = append(v.errs, fmt.Sprintf("%s: %s", path, fmt.Sprintf(format, args...)))
+}
+
+func (v *validator) validate(schema map[string]any, value any, path string) {
+	if ref, ok := schema["$ref"].(string); ok {
+		name := strings.TrimPrefix(ref, "#/$defs/")
+		v.validate(v.root["$defs"].(map[string]any)[name].(map[string]any), value, path)
+		return
+	}
+	if c, ok := schema["const"]; ok && !reflect.DeepEqual(c, normalise(value)) {
+		v.fail(path, "must be %v, found %v", c, value)
+	}
+	if enum, ok := schema["enum"].([]any); ok {
+		found := false
+		for _, e := range enum {
+			found = found || reflect.DeepEqual(e, normalise(value))
+		}
+		if !found {
+			v.fail(path, "%v is not one of %v", value, enum)
+		}
+	}
+	if typ, ok := schema["type"].(string); ok && !isType(typ, value) {
+		v.fail(path, "must be %s, found %v", typ, value)
+		return
+	}
+	if alts, ok := schema["oneOf"].([]any); ok {
+		matches := 0
+		for _, alt := range alts {
+			sub := &validator{root: v.root}
+			sub.validate(alt.(map[string]any), value, path)
+			if len(sub.errs) == 0 {
+				matches++
+			}
+		}
+		if matches != 1 {
+			v.fail(path, "matches %d of the alternatives, want exactly one (%v)", matches, value)
+			// Say why, so a failure names the key at fault.
+			for _, alt := range alts {
+				sub := &validator{root: v.root}
+				sub.validate(alt.(map[string]any), value, path)
+				v.errs = append(v.errs, sub.errs...)
+			}
+		}
+	}
+	switch x := value.(type) {
+	case string:
+		if p, ok := schema["pattern"].(string); ok && !regexp.MustCompile(p).MatchString(x) {
+			v.fail(path, "%q does not match %s", x, p)
+		}
+		if m, ok := schema["maxLength"].(float64); ok && float64(len([]rune(x))) > m {
+			v.fail(path, "longer than %v", m)
+		}
+	case []any:
+		if m, ok := schema["maxItems"].(float64); ok && float64(len(x)) > m {
+			v.fail(path, "more than %v items", m)
+		}
+		if m, ok := schema["minItems"].(float64); ok && float64(len(x)) < m {
+			v.fail(path, "fewer than %v items", m)
+		}
+		if items, ok := schema["items"].(map[string]any); ok {
+			for i, item := range x {
+				v.validate(items, item, fmt.Sprintf("%s[%d]", path, i))
+			}
+		}
+	case map[string]any:
+		props, _ := schema["properties"].(map[string]any)
+		for key, val := range x {
+			sub := path + "." + key
+			if p, ok := props[key].(map[string]any); ok {
+				v.validate(p, val, sub)
+				continue
+			}
+			switch ap := schema["additionalProperties"].(type) {
+			case bool:
+				if !ap {
+					v.fail(sub, "unknown key %q", key)
+				}
+			case map[string]any:
+				v.validate(ap, val, sub)
+			}
+		}
+		if req, ok := schema["required"].([]any); ok {
+			for _, r := range req {
+				if _, ok := x[r.(string)]; !ok {
+					v.fail(path, "missing required key %q", r)
+				}
+			}
+		}
+		if m, ok := schema["minProperties"].(float64); ok && float64(len(x)) < m {
+			v.fail(path, "fewer than %v keys", m)
+		}
+	}
+}
+
+func normalise(value any) any {
+	if i, ok := value.(int); ok {
+		return float64(i)
+	}
+	return value
+}
+
+func isType(typ string, value any) bool {
+	switch typ {
+	case "string":
+		_, ok := value.(string)
+		return ok
+	case "integer":
+		switch n := value.(type) {
+		case int:
+			return true
+		case float64:
+			return n == math.Trunc(n)
+		}
+		return false
+	case "boolean":
+		_, ok := value.(bool)
+		return ok
+	case "array":
+		_, ok := value.([]any)
+		return ok
+	case "object":
+		_, ok := value.(map[string]any)
+		return ok
+	}
+	return false
+}

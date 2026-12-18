@@ -1,0 +1,29 @@
+scoot plan   project shop_dw   environment prod   5 pipelines selected
+Metadata only: no source rows were read.
+
+  PIPELINE       STRATEGY  TARGET                 ACTION         DEFINITION  NOTES
+  products       append    dw.shop.products       insert         unchanged
+x products_jp    full      jp.shop.products       BLOCKED        -           multi byte code page override
+! products_new   full      dw.shop.products_new   CREATE TABLE   new
+! products_old   full      dw.shop.products_old   REPLACE TABLE  3 changes   grants lost
+x products_typo  full      dw.shop.products_typo  BLOCKED        -           override column missing
+
+Details (only pipelines marked ! or x)
+
+x products_jp   multi_byte_code_page_override: the database of jp.shop.products has the default collation Japanese_CI_AS, whose code page 932 is multi-byte, and a column override declares char or varchar there: SKU (char(12)); declare nchar or nvarchar instead
+
+! products_new   first run: creates the table dw.shop.products_new
+    + Id      int NOT NULL
+    + SKU     char(12) NOT NULL
+    + Label   varchar(40) COLLATE Greek_CI_AS
+    + price   decimal(9,2)
+    + listed  date
+
+! products_old   replaces the table dw.shop.products_old: its definition changed; its 5,120 rows are discarded and grants made directly on it are lost
+    ~ Id     int NOT NULL -> int
+    ~ SKU    varchar(12) COLLATE Greek_CI_AS NOT NULL -> char(12) COLLATE SQL_Latin1_General_CP1_CI_AS NOT NULL
+    ~ Label  varchar(40) COLLATE SQL_Latin1_General_CP1_CI_AS -> varchar(40) COLLATE Greek_CI_AS
+
+x products_typo   override_column_missing: the pipeline's columns names cost, which the extract of dbo.products lacks, and columns does not rename: name each column as the extract does, or take its entry out
+
+Plan: 3 would run, 2 blocked, 0 skipped, 0 warnings.

@@ -1,0 +1,85 @@
+# The lint `make check` runs, with the golangci-lint the Makefile pins.
+#
+# An exclusion below is a debt or a decision, and says which. Add one only
+# with its reason; prefer fixing the code.
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - staticcheck
+    - unused
+    - errcheck
+    - ineffassign
+    - govet
+    - dupl
+    - gocyclo
+  settings:
+    govet:
+      enable:
+        - shadow
+    gocyclo:
+      # One above the most complex function outside the two excluded below
+      # (planDetails in internal/cli/plan.go, 29), so nothing is flagged
+      # today and anything that grows past the worst is.
+      min-complexity: 30
+    dupl:
+      # Tokens. Nothing outside the test files named below repeats this
+      # much; the linter's default of 150 would let a whole function through.
+      threshold: 100
+    staticcheck:
+      checks:
+        # The linter's defaults ...
+        - all
+        - -ST1000
+        - -ST1003
+        - -ST1016
+        - -ST1020
+        - -ST1021
+        - -ST1022
+        # ... less the suggestion to rewrite !(a || b) as !a && !b. Which
+        # reads better depends on the sentence the condition came from.
+        - -QF1001
+  exclusions:
+    presets:
+      # An unchecked Close, Flush or os.Remove: there is nothing to do about
+      # an error from giving a thing up.
+      - std-error-handling
+    rules:
+      # `if err := f(); err != nil` inside a function that already has an
+      # err is the language's idiom, not a mistake. Shadowing of every other
+      # name is reported.
+      - linters: [govet]
+        text: 'shadow: declaration of "err" shadows'
+
+      # Debt. The two long functions the retrospective named: splitting them
+      # is its own piece of work, not a lint fix. They are excluded by name,
+      # so any other function that passes the limit is reported.
+      - linters: [gocyclo]
+        path: internal/engine/local/run\.go
+        text: 'of func `\(\*Engine\)\.Run` is high'
+      - linters: [gocyclo]
+        path: internal/pipelinerun/run\.go
+        text: 'of func `\(\*run\)\.stages` is high'
+
+      # Debt. The test functions that were over the limit when it was set:
+      # long because each walks one scenario through many checks. A new or
+      # growing test is held to the limit like any other function.
+      - linters: [gocyclo]
+        path: _test\.go
+        text: 'of func `(TestImagePlan|TestImageRun|TestAFullRefreshSkipsAProtectedPipeline|TestGroupReplaceKeepsTheRulesOfAppend|TestCancellingARunDuringALoadStopsItCleanlyAndRecordsItInterrupted|TestPlanOfAFirstRunReadsNoSourceRowAndWritesNothing|TestTheFirstRunOfAFullPipelineCreatesAndLoadsItsTarget|TestARetryUnderTheSameRunKeyLoadsEveryRowExactlyOnce|TestStatusShowsEachPipelinesLatestOutcomeErrorAndLastSuccess|TestStatusOfOneRunShowsItsPipelinesUnderItsHeader|\(\*validator\)\.validate)` is high'
+
+      # Debt. The test files that repeated a block when the check was added:
+      # the same scenario told for plan, status and doctor, and for an
+      # Oracle table and an Oracle query.
+      - linters: [dupl]
+        path: internal/cli/(doctor|plan|status)_test\.go
+      - linters: [dupl]
+        path: internal/engine/local/oracle(_query)?_test\.go
+
+      # Decision. Await, execOn and queryOn return a value, an error and
+      # then the channel of a statement left running, which qualifies the
+      # error. The linter wants the error last.
+      - linters: [staticcheck]
+        path: internal/(duck/await|mssql/server)\.go
+        text: "ST1008:"

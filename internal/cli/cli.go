@@ -1,0 +1,278 @@
+// Package cli owns the flags, the signals, the log line writer, the text and
+// JSON rendering and the exit code. It reaches the engine only through the
+// contract in engine and the implementation in engine/local.
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/druarnfield/scoot/internal/engine"
+	"github.com/druarnfield/scoot/internal/engine/local"
+)
+
+// The exit codes (step 1 spec, section 15).
+const (
+	ExitOK      = 0   // did its job, nothing bad found
+	ExitProblem = 1   // did its job and reports a problem
+	ExitFailed  = 2   // could not do its job: a usage error or an engine error
+	ExitSIGINT  = 130 // ended by SIGINT
+	ExitSIGTERM = 143 // ended by SIGTERM
+)
+
+const usage = `Usage:
+  scoot run [--project-dir DIR] [--environment NAME]
+            [--select SELECTOR...] [--exclude SELECTOR...] [--run-key KEY]
+            [--full-refresh] [LOG FLAGS]
+                     run the selected pipelines against one environment, one
+                     at a time; a failed pipeline run does not stop the rest
+  scoot plan [--project-dir DIR] [--environment NAME] [--format text|json]
+             [--select SELECTOR...] [--exclude SELECTOR...] [--run-key KEY]
+             [--full-refresh] [LOG FLAGS]
+                     show what a run would do to each target, reading
+                     metadata only: no source row is read, nothing is written
+  scoot status [--project-dir DIR] [--environment NAME] [--format text|json]
+               [--select SELECTOR...] [--exclude SELECTOR...] [--run RUN_ID]
+               [LOG FLAGS]
+                     show each pipeline's latest outcome, error and last
+                     success from the state schema, or with --run that run's
+                     pipelines. Nothing is written
+  scoot validate [--project-dir DIR] [--format text|json] [LOG FLAGS]
+                     check the project's files without connecting to anything
+  scoot doctor [--project-dir DIR] [--environment NAME] [--format text|json]
+               [LOG FLAGS]
+                     check that this container can run the project: versions,
+                     extensions, the CA bundle, the temp directory, every
+                     variable, the environment and every source. Every check
+                     runs even after another fails, and nothing is written to
+                     a database. With no --project-dir and no project in the
+                     working directory, only the checks that need no project
+                     run
+  scoot --version    print the engine, DuckDB and extension versions
+  scoot --help       print this help
+
+  --project-dir DIR  the project directory; the default is the working directory
+  --environment NAME, -e NAME
+                     the environment to run or plan against; the default is
+                     SCOOT_ENVIRONMENT, then the project's default_environment
+  --select SELECTOR...
+                     the pipelines to run, plan or show: each selector is a pipeline's
+                     exact name or tag:TAG, and several select the union; the
+                     default is every pipeline
+  --exclude SELECTOR...
+                     pipelines to leave out of the selection, written the same
+  --full-refresh     discard each selected target's rows and load the current
+                     extract, whatever the pipeline's strategy; a protected
+                     pipeline is skipped. plan --full-refresh shows the rows
+                     that would be discarded
+  --run-key KEY      skip every pipeline that already succeeded in an earlier
+                     run of this project and environment under the same key,
+                     so that a retry redoes only what did not succeed. Free
+                     text up to 200 characters, compared exactly; a key never
+                     expires. Give a retry the key of the attempt before it
+                     and each schedule its own, such as Airflow's run id
+  --run RUN_ID       show one run: its outcome, run key and selectors, and its
+                     pipeline runs
+  --format json      print the command's result as one JSON document
+  --log-format text|json
+                     the form of the log lines on stderr; the default is
+                     SCOOT_LOG_FORMAT, then text. JSON lines are the contract
+                     to parse; text lines are not
+  --log-level debug|info|warn|error
+                     the lowest level logged; the default is info. SQL
+                     statements are logged at debug
+
+Log lines are coloured only when stderr is a terminal and NO_COLOR is unset.
+
+run writes log lines to stderr and nothing to stdout. plan, status, validate
+and doctor write their result to stdout.
+
+Exit codes: 0 nothing bad found, 1 a problem is reported (a pipeline run
+failed, a plan has a blocked pipeline, validate found a problem,
+a doctor check failed), 2 scoot could not do its job (status: the state
+could not be read; status exits 0 whatever outcomes it shows), 130 ended by SIGINT,
+143 ended by SIGTERM. When more than one applies the highest wins. A warning
+never changes the exit code.
+
+SIGINT and SIGTERM stop a run cleanly within about 5 seconds: the pipeline
+run in flight changes nothing and is recorded as interrupted. A second
+signal exits at once.
+`
+
+// App is the command line with everything it touches injected.
+type App struct {
+	// Stdout carries only a command's result; Stderr carries log lines and
+	// errors.
+	Stdout, Stderr io.Writer
+	// LookupEnv looks up an environment variable; nil means none is set.
+	LookupEnv func(name string) (string, bool)
+	// Versions is the engine's version function.
+	Versions func(context.Context, engine.Options) (engine.Versions, error)
+	// Engine makes the engine an operation runs on.
+	Engine func(engine.Options) engine.Engine
+	// Now is the clock for log lines; nil means time.Now.
+	Now func() time.Time
+	// Terminal says stderr is a terminal: log lines are then coloured,
+	// unless NO_COLOR is set. It never chooses the log format.
+	Terminal bool
+	// Signals delivers SIGINT and SIGTERM; nil means none ever comes. The
+	// first cancels the command, which then stops by itself.
+	Signals <-chan os.Signal
+	// Exit ends the process at once with a code: what a second signal does.
+	Exit func(code int)
+	// StopWithin is how long a command cancelled by a signal is given to
+	// stop by itself before the process is ended as a second signal ends
+	// it; zero means DefaultStopWithin.
+	StopWithin time.Duration
+
+	// log writes the log lines of the command being run.
+	log *logger
+}
+
+// Main runs the scoot command against the process and the local engine, and
+// returns the exit code.
+func Main() int {
+	// Room for the second signal while the first is being handled.
+	received := make(chan os.Signal, 2)
+	signal.Notify(received, syscall.SIGINT, syscall.SIGTERM)
+	app := App{
+		Signals:   received,
+		Exit:      os.Exit,
+		Stdout:    os.Stdout,
+		Stderr:    os.Stderr,
+		LookupEnv: os.LookupEnv,
+		Versions:  local.Versions,
+		Engine:    func(opts engine.Options) engine.Engine { return local.New(opts) },
+		Terminal:  isTerminal(os.Stderr),
+	}
+	return app.Run(context.Background(), os.Args[1:])
+}
+
+// usageError is a fault in the command line. It never reaches the engine.
+type usageError string
+
+func (e usageError) Error() string { return string(e) + "; see scoot --help for usage" }
+
+// Run runs one command line (without the program name) and returns the exit
+// code. A panic anywhere below is caught here, logged as one ERROR line and
+// exits 2.
+//
+// SIGINT and SIGTERM cancel the command: one WARN line says which signal was
+// received, and the exit code is then the signal's, whatever else the command
+// would have exited with, because the highest code wins.
+func (a App) Run(ctx context.Context, args []string) (code int) {
+	a.log = a.newLogger()
+	ctx, signals := a.watch(ctx)
+	defer func() {
+		if received := signals.done(); received != nil {
+			code = signalExit(received)
+		}
+	}()
+	defer func() {
+		if r := recover(); r != nil {
+			a.logError(fmt.Sprintf("internal error: %v", r))
+			code = ExitFailed
+		}
+	}()
+	code, err := a.run(ctx, args)
+	if err != nil && signals.received() != nil && errors.Is(err, context.Canceled) {
+		// The command was cancelled by the signal, which has its own line.
+		return ExitFailed
+	}
+	if err != nil {
+		// An invalid project's problems come first, as validate prints
+		// them, then the one ERROR line.
+		var engErr *engine.Error
+		if errors.As(err, &engErr) {
+			for _, p := range engErr.Problems {
+				a.log.problem(fmt.Sprintf("%s:%d: %s", p.Path, p.Line, p.Message))
+			}
+		}
+		a.logError(err.Error())
+		return ExitFailed
+	}
+	return code
+}
+
+// run returns the exit code of a command that did its job, or the error of
+// one that could not.
+func (a App) run(ctx context.Context, args []string) (int, error) {
+	if len(args) == 0 {
+		return 0, usageError("no command given")
+	}
+	switch arg := args[0]; {
+	case arg == "--help" || arg == "-h":
+		_, err := io.WriteString(a.Stdout, usage)
+		return ExitOK, err
+	case flagName(arg) == "--version":
+		if len(args) > 1 || arg != "--version" {
+			return 0, usageError("--version takes no arguments")
+		}
+		return ExitOK, a.version(ctx)
+	case arg == "validate":
+		return a.validate(ctx, args[1:])
+	case arg == "run":
+		return a.runCommand(ctx, args[1:])
+	case arg == "plan":
+		return a.planCommand(ctx, args[1:])
+	case arg == "doctor":
+		return a.doctorCommand(ctx, args[1:])
+	case arg == "status":
+		return a.statusCommand(ctx, args[1:])
+	case strings.HasPrefix(arg, "-"):
+		return 0, usageError(fmt.Sprintf("unknown flag %q", flagName(arg)))
+	default:
+		return 0, usageError(fmt.Sprintf("unknown command %q", arg))
+	}
+}
+
+func (a App) version(ctx context.Context) error {
+	v, err := a.Versions(ctx, a.engineOptions())
+	if err != nil {
+		return err
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "scoot %s\nduckdb %s\n", v.Engine, v.DuckDB)
+	for _, ext := range v.Extensions {
+		fmt.Fprintf(&b, "%s %s\n", ext.Name, ext.Version)
+	}
+	_, err = io.WriteString(a.Stdout, b.String())
+	return err
+}
+
+func (a App) engineOptions() engine.Options {
+	return engine.Options{LookupEnv: a.lookupEnv, MinLevel: a.log.minLevel(), StagePoints: a.stagePoints()}
+}
+
+// lookupEnv looks up a variable through the app's lookup; none is set when
+// there is none.
+func (a App) lookupEnv(name string) (string, bool) {
+	if a.LookupEnv == nil {
+		return "", false
+	}
+	return a.LookupEnv(name)
+}
+
+// logError writes one log line at ERROR, about no run.
+func (a App) logError(msg string) {
+	a.log.line(engine.LevelError, msg)
+}
+
+// isTerminal says a file is a terminal (a character device).
+func isTerminal(f *os.File) bool {
+	info, err := f.Stat()
+	return err == nil && info.Mode()&os.ModeCharDevice != 0
+}
+
+// flagName is a flag as typed, without any =value.
+func flagName(arg string) string {
+	name, _, _ := strings.Cut(arg, "=")
+	return name
+}

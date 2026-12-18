@@ -1,0 +1,266 @@
+{
+  "project": "finance_dw",
+  "environment": "prod",
+  "full_refresh": false,
+  "run_key": null,
+  "state_schema_exists": true,
+  "summary": {
+    "selected": 7,
+    "would_run": 6,
+    "blocked": 1,
+    "skipped": 0,
+    "warnings": 0
+  },
+  "pipelines": [
+    {
+      "pipeline": "created",
+      "source": "erp",
+      "target": "dw.mart.created",
+      "strategy": "full",
+      "group_by": [],
+      "clustered_index": [
+        "MONTH_START",
+        "Region"
+      ],
+      "outcome": "would_run",
+      "action": "create_table",
+      "first_run": true,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": null,
+      "definition": [
+        {
+          "column": "MONTH_START",
+          "type": "date",
+          "nullable": true
+        },
+        {
+          "column": "Region",
+          "type": "nvarchar(8)",
+          "nullable": true
+        },
+        {
+          "column": "amount",
+          "type": "decimal(18,2)",
+          "nullable": true
+        },
+        {
+          "column": "note",
+          "type": "nvarchar(max)",
+          "nullable": true
+        }
+      ],
+      "definition_changes": [],
+      "warnings": [],
+      "block": null,
+      "skip": null
+    },
+    {
+      "pipeline": "kept",
+      "source": "erp",
+      "target": "dw.mart.kept",
+      "strategy": "full",
+      "group_by": [],
+      "clustered_index": [
+        "MONTH_START",
+        "Region"
+      ],
+      "outcome": "would_run",
+      "action": "truncate_and_switch",
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": 120,
+      "definition": null,
+      "definition_changes": [],
+      "warnings": [],
+      "block": null,
+      "skip": null
+    },
+    {
+      "pipeline": "rekeyed",
+      "source": "erp",
+      "target": "dw.mart.rekeyed",
+      "strategy": "full",
+      "group_by": [],
+      "clustered_index": [
+        "Region",
+        "MONTH_START"
+      ],
+      "outcome": "would_run",
+      "action": "replace_table",
+      "first_run": false,
+      "grants_lost": true,
+      "creates_schema": false,
+      "target_rows": 4500,
+      "definition": null,
+      "definition_changes": [
+        {
+          "change": "clustered_index_changed",
+          "column": null,
+          "from": {
+            "type": null,
+            "nullable": null,
+            "clustered_index": [
+              "MONTH_START"
+            ]
+          },
+          "to": {
+            "type": null,
+            "nullable": null,
+            "clustered_index": [
+              "Region",
+              "MONTH_START"
+            ]
+          }
+        }
+      ],
+      "warnings": [],
+      "block": null,
+      "skip": null
+    },
+    {
+      "pipeline": "appended",
+      "source": "erp",
+      "target": "dw.mart.appended",
+      "strategy": "append",
+      "group_by": [],
+      "clustered_index": [
+        "MONTH_START"
+      ],
+      "outcome": "would_run",
+      "action": "insert",
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": 98000,
+      "definition": null,
+      "definition_changes": [
+        {
+          "change": "clustered_index_changed",
+          "column": null,
+          "from": null,
+          "to": {
+            "type": null,
+            "nullable": null,
+            "clustered_index": [
+              "MONTH_START"
+            ]
+          }
+        }
+      ],
+      "warnings": [],
+      "block": null,
+      "skip": null
+    },
+    {
+      "pipeline": "heaped",
+      "source": "erp",
+      "target": "dw.mart.heaped",
+      "strategy": "group_replace",
+      "group_by": [
+        "MONTH_START"
+      ],
+      "clustered_index": null,
+      "outcome": "would_run",
+      "action": "replace_groups",
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": 7,
+      "definition": null,
+      "definition_changes": [
+        {
+          "change": "clustered_index_changed",
+          "column": null,
+          "from": {
+            "type": null,
+            "nullable": null,
+            "clustered_index": [
+              "Region"
+            ]
+          },
+          "to": null
+        }
+      ],
+      "warnings": [],
+      "block": null,
+      "skip": null
+    },
+    {
+      "pipeline": "grown",
+      "source": "erp",
+      "target": "dw.mart.grown",
+      "strategy": "append",
+      "group_by": [],
+      "clustered_index": [
+        "Region"
+      ],
+      "outcome": "would_run",
+      "action": "insert",
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": 31,
+      "definition": null,
+      "definition_changes": [
+        {
+          "change": "column_added",
+          "column": "note",
+          "from": null,
+          "to": {
+            "type": "nvarchar(max)",
+            "nullable": true,
+            "clustered_index": null
+          }
+        },
+        {
+          "change": "clustered_index_changed",
+          "column": null,
+          "from": {
+            "type": null,
+            "nullable": null,
+            "clustered_index": [
+              "MONTH_START"
+            ]
+          },
+          "to": {
+            "type": null,
+            "nullable": null,
+            "clustered_index": [
+              "Region"
+            ]
+          }
+        }
+      ],
+      "warnings": [],
+      "block": null,
+      "skip": null
+    },
+    {
+      "pipeline": "refused",
+      "source": "erp",
+      "target": "dw.mart.refused",
+      "strategy": "full",
+      "group_by": [],
+      "clustered_index": [
+        "note",
+        "month"
+      ],
+      "outcome": "blocked",
+      "action": null,
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": null,
+      "definition": null,
+      "definition_changes": [],
+      "warnings": [],
+      "block": {
+        "code": "invalid_clustered_index",
+        "message": "the clustered_index of refused cannot be built: column month is not in the extract; column note (nvarchar(max)) lands as a max type, which cannot be a key column; name columns of the extract that are not max types, whose sizes together are at most 900 bytes"
+      },
+      "skip": null
+    }
+  ]
+}

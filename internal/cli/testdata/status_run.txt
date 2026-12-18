@@ -1,0 +1,9 @@
+scoot status   project sales   environment prod   3 pipelines
+Run 0190a2b4-0000-7000-8000-000000000002   failed   started 2024-03-05 02:00:00   finished 2024-03-05 03:02:07
+Run key "2024-03-05"   selected tag:sales ref_regions   excluded fact_returns
+
+PIPELINE      OUTCOME    STARTED (UTC)        DURATION       ROWS IN
+dim_customer  failed     2024-03-05 02:00:01  1 m 23 s       -
+    load_failed: a slice of the load failed: [2628] String or binary data would be truncated.
+fact_orders   succeeded  2024-03-05 02:00:01  1 h 02 m 05 s  1,234,567
+ref_regions   skipped    2024-03-05 02:00:01  0 ms           -

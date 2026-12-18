@@ -1,0 +1,22 @@
+scoot plan   project finance_dw   environment prod   3 pipelines selected
+Metadata only: no source rows were read.
+
+  PIPELINE      STRATEGY  TARGET           ACTION   DEFINITION  NOTES
+  log_events    append    dw.log.events    insert   unchanged
+! log_notes     append    dw.log.notes     insert   2 changes
+x log_payments  append    dw.log.payments  BLOCKED  4 changes   definition change needs full refresh
+
+Details (only pipelines marked ! or x)
+
+! log_notes   2 changes in the definition of dw.log.notes
+    + author     nvarchar(60)  added in place: existing rows hold NULL
+    + edited_at  datetime2(3)  added in place: existing rows hold NULL
+    made by a run that extracts rows: an empty extract leaves the target as it is, and the change waits
+
+x log_payments   definition_change_needs_full_refresh: the definition of dw.log.payments changed in a way an append pipeline cannot apply in place: column id changed from int NOT NULL to bigint; column amount changed from decimal(18,2) to decimal(18,4); column method (nvarchar(10)) was removed from the extract; run with --full-refresh to replace the table, which discards the 52,310 rows it holds and loads the current extract
+    ~ id        int NOT NULL -> bigint
+    ~ amount    decimal(18,2) -> decimal(18,4)
+    + currency  nvarchar(3)
+    - method    nvarchar(10)
+
+Plan: 2 would run, 1 blocked, 0 skipped, 0 warnings.

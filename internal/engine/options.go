@@ -1,0 +1,84 @@
+package engine
+
+// Options are what the engine's constructor takes. The zero value is usable:
+// no variable is set, events are dropped, and the minimum level is info.
+type Options struct {
+	// LookupEnv looks up an environment variable, as os.LookupEnv does. The
+	// engine reads every variable through it and never from the process.
+	LookupEnv func(name string) (value string, ok bool)
+	// Sink receives the events of a run. Only Run emits events.
+	Sink Sink
+	// MinLevel is the lowest level of event the sink is sent.
+	MinLevel Level
+	// StagePoints is for the crash-safety tests only. It holds nothing
+	// unless scoot is built with the tag scoot_stagepoints.
+	StagePoints StagePoints
+}
+
+// EnvExtensionDir names the variable that overrides the extension directory.
+// The image never sets it: the directory is the fixed image path. It exists so
+// the tests can point the engine at a cached install.
+const EnvExtensionDir = "SCOOT_EXTENSION_DIR"
+
+// DefaultExtensionDir is the fixed path of the extension directory in the
+// image.
+const DefaultExtensionDir = "/opt/scoot/extensions"
+
+// Sink receives events. The engine calls it synchronously and in order, never
+// from two goroutines at once for one run.
+type Sink interface {
+	Event(Event)
+}
+
+// Level is the level of an event or a log line.
+type Level string
+
+const (
+	LevelDebug Level = "debug"
+	LevelInfo  Level = "info"
+	LevelWarn  Level = "warn"
+	LevelError Level = "error"
+)
+
+// Event is one flat value. Fields that do not apply are nil.
+type Event struct {
+	Event    EventKind `json:"event"`
+	Level    Level     `json:"level"`
+	RunID    *string   `json:"run_id"`
+	Pipeline *string   `json:"pipeline"`
+	Stage    *Stage    `json:"stage"`
+	// Rows is the rows a stage handled.
+	Rows       *int64 `json:"rows"`
+	DurationMS *int64 `json:"duration_ms"`
+	// Outcome is a pipeline run's or a run's outcome.
+	Outcome *Outcome `json:"outcome"`
+	// Error is why a pipeline run failed.
+	Error *PipelineError `json:"error"`
+	// Counts is filled by run_finished: the same counts as the result.
+	Counts *RunCounts `json:"counts"`
+	// Message is the event in words. Its wording is not a contract.
+	Message string `json:"message"`
+}
+
+// EventKind is a value of an event's `event` field, from a closed set.
+type EventKind string
+
+const (
+	EventRunStarted       EventKind = "run_started"
+	EventPipelineStarted  EventKind = "pipeline_started"
+	EventStageFinished    EventKind = "stage_finished"
+	EventStageProgress    EventKind = "stage_progress"
+	EventPipelineFinished EventKind = "pipeline_finished"
+	EventRunFinished      EventKind = "run_finished"
+	EventLog              EventKind = "log"
+)
+
+// Stage is one of the four stages of a pipeline run.
+type Stage string
+
+const (
+	StageExtract Stage = "extract"
+	StageCheck   Stage = "check"
+	StageLoad    Stage = "load"
+	StageApply   Stage = "apply"
+)

@@ -1,0 +1,49 @@
+package engine
+
+import "context"
+
+// Engine is the contract: one operation per command. Each takes a context
+// and a request and returns a result and an error. An error means only "the
+// operation could not do its job"; everything else is in the result.
+//
+// An engine is stateless between calls and safe to call concurrently.
+type Engine interface {
+	// Validate checks a project's files without connecting to anything.
+	Validate(context.Context, ValidateRequest) (ValidateResult, error)
+	// Plan says what a run would do to each selected pipeline's target,
+	// from metadata only: it reads no source row and writes nothing. A
+	// blocked pipeline is in the result, not the error.
+	Plan(context.Context, PlanRequest) (PlanResult, error)
+	// Run runs the selected pipelines against one environment. A pipeline
+	// run that failed is in the result, not the error. Cancelling the
+	// context is the only way to stop a run.
+	Run(context.Context, RunRequest) (RunResult, error)
+	// Doctor reports whether this container can reach what the project
+	// needs. It is read-only, and every check that can be evaluated runs
+	// even after another fails. A failed check is in the result, not the
+	// error.
+	Doctor(context.Context, DoctorRequest) (DoctorResult, error)
+	// Status reads each selected pipeline's latest outcome, error and last
+	// success from the state schema, or one run's pipelines. It never
+	// writes.
+	Status(context.Context, StatusRequest) (StatusResult, error)
+}
+
+// ValidateRequest is what Validate takes.
+type ValidateRequest struct {
+	ProjectDir string `json:"project_dir"`
+}
+
+// ValidateResult is what Validate found. It is the `validate --format json`
+// document.
+type ValidateResult struct {
+	// Valid is true when there is no problem.
+	Valid bool `json:"valid"`
+	// Files are the project files read, relative to the project directory.
+	Files []string `json:"files"`
+	// EnvVars are the environment variables the project refers to: names
+	// only, sorted.
+	EnvVars []string `json:"env_vars"`
+	// Problems are in file order, then by line.
+	Problems []Problem `json:"problems"`
+}

@@ -1,0 +1,11 @@
+scoot status   project sales   environment prod   6 pipelines
+
+PIPELINE      OUTCOME      STARTED (UTC)        DURATION       ROWS IN    LAST SUCCESS (UTC)
+dim_customer  failed       2024-03-05 02:00:01  1 m 23 s       -          2024-03-04 02:01:30
+    load_failed: a slice of the load failed: [2628] String or binary data would be truncated.
+fact_orders   succeeded    2024-03-05 02:00:01  1 h 02 m 05 s  1,234,567  2024-03-05 03:02:06
+fact_returns  never run    -                    -              -          -
+fact_stock    interrupted  2024-03-04 02:00:00  -              -          -
+    interrupted: its run ended before it recorded another outcome
+fact_visits   running      2024-03-05 09:15:00  -              -          2024-03-04 09:20:00
+ref_regions   skipped      2024-03-05 02:00:01  0 ms           -          2024-03-01 02:00:03

@@ -1,0 +1,108 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "oneOf": [
+    {
+      "required": [
+        "table"
+      ]
+    },
+    {
+      "required": [
+        "query"
+      ]
+    },
+    {
+      "required": [
+        "query_file"
+      ]
+    }
+  ],
+  "properties": {
+    "allow_empty": {
+      "default": false,
+      "type": "boolean"
+    },
+    "clustered_index": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "columns": {
+      "additionalProperties": {
+        "additionalProperties": false,
+        "minProperties": 1,
+        "properties": {
+          "nullable": {
+            "type": "boolean"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "type": "object"
+    },
+    "depends_on": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 0,
+      "type": "array"
+    },
+    "group_by": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "protected": {
+      "default": false,
+      "type": "boolean"
+    },
+    "query": {
+      "type": "string"
+    },
+    "query_file": {
+      "pattern": "\\.sql$",
+      "type": "string"
+    },
+    "source": {
+      "maxLength": 64,
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "type": "string"
+    },
+    "strategy": {
+      "enum": [
+        "full",
+        "append",
+        "group_replace"
+      ],
+      "type": "string"
+    },
+    "table": {
+      "type": "string"
+    },
+    "tags": {
+      "items": {
+        "maxLength": 64,
+        "pattern": "^[a-z][a-z0-9_]*$",
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "target": {
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*){1,2}$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "source",
+    "target",
+    "strategy"
+  ],
+  "title": "A pipeline file, pipelines/**/<name>.yaml",
+  "type": "object"
+}

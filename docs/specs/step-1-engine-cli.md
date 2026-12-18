@@ -247,7 +247,7 @@ A SQL Server `query` / `query_file` result with a `char`, `varchar` or `text` co
 | `CHAR(n)`, `NCHAR(n)` | `nchar(n)`. A `CHAR(n BYTE)` holding multi-byte text gains trailing spaces up to n characters |
 | A string over 4,000 characters; `CLOB`, `NCLOB`, `LONG`, `XMLTYPE`, `JSON` | `nvarchar(max)` |
 | `NUMBER(p,0)`, p ≤ 18 | `bigint` |
-| `NUMBER(p,s)` otherwise | `decimal(p,s)` |
+| `NUMBER(p,s)` otherwise | `decimal(p,s)`; a scale Oracle allows and `decimal` does not (over p, or over 38) is held to what `decimal` can state. **Not run** against a live Oracle |
 | `NUMBER(*,s)`, `INTEGER` | `decimal(38,s)` |
 | `NUMBER(p,s)` with s < 0 | `bigint` when p − s ≤ 18, else `decimal(p − s, 0)` |
 | `NUMBER` with no precision | `decimal(38,10)`, with a warning in `plan` |
@@ -282,7 +282,7 @@ A SQL Server `query` / `query_file` result with a `char`, `varchar` or `text` co
 | `BOOLEAN` | `bit` | `BOOLEAN` |
 | Anything else, `INTERVAL` included | Refused, naming the DuckDB type | |
 
-- The list is closed: a type the extension starts returning later is refused, not guessed at. A column override replaces any cell.
+- The list is closed: a type the extension starts returning later is refused, not guessed at. A column override replaces any cell that gives a type. A refused type stays refused under an override, here as for `datetimeoffset`: the author casts or drops the column in the query.
 - Oracle `FLOAT` and `TIMESTAMP WITH TIME ZONE` arrive as text and cannot be told from a string, so they land as `nvarchar(4000)` with the warning and are not refused. For `FLOAT` the author writes `TO_BINARY_DOUBLE(col)` in the query or declares `{type: float}`; a time-zone timestamp is converted in the query. The authoring docs say so.
 - Every `DECIMAL(38,10)` column carries the warning `unconstrained_number`, because an unconstrained `NUMBER` (every `SUM`, `COUNT` and arithmetic expression included) cannot be told from a real `NUMBER(38,10)`. A column override on the column silences it.
 - **Not run:** a `TIMESTAMP WITH LOCAL TIME ZONE` column selected as it is through `oracle_query` (its DuckDB type was observed only through the attached catalog); what an `INTERVAL` arrives as (as text, it lands as a string); an override of a date type on a column that arrived as text.
@@ -315,7 +315,7 @@ A SQL Server `query` / `query_file` result with a `char`, `varchar` or `text` co
 
 | Change | Full | Append, group replace |
 |---|---|---|
-| Column added | Applied: the table is replaced | Added as nullable with `ALTER TABLE`, at the end; existing rows hold NULL |
+| Column added | Applied: the table is replaced | Added as nullable with `ALTER TABLE`, at the end; existing rows hold NULL. A new column an override declares `nullable: false` cannot be added that way: it fails and asks for `--full-refresh` |
 | Column removed | Applied | Fails before touching the target; asks for `--full-refresh` |
 | Type, length, precision, nullability or a `char` / `varchar` column's collation changed, either direction | Applied | Fails; asks for `--full-refresh` |
 | Clustered index changed or removed | Applied | Applied in place by rebuilding the index, protected pipelines included |
@@ -370,6 +370,7 @@ After the extract is staged in DuckDB and before anything is sent to SQL Server,
 | Length of every bounded string and binary column | `nchar` / `nvarchar` are counted in UTF-16 code units (DuckDB's `length` counts code points). An overridden `varchar(n)` is counted in characters, which is exact because such an override exists only in a single-byte code page |
 | NULLs in every non-nullable column | |
 | Every conversion to a declared type | |
+| Every `float` and `real` column for a value that is not finite | NaN, Infinity and −Infinity, which SQL Server cannot hold; DuckDB and Oracle's `BINARY_FLOAT` / `BINARY_DOUBLE` can. The violation names the column |
 | Every date and time column against the range of its target type | An Oracle BC date; the twelve Oracle dates with no Gregorian label (29 February of 100, 200, 300, 500, 600, 700, 900, 1000, 1100, 1300, 1400, 1500); anything before 1753-01-01 into `datetime`; anything outside 1900-01-01 to 2079-06-06 into `smalldatetime` |
 | Every character of an overridden `char` / `varchar` column against the target database's default code page | Oracle sources included |
 
@@ -403,9 +404,11 @@ A pipeline run has four stages, always in this order: **extract** (read the sour
 
 - A bare heap with the target's column definitions, in the target's own database and schema, named `scoot_load_<target table name>`, shortened with a hash when the target's name is over 117 characters. The target lock covers it.
 - At the start of a pipeline run, after the lock is taken, scoot drops whatever table holds that name.
-- The staged extract is cut by DuckDB row number into equal slices: one per 100,000 rows, up to the environment's `load_connections`. Each slice is one atomic bulk `INSERT` on its own connection. `COPY (FORMAT bcp)` is never used.
+- The staged extract is cut by DuckDB row number into equal slices: one per 100,000 rows, up to the environment's `load_connections`. Each slice is one atomic bulk `INSERT` on its own connection. `COPY (FORMAT bcp)` is never used: it splits the target's name on `.` and `/`.
+- Every slice goes by the extension's bulk path, whatever its size. The extension sends an insert of `mssql_insert_bcp_threshold` rows or fewer (1,000 by default) as `INSERT` statements with the values written as text instead, and on SQL Server 2019 that path was measured to land a subnormal `float` as 0, to drop the sign of a `float` or `real` −0, and to drop a backslash that ends a line inside a string; the bulk path lands all three exactly. Scoot sets the threshold to 1, its lowest value, once and globally. One row is still not over the threshold, so a slice of one row is written twice and one of the two copies deleted, in the load table, before the control transaction sees it.
+- A bulk path error carries no SQL Server error number, so a failed load's `sql_error_number` is `null`.
 - When a slice fails, scoot cancels the others, drops the load table on a best-effort basis and fails the pipeline run.
-- An empty extract under append or group replace on a managed target creates no load table and touches nothing. A first run always creates the load table, even with no rows, and takes the first-run apply below; the change summary is zeros (`groups_replaced` 0 under group replace), `discarded` is false, and the pipeline's closing log line says the target was created empty.
+- An empty extract under append or group replace on a managed target creates no load table and touches nothing: a pending added column or clustered index change is not made, and waits for a run that extracts rows. `plan`, which reads no rows, says so beside such a change. A first run always creates the load table, even with no rows, and takes the first-run apply below; the change summary is zeros (`groups_replaced` 0 under group replace), `discarded` is false, and the pipeline's closing log line says the target was created empty.
 
 **Apply.**
 
@@ -422,7 +425,7 @@ A pipeline run has four stages, always in this order: **extract** (read the sour
 - Append and group replace write each row twice. That is the accepted cost of one commit for target and state (ADR 0004).
 - After every control-transaction commit scoot calls `mssql_invalidate_cache()`.
 
-**Readers.** They never see a half-loaded target. Under full they see the old rows until the swap. Under append and group replace they wait for the whole move. Scoot never kills a reader: it sets `LOCK_TIMEOUT` in the control transaction to the environment's `lock_wait_seconds`, and a blocked swap or move fails the pipeline run with a lock-timeout error.
+**Readers.** They never see a half-loaded target. Under full they see the old rows until the swap. Under append and group replace they wait for the whole move. Scoot never kills a reader: it sets `LOCK_TIMEOUT` in the control transaction to the environment's `lock_wait_seconds`, and a blocked swap or move fails the pipeline run with a lock-timeout error. Measured on SQL Server 2019 (#83): `SET LOCK_TIMEOUT` sent through `mssql_exec` holds for the rest of the control transaction and is gone when the connection goes back to the extension's pool; the blocked statement fails with error 1222, which the extension's error text carries, and the reader's transaction is untouched.
 
 **Timeouts.** Scoot sets `mssql_query_timeout` to 0 (no limit) once, globally, and has no statement-timeout setting. The lock wait and Airflow's task timeout are the bounds. A bulk round trip has a fixed 30 second limit scoot cannot change, and a bulk insert blocked by a lock is bounded by nothing, which is harmless because bulk inserts only go into a load table.
 
@@ -430,7 +433,6 @@ A pipeline run has four stages, always in this order: **extract** (read the sour
 
 **Not established:**
 
-- That `SET LOCK_TIMEOUT` sent through `mssql_exec` holds for the rest of the control transaction, and that the failure carries error 1222. The round-trip spike was asked and did not report it.
 - The cost of building a clustered index after the load. The only figure, 96 to 129 seconds for 5,000,000 rows, came from a busy server; the re-measurement was asked for and not reported.
 - The production recovery model.
 - Throughput figures (573,000 rows a second into a heap over eight connections; about 385,000 end to end for load-then-insert) are from a busy shared dev server in `SIMPLE` recovery.
@@ -457,7 +459,7 @@ A `_scoot` schema in the environment's default database. Every row carries the p
 |---|---|
 | `run_id`, `pipeline` | Primary key |
 | `project`, `target` | The target as a three-part name |
-| `strategy`, `group_by` | As declared for this run, grouping columns in the extract's spelling |
+| `strategy`, `group_by` | As declared for this run, grouping columns in the extract's spelling. A pipeline run that is skipped, or that fails or is interrupted before its source's metadata is read, has no extract to take the spelling from and records the file's |
 | `discarded` | Whether the target's rows were discarded (full, or a full refresh) |
 | `started_at`, `finished_at` | |
 | `outcome` | `running`, `succeeded`, `failed`, `skipped`, `interrupted` |
@@ -465,7 +467,7 @@ A `_scoot` schema in the environment's default database. Every row carries the p
 | `extract_ms`, `check_ms`, `load_ms`, `apply_ms` | One per stage |
 | `rows_extracted`, `rows_inserted`, `rows_deleted`, `groups_replaced` | The change summary |
 | `definition_change` | A short text of what was applied; NULL when nothing changed |
-| `error_number`, `error_message` | The SQL Server number when there is one, and the first error's text |
+| `error_code`, `error_number`, `error_message` | The pipeline error's code from the closed set, the SQL Server number when there is one, and the first error's text. All NULL unless the pipeline run failed or was interrupted |
 
 **Change summary.**
 
@@ -517,7 +519,7 @@ A renamed pipeline keeps its target: the row is found by target and `pipeline` i
 
 - **Interrupted** is the outcome of a run or pipeline run whose process ended before recording another. A `running` row whose run lock is free belongs to a dead run; nothing is judged by elapsed time. The test is `APPLOCK_TEST` with the `Session` owner form.
 - **The sweep.** At the start of every `scoot run`, scoot marks as `interrupted` every `running` row of the same project and environment whose run lock is free. It is safe to run twice at once. `status` never writes; it tests the run lock and shows such rows as interrupted.
-- **SIGTERM and SIGINT.** Scoot cancels what is in flight and rolls back the control transaction, drops the load table on a best-effort basis, records the current pipeline run and the run as `interrupted`, starts no further pipelines and writes no rows for them, and exits within about 5 seconds. A second signal exits at once. Whatever is not recorded in time stays `running` for the sweep.
+- **SIGTERM and SIGINT.** Scoot cancels what is in flight and rolls back the control transaction, drops the load table on a best-effort basis, records the current pipeline run and the run as `interrupted`, starts no further pipelines and writes no rows for them, and exits within about 5 seconds. A second signal exits at once. Whatever is not recorded in time stays `running` for the sweep. Measured (#85): the `mssql` extension cannot interrupt a statement while SQL Server is sending nothing, as when it waits for a lock or works towards the first row of a slow query; a cancelled `WAITFOR` returned only when it ended. So scoot waits half a second for a cancelled statement and then goes on without it: the statement, and a control transaction it belongs to, end when the server answers or when the process exits, whichever is first. The best-effort drop of the load table sets its own `LOCK_TIMEOUT` for the same reason. The sweep reads past rows another session holds locked, so it never waits for a live run's control transaction.
 - **A connection lost during the commit.** When `COMMIT` returns an error, scoot re-reads the pipeline run's row on a fresh connection. `succeeded`: the commit landed. Still `running`: it did not, and scoot marks it `failed`. The re-read fails too: the row stays `running` and the pipeline run is reported failed with "outcome unknown, check `status`".
 - **The run key (ADR 0005).** `scoot run --run-key <string>` is optional: free text up to 200 characters, compared exactly, never expiring. A pipeline that already succeeded in an earlier run with the same project, environment and run key is skipped; failed, interrupted and never-started pipelines run. Flags and selectors are ignored in the match. Each skip is a `pipeline_runs` row with outcome `skipped` and a reason naming the earlier run id and when it succeeded. A run in which every pipeline is skipped this way succeeds. Without a run key every selected pipeline runs every time, and "a retry re-runs only what failed" holds only when a run key is given.
 
@@ -534,7 +536,7 @@ A renamed pipeline keeps its target: the row is found by target and `pipeline` i
 
 - Marks: blank (would run, nothing to review), `!` (something to review), `x` (blocked).
 - Definition is `unchanged`, `new`, a count of changes, or `-` when it could not be derived.
-- A pipeline is marked and detailed when: its definition changes (each column `+`, `-` or `~` with old and new types; a column added in place says existing rows hold NULL); the run would replace or create the table (grants lost, rows discarded); the run would create a schema; it is a first run (the whole definition); it carries a warning (on the column's line); `--full-refresh` would discard its rows or skip it; it is blocked. Each block says what to do and, where the answer is `--full-refresh`, how many rows that would discard.
+- A pipeline is marked and detailed when: its definition changes (each column `+`, `-` or `~` with old and new types; a column added in place says existing rows hold NULL); the run would replace or create the table (grants lost, rows discarded); the run would create a schema; it is a first run (the whole definition); it carries a warning (on the column's line, or under the pipeline when the column has no line, as on a later run that does not change it); `--full-refresh` would discard its rows or skip it; it is blocked. Each block says what to do and, where the answer is `--full-refresh`, how many rows that would discard.
 
 **`action`** (closed set; `null` when the pipeline is skipped or blocked):
 
@@ -575,12 +577,12 @@ The text table shows `SKIPPED` or `BLOCKED` in the action column from the outcom
 | `missing_database` | The target's database does not exist |
 | `missing_schema` | The target's schema does not exist and `create_schemas` is false |
 
-A pipeline blocked by `source_unreachable` or `source_metadata_failed` shows its definition as `-`. In `run`, a pipeline run connects to its source afresh, so a source that comes back during a long run is used; this is not a retry, and while a source stays down each of its pipelines costs one connection timeout. Scoot sets no connection timeout of its own.
+A pipeline blocked by `source_unreachable` or `source_metadata_failed` shows its definition as `-`. There is no block for a target whose metadata cannot be read: `plan` then fails whole with `environment_unreachable`, where `run`, which has other pipelines to go on with, fails that pipeline run as `apply_failed`. In `run`, a pipeline run connects to its source afresh, so a source that comes back during a long run is used; this is not a retry, and while a source stays down each of its pipelines costs one connection timeout. Scoot sets no connection timeout of its own.
 
 ### 13. The engine interface (ADR 0007, "Engine result types are the JSON contract")
 
 - One operation per command: `Validate`, `Plan`, `Run`, `Status`, `Doctor`. Each takes a context and a request and returns a result and an error. `scoot --version` is a plain version function, not an operation.
-- The constructor takes options, connects to nothing and loads nothing. An engine is stateless between calls and safe to call concurrently. Each call opens its own in-memory DuckDB and closes it before returning. There is no close operation.
+- The constructor takes options, connects to nothing and loads nothing. An engine is stateless between calls and safe to call concurrently. Each call opens its own in-memory DuckDB and closes it before returning. There is no close operation. One exception: a cancelled `Run` returns within its 5 seconds and closes its DuckDB behind it, once any statement the cancellation left running has ended, because a DuckDB cannot be closed under a statement and the statement may outlast the bound.
 - Options: the environment-variable lookup, the event sink, the minimum event level, and the test-only stage points.
 - The engine reads the project files and the environment variables itself. It writes nothing to stdout, stderr or a logger. It recovers its own panics and returns an error with code `internal`; the stack trace goes out as a debug-level event.
 
@@ -617,14 +619,14 @@ The engine error has `code`, `message` and `problems`; a problem is `{path, line
 
 **Engine error codes:** `invalid_project`, `no_project`, `unknown_environment`, `selector_matches_nothing`, `empty_selection`, `engine_version_mismatch`, `extension_unavailable`, `missing_env_var`, `environment_unreachable`, `state_schema_newer`, `state_schema_older`, `state_unwritable`, `unknown_run`, `internal`. Usage errors never reach the engine.
 
-**Cancellation.** Cancelling the context is the only way to stop a run. `Run` then rolls back the control transaction, records the pipeline run and the run as `interrupted`, and returns within about 5 seconds. Cancelling any other operation returns the context's error. The engine knows nothing about signals.
+**Cancellation.** Cancelling the context is the only way to stop a run. `Run` then rolls back the control transaction, records the pipeline run and the run as `interrupted`, and returns within about 5 seconds. Cancelling any other operation returns the context's error and no result, whatever the cancelled statement or connection said. The engine knows nothing about signals. The CLI gives a signalled command 15 seconds to stop, then logs a warning and exits with the signal's code; a second signal ends it at once.
 
 **Events.** The sink has one method. The engine calls it synchronously and in order, never from two goroutines at once for one run. Only `Run` emits events. An event is one flat value: `event`, `level`, `run_id`, `pipeline`, `stage`, `rows`, `duration_ms`, `outcome`, `error`, `message`.
 
 - `event` is one of `run_started`, `pipeline_started`, `stage_finished`, `stage_progress`, `pipeline_finished`, `run_finished`, `log`.
 - `stage` is one of `extract`, `check`, `load`, `apply`.
 - Warnings (for example a load table that could not be dropped) and debug SQL text are `log` events with a level.
-- `run_finished` carries the same counts as the result.
+- `run_finished` carries the same counts as the result, in a `counts` field that is `null` on every other event; the JSON log line has it too.
 
 **Plan result.**
 
@@ -674,10 +676,12 @@ The engine error has `code`, `message` and `problems`; a problem is `{path, line
 - `project`, `environment`, `state_schema_exists`, `run`, `pipelines`.
 - `run` is `null`, or under `--run` the header: `run_id`, `outcome`, `run_key`, `select`, `exclude`, `started_at`, `finished_at`.
 - Per pipeline: `pipeline`, `target`, `outcome` (`null` for never run), `run_id`, `started_at`, `duration_ms`, the four change-summary numbers, `error`, `last_success_at`.
+- An `outcome` here, of the run or of a pipeline, is one of the four a run records or `running`: started, not finished, and its run lock still held. Only `Status` returns `running`. A `running` row whose run lock is free is shown `interrupted`.
+- `Status` reads the state schema alone: it needs the environment's variables and the `mssql` extension, and neither a source's variables nor the extension that reads its kind of source.
 
 **Doctor result.** `checks`, each `{check, subject, ok, message}`; `warnings`, each `{code, subject, message, statement}`; `summary` `{checks, failed, warnings}`. `statement` is `null` except where section 14 says otherwise.
 
-**Validate result.** `valid`, `files`, `problems`, a problem having the same shape as in the engine error.
+**Validate result.** `valid`, `files`, `env_vars`, `problems`, a problem having the same shape as in the engine error. `env_vars` is the name of every environment variable the project refers to, in name order, each once; `validate` reads none of them. The text form ends with the same names.
 
 ### 14. `doctor`
 
@@ -778,11 +782,13 @@ One Go module at the repository root. Everything except the command's `main` is 
 | `oracle` | The only caller of `oracle_query`. Reads source metadata | Yes |
 | `state` | The `_scoot` tables, migrations, the sweep, the target and run locks. Built on `mssql`; handed a control transaction, never opens a connection | Yes |
 | `pipelinerun` | The four stages of one pipeline run. The three apply paths are one internal interface with three implementations | Yes |
+| `sqltext`, `numtext` | Two leaves: the quoting of a name or a value written into a statement, and a number or a count written as text | No |
 
 Rules, enforced by one unit test that walks the import graph:
 
 - `engine` imports the standard library only, so the contract compiles without DuckDB.
-- `cli` imports `engine` and `engine/local` and nothing else of scoot's. Only `cli` and tests import `engine/local`. Nothing imports `cli`.
+- `sqltext` and `numtext` import the standard library only, and any module but `engine` may import them.
+- `cli` imports `engine`, `engine/local` and `numtext`, and nothing else of scoot's. Only `cli` and tests import `engine/local`. Nothing imports `cli`.
 - `state` imports `mssql`; `mssql` and `oracle` import `duck`. The access modules import the pure ones, never the reverse.
 - Only `pipelinerun` and `engine/local` import across the access, state and pure modules.
 - DDL text is rendered by `definition` and state SQL by `state`, as plain functions returning strings. No module other than `mssql` and `oracle` names an extension function.
