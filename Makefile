@@ -19,12 +19,16 @@ export SCOOT_EXTENSION_DIR
 # from it and does not install them: how a released version is rebuilt.
 EXTENSION_ARCHIVE ?= $(SCOOT_EXTENSION_ARCHIVE)
 
-.PHONY: check extensions test image test-image
+.PHONY: check schemas extensions test image test-image
 
 ## check: formatting and vet
 check:
 	@test -z "$$(gofmt -l .)" || { echo "gofmt needed:"; gofmt -l .; exit 1; }
 	go vet ./...
+
+## schemas: regenerate the published JSON Schemas from the Go types
+schemas:
+	go run ./internal/tools/schemas schemas
 
 ## extensions: install the locked extensions for the tests (needs the network once)
 extensions:

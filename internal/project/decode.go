@@ -7,7 +7,9 @@ import (
 	"io"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
+	"strings"
 	"unicode/utf8"
 
 	"go.yaml.in/yaml/v4"
@@ -184,7 +186,7 @@ func (d *decoder) decodeStruct(n *yaml.Node, out reflect.Value, self Pos, what s
 			continue
 		}
 		byKey[key] = i
-		if typ.Field(i).Tag.Get("scoot") == "required" {
+		if slices.Contains(strings.Split(typ.Field(i).Tag.Get("scoot"), ","), "required") {
 			required = append(required, key)
 		}
 	}

@@ -1,0 +1,123 @@
+{
+  "$defs": {
+    "envRef": {
+      "additionalProperties": false,
+      "properties": {
+        "env": {
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "env"
+      ],
+      "title": "A reference to an environment variable",
+      "type": "object"
+    },
+    "value_bool": {
+      "oneOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "$ref": "#/$defs/envRef"
+        }
+      ],
+      "title": "A boolean or a reference to an environment variable"
+    },
+    "value_int": {
+      "oneOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "$ref": "#/$defs/envRef"
+        }
+      ],
+      "title": "An integer or a reference to an environment variable"
+    },
+    "value_string": {
+      "oneOf": [
+        {
+          "type": "string"
+        },
+        {
+          "$ref": "#/$defs/envRef"
+        }
+      ],
+      "title": "A string or a reference to an environment variable"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "default_environment": {
+      "type": "string"
+    },
+    "engine": {
+      "type": "string"
+    },
+    "environments": {
+      "additionalProperties": {
+        "additionalProperties": false,
+        "properties": {
+          "create_schemas": {
+            "default": true,
+            "type": "boolean"
+          },
+          "database": {
+            "$ref": "#/$defs/value_string"
+          },
+          "host": {
+            "$ref": "#/$defs/value_string"
+          },
+          "host_name_in_certificate": {
+            "$ref": "#/$defs/value_string"
+          },
+          "load_connections": {
+            "default": 8,
+            "type": "integer"
+          },
+          "lock_wait_seconds": {
+            "default": 60,
+            "type": "integer"
+          },
+          "password": {
+            "$ref": "#/$defs/envRef"
+          },
+          "port": {
+            "$ref": "#/$defs/value_int",
+            "default": 1433
+          },
+          "trust_server_certificate": {
+            "$ref": "#/$defs/value_bool",
+            "default": false
+          },
+          "user": {
+            "$ref": "#/$defs/value_string"
+          }
+        },
+        "required": [
+          "host",
+          "database",
+          "user",
+          "password"
+        ],
+        "type": "object"
+      },
+      "minProperties": 1,
+      "type": "object"
+    },
+    "name": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "name",
+    "engine",
+    "default_environment",
+    "environments"
+  ],
+  "title": "The project file, scoot_project.yaml",
+  "type": "object"
+}
