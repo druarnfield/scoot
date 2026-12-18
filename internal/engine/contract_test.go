@@ -28,7 +28,7 @@ var codeSets = map[string][]string{
 		"state_schema_newer", "state_schema_older", "state_unwritable", "unknown_run", "internal",
 	},
 	"PipelineErrorCode": {
-		// The block codes built so far.
+		// The block codes.
 		"target_not_managed", "strategy_changed", "group_by_changed", "definition_change_needs_full_refresh",
 		"source_unreachable", "source_metadata_failed", "refused_type", "code_page_string_in_query",
 		"multi_byte_code_page_override", "override_column_missing", "invalid_column_names",
@@ -37,12 +37,16 @@ var codeSets = map[string][]string{
 		"target_lock_held", "extract_failed", "empty_extract", "check_failed", "load_failed",
 		"lock_timeout", "apply_failed", "outcome_unknown",
 	},
-	"SkipCode":  {"protected", "run_key"},
-	"Action":    {"truncate_and_switch", "replace_table", "create_table", "insert", "replace_groups", "discard_and_reload"},
-	"Outcome":   {"succeeded", "failed", "skipped", "interrupted"},
-	"EventKind": {"run_started", "pipeline_started", "stage_finished", "stage_progress", "pipeline_finished", "run_finished", "log"},
-	"Stage":     {"extract", "check", "load", "apply"},
-	"Level":     {"debug", "info", "warn", "error"},
+	"SkipCode": {"protected", "run_key"},
+	"Action":   {"truncate_and_switch", "replace_table", "create_table", "insert", "replace_groups", "discard_and_reload"},
+	// running is what status shows of a run that has not finished.
+	"Outcome":              {"succeeded", "failed", "skipped", "interrupted", "running"},
+	"PlanOutcome":          {"would_run", "skipped", "blocked"},
+	"WarningCode":          {"unknown_string_length", "unconstrained_number"},
+	"DefinitionChangeCode": {"column_added", "column_removed", "type_changed", "nullability_changed", "clustered_index_changed"},
+	"EventKind":            {"run_started", "pipeline_started", "stage_finished", "stage_progress", "pipeline_finished", "run_finished", "log"},
+	"Stage":                {"extract", "check", "load", "apply"},
+	"Level":                {"debug", "info", "warn", "error"},
 	"CheckCode": {
 		"engine_version", "extension_loads", "ca_bundle", "temp_dir", "memory_limit", "env_var_set",
 		"environment_connects", "state_schema", "database_exists", "create_schema_right", "source_connects",
@@ -126,7 +130,29 @@ func TestEveryJSONDocumentKeepsEveryFieldName(t *testing.T) {
 		value  any
 		fields []string
 	}{
-		{"the validate result", engine.ValidateResult{}, []string{"valid", "files", "problems"}},
+		{"the validate result", engine.ValidateResult{}, []string{"valid", "files", "env_vars", "problems"}},
+		{"the plan result", engine.PlanResult{}, []string{
+			"project", "environment", "full_refresh", "run_key", "state_schema_exists", "summary", "pipelines",
+		}},
+		{"the plan summary", engine.PlanSummary{}, []string{"selected", "would_run", "blocked", "skipped", "warnings"}},
+		{"a pipeline's part of a plan", engine.PipelinePlan{}, []string{
+			"pipeline", "source", "target", "strategy", "group_by", "clustered_index", "outcome", "action",
+			"first_run", "grants_lost", "creates_schema", "target_rows", "definition", "definition_changes",
+			"warnings", "block", "skip",
+		}},
+		{"a definition column", engine.DefinitionColumn{}, []string{"column", "type", "nullable"}},
+		{"a definition change", engine.DefinitionChange{}, []string{"change", "column", "from", "to"}},
+		{"a side of a definition change", engine.DefinitionSide{}, []string{"type", "nullable", "clustered_index"}},
+		{"a warning", engine.Warning{}, []string{"code", "column", "message"}},
+		{"a block", engine.Block{}, []string{"code", "message"}},
+		{"the status result", engine.StatusResult{}, []string{"project", "environment", "state_schema_exists", "run", "pipelines"}},
+		{"the run of a status", engine.StatusRun{}, []string{
+			"run_id", "outcome", "run_key", "select", "exclude", "started_at", "finished_at",
+		}},
+		{"a pipeline's part of a status", engine.PipelineStatus{}, []string{
+			"pipeline", "target", "outcome", "run_id", "started_at", "duration_ms", "rows_extracted", "rows_inserted",
+			"rows_deleted", "groups_replaced", "error", "last_success_at",
+		}},
 		{"a problem", engine.Problem{}, []string{"path", "line", "column", "message"}},
 		{"the engine error", engine.Error{}, []string{"code", "message", "problems"}},
 		{"the run result", engine.RunResult{}, []string{
@@ -145,7 +171,7 @@ func TestEveryJSONDocumentKeepsEveryFieldName(t *testing.T) {
 		{"a doctor warning", engine.DoctorWarning{}, []string{"code", "subject", "message", "statement"}},
 		{"the doctor summary", engine.DoctorSummary{}, []string{"checks", "failed", "warnings"}},
 		{"an event", engine.Event{}, []string{
-			"event", "level", "run_id", "pipeline", "stage", "rows", "duration_ms", "outcome", "error", "message",
+			"event", "level", "run_id", "pipeline", "stage", "rows", "duration_ms", "outcome", "counts", "error", "message",
 		}},
 	}
 	for _, d := range documents {
