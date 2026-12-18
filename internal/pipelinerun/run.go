@@ -13,6 +13,7 @@ import (
 	"github.com/druarnfield/scoot/internal/duck"
 	"github.com/druarnfield/scoot/internal/engine"
 	"github.com/druarnfield/scoot/internal/mssql"
+	"github.com/druarnfield/scoot/internal/numtext"
 	"github.com/druarnfield/scoot/internal/plan"
 	"github.com/druarnfield/scoot/internal/project"
 	"github.com/druarnfield/scoot/internal/sqltext"
@@ -310,7 +311,7 @@ func (r *run) stages(ctx context.Context) *failure {
 	if rows == 0 && decision.Action == engine.ActionDiscardAndReload {
 		held := "the rows"
 		if n := facts.Input.Target.Rows; n != nil {
-			held = "the " + count(*n, "row")
+			held = "the " + numtext.Count(*n, "row")
 		}
 		return fail(engine.FailEmptyExtract,
 			"the extract is empty, and the full refresh of %s would discard %s of %s and load nothing: a full refresh fails on an empty extract as a full pipeline does",
@@ -526,22 +527,6 @@ func (r *run) applyFailure(err error, format string, args ...any) *failure {
 			what, seconds(r.LockWait))
 	}
 	return failWith(engine.FailApplyFailed, err, format, args...)
-}
-
-// count is a number and its noun: 1 row, 1,234 rows.
-func count(n int64, noun string) string {
-	digits := fmt.Sprint(n)
-	var b strings.Builder
-	for i, d := range digits {
-		if i > 0 && (len(digits)-i)%3 == 0 {
-			b.WriteByte(',')
-		}
-		b.WriteRune(d)
-	}
-	if n == 1 {
-		return b.String() + " " + noun
-	}
-	return b.String() + " " + noun + "s"
 }
 
 func seconds(d time.Duration) string {

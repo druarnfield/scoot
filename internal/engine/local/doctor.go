@@ -14,6 +14,7 @@ import (
 	"github.com/druarnfield/scoot/internal/duck"
 	"github.com/druarnfield/scoot/internal/engine"
 	"github.com/druarnfield/scoot/internal/mssql"
+	"github.com/druarnfield/scoot/internal/numtext"
 	"github.com/druarnfield/scoot/internal/pipelinerun"
 	"github.com/druarnfield/scoot/internal/project"
 	"github.com/druarnfield/scoot/internal/sqltext"
@@ -179,7 +180,7 @@ func (d *doctor) caBundle() {
 		case certificates == 0:
 			d.check(engine.CheckCABundle, path, false, "%s names a file that holds no certificate in PEM form", engine.EnvCAFile)
 		default:
-			d.check(engine.CheckCABundle, path, true, "%s: readable; holds %s", engine.EnvCAFile, count(certificates, "certificate"))
+			d.check(engine.CheckCABundle, path, true, "%s: readable; holds %s", engine.EnvCAFile, numtext.Count(certificates, "certificate"))
 		}
 	}
 	if path := variable(d.engine.opts, engine.EnvCADir); path != "" {
@@ -187,7 +188,7 @@ func (d *doctor) caBundle() {
 		if err != nil {
 			d.check(engine.CheckCABundle, path, false, "%s names a directory that cannot be read: %s", engine.EnvCADir, osReason(err))
 		} else {
-			d.check(engine.CheckCABundle, path, true, "%s: readable; holds %s", engine.EnvCADir, count(len(entries), "file"))
+			d.check(engine.CheckCABundle, path, true, "%s: readable; holds %s", engine.EnvCADir, numtext.Count(len(entries), "file"))
 		}
 	}
 }

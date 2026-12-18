@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/druarnfield/scoot/internal/numtext"
 	"github.com/druarnfield/scoot/internal/sqltext"
 )
 
@@ -182,7 +183,7 @@ func (d Definition) Checks(page *CodePage) []Check {
 			// only in a single-byte code page, and never more than the
 			// bytes a carried column's values already fitted in.
 			if t.bounded {
-				check(CheckLength, "at most "+count(t.n, "character"), fmt.Sprintf("length(%s) > %d", q, t.n), q, true)
+				check(CheckLength, "at most "+lengthOf(t.n, "character"), fmt.Sprintf("length(%s) > %d", q, t.n), q, true)
 			}
 			if page != nil && c.charOverride() {
 				check(CheckCodePage,
@@ -191,7 +192,7 @@ func (d Definition) Checks(page *CodePage) []Check {
 			}
 		case "binary", "varbinary":
 			if t.bounded {
-				check(CheckLength, "at most "+count(t.n, "byte"), fmt.Sprintf("octet_length(%s) > %d", q, t.n), "'0x' || hex("+q+")", false)
+				check(CheckLength, "at most "+lengthOf(t.n, "byte"), fmt.Sprintf("octet_length(%s) > %d", q, t.n), "'0x' || hex("+q+")", false)
 			}
 		case "date":
 			check(CheckRange, "0001-01-01 to 9999-12-31",
@@ -255,7 +256,7 @@ func CheckFailed(target string, violations []Violation) string {
 	parts := make([]string, len(violations))
 	for i, v := range violations {
 		c := v.Check
-		rows := count(int(v.Rows), "row") + " hold"
+		rows := numtext.Count(v.Rows, "row") + " hold"
 		if v.Rows == 1 {
 			rows += "s"
 		}
@@ -306,9 +307,11 @@ func show(value string, quoted bool) string {
 	return value
 }
 
-func count(n int, noun string) string {
+// lengthOf is a length and its unit, the number written as the type writes
+// it: 4000 bytes, as in varbinary(4000), not 4,000.
+func lengthOf(n int, unit string) string {
 	if n == 1 {
-		return "1 " + noun
+		return "1 " + unit
 	}
-	return fmt.Sprintf("%d %ss", n, noun)
+	return fmt.Sprintf("%d %ss", n, unit)
 }

@@ -3,12 +3,12 @@ package plan
 import (
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/druarnfield/scoot/internal/definition"
 	"github.com/druarnfield/scoot/internal/engine"
+	"github.com/druarnfield/scoot/internal/numtext"
 	"github.com/druarnfield/scoot/internal/project"
 	"github.com/druarnfield/scoot/internal/source"
 )
@@ -360,7 +360,7 @@ func held(t Target) string {
 	if t.Rows == nil {
 		return "rows"
 	}
-	return rows(*t.Rows)
+	return numtext.Count(*t.Rows, "row")
 }
 
 // fullRefresh is the way out of a block that only a full refresh clears:
@@ -369,7 +369,7 @@ func held(t Target) string {
 func fullRefresh(in Input) string {
 	discards := "which discards the rows it holds"
 	if in.Target.Rows != nil {
-		discards = "which discards the " + rows(*in.Target.Rows) + " it holds"
+		discards = "which discards the " + numtext.Count(*in.Target.Rows, "row") + " it holds"
 	}
 	run := "run with --full-refresh to replace the table, " + discards + " and loads the current extract"
 	if in.Protected {
@@ -463,22 +463,6 @@ func inPlace(in Input, changes []definition.Change, action engine.Action) Decisi
 var strategyWords = map[string]string{
 	project.StrategyAppend:       "an append pipeline",
 	project.StrategyGroupReplace: "a group replace pipeline",
-}
-
-// rows is a row count in words: 1 row, 1,234,567 rows.
-func rows(n int64) string {
-	if n == 1 {
-		return "1 row"
-	}
-	digits := strconv.FormatInt(n, 10)
-	var b strings.Builder
-	for i, d := range digits {
-		if i > 0 && (len(digits)-i)%3 == 0 {
-			b.WriteByte(',')
-		}
-		b.WriteRune(d)
-	}
-	return b.String() + " rows"
 }
 
 func blocked(code engine.PipelineErrorCode, format string, args ...any) Decision {

@@ -3,12 +3,12 @@ package local
 import (
 	"fmt"
 	"runtime/debug"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/druarnfield/scoot/internal/engine"
+	"github.com/druarnfield/scoot/internal/numtext"
 	"github.com/druarnfield/scoot/internal/pipelinerun"
 	"github.com/druarnfield/scoot/internal/project"
 )
@@ -71,9 +71,9 @@ func (c *call) emit(ev engine.Event) {
 	if ev.Message == "" && ev.Stage != nil && ev.DurationMS != nil {
 		switch {
 		case ev.Event == engine.EventStageFinished && ev.Rows != nil:
-			ev.Message = fmt.Sprintf("%s finished: %s in %s", *ev.Stage, rows(*ev.Rows), duration(*ev.DurationMS))
+			ev.Message = fmt.Sprintf("%s finished: %s in %s", *ev.Stage, numtext.Count(*ev.Rows, "row"), duration(*ev.DurationMS))
 		case ev.Event == engine.EventStageProgress && ev.Rows != nil:
-			ev.Message = fmt.Sprintf("%s running: %s so far after %s", *ev.Stage, rows(*ev.Rows), duration(*ev.DurationMS))
+			ev.Message = fmt.Sprintf("%s running: %s so far after %s", *ev.Stage, numtext.Count(*ev.Rows, "row"), duration(*ev.DurationMS))
 		case ev.Event == engine.EventStageProgress:
 			ev.Message = fmt.Sprintf("%s running after %s", *ev.Stage, duration(*ev.DurationMS))
 		}
@@ -124,26 +124,26 @@ func pipelineFinished(runID string, pr engine.PipelineResult, applied pipelineru
 		ev.Message = fmt.Sprintf("succeeded: the extract is empty, %s is unchanged in %s", pr.Target, duration(ms))
 	case applied.Action == engine.ActionInsert:
 		ev.Rows = pr.RowsInserted
-		ev.Message = fmt.Sprintf("succeeded: inserted %s into %s in %s", rows(*pr.RowsInserted), pr.Target, duration(ms))
+		ev.Message = fmt.Sprintf("succeeded: inserted %s into %s in %s", numtext.Count(*pr.RowsInserted, "row"), pr.Target, duration(ms))
 		if applied.DefinitionChange != "" {
 			ev.Message += "; " + applied.DefinitionChange
 		}
 	case pr.RowsDeleted != nil && applied.Action == engine.ActionDiscardAndReload:
 		ev.Rows = pr.RowsInserted
-		ev.Message = fmt.Sprintf("succeeded: full refresh: discarded the %s of %s and loaded %s in %s", rows(*pr.RowsDeleted), pr.Target, rows(*pr.RowsInserted), duration(ms))
+		ev.Message = fmt.Sprintf("succeeded: full refresh: discarded the %s of %s and loaded %s in %s", numtext.Count(*pr.RowsDeleted, "row"), pr.Target, numtext.Count(*pr.RowsInserted, "row"), duration(ms))
 		if applied.DefinitionChange != "" {
 			ev.Message += "; the table was replaced, its definition changed"
 		}
 	case pr.RowsDeleted != nil && applied.Action == engine.ActionTruncateAndSwitch:
 		ev.Rows = pr.RowsInserted
-		ev.Message = fmt.Sprintf("succeeded: replaced the %s of %s with %s in %s", rows(*pr.RowsDeleted), pr.Target, rows(*pr.RowsInserted), duration(ms))
+		ev.Message = fmt.Sprintf("succeeded: replaced the %s of %s with %s in %s", numtext.Count(*pr.RowsDeleted, "row"), pr.Target, numtext.Count(*pr.RowsInserted, "row"), duration(ms))
 	case pr.RowsDeleted != nil && applied.Action == engine.ActionReplaceTable:
 		ev.Rows = pr.RowsInserted
-		ev.Message = fmt.Sprintf("succeeded: replaced the table %s, which held %s, with %s in %s; its definition changed", pr.Target, rows(*pr.RowsDeleted), rows(*pr.RowsInserted), duration(ms))
+		ev.Message = fmt.Sprintf("succeeded: replaced the table %s, which held %s, with %s in %s; its definition changed", pr.Target, numtext.Count(*pr.RowsDeleted, "row"), numtext.Count(*pr.RowsInserted, "row"), duration(ms))
 	case applied.Action == engine.ActionReplaceGroups:
 		ev.Rows = pr.RowsInserted
 		ev.Message = fmt.Sprintf("succeeded: replaced %s in %s: deleted %s, inserted %s in %s",
-			count(int(*pr.GroupsReplaced), "group"), pr.Target, rows(*pr.RowsDeleted), rows(*pr.RowsInserted), duration(ms))
+			numtext.Count(*pr.GroupsReplaced, "group"), pr.Target, numtext.Count(*pr.RowsDeleted, "row"), numtext.Count(*pr.RowsInserted, "row"), duration(ms))
 		if applied.DefinitionChange != "" {
 			ev.Message += "; " + applied.DefinitionChange
 		}
@@ -152,7 +152,7 @@ func pipelineFinished(runID string, pr engine.PipelineResult, applied pipelineru
 		ev.Message = fmt.Sprintf("succeeded: created %s empty in %s", pr.Target, duration(ms))
 	default:
 		ev.Rows = pr.RowsInserted
-		ev.Message = fmt.Sprintf("succeeded: created %s with %s in %s", pr.Target, rows(*pr.RowsInserted), duration(ms))
+		ev.Message = fmt.Sprintf("succeeded: created %s with %s in %s", pr.Target, numtext.Count(*pr.RowsInserted, "row"), duration(ms))
 	}
 	return ev
 }
@@ -184,31 +184,6 @@ func closingLine(r engine.RunResult) string {
 	return fmt.Sprintf("run %s %s in %s: %s", r.RunID, r.Outcome, duration(r.DurationMS), strings.Join(counts, ", "))
 }
 
-// rows is a row count in words: 1 row, 1,234,567 rows.
-func rows(n int64) string {
-	if n == 1 {
-		return "1 row"
-	}
-	return thousands(n) + " rows"
-}
-
-// thousands writes a number with thousands separators.
-func thousands(n int64) string {
-	digits := strconv.FormatInt(n, 10)
-	sign := ""
-	if n < 0 {
-		sign, digits = "-", digits[1:]
-	}
-	var b strings.Builder
-	for i, d := range digits {
-		if i > 0 && (len(digits)-i)%3 == 0 {
-			b.WriteByte(',')
-		}
-		b.WriteRune(d)
-	}
-	return sign + b.String()
-}
-
 // duration is a duration in words: 12 ms, 1.2 s, 3 m 05 s.
 func duration(ms int64) string {
 	switch {
@@ -222,12 +197,4 @@ func duration(ms int64) string {
 		return fmt.Sprintf("%d m %02d s", s/60, s%60)
 	}
 	return fmt.Sprintf("%d h %02d m %02d s", s/3600, s%3600/60, s%60)
-}
-
-// count is a number and its noun: 1 pipeline, 3 pipelines.
-func count(n int, noun string) string {
-	if n == 1 {
-		return "1 " + noun
-	}
-	return fmt.Sprintf("%s %ss", thousands(int64(n)), noun)
 }

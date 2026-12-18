@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/druarnfield/scoot/internal/engine"
+	"github.com/druarnfield/scoot/internal/numtext"
 )
 
 // doctorCommand is `scoot doctor`: whether this container can reach what
@@ -86,7 +87,7 @@ func doctorText(result engine.DoctorResult) string {
 		}
 		b.WriteString("\n")
 	}
-	fmt.Fprintf(&b, "%s, %d failed, %s.\n", count(result.Summary.Checks, "check"), result.Summary.Failed,
-		count(result.Summary.Warnings, "warning"))
+	fmt.Fprintf(&b, "%s, %d failed, %s.\n", numtext.Count(result.Summary.Checks, "check"), result.Summary.Failed,
+		numtext.Count(result.Summary.Warnings, "warning"))
 	return b.String()
 }

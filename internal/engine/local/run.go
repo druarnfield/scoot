@@ -14,6 +14,7 @@ import (
 	"github.com/druarnfield/scoot/internal/duck"
 	"github.com/druarnfield/scoot/internal/engine"
 	"github.com/druarnfield/scoot/internal/mssql"
+	"github.com/druarnfield/scoot/internal/numtext"
 	"github.com/druarnfield/scoot/internal/pipelinerun"
 	"github.com/druarnfield/scoot/internal/plan"
 	"github.com/druarnfield/scoot/internal/project"
@@ -197,13 +198,13 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 	result.StartedAt = rfc3339(startedAt)
 	c.emit(engine.Event{
 		Event: engine.EventRunStarted, Level: engine.LevelInfo, RunID: &runID,
-		Message: fmt.Sprintf("run %s started: project %s, environment %s, %s", runID, p.File.Name, envName, count(len(pipelines), "pipeline")),
+		Message: fmt.Sprintf("run %s started: project %s, environment %s, %s", runID, p.File.Name, envName, numtext.Count(len(pipelines), "pipeline")),
 	})
 	if swept.Runs > 0 || swept.PipelineRuns > 0 {
 		c.emit(engine.Event{
 			Event: engine.EventLog, Level: engine.LevelWarn, RunID: &runID,
 			Message: fmt.Sprintf("marked %s and %s as interrupted: their process ended without recording an outcome",
-				count(int(swept.Runs), "earlier run"), count(int(swept.PipelineRuns), "pipeline run")),
+				numtext.Count(swept.Runs, "earlier run"), numtext.Count(swept.PipelineRuns, "pipeline run")),
 		})
 	}
 
@@ -676,7 +677,7 @@ func unwritable(err error, format string, args ...any) error {
 func invalidProject(problems []engine.Problem) error {
 	return &engine.Error{
 		Code:     engine.CodeInvalidProject,
-		Message:  fmt.Sprintf("the project is not valid: %s", count(len(problems), "problem")),
+		Message:  fmt.Sprintf("the project is not valid: %s", numtext.Count(len(problems), "problem")),
 		Problems: problems,
 	}
 }
