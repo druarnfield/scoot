@@ -4,6 +4,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/druarnfield/scoot/internal/definition"
 	"github.com/druarnfield/scoot/internal/source"
@@ -165,6 +167,24 @@ func TestOnlyTheMaxTypesAreMax(t *testing.T) {
 	} {
 		if got := (definition.Column{Name: "c", Type: typ}).Max(); got != want {
 			t.Errorf("%s: Max() = %v, want %v", typ, got, want)
+		}
+	}
+}
+
+// SQL Server counts a name's 128 in UTF-16 code units. A name is cut
+// between characters, never inside one, and a name that fits is kept.
+func TestALongLoadTableNameIsCutBetweenCharacters(t *testing.T) {
+	fits := strings.Repeat("é", 117)
+	if got := definition.LoadTable(definition.Table{Name: fits}).Name; got != "scoot_load_"+fits {
+		t.Errorf("a name of 117 two-byte characters was changed: %s", got)
+	}
+	for _, long := range []string{strings.Repeat("é", 118), "a" + strings.Repeat("é", 117), strings.Repeat("😀", 60)} {
+		got := definition.LoadTable(definition.Table{Name: long}).Name
+		if !utf8.ValidString(got) {
+			t.Errorf("the load table of %q is not valid text: %q", long, got)
+		}
+		if units := len(utf16.Encode([]rune(got))); units > 128 || units < 127 {
+			t.Errorf("the load table of %q is %d UTF-16 code units, want 127 or 128", long, units)
 		}
 	}
 }

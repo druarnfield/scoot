@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"strings"
+	"unicode/utf16"
 
 	"github.com/druarnfield/scoot/internal/engine"
 	"github.com/druarnfield/scoot/internal/source"
@@ -188,21 +189,39 @@ func CreateSchema(database, schema string) string {
 // LoadTablePrefix starts every load table's name.
 const LoadTablePrefix = "scoot_load_"
 
-// maxName is the longest name SQL Server gives a table.
+// maxName is the longest name SQL Server gives a table, in UTF-16 code
+// units: a name is an nvarchar(128).
 const maxName = 128
 
 // LoadTable is the load table of a target: in the target's own database and
 // schema, named scoot_load_<target table>. A target name too long for that
-// is cut and ends in a hash of the whole name.
+// is cut, between characters, and ends in a hash of the whole name.
 func LoadTable(target Table) Table {
 	name := LoadTablePrefix + target.Name
-	if len(name) > maxName {
+	if units(name) > maxName {
 		sum := sha256.Sum256([]byte(strings.ToLower(target.Name)))
 		hash := hex.EncodeToString(sum[:8])
 		keep := maxName - len(LoadTablePrefix) - 1 - len(hash)
-		name = LoadTablePrefix + target.Name[:keep] + "_" + hash
+		var kept []rune
+		for _, r := range target.Name {
+			if keep -= utf16.RuneLen(r); keep < 0 {
+				break
+			}
+			kept = append(kept, r)
+		}
+		name = LoadTablePrefix + string(kept) + "_" + hash
 	}
 	return Table{Database: target.Database, Schema: target.Schema, Name: name}
+}
+
+// units is a string's length in UTF-16 code units, which is how SQL Server
+// counts a name.
+func units(s string) int {
+	n := 0
+	for _, r := range s {
+		n += utf16.RuneLen(r)
+	}
+	return n
 }
 
 func bracket(name string) string { return "[" + strings.ReplaceAll(name, "]", "]]") + "]" }

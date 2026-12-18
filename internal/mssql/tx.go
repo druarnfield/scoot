@@ -126,7 +126,29 @@ func (tx *Tx) Lock(ctx context.Context, resource string, wait time.Duration) (bo
 		tx.failed = &Error{Text: "the lock request returned no result"}
 		return false, tx.failed
 	}
-	return Int(rows[0][0]) >= 0, nil
+	granted, err := lockResult(Int(rows[0][0]))
+	if err != nil {
+		tx.failed = err
+	}
+	return granted, err
+}
+
+// lockResult reads sp_getapplock's return code: 0 and 1 are a lock granted,
+// -1 is a wait that timed out, which with no wait means another holder. Any
+// other code is the request itself failing, and says nothing about who
+// holds the lock.
+func lockResult(rc int64) (granted bool, err error) {
+	switch {
+	case rc >= 0:
+		return true, nil
+	case rc == -1:
+		return false, nil
+	}
+	reason := map[int64]string{-2: "the request was cancelled", -3: "the request was chosen as a deadlock victim", -999: "a parameter was not valid or the call failed"}[rc]
+	if reason == "" {
+		reason = "a code SQL Server does not document"
+	}
+	return false, &Error{Text: fmt.Sprintf("sp_getapplock returned %d: %s", rc, reason)}
 }
 
 // LockTimeoutNumber is the SQL Server error of a statement that waited
