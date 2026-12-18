@@ -204,13 +204,14 @@ Each is all or nothing per pipeline run.
 | Strategy | After a successful pipeline run | Empty extract |
 |---|---|---|
 | Full | The target is exactly the extract | Fails with the target untouched, unless `allow_empty: true` |
-| Append | Every extracted row is added. No de-duplication | Succeeds; nothing changes |
-| Group replace | Each group present in the extract replaces that group's rows. Absent groups are left alone | Succeeds; nothing changes |
+| Append | Every extracted row is added. No de-duplication | Succeeds; nothing changes (a first run creates the empty target) |
+| Group replace | Each group present in the extract replaces that group's rows. Absent groups are left alone | Succeeds; nothing changes (a first run creates the empty target) |
 
 - A second successful append of the same extract loads the rows twice and scoot does not detect it. A load that must be safe to re-run uses group replace.
 - **Full refresh** (`--full-refresh`) means the same for every strategy: discard the target's rows and load the current extract. On a full pipeline the flag changes nothing. An empty extract under it fails under the same rule as full. A query that scopes itself to recent periods leaves only those periods after a full refresh; the authoring docs warn that the two do not mix.
 - A **protected pipeline** is skipped under `--full-refresh`. A first run is not affected.
-- A first run is the same under every strategy: scoot creates the target and loads the extract. **Open:** a first run with an empty extract under append or group replace ([A first run with an empty extract under append or group replace](https://github.com/druarnfield/scoot/issues/58)).
+- A first run is the same under every strategy: scoot creates the target and loads the extract. `--full-refresh` has no effect on a first run, because there is nothing to discard.
+- A first run with an empty extract under append or group replace succeeds and creates the empty target, which is a managed target from then on. Under full it fails as any empty extract does, unless `allow_empty: true`, and creates nothing.
 - **Guards.** A pipeline run fails before touching a target that exists and is not a managed target; there is no way to adopt a table. A pipeline run fails and asks for `--full-refresh` when its strategy or grouping columns differ from those of its last successful pipeline run. A protected pipeline in that state stays failed until the protection is removed.
 
 ### 5. Target definition
@@ -394,7 +395,7 @@ A pipeline run has four stages, always in this order: **extract** (read the sour
 - At the start of a pipeline run, after the lock is taken, scoot drops whatever table holds that name.
 - The staged extract is cut by DuckDB row number into equal slices: one per 100,000 rows, up to the environment's `load_connections`. Each slice is one atomic bulk `INSERT` on its own connection. `COPY (FORMAT bcp)` is never used.
 - When a slice fails, scoot cancels the others, drops the load table on a best-effort basis and fails the pipeline run.
-- An empty extract under append or group replace creates no load table and touches nothing.
+- An empty extract under append or group replace on a managed target creates no load table and touches nothing. A first run always creates the load table, even with no rows, and takes the first-run apply below; the change summary is zeros (`groups_replaced` 0 under group replace), `discarded` is false, and the pipeline's closing log line says the target was created empty.
 
 **Apply.**
 
@@ -485,7 +486,13 @@ A renamed pipeline keeps its target: the row is found by target and `pipeline` i
 4. On failure, the control transaction rolls back and a separate statement marks the row `failed` with the error. A pipeline that could not take its lock is `failed`, not `skipped`.
 5. The `runs` row is closed at the end. A run is `failed` when any pipeline run failed and `succeeded` otherwise, including when every pipeline was skipped.
 
-**Creating and migrating.** `run` creates `_scoot` when it is missing and applies missing migrations in order, in one transaction under an application lock, at its start. `plan`, `status` and `doctor` never write. A schema newer than the engine: every command refuses, naming both versions. A schema older: `plan` and `status` refuse and say the next `run` will migrate it. **Open:** what `plan` and `status` do when the schema is missing ([What plan and status do when the state schema is missing](https://github.com/druarnfield/scoot/issues/59)).
+**Creating and migrating.** `run` creates `_scoot` when it is missing and applies missing migrations in order, in one transaction under an application lock, at its start. `plan`, `status` and `doctor` never write. A schema newer than the engine: every command refuses, naming both versions. A schema older: `plan` and `status` refuse and say the next `run` will migrate it.
+
+**A missing state schema.** The schema is missing when there is no `_scoot.schema_version` table; an empty `_scoot` schema created ahead of time counts as missing. `run` creates the schema only when it is absent, then migrates from zero. A `_scoot` schema holding other tables but no `schema_version` gets no special handling: the first migration fails with the SQL Server error. `plan` and `status` treat a missing schema as holding no records and say in their header that it does not exist and the first `run` creates it:
+
+- `plan`: each pipeline is a first run, or blocked as `target_not_managed` when its table exists. `--run-key` skips nothing. The exit code follows the usual rule.
+- `status`: every selected pipeline is listed as never run, exit 0.
+- `status --run <id>`: fails with `unknown_run`, exit 2, the message adding that there is no state schema.
 
 ### 11. Failure, interruption and retries
 
@@ -612,7 +619,7 @@ The engine error has `code`, `message` and `problems`; a problem is `{path, line
 
 **Plan result.**
 
-- Top level: `project`, `environment`, `full_refresh`, `run_key`, `summary`, `pipelines`.
+- Top level: `project`, `environment`, `full_refresh`, `run_key`, `state_schema_exists`, `summary`, `pipelines`.
 - `summary`: `selected`, `would_run`, `blocked`, `skipped`, `warnings`.
 - Per pipeline: `pipeline`, `source`, `target`, `strategy`, `group_by`, `outcome`, `action`, `first_run`, `grants_lost`, `creates_schema`, `target_rows`, `definition`, `definition_changes`, `warnings`, `block`, `skip`.
 - `definition` is filled on a first run and `null` otherwise; `definition_changes` is `[]` on a first run. **Open:** the fields and codes of their entries ([The shape of a definition and a definition change in the plan result](https://github.com/druarnfield/scoot/issues/63)).
@@ -643,7 +650,7 @@ The engine error has `code`, `message` and `problems`; a problem is `{path, line
 
 **Status result.**
 
-- `project`, `environment`, `run`, `pipelines`.
+- `project`, `environment`, `state_schema_exists`, `run`, `pipelines`.
 - `run` is `null`, or under `--run` the header: `run_id`, `outcome`, `run_key`, `select`, `exclude`, `started_at`, `finished_at`.
 - Per pipeline: `pipeline`, `target`, `outcome` (`null` for never run), `run_id`, `started_at`, `duration_ms`, the four change-summary numbers, `error`, `last_success_at`.
 
@@ -667,7 +674,7 @@ Read-only. Every check runs even after one fails. Outside a project it runs only
 | `source_connects` | The source | Every source in the project connects and answers a trivial query | No |
 
 - A certificate refusal fails the connection check, not a check of its own. The message keeps the extension's reason (`unable to get local issuer certificate`, `hostname mismatch`, `IP address mismatch`, `self-signed certificate`) and replaces its trailing advice with advice naming `host_name_in_certificate`, `trust_server_certificate` and `SSL_CERT_FILE`. A run that fails to connect uses the same wording.
-- `doctor` also reports: whether the state schema exists; a missing database; each target database's recovery model; the temp directory's free space and the memory limit in effect; `scoot_load_*` tables no current pipeline owns, with their `DROP TABLE` statements; managed targets whose pipeline is gone; and, by name, any password variable whose value is shorter than 6 characters. Scoot never drops any of them. **Open:** which of these are checks and which are warnings, and a warning's shape ([Where doctor's reports and listings sit in its result](https://github.com/druarnfield/scoot/issues/60)).
+- `doctor` also reports: whether the state schema exists (by the definition in section 10); a missing database; each target database's recovery model; the temp directory's free space and the memory limit in effect; `scoot_load_*` tables no current pipeline owns, with their `DROP TABLE` statements; managed targets whose pipeline is gone; and, by name, any password variable whose value is shorter than 6 characters. Scoot never drops any of them. **Open:** which of these are checks and which are warnings, and a warning's shape ([Where doctor's reports and listings sit in its result](https://github.com/druarnfield/scoot/issues/60)).
 
 ### 15. Streams, logging and exit codes
 
@@ -797,8 +804,6 @@ A good test here checks what a user or a caller can observe: the rows in a targe
 
 **Open tickets raised while assembling.** Each is marked **open** at its place above and nothing in this document decides it.
 
-- [A first run with an empty extract under append or group replace](https://github.com/druarnfield/scoot/issues/58)
-- [What plan and status do when the state schema is missing](https://github.com/druarnfield/scoot/issues/59)
 - [Where doctor's reports and listings sit in its result](https://github.com/druarnfield/scoot/issues/60)
 - [Whether a column's collation is part of the target definition](https://github.com/druarnfield/scoot/issues/61)
 - [A grouping column the extract lacks](https://github.com/druarnfield/scoot/issues/62)
