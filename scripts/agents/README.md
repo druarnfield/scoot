@@ -26,5 +26,5 @@ export INTEG_WORKTREE=<path of the integration worktree>   # merge.sh only
 
 - A prompt is sometimes left typed but unsubmitted. `prompt_agent` checks that the agent's status is `working` after sending and presses Enter if it is not.
 - Completion is the report file, never idleness: an agent goes idle while its own background job runs. Do not scrape terminal output for it either.
-- `herdr worktree remove --workspace <id>` closes the agent's pane: run it only after the merge (`merge.sh` does).
+- Remove a ticket's Herdr workspace (`herdr worktree remove --workspace <id>`) only after its merge; `merge.sh` does this.
 - Herdr commands need to run inside Herdr (`HERDR_ENV=1`); `herdr --help`, `herdr agent` and `herdr worktree` print the CLI.
