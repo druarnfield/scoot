@@ -76,6 +76,14 @@ _Avoid_: Job, execution, batch
 The execution of one pipeline within a run.
 _Avoid_: Task, step
 
+**Stage**:
+One of the four parts of a pipeline run, always in this order: extract (read the source), check (test the extract against the target definition), load (fill the load table) and apply (change the target). Only apply touches the target.
+_Avoid_: Step, phase; "swap" for the last stage (a swap is what full does during apply)
+
+**Outcome**:
+How a run or pipeline run ended: succeeded, failed, skipped or interrupted. A run is never skipped; a pipeline run is skipped when its pipeline is protected under a full refresh or has already succeeded under the run key.
+_Avoid_: Status (the command that shows outcomes), state, result
+
 **Interrupted**:
 The outcome of a run or pipeline run whose process ended before it recorded any other outcome. An interrupted pipeline run left its target as it was.
 _Avoid_: Crashed, killed, stale, abandoned
