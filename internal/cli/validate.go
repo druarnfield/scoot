@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/druarnfield/scoot/internal/engine"
@@ -17,10 +18,11 @@ const (
 )
 
 // flags are the flags a command takes, by name, each with where its value
-// goes. Every flag takes a value, written `--flag value` or `--flag=value`.
-type flags map[string]*string
+// goes: a *string for a flag that takes one value, a *[]string for one that
+// takes one or more (--select a b, --select a --select b and --select=a all
+// work).
+type flags map[string]any
 
-// parse reads a command's arguments. A command takes flags only.
 func (f flags) parse(command string, args []string) error {
 	for i := 0; i < len(args); i++ {
 		name, value, hasValue := strings.Cut(args[i], "=")
@@ -30,6 +32,24 @@ func (f flags) parse(command string, args []string) error {
 			return usageError(fmt.Sprintf("%s takes no argument, found %q", command, args[i]))
 		case !known:
 			return usageError(fmt.Sprintf("%s has no flag %q", command, name))
+		}
+		if list, isList := target.(*[]string); isList {
+			values := []string{value}
+			if !hasValue {
+				// Every argument up to the next flag is a value.
+				values = nil
+				for i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
+					i++
+					values = append(values, args[i])
+				}
+			}
+			if len(values) == 0 || slices.Contains(values, "") {
+				return usageError(fmt.Sprintf("%s needs at least one value", name))
+			}
+			*list = append(*list, values...)
+			continue
+		}
+		switch {
 		case !hasValue && i+1 == len(args):
 			return usageError(fmt.Sprintf("%s needs a value", name))
 		case !hasValue:
@@ -39,7 +59,7 @@ func (f flags) parse(command string, args []string) error {
 		if value == "" {
 			return usageError(fmt.Sprintf("%s needs a value", name))
 		}
-		*target = value
+		*target.(*string) = value
 	}
 	return nil
 }

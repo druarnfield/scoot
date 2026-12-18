@@ -1,0 +1,142 @@
+{
+  "project": "people_dw",
+  "environment": "prod",
+  "full_refresh": false,
+  "run_key": null,
+  "state_schema_exists": true,
+  "summary": {
+    "selected": 3,
+    "would_run": 3,
+    "blocked": 0,
+    "skipped": 0,
+    "warnings": 0
+  },
+  "pipelines": [
+    {
+      "pipeline": "new_people",
+      "source": "hr",
+      "target": "dw.hr.new_people",
+      "strategy": "full",
+      "group_by": [],
+      "clustered_index": null,
+      "outcome": "would_run",
+      "action": "create_table",
+      "first_run": true,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": null,
+      "definition": [
+        {
+          "column": "id",
+          "type": "int",
+          "nullable": true
+        },
+        {
+          "column": "code",
+          "type": "char(3) COLLATE Greek_CI_AS",
+          "nullable": true
+        },
+        {
+          "column": "name",
+          "type": "varchar(40) COLLATE Greek_CI_AS",
+          "nullable": true
+        },
+        {
+          "column": "bio",
+          "type": "varchar(max) COLLATE Greek_CI_AS",
+          "nullable": true
+        },
+        {
+          "column": "title",
+          "type": "nvarchar(40)",
+          "nullable": true
+        }
+      ],
+      "definition_changes": [],
+      "warnings": [],
+      "block": null,
+      "skip": null
+    },
+    {
+      "pipeline": "people",
+      "source": "hr",
+      "target": "dw.hr.people",
+      "strategy": "full",
+      "group_by": [],
+      "clustered_index": null,
+      "outcome": "would_run",
+      "action": "replace_table",
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": 1204,
+      "definition": null,
+      "definition_changes": [
+        {
+          "change": "type_changed",
+          "column": "code",
+          "from": {
+            "type": "char(3) COLLATE Greek_CI_AS",
+            "nullable": true,
+            "clustered_index": null
+          },
+          "to": {
+            "type": "char(3) COLLATE Latin1_General_100_CI_AS",
+            "nullable": true,
+            "clustered_index": null
+          }
+        },
+        {
+          "change": "type_changed",
+          "column": "name",
+          "from": {
+            "type": "varchar(40) COLLATE Greek_CI_AS",
+            "nullable": true,
+            "clustered_index": null
+          },
+          "to": {
+            "type": "varchar(40) COLLATE Latin1_General_100_CI_AS",
+            "nullable": true,
+            "clustered_index": null
+          }
+        },
+        {
+          "change": "type_changed",
+          "column": "bio",
+          "from": {
+            "type": "varchar(max) COLLATE Greek_CI_AS",
+            "nullable": true,
+            "clustered_index": null
+          },
+          "to": {
+            "type": "varchar(max) COLLATE Latin1_General_100_CI_AS",
+            "nullable": true,
+            "clustered_index": null
+          }
+        }
+      ],
+      "warnings": [],
+      "block": null,
+      "skip": null
+    },
+    {
+      "pipeline": "staff",
+      "source": "hr",
+      "target": "dw.hr.staff",
+      "strategy": "full",
+      "group_by": [],
+      "clustered_index": null,
+      "outcome": "would_run",
+      "action": "truncate_and_switch",
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": 18,
+      "definition": null,
+      "definition_changes": [],
+      "warnings": [],
+      "block": null,
+      "skip": null
+    }
+  ]
+}

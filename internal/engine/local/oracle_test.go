@@ -44,7 +44,7 @@ func oraclePipeline(f *testdb.Fixture, table, target string) string {
 	return fmt.Sprintf("source: ora\ntable: %s\ntarget: %s\nstrategy: full\n", table, f.Table(target))
 }
 
-func runWith(t *testing.T, vars map[string]string, dir string) (engine.RunResult, error) {
+func oracleRun(t *testing.T, vars map[string]string, dir string) (engine.RunResult, error) {
 	t.Helper()
 	var eng engine.Engine = local.New(engine.Options{LookupEnv: env(vars)})
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
@@ -52,7 +52,7 @@ func runWith(t *testing.T, vars map[string]string, dir string) (engine.RunResult
 	return eng.Run(ctx, engine.RunRequest{ProjectDir: dir})
 }
 
-func planWith(t *testing.T, vars map[string]string, dir string) (engine.PlanResult, error) {
+func oraclePlan(t *testing.T, vars map[string]string, dir string) (engine.PlanResult, error) {
 	t.Helper()
 	var eng engine.Engine = local.New(engine.Options{LookupEnv: env(vars)})
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
@@ -126,7 +126,7 @@ func TestAnOracleTableLoadsIntoATargetWithOraclesNames(t *testing.T) {
 	// in any case.
 	dir, vars := oracleProject(t, f, o, map[string]string{"orders": oraclePipeline(f, strings.ToLower(table), "orders")})
 
-	result, err := runWith(t, vars, dir)
+	result, err := oracleRun(t, vars, dir)
 	everySucceeded(t, result, err)
 
 	want := []string{"ORDER_ID bigint NULL", "CUSTOMER nvarchar(40) NULL", "Mixed Case decimal(9,2) NULL"}
@@ -158,7 +158,7 @@ func TestPlanOfAnOracleTableWarnsOfANumberWithNoPrecision(t *testing.T) {
 	o.Dropping("VIEW " + view)
 	dir, vars := oracleProject(t, f, o, map[string]string{"lines": oraclePipeline(f, view, "lines")})
 
-	result, err := planWith(t, vars, dir)
+	result, err := oraclePlan(t, vars, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -248,7 +248,7 @@ func TestAnOracleSourceThatCannotGiveADefinitionBlocksInPlanAndFailsInRun(t *tes
 		wants = append(wants, want{"vector", engine.BlockRefusedType, []string{"V is VECTOR"}})
 	}
 
-	planResult, err := planWith(t, vars, dir)
+	planResult, err := oraclePlan(t, vars, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -261,7 +261,7 @@ func TestAnOracleSourceThatCannotGiveADefinitionBlocksInPlanAndFailsInRun(t *tes
 		}
 	}
 
-	runResult, err := runWith(t, vars, dir)
+	runResult, err := oracleRun(t, vars, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -313,7 +313,7 @@ func TestAnOracleTimestampReadAsTextThatIsNoLoadableDateFailsTheExtract(t *testi
 	}
 	dir, vars := oracleProject(t, f, o, pipelines)
 
-	result, err := runWith(t, vars, dir)
+	result, err := oracleRun(t, vars, dir)
 	if err != nil {
 		t.Fatal(err)
 	}

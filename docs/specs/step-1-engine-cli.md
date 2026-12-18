@@ -422,7 +422,7 @@ A pipeline run has four stages, always in this order: **extract** (read the sour
 - Append and group replace write each row twice. That is the accepted cost of one commit for target and state (ADR 0004).
 - After every control-transaction commit scoot calls `mssql_invalidate_cache()`.
 
-**Readers.** They never see a half-loaded target. Under full they see the old rows until the swap. Under append and group replace they wait for the whole move. Scoot never kills a reader: it sets `LOCK_TIMEOUT` in the control transaction to the environment's `lock_wait_seconds`, and a blocked swap or move fails the pipeline run with a lock-timeout error.
+**Readers.** They never see a half-loaded target. Under full they see the old rows until the swap. Under append and group replace they wait for the whole move. Scoot never kills a reader: it sets `LOCK_TIMEOUT` in the control transaction to the environment's `lock_wait_seconds`, and a blocked swap or move fails the pipeline run with a lock-timeout error. Measured on SQL Server 2019 (#83): `SET LOCK_TIMEOUT` sent through `mssql_exec` holds for the rest of the control transaction and is gone when the connection goes back to the extension's pool; the blocked statement fails with error 1222, which the extension's error text carries, and the reader's transaction is untouched.
 
 **Timeouts.** Scoot sets `mssql_query_timeout` to 0 (no limit) once, globally, and has no statement-timeout setting. The lock wait and Airflow's task timeout are the bounds. A bulk round trip has a fixed 30 second limit scoot cannot change, and a bulk insert blocked by a lock is bounded by nothing, which is harmless because bulk inserts only go into a load table.
 
@@ -430,7 +430,6 @@ A pipeline run has four stages, always in this order: **extract** (read the sour
 
 **Not established:**
 
-- That `SET LOCK_TIMEOUT` sent through `mssql_exec` holds for the rest of the control transaction, and that the failure carries error 1222. The round-trip spike was asked and did not report it.
 - The cost of building a clustered index after the load. The only figure, 96 to 129 seconds for 5,000,000 rows, came from a busy server; the re-measurement was asked for and not reported.
 - The production recovery model.
 - Throughput figures (573,000 rows a second into a heap over eight connections; about 385,000 end to end for load-then-insert) are from a busy shared dev server in `SIMPLE` recovery.

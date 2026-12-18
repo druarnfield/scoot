@@ -344,7 +344,7 @@ func TestEveryMappedOracleTypeRoundTripsCellByCell(t *testing.T) {
 		"lng":  oraclePipeline(f, long, "lng"),
 		"lraw": oraclePipeline(f, longRaw, "lraw"),
 	})
-	result, err := runWith(t, vars, dir)
+	result, err := oracleRun(t, vars, dir)
 	everySucceeded(t, result, err)
 
 	compareCells(t, f, o, main, "rt", mainHeld)

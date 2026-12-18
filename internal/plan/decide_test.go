@@ -89,7 +89,15 @@ func TestDecideBlocksOnTheSource(t *testing.T) {
 		{name: "a type scoot cannot carry",
 			source: plan.Source{Name: "erp", Object: "dbo.orders", Columns: []source.Column{
 				{Name: "id", Type: "int"}, {Name: "moment", Type: "datetimeoffset", Scale: 3}}},
-			block: engine.BlockRefusedType, says: []string{"moment", "datetimeoffset"}},
+			block: engine.BlockRefusedType, says: []string{"moment", "datetimeoffset(3)", "cast or drop the column in a query"}},
+		{name: "two columns that differ only by case",
+			source: plan.Source{Name: "erp", Object: "dbo.orders", Columns: []source.Column{
+				{Name: "id", Type: "int"}, {Name: "Total", Type: "int"}, {Name: "total", Type: "int"}}},
+			block: engine.BlockInvalidColumnNames, says: []string{"dbo.orders", "Total and total", "differ only by case"}},
+		{name: "a column name over 128 characters",
+			source: plan.Source{Name: "erp", Object: "dbo.orders", Columns: []source.Column{
+				{Name: "id", Type: "int"}, {Name: strings.Repeat("x", 129), Type: "int"}}},
+			block: engine.BlockInvalidColumnNames, says: []string{"dbo.orders", "129 characters"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -126,6 +134,49 @@ func TestDecideDerivesTheDefinitionInTheExtractsOrder(t *testing.T) {
 	}}
 	if got.Block != nil || !reflect.DeepEqual(got.Definition, want) {
 		t.Errorf("got block %+v, definition %+v; want %+v", got.Block, got.Definition, want)
+	}
+}
+
+// A managed target is compared with the definition derived now: a changed
+// collation on a char or varchar column is a type change, and under full it
+// replaces the table.
+func TestDecideComparesTheDerivedDefinitionWithTheLiveTable(t *testing.T) {
+	columns := func(collation string) []source.Column {
+		return []source.Column{
+			{Name: "id", Type: "int", Nullable: true},
+			{Name: "code", Type: "varchar", Length: 8, Nullable: true, Collation: collation},
+			{Name: "title", Type: "nvarchar", Length: 40, Nullable: true, Collation: collation},
+		}
+	}
+	input := func(strategy, source, live string) plan.Input {
+		return plan.Input{Strategy: strategy, CreateSchemas: true,
+			Source: plan.Source{Name: "erp", Object: "dbo.orders", Columns: columns(source)},
+			Target: plan.Target{Name: "dw.stg.orders", DatabaseExists: true, SchemaExists: true, TableExists: true, Managed: true,
+				Columns: definition.OfLiveTable(columns(live)).Columns}}
+	}
+
+	same := plan.Decide(input("full", "Greek_CI_AS", "Greek_CI_AS"))
+	if same.Block != nil || same.Action != engine.ActionTruncateAndSwitch || len(same.Changes) != 0 {
+		t.Errorf("an unchanged definition: %+v (block %+v)", same, same.Block)
+	}
+
+	changed := plan.Decide(input("full", "Latin1_General_CI_AS", "Greek_CI_AS"))
+	want := []definition.Change{{Change: engine.ChangeTypeChanged, Column: "code",
+		From: &definition.Column{Name: "code", Type: "varchar(8) COLLATE Greek_CI_AS", Nullable: true},
+		To:   &definition.Column{Name: "code", Type: "varchar(8) COLLATE Latin1_General_CI_AS", Nullable: true}}}
+	if changed.Block != nil || changed.Action != engine.ActionReplaceTable || !reflect.DeepEqual(changed.Changes, want) {
+		t.Errorf("a changed collation: action %s, block %+v, changes %+v", changed.Action, changed.Block, changed.Changes)
+	}
+
+	entry := plan.Entry(input("full", "Latin1_General_CI_AS", "Greek_CI_AS"), changed)
+	column, from, to, yes := "code", "varchar(8) COLLATE Greek_CI_AS", "varchar(8) COLLATE Latin1_General_CI_AS", true
+	wantEntry := []engine.DefinitionChange{{Change: engine.ChangeTypeChanged, Column: &column,
+		From: &engine.DefinitionSide{Type: &from, Nullable: &yes}, To: &engine.DefinitionSide{Type: &to, Nullable: &yes}}}
+	if !reflect.DeepEqual(entry.DefinitionChanges, wantEntry) {
+		t.Errorf("the plan's definition changes: %+v", entry.DefinitionChanges)
+	}
+	if entry.FirstRun || entry.Definition != nil {
+		t.Errorf("a later run shows a whole definition: %+v", entry)
 	}
 }
 

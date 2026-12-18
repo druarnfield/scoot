@@ -79,15 +79,15 @@ func (e *RefusedTypes) Error() string {
 }
 
 // FromSQLServerTable derives the target definition of a SQL Server table
-// from its columns: the source's names, order and types, every column
-// nullable.
+// from its columns: the source's names and order, each type as the mapping
+// table of sqlserver.go gives it, every column nullable.
 func FromSQLServerTable(columns []source.Column) (Definition, error) {
 	var def Definition
 	var refused []RefusedColumn
 	for _, c := range columns {
 		typ, ok := sqlServerType(c)
 		if !ok {
-			refused = append(refused, RefusedColumn{Column: c.Name, Type: c.Type})
+			refused = append(refused, RefusedColumn{Column: c.Name, Type: sqlServerTypeText(c)})
 			continue
 		}
 		def.Columns = append(def.Columns, Column{Name: c.Name, Type: typ, Nullable: true})
@@ -96,27 +96,6 @@ func FromSQLServerTable(columns []source.Column) (Definition, error) {
 		return Definition{}, &RefusedTypes{Columns: refused}
 	}
 	return def, nil
-}
-
-// sqlServerType is the target type of a SQL Server column, when it is one
-// scoot carries.
-func sqlServerType(c source.Column) (string, bool) {
-	switch strings.ToLower(c.Type) {
-	case "tinyint", "smallint", "int", "bigint", "bit":
-		return strings.ToLower(c.Type), true
-	case "nvarchar":
-		if c.Length < 0 {
-			return "nvarchar(max)", true
-		}
-		return fmt.Sprintf("nvarchar(%d)", c.Length), true
-	case "decimal", "numeric":
-		return fmt.Sprintf("%s(%d,%d)", strings.ToLower(c.Type), c.Precision, c.Scale), true
-	case "datetime2":
-		if c.Scale <= 6 {
-			return fmt.Sprintf("datetime2(%d)", c.Scale), true
-		}
-	}
-	return "", false
 }
 
 // CreateTable is the statement that creates a table with a definition, as a

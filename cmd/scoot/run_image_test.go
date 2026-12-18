@@ -2,6 +2,7 @@ package main_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"maps"
 	"os"
@@ -157,6 +158,72 @@ func TestImageRun(t *testing.T) {
 		}
 		if outcome := lines[len(lines)-2]; outcome[0] != "ERROR" || !strings.Contains(outcome[2], "source_metadata_failed") {
 			t.Errorf("outcome line: %v", outcome)
+		}
+	})
+
+	t.Run("a selection runs one at a time past a failure, and plan previews it", func(t *testing.T) {
+		t.Parallel()
+		f := testdb.New(t)
+		f.Exec("CREATE TABLE " + f.Table("src") + " (id int NOT NULL)")
+		f.Exec("INSERT INTO " + f.Table("src") + " VALUES (1)")
+		pipeline := func(table, target, tags string) string {
+			return "source: src\ntable: " + f.Table(table) + "\ntarget: " + f.Table(target) + "\nstrategy: full\ntags: [" + tags + "]\n"
+		}
+		dir := imageProject(t, f, map[string]string{
+			"a_first":   pipeline("src", "a_first", "nightly"),
+			"b_missing": pipeline("no_such_table", "b_missing", "nightly"),
+			"c_last":    pipeline("src", "c_last", "weekly"),
+			"d_out":     pipeline("src", "d_out", "nightly"),
+			"e_other":   pipeline("src", "e_other", "hourly"),
+		})
+		selection := []string{"--select", "tag:nightly", "c_last", "--exclude", "d_out"}
+
+		planned := scootCommand(t, img, dir, f.Env(), "plan", append(selection, "--format", "json")...)
+		var doc engine.PlanResult
+		if err := json.Unmarshal([]byte(planned.stdout), &doc); err != nil || planned.code != 1 {
+			t.Fatalf("plan: exit %d, %v\n%s%s", planned.code, err, planned.stdout, planned.stderr)
+		}
+		var inPlan []string
+		for _, p := range doc.Pipelines {
+			inPlan = append(inPlan, p.Pipeline)
+		}
+
+		r := scootRun(t, img, dir, f.Env(), selection...)
+		if r.code != 1 {
+			t.Fatalf("exit %d, want 1:\n%s", r.code, r.stderr)
+		}
+		lines := logLines(t, r)
+		var started []string
+		for _, line := range lines {
+			if strings.HasPrefix(line[2], "started: ") {
+				started = append(started, line[1])
+			}
+		}
+		if want := "a_first b_missing c_last"; strings.Join(started, " ") != want || strings.Join(inPlan, " ") != want {
+			t.Errorf("run started %v and plan listed %v, want both %s", started, inPlan, want)
+		}
+		// The failed pipeline is recapped on the line before the closing
+		// line, which leaves out the zero counts.
+		recap, closing := lines[len(lines)-2], lines[len(lines)-1]
+		if recap[0] != "ERROR" || recap[1] != "b_missing" || !strings.Contains(recap[2], "source_metadata_failed") {
+			t.Errorf("recap line: %v", recap)
+		}
+		if closing[0] != "ERROR" || closing[1] != "-" || !strings.HasSuffix(closing[2], ": 2 succeeded, 1 failed") {
+			t.Errorf("closing line: %v", closing)
+		}
+		for table, want := range map[string]bool{"a_first": true, "c_last": true, "b_missing": false, "d_out": false, "e_other": false} {
+			if got := !mssql.Null(f.Query("SELECT OBJECT_ID(N'" + f.Table(table) + "')")[0][0]); got != want {
+				t.Errorf("target %s exists: %v, want %v", table, got, want)
+			}
+		}
+
+		for _, args := range [][]string{{"--select", "tag:never"}, {"--exclude", "tag:nightly", "tag:weekly", "tag:hourly"}} {
+			if msg := wantExitTwo(t, scootRun(t, img, dir, f.Env(), args...)); !strings.Contains(msg, "selector_matches_nothing") && !strings.Contains(msg, "empty_selection") {
+				t.Errorf("run %v: %s", args, msg)
+			}
+			if p := scootCommand(t, img, dir, f.Env(), "plan", args...); p.code != 2 || p.stdout != "" {
+				t.Errorf("plan %v: exit %d, stdout %q", args, p.code, p.stdout)
+			}
 		}
 	})
 
