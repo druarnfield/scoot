@@ -559,6 +559,15 @@ func (e *Engine) prepare(c *call, projectDir, environment string, selectors, exc
 		}
 	}
 	settings, problems := env.Resolve(lookup)
+	// The sources the selected pipelines use are read now too: a value that
+	// cannot be read is a problem of the project, not a source that is down.
+	var read []string
+	for _, pipeline := range pipelines {
+		if src := p.Source(pipeline.File.Source); src != nil && !slices.Contains(read, src.Name) {
+			read = append(read, src.Name)
+			problems = append(problems, src.ResolveProblems(lookup)...)
+		}
+	}
 	if len(problems) == 0 {
 		// Only now is a default database given by a variable known.
 		problems = p.SharedTargets(env, settings.Database)

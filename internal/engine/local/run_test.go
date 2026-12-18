@@ -782,3 +782,31 @@ func TestTwoPipelinesThatShareATargetOnceTheDatabaseIsResolvedAreRefused(t *test
 	_, err = e.Run(context.Background(), engine.RunRequest{ProjectDir: dir})
 	engineError(t, err, engine.CodeExtensionUnavailable)
 }
+
+// A source's connection values are read with the environment's, before
+// anything connects: one that does not hold its field's type, or trust in
+// the certificate with a host name for it, is a problem of the project, as
+// it is for an environment, and every such problem is listed.
+func TestASourceValueThatCannotBeReadIsAProblemOfTheProjectNotAnUnreachableSource(t *testing.T) {
+	files := runFiles()
+	files["sources/erp.yaml"] = "type: sqlserver\nhost: {env: ERP_HOST}\nport: {env: ERP_PORT}\ndatabase: erp\nuser: reader\npassword: {env: ERP_PASSWORD}\n" +
+		"trust_server_certificate: {env: ERP_TRUST}\nhost_name_in_certificate: erp.example.internal\n"
+	dir := writeProject(t, files)
+	vars := map[string]string{"DEV_HOST": "db", "DEV_USER": "u", "DEV_PASSWORD": "p", "ERP_HOST": "erp01", "ERP_PASSWORD": "p",
+		"ERP_PORT": "fourteen", "ERP_TRUST": "true"}
+	e := local.New(engine.Options{LookupEnv: env(vars)})
+
+	_, err := e.Run(context.Background(), engine.RunRequest{ProjectDir: dir})
+	engErr := engineError(t, err, engine.CodeInvalidProject)
+	if len(engErr.Problems) != 2 {
+		t.Fatalf("problems: %+v", engErr.Problems)
+	}
+	if p := engErr.Problems[0]; p.Path != "sources/erp.yaml" || p.Line != 3 || !strings.Contains(p.Message, "ERP_PORT") || strings.Contains(p.Message, "fourteen") {
+		t.Errorf("first problem: %+v", p)
+	}
+	if p := engErr.Problems[1]; p.Path != "sources/erp.yaml" || p.Line != 8 || !strings.Contains(p.Message, "host_name_in_certificate") {
+		t.Errorf("second problem: %+v", p)
+	}
+	_, err = e.Plan(context.Background(), engine.PlanRequest{ProjectDir: dir})
+	engineError(t, err, engine.CodeInvalidProject)
+}

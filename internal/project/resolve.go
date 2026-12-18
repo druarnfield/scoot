@@ -216,6 +216,20 @@ func (s *Source) EnvVars() []string {
 	return r.sorted()
 }
 
+// ResolveProblems are the problems of reading the source's connection
+// values: a variable that does not hold its field's type, or trust in the
+// server's certificate together with a host name for it.
+func (s *Source) ResolveProblems(lookup Lookup) []engine.Problem {
+	var problems []engine.Problem
+	switch {
+	case s.SQLServer != nil:
+		_, problems = s.SQLServer.ResolveAt(s.Path, lookup)
+	case s.Oracle != nil:
+		_, problems = s.Oracle.ResolveAt(s.Path, lookup)
+	}
+	return problems
+}
+
 // ResolvedSQLServerSource is a SQL Server source with every value read.
 type ResolvedSQLServerSource struct {
 	Host                   string
