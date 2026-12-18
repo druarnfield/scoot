@@ -83,8 +83,8 @@ type Facts struct {
 
 // Inspect reads everything a decision about one pipeline is made from, and
 // nothing else: the source's column metadata, whether the target's
-// database, schema and table exist, and the target's record in the state
-// schema. It reads no source row and writes nothing. Plan and Run both
+// database, schema and table exist, the live table's columns, and the
+// target's record in the state schema. It reads no source row and writes nothing. Plan and Run both
 // decide from what it returns. The error is of the environment: what could
 // not be read from the instance or the state schema.
 func Inspect(ctx context.Context, s Subject) (Facts, error) {
@@ -118,6 +118,19 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 			return Facts{}, err
 		}
 		facts.Input.Target.Managed = managed
+	}
+	if there.TableExists {
+		// The live table's own metadata: what the derived definition is
+		// compared with.
+		object, err := source.ParseSQLServerObject(s.Target.Quoted())
+		if err != nil {
+			return Facts{}, err
+		}
+		columns, err := mssql.Columns(ctx, s.Environment, object)
+		if err != nil {
+			return Facts{}, err
+		}
+		facts.Input.Target.Columns = columns
 	}
 	return facts, nil
 }

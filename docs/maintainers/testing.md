@@ -43,6 +43,7 @@ Never put a real server's password in a file in the repository. Export it from w
 - Give the package a test main: `func TestMain(m *testing.M) { os.Exit(testdb.Main(m)) }`. Before any test runs it checks that every database the variables name is reachable, waiting while one is still starting.
 - Start each test with `f := testdb.New(t)`. The fixture has a project name and a schema no other test has, so the test has its own state rows and its own tables, and can run in parallel with every other test. Everything in the schema, and the project's state rows, are dropped when the test ends.
 - `f.ProjectFile()` and `f.SourceFile()` are project files for that fixture; `f.Env()` is the variables they refer to. Drive the engine in-process with them, as `internal/engine/local/run_test.go` does.
+- SQL Server 2017 is a source only. `old := f.SQLServer2017()` gives the test a schema of the same name there, with its own `Exec`, `Query` and `SourceFile`; the test is skipped when no SQL Server 2017 is named. The type cell matrix in `internal/engine/local/types_test.go` runs against both servers this way.
 - Write fixture rows out row by row. Generate rows only for a volume test or the 100,000-row slice boundary.
 - A test that needs the state schema missing, or at a version of its choosing, cannot share the test database: `testdb.NewDatabase(t)` gives it a database of its own.
 - There is no Go SQL Server driver in scoot, and none in the tests: fixture and checking statements go through `f.Exec` and `f.Query`, which use the same extension the engine does.

@@ -1,0 +1,23 @@
+scoot plan   project people_dw   environment prod   3 pipelines selected
+Metadata only: no source rows were read.
+
+  PIPELINE    STRATEGY  TARGET            ACTION               DEFINITION  NOTES
+! new_people  full      dw.hr.new_people  CREATE TABLE         new
+! people      full      dw.hr.people      REPLACE TABLE        3 changes
+  staff       full      dw.hr.staff       truncate and switch  unchanged
+
+Details (only pipelines marked ! or x)
+
+! new_people   first run: creates the table dw.hr.new_people
+    + id     int
+    + code   char(3) COLLATE Greek_CI_AS
+    + name   varchar(40) COLLATE Greek_CI_AS
+    + bio    varchar(max) COLLATE Greek_CI_AS
+    + title  nvarchar(40)
+
+! people
+    ~ code  char(3) COLLATE Greek_CI_AS       -> char(3) COLLATE Latin1_General_100_CI_AS
+    ~ name  varchar(40) COLLATE Greek_CI_AS   -> varchar(40) COLLATE Latin1_General_100_CI_AS
+    ~ bio   varchar(max) COLLATE Greek_CI_AS  -> varchar(max) COLLATE Latin1_General_100_CI_AS
+
+Plan: 3 would run, 0 blocked, 0 skipped, 0 warnings.

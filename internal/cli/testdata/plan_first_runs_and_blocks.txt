@@ -31,7 +31,7 @@ x arc_notes   missing_database: the database of archive.dbo.notes does not exist
 
 x legacy_customers   target_not_managed: dw.dbo.customers exists and scoot has no record of creating it; scoot writes only to targets it created: drop or rename the table, or give the pipeline another target
 
-x ref_geo   refused_type: ref.geo has a type scoot cannot carry to a target: column seen_at is datetimeoffset; cast or drop the column in a query
+x ref_geo   refused_type: ref.geo has a type scoot cannot carry to a target: column seen_at is datetimeoffset(7); cast or drop the column in a query
 
 x stg_orders   source_unreachable: the source crm could not be connected to: MSSQL connection validation failed: Connection timed out to crm-db:1433; check its connection values and that it is up
 

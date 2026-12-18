@@ -207,11 +207,42 @@ func planDetails(b *strings.Builder, p engine.PipelinePlan) {
 		rows = append(rows, row)
 	}
 	writeTable(b, rows)
+	writeTable(b, planChanges(p))
 	for _, w := range p.Warnings {
 		if w.Column == nil {
 			fmt.Fprintf(b, "    warning: %s\n", oneLine(w.Message))
 		}
 	}
+}
+
+// planChanges is one row per column change: + for a column added, - for
+// one removed, ~ for one whose type or nullability changed, with the old and
+// the new type in full.
+func planChanges(p engine.PipelinePlan) [][]string {
+	typed := func(side *engine.DefinitionSide) string {
+		if side == nil || side.Type == nil {
+			return ""
+		}
+		if side.Nullable != nil && !*side.Nullable {
+			return *side.Type + " NOT NULL"
+		}
+		return *side.Type
+	}
+	var rows [][]string
+	for _, c := range p.DefinitionChanges {
+		if c.Column == nil {
+			continue
+		}
+		switch c.Change {
+		case engine.ChangeColumnAdded:
+			rows = append(rows, []string{"    +", *c.Column, typed(c.To)})
+		case engine.ChangeColumnRemoved:
+			rows = append(rows, []string{"    -", *c.Column, typed(c.From)})
+		default:
+			rows = append(rows, []string{"    ~", *c.Column, typed(c.From), "-> " + typed(c.To)})
+		}
+	}
+	return rows
 }
 
 // writeTable writes rows in columns padded to their widest cell, with no

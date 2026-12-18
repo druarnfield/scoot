@@ -35,6 +35,9 @@ type Target struct {
 	DatabaseExists, SchemaExists, TableExists bool
 	// Managed says the state schema records the target as scoot's own.
 	Managed bool
+	// Columns are the live table's columns, from the instance's own
+	// metadata; empty when there is no table.
+	Columns []source.Column
 }
 
 // Input is what a decision is made from: the pipeline as its file declares
@@ -72,7 +75,10 @@ type Decision struct {
 	// Definition is the target definition derived from the source's
 	// columns; nil when it could not be derived.
 	Definition *definition.Definition
-	Block      *Block
+	// Changes are how the derived definition differs from the live table;
+	// empty on a first run.
+	Changes []definition.Change
+	Block   *Block
 }
 
 // Decide turns what is known of a pipeline, its source and its target into
@@ -92,9 +98,20 @@ func Decide(in Input) Decision {
 	if err != nil {
 		return blocked(engine.BlockRefusedType, "%s has %v", src.Object, err)
 	}
+	if err := definition.CheckNames(def.Names()); err != nil {
+		return blocked(engine.BlockInvalidColumnNames,
+			"%s has column names no target can take: %v; name the columns apart, or shorten them, in a query", src.Object, err)
+	}
 
 	d := decideTarget(in)
 	d.Definition = &def
+	if d.Block == nil && !d.FirstRun {
+		d.Changes = definition.Compare(definition.FromLiveTable(in.Target.Columns), def)
+		// A full pipeline applies any change by replacing the table.
+		if len(d.Changes) > 0 && d.Action == engine.ActionTruncateAndSwitch {
+			d.Action = engine.ActionReplaceTable
+		}
+	}
 	return d
 }
 

@@ -97,6 +97,29 @@ func TestPlanTextSaysTheFirstRunCreatesAMissingStateSchema(t *testing.T) {
 	}
 }
 
+// A changed collation shows on the column's line with both sides in full,
+// and an unchanged one shows nothing.
+func TestPlanTextShowsACollationChangeWithBothSidesInFull(t *testing.T) {
+	r := planCommand(planEngine{result: planned(t, "carried_collations")}, nil)
+	if r.code != 0 || r.stderr != "" {
+		t.Errorf("exit %d, stderr %q; want exit 0 and no stderr", r.code, r.stderr)
+	}
+	goldenText(t, "plan_carried_collations.txt", r.stdout)
+	for _, line := range []string{
+		"~ code  char(3) COLLATE Greek_CI_AS       -> char(3) COLLATE Latin1_General_100_CI_AS",
+		"~ name  varchar(40) COLLATE Greek_CI_AS   -> varchar(40) COLLATE Latin1_General_100_CI_AS",
+		"~ bio   varchar(max) COLLATE Greek_CI_AS  -> varchar(max) COLLATE Latin1_General_100_CI_AS",
+		"+ name   varchar(40) COLLATE Greek_CI_AS",
+	} {
+		if !strings.Contains(r.stdout, line) {
+			t.Errorf("the text has no line %q:\n%s", line, r.stdout)
+		}
+	}
+	if strings.Contains(r.stdout, "title") && strings.Contains(r.stdout, "~ title") {
+		t.Errorf("an nvarchar column's collation is shown as a change:\n%s", r.stdout)
+	}
+}
+
 // firstRun is a plan with nothing blocked.
 func firstRun() engine.PlanResult {
 	action := engine.ActionCreateTable

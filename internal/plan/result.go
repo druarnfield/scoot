@@ -74,7 +74,28 @@ func Entry(in Input, d Decision) engine.PipelinePlan {
 			entry.Definition = append(entry.Definition, engine.DefinitionColumn{Column: c.Name, Type: c.Type, Nullable: c.Nullable})
 		}
 	}
+	for _, c := range d.Changes {
+		entry.DefinitionChanges = append(entry.DefinitionChanges, change(c))
+	}
 	return entry
+}
+
+// change is a definition change as the result says it.
+func change(c definition.Change) engine.DefinitionChange {
+	column := c.Column
+	return engine.DefinitionChange{
+		Change: engine.DefinitionChangeCode(c.Kind), Column: &column, From: side(c.From), To: side(c.To),
+	}
+}
+
+// side is one side of a column change: nil where that side has no such
+// column.
+func side(c *definition.Column) *engine.DefinitionSide {
+	if c == nil {
+		return nil
+	}
+	typ, nullable := c.Type, c.Nullable
+	return &engine.DefinitionSide{Type: &typ, Nullable: &nullable}
 }
 
 // spelled is the columns a pipeline declares, each in the extract's
