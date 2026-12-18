@@ -585,16 +585,35 @@ func TestAStateSchemaThatCannotBeWrittenStopsTheRunWithTheResultSoFar(t *testing
 }
 
 // killSessions makes the server kill the sessions that match a condition on
-// sys.dm_exec_sessions, and returns how many there were. They are found and
-// killed in one batch: SQL Server gives a session id that has just ended to
-// the next connection, so a list read by one statement and killed by later
-// ones can hit a session of another test.
+// sys.dm_exec_sessions, and returns how many it killed. SQL Server gives the
+// id of a session that has just ended to the next connection, whoever makes
+// it, so a list of ids read by one statement and killed by later ones can hit
+// a session of another test. Here the server finds the sessions, and right
+// before killing each one checks, in the same batch, that the id is still
+// the same session (same login time) and still matches the condition.
 func killSessions(f *testdb.Fixture, where string) int {
-	rows := f.Query(`DECLARE @kill nvarchar(max) = N'', @n int = 0;
-SELECT @kill += N'BEGIN TRY KILL ' + CONVERT(nvarchar(10), session_id) + N' END TRY BEGIN CATCH END CATCH;', @n += 1
-FROM sys.dm_exec_sessions WHERE session_id <> @@SPID AND ` + where + `;
-EXEC(@kill);
-SELECT @n AS killed`)
+	rows := f.Query(`SET NOCOUNT ON;
+DECLARE @found TABLE (session_id int PRIMARY KEY, login_time datetime NOT NULL);
+INSERT INTO @found SELECT session_id, login_time FROM sys.dm_exec_sessions
+WHERE session_id <> @@SPID AND is_user_process = 1 AND ` + where + `;
+DECLARE @id int, @at datetime, @kill nvarchar(30), @killed int = 0;
+WHILE 1 = 1
+BEGIN
+	SELECT TOP (1) @id = session_id, @at = login_time FROM @found ORDER BY session_id;
+	IF @@ROWCOUNT = 0 BREAK;
+	DELETE FROM @found WHERE session_id = @id;
+	IF EXISTS (SELECT 1 FROM sys.dm_exec_sessions WHERE session_id = @id AND login_time = @at AND ` + where + `)
+	BEGIN
+		SET @kill = N'KILL ' + CONVERT(nvarchar(10), @id);
+		BEGIN TRY
+			EXEC (@kill);
+			SET @killed += 1;
+		END TRY
+		BEGIN CATCH
+		END CATCH
+	END
+END;
+SELECT @killed AS killed`)
 	return int(mssql.Int(rows[0][0]))
 }
 
@@ -605,14 +624,18 @@ func TestARunReconnectsOnceWhenAStateWriteFails(t *testing.T) {
 	f := testdb.New(t)
 	srv, dir := threePipelines(t, f)
 
-	// After the first pipeline the server kills every connection to the
-	// run's database except the one holding the run lock.
+	// After the first pipeline the server kills every connection the run
+	// opened to its database except the one holding the run lock. The
+	// database is the test's own, and only sessions that logged in after the
+	// run began are the run's: the harness's own connection to the database
+	// is older, and killing it would prove nothing.
+	began := mssql.Time(f.Query("SELECT SYSDATETIME()")[0][0]).Format("2006-01-02T15:04:05.000")
 	killed := 0
 	result, _, err := runWith(t, env(f.Env()), engine.RunRequest{ProjectDir: dir}, func(ev engine.Event) {
 		if !is(ev, engine.EventPipelineFinished, "a") {
 			return
 		}
-		killed += killSessions(f, `database_id = DB_ID(N'`+srv.Database()+`')
+		killed += killSessions(f, `database_id = DB_ID(N'`+srv.Database()+`') AND login_time > '`+began+`'
   AND session_id NOT IN (SELECT request_session_id FROM sys.dm_tran_locks WHERE resource_type = 'APPLICATION')`)
 	})
 	if killed == 0 {
