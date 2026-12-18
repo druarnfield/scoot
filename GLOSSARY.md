@@ -76,6 +76,14 @@ _Avoid_: Job, execution, batch
 The execution of one pipeline within a run.
 _Avoid_: Task, step
 
+**Interrupted**:
+The outcome of a run or pipeline run whose process ended before it recorded any other outcome. An interrupted pipeline run left its target as it was.
+_Avoid_: Crashed, killed, stale, abandoned
+
+**Run key**:
+A label the caller gives a run to mark it as an attempt at one piece of work. A pipeline that has succeeded under a run key is skipped by later runs carrying the same key.
+_Avoid_: Idempotency key, batch id, resume token; "run id" (scoot's own identifier for one run)
+
 **Tag**:
 A label a pipeline declares so that selectors can pick it.
 _Avoid_: Group (a group is a set of rows), label, category
