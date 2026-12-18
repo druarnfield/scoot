@@ -4,10 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/druarnfield/scoot/internal/duck"
-	"github.com/druarnfield/scoot/internal/engine"
 	"testing"
 	"time"
+
+	"github.com/druarnfield/scoot/internal/duck"
+	"github.com/druarnfield/scoot/internal/engine"
 
 	"github.com/druarnfield/scoot/internal/mssql"
 	"github.com/druarnfield/scoot/internal/testdb"

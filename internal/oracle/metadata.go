@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/druarnfield/scoot/internal/source"
+	"github.com/druarnfield/scoot/internal/sqltext"
 )
 
 // ErrNoSuchObject is the error for a source object that does not exist or
@@ -23,7 +24,7 @@ func (e *ErrNoSuchObject) Error() string {
 func (d *Database) TableColumns(ctx context.Context, object source.OracleObject) ([]source.Column, error) {
 	owner := "SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA')"
 	if object.Owner != "" {
-		owner = literal(object.Owner)
+		owner = sqltext.String(object.Owner)
 	}
 	// The dictionary's numbers are NUMBER with no precision; they are read
 	// as whole numbers here.
@@ -31,7 +32,7 @@ func (d *Database) TableColumns(ctx context.Context, object source.OracleObject)
 		`COLUMN_NAME, DATA_TYPE, DATA_TYPE_OWNER, CAST(DATA_LENGTH AS BIGINT), CAST(CHAR_LENGTH AS BIGINT),
 		CAST(DATA_PRECISION AS BIGINT), CAST(DATA_SCALE AS BIGINT), NULLABLE`,
 		fmt.Sprintf(`SELECT COLUMN_NAME, DATA_TYPE, DATA_TYPE_OWNER, DATA_LENGTH, CHAR_LENGTH, DATA_PRECISION, DATA_SCALE, NULLABLE
-FROM ALL_TAB_COLUMNS WHERE OWNER = %s AND TABLE_NAME = %s ORDER BY COLUMN_ID`, owner, literal(object.Name)))
+FROM ALL_TAB_COLUMNS WHERE OWNER = %s AND TABLE_NAME = %s ORDER BY COLUMN_ID`, owner, sqltext.String(object.Name)))
 	if err != nil {
 		return nil, err
 	}

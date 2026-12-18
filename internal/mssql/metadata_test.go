@@ -9,6 +9,7 @@ import (
 
 	"github.com/druarnfield/scoot/internal/mssql"
 	"github.com/druarnfield/scoot/internal/source"
+	"github.com/druarnfield/scoot/internal/sqltext"
 	"github.com/druarnfield/scoot/internal/testdb"
 )
 
@@ -110,9 +111,9 @@ func TestReadTargetSaysWhatExists(t *testing.T) {
 
 	// A database of another default collation, in a multi-byte code page.
 	japanese := testdb.Database() + "_" + f.Schema + "_jp"
-	f.Exec("CREATE DATABASE " + mssql.Quote(japanese) + " COLLATE Japanese_CI_AS")
+	f.Exec("CREATE DATABASE " + sqltext.Bracket(japanese) + " COLLATE Japanese_CI_AS")
 	t.Cleanup(func() {
-		f.Exec(fmt.Sprintf("ALTER DATABASE %[1]s SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE %[1]s", mssql.Quote(japanese)))
+		f.Exec(fmt.Sprintf("ALTER DATABASE %[1]s SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE %[1]s", sqltext.Bracket(japanese)))
 	})
 
 	// The test database has the server's default collation.

@@ -22,6 +22,7 @@ import (
 	"github.com/druarnfield/scoot/internal/engine"
 	"github.com/druarnfield/scoot/internal/mssql"
 	"github.com/druarnfield/scoot/internal/oracle"
+	"github.com/druarnfield/scoot/internal/sqltext"
 )
 
 // The variables that say where the test databases are. A password that is
@@ -175,7 +176,7 @@ func check(ctx context.Context) error {
 			defer srv.Close()
 			// Scoot never creates a database, so the harness does.
 			_, err = srv.Exec(ctx, fmt.Sprintf("IF DB_ID(%s) IS NULL CREATE DATABASE %s",
-				mssql.Literal(Database()), mssql.Quote(Database())))
+				sqltext.NString(Database()), sqltext.Bracket(Database())))
 			if err != nil {
 				return err
 			}
@@ -195,7 +196,7 @@ func check(ctx context.Context) error {
 			defer srv.Close()
 			// The tests' source objects there need a database too.
 			_, err = srv.Exec(ctx, fmt.Sprintf("IF DB_ID(%s) IS NULL CREATE DATABASE %s",
-				mssql.Literal(Database()), mssql.Quote(Database())))
+				sqltext.NString(Database()), sqltext.Bracket(Database())))
 			return err
 		})
 		if err != nil {
@@ -222,13 +223,13 @@ func check(ctx context.Context) error {
 // the drop are one transaction under an application lock, so two test
 // processes starting together cannot drop tables the other has just made.
 func dropStaleStateSchema(database string) string {
-	table := func(name string) string { return mssql.Quote(database) + "._scoot." + name }
+	table := func(name string) string { return sqltext.Bracket(database) + "._scoot." + name }
 	return fmt.Sprintf(`BEGIN TRANSACTION;
 EXEC sp_getapplock @Resource = N'scoot:test:state-shape', @LockMode = N'Exclusive', @LockOwner = N'Transaction', @LockTimeout = 60000;
 IF OBJECT_ID(%[1]s) IS NOT NULL AND COL_LENGTH(%[1]s, N'error_code') IS NULL
 	DROP TABLE IF EXISTS %[2]s, %[3]s, %[4]s, %[5]s;
 COMMIT;`,
-		mssql.Literal(table("pipeline_runs")), table("targets"), table("pipeline_runs"), table("runs"), table("schema_version"))
+		sqltext.NString(table("pipeline_runs")), table("targets"), table("pipeline_runs"), table("runs"), table("schema_version"))
 }
 
 func waitFor(ctx context.Context, what string, try func() error) error {
@@ -329,7 +330,7 @@ func New(t *testing.T) *Fixture {
 	}
 	id := hex.EncodeToString(b[:])
 	f := &Fixture{t: t, Project: "p_" + id, Schema: "t_" + id, srv: srv}
-	f.Exec(fmt.Sprintf("EXEC(N'CREATE SCHEMA %s')", mssql.Quote(f.Schema)))
+	f.Exec(fmt.Sprintf("EXEC(N'CREATE SCHEMA %s')", sqltext.Bracket(f.Schema)))
 	t.Cleanup(f.drop)
 	return f
 }
@@ -364,14 +365,14 @@ func (f *Fixture) Table(name string) string { return f.Schema + "." + name }
 // dropSchema is the statements that remove a schema with every table and
 // view in it.
 func dropSchema(name string) []string {
-	schema := mssql.Literal(name)
+	schema := sqltext.NString(name)
 	return []string{
 		fmt.Sprintf(`DECLARE @sql nvarchar(max) = N'';
 SELECT @sql += N'DROP ' + CASE WHEN o.type = 'V' THEN N'VIEW ' ELSE N'TABLE ' END + QUOTENAME(s.name) + N'.' + QUOTENAME(o.name) + N';'
 FROM sys.objects o JOIN sys.schemas s ON s.schema_id = o.schema_id
 WHERE s.name = %s AND o.type IN ('U', 'V');
 EXEC(@sql);`, schema),
-		fmt.Sprintf("IF SCHEMA_ID(%s) IS NOT NULL EXEC(N'DROP SCHEMA %s')", schema, mssql.Quote(name)),
+		fmt.Sprintf("IF SCHEMA_ID(%s) IS NOT NULL EXEC(N'DROP SCHEMA %s')", schema, sqltext.Bracket(name)),
 	}
 }
 
@@ -382,7 +383,7 @@ func (f *Fixture) drop() {
 	stmts := dropSchema(f.Schema)
 	for _, table := range []string{"pipeline_runs", "targets", "runs"} {
 		stmts = append(stmts, fmt.Sprintf("IF OBJECT_ID(N'_scoot.%s') IS NOT NULL DELETE FROM _scoot.%s WHERE project = %s",
-			table, table, mssql.Literal(f.Project)))
+			table, table, sqltext.NString(f.Project)))
 	}
 	for _, stmt := range stmts {
 		if _, err := f.srv.Exec(ctx, stmt); err != nil {
@@ -433,7 +434,7 @@ func (f *Fixture) SQLServer2017() *SQLServer2017 {
 		f.t.Fatalf("connect to SQL Server 2017: %v", err)
 	}
 	old := &SQLServer2017{f: f, srv: srv}
-	old.Exec(fmt.Sprintf("EXEC(N'CREATE SCHEMA %s')", mssql.Quote(f.Schema)))
+	old.Exec(fmt.Sprintf("EXEC(N'CREATE SCHEMA %s')", sqltext.Bracket(f.Schema)))
 	f.t.Cleanup(func() {
 		for _, stmt := range dropSchema(f.Schema) {
 			if _, err := srv.Exec(context.Background(), stmt); err != nil {
@@ -520,14 +521,14 @@ func NewDatabase(t *testing.T) *mssql.Server {
 	f := New(t)
 	ctx := context.Background()
 	name := Database() + "_" + f.Schema
-	f.Exec("CREATE DATABASE " + mssql.Quote(name))
+	f.Exec("CREATE DATABASE " + sqltext.Bracket(name))
 	cfg, _ := MSSQL(name)
 	srv, err := mssql.Connect(ctx, shared.db, "db_"+f.Schema, cfg)
 	t.Cleanup(func() {
 		if srv != nil {
 			srv.Close()
 		}
-		f.Exec(fmt.Sprintf("ALTER DATABASE %[1]s SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE %[1]s", mssql.Quote(name)))
+		f.Exec(fmt.Sprintf("ALTER DATABASE %[1]s SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE %[1]s", sqltext.Bracket(name)))
 	})
 	if err != nil {
 		t.Fatalf("connect to %s: %v", name, err)

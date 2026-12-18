@@ -3,12 +3,12 @@ package oracle
 import (
 	"context"
 	"fmt"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/druarnfield/scoot/internal/definition"
 	"github.com/druarnfield/scoot/internal/duck"
+	"github.com/druarnfield/scoot/internal/sqltext"
 )
 
 // Config is how to reach one Oracle database.
@@ -55,12 +55,12 @@ func Connect(ctx context.Context, db *duck.DB, name string, cfg Config) (*Databa
 	}
 	// Before any Oracle read: a NUMBER that declares no precision is read as
 	// the type it lands as, not the extension's default, text.
-	if _, err := db.ExecContext(ctx, "SET GLOBAL oracle_unconstrained_number = "+literal(definition.UnconstrainedNumber)); err != nil {
+	if _, err := db.ExecContext(ctx, "SET GLOBAL oracle_unconstrained_number = "+sqltext.String(definition.UnconstrainedNumber)); err != nil {
 		return nil, asError(err)
 	}
 	_, err := db.ExecContext(ctx, fmt.Sprintf(
 		"CREATE OR REPLACE SECRET %s (TYPE oracle, HOST %s, PORT %d, SERVICE_NAME %s, USER %s, PASSWORD %s)",
-		name, literal(cfg.Host), cfg.Port, literal(cfg.ServiceName), literal(cfg.User), literal(cfg.Password)))
+		name, sqltext.String(cfg.Host), cfg.Port, sqltext.String(cfg.ServiceName), sqltext.String(cfg.User), sqltext.String(cfg.Password)))
 	if err != nil {
 		// The statement holds the password; asError drops DuckDB's echo of
 		// it.
@@ -148,5 +148,3 @@ func (d *Database) query(ctx context.Context, selectList, sql string) ([][]any, 
 		return out, rows.Err()
 	})
 }
-
-func literal(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }

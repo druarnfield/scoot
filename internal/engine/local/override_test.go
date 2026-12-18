@@ -8,6 +8,7 @@ import (
 
 	"github.com/druarnfield/scoot/internal/engine"
 	"github.com/druarnfield/scoot/internal/mssql"
+	"github.com/druarnfield/scoot/internal/sqltext"
 	"github.com/druarnfield/scoot/internal/testdb"
 )
 
@@ -19,7 +20,7 @@ func liveColumns(t *testing.T, query func(string) [][]any, database, table strin
 	for _, row := range query(fmt.Sprintf(`SELECT c.name AS col, t.name AS typ, CAST(c.max_length AS int) AS len, CAST(c.precision AS int) AS prec, CAST(c.scale AS int) AS scale,
 		COALESCE(c.collation_name, N'-') AS collation, c.is_nullable
 		FROM %[1]s.sys.columns c JOIN %[1]s.sys.types t ON t.user_type_id = c.user_type_id
-		WHERE c.object_id = OBJECT_ID(N'%[1]s.%[2]s') ORDER BY c.column_id`, mssql.Quote(database), table)) {
+		WHERE c.object_id = OBJECT_ID(N'%[1]s.%[2]s') ORDER BY c.column_id`, sqltext.Bracket(database), table)) {
 		null := "NULL"
 		if !mssql.Bool(row[6]) {
 			null = "NOT NULL"
@@ -211,9 +212,9 @@ func TestAValueThatCannotBeConvertedToTheDeclaredTypeFailsTheRun(t *testing.T) {
 func collated(t *testing.T, f *testdb.Fixture, collation string) string {
 	t.Helper()
 	database := testdb.Database() + "_" + f.Schema + "_c"
-	f.Exec("CREATE DATABASE " + mssql.Quote(database) + " COLLATE " + collation)
+	f.Exec("CREATE DATABASE " + sqltext.Bracket(database) + " COLLATE " + collation)
 	t.Cleanup(func() {
-		f.Exec(fmt.Sprintf("ALTER DATABASE %[1]s SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE %[1]s", mssql.Quote(database)))
+		f.Exec(fmt.Sprintf("ALTER DATABASE %[1]s SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE %[1]s", sqltext.Bracket(database)))
 	})
 	return database
 }
@@ -267,7 +268,7 @@ func TestACharOrVarcharOverrideIsRefusedInAMultiByteDatabase(t *testing.T) {
 	if got := liveColumns(t, f.Query, database, "dbo.names"); !reflect.DeepEqual(got, want) {
 		t.Errorf("the target's columns:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
-	if got := mssql.String(one(t, f, "SELECT CONCAT(name, N'|', CAST(kept AS nvarchar(20)) COLLATE Japanese_CI_AS) AS line FROM "+mssql.Quote(database)+".dbo.names")); got != "山田|αβγ" {
+	if got := mssql.String(one(t, f, "SELECT CONCAT(name, N'|', CAST(kept AS nvarchar(20)) COLLATE Japanese_CI_AS) AS line FROM "+sqltext.Bracket(database)+".dbo.names")); got != "山田|αβγ" {
 		t.Errorf("the target's row: %s", got)
 	}
 }

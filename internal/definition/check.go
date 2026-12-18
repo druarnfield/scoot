@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/druarnfield/scoot/internal/sqltext"
 )
 
 // CheckKind is what one test of the check before writing tests.
@@ -133,7 +135,7 @@ func (d Definition) Conversions() []Check {
 		if c.Declared == nil {
 			continue
 		}
-		q := quoteDuck(c.Name)
+		q := sqltext.DuckName(c.Name)
 		out = append(out, Check{
 			Column: c.Name, Type: c.Written(), Kind: CheckConversion,
 			Offends: fmt.Sprintf("%s IS NOT NULL AND TRY_CAST(%s AS %s) IS NULL", q, q, c.Declared.DuckDB()),
@@ -161,7 +163,7 @@ const longerInUTF16 = `CASE WHEN length(%[1]s) > %[2]d THEN true WHEN strlen(%[1
 func (d Definition) Checks(page *CodePage) []Check {
 	var out []Check
 	for _, c := range d.Columns {
-		q := quoteDuck(c.Name)
+		q := sqltext.DuckName(c.Name)
 		check := func(kind CheckKind, bound, offends, shows string, quoted bool) {
 			out = append(out, Check{Column: c.Name, Type: c.Written(), Kind: kind, Bound: bound, Offends: offends, Shows: shows, quoted: quoted})
 		}
@@ -185,7 +187,7 @@ func (d Definition) Checks(page *CodePage) []Check {
 			if page != nil && c.charOverride() {
 				check(CheckCodePage,
 					fmt.Sprintf("the characters of code page %d, the default of the database %s (%s)", page.Number, page.Database, page.Collation),
-					fmt.Sprintf("regexp_matches(%s, %s)", q, duckLiteral(page.Misfit())), q, true)
+					fmt.Sprintf("regexp_matches(%s, %s)", q, sqltext.String(page.Misfit())), q, true)
 			}
 		case "binary", "varbinary":
 			if t.bounded {
@@ -310,7 +312,3 @@ func count(n int, noun string) string {
 	}
 	return fmt.Sprintf("%d %ss", n, noun)
 }
-
-func quoteDuck(name string) string { return `"` + strings.ReplaceAll(name, `"`, `""`) + `"` }
-
-func duckLiteral(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }

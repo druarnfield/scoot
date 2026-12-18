@@ -7,6 +7,7 @@ import (
 
 	"github.com/druarnfield/scoot/internal/duck"
 	"github.com/druarnfield/scoot/internal/source"
+	"github.com/druarnfield/scoot/internal/sqltext"
 )
 
 // QueryColumns describes a query its author wrote, in Oracle's own SQL: the
@@ -60,13 +61,13 @@ func (d *Database) QueryColumns(ctx context.Context, sql string) ([]source.Colum
 func (d *Database) StageQuery(ctx context.Context, duckTable, sql string, columns []source.Column) (int64, error) {
 	items := make([]string, len(columns))
 	for i, c := range columns {
-		items[i] = stageQueryExpression(c) + " AS " + quoteDuck(c.Name)
+		items[i] = stageQueryExpression(c) + " AS " + sqltext.DuckName(c.Name)
 	}
 	duck.Trace(ctx, sql)
 	return await(ctx, d, func() (n int64, err error) {
 		err = d.db.QueryRowContext(ctx,
 			fmt.Sprintf("CREATE TABLE %s AS SELECT %s FROM oracle_query('%s', ?) WHERE %s",
-				quoteDuck(duckTable), strings.Join(items, ", "), d.name, duck.RowCounter),
+				sqltext.DuckName(duckTable), strings.Join(items, ", "), d.name, duck.RowCounter),
 			sql).Scan(&n)
 		return n, err
 	})
@@ -76,7 +77,7 @@ func (d *Database) StageQuery(ctx context.Context, duckTable, sql string, column
 // the column as it arrived, but for the two types no target type holds as
 // they are.
 func stageQueryExpression(c source.Column) string {
-	q := quoteDuck(c.Name)
+	q := sqltext.DuckName(c.Name)
 	switch c.Type {
 	case "TIMESTAMP_NS":
 		// Cut, not rounded, to microseconds, before 1970 as after it.

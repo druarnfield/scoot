@@ -16,6 +16,7 @@ import (
 	"github.com/druarnfield/scoot/internal/mssql"
 	"github.com/druarnfield/scoot/internal/pipelinerun"
 	"github.com/druarnfield/scoot/internal/project"
+	"github.com/druarnfield/scoot/internal/sqltext"
 	"github.com/druarnfield/scoot/internal/state"
 )
 
@@ -351,7 +352,7 @@ func (d *doctor) databases(instance *mssql.Server, settings project.ResolvedEnvi
 	}
 	slices.Sort(names[1:])
 	for _, name := range names {
-		rows, err := instance.Query(d.ctx, "SELECT recovery_model_desc FROM sys.databases WHERE name = "+mssql.Literal(name))
+		rows, err := instance.Query(d.ctx, "SELECT recovery_model_desc FROM sys.databases WHERE name = "+sqltext.NString(name))
 		switch {
 		case err != nil:
 			d.check(engine.CheckDatabaseExists, name, false, "whether it exists could not be read: %v", err)
@@ -374,7 +375,7 @@ func (d *doctor) createSchemaRight(instance *mssql.Server, settings project.Reso
 		if !settings.CreateSchemas && !strings.EqualFold(name, settings.Database) {
 			continue
 		}
-		rows, err := instance.Query(d.ctx, fmt.Sprintf("SELECT HAS_PERMS_BY_NAME(%s, 'DATABASE', 'CREATE SCHEMA') AS allowed", mssql.Literal(name)))
+		rows, err := instance.Query(d.ctx, fmt.Sprintf("SELECT HAS_PERMS_BY_NAME(%s, 'DATABASE', 'CREATE SCHEMA') AS allowed", sqltext.NString(name)))
 		if err != nil {
 			d.check(engine.CheckCreateSchemaRight, d.envName, false, "the login's rights in %s could not be read: %v", name, err)
 			return
@@ -402,7 +403,7 @@ func (d *doctor) orphanLoadTables(instance *mssql.Server, settings project.Resol
 	for _, database := range existing {
 		rows, err := instance.Query(d.ctx, fmt.Sprintf(
 			`SELECT s.name AS schema_name, t.name AS table_name FROM %[1]s.sys.tables AS t JOIN %[1]s.sys.schemas AS s ON s.schema_id = t.schema_id WHERE t.name LIKE N'scoot[_]load[_]%%' ORDER BY s.name, t.name`,
-			mssql.Quote(database)))
+			sqltext.Bracket(database)))
 		if err != nil {
 			// Nothing a run needs: the list is only advice.
 			continue

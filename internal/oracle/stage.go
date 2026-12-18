@@ -7,6 +7,7 @@ import (
 
 	"github.com/druarnfield/scoot/internal/duck"
 	"github.com/druarnfield/scoot/internal/source"
+	"github.com/druarnfield/scoot/internal/sqltext"
 )
 
 // Stage reads a table's rows into a new DuckDB table through the generated
@@ -17,14 +18,14 @@ import (
 func (d *Database) Stage(ctx context.Context, duckTable string, object source.OracleObject, columns []source.Column) (int64, error) {
 	items := make([]string, len(columns))
 	for i, c := range columns {
-		items[i] = stageExpression(c) + " AS " + quoteDuck(c.Name)
+		items[i] = stageExpression(c) + " AS " + sqltext.DuckName(c.Name)
 	}
 	sql := source.OracleSelect(object, columns)
 	duck.Trace(ctx, sql)
 	return await(ctx, d, func() (n int64, err error) {
 		err = d.db.QueryRowContext(ctx,
 			fmt.Sprintf("CREATE TABLE %s AS SELECT %s FROM oracle_query('%s', ?) WHERE %s",
-				quoteDuck(duckTable), strings.Join(items, ", "), d.name, duck.RowCounter),
+				sqltext.DuckName(duckTable), strings.Join(items, ", "), d.name, duck.RowCounter),
 			sql).Scan(&n)
 		return n, err
 	})
@@ -34,7 +35,7 @@ func (d *Database) Stage(ctx context.Context, duckTable string, object source.Or
 // returns: the column as it arrived, or the DuckDB half of its read
 // expression.
 func stageExpression(c source.Column) string {
-	q := quoteDuck(c.Name)
+	q := sqltext.DuckName(c.Name)
 	switch c.Type {
 	case "FLOAT":
 		// Arrives as exact text.
@@ -58,5 +59,3 @@ func stageExpression(c source.Column) string {
 	}
 	return q
 }
-
-func quoteDuck(s string) string { return `"` + strings.ReplaceAll(s, `"`, `""`) + `"` }

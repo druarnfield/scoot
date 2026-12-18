@@ -8,6 +8,7 @@ import (
 
 	"github.com/druarnfield/scoot/internal/engine"
 	"github.com/druarnfield/scoot/internal/mssql"
+	"github.com/druarnfield/scoot/internal/sqltext"
 	"github.com/druarnfield/scoot/internal/testdb"
 )
 
@@ -542,7 +543,7 @@ func TestARecasedColumnMovesIntoACaseSensitiveTargetUnderAppendAndGroupReplace(t
 	result, _, err = runIn(t, f, dir)
 	everySucceeded(t, result, err)
 
-	in := mssql.Quote(database) + ".dbo."
+	in := sqltext.Bracket(database) + ".dbo."
 	if n := mssql.Int(one(t, f, "SELECT COUNT(*) FROM "+in+"appended")); n != 4 {
 		t.Errorf("the append target holds %d rows, want 4", n)
 	}
@@ -551,7 +552,7 @@ func TestARecasedColumnMovesIntoACaseSensitiveTargetUnderAppendAndGroupReplace(t
 	}
 	// The target keeps its own spelling of the columns it had.
 	var names []string
-	for _, row := range f.Query("SELECT name FROM " + mssql.Quote(database) + ".sys.columns WHERE object_id = OBJECT_ID(N'" + database + ".dbo.grouped') ORDER BY column_id") {
+	for _, row := range f.Query("SELECT name FROM " + sqltext.Bracket(database) + ".sys.columns WHERE object_id = OBJECT_ID(N'" + database + ".dbo.grouped') ORDER BY column_id") {
 		names = append(names, mssql.String(row[0]))
 	}
 	if want := []string{"Id", "Region", "Amount", "Extra"}; !reflect.DeepEqual(names, want) {

@@ -15,6 +15,7 @@ import (
 	"github.com/druarnfield/scoot/internal/mssql"
 	"github.com/druarnfield/scoot/internal/plan"
 	"github.com/druarnfield/scoot/internal/project"
+	"github.com/druarnfield/scoot/internal/sqltext"
 	"github.com/druarnfield/scoot/internal/state"
 )
 
@@ -286,7 +287,7 @@ func (r *run) stages(ctx context.Context) *failure {
 	// Extract: the source's rows are read into DuckDB as one stream, through
 	// the generated SELECT or the author's query as written.
 	stage := "stage_" + r.Name
-	defer r.DB.ExecContext(context.WithoutCancel(ctx), `DROP TABLE IF EXISTS "`+stage+`"`)
+	defer r.DB.ExecContext(context.WithoutCancel(ctx), "DROP TABLE IF EXISTS "+sqltext.DuckName(stage))
 	started := time.Now()
 	var extracted atomic.Int64
 	stop := r.progress(engine.StageExtract, started, &extracted)
@@ -669,8 +670,6 @@ func (r *run) check(ctx context.Context, stage string, def definition.Definition
 	return nil
 }
 
-func quoteDuck(name string) string { return `"` + strings.ReplaceAll(name, `"`, `""`) + `"` }
-
 // load creates the load table and fills it, each of its columns from the
 // extract column named for it: the staged extract is cut into
 // equal slices, each one atomic bulk insert on a connection of its own. A
@@ -694,7 +693,7 @@ func (r *run) load(ctx context.Context, load definition.Table, def definition.De
 	names := def.Names()
 	quoted := make([]string, len(extractNames))
 	for i, name := range extractNames {
-		quoted[i] = `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
+		quoted[i] = sqltext.DuckName(name)
 	}
 	slices := cut(rows, r.LoadConnections)
 	sliceCtx, cancel := context.WithCancel(ctx)
@@ -709,7 +708,7 @@ func (r *run) load(ctx context.Context, load definition.Table, def definition.De
 		go func() {
 			defer wg.Done()
 			// The rows so far are counted as they are read from the stage.
-			query := fmt.Sprintf(`SELECT %s FROM "%s" WHERE rowid >= %d AND rowid < %d AND %s`, strings.Join(quoted, ", "), stage, s.from, s.to, duck.RowCounter)
+			query := fmt.Sprintf(`SELECT %s FROM %s WHERE rowid >= %d AND rowid < %d AND %s`, strings.Join(quoted, ", "), sqltext.DuckName(stage), s.from, s.to, duck.RowCounter)
 			_, err := r.Environment.BulkInsert(sliceCtx, load.Database, load.Schema, load.Name, names, query, s.to-s.from)
 			if err != nil {
 				mu.Lock()

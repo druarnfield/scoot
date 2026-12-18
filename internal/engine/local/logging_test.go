@@ -3,10 +3,11 @@ package local_test
 import (
 	"context"
 	"encoding/json"
-	"github.com/druarnfield/scoot/internal/testdb"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/druarnfield/scoot/internal/testdb"
 
 	"github.com/druarnfield/scoot/internal/engine"
 	"github.com/druarnfield/scoot/internal/engine/local"

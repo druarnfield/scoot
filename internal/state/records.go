@@ -11,6 +11,7 @@ import (
 
 	"github.com/druarnfield/scoot/internal/engine"
 	"github.com/druarnfield/scoot/internal/mssql"
+	"github.com/druarnfield/scoot/internal/sqltext"
 )
 
 // OutcomeRunning is the outcome of a run or a pipeline run that has not
@@ -273,7 +274,7 @@ func Targets(ctx context.Context, r mssql.Runner, project string) ([]Target, err
 	return out, nil
 }
 
-func lit(s string) string { return mssql.Literal(s) }
+func lit(s string) string { return sqltext.NString(s) }
 
 func nullable(s string) string {
 	if s == "" {

@@ -5,6 +5,7 @@ import (
 
 	"github.com/druarnfield/scoot/internal/engine"
 	"github.com/druarnfield/scoot/internal/source"
+	"github.com/druarnfield/scoot/internal/sqltext"
 )
 
 // Change is one difference between a live table and the definition derived
@@ -93,7 +94,7 @@ func (c Column) Max() bool { return strings.Contains(strings.ToLower(c.Type), "(
 // AddColumn is the statement that adds a column to a table that exists: at
 // the end and nullable, so the rows the table holds are given NULL.
 func AddColumn(table Table, c Column) string {
-	return "ALTER TABLE " + table.Quoted() + " ADD " + bracket(c.Name) + " " + c.Type + " NULL"
+	return "ALTER TABLE " + table.Quoted() + " ADD " + sqltext.Bracket(c.Name) + " " + c.Type + " NULL"
 }
 
 // OfLiveTable is the definition a live table has, from its columns as SQL

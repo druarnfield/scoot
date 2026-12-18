@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/druarnfield/scoot/internal/duck"
+	"github.com/druarnfield/scoot/internal/sqltext"
 )
 
 // Tx is one transaction on a connection of its own. It runs with XACT_ABORT
@@ -118,7 +119,7 @@ func (tx *Tx) Lock(ctx context.Context, resource string, wait time.Duration) (bo
 	// lock was granted or not.
 	rows, err, left := queryOn(ctx, tx.s.db, tx.conn, tx.s.name, fmt.Sprintf(
 		"DECLARE @r int; EXEC @r = sp_getapplock @Resource = %s, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = %d; SELECT @r AS rc",
-		Literal(resource), wait.Milliseconds()))
+		sqltext.NString(resource), wait.Milliseconds()))
 	if tx.ran(err, left) != nil {
 		return false, err
 	}

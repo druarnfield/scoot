@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/druarnfield/scoot/internal/duck"
+	"github.com/druarnfield/scoot/internal/sqltext"
 )
 
 // Config is how to reach one SQL Server instance. Scoot always encrypts:
@@ -75,7 +76,7 @@ func (s *Server) left(err error, left <-chan struct{}) error {
 // that cannot be reached, refuses the login or fails the certificate check
 // returns an *Error.
 func Connect(ctx context.Context, db *duck.DB, name string, cfg Config) (*Server, error) {
-	if !plainName(name) {
+	if !sqltext.PlainName(name) {
 		return nil, fmt.Errorf("%q is not a connection name", name)
 	}
 	s := &Server{db: db, name: name, cfg: cfg, catalogs: map[string]string{}, keepAliveEvery: keepAliveEvery}
@@ -109,9 +110,9 @@ func Connect(ctx context.Context, db *duck.DB, name string, cfg Config) (*Server
 func (s *Server) attach(ctx context.Context, name, database string) error {
 	var b strings.Builder
 	fmt.Fprintf(&b, "CREATE OR REPLACE SECRET %s (TYPE mssql, host %s, port %d, database %s, user %s, password %s, trust_server_certificate %t",
-		name, literal(s.cfg.Host), s.cfg.Port, literal(database), literal(s.cfg.User), literal(s.cfg.Password), s.cfg.TrustServerCertificate)
+		name, sqltext.String(s.cfg.Host), s.cfg.Port, sqltext.String(database), sqltext.String(s.cfg.User), sqltext.String(s.cfg.Password), s.cfg.TrustServerCertificate)
 	if s.cfg.HostNameInCertificate != "" {
-		fmt.Fprintf(&b, ", host_name_in_certificate %s", literal(s.cfg.HostNameInCertificate))
+		fmt.Fprintf(&b, ", host_name_in_certificate %s", sqltext.String(s.cfg.HostNameInCertificate))
 	}
 	b.WriteString(")")
 	if _, err := s.db.ExecContext(ctx, b.String()); err != nil {
@@ -265,7 +266,7 @@ func (s *Server) Stage(ctx context.Context, duckTable, tsql string) (int64, erro
 	duck.Trace(ctx, tsql)
 	n, err, left := duck.Await(ctx, s.db, func() (n int64, err error) {
 		err = s.db.QueryRowContext(ctx,
-			fmt.Sprintf("CREATE TABLE %s AS SELECT * FROM mssql_scan('%s', ?) WHERE %s", quoteDuck(duckTable), s.name, duck.RowCounter), tsql).Scan(&n)
+			fmt.Sprintf("CREATE TABLE %s AS SELECT * FROM mssql_scan('%s', ?) WHERE %s", sqltext.DuckName(duckTable), s.name, duck.RowCounter), tsql).Scan(&n)
 		return n, err
 	})
 	return n, s.left(asError(err), left)
@@ -288,13 +289,13 @@ func (s *Server) BulkInsert(ctx context.Context, database, schema, table string,
 	}
 	quoted := make([]string, len(columns))
 	for i, c := range columns {
-		quoted[i] = quoteDuck(c)
+		quoted[i] = sqltext.DuckName(c)
 	}
 	single := rows == 1
 	if single {
 		duckQuery = "SELECT q.* FROM (" + duckQuery + ") AS q, range(2)"
 	}
-	insert := fmt.Sprintf("INSERT INTO %s.%s.%s (%s) %s", catalog, quoteDuck(schema), quoteDuck(table), strings.Join(quoted, ", "), duckQuery)
+	insert := fmt.Sprintf("INSERT INTO %s.%s.%s (%s) %s", catalog, sqltext.DuckName(schema), sqltext.DuckName(table), strings.Join(quoted, ", "), duckQuery)
 	duck.Trace(ctx, insert)
 	// A cancelled caller goes on without an insert the server is silent on;
 	// the insert then fails or rolls back on its own.
@@ -302,7 +303,7 @@ func (s *Server) BulkInsert(ctx context.Context, database, schema, table string,
 	if err != nil || !single {
 		return n, s.left(err, left)
 	}
-	deleted, err := s.Exec(ctx, "DELETE TOP (1) FROM "+Quote(database)+"."+Quote(schema)+"."+Quote(table))
+	deleted, err := s.Exec(ctx, "DELETE TOP (1) FROM "+sqltext.Bracket(database)+"."+sqltext.Bracket(schema)+"."+sqltext.Bracket(table))
 	if err != nil {
 		return 0, err
 	}
@@ -353,26 +354,4 @@ func (s *Server) catalog(ctx context.Context, database string) (string, error) {
 	}
 	s.catalogs[key] = name
 	return name, nil
-}
-
-func literal(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
-
-func quoteDuck(s string) string { return `"` + strings.ReplaceAll(s, `"`, `""`) + `"` }
-
-// Literal writes a string as a T-SQL Unicode literal.
-func Literal(s string) string { return "N'" + strings.ReplaceAll(s, "'", "''") + "'" }
-
-// Quote writes a name as a T-SQL bracketed identifier.
-func Quote(name string) string { return "[" + strings.ReplaceAll(name, "]", "]]") + "]" }
-
-func plainName(s string) bool {
-	if s == "" {
-		return false
-	}
-	for _, r := range s {
-		if !(r == '_' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9') {
-			return false
-		}
-	}
-	return true
 }

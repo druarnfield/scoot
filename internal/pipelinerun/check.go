@@ -8,6 +8,7 @@ import (
 
 	"github.com/druarnfield/scoot/internal/definition"
 	"github.com/druarnfield/scoot/internal/duck"
+	"github.com/druarnfield/scoot/internal/sqltext"
 )
 
 // stagedDB is the DuckDB a staged extract is in.
@@ -50,7 +51,7 @@ func Check(ctx context.Context, db stagedDB, stage string, def definition.Defini
 			continue
 		}
 		_, err := execStaged(ctx, db, fmt.Sprintf(`ALTER TABLE %s ALTER COLUMN %s SET DATA TYPE %s USING %s`,
-			quoteDuck(stage), quoteDuck(d.Check.Column), d.Type, d.Using))
+			sqltext.DuckName(stage), sqltext.DuckName(d.Check.Column), d.Type, d.Using))
 		if err != nil {
 			return nil, fmt.Errorf("reading the dates of column %s: %w", d.Check.Column, err)
 		}
@@ -75,7 +76,7 @@ func Check(ctx context.Context, db stagedDB, stage string, def definition.Defini
 		}
 		// A narrower numeric precision or scale rounds here.
 		_, err := execStaged(ctx, db, fmt.Sprintf(`ALTER TABLE %s ALTER COLUMN %s SET DATA TYPE %s`,
-			quoteDuck(stage), quoteDuck(c.Name), c.Declared.DuckDB()))
+			sqltext.DuckName(stage), sqltext.DuckName(c.Name), c.Declared.DuckDB()))
 		if err != nil {
 			return nil, fmt.Errorf("converting column %s to %s: %w", c.Name, c.Type, err)
 		}
@@ -115,7 +116,7 @@ func offended(ctx context.Context, db stagedDB, stage string, checks []definitio
 	for i, c := range checks {
 		counts[i] = "count(*) FILTER (WHERE " + c.Offends + ")"
 	}
-	rows, err := queryStaged(ctx, db, "SELECT "+strings.Join(counts, ", ")+" FROM "+quoteDuck(stage))
+	rows, err := queryStaged(ctx, db, "SELECT "+strings.Join(counts, ", ")+" FROM "+sqltext.DuckName(stage))
 	if err != nil {
 		return nil, err
 	}
@@ -156,7 +157,7 @@ func offended(ctx context.Context, db stagedDB, stage string, checks []definitio
 // order, and whether there are more than are returned.
 func offendingValues(ctx context.Context, db stagedDB, stage string, c definition.Check) ([]string, bool, error) {
 	rows, err := queryStaged(ctx, db, fmt.Sprintf("SELECT DISTINCT %s AS v FROM %s WHERE %s ORDER BY v LIMIT %d",
-		c.Shows, quoteDuck(stage), c.Offends, shownValues+1))
+		c.Shows, sqltext.DuckName(stage), c.Offends, shownValues+1))
 	if err != nil {
 		return nil, false, err
 	}

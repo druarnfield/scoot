@@ -9,6 +9,7 @@ import (
 
 	"github.com/druarnfield/scoot/internal/engine"
 	"github.com/druarnfield/scoot/internal/source"
+	"github.com/druarnfield/scoot/internal/sqltext"
 )
 
 // Table is a table on the environment's instance, by its three parts.
@@ -26,7 +27,7 @@ func (t Table) Key() string { return strings.ToLower(t.String()) }
 // Quoted is the three-part name with every part in brackets, for a
 // statement.
 func (t Table) Quoted() string {
-	return bracket(t.Database) + "." + bracket(t.Schema) + "." + bracket(t.Name)
+	return sqltext.Bracket(t.Database) + "." + sqltext.Bracket(t.Schema) + "." + sqltext.Bracket(t.Name)
 }
 
 // Column is one column of a target definition.
@@ -122,7 +123,7 @@ func CreateTable(table Table, def Definition) string {
 		if !c.Nullable {
 			null = "NOT NULL"
 		}
-		cols[i] = bracket(c.Name) + " " + c.Type + " " + null
+		cols[i] = sqltext.Bracket(c.Name) + " " + c.Type + " " + null
 	}
 	return "CREATE TABLE " + table.Quoted() + " (" + strings.Join(cols, ", ") + ")"
 }
@@ -133,8 +134,8 @@ func DropTable(table Table) string { return "DROP TABLE IF EXISTS " + table.Quot
 // RenameTable is the statement that gives a table a new name in its own
 // schema.
 func RenameTable(table Table, name string) string {
-	return fmt.Sprintf("EXEC %s.sys.sp_rename %s, %s", bracket(table.Database),
-		literal(bracket(table.Schema)+"."+bracket(table.Name)), literal(name))
+	return fmt.Sprintf("EXEC %s.sys.sp_rename %s, %s", sqltext.Bracket(table.Database),
+		sqltext.NString(sqltext.Bracket(table.Schema)+"."+sqltext.Bracket(table.Name)), sqltext.NString(name))
 }
 
 // InsertFrom is the statement that adds every row of one table to another
@@ -144,7 +145,7 @@ func RenameTable(table Table, name string) string {
 func InsertFrom(target, from Table, def Definition) string {
 	names := make([]string, len(def.Columns))
 	for i, c := range def.Columns {
-		names[i] = bracket(c.Name)
+		names[i] = sqltext.Bracket(c.Name)
 	}
 	list := strings.Join(names, ", ")
 	return "INSERT INTO " + target.Quoted() + " WITH (TABLOCK) (" + list + ") SELECT " + list + " FROM " + from.Quoted()
@@ -168,7 +169,7 @@ func CountGroups(table Table, groupBy []string) string {
 func groups(table Table, groupBy []string) string {
 	names := make([]string, len(groupBy))
 	for i, name := range groupBy {
-		names[i] = bracket(name)
+		names[i] = sqltext.Bracket(name)
 	}
 	return "SELECT DISTINCT " + strings.Join(names, ", ") + " FROM " + table.Quoted()
 }
@@ -176,14 +177,14 @@ func groups(table Table, groupBy []string) string {
 func qualified(alias string, columns []string) string {
 	names := make([]string, len(columns))
 	for i, name := range columns {
-		names[i] = alias + "." + bracket(name)
+		names[i] = alias + "." + sqltext.Bracket(name)
 	}
 	return strings.Join(names, ", ")
 }
 
 // CreateSchema is the statement that creates a schema in a database.
 func CreateSchema(database, schema string) string {
-	return fmt.Sprintf("EXEC %s.sys.sp_executesql %s", bracket(database), literal("CREATE SCHEMA "+bracket(schema)))
+	return fmt.Sprintf("EXEC %s.sys.sp_executesql %s", sqltext.Bracket(database), sqltext.NString("CREATE SCHEMA "+sqltext.Bracket(schema)))
 }
 
 // LoadTablePrefix starts every load table's name.
@@ -223,7 +224,3 @@ func units(s string) int {
 	}
 	return n
 }
-
-func bracket(name string) string { return "[" + strings.ReplaceAll(name, "]", "]]") + "]" }
-
-func literal(s string) string { return "N'" + strings.ReplaceAll(s, "'", "''") + "'" }
