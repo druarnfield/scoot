@@ -15,9 +15,9 @@ Details (only pipelines marked ! or x)
     + bio    varchar(max) COLLATE Greek_CI_AS
     + title  nvarchar(40)
 
-! people
-    ~ code  char(3) COLLATE Greek_CI_AS       -> char(3) COLLATE Latin1_General_100_CI_AS
-    ~ name  varchar(40) COLLATE Greek_CI_AS   -> varchar(40) COLLATE Latin1_General_100_CI_AS
-    ~ bio   varchar(max) COLLATE Greek_CI_AS  -> varchar(max) COLLATE Latin1_General_100_CI_AS
+! people   3 changes in the definition of dw.hr.people
+    ~ code  char(3) COLLATE Greek_CI_AS -> char(3) COLLATE Latin1_General_100_CI_AS
+    ~ name  varchar(40) COLLATE Greek_CI_AS -> varchar(40) COLLATE Latin1_General_100_CI_AS
+    ~ bio   varchar(max) COLLATE Greek_CI_AS -> varchar(max) COLLATE Latin1_General_100_CI_AS
 
 Plan: 3 would run, 0 blocked, 0 skipped, 0 warnings.

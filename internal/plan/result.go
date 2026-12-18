@@ -61,6 +61,13 @@ func Entry(in Input, d Decision) engine.PipelinePlan {
 	if len(in.ClusteredIndex) > 0 {
 		entry.ClusteredIndex = spelled(in.ClusteredIndex, d.Definition)
 	}
+	entry.TargetRows = in.Target.Rows
+	for _, c := range d.Changes {
+		column := c.Column
+		entry.DefinitionChanges = append(entry.DefinitionChanges, engine.DefinitionChange{
+			Change: c.Change, Column: &column, From: side(c.From), To: side(c.To),
+		})
+	}
 	if d.Block != nil {
 		entry.Outcome = engine.PlanBlocked
 		entry.Block = &engine.Block{Code: d.Block.Code, Message: d.Block.Message}
@@ -74,22 +81,11 @@ func Entry(in Input, d Decision) engine.PipelinePlan {
 			entry.Definition = append(entry.Definition, engine.DefinitionColumn{Column: c.Name, Type: c.Type, Nullable: c.Nullable})
 		}
 	}
-	for _, c := range d.Changes {
-		entry.DefinitionChanges = append(entry.DefinitionChanges, change(c))
-	}
 	return entry
 }
 
-// change is a definition change as the result says it.
-func change(c definition.Change) engine.DefinitionChange {
-	column := c.Column
-	return engine.DefinitionChange{
-		Change: engine.DefinitionChangeCode(c.Kind), Column: &column, From: side(c.From), To: side(c.To),
-	}
-}
-
-// side is one side of a column change: nil where that side has no such
-// column.
+// side is one side of a column's definition change; nil where the side has
+// no such column.
 func side(c *definition.Column) *engine.DefinitionSide {
 	if c == nil {
 		return nil

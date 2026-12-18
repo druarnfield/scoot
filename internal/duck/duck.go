@@ -70,6 +70,7 @@ func open(ctx context.Context) (*DB, error) {
 		}
 	}
 	err = errors.Join(
+		registerRowCounter(ctx, sqlDB),
 		db.QueryRowContext(ctx, "SELECT library_version FROM pragma_version()").Scan(&db.Version),
 		db.QueryRowContext(ctx, "PRAGMA platform").Scan(&db.Platform),
 	)

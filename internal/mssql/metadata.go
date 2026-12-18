@@ -25,9 +25,9 @@ func (s *Server) TableColumns(ctx context.Context, object source.SQLServerObject
 }
 
 // Columns reads a table's or view's columns from sys.columns, in column
-// order. A column of an alias type is given as its system type; a column of
-// a CLR type (hierarchyid, geography, geometry, or one of the database's
-// own) keeps that type's name.
+// order, through any runner. A column of an alias type is given as its
+// system type; a column of a CLR type (hierarchyid, geography, geometry, or
+// one of the database's own) keeps that type's name.
 func Columns(ctx context.Context, r Runner, object source.SQLServerObject) ([]source.Column, error) {
 	sys := "sys"
 	if db := object.Database(); db != "" {
@@ -90,4 +90,15 @@ func ReadTarget(ctx context.Context, r Runner, database, schema, table string) (
 		return Target{}, err
 	}
 	return Target{DatabaseExists: true, SchemaExists: Int(rows[0][0]) > 0, TableExists: !Null(rows[0][1])}, nil
+}
+
+// TableRows is a table's row count from table metadata: no row is read.
+func TableRows(ctx context.Context, r Runner, database, schema, table string) (int64, error) {
+	rows, err := r.Query(ctx, fmt.Sprintf(
+		"SELECT COALESCE(SUM(p.rows), 0) AS n FROM %s.sys.partitions p WHERE p.object_id = OBJECT_ID(%s) AND p.index_id IN (0, 1)",
+		Quote(database), Literal(Quote(database)+"."+Quote(schema)+"."+Quote(table))))
+	if err != nil {
+		return 0, err
+	}
+	return Int(rows[0][0]), nil
 }

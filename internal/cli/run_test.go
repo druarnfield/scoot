@@ -212,7 +212,7 @@ func TestRunUsageErrorsExitTwo(t *testing.T) {
 
 func TestHelpListsRun(t *testing.T) {
 	r := runWith(fakeEngine{}, "--help")
-	for _, want := range []string{"scoot run", "--environment", "SCOOT_ENVIRONMENT"} {
+	for _, want := range []string{"scoot run", "--environment", "SCOOT_ENVIRONMENT", "--log-format", "SCOOT_LOG_FORMAT", "--log-level", "NO_COLOR"} {
 		if !strings.Contains(r.stdout, want) {
 			t.Errorf("usage does not mention %s:\n%s", want, r.stdout)
 		}

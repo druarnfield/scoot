@@ -106,9 +106,9 @@ func TestPlanTextShowsACollationChangeWithBothSidesInFull(t *testing.T) {
 	}
 	goldenText(t, "plan_carried_collations.txt", r.stdout)
 	for _, line := range []string{
-		"~ code  char(3) COLLATE Greek_CI_AS       -> char(3) COLLATE Latin1_General_100_CI_AS",
-		"~ name  varchar(40) COLLATE Greek_CI_AS   -> varchar(40) COLLATE Latin1_General_100_CI_AS",
-		"~ bio   varchar(max) COLLATE Greek_CI_AS  -> varchar(max) COLLATE Latin1_General_100_CI_AS",
+		"~ code  char(3) COLLATE Greek_CI_AS -> char(3) COLLATE Latin1_General_100_CI_AS",
+		"~ name  varchar(40) COLLATE Greek_CI_AS -> varchar(40) COLLATE Latin1_General_100_CI_AS",
+		"~ bio   varchar(max) COLLATE Greek_CI_AS -> varchar(max) COLLATE Latin1_General_100_CI_AS",
 		"+ name   varchar(40) COLLATE Greek_CI_AS",
 	} {
 		if !strings.Contains(r.stdout, line) {
@@ -117,6 +117,55 @@ func TestPlanTextShowsACollationChangeWithBothSidesInFull(t *testing.T) {
 	}
 	if strings.Contains(r.stdout, "title") && strings.Contains(r.stdout, "~ title") {
 		t.Errorf("an nvarchar column's collation is shown as a change:\n%s", r.stdout)
+	}
+}
+
+// Later runs of append pipelines: an insert with nothing to review, a column
+// added in place, and a definition change that needs --full-refresh.
+func TestPlanTextOfLaterRunsInPlace(t *testing.T) {
+	r := planCommand(planEngine{result: planned(t, "later_runs_in_place")}, nil)
+	if r.code != 1 || r.stderr != "" {
+		t.Errorf("exit %d, stderr %q; want exit 1 for a blocked pipeline and no stderr", r.code, r.stderr)
+	}
+	goldenText(t, "plan_later_runs_in_place.txt", r.stdout)
+	lines := strings.Split(r.stdout, "\n")
+	line := func(start string) string {
+		for _, l := range lines {
+			if strings.HasPrefix(l, start) {
+				return l
+			}
+		}
+		t.Fatalf("no line starts with %q:\n%s", start, r.stdout)
+		return ""
+	}
+	// An insert with an unchanged definition has nothing to review.
+	if got := strings.Fields(line("  log_events")); strings.Join(got, " ") != "log_events append dw.log.events insert unchanged" {
+		t.Errorf("the unchanged append's line: %q", got)
+	}
+	if got := line("! log_notes "); !strings.Contains(got, "insert") || !strings.Contains(got, "2 changes") {
+		t.Errorf("the line of an append that adds columns: %q", got)
+	}
+	for _, column := range []string{"    + author", "    + edited_at"} {
+		if got := line(column); !strings.Contains(got, "added in place") || !strings.Contains(got, "existing rows hold NULL") {
+			t.Errorf("the added column does not say existing rows hold NULL: %q", got)
+		}
+	}
+	if got := line("x log_payments "); !strings.Contains(got, "BLOCKED") || !strings.Contains(got, "definition change needs full refresh") {
+		t.Errorf("the blocked append's line: %q", got)
+	}
+	if got := line("    ~ amount"); !strings.Contains(got, "decimal(18,2)") || !strings.Contains(got, "decimal(18,4)") {
+		t.Errorf("the changed column does not show both types: %q", got)
+	}
+	if got := line("    ~ id"); !strings.Contains(got, "int NOT NULL") || !strings.Contains(got, "bigint") {
+		t.Errorf("the changed column does not show both sides: %q", got)
+	}
+	if got := line("    - method"); !strings.Contains(got, "nvarchar(10)") {
+		t.Errorf("the removed column does not show its type: %q", got)
+	}
+	// A column a blocked pipeline would have added is not said to be added
+	// in place: nothing is added.
+	if got := line("    + currency"); strings.Contains(got, "existing rows hold NULL") {
+		t.Errorf("a blocked pipeline's added column: %q", got)
 	}
 }
 
@@ -151,7 +200,7 @@ func TestPlanExitsZeroWhenNothingIsBlocked(t *testing.T) {
 }
 
 func TestPlanFormatJSONIsTheResultMarshalled(t *testing.T) {
-	for _, name := range []string{"first_runs_and_blocks", "no_state_schema"} {
+	for _, name := range []string{"first_runs_and_blocks", "no_state_schema", "later_runs_in_place"} {
 		want := planned(t, name)
 		r := planCommand(planEngine{result: want}, nil, "--format", "json")
 		if wantCode := 1; r.code != wantCode || r.stderr != "" {

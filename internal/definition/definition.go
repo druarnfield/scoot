@@ -118,6 +118,19 @@ func RenameTable(table Table, name string) string {
 		literal(bracket(table.Schema)+"."+bracket(table.Name)), literal(name))
 }
 
+// InsertFrom is the statement that adds every row of one table to another
+// that has the same columns, under a table lock so the insert is minimally
+// logged where the recovery model allows. Columns are matched by name: their
+// order in the two tables never counts.
+func InsertFrom(target, from Table, def Definition) string {
+	names := make([]string, len(def.Columns))
+	for i, c := range def.Columns {
+		names[i] = bracket(c.Name)
+	}
+	list := strings.Join(names, ", ")
+	return "INSERT INTO " + target.Quoted() + " WITH (TABLOCK) (" + list + ") SELECT " + list + " FROM " + from.Quoted()
+}
+
 // CreateSchema is the statement that creates a schema in a database.
 func CreateSchema(database, schema string) string {
 	return fmt.Sprintf("EXEC %s.sys.sp_executesql %s", bracket(database), literal("CREATE SCHEMA "+bracket(schema)))

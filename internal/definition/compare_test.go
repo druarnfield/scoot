@@ -5,12 +5,13 @@ import (
 	"testing"
 
 	"github.com/druarnfield/scoot/internal/definition"
+	"github.com/druarnfield/scoot/internal/engine"
 	"github.com/druarnfield/scoot/internal/source"
 )
 
 // live is a target as SQL Server's own metadata describes it.
 func live(columns ...source.Column) definition.Definition {
-	return definition.FromLiveTable(columns)
+	return definition.OfLiveTable(columns)
 }
 
 func derived(t *testing.T, columns ...source.Column) definition.Definition {
@@ -41,11 +42,11 @@ func TestAChangedCollationOnACodePageStringIsATypeChange(t *testing.T) {
 		return &definition.Column{Name: name, Type: typ, Nullable: true}
 	}
 	want := []definition.Change{
-		{Kind: definition.TypeChanged, Column: "code",
+		{Change: engine.ChangeTypeChanged, Column: "code",
 			From: side("code", "char(3) COLLATE Greek_CI_AS"), To: side("code", "char(3) COLLATE Latin1_General_CI_AS")},
-		{Kind: definition.TypeChanged, Column: "name",
+		{Change: engine.ChangeTypeChanged, Column: "name",
 			From: side("name", "varchar(20) COLLATE Greek_CI_AS"), To: side("name", "varchar(20) COLLATE Latin1_General_CI_AS")},
-		{Kind: definition.TypeChanged, Column: "body",
+		{Change: engine.ChangeTypeChanged, Column: "body",
 			From: side("body", "varchar(max) COLLATE Greek_CI_AS"), To: side("body", "varchar(max) COLLATE Latin1_General_CI_AS")},
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -98,18 +99,18 @@ func TestTheDerivedDefinitionIsComparedWithTheLiveTableColumnByColumn(t *testing
 			source.Column{Name: "v", Type: "timestamp"},
 		))
 	want := []definition.Change{
-		{Kind: definition.TypeChanged, Column: "Amount",
+		{Change: engine.ChangeTypeChanged, Column: "Amount",
 			From: &definition.Column{Name: "amount", Type: "decimal(18,2)", Nullable: true},
 			To:   &definition.Column{Name: "Amount", Type: "decimal(18,4)", Nullable: true}},
-		{Kind: definition.NullabilityChanged, Column: "kept",
+		{Change: engine.ChangeNullabilityChanged, Column: "kept",
 			From: &definition.Column{Name: "kept", Type: "bit", Nullable: false},
 			To:   &definition.Column{Name: "kept", Type: "bit", Nullable: true}},
-		{Kind: definition.ColumnAdded, Column: "added",
+		{Change: engine.ChangeColumnAdded, Column: "added",
 			To: &definition.Column{Name: "added", Type: "uniqueidentifier", Nullable: true}},
-		{Kind: definition.TypeChanged, Column: "v",
+		{Change: engine.ChangeTypeChanged, Column: "v",
 			From: &definition.Column{Name: "v", Type: "varbinary(8)", Nullable: true},
 			To:   &definition.Column{Name: "v", Type: "binary(8)", Nullable: true}},
-		{Kind: definition.ColumnRemoved, Column: "gone",
+		{Change: engine.ChangeColumnRemoved, Column: "gone",
 			From: &definition.Column{Name: "gone", Type: "date", Nullable: true}},
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -120,7 +121,7 @@ func TestTheDerivedDefinitionIsComparedWithTheLiveTableColumnByColumn(t *testing
 func show(changes []definition.Change) string {
 	out := ""
 	for _, c := range changes {
-		out += "\n  " + string(c.Kind) + " " + c.Column
+		out += "\n  " + string(c.Change) + " " + c.Column
 		if c.From != nil {
 			out += " from " + c.From.Type
 			if !c.From.Nullable {

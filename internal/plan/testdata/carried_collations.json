@@ -69,7 +69,7 @@
       "first_run": false,
       "grants_lost": false,
       "creates_schema": false,
-      "target_rows": null,
+      "target_rows": 1204,
       "definition": null,
       "definition_changes": [
         {
@@ -131,7 +131,7 @@
       "first_run": false,
       "grants_lost": false,
       "creates_schema": false,
-      "target_rows": null,
+      "target_rows": 18,
       "definition": null,
       "definition_changes": [],
       "warnings": [],
