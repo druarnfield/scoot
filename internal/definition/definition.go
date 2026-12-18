@@ -131,6 +131,37 @@ func InsertFrom(target, from Table, def Definition) string {
 	return "INSERT INTO " + target.Quoted() + " WITH (TABLOCK) (" + list + ") SELECT " + list + " FROM " + from.Quoted()
 }
 
+// DeleteGroups is the statement that deletes from a target the rows of
+// every group present in another table with the same grouping columns, under
+// a table lock. A group matches through INTERSECT, so a NULL in a grouping
+// column matches a NULL: plain equality would leave such rows in place.
+func DeleteGroups(target, from Table, groupBy []string) string {
+	return "DELETE t FROM " + target.Quoted() + " AS t WITH (TABLOCK) INNER JOIN (" + groups(from, groupBy) + ") AS k ON EXISTS (SELECT " +
+		qualified("t", groupBy) + " INTERSECT SELECT " + qualified("k", groupBy) + ")"
+}
+
+// CountGroups is the query that counts the groups present in a table: the
+// distinct values of its grouping columns, a NULL being a value.
+func CountGroups(table Table, groupBy []string) string {
+	return "SELECT COUNT_BIG(*) FROM (" + groups(table, groupBy) + ") AS k"
+}
+
+func groups(table Table, groupBy []string) string {
+	names := make([]string, len(groupBy))
+	for i, name := range groupBy {
+		names[i] = bracket(name)
+	}
+	return "SELECT DISTINCT " + strings.Join(names, ", ") + " FROM " + table.Quoted()
+}
+
+func qualified(alias string, columns []string) string {
+	names := make([]string, len(columns))
+	for i, name := range columns {
+		names[i] = alias + "." + bracket(name)
+	}
+	return strings.Join(names, ", ")
+}
+
 // CreateSchema is the statement that creates a schema in a database.
 func CreateSchema(database, schema string) string {
 	return fmt.Sprintf("EXEC %s.sys.sp_executesql %s", bracket(database), literal("CREATE SCHEMA "+bracket(schema)))

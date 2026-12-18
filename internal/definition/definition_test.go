@@ -140,4 +140,31 @@ func TestTheStatementsThatChangeATargetInPlace(t *testing.T) {
 		"ALTER TABLE [dw].[log].[events] ADD [odd ]] name] nvarchar(20) NULL"; got != want {
 		t.Errorf("AddColumn:\n got %s\nwant %s", got, want)
 	}
+	// Group replace: the delete matches a group through INTERSECT, under a
+	// table lock, in the spelling it is given.
+	groupBy := []string{"Month Start", "odd ] name"}
+	if got, want := definition.DeleteGroups(target, load, groupBy),
+		"DELETE t FROM [dw].[log].[events] AS t WITH (TABLOCK) INNER JOIN (SELECT DISTINCT [Month Start], [odd ]] name] FROM [dw].[log].[scoot_load_events]) AS k"+
+			" ON EXISTS (SELECT t.[Month Start], t.[odd ]] name] INTERSECT SELECT k.[Month Start], k.[odd ]] name])"; got != want {
+		t.Errorf("DeleteGroups:\n got %s\nwant %s", got, want)
+	}
+	if got, want := definition.CountGroups(load, groupBy),
+		"SELECT COUNT_BIG(*) FROM (SELECT DISTINCT [Month Start], [odd ]] name] FROM [dw].[log].[scoot_load_events]) AS k"; got != want {
+		t.Errorf("CountGroups:\n got %s\nwant %s", got, want)
+	}
+}
+
+// Only the max types are max: float and real, which a grouping column may
+// be, are not.
+func TestOnlyTheMaxTypesAreMax(t *testing.T) {
+	for typ, want := range map[string]bool{
+		"varchar(max)": true, "nvarchar(max)": true, "varbinary(max)": true,
+		"varchar(max) COLLATE Latin1_General_CI_AS": true,
+		"float": false, "float(24)": false, "real": false, "nvarchar(4000)": false, "varbinary(8000)": false,
+		"int": false, "decimal(38,10)": false, "datetime2(6)": false,
+	} {
+		if got := (definition.Column{Name: "c", Type: typ}).Max(); got != want {
+			t.Errorf("%s: Max() = %v, want %v", typ, got, want)
+		}
+	}
 }
