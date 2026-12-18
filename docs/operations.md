@@ -72,7 +72,7 @@ A run holds one connection (its run lock) for its whole length, and each pipelin
 
 Scoot retries nothing itself. After a failed or interrupted run, find out what happened and run it again.
 
-- **`scoot status`** shows each pipeline's last outcome and, for a failed or interrupted one, its error. `--run <id>` shows one run.
+- **`scoot status`** shows each pipeline's last outcome and, for a failed or interrupted one, its error. `--run <id>` shows that run's pipelines under a header with its outcome. It takes `--select` and `--exclude` to filter, never writes, and shows a run whose process died as interrupted. It exits 0 whatever outcomes it shows, and 2 (with nothing on stdout) when it cannot read them. Before any run in an environment it says the `_scoot` state schema does not exist yet.
 - A dead run leaves the target as it was, because the target changes only in one transaction that SQL Server rolls back: an interrupted pipeline run left its target untouched. The one exception is a run that died after the commit: that pipeline run is `succeeded` and only the run itself is `running`.
 - There are no stale locks: SQL Server frees them when the connection goes. At the start of every `scoot run`, scoot marks as `interrupted` every run of the same project and environment that is still `running` with its lock free. Nothing is judged by elapsed time, and you never clear anything by hand.
 - A pipeline run that finds its target's lock held fails at once (`target_lock_held`) and the run carries on. Run it again when the other run is done.

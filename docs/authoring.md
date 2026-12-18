@@ -163,7 +163,7 @@ In a `query` or `query_file`, scoot applies no read expression, so write the one
 |---|---|---|
 | `FLOAT`, `FLOAT(p)` | `TO_BINARY_DOUBLE(col)`, or declare `{type: float}` | It arrives as text and cannot be told from a string, so it lands as `nvarchar(4000)` with the warning `unknown_string_length` |
 | `TIMESTAMP WITH TIME ZONE` | Convert it in the query to a type that is not text, to the zone you want stored | It also arrives as text and lands as `nvarchar(4000)` with the same warning. In a `table` pipeline it is refused |
-| `TIMESTAMP(n) WITH LOCAL TIME ZONE` (n ≤ 6) | `SYS_EXTRACT_UTC(col)` | Lands at `+00:00` as `datetimeoffset(6)` |
+| `TIMESTAMP(n) WITH LOCAL TIME ZONE` (n ≤ 6) | `SYS_EXTRACT_UTC(col)` | Lands at `+00:00` as `datetimeoffset(6)`. Without it, twelve dates load a day late: see Oracle dates below |
 | `TIMESTAMP(7–9)` | `TO_CHAR(col, 'SYYYY-MM-DD HH24:MI:SS.FF9')` | Outside 1677–2262 the read fails; this text form is parsed and cut to microseconds |
 | `TIMESTAMP(7–9) WITH LOCAL TIME ZONE` | `TO_CHAR(SYS_EXTRACT_UTC(col), 'SYYYY-MM-DD HH24:MI:SS.FF9')` | The same |
 | `XMLTYPE` | `XMLSERIALIZE(CONTENT col AS CLOB NO INDENT)` | Otherwise the read fails |
@@ -183,9 +183,10 @@ Oracle labels days before 1582-10-15 with the Julian calendar; DuckDB and SQL Se
 
 - A target date before 1582-10-15 is not the same day as Oracle's by day count, so date arithmetic across that boundary differs from Oracle's by up to 10 days.
 - A date filter you write into Oracle SQL compares against Oracle's own value, which is the printed date.
-- Twelve Oracle dates have no Gregorian label: 29 February of 100, 200, 300, 500, 600, 700, 900, 1000, 1100, 1300, 1400 and 1500. A pipeline run that reads one fails before writing, naming the column and printing the value as Oracle does.
-- A BC date, or one outside the target type's range (before 1753-01-01 into `datetime`, outside 1900-01-01 to 2079-06-06 into `smalldatetime`), fails in the same way. Scoot has no sentinel and no clamp: handle placeholder dates in the query.
-- A `TIMESTAMP(7–9)` read as text is not relabelled; a value that does not parse fails the same way.
+- Twelve Oracle dates have no Gregorian label: 29 February of 100, 200, 300, 500, 600, 700, 900, 1000, 1100, 1300, 1400 and 1500. A pipeline run that reads one fails in the check, before anything is written (`check_failed`), naming the column and printing the value as Oracle does (for example `-0044-03-15 12:34:56`, with ` +00:00` after a local-time-zone column).
+- A BC date, or one outside the target type's range (before 1753-01-01 into `datetime`, outside 1900-01-01 to 2079-06-06 into `smalldatetime`), fails the check in the same way. Scoot has no sentinel and no clamp: handle placeholder dates in the query.
+- A `TIMESTAMP(7–9)` column is read as the text Oracle printed, which already has Oracle's label, so it is not relabelled, only parsed and cut (not rounded) to microseconds. A BC value, a Julian-only 29 February or a value that does not parse fails the check, printed exactly as Oracle printed it.
+- **One gap: a `TIMESTAMP WITH LOCAL TIME ZONE` column that a `query` or `query_file` selects as it is.** Every other day arrives correctly, but each of the twelve 29 Februaries above arrives already on the same instant as 1 March, so it loads one day late as 1 March, silently: the check cannot tell it from a real 1 March. Write `SYS_EXTRACT_UTC(col)` in the query instead. That arrives as a plain timestamp, and the check then finds those twelve dates and fails the pipeline run. (A `table` pipeline already reads such a column this way.) The target then holds the UTC wall clock, put at `+00:00` as `datetimeoffset(6)` as for any such column.
 - SQL Server sources are never relabelled.
 
 ## Previewing and checking
