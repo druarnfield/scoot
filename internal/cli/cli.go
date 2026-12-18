@@ -25,8 +25,16 @@ const (
 )
 
 const usage = `Usage:
+  scoot validate [--project-dir DIR] [--format text|json]
+                     check the project's files without connecting to anything
   scoot --version    print the engine, DuckDB and extension versions
   scoot --help       print this help
+
+  --project-dir DIR  the project directory; the default is the working directory
+  --format json      print the command's result as one JSON document
+
+Exit codes: 0 nothing bad found, 1 a problem is reported, 2 scoot could not do
+its job.
 `
 
 // App is the command line with everything it touches injected.
@@ -38,6 +46,8 @@ type App struct {
 	LookupEnv func(name string) (string, bool)
 	// Versions is the engine's version function.
 	Versions func(context.Context, engine.Options) (engine.Versions, error)
+	// Engine makes the engine an operation runs on.
+	Engine func(engine.Options) engine.Engine
 	// Now is the clock for log lines; nil means time.Now.
 	Now func() time.Time
 }
@@ -50,6 +60,7 @@ func Main() int {
 		Stderr:    os.Stderr,
 		LookupEnv: os.LookupEnv,
 		Versions:  local.Versions,
+		Engine:    func(opts engine.Options) engine.Engine { return local.New(opts) },
 	}
 	return app.Run(context.Background(), os.Args[1:])
 }
@@ -69,30 +80,35 @@ func (a App) Run(ctx context.Context, args []string) (code int) {
 			code = ExitFailed
 		}
 	}()
-	if err := a.run(ctx, args); err != nil {
+	code, err := a.run(ctx, args)
+	if err != nil {
 		a.logError(err.Error())
 		return ExitFailed
 	}
-	return ExitOK
+	return code
 }
 
-func (a App) run(ctx context.Context, args []string) error {
+// run returns the exit code of a command that did its job, or the error of
+// one that could not.
+func (a App) run(ctx context.Context, args []string) (int, error) {
 	if len(args) == 0 {
-		return usageError("no command given")
+		return 0, usageError("no command given")
 	}
 	switch arg := args[0]; {
 	case arg == "--help" || arg == "-h":
 		_, err := io.WriteString(a.Stdout, usage)
-		return err
+		return ExitOK, err
 	case flagName(arg) == "--version":
 		if len(args) > 1 || arg != "--version" {
-			return usageError("--version takes no arguments")
+			return 0, usageError("--version takes no arguments")
 		}
-		return a.version(ctx)
+		return ExitOK, a.version(ctx)
+	case arg == "validate":
+		return a.validate(ctx, args[1:])
 	case strings.HasPrefix(arg, "-"):
-		return usageError(fmt.Sprintf("unknown flag %q", flagName(arg)))
+		return 0, usageError(fmt.Sprintf("unknown flag %q", flagName(arg)))
 	default:
-		return usageError(fmt.Sprintf("unknown command %q", arg))
+		return 0, usageError(fmt.Sprintf("unknown command %q", arg))
 	}
 }
 

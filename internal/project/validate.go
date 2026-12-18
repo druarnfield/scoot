@@ -1,0 +1,423 @@
+package project
+
+import (
+	"errors"
+	"io/fs"
+	"maps"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/druarnfield/scoot/internal/definition"
+)
+
+// validate checks everything the decoder cannot see from one key's type.
+func (l *loader) validate() {
+	l.validateProjectFile()
+	for _, source := range l.project.Sources {
+		l.validateSource(source)
+	}
+	// In name order, so that of two pipelines at fault the later is named.
+	pipelines := slices.SortedStableFunc(slices.Values(l.project.Pipelines), func(a, b *Pipeline) int {
+		return strings.Compare(a.Name, b.Name)
+	})
+	for _, pipeline := range pipelines {
+		l.validatePipeline(pipeline)
+	}
+	l.validateTargets(pipelines)
+}
+
+// check reports problems in one file.
+type check struct {
+	l    *loader
+	file string
+}
+
+func (c check) add(pos Pos, format string, args ...any) {
+	if pos == (Pos{}) {
+		pos = top
+	}
+	c.l.add(c.file, pos, format, args...)
+}
+
+func (l *loader) validateProjectFile() {
+	c := check{l, ProjectFileName}
+	file := &l.project.File
+
+	c.notEmpty(&file.Fields, "name", file.Name)
+	c.notEmpty(&file.Fields, "engine", file.Engine)
+
+	given := slices.Sorted(slices.Values(file.entries["environments"]))
+	names := slices.Sorted(maps.Keys(file.Environments))
+
+	if file.Has("default_environment") && file.Has("environments") && !slices.Contains(given, file.DefaultEnvironment) {
+		among := ""
+		if len(given) > 0 {
+			among = ": " + strings.Join(given, ", ")
+		}
+		c.add(file.At("default_environment"), "default_environment: %q is not one of the environments%s", file.DefaultEnvironment, among)
+	}
+	if file.Has("environments") && len(given) == 0 {
+		c.add(file.At("environments"), "environments: at least one environment is needed")
+	}
+	for _, name := range names {
+		env := file.Environments[name]
+		if name == "" {
+			c.add(env.Pos(), "an environment's name must not be empty")
+		}
+		c.connection(connection{
+			host: env.Host, port: env.Port, user: env.User, password: env.Password,
+			named: map[string]Value[string]{"database": env.Database},
+			trust: env.TrustServerCertificate, hostName: env.HostNameInCertificate,
+		})
+		if env.Has("load_connections") && env.LoadConnections < 1 {
+			c.add(env.At("load_connections"), "load_connections: at least 1 is needed, found %d", env.LoadConnections)
+		}
+		if env.Has("lock_wait_seconds") && env.LockWaitSeconds < 0 {
+			c.add(env.At("lock_wait_seconds"), "lock_wait_seconds: 0 or more is needed, found %d", env.LockWaitSeconds)
+		}
+	}
+}
+
+func (l *loader) validateSource(source *Source) {
+	c := check{l, source.Path}
+	switch {
+	case source.Oracle != nil:
+		s := source.Oracle
+		c.connection(connection{
+			host: s.Host, port: s.Port, user: s.User, password: s.Password,
+			named: map[string]Value[string]{"service_name": s.ServiceName},
+		})
+	case source.SQLServer != nil:
+		s := source.SQLServer
+		c.connection(connection{
+			host: s.Host, port: s.Port, user: s.User, password: s.Password,
+			named: map[string]Value[string]{"database": s.Database},
+			trust: s.TrustServerCertificate, hostName: s.HostNameInCertificate,
+		})
+	}
+}
+
+// connection is the connection values an environment and a source share.
+type connection struct {
+	host, user, password Value[string]
+	port                 Value[int]
+	// named are the other required strings, by key.
+	named    map[string]Value[string]
+	trust    Value[bool]
+	hostName Value[string]
+}
+
+func (c check) connection(conn connection) {
+	strs := map[string]Value[string]{"host": conn.host, "user": conn.user, "host_name_in_certificate": conn.hostName}
+	for key, v := range conn.named {
+		strs[key] = v
+	}
+	for key, v := range strs {
+		if v.IsLiteral() && v.Literal == "" {
+			c.add(v.Pos, "%s: must not be empty", key)
+		}
+	}
+	if conn.port.IsLiteral() && (conn.port.Literal < 1 || conn.port.Literal > 65535) {
+		c.add(conn.port.Pos, "port: %d is not a port (1 to 65535)", conn.port.Literal)
+	}
+	// The password itself is never repeated.
+	if conn.password.IsLiteral() {
+		c.add(conn.password.Pos, "password: a literal password is refused; give it as {env: NAME} and set that environment variable")
+	}
+	if conn.trust.IsLiteral() && conn.trust.Literal && conn.hostName.IsLiteral() {
+		c.add(conn.trust.Pos, "trust_server_certificate: true cannot be combined with host_name_in_certificate; a trusted certificate is not checked against a name, so remove one of the two")
+	}
+}
+
+func (c check) notEmpty(fields *Fields, key, value string) {
+	if fields.Has(key) && value == "" {
+		c.add(fields.At(key), "%s: must not be empty", key)
+	}
+}
+
+func (l *loader) validatePipeline(pipeline *Pipeline) {
+	c := check{l, pipeline.Path}
+	file := &pipeline.File
+	if file.at == nil {
+		return // the file could not be read as a mapping, which is reported
+	}
+
+	if file.Has("source") && !slices.ContainsFunc(l.project.Sources, func(s *Source) bool { return s.Name == file.Source }) {
+		c.add(file.At("source"), "source: %q is not a source; there is no %s", file.Source, path.Join(SourcesDir, file.Source+extension))
+	}
+
+	c.readKeys(file)
+	if file.Has("query_file") {
+		c.queryFile(file)
+	}
+	c.strategy(file)
+
+	for i, tag := range file.Tags {
+		if file.Has("tags") && !validName(tag) {
+			c.add(file.ItemAt("tags", i), "tags: %q is not a tag name: %s", tag, nameRule)
+		}
+	}
+	c.columnList(file, "clustered_index", file.ClusteredIndex)
+	if file.Has("depends_on") && len(file.DependsOn) > 0 {
+		c.add(file.At("depends_on"), "depends_on: reserved for a later version; it must be absent or empty")
+	}
+	c.overrides(file)
+	if file.Has("target") {
+		if _, fault := parseTarget(file.Target); fault != "" {
+			c.add(file.At("target"), "target: %s", fault)
+		}
+	}
+}
+
+// readKeys checks that exactly one of table, query and query_file is given.
+func (c check) readKeys(file *PipelineFile) {
+	var given []string
+	last := file.Pos()
+	for _, key := range []string{"table", "query", "query_file"} {
+		if file.seen[key] {
+			given = append(given, key)
+			if len(given) == 2 {
+				last = file.At(key)
+			}
+		}
+	}
+	if len(given) != 1 {
+		found := "none"
+		if len(given) > 0 {
+			found = keyList(given)
+		}
+		c.add(last, "exactly one of table, query and query_file is needed, found %s", found)
+	}
+	if file.Has("table") && strings.TrimSpace(file.Table) == "" {
+		c.add(file.At("table"), "table: must not be empty")
+	}
+	if file.Has("query") && strings.TrimSpace(file.Query) == "" {
+		c.add(file.At("query"), "query: must not be empty")
+	}
+}
+
+// keyList is a list of keys for a message: a, b and c.
+func keyList(keys []string) string {
+	if len(keys) == 1 {
+		return keys[0]
+	}
+	return strings.Join(keys[:len(keys)-1], ", ") + " and " + keys[len(keys)-1]
+}
+
+// queryFile checks that query_file is a .sql file under the queries
+// directory.
+func (c check) queryFile(file *PipelineFile) {
+	pos := file.At("query_file")
+	written := file.QueryFile
+	inQueries := path.Join(QueriesDir, written)
+	switch local := filepath.FromSlash(written); {
+	case path.Ext(written) != ".sql":
+		c.add(pos, "query_file: must end in .sql, found %q", written)
+	case strings.HasPrefix(written, "/") || !filepath.IsLocal(local):
+		c.add(pos, "query_file: must be a path inside %s/, found %q", QueriesDir, written)
+	default:
+		info, err := os.Stat(filepath.Join(c.l.dir, QueriesDir, local))
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			c.add(pos, "query_file: %s does not exist", inQueries)
+		case err != nil:
+			c.add(pos, "query_file: cannot read %s: %s", inQueries, errText(err))
+		case !info.Mode().IsRegular():
+			c.add(pos, "query_file: %s is not a file", inQueries)
+		}
+	}
+}
+
+// strategy checks the strategy and the options that go with one.
+func (c check) strategy(file *PipelineFile) {
+	if !file.Has("strategy") {
+		return
+	}
+	switch file.Strategy {
+	case StrategyFull, StrategyAppend, StrategyGroupReplace:
+	default:
+		c.add(file.At("strategy"), "strategy: %q is not a strategy; it is %s, %s or %s", file.Strategy, StrategyFull, StrategyAppend, StrategyGroupReplace)
+		return
+	}
+	switch groupReplace := file.Strategy == StrategyGroupReplace; {
+	case groupReplace && !file.seen["group_by"]:
+		c.add(file.At("strategy"), "strategy: %s needs group_by, the list of grouping columns", StrategyGroupReplace)
+	case !groupReplace && file.seen["group_by"]:
+		c.add(file.At("group_by"), "group_by: only strategy %s takes group_by", StrategyGroupReplace)
+	case groupReplace && file.Has("group_by") && len(file.GroupBy) == 0:
+		c.add(file.At("group_by"), "group_by: at least one grouping column is needed")
+	default:
+		c.columnList(file, "group_by", file.GroupBy)
+	}
+	if file.Strategy != StrategyFull && file.seen["allow_empty"] {
+		c.add(file.At("allow_empty"), "allow_empty: only strategy %s takes allow_empty", StrategyFull)
+	}
+}
+
+// columnList checks a list of extract columns: no empty name and no column
+// twice. Columns match ignoring case.
+func (c check) columnList(file *PipelineFile, key string, columns []string) {
+	if !file.Has(key) {
+		return
+	}
+	seen := map[string]bool{}
+	for i, column := range columns {
+		folded := strings.ToLower(column)
+		switch {
+		case column == "":
+			c.add(file.ItemAt(key, i), "%s: a column name must not be empty", key)
+		case seen[folded]:
+			c.add(file.ItemAt(key, i), "%s: %q is listed twice; columns match ignoring case", key, column)
+		}
+		seen[folded] = true
+	}
+}
+
+// overrides checks the column overrides.
+func (c check) overrides(file *PipelineFile) {
+	names := slices.SortedFunc(maps.Keys(file.Columns), func(a, b string) int {
+		pa, pb := file.Columns[a].Pos(), file.Columns[b].Pos()
+		if pa.Line != pb.Line {
+			return pa.Line - pb.Line
+		}
+		return pa.Column - pb.Column
+	})
+	seen := map[string]bool{}
+	for _, name := range names {
+		override := file.Columns[name]
+		folded := strings.ToLower(name)
+		switch {
+		case name == "":
+			c.add(override.Pos(), "columns: a column name must not be empty")
+		case seen[folded]:
+			c.add(override.Pos(), "columns: %q is listed twice; columns match ignoring case", name)
+		}
+		seen[folded] = true
+
+		if !override.seen["type"] && !override.seen["nullable"] {
+			c.add(override.Pos(), "%s: a column override gives a type, nullable, or both", name)
+		}
+		if override.Has("type") {
+			if _, err := definition.ParseWritableType(override.Type); err != nil {
+				c.add(override.At("type"), "type: %v", err)
+			}
+		}
+	}
+}
+
+// Target is a pipeline's target as written: two parts or three.
+type Target struct {
+	// Database is empty for a two-part name, which uses the environment's
+	// default database.
+	Database, Schema, Table string
+}
+
+// ReservedTablePrefix starts the name of every load table; no target may
+// take a name that starts with it.
+const ReservedTablePrefix = "scoot_load_"
+
+var regularIdentifier = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// ParseTarget reads a target written schema.table or database.schema.table.
+func ParseTarget(written string) (Target, error) {
+	target, fault := parseTarget(written)
+	if fault != "" {
+		return Target{}, errors.New("target: " + fault)
+	}
+	return target, nil
+}
+
+func parseTarget(written string) (Target, string) {
+	parts := strings.Split(written, ".")
+	if len(parts) != 2 && len(parts) != 3 || slices.Contains(parts, "") {
+		return Target{}, strconv.Quote(written) + " is not schema.table or database.schema.table"
+	}
+	for _, part := range parts {
+		if !regularIdentifier.MatchString(part) || len(part) > 128 {
+			return Target{}, strconv.Quote(part) + " is not a regular identifier: letters, digits and underscores, starting with a letter or an underscore, at most 128 characters"
+		}
+	}
+	target := Target{Schema: parts[len(parts)-2], Table: parts[len(parts)-1]}
+	if len(parts) == 3 {
+		target.Database = parts[0]
+	}
+	if strings.HasPrefix(strings.ToLower(target.Table), ReservedTablePrefix) {
+		return Target{}, "a table name starting with " + ReservedTablePrefix + " is reserved for scoot's load tables"
+	}
+	return target, ""
+}
+
+// validateTargets checks that no two pipelines share a target, compared
+// ignoring case after filling in the default database, in every environment.
+func (l *loader) validateTargets(pipelines []*Pipeline) {
+	type placed struct {
+		pipeline *Pipeline
+		target   Target
+	}
+	envs := slices.Sorted(maps.Keys(l.project.File.Environments))
+	var earlier []placed
+	for _, pipeline := range pipelines {
+		if !pipeline.File.Has("target") {
+			continue
+		}
+		target, fault := parseTarget(strings.ToLower(pipeline.File.Target))
+		if fault != "" {
+			continue
+		}
+		for _, other := range earlier {
+			full, where, shared := sharedTarget(target, other.target, envs, l.project.File.Environments)
+			if !shared {
+				continue
+			}
+			check{l, pipeline.Path}.add(pipeline.File.At("target"), "target: %s is also the target of pipeline %q (%s)%s; no two pipelines may share a target",
+				full, other.pipeline.Name, other.pipeline.Path, where)
+			break
+		}
+		earlier = append(earlier, placed{pipeline, target})
+	}
+}
+
+// sharedTarget reports whether two lower-cased targets are the same table in
+// some environment, the name they share, and " in environment …" when that
+// depends on the environment's default database.
+func sharedTarget(a, b Target, envs []string, environments map[string]*Environment) (full, where string, shared bool) {
+	if a.Schema != b.Schema || a.Table != b.Table {
+		return "", "", false
+	}
+	if (a.Database == "") == (b.Database == "") {
+		if a.Database != b.Database {
+			return "", "", false
+		}
+		return a.String(), "", true
+	}
+	// One names its database and the other takes the default.
+	database := a.Database + b.Database
+	var in []string
+	for _, name := range envs {
+		// A default database given by reference is not known until the run.
+		if def := environments[name].Database; def.IsLiteral() && strings.ToLower(def.Literal) == database {
+			in = append(in, name)
+		}
+	}
+	if len(in) == 0 {
+		return "", "", false
+	}
+	word := " in environment "
+	if len(in) > 1 {
+		word = " in environments "
+	}
+	return Target{Database: database, Schema: a.Schema, Table: a.Table}.String(), word + keyList(in), true
+}
+
+// String is the target as written: two parts or three.
+func (t Target) String() string {
+	if t.Database == "" {
+		return t.Schema + "." + t.Table
+	}
+	return t.Database + "." + t.Schema + "." + t.Table
+}

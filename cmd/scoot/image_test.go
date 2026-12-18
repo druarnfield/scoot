@@ -337,4 +337,118 @@ func TestImageEngineVersionIsStampedAtBuild(t *testing.T) {
 	if want := versionText("7.8.9"); got.code != 0 || got.stdout != want {
 		t.Fatalf("exit %d, stdout %q, stderr %q; want stdout %q", got.code, got.stdout, got.stderr, want)
 	}
+
+	// A stamped build compares the project's `engine` with its own version.
+	same := mount(t, projectDir(t, map[string]string{"scoot_project.yaml": projectFile("7.8.9")}))
+	if got := scoot(t, tag, same, "validate"); got.code != 0 {
+		t.Errorf("a project for the same engine: exit %d, stdout %q, stderr %q; want exit 0", got.code, got.stdout, got.stderr)
+	}
+	other := mount(t, projectDir(t, map[string]string{"scoot_project.yaml": projectFile("7.8.8")}))
+	got = scoot(t, tag, other, "validate")
+	if got.code != 1 || !strings.HasPrefix(got.stdout, "scoot_project.yaml:2: engine: ") ||
+		!strings.Contains(got.stdout, "7.8.8") || !strings.Contains(got.stdout, "7.8.9") {
+		t.Errorf("a project for another engine: exit %d, stdout %q, stderr %q; want exit 1 and a problem on line 2 naming both versions", got.code, got.stdout, got.stderr)
+	}
+}
+
+func projectFile(engineVersion string) string {
+	return "name: finance_dw\nengine: " + engineVersion + `
+default_environment: dev
+environments:
+  dev:
+    host: {env: SCOOT_DEV_HOST}
+    database: analytics_dev
+    user: {env: SCOOT_DEV_USER}
+    password: {env: SCOOT_DEV_PASSWORD}
+`
+}
+
+// projectDir writes a project the image's user (65532) can read.
+func projectDir(t *testing.T, files map[string]string) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range files {
+		full := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+// mount is the docker run flags that put a project at the image's working
+// directory, read-only.
+func mount(t *testing.T, dir string) []string {
+	t.Helper()
+	return []string{"--volume", dir + ":/project:ro"}
+}
+
+// validate needs no database and no variable: the container has no network
+// and none of the project's variables is set.
+func TestImageValidate(t *testing.T) {
+	img := image(t)
+	valid := map[string]string{
+		"scoot_project.yaml":            projectFile(imageVersion()),
+		"sources/erp.yaml":              "type: sqlserver\nhost: erp01\ndatabase: erp\nuser: reader\npassword: {env: ERP_PASSWORD}\n",
+		"pipelines/sales/orders.yaml":   "source: erp\nquery_file: orders.sql\ntarget: stg.orders\nstrategy: full\n",
+		"pipelines/sales/invoices.yaml": "source: erp\ntable: dbo.invoices\ntarget: stg.invoices\nstrategy: append\n",
+		"queries/orders.sql":            "SELECT * FROM dbo.orders\n",
+	}
+
+	t.Run("a valid project exits 0", func(t *testing.T) {
+		r := scoot(t, img, mount(t, projectDir(t, valid)), "validate")
+		if want := "The project is valid: 4 files checked.\n"; r.code != 0 || r.stdout != want || r.stderr != "" {
+			t.Errorf("exit %d, stdout %q, stderr %q; want exit 0 and %q", r.code, r.stdout, r.stderr, want)
+		}
+	})
+
+	t.Run("format json is the result", func(t *testing.T) {
+		r := scoot(t, img, mount(t, projectDir(t, valid)), "validate", "--format", "json")
+		want := `{"valid":true,` +
+			`"files":["scoot_project.yaml","sources/erp.yaml","pipelines/sales/invoices.yaml","pipelines/sales/orders.yaml"],` +
+			`"env_vars":["ERP_PASSWORD","SCOOT_DEV_HOST","SCOOT_DEV_PASSWORD","SCOOT_DEV_USER"],` +
+			`"problems":[]}` + "\n"
+		if r.code != 0 || r.stdout != want || r.stderr != "" {
+			t.Errorf("exit %d, stderr %q, stdout:\n%s\nwant exit 0 and:\n%s", r.code, r.stderr, r.stdout, want)
+		}
+	})
+
+	t.Run("problems exit 1, each on a line", func(t *testing.T) {
+		broken := map[string]string{}
+		for name, content := range valid {
+			broken[name] = content
+		}
+		broken["pipelines/sales/orders.yaml"] = "source: erp\nquery_file: missing.sql\ntarget: orders\nstrategy: full\n"
+		broken["sources/erp.yaml"] = strings.Replace(valid["sources/erp.yaml"], "{env: ERP_PASSWORD}", "literal-password", 1)
+
+		// --project-dir, from another working directory.
+		flags := []string{"--volume", projectDir(t, broken) + ":/elsewhere:ro"}
+		r := scoot(t, img, flags, "validate", "--project-dir", "/elsewhere")
+		lines := strings.Split(strings.TrimSuffix(r.stdout, "\n"), "\n")
+		if r.code != 1 || r.stderr != "" || len(lines) != 4 ||
+			!strings.HasPrefix(lines[0], "sources/erp.yaml:5: password: ") ||
+			!strings.HasPrefix(lines[1], "pipelines/sales/orders.yaml:2: query_file: ") ||
+			!strings.HasPrefix(lines[2], "pipelines/sales/orders.yaml:3: target: ") ||
+			lines[3] != "3 problems in 4 files checked." {
+			t.Errorf("exit %d, stderr %q, stdout:\n%s", r.code, r.stderr, r.stdout)
+		}
+		if strings.Contains(r.stdout, "literal-password") {
+			t.Error("the output repeats the literal password")
+		}
+	})
+
+	t.Run("no project exits 2", func(t *testing.T) {
+		for _, args := range [][]string{{"validate"}, {"validate", "--format", "json"}} {
+			msg := wantExitTwo(t, scoot(t, img, mount(t, projectDir(t, nil)), args...))
+			if !strings.HasPrefix(msg, "no_project: ") {
+				t.Errorf("%v: message = %q, want the code no_project", args, msg)
+			}
+		}
+	})
 }
