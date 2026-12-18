@@ -1,0 +1,103 @@
+# Operating scoot
+
+For the person who runs scoot on a server. Words in **bold** are defined in the [glossary](../GLOSSARY.md).
+
+## The image
+
+The **image** is the unit of release: one engine version with the DuckDB version and the extensions it was built with. It is `linux/amd64`, has no shell, holds no project and no private CA, and its entrypoint is `scoot` with working directory `/project`. The tag is exactly the engine version; there is no `latest`, and a tag is never pushed twice. `scoot --version` (and the image's labels) give the engine, DuckDB and each extension version.
+
+The project arrives as a bind mount at `/project`, or is baked into a derived image:
+
+```sh
+docker run --rm --env-file prod.env -v /srv/finance_dw:/project:ro ghcr.io/<owner>/scoot:0.3.0 run
+```
+
+The project's `engine` key must equal the image's version exactly, patch included.
+
+### Loading the image without GHCR
+
+A server that cannot reach GHCR takes the image as a file. On a machine that can:
+
+```sh
+docker pull ghcr.io/<owner>/scoot:0.3.0
+docker save ghcr.io/<owner>/scoot:0.3.0 -o scoot-0.3.0.tar
+```
+
+Copy the file across, then on the server:
+
+```sh
+docker load -i scoot-0.3.0.tar
+```
+
+The extensions are inside the image and scoot never downloads anything at run time, so the server needs no other access.
+
+## Connecting with TLS
+
+Scoot always encrypts. Every certificate refusal fails the connection check with the extension's reason (`unable to get local issuer certificate`, `hostname mismatch`, `IP address mismatch`, `self-signed certificate`) and advice naming the settings below. `scoot doctor` tests every connection without a run.
+
+### Supplying a CA bundle
+
+The image ships only public CAs. For a server whose certificate a private CA signed, mount the CA bundle, **readable by user 65532**, and set `SSL_CERT_FILE`:
+
+```sh
+docker run --rm --env-file prod.env \
+  -v /etc/pki/corp-ca.pem:/certs/ca.pem:ro -e SSL_CERT_FILE=/certs/ca.pem \
+  -v /srv/finance_dw:/project:ro scoot:0.3.0 doctor
+```
+
+`SSL_CERT_FILE` **replaces** the public CAs for the process; put every CA you need in the file. `SSL_CERT_DIR` adds a directory to them. Alternatively, build a derived image that carries the bundle. The `ca_bundle` check in `doctor` fails when the path does not exist, is unreadable by the container's user, or the file holds no certificate.
+
+### `host_name_in_certificate` and `trust_server_certificate`
+
+- A server reached by an alias or an address, whose certificate names it otherwise, needs `host_name_in_certificate: <the name on the certificate>` in the environment (or SQL Server source).
+- A server presenting SQL Server's self-signed fallback certificate can be reached only with `trust_server_certificate: true`, which skips verification.
+- The two together are rejected: trusting the certificate makes the name moot. `validate` refuses it when both are literals; otherwise it fails when the values are resolved.
+
+The extension needs TLS 1.2; an old instance that cannot speak it is unreachable. A chain with an intermediate CA, an expired or wildcard certificate, SQL Server 2016 and 2017 as the server, and Oracle over TCPS have not been tested.
+
+## Working data
+
+DuckDB runs in memory with no database file; it spills to disk under pressure.
+
+| Variable | Default | Sets |
+|---|---|---|
+| `SCOOT_TEMP_DIR` | `/tmp/scoot` | Where DuckDB spills. Give a large, writable mount for large extracts. `doctor`'s `temp_dir` check reports its free space |
+| `SCOOT_MEMORY_LIMIT` | 80% of the memory the container is given | DuckDB's memory limit, written as DuckDB writes one (for example `8GB`). `doctor`'s `memory_limit` check reports the one in effect |
+
+## Verifying TCP Keep Alive
+
+A run holds one connection (its run lock) for its whole length, and each pipeline run holds another while it waits. Scoot relies on SQL Server's TCP Keep Alive being on, at its default of 30 seconds, to keep firewall and NAT state alive on an idle connection. To verify it, capture traffic on the scoot host while a run waits (for example `tcpdump -n port 1433` filtered to the server) and confirm a small packet crosses about every 30 seconds on an otherwise idle connection; check too that no firewall on the path has an idle timeout shorter than that. A run that holds its lock for hours, over a real network, has not been tested. A dropped connection already stops the run cleanly at its next pipeline, and a run-key retry redoes what is left.
+
+## Recovery is "run it again"
+
+Scoot retries nothing itself. After a failed or interrupted run, find out what happened and run it again.
+
+- **`scoot status`** shows each pipeline's last outcome and, for a failed or interrupted one, its error. `--run <id>` shows that run's pipelines under a header with its outcome. It takes `--select` and `--exclude` to filter, never writes, and shows a run whose process died as interrupted. It exits 0 whatever outcomes it shows, and 2 (with nothing on stdout) when it cannot read them. Before any run in an environment it says the `_scoot` state schema does not exist yet.
+- A dead run leaves the target as it was, because the target changes only in one transaction that SQL Server rolls back: an interrupted pipeline run left its target untouched. The one exception is a run that died after the commit: that pipeline run is `succeeded` and only the run itself is `running`.
+- There are no stale locks: SQL Server frees them when the connection goes. At the start of every `scoot run`, scoot marks as `interrupted` every run of the same project and environment that is still `running` with its lock free. Nothing is judged by elapsed time, and you never clear anything by hand.
+- A pipeline run that finds its target's lock held fails at once (`target_lock_held`) and the run carries on. Run it again when the other run is done.
+- **`--run-key <string>`** makes a retry redo only what did not succeed: a pipeline that already succeeded under the same project, environment and run key is skipped, and failed, interrupted and never-started pipelines run. Use one key per piece of work, the same across its attempts and different between schedules. A constant key skips every pipeline after its first success. Without a run key every selected pipeline runs every time.
+- When a commit's outcome cannot be read back, the pipeline run fails as `outcome_unknown`: check `status` before running it again.
+- A `full` or `--full-refresh` run that fails leaves the old rows in place for readers. A leftover `scoot_load_<table>` table is dropped by the next pipeline run of its target; `doctor` lists those that no pipeline owns, with the `DROP TABLE` statement, and never drops one.
+- SIGTERM and SIGINT stop scoot within about 5 seconds: it rolls back, records `interrupted`, starts nothing else, and exits 143 or 130.
+
+## What you may rely on
+
+**Stable contracts** (fields and values may be added; none is renamed or removed without a version bump):
+
+- the **exit codes**: 0 did its job and found nothing bad (a `run` where every pipeline is skipped included); 1 did its job and reports a problem (a failed pipeline run, a blocked plan, a validation problem, a failed check); 2 could not do its job (a usage error or any engine error); 130 and 143 for SIGINT and SIGTERM. The highest applies;
+- the **`--format json`** documents of `plan`, `status`, `doctor` and `validate`;
+- the **JSON log lines** (`--log-format json` or `SCOOT_LOG_FORMAT=json`): the field names `time`, `level`, `msg`, `run_id`, `event`, and where they apply `pipeline`, `stage`, `rows`, `duration_ms`, `outcome`, `error`, and every `event` value;
+- every **code set**: block, skip, warning, action, error and check codes.
+
+**Not stable: every text form** (the `plan` table, `status` rows, `doctor` and `validate` lines, text log lines). **Do not parse them.** Read `--format json`, the JSON log or the exit code.
+
+Output streams: stdout carries only a command's result; stderr carries the log and errors. `run` has no result document: everything it prints is a log line on stderr, ending with a closing line that names the run id and outcome. With `--format json`, exit 0 or 1 means the document is complete and exit 2 means stdout is empty.
+
+Passwords: before any line is written, on both streams, every occurrence of the value of a variable referenced by a `password` key is replaced with `***`, but only for values of 6 characters or more. `doctor` warns (`short_password`, naming the variable) when one is shorter.
+
+## The checks before a first run
+
+`scoot doctor` is read-only and runs every check it can, even after one fails: engine and extension versions, the CA bundle, the temp directory, the memory limit, every referenced variable, the environment's connection, the state schema, each database, the right to create schemas, and every source. A warning (an orphan load table, a target whose pipeline is gone) never changes its exit code. `plan` needs read-only credentials for the environment, including the `_scoot` schema, and for each source.
+
+Scoot never creates a database: create each one a project writes to first. It creates the `_scoot` schema, and any schema a target needs when `create_schemas` is true.
