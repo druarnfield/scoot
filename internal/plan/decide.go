@@ -24,6 +24,9 @@ type Source struct {
 	// MetadataError is the error of a source that connected and whose
 	// metadata could not be read; empty when it was read.
 	MetadataError string
+	// Query says the pipeline reads a query its author wrote, which is sent
+	// as written; false for a table, which scoot writes the SELECT of.
+	Query bool
 	// Columns are the extract's columns, in the extract's order.
 	Columns []source.Column
 }
@@ -108,6 +111,11 @@ func Decide(in Input) Decision {
 	def, err := definition.FromSQLServerTable(src.Columns)
 	if err != nil {
 		return blocked(engine.BlockRefusedType, "%s has %v", src.Object, err)
+	}
+	if src.Query {
+		if err := definition.CheckQueryStrings(src.Columns); err != nil {
+			return blocked(engine.BlockCodePageStringInQuery, "%s returns %v", src.Object, err)
+		}
 	}
 	if err := definition.CheckNames(def.Names()); err != nil {
 		return blocked(engine.BlockInvalidColumnNames,

@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/druarnfield/scoot/internal/definition"
 )
@@ -152,8 +153,11 @@ func (l *loader) validatePipeline(pipeline *Pipeline) {
 	}
 
 	c.readKeys(file)
+	if file.Has("query") {
+		pipeline.SQL = file.Query
+	}
 	if file.Has("query_file") {
-		c.queryFile(file)
+		pipeline.SQL = c.queryFile(file)
 	}
 	c.strategy(file)
 
@@ -210,8 +214,9 @@ func keyList(keys []string) string {
 }
 
 // queryFile checks that query_file is a .sql file under the queries
-// directory.
-func (c check) queryFile(file *PipelineFile) {
+// directory and returns its content, which is the pipeline's query exactly
+// as an inline one is. Only a byte order mark is taken off.
+func (c check) queryFile(file *PipelineFile) string {
 	pos := file.At("query_file")
 	written := file.QueryFile
 	inQueries := path.Join(QueriesDir, written)
@@ -221,16 +226,33 @@ func (c check) queryFile(file *PipelineFile) {
 	case strings.HasPrefix(written, "/") || !filepath.IsLocal(local):
 		c.add(pos, "query_file: must be a path inside %s/, found %q", QueriesDir, written)
 	default:
-		info, err := os.Stat(filepath.Join(c.l.dir, QueriesDir, local))
+		name := filepath.Join(c.l.dir, QueriesDir, local)
+		info, err := os.Stat(name)
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
 			c.add(pos, "query_file: %s does not exist", inQueries)
+			return ""
 		case err != nil:
 			c.add(pos, "query_file: cannot read %s: %s", inQueries, errText(err))
+			return ""
 		case !info.Mode().IsRegular():
 			c.add(pos, "query_file: %s is not a file", inQueries)
+			return ""
+		}
+		content, err := os.ReadFile(name)
+		sql := strings.TrimPrefix(string(content), "\uFEFF")
+		switch {
+		case err != nil:
+			c.add(pos, "query_file: cannot read %s: %s", inQueries, errText(err))
+		case !utf8.ValidString(sql):
+			c.add(pos, "query_file: %s is not UTF-8", inQueries)
+		case strings.TrimSpace(sql) == "":
+			c.add(pos, "query_file: %s must not be empty", inQueries)
+		default:
+			return sql
 		}
 	}
+	return ""
 }
 
 // strategy checks the strategy and the options that go with one.

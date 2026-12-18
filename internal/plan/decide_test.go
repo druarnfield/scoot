@@ -79,6 +79,7 @@ func TestDecideBlocksOnTheSource(t *testing.T) {
 		source plan.Source
 		block  engine.PipelineErrorCode
 		says   []string
+		never  []string
 	}{
 		{name: "a source that could not be connected to",
 			source: plan.Source{Name: "erp", Object: "dbo.orders", Unreachable: "Connection timed out to erp-db:1433"},
@@ -90,6 +91,27 @@ func TestDecideBlocksOnTheSource(t *testing.T) {
 			source: plan.Source{Name: "erp", Object: "dbo.orders", Columns: []source.Column{
 				{Name: "id", Type: "int"}, {Name: "moment", Type: "datetimeoffset", Scale: 3}}},
 			block: engine.BlockRefusedType, says: []string{"moment", "datetimeoffset(3)", "cast or drop the column in a query"}},
+		{name: "a query with code-page strings names each column and the cast to write",
+			source: plan.Source{Name: "erp", Object: "the query", Query: true, Columns: []source.Column{
+				{Name: "id", Type: "int"},
+				{Name: "Customer Name", Type: "varchar", Length: 40, Collation: "SQL_Latin1_General_CP1_CI_AS"},
+				{Name: "code", Type: "char", Length: 3, Collation: "Greek_CI_AS"},
+				{Name: "wide", Type: "varchar", Length: 8000, Collation: "Greek_CI_AS"},
+				{Name: "long", Type: "varchar", Length: -1, Collation: "Greek_CI_AS"},
+				{Name: "body", Type: "text", Collation: "Greek_CI_AS"},
+				{Name: "utf", Type: "varchar", Length: 40, Collation: "Latin1_General_100_CI_AS_SC_UTF8"},
+				{Name: "uni", Type: "nvarchar", Length: 40, Collation: "Greek_CI_AS"}}},
+			block: engine.BlockCodePageStringInQuery, says: []string{
+				"column Customer Name is varchar(40) COLLATE SQL_Latin1_General_CP1_CI_AS: write CAST(<expression> AS nvarchar(40)) AS [Customer Name]",
+				"column code is char(3) COLLATE Greek_CI_AS: write CAST(<expression> AS nchar(3)) AS [code]",
+				"column wide is varchar(8000) COLLATE Greek_CI_AS: write CAST(<expression> AS nvarchar(max)) AS [wide]",
+				"column long is varchar(max) COLLATE Greek_CI_AS: write CAST(<expression> AS nvarchar(max)) AS [long]",
+				"column body is text COLLATE Greek_CI_AS: write CAST(<expression> AS nvarchar(max)) AS [body]"},
+			never: []string{"column id", "column utf", "column uni"}},
+		{name: "a refused type in a query is refused as a table's is",
+			source: plan.Source{Name: "erp", Object: "the query", Query: true, Columns: []source.Column{
+				{Name: "moment", Type: "datetimeoffset", Scale: 3}, {Name: "name", Type: "varchar", Length: 40, Collation: "Greek_CI_AS"}}},
+			block: engine.BlockRefusedType, says: []string{"the query", "moment", "datetimeoffset(3)"}},
 		{name: "two columns that differ only by case",
 			source: plan.Source{Name: "erp", Object: "dbo.orders", Columns: []source.Column{
 				{Name: "id", Type: "int"}, {Name: "Total", Type: "int"}, {Name: "total", Type: "int"}}},
@@ -108,6 +130,11 @@ func TestDecideBlocksOnTheSource(t *testing.T) {
 			for _, text := range c.says {
 				if !strings.Contains(got.Block.Message, text) {
 					t.Errorf("the message does not say %q: %s", text, got.Block.Message)
+				}
+			}
+			for _, text := range c.never {
+				if strings.Contains(got.Block.Message, text) {
+					t.Errorf("the message says %q: %s", text, got.Block.Message)
 				}
 			}
 			if got.Definition != nil {
@@ -425,5 +452,24 @@ func TestDecideGuardsAChangedStrategyOrGroupingColumns(t *testing.T) {
 				t.Errorf("got %+v (block %+v), want %s", got, got.Block, c.action)
 			}
 		})
+	}
+}
+
+// A table's code-page strings are read through a cast scoot writes, and a
+// query's _UTF8 strings arrive as text: neither is refused, and both carry
+// their collation.
+func TestDecideCarriesCodePageStringsOfATableAndUTF8StringsOfAQuery(t *testing.T) {
+	target := plan.Target{Name: "dw.stg.orders", DatabaseExists: true, SchemaExists: true}
+	for name, src := range map[string]plan.Source{
+		"table": {Name: "erp", Object: "dbo.orders", Columns: []source.Column{{Name: "name", Type: "varchar", Length: 40, Collation: "Greek_CI_AS"}}},
+		"query": {Name: "erp", Object: "the query", Query: true, Columns: []source.Column{{Name: "name", Type: "varchar", Length: 40, Collation: "Greek_100_CI_AS_SC_UTF8"}}},
+	} {
+		got := plan.Decide(plan.Input{Strategy: "full", CreateSchemas: true, Source: src, Target: target})
+		if got.Block != nil || got.Action != engine.ActionCreateTable {
+			t.Fatalf("%s: got %+v (block %+v), want a first run", name, got, got.Block)
+		}
+		if want := "varchar(40) COLLATE " + src.Columns[0].Collation; got.Definition.Columns[0].Type != want {
+			t.Errorf("%s: the column is %s, want %s", name, got.Definition.Columns[0].Type, want)
+		}
 	}
 }

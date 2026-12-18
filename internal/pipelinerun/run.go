@@ -15,7 +15,6 @@ import (
 	"github.com/druarnfield/scoot/internal/mssql"
 	"github.com/druarnfield/scoot/internal/plan"
 	"github.com/druarnfield/scoot/internal/project"
-	"github.com/druarnfield/scoot/internal/source"
 	"github.com/druarnfield/scoot/internal/state"
 )
 
@@ -177,7 +176,7 @@ func (r *run) stages(ctx context.Context) *failure {
 	if decision.Block != nil {
 		return fail(decision.Block.Code, "%s", decision.Block.Message)
 	}
-	src, object, columns, def := conn.Server, facts.Object, facts.Columns, *decision.Definition
+	src, def := conn.Server, *decision.Definition
 	switch decision.Action {
 	case engine.ActionCreateTable, engine.ActionInsert, engine.ActionReplaceGroups:
 	default:
@@ -193,17 +192,17 @@ func (r *run) stages(ctx context.Context) *failure {
 		}
 	}
 
-	// Extract: the source's rows are read into DuckDB through the generated
-	// SELECT, as one stream.
+	// Extract: the source's rows are read into DuckDB as one stream, through
+	// the generated SELECT or the author's query as written.
 	stage := "stage_" + r.Name
 	defer r.DB.ExecContext(context.WithoutCancel(ctx), `DROP TABLE IF EXISTS "`+stage+`"`)
 	started := time.Now()
 	var extracted atomic.Int64
 	stop := r.progress(engine.StageExtract, started, &extracted)
-	rows, err := src.Stage(duck.CountRows(ctx, &extracted), stage, source.SQLServerSelect(object, columns))
+	rows, err := src.Stage(duck.CountRows(ctx, &extracted), stage, facts.Select())
 	stop()
 	if err != nil {
-		return failWith(engine.FailExtractFailed, err, "reading %s from the source %s failed", r.Pipeline.File.Table, r.Source.Name)
+		return failWith(engine.FailExtractFailed, err, "reading %s from the source %s failed", facts.Input.Source.Object, r.Source.Name)
 	}
 	r.result.RowsExtracted = &rows
 	r.result.ExtractMS = r.finished(engine.StageExtract, started, rows)

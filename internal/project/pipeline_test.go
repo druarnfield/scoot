@@ -242,3 +242,43 @@ func TestColumnOverrides(t *testing.T) {
 		})
 	}
 }
+
+// A query file's content is the pipeline's query, exactly as an inline
+// query is: nothing is trimmed, rewritten or wrapped.
+func TestAQueryFilesContentIsThePipelinesQuery(t *testing.T) {
+	const sql = "-- customers\r\nSELECT c.id, c.name AS [Customer Name]\nFROM dbo.customers AS c;\n"
+	queryOf := func(f files) string {
+		t.Helper()
+		loaded := load(t, f)
+		wantProblems(t, loaded)
+		for _, p := range loaded.Project.Pipelines {
+			if p.Name == "orders" {
+				return p.SQL
+			}
+		}
+		t.Fatal("no pipeline orders")
+		return ""
+	}
+	fromFile := orders("source: erp\nquery_file: finance/orders.sql\ntarget: stg.orders\nstrategy: full\n").
+		with(files{"queries/finance/orders.sql": sql})
+	if got := queryOf(fromFile); got != sql {
+		t.Errorf("the query of a query_file pipeline is %q, want the file's content %q", got, sql)
+	}
+	inline := orders("source: erp\nquery: \"SELECT 1 AS a\"\ntarget: stg.orders\nstrategy: full\n")
+	if got := queryOf(inline); got != "SELECT 1 AS a" {
+		t.Errorf("the query of a query pipeline is %q", got)
+	}
+	if got := queryOf(orders(minimal)); got != "" {
+		t.Errorf("a table pipeline has the query %q", got)
+	}
+	// A byte order mark is the file's encoding, not the query.
+	if got := queryOf(fromFile.with(files{"queries/finance/orders.sql": "\uFEFF" + sql})); got != sql {
+		t.Errorf("a byte order mark was kept: %q", got)
+	}
+
+	// An empty query file is an empty query; one that is not UTF-8 cannot be sent.
+	wantProblems(t, load(t, fromFile.with(files{"queries/finance/orders.sql": " \n"})),
+		ordersPath+":2: query_file: queries/finance/orders.sql must not be empty")
+	wantProblems(t, load(t, fromFile.with(files{"queries/finance/orders.sql": "SELECT '\xff' AS a"})),
+		ordersPath+":2: query_file: queries/finance/orders.sql is not UTF-8")
+}

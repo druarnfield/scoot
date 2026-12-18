@@ -131,24 +131,32 @@ const unicodeMax = 4000
 // only the read changes, and the target keeps the source's type.
 func sqlServerRead(c Column) string {
 	name := bracket(c.Name)
-	var as string
-	switch strings.ToLower(c.Type) {
-	case "char":
-		as = "nvarchar(max)"
-		if c.Length > 0 && c.Length <= unicodeMax {
-			as = fmt.Sprintf("nchar(%d)", c.Length)
-		}
-	case "varchar":
-		as = "nvarchar(max)"
-		if c.Length > 0 && c.Length <= unicodeMax {
-			as = fmt.Sprintf("nvarchar(%d)", c.Length)
-		}
-	case "text":
-		as = "nvarchar(max)"
-	default:
+	as, ok := SQLServerUnicodeType(c)
+	if !ok {
 		return name
 	}
 	return "CAST(" + name + " AS " + as + ") AS " + name
+}
+
+// SQLServerUnicodeType is the Unicode type a char, varchar or text column
+// is cast to on the source so that it arrives as text: the same length
+// where a Unicode type can declare it, max otherwise. It reports false for
+// any other column.
+func SQLServerUnicodeType(c Column) (string, bool) {
+	fixed := ""
+	switch strings.ToLower(c.Type) {
+	case "char":
+		fixed = "nchar"
+	case "varchar":
+		fixed = "nvarchar"
+	case "text":
+	default:
+		return "", false
+	}
+	if fixed != "" && c.Length > 0 && c.Length <= unicodeMax {
+		return fmt.Sprintf("%s(%d)", fixed, c.Length), true
+	}
+	return "nvarchar(max)", true
 }
 
 func bracket(name string) string { return "[" + strings.ReplaceAll(name, "]", "]]") + "]" }

@@ -62,3 +62,48 @@ func collated(typ, collation string) string {
 	}
 	return typ + " COLLATE " + collation
 }
+
+// CodePageStrings is the error for a query whose result has char, varchar
+// or text columns in a collation that is not UTF-8. A query is sent as
+// written, so scoot cannot cast them on the source as it does a table's,
+// and their bytes would not arrive as text.
+type CodePageStrings struct {
+	Columns []CodePageColumn
+}
+
+// CodePageColumn is one such column: its type with its collation, and the
+// Unicode type the author casts it to.
+type CodePageColumn struct {
+	Column, Type, CastTo string
+}
+
+func (e *CodePageStrings) Error() string {
+	parts := make([]string, len(e.Columns))
+	for i, c := range e.Columns {
+		parts[i] = fmt.Sprintf("column %s is %s: write CAST(<expression> AS %s) AS %s", c.Column, c.Type, c.CastTo, bracket(c.Column))
+	}
+	noun := "a code-page string, which a query cannot carry as text"
+	if len(parts) > 1 {
+		noun = "code-page strings, which a query cannot carry as text"
+	}
+	return fmt.Sprintf("%s; cast each to Unicode in the query, where <expression> is what the column selects now: %s; "+
+		"the column then lands as that Unicode type, and a column override is the way back to char or varchar",
+		noun, strings.Join(parts, "; "))
+}
+
+// CheckQueryStrings checks the columns of a SQL Server query's result: a
+// char, varchar or text column must be in a _UTF8 collation.
+func CheckQueryStrings(columns []source.Column) error {
+	var found []CodePageColumn
+	for _, c := range columns {
+		castTo, ok := source.SQLServerUnicodeType(c)
+		if !ok || strings.HasSuffix(strings.ToUpper(c.Collation), "_UTF8") {
+			continue
+		}
+		found = append(found, CodePageColumn{Column: c.Name, Type: collated(sqlServerTypeText(c), c.Collation), CastTo: castTo})
+	}
+	if found == nil {
+		return nil
+	}
+	return &CodePageStrings{Columns: found}
+}

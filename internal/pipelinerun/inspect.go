@@ -2,6 +2,7 @@ package pipelinerun
 
 import (
 	"context"
+	"path"
 
 	"github.com/druarnfield/scoot/internal/definition"
 	"github.com/druarnfield/scoot/internal/duck"
@@ -79,6 +80,30 @@ type Facts struct {
 	// the source's metadata could not be read.
 	Object  source.SQLServerObject
 	Columns []source.Column
+	// Query is the query of a query or query_file pipeline, which is the
+	// extract's statement exactly as written; empty for a table pipeline.
+	Query string
+}
+
+// Select is the one statement that reads the extract from the source: the
+// author's query as written, or the SELECT scoot generates for a table.
+func (f Facts) Select() string {
+	if f.Query != "" {
+		return f.Query
+	}
+	return source.SQLServerSelect(f.Object, f.Columns)
+}
+
+// read is what a pipeline reads, as a message names it.
+func read(p *project.Pipeline) string {
+	switch file := p.File; {
+	case file.QueryFile != "":
+		return "the query file " + path.Join(project.QueriesDir, file.QueryFile)
+	case file.Table == "":
+		return "the query"
+	default:
+		return file.Table
+	}
 }
 
 // Inspect reads everything a decision about one pipeline is made from, and
@@ -93,7 +118,7 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 		Pipeline: s.Pipeline.Name, Strategy: file.Strategy, ClusteredIndex: file.ClusteredIndex,
 		CreateSchemas: s.CreateSchemas,
 		Source: plan.Source{
-			Name: s.Source.Name, Object: file.Table,
+			Name: s.Source.Name, Object: read(s.Pipeline), Query: file.Table == "",
 			Unreachable: s.Connection.Unreachable, MetadataError: s.Connection.MetadataError,
 		},
 	}}
@@ -156,7 +181,14 @@ func (f *Facts) readTarget(ctx context.Context, s Subject) error {
 func (f *Facts) readSource(ctx context.Context, s Subject) {
 	file := s.Pipeline.File
 	if file.Table == "" {
-		f.Input.Source.MetadataError = "this engine reads only a table; a query and a query_file are not built yet"
+		// A query is described on the source, never run: no row is read.
+		columns, err := s.Connection.Server.QueryColumns(ctx, s.Pipeline.SQL)
+		if err != nil {
+			f.Input.Source.MetadataError = err.Error()
+			return
+		}
+		f.Query = s.Pipeline.SQL
+		f.Input.Source.Columns = columns
 		return
 	}
 	object, err := source.ParseSQLServerObject(file.Table)

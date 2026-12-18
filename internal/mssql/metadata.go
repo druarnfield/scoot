@@ -2,6 +2,7 @@ package mssql
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -48,23 +49,61 @@ ORDER BY c.column_id`, sys, Literal(object.Quoted())))
 	}
 	columns := make([]source.Column, len(rows))
 	for i, row := range rows {
-		c := source.Column{
-			Name: String(row[0]), Type: String(row[1]),
-			Precision: int(Int(row[3])), Scale: int(Int(row[4])),
-			Nullable: Bool(row[5]), Collation: String(row[6]),
+		columns[i] = column(String(row[0]), String(row[1]), int(Int(row[2])), int(Int(row[3])), int(Int(row[4])), Bool(row[5]), String(row[6]))
+	}
+	return columns, nil
+}
+
+// column is one column as SQL Server's metadata describes it, sys.columns
+// and the description of a result set alike: maxLength is in bytes, and -1
+// is max.
+func column(name, typ string, maxLength, precision, scale int, nullable bool, collation string) source.Column {
+	c := source.Column{Name: name, Type: typ, Precision: precision, Scale: scale, Nullable: nullable, Collation: collation}
+	switch strings.ToLower(typ) {
+	case "nchar", "nvarchar":
+		if maxLength > 0 {
+			maxLength /= 2
 		}
-		// max_length is in bytes; -1 is max.
-		length := int(Int(row[2]))
-		switch strings.ToLower(c.Type) {
-		case "nchar", "nvarchar":
-			if length > 0 {
-				length /= 2
-			}
-			c.Length = length
-		case "char", "varchar", "binary", "varbinary":
-			c.Length = length
+		c.Length = maxLength
+	case "char", "varchar", "binary", "varbinary":
+		c.Length = maxLength
+	}
+	return c
+}
+
+// ErrNoResult is the error for a query that returns no result set.
+var ErrNoResult = errors.New("the query returns no result set: it must be one statement that returns rows")
+
+// QueryColumns reads the columns of a query's result from
+// sp_describe_first_result_set, in the result's order, as Columns gives a
+// table's: the query is described, never run, and no row is read. A query
+// the source rejects gives the source's error.
+func (s *Server) QueryColumns(ctx context.Context, tsql string) ([]source.Column, error) {
+	rows, err := s.Query(ctx, "EXEC sys.sp_describe_first_result_set @tsql = "+Literal(tsql)+", @params = NULL, @browse_information_mode = 0")
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) == 0 {
+		return nil, ErrNoResult
+	}
+	// The procedure's columns, by position: 2 name, 3 is_nullable,
+	// 5 system_type_name, 6 max_length, 7 precision, 8 scale,
+	// 9 collation_name, 13 user_type_name.
+	columns := make([]source.Column, len(rows))
+	for i, row := range rows {
+		if len(row) < 14 {
+			return nil, fmt.Errorf("sp_describe_first_result_set returned %d columns, fewer than the 14 read", len(row))
 		}
-		columns[i] = c
+		if Null(row[2]) || String(row[2]) == "" {
+			return nil, fmt.Errorf("column %d has no name: give it one with AS", i+1)
+		}
+		// A system type is named with its length or precision, as
+		// varchar(12) and decimal(18,4); a CLR type has only its own name.
+		typ, _, _ := strings.Cut(String(row[5]), "(")
+		if typ == "" {
+			typ = String(row[13])
+		}
+		columns[i] = column(String(row[2]), typ, int(Int(row[6])), int(Int(row[7])), int(Int(row[8])), Bool(row[3]), String(row[9]))
 	}
 	return columns, nil
 }
