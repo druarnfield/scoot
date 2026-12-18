@@ -54,6 +54,9 @@ type Server struct {
 	// leaving are the statements and transactions a cancelled caller went
 	// on without: each channel is closed when its connection is free.
 	leaving []<-chan struct{}
+	// codePages maps a collation, lower-cased, to the code points the
+	// server said its code page holds.
+	codePages map[string][]int
 }
 
 // left records a statement its cancelled caller went on without, if there

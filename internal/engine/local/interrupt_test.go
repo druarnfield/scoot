@@ -542,6 +542,17 @@ func TestACancelledFullRefreshOrApplyLeavesTheTargetAsItWas(t *testing.T) {
 			}
 		}), true)
 	})
+	t.Run("a run cancelled as its check begins", func(t *testing.T) {
+		run := runCancelling(t, env(f.Env()), engine.RunRequest{ProjectDir: dir}, func(ev engine.Event, cancel func()) {
+			if is(ev, engine.EventStageFinished, "dst") && *ev.Stage == engine.StageExtract {
+				cancel()
+			}
+		})
+		check(t, run, true)
+		if p := run.result.Pipelines[0]; p.ExtractMS == nil || p.CheckMS != nil || p.LoadMS != nil {
+			t.Errorf("the interrupted pipeline: %+v; want it stopped at the check", p)
+		}
+	})
 	t.Run("an append during its apply", func(t *testing.T) {
 		check(t, runCancelling(t, env(f.Env()), engine.RunRequest{ProjectDir: dir}, func(ev engine.Event, cancel func()) {
 			if during(ev, engine.StageApply, "dst") {

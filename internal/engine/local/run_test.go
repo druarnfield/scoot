@@ -369,13 +369,14 @@ func TestAFailedSliceFailsThePipelineRunAndLeavesNothingBehind(t *testing.T) {
 	t.Parallel()
 	f := testdb.New(t)
 	// A view whose metadata has gone stale: it still says name is
-	// nvarchar(5), which is what the target definition is derived from, but
-	// the table under it now holds longer values. The load table refuses
-	// them.
-	f.Exec("CREATE TABLE " + f.Table("base") + " (id int NOT NULL, name nvarchar(5) NULL)")
+	// varchar(5), which is what the target definition is derived from, but
+	// the table under it now holds a value of five characters and ten bytes.
+	// The check before writing counts a carried varchar in characters, so
+	// the load table is what refuses it.
+	f.Exec("CREATE TABLE " + f.Table("base") + " (id int NOT NULL, name varchar(5) COLLATE Japanese_CI_AS NULL)")
 	f.Exec("CREATE VIEW " + f.Table("src") + " AS SELECT id, name FROM " + f.Table("base"))
-	f.Exec("ALTER TABLE " + f.Table("base") + " ALTER COLUMN name nvarchar(50) NULL")
-	f.Exec("INSERT INTO " + f.Table("base") + " VALUES (1, N'a'), (2, N'b'), (3, N'far too long for five')")
+	f.Exec("ALTER TABLE " + f.Table("base") + " ALTER COLUMN name varchar(50) COLLATE Japanese_CI_AS NULL")
+	f.Exec("INSERT INTO " + f.Table("base") + " VALUES (1, N'a'), (2, N'b'), (3, N'日本語日本')")
 	dir := projectOf(t, f, map[string]string{"dst": fullPipeline(f, "src", "dst")})
 
 	result, sink, err := runIn(t, f, dir)
@@ -716,11 +717,11 @@ func TestATargetAnotherRunHoldsFailsThePipelineRunAtOnce(t *testing.T) {
 		t.Fatalf("holding the lock: granted %v, %v", granted, err)
 	}
 
-	started := time.Now()
-	result, _, err := runIn(t, f, dir)
+	on, took := clocked("dst")
+	result, _, err := runWith(t, env(f.Env()), engine.RunRequest{ProjectDir: dir}, on)
 	p := failedPipeline(t, result, err, engine.FailTargetLockHeld)
-	if took := time.Since(started); took > 30*time.Second {
-		t.Errorf("the run waited %s for the lock", took)
+	if took() > 30*time.Second {
+		t.Errorf("the pipeline run waited %s for the lock", took())
 	}
 	if p.ExtractMS != nil || exists(t, f, "dst") || exists(t, f, "scoot_load_dst") {
 		t.Errorf("a pipeline that could not take its lock went on: %+v", p)
