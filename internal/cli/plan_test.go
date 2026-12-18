@@ -1,0 +1,212 @@
+package cli_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"flag"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/druarnfield/scoot/internal/cli"
+	"github.com/druarnfield/scoot/internal/engine"
+)
+
+var update = flag.Bool("update", false, "rewrite the golden files")
+
+// planEngine answers Plan with a canned result and records the request.
+type planEngine struct {
+	fakeEngine
+	result  engine.PlanResult
+	err     error
+	request *engine.PlanRequest
+}
+
+func (f planEngine) Plan(_ context.Context, req engine.PlanRequest) (engine.PlanResult, error) {
+	if f.request != nil {
+		*f.request = req
+	}
+	return f.result, f.err
+}
+
+func planCommand(eng planEngine, vars map[string]string, args ...string) result {
+	var stdout, stderr bytes.Buffer
+	app := cli.App{
+		Stdout: &stdout, Stderr: &stderr,
+		Versions: fixedVersions,
+		LookupEnv: func(name string) (string, bool) {
+			v, ok := vars[name]
+			return v, ok
+		},
+		Engine: func(engine.Options) engine.Engine { return eng },
+	}
+	code := app.Run(context.Background(), append([]string{"plan"}, args...))
+	return result{code, stdout.String(), stderr.String()}
+}
+
+// planned is a plan result the planning module produced from its fake
+// catalog: the JSON document is the contract, so the text is rendered from
+// exactly what a caller would be given.
+func planned(t *testing.T, name string) engine.PlanResult {
+	t.Helper()
+	doc, err := os.ReadFile(filepath.Join("..", "plan", "testdata", name+".json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result engine.PlanResult
+	dec := json.NewDecoder(bytes.NewReader(doc))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&result); err != nil {
+		t.Fatal(err)
+	}
+	return result
+}
+
+func goldenText(t *testing.T, name, got string) {
+	t.Helper()
+	path := filepath.Join("testdata", name)
+	if *update {
+		if err := os.WriteFile(path, []byte(got), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("%v (run the test with -update to write it)", err)
+	}
+	if got != string(want) {
+		t.Errorf("%s differs:\n--- got\n%s\n--- want\n%s", name, got, want)
+	}
+}
+
+func TestPlanTextOfFirstRunsAndBlocks(t *testing.T) {
+	r := planCommand(planEngine{result: planned(t, "first_runs_and_blocks")}, nil)
+	if r.code != 1 || r.stderr != "" {
+		t.Errorf("exit %d, stderr %q; want exit 1 for a blocked pipeline and no stderr", r.code, r.stderr)
+	}
+	goldenText(t, "plan_first_runs_and_blocks.txt", r.stdout)
+}
+
+func TestPlanTextSaysTheFirstRunCreatesAMissingStateSchema(t *testing.T) {
+	r := planCommand(planEngine{result: planned(t, "no_state_schema")}, nil)
+	goldenText(t, "plan_no_state_schema.txt", r.stdout)
+	if !strings.Contains(r.stdout, "_scoot does not exist") || !strings.Contains(r.stdout, "first run creates it") {
+		t.Errorf("the header does not say the state schema is missing and the first run creates it:\n%s", r.stdout)
+	}
+}
+
+// firstRun is a plan with nothing blocked.
+func firstRun() engine.PlanResult {
+	action := engine.ActionCreateTable
+	return engine.PlanResult{
+		Project: "finance_dw", Environment: "dev", StateSchemaExists: true,
+		Summary: engine.PlanSummary{Selected: 1, WouldRun: 1},
+		Pipelines: []engine.PipelinePlan{{
+			Pipeline: "orders", Source: "erp", Target: "dw.stg.orders", Strategy: "full", GroupBy: []string{},
+			Outcome: engine.PlanWouldRun, Action: &action, FirstRun: true,
+			Definition:        []engine.DefinitionColumn{{Column: "id", Type: "int", Nullable: true}},
+			DefinitionChanges: []engine.DefinitionChange{}, Warnings: []engine.Warning{},
+		}},
+	}
+}
+
+func TestPlanExitsZeroWhenNothingIsBlocked(t *testing.T) {
+	r := planCommand(planEngine{result: firstRun()}, nil)
+	if r.code != 0 || r.stderr != "" {
+		t.Errorf("exit %d, stderr %q; want exit 0 and no stderr", r.code, r.stderr)
+	}
+	for _, text := range []string{"finance_dw", "dev", "1 pipeline selected", "no source rows were read", "CREATE TABLE", "new", "1 would run"} {
+		if !strings.Contains(r.stdout, text) {
+			t.Errorf("stdout does not say %q:\n%s", text, r.stdout)
+		}
+	}
+	if strings.Contains(r.stdout, "_scoot does not exist") {
+		t.Errorf("the header says the state schema is missing when it exists:\n%s", r.stdout)
+	}
+}
+
+func TestPlanFormatJSONIsTheResultMarshalled(t *testing.T) {
+	for _, name := range []string{"first_runs_and_blocks", "no_state_schema"} {
+		want := planned(t, name)
+		r := planCommand(planEngine{result: want}, nil, "--format", "json")
+		if wantCode := 1; r.code != wantCode || r.stderr != "" {
+			t.Errorf("%s: exit %d, stderr %q; want exit %d and no stderr", name, r.code, r.stderr, wantCode)
+		}
+		if strings.Count(r.stdout, "\n") != 1 {
+			t.Errorf("%s: stdout is not one line holding one document:\n%s", name, r.stdout)
+		}
+		// The document on stdout says what the golden document says.
+		var got, golden any
+		if err := json.Unmarshal([]byte(r.stdout), &got); err != nil {
+			t.Fatalf("%s: stdout is not JSON: %v", name, err)
+		}
+		doc, _ := os.ReadFile(filepath.Join("..", "plan", "testdata", name+".json"))
+		if err := json.Unmarshal(doc, &golden); err != nil {
+			t.Fatal(err)
+		}
+		gotText, _ := json.Marshal(got)
+		goldenText, _ := json.Marshal(golden)
+		if string(gotText) != string(goldenText) {
+			t.Errorf("%s: the document differs from the golden one:\n%s", name, r.stdout)
+		}
+	}
+}
+
+func TestPlanWithAnEngineErrorExitsTwoWithNothingOnStdout(t *testing.T) {
+	for _, format := range []string{"text", "json"} {
+		eng := planEngine{err: &engine.Error{Code: engine.CodeStateSchemaNewer, Message: "the state schema is at version 9", Problems: []engine.Problem{}}}
+		r := planCommand(eng, nil, "--format", format)
+		if r.code != 2 || r.stdout != "" {
+			t.Errorf("--format %s: exit %d, stdout %q; want exit 2 and nothing on stdout", format, r.code, r.stdout)
+		}
+		if !strings.Contains(r.stderr, "ERROR") || !strings.Contains(r.stderr, "state_schema_newer") {
+			t.Errorf("--format %s: stderr = %q", format, r.stderr)
+		}
+	}
+}
+
+func TestPlanPrintsAnInvalidProjectsProblemsOnStderrAndExitsTwo(t *testing.T) {
+	eng := planEngine{err: &engine.Error{Code: engine.CodeInvalidProject, Message: "the project is not valid: 1 problem",
+		Problems: []engine.Problem{{Path: "pipelines/orders.yaml", Line: 3, Column: 1, Message: "unknown key"}}}}
+	r := planCommand(eng, nil)
+	if r.code != 2 || r.stdout != "" {
+		t.Errorf("exit %d, stdout %q; want exit 2 and nothing on stdout", r.code, r.stdout)
+	}
+	if !strings.HasPrefix(r.stderr, "pipelines/orders.yaml:3: unknown key\n") {
+		t.Errorf("stderr = %q", r.stderr)
+	}
+}
+
+func TestPlanChoosesTheProjectDirectoryAndTheEnvironmentAsRunDoes(t *testing.T) {
+	var req engine.PlanRequest
+	eng := planEngine{result: firstRun(), request: &req}
+	planCommand(eng, map[string]string{"SCOOT_ENVIRONMENT": "from_the_variable"}, "--project-dir", "/somewhere")
+	if req.ProjectDir != "/somewhere" || req.Environment != "from_the_variable" {
+		t.Errorf("request = %+v", req)
+	}
+	planCommand(eng, map[string]string{"SCOOT_ENVIRONMENT": "from_the_variable"}, "-e", "from_the_flag")
+	if req.ProjectDir != "." || req.Environment != "from_the_flag" {
+		t.Errorf("request = %+v", req)
+	}
+	if req.Select == nil || req.Exclude == nil {
+		t.Errorf("the selectors are nil, not empty lists: %+v", req)
+	}
+}
+
+func TestPlanUsageErrorsExitTwo(t *testing.T) {
+	for _, args := range [][]string{{"--format", "yaml"}, {"--nope", "x"}, {"extra"}, {"--format"}} {
+		r := planCommand(planEngine{result: firstRun()}, nil, args...)
+		if r.code != 2 || r.stdout != "" || !strings.Contains(r.stderr, "ERROR") {
+			t.Errorf("plan %v: exit %d, stdout %q, stderr %q", args, r.code, r.stdout, r.stderr)
+		}
+	}
+}
+
+func TestHelpListsPlan(t *testing.T) {
+	r := runWith(fakeEngine{}, "--help")
+	if !strings.Contains(r.stdout, "scoot plan") {
+		t.Errorf("the usage does not list plan:\n%s", r.stdout)
+	}
+}

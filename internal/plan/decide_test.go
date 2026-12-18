@@ -1,11 +1,14 @@
 package plan_test
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/druarnfield/scoot/internal/definition"
 	"github.com/druarnfield/scoot/internal/engine"
 	"github.com/druarnfield/scoot/internal/plan"
+	"github.com/druarnfield/scoot/internal/source"
 )
 
 func TestDecide(t *testing.T) {
@@ -64,5 +67,64 @@ func TestDecide(t *testing.T) {
 				t.Errorf("got %+v, want action %s, first run %v, creates schema %v", got, c.action, c.firstRun, c.createsSchema)
 			}
 		})
+	}
+}
+
+// A source that cannot give its columns blocks the pipeline before anything
+// about the target counts, and no definition is derived.
+func TestDecideBlocksOnTheSource(t *testing.T) {
+	target := plan.Target{Name: "dw.stg.orders", DatabaseExists: true, SchemaExists: true}
+	cases := []struct {
+		name   string
+		source plan.Source
+		block  engine.PipelineErrorCode
+		says   []string
+	}{
+		{name: "a source that could not be connected to",
+			source: plan.Source{Name: "erp", Object: "dbo.orders", Unreachable: "Connection timed out to erp-db:1433"},
+			block:  engine.BlockSourceUnreachable, says: []string{"erp", "Connection timed out to erp-db:1433"}},
+		{name: "a source whose metadata could not be read carries the source's error text",
+			source: plan.Source{Name: "erp", Object: "dbo.orders", MetadataError: "[229] The SELECT permission was denied"},
+			block:  engine.BlockSourceMetadataFailed, says: []string{"erp", "dbo.orders", "[229] The SELECT permission was denied"}},
+		{name: "a type scoot cannot carry",
+			source: plan.Source{Name: "erp", Object: "dbo.orders", Columns: []source.Column{
+				{Name: "id", Type: "int"}, {Name: "moment", Type: "datetimeoffset", Scale: 3}}},
+			block: engine.BlockRefusedType, says: []string{"moment", "datetimeoffset"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := plan.Decide(plan.Input{Strategy: "full", CreateSchemas: true, Source: c.source, Target: target})
+			if got.Block == nil || got.Block.Code != c.block || got.Action != "" || got.FirstRun {
+				t.Fatalf("got %+v (block %+v), want the block %s, no action and no first run", got, got.Block, c.block)
+			}
+			for _, text := range c.says {
+				if !strings.Contains(got.Block.Message, text) {
+					t.Errorf("the message does not say %q: %s", text, got.Block.Message)
+				}
+			}
+			if got.Definition != nil {
+				t.Errorf("a definition was derived: %+v", got.Definition)
+			}
+		})
+	}
+}
+
+func TestDecideDerivesTheDefinitionInTheExtractsOrder(t *testing.T) {
+	got := plan.Decide(plan.Input{
+		Strategy: "append", CreateSchemas: true,
+		Source: plan.Source{Name: "erp", Object: "dbo.orders", Columns: []source.Column{
+			{Name: "Order Id", Type: "bigint"},
+			{Name: "amount", Type: "decimal", Precision: 18, Scale: 4},
+			{Name: "note", Type: "nvarchar", Length: -1},
+		}},
+		Target: plan.Target{Name: "dw.stg.orders", DatabaseExists: true, SchemaExists: true},
+	})
+	want := &definition.Definition{Columns: []definition.Column{
+		{Name: "Order Id", Type: "bigint", Nullable: true},
+		{Name: "amount", Type: "decimal(18,4)", Nullable: true},
+		{Name: "note", Type: "nvarchar(max)", Nullable: true},
+	}}
+	if got.Block != nil || !reflect.DeepEqual(got.Definition, want) {
+		t.Errorf("got block %+v, definition %+v; want %+v", got.Block, got.Definition, want)
 	}
 }

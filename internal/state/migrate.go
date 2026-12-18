@@ -82,6 +82,50 @@ const migrateLock = "scoot:migrate"
 // migrateWait is how long a run waits for another run's migration.
 const migrateWait = time.Minute
 
+// ReadVersion reads the state schema's version, and whether the schema
+// exists: it is missing when there is no _scoot.schema_version table, so an
+// empty _scoot schema made ahead of time counts as missing. A missing schema
+// is at version zero. It writes nothing.
+func ReadVersion(ctx context.Context, r mssql.Runner) (version int64, exists bool, err error) {
+	rows, err := r.Query(ctx, "SELECT OBJECT_ID(N'_scoot.schema_version') AS id")
+	if err != nil {
+		return 0, false, err
+	}
+	if len(rows) != 1 || mssql.Null(rows[0][0]) {
+		return 0, false, nil
+	}
+	rows, err = r.Query(ctx, "SELECT MAX(version) AS version FROM _scoot.schema_version")
+	if err != nil {
+		return 0, false, err
+	}
+	if len(rows) == 1 {
+		version = mssql.Int(rows[0][0])
+	}
+	return version, true, nil
+}
+
+// Newer is the engine error for a state schema newer than the engine: every
+// command refuses, naming both versions.
+func Newer(version int64) *engine.Error {
+	return &engine.Error{
+		Code: engine.CodeStateSchemaNewer,
+		Message: fmt.Sprintf("the state schema is at version %d and this engine (%s) knows version %d: run a newer engine",
+			version, engine.Version(), Version),
+		Problems: []engine.Problem{},
+	}
+}
+
+// Older is the engine error for a state schema older than the engine, from
+// a command that never writes: the next run migrates it.
+func Older(version int64) *engine.Error {
+	return &engine.Error{
+		Code: engine.CodeStateSchemaOlder,
+		Message: fmt.Sprintf("the state schema is at version %d and this engine (%s) needs version %d: the next run will migrate it",
+			version, engine.Version(), Version),
+		Problems: []engine.Problem{},
+	}
+}
+
 // Migrate creates the state schema when it is missing and applies the
 // missing migrations in order, under an application lock, in the transaction
 // it is handed. The caller commits. A schema newer than the engine is the
@@ -96,28 +140,12 @@ func Migrate(ctx context.Context, tx *mssql.Tx) error {
 	if !granted {
 		return &mssql.Error{Text: fmt.Sprintf("another run held the state schema's migration lock for over %s", migrateWait)}
 	}
-	var version int64
-	rows, err := tx.Query(ctx, "SELECT OBJECT_ID(N'_scoot.schema_version') AS id")
+	version, _, err := ReadVersion(ctx, tx)
 	if err != nil {
 		return err
 	}
-	exists := len(rows) == 1 && !mssql.Null(rows[0][0])
-	if exists {
-		rows, err := tx.Query(ctx, "SELECT MAX(version) AS version FROM _scoot.schema_version")
-		if err != nil {
-			return err
-		}
-		if len(rows) == 1 {
-			version = mssql.Int(rows[0][0])
-		}
-	}
 	if version > Version {
-		return &engine.Error{
-			Code: engine.CodeStateSchemaNewer,
-			Message: fmt.Sprintf("the state schema is at version %d and this engine (%s) knows version %d: run a newer engine",
-				version, engine.Version(), Version),
-			Problems: []engine.Problem{},
-		}
+		return Newer(version)
 	}
 	if version == Version {
 		return nil

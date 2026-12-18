@@ -21,6 +21,12 @@ func TestMain(m *testing.M) { os.Exit(testdb.Main(m)) }
 // name, so no value is on a command line.
 func scootRun(t *testing.T, img, dir string, vars map[string]string, args ...string) result {
 	t.Helper()
+	return scootCommand(t, img, dir, vars, "run", args...)
+}
+
+// scootCommand runs one of the image's commands as scootRun runs `run`.
+func scootCommand(t *testing.T, img, dir string, vars map[string]string, command string, args ...string) result {
+	t.Helper()
 	run := []string{"run", "--rm", "--network", "host", "--volume", dir + ":/project:ro"}
 	// Only the given variables reach the container, whatever the test
 	// process itself was started with.
@@ -39,7 +45,7 @@ func scootRun(t *testing.T, img, dir string, vars map[string]string, args ...str
 		env = append(env, name+"="+value)
 	}
 	var stdout, stderr bytes.Buffer
-	cmd := exec.Command("docker", append(append(run, img, "run"), args...)...)
+	cmd := exec.Command("docker", append(append(run, img, command), args...)...)
 	cmd.Env, cmd.Stdout, cmd.Stderr = env, &stdout, &stderr
 	err := cmd.Run()
 	var exit *exec.ExitError

@@ -10,6 +10,10 @@ import "context"
 type Engine interface {
 	// Validate checks a project's files without connecting to anything.
 	Validate(context.Context, ValidateRequest) (ValidateResult, error)
+	// Plan says what a run would do to each selected pipeline's target,
+	// from metadata only: it reads no source row and writes nothing. A
+	// blocked pipeline is in the result, not the error.
+	Plan(context.Context, PlanRequest) (PlanResult, error)
 	// Run runs the selected pipelines against one environment. A pipeline
 	// run that failed is in the result, not the error. Cancelling the
 	// context is the only way to stop a run.

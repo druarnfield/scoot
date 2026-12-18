@@ -1,0 +1,233 @@
+{
+  "project": "finance_dw",
+  "environment": "prod",
+  "full_refresh": false,
+  "run_key": null,
+  "state_schema_exists": true,
+  "summary": {
+    "selected": 8,
+    "would_run": 2,
+    "blocked": 6,
+    "skipped": 0,
+    "warnings": 0
+  },
+  "pipelines": [
+    {
+      "pipeline": "arc_notes",
+      "source": "erp",
+      "target": "archive.dbo.notes",
+      "strategy": "append",
+      "group_by": [],
+      "clustered_index": null,
+      "outcome": "blocked",
+      "action": null,
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": null,
+      "definition": null,
+      "definition_changes": [],
+      "warnings": [],
+      "block": {
+        "code": "missing_database",
+        "message": "the database of archive.dbo.notes does not exist, and scoot never creates one: create it, or correct the target"
+      },
+      "skip": null
+    },
+    {
+      "pipeline": "dim_account",
+      "source": "erp",
+      "target": "dw.dim.account",
+      "strategy": "full",
+      "group_by": [],
+      "clustered_index": null,
+      "outcome": "would_run",
+      "action": "create_table",
+      "first_run": true,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": null,
+      "definition": [
+        {
+          "column": "account_id",
+          "type": "int",
+          "nullable": true
+        },
+        {
+          "column": "Account Name",
+          "type": "nvarchar(80)",
+          "nullable": true
+        },
+        {
+          "column": "opened_at",
+          "type": "datetime2(3)",
+          "nullable": true
+        },
+        {
+          "column": "active",
+          "type": "bit",
+          "nullable": true
+        }
+      ],
+      "definition_changes": [],
+      "warnings": [],
+      "block": null,
+      "skip": null
+    },
+    {
+      "pipeline": "fact_activity",
+      "source": "erp",
+      "target": "dw.fact.activity",
+      "strategy": "group_replace",
+      "group_by": [
+        "Year"
+      ],
+      "clustered_index": [
+        "Year",
+        "Account Id"
+      ],
+      "outcome": "would_run",
+      "action": "create_table",
+      "first_run": true,
+      "grants_lost": false,
+      "creates_schema": true,
+      "target_rows": null,
+      "definition": [
+        {
+          "column": "Year",
+          "type": "smallint",
+          "nullable": true
+        },
+        {
+          "column": "Account Id",
+          "type": "int",
+          "nullable": true
+        },
+        {
+          "column": "amount",
+          "type": "decimal(18,4)",
+          "nullable": true
+        },
+        {
+          "column": "note",
+          "type": "nvarchar(max)",
+          "nullable": true
+        }
+      ],
+      "definition_changes": [],
+      "warnings": [],
+      "block": null,
+      "skip": null
+    },
+    {
+      "pipeline": "legacy_customers",
+      "source": "erp",
+      "target": "dw.dbo.customers",
+      "strategy": "full",
+      "group_by": [],
+      "clustered_index": null,
+      "outcome": "blocked",
+      "action": null,
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": null,
+      "definition": null,
+      "definition_changes": [],
+      "warnings": [],
+      "block": {
+        "code": "target_not_managed",
+        "message": "dw.dbo.customers exists and scoot has no record of creating it; scoot writes only to targets it created: drop or rename the table, or give the pipeline another target"
+      },
+      "skip": null
+    },
+    {
+      "pipeline": "ref_geo",
+      "source": "erp",
+      "target": "dw.ref.geo",
+      "strategy": "full",
+      "group_by": [],
+      "clustered_index": null,
+      "outcome": "blocked",
+      "action": null,
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": null,
+      "definition": null,
+      "definition_changes": [],
+      "warnings": [],
+      "block": {
+        "code": "refused_type",
+        "message": "ref.geo has a type scoot cannot carry to a target: column seen_at is datetimeoffset; cast or drop the column in a query"
+      },
+      "skip": null
+    },
+    {
+      "pipeline": "stg_orders",
+      "source": "crm",
+      "target": "dw.stg.orders",
+      "strategy": "full",
+      "group_by": [],
+      "clustered_index": null,
+      "outcome": "blocked",
+      "action": null,
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": null,
+      "definition": null,
+      "definition_changes": [],
+      "warnings": [],
+      "block": {
+        "code": "source_unreachable",
+        "message": "the source crm could not be connected to: MSSQL connection validation failed: Connection timed out to crm-db:1433; check its connection values and that it is up"
+      },
+      "skip": null
+    },
+    {
+      "pipeline": "stg_people",
+      "source": "crm",
+      "target": "dw.stg.people",
+      "strategy": "append",
+      "group_by": [],
+      "clustered_index": null,
+      "outcome": "blocked",
+      "action": null,
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": null,
+      "definition": null,
+      "definition_changes": [],
+      "warnings": [],
+      "block": {
+        "code": "source_unreachable",
+        "message": "the source crm could not be connected to: MSSQL connection validation failed: Connection timed out to crm-db:1433; check its connection values and that it is up"
+      },
+      "skip": null
+    },
+    {
+      "pipeline": "stg_prices",
+      "source": "erp",
+      "target": "dw.stg.prices",
+      "strategy": "full",
+      "group_by": [],
+      "clustered_index": null,
+      "outcome": "blocked",
+      "action": null,
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": null,
+      "definition": null,
+      "definition_changes": [],
+      "warnings": [],
+      "block": {
+        "code": "source_metadata_failed",
+        "message": "the columns of dbo.prices could not be read from the source erp: [dbo.prices] does not exist on the source, or the login cannot see it"
+      },
+      "skip": null
+    }
+  ]
+}

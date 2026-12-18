@@ -1,0 +1,22 @@
+scoot plan   project finance_dw   environment dev   3 pipelines selected   --full-refresh   run key "nightly 2026-12-18"
+Metadata only: no source rows were read.
+The state schema _scoot does not exist: the first run creates it, and until then no target is a managed target.
+
+  PIPELINE          STRATEGY  TARGET            ACTION        DEFINITION  NOTES
+! dim_account       full      dw.dim.account    CREATE TABLE  new
+x fact_activity     append    dw.fact.activity  BLOCKED       -           missing schema
+x legacy_customers  full      dw.dbo.customers  BLOCKED       -           target not managed
+
+Details (only pipelines marked ! or x)
+
+! dim_account   first run: creates the table dw.dim.account
+    + account_id    int
+    + Account Name  nvarchar(80)
+    + opened_at     datetime2(3)
+    + active        bit
+
+x fact_activity   missing_schema: the schema of dw.fact.activity does not exist and the environment's create_schemas is false: create the schema, or set create_schemas to true
+
+x legacy_customers   target_not_managed: dw.dbo.customers exists and scoot has no record of creating it; scoot writes only to targets it created: drop or rename the table, or give the pipeline another target
+
+Plan: 1 would run, 2 blocked, 0 skipped, 0 warnings.
