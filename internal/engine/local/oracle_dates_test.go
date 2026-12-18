@@ -74,7 +74,7 @@ func datesTable(t *testing.T, o *testdb.OracleFixture, name string, dates []stri
 }
 
 // shown is what a target shows of each date column, by ID.
-func shown(f *testdb.Fixture, target string, columns map[string]string) map[string][]string {
+func landedAs(f *testdb.Fixture, target string, columns map[string]string) map[string][]string {
 	out := map[string][]string{}
 	for column, form := range columns {
 		for _, row := range f.Query(fmt.Sprintf("SELECT "+form+" FROM %s ORDER BY ID", "["+column+"]", f.Table(target))) {
@@ -118,7 +118,7 @@ func TestAnOracleDateLandsAsTheDateOraclePrintsUnderTableQueryAndQueryFile(t *te
 	everySucceeded(t, result, err)
 
 	for _, target := range []string{"from_table", "from_query", "from_file", "declared"} {
-		got := shown(f, target, map[string]string{"D": msSeconds, "TS": msSeconds, "TL": msOffsetSeconds})
+		got := landedAs(f, target, map[string]string{"D": msSeconds, "TS": msSeconds, "TL": msOffsetSeconds})
 		for column, values := range got {
 			if len(values) != len(earlyDates) {
 				t.Errorf("%s.%s holds %d rows, want %d", target, column, len(values), len(earlyDates))
