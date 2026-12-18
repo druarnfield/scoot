@@ -30,7 +30,9 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - name: Format and vet
+      # The lint is golangci-lint at the version and hash the Makefile pins:
+      # `make check` downloads that release, here as on any other machine.
+      - name: Format, vet and lint
         run: make check
       # The unit tests and the integration tests, against the containers of
       # compose.yaml: SQL Server 2019 and 2017 and Oracle XE. A database that

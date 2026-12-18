@@ -107,7 +107,7 @@ func (d *Database) Close() {
 func (d *Database) forget() {
 	ctx, cancel := context.WithTimeout(context.Background(), cleanupTimeout)
 	defer cancel()
-	d.db.ExecContext(ctx, "DROP SECRET IF EXISTS "+d.name)
+	_, _ = d.db.ExecContext(ctx, "DROP SECRET IF EXISTS "+d.name)
 }
 
 // cleanupTimeout bounds the statements that tidy up, which run whatever

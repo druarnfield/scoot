@@ -87,7 +87,9 @@ func (tx *Tx) keepAlive() {
 			if !tx.done && tx.failed == nil {
 				ctx, cancel := context.WithTimeout(context.Background(), keepAliveEvery)
 				_, err, left := queryOn(ctx, tx.s.db, tx.conn, tx.s.name, "SELECT 1 AS alive")
-				tx.ran(err, left)
+				// ran records a failure in the transaction; the next
+				// statement reports it.
+				_ = tx.ran(err, left)
 				cancel()
 			}
 			tx.mu.Unlock()
@@ -286,7 +288,7 @@ func (tx *Tx) finish() {
 	}
 	release := tx.s.db.Hold()
 	gone := make(chan struct{})
-	tx.s.left(nil, gone)
+	_ = tx.s.left(nil, gone)
 	go func() {
 		defer release()
 		defer close(gone)

@@ -90,8 +90,8 @@ func TestImagePlan(t *testing.T) {
 			t.Errorf("plan of an unchanged definition: exit %d\n%s", r.code, r.stdout)
 		}
 		f.Exec("INSERT INTO " + f.Table("src") + " VALUES (3, N'three')")
-		if r := scootRun(t, img, dir, f.Env()); r.code != 0 || !strings.Contains(r.stderr, "replaced the 2 rows") {
-			t.Fatalf("the second run: exit %d\n%s", r.code, r.stderr)
+		if second := scootRun(t, img, dir, f.Env()); second.code != 0 || !strings.Contains(second.stderr, "replaced the 2 rows") {
+			t.Fatalf("the second run: exit %d\n%s", second.code, second.stderr)
 		}
 		if id() != created {
 			t.Error("an unchanged definition replaced the table")

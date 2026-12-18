@@ -53,12 +53,12 @@ func signalDuringLoad(t *testing.T, img, dir string, f *testdb.Fixture, signal s
 	deadline := time.Now().Add(3 * time.Minute)
 	for mssql.Null(f.Query("SELECT OBJECT_ID(N'" + f.Table("scoot_load_big_dst") + "')")[0][0]) {
 		select {
-		case <-exited:
-			t.Fatalf("the run ended before its load began:\n%s", stderr)
+		case err := <-exited:
+			t.Fatalf("the run ended before its load began: %v\n%s", err, stderr)
 		default:
 		}
 		if time.Now().After(deadline) {
-			exec.Command("docker", "kill", name).Run()
+			_ = exec.Command("docker", "kill", name).Run()
 			t.Fatalf("the load never began:\n%s", stderr)
 		}
 		time.Sleep(50 * time.Millisecond)
@@ -71,7 +71,7 @@ func signalDuringLoad(t *testing.T, img, dir string, f *testdb.Fixture, signal s
 	select {
 	case err = <-exited:
 	case <-time.After(time.Minute):
-		exec.Command("docker", "kill", name).Run()
+		_ = exec.Command("docker", "kill", name).Run()
 		t.Fatalf("the container did not end within a minute of %s:\n%s", signal, stderr)
 	}
 	took := time.Since(sent)

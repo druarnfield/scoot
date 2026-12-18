@@ -242,7 +242,7 @@ func TestStatusOfOneRunShowsItsPipelinesUnderItsHeader(t *testing.T) {
 
 	// An id no run of this project and environment has is unknown_run.
 	_, err = statusOf(t, f, engine.StatusRequest{ProjectDir: dir, RunID: someRunID(t)})
-	engineError(t, err, engine.CodeUnknownRun)
+	_ = engineError(t, err, engine.CodeUnknownRun)
 	// So is the run's id asked of another environment on the same database.
 	projectFile := f.ProjectFile()
 	settings := projectFile[strings.Index(projectFile, "  test:\n")+len("  test:\n"):]
@@ -252,7 +252,7 @@ func TestStatusOfOneRunShowsItsPipelinesUnderItsHeader(t *testing.T) {
 		"pipelines/a.yaml":   fullPipeline(f, "src", "a"),
 	})
 	_, err = statusOf(t, f, engine.StatusRequest{ProjectDir: other, Environment: "other", RunID: run.RunID})
-	engineError(t, err, engine.CodeUnknownRun)
+	_ = engineError(t, err, engine.CodeUnknownRun)
 }
 
 func TestStatusListsEveryPipelineAsNeverRunWithNoStateSchema(t *testing.T) {
@@ -350,7 +350,7 @@ func TestStatusNeedsNoSourceVariablesAndLoadsNoSourceExtension(t *testing.T) {
 	}
 	// Plan reads the sources, so it does need what status does not.
 	_, err = eng.Plan(context.Background(), engine.PlanRequest{ProjectDir: dir})
-	engineError(t, err, engine.CodeMissingEnvVar)
+	_ = engineError(t, err, engine.CodeMissingEnvVar)
 }
 
 // Cancelling plan, status or doctor returns the context's error, whatever

@@ -11,6 +11,12 @@ There are three kinds of test (the step 1 spec, Testing Decisions), and one comm
 
 Pull request CI runs `make check`, `make test-integration` and `make test-image`.
 
+## Format, vet and lint
+
+`make check` runs `gofmt`, `go vet` and the lint, each over the code as released and as built with the stage points. The lint is golangci-lint at the version the Makefile pins: `make check` downloads that release once into `.cache/bin`, checks it against the hash beside the version, and runs it with `.golangci.yml`. CI does the same, so every machine lints with the same linter and the same checks.
+
+`.golangci.yml` says why each exclusion is there. Fix a finding before you exclude it. The complexity limit sits one above the worst function that is not excluded by name, so a function that grows past it fails the check.
+
 ## The test databases
 
 `compose.yaml` is the one compose file, used locally and in CI. `make databases` starts it and waits until each service answers; `make databases-down` stops them and deletes their data.

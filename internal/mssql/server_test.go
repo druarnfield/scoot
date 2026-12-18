@@ -159,5 +159,5 @@ func TestAnUnreachableInstanceIsAnError(t *testing.T) {
 	if err == nil {
 		t.Fatal("connecting to a closed port succeeded")
 	}
-	sqlError(t, err)
+	_ = sqlError(t, err)
 }

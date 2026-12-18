@@ -30,17 +30,49 @@ COMPOSE = SCOOT_TEST_DB_PASSWORD='$(SCOOT_TEST_DB_PASSWORD)' SCOOT_TEST_MSSQL_PO
   SCOOT_TEST_MSSQL2017_PORT=$(SCOOT_TEST_MSSQL2017_PORT) SCOOT_TEST_ORACLE_PORT=$(SCOOT_TEST_ORACLE_PORT) \
   docker compose -f compose.yaml
 
-.PHONY: check schemas extensions test databases databases-down test-integration test-crash image test-image
+# The lint `make check` runs: golangci-lint at exactly this version, with the
+# checks of .golangci.yml. `make check` downloads the release once, verifies it
+# against the hash here and keeps it under .cache/bin; CI does the same, so
+# every machine lints with the same linter. To move to another version, change
+# the version and the hash of each platform's archive (the release's
+# checksums.txt) together.
+GOLANGCI_LINT_VERSION = 2.16.0
+GOLANGCI_LINT_SHA256_linux_amd64  = 9bb2f6f4a1d527a30f4dbf185efcb6435e86578f3bef62eb0a476467ca15e758
+GOLANGCI_LINT_SHA256_linux_arm64  = 528fd13315d32c624407cbd1f8e0193cbb469c3911ff5c998fbc5a40091e1066
+GOLANGCI_LINT_SHA256_darwin_amd64 = 7710ab59de86192b35ec8426689c2f872a76ee4bd9bb32d1b5250a46bcdbe073
+GOLANGCI_LINT_SHA256_darwin_arm64 = 8f3104e0d219eab74e020263cc3b7a19f5b8868bbf4778ccce2eaaa86bfe5bcf
+GOLANGCI_LINT_PLATFORM := $(shell go env GOOS)_$(shell go env GOARCH)
+GOLANGCI_LINT_ARCHIVE   = golangci-lint-$(GOLANGCI_LINT_VERSION)-$(subst _,-,$(GOLANGCI_LINT_PLATFORM))
+GOLANGCI_LINT           = $(CURDIR)/.cache/bin/golangci-lint-$(GOLANGCI_LINT_VERSION)
+
+.PHONY: check lint schemas extensions test databases databases-down test-integration test-crash image test-image
 
 # The build tag that puts the crash-safety tests' stage points into scoot.
 # Nothing that is released is built with it.
 STAGE_POINTS_TAG = scoot_stagepoints
 
-## check: formatting and vet
-check:
+## check: formatting, vet and lint
+check: lint
 	@test -z "$$(gofmt -l .)" || { echo "gofmt needed:"; gofmt -l .; exit 1; }
 	go vet ./...
 	go vet -tags $(STAGE_POINTS_TAG) ./...
+
+## lint: golangci-lint at the pinned version, over the code built both without and with the stage points
+lint: $(GOLANGCI_LINT)
+	$(GOLANGCI_LINT) run ./...
+	$(GOLANGCI_LINT) run --build-tags $(STAGE_POINTS_TAG) ./...
+
+# The archive is checked against the pinned hash before anything is taken out
+# of it, and the binary appears under its name only when whole.
+$(GOLANGCI_LINT):
+	@test -n "$(GOLANGCI_LINT_SHA256_$(GOLANGCI_LINT_PLATFORM))" \
+	  || { echo "no golangci-lint hash for $(GOLANGCI_LINT_PLATFORM): add one to the Makefile"; exit 1; }
+	@mkdir -p "$(@D)"
+	curl -fsSL -o "$@.tar.gz" \
+	  "https://github.com/golangci/golangci-lint/releases/download/v$(GOLANGCI_LINT_VERSION)/$(GOLANGCI_LINT_ARCHIVE).tar.gz"
+	@echo "$(GOLANGCI_LINT_SHA256_$(GOLANGCI_LINT_PLATFORM))  $@.tar.gz" | shasum -a 256 -c - >/dev/null \
+	  || { echo "$(GOLANGCI_LINT_ARCHIVE).tar.gz does not have the hash the Makefile pins"; exit 1; }
+	@tar -xzf "$@.tar.gz" -O "$(GOLANGCI_LINT_ARCHIVE)/golangci-lint" > "$@.part" && chmod +x "$@.part" && mv "$@.part" "$@"
 
 ## schemas: regenerate the published JSON Schemas from the Go types
 schemas:

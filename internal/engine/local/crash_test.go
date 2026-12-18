@@ -432,7 +432,7 @@ func signalAt(t *testing.T, bin string, f *testdb.Fixture, dir string, point eng
 	}
 	exited := make(chan struct{})
 	go func() {
-		cmd.Wait()
+		_ = cmd.Wait()
 		close(exited)
 	}()
 
@@ -450,7 +450,7 @@ func signalAt(t *testing.T, bin string, f *testdb.Fixture, dir string, point eng
 		default:
 		}
 		if time.Now().After(deadline) {
-			cmd.Process.Kill()
+			_ = cmd.Process.Kill()
 			<-exited
 			t.Fatalf("the run never reached %s:\n%s", point, stderr.String())
 		}
@@ -463,7 +463,7 @@ func signalAt(t *testing.T, bin string, f *testdb.Fixture, dir string, point eng
 	select {
 	case <-exited:
 	case <-time.After(time.Minute):
-		cmd.Process.Kill()
+		_ = cmd.Process.Kill()
 		<-exited
 		t.Fatalf("the process did not end within a minute of the signal:\n%s", stderr.String())
 	}
