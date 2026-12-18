@@ -7,9 +7,20 @@ There are three kinds of test (the step 1 spec, Testing Decisions), and one comm
 | `make test` | Every Go test. A test that needs a database skips itself | The network once, to install the extensions |
 | `make test-integration` | Every Go test against the test databases, then the crash-safety tests. A database that is missing or unreachable is a failure | Docker |
 | `make test-crash` | Only the crash-safety tests | Docker |
+| `make test-one RUN='<pattern>' PKG=./internal/<package>` | The tests of one package whose names match the pattern, against the test databases | Docker |
 | `make test-image` | The built image's commands as a subprocess, `run` included, against the test databases | Docker |
 
 Pull request CI runs `make check`, `make test-integration` and `make test-image`.
+
+## One test
+
+In a fresh worktree, one command installs the extensions, starts the test databases if they are not up, and runs a named test with every variable set:
+
+```sh
+make test-one RUN='^TestClusteredIndexReadsTheLiveIndex$' PKG=./internal/mssql
+```
+
+`RUN` is a `go test -run` pattern and `PKG` one package. The test binary makes and drops its own database, as every binary does (below), so this is safe beside a full run. A crash-safety test needs the stage points' build: run those with `make test-crash`.
 
 ## Format, vet and lint
 

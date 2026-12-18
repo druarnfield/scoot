@@ -45,7 +45,7 @@ GOLANGCI_LINT_PLATFORM := $(shell go env GOOS)_$(shell go env GOARCH)
 GOLANGCI_LINT_ARCHIVE   = golangci-lint-$(GOLANGCI_LINT_VERSION)-$(subst _,-,$(GOLANGCI_LINT_PLATFORM))
 GOLANGCI_LINT           = $(CURDIR)/.cache/bin/golangci-lint-$(GOLANGCI_LINT_VERSION)
 
-.PHONY: check lint schemas extensions test databases databases-down test-integration test-crash image test-image
+.PHONY: check lint schemas extensions test databases databases-down test-integration test-crash test-one test-one-usage image test-image
 
 # The build tag that puts the crash-safety tests' stage points into scoot.
 # Nothing that is released is built with it.
@@ -115,6 +115,14 @@ test-integration: extensions databases
 ## test-crash: only the crash-safety tests, which kill a run at each stage point
 test-crash: extensions databases
 	$(CRASH_TESTS)
+
+## test-one: the tests of one package that a pattern names, against the test databases: make test-one RUN='^TestName$$' PKG=./internal/mssql
+test-one: test-one-usage extensions databases
+	$(DATABASE_ENV) go test -count=1 -run '$(value RUN)' $(PKG)
+
+test-one-usage:
+	@test -n '$(value RUN)' && test -n "$(PKG)" \
+	  || { echo "usage: make test-one RUN='<pattern>' PKG=./internal/<package>"; exit 2; }
 
 ## image: build the image locally, as CI does (EXTENSION_ARCHIVE=<file> to rebuild a release)
 image:
