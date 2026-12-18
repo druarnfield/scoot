@@ -21,11 +21,17 @@ func (e *ErrNoSuchObject) Error() string {
 // TableColumns reads a table's or view's columns from sys.columns, in column
 // order.
 func (s *Server) TableColumns(ctx context.Context, object source.SQLServerObject) ([]source.Column, error) {
+	return Columns(ctx, s, object)
+}
+
+// Columns reads a table's or view's columns from sys.columns, in column
+// order, through any runner.
+func Columns(ctx context.Context, r Runner, object source.SQLServerObject) ([]source.Column, error) {
 	sys := "sys"
 	if db := object.Database(); db != "" {
 		sys = Quote(db) + ".sys"
 	}
-	rows, err := s.Query(ctx, fmt.Sprintf(`SELECT c.name, t.name AS type_name, CAST(c.max_length AS int) AS max_length,
+	rows, err := r.Query(ctx, fmt.Sprintf(`SELECT c.name, t.name AS type_name, CAST(c.max_length AS int) AS max_length,
 	CAST(c.precision AS int) AS precision, CAST(c.scale AS int) AS scale, c.is_nullable, c.collation_name
 FROM %[1]s.columns c
 JOIN %[1]s.types t ON t.system_type_id = c.system_type_id AND t.user_type_id = c.system_type_id
@@ -81,4 +87,15 @@ func ReadTarget(ctx context.Context, r Runner, database, schema, table string) (
 		return Target{}, err
 	}
 	return Target{DatabaseExists: true, SchemaExists: Int(rows[0][0]) > 0, TableExists: !Null(rows[0][1])}, nil
+}
+
+// TableRows is a table's row count from table metadata: no row is read.
+func TableRows(ctx context.Context, r Runner, database, schema, table string) (int64, error) {
+	rows, err := r.Query(ctx, fmt.Sprintf(
+		"SELECT COALESCE(SUM(p.rows), 0) AS n FROM %s.sys.partitions p WHERE p.object_id = OBJECT_ID(%s) AND p.index_id IN (0, 1)",
+		Quote(database), Literal(Quote(database)+"."+Quote(schema)+"."+Quote(table))))
+	if err != nil {
+		return 0, err
+	}
+	return Int(rows[0][0]), nil
 }

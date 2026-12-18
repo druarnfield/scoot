@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/druarnfield/scoot/internal/engine"
+	"github.com/druarnfield/scoot/internal/pipelinerun"
 	"github.com/druarnfield/scoot/internal/project"
 )
 
@@ -101,7 +102,7 @@ func (c *call) recovered(err *error) {
 }
 
 // pipelineFinished is the outcome event of one pipeline run.
-func pipelineFinished(runID string, pr engine.PipelineResult, took time.Duration) engine.Event {
+func pipelineFinished(runID string, pr engine.PipelineResult, applied pipelinerun.Applied, took time.Duration) engine.Event {
 	ms := took.Milliseconds()
 	ev := engine.Event{
 		Event: engine.EventPipelineFinished, Level: engine.LevelInfo,
@@ -111,14 +112,23 @@ func pipelineFinished(runID string, pr engine.PipelineResult, took time.Duration
 	case pr.Error != nil:
 		ev.Level = engine.LevelError
 		ev.Message = fmt.Sprintf("failed: %s: %s", pr.Error.Code, pr.Error.Message)
-	case pr.RowsInserted != nil && *pr.RowsInserted == 0:
+	case pr.RowsInserted == nil:
+		ev.Message = fmt.Sprintf("succeeded in %s", duration(ms))
+	case applied.Unchanged:
+		ev.Rows = pr.RowsInserted
+		ev.Message = fmt.Sprintf("succeeded: the extract is empty, %s is unchanged in %s", pr.Target, duration(ms))
+	case applied.Action == engine.ActionInsert:
+		ev.Rows = pr.RowsInserted
+		ev.Message = fmt.Sprintf("succeeded: inserted %s into %s in %s", rows(*pr.RowsInserted), pr.Target, duration(ms))
+		if applied.DefinitionChange != "" {
+			ev.Message += "; " + applied.DefinitionChange
+		}
+	case *pr.RowsInserted == 0:
 		ev.Rows = pr.RowsInserted
 		ev.Message = fmt.Sprintf("succeeded: created %s empty in %s", pr.Target, duration(ms))
-	case pr.RowsInserted != nil:
+	default:
 		ev.Rows = pr.RowsInserted
 		ev.Message = fmt.Sprintf("succeeded: created %s with %s in %s", pr.Target, rows(*pr.RowsInserted), duration(ms))
-	default:
-		ev.Message = fmt.Sprintf("succeeded in %s", duration(ms))
 	}
 	return ev
 }
