@@ -133,7 +133,7 @@ environments:
 - `default_environment` is required and must name an entry, even when there is one.
 - The environment is chosen by `--environment` (`-e`), else `SCOOT_ENVIRONMENT`, else `default_environment`.
 - SQL logins only. No Windows authentication or Kerberos.
-- `engine` must equal the running engine's version exactly, patch included. On a mismatch every command except `validate` and `doctor` refuses to run, naming both versions; those two report it as a failed check. A build with no stamped version reports `dev` and skips the check with a warning.
+- `engine` must equal the running engine's version exactly, patch included. On a mismatch every command except `validate` and `doctor` refuses to run, naming both versions; those two report it as a failed check. A build with no stamped version reports `dev` and skips the check with a warning (`dev_build` in `doctor`).
 
 **Source file.** `type` is `oracle` or `sqlserver`. One connection per source, with no per-environment variants.
 
@@ -296,6 +296,7 @@ A SQL Server `query` / `query_file` result with a `char`, `varchar` or `text` co
 - A column named in `columns` that the extract lacks is an error. `columns` does not rename.
 - Scoot converts the extract to the declared type in DuckDB. A narrower scale or precision rounds.
 - An overridden `char` or `varchar` column takes the target database's default collation. Where that database's default code page is multi-byte (932, 936, 949, 950 or 65001), any `char` or `varchar` override, `varchar(max)` included, is refused in `plan` and `run`, and the message says to declare `nchar` / `nvarchar`. A column carrying its source's collation is not an override and is unaffected. Production's default collation is single-byte.
+- An override cannot state a collation. An author who needs a column in a particular collation leaves it un-overridden on a `table` pipeline, where it carries the source's.
 
 **Names, order, nullability.**
 
@@ -313,10 +314,16 @@ A SQL Server `query` / `query_file` result with a `char`, `varchar` or `text` co
 |---|---|---|
 | Column added | Applied: the table is replaced | Added as nullable with `ALTER TABLE`, at the end; existing rows hold NULL |
 | Column removed | Applied | Fails before touching the target; asks for `--full-refresh` |
-| Type, length, precision or nullability changed, either direction | Applied | Fails; asks for `--full-refresh` |
+| Type, length, precision, nullability or a `char` / `varchar` column's collation changed, either direction | Applied | Fails; asks for `--full-refresh` |
 | Clustered index changed or removed | Applied | Applied in place by rebuilding the index, protected pipelines included |
 
-There is no shortcut for harmless widenings. **Open:** whether a column's collation is part of the definition ([Whether a column's collation is part of the target definition](https://github.com/druarnfield/scoot/issues/61)).
+There is no shortcut for harmless widenings.
+
+**Collation.** The collation of a `char` or `varchar` column is part of the target definition, because it fixes the code page and so which characters the column can hold. The collation of an `nchar` or `nvarchar` column is not compared: scoot never writes a `COLLATE` clause on one, and a collation changed by hand alters only sorting and comparison.
+
+- What is compared is the live column's effective collation against the one scoot would now write: the source column's where it is carried, the target database's default for a column override. A carried collation equal to the database default is no change.
+- A difference is a type change, in the row above; there is no separate class and no `ALTER COLUMN … COLLATE` in place. It arises when the source column's collation changes, when an override replaces a carried collation or is removed, and when the database's default changes under an overridden column.
+- `plan` shows the collation in the type string, as the DDL writes it: `varchar(20) COLLATE Latin1_General_CI_AS` for a carried collation, plain `varchar(20)` for an override. In a definition change where the collations differ, both sides show their collation in full. There is no separate collation field.
 
 ### 6. Reading the extract
 
@@ -654,27 +661,41 @@ The engine error has `code`, `message` and `problems`; a problem is `{path, line
 - `run` is `null`, or under `--run` the header: `run_id`, `outcome`, `run_key`, `select`, `exclude`, `started_at`, `finished_at`.
 - Per pipeline: `pipeline`, `target`, `outcome` (`null` for never run), `run_id`, `started_at`, `duration_ms`, the four change-summary numbers, `error`, `last_success_at`.
 
-**Doctor result.** `checks`, each `{check, subject, ok, message}`; `warnings`; `summary` `{checks, failed}`.
+**Doctor result.** `checks`, each `{check, subject, ok, message}`; `warnings`, each `{code, subject, message, statement}`; `summary` `{checks, failed, warnings}`. `statement` is `null` except where section 14 says otherwise.
 
 **Validate result.** `valid`, `files`, `problems`, a problem having the same shape as in the engine error.
 
 ### 14. `doctor`
 
-Read-only. Every check runs even after one fails. Outside a project it runs only the checks that need none.
+Read-only. Every check that can be evaluated runs even after another fails. Outside a project it runs only the checks that need none.
+
+A **check** is something this container needs in order to run and that can be tested now. A **warning** is something found that an operator may want to act on but that stops nothing; warnings never change the exit code.
 
 | `check` | `subject` | Passes when | Outside a project |
 |---|---|---|---|
 | `engine_version` | The engine | The project's `engine` equals the running version. Reports the engine and DuckDB versions | Yes (reports only) |
 | `extension_loads` | `mssql`, `oracle_scanner` | The extension loads and its version matches the lock. `doctor` loads every extension | Yes |
 | `ca_bundle` | The path | When `SSL_CERT_FILE` or `SSL_CERT_DIR` is set: the path exists, is readable by the container's user and, for the file, holds at least one certificate. The image presets `SSL_CERT_FILE`, so it always runs | Yes |
-| `temp_dir` | The path | The temp directory is writable | Yes |
+| `temp_dir` | The path | The temp directory is writable. The message gives its free space; no amount of free space fails it | Yes |
+| `memory_limit` | The engine | Always. Reports the DuckDB memory limit in effect | Yes |
 | `env_var_set` | The variable's name | Each variable the project's sources and the chosen environment refer to is set. Names only, never values | No |
 | `environment_connects` | The environment | The environment's instance connects | No |
+| `state_schema` | The environment | The state schema is missing (by the definition in section 10; the message says the first run creates it), older than the engine (the next run migrates it) or current (the message gives its version). Fails only when it is newer than the engine | No |
+| `database_exists` | The database | Once for each distinct database the environment's default or any pipeline's target names: the database exists. Scoot never creates one. A pass reports the recovery model (`exists; recovery model SIMPLE`) | No |
 | `create_schema_right` | The environment | Only where `create_schemas` is true, or `_scoot` is missing: the login may create a schema | No |
 | `source_connects` | The source | Every source in the project connects and answers a trivial query | No |
 
 - A certificate refusal fails the connection check, not a check of its own. The message keeps the extension's reason (`unable to get local issuer certificate`, `hostname mismatch`, `IP address mismatch`, `self-signed certificate`) and replaces its trailing advice with advice naming `host_name_in_certificate`, `trust_server_certificate` and `SSL_CERT_FILE`. A run that fails to connect uses the same wording.
-- `doctor` also reports: whether the state schema exists (by the definition in section 10); a missing database; each target database's recovery model; the temp directory's free space and the memory limit in effect; `scoot_load_*` tables no current pipeline owns, with their `DROP TABLE` statements; managed targets whose pipeline is gone; and, by name, any password variable whose value is shorter than 6 characters. Scoot never drops any of them. **Open:** which of these are checks and which are warnings, and a warning's shape ([Where doctor's reports and listings sit in its result](https://github.com/druarnfield/scoot/issues/60)).
+- A check that depends on one that failed is left out of the result, not reported as failed, so one fault shows as one failure. A connection check is left out when a variable it needs is unset. When `environment_connects` fails, `state_schema`, `database_exists`, `create_schema_right` and the warnings read from the instance are left out. `summary.checks` counts the checks reported.
+
+| Warning `code` | `subject` | Given when | `statement` | Outside a project |
+|---|---|---|---|---|
+| `orphan_load_table` | The table | A `scoot_load_*` table no current pipeline owns | Its `DROP TABLE` statement | No |
+| `target_without_pipeline` | The target | A managed target whose pipeline is gone | `null` | No |
+| `short_password` | The variable's name | A password variable's value is shorter than 6 characters, so it is not redacted. The name only, never the value | `null` | No |
+| `dev_build` | The engine | The build has no stamped version, so `engine_version` compared nothing | `null` | Yes |
+
+- Scoot never drops an orphan load table or a target without a pipeline; `doctor` only lists them.
 
 ### 15. Streams, logging and exit codes
 
@@ -707,7 +728,7 @@ Read-only. Every check runs even after one fails. Outside a project it runs only
 
 **`status`.** One row per selected pipeline in name order, times in UTC: pipeline, outcome, started, duration, rows in, last success. A failed or interrupted row is followed by an indented line with its error. A pipeline that has never run is listed as such. `--run <id>` shows the same for that run's pipelines under a header with the run's outcome, run key and selectors, without the last-success column. No paging.
 
-**`doctor` and `validate` text.** `doctor`: one line per check, status word first, then a closing count. `validate`: one `path:line: message` line per problem, then a count of problems and files, or a line saying the project is valid.
+**`doctor` and `validate` text.** `doctor`: one line per check, status word first, then one line per warning, then a closing count. `validate`: one `path:line: message` line per problem, then a count of problems and files, or a line saying the project is valid.
 
 **Contracts.** Stable: the exit codes, the `--format json` documents, the JSON log field names and `event` values, and every code set. Fields and values may be added; none is renamed or removed without a version bump. Not stable: every text form. The docs say not to parse them.
 
@@ -804,12 +825,10 @@ A good test here checks what a user or a caller can observe: the rows in a targe
 
 **Open tickets raised while assembling.** Each is marked **open** at its place above and nothing in this document decides it.
 
-- [Where doctor's reports and listings sit in its result](https://github.com/druarnfield/scoot/issues/60)
-- [Whether a column's collation is part of the target definition](https://github.com/druarnfield/scoot/issues/61)
 - [A grouping column the extract lacks](https://github.com/druarnfield/scoot/issues/62)
 - [The shape of a definition and a definition change in the plan result](https://github.com/druarnfield/scoot/issues/63)
 
-**Code sets.** The engine API ticket fixed the shape of the code sets and left their members to this document. The members listed in sections 12 to 14 are taken from the tickets that defined each behaviour; the code spellings are new here, except those in the plan prototype's sketch. The doctor set is complete only once its open ticket closes.
+**Code sets.** The engine API ticket fixed the shape of the code sets and left their members to this document. The members listed in sections 12 to 14 are taken from the tickets that defined each behaviour; the code spellings are new here, except those in the plan prototype's sketch.
 
 **Two wording changes applied throughout.** "Target entry" and "project target" in earlier tickets are "environment" (the `runs` column included). `move_ms` is `apply_ms`, and `check_ms` exists beside it.
 
