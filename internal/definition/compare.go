@@ -64,6 +64,10 @@ func (c Column) Written() string {
 	return c.Type + " NOT NULL"
 }
 
+// Max says the column lands as a max type: varchar(max), nvarchar(max) or
+// varbinary(max).
+func (c Column) Max() bool { return strings.Contains(strings.ToLower(c.Type), "(max)") }
+
 // AddColumn is the statement that adds a column to a table that exists: at
 // the end and nullable, so the rows the table holds are given NULL.
 func AddColumn(table Table, c Column) string {

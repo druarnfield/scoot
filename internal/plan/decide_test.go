@@ -138,6 +138,13 @@ func managed(rows int64, columns ...definition.Column) plan.Target {
 	}
 }
 
+// lastRun is a managed target whose last successful pipeline run was of a
+// strategy, without grouping columns.
+func lastRun(strategy string, target plan.Target) plan.Target {
+	target.Strategy = strategy
+	return target
+}
+
 func extract(columns ...source.Column) plan.Source {
 	return plan.Source{Name: "erp", Object: "dbo.orders", Columns: columns}
 }
@@ -159,7 +166,7 @@ func TestDecideALaterRunThatChangesTheTargetInPlace(t *testing.T) {
 	srcName := source.Column{Name: "name", Type: "nvarchar", Length: 20}
 
 	t.Run("an unchanged definition inserts", func(t *testing.T) {
-		got := plan.Decide(plan.Input{Strategy: "append", Source: extract(srcID, srcName), Target: managed(5, id, name)})
+		got := plan.Decide(plan.Input{Strategy: "append", Source: extract(srcID, srcName), Target: lastRun("append", managed(5, id, name))})
 		if got.Block != nil || got.Action != engine.ActionInsert || got.FirstRun || len(got.Changes) != 0 {
 			t.Errorf("got %+v (block %+v)", got, got.Block)
 		}
@@ -167,7 +174,7 @@ func TestDecideALaterRunThatChangesTheTargetInPlace(t *testing.T) {
 	t.Run("columns match by name ignoring case, and their order never counts", func(t *testing.T) {
 		got := plan.Decide(plan.Input{Strategy: "append",
 			Source: extract(source.Column{Name: "NAME", Type: "nvarchar", Length: 20}, source.Column{Name: "Id", Type: "int"}),
-			Target: managed(5, id, name)})
+			Target: lastRun("append", managed(5, id, name))})
 		if got.Block != nil || got.Action != engine.ActionInsert || len(got.Changes) != 0 {
 			t.Errorf("got %+v (block %+v)", got, got.Block)
 		}
@@ -176,7 +183,7 @@ func TestDecideALaterRunThatChangesTheTargetInPlace(t *testing.T) {
 		for strategy, action := range map[string]engine.Action{"append": engine.ActionInsert, "group_replace": engine.ActionReplaceGroups} {
 			got := plan.Decide(plan.Input{Strategy: strategy,
 				Source: extract(srcID, source.Column{Name: "placed_at", Type: "datetime2", Scale: 3}, srcName),
-				Target: managed(5, id, name)})
+				Target: lastRun(strategy, managed(5, id, name))})
 			if got.Block != nil || got.Action != action {
 				t.Fatalf("%s: got %+v (block %+v)", strategy, got, got.Block)
 			}
@@ -226,7 +233,7 @@ func TestDecideALaterRunThatChangesTheTargetInPlace(t *testing.T) {
 	for _, c := range blocks {
 		for _, strategy := range []string{"append", "group_replace"} {
 			t.Run(c.name+" blocks under "+strategy, func(t *testing.T) {
-				got := plan.Decide(plan.Input{Strategy: strategy, Source: c.source, Target: c.target})
+				got := plan.Decide(plan.Input{Strategy: strategy, Source: c.source, Target: lastRun(strategy, c.target)})
 				if got.Block == nil || got.Block.Code != engine.BlockDefinitionChangeNeedsFullRefresh || got.Action != "" {
 					t.Fatalf("got %+v (block %+v), want definition_change_needs_full_refresh", got, got.Block)
 				}
@@ -240,5 +247,132 @@ func TestDecideALaterRunThatChangesTheTargetInPlace(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// A grouping column must be a column of the extract and must not land as a
+// max type, on a first run as on any other. Nothing else is refused.
+func TestDecideRefusesAGroupingColumnThatIsMissingOrAMaxType(t *testing.T) {
+	period := source.Column{Name: "Period", Type: "int", Nullable: true}
+	region := source.Column{Name: "region", Type: "nvarchar", Length: 8, Nullable: true}
+	note := source.Column{Name: "Note", Type: "nvarchar", Length: -1, Nullable: true}
+	first := plan.Target{Name: "dw.stg.orders", DatabaseExists: true, SchemaExists: true}
+	later := managed(5,
+		definition.Column{Name: "Period", Type: "int", Nullable: true},
+		definition.Column{Name: "region", Type: "nvarchar(8)", Nullable: true},
+		definition.Column{Name: "Note", Type: "nvarchar(max)", Nullable: true})
+	later.Strategy, later.GroupBy = "group_replace", []string{"Period"}
+
+	for name, target := range map[string]plan.Target{"a first run": first, "a later run": later} {
+		t.Run("a missing column on "+name, func(t *testing.T) {
+			got := plan.Decide(plan.Input{Pipeline: "orders", Strategy: "group_replace", GroupBy: []string{"period", "Month"},
+				Source: extract(period, region, note), Target: target})
+			if got.Block == nil || got.Block.Code != engine.BlockInvalidGroupBy || got.Action != "" {
+				t.Fatalf("got %+v (block %+v), want invalid_group_by", got, got.Block)
+			}
+			if msg := got.Block.Message; !strings.Contains(msg, "Month") || !strings.Contains(msg, "dbo.orders") || strings.Contains(msg, "eriod") {
+				t.Errorf("the message does not name the missing column, and only it: %s", msg)
+			}
+		})
+		t.Run("a max type on "+name, func(t *testing.T) {
+			got := plan.Decide(plan.Input{Pipeline: "orders", Strategy: "group_replace", GroupBy: []string{"period", "NOTE"},
+				Source: extract(period, region, note), Target: target})
+			if got.Block == nil || got.Block.Code != engine.BlockInvalidGroupBy || got.Action != "" {
+				t.Fatalf("got %+v (block %+v), want invalid_group_by", got, got.Block)
+			}
+			// The column is named in the extract's spelling.
+			if msg := got.Block.Message; !strings.Contains(msg, "Note") || !strings.Contains(msg, "nvarchar(max)") {
+				t.Errorf("the message does not name the column and its type: %s", msg)
+			}
+		})
+		t.Run("a nullable column in another case is fine on "+name, func(t *testing.T) {
+			got := plan.Decide(plan.Input{Pipeline: "orders", Strategy: "group_replace", GroupBy: []string{"PERIOD"},
+				Source: extract(period, region, note), Target: target})
+			if got.Block != nil || got.Action == "" {
+				t.Errorf("got %+v (block %+v)", got, got.Block)
+			}
+		})
+	}
+	// A pipeline of another strategy has no grouping columns to refuse.
+	got := plan.Decide(plan.Input{Strategy: "append", GroupBy: []string{"nope"}, Source: extract(period), Target: first})
+	if got.Block != nil {
+		t.Errorf("an append pipeline was blocked: %+v", got.Block)
+	}
+}
+
+// A pipeline whose strategy or grouping columns differ from those of its
+// target's last successful pipeline run is stopped before it touches the
+// target. Grouping columns are compared as sets, ignoring case and order.
+func TestDecideGuardsAChangedStrategyOrGroupingColumns(t *testing.T) {
+	period := source.Column{Name: "Period", Type: "int", Nullable: true}
+	region := source.Column{Name: "region", Type: "nvarchar", Length: 8, Nullable: true}
+	target := func(strategy string, groupBy ...string) plan.Target {
+		t := managed(1500,
+			definition.Column{Name: "Period", Type: "int", Nullable: true},
+			definition.Column{Name: "region", Type: "nvarchar(8)", Nullable: true})
+		t.Strategy, t.GroupBy = strategy, groupBy
+		return t
+	}
+	decide := func(strategy string, groupBy []string, target plan.Target) plan.Decision {
+		return plan.Decide(plan.Input{Pipeline: "orders", Strategy: strategy, GroupBy: groupBy, Source: extract(period, region), Target: target})
+	}
+
+	changed := []struct {
+		name     string
+		strategy string
+		groupBy  []string
+		target   plan.Target
+		code     engine.PipelineErrorCode
+		says     []string
+	}{
+		{"append became group replace", "group_replace", []string{"Period"}, target("append"),
+			engine.BlockStrategyChanged, []string{"append", "group_replace"}},
+		{"group replace became append", "append", nil, target("group_replace", "Period"),
+			engine.BlockStrategyChanged, []string{"append", "group_replace"}},
+		{"full became append", "append", nil, target("full"),
+			engine.BlockStrategyChanged, []string{"full", "append"}},
+		{"append became full", "full", nil, target("append"),
+			engine.BlockStrategyChanged, []string{"full", "append"}},
+		{"a grouping column was added", "group_replace", []string{"Period", "region"}, target("group_replace", "Period"),
+			engine.BlockGroupByChanged, []string{"Period, region", "Period"}},
+		{"a grouping column was removed", "group_replace", []string{"region"}, target("group_replace", "Period", "region"),
+			engine.BlockGroupByChanged, []string{"region", "Period, region"}},
+		{"a grouping column was swapped", "group_replace", []string{"region"}, target("group_replace", "Period"),
+			engine.BlockGroupByChanged, []string{"region", "Period"}},
+	}
+	for _, c := range changed {
+		t.Run(c.name, func(t *testing.T) {
+			got := decide(c.strategy, c.groupBy, c.target)
+			if got.Block == nil || got.Block.Code != c.code || got.Action != "" {
+				t.Fatalf("got %+v (block %+v), want %s", got, got.Block, c.code)
+			}
+			for _, text := range append(c.says, "--full-refresh", "1,500 rows", "dw.stg.orders") {
+				if !strings.Contains(got.Block.Message, text) {
+					t.Errorf("the message does not say %q: %s", text, got.Block.Message)
+				}
+			}
+		})
+	}
+
+	same := []struct {
+		name     string
+		strategy string
+		groupBy  []string
+		target   plan.Target
+		action   engine.Action
+	}{
+		{"the same columns", "group_replace", []string{"Period", "region"}, target("group_replace", "Period", "region"), engine.ActionReplaceGroups},
+		{"re-ordered", "group_replace", []string{"region", "Period"}, target("group_replace", "Period", "region"), engine.ActionReplaceGroups},
+		{"re-cased", "group_replace", []string{"PERIOD", "Region"}, target("group_replace", "Period", "region"), engine.ActionReplaceGroups},
+		{"append still", "append", nil, target("append"), engine.ActionInsert},
+		{"full still", "full", nil, target("full"), engine.ActionTruncateAndSwitch},
+	}
+	for _, c := range same {
+		t.Run(c.name+" is no change", func(t *testing.T) {
+			got := decide(c.strategy, c.groupBy, c.target)
+			if got.Block != nil || got.Action != c.action {
+				t.Errorf("got %+v (block %+v), want %s", got, got.Block, c.action)
+			}
+		})
 	}
 }
