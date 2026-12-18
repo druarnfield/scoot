@@ -591,7 +591,7 @@ func main() {
 		fmt.Printf("----- auth 1 response -----\n%s\n-----\n", resp)
 		die("no token in the first AuthenticateResponse")
 	}
-	chal, err := base64.StdEncoding.DecodeString(strings.TrimSpace(m[2]))
+	chal, err := base64.StdEncoding.DecodeString(strings.Join(strings.Fields(m[2]), "")) // the server wraps at 76 with " \r\n"
 	if err != nil || len(chal) < 24 {
 		fmt.Printf("----- auth 1 response -----\n%s\n-----\n", resp)
 		die("challenge token is not base64: %v", err)
