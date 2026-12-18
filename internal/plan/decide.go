@@ -432,12 +432,18 @@ func changes(in Input, def definition.Definition, key []string) []definition.Cha
 
 // inPlace decides a later run of a strategy that changes its target in
 // place: append and group replace. A column the extract gained is added to
-// the table and a changed clustered index is rebuilt; any other definition
-// change needs the table replaced, which only --full-refresh does.
+// the table, nullable, and a changed clustered index is rebuilt; any other
+// definition change, a new column declared NOT NULL included, needs the
+// table replaced, which only --full-refresh does.
 func inPlace(in Input, changes []definition.Change, action engine.Action) Decision {
 	var needs []string
 	for _, c := range changes {
 		switch c.Change {
+		case engine.ChangeColumnAdded:
+			// The rows the table holds are given NULL in an added column.
+			if !c.To.Nullable {
+				needs = append(needs, fmt.Sprintf("column %s (%s) is new, and a column added in place is nullable", c.Column, c.To.Written()))
+			}
 		case engine.ChangeColumnRemoved:
 			needs = append(needs, fmt.Sprintf("column %s (%s) was removed from the extract", c.Column, c.From.Written()))
 		case engine.ChangeTypeChanged, engine.ChangeNullabilityChanged:
