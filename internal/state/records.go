@@ -41,11 +41,13 @@ type Run struct {
 }
 
 // StartRun inserts the run's row, running, and returns when SQL Server says
-// it started.
+// it started. A row the run already has is left as it is: a retry after a
+// lost reply finds the first try's row and reads its time.
 func StartRun(ctx context.Context, r mssql.Runner, run Run) (time.Time, error) {
 	_, err := r.Exec(ctx, fmt.Sprintf(`INSERT INTO _scoot.runs
 	(run_id, project, environment, engine_version, selectors, excludes, full_refresh, run_key, invoked_by, started_at, outcome)
-VALUES (%s, %s, %s, %s, %s, %s, %s, %s, SUSER_SNAME() + N'@' + HOST_NAME(), SYSUTCDATETIME(), %s)`,
+SELECT %[1]s, %s, %s, %s, %s, %s, %s, %s, SUSER_SNAME() + N'@' + HOST_NAME(), SYSUTCDATETIME(), %s
+WHERE NOT EXISTS (SELECT 1 FROM _scoot.runs WITH (UPDLOCK, HOLDLOCK) WHERE run_id = %[1]s)`,
 		lit(run.ID), lit(run.Project), lit(run.Environment), lit(run.EngineVersion),
 		lit(jsonList(run.Selectors)), lit(jsonList(run.Excludes)), bit(run.FullRefresh), nullable(run.RunKey), lit(OutcomeRunning)))
 	if err != nil {
@@ -89,21 +91,33 @@ type PipelineRun struct {
 	GroupBy []string
 }
 
-// StartPipelineRun inserts the pipeline run's row, running.
+// StartPipelineRun inserts the pipeline run's row, running. A row the
+// pipeline run already has is left as it is, as StartRun leaves the run's.
 func StartPipelineRun(ctx context.Context, r mssql.Runner, p PipelineRun) error {
 	_, err := r.Exec(ctx, fmt.Sprintf(`INSERT INTO _scoot.pipeline_runs (run_id, pipeline, project, target, strategy, group_by, started_at, outcome)
-VALUES (%s, %s, %s, %s, %s, %s, SYSUTCDATETIME(), %s)`,
-		lit(p.RunID), lit(p.Pipeline), lit(p.Project), lit(p.Target), lit(p.Strategy), groupBy(p.GroupBy), lit(OutcomeRunning)))
+SELECT %s, %s, %s, %s, %s, %s, SYSUTCDATETIME(), %s
+WHERE NOT EXISTS (%s)`,
+		lit(p.RunID), lit(p.Pipeline), lit(p.Project), lit(p.Target), lit(p.Strategy), groupBy(p.GroupBy), lit(OutcomeRunning),
+		pipelineRunRow(p)))
 	return err
+}
+
+// pipelineRunRow selects a pipeline run's row, holding its key until the
+// statement's transaction ends so that two inserts of it cannot both find it
+// missing.
+func pipelineRunRow(p PipelineRun) string {
+	return fmt.Sprintf("SELECT 1 FROM _scoot.pipeline_runs WITH (UPDLOCK, HOLDLOCK) WHERE run_id = %s AND pipeline = %s",
+		lit(p.RunID), lit(p.Pipeline))
 }
 
 // SkipPipelineRun inserts the row of a pipeline the run skipped: it started
 // and finished at once, and the reason says why.
 func SkipPipelineRun(ctx context.Context, r mssql.Runner, p PipelineRun, reason string) error {
 	_, err := r.Exec(ctx, fmt.Sprintf(`INSERT INTO _scoot.pipeline_runs (run_id, pipeline, project, target, strategy, group_by, started_at, finished_at, outcome, skip_reason)
-SELECT %s, %s, %s, %s, %s, %s, now.at, now.at, %s, %s FROM (SELECT SYSUTCDATETIME() AS at) AS now`,
+SELECT %s, %s, %s, %s, %s, %s, now.at, now.at, %s, %s FROM (SELECT SYSUTCDATETIME() AS at) AS now
+WHERE NOT EXISTS (%s)`,
 		lit(p.RunID), lit(p.Pipeline), lit(p.Project), lit(p.Target), lit(p.Strategy), groupBy(p.GroupBy),
-		lit(string(engine.OutcomeSkipped)), lit(reason)))
+		lit(string(engine.OutcomeSkipped)), lit(reason), pipelineRunRow(p)))
 	return err
 }
 
