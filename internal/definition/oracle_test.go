@@ -84,7 +84,7 @@ func TestAnOracleTableMapsByTheSpecsTable(t *testing.T) {
 			t.Errorf("%s: %v", c.declared, err)
 			continue
 		}
-		want := []definition.Column{{Name: "C", Type: c.want, Nullable: true}}
+		want := []definition.Column{{Name: "C", Type: c.want, Nullable: true, OracleDate: got.Columns[0].OracleDate}}
 		if !reflect.DeepEqual(got.Columns, want) {
 			t.Errorf("%s: got %+v, want %s", c.declared, got.Columns, c.want)
 		}
@@ -166,5 +166,44 @@ func TestAnOracleTableKeepsItsNamesAndOrder(t *testing.T) {
 		if !c.Nullable {
 			t.Errorf("%s is not nullable: NOT NULL is never copied", c.Name)
 		}
+	}
+}
+
+// Every column that arrives as a date or a timestamp is marked for the
+// relabel; one read as the text Oracle printed is marked as that, and no
+// other column is marked at all.
+func TestEveryOracleDateColumnIsMarkedByHowItIsStaged(t *testing.T) {
+	cases := []struct {
+		typ  string
+		want definition.OracleDate
+	}{
+		{"DATE", definition.OracleDay},
+		{"TIMESTAMP(0)", definition.OracleDay},
+		{"TIMESTAMP(6)", definition.OracleDay},
+		{"TIMESTAMP(0) WITH LOCAL TIME ZONE", definition.OracleDayUTC},
+		{"TIMESTAMP(6) WITH LOCAL TIME ZONE", definition.OracleDayUTC},
+		{"TIMESTAMP(7)", definition.OraclePrinted},
+		{"TIMESTAMP(9)", definition.OraclePrinted},
+		{"TIMESTAMP(7) WITH LOCAL TIME ZONE", definition.OraclePrintedUTC},
+		{"TIMESTAMP(9) WITH LOCAL TIME ZONE", definition.OraclePrintedUTC},
+		{"VARCHAR2", ""},
+		{"NUMBER", ""},
+		{"RAW", ""},
+	}
+	for _, c := range cases {
+		got, err := definition.FromOracleTable([]source.Column{{Name: "C", Type: c.typ, Length: 10}})
+		if err != nil {
+			t.Errorf("%s: %v", c.typ, err)
+			continue
+		}
+		if got.Columns[0].OracleDate != c.want {
+			t.Errorf("%s: marked %q, want %q", c.typ, got.Columns[0].OracleDate, c.want)
+		}
+	}
+	// An override keeps the mark: the relabel comes before the conversion.
+	def, _ := definition.FromOracleTable([]source.Column{{Name: "C", Type: "DATE"}})
+	def, err := def.Override([]definition.Override{{Column: "c", Type: "date"}})
+	if err != nil || def.Columns[0].OracleDate != definition.OracleDay {
+		t.Errorf("overridden: %+v, %v", def.Columns, err)
 	}
 }

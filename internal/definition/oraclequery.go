@@ -29,7 +29,7 @@ func FromOracleQuery(columns []source.Column) (Definition, error) {
 			refused = append(refused, RefusedColumn{Column: c.Name, Type: c.Type})
 			continue
 		}
-		def.Columns = append(def.Columns, Column{Name: c.Name, Type: typ, Nullable: true})
+		def.Columns = append(def.Columns, Column{Name: c.Name, Type: typ, Nullable: true, OracleDate: oracleQueryDate(c.Type)})
 		name := c.Name
 		switch {
 		case c.Type == "VARCHAR":
@@ -84,4 +84,17 @@ func oracleQueryType(duckType string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// oracleQueryDate is how the staged extract of a query holds a column's
+// dates. A TIMESTAMP_NS holds no day before 1677, so it has none to
+// relabel.
+func oracleQueryDate(duckType string) OracleDate {
+	switch duckType {
+	case "TIMESTAMP":
+		return OracleDay
+	case "TIMESTAMP WITH TIME ZONE":
+		return OracleDayUTC
+	}
+	return ""
 }

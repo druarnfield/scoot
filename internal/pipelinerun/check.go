@@ -20,19 +20,51 @@ const shownValues = 5
 
 // Check is the check before writing: it tests a staged extract against the
 // target definition, in DuckDB, and returns every violation, in the
-// definition's column order. Each column with a declared type is converted
-// to it, in place, so what is loaded is already what the target column
-// holds; a column holding a value that does not convert is left as it was
-// staged, and only its NULLs are tested further. page is what the target
+// definition's column order. First each column holding Oracle dates is
+// relabelled, in place, to the dates Oracle prints, or parsed from the text
+// Oracle printed. Then each column with a declared type is converted to it,
+// in place, so what is loaded is already what the target column holds. A
+// column holding an Oracle date with no Gregorian label, or a value that
+// does not convert, is left as it was staged, and only its NULLs are tested
+// further. page is what the target
 // database's default code page holds; it may be nil when the definition
 // needs none. Nothing is sent anywhere.
 func Check(ctx context.Context, db stagedDB, stage string, def definition.Definition, page *definition.CodePage) ([]definition.Violation, error) {
-	// Every conversion first, on the extract as staged.
-	conversions, err := offended(ctx, db, stage, def.Conversions())
+	// Oracle's dates first: every later test is of the date Oracle prints.
+	dates := def.OracleDates()
+	tests := make([]definition.Check, len(dates))
+	for i, d := range dates {
+		tests[i] = d.Check
+	}
+	undated, err := offended(ctx, db, stage, tests)
 	if err != nil {
 		return nil, err
 	}
 	unconverted := map[string]bool{}
+	for _, v := range undated {
+		unconverted[v.Check.Column] = true
+	}
+	for _, d := range dates {
+		if unconverted[d.Check.Column] {
+			continue
+		}
+		_, err := db.ExecContext(ctx, fmt.Sprintf(`ALTER TABLE %s ALTER COLUMN %s SET DATA TYPE %s USING %s`,
+			quoteDuck(stage), quoteDuck(d.Check.Column), d.Type, d.Using))
+		if err != nil {
+			return nil, fmt.Errorf("reading the dates of column %s: %w", d.Check.Column, err)
+		}
+	}
+	// Then every conversion, on the extract as staged.
+	var declared []definition.Check
+	for _, c := range def.Conversions() {
+		if !unconverted[c.Column] {
+			declared = append(declared, c)
+		}
+	}
+	conversions, err := offended(ctx, db, stage, declared)
+	if err != nil {
+		return nil, err
+	}
 	for _, v := range conversions {
 		unconverted[v.Check.Column] = true
 	}
@@ -60,7 +92,7 @@ func Check(ctx context.Context, db stagedDB, stage string, def definition.Defini
 	}
 	var out []definition.Violation
 	for _, c := range def.Columns {
-		for _, found := range [][]definition.Violation{conversions, rest} {
+		for _, found := range [][]definition.Violation{undated, conversions, rest} {
 			for _, v := range found {
 				if v.Check.Column == c.Name {
 					out = append(out, v)

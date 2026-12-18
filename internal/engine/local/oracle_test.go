@@ -287,10 +287,11 @@ func TestAnOracleSourceThatCannotGiveADefinitionBlocksInPlanAndFailsInRun(t *tes
 	}
 }
 
-// A TIMESTAMP(7-9) is read as the text Oracle printed. A value that is not a
-// date SQL Server can hold fails the extract naming the column and the
-// value, and the target is untouched.
-func TestAnOracleTimestampReadAsTextThatIsNoLoadableDateFailsTheExtract(t *testing.T) {
+// A TIMESTAMP(7-9) is read as the text Oracle printed and never relabelled.
+// A value there that is not a date SQL Server can hold is an unloadable
+// date for the check before writing, which shows it as Oracle printed it;
+// the target is untouched.
+func TestAnOracleTimestampReadAsTextThatIsNoLoadableDateFailsTheCheck(t *testing.T) {
 	t.Parallel()
 	f := testdb.New(t)
 	o := testdb.NewOracle(t)
@@ -325,11 +326,11 @@ func TestAnOracleTimestampReadAsTextThatIsNoLoadableDateFailsTheExtract(t *testi
 				got = p.Error
 			}
 		}
-		if got == nil || got.Code != engine.FailExtractFailed {
-			t.Errorf("%s: error %+v, want extract_failed", name, got)
+		if got == nil || got.Code != engine.FailCheckFailed {
+			t.Errorf("%s: error %+v, want check_failed", name, got)
 			continue
 		}
-		for _, text := range []string{"WHEN_AT", c.says} {
+		for _, text := range []string{"column WHEN_AT is ", "and 1 row holds an Oracle date the calendar SQL Server uses does not have", ": " + c.says + ";"} {
 			if !strings.Contains(got.Message, text) {
 				t.Errorf("%s: the message does not say %q: %s", name, text, got.Message)
 			}

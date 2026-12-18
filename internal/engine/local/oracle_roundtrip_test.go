@@ -16,9 +16,9 @@ import (
 // generated-query-round-trip: each server renders its own side of a cell as
 // text, so a value is never judged by the path that moved it.
 //
-// Dates before 1582-10-15 are left out of the columns that arrive as dates:
-// they keep their printed date only once they are relabelled (ADR 0003).
-// Columns read as the text Oracle printed hold them here.
+// Dates before 1582-10-15 are in every date column: one that arrives as a
+// date is relabelled to the date Oracle prints (ADR 0003), and one read as
+// the text Oracle printed has it already.
 
 // probe is one column of a probe table.
 type probe struct {
@@ -82,13 +82,15 @@ var mainProbes = []probe{
 		values: []string{"1.1d", "1.7976931348623157E+308d", "2.2250738585072014E-308d", "-0d", "0.1d"}},
 	{name: "D", typ: "DATE", kind: "ts", target: "datetime2(0)", values: []string{
 		"TO_DATE('2020-02-29 12:34:56', 'YYYY-MM-DD HH24:MI:SS')", "TO_DATE('9999-12-31 23:59:59', 'YYYY-MM-DD HH24:MI:SS')",
-		"TO_DATE('1582-10-15', 'YYYY-MM-DD')", "TO_DATE('1753-01-01', 'YYYY-MM-DD')"}},
+		"TO_DATE('1582-10-15', 'YYYY-MM-DD')", "TO_DATE('1753-01-01', 'YYYY-MM-DD')",
+		"TO_DATE('0001-01-01 13:14:15', 'YYYY-MM-DD HH24:MI:SS')", "TO_DATE('1582-10-04 23:59:59', 'YYYY-MM-DD HH24:MI:SS')"}},
 	{name: "T0", typ: "TIMESTAMP(0)", kind: "ts", target: "datetime2(0)",
-		values: []string{"TIMESTAMP '9999-12-31 23:59:59'", "TIMESTAMP '2020-01-01 00:00:00'"}},
+		values: []string{"TIMESTAMP '9999-12-31 23:59:59'", "TIMESTAMP '2020-01-01 00:00:00'", "TIMESTAMP '0100-03-01 00:00:00'"}},
 	{name: "T3", typ: "TIMESTAMP(3)", kind: "ts", target: "datetime2(3)",
-		values: []string{"TIMESTAMP '2020-01-01 12:00:00.999'", "TIMESTAMP '1600-02-29 00:00:00.001'"}},
+		values: []string{"TIMESTAMP '2020-01-01 12:00:00.999'", "TIMESTAMP '1600-02-29 00:00:00.001'", "TIMESTAMP '1000-01-01 00:00:00.001'"}},
 	{name: "T6", typ: "TIMESTAMP(6)", kind: "ts", target: "datetime2(6)", values: []string{
-		"TIMESTAMP '9999-12-31 23:59:59.999999'", "TIMESTAMP '1582-10-15 00:00:00.000001'", "TIMESTAMP '2020-06-15 01:02:03.123456'"}},
+		"TIMESTAMP '9999-12-31 23:59:59.999999'", "TIMESTAMP '1582-10-15 00:00:00.000001'", "TIMESTAMP '2020-06-15 01:02:03.123456'",
+		"TIMESTAMP '0001-01-01 00:00:00.000001'", "TIMESTAMP '1500-03-01 12:00:00.999999'", "TIMESTAMP '0400-02-29 00:00:00'"}},
 	// Seven to nine digits are read as text and cut, not rounded, to
 	// microseconds; they keep their full range.
 	{name: "T7", typ: "TIMESTAMP(7)", kind: "ts", target: "datetime2(6)", values: []string{
@@ -99,7 +101,8 @@ var mainProbes = []probe{
 		"TIMESTAMP '1582-10-04 23:59:59.999999999'", "TIMESTAMP '2020-06-15 01:02:03.000000050'"}},
 	{name: "TL", typ: "TIMESTAMP(6) WITH LOCAL TIME ZONE", kind: "tsltz", target: "datetimeoffset(6)", values: []string{
 		"TIMESTAMP '2020-01-02 03:04:05.123456 +05:00'", "TIMESTAMP '9999-12-31 23:59:59.999999 +00:00'",
-		"TIMESTAMP '1582-10-15 00:00:00 +00:00'", "TIMESTAMP '1753-01-01 12:00:00 -08:00'"}},
+		"TIMESTAMP '1582-10-15 00:00:00 +00:00'", "TIMESTAMP '1753-01-01 12:00:00 -08:00'",
+		"TIMESTAMP '0001-01-01 00:00:00 +00:00'", "TIMESTAMP '1500-03-01 12:00:00.999999 +00:00'", "TIMESTAMP '1000-01-01 03:00:00 +05:00'"}},
 	{name: "TL0", typ: "TIMESTAMP(0) WITH LOCAL TIME ZONE", kind: "tsltz", target: "datetimeoffset(6)",
 		values: []string{"TIMESTAMP '2020-01-02 03:04:05 -11:00'"}},
 	{name: "TL7", typ: "TIMESTAMP(7) WITH LOCAL TIME ZONE", kind: "tsltz", target: "datetimeoffset(6)", values: []string{

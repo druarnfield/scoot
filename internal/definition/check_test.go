@@ -211,3 +211,35 @@ func TestOneFailureReportsEveryOffendingColumn(t *testing.T) {
 		t.Errorf("the message:\n got %s\nwant %s", got, want)
 	}
 }
+
+// An Oracle date with no date in the calendar SQL Server uses is reported
+// with its column, its target type, the rows and the values as Oracle
+// prints them; the column's own test is the only one that reads the staged
+// extract before it is relabelled.
+func TestAnOracleDateWithNoGregorianLabelIsReportedAsOraclePrintsIt(t *testing.T) {
+	def := definition.Definition{Columns: []definition.Column{
+		carried("id", "bigint"),
+		{Name: "BORN", Type: "datetime2(0)", Nullable: true, OracleDate: definition.OracleDay},
+		{Name: "SEEN", Type: "datetime2(6)", Nullable: true, OracleDate: definition.OraclePrinted},
+	}}
+	dates := def.OracleDates()
+	if len(dates) != 2 || dates[0].Check.Column != "BORN" || dates[1].Check.Column != "SEEN" {
+		t.Fatalf("the date columns: %+v", dates)
+	}
+	for _, d := range dates {
+		if d.Check.Kind != definition.CheckOracleDate || d.Check.Offends == "" || d.Check.Shows == "" || d.Type != "TIMESTAMP" || d.Using == "" {
+			t.Errorf("%s: %+v", d.Check.Column, d)
+		}
+	}
+	got := definition.CheckFailed("warehouse.dbo.people", []definition.Violation{
+		{Check: dates[0].Check, Rows: 2, Values: []string{"-0044-03-15 00:00:00", "0100-02-29 00:00:00"}},
+		{Check: dates[1].Check, Rows: 1, Values: []string{"1500-02-29 12:00:00.123456700"}},
+	})
+	want := "the extract does not fit warehouse.dbo.people, and nothing was written: " +
+		"column BORN is datetime2(0), and 2 rows hold an Oracle date the calendar SQL Server uses does not have (a year before 1, or a 29 February of the Julian calendar alone): -0044-03-15 00:00:00, 0100-02-29 00:00:00; " +
+		"column SEEN is datetime2(6), and 1 row holds an Oracle date the calendar SQL Server uses does not have (a year before 1, or a 29 February of the Julian calendar alone): 1500-02-29 12:00:00.123456700; " +
+		"handle the values in the query"
+	if got != want {
+		t.Errorf("the message:\n got %s\nwant %s", got, want)
+	}
+}

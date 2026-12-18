@@ -172,9 +172,8 @@ func TestEveryCharacterTheCheckPassesLandsExactlyOnBothWritePaths(t *testing.T) 
 
 // Oracle sources included: an overridden varchar column of an Oracle
 // extract is tested against the target database's default code page, and
-// an Oracle date before year 1 against its target type's range. The value
-// is not yet shown as Oracle prints it: that waits for the relabel of
-// section 7.
+// an Oracle date before year 1 is found by the relabel and shown as Oracle
+// prints it.
 func TestAnOracleExtractIsCheckedBeforeWriting(t *testing.T) {
 	t.Parallel()
 	f := testdb.New(t)
@@ -193,7 +192,7 @@ func TestAnOracleExtractIsCheckedBeforeWriting(t *testing.T) {
 	says(t, p.Error.Message,
 		"column NAME is varchar(20), which holds only the characters of code page 1252",
 		"1 row holds another character: 'Ωmega'",
-		"column BORN is datetime2(0), which holds 0001-01-01 to 9999-12-31, and 1 row holds a value outside it")
+		"column BORN is datetime2(0), and 1 row holds an Oracle date the calendar SQL Server uses does not have (a year before 1, or a 29 February of the Julian calendar alone): -0044-03-15 00:00:00;")
 	if exists(t, f, "people") || exists(t, f, "scoot_load_people") {
 		t.Error("the target or its load table was created")
 	}

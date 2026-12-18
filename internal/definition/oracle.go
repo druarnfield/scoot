@@ -32,7 +32,7 @@ func FromOracleTable(columns []source.Column) (Definition, error) {
 			refused = append(refused, RefusedColumn{Column: c.Name, Type: c.Type})
 			continue
 		}
-		def.Columns = append(def.Columns, Column{Name: c.Name, Type: typ, Nullable: true})
+		def.Columns = append(def.Columns, Column{Name: c.Name, Type: typ, Nullable: true, OracleDate: oracleTableDate(c)})
 		if c.Type == "NUMBER" && c.Unconstrained {
 			name := c.Name
 			def.Warnings = append(def.Warnings, engine.Warning{
@@ -110,4 +110,25 @@ func oracleNumber(c source.Column) string {
 	// Oracle allows a scale wider than the precision, NUMBER(3,5); SQL
 	// Server does not.
 	return fmt.Sprintf("decimal(%d,%d)", max(p, s), s)
+}
+
+// oracleTableDate is how the staged extract of a table holds a column's
+// dates: the day the extension carried, or, for the seven to nine digit
+// timestamps the generated SELECT reads as text, what Oracle printed.
+func oracleTableDate(c source.Column) OracleDate {
+	if c.Type == "DATE" {
+		return OracleDay
+	}
+	digits, local, ok := source.OracleTimestamp(c.Type)
+	switch {
+	case !ok:
+		return ""
+	case digits > 6 && local:
+		return OraclePrintedUTC
+	case digits > 6:
+		return OraclePrinted
+	case local:
+		return OracleDayUTC
+	}
+	return OracleDay
 }
