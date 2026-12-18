@@ -249,9 +249,9 @@ func TestImageStartUpWithAMissingExtensionFile(t *testing.T) {
 	}
 }
 
-// buildVariant builds the image from a copy of the repository in which the
-// lock has been rewritten, and returns its tag and the build's output.
-func buildVariant(t *testing.T, name, version string, editLock func(string) string) (tag string, r result) {
+// copyRepo copies what an image build reads, and the scripts, to a temporary
+// directory a test can edit.
+func copyRepo(t *testing.T) string {
 	t.Helper()
 	root, err := filepath.Abs("../..")
 	if err != nil {
@@ -267,11 +267,19 @@ func buildVariant(t *testing.T, name, version string, editLock func(string) stri
 			t.Fatal(err)
 		}
 	}
-	for _, dir := range []string{"cmd", "internal"} {
+	for _, dir := range []string{"cmd", "internal", "scripts"} {
 		if err := os.CopyFS(filepath.Join(ctx, dir), os.DirFS(filepath.Join(root, dir))); err != nil {
 			t.Fatal(err)
 		}
 	}
+	return ctx
+}
+
+// buildVariant builds the image from a copy of the repository in which the
+// lock has been rewritten, and returns its tag and the build's output.
+func buildVariant(t *testing.T, name, version string, editLock func(string) string) (tag string, r result) {
+	t.Helper()
+	ctx := copyRepo(t)
 	lock := filepath.Join(ctx, "internal", "engine", "extensions.lock")
 	data, err := os.ReadFile(lock)
 	if err != nil {

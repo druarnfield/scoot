@@ -15,6 +15,10 @@ TAG   ?= $(VERSION)
 SCOOT_EXTENSION_DIR ?= $(CURDIR)/.cache/extensions
 export SCOOT_EXTENSION_DIR
 
+# A release's extension archive. When set, `make image` restores the extensions
+# from it and does not install them: how a released version is rebuilt.
+EXTENSION_ARCHIVE ?= $(SCOOT_EXTENSION_ARCHIVE)
+
 .PHONY: check extensions test image test-image
 
 ## check: formatting and vet
@@ -31,9 +35,9 @@ extensions:
 test: extensions
 	go test ./...
 
-## image: build the image locally, as CI does
+## image: build the image locally, as CI does (EXTENSION_ARCHIVE=<file> to rebuild a release)
 image:
-	scripts/build-image.sh "$(IMAGE):$(TAG)" "$(VERSION)"
+	SCOOT_EXTENSION_ARCHIVE="$(EXTENSION_ARCHIVE)" scripts/build-image.sh "$(IMAGE):$(TAG)" "$(VERSION)"
 
 ## test-image: build the image and run the tests that drive it
 test-image: image

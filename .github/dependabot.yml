@@ -1,0 +1,30 @@
+# What Dependabot watches (step 1 spec, section 16, "Moving to a new DuckDB
+# version"). A base image or Go patch update is a patch release.
+version: 2
+updates:
+  # The Go modules, and the one exception: the DuckDB driver. Its version is
+  # the DuckDB version, and both extensions load only into the exact DuckDB
+  # they were built for, so it moves by hand, with the lock:
+  # docs/maintainers/releasing.md.
+  - package-ecosystem: "gomod"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    ignore:
+      - dependency-name: "github.com/duckdb/duckdb-go/v2"
+      # These come with the driver and move only when it does.
+      - dependency-name: "github.com/duckdb/duckdb-go-bindings"
+      - dependency-name: "go.duckdb.org/libduckdb/*"
+
+  # The Dockerfile's two FROM lines: the Go toolchain image and the runtime
+  # base, each pinned by digest.
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+
+  # The actions the workflows use.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
