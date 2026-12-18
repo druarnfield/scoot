@@ -21,7 +21,7 @@ bundle?
 
 ## Results
 
-Every case was run twice with the same outcome. "No bundle" means the image as
+Every case was run twice with the same outcome, except B8 and B9, run once. "No bundle" means the image as
 built: it holds only public CAs.
 
 ### A. CA-issued certificate, nothing supplied
