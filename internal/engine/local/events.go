@@ -34,7 +34,7 @@ func (e *Engine) emit(ev engine.Event) {
 }
 
 // pipelineFinished is the outcome event of one pipeline run.
-func pipelineFinished(runID string, pr engine.PipelineResult, took time.Duration) engine.Event {
+func pipelineFinished(runID string, pr engine.PipelineResult, action engine.Action, took time.Duration) engine.Event {
 	ms := took.Milliseconds()
 	ev := engine.Event{
 		Event: engine.EventPipelineFinished, Level: engine.LevelInfo,
@@ -44,6 +44,12 @@ func pipelineFinished(runID string, pr engine.PipelineResult, took time.Duration
 	case pr.Error != nil:
 		ev.Level = engine.LevelError
 		ev.Message = fmt.Sprintf("failed: %s: %s", pr.Error.Code, pr.Error.Message)
+	case pr.RowsInserted != nil && pr.RowsDeleted != nil && action == engine.ActionTruncateAndSwitch:
+		ev.Rows = pr.RowsInserted
+		ev.Message = fmt.Sprintf("succeeded: replaced the %s of %s with %s in %s", rows(*pr.RowsDeleted), pr.Target, rows(*pr.RowsInserted), duration(ms))
+	case pr.RowsInserted != nil && pr.RowsDeleted != nil && action == engine.ActionReplaceTable:
+		ev.Rows = pr.RowsInserted
+		ev.Message = fmt.Sprintf("succeeded: replaced the table %s, which held %s, with %s in %s; its definition changed", pr.Target, rows(*pr.RowsDeleted), rows(*pr.RowsInserted), duration(ms))
 	case pr.RowsInserted != nil && *pr.RowsInserted == 0:
 		ev.Rows = pr.RowsInserted
 		ev.Message = fmt.Sprintf("succeeded: created %s empty in %s", pr.Target, duration(ms))

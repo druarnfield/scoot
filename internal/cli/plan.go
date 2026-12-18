@@ -183,6 +183,8 @@ func planDetails(b *strings.Builder, p engine.PipelinePlan) {
 		fmt.Fprintf(b, "%s   first run: creates the schema and the table %s\n", head, p.Target)
 	case p.FirstRun:
 		fmt.Fprintf(b, "%s   first run: creates the table %s\n", head, p.Target)
+	case p.Action != nil && *p.Action == engine.ActionReplaceTable:
+		fmt.Fprintf(b, "%s   replaces the table %s: its definition changed; %s\n", head, p.Target, planLost(p))
 	default:
 		fmt.Fprintf(b, "%s\n", head)
 	}
@@ -206,12 +208,65 @@ func planDetails(b *strings.Builder, p engine.PipelinePlan) {
 		}
 		rows = append(rows, row)
 	}
+	for _, c := range p.DefinitionChanges {
+		if c.Column == nil {
+			continue
+		}
+		switch {
+		case c.From == nil:
+			rows = append(rows, []string{"    +", *c.Column, planSide(c.To)})
+		case c.To == nil:
+			rows = append(rows, []string{"    -", *c.Column, planSide(c.From)})
+		default:
+			rows = append(rows, []string{"    ~", *c.Column, planSide(c.From) + " -> " + planSide(c.To)})
+		}
+	}
 	writeTable(b, rows)
 	for _, w := range p.Warnings {
 		if w.Column == nil {
 			fmt.Fprintf(b, "    warning: %s\n", oneLine(w.Message))
 		}
 	}
+}
+
+// planLost says what replacing a table loses: its rows, and the grants made
+// directly on it.
+func planLost(p engine.PipelinePlan) string {
+	var lost []string
+	if p.TargetRows != nil {
+		lost = append(lost, "its "+count64(*p.TargetRows, "row")+" are discarded")
+	}
+	if p.GrantsLost {
+		lost = append(lost, "grants made directly on it are lost")
+	}
+	return strings.Join(lost, " and ")
+}
+
+// planSide is one side of a column's change, as DDL writes the column.
+func planSide(s *engine.DefinitionSide) string {
+	if s == nil || s.Type == nil {
+		return "-"
+	}
+	if s.Nullable != nil && !*s.Nullable {
+		return *s.Type + " NOT NULL"
+	}
+	return *s.Type
+}
+
+// count64 is a count with its noun, the digits grouped in threes.
+func count64(n int64, noun string) string {
+	digits := fmt.Sprintf("%d", n)
+	var grouped strings.Builder
+	for i, d := range digits {
+		if i > 0 && (len(digits)-i)%3 == 0 {
+			grouped.WriteByte(',')
+		}
+		grouped.WriteRune(d)
+	}
+	if n == 1 {
+		return grouped.String() + " " + noun
+	}
+	return grouped.String() + " " + noun + "s"
 }
 
 // writeTable writes rows in columns padded to their widest cell, with no

@@ -53,13 +53,19 @@ func TestReadTargetSaysWhatExists(t *testing.T) {
 	t.Parallel()
 	f := testdb.New(t)
 	ctx := context.Background()
-	f.Exec("CREATE TABLE " + f.Table("there") + " (id int)")
+	f.Exec("CREATE TABLE " + f.Table("there") + " (id int NOT NULL, [Full Name] nvarchar(40) NULL)")
+	f.Exec("INSERT INTO " + f.Table("there") + " VALUES (1, N'a'), (2, N'b'), (3, NULL)")
+	// The table as it stands, and its row count, from metadata.
+	columns := []source.Column{
+		{Name: "id", Type: "int", Precision: 10},
+		{Name: "Full Name", Type: "nvarchar", Length: 40, Nullable: true, Collation: mssql.String(f.Query("SELECT CAST(DATABASEPROPERTYEX(DB_NAME(), 'Collation') AS nvarchar(128))")[0][0])},
+	}
 
 	cases := []struct {
 		database, schema, table string
 		want                    mssql.Target
 	}{
-		{testdb.Database(), f.Schema, "there", mssql.Target{DatabaseExists: true, SchemaExists: true, TableExists: true}},
+		{testdb.Database(), f.Schema, "there", mssql.Target{DatabaseExists: true, SchemaExists: true, TableExists: true, Columns: columns, Rows: 3}},
 		{testdb.Database(), f.Schema, "absent", mssql.Target{DatabaseExists: true, SchemaExists: true}},
 		{testdb.Database(), f.Schema + "_none", "there", mssql.Target{DatabaseExists: true}},
 		{"scoot_no_such_database", f.Schema, "there", mssql.Target{}},
@@ -69,7 +75,7 @@ func TestReadTargetSaysWhatExists(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got != c.want {
+		if !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s.%s.%s = %+v, want %+v", c.database, c.schema, c.table, got, c.want)
 		}
 	}

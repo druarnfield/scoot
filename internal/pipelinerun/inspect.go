@@ -111,6 +111,7 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 	}
 	facts.Input.Target = plan.Target{
 		Name: s.Target.String(), DatabaseExists: there.DatabaseExists, SchemaExists: there.SchemaExists, TableExists: there.TableExists,
+		Columns: there.Columns, Rows: there.Rows,
 	}
 	if s.StateSchemaExists {
 		managed, err := stateTarget(ctx, s)

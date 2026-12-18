@@ -25,17 +25,27 @@ func (s *Server) TableColumns(ctx context.Context, object source.SQLServerObject
 	if db := object.Database(); db != "" {
 		sys = Quote(db) + ".sys"
 	}
-	rows, err := s.Query(ctx, fmt.Sprintf(`SELECT c.name, t.name AS type_name, CAST(c.max_length AS int) AS max_length,
+	columns, err := readColumns(ctx, s, sys, object.Quoted())
+	if err != nil {
+		return nil, err
+	}
+	if len(columns) == 0 {
+		return nil, &ErrNoSuchObject{Object: object.Quoted()}
+	}
+	return columns, nil
+}
+
+// readColumns reads the columns of an object from the sys views of its
+// database, in column order; none when there is no such object.
+func readColumns(ctx context.Context, r Runner, sys, quotedObject string) ([]source.Column, error) {
+	rows, err := r.Query(ctx, fmt.Sprintf(`SELECT c.name, t.name AS type_name, CAST(c.max_length AS int) AS max_length,
 	CAST(c.precision AS int) AS precision, CAST(c.scale AS int) AS scale, c.is_nullable, c.collation_name
 FROM %[1]s.columns c
 JOIN %[1]s.types t ON t.system_type_id = c.system_type_id AND t.user_type_id = c.system_type_id
 WHERE c.object_id = OBJECT_ID(%[2]s)
-ORDER BY c.column_id`, sys, Literal(object.Quoted())))
+ORDER BY c.column_id`, sys, Literal(quotedObject)))
 	if err != nil {
 		return nil, err
-	}
-	if len(rows) == 0 {
-		return nil, &ErrNoSuchObject{Object: object.Quoted()}
 	}
 	columns := make([]source.Column, len(rows))
 	for i, row := range rows {
@@ -63,9 +73,17 @@ ORDER BY c.column_id`, sys, Literal(object.Quoted())))
 // Target is what the instance holds where a target would be.
 type Target struct {
 	DatabaseExists, SchemaExists, TableExists bool
+	// Columns are the table's columns as it stands, in its own order, each
+	// with its true nullability; nil when there is no table.
+	Columns []source.Column
+	// Rows is the table's row count from table metadata; zero when there is
+	// no table.
+	Rows int64
 }
 
-// ReadTarget reads whether a target's database, schema and table exist.
+// ReadTarget reads whether a target's database, schema and table exist and,
+// of a table that does, its columns and its row count. Everything is read
+// from metadata: no row of the table is.
 func ReadTarget(ctx context.Context, r Runner, database, schema, table string) (Target, error) {
 	rows, err := r.Query(ctx, fmt.Sprintf("SELECT DB_ID(%s) AS id", Literal(database)))
 	if err != nil {
@@ -80,5 +98,22 @@ func ReadTarget(ctx context.Context, r Runner, database, schema, table string) (
 	if err != nil {
 		return Target{}, err
 	}
-	return Target{DatabaseExists: true, SchemaExists: Int(rows[0][0]) > 0, TableExists: !Null(rows[0][1])}, nil
+	target := Target{DatabaseExists: true, SchemaExists: Int(rows[0][0]) > 0, TableExists: !Null(rows[0][1])}
+	if !target.TableExists {
+		return target, nil
+	}
+	sys, quoted := Quote(database)+".sys", Quote(database)+"."+Quote(schema)+"."+Quote(table)
+	if target.Columns, err = readColumns(ctx, r, sys, quoted); err != nil {
+		return Target{}, err
+	}
+	// The heap or the clustered index holds the rows, in one or more
+	// partitions.
+	rows, err = r.Query(ctx, fmt.Sprintf(
+		"SELECT CAST(COALESCE(SUM(p.rows), 0) AS bigint) AS row_count FROM %s.partitions p WHERE p.object_id = OBJECT_ID(%s) AND p.index_id IN (0, 1)",
+		sys, Literal(quoted)))
+	if err != nil {
+		return Target{}, err
+	}
+	target.Rows = Int(rows[0][0])
+	return target, nil
 }

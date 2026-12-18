@@ -1,0 +1,155 @@
+{
+  "project": "finance_dw",
+  "environment": "prod",
+  "full_refresh": false,
+  "run_key": null,
+  "state_schema_exists": true,
+  "summary": {
+    "selected": 4,
+    "would_run": 4,
+    "blocked": 0,
+    "skipped": 0,
+    "warnings": 0
+  },
+  "pipelines": [
+    {
+      "pipeline": "dim_account",
+      "source": "erp",
+      "target": "dw.dim.account",
+      "strategy": "full",
+      "group_by": [],
+      "clustered_index": null,
+      "outcome": "would_run",
+      "action": "truncate_and_switch",
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": 1204,
+      "definition": null,
+      "definition_changes": [],
+      "warnings": [],
+      "block": null,
+      "skip": null
+    },
+    {
+      "pipeline": "empty_customers",
+      "source": "erp",
+      "target": "dw.dbo.customers",
+      "strategy": "full",
+      "group_by": [],
+      "clustered_index": null,
+      "outcome": "would_run",
+      "action": "truncate_and_switch",
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": 0,
+      "definition": null,
+      "definition_changes": [],
+      "warnings": [],
+      "block": null,
+      "skip": null
+    },
+    {
+      "pipeline": "fact_activity",
+      "source": "erp",
+      "target": "dw.fact.activity",
+      "strategy": "full",
+      "group_by": [],
+      "clustered_index": null,
+      "outcome": "would_run",
+      "action": "replace_table",
+      "first_run": false,
+      "grants_lost": true,
+      "creates_schema": false,
+      "target_rows": 48211973,
+      "definition": null,
+      "definition_changes": [
+        {
+          "change": "nullability_changed",
+          "column": "Year",
+          "from": {
+            "type": "smallint",
+            "nullable": false,
+            "clustered_index": null
+          },
+          "to": {
+            "type": "smallint",
+            "nullable": true,
+            "clustered_index": null
+          }
+        },
+        {
+          "change": "type_changed",
+          "column": "Account Id",
+          "from": {
+            "type": "bigint",
+            "nullable": true,
+            "clustered_index": null
+          },
+          "to": {
+            "type": "int",
+            "nullable": true,
+            "clustered_index": null
+          }
+        },
+        {
+          "change": "type_changed",
+          "column": "amount",
+          "from": {
+            "type": "decimal(18,2)",
+            "nullable": false,
+            "clustered_index": null
+          },
+          "to": {
+            "type": "decimal(18,4)",
+            "nullable": true,
+            "clustered_index": null
+          }
+        },
+        {
+          "change": "column_added",
+          "column": "note",
+          "from": null,
+          "to": {
+            "type": "nvarchar(max)",
+            "nullable": true,
+            "clustered_index": null
+          }
+        },
+        {
+          "change": "column_removed",
+          "column": "posted_by",
+          "from": {
+            "type": "varchar(30) COLLATE Latin1_General_CI_AS",
+            "nullable": true,
+            "clustered_index": null
+          },
+          "to": null
+        }
+      ],
+      "warnings": [],
+      "block": null,
+      "skip": null
+    },
+    {
+      "pipeline": "notes",
+      "source": "erp",
+      "target": "dw.dbo.notes",
+      "strategy": "append",
+      "group_by": [],
+      "clustered_index": null,
+      "outcome": "would_run",
+      "action": "insert",
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": 15,
+      "definition": null,
+      "definition_changes": [],
+      "warnings": [],
+      "block": null,
+      "skip": null
+    }
+  ]
+}

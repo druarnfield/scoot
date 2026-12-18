@@ -35,6 +35,11 @@ type Target struct {
 	DatabaseExists, SchemaExists, TableExists bool
 	// Managed says the state schema records the target as scoot's own.
 	Managed bool
+	// Columns are the table's columns as it stands, from its own metadata;
+	// nil when there is no table.
+	Columns []source.Column
+	// Rows is the table's row count, from table metadata.
+	Rows int64
 }
 
 // Input is what a decision is made from: the pipeline as its file declares
@@ -72,6 +77,18 @@ type Decision struct {
 	// Definition is the target definition derived from the source's
 	// columns; nil when it could not be derived.
 	Definition *definition.Definition
+	// Live is the definition the target's table has now; nil when there is
+	// no managed table to compare with.
+	Live *definition.Definition
+	// Changes are the differences between Live and Definition that the run
+	// would apply.
+	Changes []definition.Change
+	// GrantsLost says the run would replace a table that exists, losing the
+	// grants made directly on it.
+	GrantsLost bool
+	// TargetRows is the target's row count before the run, from table
+	// metadata; nil when there is no managed table to count.
+	TargetRows *int64
 	Block      *Block
 }
 
@@ -93,13 +110,14 @@ func Decide(in Input) Decision {
 		return blocked(engine.BlockRefusedType, "%s has %v", src.Object, err)
 	}
 
-	d := decideTarget(in)
+	d := decideTarget(in, def)
 	d.Definition = &def
 	return d
 }
 
-// decideTarget is the part of a decision made from the target alone.
-func decideTarget(in Input) Decision {
+// decideTarget is the part of a decision made from the target and the
+// definition derived for it.
+func decideTarget(in Input, def definition.Definition) Decision {
 	t := in.Target
 	switch {
 	case !t.DatabaseExists:
@@ -115,13 +133,28 @@ func decideTarget(in Input) Decision {
 		// A first run is the same under every strategy.
 		return Decision{Action: engine.ActionCreateTable, FirstRun: true, CreatesSchema: !t.SchemaExists}
 	}
+	// A managed target that exists: the derived definition is compared with
+	// the table as it stands, not with a record of it.
+	live := definition.FromLiveTable(t.Columns)
+	rows := t.Rows
+	d := Decision{Live: &live, TargetRows: &rows}
 	switch in.Strategy {
 	case project.StrategyAppend:
-		return Decision{Action: engine.ActionInsert}
+		d.Action = engine.ActionInsert
+		return d
 	case project.StrategyGroupReplace:
-		return Decision{Action: engine.ActionReplaceGroups}
+		d.Action = engine.ActionReplaceGroups
+		return d
 	}
-	return Decision{Action: engine.ActionTruncateAndSwitch}
+	// Full applies every change, by replacing the table; with none the
+	// table keeps its identity.
+	d.Changes = definition.Changes(live, def)
+	if len(d.Changes) == 0 {
+		d.Action = engine.ActionTruncateAndSwitch
+		return d
+	}
+	d.Action, d.GrantsLost = engine.ActionReplaceTable, true
+	return d
 }
 
 func blocked(code engine.PipelineErrorCode, format string, args ...any) Decision {

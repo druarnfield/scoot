@@ -46,6 +46,10 @@ type catalog struct {
 	databases, schemas, tables []string
 	// managed are the targets of the state schema, lower-cased.
 	managed []string
+	// live maps a table, lower-cased, to its columns as it stands, and rows
+	// to its row count from table metadata.
+	live map[string][]source.Column
+	rows map[string]int64
 	// createSchemas is the environment's create_schemas.
 	createSchemas bool
 }
@@ -86,6 +90,8 @@ func (c catalog) input(p pipeline) plan.Input {
 		SchemaExists:   has(c.schemas, parts[0]+"."+parts[1]),
 		TableExists:    has(c.tables, p.target),
 		Managed:        has(c.managed, p.target),
+		Columns:        c.live[strings.ToLower(p.target)],
+		Rows:           c.rows[strings.ToLower(p.target)],
 	}
 	return in
 }
@@ -151,6 +157,61 @@ func TestPlanOfFirstRunsAndBlocks(t *testing.T) {
 		pipeline{name: "stg_prices", source: "erp", object: "dbo.prices", target: "dw.stg.prices", strategy: "full"},
 	))
 	golden(t, "first_runs_and_blocks.json", document(t, result))
+}
+
+// Full pipelines whose targets exist: an unchanged definition keeps the
+// table, in whatever order and case the extract now spells its columns; any
+// change replaces it, and the plan names each one.
+func TestPlanOfLaterFullRuns(t *testing.T) {
+	c := catalog{
+		columns:   erp,
+		databases: []string{"dw"},
+		schemas:   []string{"dw.dim", "dw.fact", "dw.dbo"},
+		tables:    []string{"dw.dim.account", "dw.fact.activity", "dw.dbo.customers", "dw.dbo.notes"},
+		managed:   []string{"dw.dim.account", "dw.fact.activity", "dw.dbo.customers", "dw.dbo.notes"},
+		live: map[string][]source.Column{
+			// As scoot made it, the columns in another order and case.
+			"dw.dim.account": {
+				{Name: "ACTIVE", Type: "bit", Nullable: true},
+				{Name: "account_id", Type: "int", Nullable: true},
+				{Name: "account name", Type: "nvarchar", Length: 80, Nullable: true},
+				{Name: "opened_at", Type: "datetime2", Scale: 3, Nullable: true},
+			},
+			// Every kind of change: a type, a nullability, a column the
+			// extract no longer has and one the table lacks (note).
+			"dw.fact.activity": {
+				{Name: "Year", Type: "smallint"},
+				{Name: "Account Id", Type: "bigint", Nullable: true},
+				{Name: "amount", Type: "decimal", Precision: 18, Scale: 2},
+				{Name: "posted_by", Type: "varchar", Length: 30, Collation: "Latin1_General_CI_AS", Nullable: true},
+			},
+			"dw.dbo.customers": {{Name: "id", Type: "bigint", Nullable: true}},
+			"dw.dbo.notes":     {{Name: "id", Type: "int", Nullable: true}, {Name: "body", Type: "nvarchar", Length: 400, Nullable: true}},
+		},
+		rows: map[string]int64{"dw.dim.account": 1204, "dw.fact.activity": 48211973, "dw.dbo.notes": 15},
+	}
+	result := plan.Result(plan.Header{Project: "finance_dw", Environment: "prod", StateSchemaExists: true}, c.inputs(
+		pipeline{name: "dim_account", source: "erp", object: "dbo.accounts", target: "dw.dim.account", strategy: "full"},
+		pipeline{name: "empty_customers", source: "erp", object: "dbo.customers", target: "dw.dbo.customers", strategy: "full"},
+		pipeline{name: "fact_activity", source: "erp", object: "fin.activity", target: "dw.fact.activity", strategy: "full"},
+		pipeline{name: "notes", source: "erp", object: "dbo.notes", target: "dw.dbo.notes", strategy: "append"},
+	))
+	golden(t, "later_full_runs.json", document(t, result))
+
+	account, activity := result.Pipelines[0], result.Pipelines[2]
+	if *account.Action != engine.ActionTruncateAndSwitch || account.GrantsLost || len(account.DefinitionChanges) != 0 || *account.TargetRows != 1204 {
+		t.Errorf("dim_account: %+v", account)
+	}
+	if *activity.Action != engine.ActionReplaceTable || !activity.GrantsLost || *activity.TargetRows != 48211973 {
+		t.Errorf("fact_activity: %+v", activity)
+	}
+	var kinds []string
+	for _, change := range activity.DefinitionChanges {
+		kinds = append(kinds, string(change.Change)+" "+*change.Column)
+	}
+	if got, want := strings.Join(kinds, ", "), "nullability_changed Year, type_changed Account Id, type_changed amount, column_added note, column_removed posted_by"; got != want {
+		t.Errorf("fact_activity changes: %s\nwant %s", got, want)
+	}
 }
 
 // With no state schema nothing is managed: a table that exists blocks, and

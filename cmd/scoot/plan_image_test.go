@@ -71,6 +71,50 @@ func TestImagePlan(t *testing.T) {
 		}
 	})
 
+	t.Run("a later full run is planned and run: the table kept, then replaced", func(t *testing.T) {
+		t.Parallel()
+		f := testdb.New(t)
+		f.Exec("CREATE TABLE " + f.Table("src") + " (id int NOT NULL, name nvarchar(20) NULL)")
+		f.Exec("INSERT INTO " + f.Table("src") + " VALUES (1, N'one'), (2, N'two')")
+		dir := imageProject(t, f, map[string]string{
+			"orders": "source: src\ntable: " + f.Table("src") + "\ntarget: " + f.Table("orders") + "\nstrategy: full\n",
+		})
+		if r := scootRun(t, img, dir, f.Env()); r.code != 0 {
+			t.Fatalf("the first run: exit %d\n%s", r.code, r.stderr)
+		}
+		id := func() int64 { return mssql.Int(f.Query("SELECT OBJECT_ID(N'" + f.Table("orders") + "')")[0][0]) }
+		created := id()
+
+		r := scootCommand(t, img, dir, f.Env(), "plan")
+		if r.code != 0 || !strings.Contains(r.stdout, "  orders") || !strings.Contains(r.stdout, "truncate and switch  unchanged") {
+			t.Errorf("plan of an unchanged definition: exit %d\n%s", r.code, r.stdout)
+		}
+		f.Exec("INSERT INTO " + f.Table("src") + " VALUES (3, N'three')")
+		if r := scootRun(t, img, dir, f.Env()); r.code != 0 || !strings.Contains(r.stderr, "replaced the 2 rows") {
+			t.Fatalf("the second run: exit %d\n%s", r.code, r.stderr)
+		}
+		if id() != created {
+			t.Error("an unchanged definition replaced the table")
+		}
+
+		f.Exec("ALTER TABLE " + f.Table("src") + " ADD amount decimal(9,2) NULL")
+		r = scootCommand(t, img, dir, f.Env(), "plan")
+		for _, text := range []string{"! orders", "REPLACE TABLE", "1 change", "grants lost", "its 3 rows are discarded", "+ amount  decimal(9,2)"} {
+			if r.code != 0 || !strings.Contains(r.stdout, text) {
+				t.Errorf("plan of a definition change: exit %d, stdout does not say %q:\n%s", r.code, text, r.stdout)
+			}
+		}
+		if r := scootRun(t, img, dir, f.Env()); r.code != 0 || !strings.Contains(r.stderr, "replaced the table") {
+			t.Fatalf("the third run: exit %d\n%s", r.code, r.stderr)
+		}
+		if id() == created {
+			t.Error("a definition change kept the table")
+		}
+		if n := mssql.Int(f.Query("SELECT COUNT(amount) + COUNT(*) FROM " + f.Table("orders"))[0][0]); n != 3 {
+			t.Errorf("the replaced table does not hold the 3 extracted rows with the new column")
+		}
+	})
+
 	t.Run("an engine error exits 2 with stdout empty", func(t *testing.T) {
 		t.Parallel()
 		f := testdb.New(t)
