@@ -87,7 +87,7 @@ const migrateWait = time.Minute
 // exists: it is missing when there is no _scoot.schema_version table, so an
 // empty _scoot schema made ahead of time counts as missing. A missing schema
 // is at version zero. It writes nothing.
-func ReadVersion(ctx context.Context, r mssql.Runner) (version int64, exists bool, err error) {
+func ReadVersion(ctx context.Context, r mssql.Executor) (version int64, exists bool, err error) {
 	rows, err := r.Query(ctx, "SELECT OBJECT_ID(N'_scoot.schema_version') AS id")
 	if err != nil {
 		return 0, false, err

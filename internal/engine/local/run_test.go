@@ -591,7 +591,7 @@ func TestRunValidatesTheProjectFirst(t *testing.T) {
 	}
 
 	_, err = local.New(engine.Options{}).Run(context.Background(), engine.RunRequest{ProjectDir: t.TempDir()})
-	engineError(t, err, engine.CodeNoProject)
+	_ = engineError(t, err, engine.CodeNoProject)
 }
 
 const runProject = `name: finance_dw
@@ -665,7 +665,7 @@ func TestAnEngineVersionMismatchRefusesToRunNamingBothVersions(t *testing.T) {
 
 	// The same version goes on to the next thing it needs.
 	_, err = local.NewVersion(engine.Options{}, "9.9.9").Run(context.Background(), engine.RunRequest{ProjectDir: dir})
-	engineError(t, err, engine.CodeMissingEnvVar)
+	_ = engineError(t, err, engine.CodeMissingEnvVar)
 }
 
 func TestAnUnreachableEnvironmentIsAnError(t *testing.T) {
@@ -777,12 +777,12 @@ func TestTwoPipelinesThatShareATargetOnceTheDatabaseIsResolvedAreRefused(t *test
 	// Plan refuses it too, and a selection that leaves one of the two out
 	// changes nothing: the project is not valid.
 	_, err = e.Plan(context.Background(), engine.PlanRequest{ProjectDir: dir, Select: []string{"orders"}})
-	engineError(t, err, engine.CodeInvalidProject)
+	_ = engineError(t, err, engine.CodeInvalidProject)
 
 	// Another database, and the two targets are two tables.
 	vars["DEV_DATABASE"] = "elsewhere"
 	_, err = e.Run(context.Background(), engine.RunRequest{ProjectDir: dir})
-	engineError(t, err, engine.CodeExtensionUnavailable)
+	_ = engineError(t, err, engine.CodeExtensionUnavailable)
 }
 
 // A source's connection values are read with the environment's, before
@@ -810,5 +810,5 @@ func TestASourceValueThatCannotBeReadIsAProblemOfTheProjectNotAnUnreachableSourc
 		t.Errorf("second problem: %+v", p)
 	}
 	_, err = e.Plan(context.Background(), engine.PlanRequest{ProjectDir: dir})
-	engineError(t, err, engine.CodeInvalidProject)
+	_ = engineError(t, err, engine.CodeInvalidProject)
 }

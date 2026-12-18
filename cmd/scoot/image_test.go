@@ -348,8 +348,8 @@ func TestImageEngineVersionIsStampedAtBuild(t *testing.T) {
 
 	// A stamped build compares the project's `engine` with its own version.
 	same := mount(t, projectDir(t, map[string]string{"scoot_project.yaml": projectFile("7.8.9")}))
-	if got := scoot(t, tag, same, "validate"); got.code != 0 {
-		t.Errorf("a project for the same engine: exit %d, stdout %q, stderr %q; want exit 0", got.code, got.stdout, got.stderr)
+	if v := scoot(t, tag, same, "validate"); v.code != 0 {
+		t.Errorf("a project for the same engine: exit %d, stdout %q, stderr %q; want exit 0", v.code, v.stdout, v.stderr)
 	}
 	other := mount(t, projectDir(t, map[string]string{"scoot_project.yaml": projectFile("7.8.8")}))
 	got = scoot(t, tag, other, "validate")

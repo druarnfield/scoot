@@ -28,9 +28,9 @@ type Config struct {
 	HostNameInCertificate string
 }
 
-// Runner runs statements on SQL Server: a Server runs each on a pooled
+// Executor runs statements on SQL Server: a Server runs each on a pooled
 // connection, a Tx runs them in its transaction.
-type Runner interface {
+type Executor interface {
 	// Exec runs a statement that returns no rows and gives the count SQL
 	// Server reports.
 	Exec(ctx context.Context, tsql string) (int64, error)
@@ -119,7 +119,8 @@ func (s *Server) attach(ctx context.Context, name, database string) error {
 		return asError(err)
 	}
 	if _, err := s.db.ExecContext(ctx, fmt.Sprintf("ATTACH '' AS %s (TYPE mssql, SECRET %s)", name, name)); err != nil {
-		s.db.ExecContext(context.WithoutCancel(ctx), "DROP SECRET IF EXISTS "+name)
+		// Best effort: the error to report is the ATTACH's.
+		_, _ = s.db.ExecContext(context.WithoutCancel(ctx), "DROP SECRET IF EXISTS "+name)
 		return asError(err)
 	}
 	return nil
@@ -162,8 +163,9 @@ func (s *Server) detach() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, name := range s.catalogs {
-		s.db.ExecContext(ctx, "DETACH DATABASE IF EXISTS "+name)
-		s.db.ExecContext(ctx, "DROP SECRET IF EXISTS "+name)
+		// Best effort: closing has no one to report to.
+		_, _ = s.db.ExecContext(ctx, "DETACH DATABASE IF EXISTS "+name)
+		_, _ = s.db.ExecContext(ctx, "DROP SECRET IF EXISTS "+name)
 	}
 	s.catalogs = map[string]string{}
 }
@@ -336,7 +338,7 @@ func (s *Server) insert(ctx context.Context, insert string) (int64, error) {
 func rollback(conn *sql.Conn) {
 	ctx, cancel := context.WithTimeout(context.Background(), cleanupTimeout)
 	defer cancel()
-	conn.ExecContext(ctx, "ROLLBACK")
+	_, _ = conn.ExecContext(ctx, "ROLLBACK")
 }
 
 // catalog gives the name a database of the instance is attached under,

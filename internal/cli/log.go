@@ -136,7 +136,8 @@ func (l *logger) Event(ev engine.Event) {
 			line, _ = json.Marshal(jsonLine{Time: now.Format("2006-01-02T15:04:05.000Z"), Level: engine.LevelError,
 				Msg: "internal error: a log line could not be written: " + err.Error(), Event: engine.EventLog})
 		}
-		l.w.Write(append(line, '\n'))
+		// A log line that cannot be written has nowhere else to go.
+		_, _ = l.w.Write(append(line, '\n'))
 		return
 	}
 	pipeline := "-"
@@ -147,7 +148,7 @@ func (l *logger) Event(ev engine.Event) {
 	if l.colour {
 		level = colours[ev.Level] + level + "\x1b[0m"
 	}
-	fmt.Fprintf(l.w, "%s %s %s %s\n", now.Format("2006-01-02T15:04:05Z"), level, pipeline, oneLine(ev.Message))
+	_, _ = fmt.Fprintf(l.w, "%s %s %s %s\n", now.Format("2006-01-02T15:04:05Z"), level, pipeline, oneLine(ev.Message))
 }
 
 // line writes a line of the CLI's own, about no run.
@@ -167,7 +168,7 @@ func (l *logger) problem(msg string) {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	fmt.Fprintln(l.w, oneLine(msg))
+	_, _ = fmt.Fprintln(l.w, oneLine(msg))
 }
 
 var colours = map[engine.Level]string{

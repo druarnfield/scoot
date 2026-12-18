@@ -100,7 +100,7 @@ type run struct {
 	loadMade bool
 	// points is what the crash-safety tests' build keeps between stage
 	// points; nothing in a released build.
-	points stagePointState
+	points stagePointState //nolint:unused // read only in a build with the stage points
 }
 
 // interruptedDropLimit bounds the best-effort drop of the load table of a
@@ -288,7 +288,10 @@ func (r *run) stages(ctx context.Context) *failure {
 	// Extract: the source's rows are read into DuckDB as one stream, through
 	// the generated SELECT or the author's query as written.
 	stage := "stage_" + r.Name
-	defer r.DB.ExecContext(context.WithoutCancel(ctx), "DROP TABLE IF EXISTS "+sqltext.DuckName(stage))
+	defer func() {
+		// Best effort: the stage table goes with the DuckDB if this fails.
+		_, _ = r.DB.ExecContext(context.WithoutCancel(ctx), "DROP TABLE IF EXISTS "+sqltext.DuckName(stage))
+	}()
 	started := time.Now()
 	var extracted atomic.Int64
 	stop := r.progress(engine.StageExtract, started, &extracted)
@@ -339,10 +342,10 @@ func (r *run) stages(ctx context.Context) *failure {
 	// the load table takes the target's spelling of each name it has.
 	loadDef, extractNames := def, def.Names()
 	live := definition.Definition{Columns: facts.Input.Target.Columns}
-	switch {
-	case swap == engine.ActionTruncateAndSwitch:
+	switch swap {
+	case engine.ActionTruncateAndSwitch:
 		loadDef, extractNames = definition.InOrderOf(live, def)
-	case swap == engine.ActionInsert || swap == engine.ActionReplaceGroups:
+	case engine.ActionInsert, engine.ActionReplaceGroups:
 		loadDef = definition.SpelledAs(live, def)
 	}
 	// A load table that becomes the target, or is switched into it, is
@@ -751,7 +754,8 @@ func (r *run) dropLoadTable(ctx context.Context, load definition.Table) {
 	if _, err := r.Environment.Exec(ctx, drop); err != nil {
 		r.warn("the load table %s could not be dropped; the next run of the pipeline drops it: %v", load, err)
 	}
-	r.Environment.InvalidateCache(ctx)
+	// Best effort, as the drop is.
+	_ = r.Environment.InvalidateCache(ctx)
 }
 
 // groupBy is the pipeline's grouping columns in the extract's spelling, or

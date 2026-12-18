@@ -7,9 +7,33 @@ There are three kinds of test (the step 1 spec, Testing Decisions), and one comm
 | `make test` | Every Go test. A test that needs a database skips itself | The network once, to install the extensions |
 | `make test-integration` | Every Go test against the test databases, then the crash-safety tests. A database that is missing or unreachable is a failure | Docker |
 | `make test-crash` | Only the crash-safety tests | Docker |
+| `make test-race` | Every Go test against the test databases, under Go's race detector | Docker |
+| `make test-one RUN='<pattern>' PKG=./internal/<package>` | The tests of one package whose names match the pattern, against the test databases | Docker |
 | `make test-image` | The built image's commands as a subprocess, `run` included, against the test databases | Docker |
 
-Pull request CI runs `make check`, `make test-integration` and `make test-image`.
+Pull request CI runs `make check`, `make test-integration` and `make test-image` in one job, and `make test-race` in a second beside it.
+
+## The race detector
+
+`make test-race` is `go test -race` over every package, against the test databases. The detector watches scoot's Go code and the DuckDB driver's; it does not see inside DuckDB or the extensions, which are C++. A report is a failure: the test that was running fails with "race detected during execution of test", and the report above it names both goroutines.
+
+It is several times slower than the plain run, so each package has `RACE_TIMEOUT` (30 minutes) in place of `go test`'s ten: `make test-race RACE_TIMEOUT=60m` on a slow machine.
+
+## One test
+
+In a fresh worktree, one command installs the extensions, starts the test databases if they are not up, and runs a named test with every variable set:
+
+```sh
+make test-one RUN='^TestClusteredIndexReadsTheLiveIndex$' PKG=./internal/mssql
+```
+
+`RUN` is a `go test -run` pattern and `PKG` one package. The test binary makes and drops its own database, as every binary does (below), so this is safe beside a full run. A crash-safety test needs the stage points' build: run those with `make test-crash`.
+
+## Format, vet and lint
+
+`make check` runs `gofmt`, `go vet` and the lint, each over the code as released and as built with the stage points. The lint is golangci-lint at the version the Makefile pins: `make check` downloads that release once into `.cache/bin`, checks it against the hash beside the version, and runs it with `.golangci.yml`. CI does the same, so every machine lints with the same linter and the same checks.
+
+`.golangci.yml` says why each exclusion is there. Fix a finding before you exclude it. The complexity limit sits one above the worst function that is not excluded by name, so a function that grows past it fails the check.
 
 ## The test databases
 
@@ -32,22 +56,32 @@ Through environment variables, read by `internal/testdb`. `make test-integration
 | `SCOOT_EXTENSION_DIR` | | Where the extensions are installed. `make` sets it |
 | `SCOOT_TEST_MSSQL_PASSWORD` | | Unset means there is no SQL Server 2019, and the tests that need it skip |
 | `SCOOT_TEST_MSSQL_HOST`, `_PORT`, `_USER` | `127.0.0.1`, `11433`, `sa` | |
-| `SCOOT_TEST_MSSQL_DATABASE` | `scoot_test` | The database the tests work in. The harness creates it when it is missing; scoot itself never creates a database |
 | `SCOOT_TEST_MSSQL2017_PASSWORD`, `_HOST`, `_PORT`, `_USER` | as above, port `11434` | |
 | `SCOOT_TEST_ORACLE_PASSWORD`, `_HOST`, `_PORT`, `_SERVICE`, `_USER` | port `11521`, service `XEPDB1`, user `system` | |
 | `SCOOT_TEST_REQUIRE_DATABASES` | | `1` makes all three databases required: a missing one fails the run instead of skipping tests |
 
 Never put a real server's password in a file in the repository. Export it from wherever you keep it.
 
+## Each test binary has a database of its own
+
+Go compiles each package's tests into one test binary. On SQL Server 2019 and 2017 each binary works in a database only it has, named `scoot_testrun_` and ten random hexadecimal digits (`testdb.Database()`), so its `_scoot` state schema is its own too. Two packages, two worktrees or two branches with different state schemas can run against the same servers at once and never see each other.
+
+- The harness creates the database the first time a test of the binary asks for a fixture, on each server the binary uses, and drops it when the binary exits: after the tests pass or fail, and on `SIGINT` or `SIGTERM` (Ctrl-C). Any database a test made beside it (`testdb.NewDatabase`, or a name that starts with `testdb.Database()`) goes with it.
+- A binary that dies without the chance to clean up (a panic, a test timeout, `SIGKILL`) leaves its databases. Every binary's start-up sweeps them: it drops each database whose name starts with `scoot_testrun_` and that is more than three hours old.
+- The prefix `scoot_testrun_` belongs to the harness on any server the variables point at. Never give a database you want to keep a name that starts with it.
+- Tests of one binary still run in parallel and share its database, each with its own project name and schema (below).
+
+Oracle is a source only: scoot keeps no state there, so there is nothing whose shape one checkout can change under another. Every binary shares the schema `SCOOT_TEST`, which the harness creates once and keeps, and each test's objects there have a prefix of their own. The first Oracle fixture of a binary sweeps what killed runs left: tables, views and types in `SCOOT_TEST` named `T_…` and users named `T_`, ten hexadecimal digits and `_…`, that are more than three hours old.
+
 ## Writing an integration test
 
-- Give the package a test main: `func TestMain(m *testing.M) { os.Exit(testdb.Main(m)) }`. Before any test runs it checks that every database the variables name is reachable, waiting while one is still starting.
-- Start each test with `f := testdb.New(t)`. The fixture has a project name and a schema no other test has, so the test has its own state rows and its own tables, and can run in parallel with every other test. Everything in the schema, and the project's state rows, are dropped when the test ends.
+- Give the package a test main: `func TestMain(m *testing.M) { os.Exit(testdb.Main(m)) }`. Before any test runs it checks that every database the variables name is reachable, waiting while one is still starting, and when the tests are done it drops the binary's database. A fixture fails in a package without it.
+- Start each test with `f := testdb.New(t)`. The fixture has a project name and a schema no other test has, in the binary's database, so the test has its own state rows and its own tables, and can run in parallel with every other test. Everything in the schema, and the project's state rows, are dropped when the test ends.
 - `f.ProjectFile()` and `f.SourceFile()` are project files for that fixture; `f.Env()` is the variables they refer to. Drive the engine in-process with them, as `internal/engine/local/run_test.go` does.
-- A test that reads Oracle also starts with `o := testdb.NewOracle(t)`. Its tables live in the `SCOOT_TEST` schema, which the harness creates, under names no other test has: `o.CreateTable(name, columns)` makes one and drops it when the test ends, `o.Exec` runs an `INSERT`, `o.DDL` anything else (name what it made to `o.Dropping`). `o.SourceFile()` and `o.Env()` are the source file and its variables. `o.Version()` is the server's major version: skip a cell whose type the server lacks (`BOOLEAN` and `VECTOR` need 23ai; the compose file's Oracle is XE 21c).
-- SQL Server 2017 is a source only. `old := f.SQLServer2017()` gives the test a schema of the same name there, with its own `Exec`, `Query` and `SourceFile`; the test is skipped when no SQL Server 2017 is named. The type cell matrix in `internal/engine/local/types_test.go` runs against both servers this way.
+- A test that reads Oracle also starts with `o := testdb.NewOracle(t)`. Its tables live in the `SCOOT_TEST` schema, which the harness creates, under names no other test has: `o.CreateTable(name, columns)` makes one and drops it when the test ends, `o.Exec` runs an `INSERT`, `o.Admin` anything else (name what it made to `o.Dropping`). `o.SourceFile()` and `o.Env()` are the source file and its variables. `o.Version()` is the server's major version: skip a cell whose type the server lacks (`BOOLEAN` and `VECTOR` need 23ai; the compose file's Oracle is XE 21c).
+- SQL Server 2017 is a source only. `old := f.SQLServer2017()` gives the test a schema of the same name there, in a database of the same name as the binary's, with its own `Exec`, `Query` and `SourceFile`; the test is skipped when no SQL Server 2017 is named. The type cell matrix in `internal/engine/local/types_test.go` runs against both servers this way.
 - Write fixture rows out row by row. Generate rows only for a volume test or the 100,000-row slice boundary.
-- A test that needs the state schema missing, or at a version of its choosing, cannot share the test database: `testdb.NewDatabase(t)` gives it a database of its own.
+- A test that needs the state schema missing, or at a version of its choosing, cannot share its binary's database with the binary's other tests: `testdb.NewDatabase(t)` gives it a database of its own. A test that makes a database itself (one with another collation, say) starts its name with `testdb.Database()` and drops it when it ends.
 - There is no Go SQL Server driver in scoot, and none in the tests: fixture and checking statements go through `f.Exec` and `f.Query`, which use the same extension the engine does.
 
 ## Crash safety and the stage points

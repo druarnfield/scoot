@@ -92,7 +92,7 @@ func TestTableColumnsNamesAnObjectTypeWithItsOwner(t *testing.T) {
 	t.Parallel()
 	o := testdb.NewOracle(t)
 	typ := o.Table("ADDR")
-	o.DDL("CREATE TYPE " + typ + " AS OBJECT (STREET VARCHAR2(10))")
+	o.Admin("CREATE TYPE " + typ + " AS OBJECT (STREET VARCHAR2(10))")
 	o.Dropping("TYPE " + typ)
 	table := o.CreateTable("OBJ", "ID NUMBER(4), A "+typ)
 
@@ -113,7 +113,7 @@ func TestTableColumnsReadsAViewAndAMissingTableIsNoSuchObject(t *testing.T) {
 	ctx := context.Background()
 	table := o.CreateTable("BASE", "ID NUMBER(10) NOT NULL, AMOUNT NUMBER")
 	view := o.Table("V")
-	o.DDL("CREATE VIEW " + view + " AS SELECT ID, AMOUNT * 2 AS DOUBLED FROM " + table)
+	o.Admin("CREATE VIEW " + view + " AS SELECT ID, AMOUNT * 2 AS DOUBLED FROM " + table)
 	o.Dropping("VIEW " + view)
 
 	got, err := o.Database().TableColumns(ctx, object(t, view))

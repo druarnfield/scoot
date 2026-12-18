@@ -428,7 +428,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 
 // succeededUnder reads the pipelines that already succeeded under the run
 // key in this project and environment; none when there is no key.
-func succeededUnder(ctx context.Context, instance mssql.Runner, prep *prepared, runKey string) (map[string]plan.EarlierSuccess, error) {
+func succeededUnder(ctx context.Context, instance mssql.Executor, prep *prepared, runKey string) (map[string]plan.EarlierSuccess, error) {
 	if runKey == "" {
 		return nil, nil
 	}

@@ -236,7 +236,7 @@ func TestPlanBlocksWhatRunWouldFail(t *testing.T) {
 
 // ownDatabase is a project whose environment is a database of the test's
 // own, so the test decides what its state schema is. The source stays the
-// shared test database.
+// binary's database.
 func ownDatabase(t *testing.T, f *testdb.Fixture, pipelines map[string]string) (*mssql.Server, string) {
 	t.Helper()
 	srv := testdb.NewDatabase(t)

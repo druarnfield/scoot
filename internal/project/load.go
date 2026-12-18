@@ -178,12 +178,12 @@ func (l *loader) projectFile() {
 }
 
 // A source's, a pipeline's and a tag's name.
-var namePattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+var nameForm = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 
 const nameRule = "a name starts with a lower-case letter, holds only lower-case letters, digits and underscores, and is at most 64 characters"
 
 func validName(name string) bool {
-	return len(name) <= 64 && namePattern.MatchString(name)
+	return len(name) <= 64 && nameForm.MatchString(name)
 }
 
 // sources reads sources/<name>.yaml. The directory is flat.

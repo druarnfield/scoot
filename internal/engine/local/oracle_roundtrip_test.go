@@ -334,9 +334,9 @@ func TestEveryMappedOracleTypeRoundTripsCellByCell(t *testing.T) {
 		o.Exec(fmt.Sprintf("INSERT INTO %s VALUES (%d, %s)", longRaw, i+1, v))
 	}
 	longTruth, longRawTruth := o.Table("LNG_T"), o.Table("LRAW_T")
-	o.DDL("CREATE TABLE " + longTruth + " AS SELECT ID, TO_LOB(L) AS L FROM " + long)
+	o.Admin("CREATE TABLE " + longTruth + " AS SELECT ID, TO_LOB(L) AS L FROM " + long)
 	o.Dropping("TABLE " + longTruth + " PURGE")
-	o.DDL("CREATE TABLE " + longRawTruth + " AS SELECT ID, TO_LOB(LR) AS LR FROM " + longRaw)
+	o.Admin("CREATE TABLE " + longRawTruth + " AS SELECT ID, TO_LOB(LR) AS LR FROM " + longRaw)
 	o.Dropping("TABLE " + longRawTruth + " PURGE")
 
 	dir, vars := oracleProject(t, f, o, map[string]string{

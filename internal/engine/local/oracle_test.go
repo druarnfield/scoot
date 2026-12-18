@@ -154,7 +154,7 @@ func TestPlanOfAnOracleTableWarnsOfANumberWithNoPrecision(t *testing.T) {
 	o.Exec("INSERT INTO " + table + " VALUES (1, 1.5, DATE '2024-02-29', NULL)")
 	view := o.Table("LINES_V")
 	// Any row read from this view divides by zero.
-	o.DDL("CREATE VIEW " + view + " AS SELECT l.*, 1 / (LINE_ID - LINE_ID) AS BOOM FROM " + table + " l")
+	o.Admin("CREATE VIEW " + view + " AS SELECT l.*, 1 / (LINE_ID - LINE_ID) AS BOOM FROM " + table + " l")
 	o.Dropping("VIEW " + view)
 	dir, vars := oracleProject(t, f, o, map[string]string{"lines": oraclePipeline(f, view, "lines")})
 
@@ -201,15 +201,15 @@ func TestAnOracleSourceThatCannotGiveADefinitionBlocksInPlanAndFailsInRun(t *tes
 	refused := o.CreateTable("REFUSED", `ID NUMBER(10), TZ TIMESTAMP WITH TIME ZONE, IYM INTERVAL YEAR TO MONTH,
 		IDS INTERVAL DAY TO SECOND, BF BFILE, URID UROWID`)
 	typ := o.Table("ADDR")
-	o.DDL("CREATE TYPE " + typ + " AS OBJECT (STREET VARCHAR2(10))")
+	o.Admin("CREATE TYPE " + typ + " AS OBJECT (STREET VARCHAR2(10))")
 	o.Dropping("TYPE " + typ)
 	object := o.CreateTable("OBJ", "ID NUMBER(10), HOME "+typ)
 	// A user who can connect and has no privilege on the table.
 	user := o.Name("U")
 	password := "Pw_" + f.Schema
-	o.DDL(fmt.Sprintf(`CREATE USER %s IDENTIFIED BY "%s"`, user, password))
+	o.Admin(fmt.Sprintf(`CREATE USER %s IDENTIFIED BY "%s"`, user, password))
 	o.Dropping("USER " + user + " CASCADE")
-	o.DDL("GRANT CREATE SESSION TO " + user)
+	o.Admin("GRANT CREATE SESSION TO " + user)
 	seen := o.CreateTable("SEEN", "ID NUMBER(10)")
 
 	stranger := strings.NewReplacer("{env: "+testdb.EnvOracleUser+"}", user, testdb.EnvOraclePassword, "STRANGER_PASSWORD").Replace(o.SourceFile())

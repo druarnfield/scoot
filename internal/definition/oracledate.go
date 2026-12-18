@@ -67,7 +67,7 @@ func (d Definition) OracleDates() []OracleDateRead {
 			if c.OracleDate == OracleDayUTC {
 				wall, suffix = "timezone('UTC', "+q+")", " || ' +00:00'"
 			}
-			l := julianLabel(wall)
+			l := julianDayOf(wall)
 			before := wall + " < " + gregorianFrom
 			read.Check.Offends = fmt.Sprintf("%s AND (%s < %d OR %s IS NULL)", before, l.day, julianYearOne, l.date())
 			read.Check.Shows = fmt.Sprintf("%[1]s || ' ' || strftime(%[2]s, '%%H:%%M:%%S') || "+
@@ -97,20 +97,20 @@ func (d Definition) OracleDates() []OracleDateRead {
 	return out
 }
 
-// label is the Julian calendar's label of the day a DuckDB timestamp is
+// julianDay is the Julian calendar's label of the day a DuckDB timestamp is
 // on, as DuckDB expressions: the arithmetic of the relabel macros of the
 // spike oracle-early-dates, written out. Every division is of whole,
 // positive numbers.
-type label struct {
+type julianDay struct {
 	day, year, month, dayOfMonth string
 }
 
-func julianLabel(timestamp string) label {
+func julianDayOf(timestamp string) julianDay {
 	day := "CAST(julian(CAST(" + timestamp + " AS DATE)) AS BIGINT)"
 	e := "(4 * (" + day + " + 1401) + 3)"
 	h := "(5 * ((" + e + " % 1461) // 4) + 2)"
 	month := "(((" + h + " // 153 + 2) % 12) + 1)"
-	return label{
+	return julianDay{
 		day:        day,
 		month:      month,
 		dayOfMonth: "((" + h + " % 153) // 5 + 1)",
@@ -121,13 +121,13 @@ func julianLabel(timestamp string) label {
 // date is the date of that label in the calendar DuckDB and SQL Server
 // use: NULL when it has none, which is so of 29 February in the twelve
 // century years that calendar does not make leap years.
-func (l label) date() string {
+func (l julianDay) date() string {
 	return "TRY_CAST(format('{:04d}-{:02d}-{:02d}', " + l.year + ", " + l.month + ", " + l.dayOfMonth + ") AS DATE)"
 }
 
 // printed is the label as Oracle prints it, with a signed year: its -0001
 // is the year before its 0001.
-func (l label) printed() string {
+func (l julianDay) printed() string {
 	return fmt.Sprintf("(CASE WHEN %[1]s > 0 THEN lpad(CAST(%[1]s AS VARCHAR), 4, '0') ELSE '-' || lpad(CAST(-%[1]s AS VARCHAR), 4, '0') END"+
 		" || '-' || lpad(CAST(%[2]s AS VARCHAR), 2, '0') || '-' || lpad(CAST(%[3]s AS VARCHAR), 2, '0'))", l.year, l.month, l.dayOfMonth)
 }

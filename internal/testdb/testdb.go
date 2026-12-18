@@ -1,5 +1,6 @@
 // Package testdb is the integration harness: it finds the test databases,
-// checks they are reachable, and gives each test its own corner of them.
+// checks they are reachable, gives each test binary a database of its own on
+// them, and gives each test its own corner of that.
 //
 // The databases are the containers of compose.yaml (`make databases`), or any
 // servers the SCOOT_TEST_* variables point at. Nothing here is compiled into
@@ -12,9 +13,12 @@ import (
 	"encoding/hex"
 	"fmt"
 	"os"
+	"os/signal"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -38,9 +42,6 @@ const (
 	EnvMSSQLPort     = "SCOOT_TEST_MSSQL_PORT"
 	EnvMSSQLUser     = "SCOOT_TEST_MSSQL_USER"
 	EnvMSSQLPassword = "SCOOT_TEST_MSSQL_PASSWORD"
-	// EnvMSSQLDatabase names the database the tests work in. The harness
-	// creates it when it is missing; scoot itself never creates a database.
-	EnvMSSQLDatabase = "SCOOT_TEST_MSSQL_DATABASE"
 
 	// SQL Server 2017: a source only.
 	EnvMSSQL2017Host     = "SCOOT_TEST_MSSQL2017_HOST"
@@ -70,8 +71,37 @@ func envInt(name string, fallback int) int {
 	return fallback
 }
 
-// Database is the database on SQL Server 2019 the tests work in.
-func Database() string { return env(EnvMSSQLDatabase, "scoot_test") }
+// DatabasePrefix starts the name of every database the harness makes, on
+// SQL Server 2019 and 2017, and of no other: the sweep at start-up drops any
+// database of this prefix that is older than leftoverAge. Never give a
+// database you want to keep a name that starts with it.
+const DatabasePrefix = "scoot_testrun_"
+
+// leftoverAge is how old a database of the harness's prefix must be before
+// the sweep takes it for what a killed run left and drops it. No test binary
+// runs for anything near as long.
+const leftoverAge = 3 * time.Hour
+
+// database is this test binary's own database: no other binary, of this
+// checkout or any other, has the name.
+var database = DatabasePrefix + randomID()
+
+func randomID() string {
+	var b [5]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		panic(err)
+	}
+	return hex.EncodeToString(b[:])
+}
+
+// Database is the database the tests of this binary work in, on SQL Server
+// 2019 and, under the same name, on SQL Server 2017. It is this binary's
+// alone: the harness creates it when a test first asks for a fixture and
+// drops it when the binary exits. Scoot itself never creates a database.
+//
+// One binary's tests share it, and so share its state schema, each with its
+// own project name and its own schema for its tables.
+func Database() string { return database }
 
 // MSSQL is the SQL Server 2019 instance, opening in the given database, and
 // whether the variables name one.
@@ -116,22 +146,57 @@ func required() bool { return os.Getenv(EnvRequire) == "1" }
 //
 //	func TestMain(m *testing.M) { os.Exit(testdb.Main(m)) }
 //
-// It checks that every test database the variables name is reachable, and
-// makes the test database on SQL Server 2019, before any test runs. With no
-// database named the integration tests skip themselves, unless
+// Before any test runs it checks that every test database the variables name
+// is reachable, and drops what killed runs left behind there. When the tests
+// are done, whether they passed or failed, or when the binary is interrupted
+// or terminated, it drops the databases this binary made. With no database
+// named the integration tests skip themselves, unless
 // SCOOT_TEST_REQUIRE_DATABASES=1, which makes all three required.
+//
+// A binary that dies without the chance to clean up (a panic, a test
+// timeout, SIGKILL) leaves its databases for the next binary's sweep.
 func Main(m *testing.M) int {
 	if err := check(context.Background()); err != nil {
 		fmt.Fprintf(os.Stderr, "the test databases are not ready: %v\n", err)
 		return 1
 	}
+	underMain.Store(true)
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		sig := <-signals
+		fmt.Fprintf(os.Stderr, "%v: dropping the test databases of this binary\n", sig)
+		dropOwn()
+		os.Exit(1)
+	}()
 	code := m.Run()
+	signal.Stop(signals)
 	shared.close()
 	if oracleShared.db != nil {
 		oracleShared.db.Close()
 	}
 	shared2017.close()
+	if !dropOwn() && code == 0 {
+		code = 1
+	}
 	return code
+}
+
+// underMain says the tests are running under Main, which is what drops the
+// binary's databases when they are done.
+var underMain atomic.Bool
+
+// dropOwn drops the databases this binary made, on each server it made one
+// on, and says whether that worked.
+func dropOwn() bool {
+	ok := true
+	for _, c := range []*connection{&shared, &shared2017} {
+		if err := c.drop(); err != nil {
+			fmt.Fprintf(os.Stderr, "drop the test databases of this binary: %v\n", err)
+			ok = false
+		}
+	}
+	return ok
 }
 
 // reachWithin is how long a database that is still starting is waited for.
@@ -174,13 +239,7 @@ func check(ctx context.Context) error {
 				return err
 			}
 			defer srv.Close()
-			// Scoot never creates a database, so the harness does.
-			_, err = srv.Exec(ctx, fmt.Sprintf("IF DB_ID(%s) IS NULL CREATE DATABASE %s",
-				sqltext.NString(Database()), sqltext.Bracket(Database())))
-			if err != nil {
-				return err
-			}
-			_, err = srv.Exec(ctx, dropStaleStateSchema(Database()))
+			_, err = srv.Exec(ctx, dropDatabases(DatabasePrefix, leftoverAge))
 			return err
 		})
 		if err != nil {
@@ -194,9 +253,7 @@ func check(ctx context.Context) error {
 				return err
 			}
 			defer srv.Close()
-			// The tests' source objects there need a database too.
-			_, err = srv.Exec(ctx, fmt.Sprintf("IF DB_ID(%s) IS NULL CREATE DATABASE %s",
-				sqltext.NString(Database()), sqltext.Bracket(Database())))
+			_, err = srv.Exec(ctx, dropDatabases(DatabasePrefix, leftoverAge))
 			return err
 		})
 		if err != nil {
@@ -215,21 +272,27 @@ func check(ctx context.Context) error {
 	return nil
 }
 
-// dropStaleStateSchema is a batch that drops the state schema's tables from
-// a database when they are version 1 as it was before it was released: the
-// shape without pipeline_runs.error_code. A test database that outlives a
-// checkout can hold that shape, and nothing migrates it, because the
-// version did not change. The next run makes the tables again. The test and
-// the drop are one transaction under an application lock, so two test
-// processes starting together cannot drop tables the other has just made.
-func dropStaleStateSchema(database string) string {
-	table := func(name string) string { return sqltext.Bracket(database) + "._scoot." + name }
-	return fmt.Sprintf(`BEGIN TRANSACTION;
-EXEC sp_getapplock @Resource = N'scoot:test:state-shape', @LockMode = N'Exclusive', @LockOwner = N'Transaction', @LockTimeout = 60000;
-IF OBJECT_ID(%[1]s) IS NOT NULL AND COL_LENGTH(%[1]s, N'error_code') IS NULL
-	DROP TABLE IF EXISTS %[2]s, %[3]s, %[4]s, %[5]s;
-COMMIT;`,
-		sqltext.NString(table("pipeline_runs")), table("targets"), table("pipeline_runs"), table("runs"), table("schema_version"))
+// dropDatabases is a batch that drops every database whose name starts with
+// the prefix and that was created at least so long ago. It is the sweep of
+// what killed runs left (the harness's prefix, leftoverAge) and how a binary
+// drops its own (its database's name, no age), which takes with it any
+// database a test made beside it and did not drop.
+//
+// A database that cannot be dropped is passed over: another binary starting
+// at the same moment may be dropping it too.
+func dropDatabases(prefix string, olderThan time.Duration) string {
+	return fmt.Sprintf(`DECLARE @name sysname, @sql nvarchar(max);
+DECLARE leftover CURSOR LOCAL STATIC FOR
+	SELECT name FROM sys.databases
+	WHERE LEFT(name, %d) = %s AND create_date <= DATEADD(second, -%d, GETDATE());
+OPEN leftover;
+FETCH NEXT FROM leftover INTO @name;
+WHILE @@FETCH_STATUS = 0
+BEGIN
+	SET @sql = N'ALTER DATABASE ' + QUOTENAME(@name) + N' SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE ' + QUOTENAME(@name);
+	BEGIN TRY EXEC(@sql); END TRY BEGIN CATCH END CATCH;
+	FETCH NEXT FROM leftover INTO @name;
+END`, len([]rune(prefix)), sqltext.NString(prefix), int(olderThan/time.Second))
 }
 
 func waitFor(ctx context.Context, what string, try func() error) error {
@@ -277,16 +340,37 @@ type connection struct {
 	db     *duck.DB
 	srv    *mssql.Server
 	err    error
+	// mu guards made, which the signal handler reads while a test may be
+	// making the database.
+	mu sync.Mutex
+	// made says this binary's database was asked for on the instance, so
+	// there may be one to drop.
+	made bool
 }
 
+// get makes this binary's database on the instance the first time it is
+// called, and connects to it.
 func (c *connection) get() (*mssql.Server, error) {
 	c.once.Do(func() {
 		ctx := context.Background()
 		dir, _ := ExtensionDir()
-		cfg, _ := c.server(Database())
 		if c.db, c.err = open(ctx, dir, "mssql"); c.err != nil {
 			return
 		}
+		c.mu.Lock()
+		c.made = true
+		c.mu.Unlock()
+		master, err := c.onMaster(ctx, c.db)
+		if err != nil {
+			c.err = err
+			return
+		}
+		_, c.err = master.Exec(ctx, "CREATE DATABASE "+sqltext.Bracket(Database()))
+		master.Close()
+		if c.err != nil {
+			return
+		}
+		cfg, _ := c.server(Database())
 		c.srv, c.err = mssql.Connect(ctx, c.db, "fixtures", cfg)
 	})
 	return c.srv, c.err
@@ -298,7 +382,50 @@ func (c *connection) close() {
 	}
 }
 
-// Fixture is one test's own corner of the test database: a project name no
+// onMaster connects to the instance's master database in the given DuckDB.
+func (c *connection) onMaster(ctx context.Context, db *duck.DB) (*mssql.Server, error) {
+	cfg, _ := c.server("master")
+	return mssql.Connect(ctx, db, "admin", cfg)
+}
+
+// drop removes this binary's database from the instance, and any database a
+// test made beside it, when the binary made one there. It uses a DuckDB of
+// its own, so it works while tests are still using the shared one.
+func (c *connection) drop() error {
+	c.mu.Lock()
+	made := c.made
+	c.mu.Unlock()
+	if !made {
+		return nil
+	}
+	ctx := context.Background()
+	dir, _ := ExtensionDir()
+	db, err := open(ctx, dir, "mssql")
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	master, err := c.onMaster(ctx, db)
+	if err != nil {
+		return err
+	}
+	defer master.Close()
+	if _, err := master.Exec(ctx, dropDatabases(Database(), 0)); err != nil {
+		return err
+	}
+	rows, err := master.Query(ctx, fmt.Sprintf("SELECT name FROM sys.databases WHERE LEFT(name, %d) = %s",
+		len([]rune(Database())), sqltext.NString(Database())))
+	if err != nil {
+		return err
+	}
+	if len(rows) > 0 {
+		cfg, _ := c.server("master")
+		return fmt.Errorf("%v could not be dropped from %s:%d", rows, cfg.Host, cfg.Port)
+	}
+	return nil
+}
+
+// Fixture is one test's own corner of its binary's database: a project name no
 // other test has, which gives it its own state rows, and a randomly named
 // schema for its targets and its source objects. Everything in it is dropped
 // when the test ends.
@@ -320,15 +447,14 @@ func New(t *testing.T) *Fixture {
 	if !haveDir || !haveTarget {
 		t.Skipf("needs the test databases: set %s and %s, or run `make test-integration`", engine.EnvExtensionDir, EnvMSSQLPassword)
 	}
+	if !underMain.Load() {
+		t.Fatal("this package has no test main that calls testdb.Main, so nothing would drop its database: add\n\tfunc TestMain(m *testing.M) { os.Exit(testdb.Main(m)) }")
+	}
 	srv, err := shared.get()
 	if err != nil {
 		t.Fatalf("connect to the test database: %v", err)
 	}
-	var b [5]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		t.Fatal(err)
-	}
-	id := hex.EncodeToString(b[:])
+	id := randomID()
 	f := &Fixture{t: t, Project: "p_" + id, Schema: "t_" + id, srv: srv}
 	f.Exec(fmt.Sprintf("EXEC(N'CREATE SCHEMA %s')", sqltext.Bracket(f.Schema)))
 	t.Cleanup(f.drop)
@@ -513,9 +639,10 @@ trust_server_certificate: true
 }
 
 // NewDatabase makes a database of the test's own on SQL Server 2019 and
-// connects to it, for a test that cannot share the test database: one that
-// needs the state schema missing, or at a version of its choosing. It is
-// dropped when the test ends.
+// connects to it, for a test that cannot share its binary's database with
+// the binary's other tests: one that needs the state schema missing, or at a
+// version of its choosing. Its name starts with the binary's database's, and
+// it is dropped when the test ends.
 func NewDatabase(t *testing.T) *mssql.Server {
 	t.Helper()
 	f := New(t)
@@ -537,8 +664,46 @@ func NewDatabase(t *testing.T) *mssql.Server {
 }
 
 // OracleSchema is the schema on the Oracle database the tests keep their
-// tables in. The harness creates it when it is missing.
+// tables in. The harness creates it when it is missing, and it is shared by
+// every test binary: Oracle is a source only, so nothing of scoot's own
+// lives there whose shape one checkout could change under another, and each
+// test's objects have a prefix of its own. Never keep anything else in it:
+// the sweep drops what is old there.
 const OracleSchema = "SCOOT_TEST"
+
+// oraclePrefix starts the name of everything a test makes on Oracle; ten
+// hexadecimal digits of the test's own and an underscore follow it.
+const oraclePrefix = "T_"
+
+// dropOracleObjects drops the tables, views and types of the tests' schema
+// whose names start with the prefix and that were created at least so long
+// ago, and the users a test made under such a name. It is the sweep of what
+// killed runs left. What cannot be dropped is passed over: another binary
+// starting at the same moment may be dropping it too.
+func dropOracleObjects(ctx context.Context, db *duck.DB, ora *oracle.Database, prefix string, olderThan time.Duration) error {
+	named := fmt.Sprintf("SUBSTR(%%s, 1, %d) = %s AND CREATED <= SYSDATE - %d / 86400",
+		len(prefix), sqltext.String(prefix), int(olderThan/time.Second))
+	object := func(kind, suffix string) string {
+		return fmt.Sprintf(`SELECT '%s ' || OWNER || '."' || OBJECT_NAME || '"%s' FROM ALL_OBJECTS WHERE OWNER = '%s' AND OBJECT_TYPE = '%s' AND `,
+			kind, suffix, OracleSchema, kind) + fmt.Sprintf(named, "OBJECT_NAME")
+	}
+	for _, query := range []string{
+		object("VIEW", ""),
+		object("TABLE", " CASCADE CONSTRAINTS PURGE"),
+		object("TYPE", " FORCE"),
+		fmt.Sprintf(`SELECT 'USER "' || USERNAME || '" CASCADE' FROM ALL_USERS WHERE REGEXP_LIKE(USERNAME, '^%s[0-9A-F]{10}_') AND `,
+			oraclePrefix) + fmt.Sprintf(named, "USERNAME"),
+	} {
+		rows, err := ora.Query(ctx, query)
+		if err != nil {
+			return err
+		}
+		for _, row := range rows {
+			_ = oracleAdmin(ctx, db, "DROP "+fmt.Sprint(row[0]))
+		}
+	}
+	return nil
+}
 
 // oracleShared is the one connection the tests of a package use for their
 // own Oracle fixture and checking statements.
@@ -579,7 +744,9 @@ func oracleConnection() (*oracle.Database, error) {
 		if err := oracleAdmin(ctx, s.db, fmt.Sprintf(`CREATE USER %s NO AUTHENTICATION QUOTA UNLIMITED ON USERS`, OracleSchema)); err != nil &&
 			!strings.Contains(err.Error(), "ORA-01920") {
 			s.err = err
+			return
 		}
+		s.err = dropOracleObjects(ctx, s.db, s.ora, oraclePrefix, leftoverAge)
 	})
 	return s.ora, s.err
 }
@@ -620,11 +787,7 @@ func NewOracle(t *testing.T) *OracleFixture {
 	if err != nil {
 		t.Fatalf("connect to the Oracle test database: %v", err)
 	}
-	var b [5]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		t.Fatal(err)
-	}
-	o := &OracleFixture{t: t, prefix: "T_" + strings.ToUpper(hex.EncodeToString(b[:])) + "_", ora: ora}
+	o := &OracleFixture{t: t, prefix: oraclePrefix + strings.ToUpper(randomID()) + "_", ora: ora}
 	t.Cleanup(o.drop)
 	return o
 }
@@ -644,14 +807,14 @@ func (o *OracleFixture) Table(name string) string { return OracleSchema + "." + 
 func (o *OracleFixture) CreateTable(name, columns string) string {
 	o.t.Helper()
 	table := o.Table(name)
-	o.DDL("CREATE TABLE " + table + " (" + columns + ")")
+	o.Admin("CREATE TABLE " + table + " (" + columns + ")")
 	o.made = append(o.made, "TABLE "+table+" PURGE")
 	return table
 }
 
-// DDL runs a DDL statement. What it makes is the test's to drop: name it to
-// Dropping.
-func (o *OracleFixture) DDL(sql string) {
+// Admin runs a statement that defines or grants something: a CREATE, an
+// ALTER, a GRANT. What it makes is the test's to drop: name it to Dropping.
+func (o *OracleFixture) Admin(sql string) {
 	o.t.Helper()
 	if err := oracleAdmin(context.Background(), oracleShared.db, sql); err != nil {
 		o.t.Fatalf("%s\n%v", sql, err)
