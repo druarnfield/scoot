@@ -109,6 +109,8 @@ func pipelineFinished(runID string, pr engine.PipelineResult, applied pipelineru
 		RunID: &runID, Pipeline: &pr.Pipeline, Outcome: pr.Outcome, DurationMS: &ms, Error: pr.Error,
 	}
 	switch {
+	case pr.Skip != nil:
+		ev.Message = fmt.Sprintf("skipped: %s", pr.Skip.Message)
 	case pr.Error != nil:
 		ev.Level = engine.LevelError
 		ev.Message = fmt.Sprintf("failed: %s: %s", pr.Error.Code, pr.Error.Message)

@@ -16,11 +16,15 @@ import (
 func (a App) planCommand(ctx context.Context, args []string) (int, error) {
 	projectDir, environment, format := ".", "", formatText
 	selectors, excludes := []string{}, []string{}
+	var key runKey
 	var log logOptions
-	err := log.add(flags{
+	err := log.add(key.add(flags{
 		"--project-dir": &projectDir, "--environment": &environment, "-e": &environment, "--format": &format,
 		"--select": &selectors, "--exclude": &excludes,
-	}).parse("plan", args)
+	})).parse("plan", args)
+	if err == nil {
+		err = key.check()
+	}
 	if err == nil {
 		err = a.applyLog(log)
 	}
@@ -37,6 +41,7 @@ func (a App) planCommand(ctx context.Context, args []string) (int, error) {
 
 	result, err := a.Engine(opts).Plan(ctx, engine.PlanRequest{
 		ProjectDir: projectDir, Environment: environment, Select: selectors, Exclude: excludes,
+		RunKey: string(key),
 	})
 	if err != nil {
 		return 0, err
@@ -146,14 +151,15 @@ func planAction(p engine.PipelinePlan) string {
 }
 
 // planDefinition is the definition column: new, a count of changes,
-// unchanged, or - when the definition could not be derived or compared.
+// unchanged, or - when the definition could not be derived or compared, or
+// was not looked at because the pipeline is skipped.
 func planDefinition(p engine.PipelinePlan) string {
 	switch {
 	case len(p.DefinitionChanges) > 0:
 		return count(len(p.DefinitionChanges), "change")
 	case p.FirstRun:
 		return "new"
-	case p.Outcome == engine.PlanBlocked:
+	case p.Outcome == engine.PlanBlocked, p.Outcome == engine.PlanSkipped:
 		return "-"
 	}
 	return "unchanged"

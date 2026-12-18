@@ -1,0 +1,124 @@
+{
+  "project": "finance_dw",
+  "environment": "prod",
+  "full_refresh": false,
+  "run_key": "scheduled__2026-12-18T02:00:00+00:00",
+  "state_schema_exists": true,
+  "summary": {
+    "selected": 4,
+    "would_run": 2,
+    "blocked": 0,
+    "skipped": 2,
+    "warnings": 0
+  },
+  "pipelines": [
+    {
+      "pipeline": "dim_account",
+      "source": "erp",
+      "target": "dw.dim.account",
+      "strategy": "full",
+      "group_by": [],
+      "clustered_index": null,
+      "outcome": "would_run",
+      "action": "create_table",
+      "first_run": true,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": null,
+      "definition": [
+        {
+          "column": "account_id",
+          "type": "int",
+          "nullable": true
+        },
+        {
+          "column": "Account Name",
+          "type": "nvarchar(80)",
+          "nullable": true
+        },
+        {
+          "column": "opened_at",
+          "type": "datetime2(3)",
+          "nullable": true
+        },
+        {
+          "column": "active",
+          "type": "bit",
+          "nullable": true
+        }
+      ],
+      "definition_changes": [],
+      "warnings": [],
+      "block": null,
+      "skip": null
+    },
+    {
+      "pipeline": "fact_activity",
+      "source": "erp",
+      "target": "dw.fact.activity",
+      "strategy": "group_replace",
+      "group_by": [
+        "year"
+      ],
+      "clustered_index": [
+        "YEAR",
+        "account id"
+      ],
+      "outcome": "skipped",
+      "action": null,
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": null,
+      "definition": null,
+      "definition_changes": [],
+      "warnings": [],
+      "block": null,
+      "skip": {
+        "code": "run_key",
+        "message": "already succeeded in run 0193d2a4-7c1e-7b2a-9f3e-5a6b7c8d9e0f at 2026-12-18T02:04:09Z under the run key \"scheduled__2026-12-18T02:00:00+00:00\""
+      }
+    },
+    {
+      "pipeline": "log_notes",
+      "source": "erp",
+      "target": "dw.log.notes",
+      "strategy": "append",
+      "group_by": [],
+      "clustered_index": null,
+      "outcome": "would_run",
+      "action": "insert",
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": 88,
+      "definition": null,
+      "definition_changes": [],
+      "warnings": [],
+      "block": null,
+      "skip": null
+    },
+    {
+      "pipeline": "stg_orders",
+      "source": "crm",
+      "target": "dw.stg.orders",
+      "strategy": "append",
+      "group_by": [],
+      "clustered_index": null,
+      "outcome": "skipped",
+      "action": null,
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": null,
+      "definition": null,
+      "definition_changes": [],
+      "warnings": [],
+      "block": null,
+      "skip": {
+        "code": "run_key",
+        "message": "already succeeded in run 0193d2a4-7c1e-7b2a-9f3e-5a6b7c8d9e0f at 2026-12-18T01:11:53Z under the run key \"scheduled__2026-12-18T02:00:00+00:00\""
+      }
+    }
+  ]
+}

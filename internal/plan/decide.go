@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/druarnfield/scoot/internal/definition"
 	"github.com/druarnfield/scoot/internal/engine"
@@ -65,6 +66,25 @@ type Input struct {
 	CreateSchemas bool
 	Source        Source
 	Target        Target
+	// Succeeded is the pipeline's earlier success under the run's run key;
+	// nil when the run has no key or the pipeline has not succeeded under
+	// it. When it is set nothing else of the pipeline need be known.
+	Succeeded *EarlierSuccess
+}
+
+// EarlierSuccess is a pipeline run that succeeded in an earlier run of the
+// same project and environment under the same run key.
+type EarlierSuccess struct {
+	RunKey string
+	// RunID is the earlier run and At when the pipeline run succeeded.
+	RunID string
+	At    time.Time
+}
+
+// Skip says why a run leaves a pipeline alone.
+type Skip struct {
+	Code    engine.SkipCode
+	Message string
 }
 
 // Block says why a pipeline cannot run.
@@ -74,9 +94,9 @@ type Block struct {
 }
 
 // Decision is what a run would do to one target. Plan shows it and Run does
-// it: nothing else decides an action or a block.
+// it: nothing else decides an action, a block or a skip.
 type Decision struct {
-	// Action is empty when the pipeline is blocked.
+	// Action is empty when the pipeline is blocked or skipped.
 	Action engine.Action
 	// FirstRun says the run would create the target.
 	FirstRun bool
@@ -90,11 +110,20 @@ type Decision struct {
 	// on a first run.
 	Changes []definition.Change
 	Block   *Block
+	// Skip is set when the run skips the pipeline: nothing of its source or
+	// its target is looked at.
+	Skip *Skip
 }
 
 // Decide turns what is known of a pipeline, its source and its target into
 // the action a run takes, or the block that stops it.
 func Decide(in Input) Decision {
+	// A pipeline that already succeeded under the run key is skipped before
+	// anything of it is read: a retry redoes only what did not succeed.
+	if e := in.Succeeded; e != nil {
+		return Decision{Skip: &Skip{Code: engine.SkipRunKey, Message: fmt.Sprintf(
+			"already succeeded in run %s at %s under the run key %q", e.RunID, e.At.UTC().Format("2006-01-02T15:04:05Z"), e.RunKey)}}
+	}
 	// The source first: without its columns there is no definition.
 	src := in.Source
 	switch {

@@ -97,6 +97,46 @@ VALUES (%s, %s, %s, %s, %s, %s, SYSUTCDATETIME(), %s)`,
 	return err
 }
 
+// SkipPipelineRun inserts the row of a pipeline the run skipped: it started
+// and finished at once, and the reason says why.
+func SkipPipelineRun(ctx context.Context, r mssql.Runner, p PipelineRun, reason string) error {
+	_, err := r.Exec(ctx, fmt.Sprintf(`INSERT INTO _scoot.pipeline_runs (run_id, pipeline, project, target, strategy, group_by, started_at, finished_at, outcome, skip_reason)
+SELECT %s, %s, %s, %s, %s, %s, now.at, now.at, %s, %s FROM (SELECT SYSUTCDATETIME() AS at) AS now`,
+		lit(p.RunID), lit(p.Pipeline), lit(p.Project), lit(p.Target), lit(p.Strategy), groupBy(p.GroupBy),
+		lit(string(engine.OutcomeSkipped)), lit(reason)))
+	return err
+}
+
+// Earlier is a pipeline run that succeeded in an earlier run.
+type Earlier struct {
+	RunID string
+	// At is when the pipeline run finished.
+	At time.Time
+}
+
+// SucceededUnder reads which pipelines have already succeeded in a run of
+// the project and environment under the run key, by pipeline name: for each
+// the earliest such pipeline run. The key is compared exactly, whatever the
+// database's collation: case, accents and trailing spaces all count. It
+// writes nothing.
+func SucceededUnder(ctx context.Context, r mssql.Runner, project, environment, runKey string) (map[string]Earlier, error) {
+	rows, err := r.Query(ctx, fmt.Sprintf(`SELECT pr.pipeline, pr.run_id, pr.finished_at
+FROM _scoot.pipeline_runs AS pr JOIN _scoot.runs AS r ON r.run_id = pr.run_id
+WHERE r.project = %[1]s AND r.environment = %[2]s AND pr.outcome = %[4]s
+	AND r.run_key = %[3]s COLLATE Latin1_General_100_BIN2 AND DATALENGTH(r.run_key) = DATALENGTH(%[3]s)
+ORDER BY pr.finished_at DESC, pr.run_id DESC`,
+		lit(project), lit(environment), lit(runKey), lit(string(engine.OutcomeSucceeded))))
+	if err != nil {
+		return nil, err
+	}
+	// Latest first, so the earliest is the one left standing.
+	found := map[string]Earlier{}
+	for _, row := range rows {
+		found[mssql.String(row[0])] = Earlier{RunID: mssql.String(row[1]), At: mssql.Time(row[2])}
+	}
+	return found, nil
+}
+
 // Stages are the durations of a pipeline run's stages, in milliseconds; nil
 // for a stage that did not finish.
 type Stages struct {
