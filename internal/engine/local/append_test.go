@@ -505,7 +505,8 @@ func TestAFailureInsideTheControlTransactionLeavesAnAppendTargetAsItWas(t *testi
 	if g := f.Query("SELECT last_success_run_id FROM _scoot.targets WHERE project = N'" + f.Project + "'"); len(g) != 1 || mssql.String(g[0][0]) != first.RunID {
 		t.Errorf("targets rows: %v, want the first run still the last success", g)
 	}
-	want := []string{"run_started", "pipeline_started", "stage_finished:extract", "stage_finished:check", "stage_finished:load", "pipeline_finished", "run_finished"}
+	// The log event is the failed pipeline's recap before the closing line.
+	want := []string{"run_started", "pipeline_started", "stage_finished:extract", "stage_finished:check", "stage_finished:load", "pipeline_finished", "log", "run_finished"}
 	if got := sink.kinds(); !reflect.DeepEqual(got, want) {
 		t.Errorf("events:\n got %v\nwant %v", got, want)
 	}

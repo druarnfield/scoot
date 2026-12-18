@@ -15,8 +15,12 @@ import (
 // document; when the engine could not plan, stdout stays empty.
 func (a App) planCommand(ctx context.Context, args []string) (int, error) {
 	projectDir, environment, format := ".", "", formatText
+	selectors, excludes := []string{}, []string{}
 	var log logOptions
-	err := log.add(flags{"--project-dir": &projectDir, "--environment": &environment, "-e": &environment, "--format": &format}).parse("plan", args)
+	err := log.add(flags{
+		"--project-dir": &projectDir, "--environment": &environment, "-e": &environment, "--format": &format,
+		"--select": &selectors, "--exclude": &excludes,
+	}).parse("plan", args)
 	if err == nil {
 		err = a.applyLog(log)
 	}
@@ -32,7 +36,7 @@ func (a App) planCommand(ctx context.Context, args []string) (int, error) {
 	}
 
 	result, err := a.Engine(opts).Plan(ctx, engine.PlanRequest{
-		ProjectDir: projectDir, Environment: environment, Select: []string{}, Exclude: []string{},
+		ProjectDir: projectDir, Environment: environment, Select: selectors, Exclude: excludes,
 	})
 	if err != nil {
 		return 0, err
