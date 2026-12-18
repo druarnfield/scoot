@@ -30,12 +30,16 @@ COMPOSE = SCOOT_TEST_DB_PASSWORD='$(SCOOT_TEST_DB_PASSWORD)' SCOOT_TEST_MSSQL_PO
   SCOOT_TEST_MSSQL2017_PORT=$(SCOOT_TEST_MSSQL2017_PORT) SCOOT_TEST_ORACLE_PORT=$(SCOOT_TEST_ORACLE_PORT) \
   docker compose -f compose.yaml
 
-.PHONY: check extensions test databases databases-down test-integration image test-image
+.PHONY: check schemas extensions test databases databases-down test-integration image test-image
 
 ## check: formatting and vet
 check:
 	@test -z "$$(gofmt -l .)" || { echo "gofmt needed:"; gofmt -l .; exit 1; }
 	go vet ./...
+
+## schemas: regenerate the published JSON Schemas from the Go types
+schemas:
+	go run ./internal/tools/schemas schemas
 
 ## extensions: install the locked extensions for the tests (needs the network once)
 extensions:

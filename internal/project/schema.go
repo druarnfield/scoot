@@ -5,7 +5,9 @@ import "fmt"
 // The types in this file are the schema of the project files: the decoder
 // reads a file by walking one of them, so a key a type does not declare is an
 // unknown key. A `yaml` tag names the key; `scoot:"required"` makes it
-// required.
+// required and `scoot:"ref"` makes it only ever an {env: NAME} reference.
+// `default`, `pattern` and `maxLength` tags carry through to the published
+// JSON Schema (see jsonschema.go), which is generated from these types.
 
 // ProjectFile is scoot_project.yaml.
 type ProjectFile struct {
@@ -26,20 +28,20 @@ type Environment struct {
 
 	Host Value[string] `yaml:"host" scoot:"required"`
 	// Port defaults to 1433.
-	Port Value[int] `yaml:"port"`
+	Port Value[int] `yaml:"port" default:"1433"`
 	// Database is the default database: the one a two-part target is in.
 	Database Value[string] `yaml:"database" scoot:"required"`
 	User     Value[string] `yaml:"user" scoot:"required"`
-	Password Value[string] `yaml:"password" scoot:"required"`
+	Password Value[string] `yaml:"password" scoot:"required,ref"`
 	// TrustServerCertificate defaults to false.
-	TrustServerCertificate Value[bool]   `yaml:"trust_server_certificate"`
+	TrustServerCertificate Value[bool]   `yaml:"trust_server_certificate" default:"false"`
 	HostNameInCertificate  Value[string] `yaml:"host_name_in_certificate"`
 	// CreateSchemas defaults to true.
-	CreateSchemas bool `yaml:"create_schemas"`
+	CreateSchemas bool `yaml:"create_schemas" default:"true"`
 	// LockWaitSeconds defaults to 60.
-	LockWaitSeconds int `yaml:"lock_wait_seconds"`
+	LockWaitSeconds int `yaml:"lock_wait_seconds" default:"60"`
 	// LoadConnections defaults to 8.
-	LoadConnections int `yaml:"load_connections"`
+	LoadConnections int `yaml:"load_connections" default:"8"`
 }
 
 // The values of a source file's `type`.
@@ -55,10 +57,10 @@ type OracleSource struct {
 	Type string        `yaml:"type" scoot:"required"`
 	Host Value[string] `yaml:"host" scoot:"required"`
 	// Port defaults to 1521.
-	Port        Value[int]    `yaml:"port"`
+	Port        Value[int]    `yaml:"port" default:"1521"`
 	ServiceName Value[string] `yaml:"service_name" scoot:"required"`
 	User        Value[string] `yaml:"user" scoot:"required"`
-	Password    Value[string] `yaml:"password" scoot:"required"`
+	Password    Value[string] `yaml:"password" scoot:"required,ref"`
 }
 
 // SQLServerSource is a source file whose `type` is sqlserver.
@@ -68,12 +70,12 @@ type SQLServerSource struct {
 	Type string        `yaml:"type" scoot:"required"`
 	Host Value[string] `yaml:"host" scoot:"required"`
 	// Port defaults to 1433.
-	Port     Value[int]    `yaml:"port"`
+	Port     Value[int]    `yaml:"port" default:"1433"`
 	Database Value[string] `yaml:"database" scoot:"required"`
 	User     Value[string] `yaml:"user" scoot:"required"`
-	Password Value[string] `yaml:"password" scoot:"required"`
+	Password Value[string] `yaml:"password" scoot:"required,ref"`
 	// TrustServerCertificate defaults to false.
-	TrustServerCertificate Value[bool]   `yaml:"trust_server_certificate"`
+	TrustServerCertificate Value[bool]   `yaml:"trust_server_certificate" default:"false"`
 	HostNameInCertificate  Value[string] `yaml:"host_name_in_certificate"`
 }
 
@@ -88,18 +90,18 @@ const (
 type PipelineFile struct {
 	Fields `yaml:"-"`
 
-	Source string `yaml:"source" scoot:"required"`
+	Source string `yaml:"source" scoot:"required" pattern:"^[a-z][a-z0-9_]*$" maxLength:"64"`
 	// Exactly one of Table, Query and QueryFile is given.
 	Table     string `yaml:"table"`
 	Query     string `yaml:"query"`
-	QueryFile string `yaml:"query_file"`
+	QueryFile string `yaml:"query_file" pattern:"\\.sql$"`
 	// Target is schema.table or database.schema.table, as written.
-	Target         string                     `yaml:"target" scoot:"required"`
+	Target         string                     `yaml:"target" scoot:"required" pattern:"^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*){1,2}$"`
 	Strategy       string                     `yaml:"strategy" scoot:"required"`
 	GroupBy        []string                   `yaml:"group_by"`
-	Tags           []string                   `yaml:"tags"`
-	Protected      bool                       `yaml:"protected"`
-	AllowEmpty     bool                       `yaml:"allow_empty"`
+	Tags           []string                   `yaml:"tags" pattern:"^[a-z][a-z0-9_]*$" maxLength:"64"`
+	Protected      bool                       `yaml:"protected" default:"false"`
+	AllowEmpty     bool                       `yaml:"allow_empty" default:"false"`
 	ClusteredIndex []string                   `yaml:"clustered_index"`
 	Columns        map[string]*ColumnOverride `yaml:"columns"`
 	// DependsOn is reserved: absent or empty.

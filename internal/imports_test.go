@@ -69,6 +69,9 @@ var allowed = map[string][]string{
 
 	// The build-time program that installs the extensions (section 16).
 	"internal/tools/extensions": in("engine", "duck"),
+
+	// The program that writes the published JSON Schemas (section 2).
+	"internal/tools/schemas": in("project"),
 }
 
 // usesDuckDB lists the packages that may import the DuckDB driver: the "Uses
