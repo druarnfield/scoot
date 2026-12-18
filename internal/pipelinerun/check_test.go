@@ -420,3 +420,14 @@ func TestEveryDayBefore1582IsRelabelledToItsJulianLabel(t *testing.T) {
 		t.Errorf("%d days read, want %d; %d relabelled wrongly", seen, want, wrong)
 	}
 }
+
+// SQL Server's float and real hold no NaN and no infinity, and DuckDB's do.
+func TestANumberThatIsNotFiniteIsAViolation(t *testing.T) {
+	db := staged(t, `SELECT d::DOUBLE AS d, r::FLOAT AS r FROM (VALUES
+		('1.5', '1.5'), ('NaN', '2'), ('Infinity', '-Infinity'), ('-Infinity', 'NaN'), ('4.9406564584124654e-324', '-0.0'), (NULL, NULL)) t(d, r)`)
+	def := definition.Definition{Columns: []definition.Column{column("d", "float"), column("r", "real")}}
+	same(t, found(t, db, def, nil), []string{
+		"d range 3: -inf|inf|nan",
+		"r range 2: -inf|nan",
+	})
+}

@@ -389,9 +389,10 @@ func TestAFailedSliceFailsThePipelineRunAndLeavesNothingBehind(t *testing.T) {
 	result, sink, err := runIn(t, f, dir)
 	p := failedPipeline(t, result, err, engine.FailLoadFailed)
 
-	// 2628: string or binary data would be truncated.
-	if p.Error.SQLErrorNumber == nil || *p.Error.SQLErrorNumber != 2628 {
-		t.Errorf("sql_error_number = %v, want 2628 (%s)", p.Error.SQLErrorNumber, p.Error.Message)
+	// Every load goes by the bulk path, whose errors carry the server's
+	// text and no error number.
+	if !strings.Contains(p.Error.Message, "String or binary data would be truncated") || p.Error.SQLErrorNumber != nil {
+		t.Errorf("the error is %q with sql_error_number %v; want the server's truncation text and no number", p.Error.Message, p.Error.SQLErrorNumber)
 	}
 	if p.ExtractMS == nil || p.CheckMS == nil || p.LoadMS != nil || p.ApplyMS != nil {
 		t.Errorf("stage durations: extract %v, check %v, load %v, apply %v; want only the finished stages", p.ExtractMS, p.CheckMS, p.LoadMS, p.ApplyMS)
@@ -403,7 +404,7 @@ func TestAFailedSliceFailsThePipelineRunAndLeavesNothingBehind(t *testing.T) {
 		t.Error("the load table was left behind")
 	}
 	outcome, number, message := recorded(t, f, result.RunID, "dst")
-	if outcome != "failed" || mssql.Int(number) != 2628 || message != p.Error.Message {
+	if outcome != "failed" || number != nil || message != p.Error.Message {
 		t.Errorf("pipeline_runs: outcome %s, error_number %v, error_message %q", outcome, number, message)
 	}
 	if n := mssql.Int(one(t, f, "SELECT COUNT(*) FROM _scoot.targets WHERE project = N'"+f.Project+"'")); n != 0 {

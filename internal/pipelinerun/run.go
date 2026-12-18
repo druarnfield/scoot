@@ -682,7 +682,7 @@ func (r *run) load(ctx context.Context, load definition.Table, def definition.De
 			defer wg.Done()
 			// The rows so far are counted as they are read from the stage.
 			query := fmt.Sprintf(`SELECT %s FROM "%s" WHERE rowid >= %d AND rowid < %d AND %s`, strings.Join(quoted, ", "), stage, s.from, s.to, duck.RowCounter)
-			_, err := r.Environment.BulkInsert(sliceCtx, load.Database, load.Schema, load.Name, names, query)
+			_, err := r.Environment.BulkInsert(sliceCtx, load.Database, load.Schema, load.Name, names, query, s.to-s.from)
 			if err != nil {
 				mu.Lock()
 				if first == nil {

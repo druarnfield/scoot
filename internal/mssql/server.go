@@ -84,6 +84,15 @@ func Connect(ctx context.Context, db *duck.DB, name string, cfg Config) (*Server
 	if _, err := db.ExecContext(ctx, "SET GLOBAL mssql_query_timeout = 0"); err != nil {
 		return nil, asError(err)
 	}
+	// Every insert of more than one row goes by the bulk path, which sends
+	// each value's own bytes. Left alone, the extension writes an insert of
+	// 1,000 rows or fewer as INSERT ... VALUES statements, and a T-SQL
+	// literal loses a subnormal float, the sign of a negative zero, and a
+	// backslash before a line break in a string (all measured). 1 is the
+	// lowest the setting goes; BulkInsert deals with a single row itself.
+	if _, err := db.ExecContext(ctx, "SET GLOBAL mssql_insert_bcp_threshold = 1"); err != nil {
+		return nil, asError(err)
+	}
 	if err := s.attach(ctx, name, cfg.Database); err != nil {
 		return nil, err
 	}
@@ -281,9 +290,15 @@ func (s *Server) Stage(ctx context.Context, duckTable, tsql string) (int64, erro
 
 // BulkInsert writes the rows of a DuckDB query into a table of the instance,
 // as one atomic insert on a connection of its own, and returns how many it
-// wrote. The query's columns are the named columns, in order. A table made
-// since the catalog was last read needs InvalidateCache first.
-func (s *Server) BulkInsert(ctx context.Context, database, schema, table string, columns []string, duckQuery string) (int64, error) {
+// wrote. The query's columns are the named columns, in order, and rows is
+// how many rows it gives. A table made since the catalog was last read needs
+// InvalidateCache first.
+//
+// Every value goes by the bulk path, which sends its own bytes. The
+// extension will not send a single row that way, so a query of one row is
+// written twice and one of the two is then deleted: the table must be empty
+// and the caller's own until BulkInsert returns, as a load table is.
+func (s *Server) BulkInsert(ctx context.Context, database, schema, table string, columns []string, duckQuery string, rows int64) (int64, error) {
 	catalog, err := s.catalog(ctx, database)
 	if err != nil {
 		return 0, err
@@ -292,12 +307,23 @@ func (s *Server) BulkInsert(ctx context.Context, database, schema, table string,
 	for i, c := range columns {
 		quoted[i] = quoteDuck(c)
 	}
+	single := rows == 1
+	if single {
+		duckQuery = "SELECT q.* FROM (" + duckQuery + ") AS q, range(2)"
+	}
 	insert := fmt.Sprintf("INSERT INTO %s.%s.%s (%s) %s", catalog, quoteDuck(schema), quoteDuck(table), strings.Join(quoted, ", "), duckQuery)
 	trace(ctx, insert)
 	// A cancelled caller goes on without an insert the server is silent on;
 	// the insert then fails or rolls back on its own.
 	n, err, left := duck.Await(ctx, s.db, func() (int64, error) { return s.insert(ctx, insert) })
-	return n, s.left(err, left)
+	if err != nil || !single {
+		return n, s.left(err, left)
+	}
+	deleted, err := s.Exec(ctx, "DELETE TOP (1) FROM "+Quote(database)+"."+Quote(schema)+"."+Quote(table))
+	if err != nil {
+		return 0, err
+	}
+	return n - deleted, nil
 }
 
 func (s *Server) insert(ctx context.Context, insert string) (int64, error) {

@@ -158,7 +158,7 @@ func TestBulkInsertWritesAStagedQueryIntoATable(t *testing.T) {
 		t.Fatal(err)
 	}
 	n, err = f.Server().BulkInsert(ctx, testdb.Database(), f.Schema, "dst", []string{"id", "name"},
-		`SELECT "id", "name" FROM "`+stage+`" WHERE rowid < 2`)
+		`SELECT "id", "name" FROM "`+stage+`" WHERE rowid < 2`, 2)
 	if err != nil || n != 2 {
 		t.Fatalf("BulkInsert: %d rows, %v; want 2", n, err)
 	}

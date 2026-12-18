@@ -73,13 +73,11 @@ var mainProbes = []probe{
 		values: []string{"1.5", "0.00000000005", "-0.00000000005", "1234567890123456789012345678.12345678915", "1/3", "-42"}},
 	{name: "BF", typ: "BINARY_FLOAT", kind: "bf", target: "real",
 		values: []string{"1.1f", "3.40282347E+38f", "1.40129846E-45f", "-0f", "-1.17549435E-38f"}},
-	// The smallest normal double. A subnormal one (the spike's 4.9E-324) is
-	// not here: an extract of up to 1,000 rows is written as INSERT
-	// statements, and SQL Server reads a subnormal literal as 0. The bulk
-	// path, over 1,000 rows, carries it exactly. That is the write path's,
-	// whatever the source.
+	// The smallest normal double and the smallest subnormal one (the
+	// spike's 4.9E-324): every extract goes by the bulk path, which carries
+	// both exactly however few its rows.
 	{name: "BD", typ: "BINARY_DOUBLE", kind: "bd", target: "float",
-		values: []string{"1.1d", "1.7976931348623157E+308d", "2.2250738585072014E-308d", "-0d", "0.1d"}},
+		values: []string{"1.1d", "1.7976931348623157E+308d", "2.2250738585072014E-308d", "4.9E-324d", "-0d", "0.1d"}},
 	{name: "D", typ: "DATE", kind: "ts", target: "datetime2(0)", values: []string{
 		"TO_DATE('2020-02-29 12:34:56', 'YYYY-MM-DD HH24:MI:SS')", "TO_DATE('9999-12-31 23:59:59', 'YYYY-MM-DD HH24:MI:SS')",
 		"TO_DATE('1582-10-15', 'YYYY-MM-DD')", "TO_DATE('1753-01-01', 'YYYY-MM-DD')",

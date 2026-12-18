@@ -16,7 +16,8 @@ const (
 	CheckNull CheckKind = "null"
 	// CheckLength is a value longer than a bounded string or binary column.
 	CheckLength CheckKind = "length"
-	// CheckRange is a date or time outside the range of its target type.
+	// CheckRange is a date or time outside the range of its target type, or
+	// a floating-point number that is not finite.
 	CheckRange CheckKind = "range"
 	// CheckCodePage is a character the target database's default code page
 	// does not hold, in an overridden char or varchar column.
@@ -153,7 +154,8 @@ const longerInUTF16 = `CASE WHEN length(%[1]s) > %[2]d THEN true WHEN strlen(%[1
 // Checks are the tests of the staged extract against the definition, run
 // once every declared type is converted to: the length of every bounded
 // string and binary column, a NULL in every non-nullable column, every
-// date and time column against the range of its target type, and every
+// date and time column against the range of its target type, every float
+// and real column for a number that is not finite, and every
 // character of an overridden char or varchar column against the code page,
 // when one is given. Loss of precision is never tested.
 func (d Definition) Checks(page *CodePage) []Check {
@@ -214,6 +216,11 @@ func (d Definition) Checks(page *CodePage) []Check {
 		case "datetimeoffset":
 			check(CheckRange, "0001-01-01 to 9999-12-31",
 				fmt.Sprintf("%[1]s < TIMESTAMPTZ '0001-01-01 00:00:00+00' OR %[1]s > TIMESTAMPTZ '9999-12-31 23:59:59.999999+00'", q), "CAST("+q+" AS VARCHAR)", false)
+		case "float", "real":
+			// DuckDB's floating-point types hold NaN and the infinities,
+			// which SQL Server's lack.
+			check(CheckRange, "finite numbers only",
+				fmt.Sprintf("isnan(%[1]s) OR isinf(%[1]s)", q), "CAST("+q+" AS VARCHAR)", false)
 		case "time":
 			// DuckDB's TIME also holds 24:00:00, which SQL Server's lacks.
 			check(CheckRange, "00:00:00 to 23:59:59.999999",
