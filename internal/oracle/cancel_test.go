@@ -22,7 +22,7 @@ func TestACancelledStatementOracleIsSilentOnReturnsWithoutIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	// About 9 seconds of counting on the test database, and no row until
-	// the end. It must end on its own: an abandoned statement runs on.
+	// the end. It must end on its own: a statement left running runs on.
 	const silent = `SELECT COUNT(*) AS X FROM (SELECT 1 FROM DUAL CONNECT BY LEVEL <= 3000) a
 CROSS JOIN (SELECT 1 FROM DUAL CONNECT BY LEVEL <= 3000) b
 CROSS JOIN (SELECT 1 FROM DUAL CONNECT BY LEVEL <= 15) c`

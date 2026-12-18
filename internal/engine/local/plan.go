@@ -26,11 +26,11 @@ func (e *Engine) Plan(ctx context.Context, req engine.PlanRequest) (result engin
 	if err := ctx.Err(); err != nil {
 		return engine.PlanResult{}, err
 	}
-	job, err := e.prepare(c, req.ProjectDir, req.Environment, req.Select, req.Exclude, withSources)
+	prep, err := e.prepare(c, req.ProjectDir, req.Environment, req.Select, req.Exclude, withSources)
 	if err != nil {
 		return engine.PlanResult{}, err
 	}
-	db, instance, err := e.connect(ctx, job)
+	db, instance, err := e.connect(ctx, prep)
 	if err != nil {
 		return engine.PlanResult{}, err
 	}
@@ -42,7 +42,7 @@ func (e *Engine) Plan(ctx context.Context, req engine.PlanRequest) (result engin
 	version, stateExists, err := state.ReadVersion(ctx, instance)
 	switch {
 	case err != nil:
-		return engine.PlanResult{}, unreadable(job.envName, err, "the state schema's version could not be read")
+		return engine.PlanResult{}, unreadable(prep.envName, err, "the state schema's version could not be read")
 	case version > state.Version:
 		return engine.PlanResult{}, state.Newer(version)
 	case stateExists && version < state.Version:
@@ -52,7 +52,7 @@ func (e *Engine) Plan(ctx context.Context, req engine.PlanRequest) (result engin
 	// A missing state schema holds no earlier run: a run key skips nothing.
 	var earlier map[string]plan.EarlierSuccess
 	if stateExists {
-		if earlier, err = succeededUnder(ctx, instance, job, req.RunKey); err != nil {
+		if earlier, err = succeededUnder(ctx, instance, prep, req.RunKey); err != nil {
 			return engine.PlanResult{}, err
 		}
 	}
@@ -66,39 +66,39 @@ func (e *Engine) Plan(ctx context.Context, req engine.PlanRequest) (result engin
 		}
 	}()
 	var inputs []plan.Input
-	for _, pipeline := range job.pipelines {
+	for _, pipeline := range prep.pipelines {
 		// A pipeline the run would skip is not looked at, and its source is
 		// not tried for it.
 		if e, found := earlier[pipeline.Name]; found {
-			inputs = append(inputs, skipInput(job, pipeline, e))
+			inputs = append(inputs, skipInput(prep, pipeline, e))
 			continue
 		}
-		src := job.project.Source(pipeline.File.Source)
+		src := prep.project.Source(pipeline.File.Source)
 		conn, tried := sources[src.Name]
 		if !tried {
-			conn = pipelinerun.ConnectSource(ctx, db, fmt.Sprintf("src_%d", len(sources)), src, job.lookup)
+			conn = pipelinerun.ConnectSource(ctx, db, fmt.Sprintf("src_%d", len(sources)), src, prep.lookup)
 			sources[src.Name] = conn
 		}
 		if err := ctx.Err(); err != nil {
 			return engine.PlanResult{}, err
 		}
-		target := targetOf(pipeline, job.settings.Database)
+		target := targetOf(pipeline, prep.settings.Database)
 		facts, err := pipelinerun.Inspect(ctx, pipelinerun.Subject{
-			Environment: instance, Project: job.project.File.Name, StateSchemaExists: stateExists,
+			Environment: instance, Project: prep.project.File.Name, StateSchemaExists: stateExists,
 			Pipeline: pipeline, Source: src, Connection: conn,
-			Target: target, CreateSchemas: job.settings.CreateSchemas, FullRefresh: req.FullRefresh,
+			Target: target, CreateSchemas: prep.settings.CreateSchemas, FullRefresh: req.FullRefresh,
 		})
 		if err != nil {
 			if ctxErr := ctx.Err(); ctxErr != nil {
 				return engine.PlanResult{}, ctxErr
 			}
-			return engine.PlanResult{}, unreadable(job.envName, err, "what is at %s could not be read", target)
+			return engine.PlanResult{}, unreadable(prep.envName, err, "what is at %s could not be read", target)
 		}
 		inputs = append(inputs, facts.Input)
 	}
 
 	return plan.Result(plan.Header{
-		Project: job.project.File.Name, Environment: job.envName,
+		Project: prep.project.File.Name, Environment: prep.envName,
 		FullRefresh: req.FullRefresh, RunKey: req.RunKey, StateSchemaExists: stateExists,
 	}, inputs), nil
 }

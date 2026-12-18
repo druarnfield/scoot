@@ -31,10 +31,10 @@ type Tx struct {
 	abortOn bool
 	done    bool
 	stop    chan struct{}
-	// abandoned is set when the caller of a statement was cancelled and
+	// inFlight is set when the caller of a statement was cancelled and
 	// went on without it: it is closed when the statement ends. Until then
 	// the connection is busy, and the transaction is dead.
-	abandoned <-chan struct{}
+	inFlight <-chan struct{}
 }
 
 // ran notes how a statement ended: any error kills the transaction.
@@ -43,7 +43,7 @@ func (tx *Tx) ran(err error, left <-chan struct{}) error {
 		tx.failed = err
 	}
 	if left != nil {
-		tx.abandoned = left
+		tx.inFlight = left
 	}
 	return err
 }
@@ -240,7 +240,7 @@ func (tx *Tx) Commit(ctx context.Context) error {
 		_, err := tx.conn.ExecContext(ctx, "COMMIT")
 		return struct{}{}, err
 	})
-	tx.abandoned = left
+	tx.inFlight = left
 	tx.finish()
 	if err != nil {
 		return &CommitError{Err: asError(err)}
@@ -272,14 +272,14 @@ func (tx *Tx) Rollback() {
 // finish rolls back whatever is open and releases the connection. After a
 // commit the rollback finds nothing to do.
 //
-// A connection still busy with an abandoned statement cannot be rolled back
+// A connection still busy with a statement left running cannot be rolled back
 // yet: that is done when the statement ends, and finish does not wait for
 // it. Until then SQL Server keeps the transaction and its locks, unless the
 // process ends first, which rolls it back too.
 func (tx *Tx) finish() {
 	tx.done = true
 	close(tx.stop)
-	if tx.abandoned == nil {
+	if tx.inFlight == nil {
 		rollback(tx.conn)
 		tx.conn.Close()
 		return
@@ -290,7 +290,7 @@ func (tx *Tx) finish() {
 	go func() {
 		defer release()
 		defer close(gone)
-		<-tx.abandoned
+		<-tx.inFlight
 		rollback(tx.conn)
 		tx.conn.Close()
 	}()

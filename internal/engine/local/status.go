@@ -28,11 +28,11 @@ func (e *Engine) Status(ctx context.Context, req engine.StatusRequest) (result e
 	if err := ctx.Err(); err != nil {
 		return engine.StatusResult{}, err
 	}
-	job, err := e.prepare(c, req.ProjectDir, req.Environment, req.Select, req.Exclude, withoutSources)
+	prep, err := e.prepare(c, req.ProjectDir, req.Environment, req.Select, req.Exclude, withoutSources)
 	if err != nil {
 		return engine.StatusResult{}, err
 	}
-	db, instance, err := e.connect(ctx, job)
+	db, instance, err := e.connect(ctx, prep)
 	if err != nil {
 		return engine.StatusResult{}, err
 	}
@@ -42,28 +42,28 @@ func (e *Engine) Status(ctx context.Context, req engine.StatusRequest) (result e
 	version, stateExists, err := state.ReadVersion(ctx, instance)
 	switch {
 	case err != nil:
-		return engine.StatusResult{}, unreadable(job.envName, err, "the state schema's version could not be read")
+		return engine.StatusResult{}, unreadable(prep.envName, err, "the state schema's version could not be read")
 	case version > state.Version:
 		return engine.StatusResult{}, state.Newer(version)
 	case stateExists && version < state.Version:
 		return engine.StatusResult{}, state.Older(version)
 	}
-	projectName := job.project.File.Name
+	projectName := prep.project.File.Name
 	result = engine.StatusResult{
-		Project: projectName, Environment: job.envName, StateSchemaExists: stateExists,
+		Project: projectName, Environment: prep.envName, StateSchemaExists: stateExists,
 		Pipelines: []engine.PipelineStatus{},
 	}
 
 	if req.RunID != "" {
 		unknown := func(why string) error {
-			return engine.Errorf(engine.CodeUnknownRun, "there is no run %s of the project %s in the environment %s%s", req.RunID, projectName, job.envName, why)
+			return engine.Errorf(engine.CodeUnknownRun, "there is no run %s of the project %s in the environment %s%s", req.RunID, projectName, prep.envName, why)
 		}
 		if !stateExists {
 			return engine.StatusResult{}, unknown(fmt.Sprintf(": there is no state schema %s, which the first run creates", state.Schema))
 		}
-		run, recorded, err := state.ReadRun(ctx, instance, projectName, job.envName, req.RunID)
+		run, recorded, err := state.ReadRun(ctx, instance, projectName, prep.envName, req.RunID)
 		if err != nil {
-			return engine.StatusResult{}, unreadable(job.envName, err, "the run %s could not be read", req.RunID)
+			return engine.StatusResult{}, unreadable(prep.envName, err, "the run %s could not be read", req.RunID)
 		}
 		if run == nil {
 			return engine.StatusResult{}, unknown("")
@@ -77,7 +77,7 @@ func (e *Engine) Status(ctx context.Context, req engine.StatusRequest) (result e
 		// pipeline no longer in the project is shown unless they are given.
 		filtered := len(req.Select) > 0 || len(req.Exclude) > 0
 		for _, rec := range recorded {
-			if filtered && !slices.ContainsFunc(job.pipelines, func(p *project.Pipeline) bool { return p.Name == rec.Pipeline }) {
+			if filtered && !slices.ContainsFunc(prep.pipelines, func(p *project.Pipeline) bool { return p.Name == rec.Pipeline }) {
 				continue
 			}
 			result.Pipelines = append(result.Pipelines, pipelineStatus(rec.Pipeline, rec.Target, &rec))
@@ -87,16 +87,16 @@ func (e *Engine) Status(ctx context.Context, req engine.StatusRequest) (result e
 
 	var latest map[string]state.Recorded
 	if stateExists {
-		if latest, err = state.Latest(ctx, instance, projectName, job.envName); err != nil {
-			return engine.StatusResult{}, unreadable(job.envName, err, "the pipeline runs could not be read")
+		if latest, err = state.Latest(ctx, instance, projectName, prep.envName); err != nil {
+			return engine.StatusResult{}, unreadable(prep.envName, err, "the pipeline runs could not be read")
 		}
 	}
-	for _, pipeline := range job.pipelines {
+	for _, pipeline := range prep.pipelines {
 		var rec *state.Recorded
 		if found, ok := latest[pipeline.Name]; ok {
 			rec = &found
 		}
-		result.Pipelines = append(result.Pipelines, pipelineStatus(pipeline.Name, targetOf(pipeline, job.settings.Database).String(), rec))
+		result.Pipelines = append(result.Pipelines, pipelineStatus(pipeline.Name, targetOf(pipeline, prep.settings.Database).String(), rec))
 	}
 	return result, nil
 }

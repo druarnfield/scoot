@@ -8,29 +8,29 @@ import (
 	"time"
 )
 
-// AbandonAfter is how long a cancelled statement is waited for before its
+// LeaveAfter is how long a cancelled statement is waited for before its
 // caller goes on without it.
-const AbandonAfter = 500 * time.Millisecond
+const LeaveAfter = 500 * time.Millisecond
 
-// Abandoned is the error of a statement whose caller was cancelled and went
+// LeftRunning is the error of a statement whose caller was cancelled and went
 // on without it. It unwraps to the context's error.
-type Abandoned struct {
+type LeftRunning struct {
 	Cause error
 }
 
-func (e *Abandoned) Error() string {
-	return fmt.Sprintf("%v: the statement did not stop within %s of being cancelled and was left to end on its own", e.Cause, AbandonAfter)
+func (e *LeftRunning) Error() string {
+	return fmt.Sprintf("%v: the statement did not stop within %s of being cancelled and was left to end on its own", e.Cause, LeaveAfter)
 }
 
-func (e *Abandoned) Unwrap() error { return e.Cause }
+func (e *LeftRunning) Unwrap() error { return e.Cause }
 
 // Await runs do, a statement under ctx, and returns what it returns.
 //
 // Cancelling a statement stops it only when the extension running it next
 // looks: one waiting on a server that sends nothing, for a lock or for the
 // first row of a slow query, does not look until the server answers. So when
-// ctx is cancelled and do has not returned AbandonAfter later, Await returns
-// an *Abandoned error and a channel that is closed when do does return; do
+// ctx is cancelled and do has not returned LeaveAfter later, Await returns
+// a *LeftRunning error and a channel that is closed when do does return; do
 // carries on until then, and the DuckDB stays open for it. The channel is
 // nil when do was waited for.
 func Await[T any](ctx context.Context, db *DB, do func() (T, error)) (T, error, <-chan struct{}) {
@@ -52,14 +52,14 @@ func Await[T any](ctx context.Context, db *DB, do func() (T, error)) (T, error, 
 		return r.v, cancelled(ctx, r.err), nil
 	case <-ctx.Done():
 	}
-	wait := time.NewTimer(AbandonAfter)
+	wait := time.NewTimer(LeaveAfter)
 	defer wait.Stop()
 	select {
 	case r := <-done:
 		return r.v, cancelled(ctx, r.err), nil
 	case <-wait.C:
 		var zero T
-		return zero, &Abandoned{Cause: context.Cause(ctx)}, left
+		return zero, &LeftRunning{Cause: context.Cause(ctx)}, left
 	}
 }
 
@@ -84,7 +84,7 @@ func (db *DB) hold() (release func()) {
 
 // Hold keeps the DuckDB open, whatever Close is called meanwhile, until the
 // returned function is called: for work that goes on after a statement was
-// abandoned.
+// left running.
 func (db *DB) Hold() (release func()) { return db.hold() }
 
 // Busy reports whether a statement is in flight under Await, or the DuckDB
@@ -95,7 +95,7 @@ func (db *DB) Busy() bool {
 	return db.held > 0
 }
 
-// Close closes the DuckDB. While an abandoned statement is still in flight
+// Close closes the DuckDB. While a statement left running is still in flight
 // it returns at once, and the DuckDB closes when the last one ends.
 func (db *DB) Close() error {
 	db.mu.Lock()

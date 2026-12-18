@@ -98,12 +98,12 @@ func TestACancelledStatementTheServerIsSilentOnReturnsWithoutIt(t *testing.T) {
 			}
 			if mssql.Int(locked[0][0]) == 0 {
 				if n := mssql.Int(rows[0][0]); n != 0 {
-					t.Errorf("%d rows of the abandoned transaction were committed", n)
+					t.Errorf("%d rows of the cancelled transaction were committed", n)
 				}
 				break
 			}
 			if time.Now().After(deadline) {
-				t.Fatal("the abandoned transaction still holds its locks")
+				t.Fatal("the cancelled transaction still holds its locks")
 			}
 			time.Sleep(250 * time.Millisecond)
 		}

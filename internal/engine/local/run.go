@@ -61,7 +61,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 	if err != nil {
 		return engine.RunResult{}, err
 	}
-	job, err := e.prepare(c, req.ProjectDir, req.Environment, req.Select, req.Exclude, withSources)
+	prep, err := e.prepare(c, req.ProjectDir, req.Environment, req.Select, req.Exclude, withSources)
 	if err != nil {
 		return engine.RunResult{}, err
 	}
@@ -71,7 +71,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 			c.emit(engine.Event{Event: engine.EventLog, Level: engine.LevelDebug, RunID: &runID, Message: statement})
 		})
 	}
-	p, envName, settings, pipelines, lookup := job.project, job.envName, job.settings, job.pipelines, job.lookup
+	p, envName, settings, pipelines, lookup := prep.project, prep.envName, prep.settings, prep.pipelines, prep.lookup
 
 	result = engine.RunResult{
 		RunID: runID, Project: p.File.Name, Environment: envName, FullRefresh: req.FullRefresh,
@@ -129,7 +129,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 		return result, nil
 	}
 
-	db, instance, err := e.connect(ctx, job)
+	db, instance, err := e.connect(ctx, prep)
 	if err != nil {
 		return early(err)
 	}
@@ -151,7 +151,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 		}
 		closeAll()
 	}()
-	st := &stateWriter{db: db, instance: instance, config: instanceConfig(job.settings)}
+	st := &stateWriter{db: db, instance: instance, config: instanceConfig(prep.settings)}
 	tidy = append(tidy, st.close)
 
 	if err := migrate(ctx, instance); err != nil {
@@ -178,7 +178,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 
 	// What already succeeded under the run key is read once, before the run
 	// records anything of its own.
-	earlier, err := succeededUnder(ctx, instance, job, req.RunKey)
+	earlier, err := succeededUnder(ctx, instance, prep, req.RunKey)
 	if err != nil {
 		return early(err)
 	}
@@ -247,7 +247,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 			break
 		}
 		target := targetOf(pipeline, settings.Database)
-		if skip := skipped(job, pipeline, earlier); skip != nil {
+		if skip := skipped(prep, pipeline, earlier); skip != nil {
 			// The reason goes into the state row: redacted first.
 			pr := engine.Redact(c.redactor(), result.Pipelines[i])
 			outcome := engine.OutcomeSkipped
@@ -292,7 +292,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 		var succeeded func(context.Context) (*plan.EarlierSuccess, error)
 		if req.RunKey != "" {
 			succeeded = func(ctx context.Context) (*plan.EarlierSuccess, error) {
-				found, err := succeededUnder(ctx, st.instance, job, req.RunKey)
+				found, err := succeededUnder(ctx, st.instance, prep, req.RunKey)
 				if e, ok := found[pipeline.Name]; ok {
 					return &e, err
 				}
@@ -428,16 +428,16 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 
 // succeededUnder reads the pipelines that already succeeded under the run
 // key in this project and environment; none when there is no key.
-func succeededUnder(ctx context.Context, instance mssql.Runner, j *job, runKey string) (map[string]plan.EarlierSuccess, error) {
+func succeededUnder(ctx context.Context, instance mssql.Runner, prep *prepared, runKey string) (map[string]plan.EarlierSuccess, error) {
 	if runKey == "" {
 		return nil, nil
 	}
-	found, err := state.SucceededUnder(ctx, instance, j.project.File.Name, j.envName, runKey)
+	found, err := state.SucceededUnder(ctx, instance, prep.project.File.Name, prep.envName, runKey)
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, ctxErr
 		}
-		return nil, unreadable(j.envName, err, "the earlier runs under the run key could not be read from %s", state.Schema)
+		return nil, unreadable(prep.envName, err, "the earlier runs under the run key could not be read from %s", state.Schema)
 	}
 	earlier := map[string]plan.EarlierSuccess{}
 	for pipeline, e := range found {
@@ -448,12 +448,12 @@ func succeededUnder(ctx context.Context, instance mssql.Runner, j *job, runKey s
 
 // skipped is why a run skips a pipeline that already succeeded under its run
 // key, or nil when it runs. The decision is the one plan shows.
-func skipped(j *job, pipeline *project.Pipeline, earlier map[string]plan.EarlierSuccess) *engine.Skip {
+func skipped(prep *prepared, pipeline *project.Pipeline, earlier map[string]plan.EarlierSuccess) *engine.Skip {
 	e, found := earlier[pipeline.Name]
 	if !found {
 		return nil
 	}
-	d := plan.Decide(skipInput(j, pipeline, e))
+	d := plan.Decide(skipInput(prep, pipeline, e))
 	if d.Skip == nil {
 		return nil
 	}
@@ -462,11 +462,11 @@ func skipped(j *job, pipeline *project.Pipeline, earlier map[string]plan.Earlier
 
 // skipInput is what a decision about a pipeline that already succeeded under
 // the run key is made from: nothing of its source or target is read.
-func skipInput(j *job, pipeline *project.Pipeline, e plan.EarlierSuccess) plan.Input {
+func skipInput(prep *prepared, pipeline *project.Pipeline, e plan.EarlierSuccess) plan.Input {
 	// With an earlier success Inspect reads nothing, so it cannot fail.
 	facts, _ := pipelinerun.Inspect(context.Background(), pipelinerun.Subject{
-		Project: j.project.File.Name, Pipeline: pipeline, Source: j.project.Source(pipeline.File.Source),
-		Target: targetOf(pipeline, j.settings.Database), CreateSchemas: j.settings.CreateSchemas, Succeeded: &e,
+		Project: prep.project.File.Name, Pipeline: pipeline, Source: prep.project.Source(pipeline.File.Source),
+		Target: targetOf(pipeline, prep.settings.Database), CreateSchemas: prep.settings.CreateSchemas, Succeeded: &e,
 	})
 	return facts.Input
 }
@@ -534,10 +534,10 @@ func (w *stateWriter) close() {
 	}
 }
 
-// job is what an operation on a project's pipelines works from: the valid
+// prepared is what an operation on a project's pipelines works from: the valid
 // project, the chosen environment with its connection values resolved, and
 // the selected pipelines in name order.
-type job struct {
+type prepared struct {
 	project   *project.Project
 	envName   string
 	settings  project.ResolvedEnvironment
@@ -560,7 +560,7 @@ const (
 // operation reads sources, of the sources the selected pipelines use, and
 // no others. From the moment the project is read, c redacts the values of
 // its password variables.
-func (e *Engine) prepare(c *call, projectDir, environment string, selectors, excludes []string, sources bool) (*job, error) {
+func (e *Engine) prepare(c *call, projectDir, environment string, selectors, excludes []string, sources bool) (*prepared, error) {
 	loaded, err := project.Load(projectDir)
 	if err != nil {
 		return nil, err
@@ -614,16 +614,16 @@ func (e *Engine) prepare(c *call, projectDir, environment string, selectors, exc
 	if len(problems) > 0 {
 		return nil, invalidProject(problems)
 	}
-	return &job{project: p, envName: envName, settings: settings, pipelines: pipelines, lookup: lookup, sources: sources}, nil
+	return &prepared{project: p, envName: envName, settings: settings, pipelines: pipelines, lookup: lookup, sources: sources}, nil
 }
 
 // connect opens the call's DuckDB, with the source extensions the selected
 // pipelines need when the operation reads sources, and connects to the
 // environment's instance. The caller closes both.
-func (e *Engine) connect(ctx context.Context, j *job) (*duck.DB, *mssql.Server, error) {
+func (e *Engine) connect(ctx context.Context, prep *prepared) (*duck.DB, *mssql.Server, error) {
 	var sourceExtensions []string
-	for _, pipeline := range j.pipelines {
-		if src := j.project.Source(pipeline.File.Source); j.sources && src != nil && src.Type == project.SourceOracle && !slices.Contains(sourceExtensions, "oracle_scanner") {
+	for _, pipeline := range prep.pipelines {
+		if src := prep.project.Source(pipeline.File.Source); prep.sources && src != nil && src.Type == project.SourceOracle && !slices.Contains(sourceExtensions, "oracle_scanner") {
 			sourceExtensions = append(sourceExtensions, "oracle_scanner")
 		}
 	}
@@ -631,10 +631,10 @@ func (e *Engine) connect(ctx context.Context, j *job) (*duck.DB, *mssql.Server, 
 	if err != nil {
 		return nil, nil, err
 	}
-	instance, err := mssql.Connect(ctx, db, "environment", instanceConfig(j.settings))
+	instance, err := mssql.Connect(ctx, db, "environment", instanceConfig(prep.settings))
 	if err != nil {
 		db.Close()
-		return nil, nil, engine.Errorf(engine.CodeEnvironmentUnreachable, "the environment %s could not be connected to: %v", j.envName, err)
+		return nil, nil, engine.Errorf(engine.CodeEnvironmentUnreachable, "the environment %s could not be connected to: %v", prep.envName, err)
 	}
 	return db, instance, nil
 }
