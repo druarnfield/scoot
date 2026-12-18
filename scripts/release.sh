@@ -33,6 +33,12 @@ if found=$(docker pull --quiet "$ref" 2>&1); then
 else
 	# Only a registry saying the tag is not there lets the release go on. Any
 	# other failure might hide a published tag, which a push would replace.
+	#
+	# "denied" counts as not there because it is what GHCR answers for a
+	# package that does not exist yet, which is what the first release of
+	# all meets. It is also what a login without rights gets for a tag that
+	# does exist; the push below then needs the same rights and is denied
+	# too, so nothing is replaced.
 	case $found in
 	*"manifest unknown"* | *"not found"* | *"name unknown"* | *denied*) ;;
 	*)
