@@ -244,7 +244,7 @@ func (a App) version(ctx context.Context) error {
 }
 
 func (a App) engineOptions() engine.Options {
-	return engine.Options{LookupEnv: a.lookupEnv, MinLevel: a.log.minLevel()}
+	return engine.Options{LookupEnv: a.lookupEnv, MinLevel: a.log.minLevel(), StagePoints: a.stagePoints()}
 }
 
 // lookupEnv looks up a variable through the app's lookup; none is set when

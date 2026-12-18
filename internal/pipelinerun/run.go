@@ -55,6 +55,13 @@ type Request struct {
 	// ProgressEvery is how often a running stage reports its rows so far;
 	// zero means DefaultProgressEvery.
 	ProgressEvery time.Duration
+	// Recorded reads the pipeline run's recorded outcome on a fresh
+	// connection, waiting at most wait for a transaction that holds the
+	// row. It is how a commit that returned an error is resolved.
+	Recorded func(ctx context.Context, wait time.Duration) (string, error)
+	// StagePoints is for the crash-safety tests only; it holds nothing in a
+	// released build.
+	StagePoints engine.StagePoints
 }
 
 // DefaultProgressEvery is how often a running stage reports its progress:
@@ -83,6 +90,9 @@ type run struct {
 	// loadMade says the load table may exist: it was created, or its
 	// creation was sent, and it has been neither dropped nor moved since.
 	loadMade bool
+	// points is what the crash-safety tests' build keeps between stage
+	// points; nothing in a released build.
+	points stagePointState
 }
 
 // interruptedDropLimit bounds the best-effort drop of the load table of a
@@ -127,6 +137,11 @@ func failWith(code engine.PipelineErrorCode, err error, format string, args ...a
 // cancelled, the control transaction rolled back and the load table dropped
 // on a best-effort basis. The result's outcome is then interrupted, with no
 // error; the caller marks the row.
+//
+// A commit that returned an error is resolved by reading the row again
+// (Request.Recorded). When that fails too the pipeline run fails with
+// outcome_unknown, cancelled or not, and the caller leaves the row as it
+// is: running, unless the commit landed.
 func Run(ctx context.Context, req Request) (engine.PipelineResult, Applied) {
 	r := &run{Request: req, result: engine.PipelineResult{
 		Pipeline: req.Pipeline.Name,
@@ -148,7 +163,7 @@ func Run(ctx context.Context, req Request) (engine.PipelineResult, Applied) {
 		r.dropLoadTable(ctx, definition.LoadTable(req.Target))
 		outcome = engine.OutcomeFailed
 		r.applied = Applied{}
-		if ctx.Err() != nil {
+		if ctx.Err() != nil && f.code != engine.FailOutcomeUnknown {
 			// A statement that failed under a cancelled context was stopped,
 			// not refused.
 			outcome = engine.OutcomeInterrupted
@@ -260,6 +275,9 @@ func (r *run) stages(ctx context.Context) *failure {
 		return failWith(engine.FailExtractFailed, err, "reading %s from the source %s failed", facts.Input.Source.Object, r.Source.Name)
 	}
 	r.result.RowsExtracted = &rows
+	if err := r.reached(ctx, afterStaging, control); err != nil {
+		return fail(engine.FailExtractFailed, "%v", err)
+	}
 	r.result.ExtractMS = r.finished(engine.StageExtract, started, rows)
 	if rows == 0 && r.Pipeline.File.Strategy == project.StrategyFull && !r.Pipeline.File.AllowEmpty {
 		return fail(engine.FailEmptyExtract, "the extract is empty and %s is a full pipeline: set allow_empty: true if an empty target is right", r.Pipeline.Name)
@@ -320,6 +338,10 @@ func (r *run) stages(ctx context.Context) *failure {
 		if f != nil {
 			return f
 		}
+		if err := r.reached(ctx, afterLoad, control); err != nil {
+			r.dropLoadTable(ctx, load)
+			return fail(engine.FailLoadFailed, "%v", err)
+		}
 	}
 	r.result.LoadMS = r.finished(engine.StageLoad, started, rows)
 
@@ -366,7 +388,29 @@ func (r *run) stages(ctx context.Context) *failure {
 		}, r.RunID)
 	}
 	if err == nil {
+		err = r.reached(ctx, beforeCommit, control)
+	}
+	if err == nil {
+		// A run that was cancelled sends no COMMIT: it rolls back.
+		err = ctx.Err()
+	}
+	if err == nil {
 		err = control.Commit(ctx)
+		if err == nil {
+			if injected := r.reached(ctx, afterCommit, control); injected != nil {
+				err = &mssql.CommitError{Err: injected}
+			}
+		}
+		// A COMMIT that was sent and answered with an error may have landed
+		// all the same: the pipeline run's row, which commits with the
+		// change to the target or not at all, says which.
+		var sent *mssql.CommitError
+		if errors.As(err, &sent) {
+			if f := r.resolve(ctx, sent.Err, load); f != nil {
+				return f
+			}
+			err = nil
+		}
 	}
 	if err != nil {
 		control.Rollback()
@@ -387,6 +431,49 @@ func (r *run) stages(ctx context.Context) *failure {
 		r.warn("the catalog cache could not be invalidated after the commit: %v", err)
 	}
 	return nil
+}
+
+// rereadWait is how long the re-read of a pipeline run's row waits for a
+// control transaction the server has not ended yet; shorter when the run
+// was cancelled.
+const (
+	rereadWait            = 30 * time.Second
+	interruptedRereadWait = time.Second
+)
+
+// resolve finds out what became of a commit that returned an error, by
+// reading the pipeline run's row again on a fresh connection. It returns
+// nil when the row says succeeded: the commit landed. A row still running
+// means it did not, and the pipeline run fails as any failed apply does.
+// When the row cannot be read the outcome is unknown: nothing is dropped
+// and the caller writes nothing, so the row stays as it is.
+func (r *run) resolve(ctx context.Context, commitErr error, load definition.Table) *failure {
+	read, wait := ctx, rereadWait
+	if ctx.Err() != nil {
+		var cancel context.CancelFunc
+		read, cancel = context.WithTimeout(context.WithoutCancel(ctx), interruptedDropLimit)
+		defer cancel()
+		wait = interruptedRereadWait
+	}
+	outcome, err := "", errors.New("this pipeline run has no way to read it")
+	if r.Recorded != nil {
+		outcome, err = r.Recorded(read, wait)
+	}
+	switch {
+	case err != nil:
+		// Whatever is left of the load table, the next run of the pipeline
+		// drops: a drop now would wait behind a transaction still in doubt.
+		r.loadMade = false
+		return fail(engine.FailOutcomeUnknown,
+			"the commit of the change to %s returned an error (%v) and the pipeline run's row could not be read again (%v): outcome unknown, check `status`",
+			r.Target, commitErr, err)
+	case outcome == string(engine.OutcomeSucceeded):
+		r.warn("the commit of the change to %s returned an error, and the pipeline run's row says it landed: %v", r.Target, commitErr)
+		return nil
+	default:
+		r.dropLoadTable(ctx, load)
+		return r.applyFailure(commitErr, "the commit of the change to %s did not land", r.Target)
+	}
 }
 
 // changed is what apply counted of the change it made, beyond the rows it

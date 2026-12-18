@@ -30,12 +30,17 @@ COMPOSE = SCOOT_TEST_DB_PASSWORD='$(SCOOT_TEST_DB_PASSWORD)' SCOOT_TEST_MSSQL_PO
   SCOOT_TEST_MSSQL2017_PORT=$(SCOOT_TEST_MSSQL2017_PORT) SCOOT_TEST_ORACLE_PORT=$(SCOOT_TEST_ORACLE_PORT) \
   docker compose -f compose.yaml
 
-.PHONY: check schemas extensions test databases databases-down test-integration image test-image
+.PHONY: check schemas extensions test databases databases-down test-integration test-crash image test-image
+
+# The build tag that puts the crash-safety tests' stage points into scoot.
+# Nothing that is released is built with it.
+STAGE_POINTS_TAG = scoot_stagepoints
 
 ## check: formatting and vet
 check:
 	@test -z "$$(gofmt -l .)" || { echo "gofmt needed:"; gofmt -l .; exit 1; }
 	go vet ./...
+	go vet -tags $(STAGE_POINTS_TAG) ./...
 
 ## schemas: regenerate the published JSON Schemas from the Go types
 schemas:
@@ -67,9 +72,17 @@ DATABASE_ENV = SCOOT_TEST_REQUIRE_DATABASES=1 \
 	SCOOT_TEST_ORACLE_HOST=127.0.0.1 SCOOT_TEST_ORACLE_PORT=$(SCOOT_TEST_ORACLE_PORT) \
 	SCOOT_TEST_ORACLE_SERVICE=XEPDB1 SCOOT_TEST_ORACLE_USER=system SCOOT_TEST_ORACLE_PASSWORD='$(SCOOT_TEST_DB_PASSWORD)'
 
-## test-integration: every Go test against the test databases; a database that is missing fails
+# The crash-safety tests, in a build with the stage points in it.
+CRASH_TESTS = $(DATABASE_ENV) go test -count=1 -tags $(STAGE_POINTS_TAG) -run '^TestCrash' ./internal/engine/local/
+
+## test-integration: every Go test against the test databases, then the crash-safety tests; a database that is missing fails
 test-integration: extensions databases
 	$(DATABASE_ENV) go test -count=1 ./...
+	$(CRASH_TESTS)
+
+## test-crash: only the crash-safety tests, which kill a run at each stage point
+test-crash: extensions databases
+	$(CRASH_TESTS)
 
 ## image: build the image locally, as CI does (EXTENSION_ARCHIVE=<file> to rebuild a release)
 image:

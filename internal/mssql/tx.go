@@ -195,7 +195,8 @@ func (tx *Tx) Alive(ctx context.Context) error {
 }
 
 // Commit commits. After a statement error it rolls back and returns that
-// error: a COMMIT sent then would report success and commit nothing.
+// error: a COMMIT sent then would report success and commit nothing. An
+// error of the COMMIT itself is a *CommitError.
 func (tx *Tx) Commit(ctx context.Context) error {
 	tx.mu.Lock()
 	defer tx.mu.Unlock()
@@ -208,8 +209,22 @@ func (tx *Tx) Commit(ctx context.Context) error {
 	}
 	_, err := tx.conn.ExecContext(ctx, "COMMIT")
 	tx.finish()
-	return asError(err)
+	if err != nil {
+		return &CommitError{Err: asError(err)}
+	}
+	return nil
 }
+
+// CommitError is the error of a COMMIT that was sent: the server's answer
+// was an error, or never came. Whether the transaction committed is not
+// known from it; the caller finds out by reading what the transaction
+// wrote. A Commit that sent nothing returns the statement error as it is.
+type CommitError struct {
+	Err error
+}
+
+func (e *CommitError) Error() string { return e.Err.Error() }
+func (e *CommitError) Unwrap() error { return e.Err }
 
 // Rollback rolls back and releases the connection. It is safe to call on a
 // finished transaction, so it can be deferred.
