@@ -1,7 +1,12 @@
 name: Pull request
 
+# A pull request, and every push to a ticket branch: a ticket's tests run on a
+# machine and databases of their own, whether or not it has a pull request yet.
 on:
   pull_request:
+  push:
+    branches:
+      - "ticket/**"
 
 permissions:
   contents: read
@@ -14,7 +19,9 @@ jobs:
   test:
     name: Tests and image build
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # A cold runner pulls three database images, waits for Oracle to start and
+    # builds the image from nothing before any test runs.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
