@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // script runs one of the repository's scripts with extra environment.
@@ -158,6 +159,19 @@ func registry(t *testing.T) (repository, api string) {
 	_, number, ok := strings.Cut(strings.TrimSpace(port.stdout), ":")
 	if port.code != 0 || !ok {
 		t.Fatalf("docker port: %q %q", port.stdout, port.stderr)
+	}
+	// The container is started, not yet listening: wait until it answers.
+	ready := false
+	for deadline := time.Now().Add(30 * time.Second); !ready && time.Now().Before(deadline); {
+		if resp, err := http.Get("http://127.0.0.1:" + number + "/v2/"); err == nil {
+			resp.Body.Close()
+			ready = true
+		} else {
+			time.Sleep(200 * time.Millisecond)
+		}
+	}
+	if !ready {
+		t.Fatalf("the registry on port %s did not answer within 30 seconds", number)
 	}
 	return "localhost:" + number + "/scoot", "http://127.0.0.1:" + number + "/v2/scoot"
 }
