@@ -2,8 +2,6 @@ package local
 
 import (
 	"context"
-	"fmt"
-	"runtime/debug"
 	"slices"
 
 	"github.com/druarnfield/scoot/internal/engine"
@@ -13,7 +11,7 @@ import (
 // Validate checks a project's files without connecting to anything: it opens
 // no DuckDB and loads no extension.
 func (e *Engine) Validate(ctx context.Context, req engine.ValidateRequest) (result engine.ValidateResult, err error) {
-	defer e.recovered(&err)
+	defer e.newCall().recovered(&err)
 	if err := ctx.Err(); err != nil {
 		return engine.ValidateResult{}, err
 	}
@@ -45,24 +43,4 @@ func orEmpty[T any](list []T) []T {
 		return []T{}
 	}
 	return list
-}
-
-// recovered turns a panic in an operation into the engine error `internal`.
-// The stack trace goes out as a debug-level event.
-func (e *Engine) recovered(err *error) {
-	r := recover()
-	if r == nil {
-		return
-	}
-	if e.opts.Sink != nil && e.opts.MinLevel == engine.LevelDebug {
-		e.opts.Sink.Event(engine.Event{
-			Event: engine.EventLog, Level: engine.LevelDebug,
-			Message: fmt.Sprintf("panic: %v\n%s", r, debug.Stack()),
-		})
-	}
-	*err = &engine.Error{
-		Code:     engine.CodeInternal,
-		Message:  fmt.Sprintf("internal error: %v", r),
-		Problems: []engine.Problem{},
-	}
 }

@@ -68,7 +68,12 @@ func (f flags) parse(command string, args []string) error {
 // connecting to anything.
 func (a App) validate(ctx context.Context, args []string) (int, error) {
 	projectDir, format := ".", formatText
-	if err := (flags{"--project-dir": &projectDir, "--format": &format}).parse("validate", args); err != nil {
+	var log logOptions
+	err := log.add(flags{"--project-dir": &projectDir, "--format": &format}).parse("validate", args)
+	if err == nil {
+		err = a.applyLog(log)
+	}
+	if err != nil {
 		return 0, err
 	}
 	if format != formatText && format != formatJSON {

@@ -15,10 +15,14 @@ const EnvEnvironment = "SCOOT_ENVIRONMENT"
 func (a App) runCommand(ctx context.Context, args []string) (int, error) {
 	projectDir, environment := ".", ""
 	selectors, excludes := []string{}, []string{}
-	err := flags{
+	var log logOptions
+	err := log.add(flags{
 		"--project-dir": &projectDir, "--environment": &environment, "-e": &environment,
 		"--select": &selectors, "--exclude": &excludes,
-	}.parse("run", args)
+	}).parse("run", args)
+	if err == nil {
+		err = a.applyLog(log)
+	}
 	if err != nil {
 		return 0, err
 	}
@@ -28,7 +32,7 @@ func (a App) runCommand(ctx context.Context, args []string) (int, error) {
 	if environment == "" {
 		environment, _ = opts.LookupEnv(EnvEnvironment)
 	}
-	opts.Sink = textLog{a}
+	opts.Sink = a.log
 
 	result, err := a.Engine(opts).Run(ctx, engine.RunRequest{
 		ProjectDir: projectDir, Environment: environment, Select: selectors, Exclude: excludes,
@@ -45,18 +49,4 @@ func (a App) runCommand(ctx context.Context, args []string) (int, error) {
 		return ExitProblem, nil
 	}
 	return ExitOK, nil
-}
-
-// textLog writes each event of a run as one text log line. The run's last
-// event is its closing line.
-type textLog struct {
-	app App
-}
-
-func (l textLog) Event(ev engine.Event) {
-	pipeline := ""
-	if ev.Pipeline != nil {
-		pipeline = *ev.Pipeline
-	}
-	l.app.logLine(ev.Level, pipeline, ev.Message)
 }

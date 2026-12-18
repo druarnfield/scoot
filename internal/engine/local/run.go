@@ -22,7 +22,13 @@ import (
 // Run runs the selected pipelines against one environment, one at a time in
 // name order. A failed pipeline run never stops the others.
 func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.RunResult, err error) {
-	defer e.recovered(&err)
+	// Nothing leaves the engine with a password in it.
+	c := e.newCall()
+	defer func() {
+		r := c.redactor()
+		result, err = engine.Redact(r, result), r.Error(err)
+	}()
+	defer c.recovered(&err)
 	if err := ctx.Err(); err != nil {
 		return engine.RunResult{}, err
 	}
@@ -32,9 +38,15 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 	if err != nil {
 		return engine.RunResult{}, err
 	}
-	job, err := e.prepare(req.ProjectDir, req.Environment, req.Select, req.Exclude)
+	job, err := e.prepare(c, req.ProjectDir, req.Environment, req.Select, req.Exclude)
 	if err != nil {
 		return engine.RunResult{}, err
+	}
+	// Every statement of the run is a debug event.
+	if c.enabled(engine.LevelDebug) {
+		ctx = mssql.WithTrace(ctx, func(statement string) {
+			c.emit(engine.Event{Event: engine.EventLog, Level: engine.LevelDebug, RunID: &runID, Message: statement})
+		})
 	}
 	p, envName, settings, pipelines, lookup := job.project, job.envName, job.settings, job.pipelines, job.lookup
 	db, instance, err := e.connect(ctx, job)
@@ -86,7 +98,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 			Pipeline: pipeline.Name, Target: targetOf(pipeline, settings.Database).String(), Strategy: pipeline.File.Strategy,
 		})
 	}
-	e.emit(engine.Event{
+	c.emit(engine.Event{
 		Event: engine.EventRunStarted, Level: engine.LevelInfo, RunID: &runID,
 		Message: fmt.Sprintf("run %s started: project %s, environment %s, %s", runID, p.File.Name, envName, count(len(pipelines), "pipeline")),
 	})
@@ -110,7 +122,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 			break
 		}
 		name := pipeline.Name
-		e.emit(engine.Event{
+		c.emit(engine.Event{
 			Event: engine.EventPipelineStarted, Level: engine.LevelInfo, RunID: &runID, Pipeline: &name,
 			Message: fmt.Sprintf("started: %s into %s", pipeline.File.Strategy, target),
 		})
@@ -120,8 +132,10 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 			Pipeline: pipeline, Source: p.Source(pipeline.File.Source), LookupEnv: lookup,
 			Target: target, CreateSchemas: settings.CreateSchemas, LoadConnections: settings.LoadConnections,
 			LockWait: time.Duration(settings.LockWaitSeconds) * time.Second,
-			Name:     fmt.Sprintf("p%d", i), Emit: e.emit,
+			Name:     fmt.Sprintf("p%d", i), Emit: c.emit, ProgressEvery: e.progressEvery,
 		})
+		// The failure's message goes into the state row: redacted first.
+		pr = engine.Redact(c.redactor(), pr)
 		if pr.Error != nil {
 			// The control transaction has rolled back; the failure is
 			// recorded by a statement of its own.
@@ -132,7 +146,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 			}, "could not record the failure of %s in %s.pipeline_runs", pipeline.Name, state.Schema)
 		}
 		result.Pipelines[i] = pr
-		e.emit(pipelineFinished(runID, pr, time.Since(started)))
+		c.emit(pipelineFinished(runID, pr, time.Since(started)))
 		if stopped != nil {
 			break
 		}
@@ -179,20 +193,20 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 	// A run that stopped early says why before its last lines; the caller
 	// gets the same error with the result so far.
 	if stopped != nil {
-		e.emit(engine.Event{Event: engine.EventLog, Level: engine.LevelError, RunID: &runID, Message: stopped.Error()})
+		c.emit(engine.Event{Event: engine.EventLog, Level: engine.LevelError, RunID: &runID, Message: stopped.Error()})
 	}
 	// The recap: each failed pipeline on one line with its error, so the end
 	// of a long log says what to look at.
 	for _, pr := range result.Pipelines {
 		if pr.Error != nil {
-			e.emit(recap(runID, pr))
+			c.emit(recap(runID, pr))
 		}
 	}
 	level := engine.LevelInfo
 	if result.Outcome != engine.OutcomeSucceeded {
 		level = engine.LevelError
 	}
-	e.emit(engine.Event{
+	c.emit(engine.Event{
 		Event: engine.EventRunFinished, Level: level, RunID: &runID,
 		Outcome: &result.Outcome, DurationMS: &result.DurationMS, Counts: &result.Counts,
 		Message: closingLine(result),
@@ -259,8 +273,9 @@ type job struct {
 // prepare does everything plan and run do before connecting: the same
 // validation as validate, the engine version, the environment, the
 // selection, and the variables of the chosen environment and of the sources
-// the selected pipelines use, and no others.
-func (e *Engine) prepare(projectDir, environment string, selectors, excludes []string) (*job, error) {
+// the selected pipelines use, and no others. From the moment the project is
+// read, c redacts the values of its password variables.
+func (e *Engine) prepare(c *call, projectDir, environment string, selectors, excludes []string) (*job, error) {
 	loaded, err := project.Load(projectDir)
 	if err != nil {
 		return nil, err
@@ -269,6 +284,8 @@ func (e *Engine) prepare(projectDir, environment string, selectors, excludes []s
 		return nil, invalidProject(loaded.Problems)
 	}
 	p := loaded.Project
+	lookup := e.lookup()
+	c.setRedactor(p, lookup)
 	if err := e.engineMatches(p); err != nil {
 		return nil, err
 	}
@@ -281,7 +298,6 @@ func (e *Engine) prepare(projectDir, environment string, selectors, excludes []s
 		return nil, err
 	}
 
-	lookup := e.lookup()
 	needed := env.EnvVars()
 	for _, pipeline := range pipelines {
 		if src := p.Source(pipeline.File.Source); src != nil {

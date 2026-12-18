@@ -16,10 +16,14 @@ import (
 func (a App) planCommand(ctx context.Context, args []string) (int, error) {
 	projectDir, environment, format := ".", "", formatText
 	selectors, excludes := []string{}, []string{}
-	err := flags{
+	var log logOptions
+	err := log.add(flags{
 		"--project-dir": &projectDir, "--environment": &environment, "-e": &environment, "--format": &format,
 		"--select": &selectors, "--exclude": &excludes,
-	}.parse("plan", args)
+	}).parse("plan", args)
+	if err == nil {
+		err = a.applyLog(log)
+	}
 	if err != nil {
 		return 0, err
 	}
