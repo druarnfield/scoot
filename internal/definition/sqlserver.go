@@ -62,3 +62,17 @@ func collated(typ, collation string) string {
 	}
 	return typ + " COLLATE " + collation
 }
+
+// splitCollation cuts a type as the DDL writes it into the type and the
+// collation it states, which is empty when it states none.
+func splitCollation(typ string) (base, collation string) {
+	base, collation, _ = strings.Cut(typ, " COLLATE ")
+	return base, collation
+}
+
+// codePageString says whether a type is char or varchar: a string held in a
+// code page, which its collation fixes.
+func codePageString(typ string) bool {
+	lower := strings.ToLower(typ)
+	return strings.HasPrefix(lower, "char(") || strings.HasPrefix(lower, "varchar(")
+}

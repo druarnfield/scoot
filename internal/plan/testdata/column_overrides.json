@@ -1,0 +1,186 @@
+{
+  "project": "shop_dw",
+  "environment": "prod",
+  "full_refresh": false,
+  "run_key": null,
+  "state_schema_exists": true,
+  "summary": {
+    "selected": 5,
+    "would_run": 3,
+    "blocked": 2,
+    "skipped": 0,
+    "warnings": 0
+  },
+  "pipelines": [
+    {
+      "pipeline": "products",
+      "source": "shop",
+      "target": "dw.shop.products",
+      "strategy": "append",
+      "group_by": [],
+      "clustered_index": null,
+      "outcome": "would_run",
+      "action": "insert",
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": 5120,
+      "definition": null,
+      "definition_changes": [],
+      "warnings": [],
+      "block": null,
+      "skip": null
+    },
+    {
+      "pipeline": "products_jp",
+      "source": "shop",
+      "target": "jp.shop.products",
+      "strategy": "full",
+      "group_by": [],
+      "clustered_index": null,
+      "outcome": "blocked",
+      "action": null,
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": null,
+      "definition": null,
+      "definition_changes": [],
+      "warnings": [],
+      "block": {
+        "code": "multi_byte_code_page_override",
+        "message": "the database of jp.shop.products has the default collation Japanese_CI_AS, whose code page 932 is multi-byte, and a column override declares char or varchar there: SKU (char(12)); declare nchar or nvarchar instead"
+      },
+      "skip": null
+    },
+    {
+      "pipeline": "products_new",
+      "source": "shop",
+      "target": "dw.shop.products_new",
+      "strategy": "full",
+      "group_by": [],
+      "clustered_index": null,
+      "outcome": "would_run",
+      "action": "create_table",
+      "first_run": true,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": null,
+      "definition": [
+        {
+          "column": "Id",
+          "type": "int",
+          "nullable": false
+        },
+        {
+          "column": "SKU",
+          "type": "char(12)",
+          "nullable": false
+        },
+        {
+          "column": "Label",
+          "type": "varchar(40) COLLATE Greek_CI_AS",
+          "nullable": true
+        },
+        {
+          "column": "price",
+          "type": "decimal(9,2)",
+          "nullable": true
+        },
+        {
+          "column": "listed",
+          "type": "date",
+          "nullable": true
+        }
+      ],
+      "definition_changes": [],
+      "warnings": [],
+      "block": null,
+      "skip": null
+    },
+    {
+      "pipeline": "products_old",
+      "source": "shop",
+      "target": "dw.shop.products_old",
+      "strategy": "full",
+      "group_by": [],
+      "clustered_index": null,
+      "outcome": "would_run",
+      "action": "replace_table",
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": 5120,
+      "definition": null,
+      "definition_changes": [
+        {
+          "change": "nullability_changed",
+          "column": "Id",
+          "from": {
+            "type": "int",
+            "nullable": false,
+            "clustered_index": null
+          },
+          "to": {
+            "type": "int",
+            "nullable": true,
+            "clustered_index": null
+          }
+        },
+        {
+          "change": "type_changed",
+          "column": "SKU",
+          "from": {
+            "type": "varchar(12) COLLATE Greek_CI_AS",
+            "nullable": false,
+            "clustered_index": null
+          },
+          "to": {
+            "type": "char(12) COLLATE SQL_Latin1_General_CP1_CI_AS",
+            "nullable": false,
+            "clustered_index": null
+          }
+        },
+        {
+          "change": "type_changed",
+          "column": "Label",
+          "from": {
+            "type": "varchar(40) COLLATE SQL_Latin1_General_CP1_CI_AS",
+            "nullable": true,
+            "clustered_index": null
+          },
+          "to": {
+            "type": "varchar(40) COLLATE Greek_CI_AS",
+            "nullable": true,
+            "clustered_index": null
+          }
+        }
+      ],
+      "warnings": [],
+      "block": null,
+      "skip": null
+    },
+    {
+      "pipeline": "products_typo",
+      "source": "shop",
+      "target": "dw.shop.products_typo",
+      "strategy": "full",
+      "group_by": [],
+      "clustered_index": null,
+      "outcome": "blocked",
+      "action": null,
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": null,
+      "definition": null,
+      "definition_changes": [],
+      "warnings": [],
+      "block": {
+        "code": "override_column_missing",
+        "message": "the pipeline's columns names cost, which the extract of dbo.products lacks, and columns does not rename: name each column as the extract does, or take its entry out"
+      },
+      "skip": null
+    }
+  ]
+}

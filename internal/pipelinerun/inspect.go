@@ -2,6 +2,8 @@ package pipelinerun
 
 import (
 	"context"
+	"maps"
+	"slices"
 
 	"github.com/druarnfield/scoot/internal/definition"
 	"github.com/druarnfield/scoot/internal/duck"
@@ -95,7 +97,7 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 	file := s.Pipeline.File
 	facts := Facts{Input: plan.Input{
 		Pipeline: s.Pipeline.Name, Strategy: file.Strategy, ClusteredIndex: file.ClusteredIndex,
-		CreateSchemas: s.CreateSchemas,
+		Overrides: overrides(file), CreateSchemas: s.CreateSchemas,
 		Source: plan.Source{
 			Name: s.Source.Name, Object: file.Table,
 			Unreachable: s.Connection.Unreachable, MetadataError: s.Connection.MetadataError,
@@ -120,6 +122,7 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 	}
 	facts.Input.Target = plan.Target{
 		Name: s.Target.String(), DatabaseExists: there.DatabaseExists, SchemaExists: there.SchemaExists, TableExists: there.TableExists,
+		Collation: there.Collation, CodePage: there.CodePage,
 	}
 	if s.StateSchemaExists {
 		recorded, err := state.ReadTarget(ctx, s.Environment, s.Project, s.Target.Key())
@@ -139,6 +142,25 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 		}
 	}
 	return facts, nil
+}
+
+// overrides are a pipeline's column overrides, in name order: each with the
+// type, the nullability or both that its entry gives.
+func overrides(file project.PipelineFile) []definition.Override {
+	var out []definition.Override
+	for _, name := range slices.Sorted(maps.Keys(file.Columns)) {
+		entry := file.Columns[name]
+		o := definition.Override{Column: name}
+		if entry.Has("type") {
+			o.Type = entry.Type
+		}
+		if entry.Has("nullable") {
+			nullable := entry.Nullable
+			o.Nullable = &nullable
+		}
+		out = append(out, o)
+	}
+	return out
 }
 
 // readTarget reads a managed target's live definition and its row count,

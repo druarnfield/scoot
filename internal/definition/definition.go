@@ -34,11 +34,22 @@ type Column struct {
 	// Type is the type as the DDL writes it.
 	Type     string
 	Nullable bool
+	// Overridden says a column override declares the column's type, its
+	// nullability or both.
+	Overridden bool
+	// Declared is the type a column override declares; nil when the type
+	// is derived from the source.
+	Declared *WritableType
 }
 
 // Definition is a target definition: the columns in the extract's order.
 type Definition struct {
 	Columns []Column
+	// DefaultCollation is the default collation of the target's database:
+	// the collation of every char or varchar column written without one,
+	// which is how a column override's is written. Empty when it is not
+	// known.
+	DefaultCollation string
 }
 
 // Names are the column names, in order.

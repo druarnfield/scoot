@@ -211,9 +211,13 @@ func (r *run) stages(ctx context.Context) *failure {
 		return fail(engine.FailEmptyExtract, "the extract is empty and %s is a full pipeline: set allow_empty: true if an empty target is right", r.Pipeline.Name)
 	}
 
-	// Check: the staged extract against the target definition. Nothing is
-	// checked yet for the types this engine carries.
+	// Check: the staged extract against the target definition. Each column
+	// with a declared type is converted to it first; nothing else is
+	// checked yet.
 	started = time.Now()
+	if f := r.convert(ctx, stage, def); f != nil {
+		return f
+	}
 	r.result.CheckMS = r.finished(engine.StageCheck, started, rows)
 
 	// An empty extract under append or group replace leaves a managed target
@@ -374,6 +378,29 @@ func (r *run) apply(ctx context.Context, control *mssql.Tx, decision plan.Decisi
 	_, err := control.Exec(ctx, definition.DropTable(load))
 	return err
 }
+
+// convert turns each staged column whose type a column override declares
+// into that type, in DuckDB and in place, so what is loaded is already what
+// the target column holds: a narrower numeric precision or scale rounds. A
+// value that cannot be converted fails the pipeline run before anything is
+// sent.
+func (r *run) convert(ctx context.Context, stage string, def definition.Definition) *failure {
+	for _, c := range def.Columns {
+		if c.Declared == nil {
+			continue
+		}
+		_, err := r.DB.ExecContext(ctx, fmt.Sprintf(`ALTER TABLE %s ALTER COLUMN %s SET DATA TYPE %s`,
+			quoteDuck(stage), quoteDuck(c.Name), c.Declared.DuckDB()))
+		if err != nil {
+			return fail(engine.FailCheckFailed,
+				"the extract's column %s holds a value that cannot be converted to %s, the type its column override declares: %v; handle the values in the query, or declare a type that holds them",
+				c.Name, c.Type, err)
+		}
+	}
+	return nil
+}
+
+func quoteDuck(name string) string { return `"` + strings.ReplaceAll(name, `"`, `""`) + `"` }
 
 // load creates the load table and fills it: the staged extract is cut into
 // equal slices, each one atomic bulk insert on a connection of its own. A

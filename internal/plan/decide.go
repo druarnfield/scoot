@@ -1,6 +1,7 @@
 package plan
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -49,6 +50,12 @@ type Target struct {
 	// target is managed.
 	Strategy string
 	GroupBy  []string
+	// Collation is the default collation of the target's database, which a
+	// column override's char or varchar takes, and CodePage that
+	// collation's code page; empty and zero when the database does not
+	// exist.
+	Collation string
+	CodePage  int
 }
 
 // Input is what a decision is made from: the pipeline as its file declares
@@ -62,6 +69,8 @@ type Input struct {
 	// them; nil when it declares none.
 	GroupBy        []string
 	ClusteredIndex []string
+	// Overrides are the pipeline's column overrides, in name order.
+	Overrides []definition.Override
 	// CreateSchemas is the environment's create_schemas.
 	CreateSchemas bool
 	Source        Source
@@ -143,6 +152,21 @@ func Decide(in Input) Decision {
 			"%s has column names no target can take: %v; name the columns apart, or shorten them, in a query", src.Object, err)
 	}
 
+	// A refused type stays refused whatever an override declares for it.
+	def, err = def.Override(in.Overrides)
+	var missing *definition.MissingOverrideColumns
+	switch {
+	case errors.As(err, &missing):
+		return blocked(engine.BlockOverrideColumnMissing,
+			"the pipeline's columns names %s, which the extract of %s lacks, and columns does not rename: name each column as the extract does, or take its entry out",
+			strings.Join(missing.Columns, ", "), src.Object)
+	case err != nil:
+		return blocked(engine.BlockOverrideColumnMissing, "the pipeline's columns cannot be applied to the extract of %s: %v", src.Object, err)
+	}
+	def.DefaultCollation = in.Target.Collation
+
+	// Grouping columns are matched against the definition as overridden:
+	// an override can make a column a max type, or stop it being one.
 	d := invalidGroupBy(in, def)
 	if d.Block == nil {
 		d = decideTarget(in, def)
@@ -197,6 +221,23 @@ func list(columns []string, one, many string) string {
 	return "columns " + strings.Join(columns, ", ") + " " + many
 }
 
+// multiByte are the code pages that hold some characters in more than one
+// byte: there a char or varchar length is not a count of characters, so no
+// column override may declare one.
+var multiByte = map[int]bool{932: true, 936: true, 949: true, 950: true, 65001: true}
+
+// codePageOverrides are the columns a column override declares as char or
+// varchar, each with its type.
+func codePageOverrides(def definition.Definition) []string {
+	var out []string
+	for _, c := range def.Columns {
+		if c.Declared != nil && (c.Declared.Name == "char" || c.Declared.Name == "varchar") {
+			out = append(out, fmt.Sprintf("%s (%s)", c.Name, c.Type))
+		}
+	}
+	return out
+}
+
 // decideTarget is the part of a decision made from the target, given the
 // definition the source's columns derive.
 func decideTarget(in Input, def definition.Definition) Decision {
@@ -205,6 +246,10 @@ func decideTarget(in Input, def definition.Definition) Decision {
 	case !t.DatabaseExists:
 		return blocked(engine.BlockMissingDatabase,
 			"the database of %s does not exist, and scoot never creates one: create it, or correct the target", t.Name)
+	case multiByte[t.CodePage] && len(codePageOverrides(def)) > 0:
+		return blocked(engine.BlockMultiByteCodePageOverride,
+			"the database of %s has the default collation %s, whose code page %d is multi-byte, and a column override declares char or varchar there: %s; declare nchar or nvarchar instead",
+			t.Name, t.Collation, t.CodePage, strings.Join(codePageOverrides(def), ", "))
 	case t.TableExists && !t.Managed:
 		return blocked(engine.BlockTargetNotManaged,
 			"%s exists and scoot has no record of creating it; scoot writes only to targets it created: drop or rename the table, or give the pipeline another target", t.Name)
