@@ -5,8 +5,8 @@
   "run_key": null,
   "state_schema_exists": true,
   "summary": {
-    "selected": 4,
-    "would_run": 4,
+    "selected": 3,
+    "would_run": 3,
     "blocked": 0,
     "skipped": 0,
     "warnings": 0
@@ -128,25 +128,6 @@
           "to": null
         }
       ],
-      "warnings": [],
-      "block": null,
-      "skip": null
-    },
-    {
-      "pipeline": "notes",
-      "source": "erp",
-      "target": "dw.dbo.notes",
-      "strategy": "append",
-      "group_by": [],
-      "clustered_index": null,
-      "outcome": "would_run",
-      "action": "insert",
-      "first_run": false,
-      "grants_lost": false,
-      "creates_schema": false,
-      "target_rows": 15,
-      "definition": null,
-      "definition_changes": [],
       "warnings": [],
       "block": null,
       "skip": null

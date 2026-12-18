@@ -159,7 +159,7 @@
       "warnings": [],
       "block": {
         "code": "refused_type",
-        "message": "ref.geo has a type scoot cannot carry to a target: column seen_at is datetimeoffset; cast or drop the column in a query"
+        "message": "ref.geo has a type scoot cannot carry to a target: column seen_at is datetimeoffset(7); cast or drop the column in a query"
       },
       "skip": null
     },

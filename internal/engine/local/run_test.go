@@ -404,11 +404,12 @@ func TestAFailedSliceFailsThePipelineRunAndLeavesNothingBehind(t *testing.T) {
 	if got := mssql.String(one(t, f, "SELECT outcome FROM _scoot.runs WHERE run_id = N'"+result.RunID+"'")); got != "failed" {
 		t.Errorf("the run is recorded as %s", got)
 	}
-	want := []string{"run_started", "pipeline_started", "stage_finished:extract", "stage_finished:check", "pipeline_finished", "run_finished"}
+	// The log event is the failed pipeline's recap before the closing line.
+	want := []string{"run_started", "pipeline_started", "stage_finished:extract", "stage_finished:check", "pipeline_finished", "log", "run_finished"}
 	if got := sink.kinds(); !reflect.DeepEqual(got, want) {
-		t.Errorf("events:\n got %v\nwant %v", got, want)
+		t.Fatalf("events:\n got %v\nwant %v", got, want)
 	}
-	finished := sink.list[len(sink.list)-2]
+	finished := sink.list[len(sink.list)-3]
 	if finished.Level != engine.LevelError || finished.Error == nil || finished.Error.Code != engine.FailLoadFailed {
 		t.Errorf("pipeline_finished: %+v", finished)
 	}

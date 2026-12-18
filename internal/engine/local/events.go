@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/druarnfield/scoot/internal/engine"
+	"github.com/druarnfield/scoot/internal/pipelinerun"
 	"github.com/druarnfield/scoot/internal/project"
 )
 
@@ -101,7 +102,7 @@ func (c *call) recovered(err *error) {
 }
 
 // pipelineFinished is the outcome event of one pipeline run.
-func pipelineFinished(runID string, pr engine.PipelineResult, action engine.Action, took time.Duration) engine.Event {
+func pipelineFinished(runID string, pr engine.PipelineResult, applied pipelinerun.Applied, took time.Duration) engine.Event {
 	ms := took.Milliseconds()
 	ev := engine.Event{
 		Event: engine.EventPipelineFinished, Level: engine.LevelInfo,
@@ -111,22 +112,39 @@ func pipelineFinished(runID string, pr engine.PipelineResult, action engine.Acti
 	case pr.Error != nil:
 		ev.Level = engine.LevelError
 		ev.Message = fmt.Sprintf("failed: %s: %s", pr.Error.Code, pr.Error.Message)
-	case pr.RowsInserted != nil && pr.RowsDeleted != nil && action == engine.ActionTruncateAndSwitch:
+	case pr.RowsInserted == nil:
+		ev.Message = fmt.Sprintf("succeeded in %s", duration(ms))
+	case applied.Unchanged:
+		ev.Rows = pr.RowsInserted
+		ev.Message = fmt.Sprintf("succeeded: the extract is empty, %s is unchanged in %s", pr.Target, duration(ms))
+	case applied.Action == engine.ActionInsert:
+		ev.Rows = pr.RowsInserted
+		ev.Message = fmt.Sprintf("succeeded: inserted %s into %s in %s", rows(*pr.RowsInserted), pr.Target, duration(ms))
+		if applied.DefinitionChange != "" {
+			ev.Message += "; " + applied.DefinitionChange
+		}
+	case pr.RowsDeleted != nil && applied.Action == engine.ActionTruncateAndSwitch:
 		ev.Rows = pr.RowsInserted
 		ev.Message = fmt.Sprintf("succeeded: replaced the %s of %s with %s in %s", rows(*pr.RowsDeleted), pr.Target, rows(*pr.RowsInserted), duration(ms))
-	case pr.RowsInserted != nil && pr.RowsDeleted != nil && action == engine.ActionReplaceTable:
+	case pr.RowsDeleted != nil && applied.Action == engine.ActionReplaceTable:
 		ev.Rows = pr.RowsInserted
 		ev.Message = fmt.Sprintf("succeeded: replaced the table %s, which held %s, with %s in %s; its definition changed", pr.Target, rows(*pr.RowsDeleted), rows(*pr.RowsInserted), duration(ms))
-	case pr.RowsInserted != nil && *pr.RowsInserted == 0:
+	case *pr.RowsInserted == 0:
 		ev.Rows = pr.RowsInserted
 		ev.Message = fmt.Sprintf("succeeded: created %s empty in %s", pr.Target, duration(ms))
-	case pr.RowsInserted != nil:
+	default:
 		ev.Rows = pr.RowsInserted
 		ev.Message = fmt.Sprintf("succeeded: created %s with %s in %s", pr.Target, rows(*pr.RowsInserted), duration(ms))
-	default:
-		ev.Message = fmt.Sprintf("succeeded in %s", duration(ms))
 	}
 	return ev
+}
+
+// recap is a failed pipeline said again, just before the closing line.
+func recap(runID string, pr engine.PipelineResult) engine.Event {
+	return engine.Event{
+		Event: engine.EventLog, Level: engine.LevelError, RunID: &runID, Pipeline: &pr.Pipeline, Error: pr.Error,
+		Message: fmt.Sprintf("failed: %s: %s", pr.Error.Code, pr.Error.Message),
+	}
 }
 
 // closingLine is the last thing a run says: the run id, the outcome word,

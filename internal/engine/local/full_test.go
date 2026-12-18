@@ -13,18 +13,6 @@ import (
 	"github.com/druarnfield/scoot/internal/testdb"
 )
 
-// succeeded is the one pipeline of a run that succeeded.
-func succeeded(t *testing.T, result engine.RunResult, err error) engine.PipelineResult {
-	t.Helper()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if result.Outcome != engine.OutcomeSucceeded || len(result.Pipelines) != 1 {
-		t.Fatalf("outcome %s, pipelines %+v; want one succeeded", result.Outcome, result.Pipelines)
-	}
-	return result.Pipelines[0]
-}
-
 // differing counts the rows that are in one table and not the other, both
 // ways, compared on the server.
 func differing(t *testing.T, f *testdb.Fixture, a, b string) int64 {
@@ -164,9 +152,9 @@ func TestColumnOrderAndTheCaseOfANameAreNoDefinitionChange(t *testing.T) {
 	}
 }
 
-// change is a definition change as the plan shows it, sides written as
+// changeLines is each definition change as the plan shows it, sides written as
 // "type" or "type NOT NULL", "-" for a side without the column.
-func changesOf(p engine.PipelinePlan) []string {
+func changeLines(p engine.PipelinePlan) []string {
 	side := func(s *engine.DefinitionSide) string {
 		switch {
 		case s == nil:
@@ -239,7 +227,7 @@ func TestAFullRunWithADefinitionChangeReplacesTheTable(t *testing.T) {
 		"nullability_changed strict: int NOT NULL -> int",
 		"column_removed dropped: bit -> -",
 	}
-	if got := changesOf(p); strings.Join(got, "\n") != strings.Join(want, "\n") {
+	if got := changeLines(p); strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("definition_changes:\n got %s\nwant %s", strings.Join(got, "\n      "), strings.Join(want, "\n      "))
 	}
 	if objectID(t, f, "dst") != before || mssql.Int(one(t, f, "SELECT COUNT(*) FROM "+target)) != 2 {
@@ -264,7 +252,7 @@ func TestAFullRunWithADefinitionChangeReplacesTheTable(t *testing.T) {
 		t.Error("the pipeline run does not record that the target's rows were discarded")
 	}
 	change := mssql.String(one(t, f, "SELECT definition_change FROM _scoot.pipeline_runs WHERE run_id = N'"+result.RunID+"'"))
-	for _, part := range []string{"added added nvarchar(max) NULL", "changed small from smallint NULL to int NULL", "changed strict from int NOT NULL to int NULL", "removed dropped bit NULL"} {
+	for _, part := range []string{"added column added nvarchar(max)", "changed column small from smallint to int", "changed column strict from int NOT NULL to int", "removed column dropped bit"} {
 		if !strings.Contains(change, part) {
 			t.Errorf("definition_change lacks %q: %s", part, change)
 		}

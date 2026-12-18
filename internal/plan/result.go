@@ -61,6 +61,13 @@ func Entry(in Input, d Decision) engine.PipelinePlan {
 	if len(in.ClusteredIndex) > 0 {
 		entry.ClusteredIndex = spelled(in.ClusteredIndex, d.Definition)
 	}
+	entry.TargetRows = in.Target.Rows
+	for _, c := range d.Changes {
+		column := c.Column
+		entry.DefinitionChanges = append(entry.DefinitionChanges, engine.DefinitionChange{
+			Change: c.Change, Column: &column, From: side(c.From), To: side(c.To),
+		})
+	}
 	if d.Block != nil {
 		entry.Outcome = engine.PlanBlocked
 		entry.Block = &engine.Block{Code: d.Block.Code, Message: d.Block.Message}
@@ -68,13 +75,7 @@ func Entry(in Input, d Decision) engine.PipelinePlan {
 	}
 	action := d.Action
 	entry.Action = &action
-	entry.GrantsLost, entry.TargetRows = d.GrantsLost, d.TargetRows
-	for _, c := range d.Changes {
-		column := c.Column
-		entry.DefinitionChanges = append(entry.DefinitionChanges, engine.DefinitionChange{
-			Change: c.Kind, Column: &column, From: side(c.From), To: side(c.To),
-		})
-	}
+	entry.GrantsLost = d.GrantsLost
 	if d.FirstRun && d.Definition != nil {
 		entry.Definition = []engine.DefinitionColumn{}
 		for _, c := range d.Definition.Columns {
@@ -84,13 +85,14 @@ func Entry(in Input, d Decision) engine.PipelinePlan {
 	return entry
 }
 
-// side is one side of a column's change: the column's type and nullability,
-// or nil where that side has no such column.
+// side is one side of a column's definition change; nil where the side has
+// no such column.
 func side(c *definition.Column) *engine.DefinitionSide {
 	if c == nil {
 		return nil
 	}
-	return &engine.DefinitionSide{Type: &c.Type, Nullable: &c.Nullable}
+	typ, nullable := c.Type, c.Nullable
+	return &engine.DefinitionSide{Type: &typ, Nullable: &nullable}
 }
 
 // spelled is the columns a pipeline declares, each in the extract's

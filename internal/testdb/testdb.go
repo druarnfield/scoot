@@ -125,6 +125,7 @@ func Main(m *testing.M) int {
 	}
 	code := m.Run()
 	shared.close()
+	shared2017.close()
 	return code
 }
 
@@ -183,8 +184,11 @@ func check(ctx context.Context) error {
 			if err != nil {
 				return err
 			}
-			srv.Close()
-			return nil
+			defer srv.Close()
+			// The tests' source objects there need a database too.
+			_, err = srv.Exec(ctx, fmt.Sprintf("IF DB_ID(%s) IS NULL CREATE DATABASE %s",
+				mssql.Literal(Database()), mssql.Quote(Database())))
+			return err
 		})
 		if err != nil {
 			return err
@@ -233,21 +237,27 @@ func open(ctx context.Context, dir string, names ...string) (*duck.DB, error) {
 }
 
 // shared is the one connection the tests of a package use for their own
-// fixture and checking statements. The engine under test never uses it.
-var shared connection
+// fixture and checking statements on SQL Server 2019, and shared2017 the one
+// for SQL Server 2017. The engine under test never uses them.
+var (
+	shared     = connection{server: MSSQL}
+	shared2017 = connection{server: MSSQL2017}
+)
 
 type connection struct {
-	once sync.Once
-	db   *duck.DB
-	srv  *mssql.Server
-	err  error
+	// server gives the instance's configuration, opening in a database.
+	server func(database string) (mssql.Config, bool)
+	once   sync.Once
+	db     *duck.DB
+	srv    *mssql.Server
+	err    error
 }
 
 func (c *connection) get() (*mssql.Server, error) {
 	c.once.Do(func() {
 		ctx := context.Background()
 		dir, _ := ExtensionDir()
-		cfg, _ := MSSQL(Database())
+		cfg, _ := c.server(Database())
 		if c.db, c.err = open(ctx, dir, "mssql"); c.err != nil {
 			return
 		}
@@ -326,19 +336,25 @@ func (f *Fixture) Server() *mssql.Server { return f.srv }
 // project file.
 func (f *Fixture) Table(name string) string { return f.Schema + "." + name }
 
-// drop removes the test's schema with everything in it and the state rows of
-// its project.
-func (f *Fixture) drop() {
-	ctx := context.Background()
-	schema := mssql.Literal(f.Schema)
-	stmts := []string{
+// dropSchema is the statements that remove a schema with every table and
+// view in it.
+func dropSchema(name string) []string {
+	schema := mssql.Literal(name)
+	return []string{
 		fmt.Sprintf(`DECLARE @sql nvarchar(max) = N'';
 SELECT @sql += N'DROP ' + CASE WHEN o.type = 'V' THEN N'VIEW ' ELSE N'TABLE ' END + QUOTENAME(s.name) + N'.' + QUOTENAME(o.name) + N';'
 FROM sys.objects o JOIN sys.schemas s ON s.schema_id = o.schema_id
 WHERE s.name = %s AND o.type IN ('U', 'V');
 EXEC(@sql);`, schema),
-		fmt.Sprintf("IF SCHEMA_ID(%s) IS NOT NULL EXEC(N'DROP SCHEMA %s')", schema, mssql.Quote(f.Schema)),
+		fmt.Sprintf("IF SCHEMA_ID(%s) IS NOT NULL EXEC(N'DROP SCHEMA %s')", schema, mssql.Quote(name)),
 	}
+}
+
+// drop removes the test's schema with everything in it and the state rows of
+// its project.
+func (f *Fixture) drop() {
+	ctx := context.Background()
+	stmts := dropSchema(f.Schema)
 	for _, table := range []string{"pipeline_runs", "targets", "runs"} {
 		stmts = append(stmts, fmt.Sprintf("IF OBJECT_ID(N'_scoot.%s') IS NOT NULL DELETE FROM _scoot.%s WHERE project = %s",
 			table, table, mssql.Literal(f.Project)))
@@ -351,17 +367,88 @@ EXEC(@sql);`, schema),
 }
 
 // Env is the variables a test project's files refer to: where SQL Server
-// 2019 is, and the extension directory.
+// 2019 is, where SQL Server 2017 is when there is one, and the extension
+// directory.
 func (f *Fixture) Env() map[string]string {
 	cfg, _ := MSSQL(Database())
 	dir, _ := ExtensionDir()
-	return map[string]string{
+	vars := map[string]string{
 		engine.EnvExtensionDir: dir,
 		EnvMSSQLHost:           cfg.Host,
 		EnvMSSQLPort:           strconv.Itoa(cfg.Port),
 		EnvMSSQLUser:           cfg.User,
 		EnvMSSQLPassword:       cfg.Password,
 	}
+	if old, have := MSSQL2017(Database()); have {
+		vars[EnvMSSQL2017Host] = old.Host
+		vars[EnvMSSQL2017Port] = strconv.Itoa(old.Port)
+		vars[EnvMSSQL2017User] = old.User
+		vars[EnvMSSQL2017Password] = old.Password
+	}
+	return vars
+}
+
+// SQLServer2017 is a test's corner of SQL Server 2017, which is a source
+// only: a schema of the fixture's name in the test database there, dropped
+// when the test ends.
+type SQLServer2017 struct {
+	f   *Fixture
+	srv *mssql.Server
+}
+
+// SQLServer2017 gives the test its schema on SQL Server 2017. The test is
+// skipped when no SQL Server 2017 is named.
+func (f *Fixture) SQLServer2017() *SQLServer2017 {
+	f.t.Helper()
+	if _, have := MSSQL2017(""); !have {
+		f.t.Skipf("needs SQL Server 2017: set %s, or run `make test-integration`", EnvMSSQL2017Password)
+	}
+	srv, err := shared2017.get()
+	if err != nil {
+		f.t.Fatalf("connect to SQL Server 2017: %v", err)
+	}
+	old := &SQLServer2017{f: f, srv: srv}
+	old.Exec(fmt.Sprintf("EXEC(N'CREATE SCHEMA %s')", mssql.Quote(f.Schema)))
+	f.t.Cleanup(func() {
+		for _, stmt := range dropSchema(f.Schema) {
+			if _, err := srv.Exec(context.Background(), stmt); err != nil {
+				f.t.Errorf("clean up SQL Server 2017: %s\n%v", stmt, err)
+			}
+		}
+	})
+	return old
+}
+
+// Exec runs a statement on SQL Server 2017, in the test database.
+func (o *SQLServer2017) Exec(tsql string) {
+	o.f.t.Helper()
+	if _, err := o.srv.Exec(context.Background(), tsql); err != nil {
+		o.f.t.Fatalf("%s\n%v", tsql, err)
+	}
+}
+
+// Query runs a statement on SQL Server 2017, in the test database, and
+// returns its rows.
+func (o *SQLServer2017) Query(tsql string) [][]any {
+	o.f.t.Helper()
+	rows, err := o.srv.Query(context.Background(), tsql)
+	if err != nil {
+		o.f.t.Fatalf("%s\n%v", tsql, err)
+	}
+	return rows
+}
+
+// SourceFile is a source file for SQL Server 2017 and the test database
+// there, every connection value a reference to a variable of Env.
+func (o *SQLServer2017) SourceFile() string {
+	return fmt.Sprintf(`type: sqlserver
+host: {env: %s}
+port: {env: %s}
+database: %s
+user: {env: %s}
+password: {env: %s}
+trust_server_certificate: true
+`, EnvMSSQL2017Host, EnvMSSQL2017Port, Database(), EnvMSSQL2017User, EnvMSSQL2017Password)
 }
 
 // ProjectFile is a project file for the test's project with one environment,
