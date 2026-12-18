@@ -23,6 +23,9 @@ type Column struct {
 	Nullable bool
 	// Collation is the collation of a string column, or empty.
 	Collation string
+	// Unconstrained says an Oracle NUMBER declares neither a precision nor a
+	// scale. A NUMBER(*,s) has a scale and a zero Precision.
+	Unconstrained bool
 }
 
 // SQLServerObject is a SQL Server source object: a table or view named by

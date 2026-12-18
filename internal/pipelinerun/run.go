@@ -14,7 +14,6 @@ import (
 	"github.com/druarnfield/scoot/internal/mssql"
 	"github.com/druarnfield/scoot/internal/plan"
 	"github.com/druarnfield/scoot/internal/project"
-	"github.com/druarnfield/scoot/internal/source"
 	"github.com/druarnfield/scoot/internal/state"
 )
 
@@ -137,7 +136,7 @@ func (r *run) stages(ctx context.Context) *failure {
 	if decision.Block != nil {
 		return fail(decision.Block.Code, "%s", decision.Block.Message)
 	}
-	src, object, columns, def := conn.Server, facts.Object, facts.Columns, *decision.Definition
+	def := *decision.Definition
 	if decision.Action != engine.ActionCreateTable {
 		return fail(engine.FailApplyFailed, "%s already exists as a managed target, and this engine runs only a first run: a later run is not built yet", target)
 	}
@@ -156,7 +155,7 @@ func (r *run) stages(ctx context.Context) *failure {
 	stage := "stage_" + r.Name
 	defer r.DB.ExecContext(context.WithoutCancel(ctx), `DROP TABLE IF EXISTS "`+stage+`"`)
 	started := time.Now()
-	rows, err := src.Stage(ctx, stage, source.SQLServerSelect(object, columns))
+	rows, err := facts.Extract(ctx, stage)
 	if err != nil {
 		return failWith(engine.FailExtractFailed, err, "reading %s from the source %s failed", r.Pipeline.File.Table, r.Source.Name)
 	}

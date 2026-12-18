@@ -97,6 +97,17 @@ func TestPlanTextSaysTheFirstRunCreatesAMissingStateSchema(t *testing.T) {
 	}
 }
 
+// A warning shows on its column's line, and in the notes and the summary.
+func TestPlanTextOfOracleSources(t *testing.T) {
+	r := planCommand(planEngine{result: planned(t, "oracle_sources")}, nil)
+	goldenText(t, "plan_oracle_sources.txt", r.stdout)
+	for _, want := range []string{"AMOUNT", "decimal(38,10)", "warning: AMOUNT is a NUMBER with no precision", "1 warning"} {
+		if !strings.Contains(r.stdout, want) {
+			t.Errorf("the text does not say %q:\n%s", want, r.stdout)
+		}
+	}
+}
+
 // firstRun is a plan with nothing blocked.
 func firstRun() engine.PlanResult {
 	action := engine.ActionCreateTable

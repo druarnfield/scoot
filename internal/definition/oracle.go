@@ -1,0 +1,113 @@
+package definition
+
+import (
+	"fmt"
+
+	"github.com/druarnfield/scoot/internal/engine"
+	"github.com/druarnfield/scoot/internal/source"
+)
+
+// UnconstrainedNumber is where an Oracle NUMBER that declares no precision
+// lands, and what scoot tells the extension to read one as.
+const UnconstrainedNumber = "decimal(38,10)"
+
+// The widest decimal SQL Server has, and the widest NUMBER read as a bigint.
+const (
+	maxDecimalDigits = 38
+	maxBigintDigits  = 18
+	// maxSizedString is the longest nvarchar with a declared length.
+	maxSizedString = 4000
+)
+
+// FromOracleTable derives the target definition of an Oracle table from its
+// columns as ALL_TAB_COLUMNS describes them: Oracle's names and order, every
+// column nullable, the types of the step 1 spec's section 5. A column whose
+// type is not in that table is refused.
+func FromOracleTable(columns []source.Column) (Definition, error) {
+	var def Definition
+	var refused []RefusedColumn
+	for _, c := range columns {
+		typ, ok := oracleType(c)
+		if !ok {
+			refused = append(refused, RefusedColumn{Column: c.Name, Type: c.Type})
+			continue
+		}
+		def.Columns = append(def.Columns, Column{Name: c.Name, Type: typ, Nullable: true})
+		if c.Type == "NUMBER" && c.Unconstrained {
+			name := c.Name
+			def.Warnings = append(def.Warnings, engine.Warning{
+				Code: engine.WarnUnconstrainedNumber, Column: &name,
+				Message: fmt.Sprintf("%s is a NUMBER with no precision and lands as %s: a value rounds past 10 decimal places, and one with 29 or more integer digits fails the read", c.Name, UnconstrainedNumber),
+			})
+		}
+	}
+	if refused != nil {
+		return Definition{}, &RefusedTypes{Columns: refused}
+	}
+	return def, nil
+}
+
+// oracleType is the target type of an Oracle column, when it is one scoot
+// carries.
+func oracleType(c source.Column) (string, bool) {
+	switch c.Type {
+	case "VARCHAR2", "NVARCHAR2":
+		if c.Length > maxSizedString {
+			return "nvarchar(max)", true
+		}
+		return fmt.Sprintf("nvarchar(%d)", c.Length), true
+	case "CHAR", "NCHAR":
+		return fmt.Sprintf("nchar(%d)", c.Length), true
+	case "CLOB", "NCLOB", "LONG", "XMLTYPE", "JSON":
+		return "nvarchar(max)", true
+	case "NUMBER":
+		return oracleNumber(c), true
+	case "FLOAT", "BINARY_DOUBLE":
+		return "float", true
+	case "BINARY_FLOAT":
+		return "real", true
+	case "DATE":
+		return "datetime2(0)", true
+	case "BLOB", "LONG RAW":
+		return "varbinary(max)", true
+	case "RAW":
+		return fmt.Sprintf("varbinary(%d)", c.Length), true
+	case "ROWID":
+		return "varchar(18)", true
+	case "BOOLEAN":
+		return "bit", true
+	}
+	if digits, local, ok := source.OracleTimestamp(c.Type); ok {
+		if local {
+			return "datetimeoffset(6)", true
+		}
+		// Scoot carries microseconds: seven to nine digits are cut to six.
+		return fmt.Sprintf("datetime2(%d)", min(digits, 6)), true
+	}
+	return "", false
+}
+
+// oracleNumber is the target type of a NUMBER.
+func oracleNumber(c source.Column) string {
+	p, s := c.Precision, c.Scale
+	switch {
+	case c.Unconstrained:
+		return UnconstrainedNumber
+	case p == 0:
+		// NUMBER(*,s), and INTEGER, which is NUMBER(*,0).
+		return fmt.Sprintf("decimal(%d,%d)", maxDecimalDigits, s)
+	case s < 0:
+		// A negative scale rounds to the left of the point: p - s integer
+		// digits and no fraction.
+		digits := p - s
+		if digits <= maxBigintDigits {
+			return "bigint"
+		}
+		return fmt.Sprintf("decimal(%d,0)", min(digits, maxDecimalDigits))
+	case s == 0 && p <= maxBigintDigits:
+		return "bigint"
+	}
+	// Oracle allows a scale wider than the precision, NUMBER(3,5); SQL
+	// Server does not.
+	return fmt.Sprintf("decimal(%d,%d)", max(p, s), s)
+}

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/druarnfield/scoot/internal/engine"
 	"github.com/druarnfield/scoot/internal/source"
 )
 
@@ -39,6 +40,9 @@ type Column struct {
 // Definition is a target definition: the columns in the extract's order.
 type Definition struct {
 	Columns []Column
+	// Warnings are what deriving the definition found to review: nothing in
+	// them stops a run.
+	Warnings []engine.Warning
 }
 
 // Names are the column names, in order.

@@ -6,6 +6,7 @@ import (
 	"github.com/druarnfield/scoot/internal/definition"
 	"github.com/druarnfield/scoot/internal/duck"
 	"github.com/druarnfield/scoot/internal/mssql"
+	"github.com/druarnfield/scoot/internal/oracle"
 	"github.com/druarnfield/scoot/internal/plan"
 	"github.com/druarnfield/scoot/internal/project"
 	"github.com/druarnfield/scoot/internal/source"
@@ -15,8 +16,10 @@ import (
 // SourceConnection is a source connected to, or why it is not: a failed
 // attempt is a fact a decision is made from, not an error.
 type SourceConnection struct {
-	// Server is the connection; nil when there is none.
+	// Server is the connection to a SQL Server source and Oracle the one to
+	// an Oracle source; both are nil when there is none.
 	Server *mssql.Server
+	Oracle *oracle.Database
 	// Unreachable is the error of a source that could not be connected to.
 	Unreachable string
 	// MetadataError is why nothing can be read from a source that needs no
@@ -27,8 +30,8 @@ type SourceConnection struct {
 // ConnectSource tries a source once, under a name no other connection of
 // the DuckDB has: lower-case letters, digits and underscores.
 func ConnectSource(ctx context.Context, db *duck.DB, name string, src *project.Source, lookup project.Lookup) SourceConnection {
-	if src.SQLServer == nil {
-		return SourceConnection{MetadataError: "this engine reads only a SQL Server source; an Oracle source is not built yet"}
+	if src.Oracle != nil {
+		return connectOracle(ctx, db, name, src, lookup)
 	}
 	cfg, problems := src.SQLServer.ResolveAt(src.Path, lookup)
 	if len(problems) > 0 {
@@ -44,10 +47,27 @@ func ConnectSource(ctx context.Context, db *duck.DB, name string, src *project.S
 	return SourceConnection{Server: server}
 }
 
+func connectOracle(ctx context.Context, db *duck.DB, name string, src *project.Source, lookup project.Lookup) SourceConnection {
+	cfg, problems := src.Oracle.ResolveAt(src.Path, lookup)
+	if len(problems) > 0 {
+		return SourceConnection{Unreachable: problems[0].Message}
+	}
+	database, err := oracle.Connect(ctx, db, name, oracle.Config{
+		Host: cfg.Host, Port: cfg.Port, ServiceName: cfg.ServiceName, User: cfg.User, Password: cfg.Password,
+	})
+	if err != nil {
+		return SourceConnection{Unreachable: err.Error()}
+	}
+	return SourceConnection{Oracle: database}
+}
+
 // Close releases the connection, when there is one.
 func (c SourceConnection) Close() {
 	if c.Server != nil {
 		c.Server.Close()
+	}
+	if c.Oracle != nil {
+		c.Oracle.Close()
 	}
 }
 
@@ -75,10 +95,10 @@ type Subject struct {
 // needs of the source to read it.
 type Facts struct {
 	Input plan.Input
-	// Object and Columns are the source object and its columns; empty when
-	// the source's metadata could not be read.
-	Object  source.SQLServerObject
-	Columns []source.Column
+	// Extract reads the source's rows into a new DuckDB table through the
+	// generated SELECT, and returns how many it read; nil when the source's
+	// metadata could not be read.
+	Extract func(ctx context.Context, duckTable string) (int64, error)
 }
 
 // Inspect reads everything a decision about one pipeline is made from, and
@@ -93,7 +113,7 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 		Pipeline: s.Pipeline.Name, Strategy: file.Strategy, ClusteredIndex: file.ClusteredIndex,
 		CreateSchemas: s.CreateSchemas,
 		Source: plan.Source{
-			Name: s.Source.Name, Object: file.Table,
+			Name: s.Source.Name, Type: s.Source.Type, Object: file.Table,
 			Unreachable: s.Connection.Unreachable, MetadataError: s.Connection.MetadataError,
 		},
 	}}
@@ -101,7 +121,7 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 		facts.Input.GroupBy = file.GroupBy
 	}
 
-	if s.Connection.Server != nil {
+	if s.Connection.Server != nil || s.Connection.Oracle != nil {
 		facts.readSource(ctx, s)
 	}
 
@@ -129,18 +149,38 @@ func (f *Facts) readSource(ctx context.Context, s Subject) {
 		f.Input.Source.MetadataError = "this engine reads only a table; a query and a query_file are not built yet"
 		return
 	}
+	if database := s.Connection.Oracle; database != nil {
+		object, err := source.ParseOracleObject(file.Table)
+		if err != nil {
+			f.Input.Source.MetadataError = err.Error()
+			return
+		}
+		columns, err := database.TableColumns(ctx, object)
+		if err != nil {
+			f.Input.Source.MetadataError = err.Error()
+			return
+		}
+		f.Input.Source.Columns = columns
+		f.Extract = func(ctx context.Context, duckTable string) (int64, error) {
+			return database.Stage(ctx, duckTable, object, columns)
+		}
+		return
+	}
 	object, err := source.ParseSQLServerObject(file.Table)
 	if err != nil {
 		f.Input.Source.MetadataError = err.Error()
 		return
 	}
-	columns, err := s.Connection.Server.TableColumns(ctx, object)
+	server := s.Connection.Server
+	columns, err := server.TableColumns(ctx, object)
 	if err != nil {
 		f.Input.Source.MetadataError = err.Error()
 		return
 	}
-	f.Object, f.Columns = object, columns
 	f.Input.Source.Columns = columns
+	f.Extract = func(ctx context.Context, duckTable string) (int64, error) {
+		return server.Stage(ctx, duckTable, source.SQLServerSelect(object, columns))
+	}
 }
 
 // stateTarget says whether the state schema records the target as managed.

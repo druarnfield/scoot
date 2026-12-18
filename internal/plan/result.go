@@ -68,6 +68,9 @@ func Entry(in Input, d Decision) engine.PipelinePlan {
 	}
 	action := d.Action
 	entry.Action = &action
+	if d.Definition != nil {
+		entry.Warnings = append(entry.Warnings, d.Definition.Warnings...)
+	}
 	if d.FirstRun && d.Definition != nil {
 		entry.Definition = []engine.DefinitionColumn{}
 		for _, c := range d.Definition.Columns {
