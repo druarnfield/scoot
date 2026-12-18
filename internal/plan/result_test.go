@@ -53,12 +53,22 @@ type catalog struct {
 	rows map[string]int64
 	// createSchemas is the environment's create_schemas.
 	createSchemas bool
+	// collations maps a database, lower-cased, to its default collation;
+	// one not named has the server's.
+	collations map[string]collation
+}
+
+// collation is a database's default collation and its code page.
+type collation struct {
+	name     string
+	codePage int
 }
 
 // pipeline is a pipeline as its file declares it, its target three-part.
 type pipeline struct {
 	name, source, object, target, strategy string
 	groupBy, clusteredIndex                []string
+	overrides                              []definition.Override
 }
 
 func has(list []string, name string) bool {
@@ -74,8 +84,8 @@ func has(list []string, name string) bool {
 func (c catalog) input(p pipeline) plan.Input {
 	in := plan.Input{
 		Pipeline: p.name, Strategy: p.strategy, GroupBy: p.groupBy, ClusteredIndex: p.clusteredIndex,
-		CreateSchemas: c.createSchemas,
-		Source:        plan.Source{Name: p.source, Object: p.object},
+		Overrides: p.overrides, CreateSchemas: c.createSchemas,
+		Source: plan.Source{Name: p.source, Object: p.object},
 	}
 	if text, down := c.unreachable[p.source]; down {
 		in.Source.Unreachable = text
@@ -91,6 +101,12 @@ func (c catalog) input(p pipeline) plan.Input {
 		SchemaExists:   has(c.schemas, parts[0]+"."+parts[1]),
 		TableExists:    has(c.tables, p.target),
 		Managed:        has(c.managed, p.target),
+	}
+	if in.Target.DatabaseExists {
+		in.Target.Collation, in.Target.CodePage = "SQL_Latin1_General_CP1_CI_AS", 1252
+		if own, found := c.collations[strings.ToLower(parts[0])]; found {
+			in.Target.Collation, in.Target.CodePage = own.name, own.codePage
+		}
 	}
 	if in.Target.TableExists && in.Target.Managed {
 		in.Target.Columns = c.live[strings.ToLower(p.target)]
@@ -276,6 +292,80 @@ func TestPlanOfLaterRunsInPlace(t *testing.T) {
 	}
 	if result.Summary.WouldRun != 2 || result.Summary.Blocked != 1 {
 		t.Errorf("summary: %+v", result.Summary)
+	}
+}
+
+// A plan of pipelines with column overrides: a first run whose columns are
+// what the pipeline declares, an override already applied, overrides added
+// over a carried collation and removed, an override of a column the extract
+// lacks, and a varchar override in a database whose code page is multi-byte.
+func TestPlanOfColumnOverrides(t *testing.T) {
+	no := false
+	products := []source.Column{
+		{Name: "Id", Type: "int"},
+		{Name: "SKU", Type: "varchar", Length: 12, Collation: "Greek_CI_AS"},
+		{Name: "Label", Type: "varchar", Length: 40, Collation: "Greek_CI_AS"},
+		{Name: "price", Type: "float"},
+		{Name: "listed", Type: "nvarchar", Length: 30},
+	}
+	declared := []definition.Override{
+		{Column: "id", Nullable: &no},
+		{Column: "sku", Type: "char(12)", Nullable: &no},
+		{Column: "PRICE", Type: "decimal(9, 2)"},
+		{Column: "listed", Type: "date"},
+	}
+	live := func(sku, label string) []definition.Column {
+		return []definition.Column{
+			{Name: "Id", Type: "int"}, {Name: "SKU", Type: sku}, {Name: "Label", Type: label, Nullable: true},
+			{Name: "price", Type: "decimal(9,2)", Nullable: true}, {Name: "listed", Type: "date", Nullable: true},
+		}
+	}
+	c := catalog{
+		columns:    map[string][]source.Column{"shop:dbo.products": products},
+		databases:  []string{"dw", "jp"},
+		schemas:    []string{"dw.shop", "jp.shop"},
+		tables:     []string{"dw.shop.products", "dw.shop.products_old"},
+		managed:    []string{"dw.shop.products", "dw.shop.products_old"},
+		collations: map[string]collation{"jp": {"Japanese_CI_AS", 932}},
+		live: map[string][]definition.Column{
+			"dw.shop.products": live("char(12) COLLATE SQL_Latin1_General_CP1_CI_AS", "varchar(40) COLLATE Greek_CI_AS"),
+			// SKU carried its source's collation and Label was overridden;
+			// now it is the other way round, and Id's NOT NULL is gone.
+			"dw.shop.products_old": live("varchar(12) COLLATE Greek_CI_AS", "varchar(40) COLLATE SQL_Latin1_General_CP1_CI_AS"),
+		},
+		rows: map[string]int64{"dw.shop.products": 5120, "dw.shop.products_old": 5120},
+	}
+	result := plan.Result(plan.Header{Project: "shop_dw", Environment: "prod", StateSchemaExists: true}, c.inputs(
+		pipeline{name: "products", source: "shop", object: "dbo.products", target: "dw.shop.products", strategy: "append", overrides: declared},
+		pipeline{name: "products_jp", source: "shop", object: "dbo.products", target: "jp.shop.products", strategy: "full", overrides: declared},
+		pipeline{name: "products_new", source: "shop", object: "dbo.products", target: "dw.shop.products_new", strategy: "full", overrides: declared},
+		pipeline{name: "products_old", source: "shop", object: "dbo.products", target: "dw.shop.products_old", strategy: "full",
+			overrides: declared[1:]},
+		pipeline{name: "products_typo", source: "shop", object: "dbo.products", target: "dw.shop.products_typo", strategy: "full",
+			overrides: []definition.Override{{Column: "cost", Type: "money"}}},
+	))
+	golden(t, "column_overrides.json", document(t, result))
+
+	applied, old := result.Pipelines[0], result.Pipelines[3]
+	if applied.Outcome != engine.PlanWouldRun || len(applied.DefinitionChanges) != 0 {
+		t.Errorf("overrides already applied: %+v", applied)
+	}
+	var changes []string
+	for _, ch := range old.DefinitionChanges {
+		changes = append(changes, string(ch.Change)+" "+*ch.Column+" "+*ch.From.Type+" -> "+*ch.To.Type)
+	}
+	want := []string{
+		"nullability_changed Id int -> int",
+		"type_changed SKU varchar(12) COLLATE Greek_CI_AS -> char(12) COLLATE SQL_Latin1_General_CP1_CI_AS",
+		"type_changed Label varchar(40) COLLATE SQL_Latin1_General_CP1_CI_AS -> varchar(40) COLLATE Greek_CI_AS",
+	}
+	if strings.Join(changes, "\n") != strings.Join(want, "\n") {
+		t.Errorf("changes:\n%s\nwant:\n%s", strings.Join(changes, "\n"), strings.Join(want, "\n"))
+	}
+	for i, code := range map[int]engine.PipelineErrorCode{1: engine.BlockMultiByteCodePageOverride, 4: engine.BlockOverrideColumnMissing} {
+		if p := result.Pipelines[i]; p.Block == nil || p.Block.Code != code {
+			t.Errorf("%s: block %+v, want %s", p.Pipeline, p.Block, code)
+		}
 	}
 }
 

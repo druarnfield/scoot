@@ -171,3 +171,57 @@ func length(most int, allowMax bool) func([]int, bool) string {
 		return ""
 	}
 }
+
+// DuckDB is the DuckDB type an extract column is converted to for this
+// type: the one the mssql extension reads a column of the type as, so a
+// converted column is written as a carried one is. A narrower numeric
+// precision or scale rounds in the conversion; fractional seconds past the
+// declared precision round when the value is written.
+func (t WritableType) DuckDB() string {
+	switch t.Name {
+	case "bit":
+		return "BOOLEAN"
+	case "tinyint":
+		return "UTINYINT"
+	case "smallint":
+		return "SMALLINT"
+	case "int":
+		return "INTEGER"
+	case "bigint":
+		return "BIGINT"
+	case "money":
+		return "DECIMAL(19,4)"
+	case "smallmoney":
+		return "DECIMAL(10,4)"
+	case "decimal", "numeric":
+		// T-SQL's defaults: a bare decimal is (18,0), and a scale not
+		// given is 0.
+		precision, scale := 18, 0
+		if len(t.Args) > 0 {
+			precision = t.Args[0]
+		}
+		if len(t.Args) > 1 {
+			scale = t.Args[1]
+		}
+		return fmt.Sprintf("DECIMAL(%d,%d)", precision, scale)
+	case "real":
+		return "FLOAT"
+	case "float":
+		// A mantissa of 24 bits or fewer is stored as real.
+		if len(t.Args) == 1 && t.Args[0] <= 24 {
+			return "FLOAT"
+		}
+		return "DOUBLE"
+	case "date":
+		return "DATE"
+	case "datetime", "smalldatetime", "datetime2":
+		return "TIMESTAMP"
+	case "time":
+		return "TIME"
+	case "uniqueidentifier":
+		return "UUID"
+	case "binary", "varbinary":
+		return "BLOB"
+	}
+	return "VARCHAR"
+}

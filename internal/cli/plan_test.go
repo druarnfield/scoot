@@ -120,6 +120,30 @@ func TestPlanTextShowsACollationChangeWithBothSidesInFull(t *testing.T) {
 	}
 }
 
+// A column override shows as the pipeline declares it: a plain type for an
+// overridden char or varchar, NOT NULL where it says so, and the extract's
+// spelling of the column.
+func TestPlanTextOfColumnOverrides(t *testing.T) {
+	r := planCommand(planEngine{result: planned(t, "column_overrides")}, nil)
+	if r.code != 1 || r.stderr != "" {
+		t.Errorf("exit %d, stderr %q; want exit 1 for a blocked pipeline and no stderr", r.code, r.stderr)
+	}
+	goldenText(t, "plan_column_overrides.txt", r.stdout)
+	for _, text := range []string{
+		"char(12) NOT NULL",
+		"varchar(40) COLLATE Greek_CI_AS",
+		"decimal(9,2)",
+		"~ SKU    varchar(12) COLLATE Greek_CI_AS NOT NULL -> char(12) COLLATE SQL_Latin1_General_CP1_CI_AS NOT NULL",
+		"~ Id     int NOT NULL -> int",
+		"multi_byte_code_page_override",
+		"override_column_missing",
+	} {
+		if !strings.Contains(r.stdout, text) {
+			t.Errorf("the text does not say %q:\n%s", text, r.stdout)
+		}
+	}
+}
+
 // Later runs of append pipelines: an insert with nothing to review, a column
 // added in place, and a definition change that needs --full-refresh.
 func TestPlanTextOfLaterRunsInPlace(t *testing.T) {

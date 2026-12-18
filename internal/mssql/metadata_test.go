@@ -3,6 +3,7 @@ package mssql_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"testing"
 
@@ -107,13 +108,26 @@ func TestReadTargetSaysWhatExists(t *testing.T) {
 	ctx := context.Background()
 	f.Exec("CREATE TABLE " + f.Table("there") + " (id int)")
 
+	// A database of another default collation, in a multi-byte code page.
+	japanese := testdb.Database() + "_" + f.Schema + "_jp"
+	f.Exec("CREATE DATABASE " + mssql.Quote(japanese) + " COLLATE Japanese_CI_AS")
+	t.Cleanup(func() {
+		f.Exec(fmt.Sprintf("ALTER DATABASE %[1]s SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE %[1]s", mssql.Quote(japanese)))
+	})
+
+	// The test database has the server's default collation.
+	here := func(t mssql.Target) mssql.Target {
+		t.DatabaseExists, t.Collation, t.CodePage = true, "SQL_Latin1_General_CP1_CI_AS", 1252
+		return t
+	}
 	cases := []struct {
 		database, schema, table string
 		want                    mssql.Target
 	}{
-		{testdb.Database(), f.Schema, "there", mssql.Target{DatabaseExists: true, SchemaExists: true, TableExists: true}},
-		{testdb.Database(), f.Schema, "absent", mssql.Target{DatabaseExists: true, SchemaExists: true}},
-		{testdb.Database(), f.Schema + "_none", "there", mssql.Target{DatabaseExists: true}},
+		{testdb.Database(), f.Schema, "there", here(mssql.Target{SchemaExists: true, TableExists: true})},
+		{testdb.Database(), f.Schema, "absent", here(mssql.Target{SchemaExists: true})},
+		{testdb.Database(), f.Schema + "_none", "there", here(mssql.Target{})},
+		{japanese, "dbo", "there", mssql.Target{DatabaseExists: true, SchemaExists: true, Collation: "Japanese_CI_AS", CodePage: 932}},
 		{"scoot_no_such_database", f.Schema, "there", mssql.Target{}},
 	}
 	for _, c := range cases {

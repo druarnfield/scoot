@@ -20,7 +20,8 @@ type Change struct {
 }
 
 // Compare lists how a derived definition differs from the live table's
-// columns. Columns match by name ignoring case, and column order never
+// columns. A derived char or varchar column with no collation is compared in
+// the derived definition's DefaultCollation. Columns match by name ignoring case, and column order never
 // counts. Changed and added columns come first, in the derived definition's
 // order, then removed columns in the live table's.
 func Compare(live, derived Definition) []Change {
@@ -40,10 +41,24 @@ func Compare(live, derived Definition) []Change {
 		}
 		matched[at] = true
 		from := live.Columns[at]
+		fromBase, fromCollation := splitCollation(from.Type)
+		toBase, toCollation := splitCollation(to.Type)
+		// A char or varchar column written plain, as a column override's
+		// is, takes the database's default collation. It shows as a plain
+		// type on both sides unless the collations differ; then both sides
+		// show theirs in full.
+		if toCollation == "" && fromCollation != "" && derived.DefaultCollation != "" && codePageString(toBase) {
+			toCollation = derived.DefaultCollation
+			if strings.EqualFold(fromCollation, toCollation) {
+				from.Type = fromBase
+			} else {
+				to.Type = collated(toBase, toCollation)
+			}
+		}
 		switch {
-		// A char or varchar column's collation is part of its type string,
-		// and SQL Server compares type and collation names ignoring case.
-		case !strings.EqualFold(from.Type, to.Type):
+		// A char or varchar column's collation is part of its type, and SQL
+		// Server compares type and collation names ignoring case.
+		case !strings.EqualFold(fromBase, toBase) || !strings.EqualFold(fromCollation, toCollation):
 			changes = append(changes, Change{Change: engine.ChangeTypeChanged, Column: to.Name, From: &from, To: &to})
 		case from.Nullable != to.Nullable:
 			changes = append(changes, Change{Change: engine.ChangeNullabilityChanged, Column: to.Name, From: &from, To: &to})

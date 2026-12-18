@@ -72,16 +72,30 @@ ORDER BY c.column_id`, sys, Literal(object.Quoted())))
 // Target is what the instance holds where a target would be.
 type Target struct {
 	DatabaseExists, SchemaExists, TableExists bool
+	// Collation is the database's default collation and CodePage that
+	// collation's code page; empty and zero when the database does not
+	// exist.
+	Collation string
+	CodePage  int
 }
 
-// ReadTarget reads whether a target's database, schema and table exist.
+// ReadTarget reads whether a target's database, schema and table exist, and
+// the database's default collation.
 func ReadTarget(ctx context.Context, r Runner, database, schema, table string) (Target, error) {
-	rows, err := r.Query(ctx, fmt.Sprintf("SELECT DB_ID(%s) AS id", Literal(database)))
+	rows, err := r.Query(ctx, fmt.Sprintf(`SELECT DB_ID(%[1]s) AS id, CAST(DATABASEPROPERTYEX(%[1]s, 'Collation') AS nvarchar(128)) AS collation,
+	CAST(COLLATIONPROPERTY(CAST(DATABASEPROPERTYEX(%[1]s, 'Collation') AS nvarchar(128)), 'CodePage') AS int) AS code_page`, Literal(database)))
 	if err != nil {
 		return Target{}, err
 	}
 	if len(rows) == 0 || Null(rows[0][0]) {
 		return Target{}, nil
+	}
+	target := Target{DatabaseExists: true}
+	if !Null(rows[0][1]) {
+		target.Collation = String(rows[0][1])
+	}
+	if !Null(rows[0][2]) {
+		target.CodePage = int(Int(rows[0][2]))
 	}
 	rows, err = r.Query(ctx, fmt.Sprintf(
 		"SELECT (SELECT COUNT(*) FROM %s.sys.schemas WHERE name = %s) AS schemas, OBJECT_ID(%s) AS id",
@@ -89,7 +103,8 @@ func ReadTarget(ctx context.Context, r Runner, database, schema, table string) (
 	if err != nil {
 		return Target{}, err
 	}
-	return Target{DatabaseExists: true, SchemaExists: Int(rows[0][0]) > 0, TableExists: !Null(rows[0][1])}, nil
+	target.SchemaExists, target.TableExists = Int(rows[0][0]) > 0, !Null(rows[0][1])
+	return target, nil
 }
 
 // TableRows is a table's row count from table metadata: no row is read.
