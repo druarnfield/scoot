@@ -26,9 +26,9 @@ const (
 )
 
 const usage = `Usage:
-  scoot run [--project-dir DIR] [--environment NAME]
+  scoot run [--project-dir DIR] [--environment NAME] [LOG FLAGS]
                      run the project's pipelines against one environment
-  scoot validate [--project-dir DIR] [--format text|json]
+  scoot validate [--project-dir DIR] [--format text|json] [LOG FLAGS]
                      check the project's files without connecting to anything
   scoot --version    print the engine, DuckDB and extension versions
   scoot --help       print this help
@@ -38,6 +38,15 @@ const usage = `Usage:
                      the environment to run against; the default is
                      SCOOT_ENVIRONMENT, then the project's default_environment
   --format json      print the command's result as one JSON document
+  --log-format text|json
+                     the form of the log lines on stderr; the default is
+                     SCOOT_LOG_FORMAT, then text. JSON lines are the contract
+                     to parse; text lines are not
+  --log-level debug|info|warn|error
+                     the lowest level logged; the default is info. SQL
+                     statements are logged at debug
+
+Log lines are coloured only when stderr is a terminal and NO_COLOR is unset.
 
 run writes log lines to stderr and nothing to stdout.
 

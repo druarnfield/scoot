@@ -140,14 +140,19 @@ func TestSQLStatementsAppearOnlyAtDebug(t *testing.T) {
 		return result, sink
 	}
 
-	_, sink := run(engine.LevelInfo, "at_info")
-	for _, ev := range sink.list {
+	result, sink := run(engine.LevelInfo, "at_info")
+	for i, ev := range sink.list {
 		if ev.Level == engine.LevelDebug || ev.Event == engine.EventLog {
 			t.Errorf("at info: %+v", ev)
 		}
+		// The full run id is in the first and the closing line only.
+		first, closing := i == 0, i == len(sink.list)-1
+		if strings.Contains(ev.Message, result.RunID) != (first || closing) {
+			t.Errorf("line %d of %d, %s: %q", i+1, len(sink.list), ev.Event, ev.Message)
+		}
 	}
 
-	result, sink := run(engine.LevelDebug, "at_debug")
+	result, sink = run(engine.LevelDebug, "at_debug")
 	var statements []string
 	for _, ev := range sink.list {
 		if ev.Event != engine.EventLog || ev.Level != engine.LevelDebug {
