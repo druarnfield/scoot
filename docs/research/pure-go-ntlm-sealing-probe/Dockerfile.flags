@@ -1,0 +1,3 @@
+FROM r98-acceptor
+COPY initflags.c /
+RUN gcc -o /initflags /initflags.c -lgssapi_krb5
