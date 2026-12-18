@@ -26,6 +26,12 @@ type Options struct {
 	// Extensions are loaded, in order, and each one's version is compared
 	// with the one given here.
 	Extensions []engine.Extension
+	// TempDir is where DuckDB spills what does not fit in memory; empty
+	// leaves DuckDB's own choice.
+	TempDir string
+	// MemoryLimit is DuckDB's memory limit, as DuckDB reads one ("4GB");
+	// empty leaves DuckDB's default.
+	MemoryLimit string
 }
 
 // DB is one in-memory DuckDB.
@@ -35,22 +41,68 @@ type DB struct {
 	Version string
 	// Platform is DuckDB's name for the platform ("linux_amd64").
 	Platform string
+
+	extensionDir string
 }
 
-// Open opens an in-memory DuckDB with auto-install and auto-load off, loads
-// the given extensions from the extension directory and compares the version
-// DuckDB reports for each with the expected one. A missing file, a failed load
-// or a version mismatch is an *engine.Error with code extension_unavailable.
+// Open opens an in-memory DuckDB with auto-install and auto-load off, sets
+// its temp directory and memory limit, loads the given extensions from the
+// extension directory and compares the version DuckDB reports for each with
+// the expected one. A missing file, a failed load or a version mismatch is an
+// *engine.Error with code extension_unavailable.
 func Open(ctx context.Context, opts Options) (*DB, error) {
 	db, err := open(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if err := db.load(ctx, opts); err != nil {
+	db.extensionDir = opts.ExtensionDir
+	if err := db.configure(ctx, opts); err != nil {
 		db.Close()
 		return nil, err
 	}
+	for _, ext := range opts.Extensions {
+		if err := db.Load(ctx, ext); err != nil {
+			db.Close()
+			return nil, err
+		}
+	}
 	return db, nil
+}
+
+func (db *DB) configure(ctx context.Context, opts Options) error {
+	if _, err := db.ExecContext(ctx, "SET extension_directory = "+literal(opts.ExtensionDir)); err != nil {
+		return fmt.Errorf("set the extension directory: %w", err)
+	}
+	if opts.TempDir != "" {
+		if _, err := db.ExecContext(ctx, "SET temp_directory = "+literal(opts.TempDir)); err != nil {
+			return fmt.Errorf("set the temp directory to %s: %w", opts.TempDir, err)
+		}
+	}
+	if opts.MemoryLimit != "" {
+		return db.SetMemoryLimit(ctx, opts.MemoryLimit)
+	}
+	return nil
+}
+
+// SetMemoryLimit sets DuckDB's memory limit, written as DuckDB reads one
+// ("4GB", "512MiB").
+func (db *DB) SetMemoryLimit(ctx context.Context, limit string) error {
+	if _, err := db.ExecContext(ctx, "SET memory_limit = "+literal(limit)); err != nil {
+		return fmt.Errorf("%q is not a memory limit DuckDB accepts: %s", limit, firstLine(err))
+	}
+	return nil
+}
+
+// MemoryLimit is the memory limit in effect, as DuckDB writes it.
+func (db *DB) MemoryLimit(ctx context.Context) (string, error) {
+	var limit string
+	err := db.QueryRowContext(ctx, "SELECT current_setting('memory_limit')").Scan(&limit)
+	return limit, err
+}
+
+func firstLine(err error) string {
+	line, _, _ := strings.Cut(err.Error(), "\n")
+	return line
 }
 
 func open(ctx context.Context) (*DB, error) {
@@ -81,32 +133,31 @@ func open(ctx context.Context) (*DB, error) {
 	return db, nil
 }
 
-func (db *DB) load(ctx context.Context, opts Options) error {
-	if _, err := db.ExecContext(ctx, "SET extension_directory = "+literal(opts.ExtensionDir)); err != nil {
-		return fmt.Errorf("set the extension directory: %w", err)
+// Load loads one extension from the extension directory and compares the
+// version DuckDB reports for it with the expected one. A missing file, a
+// failed load or a version mismatch is an *engine.Error with code
+// extension_unavailable; the DuckDB stays usable.
+func (db *DB) Load(ctx context.Context, ext engine.Extension) error {
+	if !plainName(ext.Name) {
+		return fmt.Errorf("%q is not an extension name", ext.Name)
 	}
-	for _, ext := range opts.Extensions {
-		if !plainName(ext.Name) {
-			return fmt.Errorf("%q is not an extension name", ext.Name)
-		}
-		path := ExtensionFile(opts.ExtensionDir, db.Version, db.Platform, ext.Name)
-		if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
-			return unavailable(ext, "found no file at "+path)
-		}
-		// By name, never by path: DuckDB accepts a community-signed
-		// extension only from a directory INSTALL wrote (ADR 0007).
-		if _, err := db.ExecContext(ctx, "LOAD "+ext.Name); err != nil {
-			return unavailable(ext, fmt.Sprintf("found %s, which failed to load: %v", path, err))
-		}
-		var found string
-		err := db.QueryRowContext(ctx,
-			"SELECT extension_version FROM duckdb_extensions() WHERE loaded AND extension_name = ?", ext.Name).Scan(&found)
-		if err != nil {
-			return unavailable(ext, fmt.Sprintf("found %s, but DuckDB reports no version for it: %v", path, err))
-		}
-		if found != ext.Version {
-			return unavailable(ext, "found "+found)
-		}
+	path := ExtensionFile(db.extensionDir, db.Version, db.Platform, ext.Name)
+	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+		return unavailable(ext, "found no file at "+path)
+	}
+	// By name, never by path: DuckDB accepts a community-signed
+	// extension only from a directory INSTALL wrote (ADR 0007).
+	if _, err := db.ExecContext(ctx, "LOAD "+ext.Name); err != nil {
+		return unavailable(ext, fmt.Sprintf("found %s, which failed to load: %v", path, err))
+	}
+	var found string
+	err := db.QueryRowContext(ctx,
+		"SELECT extension_version FROM duckdb_extensions() WHERE loaded AND extension_name = ?", ext.Name).Scan(&found)
+	if err != nil {
+		return unavailable(ext, fmt.Sprintf("found %s, but DuckDB reports no version for it: %v", path, err))
+	}
+	if found != ext.Version {
+		return unavailable(ext, "found "+found)
 	}
 	return nil
 }

@@ -4,6 +4,7 @@ package local
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -65,14 +66,41 @@ func startUp(ctx context.Context, opts engine.Options, sourceExtensions ...strin
 		}
 		exts = append(exts, ext)
 	}
-	return duck.Open(ctx, duck.Options{ExtensionDir: extensionDir(opts), Extensions: exts})
+	limit := memoryLimit(opts)
+	db, err := duck.Open(ctx, duck.Options{ExtensionDir: extensionDir(opts), Extensions: exts, TempDir: tempDir(opts), MemoryLimit: limit})
+	if err != nil && limit != "" {
+		var engErr *engine.Error
+		if !errors.As(err, &engErr) {
+			return nil, fmt.Errorf("%s: %w", engine.EnvMemoryLimit, err)
+		}
+	}
+	return db, err
+}
+
+// tempDir is where DuckDB spills: SCOOT_TEMP_DIR, or the fixed default.
+func tempDir(opts engine.Options) string {
+	if dir := variable(opts, engine.EnvTempDir); dir != "" {
+		return dir
+	}
+	return engine.DefaultTempDir
+}
+
+// memoryLimit is SCOOT_MEMORY_LIMIT; empty leaves DuckDB's default, 80% of
+// what the container is given.
+func memoryLimit(opts engine.Options) string { return variable(opts, engine.EnvMemoryLimit) }
+
+// variable is a variable's value, empty when it is unset.
+func variable(opts engine.Options, name string) string {
+	if opts.LookupEnv == nil {
+		return ""
+	}
+	v, _ := opts.LookupEnv(name)
+	return v
 }
 
 func extensionDir(opts engine.Options) string {
-	if opts.LookupEnv != nil {
-		if dir, ok := opts.LookupEnv(engine.EnvExtensionDir); ok && dir != "" {
-			return dir
-		}
+	if dir := variable(opts, engine.EnvExtensionDir); dir != "" {
+		return dir
 	}
 	return engine.DefaultExtensionDir
 }

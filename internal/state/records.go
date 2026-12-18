@@ -234,6 +234,20 @@ func ReadTarget(ctx context.Context, r mssql.Runner, project, target string) (*T
 	return t, nil
 }
 
+// Targets reads every managed target of a project, in name order. It reads
+// only what names them: who owns each and what it is.
+func Targets(ctx context.Context, r mssql.Runner, project string) ([]Target, error) {
+	rows, err := r.Query(ctx, fmt.Sprintf("SELECT target, pipeline, strategy FROM _scoot.targets WHERE project = %s ORDER BY target", lit(project)))
+	if err != nil {
+		return nil, err
+	}
+	var out []Target
+	for _, row := range rows {
+		out = append(out, Target{Project: project, Target: mssql.String(row[0]), Pipeline: mssql.String(row[1]), Strategy: mssql.String(row[2])})
+	}
+	return out, nil
+}
+
 func lit(s string) string { return mssql.Literal(s) }
 
 func nullable(s string) string {

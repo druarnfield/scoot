@@ -18,6 +18,11 @@ type Engine interface {
 	// run that failed is in the result, not the error. Cancelling the
 	// context is the only way to stop a run.
 	Run(context.Context, RunRequest) (RunResult, error)
+	// Doctor reports whether this container can reach what the project
+	// needs. It is read-only, and every check that can be evaluated runs
+	// even after another fails. A failed check is in the result, not the
+	// error.
+	Doctor(context.Context, DoctorRequest) (DoctorResult, error)
 }
 
 // ValidateRequest is what Validate takes.

@@ -164,3 +164,29 @@ func TestCheckFilesRefusesAMissingFile(t *testing.T) {
 		t.Fatalf("error = %v, want one naming mssql", err)
 	}
 }
+
+func TestOpenSetsTheTempDirectoryAndTheMemoryLimit(t *testing.T) {
+	ctx := context.Background()
+	spill := t.TempDir()
+	db, err := duck.Open(ctx, duck.Options{ExtensionDir: t.TempDir(), TempDir: spill, MemoryLimit: "3GiB"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var dir string
+	if err := db.QueryRowContext(ctx, "SELECT current_setting('temp_directory')").Scan(&dir); err != nil {
+		t.Fatal(err)
+	}
+	if dir != spill {
+		t.Errorf("temp_directory = %q, want %q", dir, spill)
+	}
+	if limit, err := db.MemoryLimit(ctx); err != nil || limit != "3.0 GiB" {
+		t.Errorf("memory limit = %q, %v; want 3.0 GiB", limit, err)
+	}
+
+	// A limit DuckDB cannot read is refused when the DuckDB is opened.
+	_, err = duck.Open(ctx, duck.Options{ExtensionDir: t.TempDir(), MemoryLimit: "plenty"})
+	if err == nil || !strings.Contains(err.Error(), `"plenty"`) {
+		t.Errorf("a limit of plenty: %v; want an error quoting it", err)
+	}
+}

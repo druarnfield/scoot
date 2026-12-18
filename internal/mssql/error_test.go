@@ -2,6 +2,7 @@ package mssql
 
 import (
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -55,5 +56,29 @@ func TestAnErrorCarriesTheSQLServerNumberAndTheRawText(t *testing.T) {
 	}
 	if asError(nil) != nil {
 		t.Error("no error became an error")
+	}
+}
+
+// The refusal is the one the tls-ca-bundle spike recorded; each reason is
+// one the extension gives.
+func TestACertificateRefusalKeepsTheReasonAndAdvisesInTheProjectFilesKeys(t *testing.T) {
+	for _, reason := range []string{"unable to get local issuer certificate", "hostname mismatch", "IP address mismatch", "self-signed certificate"} {
+		refusal := "Invalid Input Error: MSSQL connection validation failed: TLS negotiation failed to sql.scoot.test:1433 - check TLS configuration. " +
+			"Details: TLS handshake failed: certificate verification failed for sql.scoot.test: " + reason
+		got := parse(errors.New(refusal + ". Set TrustServerCertificate=yes to accept this server's certificate without verification, " +
+			"or HostNameInCertificate=<name> if the certificate is valid but issued for a different name")).Text
+		if want := refusal + ". " + CertificateAdvice; got != want {
+			t.Errorf("%s:\n got %q\nwant %q", reason, got, want)
+		}
+	}
+	for _, key := range []string{"host_name_in_certificate", "trust_server_certificate", "SSL_CERT_FILE"} {
+		if !strings.Contains(CertificateAdvice, key) {
+			t.Errorf("the advice does not name %s: %q", key, CertificateAdvice)
+		}
+	}
+	// Any other failure is relayed as the extension wrote it.
+	other := "Invalid Input Error: MSSQL connection validation failed: Authentication failed for user 'sa' (server error 18456, state 1)"
+	if got := parse(errors.New(other)); got.Text != other || got.Number != 18456 {
+		t.Errorf("a refused login became %+v", got)
 	}
 }

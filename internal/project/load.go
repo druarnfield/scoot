@@ -20,7 +20,7 @@ import (
 
 // The layout of a project directory.
 const (
-	ProjectFileName = "scoot_project.yaml"
+	ProjectFileName = engine.ProjectFileName
 	SourcesDir      = "sources"
 	PipelinesDir    = "pipelines"
 	QueriesDir      = "queries"
