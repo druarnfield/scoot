@@ -807,14 +807,14 @@ func (o *OracleFixture) Table(name string) string { return OracleSchema + "." + 
 func (o *OracleFixture) CreateTable(name, columns string) string {
 	o.t.Helper()
 	table := o.Table(name)
-	o.DDL("CREATE TABLE " + table + " (" + columns + ")")
+	o.Admin("CREATE TABLE " + table + " (" + columns + ")")
 	o.made = append(o.made, "TABLE "+table+" PURGE")
 	return table
 }
 
-// DDL runs a DDL statement. What it makes is the test's to drop: name it to
-// Dropping.
-func (o *OracleFixture) DDL(sql string) {
+// Admin runs a statement that defines or grants something: a CREATE, an
+// ALTER, a GRANT. What it makes is the test's to drop: name it to Dropping.
+func (o *OracleFixture) Admin(sql string) {
 	o.t.Helper()
 	if err := oracleAdmin(context.Background(), oracleShared.db, sql); err != nil {
 		o.t.Fatalf("%s\n%v", sql, err)

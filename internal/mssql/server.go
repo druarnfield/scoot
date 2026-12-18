@@ -28,9 +28,9 @@ type Config struct {
 	HostNameInCertificate string
 }
 
-// Runner runs statements on SQL Server: a Server runs each on a pooled
+// Executor runs statements on SQL Server: a Server runs each on a pooled
 // connection, a Tx runs them in its transaction.
-type Runner interface {
+type Executor interface {
 	// Exec runs a statement that returns no rows and gives the count SQL
 	// Server reports.
 	Exec(ctx context.Context, tsql string) (int64, error)

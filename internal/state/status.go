@@ -76,7 +76,7 @@ func readRecorded(row []any) Recorded {
 // the environment, by pipeline name, with when each last succeeded there.
 // It writes nothing, and it tests each running row's run lock: a row whose
 // run is dead reads as interrupted.
-func Latest(ctx context.Context, r mssql.Runner, project, environment string) (map[string]Recorded, error) {
+func Latest(ctx context.Context, r mssql.Executor, project, environment string) (map[string]Recorded, error) {
 	rows, err := r.Query(ctx, fmt.Sprintf(`WITH ours AS (
 	SELECT pr.*, ROW_NUMBER() OVER (PARTITION BY pr.pipeline ORDER BY pr.started_at DESC, pr.run_id DESC) AS latest
 	FROM _scoot.pipeline_runs AS pr JOIN _scoot.runs AS r ON r.run_id = pr.run_id
@@ -103,7 +103,7 @@ WHERE pr.latest = 1`, lit(project), lit(environment), lit(string(engine.OutcomeS
 // runs in name order; nil when there is no such run. It writes nothing, and
 // it tests the run's lock: a running run that is dead, and its running
 // pipeline runs, read as interrupted.
-func ReadRun(ctx context.Context, r mssql.Runner, project, environment, runID string) (*RecordedRun, []Recorded, error) {
+func ReadRun(ctx context.Context, r mssql.Executor, project, environment, runID string) (*RecordedRun, []Recorded, error) {
 	of := fmt.Sprintf("r.run_id = %s AND r.project = %s AND r.environment = %s", lit(runID), lit(project), lit(environment))
 	rows, err := r.Query(ctx, fmt.Sprintf("SELECT r.run_id, %s, r.run_key, r.selectors, r.excludes, r.started_at, r.finished_at FROM _scoot.runs AS r WHERE %s",
 		outcome("r.outcome"), of))

@@ -76,7 +76,7 @@ func (c SourceConnection) Close() {
 // made from.
 type Subject struct {
 	// Environment reads the instance the target is on.
-	Environment mssql.Runner
+	Environment mssql.Executor
 	// Project is the project's name.
 	Project string
 	// StateSchemaExists is false when the environment has no state schema:

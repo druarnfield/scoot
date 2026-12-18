@@ -96,7 +96,7 @@ func TestSweepDoesNotWaitForARowALiveRunIsWriting(t *testing.T) {
 	if err := migrate(t, srv); err != nil {
 		t.Fatal(err)
 	}
-	exec := func(r mssql.Runner, tsql string) {
+	exec := func(r mssql.Executor, tsql string) {
 		t.Helper()
 		if _, err := r.Exec(ctx, tsql); err != nil {
 			t.Fatalf("%s\n%v", tsql, err)

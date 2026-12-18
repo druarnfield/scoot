@@ -29,10 +29,10 @@ func (s *Server) TableColumns(ctx context.Context, object source.SQLServerObject
 }
 
 // Columns reads a table's or view's columns from sys.columns, in column
-// order, through any runner. A column of an alias type is given as its
+// order, through any executor. A column of an alias type is given as its
 // system type; a column of a CLR type (hierarchyid, geography, geometry, or
 // one of the database's own) keeps that type's name.
-func Columns(ctx context.Context, r Runner, object source.SQLServerObject) ([]source.Column, error) {
+func Columns(ctx context.Context, r Executor, object source.SQLServerObject) ([]source.Column, error) {
 	sys := "sys"
 	if db := object.Database(); db != "" {
 		sys = sqltext.Bracket(db) + ".sys"
@@ -123,7 +123,7 @@ type Target struct {
 
 // ReadTarget reads whether a target's database, schema and table exist, and
 // the database's default collation.
-func ReadTarget(ctx context.Context, r Runner, database, schema, table string) (Target, error) {
+func ReadTarget(ctx context.Context, r Executor, database, schema, table string) (Target, error) {
 	rows, err := r.Query(ctx, fmt.Sprintf(`SELECT DB_ID(%[1]s) AS id, CAST(DATABASEPROPERTYEX(%[1]s, 'Collation') AS nvarchar(128)) AS collation,
 	CAST(COLLATIONPROPERTY(CAST(DATABASEPROPERTYEX(%[1]s, 'Collation') AS nvarchar(128)), 'CodePage') AS int) AS code_page`, sqltext.NString(database)))
 	if err != nil {
@@ -150,7 +150,7 @@ func ReadTarget(ctx context.Context, r Runner, database, schema, table string) (
 }
 
 // TableRows is a table's row count from table metadata: no row is read.
-func TableRows(ctx context.Context, r Runner, database, schema, table string) (int64, error) {
+func TableRows(ctx context.Context, r Executor, database, schema, table string) (int64, error) {
 	rows, err := r.Query(ctx, fmt.Sprintf(
 		"SELECT COALESCE(SUM(p.rows), 0) AS n FROM %s.sys.partitions p WHERE p.object_id = OBJECT_ID(%s) AND p.index_id IN (0, 1)",
 		sqltext.Bracket(database), sqltext.NString(sqltext.Bracket(database)+"."+sqltext.Bracket(schema)+"."+sqltext.Bracket(table))))
@@ -206,7 +206,7 @@ ORDER BY i`, collation))
 
 // ClusteredIndex reads a table's clustered index from sys.indexes: nil for
 // a heap. No row of the table is read.
-func ClusteredIndex(ctx context.Context, r Runner, database, schema, table string) (*definition.Index, error) {
+func ClusteredIndex(ctx context.Context, r Executor, database, schema, table string) (*definition.Index, error) {
 	// Index 1 is the clustered index, rowstore (type 1) or columnstore
 	// (type 5), whose columns are no key.
 	rows, err := r.Query(ctx, fmt.Sprintf(`SELECT i.name, CAST(i.type AS int) AS type, i.is_unique, i.is_primary_key, i.is_unique_constraint,

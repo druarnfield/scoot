@@ -44,7 +44,7 @@ type Run struct {
 // StartRun inserts the run's row, running, and returns when SQL Server says
 // it started. A row the run already has is left as it is: a retry after a
 // lost reply finds the first try's row and reads its time.
-func StartRun(ctx context.Context, r mssql.Runner, run Run) (time.Time, error) {
+func StartRun(ctx context.Context, r mssql.Executor, run Run) (time.Time, error) {
 	_, err := r.Exec(ctx, fmt.Sprintf(`INSERT INTO _scoot.runs
 	(run_id, project, environment, engine_version, selectors, excludes, full_refresh, run_key, invoked_by, started_at, outcome)
 SELECT %[1]s, %s, %s, %s, %s, %s, %s, %s, SUSER_SNAME() + N'@' + HOST_NAME(), SYSUTCDATETIME(), %s
@@ -59,7 +59,7 @@ WHERE NOT EXISTS (SELECT 1 FROM _scoot.runs WITH (UPDLOCK, HOLDLOCK) WHERE run_i
 
 // FinishRun closes the run's row with its outcome and returns when SQL
 // Server says it finished.
-func FinishRun(ctx context.Context, r mssql.Runner, runID string, outcome engine.Outcome) (time.Time, error) {
+func FinishRun(ctx context.Context, r mssql.Executor, runID string, outcome engine.Outcome) (time.Time, error) {
 	_, err := r.Exec(ctx, fmt.Sprintf("UPDATE _scoot.runs SET outcome = %s, finished_at = SYSUTCDATETIME() WHERE run_id = %s",
 		lit(string(outcome)), lit(runID)))
 	if err != nil {
@@ -68,7 +68,7 @@ func FinishRun(ctx context.Context, r mssql.Runner, runID string, outcome engine
 	return runTime(ctx, r, "finished_at", runID)
 }
 
-func runTime(ctx context.Context, r mssql.Runner, column, runID string) (time.Time, error) {
+func runTime(ctx context.Context, r mssql.Executor, column, runID string) (time.Time, error) {
 	rows, err := r.Query(ctx, fmt.Sprintf("SELECT %s FROM _scoot.runs WHERE run_id = %s", column, lit(runID)))
 	if err != nil {
 		return time.Time{}, err
@@ -94,7 +94,7 @@ type PipelineRun struct {
 
 // StartPipelineRun inserts the pipeline run's row, running. A row the
 // pipeline run already has is left as it is, as StartRun leaves the run's.
-func StartPipelineRun(ctx context.Context, r mssql.Runner, p PipelineRun) error {
+func StartPipelineRun(ctx context.Context, r mssql.Executor, p PipelineRun) error {
 	_, err := r.Exec(ctx, fmt.Sprintf(`INSERT INTO _scoot.pipeline_runs (run_id, pipeline, project, target, strategy, group_by, started_at, outcome)
 SELECT %s, %s, %s, %s, %s, %s, SYSUTCDATETIME(), %s
 WHERE NOT EXISTS (%s)`,
@@ -113,7 +113,7 @@ func pipelineRunRow(p PipelineRun) string {
 
 // SkipPipelineRun inserts the row of a pipeline the run skipped: it started
 // and finished at once, and the reason says why.
-func SkipPipelineRun(ctx context.Context, r mssql.Runner, p PipelineRun, reason string) error {
+func SkipPipelineRun(ctx context.Context, r mssql.Executor, p PipelineRun, reason string) error {
 	_, err := r.Exec(ctx, fmt.Sprintf(`INSERT INTO _scoot.pipeline_runs (run_id, pipeline, project, target, strategy, group_by, started_at, finished_at, outcome, skip_reason)
 SELECT %s, %s, %s, %s, %s, %s, now.at, now.at, %s, %s FROM (SELECT SYSUTCDATETIME() AS at) AS now
 WHERE NOT EXISTS (%s)`,
@@ -125,7 +125,7 @@ WHERE NOT EXISTS (%s)`,
 // Skip marks a pipeline run that had started as skipped, with the reason:
 // one the run decided to skip only once it had looked at the target. A row
 // that has recorded an outcome is left as it is.
-func Skip(ctx context.Context, r mssql.Runner, runID, pipeline, reason string) error {
+func Skip(ctx context.Context, r mssql.Executor, runID, pipeline, reason string) error {
 	_, err := r.Exec(ctx, fmt.Sprintf(`UPDATE _scoot.pipeline_runs SET outcome = %s, finished_at = SYSUTCDATETIME(), skip_reason = %s
 WHERE run_id = %s AND pipeline = %s AND outcome = %s`,
 		lit(string(engine.OutcomeSkipped)), lit(reason), lit(runID), lit(pipeline), lit(OutcomeRunning)))
@@ -144,7 +144,7 @@ type Earlier struct {
 // the earliest such pipeline run. The key is compared exactly, whatever the
 // database's collation: case, accents and trailing spaces all count. It
 // writes nothing.
-func SucceededUnder(ctx context.Context, r mssql.Runner, project, environment, runKey string) (map[string]Earlier, error) {
+func SucceededUnder(ctx context.Context, r mssql.Executor, project, environment, runKey string) (map[string]Earlier, error) {
 	rows, err := r.Query(ctx, fmt.Sprintf(`SELECT pr.pipeline, pr.run_id, pr.finished_at
 FROM _scoot.pipeline_runs AS pr JOIN _scoot.runs AS r ON r.run_id = pr.run_id
 WHERE r.project = %[1]s AND r.environment = %[2]s AND pr.outcome = %[4]s
@@ -191,7 +191,7 @@ type Success struct {
 
 // Succeed writes a pipeline run's final update. It is run inside the control
 // transaction, so it commits with the change to the target or not at all.
-func Succeed(ctx context.Context, r mssql.Runner, runID, pipeline string, s Success) error {
+func Succeed(ctx context.Context, r mssql.Executor, runID, pipeline string, s Success) error {
 	_, err := r.Exec(ctx, fmt.Sprintf(`UPDATE _scoot.pipeline_runs SET outcome = %s, finished_at = SYSUTCDATETIME(), discarded = %s, %s,
 	rows_extracted = %d, rows_inserted = %d, rows_deleted = %d, groups_replaced = %s, group_by = %s, definition_change = %s
 WHERE run_id = %s AND pipeline = %s`,
@@ -205,7 +205,7 @@ WHERE run_id = %s AND pipeline = %s`,
 // SQL Server number when there is one, and the first error's text. It is a
 // statement of its own, sent after the control transaction rolled back, and
 // it leaves a row that has recorded an outcome as it is.
-func Fail(ctx context.Context, r mssql.Runner, runID, pipeline string, stages Stages, failure engine.PipelineError) error {
+func Fail(ctx context.Context, r mssql.Executor, runID, pipeline string, stages Stages, failure engine.PipelineError) error {
 	number := "NULL"
 	if failure.SQLErrorNumber != nil {
 		number = fmt.Sprint(*failure.SQLErrorNumber)
@@ -232,7 +232,7 @@ type Target struct {
 // RecordTarget writes a managed target's row after a successful pipeline
 // run: it inserts the row on a first run and updates it on a later one. It
 // is run inside the control transaction.
-func RecordTarget(ctx context.Context, r mssql.Runner, t Target, runID string) error {
+func RecordTarget(ctx context.Context, r mssql.Executor, t Target, runID string) error {
 	_, err := r.Exec(ctx, fmt.Sprintf(`UPDATE _scoot.targets SET pipeline = %[3]s, strategy = %[4]s, group_by = %[5]s,
 	last_success_run_id = %[6]s, last_success_at = SYSUTCDATETIME()
 WHERE project = %[1]s AND target = %[2]s;
@@ -245,7 +245,7 @@ IF @@ROWCOUNT = 0
 
 // ReadTarget reads a managed target's row, or nil when the target is not a
 // managed target.
-func ReadTarget(ctx context.Context, r mssql.Runner, project, target string) (*Target, error) {
+func ReadTarget(ctx context.Context, r mssql.Executor, project, target string) (*Target, error) {
 	rows, err := r.Query(ctx, fmt.Sprintf("SELECT pipeline, strategy, group_by FROM _scoot.targets WHERE project = %s AND target = %s",
 		lit(project), lit(strings.ToLower(target))))
 	if err != nil || len(rows) == 0 {
@@ -262,7 +262,7 @@ func ReadTarget(ctx context.Context, r mssql.Runner, project, target string) (*T
 
 // Targets reads every managed target of a project, in name order. It reads
 // only what names them: who owns each and what it is.
-func Targets(ctx context.Context, r mssql.Runner, project string) ([]Target, error) {
+func Targets(ctx context.Context, r mssql.Executor, project string) ([]Target, error) {
 	rows, err := r.Query(ctx, fmt.Sprintf("SELECT target, pipeline, strategy FROM _scoot.targets WHERE project = %s ORDER BY target", lit(project)))
 	if err != nil {
 		return nil, err
@@ -319,7 +319,7 @@ func groupBy(columns []string) string {
 // row as that transaction left it. It reads under a lock whatever the
 // database's snapshot setting, so it never sees the row as it was before a
 // commit still in doubt.
-func RecordedOutcome(ctx context.Context, r mssql.Runner, runID, pipeline string, wait time.Duration) (string, error) {
+func RecordedOutcome(ctx context.Context, r mssql.Executor, runID, pipeline string, wait time.Duration) (string, error) {
 	rows, err := r.Query(ctx, fmt.Sprintf(
 		"SET LOCK_TIMEOUT %d; SELECT outcome FROM _scoot.pipeline_runs WITH (READCOMMITTEDLOCK) WHERE run_id = %s AND pipeline = %s",
 		wait.Milliseconds(), lit(runID), lit(pipeline)))
@@ -335,7 +335,7 @@ func RecordedOutcome(ctx context.Context, r mssql.Runner, runID, pipeline string
 // Interrupt marks a pipeline run interrupted, if it is still running: the
 // run was cancelled before the pipeline run recorded another outcome. It is
 // a statement of its own, sent after the control transaction rolled back.
-func Interrupt(ctx context.Context, r mssql.Runner, runID, pipeline string, stages Stages) error {
+func Interrupt(ctx context.Context, r mssql.Executor, runID, pipeline string, stages Stages) error {
 	_, err := r.Exec(ctx, fmt.Sprintf(`UPDATE _scoot.pipeline_runs SET outcome = %s, finished_at = SYSUTCDATETIME(), %s
 WHERE run_id = %s AND pipeline = %s AND outcome = %s`,
 		lit(string(engine.OutcomeInterrupted)), stages.sets(), lit(runID), lit(pipeline), lit(OutcomeRunning)))

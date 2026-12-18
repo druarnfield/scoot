@@ -190,8 +190,8 @@ func TestTheOracleSweepDropsOnlyOldObjectsOfItsPrefix(t *testing.T) {
 		return fmt.Sprint(o.Query(fmt.Sprintf(
 			"SELECT COUNT(*) FROM ALL_OBJECTS WHERE OWNER = '%s' AND OBJECT_NAME LIKE '%s%%'", OracleSchema, o.prefix))[0][0])
 	}
-	o.DDL("CREATE TABLE " + o.Table("LEFT") + " (ID NUMBER(10))")
-	o.DDL("CREATE VIEW " + o.Table("LEFT_V") + " AS SELECT ID FROM " + o.Table("LEFT"))
+	o.Admin("CREATE TABLE " + o.Table("LEFT") + " (ID NUMBER(10))")
+	o.Admin("CREATE VIEW " + o.Table("LEFT_V") + " AS SELECT ID FROM " + o.Table("LEFT"))
 	sweep := func(olderThan time.Duration) error {
 		return dropOracleObjects(ctx, oracleShared.db, o.ora, o.prefix, olderThan)
 	}

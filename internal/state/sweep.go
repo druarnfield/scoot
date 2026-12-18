@@ -29,7 +29,7 @@ type Swept struct {
 // passed over (READPAST). Such a row is being written by a live run, inside
 // its control transaction, or by another sweep; if it does belong to a dead
 // run, the next sweep marks it.
-func Sweep(ctx context.Context, r mssql.Runner, project, environment string) (Swept, error) {
+func Sweep(ctx context.Context, r mssql.Executor, project, environment string) (Swept, error) {
 	of := fmt.Sprintf("r.project = %s AND r.environment = %s AND %s", lit(project), lit(environment), dead)
 	set := fmt.Sprintf("SET outcome = %s, finished_at = SYSUTCDATETIME()", lit(string(engine.OutcomeInterrupted)))
 	var swept Swept
