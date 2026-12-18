@@ -49,6 +49,58 @@ func TestTableColumnsReadsSysColumnsInColumnOrder(t *testing.T) {
 	}
 }
 
+// Every type's name arrives as sys.types has it: a CLR type keeps its own
+// name, an alias type gives its system type, and a string's length is in
+// characters.
+func TestTableColumnsNamesEveryKindOfType(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	ctx := context.Background()
+	alias := "code_" + f.Schema
+	f.Exec("CREATE TYPE " + f.Table(alias) + " FROM varchar(12) NOT NULL")
+	t.Cleanup(func() {
+		f.Exec("DROP TABLE IF EXISTS " + f.Table("src"))
+		f.Exec("DROP TYPE " + f.Table(alias))
+	})
+	f.Exec("CREATE TABLE " + f.Table("src") + ` (
+		node hierarchyid NULL, place geography NULL, shape geometry NULL, anything sql_variant NULL,
+		moment datetimeoffset(3) NULL, code ` + f.Table(alias) + `, name sysname NULL,
+		c char(4500) COLLATE Greek_CI_AS NULL, v varchar(max) COLLATE Greek_CI_AS NULL, body text COLLATE Greek_CI_AS NULL,
+		n nchar(7) NULL, b binary(8) NULL, vb varbinary(max) NULL, stamp rowversion,
+		t7 time NULL, d7 datetime2 NULL, f float(24) NULL, g float NULL, x xml NULL)`)
+
+	object, err := source.ParseSQLServerObject(f.Table("src"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	columns, err := f.Server().TableColumns(ctx, object)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type shape struct {
+		name, typ string
+		length    int
+		scale     int
+		collation string
+	}
+	var got []shape
+	for _, c := range columns {
+		got = append(got, shape{c.Name, c.Type, c.Length, c.Scale, c.Collation})
+	}
+	const cp1252 = "SQL_Latin1_General_CP1_CI_AS"
+	want := []shape{
+		{"node", "hierarchyid", 0, 0, ""}, {"place", "geography", 0, 0, ""}, {"shape", "geometry", 0, 0, ""},
+		{"anything", "sql_variant", 0, 0, ""}, {"moment", "datetimeoffset", 0, 3, ""},
+		{"code", "varchar", 12, 0, cp1252}, {"name", "nvarchar", 128, 0, cp1252},
+		{"c", "char", 4500, 0, "Greek_CI_AS"}, {"v", "varchar", -1, 0, "Greek_CI_AS"}, {"body", "text", 0, 0, "Greek_CI_AS"},
+		{"n", "nchar", 7, 0, cp1252}, {"b", "binary", 8, 0, ""}, {"vb", "varbinary", -1, 0, ""}, {"stamp", "timestamp", 0, 0, ""},
+		{"t7", "time", 0, 7, ""}, {"d7", "datetime2", 0, 7, ""}, {"f", "real", 0, 0, ""}, {"g", "float", 0, 0, ""}, {"x", "xml", 0, 0, ""},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("columns:\n got %+v\nwant %+v", got, want)
+	}
+}
+
 func TestReadTargetSaysWhatExists(t *testing.T) {
 	t.Parallel()
 	f := testdb.New(t)

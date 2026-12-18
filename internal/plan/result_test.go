@@ -163,6 +163,48 @@ func TestPlanOfFirstRunsAndBlocks(t *testing.T) {
 	golden(t, "first_runs_and_blocks.json", document(t, result))
 }
 
+// A plan of later runs of tables whose string columns carry a collation: the
+// collation is part of a char or varchar column's type, and never of an
+// nchar or nvarchar column's.
+func TestPlanOfCarriedCollations(t *testing.T) {
+	people := func(collation string, nullable bool) []source.Column {
+		return []source.Column{
+			{Name: "id", Type: "int", Nullable: nullable},
+			{Name: "code", Type: "char", Length: 3, Nullable: nullable, Collation: collation},
+			{Name: "name", Type: "varchar", Length: 40, Nullable: nullable, Collation: collation},
+			{Name: "bio", Type: "text", Nullable: nullable, Collation: collation},
+			{Name: "title", Type: "nvarchar", Length: 40, Nullable: nullable, Collation: collation},
+		}
+	}
+	landed := func(collation string) []source.Column {
+		columns := people(collation, true)
+		columns[3].Type, columns[3].Length = "varchar", -1
+		return columns
+	}
+	c := catalog{
+		columns: map[string][]source.Column{
+			"hr:dbo.people": people("Latin1_General_100_CI_AS", false),
+			"hr:dbo.staff":  people("SQL_Latin1_General_CP1_CI_AS", false),
+			"hr:dbo.new":    people("Greek_CI_AS", false),
+		},
+		databases: []string{"dw"},
+		schemas:   []string{"dw.hr"},
+		tables:    []string{"dw.hr.people", "dw.hr.staff"},
+		managed:   []string{"dw.hr.people", "dw.hr.staff"},
+		live: map[string][]definition.Column{
+			"dw.hr.people": definition.OfLiveTable(landed("Greek_CI_AS")).Columns,
+			"dw.hr.staff":  definition.OfLiveTable(landed("SQL_Latin1_General_CP1_CI_AS")).Columns,
+		},
+		rows: map[string]int64{"dw.hr.people": 1204, "dw.hr.staff": 18},
+	}
+	result := plan.Result(plan.Header{Project: "people_dw", Environment: "prod", StateSchemaExists: true}, c.inputs(
+		pipeline{name: "new_people", source: "hr", object: "dbo.new", target: "dw.hr.new_people", strategy: "full"},
+		pipeline{name: "people", source: "hr", object: "dbo.people", target: "dw.hr.people", strategy: "full"},
+		pipeline{name: "staff", source: "hr", object: "dbo.staff", target: "dw.hr.staff", strategy: "full"},
+	))
+	golden(t, "carried_collations.json", document(t, result))
+}
+
 // A plan of later runs of pipelines that change their target in place: an
 // unchanged definition, a column added at the source, and the definition
 // changes only --full-refresh can apply.

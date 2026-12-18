@@ -25,16 +25,19 @@ func (s *Server) TableColumns(ctx context.Context, object source.SQLServerObject
 }
 
 // Columns reads a table's or view's columns from sys.columns, in column
-// order, through any runner.
+// order, through any runner. A column of an alias type is given as its
+// system type; a column of a CLR type (hierarchyid, geography, geometry, or
+// one of the database's own) keeps that type's name.
 func Columns(ctx context.Context, r Runner, object source.SQLServerObject) ([]source.Column, error) {
 	sys := "sys"
 	if db := object.Database(); db != "" {
 		sys = Quote(db) + ".sys"
 	}
-	rows, err := r.Query(ctx, fmt.Sprintf(`SELECT c.name, t.name AS type_name, CAST(c.max_length AS int) AS max_length,
+	rows, err := r.Query(ctx, fmt.Sprintf(`SELECT c.name, COALESCE(st.name, ut.name) AS type_name, CAST(c.max_length AS int) AS max_length,
 	CAST(c.precision AS int) AS precision, CAST(c.scale AS int) AS scale, c.is_nullable, c.collation_name
 FROM %[1]s.columns c
-JOIN %[1]s.types t ON t.system_type_id = c.system_type_id AND t.user_type_id = c.system_type_id
+JOIN %[1]s.types ut ON ut.user_type_id = c.user_type_id
+LEFT JOIN %[1]s.types st ON st.user_type_id = c.system_type_id AND st.system_type_id = c.system_type_id
 WHERE c.object_id = OBJECT_ID(%[2]s)
 ORDER BY c.column_id`, sys, Literal(object.Quoted())))
 	if err != nil {

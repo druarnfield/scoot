@@ -104,6 +104,10 @@ func Decide(in Input) Decision {
 	if err != nil {
 		return blocked(engine.BlockRefusedType, "%s has %v", src.Object, err)
 	}
+	if err := definition.CheckNames(def.Names()); err != nil {
+		return blocked(engine.BlockInvalidColumnNames,
+			"%s has column names no target can take: %v; name the columns apart, or shorten them, in a query", src.Object, err)
+	}
 
 	d := decideTarget(in, def)
 	d.Definition = &def
@@ -133,6 +137,11 @@ func decideTarget(in Input, def definition.Definition) Decision {
 		return inPlace(in, def, engine.ActionInsert)
 	case project.StrategyGroupReplace:
 		return inPlace(in, def, engine.ActionReplaceGroups)
+	}
+	// A full pipeline applies any definition change by replacing the table.
+	changes := definition.Compare(definition.Definition{Columns: t.Columns}, def)
+	if len(changes) > 0 {
+		return Decision{Action: engine.ActionReplaceTable, Changes: changes}
 	}
 	return Decision{Action: engine.ActionTruncateAndSwitch}
 }

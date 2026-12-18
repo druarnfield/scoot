@@ -112,13 +112,43 @@ func (o SQLServerObject) Database() string {
 }
 
 // SQLServerSelect is the SELECT scoot generates to read a SQL Server table's
-// extract: every column named, in order, in SQL Server's own SQL.
+// extract: every column named, in order, in SQL Server's own SQL. A char,
+// varchar or text column is cast to Unicode on the source; every other
+// column is read as it is.
 func SQLServerSelect(object SQLServerObject, columns []Column) string {
-	names := make([]string, len(columns))
+	exprs := make([]string, len(columns))
 	for i, c := range columns {
-		names[i] = bracket(c.Name)
+		exprs[i] = sqlServerRead(c)
 	}
-	return "SELECT " + strings.Join(names, ", ") + " FROM " + object.Quoted()
+	return "SELECT " + strings.Join(exprs, ", ") + " FROM " + object.Quoted()
+}
+
+// unicodeMax is the longest nchar or nvarchar with a declared length.
+const unicodeMax = 4000
+
+// sqlServerRead is how one column is read. A code-page string comes through
+// the scan as its bytes, not as text, so it is cast whatever its collation;
+// only the read changes, and the target keeps the source's type.
+func sqlServerRead(c Column) string {
+	name := bracket(c.Name)
+	var as string
+	switch strings.ToLower(c.Type) {
+	case "char":
+		as = "nvarchar(max)"
+		if c.Length > 0 && c.Length <= unicodeMax {
+			as = fmt.Sprintf("nchar(%d)", c.Length)
+		}
+	case "varchar":
+		as = "nvarchar(max)"
+		if c.Length > 0 && c.Length <= unicodeMax {
+			as = fmt.Sprintf("nvarchar(%d)", c.Length)
+		}
+	case "text":
+		as = "nvarchar(max)"
+	default:
+		return name
+	}
+	return "CAST(" + name + " AS " + as + ") AS " + name
 }
 
 func bracket(name string) string { return "[" + strings.ReplaceAll(name, "]", "]]") + "]" }
