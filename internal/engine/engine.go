@@ -1,0 +1,32 @@
+package engine
+
+import "context"
+
+// Engine is the contract: one operation per command. Each takes a context
+// and a request and returns a result and an error. An error means only "the
+// operation could not do its job"; everything else is in the result.
+//
+// An engine is stateless between calls and safe to call concurrently.
+type Engine interface {
+	// Validate checks a project's files without connecting to anything.
+	Validate(context.Context, ValidateRequest) (ValidateResult, error)
+}
+
+// ValidateRequest is what Validate takes.
+type ValidateRequest struct {
+	ProjectDir string `json:"project_dir"`
+}
+
+// ValidateResult is what Validate found. It is the `validate --format json`
+// document.
+type ValidateResult struct {
+	// Valid is true when there is no problem.
+	Valid bool `json:"valid"`
+	// Files are the project files read, relative to the project directory.
+	Files []string `json:"files"`
+	// EnvVars are the environment variables the project refers to: names
+	// only, sorted.
+	EnvVars []string `json:"env_vars"`
+	// Problems are in file order, then by line.
+	Problems []Problem `json:"problems"`
+}

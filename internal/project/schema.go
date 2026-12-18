@@ -1,0 +1,186 @@
+package project
+
+import "fmt"
+
+// The types in this file are the schema of the project files: the decoder
+// reads a file by walking one of them, so a key a type does not declare is an
+// unknown key. A `yaml` tag names the key; `scoot:"required"` makes it
+// required.
+
+// ProjectFile is scoot_project.yaml.
+type ProjectFile struct {
+	Fields `yaml:"-"`
+
+	Name string `yaml:"name" scoot:"required"`
+	// Engine is the engine version the project is written for. It must equal
+	// the running engine's version exactly.
+	Engine             string                  `yaml:"engine" scoot:"required"`
+	DefaultEnvironment string                  `yaml:"default_environment" scoot:"required"`
+	Environments       map[string]*Environment `yaml:"environments" scoot:"required"`
+}
+
+// Environment is one entry of the project file's `environments`: the SQL
+// Server instance the targets are on.
+type Environment struct {
+	Fields `yaml:"-"`
+
+	Host Value[string] `yaml:"host" scoot:"required"`
+	// Port defaults to 1433.
+	Port Value[int] `yaml:"port"`
+	// Database is the default database: the one a two-part target is in.
+	Database Value[string] `yaml:"database" scoot:"required"`
+	User     Value[string] `yaml:"user" scoot:"required"`
+	Password Value[string] `yaml:"password" scoot:"required"`
+	// TrustServerCertificate defaults to false.
+	TrustServerCertificate Value[bool]   `yaml:"trust_server_certificate"`
+	HostNameInCertificate  Value[string] `yaml:"host_name_in_certificate"`
+	// CreateSchemas defaults to true.
+	CreateSchemas bool `yaml:"create_schemas"`
+	// LockWaitSeconds defaults to 60.
+	LockWaitSeconds int `yaml:"lock_wait_seconds"`
+	// LoadConnections defaults to 8.
+	LoadConnections int `yaml:"load_connections"`
+}
+
+// The values of a source file's `type`.
+const (
+	SourceOracle    = "oracle"
+	SourceSQLServer = "sqlserver"
+)
+
+// OracleSource is a source file whose `type` is oracle.
+type OracleSource struct {
+	Fields `yaml:"-"`
+
+	Type string        `yaml:"type" scoot:"required"`
+	Host Value[string] `yaml:"host" scoot:"required"`
+	// Port defaults to 1521.
+	Port        Value[int]    `yaml:"port"`
+	ServiceName Value[string] `yaml:"service_name" scoot:"required"`
+	User        Value[string] `yaml:"user" scoot:"required"`
+	Password    Value[string] `yaml:"password" scoot:"required"`
+}
+
+// SQLServerSource is a source file whose `type` is sqlserver.
+type SQLServerSource struct {
+	Fields `yaml:"-"`
+
+	Type string        `yaml:"type" scoot:"required"`
+	Host Value[string] `yaml:"host" scoot:"required"`
+	// Port defaults to 1433.
+	Port     Value[int]    `yaml:"port"`
+	Database Value[string] `yaml:"database" scoot:"required"`
+	User     Value[string] `yaml:"user" scoot:"required"`
+	Password Value[string] `yaml:"password" scoot:"required"`
+	// TrustServerCertificate defaults to false.
+	TrustServerCertificate Value[bool]   `yaml:"trust_server_certificate"`
+	HostNameInCertificate  Value[string] `yaml:"host_name_in_certificate"`
+}
+
+// The values of a pipeline's `strategy`.
+const (
+	StrategyFull         = "full"
+	StrategyAppend       = "append"
+	StrategyGroupReplace = "group_replace"
+)
+
+// PipelineFile is one file under pipelines/.
+type PipelineFile struct {
+	Fields `yaml:"-"`
+
+	Source string `yaml:"source" scoot:"required"`
+	// Exactly one of Table, Query and QueryFile is given.
+	Table     string `yaml:"table"`
+	Query     string `yaml:"query"`
+	QueryFile string `yaml:"query_file"`
+	// Target is schema.table or database.schema.table, as written.
+	Target         string                     `yaml:"target" scoot:"required"`
+	Strategy       string                     `yaml:"strategy" scoot:"required"`
+	GroupBy        []string                   `yaml:"group_by"`
+	Tags           []string                   `yaml:"tags"`
+	Protected      bool                       `yaml:"protected"`
+	AllowEmpty     bool                       `yaml:"allow_empty"`
+	ClusteredIndex []string                   `yaml:"clustered_index"`
+	Columns        map[string]*ColumnOverride `yaml:"columns"`
+	// DependsOn is reserved: absent or empty.
+	DependsOn []string `yaml:"depends_on"`
+}
+
+// ColumnOverride is one entry of a pipeline's `columns`: a type, a
+// nullability, or both.
+type ColumnOverride struct {
+	Fields `yaml:"-"`
+
+	// Type is a SQL Server type written as in T-SQL, from the fixed list of
+	// types scoot can write.
+	Type     string `yaml:"type"`
+	Nullable bool   `yaml:"nullable"`
+}
+
+// Pos is a place in a file. The zero Pos is no place.
+type Pos struct {
+	Line, Column int
+}
+
+// Fields records where a mapping and each of its keys were read from. Every
+// schema type embeds it.
+type Fields struct {
+	self Pos
+	// at holds the keys that were read without a problem, and the items of
+	// their lists as "key[i]".
+	at map[string]Pos
+	// seen holds every key the file gave, read or not.
+	seen map[string]bool
+	// entries holds, for a key whose value is a map, every name the file
+	// gave under it, read or not.
+	entries map[string][]string
+}
+
+// Pos is where the mapping is: its key for an entry of a map, otherwise its
+// first key.
+func (f *Fields) Pos() Pos { return f.self }
+
+// Has reports whether the file gave the key and it was read without a
+// problem. A key that is absent leaves its field at the zero value, which is
+// not always the default.
+func (f *Fields) Has(key string) bool {
+	_, ok := f.at[key]
+	return ok
+}
+
+// At is where the key's value is, or the mapping itself when the key is not
+// there.
+func (f *Fields) At(key string) Pos {
+	if pos, ok := f.at[key]; ok {
+		return pos
+	}
+	return f.self
+}
+
+// ItemAt is where item i of the key's list is.
+func (f *Fields) ItemAt(key string, i int) Pos {
+	if pos, ok := f.at[fmt.Sprintf("%s[%d]", key, i)]; ok {
+		return pos
+	}
+	return f.At(key)
+}
+
+// Value is a connection value: a literal, or a reference to an environment
+// variable written {env: NAME}. The zero Value is one the file did not give.
+type Value[T string | int | bool] struct {
+	// Literal is the value as written, when Env is empty.
+	Literal T
+	// Env names the environment variable the value is read from.
+	Env string
+	// Pos is where the value is; zero when the file did not give it.
+	Pos Pos
+}
+
+// IsSet reports whether the file gave the value.
+func (v Value[T]) IsSet() bool { return v.Pos != Pos{} }
+
+// IsRef reports whether the value is a reference to an environment variable.
+func (v Value[T]) IsRef() bool { return v.Env != "" }
+
+// IsLiteral reports whether the file gave the value as a literal.
+func (v Value[T]) IsLiteral() bool { return v.IsSet() && !v.IsRef() }

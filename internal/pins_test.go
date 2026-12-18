@@ -14,7 +14,9 @@ import (
 	"testing"
 )
 
-var driverLine = regexp.MustCompile(`(?m)^require github\.com/duckdb/duckdb-go/v2 v2\.(\d+)\.\d+$`)
+// The driver's require line, on its own or inside a require block: go mod
+// tidy groups it with the module's other direct dependencies.
+var driverLine = regexp.MustCompile(`(?m)^(?:require |\t)github\.com/duckdb/duckdb-go/v2 v2\.(\d+)\.\d+$`)
 
 // TestDuckDBIsPinnedOnlyByTheDriverLine reads the DuckDB version out of the
 // driver's version in go.mod (v2.20001.0 is DuckDB 2.0.1) and fails if
@@ -28,7 +30,7 @@ func TestDuckDBIsPinnedOnlyByTheDriverLine(t *testing.T) {
 	}
 	m := driverLine.FindSubmatch(mod)
 	if m == nil {
-		t.Fatal("go.mod has no single-line require for the DuckDB driver")
+		t.Fatal("go.mod has no require line for the DuckDB driver")
 	}
 	encoded, _ := strconv.Atoi(string(m[1]))
 	version := fmt.Sprintf("%d.%d.%d", encoded/10000, encoded/100%100, encoded%100)

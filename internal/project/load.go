@@ -1,0 +1,331 @@
+package project
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"reflect"
+	"regexp"
+	"slices"
+	"sort"
+	"strings"
+
+	"go.yaml.in/yaml/v4"
+
+	"github.com/druarnfield/scoot/internal/engine"
+)
+
+// The layout of a project directory.
+const (
+	ProjectFileName = "scoot_project.yaml"
+	SourcesDir      = "sources"
+	PipelinesDir    = "pipelines"
+	QueriesDir      = "queries"
+
+	extension      = ".yaml"
+	wrongExtension = ".yml"
+)
+
+// Project is a project directory as read: the project file, every source and
+// every pipeline.
+type Project struct {
+	// Dir is the project directory.
+	Dir  string
+	File ProjectFile
+	// Sources and Pipelines are in name order.
+	Sources   []*Source
+	Pipelines []*Pipeline
+}
+
+// Source is one file under sources/. Its name is the file's base name.
+type Source struct {
+	Name string
+	// Path is relative to the project directory, with forward slashes.
+	Path string
+	// Type is oracle or sqlserver, and says which of the two below is set.
+	// It is empty, and both are nil, when the file's type could not be read.
+	Type      string
+	Oracle    *OracleSource
+	SQLServer *SQLServerSource
+}
+
+// Pipeline is one file under pipelines/. Its name is the file's base name,
+// whatever directory it is in.
+type Pipeline struct {
+	Name string
+	// Path is relative to the project directory, with forward slashes.
+	Path string
+	File PipelineFile
+}
+
+// Loaded is what reading a project directory gives: the project as far as it
+// could be read, and every problem found in it.
+type Loaded struct {
+	Project *Project
+	// Files are the files read, relative to the project directory.
+	Files []string
+	// EnvVars are the environment variables the project refers to, sorted.
+	EnvVars []string
+	// Problems are in file order, then by line. Empty when the project is
+	// valid.
+	Problems []engine.Problem
+}
+
+// Load reads and validates the project in dir without connecting to
+// anything. A project with problems is not an error: they are in the result.
+// The error is the engine error no_project when dir holds no project file.
+func Load(dir string) (*Loaded, error) {
+	if dir == "" {
+		dir = "."
+	}
+	if _, err := os.Stat(filepath.Join(dir, ProjectFileName)); err != nil {
+		msg := fmt.Sprintf("no %s in %s", ProjectFileName, dir)
+		yml := strings.TrimSuffix(ProjectFileName, extension) + wrongExtension
+		if _, ymlErr := os.Stat(filepath.Join(dir, yml)); ymlErr == nil {
+			msg = fmt.Sprintf("no %s in %s: rename %s to %s", ProjectFileName, dir, yml, ProjectFileName)
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			msg = fmt.Sprintf("cannot read %s in %s: %v", ProjectFileName, dir, errText(err))
+		}
+		return nil, &engine.Error{Code: engine.CodeNoProject, Message: msg, Problems: []engine.Problem{}}
+	}
+
+	l := &loader{dir: dir, project: &Project{Dir: dir}}
+	l.projectFile()
+	l.sources()
+	l.pipelines()
+	l.validate()
+
+	sort.Slice(l.project.Sources, func(i, j int) bool { return l.project.Sources[i].Name < l.project.Sources[j].Name })
+	sort.SliceStable(l.project.Pipelines, func(i, j int) bool { return l.project.Pipelines[i].Name < l.project.Pipelines[j].Name })
+	slices.Sort(l.envVars)
+
+	order := map[string]int{}
+	for i, p := range l.seen {
+		order[p] = i
+	}
+	sort.SliceStable(l.problems, func(i, j int) bool {
+		a, b := l.problems[i], l.problems[j]
+		if a.Path != b.Path {
+			return order[a.Path] < order[b.Path]
+		}
+		if a.Line != b.Line {
+			return a.Line < b.Line
+		}
+		return a.Column < b.Column
+	})
+	if l.problems == nil {
+		l.problems = []engine.Problem{}
+	}
+	return &Loaded{Project: l.project, Files: l.files, EnvVars: slices.Compact(l.envVars), Problems: l.problems}, nil
+}
+
+type loader struct {
+	dir     string
+	project *Project
+	// files are the files read; seen adds those only complained about, and
+	// gives the problems their order.
+	files, seen []string
+	envVars     []string
+	problems    []engine.Problem
+}
+
+// add reports a problem at a place in a file.
+func (l *loader) add(file string, pos Pos, format string, args ...any) {
+	if !slices.Contains(l.seen, file) {
+		l.seen = append(l.seen, file)
+	}
+	l.problems = append(l.problems, engine.Problem{
+		Path: file, Line: pos.Line, Column: pos.Column, Message: fmt.Sprintf(format, args...),
+	})
+}
+
+// read reads one file into a schema struct through decode, which is handed
+// the decoder and the file's content.
+func (l *loader) read(file string, decode func(d *decoder, data []byte)) {
+	l.files = append(l.files, file)
+	l.seen = append(l.seen, file)
+	d := &decoder{path: file}
+	data, err := os.ReadFile(filepath.Join(l.dir, filepath.FromSlash(file)))
+	if err != nil {
+		d.add(top, "cannot read the file: %s", errText(err))
+	} else {
+		decode(d, data)
+	}
+	l.problems = append(l.problems, d.problems...)
+	l.envVars = append(l.envVars, d.envVars...)
+}
+
+// errText is a file error without the path, which the problem already gives.
+func errText(err error) string {
+	var pathErr *fs.PathError
+	if errors.As(err, &pathErr) {
+		return pathErr.Err.Error()
+	}
+	return err.Error()
+}
+
+func (l *loader) projectFile() {
+	l.read(ProjectFileName, func(d *decoder, data []byte) {
+		d.decodeFile(data, &l.project.File)
+	})
+}
+
+// A source's, a pipeline's and a tag's name.
+var namePattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+
+const nameRule = "a name starts with a lower-case letter, holds only lower-case letters, digits and underscores, and is at most 64 characters"
+
+func validName(name string) bool {
+	return len(name) <= 64 && namePattern.MatchString(name)
+}
+
+// sources reads sources/<name>.yaml. The directory is flat.
+func (l *loader) sources() {
+	entries, err := os.ReadDir(filepath.Join(l.dir, SourcesDir))
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			l.add(SourcesDir, top, "cannot read the directory: %s", errText(err))
+		}
+		return
+	}
+	for _, entry := range entries {
+		file := path.Join(SourcesDir, entry.Name())
+		switch {
+		case strings.HasPrefix(entry.Name(), "."):
+		case entry.IsDir():
+			l.walk(file, func(nested string) {
+				l.add(nested, top, "source files sit directly in %s/: move it to %s", SourcesDir, path.Join(SourcesDir, yamlName(nested)))
+			})
+		case l.yamlFile(file, "source"):
+			name := strings.TrimSuffix(entry.Name(), extension)
+			source := &Source{Name: name, Path: file}
+			l.project.Sources = append(l.project.Sources, source)
+			l.read(file, func(d *decoder, data []byte) { decodeSource(d, data, source) })
+		}
+	}
+}
+
+// pipelines reads pipelines/**/<name>.yaml.
+func (l *loader) pipelines() {
+	byName := map[string]string{}
+	l.walk(PipelinesDir, func(file string) {
+		if !l.yamlFile(file, "pipeline") {
+			return
+		}
+		name := strings.TrimSuffix(path.Base(file), extension)
+		pipeline := &Pipeline{Name: name, Path: file}
+		l.project.Pipelines = append(l.project.Pipelines, pipeline)
+		l.read(file, func(d *decoder, data []byte) { d.decodeFile(data, &pipeline.File) })
+		if first, taken := byName[name]; taken {
+			l.add(file, top, "the pipeline name %q is already taken by %s; a pipeline's name is its file's base name, whatever directory it is in", name, first)
+		} else {
+			byName[name] = file
+		}
+	})
+}
+
+// yamlFile reports whether a file is one to read. A .yml file is a problem
+// that names the fix; a file of another kind is left alone. A .yaml file
+// whose base name is not a name is read, and reported.
+func (l *loader) yamlFile(file, kind string) bool {
+	switch path.Ext(file) {
+	case wrongExtension:
+		l.add(file, top, "project files end in %s: rename it to %s", extension, path.Join(path.Dir(file), yamlName(file)))
+		return false
+	case extension:
+		if name := strings.TrimSuffix(path.Base(file), extension); !validName(name) {
+			l.add(file, top, "%q is not a %s name (the file's base name): %s", name, kind, nameRule)
+		}
+		return true
+	}
+	return false
+}
+
+// yamlName is a file's base name with the .yaml extension.
+func yamlName(file string) string {
+	base := path.Base(file)
+	return strings.TrimSuffix(base, path.Ext(base)) + extension
+}
+
+// walk calls each for every .yaml and .yml file under a directory of the
+// project, in lexical order, skipping hidden files and directories.
+func (l *loader) walk(dir string, each func(file string)) {
+	root := filepath.Join(l.dir, filepath.FromSlash(dir))
+	err := filepath.WalkDir(root, func(full string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			if full == root && errors.Is(err, fs.ErrNotExist) {
+				return fs.SkipAll
+			}
+			return err
+		}
+		if full != root && strings.HasPrefix(entry.Name(), ".") {
+			if entry.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if entry.IsDir() {
+			return nil
+		}
+		if ext := filepath.Ext(full); ext != extension && ext != wrongExtension {
+			return nil
+		}
+		rel, err := filepath.Rel(l.dir, full)
+		if err != nil {
+			return err
+		}
+		each(filepath.ToSlash(rel))
+		return nil
+	})
+	if err != nil {
+		l.add(dir, top, "cannot read the directory: %s", errText(err))
+	}
+}
+
+// decodeSource reads a source file. Its `type` decides which keys it has, so
+// that is read first.
+func decodeSource(d *decoder, data []byte, source *Source) {
+	root := d.parse(data)
+	if root == nil {
+		return
+	}
+	var typ *yaml.Node
+	for i := 0; i+1 < len(root.Content); i += 2 {
+		if key := root.Content[i]; key.Kind == yaml.ScalarNode && key.Value == "type" {
+			typ = root.Content[i+1]
+			break
+		}
+	}
+	const types = SourceOracle + " or " + SourceSQLServer
+	switch {
+	case typ == nil:
+		d.add(top, "missing required key \"type\": %s", types)
+	case typ.Kind == yaml.AliasNode:
+	case typ.Kind == yaml.ScalarNode && typ.Value == SourceOracle:
+		source.Type, source.Oracle = SourceOracle, &OracleSource{}
+		d.decodeStruct(root, reflect.ValueOf(source.Oracle).Elem(), top, "")
+	case typ.Kind == yaml.ScalarNode && typ.Value == SourceSQLServer:
+		source.Type, source.SQLServer = SourceSQLServer, &SQLServerSource{}
+		d.decodeStruct(root, reflect.ValueOf(source.SQLServer).Elem(), top, "")
+	default:
+		d.add(at(typ), "type: expected %s, found %s", types, describe(typ))
+	}
+}
+
+// EngineProblem compares the project file's `engine` with the running
+// engine's version, which must be equal exactly. A dev build, one with no
+// stamped version, compares nothing.
+func (p *Project) EngineProblem(running string) (engine.Problem, bool) {
+	file := &p.File
+	if running == engine.DevVersion || !file.Has("engine") || file.Engine == "" || file.Engine == running {
+		return engine.Problem{}, false
+	}
+	pos := file.At("engine")
+	return engine.Problem{
+		Path: ProjectFileName, Line: pos.Line, Column: pos.Column,
+		Message: fmt.Sprintf("engine: the project is written for engine %s and this is engine %s; they must be equal exactly", file.Engine, running),
+	}, true
+}
