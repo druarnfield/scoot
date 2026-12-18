@@ -244,6 +244,11 @@ func planDetails(b *strings.Builder, p engine.PipelinePlan) {
 		}
 	}
 	writeTable(b, rows)
+	// Append and group replace touch nothing of a managed target when the
+	// extract is empty, a change to its definition included.
+	if p.Action != nil && (*p.Action == engine.ActionInsert || *p.Action == engine.ActionReplaceGroups) && len(p.DefinitionChanges) > 0 {
+		b.WriteString("    made by a run that extracts rows: an empty extract leaves the target as it is, and the change waits\n")
+	}
 	for _, w := range unplaced {
 		fmt.Fprintf(b, "    warning: %s\n", oneLine(w.Message))
 	}

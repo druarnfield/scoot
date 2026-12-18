@@ -10,6 +10,7 @@ Details (only pipelines marked ! or x)
 
 ! gl_history   1 change in the definition of dw.stg.gl_history
     + ADJUSTED  decimal(38,10)  added in place: existing rows hold NULL  warning: ADJUSTED lands as decimal(38,10), which is how a NUMBER with no precision arrives, a SUM, a COUNT and any arithmetic included: a value rounds past 10 decimal places, and one with 29 or more integer digits fails the read; cast it in the query, or declare the column under the pipeline's columns
+    made by a run that extracts rows: an empty extract leaves the target as it is, and the change waits
     warning: ACCOUNT is a string whose length a query's result does not give, and lands as nvarchar(4000); declare its type under the pipeline's columns to give it its own
     warning: TOTAL lands as decimal(38,10), which is how a NUMBER with no precision arrives, a SUM, a COUNT and any arithmetic included: a value rounds past 10 decimal places, and one with 29 or more integer digits fails the read; cast it in the query, or declare the column under the pipeline's columns
 

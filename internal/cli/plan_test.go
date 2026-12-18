@@ -171,6 +171,9 @@ func TestPlanTextKeepsColumnWarningsOnALaterRun(t *testing.T) {
 	for _, line := range strings.Split(strings.TrimSpace(details), "\n")[1:] {
 		fields := strings.Fields(line)
 		at := strings.Index(line, "warning: ")
+		if strings.HasPrefix(line, "    made by a run that extracts rows") {
+			continue
+		}
 		if at < 0 {
 			t.Errorf("a line of gl_history without a warning: %s", line)
 			continue
@@ -293,6 +296,12 @@ func TestPlanTextOfLaterRunsInPlace(t *testing.T) {
 		if got := line(column); !strings.Contains(got, "added in place") || !strings.Contains(got, "existing rows hold NULL") {
 			t.Errorf("the added column does not say existing rows hold NULL: %q", got)
 		}
+	}
+	// Plan reads no rows, so it cannot say the run will have any: a change
+	// made in place waits for a run that does.
+	const waits = "    made by a run that extracts rows: an empty extract leaves the target as it is, and the change waits"
+	if n := strings.Count(r.stdout, waits+"\n"); n != 1 {
+		t.Errorf("%d lines say the changes in place wait for a run with rows, want 1, under log_notes alone:\n%s", n, r.stdout)
 	}
 	if got := line("x log_payments "); !strings.Contains(got, "BLOCKED") || !strings.Contains(got, "definition change needs full refresh") {
 		t.Errorf("the blocked append's line: %q", got)
