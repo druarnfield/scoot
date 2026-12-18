@@ -77,6 +77,12 @@ type Input struct {
 	ClusteredIndex []string
 	// Overrides are the pipeline's column overrides, in name order.
 	Overrides []definition.Override
+	// Protected says the pipeline declares that its target must never be
+	// discarded.
+	Protected bool
+	// FullRefresh says the run is a full refresh: each target's rows are
+	// discarded and the current extract loaded, whatever the strategy.
+	FullRefresh bool
 	// CreateSchemas is the environment's create_schemas.
 	CreateSchemas bool
 	Source        Source
@@ -128,8 +134,8 @@ type Decision struct {
 	// grants made directly on it.
 	GrantsLost bool
 	Block      *Block
-	// Skip is set when the run skips the pipeline: nothing of its source or
-	// its target is looked at.
+	// Skip is set when the run skips the pipeline: its target is left as it
+	// is.
 	Skip *Skip
 }
 
@@ -281,21 +287,70 @@ func decideTarget(in Input, def definition.Definition) Decision {
 		// A first run is the same under every strategy.
 		return Decision{Action: engine.ActionCreateTable, FirstRun: true, CreatesSchema: !t.SchemaExists}
 	}
-	if d := guard(in); d.Block != nil {
-		return d
+	// A full refresh discards the target's rows whatever its last successful
+	// pipeline run recorded, so nothing of that record stops it. A protected
+	// pipeline is never discarded: it is decided as any other run is, and
+	// then skipped unless that run is blocked.
+	discard := in.FullRefresh && !in.Protected
+	d := later(in, def, discard)
+	if in.FullRefresh && in.Protected && d.Block == nil {
+		return Decision{Skip: &Skip{Code: engine.SkipProtected, Message: fmt.Sprintf(
+			"%s is protected, and a full refresh would discard the %s of %s; take protected out of the pipeline to let a full refresh replace them",
+			in.Pipeline, held(t), t.Name)}}
 	}
+	return d
+}
+
+// later decides a run into a managed target that exists. discard says the
+// run is a full refresh that may discard the target's rows.
+func later(in Input, def definition.Definition, discard bool) Decision {
+	t := in.Target
+	if !discard {
+		if d := guard(in); d.Block != nil {
+			return d
+		}
+	}
+	changes := definition.Compare(definition.Definition{Columns: t.Columns}, def)
 	switch in.Strategy {
-	case project.StrategyAppend:
-		return inPlace(in, def, engine.ActionInsert)
-	case project.StrategyGroupReplace:
-		return inPlace(in, def, engine.ActionReplaceGroups)
+	case project.StrategyAppend, project.StrategyGroupReplace:
+		if discard {
+			// The same swap as full: the table keeps its identity when its
+			// definition is unchanged, and is replaced when it changed.
+			return Decision{Action: engine.ActionDiscardAndReload, Changes: changes, GrantsLost: len(changes) > 0}
+		}
+		if in.Strategy == project.StrategyAppend {
+			return inPlace(in, changes, engine.ActionInsert)
+		}
+		return inPlace(in, changes, engine.ActionReplaceGroups)
 	}
 	// A full pipeline applies any definition change by replacing the table.
-	changes := definition.Compare(definition.Definition{Columns: t.Columns}, def)
 	if len(changes) > 0 {
 		return Decision{Action: engine.ActionReplaceTable, Changes: changes, GrantsLost: true}
 	}
 	return Decision{Action: engine.ActionTruncateAndSwitch}
+}
+
+// held is the rows a target holds, in words: the count when it is known.
+func held(t Target) string {
+	if t.Rows == nil {
+		return "rows"
+	}
+	return rows(*t.Rows)
+}
+
+// fullRefresh is the way out of a block that only a full refresh clears:
+// what to run and how many rows that discards. A protected pipeline is
+// skipped by a full refresh, so its protection has to go first.
+func fullRefresh(in Input) string {
+	discards := "which discards the rows it holds"
+	if in.Target.Rows != nil {
+		discards = "which discards the " + rows(*in.Target.Rows) + " it holds"
+	}
+	run := "run with --full-refresh to replace the table, " + discards + " and loads the current extract"
+	if in.Protected {
+		return fmt.Sprintf("%s is protected, and a full refresh skips a protected pipeline: take protected out of the pipeline, then %s", in.Pipeline, run)
+	}
+	return run
 }
 
 // guard stops a pipeline whose strategy or grouping columns differ from
@@ -304,19 +359,15 @@ func decideTarget(in Input, def definition.Definition) Decision {
 // them. Grouping columns are compared as sets, ignoring case and order.
 func guard(in Input) Decision {
 	t := in.Target
-	discards := "which discards the rows it holds"
-	if t.Rows != nil {
-		discards = "which discards the " + rows(*t.Rows) + " it holds"
-	}
 	switch {
 	case t.Strategy != in.Strategy:
 		return blocked(engine.BlockStrategyChanged,
-			"the strategy of %s is %s, and the last successful pipeline run into %s was %s; run with --full-refresh to replace the table, %s and loads the current extract",
-			in.Pipeline, in.Strategy, t.Name, t.Strategy, discards)
+			"the strategy of %s is %s, and the last successful pipeline run into %s was %s; %s",
+			in.Pipeline, in.Strategy, t.Name, t.Strategy, fullRefresh(in))
 	case in.Strategy == project.StrategyGroupReplace && !sameSet(in.GroupBy, t.GroupBy):
 		return blocked(engine.BlockGroupByChanged,
-			"the grouping columns of %s are %s, and the last successful pipeline run into %s grouped by %s; run with --full-refresh to replace the table, %s and loads the current extract",
-			in.Pipeline, strings.Join(in.GroupBy, ", "), t.Name, strings.Join(t.GroupBy, ", "), discards)
+			"the grouping columns of %s are %s, and the last successful pipeline run into %s grouped by %s; %s",
+			in.Pipeline, strings.Join(in.GroupBy, ", "), t.Name, strings.Join(t.GroupBy, ", "), fullRefresh(in))
 	}
 	return Decision{}
 }
@@ -347,8 +398,7 @@ func sameSet(a, b []string) bool {
 // place: append and group replace. A column the extract gained is added to
 // the table; any other definition change needs the table replaced, which
 // only --full-refresh does.
-func inPlace(in Input, def definition.Definition, action engine.Action) Decision {
-	changes := definition.Compare(definition.Definition{Columns: in.Target.Columns}, def)
+func inPlace(in Input, changes []definition.Change, action engine.Action) Decision {
 	var needs []string
 	for _, c := range changes {
 		switch c.Change {
@@ -361,13 +411,9 @@ func inPlace(in Input, def definition.Definition, action engine.Action) Decision
 	if needs == nil {
 		return Decision{Action: action, Changes: changes}
 	}
-	discards := "which discards the rows it holds"
-	if in.Target.Rows != nil {
-		discards = "which discards the " + rows(*in.Target.Rows) + " it holds"
-	}
 	d := blocked(engine.BlockDefinitionChangeNeedsFullRefresh,
-		"the definition of %s changed in a way %s cannot apply in place: %s; run with --full-refresh to replace the table, %s and loads the current extract",
-		in.Target.Name, strategyWords[in.Strategy], strings.Join(needs, "; "), discards)
+		"the definition of %s changed in a way %s cannot apply in place: %s; %s",
+		in.Target.Name, strategyWords[in.Strategy], strings.Join(needs, "; "), fullRefresh(in))
 	d.Changes = changes
 	return d
 }

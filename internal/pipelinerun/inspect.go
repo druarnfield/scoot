@@ -92,6 +92,8 @@ type Subject struct {
 	Target definition.Table
 	// CreateSchemas is the environment's create_schemas.
 	CreateSchemas bool
+	// FullRefresh says the run is a full refresh.
+	FullRefresh bool
 	// Succeeded is the pipeline's earlier success under the run's run key,
 	// or nil. When it is set nothing of the source or the target is read:
 	// the pipeline is skipped whatever they hold.
@@ -131,6 +133,7 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 	facts := Facts{Input: plan.Input{
 		Pipeline: s.Pipeline.Name, Strategy: file.Strategy, ClusteredIndex: file.ClusteredIndex,
 		Overrides: overrides(file), CreateSchemas: s.CreateSchemas,
+		Protected: file.Protected, FullRefresh: s.FullRefresh,
 		Source: plan.Source{
 			Name: s.Source.Name, Type: s.Source.Type, Object: read(s.Pipeline), Query: file.Table == "",
 			Unreachable: s.Connection.Unreachable, MetadataError: s.Connection.MetadataError,

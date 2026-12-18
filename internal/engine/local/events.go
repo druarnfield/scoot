@@ -125,6 +125,12 @@ func pipelineFinished(runID string, pr engine.PipelineResult, applied pipelineru
 		if applied.DefinitionChange != "" {
 			ev.Message += "; " + applied.DefinitionChange
 		}
+	case pr.RowsDeleted != nil && applied.Action == engine.ActionDiscardAndReload:
+		ev.Rows = pr.RowsInserted
+		ev.Message = fmt.Sprintf("succeeded: full refresh: discarded the %s of %s and loaded %s in %s", rows(*pr.RowsDeleted), pr.Target, rows(*pr.RowsInserted), duration(ms))
+		if applied.DefinitionChange != "" {
+			ev.Message += "; the table was replaced, its definition changed"
+		}
 	case pr.RowsDeleted != nil && applied.Action == engine.ActionTruncateAndSwitch:
 		ev.Rows = pr.RowsInserted
 		ev.Message = fmt.Sprintf("succeeded: replaced the %s of %s with %s in %s", rows(*pr.RowsDeleted), pr.Target, rows(*pr.RowsInserted), duration(ms))

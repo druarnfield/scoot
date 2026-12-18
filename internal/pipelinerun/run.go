@@ -39,7 +39,10 @@ type Request struct {
 	// CreateSchemas, LoadConnections and LockWait are the environment's
 	// settings. LockWait is how long the control transaction waits for a
 	// lock a reader holds before the pipeline run fails.
-	CreateSchemas   bool
+	CreateSchemas bool
+	// FullRefresh says the run is a full refresh: the target's rows are
+	// discarded and the current extract loaded, whatever the strategy.
+	FullRefresh     bool
 	LoadConnections int
 	LockWait        time.Duration
 	// Name is a name no other pipeline run of this run has: lower-case
@@ -105,7 +108,9 @@ func failWith(code engine.PipelineErrorCode, err error, format string, args ...a
 // Run runs the four stages of one pipeline run: extract, check, load, apply.
 // Only apply touches the target, in one transaction with the pipeline run's
 // final update and the target's row. On failure the target is untouched and
-// the result carries the error; the caller marks the row failed.
+// the result carries the error; the caller marks the row failed. A pipeline
+// the decision skips comes back with outcome skipped and the reason, its
+// target untouched and no stage run; the caller marks the row skipped.
 func Run(ctx context.Context, req Request) (engine.PipelineResult, Applied) {
 	r := &run{Request: req, result: engine.PipelineResult{
 		Pipeline: req.Pipeline.Name,
@@ -128,6 +133,9 @@ func Run(ctx context.Context, req Request) (engine.PipelineResult, Applied) {
 		if f.number != 0 {
 			r.result.Error.SQLErrorNumber = &f.number
 		}
+	} else if r.result.Skip != nil {
+		outcome = engine.OutcomeSkipped
+		r.applied = Applied{}
 	}
 	r.result.Outcome = &outcome
 	return r.result, r.applied
@@ -167,7 +175,7 @@ func (r *run) stages(ctx context.Context) *failure {
 	facts, err := Inspect(ctx, Subject{
 		Environment: r.Environment, Project: r.Project, StateSchemaExists: true,
 		Pipeline: r.Pipeline, Source: r.Source, Connection: conn,
-		Target: target, CreateSchemas: r.CreateSchemas,
+		Target: target, CreateSchemas: r.CreateSchemas, FullRefresh: r.FullRefresh,
 	})
 	if err != nil {
 		return failWith(engine.FailApplyFailed, err, "could not read what is at %s", target)
@@ -176,11 +184,22 @@ func (r *run) stages(ctx context.Context) *failure {
 	if decision.Block != nil {
 		return fail(decision.Block.Code, "%s", decision.Block.Message)
 	}
+	if decision.Skip != nil {
+		// Decided under the target's lock, from what is there now; nothing
+		// is read or written past this point.
+		r.result.Skip = &engine.Skip{Code: decision.Skip.Code, Message: decision.Skip.Message}
+		return nil
+	}
 	def := *decision.Definition
-	switch decision.Action {
-	case engine.ActionCreateTable, engine.ActionInsert, engine.ActionReplaceGroups, engine.ActionTruncateAndSwitch, engine.ActionReplaceTable:
-	default:
-		return fail(engine.FailApplyFailed, "%s is a managed target, and this engine does not yet run a later run of a %s pipeline", target, r.Pipeline.File.Strategy)
+	// A full refresh of an append or group replace pipeline takes the swap
+	// a full pipeline takes: the table is replaced when its definition
+	// changed, which is when the grants on it are lost, and kept otherwise.
+	swap := decision.Action
+	if decision.Action == engine.ActionDiscardAndReload {
+		swap = engine.ActionTruncateAndSwitch
+		if decision.GrantsLost {
+			swap = engine.ActionReplaceTable
+		}
 	}
 
 	// Whatever holds the load table's name is a leftover: the lock covers
@@ -209,6 +228,18 @@ func (r *run) stages(ctx context.Context) *failure {
 	if rows == 0 && r.Pipeline.File.Strategy == project.StrategyFull && !r.Pipeline.File.AllowEmpty {
 		return fail(engine.FailEmptyExtract, "the extract is empty and %s is a full pipeline: set allow_empty: true if an empty target is right", r.Pipeline.Name)
 	}
+	// A full refresh is held to the rule full is: an empty extract never
+	// empties a target that has not said an empty target is right, and
+	// only a full pipeline can say so.
+	if rows == 0 && decision.Action == engine.ActionDiscardAndReload {
+		held := "the rows"
+		if n := facts.Input.Target.Rows; n != nil {
+			held = "the " + count(*n, "row")
+		}
+		return fail(engine.FailEmptyExtract,
+			"the extract is empty, and the full refresh of %s would discard %s of %s and load nothing: a full refresh fails on an empty extract as a full pipeline does",
+			r.Pipeline.Name, held, target)
+	}
 
 	// Check: the staged extract against the target definition. Each column
 	// with a declared type is converted to it first; nothing else is
@@ -228,7 +259,7 @@ func (r *run) stages(ctx context.Context) *failure {
 	// columns. A whole-table switch needs the load table laid out as the
 	// target is: the target's column order and its spelling of each name.
 	loadDef, extractNames := def, def.Names()
-	if decision.Action == engine.ActionTruncateAndSwitch {
+	if swap == engine.ActionTruncateAndSwitch {
 		loadDef, extractNames = definition.InOrderOf(definition.Definition{Columns: facts.Input.Target.Columns}, def)
 	}
 
@@ -260,7 +291,7 @@ func (r *run) stages(ctx context.Context) *failure {
 		change.groups = new(int64)
 	}
 	if moves {
-		if err := r.apply(ctx, control, decision, load, def, groupBy, &change); err != nil {
+		if err := r.apply(ctx, control, decision, swap, load, def, groupBy, &change); err != nil {
 			control.Rollback()
 			r.dropLoadTable(ctx, load)
 			return r.applyFailure(err, "could not change %s", target)
@@ -269,9 +300,9 @@ func (r *run) stages(ctx context.Context) *failure {
 	applyMS := time.Since(started).Milliseconds()
 	// A first run, an append and a group replace discard nothing: a
 	// replaced group's rows are deleted, which the summary counts. A later
-	// full run discards what the target held, counted from table metadata
-	// before the run.
-	discards := decision.Action == engine.ActionTruncateAndSwitch || decision.Action == engine.ActionReplaceTable
+	// full run and a full refresh discard what the target held, counted
+	// from table metadata before the run.
+	discards := swap == engine.ActionTruncateAndSwitch || swap == engine.ActionReplaceTable
 	if discards && facts.Input.Target.Rows != nil {
 		change.deleted = *facts.Input.Target.Rows
 	}
@@ -334,6 +365,22 @@ func (r *run) applyFailure(err error, format string, args ...any) *failure {
 	return failWith(engine.FailApplyFailed, err, format, args...)
 }
 
+// count is a number and its noun: 1 row, 1,234 rows.
+func count(n int64, noun string) string {
+	digits := fmt.Sprint(n)
+	var b strings.Builder
+	for i, d := range digits {
+		if i > 0 && (len(digits)-i)%3 == 0 {
+			b.WriteByte(',')
+		}
+		b.WriteRune(d)
+	}
+	if n == 1 {
+		return b.String() + " " + noun
+	}
+	return b.String() + " " + noun + "s"
+}
+
 func seconds(d time.Duration) string {
 	if d == time.Second {
 		return "1 second"
@@ -343,7 +390,10 @@ func seconds(d time.Duration) string {
 
 // apply changes the target inside the control transaction, as the decision
 // says. Any error leaves the transaction dead: nothing of it commits.
-func (r *run) apply(ctx context.Context, control *mssql.Tx, decision plan.Decision, load definition.Table, def definition.Definition, groupBy []string, change *changed) error {
+//
+// how is the way the load table reaches the target: the decision's action,
+// or for a full refresh the swap of full it takes.
+func (r *run) apply(ctx context.Context, control *mssql.Tx, decision plan.Decision, how engine.Action, load definition.Table, def definition.Definition, groupBy []string, change *changed) error {
 	target := r.Target
 	if groupBy != nil {
 		// The groups present in the extract, counted where they are matched:
@@ -358,17 +408,17 @@ func (r *run) apply(ctx context.Context, control *mssql.Tx, decision plan.Decisi
 		*change.groups = mssql.Int(counted[0][0])
 	}
 	var swap []string
-	switch decision.Action {
+	switch how {
 	case engine.ActionCreateTable:
 		// A first run: the load table becomes the target.
 		swap = []string{definition.RenameTable(load, target.Name)}
 	case engine.ActionTruncateAndSwitch:
-		// Full, the definition unchanged: the table keeps its identity, and
+		// The definition unchanged: the table keeps its identity, and
 		// so its grants and the views over it. The emptied load table goes
 		// in the same commit.
 		swap = []string{definition.TruncateTable(target), definition.SwitchTable(load, target), definition.DropTable(load)}
 	case engine.ActionReplaceTable:
-		// Full with a definition change: the load table replaces the table.
+		// A definition change: the load table replaces the table.
 		swap = []string{definition.DropTable(target), definition.RenameTable(load, target.Name)}
 		r.applied.DefinitionChange = definition.Summary(decision.Changes)
 	}

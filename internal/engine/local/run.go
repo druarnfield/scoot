@@ -157,9 +157,10 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 		pr, applied := pipelinerun.Run(ctx, pipelinerun.Request{
 			DB: db, Environment: st.instance, Project: p.File.Name, RunID: runID,
 			Pipeline: pipeline, Source: p.Source(pipeline.File.Source), LookupEnv: lookup,
-			Target: target, CreateSchemas: settings.CreateSchemas, LoadConnections: settings.LoadConnections,
-			LockWait: time.Duration(settings.LockWaitSeconds) * time.Second,
-			Name:     fmt.Sprintf("p%d", i), Emit: c.emit, ProgressEvery: e.progressEvery,
+			Target: target, CreateSchemas: settings.CreateSchemas, FullRefresh: req.FullRefresh,
+			LoadConnections: settings.LoadConnections,
+			LockWait:        time.Duration(settings.LockWaitSeconds) * time.Second,
+			Name:            fmt.Sprintf("p%d", i), Emit: c.emit, ProgressEvery: e.progressEvery,
 		})
 		// The failure's message goes into the state row: redacted first.
 		pr = engine.Redact(c.redactor(), pr)
@@ -171,6 +172,13 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 					state.Stages{ExtractMS: pr.ExtractMS, CheckMS: pr.CheckMS, LoadMS: pr.LoadMS, ApplyMS: pr.ApplyMS},
 					pr.Error.SQLErrorNumber, pr.Error.Message)
 			}, "could not record the failure of %s in %s.pipeline_runs", pipeline.Name, state.Schema)
+		}
+		if pr.Skip != nil {
+			// Skipped once its target had been looked at: the row that
+			// says it started now says why it went no further.
+			stopped = st.write(ctx, func(instance *mssql.Server) error {
+				return state.Skip(ctx, instance, runID, pipeline.Name, pr.Skip.Message)
+			}, "could not record the skipped pipeline run of %s in %s.pipeline_runs", pipeline.Name, state.Schema)
 		}
 		result.Pipelines[i] = pr
 		c.emit(pipelineFinished(runID, pr, applied, time.Since(started)))

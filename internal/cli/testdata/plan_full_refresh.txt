@@ -1,0 +1,32 @@
+scoot plan   project finance_dw   environment prod   7 pipelines selected   --full-refresh
+Metadata only: no source rows were read.
+
+  PIPELINE        STRATEGY       TARGET             ACTION               DEFINITION  NOTES
+  dim_account     full           dw.dim.account     truncate and switch  unchanged
+! fact_activity   group replace  dw.fact.activity   DISCARD AND RELOAD   2 changes   48,211,973 rows discarded; grants lost
+! fact_ledger     append         dw.fact.ledger     DISCARD AND RELOAD   unchanged   1 row discarded
+! hist_account    append         dw.hist.account    SKIPPED              -           protected
+x hist_customers  append         dw.hist.customers  BLOCKED              -           strategy changed
+! hist_notes      full           dw.hist.notes      SKIPPED              -           protected
+! new_notes       append         dw.dim.notes       CREATE TABLE         new
+
+Details (only pipelines marked ! or x)
+
+! fact_activity   discards and reloads dw.fact.activity, replacing the table: its definition changed; its 48,211,973 rows are discarded and grants made directly on it are lost
+    grouped by Year, Account Id
+    ~ amount  decimal(18,2) -> decimal(18,4)
+    + note    nvarchar(max)
+
+! fact_ledger   discards and reloads dw.fact.ledger: its 1 row is discarded
+
+! hist_account   skipped (protected): hist_account is protected, and a full refresh would discard the 96,771,405 rows of dw.hist.account; take protected out of the pipeline to let a full refresh replace them
+
+x hist_customers   strategy_changed: the strategy of hist_customers is append, and the last successful pipeline run into dw.hist.customers was full; hist_customers is protected, and a full refresh skips a protected pipeline: take protected out of the pipeline, then run with --full-refresh to replace the table, which discards the 310 rows it holds and loads the current extract
+
+! hist_notes   skipped (protected): hist_notes is protected, and a full refresh would discard the 7 rows of dw.hist.notes; take protected out of the pipeline to let a full refresh replace them
+
+! new_notes   first run: creates the table dw.dim.notes
+    + id    int
+    + body  nvarchar(400)
+
+Plan: 4 would run, 1 blocked, 2 skipped, 0 warnings.

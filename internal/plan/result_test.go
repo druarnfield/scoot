@@ -67,6 +67,8 @@ type catalog struct {
 	// collations maps a database, lower-cased, to its default collation;
 	// one not named has the server's.
 	collations map[string]collation
+	// fullRefresh says the planned run is a full refresh.
+	fullRefresh bool
 }
 
 // collation is a database's default collation and its code page.
@@ -80,6 +82,7 @@ type pipeline struct {
 	name, source, object, target, strategy string
 	groupBy, clusteredIndex                []string
 	overrides                              []definition.Override
+	protected                              bool
 }
 
 func has(list []string, name string) bool {
@@ -96,6 +99,7 @@ func (c catalog) input(p pipeline) plan.Input {
 	in := plan.Input{
 		Pipeline: p.name, Strategy: p.strategy, GroupBy: p.groupBy, ClusteredIndex: p.clusteredIndex,
 		Overrides: p.overrides, CreateSchemas: c.createSchemas,
+		Protected: p.protected, FullRefresh: c.fullRefresh,
 		Source: plan.Source{Name: p.source, Type: c.types[p.source], Object: p.object},
 	}
 	// A pipeline that already succeeded under the run key is not looked at.
@@ -681,5 +685,92 @@ func TestPlanOfOracleSources(t *testing.T) {
 	}
 	if b := result.Pipelines[0].Block; b == nil || b.Code != engine.BlockRefusedType {
 		t.Errorf("gl_audit block: %+v, want refused_type", b)
+	}
+}
+
+// A plan of a full refresh: what it would discard and reload under each
+// strategy, the protected pipelines it would skip, and the ones it leaves
+// as any run would.
+func TestPlanOfAFullRefresh(t *testing.T) {
+	nullable := func(name, typ string) definition.Column {
+		return definition.Column{Name: name, Type: typ, Nullable: true}
+	}
+	accounts := []definition.Column{
+		nullable("account_id", "int"), nullable("Account Name", "nvarchar(80)"),
+		nullable("opened_at", "datetime2(3)"), nullable("active", "bit"),
+	}
+	c := catalog{
+		fullRefresh: true,
+		columns:     erp,
+		databases:   []string{"dw"},
+		schemas:     []string{"dw.dim", "dw.fact", "dw.hist"},
+		tables:      []string{"dw.dim.account", "dw.fact.activity", "dw.fact.ledger", "dw.hist.account", "dw.hist.customers", "dw.hist.notes"},
+		managed:     []string{"dw.dim.account", "dw.fact.activity", "dw.fact.ledger", "dw.hist.account", "dw.hist.customers", "dw.hist.notes"},
+		// fact_ledger was a full pipeline, and hist_customers one too.
+		strategy: map[string]string{"dw.fact.ledger": "full", "dw.hist.customers": "full"},
+		groupBy:  map[string][]string{"dw.fact.activity": {"Year"}},
+		live: map[string][]definition.Column{
+			"dw.dim.account": accounts,
+			// The amount was narrower and the note is new.
+			"dw.fact.activity":  {nullable("Year", "smallint"), nullable("Account Id", "int"), nullable("amount", "decimal(18,2)")},
+			"dw.fact.ledger":    accounts,
+			"dw.hist.account":   accounts,
+			"dw.hist.customers": {nullable("id", "bigint")},
+			"dw.hist.notes":     {nullable("id", "int"), nullable("body", "nvarchar(400)")},
+		},
+		rows: map[string]int64{
+			"dw.dim.account": 1204, "dw.fact.activity": 48211973, "dw.fact.ledger": 1,
+			"dw.hist.account": 96771405, "dw.hist.customers": 310, "dw.hist.notes": 7,
+		},
+	}
+	result := plan.Result(plan.Header{Project: "finance_dw", Environment: "prod", FullRefresh: true, StateSchemaExists: true}, c.inputs(
+		pipeline{name: "dim_account", source: "erp", object: "dbo.accounts", target: "dw.dim.account", strategy: "full"},
+		pipeline{name: "fact_activity", source: "erp", object: "fin.activity", target: "dw.fact.activity", strategy: "group_replace", groupBy: []string{"year", "Account Id"}},
+		pipeline{name: "fact_ledger", source: "erp", object: "dbo.accounts", target: "dw.fact.ledger", strategy: "append"},
+		pipeline{name: "hist_account", source: "erp", object: "dbo.accounts", target: "dw.hist.account", strategy: "append", protected: true},
+		pipeline{name: "hist_customers", source: "erp", object: "dbo.customers", target: "dw.hist.customers", strategy: "append", protected: true},
+		pipeline{name: "hist_notes", source: "erp", object: "dbo.notes", target: "dw.hist.notes", strategy: "full", protected: true},
+		pipeline{name: "new_notes", source: "erp", object: "dbo.notes", target: "dw.dim.notes", strategy: "append", protected: true},
+	))
+	golden(t, "full_refresh.json", document(t, result))
+
+	if !result.FullRefresh {
+		t.Error("the plan does not say it is of a full refresh")
+	}
+	if s := result.Summary; s.Selected != 7 || s.WouldRun != 4 || s.Skipped != 2 || s.Blocked != 1 {
+		t.Errorf("summary: %+v", s)
+	}
+	by := map[string]engine.PipelinePlan{}
+	for _, p := range result.Pipelines {
+		by[p.Pipeline] = p
+	}
+	// The flag changes nothing on a full pipeline.
+	if p := by["dim_account"]; *p.Action != engine.ActionTruncateAndSwitch || *p.TargetRows != 1204 {
+		t.Errorf("dim_account: %+v", p)
+	}
+	// Changed grouping columns and a changed definition are both cleared:
+	// the table is replaced, and the plan says what that discards.
+	if p := by["fact_activity"]; *p.Action != engine.ActionDiscardAndReload || !p.GrantsLost || len(p.DefinitionChanges) != 2 || *p.TargetRows != 48211973 {
+		t.Errorf("fact_activity: %+v", p)
+	}
+	// A changed strategy is cleared, and an unchanged table keeps its
+	// identity.
+	if p := by["fact_ledger"]; *p.Action != engine.ActionDiscardAndReload || p.GrantsLost || len(p.DefinitionChanges) != 0 || *p.TargetRows != 1 {
+		t.Errorf("fact_ledger: %+v", p)
+	}
+	for _, name := range []string{"hist_account", "hist_notes"} {
+		p := by[name]
+		if p.Outcome != engine.PlanSkipped || p.Skip == nil || p.Skip.Code != engine.SkipProtected || p.Action != nil || p.TargetRows == nil {
+			t.Errorf("%s: %+v", name, p)
+		}
+	}
+	// A protected pipeline blocked by its changed strategy stays blocked.
+	if p := by["hist_customers"]; p.Outcome != engine.PlanBlocked || p.Block.Code != engine.BlockStrategyChanged || *p.TargetRows != 310 ||
+		!strings.Contains(p.Block.Message, "310 rows") {
+		t.Errorf("hist_customers: %+v", p)
+	}
+	// A protected pipeline's first run is not affected.
+	if p := by["new_notes"]; *p.Action != engine.ActionCreateTable || !p.FirstRun {
+		t.Errorf("new_notes: %+v", p)
 	}
 }

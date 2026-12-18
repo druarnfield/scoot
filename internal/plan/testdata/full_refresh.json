@@ -1,0 +1,197 @@
+{
+  "project": "finance_dw",
+  "environment": "prod",
+  "full_refresh": true,
+  "run_key": null,
+  "state_schema_exists": true,
+  "summary": {
+    "selected": 7,
+    "would_run": 4,
+    "blocked": 1,
+    "skipped": 2,
+    "warnings": 0
+  },
+  "pipelines": [
+    {
+      "pipeline": "dim_account",
+      "source": "erp",
+      "target": "dw.dim.account",
+      "strategy": "full",
+      "group_by": [],
+      "clustered_index": null,
+      "outcome": "would_run",
+      "action": "truncate_and_switch",
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": 1204,
+      "definition": null,
+      "definition_changes": [],
+      "warnings": [],
+      "block": null,
+      "skip": null
+    },
+    {
+      "pipeline": "fact_activity",
+      "source": "erp",
+      "target": "dw.fact.activity",
+      "strategy": "group_replace",
+      "group_by": [
+        "Year",
+        "Account Id"
+      ],
+      "clustered_index": null,
+      "outcome": "would_run",
+      "action": "discard_and_reload",
+      "first_run": false,
+      "grants_lost": true,
+      "creates_schema": false,
+      "target_rows": 48211973,
+      "definition": null,
+      "definition_changes": [
+        {
+          "change": "type_changed",
+          "column": "amount",
+          "from": {
+            "type": "decimal(18,2)",
+            "nullable": true,
+            "clustered_index": null
+          },
+          "to": {
+            "type": "decimal(18,4)",
+            "nullable": true,
+            "clustered_index": null
+          }
+        },
+        {
+          "change": "column_added",
+          "column": "note",
+          "from": null,
+          "to": {
+            "type": "nvarchar(max)",
+            "nullable": true,
+            "clustered_index": null
+          }
+        }
+      ],
+      "warnings": [],
+      "block": null,
+      "skip": null
+    },
+    {
+      "pipeline": "fact_ledger",
+      "source": "erp",
+      "target": "dw.fact.ledger",
+      "strategy": "append",
+      "group_by": [],
+      "clustered_index": null,
+      "outcome": "would_run",
+      "action": "discard_and_reload",
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": 1,
+      "definition": null,
+      "definition_changes": [],
+      "warnings": [],
+      "block": null,
+      "skip": null
+    },
+    {
+      "pipeline": "hist_account",
+      "source": "erp",
+      "target": "dw.hist.account",
+      "strategy": "append",
+      "group_by": [],
+      "clustered_index": null,
+      "outcome": "skipped",
+      "action": null,
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": 96771405,
+      "definition": null,
+      "definition_changes": [],
+      "warnings": [],
+      "block": null,
+      "skip": {
+        "code": "protected",
+        "message": "hist_account is protected, and a full refresh would discard the 96,771,405 rows of dw.hist.account; take protected out of the pipeline to let a full refresh replace them"
+      }
+    },
+    {
+      "pipeline": "hist_customers",
+      "source": "erp",
+      "target": "dw.hist.customers",
+      "strategy": "append",
+      "group_by": [],
+      "clustered_index": null,
+      "outcome": "blocked",
+      "action": null,
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": 310,
+      "definition": null,
+      "definition_changes": [],
+      "warnings": [],
+      "block": {
+        "code": "strategy_changed",
+        "message": "the strategy of hist_customers is append, and the last successful pipeline run into dw.hist.customers was full; hist_customers is protected, and a full refresh skips a protected pipeline: take protected out of the pipeline, then run with --full-refresh to replace the table, which discards the 310 rows it holds and loads the current extract"
+      },
+      "skip": null
+    },
+    {
+      "pipeline": "hist_notes",
+      "source": "erp",
+      "target": "dw.hist.notes",
+      "strategy": "full",
+      "group_by": [],
+      "clustered_index": null,
+      "outcome": "skipped",
+      "action": null,
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": 7,
+      "definition": null,
+      "definition_changes": [],
+      "warnings": [],
+      "block": null,
+      "skip": {
+        "code": "protected",
+        "message": "hist_notes is protected, and a full refresh would discard the 7 rows of dw.hist.notes; take protected out of the pipeline to let a full refresh replace them"
+      }
+    },
+    {
+      "pipeline": "new_notes",
+      "source": "erp",
+      "target": "dw.dim.notes",
+      "strategy": "append",
+      "group_by": [],
+      "clustered_index": null,
+      "outcome": "would_run",
+      "action": "create_table",
+      "first_run": true,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": null,
+      "definition": [
+        {
+          "column": "id",
+          "type": "int",
+          "nullable": true
+        },
+        {
+          "column": "body",
+          "type": "nvarchar(400)",
+          "nullable": true
+        }
+      ],
+      "definition_changes": [],
+      "warnings": [],
+      "block": null,
+      "skip": null
+    }
+  ]
+}

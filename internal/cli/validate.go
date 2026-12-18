@@ -20,7 +20,7 @@ const (
 // flags are the flags a command takes, by name, each with where its value
 // goes: a *string for a flag that takes one value, a *[]string for one that
 // takes one or more (--select a b, --select a --select b and --select=a all
-// work).
+// work), a *bool for one that takes none.
 type flags map[string]any
 
 func (f flags) parse(command string, args []string) error {
@@ -32,6 +32,13 @@ func (f flags) parse(command string, args []string) error {
 			return usageError(fmt.Sprintf("%s takes no argument, found %q", command, args[i]))
 		case !known:
 			return usageError(fmt.Sprintf("%s has no flag %q", command, name))
+		}
+		if given, isSwitch := target.(*bool); isSwitch {
+			if hasValue {
+				return usageError(fmt.Sprintf("%s takes no value", name))
+			}
+			*given = true
+			continue
 		}
 		if list, isList := target.(*[]string); isList {
 			values := []string{value}
