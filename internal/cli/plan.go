@@ -17,10 +17,11 @@ func (a App) planCommand(ctx context.Context, args []string) (int, error) {
 	projectDir, environment, format := ".", "", formatText
 	selectors, excludes := []string{}, []string{}
 	var key runKey
+	var fullRefresh bool
 	var log logOptions
 	err := log.add(key.add(flags{
 		"--project-dir": &projectDir, "--environment": &environment, "-e": &environment, "--format": &format,
-		"--select": &selectors, "--exclude": &excludes,
+		"--select": &selectors, "--exclude": &excludes, "--full-refresh": &fullRefresh,
 	})).parse("plan", args)
 	if err == nil {
 		err = key.check()
@@ -41,7 +42,7 @@ func (a App) planCommand(ctx context.Context, args []string) (int, error) {
 
 	result, err := a.Engine(opts).Plan(ctx, engine.PlanRequest{
 		ProjectDir: projectDir, Environment: environment, Select: selectors, Exclude: excludes,
-		RunKey: string(key),
+		FullRefresh: fullRefresh, RunKey: string(key),
 	})
 	if err != nil {
 		return 0, err
@@ -176,6 +177,9 @@ func planNotes(p engine.PipelinePlan) string {
 	if p.CreatesSchema {
 		notes = append(notes, "creates schema")
 	}
+	if p.Action != nil && *p.Action == engine.ActionDiscardAndReload && p.TargetRows != nil {
+		notes = append(notes, count64(*p.TargetRows, "row")+" discarded")
+	}
 	if p.GrantsLost {
 		notes = append(notes, "grants lost")
 	}
@@ -199,6 +203,10 @@ func planDetails(b *strings.Builder, p engine.PipelinePlan) {
 		fmt.Fprintf(b, "%s   first run: creates the table %s\n", head, p.Target)
 	case p.Action != nil && *p.Action == engine.ActionReplaceTable:
 		fmt.Fprintf(b, "%s   replaces the table %s: its definition changed; %s\n", head, p.Target, planLost(p))
+	case p.Action != nil && *p.Action == engine.ActionDiscardAndReload && p.GrantsLost:
+		fmt.Fprintf(b, "%s   discards and reloads %s, replacing the table: its definition changed; %s\n", head, p.Target, planLost(p))
+	case p.Action != nil && *p.Action == engine.ActionDiscardAndReload:
+		fmt.Fprintf(b, "%s   discards and reloads %s: %s\n", head, p.Target, planLost(p))
 	case len(p.DefinitionChanges) > 0:
 		fmt.Fprintf(b, "%s   %s in the definition of %s\n", head, count(len(p.DefinitionChanges), "change"), p.Target)
 	default:
@@ -238,7 +246,11 @@ func planDetails(b *strings.Builder, p engine.PipelinePlan) {
 func planLost(p engine.PipelinePlan) string {
 	var lost []string
 	if p.TargetRows != nil {
-		lost = append(lost, "its "+count64(*p.TargetRows, "row")+" are discarded")
+		verb := " are discarded"
+		if *p.TargetRows == 1 {
+			verb = " is discarded"
+		}
+		lost = append(lost, "its "+count64(*p.TargetRows, "row")+verb)
 	}
 	if p.GrantsLost {
 		lost = append(lost, "grants made directly on it are lost")

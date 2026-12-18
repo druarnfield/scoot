@@ -28,12 +28,12 @@ const (
 const usage = `Usage:
   scoot run [--project-dir DIR] [--environment NAME]
             [--select SELECTOR...] [--exclude SELECTOR...] [--run-key KEY]
-            [LOG FLAGS]
+            [--full-refresh] [LOG FLAGS]
                      run the selected pipelines against one environment, one
                      at a time; a failed pipeline run does not stop the rest
   scoot plan [--project-dir DIR] [--environment NAME] [--format text|json]
              [--select SELECTOR...] [--exclude SELECTOR...] [--run-key KEY]
-             [LOG FLAGS]
+             [--full-refresh] [LOG FLAGS]
                      show what a run would do to each target, reading
                      metadata only: no source row is read, nothing is written
   scoot validate [--project-dir DIR] [--format text|json] [LOG FLAGS]
@@ -60,6 +60,10 @@ const usage = `Usage:
                      default is every pipeline
   --exclude SELECTOR...
                      pipelines to leave out of the selection, written the same
+  --full-refresh     discard each selected target's rows and load the current
+                     extract, whatever the pipeline's strategy; a protected
+                     pipeline is skipped. plan --full-refresh shows the rows
+                     that would be discarded
   --run-key KEY      skip every pipeline that already succeeded in an earlier
                      run of this project and environment under the same key,
                      so that a retry redoes only what did not succeed. Free

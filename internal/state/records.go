@@ -107,6 +107,15 @@ SELECT %s, %s, %s, %s, %s, %s, now.at, now.at, %s, %s FROM (SELECT SYSUTCDATETIM
 	return err
 }
 
+// Skip marks a pipeline run that had started as skipped, with the reason:
+// one the run decided to skip only once it had looked at the target.
+func Skip(ctx context.Context, r mssql.Runner, runID, pipeline, reason string) error {
+	_, err := r.Exec(ctx, fmt.Sprintf(`UPDATE _scoot.pipeline_runs SET outcome = %s, finished_at = SYSUTCDATETIME(), skip_reason = %s
+WHERE run_id = %s AND pipeline = %s`,
+		lit(string(engine.OutcomeSkipped)), lit(reason), lit(runID), lit(pipeline)))
+	return err
+}
+
 // Earlier is a pipeline run that succeeded in an earlier run.
 type Earlier struct {
 	RunID string
