@@ -144,7 +144,7 @@ environments:
 
 - Any connection value may be `{env: NAME}`. A `password` must be one; a literal password is refused by `validate`. There are no secret files and no `${VAR}` interpolation.
 - A variable that is set but empty counts as unset. A referenced value is read by the field's type, as a literal is.
-- An unset referenced variable fails before connecting, naming it (engine error `missing_env_var`). **Open:** whether that covers every source in the project or only those the selected pipelines use ([What plan and run do when a source cannot be reached](https://github.com/druarnfield/scoot/issues/57)).
+- `plan` and `run` require the variables of the chosen environment and of the sources the selected pipelines use, and no others. All are checked before anything connects; one engine error `missing_env_var` names every unset one. `doctor` checks every source in the project.
 - `trust_server_certificate: true` together with `host_name_in_certificate` is rejected: by `validate` when both are literals, otherwise when the values are resolved.
 - Scoot always encrypts. There is no `encrypt` key and it never sends `Encrypt=no`.
 
@@ -264,7 +264,27 @@ A SQL Server `query` / `query_file` result with a `char`, `varchar` or `text` co
 - Scoot sets `oracle_unconstrained_number` to `decimal(38,10)` before any Oracle read. Past 10 decimal places a value rounds half up. A value with 29 or more integer digits fails the read in DuckDB, with a message that does not name the column, and nothing is sent.
 - Oracle strings are always Unicode on the target. Declared lengths are carried exactly.
 
-**Oracle `query` / `query_file` sources.** A string of unknown length is `nvarchar(4000)` with a warning in `plan`; a timestamp is `datetime2(6)`. **Open:** the target for every other DuckDB type, and how `FLOAT` and `TIMESTAMP WITH TIME ZONE`, which both arrive as text, are recognised ([What an Oracle query result's columns land as](https://github.com/druarnfield/scoot/issues/56)).
+**Oracle `query` / `query_file` sources.** The definition comes from the DuckDB type of each result column alone. Scoot does not describe the query on Oracle.
+
+| DuckDB type | Target | Arises from |
+|---|---|---|
+| `BIGINT` | `bigint` | `NUMBER(p,0)`, p ≤ 18 |
+| `DECIMAL(p,s)` | `decimal(p,s)` | Every other `NUMBER` |
+| `FLOAT` | `real` | `BINARY_FLOAT` |
+| `DOUBLE` | `float` | `BINARY_DOUBLE` |
+| `VARCHAR` | `nvarchar(4000)`, with the warning `unknown_string_length` | Every string type, `CLOB`, `ROWID`, and the types that arrive as text |
+| `JSON` | `nvarchar(max)`, no warning | `JSON` |
+| `BLOB` | `varbinary(max)`, no warning | `BLOB`, `RAW`, `LONG RAW` |
+| `TIMESTAMP` | `datetime2(6)` | `DATE`, `TIMESTAMP(0–6)` |
+| `TIMESTAMP_NS` | `datetime2(6)`, cut to microseconds | `TIMESTAMP(7–9)` |
+| `TIMESTAMP WITH TIME ZONE` | `datetimeoffset(6)`, at `+00:00` | `TIMESTAMP WITH LOCAL TIME ZONE` selected as it is |
+| `BOOLEAN` | `bit` | `BOOLEAN` |
+| Anything else, `INTERVAL` included | Refused, naming the DuckDB type | |
+
+- The list is closed: a type the extension starts returning later is refused, not guessed at. A column override replaces any cell.
+- Oracle `FLOAT` and `TIMESTAMP WITH TIME ZONE` arrive as text and cannot be told from a string, so they land as `nvarchar(4000)` with the warning and are not refused. For `FLOAT` the author writes `TO_BINARY_DOUBLE(col)` in the query or declares `{type: float}`; a time-zone timestamp is converted in the query. The authoring docs say so.
+- Every `DECIMAL(38,10)` column carries the warning `unconstrained_number`, because an unconstrained `NUMBER` (every `SUM`, `COUNT` and arithmetic expression included) cannot be told from a real `NUMBER(38,10)`. A column override on the column silences it.
+- **Not run:** a `TIMESTAMP WITH LOCAL TIME ZONE` column selected as it is through `oracle_query` (its DuckDB type was observed only through the attached catalog); what an `INTERVAL` arrives as (as text, it lands as a string); an override of a date type on a column that arrived as text.
 
 **A refused type** blocks the pipeline in `plan` and fails it in `run`, naming the column and telling the author to cast or drop it in the query. This holds for `table`, `query` and `query_file` alike. For `datetimeoffset` the authoring docs give `CAST(col AS datetime2(n))` for the local wall clock, `CAST(col AT TIME ZONE 'UTC' AS datetime2(n))` for UTC, and `DATEPART(tz, col)` for the offset in minutes.
 
@@ -318,7 +338,7 @@ Read expressions in the generated SELECT; every other column is the quoted colum
 - SQL Server `datetime2(7)` and `time(7)` keep their full range; the 7th digit is cut.
 - **Not run:** the cast of a `char(n)` or `varchar(n)` over 4,000 to `nvarchar(max)`. Trailing-space padding of such a `char(n)` gets an integration test.
 
-**What a query pipeline's author meets**, since no read expression is applied: an Oracle `XMLTYPE` fails with an error; an Oracle `TIMESTAMP(7–9)` outside 1677–2262 fails the read; an Oracle `TIMESTAMP WITH LOCAL TIME ZONE` selected as it is may land the twelve Julian-only leap days one day late (**untested through `oracle_query`, and accepted**). The authoring docs give the expressions above.
+**What a query pipeline's author meets**, since no read expression is applied: an Oracle `FLOAT` reads as exact text and lands as a string unless cast or overridden; an Oracle `XMLTYPE` fails with an error; an Oracle `TIMESTAMP(7–9)` outside 1677–2262 fails the read; an Oracle `TIMESTAMP WITH LOCAL TIME ZONE` selected as it is may land the twelve Julian-only leap days one day late (**untested through `oracle_query`, and accepted**). The authoring docs give the expressions above.
 
 **Throughput.** One `oracle_query` stream read 350,000–480,000 rows a second on a 2,000,000-row, five-column table on a shared machine. Whether that is fast enough for the largest Oracle tables, and whether scoot should split them itself, is **not decided**; it does not block step 1.
 
@@ -489,7 +509,7 @@ A renamed pipeline keeps its target: the row is found by target and `pipeline` i
 ### 12. `plan`
 
 - Reads metadata only: the source's column metadata, the live target table, the target database's default collation, and `_scoot.targets`. It reads no source row, so it shows no extract counts and does not run the check. The one row count shown is the target's current count, from table metadata.
-- Needs a connection to every selected pipeline's source and to the environment. Never writes. A CI job running it needs read-only credentials for both, including `_scoot`.
+- Needs a connection to the environment, and tries every selected pipeline's source once. A source that cannot be reached blocks its pipelines and the rest are planned as normal. Never writes. A CI job running it needs read-only credentials for both, including `_scoot`.
 - Takes `--full-refresh` and `--run-key` and previews that run.
 - `Run` uses the same decision function `Plan` does; nothing else decides an action or a block.
 
@@ -514,7 +534,7 @@ The text table shows `SKIPPED` or `BLOCKED` in the action column from the outcom
 
 **Plan `outcome`:** `would_run`, `skipped`, `blocked`.
 
-**Warning codes:** `unknown_string_length` (a string mapped to `nvarchar(4000)`), `unconstrained_number` (an Oracle `NUMBER` with no precision mapped to `decimal(38,10)`). Each names its column.
+**Warning codes:** `unknown_string_length` (a string mapped to `nvarchar(4000)`), `unconstrained_number` (an Oracle `NUMBER` with no precision mapped to `decimal(38,10)`; in an Oracle query result, every `DECIMAL(38,10)` column without an override). Each names its column.
 
 **Skip codes** (plan and run): `protected` (a protected pipeline under `--full-refresh`), `run_key` (already succeeded under this run key).
 
@@ -526,7 +546,9 @@ The text table shows `SKIPPED` or `BLOCKED` in the action column from the outcom
 | `strategy_changed` | The strategy differs from the last successful pipeline run |
 | `group_by_changed` | The grouping columns differ from the last successful pipeline run |
 | `definition_change_needs_full_refresh` | Under append or group replace: a column removed, or a type, length, precision or nullability changed |
-| `refused_type` | A source type on a refused list, `datetimeoffset` included |
+| `source_unreachable` | The pipeline's source could not be connected to |
+| `source_metadata_failed` | The source connected but its metadata could not be read: a source object that does not exist or cannot be seen, a query the source rejects, a missing privilege. Carries the source's error text |
+| `refused_type` | A source type on a refused list, `datetimeoffset` included; in an Oracle query result, a DuckDB type not in the mapping table |
 | `code_page_string_in_query` | A SQL Server query result with a non-`_UTF8` `char`, `varchar` or `text` column |
 | `multi_byte_code_page_override` | A `char` / `varchar` override where the target database's default code page is multi-byte |
 | `override_column_missing` | `columns` names a column the extract lacks |
@@ -535,7 +557,9 @@ The text table shows `SKIPPED` or `BLOCKED` in the action column from the outcom
 | `missing_database` | The target's database does not exist |
 | `missing_schema` | The target's schema does not exist and `create_schemas` is false |
 
-**Open:** a source that cannot be reached ([What plan and run do when a source cannot be reached](https://github.com/druarnfield/scoot/issues/57)); a grouping column the extract lacks ([A grouping column the extract lacks](https://github.com/druarnfield/scoot/issues/62)).
+A pipeline blocked by `source_unreachable` or `source_metadata_failed` shows its definition as `-`. In `run`, a pipeline run connects to its source afresh, so a source that comes back during a long run is used; this is not a retry, and while a source stays down each of its pipelines costs one connection timeout. Scoot sets no connection timeout of its own.
+
+**Open:** a grouping column the extract lacks ([A grouping column the extract lacks](https://github.com/druarnfield/scoot/issues/62)).
 
 ### 13. The engine interface (ADR 0007, "Engine result types are the JSON contract")
 
@@ -575,7 +599,7 @@ An empty `environment` means the project's default; the CLI folds `--environment
 
 The engine error has `code`, `message` and `problems`; a problem is `{path, line, column, message}` and only `invalid_project` fills the list.
 
-**Engine error codes:** `invalid_project`, `no_project`, `unknown_environment`, `selector_matches_nothing`, `empty_selection`, `engine_version_mismatch`, `extension_unavailable`, `missing_env_var`, `target_unreachable`, `state_schema_newer`, `state_schema_older`, `state_unwritable`, `unknown_run`, `internal`. Usage errors never reach the engine.
+**Engine error codes:** `invalid_project`, `no_project`, `unknown_environment`, `selector_matches_nothing`, `empty_selection`, `engine_version_mismatch`, `extension_unavailable`, `missing_env_var`, `environment_unreachable`, `state_schema_newer`, `state_schema_older`, `state_unwritable`, `unknown_run`, `internal`. Usage errors never reach the engine.
 
 **Cancellation.** Cancelling the context is the only way to stop a run. `Run` then rolls back the control transaction, records the pipeline run and the run as `interrupted`, and returns within about 5 seconds. Cancelling any other operation returns the context's error. The engine knows nothing about signals.
 
@@ -609,7 +633,7 @@ The engine error has `code`, `message` and `problems`; a problem is `{path, line
 |---|---|
 | Any block code above | The pipeline is blocked; it fails before touching the target |
 | `target_lock_held` | Another run holds the target's lock |
-| `extract_failed` | The source read failed |
+| `extract_failed` | The source read failed while reading rows |
 | `empty_extract` | An empty extract under full or a full refresh, without `allow_empty` |
 | `check_failed` | The check before writing found a violation |
 | `load_failed` | A slice of the load failed |
@@ -773,8 +797,6 @@ A good test here checks what a user or a caller can observe: the rows in a targe
 
 **Open tickets raised while assembling.** Each is marked **open** at its place above and nothing in this document decides it.
 
-- [What an Oracle query result's columns land as](https://github.com/druarnfield/scoot/issues/56)
-- [What plan and run do when a source cannot be reached](https://github.com/druarnfield/scoot/issues/57)
 - [A first run with an empty extract under append or group replace](https://github.com/druarnfield/scoot/issues/58)
 - [What plan and status do when the state schema is missing](https://github.com/druarnfield/scoot/issues/59)
 - [Where doctor's reports and listings sit in its result](https://github.com/druarnfield/scoot/issues/60)
