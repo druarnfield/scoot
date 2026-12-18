@@ -58,11 +58,7 @@ func startUp(ctx context.Context, opts engine.Options, sourceExtensions ...strin
 	for _, name := range append([]string{alwaysLoaded}, sourceExtensions...) {
 		ext, ok := engine.LockedExtension(name)
 		if !ok {
-			return nil, &engine.Error{
-				Code:     engine.CodeExtensionUnavailable,
-				Message:  fmt.Sprintf("extension %s: expected an entry in the lock, found none", name),
-				Problems: []engine.Problem{},
-			}
+			return nil, engine.Errorf(engine.CodeExtensionUnavailable, "extension %s: expected an entry in the lock, found none", name)
 		}
 		exts = append(exts, ext)
 	}

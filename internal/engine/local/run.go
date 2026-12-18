@@ -591,11 +591,7 @@ func (e *Engine) prepare(c *call, projectDir, environment string, selectors, exc
 		if len(missing) > 1 {
 			noun = "the environment variables"
 		}
-		return nil, &engine.Error{
-			Code:     engine.CodeMissingEnvVar,
-			Message:  fmt.Sprintf("%s %s must be set and not empty", noun, strings.Join(missing, ", ")),
-			Problems: []engine.Problem{},
-		}
+		return nil, engine.Errorf(engine.CodeMissingEnvVar, "%s %s must be set and not empty", noun, strings.Join(missing, ", "))
 	}
 	settings, problems := env.Resolve(lookup)
 	// The sources the selected pipelines use are read now too: a value that
@@ -630,11 +626,7 @@ func (e *Engine) connect(ctx context.Context, j *job) (*duck.DB, *mssql.Server, 
 	instance, err := mssql.Connect(ctx, db, "environment", instanceConfig(j.settings))
 	if err != nil {
 		db.Close()
-		return nil, nil, &engine.Error{
-			Code:     engine.CodeEnvironmentUnreachable,
-			Message:  fmt.Sprintf("the environment %s could not be connected to: %v", j.envName, err),
-			Problems: []engine.Problem{},
-		}
+		return nil, nil, engine.Errorf(engine.CodeEnvironmentUnreachable, "the environment %s could not be connected to: %v", j.envName, err)
 	}
 	return db, instance, nil
 }
@@ -671,7 +663,7 @@ func unwritable(err error, format string, args ...any) error {
 	if err != nil {
 		msg += ": " + err.Error()
 	}
-	return &engine.Error{Code: engine.CodeStateUnwritable, Message: msg, Problems: []engine.Problem{}}
+	return engine.Errorf(engine.CodeStateUnwritable, "%s", msg)
 }
 
 func invalidProject(problems []engine.Problem) error {
@@ -688,12 +680,7 @@ func (e *Engine) engineMatches(p *project.Project) error {
 	if _, differs := p.EngineProblem(e.version); !differs {
 		return nil
 	}
-	return &engine.Error{
-		Code: engine.CodeEngineVersionMismatch,
-		Message: fmt.Sprintf("the project is written for engine %s and this is engine %s; they must be equal exactly",
-			p.File.Engine, e.version),
-		Problems: []engine.Problem{},
-	}
+	return engine.Errorf(engine.CodeEngineVersionMismatch, "the project is written for engine %s and this is engine %s; they must be equal exactly", p.File.Engine, e.version)
 }
 
 func (e *Engine) lookup() project.Lookup {

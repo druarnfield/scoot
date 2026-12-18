@@ -94,11 +94,7 @@ func (c *call) recovered(err *error) {
 		Event: engine.EventLog, Level: engine.LevelDebug,
 		Message: fmt.Sprintf("panic: %v\n%s", r, debug.Stack()),
 	})
-	*err = &engine.Error{
-		Code:     engine.CodeInternal,
-		Message:  fmt.Sprintf("internal error: %v", r),
-		Problems: []engine.Problem{},
-	}
+	*err = engine.Errorf(engine.CodeInternal, "internal error: %v", r)
 }
 
 // pipelineFinished is the outcome event of one pipeline run.

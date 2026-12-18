@@ -183,3 +183,15 @@ func TestEveryJSONDocumentKeepsEveryFieldName(t *testing.T) {
 		}
 	}
 }
+
+// An engine error made by Errorf has a list of problems that is empty, not
+// null, as every list of the contract is.
+func TestAnEngineErrorWithNoProblemsMarshalsAnEmptyList(t *testing.T) {
+	doc, err := json.Marshal(engine.Errorf(engine.CodeUnknownRun, "there is no run %s", "r1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"code":"unknown_run","message":"there is no run r1","problems":[]}`; string(doc) != want {
+		t.Errorf("got %s, want %s", doc, want)
+	}
+}

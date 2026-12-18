@@ -171,11 +171,7 @@ func (db *DB) Load(ctx context.Context, ext engine.Extension) error {
 }
 
 func unavailable(ext engine.Extension, found string) error {
-	return &engine.Error{
-		Code:     engine.CodeExtensionUnavailable,
-		Message:  fmt.Sprintf("extension %s: expected %s, %s", ext.Name, ext.Version, found),
-		Problems: []engine.Problem{},
-	}
+	return engine.Errorf(engine.CodeExtensionUnavailable, "extension %s: expected %s, %s", ext.Name, ext.Version, found)
 }
 
 // ExtensionFile is where INSTALL puts an extension's file under an extension

@@ -106,9 +106,5 @@ func (e *Engine) Plan(ctx context.Context, req engine.PlanRequest) (result engin
 // unreadable is the engine error for an environment that connected and then
 // could not be read from.
 func unreadable(envName string, err error, format string, args ...any) error {
-	return &engine.Error{
-		Code:     engine.CodeEnvironmentUnreachable,
-		Message:  fmt.Sprintf("the environment %s could not be read: %s: %v", envName, fmt.Sprintf(format, args...), err),
-		Problems: []engine.Problem{},
-	}
+	return engine.Errorf(engine.CodeEnvironmentUnreachable, "the environment %s could not be read: %s: %v", envName, fmt.Sprintf(format, args...), err)
 }

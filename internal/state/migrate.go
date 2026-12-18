@@ -108,23 +108,13 @@ func ReadVersion(ctx context.Context, r mssql.Runner) (version int64, exists boo
 // Newer is the engine error for a state schema newer than the engine: every
 // command refuses, naming both versions.
 func Newer(version int64) *engine.Error {
-	return &engine.Error{
-		Code: engine.CodeStateSchemaNewer,
-		Message: fmt.Sprintf("the state schema is at version %d and this engine (%s) knows version %d: run a newer engine",
-			version, engine.Version(), Version),
-		Problems: []engine.Problem{},
-	}
+	return engine.Errorf(engine.CodeStateSchemaNewer, "the state schema is at version %d and this engine (%s) knows version %d: run a newer engine", version, engine.Version(), Version)
 }
 
 // Older is the engine error for a state schema older than the engine, from
 // a command that never writes: the next run migrates it.
 func Older(version int64) *engine.Error {
-	return &engine.Error{
-		Code: engine.CodeStateSchemaOlder,
-		Message: fmt.Sprintf("the state schema is at version %d and this engine (%s) needs version %d: the next run will migrate it",
-			version, engine.Version(), Version),
-		Problems: []engine.Problem{},
-	}
+	return engine.Errorf(engine.CodeStateSchemaOlder, "the state schema is at version %d and this engine (%s) needs version %d: the next run will migrate it", version, engine.Version(), Version)
 }
 
 // Migrate creates the state schema when it is missing and applies the

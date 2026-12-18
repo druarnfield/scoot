@@ -56,12 +56,7 @@ func (e *Engine) Status(ctx context.Context, req engine.StatusRequest) (result e
 
 	if req.RunID != "" {
 		unknown := func(why string) error {
-			return &engine.Error{
-				Code: engine.CodeUnknownRun,
-				Message: fmt.Sprintf("there is no run %s of the project %s in the environment %s%s",
-					req.RunID, projectName, job.envName, why),
-				Problems: []engine.Problem{},
-			}
+			return engine.Errorf(engine.CodeUnknownRun, "there is no run %s of the project %s in the environment %s%s", req.RunID, projectName, job.envName, why)
 		}
 		if !stateExists {
 			return engine.StatusResult{}, unknown(fmt.Sprintf(": there is no state schema %s, which the first run creates", state.Schema))

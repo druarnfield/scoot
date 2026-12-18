@@ -36,11 +36,7 @@ func (p *Project) Environment(name string) (string, *Environment, error) {
 		names = append(names, n)
 	}
 	sort.Strings(names)
-	return "", nil, &engine.Error{
-		Code:     engine.CodeUnknownEnvironment,
-		Message:  fmt.Sprintf("the project has no environment %q; it has %s", name, strings.Join(names, ", ")),
-		Problems: []engine.Problem{},
-	}
+	return "", nil, engine.Errorf(engine.CodeUnknownEnvironment, "the project has no environment %q; it has %s", name, strings.Join(names, ", "))
 }
 
 // Source gives the named source, or nil.
