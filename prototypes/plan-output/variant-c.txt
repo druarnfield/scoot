@@ -1,0 +1,40 @@
+$ scoot plan --select tag:nightly
+
+scoot plan   project finance_dw   target entry prod   9 pipelines selected
+Metadata only: no source rows were read.
+
+WOULD FAIL (4)
+
+  fact_budget        grouping changed since the last successful run: YEAR -> YEAR, VERSION
+                     needs --full-refresh (discards 412,900 rows)
+  fact_payments      definition change needs --full-refresh (discards 96,771,405 rows)
+                       ~ AMOUNT        decimal(12,2) -> decimal(14,2)
+  legacy_customers   dw.dbo.customers exists and scoot did not create it; drop or rename it
+  ref_geo            column SHAPE has type SDO_GEOMETRY, which scoot cannot load;
+                     cast or drop it in the query
+
+CHANGES A TARGET DEFINITION (3)
+
+  dim_product        full -> dw.dim.product     REPLACES THE TABLE: grants made on it are lost
+                       ~ LIST_PRICE    decimal(12,2) -> decimal(14,4)
+                       - LEGACY_CODE   nchar(4)
+  fact_ledger        append -> dw.fact.ledger   adds a column in place; existing rows hold NULL
+                       + COST_CENTRE   nvarchar(20)
+  stg_orders         full -> dw.staging.orders  FIRST RUN: creates schema dw.staging and the table
+                       + ORDER_ID      bigint
+                       + ORDERED_AT    datetime2(0)
+                       + QTY           decimal(38,10)
+                       + ORDER_NOTE    nvarchar(4000)
+
+WARNINGS (2)
+
+  stg_orders.QTY          NUMBER with no precision, mapped to decimal(38,10); declare a type in columns
+  stg_orders.ORDER_NOTE   string length unknown (query result), mapped to nvarchar(4000)
+
+NO CHANGE TO REVIEW (2)
+
+  dim_account        full            truncate and switch   dw.dim.account
+  fact_activity      group replace   by PERIOD_ID          dw.fact.activity
+
+Plan: 5 would run, 4 would fail, 2 warnings.
+exit 1

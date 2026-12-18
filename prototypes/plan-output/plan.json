@@ -1,0 +1,63 @@
+{
+  "project": "finance_dw",
+  "target_entry": "prod",
+  "full_refresh": false,
+  "source_rows_read": false,
+  "summary": {"selected": 9, "would_run": 5, "blocked": 4, "skipped": 0, "warnings": 2},
+  "pipelines": [
+    {
+      "pipeline": "dim_product",
+      "source": "erp",
+      "target": "dw.dim.product",
+      "strategy": "full",
+      "group_by": null,
+      "outcome": "would_run",
+      "action": "replace_table",
+      "first_run": false,
+      "grants_lost": true,
+      "creates_schema": null,
+      "target_rows": 88020,
+      "definition_changes": [
+        {"change": "type_changed", "column": "LIST_PRICE", "from": "decimal(12,2)", "to": "decimal(14,4)"},
+        {"change": "column_removed", "column": "LEGACY_CODE", "from": "nchar(4)"}
+      ],
+      "warnings": [],
+      "blocked": null
+    },
+    {
+      "pipeline": "fact_payments",
+      "source": "erp",
+      "target": "dw.fact.payments",
+      "strategy": "append",
+      "group_by": null,
+      "outcome": "blocked",
+      "action": null,
+      "target_rows": 96771405,
+      "definition_changes": [
+        {"change": "type_changed", "column": "AMOUNT", "from": "decimal(12,2)", "to": "decimal(14,2)"}
+      ],
+      "warnings": [],
+      "blocked": {"reason": "needs_full_refresh", "message": "definition change needs --full-refresh"}
+    },
+    {
+      "pipeline": "stg_orders",
+      "source": "erp",
+      "target": "dw.staging.orders",
+      "strategy": "full",
+      "outcome": "would_run",
+      "action": "create_table",
+      "first_run": true,
+      "creates_schema": "dw.staging",
+      "definition": [
+        {"column": "ORDER_ID", "type": "bigint", "nullable": true},
+        {"column": "QTY", "type": "decimal(38,10)", "nullable": true},
+        {"column": "ORDER_NOTE", "type": "nvarchar(4000)", "nullable": true}
+      ],
+      "warnings": [
+        {"code": "unconstrained_number", "column": "QTY"},
+        {"code": "unknown_string_length", "column": "ORDER_NOTE"}
+      ],
+      "blocked": null
+    }
+  ]
+}

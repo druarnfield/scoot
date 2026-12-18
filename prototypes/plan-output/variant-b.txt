@@ -1,0 +1,53 @@
+$ scoot plan --select tag:nightly
+
+scoot plan   project finance_dw   target entry prod   9 pipelines selected
+Metadata only: no source rows were read.
+
+  PIPELINE          STRATEGY       TARGET              ACTION                 DEFINITION     NOTES
+  dim_account       full           dw.dim.account      truncate and switch    unchanged
+! dim_product       full           dw.dim.product      REPLACE TABLE          2 changes      grants lost
+  fact_activity     group replace  dw.fact.activity    replace groups         unchanged
+x fact_budget       group replace  dw.fact.budget      BLOCKED                unchanged      needs --full-refresh
+! fact_ledger       append         dw.fact.ledger      insert                 1 column added
+x fact_payments     append         dw.fact.payments    BLOCKED                1 change       needs --full-refresh
+x legacy_customers  full           dw.dbo.customers    BLOCKED                -              target not managed
+x ref_geo           full           dw.ref.geo          BLOCKED                -              refused type
+! stg_orders        full           dw.staging.orders   CREATE TABLE           new            creates schema; 2 warnings
+
+Details (only pipelines marked ! or x)
+
+! dim_product   table replaced: grants made on dw.dim.product are lost; 88,020 rows discarded
+    ~ LIST_PRICE    decimal(12,2) -> decimal(14,4)
+    - LEGACY_CODE   nchar(4)
+
+x fact_budget   grouping changed since the last successful run: YEAR -> YEAR, VERSION
+    --full-refresh would discard 412,900 rows and reload
+
+! fact_ledger
+    + COST_CENTRE   nvarchar(20)   added in place; existing rows hold NULL
+
+x fact_payments   definition change needs --full-refresh (would discard 96,771,405 rows)
+    ~ AMOUNT        decimal(12,2) -> decimal(14,2)
+
+x legacy_customers   dw.dbo.customers exists and scoot did not create it; drop or rename it
+
+x ref_geo   column SHAPE has type SDO_GEOMETRY, which scoot cannot load; cast or drop it in the query
+
+! stg_orders   first run: creates schema dw.staging and table dw.staging.orders
+    + ORDER_ID      bigint
+    + ORDERED_AT    datetime2(0)
+    + QTY           decimal(38,10)   warning: NUMBER with no precision
+    + ORDER_NOTE    nvarchar(4000)   warning: string length unknown (query result)
+
+Plan: 5 would run (2 unchanged, 3 need review), 4 blocked, 2 warnings.
+exit 1
+
+
+$ scoot plan --select tag:history --full-refresh
+
+  PIPELINE          STRATEGY       TARGET              ACTION                 DEFINITION     NOTES
+! fact_history      append         dw.fact.history     SKIPPED                unchanged      protected
+! fact_snapshots    append         dw.fact.snapshots   DISCARD AND RELOAD     unchanged      48,210,007 rows discarded
+
+Plan: 1 would run, 1 skipped (protected), 0 blocked.
+exit 0

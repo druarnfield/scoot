@@ -1,0 +1,60 @@
+$ scoot plan --select tag:nightly
+
+scoot plan   project finance_dw   target entry prod   9 pipelines selected
+Metadata only: no source rows were read.
+
+dim_account                                   full   erp (oracle) -> dw.dim.account
+  definition   unchanged (14 columns)
+  write        truncate and switch; the table and its grants are kept
+  discards     1,204,311 rows now in the target
+  loads        table ERP.ACCOUNTS
+
+dim_product                                   full   erp (oracle) -> dw.dim.product
+  definition   changed
+                 ~ LIST_PRICE    decimal(12,2) -> decimal(14,4)
+                 - LEGACY_CODE   nchar(4)
+  write        drop and rename; THE TABLE IS REPLACED, grants made on it are lost
+  discards     88,020 rows now in the target
+  loads        table ERP.PRODUCTS
+
+fact_activity                                 group replace by PERIOD_ID   ops (sqlserver) -> dw.fact.activity
+  definition   unchanged (31 columns, clustered on PERIOD_ID, ACCOUNT_ID)
+  write        delete the groups present in the extract, then insert, under a table lock
+  loads        query file queries/fact_activity.sql
+
+fact_budget                                   group replace by YEAR, VERSION   erp (oracle) -> dw.fact.budget
+  BLOCKED      grouping changed since the last successful run: YEAR -> YEAR, VERSION
+               run with --full-refresh to discard 412,900 rows and reload
+  definition   unchanged (9 columns)
+
+fact_ledger                                   append   erp (oracle) -> dw.fact.ledger
+  definition   changed
+                 + COST_CENTRE   nvarchar(20)   added in place; existing rows hold NULL
+  write        insert under a table lock
+  loads        query file queries/fact_ledger.sql
+
+fact_payments                                 append   erp (oracle) -> dw.fact.payments
+  BLOCKED      definition change needs --full-refresh
+                 ~ AMOUNT        decimal(12,2) -> decimal(14,2)
+               run with --full-refresh to discard 96,771,405 rows and reload
+
+legacy_customers                              full   crm (sqlserver) -> dw.dbo.customers
+  BLOCKED      dw.dbo.customers exists and scoot did not create it
+               drop or rename it and let scoot create the target
+
+ref_geo                                       full   erp (oracle) -> dw.ref.geo
+  BLOCKED      column SHAPE has type SDO_GEOMETRY, which scoot cannot load
+               cast or drop it in the query
+
+stg_orders                                    full   erp (oracle) -> dw.staging.orders
+  FIRST RUN    creates schema dw.staging and table dw.staging.orders
+  definition   new
+                 + ORDER_ID      bigint
+                 + ORDERED_AT    datetime2(0)
+                 + QTY           decimal(38,10)   warning: NUMBER with no precision
+                 + ORDER_NOTE    nvarchar(4000)   warning: string length unknown (query result)
+  write        create by rename
+  loads        query: select o.order_id, o.ordered_at, o.qty, n.text as order_note from ...
+
+Plan: 5 would run (1 first run, 1 replaces its table, 1 adds a column), 4 blocked, 2 warnings.
+exit 1
