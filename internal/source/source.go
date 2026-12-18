@@ -1,0 +1,124 @@
+package source
+
+import (
+	"fmt"
+	"strings"
+)
+
+// Column is the neutral description of one source column, as the source's
+// own metadata gives it.
+type Column struct {
+	// Name is the column's name, in the source's spelling.
+	Name string
+	// Type is the source's name for the type, without length or precision:
+	// nvarchar, decimal, datetime2.
+	Type string
+	// Length is the declared length in characters for a string type and in
+	// bytes for a binary one; -1 means max. Zero for other types.
+	Length int
+	// Precision and Scale are those of a numeric type; Scale is also the
+	// fractional-second digits of a date and time type.
+	Precision, Scale int
+	// Nullable is the source's nullability. It is never copied to a target.
+	Nullable bool
+	// Collation is the collation of a string column, or empty.
+	Collation string
+}
+
+// SQLServerObject is a SQL Server source object: a table or view named by
+// one, two or three parts.
+type SQLServerObject struct {
+	parts []string
+}
+
+// ParseSQLServerObject reads a source object as a pipeline's `table` writes
+// it: table, schema.table or database.schema.table, each part plain or in
+// brackets.
+func ParseSQLServerObject(written string) (SQLServerObject, error) {
+	bad := func(why string) (SQLServerObject, error) {
+		return SQLServerObject{}, fmt.Errorf("%q is not a SQL Server table name: %s", written, why)
+	}
+	var parts []string
+	rest := strings.TrimSpace(written)
+	for {
+		rest = strings.TrimSpace(rest)
+		var part string
+		if strings.HasPrefix(rest, "[") {
+			// A bracketed part ends at a ] that is not doubled.
+			i, closed := 1, false
+			var b strings.Builder
+			for i < len(rest) {
+				if rest[i] == ']' {
+					if i+1 < len(rest) && rest[i+1] == ']' {
+						b.WriteByte(']')
+						i += 2
+						continue
+					}
+					closed = true
+					i++
+					break
+				}
+				b.WriteByte(rest[i])
+				i++
+			}
+			if !closed {
+				return bad("a [ is not closed")
+			}
+			part, rest = b.String(), strings.TrimSpace(rest[i:])
+		} else {
+			i := strings.IndexByte(rest, '.')
+			if i < 0 {
+				i = len(rest)
+			}
+			part, rest = strings.TrimSpace(rest[:i]), rest[i:]
+		}
+		if part == "" {
+			return bad("a part is empty")
+		}
+		parts = append(parts, part)
+		if rest == "" {
+			break
+		}
+		if !strings.HasPrefix(rest, ".") {
+			return bad("expected a dot between parts")
+		}
+		rest = rest[1:]
+		if strings.TrimSpace(rest) == "" {
+			return bad("a part is empty")
+		}
+	}
+	if len(parts) > 3 {
+		return bad("it has more than three parts")
+	}
+	return SQLServerObject{parts: parts}, nil
+}
+
+// Quoted is the object with every part in brackets.
+func (o SQLServerObject) Quoted() string {
+	quoted := make([]string, len(o.parts))
+	for i, p := range o.parts {
+		quoted[i] = bracket(p)
+	}
+	return strings.Join(quoted, ".")
+}
+
+// Database is the database a three-part name gives, or empty: the object is
+// then in the source's own database.
+func (o SQLServerObject) Database() string {
+	if len(o.parts) == 3 {
+		return o.parts[0]
+	}
+	return ""
+}
+
+// SQLServerSelect is the SELECT scoot generates to read a SQL Server table's
+// extract: every column named, in order, in SQL Server's own SQL.
+func SQLServerSelect(object SQLServerObject, columns []Column) string {
+	names := make([]string, len(columns))
+	for i, c := range columns {
+		names[i] = bracket(c.Name)
+	}
+	return "SELECT " + strings.Join(names, ", ") + " FROM " + object.Quoted()
+}
+
+func bracket(name string) string { return "[" + strings.ReplaceAll(name, "]", "]]") + "]" }

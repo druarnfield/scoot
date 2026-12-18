@@ -40,19 +40,24 @@ const (
 	LevelError Level = "error"
 )
 
-// Event is one flat value. Fields that do not apply are nil. Nothing emits an
-// event yet: the first run (ticket #69) settles the field types.
+// Event is one flat value. Fields that do not apply are nil.
 type Event struct {
-	Event      EventKind `json:"event"`
-	Level      Level     `json:"level"`
-	RunID      *string   `json:"run_id"`
-	Pipeline   *string   `json:"pipeline"`
-	Stage      *Stage    `json:"stage"`
-	Rows       *int64    `json:"rows"`
-	DurationMS *int64    `json:"duration_ms"`
-	Outcome    *string   `json:"outcome"`
-	Error      *string   `json:"error"`
-	Message    string    `json:"message"`
+	Event    EventKind `json:"event"`
+	Level    Level     `json:"level"`
+	RunID    *string   `json:"run_id"`
+	Pipeline *string   `json:"pipeline"`
+	Stage    *Stage    `json:"stage"`
+	// Rows is the rows a stage handled.
+	Rows       *int64 `json:"rows"`
+	DurationMS *int64 `json:"duration_ms"`
+	// Outcome is a pipeline run's or a run's outcome.
+	Outcome *Outcome `json:"outcome"`
+	// Error is why a pipeline run failed.
+	Error *PipelineError `json:"error"`
+	// Counts is filled by run_finished: the same counts as the result.
+	Counts *RunCounts `json:"counts"`
+	// Message is the event in words. Its wording is not a contract.
+	Message string `json:"message"`
 }
 
 // EventKind is a value of an event's `event` field, from a closed set.

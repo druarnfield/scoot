@@ -1,0 +1,134 @@
+package state
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/druarnfield/scoot/internal/engine"
+	"github.com/druarnfield/scoot/internal/mssql"
+)
+
+// Schema is the state schema, in the environment's default database.
+const Schema = "_scoot"
+
+// migrations are the statements that take the state schema from each version
+// to the next. A released entry is never edited: a change is a new entry.
+var migrations = [][]string{
+	// 1: the four tables.
+	{
+		`IF SCHEMA_ID(N'_scoot') IS NULL EXEC(N'CREATE SCHEMA [_scoot]')`,
+		`CREATE TABLE _scoot.schema_version (version int NOT NULL)`,
+		`CREATE TABLE _scoot.runs (
+	run_id nchar(36) NOT NULL CONSTRAINT pk_scoot_runs PRIMARY KEY,
+	project nvarchar(128) NOT NULL,
+	environment nvarchar(128) NOT NULL,
+	engine_version nvarchar(64) NOT NULL,
+	selectors nvarchar(max) NOT NULL,
+	excludes nvarchar(max) NOT NULL,
+	full_refresh bit NOT NULL,
+	run_key nvarchar(200) NULL,
+	invoked_by nvarchar(300) NOT NULL,
+	started_at datetime2(3) NOT NULL,
+	finished_at datetime2(3) NULL,
+	outcome nvarchar(20) NOT NULL
+)`,
+		`CREATE TABLE _scoot.pipeline_runs (
+	run_id nchar(36) NOT NULL,
+	pipeline nvarchar(64) NOT NULL,
+	project nvarchar(128) NOT NULL,
+	target nvarchar(400) NOT NULL,
+	strategy nvarchar(20) NOT NULL,
+	group_by nvarchar(max) NULL,
+	discarded bit NULL,
+	started_at datetime2(3) NOT NULL,
+	finished_at datetime2(3) NULL,
+	outcome nvarchar(20) NOT NULL,
+	skip_reason nvarchar(max) NULL,
+	extract_ms bigint NULL,
+	check_ms bigint NULL,
+	load_ms bigint NULL,
+	apply_ms bigint NULL,
+	rows_extracted bigint NULL,
+	rows_inserted bigint NULL,
+	rows_deleted bigint NULL,
+	groups_replaced bigint NULL,
+	definition_change nvarchar(max) NULL,
+	error_number int NULL,
+	error_message nvarchar(max) NULL,
+	CONSTRAINT pk_scoot_pipeline_runs PRIMARY KEY (run_id, pipeline)
+)`,
+		`CREATE TABLE _scoot.targets (
+	project nvarchar(128) NOT NULL,
+	target nvarchar(400) NOT NULL,
+	pipeline nvarchar(64) NOT NULL,
+	strategy nvarchar(20) NOT NULL,
+	group_by nvarchar(max) NULL,
+	created_run_id nchar(36) NOT NULL,
+	last_success_run_id nchar(36) NOT NULL,
+	created_at datetime2(3) NOT NULL,
+	last_success_at datetime2(3) NOT NULL,
+	CONSTRAINT pk_scoot_targets PRIMARY KEY NONCLUSTERED (project, target)
+)`,
+	},
+}
+
+// Version is the state schema version this engine reads and writes.
+var Version = int64(len(migrations))
+
+// migrateLock serialises migrations of one database's state schema.
+const migrateLock = "scoot:migrate"
+
+// migrateWait is how long a run waits for another run's migration.
+const migrateWait = time.Minute
+
+// Migrate creates the state schema when it is missing and applies the
+// missing migrations in order, under an application lock, in the transaction
+// it is handed. The caller commits. A schema newer than the engine is the
+// engine error state_schema_newer.
+//
+// The schema is missing when there is no _scoot.schema_version table.
+func Migrate(ctx context.Context, tx *mssql.Tx) error {
+	granted, err := tx.Lock(ctx, migrateLock, migrateWait)
+	if err != nil {
+		return err
+	}
+	if !granted {
+		return &mssql.Error{Text: fmt.Sprintf("another run held the state schema's migration lock for over %s", migrateWait)}
+	}
+	var version int64
+	rows, err := tx.Query(ctx, "SELECT OBJECT_ID(N'_scoot.schema_version') AS id")
+	if err != nil {
+		return err
+	}
+	exists := len(rows) == 1 && !mssql.Null(rows[0][0])
+	if exists {
+		rows, err := tx.Query(ctx, "SELECT MAX(version) AS version FROM _scoot.schema_version")
+		if err != nil {
+			return err
+		}
+		if len(rows) == 1 {
+			version = mssql.Int(rows[0][0])
+		}
+	}
+	if version > Version {
+		return &engine.Error{
+			Code: engine.CodeStateSchemaNewer,
+			Message: fmt.Sprintf("the state schema is at version %d and this engine (%s) knows version %d: run a newer engine",
+				version, engine.Version(), Version),
+			Problems: []engine.Problem{},
+		}
+	}
+	if version == Version {
+		return nil
+	}
+	for _, step := range migrations[version:] {
+		for _, stmt := range step {
+			if _, err := tx.Exec(ctx, stmt); err != nil {
+				return err
+			}
+		}
+	}
+	_, err = tx.Exec(ctx, fmt.Sprintf("DELETE FROM _scoot.schema_version; INSERT INTO _scoot.schema_version (version) VALUES (%d)", Version))
+	return err
+}

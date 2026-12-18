@@ -24,6 +24,10 @@ func (f fakeEngine) Validate(_ context.Context, req engine.ValidateRequest) (eng
 	return f.result, f.err
 }
 
+func (f fakeEngine) Run(context.Context, engine.RunRequest) (engine.RunResult, error) {
+	return engine.RunResult{}, nil
+}
+
 func runWith(eng engine.Engine, args ...string) result {
 	var stdout, stderr bytes.Buffer
 	app := cli.App{

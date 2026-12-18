@@ -63,6 +63,10 @@ var allowed = map[string][]string{
 	// opens a connection, so it does not import duck.
 	"internal/state": in("engine", pure, "mssql"),
 
+	// The integration harness: it reaches the test databases the only way
+	// scoot can, through the access modules. Only tests import it.
+	"internal/testdb": in("engine", access),
+
 	// The build-time program that installs the extensions (section 16).
 	"internal/tools/extensions": in("engine", "duck"),
 }
@@ -71,7 +75,7 @@ var allowed = map[string][]string{
 // DuckDB: Yes" rows of section 17, and the build-time installer through duck.
 var usesDuckDB = []string{
 	"internal/engine/local", "internal/duck", "internal/mssql", "internal/oracle",
-	"internal/state", "internal/pipelinerun",
+	"internal/state", "internal/pipelinerun", "internal/testdb",
 }
 
 func in(parts ...any) []string {

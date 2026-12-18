@@ -15,11 +15,13 @@ import (
 // returning, so there is no close operation.
 type Engine struct {
 	opts engine.Options
+	// version is the running engine's version.
+	version string
 }
 
 // New returns an engine. It connects to nothing and loads nothing.
 func New(opts engine.Options) *Engine {
-	return &Engine{opts: opts}
+	return &Engine{opts: opts, version: engine.Version()}
 }
 
 // Versions is the version function behind `scoot --version`. It starts up as
