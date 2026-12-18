@@ -1,0 +1,791 @@
+# Step 1 spec: the engine and CLI in the image, for Oracle and SQL Server sources
+
+Assembled from the closed decisions indexed in [the map](https://github.com/druarnfield/scoot/issues/1). It states the final rule only: where a later ticket amended an earlier one, the amended rule is the one written here. Words in the glossary (`GLOSSARY.md`) are used as defined there. Anything marked **not run** or **not established** was carried from the ticket that said so. Anything marked **open** is a gap found while assembling; it links the ticket that will settle it and this document does not decide it.
+
+## Problem Statement
+
+A small data team feeds a SQL Server warehouse from Oracle and other SQL Server instances through linked servers, which are unreliable and unpleasant to work with. Airflow schedules the loads, and the team can see and fix a failed run, but writing a DAG for each load is the part they struggle with. There is no tool that lets them declare "this source object into this table, loaded this way" in a reviewable file, preview what a run would do to a table, run it safely from Airflow, and see afterwards what happened.
+
+## Solution
+
+Scoot step 1: an engine and its commands, released as one image, that loads Oracle and SQL Server sources into tables on one SQL Server instance.
+
+- A git-tracked **project** of YAML files declares **sources**, **environments** and **pipelines**. Adding a load is adding a file, never editing a DAG.
+- Each **pipeline** names one source object or query, one **target**, and one **strategy**: **full**, **append** or **group replace**.
+- Scoot derives the **target definition** from the source, creates the target, and writes only to targets it created.
+- `scoot plan` shows what a run would do to each target without reading a source row. `scoot run` does it. `scoot status` reads the history. `scoot validate` checks a project offline. `scoot doctor` reports whether this container can reach what the project needs.
+- Every pipeline run is all or nothing. The target changes in one transaction together with scoot's record of the run, so a failed, killed or interrupted run leaves the target as it was.
+- Airflow runs the image through the docker socket with one thin DAG per project. A **run key** makes an Airflow retry redo only what did not succeed.
+
+## User Stories
+
+1. As a pipeline author, I want to declare a load as one small YAML file, so that adding a table never means editing a DAG.
+2. As a pipeline author, I want to name a source table and have scoot work out the target's columns and types, so that I do not hand-write DDL.
+3. As a pipeline author, I want to give a query, inline or in a file, instead of a table, so that I can rename, cast, filter or join at the source.
+4. As a pipeline author, I want to override the type or nullability of single columns, so that a target column is what downstream models need.
+5. As a pipeline author, I want to declare a clustered index on a target, so that joins and range reads on it are fast.
+6. As a pipeline author, I want the full strategy to make the target exactly the extract, so that deleted source rows disappear.
+7. As a pipeline author, I want the append strategy to add every extracted row and touch nothing else, so that I can build history tables.
+8. As a pipeline author, I want the group replace strategy to replace only the groups present in the extract, so that a restated period is reloaded without touching the others and a re-run is safe.
+9. As a pipeline author, I want a NULL in a grouping column to be a group that matches itself, so that such rows are replaced and not duplicated.
+10. As a pipeline author, I want a full load with an empty extract to fail unless I allow it, so that a broken source does not empty my table.
+11. As a pipeline author, I want to mark a pipeline protected, so that a full refresh can never discard a history I cannot rebuild.
+12. As a pipeline author, I want tags on pipelines and selectors on the command line, so that one command runs the nightly set.
+13. As a pipeline author, I want `validate` to report every problem in every file with its line, without connecting to anything, so that I can fix a project offline and in one pass.
+14. As a pipeline author, I want a published JSON Schema for each file kind, so that my editor completes and checks keys.
+15. As a pipeline author, I want an unknown key, a duplicate key or a wrong type to be an error, so that a typo is not silently ignored.
+16. As a pipeline author, I want a value that does not fit its target column to fail the pipeline run before anything is written, naming the column, the bound and an offending value, so that nothing is truncated or replaced silently.
+17. As a pipeline author, I want Oracle dates to land as the date Oracle prints, so that `0001-01-01` loads as `0001-01-01`.
+18. As a pipeline author, I want a type scoot cannot carry faithfully to be refused with the cast to write, so that I never get a column that silently means something else.
+19. As a pipeline author, I want a new source column to be added to an append or group replace target in place, so that adding a column does not force a reload.
+20. As a pipeline author, I want any other definition change to stop and ask for `--full-refresh`, so that an existing table is never reshaped by surprise.
+21. As a pipeline author, I want scoot to refuse a table it did not create, so that it never overwrites someone else's table.
+22. As a reviewer, I want `plan` in CI to show every definition change, table replacement, lost grant, schema creation and warning, so that I can approve a pull request knowing what it does to the warehouse.
+23. As a reviewer, I want `plan` to exit 1 when a selected pipeline would fail, so that CI blocks the merge.
+24. As a reviewer, I want `plan --full-refresh` to show how many rows each pipeline would discard, so that a full refresh is a deliberate act.
+25. As a CI author, I want `plan --format json` with stable field names and codes, so that a job can fail on a table replacement or a warning without parsing text.
+26. As a DAG author, I want one image that needs nothing from the network at run time except its databases, so that a run does not depend on a download.
+27. As a DAG author, I want credentials to come only from environment variables named in the project, so that Airflow Connections can supply them through templated `environment`.
+28. As a DAG author, I want exit code 0 to mean success and any other code to mean failed, so that the operator needs no special handling.
+29. As a DAG author, I want `run` to write to one stream only, with the closing line last, so that Airflow's log is intact and its XCom holds the summary.
+30. As a DAG author, I want `--run-key` to skip pipelines that already succeeded under the same key, so that a task retry does not append rows twice.
+31. As a DAG author, I want one failed pipeline not to stop the others, so that one broken source does not hold back the whole nightly load.
+32. As a DAG author, I want scoot to stop cleanly within about 5 seconds of SIGTERM, so that a task timeout or a kill from the UI leaves nothing half done.
+33. As a DAG author, I want a second run that meets a target another run holds to fail that pipeline at once, so that two schedules cannot interleave on one table.
+34. As an on-call engineer, I want JSON log lines with fixed fields and event names, so that I can search and alert on them.
+35. As an on-call engineer, I want one line per finished stage with rows and duration, and a progress line each minute in a long stage, so that I can see where a run is.
+36. As an on-call engineer, I want each failed pipeline recapped with its error just before the closing line, so that the reason is at the bottom of the log.
+37. As an on-call engineer, I want `status` to show each pipeline's latest outcome, error and last success, so that I can see the state of the warehouse without opening Airflow.
+38. As an on-call engineer, I want a run that was killed to show as interrupted, not running, so that I know nothing is still holding a target.
+39. As an on-call engineer, I want a killed run to leave no lock and at most one load table that the next run removes, so that recovery is "run it again".
+40. As an on-call engineer, I want `doctor` to check versions, extensions, variables, the CA bundle and every connection, running every check even after one fails, so that I find all the faults in one go.
+41. As an on-call engineer, I want a certificate refusal to come with advice that names scoot's own settings, so that I know which key or variable to change.
+42. As a security-minded operator, I want no password ever to appear in a log line, plan output, result document, error message or state table, so that logs can be shared.
+43. As an operator, I want dev kept from prod by which credentials a container holds, so that a developer's `--environment prod` fails before it connects.
+44. As a DBA, I want readers of a target never to see it half loaded, and never to be killed, so that reports stay correct during a load.
+45. As a DBA, I want a full load with an unchanged definition to keep the table's identity, so that grants and views survive nightly loads.
+46. As a DBA, I want scoot's state in its own `_scoot` schema keyed by project, so that two projects can share a database and I can query the history.
+47. As a DBA, I want scoot never to create a database, drop a managed target whose pipeline is gone, or drop a leftover table it does not own, so that nothing disappears without a person deciding.
+48. As a release maintainer, I want DuckDB pinned in one place and extensions pinned by hash in one committed file, so that an image is reproducible and an upgrade is a reviewed diff.
+49. As a release maintainer, I want a project to name the exact engine version it runs under and a mismatch to refuse to run, so that development and Airflow cannot drift apart.
+50. As a release maintainer, I want the engine to exit 2 naming a missing or wrong-version extension, so that a bad image is found at start-up.
+51. As a developer of a later client, I want the engine behind one interface whose requests, results and events are plain data, so that a transport can be added without changing it.
+52. As a contributor, I want all SQL Server access behind one internal package, so that a Go driver could replace the extension for control work without touching the strategies.
+
+## Implementation Decisions
+
+### 1. Scope and versions
+
+- Step 1 ships exactly: `plan`, `run`, `status`, `doctor`, `validate`, and `scoot --version`. Not `init`, `airflow generate`, `ui`, `serve`, `fmt`, `unlock`, `repair` or `clean`.
+- Sources: Oracle and SQL Server. Target: one SQL Server instance per environment.
+- Strategies: full, append, group replace.
+- Production: the target is SQL Server 2019 (CU32). SQL Server 2016 and 2017 instances exist only as sources. Oracle sources are 19c Enterprise (19.30, 19.32). Airflow is 3.1.7 with docker provider 4.5.2.
+- Built on DuckDB v2.0.1 through `duckdb-go/v2` v2.20001.0, with the `mssql` extension v0.3.0 and `oracle_scanner` 0.9.0.
+- **Not run:** no spike ran against Oracle 19c (they ran against Oracle 26ai Free), nor against SQL Server 2016 or 2017 as a source.
+
+### 2. Project files
+
+**Format.** YAML, read through the `go.yaml.in/yaml/v4` Node API. Step 1 only reads project files; no command writes one.
+
+| Rule | Detail |
+|---|---|
+| Strict | An unknown key, a duplicate key or a wrong type is an error. Every problem in a file is reported at once, each with its line |
+| Plain YAML only | Anchors, aliases, merge keys, custom tags and more than one document per file are rejected, by walking the parsed node tree |
+| Scalars follow the schema | The field's declared type decides how a value is read. Booleans are only `true` and `false`. A string field keeps `no`, `012` or `2024-01-01` as written |
+| Extension | `.yaml` only. A `.yml` file is an error that names the fix |
+| Encoding | UTF-8; LF and CRLF both accepted |
+| Published schema | A JSON Schema for each file kind, generated from the Go types that decode it, committed, with a test that fails when the two drift |
+
+**Not verified:** that the v4 Node API exposes anchors, aliases and tags on each node as v3 does.
+
+**Layout.**
+
+```
+scoot_project.yaml         the project file
+sources/<name>.yaml        one file per source; flat
+pipelines/**/<name>.yaml   one file per pipeline; subdirectories are organisational only
+queries/                   .sql files referenced by pipelines
+```
+
+- A pipeline's name and a source's name are the file's base name. There is no `name:` key. Pipeline names are unique across the project whatever the directory.
+- Pipeline, source and tag names match `[a-z][a-z0-9_]*`, at most 64 characters.
+
+**Project file.** `name`, `engine`, `default_environment`, `environments`.
+
+```yaml
+name: finance_dw
+engine: 0.3.0
+default_environment: dev
+environments:
+  dev:
+    host: {env: SCOOT_DEV_HOST}
+    port: 1433                        # optional, default 1433
+    database: analytics_dev           # the default database
+    user: {env: SCOOT_DEV_USER}
+    password: {env: SCOOT_DEV_PASSWORD}
+    trust_server_certificate: false   # optional, default false
+    host_name_in_certificate: sql01.example.internal   # optional
+    create_schemas: true              # optional, default true
+    lock_wait_seconds: 60             # optional, default 60
+    load_connections: 8               # optional, default 8
+```
+
+- `default_environment` is required and must name an entry, even when there is one.
+- The environment is chosen by `--environment` (`-e`), else `SCOOT_ENVIRONMENT`, else `default_environment`.
+- SQL logins only. No Windows authentication or Kerberos.
+- `engine` must equal the running engine's version exactly, patch included. On a mismatch every command except `validate` and `doctor` refuses to run, naming both versions; those two report it as a failed check. A build with no stamped version reports `dev` and skips the check with a warning.
+
+**Source file.** `type` is `oracle` or `sqlserver`. One connection per source, with no per-environment variants.
+
+- `oracle`: `host`, `port` (default 1521), `service_name`, `user`, `password`. No wallets, TNS aliases or SID.
+- `sqlserver`: `host`, `port`, `database`, `user`, `password`, `trust_server_certificate`, `host_name_in_certificate`.
+
+**References to environment variables.**
+
+- Any connection value may be `{env: NAME}`. A `password` must be one; a literal password is refused by `validate`. There are no secret files and no `${VAR}` interpolation.
+- A variable that is set but empty counts as unset. A referenced value is read by the field's type, as a literal is.
+- An unset referenced variable fails before connecting, naming it (engine error `missing_env_var`). **Open:** whether that covers every source in the project or only those the selected pipelines use ([What plan and run do when a source cannot be reached](https://github.com/druarnfield/scoot/issues/57)).
+- `trust_server_certificate: true` together with `host_name_in_certificate` is rejected: by `validate` when both are literals, otherwise when the values are resolved.
+- Scoot always encrypts. There is no `encrypt` key and it never sends `Encrypt=no`.
+
+**Pipeline file.**
+
+```yaml
+# pipelines/finance/fact_activity.yaml   (name: fact_activity)
+source: oracle_prod
+table: FIN.ACTIVITY
+target: stg.fact_activity
+strategy: group_replace
+group_by: [MONTH_START, REGION]
+tags: [nightly, finance]
+protected: false
+allow_empty: false
+clustered_index: [MONTH_START, REGION]
+columns:
+  ACCOUNT_ID: {type: int, nullable: false}
+  NOTES:      {type: nvarchar(max)}
+```
+
+| Key | Rule |
+|---|---|
+| `source` | Required. Must match a file in `sources/` |
+| `table`, `query`, `query_file` | Exactly one. `table` is a source object; `query` is inline SQL; `query_file` is a path relative to `queries/`, ending `.sql`, that must exist |
+| `target` | Required. `schema.table` or `database.schema.table`. A two-part name uses the environment's default database. A three-part name is used as written in every environment |
+| `strategy` | Required, no default: `full`, `append` or `group_replace` |
+| `group_by` | List of grouping columns. Required for group replace, an error otherwise |
+| `tags` | Optional list |
+| `protected` | Optional, default false. Any strategy |
+| `allow_empty` | Optional, default false. An error on anything but full |
+| `clustered_index` | Optional ordered list of extract columns |
+| `columns` | Optional map of column overrides; only the columns being changed are listed |
+| `depends_on` | Reserved. Must be absent or empty |
+
+- Each part of a target name is a regular identifier: letters, digits and underscore, starting with a letter or underscore.
+- A target whose table name starts with `scoot_load_` is refused.
+- No two pipelines may share a target, compared ignoring case after filling in the default database, for every environment the project declares.
+- Every database a project writes to is on the one instance its environment names. A pipeline with a three-part target is kept apart between dev and prod only when those are separate instances.
+
+**Validated without connecting.** Everything above: file names and locations, key names and types, exactly one read key, `source` and `query_file` resolving to files, strategy and option rules, name patterns, target shape and uniqueness, the reserved prefix, override types against the fixed list of types scoot can write, literal passwords, the engine version. `validate` also lists every referenced variable. `plan` and `run` perform the same validation before anything else.
+
+### 3. Selection and how a run executes
+
+- `--select` takes one or more selectors, each an exact pipeline name or `tag:<tag>`; several are a union. `--exclude` takes the same grammar and is subtracted after. No `--select` means every pipeline. No wildcards, intersections or graph operators.
+- `plan` and `run` take both flags with the same meaning, so a plan previews exactly the matching run. `status` takes them to filter what it shows. `validate` and `doctor` take none.
+- A selector that matches nothing, a project with no pipelines, and an `--exclude` that removes everything are errors (exit 2).
+- Every command takes `--project-dir`; the default is the working directory, `/project` in the image.
+- Pipelines are independent. Selected pipelines run one at a time in ascending name order; the order is not a contract. There is no concurrency flag and no `--fail-fast`.
+- A failed pipeline run never stops the others. The one exception: when scoot cannot write to the state schema and one reconnect attempt fails, the run stops.
+- Scoot retries nothing itself: not a statement, not a slice, not a pipeline run.
+
+### 4. Strategies
+
+Each is all or nothing per pipeline run.
+
+| Strategy | After a successful pipeline run | Empty extract |
+|---|---|---|
+| Full | The target is exactly the extract | Fails with the target untouched, unless `allow_empty: true` |
+| Append | Every extracted row is added. No de-duplication | Succeeds; nothing changes |
+| Group replace | Each group present in the extract replaces that group's rows. Absent groups are left alone | Succeeds; nothing changes |
+
+- A second successful append of the same extract loads the rows twice and scoot does not detect it. A load that must be safe to re-run uses group replace.
+- **Full refresh** (`--full-refresh`) means the same for every strategy: discard the target's rows and load the current extract. On a full pipeline the flag changes nothing. An empty extract under it fails under the same rule as full. A query that scopes itself to recent periods leaves only those periods after a full refresh; the authoring docs warn that the two do not mix.
+- A **protected pipeline** is skipped under `--full-refresh`. A first run is not affected.
+- A first run is the same under every strategy: scoot creates the target and loads the extract. **Open:** a first run with an empty extract under append or group replace ([A first run with an empty extract under append or group replace](https://github.com/druarnfield/scoot/issues/58)).
+- **Guards.** A pipeline run fails before touching a target that exists and is not a managed target; there is no way to adopt a table. A pipeline run fails and asks for `--full-refresh` when its strategy or grouping columns differ from those of its last successful pipeline run. A protected pipeline in that state stays failed until the protection is removed.
+
+### 5. Target definition
+
+**Where it comes from.**
+
+| Case | Read from |
+|---|---|
+| SQL Server `table` | `sys.columns` |
+| SQL Server `query` / `query_file` | `sp_describe_first_result_set` |
+| Oracle `table` | `ALL_TAB_COLUMNS` (type, character length, precision, scale), through `oracle_query` |
+| Oracle `query` / `query_file` | The DuckDB type of the result. No string lengths, no timestamp precision |
+
+**SQL Server sources.** The target type is the source type exactly, except:
+
+| Source | Target |
+|---|---|
+| `char(n)`, `varchar(n)`, `varchar(max)` | The same type, carrying the source column's collation |
+| `text`, `ntext`, `image`, `xml` | `varchar(max)` in the source collation, `nvarchar(max)`, `varbinary(max)`, `nvarchar(max)` |
+| `rowversion` | `binary(8)` |
+| `datetime2(7)`, bare `datetime2` | `datetime2(6)` |
+| `time(7)`, bare `time` | `time(6)` |
+| `datetimeoffset(n)` | Refused. A column override does not lift it |
+| `sql_variant`, `hierarchyid`, `geography`, `geometry` | Refused |
+
+A SQL Server `query` / `query_file` result with a `char`, `varchar` or `text` column in a collation that is not `_UTF8` is refused; the message names each column and gives the exact cast to write. The author's cast makes the column `nvarchar(n)`; a column override is the way back to `varchar(n)`.
+
+**Oracle `table` sources.**
+
+| Source | Target |
+|---|---|
+| `VARCHAR2(n)`, `NVARCHAR2(n)` | `nvarchar(n)`, n in characters |
+| `CHAR(n)`, `NCHAR(n)` | `nchar(n)`. A `CHAR(n BYTE)` holding multi-byte text gains trailing spaces up to n characters |
+| A string over 4,000 characters; `CLOB`, `NCLOB`, `LONG`, `XMLTYPE`, `JSON` | `nvarchar(max)` |
+| `NUMBER(p,0)`, p ≤ 18 | `bigint` |
+| `NUMBER(p,s)` otherwise | `decimal(p,s)` |
+| `NUMBER(*,s)`, `INTEGER` | `decimal(38,s)` |
+| `NUMBER(p,s)` with s < 0 | `bigint` when p − s ≤ 18, else `decimal(p − s, 0)` |
+| `NUMBER` with no precision | `decimal(38,10)`, with a warning in `plan` |
+| `FLOAT`, `FLOAT(p)`, any p | `float` |
+| `BINARY_FLOAT`, `BINARY_DOUBLE` | `real`, `float` |
+| `DATE` | `datetime2(0)` |
+| `TIMESTAMP(n)`, n ≤ 6 | `datetime2(n)` |
+| `TIMESTAMP(7–9)` | `datetime2(6)` |
+| `TIMESTAMP(n) WITH LOCAL TIME ZONE` | `datetimeoffset(6)`, always at `+00:00` |
+| `BLOB`, `LONG RAW`; `RAW(n)` | `varbinary(max)`; `varbinary(n)` |
+| `ROWID` | `varchar(18)` |
+| `BOOLEAN` | `bit` |
+| `TIMESTAMP WITH TIME ZONE`, `INTERVAL`, `VECTOR`, `BFILE`, object types | Refused |
+
+- Scoot sets `oracle_unconstrained_number` to `decimal(38,10)` before any Oracle read. Past 10 decimal places a value rounds half up. A value with 29 or more integer digits fails the read in DuckDB, with a message that does not name the column, and nothing is sent.
+- Oracle strings are always Unicode on the target. Declared lengths are carried exactly.
+
+**Oracle `query` / `query_file` sources.** A string of unknown length is `nvarchar(4000)` with a warning in `plan`; a timestamp is `datetime2(6)`. **Open:** the target for every other DuckDB type, and how `FLOAT` and `TIMESTAMP WITH TIME ZONE`, which both arrive as text, are recognised ([What an Oracle query result's columns land as](https://github.com/druarnfield/scoot/issues/56)).
+
+**A refused type** blocks the pipeline in `plan` and fails it in `run`, naming the column and telling the author to cast or drop it in the query. This holds for `table`, `query` and `query_file` alike. For `datetimeoffset` the authoring docs give `CAST(col AS datetime2(n))` for the local wall clock, `CAST(col AT TIME ZONE 'UTC' AS datetime2(n))` for UTC, and `DATEPART(tz, col)` for the offset in minutes.
+
+**Column overrides.**
+
+- `type` is a SQL Server type written as in T-SQL, from a fixed list of the types scoot can write. `nullable` is a boolean. Either or both.
+- `datetimeoffset`, `datetime2(7)` and `datetime2` with no precision are not on the list; `validate` says to use `datetime2(6)`. `time(7)` is allowed.
+- A column named in `columns` that the extract lacks is an error. `columns` does not rename.
+- Scoot converts the extract to the declared type in DuckDB. A narrower scale or precision rounds.
+- An overridden `char` or `varchar` column takes the target database's default collation. Where that database's default code page is multi-byte (932, 936, 949, 950 or 65001), any `char` or `varchar` override, `varchar(max)` included, is refused in `plan` and `run`, and the message says to declare `nchar` / `nvarchar`. A column carrying its source's collation is not an override and is unaffected. Production's default collation is single-byte.
+
+**Names, order, nullability.**
+
+- Target columns take the extract's names exactly, in the extract's order, bracket-quoted in DDL. An Oracle `table` lands with upper-case names.
+- Two extract columns whose names differ only by case, or a name over 128 characters, is an error.
+- Every column is nullable unless an override says `nullable: false`. `NOT NULL` is never copied from the source.
+
+**Clustered index.** Nothing is inferred from the source. A target is a heap unless the pipeline declares `clustered_index`: ascending, non-unique, rowstore. No primary keys, nonclustered indexes or columnstore. It is refused when a listed column is missing, is a `max` type, or the key exceeds 900 bytes. It is never required. An index added to a managed target by hand does not survive a rebuild.
+
+**Ownership.** Scoot never creates a database. It creates a missing schema when the environment's `create_schemas` is true; when false, a missing schema fails the pipeline run.
+
+**Definition changes.** The derived definition is compared with the live table's metadata on SQL Server, not with a record. Columns match by name ignoring case; column order never counts.
+
+| Change | Full | Append, group replace |
+|---|---|---|
+| Column added | Applied: the table is replaced | Added as nullable with `ALTER TABLE`, at the end; existing rows hold NULL |
+| Column removed | Applied | Fails before touching the target; asks for `--full-refresh` |
+| Type, length, precision or nullability changed, either direction | Applied | Fails; asks for `--full-refresh` |
+| Clustered index changed or removed | Applied | Applied in place by rebuilding the index, protected pipelines included |
+
+There is no shortcut for harmless widenings. **Open:** whether a column's collation is part of the definition ([Whether a column's collation is part of the target definition](https://github.com/druarnfield/scoot/issues/61)).
+
+### 6. Reading the extract
+
+Every extract is read through a query, never the attached catalog (ADR 0008). A `table` pipeline's extract is a SELECT scoot generates in the source's own SQL, naming every column, sent through `oracle_query` or `mssql_scan`. A `query` / `query_file` pipeline's SQL is sent as written and never rewritten or wrapped. Every extract is one stream and one statement.
+
+Read expressions in the generated SELECT; every other column is the quoted column as it is:
+
+| Source | Read as |
+|---|---|
+| Oracle `TIMESTAMP(n ≤ 6) WITH LOCAL TIME ZONE` | `SYS_EXTRACT_UTC(col)`, put at `+00:00` in DuckDB |
+| Oracle `TIMESTAMP(7–9)` | `TO_CHAR(col, 'SYYYY-MM-DD HH24:MI:SS.FF9')`, parsed in DuckDB and cut, not rounded, to microseconds |
+| Oracle `TIMESTAMP(7–9) WITH LOCAL TIME ZONE` | `TO_CHAR(SYS_EXTRACT_UTC(col), 'SYYYY-MM-DD HH24:MI:SS.FF9')`, the same |
+| Oracle `XMLTYPE` | `XMLSERIALIZE(CONTENT col AS CLOB NO INDENT)` |
+| Oracle `FLOAT`, `FLOAT(p)` | As it is; arrives as exact text, cast to `DOUBLE` |
+| SQL Server `varchar(n)`, n ≤ 4,000 | `CAST(col AS nvarchar(n))` |
+| SQL Server `char(n)`, n ≤ 4,000 | `CAST(col AS nchar(n))` |
+| SQL Server `char(n)` / `varchar(n)` over 4,000, `varchar(max)`, `text` | `CAST(col AS nvarchar(max))` |
+
+- Every SQL Server `char`, `varchar` and `text` column is cast, whatever its collation, `_UTF8` included. Only the read changes; the target keeps the source type and collation.
+- SQL Server `datetime2(7)` and `time(7)` keep their full range; the 7th digit is cut.
+- **Not run:** the cast of a `char(n)` or `varchar(n)` over 4,000 to `nvarchar(max)`. Trailing-space padding of such a `char(n)` gets an integration test.
+
+**What a query pipeline's author meets**, since no read expression is applied: an Oracle `XMLTYPE` fails with an error; an Oracle `TIMESTAMP(7–9)` outside 1677–2262 fails the read; an Oracle `TIMESTAMP WITH LOCAL TIME ZONE` selected as it is may land the twelve Julian-only leap days one day late (**untested through `oracle_query`, and accepted**). The authoring docs give the expressions above.
+
+**Throughput.** One `oracle_query` stream read 350,000–480,000 rows a second on a 2,000,000-row, five-column table on a shared machine. Whether that is fast enough for the largest Oracle tables, and whether scoot should split them itself, is **not decided**; it does not block step 1.
+
+### 7. Oracle dates (ADR 0003)
+
+- Scoot relabels every Oracle date and timestamp value before 1582-10-15 so the target shows the date Oracle prints. It applies to every column of an Oracle extract that arrives in DuckDB as a date or timestamp, under `table`, `query` and `query_file`, with no setting to turn it off. It happens before any override conversion and before the check. Scoot says nothing when it relabels.
+- Columns read as text Oracle printed (`TIMESTAMP(7–9)`, with or without a local time zone) are skipped; a value there that does not parse is an unloadable date for the check.
+- SQL Server sources are never relabelled.
+- Scoot has no notion of a sentinel. No value is special; there is no NULL-on-failure, clamp or policy key.
+- Unloadable Oracle values are found with the relabel itself (a non-NULL value with no Gregorian label) and printed as Oracle prints them, BC years included. **Caveat:** the printing is exact except at Oracle's minimum date, `-4712-01-01`.
+
+### 8. The check before writing (ADR 0002, "Scoot checks the extract before writing")
+
+After the extract is staged in DuckDB and before anything is sent to SQL Server, scoot checks it against the target definition. A violation fails the pipeline run with the target untouched.
+
+| Tested | Detail |
+|---|---|
+| Length of every bounded string and binary column | `nchar` / `nvarchar` are counted in UTF-16 code units (DuckDB's `length` counts code points). An overridden `varchar(n)` is counted in characters, which is exact because such an override exists only in a single-byte code page |
+| NULLs in every non-nullable column | |
+| Every conversion to a declared type | |
+| Every date and time column against the range of its target type | An Oracle BC date; the twelve Oracle dates with no Gregorian label (29 February of 100, 200, 300, 500, 600, 700, 900, 1000, 1100, 1300, 1400, 1500); anything before 1753-01-01 into `datetime`; anything outside 1900-01-01 to 2079-06-06 into `smalldatetime` |
+| Every character of an overridden `char` / `varchar` column against the target database's default code page | Oracle sources included |
+
+- Loss of precision is not a violation: a value rounded to fit `datetime`, `smalldatetime` or a narrower numeric scale loads silently.
+- **The code-page test.** Scoot reads the target database's default collation with `DATABASEPROPERTYEX`, asks the server once which code points U+0000–U+FFFF that code page holds (cast `NCHAR(i)` to `varchar` and back, keep those unchanged under a binary comparison), builds a character class from the answer, and tests each such column with one regular expression. A table built into scoot is the wrong source. **Not run:** U+0000 through the write path, the statement path (1,000 rows or fewer), characters above U+FFFF beyond one example, columns longer than about 40 characters.
+- **The failure reports**, for every offending column in one failure: the column, the target type and its bound or range, the number of offending rows, and up to five distinct offending values written as the source prints them. The message tells the author to handle the values in the query.
+- The check is scoot's own because the extension's bulk path truncates an over-length value silently and SQL Server replaces a character outside a code page silently. It is kept even if a later extension rejects such values.
+
+### 9. A pipeline run
+
+A pipeline run has four stages, always in this order: **extract** (read the source into DuckDB), **check**, **load** (fill the load table), **apply** (the control transaction that changes the target). Only apply touches the target.
+
+**SQL Server access (ADR 0002, "No Go SQL Server driver").** Every SQL Server statement goes through the `mssql` extension, behind one internal package. That package enforces:
+
+1. Any statement error rolls the transaction back. `COMMIT` is never sent after an error, because it would report success and commit nothing.
+2. A connection is always rolled back before it is released.
+3. The control transaction runs with `XACT_ABORT ON`.
+4. Lock results are read with `mssql_scan`. Session-owned locks are not used.
+5. Errors are parsed into one error type carrying the SQL Server number (zero when there is none, as for a timeout) and the raw text.
+6. The control connection sends a trivial statement about once a minute while it waits. A precaution: the need is unproven.
+
+**The control transaction.** Each pipeline run opens one transaction on a dedicated connection and takes the target's lock in it without waiting. It holds the lock while other connections load, then changes the target and writes the final state in that same transaction, in one commit.
+
+**Locks.** Both are transaction-owned application locks taken in the environment's default database.
+
+- The **target lock** is named for the target's `database.schema.table`, lower-cased and hashed to fit. A pipeline run that finds it held fails at once and the run carries on.
+- The **run lock** is named for the run id. Each run takes it in a transaction that does nothing else and holds it until the process exits. Before starting each pipeline run scoot runs a trivial statement on that connection; if it is gone, the run stops.
+- There is never a stale lock: SQL Server frees both when the connection goes.
+
+**The load table.**
+
+- A bare heap with the target's column definitions, in the target's own database and schema, named `scoot_load_<target table name>`, shortened with a hash when the target's name is over 117 characters. The target lock covers it.
+- At the start of a pipeline run, after the lock is taken, scoot drops whatever table holds that name.
+- The staged extract is cut by DuckDB row number into equal slices: one per 100,000 rows, up to the environment's `load_connections`. Each slice is one atomic bulk `INSERT` on its own connection. `COPY (FORMAT bcp)` is never used.
+- When a slice fails, scoot cancels the others, drops the load table on a best-effort basis and fails the pipeline run.
+- An empty extract under append or group replace creates no load table and touches nothing.
+
+**Apply.**
+
+| Case | Inside the control transaction |
+|---|---|
+| Full, target definition unchanged | `TRUNCATE` the target, then whole-table `SWITCH` from the load table. The table keeps its identity, so grants on it and views over it survive |
+| A first run; full with a definition change; a full refresh with a definition change | Drop the target and rename the load table. Grants made directly on the table are lost; schema-level grants survive |
+| A full refresh of an append or group replace pipeline, definition unchanged | The same swap as full |
+| Append | `INSERT INTO target WITH (TABLOCK) SELECT` from the load table |
+| Group replace | Delete the target rows of every group present in the load table, matched with `INTERSECT` and under `TABLOCK`, then the same insert |
+
+- Full builds the declared clustered index on the load table after it is filled and before the swap, on a worker connection outside the control transaction. Under append and group replace the load table stays a heap and the insert sorts into the target's index.
+- Under append and group replace, an added column and a changed or removed clustered index are applied inside the control transaction just before the move.
+- Append and group replace write each row twice. That is the accepted cost of one commit for target and state (ADR 0004).
+- After every control-transaction commit scoot calls `mssql_invalidate_cache()`.
+
+**Readers.** They never see a half-loaded target. Under full they see the old rows until the swap. Under append and group replace they wait for the whole move. Scoot never kills a reader: it sets `LOCK_TIMEOUT` in the control transaction to the environment's `lock_wait_seconds`, and a blocked swap or move fails the pipeline run with a lock-timeout error.
+
+**Timeouts.** Scoot sets `mssql_query_timeout` to 0 (no limit) once, globally, and has no statement-timeout setting. The lock wait and Airflow's task timeout are the bounds. A bulk round trip has a fixed 30 second limit scoot cannot change, and a bulk insert blocked by a lock is bounded by nothing, which is harmless because bulk inserts only go into a load table.
+
+**Recovery model.** Scoot behaves the same under every recovery model and never changes one. Under `FULL` recovery the moves are fully logged and scoot has no second path.
+
+**Not established:**
+
+- That `SET LOCK_TIMEOUT` sent through `mssql_exec` holds for the rest of the control transaction, and that the failure carries error 1222. The round-trip spike was asked and did not report it.
+- The cost of building a clustered index after the load. The only figure, 96 to 129 seconds for 5,000,000 rows, came from a busy server; the re-measurement was asked for and not reported.
+- The production recovery model.
+- Throughput figures (573,000 rows a second into a heap over eight connections; about 385,000 end to end for load-then-insert) are from a busy shared dev server in `SIMPLE` recovery.
+
+### 10. State schema
+
+A `_scoot` schema in the environment's default database. Every row carries the project's name, so two projects can share a database. Each environment has its own. Exactly four tables; there is no lock table. All times are UTC from SQL Server's clock. No history is pruned.
+
+**`runs`**: one row per `scoot run`.
+
+| Column | Holds |
+|---|---|
+| `run_id` | Primary key. A version 7 UUID generated before scoot connects to anything |
+| `project`, `environment`, `engine_version` | |
+| `selectors`, `excludes` | As given, as JSON arrays |
+| `full_refresh`, `run_key` | |
+| `invoked_by` | The SQL Server login and the client host name |
+| `started_at`, `finished_at` | |
+| `outcome` | `running`, `succeeded`, `failed`, `interrupted` |
+
+**`pipeline_runs`**: one row per pipeline per run.
+
+| Column | Holds |
+|---|---|
+| `run_id`, `pipeline` | Primary key |
+| `project`, `target` | The target as a three-part name |
+| `strategy`, `group_by` | As declared for this run |
+| `discarded` | Whether the target's rows were discarded (full, or a full refresh) |
+| `started_at`, `finished_at` | |
+| `outcome` | `running`, `succeeded`, `failed`, `skipped`, `interrupted` |
+| `skip_reason` | |
+| `extract_ms`, `check_ms`, `load_ms`, `apply_ms` | One per stage |
+| `rows_extracted`, `rows_inserted`, `rows_deleted`, `groups_replaced` | The change summary |
+| `definition_change` | A short text of what was applied; NULL when nothing changed |
+| `error_number`, `error_message` | The SQL Server number when there is one, and the first error's text |
+
+**Change summary.**
+
+| Column | Full | Append | Group replace |
+|---|---|---|---|
+| `rows_extracted`, `rows_inserted` | Extract size | Extract size | Extract size |
+| `rows_deleted` | Rows the target held before, from table metadata | 0 | Rows removed from replaced groups |
+| `groups_replaced` | NULL | NULL | Groups present in the extract |
+
+**`targets`**: one row per managed target. This row is what makes a target managed and what the strategy-or-grouping guard reads.
+
+| Column | Holds |
+|---|---|
+| `project`, `target` | Primary key; the three-part name, lower-cased |
+| `pipeline` | The pipeline that owns it now |
+| `strategy`, `group_by` | From its last successful pipeline run |
+| `created_run_id`, `last_success_run_id`, `created_at`, `last_success_at` | |
+
+A renamed pipeline keeps its target: the row is found by target and `pipeline` is updated. A pipeline deleted from the project leaves its row and its table. The target definition is not stored.
+
+**`schema_version`**: one integer.
+
+**When rows are written.**
+
+1. The `runs` row is inserted at the start, `running`.
+2. Each `pipeline_runs` row is inserted, `running`, when that pipeline starts, outside the control transaction.
+3. On success, the final update to `pipeline_runs` and the `targets` row are written inside the control transaction with the change to the target.
+4. On failure, the control transaction rolls back and a separate statement marks the row `failed` with the error. A pipeline that could not take its lock is `failed`, not `skipped`.
+5. The `runs` row is closed at the end. A run is `failed` when any pipeline run failed and `succeeded` otherwise, including when every pipeline was skipped.
+
+**Creating and migrating.** `run` creates `_scoot` when it is missing and applies missing migrations in order, in one transaction under an application lock, at its start. `plan`, `status` and `doctor` never write. A schema newer than the engine: every command refuses, naming both versions. A schema older: `plan` and `status` refuse and say the next `run` will migrate it. **Open:** what `plan` and `status` do when the schema is missing ([What plan and status do when the state schema is missing](https://github.com/druarnfield/scoot/issues/59)).
+
+### 11. Failure, interruption and retries
+
+**What a dead run leaves.**
+
+| Died during | Target | State schema | Other |
+|---|---|---|---|
+| Extract, check | Untouched | `runs` and `pipeline_runs` rows `running` | Nothing |
+| Load | Untouched | The same | One load table |
+| Apply, before the commit | Untouched; SQL Server rolls back | The same | The load table |
+| After the commit | Changed; the pipeline run is `succeeded` | Only the `runs` row is `running` | Nothing |
+
+- **Interrupted** is the outcome of a run or pipeline run whose process ended before recording another. A `running` row whose run lock is free belongs to a dead run; nothing is judged by elapsed time. The test is `APPLOCK_TEST` with the `Session` owner form.
+- **The sweep.** At the start of every `scoot run`, scoot marks as `interrupted` every `running` row of the same project and environment whose run lock is free. It is safe to run twice at once. `status` never writes; it tests the run lock and shows such rows as interrupted.
+- **SIGTERM and SIGINT.** Scoot cancels what is in flight and rolls back the control transaction, drops the load table on a best-effort basis, records the current pipeline run and the run as `interrupted`, starts no further pipelines and writes no rows for them, and exits within about 5 seconds. A second signal exits at once. Whatever is not recorded in time stays `running` for the sweep.
+- **A connection lost during the commit.** When `COMMIT` returns an error, scoot re-reads the pipeline run's row on a fresh connection. `succeeded`: the commit landed. Still `running`: it did not, and scoot marks it `failed`. The re-read fails too: the row stays `running` and the pipeline run is reported failed with "outcome unknown, check `status`".
+- **The run key (ADR 0005).** `scoot run --run-key <string>` is optional: free text up to 200 characters, compared exactly, never expiring. A pipeline that already succeeded in an earlier run with the same project, environment and run key is skipped; failed, interrupted and never-started pipelines run. Flags and selectors are ignored in the match. Each skip is a `pipeline_runs` row with outcome `skipped` and a reason naming the earlier run id and when it succeeded. A run in which every pipeline is skipped this way succeeds. Without a run key every selected pipeline runs every time, and "a retry re-runs only what failed" holds only when a run key is given.
+
+**Not established:** the run lock was held for about 10 minutes over loopback only. A hold of hours, a real network, a client host that vanishes, and a server restart or failover are not run; they are a soak test before first production use (Testing Decisions). The design assumes SQL Server's TCP Keep Alive is on (default 30 seconds), which keeps firewall and NAT state alive on an idle connection; the operations docs say how to verify it. A dropped connection is already handled: the run stops cleanly at its next pipeline and a run-key retry redoes what is left.
+
+### 12. `plan`
+
+- Reads metadata only: the source's column metadata, the live target table, the target database's default collation, and `_scoot.targets`. It reads no source row, so it shows no extract counts and does not run the check. The one row count shown is the target's current count, from table metadata.
+- Needs a connection to every selected pipeline's source and to the environment. Never writes. A CI job running it needs read-only credentials for both, including `_scoot`.
+- Takes `--full-refresh` and `--run-key` and previews that run.
+- `Run` uses the same decision function `Plan` does; nothing else decides an action or a block.
+
+**Text layout** (not a contract): a header (project, environment, pipelines selected, a line saying no source rows were read); a table with one line per selected pipeline in name order (mark, pipeline, strategy, target, action, definition, notes); a details section holding only marked pipelines; a one-line summary.
+
+- Marks: blank (would run, nothing to review), `!` (something to review), `x` (blocked).
+- Definition is `unchanged`, `new`, a count of changes, or `-` when it could not be derived.
+- A pipeline is marked and detailed when: its definition changes (each column `+`, `-` or `~` with old and new types; a column added in place says existing rows hold NULL); the run would replace or create the table (grants lost, rows discarded); the run would create a schema; it is a first run (the whole definition); it carries a warning (on the column's line); `--full-refresh` would discard its rows or skip it; it is blocked. Each block says what to do and, where the answer is `--full-refresh`, how many rows that would discard.
+
+**`action`** (closed set; `null` when the pipeline is skipped or blocked):
+
+| Code | Text | When |
+|---|---|---|
+| `truncate_and_switch` | `truncate and switch` | Full, definition unchanged |
+| `replace_table` | `REPLACE TABLE` | Full with a definition change |
+| `create_table` | `CREATE TABLE` | A first run, any strategy |
+| `insert` | `insert` | Append |
+| `replace_groups` | `replace groups` | Group replace |
+| `discard_and_reload` | `DISCARD AND RELOAD` | Append or group replace under `--full-refresh` |
+
+The text table shows `SKIPPED` or `BLOCKED` in the action column from the outcome.
+
+**Plan `outcome`:** `would_run`, `skipped`, `blocked`.
+
+**Warning codes:** `unknown_string_length` (a string mapped to `nvarchar(4000)`), `unconstrained_number` (an Oracle `NUMBER` with no precision mapped to `decimal(38,10)`). Each names its column.
+
+**Skip codes** (plan and run): `protected` (a protected pipeline under `--full-refresh`), `run_key` (already succeeded under this run key).
+
+**Block codes** (every case that plan can see from metadata):
+
+| Code | When |
+|---|---|
+| `target_not_managed` | The target exists and scoot has no record of creating it |
+| `strategy_changed` | The strategy differs from the last successful pipeline run |
+| `group_by_changed` | The grouping columns differ from the last successful pipeline run |
+| `definition_change_needs_full_refresh` | Under append or group replace: a column removed, or a type, length, precision or nullability changed |
+| `refused_type` | A source type on a refused list, `datetimeoffset` included |
+| `code_page_string_in_query` | A SQL Server query result with a non-`_UTF8` `char`, `varchar` or `text` column |
+| `multi_byte_code_page_override` | A `char` / `varchar` override where the target database's default code page is multi-byte |
+| `override_column_missing` | `columns` names a column the extract lacks |
+| `invalid_column_names` | Two extract columns differing only by case, or a name over 128 characters |
+| `invalid_clustered_index` | A listed column is missing, is a `max` type, or the key exceeds 900 bytes |
+| `missing_database` | The target's database does not exist |
+| `missing_schema` | The target's schema does not exist and `create_schemas` is false |
+
+**Open:** a source that cannot be reached ([What plan and run do when a source cannot be reached](https://github.com/druarnfield/scoot/issues/57)); a grouping column the extract lacks ([A grouping column the extract lacks](https://github.com/druarnfield/scoot/issues/62)).
+
+### 13. The engine interface (ADR 0007, "Engine result types are the JSON contract")
+
+- One operation per command: `Validate`, `Plan`, `Run`, `Status`, `Doctor`. Each takes a context and a request and returns a result and an error. `scoot --version` is a plain version function, not an operation.
+- The constructor takes options, connects to nothing and loads nothing. An engine is stateless between calls and safe to call concurrently. Each call opens its own in-memory DuckDB and closes it before returning. There is no close operation.
+- Options: the environment-variable lookup, the event sink, the minimum event level, and the test-only stage points.
+- The engine reads the project files and the environment variables itself. It writes nothing to stdout, stderr or a logger. It recovers its own panics and returns an error with code `internal`; the stack trace goes out as a debug-level event.
+
+**Conventions for every request, result, event and error.**
+
+- Plain data with JSON tags. The context and the event sink are the only non-data things crossing the interface.
+- A command's `--format json` document is exactly its result, marshalled. Text forms are rendered from the same value and add no fact.
+- Field names are snake case and use glossary words. A target is one three-part string. Times are UTC RFC 3339 strings; durations are integer `_ms` fields; counts are raw integers.
+- Every field is always present, `null` when it does not apply. Lists are `[]`, never `null`.
+- Every code comes from a closed set listed here. Values may be added; none is renamed.
+- The engine redacts password values from everything that leaves it.
+
+**Requests.**
+
+| Request | Fields |
+|---|---|
+| Run, Plan | `project_dir`, `environment`, `select`, `exclude`, `full_refresh`, `run_key` |
+| Status | `project_dir`, `environment`, `select`, `exclude`, `run_id` |
+| Doctor | `project_dir`, `environment` |
+| Validate | `project_dir` |
+
+An empty `environment` means the project's default; the CLI folds `--environment` and `SCOOT_ENVIRONMENT` into it. An empty `project_dir` on Doctor means outside a project. Log level and format are in no request.
+
+**Error versus result.** A Go error means only "the operation could not do its job" (exit 2). Everything else is in the result, so the exit code is a function of the result and the error.
+
+| Situation | Carried as | Exit |
+|---|---|---|
+| A pipeline run failed; a plan has blocked pipelines; a doctor check failed; `Validate` found problems | The result, nil error | 1 |
+| The cases named by the error codes below | The engine error | 2 |
+| A run stopped early because the state schema became unwritable | The run result so far and an engine error | 2 |
+| A run was cancelled | Run result with outcome `interrupted`, nil error | 130 or 143, chosen by the CLI |
+
+The engine error has `code`, `message` and `problems`; a problem is `{path, line, column, message}` and only `invalid_project` fills the list.
+
+**Engine error codes:** `invalid_project`, `no_project`, `unknown_environment`, `selector_matches_nothing`, `empty_selection`, `engine_version_mismatch`, `extension_unavailable`, `missing_env_var`, `target_unreachable`, `state_schema_newer`, `state_schema_older`, `state_unwritable`, `unknown_run`, `internal`. Usage errors never reach the engine.
+
+**Cancellation.** Cancelling the context is the only way to stop a run. `Run` then rolls back the control transaction, records the pipeline run and the run as `interrupted`, and returns within about 5 seconds. Cancelling any other operation returns the context's error. The engine knows nothing about signals.
+
+**Events.** The sink has one method. The engine calls it synchronously and in order, never from two goroutines at once for one run. Only `Run` emits events. An event is one flat value: `event`, `level`, `run_id`, `pipeline`, `stage`, `rows`, `duration_ms`, `outcome`, `error`, `message`.
+
+- `event` is one of `run_started`, `pipeline_started`, `stage_finished`, `stage_progress`, `pipeline_finished`, `run_finished`, `log`.
+- `stage` is one of `extract`, `check`, `load`, `apply`.
+- Warnings (for example a load table that could not be dropped) and debug SQL text are `log` events with a level.
+- `run_finished` carries the same counts as the result.
+
+**Plan result.**
+
+- Top level: `project`, `environment`, `full_refresh`, `run_key`, `summary`, `pipelines`.
+- `summary`: `selected`, `would_run`, `blocked`, `skipped`, `warnings`.
+- Per pipeline: `pipeline`, `source`, `target`, `strategy`, `group_by`, `outcome`, `action`, `first_run`, `grants_lost`, `creates_schema`, `target_rows`, `definition`, `definition_changes`, `warnings`, `block`, `skip`.
+- `definition` is filled on a first run and `null` otherwise; `definition_changes` is `[]` on a first run. **Open:** the fields and codes of their entries ([The shape of a definition and a definition change in the plan result](https://github.com/druarnfield/scoot/issues/63)).
+- A warning is `{code, column, message}`; `column` is `null` when it concerns the whole pipeline. `block` and `skip` are each `null` or `{code, message}`.
+
+**Run result.**
+
+- `run_id`, `project`, `environment`, `run_key`, `full_refresh`, `outcome`, `started_at`, `finished_at`, `duration_ms`, `counts`, `pipelines`.
+- Run `outcome`: `succeeded`, `failed`, `interrupted`.
+- `counts`: `succeeded`, `failed`, `skipped`, `interrupted`, `not_started`.
+- `pipelines` has one entry per selected pipeline, including those never started (outcome `null`): `pipeline`, `target`, `strategy`, `outcome`, `skip`, `error`, `rows_extracted`, `rows_inserted`, `rows_deleted`, `groups_replaced`, `extract_ms`, `check_ms`, `load_ms`, `apply_ms`.
+- Pipeline `outcome`: `succeeded`, `failed`, `skipped`, `interrupted`.
+- A pipeline `error` is `null` or `{code, message, sql_error_number}`.
+
+**Pipeline error codes:**
+
+| Code | When |
+|---|---|
+| Any block code above | The pipeline is blocked; it fails before touching the target |
+| `target_lock_held` | Another run holds the target's lock |
+| `extract_failed` | The source read failed |
+| `empty_extract` | An empty extract under full or a full refresh, without `allow_empty` |
+| `check_failed` | The check before writing found a violation |
+| `load_failed` | A slice of the load failed |
+| `lock_timeout` | The apply waited longer than `lock_wait_seconds` |
+| `apply_failed` | Any other failure inside the control transaction |
+| `outcome_unknown` | The commit returned an error and the row could not be re-read |
+
+**Status result.**
+
+- `project`, `environment`, `run`, `pipelines`.
+- `run` is `null`, or under `--run` the header: `run_id`, `outcome`, `run_key`, `select`, `exclude`, `started_at`, `finished_at`.
+- Per pipeline: `pipeline`, `target`, `outcome` (`null` for never run), `run_id`, `started_at`, `duration_ms`, the four change-summary numbers, `error`, `last_success_at`.
+
+**Doctor result.** `checks`, each `{check, subject, ok, message}`; `warnings`; `summary` `{checks, failed}`.
+
+**Validate result.** `valid`, `files`, `problems`, a problem having the same shape as in the engine error.
+
+### 14. `doctor`
+
+Read-only. Every check runs even after one fails. Outside a project it runs only the checks that need none.
+
+| `check` | `subject` | Passes when | Outside a project |
+|---|---|---|---|
+| `engine_version` | The engine | The project's `engine` equals the running version. Reports the engine and DuckDB versions | Yes (reports only) |
+| `extension_loads` | `mssql`, `oracle_scanner` | The extension loads and its version matches the lock. `doctor` loads every extension | Yes |
+| `ca_bundle` | The path | When `SSL_CERT_FILE` or `SSL_CERT_DIR` is set: the path exists, is readable by the container's user and, for the file, holds at least one certificate. The image presets `SSL_CERT_FILE`, so it always runs | Yes |
+| `temp_dir` | The path | The temp directory is writable | Yes |
+| `env_var_set` | The variable's name | Each variable the project's sources and the chosen environment refer to is set. Names only, never values | No |
+| `environment_connects` | The environment | The environment's instance connects | No |
+| `create_schema_right` | The environment | Only where `create_schemas` is true, or `_scoot` is missing: the login may create a schema | No |
+| `source_connects` | The source | Every source in the project connects and answers a trivial query | No |
+
+- A certificate refusal fails the connection check, not a check of its own. The message keeps the extension's reason (`unable to get local issuer certificate`, `hostname mismatch`, `IP address mismatch`, `self-signed certificate`) and replaces its trailing advice with advice naming `host_name_in_certificate`, `trust_server_certificate` and `SSL_CERT_FILE`. A run that fails to connect uses the same wording.
+- `doctor` also reports: whether the state schema exists; a missing database; each target database's recovery model; the temp directory's free space and the memory limit in effect; `scoot_load_*` tables no current pipeline owns, with their `DROP TABLE` statements; managed targets whose pipeline is gone; and, by name, any password variable whose value is shorter than 6 characters. Scoot never drops any of them. **Open:** which of these are checks and which are warnings, and a warning's shape ([Where doctor's reports and listings sit in its result](https://github.com/druarnfield/scoot/issues/60)).
+
+### 15. Streams, logging and exit codes
+
+**Streams.** stdout carries only a command's result: the `plan` table, the `status` table, `doctor`'s lines, `validate`'s problems, or the one JSON document under `--format json`. stderr carries log lines and errors. `run` has no result document: everything it prints is a log line on stderr. Validation problems found by `plan` or `run` use `validate`'s `path:line: message` lines, on stderr, followed by one `ERROR` line.
+
+**Flags.** `--log-format text|json` (also `SCOOT_LOG_FORMAT`), default `text`, never chosen by detecting a terminal. `--log-level debug|info|warn|error`, default `info`; SQL statements appear only at `debug`. Colour only when stderr is a terminal and `NO_COLOR` is unset. `--format json` on `plan`, `status`, `doctor` and `validate`; with exit 0 or 1 the document is complete, with exit 2 stdout is empty.
+
+**Text line** (not a contract): UTC timestamp to the second, level, pipeline name or `-`, message. Numbers carry thousands separators. The full run id is in the first and closing lines only.
+
+**JSON line** (a contract): an event with `time` added (UTC, RFC 3339 with milliseconds) and the message as `msg`. Every line has `time`, `level`, `msg`, `run_id`, `event`; lines about a pipeline add `pipeline` and, where they apply, `stage`, `rows`, `duration_ms`, `outcome`, `error`. `signal_received` is one more `event` value, written by the CLI itself.
+
+**What a pipeline run logs.** One line when each stage finishes, with rows and duration. During a stage longer than 60 seconds, one progress line every 60 seconds with rows so far. One outcome line per pipeline, with the reason when it is skipped.
+
+**What `run` prints at the end.** Each failed pipeline recapped on one line with its error, then the closing line, which is always the very last line: the run id, the outcome word (`succeeded`, `failed` or `interrupted`), the duration, and the counts (succeeded, failed, skipped, interrupted, not started), omitting zero counts other than succeeded. On a signal: a `WARN` line saying which signal was received, then the closing line with `interrupted`.
+
+**Exit codes.**
+
+| Code | Meaning | Cases |
+|---|---|---|
+| 0 | Did its job, nothing bad found | Includes a `run` where every pipeline is skipped |
+| 1 | Did its job and reports a problem | `run`: any pipeline run failed, a held target lock and "outcome unknown" included. `plan`: any blocked. `validate`: any problem. `doctor`: any check failed |
+| 2 | Could not do its job | A usage error; any engine error |
+| 130 | Ended by SIGINT | The same if a second signal forces the exit |
+| 143 | Ended by SIGTERM | The same |
+
+- `status` exits 0 whatever outcomes it shows, and 2 if it cannot read them.
+- There is no "nothing to do" code. Warnings, a table replacement and a skipped pipeline never change the code. There is no `--strict`.
+- When more than one applies, the highest wins: a signal over 2 over 1.
+- A panic is caught at the top, logged as one `ERROR` line saying "internal error", and exits 2.
+
+**`status`.** One row per selected pipeline in name order, times in UTC: pipeline, outcome, started, duration, rows in, last success. A failed or interrupted row is followed by an indented line with its error. A pipeline that has never run is listed as such. `--run <id>` shows the same for that run's pipelines under a header with the run's outcome, run key and selectors, without the last-success column. No paging.
+
+**`doctor` and `validate` text.** `doctor`: one line per check, status word first, then a closing count. `validate`: one `path:line: message` line per problem, then a count of problems and files, or a line saying the project is valid.
+
+**Contracts.** Stable: the exit codes, the `--format json` documents, the JSON log field names and `event` values, and every code set. Fields and values may be added; none is renamed or removed without a version bump. Not stable: every text form. The docs say not to parse them.
+
+**Passwords.** Before any line is written, on both streams and in both formats, every occurrence of the value of a variable referenced by a `password` key is replaced with `***`, errors relayed from the extensions included. Only values of 6 characters or more are redacted. Host, port, user, database and service name may be printed. The state schema records only the environment's name.
+
+### 16. The image and release (ADR 0007, "Extensions are installed when the image is built")
+
+- **Pins.** DuckDB is pinned by the driver line in `go.mod` and nowhere else. Extensions are pinned in one committed `extensions.lock`: name, expected version and the SHA-256 of the installed file. The lock is compiled into the engine.
+- **Build.** A build stage runs a small program embedding the same DuckDB, which runs `INSTALL … FROM community` into a directory. Every installed file is checked against the lock; a mismatch fails the build. The directory is copied into the image. After each release CI attaches the directory to the GitHub release as an archive; a rebuild of that version restores from it and still checks the hashes. Signature checking stays on. A plain download of the same files fails the signature check.
+- **Image.** `gcr.io/distroless/cc-debian12:nonroot` pinned by digest, `linux/amd64` only. It holds the scoot binary and the extension directory at a fixed path: no shell, no project, no private CA. The entrypoint is `scoot` and the working directory `/project`. The project arrives as a bind mount or baked into a derived image. The spike image was 228 MB.
+- **Publishing.** GitHub Actions builds on a version tag push and publishes to GHCR. Pull requests build without pushing. A make target produces the same image locally. A server that cannot reach GHCR takes it by `docker save` and `docker load`. No signing or SBOM.
+- **Versions.** The engine version is semver, set by the git tag and stamped in at build. The image tag is exactly that version; a tag is never pushed twice and there is no `latest`. `scoot --version` prints the engine, DuckDB and each extension version; the image carries the same as labels.
+- **Start-up.** The extension directory is the fixed image path, with auto-install and auto-load off; the engine never downloads. `mssql` is always loaded. A source extension is loaded only when a selected pipeline uses a source of that type. After loading, the version DuckDB reports is compared with the lock. A missing file, a failed load or a version mismatch is exit 2 (`extension_unavailable`), naming the extension, what was expected and what was found. File hashes are checked at build only.
+- **Working data.** DuckDB runs in memory with no database file. Spill goes to `/tmp/scoot`, or `SCOOT_TEMP_DIR`. The memory limit is DuckDB's default, 80% of what the container is given, or `SCOOT_MEMORY_LIMIT`.
+- **Certificates.** The image ships only public CAs. A site supplies its CA by mounting a bundle readable by user 65532 and setting `SSL_CERT_FILE`, which replaces the public CAs for the process (`SSL_CERT_DIR` adds to them), or through a derived image. A server reached by an alias or address needs `host_name_in_certificate`. A server presenting SQL Server's self-signed fallback certificate can only be reached with `trust_server_certificate: true`. **Not tested:** a chain with an intermediate CA, an expired or wildcard certificate, SQL Server 2016 and 2017 as the server, a real network, Oracle over TCPS. **Known risk:** the extension requires TLS 1.2; an old instance that cannot speak it would be unreachable.
+- **Moving to a new DuckDB version.** Confirm both extensions are published for it; bump the driver; regenerate the lock and review the diff; run the full suite including the type round trip; release as a minor version. An extension republished for the same DuckDB version shows as a failed hash check at build, and the same steps apply. Dependabot covers the Go toolchain image, the base image and modules, and is told to ignore the DuckDB driver. A base image or Go patch update is a patch release.
+
+### 17. Modules
+
+One Go module at the repository root. Everything except the command's `main` is internal; step 1 publishes no Go API. Spikes keep their own modules outside it.
+
+| Module | Owns | Uses DuckDB |
+|---|---|---|
+| `cli` | Flags, signals, the log line writer, text and JSON rendering, the exit code | Through the local engine |
+| `engine` | The contract: the interface, requests, results, events, the error, the code sets, the version | No |
+| `engine/local` | The implementation. Everything across pipelines: selection, ordering, carrying on past a failure, the sweep, events, redaction, panic recovery | Yes |
+| `project` | File schema, YAML loading, strict validation, environments and variable references, selectors, JSON Schema generation | No |
+| `source` | The neutral description of a source column, and the generated SELECT text for each source kind | No |
+| `definition` | Type mapping, column overrides, the target definition, definition changes, DDL rendering | No |
+| `plan` | Turns project, source columns, target metadata and state into each pipeline's action, warnings, block or skip | No |
+| `duck` | Opens the in-memory DuckDB, sets the temp directory, loads the extensions, checks their versions | Yes |
+| `mssql` | The only caller of `mssql_exec`, `mssql_scan` and the bulk write. The control transaction, the six rules, the SQL error type. Reads source and target metadata | Yes |
+| `oracle` | The only caller of `oracle_query`. Reads source metadata | Yes |
+| `state` | The `_scoot` tables, migrations, the sweep, the target and run locks. Built on `mssql`; handed a control transaction, never opens a connection | Yes |
+| `pipelinerun` | The four stages of one pipeline run. The three apply paths are one internal interface with three implementations | Yes |
+
+Rules, enforced by one unit test that walks the import graph:
+
+- `engine` imports the standard library only, so the contract compiles without DuckDB.
+- `cli` imports `engine` and `engine/local` and nothing else of scoot's. Only `cli` and tests import `engine/local`. Nothing imports `cli`.
+- `state` imports `mssql`; `mssql` and `oracle` import `duck`. The access modules import the pure ones, never the reverse.
+- Only `pipelinerun` and `engine/local` import across the access, state and pure modules.
+- DDL text is rendered by `definition` and state SQL by `state`, as plain functions returning strings. No module other than `mssql` and `oracle` names an extension function.
+
+### 18. Airflow
+
+- One thin DAG per project. The operator's templated `environment` carries `SCOOT_ENVIRONMENT` and the connection variables, filled from Airflow Connections. Name every password variable with `PASSWORD` in it, so Airflow redacts it in Rendered Templates. Guidance, not enforced.
+- Treat every non-zero exit code as failed, set no `skip_on_exit_code`, and use retries with `--run-key` set to a value that is the same across the attempts of one task and differs between schedules, such as Airflow's run id. A constant key skips every pipeline after its first success.
+- The periodic full refresh is another schedule with `--full-refresh`. Staged ordering is two tasks with different selectors.
+- Airflow stops the container with SIGTERM, then SIGKILL after 10 seconds; scoot's 5 second stop fits inside that.
+- A developer on the server uses `docker run --env-file <dev env file>`.
+- **Not verified:** behaviour under a real scheduler and supervisor, and how the Airflow UI renders a container line that is itself JSON.
+
+## Testing Decisions
+
+A good test here checks what a user or a caller can observe: the rows in a target, the rows in `_scoot`, a result document, an exit code, a log line's fields. It does not check which statements were sent or how a module is arranged inside.
+
+**Three seams, as [Testing strategy](https://github.com/druarnfield/scoot/issues/23) decided. No new seam is added.**
+
+| Seam | What it runs | Covers |
+|---|---|---|
+| **The engine interface** (the main seam) | `go test` drives the engine in-process with real DuckDB, the real extensions (installed by the same build-time install the image uses, cached) and real databases | Every strategy end to end, the write path and swap, state rows, locks, the sweep, run keys, crash safety. The type cell matrix and the Oracle early-date cases as regression tests |
+| **The image's CLI** | The built image's commands as a subprocess | `plan`, `run`, `status`, `doctor`, `validate`; the offline extension load; exit codes; one log stream; the SIGTERM path; start-up with a missing or wrong-version extension |
+| **The pure modules** | Go only, no DuckDB | Parsing and validation of every file kind; selectors; planning against a fake catalog; DDL and statement text; load-table naming and hashing; the type mapping table; the length, NULL and date checks. `plan` text and JSON and generated DDL are golden-file tests |
+
+- **Contract tests** pin the exit codes, the `--format json` documents, the JSON log field names and `event` values, and every code set. Redaction is tested against real driver error text. The JSON Schema drift test and the import-graph test are unit tests.
+- **Databases.** Containers only in CI and locally, started by one compose file used in both: SQL Server 2019 as target and source, SQL Server 2017 as a source only, and Oracle XE 21c, the closest free match to production's 19c. A test main checks they are reachable. Not testcontainers-go. SQL Server 2016 has no Linux image.
+- **Isolation.** Each integration test creates its own uniquely named project, which gives it its own state rows, and its own randomly named target schema. Tests run in parallel against shared containers and drop what they created.
+- **Data.** Small test-owned SQL fixtures, written out row by row. Generated rows (seeded, deterministic) only for volume tests and the 100,000-row slice boundary.
+- **Crash safety.** The engine has named stage points that exist only under a test build tag: after staging, after the load-table fill, inside the control transaction before the commit, and after the commit. At each a test can return an injected error, `SIGKILL` the CLI subprocess, send SIGTERM, or kill the control connection from the server. Each case checks the target, the state rows, the next run's sweep, and the leftover load table against "What a dead run leaves", with a run-key retry test on top.
+- **What runs when.** Every pull request: all three seams against the containers with small data, within 15 minutes, and an image build that is not pushed. On demand or on a schedule, never blocking a merge: volume tests. By hand: the dev-server suite. No automatic retry of a failed test.
+- **The hand-run dev-server suite** points the same integration tests at the dev SQL Server and dev Oracle 19c through environment variables, in a `scoot_test` schema. It runs before a release and after any DuckDB or extension upgrade. It also holds: the run-lock soak test, once before first production use (hold the lock for several hours from another host, idle between statements, then kill the client host and restart the server; the next run's sweep must mark the rows `interrupted` and a running process must stop cleanly at its next pipeline); connecting to the 2016 and 2017 instances over TLS 1.2; and the items marked not run above that only a real server can settle.
+- **Prior art.** No scoot code or tests exist yet. The spikes on their branches (`type-round-trip`, `generated-query-round-trip`, `oracle-early-dates`, `code-page-fit`, `mssql-control-plane`, `parallel-writes`, `join-group-replace`, `tls-ca-bundle`) hold the probe tables, the cell-by-cell comparison scripts and the relabel macros that the regression tests are built from. The plan prototype on its branch holds the layout the golden files start from.
+
+## Out of Scope
+
+- Build-order steps 2 to 6: watermark, window and fingerprints; file sources; SSAS; the UI; the Windows client.
+- `scoot serve --stdio`, `scoot ui`, and the engine interface as a wire protocol.
+- Dependencies between pipelines. `depends_on` is reserved only.
+- Any command that writes project files, a canonical file layout, and `scoot fmt`.
+- Adopting an existing table as a managed target.
+- Checks on data (row-count bounds, uniqueness), schema drift policy and light shaping beyond what a query does.
+- Windows authentication, Kerberos, Oracle wallets, TNS aliases, secret files.
+- A write guard, prompt or hostname check between environments.
+- Per-environment database aliases for three-part targets.
+- Primary keys, nonclustered indexes, columnstore.
+- Preserving a `datetimeoffset` offset; counting bytes for `varchar` in a multi-byte code page; a NULL, clamp or policy for out-of-range dates.
+- A statement timeout, a retry inside scoot, `--fail-fast`, a concurrency flag, parallel Oracle reads.
+- `unlock`, `repair` and `clean` commands; pruning history.
+- Image signing, an SBOM, platforms other than `linux/amd64`.
+- Server access control for developers; whether dev runs share the production host; open source or internal.
+
+## Further Notes
+
+**Open tickets raised while assembling.** Each is marked **open** at its place above and nothing in this document decides it.
+
+- [What an Oracle query result's columns land as](https://github.com/druarnfield/scoot/issues/56)
+- [What plan and run do when a source cannot be reached](https://github.com/druarnfield/scoot/issues/57)
+- [A first run with an empty extract under append or group replace](https://github.com/druarnfield/scoot/issues/58)
+- [What plan and status do when the state schema is missing](https://github.com/druarnfield/scoot/issues/59)
+- [Where doctor's reports and listings sit in its result](https://github.com/druarnfield/scoot/issues/60)
+- [Whether a column's collation is part of the target definition](https://github.com/druarnfield/scoot/issues/61)
+- [A grouping column the extract lacks](https://github.com/druarnfield/scoot/issues/62)
+- [The shape of a definition and a definition change in the plan result](https://github.com/druarnfield/scoot/issues/63)
+
+**Code sets.** The engine API ticket fixed the shape of the code sets and left their members to this document. The members listed in sections 12 to 14 are taken from the tickets that defined each behaviour; the code spellings are new here, except those in the plan prototype's sketch. The doctor set is complete only once its open ticket closes.
+
+**Two wording changes applied throughout.** "Target entry" and "project target" in earlier tickets are "environment" (the `runs` column included). `move_ms` is `apply_ms`, and `check_ms` exists beside it.
+
+**ADR numbers.** `docs/adr/` holds two files numbered 0002 and two numbered 0007. This document names each by its title where the number alone is ambiguous.
+
+**Where the weight of each fact comes from.** Rules decided by grilling are stated plainly. Extension behaviour is from spikes run against the dev servers (SQL Server 2019, Oracle 26ai Free) unless marked. Every timing is from a shared dev server, most over loopback.
