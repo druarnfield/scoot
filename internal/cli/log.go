@@ -37,6 +37,15 @@ type logger struct {
 	colour bool
 	min    engine.Level
 	now    func() time.Time
+	// runID is the run the last event about a run named.
+	runID *string
+}
+
+// lastRunID is the run the command is running, once an event has named it.
+func (l *logger) lastRunID() *string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.runID
 }
 
 // logOptions are the log flags a command takes.
@@ -113,6 +122,9 @@ func (l *logger) minLevel() engine.Level {
 func (l *logger) Event(ev engine.Event) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if ev.RunID != nil {
+		l.runID = ev.RunID
+	}
 	now := l.now().UTC()
 	if l.json {
 		line, err := json.Marshal(jsonLine{

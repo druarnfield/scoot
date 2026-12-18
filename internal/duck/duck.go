@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	_ "github.com/duckdb/duckdb-go/v2" // the embedded DuckDB
 
@@ -35,6 +36,12 @@ type DB struct {
 	Version string
 	// Platform is DuckDB's name for the platform ("linux_amd64").
 	Platform string
+
+	mu sync.Mutex
+	// held counts the statements in flight under Await, and closing says
+	// Close was asked for while there were some.
+	held    int
+	closing bool
 }
 
 // Open opens an in-memory DuckDB with auto-install and auto-load off, loads

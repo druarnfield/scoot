@@ -48,6 +48,23 @@ type Server struct {
 	// catalogs maps a database, lower-cased, to the name it is attached
 	// under for writes through the catalog.
 	catalogs map[string]string
+	// keepAliveEvery is how often an idle transaction on the instance sends
+	// a trivial statement.
+	keepAliveEvery time.Duration
+	// leaving are the statements and transactions a cancelled caller went
+	// on without: each channel is closed when its connection is free.
+	leaving []<-chan struct{}
+}
+
+// left records a statement its cancelled caller went on without, if there
+// is one, and passes the error through.
+func (s *Server) left(err error, left <-chan struct{}) error {
+	if left != nil {
+		s.mu.Lock()
+		s.leaving = append(s.leaving, left)
+		s.mu.Unlock()
+	}
+	return err
 }
 
 // Connect attaches the instance under a name and proves it answers. The name
@@ -58,7 +75,7 @@ func Connect(ctx context.Context, db *duck.DB, name string, cfg Config) (*Server
 	if !plainName(name) {
 		return nil, fmt.Errorf("%q is not a connection name", name)
 	}
-	s := &Server{db: db, name: name, cfg: cfg, catalogs: map[string]string{}}
+	s := &Server{db: db, name: name, cfg: cfg, catalogs: map[string]string{}, keepAliveEvery: keepAliveEvery}
 	// No statement timeout: the lock wait and the caller's own deadline are
 	// the bounds.
 	if _, err := db.ExecContext(ctx, "SET GLOBAL mssql_query_timeout = 0"); err != nil {
@@ -96,8 +113,37 @@ func (s *Server) attach(ctx context.Context, name, database string) error {
 }
 
 // Close detaches the instance. Transactions begun on it must be finished
-// first.
+// first. While a statement a cancelled caller went on without is still in
+// flight, Close returns at once and the instance is detached when the last
+// one ends.
 func (s *Server) Close() {
+	s.mu.Lock()
+	leaving := s.leaving
+	s.leaving = nil
+	s.mu.Unlock()
+	var pending []<-chan struct{}
+	for _, left := range leaving {
+		select {
+		case <-left:
+		default:
+			pending = append(pending, left)
+		}
+	}
+	if len(pending) == 0 {
+		s.detach()
+		return
+	}
+	release := s.db.Hold()
+	go func() {
+		defer release()
+		for _, left := range pending {
+			<-left
+		}
+		s.detach()
+	}()
+}
+
+func (s *Server) detach() {
 	ctx, cancel := context.WithTimeout(context.Background(), cleanupTimeout)
 	defer cancel()
 	s.mu.Lock()
@@ -118,12 +164,14 @@ func (s *Server) Database() string { return s.cfg.Database }
 
 // Exec runs a statement that returns no rows, on a pooled connection.
 func (s *Server) Exec(ctx context.Context, tsql string) (int64, error) {
-	return execOn(ctx, s.db, s.name, tsql)
+	n, err, left := execOn(ctx, s.db, s.db, s.name, tsql)
+	return n, s.left(err, left)
 }
 
 // Query runs a statement and returns all its rows, on a pooled connection.
 func (s *Server) Query(ctx context.Context, tsql string) ([][]any, error) {
-	return queryOn(ctx, s.db, s.name, tsql)
+	rows, err, left := queryOn(ctx, s.db, s.db, s.name, tsql)
+	return rows, s.left(err, left)
 }
 
 // InvalidateCache makes the attached catalogs forget what they know of the
@@ -163,46 +211,56 @@ func trace(ctx context.Context, statement string) {
 	}
 }
 
-func execOn(ctx context.Context, q querier, name, tsql string) (int64, error) {
+// execOn and queryOn run one statement on q, a connection of db or db
+// itself. The channel they return is nil unless the caller was cancelled and
+// went on without the statement (duck.Await): it is closed when the
+// statement ends and q is free again.
+func execOn(ctx context.Context, db *duck.DB, q querier, name, tsql string) (int64, error, <-chan struct{}) {
 	trace(ctx, tsql)
-	var n int64
-	rows, err := q.QueryContext(ctx, fmt.Sprintf("SELECT mssql_exec('%s', ?)", name), tsql)
-	if err != nil {
-		return 0, asError(err)
-	}
-	defer rows.Close()
-	for rows.Next() {
-		if err := rows.Scan(&n); err != nil {
-			return 0, asError(err)
+	n, err, left := duck.Await(ctx, db, func() (int64, error) {
+		var n int64
+		rows, err := q.QueryContext(ctx, fmt.Sprintf("SELECT mssql_exec('%s', ?)", name), tsql)
+		if err != nil {
+			return 0, err
 		}
-	}
-	return n, asError(rows.Err())
+		defer rows.Close()
+		for rows.Next() {
+			if err := rows.Scan(&n); err != nil {
+				return 0, err
+			}
+		}
+		return n, rows.Err()
+	})
+	return n, asError(err), left
 }
 
-func queryOn(ctx context.Context, q querier, name, tsql string) ([][]any, error) {
+func queryOn(ctx context.Context, db *duck.DB, q querier, name, tsql string) ([][]any, error, <-chan struct{}) {
 	trace(ctx, tsql)
-	rows, err := q.QueryContext(ctx, fmt.Sprintf("SELECT * FROM mssql_scan('%s', ?)", name), tsql)
-	if err != nil {
-		return nil, asError(err)
-	}
-	defer rows.Close()
-	cols, err := rows.Columns()
-	if err != nil {
-		return nil, asError(err)
-	}
-	out := [][]any{}
-	for rows.Next() {
-		vals := make([]any, len(cols))
-		ptrs := make([]any, len(cols))
-		for i := range vals {
-			ptrs[i] = &vals[i]
+	out, err, left := duck.Await(ctx, db, func() ([][]any, error) {
+		rows, err := q.QueryContext(ctx, fmt.Sprintf("SELECT * FROM mssql_scan('%s', ?)", name), tsql)
+		if err != nil {
+			return nil, err
 		}
-		if err := rows.Scan(ptrs...); err != nil {
-			return nil, asError(err)
+		defer rows.Close()
+		cols, err := rows.Columns()
+		if err != nil {
+			return nil, err
 		}
-		out = append(out, vals)
-	}
-	return out, asError(rows.Err())
+		out := [][]any{}
+		for rows.Next() {
+			vals := make([]any, len(cols))
+			ptrs := make([]any, len(cols))
+			for i := range vals {
+				ptrs[i] = &vals[i]
+			}
+			if err := rows.Scan(ptrs...); err != nil {
+				return nil, err
+			}
+			out = append(out, vals)
+		}
+		return out, rows.Err()
+	})
+	return out, asError(err), left
 }
 
 // Stage reads the rows of a statement into a new DuckDB table, as one
@@ -210,10 +268,12 @@ func queryOn(ctx context.Context, q querier, name, tsql string) ([][]any, error)
 // the context's counter (duck.CountRows).
 func (s *Server) Stage(ctx context.Context, duckTable, tsql string) (int64, error) {
 	trace(ctx, tsql)
-	var n int64
-	err := s.db.QueryRowContext(ctx,
-		fmt.Sprintf("CREATE TABLE %s AS SELECT * FROM mssql_scan('%s', ?) WHERE %s", quoteDuck(duckTable), s.name, duck.RowCounter), tsql).Scan(&n)
-	return n, asError(err)
+	n, err, left := duck.Await(ctx, s.db, func() (n int64, err error) {
+		err = s.db.QueryRowContext(ctx,
+			fmt.Sprintf("CREATE TABLE %s AS SELECT * FROM mssql_scan('%s', ?) WHERE %s", quoteDuck(duckTable), s.name, duck.RowCounter), tsql).Scan(&n)
+		return n, err
+	})
+	return n, s.left(asError(err), left)
 }
 
 // BulkInsert writes the rows of a DuckDB query into a table of the instance,
@@ -229,6 +289,15 @@ func (s *Server) BulkInsert(ctx context.Context, database, schema, table string,
 	for i, c := range columns {
 		quoted[i] = quoteDuck(c)
 	}
+	insert := fmt.Sprintf("INSERT INTO %s.%s.%s (%s) %s", catalog, quoteDuck(schema), quoteDuck(table), strings.Join(quoted, ", "), duckQuery)
+	trace(ctx, insert)
+	// A cancelled caller goes on without an insert the server is silent on;
+	// the insert then fails or rolls back on its own.
+	n, err, left := duck.Await(ctx, s.db, func() (int64, error) { return s.insert(ctx, insert) })
+	return n, s.left(err, left)
+}
+
+func (s *Server) insert(ctx context.Context, insert string) (int64, error) {
 	conn, err := s.db.Conn(ctx)
 	if err != nil {
 		return 0, asError(err)
@@ -238,8 +307,6 @@ func (s *Server) BulkInsert(ctx context.Context, database, schema, table string,
 		return 0, asError(err)
 	}
 	var n int64
-	insert := fmt.Sprintf("INSERT INTO %s.%s.%s (%s) %s", catalog, quoteDuck(schema), quoteDuck(table), strings.Join(quoted, ", "), duckQuery)
-	trace(ctx, insert)
 	if err := conn.QueryRowContext(ctx, insert).Scan(&n); err != nil {
 		rollback(conn)
 		return 0, asError(err)

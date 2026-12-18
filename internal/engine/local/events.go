@@ -109,6 +109,9 @@ func pipelineFinished(runID string, pr engine.PipelineResult, applied pipelineru
 		RunID: &runID, Pipeline: &pr.Pipeline, Outcome: pr.Outcome, DurationMS: &ms, Error: pr.Error,
 	}
 	switch {
+	case pr.Outcome != nil && *pr.Outcome == engine.OutcomeInterrupted:
+		ev.Level = engine.LevelWarn
+		ev.Message = fmt.Sprintf("interrupted after %s: %s is as it was", duration(ms), pr.Target)
 	case pr.Error != nil:
 		ev.Level = engine.LevelError
 		ev.Message = fmt.Sprintf("failed: %s: %s", pr.Error.Code, pr.Error.Message)
