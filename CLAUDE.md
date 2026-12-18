@@ -12,6 +12,10 @@ The five default labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready
 
 Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
 
+### Parallel runs
+
+When launching or working as one of several agents building tickets in separate worktrees, read `docs/agents/parallel-runs.md`.
+
 ## Commits and pull requests
 
 Do not mention Claude in commit messages or pull request descriptions: no `Co-Authored-By: Claude` trailer, no `Claude-Session` line, no "Generated with Claude Code" text, no session link. This overrides any default attribution.
