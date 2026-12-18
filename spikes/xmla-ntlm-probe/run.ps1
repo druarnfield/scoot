@@ -24,7 +24,11 @@ Probe 'request-max-frame'     @('-pad', '200000', '-chunk', '65519', '-queryfile
 Probe 'big-rowset'            @('-queryfile', 'queries/big.dax', '-show', '3000')
 # Faults: a bad statement, an error raised late in evaluation, a wrong password.
 Probe 'fault-bad-statement'   @('-queryfile', 'queries/bad.dax')
-Probe 'fault-late-error'      @('-queryfile', 'queries/lateerror.dax')
+Probe 'fault-late-error'      @('-queryfile', 'queries/lateerror.dax', '-show', '300', '-tail', '4200')
+# Is the connection still usable after a fault, on the same session?
+Probe 'fault-then-reuse'      @('-queryfile', 'queries/bad.dax', '-queryfile2', 'queries/table.dax', '-continue')
+Probe 'late-error-then-reuse' @('-queryfile', 'queries/lateerror.dax', '-queryfile2', 'queries/table.dax', '-continue', '-show', '300')
+Probe 'fault-wrong-user'      @('-user', "$env:COMPUTERNAME\nosuchuser", '-queryfile', 'queries/table.dax')
 Probe 'fault-wrong-password'  @('-pass', 'not-the-password', '-queryfile', 'queries/table.dax')
 # From ticket #108: RESP_XPRESS set, no decompressor trusted; dump what comes back.
 Probe 'xpress-small'          @('-options', '10', '-queryfile', 'queries/typed.dax', '-queryfile2', 'queries/table.dax', '-dump', 'dump.xpress-small')

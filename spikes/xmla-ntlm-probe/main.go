@@ -149,6 +149,8 @@ var (
 	padBytes  = flag.Int("pad", 0, "append a comment of this many bytes to the statement")
 	dump      = flag.String("dump", "", "write the unsealed response (before decompression) to this file")
 	show      = flag.Int("show", 6000, "bytes of the head of each response to print")
+	tailN     = flag.Int("tail", 1500, "bytes of the tail of each response to print")
+	carryOn   = flag.Bool("continue", false, "send the second statement even if the first came back as a fault")
 )
 
 var start = time.Now()
@@ -240,8 +242,8 @@ func (s *sink) write(p []byte) {
 		s.head = append(s.head, p...)
 	}
 	s.tail = append(s.tail, p...)
-	if len(s.tail) > 1500 {
-		s.tail = s.tail[len(s.tail)-1500:]
+	if len(s.tail) > *tailN {
+		s.tail = s.tail[len(s.tail)-*tailN:]
 	}
 	if s.keepAll {
 		s.all = append(s.all, p...)
@@ -625,7 +627,7 @@ func main() {
 
 	send, recv := newDir(key, "client-to-server"), newDir(key, "server-to-client")
 	sid, ok := execute(conn, r, send, recv, readStatement(*queryFile), "", "query1")
-	if ok && *query2 != "" {
+	if (ok || *carryOn) && *query2 != "" {
 		if sid == "" {
 			logf("no SessionId came back; sending the second query with BeginSession again")
 		}
