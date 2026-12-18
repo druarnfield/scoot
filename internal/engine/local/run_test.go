@@ -744,3 +744,41 @@ func TestATargetAnotherRunHoldsFailsThePipelineRunAtOnce(t *testing.T) {
 		t.Errorf("after the lock was freed: outcome %s, %v, %+v", result.Outcome, err, result.Pipelines)
 	}
 }
+
+// No two pipelines may share a target once the default database is filled
+// in. When the environment's database is a variable, validate cannot know
+// it, so plan and run refuse the project as soon as the variable is read.
+func TestTwoPipelinesThatShareATargetOnceTheDatabaseIsResolvedAreRefused(t *testing.T) {
+	files := runFiles()
+	files["scoot_project.yaml"] = strings.Replace(runProject, "database: analytics_dev", "database: {env: DEV_DATABASE}", 1)
+	files["pipelines/orders_again.yaml"] = "source: erp\ntable: dbo.orders\ntarget: Warehouse.STG.Orders\nstrategy: append\n"
+	dir := writeProject(t, files)
+	// No extension directory is set: were anything opened, the error would
+	// be extension_unavailable.
+	vars := map[string]string{"DEV_HOST": "db", "DEV_USER": "u", "DEV_PASSWORD": "p", "ERP_HOST": "erp01", "ERP_PASSWORD": "p", "DEV_DATABASE": "warehouse"}
+	e := local.New(engine.Options{LookupEnv: env(vars)})
+
+	_, err := e.Run(context.Background(), engine.RunRequest{ProjectDir: dir})
+	engErr := engineError(t, err, engine.CodeInvalidProject)
+	if len(engErr.Problems) != 1 {
+		t.Fatalf("problems: %+v", engErr.Problems)
+	}
+	p := engErr.Problems[0]
+	if p.Path != "pipelines/orders_again.yaml" || p.Line != 3 {
+		t.Errorf("the problem is at %s line %d, want the second pipeline's target", p.Path, p.Line)
+	}
+	for _, want := range []string{"warehouse.stg.orders", `"orders"`, "pipelines/orders.yaml", "DEV_DATABASE", "no two pipelines may share a target"} {
+		if !strings.Contains(p.Message, want) {
+			t.Errorf("the problem does not say %s: %s", want, p.Message)
+		}
+	}
+	// Plan refuses it too, and a selection that leaves one of the two out
+	// changes nothing: the project is not valid.
+	_, err = e.Plan(context.Background(), engine.PlanRequest{ProjectDir: dir, Select: []string{"orders"}})
+	engineError(t, err, engine.CodeInvalidProject)
+
+	// Another database, and the two targets are two tables.
+	vars["DEV_DATABASE"] = "elsewhere"
+	_, err = e.Run(context.Background(), engine.RunRequest{ProjectDir: dir})
+	engineError(t, err, engine.CodeExtensionUnavailable)
+}

@@ -559,6 +559,10 @@ func (e *Engine) prepare(c *call, projectDir, environment string, selectors, exc
 		}
 	}
 	settings, problems := env.Resolve(lookup)
+	if len(problems) == 0 {
+		// Only now is a default database given by a variable known.
+		problems = p.SharedTargets(env, settings.Database)
+	}
 	if len(problems) > 0 {
 		return nil, invalidProject(problems)
 	}
