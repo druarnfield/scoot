@@ -1,0 +1,134 @@
+{
+  "$defs": {
+    "envRef": {
+      "additionalProperties": false,
+      "properties": {
+        "env": {
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "env"
+      ],
+      "title": "A reference to an environment variable",
+      "type": "object"
+    },
+    "value_bool": {
+      "oneOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "$ref": "#/$defs/envRef"
+        }
+      ],
+      "title": "A boolean or a reference to an environment variable"
+    },
+    "value_int": {
+      "oneOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "$ref": "#/$defs/envRef"
+        }
+      ],
+      "title": "An integer or a reference to an environment variable"
+    },
+    "value_string": {
+      "oneOf": [
+        {
+          "type": "string"
+        },
+        {
+          "$ref": "#/$defs/envRef"
+        }
+      ],
+      "title": "A string or a reference to an environment variable"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "additionalProperties": false,
+      "properties": {
+        "host": {
+          "$ref": "#/$defs/value_string"
+        },
+        "password": {
+          "$ref": "#/$defs/envRef"
+        },
+        "port": {
+          "$ref": "#/$defs/value_int",
+          "default": 1521
+        },
+        "service_name": {
+          "$ref": "#/$defs/value_string"
+        },
+        "type": {
+          "enum": [
+            "oracle"
+          ],
+          "type": "string"
+        },
+        "user": {
+          "$ref": "#/$defs/value_string"
+        }
+      },
+      "required": [
+        "type",
+        "host",
+        "service_name",
+        "user",
+        "password"
+      ],
+      "title": "An Oracle source",
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "database": {
+          "$ref": "#/$defs/value_string"
+        },
+        "host": {
+          "$ref": "#/$defs/value_string"
+        },
+        "host_name_in_certificate": {
+          "$ref": "#/$defs/value_string"
+        },
+        "password": {
+          "$ref": "#/$defs/envRef"
+        },
+        "port": {
+          "$ref": "#/$defs/value_int",
+          "default": 1433
+        },
+        "trust_server_certificate": {
+          "$ref": "#/$defs/value_bool",
+          "default": false
+        },
+        "type": {
+          "enum": [
+            "sqlserver"
+          ],
+          "type": "string"
+        },
+        "user": {
+          "$ref": "#/$defs/value_string"
+        }
+      },
+      "required": [
+        "type",
+        "host",
+        "database",
+        "user",
+        "password"
+      ],
+      "title": "A SQL Server source",
+      "type": "object"
+    }
+  ],
+  "title": "A source file, sources/<name>.yaml"
+}
