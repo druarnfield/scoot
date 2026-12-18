@@ -63,6 +63,19 @@ func Entry(in Input, d Decision) engine.PipelinePlan {
 	}
 	entry.TargetRows = in.Target.Rows
 	for _, c := range d.Changes {
+		if c.Change == engine.ChangeClusteredIndexChanged {
+			// An index change names no column and fills only each side's
+			// key; a side with no index is null.
+			change := engine.DefinitionChange{Change: c.Change}
+			if c.FromIndex != nil {
+				change.From = &engine.DefinitionSide{ClusteredIndex: c.FromIndex}
+			}
+			if c.ToIndex != nil {
+				change.To = &engine.DefinitionSide{ClusteredIndex: c.ToIndex}
+			}
+			entry.DefinitionChanges = append(entry.DefinitionChanges, change)
+			continue
+		}
 		column := c.Column
 		entry.DefinitionChanges = append(entry.DefinitionChanges, engine.DefinitionChange{
 			Change: c.Change, Column: &column, From: side(c.From), To: side(c.To),

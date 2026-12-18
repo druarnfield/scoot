@@ -15,8 +15,13 @@ type Change struct {
 	// table's for a removed column.
 	Column string
 	// From is the live table's column, nil for an added column; To is the
-	// derived one, nil for a removed column.
+	// derived one, nil for a removed column. Both are nil for a change to
+	// the clustered index, and Column is empty.
 	From, To *Column
+	// FromIndex and ToIndex are the key columns of the live table's
+	// clustered index and of the declared one, for a change to the index;
+	// nil on a side that is a heap.
+	FromIndex, ToIndex []string
 }
 
 // Compare lists how a derived definition differs from the live table's

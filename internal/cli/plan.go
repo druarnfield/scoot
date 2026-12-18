@@ -279,6 +279,9 @@ func planChanges(p engine.PipelinePlan) [][]string {
 	var rows [][]string
 	for _, c := range p.DefinitionChanges {
 		if c.Column == nil {
+			if c.Change == engine.ChangeClusteredIndexChanged {
+				rows = append(rows, planIndexChange(c, inPlace))
+			}
 			continue
 		}
 		switch c.Change {
@@ -295,6 +298,31 @@ func planChanges(p engine.PipelinePlan) [][]string {
 		}
 	}
 	return rows
+}
+
+// planIndexChange is the row of a change to the clustered index: the key
+// added, removed, or the one key replaced by the other.
+func planIndexChange(c engine.DefinitionChange, inPlace bool) []string {
+	key := func(side *engine.DefinitionSide) string {
+		if side == nil {
+			return ""
+		}
+		return strings.Join(side.ClusteredIndex, ", ")
+	}
+	var row []string
+	how := "rebuilt in place"
+	switch {
+	case c.From == nil:
+		row, how = []string{"    +", "clustered index", key(c.To)}, "built in place"
+	case c.To == nil:
+		row, how = []string{"    -", "clustered index", key(c.From)}, "dropped in place"
+	default:
+		row = []string{"    ~", "clustered index", key(c.From) + " -> " + key(c.To)}
+	}
+	if inPlace {
+		row = append(row, how)
+	}
+	return row
 }
 
 // writeTable writes rows in columns padded to their widest cell, with no

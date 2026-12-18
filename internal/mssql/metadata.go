@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/druarnfield/scoot/internal/definition"
 	"github.com/druarnfield/scoot/internal/source"
 )
 
@@ -155,4 +156,37 @@ func TableRows(ctx context.Context, r Runner, database, schema, table string) (i
 		return 0, err
 	}
 	return Int(rows[0][0]), nil
+}
+
+// ClusteredIndex reads a table's clustered index from sys.indexes: nil for
+// a heap. No row of the table is read.
+func ClusteredIndex(ctx context.Context, r Runner, database, schema, table string) (*definition.Index, error) {
+	// Index 1 is the clustered index, rowstore (type 1) or columnstore
+	// (type 5), whose columns are no key.
+	rows, err := r.Query(ctx, fmt.Sprintf(`SELECT i.name, CAST(i.type AS int) AS type, i.is_unique, i.is_primary_key, i.is_unique_constraint,
+	c.name AS column_name, ic.is_descending_key
+FROM %[1]s.sys.indexes i
+LEFT JOIN %[1]s.sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id AND ic.key_ordinal > 0
+LEFT JOIN %[1]s.sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
+WHERE i.object_id = OBJECT_ID(%[2]s) AND i.index_id = 1
+ORDER BY ic.key_ordinal`, Quote(database), Literal(Quote(database)+"."+Quote(schema)+"."+Quote(table))))
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) == 0 {
+		return nil, nil
+	}
+	first := rows[0]
+	index := &definition.Index{Name: String(first[0]), Constraint: Bool(first[3]) || Bool(first[4])}
+	index.Plain = Int(first[1]) == 1 && !Bool(first[2]) && !index.Constraint
+	for _, row := range rows {
+		if Null(row[5]) {
+			continue
+		}
+		index.Columns = append(index.Columns, String(row[5]))
+		if Bool(row[6]) {
+			index.Plain = false
+		}
+	}
+	return index, nil
 }

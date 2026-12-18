@@ -377,3 +377,32 @@ func TestHelpListsPlan(t *testing.T) {
 		t.Errorf("the usage does not list plan:\n%s", r.stdout)
 	}
 }
+
+// Pipelines that declare a clustered index: the key of a first run, and a
+// change to the index as its own line of the changes.
+func TestPlanTextOfClusteredIndexes(t *testing.T) {
+	r := planCommand(planEngine{result: planned(t, "clustered_indexes")}, nil)
+	if r.code != 1 || r.stderr != "" {
+		t.Errorf("exit %d, stderr %q; want exit 1 for a blocked pipeline and no stderr", r.code, r.stderr)
+	}
+	goldenText(t, "plan_clustered_indexes.txt", r.stdout)
+	for _, text := range []string{
+		"    clustered index on MONTH_START, Region\n",
+		"! rekeyed   replaces the table dw.mart.rekeyed: its definition changed; its 4,500 rows are discarded and grants made directly on it are lost\n" +
+			"    ~ clustered index  MONTH_START -> Region, MONTH_START\n",
+		"! appended   1 change in the definition of dw.mart.appended\n" +
+			"    + clustered index  MONTH_START  built in place\n",
+		"    - clustered index  Region  dropped in place\n",
+		"    + note             nvarchar(max)          added in place: existing rows hold NULL\n" +
+			"    ~ clustered index  MONTH_START -> Region  rebuilt in place\n",
+		"x refused   invalid_clustered_index: ",
+	} {
+		if !strings.Contains(r.stdout, text) {
+			t.Errorf("the text does not say %q:\n%s", text, r.stdout)
+		}
+	}
+	// A pipeline whose index is unchanged has nothing to review.
+	if strings.Contains(r.stdout, "! kept") || strings.Contains(r.stdout, "\nkept") {
+		t.Errorf("an unchanged index is in the details:\n%s", r.stdout)
+	}
+}

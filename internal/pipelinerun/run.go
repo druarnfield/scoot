@@ -231,6 +231,14 @@ func (r *run) stages(ctx context.Context) *failure {
 	if decision.Action == engine.ActionTruncateAndSwitch {
 		loadDef, extractNames = definition.InOrderOf(definition.Definition{Columns: facts.Input.Target.Columns}, def)
 	}
+	// A load table that becomes the target, or is switched into it, is
+	// given the declared clustered index once it is filled. One whose rows
+	// are inserted into the target stays a heap: the insert sorts them into
+	// the target's index.
+	var loadKey []string
+	if decision.Action != engine.ActionInsert && decision.Action != engine.ActionReplaceGroups {
+		loadKey = spelledAs(decision.ClusteredIndex, loadDef)
+	}
 
 	// Load: fill the load table, a bare heap, over several connections.
 	started = time.Now()
@@ -238,6 +246,9 @@ func (r *run) stages(ctx context.Context) *failure {
 		var loaded atomic.Int64
 		stop = r.progress(engine.StageLoad, started, &loaded)
 		f := r.load(duck.CountRows(ctx, &loaded), load, loadDef, extractNames, stage, rows, decision.CreatesSchema)
+		if f == nil {
+			f = r.buildIndex(ctx, load, loadKey)
+		}
 		stop()
 		if f != nil {
 			return f
@@ -260,7 +271,7 @@ func (r *run) stages(ctx context.Context) *failure {
 		change.groups = new(int64)
 	}
 	if moves {
-		if err := r.apply(ctx, control, decision, load, def, groupBy, &change); err != nil {
+		if err := r.apply(ctx, control, decision, facts.Input.Target.ClusteredIndex, load, def, groupBy, &change); err != nil {
 			control.Rollback()
 			r.dropLoadTable(ctx, load)
 			return r.applyFailure(err, "could not change %s", target)
@@ -343,7 +354,7 @@ func seconds(d time.Duration) string {
 
 // apply changes the target inside the control transaction, as the decision
 // says. Any error leaves the transaction dead: nothing of it commits.
-func (r *run) apply(ctx context.Context, control *mssql.Tx, decision plan.Decision, load definition.Table, def definition.Definition, groupBy []string, change *changed) error {
+func (r *run) apply(ctx context.Context, control *mssql.Tx, decision plan.Decision, live *definition.Index, load definition.Table, def definition.Definition, groupBy []string, change *changed) error {
 	target := r.Target
 	if groupBy != nil {
 		// The groups present in the extract, counted where they are matched:
@@ -382,7 +393,7 @@ func (r *run) apply(ctx context.Context, control *mssql.Tx, decision plan.Decisi
 	}
 	// A column the extract gained is added to the table first, at the end:
 	// the rows it holds are given NULL.
-	var added []string
+	var applied []string
 	for _, c := range decision.Changes {
 		if c.Change != engine.ChangeColumnAdded {
 			continue
@@ -390,9 +401,28 @@ func (r *run) apply(ctx context.Context, control *mssql.Tx, decision plan.Decisi
 		if _, err := control.Exec(ctx, definition.AddColumn(target, *c.To)); err != nil {
 			return err
 		}
-		added = append(added, fmt.Sprintf("added column %s %s", c.Column, c.To.Type))
+		applied = append(applied, fmt.Sprintf("added column %s %s", c.Column, c.To.Type))
 	}
-	r.applied.DefinitionChange = strings.Join(added, "; ")
+	// A changed or removed clustered index is rebuilt on the target itself,
+	// just before the move and in its commit: the index that is there goes,
+	// and the declared one, which may name a column just added, is built.
+	for _, c := range decision.Changes {
+		if c.Change != engine.ChangeClusteredIndexChanged {
+			continue
+		}
+		if live != nil {
+			if _, err := control.Exec(ctx, definition.DropClusteredIndex(target, *live)); err != nil {
+				return err
+			}
+		}
+		if decision.ClusteredIndex != nil {
+			if _, err := control.Exec(ctx, definition.CreateClusteredIndex(target, decision.ClusteredIndex)); err != nil {
+				return err
+			}
+		}
+		applied = append(applied, definition.Summary([]definition.Change{c}))
+	}
+	r.applied.DefinitionChange = strings.Join(applied, "; ")
 	// Group replace: the target's rows of every group present in the load
 	// table go first, in the commit that brings their replacements.
 	if decision.Action == engine.ActionReplaceGroups {
@@ -490,6 +520,39 @@ func (r *run) load(ctx context.Context, load definition.Table, def definition.De
 		return failWith(engine.FailLoadFailed, first, "a slice of the load into %s failed", load)
 	}
 	return nil
+}
+
+// buildIndex builds the clustered index on the filled load table, on a
+// connection of the pool and outside the control transaction, so the swap
+// that follows has no index to build. With no key the load table stays a
+// heap.
+func (r *run) buildIndex(ctx context.Context, load definition.Table, key []string) *failure {
+	if key == nil {
+		return nil
+	}
+	if _, err := r.Environment.Exec(ctx, definition.CreateClusteredIndex(load, key)); err != nil {
+		r.dropLoadTable(ctx, load)
+		return failWith(engine.FailLoadFailed, err, "could not build the clustered index on the load table %s", load)
+	}
+	return nil
+}
+
+// spelledAs is a key with each column as a definition spells it: a table
+// laid out as its target is takes the target's spelling of each name.
+func spelledAs(key []string, def definition.Definition) []string {
+	if key == nil {
+		return nil
+	}
+	out := make([]string, len(key))
+	for i, name := range key {
+		out[i] = name
+		for _, c := range def.Columns {
+			if strings.EqualFold(c.Name, name) {
+				out[i] = c.Name
+			}
+		}
+	}
+	return out
 }
 
 // dropLoadTable drops the load table on a best-effort basis: a failure is a
