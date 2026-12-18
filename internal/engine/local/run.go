@@ -494,12 +494,10 @@ func (w *stateWriter) write(ctx context.Context, do func(*mssql.Server) error, f
 	if ctx.Err() != nil {
 		return unwritable(first, format, args...)
 	}
-	fresh, err := mssql.Connect(ctx, w.db, fmt.Sprintf("environment_r%d", len(w.replaced)+1), w.config)
+	fresh, err := w.reconnect(ctx)
 	if err != nil {
 		return unwritable(first, format+", and reconnecting to the environment failed (%v)", append(args, err)...)
 	}
-	w.replaced = append(w.replaced, w.instance)
-	w.instance = fresh
 	if err := do(fresh); err != nil {
 		return unwritable(err, format+", on a fresh connection either", args...)
 	}
@@ -510,13 +508,23 @@ func (w *stateWriter) write(ctx context.Context, do func(*mssql.Server) error, f
 // the environment: the one it was written on may be the one that failed.
 // The fresh connection is the one in use from then on.
 func (w *stateWriter) recorded(ctx context.Context, runID, pipeline string, wait time.Duration) (string, error) {
-	fresh, err := mssql.Connect(ctx, w.db, fmt.Sprintf("environment_r%d", len(w.replaced)+1), w.config)
+	fresh, err := w.reconnect(ctx)
 	if err != nil {
 		return "", fmt.Errorf("reconnecting to the environment failed: %w", err)
 	}
+	return state.RecordedOutcome(ctx, fresh, runID, pipeline, wait)
+}
+
+// reconnect opens a fresh connection to the environment and makes it the
+// one in use. The one before it stays open: see replaced.
+func (w *stateWriter) reconnect(ctx context.Context) (*mssql.Server, error) {
+	fresh, err := mssql.Connect(ctx, w.db, fmt.Sprintf("environment_r%d", len(w.replaced)+1), w.config)
+	if err != nil {
+		return nil, err
+	}
 	w.replaced = append(w.replaced, w.instance)
 	w.instance = fresh
-	return state.RecordedOutcome(ctx, fresh, runID, pipeline, wait)
+	return fresh, nil
 }
 
 func (w *stateWriter) close() {

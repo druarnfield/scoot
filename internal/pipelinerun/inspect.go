@@ -40,10 +40,8 @@ func ConnectSource(ctx context.Context, db *duck.DB, name string, src *project.S
 	if len(problems) > 0 {
 		return SourceConnection{Unreachable: problems[0].Message}
 	}
-	server, err := mssql.Connect(ctx, db, name, mssql.Config{
-		Host: cfg.Host, Port: cfg.Port, Database: cfg.Database, User: cfg.User, Password: cfg.Password,
-		TrustServerCertificate: cfg.TrustServerCertificate, HostNameInCertificate: cfg.HostNameInCertificate,
-	})
+	// The resolved source is the connection's configuration field for field.
+	server, err := mssql.Connect(ctx, db, name, mssql.Config(cfg))
 	if err != nil {
 		return SourceConnection{Unreachable: err.Error()}
 	}

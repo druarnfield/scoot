@@ -38,13 +38,13 @@ type Request struct {
 	LookupEnv project.Lookup
 	// Target is the target, its database filled in.
 	Target definition.Table
+	// FullRefresh says the run is a full refresh: the target's rows are
+	// discarded and the current extract loaded, whatever the strategy.
+	FullRefresh bool
 	// CreateSchemas, LoadConnections and LockWait are the environment's
 	// settings. LockWait is how long the control transaction waits for a
 	// lock a reader holds before the pipeline run fails.
-	CreateSchemas bool
-	// FullRefresh says the run is a full refresh: the target's rows are
-	// discarded and the current extract loaded, whatever the strategy.
-	FullRefresh     bool
+	CreateSchemas   bool
 	LoadConnections int
 	LockWait        time.Duration
 	// Name is a name no other pipeline run of this run has: lower-case
