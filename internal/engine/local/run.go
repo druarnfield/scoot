@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/druarnfield/scoot/internal/definition"
+	"github.com/druarnfield/scoot/internal/duck"
 	"github.com/druarnfield/scoot/internal/engine"
 	"github.com/druarnfield/scoot/internal/mssql"
 	"github.com/druarnfield/scoot/internal/pipelinerun"
@@ -26,82 +27,21 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 		return engine.RunResult{}, err
 	}
 
-	// The same validation as validate, before anything else.
-	loaded, err := project.Load(req.ProjectDir)
-	if err != nil {
-		return engine.RunResult{}, err
-	}
-	if len(loaded.Problems) > 0 {
-		return engine.RunResult{}, invalidProject(loaded.Problems)
-	}
-	p := loaded.Project
-	if err := e.engineMatches(p); err != nil {
-		return engine.RunResult{}, err
-	}
-	envName, env, err := p.Environment(req.Environment)
-	if err != nil {
-		return engine.RunResult{}, err
-	}
-	pipelines, err := p.Select(req.Select, req.Exclude)
-	if err != nil {
-		return engine.RunResult{}, err
-	}
-
-	// The variables of the chosen environment and of the sources the
-	// selected pipelines use, and no others, checked before anything
-	// connects.
-	lookup := e.lookup()
-	needed := env.EnvVars()
-	for _, pipeline := range pipelines {
-		if src := p.Source(pipeline.File.Source); src != nil {
-			needed = append(needed, src.EnvVars()...)
-		}
-	}
-	if missing := project.MissingEnvVars(lookup, needed); len(missing) > 0 {
-		noun := "the environment variable"
-		if len(missing) > 1 {
-			noun = "the environment variables"
-		}
-		return engine.RunResult{}, &engine.Error{
-			Code:     engine.CodeMissingEnvVar,
-			Message:  fmt.Sprintf("%s %s must be set and not empty", noun, strings.Join(missing, ", ")),
-			Problems: []engine.Problem{},
-		}
-	}
-	settings, problems := env.Resolve(lookup)
-	if len(problems) > 0 {
-		return engine.RunResult{}, invalidProject(problems)
-	}
-
 	// The run id exists before scoot connects to anything.
 	runID, err := newRunID(time.Now())
 	if err != nil {
 		return engine.RunResult{}, err
 	}
-
-	var sourceExtensions []string
-	for _, pipeline := range pipelines {
-		if src := p.Source(pipeline.File.Source); src != nil && src.Type == project.SourceOracle && !slices.Contains(sourceExtensions, "oracle_scanner") {
-			sourceExtensions = append(sourceExtensions, "oracle_scanner")
-		}
+	job, err := e.prepare(req.ProjectDir, req.Environment, req.Select, req.Exclude)
+	if err != nil {
+		return engine.RunResult{}, err
 	}
-	db, err := startUp(ctx, e.opts, sourceExtensions...)
+	p, envName, settings, pipelines, lookup := job.project, job.envName, job.settings, job.pipelines, job.lookup
+	db, instance, err := e.connect(ctx, job)
 	if err != nil {
 		return engine.RunResult{}, err
 	}
 	defer db.Close()
-
-	instance, err := mssql.Connect(ctx, db, "environment", mssql.Config{
-		Host: settings.Host, Port: settings.Port, Database: settings.Database, User: settings.User, Password: settings.Password,
-		TrustServerCertificate: settings.TrustServerCertificate, HostNameInCertificate: settings.HostNameInCertificate,
-	})
-	if err != nil {
-		return engine.RunResult{}, &engine.Error{
-			Code:     engine.CodeEnvironmentUnreachable,
-			Message:  fmt.Sprintf("the environment %s could not be connected to: %v", envName, err),
-			Problems: []engine.Problem{},
-		}
-	}
 	defer instance.Close()
 
 	if err := migrate(ctx, instance); err != nil {
@@ -231,6 +171,97 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 		return result, stopped
 	}
 	return result, nil
+}
+
+// job is what an operation on a project's pipelines works from: the valid
+// project, the chosen environment with its connection values resolved, and
+// the selected pipelines in name order.
+type job struct {
+	project   *project.Project
+	envName   string
+	settings  project.ResolvedEnvironment
+	pipelines []*project.Pipeline
+	lookup    project.Lookup
+}
+
+// prepare does everything plan and run do before connecting: the same
+// validation as validate, the engine version, the environment, the
+// selection, and the variables of the chosen environment and of the sources
+// the selected pipelines use, and no others.
+func (e *Engine) prepare(projectDir, environment string, selectors, excludes []string) (*job, error) {
+	loaded, err := project.Load(projectDir)
+	if err != nil {
+		return nil, err
+	}
+	if len(loaded.Problems) > 0 {
+		return nil, invalidProject(loaded.Problems)
+	}
+	p := loaded.Project
+	if err := e.engineMatches(p); err != nil {
+		return nil, err
+	}
+	envName, env, err := p.Environment(environment)
+	if err != nil {
+		return nil, err
+	}
+	pipelines, err := p.Select(selectors, excludes)
+	if err != nil {
+		return nil, err
+	}
+
+	lookup := e.lookup()
+	needed := env.EnvVars()
+	for _, pipeline := range pipelines {
+		if src := p.Source(pipeline.File.Source); src != nil {
+			needed = append(needed, src.EnvVars()...)
+		}
+	}
+	if missing := project.MissingEnvVars(lookup, needed); len(missing) > 0 {
+		noun := "the environment variable"
+		if len(missing) > 1 {
+			noun = "the environment variables"
+		}
+		return nil, &engine.Error{
+			Code:     engine.CodeMissingEnvVar,
+			Message:  fmt.Sprintf("%s %s must be set and not empty", noun, strings.Join(missing, ", ")),
+			Problems: []engine.Problem{},
+		}
+	}
+	settings, problems := env.Resolve(lookup)
+	if len(problems) > 0 {
+		return nil, invalidProject(problems)
+	}
+	return &job{project: p, envName: envName, settings: settings, pipelines: pipelines, lookup: lookup}, nil
+}
+
+// connect opens the call's DuckDB, with the source extensions the selected
+// pipelines need, and connects to the environment's instance. The caller
+// closes both.
+func (e *Engine) connect(ctx context.Context, j *job) (*duck.DB, *mssql.Server, error) {
+	var sourceExtensions []string
+	for _, pipeline := range j.pipelines {
+		if src := j.project.Source(pipeline.File.Source); src != nil && src.Type == project.SourceOracle && !slices.Contains(sourceExtensions, "oracle_scanner") {
+			sourceExtensions = append(sourceExtensions, "oracle_scanner")
+		}
+	}
+	db, err := startUp(ctx, e.opts, sourceExtensions...)
+	if err != nil {
+		return nil, nil, err
+	}
+	s := j.settings
+	instance, err := mssql.Connect(ctx, db, "environment", mssql.Config{
+		Host: s.Host, Port: s.Port, Database: s.Database, User: s.User, Password: s.Password,
+		TrustServerCertificate: s.TrustServerCertificate, HostNameInCertificate: s.HostNameInCertificate,
+	})
+	if err != nil {
+		db.Close()
+		return nil, nil, &engine.Error{
+			Code:     engine.CodeEnvironmentUnreachable,
+			Message:  fmt.Sprintf("the environment %s could not be connected to: %v", j.envName, err),
+			Problems: []engine.Problem{},
+		}
+	}
+	return db, instance, nil
 }
 
 // migrate creates or migrates the state schema, in one transaction.

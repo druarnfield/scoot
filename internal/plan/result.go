@@ -1,0 +1,101 @@
+package plan
+
+import (
+	"strings"
+
+	"github.com/druarnfield/scoot/internal/definition"
+	"github.com/druarnfield/scoot/internal/engine"
+)
+
+// Header is what a plan says of the run it previews.
+type Header struct {
+	Project, Environment string
+	FullRefresh          bool
+	// RunKey is empty when none was given.
+	RunKey string
+	// StateSchemaExists is false when the environment has no state schema.
+	StateSchemaExists bool
+}
+
+// Result is the plan of the pipelines the inputs describe, in the order
+// given: each one decided by Decide.
+func Result(h Header, inputs []Input) engine.PlanResult {
+	result := engine.PlanResult{
+		Project: h.Project, Environment: h.Environment, FullRefresh: h.FullRefresh,
+		StateSchemaExists: h.StateSchemaExists, Pipelines: []engine.PipelinePlan{},
+	}
+	if h.RunKey != "" {
+		result.RunKey = &h.RunKey
+	}
+	for _, in := range inputs {
+		entry := Entry(in, Decide(in))
+		result.Pipelines = append(result.Pipelines, entry)
+		result.Summary.Selected++
+		switch entry.Outcome {
+		case engine.PlanWouldRun:
+			result.Summary.WouldRun++
+		case engine.PlanBlocked:
+			result.Summary.Blocked++
+		case engine.PlanSkipped:
+			result.Summary.Skipped++
+		}
+		result.Summary.Warnings += len(entry.Warnings)
+	}
+	return result
+}
+
+// Entry is a pipeline's part of a plan: its decision as the result says it.
+func Entry(in Input, d Decision) engine.PipelinePlan {
+	entry := engine.PipelinePlan{
+		Pipeline: in.Pipeline, Source: in.Source.Name, Target: in.Target.Name, Strategy: in.Strategy,
+		GroupBy:           spelled(in.GroupBy, d.Definition),
+		Outcome:           engine.PlanWouldRun,
+		FirstRun:          d.FirstRun,
+		CreatesSchema:     d.CreatesSchema,
+		DefinitionChanges: []engine.DefinitionChange{},
+		Warnings:          []engine.Warning{},
+	}
+	if entry.GroupBy == nil {
+		entry.GroupBy = []string{}
+	}
+	if len(in.ClusteredIndex) > 0 {
+		entry.ClusteredIndex = spelled(in.ClusteredIndex, d.Definition)
+	}
+	if d.Block != nil {
+		entry.Outcome = engine.PlanBlocked
+		entry.Block = &engine.Block{Code: d.Block.Code, Message: d.Block.Message}
+		return entry
+	}
+	action := d.Action
+	entry.Action = &action
+	if d.FirstRun && d.Definition != nil {
+		entry.Definition = []engine.DefinitionColumn{}
+		for _, c := range d.Definition.Columns {
+			entry.Definition = append(entry.Definition, engine.DefinitionColumn{Column: c.Name, Type: c.Type, Nullable: c.Nullable})
+		}
+	}
+	return entry
+}
+
+// spelled is the columns a pipeline declares, each in the extract's
+// spelling where the extract has it: a declared column matches an extract
+// column ignoring case.
+func spelled(declared []string, def *definition.Definition) []string {
+	if declared == nil {
+		return nil
+	}
+	out := make([]string, len(declared))
+	for i, written := range declared {
+		out[i] = written
+		if def == nil {
+			continue
+		}
+		for _, c := range def.Columns {
+			if strings.EqualFold(c.Name, written) {
+				out[i] = c.Name
+				break
+			}
+		}
+	}
+	return out
+}

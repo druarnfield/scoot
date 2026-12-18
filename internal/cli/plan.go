@@ -1,0 +1,249 @@
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"strings"
+
+	"github.com/druarnfield/scoot/internal/engine"
+)
+
+// planCommand is `scoot plan`: what a run would do to each target, worked
+// out from metadata. Its result goes to stdout, as text or as one JSON
+// document; when the engine could not plan, stdout stays empty.
+func (a App) planCommand(ctx context.Context, args []string) (int, error) {
+	projectDir, environment, format := ".", "", formatText
+	err := flags{"--project-dir": &projectDir, "--environment": &environment, "-e": &environment, "--format": &format}.parse("plan", args)
+	if err != nil {
+		return 0, err
+	}
+	if format != formatText && format != formatJSON {
+		return 0, usageError(fmt.Sprintf("--format is %s or %s, found %q", formatText, formatJSON, format))
+	}
+	opts := a.engineOptions()
+	if environment == "" {
+		environment, _ = opts.LookupEnv(EnvEnvironment)
+	}
+
+	result, err := a.Engine(opts).Plan(ctx, engine.PlanRequest{
+		ProjectDir: projectDir, Environment: environment, Select: []string{}, Exclude: []string{},
+	})
+	if err != nil {
+		return 0, err
+	}
+
+	var out string
+	if format == formatJSON {
+		doc, err := json.Marshal(result)
+		if err != nil {
+			return 0, err
+		}
+		out = string(doc) + "\n"
+	} else {
+		out = planText(result)
+	}
+	if _, err := io.WriteString(a.Stdout, out); err != nil {
+		return 0, err
+	}
+	if result.Summary.Blocked > 0 {
+		return ExitProblem, nil
+	}
+	return ExitOK, nil
+}
+
+// actionText is how the plan table writes each action: the ones that
+// replace or create a table in capitals.
+var actionText = map[engine.Action]string{
+	engine.ActionTruncateAndSwitch: "truncate and switch",
+	engine.ActionReplaceTable:      "REPLACE TABLE",
+	engine.ActionCreateTable:       "CREATE TABLE",
+	engine.ActionInsert:            "insert",
+	engine.ActionReplaceGroups:     "replace groups",
+	engine.ActionDiscardAndReload:  "DISCARD AND RELOAD",
+}
+
+// planText is the text form of a Plan result: a header, one line per
+// pipeline, the details of the marked pipelines, and a one-line summary. It
+// adds no fact to the result.
+func planText(result engine.PlanResult) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "scoot plan   project %s   environment %s   %s selected", result.Project, result.Environment,
+		count(result.Summary.Selected, "pipeline"))
+	if result.FullRefresh {
+		b.WriteString("   --full-refresh")
+	}
+	if result.RunKey != nil {
+		fmt.Fprintf(&b, "   run key %q", *result.RunKey)
+	}
+	b.WriteString("\nMetadata only: no source rows were read.\n")
+	if !result.StateSchemaExists {
+		b.WriteString("The state schema _scoot does not exist: the first run creates it, and until then no target is a managed target.\n")
+	}
+	b.WriteString("\n")
+
+	rows := [][]string{{" ", "PIPELINE", "STRATEGY", "TARGET", "ACTION", "DEFINITION", "NOTES"}}
+	for _, p := range result.Pipelines {
+		rows = append(rows, []string{planMark(p), p.Pipeline, spaced(p.Strategy), p.Target, planAction(p), planDefinition(p), planNotes(p)})
+	}
+	writeTable(&b, rows)
+
+	var marked []engine.PipelinePlan
+	for _, p := range result.Pipelines {
+		if planMark(p) != " " {
+			marked = append(marked, p)
+		}
+	}
+	if len(marked) > 0 {
+		b.WriteString("\nDetails (only pipelines marked ! or x)\n")
+		for _, p := range marked {
+			b.WriteString("\n")
+			planDetails(&b, p)
+		}
+	}
+
+	s := result.Summary
+	fmt.Fprintf(&b, "\nPlan: %d would run, %d blocked, %d skipped, %s.\n", s.WouldRun, s.Blocked, s.Skipped, count(s.Warnings, "warning"))
+	return b.String()
+}
+
+// planMark is a pipeline's mark: x when it is blocked, ! when there is
+// something to review, blank when it would run with nothing to review.
+func planMark(p engine.PipelinePlan) string {
+	switch {
+	case p.Outcome == engine.PlanBlocked:
+		return "x"
+	case p.Outcome == engine.PlanSkipped, p.FirstRun, p.CreatesSchema, p.GrantsLost,
+		len(p.DefinitionChanges) > 0, len(p.Warnings) > 0,
+		p.Action != nil && (*p.Action == engine.ActionReplaceTable || *p.Action == engine.ActionDiscardAndReload):
+		return "!"
+	}
+	return " "
+}
+
+func planAction(p engine.PipelinePlan) string {
+	switch {
+	case p.Outcome == engine.PlanBlocked:
+		return "BLOCKED"
+	case p.Outcome == engine.PlanSkipped:
+		return "SKIPPED"
+	case p.Action == nil:
+		return "-"
+	}
+	if text, known := actionText[*p.Action]; known {
+		return text
+	}
+	return spaced(string(*p.Action))
+}
+
+// planDefinition is the definition column: new, a count of changes,
+// unchanged, or - when the definition could not be derived or compared.
+func planDefinition(p engine.PipelinePlan) string {
+	switch {
+	case len(p.DefinitionChanges) > 0:
+		return count(len(p.DefinitionChanges), "change")
+	case p.FirstRun:
+		return "new"
+	case p.Outcome == engine.PlanBlocked:
+		return "-"
+	}
+	return "unchanged"
+}
+
+func planNotes(p engine.PipelinePlan) string {
+	var notes []string
+	if p.Block != nil {
+		notes = append(notes, spaced(string(p.Block.Code)))
+	}
+	if p.Skip != nil {
+		notes = append(notes, spaced(string(p.Skip.Code)))
+	}
+	if p.CreatesSchema {
+		notes = append(notes, "creates schema")
+	}
+	if p.GrantsLost {
+		notes = append(notes, "grants lost")
+	}
+	if len(p.Warnings) > 0 {
+		notes = append(notes, count(len(p.Warnings), "warning"))
+	}
+	return strings.Join(notes, "; ")
+}
+
+// planDetails writes what there is to review of one marked pipeline.
+func planDetails(b *strings.Builder, p engine.PipelinePlan) {
+	head := planMark(p) + " " + p.Pipeline
+	switch {
+	case p.Block != nil:
+		fmt.Fprintf(b, "%s   %s: %s\n", head, p.Block.Code, oneLine(p.Block.Message))
+	case p.Skip != nil:
+		fmt.Fprintf(b, "%s   skipped (%s): %s\n", head, p.Skip.Code, oneLine(p.Skip.Message))
+	case p.FirstRun && p.CreatesSchema:
+		fmt.Fprintf(b, "%s   first run: creates the schema and the table %s\n", head, p.Target)
+	case p.FirstRun:
+		fmt.Fprintf(b, "%s   first run: creates the table %s\n", head, p.Target)
+	default:
+		fmt.Fprintf(b, "%s\n", head)
+	}
+	if len(p.GroupBy) > 0 {
+		fmt.Fprintf(b, "    grouped by %s\n", strings.Join(p.GroupBy, ", "))
+	}
+	if p.FirstRun && len(p.ClusteredIndex) > 0 {
+		fmt.Fprintf(b, "    clustered index on %s\n", strings.Join(p.ClusteredIndex, ", "))
+	}
+	var rows [][]string
+	for _, c := range p.Definition {
+		typ := c.Type
+		if !c.Nullable {
+			typ += " NOT NULL"
+		}
+		row := []string{"    +", c.Column, typ}
+		for _, w := range p.Warnings {
+			if w.Column != nil && *w.Column == c.Column {
+				row = append(row, "warning: "+oneLine(w.Message))
+			}
+		}
+		rows = append(rows, row)
+	}
+	writeTable(b, rows)
+	for _, w := range p.Warnings {
+		if w.Column == nil {
+			fmt.Fprintf(b, "    warning: %s\n", oneLine(w.Message))
+		}
+	}
+}
+
+// writeTable writes rows in columns padded to their widest cell, with no
+// trailing spaces.
+func writeTable(b *strings.Builder, rows [][]string) {
+	var widths []int
+	for _, row := range rows {
+		for i, cell := range row {
+			if i == len(widths) {
+				widths = append(widths, 0)
+			}
+			if n := len([]rune(cell)); n > widths[i] {
+				widths[i] = n
+			}
+		}
+	}
+	for _, row := range rows {
+		var line strings.Builder
+		for i, cell := range row {
+			if i > 0 {
+				// The mark stands one space from the name; the rest two.
+				sep := "  "
+				if i == 1 {
+					sep = " "
+				}
+				line.WriteString(sep)
+			}
+			line.WriteString(cell + strings.Repeat(" ", widths[i]-len([]rune(cell))))
+		}
+		b.WriteString(strings.TrimRight(line.String(), " ") + "\n")
+	}
+}
+
+// spaced writes a code in words: group_replace is "group replace".
+func spaced(code string) string { return strings.ReplaceAll(code, "_", " ") }
