@@ -186,13 +186,15 @@ WHERE run_id = %s AND pipeline = %s`,
 }
 
 // Fail marks a pipeline run failed with its error: the SQL Server number
-// when there is one, and the first error's text. It is a statement of its
+// when there is one, and the first error's text, recorded after its code
+// ("load_failed: …") so status can give both back. It is a statement of its
 // own, sent after the control transaction rolled back.
-func Fail(ctx context.Context, r mssql.Runner, runID, pipeline string, stages Stages, sqlErrorNumber *int, message string) error {
+func Fail(ctx context.Context, r mssql.Runner, runID, pipeline string, stages Stages, failure engine.PipelineError) error {
 	number := "NULL"
-	if sqlErrorNumber != nil {
-		number = fmt.Sprint(*sqlErrorNumber)
+	if failure.SQLErrorNumber != nil {
+		number = fmt.Sprint(*failure.SQLErrorNumber)
 	}
+	message := errorText(failure.Code, failure.Message)
 	_, err := r.Exec(ctx, fmt.Sprintf(`UPDATE _scoot.pipeline_runs SET outcome = %s, finished_at = SYSUTCDATETIME(), %s,
 	error_number = %s, error_message = %s
 WHERE run_id = %s AND pipeline = %s`,

@@ -1,0 +1,302 @@
+package local_test
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/druarnfield/scoot/internal/engine"
+	"github.com/druarnfield/scoot/internal/engine/local"
+	"github.com/druarnfield/scoot/internal/mssql"
+	"github.com/druarnfield/scoot/internal/state"
+	"github.com/druarnfield/scoot/internal/testdb"
+)
+
+// statusOf reads the status of the project in dir with the fixture's
+// variables.
+func statusOf(t *testing.T, f *testdb.Fixture, req engine.StatusRequest) (engine.StatusResult, error) {
+	t.Helper()
+	var eng engine.Engine = local.New(engine.Options{LookupEnv: env(f.Env())})
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	return eng.Status(ctx, req)
+}
+
+// shown is a status's entry for a pipeline.
+func shown(t *testing.T, result engine.StatusResult, pipeline string) engine.PipelineStatus {
+	t.Helper()
+	for _, p := range result.Pipelines {
+		if p.Pipeline == pipeline {
+			return p
+		}
+	}
+	t.Fatalf("the status has no pipeline %s: %+v", pipeline, result.Pipelines)
+	return engine.PipelineStatus{}
+}
+
+// names is the pipelines a status shows, in its order.
+func names(result engine.StatusResult) []string {
+	out := []string{}
+	for _, p := range result.Pipelines {
+		out = append(out, p.Pipeline)
+	}
+	return out
+}
+
+func parsed(t *testing.T, at *string) time.Time {
+	t.Helper()
+	if at == nil {
+		t.Fatal("no time")
+	}
+	v, err := time.Parse(time.RFC3339, *at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, offset := v.Zone(); offset != 0 {
+		t.Errorf("%s is not UTC", *at)
+	}
+	return v
+}
+
+func TestStatusShowsEachPipelinesLatestOutcomeErrorAndLastSuccess(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	source(f, "src")
+	dir := projectOf(t, f, map[string]string{
+		"c_never":  fullPipeline(f, "src", "never"),
+		"a_broken": fullPipeline(f, "src", "broken"),
+		"b_fine":   fullPipeline(f, "src", "fine"),
+	})
+
+	// The first run: both succeed. The second: a_broken's source has gone.
+	first, _, err := runWith(t, env(f.Env()), engine.RunRequest{ProjectDir: dir, Select: []string{"a_broken", "b_fine"}}, nil)
+	if err != nil || outcomes(first) != "a_broken:succeeded b_fine:succeeded" {
+		t.Fatalf("first run: %s, %v", outcomes(first), err)
+	}
+	f.Exec("DROP TABLE " + f.Table("src"))
+	second, _, err := runWith(t, env(f.Env()), engine.RunRequest{ProjectDir: dir, Select: []string{"a_broken"}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	failed := failedPipeline(t, second, err, engine.BlockSourceMetadataFailed)
+
+	result, err := statusOf(t, f, engine.StatusRequest{ProjectDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.StateSchemaExists || result.Run != nil || result.Project != f.Project || result.Environment != "test" {
+		t.Errorf("header: %+v", result)
+	}
+	if got := names(result); len(got) != 3 || got[0] != "a_broken" || got[1] != "b_fine" || got[2] != "c_never" {
+		t.Fatalf("pipelines %v, want every pipeline in name order", got)
+	}
+
+	broken := shown(t, result, "a_broken")
+	if broken.Outcome == nil || *broken.Outcome != engine.OutcomeFailed || broken.RunID == nil || *broken.RunID != second.RunID {
+		t.Errorf("a_broken: %+v", broken)
+	}
+	if broken.Error == nil || broken.Error.Code != engine.BlockSourceMetadataFailed || broken.Error.Message != failed.Error.Message {
+		t.Errorf("a_broken's error: %+v, want %+v", broken.Error, failed.Error)
+	}
+	if broken.Target != f.Table("broken") && broken.Target != testdb.Database()+"."+f.Table("broken") {
+		t.Errorf("a_broken's target: %s", broken.Target)
+	}
+	// Its last success is the first run's.
+	if last := parsed(t, broken.LastSuccessAt); last.Before(parsed(t, &first.StartedAt)) || last.After(parsed(t, &first.FinishedAt)) {
+		t.Errorf("a_broken last succeeded at %s, want within the first run (%s to %s)", last, first.StartedAt, first.FinishedAt)
+	}
+	parsed(t, broken.StartedAt)
+
+	fine := shown(t, result, "b_fine")
+	if fine.Outcome == nil || *fine.Outcome != engine.OutcomeSucceeded || fine.Error != nil || fine.RunID == nil || *fine.RunID != first.RunID {
+		t.Errorf("b_fine: %+v", fine)
+	}
+	if fine.RowsExtracted == nil || *fine.RowsExtracted != 1 || fine.RowsInserted == nil || *fine.RowsInserted != 1 || fine.DurationMS == nil {
+		t.Errorf("b_fine's change summary and duration: %+v", fine)
+	}
+	if parsed(t, fine.LastSuccessAt).Before(parsed(t, fine.StartedAt)) {
+		t.Errorf("b_fine last succeeded at %s, before it started at %s", *fine.LastSuccessAt, *fine.StartedAt)
+	}
+
+	never := shown(t, result, "c_never")
+	if never.Outcome != nil || never.RunID != nil || never.StartedAt != nil || never.LastSuccessAt != nil || never.Error != nil || never.Target == "" {
+		t.Errorf("c_never has never run: %+v", never)
+	}
+
+	// --select and --exclude filter what is shown.
+	result, err = statusOf(t, f, engine.StatusRequest{ProjectDir: dir, Select: []string{"a_broken", "c_never"}, Exclude: []string{"c_never"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := names(result); len(got) != 1 || got[0] != "a_broken" {
+		t.Errorf("selected a_broken and c_never, excluded c_never: shows %v", got)
+	}
+}
+
+// pipelineRun writes a pipeline run's row of a recorded run, started an hour
+// ago, with no stage finished.
+func pipelineRun(f *testdb.Fixture, runID, pipeline, outcome string) {
+	f.Exec(fmt.Sprintf(`INSERT INTO _scoot.pipeline_runs (run_id, pipeline, project, target, strategy, started_at, outcome)
+VALUES (N'%s', N'%s', N'%s', N'db.s.%s', N'full', DATEADD(hour, -1, SYSUTCDATETIME()), N'%s')`, runID, pipeline, f.Project, pipeline, outcome))
+}
+
+func TestStatusShowsARunningRowWhoseRunLockIsFreeAsInterruptedAndWritesNothing(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	dir := projectOf(t, f, map[string]string{
+		"gone":  fullPipeline(f, "src", "gone"),
+		"alive": fullPipeline(f, "src", "alive"),
+	})
+	ctx := context.Background()
+	// A run whose process died, and one whose process still holds its lock.
+	dead := recordedRun(t, f, f.Project, "test", "running")
+	pipelineRun(f, dead, "gone", "running")
+	alive := recordedRun(t, f, f.Project, "test", "running")
+	pipelineRun(f, alive, "alive", "running")
+	holder, err := f.Server().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer holder.Rollback()
+	if granted, err := holder.Lock(ctx, state.RunLock(alive), 0); err != nil || !granted {
+		t.Fatalf("take the live run's lock: %t, %v", granted, err)
+	}
+
+	result, err := statusOf(t, f, engine.StatusRequest{ProjectDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := shown(t, result, "gone"); p.Outcome == nil || *p.Outcome != engine.OutcomeInterrupted || p.DurationMS != nil || p.Error != nil {
+		t.Errorf("gone: %+v, want interrupted", p)
+	}
+	if p := shown(t, result, "alive"); p.Outcome == nil || *p.Outcome != engine.OutcomeRunning {
+		t.Errorf("alive: %+v, want running", p)
+	}
+	// Under --run the dead run's header says interrupted too.
+	byRun, err := statusOf(t, f, engine.StatusRequest{ProjectDir: dir, RunID: dead})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if byRun.Run == nil || byRun.Run.Outcome != engine.OutcomeInterrupted || len(byRun.Pipelines) != 1 || *byRun.Pipelines[0].Outcome != engine.OutcomeInterrupted {
+		t.Errorf("status --run of the dead run: %+v", byRun)
+	}
+
+	// status never writes: both runs are still recorded as running.
+	for _, id := range []string{dead, alive} {
+		if got := rowsOf(t, f, id); got != "running: running" {
+			t.Errorf("run %s is now recorded as %s", id, got)
+		}
+	}
+}
+
+func TestStatusOfOneRunShowsItsPipelinesUnderItsHeader(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	source(f, "src")
+	dir := projectOf(t, f, map[string]string{
+		"a": fullPipeline(f, "src", "a"),
+		"b": fullPipeline(f, "src", "b"),
+		"c": fullPipeline(f, "src", "c"),
+	})
+	run, _, err := runWith(t, env(f.Env()), engine.RunRequest{ProjectDir: dir, Select: []string{"a", "b"}, Exclude: []string{"c"}, RunKey: "2024-03-05"}, nil)
+	if err != nil || outcomes(run) != "a:succeeded b:succeeded" {
+		t.Fatalf("the run: %s, %v", outcomes(run), err)
+	}
+	// A later run of a alone makes it a's latest, not the one asked for.
+	if later, _, err := runWith(t, env(f.Env()), engine.RunRequest{ProjectDir: dir, Select: []string{"a"}}, nil); err != nil || outcomes(later) != "a:succeeded" {
+		t.Fatalf("the later run: %s, %v", outcomes(later), err)
+	}
+
+	result, err := statusOf(t, f, engine.StatusRequest{ProjectDir: dir, RunID: run.RunID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := result.Run
+	if h == nil || h.RunID != run.RunID || h.Outcome != engine.OutcomeSucceeded || h.RunKey == nil || *h.RunKey != "2024-03-05" ||
+		len(h.Select) != 2 || h.Select[0] != "a" || h.Select[1] != "b" || len(h.Exclude) != 1 || h.Exclude[0] != "c" {
+		t.Fatalf("header: %+v", h)
+	}
+	if h.StartedAt != run.StartedAt || h.FinishedAt == nil || *h.FinishedAt != run.FinishedAt {
+		t.Errorf("header times %s to %v, want the run's %s to %s", h.StartedAt, h.FinishedAt, run.StartedAt, run.FinishedAt)
+	}
+	if got := names(result); len(got) != 2 || got[0] != "a" || got[1] != "b" {
+		t.Fatalf("pipelines %v, want the run's a and b", got)
+	}
+	for _, p := range result.Pipelines {
+		if p.RunID == nil || *p.RunID != run.RunID || p.Outcome == nil || *p.Outcome != engine.OutcomeSucceeded || p.LastSuccessAt != nil || p.RowsInserted == nil {
+			t.Errorf("%s: %+v", p.Pipeline, p)
+		}
+	}
+	// --select filters the run's pipelines.
+	if result, err := statusOf(t, f, engine.StatusRequest{ProjectDir: dir, RunID: run.RunID, Select: []string{"b"}}); err != nil || len(names(result)) != 1 || names(result)[0] != "b" {
+		t.Errorf("status --run --select b: %v, %v", names(result), err)
+	}
+
+	// An id no run of this project and environment has is unknown_run.
+	_, err = statusOf(t, f, engine.StatusRequest{ProjectDir: dir, RunID: someRunID(t)})
+	engineError(t, err, engine.CodeUnknownRun)
+	// So is the run's id asked of another environment on the same database.
+	projectFile := f.ProjectFile()
+	settings := projectFile[strings.Index(projectFile, "  test:\n")+len("  test:\n"):]
+	other := writeProject(t, map[string]string{
+		"scoot_project.yaml": projectFile + "  other:\n" + settings,
+		"sources/src.yaml":   f.SourceFile(),
+		"pipelines/a.yaml":   fullPipeline(f, "src", "a"),
+	})
+	_, err = statusOf(t, f, engine.StatusRequest{ProjectDir: other, Environment: "other", RunID: run.RunID})
+	engineError(t, err, engine.CodeUnknownRun)
+}
+
+func TestStatusListsEveryPipelineAsNeverRunWithNoStateSchema(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	srv, dir := ownDatabase(t, f, map[string]string{
+		"one": "source: src\ntable: " + f.Table("src") + "\ntarget: dbo.one\nstrategy: full\n",
+		"two": "source: src\ntable: " + f.Table("src") + "\ntarget: dbo.two\nstrategy: full\n",
+	})
+
+	result, err := statusOf(t, f, engine.StatusRequest{ProjectDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.StateSchemaExists || result.Run != nil || len(result.Pipelines) != 2 {
+		t.Fatalf("%+v", result)
+	}
+	for _, p := range result.Pipelines {
+		if p.Outcome != nil || p.RunID != nil || p.Target != srv.Database()+".dbo."+p.Pipeline {
+			t.Errorf("%s: %+v, want never run", p.Pipeline, p)
+		}
+	}
+
+	_, err = statusOf(t, f, engine.StatusRequest{ProjectDir: dir, RunID: someRunID(t)})
+	if engErr := engineError(t, err, engine.CodeUnknownRun); !strings.Contains(engErr.Message, "no state schema") {
+		t.Errorf("the message does not say there is no state schema: %s", engErr.Message)
+	}
+	if !mssql.Null(value(t, srv, "SELECT SCHEMA_ID(N'_scoot')")) {
+		t.Error("status created the state schema")
+	}
+}
+
+func TestStatusRefusesANewerOrOlderStateSchemaAsPlanDoes(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	pipelines := map[string]string{"one": "source: src\ntable: " + f.Table("src") + "\ntarget: dbo.one\nstrategy: full\n"}
+	newer, newerDir := ownDatabase(t, f, pipelines)
+	migrated(t, newer, 999)
+	older, olderDir := ownDatabase(t, f, pipelines)
+	migrated(t, older, 0)
+
+	_, err := statusOf(t, f, engine.StatusRequest{ProjectDir: newerDir})
+	if engErr := engineError(t, err, engine.CodeStateSchemaNewer); !strings.Contains(engErr.Message, "999") {
+		t.Errorf("the message does not name the schema's version: %s", engErr.Message)
+	}
+	_, err = statusOf(t, f, engine.StatusRequest{ProjectDir: olderDir})
+	if engErr := engineError(t, err, engine.CodeStateSchemaOlder); !strings.Contains(engErr.Message, "next run") {
+		t.Errorf("the message does not say the next run migrates it: %s", engErr.Message)
+	}
+	if got := mssql.Int(value(t, older, "SELECT version FROM _scoot.schema_version")); got != 0 {
+		t.Errorf("status migrated the state schema to version %d", got)
+	}
+}

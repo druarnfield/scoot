@@ -352,7 +352,8 @@ func failedPipeline(t *testing.T, result engine.RunResult, err error, code engin
 }
 
 // recorded is the pipeline run's row: its outcome, error number and error
-// message.
+// message. The message is recorded after the error's code ("load_failed:
+// …"); recorded checks there is one and returns the message without it.
 func recorded(t *testing.T, f *testdb.Fixture, runID, pipeline string) (string, any, string) {
 	t.Helper()
 	rows := f.Query("SELECT outcome, error_number, error_message, finished_at FROM _scoot.pipeline_runs WHERE run_id = N'" + runID + "' AND pipeline = N'" + pipeline + "'")
@@ -362,7 +363,13 @@ func recorded(t *testing.T, f *testdb.Fixture, runID, pipeline string) (string, 
 	if mssql.Null(rows[0][3]) {
 		t.Errorf("the failed pipeline run has no finished_at")
 	}
-	return mssql.String(rows[0][0]), rows[0][1], mssql.String(rows[0][2])
+	message := mssql.String(rows[0][2])
+	if code := regexp.MustCompile(`^[a-z][a-z_]*: `).FindString(message); code != "" {
+		message = message[len(code):]
+	} else if !mssql.Null(rows[0][2]) {
+		t.Errorf("error_message %q does not start with the error's code", message)
+	}
+	return mssql.String(rows[0][0]), rows[0][1], message
 }
 
 func TestAFailedSliceFailsThePipelineRunAndLeavesNothingBehind(t *testing.T) {

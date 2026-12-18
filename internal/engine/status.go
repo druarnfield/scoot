@@ -1,0 +1,74 @@
+package engine
+
+// StatusRequest is what Status takes.
+type StatusRequest struct {
+	ProjectDir string `json:"project_dir"`
+	// Environment names the environment; empty means the project's default.
+	Environment string `json:"environment"`
+	// Select and Exclude filter which pipelines are shown, with the
+	// selectors plan and run take.
+	Select  []string `json:"select"`
+	Exclude []string `json:"exclude"`
+	// RunID, when not empty, shows that run's pipelines instead of each
+	// pipeline's latest run.
+	RunID string `json:"run_id"`
+}
+
+// StatusResult is what the state schema says about the project's pipelines.
+// It is the `status --format json` document. Nothing was written to read it.
+type StatusResult struct {
+	Project     string `json:"project"`
+	Environment string `json:"environment"`
+	// StateSchemaExists is false when the environment has no state schema
+	// yet: every pipeline has then never run.
+	StateSchemaExists bool `json:"state_schema_exists"`
+	// Run is the run asked for with RunID; nil otherwise.
+	Run *StatusRun `json:"run"`
+	// Pipelines has one entry per pipeline shown, in name order: each
+	// selected pipeline's latest pipeline run, or under RunID that run's.
+	Pipelines []PipelineStatus `json:"pipelines"`
+}
+
+// StatusRun is the header of the run asked for. Times are UTC, RFC 3339.
+type StatusRun struct {
+	RunID string `json:"run_id"`
+	// Outcome is running while the run is alive; a run whose process has
+	// gone without recording another outcome is interrupted.
+	Outcome Outcome `json:"outcome"`
+	RunKey  *string `json:"run_key"`
+	// Select and Exclude are the run's selectors, as given.
+	Select     []string `json:"select"`
+	Exclude    []string `json:"exclude"`
+	StartedAt  string   `json:"started_at"`
+	FinishedAt *string  `json:"finished_at"`
+}
+
+// PipelineStatus is one pipeline's latest pipeline run, or its run in the
+// run asked for. Times are UTC, RFC 3339.
+type PipelineStatus struct {
+	Pipeline string `json:"pipeline"`
+	// Target is the target as one three-part name: as the pipeline run
+	// recorded it, or for a pipeline that never ran as the project declares
+	// it now.
+	Target string `json:"target"`
+	// Outcome is nil for a pipeline that has never run, and running for a
+	// pipeline run that is still going.
+	Outcome    *Outcome `json:"outcome"`
+	RunID      *string  `json:"run_id"`
+	StartedAt  *string  `json:"started_at"`
+	DurationMS *int64   `json:"duration_ms"`
+	// The change summary.
+	RowsExtracted  *int64 `json:"rows_extracted"`
+	RowsInserted   *int64 `json:"rows_inserted"`
+	RowsDeleted    *int64 `json:"rows_deleted"`
+	GroupsReplaced *int64 `json:"groups_replaced"`
+	// Error is the failure of a failed pipeline run; nil otherwise.
+	Error *PipelineError `json:"error"`
+	// LastSuccessAt is when the pipeline last succeeded in the environment;
+	// nil when it never has, and always nil under RunID.
+	LastSuccessAt *string `json:"last_success_at"`
+}
+
+// OutcomeRunning is the outcome status shows for a run or pipeline run that
+// is still going. Only status shows it: an operation never returns it.
+const OutcomeRunning Outcome = "running"

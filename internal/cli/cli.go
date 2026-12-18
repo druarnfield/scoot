@@ -38,6 +38,12 @@ const usage = `Usage:
              [--full-refresh] [LOG FLAGS]
                      show what a run would do to each target, reading
                      metadata only: no source row is read, nothing is written
+  scoot status [--project-dir DIR] [--environment NAME] [--format text|json]
+               [--select SELECTOR...] [--exclude SELECTOR...] [--run RUN_ID]
+               [LOG FLAGS]
+                     show each pipeline's latest outcome, error and last
+                     success from the state schema, or with --run that run's
+                     pipelines. Nothing is written
   scoot validate [--project-dir DIR] [--format text|json] [LOG FLAGS]
                      check the project's files without connecting to anything
   scoot doctor [--project-dir DIR] [--environment NAME] [--format text|json]
@@ -57,7 +63,7 @@ const usage = `Usage:
                      the environment to run or plan against; the default is
                      SCOOT_ENVIRONMENT, then the project's default_environment
   --select SELECTOR...
-                     the pipelines to run or plan: each selector is a pipeline's
+                     the pipelines to run, plan or show: each selector is a pipeline's
                      exact name or tag:TAG, and several select the union; the
                      default is every pipeline
   --exclude SELECTOR...
@@ -72,6 +78,8 @@ const usage = `Usage:
                      text up to 200 characters, compared exactly; a key never
                      expires. Give a retry the key of the attempt before it
                      and each schedule its own, such as Airflow's run id
+  --run RUN_ID       show one run: its outcome, run key and selectors, and its
+                     pipeline runs
   --format json      print the command's result as one JSON document
   --log-format text|json
                      the form of the log lines on stderr; the default is
@@ -83,12 +91,13 @@ const usage = `Usage:
 
 Log lines are coloured only when stderr is a terminal and NO_COLOR is unset.
 
-run writes log lines to stderr and nothing to stdout. plan, validate and
-doctor write their result to stdout.
+run writes log lines to stderr and nothing to stdout. plan, status, validate
+and doctor write their result to stdout.
 
 Exit codes: 0 nothing bad found, 1 a problem is reported (a pipeline run
 failed, a plan has a blocked pipeline, validate found a problem,
-a doctor check failed), 2 scoot could not do its job, 130 ended by SIGINT,
+a doctor check failed), 2 scoot could not do its job (status: the state
+could not be read; status exits 0 whatever outcomes it shows), 130 ended by SIGINT,
 143 ended by SIGTERM. When more than one applies the highest wins. A warning
 never changes the exit code.
 
@@ -211,6 +220,8 @@ func (a App) run(ctx context.Context, args []string) (int, error) {
 		return a.planCommand(ctx, args[1:])
 	case arg == "doctor":
 		return a.doctorCommand(ctx, args[1:])
+	case arg == "status":
+		return a.statusCommand(ctx, args[1:])
 	case strings.HasPrefix(arg, "-"):
 		return 0, usageError(fmt.Sprintf("unknown flag %q", flagName(arg)))
 	default:

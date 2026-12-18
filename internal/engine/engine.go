@@ -23,6 +23,10 @@ type Engine interface {
 	// even after another fails. A failed check is in the result, not the
 	// error.
 	Doctor(context.Context, DoctorRequest) (DoctorResult, error)
+	// Status reads each selected pipeline's latest outcome, error and last
+	// success from the state schema, or one run's pipelines. It never
+	// writes.
+	Status(context.Context, StatusRequest) (StatusResult, error)
 }
 
 // ValidateRequest is what Validate takes.
