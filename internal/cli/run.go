@@ -2,6 +2,8 @@ package cli
 
 import (
 	"context"
+	"fmt"
+	"unicode/utf16"
 
 	"github.com/druarnfield/scoot/internal/engine"
 )
@@ -15,11 +17,15 @@ const EnvEnvironment = "SCOOT_ENVIRONMENT"
 func (a App) runCommand(ctx context.Context, args []string) (int, error) {
 	projectDir, environment := ".", ""
 	selectors, excludes := []string{}, []string{}
+	var key runKey
 	var log logOptions
-	err := log.add(flags{
+	err := log.add(key.add(flags{
 		"--project-dir": &projectDir, "--environment": &environment, "-e": &environment,
 		"--select": &selectors, "--exclude": &excludes,
-	}).parse("run", args)
+	})).parse("run", args)
+	if err == nil {
+		err = key.check()
+	}
 	if err == nil {
 		err = a.applyLog(log)
 	}
@@ -36,6 +42,7 @@ func (a App) runCommand(ctx context.Context, args []string) (int, error) {
 
 	result, err := a.Engine(opts).Run(ctx, engine.RunRequest{
 		ProjectDir: projectDir, Environment: environment, Select: selectors, Exclude: excludes,
+		RunKey: string(key),
 	})
 	if err != nil {
 		// A run that was stopped early has already logged why, before its
@@ -49,4 +56,26 @@ func (a App) runCommand(ctx context.Context, args []string) (int, error) {
 		return ExitProblem, nil
 	}
 	return ExitOK, nil
+}
+
+// RunKeyLimit is the most characters a run key has: what the state schema's
+// runs table holds, counted as SQL Server counts them, in UTF-16 code units.
+const RunKeyLimit = 200
+
+// runKey is the value of --run-key on run and plan: free text, passed to
+// the engine as written. Empty when the flag was not given.
+type runKey string
+
+func (k *runKey) add(f flags) flags {
+	f["--run-key"] = (*string)(k)
+	return f
+}
+
+// check refuses a key the runs table cannot hold. The message does not
+// repeat the key.
+func (k runKey) check() error {
+	if n := len(utf16.Encode([]rune(string(k)))); n > RunKeyLimit {
+		return usageError(fmt.Sprintf("--run-key takes up to %d characters, found %d", RunKeyLimit, n))
+	}
+	return nil
 }

@@ -15,6 +15,7 @@ import (
 	"github.com/druarnfield/scoot/internal/engine"
 	"github.com/druarnfield/scoot/internal/mssql"
 	"github.com/druarnfield/scoot/internal/pipelinerun"
+	"github.com/druarnfield/scoot/internal/plan"
 	"github.com/druarnfield/scoot/internal/project"
 	"github.com/druarnfield/scoot/internal/state"
 )
@@ -72,6 +73,13 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 		return engine.RunResult{}, unwritable(err, "could not take the run lock")
 	}
 
+	// What already succeeded under the run key is read once, before the run
+	// records anything of its own.
+	earlier, err := succeededUnder(ctx, instance, job, req.RunKey)
+	if err != nil {
+		return engine.RunResult{}, err
+	}
+
 	run := state.Run{
 		ID: runID, Project: p.File.Name, Environment: envName, EngineVersion: e.version,
 		Selectors: req.Select, Excludes: req.Exclude, FullRefresh: req.FullRefresh, RunKey: req.RunKey,
@@ -111,6 +119,25 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 			break
 		}
 		target := targetOf(pipeline, settings.Database)
+		if skip := skipped(job, pipeline, earlier); skip != nil {
+			// The reason goes into the state row: redacted first.
+			pr := engine.Redact(c.redactor(), result.Pipelines[i])
+			outcome := engine.OutcomeSkipped
+			pr.Outcome, pr.Skip = &outcome, engine.Redact(c.redactor(), skip)
+			err := st.write(ctx, func(instance *mssql.Server) error {
+				return state.SkipPipelineRun(ctx, instance, state.PipelineRun{
+					RunID: runID, Pipeline: pipeline.Name, Project: p.File.Name, Target: target.String(),
+					Strategy: pipeline.File.Strategy, GroupBy: declaredGroupBy(pipeline),
+				}, pr.Skip.Message)
+			}, "could not record the skipped pipeline run of %s in %s.pipeline_runs", pipeline.Name, state.Schema)
+			if err != nil {
+				stopped = err
+				break
+			}
+			result.Pipelines[i] = pr
+			c.emit(pipelineFinished(runID, pr, pipelinerun.Applied{}, 0))
+			continue
+		}
 		err := st.write(ctx, func(instance *mssql.Server) error {
 			return state.StartPipelineRun(ctx, instance, state.PipelineRun{
 				RunID: runID, Pipeline: pipeline.Name, Project: p.File.Name, Target: target.String(),
@@ -215,6 +242,51 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 		return result, stopped
 	}
 	return result, nil
+}
+
+// succeededUnder reads the pipelines that already succeeded under the run
+// key in this project and environment; none when there is no key.
+func succeededUnder(ctx context.Context, instance mssql.Runner, j *job, runKey string) (map[string]plan.EarlierSuccess, error) {
+	if runKey == "" {
+		return nil, nil
+	}
+	found, err := state.SucceededUnder(ctx, instance, j.project.File.Name, j.envName, runKey)
+	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, ctxErr
+		}
+		return nil, unreadable(j.envName, err, "the earlier runs under the run key could not be read from %s", state.Schema)
+	}
+	earlier := map[string]plan.EarlierSuccess{}
+	for pipeline, e := range found {
+		earlier[pipeline] = plan.EarlierSuccess{RunKey: runKey, RunID: e.RunID, At: e.At}
+	}
+	return earlier, nil
+}
+
+// skipped is why a run skips a pipeline that already succeeded under its run
+// key, or nil when it runs. The decision is the one plan shows.
+func skipped(j *job, pipeline *project.Pipeline, earlier map[string]plan.EarlierSuccess) *engine.Skip {
+	e, found := earlier[pipeline.Name]
+	if !found {
+		return nil
+	}
+	d := plan.Decide(skipInput(j, pipeline, e))
+	if d.Skip == nil {
+		return nil
+	}
+	return &engine.Skip{Code: d.Skip.Code, Message: d.Skip.Message}
+}
+
+// skipInput is what a decision about a pipeline that already succeeded under
+// the run key is made from: nothing of its source or target is read.
+func skipInput(j *job, pipeline *project.Pipeline, e plan.EarlierSuccess) plan.Input {
+	// With an earlier success Inspect reads nothing, so it cannot fail.
+	facts, _ := pipelinerun.Inspect(context.Background(), pipelinerun.Subject{
+		Project: j.project.File.Name, Pipeline: pipeline, Source: j.project.Source(pipeline.File.Source),
+		Target: targetOf(pipeline, j.settings.Database), CreateSchemas: j.settings.CreateSchemas, Succeeded: &e,
+	})
+	return facts.Input
 }
 
 // stateWriter writes the run's records to the state schema. A write that

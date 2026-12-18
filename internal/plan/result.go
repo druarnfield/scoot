@@ -68,6 +68,11 @@ func Entry(in Input, d Decision) engine.PipelinePlan {
 			Change: c.Change, Column: &column, From: side(c.From), To: side(c.To),
 		})
 	}
+	if d.Skip != nil {
+		entry.Outcome = engine.PlanSkipped
+		entry.Skip = &engine.Skip{Code: d.Skip.Code, Message: d.Skip.Message}
+		return entry
+	}
 	if d.Block != nil {
 		entry.Outcome = engine.PlanBlocked
 		entry.Block = &engine.Block{Code: d.Block.Code, Message: d.Block.Message}

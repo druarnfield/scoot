@@ -48,6 +48,14 @@ func (e *Engine) Plan(ctx context.Context, req engine.PlanRequest) (result engin
 		return engine.PlanResult{}, state.Older(version)
 	}
 
+	// A missing state schema holds no earlier run: a run key skips nothing.
+	var earlier map[string]plan.EarlierSuccess
+	if stateExists {
+		if earlier, err = succeededUnder(ctx, instance, job, req.RunKey); err != nil {
+			return engine.PlanResult{}, err
+		}
+	}
+
 	// Each source is tried once, however many pipelines read it: one that
 	// cannot be reached blocks its pipelines and the rest are planned.
 	sources := map[string]pipelinerun.SourceConnection{}
@@ -58,6 +66,12 @@ func (e *Engine) Plan(ctx context.Context, req engine.PlanRequest) (result engin
 	}()
 	var inputs []plan.Input
 	for _, pipeline := range job.pipelines {
+		// A pipeline the run would skip is not looked at, and its source is
+		// not tried for it.
+		if e, found := earlier[pipeline.Name]; found {
+			inputs = append(inputs, skipInput(job, pipeline, e))
+			continue
+		}
 		src := job.project.Source(pipeline.File.Source)
 		conn, tried := sources[src.Name]
 		if !tried {

@@ -146,6 +146,27 @@ func TestPlanTextOfLaterRunsInPlace(t *testing.T) {
 	}
 }
 
+// A plan under a run key: a skipped pipeline says SKIPPED, is marked for
+// review and detailed with the earlier run, and does not change the exit
+// code.
+func TestPlanTextUnderARunKey(t *testing.T) {
+	r := planCommand(planEngine{result: planned(t, "run_key")}, nil)
+	if r.code != 0 || r.stderr != "" {
+		t.Errorf("exit %d, stderr %q; want exit 0: a skipped pipeline never changes the code", r.code, r.stderr)
+	}
+	goldenText(t, "plan_run_key.txt", r.stdout)
+	for _, want := range []string{
+		`run key "scheduled__2026-12-18T02:00:00+00:00"`,
+		"! fact_activity  group replace  dw.fact.activity  SKIPPED       -           run key",
+		"! fact_activity   skipped (run_key): already succeeded in run 0193d2a4-7c1e-7b2a-9f3e-5a6b7c8d9e0f at 2026-12-18T02:04:09Z",
+		"Plan: 2 would run, 0 blocked, 2 skipped, 0 warnings.",
+	} {
+		if !strings.Contains(r.stdout, want) {
+			t.Errorf("the plan does not say %q:\n%s", want, r.stdout)
+		}
+	}
+}
+
 // firstRun is a plan with nothing blocked.
 func firstRun() engine.PlanResult {
 	action := engine.ActionCreateTable

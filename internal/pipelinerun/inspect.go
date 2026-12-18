@@ -69,6 +69,10 @@ type Subject struct {
 	Target definition.Table
 	// CreateSchemas is the environment's create_schemas.
 	CreateSchemas bool
+	// Succeeded is the pipeline's earlier success under the run's run key,
+	// or nil. When it is set nothing of the source or the target is read:
+	// the pipeline is skipped whatever they hold.
+	Succeeded *plan.EarlierSuccess
 }
 
 // Facts are what plan.Decide is given for one pipeline, and what a run
@@ -99,6 +103,11 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 	}}
 	if file.Strategy == project.StrategyGroupReplace {
 		facts.Input.GroupBy = file.GroupBy
+	}
+	if s.Succeeded != nil {
+		facts.Input.Succeeded = s.Succeeded
+		facts.Input.Target.Name = s.Target.String()
+		return facts, nil
 	}
 
 	if s.Connection.Server != nil {

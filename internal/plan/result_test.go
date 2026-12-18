@@ -6,8 +6,10 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/druarnfield/scoot/internal/definition"
 	"github.com/druarnfield/scoot/internal/engine"
@@ -53,6 +55,8 @@ type catalog struct {
 	rows map[string]int64
 	// createSchemas is the environment's create_schemas.
 	createSchemas bool
+	// succeeded maps a pipeline to its earlier success under the run key.
+	succeeded map[string]plan.EarlierSuccess
 }
 
 // pipeline is a pipeline as its file declares it, its target three-part.
@@ -76,6 +80,12 @@ func (c catalog) input(p pipeline) plan.Input {
 		Pipeline: p.name, Strategy: p.strategy, GroupBy: p.groupBy, ClusteredIndex: p.clusteredIndex,
 		CreateSchemas: c.createSchemas,
 		Source:        plan.Source{Name: p.source, Object: p.object},
+	}
+	// A pipeline that already succeeded under the run key is not looked at.
+	if e, found := c.succeeded[p.name]; found {
+		in.Succeeded = &e
+		in.Target.Name = p.target
+		return in
 	}
 	if text, down := c.unreachable[p.source]; down {
 		in.Source.Unreachable = text
@@ -253,6 +263,56 @@ func TestPlanWithoutAStateSchema(t *testing.T) {
 		pipeline{name: "legacy_customers", source: "erp", object: "dbo.customers", target: "dw.dbo.customers", strategy: "full"},
 	))
 	golden(t, "no_state_schema.json", document(t, result))
+}
+
+// A plan under a run key: the pipelines that already succeeded under it are
+// skipped, naming the earlier run and when it succeeded, whatever their
+// source and target hold now; the rest are planned as ever.
+func TestPlanUnderARunKey(t *testing.T) {
+	const key = "scheduled__2026-12-18T02:00:00+00:00"
+	c := catalog{
+		// The source of a skipped pipeline is down: it is not asked.
+		unreachable: map[string]string{"crm": "MSSQL connection validation failed: Connection timed out to crm-db:1433"},
+		columns:     erp,
+		databases:   []string{"dw"},
+		schemas:     []string{"dw.dim", "dw.log"},
+		tables:      []string{"dw.log.notes"},
+		managed:     []string{"dw.log.notes"},
+		live: map[string][]definition.Column{
+			"dw.log.notes": {{Name: "id", Type: "int", Nullable: true}, {Name: "body", Type: "nvarchar(400)", Nullable: true}},
+		},
+		rows: map[string]int64{"dw.log.notes": 88},
+		succeeded: map[string]plan.EarlierSuccess{
+			"fact_activity": {RunKey: key, RunID: "0193d2a4-7c1e-7b2a-9f3e-5a6b7c8d9e0f", At: time.Date(2026, 12, 18, 2, 4, 9, 487e6, time.UTC)},
+			"stg_orders":    {RunKey: key, RunID: "0193d2a4-7c1e-7b2a-9f3e-5a6b7c8d9e0f", At: time.Date(2026, 12, 18, 2, 11, 53, 0, time.FixedZone("", 3600))},
+		},
+	}
+	result := plan.Result(plan.Header{Project: "finance_dw", Environment: "prod", RunKey: key, StateSchemaExists: true}, c.inputs(
+		pipeline{name: "dim_account", source: "erp", object: "dbo.accounts", target: "dw.dim.account", strategy: "full"},
+		pipeline{name: "fact_activity", source: "erp", object: "fin.activity", target: "dw.fact.activity", strategy: "group_replace",
+			groupBy: []string{"year"}, clusteredIndex: []string{"YEAR", "account id"}},
+		pipeline{name: "log_notes", source: "erp", object: "dbo.notes", target: "dw.log.notes", strategy: "append"},
+		pipeline{name: "stg_orders", source: "crm", object: "sales.orders", target: "dw.stg.orders", strategy: "append"},
+	))
+	golden(t, "run_key.json", document(t, result))
+
+	if result.Summary != (engine.PlanSummary{Selected: 4, WouldRun: 2, Skipped: 2}) {
+		t.Errorf("summary: %+v", result.Summary)
+	}
+	activity, orders := result.Pipelines[1], result.Pipelines[3]
+	want := `already succeeded in run 0193d2a4-7c1e-7b2a-9f3e-5a6b7c8d9e0f at 2026-12-18T02:04:09Z under the run key "` + key + `"`
+	if activity.Outcome != engine.PlanSkipped || activity.Skip == nil || activity.Skip.Code != engine.SkipRunKey || activity.Skip.Message != want {
+		t.Errorf("fact_activity: outcome %s, skip %+v, want the message %q", activity.Outcome, activity.Skip, want)
+	}
+	if activity.Action != nil || activity.Block != nil || activity.FirstRun || activity.Definition != nil || activity.TargetRows != nil ||
+		activity.Target != "dw.fact.activity" || activity.Source != "erp" || !reflect.DeepEqual(activity.GroupBy, []string{"year"}) {
+		t.Errorf("fact_activity: %+v", activity)
+	}
+	// The time is said in UTC, and a source that is down does not block a
+	// pipeline the run would skip.
+	if orders.Outcome != engine.PlanSkipped || orders.Skip == nil || !strings.Contains(orders.Skip.Message, "at 2026-12-18T01:11:53Z") {
+		t.Errorf("stg_orders: outcome %s, skip %+v", orders.Outcome, orders.Skip)
+	}
 }
 
 // Every field of the plan result is always present, and no list is null.
