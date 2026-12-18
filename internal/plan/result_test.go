@@ -78,8 +78,10 @@ type collation struct {
 // pipeline is a pipeline as its file declares it, its target three-part.
 type pipeline struct {
 	name, source, object, target, strategy string
-	groupBy, clusteredIndex                []string
-	overrides                              []definition.Override
+	// query says the pipeline reads a query its author wrote.
+	query                   bool
+	groupBy, clusteredIndex []string
+	overrides               []definition.Override
 }
 
 func has(list []string, name string) bool {
@@ -96,7 +98,7 @@ func (c catalog) input(p pipeline) plan.Input {
 	in := plan.Input{
 		Pipeline: p.name, Strategy: p.strategy, GroupBy: p.groupBy, ClusteredIndex: p.clusteredIndex,
 		Overrides: p.overrides, CreateSchemas: c.createSchemas,
-		Source: plan.Source{Name: p.source, Type: c.types[p.source], Object: p.object},
+		Source: plan.Source{Name: p.source, Type: c.types[p.source], Object: p.object, Query: p.query},
 	}
 	// A pipeline that already succeeded under the run key is not looked at.
 	if e, found := c.succeeded[p.name]; found {
@@ -681,5 +683,77 @@ func TestPlanOfOracleSources(t *testing.T) {
 	}
 	if b := result.Pipelines[0].Block; b == nil || b.Code != engine.BlockRefusedType {
 		t.Errorf("gl_audit block: %+v, want refused_type", b)
+	}
+}
+
+// Oracle query pipelines: the DuckDB type of each result column alone gives
+// the definition. A string and a DECIMAL(38,10) each carry a warning, which
+// a column override silences; an INTERVAL is refused under its DuckDB name.
+func TestPlanOfOracleQueries(t *testing.T) {
+	no := false
+	c := catalog{
+		types: map[string]string{"fin": "oracle"},
+		columns: map[string][]source.Column{
+			"fin:the query": {
+				{Name: "ACCOUNT", Type: "VARCHAR"},
+				{Name: "LINES", Type: "DECIMAL(38,10)"},
+				{Name: "TOTAL", Type: "DECIMAL(38,10)"},
+				{Name: "LAST_ID", Type: "BIGINT"},
+				{Name: "RATE", Type: "DOUBLE"},
+				{Name: "CHANGED_AT", Type: "TIMESTAMP_NS"},
+				{Name: "SEEN_AT", Type: "TIMESTAMP WITH TIME ZONE"},
+				{Name: "DOC", Type: "JSON"},
+				{Name: "DIGEST", Type: "BLOB"},
+				{Name: "NOTE", Type: "VARCHAR"},
+			},
+			"fin:the query file queries/gl_retention.sql": {
+				{Name: "ID", Type: "BIGINT"},
+				{Name: "KEPT_FOR", Type: "INTERVAL"},
+			},
+		},
+		databases:     []string{"dw"},
+		schemas:       []string{"dw.stg"},
+		createSchemas: true,
+	}
+	result := plan.Result(plan.Header{Project: "finance_dw", Environment: "prod", StateSchemaExists: true}, c.inputs(
+		pipeline{name: "gl_retention", source: "fin", object: "the query file queries/gl_retention.sql", query: true, target: "dw.stg.gl_retention", strategy: "full"},
+		pipeline{name: "gl_totals", source: "fin", object: "the query", query: true, target: "dw.stg.gl_totals", strategy: "full",
+			overrides: []definition.Override{{Column: "lines", Type: "bigint"}, {Column: "note", Type: "nvarchar(200)", Nullable: &no}}},
+	))
+	golden(t, "oracle_queries.json", document(t, result))
+
+	totals := result.Pipelines[1]
+	wantColumns := []engine.DefinitionColumn{
+		{Column: "ACCOUNT", Type: "nvarchar(4000)", Nullable: true},
+		{Column: "LINES", Type: "bigint", Nullable: true},
+		{Column: "TOTAL", Type: "decimal(38,10)", Nullable: true},
+		{Column: "LAST_ID", Type: "bigint", Nullable: true},
+		{Column: "RATE", Type: "float", Nullable: true},
+		{Column: "CHANGED_AT", Type: "datetime2(6)", Nullable: true},
+		{Column: "SEEN_AT", Type: "datetimeoffset(6)", Nullable: true},
+		{Column: "DOC", Type: "nvarchar(max)", Nullable: true},
+		{Column: "DIGEST", Type: "varbinary(max)", Nullable: true},
+		{Column: "NOTE", Type: "nvarchar(200)", Nullable: false},
+	}
+	if totals.Outcome != engine.PlanWouldRun || !reflect.DeepEqual(totals.Definition, wantColumns) {
+		t.Errorf("gl_totals: outcome %s, block %+v, definition\n got %+v\nwant %+v", totals.Outcome, totals.Block, totals.Definition, wantColumns)
+	}
+	var warned []string
+	for _, w := range totals.Warnings {
+		if w.Column == nil || w.Message == "" {
+			t.Errorf("a warning without its column or message: %+v", w)
+			continue
+		}
+		warned = append(warned, string(w.Code)+" "+*w.Column)
+	}
+	if want := []string{"unknown_string_length ACCOUNT", "unconstrained_number TOTAL"}; !reflect.DeepEqual(warned, want) {
+		t.Errorf("gl_totals warnings %q, want %q", warned, want)
+	}
+	if result.Summary.Warnings != 2 || result.Summary.WouldRun != 1 || result.Summary.Blocked != 1 {
+		t.Errorf("summary: %+v, want one would run with two warnings, one blocked", result.Summary)
+	}
+	b := result.Pipelines[0].Block
+	if b == nil || b.Code != engine.BlockRefusedType || !strings.Contains(b.Message, "column KEPT_FOR is INTERVAL") {
+		t.Errorf("gl_retention block: %+v, want refused_type naming KEPT_FOR and INTERVAL", b)
 	}
 }

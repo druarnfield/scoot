@@ -7,6 +7,7 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -128,6 +129,65 @@ func TestPlanTextOfOracleSources(t *testing.T) {
 		if !strings.Contains(r.stdout, want) {
 			t.Errorf("the text does not say %q:\n%s", want, r.stdout)
 		}
+	}
+}
+
+// An Oracle query's warnings each show on their column's line; an
+// overridden column's line shows none.
+func TestPlanTextOfOracleQueries(t *testing.T) {
+	r := planCommand(planEngine{result: planned(t, "oracle_queries")}, nil)
+	if r.code != 1 || r.stderr != "" {
+		t.Errorf("exit %d, stderr %q; want exit 1 for the blocked pipeline alone, and no stderr", r.code, r.stderr)
+	}
+	goldenText(t, "plan_oracle_queries.txt", r.stdout)
+	warnings := map[string]string{"ACCOUNT": "nvarchar(4000)", "TOTAL": "decimal(38,10)"}
+	for _, line := range strings.Split(r.stdout, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 3 || fields[0] != "+" {
+			continue
+		}
+		typ, warned := warnings[fields[1]]
+		if has := strings.Contains(line, "warning: "+fields[1]+" "); has != warned || warned && fields[2] != typ {
+			t.Errorf("column %s: warning on its line %v, want %v (type %s):\n%s", fields[1], has, warned, typ, line)
+		}
+		delete(warnings, fields[1])
+	}
+	if len(warnings) > 0 || !strings.Contains(r.stdout, "2 warnings") {
+		t.Errorf("the text lacks the lines of %v, or the count of 2 warnings:\n%s", warnings, r.stdout)
+	}
+}
+
+// Warnings never change the exit code: a plan whose only pipeline would run
+// with two warnings exits 0, and its JSON document lists each warning with
+// its code, column and message.
+func TestPlanWithWarningsAloneExitsZeroAndListsThemInJSON(t *testing.T) {
+	warned := planned(t, "oracle_queries")
+	warned.Pipelines = warned.Pipelines[1:]
+	warned.Summary.Selected, warned.Summary.Blocked = 1, 0
+	if r := planCommand(planEngine{result: warned}, nil); r.code != 0 {
+		t.Errorf("text: exit %d, want 0:\n%s", r.code, r.stdout)
+	}
+	r := planCommand(planEngine{result: warned}, nil, "--format", "json")
+	if r.code != 0 {
+		t.Errorf("json: exit %d, want 0", r.code)
+	}
+	var doc struct {
+		Pipelines []struct {
+			Warnings []map[string]string `json:"warnings"`
+		} `json:"pipelines"`
+	}
+	if err := json.Unmarshal([]byte(r.stdout), &doc); err != nil || len(doc.Pipelines) != 1 {
+		t.Fatalf("stdout is not the plan document: %v\n%s", err, r.stdout)
+	}
+	var got []string
+	for _, w := range doc.Pipelines[0].Warnings {
+		if len(w) != 3 || w["message"] == "" {
+			t.Errorf("a warning is not exactly code, column and message: %v", w)
+		}
+		got = append(got, w["code"]+" "+w["column"])
+	}
+	if want := []string{"unknown_string_length ACCOUNT", "unconstrained_number TOTAL"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("warnings %q, want %q", got, want)
 	}
 }
 

@@ -153,7 +153,11 @@ func Decide(in Input) Decision {
 			"the columns of %s could not be read from the source %s: %s", src.Object, src.Name, src.MetadataError)
 	}
 	derive := definition.FromSQLServerTable
-	if src.Type == project.SourceOracle {
+	switch {
+	case src.Type == project.SourceOracle && src.Query:
+		// A query's columns are the DuckDB types of its result.
+		derive = definition.FromOracleQuery
+	case src.Type == project.SourceOracle:
 		derive = definition.FromOracleTable
 	}
 	def, err := derive(src.Columns)

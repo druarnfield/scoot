@@ -220,8 +220,20 @@ func (f *Facts) readTarget(ctx context.Context, s Subject) error {
 func (f *Facts) readSource(ctx context.Context, s Subject) {
 	file := s.Pipeline.File
 	if file.Table == "" {
-		if s.Connection.Oracle != nil {
-			f.Input.Source.MetadataError = "this engine reads only a table from an Oracle source; a query and a query_file are not built yet"
+		if database := s.Connection.Oracle; database != nil {
+			// The DuckDB type of each result column is all the metadata
+			// there is; describing the query reads no row. The extract is
+			// the query exactly as written.
+			query := s.Pipeline.SQL
+			columns, err := database.QueryColumns(ctx, query)
+			if err != nil {
+				f.Input.Source.MetadataError = err.Error()
+				return
+			}
+			f.Input.Source.Columns = columns
+			f.Extract = func(ctx context.Context, duckTable string) (int64, error) {
+				return database.StageQuery(ctx, duckTable, query, columns)
+			}
 			return
 		}
 		// A query is described on the source, never run: no row is read.
