@@ -60,8 +60,8 @@ func planWith(t *testing.T, vars map[string]string, dir string) (engine.PlanResu
 	return eng.Plan(ctx, engine.PlanRequest{ProjectDir: dir})
 }
 
-// succeeded fails the test unless the run's one pipeline succeeded.
-func succeeded(t *testing.T, result engine.RunResult, err error) {
+// everySucceeded fails the test unless every pipeline of the run succeeded.
+func everySucceeded(t *testing.T, result engine.RunResult, err error) {
 	t.Helper()
 	if err != nil {
 		t.Fatal(err)
@@ -127,7 +127,7 @@ func TestAnOracleTableLoadsIntoATargetWithOraclesNames(t *testing.T) {
 	dir, vars := oracleProject(t, f, o, map[string]string{"orders": oraclePipeline(f, strings.ToLower(table), "orders")})
 
 	result, err := runWith(t, vars, dir)
-	succeeded(t, result, err)
+	everySucceeded(t, result, err)
 
 	want := []string{"ORDER_ID bigint NULL", "CUSTOMER nvarchar(40) NULL", "Mixed Case decimal(9,2) NULL"}
 	if got := targetColumns(t, f, "orders"); !reflect.DeepEqual(got, want) {
@@ -396,7 +396,7 @@ func TestOracleScannerIsLoadedOnlyWhenASelectedPipelineUsesAnOracleSource(t *tes
 		t.Errorf("plan: %+v (block %+v)", p, p.Block)
 	}
 	runResult, err := eng.Run(ctx, engine.RunRequest{ProjectDir: dir, Select: []string{"from_mssql"}})
-	succeeded(t, runResult, err)
+	everySucceeded(t, runResult, err)
 
 	_, planErr := eng.Plan(ctx, engine.PlanRequest{ProjectDir: dir})
 	_, runErr := eng.Run(ctx, engine.RunRequest{ProjectDir: dir, Select: []string{"from_oracle"}})

@@ -15,7 +15,11 @@ import (
 // document; when the engine could not plan, stdout stays empty.
 func (a App) planCommand(ctx context.Context, args []string) (int, error) {
 	projectDir, environment, format := ".", "", formatText
-	err := flags{"--project-dir": &projectDir, "--environment": &environment, "-e": &environment, "--format": &format}.parse("plan", args)
+	var log logOptions
+	err := log.add(flags{"--project-dir": &projectDir, "--environment": &environment, "-e": &environment, "--format": &format}).parse("plan", args)
+	if err == nil {
+		err = a.applyLog(log)
+	}
 	if err != nil {
 		return 0, err
 	}
@@ -183,6 +187,8 @@ func planDetails(b *strings.Builder, p engine.PipelinePlan) {
 		fmt.Fprintf(b, "%s   first run: creates the schema and the table %s\n", head, p.Target)
 	case p.FirstRun:
 		fmt.Fprintf(b, "%s   first run: creates the table %s\n", head, p.Target)
+	case len(p.DefinitionChanges) > 0:
+		fmt.Fprintf(b, "%s   %s in the definition of %s\n", head, count(len(p.DefinitionChanges), "change"), p.Target)
 	default:
 		fmt.Fprintf(b, "%s\n", head)
 	}
@@ -206,12 +212,48 @@ func planDetails(b *strings.Builder, p engine.PipelinePlan) {
 		}
 		rows = append(rows, row)
 	}
+	rows = append(rows, planChanges(p)...)
 	writeTable(b, rows)
 	for _, w := range p.Warnings {
 		if w.Column == nil {
 			fmt.Fprintf(b, "    warning: %s\n", oneLine(w.Message))
 		}
 	}
+}
+
+// planChanges is one row per definition change: + for an added column, -
+// for a removed one, ~ for a changed one with its old and new types.
+func planChanges(p engine.PipelinePlan) [][]string {
+	// Append and group replace add a column to the table that is there.
+	inPlace := p.Action != nil && (*p.Action == engine.ActionInsert || *p.Action == engine.ActionReplaceGroups)
+	written := func(side *engine.DefinitionSide) string {
+		if side == nil || side.Type == nil {
+			return "-"
+		}
+		if side.Nullable != nil && !*side.Nullable {
+			return *side.Type + " NOT NULL"
+		}
+		return *side.Type
+	}
+	var rows [][]string
+	for _, c := range p.DefinitionChanges {
+		if c.Column == nil {
+			continue
+		}
+		switch c.Change {
+		case engine.ChangeColumnAdded:
+			row := []string{"    +", *c.Column, written(c.To)}
+			if inPlace {
+				row = append(row, "added in place: existing rows hold NULL")
+			}
+			rows = append(rows, row)
+		case engine.ChangeColumnRemoved:
+			rows = append(rows, []string{"    -", *c.Column, written(c.From)})
+		default:
+			rows = append(rows, []string{"    ~", *c.Column, written(c.From) + " -> " + written(c.To)})
+		}
+	}
+	return rows
 }
 
 // writeTable writes rows in columns padded to their widest cell, with no

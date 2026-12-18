@@ -5,12 +5,14 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/druarnfield/scoot/internal/duck"
 	"github.com/druarnfield/scoot/internal/source"
 )
 
 // Stage reads a table's rows into a new DuckDB table through the generated
 // SELECT, as one stream and one statement, and returns how many it read.
-// Each column is staged in the form its target type takes.
+// Each column is staged in the form its target type takes. The rows so far
+// are counted into the context's counter (duck.CountRows).
 func (d *Database) Stage(ctx context.Context, duckTable string, object source.OracleObject, columns []source.Column) (int64, error) {
 	items := make([]string, len(columns))
 	for i, c := range columns {
@@ -18,7 +20,8 @@ func (d *Database) Stage(ctx context.Context, duckTable string, object source.Or
 	}
 	var n int64
 	err := d.db.QueryRowContext(ctx,
-		fmt.Sprintf("CREATE TABLE %s AS SELECT %s FROM oracle_query('%s', ?)", quoteDuck(duckTable), strings.Join(items, ", "), d.name),
+		fmt.Sprintf("CREATE TABLE %s AS SELECT %s FROM oracle_query('%s', ?) WHERE %s",
+			quoteDuck(duckTable), strings.Join(items, ", "), d.name, duck.RowCounter),
 		source.OracleSelect(object, columns)).Scan(&n)
 	return n, asError(err)
 }

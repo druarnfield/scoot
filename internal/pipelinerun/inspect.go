@@ -103,8 +103,8 @@ type Facts struct {
 
 // Inspect reads everything a decision about one pipeline is made from, and
 // nothing else: the source's column metadata, whether the target's
-// database, schema and table exist, and the target's record in the state
-// schema. It reads no source row and writes nothing. Plan and Run both
+// database, schema and table exist, the target's record in the state
+// schema, and a managed target's live columns and row count. It reads no source row and writes nothing. Plan and Run both
 // decide from what it returns. The error is of the environment: what could
 // not be read from the instance or the state schema.
 func Inspect(ctx context.Context, s Subject) (Facts, error) {
@@ -139,7 +139,32 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 		}
 		facts.Input.Target.Managed = managed
 	}
+	if facts.Input.Target.TableExists && facts.Input.Target.Managed {
+		if err := facts.readTarget(ctx, s); err != nil {
+			return Facts{}, err
+		}
+	}
 	return facts, nil
+}
+
+// readTarget reads a managed target's live definition and its row count,
+// both from metadata.
+func (f *Facts) readTarget(ctx context.Context, s Subject) error {
+	object, err := source.ParseSQLServerObject(s.Target.Quoted())
+	if err != nil {
+		return err
+	}
+	columns, err := mssql.Columns(ctx, s.Environment, object)
+	if err != nil {
+		return err
+	}
+	rows, err := mssql.TableRows(ctx, s.Environment, s.Target.Database, s.Target.Schema, s.Target.Name)
+	if err != nil {
+		return err
+	}
+	f.Input.Target.Columns = definition.OfLiveTable(columns).Columns
+	f.Input.Target.Rows = &rows
+	return nil
 }
 
 // readSource reads the source's column metadata; a failure is a fact.

@@ -5,6 +5,7 @@ package local
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/druarnfield/scoot/internal/duck"
 	"github.com/druarnfield/scoot/internal/engine"
@@ -17,6 +18,9 @@ type Engine struct {
 	opts engine.Options
 	// version is the running engine's version.
 	version string
+	// progressEvery is how often a running stage reports its progress;
+	// zero means every 60 seconds.
+	progressEvery time.Duration
 }
 
 // New returns an engine. It connects to nothing and loads nothing.

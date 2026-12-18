@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/druarnfield/scoot/internal/definition"
@@ -42,15 +43,37 @@ type Request struct {
 	// letters, digits and underscores. It names the source connection and
 	// the staged extract.
 	Name string
-	// Emit receives the pipeline run's stage events. It is called from one
-	// goroutine.
+	// Emit receives the pipeline run's events. It may be called from
+	// several goroutines, never before Run is called or after it returns.
 	Emit func(engine.Event)
+	// ProgressEvery is how often a running stage reports its rows so far;
+	// zero means DefaultProgressEvery.
+	ProgressEvery time.Duration
+}
+
+// DefaultProgressEvery is how often a running stage reports its progress:
+// a stage shorter than this reports none.
+const DefaultProgressEvery = 60 * time.Second
+
+// Applied is what a pipeline run that succeeded did to its target, beyond
+// the change summary of its result: what its closing log line is worded
+// from.
+type Applied struct {
+	// Action is the action taken; empty when the pipeline run failed.
+	Action engine.Action
+	// Unchanged says the extract was empty and the target, a managed target
+	// already, was left exactly as it was.
+	Unchanged bool
+	// DefinitionChange is a short text of the definition change applied;
+	// empty when there was none.
+	DefinitionChange string
 }
 
 // run is one pipeline run in flight.
 type run struct {
 	Request
-	result engine.PipelineResult
+	result  engine.PipelineResult
+	applied Applied
 }
 
 // failure is why a pipeline run failed.
@@ -80,22 +103,31 @@ func failWith(code engine.PipelineErrorCode, err error, format string, args ...a
 // Only apply touches the target, in one transaction with the pipeline run's
 // final update and the target's row. On failure the target is untouched and
 // the result carries the error; the caller marks the row failed.
-func Run(ctx context.Context, req Request) engine.PipelineResult {
+func Run(ctx context.Context, req Request) (engine.PipelineResult, Applied) {
 	r := &run{Request: req, result: engine.PipelineResult{
 		Pipeline: req.Pipeline.Name,
 		Target:   req.Target.String(),
 		Strategy: req.Pipeline.File.Strategy,
 	}}
+	// A statement of this pipeline run says so.
+	if req.Emit != nil {
+		ctx = mssql.WithTrace(ctx, func(statement string) {
+			req.Emit(engine.Event{
+				Event: engine.EventLog, Level: engine.LevelDebug, RunID: &r.RunID, Pipeline: &r.Pipeline.Name, Message: statement,
+			})
+		})
+	}
 	outcome := engine.OutcomeSucceeded
 	if f := r.stages(ctx); f != nil {
 		outcome = engine.OutcomeFailed
+		r.applied = Applied{}
 		r.result.Error = &engine.PipelineError{Code: f.code, Message: f.msg}
 		if f.number != 0 {
 			r.result.Error.SQLErrorNumber = &f.number
 		}
 	}
 	r.result.Outcome = &outcome
-	return r.result
+	return r.result, r.applied
 }
 
 func (r *run) stages(ctx context.Context) *failure {
@@ -137,8 +169,10 @@ func (r *run) stages(ctx context.Context) *failure {
 		return fail(decision.Block.Code, "%s", decision.Block.Message)
 	}
 	def := *decision.Definition
-	if decision.Action != engine.ActionCreateTable {
-		return fail(engine.FailApplyFailed, "%s already exists as a managed target, and this engine runs only a first run: a later run is not built yet", target)
+	switch decision.Action {
+	case engine.ActionCreateTable, engine.ActionInsert:
+	default:
+		return fail(engine.FailApplyFailed, "%s is a managed target, and this engine does not yet run a later run of a %s pipeline", target, r.Pipeline.File.Strategy)
 	}
 
 	// Whatever holds the load table's name is a leftover: the lock covers
@@ -155,7 +189,10 @@ func (r *run) stages(ctx context.Context) *failure {
 	stage := "stage_" + r.Name
 	defer r.DB.ExecContext(context.WithoutCancel(ctx), `DROP TABLE IF EXISTS "`+stage+`"`)
 	started := time.Now()
-	rows, err := facts.Extract(ctx, stage)
+	var extracted atomic.Int64
+	stop := r.progress(engine.StageExtract, started, &extracted)
+	rows, err := facts.Extract(duck.CountRows(ctx, &extracted), stage)
+	stop()
 	if err != nil {
 		return failWith(engine.FailExtractFailed, err, "reading %s from the source %s failed", r.Pipeline.File.Table, r.Source.Name)
 	}
@@ -170,28 +207,46 @@ func (r *run) stages(ctx context.Context) *failure {
 	started = time.Now()
 	r.result.CheckMS = r.finished(engine.StageCheck, started, rows)
 
+	// An empty extract under append leaves a managed target exactly as it
+	// is: there is no load table and nothing to move. A first run always
+	// makes the load table, which becomes the empty target.
+	moves := rows > 0 || decision.Action == engine.ActionCreateTable
+
 	// Load: fill the load table, a bare heap, over several connections.
 	started = time.Now()
-	if f := r.load(ctx, load, def, stage, rows, decision.CreatesSchema); f != nil {
-		return f
+	if moves {
+		var loaded atomic.Int64
+		stop = r.progress(engine.StageLoad, started, &loaded)
+		f := r.load(duck.CountRows(ctx, &loaded), load, def, stage, rows, decision.CreatesSchema)
+		stop()
+		if f != nil {
+			return f
+		}
 	}
 	r.result.LoadMS = r.finished(engine.StageLoad, started, rows)
 
-	// Apply: the load table becomes the target, and the pipeline run's
-	// final update and the target's row are written, in one commit.
+	// Apply: the target is changed, and the pipeline run's final update and
+	// the target's row are written, in one commit.
 	started = time.Now()
-	if _, err := control.Exec(ctx, definition.RenameTable(load, target.Name)); err != nil {
-		r.dropLoadTable(ctx, load)
-		return failWith(engine.FailApplyFailed, err, "could not rename the load table to %s", target)
+	r.applied = Applied{Action: decision.Action, Unchanged: !moves}
+	stop = r.progress(engine.StageApply, started, nil)
+	defer stop()
+	if moves {
+		if err := r.apply(ctx, control, decision, load, def); err != nil {
+			control.Rollback()
+			r.dropLoadTable(ctx, load)
+			return failWith(engine.FailApplyFailed, err, "could not change %s", target)
+		}
 	}
 	applyMS := time.Since(started).Milliseconds()
 	var zero int64
 	r.result.RowsInserted, r.result.RowsDeleted = &rows, &zero
 	err = state.Succeed(ctx, control, r.RunID, r.Pipeline.Name, state.Success{
-		// A first run has nothing to discard.
+		// Neither a first run nor an append discards anything.
 		Discarded:     false,
 		Stages:        state.Stages{ExtractMS: r.result.ExtractMS, CheckMS: r.result.CheckMS, LoadMS: r.result.LoadMS, ApplyMS: &applyMS},
 		RowsExtracted: rows, RowsInserted: rows, RowsDeleted: 0,
+		DefinitionChange: r.applied.DefinitionChange,
 	})
 	if err == nil {
 		err = state.RecordTarget(ctx, control, state.Target{
@@ -204,16 +259,51 @@ func (r *run) stages(ctx context.Context) *failure {
 	}
 	if err != nil {
 		control.Rollback()
-		r.dropLoadTable(ctx, load)
+		if moves {
+			r.dropLoadTable(ctx, load)
+		}
 		return failWith(engine.FailApplyFailed, err, "could not record the pipeline run with the change to %s", target)
 	}
+	stop()
 	r.result.ApplyMS = &applyMS
 	r.emit(engine.StageApply, applyMS, rows)
-	// The catalog must forget the table it knew under the load table's name.
+	// The catalog must forget the load table, and the table it knew under
+	// the load table's name.
 	if err := r.Environment.InvalidateCache(ctx); err != nil {
 		r.warn("the catalog cache could not be invalidated after the commit: %v", err)
 	}
 	return nil
+}
+
+// apply changes the target inside the control transaction, as the decision
+// says. Any error leaves the transaction dead: nothing of it commits.
+func (r *run) apply(ctx context.Context, control *mssql.Tx, decision plan.Decision, load definition.Table, def definition.Definition) error {
+	target := r.Target
+	if decision.Action == engine.ActionCreateTable {
+		// A first run: the load table becomes the target.
+		_, err := control.Exec(ctx, definition.RenameTable(load, target.Name))
+		return err
+	}
+	// A column the extract gained is added to the table first, at the end:
+	// the rows it holds are given NULL.
+	var added []string
+	for _, c := range decision.Changes {
+		if c.Change != engine.ChangeColumnAdded {
+			continue
+		}
+		if _, err := control.Exec(ctx, definition.AddColumn(target, *c.To)); err != nil {
+			return err
+		}
+		added = append(added, fmt.Sprintf("added column %s %s", c.Column, c.To.Type))
+	}
+	r.applied.DefinitionChange = strings.Join(added, "; ")
+	// Append: every row of the load table is added to the target, which
+	// sorts them into its own index. The load table goes in the same commit.
+	if _, err := control.Exec(ctx, definition.InsertFrom(target, load, def)); err != nil {
+		return err
+	}
+	_, err := control.Exec(ctx, definition.DropTable(load))
+	return err
 }
 
 // load creates the load table and fills it: the staged extract is cut into
@@ -251,7 +341,8 @@ func (r *run) load(ctx context.Context, load definition.Table, def definition.De
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			query := fmt.Sprintf(`SELECT %s FROM "%s" WHERE rowid >= %d AND rowid < %d`, strings.Join(quoted, ", "), stage, s.from, s.to)
+			// The rows so far are counted as they are read from the stage.
+			query := fmt.Sprintf(`SELECT %s FROM "%s" WHERE rowid >= %d AND rowid < %d AND %s`, strings.Join(quoted, ", "), stage, s.from, s.to, duck.RowCounter)
 			_, err := r.Environment.BulkInsert(ctx, load.Database, load.Schema, load.Name, names, query)
 			if err != nil {
 				mu.Lock()
@@ -300,6 +391,51 @@ func (r *run) groupBy(def definition.Definition) []string {
 		out = append(out, name)
 	}
 	return out
+}
+
+// progress reports a running stage every ProgressEvery until stop is
+// called: how long it has run and, when n is given, the rows so far. stop
+// returns once no more report can be sent, and may be called again.
+func (r *run) progress(stage engine.Stage, started time.Time, n *atomic.Int64) (stop func()) {
+	if r.Emit == nil {
+		return func() {}
+	}
+	every := r.ProgressEvery
+	if every <= 0 {
+		every = DefaultProgressEvery
+	}
+	done := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		tick := time.NewTicker(every)
+		defer tick.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-tick.C:
+				ms := time.Since(started).Milliseconds()
+				ev := engine.Event{
+					Event: engine.EventStageProgress, Level: engine.LevelInfo,
+					RunID: &r.RunID, Pipeline: &r.Pipeline.Name, Stage: &stage, DurationMS: &ms,
+				}
+				if n != nil {
+					rows := n.Load()
+					ev.Rows = &rows
+				}
+				r.Emit(ev)
+			}
+		}
+	}()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			close(done)
+			wg.Wait()
+		})
+	}
 }
 
 // finished reports a stage that finished and returns its duration.

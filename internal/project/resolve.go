@@ -272,3 +272,22 @@ func (s *OracleSource) ResolveAt(path string, lookup Lookup) (ResolvedOracleSour
 	}
 	return out, r.problems
 }
+
+// PasswordEnvVars are the variables any password key of the project refers
+// to, in every environment and every source, sorted. Their values are what
+// the engine redacts.
+func (p *Project) PasswordEnvVars() []string {
+	var r refs
+	for _, e := range p.File.Environments {
+		ref(&r, e.Password)
+	}
+	for _, s := range p.Sources {
+		switch {
+		case s.SQLServer != nil:
+			ref(&r, s.SQLServer.Password)
+		case s.Oracle != nil:
+			ref(&r, s.Oracle.Password)
+		}
+	}
+	return r.sorted()
+}

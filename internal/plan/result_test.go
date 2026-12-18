@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/druarnfield/scoot/internal/definition"
 	"github.com/druarnfield/scoot/internal/engine"
 	"github.com/druarnfield/scoot/internal/plan"
 	"github.com/druarnfield/scoot/internal/source"
@@ -48,6 +49,10 @@ type catalog struct {
 	databases, schemas, tables []string
 	// managed are the targets of the state schema, lower-cased.
 	managed []string
+	// live maps a managed target's table, lower-cased, to its columns, and
+	// rows to its row count.
+	live map[string][]definition.Column
+	rows map[string]int64
 	// createSchemas is the environment's create_schemas.
 	createSchemas bool
 }
@@ -88,6 +93,11 @@ func (c catalog) input(p pipeline) plan.Input {
 		SchemaExists:   has(c.schemas, parts[0]+"."+parts[1]),
 		TableExists:    has(c.tables, p.target),
 		Managed:        has(c.managed, p.target),
+	}
+	if in.Target.TableExists && in.Target.Managed {
+		in.Target.Columns = c.live[strings.ToLower(p.target)]
+		rows := c.rows[strings.ToLower(p.target)]
+		in.Target.Rows = &rows
 	}
 	return in
 }
@@ -153,6 +163,80 @@ func TestPlanOfFirstRunsAndBlocks(t *testing.T) {
 		pipeline{name: "stg_prices", source: "erp", object: "dbo.prices", target: "dw.stg.prices", strategy: "full"},
 	))
 	golden(t, "first_runs_and_blocks.json", document(t, result))
+}
+
+// A plan of later runs of pipelines that change their target in place: an
+// unchanged definition, a column added at the source, and the definition
+// changes only --full-refresh can apply.
+func TestPlanOfLaterRunsInPlace(t *testing.T) {
+	nullable := func(name, typ string) definition.Column {
+		return definition.Column{Name: name, Type: typ, Nullable: true}
+	}
+	c := catalog{
+		columns: map[string][]source.Column{
+			"erp:dbo.events": {{Name: "id", Type: "bigint"}, {Name: "kind", Type: "nvarchar", Length: 20}},
+			"erp:dbo.notes": {
+				{Name: "id", Type: "int"}, {Name: "author", Type: "nvarchar", Length: 60},
+				{Name: "body", Type: "nvarchar", Length: 400}, {Name: "edited_at", Type: "datetime2", Scale: 3},
+			},
+			"erp:dbo.payments": {
+				{Name: "id", Type: "bigint"}, {Name: "amount", Type: "decimal", Precision: 18, Scale: 4},
+				{Name: "currency", Type: "nvarchar", Length: 3}, {Name: "paid", Type: "bit"},
+			},
+		},
+		databases: []string{"dw"},
+		schemas:   []string{"dw.log"},
+		tables:    []string{"dw.log.events", "dw.log.notes", "dw.log.payments"},
+		managed:   []string{"dw.log.events", "dw.log.notes", "dw.log.payments"},
+		live: map[string][]definition.Column{
+			"dw.log.events": {nullable("ID", "bigint"), nullable("kind", "nvarchar(20)")},
+			"dw.log.notes":  {nullable("id", "int"), nullable("body", "nvarchar(400)")},
+			"dw.log.payments": {
+				{Name: "id", Type: "int"}, nullable("amount", "decimal(18,2)"),
+				nullable("paid", "bit"), nullable("method", "nvarchar(10)"),
+			},
+		},
+		rows: map[string]int64{"dw.log.events": 1204551, "dw.log.notes": 88, "dw.log.payments": 52310},
+	}
+	result := plan.Result(plan.Header{Project: "finance_dw", Environment: "prod", StateSchemaExists: true}, c.inputs(
+		pipeline{name: "log_events", source: "erp", object: "dbo.events", target: "dw.log.events", strategy: "append"},
+		pipeline{name: "log_notes", source: "erp", object: "dbo.notes", target: "dw.log.notes", strategy: "append"},
+		pipeline{name: "log_payments", source: "erp", object: "dbo.payments", target: "dw.log.payments", strategy: "append"},
+	))
+	golden(t, "later_runs_in_place.json", document(t, result))
+
+	events, notes, payments := result.Pipelines[0], result.Pipelines[1], result.Pipelines[2]
+	if events.Action == nil || *events.Action != engine.ActionInsert || len(events.DefinitionChanges) != 0 ||
+		events.TargetRows == nil || *events.TargetRows != 1204551 || events.FirstRun || events.Definition != nil {
+		t.Errorf("an unchanged append: %+v", events)
+	}
+	if notes.Action == nil || *notes.Action != engine.ActionInsert || len(notes.DefinitionChanges) != 2 {
+		t.Fatalf("an append with added columns: %+v", notes)
+	}
+	added := notes.DefinitionChanges[1]
+	if added.Change != engine.ChangeColumnAdded || added.Column == nil || *added.Column != "edited_at" || added.From != nil ||
+		added.To == nil || *added.To.Type != "datetime2(3)" || !*added.To.Nullable || added.To.ClusteredIndex != nil {
+		t.Errorf("the added column: %+v", added)
+	}
+	if payments.Outcome != engine.PlanBlocked || payments.Action != nil || payments.Block == nil ||
+		payments.Block.Code != engine.BlockDefinitionChangeNeedsFullRefresh {
+		t.Fatalf("a blocked append: %+v", payments)
+	}
+	var codes []string
+	for _, ch := range payments.DefinitionChanges {
+		codes = append(codes, string(ch.Change)+" "+*ch.Column)
+	}
+	// Changed and added columns in the extract's order, then removed ones.
+	want := []string{"type_changed id", "type_changed amount", "column_added currency", "column_removed method"}
+	if strings.Join(codes, ", ") != strings.Join(want, ", ") {
+		t.Errorf("changes %v, want %v", codes, want)
+	}
+	if removed := payments.DefinitionChanges[3]; removed.To != nil || removed.From == nil || *removed.From.Type != "nvarchar(10)" {
+		t.Errorf("the removed column: %+v", removed)
+	}
+	if result.Summary.WouldRun != 2 || result.Summary.Blocked != 1 {
+		t.Errorf("summary: %+v", result.Summary)
+	}
 }
 
 // With no state schema nothing is managed: a table that exists blocks, and
