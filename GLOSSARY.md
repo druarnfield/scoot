@@ -22,6 +22,10 @@ _Avoid_: Job, task, model
 The SQL Server table a pipeline loads into.
 _Avoid_: Destination, sink
 
+**Environment**:
+A named set of connection settings for the SQL Server instance a run writes to, such as dev or prod. Every run uses exactly one.
+_Avoid_: Target (a target is a table), profile, connection
+
 **Extract**:
 The set of rows one pipeline run reads from its source.
 _Avoid_: Batch, payload
