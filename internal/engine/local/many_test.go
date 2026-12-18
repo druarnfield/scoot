@@ -47,6 +47,24 @@ func runWith(t *testing.T, vars func(string) (string, bool), req engine.RunReque
 	return result, &sink.events, err
 }
 
+// clocked gives a hook for runWith and, once the run is over, how long one
+// pipeline's run took from its pipeline_started to its pipeline_finished.
+// That is the time a wait for a lock would show in: the whole run's time
+// also holds its start-up and close, which queue behind the other tests of
+// the process.
+func clocked(pipeline string) (on func(engine.Event), took func() time.Duration) {
+	var started, finished time.Time
+	on = func(ev engine.Event) {
+		switch {
+		case is(ev, engine.EventPipelineStarted, pipeline):
+			started = time.Now()
+		case is(ev, engine.EventPipelineFinished, pipeline):
+			finished = time.Now()
+		}
+	}
+	return on, func() time.Duration { return finished.Sub(started) }
+}
+
 // source makes a one-row source table.
 func source(f *testdb.Fixture, name string) {
 	f.Exec("CREATE TABLE " + f.Table(name) + " (id int NOT NULL)")
@@ -406,9 +424,9 @@ func TestATargetLockedByAConcurrentRunFailsThatPipelineAndTheRunCarriesOn(t *tes
 		t.Fatalf("the first run ended before its extract: %s, %v", outcomes(done.result), done.err)
 	}
 
-	started := time.Now()
-	second, _, err := runWith(t, env(f.Env()), engine.RunRequest{ProjectDir: dir}, nil)
-	took := time.Since(started)
+	on, contested := clocked("a_contested")
+	second, _, err := runWith(t, env(f.Env()), engine.RunRequest{ProjectDir: dir}, on)
+	took := contested()
 	close(release)
 	if err != nil {
 		t.Fatalf("a held target lock is not an engine error: %v", err)
@@ -420,7 +438,7 @@ func TestATargetLockedByAConcurrentRunFailsThatPipelineAndTheRunCarriesOn(t *tes
 		t.Errorf("the second run: outcome %s, counts %+v", second.Outcome, second.Counts)
 	}
 	if took > 30*time.Second {
-		t.Errorf("the second run took %s: it waited for the lock", took)
+		t.Errorf("the contested pipeline run took %s: it waited for the lock", took)
 	}
 	if p := second.Pipelines[0]; p.ExtractMS != nil || !strings.Contains(p.Error.Message, "a_contested") {
 		t.Errorf("the pipeline that could not take its lock: %+v, %+v", p, p.Error)

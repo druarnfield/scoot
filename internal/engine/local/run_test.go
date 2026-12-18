@@ -717,11 +717,11 @@ func TestATargetAnotherRunHoldsFailsThePipelineRunAtOnce(t *testing.T) {
 		t.Fatalf("holding the lock: granted %v, %v", granted, err)
 	}
 
-	started := time.Now()
-	result, _, err := runIn(t, f, dir)
+	on, took := clocked("dst")
+	result, _, err := runWith(t, env(f.Env()), engine.RunRequest{ProjectDir: dir}, on)
 	p := failedPipeline(t, result, err, engine.FailTargetLockHeld)
-	if took := time.Since(started); took > 30*time.Second {
-		t.Errorf("the run waited %s for the lock", took)
+	if took() > 30*time.Second {
+		t.Errorf("the pipeline run waited %s for the lock", took())
 	}
 	if p.ExtractMS != nil || exists(t, f, "dst") || exists(t, f, "scoot_load_dst") {
 		t.Errorf("a pipeline that could not take its lock went on: %+v", p)
