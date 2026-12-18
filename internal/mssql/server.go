@@ -48,6 +48,9 @@ type Server struct {
 	// catalogs maps a database, lower-cased, to the name it is attached
 	// under for writes through the catalog.
 	catalogs map[string]string
+	// codePages maps a collation, lower-cased, to the code points the
+	// server said its code page holds.
+	codePages map[string][]int
 }
 
 // Connect attaches the instance under a name and proves it answers. The name

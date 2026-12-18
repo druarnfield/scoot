@@ -210,11 +210,11 @@ func (r *run) stages(ctx context.Context) *failure {
 		return fail(engine.FailEmptyExtract, "the extract is empty and %s is a full pipeline: set allow_empty: true if an empty target is right", r.Pipeline.Name)
 	}
 
-	// Check: the staged extract against the target definition. Each column
-	// with a declared type is converted to it first; nothing else is
-	// checked yet.
+	// Check: the staged extract against the target definition, in DuckDB.
+	// Each column with a declared type is converted to it on the way. A
+	// violation fails the pipeline run here, before anything is sent.
 	started = time.Now()
-	if f := r.convert(ctx, stage, def); f != nil {
+	if f := r.check(ctx, stage, def, facts.Input.Target); f != nil {
 		return f
 	}
 	r.result.CheckMS = r.finished(engine.StageCheck, started, rows)
@@ -411,23 +411,27 @@ func (r *run) apply(ctx context.Context, control *mssql.Tx, decision plan.Decisi
 	return err
 }
 
-// convert turns each staged column whose type a column override declares
-// into that type, in DuckDB and in place, so what is loaded is already what
-// the target column holds: a narrower numeric precision or scale rounds. A
-// value that cannot be converted fails the pipeline run before anything is
-// sent.
-func (r *run) convert(ctx context.Context, stage string, def definition.Definition) *failure {
-	for _, c := range def.Columns {
-		if c.Declared == nil {
-			continue
-		}
-		_, err := r.DB.ExecContext(ctx, fmt.Sprintf(`ALTER TABLE %s ALTER COLUMN %s SET DATA TYPE %s`,
-			quoteDuck(stage), quoteDuck(c.Name), c.Declared.DuckDB()))
+// check is the check before writing. The extract is tested where it is
+// staged; the only thing asked of the server is what the target database's
+// default code page holds, once, when an overridden char or varchar column
+// is to be tested against it.
+func (r *run) check(ctx context.Context, stage string, def definition.Definition, target plan.Target) *failure {
+	var page *definition.CodePage
+	if def.NeedsCodePage() {
+		holds, err := r.Environment.CodePage(ctx, target.Collation)
 		if err != nil {
-			return fail(engine.FailCheckFailed,
-				"the extract's column %s holds a value that cannot be converted to %s, the type its column override declares: %v; handle the values in the query, or declare a type that holds them",
-				c.Name, c.Type, err)
+			return failWith(engine.FailCheckFailed, err,
+				"the check before writing could not be made: the server did not say which characters code page %d, the default of the database %s, holds",
+				target.CodePage, r.Target.Database)
 		}
+		page = &definition.CodePage{Number: target.CodePage, Database: r.Target.Database, Collation: target.Collation, Holds: holds}
+	}
+	violations, err := Check(ctx, r.DB, stage, def, page)
+	if err != nil {
+		return fail(engine.FailCheckFailed, "the check before writing could not be made: %v", err)
+	}
+	if len(violations) > 0 {
+		return fail(engine.FailCheckFailed, "%s", definition.CheckFailed(r.Target.String(), violations))
 	}
 	return nil
 }

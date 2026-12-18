@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/druarnfield/scoot/internal/source"
@@ -155,4 +156,48 @@ func TableRows(ctx context.Context, r Runner, database, schema, table string) (i
 		return 0, err
 	}
 	return Int(rows[0][0]), nil
+}
+
+// collationName is what a collation's name is made of.
+var collationName = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
+
+// CodePage asks the server which code points of U+0000 to U+FFFF the code
+// page of a collation holds: those that come back unchanged, under a binary
+// comparison, from a cast to varchar in that collation. The surrogates are
+// not characters and are left out. It is one query, and its answer is kept:
+// a later call for the same collation asks nothing.
+//
+// A table built into scoot is the wrong source: the server maps some
+// unassigned bytes its own way.
+func (s *Server) CodePage(ctx context.Context, collation string) ([]int, error) {
+	if !collationName.MatchString(collation) {
+		return nil, fmt.Errorf("%q is not a collation's name", collation)
+	}
+	key := strings.ToLower(collation)
+	s.mu.Lock()
+	held, ok := s.codePages[key]
+	s.mu.Unlock()
+	if ok {
+		return held, nil
+	}
+	rows, err := s.Query(ctx, fmt.Sprintf(`WITH n AS (
+	SELECT TOP (65536) CAST(ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) - 1 AS int) AS i
+	FROM sys.all_columns a CROSS JOIN sys.all_columns b)
+SELECT i FROM (SELECT i, CAST(NCHAR(i) COLLATE %s AS varchar(8)) AS v FROM n WHERE i NOT BETWEEN 55296 AND 57343) t
+WHERE CAST(v AS nvarchar(8)) COLLATE Latin1_General_100_BIN2 = NCHAR(i) AND DATALENGTH(v) > 0
+ORDER BY i`, collation))
+	if err != nil {
+		return nil, err
+	}
+	held = make([]int, len(rows))
+	for i, row := range rows {
+		held[i] = int(Int(row[0]))
+	}
+	s.mu.Lock()
+	if s.codePages == nil {
+		s.codePages = map[string][]int{}
+	}
+	s.codePages[key] = held
+	s.mu.Unlock()
+	return held, nil
 }
