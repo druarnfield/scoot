@@ -166,3 +166,21 @@ func TestNoSQLServerColumnIsMarkedForTheRelabel(t *testing.T) {
 		}
 	}
 }
+
+// unknown_string_length says to declare a length, so only an override that
+// declares the column's type silences it: one that declares nullability
+// alone leaves the length as unknown as it was.
+func TestOnlyADeclaredTypeSilencesUnknownStringLength(t *testing.T) {
+	def, err := definition.FromOracleQuery([]source.Column{{Name: "NAME", Type: "VARCHAR"}, {Name: "NOTE", Type: "VARCHAR"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	no := false
+	def, err = def.Override([]definition.Override{{Column: "name", Nullable: &no}, {Column: "note", Type: "nvarchar(200)", Nullable: &no}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(def.Warnings) != 1 || def.Warnings[0].Code != engine.WarnUnknownStringLength || *def.Warnings[0].Column != "NAME" {
+		t.Errorf("warnings %+v, want NAME's unknown_string_length alone", def.Warnings)
+	}
+}

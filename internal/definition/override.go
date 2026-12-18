@@ -3,6 +3,8 @@ package definition
 import (
 	"fmt"
 	"strings"
+
+	"github.com/druarnfield/scoot/internal/engine"
 )
 
 // Override is a column override as a pipeline declares it: the type, the
@@ -39,7 +41,8 @@ func (e *MissingOverrideColumns) Error() string {
 // keeps the extract's name: an override never renames. An overridden char
 // or varchar is written without a collation, so it takes the target
 // database's default. A warning about a column an override names is
-// silenced; the others are kept. The error is a *MissingOverrideColumns
+// silenced, except unknown_string_length under an override that declares no
+// type; the others are kept. The error is a *MissingOverrideColumns
 // when an override names a column the extract lacks.
 func (d Definition) Override(overrides []Override) (Definition, error) {
 	out := Definition{Columns: append([]Column(nil), d.Columns...), DefaultCollation: d.DefaultCollation}
@@ -75,10 +78,12 @@ func (d Definition) Override(overrides []Override) (Definition, error) {
 	for _, w := range d.Warnings {
 		silenced := false
 		for _, c := range out.Columns {
-			if c.Overridden && w.Column != nil && strings.EqualFold(c.Name, *w.Column) {
-				silenced = true
-				break
+			if !c.Overridden || w.Column == nil || !strings.EqualFold(c.Name, *w.Column) {
+				continue
 			}
+			// An unknown length stays unknown until a type is declared.
+			silenced = w.Code != engine.WarnUnknownStringLength || c.Declared != nil
+			break
 		}
 		if !silenced {
 			out.Warnings = append(out.Warnings, w)
