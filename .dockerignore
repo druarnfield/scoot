@@ -1,0 +1,6 @@
+# Allow-list: only what the build reads.
+*
+!go.mod
+!go.sum
+!cmd/
+!internal/

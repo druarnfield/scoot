@@ -1,0 +1,30 @@
+name: Pull request
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pull-request-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Tests and image build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Format and vet
+        run: make check
+      - name: Go tests
+        run: make test
+      # Builds the image exactly as `make image` does locally and runs the
+      # tests that drive it. Nothing is pushed.
+      - name: Build the image and test it
+        run: make test-image
