@@ -46,3 +46,21 @@ Never put a real server's password in a file in the repository. Export it from w
 - Write fixture rows out row by row. Generate rows only for a volume test or the 100,000-row slice boundary.
 - A test that needs the state schema missing, or at a version of its choosing, cannot share the test database: `testdb.NewDatabase(t)` gives it a database of its own.
 - There is no Go SQL Server driver in scoot, and none in the tests: fixture and checking statements go through `f.Exec` and `f.Query`, which use the same extension the engine does.
+
+## Golden files
+
+What `plan` prints, its JSON document and the DDL scoot generates are compared with files under `testdata/`:
+
+| Files | Written by |
+|---|---|
+| `internal/plan/testdata/*.json` | The planning module, from a fake catalog in its tests |
+| `internal/cli/testdata/plan_*.txt` | The CLI, rendering those same JSON documents |
+| `internal/definition/testdata/*.sql` | The DDL of a first run |
+
+After a change that is meant to alter one, rewrite them and review the diff as you would code:
+
+```sh
+go test ./internal/plan/ ./internal/definition/ -update && go test ./internal/cli/ -update
+```
+
+The JSON documents are a contract: a field or code may be added, none renamed or removed. The text is not.

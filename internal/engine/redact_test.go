@@ -70,11 +70,37 @@ func TestARedactorCleansAnEventAnErrorAndARunResult(t *testing.T) {
 		t.Errorf("harmless error: %v", err)
 	}
 
-	res := r.RunResult(engine.RunResult{Pipelines: []engine.PipelineResult{
+	res := engine.Redact(r, engine.RunResult{Pipelines: []engine.PipelineResult{
 		{Pipeline: "a", Error: &engine.PipelineError{Message: "pa55word"}, Skip: &engine.Skip{Message: "pa55word"}},
 		{Pipeline: "b"},
 	}})
 	if res.Pipelines[0].Error.Message != "***" || res.Pipelines[0].Skip.Message != "***" || res.Pipelines[1].Error != nil {
 		t.Errorf("run result: %+v", res.Pipelines)
+	}
+}
+
+func TestRedactCopiesAnyResultWithEveryStringRedacted(t *testing.T) {
+	r := engine.NewRedactor("pa55word")
+	key := "run pa55word"
+	in := engine.PlanResult{
+		Project: "p", RunKey: &key,
+		Pipelines: []engine.PipelinePlan{{
+			Pipeline: "orders",
+			Block:    &engine.Block{Code: engine.BlockSourceUnreachable, Message: "login pa55word failed"},
+			Warnings: []engine.Warning{{Message: "pa55word"}},
+		}},
+	}
+	out := engine.Redact(r, in)
+	if out.Pipelines[0].Block.Message != "login *** failed" || out.Pipelines[0].Warnings[0].Message != "***" || *out.RunKey != "run ***" {
+		t.Errorf("redacted: %+v", out.Pipelines[0])
+	}
+	// The original is untouched.
+	if in.Pipelines[0].Block.Message != "login pa55word failed" || key != "run pa55word" || in.Pipelines[0].Warnings[0].Message != "pa55word" {
+		t.Errorf("the original changed: %+v", in.Pipelines[0])
+	}
+	// Lists stay lists and nil stays nil.
+	empty := engine.Redact(r, engine.PlanResult{Pipelines: []engine.PipelinePlan{}})
+	if empty.Pipelines == nil || empty.RunKey != nil {
+		t.Errorf("empty: %+v", empty)
 	}
 }

@@ -1,0 +1,100 @@
+{
+  "project": "finance_dw",
+  "environment": "dev",
+  "full_refresh": true,
+  "run_key": "nightly 2026-12-18",
+  "state_schema_exists": false,
+  "summary": {
+    "selected": 3,
+    "would_run": 1,
+    "blocked": 2,
+    "skipped": 0,
+    "warnings": 0
+  },
+  "pipelines": [
+    {
+      "pipeline": "dim_account",
+      "source": "erp",
+      "target": "dw.dim.account",
+      "strategy": "full",
+      "group_by": [],
+      "clustered_index": null,
+      "outcome": "would_run",
+      "action": "create_table",
+      "first_run": true,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": null,
+      "definition": [
+        {
+          "column": "account_id",
+          "type": "int",
+          "nullable": true
+        },
+        {
+          "column": "Account Name",
+          "type": "nvarchar(80)",
+          "nullable": true
+        },
+        {
+          "column": "opened_at",
+          "type": "datetime2(3)",
+          "nullable": true
+        },
+        {
+          "column": "active",
+          "type": "bit",
+          "nullable": true
+        }
+      ],
+      "definition_changes": [],
+      "warnings": [],
+      "block": null,
+      "skip": null
+    },
+    {
+      "pipeline": "fact_activity",
+      "source": "erp",
+      "target": "dw.fact.activity",
+      "strategy": "append",
+      "group_by": [],
+      "clustered_index": null,
+      "outcome": "blocked",
+      "action": null,
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": null,
+      "definition": null,
+      "definition_changes": [],
+      "warnings": [],
+      "block": {
+        "code": "missing_schema",
+        "message": "the schema of dw.fact.activity does not exist and the environment's create_schemas is false: create the schema, or set create_schemas to true"
+      },
+      "skip": null
+    },
+    {
+      "pipeline": "legacy_customers",
+      "source": "erp",
+      "target": "dw.dbo.customers",
+      "strategy": "full",
+      "group_by": [],
+      "clustered_index": null,
+      "outcome": "blocked",
+      "action": null,
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": null,
+      "definition": null,
+      "definition_changes": [],
+      "warnings": [],
+      "block": {
+        "code": "target_not_managed",
+        "message": "dw.dbo.customers exists and scoot has no record of creating it; scoot writes only to targets it created: drop or rename the table, or give the pipeline another target"
+      },
+      "skip": null
+    }
+  ]
+}

@@ -28,6 +28,9 @@ const (
 const usage = `Usage:
   scoot run [--project-dir DIR] [--environment NAME] [LOG FLAGS]
                      run the project's pipelines against one environment
+  scoot plan [--project-dir DIR] [--environment NAME] [--format text|json] [LOG FLAGS]
+                     show what a run would do to each target, reading
+                     metadata only: no source row is read, nothing is written
   scoot validate [--project-dir DIR] [--format text|json] [LOG FLAGS]
                      check the project's files without connecting to anything
   scoot --version    print the engine, DuckDB and extension versions
@@ -35,7 +38,7 @@ const usage = `Usage:
 
   --project-dir DIR  the project directory; the default is the working directory
   --environment NAME, -e NAME
-                     the environment to run against; the default is
+                     the environment to run or plan against; the default is
                      SCOOT_ENVIRONMENT, then the project's default_environment
   --format json      print the command's result as one JSON document
   --log-format text|json
@@ -48,10 +51,12 @@ const usage = `Usage:
 
 Log lines are coloured only when stderr is a terminal and NO_COLOR is unset.
 
-run writes log lines to stderr and nothing to stdout.
+run writes log lines to stderr and nothing to stdout. plan and validate
+write their result to stdout.
 
 Exit codes: 0 nothing bad found, 1 a problem is reported (a pipeline run
-failed), 2 scoot could not do its job.
+failed, a plan has a blocked pipeline, validate found a problem), 2 scoot
+could not do its job.
 `
 
 // App is the command line with everything it touches injected.
@@ -140,6 +145,8 @@ func (a App) run(ctx context.Context, args []string) (int, error) {
 		return a.validate(ctx, args[1:])
 	case arg == "run":
 		return a.runCommand(ctx, args[1:])
+	case arg == "plan":
+		return a.planCommand(ctx, args[1:])
 	case strings.HasPrefix(arg, "-"):
 		return 0, usageError(fmt.Sprintf("unknown flag %q", flagName(arg)))
 	default:

@@ -169,6 +169,7 @@ func TestTheLogLevelIsTheEnginesMinimumLevel(t *testing.T) {
 		"run --log-level=warn":       engine.LevelWarn,
 		"run --log-level error":      engine.LevelError,
 		"validate --log-level debug": engine.LevelDebug,
+		"plan --log-level warn":      engine.LevelWarn,
 	} {
 		eng := succeededRun()
 		_, opts := logRun(eng, nil, false, strings.Fields(args)...)

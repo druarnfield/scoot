@@ -134,56 +134,26 @@ func (r *run) stages(ctx context.Context) *failure {
 		return fail(engine.FailTargetLockHeld, "another run holds the lock on %s", target)
 	}
 
-	// The source is connected to afresh for each pipeline run.
-	if r.Source.SQLServer == nil || r.Pipeline.File.Table == "" {
-		return fail(engine.BlockSourceMetadataFailed,
-			"this engine reads only a SQL Server source's table; an Oracle source, a query and a query_file are not built yet")
-	}
-	cfg, problems := r.Source.SQLServer.ResolveAt(r.Source.Path, r.LookupEnv)
-	if len(problems) > 0 {
-		return fail(engine.BlockSourceUnreachable, "the source %s cannot be connected to: %s", r.Source.Name, problems[0].Message)
-	}
-	src, err := mssql.Connect(ctx, r.DB, "src_"+r.Name, mssql.Config{
-		Host: cfg.Host, Port: cfg.Port, Database: cfg.Database, User: cfg.User, Password: cfg.Password,
-		TrustServerCertificate: cfg.TrustServerCertificate, HostNameInCertificate: cfg.HostNameInCertificate,
-	})
-	if err != nil {
-		return failWith(engine.BlockSourceUnreachable, err, "the source %s could not be connected to", r.Source.Name)
-	}
-	defer src.Close()
+	// The source is connected to afresh for each pipeline run, so a source
+	// that came back during a long run is used.
+	conn := ConnectSource(ctx, r.DB, "src_"+r.Name, r.Source, r.LookupEnv)
+	defer conn.Close()
 
-	// What the run would do, decided as plan decides it.
-	object, err := source.ParseSQLServerObject(r.Pipeline.File.Table)
-	if err != nil {
-		return fail(engine.BlockSourceMetadataFailed, "%v", err)
-	}
-	columns, err := src.TableColumns(ctx, object)
-	if err != nil {
-		return failWith(engine.BlockSourceMetadataFailed, err, "the columns of %s could not be read from the source %s", r.Pipeline.File.Table, r.Source.Name)
-	}
-	def, err := definition.FromSQLServerTable(columns)
-	if err != nil {
-		return fail(engine.BlockRefusedType, "%s has %v", r.Pipeline.File.Table, err)
-	}
-	there, err := mssql.ReadTarget(ctx, r.Environment, target.Database, target.Schema, target.Name)
+	// What the run would do, decided as plan decides it: from the same
+	// facts, by the same function.
+	facts, err := Inspect(ctx, Subject{
+		Environment: r.Environment, Project: r.Project, StateSchemaExists: true,
+		Pipeline: r.Pipeline, Source: r.Source, Connection: conn,
+		Target: target, CreateSchemas: r.CreateSchemas,
+	})
 	if err != nil {
 		return failWith(engine.FailApplyFailed, err, "could not read what is at %s", target)
 	}
-	managed, err := state.ReadTarget(ctx, r.Environment, r.Project, target.Key())
-	if err != nil {
-		return failWith(engine.FailApplyFailed, err, "could not read the record of %s", target)
-	}
-	decision := plan.Decide(plan.Input{
-		Strategy:      r.Pipeline.File.Strategy,
-		CreateSchemas: r.CreateSchemas,
-		Target: plan.Target{
-			Name: target.String(), DatabaseExists: there.DatabaseExists, SchemaExists: there.SchemaExists,
-			TableExists: there.TableExists, Managed: managed != nil,
-		},
-	})
+	decision := plan.Decide(facts.Input)
 	if decision.Block != nil {
 		return fail(decision.Block.Code, "%s", decision.Block.Message)
 	}
+	src, object, columns, def := conn.Server, facts.Object, facts.Columns, *decision.Definition
 	if decision.Action != engine.ActionCreateTable {
 		return fail(engine.FailApplyFailed, "%s already exists as a managed target, and this engine runs only a first run: a later run is not built yet", target)
 	}
@@ -191,7 +161,7 @@ func (r *run) stages(ctx context.Context) *failure {
 	// Whatever holds the load table's name is a leftover: the lock covers
 	// it.
 	load := definition.LoadTable(target)
-	if there.SchemaExists {
+	if facts.Input.Target.SchemaExists {
 		if _, err := r.Environment.Exec(ctx, definition.DropTable(load)); err != nil {
 			return failWith(engine.FailLoadFailed, err, "could not drop the leftover load table %s", load)
 		}

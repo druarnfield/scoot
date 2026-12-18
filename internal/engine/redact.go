@@ -2,6 +2,7 @@ package engine
 
 import (
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 )
@@ -76,27 +77,64 @@ func (r Redactor) Error(err error) error {
 	return err
 }
 
-// RunResult redacts each pipeline's error and skip message.
-func (r Redactor) RunResult(res RunResult) RunResult {
-	if res.Pipelines == nil {
-		return res
+// Redact returns a copy of a value with every string in it redacted: every
+// field, element and pointed-to value, however deep. The value itself is not
+// changed. Use it for a result: what it does not reach (an unexported field,
+// an interface, a map key) a result does not have.
+func Redact[T any](r Redactor, v T) T {
+	if len(r.values) == 0 {
+		return v
 	}
-	res.Pipelines = slices.Clone(res.Pipelines)
-	for i := range res.Pipelines {
-		res.Pipelines[i] = r.PipelineResult(res.Pipelines[i])
-	}
-	return res
+	in := reflect.ValueOf(&v).Elem()
+	out := reflect.New(in.Type()).Elem()
+	r.copy(out, in)
+	return out.Interface().(T)
 }
 
-// PipelineResult redacts a pipeline's error and skip message.
-func (r Redactor) PipelineResult(p PipelineResult) PipelineResult {
-	p.Error = r.pipelineError(p.Error)
-	if p.Skip != nil {
-		skip := *p.Skip
-		skip.Message = r.String(skip.Message)
-		p.Skip = &skip
+func (r Redactor) copy(dst, src reflect.Value) {
+	switch src.Kind() {
+	case reflect.String:
+		dst.SetString(r.String(src.String()))
+	case reflect.Pointer:
+		if src.IsNil() {
+			return
+		}
+		p := reflect.New(src.Type().Elem())
+		r.copy(p.Elem(), src.Elem())
+		dst.Set(p)
+	case reflect.Slice:
+		if src.IsNil() {
+			return
+		}
+		s := reflect.MakeSlice(src.Type(), src.Len(), src.Len())
+		for i := range src.Len() {
+			r.copy(s.Index(i), src.Index(i))
+		}
+		dst.Set(s)
+	case reflect.Array:
+		for i := range src.Len() {
+			r.copy(dst.Index(i), src.Index(i))
+		}
+	case reflect.Map:
+		if src.IsNil() {
+			return
+		}
+		m := reflect.MakeMapWithSize(src.Type(), src.Len())
+		for it := src.MapRange(); it.Next(); {
+			v := reflect.New(src.Type().Elem()).Elem()
+			r.copy(v, it.Value())
+			m.SetMapIndex(it.Key(), v)
+		}
+		dst.Set(m)
+	case reflect.Struct:
+		for i := range src.NumField() {
+			if dst.Field(i).CanSet() {
+				r.copy(dst.Field(i), src.Field(i))
+			}
+		}
+	default:
+		dst.Set(src)
 	}
-	return p
 }
 
 func (r Redactor) pipelineError(e *PipelineError) *PipelineError {

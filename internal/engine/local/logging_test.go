@@ -240,3 +240,37 @@ func TestALongStageLogsProgressWithTheRowsSoFar(t *testing.T) {
 		}
 	}
 }
+
+// A source that refuses the login blocks its pipeline in the plan; the
+// block's message, from the extension's text, is redacted.
+func TestAPasswordIsRedactedFromAPlan(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	f.Exec("CREATE TABLE " + f.Table("src") + " (id int NOT NULL)")
+	const secret = "pl4n-secret-value"
+	vars := f.Env()
+	vars["SRC_USER"] = secret
+	vars["SRC_PASSWORD"] = secret
+	source := strings.NewReplacer(
+		"user: {env: "+testdb.EnvMSSQLUser+"}", "user: {env: SRC_USER}",
+		"password: {env: "+testdb.EnvMSSQLPassword+"}", "password: {env: SRC_PASSWORD}",
+	).Replace(f.SourceFile())
+	dir := writeProject(t, map[string]string{
+		"scoot_project.yaml": f.ProjectFile(),
+		"sources/src.yaml":   source,
+		"pipelines/dst.yaml": fullPipeline(f, "src", "dst"),
+	})
+
+	result, err := local.New(engine.Options{LookupEnv: env(vars)}).Plan(context.Background(), engine.PlanRequest{ProjectDir: dir})
+	if err != nil || len(result.Pipelines) != 1 || result.Pipelines[0].Block == nil {
+		t.Fatalf("want one blocked pipeline: %v %+v", err, result)
+	}
+	block := result.Pipelines[0].Block
+	if block.Code != engine.BlockSourceUnreachable || !strings.Contains(block.Message, "'***'") {
+		t.Errorf("block: %+v", block)
+	}
+	doc, _ := json.Marshal(result)
+	if strings.Contains(string(doc), secret) {
+		t.Errorf("the plan shows the password: %s", doc)
+	}
+}
