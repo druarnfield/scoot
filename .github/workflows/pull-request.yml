@@ -1,12 +1,15 @@
 name: Pull request
 
-# A pull request, and every push to a ticket branch: a ticket's tests run on a
-# machine and databases of their own, whether or not it has a pull request yet.
+# A pull request, and every push to a ticket branch or an integration branch.
+# A ticket's tests run on a machine and databases of their own, whether or not
+# it has a pull request yet. An integration branch (feat/**) gets the full run
+# on every merge into it, so what the tickets make together is tested too.
 on:
   pull_request:
   push:
     branches:
       - "ticket/**"
+      - "feat/**"
 
 permissions:
   contents: read
