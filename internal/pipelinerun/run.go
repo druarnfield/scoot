@@ -156,7 +156,7 @@ func Run(ctx context.Context, req Request) (engine.PipelineResult, Applied) {
 	}}
 	// A statement of this pipeline run says so.
 	if req.Emit != nil {
-		ctx = mssql.WithTrace(ctx, func(statement string) {
+		ctx = duck.WithTrace(ctx, func(statement string) {
 			req.Emit(engine.Event{
 				Event: engine.EventLog, Level: engine.LevelDebug, RunID: &r.RunID, Pipeline: &r.Pipeline.Name, Message: statement,
 			})

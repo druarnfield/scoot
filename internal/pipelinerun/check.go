@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/druarnfield/scoot/internal/definition"
+	"github.com/druarnfield/scoot/internal/duck"
 )
 
 // stagedDB is the DuckDB a staged extract is in.
@@ -48,7 +49,7 @@ func Check(ctx context.Context, db stagedDB, stage string, def definition.Defini
 		if unconverted[d.Check.Column] {
 			continue
 		}
-		_, err := db.ExecContext(ctx, fmt.Sprintf(`ALTER TABLE %s ALTER COLUMN %s SET DATA TYPE %s USING %s`,
+		_, err := execStaged(ctx, db, fmt.Sprintf(`ALTER TABLE %s ALTER COLUMN %s SET DATA TYPE %s USING %s`,
 			quoteDuck(stage), quoteDuck(d.Check.Column), d.Type, d.Using))
 		if err != nil {
 			return nil, fmt.Errorf("reading the dates of column %s: %w", d.Check.Column, err)
@@ -73,7 +74,7 @@ func Check(ctx context.Context, db stagedDB, stage string, def definition.Defini
 			continue
 		}
 		// A narrower numeric precision or scale rounds here.
-		_, err := db.ExecContext(ctx, fmt.Sprintf(`ALTER TABLE %s ALTER COLUMN %s SET DATA TYPE %s`,
+		_, err := execStaged(ctx, db, fmt.Sprintf(`ALTER TABLE %s ALTER COLUMN %s SET DATA TYPE %s`,
 			quoteDuck(stage), quoteDuck(c.Name), c.Declared.DuckDB()))
 		if err != nil {
 			return nil, fmt.Errorf("converting column %s to %s: %w", c.Name, c.Type, err)
@@ -114,7 +115,7 @@ func offended(ctx context.Context, db stagedDB, stage string, checks []definitio
 	for i, c := range checks {
 		counts[i] = "count(*) FILTER (WHERE " + c.Offends + ")"
 	}
-	rows, err := db.QueryContext(ctx, "SELECT "+strings.Join(counts, ", ")+" FROM "+quoteDuck(stage))
+	rows, err := queryStaged(ctx, db, "SELECT "+strings.Join(counts, ", ")+" FROM "+quoteDuck(stage))
 	if err != nil {
 		return nil, err
 	}
@@ -154,7 +155,7 @@ func offended(ctx context.Context, db stagedDB, stage string, checks []definitio
 // offendingValues are the first distinct values that offend a test, in
 // order, and whether there are more than are returned.
 func offendingValues(ctx context.Context, db stagedDB, stage string, c definition.Check) ([]string, bool, error) {
-	rows, err := db.QueryContext(ctx, fmt.Sprintf("SELECT DISTINCT %s AS v FROM %s WHERE %s ORDER BY v LIMIT %d",
+	rows, err := queryStaged(ctx, db, fmt.Sprintf("SELECT DISTINCT %s AS v FROM %s WHERE %s ORDER BY v LIMIT %d",
 		c.Shows, quoteDuck(stage), c.Offends, shownValues+1))
 	if err != nil {
 		return nil, false, err
@@ -175,4 +176,16 @@ func offendingValues(ctx context.Context, db stagedDB, stage string, c definitio
 		return values[:shownValues], true, nil
 	}
 	return values, false, nil
+}
+
+// execStaged and queryStaged run one DuckDB statement over the staged
+// extract, traced as every statement of a pipeline run is.
+func execStaged(ctx context.Context, db stagedDB, statement string) (sql.Result, error) {
+	duck.Trace(ctx, statement)
+	return db.ExecContext(ctx, statement)
+}
+
+func queryStaged(ctx context.Context, db stagedDB, statement string) (*sql.Rows, error) {
+	duck.Trace(ctx, statement)
+	return db.QueryContext(ctx, statement)
 }

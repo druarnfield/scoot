@@ -19,11 +19,13 @@ func (d *Database) Stage(ctx context.Context, duckTable string, object source.Or
 	for i, c := range columns {
 		items[i] = stageExpression(c) + " AS " + quoteDuck(c.Name)
 	}
+	sql := source.OracleSelect(object, columns)
+	duck.Trace(ctx, sql)
 	return await(ctx, d, func() (n int64, err error) {
 		err = d.db.QueryRowContext(ctx,
 			fmt.Sprintf("CREATE TABLE %s AS SELECT %s FROM oracle_query('%s', ?) WHERE %s",
 				quoteDuck(duckTable), strings.Join(items, ", "), d.name, duck.RowCounter),
-			source.OracleSelect(object, columns)).Scan(&n)
+			sql).Scan(&n)
 		return n, err
 	})
 }

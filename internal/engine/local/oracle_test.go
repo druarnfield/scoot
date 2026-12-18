@@ -413,3 +413,37 @@ func TestOracleScannerIsLoadedOnlyWhenASelectedPipelineUsesAnOracleSource(t *tes
 		t.Error("the Oracle pipeline's target was created")
 	}
 }
+
+// At debug a run says every statement it sends, not only SQL Server's: the
+// SELECT Oracle is sent, and the statements DuckDB runs over the staged
+// extract for the check.
+func TestOracleAndDuckDBStatementsAppearAtDebug(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	o := testdb.NewOracle(t)
+	table := o.CreateTable("TRACED", `order_id NUMBER(10) NOT NULL, customer VARCHAR2(40 CHAR)`)
+	o.Exec("INSERT INTO " + table + " VALUES (1, 'a')")
+	dir, vars := oracleProject(t, f, o, map[string]string{"traced": oraclePipeline(f, table, "traced")})
+
+	sink := &events{}
+	eng := local.New(engine.Options{LookupEnv: env(vars), Sink: sink, MinLevel: engine.LevelDebug})
+	result, err := eng.Run(context.Background(), engine.RunRequest{ProjectDir: dir})
+	everySucceeded(t, result, err)
+
+	var toOracle, inDuckDB bool
+	for _, ev := range sink.list {
+		if ev.Event != engine.EventLog || ev.Level != engine.LevelDebug {
+			continue
+		}
+		if strings.HasPrefix(ev.Message, "SELECT ") && strings.Contains(ev.Message, `"ORDER_ID"`) && strings.Contains(ev.Message, "TRACED") &&
+			!strings.Contains(ev.Message, "[") {
+			toOracle = true
+		}
+		if strings.Contains(ev.Message, "count(*) FILTER") && strings.Contains(ev.Message, "stage_") {
+			inDuckDB = true
+		}
+	}
+	if !toOracle || !inDuckDB {
+		t.Errorf("debug events: the SELECT sent to Oracle %t, the check's statement in DuckDB %t; want both", toOracle, inDuckDB)
+	}
+}

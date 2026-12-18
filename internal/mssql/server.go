@@ -206,29 +206,12 @@ type querier interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 }
 
-// traceKey carries the function that is told each statement.
-type traceKey struct{}
-
-// WithTrace returns a context under which each statement scoot sends, T-SQL
-// or the DuckDB statement that carries it, is first given to fn. fn may be
-// called from several goroutines. Credentials are never traced: they go in
-// a secret, which is not a statement anyone is told.
-func WithTrace(ctx context.Context, fn func(statement string)) context.Context {
-	return context.WithValue(ctx, traceKey{}, fn)
-}
-
-func trace(ctx context.Context, statement string) {
-	if fn, ok := ctx.Value(traceKey{}).(func(string)); ok {
-		fn(statement)
-	}
-}
-
 // execOn and queryOn run one statement on q, a connection of db or db
 // itself. The channel they return is nil unless the caller was cancelled and
 // went on without the statement (duck.Await): it is closed when the
 // statement ends and q is free again.
 func execOn(ctx context.Context, db *duck.DB, q querier, name, tsql string) (int64, error, <-chan struct{}) {
-	trace(ctx, tsql)
+	duck.Trace(ctx, tsql)
 	n, err, left := duck.Await(ctx, db, func() (int64, error) {
 		var n int64
 		rows, err := q.QueryContext(ctx, fmt.Sprintf("SELECT mssql_exec('%s', ?)", name), tsql)
@@ -247,7 +230,7 @@ func execOn(ctx context.Context, db *duck.DB, q querier, name, tsql string) (int
 }
 
 func queryOn(ctx context.Context, db *duck.DB, q querier, name, tsql string) ([][]any, error, <-chan struct{}) {
-	trace(ctx, tsql)
+	duck.Trace(ctx, tsql)
 	out, err, left := duck.Await(ctx, db, func() ([][]any, error) {
 		rows, err := q.QueryContext(ctx, fmt.Sprintf("SELECT * FROM mssql_scan('%s', ?)", name), tsql)
 		if err != nil {
@@ -279,7 +262,7 @@ func queryOn(ctx context.Context, db *duck.DB, q querier, name, tsql string) ([]
 // stream, and returns how many it read. The rows so far are counted into
 // the context's counter (duck.CountRows).
 func (s *Server) Stage(ctx context.Context, duckTable, tsql string) (int64, error) {
-	trace(ctx, tsql)
+	duck.Trace(ctx, tsql)
 	n, err, left := duck.Await(ctx, s.db, func() (n int64, err error) {
 		err = s.db.QueryRowContext(ctx,
 			fmt.Sprintf("CREATE TABLE %s AS SELECT * FROM mssql_scan('%s', ?) WHERE %s", quoteDuck(duckTable), s.name, duck.RowCounter), tsql).Scan(&n)
@@ -312,7 +295,7 @@ func (s *Server) BulkInsert(ctx context.Context, database, schema, table string,
 		duckQuery = "SELECT q.* FROM (" + duckQuery + ") AS q, range(2)"
 	}
 	insert := fmt.Sprintf("INSERT INTO %s.%s.%s (%s) %s", catalog, quoteDuck(schema), quoteDuck(table), strings.Join(quoted, ", "), duckQuery)
-	trace(ctx, insert)
+	duck.Trace(ctx, insert)
 	// A cancelled caller goes on without an insert the server is silent on;
 	// the insert then fails or rolls back on its own.
 	n, err, left := duck.Await(ctx, s.db, func() (int64, error) { return s.insert(ctx, insert) })

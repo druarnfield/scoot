@@ -66,7 +66,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 	}
 	// Every statement of the run is a debug event.
 	if c.enabled(engine.LevelDebug) {
-		ctx = mssql.WithTrace(ctx, func(statement string) {
+		ctx = duck.WithTrace(ctx, func(statement string) {
 			c.emit(engine.Event{Event: engine.EventLog, Level: engine.LevelDebug, RunID: &runID, Message: statement})
 		})
 	}

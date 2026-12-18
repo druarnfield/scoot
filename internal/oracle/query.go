@@ -29,10 +29,12 @@ func (d *Database) QueryColumns(ctx context.Context, sql string) ([]source.Colum
 		return nil, &Error{Text: "the query ends with a semicolon, which Oracle does not take in a statement sent to it: take it out"}
 	}
 	// The line breaks keep a trailing -- comment of the query to itself.
+	described := "SELECT * FROM (\n" + sql + "\n) WHERE 1 = 0"
+	duck.Trace(ctx, described)
 	return await(ctx, d, func() ([]source.Column, error) {
 		rows, err := d.db.QueryContext(ctx,
 			fmt.Sprintf("SELECT column_name, column_type FROM (DESCRIBE SELECT * FROM oracle_query('%s', ?))", d.name),
-			"SELECT * FROM (\n"+sql+"\n) WHERE 1 = 0")
+			described)
 		if err != nil {
 			return nil, err
 		}
@@ -60,6 +62,7 @@ func (d *Database) StageQuery(ctx context.Context, duckTable, sql string, column
 	for i, c := range columns {
 		items[i] = stageQueryExpression(c) + " AS " + quoteDuck(c.Name)
 	}
+	duck.Trace(ctx, sql)
 	return await(ctx, d, func() (n int64, err error) {
 		err = d.db.QueryRowContext(ctx,
 			fmt.Sprintf("CREATE TABLE %s AS SELECT %s FROM oracle_query('%s', ?) WHERE %s",

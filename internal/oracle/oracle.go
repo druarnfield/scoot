@@ -122,6 +122,7 @@ func (d *Database) Query(ctx context.Context, sql string) ([][]any, error) {
 // query runs a query in Oracle's own SQL and returns its rows as a DuckDB
 // select list makes them.
 func (d *Database) query(ctx context.Context, selectList, sql string) ([][]any, error) {
+	duck.Trace(ctx, sql)
 	return await(ctx, d, func() ([][]any, error) {
 		rows, err := d.db.QueryContext(ctx, fmt.Sprintf("SELECT %s FROM oracle_query('%s', ?)", selectList, d.name), sql)
 		if err != nil {
