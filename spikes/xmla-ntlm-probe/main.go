@@ -190,7 +190,7 @@ func rawNegotiate(flags uint32) []byte {
 	return b
 }
 
-var tokenRe = regexp.MustCompile(`<(?:\w+:)?(SspiHandshake|return)\b[^>]*>([^<]*)<`)
+var tokenRe = regexp.MustCompile(`<(?:\w+:)?(SspiHandshake)\b[^>]*>([^<]*)<`)
 var faultRe = regexp.MustCompile(`(?i)<(?:\w+:)?(Fault|Error|Exception)\b`)
 var sessionRe = regexp.MustCompile(`SessionId="([^"]+)"`)
 
@@ -593,6 +593,7 @@ func main() {
 	}
 	chal, err := base64.StdEncoding.DecodeString(strings.TrimSpace(m[2]))
 	if err != nil || len(chal) < 24 {
+		fmt.Printf("----- auth 1 response -----\n%s\n-----\n", resp)
 		die("challenge token is not base64: %v", err)
 	}
 	// The envelope around the token, with the token cut out: the challenge names the machine.
