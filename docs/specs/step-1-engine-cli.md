@@ -1,6 +1,6 @@
 # Step 1 spec: the engine and CLI in the image, for Oracle and SQL Server sources
 
-Assembled from the closed decisions indexed in [the map](https://github.com/druarnfield/scoot/issues/1). It states the final rule only: where a later ticket amended an earlier one, the amended rule is the one written here. Words in the glossary (`GLOSSARY.md`) are used as defined there. Anything marked **not run** or **not established** was carried from the ticket that said so. Anything marked **open** is a gap found while assembling; it links the ticket that will settle it and this document does not decide it.
+Assembled from the closed decisions indexed in [the map](https://github.com/druarnfield/scoot/issues/1). It states the final rule only: where a later ticket amended an earlier one, the amended rule is the one written here. Words in the glossary (`GLOSSARY.md`) are used as defined there. Anything marked **not run** or **not established** was carried from the ticket that said so. The gaps found while assembling were each settled by a ticket of their own and are written in here; none is open.
 
 ## Problem Statement
 
@@ -172,7 +172,7 @@ columns:
 | `table`, `query`, `query_file` | Exactly one. `table` is a source object; `query` is inline SQL; `query_file` is a path relative to `queries/`, ending `.sql`, that must exist |
 | `target` | Required. `schema.table` or `database.schema.table`. A two-part name uses the environment's default database. A three-part name is used as written in every environment |
 | `strategy` | Required, no default: `full`, `append` or `group_replace` |
-| `group_by` | List of grouping columns. Required for group replace, an error otherwise |
+| `group_by` | List of grouping columns. Required for group replace, an error otherwise. An empty list, or the same column twice ignoring case, is a `validate` problem |
 | `tags` | Optional list |
 | `protected` | Optional, default false. Any strategy |
 | `allow_empty` | Optional, default false. An error on anything but full |
@@ -212,7 +212,7 @@ Each is all or nothing per pipeline run.
 - A **protected pipeline** is skipped under `--full-refresh`. A first run is not affected.
 - A first run is the same under every strategy: scoot creates the target and loads the extract. `--full-refresh` has no effect on a first run, because there is nothing to discard.
 - A first run with an empty extract under append or group replace succeeds and creates the empty target, which is a managed target from then on. Under full it fails as any empty extract does, unless `allow_empty: true`, and creates nothing.
-- **Guards.** A pipeline run fails before touching a target that exists and is not a managed target; there is no way to adopt a table. A pipeline run fails and asks for `--full-refresh` when its strategy or grouping columns differ from those of its last successful pipeline run. A protected pipeline in that state stays failed until the protection is removed.
+- **Guards.** A pipeline run fails before touching a target that exists and is not a managed target; there is no way to adopt a table. A pipeline run fails and asks for `--full-refresh` when its strategy or grouping columns differ from those of its last successful pipeline run. Grouping columns are compared as sets, ignoring case and order, so re-ordering or re-casing `group_by` is no change. A protected pipeline in that state stays failed until the protection is removed.
 
 ### 5. Target definition
 
@@ -294,6 +294,7 @@ A SQL Server `query` / `query_file` result with a `char`, `varchar` or `text` co
 - `type` is a SQL Server type written as in T-SQL, from a fixed list of the types scoot can write. `nullable` is a boolean. Either or both.
 - `datetimeoffset`, `datetime2(7)` and `datetime2` with no precision are not on the list; `validate` says to use `datetime2(6)`. `time(7)` is allowed.
 - A column named in `columns` that the extract lacks is an error. `columns` does not rename.
+- A column named in `columns`, `group_by` or `clustered_index` matches an extract column ignoring case. Everything scoot records or shows (`_scoot`, `plan`, DDL) uses the extract's spelling, not the file's.
 - Scoot converts the extract to the declared type in DuckDB. A narrower scale or precision rounds.
 - An overridden `char` or `varchar` column takes the target database's default collation. Where that database's default code page is multi-byte (932, 936, 949, 950 or 65001), any `char` or `varchar` override, `varchar(max)` included, is refused in `plan` and `run`, and the message says to declare `nchar` / `nvarchar`. A column carrying its source's collation is not an override and is unaffected. Production's default collation is single-byte.
 - An override cannot state a collation. An author who needs a column in a particular collation leaves it un-overridden on a `table` pipeline, where it carries the source's.
@@ -305,6 +306,8 @@ A SQL Server `query` / `query_file` result with a `char`, `varchar` or `text` co
 - Every column is nullable unless an override says `nullable: false`. `NOT NULL` is never copied from the source.
 
 **Clustered index.** Nothing is inferred from the source. A target is a heap unless the pipeline declares `clustered_index`: ascending, non-unique, rowstore. No primary keys, nonclustered indexes or columnstore. It is refused when a listed column is missing, is a `max` type, or the key exceeds 900 bytes. It is never required. An index added to a managed target by hand does not survive a rebuild.
+
+**Grouping columns.** A `group_by` list is refused when a listed column is missing from the extract or lands as a `max` type (`varchar(max)`, `nvarchar(max)`, `varbinary(max)`), on a first run as on any other; the message names the column. No other type is refused. `float` and `real` are allowed and matched exactly as stored, which the authoring docs say. A nullable grouping column is allowed: a NULL matches itself. **Not run:** a `max` column through the group match.
 
 **Ownership.** Scoot never creates a database. It creates a missing schema when the environment's `create_schemas` is true; when false, a missing schema fails the pipeline run.
 
@@ -454,7 +457,7 @@ A `_scoot` schema in the environment's default database. Every row carries the p
 |---|---|
 | `run_id`, `pipeline` | Primary key |
 | `project`, `target` | The target as a three-part name |
-| `strategy`, `group_by` | As declared for this run |
+| `strategy`, `group_by` | As declared for this run, grouping columns in the extract's spelling |
 | `discarded` | Whether the target's rows were discarded (full, or a full refresh) |
 | `started_at`, `finished_at` | |
 | `outcome` | `running`, `succeeded`, `failed`, `skipped`, `interrupted` |
@@ -558,7 +561,7 @@ The text table shows `SKIPPED` or `BLOCKED` in the action column from the outcom
 |---|---|
 | `target_not_managed` | The target exists and scoot has no record of creating it |
 | `strategy_changed` | The strategy differs from the last successful pipeline run |
-| `group_by_changed` | The grouping columns differ from the last successful pipeline run |
+| `group_by_changed` | The grouping columns differ, as sets ignoring case and order, from the last successful pipeline run |
 | `definition_change_needs_full_refresh` | Under append or group replace: a column removed, or a type, length, precision or nullability changed |
 | `source_unreachable` | The pipeline's source could not be connected to |
 | `source_metadata_failed` | The source connected but its metadata could not be read: a source object that does not exist or cannot be seen, a query the source rejects, a missing privilege. Carries the source's error text |
@@ -568,12 +571,11 @@ The text table shows `SKIPPED` or `BLOCKED` in the action column from the outcom
 | `override_column_missing` | `columns` names a column the extract lacks |
 | `invalid_column_names` | Two extract columns differing only by case, or a name over 128 characters |
 | `invalid_clustered_index` | A listed column is missing, is a `max` type, or the key exceeds 900 bytes |
+| `invalid_group_by` | A grouping column is missing from the extract or is a `max` type |
 | `missing_database` | The target's database does not exist |
 | `missing_schema` | The target's schema does not exist and `create_schemas` is false |
 
 A pipeline blocked by `source_unreachable` or `source_metadata_failed` shows its definition as `-`. In `run`, a pipeline run connects to its source afresh, so a source that comes back during a long run is used; this is not a retry, and while a source stays down each of its pipelines costs one connection timeout. Scoot sets no connection timeout of its own.
-
-**Open:** a grouping column the extract lacks ([A grouping column the extract lacks](https://github.com/druarnfield/scoot/issues/62)).
 
 ### 13. The engine interface (ADR 0007, "Engine result types are the JSON contract")
 
@@ -628,8 +630,20 @@ The engine error has `code`, `message` and `problems`; a problem is `{path, line
 
 - Top level: `project`, `environment`, `full_refresh`, `run_key`, `state_schema_exists`, `summary`, `pipelines`.
 - `summary`: `selected`, `would_run`, `blocked`, `skipped`, `warnings`.
-- Per pipeline: `pipeline`, `source`, `target`, `strategy`, `group_by`, `outcome`, `action`, `first_run`, `grants_lost`, `creates_schema`, `target_rows`, `definition`, `definition_changes`, `warnings`, `block`, `skip`.
-- `definition` is filled on a first run and `null` otherwise; `definition_changes` is `[]` on a first run. **Open:** the fields and codes of their entries ([The shape of a definition and a definition change in the plan result](https://github.com/druarnfield/scoot/issues/63)).
+- Per pipeline: `pipeline`, `source`, `target`, `strategy`, `group_by`, `clustered_index`, `outcome`, `action`, `first_run`, `grants_lost`, `creates_schema`, `target_rows`, `definition`, `definition_changes`, `warnings`, `block`, `skip`.
+- `clustered_index` is the declared key columns in key order, or `null` for a heap. It is always filled, not only on a first run, and is not part of `definition`.
+- `definition` is filled on a first run and `null` otherwise; `definition_changes` is `[]` on a first run.
+- A `definition` entry is `{column, type, nullable}`, one per column in the extract's order. `type` is the type as the DDL writes it, a carried collation included. A column's warnings are in `warnings` and not repeated here.
+- A `definition_changes` entry is `{change, column, from, to}`. `from` and `to` are each `null` or `{type, nullable, clustered_index}`. A column change fills `type` and `nullable` on both sides and leaves `clustered_index` `null`; `from` is `null` for an added column and `to` for a removed one. An index change has `column` `null` and fills only `clustered_index`, the key columns in order; a side is `null` where there is no index.
+- There is one entry per changed column and at most one for the index, in this order: changed and added columns in the extract's order, then removed columns, then the index.
+
+| `change` | When |
+|---|---|
+| `column_added` | The extract has a column the target lacks |
+| `column_removed` | The target has a column the extract lacks |
+| `type_changed` | The type string differs, a `char` / `varchar` collation included. Nullability may differ too and shows in `from` and `to` |
+| `nullability_changed` | Only nullability differs |
+| `clustered_index_changed` | The clustered index is added, removed or altered |
 - A warning is `{code, column, message}`; `column` is `null` when it concerns the whole pipeline. `block` and `skip` are each `null` or `{code, message}`.
 
 **Run result.**
@@ -822,11 +836,6 @@ A good test here checks what a user or a caller can observe: the rows in a targe
 - Server access control for developers; whether dev runs share the production host; open source or internal.
 
 ## Further Notes
-
-**Open tickets raised while assembling.** Each is marked **open** at its place above and nothing in this document decides it.
-
-- [A grouping column the extract lacks](https://github.com/druarnfield/scoot/issues/62)
-- [The shape of a definition and a definition change in the plan result](https://github.com/druarnfield/scoot/issues/63)
 
 **Code sets.** The engine API ticket fixed the shape of the code sets and left their members to this document. The members listed in sections 12 to 14 are taken from the tickets that defined each behaviour; the code spellings are new here, except those in the plan prototype's sketch.
 
