@@ -1,0 +1,194 @@
+# Authoring pipelines
+
+For the person who writes a project's files. Words in **bold** are defined in the [glossary](../GLOSSARY.md). Run `scoot validate` as you go: it needs no connection, reports every problem in a file at once with its line, and lists the variables the project refers to.
+
+## The three file kinds
+
+```
+scoot_project.yaml         the project file
+sources/<name>.yaml        one file per source; flat
+pipelines/**/<name>.yaml   one file per pipeline; subdirectories are only for your own order
+queries/                   .sql files that pipelines refer to
+```
+
+A pipeline's or source's name is its file's base name, matching `[a-z][a-z0-9_]*` and at most 64 characters. There is no `name:` key, and pipeline names are unique across the project whatever the directory. Files end in `.yaml`; a `.yml` file is an error. YAML is plain: no anchors, aliases, merge keys, custom tags or second document. An unknown key, a duplicate key or a wrong type is an error. A value is read as the field's type says, so `no`, `012` and `2024-01-01` stay as written in a string field. JSON Schemas for each file kind are in [`schemas/`](../schemas/).
+
+### The project file
+
+```yaml
+name: finance_dw
+engine: 0.3.0                   # must equal the engine's version exactly
+default_environment: dev
+environments:
+  dev:
+    host: {env: SCOOT_DEV_HOST}
+    port: 1433                        # optional, default 1433
+    database: analytics_dev           # the default database
+    user: {env: SCOOT_DEV_USER}
+    password: {env: SCOOT_DEV_PASSWORD}
+    trust_server_certificate: false   # optional, default false
+    host_name_in_certificate: sql01.example.internal   # optional
+    create_schemas: true              # optional, default true
+    lock_wait_seconds: 60             # optional, default 60
+    load_connections: 8               # optional, default 8
+```
+
+- An **environment** is chosen by `--environment` (`-e`), else `SCOOT_ENVIRONMENT`, else `default_environment`.
+- Any connection value may be `{env: NAME}`, and a `password` must be: a literal password is refused. A variable that is set but empty counts as unset. There are no secret files and no `${VAR}` interpolation.
+- Logins are SQL logins. Scoot always encrypts.
+- On an `engine` mismatch every command except `validate` and `doctor` refuses to run.
+
+### A source file
+
+`type` is `oracle` or `sqlserver`; a source has one connection, the same in every environment.
+
+```yaml
+# sources/oracle_prod.yaml
+type: oracle
+host: {env: ORACLE_PROD_HOST}
+service_name: PRODPDB
+user: {env: ORACLE_PROD_USER}
+password: {env: ORACLE_PROD_PASSWORD}
+```
+
+Oracle takes `host`, `port` (default 1521), `service_name`, `user` and `password`. SQL Server takes `host`, `port`, `database`, `user`, `password`, `trust_server_certificate` and `host_name_in_certificate`. There are no Oracle wallets, TNS aliases or SIDs.
+
+### A pipeline file
+
+| Key | Rule |
+|---|---|
+| `source` | Required; must match a file in `sources/` |
+| `table`, `query`, `query_file` | Exactly one. `table` is the source object; `query` is inline SQL; `query_file` is a path under `queries/` ending `.sql` |
+| `target` | Required: `schema.table`, or `database.schema.table` used as written in every environment. A two-part name uses the environment's default database |
+| `strategy` | Required, no default: `full`, `append` or `group_replace` |
+| `group_by` | Required for group replace, an error otherwise |
+| `tags` | Optional list |
+| `protected` | Optional, default false |
+| `allow_empty` | Optional, default false; full only |
+| `clustered_index` | Optional ordered list of extract columns |
+| `columns` | Optional column overrides |
+
+Each part of a target name is a letter or underscore followed by letters, digits and underscores. A table name starting `scoot_load_` is refused, and no two pipelines may share a target, ignoring case, in any environment.
+
+A `query` is sent to the source exactly as written. A `table` is read through a `SELECT` scoot generates that names every column.
+
+## Strategies
+
+Each strategy is all or nothing per pipeline run.
+
+| Strategy | After a successful pipeline run | Empty extract |
+|---|---|---|
+| `full` | The target is exactly the extract | Fails, target untouched, unless `allow_empty: true` |
+| `append` | Every extracted row is added; no de-duplication | Succeeds; nothing changes |
+| `group_replace` | Each group in the extract replaces that group's rows; absent groups are left alone | Succeeds; nothing changes |
+
+A **group** is the rows sharing one combination of values in `group_by`; a NULL is a value like any other and matches itself.
+
+**A load that must be safe to re-run uses group replace.** A second successful append of the same extract loads the rows twice, and scoot does not detect it.
+
+### Group by float and real
+
+`float` and `real` grouping columns are allowed and matched **exactly as stored**: two values that print alike but differ in the last bit are different groups. A grouping column that is missing from the extract, or lands as `varchar(max)`, `nvarchar(max)` or `varbinary(max)`, is refused, with the column named.
+
+### Full refresh
+
+`--full-refresh` discards each selected target's rows and loads the current extract, whatever the strategy. It changes nothing for a `full` pipeline and nothing for a first run. A `protected: true` pipeline is skipped under it. An empty extract fails under it as under full.
+
+**A self-scoping query and a full refresh do not mix.** A query that reads only recent periods (`WHERE load_date >= SYSDATE - 7`) leaves only those periods in the target after a full refresh, because the rows it discards are not read again. Give a query that must survive a full refresh the whole history, or mark its pipeline `protected`.
+
+### First runs, guards and definition changes
+
+- A first run creates the target and loads the extract, under every strategy. From then on the target is a **managed target**. Scoot writes only to managed targets, and fails a pipeline run that finds an existing table it did not create; it cannot adopt one.
+- A pipeline run fails and asks for `--full-refresh` when its strategy or grouping columns differ from its last successful pipeline run. Grouping columns are compared as sets, ignoring case and order.
+- When the pipeline now derives a different **target definition**, `plan` shows each change. Under `full` it is applied by replacing the table. Under append and group replace an added column is added as nullable at the end (existing rows hold NULL); a removed column, or a changed type, length, precision, nullability or `char`/`varchar` collation, fails and asks for `--full-refresh`. A changed clustered index is rebuilt in place.
+- Scoot never creates a database. It creates a missing schema when the environment's `create_schemas` is true.
+
+## What the target looks like
+
+Target columns take the extract's names and order exactly, and every column is nullable unless an override says otherwise: `NOT NULL` is never copied from the source. Two extract columns that differ only by case, or a name over 128 characters, is an error. A column named in `columns`, `group_by` or `clustered_index` matches the extract's column ignoring case.
+
+### Column overrides
+
+```yaml
+columns:
+  ACCOUNT_ID: {type: int, nullable: false}
+  NOTES:      {type: nvarchar(max)}
+```
+
+A **column override** gives a type, a nullability, or both. List only the columns you change. The type is a SQL Server type written as in T-SQL, from a fixed list of the types scoot can write; `validate` refuses others. `datetimeoffset`, `datetime2(7)` and bare `datetime2` are not on it (use `datetime2(6)`); `time(7)` is. Scoot converts the extract to the declared type, and a narrower scale or precision rounds. `columns` does not rename, and naming a column the extract lacks is an error.
+
+An overridden `char` or `varchar` takes the target database's default collation, and an override cannot state a collation. To keep a source column's collation, leave it un-overridden on a `table` pipeline. Where the database's default code page is multi-byte (932, 936, 949, 950 or 65001), a `char`/`varchar` override is refused: declare `nchar`/`nvarchar`.
+
+### The clustered index
+
+Nothing is inferred from the source: **a target is a heap unless the pipeline declares `clustered_index`**. It is an ordered list of extract columns, ascending, non-unique, rowstore. There are no primary keys, nonclustered indexes or columnstore. It is refused when a listed column is missing from the extract, is a `max` type, or the key would exceed 900 bytes. Under `full` the index is built on the load table before the swap; under append and group replace the rows are inserted into the existing index. An index added to a managed target by hand does not survive a rebuild.
+
+## Selectors and tags
+
+`--select` takes one or more selectors, each an exact pipeline name or `tag:<tag>`; several are a union. `--exclude` takes the same and is subtracted after. With no `--select` every pipeline is selected. There are no wildcards or graph operators. A selector that matches nothing, a project with no pipelines, and an exclusion that removes everything are errors (exit 2).
+
+```sh
+scoot run --select tag:nightly --exclude fact_activity
+```
+
+`plan` and `run` take the same flags, so a plan previews exactly the matching run. `status` takes them to filter. Selected pipelines run one at a time in ascending name order, but that order is not a contract: pipelines are independent, and a failed pipeline run never stops the others. For staged ordering, run twice with different selectors.
+
+## Writing the extract query
+
+### SQL Server
+
+Types map to themselves, with these exceptions: `datetime2(7)` and `time(7)` become `(6)`, `rowversion` becomes `binary(8)`, and `text`, `ntext`, `image` and `xml` become `varchar(max)` (in the source collation), `nvarchar(max)`, `varbinary(max)` and `nvarchar(max)`.
+
+**`datetimeoffset` is refused**, and a column override does not lift it. Cast it in the query:
+
+```sql
+CAST(col AS datetime2(n))                   -- the local wall clock
+CAST(col AT TIME ZONE 'UTC' AS datetime2(n)) -- the instant, in UTC
+DATEPART(tz, col)                           -- the offset, in minutes, as a second column
+```
+
+`sql_variant`, `hierarchyid`, `geography` and `geometry` are refused too: cast or drop them.
+
+A `table` pipeline reads every `char`, `varchar` and `text` column through a cast to `nchar`/`nvarchar` (`CAST(col AS nvarchar(n))` for `varchar(n)`, `CAST(col AS nchar(n))` for `char(n)`, `CAST(col AS nvarchar(max))` for longer ones) whatever its collation, and the target keeps the source type and collation. A `query` is sent as written.
+
+In a `query` or `query_file`, a `char`, `varchar` or `text` column in a collation that is not `_UTF8` is refused, with a message naming each column and the cast to write. The cast makes the column `nvarchar(n)`; a column override is the way back to `varchar(n)`.
+
+### Oracle
+
+A `table` pipeline reads each column's declared type; a `query` is typed from what DuckDB receives, with no string lengths. Strings are always Unicode on the target (`nvarchar`, `nchar`), `NUMBER(p,0)` with p ≤ 18 is `bigint`, other `NUMBER` is `decimal`, `DATE` is `datetime2(0)`, and `TIMESTAMP(n)` is `datetime2(n)` up to 6 (7 to 9 give `datetime2(6)`, cut and not rounded). `plan` lists every mapping and warning for your pipeline.
+
+In a `query` or `query_file`, scoot applies no read expression, so write the ones you need:
+
+| Column | Write | Why |
+|---|---|---|
+| `FLOAT`, `FLOAT(p)` | `TO_BINARY_DOUBLE(col)`, or declare `{type: float}` | It arrives as text and cannot be told from a string, so it lands as `nvarchar(4000)` with the warning `unknown_string_length` |
+| `TIMESTAMP WITH TIME ZONE` | Convert it in the query to a type that is not text, to the zone you want stored | It also arrives as text and lands as `nvarchar(4000)` with the same warning. In a `table` pipeline it is refused |
+| `TIMESTAMP(n) WITH LOCAL TIME ZONE` (n ≤ 6) | `SYS_EXTRACT_UTC(col)` | Lands at `+00:00` as `datetimeoffset(6)` |
+| `TIMESTAMP(7–9)` | `TO_CHAR(col, 'SYYYY-MM-DD HH24:MI:SS.FF9')` | Outside 1677–2262 the read fails; this text form is parsed and cut to microseconds |
+| `TIMESTAMP(7–9) WITH LOCAL TIME ZONE` | `TO_CHAR(SYS_EXTRACT_UTC(col), 'SYYYY-MM-DD HH24:MI:SS.FF9')` | The same |
+| `XMLTYPE` | `XMLSERIALIZE(CONTENT col AS CLOB NO INDENT)` | Otherwise the read fails |
+
+A `table` pipeline gets these expressions without you writing them.
+
+Other behaviour to know:
+
+- A string with no known length lands as `nvarchar(4000)` and `plan` warns (`unknown_string_length`). Declare the length with an override to silence it.
+- An Oracle `NUMBER` without precision, and every `SUM`, `COUNT` or arithmetic result in a query, is `decimal(38,10)` with the warning `unconstrained_number`. Past 10 decimal places a value rounds half up, and a value with 29 or more integer digits fails the read. Override the column to silence the warning.
+- A `CHAR(n BYTE)` holding multi-byte text gains trailing spaces up to n characters.
+- Scoot checks the extract before it writes anything: string and binary lengths (`nvarchar` counted in UTF-16 code units), NULLs in `nullable: false` columns, every conversion, every date against its target type's range, and every character of an overridden `char`/`varchar` against the code page. A violation fails the pipeline run with the target untouched. Loss of precision is not a violation.
+
+#### Oracle dates
+
+Oracle labels days before 1582-10-15 with the Julian calendar; DuckDB and SQL Server use the Gregorian. Scoot relabels every Oracle date and timestamp value before 1582-10-15 so that **the target shows the date Oracle prints**. It does this for every date and timestamp column of every Oracle pipeline, `table` or `query`, with no setting to turn it off, and says nothing when it does. `0001-01-01` therefore lands as `0001-01-01`.
+
+- A target date before 1582-10-15 is not the same day as Oracle's by day count, so date arithmetic across that boundary differs from Oracle's by up to 10 days.
+- A date filter you write into Oracle SQL compares against Oracle's own value, which is the printed date.
+- Twelve Oracle dates have no Gregorian label: 29 February of 100, 200, 300, 500, 600, 700, 900, 1000, 1100, 1300, 1400 and 1500. A pipeline run that reads one fails before writing, naming the column and printing the value as Oracle does.
+- A BC date, or one outside the target type's range (before 1753-01-01 into `datetime`, outside 1900-01-01 to 2079-06-06 into `smalldatetime`), fails in the same way. Scoot has no sentinel and no clamp: handle placeholder dates in the query.
+- A `TIMESTAMP(7–9)` read as text is not relabelled; a value that does not parse fails the same way.
+- SQL Server sources are never relabelled.
+
+## Previewing and checking
+
+- `scoot validate`: files only. `scoot plan`: connects to the environment and each selected source, reads metadata only (no source row), and never writes. It shows each pipeline's action, definition changes, warnings, and any block with what to do. A pipeline is blocked in `plan` for the same reasons it would fail in `run`.
+- `scoot run` validates first and uses the same decision function as `plan`, so what `plan` showed is what `run` decides.

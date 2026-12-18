@@ -1,0 +1,75 @@
+# Calling scoot from Airflow
+
+Airflow schedules; scoot loads. One thin DAG per project is enough. These notes were written for Airflow 3.1 with `apache-airflow-providers-docker` 4.5. They are guidance, and nothing here is enforced.
+
+## The example DAG
+
+```python
+from datetime import datetime
+
+from airflow.providers.docker.operators.docker import DockerOperator
+from docker.types import Mount
+from airflow.sdk import DAG
+
+IMAGE = "ghcr.io/<owner>/scoot:0.3.0"
+
+# Every connection variable the project's environment refers to, filled from
+# Airflow Connections. The templated `environment` is rendered per task run.
+ENVIRONMENT = {
+    "SCOOT_ENVIRONMENT": "prod",
+    "SCOOT_PROD_HOST": "{{ conn.finance_sql.host }}",
+    "SCOOT_PROD_USER": "{{ conn.finance_sql.login }}",
+    "SCOOT_PROD_PASSWORD": "{{ conn.finance_sql.password }}",
+    "ORACLE_PROD_HOST": "{{ conn.finance_oracle.host }}",
+    "ORACLE_PROD_USER": "{{ conn.finance_oracle.login }}",
+    "ORACLE_PROD_PASSWORD": "{{ conn.finance_oracle.password }}",
+}
+
+
+def scoot(task_id: str, *args: str) -> DockerOperator:
+    return DockerOperator(
+        task_id=task_id,
+        image=IMAGE,
+        command=["run", *args],
+        environment=ENVIRONMENT,
+        mounts=[Mount(source="/srv/finance_dw", target="/project", type="bind", read_only=True)],
+        auto_remove="success",
+        retries=2,
+    )
+
+
+with DAG("finance_dw", schedule="0 2 * * *", start_date=datetime(2026, 1, 1), catchup=False):
+    # The run id is the same across the attempts of one task and differs
+    # between schedules, so a retry redoes only what did not succeed.
+    scoot("load_nightly", "--select", "tag:nightly", "--run-key", "{{ run_id }}")
+
+
+# The periodic full refresh is its own schedule.
+with DAG("finance_dw_full_refresh", schedule="0 3 * * 0", start_date=datetime(2026, 1, 1), catchup=False):
+    scoot("full_refresh", "--full-refresh", "--run-key", "{{ run_id }}")
+```
+
+`command` is a list, and the image's entrypoint is `scoot`, so the list starts at the subcommand. Check the templated field names against the provider version you run (`environment` and `command` are templated in 4.5).
+
+## Notes
+
+- **Environment from Connections.** Put `SCOOT_ENVIRONMENT` and every variable the environment and sources refer to in `environment`, and fill them from Airflow Connections with templates. Do not write passwords into the DAG file.
+- **Name every password variable with `PASSWORD` in it.** Airflow then redacts it in Rendered Templates. Scoot also replaces the values of its `password` variables with `***` in everything it prints.
+- **Treat every non-zero exit code as failed.** Do not set `skip_on_exit_code`. Exit 1 means a pipeline run failed or a plan was blocked; exit 2 means scoot could not do its job; both must fail the task, which is the DockerOperator's default.
+- **Retries with `--run-key` set to the Airflow run id.** `retries` reruns the task; the run key makes the rerun skip every pipeline that already succeeded. The key must be the same across one task's attempts and differ between schedules. A constant key skips every pipeline after its first success.
+- **A separate full-refresh schedule.** The periodic `--full-refresh` is another DAG (or schedule) with its own run key. Protected pipelines are skipped by it. A query that scopes itself to recent periods and a full refresh do not mix: see [authoring](authoring.md).
+- **Staged ordering** is two tasks with different `--select`s, in the order you set.
+- **Stopping.** Airflow stops the container with SIGTERM, then SIGKILL after 10 seconds. Scoot's stop takes about 5 seconds, so it records `interrupted` first; the next run's sweep covers any it did not.
+- **The task log.** With `--log-format json` each log line is itself JSON, which the Airflow UI may show as one long string. The default text form is for people; parse neither text nor the UI, use the exit code.
+
+## A developer on the server
+
+A developer runs the same image by hand, with the variables in an env file instead of Connections:
+
+```sh
+docker run --rm --env-file dev.env -v "$PWD":/project:ro ghcr.io/<owner>/scoot:0.3.0 plan -e dev
+```
+
+`dev.env` holds `NAME=value` lines (no quotes), is readable only by that developer, and stays out of the project's repository.
+
+See [operations](operations.md) for the CA bundle, working data and recovery.
