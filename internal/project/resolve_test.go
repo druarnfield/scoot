@@ -175,3 +175,18 @@ func TestASQLServerSourceResolves(t *testing.T) {
 		t.Errorf("resolved:\n got %+v\nwant %+v", got, want)
 	}
 }
+
+func TestPasswordEnvVarsAreEveryVariableAPasswordKeyRefersTo(t *testing.T) {
+	p := loadValid(t, files{
+		"scoot_project.yaml":  resolveProject,
+		"sources/erp.yaml":    "type: sqlserver\nhost: {env: ERP_HOST}\ndatabase: erp\nuser: {env: ERP_USER}\npassword: {env: ERP_PASSWORD}\n",
+		"sources/ledger.yaml": "type: oracle\nhost: ora01\nservice_name: LEDGER\nuser: reader\npassword: {env: LEDGER_PASSWORD}\n",
+		"sources/same.yaml":   "type: sqlserver\nhost: erp02\ndatabase: erp\nuser: reader\npassword: {env: ERP_PASSWORD}\n",
+	})
+	// Every environment's and every source's, whichever is chosen or used;
+	// no other key's.
+	want := []string{"DEV_PASSWORD", "ERP_PASSWORD", "LEDGER_PASSWORD", "PROD_PASSWORD"}
+	if got := p.PasswordEnvVars(); !reflect.DeepEqual(got, want) {
+		t.Errorf("PasswordEnvVars = %v, want %v", got, want)
+	}
+}
