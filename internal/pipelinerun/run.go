@@ -59,6 +59,12 @@ type Request struct {
 	// connection, waiting at most wait for a transaction that holds the
 	// row. It is how a commit that returned an error is resolved.
 	Recorded func(ctx context.Context, wait time.Duration) (string, error)
+	// Succeeded reads whether the pipeline has succeeded under the run's
+	// run key by now, in this run's project and environment; nil when the
+	// run has no key. It is called once the target's lock is held: a run
+	// that loaded the pipeline under the same key has committed by then,
+	// or cannot start.
+	Succeeded func(ctx context.Context) (*plan.EarlierSuccess, error)
 	// StagePoints is for the crash-safety tests only; it holds nothing in a
 	// released build.
 	StagePoints engine.StagePoints
@@ -205,9 +211,23 @@ func (r *run) stages(ctx context.Context) *failure {
 		return failWith(engine.FailApplyFailed, err, "could not set the lock wait of the control transaction")
 	}
 
+	// The run key is read again now the lock is held. The run read it when
+	// it started, and another run under the same key may have loaded this
+	// pipeline since: without this an append would load twice under one key.
+	var succeeded *plan.EarlierSuccess
+	if r.Succeeded != nil {
+		if succeeded, err = r.Succeeded(ctx); err != nil {
+			return failWith(engine.FailApplyFailed, err, "could not read whether %s has already succeeded under the run key", r.Pipeline.Name)
+		}
+	}
+
 	// The source is connected to afresh for each pipeline run, so a source
-	// that came back during a long run is used.
-	conn := ConnectSource(ctx, r.DB, "src_"+r.Name, r.Source, r.LookupEnv)
+	// that came back during a long run is used. A pipeline that has already
+	// succeeded under the run key reads nothing of it.
+	var conn SourceConnection
+	if succeeded == nil {
+		conn = ConnectSource(ctx, r.DB, "src_"+r.Name, r.Source, r.LookupEnv)
+	}
 	defer func() {
 		// A cancelled pipeline run does not wait for its source to detach.
 		if ctx.Err() != nil {
@@ -227,6 +247,7 @@ func (r *run) stages(ctx context.Context) *failure {
 		Environment: r.Environment, Project: r.Project, StateSchemaExists: true,
 		Pipeline: r.Pipeline, Source: r.Source, Connection: conn,
 		Target: target, CreateSchemas: r.CreateSchemas, FullRefresh: r.FullRefresh,
+		Succeeded: succeeded,
 	})
 	if err != nil {
 		return failWith(engine.FailApplyFailed, err, "could not read what is at %s", target)

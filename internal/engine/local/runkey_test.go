@@ -314,3 +314,57 @@ func TestPlanUnderARunKeySkipsNothingWithNoStateSchema(t *testing.T) {
 		t.Errorf("fresh: %+v", p)
 	}
 }
+
+// Two runs under one key can overlap: the second reads what has succeeded
+// when it starts, and the first may load a pipeline after that and before
+// the second reaches it. The second therefore reads the key again once it
+// holds the target's lock, so an append never loads twice under one key.
+func TestAPipelineThatSucceedsUnderTheKeyAfterALaterRunStartedIsStillSkipped(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	f.Exec("CREATE TABLE " + f.Table("src_b") + " (id int NOT NULL)")
+	f.Exec("INSERT INTO " + f.Table("src_b") + " VALUES (1), (2)")
+	dir := threeAppends(t, f)
+	const key = "manual__overlap"
+
+	var other engine.RunResult
+	var otherErr error
+	// The second run has started, and read what succeeded under the key:
+	// nothing. Now the first run does all its work.
+	result, sink, err := runWith(t, env(f.Env()), engine.RunRequest{ProjectDir: dir, RunKey: key}, func(ev engine.Event) {
+		if ev.Event == engine.EventRunStarted {
+			other, _, otherErr = keyed(t, f, dir, key)
+		}
+	})
+	if otherErr != nil || err != nil {
+		t.Fatal(otherErr, err)
+	}
+	if got, want := outcomes(other), "a:succeeded b:succeeded c:succeeded"; got != want {
+		t.Fatalf("the run that overtook: %s, want %s", got, want)
+	}
+	if got, want := outcomes(result), "a:skipped b:skipped c:skipped"; got != want {
+		t.Fatalf("the overtaken run: %s, want %s", got, want)
+	}
+	for _, table := range []string{"a", "b", "c"} {
+		if n := rowsIn(t, f, table); n != 2 {
+			t.Errorf("%s holds %d rows, want the 2 of its source loaded once", table, n)
+		}
+	}
+	p := result.Pipelines[0]
+	if p.Skip == nil || p.Skip.Code != engine.SkipRunKey || !strings.Contains(p.Skip.Message, other.RunID) || p.ExtractMS != nil {
+		t.Errorf("a: %+v, want it skipped under the run key, naming run %s, with no stage run", p, other.RunID)
+	}
+	if got := mssql.String(one(t, f, "SELECT outcome FROM _scoot.pipeline_runs WHERE run_id = N'"+result.RunID+"' AND pipeline = N'a'")); got != "skipped" {
+		t.Errorf("the overtaken run's row for a says %s, want skipped", got)
+	}
+	// Skipped once the pipeline run had started: no stage event between.
+	var kinds []string
+	for _, ev := range sink.list {
+		if ev.Pipeline != nil && *ev.Pipeline == "a" {
+			kinds = append(kinds, string(ev.Event))
+		}
+	}
+	if want := "pipeline_started pipeline_finished"; strings.Join(kinds, " ") != want {
+		t.Errorf("a's events: %v, want %s", kinds, want)
+	}
+}

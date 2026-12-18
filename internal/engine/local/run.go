@@ -276,6 +276,19 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 			Message: fmt.Sprintf("started: %s into %s", pipeline.File.Strategy, target),
 		})
 		started := time.Now()
+		// With a run key, the pipeline run reads it again under its
+		// target's lock: another run under the key may have loaded the
+		// pipeline since this one started.
+		var succeeded func(context.Context) (*plan.EarlierSuccess, error)
+		if req.RunKey != "" {
+			succeeded = func(ctx context.Context) (*plan.EarlierSuccess, error) {
+				found, err := succeededUnder(ctx, st.instance, job, req.RunKey)
+				if e, ok := found[pipeline.Name]; ok {
+					return &e, err
+				}
+				return nil, err
+			}
+		}
 		pr, applied := pipelinerun.Run(ctx, pipelinerun.Request{
 			DB: db, Environment: st.instance, Project: p.File.Name, RunID: runID,
 			Pipeline: pipeline, Source: p.Source(pipeline.File.Source), LookupEnv: lookup,
@@ -286,6 +299,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 			Recorded: func(ctx context.Context, wait time.Duration) (string, error) {
 				return st.recorded(ctx, runID, pipeline.Name, wait)
 			},
+			Succeeded:   succeeded,
 			StagePoints: e.opts.StagePoints,
 		})
 		// The failure's message goes into the state row: redacted first.
