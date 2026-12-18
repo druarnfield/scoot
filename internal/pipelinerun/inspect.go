@@ -133,11 +133,16 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 		Name: s.Target.String(), DatabaseExists: there.DatabaseExists, SchemaExists: there.SchemaExists, TableExists: there.TableExists,
 	}
 	if s.StateSchemaExists {
-		managed, err := stateTarget(ctx, s)
+		recorded, err := state.ReadTarget(ctx, s.Environment, s.Project, s.Target.Key())
 		if err != nil {
 			return Facts{}, err
 		}
-		facts.Input.Target.Managed = managed
+		if recorded != nil {
+			// The record is what makes the target managed, and what the
+			// guard on a changed strategy or grouping columns reads.
+			t := &facts.Input.Target
+			t.Managed, t.Strategy, t.GroupBy = true, recorded.Strategy, recorded.GroupBy
+		}
 	}
 	if facts.Input.Target.TableExists && facts.Input.Target.Managed {
 		if err := facts.readTarget(ctx, s); err != nil {
@@ -206,10 +211,4 @@ func (f *Facts) readSource(ctx context.Context, s Subject) {
 	f.Extract = func(ctx context.Context, duckTable string) (int64, error) {
 		return server.Stage(ctx, duckTable, source.SQLServerSelect(object, columns))
 	}
-}
-
-// stateTarget says whether the state schema records the target as managed.
-func stateTarget(ctx context.Context, s Subject) (bool, error) {
-	managed, err := state.ReadTarget(ctx, s.Environment, s.Project, s.Target.Key())
-	return managed != nil, err
 }

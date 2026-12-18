@@ -46,6 +46,11 @@ type Target struct {
 	// Rows is the table's row count, from table metadata; nil unless the
 	// table exists and is a managed target.
 	Rows *int64
+	// Strategy and GroupBy are those of the target's last successful
+	// pipeline run, as the state schema records them; empty unless the
+	// target is managed.
+	Strategy string
+	GroupBy  []string
 }
 
 // Input is what a decision is made from: the pipeline as its file declares
@@ -116,9 +121,58 @@ func Decide(in Input) Decision {
 			"%s has column names no target can take: %v; name the columns apart, or shorten them, in a query", src.Object, err)
 	}
 
-	d := decideTarget(in, def)
+	d := invalidGroupBy(in, def)
+	if d.Block == nil {
+		d = decideTarget(in, def)
+	}
 	d.Definition = &def
 	return d
+}
+
+// invalidGroupBy blocks a group replace pipeline whose grouping columns
+// cannot be matched: one that is not a column of the extract, or one that
+// lands as a max type, which SQL Server cannot compare group by group. It
+// is the same on a first run as on any other.
+func invalidGroupBy(in Input, def definition.Definition) Decision {
+	if in.Strategy != project.StrategyGroupReplace {
+		return Decision{}
+	}
+	var missing, maxTyped []string
+	for _, written := range in.GroupBy {
+		at := -1
+		for i, c := range def.Columns {
+			if strings.EqualFold(c.Name, written) {
+				at = i
+				break
+			}
+		}
+		switch {
+		case at < 0:
+			missing = append(missing, written)
+		case def.Columns[at].Max():
+			maxTyped = append(maxTyped, fmt.Sprintf("%s (%s)", def.Columns[at].Name, def.Columns[at].Type))
+		}
+	}
+	var problems []string
+	if missing != nil {
+		problems = append(problems, fmt.Sprintf("%s not in the extract of %s", list(missing, "is", "are"), in.Source.Object))
+	}
+	if maxTyped != nil {
+		problems = append(problems, fmt.Sprintf("%s a max type, which cannot be a grouping column", list(maxTyped, "lands as", "land as")))
+	}
+	if problems == nil {
+		return Decision{}
+	}
+	return blocked(engine.BlockInvalidGroupBy,
+		"the group_by of %s cannot be used: %s; name columns of the extract that are not max types", in.Pipeline, strings.Join(problems, "; "))
+}
+
+// list is one or more columns and the verb that agrees with them.
+func list(columns []string, one, many string) string {
+	if len(columns) == 1 {
+		return "column " + columns[0] + " " + one
+	}
+	return "columns " + strings.Join(columns, ", ") + " " + many
 }
 
 // decideTarget is the part of a decision made from the target, given the
@@ -139,6 +193,9 @@ func decideTarget(in Input, def definition.Definition) Decision {
 		// A first run is the same under every strategy.
 		return Decision{Action: engine.ActionCreateTable, FirstRun: true, CreatesSchema: !t.SchemaExists}
 	}
+	if d := guard(in); d.Block != nil {
+		return d
+	}
 	switch in.Strategy {
 	case project.StrategyAppend:
 		return inPlace(in, def, engine.ActionInsert)
@@ -151,6 +208,51 @@ func decideTarget(in Input, def definition.Definition) Decision {
 		return Decision{Action: engine.ActionReplaceTable, Changes: changes}
 	}
 	return Decision{Action: engine.ActionTruncateAndSwitch}
+}
+
+// guard stops a pipeline whose strategy or grouping columns differ from
+// those of its target's last successful pipeline run: the rows the target
+// holds were loaded under another rule, and only --full-refresh replaces
+// them. Grouping columns are compared as sets, ignoring case and order.
+func guard(in Input) Decision {
+	t := in.Target
+	discards := "which discards the rows it holds"
+	if t.Rows != nil {
+		discards = "which discards the " + rows(*t.Rows) + " it holds"
+	}
+	switch {
+	case t.Strategy != in.Strategy:
+		return blocked(engine.BlockStrategyChanged,
+			"the strategy of %s is %s, and the last successful pipeline run into %s was %s; run with --full-refresh to replace the table, %s and loads the current extract",
+			in.Pipeline, in.Strategy, t.Name, t.Strategy, discards)
+	case in.Strategy == project.StrategyGroupReplace && !sameSet(in.GroupBy, t.GroupBy):
+		return blocked(engine.BlockGroupByChanged,
+			"the grouping columns of %s are %s, and the last successful pipeline run into %s grouped by %s; run with --full-refresh to replace the table, %s and loads the current extract",
+			in.Pipeline, strings.Join(in.GroupBy, ", "), t.Name, strings.Join(t.GroupBy, ", "), discards)
+	}
+	return Decision{}
+}
+
+// sameSet says two lists of column names hold the same names, ignoring case
+// and order.
+func sameSet(a, b []string) bool {
+	set := func(list []string) map[string]bool {
+		out := map[string]bool{}
+		for _, name := range list {
+			out[strings.ToLower(name)] = true
+		}
+		return out
+	}
+	x, y := set(a), set(b)
+	if len(x) != len(y) {
+		return false
+	}
+	for name := range x {
+		if !y[name] {
+			return false
+		}
+	}
+	return true
 }
 
 // inPlace decides a later run of a strategy that changes its target in

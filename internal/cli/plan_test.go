@@ -210,8 +210,24 @@ func TestPlanExitsZeroWhenNothingIsBlocked(t *testing.T) {
 	}
 }
 
+// Group replace pipelines: later runs shown as replace groups with their
+// grouping columns in the extract's spelling, and the blocks of the
+// strategy.
+func TestPlanTextOfGroupReplacePipelines(t *testing.T) {
+	r := planCommand(planEngine{result: planned(t, "group_replace")}, nil)
+	if r.code != 1 || r.stderr != "" {
+		t.Errorf("exit %d, stderr %q; want exit 1 for a blocked pipeline and no stderr", r.code, r.stderr)
+	}
+	goldenText(t, "plan_group_replace.txt", r.stdout)
+	for _, text := range []string{"replace groups", "grouped by Month Start, Region", "invalid_group_by", "strategy_changed", "group_by_changed"} {
+		if !strings.Contains(r.stdout, text) {
+			t.Errorf("the plan does not say %q:\n%s", text, r.stdout)
+		}
+	}
+}
+
 func TestPlanFormatJSONIsTheResultMarshalled(t *testing.T) {
-	for _, name := range []string{"first_runs_and_blocks", "no_state_schema", "later_runs_in_place"} {
+	for _, name := range []string{"first_runs_and_blocks", "no_state_schema", "later_runs_in_place", "group_replace"} {
 		want := planned(t, name)
 		r := planCommand(planEngine{result: want}, nil, "--format", "json")
 		if wantCode := 1; r.code != wantCode || r.stderr != "" {
