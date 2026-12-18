@@ -1,0 +1,6 @@
+{
+  "createOrReplace": {
+    "object": { "database": "probe" },
+    "database": { "name": "probe", "compatibilityLevel": 1600, "model": { "culture": "en-US" } }
+  }
+}

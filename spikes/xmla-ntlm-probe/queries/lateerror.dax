@@ -1,0 +1,1 @@
+EVALUATE ADDCOLUMNS(GENERATESERIES(1, 200000), "x", IF([Value] = 199999, ERROR("boom at the end"), 1))

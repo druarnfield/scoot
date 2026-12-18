@@ -1,0 +1,26 @@
+{
+  "createOrReplace": {
+    "object": { "database": "probe" },
+    "database": {
+      "name": "probe",
+      "compatibilityLevel": 1600,
+      "model": {
+        "culture": "en-US",
+        "tables": [
+          {
+            "name": "t",
+            "partitions": [
+              {
+                "name": "t",
+                "source": {
+                  "type": "calculated",
+                  "expression": "DATATABLE(\"id\", INTEGER, \"name\", STRING, \"amount\", CURRENCY, \"ratio\", DOUBLE, \"at\", DATETIME, \"ok\", BOOLEAN, {{1, \"a\", 1.5, 0.25, \"2024-01-02\", TRUE}, {2, \"b\", 2.25, 0.5, \"2024-03-04 05:06:07\", FALSE}, {3, BLANK(), BLANK(), BLANK(), BLANK(), BLANK()}})"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

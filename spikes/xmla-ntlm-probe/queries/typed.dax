@@ -1,0 +1,15 @@
+EVALUATE ROW(
+  "i", 42,
+  "big", 9007199254740993,
+  "neg", -7,
+  "dbl", 0.1,
+  "third", DIVIDE(1, 3),
+  "huge", 1.5e300,
+  "cur", CURRENCY(1234.5678),
+  "s", "héllo <&> ""wörld"" 日本",
+  "empty", "",
+  "dt", DATE(2024, 2, 29) + TIME(13, 14, 15),
+  "d", DATE(1899, 12, 31),
+  "b", TRUE(),
+  "blank", BLANK()
+)

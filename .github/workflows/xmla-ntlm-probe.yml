@@ -1,0 +1,75 @@
+name: PROTOTYPE xmla-ntlm-probe
+
+# Throwaway, for issue #102. Installs SSAS Tabular on the runner and runs the Go probe against it.
+on:
+  push:
+    branches:
+      - "prototype/xmla-ntlm-probe"
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: spikes/xmla-ntlm-probe/go.mod
+          cache: false
+      - name: Build the probe (no cgo)
+        working-directory: spikes/xmla-ntlm-probe
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          go build -o probe.exe .
+          go version -m probe.exe | Select-String -Pattern 'CGO|path|dep'
+      - name: Local account and SSAS install
+        run: |
+          "PartOfDomain: $((Get-CimInstance Win32_ComputerSystem).PartOfDomain)"
+          $pw = [guid]::NewGuid().ToString() + 'Aa1!'
+          "::add-mask::$pw"
+          New-LocalUser -Name scootntlm -Password (ConvertTo-SecureString $pw -AsPlainText -Force) -PasswordNeverExpires | Out-Null
+          Add-LocalGroupMember -Group Administrators -Member scootntlm
+          "SSAS_USER=$env:COMPUTERNAME\scootntlm" >> $env:GITHUB_ENV
+          "SSAS_PASSWORD=$pw" >> $env:GITHUB_ENV
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          choco install sql-server-2022 -y --no-progress --params "'/FEATURES=AS /ASSERVERMODE=TABULAR /INSTANCENAME=MSSQLSERVER /ASSYSADMINACCOUNTS=BUILTIN\Administrators'"
+          $code = $LASTEXITCODE
+          "install took $([int]$sw.Elapsed.TotalSeconds)s, exit $code"
+          if ($code -ne 0) {
+            Get-ChildItem 'C:\Program Files\Microsoft SQL Server\*\Setup Bootstrap\Log' -Recurse -Filter Summary.txt -ErrorAction SilentlyContinue | Get-Content -Tail 80
+            exit 1
+          }
+          Get-Service | Where-Object { $_.Name -like '*OLAP*' -or $_.Name -like 'MSSQL*' } | Format-Table Name, Status, StartType
+          Get-NetTCPConnection -State Listen -LocalPort 2383 -ErrorAction SilentlyContinue | Format-Table LocalAddress, LocalPort
+      - name: Deploy the model
+        working-directory: spikes/xmla-ntlm-probe
+        run: |
+          if (-not (Get-Command Invoke-ASCmd -ErrorAction SilentlyContinue)) { Install-Module SqlServer -Force -AllowClobber -Scope CurrentUser }
+          "SqlServer module: $((Get-Module SqlServer -ListAvailable | Select-Object -First 1).Version)"
+          $r = Invoke-ASCmd -Server localhost -InputFile model.tmsl.json
+          $r
+          if ($r -match 'Exception|<Error') {
+            "model with a calculated table was refused; deploying the empty model"
+            Invoke-ASCmd -Server localhost -InputFile model-empty.tmsl.json
+          }
+          Invoke-ASCmd -Server localhost -InputFile refresh.tmsl.json
+          "--- Windows client reference: the typed query through Invoke-ASCmd ---"
+          Invoke-ASCmd -Server localhost -Database probe -Query (Get-Content queries/typed.dax -Raw -Encoding utf8)
+          "--- Windows client reference: the model table ---"
+          Invoke-ASCmd -Server localhost -Database probe -Query "EVALUATE 't'"
+      - name: Run the probe matrix
+        working-directory: spikes/xmla-ntlm-probe
+        run: ./run.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unsealed-responses
+          path: spikes/xmla-ntlm-probe/dump.*
+          if-no-files-found: ignore
