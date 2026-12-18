@@ -224,20 +224,28 @@ func planDetails(b *strings.Builder, p engine.PipelinePlan) {
 		if !c.Nullable {
 			typ += " NOT NULL"
 		}
-		row := []string{"    +", c.Column, typ}
-		for _, w := range p.Warnings {
-			if w.Column != nil && *w.Column == c.Column {
-				row = append(row, "warning: "+oneLine(w.Message))
-			}
-		}
-		rows = append(rows, row)
+		rows = append(rows, []string{"    +", c.Column, typ})
 	}
 	rows = append(rows, planChanges(p)...)
-	writeTable(b, rows)
+	// A warning about a column goes on the column's line, when it has one.
+	// A later run lists only the columns it changes, so the others' warnings
+	// follow the lines, as a warning about no column does.
+	var unplaced []engine.Warning
 	for _, w := range p.Warnings {
-		if w.Column == nil {
-			fmt.Fprintf(b, "    warning: %s\n", oneLine(w.Message))
+		placed := false
+		for i, row := range rows {
+			if w.Column != nil && row[1] == *w.Column {
+				rows[i], placed = append(row, "warning: "+oneLine(w.Message)), true
+				break
+			}
 		}
+		if !placed {
+			unplaced = append(unplaced, w)
+		}
+	}
+	writeTable(b, rows)
+	for _, w := range unplaced {
+		fmt.Fprintf(b, "    warning: %s\n", oneLine(w.Message))
 	}
 }
 

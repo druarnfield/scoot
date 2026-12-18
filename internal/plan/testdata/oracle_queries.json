@@ -5,13 +5,59 @@
   "run_key": null,
   "state_schema_exists": true,
   "summary": {
-    "selected": 2,
-    "would_run": 1,
+    "selected": 3,
+    "would_run": 2,
     "blocked": 1,
     "skipped": 0,
-    "warnings": 2
+    "warnings": 5
   },
   "pipelines": [
+    {
+      "pipeline": "gl_history",
+      "source": "fin",
+      "target": "dw.stg.gl_history",
+      "strategy": "append",
+      "group_by": [],
+      "clustered_index": null,
+      "outcome": "would_run",
+      "action": "insert",
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": 5120,
+      "definition": null,
+      "definition_changes": [
+        {
+          "change": "column_added",
+          "column": "ADJUSTED",
+          "from": null,
+          "to": {
+            "type": "decimal(38,10)",
+            "nullable": true,
+            "clustered_index": null
+          }
+        }
+      ],
+      "warnings": [
+        {
+          "code": "unknown_string_length",
+          "column": "ACCOUNT",
+          "message": "ACCOUNT is a string whose length a query's result does not give, and lands as nvarchar(4000); declare its type under the pipeline's columns to give it its own"
+        },
+        {
+          "code": "unconstrained_number",
+          "column": "TOTAL",
+          "message": "TOTAL lands as decimal(38,10), which is how a NUMBER with no precision arrives, a SUM, a COUNT and any arithmetic included: a value rounds past 10 decimal places, and one with 29 or more integer digits fails the read; cast it in the query, or declare the column under the pipeline's columns"
+        },
+        {
+          "code": "unconstrained_number",
+          "column": "ADJUSTED",
+          "message": "ADJUSTED lands as decimal(38,10), which is how a NUMBER with no precision arrives, a SUM, a COUNT and any arithmetic included: a value rounds past 10 decimal places, and one with 29 or more integer digits fails the read; cast it in the query, or declare the column under the pipeline's columns"
+        }
+      ],
+      "block": null,
+      "skip": null
+    },
     {
       "pipeline": "gl_retention",
       "source": "fin",

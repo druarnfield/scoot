@@ -146,14 +146,40 @@ func TestPlanTextOfOracleQueries(t *testing.T) {
 		if len(fields) < 3 || fields[0] != "+" {
 			continue
 		}
+		// gl_history's added column is another test's.
+		if fields[1] == "ADJUSTED" {
+			continue
+		}
 		typ, warned := warnings[fields[1]]
 		if has := strings.Contains(line, "warning: "+fields[1]+" "); has != warned || warned && fields[2] != typ {
 			t.Errorf("column %s: warning on its line %v, want %v (type %s):\n%s", fields[1], has, warned, typ, line)
 		}
 		delete(warnings, fields[1])
 	}
-	if len(warnings) > 0 || !strings.Contains(r.stdout, "2 warnings") {
-		t.Errorf("the text lacks the lines of %v, or the count of 2 warnings:\n%s", warnings, r.stdout)
+	if len(warnings) > 0 || !strings.Contains(r.stdout, "2 warnings") || !strings.Contains(r.stdout, "5 warnings.") {
+		t.Errorf("the text lacks the lines of %v, or the counts of 2 and of 5 warnings:\n%s", warnings, r.stdout)
+	}
+}
+
+// A later run lists no column it does not change, so a warning about such a
+// column has no line of the column's to sit on: it is listed under the
+// pipeline all the same. One about a column the run adds is on that line.
+func TestPlanTextKeepsColumnWarningsOnALaterRun(t *testing.T) {
+	r := planCommand(planEngine{result: planned(t, "oracle_queries")}, nil)
+	details := r.stdout[strings.LastIndex(r.stdout, "! gl_history   "):strings.LastIndex(r.stdout, "x gl_retention   ")]
+	var lines []string
+	for _, line := range strings.Split(strings.TrimSpace(details), "\n")[1:] {
+		fields := strings.Fields(line)
+		at := strings.Index(line, "warning: ")
+		if at < 0 {
+			t.Errorf("a line of gl_history without a warning: %s", line)
+			continue
+		}
+		lines = append(lines, strings.Join(fields[:2], " ")+" | "+strings.Fields(line[at:])[1])
+	}
+	want := []string{"+ ADJUSTED | ADJUSTED", "warning: ACCOUNT | ACCOUNT", "warning: TOTAL | TOTAL"}
+	if !reflect.DeepEqual(lines, want) {
+		t.Errorf("gl_history's lines %q, want %q:\n%s", lines, want, details)
 	}
 }
 
@@ -162,7 +188,7 @@ func TestPlanTextOfOracleQueries(t *testing.T) {
 // its code, column and message.
 func TestPlanWithWarningsAloneExitsZeroAndListsThemInJSON(t *testing.T) {
 	warned := planned(t, "oracle_queries")
-	warned.Pipelines = warned.Pipelines[1:]
+	warned.Pipelines = warned.Pipelines[2:]
 	warned.Summary.Selected, warned.Summary.Blocked = 1, 0
 	if r := planCommand(planEngine{result: warned}, nil); r.code != 0 {
 		t.Errorf("text: exit %d, want 0:\n%s", r.code, r.stdout)
