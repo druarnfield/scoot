@@ -25,7 +25,7 @@ func (e *Engine) Plan(ctx context.Context, req engine.PlanRequest) (result engin
 	if err := ctx.Err(); err != nil {
 		return engine.PlanResult{}, err
 	}
-	job, err := e.prepare(c, req.ProjectDir, req.Environment, req.Select, req.Exclude)
+	job, err := e.prepare(c, req.ProjectDir, req.Environment, req.Select, req.Exclude, withSources)
 	if err != nil {
 		return engine.PlanResult{}, err
 	}

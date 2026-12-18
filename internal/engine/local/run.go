@@ -60,7 +60,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 	if err != nil {
 		return engine.RunResult{}, err
 	}
-	job, err := e.prepare(c, req.ProjectDir, req.Environment, req.Select, req.Exclude)
+	job, err := e.prepare(c, req.ProjectDir, req.Environment, req.Select, req.Exclude, withSources)
 	if err != nil {
 		return engine.RunResult{}, err
 	}
@@ -534,14 +534,24 @@ type job struct {
 	settings  project.ResolvedEnvironment
 	pipelines []*project.Pipeline
 	lookup    project.Lookup
+	// sources says the operation reads the selected pipelines' sources, as
+	// plan and run do and status does not.
+	sources bool
 }
 
-// prepare does everything plan and run do before connecting: the same
+// Whether an operation reads the selected pipelines' sources.
+const (
+	withSources    = true
+	withoutSources = false
+)
+
+// prepare does everything an operation does before connecting: the same
 // validation as validate, the engine version, the environment, the
-// selection, and the variables of the chosen environment and of the sources
-// the selected pipelines use, and no others. From the moment the project is
-// read, c redacts the values of its password variables.
-func (e *Engine) prepare(c *call, projectDir, environment string, selectors, excludes []string) (*job, error) {
+// selection, and the variables of the chosen environment and, when the
+// operation reads sources, of the sources the selected pipelines use, and
+// no others. From the moment the project is read, c redacts the values of
+// its password variables.
+func (e *Engine) prepare(c *call, projectDir, environment string, selectors, excludes []string, sources bool) (*job, error) {
 	loaded, err := project.Load(projectDir)
 	if err != nil {
 		return nil, err
@@ -564,11 +574,16 @@ func (e *Engine) prepare(c *call, projectDir, environment string, selectors, exc
 		return nil, err
 	}
 
-	needed := env.EnvVars()
+	// The sources the selected pipelines use, each once, when they are read.
+	var used []*project.Source
 	for _, pipeline := range pipelines {
-		if src := p.Source(pipeline.File.Source); src != nil {
-			needed = append(needed, src.EnvVars()...)
+		if src := p.Source(pipeline.File.Source); sources && src != nil && !slices.Contains(used, src) {
+			used = append(used, src)
 		}
+	}
+	needed := env.EnvVars()
+	for _, src := range used {
+		needed = append(needed, src.EnvVars()...)
 	}
 	if missing := project.MissingEnvVars(lookup, needed); len(missing) > 0 {
 		noun := "the environment variable"
@@ -584,12 +599,8 @@ func (e *Engine) prepare(c *call, projectDir, environment string, selectors, exc
 	settings, problems := env.Resolve(lookup)
 	// The sources the selected pipelines use are read now too: a value that
 	// cannot be read is a problem of the project, not a source that is down.
-	var read []string
-	for _, pipeline := range pipelines {
-		if src := p.Source(pipeline.File.Source); src != nil && !slices.Contains(read, src.Name) {
-			read = append(read, src.Name)
-			problems = append(problems, src.ResolveProblems(lookup)...)
-		}
+	for _, src := range used {
+		problems = append(problems, src.ResolveProblems(lookup)...)
 	}
 	if len(problems) == 0 {
 		// Only now is a default database given by a variable known.
@@ -598,16 +609,16 @@ func (e *Engine) prepare(c *call, projectDir, environment string, selectors, exc
 	if len(problems) > 0 {
 		return nil, invalidProject(problems)
 	}
-	return &job{project: p, envName: envName, settings: settings, pipelines: pipelines, lookup: lookup}, nil
+	return &job{project: p, envName: envName, settings: settings, pipelines: pipelines, lookup: lookup, sources: sources}, nil
 }
 
 // connect opens the call's DuckDB, with the source extensions the selected
-// pipelines need, and connects to the environment's instance. The caller
-// closes both.
+// pipelines need when the operation reads sources, and connects to the
+// environment's instance. The caller closes both.
 func (e *Engine) connect(ctx context.Context, j *job) (*duck.DB, *mssql.Server, error) {
 	var sourceExtensions []string
 	for _, pipeline := range j.pipelines {
-		if src := j.project.Source(pipeline.File.Source); src != nil && src.Type == project.SourceOracle && !slices.Contains(sourceExtensions, "oracle_scanner") {
+		if src := j.project.Source(pipeline.File.Source); j.sources && src != nil && src.Type == project.SourceOracle && !slices.Contains(sourceExtensions, "oracle_scanner") {
 			sourceExtensions = append(sourceExtensions, "oracle_scanner")
 		}
 	}

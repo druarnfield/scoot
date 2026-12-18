@@ -27,7 +27,7 @@ func (e *Engine) Status(ctx context.Context, req engine.StatusRequest) (result e
 	if err := ctx.Err(); err != nil {
 		return engine.StatusResult{}, err
 	}
-	job, err := e.prepare(c, req.ProjectDir, req.Environment, req.Select, req.Exclude)
+	job, err := e.prepare(c, req.ProjectDir, req.Environment, req.Select, req.Exclude, withoutSources)
 	if err != nil {
 		return engine.StatusResult{}, err
 	}
