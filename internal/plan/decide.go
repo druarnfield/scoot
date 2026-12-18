@@ -51,6 +51,9 @@ type Target struct {
 	// Rows is the table's row count, from table metadata; nil unless the
 	// table exists and is a managed target.
 	Rows *int64
+	// ClusteredIndex is the live table's clustered index; nil for a heap,
+	// and unless the table exists and is a managed target.
+	ClusteredIndex *definition.Index
 	// Strategy and GroupBy are those of the target's last successful
 	// pipeline run, as the state schema records them; empty unless the
 	// target is managed.
@@ -126,9 +129,12 @@ type Decision struct {
 	// Definition is the target definition derived from the source's
 	// columns; nil when it could not be derived.
 	Definition *definition.Definition
+	// ClusteredIndex is the key of the clustered index the pipeline
+	// declares, in the extract's spelling; nil when the target is a heap.
+	ClusteredIndex []string
 	// Changes are the differences between the derived definition and the
 	// live table, whether the run applies them or is blocked by them; empty
-	// on a first run.
+	// on a first run. A change to the clustered index is the last one.
 	Changes []definition.Change
 	// GrantsLost says the run would replace a table that exists, losing the
 	// grants made directly on it.
@@ -199,8 +205,19 @@ func Decide(in Input) Decision {
 	// Grouping columns are matched against the definition as overridden:
 	// an override can make a column a max type, or stop it being one.
 	d := invalidGroupBy(in, def)
+	// The key likewise: it is refused on a first run as on any other.
+	var key []string
 	if d.Block == nil {
-		d = decideTarget(in, def)
+		key, err = definition.ClusteredIndex(def, in.ClusteredIndex)
+		if err != nil {
+			d = blocked(engine.BlockInvalidClusteredIndex,
+				"the clustered_index of %s cannot be built: %v; name columns of the extract that are not max types, whose sizes together are at most %d bytes",
+				in.Pipeline, err, definition.MaxKeyBytes)
+		}
+	}
+	if d.Block == nil {
+		d = decideTarget(in, def, key)
+		d.ClusteredIndex = key
 	}
 	d.Definition = &def
 	return d
@@ -270,8 +287,9 @@ func codePageOverrides(def definition.Definition) []string {
 }
 
 // decideTarget is the part of a decision made from the target, given the
-// definition the source's columns derive.
-func decideTarget(in Input, def definition.Definition) Decision {
+// definition the source's columns derive and the key of the clustered index
+// the pipeline declares.
+func decideTarget(in Input, def definition.Definition, key []string) Decision {
 	t := in.Target
 	switch {
 	case !t.DatabaseExists:
@@ -296,7 +314,7 @@ func decideTarget(in Input, def definition.Definition) Decision {
 	// pipeline is never discarded: it is decided as any other run is, and
 	// then skipped unless that run is blocked.
 	discard := in.FullRefresh && !in.Protected
-	d := later(in, def, discard)
+	d := later(in, def, key, discard)
 	if in.FullRefresh && in.Protected && d.Block == nil {
 		return Decision{Skip: &Skip{Code: engine.SkipProtected, Message: fmt.Sprintf(
 			"%s is protected, and a full refresh would discard the %s of %s; take protected out of the pipeline to let a full refresh replace them",
@@ -307,14 +325,16 @@ func decideTarget(in Input, def definition.Definition) Decision {
 
 // later decides a run into a managed target that exists. discard says the
 // run is a full refresh that may discard the target's rows.
-func later(in Input, def definition.Definition, discard bool) Decision {
-	t := in.Target
+func later(in Input, def definition.Definition, key []string, discard bool) Decision {
 	if !discard {
 		if d := guard(in); d.Block != nil {
 			return d
 		}
 	}
-	changes := definition.Compare(definition.Definition{Columns: t.Columns}, def)
+	// The clustered index is part of the definition: a change to it is the
+	// last change, and a full refresh never switches into a table whose
+	// index differs.
+	changes := changes(in, def, key)
 	switch in.Strategy {
 	case project.StrategyAppend, project.StrategyGroupReplace:
 		if discard {
@@ -327,7 +347,8 @@ func later(in Input, def definition.Definition, discard bool) Decision {
 		}
 		return inPlace(in, changes, engine.ActionReplaceGroups)
 	}
-	// A full pipeline applies any definition change by replacing the table.
+	// A full pipeline applies any definition change by replacing the table,
+	// a change to the clustered index included.
 	if len(changes) > 0 {
 		return Decision{Action: engine.ActionReplaceTable, Changes: changes, GrantsLost: true}
 	}
@@ -398,10 +419,21 @@ func sameSet(a, b []string) bool {
 	return true
 }
 
+// changes are the differences between the live table and what the pipeline
+// now derives and declares: the columns' in the order Compare gives them,
+// then the clustered index's.
+func changes(in Input, def definition.Definition, key []string) []definition.Change {
+	changes := definition.Compare(definition.Definition{Columns: in.Target.Columns}, def)
+	if c := definition.CompareIndex(in.Target.ClusteredIndex, key); c != nil {
+		changes = append(changes, *c)
+	}
+	return changes
+}
+
 // inPlace decides a later run of a strategy that changes its target in
 // place: append and group replace. A column the extract gained is added to
-// the table; any other definition change needs the table replaced, which
-// only --full-refresh does.
+// the table and a changed clustered index is rebuilt; any other definition
+// change needs the table replaced, which only --full-refresh does.
 func inPlace(in Input, changes []definition.Change, action engine.Action) Decision {
 	var needs []string
 	for _, c := range changes {

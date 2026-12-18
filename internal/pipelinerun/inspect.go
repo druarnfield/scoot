@@ -199,8 +199,8 @@ func overrides(file project.PipelineFile) []definition.Override {
 	return out
 }
 
-// readTarget reads a managed target's live definition and its row count,
-// both from metadata.
+// readTarget reads a managed target's live definition, its clustered index
+// and its row count, all from metadata.
 func (f *Facts) readTarget(ctx context.Context, s Subject) error {
 	object, err := source.ParseSQLServerObject(s.Target.Quoted())
 	if err != nil {
@@ -214,8 +214,13 @@ func (f *Facts) readTarget(ctx context.Context, s Subject) error {
 	if err != nil {
 		return err
 	}
+	index, err := mssql.ClusteredIndex(ctx, s.Environment, s.Target.Database, s.Target.Schema, s.Target.Name)
+	if err != nil {
+		return err
+	}
 	f.Input.Target.Columns = definition.OfLiveTable(columns).Columns
 	f.Input.Target.Rows = &rows
+	f.Input.Target.ClusteredIndex = index
 	return nil
 }
 

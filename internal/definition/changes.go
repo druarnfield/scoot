@@ -13,6 +13,8 @@ func Summary(changes []Change) string {
 	parts := make([]string, len(changes))
 	for i, c := range changes {
 		switch c.Change {
+		case engine.ChangeClusteredIndexChanged:
+			parts[i] = indexSummary(c)
 		case engine.ChangeColumnAdded:
 			parts[i] = fmt.Sprintf("added column %s %s", c.Column, c.To.Written())
 		case engine.ChangeColumnRemoved:

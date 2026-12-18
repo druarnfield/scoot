@@ -60,6 +60,9 @@ type catalog struct {
 	// rows to its row count.
 	live map[string][]definition.Column
 	rows map[string]int64
+	// index maps a managed target's table, lower-cased, to the key of its
+	// clustered index, as scoot writes one; a table not in it is a heap.
+	index map[string][]string
 	// createSchemas is the environment's create_schemas.
 	createSchemas bool
 	// succeeded maps a pipeline to its earlier success under the run key.
@@ -141,6 +144,9 @@ func (c catalog) input(p pipeline) plan.Input {
 		in.Target.Columns = c.live[strings.ToLower(p.target)]
 		rows := c.rows[strings.ToLower(p.target)]
 		in.Target.Rows = &rows
+		if key, found := c.index[strings.ToLower(p.target)]; found {
+			in.Target.ClusteredIndex = &definition.Index{Name: definition.ClusteredIndexName, Columns: key, Plain: true}
+		}
 	}
 	return in
 }
@@ -846,5 +852,87 @@ func TestPlanOfAFullRefresh(t *testing.T) {
 	// A protected pipeline's first run is not affected.
 	if p := by["new_notes"]; *p.Action != engine.ActionCreateTable || !p.FirstRun {
 		t.Errorf("new_notes: %+v", p)
+	}
+}
+
+// A plan of pipelines that declare a clustered index, or stopped declaring
+// one: the key is always shown, a change to it is the last definition
+// change, full applies it by replacing the table and append and group
+// replace in place, and a key that cannot be built blocks.
+func TestPlanOfClusteredIndexes(t *testing.T) {
+	nullable := func(name, typ string) definition.Column {
+		return definition.Column{Name: name, Type: typ, Nullable: true}
+	}
+	sales := []source.Column{
+		{Name: "MONTH_START", Type: "date"}, {Name: "Region", Type: "nvarchar", Length: 8},
+		{Name: "amount", Type: "decimal", Precision: 18, Scale: 2}, {Name: "note", Type: "nvarchar", Length: -1},
+	}
+	live := []definition.Column{
+		nullable("MONTH_START", "date"), nullable("Region", "nvarchar(8)"), nullable("amount", "decimal(18,2)"), nullable("note", "nvarchar(max)"),
+	}
+	c := catalog{
+		columns:   map[string][]source.Column{"erp:dbo.sales": sales},
+		databases: []string{"dw"},
+		schemas:   []string{"dw.mart"},
+		tables:    []string{"dw.mart.kept", "dw.mart.rekeyed", "dw.mart.appended", "dw.mart.heaped", "dw.mart.grown"},
+		managed:   []string{"dw.mart.kept", "dw.mart.rekeyed", "dw.mart.appended", "dw.mart.heaped", "dw.mart.grown"},
+		live: map[string][]definition.Column{
+			"dw.mart.kept": live, "dw.mart.rekeyed": live, "dw.mart.appended": live, "dw.mart.heaped": live,
+			"dw.mart.grown": live[:3],
+		},
+		rows: map[string]int64{"dw.mart.kept": 120, "dw.mart.rekeyed": 4500, "dw.mart.appended": 98000, "dw.mart.heaped": 7, "dw.mart.grown": 31},
+		index: map[string][]string{
+			"dw.mart.kept": {"MONTH_START", "Region"}, "dw.mart.rekeyed": {"MONTH_START"}, "dw.mart.heaped": {"Region"},
+			"dw.mart.grown": {"MONTH_START"},
+		},
+		groupBy: map[string][]string{"dw.mart.heaped": {"MONTH_START"}},
+	}
+	p := func(name, strategy string, key ...string) pipeline {
+		return pipeline{name: name, source: "erp", object: "dbo.sales", target: "dw.mart." + name, strategy: strategy, clusteredIndex: key}
+	}
+	heaped := p("heaped", "group_replace")
+	heaped.groupBy = []string{"month_start"}
+	result := plan.Result(plan.Header{Project: "finance_dw", Environment: "prod", StateSchemaExists: true}, c.inputs(
+		p("created", "full", "month_start", "REGION"),
+		p("kept", "full", "month_start", "region"),
+		p("rekeyed", "full", "region", "month_start"),
+		p("appended", "append", "month_start"),
+		heaped,
+		p("grown", "append", "region"),
+		p("refused", "full", "note", "month"),
+	))
+	golden(t, "clustered_indexes.json", document(t, result))
+
+	entry := map[string]engine.PipelinePlan{}
+	for _, e := range result.Pipelines {
+		entry[e.Pipeline] = e
+	}
+	if e := entry["created"]; !e.FirstRun || !reflect.DeepEqual(e.ClusteredIndex, []string{"MONTH_START", "Region"}) || len(e.DefinitionChanges) != 0 {
+		t.Errorf("created: %+v", e)
+	}
+	// The key is outside definition: a definition entry is a column.
+	if e := entry["created"]; len(e.Definition) != 4 {
+		t.Errorf("created: definition %+v", e.Definition)
+	}
+	if e := entry["kept"]; *e.Action != engine.ActionTruncateAndSwitch || len(e.DefinitionChanges) != 0 || !reflect.DeepEqual(e.ClusteredIndex, []string{"MONTH_START", "Region"}) {
+		t.Errorf("kept: %+v", e)
+	}
+	if e := entry["rekeyed"]; *e.Action != engine.ActionReplaceTable || !e.GrantsLost || len(e.DefinitionChanges) != 1 {
+		t.Errorf("rekeyed: %+v", e)
+	}
+	if e := entry["appended"]; *e.Action != engine.ActionInsert || e.GrantsLost || len(e.DefinitionChanges) != 1 ||
+		e.DefinitionChanges[0].From != nil || e.DefinitionChanges[0].Column != nil {
+		t.Errorf("appended: %+v", e)
+	}
+	if e := entry["heaped"]; *e.Action != engine.ActionReplaceGroups || e.ClusteredIndex != nil || len(e.DefinitionChanges) != 1 || e.DefinitionChanges[0].To != nil {
+		t.Errorf("heaped: %+v", e)
+	}
+	// The index change is last, after the column added in place.
+	if e := entry["grown"]; len(e.DefinitionChanges) != 2 || e.DefinitionChanges[1].Change != engine.ChangeClusteredIndexChanged ||
+		e.DefinitionChanges[1].Column != nil || e.DefinitionChanges[1].From.Type != nil || e.DefinitionChanges[1].From.Nullable != nil {
+		t.Errorf("grown: %+v", e)
+	}
+	if e := entry["refused"]; e.Block == nil || e.Block.Code != engine.BlockInvalidClusteredIndex || !reflect.DeepEqual(e.ClusteredIndex, []string{"note", "month"}) {
+		t.Errorf("refused: %+v", e)
 	}
 }
