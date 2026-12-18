@@ -1,0 +1,6 @@
+scoot status   project sales   environment prod   2 pipelines
+The state schema _scoot does not exist: no pipeline has run in this environment, and the first run creates it.
+
+PIPELINE      OUTCOME    STARTED (UTC)  DURATION  ROWS IN  LAST SUCCESS (UTC)
+dim_customer  never run  -              -         -        -
+fact_orders   never run  -              -         -        -

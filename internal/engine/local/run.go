@@ -303,7 +303,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 			// recorded by a statement of its own.
 			rec := live()
 			err := st.write(rec, func(instance *mssql.Server) error {
-				return state.Fail(rec, instance, runID, pipeline.Name, stages, pr.Error.SQLErrorNumber, pr.Error.Message)
+				return state.Fail(rec, instance, runID, pipeline.Name, stages, *pr.Error)
 			}, "could not record the failure of %s in %s.pipeline_runs", pipeline.Name, state.Schema)
 			switch {
 			case err == nil:
