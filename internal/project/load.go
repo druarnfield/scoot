@@ -59,6 +59,10 @@ type Pipeline struct {
 	// Path is relative to the project directory, with forward slashes.
 	Path string
 	File PipelineFile
+	// SQL is the query of a query or query_file pipeline, as written: the
+	// inline query, or the content of the query file. Empty for a table
+	// pipeline.
+	SQL string
 }
 
 // Loaded is what reading a project directory gives: the project as far as it

@@ -3,6 +3,7 @@ package pipelinerun
 import (
 	"context"
 	"maps"
+	"path"
 	"slices"
 
 	"github.com/druarnfield/scoot/internal/definition"
@@ -102,9 +103,21 @@ type Subject struct {
 type Facts struct {
 	Input plan.Input
 	// Extract reads the source's rows into a new DuckDB table through the
-	// generated SELECT, and returns how many it read; nil when the source's
+	// generated SELECT, or the author's query as written, and returns how many it read; nil when the source's
 	// metadata could not be read.
 	Extract func(ctx context.Context, duckTable string) (int64, error)
+}
+
+// read is what a pipeline reads, as a message names it.
+func read(p *project.Pipeline) string {
+	switch file := p.File; {
+	case file.QueryFile != "":
+		return "the query file " + path.Join(project.QueriesDir, file.QueryFile)
+	case file.Table == "":
+		return "the query"
+	default:
+		return file.Table
+	}
 }
 
 // Inspect reads everything a decision about one pipeline is made from, and
@@ -119,7 +132,7 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 		Pipeline: s.Pipeline.Name, Strategy: file.Strategy, ClusteredIndex: file.ClusteredIndex,
 		Overrides: overrides(file), CreateSchemas: s.CreateSchemas,
 		Source: plan.Source{
-			Name: s.Source.Name, Type: s.Source.Type, Object: file.Table,
+			Name: s.Source.Name, Type: s.Source.Type, Object: read(s.Pipeline), Query: file.Table == "",
 			Unreachable: s.Connection.Unreachable, MetadataError: s.Connection.MetadataError,
 		},
 	}}
@@ -207,7 +220,22 @@ func (f *Facts) readTarget(ctx context.Context, s Subject) error {
 func (f *Facts) readSource(ctx context.Context, s Subject) {
 	file := s.Pipeline.File
 	if file.Table == "" {
-		f.Input.Source.MetadataError = "this engine reads only a table; a query and a query_file are not built yet"
+		if s.Connection.Oracle != nil {
+			f.Input.Source.MetadataError = "this engine reads only a table from an Oracle source; a query and a query_file are not built yet"
+			return
+		}
+		// A query is described on the source, never run: no row is read.
+		// The extract is the query exactly as written.
+		server, query := s.Connection.Server, s.Pipeline.SQL
+		columns, err := server.QueryColumns(ctx, query)
+		if err != nil {
+			f.Input.Source.MetadataError = err.Error()
+			return
+		}
+		f.Input.Source.Columns = columns
+		f.Extract = func(ctx context.Context, duckTable string) (int64, error) {
+			return server.Stage(ctx, duckTable, query)
+		}
 		return
 	}
 	if database := s.Connection.Oracle; database != nil {

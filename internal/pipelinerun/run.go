@@ -192,8 +192,8 @@ func (r *run) stages(ctx context.Context) *failure {
 		}
 	}
 
-	// Extract: the source's rows are read into DuckDB through the generated
-	// SELECT, as one stream.
+	// Extract: the source's rows are read into DuckDB as one stream, through
+	// the generated SELECT or the author's query as written.
 	stage := "stage_" + r.Name
 	defer r.DB.ExecContext(context.WithoutCancel(ctx), `DROP TABLE IF EXISTS "`+stage+`"`)
 	started := time.Now()
@@ -202,7 +202,7 @@ func (r *run) stages(ctx context.Context) *failure {
 	rows, err := facts.Extract(duck.CountRows(ctx, &extracted), stage)
 	stop()
 	if err != nil {
-		return failWith(engine.FailExtractFailed, err, "reading %s from the source %s failed", r.Pipeline.File.Table, r.Source.Name)
+		return failWith(engine.FailExtractFailed, err, "reading %s from the source %s failed", facts.Input.Source.Object, r.Source.Name)
 	}
 	r.result.RowsExtracted = &rows
 	r.result.ExtractMS = r.finished(engine.StageExtract, started, rows)
