@@ -107,7 +107,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 			Message: fmt.Sprintf("started: %s into %s", pipeline.File.Strategy, target),
 		})
 		started := time.Now()
-		pr := pipelinerun.Run(ctx, pipelinerun.Request{
+		pr, applied := pipelinerun.Run(ctx, pipelinerun.Request{
 			DB: db, Environment: instance, Project: p.File.Name, RunID: runID,
 			Pipeline: pipeline, Source: p.Source(pipeline.File.Source), LookupEnv: lookup,
 			Target: target, CreateSchemas: settings.CreateSchemas, LoadConnections: settings.LoadConnections,
@@ -124,7 +124,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 			}
 		}
 		result.Pipelines[i] = pr
-		e.emit(pipelineFinished(runID, pr, time.Since(started)))
+		e.emit(pipelineFinished(runID, pr, applied, time.Since(started)))
 		if stopped != nil {
 			break
 		}

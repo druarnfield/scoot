@@ -2,6 +2,8 @@ package plan
 
 import (
 	"fmt"
+	"strconv"
+	"strings"
 
 	"github.com/druarnfield/scoot/internal/definition"
 	"github.com/druarnfield/scoot/internal/engine"
@@ -35,6 +37,12 @@ type Target struct {
 	DatabaseExists, SchemaExists, TableExists bool
 	// Managed says the state schema records the target as scoot's own.
 	Managed bool
+	// Columns are the live table's columns, each type as a definition
+	// writes it; nil unless the table exists and is a managed target.
+	Columns []definition.Column
+	// Rows is the table's row count, from table metadata; nil unless the
+	// table exists and is a managed target.
+	Rows *int64
 }
 
 // Input is what a decision is made from: the pipeline as its file declares
@@ -72,7 +80,11 @@ type Decision struct {
 	// Definition is the target definition derived from the source's
 	// columns; nil when it could not be derived.
 	Definition *definition.Definition
-	Block      *Block
+	// Changes are the differences between the derived definition and the
+	// live table, whether the run applies them or is blocked by them; empty
+	// on a first run.
+	Changes []definition.Change
+	Block   *Block
 }
 
 // Decide turns what is known of a pipeline, its source and its target into
@@ -93,13 +105,14 @@ func Decide(in Input) Decision {
 		return blocked(engine.BlockRefusedType, "%s has %v", src.Object, err)
 	}
 
-	d := decideTarget(in)
+	d := decideTarget(in, def)
 	d.Definition = &def
 	return d
 }
 
-// decideTarget is the part of a decision made from the target alone.
-func decideTarget(in Input) Decision {
+// decideTarget is the part of a decision made from the target, given the
+// definition the source's columns derive.
+func decideTarget(in Input, def definition.Definition) Decision {
 	t := in.Target
 	switch {
 	case !t.DatabaseExists:
@@ -117,11 +130,61 @@ func decideTarget(in Input) Decision {
 	}
 	switch in.Strategy {
 	case project.StrategyAppend:
-		return Decision{Action: engine.ActionInsert}
+		return inPlace(in, def, engine.ActionInsert)
 	case project.StrategyGroupReplace:
-		return Decision{Action: engine.ActionReplaceGroups}
+		return inPlace(in, def, engine.ActionReplaceGroups)
 	}
 	return Decision{Action: engine.ActionTruncateAndSwitch}
+}
+
+// inPlace decides a later run of a strategy that changes its target in
+// place: append and group replace. A column the extract gained is added to
+// the table; any other definition change needs the table replaced, which
+// only --full-refresh does.
+func inPlace(in Input, def definition.Definition, action engine.Action) Decision {
+	changes := definition.Compare(definition.Definition{Columns: in.Target.Columns}, def)
+	var needs []string
+	for _, c := range changes {
+		switch c.Change {
+		case engine.ChangeColumnRemoved:
+			needs = append(needs, fmt.Sprintf("column %s (%s) was removed from the extract", c.Column, c.From.Written()))
+		case engine.ChangeTypeChanged, engine.ChangeNullabilityChanged:
+			needs = append(needs, fmt.Sprintf("column %s changed from %s to %s", c.Column, c.From.Written(), c.To.Written()))
+		}
+	}
+	if needs == nil {
+		return Decision{Action: action, Changes: changes}
+	}
+	discards := "which discards the rows it holds"
+	if in.Target.Rows != nil {
+		discards = "which discards the " + rows(*in.Target.Rows) + " it holds"
+	}
+	d := blocked(engine.BlockDefinitionChangeNeedsFullRefresh,
+		"the definition of %s changed in a way %s cannot apply in place: %s; run with --full-refresh to replace the table, %s and loads the current extract",
+		in.Target.Name, strategyWords[in.Strategy], strings.Join(needs, "; "), discards)
+	d.Changes = changes
+	return d
+}
+
+var strategyWords = map[string]string{
+	project.StrategyAppend:       "an append pipeline",
+	project.StrategyGroupReplace: "a group replace pipeline",
+}
+
+// rows is a row count in words: 1 row, 1,234,567 rows.
+func rows(n int64) string {
+	if n == 1 {
+		return "1 row"
+	}
+	digits := strconv.FormatInt(n, 10)
+	var b strings.Builder
+	for i, d := range digits {
+		if i > 0 && (len(digits)-i)%3 == 0 {
+			b.WriteByte(',')
+		}
+		b.WriteRune(d)
+	}
+	return b.String() + " rows"
 }
 
 func blocked(code engine.PipelineErrorCode, format string, args ...any) Decision {
