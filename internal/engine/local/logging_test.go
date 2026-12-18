@@ -1,0 +1,177 @@
+package local_test
+
+import (
+	"context"
+	"encoding/json"
+	"github.com/druarnfield/scoot/internal/testdb"
+	"strings"
+	"testing"
+
+	"github.com/druarnfield/scoot/internal/engine"
+	"github.com/druarnfield/scoot/internal/engine/local"
+)
+
+// A panic inside the engine is the engine error internal; at debug its
+// stack trace goes out as one debug-level event.
+func TestAPanicInsideTheEngineReturnsInternalWithTheStackAtDebug(t *testing.T) {
+	broken := func(string) (string, bool) { panic("the lookup broke") }
+	dir := writeProject(t, runFiles())
+
+	for _, level := range []engine.Level{engine.LevelDebug, engine.LevelInfo} {
+		t.Run(string(level), func(t *testing.T) {
+			sink := &events{}
+			eng := local.NewVersion(engine.Options{LookupEnv: broken, Sink: sink, MinLevel: level}, "9.9.9")
+			_, err := eng.Run(context.Background(), engine.RunRequest{ProjectDir: dir})
+			engErr := engineError(t, err, engine.CodeInternal)
+			if !strings.Contains(engErr.Message, "the lookup broke") || engErr.Problems == nil {
+				t.Errorf("error: %+v", engErr)
+			}
+			if level != engine.LevelDebug {
+				if len(sink.list) != 0 {
+					t.Errorf("events below the minimum level were sent: %+v", sink.list)
+				}
+				return
+			}
+			if len(sink.list) != 1 {
+				t.Fatalf("%d events, want the one stack trace", len(sink.list))
+			}
+			ev := sink.list[0]
+			if ev.Event != engine.EventLog || ev.Level != engine.LevelDebug ||
+				!strings.Contains(ev.Message, "the lookup broke") || !strings.Contains(ev.Message, "goroutine") ||
+				!strings.Contains(ev.Message, "local.(*Engine).Run") {
+				t.Errorf("stack event: %+v", ev)
+			}
+		})
+	}
+}
+
+// leaks fails the test for each place the value shows: the error, the
+// result and every event.
+func leaks(t *testing.T, secret string, result engine.RunResult, sink *events, err error) {
+	t.Helper()
+	if err != nil && strings.Contains(err.Error(), secret) {
+		t.Errorf("the error shows the password: %v", err)
+	}
+	doc, _ := json.Marshal(result)
+	if strings.Contains(string(doc), secret) {
+		t.Errorf("the result shows the password: %s", doc)
+	}
+	for _, ev := range sink.list {
+		line, _ := json.Marshal(ev)
+		if strings.Contains(string(line), secret) {
+			t.Errorf("an event shows the password: %s", line)
+		}
+	}
+}
+
+// The extension's own error text names the user it logged in as. Here the
+// user is the password's value, so the real text carries the password.
+func TestAPasswordInTheExtensionsErrorTextIsRedacted(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	const secret = "Wr0ng-but-long-enough"
+	vars := f.Env()
+	vars[testdb.EnvMSSQLUser] = secret
+	vars[testdb.EnvMSSQLPassword] = secret
+	dir := projectOf(t, f, map[string]string{"dst": fullPipeline(f, "src", "dst")})
+
+	sink := &events{}
+	eng := local.New(engine.Options{LookupEnv: env(vars), Sink: sink, MinLevel: engine.LevelDebug})
+	result, err := eng.Run(context.Background(), engine.RunRequest{ProjectDir: dir})
+	engErr := engineError(t, err, engine.CodeEnvironmentUnreachable)
+	if !strings.Contains(engErr.Message, "18456") || !strings.Contains(engErr.Message, "'***'") {
+		t.Errorf("want the extension's login failure with the user redacted: %s", engErr.Message)
+	}
+	leaks(t, secret, result, sink, err)
+}
+
+// A source that refuses the login fails its pipeline run: the message is
+// redacted in the result, the events and the pipeline run's state row.
+func TestAPasswordIsRedactedFromAFailedPipelineRunEverywhere(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	f.Exec("CREATE TABLE " + f.Table("src") + " (id int NOT NULL)")
+	const secret = "s0urce-secret-value"
+	vars := f.Env()
+	vars["SRC_USER"] = secret
+	vars["SRC_PASSWORD"] = secret
+	source := strings.NewReplacer(
+		"user: {env: "+testdb.EnvMSSQLUser+"}", "user: {env: SRC_USER}",
+		"password: {env: "+testdb.EnvMSSQLPassword+"}", "password: {env: SRC_PASSWORD}",
+	).Replace(f.SourceFile())
+	dir := writeProject(t, map[string]string{
+		"scoot_project.yaml": f.ProjectFile(),
+		"sources/src.yaml":   source,
+		"pipelines/dst.yaml": fullPipeline(f, "src", "dst"),
+	})
+
+	sink := &events{}
+	eng := local.New(engine.Options{LookupEnv: env(vars), Sink: sink, MinLevel: engine.LevelDebug})
+	result, err := eng.Run(context.Background(), engine.RunRequest{ProjectDir: dir})
+	p := failedPipeline(t, result, err, engine.BlockSourceUnreachable)
+	if !strings.Contains(p.Error.Message, "'***'") {
+		t.Errorf("want the login failure with the user redacted: %s", p.Error.Message)
+	}
+	leaks(t, secret, result, sink, err)
+	_, _, message := recorded(t, f, result.RunID, "dst")
+	if strings.Contains(message, secret) || message != p.Error.Message {
+		t.Errorf("pipeline_runs.error_message = %q, want the redacted %q", message, p.Error.Message)
+	}
+}
+
+// SQL statements go out as debug-level log events, and only at debug.
+func TestSQLStatementsAppearOnlyAtDebug(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	f.Exec("CREATE TABLE " + f.Table("src") + " (id int NOT NULL)")
+	f.Exec("INSERT INTO " + f.Table("src") + " VALUES (1), (2)")
+	vars := f.Env()
+	secret := vars[testdb.EnvMSSQLPassword]
+
+	run := func(level engine.Level, target string) (engine.RunResult, *events) {
+		dir := projectOf(t, f, map[string]string{target: fullPipeline(f, "src", target)})
+		sink := &events{}
+		eng := local.New(engine.Options{LookupEnv: env(vars), Sink: sink, MinLevel: level})
+		result, err := eng.Run(context.Background(), engine.RunRequest{ProjectDir: dir})
+		if err != nil || result.Outcome != engine.OutcomeSucceeded {
+			t.Fatalf("%s: %v %+v", level, err, result)
+		}
+		return result, sink
+	}
+
+	_, sink := run(engine.LevelInfo, "at_info")
+	for _, ev := range sink.list {
+		if ev.Level == engine.LevelDebug || ev.Event == engine.EventLog {
+			t.Errorf("at info: %+v", ev)
+		}
+	}
+
+	result, sink := run(engine.LevelDebug, "at_debug")
+	var statements []string
+	for _, ev := range sink.list {
+		if ev.Event != engine.EventLog || ev.Level != engine.LevelDebug {
+			continue
+		}
+		statements = append(statements, ev.Message)
+		if ev.RunID != nil && *ev.RunID != result.RunID {
+			t.Errorf("a statement of another run: %+v", ev)
+		}
+	}
+	all := strings.Join(statements, "\n")
+	for _, want := range []string{"sp_getapplock", "CREATE TABLE", "INSERT INTO", "sp_rename"} {
+		if !strings.Contains(all, want) {
+			t.Errorf("no debug statement has %s", want)
+		}
+	}
+	// A statement of a pipeline run says which.
+	var ofPipeline bool
+	for _, ev := range sink.list {
+		if ev.Event == engine.EventLog && ev.Pipeline != nil && *ev.Pipeline == "at_debug" && strings.Contains(ev.Message, "CREATE TABLE") {
+			ofPipeline = true
+		}
+	}
+	if !ofPipeline {
+		t.Error("the load table's CREATE TABLE does not name its pipeline")
+	}
+	leaks(t, secret, result, sink, nil)
+}

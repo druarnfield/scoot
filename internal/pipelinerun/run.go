@@ -87,6 +87,14 @@ func Run(ctx context.Context, req Request) engine.PipelineResult {
 		Target:   req.Target.String(),
 		Strategy: req.Pipeline.File.Strategy,
 	}}
+	// A statement of this pipeline run says so.
+	if req.Emit != nil {
+		ctx = mssql.WithTrace(ctx, func(statement string) {
+			req.Emit(engine.Event{
+				Event: engine.EventLog, Level: engine.LevelDebug, RunID: &r.RunID, Pipeline: &r.Pipeline.Name, Message: statement,
+			})
+		})
+	}
 	outcome := engine.OutcomeSucceeded
 	if f := r.stages(ctx); f != nil {
 		outcome = engine.OutcomeFailed

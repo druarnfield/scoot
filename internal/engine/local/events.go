@@ -2,35 +2,100 @@ package local
 
 import (
 	"fmt"
+	"runtime/debug"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/druarnfield/scoot/internal/engine"
+	"github.com/druarnfield/scoot/internal/project"
 )
 
 var levelRank = map[engine.Level]int{
 	engine.LevelDebug: 0, engine.LevelInfo: 1, engine.LevelWarn: 2, engine.LevelError: 3,
 }
 
-// emit sends an event to the sink when it is at or above the minimum level.
-// A stage event that arrives without words is given them here. Run calls it
-// from one goroutine, in order.
-func (e *Engine) emit(ev engine.Event) {
-	if e.opts.Sink == nil {
-		return
-	}
+// call is one operation's events: they are filtered by the minimum level,
+// redacted, and sent to the sink one at a time, whichever goroutine sends
+// them.
+type call struct {
+	sink engine.Sink
+	min  engine.Level
+
+	mu     sync.Mutex
+	redact engine.Redactor
+}
+
+func (e *Engine) newCall() *call {
 	min := e.opts.MinLevel
-	if min == "" {
+	if _, known := levelRank[min]; !known {
 		min = engine.LevelInfo
 	}
-	if levelRank[ev.Level] < levelRank[min] {
+	return &call{sink: e.opts.Sink, min: min}
+}
+
+// setRedactor redacts the values of the project's password variables from
+// everything the call sends or returns from here on.
+func (c *call) setRedactor(p *project.Project, lookup project.Lookup) {
+	var values []string
+	for _, name := range p.PasswordEnvVars() {
+		if v, ok := lookup(name); ok {
+			values = append(values, v)
+		}
+	}
+	r := engine.NewRedactor(values...)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.redact = r
+}
+
+func (c *call) redactor() engine.Redactor {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.redact
+}
+
+// enabled says an event of the level would be sent.
+func (c *call) enabled(level engine.Level) bool {
+	return c.sink != nil && levelRank[level] >= levelRank[c.min]
+}
+
+// emit sends an event to the sink when it is at or above the minimum level.
+// A stage event that arrives without words is given them here.
+func (c *call) emit(ev engine.Event) {
+	if !c.enabled(ev.Level) {
 		return
 	}
-	if ev.Message == "" && ev.Event == engine.EventStageFinished && ev.Stage != nil && ev.Rows != nil && ev.DurationMS != nil {
-		ev.Message = fmt.Sprintf("%s finished: %s in %s", *ev.Stage, rows(*ev.Rows), duration(*ev.DurationMS))
+	if ev.Message == "" && ev.Stage != nil && ev.Rows != nil && ev.DurationMS != nil {
+		switch ev.Event {
+		case engine.EventStageFinished:
+			ev.Message = fmt.Sprintf("%s finished: %s in %s", *ev.Stage, rows(*ev.Rows), duration(*ev.DurationMS))
+		case engine.EventStageProgress:
+			ev.Message = fmt.Sprintf("%s running: %s so far after %s", *ev.Stage, rows(*ev.Rows), duration(*ev.DurationMS))
+		}
 	}
-	e.opts.Sink.Event(ev)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.sink.Event(c.redact.Event(ev))
+}
+
+// recovered turns a panic in an operation into the engine error `internal`.
+// The stack trace goes out as a debug-level event.
+func (c *call) recovered(err *error) {
+	r := recover()
+	if r == nil {
+		return
+	}
+	c.emit(engine.Event{
+		Event: engine.EventLog, Level: engine.LevelDebug,
+		Message: fmt.Sprintf("panic: %v\n%s", r, debug.Stack()),
+	})
+	*err = &engine.Error{
+		Code:     engine.CodeInternal,
+		Message:  fmt.Sprintf("internal error: %v", r),
+		Problems: []engine.Problem{},
+	}
 }
 
 // pipelineFinished is the outcome event of one pipeline run.

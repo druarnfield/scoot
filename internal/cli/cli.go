@@ -58,6 +58,12 @@ type App struct {
 	Engine func(engine.Options) engine.Engine
 	// Now is the clock for log lines; nil means time.Now.
 	Now func() time.Time
+	// Terminal says stderr is a terminal: log lines are then coloured,
+	// unless NO_COLOR is set. It never chooses the log format.
+	Terminal bool
+
+	// log writes the log lines of the command being run.
+	log *logger
 }
 
 // Main runs the scoot command against the process and the local engine, and
@@ -69,6 +75,7 @@ func Main() int {
 		LookupEnv: os.LookupEnv,
 		Versions:  local.Versions,
 		Engine:    func(opts engine.Options) engine.Engine { return local.New(opts) },
+		Terminal:  isTerminal(os.Stderr),
 	}
 	return app.Run(context.Background(), os.Args[1:])
 }
@@ -82,6 +89,7 @@ func (e usageError) Error() string { return string(e) + "; see scoot --help for 
 // code. A panic anywhere below is caught here, logged as one ERROR line and
 // exits 2.
 func (a App) Run(ctx context.Context, args []string) (code int) {
+	a.log = a.newLogger()
 	defer func() {
 		if r := recover(); r != nil {
 			a.logError(fmt.Sprintf("internal error: %v", r))
@@ -95,7 +103,7 @@ func (a App) Run(ctx context.Context, args []string) (code int) {
 		var engErr *engine.Error
 		if errors.As(err, &engErr) {
 			for _, p := range engErr.Problems {
-				fmt.Fprintf(a.Stderr, "%s:%d: %s\n", p.Path, p.Line, oneLine(p.Message))
+				a.log.problem(fmt.Sprintf("%s:%d: %s", p.Path, p.Line, p.Message))
 			}
 		}
 		a.logError(err.Error())
@@ -145,31 +153,27 @@ func (a App) version(ctx context.Context) error {
 }
 
 func (a App) engineOptions() engine.Options {
-	lookup := a.LookupEnv
-	if lookup == nil {
-		lookup = func(string) (string, bool) { return "", false }
-	}
-	return engine.Options{LookupEnv: lookup, MinLevel: engine.LevelInfo}
+	return engine.Options{LookupEnv: a.lookupEnv, MinLevel: a.log.minLevel()}
 }
 
-// logError writes one text log line at ERROR: the UTC timestamp to the
-// second, the level, "-" for no pipeline, and the message on one line.
+// lookupEnv looks up a variable through the app's lookup; none is set when
+// there is none.
+func (a App) lookupEnv(name string) (string, bool) {
+	if a.LookupEnv == nil {
+		return "", false
+	}
+	return a.LookupEnv(name)
+}
+
+// logError writes one log line at ERROR, about no run.
 func (a App) logError(msg string) {
-	a.logLine(engine.LevelError, "", msg)
+	a.log.line(engine.LevelError, msg)
 }
 
-// logLine writes one text log line: the UTC timestamp to the second, the
-// level, the pipeline's name or "-", and the message on one line.
-func (a App) logLine(level engine.Level, pipeline, msg string) {
-	now := time.Now
-	if a.Now != nil {
-		now = a.Now
-	}
-	if pipeline == "" {
-		pipeline = "-"
-	}
-	fmt.Fprintf(a.Stderr, "%s %s %s %s\n", now().UTC().Format("2006-01-02T15:04:05Z"),
-		strings.ToUpper(string(level)), pipeline, oneLine(msg))
+// isTerminal says a file is a terminal (a character device).
+func isTerminal(f *os.File) bool {
+	info, err := f.Stat()
+	return err == nil && info.Mode()&os.ModeCharDevice != 0
 }
 
 // flagName is a flag as typed, without any =value.

@@ -146,7 +146,25 @@ type querier interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 }
 
+// traceKey carries the function that is told each statement.
+type traceKey struct{}
+
+// WithTrace returns a context under which each statement scoot sends, T-SQL
+// or the DuckDB statement that carries it, is first given to fn. fn may be
+// called from several goroutines. Credentials are never traced: they go in
+// a secret, which is not a statement anyone is told.
+func WithTrace(ctx context.Context, fn func(statement string)) context.Context {
+	return context.WithValue(ctx, traceKey{}, fn)
+}
+
+func trace(ctx context.Context, statement string) {
+	if fn, ok := ctx.Value(traceKey{}).(func(string)); ok {
+		fn(statement)
+	}
+}
+
 func execOn(ctx context.Context, q querier, name, tsql string) (int64, error) {
+	trace(ctx, tsql)
 	var n int64
 	rows, err := q.QueryContext(ctx, fmt.Sprintf("SELECT mssql_exec('%s', ?)", name), tsql)
 	if err != nil {
@@ -162,6 +180,7 @@ func execOn(ctx context.Context, q querier, name, tsql string) (int64, error) {
 }
 
 func queryOn(ctx context.Context, q querier, name, tsql string) ([][]any, error) {
+	trace(ctx, tsql)
 	rows, err := q.QueryContext(ctx, fmt.Sprintf("SELECT * FROM mssql_scan('%s', ?)", name), tsql)
 	if err != nil {
 		return nil, asError(err)
@@ -189,6 +208,7 @@ func queryOn(ctx context.Context, q querier, name, tsql string) ([][]any, error)
 // Stage reads the rows of a statement into a new DuckDB table, as one
 // stream, and returns how many it read.
 func (s *Server) Stage(ctx context.Context, duckTable, tsql string) (int64, error) {
+	trace(ctx, tsql)
 	var n int64
 	err := s.db.QueryRowContext(ctx,
 		fmt.Sprintf("CREATE TABLE %s AS SELECT * FROM mssql_scan('%s', ?)", quoteDuck(duckTable), s.name), tsql).Scan(&n)
@@ -218,6 +238,7 @@ func (s *Server) BulkInsert(ctx context.Context, database, schema, table string,
 	}
 	var n int64
 	insert := fmt.Sprintf("INSERT INTO %s.%s.%s (%s) %s", catalog, quoteDuck(schema), quoteDuck(table), strings.Join(quoted, ", "), duckQuery)
+	trace(ctx, insert)
 	if err := conn.QueryRowContext(ctx, insert).Scan(&n); err != nil {
 		rollback(conn)
 		return 0, asError(err)

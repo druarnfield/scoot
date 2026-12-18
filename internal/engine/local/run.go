@@ -21,7 +21,13 @@ import (
 // Run runs the selected pipelines against one environment, one at a time in
 // name order. A failed pipeline run never stops the others.
 func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.RunResult, err error) {
-	defer e.recovered(&err)
+	// Nothing leaves the engine with a password in it.
+	c := e.newCall()
+	defer func() {
+		r := c.redactor()
+		result, err = r.RunResult(result), r.Error(err)
+	}()
+	defer c.recovered(&err)
 	if err := ctx.Err(); err != nil {
 		return engine.RunResult{}, err
 	}
@@ -35,6 +41,8 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 		return engine.RunResult{}, invalidProject(loaded.Problems)
 	}
 	p := loaded.Project
+	lookup := e.lookup()
+	c.setRedactor(p, lookup)
 	if err := e.engineMatches(p); err != nil {
 		return engine.RunResult{}, err
 	}
@@ -50,7 +58,6 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 	// The variables of the chosen environment and of the sources the
 	// selected pipelines use, and no others, checked before anything
 	// connects.
-	lookup := e.lookup()
 	needed := env.EnvVars()
 	for _, pipeline := range pipelines {
 		if src := p.Source(pipeline.File.Source); src != nil {
@@ -77,6 +84,12 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 	runID, err := newRunID(time.Now())
 	if err != nil {
 		return engine.RunResult{}, err
+	}
+	// Every statement of the run is a debug event.
+	if c.enabled(engine.LevelDebug) {
+		ctx = mssql.WithTrace(ctx, func(statement string) {
+			c.emit(engine.Event{Event: engine.EventLog, Level: engine.LevelDebug, RunID: &runID, Message: statement})
+		})
 	}
 
 	var sourceExtensions []string
@@ -140,7 +153,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 			Pipeline: pipeline.Name, Target: targetOf(pipeline, settings.Database).String(), Strategy: pipeline.File.Strategy,
 		})
 	}
-	e.emit(engine.Event{
+	c.emit(engine.Event{
 		Event: engine.EventRunStarted, Level: engine.LevelInfo, RunID: &runID,
 		Message: fmt.Sprintf("run %s started: project %s, environment %s, %s", runID, p.File.Name, envName, count(len(pipelines), "pipeline")),
 	})
@@ -162,7 +175,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 			break
 		}
 		name := pipeline.Name
-		e.emit(engine.Event{
+		c.emit(engine.Event{
 			Event: engine.EventPipelineStarted, Level: engine.LevelInfo, RunID: &runID, Pipeline: &name,
 			Message: fmt.Sprintf("started: %s into %s", pipeline.File.Strategy, target),
 		})
@@ -171,8 +184,10 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 			DB: db, Environment: instance, Project: p.File.Name, RunID: runID,
 			Pipeline: pipeline, Source: p.Source(pipeline.File.Source), LookupEnv: lookup,
 			Target: target, CreateSchemas: settings.CreateSchemas, LoadConnections: settings.LoadConnections,
-			Name: fmt.Sprintf("p%d", i), Emit: e.emit,
+			Name: fmt.Sprintf("p%d", i), Emit: c.emit,
 		})
+		// The failure's message goes into the state row: redacted first.
+		pr = c.redactor().PipelineResult(pr)
 		if pr.Error != nil {
 			// The control transaction has rolled back; the failure is
 			// recorded by a statement of its own.
@@ -184,7 +199,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 			}
 		}
 		result.Pipelines[i] = pr
-		e.emit(pipelineFinished(runID, pr, time.Since(started)))
+		c.emit(pipelineFinished(runID, pr, time.Since(started)))
 		if stopped != nil {
 			break
 		}
@@ -222,7 +237,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 	if result.Outcome != engine.OutcomeSucceeded {
 		level = engine.LevelError
 	}
-	e.emit(engine.Event{
+	c.emit(engine.Event{
 		Event: engine.EventRunFinished, Level: level, RunID: &runID,
 		Outcome: &result.Outcome, DurationMS: &result.DurationMS, Counts: &result.Counts,
 		Message: closingLine(result),
