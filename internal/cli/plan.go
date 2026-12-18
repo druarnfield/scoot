@@ -197,6 +197,8 @@ func planDetails(b *strings.Builder, p engine.PipelinePlan) {
 		fmt.Fprintf(b, "%s   first run: creates the schema and the table %s\n", head, p.Target)
 	case p.FirstRun:
 		fmt.Fprintf(b, "%s   first run: creates the table %s\n", head, p.Target)
+	case p.Action != nil && *p.Action == engine.ActionReplaceTable:
+		fmt.Fprintf(b, "%s   replaces the table %s: its definition changed; %s\n", head, p.Target, planLost(p))
 	case len(p.DefinitionChanges) > 0:
 		fmt.Fprintf(b, "%s   %s in the definition of %s\n", head, count(len(p.DefinitionChanges), "change"), p.Target)
 	default:
@@ -229,6 +231,35 @@ func planDetails(b *strings.Builder, p engine.PipelinePlan) {
 			fmt.Fprintf(b, "    warning: %s\n", oneLine(w.Message))
 		}
 	}
+}
+
+// planLost says what replacing a table loses: its rows, and the grants made
+// directly on it.
+func planLost(p engine.PipelinePlan) string {
+	var lost []string
+	if p.TargetRows != nil {
+		lost = append(lost, "its "+count64(*p.TargetRows, "row")+" are discarded")
+	}
+	if p.GrantsLost {
+		lost = append(lost, "grants made directly on it are lost")
+	}
+	return strings.Join(lost, " and ")
+}
+
+// count64 is a count with its noun, the digits grouped in threes.
+func count64(n int64, noun string) string {
+	digits := fmt.Sprintf("%d", n)
+	var grouped strings.Builder
+	for i, d := range digits {
+		if i > 0 && (len(digits)-i)%3 == 0 {
+			grouped.WriteByte(',')
+		}
+		grouped.WriteRune(d)
+	}
+	if n == 1 {
+		return grouped.String() + " " + noun
+	}
+	return grouped.String() + " " + noun + "s"
 }
 
 // planChanges is one row per definition change: + for an added column, -

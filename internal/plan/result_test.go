@@ -316,6 +316,59 @@ func TestPlanOfLaterRunsInPlace(t *testing.T) {
 	}
 }
 
+// Full pipelines whose targets exist: an unchanged definition keeps the
+// table, in whatever order and case the extract now spells its columns; any
+// change replaces it, and the plan names each one and says the grants are
+// lost.
+func TestPlanOfLaterFullRuns(t *testing.T) {
+	nullable := func(name, typ string) definition.Column {
+		return definition.Column{Name: name, Type: typ, Nullable: true}
+	}
+	c := catalog{
+		columns:   erp,
+		databases: []string{"dw"},
+		schemas:   []string{"dw.dim", "dw.fact", "dw.dbo"},
+		tables:    []string{"dw.dim.account", "dw.fact.activity", "dw.dbo.customers"},
+		managed:   []string{"dw.dim.account", "dw.fact.activity", "dw.dbo.customers"},
+		live: map[string][]definition.Column{
+			// As scoot made it, the columns in another order and case.
+			"dw.dim.account": {
+				nullable("ACTIVE", "bit"), nullable("account_id", "int"),
+				nullable("account name", "nvarchar(80)"), nullable("opened_at", "datetime2(3)"),
+			},
+			// Every kind of change: a nullability, two types, a column the
+			// table lacks (note) and one the extract no longer has.
+			"dw.fact.activity": {
+				{Name: "Year", Type: "smallint"}, nullable("Account Id", "bigint"),
+				{Name: "amount", Type: "decimal(18,2)"}, nullable("posted_by", "varchar(30) COLLATE Latin1_General_CI_AS"),
+			},
+			"dw.dbo.customers": {nullable("id", "bigint")},
+		},
+		rows: map[string]int64{"dw.dim.account": 1204, "dw.fact.activity": 48211973, "dw.dbo.customers": 0},
+	}
+	result := plan.Result(plan.Header{Project: "finance_dw", Environment: "prod", StateSchemaExists: true}, c.inputs(
+		pipeline{name: "dim_account", source: "erp", object: "dbo.accounts", target: "dw.dim.account", strategy: "full"},
+		pipeline{name: "empty_customers", source: "erp", object: "dbo.customers", target: "dw.dbo.customers", strategy: "full"},
+		pipeline{name: "fact_activity", source: "erp", object: "fin.activity", target: "dw.fact.activity", strategy: "full"},
+	))
+	golden(t, "later_full_runs.json", document(t, result))
+
+	account, activity := result.Pipelines[0], result.Pipelines[2]
+	if *account.Action != engine.ActionTruncateAndSwitch || account.GrantsLost || len(account.DefinitionChanges) != 0 || *account.TargetRows != 1204 {
+		t.Errorf("dim_account: %+v", account)
+	}
+	if *activity.Action != engine.ActionReplaceTable || !activity.GrantsLost || *activity.TargetRows != 48211973 {
+		t.Errorf("fact_activity: %+v", activity)
+	}
+	var kinds []string
+	for _, change := range activity.DefinitionChanges {
+		kinds = append(kinds, string(change.Change)+" "+*change.Column)
+	}
+	if got, want := strings.Join(kinds, ", "), "nullability_changed Year, type_changed Account Id, type_changed amount, column_added note, column_removed posted_by"; got != want {
+		t.Errorf("fact_activity changes: %s\nwant %s", got, want)
+	}
+}
+
 // A plan of group replace pipelines: a later run, a column added in place,
 // grouping columns re-ordered and re-cased, and every block of the
 // strategy.

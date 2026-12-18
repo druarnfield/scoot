@@ -179,7 +179,7 @@ func (r *run) stages(ctx context.Context) *failure {
 	}
 	src, object, columns, def := conn.Server, facts.Object, facts.Columns, *decision.Definition
 	switch decision.Action {
-	case engine.ActionCreateTable, engine.ActionInsert, engine.ActionReplaceGroups:
+	case engine.ActionCreateTable, engine.ActionInsert, engine.ActionReplaceGroups, engine.ActionTruncateAndSwitch, engine.ActionReplaceTable:
 	default:
 		return fail(engine.FailApplyFailed, "%s is a managed target, and this engine does not yet run a later run of a %s pipeline", target, r.Pipeline.File.Strategy)
 	}
@@ -223,14 +223,22 @@ func (r *run) stages(ctx context.Context) *failure {
 	// An empty extract under append or group replace leaves a managed target
 	// exactly as it is: there is no load table and nothing to move. A first run always
 	// makes the load table, which becomes the empty target.
-	moves := rows > 0 || decision.Action == engine.ActionCreateTable
+	// A full pipeline allowed an empty extract empties its target.
+	moves := rows > 0 || (decision.Action != engine.ActionInsert && decision.Action != engine.ActionReplaceGroups)
+	// What the load table holds and which extract column fills each of its
+	// columns. A whole-table switch needs the load table laid out as the
+	// target is: the target's column order and its spelling of each name.
+	loadDef, extractNames := def, def.Names()
+	if decision.Action == engine.ActionTruncateAndSwitch {
+		loadDef, extractNames = definition.InOrderOf(definition.Definition{Columns: facts.Input.Target.Columns}, def)
+	}
 
 	// Load: fill the load table, a bare heap, over several connections.
 	started = time.Now()
 	if moves {
 		var loaded atomic.Int64
 		stop = r.progress(engine.StageLoad, started, &loaded)
-		f := r.load(duck.CountRows(ctx, &loaded), load, def, stage, rows, decision.CreatesSchema)
+		f := r.load(duck.CountRows(ctx, &loaded), load, loadDef, extractNames, stage, rows, decision.CreatesSchema)
 		stop()
 		if f != nil {
 			return f
@@ -239,7 +247,8 @@ func (r *run) stages(ctx context.Context) *failure {
 	r.result.LoadMS = r.finished(engine.StageLoad, started, rows)
 
 	// Apply: the target is changed, and the pipeline run's final update and
-	// the target's row are written, in one commit.
+	// the target's row are written, in one commit. Until it, a reader of
+	// the target sees the rows it held before.
 	started = time.Now()
 	r.applied = Applied{Action: decision.Action, Unchanged: !moves}
 	stop = r.progress(engine.StageApply, started, nil)
@@ -259,10 +268,16 @@ func (r *run) stages(ctx context.Context) *failure {
 		}
 	}
 	applyMS := time.Since(started).Milliseconds()
+	// A first run, an append and a group replace discard nothing: a
+	// replaced group's rows are deleted, which the summary counts. A later
+	// full run discards what the target held, counted from table metadata
+	// before the run.
+	discards := decision.Action == engine.ActionTruncateAndSwitch || decision.Action == engine.ActionReplaceTable
+	if discards && facts.Input.Target.Rows != nil {
+		change.deleted = *facts.Input.Target.Rows
+	}
 	err = state.Succeed(ctx, control, r.RunID, r.Pipeline.Name, state.Success{
-		// A first run, an append and a group replace discard nothing: a
-		// replaced group's rows are deleted, which the summary counts.
-		Discarded:     false,
+		Discarded:     discards,
 		Stages:        state.Stages{ExtractMS: r.result.ExtractMS, CheckMS: r.result.CheckMS, LoadMS: r.result.LoadMS, ApplyMS: &applyMS},
 		RowsExtracted: rows, RowsInserted: rows, RowsDeleted: change.deleted, GroupsReplaced: change.groups, GroupBy: groupBy,
 		DefinitionChange: r.applied.DefinitionChange,
@@ -343,10 +358,28 @@ func (r *run) apply(ctx context.Context, control *mssql.Tx, decision plan.Decisi
 		}
 		*change.groups = mssql.Int(counted[0][0])
 	}
-	if decision.Action == engine.ActionCreateTable {
+	var swap []string
+	switch decision.Action {
+	case engine.ActionCreateTable:
 		// A first run: the load table becomes the target.
-		_, err := control.Exec(ctx, definition.RenameTable(load, target.Name))
-		return err
+		swap = []string{definition.RenameTable(load, target.Name)}
+	case engine.ActionTruncateAndSwitch:
+		// Full, the definition unchanged: the table keeps its identity, and
+		// so its grants and the views over it. The emptied load table goes
+		// in the same commit.
+		swap = []string{definition.TruncateTable(target), definition.SwitchTable(load, target), definition.DropTable(load)}
+	case engine.ActionReplaceTable:
+		// Full with a definition change: the load table replaces the table.
+		swap = []string{definition.DropTable(target), definition.RenameTable(load, target.Name)}
+		r.applied.DefinitionChange = definition.Summary(decision.Changes)
+	}
+	if swap != nil {
+		for _, statement := range swap {
+			if _, err := control.Exec(ctx, statement); err != nil {
+				return err
+			}
+		}
+		return nil
 	}
 	// A column the extract gained is added to the table first, at the end:
 	// the rows it holds are given NULL.
@@ -402,10 +435,11 @@ func (r *run) convert(ctx context.Context, stage string, def definition.Definiti
 
 func quoteDuck(name string) string { return `"` + strings.ReplaceAll(name, `"`, `""`) + `"` }
 
-// load creates the load table and fills it: the staged extract is cut into
+// load creates the load table and fills it, each of its columns from the
+// extract column named for it: the staged extract is cut into
 // equal slices, each one atomic bulk insert on a connection of its own. A
 // failed slice cancels the others and the load table is dropped.
-func (r *run) load(ctx context.Context, load definition.Table, def definition.Definition, stage string, rows int64, createSchema bool) *failure {
+func (r *run) load(ctx context.Context, load definition.Table, def definition.Definition, extractNames []string, stage string, rows int64, createSchema bool) *failure {
 	if createSchema {
 		if _, err := r.Environment.Exec(ctx, definition.CreateSchema(load.Database, load.Schema)); err != nil {
 			return failWith(engine.FailLoadFailed, err, "could not create the schema %s.%s", load.Database, load.Schema)
@@ -421,8 +455,8 @@ func (r *run) load(ctx context.Context, load definition.Table, def definition.De
 	}
 
 	names := def.Names()
-	quoted := make([]string, len(names))
-	for i, name := range names {
+	quoted := make([]string, len(extractNames))
+	for i, name := range extractNames {
 		quoted[i] = `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
 	}
 	slices := cut(rows, r.LoadConnections)

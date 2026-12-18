@@ -5,7 +5,7 @@ Metadata only: no source rows were read.
   products       append    dw.shop.products       insert         unchanged
 x products_jp    full      jp.shop.products       BLOCKED        -           multi byte code page override
 ! products_new   full      dw.shop.products_new   CREATE TABLE   new
-! products_old   full      dw.shop.products_old   REPLACE TABLE  3 changes
+! products_old   full      dw.shop.products_old   REPLACE TABLE  3 changes   grants lost
 x products_typo  full      dw.shop.products_typo  BLOCKED        -           override column missing
 
 Details (only pipelines marked ! or x)
@@ -19,7 +19,7 @@ x products_jp   multi_byte_code_page_override: the database of jp.shop.products 
     + price   decimal(9,2)
     + listed  date
 
-! products_old   3 changes in the definition of dw.shop.products_old
+! products_old   replaces the table dw.shop.products_old: its definition changed; its 5,120 rows are discarded and grants made directly on it are lost
     ~ Id     int NOT NULL -> int
     ~ SKU    varchar(12) COLLATE Greek_CI_AS NOT NULL -> char(12) COLLATE SQL_Latin1_General_CP1_CI_AS NOT NULL
     ~ Label  varchar(40) COLLATE SQL_Latin1_General_CP1_CI_AS -> varchar(40) COLLATE Greek_CI_AS

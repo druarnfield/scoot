@@ -118,7 +118,10 @@ type Decision struct {
 	// live table, whether the run applies them or is blocked by them; empty
 	// on a first run.
 	Changes []definition.Change
-	Block   *Block
+	// GrantsLost says the run would replace a table that exists, losing the
+	// grants made directly on it.
+	GrantsLost bool
+	Block      *Block
 	// Skip is set when the run skips the pipeline: nothing of its source or
 	// its target is looked at.
 	Skip *Skip
@@ -272,7 +275,7 @@ func decideTarget(in Input, def definition.Definition) Decision {
 	// A full pipeline applies any definition change by replacing the table.
 	changes := definition.Compare(definition.Definition{Columns: t.Columns}, def)
 	if len(changes) > 0 {
-		return Decision{Action: engine.ActionReplaceTable, Changes: changes}
+		return Decision{Action: engine.ActionReplaceTable, Changes: changes, GrantsLost: true}
 	}
 	return Decision{Action: engine.ActionTruncateAndSwitch}
 }

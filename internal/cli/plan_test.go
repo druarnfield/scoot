@@ -89,6 +89,29 @@ func TestPlanTextOfFirstRunsAndBlocks(t *testing.T) {
 	goldenText(t, "plan_first_runs_and_blocks.txt", r.stdout)
 }
 
+// A later full run: nothing to review when the table is kept; a replaced
+// table shows each change with its old and new type, the rows discarded and
+// the grants lost.
+func TestPlanTextOfLaterFullRuns(t *testing.T) {
+	r := planCommand(planEngine{result: planned(t, "later_full_runs")}, nil)
+	if r.code != 0 || r.stderr != "" {
+		t.Errorf("exit %d, stderr %q; want exit 0", r.code, r.stderr)
+	}
+	goldenText(t, "plan_later_full_runs.txt", r.stdout)
+	for _, want := range []string{
+		"  dim_account      full      dw.dim.account    truncate and switch  unchanged",
+		"! fact_activity    full      dw.fact.activity  REPLACE TABLE        5 changes   grants lost",
+		"its 48,211,973 rows are discarded and grants made directly on it are lost",
+		"~ Account Id  bigint -> int",
+		"+ note        nvarchar(max)",
+		"- posted_by   varchar(30) COLLATE Latin1_General_CI_AS",
+	} {
+		if !strings.Contains(r.stdout, want) {
+			t.Errorf("the text lacks %q:\n%s", want, r.stdout)
+		}
+	}
+}
+
 func TestPlanTextSaysTheFirstRunCreatesAMissingStateSchema(t *testing.T) {
 	r := planCommand(planEngine{result: planned(t, "no_state_schema")}, nil)
 	goldenText(t, "plan_no_state_schema.txt", r.stdout)

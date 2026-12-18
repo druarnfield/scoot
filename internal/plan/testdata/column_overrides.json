@@ -108,7 +108,7 @@
       "outcome": "would_run",
       "action": "replace_table",
       "first_run": false,
-      "grants_lost": false,
+      "grants_lost": true,
       "creates_schema": false,
       "target_rows": 5120,
       "definition": null,
