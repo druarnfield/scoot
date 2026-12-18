@@ -14,7 +14,11 @@ const EnvEnvironment = "SCOOT_ENVIRONMENT"
 // is a log line on stderr, the closing line last.
 func (a App) runCommand(ctx context.Context, args []string) (int, error) {
 	projectDir, environment := ".", ""
-	err := flags{"--project-dir": &projectDir, "--environment": &environment, "-e": &environment}.parse("run", args)
+	selectors, excludes := []string{}, []string{}
+	err := flags{
+		"--project-dir": &projectDir, "--environment": &environment, "-e": &environment,
+		"--select": &selectors, "--exclude": &excludes,
+	}.parse("run", args)
 	if err != nil {
 		return 0, err
 	}
@@ -27,9 +31,14 @@ func (a App) runCommand(ctx context.Context, args []string) (int, error) {
 	opts.Sink = textLog{a}
 
 	result, err := a.Engine(opts).Run(ctx, engine.RunRequest{
-		ProjectDir: projectDir, Environment: environment, Select: []string{}, Exclude: []string{},
+		ProjectDir: projectDir, Environment: environment, Select: selectors, Exclude: excludes,
 	})
 	if err != nil {
+		// A run that was stopped early has already logged why, before its
+		// closing line, which stays the last line.
+		if result.RunID != "" {
+			return ExitFailed, nil
+		}
 		return 0, err
 	}
 	if result.Outcome != engine.OutcomeSucceeded {

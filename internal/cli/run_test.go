@@ -218,3 +218,35 @@ func TestHelpListsRun(t *testing.T) {
 		}
 	}
 }
+
+// A run the engine stopped early returns its result so far and an error.
+// The engine has already said why in its events, so the closing line stays
+// the very last line and the exit code is 2.
+func TestARunStoppedByAnUnwritableStateSchemaExitsTwoWithTheClosingLineLast(t *testing.T) {
+	eng := succeededRun()
+	eng.events = append(eng.events[:4],
+		engine.Event{Event: engine.EventLog, Level: engine.LevelError, RunID: ptr(runID),
+			Message: "state_unwritable: could not record the pipeline run of payments"},
+		engine.Event{Event: engine.EventLog, Level: engine.LevelError, RunID: ptr(runID), Pipeline: ptr("ledger"),
+			Error:   &engine.PipelineError{Code: engine.FailLockTimeout, Message: "waited 60 seconds"},
+			Message: "failed: lock_timeout: waited 60 seconds"},
+		engine.Event{Event: engine.EventRunFinished, Level: engine.LevelError, RunID: ptr(runID), Outcome: ptr(engine.OutcomeFailed),
+			Message: "run " + runID + " failed in 4.2 s: 1 succeeded, 1 failed, 2 not started"},
+	)
+	eng.result = engine.RunResult{RunID: runID, Outcome: engine.OutcomeFailed, Counts: engine.RunCounts{Succeeded: 1, Failed: 1, NotStarted: 2}}
+	eng.err = &engine.Error{Code: engine.CodeStateUnwritable, Message: "could not record the pipeline run of payments", Problems: []engine.Problem{}}
+
+	r := runCommand(eng, nil, "run")
+	if r.code != 2 || r.stdout != "" {
+		t.Errorf("exit %d, stdout %q; want exit 2 and nothing on stdout", r.code, r.stdout)
+	}
+	lines := strings.Split(strings.TrimSuffix(r.stderr, "\n"), "\n")
+	want := []string{
+		"2026-12-18T07:30:05Z ERROR - state_unwritable: could not record the pipeline run of payments",
+		"2026-12-18T07:30:05Z ERROR ledger failed: lock_timeout: waited 60 seconds",
+		"2026-12-18T07:30:05Z ERROR - run " + runID + " failed in 4.2 s: 1 succeeded, 1 failed, 2 not started",
+	}
+	if len(lines) != 7 || strings.Join(lines[4:], "\n") != strings.Join(want, "\n") {
+		t.Errorf("stderr:\n%s\nwant it to end:\n%s", r.stderr, strings.Join(want, "\n"))
+	}
+}

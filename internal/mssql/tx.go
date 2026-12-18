@@ -113,6 +113,19 @@ func (tx *Tx) Lock(ctx context.Context, resource string, wait time.Duration) (bo
 	return Int(rows[0][0]) >= 0, nil
 }
 
+// LockTimeoutNumber is the SQL Server error of a statement that waited
+// longer for a lock than the session's LOCK_TIMEOUT.
+const LockTimeoutNumber = 1222
+
+// SetLockTimeout bounds how long each later statement of the transaction
+// waits for a lock: one that waits longer fails with error 1222 and the
+// transaction is dead. Whoever holds the lock is left alone. The setting
+// lasts for the transaction: the connection is reset when it is released.
+func (tx *Tx) SetLockTimeout(ctx context.Context, wait time.Duration) error {
+	_, err := tx.Exec(ctx, fmt.Sprintf("SET LOCK_TIMEOUT %d", wait.Milliseconds()))
+	return err
+}
+
 // abort turns XACT_ABORT on before the first statement that is not a lock.
 func (tx *Tx) abort(ctx context.Context) error {
 	if tx.abortOn {

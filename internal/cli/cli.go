@@ -27,8 +27,11 @@ const (
 
 const usage = `Usage:
   scoot run [--project-dir DIR] [--environment NAME]
-                     run the project's pipelines against one environment
+            [--select SELECTOR...] [--exclude SELECTOR...]
+                     run the selected pipelines against one environment, one
+                     at a time; a failed pipeline run does not stop the rest
   scoot plan [--project-dir DIR] [--environment NAME] [--format text|json]
+             [--select SELECTOR...] [--exclude SELECTOR...]
                      show what a run would do to each target, reading
                      metadata only: no source row is read, nothing is written
   scoot validate [--project-dir DIR] [--format text|json]
@@ -40,6 +43,12 @@ const usage = `Usage:
   --environment NAME, -e NAME
                      the environment to run or plan against; the default is
                      SCOOT_ENVIRONMENT, then the project's default_environment
+  --select SELECTOR...
+                     the pipelines to run or plan: each selector is a pipeline's
+                     exact name or tag:TAG, and several select the union; the
+                     default is every pipeline
+  --exclude SELECTOR...
+                     pipelines to leave out of the selection, written the same
   --format json      print the command's result as one JSON document
 
 run writes log lines to stderr and nothing to stdout. plan and validate

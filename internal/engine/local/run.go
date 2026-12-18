@@ -42,7 +42,8 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 		return engine.RunResult{}, err
 	}
 	defer db.Close()
-	defer instance.Close()
+	st := &stateWriter{db: db, instance: instance, config: instanceConfig(job.settings)}
+	defer st.close()
 
 	if err := migrate(ctx, instance); err != nil {
 		return engine.RunResult{}, err
@@ -63,9 +64,14 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 		ID: runID, Project: p.File.Name, Environment: envName, EngineVersion: e.version,
 		Selectors: req.Select, Excludes: req.Exclude, FullRefresh: req.FullRefresh, RunKey: req.RunKey,
 	}
-	startedAt, err := state.StartRun(ctx, instance, run)
+	began := time.Now()
+	var startedAt time.Time
+	err = st.write(ctx, func(instance *mssql.Server) (err error) {
+		startedAt, err = state.StartRun(ctx, instance, run)
+		return err
+	}, "could not record the run in %s.runs", state.Schema)
 	if err != nil {
-		return engine.RunResult{}, unwritable(err, "could not record the run")
+		return engine.RunResult{}, err
 	}
 
 	result = engine.RunResult{
@@ -93,12 +99,14 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 			break
 		}
 		target := targetOf(pipeline, settings.Database)
-		err := state.StartPipelineRun(ctx, instance, state.PipelineRun{
-			RunID: runID, Pipeline: pipeline.Name, Project: p.File.Name, Target: target.String(),
-			Strategy: pipeline.File.Strategy, GroupBy: declaredGroupBy(pipeline),
-		})
+		err := st.write(ctx, func(instance *mssql.Server) error {
+			return state.StartPipelineRun(ctx, instance, state.PipelineRun{
+				RunID: runID, Pipeline: pipeline.Name, Project: p.File.Name, Target: target.String(),
+				Strategy: pipeline.File.Strategy, GroupBy: declaredGroupBy(pipeline),
+			})
+		}, "could not record the pipeline run of %s in %s.pipeline_runs", pipeline.Name, state.Schema)
 		if err != nil {
-			stopped = unwritable(err, "could not record the pipeline run of %s", pipeline.Name)
+			stopped = err
 			break
 		}
 		name := pipeline.Name
@@ -108,20 +116,20 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 		})
 		started := time.Now()
 		pr := pipelinerun.Run(ctx, pipelinerun.Request{
-			DB: db, Environment: instance, Project: p.File.Name, RunID: runID,
+			DB: db, Environment: st.instance, Project: p.File.Name, RunID: runID,
 			Pipeline: pipeline, Source: p.Source(pipeline.File.Source), LookupEnv: lookup,
 			Target: target, CreateSchemas: settings.CreateSchemas, LoadConnections: settings.LoadConnections,
-			Name: fmt.Sprintf("p%d", i), Emit: e.emit,
+			LockWait: time.Duration(settings.LockWaitSeconds) * time.Second,
+			Name:     fmt.Sprintf("p%d", i), Emit: e.emit,
 		})
 		if pr.Error != nil {
 			// The control transaction has rolled back; the failure is
 			// recorded by a statement of its own.
-			err := state.Fail(ctx, instance, runID, pipeline.Name,
-				state.Stages{ExtractMS: pr.ExtractMS, CheckMS: pr.CheckMS, LoadMS: pr.LoadMS, ApplyMS: pr.ApplyMS},
-				pr.Error.SQLErrorNumber, pr.Error.Message)
-			if err != nil {
-				stopped = unwritable(err, "could not record the failure of %s", pipeline.Name)
-			}
+			stopped = st.write(ctx, func(instance *mssql.Server) error {
+				return state.Fail(ctx, instance, runID, pipeline.Name,
+					state.Stages{ExtractMS: pr.ExtractMS, CheckMS: pr.CheckMS, LoadMS: pr.LoadMS, ApplyMS: pr.ApplyMS},
+					pr.Error.SQLErrorNumber, pr.Error.Message)
+			}, "could not record the failure of %s in %s.pipeline_runs", pipeline.Name, state.Schema)
 		}
 		result.Pipelines[i] = pr
 		e.emit(pipelineFinished(runID, pr, time.Since(started)))
@@ -148,16 +156,38 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 	if result.Counts.Failed > 0 || stopped != nil {
 		result.Outcome = engine.OutcomeFailed
 	}
-	finishedAt, err := state.FinishRun(ctx, instance, runID, result.Outcome)
+	var finishedAt time.Time
+	if stopped != nil {
+		// The state schema is already known to be unwritable: one try, on
+		// the connection scoot has, in case it was one table that failed.
+		finishedAt, err = state.FinishRun(ctx, st.instance, runID, result.Outcome)
+	} else {
+		err = st.write(ctx, func(instance *mssql.Server) (err error) {
+			finishedAt, err = state.FinishRun(ctx, instance, runID, result.Outcome)
+			return err
+		}, "could not close the run's record in %s.runs", state.Schema)
+		stopped = err
+	}
 	if err != nil {
-		if stopped == nil {
-			stopped = unwritable(err, "could not close the run's record")
-		}
-		finishedAt = startedAt
+		// SQL Server could not say when: this process's clock says how
+		// long the run took.
+		finishedAt = startedAt.Add(time.Since(began))
 	}
 	result.FinishedAt = rfc3339(finishedAt)
 	result.DurationMS = finishedAt.Sub(startedAt).Milliseconds()
 
+	// A run that stopped early says why before its last lines; the caller
+	// gets the same error with the result so far.
+	if stopped != nil {
+		e.emit(engine.Event{Event: engine.EventLog, Level: engine.LevelError, RunID: &runID, Message: stopped.Error()})
+	}
+	// The recap: each failed pipeline on one line with its error, so the end
+	// of a long log says what to look at.
+	for _, pr := range result.Pipelines {
+		if pr.Error != nil {
+			e.emit(recap(runID, pr))
+		}
+	}
 	level := engine.LevelInfo
 	if result.Outcome != engine.OutcomeSucceeded {
 		level = engine.LevelError
@@ -171,6 +201,48 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 		return result, stopped
 	}
 	return result, nil
+}
+
+// stateWriter writes the run's records to the state schema. A write that
+// fails is tried once more on a fresh connection to the environment; when
+// that fails too the state schema is unwritable and the run stops.
+type stateWriter struct {
+	db     *duck.DB
+	config mssql.Config
+	// instance is the connection in use: the first one, or the latest
+	// reconnect. Pipeline runs use it too.
+	instance *mssql.Server
+	// replaced are the connections before it. They stay open until the run
+	// is over: the first one holds the run lock.
+	replaced []*mssql.Server
+}
+
+// write runs one state write. The words say what could not be written.
+func (w *stateWriter) write(ctx context.Context, do func(*mssql.Server) error, format string, args ...any) error {
+	first := do(w.instance)
+	if first == nil {
+		return nil
+	}
+	if ctx.Err() != nil {
+		return unwritable(first, format, args...)
+	}
+	fresh, err := mssql.Connect(ctx, w.db, fmt.Sprintf("environment_r%d", len(w.replaced)+1), w.config)
+	if err != nil {
+		return unwritable(first, format+", and reconnecting to the environment failed (%v)", append(args, err)...)
+	}
+	w.replaced = append(w.replaced, w.instance)
+	w.instance = fresh
+	if err := do(fresh); err != nil {
+		return unwritable(err, format+", on a fresh connection either", args...)
+	}
+	return nil
+}
+
+func (w *stateWriter) close() {
+	w.instance.Close()
+	for _, old := range w.replaced {
+		old.Close()
+	}
 }
 
 // job is what an operation on a project's pipelines works from: the valid
@@ -248,11 +320,7 @@ func (e *Engine) connect(ctx context.Context, j *job) (*duck.DB, *mssql.Server, 
 	if err != nil {
 		return nil, nil, err
 	}
-	s := j.settings
-	instance, err := mssql.Connect(ctx, db, "environment", mssql.Config{
-		Host: s.Host, Port: s.Port, Database: s.Database, User: s.User, Password: s.Password,
-		TrustServerCertificate: s.TrustServerCertificate, HostNameInCertificate: s.HostNameInCertificate,
-	})
+	instance, err := mssql.Connect(ctx, db, "environment", instanceConfig(j.settings))
 	if err != nil {
 		db.Close()
 		return nil, nil, &engine.Error{
@@ -262,6 +330,13 @@ func (e *Engine) connect(ctx context.Context, j *job) (*duck.DB, *mssql.Server, 
 		}
 	}
 	return db, instance, nil
+}
+
+func instanceConfig(s project.ResolvedEnvironment) mssql.Config {
+	return mssql.Config{
+		Host: s.Host, Port: s.Port, Database: s.Database, User: s.User, Password: s.Password,
+		TrustServerCertificate: s.TrustServerCertificate, HostNameInCertificate: s.HostNameInCertificate,
+	}
 }
 
 // migrate creates or migrates the state schema, in one transaction.

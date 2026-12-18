@@ -36,9 +36,12 @@ type Request struct {
 	LookupEnv project.Lookup
 	// Target is the target, its database filled in.
 	Target definition.Table
-	// CreateSchemas and LoadConnections are the environment's settings.
+	// CreateSchemas, LoadConnections and LockWait are the environment's
+	// settings. LockWait is how long the control transaction waits for a
+	// lock a reader holds before the pipeline run fails.
 	CreateSchemas   bool
 	LoadConnections int
+	LockWait        time.Duration
 	// Name is a name no other pipeline run of this run has: lower-case
 	// letters, digits and underscores. It names the source connection and
 	// the staged extract.
@@ -117,6 +120,11 @@ func (r *run) stages(ctx context.Context) *failure {
 	if !granted {
 		return fail(engine.FailTargetLockHeld, "another run holds the lock on %s", target)
 	}
+	// A reader is never killed: the control transaction waits this long for
+	// one, and then the pipeline run fails.
+	if err := control.SetLockTimeout(ctx, r.LockWait); err != nil {
+		return failWith(engine.FailApplyFailed, err, "could not set the lock wait of the control transaction")
+	}
 
 	// The source is connected to afresh for each pipeline run, so a source
 	// that came back during a long run is used.
@@ -183,7 +191,7 @@ func (r *run) stages(ctx context.Context) *failure {
 	started = time.Now()
 	if _, err := control.Exec(ctx, definition.RenameTable(load, target.Name)); err != nil {
 		r.dropLoadTable(ctx, load)
-		return failWith(engine.FailApplyFailed, err, "could not rename the load table to %s", target)
+		return r.applyFailure(err, "could not rename the load table to %s", target)
 	}
 	applyMS := time.Since(started).Milliseconds()
 	var zero int64
@@ -206,7 +214,7 @@ func (r *run) stages(ctx context.Context) *failure {
 	if err != nil {
 		control.Rollback()
 		r.dropLoadTable(ctx, load)
-		return failWith(engine.FailApplyFailed, err, "could not record the pipeline run with the change to %s", target)
+		return r.applyFailure(err, "could not record the pipeline run with the change to %s", target)
 	}
 	r.result.ApplyMS = &applyMS
 	r.emit(engine.StageApply, applyMS, rows)
@@ -215,6 +223,27 @@ func (r *run) stages(ctx context.Context) *failure {
 		r.warn("the catalog cache could not be invalidated after the commit: %v", err)
 	}
 	return nil
+}
+
+// applyFailure is a failure inside the control transaction: lock_timeout
+// when a statement waited longer than the lock wait for a lock another
+// session holds, apply_failed for anything else.
+func (r *run) applyFailure(err error, format string, args ...any) *failure {
+	var sqlErr *mssql.Error
+	if errors.As(err, &sqlErr) && sqlErr.Number == mssql.LockTimeoutNumber {
+		what := fmt.Sprintf(format, args...)
+		return failWith(engine.FailLockTimeout, err,
+			"%s: another session held a lock for longer than the %s scoot waits (the environment's lock_wait_seconds), and scoot never kills a reader",
+			what, seconds(r.LockWait))
+	}
+	return failWith(engine.FailApplyFailed, err, format, args...)
+}
+
+func seconds(d time.Duration) string {
+	if d == time.Second {
+		return "1 second"
+	}
+	return fmt.Sprintf("%d seconds", int64(d/time.Second))
 }
 
 // load creates the load table and fills it: the staged extract is cut into

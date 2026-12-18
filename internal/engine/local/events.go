@@ -56,6 +56,14 @@ func pipelineFinished(runID string, pr engine.PipelineResult, took time.Duration
 	return ev
 }
 
+// recap is a failed pipeline said again, just before the closing line.
+func recap(runID string, pr engine.PipelineResult) engine.Event {
+	return engine.Event{
+		Event: engine.EventLog, Level: engine.LevelError, RunID: &runID, Pipeline: &pr.Pipeline, Error: pr.Error,
+		Message: fmt.Sprintf("failed: %s: %s", pr.Error.Code, pr.Error.Message),
+	}
+}
+
 // closingLine is the last thing a run says: the run id, the outcome word,
 // the duration and the counts, leaving out a zero count other than
 // succeeded.
