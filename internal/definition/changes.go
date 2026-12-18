@@ -48,6 +48,24 @@ func InOrderOf(live, derived Definition) (laid Definition, extract []string) {
 	return laid, extract
 }
 
+// SpelledAs is the derived definition with each column a table already has
+// under the table's spelling of its name; the order and every other column
+// are the derived definition's. Rows moved into a table are moved by column
+// name, and a case-sensitive database tells the two spellings apart.
+func SpelledAs(live, derived Definition) Definition {
+	out := derived
+	out.Columns = append([]Column(nil), derived.Columns...)
+	for i, d := range out.Columns {
+		for _, l := range live.Columns {
+			if strings.EqualFold(l.Name, d.Name) {
+				out.Columns[i].Name = l.Name
+				break
+			}
+		}
+	}
+	return out
+}
+
 // TruncateTable is the statement that removes every row of a table and
 // keeps the table.
 func TruncateTable(table Table) string { return "TRUNCATE TABLE " + table.Quoted() }

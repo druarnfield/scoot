@@ -312,9 +312,15 @@ func (r *run) stages(ctx context.Context) *failure {
 	// What the load table holds and which extract column fills each of its
 	// columns. A whole-table switch needs the load table laid out as the
 	// target is: the target's column order and its spelling of each name.
+	// Rows inserted into a target that exists are moved by column name, so
+	// the load table takes the target's spelling of each name it has.
 	loadDef, extractNames := def, def.Names()
-	if swap == engine.ActionTruncateAndSwitch {
-		loadDef, extractNames = definition.InOrderOf(definition.Definition{Columns: facts.Input.Target.Columns}, def)
+	live := definition.Definition{Columns: facts.Input.Target.Columns}
+	switch {
+	case swap == engine.ActionTruncateAndSwitch:
+		loadDef, extractNames = definition.InOrderOf(live, def)
+	case swap == engine.ActionInsert || swap == engine.ActionReplaceGroups:
+		loadDef = definition.SpelledAs(live, def)
 	}
 	// A load table that becomes the target, or is switched into it, is
 	// given the declared clustered index once it is filled. One whose rows
@@ -360,7 +366,7 @@ func (r *run) stages(ctx context.Context) *failure {
 		change.groups = new(int64)
 	}
 	if moves {
-		if err := r.apply(ctx, control, decision, swap, facts.Input.Target.ClusteredIndex, load, def, groupBy, &change); err != nil {
+		if err := r.apply(ctx, control, decision, swap, facts.Input.Target.ClusteredIndex, load, loadDef, spelledAs(groupBy, loadDef), &change); err != nil {
 			control.Rollback()
 			r.dropLoadTable(ctx, load)
 			return r.applyFailure(err, "could not change %s", target)
@@ -528,7 +534,8 @@ func seconds(d time.Duration) string {
 //
 // how is the way the load table reaches the target: the decision's action,
 // or for a full refresh the swap of full it takes. live is the target's
-// clustered index as it is.
+// clustered index as it is. def is the load table's definition and groupBy
+// the grouping columns as it spells them.
 func (r *run) apply(ctx context.Context, control *mssql.Tx, decision plan.Decision, how engine.Action, live *definition.Index, load definition.Table, def definition.Definition, groupBy []string, change *changed) error {
 	target := r.Target
 	if groupBy != nil {
@@ -591,7 +598,7 @@ func (r *run) apply(ctx context.Context, control *mssql.Tx, decision plan.Decisi
 			}
 		}
 		if decision.ClusteredIndex != nil {
-			if _, err := control.Exec(ctx, definition.CreateClusteredIndex(target, decision.ClusteredIndex)); err != nil {
+			if _, err := control.Exec(ctx, definition.CreateClusteredIndex(target, spelledAs(decision.ClusteredIndex, def))); err != nil {
 				return err
 			}
 		}
