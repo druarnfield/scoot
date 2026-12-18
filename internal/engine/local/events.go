@@ -129,6 +129,13 @@ func pipelineFinished(runID string, pr engine.PipelineResult, applied pipelineru
 	case pr.RowsDeleted != nil && applied.Action == engine.ActionReplaceTable:
 		ev.Rows = pr.RowsInserted
 		ev.Message = fmt.Sprintf("succeeded: replaced the table %s, which held %s, with %s in %s; its definition changed", pr.Target, rows(*pr.RowsDeleted), rows(*pr.RowsInserted), duration(ms))
+	case applied.Action == engine.ActionReplaceGroups:
+		ev.Rows = pr.RowsInserted
+		ev.Message = fmt.Sprintf("succeeded: replaced %s in %s: deleted %s, inserted %s in %s",
+			count(int(*pr.GroupsReplaced), "group"), pr.Target, rows(*pr.RowsDeleted), rows(*pr.RowsInserted), duration(ms))
+		if applied.DefinitionChange != "" {
+			ev.Message += "; " + applied.DefinitionChange
+		}
 	case *pr.RowsInserted == 0:
 		ev.Rows = pr.RowsInserted
 		ev.Message = fmt.Sprintf("succeeded: created %s empty in %s", pr.Target, duration(ms))

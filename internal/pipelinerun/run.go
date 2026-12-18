@@ -179,7 +179,7 @@ func (r *run) stages(ctx context.Context) *failure {
 	}
 	src, object, columns, def := conn.Server, facts.Object, facts.Columns, *decision.Definition
 	switch decision.Action {
-	case engine.ActionCreateTable, engine.ActionInsert, engine.ActionTruncateAndSwitch, engine.ActionReplaceTable:
+	case engine.ActionCreateTable, engine.ActionInsert, engine.ActionReplaceGroups, engine.ActionTruncateAndSwitch, engine.ActionReplaceTable:
 	default:
 		return fail(engine.FailApplyFailed, "%s is a managed target, and this engine does not yet run a later run of a %s pipeline", target, r.Pipeline.File.Strategy)
 	}
@@ -216,11 +216,11 @@ func (r *run) stages(ctx context.Context) *failure {
 	started = time.Now()
 	r.result.CheckMS = r.finished(engine.StageCheck, started, rows)
 
-	// An empty extract under append leaves a managed target exactly as it
-	// is: there is no load table and nothing to move. A first run always
+	// An empty extract under append or group replace leaves a managed target
+	// exactly as it is: there is no load table and nothing to move. A first run always
 	// makes the load table, which becomes the empty target.
 	// A full pipeline allowed an empty extract empties its target.
-	moves := rows > 0 || decision.Action != engine.ActionInsert
+	moves := rows > 0 || (decision.Action != engine.ActionInsert && decision.Action != engine.ActionReplaceGroups)
 	// What the load table holds and which extract column fills each of its
 	// columns. A whole-table switch needs the load table laid out as the
 	// target is: the target's column order and its spelling of each name.
@@ -249,33 +249,39 @@ func (r *run) stages(ctx context.Context) *failure {
 	r.applied = Applied{Action: decision.Action, Unchanged: !moves}
 	stop = r.progress(engine.StageApply, started, nil)
 	defer stop()
+	// The change summary: a group replace pipeline counts its groups, on a
+	// first run and with an empty extract too.
+	var change changed
+	groupBy := r.groupBy(def)
+	if groupBy != nil {
+		change.groups = new(int64)
+	}
 	if moves {
-		if err := r.apply(ctx, control, decision, load, def); err != nil {
+		if err := r.apply(ctx, control, decision, load, def, groupBy, &change); err != nil {
 			control.Rollback()
 			r.dropLoadTable(ctx, load)
 			return r.applyFailure(err, "could not change %s", target)
 		}
 	}
 	applyMS := time.Since(started).Milliseconds()
-	// Neither a first run nor an append discards anything. A later full run
-	// discards what the target held, counted from table metadata before
-	// the run.
-	var deleted int64
+	// A first run, an append and a group replace discard nothing: a
+	// replaced group's rows are deleted, which the summary counts. A later
+	// full run discards what the target held, counted from table metadata
+	// before the run.
 	discards := decision.Action == engine.ActionTruncateAndSwitch || decision.Action == engine.ActionReplaceTable
 	if discards && facts.Input.Target.Rows != nil {
-		deleted = *facts.Input.Target.Rows
+		change.deleted = *facts.Input.Target.Rows
 	}
-	r.result.RowsInserted, r.result.RowsDeleted = &rows, &deleted
 	err = state.Succeed(ctx, control, r.RunID, r.Pipeline.Name, state.Success{
 		Discarded:     discards,
 		Stages:        state.Stages{ExtractMS: r.result.ExtractMS, CheckMS: r.result.CheckMS, LoadMS: r.result.LoadMS, ApplyMS: &applyMS},
-		RowsExtracted: rows, RowsInserted: rows, RowsDeleted: deleted,
+		RowsExtracted: rows, RowsInserted: rows, RowsDeleted: change.deleted, GroupsReplaced: change.groups, GroupBy: groupBy,
 		DefinitionChange: r.applied.DefinitionChange,
 	})
 	if err == nil {
 		err = state.RecordTarget(ctx, control, state.Target{
 			Project: r.Project, Target: target.Key(), Pipeline: r.Pipeline.Name,
-			Strategy: r.Pipeline.File.Strategy, GroupBy: r.groupBy(def),
+			Strategy: r.Pipeline.File.Strategy, GroupBy: groupBy,
 		}, r.RunID)
 	}
 	if err == nil {
@@ -289,6 +295,8 @@ func (r *run) stages(ctx context.Context) *failure {
 		return r.applyFailure(err, "could not record the pipeline run with the change to %s", target)
 	}
 	stop()
+	// The change summary is the result's once it is committed.
+	r.result.RowsInserted, r.result.RowsDeleted, r.result.GroupsReplaced = &rows, &change.deleted, change.groups
 	r.result.ApplyMS = &applyMS
 	r.emit(engine.StageApply, applyMS, rows)
 	// The catalog must forget the load table, and the table it knew under
@@ -297,6 +305,16 @@ func (r *run) stages(ctx context.Context) *failure {
 		r.warn("the catalog cache could not be invalidated after the commit: %v", err)
 	}
 	return nil
+}
+
+// changed is what apply counted of the change it made, beyond the rows it
+// inserted.
+type changed struct {
+	// deleted is the rows removed from replaced groups.
+	deleted int64
+	// groups is the groups present in the extract; nil unless the strategy
+	// is group replace.
+	groups *int64
 }
 
 // applyFailure is a failure inside the control transaction: lock_timeout
@@ -322,8 +340,20 @@ func seconds(d time.Duration) string {
 
 // apply changes the target inside the control transaction, as the decision
 // says. Any error leaves the transaction dead: nothing of it commits.
-func (r *run) apply(ctx context.Context, control *mssql.Tx, decision plan.Decision, load definition.Table, def definition.Definition) error {
+func (r *run) apply(ctx context.Context, control *mssql.Tx, decision plan.Decision, load definition.Table, def definition.Definition, groupBy []string, change *changed) error {
 	target := r.Target
+	if groupBy != nil {
+		// The groups present in the extract, counted where they are matched:
+		// the server decides what one group is.
+		counted, err := control.Query(ctx, definition.CountGroups(load, groupBy))
+		if err != nil {
+			return err
+		}
+		if len(counted) != 1 || len(counted[0]) != 1 {
+			return fmt.Errorf("counting the groups of %s gave no count", load)
+		}
+		*change.groups = mssql.Int(counted[0][0])
+	}
 	var swap []string
 	switch decision.Action {
 	case engine.ActionCreateTable:
@@ -360,8 +390,17 @@ func (r *run) apply(ctx context.Context, control *mssql.Tx, decision plan.Decisi
 		added = append(added, fmt.Sprintf("added column %s %s", c.Column, c.To.Type))
 	}
 	r.applied.DefinitionChange = strings.Join(added, "; ")
-	// Append: every row of the load table is added to the target, which
-	// sorts them into its own index. The load table goes in the same commit.
+	// Group replace: the target's rows of every group present in the load
+	// table go first, in the commit that brings their replacements.
+	if decision.Action == engine.ActionReplaceGroups {
+		deleted, err := control.Exec(ctx, definition.DeleteGroups(target, load, groupBy))
+		if err != nil {
+			return err
+		}
+		change.deleted = deleted
+	}
+	// Every row of the load table is added to the target, which sorts them
+	// into its own index. The load table goes in the same commit.
 	if _, err := control.Exec(ctx, definition.InsertFrom(target, load, def)); err != nil {
 		return err
 	}

@@ -47,6 +47,11 @@ type catalog struct {
 	databases, schemas, tables []string
 	// managed are the targets of the state schema, lower-cased.
 	managed []string
+	// strategy maps a managed target, lower-cased, to the strategy of its
+	// last successful pipeline run, where that is not the pipeline's own;
+	// groupBy maps it to that run's grouping columns.
+	strategy map[string]string
+	groupBy  map[string][]string
 	// live maps a managed target's table, lower-cased, to its columns, and
 	// rows to its row count.
 	live map[string][]definition.Column
@@ -91,6 +96,12 @@ func (c catalog) input(p pipeline) plan.Input {
 		SchemaExists:   has(c.schemas, parts[0]+"."+parts[1]),
 		TableExists:    has(c.tables, p.target),
 		Managed:        has(c.managed, p.target),
+	}
+	if in.Target.Managed {
+		in.Target.Strategy, in.Target.GroupBy = p.strategy, c.groupBy[strings.ToLower(p.target)]
+		if recorded, found := c.strategy[strings.ToLower(p.target)]; found {
+			in.Target.Strategy = recorded
+		}
 	}
 	if in.Target.TableExists && in.Target.Managed {
 		in.Target.Columns = c.live[strings.ToLower(p.target)]
@@ -329,6 +340,79 @@ func TestPlanOfLaterFullRuns(t *testing.T) {
 	}
 	if got, want := strings.Join(kinds, ", "), "nullability_changed Year, type_changed Account Id, type_changed amount, column_added note, column_removed posted_by"; got != want {
 		t.Errorf("fact_activity changes: %s\nwant %s", got, want)
+	}
+}
+
+// A plan of group replace pipelines: a later run, a column added in place,
+// grouping columns re-ordered and re-cased, and every block of the
+// strategy.
+func TestPlanOfGroupReplacePipelines(t *testing.T) {
+	nullable := func(name, typ string) definition.Column {
+		return definition.Column{Name: name, Type: typ, Nullable: true}
+	}
+	sales := []source.Column{
+		{Name: "Month Start", Type: "datetime2", Scale: 0}, {Name: "Region", Type: "nvarchar", Length: 8, Nullable: true},
+		{Name: "amount", Type: "decimal", Precision: 18, Scale: 2}, {Name: "note", Type: "nvarchar", Length: -1, Nullable: true},
+	}
+	live := []definition.Column{
+		nullable("Month Start", "datetime2(0)"), nullable("Region", "nvarchar(8)"), nullable("amount", "decimal(18,2)"), nullable("note", "nvarchar(max)"),
+	}
+	c := catalog{
+		columns: map[string][]source.Column{
+			"erp:dbo.sales": sales,
+			"erp:dbo.stock": append(append([]source.Column{}, sales...), source.Column{Name: "counted_by", Type: "nvarchar", Length: 40}),
+		},
+		databases: []string{"dw"},
+		schemas:   []string{"dw.fact"},
+		tables:    []string{"dw.fact.sales", "dw.fact.stock", "dw.fact.orders", "dw.fact.returns", "dw.fact.costs"},
+		managed:   []string{"dw.fact.sales", "dw.fact.stock", "dw.fact.orders", "dw.fact.returns", "dw.fact.costs"},
+		strategy:  map[string]string{"dw.fact.orders": "append"},
+		groupBy: map[string][]string{
+			"dw.fact.sales": {"Month Start", "Region"}, "dw.fact.stock": {"Month Start"},
+			"dw.fact.returns": {"Month Start"}, "dw.fact.costs": {"Month Start"},
+		},
+		live: map[string][]definition.Column{
+			"dw.fact.sales": live, "dw.fact.stock": live, "dw.fact.orders": live, "dw.fact.returns": live, "dw.fact.costs": live,
+		},
+		rows: map[string]int64{"dw.fact.sales": 4810220, "dw.fact.stock": 91000, "dw.fact.orders": 1250, "dw.fact.returns": 1, "dw.fact.costs": 300},
+	}
+	result := plan.Result(plan.Header{Project: "finance_dw", Environment: "prod", StateSchemaExists: true}, c.inputs(
+		pipeline{name: "fact_costs", source: "erp", object: "dbo.sales", target: "dw.fact.costs", strategy: "group_replace",
+			groupBy: []string{"month start", "NOTE", "cost centre"}},
+		pipeline{name: "fact_orders", source: "erp", object: "dbo.sales", target: "dw.fact.orders", strategy: "group_replace",
+			groupBy: []string{"Month Start"}},
+		pipeline{name: "fact_plans", source: "erp", object: "dbo.sales", target: "dw.fact.plans", strategy: "group_replace",
+			groupBy: []string{"note"}},
+		pipeline{name: "fact_returns", source: "erp", object: "dbo.sales", target: "dw.fact.returns", strategy: "group_replace",
+			groupBy: []string{"Month Start", "region"}},
+		pipeline{name: "fact_sales", source: "erp", object: "dbo.sales", target: "dw.fact.sales", strategy: "group_replace",
+			groupBy: []string{"REGION", "month start"}},
+		pipeline{name: "fact_stock", source: "erp", object: "dbo.stock", target: "dw.fact.stock", strategy: "group_replace",
+			groupBy: []string{"Month Start"}},
+	))
+	golden(t, "group_replace.json", document(t, result))
+
+	costs, orders, plans, returns, sales1, stock := result.Pipelines[0], result.Pipelines[1], result.Pipelines[2], result.Pipelines[3], result.Pipelines[4], result.Pipelines[5]
+	for _, blocked := range []struct {
+		entry engine.PipelinePlan
+		code  engine.PipelineErrorCode
+	}{
+		{costs, engine.BlockInvalidGroupBy}, {orders, engine.BlockStrategyChanged},
+		{plans, engine.BlockInvalidGroupBy}, {returns, engine.BlockGroupByChanged},
+	} {
+		if e := blocked.entry; e.Outcome != engine.PlanBlocked || e.Action != nil || e.Block == nil || e.Block.Code != blocked.code {
+			t.Errorf("%s: %+v (block %+v), want %s", e.Pipeline, e, e.Block, blocked.code)
+		}
+	}
+	// Re-ordered and re-cased grouping columns are no change, and are shown
+	// in the extract's spelling.
+	if sales1.Action == nil || *sales1.Action != engine.ActionReplaceGroups || sales1.FirstRun ||
+		strings.Join(sales1.GroupBy, "|") != "Region|Month Start" || sales1.TargetRows == nil || *sales1.TargetRows != 4810220 {
+		t.Errorf("a later group replace run: %+v (block %+v)", sales1, sales1.Block)
+	}
+	if stock.Action == nil || *stock.Action != engine.ActionReplaceGroups || len(stock.DefinitionChanges) != 1 ||
+		stock.DefinitionChanges[0].Change != engine.ChangeColumnAdded {
+		t.Errorf("a group replace run that adds a column: %+v (block %+v)", stock, stock.Block)
 	}
 }
 

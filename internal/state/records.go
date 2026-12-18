@@ -116,6 +116,9 @@ type Success struct {
 	// The change summary.
 	RowsExtracted, RowsInserted, RowsDeleted int64
 	GroupsReplaced                           *int64
+	// GroupBy is the grouping columns in the extract's spelling, which was
+	// not known when the row was inserted; nil when the strategy has none.
+	GroupBy []string
 	// DefinitionChange is a short text of what was applied; empty when
 	// nothing changed.
 	DefinitionChange string
@@ -125,10 +128,10 @@ type Success struct {
 // transaction, so it commits with the change to the target or not at all.
 func Succeed(ctx context.Context, r mssql.Runner, runID, pipeline string, s Success) error {
 	_, err := r.Exec(ctx, fmt.Sprintf(`UPDATE _scoot.pipeline_runs SET outcome = %s, finished_at = SYSUTCDATETIME(), discarded = %s, %s,
-	rows_extracted = %d, rows_inserted = %d, rows_deleted = %d, groups_replaced = %s, definition_change = %s
+	rows_extracted = %d, rows_inserted = %d, rows_deleted = %d, groups_replaced = %s, group_by = %s, definition_change = %s
 WHERE run_id = %s AND pipeline = %s`,
 		lit(string(engine.OutcomeSucceeded)), bit(s.Discarded), s.Stages.sets(),
-		s.RowsExtracted, s.RowsInserted, s.RowsDeleted, number(s.GroupsReplaced), nullable(s.DefinitionChange),
+		s.RowsExtracted, s.RowsInserted, s.RowsDeleted, number(s.GroupsReplaced), groupBy(s.GroupBy), nullable(s.DefinitionChange),
 		lit(runID), lit(pipeline)))
 	return err
 }

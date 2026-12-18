@@ -1,0 +1,30 @@
+scoot plan   project finance_dw   environment prod   6 pipelines selected
+Metadata only: no source rows were read.
+
+  PIPELINE      STRATEGY       TARGET           ACTION          DEFINITION  NOTES
+x fact_costs    group replace  dw.fact.costs    BLOCKED         -           invalid group by
+x fact_orders   group replace  dw.fact.orders   BLOCKED         -           strategy changed
+x fact_plans    group replace  dw.fact.plans    BLOCKED         -           invalid group by
+x fact_returns  group replace  dw.fact.returns  BLOCKED         -           group by changed
+  fact_sales    group replace  dw.fact.sales    replace groups  unchanged
+! fact_stock    group replace  dw.fact.stock    replace groups  1 change
+
+Details (only pipelines marked ! or x)
+
+x fact_costs   invalid_group_by: the group_by of fact_costs cannot be used: column cost centre is not in the extract of dbo.sales; column note (nvarchar(max)) lands as a max type, which cannot be a grouping column; name columns of the extract that are not max types
+    grouped by Month Start, note, cost centre
+
+x fact_orders   strategy_changed: the strategy of fact_orders is group_replace, and the last successful pipeline run into dw.fact.orders was append; run with --full-refresh to replace the table, which discards the 1,250 rows it holds and loads the current extract
+    grouped by Month Start
+
+x fact_plans   invalid_group_by: the group_by of fact_plans cannot be used: column note (nvarchar(max)) lands as a max type, which cannot be a grouping column; name columns of the extract that are not max types
+    grouped by note
+
+x fact_returns   group_by_changed: the grouping columns of fact_returns are Month Start, region, and the last successful pipeline run into dw.fact.returns grouped by Month Start; run with --full-refresh to replace the table, which discards the 1 row it holds and loads the current extract
+    grouped by Month Start, Region
+
+! fact_stock   1 change in the definition of dw.fact.stock
+    grouped by Month Start
+    + counted_by  nvarchar(40)  added in place: existing rows hold NULL
+
+Plan: 2 would run, 4 blocked, 0 skipped, 0 warnings.
