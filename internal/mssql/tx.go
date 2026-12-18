@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"sync"
 	"time"
+
+	"github.com/druarnfield/scoot/internal/duck"
 )
 
 // Tx is one transaction on a connection of its own. It runs with XACT_ABORT
@@ -196,7 +198,8 @@ func (tx *Tx) Alive(ctx context.Context) error {
 
 // Commit commits. After a statement error it rolls back and returns that
 // error: a COMMIT sent then would report success and commit nothing. An
-// error of the COMMIT itself is a *CommitError.
+// error of the COMMIT itself is a *CommitError, and so is a COMMIT whose
+// cancelled caller went on without its answer.
 func (tx *Tx) Commit(ctx context.Context) error {
 	tx.mu.Lock()
 	defer tx.mu.Unlock()
@@ -207,7 +210,14 @@ func (tx *Tx) Commit(ctx context.Context) error {
 		tx.finish()
 		return tx.failed
 	}
-	_, err := tx.conn.ExecContext(ctx, "COMMIT")
+	// A cancelled caller goes on without a COMMIT the server is silent on,
+	// as it does without any other statement: whether it landed is then not
+	// known, which is what a CommitError says.
+	_, err, left := duck.Await(ctx, tx.s.db, func() (struct{}, error) {
+		_, err := tx.conn.ExecContext(ctx, "COMMIT")
+		return struct{}{}, err
+	})
+	tx.abandoned = left
 	tx.finish()
 	if err != nil {
 		return &CommitError{Err: asError(err)}

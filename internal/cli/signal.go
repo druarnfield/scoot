@@ -6,6 +6,7 @@ import (
 	"os"
 	"sync"
 	"syscall"
+	"time"
 
 	"github.com/druarnfield/scoot/internal/engine"
 )
@@ -14,9 +15,14 @@ import (
 // engine knows nothing about signals.
 const EventSignalReceived engine.EventKind = "signal_received"
 
+// DefaultStopWithin is how long a cancelled command is given to stop. A
+// cancelled run stops in a few seconds; this is well past that, for the
+// statement the server is silent on and scoot cannot leave.
+const DefaultStopWithin = 15 * time.Second
+
 // signals turns SIGINT and SIGTERM into the cancellation of a command. The
-// first one cancels it, and the command then stops by itself; a second one
-// ends the process at once.
+// first one cancels it, and the command then stops by itself; a second one,
+// or StopWithin passing, ends the process at once.
 type signals struct {
 	mu sync.Mutex
 	// first is the signal that cancelled the command, or nil.
@@ -47,13 +53,25 @@ func (a App) watch(ctx context.Context) (context.Context, *signals) {
 			Message: fmt.Sprintf("received %s: stopping", signalName(first)),
 		})
 		cancel()
+		within := a.StopWithin
+		if within <= 0 {
+			within = DefaultStopWithin
+		}
+		late := time.NewTimer(within)
+		defer late.Stop()
 		select {
 		case <-a.Signals:
-			// The same code as the first signal's, whichever came second.
-			if a.Exit != nil {
-				a.Exit(signalExit(first))
-			}
+		case <-late.C:
+			a.log.Event(engine.Event{
+				Event: engine.EventLog, Level: engine.LevelWarn, RunID: a.log.lastRunID(),
+				Message: fmt.Sprintf("the run did not stop within %s of the signal: ending it now; the next run marks what it left as interrupted", within),
+			})
 		case <-s.stop:
+			return
+		}
+		// The same code as the first signal's, whichever came second.
+		if a.Exit != nil {
+			a.Exit(signalExit(first))
 		}
 	}()
 	return ctx, s
