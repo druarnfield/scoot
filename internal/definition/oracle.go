@@ -94,8 +94,10 @@ func oracleNumber(c source.Column) string {
 	case c.Unconstrained:
 		return UnconstrainedNumber
 	case p == 0:
-		// NUMBER(*,s), and INTEGER, which is NUMBER(*,0).
-		return fmt.Sprintf("decimal(%d,%d)", maxDecimalDigits, s)
+		// NUMBER(*,s), and INTEGER, which is NUMBER(*,0). Oracle's scale
+		// runs from -84 to 127 and SQL Server's from 0 to 38: a negative
+		// one has no fraction, and one past 38 is held to 38 places.
+		return fmt.Sprintf("decimal(%d,%d)", maxDecimalDigits, min(max(s, 0), maxDecimalDigits))
 	case s < 0:
 		// A negative scale rounds to the left of the point: p - s integer
 		// digits and no fraction.
@@ -107,8 +109,9 @@ func oracleNumber(c source.Column) string {
 	case s == 0 && p <= maxBigintDigits:
 		return "bigint"
 	}
-	// Oracle allows a scale wider than the precision, NUMBER(3,5); SQL
-	// Server does not.
+	// Oracle allows a scale wider than the precision, NUMBER(3,5), and one
+	// past 38 places; SQL Server allows neither.
+	s = min(s, maxDecimalDigits)
 	return fmt.Sprintf("decimal(%d,%d)", max(p, s), s)
 }
 
