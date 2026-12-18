@@ -40,6 +40,15 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 		r := c.redactor()
 		result, err = engine.Redact(r, result), r.Error(err)
 	}()
+	// A run that panicked returns no result. A result with a run id beside
+	// an error says the run has logged the error and its closing line
+	// itself, and after a panic it has logged neither.
+	defer func() {
+		var engErr *engine.Error
+		if errors.As(err, &engErr) && engErr.Code == engine.CodeInternal {
+			result = engine.RunResult{}
+		}
+	}()
 	defer c.recovered(&err)
 	if err := ctx.Err(); err != nil {
 		return engine.RunResult{}, err
