@@ -41,6 +41,9 @@ type Column struct {
 	// Declared is the type a column override declares; nil when the type
 	// is derived from the source.
 	Declared *WritableType
+	// OracleDate says the column holds Oracle dates and how the staged
+	// extract holds them; empty for any other column.
+	OracleDate OracleDate
 }
 
 // Definition is a target definition: the columns in the extract's order.

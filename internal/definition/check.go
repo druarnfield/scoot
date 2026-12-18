@@ -24,6 +24,10 @@ const (
 	// CheckConversion is a value that cannot be converted to the type a
 	// column override declares.
 	CheckConversion CheckKind = "conversion"
+	// CheckOracleDate is an Oracle date with no date in the calendar SQL
+	// Server uses: one before year 1, or a 29 February only the Julian
+	// calendar has.
+	CheckOracleDate CheckKind = "oracle_date"
 )
 
 // Check is one test of the check before writing: of one column of the
@@ -256,6 +260,8 @@ func CheckFailed(target string, violations []Violation) string {
 			s = fmt.Sprintf("column %s is %s, which holds %s, and %s a value outside it", c.Column, c.Type, c.Bound, rows)
 		case CheckCodePage:
 			s = fmt.Sprintf("column %s is %s, which holds only %s, and %s another character", c.Column, c.Type, c.Bound, rows)
+		case CheckOracleDate:
+			s = fmt.Sprintf("column %s is %s, and %s an Oracle date the calendar SQL Server uses does not have (a year before 1, or a 29 February of the Julian calendar alone)", c.Column, c.Type, rows)
 		case CheckConversion:
 			s = fmt.Sprintf("column %s is declared %s by a column override, and %s a value that cannot be converted to it", c.Column, c.Type, rows)
 		}

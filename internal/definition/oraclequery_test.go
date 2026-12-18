@@ -38,7 +38,7 @@ func TestAnOracleQueryMapsByItsDuckDBTypesAlone(t *testing.T) {
 			t.Errorf("%s: %v", c.duckType, err)
 			continue
 		}
-		want := []definition.Column{{Name: "C", Type: c.want, Nullable: true}}
+		want := []definition.Column{{Name: "C", Type: c.want, Nullable: true, OracleDate: def.Columns[0].OracleDate}}
 		if !reflect.DeepEqual(def.Columns, want) {
 			t.Errorf("%s: got %+v, want %+v", c.duckType, def.Columns, want)
 		}
@@ -127,5 +127,42 @@ func TestAColumnOverrideSilencesAnOracleQueryColumnsWarning(t *testing.T) {
 	}
 	if want := []string{"unknown_string_length NOTE", "unconstrained_number SUM"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("warnings %q, want %q", got, want)
+	}
+}
+
+// A query's column that arrives as a timestamp is relabelled as a table's
+// is. A TIMESTAMP_NS cannot hold a day before 1677, so there is nothing in
+// one to relabel.
+func TestEveryTimestampOfAnOracleQueryIsMarkedForTheRelabel(t *testing.T) {
+	for duckType, want := range map[string]definition.OracleDate{
+		"TIMESTAMP":                definition.OracleDay,
+		"TIMESTAMP WITH TIME ZONE": definition.OracleDayUTC,
+		"TIMESTAMP_NS":             "",
+		"VARCHAR":                  "",
+		"BIGINT":                   "",
+	} {
+		def, err := definition.FromOracleQuery([]source.Column{{Name: "C", Type: duckType}})
+		if err != nil {
+			t.Errorf("%s: %v", duckType, err)
+			continue
+		}
+		if got := def.Columns[0].OracleDate; got != want {
+			t.Errorf("%s: marked %q, want %q", duckType, got, want)
+		}
+	}
+}
+
+// A SQL Server column is never marked, whatever its type.
+func TestNoSQLServerColumnIsMarkedForTheRelabel(t *testing.T) {
+	def, err := definition.FromSQLServerTable([]source.Column{
+		{Name: "a", Type: "date"}, {Name: "b", Type: "datetime2", Scale: 6}, {Name: "c", Type: "datetime"}, {Name: "d", Type: "smalldatetime"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range def.Columns {
+		if c.OracleDate != "" {
+			t.Errorf("%s is marked %q", c.Name, c.OracleDate)
+		}
 	}
 }
