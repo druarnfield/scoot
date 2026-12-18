@@ -29,7 +29,21 @@ func scootRun(t *testing.T, img, dir string, vars map[string]string, args ...str
 // scootCommand runs one of the image's commands as scootRun runs `run`.
 func scootCommand(t *testing.T, img, dir string, vars map[string]string, command string, args ...string) result {
 	t.Helper()
-	run := []string{"run", "--rm", "--network", "host", "--volume", dir + ":/project:ro"}
+	cmd, stdout, stderr := scootContainer(t, img, dir, vars, nil, command, args...)
+	err := cmd.Run()
+	var exit *exec.ExitError
+	if err != nil && !errors.As(err, &exit) {
+		t.Fatalf("docker run: %v", err)
+	}
+	return result{cmd.ProcessState.ExitCode(), stdout.String(), stderr.String()}
+}
+
+// scootContainer is the `docker run` of one of the image's commands, not yet
+// started, with where its output goes. The docker options are added to the
+// usual ones.
+func scootContainer(t *testing.T, img, dir string, vars map[string]string, docker []string, command string, args ...string) (*exec.Cmd, *bytes.Buffer, *bytes.Buffer) {
+	t.Helper()
+	run := append([]string{"run", "--rm", "--network", "host", "--volume", dir + ":/project:ro"}, docker...)
 	// Only the given variables reach the container, whatever the test
 	// process itself was started with.
 	var env []string
@@ -49,12 +63,7 @@ func scootCommand(t *testing.T, img, dir string, vars map[string]string, command
 	var stdout, stderr bytes.Buffer
 	cmd := exec.Command("docker", append(append(run, img, command), args...)...)
 	cmd.Env, cmd.Stdout, cmd.Stderr = env, &stdout, &stderr
-	err := cmd.Run()
-	var exit *exec.ExitError
-	if err != nil && !errors.As(err, &exit) {
-		t.Fatalf("docker run: %v", err)
-	}
-	return result{cmd.ProcessState.ExitCode(), stdout.String(), stderr.String()}
+	return cmd, &stdout, &stderr
 }
 
 // A text log line: UTC timestamp to the second, level, pipeline or "-",

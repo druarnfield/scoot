@@ -295,3 +295,13 @@ func groupBy(columns []string) string {
 	}
 	return lit(jsonList(columns))
 }
+
+// Interrupt marks a pipeline run interrupted, if it is still running: the
+// run was cancelled before the pipeline run recorded another outcome. It is
+// a statement of its own, sent after the control transaction rolled back.
+func Interrupt(ctx context.Context, r mssql.Runner, runID, pipeline string, stages Stages) error {
+	_, err := r.Exec(ctx, fmt.Sprintf(`UPDATE _scoot.pipeline_runs SET outcome = %s, finished_at = SYSUTCDATETIME(), %s
+WHERE run_id = %s AND pipeline = %s AND outcome = %s`,
+		lit(string(engine.OutcomeInterrupted)), stages.sets(), lit(runID), lit(pipeline), lit(OutcomeRunning)))
+	return err
+}

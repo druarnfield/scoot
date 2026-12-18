@@ -566,6 +566,20 @@ func TestAStateSchemaThatCannotBeWrittenStopsTheRunWithTheResultSoFar(t *testing
 	}
 }
 
+// killSessions makes the server kill the sessions that match a condition on
+// sys.dm_exec_sessions, and returns how many there were. They are found and
+// killed in one batch: SQL Server gives a session id that has just ended to
+// the next connection, so a list read by one statement and killed by later
+// ones can hit a session of another test.
+func killSessions(f *testdb.Fixture, where string) int {
+	rows := f.Query(`DECLARE @kill nvarchar(max) = N'', @n int = 0;
+SELECT @kill += N'BEGIN TRY KILL ' + CONVERT(nvarchar(10), session_id) + N' END TRY BEGIN CATCH END CATCH;', @n += 1
+FROM sys.dm_exec_sessions WHERE session_id <> @@SPID AND ` + where + `;
+EXEC(@kill);
+SELECT @n AS killed`)
+	return int(mssql.Int(rows[0][0]))
+}
+
 // One lost connection is not an unwritable state schema: scoot reconnects
 // once and the run goes on.
 func TestARunReconnectsOnceWhenAStateWriteFails(t *testing.T) {
@@ -580,13 +594,8 @@ func TestARunReconnectsOnceWhenAStateWriteFails(t *testing.T) {
 		if !is(ev, engine.EventPipelineFinished, "a") {
 			return
 		}
-		sessions := f.Query(`SELECT session_id FROM sys.dm_exec_sessions
-WHERE database_id = DB_ID(N'` + srv.Database() + `')
+		killed += killSessions(f, `database_id = DB_ID(N'`+srv.Database()+`')
   AND session_id NOT IN (SELECT request_session_id FROM sys.dm_tran_locks WHERE resource_type = 'APPLICATION')`)
-		for _, row := range sessions {
-			f.Exec(fmt.Sprintf("KILL %d", mssql.Int(row[0])))
-			killed++
-		}
 	})
 	if killed == 0 {
 		t.Fatal("no connection was killed: the test proves nothing")

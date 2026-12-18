@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/druarnfield/scoot/internal/engine"
@@ -86,8 +88,13 @@ doctor write their result to stdout.
 
 Exit codes: 0 nothing bad found, 1 a problem is reported (a pipeline run
 failed, a plan has a blocked pipeline, validate found a problem,
-a doctor check failed), 2 scoot could not do its job. A warning never
-changes the exit code.
+a doctor check failed), 2 scoot could not do its job, 130 ended by SIGINT,
+143 ended by SIGTERM. When more than one applies the highest wins. A warning
+never changes the exit code.
+
+SIGINT and SIGTERM stop a run cleanly within about 5 seconds: the pipeline
+run in flight changes nothing and is recorded as interrupted. A second
+signal exits at once.
 `
 
 // App is the command line with everything it touches injected.
@@ -106,6 +113,11 @@ type App struct {
 	// Terminal says stderr is a terminal: log lines are then coloured,
 	// unless NO_COLOR is set. It never chooses the log format.
 	Terminal bool
+	// Signals delivers SIGINT and SIGTERM; nil means none ever comes. The
+	// first cancels the command, which then stops by itself.
+	Signals <-chan os.Signal
+	// Exit ends the process at once with a code: what a second signal does.
+	Exit func(code int)
 
 	// log writes the log lines of the command being run.
 	log *logger
@@ -114,7 +126,12 @@ type App struct {
 // Main runs the scoot command against the process and the local engine, and
 // returns the exit code.
 func Main() int {
+	// Room for the second signal while the first is being handled.
+	received := make(chan os.Signal, 2)
+	signal.Notify(received, syscall.SIGINT, syscall.SIGTERM)
 	app := App{
+		Signals:   received,
+		Exit:      os.Exit,
 		Stdout:    os.Stdout,
 		Stderr:    os.Stderr,
 		LookupEnv: os.LookupEnv,
@@ -133,8 +150,18 @@ func (e usageError) Error() string { return string(e) + "; see scoot --help for 
 // Run runs one command line (without the program name) and returns the exit
 // code. A panic anywhere below is caught here, logged as one ERROR line and
 // exits 2.
+//
+// SIGINT and SIGTERM cancel the command: one WARN line says which signal was
+// received, and the exit code is then the signal's, whatever else the command
+// would have exited with, because the highest code wins.
 func (a App) Run(ctx context.Context, args []string) (code int) {
 	a.log = a.newLogger()
+	ctx, signals := a.watch(ctx)
+	defer func() {
+		if received := signals.done(); received != nil {
+			code = signalExit(received)
+		}
+	}()
 	defer func() {
 		if r := recover(); r != nil {
 			a.logError(fmt.Sprintf("internal error: %v", r))
@@ -142,6 +169,10 @@ func (a App) Run(ctx context.Context, args []string) (code int) {
 		}
 	}()
 	code, err := a.run(ctx, args)
+	if err != nil && signals.received() != nil && errors.Is(err, context.Canceled) {
+		// The command was cancelled by the signal, which has its own line.
+		return ExitFailed
+	}
 	if err != nil {
 		// An invalid project's problems come first, as validate prints
 		// them, then the one ERROR line.

@@ -29,22 +29,24 @@ func (d *Database) QueryColumns(ctx context.Context, sql string) ([]source.Colum
 		return nil, &Error{Text: "the query ends with a semicolon, which Oracle does not take in a statement sent to it: take it out"}
 	}
 	// The line breaks keep a trailing -- comment of the query to itself.
-	rows, err := d.db.QueryContext(ctx,
-		fmt.Sprintf("SELECT column_name, column_type FROM (DESCRIBE SELECT * FROM oracle_query('%s', ?))", d.name),
-		"SELECT * FROM (\n"+sql+"\n) WHERE 1 = 0")
-	if err != nil {
-		return nil, asError(err)
-	}
-	defer rows.Close()
-	var columns []source.Column
-	for rows.Next() {
-		c := source.Column{Nullable: true}
-		if err := rows.Scan(&c.Name, &c.Type); err != nil {
-			return nil, asError(err)
+	return await(ctx, d, func() ([]source.Column, error) {
+		rows, err := d.db.QueryContext(ctx,
+			fmt.Sprintf("SELECT column_name, column_type FROM (DESCRIBE SELECT * FROM oracle_query('%s', ?))", d.name),
+			"SELECT * FROM (\n"+sql+"\n) WHERE 1 = 0")
+		if err != nil {
+			return nil, err
 		}
-		columns = append(columns, c)
-	}
-	return columns, asError(rows.Err())
+		defer rows.Close()
+		var columns []source.Column
+		for rows.Next() {
+			c := source.Column{Nullable: true}
+			if err := rows.Scan(&c.Name, &c.Type); err != nil {
+				return nil, err
+			}
+			columns = append(columns, c)
+		}
+		return columns, rows.Err()
+	})
 }
 
 // StageQuery reads a query's rows into a new DuckDB table, as one stream
@@ -58,12 +60,13 @@ func (d *Database) StageQuery(ctx context.Context, duckTable, sql string, column
 	for i, c := range columns {
 		items[i] = stageQueryExpression(c) + " AS " + quoteDuck(c.Name)
 	}
-	var n int64
-	err := d.db.QueryRowContext(ctx,
-		fmt.Sprintf("CREATE TABLE %s AS SELECT %s FROM oracle_query('%s', ?) WHERE %s",
-			quoteDuck(duckTable), strings.Join(items, ", "), d.name, duck.RowCounter),
-		sql).Scan(&n)
-	return n, asError(err)
+	return await(ctx, d, func() (n int64, err error) {
+		err = d.db.QueryRowContext(ctx,
+			fmt.Sprintf("CREATE TABLE %s AS SELECT %s FROM oracle_query('%s', ?) WHERE %s",
+				quoteDuck(duckTable), strings.Join(items, ", "), d.name, duck.RowCounter),
+			sql).Scan(&n)
+		return n, err
+	})
 }
 
 // stageQueryExpression is what DuckDB makes of a column a query returns:

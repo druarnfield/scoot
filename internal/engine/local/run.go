@@ -20,8 +20,19 @@ import (
 	"github.com/druarnfield/scoot/internal/state"
 )
 
+// recordLimit bounds the state writes of a run that was cancelled. With the
+// time a cancelled pipeline run takes to stop, it keeps Run's return within
+// about 5 seconds of the cancellation; whatever is not recorded by then stays
+// running for the next run's sweep.
+const recordLimit = 1500 * time.Millisecond
+
 // Run runs the selected pipelines against one environment, one at a time in
 // name order. A failed pipeline run never stops the others.
+//
+// Cancelling the context is the only way to stop a run: the pipeline run in
+// flight is stopped and recorded as interrupted, no further pipeline is
+// started, and the run is recorded and returned as interrupted, with no
+// error.
 func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.RunResult, err error) {
 	// Nothing leaves the engine with a password in it.
 	c := e.newCall()
@@ -35,7 +46,8 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 	}
 
 	// The run id exists before scoot connects to anything.
-	runID, err := newRunID(time.Now())
+	began := time.Now()
+	runID, err := newRunID(began)
 	if err != nil {
 		return engine.RunResult{}, err
 	}
@@ -50,53 +62,10 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 		})
 	}
 	p, envName, settings, pipelines, lookup := job.project, job.envName, job.settings, job.pipelines, job.lookup
-	db, instance, err := e.connect(ctx, job)
-	if err != nil {
-		return engine.RunResult{}, err
-	}
-	defer db.Close()
-	st := &stateWriter{db: db, instance: instance, config: instanceConfig(job.settings)}
-	defer st.close()
-
-	if err := migrate(ctx, instance); err != nil {
-		return engine.RunResult{}, err
-	}
-
-	// The run lock: taken in a transaction that does nothing else, and held
-	// until the run is over. A run whose lock is free is a dead run.
-	runLock, err := instance.Begin(ctx)
-	if err != nil {
-		return engine.RunResult{}, unwritable(err, "could not open the run lock's transaction")
-	}
-	defer runLock.Rollback()
-	if granted, err := runLock.Lock(ctx, state.RunLock(runID), 0); err != nil || !granted {
-		return engine.RunResult{}, unwritable(err, "could not take the run lock")
-	}
-
-	// What already succeeded under the run key is read once, before the run
-	// records anything of its own.
-	earlier, err := succeededUnder(ctx, instance, job, req.RunKey)
-	if err != nil {
-		return engine.RunResult{}, err
-	}
-
-	run := state.Run{
-		ID: runID, Project: p.File.Name, Environment: envName, EngineVersion: e.version,
-		Selectors: req.Select, Excludes: req.Exclude, FullRefresh: req.FullRefresh, RunKey: req.RunKey,
-	}
-	began := time.Now()
-	var startedAt time.Time
-	err = st.write(ctx, func(instance *mssql.Server) (err error) {
-		startedAt, err = state.StartRun(ctx, instance, run)
-		return err
-	}, "could not record the run in %s.runs", state.Schema)
-	if err != nil {
-		return engine.RunResult{}, err
-	}
 
 	result = engine.RunResult{
 		RunID: runID, Project: p.File.Name, Environment: envName, FullRefresh: req.FullRefresh,
-		StartedAt: rfc3339(startedAt), Pipelines: []engine.PipelineResult{},
+		Pipelines: []engine.PipelineResult{},
 	}
 	if req.RunKey != "" {
 		result.RunKey = &req.RunKey
@@ -106,16 +75,165 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 			Pipeline: pipeline.Name, Target: targetOf(pipeline, settings.Database).String(), Strategy: pipeline.File.Strategy,
 		})
 	}
+	// finish counts the pipelines, words the closing line and emits it.
+	finish := func(outcome engine.Outcome, startedAt, finishedAt time.Time) {
+		for _, pr := range result.Pipelines {
+			switch {
+			case pr.Outcome == nil:
+				result.Counts.NotStarted++
+			case *pr.Outcome == engine.OutcomeSucceeded:
+				result.Counts.Succeeded++
+			case *pr.Outcome == engine.OutcomeFailed:
+				result.Counts.Failed++
+			case *pr.Outcome == engine.OutcomeSkipped:
+				result.Counts.Skipped++
+			case *pr.Outcome == engine.OutcomeInterrupted:
+				result.Counts.Interrupted++
+			}
+		}
+		result.Outcome = outcome
+		result.StartedAt, result.FinishedAt = rfc3339(startedAt), rfc3339(finishedAt)
+		result.DurationMS = finishedAt.Sub(startedAt).Milliseconds()
+		level := engine.LevelInfo
+		switch outcome {
+		case engine.OutcomeFailed:
+			level = engine.LevelError
+		case engine.OutcomeInterrupted:
+			level = engine.LevelWarn
+		}
+		c.emit(engine.Event{
+			Event: engine.EventRunFinished, Level: level, RunID: &runID,
+			Outcome: &result.Outcome, DurationMS: &result.DurationMS, Counts: &result.Counts,
+			Message: closingLine(result),
+		})
+	}
+	// early is how the run ends when it cannot start: with the error, or,
+	// when that came of the run being cancelled, as an interrupted run that
+	// started no pipeline. Its record, if one was written, is left for the
+	// next run's sweep.
+	early := func(err error) (engine.RunResult, error) {
+		if ctx.Err() == nil {
+			return engine.RunResult{}, err
+		}
+		finish(engine.OutcomeInterrupted, began, time.Now())
+		return result, nil
+	}
+
+	db, instance, err := e.connect(ctx, job)
+	if err != nil {
+		return early(err)
+	}
+	// What the run opened is closed when it ends, last opened first. A
+	// cancelled run does not wait for that: closing a DuckDB whose
+	// connections were cut off mid-statement has been seen to take tens of
+	// seconds, and a cancelled run has about 5 to return in. Its run lock is
+	// then released a moment after Run returns, or when the process ends.
+	tidy := []func(){func() { db.Close() }}
+	defer func() {
+		closeAll := func() {
+			for i := len(tidy) - 1; i >= 0; i-- {
+				tidy[i]()
+			}
+		}
+		if ctx.Err() != nil {
+			go closeAll()
+			return
+		}
+		closeAll()
+	}()
+	st := &stateWriter{db: db, instance: instance, config: instanceConfig(job.settings)}
+	tidy = append(tidy, st.close)
+
+	if err := migrate(ctx, instance); err != nil {
+		return early(err)
+	}
+
+	// The sweep: a row still running whose run lock is free belongs to a
+	// run that died before recording its outcome.
+	swept, err := state.Sweep(ctx, instance, p.File.Name, envName)
+	if err != nil {
+		return early(unwritable(err, "could not mark the dead runs of %s in %s as interrupted", p.File.Name, envName))
+	}
+
+	// The run lock: taken in a transaction that does nothing else, and held
+	// until the run is over. A run whose lock is free is a dead run.
+	runLock, err := instance.Begin(ctx)
+	if err != nil {
+		return early(unwritable(err, "could not open the run lock's transaction"))
+	}
+	tidy = append(tidy, runLock.Rollback)
+	if granted, err := runLock.Lock(ctx, state.RunLock(runID), 0); err != nil || !granted {
+		return early(unwritable(err, "could not take the run lock"))
+	}
+
+	// What already succeeded under the run key is read once, before the run
+	// records anything of its own.
+	earlier, err := succeededUnder(ctx, instance, job, req.RunKey)
+	if err != nil {
+		return early(err)
+	}
+
+	run := state.Run{
+		ID: runID, Project: p.File.Name, Environment: envName, EngineVersion: e.version,
+		Selectors: req.Select, Excludes: req.Exclude, FullRefresh: req.FullRefresh, RunKey: req.RunKey,
+	}
+	var startedAt time.Time
+	err = st.write(ctx, func(instance *mssql.Server) (err error) {
+		startedAt, err = state.StartRun(ctx, instance, run)
+		return err
+	}, "could not record the run in %s.runs", state.Schema)
+	if err != nil {
+		return early(err)
+	}
+	result.StartedAt = rfc3339(startedAt)
 	c.emit(engine.Event{
 		Event: engine.EventRunStarted, Level: engine.LevelInfo, RunID: &runID,
 		Message: fmt.Sprintf("run %s started: project %s, environment %s, %s", runID, p.File.Name, envName, count(len(pipelines), "pipeline")),
 	})
+	if swept.Runs > 0 || swept.PipelineRuns > 0 {
+		c.emit(engine.Event{
+			Event: engine.EventLog, Level: engine.LevelWarn, RunID: &runID,
+			Message: fmt.Sprintf("marked %s and %s as interrupted: their process ended without recording an outcome",
+				count(int(swept.Runs), "earlier run"), count(int(swept.PipelineRuns), "pipeline run")),
+		})
+	}
+
+	// Once the run is cancelled its records are written under a context of
+	// their own, which lasts only as long as a cancelled run may take.
+	var (
+		recording context.Context
+		release   = func() {}
+	)
+	defer func() { release() }()
+	live := func() context.Context {
+		if ctx.Err() == nil {
+			return ctx
+		}
+		if recording == nil {
+			recording, release = context.WithTimeout(context.WithoutCancel(ctx), recordLimit)
+		}
+		return recording
+	}
+	// unrecorded says a record of the cancelled run could not be written.
+	unrecorded := func(err error) {
+		c.emit(engine.Event{
+			Event: engine.EventLog, Level: engine.LevelWarn, RunID: &runID,
+			Message: fmt.Sprintf("%v; the row stays running until the next run marks it interrupted", err),
+		})
+	}
 
 	var stopped error
 	for i, pipeline := range pipelines {
+		// A cancelled run starts no further pipeline and writes no row for
+		// one.
+		if ctx.Err() != nil {
+			break
+		}
 		// A run whose lock is gone would look dead to every other run.
 		if err := runLock.Alive(ctx); err != nil {
-			stopped = unwritable(err, "the run lock's connection is gone")
+			if ctx.Err() == nil {
+				stopped = unwritable(err, "the run lock's connection is gone")
+			}
 			break
 		}
 		target := targetOf(pipeline, settings.Database)
@@ -131,7 +249,9 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 				}, pr.Skip.Message)
 			}, "could not record the skipped pipeline run of %s in %s.pipeline_runs", pipeline.Name, state.Schema)
 			if err != nil {
-				stopped = err
+				if ctx.Err() == nil {
+					stopped = err
+				}
 				break
 			}
 			result.Pipelines[i] = pr
@@ -145,7 +265,9 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 			})
 		}, "could not record the pipeline run of %s in %s.pipeline_runs", pipeline.Name, state.Schema)
 		if err != nil {
-			stopped = err
+			if ctx.Err() == nil {
+				stopped = err
+			}
 			break
 		}
 		name := pipeline.Name
@@ -164,21 +286,46 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 		})
 		// The failure's message goes into the state row: redacted first.
 		pr = engine.Redact(c.redactor(), pr)
-		if pr.Error != nil {
+		stages := state.Stages{ExtractMS: pr.ExtractMS, CheckMS: pr.CheckMS, LoadMS: pr.LoadMS, ApplyMS: pr.ApplyMS}
+		switch {
+		case *pr.Outcome == engine.OutcomeInterrupted:
+			// The control transaction has rolled back; the pipeline run is
+			// marked by a statement of its own, in the time there is.
+			rec := live()
+			err := st.write(rec, func(instance *mssql.Server) error {
+				return state.Interrupt(rec, instance, runID, pipeline.Name, stages)
+			}, "could not record %s as interrupted in %s.pipeline_runs", pipeline.Name, state.Schema)
+			if err != nil {
+				unrecorded(err)
+			}
+		case pr.Error != nil:
 			// The control transaction has rolled back; the failure is
 			// recorded by a statement of its own.
-			stopped = st.write(ctx, func(instance *mssql.Server) error {
-				return state.Fail(ctx, instance, runID, pipeline.Name,
-					state.Stages{ExtractMS: pr.ExtractMS, CheckMS: pr.CheckMS, LoadMS: pr.LoadMS, ApplyMS: pr.ApplyMS},
-					pr.Error.SQLErrorNumber, pr.Error.Message)
+			rec := live()
+			err := st.write(rec, func(instance *mssql.Server) error {
+				return state.Fail(rec, instance, runID, pipeline.Name, stages, pr.Error.SQLErrorNumber, pr.Error.Message)
 			}, "could not record the failure of %s in %s.pipeline_runs", pipeline.Name, state.Schema)
-		}
-		if pr.Skip != nil {
+			switch {
+			case err == nil:
+			case ctx.Err() != nil:
+				unrecorded(err)
+			default:
+				stopped = err
+			}
+		case pr.Skip != nil:
 			// Skipped once its target had been looked at: the row that
 			// says it started now says why it went no further.
-			stopped = st.write(ctx, func(instance *mssql.Server) error {
-				return state.Skip(ctx, instance, runID, pipeline.Name, pr.Skip.Message)
+			rec := live()
+			err := st.write(rec, func(instance *mssql.Server) error {
+				return state.Skip(rec, instance, runID, pipeline.Name, pr.Skip.Message)
 			}, "could not record the skipped pipeline run of %s in %s.pipeline_runs", pipeline.Name, state.Schema)
+			switch {
+			case err == nil:
+			case ctx.Err() != nil:
+				unrecorded(err)
+			default:
+				stopped = err
+			}
 		}
 		result.Pipelines[i] = pr
 		c.emit(pipelineFinished(runID, pr, applied, time.Since(started)))
@@ -187,43 +334,46 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 		}
 	}
 
+	outcome := engine.OutcomeSucceeded
 	for _, pr := range result.Pipelines {
-		switch {
-		case pr.Outcome == nil:
-			result.Counts.NotStarted++
-		case *pr.Outcome == engine.OutcomeSucceeded:
-			result.Counts.Succeeded++
-		case *pr.Outcome == engine.OutcomeFailed:
-			result.Counts.Failed++
-		case *pr.Outcome == engine.OutcomeSkipped:
-			result.Counts.Skipped++
-		case *pr.Outcome == engine.OutcomeInterrupted:
-			result.Counts.Interrupted++
+		if pr.Outcome != nil && *pr.Outcome == engine.OutcomeFailed {
+			outcome = engine.OutcomeFailed
 		}
 	}
-	result.Outcome = engine.OutcomeSucceeded
-	if result.Counts.Failed > 0 || stopped != nil {
-		result.Outcome = engine.OutcomeFailed
+	if stopped != nil {
+		outcome = engine.OutcomeFailed
+	}
+	// A run cancelled before it recorded its outcome is interrupted, however
+	// far it got.
+	interrupted := ctx.Err() != nil
+	if interrupted {
+		outcome = engine.OutcomeInterrupted
 	}
 	var finishedAt time.Time
+	rec := live()
 	if stopped != nil {
 		// The state schema is already known to be unwritable: one try, on
 		// the connection scoot has, in case it was one table that failed.
-		finishedAt, err = state.FinishRun(ctx, st.instance, runID, result.Outcome)
+		finishedAt, err = state.FinishRun(rec, st.instance, runID, outcome)
 	} else {
-		err = st.write(ctx, func(instance *mssql.Server) (err error) {
-			finishedAt, err = state.FinishRun(ctx, instance, runID, result.Outcome)
+		err = st.write(rec, func(instance *mssql.Server) (err error) {
+			finishedAt, err = state.FinishRun(rec, instance, runID, outcome)
 			return err
 		}, "could not close the run's record in %s.runs", state.Schema)
-		stopped = err
+		switch {
+		case err == nil:
+		case interrupted || ctx.Err() != nil:
+			outcome = engine.OutcomeInterrupted
+			unrecorded(err)
+		default:
+			stopped = err
+		}
 	}
 	if err != nil {
 		// SQL Server could not say when: this process's clock says how
 		// long the run took.
 		finishedAt = startedAt.Add(time.Since(began))
 	}
-	result.FinishedAt = rfc3339(finishedAt)
-	result.DurationMS = finishedAt.Sub(startedAt).Milliseconds()
 
 	// A run that stopped early says why before its last lines; the caller
 	// gets the same error with the result so far.
@@ -237,15 +387,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 			c.emit(recap(runID, pr))
 		}
 	}
-	level := engine.LevelInfo
-	if result.Outcome != engine.OutcomeSucceeded {
-		level = engine.LevelError
-	}
-	c.emit(engine.Event{
-		Event: engine.EventRunFinished, Level: level, RunID: &runID,
-		Outcome: &result.Outcome, DurationMS: &result.DurationMS, Counts: &result.Counts,
-		Message: closingLine(result),
-	})
+	finish(outcome, startedAt, finishedAt)
 	if stopped != nil {
 		return result, stopped
 	}

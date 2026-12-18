@@ -43,3 +43,9 @@ func TestAJSONLogLineKeepsEveryFieldName(t *testing.T) {
 		}
 	}
 }
+
+func TestTheSignalEventKeepsItsName(t *testing.T) {
+	if cli.EventSignalReceived != "signal_received" {
+		t.Errorf("the command line's own event is %q, the contract says signal_received", cli.EventSignalReceived)
+	}
+}

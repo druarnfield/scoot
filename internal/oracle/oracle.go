@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/druarnfield/scoot/internal/definition"
@@ -23,6 +24,24 @@ type Config struct {
 type Database struct {
 	db   *duck.DB
 	name string
+
+	mu sync.Mutex
+	// leaving are the statements a cancelled caller went on without
+	// (duck.Await): each channel is closed when its statement ends.
+	leaving []<-chan struct{}
+}
+
+// await runs one statement under duck.Await: a cancelled caller is not kept
+// waiting on Oracle while it is silent, before the first row of a slow
+// query. A statement the caller went on without is remembered for Close.
+func await[T any](ctx context.Context, d *Database, do func() (T, error)) (T, error) {
+	v, err, left := duck.Await(ctx, d.db, do)
+	if left != nil {
+		d.mu.Lock()
+		d.leaving = append(d.leaving, left)
+		d.mu.Unlock()
+	}
+	return v, asError(err)
 }
 
 // Connect registers the database under a name and proves it answers a
@@ -55,8 +74,37 @@ func Connect(ctx context.Context, db *duck.DB, name string, cfg Config) (*Databa
 	return d, nil
 }
 
-// Close forgets the database's connection values.
+// Close forgets the database's connection values. While a statement a
+// cancelled caller went on without is still in flight, Close returns at once
+// and the values are forgotten when the last one ends.
 func (d *Database) Close() {
+	d.mu.Lock()
+	leaving := d.leaving
+	d.leaving = nil
+	d.mu.Unlock()
+	var pending []<-chan struct{}
+	for _, left := range leaving {
+		select {
+		case <-left:
+		default:
+			pending = append(pending, left)
+		}
+	}
+	if len(pending) == 0 {
+		d.forget()
+		return
+	}
+	release := d.db.Hold()
+	go func() {
+		defer release()
+		for _, left := range pending {
+			<-left
+		}
+		d.forget()
+	}()
+}
+
+func (d *Database) forget() {
 	ctx, cancel := context.WithTimeout(context.Background(), cleanupTimeout)
 	defer cancel()
 	d.db.ExecContext(ctx, "DROP SECRET IF EXISTS "+d.name)
@@ -74,28 +122,30 @@ func (d *Database) Query(ctx context.Context, sql string) ([][]any, error) {
 // query runs a query in Oracle's own SQL and returns its rows as a DuckDB
 // select list makes them.
 func (d *Database) query(ctx context.Context, selectList, sql string) ([][]any, error) {
-	rows, err := d.db.QueryContext(ctx, fmt.Sprintf("SELECT %s FROM oracle_query('%s', ?)", selectList, d.name), sql)
-	if err != nil {
-		return nil, asError(err)
-	}
-	defer rows.Close()
-	cols, err := rows.Columns()
-	if err != nil {
-		return nil, asError(err)
-	}
-	out := [][]any{}
-	for rows.Next() {
-		vals := make([]any, len(cols))
-		ptrs := make([]any, len(cols))
-		for i := range vals {
-			ptrs[i] = &vals[i]
+	return await(ctx, d, func() ([][]any, error) {
+		rows, err := d.db.QueryContext(ctx, fmt.Sprintf("SELECT %s FROM oracle_query('%s', ?)", selectList, d.name), sql)
+		if err != nil {
+			return nil, err
 		}
-		if err := rows.Scan(ptrs...); err != nil {
-			return nil, asError(err)
+		defer rows.Close()
+		cols, err := rows.Columns()
+		if err != nil {
+			return nil, err
 		}
-		out = append(out, vals)
-	}
-	return out, asError(rows.Err())
+		out := [][]any{}
+		for rows.Next() {
+			vals := make([]any, len(cols))
+			ptrs := make([]any, len(cols))
+			for i := range vals {
+				ptrs[i] = &vals[i]
+			}
+			if err := rows.Scan(ptrs...); err != nil {
+				return nil, err
+			}
+			out = append(out, vals)
+		}
+		return out, rows.Err()
+	})
 }
 
 func literal(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }

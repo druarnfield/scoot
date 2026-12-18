@@ -80,7 +80,18 @@ type run struct {
 	Request
 	result  engine.PipelineResult
 	applied Applied
+	// loadMade says the load table may exist: it was created, or its
+	// creation was sent, and it has been neither dropped nor moved since.
+	loadMade bool
 }
+
+// interruptedDropLimit bounds the best-effort drop of the load table of a
+// pipeline run that was cancelled, so a cancelled run stops in time. What
+// is left, the next run of the pipeline drops.
+const interruptedDropLimit = 1500 * time.Millisecond
+
+// failedDropLimit bounds the same drop after a failure.
+const failedDropLimit = 30 * time.Second
 
 // failure is why a pipeline run failed.
 type failure struct {
@@ -111,6 +122,11 @@ func failWith(code engine.PipelineErrorCode, err error, format string, args ...a
 // the result carries the error; the caller marks the row failed. A pipeline
 // the decision skips comes back with outcome skipped and the reason, its
 // target untouched and no stage run; the caller marks the row skipped.
+//
+// Cancelling the context stops the pipeline run: what is in flight is
+// cancelled, the control transaction rolled back and the load table dropped
+// on a best-effort basis. The result's outcome is then interrupted, with no
+// error; the caller marks the row.
 func Run(ctx context.Context, req Request) (engine.PipelineResult, Applied) {
 	r := &run{Request: req, result: engine.PipelineResult{
 		Pipeline: req.Pipeline.Name,
@@ -127,11 +143,20 @@ func Run(ctx context.Context, req Request) (engine.PipelineResult, Applied) {
 	}
 	outcome := engine.OutcomeSucceeded
 	if f := r.stages(ctx); f != nil {
+		// The control transaction has rolled back. Whatever is left of the
+		// load table goes now.
+		r.dropLoadTable(ctx, definition.LoadTable(req.Target))
 		outcome = engine.OutcomeFailed
 		r.applied = Applied{}
-		r.result.Error = &engine.PipelineError{Code: f.code, Message: f.msg}
-		if f.number != 0 {
-			r.result.Error.SQLErrorNumber = &f.number
+		if ctx.Err() != nil {
+			// A statement that failed under a cancelled context was stopped,
+			// not refused.
+			outcome = engine.OutcomeInterrupted
+		} else {
+			r.result.Error = &engine.PipelineError{Code: f.code, Message: f.msg}
+			if f.number != 0 {
+				r.result.Error.SQLErrorNumber = &f.number
+			}
 		}
 	} else if r.result.Skip != nil {
 		outcome = engine.OutcomeSkipped
@@ -168,7 +193,18 @@ func (r *run) stages(ctx context.Context) *failure {
 	// The source is connected to afresh for each pipeline run, so a source
 	// that came back during a long run is used.
 	conn := ConnectSource(ctx, r.DB, "src_"+r.Name, r.Source, r.LookupEnv)
-	defer conn.Close()
+	defer func() {
+		// A cancelled pipeline run does not wait for its source to detach.
+		if ctx.Err() != nil {
+			release := r.DB.Hold()
+			go func() {
+				defer release()
+				conn.Close()
+			}()
+			return
+		}
+		conn.Close()
+	}()
 
 	// What the run would do, decided as plan decides it: from the same
 	// facts, by the same function.
@@ -329,6 +365,7 @@ func (r *run) stages(ctx context.Context) *failure {
 		return r.applyFailure(err, "could not record the pipeline run with the change to %s", target)
 	}
 	stop()
+	r.loadMade = false
 	// The change summary is the result's once it is committed.
 	r.result.RowsInserted, r.result.RowsDeleted, r.result.GroupsReplaced = &rows, &change.deleted, change.groups
 	r.result.ApplyMS = &applyMS
@@ -494,6 +531,7 @@ func (r *run) load(ctx context.Context, load definition.Table, def definition.De
 			return failWith(engine.FailLoadFailed, err, "could not create the schema %s.%s", load.Database, load.Schema)
 		}
 	}
+	r.loadMade = true
 	if _, err := r.Environment.Exec(ctx, definition.CreateTable(load, def)); err != nil {
 		return failWith(engine.FailLoadFailed, err, "could not create the load table %s", load)
 	}
@@ -509,7 +547,7 @@ func (r *run) load(ctx context.Context, load definition.Table, def definition.De
 		quoted[i] = `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
 	}
 	slices := cut(rows, r.LoadConnections)
-	ctx, cancel := context.WithCancel(ctx)
+	sliceCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var (
 		wg    sync.WaitGroup
@@ -522,7 +560,7 @@ func (r *run) load(ctx context.Context, load definition.Table, def definition.De
 			defer wg.Done()
 			// The rows so far are counted as they are read from the stage.
 			query := fmt.Sprintf(`SELECT %s FROM "%s" WHERE rowid >= %d AND rowid < %d AND %s`, strings.Join(quoted, ", "), stage, s.from, s.to, duck.RowCounter)
-			_, err := r.Environment.BulkInsert(ctx, load.Database, load.Schema, load.Name, names, query)
+			_, err := r.Environment.BulkInsert(sliceCtx, load.Database, load.Schema, load.Name, names, query)
 			if err != nil {
 				mu.Lock()
 				if first == nil {
@@ -536,18 +574,32 @@ func (r *run) load(ctx context.Context, load definition.Table, def definition.De
 	}
 	wg.Wait()
 	if first != nil {
-		r.dropLoadTable(context.WithoutCancel(ctx), load)
+		r.dropLoadTable(ctx, load)
 		return failWith(engine.FailLoadFailed, first, "a slice of the load into %s failed", load)
 	}
 	return nil
 }
 
-// dropLoadTable drops the load table on a best-effort basis: a failure is a
-// warning, and the next run of the pipeline drops the leftover.
+// dropLoadTable drops the load table, if there may be one, on a best-effort
+// basis: a failure is a warning, and the next run of the pipeline drops the
+// leftover. It runs whatever became of the pipeline run's context, for a
+// shorter time when that was cancelled.
 func (r *run) dropLoadTable(ctx context.Context, load definition.Table) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	if !r.loadMade {
+		return
+	}
+	r.loadMade = false
+	limit := failedDropLimit
+	if ctx.Err() != nil {
+		limit = interruptedDropLimit
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), limit)
 	defer cancel()
-	if _, err := r.Environment.Exec(ctx, definition.DropTable(load)); err != nil {
+	// The drop waits for whoever holds the table, and the extension cannot
+	// stop a statement that is waiting: SQL Server gives the wait up itself,
+	// a little before the limit.
+	drop := fmt.Sprintf("SET LOCK_TIMEOUT %d; %s", (limit - 500*time.Millisecond).Milliseconds(), definition.DropTable(load))
+	if _, err := r.Environment.Exec(ctx, drop); err != nil {
 		r.warn("the load table %s could not be dropped; the next run of the pipeline drops it: %v", load, err)
 	}
 	r.Environment.InvalidateCache(ctx)

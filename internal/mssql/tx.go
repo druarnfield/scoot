@@ -28,10 +28,25 @@ type Tx struct {
 	abortOn bool
 	done    bool
 	stop    chan struct{}
+	// abandoned is set when the caller of a statement was cancelled and
+	// went on without it: it is closed when the statement ends. Until then
+	// the connection is busy, and the transaction is dead.
+	abandoned <-chan struct{}
+}
+
+// ran notes how a statement ended: any error kills the transaction.
+func (tx *Tx) ran(err error, left <-chan struct{}) error {
+	if err != nil && tx.failed == nil {
+		tx.failed = err
+	}
+	if left != nil {
+		tx.abandoned = left
+	}
+	return err
 }
 
 // keepAliveEvery is how often an idle transaction sends a trivial statement.
-var keepAliveEvery = time.Minute
+const keepAliveEvery = time.Minute
 
 // ErrFinished is returned by a statement on a transaction that was already
 // committed or rolled back.
@@ -54,7 +69,8 @@ func (s *Server) Begin(ctx context.Context) (*Tx, error) {
 }
 
 func (tx *Tx) keepAlive() {
-	tick := time.NewTicker(keepAliveEvery)
+	every := tx.s.keepAliveEvery
+	tick := time.NewTicker(every)
 	defer tick.Stop()
 	for {
 		select {
@@ -67,9 +83,8 @@ func (tx *Tx) keepAlive() {
 			}
 			if !tx.done && tx.failed == nil {
 				ctx, cancel := context.WithTimeout(context.Background(), keepAliveEvery)
-				if _, err := queryOn(ctx, tx.conn, tx.s.name, "SELECT 1 AS alive"); err != nil {
-					tx.failed = err
-				}
+				_, err, left := queryOn(ctx, tx.s.db, tx.conn, tx.s.name, "SELECT 1 AS alive")
+				tx.ran(err, left)
 				cancel()
 			}
 			tx.mu.Unlock()
@@ -99,11 +114,10 @@ func (tx *Tx) Lock(ctx context.Context, resource string, wait time.Duration) (bo
 	}
 	// The result is read as a row: a plain EXEC reports success whether the
 	// lock was granted or not.
-	rows, err := queryOn(ctx, tx.conn, tx.s.name, fmt.Sprintf(
+	rows, err, left := queryOn(ctx, tx.s.db, tx.conn, tx.s.name, fmt.Sprintf(
 		"DECLARE @r int; EXEC @r = sp_getapplock @Resource = %s, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = %d; SELECT @r AS rc",
 		Literal(resource), wait.Milliseconds()))
-	if err != nil {
-		tx.failed = err
+	if tx.ran(err, left) != nil {
 		return false, err
 	}
 	if len(rows) != 1 {
@@ -131,7 +145,7 @@ func (tx *Tx) abort(ctx context.Context) error {
 	if tx.abortOn {
 		return nil
 	}
-	if _, err := execOn(ctx, tx.conn, tx.s.name, "SET XACT_ABORT ON"); err != nil {
+	if _, err, left := execOn(ctx, tx.s.db, tx.conn, tx.s.name, "SET XACT_ABORT ON"); tx.ran(err, left) != nil {
 		return err
 	}
 	tx.abortOn = true
@@ -149,11 +163,8 @@ func (tx *Tx) Exec(ctx context.Context, tsql string) (int64, error) {
 		tx.failed = err
 		return 0, err
 	}
-	n, err := execOn(ctx, tx.conn, tx.s.name, tsql)
-	if err != nil {
-		tx.failed = err
-	}
-	return n, err
+	n, err, left := execOn(ctx, tx.s.db, tx.conn, tx.s.name, tsql)
+	return n, tx.ran(err, left)
 }
 
 // Query runs a statement and returns all its rows, in the transaction.
@@ -167,11 +178,8 @@ func (tx *Tx) Query(ctx context.Context, tsql string) ([][]any, error) {
 		tx.failed = err
 		return nil, err
 	}
-	rows, err := queryOn(ctx, tx.conn, tx.s.name, tsql)
-	if err != nil {
-		tx.failed = err
-	}
-	return rows, err
+	rows, err, left := queryOn(ctx, tx.s.db, tx.conn, tx.s.name, tsql)
+	return rows, tx.ran(err, left)
 }
 
 // Alive runs a trivial statement and reports whether the transaction, and so
@@ -182,11 +190,8 @@ func (tx *Tx) Alive(ctx context.Context) error {
 	if err := tx.ready(); err != nil {
 		return err
 	}
-	if _, err := queryOn(ctx, tx.conn, tx.s.name, "SELECT 1 AS alive"); err != nil {
-		tx.failed = err
-		return err
-	}
-	return nil
+	_, err, left := queryOn(ctx, tx.s.db, tx.conn, tx.s.name, "SELECT 1 AS alive")
+	return tx.ran(err, left)
 }
 
 // Commit commits. After a statement error it rolls back and returns that
@@ -218,9 +223,27 @@ func (tx *Tx) Rollback() {
 
 // finish rolls back whatever is open and releases the connection. After a
 // commit the rollback finds nothing to do.
+//
+// A connection still busy with an abandoned statement cannot be rolled back
+// yet: that is done when the statement ends, and finish does not wait for
+// it. Until then SQL Server keeps the transaction and its locks, unless the
+// process ends first, which rolls it back too.
 func (tx *Tx) finish() {
 	tx.done = true
 	close(tx.stop)
-	rollback(tx.conn)
-	tx.conn.Close()
+	if tx.abandoned == nil {
+		rollback(tx.conn)
+		tx.conn.Close()
+		return
+	}
+	release := tx.s.db.Hold()
+	gone := make(chan struct{})
+	tx.s.left(nil, gone)
+	go func() {
+		defer release()
+		defer close(gone)
+		<-tx.abandoned
+		rollback(tx.conn)
+		tx.conn.Close()
+	}()
 }
