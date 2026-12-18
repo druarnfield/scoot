@@ -30,6 +30,7 @@ func (e *Engine) Doctor(ctx context.Context, req engine.DoctorRequest) (result e
 		r := c.redactor()
 		result, err = engine.Redact(r, result), r.Error(err)
 	}()
+	defer cancelled(ctx, &result, &err)
 	defer c.recovered(&err)
 	if err := ctx.Err(); err != nil {
 		return engine.DoctorResult{}, err

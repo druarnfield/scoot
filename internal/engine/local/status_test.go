@@ -2,10 +2,13 @@ package local_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -348,4 +351,60 @@ func TestStatusNeedsNoSourceVariablesAndLoadsNoSourceExtension(t *testing.T) {
 	// Plan reads the sources, so it does need what status does not.
 	_, err = eng.Plan(context.Background(), engine.PlanRequest{ProjectDir: dir})
 	engineError(t, err, engine.CodeMissingEnvVar)
+}
+
+// Cancelling plan, status or doctor returns the context's error, whatever
+// the cancelled connection said: here the environment's host accepts the
+// connection and never answers, and the operation is cancelled as it does.
+func TestACancelledPlanStatusOrDoctorReturnsTheContextsError(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	dir := writeProject(t, map[string]string{
+		"scoot_project.yaml": f.ProjectFile(),
+		"sources/erp.yaml":   f.SourceFile(),
+		"pipelines/a.yaml":   "source: erp\ntable: dbo.a\ntarget: " + f.Table("a") + "\nstrategy: full\n",
+	})
+	operations := map[string]func(context.Context, engine.Engine) error{
+		"plan": func(ctx context.Context, eng engine.Engine) error {
+			_, err := eng.Plan(ctx, engine.PlanRequest{ProjectDir: dir})
+			return err
+		},
+		"status": func(ctx context.Context, eng engine.Engine) error {
+			_, err := eng.Status(ctx, engine.StatusRequest{ProjectDir: dir})
+			return err
+		},
+		"doctor": func(ctx context.Context, eng engine.Engine) error {
+			_, err := eng.Doctor(ctx, engine.DoctorRequest{ProjectDir: dir})
+			return err
+		},
+	}
+	for name, operation := range operations {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			silent, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer silent.Close()
+			go func() {
+				for {
+					conn, err := silent.Accept()
+					if err != nil {
+						return
+					}
+					defer conn.Close()
+					cancel()
+				}
+			}()
+			vars := f.Env()
+			vars[testdb.EnvMSSQLHost] = "127.0.0.1"
+			vars[testdb.EnvMSSQLPort] = strconv.Itoa(silent.Addr().(*net.TCPAddr).Port)
+			var eng engine.Engine = local.New(engine.Options{LookupEnv: env(vars)})
+			if err := operation(ctx, eng); !errors.Is(err, context.Canceled) {
+				t.Errorf("%s returned %v, want the context's error", name, err)
+			}
+		})
+	}
 }

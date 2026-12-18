@@ -104,3 +104,13 @@ func extensionDir(opts engine.Options) string {
 	}
 	return engine.DefaultExtensionDir
 }
+
+// cancelled makes a cancelled operation return the context's error and no
+// result, whatever the statement or connection it was cancelled in said.
+// Run does not use it: a cancelled run has pipeline runs to report.
+func cancelled[R any](ctx context.Context, result *R, err *error) {
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		var none R
+		*result, *err = none, ctxErr
+	}
+}

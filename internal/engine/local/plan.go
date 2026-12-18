@@ -21,6 +21,7 @@ func (e *Engine) Plan(ctx context.Context, req engine.PlanRequest) (result engin
 		r := c.redactor()
 		result, err = engine.Redact(r, result), r.Error(err)
 	}()
+	defer cancelled(ctx, &result, &err)
 	defer c.recovered(&err)
 	if err := ctx.Err(); err != nil {
 		return engine.PlanResult{}, err

@@ -23,6 +23,7 @@ func (e *Engine) Status(ctx context.Context, req engine.StatusRequest) (result e
 		r := c.redactor()
 		result, err = engine.Redact(r, result), r.Error(err)
 	}()
+	defer cancelled(ctx, &result, &err)
 	defer c.recovered(&err)
 	if err := ctx.Err(); err != nil {
 		return engine.StatusResult{}, err
