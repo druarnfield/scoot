@@ -120,3 +120,24 @@ func TestATableIsWrittenAsOneThreePartName(t *testing.T) {
 		t.Errorf("RenameTable = %s", got)
 	}
 }
+
+// The statements of an append: a column added at the end as nullable, and
+// the insert from the load table under a table lock, columns by name.
+func TestTheStatementsThatChangeATargetInPlace(t *testing.T) {
+	target := definition.Table{Database: "dw", Schema: "log", Name: "events"}
+	load := definition.LoadTable(target)
+	def := definition.Definition{Columns: []definition.Column{
+		{Name: "id", Type: "bigint", Nullable: true},
+		{Name: "odd ] name", Type: "nvarchar(20)", Nullable: true},
+	}}
+	if got, want := definition.InsertFrom(target, load, def),
+		"INSERT INTO [dw].[log].[events] WITH (TABLOCK) ([id], [odd ]] name]) SELECT [id], [odd ]] name] FROM [dw].[log].[scoot_load_events]"; got != want {
+		t.Errorf("InsertFrom:\n got %s\nwant %s", got, want)
+	}
+	// Nullable whatever the column says: the rows the table holds have no
+	// value for it.
+	if got, want := definition.AddColumn(target, definition.Column{Name: "odd ] name", Type: "nvarchar(20)"}),
+		"ALTER TABLE [dw].[log].[events] ADD [odd ]] name] nvarchar(20) NULL"; got != want {
+		t.Errorf("AddColumn:\n got %s\nwant %s", got, want)
+	}
+}

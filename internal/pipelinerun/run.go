@@ -59,10 +59,25 @@ type Request struct {
 // a stage shorter than this reports none.
 const DefaultProgressEvery = 60 * time.Second
 
+// Applied is what a pipeline run that succeeded did to its target, beyond
+// the change summary of its result: what its closing log line is worded
+// from.
+type Applied struct {
+	// Action is the action taken; empty when the pipeline run failed.
+	Action engine.Action
+	// Unchanged says the extract was empty and the target, a managed target
+	// already, was left exactly as it was.
+	Unchanged bool
+	// DefinitionChange is a short text of the definition change applied;
+	// empty when there was none.
+	DefinitionChange string
+}
+
 // run is one pipeline run in flight.
 type run struct {
 	Request
-	result engine.PipelineResult
+	result  engine.PipelineResult
+	applied Applied
 }
 
 // failure is why a pipeline run failed.
@@ -92,7 +107,7 @@ func failWith(code engine.PipelineErrorCode, err error, format string, args ...a
 // Only apply touches the target, in one transaction with the pipeline run's
 // final update and the target's row. On failure the target is untouched and
 // the result carries the error; the caller marks the row failed.
-func Run(ctx context.Context, req Request) engine.PipelineResult {
+func Run(ctx context.Context, req Request) (engine.PipelineResult, Applied) {
 	r := &run{Request: req, result: engine.PipelineResult{
 		Pipeline: req.Pipeline.Name,
 		Target:   req.Target.String(),
@@ -109,13 +124,14 @@ func Run(ctx context.Context, req Request) engine.PipelineResult {
 	outcome := engine.OutcomeSucceeded
 	if f := r.stages(ctx); f != nil {
 		outcome = engine.OutcomeFailed
+		r.applied = Applied{}
 		r.result.Error = &engine.PipelineError{Code: f.code, Message: f.msg}
 		if f.number != 0 {
 			r.result.Error.SQLErrorNumber = &f.number
 		}
 	}
 	r.result.Outcome = &outcome
-	return r.result
+	return r.result, r.applied
 }
 
 func (r *run) stages(ctx context.Context) *failure {
@@ -162,8 +178,10 @@ func (r *run) stages(ctx context.Context) *failure {
 		return fail(decision.Block.Code, "%s", decision.Block.Message)
 	}
 	src, object, columns, def := conn.Server, facts.Object, facts.Columns, *decision.Definition
-	if decision.Action != engine.ActionCreateTable {
-		return fail(engine.FailApplyFailed, "%s already exists as a managed target, and this engine runs only a first run: a later run is not built yet", target)
+	switch decision.Action {
+	case engine.ActionCreateTable, engine.ActionInsert:
+	default:
+		return fail(engine.FailApplyFailed, "%s is a managed target, and this engine does not yet run a later run of a %s pipeline", target, r.Pipeline.File.Strategy)
 	}
 
 	// Whatever holds the load table's name is a leftover: the lock covers
@@ -198,34 +216,46 @@ func (r *run) stages(ctx context.Context) *failure {
 	started = time.Now()
 	r.result.CheckMS = r.finished(engine.StageCheck, started, rows)
 
+	// An empty extract under append leaves a managed target exactly as it
+	// is: there is no load table and nothing to move. A first run always
+	// makes the load table, which becomes the empty target.
+	moves := rows > 0 || decision.Action == engine.ActionCreateTable
+
 	// Load: fill the load table, a bare heap, over several connections.
 	started = time.Now()
-	var loaded atomic.Int64
-	stop = r.progress(engine.StageLoad, started, &loaded)
-	f := r.load(duck.CountRows(ctx, &loaded), load, def, stage, rows, decision.CreatesSchema)
-	stop()
-	if f != nil {
-		return f
+	if moves {
+		var loaded atomic.Int64
+		stop = r.progress(engine.StageLoad, started, &loaded)
+		f := r.load(duck.CountRows(ctx, &loaded), load, def, stage, rows, decision.CreatesSchema)
+		stop()
+		if f != nil {
+			return f
+		}
 	}
 	r.result.LoadMS = r.finished(engine.StageLoad, started, rows)
 
-	// Apply: the load table becomes the target, and the pipeline run's
-	// final update and the target's row are written, in one commit.
+	// Apply: the target is changed, and the pipeline run's final update and
+	// the target's row are written, in one commit.
 	started = time.Now()
+	r.applied = Applied{Action: decision.Action, Unchanged: !moves}
 	stop = r.progress(engine.StageApply, started, nil)
 	defer stop()
-	if _, err := control.Exec(ctx, definition.RenameTable(load, target.Name)); err != nil {
-		r.dropLoadTable(ctx, load)
-		return r.applyFailure(err, "could not rename the load table to %s", target)
+	if moves {
+		if err := r.apply(ctx, control, decision, load, def); err != nil {
+			control.Rollback()
+			r.dropLoadTable(ctx, load)
+			return r.applyFailure(err, "could not change %s", target)
+		}
 	}
 	applyMS := time.Since(started).Milliseconds()
 	var zero int64
 	r.result.RowsInserted, r.result.RowsDeleted = &rows, &zero
 	err = state.Succeed(ctx, control, r.RunID, r.Pipeline.Name, state.Success{
-		// A first run has nothing to discard.
+		// Neither a first run nor an append discards anything.
 		Discarded:     false,
 		Stages:        state.Stages{ExtractMS: r.result.ExtractMS, CheckMS: r.result.CheckMS, LoadMS: r.result.LoadMS, ApplyMS: &applyMS},
 		RowsExtracted: rows, RowsInserted: rows, RowsDeleted: 0,
+		DefinitionChange: r.applied.DefinitionChange,
 	})
 	if err == nil {
 		err = state.RecordTarget(ctx, control, state.Target{
@@ -238,13 +268,16 @@ func (r *run) stages(ctx context.Context) *failure {
 	}
 	if err != nil {
 		control.Rollback()
-		r.dropLoadTable(ctx, load)
+		if moves {
+			r.dropLoadTable(ctx, load)
+		}
 		return r.applyFailure(err, "could not record the pipeline run with the change to %s", target)
 	}
 	stop()
 	r.result.ApplyMS = &applyMS
 	r.emit(engine.StageApply, applyMS, rows)
-	// The catalog must forget the table it knew under the load table's name.
+	// The catalog must forget the load table, and the table it knew under
+	// the load table's name.
 	if err := r.Environment.InvalidateCache(ctx); err != nil {
 		r.warn("the catalog cache could not be invalidated after the commit: %v", err)
 	}
@@ -270,6 +303,37 @@ func seconds(d time.Duration) string {
 		return "1 second"
 	}
 	return fmt.Sprintf("%d seconds", int64(d/time.Second))
+}
+
+// apply changes the target inside the control transaction, as the decision
+// says. Any error leaves the transaction dead: nothing of it commits.
+func (r *run) apply(ctx context.Context, control *mssql.Tx, decision plan.Decision, load definition.Table, def definition.Definition) error {
+	target := r.Target
+	if decision.Action == engine.ActionCreateTable {
+		// A first run: the load table becomes the target.
+		_, err := control.Exec(ctx, definition.RenameTable(load, target.Name))
+		return err
+	}
+	// A column the extract gained is added to the table first, at the end:
+	// the rows it holds are given NULL.
+	var added []string
+	for _, c := range decision.Changes {
+		if c.Change != engine.ChangeColumnAdded {
+			continue
+		}
+		if _, err := control.Exec(ctx, definition.AddColumn(target, *c.To)); err != nil {
+			return err
+		}
+		added = append(added, fmt.Sprintf("added column %s %s", c.Column, c.To.Type))
+	}
+	r.applied.DefinitionChange = strings.Join(added, "; ")
+	// Append: every row of the load table is added to the target, which
+	// sorts them into its own index. The load table goes in the same commit.
+	if _, err := control.Exec(ctx, definition.InsertFrom(target, load, def)); err != nil {
+		return err
+	}
+	_, err := control.Exec(ctx, definition.DropTable(load))
+	return err
 }
 
 // load creates the load table and fills it: the staged extract is cut into
