@@ -1,0 +1,196 @@
+// Package internal_test holds the one test that enforces the import rules of
+// the step 1 spec, section 17 ("Modules").
+package internal_test
+
+import (
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+const (
+	modulePath = "github.com/druarnfield/scoot"
+	driverPath = "github.com/duckdb/"
+)
+
+// The modules of section 17, by their path under internal/.
+var (
+	pure   = []string{"project", "source", "definition", "plan"}
+	access = []string{"duck", "mssql", "oracle"}
+)
+
+// allowed lists, for every package in the module, which of scoot's own
+// packages it may import. A package missing from this table fails the test:
+// adding a package means deciding where it sits.
+//
+// Any package but engine may import engine, the contract.
+var allowed = map[string][]string{
+	// The command's main is the only package outside internal/.
+	"cmd/scoot": {"internal/cli"},
+
+	// "cli imports engine and engine/local and nothing else of scoot's."
+	"internal/cli": {"internal/engine", "internal/engine/local"},
+
+	// "engine imports the standard library only."
+	"internal/engine": {},
+
+	// "Only pipelinerun and engine/local import across the access, state and
+	// pure modules."
+	"internal/engine/local": in("engine", pure, access, "state", "pipelinerun"),
+	"internal/pipelinerun":  in("engine", pure, access, "state"),
+
+	// The pure modules import each other and the contract, never an access
+	// module.
+	"internal/project":    in("engine", pure),
+	"internal/source":     in("engine", pure),
+	"internal/definition": in("engine", pure),
+	"internal/plan":       in("engine", pure),
+
+	// "mssql and oracle import duck. The access modules import the pure
+	// ones, never the reverse."
+	"internal/duck":   in("engine", pure),
+	"internal/mssql":  in("engine", pure, "duck"),
+	"internal/oracle": in("engine", pure, "duck"),
+
+	// "state imports mssql", is handed a control transaction and never
+	// opens a connection, so it does not import duck.
+	"internal/state": in("engine", pure, "mssql"),
+
+	// The build-time program that installs the extensions (section 16).
+	"internal/tools/extensions": in("engine", "duck"),
+}
+
+// usesDuckDB lists the packages that may import the DuckDB driver: the "Uses
+// DuckDB: Yes" rows of section 17, and the build-time installer through duck.
+var usesDuckDB = []string{
+	"internal/engine/local", "internal/duck", "internal/mssql", "internal/oracle",
+	"internal/state", "internal/pipelinerun",
+}
+
+func in(parts ...any) []string {
+	var out []string
+	for _, p := range parts {
+		switch p := p.(type) {
+		case string:
+			out = append(out, "internal/"+p)
+		case []string:
+			for _, s := range p {
+				out = append(out, "internal/"+s)
+			}
+		}
+	}
+	return out
+}
+
+func TestImportRules(t *testing.T) {
+	root, err := filepath.Abs("..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	imports := packageImports(t, root)
+
+	for pkg := range allowed {
+		if _, ok := imports[pkg]; !ok {
+			t.Errorf("%s: section 17 names this package but it does not exist", pkg)
+		}
+	}
+
+	pkgs := make([]string, 0, len(imports))
+	for pkg := range imports {
+		pkgs = append(pkgs, pkg)
+	}
+	sort.Strings(pkgs)
+
+	for _, pkg := range pkgs {
+		may, known := allowed[pkg]
+		if !known {
+			t.Errorf("%s: not in the import rules; add it to the table in this test", pkg)
+			continue
+		}
+		if pkg != "cmd/scoot" && !strings.HasPrefix(pkg, "internal/") {
+			t.Errorf("%s: everything but the command's main is internal", pkg)
+		}
+		for _, imp := range imports[pkg] {
+			switch {
+			case strings.HasPrefix(imp, modulePath+"/"):
+				dep := strings.TrimPrefix(imp, modulePath+"/")
+				if !slices.Contains(may, dep) {
+					t.Errorf("%s imports %s; it may import only %v", pkg, dep, may)
+				}
+			case pkg == "internal/engine" && !standardLibrary(imp):
+				t.Errorf("internal/engine imports %s; it imports the standard library only", imp)
+			case strings.HasPrefix(imp, driverPath) && !slices.Contains(usesDuckDB, pkg):
+				t.Errorf("%s imports %s; it does not use DuckDB", pkg, imp)
+			}
+		}
+	}
+}
+
+// packageImports maps each package directory under root (slash-separated,
+// relative) to what its non-test files import. Tests may import anything.
+func packageImports(t *testing.T, root string) map[string][]string {
+	t.Helper()
+	imports := map[string][]string{}
+	fset := token.NewFileSet()
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			name := d.Name()
+			if path != root && (strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || name == "testdata" || name == "spikes") {
+				return filepath.SkipDir
+			}
+			// A nested module (a spike) is not part of this one.
+			if path != root {
+				if _, err := os.Stat(filepath.Join(path, "go.mod")); err == nil {
+					return filepath.SkipDir
+				}
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		f, err := parser.ParseFile(fset, path, nil, parser.ImportsOnly)
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(root, filepath.Dir(path))
+		if err != nil {
+			return err
+		}
+		pkg := filepath.ToSlash(rel)
+		if _, ok := imports[pkg]; !ok {
+			imports[pkg] = nil
+		}
+		for _, spec := range f.Imports {
+			imp, err := strconv.Unquote(spec.Path.Value)
+			if err != nil {
+				return err
+			}
+			if !slices.Contains(imports[pkg], imp) {
+				imports[pkg] = append(imports[pkg], imp)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return imports
+}
+
+// standardLibrary reports whether an import path is in the standard library:
+// its first element has no dot.
+func standardLibrary(imp string) bool {
+	first, _, _ := strings.Cut(imp, "/")
+	return !strings.Contains(first, ".")
+}
