@@ -54,6 +54,10 @@ _Avoid_: Partition overwrite, delete-insert, replace-every-group as a descriptio
 The columns of a target, each with its name, type and nullability, together with the target's clustered index if it has one.
 _Avoid_: Schema (a schema is the SQL Server namespace a target sits in), DDL, table shape
 
+**Load table**:
+The table a pipeline run fills on the SQL Server instance before it changes its target. It exists only for the length of that pipeline run.
+_Avoid_: Staging table (the extract is also staged before it is sent), temp table, shadow table
+
 **Column override**:
 A pipeline's declaration of the type or nullability of one target column, replacing what scoot would derive from the source.
 _Avoid_: Column mapping, cast, column config
