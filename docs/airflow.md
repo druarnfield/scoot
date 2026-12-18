@@ -1,6 +1,6 @@
 # Calling scoot from Airflow
 
-Airflow schedules; scoot loads. One thin DAG per project is enough. These notes were written for Airflow 3.1 with `apache-airflow-providers-docker` 4.5. They are guidance, and nothing here is enforced.
+Airflow schedules; scoot loads. One thin DAG per project is enough. These notes were written for Airflow 3.1 with `apache-airflow-providers-docker` 4.5. They are guidance, and nothing here is enforced. **Not verified:** the DAG below has not been run under a real scheduler and supervisor, and how the Airflow UI renders a container line that is itself JSON has not been checked. Try it in your own Airflow before relying on it.
 
 ## The example DAG
 

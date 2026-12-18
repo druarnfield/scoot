@@ -72,14 +72,14 @@ A run holds one connection (its run lock) for its whole length, and each pipelin
 
 Scoot retries nothing itself. After a failed or interrupted run, find out what happened and run it again.
 
-- **`scoot status`** shows each pipeline's last outcome and, for a failed or interrupted one, its error. `--run <id>` shows that run's pipelines under a header with its outcome. It takes `--select` and `--exclude` to filter, never writes, and shows a run whose process died as interrupted. It exits 0 whatever outcomes it shows, and 2 (with nothing on stdout) when it cannot read them. Before any run in an environment it says the `_scoot` state schema does not exist yet.
+- **`scoot status`** shows each pipeline's last outcome and, for a failed or interrupted one, its error. Beside the four outcomes a run records (`succeeded`, `failed`, `skipped`, `interrupted`) it shows `running` for a run, or a pipeline run, that has started and not finished while its process is still alive; only `status` shows it. It needs the environment's variables and the `mssql` extension, and neither a source's variables nor a connection to one. `--run <id>` shows that run's pipelines under a header with its outcome. It takes `--select` and `--exclude` to filter, never writes, and shows a run whose process died as interrupted. It exits 0 whatever outcomes it shows, and 2 (with nothing on stdout) when it cannot read them. Before any run in an environment it says the `_scoot` state schema does not exist yet.
 - A dead run leaves the target as it was, because the target changes only in one transaction that SQL Server rolls back: an interrupted pipeline run left its target untouched. The one exception is a run that died after the commit: that pipeline run is `succeeded` and only the run itself is `running`.
 - There are no stale locks: SQL Server frees them when the connection goes. At the start of every `scoot run`, scoot marks as `interrupted` every run of the same project and environment that is still `running` with its lock free. Nothing is judged by elapsed time, and you never clear anything by hand.
 - A pipeline run that finds its target's lock held fails at once (`target_lock_held`) and the run carries on. Run it again when the other run is done.
 - **`--run-key <string>`** makes a retry redo only what did not succeed: a pipeline that already succeeded under the same project, environment and run key is skipped, and failed, interrupted and never-started pipelines run. Use one key per piece of work, the same across its attempts and different between schedules. A constant key skips every pipeline after its first success. Without a run key every selected pipeline runs every time.
 - When a commit's outcome cannot be read back, the pipeline run fails as `outcome_unknown`: check `status` before running it again.
 - A `full` or `--full-refresh` run that fails leaves the old rows in place for readers. A leftover `scoot_load_<table>` table is dropped by the next pipeline run of its target; `doctor` lists those that no pipeline owns, with the `DROP TABLE` statement, and never drops one.
-- SIGTERM and SIGINT stop scoot within about 5 seconds: it rolls back, records `interrupted`, starts nothing else, and exits 143 or 130.
+- SIGTERM and SIGINT stop scoot within about 5 seconds: it rolls back, records `interrupted`, starts nothing else, and exits 143 or 130. If it has not stopped 15 seconds after the signal it logs a warning and exits with the signal's code anyway; a second signal ends it at once. A run ended that way may be left `running` in the state schema, and the next run records it as `interrupted`.
 
 ## What you may rely on
 
@@ -87,7 +87,7 @@ Scoot retries nothing itself. After a failed or interrupted run, find out what h
 
 - the **exit codes**: 0 did its job and found nothing bad (a `run` where every pipeline is skipped included); 1 did its job and reports a problem (a failed pipeline run, a blocked plan, a validation problem, a failed check); 2 could not do its job (a usage error or any engine error); 130 and 143 for SIGINT and SIGTERM. The highest applies;
 - the **`--format json`** documents of `plan`, `status`, `doctor` and `validate`;
-- the **JSON log lines** (`--log-format json` or `SCOOT_LOG_FORMAT=json`): the field names `time`, `level`, `msg`, `run_id`, `event`, and where they apply `pipeline`, `stage`, `rows`, `duration_ms`, `outcome`, `error`, and every `event` value;
+- the **JSON log lines** (`--log-format json` or `SCOOT_LOG_FORMAT=json`): the field names `time`, `level`, `msg`, `run_id`, `event`, and where they apply `pipeline`, `stage`, `rows`, `duration_ms`, `outcome`, `counts` (on the line that ends a run: `succeeded`, `failed`, `skipped`, `interrupted`, `not_started`), `error`, and every `event` value;
 - every **code set**: block, skip, warning, action, error and check codes.
 
 **Not stable: every text form** (the `plan` table, `status` rows, `doctor` and `validate` lines, text log lines). **Do not parse them.** Read `--format json`, the JSON log or the exit code.
