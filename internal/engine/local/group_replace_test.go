@@ -450,3 +450,38 @@ func TestAFailureInsideTheControlTransactionLeavesAGroupReplaceTargetAsItWas(t *
 		t.Error("the load table was left behind")
 	}
 }
+
+// A float or real grouping column is allowed and matched exactly as stored.
+func TestAFloatOrRealGroupingColumnIsAllowed(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	f.Exec("CREATE TABLE " + f.Table("src") + " (rate float NULL, weight real NULL, amount int NOT NULL)")
+	f.Exec("INSERT INTO " + f.Table("src") + " VALUES (0.1, 1.5, 10), (0.1, 1.5, 11), (0.30000000000000004, 2.5, 20), (NULL, 2.5, 30)")
+	dir := projectOf(t, f, map[string]string{"dst": groupReplacePipeline(f, "src", "dst", "rate", "weight")})
+	planResult, err := planIn(t, f, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := planned(t, planResult, "dst"); p.Block != nil || p.Action == nil || *p.Action != engine.ActionCreateTable {
+		t.Fatalf("the plan: %+v (block %+v)", p, p.Block)
+	}
+	first, _, err := runIn(t, f, dir)
+	if got := summary(succeeded(t, first, err)); got != "4 4 0 3" {
+		t.Errorf("the first run's change summary = %s, want 4 4 0 3", got)
+	}
+	// 0.3 is not the 0.30000000000000004 the target holds: that group stays.
+	f.Exec("DELETE FROM " + f.Table("src") + " WHERE amount IN (11, 20)")
+	f.Exec("INSERT INTO " + f.Table("src") + " VALUES (0.3, 2.5, 21)")
+	second, _, err := runIn(t, f, dir)
+	if got := summary(succeeded(t, second, err)); got != "3 3 3 3" {
+		t.Errorf("the second run's change summary = %s, want 3 3 3 3", got)
+	}
+	rows := f.Query("SELECT amount FROM " + f.Table("dst") + " ORDER BY amount")
+	var got []int64
+	for _, r := range rows {
+		got = append(got, mssql.Int(r[0]))
+	}
+	if want := []int64{10, 20, 21, 30}; !reflect.DeepEqual(got, want) {
+		t.Errorf("the target holds amounts %v, want %v", got, want)
+	}
+}

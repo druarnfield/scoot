@@ -41,7 +41,9 @@ func Compare(live, derived Definition) []Change {
 		matched[at] = true
 		from := live.Columns[at]
 		switch {
-		case from.Type != to.Type:
+		// A char or varchar column's collation is part of its type string,
+		// and SQL Server compares type and collation names ignoring case.
+		case !strings.EqualFold(from.Type, to.Type):
 			changes = append(changes, Change{Change: engine.ChangeTypeChanged, Column: to.Name, From: &from, To: &to})
 		case from.Nullable != to.Nullable:
 			changes = append(changes, Change{Change: engine.ChangeNullabilityChanged, Column: to.Name, From: &from, To: &to})
@@ -75,15 +77,19 @@ func AddColumn(table Table, c Column) string {
 }
 
 // OfLiveTable is the definition a live table has, from its columns as SQL
-// Server's metadata gives them: each type written as a derived definition
-// writes it, and its own nullability. A type scoot never writes is given by
-// name, so it differs from every type scoot would write.
+// Server's metadata gives them: each type as T-SQL writes it, and its own
+// nullability. A char or varchar column's type includes its effective
+// collation, because the collation fixes which characters the column can
+// hold. An nchar or nvarchar column's does not: scoot never writes a
+// collation on one, and its collation is never compared. A type scoot never
+// writes is given by name, so it differs from every type scoot would write.
 func OfLiveTable(columns []source.Column) Definition {
 	var def Definition
 	for _, c := range columns {
-		typ, ok := sqlServerType(c)
-		if !ok {
-			typ = strings.ToLower(c.Type)
+		typ := sqlServerTypeText(c)
+		switch strings.ToLower(c.Type) {
+		case "char", "varchar":
+			typ = collated(typ, c.Collation)
 		}
 		def.Columns = append(def.Columns, Column{Name: c.Name, Type: typ, Nullable: c.Nullable})
 	}
