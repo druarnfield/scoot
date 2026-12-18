@@ -250,7 +250,7 @@ func TestTheFirstRunOfAFullPipelineCreatesAndLoadsItsTarget(t *testing.T) {
 
 		rows = f.Query(`SELECT project, target, strategy, group_by, discarded, started_at, finished_at, outcome, skip_reason,
 				extract_ms, check_ms, load_ms, apply_ms, rows_extracted, rows_inserted, rows_deleted, groups_replaced,
-				definition_change, error_number, error_message
+				definition_change, error_code, error_number, error_message
 			FROM _scoot.pipeline_runs WHERE run_id = N'` + result.RunID + `' AND pipeline = N'orders'`)
 		if len(rows) != 1 {
 			t.Fatalf("%d pipeline_runs rows", len(rows))
@@ -269,7 +269,7 @@ func TestTheFirstRunOfAFullPipelineCreatesAndLoadsItsTarget(t *testing.T) {
 		if mssql.Int(p[13]) != 3 || mssql.Int(p[14]) != 3 || mssql.Null(p[15]) || mssql.Int(p[15]) != 0 || !mssql.Null(p[16]) {
 			t.Errorf("change summary: %v", p[13:17])
 		}
-		if !mssql.Null(p[17]) || !mssql.Null(p[18]) || !mssql.Null(p[19]) {
+		if !mssql.Null(p[17]) || !mssql.Null(p[18]) || !mssql.Null(p[19]) || !mssql.Null(p[20]) {
 			t.Errorf("definition_change and error: %v", p[17:])
 		}
 
@@ -352,24 +352,22 @@ func failedPipeline(t *testing.T, result engine.RunResult, err error, code engin
 }
 
 // recorded is the pipeline run's row: its outcome, error number and error
-// message. The message is recorded after the error's code ("load_failed:
-// …"); recorded checks there is one and returns the message without it.
+// message, which is the error's text and nothing else. A failed row's
+// error_code must be the code of the result's error; recorded checks a
+// failed row has one.
 func recorded(t *testing.T, f *testdb.Fixture, runID, pipeline string) (string, any, string) {
 	t.Helper()
-	rows := f.Query("SELECT outcome, error_number, error_message, finished_at FROM _scoot.pipeline_runs WHERE run_id = N'" + runID + "' AND pipeline = N'" + pipeline + "'")
+	rows := f.Query("SELECT outcome, error_number, error_message, finished_at, error_code FROM _scoot.pipeline_runs WHERE run_id = N'" + runID + "' AND pipeline = N'" + pipeline + "'")
 	if len(rows) != 1 {
 		t.Fatalf("%d pipeline_runs rows for %s", len(rows), pipeline)
 	}
 	if mssql.Null(rows[0][3]) {
 		t.Errorf("the failed pipeline run has no finished_at")
 	}
-	message := mssql.String(rows[0][2])
-	if code := regexp.MustCompile(`^[a-z][a-z_]*: `).FindString(message); code != "" {
-		message = message[len(code):]
-	} else if !mssql.Null(rows[0][2]) {
-		t.Errorf("error_message %q does not start with the error's code", message)
+	if failed := mssql.String(rows[0][0]) == "failed"; failed == mssql.Null(rows[0][4]) {
+		t.Errorf("error_code is %v on a row whose outcome is %s", rows[0][4], mssql.String(rows[0][0]))
 	}
-	return mssql.String(rows[0][0]), rows[0][1], message
+	return mssql.String(rows[0][0]), rows[0][1], mssql.String(rows[0][2])
 }
 
 func TestAFailedSliceFailsThePipelineRunAndLeavesNothingBehind(t *testing.T) {
@@ -406,6 +404,10 @@ func TestAFailedSliceFailsThePipelineRunAndLeavesNothingBehind(t *testing.T) {
 	outcome, number, message := recorded(t, f, result.RunID, "dst")
 	if outcome != "failed" || number != nil || message != p.Error.Message {
 		t.Errorf("pipeline_runs: outcome %s, error_number %v, error_message %q", outcome, number, message)
+	}
+	// The code has a column of its own; the message is the error's text.
+	if code := mssql.String(one(t, f, "SELECT error_code FROM _scoot.pipeline_runs WHERE run_id = N'"+result.RunID+"'")); code != "load_failed" {
+		t.Errorf("pipeline_runs.error_code = %q, want load_failed", code)
 	}
 	if n := mssql.Int(one(t, f, "SELECT COUNT(*) FROM _scoot.targets WHERE project = N'"+f.Project+"'")); n != 0 {
 		t.Errorf("%d targets rows after a failed first run", n)

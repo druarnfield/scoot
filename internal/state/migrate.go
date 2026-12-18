@@ -54,6 +54,7 @@ var migrations = [][]string{
 	rows_deleted bigint NULL,
 	groups_replaced bigint NULL,
 	definition_change nvarchar(max) NULL,
+	error_code nvarchar(64) NULL,
 	error_number int NULL,
 	error_message nvarchar(max) NULL,
 	CONSTRAINT pk_scoot_pipeline_runs PRIMARY KEY (run_id, pipeline)

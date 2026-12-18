@@ -176,6 +176,10 @@ func check(ctx context.Context) error {
 			// Scoot never creates a database, so the harness does.
 			_, err = srv.Exec(ctx, fmt.Sprintf("IF DB_ID(%s) IS NULL CREATE DATABASE %s",
 				mssql.Literal(Database()), mssql.Quote(Database())))
+			if err != nil {
+				return err
+			}
+			_, err = srv.Exec(ctx, dropStaleStateSchema(Database()))
 			return err
 		})
 		if err != nil {
@@ -208,6 +212,23 @@ func check(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// dropStaleStateSchema is a batch that drops the state schema's tables from
+// a database when they are version 1 as it was before it was released: the
+// shape without pipeline_runs.error_code. A test database that outlives a
+// checkout can hold that shape, and nothing migrates it, because the
+// version did not change. The next run makes the tables again. The test and
+// the drop are one transaction under an application lock, so two test
+// processes starting together cannot drop tables the other has just made.
+func dropStaleStateSchema(database string) string {
+	table := func(name string) string { return mssql.Quote(database) + "._scoot." + name }
+	return fmt.Sprintf(`BEGIN TRANSACTION;
+EXEC sp_getapplock @Resource = N'scoot:test:state-shape', @LockMode = N'Exclusive', @LockOwner = N'Transaction', @LockTimeout = 60000;
+IF OBJECT_ID(%[1]s) IS NOT NULL AND COL_LENGTH(%[1]s, N'error_code') IS NULL
+	DROP TABLE IF EXISTS %[2]s, %[3]s, %[4]s, %[5]s;
+COMMIT;`,
+		mssql.Literal(table("pipeline_runs")), table("targets"), table("pipeline_runs"), table("runs"), table("schema_version"))
 }
 
 func waitFor(ctx context.Context, what string, try func() error) error {

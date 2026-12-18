@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
 
@@ -55,7 +54,7 @@ func outcome(column string) string {
 // recordedColumns are the columns read for a Recorded, pr being the pipeline
 // run and r its run.
 var recordedColumns = "pr.run_id, pr.pipeline, pr.target, " + outcome("pr.outcome") +
-	", pr.started_at, pr.finished_at, pr.rows_extracted, pr.rows_inserted, pr.rows_deleted, pr.groups_replaced, pr.error_number, pr.error_message"
+	", pr.started_at, pr.finished_at, pr.rows_extracted, pr.rows_inserted, pr.rows_deleted, pr.groups_replaced, pr.error_number, pr.error_message, pr.error_code"
 
 func readRecorded(row []any) Recorded {
 	rec := Recorded{
@@ -64,8 +63,7 @@ func readRecorded(row []any) Recorded {
 		RowsExtracted: optionalInt(row[6]), RowsInserted: optionalInt(row[7]), RowsDeleted: optionalInt(row[8]), GroupsReplaced: optionalInt(row[9]),
 	}
 	if rec.Outcome == string(engine.OutcomeFailed) {
-		code, message := splitError(mssql.String(row[11]))
-		rec.Error = &engine.PipelineError{Code: code, Message: message}
+		rec.Error = &engine.PipelineError{Code: engine.PipelineErrorCode(mssql.String(row[12])), Message: mssql.String(row[11])}
 		if !mssql.Null(row[10]) {
 			n := int(mssql.Int(row[10]))
 			rec.Error.SQLErrorNumber = &n
@@ -95,7 +93,7 @@ WHERE pr.latest = 1`, lit(project), lit(environment), lit(string(engine.OutcomeS
 	found := map[string]Recorded{}
 	for _, row := range rows {
 		rec := readRecorded(row)
-		rec.LastSuccessAt = optionalTime(row[12])
+		rec.LastSuccessAt = optionalTime(row[13])
 		found[rec.Pipeline] = rec
 	}
 	return found, nil
@@ -169,21 +167,4 @@ func optionalInt(v any) *int64 {
 	}
 	n := mssql.Int(v)
 	return &n
-}
-
-// errorText is how a pipeline run's error is recorded in error_message: its
-// code, then its message, so status can give both back.
-func errorText(code engine.PipelineErrorCode, message string) string {
-	return string(code) + ": " + message
-}
-
-var recordedCode = regexp.MustCompile(`^([a-z][a-z_]*): `)
-
-// splitError reads a recorded error_message back into its code and message.
-// A message recorded without a code is an apply_failed: "any other failure".
-func splitError(text string) (engine.PipelineErrorCode, string) {
-	if m := recordedCode.FindStringSubmatch(text); m != nil {
-		return engine.PipelineErrorCode(m[1]), text[len(m[0]):]
-	}
-	return engine.FailApplyFailed, text
 }
