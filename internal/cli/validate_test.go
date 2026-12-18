@@ -73,8 +73,15 @@ func TestValidateSaysAValidProjectIsValidAndExitsZero(t *testing.T) {
 	if r.code != 0 || r.stderr != "" {
 		t.Errorf("exit %d, stderr %q; want exit 0 and no stderr", r.code, r.stderr)
 	}
-	if want := "The project is valid: 3 files checked.\n"; r.stdout != want {
+	// Every variable the project refers to is listed, by name.
+	if want := "The project is valid: 3 files checked.\nEnvironment variables referenced: ERP_PASSWORD\n"; r.stdout != want {
 		t.Errorf("stdout = %q, want %q", r.stdout, want)
+	}
+	several := validResult
+	several.EnvVars = []string{"DEV_HOST", "DEV_PASSWORD", "ERP_PASSWORD"}
+	r = runWith(fakeEngine{result: several}, "validate")
+	if want := "Environment variables referenced: DEV_HOST, DEV_PASSWORD, ERP_PASSWORD\n"; !strings.HasSuffix(r.stdout, want) {
+		t.Errorf("stdout = %q, want it to end %q", r.stdout, want)
 	}
 }
 
@@ -85,7 +92,8 @@ func TestValidatePrintsOneLinePerProblemThenACountAndExitsOne(t *testing.T) {
 	}
 	want := "scoot_project.yaml:9: password: a literal password is refused\n" +
 		"pipelines/orders.yaml:3: target: \"orders\" is not schema.table or database.schema.table\n" +
-		"2 problems in 3 files checked.\n"
+		"2 problems in 3 files checked.\n" +
+		"Environment variables referenced: none\n"
 	if r.stdout != want {
 		t.Errorf("stdout:\n%s\nwant:\n%s", r.stdout, want)
 	}
@@ -94,7 +102,7 @@ func TestValidatePrintsOneLinePerProblemThenACountAndExitsOne(t *testing.T) {
 	one.Problems = one.Problems[:1]
 	one.Files = one.Files[:1]
 	r = runWith(fakeEngine{result: one}, "validate")
-	if !strings.HasSuffix(r.stdout, "\n1 problem in 1 file checked.\n") {
+	if !strings.Contains(r.stdout, "\n1 problem in 1 file checked.\n") {
 		t.Errorf("stdout = %q, want a singular count", r.stdout)
 	}
 }
