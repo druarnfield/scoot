@@ -283,6 +283,10 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 			LoadConnections: settings.LoadConnections,
 			LockWait:        time.Duration(settings.LockWaitSeconds) * time.Second,
 			Name:            fmt.Sprintf("p%d", i), Emit: c.emit, ProgressEvery: e.progressEvery,
+			Recorded: func(ctx context.Context, wait time.Duration) (string, error) {
+				return st.recorded(ctx, runID, pipeline.Name, wait)
+			},
+			StagePoints: e.opts.StagePoints,
 		})
 		// The failure's message goes into the state row: redacted first.
 		pr = engine.Redact(c.redactor(), pr)
@@ -298,6 +302,10 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 			if err != nil {
 				unrecorded(err)
 			}
+		case pr.Error != nil && pr.Error.Code == engine.FailOutcomeUnknown:
+			// The commit returned an error and the row could not be read:
+			// it says running, or succeeded if the commit landed, and scoot
+			// does not know which. It is left as it is.
 		case pr.Error != nil:
 			// The control transaction has rolled back; the failure is
 			// recorded by a statement of its own.
@@ -472,6 +480,19 @@ func (w *stateWriter) write(ctx context.Context, do func(*mssql.Server) error, f
 		return unwritable(err, format+", on a fresh connection either", args...)
 	}
 	return nil
+}
+
+// recorded reads a pipeline run's recorded outcome on a fresh connection to
+// the environment: the one it was written on may be the one that failed.
+// The fresh connection is the one in use from then on.
+func (w *stateWriter) recorded(ctx context.Context, runID, pipeline string, wait time.Duration) (string, error) {
+	fresh, err := mssql.Connect(ctx, w.db, fmt.Sprintf("environment_r%d", len(w.replaced)+1), w.config)
+	if err != nil {
+		return "", fmt.Errorf("reconnecting to the environment failed: %w", err)
+	}
+	w.replaced = append(w.replaced, w.instance)
+	w.instance = fresh
+	return state.RecordedOutcome(ctx, fresh, runID, pipeline, wait)
 }
 
 func (w *stateWriter) close() {

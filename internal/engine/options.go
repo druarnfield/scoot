@@ -2,9 +2,6 @@ package engine
 
 // Options are what the engine's constructor takes. The zero value is usable:
 // no variable is set, events are dropped, and the minimum level is info.
-//
-// The test-only stage points are added by the crash-safety work, under a test
-// build tag.
 type Options struct {
 	// LookupEnv looks up an environment variable, as os.LookupEnv does. The
 	// engine reads every variable through it and never from the process.
@@ -13,6 +10,9 @@ type Options struct {
 	Sink Sink
 	// MinLevel is the lowest level of event the sink is sent.
 	MinLevel Level
+	// StagePoints is for the crash-safety tests only. It holds nothing
+	// unless scoot is built with the tag scoot_stagepoints.
+	StagePoints StagePoints
 }
 
 // EnvExtensionDir names the variable that overrides the extension directory.

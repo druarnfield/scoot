@@ -296,6 +296,25 @@ func groupBy(columns []string) string {
 	return lit(jsonList(columns))
 }
 
+// RecordedOutcome reads a pipeline run's outcome as it is committed. It is
+// how a commit that returned an error is resolved: the read waits, for at
+// most wait, behind a transaction that still holds the row, so it sees the
+// row as that transaction left it. It reads under a lock whatever the
+// database's snapshot setting, so it never sees the row as it was before a
+// commit still in doubt.
+func RecordedOutcome(ctx context.Context, r mssql.Runner, runID, pipeline string, wait time.Duration) (string, error) {
+	rows, err := r.Query(ctx, fmt.Sprintf(
+		"SET LOCK_TIMEOUT %d; SELECT outcome FROM _scoot.pipeline_runs WITH (READCOMMITTEDLOCK) WHERE run_id = %s AND pipeline = %s",
+		wait.Milliseconds(), lit(runID), lit(pipeline)))
+	if err != nil {
+		return "", err
+	}
+	if len(rows) != 1 || len(rows[0]) != 1 {
+		return "", fmt.Errorf("%s.pipeline_runs holds %d rows for the pipeline run of %s in run %s", Schema, len(rows), pipeline, runID)
+	}
+	return mssql.String(rows[0][0]), nil
+}
+
 // Interrupt marks a pipeline run interrupted, if it is still running: the
 // run was cancelled before the pipeline run recorded another outcome. It is
 // a statement of its own, sent after the control transaction rolled back.

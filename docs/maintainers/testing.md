@@ -5,7 +5,8 @@ There are three kinds of test (the step 1 spec, Testing Decisions), and one comm
 | Command | Runs | Needs |
 |---|---|---|
 | `make test` | Every Go test. A test that needs a database skips itself | The network once, to install the extensions |
-| `make test-integration` | Every Go test against the test databases. A database that is missing or unreachable is a failure | Docker |
+| `make test-integration` | Every Go test against the test databases, then the crash-safety tests. A database that is missing or unreachable is a failure | Docker |
+| `make test-crash` | Only the crash-safety tests | Docker |
 | `make test-image` | The built image's commands as a subprocess, `run` included, against the test databases | Docker |
 
 Pull request CI runs `make check`, `make test-integration` and `make test-image`.
@@ -48,6 +49,20 @@ Never put a real server's password in a file in the repository. Export it from w
 - Write fixture rows out row by row. Generate rows only for a volume test or the 100,000-row slice boundary.
 - A test that needs the state schema missing, or at a version of its choosing, cannot share the test database: `testdb.NewDatabase(t)` gives it a database of its own.
 - There is no Go SQL Server driver in scoot, and none in the tests: fixture and checking statements go through `f.Exec` and `f.Query`, which use the same extension the engine does.
+
+## Crash safety and the stage points
+
+The crash-safety tests (`internal/engine/local/crash_test.go`, every test named `TestCrash…`) make a pipeline run die at a **stage point** and check what it left against "What a dead run leaves" in the step 1 spec, section 11.
+
+The four stage points are `after_staging`, `after_load`, `before_commit` (inside the control transaction) and `after_commit`. They exist only in a build made with the Go build tag `scoot_stagepoints`. Without the tag `engine.Options.StagePoints` is an empty struct and reaching a point does nothing, and neither the image nor any release is built with it. So `go test ./...` does not compile these tests; `make test-crash` and `make test-integration` run them with the tag, and `make check` vets the code both ways.
+
+At each point, for full, append and group replace, a test:
+
+- returns an error from the point (in-process, through `engine.Options.StagePoints.Reached`);
+- kills the control connection from the server (`KILL` of the session id the point reports);
+- sends `SIGKILL` or `SIGTERM` to a real `scoot run`. The test builds `cmd/scoot` with the tag; that binary stands still at the point named by `SCOOT_STAGE_POINT` and writes its run id to the file named by `SCOOT_STAGE_POINT_REACHED`, so the signal finds it exactly there.
+
+Each then runs again under the same run key and checks the sweep, the state rows, the load table and that no row was loaded twice. An error returned at `after_commit` stands for a `COMMIT` that landed and still answered with an error: scoot reads the pipeline run's row again and believes it.
 
 ## Golden files
 
