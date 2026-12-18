@@ -55,7 +55,7 @@ _Avoid_: Partition overwrite, delete-insert, replace-every-group as a descriptio
 ### Target tables
 
 **Target definition**:
-The columns of a target, each with its name, type and nullability, together with the target's clustered index if it has one.
+The columns of a target, each with its name, type and nullability, and for a `char` or `varchar` column its collation, together with the target's clustered index if it has one.
 _Avoid_: Schema (a schema is the SQL Server namespace a target sits in), DDL, table shape
 
 **Load table**:
