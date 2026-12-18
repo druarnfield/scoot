@@ -233,13 +233,7 @@ func invalidGroupBy(in Input, def definition.Definition) Decision {
 	}
 	var missing, maxTyped []string
 	for _, written := range in.GroupBy {
-		at := -1
-		for i, c := range def.Columns {
-			if strings.EqualFold(c.Name, written) {
-				at = i
-				break
-			}
-		}
+		at := def.Find(written)
 		switch {
 		case at < 0:
 			missing = append(missing, written)

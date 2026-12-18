@@ -102,13 +102,7 @@ func ClusteredIndex(def Definition, declared []string) ([]string, error) {
 		total   int
 	)
 	for _, written := range declared {
-		at := -1
-		for i, c := range def.Columns {
-			if strings.EqualFold(c.Name, written) {
-				at = i
-				break
-			}
-		}
+		at := def.Find(written)
 		if at < 0 {
 			invalid.Missing = append(invalid.Missing, written)
 			continue

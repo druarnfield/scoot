@@ -2,6 +2,7 @@ package definition_test
 
 import (
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 	"unicode/utf16"
@@ -186,5 +187,22 @@ func TestALongLoadTableNameIsCutBetweenCharacters(t *testing.T) {
 		if units := len(utf16.Encode([]rune(got))); units > 128 || units < 127 {
 			t.Errorf("the load table of %q is %d UTF-16 code units, want 127 or 128", long, units)
 		}
+	}
+}
+
+func TestAColumnIsFoundByItsNameWhateverItsCase(t *testing.T) {
+	def := definition.Definition{Columns: []definition.Column{{Name: "ID"}, {Name: "Paid_On"}}}
+	for name, want := range map[string]int{"id": 0, "ID": 0, "paid_on": 1, "PAID_ON": 1, "paid": -1, "": -1} {
+		if got := def.Find(name); got != want {
+			t.Errorf("Find(%q) = %d, want %d", name, got, want)
+		}
+	}
+	// Names are given back as the definition spells them; one it lacks, as
+	// it was written.
+	if got := def.Spelled([]string{"paid_on", "Region", "id"}); !reflect.DeepEqual(got, []string{"Paid_On", "Region", "ID"}) {
+		t.Errorf("Spelled = %q", got)
+	}
+	if got := def.Spelled(nil); got != nil {
+		t.Errorf("Spelled(nil) = %q, want nil", got)
 	}
 }

@@ -48,13 +48,7 @@ func (d Definition) Override(overrides []Override) (Definition, error) {
 	out := Definition{Columns: append([]Column(nil), d.Columns...), DefaultCollation: d.DefaultCollation}
 	var missing []string
 	for _, o := range overrides {
-		at := -1
-		for i, c := range out.Columns {
-			if strings.EqualFold(c.Name, o.Column) {
-				at = i
-				break
-			}
-		}
+		at := out.Find(o.Column)
 		if at < 0 {
 			missing = append(missing, o.Column)
 			continue

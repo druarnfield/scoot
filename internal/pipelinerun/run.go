@@ -351,7 +351,7 @@ func (r *run) stages(ctx context.Context) *failure {
 	// the target's index.
 	var loadKey []string
 	if decision.Action != engine.ActionInsert && decision.Action != engine.ActionReplaceGroups {
-		loadKey = spelledAs(decision.ClusteredIndex, loadDef)
+		loadKey = loadDef.Spelled(decision.ClusteredIndex)
 	}
 
 	// Load: fill the load table, a bare heap, over several connections.
@@ -389,7 +389,7 @@ func (r *run) stages(ctx context.Context) *failure {
 		change.groups = new(int64)
 	}
 	if moves {
-		if err := r.apply(ctx, control, decision, swap, facts.Input.Target.ClusteredIndex, load, loadDef, spelledAs(groupBy, loadDef), &change); err != nil {
+		if err := r.apply(ctx, control, decision, swap, facts.Input.Target.ClusteredIndex, load, loadDef, loadDef.Spelled(groupBy), &change); err != nil {
 			control.Rollback()
 			r.dropLoadTable(ctx, load)
 			return r.applyFailure(err, "could not change %s", target)
@@ -605,7 +605,7 @@ func (r *run) apply(ctx context.Context, control *mssql.Tx, decision plan.Decisi
 			}
 		}
 		if decision.ClusteredIndex != nil {
-			if _, err := control.Exec(ctx, definition.CreateClusteredIndex(target, spelledAs(decision.ClusteredIndex, def))); err != nil {
+			if _, err := control.Exec(ctx, definition.CreateClusteredIndex(target, def.Spelled(decision.ClusteredIndex))); err != nil {
 				return err
 			}
 		}
@@ -729,24 +729,6 @@ func (r *run) buildIndex(ctx context.Context, load definition.Table, key []strin
 	return nil
 }
 
-// spelledAs is a key with each column as a definition spells it: a table
-// laid out as its target is takes the target's spelling of each name.
-func spelledAs(key []string, def definition.Definition) []string {
-	if key == nil {
-		return nil
-	}
-	out := make([]string, len(key))
-	for i, name := range key {
-		out[i] = name
-		for _, c := range def.Columns {
-			if strings.EqualFold(c.Name, name) {
-				out[i] = c.Name
-			}
-		}
-	}
-	return out
-}
-
 // dropLoadTable drops the load table, if there may be one, on a best-effort
 // basis: a failure is a warning, and the next run of the pipeline drops the
 // leftover. It runs whatever became of the pipeline run's context, for a
@@ -778,17 +760,7 @@ func (r *run) groupBy(def definition.Definition) []string {
 	if r.Pipeline.File.Strategy != project.StrategyGroupReplace {
 		return nil
 	}
-	out := []string{}
-	for _, written := range r.Pipeline.File.GroupBy {
-		name := written
-		for _, c := range def.Columns {
-			if strings.EqualFold(c.Name, written) {
-				name = c.Name
-			}
-		}
-		out = append(out, name)
-	}
-	return out
+	return append([]string{}, def.Spelled(r.Pipeline.File.GroupBy)...)
 }
 
 // progress reports a running stage every ProgressEvery until stop is
