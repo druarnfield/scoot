@@ -476,13 +476,46 @@ func TestDecideCarriesCodePageStringsOfATableAndUTF8StringsOfAQuery(t *testing.T
 }
 
 // The code-page check is of SQL Server's types and collations: an Oracle
-// query's CHAR, which has no SQL Server collation, is not blocked by it.
+// query's string, which has no SQL Server collation, is not blocked by it.
 func TestDecideLeavesTheCodePageCheckOffAnOracleQuery(t *testing.T) {
 	got := plan.Decide(plan.Input{Strategy: "full", CreateSchemas: true,
 		Source: plan.Source{Name: "ledger", Type: project.SourceOracle, Object: "the query", Query: true, Columns: []source.Column{
-			{Name: "ID", Type: "NUMBER", Precision: 10, Nullable: true}, {Name: "CODE", Type: "CHAR", Length: 10, Nullable: true}}},
+			{Name: "ID", Type: "BIGINT", Nullable: true}, {Name: "CODE", Type: "VARCHAR", Nullable: true}}},
 		Target: plan.Target{Name: "dw.stg.codes", DatabaseExists: true, SchemaExists: true}})
 	if got.Block != nil || got.Action != engine.ActionCreateTable {
 		t.Errorf("got %+v (block %+v), want a first run", got, got.Block)
+	}
+}
+
+// An Oracle table's columns are ALL_TAB_COLUMNS' and an Oracle query's are
+// DuckDB's: the same type name is read by the mapping of its own kind.
+func TestDecideMapsAnOracleQueryByDuckDBTypesAndAnOracleTableByOracles(t *testing.T) {
+	decide := func(query bool, typ string) plan.Decision {
+		return plan.Decide(plan.Input{Strategy: "full", CreateSchemas: true,
+			Source: plan.Source{Name: "ledger", Type: project.SourceOracle, Object: "it", Query: query, Columns: []source.Column{{Name: "C", Type: typ}}},
+			Target: plan.Target{Name: "dw.stg.c", DatabaseExists: true, SchemaExists: true}})
+	}
+	// FLOAT is Oracle's decimal float in a table and DuckDB's single in a
+	// query; a table's DATE has no DuckDB TIMESTAMP's fraction.
+	for _, c := range []struct {
+		query     bool
+		typ, want string
+	}{
+		{false, "FLOAT", "float"}, {true, "FLOAT", "real"},
+		{false, "BLOB", "varbinary(max)"}, {true, "TIMESTAMP", "datetime2(6)"},
+	} {
+		got := decide(c.query, c.typ)
+		if got.Block != nil || got.Definition.Columns[0].Type != c.want {
+			t.Errorf("query %v, %s: block %+v, definition %+v, want %s", c.query, c.typ, got.Block, got.Definition, c.want)
+		}
+	}
+	for _, c := range []struct {
+		query bool
+		typ   string
+	}{{false, "VARCHAR"}, {false, "TIMESTAMP_NS"}, {true, "VARCHAR2"}, {true, "DATE"}, {true, "INTERVAL"}} {
+		got := decide(c.query, c.typ)
+		if got.Block == nil || got.Block.Code != engine.BlockRefusedType || !strings.Contains(got.Block.Message, "column C is "+c.typ) {
+			t.Errorf("query %v, %s: got %+v (block %+v), want refused_type naming the type", c.query, c.typ, got, got.Block)
+		}
 	}
 }

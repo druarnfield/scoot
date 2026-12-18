@@ -1,0 +1,119 @@
+{
+  "project": "finance_dw",
+  "environment": "prod",
+  "full_refresh": false,
+  "run_key": null,
+  "state_schema_exists": true,
+  "summary": {
+    "selected": 2,
+    "would_run": 1,
+    "blocked": 1,
+    "skipped": 0,
+    "warnings": 2
+  },
+  "pipelines": [
+    {
+      "pipeline": "gl_retention",
+      "source": "fin",
+      "target": "dw.stg.gl_retention",
+      "strategy": "full",
+      "group_by": [],
+      "clustered_index": null,
+      "outcome": "blocked",
+      "action": null,
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": null,
+      "definition": null,
+      "definition_changes": [],
+      "warnings": [],
+      "block": {
+        "code": "refused_type",
+        "message": "the query file queries/gl_retention.sql has a type scoot cannot carry to a target: column KEPT_FOR is INTERVAL; cast or drop the column in a query"
+      },
+      "skip": null
+    },
+    {
+      "pipeline": "gl_totals",
+      "source": "fin",
+      "target": "dw.stg.gl_totals",
+      "strategy": "full",
+      "group_by": [],
+      "clustered_index": null,
+      "outcome": "would_run",
+      "action": "create_table",
+      "first_run": true,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": null,
+      "definition": [
+        {
+          "column": "ACCOUNT",
+          "type": "nvarchar(4000)",
+          "nullable": true
+        },
+        {
+          "column": "LINES",
+          "type": "bigint",
+          "nullable": true
+        },
+        {
+          "column": "TOTAL",
+          "type": "decimal(38,10)",
+          "nullable": true
+        },
+        {
+          "column": "LAST_ID",
+          "type": "bigint",
+          "nullable": true
+        },
+        {
+          "column": "RATE",
+          "type": "float",
+          "nullable": true
+        },
+        {
+          "column": "CHANGED_AT",
+          "type": "datetime2(6)",
+          "nullable": true
+        },
+        {
+          "column": "SEEN_AT",
+          "type": "datetimeoffset(6)",
+          "nullable": true
+        },
+        {
+          "column": "DOC",
+          "type": "nvarchar(max)",
+          "nullable": true
+        },
+        {
+          "column": "DIGEST",
+          "type": "varbinary(max)",
+          "nullable": true
+        },
+        {
+          "column": "NOTE",
+          "type": "nvarchar(200)",
+          "nullable": false
+        }
+      ],
+      "definition_changes": [],
+      "warnings": [
+        {
+          "code": "unknown_string_length",
+          "column": "ACCOUNT",
+          "message": "ACCOUNT is a string whose length a query's result does not give, and lands as nvarchar(4000); declare its type under the pipeline's columns to give it its own"
+        },
+        {
+          "code": "unconstrained_number",
+          "column": "TOTAL",
+          "message": "TOTAL lands as decimal(38,10), which is how a NUMBER with no precision arrives, a SUM, a COUNT and any arithmetic included: a value rounds past 10 decimal places, and one with 29 or more integer digits fails the read; cast it in the query, or declare the column under the pipeline's columns"
+        }
+      ],
+      "block": null,
+      "skip": null
+    }
+  ]
+}
