@@ -115,3 +115,13 @@ _Avoid_: Locked, frozen
 **Managed target**:
 A target that scoot created and has a record of. Scoot writes only to managed targets.
 _Avoid_: Owned table, scoot table
+
+### Releasing
+
+**Engine**:
+The scoot program that plans and runs pipelines. It has a version, and a project names the one version it runs under.
+_Avoid_: Binary, runner, CLI (the commands are only how the engine is called)
+
+**Image**:
+The unit of release: one engine version together with the DuckDB version and the extensions it was built with.
+_Avoid_: Container (a container is one running copy of an image), build, package
