@@ -15,7 +15,6 @@ import (
 	"github.com/druarnfield/scoot/internal/mssql"
 	"github.com/druarnfield/scoot/internal/plan"
 	"github.com/druarnfield/scoot/internal/project"
-	"github.com/druarnfield/scoot/internal/source"
 	"github.com/druarnfield/scoot/internal/state"
 )
 
@@ -177,7 +176,7 @@ func (r *run) stages(ctx context.Context) *failure {
 	if decision.Block != nil {
 		return fail(decision.Block.Code, "%s", decision.Block.Message)
 	}
-	src, object, columns, def := conn.Server, facts.Object, facts.Columns, *decision.Definition
+	def := *decision.Definition
 	switch decision.Action {
 	case engine.ActionCreateTable, engine.ActionInsert, engine.ActionReplaceGroups, engine.ActionTruncateAndSwitch, engine.ActionReplaceTable:
 	default:
@@ -200,7 +199,7 @@ func (r *run) stages(ctx context.Context) *failure {
 	started := time.Now()
 	var extracted atomic.Int64
 	stop := r.progress(engine.StageExtract, started, &extracted)
-	rows, err := src.Stage(duck.CountRows(ctx, &extracted), stage, source.SQLServerSelect(object, columns))
+	rows, err := facts.Extract(duck.CountRows(ctx, &extracted), stage)
 	stop()
 	if err != nil {
 		return failWith(engine.FailExtractFailed, err, "reading %s from the source %s failed", r.Pipeline.File.Table, r.Source.Name)

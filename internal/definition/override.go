@@ -38,10 +38,11 @@ func (e *MissingOverrideColumns) Error() string {
 // its name matches ignoring case, and no other column changes. A column
 // keeps the extract's name: an override never renames. An overridden char
 // or varchar is written without a collation, so it takes the target
-// database's default. The error is a *MissingOverrideColumns when an
-// override names a column the extract lacks.
+// database's default. A warning about a column an override names is
+// silenced; the others are kept. The error is a *MissingOverrideColumns
+// when an override names a column the extract lacks.
 func (d Definition) Override(overrides []Override) (Definition, error) {
-	out := Definition{Columns: append([]Column(nil), d.Columns...)}
+	out := Definition{Columns: append([]Column(nil), d.Columns...), DefaultCollation: d.DefaultCollation}
 	var missing []string
 	for _, o := range overrides {
 		at := -1
@@ -70,6 +71,18 @@ func (d Definition) Override(overrides []Override) (Definition, error) {
 	}
 	if missing != nil {
 		return Definition{}, &MissingOverrideColumns{Columns: missing}
+	}
+	for _, w := range d.Warnings {
+		silenced := false
+		for _, c := range out.Columns {
+			if c.Overridden && w.Column != nil && strings.EqualFold(c.Name, *w.Column) {
+				silenced = true
+				break
+			}
+		}
+		if !silenced {
+			out.Warnings = append(out.Warnings, w)
+		}
 	}
 	return out, nil
 }

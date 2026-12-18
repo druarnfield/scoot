@@ -40,6 +40,8 @@ func golden(t *testing.T, name, got string) {
 // catalog is a fake of everything planning reads: each source's column
 // metadata, what the instance holds, and the state schema's targets.
 type catalog struct {
+	// types maps a source to its type; a source not in it is SQL Server.
+	types map[string]string
 	// unreachable maps a source that cannot be connected to, to its error.
 	unreachable map[string]string
 	// columns maps "source:object" to the object's columns.
@@ -94,7 +96,7 @@ func (c catalog) input(p pipeline) plan.Input {
 	in := plan.Input{
 		Pipeline: p.name, Strategy: p.strategy, GroupBy: p.groupBy, ClusteredIndex: p.clusteredIndex,
 		Overrides: p.overrides, CreateSchemas: c.createSchemas,
-		Source: plan.Source{Name: p.source, Object: p.object},
+		Source: plan.Source{Name: p.source, Type: c.types[p.source], Object: p.object},
 	}
 	// A pipeline that already succeeded under the run key is not looked at.
 	if e, found := c.succeeded[p.name]; found {
@@ -632,5 +634,52 @@ func TestEveryPlanFieldIsAlwaysPresentAndNoListIsNull(t *testing.T) {
 	empty, err := json.Marshal(plan.Result(plan.Header{}, nil))
 	if err != nil || !strings.Contains(string(empty), `"pipelines":[]`) {
 		t.Errorf("a plan of no pipelines: %s, %v", empty, err)
+	}
+}
+
+// Oracle table sources: Oracle's names, the types of the spec's mapping
+// table, the warning on a NUMBER with no precision, a refused type, and a
+// table that cannot be seen.
+func TestPlanOfOracleSources(t *testing.T) {
+	c := catalog{
+		types: map[string]string{"fin": "oracle"},
+		columns: map[string][]source.Column{
+			"fin:FIN.GL_LINES": {
+				{Name: "LINE_ID", Type: "NUMBER", Precision: 12},
+				{Name: "ACCOUNT", Type: "VARCHAR2", Length: 20},
+				{Name: "AMOUNT", Type: "NUMBER", Unconstrained: true, Nullable: true},
+				{Name: "RATE", Type: "FLOAT", Precision: 126, Nullable: true},
+				{Name: "BOOKED", Type: "DATE"},
+				{Name: "CHANGED_AT", Type: "TIMESTAMP(9)", Scale: 9, Nullable: true},
+				{Name: "SEEN_AT", Type: "TIMESTAMP(6) WITH LOCAL TIME ZONE", Scale: 6, Nullable: true},
+				{Name: "Free Text", Type: "CLOB", Nullable: true},
+			},
+			"fin:fin.audit_trail": {
+				{Name: "ID", Type: "NUMBER", Precision: 10},
+				{Name: "AT", Type: "TIMESTAMP(6) WITH TIME ZONE", Scale: 6},
+				{Name: "KEPT_FOR", Type: "INTERVAL YEAR(2) TO MONTH", Precision: 2},
+			},
+		},
+		databases:     []string{"dw"},
+		schemas:       []string{"dw.stg"},
+		createSchemas: true,
+	}
+	result := plan.Result(plan.Header{Project: "finance_dw", Environment: "prod", StateSchemaExists: true}, c.inputs(
+		pipeline{name: "gl_audit", source: "fin", object: "fin.audit_trail", target: "dw.stg.gl_audit", strategy: "full"},
+		pipeline{name: "gl_lines", source: "fin", object: "FIN.GL_LINES", target: "dw.stg.gl_lines", strategy: "full"},
+		pipeline{name: "gl_missing", source: "fin", object: "fin.no_such", target: "dw.stg.gl_missing", strategy: "append"},
+	))
+	golden(t, "oracle_sources.json", document(t, result))
+
+	lines := result.Pipelines[1]
+	if len(lines.Warnings) != 1 || lines.Warnings[0].Code != engine.WarnUnconstrainedNumber ||
+		lines.Warnings[0].Column == nil || *lines.Warnings[0].Column != "AMOUNT" {
+		t.Errorf("gl_lines warnings: %+v, want unconstrained_number on AMOUNT", lines.Warnings)
+	}
+	if result.Summary.Warnings != 1 {
+		t.Errorf("summary: %+v, want one warning", result.Summary)
+	}
+	if b := result.Pipelines[0].Block; b == nil || b.Code != engine.BlockRefusedType {
+		t.Errorf("gl_audit block: %+v, want refused_type", b)
 	}
 }

@@ -1,0 +1,25 @@
+scoot plan   project finance_dw   environment prod   3 pipelines selected
+Metadata only: no source rows were read.
+
+  PIPELINE    STRATEGY  TARGET             ACTION        DEFINITION  NOTES
+x gl_audit    full      dw.stg.gl_audit    BLOCKED       -           refused type
+! gl_lines    full      dw.stg.gl_lines    CREATE TABLE  new         1 warning
+x gl_missing  append    dw.stg.gl_missing  BLOCKED       -           source metadata failed
+
+Details (only pipelines marked ! or x)
+
+x gl_audit   refused_type: fin.audit_trail has types scoot cannot carry to a target: column AT is TIMESTAMP(6) WITH TIME ZONE, column KEPT_FOR is INTERVAL YEAR(2) TO MONTH; cast or drop the column in a query
+
+! gl_lines   first run: creates the table dw.stg.gl_lines
+    + LINE_ID     bigint
+    + ACCOUNT     nvarchar(20)
+    + AMOUNT      decimal(38,10)     warning: AMOUNT is a NUMBER with no precision and lands as decimal(38,10): a value rounds past 10 decimal places, and one with 29 or more integer digits fails the read
+    + RATE        float
+    + BOOKED      datetime2(0)
+    + CHANGED_AT  datetime2(6)
+    + SEEN_AT     datetimeoffset(6)
+    + Free Text   nvarchar(max)
+
+x gl_missing   source_metadata_failed: the columns of fin.no_such could not be read from the source fin: [fin.no_such] does not exist on the source, or the login cannot see it
+
+Plan: 1 would run, 2 blocked, 0 skipped, 1 warning.

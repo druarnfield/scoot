@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/druarnfield/scoot/internal/definition"
+	"github.com/druarnfield/scoot/internal/engine"
 	"github.com/druarnfield/scoot/internal/source"
 )
 
@@ -165,5 +166,28 @@ func TestEveryWritableTypeHasTheDuckDBTypeItIsConvertedTo(t *testing.T) {
 		if got := typ.DuckDB(); got != want {
 			t.Errorf("%s converts to %s, want %s", written, got, want)
 		}
+	}
+}
+
+// A column override on a column silences the warnings about it; the
+// warnings about other columns stay.
+func TestAnOverrideSilencesTheWarningsAboutItsColumn(t *testing.T) {
+	name := func(s string) *string { return &s }
+	def := definition.Definition{
+		Columns: []definition.Column{{Name: "Amount", Type: "decimal(38,10)", Nullable: true}, {Name: "Qty", Type: "decimal(38,10)", Nullable: true}},
+		Warnings: []engine.Warning{
+			{Code: engine.WarnUnconstrainedNumber, Column: name("Amount")},
+			{Code: engine.WarnUnconstrainedNumber, Column: name("Qty")},
+		},
+	}
+	got, err := def.Override([]definition.Override{{Column: "amount", Type: "decimal(18,2)"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Warnings) != 1 || *got.Warnings[0].Column != "Qty" {
+		t.Errorf("warnings: %+v, want only Qty's", got.Warnings)
+	}
+	if kept, _ := def.Override(nil); len(kept.Warnings) != 2 {
+		t.Errorf("no override: warnings %+v, want both", kept.Warnings)
 	}
 }

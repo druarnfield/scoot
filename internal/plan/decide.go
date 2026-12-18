@@ -18,6 +18,9 @@ import (
 type Source struct {
 	// Name is the source's name.
 	Name string
+	// Type is the source's type, as a source file writes it; empty is SQL
+	// Server.
+	Type string
 	// Object is what the pipeline reads from it, as the pipeline writes it.
 	Object string
 	// Unreachable is the error of a source that could not be connected to;
@@ -146,7 +149,11 @@ func Decide(in Input) Decision {
 		return blocked(engine.BlockSourceMetadataFailed,
 			"the columns of %s could not be read from the source %s: %s", src.Object, src.Name, src.MetadataError)
 	}
-	def, err := definition.FromSQLServerTable(src.Columns)
+	derive := definition.FromSQLServerTable
+	if src.Type == project.SourceOracle {
+		derive = definition.FromOracleTable
+	}
+	def, err := derive(src.Columns)
 	if err != nil {
 		return blocked(engine.BlockRefusedType, "%s has %v", src.Object, err)
 	}

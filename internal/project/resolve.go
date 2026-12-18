@@ -249,6 +249,30 @@ func (s *SQLServerSource) ResolveAt(path string, lookup Lookup) (ResolvedSQLServ
 	return out, r.problems
 }
 
+// ResolvedOracleSource is an Oracle source with every value read and the
+// default port filled in.
+type ResolvedOracleSource struct {
+	Host        string
+	Port        int
+	ServiceName string
+	User        string
+	Password    string
+}
+
+// ResolveAt reads the source's values. The problems are reported against
+// the source file at path.
+func (s *OracleSource) ResolveAt(path string, lookup Lookup) (ResolvedOracleSource, []engine.Problem) {
+	r := &resolver{lookup: lookup, path: path}
+	out := ResolvedOracleSource{
+		Host:        resolve(r, "host", s.Host, ""),
+		Port:        resolve(r, "port", s.Port, DefaultOraclePort),
+		ServiceName: resolve(r, "service_name", s.ServiceName, ""),
+		User:        resolve(r, "user", s.User, ""),
+		Password:    resolve(r, "password", s.Password, ""),
+	}
+	return out, r.problems
+}
+
 // PasswordEnvVars are the variables any password key of the project refers
 // to, in every environment and every source, sorted. Their values are what
 // the engine redacts.

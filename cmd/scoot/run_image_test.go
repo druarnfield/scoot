@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"os/exec"
 	"regexp"
@@ -77,7 +78,7 @@ func logLines(t *testing.T, r result) [][]string {
 	return lines
 }
 
-func imageProject(t *testing.T, f *testdb.Fixture, pipelines map[string]string) string {
+func imageProject(t *testing.T, f *testdb.Fixture, pipelines map[string]string, more ...map[string]string) string {
 	t.Helper()
 	engineVersion := imageVersion()
 	if engineVersion == "dev" {
@@ -90,6 +91,10 @@ func imageProject(t *testing.T, f *testdb.Fixture, pipelines map[string]string) 
 	}
 	for name, text := range pipelines {
 		files["pipelines/"+name+".yaml"] = text
+	}
+	// Any other file, by its path in the project.
+	for _, extra := range more {
+		maps.Copy(files, extra)
 	}
 	return projectDir(t, files)
 }

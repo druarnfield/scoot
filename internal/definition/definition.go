@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/druarnfield/scoot/internal/engine"
 	"github.com/druarnfield/scoot/internal/source"
 )
 
@@ -50,6 +51,9 @@ type Definition struct {
 	// which is how a column override's is written. Empty when it is not
 	// known.
 	DefaultCollation string
+	// Warnings are what deriving the definition found to review: nothing in
+	// them stops a run.
+	Warnings []engine.Warning
 }
 
 // Names are the column names, in order.

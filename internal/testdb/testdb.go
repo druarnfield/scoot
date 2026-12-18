@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -125,6 +126,9 @@ func Main(m *testing.M) int {
 	}
 	code := m.Run()
 	shared.close()
+	if oracleShared.db != nil {
+		oracleShared.db.Close()
+	}
 	shared2017.close()
 	return code
 }
@@ -508,4 +512,192 @@ func NewDatabase(t *testing.T) *mssql.Server {
 		t.Fatalf("connect to %s: %v", name, err)
 	}
 	return srv
+}
+
+// OracleSchema is the schema on the Oracle database the tests keep their
+// tables in. The harness creates it when it is missing.
+const OracleSchema = "SCOOT_TEST"
+
+// oracleShared is the one connection the tests of a package use for their
+// own Oracle fixture and checking statements.
+var oracleShared struct {
+	once sync.Once
+	db   *duck.DB
+	ora  *oracle.Database
+	// version is the server's major version.
+	version int
+	err     error
+}
+
+// oracleFixtureName is the name the harness's own connection has in its
+// DuckDB.
+const oracleFixtureName = "ora_fixtures"
+
+func oracleConnection() (*oracle.Database, error) {
+	s := &oracleShared
+	s.once.Do(func() {
+		ctx := context.Background()
+		dir, _ := ExtensionDir()
+		cfg, _ := Oracle()
+		if s.db, s.err = open(ctx, dir, "oracle_scanner"); s.err != nil {
+			return
+		}
+		if s.ora, s.err = oracle.Connect(ctx, s.db, oracleFixtureName, cfg); s.err != nil {
+			return
+		}
+		rows, err := s.ora.Query(ctx, "SELECT VERSION FROM PRODUCT_COMPONENT_VERSION WHERE PRODUCT LIKE 'Oracle%'")
+		if err != nil || len(rows) == 0 {
+			s.err = fmt.Errorf("read the Oracle version: %v", err)
+			return
+		}
+		major, _, _ := strings.Cut(fmt.Sprint(rows[0][0]), ".")
+		s.version, _ = strconv.Atoi(major)
+		// The schema is made once and kept: two packages' tests may race
+		// to make it, and the loser finds it there.
+		if err := oracleAdmin(ctx, s.db, fmt.Sprintf(`CREATE USER %s NO AUTHENTICATION QUOTA UNLIMITED ON USERS`, OracleSchema)); err != nil &&
+			!strings.Contains(err.Error(), "ORA-01920") {
+			s.err = err
+		}
+	})
+	return s.ora, s.err
+}
+
+// oracleAdmin runs a DDL statement on the Oracle database. Scoot itself
+// never writes to a source, so the harness calls the extension directly.
+func oracleAdmin(ctx context.Context, db *duck.DB, sql string) error {
+	rows, err := db.QueryContext(ctx, fmt.Sprintf("SELECT * FROM oracle_execute_admin('%s', ?)", oracleFixtureName), sql)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+	}
+	return rows.Err()
+}
+
+// OracleFixture is one test's own tables on the Oracle database: every name
+// it gives starts with a prefix no other test has, and what it made is
+// dropped when the test ends.
+type OracleFixture struct {
+	t      *testing.T
+	prefix string
+	ora    *oracle.Database
+	made   []string
+}
+
+// NewOracle gives a test its Oracle fixture. The test is skipped when no
+// Oracle database is named.
+func NewOracle(t *testing.T) *OracleFixture {
+	t.Helper()
+	_, haveDir := ExtensionDir()
+	_, haveOracle := Oracle()
+	if !haveDir || !haveOracle {
+		t.Skipf("needs the Oracle test database: set %s and %s, or run `make test-integration`", engine.EnvExtensionDir, EnvOraclePassword)
+	}
+	ora, err := oracleConnection()
+	if err != nil {
+		t.Fatalf("connect to the Oracle test database: %v", err)
+	}
+	var b [5]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		t.Fatal(err)
+	}
+	o := &OracleFixture{t: t, prefix: "T_" + strings.ToUpper(hex.EncodeToString(b[:])) + "_", ora: ora}
+	t.Cleanup(o.drop)
+	return o
+}
+
+// Version is the Oracle server's major version: 21 for XE 21c.
+func (o *OracleFixture) Version() int { return oracleShared.version }
+
+// Name is a name of the test's own, for a table or anything else it makes.
+func (o *OracleFixture) Name(name string) string { return o.prefix + name }
+
+// Table is a table of the test's own, written SCHEMA.TABLE for a statement
+// or a pipeline file.
+func (o *OracleFixture) Table(name string) string { return OracleSchema + "." + o.Name(name) }
+
+// CreateTable creates a table of the test's own from its column list, and
+// returns its name as Table gives it.
+func (o *OracleFixture) CreateTable(name, columns string) string {
+	o.t.Helper()
+	table := o.Table(name)
+	o.DDL("CREATE TABLE " + table + " (" + columns + ")")
+	o.made = append(o.made, "TABLE "+table+" PURGE")
+	return table
+}
+
+// DDL runs a DDL statement. What it makes is the test's to drop: name it to
+// Dropping.
+func (o *OracleFixture) DDL(sql string) {
+	o.t.Helper()
+	if err := oracleAdmin(context.Background(), oracleShared.db, sql); err != nil {
+		o.t.Fatalf("%s\n%v", sql, err)
+	}
+}
+
+// Dropping notes an object to drop when the test ends, as DROP writes it:
+// "VIEW SCOOT_TEST.X", "USER X CASCADE".
+func (o *OracleFixture) Dropping(object string) { o.made = append(o.made, object) }
+
+// Exec runs an INSERT, UPDATE, DELETE or MERGE, which the extension commits.
+func (o *OracleFixture) Exec(sql string) {
+	o.t.Helper()
+	rows, err := oracleShared.db.QueryContext(context.Background(),
+		fmt.Sprintf("SELECT * FROM oracle_execute('%s', ?)", oracleFixtureName), sql)
+	if err == nil {
+		for rows.Next() {
+		}
+		err = rows.Err()
+		rows.Close()
+	}
+	if err != nil {
+		o.t.Fatalf("%s\n%v", sql, err)
+	}
+}
+
+// Query runs a query in Oracle's SQL and returns its rows.
+func (o *OracleFixture) Query(sql string) [][]any {
+	o.t.Helper()
+	rows, err := o.ora.Query(context.Background(), sql)
+	if err != nil {
+		o.t.Fatalf("%s\n%v", sql, err)
+	}
+	return rows
+}
+
+// Database is the fixture connection itself, for a test of the access
+// package.
+func (o *OracleFixture) Database() *oracle.Database { return o.ora }
+
+func (o *OracleFixture) drop() {
+	for i := len(o.made) - 1; i >= 0; i-- {
+		if err := oracleAdmin(context.Background(), oracleShared.db, "DROP "+o.made[i]); err != nil {
+			o.t.Errorf("clean up: DROP %s\n%v", o.made[i], err)
+		}
+	}
+}
+
+// Env is the variables SourceFile refers to: where the Oracle database is.
+func (o *OracleFixture) Env() map[string]string {
+	cfg, _ := Oracle()
+	return map[string]string{
+		EnvOracleHost:     cfg.Host,
+		EnvOraclePort:     strconv.Itoa(cfg.Port),
+		EnvOracleService:  cfg.ServiceName,
+		EnvOracleUser:     cfg.User,
+		EnvOraclePassword: cfg.Password,
+	}
+}
+
+// SourceFile is a source file for the Oracle database, every connection
+// value a reference to a variable of Env.
+func (o *OracleFixture) SourceFile() string {
+	return fmt.Sprintf(`type: oracle
+host: {env: %s}
+port: {env: %s}
+service_name: {env: %s}
+user: {env: %s}
+password: {env: %s}
+`, EnvOracleHost, EnvOraclePort, EnvOracleService, EnvOracleUser, EnvOraclePassword)
 }

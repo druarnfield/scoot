@@ -42,7 +42,7 @@ func InOrderOf(live, derived Definition) (laid Definition, extract []string) {
 			}
 		}
 	}
-	laid.DefaultCollation = derived.DefaultCollation
+	laid.DefaultCollation, laid.Warnings = derived.DefaultCollation, derived.Warnings
 	return laid, extract
 }
 
