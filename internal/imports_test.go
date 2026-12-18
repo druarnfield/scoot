@@ -24,6 +24,10 @@ const (
 var (
 	pure   = []string{"project", "source", "definition", "plan"}
 	access = []string{"duck", "mssql", "oracle"}
+	// text are the two leaves that write a name, a value or a number into
+	// text. They import the standard library only, and any package but
+	// engine may import them, as any may import engine.
+	text = []string{"internal/sqltext", "internal/numtext"}
 )
 
 // allowed lists, for every package in the module, which of scoot's own
@@ -72,6 +76,10 @@ var allowed = map[string][]string{
 
 	// The program that writes the published JSON Schemas (section 2).
 	"internal/tools/schemas": in("project"),
+
+	// "sqltext and numtext import the standard library only."
+	"internal/sqltext": {},
+	"internal/numtext": {},
 }
 
 // usesDuckDB lists the packages that may import the DuckDB driver: the "Uses
@@ -128,11 +136,14 @@ func TestImportRules(t *testing.T) {
 			switch {
 			case strings.HasPrefix(imp, modulePath+"/"):
 				dep := strings.TrimPrefix(imp, modulePath+"/")
+				if slices.Contains(text, dep) && pkg != "internal/engine" && !slices.Contains(text, pkg) && !(pkg == "internal/cli" && dep == "internal/sqltext") {
+					continue
+				}
 				if !slices.Contains(may, dep) {
 					t.Errorf("%s imports %s; it may import only %v", pkg, dep, may)
 				}
-			case pkg == "internal/engine" && !standardLibrary(imp):
-				t.Errorf("internal/engine imports %s; it imports the standard library only", imp)
+			case (pkg == "internal/engine" || slices.Contains(text, pkg)) && !standardLibrary(imp):
+				t.Errorf("%s imports %s; it imports the standard library only", pkg, imp)
 			case strings.HasPrefix(imp, driverPath) && !slices.Contains(usesDuckDB, pkg):
 				t.Errorf("%s imports %s; it does not use DuckDB", pkg, imp)
 			}
@@ -200,4 +211,39 @@ func packageImports(t *testing.T, root string) map[string][]string {
 func standardLibrary(imp string) bool {
 	first, _, _ := strings.Cut(imp, "/")
 	return !strings.Contains(first, ".")
+}
+
+// The image builds the extension installer from only the packages it copies
+// into that stage, so most edits to scoot do not install the extensions
+// again. Every package of scoot's the installer is built from must be one
+// of them, or the image does not build.
+func TestTheImageCopiesEveryPackageTheExtensionInstallerIsBuiltFrom(t *testing.T) {
+	root, err := filepath.Abs("..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dockerfile, err := os.ReadFile(filepath.Join(root, "Dockerfile"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, stage, found := strings.Cut(string(dockerfile), "\nFROM base AS extensions-tool\n")
+	if !found {
+		t.Fatal("the Dockerfile has no stage extensions-tool built from base")
+	}
+	stage, _, _ = strings.Cut(stage, "\nFROM ")
+
+	imports := packageImports(t, root)
+	needed := []string{"internal/tools/extensions"}
+	for i := 0; i < len(needed); i++ {
+		for _, imp := range imports[needed[i]] {
+			if dep, own := strings.CutPrefix(imp, modulePath+"/"); own && !slices.Contains(needed, dep) {
+				needed = append(needed, dep)
+			}
+		}
+	}
+	for _, pkg := range needed {
+		if line := "COPY " + pkg + "/ " + pkg + "/\n"; !strings.Contains(stage, line) {
+			t.Errorf("the extensions-tool stage of the Dockerfile lacks %q: the installer is built from %s", strings.TrimSpace(line), pkg)
+		}
+	}
 }

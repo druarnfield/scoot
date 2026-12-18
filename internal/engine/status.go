@@ -70,5 +70,6 @@ type PipelineStatus struct {
 }
 
 // OutcomeRunning is the outcome status shows for a run or pipeline run that
-// is still going. Only status shows it: an operation never returns it.
+// is still going. Only Status returns it: a run never records it as how it
+// ended.
 const OutcomeRunning Outcome = "running"

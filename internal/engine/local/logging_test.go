@@ -3,10 +3,11 @@ package local_test
 import (
 	"context"
 	"encoding/json"
-	"github.com/druarnfield/scoot/internal/testdb"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/druarnfield/scoot/internal/testdb"
 
 	"github.com/druarnfield/scoot/internal/engine"
 	"github.com/druarnfield/scoot/internal/engine/local"
@@ -272,5 +273,28 @@ func TestAPasswordIsRedactedFromAPlan(t *testing.T) {
 	doc, _ := json.Marshal(result)
 	if strings.Contains(string(doc), secret) {
 		t.Errorf("the plan shows the password: %s", doc)
+	}
+}
+
+// A panic once the run has its id and its result is still the engine error
+// internal, and the result that comes back with it is empty: a result with
+// a run id would tell the caller the run had already logged why it stopped,
+// and nothing would say "internal error".
+func TestAPanicOnceARunHasStartedReturnsInternalAndNoResult(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	f.Exec("CREATE TABLE " + f.Table("src") + " (id int NOT NULL)")
+	dir := projectOf(t, f, map[string]string{"dst": fullPipeline(f, "src", "dst")})
+	result, _, err := runWith(t, env(f.Env()), engine.RunRequest{ProjectDir: dir}, func(ev engine.Event) {
+		if ev.Event == engine.EventRunStarted {
+			panic("the sink broke")
+		}
+	})
+	engErr := engineError(t, err, engine.CodeInternal)
+	if !strings.Contains(engErr.Message, "the sink broke") {
+		t.Errorf("error: %+v", engErr)
+	}
+	if result.RunID != "" || result.Pipelines != nil {
+		t.Errorf("the result of a run that panicked: %+v, want none", result)
 	}
 }

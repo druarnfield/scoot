@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/druarnfield/scoot/internal/source"
+	"github.com/druarnfield/scoot/internal/sqltext"
 )
 
 // sqlServerType is the target type of a SQL Server column, when it is one
@@ -94,7 +95,7 @@ type CodePageColumn struct {
 func (e *CodePageStrings) Error() string {
 	parts := make([]string, len(e.Columns))
 	for i, c := range e.Columns {
-		parts[i] = fmt.Sprintf("column %s is %s: write CAST(<expression> AS %s) AS %s", c.Column, c.Type, c.CastTo, bracket(c.Column))
+		parts[i] = fmt.Sprintf("column %s is %s: write CAST(<expression> AS %s) AS %s", c.Column, c.Type, c.CastTo, sqltext.Bracket(c.Column))
 	}
 	noun := "a code-page string, which a query cannot carry as text"
 	if len(parts) > 1 {

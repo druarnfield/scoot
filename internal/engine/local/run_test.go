@@ -250,7 +250,7 @@ func TestTheFirstRunOfAFullPipelineCreatesAndLoadsItsTarget(t *testing.T) {
 
 		rows = f.Query(`SELECT project, target, strategy, group_by, discarded, started_at, finished_at, outcome, skip_reason,
 				extract_ms, check_ms, load_ms, apply_ms, rows_extracted, rows_inserted, rows_deleted, groups_replaced,
-				definition_change, error_number, error_message
+				definition_change, error_code, error_number, error_message
 			FROM _scoot.pipeline_runs WHERE run_id = N'` + result.RunID + `' AND pipeline = N'orders'`)
 		if len(rows) != 1 {
 			t.Fatalf("%d pipeline_runs rows", len(rows))
@@ -269,7 +269,7 @@ func TestTheFirstRunOfAFullPipelineCreatesAndLoadsItsTarget(t *testing.T) {
 		if mssql.Int(p[13]) != 3 || mssql.Int(p[14]) != 3 || mssql.Null(p[15]) || mssql.Int(p[15]) != 0 || !mssql.Null(p[16]) {
 			t.Errorf("change summary: %v", p[13:17])
 		}
-		if !mssql.Null(p[17]) || !mssql.Null(p[18]) || !mssql.Null(p[19]) {
+		if !mssql.Null(p[17]) || !mssql.Null(p[18]) || !mssql.Null(p[19]) || !mssql.Null(p[20]) {
 			t.Errorf("definition_change and error: %v", p[17:])
 		}
 
@@ -352,24 +352,22 @@ func failedPipeline(t *testing.T, result engine.RunResult, err error, code engin
 }
 
 // recorded is the pipeline run's row: its outcome, error number and error
-// message. The message is recorded after the error's code ("load_failed:
-// …"); recorded checks there is one and returns the message without it.
+// message, which is the error's text and nothing else. A failed row's
+// error_code must be the code of the result's error; recorded checks a
+// failed row has one.
 func recorded(t *testing.T, f *testdb.Fixture, runID, pipeline string) (string, any, string) {
 	t.Helper()
-	rows := f.Query("SELECT outcome, error_number, error_message, finished_at FROM _scoot.pipeline_runs WHERE run_id = N'" + runID + "' AND pipeline = N'" + pipeline + "'")
+	rows := f.Query("SELECT outcome, error_number, error_message, finished_at, error_code FROM _scoot.pipeline_runs WHERE run_id = N'" + runID + "' AND pipeline = N'" + pipeline + "'")
 	if len(rows) != 1 {
 		t.Fatalf("%d pipeline_runs rows for %s", len(rows), pipeline)
 	}
 	if mssql.Null(rows[0][3]) {
 		t.Errorf("the failed pipeline run has no finished_at")
 	}
-	message := mssql.String(rows[0][2])
-	if code := regexp.MustCompile(`^[a-z][a-z_]*: `).FindString(message); code != "" {
-		message = message[len(code):]
-	} else if !mssql.Null(rows[0][2]) {
-		t.Errorf("error_message %q does not start with the error's code", message)
+	if failed := mssql.String(rows[0][0]) == "failed"; failed == mssql.Null(rows[0][4]) {
+		t.Errorf("error_code is %v on a row whose outcome is %s", rows[0][4], mssql.String(rows[0][0]))
 	}
-	return mssql.String(rows[0][0]), rows[0][1], message
+	return mssql.String(rows[0][0]), rows[0][1], mssql.String(rows[0][2])
 }
 
 func TestAFailedSliceFailsThePipelineRunAndLeavesNothingBehind(t *testing.T) {
@@ -389,9 +387,10 @@ func TestAFailedSliceFailsThePipelineRunAndLeavesNothingBehind(t *testing.T) {
 	result, sink, err := runIn(t, f, dir)
 	p := failedPipeline(t, result, err, engine.FailLoadFailed)
 
-	// 2628: string or binary data would be truncated.
-	if p.Error.SQLErrorNumber == nil || *p.Error.SQLErrorNumber != 2628 {
-		t.Errorf("sql_error_number = %v, want 2628 (%s)", p.Error.SQLErrorNumber, p.Error.Message)
+	// Every load goes by the bulk path, whose errors carry the server's
+	// text and no error number.
+	if !strings.Contains(p.Error.Message, "String or binary data would be truncated") || p.Error.SQLErrorNumber != nil {
+		t.Errorf("the error is %q with sql_error_number %v; want the server's truncation text and no number", p.Error.Message, p.Error.SQLErrorNumber)
 	}
 	if p.ExtractMS == nil || p.CheckMS == nil || p.LoadMS != nil || p.ApplyMS != nil {
 		t.Errorf("stage durations: extract %v, check %v, load %v, apply %v; want only the finished stages", p.ExtractMS, p.CheckMS, p.LoadMS, p.ApplyMS)
@@ -403,8 +402,12 @@ func TestAFailedSliceFailsThePipelineRunAndLeavesNothingBehind(t *testing.T) {
 		t.Error("the load table was left behind")
 	}
 	outcome, number, message := recorded(t, f, result.RunID, "dst")
-	if outcome != "failed" || mssql.Int(number) != 2628 || message != p.Error.Message {
+	if outcome != "failed" || number != nil || message != p.Error.Message {
 		t.Errorf("pipeline_runs: outcome %s, error_number %v, error_message %q", outcome, number, message)
+	}
+	// The code has a column of its own; the message is the error's text.
+	if code := mssql.String(one(t, f, "SELECT error_code FROM _scoot.pipeline_runs WHERE run_id = N'"+result.RunID+"'")); code != "load_failed" {
+		t.Errorf("pipeline_runs.error_code = %q, want load_failed", code)
 	}
 	if n := mssql.Int(one(t, f, "SELECT COUNT(*) FROM _scoot.targets WHERE project = N'"+f.Project+"'")); n != 0 {
 		t.Errorf("%d targets rows after a failed first run", n)
@@ -742,4 +745,70 @@ func TestATargetAnotherRunHoldsFailsThePipelineRunAtOnce(t *testing.T) {
 	if result, _, err := runIn(t, f, dir); err != nil || result.Outcome != engine.OutcomeSucceeded {
 		t.Errorf("after the lock was freed: outcome %s, %v, %+v", result.Outcome, err, result.Pipelines)
 	}
+}
+
+// No two pipelines may share a target once the default database is filled
+// in. When the environment's database is a variable, validate cannot know
+// it, so plan and run refuse the project as soon as the variable is read.
+func TestTwoPipelinesThatShareATargetOnceTheDatabaseIsResolvedAreRefused(t *testing.T) {
+	files := runFiles()
+	files["scoot_project.yaml"] = strings.Replace(runProject, "database: analytics_dev", "database: {env: DEV_DATABASE}", 1)
+	files["pipelines/orders_again.yaml"] = "source: erp\ntable: dbo.orders\ntarget: Warehouse.STG.Orders\nstrategy: append\n"
+	dir := writeProject(t, files)
+	// No extension directory is set: were anything opened, the error would
+	// be extension_unavailable.
+	vars := map[string]string{"DEV_HOST": "db", "DEV_USER": "u", "DEV_PASSWORD": "p", "ERP_HOST": "erp01", "ERP_PASSWORD": "p", "DEV_DATABASE": "warehouse"}
+	e := local.New(engine.Options{LookupEnv: env(vars)})
+
+	_, err := e.Run(context.Background(), engine.RunRequest{ProjectDir: dir})
+	engErr := engineError(t, err, engine.CodeInvalidProject)
+	if len(engErr.Problems) != 1 {
+		t.Fatalf("problems: %+v", engErr.Problems)
+	}
+	p := engErr.Problems[0]
+	if p.Path != "pipelines/orders_again.yaml" || p.Line != 3 {
+		t.Errorf("the problem is at %s line %d, want the second pipeline's target", p.Path, p.Line)
+	}
+	for _, want := range []string{"warehouse.stg.orders", `"orders"`, "pipelines/orders.yaml", "DEV_DATABASE", "no two pipelines may share a target"} {
+		if !strings.Contains(p.Message, want) {
+			t.Errorf("the problem does not say %s: %s", want, p.Message)
+		}
+	}
+	// Plan refuses it too, and a selection that leaves one of the two out
+	// changes nothing: the project is not valid.
+	_, err = e.Plan(context.Background(), engine.PlanRequest{ProjectDir: dir, Select: []string{"orders"}})
+	engineError(t, err, engine.CodeInvalidProject)
+
+	// Another database, and the two targets are two tables.
+	vars["DEV_DATABASE"] = "elsewhere"
+	_, err = e.Run(context.Background(), engine.RunRequest{ProjectDir: dir})
+	engineError(t, err, engine.CodeExtensionUnavailable)
+}
+
+// A source's connection values are read with the environment's, before
+// anything connects: one that does not hold its field's type, or trust in
+// the certificate with a host name for it, is a problem of the project, as
+// it is for an environment, and every such problem is listed.
+func TestASourceValueThatCannotBeReadIsAProblemOfTheProjectNotAnUnreachableSource(t *testing.T) {
+	files := runFiles()
+	files["sources/erp.yaml"] = "type: sqlserver\nhost: {env: ERP_HOST}\nport: {env: ERP_PORT}\ndatabase: erp\nuser: reader\npassword: {env: ERP_PASSWORD}\n" +
+		"trust_server_certificate: {env: ERP_TRUST}\nhost_name_in_certificate: erp.example.internal\n"
+	dir := writeProject(t, files)
+	vars := map[string]string{"DEV_HOST": "db", "DEV_USER": "u", "DEV_PASSWORD": "p", "ERP_HOST": "erp01", "ERP_PASSWORD": "p",
+		"ERP_PORT": "fourteen", "ERP_TRUST": "true"}
+	e := local.New(engine.Options{LookupEnv: env(vars)})
+
+	_, err := e.Run(context.Background(), engine.RunRequest{ProjectDir: dir})
+	engErr := engineError(t, err, engine.CodeInvalidProject)
+	if len(engErr.Problems) != 2 {
+		t.Fatalf("problems: %+v", engErr.Problems)
+	}
+	if p := engErr.Problems[0]; p.Path != "sources/erp.yaml" || p.Line != 3 || !strings.Contains(p.Message, "ERP_PORT") || strings.Contains(p.Message, "fourteen") {
+		t.Errorf("first problem: %+v", p)
+	}
+	if p := engErr.Problems[1]; p.Path != "sources/erp.yaml" || p.Line != 8 || !strings.Contains(p.Message, "host_name_in_certificate") {
+		t.Errorf("second problem: %+v", p)
+	}
+	_, err = e.Plan(context.Background(), engine.PlanRequest{ProjectDir: dir})
+	engineError(t, err, engine.CodeInvalidProject)
 }

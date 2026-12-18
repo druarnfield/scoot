@@ -13,8 +13,10 @@ import (
 	"github.com/druarnfield/scoot/internal/duck"
 	"github.com/druarnfield/scoot/internal/engine"
 	"github.com/druarnfield/scoot/internal/mssql"
+	"github.com/druarnfield/scoot/internal/numtext"
 	"github.com/druarnfield/scoot/internal/plan"
 	"github.com/druarnfield/scoot/internal/project"
+	"github.com/druarnfield/scoot/internal/sqltext"
 	"github.com/druarnfield/scoot/internal/state"
 )
 
@@ -36,13 +38,13 @@ type Request struct {
 	LookupEnv project.Lookup
 	// Target is the target, its database filled in.
 	Target definition.Table
+	// FullRefresh says the run is a full refresh: the target's rows are
+	// discarded and the current extract loaded, whatever the strategy.
+	FullRefresh bool
 	// CreateSchemas, LoadConnections and LockWait are the environment's
 	// settings. LockWait is how long the control transaction waits for a
 	// lock a reader holds before the pipeline run fails.
-	CreateSchemas bool
-	// FullRefresh says the run is a full refresh: the target's rows are
-	// discarded and the current extract loaded, whatever the strategy.
-	FullRefresh     bool
+	CreateSchemas   bool
 	LoadConnections int
 	LockWait        time.Duration
 	// Name is a name no other pipeline run of this run has: lower-case
@@ -59,6 +61,12 @@ type Request struct {
 	// connection, waiting at most wait for a transaction that holds the
 	// row. It is how a commit that returned an error is resolved.
 	Recorded func(ctx context.Context, wait time.Duration) (string, error)
+	// Succeeded reads whether the pipeline has succeeded under the run's
+	// run key by now, in this run's project and environment; nil when the
+	// run has no key. It is called once the target's lock is held: a run
+	// that loaded the pipeline under the same key has committed by then,
+	// or cannot start.
+	Succeeded func(ctx context.Context) (*plan.EarlierSuccess, error)
 	// StagePoints is for the crash-safety tests only; it holds nothing in a
 	// released build.
 	StagePoints engine.StagePoints
@@ -150,7 +158,7 @@ func Run(ctx context.Context, req Request) (engine.PipelineResult, Applied) {
 	}}
 	// A statement of this pipeline run says so.
 	if req.Emit != nil {
-		ctx = mssql.WithTrace(ctx, func(statement string) {
+		ctx = duck.WithTrace(ctx, func(statement string) {
 			req.Emit(engine.Event{
 				Event: engine.EventLog, Level: engine.LevelDebug, RunID: &r.RunID, Pipeline: &r.Pipeline.Name, Message: statement,
 			})
@@ -205,9 +213,23 @@ func (r *run) stages(ctx context.Context) *failure {
 		return failWith(engine.FailApplyFailed, err, "could not set the lock wait of the control transaction")
 	}
 
+	// The run key is read again now the lock is held. The run read it when
+	// it started, and another run under the same key may have loaded this
+	// pipeline since: without this an append would load twice under one key.
+	var succeeded *plan.EarlierSuccess
+	if r.Succeeded != nil {
+		if succeeded, err = r.Succeeded(ctx); err != nil {
+			return failWith(engine.FailApplyFailed, err, "could not read whether %s has already succeeded under the run key", r.Pipeline.Name)
+		}
+	}
+
 	// The source is connected to afresh for each pipeline run, so a source
-	// that came back during a long run is used.
-	conn := ConnectSource(ctx, r.DB, "src_"+r.Name, r.Source, r.LookupEnv)
+	// that came back during a long run is used. A pipeline that has already
+	// succeeded under the run key reads nothing of it.
+	var conn SourceConnection
+	if succeeded == nil {
+		conn = ConnectSource(ctx, r.DB, "src_"+r.Name, r.Source, r.LookupEnv)
+	}
 	defer func() {
 		// A cancelled pipeline run does not wait for its source to detach.
 		if ctx.Err() != nil {
@@ -227,6 +249,7 @@ func (r *run) stages(ctx context.Context) *failure {
 		Environment: r.Environment, Project: r.Project, StateSchemaExists: true,
 		Pipeline: r.Pipeline, Source: r.Source, Connection: conn,
 		Target: target, CreateSchemas: r.CreateSchemas, FullRefresh: r.FullRefresh,
+		Succeeded: succeeded,
 	})
 	if err != nil {
 		return failWith(engine.FailApplyFailed, err, "could not read what is at %s", target)
@@ -265,7 +288,7 @@ func (r *run) stages(ctx context.Context) *failure {
 	// Extract: the source's rows are read into DuckDB as one stream, through
 	// the generated SELECT or the author's query as written.
 	stage := "stage_" + r.Name
-	defer r.DB.ExecContext(context.WithoutCancel(ctx), `DROP TABLE IF EXISTS "`+stage+`"`)
+	defer r.DB.ExecContext(context.WithoutCancel(ctx), "DROP TABLE IF EXISTS "+sqltext.DuckName(stage))
 	started := time.Now()
 	var extracted atomic.Int64
 	stop := r.progress(engine.StageExtract, started, &extracted)
@@ -288,7 +311,7 @@ func (r *run) stages(ctx context.Context) *failure {
 	if rows == 0 && decision.Action == engine.ActionDiscardAndReload {
 		held := "the rows"
 		if n := facts.Input.Target.Rows; n != nil {
-			held = "the " + count(*n, "row")
+			held = "the " + numtext.Count(*n, "row")
 		}
 		return fail(engine.FailEmptyExtract,
 			"the extract is empty, and the full refresh of %s would discard %s of %s and load nothing: a full refresh fails on an empty extract as a full pipeline does",
@@ -312,9 +335,15 @@ func (r *run) stages(ctx context.Context) *failure {
 	// What the load table holds and which extract column fills each of its
 	// columns. A whole-table switch needs the load table laid out as the
 	// target is: the target's column order and its spelling of each name.
+	// Rows inserted into a target that exists are moved by column name, so
+	// the load table takes the target's spelling of each name it has.
 	loadDef, extractNames := def, def.Names()
-	if swap == engine.ActionTruncateAndSwitch {
-		loadDef, extractNames = definition.InOrderOf(definition.Definition{Columns: facts.Input.Target.Columns}, def)
+	live := definition.Definition{Columns: facts.Input.Target.Columns}
+	switch {
+	case swap == engine.ActionTruncateAndSwitch:
+		loadDef, extractNames = definition.InOrderOf(live, def)
+	case swap == engine.ActionInsert || swap == engine.ActionReplaceGroups:
+		loadDef = definition.SpelledAs(live, def)
 	}
 	// A load table that becomes the target, or is switched into it, is
 	// given the declared clustered index once it is filled. One whose rows
@@ -322,7 +351,7 @@ func (r *run) stages(ctx context.Context) *failure {
 	// the target's index.
 	var loadKey []string
 	if decision.Action != engine.ActionInsert && decision.Action != engine.ActionReplaceGroups {
-		loadKey = spelledAs(decision.ClusteredIndex, loadDef)
+		loadKey = loadDef.Spelled(decision.ClusteredIndex)
 	}
 
 	// Load: fill the load table, a bare heap, over several connections.
@@ -360,7 +389,7 @@ func (r *run) stages(ctx context.Context) *failure {
 		change.groups = new(int64)
 	}
 	if moves {
-		if err := r.apply(ctx, control, decision, swap, facts.Input.Target.ClusteredIndex, load, def, groupBy, &change); err != nil {
+		if err := r.apply(ctx, control, decision, swap, facts.Input.Target.ClusteredIndex, load, loadDef, loadDef.Spelled(groupBy), &change); err != nil {
 			control.Rollback()
 			r.dropLoadTable(ctx, load)
 			return r.applyFailure(err, "could not change %s", target)
@@ -500,22 +529,6 @@ func (r *run) applyFailure(err error, format string, args ...any) *failure {
 	return failWith(engine.FailApplyFailed, err, format, args...)
 }
 
-// count is a number and its noun: 1 row, 1,234 rows.
-func count(n int64, noun string) string {
-	digits := fmt.Sprint(n)
-	var b strings.Builder
-	for i, d := range digits {
-		if i > 0 && (len(digits)-i)%3 == 0 {
-			b.WriteByte(',')
-		}
-		b.WriteRune(d)
-	}
-	if n == 1 {
-		return b.String() + " " + noun
-	}
-	return b.String() + " " + noun + "s"
-}
-
 func seconds(d time.Duration) string {
 	if d == time.Second {
 		return "1 second"
@@ -528,7 +541,8 @@ func seconds(d time.Duration) string {
 //
 // how is the way the load table reaches the target: the decision's action,
 // or for a full refresh the swap of full it takes. live is the target's
-// clustered index as it is.
+// clustered index as it is. def is the load table's definition and groupBy
+// the grouping columns as it spells them.
 func (r *run) apply(ctx context.Context, control *mssql.Tx, decision plan.Decision, how engine.Action, live *definition.Index, load definition.Table, def definition.Definition, groupBy []string, change *changed) error {
 	target := r.Target
 	if groupBy != nil {
@@ -591,7 +605,7 @@ func (r *run) apply(ctx context.Context, control *mssql.Tx, decision plan.Decisi
 			}
 		}
 		if decision.ClusteredIndex != nil {
-			if _, err := control.Exec(ctx, definition.CreateClusteredIndex(target, decision.ClusteredIndex)); err != nil {
+			if _, err := control.Exec(ctx, definition.CreateClusteredIndex(target, def.Spelled(decision.ClusteredIndex))); err != nil {
 				return err
 			}
 		}
@@ -641,8 +655,6 @@ func (r *run) check(ctx context.Context, stage string, def definition.Definition
 	return nil
 }
 
-func quoteDuck(name string) string { return `"` + strings.ReplaceAll(name, `"`, `""`) + `"` }
-
 // load creates the load table and fills it, each of its columns from the
 // extract column named for it: the staged extract is cut into
 // equal slices, each one atomic bulk insert on a connection of its own. A
@@ -666,7 +678,7 @@ func (r *run) load(ctx context.Context, load definition.Table, def definition.De
 	names := def.Names()
 	quoted := make([]string, len(extractNames))
 	for i, name := range extractNames {
-		quoted[i] = `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
+		quoted[i] = sqltext.DuckName(name)
 	}
 	slices := cut(rows, r.LoadConnections)
 	sliceCtx, cancel := context.WithCancel(ctx)
@@ -681,8 +693,8 @@ func (r *run) load(ctx context.Context, load definition.Table, def definition.De
 		go func() {
 			defer wg.Done()
 			// The rows so far are counted as they are read from the stage.
-			query := fmt.Sprintf(`SELECT %s FROM "%s" WHERE rowid >= %d AND rowid < %d AND %s`, strings.Join(quoted, ", "), stage, s.from, s.to, duck.RowCounter)
-			_, err := r.Environment.BulkInsert(sliceCtx, load.Database, load.Schema, load.Name, names, query)
+			query := fmt.Sprintf(`SELECT %s FROM %s WHERE rowid >= %d AND rowid < %d AND %s`, strings.Join(quoted, ", "), sqltext.DuckName(stage), s.from, s.to, duck.RowCounter)
+			_, err := r.Environment.BulkInsert(sliceCtx, load.Database, load.Schema, load.Name, names, query, s.to-s.from)
 			if err != nil {
 				mu.Lock()
 				if first == nil {
@@ -717,24 +729,6 @@ func (r *run) buildIndex(ctx context.Context, load definition.Table, key []strin
 	return nil
 }
 
-// spelledAs is a key with each column as a definition spells it: a table
-// laid out as its target is takes the target's spelling of each name.
-func spelledAs(key []string, def definition.Definition) []string {
-	if key == nil {
-		return nil
-	}
-	out := make([]string, len(key))
-	for i, name := range key {
-		out[i] = name
-		for _, c := range def.Columns {
-			if strings.EqualFold(c.Name, name) {
-				out[i] = c.Name
-			}
-		}
-	}
-	return out
-}
-
 // dropLoadTable drops the load table, if there may be one, on a best-effort
 // basis: a failure is a warning, and the next run of the pipeline drops the
 // leftover. It runs whatever became of the pipeline run's context, for a
@@ -766,17 +760,7 @@ func (r *run) groupBy(def definition.Definition) []string {
 	if r.Pipeline.File.Strategy != project.StrategyGroupReplace {
 		return nil
 	}
-	out := []string{}
-	for _, written := range r.Pipeline.File.GroupBy {
-		name := written
-		for _, c := range def.Columns {
-			if strings.EqualFold(c.Name, written) {
-				name = c.Name
-			}
-		}
-		out = append(out, name)
-	}
-	return out
+	return append([]string{}, def.Spelled(r.Pipeline.File.GroupBy)...)
 }
 
 // progress reports a running stage every ProgressEvery until stop is

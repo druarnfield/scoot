@@ -14,6 +14,7 @@ import (
 	"github.com/druarnfield/scoot/internal/duck"
 	"github.com/druarnfield/scoot/internal/engine"
 	"github.com/druarnfield/scoot/internal/mssql"
+	"github.com/druarnfield/scoot/internal/numtext"
 	"github.com/druarnfield/scoot/internal/pipelinerun"
 	"github.com/druarnfield/scoot/internal/plan"
 	"github.com/druarnfield/scoot/internal/project"
@@ -40,6 +41,15 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 		r := c.redactor()
 		result, err = engine.Redact(r, result), r.Error(err)
 	}()
+	// A run that panicked returns no result. A result with a run id beside
+	// an error says the run has logged the error and its closing line
+	// itself, and after a panic it has logged neither.
+	defer func() {
+		var engErr *engine.Error
+		if errors.As(err, &engErr) && engErr.Code == engine.CodeInternal {
+			result = engine.RunResult{}
+		}
+	}()
 	defer c.recovered(&err)
 	if err := ctx.Err(); err != nil {
 		return engine.RunResult{}, err
@@ -51,17 +61,17 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 	if err != nil {
 		return engine.RunResult{}, err
 	}
-	job, err := e.prepare(c, req.ProjectDir, req.Environment, req.Select, req.Exclude)
+	prep, err := e.prepare(c, req.ProjectDir, req.Environment, req.Select, req.Exclude, withSources)
 	if err != nil {
 		return engine.RunResult{}, err
 	}
 	// Every statement of the run is a debug event.
 	if c.enabled(engine.LevelDebug) {
-		ctx = mssql.WithTrace(ctx, func(statement string) {
+		ctx = duck.WithTrace(ctx, func(statement string) {
 			c.emit(engine.Event{Event: engine.EventLog, Level: engine.LevelDebug, RunID: &runID, Message: statement})
 		})
 	}
-	p, envName, settings, pipelines, lookup := job.project, job.envName, job.settings, job.pipelines, job.lookup
+	p, envName, settings, pipelines, lookup := prep.project, prep.envName, prep.settings, prep.pipelines, prep.lookup
 
 	result = engine.RunResult{
 		RunID: runID, Project: p.File.Name, Environment: envName, FullRefresh: req.FullRefresh,
@@ -119,7 +129,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 		return result, nil
 	}
 
-	db, instance, err := e.connect(ctx, job)
+	db, instance, err := e.connect(ctx, prep)
 	if err != nil {
 		return early(err)
 	}
@@ -141,7 +151,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 		}
 		closeAll()
 	}()
-	st := &stateWriter{db: db, instance: instance, config: instanceConfig(job.settings)}
+	st := &stateWriter{db: db, instance: instance, config: instanceConfig(prep.settings)}
 	tidy = append(tidy, st.close)
 
 	if err := migrate(ctx, instance); err != nil {
@@ -168,7 +178,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 
 	// What already succeeded under the run key is read once, before the run
 	// records anything of its own.
-	earlier, err := succeededUnder(ctx, instance, job, req.RunKey)
+	earlier, err := succeededUnder(ctx, instance, prep, req.RunKey)
 	if err != nil {
 		return early(err)
 	}
@@ -188,13 +198,13 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 	result.StartedAt = rfc3339(startedAt)
 	c.emit(engine.Event{
 		Event: engine.EventRunStarted, Level: engine.LevelInfo, RunID: &runID,
-		Message: fmt.Sprintf("run %s started: project %s, environment %s, %s", runID, p.File.Name, envName, count(len(pipelines), "pipeline")),
+		Message: fmt.Sprintf("run %s started: project %s, environment %s, %s", runID, p.File.Name, envName, numtext.Count(len(pipelines), "pipeline")),
 	})
 	if swept.Runs > 0 || swept.PipelineRuns > 0 {
 		c.emit(engine.Event{
 			Event: engine.EventLog, Level: engine.LevelWarn, RunID: &runID,
 			Message: fmt.Sprintf("marked %s and %s as interrupted: their process ended without recording an outcome",
-				count(int(swept.Runs), "earlier run"), count(int(swept.PipelineRuns), "pipeline run")),
+				numtext.Count(swept.Runs, "earlier run"), numtext.Count(swept.PipelineRuns, "pipeline run")),
 		})
 	}
 
@@ -237,7 +247,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 			break
 		}
 		target := targetOf(pipeline, settings.Database)
-		if skip := skipped(job, pipeline, earlier); skip != nil {
+		if skip := skipped(prep, pipeline, earlier); skip != nil {
 			// The reason goes into the state row: redacted first.
 			pr := engine.Redact(c.redactor(), result.Pipelines[i])
 			outcome := engine.OutcomeSkipped
@@ -276,6 +286,19 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 			Message: fmt.Sprintf("started: %s into %s", pipeline.File.Strategy, target),
 		})
 		started := time.Now()
+		// With a run key, the pipeline run reads it again under its
+		// target's lock: another run under the key may have loaded the
+		// pipeline since this one started.
+		var succeeded func(context.Context) (*plan.EarlierSuccess, error)
+		if req.RunKey != "" {
+			succeeded = func(ctx context.Context) (*plan.EarlierSuccess, error) {
+				found, err := succeededUnder(ctx, st.instance, prep, req.RunKey)
+				if e, ok := found[pipeline.Name]; ok {
+					return &e, err
+				}
+				return nil, err
+			}
+		}
 		pr, applied := pipelinerun.Run(ctx, pipelinerun.Request{
 			DB: db, Environment: st.instance, Project: p.File.Name, RunID: runID,
 			Pipeline: pipeline, Source: p.Source(pipeline.File.Source), LookupEnv: lookup,
@@ -286,6 +309,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 			Recorded: func(ctx context.Context, wait time.Duration) (string, error) {
 				return st.recorded(ctx, runID, pipeline.Name, wait)
 			},
+			Succeeded:   succeeded,
 			StagePoints: e.opts.StagePoints,
 		})
 		// The failure's message goes into the state row: redacted first.
@@ -404,16 +428,16 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 
 // succeededUnder reads the pipelines that already succeeded under the run
 // key in this project and environment; none when there is no key.
-func succeededUnder(ctx context.Context, instance mssql.Runner, j *job, runKey string) (map[string]plan.EarlierSuccess, error) {
+func succeededUnder(ctx context.Context, instance mssql.Runner, prep *prepared, runKey string) (map[string]plan.EarlierSuccess, error) {
 	if runKey == "" {
 		return nil, nil
 	}
-	found, err := state.SucceededUnder(ctx, instance, j.project.File.Name, j.envName, runKey)
+	found, err := state.SucceededUnder(ctx, instance, prep.project.File.Name, prep.envName, runKey)
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, ctxErr
 		}
-		return nil, unreadable(j.envName, err, "the earlier runs under the run key could not be read from %s", state.Schema)
+		return nil, unreadable(prep.envName, err, "the earlier runs under the run key could not be read from %s", state.Schema)
 	}
 	earlier := map[string]plan.EarlierSuccess{}
 	for pipeline, e := range found {
@@ -424,12 +448,12 @@ func succeededUnder(ctx context.Context, instance mssql.Runner, j *job, runKey s
 
 // skipped is why a run skips a pipeline that already succeeded under its run
 // key, or nil when it runs. The decision is the one plan shows.
-func skipped(j *job, pipeline *project.Pipeline, earlier map[string]plan.EarlierSuccess) *engine.Skip {
+func skipped(prep *prepared, pipeline *project.Pipeline, earlier map[string]plan.EarlierSuccess) *engine.Skip {
 	e, found := earlier[pipeline.Name]
 	if !found {
 		return nil
 	}
-	d := plan.Decide(skipInput(j, pipeline, e))
+	d := plan.Decide(skipInput(prep, pipeline, e))
 	if d.Skip == nil {
 		return nil
 	}
@@ -438,11 +462,11 @@ func skipped(j *job, pipeline *project.Pipeline, earlier map[string]plan.Earlier
 
 // skipInput is what a decision about a pipeline that already succeeded under
 // the run key is made from: nothing of its source or target is read.
-func skipInput(j *job, pipeline *project.Pipeline, e plan.EarlierSuccess) plan.Input {
+func skipInput(prep *prepared, pipeline *project.Pipeline, e plan.EarlierSuccess) plan.Input {
 	// With an earlier success Inspect reads nothing, so it cannot fail.
 	facts, _ := pipelinerun.Inspect(context.Background(), pipelinerun.Subject{
-		Project: j.project.File.Name, Pipeline: pipeline, Source: j.project.Source(pipeline.File.Source),
-		Target: targetOf(pipeline, j.settings.Database), CreateSchemas: j.settings.CreateSchemas, Succeeded: &e,
+		Project: prep.project.File.Name, Pipeline: pipeline, Source: prep.project.Source(pipeline.File.Source),
+		Target: targetOf(pipeline, prep.settings.Database), CreateSchemas: prep.settings.CreateSchemas, Succeeded: &e,
 	})
 	return facts.Input
 }
@@ -470,12 +494,10 @@ func (w *stateWriter) write(ctx context.Context, do func(*mssql.Server) error, f
 	if ctx.Err() != nil {
 		return unwritable(first, format, args...)
 	}
-	fresh, err := mssql.Connect(ctx, w.db, fmt.Sprintf("environment_r%d", len(w.replaced)+1), w.config)
+	fresh, err := w.reconnect(ctx)
 	if err != nil {
 		return unwritable(first, format+", and reconnecting to the environment failed (%v)", append(args, err)...)
 	}
-	w.replaced = append(w.replaced, w.instance)
-	w.instance = fresh
 	if err := do(fresh); err != nil {
 		return unwritable(err, format+", on a fresh connection either", args...)
 	}
@@ -486,13 +508,23 @@ func (w *stateWriter) write(ctx context.Context, do func(*mssql.Server) error, f
 // the environment: the one it was written on may be the one that failed.
 // The fresh connection is the one in use from then on.
 func (w *stateWriter) recorded(ctx context.Context, runID, pipeline string, wait time.Duration) (string, error) {
-	fresh, err := mssql.Connect(ctx, w.db, fmt.Sprintf("environment_r%d", len(w.replaced)+1), w.config)
+	fresh, err := w.reconnect(ctx)
 	if err != nil {
 		return "", fmt.Errorf("reconnecting to the environment failed: %w", err)
 	}
+	return state.RecordedOutcome(ctx, fresh, runID, pipeline, wait)
+}
+
+// reconnect opens a fresh connection to the environment and makes it the
+// one in use. The one before it stays open: see replaced.
+func (w *stateWriter) reconnect(ctx context.Context) (*mssql.Server, error) {
+	fresh, err := mssql.Connect(ctx, w.db, fmt.Sprintf("environment_r%d", len(w.replaced)+1), w.config)
+	if err != nil {
+		return nil, err
+	}
 	w.replaced = append(w.replaced, w.instance)
 	w.instance = fresh
-	return state.RecordedOutcome(ctx, fresh, runID, pipeline, wait)
+	return fresh, nil
 }
 
 func (w *stateWriter) close() {
@@ -502,23 +534,33 @@ func (w *stateWriter) close() {
 	}
 }
 
-// job is what an operation on a project's pipelines works from: the valid
+// prepared is what an operation on a project's pipelines works from: the valid
 // project, the chosen environment with its connection values resolved, and
 // the selected pipelines in name order.
-type job struct {
+type prepared struct {
 	project   *project.Project
 	envName   string
 	settings  project.ResolvedEnvironment
 	pipelines []*project.Pipeline
 	lookup    project.Lookup
+	// sources says the operation reads the selected pipelines' sources, as
+	// plan and run do and status does not.
+	sources bool
 }
 
-// prepare does everything plan and run do before connecting: the same
+// Whether an operation reads the selected pipelines' sources.
+const (
+	withSources    = true
+	withoutSources = false
+)
+
+// prepare does everything an operation does before connecting: the same
 // validation as validate, the engine version, the environment, the
-// selection, and the variables of the chosen environment and of the sources
-// the selected pipelines use, and no others. From the moment the project is
-// read, c redacts the values of its password variables.
-func (e *Engine) prepare(c *call, projectDir, environment string, selectors, excludes []string) (*job, error) {
+// selection, and the variables of the chosen environment and, when the
+// operation reads sources, of the sources the selected pipelines use, and
+// no others. From the moment the project is read, c redacts the values of
+// its password variables.
+func (e *Engine) prepare(c *call, projectDir, environment string, selectors, excludes []string, sources bool) (*prepared, error) {
 	loaded, err := project.Load(projectDir)
 	if err != nil {
 		return nil, err
@@ -541,37 +583,47 @@ func (e *Engine) prepare(c *call, projectDir, environment string, selectors, exc
 		return nil, err
 	}
 
-	needed := env.EnvVars()
+	// The sources the selected pipelines use, each once, when they are read.
+	var used []*project.Source
 	for _, pipeline := range pipelines {
-		if src := p.Source(pipeline.File.Source); src != nil {
-			needed = append(needed, src.EnvVars()...)
+		if src := p.Source(pipeline.File.Source); sources && src != nil && !slices.Contains(used, src) {
+			used = append(used, src)
 		}
+	}
+	needed := env.EnvVars()
+	for _, src := range used {
+		needed = append(needed, src.EnvVars()...)
 	}
 	if missing := project.MissingEnvVars(lookup, needed); len(missing) > 0 {
 		noun := "the environment variable"
 		if len(missing) > 1 {
 			noun = "the environment variables"
 		}
-		return nil, &engine.Error{
-			Code:     engine.CodeMissingEnvVar,
-			Message:  fmt.Sprintf("%s %s must be set and not empty", noun, strings.Join(missing, ", ")),
-			Problems: []engine.Problem{},
-		}
+		return nil, engine.Errorf(engine.CodeMissingEnvVar, "%s %s must be set and not empty", noun, strings.Join(missing, ", "))
 	}
 	settings, problems := env.Resolve(lookup)
+	// The sources the selected pipelines use are read now too: a value that
+	// cannot be read is a problem of the project, not a source that is down.
+	for _, src := range used {
+		problems = append(problems, src.ResolveProblems(lookup)...)
+	}
+	if len(problems) == 0 {
+		// Only now is a default database given by a variable known.
+		problems = p.SharedTargets(env, settings.Database)
+	}
 	if len(problems) > 0 {
 		return nil, invalidProject(problems)
 	}
-	return &job{project: p, envName: envName, settings: settings, pipelines: pipelines, lookup: lookup}, nil
+	return &prepared{project: p, envName: envName, settings: settings, pipelines: pipelines, lookup: lookup, sources: sources}, nil
 }
 
 // connect opens the call's DuckDB, with the source extensions the selected
-// pipelines need, and connects to the environment's instance. The caller
-// closes both.
-func (e *Engine) connect(ctx context.Context, j *job) (*duck.DB, *mssql.Server, error) {
+// pipelines need when the operation reads sources, and connects to the
+// environment's instance. The caller closes both.
+func (e *Engine) connect(ctx context.Context, prep *prepared) (*duck.DB, *mssql.Server, error) {
 	var sourceExtensions []string
-	for _, pipeline := range j.pipelines {
-		if src := j.project.Source(pipeline.File.Source); src != nil && src.Type == project.SourceOracle && !slices.Contains(sourceExtensions, "oracle_scanner") {
+	for _, pipeline := range prep.pipelines {
+		if src := prep.project.Source(pipeline.File.Source); prep.sources && src != nil && src.Type == project.SourceOracle && !slices.Contains(sourceExtensions, "oracle_scanner") {
 			sourceExtensions = append(sourceExtensions, "oracle_scanner")
 		}
 	}
@@ -579,14 +631,10 @@ func (e *Engine) connect(ctx context.Context, j *job) (*duck.DB, *mssql.Server, 
 	if err != nil {
 		return nil, nil, err
 	}
-	instance, err := mssql.Connect(ctx, db, "environment", instanceConfig(j.settings))
+	instance, err := mssql.Connect(ctx, db, "environment", instanceConfig(prep.settings))
 	if err != nil {
 		db.Close()
-		return nil, nil, &engine.Error{
-			Code:     engine.CodeEnvironmentUnreachable,
-			Message:  fmt.Sprintf("the environment %s could not be connected to: %v", j.envName, err),
-			Problems: []engine.Problem{},
-		}
+		return nil, nil, engine.Errorf(engine.CodeEnvironmentUnreachable, "the environment %s could not be connected to: %v", prep.envName, err)
 	}
 	return db, instance, nil
 }
@@ -623,13 +671,13 @@ func unwritable(err error, format string, args ...any) error {
 	if err != nil {
 		msg += ": " + err.Error()
 	}
-	return &engine.Error{Code: engine.CodeStateUnwritable, Message: msg, Problems: []engine.Problem{}}
+	return engine.Errorf(engine.CodeStateUnwritable, "%s", msg)
 }
 
 func invalidProject(problems []engine.Problem) error {
 	return &engine.Error{
 		Code:     engine.CodeInvalidProject,
-		Message:  fmt.Sprintf("the project is not valid: %s", count(len(problems), "problem")),
+		Message:  fmt.Sprintf("the project is not valid: %s", numtext.Count(len(problems), "problem")),
 		Problems: problems,
 	}
 }
@@ -640,12 +688,7 @@ func (e *Engine) engineMatches(p *project.Project) error {
 	if _, differs := p.EngineProblem(e.version); !differs {
 		return nil
 	}
-	return &engine.Error{
-		Code: engine.CodeEngineVersionMismatch,
-		Message: fmt.Sprintf("the project is written for engine %s and this is engine %s; they must be equal exactly",
-			p.File.Engine, e.version),
-		Problems: []engine.Problem{},
-	}
+	return engine.Errorf(engine.CodeEngineVersionMismatch, "the project is written for engine %s and this is engine %s; they must be equal exactly", p.File.Engine, e.version)
 }
 
 func (e *Engine) lookup() project.Lookup {

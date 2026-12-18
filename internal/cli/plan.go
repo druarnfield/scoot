@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/druarnfield/scoot/internal/engine"
+	"github.com/druarnfield/scoot/internal/numtext"
 )
 
 // planCommand is `scoot plan`: what a run would do to each target, worked
@@ -84,7 +85,7 @@ var actionText = map[engine.Action]string{
 func planText(result engine.PlanResult) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "scoot plan   project %s   environment %s   %s selected", result.Project, result.Environment,
-		count(result.Summary.Selected, "pipeline"))
+		numtext.Count(result.Summary.Selected, "pipeline"))
 	if result.FullRefresh {
 		b.WriteString("   --full-refresh")
 	}
@@ -118,7 +119,7 @@ func planText(result engine.PlanResult) string {
 	}
 
 	s := result.Summary
-	fmt.Fprintf(&b, "\nPlan: %d would run, %d blocked, %d skipped, %s.\n", s.WouldRun, s.Blocked, s.Skipped, count(s.Warnings, "warning"))
+	fmt.Fprintf(&b, "\nPlan: %d would run, %d blocked, %d skipped, %s.\n", s.WouldRun, s.Blocked, s.Skipped, numtext.Count(s.Warnings, "warning"))
 	return b.String()
 }
 
@@ -157,7 +158,7 @@ func planAction(p engine.PipelinePlan) string {
 func planDefinition(p engine.PipelinePlan) string {
 	switch {
 	case len(p.DefinitionChanges) > 0:
-		return count(len(p.DefinitionChanges), "change")
+		return numtext.Count(len(p.DefinitionChanges), "change")
 	case p.FirstRun:
 		return "new"
 	case p.Outcome == engine.PlanBlocked, p.Outcome == engine.PlanSkipped:
@@ -178,13 +179,13 @@ func planNotes(p engine.PipelinePlan) string {
 		notes = append(notes, "creates schema")
 	}
 	if p.Action != nil && *p.Action == engine.ActionDiscardAndReload && p.TargetRows != nil {
-		notes = append(notes, count64(*p.TargetRows, "row")+" discarded")
+		notes = append(notes, numtext.Count(*p.TargetRows, "row")+" discarded")
 	}
 	if p.GrantsLost {
 		notes = append(notes, "grants lost")
 	}
 	if len(p.Warnings) > 0 {
-		notes = append(notes, count(len(p.Warnings), "warning"))
+		notes = append(notes, numtext.Count(len(p.Warnings), "warning"))
 	}
 	return strings.Join(notes, "; ")
 }
@@ -208,7 +209,7 @@ func planDetails(b *strings.Builder, p engine.PipelinePlan) {
 	case p.Action != nil && *p.Action == engine.ActionDiscardAndReload:
 		fmt.Fprintf(b, "%s   discards and reloads %s: %s\n", head, p.Target, planLost(p))
 	case len(p.DefinitionChanges) > 0:
-		fmt.Fprintf(b, "%s   %s in the definition of %s\n", head, count(len(p.DefinitionChanges), "change"), p.Target)
+		fmt.Fprintf(b, "%s   %s in the definition of %s\n", head, numtext.Count(len(p.DefinitionChanges), "change"), p.Target)
 	default:
 		fmt.Fprintf(b, "%s\n", head)
 	}
@@ -224,20 +225,33 @@ func planDetails(b *strings.Builder, p engine.PipelinePlan) {
 		if !c.Nullable {
 			typ += " NOT NULL"
 		}
-		row := []string{"    +", c.Column, typ}
-		for _, w := range p.Warnings {
-			if w.Column != nil && *w.Column == c.Column {
-				row = append(row, "warning: "+oneLine(w.Message))
-			}
-		}
-		rows = append(rows, row)
+		rows = append(rows, []string{"    +", c.Column, typ})
 	}
 	rows = append(rows, planChanges(p)...)
-	writeTable(b, rows)
+	// A warning about a column goes on the column's line, when it has one.
+	// A later run lists only the columns it changes, so the others' warnings
+	// follow the lines, as a warning about no column does.
+	var unplaced []engine.Warning
 	for _, w := range p.Warnings {
-		if w.Column == nil {
-			fmt.Fprintf(b, "    warning: %s\n", oneLine(w.Message))
+		placed := false
+		for i, row := range rows {
+			if w.Column != nil && row[1] == *w.Column {
+				rows[i], placed = append(row, "warning: "+oneLine(w.Message)), true
+				break
+			}
 		}
+		if !placed {
+			unplaced = append(unplaced, w)
+		}
+	}
+	writeTable(b, rows)
+	// Append and group replace touch nothing of a managed target when the
+	// extract is empty, a change to its definition included.
+	if p.Action != nil && (*p.Action == engine.ActionInsert || *p.Action == engine.ActionReplaceGroups) && len(p.DefinitionChanges) > 0 {
+		b.WriteString("    made by a run that extracts rows: an empty extract leaves the target as it is, and the change waits\n")
+	}
+	for _, w := range unplaced {
+		fmt.Fprintf(b, "    warning: %s\n", oneLine(w.Message))
 	}
 }
 
@@ -250,28 +264,12 @@ func planLost(p engine.PipelinePlan) string {
 		if *p.TargetRows == 1 {
 			verb = " is discarded"
 		}
-		lost = append(lost, "its "+count64(*p.TargetRows, "row")+verb)
+		lost = append(lost, "its "+numtext.Count(*p.TargetRows, "row")+verb)
 	}
 	if p.GrantsLost {
 		lost = append(lost, "grants made directly on it are lost")
 	}
 	return strings.Join(lost, " and ")
-}
-
-// count64 is a count with its noun, the digits grouped in threes.
-func count64(n int64, noun string) string {
-	digits := fmt.Sprintf("%d", n)
-	var grouped strings.Builder
-	for i, d := range digits {
-		if i > 0 && (len(digits)-i)%3 == 0 {
-			grouped.WriteByte(',')
-		}
-		grouped.WriteRune(d)
-	}
-	if n == 1 {
-		return grouped.String() + " " + noun
-	}
-	return grouped.String() + " " + noun + "s"
 }
 
 // planChanges is one row per definition change: + for an added column, -

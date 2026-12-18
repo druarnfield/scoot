@@ -1,8 +1,6 @@
 package plan
 
 import (
-	"strings"
-
 	"github.com/druarnfield/scoot/internal/definition"
 	"github.com/druarnfield/scoot/internal/engine"
 )
@@ -120,21 +118,8 @@ func side(c *definition.Column) *engine.DefinitionSide {
 // spelling where the extract has it: a declared column matches an extract
 // column ignoring case.
 func spelled(declared []string, def *definition.Definition) []string {
-	if declared == nil {
-		return nil
+	if def == nil {
+		return definition.Definition{}.Spelled(declared)
 	}
-	out := make([]string, len(declared))
-	for i, written := range declared {
-		out[i] = written
-		if def == nil {
-			continue
-		}
-		for _, c := range def.Columns {
-			if strings.EqualFold(c.Name, written) {
-				out[i] = c.Name
-				break
-			}
-		}
-	}
-	return out
+	return def.Spelled(declared)
 }

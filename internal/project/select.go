@@ -1,7 +1,6 @@
 package project
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 
@@ -49,5 +48,5 @@ func matches(selector string, pipeline *Pipeline) bool {
 }
 
 func selectionError(code engine.ErrorCode, format string, args ...any) error {
-	return &engine.Error{Code: code, Message: fmt.Sprintf(format, args...), Problems: []engine.Problem{}}
+	return engine.Errorf(code, format, args...)
 }

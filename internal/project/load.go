@@ -93,7 +93,7 @@ func Load(dir string) (*Loaded, error) {
 		} else if !errors.Is(err, fs.ErrNotExist) {
 			msg = fmt.Sprintf("cannot read %s in %s: %v", ProjectFileName, dir, errText(err))
 		}
-		return nil, &engine.Error{Code: engine.CodeNoProject, Message: msg, Problems: []engine.Problem{}}
+		return nil, engine.Errorf(engine.CodeNoProject, "%s", msg)
 	}
 
 	l := &loader{dir: dir, project: &Project{Dir: dir}}

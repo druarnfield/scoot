@@ -124,9 +124,10 @@ func TestOneCheckFailureReportsEveryOffendingColumnAndNothingIsWritten(t *testin
 // What section 8 marks not run and the test containers can settle: every
 // character the code page holds, U+0000 included if the server says so,
 // lands exactly in an overridden varchar column once the check has passed
-// it, in values of 50 characters, by the statement path (1,000 rows or
-// fewer) and by the bulk path.
-func TestEveryCharacterTheCheckPassesLandsExactlyOnBothWritePaths(t *testing.T) {
+// it, in values of 50 characters, in an extract of 1,000 rows or fewer and
+// in a larger one. (The extension would write the smaller one as INSERT
+// statements; scoot sends both by the bulk path.)
+func TestEveryCharacterTheCheckPassesLandsExactlyInASmallAndALargeExtract(t *testing.T) {
 	t.Parallel()
 	f := testdb.New(t)
 	src := f.Table("chars")
@@ -154,7 +155,7 @@ func TestEveryCharacterTheCheckPassesLandsExactlyOnBothWritePaths(t *testing.T) 
 	result, _, err := runIn(t, f, dir)
 	everySucceeded(t, result, err)
 	if rowsIn(t, f, "many") <= 1000 {
-		t.Fatalf("the larger extract is %d rows: not the bulk path", rowsIn(t, f, "many"))
+		t.Fatalf("the larger extract is only %d rows", rowsIn(t, f, "many"))
 	}
 	for target, source := range map[string]string{"few": "chars", "many": "chars_many"} {
 		rows := f.Query("SELECT s.i FROM " + f.Table(source) + " s LEFT JOIN " + f.Table(target) + ` t ON t.i = s.i
@@ -171,9 +172,9 @@ func TestEveryCharacterTheCheckPassesLandsExactlyOnBothWritePaths(t *testing.T) 
 }
 
 // Oracle sources included: an overridden varchar column of an Oracle
-// extract is tested against the target database's default code page, and
-// an Oracle date before year 1 is found by the relabel and shown as Oracle
-// prints it.
+// extract is tested against the target database's default code page, an
+// Oracle date before year 1 is found by the relabel and shown as Oracle
+// prints it, and a BINARY_DOUBLE that is not a finite number is found.
 func TestAnOracleExtractIsCheckedBeforeWriting(t *testing.T) {
 	t.Parallel()
 	f := testdb.New(t)
@@ -181,10 +182,10 @@ func TestAnOracleExtractIsCheckedBeforeWriting(t *testing.T) {
 		t.Skipf("the test database's default code page is %d; the test's characters are chosen for 1252", page)
 	}
 	o := testdb.NewOracle(t)
-	table := o.CreateTable("PEOPLE", "ID NUMBER(10), NAME VARCHAR2(20 CHAR), BORN DATE")
-	o.Exec("INSERT INTO " + table + " VALUES (1, 'café', DATE '1980-05-17')")
-	o.Exec("INSERT INTO " + table + " VALUES (2, 'Ωmega', DATE '1980-05-17')")
-	o.Exec("INSERT INTO " + table + " VALUES (3, 'ok', TO_DATE('-0044-03-15', 'SYYYY-MM-DD'))")
+	table := o.CreateTable("PEOPLE", "ID NUMBER(10), NAME VARCHAR2(20 CHAR), BORN DATE, RATE BINARY_DOUBLE")
+	o.Exec("INSERT INTO " + table + " VALUES (1, 'café', DATE '1980-05-17', 1.5d)")
+	o.Exec("INSERT INTO " + table + " VALUES (2, 'Ωmega', DATE '1980-05-17', BINARY_DOUBLE_NAN)")
+	o.Exec("INSERT INTO " + table + " VALUES (3, 'ok', TO_DATE('-0044-03-15', 'SYYYY-MM-DD'), -BINARY_DOUBLE_INFINITY)")
 	dir, vars := oracleProject(t, f, o, map[string]string{"people": oraclePipeline(f, table, "people") + "columns:\n  name: {type: varchar(20)}\n"})
 
 	result, err := oracleRun(t, vars, dir)
@@ -192,7 +193,9 @@ func TestAnOracleExtractIsCheckedBeforeWriting(t *testing.T) {
 	says(t, p.Error.Message,
 		"column NAME is varchar(20), which holds only the characters of code page 1252",
 		"1 row holds another character: 'Ωmega'",
-		"column BORN is datetime2(0), and 1 row holds an Oracle date the calendar SQL Server uses does not have (a year before 1, or a 29 February of the Julian calendar alone): -0044-03-15 00:00:00;")
+		"column BORN is datetime2(0), and 1 row holds an Oracle date the calendar SQL Server uses does not have (a year before 1, or a 29 February of the Julian calendar alone): -0044-03-15 00:00:00;",
+		// SQL Server's float holds no NaN and no infinity.
+		"column RATE is float, which holds finite numbers only, and 2 rows hold a value outside it: -inf, nan")
 	if exists(t, f, "people") || exists(t, f, "scoot_load_people") {
 		t.Error("the target or its load table was created")
 	}
@@ -227,6 +230,34 @@ func TestTheCheckStopsAGroupReplaceAndAFullRefreshAlike(t *testing.T) {
 		}
 		if exists(t, f, "scoot_load_dst") {
 			t.Errorf("%s left a load table", name)
+		}
+	}
+}
+
+// An extract of a few rows, or of one, lands as exactly as a large one. A
+// backslash before a line break is what a T-SQL string literal drops, so it
+// shows that no value travels as a literal.
+func TestAnExtractOfAFewRowsOrOfOneLandsExactly(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	f.Exec("CREATE TABLE " + f.Table("few_src") + " (id int NOT NULL, note nvarchar(20) NULL, zero float NULL)")
+	f.Exec("INSERT INTO " + f.Table("few_src") + ` VALUES (1, N'a\' + NCHAR(10) + N'b', -0e0), (2, N'a\' + NCHAR(13) + NCHAR(10) + N'b', 0.1), (3, N'\', NULL)`)
+	f.Exec("CREATE VIEW " + f.Table("one_src") + " AS SELECT * FROM " + f.Table("few_src") + " WHERE id = 1")
+	dir := projectOf(t, f, map[string]string{
+		"few": fullPipeline(f, "few_src", "few"),
+		"one": fullPipeline(f, "one_src", "one"),
+	})
+	result, _, err := runIn(t, f, dir)
+	everySucceeded(t, result, err)
+	for target, want := range map[string]int64{"few": 3, "one": 1} {
+		if n := rowsIn(t, f, target); n != want {
+			t.Errorf("%s holds %d rows, want %d", target, n, want)
+		}
+		exact := mssql.Int(one(t, f, "SELECT COUNT(*) FROM "+f.Table(target)+" t JOIN "+f.Table("few_src")+` s ON s.id = t.id
+			WHERE (CAST(t.note AS varbinary(40)) = CAST(s.note AS varbinary(40)))
+			AND (CAST(t.zero AS binary(8)) = CAST(s.zero AS binary(8)) OR (t.zero IS NULL AND s.zero IS NULL))`))
+		if exact != want {
+			t.Errorf("%s: %d of %d rows landed exactly", target, exact, want)
 		}
 	}
 }

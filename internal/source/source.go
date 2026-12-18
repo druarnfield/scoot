@@ -3,6 +3,8 @@ package source
 import (
 	"fmt"
 	"strings"
+
+	"github.com/druarnfield/scoot/internal/sqltext"
 )
 
 // Column is the neutral description of one source column, as the source's
@@ -100,7 +102,7 @@ func ParseSQLServerObject(written string) (SQLServerObject, error) {
 func (o SQLServerObject) Quoted() string {
 	quoted := make([]string, len(o.parts))
 	for i, p := range o.parts {
-		quoted[i] = bracket(p)
+		quoted[i] = sqltext.Bracket(p)
 	}
 	return strings.Join(quoted, ".")
 }
@@ -133,7 +135,7 @@ const unicodeMax = 4000
 // the scan as its bytes, not as text, so it is cast whatever its collation;
 // only the read changes, and the target keeps the source's type.
 func sqlServerRead(c Column) string {
-	name := bracket(c.Name)
+	name := sqltext.Bracket(c.Name)
 	as, ok := SQLServerUnicodeType(c)
 	if !ok {
 		return name
@@ -161,5 +163,3 @@ func SQLServerUnicodeType(c Column) (string, bool) {
 	}
 	return "nvarchar(max)", true
 }
-
-func bracket(name string) string { return "[" + strings.ReplaceAll(name, "]", "]]") + "]" }

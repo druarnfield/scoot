@@ -7,6 +7,9 @@ import (
 	"fmt"
 	"sync"
 	"time"
+
+	"github.com/druarnfield/scoot/internal/duck"
+	"github.com/druarnfield/scoot/internal/sqltext"
 )
 
 // Tx is one transaction on a connection of its own. It runs with XACT_ABORT
@@ -28,10 +31,10 @@ type Tx struct {
 	abortOn bool
 	done    bool
 	stop    chan struct{}
-	// abandoned is set when the caller of a statement was cancelled and
+	// inFlight is set when the caller of a statement was cancelled and
 	// went on without it: it is closed when the statement ends. Until then
 	// the connection is busy, and the transaction is dead.
-	abandoned <-chan struct{}
+	inFlight <-chan struct{}
 }
 
 // ran notes how a statement ended: any error kills the transaction.
@@ -40,7 +43,7 @@ func (tx *Tx) ran(err error, left <-chan struct{}) error {
 		tx.failed = err
 	}
 	if left != nil {
-		tx.abandoned = left
+		tx.inFlight = left
 	}
 	return err
 }
@@ -116,7 +119,7 @@ func (tx *Tx) Lock(ctx context.Context, resource string, wait time.Duration) (bo
 	// lock was granted or not.
 	rows, err, left := queryOn(ctx, tx.s.db, tx.conn, tx.s.name, fmt.Sprintf(
 		"DECLARE @r int; EXEC @r = sp_getapplock @Resource = %s, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = %d; SELECT @r AS rc",
-		Literal(resource), wait.Milliseconds()))
+		sqltext.NString(resource), wait.Milliseconds()))
 	if tx.ran(err, left) != nil {
 		return false, err
 	}
@@ -124,7 +127,29 @@ func (tx *Tx) Lock(ctx context.Context, resource string, wait time.Duration) (bo
 		tx.failed = &Error{Text: "the lock request returned no result"}
 		return false, tx.failed
 	}
-	return Int(rows[0][0]) >= 0, nil
+	granted, err := lockResult(Int(rows[0][0]))
+	if err != nil {
+		tx.failed = err
+	}
+	return granted, err
+}
+
+// lockResult reads sp_getapplock's return code: 0 and 1 are a lock granted,
+// -1 is a wait that timed out, which with no wait means another holder. Any
+// other code is the request itself failing, and says nothing about who
+// holds the lock.
+func lockResult(rc int64) (granted bool, err error) {
+	switch {
+	case rc >= 0:
+		return true, nil
+	case rc == -1:
+		return false, nil
+	}
+	reason := map[int64]string{-2: "the request was cancelled", -3: "the request was chosen as a deadlock victim", -999: "a parameter was not valid or the call failed"}[rc]
+	if reason == "" {
+		reason = "a code SQL Server does not document"
+	}
+	return false, &Error{Text: fmt.Sprintf("sp_getapplock returned %d: %s", rc, reason)}
 }
 
 // LockTimeoutNumber is the SQL Server error of a statement that waited
@@ -196,7 +221,8 @@ func (tx *Tx) Alive(ctx context.Context) error {
 
 // Commit commits. After a statement error it rolls back and returns that
 // error: a COMMIT sent then would report success and commit nothing. An
-// error of the COMMIT itself is a *CommitError.
+// error of the COMMIT itself is a *CommitError, and so is a COMMIT whose
+// cancelled caller went on without its answer.
 func (tx *Tx) Commit(ctx context.Context) error {
 	tx.mu.Lock()
 	defer tx.mu.Unlock()
@@ -207,7 +233,14 @@ func (tx *Tx) Commit(ctx context.Context) error {
 		tx.finish()
 		return tx.failed
 	}
-	_, err := tx.conn.ExecContext(ctx, "COMMIT")
+	// A cancelled caller goes on without a COMMIT the server is silent on,
+	// as it does without any other statement: whether it landed is then not
+	// known, which is what a CommitError says.
+	_, err, left := duck.Await(ctx, tx.s.db, func() (struct{}, error) {
+		_, err := tx.conn.ExecContext(ctx, "COMMIT")
+		return struct{}{}, err
+	})
+	tx.inFlight = left
 	tx.finish()
 	if err != nil {
 		return &CommitError{Err: asError(err)}
@@ -239,14 +272,14 @@ func (tx *Tx) Rollback() {
 // finish rolls back whatever is open and releases the connection. After a
 // commit the rollback finds nothing to do.
 //
-// A connection still busy with an abandoned statement cannot be rolled back
+// A connection still busy with a statement left running cannot be rolled back
 // yet: that is done when the statement ends, and finish does not wait for
 // it. Until then SQL Server keeps the transaction and its locks, unless the
 // process ends first, which rolls it back too.
 func (tx *Tx) finish() {
 	tx.done = true
 	close(tx.stop)
-	if tx.abandoned == nil {
+	if tx.inFlight == nil {
 		rollback(tx.conn)
 		tx.conn.Close()
 		return
@@ -257,7 +290,7 @@ func (tx *Tx) finish() {
 	go func() {
 		defer release()
 		defer close(gone)
-		<-tx.abandoned
+		<-tx.inFlight
 		rollback(tx.conn)
 		tx.conn.Close()
 	}()

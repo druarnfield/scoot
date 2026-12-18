@@ -12,6 +12,7 @@ import (
 	"github.com/druarnfield/scoot/internal/engine"
 	"github.com/druarnfield/scoot/internal/engine/local"
 	"github.com/druarnfield/scoot/internal/mssql"
+	"github.com/druarnfield/scoot/internal/sqltext"
 	"github.com/druarnfield/scoot/internal/testdb"
 )
 
@@ -650,7 +651,7 @@ func TestARunReconnectsOnceWhenAStateWriteFails(t *testing.T) {
 	if result.Outcome != engine.OutcomeSucceeded {
 		t.Errorf("outcome %s", result.Outcome)
 	}
-	rows := f.Query("SELECT COUNT(*) FROM " + mssql.Quote(srv.Database()) + "._scoot.pipeline_runs WHERE run_id = N'" + result.RunID + "' AND outcome = N'succeeded'")
+	rows := f.Query("SELECT COUNT(*) FROM " + sqltext.Bracket(srv.Database()) + "._scoot.pipeline_runs WHERE run_id = N'" + result.RunID + "' AND outcome = N'succeeded'")
 	if got := mssql.Int(rows[0][0]); got != 3 {
 		t.Errorf("%d pipeline runs recorded as succeeded, want 3", got)
 	}

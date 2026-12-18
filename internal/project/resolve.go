@@ -36,11 +36,7 @@ func (p *Project) Environment(name string) (string, *Environment, error) {
 		names = append(names, n)
 	}
 	sort.Strings(names)
-	return "", nil, &engine.Error{
-		Code:     engine.CodeUnknownEnvironment,
-		Message:  fmt.Sprintf("the project has no environment %q; it has %s", name, strings.Join(names, ", ")),
-		Problems: []engine.Problem{},
-	}
+	return "", nil, engine.Errorf(engine.CodeUnknownEnvironment, "the project has no environment %q; it has %s", name, strings.Join(names, ", "))
 }
 
 // Source gives the named source, or nil.
@@ -214,6 +210,20 @@ func (s *Source) EnvVars() []string {
 		ref(&r, s.Oracle.Password)
 	}
 	return r.sorted()
+}
+
+// ResolveProblems are the problems of reading the source's connection
+// values: a variable that does not hold its field's type, or trust in the
+// server's certificate together with a host name for it.
+func (s *Source) ResolveProblems(lookup Lookup) []engine.Problem {
+	var problems []engine.Problem
+	switch {
+	case s.SQLServer != nil:
+		_, problems = s.SQLServer.ResolveAt(s.Path, lookup)
+	case s.Oracle != nil:
+		_, problems = s.Oracle.ResolveAt(s.Path, lookup)
+	}
+	return problems
 }
 
 // ResolvedSQLServerSource is a SQL Server source with every value read.

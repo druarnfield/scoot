@@ -24,6 +24,8 @@ type signalledEngine struct {
 	signals chan os.Signal
 	send    []os.Signal
 	deaf    bool
+	// stopWithin is how long the command line waits for a cancelled run.
+	stopWithin time.Duration
 	// release ends a deaf run.
 	release chan struct{}
 	// result and err are returned in place of the interrupted result when
@@ -73,7 +75,7 @@ func signalled(eng *signalledEngine, args ...string) (result, []int) {
 			return eng
 		},
 		Now:     func() time.Time { return time.Date(2026, 12, 18, 7, 30, 5, 999, time.UTC) },
-		Signals: eng.signals,
+		Signals: eng.signals, StopWithin: eng.stopWithin,
 		// The process would be gone: here the run is let go instead.
 		Exit: func(code int) {
 			exits = append(exits, code)
@@ -141,6 +143,19 @@ func TestASecondSignalExitsAtOnceWithTheFirstSignalsCode(t *testing.T) {
 	_, exits = signalled(&signalledEngine{deaf: true, send: []os.Signal{syscall.SIGINT, syscall.SIGINT}})
 	if len(exits) != 1 || exits[0] != 130 {
 		t.Errorf("the process was ended with %v, want once with 130", exits)
+	}
+}
+
+// A run stops within seconds of a signal. One that does not, because the
+// server is silent on something scoot cannot leave, is ended as a second
+// signal would end it, and the log says so.
+func TestARunThatDoesNotStopAfterASignalIsEndedWithTheSignalsCode(t *testing.T) {
+	r, exits := signalled(&signalledEngine{deaf: true, stopWithin: 20 * time.Millisecond, send: []os.Signal{syscall.SIGTERM}})
+	if len(exits) != 1 || exits[0] != 143 {
+		t.Errorf("the process was ended with %v, want once with 143", exits)
+	}
+	if want := "WARN - the run did not stop within 20ms of the signal: ending it now; the next run marks what it left as interrupted"; !strings.Contains(r.stderr, want) {
+		t.Errorf("stderr does not say %q:\n%s", want, r.stderr)
 	}
 }
 

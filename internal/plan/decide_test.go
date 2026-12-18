@@ -282,7 +282,16 @@ func TestDecideALaterRunThatChangesTheTargetInPlace(t *testing.T) {
 		target  plan.Target
 		changes []string
 		says    []string
+		// overrides are the pipeline's column overrides, when it has any.
+		overrides []definition.Override
 	}{
+		// A column added in place is nullable, since the rows the table
+		// holds are given NULL: one declared NOT NULL cannot be added so.
+		{name: "an added column declared NOT NULL",
+			source: extract(srcID, srcName, source.Column{Name: "extra", Type: "bit"}), target: managed(2, id, name),
+			overrides: []definition.Override{{Column: "extra", Nullable: new(bool)}},
+			changes:   []string{"column_added extra"},
+			says:      []string{"extra", "bit NOT NULL", "added in place is nullable", "--full-refresh", "2 rows"}},
 		{name: "a removed column",
 			source: extract(srcID), target: managed(1234567, id, name),
 			changes: []string{"column_removed name"},
@@ -312,7 +321,7 @@ func TestDecideALaterRunThatChangesTheTargetInPlace(t *testing.T) {
 	for _, c := range blocks {
 		for _, strategy := range []string{"append", "group_replace"} {
 			t.Run(c.name+" blocks under "+strategy, func(t *testing.T) {
-				got := plan.Decide(plan.Input{Strategy: strategy, Source: c.source, Target: lastRun(strategy, c.target)})
+				got := plan.Decide(plan.Input{Strategy: strategy, Source: c.source, Target: lastRun(strategy, c.target), Overrides: c.overrides})
 				if got.Block == nil || got.Block.Code != engine.BlockDefinitionChangeNeedsFullRefresh || got.Action != "" {
 					t.Fatalf("got %+v (block %+v), want definition_change_needs_full_refresh", got, got.Block)
 				}

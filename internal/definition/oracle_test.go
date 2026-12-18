@@ -46,6 +46,12 @@ func TestAnOracleTableMapsByTheSpecsTable(t *testing.T) {
 		{"NUMBER(38,38)", source.Column{Type: "NUMBER", Precision: 38, Scale: 38}, "decimal(38,38)"},
 		{"NUMBER(*,3)", source.Column{Type: "NUMBER", Scale: 3}, "decimal(38,3)"},
 		{"INTEGER", source.Column{Type: "NUMBER", Scale: 0}, "decimal(38,0)"},
+		// A scale SQL Server's decimal cannot state still gives a type it
+		// can create: a negative one has no fraction, and one past 38 is
+		// held to 38 places.
+		{"NUMBER(*,-2)", source.Column{Type: "NUMBER", Scale: -2}, "decimal(38,0)"},
+		{"NUMBER(*,40)", source.Column{Type: "NUMBER", Scale: 40}, "decimal(38,38)"},
+		{"NUMBER(10,40)", source.Column{Type: "NUMBER", Precision: 10, Scale: 40}, "decimal(38,38)"},
 		{"NUMBER(10,-2)", source.Column{Type: "NUMBER", Precision: 10, Scale: -2}, "bigint"},
 		{"NUMBER(16,-2)", source.Column{Type: "NUMBER", Precision: 16, Scale: -2}, "bigint"},
 		{"NUMBER(17,-2)", source.Column{Type: "NUMBER", Precision: 17, Scale: -2}, "decimal(19,0)"},

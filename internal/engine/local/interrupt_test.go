@@ -497,7 +497,7 @@ func TestARunCancelledBeforeItStartsAPipelineIsInterruptedWithNothingStarted(t *
 // A cancelled full refresh, and a cancelled append caught in its apply,
 // leave the target as it was: the same table and the same rows, and both
 // pipeline runs recorded interrupted. The load table goes at once, unless
-// the apply's abandoned statement still holds it: then the next run drops
+// the apply's statement, left running, still holds it: then the next run drops
 // it.
 func TestACancelledFullRefreshOrApplyLeavesTheTargetAsItWas(t *testing.T) {
 	// Not parallel: this measures how long a cancelled run takes to return.
@@ -559,7 +559,7 @@ func TestACancelledFullRefreshOrApplyLeavesTheTargetAsItWas(t *testing.T) {
 				cancel()
 			}
 		}), false)
-		// The next run gets the target's lock once the abandoned statement
+		// The next run gets the target's lock once the statement left running
 		// has rolled back, and drops any leftover load table.
 		deadline := time.Now().Add(time.Minute)
 		for {

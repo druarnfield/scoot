@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/druarnfield/scoot/internal/engine"
+	"github.com/druarnfield/scoot/internal/sqltext"
 )
 
 // ClusteredIndexName is the name of the clustered index scoot builds. An
@@ -101,13 +102,7 @@ func ClusteredIndex(def Definition, declared []string) ([]string, error) {
 		total   int
 	)
 	for _, written := range declared {
-		at := -1
-		for i, c := range def.Columns {
-			if strings.EqualFold(c.Name, written) {
-				at = i
-				break
-			}
-		}
+		at := def.Find(written)
 		if at < 0 {
 			invalid.Missing = append(invalid.Missing, written)
 			continue
@@ -234,18 +229,18 @@ func CompareIndex(live *Index, key []string) *Change {
 func CreateClusteredIndex(table Table, key []string) string {
 	columns := make([]string, len(key))
 	for i, name := range key {
-		columns[i] = bracket(name) + " ASC"
+		columns[i] = sqltext.Bracket(name) + " ASC"
 	}
-	return "CREATE CLUSTERED INDEX " + bracket(ClusteredIndexName) + " ON " + table.Quoted() + " (" + strings.Join(columns, ", ") + ")"
+	return "CREATE CLUSTERED INDEX " + sqltext.Bracket(ClusteredIndexName) + " ON " + table.Quoted() + " (" + strings.Join(columns, ", ") + ")"
 }
 
 // DropClusteredIndex is the statement that drops a table's clustered index,
 // leaving a heap.
 func DropClusteredIndex(table Table, index Index) string {
 	if index.Constraint {
-		return "ALTER TABLE " + table.Quoted() + " DROP CONSTRAINT " + bracket(index.Name)
+		return "ALTER TABLE " + table.Quoted() + " DROP CONSTRAINT " + sqltext.Bracket(index.Name)
 	}
-	return "DROP INDEX " + bracket(index.Name) + " ON " + table.Quoted()
+	return "DROP INDEX " + sqltext.Bracket(index.Name) + " ON " + table.Quoted()
 }
 
 // indexSummary is a short text of a change to the clustered index.

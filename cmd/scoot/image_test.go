@@ -411,7 +411,9 @@ func TestImageValidate(t *testing.T) {
 
 	t.Run("a valid project exits 0", func(t *testing.T) {
 		r := scoot(t, img, mount(t, projectDir(t, valid)), "validate")
-		if want := "The project is valid: 4 files checked.\n"; r.code != 0 || r.stdout != want || r.stderr != "" {
+		want := "The project is valid: 4 files checked.\n" +
+			"Environment variables referenced: ERP_PASSWORD, SCOOT_DEV_HOST, SCOOT_DEV_PASSWORD, SCOOT_DEV_USER\n"
+		if r.code != 0 || r.stdout != want || r.stderr != "" {
 			t.Errorf("exit %d, stdout %q, stderr %q; want exit 0 and %q", r.code, r.stdout, r.stderr, want)
 		}
 	})
@@ -439,11 +441,12 @@ func TestImageValidate(t *testing.T) {
 		flags := []string{"--volume", projectDir(t, broken) + ":/elsewhere:ro"}
 		r := scoot(t, img, flags, "validate", "--project-dir", "/elsewhere")
 		lines := strings.Split(strings.TrimSuffix(r.stdout, "\n"), "\n")
-		if r.code != 1 || r.stderr != "" || len(lines) != 4 ||
+		if r.code != 1 || r.stderr != "" || len(lines) != 5 ||
 			!strings.HasPrefix(lines[0], "sources/erp.yaml:5: password: ") ||
 			!strings.HasPrefix(lines[1], "pipelines/sales/orders.yaml:2: query_file: ") ||
 			!strings.HasPrefix(lines[2], "pipelines/sales/orders.yaml:3: target: ") ||
-			lines[3] != "3 problems in 4 files checked." {
+			lines[3] != "3 problems in 4 files checked." ||
+			!strings.HasPrefix(lines[4], "Environment variables referenced: ") {
 			t.Errorf("exit %d, stderr %q, stdout:\n%s", r.code, r.stderr, r.stdout)
 		}
 		if strings.Contains(r.stdout, "literal-password") {

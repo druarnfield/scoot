@@ -21,6 +21,7 @@ import (
 	"github.com/druarnfield/scoot/internal/engine"
 	"github.com/druarnfield/scoot/internal/engine/local"
 	"github.com/druarnfield/scoot/internal/mssql"
+	"github.com/druarnfield/scoot/internal/sqltext"
 	"github.com/druarnfield/scoot/internal/state"
 	"github.com/druarnfield/scoot/internal/testdb"
 )
@@ -561,11 +562,11 @@ func TestDoctorFailsALoginThatMayNotCreateASchemaOnlyWhereItMust(t *testing.T) {
 	// A login of the test's own that may read and nothing more.
 	login := "scoot_" + f.Schema
 	password := "Pw-" + f.Schema + f.Project + "!9"
-	f.Exec(fmt.Sprintf("CREATE LOGIN %s WITH PASSWORD = %s, CHECK_POLICY = OFF", mssql.Quote(login), mssql.Literal(password)))
-	t.Cleanup(func() { f.Exec("DROP LOGIN " + mssql.Quote(login)) })
-	f.Exec(fmt.Sprintf("CREATE USER %[1]s FOR LOGIN %[1]s", mssql.Quote(login)))
-	t.Cleanup(func() { f.Exec("DROP USER " + mssql.Quote(login)) })
-	f.Exec(fmt.Sprintf("ALTER ROLE db_datareader ADD MEMBER %s", mssql.Quote(login)))
+	f.Exec(fmt.Sprintf("CREATE LOGIN %s WITH PASSWORD = %s, CHECK_POLICY = OFF", sqltext.Bracket(login), sqltext.NString(password)))
+	t.Cleanup(func() { f.Exec("DROP LOGIN " + sqltext.Bracket(login)) })
+	f.Exec(fmt.Sprintf("CREATE USER %[1]s FOR LOGIN %[1]s", sqltext.Bracket(login)))
+	t.Cleanup(func() { f.Exec("DROP USER " + sqltext.Bracket(login)) })
+	f.Exec(fmt.Sprintf("ALTER ROLE db_datareader ADD MEMBER %s", sqltext.Bracket(login)))
 	vars := doctorVars(t, f)
 	vars[testdb.EnvMSSQLUser], vars[testdb.EnvMSSQLPassword] = login, password
 	pipelines := map[string]string{"orders": fullPipeline(f, "src", "orders")}

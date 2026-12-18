@@ -26,5 +26,6 @@ x fact_returns   group_by_changed: the grouping columns of fact_returns are Mont
 ! fact_stock   1 change in the definition of dw.fact.stock
     grouped by Month Start
     + counted_by  nvarchar(40)  added in place: existing rows hold NULL
+    made by a run that extracts rows: an empty extract leaves the target as it is, and the change waits
 
 Plan: 2 would run, 4 blocked, 0 skipped, 0 warnings.

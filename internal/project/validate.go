@@ -2,6 +2,7 @@ package project
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"maps"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/druarnfield/scoot/internal/definition"
+	"github.com/druarnfield/scoot/internal/engine"
 )
 
 // validate checks everything the decoder cannot see from one key's type.
@@ -434,6 +436,39 @@ func sharedTarget(a, b Target, envs []string, environments map[string]*Environme
 		word = " in environments "
 	}
 	return Target{Database: database, Schema: a.Schema, Table: a.Table}.String(), word + keyList(in), true
+}
+
+// SharedTargets are the problems of pipelines that share a target in an
+// environment whose default database is a variable holding database: what
+// validate could not compare until the variable was read. A pipeline that
+// names the database and one that takes the default are the same table when
+// the two names match ignoring case.
+func (p *Project) SharedTargets(environment *Environment, database string) []engine.Problem {
+	if !environment.Database.IsRef() {
+		return nil
+	}
+	var problems []engine.Problem
+	earlier := map[Target]*Pipeline{}
+	for _, pipeline := range p.Pipelines {
+		target, fault := parseTarget(strings.ToLower(pipeline.File.Target))
+		if fault != "" {
+			continue
+		}
+		if target.Database == "" {
+			target.Database = strings.ToLower(database)
+		}
+		if other, shared := earlier[target]; shared {
+			at := pipeline.File.At("target")
+			problems = append(problems, engine.Problem{
+				Path: pipeline.Path, Line: at.Line, Column: at.Column,
+				Message: fmt.Sprintf("target: %s is also the target of pipeline %q (%s) when %s holds the default database %s; no two pipelines may share a target",
+					target, other.Name, other.Path, environment.Database.Env, database),
+			})
+			continue
+		}
+		earlier[target] = pipeline
+	}
+	return problems
 }
 
 // String is the target as written: two parts or three.

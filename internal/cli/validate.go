@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/druarnfield/scoot/internal/engine"
+	"github.com/druarnfield/scoot/internal/numtext"
 )
 
 // The values of --format.
@@ -113,26 +114,25 @@ func (a App) validate(ctx context.Context, args []string) (int, error) {
 
 // validateText is the text form of a Validate result: one `path:line:
 // message` line per problem and a closing count, or a line saying the
-// project is valid.
+// project is valid; then the names of the variables the project refers to.
 func validateText(result engine.ValidateResult) string {
-	files := count(len(result.Files), "file")
-	if result.Valid {
-		return fmt.Sprintf("The project is valid: %s checked.\n", files)
-	}
+	files := numtext.Count(len(result.Files), "file")
 	var b strings.Builder
-	for _, p := range result.Problems {
-		fmt.Fprintf(&b, "%s:%d: %s\n", p.Path, p.Line, oneLine(p.Message))
+	if result.Valid {
+		fmt.Fprintf(&b, "The project is valid: %s checked.\n", files)
+	} else {
+		for _, p := range result.Problems {
+			fmt.Fprintf(&b, "%s:%d: %s\n", p.Path, p.Line, oneLine(p.Message))
+		}
+		fmt.Fprintf(&b, "%s in %s checked.\n", numtext.Count(len(result.Problems), "problem"), files)
 	}
-	fmt.Fprintf(&b, "%s in %s checked.\n", count(len(result.Problems), "problem"), files)
+	// The names only: validate never reads a variable.
+	referenced := "none"
+	if len(result.EnvVars) > 0 {
+		referenced = strings.Join(result.EnvVars, ", ")
+	}
+	fmt.Fprintf(&b, "Environment variables referenced: %s\n", referenced)
 	return b.String()
-}
-
-// count is a number and its noun: 1 file, 3 files.
-func count(n int, noun string) string {
-	if n == 1 {
-		return fmt.Sprintf("1 %s", noun)
-	}
-	return fmt.Sprintf("%d %ss", n, noun)
 }
 
 // oneLine puts a message on one line.

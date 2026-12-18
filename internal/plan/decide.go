@@ -3,12 +3,12 @@ package plan
 import (
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/druarnfield/scoot/internal/definition"
 	"github.com/druarnfield/scoot/internal/engine"
+	"github.com/druarnfield/scoot/internal/numtext"
 	"github.com/druarnfield/scoot/internal/project"
 	"github.com/druarnfield/scoot/internal/source"
 )
@@ -233,13 +233,7 @@ func invalidGroupBy(in Input, def definition.Definition) Decision {
 	}
 	var missing, maxTyped []string
 	for _, written := range in.GroupBy {
-		at := -1
-		for i, c := range def.Columns {
-			if strings.EqualFold(c.Name, written) {
-				at = i
-				break
-			}
-		}
+		at := def.Find(written)
 		switch {
 		case at < 0:
 			missing = append(missing, written)
@@ -360,7 +354,7 @@ func held(t Target) string {
 	if t.Rows == nil {
 		return "rows"
 	}
-	return rows(*t.Rows)
+	return numtext.Count(*t.Rows, "row")
 }
 
 // fullRefresh is the way out of a block that only a full refresh clears:
@@ -369,7 +363,7 @@ func held(t Target) string {
 func fullRefresh(in Input) string {
 	discards := "which discards the rows it holds"
 	if in.Target.Rows != nil {
-		discards = "which discards the " + rows(*in.Target.Rows) + " it holds"
+		discards = "which discards the " + numtext.Count(*in.Target.Rows, "row") + " it holds"
 	}
 	run := "run with --full-refresh to replace the table, " + discards + " and loads the current extract"
 	if in.Protected {
@@ -432,12 +426,18 @@ func changes(in Input, def definition.Definition, key []string) []definition.Cha
 
 // inPlace decides a later run of a strategy that changes its target in
 // place: append and group replace. A column the extract gained is added to
-// the table and a changed clustered index is rebuilt; any other definition
-// change needs the table replaced, which only --full-refresh does.
+// the table, nullable, and a changed clustered index is rebuilt; any other
+// definition change, a new column declared NOT NULL included, needs the
+// table replaced, which only --full-refresh does.
 func inPlace(in Input, changes []definition.Change, action engine.Action) Decision {
 	var needs []string
 	for _, c := range changes {
 		switch c.Change {
+		case engine.ChangeColumnAdded:
+			// The rows the table holds are given NULL in an added column.
+			if !c.To.Nullable {
+				needs = append(needs, fmt.Sprintf("column %s (%s) is new, and a column added in place is nullable", c.Column, c.To.Written()))
+			}
 		case engine.ChangeColumnRemoved:
 			needs = append(needs, fmt.Sprintf("column %s (%s) was removed from the extract", c.Column, c.From.Written()))
 		case engine.ChangeTypeChanged, engine.ChangeNullabilityChanged:
@@ -457,22 +457,6 @@ func inPlace(in Input, changes []definition.Change, action engine.Action) Decisi
 var strategyWords = map[string]string{
 	project.StrategyAppend:       "an append pipeline",
 	project.StrategyGroupReplace: "a group replace pipeline",
-}
-
-// rows is a row count in words: 1 row, 1,234,567 rows.
-func rows(n int64) string {
-	if n == 1 {
-		return "1 row"
-	}
-	digits := strconv.FormatInt(n, 10)
-	var b strings.Builder
-	for i, d := range digits {
-		if i > 0 && (len(digits)-i)%3 == 0 {
-			b.WriteByte(',')
-		}
-		b.WriteRune(d)
-	}
-	return b.String() + " rows"
 }
 
 func blocked(code engine.PipelineErrorCode, format string, args ...any) Decision {

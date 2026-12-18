@@ -17,6 +17,7 @@ import (
 	_ "github.com/duckdb/duckdb-go/v2" // the embedded DuckDB
 
 	"github.com/druarnfield/scoot/internal/engine"
+	"github.com/druarnfield/scoot/internal/sqltext"
 )
 
 // Options are what Open needs.
@@ -77,11 +78,11 @@ func Open(ctx context.Context, opts Options) (*DB, error) {
 }
 
 func (db *DB) configure(ctx context.Context, opts Options) error {
-	if _, err := db.ExecContext(ctx, "SET extension_directory = "+literal(opts.ExtensionDir)); err != nil {
+	if _, err := db.ExecContext(ctx, "SET extension_directory = "+sqltext.String(opts.ExtensionDir)); err != nil {
 		return fmt.Errorf("set the extension directory: %w", err)
 	}
 	if opts.TempDir != "" {
-		if _, err := db.ExecContext(ctx, "SET temp_directory = "+literal(opts.TempDir)); err != nil {
+		if _, err := db.ExecContext(ctx, "SET temp_directory = "+sqltext.String(opts.TempDir)); err != nil {
 			return fmt.Errorf("set the temp directory to %s: %w", opts.TempDir, err)
 		}
 	}
@@ -94,7 +95,7 @@ func (db *DB) configure(ctx context.Context, opts Options) error {
 // SetMemoryLimit sets DuckDB's memory limit, written as DuckDB reads one
 // ("4GB", "512MiB").
 func (db *DB) SetMemoryLimit(ctx context.Context, limit string) error {
-	if _, err := db.ExecContext(ctx, "SET memory_limit = "+literal(limit)); err != nil {
+	if _, err := db.ExecContext(ctx, "SET memory_limit = "+sqltext.String(limit)); err != nil {
 		return fmt.Errorf("%q is not a memory limit DuckDB accepts: %s", limit, firstLine(err))
 	}
 	return nil
@@ -145,7 +146,7 @@ func open(ctx context.Context) (*DB, error) {
 // failed load or a version mismatch is an *engine.Error with code
 // extension_unavailable; the DuckDB stays usable.
 func (db *DB) Load(ctx context.Context, ext engine.Extension) error {
-	if !plainName(ext.Name) {
+	if !sqltext.PlainName(ext.Name) {
 		return fmt.Errorf("%q is not an extension name", ext.Name)
 	}
 	path := ExtensionFile(db.extensionDir, db.Version, db.Platform, ext.Name)
@@ -170,11 +171,7 @@ func (db *DB) Load(ctx context.Context, ext engine.Extension) error {
 }
 
 func unavailable(ext engine.Extension, found string) error {
-	return &engine.Error{
-		Code:     engine.CodeExtensionUnavailable,
-		Message:  fmt.Sprintf("extension %s: expected %s, %s", ext.Name, ext.Version, found),
-		Problems: []engine.Problem{},
-	}
+	return engine.Errorf(engine.CodeExtensionUnavailable, "extension %s: expected %s, %s", ext.Name, ext.Version, found)
 }
 
 // ExtensionFile is where INSTALL puts an extension's file under an extension
@@ -192,11 +189,11 @@ func Install(ctx context.Context, dir string, exts []engine.Extension) error {
 		return err
 	}
 	defer db.Close()
-	if _, err := db.ExecContext(ctx, "SET extension_directory = "+literal(dir)); err != nil {
+	if _, err := db.ExecContext(ctx, "SET extension_directory = "+sqltext.String(dir)); err != nil {
 		return fmt.Errorf("set the extension directory: %w", err)
 	}
 	for _, ext := range exts {
-		if !plainName(ext.Name) {
+		if !sqltext.PlainName(ext.Name) {
 			return fmt.Errorf("%q is not an extension name", ext.Name)
 		}
 		if _, err := db.ExecContext(ctx, "INSTALL "+ext.Name+" FROM community"); err != nil {
@@ -243,20 +240,4 @@ func fileSHA256(path string) (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
-}
-
-func literal(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
-
-// plainName reports whether s is safe to write into a statement as a bare
-// extension name.
-func plainName(s string) bool {
-	if s == "" {
-		return false
-	}
-	for _, r := range s {
-		if !(r == '_' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9') {
-			return false
-		}
-	}
-	return true
 }

@@ -6,6 +6,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/druarnfield/scoot/internal/numtext"
+	"github.com/druarnfield/scoot/internal/sqltext"
 )
 
 // CheckKind is what one test of the check before writing tests.
@@ -16,7 +19,8 @@ const (
 	CheckNull CheckKind = "null"
 	// CheckLength is a value longer than a bounded string or binary column.
 	CheckLength CheckKind = "length"
-	// CheckRange is a date or time outside the range of its target type.
+	// CheckRange is a date or time outside the range of its target type, or
+	// a floating-point number that is not finite.
 	CheckRange CheckKind = "range"
 	// CheckCodePage is a character the target database's default code page
 	// does not hold, in an overridden char or varchar column.
@@ -132,7 +136,7 @@ func (d Definition) Conversions() []Check {
 		if c.Declared == nil {
 			continue
 		}
-		q := quoteDuck(c.Name)
+		q := sqltext.DuckName(c.Name)
 		out = append(out, Check{
 			Column: c.Name, Type: c.Written(), Kind: CheckConversion,
 			Offends: fmt.Sprintf("%s IS NOT NULL AND TRY_CAST(%s AS %s) IS NULL", q, q, c.Declared.DuckDB()),
@@ -153,13 +157,14 @@ const longerInUTF16 = `CASE WHEN length(%[1]s) > %[2]d THEN true WHEN strlen(%[1
 // Checks are the tests of the staged extract against the definition, run
 // once every declared type is converted to: the length of every bounded
 // string and binary column, a NULL in every non-nullable column, every
-// date and time column against the range of its target type, and every
+// date and time column against the range of its target type, every float
+// and real column for a number that is not finite, and every
 // character of an overridden char or varchar column against the code page,
 // when one is given. Loss of precision is never tested.
 func (d Definition) Checks(page *CodePage) []Check {
 	var out []Check
 	for _, c := range d.Columns {
-		q := quoteDuck(c.Name)
+		q := sqltext.DuckName(c.Name)
 		check := func(kind CheckKind, bound, offends, shows string, quoted bool) {
 			out = append(out, Check{Column: c.Name, Type: c.Written(), Kind: kind, Bound: bound, Offends: offends, Shows: shows, quoted: quoted})
 		}
@@ -178,16 +183,16 @@ func (d Definition) Checks(page *CodePage) []Check {
 			// only in a single-byte code page, and never more than the
 			// bytes a carried column's values already fitted in.
 			if t.bounded {
-				check(CheckLength, "at most "+count(t.n, "character"), fmt.Sprintf("length(%s) > %d", q, t.n), q, true)
+				check(CheckLength, "at most "+lengthOf(t.n, "character"), fmt.Sprintf("length(%s) > %d", q, t.n), q, true)
 			}
 			if page != nil && c.charOverride() {
 				check(CheckCodePage,
 					fmt.Sprintf("the characters of code page %d, the default of the database %s (%s)", page.Number, page.Database, page.Collation),
-					fmt.Sprintf("regexp_matches(%s, %s)", q, duckLiteral(page.Misfit())), q, true)
+					fmt.Sprintf("regexp_matches(%s, %s)", q, sqltext.String(page.Misfit())), q, true)
 			}
 		case "binary", "varbinary":
 			if t.bounded {
-				check(CheckLength, "at most "+count(t.n, "byte"), fmt.Sprintf("octet_length(%s) > %d", q, t.n), "'0x' || hex("+q+")", false)
+				check(CheckLength, "at most "+lengthOf(t.n, "byte"), fmt.Sprintf("octet_length(%s) > %d", q, t.n), "'0x' || hex("+q+")", false)
 			}
 		case "date":
 			check(CheckRange, "0001-01-01 to 9999-12-31",
@@ -214,6 +219,11 @@ func (d Definition) Checks(page *CodePage) []Check {
 		case "datetimeoffset":
 			check(CheckRange, "0001-01-01 to 9999-12-31",
 				fmt.Sprintf("%[1]s < TIMESTAMPTZ '0001-01-01 00:00:00+00' OR %[1]s > TIMESTAMPTZ '9999-12-31 23:59:59.999999+00'", q), "CAST("+q+" AS VARCHAR)", false)
+		case "float", "real":
+			// DuckDB's floating-point types hold NaN and the infinities,
+			// which SQL Server's lack.
+			check(CheckRange, "finite numbers only",
+				fmt.Sprintf("isnan(%[1]s) OR isinf(%[1]s)", q), "CAST("+q+" AS VARCHAR)", false)
 		case "time":
 			// DuckDB's TIME also holds 24:00:00, which SQL Server's lacks.
 			check(CheckRange, "00:00:00 to 23:59:59.999999",
@@ -246,7 +256,7 @@ func CheckFailed(target string, violations []Violation) string {
 	parts := make([]string, len(violations))
 	for i, v := range violations {
 		c := v.Check
-		rows := count(int(v.Rows), "row") + " hold"
+		rows := numtext.Count(v.Rows, "row") + " hold"
 		if v.Rows == 1 {
 			rows += "s"
 		}
@@ -297,13 +307,11 @@ func show(value string, quoted bool) string {
 	return value
 }
 
-func count(n int, noun string) string {
+// lengthOf is a length and its unit, the number written as the type writes
+// it: 4000 bytes, as in varbinary(4000), not 4,000.
+func lengthOf(n int, unit string) string {
 	if n == 1 {
-		return "1 " + noun
+		return "1 " + unit
 	}
-	return fmt.Sprintf("%d %ss", n, noun)
+	return fmt.Sprintf("%d %ss", n, unit)
 }
-
-func quoteDuck(name string) string { return `"` + strings.ReplaceAll(name, `"`, `""`) + `"` }
-
-func duckLiteral(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }

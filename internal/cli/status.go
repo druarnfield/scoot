@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/druarnfield/scoot/internal/engine"
+	"github.com/druarnfield/scoot/internal/numtext"
 )
 
 // statusCommand is `scoot status`: each selected pipeline's latest outcome,
@@ -73,7 +74,7 @@ func (a App) statusCommand(ctx context.Context, args []string) (int, error) {
 func statusText(result engine.StatusResult) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "scoot status   project %s   environment %s   %s\n", result.Project, result.Environment,
-		count(len(result.Pipelines), "pipeline"))
+		numtext.Count(len(result.Pipelines), "pipeline"))
 	if !result.StateSchemaExists {
 		b.WriteString("The state schema _scoot does not exist: no pipeline has run in this environment, and the first run creates it.\n")
 	}
@@ -111,7 +112,7 @@ func statusText(result engine.StatusResult) string {
 			row[3] = elapsed(*p.DurationMS)
 		}
 		if p.RowsInserted != nil {
-			row[4] = grouped(*p.RowsInserted)
+			row[4] = numtext.Grouped(*p.RowsInserted)
 		}
 		if result.Run == nil {
 			row = append(row, clock(p.LastSuccessAt))
@@ -173,19 +174,6 @@ func elapsed(ms int64) string {
 		return fmt.Sprintf("%d m %02d s", s/60, s%60)
 	}
 	return fmt.Sprintf("%d h %02d m %02d s", s/3600, s%3600/60, s%60)
-}
-
-// grouped is a number with its digits grouped in threes.
-func grouped(n int64) string {
-	digits := fmt.Sprintf("%d", n)
-	var b strings.Builder
-	for i, d := range digits {
-		if i > 0 && (len(digits)-i)%3 == 0 {
-			b.WriteByte(',')
-		}
-		b.WriteRune(d)
-	}
-	return b.String()
 }
 
 // columns is rows in columns padded to their widest cell, two spaces apart,

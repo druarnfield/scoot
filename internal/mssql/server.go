@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/druarnfield/scoot/internal/duck"
+	"github.com/druarnfield/scoot/internal/sqltext"
 )
 
 // Config is how to reach one SQL Server instance. Scoot always encrypts:
@@ -75,13 +76,22 @@ func (s *Server) left(err error, left <-chan struct{}) error {
 // that cannot be reached, refuses the login or fails the certificate check
 // returns an *Error.
 func Connect(ctx context.Context, db *duck.DB, name string, cfg Config) (*Server, error) {
-	if !plainName(name) {
+	if !sqltext.PlainName(name) {
 		return nil, fmt.Errorf("%q is not a connection name", name)
 	}
 	s := &Server{db: db, name: name, cfg: cfg, catalogs: map[string]string{}, keepAliveEvery: keepAliveEvery}
 	// No statement timeout: the lock wait and the caller's own deadline are
 	// the bounds.
 	if _, err := db.ExecContext(ctx, "SET GLOBAL mssql_query_timeout = 0"); err != nil {
+		return nil, asError(err)
+	}
+	// Every insert of more than one row goes by the bulk path, which sends
+	// each value's own bytes. Left alone, the extension writes an insert of
+	// 1,000 rows or fewer as INSERT ... VALUES statements, and a T-SQL
+	// literal loses a subnormal float, the sign of a negative zero, and a
+	// backslash before a line break in a string (all measured). 1 is the
+	// lowest the setting goes; BulkInsert deals with a single row itself.
+	if _, err := db.ExecContext(ctx, "SET GLOBAL mssql_insert_bcp_threshold = 1"); err != nil {
 		return nil, asError(err)
 	}
 	if err := s.attach(ctx, name, cfg.Database); err != nil {
@@ -100,9 +110,9 @@ func Connect(ctx context.Context, db *duck.DB, name string, cfg Config) (*Server
 func (s *Server) attach(ctx context.Context, name, database string) error {
 	var b strings.Builder
 	fmt.Fprintf(&b, "CREATE OR REPLACE SECRET %s (TYPE mssql, host %s, port %d, database %s, user %s, password %s, trust_server_certificate %t",
-		name, literal(s.cfg.Host), s.cfg.Port, literal(database), literal(s.cfg.User), literal(s.cfg.Password), s.cfg.TrustServerCertificate)
+		name, sqltext.String(s.cfg.Host), s.cfg.Port, sqltext.String(database), sqltext.String(s.cfg.User), sqltext.String(s.cfg.Password), s.cfg.TrustServerCertificate)
 	if s.cfg.HostNameInCertificate != "" {
-		fmt.Fprintf(&b, ", host_name_in_certificate %s", literal(s.cfg.HostNameInCertificate))
+		fmt.Fprintf(&b, ", host_name_in_certificate %s", sqltext.String(s.cfg.HostNameInCertificate))
 	}
 	b.WriteString(")")
 	if _, err := s.db.ExecContext(ctx, b.String()); err != nil {
@@ -197,29 +207,12 @@ type querier interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 }
 
-// traceKey carries the function that is told each statement.
-type traceKey struct{}
-
-// WithTrace returns a context under which each statement scoot sends, T-SQL
-// or the DuckDB statement that carries it, is first given to fn. fn may be
-// called from several goroutines. Credentials are never traced: they go in
-// a secret, which is not a statement anyone is told.
-func WithTrace(ctx context.Context, fn func(statement string)) context.Context {
-	return context.WithValue(ctx, traceKey{}, fn)
-}
-
-func trace(ctx context.Context, statement string) {
-	if fn, ok := ctx.Value(traceKey{}).(func(string)); ok {
-		fn(statement)
-	}
-}
-
 // execOn and queryOn run one statement on q, a connection of db or db
 // itself. The channel they return is nil unless the caller was cancelled and
 // went on without the statement (duck.Await): it is closed when the
 // statement ends and q is free again.
 func execOn(ctx context.Context, db *duck.DB, q querier, name, tsql string) (int64, error, <-chan struct{}) {
-	trace(ctx, tsql)
+	duck.Trace(ctx, tsql)
 	n, err, left := duck.Await(ctx, db, func() (int64, error) {
 		var n int64
 		rows, err := q.QueryContext(ctx, fmt.Sprintf("SELECT mssql_exec('%s', ?)", name), tsql)
@@ -238,7 +231,7 @@ func execOn(ctx context.Context, db *duck.DB, q querier, name, tsql string) (int
 }
 
 func queryOn(ctx context.Context, db *duck.DB, q querier, name, tsql string) ([][]any, error, <-chan struct{}) {
-	trace(ctx, tsql)
+	duck.Trace(ctx, tsql)
 	out, err, left := duck.Await(ctx, db, func() ([][]any, error) {
 		rows, err := q.QueryContext(ctx, fmt.Sprintf("SELECT * FROM mssql_scan('%s', ?)", name), tsql)
 		if err != nil {
@@ -270,10 +263,10 @@ func queryOn(ctx context.Context, db *duck.DB, q querier, name, tsql string) ([]
 // stream, and returns how many it read. The rows so far are counted into
 // the context's counter (duck.CountRows).
 func (s *Server) Stage(ctx context.Context, duckTable, tsql string) (int64, error) {
-	trace(ctx, tsql)
+	duck.Trace(ctx, tsql)
 	n, err, left := duck.Await(ctx, s.db, func() (n int64, err error) {
 		err = s.db.QueryRowContext(ctx,
-			fmt.Sprintf("CREATE TABLE %s AS SELECT * FROM mssql_scan('%s', ?) WHERE %s", quoteDuck(duckTable), s.name, duck.RowCounter), tsql).Scan(&n)
+			fmt.Sprintf("CREATE TABLE %s AS SELECT * FROM mssql_scan('%s', ?) WHERE %s", sqltext.DuckName(duckTable), s.name, duck.RowCounter), tsql).Scan(&n)
 		return n, err
 	})
 	return n, s.left(asError(err), left)
@@ -281,23 +274,40 @@ func (s *Server) Stage(ctx context.Context, duckTable, tsql string) (int64, erro
 
 // BulkInsert writes the rows of a DuckDB query into a table of the instance,
 // as one atomic insert on a connection of its own, and returns how many it
-// wrote. The query's columns are the named columns, in order. A table made
-// since the catalog was last read needs InvalidateCache first.
-func (s *Server) BulkInsert(ctx context.Context, database, schema, table string, columns []string, duckQuery string) (int64, error) {
+// wrote. The query's columns are the named columns, in order, and rows is
+// how many rows it gives. A table made since the catalog was last read needs
+// InvalidateCache first.
+//
+// Every value goes by the bulk path, which sends its own bytes. The
+// extension will not send a single row that way, so a query of one row is
+// written twice and one of the two is then deleted: the table must be empty
+// and the caller's own until BulkInsert returns, as a load table is.
+func (s *Server) BulkInsert(ctx context.Context, database, schema, table string, columns []string, duckQuery string, rows int64) (int64, error) {
 	catalog, err := s.catalog(ctx, database)
 	if err != nil {
 		return 0, err
 	}
 	quoted := make([]string, len(columns))
 	for i, c := range columns {
-		quoted[i] = quoteDuck(c)
+		quoted[i] = sqltext.DuckName(c)
 	}
-	insert := fmt.Sprintf("INSERT INTO %s.%s.%s (%s) %s", catalog, quoteDuck(schema), quoteDuck(table), strings.Join(quoted, ", "), duckQuery)
-	trace(ctx, insert)
+	single := rows == 1
+	if single {
+		duckQuery = "SELECT q.* FROM (" + duckQuery + ") AS q, range(2)"
+	}
+	insert := fmt.Sprintf("INSERT INTO %s.%s.%s (%s) %s", catalog, sqltext.DuckName(schema), sqltext.DuckName(table), strings.Join(quoted, ", "), duckQuery)
+	duck.Trace(ctx, insert)
 	// A cancelled caller goes on without an insert the server is silent on;
 	// the insert then fails or rolls back on its own.
 	n, err, left := duck.Await(ctx, s.db, func() (int64, error) { return s.insert(ctx, insert) })
-	return n, s.left(err, left)
+	if err != nil || !single {
+		return n, s.left(err, left)
+	}
+	deleted, err := s.Exec(ctx, "DELETE TOP (1) FROM "+sqltext.Bracket(database)+"."+sqltext.Bracket(schema)+"."+sqltext.Bracket(table))
+	if err != nil {
+		return 0, err
+	}
+	return n - deleted, nil
 }
 
 func (s *Server) insert(ctx context.Context, insert string) (int64, error) {
@@ -344,26 +354,4 @@ func (s *Server) catalog(ctx context.Context, database string) (string, error) {
 	}
 	s.catalogs[key] = name
 	return name, nil
-}
-
-func literal(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
-
-func quoteDuck(s string) string { return `"` + strings.ReplaceAll(s, `"`, `""`) + `"` }
-
-// Literal writes a string as a T-SQL Unicode literal.
-func Literal(s string) string { return "N'" + strings.ReplaceAll(s, "'", "''") + "'" }
-
-// Quote writes a name as a T-SQL bracketed identifier.
-func Quote(name string) string { return "[" + strings.ReplaceAll(name, "]", "]]") + "]" }
-
-func plainName(s string) bool {
-	if s == "" {
-		return false
-	}
-	for _, r := range s {
-		if !(r == '_' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9') {
-			return false
-		}
-	}
-	return true
 }

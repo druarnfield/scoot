@@ -11,6 +11,7 @@ import (
 
 	"github.com/druarnfield/scoot/internal/engine"
 	"github.com/druarnfield/scoot/internal/mssql"
+	"github.com/druarnfield/scoot/internal/sqltext"
 )
 
 // OutcomeRunning is the outcome of a run or a pipeline run that has not
@@ -122,11 +123,12 @@ WHERE NOT EXISTS (%s)`,
 }
 
 // Skip marks a pipeline run that had started as skipped, with the reason:
-// one the run decided to skip only once it had looked at the target.
+// one the run decided to skip only once it had looked at the target. A row
+// that has recorded an outcome is left as it is.
 func Skip(ctx context.Context, r mssql.Runner, runID, pipeline, reason string) error {
 	_, err := r.Exec(ctx, fmt.Sprintf(`UPDATE _scoot.pipeline_runs SET outcome = %s, finished_at = SYSUTCDATETIME(), skip_reason = %s
-WHERE run_id = %s AND pipeline = %s`,
-		lit(string(engine.OutcomeSkipped)), lit(reason), lit(runID), lit(pipeline)))
+WHERE run_id = %s AND pipeline = %s AND outcome = %s`,
+		lit(string(engine.OutcomeSkipped)), lit(reason), lit(runID), lit(pipeline), lit(OutcomeRunning)))
 	return err
 }
 
@@ -199,20 +201,19 @@ WHERE run_id = %s AND pipeline = %s`,
 	return err
 }
 
-// Fail marks a pipeline run failed with its error: the SQL Server number
-// when there is one, and the first error's text, recorded after its code
-// ("load_failed: …") so status can give both back. It is a statement of its
-// own, sent after the control transaction rolled back.
+// Fail marks a pipeline run failed with its error: the error's code, the
+// SQL Server number when there is one, and the first error's text. It is a
+// statement of its own, sent after the control transaction rolled back, and
+// it leaves a row that has recorded an outcome as it is.
 func Fail(ctx context.Context, r mssql.Runner, runID, pipeline string, stages Stages, failure engine.PipelineError) error {
 	number := "NULL"
 	if failure.SQLErrorNumber != nil {
 		number = fmt.Sprint(*failure.SQLErrorNumber)
 	}
-	message := errorText(failure.Code, failure.Message)
 	_, err := r.Exec(ctx, fmt.Sprintf(`UPDATE _scoot.pipeline_runs SET outcome = %s, finished_at = SYSUTCDATETIME(), %s,
-	error_number = %s, error_message = %s
-WHERE run_id = %s AND pipeline = %s`,
-		lit(string(engine.OutcomeFailed)), stages.sets(), number, lit(message), lit(runID), lit(pipeline)))
+	error_code = %s, error_number = %s, error_message = %s
+WHERE run_id = %s AND pipeline = %s AND outcome = %s`,
+		lit(string(engine.OutcomeFailed)), stages.sets(), lit(string(failure.Code)), number, lit(failure.Message), lit(runID), lit(pipeline), lit(OutcomeRunning)))
 	return err
 }
 
@@ -273,7 +274,7 @@ func Targets(ctx context.Context, r mssql.Runner, project string) ([]Target, err
 	return out, nil
 }
 
-func lit(s string) string { return mssql.Literal(s) }
+func lit(s string) string { return sqltext.NString(s) }
 
 func nullable(s string) string {
 	if s == "" {

@@ -8,6 +8,7 @@ import (
 
 	"github.com/druarnfield/scoot/internal/engine"
 	"github.com/druarnfield/scoot/internal/mssql"
+	"github.com/druarnfield/scoot/internal/sqltext"
 	"github.com/druarnfield/scoot/internal/testdb"
 )
 
@@ -516,5 +517,45 @@ func TestAFailureInsideTheControlTransactionLeavesAnAppendTargetAsItWas(t *testi
 	again, _, err := runIn(t, f, dir)
 	if got := summary(succeeded(t, again, err)); got != "4 4 0 null" {
 		t.Errorf("the next run's change summary = %s", got)
+	}
+}
+
+// Columns match by name ignoring case, so a source that re-cases a column
+// changes nothing. In a case-sensitive target database the statements that
+// move the rows must then name each target column as the target spells it.
+func TestARecasedColumnMovesIntoACaseSensitiveTargetUnderAppendAndGroupReplace(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	database := collated(t, f, "Latin1_General_CS_AS")
+	f.Exec("CREATE TABLE " + f.Table("base") + " (Id int NOT NULL, Region nvarchar(10) NULL, Amount int NULL)")
+	f.Exec("INSERT INTO " + f.Table("base") + " VALUES (1, N'north', 10), (2, N'south', 20)")
+	f.Exec("CREATE VIEW " + f.Table("sales_src") + " AS SELECT Id, Region, Amount FROM " + f.Table("base"))
+	dir := projectIn(t, f, database, map[string]string{
+		"appended": fmt.Sprintf("source: src\ntable: %s\ntarget: dbo.appended\nstrategy: append\n", f.Table("sales_src")),
+		"grouped":  fmt.Sprintf("source: src\ntable: %s\ntarget: dbo.grouped\nstrategy: group_replace\ngroup_by: [region]\nclustered_index: [region]\n", f.Table("sales_src")),
+	})
+	result, _, err := runIn(t, f, dir)
+	everySucceeded(t, result, err)
+
+	// The source re-cases every column and gains one.
+	f.Exec("UPDATE " + f.Table("base") + " SET Amount = Amount + 1")
+	f.Exec("ALTER VIEW " + f.Table("sales_src") + " AS SELECT Id AS ID, Region AS REGION, Amount AS amount, CAST(1 AS bit) AS Extra FROM " + f.Table("base"))
+	result, _, err = runIn(t, f, dir)
+	everySucceeded(t, result, err)
+
+	in := sqltext.Bracket(database) + ".dbo."
+	if n := mssql.Int(one(t, f, "SELECT COUNT(*) FROM "+in+"appended")); n != 4 {
+		t.Errorf("the append target holds %d rows, want 4", n)
+	}
+	if got := mssql.Int(one(t, f, "SELECT SUM(Amount) FROM "+in+"grouped WHERE Extra = 1")); got != 32 {
+		t.Errorf("the group replace target's amounts sum to %d, want the replaced groups' 32", got)
+	}
+	// The target keeps its own spelling of the columns it had.
+	var names []string
+	for _, row := range f.Query("SELECT name FROM " + sqltext.Bracket(database) + ".sys.columns WHERE object_id = OBJECT_ID(N'" + database + ".dbo.grouped') ORDER BY column_id") {
+		names = append(names, mssql.String(row[0]))
+	}
+	if want := []string{"Id", "Region", "Amount", "Extra"}; !reflect.DeepEqual(names, want) {
+		t.Errorf("the target's columns are %v, want %v", names, want)
 	}
 }

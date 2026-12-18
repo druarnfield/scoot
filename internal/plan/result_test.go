@@ -720,19 +720,32 @@ func TestPlanOfOracleQueries(t *testing.T) {
 				{Name: "ID", Type: "BIGINT"},
 				{Name: "KEPT_FOR", Type: "INTERVAL"},
 			},
+			// A later run: two columns the target has, each with a warning
+			// still, and one the query gained.
+			"fin:the query file queries/gl_history.sql": {
+				{Name: "ACCOUNT", Type: "VARCHAR"},
+				{Name: "TOTAL", Type: "DECIMAL(38,10)"},
+				{Name: "ADJUSTED", Type: "DECIMAL(38,10)"},
+			},
 		},
-		databases:     []string{"dw"},
-		schemas:       []string{"dw.stg"},
+		databases: []string{"dw"},
+		schemas:   []string{"dw.stg"},
+		tables:    []string{"dw.stg.gl_history"},
+		managed:   []string{"dw.stg.gl_history"},
+		live: map[string][]definition.Column{"dw.stg.gl_history": {
+			{Name: "ACCOUNT", Type: "nvarchar(4000)", Nullable: true}, {Name: "TOTAL", Type: "decimal(38,10)", Nullable: true}}},
+		rows:          map[string]int64{"dw.stg.gl_history": 5120},
 		createSchemas: true,
 	}
 	result := plan.Result(plan.Header{Project: "finance_dw", Environment: "prod", StateSchemaExists: true}, c.inputs(
+		pipeline{name: "gl_history", source: "fin", object: "the query file queries/gl_history.sql", query: true, target: "dw.stg.gl_history", strategy: "append"},
 		pipeline{name: "gl_retention", source: "fin", object: "the query file queries/gl_retention.sql", query: true, target: "dw.stg.gl_retention", strategy: "full"},
 		pipeline{name: "gl_totals", source: "fin", object: "the query", query: true, target: "dw.stg.gl_totals", strategy: "full",
 			overrides: []definition.Override{{Column: "lines", Type: "bigint"}, {Column: "note", Type: "nvarchar(200)", Nullable: &no}}},
 	))
 	golden(t, "oracle_queries.json", document(t, result))
 
-	totals := result.Pipelines[1]
+	totals := result.Pipelines[2]
 	wantColumns := []engine.DefinitionColumn{
 		{Column: "ACCOUNT", Type: "nvarchar(4000)", Nullable: true},
 		{Column: "LINES", Type: "bigint", Nullable: true},
@@ -759,10 +772,15 @@ func TestPlanOfOracleQueries(t *testing.T) {
 	if want := []string{"unknown_string_length ACCOUNT", "unconstrained_number TOTAL"}; !reflect.DeepEqual(warned, want) {
 		t.Errorf("gl_totals warnings %q, want %q", warned, want)
 	}
-	if result.Summary.Warnings != 2 || result.Summary.WouldRun != 1 || result.Summary.Blocked != 1 {
-		t.Errorf("summary: %+v, want one would run with two warnings, one blocked", result.Summary)
+	if result.Summary.Warnings != 5 || result.Summary.WouldRun != 2 || result.Summary.Blocked != 1 {
+		t.Errorf("summary: %+v, want two would run with five warnings, one blocked", result.Summary)
 	}
-	b := result.Pipelines[0].Block
+	// A later run carries its columns' warnings as a first run does.
+	if history := result.Pipelines[0]; history.FirstRun || len(history.Warnings) != 3 || len(history.DefinitionChanges) != 1 {
+		t.Errorf("gl_history: first run %t, %d warnings, %d changes; want a later run with 3 warnings and the added column",
+			history.FirstRun, len(history.Warnings), len(history.DefinitionChanges))
+	}
+	b := result.Pipelines[1].Block
 	if b == nil || b.Code != engine.BlockRefusedType || !strings.Contains(b.Message, "column KEPT_FOR is INTERVAL") {
 		t.Errorf("gl_retention block: %+v, want refused_type naming KEPT_FOR and INTERVAL", b)
 	}

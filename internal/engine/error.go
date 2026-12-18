@@ -1,5 +1,7 @@
 package engine
 
+import "fmt"
+
 // Error is the engine error: the operation could not do its job (exit 2).
 // Everything else an operation has to say is in its result.
 type Error struct {
@@ -10,6 +12,12 @@ type Error struct {
 }
 
 func (e *Error) Error() string { return string(e.Code) + ": " + e.Message }
+
+// Errorf is an engine error of a code with a formatted message and no
+// problems: the list is empty, never null.
+func Errorf(code ErrorCode, format string, args ...any) *Error {
+	return &Error{Code: code, Message: fmt.Sprintf(format, args...), Problems: []Problem{}}
+}
 
 // Problem is one fault in a project file.
 type Problem struct {

@@ -1,6 +1,10 @@
 package definition
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/druarnfield/scoot/internal/sqltext"
+)
 
 // OracleDate says a column of an Oracle extract holds dates, and how the
 // staged extract holds them. Oracle labels a day before 1582-10-15 by the
@@ -54,7 +58,7 @@ const (
 func (d Definition) OracleDates() []OracleDateRead {
 	var out []OracleDateRead
 	for _, c := range d.Columns {
-		q := quoteDuck(c.Name)
+		q := sqltext.DuckName(c.Name)
 		read := OracleDateRead{Check: Check{Column: c.Name, Type: c.Written(), Kind: CheckOracleDate}}
 		switch c.OracleDate {
 		case OracleDay, OracleDayUTC:

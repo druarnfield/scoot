@@ -127,6 +127,10 @@ type App struct {
 	Signals <-chan os.Signal
 	// Exit ends the process at once with a code: what a second signal does.
 	Exit func(code int)
+	// StopWithin is how long a command cancelled by a signal is given to
+	// stop by itself before the process is ended as a second signal ends
+	// it; zero means DefaultStopWithin.
+	StopWithin time.Duration
 
 	// log writes the log lines of the command being run.
 	log *logger

@@ -8,6 +8,7 @@ import (
 
 	"github.com/druarnfield/scoot/internal/engine"
 	"github.com/druarnfield/scoot/internal/mssql"
+	"github.com/druarnfield/scoot/internal/sqltext"
 	"github.com/druarnfield/scoot/internal/testdb"
 )
 
@@ -19,7 +20,7 @@ func liveColumns(t *testing.T, query func(string) [][]any, database, table strin
 	for _, row := range query(fmt.Sprintf(`SELECT c.name AS col, t.name AS typ, CAST(c.max_length AS int) AS len, CAST(c.precision AS int) AS prec, CAST(c.scale AS int) AS scale,
 		COALESCE(c.collation_name, N'-') AS collation, c.is_nullable
 		FROM %[1]s.sys.columns c JOIN %[1]s.sys.types t ON t.user_type_id = c.user_type_id
-		WHERE c.object_id = OBJECT_ID(N'%[1]s.%[2]s') ORDER BY c.column_id`, mssql.Quote(database), table)) {
+		WHERE c.object_id = OBJECT_ID(N'%[1]s.%[2]s') ORDER BY c.column_id`, sqltext.Bracket(database), table)) {
 		null := "NULL"
 		if !mssql.Bool(row[6]) {
 			null = "NOT NULL"
@@ -211,9 +212,9 @@ func TestAValueThatCannotBeConvertedToTheDeclaredTypeFailsTheRun(t *testing.T) {
 func collated(t *testing.T, f *testdb.Fixture, collation string) string {
 	t.Helper()
 	database := testdb.Database() + "_" + f.Schema + "_c"
-	f.Exec("CREATE DATABASE " + mssql.Quote(database) + " COLLATE " + collation)
+	f.Exec("CREATE DATABASE " + sqltext.Bracket(database) + " COLLATE " + collation)
 	t.Cleanup(func() {
-		f.Exec(fmt.Sprintf("ALTER DATABASE %[1]s SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE %[1]s", mssql.Quote(database)))
+		f.Exec(fmt.Sprintf("ALTER DATABASE %[1]s SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE %[1]s", sqltext.Bracket(database)))
 	})
 	return database
 }
@@ -267,7 +268,7 @@ func TestACharOrVarcharOverrideIsRefusedInAMultiByteDatabase(t *testing.T) {
 	if got := liveColumns(t, f.Query, database, "dbo.names"); !reflect.DeepEqual(got, want) {
 		t.Errorf("the target's columns:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
-	if got := mssql.String(one(t, f, "SELECT CONCAT(name, N'|', CAST(kept AS nvarchar(20)) COLLATE Japanese_CI_AS) AS line FROM "+mssql.Quote(database)+".dbo.names")); got != "山田|αβγ" {
+	if got := mssql.String(one(t, f, "SELECT CONCAT(name, N'|', CAST(kept AS nvarchar(20)) COLLATE Japanese_CI_AS) AS line FROM "+sqltext.Bracket(database)+".dbo.names")); got != "山田|αβγ" {
 		t.Errorf("the target's row: %s", got)
 	}
 }
@@ -333,4 +334,35 @@ func TestAddingOrRemovingAnOverrideIsADefinitionChangeInPlan(t *testing.T) {
 	if !reflect.DeepEqual(p.DefinitionChanges, want) {
 		t.Errorf("definition changes:%s\nwant:%s", changesText(p.DefinitionChanges), changesText(want))
 	}
+}
+
+// SQL Server's metadata spells some types differently from how T-SQL lets
+// them be written (float(24) is real, a bare decimal is decimal(18,0)). An
+// override written either way must not show as a definition change once the
+// column exists.
+func TestAnOverrideTypeSQLServerSpellsDifferentlyIsNoDefinitionChange(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	f.Exec("CREATE TABLE " + f.Table("spelt_src") + " (a nvarchar(20) NULL, b nvarchar(20) NULL, c nvarchar(20) NULL, d nvarchar(20) NULL, e nvarchar(20) NULL, g nvarchar(20) NULL)")
+	f.Exec("INSERT INTO " + f.Table("spelt_src") + " VALUES (N'1.5', N'2.5', N'3', N'4', N'12:34:56', N'6')")
+	dir := projectOf(t, f, map[string]string{"spelt": appendPipeline(f, "spelt_src", "spelt") + `columns:
+  a: {type: float(53)}
+  b: {type: float(24)}
+  c: {type: decimal}
+  d: {type: decimal(10)}
+  e: {type: time}
+  g: {type: numeric}
+`})
+	result, _, err := runIn(t, f, dir)
+	succeeded(t, result, err)
+
+	plan, err := planIn(t, f, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := planned(t, plan, "spelt"); p.Outcome != engine.PlanWouldRun || len(p.DefinitionChanges) != 0 {
+		t.Errorf("the plan of a second run: outcome %s, block %+v, changes %v; want an insert with no definition change", p.Outcome, p.Block, changesOf(p))
+	}
+	result, _, err = runIn(t, f, dir)
+	succeeded(t, result, err)
 }
