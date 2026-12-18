@@ -220,7 +220,7 @@ func collated(t *testing.T, f *testdb.Fixture, collation string) string {
 }
 
 // projectIn is a project whose environment is the given database. The
-// source stays the shared test database.
+// source stays the binary's database.
 func projectIn(t *testing.T, f *testdb.Fixture, database string, pipelines map[string]string) string {
 	t.Helper()
 	projectFile := strings.Replace(f.ProjectFile(), "database: "+testdb.Database()+"\n", "database: "+database+"\n", 1)

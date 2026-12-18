@@ -270,10 +270,29 @@ func someRunID(t *testing.T) string {
 	return h[0:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:]
 }
 
+// stateSchema makes the state schema in the binary's database when no run
+// has yet: a test that writes state rows itself may be the first to need it.
+func stateSchema(t *testing.T, f *testdb.Fixture) {
+	t.Helper()
+	ctx := context.Background()
+	tx, err := f.Server().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if err := state.Migrate(ctx, tx); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // recordedRun writes the rows an earlier run left: the run with its outcome
 // and one pipeline run per given outcome, named p0, p1 and so on.
 func recordedRun(t *testing.T, f *testdb.Fixture, project, environment, outcome string, pipelineOutcomes ...string) string {
 	t.Helper()
+	stateSchema(t, f)
 	id := someRunID(t)
 	f.Exec(fmt.Sprintf(`INSERT INTO _scoot.runs (run_id, project, environment, engine_version, selectors, excludes, full_refresh, invoked_by, started_at, outcome)
 VALUES (N'%s', N'%s', N'%s', N'dev', N'[]', N'[]', 0, N'test', DATEADD(day, -3, SYSUTCDATETIME()), N'%s')`, id, project, environment, outcome))

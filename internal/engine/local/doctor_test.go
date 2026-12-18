@@ -587,9 +587,10 @@ func TestDoctorFailsALoginThatMayNotCreateASchemaOnlyWhereItMust(t *testing.T) {
 	}
 
 	// With create_schemas false and a state schema there, the right is not
-	// needed, so it is not checked.
-	if mssql.Null(one(t, f, "SELECT OBJECT_ID(N'_scoot.schema_version')")) {
-		t.Skip("the shared test database has no state schema yet")
+	// needed, so it is not checked. A run makes the state schema: this
+	// binary's database is new, and no other test may have run in it yet.
+	if _, _, err := runIn(t, f, projectOf(t, f, pipelines)); err != nil {
+		t.Fatal(err)
 	}
 	result, err = doctor(t, vars, engine.DoctorRequest{ProjectDir: projectOf(t, f, pipelines, "create_schemas: false")})
 	if err != nil {
