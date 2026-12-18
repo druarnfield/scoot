@@ -6,6 +6,7 @@ import (
 	"github.com/druarnfield/scoot/internal/testdb"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/druarnfield/scoot/internal/engine"
 	"github.com/druarnfield/scoot/internal/engine/local"
@@ -174,4 +175,63 @@ func TestSQLStatementsAppearOnlyAtDebug(t *testing.T) {
 		t.Error("the load table's CREATE TABLE does not name its pipeline")
 	}
 	leaks(t, secret, result, sink, nil)
+}
+
+// A stage that runs longer than the progress interval logs a progress line
+// each interval with the rows so far. The interval is 60 seconds; the test
+// shortens it.
+func TestALongStageLogsProgressWithTheRowsSoFar(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	f.Exec("CREATE TABLE " + f.Table("src") + " (id int NOT NULL, filler nvarchar(200) NOT NULL)")
+	f.Exec("INSERT INTO " + f.Table("src") + " SELECT TOP 200000 ROW_NUMBER() OVER (ORDER BY (SELECT NULL)), REPLICATE(N'x', 200) FROM sys.all_objects a CROSS JOIN sys.all_objects b")
+	dir := projectOf(t, f, map[string]string{"dst": fullPipeline(f, "src", "dst")})
+
+	sink := &events{}
+	eng := local.NewProgress(engine.Options{LookupEnv: env(f.Env()), Sink: sink, MinLevel: engine.LevelInfo}, 20*time.Millisecond)
+	result, err := eng.Run(context.Background(), engine.RunRequest{ProjectDir: dir})
+	if err != nil || result.Outcome != engine.OutcomeSucceeded {
+		t.Fatalf("%v %+v", err, result)
+	}
+
+	seen := map[engine.Stage]int{}
+	most := map[engine.Stage]int64{}
+	finished := map[engine.Stage]bool{}
+	var last int64 = -1
+	for _, ev := range sink.list {
+		if ev.Stage == nil {
+			continue
+		}
+		stage := *ev.Stage
+		switch ev.Event {
+		case engine.EventStageFinished:
+			finished[stage] = true
+			last = -1
+		case engine.EventStageProgress:
+			seen[stage]++
+			if finished[stage] {
+				t.Errorf("progress of %s after it finished", stage)
+			}
+			if ev.Level != engine.LevelInfo || ev.RunID == nil || *ev.RunID != result.RunID || ev.Pipeline == nil || *ev.Pipeline != "dst" || ev.DurationMS == nil {
+				t.Errorf("progress event: %+v", ev)
+			}
+			if stage == engine.StageApply {
+				continue
+			}
+			if ev.Rows == nil || *ev.Rows < last || *ev.Rows > 200000 {
+				t.Errorf("%s progress rows %v after %d", stage, ev.Rows, last)
+				continue
+			}
+			last = *ev.Rows
+			most[stage] = max(most[stage], last)
+			if !strings.Contains(ev.Message, "so far") {
+				t.Errorf("message: %q", ev.Message)
+			}
+		}
+	}
+	for _, stage := range []engine.Stage{engine.StageExtract, engine.StageLoad} {
+		if seen[stage] == 0 || most[stage] == 0 {
+			t.Errorf("%s: %d progress lines, most rows so far %d; want some counting rows", stage, seen[stage], most[stage])
+		}
+	}
 }

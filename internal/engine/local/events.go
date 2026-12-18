@@ -67,12 +67,14 @@ func (c *call) emit(ev engine.Event) {
 	if !c.enabled(ev.Level) {
 		return
 	}
-	if ev.Message == "" && ev.Stage != nil && ev.Rows != nil && ev.DurationMS != nil {
-		switch ev.Event {
-		case engine.EventStageFinished:
+	if ev.Message == "" && ev.Stage != nil && ev.DurationMS != nil {
+		switch {
+		case ev.Event == engine.EventStageFinished && ev.Rows != nil:
 			ev.Message = fmt.Sprintf("%s finished: %s in %s", *ev.Stage, rows(*ev.Rows), duration(*ev.DurationMS))
-		case engine.EventStageProgress:
+		case ev.Event == engine.EventStageProgress && ev.Rows != nil:
 			ev.Message = fmt.Sprintf("%s running: %s so far after %s", *ev.Stage, rows(*ev.Rows), duration(*ev.DurationMS))
+		case ev.Event == engine.EventStageProgress:
+			ev.Message = fmt.Sprintf("%s running after %s", *ev.Stage, duration(*ev.DurationMS))
 		}
 	}
 	c.mu.Lock()

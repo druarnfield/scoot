@@ -184,7 +184,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 			DB: db, Environment: instance, Project: p.File.Name, RunID: runID,
 			Pipeline: pipeline, Source: p.Source(pipeline.File.Source), LookupEnv: lookup,
 			Target: target, CreateSchemas: settings.CreateSchemas, LoadConnections: settings.LoadConnections,
-			Name: fmt.Sprintf("p%d", i), Emit: c.emit,
+			Name: fmt.Sprintf("p%d", i), Emit: c.emit, ProgressEvery: e.progressEvery,
 		})
 		// The failure's message goes into the state row: redacted first.
 		pr = c.redactor().PipelineResult(pr)

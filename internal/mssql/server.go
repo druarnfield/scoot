@@ -206,12 +206,13 @@ func queryOn(ctx context.Context, q querier, name, tsql string) ([][]any, error)
 }
 
 // Stage reads the rows of a statement into a new DuckDB table, as one
-// stream, and returns how many it read.
+// stream, and returns how many it read. The rows so far are counted into
+// the context's counter (duck.CountRows).
 func (s *Server) Stage(ctx context.Context, duckTable, tsql string) (int64, error) {
 	trace(ctx, tsql)
 	var n int64
 	err := s.db.QueryRowContext(ctx,
-		fmt.Sprintf("CREATE TABLE %s AS SELECT * FROM mssql_scan('%s', ?)", quoteDuck(duckTable), s.name), tsql).Scan(&n)
+		fmt.Sprintf("CREATE TABLE %s AS SELECT * FROM mssql_scan('%s', ?) WHERE %s", quoteDuck(duckTable), s.name, duck.RowCounter), tsql).Scan(&n)
 	return n, asError(err)
 }
 
