@@ -45,18 +45,30 @@ func (rowCounter) Config() duckdb.ScalarFuncConfig {
 }
 
 func (rowCounter) Executor() duckdb.ScalarFuncExecutor {
-	return duckdb.ScalarFuncExecutor{ChunkContextExecutor: func(ctx context.Context, chunk *duckdb.ChunkIteratorState) error {
-		if n, ok := ctx.Value(counterKey{}).(*atomic.Int64); ok {
-			n.Add(int64(chunk.GetInputChunk().GetSize()))
-		}
-		for row, err := range chunk.Rows() {
-			if err != nil {
-				return err
+	return duckdb.ScalarFuncExecutor{
+		ChunkContextExecutor: func(ctx context.Context, chunk *duckdb.ChunkIteratorState) error {
+			if n, ok := ctx.Value(counterKey{}).(*atomic.Int64); ok {
+				n.Add(int64(chunk.GetInputChunk().GetSize()))
 			}
-			if err := row.SetResult(true); err != nil {
-				return err
+			for row, err := range chunk.Rows() {
+				if err != nil {
+					return err
+				}
+				if err := row.SetResult(true); err != nil {
+					return err
+				}
 			}
-		}
-		return nil
-	}}
+			return nil
+		},
+		// The binder is here for when it runs, not for what it does: at
+		// bind, once and on one thread, the driver takes the statement's
+		// context from it. With no binder the driver (setCtx in its
+		// scalar_udf.go, as of the version this was written against)
+		// stores the context the first time the function runs, from every
+		// DuckDB thread that runs it and with nothing to keep them apart:
+		// a data race.
+		ScalarBinder: func(statement context.Context, _ []duckdb.ScalarUDFArg) (context.Context, error) {
+			return statement, nil
+		},
+	}
 }

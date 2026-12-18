@@ -45,7 +45,7 @@ GOLANGCI_LINT_PLATFORM := $(shell go env GOOS)_$(shell go env GOARCH)
 GOLANGCI_LINT_ARCHIVE   = golangci-lint-$(GOLANGCI_LINT_VERSION)-$(subst _,-,$(GOLANGCI_LINT_PLATFORM))
 GOLANGCI_LINT           = $(CURDIR)/.cache/bin/golangci-lint-$(GOLANGCI_LINT_VERSION)
 
-.PHONY: check lint schemas extensions test databases databases-down test-integration test-crash test-one test-one-usage image test-image
+.PHONY: check lint schemas extensions test databases databases-down test-integration test-crash test-race test-one test-one-usage image test-image
 
 # The build tag that puts the crash-safety tests' stage points into scoot.
 # Nothing that is released is built with it.
@@ -104,6 +104,11 @@ DATABASE_ENV = SCOOT_TEST_REQUIRE_DATABASES=1 \
 	SCOOT_TEST_ORACLE_HOST=127.0.0.1 SCOOT_TEST_ORACLE_PORT=$(SCOOT_TEST_ORACLE_PORT) \
 	SCOOT_TEST_ORACLE_SERVICE=XEPDB1 SCOOT_TEST_ORACLE_USER=system SCOOT_TEST_ORACLE_PASSWORD='$(SCOOT_TEST_DB_PASSWORD)'
 
+# The race detector slows scoot's own code several times over, and the
+# largest package runs for minutes without it: go test's ten minutes for one
+# package is not enough on a slow machine.
+RACE_TIMEOUT ?= 30m
+
 # The crash-safety tests, in a build with the stage points in it.
 CRASH_TESTS = $(DATABASE_ENV) go test -count=1 -tags $(STAGE_POINTS_TAG) -run '^TestCrash' ./internal/engine/local/
 
@@ -111,6 +116,10 @@ CRASH_TESTS = $(DATABASE_ENV) go test -count=1 -tags $(STAGE_POINTS_TAG) -run '^
 test-integration: extensions databases
 	$(DATABASE_ENV) go test -count=1 ./...
 	$(CRASH_TESTS)
+
+## test-race: every Go test against the test databases, under the race detector
+test-race: extensions databases
+	$(DATABASE_ENV) go test -race -count=1 -timeout $(RACE_TIMEOUT) ./...
 
 ## test-crash: only the crash-safety tests, which kill a run at each stage point
 test-crash: extensions databases

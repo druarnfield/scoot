@@ -7,10 +7,17 @@ There are three kinds of test (the step 1 spec, Testing Decisions), and one comm
 | `make test` | Every Go test. A test that needs a database skips itself | The network once, to install the extensions |
 | `make test-integration` | Every Go test against the test databases, then the crash-safety tests. A database that is missing or unreachable is a failure | Docker |
 | `make test-crash` | Only the crash-safety tests | Docker |
+| `make test-race` | Every Go test against the test databases, under Go's race detector | Docker |
 | `make test-one RUN='<pattern>' PKG=./internal/<package>` | The tests of one package whose names match the pattern, against the test databases | Docker |
 | `make test-image` | The built image's commands as a subprocess, `run` included, against the test databases | Docker |
 
-Pull request CI runs `make check`, `make test-integration` and `make test-image`.
+Pull request CI runs `make check`, `make test-integration` and `make test-image` in one job, and `make test-race` in a second beside it.
+
+## The race detector
+
+`make test-race` is `go test -race` over every package, against the test databases. The detector watches scoot's Go code and the DuckDB driver's; it does not see inside DuckDB or the extensions, which are C++. A report is a failure: the test that was running fails with "race detected during execution of test", and the report above it names both goroutines.
+
+It is several times slower than the plain run, so each package has `RACE_TIMEOUT` (30 minutes) in place of `go test`'s ten: `make test-race RACE_TIMEOUT=60m` on a slow machine.
 
 ## One test
 
