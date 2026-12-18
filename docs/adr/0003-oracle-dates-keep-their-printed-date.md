@@ -9,5 +9,5 @@ The alternative was to keep the day, which is what the extension does unaided. I
 - Relabelling is unconditional: every Oracle source, every date and timestamp column, whether the pipeline reads a table or a query, with no setting to turn it off. Changing this later would change the dates in targets already loaded.
 - Twelve Oracle dates have no Gregorian label: 29 February of the years 100, 200, 300, 500, 600, 700, 900, 1000, 1100, 1300, 1400 and 1500. Scoot treats them like any value the target column cannot hold and fails the pipeline run before writing.
 - A target date before 1582-10-15 is not the same day as the Oracle value by day count. Arithmetic across that boundary differs from Oracle's by up to 10 days.
-- A filter that the extension pushes down to an attached Oracle table compares against the unrelabelled value. Step 1 generates no date filters; watermark and window strategies must account for it.
+- ~~A filter that the extension pushes down to an attached Oracle table compares against the unrelabelled value.~~ No longer applies: extracts are read through a generated query, not the attached catalog (ADR 0008). A date filter scoot writes into Oracle SQL compares against Oracle's own value, which is the printed date.
 - Every Oracle pipeline run pays for the relabel on its date columns. The cost at volume has not been measured.
