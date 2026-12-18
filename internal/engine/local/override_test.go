@@ -334,3 +334,34 @@ func TestAddingOrRemovingAnOverrideIsADefinitionChangeInPlan(t *testing.T) {
 		t.Errorf("definition changes:%s\nwant:%s", changesText(p.DefinitionChanges), changesText(want))
 	}
 }
+
+// SQL Server's metadata spells some types differently from how T-SQL lets
+// them be written (float(24) is real, a bare decimal is decimal(18,0)). An
+// override written either way must not show as a definition change once the
+// column exists.
+func TestAnOverrideTypeSQLServerSpellsDifferentlyIsNoDefinitionChange(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	f.Exec("CREATE TABLE " + f.Table("spelt_src") + " (a nvarchar(20) NULL, b nvarchar(20) NULL, c nvarchar(20) NULL, d nvarchar(20) NULL, e nvarchar(20) NULL, g nvarchar(20) NULL)")
+	f.Exec("INSERT INTO " + f.Table("spelt_src") + " VALUES (N'1.5', N'2.5', N'3', N'4', N'12:34:56', N'6')")
+	dir := projectOf(t, f, map[string]string{"spelt": appendPipeline(f, "spelt_src", "spelt") + `columns:
+  a: {type: float(53)}
+  b: {type: float(24)}
+  c: {type: decimal}
+  d: {type: decimal(10)}
+  e: {type: time}
+  g: {type: numeric}
+`})
+	result, _, err := runIn(t, f, dir)
+	succeeded(t, result, err)
+
+	plan, err := planIn(t, f, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := planned(t, plan, "spelt"); p.Outcome != engine.PlanWouldRun || len(p.DefinitionChanges) != 0 {
+		t.Errorf("the plan of a second run: outcome %s, block %+v, changes %v; want an insert with no definition change", p.Outcome, p.Block, changesOf(p))
+	}
+	result, _, err = runIn(t, f, dir)
+	succeeded(t, result, err)
+}

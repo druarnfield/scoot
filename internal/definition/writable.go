@@ -8,7 +8,8 @@ import (
 )
 
 // WritableType is a SQL Server type from the fixed list of types scoot can
-// write: the types a column override may declare.
+// write: the types a column override may declare. It is held in SQL Server's
+// own spelling of the type (see canonical), whatever the file wrote.
 type WritableType struct {
 	// Name is the type's name in lower case, as T-SQL writes it.
 	Name string
@@ -105,7 +106,34 @@ func ParseWritableType(text string) (WritableType, error) {
 	if fault := rule(t.Args, t.Max); fault != "" {
 		return WritableType{}, fmt.Errorf("%q is not a type scoot can write: %s", text, fault)
 	}
-	return t, nil
+	return t.canonical(), nil
+}
+
+// canonical is the type as SQL Server's metadata spells the column it
+// makes, which is not always how T-SQL lets it be written: a bare decimal is
+// decimal(18,0), a float of 24 mantissa bits or fewer is real and any other
+// float is float, a bare time is time(7). A definition holds this spelling
+// so that a declared type compares equal to the live column it made.
+func (t WritableType) canonical() WritableType {
+	switch t.Name {
+	case "decimal", "numeric":
+		switch len(t.Args) {
+		case 0:
+			t.Args = []int{18, 0}
+		case 1:
+			t.Args = []int{t.Args[0], 0}
+		}
+	case "float":
+		if len(t.Args) == 1 && t.Args[0] <= 24 {
+			t.Name = "real"
+		}
+		t.Args = nil
+	case "time":
+		if len(t.Args) == 0 {
+			t.Args = []int{7}
+		}
+	}
+	return t
 }
 
 func bare(args []int, max bool) string {
