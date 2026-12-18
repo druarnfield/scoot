@@ -28,6 +28,18 @@ type cancelled struct {
 	sink   *events
 	err    error
 	took   time.Duration
+	// after is each event that came after the cancellation, with how long
+	// after.
+	after []string
+}
+
+// inTime fails the test when the run took longer than the bound to return,
+// saying when each event after the cancellation came.
+func (c cancelled) inTime(t *testing.T) {
+	t.Helper()
+	if c.took > stopBound {
+		t.Errorf("Run returned %s after it was cancelled, want within %s; after the cancellation:\n%s", c.took, stopBound, strings.Join(c.after, "\n"))
+	}
 }
 
 // runCancelling runs a request, handing every event and the function that
@@ -49,13 +61,20 @@ func runCancelling(t *testing.T, vars func(string) (string, bool), req engine.Ru
 			cancelRun()
 		})
 	}
-	sink := &watched{on: func(ev engine.Event) { on(ev, cancel) }}
+	var after []string
+	sink := &watched{on: func(ev engine.Event) {
+		if !at.IsZero() {
+			after = append(after, fmt.Sprintf("  +%s %s %s", time.Since(at).Round(time.Millisecond), ev.Event, ev.Message))
+		}
+		on(ev, cancel)
+	}}
 	var eng engine.Engine = local.NewProgress(engine.Options{LookupEnv: vars, Sink: sink, MinLevel: engine.LevelInfo}, 10*time.Millisecond)
 	result, err := eng.Run(ctx, req)
 	if at.IsZero() {
 		t.Fatalf("the run was never cancelled: %s", outcomes(result))
 	}
-	return cancelled{result, &sink.events, err, time.Since(at)}
+	took := time.Since(at)
+	return cancelled{result, &sink.events, err, took, append(after, fmt.Sprintf("  +%s Run returned", took.Round(time.Millisecond)))}
 }
 
 // during reports whether an event is the progress of a pipeline's stage.
@@ -84,7 +103,7 @@ func stateOutcome(t *testing.T, f *testdb.Fixture, table, where string) (string,
 }
 
 func TestCancellingARunDuringALoadStopsItCleanlyAndRecordsItInterrupted(t *testing.T) {
-	t.Parallel()
+	// Not parallel: this measures how long a cancelled run takes to return.
 	f := testdb.New(t)
 	source(f, "small")
 	manyRows(f, "big", 400_000)
@@ -104,9 +123,7 @@ func TestCancellingARunDuringALoadStopsItCleanlyAndRecordsItInterrupted(t *testi
 	if run.err != nil {
 		t.Fatalf("a cancelled run returned an error: %v", run.err)
 	}
-	if run.took > stopBound {
-		t.Errorf("Run returned %s after it was cancelled, want within %s", run.took, stopBound)
-	}
+	run.inTime(t)
 	result := run.result
 	if got, want := outcomes(result), "a:succeeded b:interrupted c:null"; got != want {
 		t.Errorf("pipelines:\n got %s\nwant %s", got, want)
@@ -166,7 +183,7 @@ func TestCancellingARunDuringALoadStopsItCleanlyAndRecordsItInterrupted(t *testi
 }
 
 func TestACancelledRunStopsInTimeEvenWhenItsLoadTableCannotBeDropped(t *testing.T) {
-	t.Parallel()
+	// Not parallel: this measures how long a cancelled run takes to return.
 	f := testdb.New(t)
 	source(f, "src")
 	dir := projectOf(t, f, map[string]string{"dst": appendPipeline(f, "src", "dst")})
@@ -197,9 +214,7 @@ func TestACancelledRunStopsInTimeEvenWhenItsLoadTableCannotBeDropped(t *testing.
 	if run.err != nil {
 		t.Fatalf("a cancelled run returned an error: %v", run.err)
 	}
-	if run.took > stopBound {
-		t.Errorf("Run returned %s after it was cancelled, want within %s", run.took, stopBound)
-	}
+	run.inTime(t)
 	if got := outcomes(run.result); got != "dst:interrupted" || run.result.Outcome != engine.OutcomeInterrupted {
 		t.Errorf("the run is %s with %s", run.result.Outcome, got)
 	}
@@ -375,11 +390,8 @@ func TestARunWhoseRunLockConnectionIsGoneStopsBeforeItsNextPipeline(t *testing.T
 		if !is(ev, engine.EventPipelineFinished, "a") {
 			return
 		}
-		for _, row := range f.Query(`SELECT request_session_id FROM sys.dm_tran_locks
-WHERE resource_type = 'APPLICATION' AND resource_database_id = DB_ID(N'` + srv.Database() + `')`) {
-			f.Exec(fmt.Sprintf("KILL %d", mssql.Int(row[0])))
-			killed++
-		}
+		killed += killSessions(f, `session_id IN (SELECT request_session_id FROM sys.dm_tran_locks
+WHERE resource_type = 'APPLICATION' AND resource_database_id = DB_ID(N'`+srv.Database()+`'))`)
 	})
 	if killed != 1 {
 		t.Fatalf("%d connections held an application lock and were killed, want the run lock's one", killed)
@@ -400,7 +412,7 @@ WHERE resource_type = 'APPLICATION' AND resource_database_id = DB_ID(N'` + srv.D
 }
 
 func TestCancellingARunWhoseSourceIsSilentStillStopsInTime(t *testing.T) {
-	t.Parallel()
+	// Not parallel: this measures how long a cancelled run takes to return.
 	f := testdb.New(t)
 	source(f, "src")
 	dir := projectOf(t, f, map[string]string{"dst": appendPipeline(f, "src", "dst")})
@@ -424,9 +436,7 @@ func TestCancellingARunWhoseSourceIsSilentStillStopsInTime(t *testing.T) {
 	if run.err != nil {
 		t.Fatalf("a cancelled run returned an error: %v", run.err)
 	}
-	if run.took > stopBound {
-		t.Errorf("Run returned %s after it was cancelled, want within %s", run.took, stopBound)
-	}
+	run.inTime(t)
 	if got := outcomes(run.result); got != "dst:interrupted" || run.result.Outcome != engine.OutcomeInterrupted {
 		t.Errorf("the run is %s with %s", run.result.Outcome, got)
 	}
