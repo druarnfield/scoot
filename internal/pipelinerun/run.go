@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/druarnfield/scoot/internal/definition"
@@ -43,9 +44,12 @@ type Request struct {
 	// letters, digits and underscores. It names the source connection and
 	// the staged extract.
 	Name string
-	// Emit receives the pipeline run's stage events. It is called from one
-	// goroutine.
+	// Emit receives the pipeline run's events. It may be called from
+	// several goroutines, never before Run is called or after it returns.
 	Emit func(engine.Event)
+	// ProgressEvery is how often a running stage reports its rows so far;
+	// zero means DefaultProgressEvery.
+	ProgressEvery time.Duration
 }
 
 // Outcome is how one pipeline run ended.
@@ -56,6 +60,10 @@ type Outcome struct {
 	// deciding.
 	Action engine.Action
 }
+
+// DefaultProgressEvery is how often a running stage reports its progress:
+// a stage shorter than this reports none.
+const DefaultProgressEvery = 60 * time.Second
 
 // run is one pipeline run in flight.
 type run struct {
@@ -97,6 +105,14 @@ func Run(ctx context.Context, req Request) Outcome {
 		Target:   req.Target.String(),
 		Strategy: req.Pipeline.File.Strategy,
 	}}
+	// A statement of this pipeline run says so.
+	if req.Emit != nil {
+		ctx = mssql.WithTrace(ctx, func(statement string) {
+			req.Emit(engine.Event{
+				Event: engine.EventLog, Level: engine.LevelDebug, RunID: &r.RunID, Pipeline: &r.Pipeline.Name, Message: statement,
+			})
+		})
+	}
 	outcome := engine.OutcomeSucceeded
 	if f := r.stages(ctx); f != nil {
 		outcome = engine.OutcomeFailed
@@ -190,7 +206,10 @@ func (r *run) stages(ctx context.Context) *failure {
 	stage := "stage_" + r.Name
 	defer r.DB.ExecContext(context.WithoutCancel(ctx), `DROP TABLE IF EXISTS "`+stage+`"`)
 	started := time.Now()
-	rows, err := src.Stage(ctx, stage, source.SQLServerSelect(object, columns))
+	var extracted atomic.Int64
+	stop := r.progress(engine.StageExtract, started, &extracted)
+	rows, err := src.Stage(duck.CountRows(ctx, &extracted), stage, source.SQLServerSelect(object, columns))
+	stop()
 	if err != nil {
 		return failWith(engine.FailExtractFailed, err, "reading %s from the source %s failed", r.Pipeline.File.Table, r.Source.Name)
 	}
@@ -207,7 +226,11 @@ func (r *run) stages(ctx context.Context) *failure {
 
 	// Load: fill the load table, a bare heap, over several connections.
 	started = time.Now()
-	if f := r.load(ctx, load, loadDef, extractNames, stage, rows, decision.CreatesSchema); f != nil {
+	var loaded atomic.Int64
+	stop = r.progress(engine.StageLoad, started, &loaded)
+	f := r.load(duck.CountRows(ctx, &loaded), load, loadDef, extractNames, stage, rows, decision.CreatesSchema)
+	stop()
+	if f != nil {
 		return f
 	}
 	r.result.LoadMS = r.finished(engine.StageLoad, started, rows)
@@ -216,6 +239,8 @@ func (r *run) stages(ctx context.Context) *failure {
 	// run's final update and the target's row are written, in one commit.
 	// Until it, a reader of the target sees the rows it held before.
 	started = time.Now()
+	stop = r.progress(engine.StageApply, started, nil)
+	defer stop()
 	for _, statement := range swap(load) {
 		if _, err := control.Exec(ctx, statement); err != nil {
 			control.Rollback()
@@ -251,6 +276,7 @@ func (r *run) stages(ctx context.Context) *failure {
 		r.dropLoadTable(ctx, load)
 		return failWith(engine.FailApplyFailed, err, "could not record the pipeline run with the change to %s", target)
 	}
+	stop()
 	r.result.ApplyMS = &applyMS
 	r.emit(engine.StageApply, applyMS, rows)
 	// The catalog must forget the table it knew under the load table's name.
@@ -296,7 +322,8 @@ func (r *run) load(ctx context.Context, load definition.Table, def definition.De
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			query := fmt.Sprintf(`SELECT %s FROM "%s" WHERE rowid >= %d AND rowid < %d`, strings.Join(quoted, ", "), stage, s.from, s.to)
+			// The rows so far are counted as they are read from the stage.
+			query := fmt.Sprintf(`SELECT %s FROM "%s" WHERE rowid >= %d AND rowid < %d AND %s`, strings.Join(quoted, ", "), stage, s.from, s.to, duck.RowCounter)
 			_, err := r.Environment.BulkInsert(ctx, load.Database, load.Schema, load.Name, names, query)
 			if err != nil {
 				mu.Lock()
@@ -345,6 +372,51 @@ func (r *run) groupBy(def definition.Definition) []string {
 		out = append(out, name)
 	}
 	return out
+}
+
+// progress reports a running stage every ProgressEvery until stop is
+// called: how long it has run and, when n is given, the rows so far. stop
+// returns once no more report can be sent, and may be called again.
+func (r *run) progress(stage engine.Stage, started time.Time, n *atomic.Int64) (stop func()) {
+	if r.Emit == nil {
+		return func() {}
+	}
+	every := r.ProgressEvery
+	if every <= 0 {
+		every = DefaultProgressEvery
+	}
+	done := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		tick := time.NewTicker(every)
+		defer tick.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-tick.C:
+				ms := time.Since(started).Milliseconds()
+				ev := engine.Event{
+					Event: engine.EventStageProgress, Level: engine.LevelInfo,
+					RunID: &r.RunID, Pipeline: &r.Pipeline.Name, Stage: &stage, DurationMS: &ms,
+				}
+				if n != nil {
+					rows := n.Load()
+					ev.Rows = &rows
+				}
+				r.Emit(ev)
+			}
+		}
+	}()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			close(done)
+			wg.Wait()
+		})
+	}
 }
 
 // finished reports a stage that finished and returns its duration.

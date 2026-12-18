@@ -15,11 +15,17 @@ import (
 // state schema's record of it. It reads no source row and never writes.
 // Each pipeline is decided by the function a run decides with.
 func (e *Engine) Plan(ctx context.Context, req engine.PlanRequest) (result engine.PlanResult, err error) {
-	defer e.recovered(&err)
+	// Nothing leaves the engine with a password in it.
+	c := e.newCall()
+	defer func() {
+		r := c.redactor()
+		result, err = engine.Redact(r, result), r.Error(err)
+	}()
+	defer c.recovered(&err)
 	if err := ctx.Err(); err != nil {
 		return engine.PlanResult{}, err
 	}
-	job, err := e.prepare(req.ProjectDir, req.Environment, req.Select, req.Exclude)
+	job, err := e.prepare(c, req.ProjectDir, req.Environment, req.Select, req.Exclude)
 	if err != nil {
 		return engine.PlanResult{}, err
 	}

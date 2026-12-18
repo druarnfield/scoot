@@ -15,7 +15,11 @@ import (
 // document; when the engine could not plan, stdout stays empty.
 func (a App) planCommand(ctx context.Context, args []string) (int, error) {
 	projectDir, environment, format := ".", "", formatText
-	err := flags{"--project-dir": &projectDir, "--environment": &environment, "-e": &environment, "--format": &format}.parse("plan", args)
+	var log logOptions
+	err := log.add(flags{"--project-dir": &projectDir, "--environment": &environment, "-e": &environment, "--format": &format}).parse("plan", args)
+	if err == nil {
+		err = a.applyLog(log)
+	}
 	if err != nil {
 		return 0, err
 	}
