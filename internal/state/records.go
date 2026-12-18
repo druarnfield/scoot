@@ -1,0 +1,231 @@
+package state
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/druarnfield/scoot/internal/engine"
+	"github.com/druarnfield/scoot/internal/mssql"
+)
+
+// OutcomeRunning is the outcome of a run or a pipeline run that has not
+// recorded another. Only the state schema holds it.
+const OutcomeRunning = "running"
+
+// RunLock names a run's lock: held for as long as the run's process lives.
+func RunLock(runID string) string { return "scoot:run:" + runID }
+
+// TargetLock names a target's lock, from the target's three-part name
+// lower-cased, hashed to fit a lock name.
+func TargetLock(targetKey string) string {
+	sum := sha256.Sum256([]byte(strings.ToLower(targetKey)))
+	return "scoot:target:" + hex.EncodeToString(sum[:])
+}
+
+// Run is a run as it is recorded when it starts.
+type Run struct {
+	ID            string
+	Project       string
+	Environment   string
+	EngineVersion string
+	Selectors     []string
+	Excludes      []string
+	FullRefresh   bool
+	// RunKey is empty when none was given.
+	RunKey string
+}
+
+// StartRun inserts the run's row, running, and returns when SQL Server says
+// it started.
+func StartRun(ctx context.Context, r mssql.Runner, run Run) (time.Time, error) {
+	_, err := r.Exec(ctx, fmt.Sprintf(`INSERT INTO _scoot.runs
+	(run_id, project, environment, engine_version, selectors, excludes, full_refresh, run_key, invoked_by, started_at, outcome)
+VALUES (%s, %s, %s, %s, %s, %s, %s, %s, SUSER_SNAME() + N'@' + HOST_NAME(), SYSUTCDATETIME(), %s)`,
+		lit(run.ID), lit(run.Project), lit(run.Environment), lit(run.EngineVersion),
+		lit(jsonList(run.Selectors)), lit(jsonList(run.Excludes)), bit(run.FullRefresh), nullable(run.RunKey), lit(OutcomeRunning)))
+	if err != nil {
+		return time.Time{}, err
+	}
+	return runTime(ctx, r, "started_at", run.ID)
+}
+
+// FinishRun closes the run's row with its outcome and returns when SQL
+// Server says it finished.
+func FinishRun(ctx context.Context, r mssql.Runner, runID string, outcome engine.Outcome) (time.Time, error) {
+	_, err := r.Exec(ctx, fmt.Sprintf("UPDATE _scoot.runs SET outcome = %s, finished_at = SYSUTCDATETIME() WHERE run_id = %s",
+		lit(string(outcome)), lit(runID)))
+	if err != nil {
+		return time.Time{}, err
+	}
+	return runTime(ctx, r, "finished_at", runID)
+}
+
+func runTime(ctx context.Context, r mssql.Runner, column, runID string) (time.Time, error) {
+	rows, err := r.Query(ctx, fmt.Sprintf("SELECT %s FROM _scoot.runs WHERE run_id = %s", column, lit(runID)))
+	if err != nil {
+		return time.Time{}, err
+	}
+	if len(rows) != 1 {
+		return time.Time{}, &mssql.Error{Text: "the run's row is not in " + Schema + ".runs"}
+	}
+	return mssql.Time(rows[0][0]), nil
+}
+
+// PipelineRun is a pipeline run as it is recorded when it starts.
+type PipelineRun struct {
+	RunID    string
+	Pipeline string
+	Project  string
+	// Target is the target as one three-part name.
+	Target   string
+	Strategy string
+	// GroupBy is the grouping columns, in the extract's spelling; nil when
+	// the strategy has none.
+	GroupBy []string
+}
+
+// StartPipelineRun inserts the pipeline run's row, running.
+func StartPipelineRun(ctx context.Context, r mssql.Runner, p PipelineRun) error {
+	_, err := r.Exec(ctx, fmt.Sprintf(`INSERT INTO _scoot.pipeline_runs (run_id, pipeline, project, target, strategy, group_by, started_at, outcome)
+VALUES (%s, %s, %s, %s, %s, %s, SYSUTCDATETIME(), %s)`,
+		lit(p.RunID), lit(p.Pipeline), lit(p.Project), lit(p.Target), lit(p.Strategy), groupBy(p.GroupBy), lit(OutcomeRunning)))
+	return err
+}
+
+// Stages are the durations of a pipeline run's stages, in milliseconds; nil
+// for a stage that did not finish.
+type Stages struct {
+	ExtractMS, CheckMS, LoadMS, ApplyMS *int64
+}
+
+func (s Stages) sets() string {
+	return fmt.Sprintf("extract_ms = %s, check_ms = %s, load_ms = %s, apply_ms = %s",
+		number(s.ExtractMS), number(s.CheckMS), number(s.LoadMS), number(s.ApplyMS))
+}
+
+// Success is what a pipeline run that succeeded records.
+type Success struct {
+	// Discarded says the target's rows were discarded.
+	Discarded bool
+	Stages    Stages
+	// The change summary.
+	RowsExtracted, RowsInserted, RowsDeleted int64
+	GroupsReplaced                           *int64
+	// DefinitionChange is a short text of what was applied; empty when
+	// nothing changed.
+	DefinitionChange string
+}
+
+// Succeed writes a pipeline run's final update. It is run inside the control
+// transaction, so it commits with the change to the target or not at all.
+func Succeed(ctx context.Context, r mssql.Runner, runID, pipeline string, s Success) error {
+	_, err := r.Exec(ctx, fmt.Sprintf(`UPDATE _scoot.pipeline_runs SET outcome = %s, finished_at = SYSUTCDATETIME(), discarded = %s, %s,
+	rows_extracted = %d, rows_inserted = %d, rows_deleted = %d, groups_replaced = %s, definition_change = %s
+WHERE run_id = %s AND pipeline = %s`,
+		lit(string(engine.OutcomeSucceeded)), bit(s.Discarded), s.Stages.sets(),
+		s.RowsExtracted, s.RowsInserted, s.RowsDeleted, number(s.GroupsReplaced), nullable(s.DefinitionChange),
+		lit(runID), lit(pipeline)))
+	return err
+}
+
+// Fail marks a pipeline run failed with its error: the SQL Server number
+// when there is one, and the first error's text. It is a statement of its
+// own, sent after the control transaction rolled back.
+func Fail(ctx context.Context, r mssql.Runner, runID, pipeline string, stages Stages, sqlErrorNumber *int, message string) error {
+	number := "NULL"
+	if sqlErrorNumber != nil {
+		number = fmt.Sprint(*sqlErrorNumber)
+	}
+	_, err := r.Exec(ctx, fmt.Sprintf(`UPDATE _scoot.pipeline_runs SET outcome = %s, finished_at = SYSUTCDATETIME(), %s,
+	error_number = %s, error_message = %s
+WHERE run_id = %s AND pipeline = %s`,
+		lit(string(engine.OutcomeFailed)), stages.sets(), number, lit(message), lit(runID), lit(pipeline)))
+	return err
+}
+
+// Target is a managed target's row: what makes the target managed.
+type Target struct {
+	Project string
+	// Target is the three-part name, lower-cased.
+	Target string
+	// Pipeline is the pipeline that owns it now.
+	Pipeline string
+	// Strategy and GroupBy are those of its last successful pipeline run.
+	Strategy string
+	GroupBy  []string
+}
+
+// RecordTarget writes a managed target's row after a successful pipeline
+// run: it inserts the row on a first run and updates it on a later one. It
+// is run inside the control transaction.
+func RecordTarget(ctx context.Context, r mssql.Runner, t Target, runID string) error {
+	_, err := r.Exec(ctx, fmt.Sprintf(`UPDATE _scoot.targets SET pipeline = %[3]s, strategy = %[4]s, group_by = %[5]s,
+	last_success_run_id = %[6]s, last_success_at = SYSUTCDATETIME()
+WHERE project = %[1]s AND target = %[2]s;
+IF @@ROWCOUNT = 0
+	INSERT INTO _scoot.targets (project, target, pipeline, strategy, group_by, created_run_id, last_success_run_id, created_at, last_success_at)
+	VALUES (%[1]s, %[2]s, %[3]s, %[4]s, %[5]s, %[6]s, %[6]s, SYSUTCDATETIME(), SYSUTCDATETIME())`,
+		lit(t.Project), lit(strings.ToLower(t.Target)), lit(t.Pipeline), lit(t.Strategy), groupBy(t.GroupBy), lit(runID)))
+	return err
+}
+
+// ReadTarget reads a managed target's row, or nil when the target is not a
+// managed target.
+func ReadTarget(ctx context.Context, r mssql.Runner, project, target string) (*Target, error) {
+	rows, err := r.Query(ctx, fmt.Sprintf("SELECT pipeline, strategy, group_by FROM _scoot.targets WHERE project = %s AND target = %s",
+		lit(project), lit(strings.ToLower(target))))
+	if err != nil || len(rows) == 0 {
+		return nil, err
+	}
+	t := &Target{Project: project, Target: strings.ToLower(target), Pipeline: mssql.String(rows[0][0]), Strategy: mssql.String(rows[0][1])}
+	if !mssql.Null(rows[0][2]) {
+		if err := json.Unmarshal([]byte(mssql.String(rows[0][2])), &t.GroupBy); err != nil {
+			return nil, fmt.Errorf("%s.targets holds a group_by that is not a JSON list for %s: %w", Schema, target, err)
+		}
+	}
+	return t, nil
+}
+
+func lit(s string) string { return mssql.Literal(s) }
+
+func nullable(s string) string {
+	if s == "" {
+		return "NULL"
+	}
+	return lit(s)
+}
+
+func bit(b bool) string {
+	if b {
+		return "1"
+	}
+	return "0"
+}
+
+func number(n *int64) string {
+	if n == nil {
+		return "NULL"
+	}
+	return fmt.Sprint(*n)
+}
+
+// jsonList writes a list as a JSON array; an empty one is [].
+func jsonList(list []string) string {
+	if list == nil {
+		list = []string{}
+	}
+	text, _ := json.Marshal(list)
+	return string(text)
+}
+
+func groupBy(columns []string) string {
+	if columns == nil {
+		return "NULL"
+	}
+	return lit(jsonList(columns))
+}

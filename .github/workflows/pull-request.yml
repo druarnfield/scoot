@@ -22,8 +22,11 @@ jobs:
           go-version-file: go.mod
       - name: Format and vet
         run: make check
-      - name: Go tests
-        run: make test
+      # The unit tests and the integration tests, against the containers of
+      # compose.yaml: SQL Server 2019 and 2017 and Oracle XE. A database that
+      # does not come up fails the job.
+      - name: Go tests against the test databases
+        run: make test-integration
       # Builds the image exactly as `make image` does locally and runs the
       # tests that drive it. Nothing is pushed.
       - name: Build the image and test it

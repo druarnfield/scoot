@@ -1,0 +1,60 @@
+# The test databases: the one compose file used locally and in CI.
+#
+#   make databases          start them and wait until each answers
+#   make test-integration   start them, then run every test against them
+#   make databases-down     stop them and delete their data
+#
+# Each service publishes a port on loopback only. The defaults are away from
+# 1433 and 1521 so a developer's own servers can keep those; override a port
+# with its SCOOT_TEST_*_PORT variable. The password is a throwaway for these
+# containers alone and guards nothing: they hold only what the tests create.
+name: scoot-test
+
+services:
+  # SQL Server 2019: the target of every environment under test, and a source.
+  mssql2019:
+    image: mcr.microsoft.com/mssql/server:2019-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Developer
+      MSSQL_SA_PASSWORD: ${SCOOT_TEST_DB_PASSWORD:-Scoot-test-0nly}
+      MSSQL_MEMORY_LIMIT_MB: "3072"
+    ports:
+      - "127.0.0.1:${SCOOT_TEST_MSSQL_PORT:-11433}:1433"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' -b -o /dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 36
+      start_period: 20s
+
+  # SQL Server 2017: a source only.
+  mssql2017:
+    image: mcr.microsoft.com/mssql/server:2017-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Developer
+      MSSQL_SA_PASSWORD: ${SCOOT_TEST_DB_PASSWORD:-Scoot-test-0nly}
+      MSSQL_MEMORY_LIMIT_MB: "2048"
+    ports:
+      - "127.0.0.1:${SCOOT_TEST_MSSQL2017_PORT:-11434}:1433"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' -b -o /dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 36
+      start_period: 20s
+
+  # Oracle XE 21c: the closest free match to production's 19c. A source only.
+  oracle:
+    image: gvenzl/oracle-xe:21-slim-faststart
+    environment:
+      ORACLE_PASSWORD: ${SCOOT_TEST_DB_PASSWORD:-Scoot-test-0nly}
+    ports:
+      - "127.0.0.1:${SCOOT_TEST_ORACLE_PORT:-11521}:1521"
+    healthcheck:
+      test: ["CMD", "healthcheck.sh"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+      start_period: 20s

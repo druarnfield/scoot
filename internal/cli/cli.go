@@ -5,6 +5,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -25,16 +26,23 @@ const (
 )
 
 const usage = `Usage:
+  scoot run [--project-dir DIR] [--environment NAME]
+                     run the project's pipelines against one environment
   scoot validate [--project-dir DIR] [--format text|json]
                      check the project's files without connecting to anything
   scoot --version    print the engine, DuckDB and extension versions
   scoot --help       print this help
 
   --project-dir DIR  the project directory; the default is the working directory
+  --environment NAME, -e NAME
+                     the environment to run against; the default is
+                     SCOOT_ENVIRONMENT, then the project's default_environment
   --format json      print the command's result as one JSON document
 
-Exit codes: 0 nothing bad found, 1 a problem is reported, 2 scoot could not do
-its job.
+run writes log lines to stderr and nothing to stdout.
+
+Exit codes: 0 nothing bad found, 1 a problem is reported (a pipeline run
+failed), 2 scoot could not do its job.
 `
 
 // App is the command line with everything it touches injected.
@@ -82,6 +90,14 @@ func (a App) Run(ctx context.Context, args []string) (code int) {
 	}()
 	code, err := a.run(ctx, args)
 	if err != nil {
+		// An invalid project's problems come first, as validate prints
+		// them, then the one ERROR line.
+		var engErr *engine.Error
+		if errors.As(err, &engErr) {
+			for _, p := range engErr.Problems {
+				fmt.Fprintf(a.Stderr, "%s:%d: %s\n", p.Path, p.Line, oneLine(p.Message))
+			}
+		}
 		a.logError(err.Error())
 		return ExitFailed
 	}
@@ -105,6 +121,8 @@ func (a App) run(ctx context.Context, args []string) (int, error) {
 		return ExitOK, a.version(ctx)
 	case arg == "validate":
 		return a.validate(ctx, args[1:])
+	case arg == "run":
+		return a.runCommand(ctx, args[1:])
 	case strings.HasPrefix(arg, "-"):
 		return 0, usageError(fmt.Sprintf("unknown flag %q", flagName(arg)))
 	default:
@@ -137,12 +155,21 @@ func (a App) engineOptions() engine.Options {
 // logError writes one text log line at ERROR: the UTC timestamp to the
 // second, the level, "-" for no pipeline, and the message on one line.
 func (a App) logError(msg string) {
+	a.logLine(engine.LevelError, "", msg)
+}
+
+// logLine writes one text log line: the UTC timestamp to the second, the
+// level, the pipeline's name or "-", and the message on one line.
+func (a App) logLine(level engine.Level, pipeline, msg string) {
 	now := time.Now
 	if a.Now != nil {
 		now = a.Now
 	}
-	msg = strings.Join(strings.Fields(msg), " ")
-	fmt.Fprintf(a.Stderr, "%s ERROR - %s\n", now().UTC().Format("2006-01-02T15:04:05Z"), msg)
+	if pipeline == "" {
+		pipeline = "-"
+	}
+	fmt.Fprintf(a.Stderr, "%s %s %s %s\n", now().UTC().Format("2006-01-02T15:04:05Z"),
+		strings.ToUpper(string(level)), pipeline, oneLine(msg))
 }
 
 // flagName is a flag as typed, without any =value.

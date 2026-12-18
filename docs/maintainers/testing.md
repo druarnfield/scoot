@@ -1,0 +1,48 @@
+# Running the tests
+
+There are three kinds of test (the step 1 spec, Testing Decisions), and one command for each way of running them.
+
+| Command | Runs | Needs |
+|---|---|---|
+| `make test` | Every Go test. A test that needs a database skips itself | The network once, to install the extensions |
+| `make test-integration` | Every Go test against the test databases. A database that is missing or unreachable is a failure | Docker |
+| `make test-image` | The built image's commands as a subprocess, `run` included, against the test databases | Docker |
+
+Pull request CI runs `make check`, `make test-integration` and `make test-image`.
+
+## The test databases
+
+`compose.yaml` is the one compose file, used locally and in CI. `make databases` starts it and waits until each service answers; `make databases-down` stops them and deletes their data.
+
+| Service | Is | Published on |
+|---|---|---|
+| `mssql2019` | SQL Server 2019: the target, and a source | `127.0.0.1:11433` |
+| `mssql2017` | SQL Server 2017: a source only | `127.0.0.1:11434` |
+| `oracle` | Oracle XE 21c: a source only | `127.0.0.1:11521` |
+
+The ports are away from 1433 and 1521 so your own servers can keep those. Change one with `SCOOT_TEST_MSSQL_PORT`, `SCOOT_TEST_MSSQL2017_PORT` or `SCOOT_TEST_ORACLE_PORT`. The containers' password is a throwaway in the Makefile and the compose file; it guards nothing, because the containers hold only what the tests create.
+
+## How a test finds a database
+
+Through environment variables, read by `internal/testdb`. `make test-integration` sets them for the compose file's containers. Set them yourself to run the same tests against other servers.
+
+| Variable | Default | |
+|---|---|---|
+| `SCOOT_EXTENSION_DIR` | | Where the extensions are installed. `make` sets it |
+| `SCOOT_TEST_MSSQL_PASSWORD` | | Unset means there is no SQL Server 2019, and the tests that need it skip |
+| `SCOOT_TEST_MSSQL_HOST`, `_PORT`, `_USER` | `127.0.0.1`, `11433`, `sa` | |
+| `SCOOT_TEST_MSSQL_DATABASE` | `scoot_test` | The database the tests work in. The harness creates it when it is missing; scoot itself never creates a database |
+| `SCOOT_TEST_MSSQL2017_PASSWORD`, `_HOST`, `_PORT`, `_USER` | as above, port `11434` | |
+| `SCOOT_TEST_ORACLE_PASSWORD`, `_HOST`, `_PORT`, `_SERVICE`, `_USER` | port `11521`, service `XEPDB1`, user `system` | |
+| `SCOOT_TEST_REQUIRE_DATABASES` | | `1` makes all three databases required: a missing one fails the run instead of skipping tests |
+
+Never put a real server's password in a file in the repository. Export it from wherever you keep it.
+
+## Writing an integration test
+
+- Give the package a test main: `func TestMain(m *testing.M) { os.Exit(testdb.Main(m)) }`. Before any test runs it checks that every database the variables name is reachable, waiting while one is still starting.
+- Start each test with `f := testdb.New(t)`. The fixture has a project name and a schema no other test has, so the test has its own state rows and its own tables, and can run in parallel with every other test. Everything in the schema, and the project's state rows, are dropped when the test ends.
+- `f.ProjectFile()` and `f.SourceFile()` are project files for that fixture; `f.Env()` is the variables they refer to. Drive the engine in-process with them, as `internal/engine/local/run_test.go` does.
+- Write fixture rows out row by row. Generate rows only for a volume test or the 100,000-row slice boundary.
+- A test that needs the state schema missing, or at a version of its choosing, cannot share the test database: `testdb.NewDatabase(t)` gives it a database of its own.
+- There is no Go SQL Server driver in scoot, and none in the tests: fixture and checking statements go through `f.Exec` and `f.Query`, which use the same extension the engine does.

@@ -19,7 +19,18 @@ export SCOOT_EXTENSION_DIR
 # from it and does not install them: how a released version is rebuilt.
 EXTENSION_ARCHIVE ?= $(SCOOT_EXTENSION_ARCHIVE)
 
-.PHONY: check schemas extensions test image test-image
+# The test databases of compose.yaml: where they listen and their throwaway
+# password. `make test-integration` hands these to the tests; point the
+# SCOOT_TEST_* variables at other servers to run the same tests there.
+SCOOT_TEST_DB_PASSWORD    ?= Scoot-test-0nly
+SCOOT_TEST_MSSQL_PORT     ?= 11433
+SCOOT_TEST_MSSQL2017_PORT ?= 11434
+SCOOT_TEST_ORACLE_PORT    ?= 11521
+COMPOSE = SCOOT_TEST_DB_PASSWORD='$(SCOOT_TEST_DB_PASSWORD)' SCOOT_TEST_MSSQL_PORT=$(SCOOT_TEST_MSSQL_PORT) \
+  SCOOT_TEST_MSSQL2017_PORT=$(SCOOT_TEST_MSSQL2017_PORT) SCOOT_TEST_ORACLE_PORT=$(SCOOT_TEST_ORACLE_PORT) \
+  docker compose -f compose.yaml
+
+.PHONY: check schemas extensions test databases databases-down test-integration image test-image
 
 ## check: formatting and vet
 check:
@@ -35,14 +46,35 @@ extensions:
 	@go run ./internal/tools/extensions check "$(SCOOT_EXTENSION_DIR)" >/dev/null 2>&1 \
 	  || go run ./internal/tools/extensions install "$(SCOOT_EXTENSION_DIR)"
 
-## test: the Go tests, with the real extensions
+## test: the Go tests, with the real extensions; the tests that need a database skip themselves
 test: extensions
 	go test ./...
+
+## databases: start the test databases and wait until each answers
+databases:
+	$(COMPOSE) up --detach --wait --wait-timeout 300
+
+## databases-down: stop the test databases and delete their data
+databases-down:
+	$(COMPOSE) down --volumes
+
+# The variables that point the tests at the databases of compose.yaml.
+DATABASE_ENV = SCOOT_TEST_REQUIRE_DATABASES=1 \
+	SCOOT_TEST_MSSQL_HOST=127.0.0.1 SCOOT_TEST_MSSQL_PORT=$(SCOOT_TEST_MSSQL_PORT) \
+	SCOOT_TEST_MSSQL_USER=sa SCOOT_TEST_MSSQL_PASSWORD='$(SCOOT_TEST_DB_PASSWORD)' \
+	SCOOT_TEST_MSSQL2017_HOST=127.0.0.1 SCOOT_TEST_MSSQL2017_PORT=$(SCOOT_TEST_MSSQL2017_PORT) \
+	SCOOT_TEST_MSSQL2017_USER=sa SCOOT_TEST_MSSQL2017_PASSWORD='$(SCOOT_TEST_DB_PASSWORD)' \
+	SCOOT_TEST_ORACLE_HOST=127.0.0.1 SCOOT_TEST_ORACLE_PORT=$(SCOOT_TEST_ORACLE_PORT) \
+	SCOOT_TEST_ORACLE_SERVICE=XEPDB1 SCOOT_TEST_ORACLE_USER=system SCOOT_TEST_ORACLE_PASSWORD='$(SCOOT_TEST_DB_PASSWORD)'
+
+## test-integration: every Go test against the test databases; a database that is missing fails
+test-integration: extensions databases
+	$(DATABASE_ENV) go test -count=1 ./...
 
 ## image: build the image locally, as CI does (EXTENSION_ARCHIVE=<file> to rebuild a release)
 image:
 	SCOOT_EXTENSION_ARCHIVE="$(EXTENSION_ARCHIVE)" scripts/build-image.sh "$(IMAGE):$(TAG)" "$(VERSION)"
 
-## test-image: build the image and run the tests that drive it
-test-image: image
-	SCOOT_IMAGE="$(IMAGE):$(TAG)" SCOOT_IMAGE_VERSION="$(VERSION)" go test -count=1 -run '^TestImage' ./cmd/scoot/
+## test-image: build the image and run the tests that drive it, against the test databases
+test-image: image extensions databases
+	$(DATABASE_ENV) SCOOT_IMAGE="$(IMAGE):$(TAG)" SCOOT_IMAGE_VERSION="$(VERSION)" go test -count=1 -run '^TestImage' ./cmd/scoot/

@@ -1,0 +1,328 @@
+package local
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/druarnfield/scoot/internal/definition"
+	"github.com/druarnfield/scoot/internal/engine"
+	"github.com/druarnfield/scoot/internal/mssql"
+	"github.com/druarnfield/scoot/internal/pipelinerun"
+	"github.com/druarnfield/scoot/internal/project"
+	"github.com/druarnfield/scoot/internal/state"
+)
+
+// Run runs the selected pipelines against one environment, one at a time in
+// name order. A failed pipeline run never stops the others.
+func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.RunResult, err error) {
+	defer e.recovered(&err)
+	if err := ctx.Err(); err != nil {
+		return engine.RunResult{}, err
+	}
+
+	// The same validation as validate, before anything else.
+	loaded, err := project.Load(req.ProjectDir)
+	if err != nil {
+		return engine.RunResult{}, err
+	}
+	if len(loaded.Problems) > 0 {
+		return engine.RunResult{}, invalidProject(loaded.Problems)
+	}
+	p := loaded.Project
+	if err := e.engineMatches(p); err != nil {
+		return engine.RunResult{}, err
+	}
+	envName, env, err := p.Environment(req.Environment)
+	if err != nil {
+		return engine.RunResult{}, err
+	}
+	pipelines, err := p.Select(req.Select, req.Exclude)
+	if err != nil {
+		return engine.RunResult{}, err
+	}
+
+	// The variables of the chosen environment and of the sources the
+	// selected pipelines use, and no others, checked before anything
+	// connects.
+	lookup := e.lookup()
+	needed := env.EnvVars()
+	for _, pipeline := range pipelines {
+		if src := p.Source(pipeline.File.Source); src != nil {
+			needed = append(needed, src.EnvVars()...)
+		}
+	}
+	if missing := project.MissingEnvVars(lookup, needed); len(missing) > 0 {
+		noun := "the environment variable"
+		if len(missing) > 1 {
+			noun = "the environment variables"
+		}
+		return engine.RunResult{}, &engine.Error{
+			Code:     engine.CodeMissingEnvVar,
+			Message:  fmt.Sprintf("%s %s must be set and not empty", noun, strings.Join(missing, ", ")),
+			Problems: []engine.Problem{},
+		}
+	}
+	settings, problems := env.Resolve(lookup)
+	if len(problems) > 0 {
+		return engine.RunResult{}, invalidProject(problems)
+	}
+
+	// The run id exists before scoot connects to anything.
+	runID, err := newRunID(time.Now())
+	if err != nil {
+		return engine.RunResult{}, err
+	}
+
+	var sourceExtensions []string
+	for _, pipeline := range pipelines {
+		if src := p.Source(pipeline.File.Source); src != nil && src.Type == project.SourceOracle && !slices.Contains(sourceExtensions, "oracle_scanner") {
+			sourceExtensions = append(sourceExtensions, "oracle_scanner")
+		}
+	}
+	db, err := startUp(ctx, e.opts, sourceExtensions...)
+	if err != nil {
+		return engine.RunResult{}, err
+	}
+	defer db.Close()
+
+	instance, err := mssql.Connect(ctx, db, "environment", mssql.Config{
+		Host: settings.Host, Port: settings.Port, Database: settings.Database, User: settings.User, Password: settings.Password,
+		TrustServerCertificate: settings.TrustServerCertificate, HostNameInCertificate: settings.HostNameInCertificate,
+	})
+	if err != nil {
+		return engine.RunResult{}, &engine.Error{
+			Code:     engine.CodeEnvironmentUnreachable,
+			Message:  fmt.Sprintf("the environment %s could not be connected to: %v", envName, err),
+			Problems: []engine.Problem{},
+		}
+	}
+	defer instance.Close()
+
+	if err := migrate(ctx, instance); err != nil {
+		return engine.RunResult{}, err
+	}
+
+	// The run lock: taken in a transaction that does nothing else, and held
+	// until the run is over. A run whose lock is free is a dead run.
+	runLock, err := instance.Begin(ctx)
+	if err != nil {
+		return engine.RunResult{}, unwritable(err, "could not open the run lock's transaction")
+	}
+	defer runLock.Rollback()
+	if granted, err := runLock.Lock(ctx, state.RunLock(runID), 0); err != nil || !granted {
+		return engine.RunResult{}, unwritable(err, "could not take the run lock")
+	}
+
+	run := state.Run{
+		ID: runID, Project: p.File.Name, Environment: envName, EngineVersion: e.version,
+		Selectors: req.Select, Excludes: req.Exclude, FullRefresh: req.FullRefresh, RunKey: req.RunKey,
+	}
+	startedAt, err := state.StartRun(ctx, instance, run)
+	if err != nil {
+		return engine.RunResult{}, unwritable(err, "could not record the run")
+	}
+
+	result = engine.RunResult{
+		RunID: runID, Project: p.File.Name, Environment: envName, FullRefresh: req.FullRefresh,
+		StartedAt: rfc3339(startedAt), Pipelines: []engine.PipelineResult{},
+	}
+	if req.RunKey != "" {
+		result.RunKey = &req.RunKey
+	}
+	for _, pipeline := range pipelines {
+		result.Pipelines = append(result.Pipelines, engine.PipelineResult{
+			Pipeline: pipeline.Name, Target: targetOf(pipeline, settings.Database).String(), Strategy: pipeline.File.Strategy,
+		})
+	}
+	e.emit(engine.Event{
+		Event: engine.EventRunStarted, Level: engine.LevelInfo, RunID: &runID,
+		Message: fmt.Sprintf("run %s started: project %s, environment %s, %s", runID, p.File.Name, envName, count(len(pipelines), "pipeline")),
+	})
+
+	var stopped error
+	for i, pipeline := range pipelines {
+		// A run whose lock is gone would look dead to every other run.
+		if err := runLock.Alive(ctx); err != nil {
+			stopped = unwritable(err, "the run lock's connection is gone")
+			break
+		}
+		target := targetOf(pipeline, settings.Database)
+		err := state.StartPipelineRun(ctx, instance, state.PipelineRun{
+			RunID: runID, Pipeline: pipeline.Name, Project: p.File.Name, Target: target.String(),
+			Strategy: pipeline.File.Strategy, GroupBy: declaredGroupBy(pipeline),
+		})
+		if err != nil {
+			stopped = unwritable(err, "could not record the pipeline run of %s", pipeline.Name)
+			break
+		}
+		name := pipeline.Name
+		e.emit(engine.Event{
+			Event: engine.EventPipelineStarted, Level: engine.LevelInfo, RunID: &runID, Pipeline: &name,
+			Message: fmt.Sprintf("started: %s into %s", pipeline.File.Strategy, target),
+		})
+		started := time.Now()
+		pr := pipelinerun.Run(ctx, pipelinerun.Request{
+			DB: db, Environment: instance, Project: p.File.Name, RunID: runID,
+			Pipeline: pipeline, Source: p.Source(pipeline.File.Source), LookupEnv: lookup,
+			Target: target, CreateSchemas: settings.CreateSchemas, LoadConnections: settings.LoadConnections,
+			Name: fmt.Sprintf("p%d", i), Emit: e.emit,
+		})
+		if pr.Error != nil {
+			// The control transaction has rolled back; the failure is
+			// recorded by a statement of its own.
+			err := state.Fail(ctx, instance, runID, pipeline.Name,
+				state.Stages{ExtractMS: pr.ExtractMS, CheckMS: pr.CheckMS, LoadMS: pr.LoadMS, ApplyMS: pr.ApplyMS},
+				pr.Error.SQLErrorNumber, pr.Error.Message)
+			if err != nil {
+				stopped = unwritable(err, "could not record the failure of %s", pipeline.Name)
+			}
+		}
+		result.Pipelines[i] = pr
+		e.emit(pipelineFinished(runID, pr, time.Since(started)))
+		if stopped != nil {
+			break
+		}
+	}
+
+	for _, pr := range result.Pipelines {
+		switch {
+		case pr.Outcome == nil:
+			result.Counts.NotStarted++
+		case *pr.Outcome == engine.OutcomeSucceeded:
+			result.Counts.Succeeded++
+		case *pr.Outcome == engine.OutcomeFailed:
+			result.Counts.Failed++
+		case *pr.Outcome == engine.OutcomeSkipped:
+			result.Counts.Skipped++
+		case *pr.Outcome == engine.OutcomeInterrupted:
+			result.Counts.Interrupted++
+		}
+	}
+	result.Outcome = engine.OutcomeSucceeded
+	if result.Counts.Failed > 0 || stopped != nil {
+		result.Outcome = engine.OutcomeFailed
+	}
+	finishedAt, err := state.FinishRun(ctx, instance, runID, result.Outcome)
+	if err != nil {
+		if stopped == nil {
+			stopped = unwritable(err, "could not close the run's record")
+		}
+		finishedAt = startedAt
+	}
+	result.FinishedAt = rfc3339(finishedAt)
+	result.DurationMS = finishedAt.Sub(startedAt).Milliseconds()
+
+	level := engine.LevelInfo
+	if result.Outcome != engine.OutcomeSucceeded {
+		level = engine.LevelError
+	}
+	e.emit(engine.Event{
+		Event: engine.EventRunFinished, Level: level, RunID: &runID,
+		Outcome: &result.Outcome, DurationMS: &result.DurationMS, Counts: &result.Counts,
+		Message: closingLine(result),
+	})
+	if stopped != nil {
+		return result, stopped
+	}
+	return result, nil
+}
+
+// migrate creates or migrates the state schema, in one transaction.
+func migrate(ctx context.Context, instance *mssql.Server) error {
+	tx, err := instance.Begin(ctx)
+	if err != nil {
+		return unwritable(err, "could not open a transaction to migrate the state schema")
+	}
+	defer tx.Rollback()
+	if err := state.Migrate(ctx, tx); err != nil {
+		var engErr *engine.Error
+		if errors.As(err, &engErr) {
+			return err
+		}
+		return unwritable(err, "could not create or migrate the state schema")
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return unwritable(err, "could not commit the state schema's migration")
+	}
+	return nil
+}
+
+func unwritable(err error, format string, args ...any) error {
+	msg := fmt.Sprintf(format, args...)
+	if err != nil {
+		msg += ": " + err.Error()
+	}
+	return &engine.Error{Code: engine.CodeStateUnwritable, Message: msg, Problems: []engine.Problem{}}
+}
+
+func invalidProject(problems []engine.Problem) error {
+	return &engine.Error{
+		Code:     engine.CodeInvalidProject,
+		Message:  fmt.Sprintf("the project is not valid: %s", count(len(problems), "problem")),
+		Problems: problems,
+	}
+}
+
+// engineMatches refuses to run a project written for another engine version,
+// naming both. A dev build compares nothing.
+func (e *Engine) engineMatches(p *project.Project) error {
+	if _, differs := p.EngineProblem(e.version); !differs {
+		return nil
+	}
+	return &engine.Error{
+		Code: engine.CodeEngineVersionMismatch,
+		Message: fmt.Sprintf("the project is written for engine %s and this is engine %s; they must be equal exactly",
+			p.File.Engine, e.version),
+		Problems: []engine.Problem{},
+	}
+}
+
+func (e *Engine) lookup() project.Lookup {
+	if e.opts.LookupEnv == nil {
+		return func(string) (string, bool) { return "", false }
+	}
+	return e.opts.LookupEnv
+}
+
+// targetOf is a pipeline's target with the environment's default database
+// filled in for a two-part name.
+func targetOf(pipeline *project.Pipeline, defaultDatabase string) definition.Table {
+	// The project is valid, so the target parses.
+	t, _ := project.ParseTarget(pipeline.File.Target)
+	if t.Database == "" {
+		t.Database = defaultDatabase
+	}
+	return definition.Table{Database: t.Database, Schema: t.Schema, Name: t.Table}
+}
+
+// declaredGroupBy is the grouping columns as the pipeline declares them, or
+// nil when its strategy has none.
+func declaredGroupBy(pipeline *project.Pipeline) []string {
+	if pipeline.File.Strategy != project.StrategyGroupReplace {
+		return nil
+	}
+	return append([]string{}, pipeline.File.GroupBy...)
+}
+
+// newRunID makes a version 7 UUID: 48 bits of Unix milliseconds, then
+// random bits, so run ids sort by when they were made.
+func newRunID(now time.Time) (string, error) {
+	var b [16]byte
+	if _, err := rand.Read(b[6:]); err != nil {
+		return "", fmt.Errorf("make a run id: %w", err)
+	}
+	ms := uint64(now.UnixMilli())
+	b[0], b[1], b[2], b[3], b[4], b[5] = byte(ms>>40), byte(ms>>32), byte(ms>>24), byte(ms>>16), byte(ms>>8), byte(ms)
+	b[6] = b[6]&0x0f | 0x70 // version 7
+	b[8] = b[8]&0x3f | 0x80 // the RFC 9562 variant
+	h := hex.EncodeToString(b[:])
+	return h[0:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:], nil
+}
+
+func rfc3339(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000Z07:00") }

@@ -1,0 +1,169 @@
+package definition
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"strings"
+
+	"github.com/druarnfield/scoot/internal/source"
+)
+
+// Table is a table on the environment's instance, by its three parts.
+type Table struct {
+	Database, Schema, Name string
+}
+
+// String is the table as one three-part name, in the spelling it was given.
+func (t Table) String() string { return t.Database + "." + t.Schema + "." + t.Name }
+
+// Key is the three-part name lower-cased: how a target is recorded and
+// compared.
+func (t Table) Key() string { return strings.ToLower(t.String()) }
+
+// Quoted is the three-part name with every part in brackets, for a
+// statement.
+func (t Table) Quoted() string {
+	return bracket(t.Database) + "." + bracket(t.Schema) + "." + bracket(t.Name)
+}
+
+// Column is one column of a target definition.
+type Column struct {
+	// Name is the extract's name for the column, exactly.
+	Name string
+	// Type is the type as the DDL writes it.
+	Type     string
+	Nullable bool
+}
+
+// Definition is a target definition: the columns in the extract's order.
+type Definition struct {
+	Columns []Column
+}
+
+// Names are the column names, in order.
+func (d Definition) Names() []string {
+	names := make([]string, len(d.Columns))
+	for i, c := range d.Columns {
+		names[i] = c.Name
+	}
+	return names
+}
+
+// RefusedTypes is the error for source columns whose types scoot cannot
+// carry to a target.
+type RefusedTypes struct {
+	// Columns are the refused columns, each with its source type.
+	Columns []RefusedColumn
+}
+
+// RefusedColumn is one column with a refused type.
+type RefusedColumn struct {
+	Column, Type string
+}
+
+func (e *RefusedTypes) Error() string {
+	parts := make([]string, len(e.Columns))
+	for i, c := range e.Columns {
+		parts[i] = fmt.Sprintf("column %s is %s", c.Column, c.Type)
+	}
+	noun := "a type"
+	if len(parts) > 1 {
+		noun = "types"
+	}
+	return fmt.Sprintf("%s scoot cannot carry to a target: %s; cast or drop the column in a query", noun, strings.Join(parts, ", "))
+}
+
+// FromSQLServerTable derives the target definition of a SQL Server table
+// from its columns: the source's names, order and types, every column
+// nullable.
+func FromSQLServerTable(columns []source.Column) (Definition, error) {
+	var def Definition
+	var refused []RefusedColumn
+	for _, c := range columns {
+		typ, ok := sqlServerType(c)
+		if !ok {
+			refused = append(refused, RefusedColumn{Column: c.Name, Type: c.Type})
+			continue
+		}
+		def.Columns = append(def.Columns, Column{Name: c.Name, Type: typ, Nullable: true})
+	}
+	if refused != nil {
+		return Definition{}, &RefusedTypes{Columns: refused}
+	}
+	return def, nil
+}
+
+// sqlServerType is the target type of a SQL Server column, when it is one
+// scoot carries.
+func sqlServerType(c source.Column) (string, bool) {
+	switch strings.ToLower(c.Type) {
+	case "tinyint", "smallint", "int", "bigint", "bit":
+		return strings.ToLower(c.Type), true
+	case "nvarchar":
+		if c.Length < 0 {
+			return "nvarchar(max)", true
+		}
+		return fmt.Sprintf("nvarchar(%d)", c.Length), true
+	case "decimal", "numeric":
+		return fmt.Sprintf("%s(%d,%d)", strings.ToLower(c.Type), c.Precision, c.Scale), true
+	case "datetime2":
+		if c.Scale <= 6 {
+			return fmt.Sprintf("datetime2(%d)", c.Scale), true
+		}
+	}
+	return "", false
+}
+
+// CreateTable is the statement that creates a table with a definition, as a
+// bare heap.
+func CreateTable(table Table, def Definition) string {
+	cols := make([]string, len(def.Columns))
+	for i, c := range def.Columns {
+		null := "NULL"
+		if !c.Nullable {
+			null = "NOT NULL"
+		}
+		cols[i] = bracket(c.Name) + " " + c.Type + " " + null
+	}
+	return "CREATE TABLE " + table.Quoted() + " (" + strings.Join(cols, ", ") + ")"
+}
+
+// DropTable is the statement that drops a table if it is there.
+func DropTable(table Table) string { return "DROP TABLE IF EXISTS " + table.Quoted() }
+
+// RenameTable is the statement that gives a table a new name in its own
+// schema.
+func RenameTable(table Table, name string) string {
+	return fmt.Sprintf("EXEC %s.sys.sp_rename %s, %s", bracket(table.Database),
+		literal(bracket(table.Schema)+"."+bracket(table.Name)), literal(name))
+}
+
+// CreateSchema is the statement that creates a schema in a database.
+func CreateSchema(database, schema string) string {
+	return fmt.Sprintf("EXEC %s.sys.sp_executesql %s", bracket(database), literal("CREATE SCHEMA "+bracket(schema)))
+}
+
+// LoadTablePrefix starts every load table's name.
+const LoadTablePrefix = "scoot_load_"
+
+// maxName is the longest name SQL Server gives a table.
+const maxName = 128
+
+// LoadTable is the load table of a target: in the target's own database and
+// schema, named scoot_load_<target table>. A target name too long for that
+// is cut and ends in a hash of the whole name.
+func LoadTable(target Table) Table {
+	name := LoadTablePrefix + target.Name
+	if len(name) > maxName {
+		sum := sha256.Sum256([]byte(strings.ToLower(target.Name)))
+		hash := hex.EncodeToString(sum[:8])
+		keep := maxName - len(LoadTablePrefix) - 1 - len(hash)
+		name = LoadTablePrefix + target.Name[:keep] + "_" + hash
+	}
+	return Table{Database: target.Database, Schema: target.Schema, Name: name}
+}
+
+func bracket(name string) string { return "[" + strings.ReplaceAll(name, "]", "]]") + "]" }
+
+func literal(s string) string { return "N'" + strings.ReplaceAll(s, "'", "''") + "'" }
