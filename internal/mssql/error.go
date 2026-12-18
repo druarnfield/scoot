@@ -42,7 +42,7 @@ func parse(err error) *Error {
 	if i := strings.Index(text, "\n\nLINE "); i >= 0 {
 		text = text[:i]
 	}
-	text = strings.TrimSpace(text)
+	text = certificateAdvice(strings.TrimSpace(text))
 	e := &Error{Text: text, Cause: err}
 	for _, form := range numberForms {
 		if m := form.FindStringSubmatch(text); m != nil {
@@ -59,4 +59,27 @@ func asError(err error) error {
 		return e
 	}
 	return nil
+}
+
+// extensionAdvice starts what the extension advises after a certificate
+// refusal, in connection-string keys a project file does not have.
+const extensionAdvice = ". Set TrustServerCertificate=yes"
+
+// CertificateAdvice is what scoot advises after a certificate refusal, in
+// the project file's own keys.
+const CertificateAdvice = "Give scoot the CA that issued the server's certificate by setting SSL_CERT_FILE to a bundle holding it; " +
+	"or set host_name_in_certificate to the name the certificate was issued for; " +
+	"or set trust_server_certificate: true to accept the certificate without verifying it"
+
+// certificateAdvice keeps the extension's reason for refusing a server's
+// certificate and replaces its trailing advice with scoot's.
+func certificateAdvice(text string) string {
+	if !strings.Contains(text, "certificate verification failed") {
+		return text
+	}
+	i := strings.Index(text, extensionAdvice)
+	if i < 0 {
+		return text
+	}
+	return text[:i] + ". " + CertificateAdvice
 }

@@ -38,6 +38,15 @@ const usage = `Usage:
                      metadata only: no source row is read, nothing is written
   scoot validate [--project-dir DIR] [--format text|json] [LOG FLAGS]
                      check the project's files without connecting to anything
+  scoot doctor [--project-dir DIR] [--environment NAME] [--format text|json]
+               [LOG FLAGS]
+                     check that this container can run the project: versions,
+                     extensions, the CA bundle, the temp directory, every
+                     variable, the environment and every source. Every check
+                     runs even after another fails, and nothing is written to
+                     a database. With no --project-dir and no project in the
+                     working directory, only the checks that need no project
+                     run
   scoot --version    print the engine, DuckDB and extension versions
   scoot --help       print this help
 
@@ -68,12 +77,13 @@ const usage = `Usage:
 
 Log lines are coloured only when stderr is a terminal and NO_COLOR is unset.
 
-run writes log lines to stderr and nothing to stdout. plan and validate
-write their result to stdout.
+run writes log lines to stderr and nothing to stdout. plan, validate and
+doctor write their result to stdout.
 
 Exit codes: 0 nothing bad found, 1 a problem is reported (a pipeline run
-failed, a plan has a blocked pipeline, validate found a problem), 2 scoot
-could not do its job.
+failed, a plan has a blocked pipeline, validate found a problem,
+a doctor check failed), 2 scoot could not do its job. A warning never
+changes the exit code.
 `
 
 // App is the command line with everything it touches injected.
@@ -164,6 +174,8 @@ func (a App) run(ctx context.Context, args []string) (int, error) {
 		return a.runCommand(ctx, args[1:])
 	case arg == "plan":
 		return a.planCommand(ctx, args[1:])
+	case arg == "doctor":
+		return a.doctorCommand(ctx, args[1:])
 	case strings.HasPrefix(arg, "-"):
 		return 0, usageError(fmt.Sprintf("unknown flag %q", flagName(arg)))
 	default:

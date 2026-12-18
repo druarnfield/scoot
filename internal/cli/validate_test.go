@@ -32,6 +32,10 @@ func (f fakeEngine) Plan(context.Context, engine.PlanRequest) (engine.PlanResult
 	return engine.PlanResult{}, nil
 }
 
+func (f fakeEngine) Doctor(context.Context, engine.DoctorRequest) (engine.DoctorResult, error) {
+	return engine.DoctorResult{}, nil
+}
+
 func runWith(eng engine.Engine, args ...string) result {
 	var stdout, stderr bytes.Buffer
 	app := cli.App{

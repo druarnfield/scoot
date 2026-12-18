@@ -43,6 +43,11 @@ var codeSets = map[string][]string{
 	"EventKind": {"run_started", "pipeline_started", "stage_finished", "stage_progress", "pipeline_finished", "run_finished", "log"},
 	"Stage":     {"extract", "check", "load", "apply"},
 	"Level":     {"debug", "info", "warn", "error"},
+	"CheckCode": {
+		"engine_version", "extension_loads", "ca_bundle", "temp_dir", "memory_limit", "env_var_set",
+		"environment_connects", "state_schema", "database_exists", "create_schema_right", "source_connects",
+	},
+	"DoctorWarningCode": {"orphan_load_table", "target_without_pipeline", "short_password", "dev_build"},
 }
 
 // declared reads the package's source for the string constants of each
@@ -135,6 +140,10 @@ func TestEveryJSONDocumentKeepsEveryFieldName(t *testing.T) {
 		}},
 		{"a pipeline error", engine.PipelineError{}, []string{"code", "message", "sql_error_number"}},
 		{"a skip", engine.Skip{}, []string{"code", "message"}},
+		{"the doctor result", engine.DoctorResult{}, []string{"checks", "warnings", "summary"}},
+		{"a doctor check", engine.Check{}, []string{"check", "subject", "ok", "message"}},
+		{"a doctor warning", engine.DoctorWarning{}, []string{"code", "subject", "message", "statement"}},
+		{"the doctor summary", engine.DoctorSummary{}, []string{"checks", "failed", "warnings"}},
 		{"an event", engine.Event{}, []string{
 			"event", "level", "run_id", "pipeline", "stage", "rows", "duration_ms", "outcome", "error", "message",
 		}},
