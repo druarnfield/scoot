@@ -32,6 +32,7 @@ RUN --mount=type=cache,target=/go/pkg/mod go mod download
 FROM base AS extensions-tool
 COPY internal/engine/ internal/engine/
 COPY internal/duck/ internal/duck/
+COPY internal/sqltext/ internal/sqltext/
 COPY internal/tools/extensions/ internal/tools/extensions/
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \

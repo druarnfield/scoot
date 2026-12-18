@@ -212,3 +212,38 @@ func standardLibrary(imp string) bool {
 	first, _, _ := strings.Cut(imp, "/")
 	return !strings.Contains(first, ".")
 }
+
+// The image builds the extension installer from only the packages it copies
+// into that stage, so most edits to scoot do not install the extensions
+// again. Every package of scoot's the installer is built from must be one
+// of them, or the image does not build.
+func TestTheImageCopiesEveryPackageTheExtensionInstallerIsBuiltFrom(t *testing.T) {
+	root, err := filepath.Abs("..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dockerfile, err := os.ReadFile(filepath.Join(root, "Dockerfile"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, stage, found := strings.Cut(string(dockerfile), "\nFROM base AS extensions-tool\n")
+	if !found {
+		t.Fatal("the Dockerfile has no stage extensions-tool built from base")
+	}
+	stage, _, _ = strings.Cut(stage, "\nFROM ")
+
+	imports := packageImports(t, root)
+	needed := []string{"internal/tools/extensions"}
+	for i := 0; i < len(needed); i++ {
+		for _, imp := range imports[needed[i]] {
+			if dep, own := strings.CutPrefix(imp, modulePath+"/"); own && !slices.Contains(needed, dep) {
+				needed = append(needed, dep)
+			}
+		}
+	}
+	for _, pkg := range needed {
+		if line := "COPY " + pkg + "/ " + pkg + "/\n"; !strings.Contains(stage, line) {
+			t.Errorf("the extensions-tool stage of the Dockerfile lacks %q: the installer is built from %s", strings.TrimSpace(line), pkg)
+		}
+	}
+}
