@@ -31,7 +31,7 @@ type Options struct {
 // DB is one in-memory DuckDB.
 type DB struct {
 	*sql.DB
-	// Version is the DuckDB version, as DuckDB reports it ("v2.0.1").
+	// Version is the DuckDB version, as DuckDB reports it, with its "v".
 	Version string
 	// Platform is DuckDB's name for the platform ("linux_amd64").
 	Platform string

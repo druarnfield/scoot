@@ -8,6 +8,11 @@
 #   - The extensions: internal/engine/extensions.lock.
 #   - The Go toolchain image and the runtime base: the two digests below.
 
+# Where the image takes its extensions from: install (from the community
+# repository) or restore (from a release's extension archive). See the two
+# stages below.
+ARG EXTENSIONS=install
+
 FROM golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS base
 ARG TARGETOS
 ARG TARGETARCH
@@ -21,17 +26,37 @@ RUN --mount=type=cache,target=/go/pkg/mod go mod download
 # --- extensions: installed now, never at run time ---------------------------
 # The installer embeds the same DuckDB as scoot and runs INSTALL ... FROM
 # community for every extension in the lock, then checks each installed file
-# against the lock's SHA-256; a mismatch fails the build here. It needs the
-# community repository reachable. Only the packages the installer is built
+# against the lock's SHA-256; a mismatch fails the build here. Installing needs
+# the community repository reachable. Only the packages the installer is built
 # from are copied, so most edits to scoot do not install again.
-FROM base AS extensions
+FROM base AS extensions-tool
 COPY internal/engine/ internal/engine/
 COPY internal/duck/ internal/duck/
 COPY internal/tools/extensions/ internal/tools/extensions/
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     go build -trimpath -buildvcs=false -o /out/extensions ./internal/tools/extensions
+
+FROM extensions-tool AS extensions-install
 RUN /out/extensions install /ext && chmod -R a+rX /ext
+
+# A rebuild of a released version does not install: the community repository
+# keeps one file per extension and DuckDB version, so a republished extension
+# replaces the file the release was built with. The rebuild restores the
+# directory from the archive attached to the GitHub release instead
+# (`make image EXTENSION_ARCHIVE=<file>`, which sets EXTENSIONS=restore and
+# supplies the archive as the extension-archive build context). The files are
+# still checked against the lock, and this stage has no network.
+FROM scratch AS extension-archive
+FROM extensions-tool AS extensions-restore
+RUN --network=none --mount=type=bind,from=extension-archive,target=/archive \
+    mkdir /ext \
+ && tar -xzf /archive/extensions.tar.gz -C /ext --strip-components=1 --no-same-owner \
+ && /out/extensions check /ext \
+ && chmod -R a+rX /ext \
+ && echo "restored the extensions from the archive"
+
+FROM extensions-${EXTENSIONS} AS extensions
 
 # --- build: cgo, linking the static libduckdb the driver ships --------------
 FROM base AS build
