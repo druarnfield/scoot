@@ -9,3 +9,4 @@ The alternatives were to give every string `nvarchar(max)`, which cannot be an i
 - Every pipeline run pays for one aggregate pass over the staged extract.
 - A source value longer than its declared length (possible when an Oracle column is sized in bytes, or through a query expression) stops the load instead of being cut.
 - The check is scoot's own and must be kept even if a later extension version starts rejecting over-length values.
+- A column override may declare `char` or `varchar` for a column whose extract is Unicode. SQL Server replaces a character the column's code page cannot hold with a lookalike or `?` and reports nothing, so the check also fails on any such character.
