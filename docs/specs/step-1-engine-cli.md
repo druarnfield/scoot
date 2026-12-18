@@ -782,11 +782,13 @@ One Go module at the repository root. Everything except the command's `main` is 
 | `oracle` | The only caller of `oracle_query`. Reads source metadata | Yes |
 | `state` | The `_scoot` tables, migrations, the sweep, the target and run locks. Built on `mssql`; handed a control transaction, never opens a connection | Yes |
 | `pipelinerun` | The four stages of one pipeline run. The three apply paths are one internal interface with three implementations | Yes |
+| `sqltext`, `numtext` | Two leaves: the quoting of a name or a value written into a statement, and a number or a count written as text | No |
 
 Rules, enforced by one unit test that walks the import graph:
 
 - `engine` imports the standard library only, so the contract compiles without DuckDB.
-- `cli` imports `engine` and `engine/local` and nothing else of scoot's. Only `cli` and tests import `engine/local`. Nothing imports `cli`.
+- `sqltext` and `numtext` import the standard library only, and any module but `engine` may import them.
+- `cli` imports `engine`, `engine/local` and `numtext`, and nothing else of scoot's. Only `cli` and tests import `engine/local`. Nothing imports `cli`.
 - `state` imports `mssql`; `mssql` and `oracle` import `duck`. The access modules import the pure ones, never the reverse.
 - Only `pipelinerun` and `engine/local` import across the access, state and pure modules.
 - DDL text is rendered by `definition` and state SQL by `state`, as plain functions returning strings. No module other than `mssql` and `oracle` names an extension function.

@@ -24,6 +24,10 @@ const (
 var (
 	pure   = []string{"project", "source", "definition", "plan"}
 	access = []string{"duck", "mssql", "oracle"}
+	// text are the two leaves that write a name, a value or a number into
+	// text. They import the standard library only, and any package but
+	// engine may import them, as any may import engine.
+	text = []string{"internal/sqltext", "internal/numtext"}
 )
 
 // allowed lists, for every package in the module, which of scoot's own
@@ -72,6 +76,10 @@ var allowed = map[string][]string{
 
 	// The program that writes the published JSON Schemas (section 2).
 	"internal/tools/schemas": in("project"),
+
+	// "sqltext and numtext import the standard library only."
+	"internal/sqltext": {},
+	"internal/numtext": {},
 }
 
 // usesDuckDB lists the packages that may import the DuckDB driver: the "Uses
@@ -128,11 +136,14 @@ func TestImportRules(t *testing.T) {
 			switch {
 			case strings.HasPrefix(imp, modulePath+"/"):
 				dep := strings.TrimPrefix(imp, modulePath+"/")
+				if slices.Contains(text, dep) && pkg != "internal/engine" && !slices.Contains(text, pkg) && !(pkg == "internal/cli" && dep == "internal/sqltext") {
+					continue
+				}
 				if !slices.Contains(may, dep) {
 					t.Errorf("%s imports %s; it may import only %v", pkg, dep, may)
 				}
-			case pkg == "internal/engine" && !standardLibrary(imp):
-				t.Errorf("internal/engine imports %s; it imports the standard library only", imp)
+			case (pkg == "internal/engine" || slices.Contains(text, pkg)) && !standardLibrary(imp):
+				t.Errorf("%s imports %s; it imports the standard library only", pkg, imp)
 			case strings.HasPrefix(imp, driverPath) && !slices.Contains(usesDuckDB, pkg):
 				t.Errorf("%s imports %s; it does not use DuckDB", pkg, imp)
 			}
