@@ -49,6 +49,10 @@ Never put a real server's password in a file in the repository. Export it from w
 - A test that needs the state schema missing, or at a version of its choosing, cannot share the test database: `testdb.NewDatabase(t)` gives it a database of its own.
 - There is no Go SQL Server driver in scoot, and none in the tests: fixture and checking statements go through `f.Exec` and `f.Query`, which use the same extension the engine does.
 
+## Asynchronous preemption is off
+
+Every process that links `internal/duck` (scoot, the extension installer, and the test binary of any package that imports it) starts itself again at once with `asyncpreemptoff=1` added to `GODEBUG`, unless `GODEBUG` already sets `asyncpreemptoff`. Otherwise Go's preemption signal can interrupt the `mssql` extension while it waits on a socket, and the read fails at random with "Failed to receive TDS packet", "Connection closed while waiting for COLMETADATA" or "Poll failed: Interrupted system call" (ADR 0009). Nothing needs setting for `make` or for `go test` run directly. If you see those errors, check `GODEBUG` first: `asyncpreemptoff=0` turns the protection off, as does a debugger that does not follow the restart (set `GODEBUG=asyncpreemptoff=1` yourself before attaching one).
+
 ## Golden files
 
 What `plan` prints, its JSON document and the DDL scoot generates are compared with files under `testdata/`:
