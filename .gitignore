@@ -1,2 +1,8 @@
 # The extension directory `make extensions` fills for the tests.
 /.cache/
+
+# Terraform: values and state live in ~/ssas, never here
+*.tfvars
+*.tfstate
+*.tfstate.*
+.terraform/
