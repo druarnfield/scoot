@@ -27,8 +27,11 @@ func invalidChunkValues(format string, args ...any) error {
 // column declares: a whole number, text, or a date. The limit is the
 // statement's time limit, as for Query, and runs until its last row is
 // read. The error is an *InvalidChunkValuesError when the statement ran and
-// what it returned cannot be chunk values; the connection can carry another
-// statement after any answer that was read to its end.
+// what it returned cannot be chunk values. The connection can carry another
+// statement after an answer that was read to its end, values that are
+// invalid among them. An answer of the wrong number of columns, or of a
+// column that cannot hold chunk values, is refused at its schema block with
+// its rows unread, and the connection carries no statement after it.
 func (c *Connection) ChunkValues(ctx context.Context, statement string, limit time.Duration) ([]ChunkValue, error) {
 	st, err := c.Query(ctx, statement, limit)
 	if err != nil {
