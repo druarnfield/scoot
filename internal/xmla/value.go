@@ -2,10 +2,10 @@ package xmla
 
 // The values a rowset carries (spec #123, section 5): each column's kind
 // comes from the type its schema declares, and each cell is parsed once, by
-// that kind.
+// that kind. A column that declares no type, an MDX measure, takes each cell's
+// kind from the cell.
 
 import (
-	"bytes"
 	"fmt"
 	"math"
 	"strconv"
@@ -86,7 +86,8 @@ type Value struct {
 	Str  string
 	Time time.Time
 	Bool bool
-	// Text is the cell's printed text, for a cell of an undeclared column.
+	// Text is the cell's printed text, for a cell of an undeclared column. It
+	// is empty for a cell of a declared one, and for a Null.
 	Text string
 }
 
@@ -114,33 +115,33 @@ func kindOf(xsdType string) Kind {
 	return Other
 }
 
+// cellKind is the kind a cell of an undeclared column is read as: its own
+// xsi:type's, or String when it carries none, as SSAS writes a string.
+func cellKind(xsiType []byte) Kind {
+	if len(xsiType) == 0 {
+		return String
+	}
+	return kindOf(string(xsiType))
+}
+
 // errZoned is a dateTime that carries a zone offset. No server has been seen
 // to send one, so it is refused and not guessed at.
 var errZoned = fmt.Errorf("an xsd:dateTime with a zone offset is not read")
 
 // parseValue reads a cell's text, already unescaped, as the kind. The error
 // never holds the text: a cell's value stays out of error messages.
-func parseValue(kind Kind, text []byte) (Value, error) {
+func parseValue(kind Kind, text string) (Value, error) {
 	switch kind {
-	case String:
-		if !utf8.Valid(text) {
+	case String, Other:
+		if !utf8.ValidString(text) {
 			return Value{}, fmt.Errorf("the value is not UTF-8")
 		}
-		return Value{Kind: String, Str: string(text)}, nil
-	case None, Other:
-		if !utf8.Valid(text) {
-			return Value{}, fmt.Errorf("the value is not UTF-8")
-		}
-		v := Value{Kind: Other, Str: string(text)}
-		if kind == None {
-			v.Text = v.Str
-		}
-		return v, nil
+		return Value{Kind: kind, Str: text}, nil
 	}
 
 	// Every other type collapses white space around its value (XML Schema
 	// part 2, 4.3.6).
-	s := string(bytes.TrimSpace(text))
+	s := strings.TrimSpace(text)
 	switch kind {
 	case Int:
 		n, err := strconv.ParseInt(s, 10, 64)
