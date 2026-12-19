@@ -3,6 +3,7 @@ package project_test
 import (
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/druarnfield/scoot/internal/project"
 )
@@ -296,6 +297,22 @@ func TestRenameAndTheTimeLimitOfAnSSASPipeline(t *testing.T) {
 	}
 	if got := salesOf(t, file+"rename: {\"Sales[Month]\": month}\n").File.Rename["Sales[Month]"]; got != "month" {
 		t.Errorf("rename gives %q", got)
+	}
+}
+
+// A statement's time limit is the source's, and a pipeline's own value
+// overrides it (SSAS spec #123, section 2).
+func TestAPipelinesTimeLimitOverridesItsSources(t *testing.T) {
+	const file = "query_file: sales.mdx\n"
+	source := project.ResolvedSSASSource{TimeLimitMinutes: 45}
+	for keys, want := range map[string]time.Duration{
+		file:                              45 * time.Minute,
+		file + "time_limit_minutes: 1\n":  time.Minute,
+		file + "time_limit_minutes: 90\n": 90 * time.Minute,
+	} {
+		if got := salesOf(t, keys).TimeLimit(source); got != want {
+			t.Errorf("%q under a source of 45 minutes: a time limit of %s, want %s", keys, got, want)
+		}
 	}
 }
 

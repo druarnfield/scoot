@@ -26,8 +26,10 @@ type SourceConnection struct {
 	Server *mssql.Server
 	Oracle *oracle.Database
 	SSAS   *ssas.Connection
-	// db is the DuckDB an SSAS statement's rows are staged in.
-	db *duck.DB
+	// db is the DuckDB an SSAS statement's rows are staged in, and ssas
+	// the SSAS source as resolved, which holds its time limit.
+	db   *duck.DB
+	ssas project.ResolvedSSASSource
 	// Unreachable is the error of a source that could not be connected to.
 	Unreachable string
 	// MetadataError is why nothing can be read from a source that needs no
@@ -84,7 +86,7 @@ func connectSSAS(ctx context.Context, db *duck.DB, src *project.Source, lookup p
 	if err != nil {
 		return SourceConnection{Unreachable: err.Error()}
 	}
-	return SourceConnection{SSAS: conn, db: db}
+	return SourceConnection{SSAS: conn, db: db, ssas: cfg}
 }
 
 // Close releases the connection, when there is one.
@@ -257,8 +259,10 @@ func (f *Facts) readSource(ctx context.Context, s Subject) {
 		// The statement is sent as written, and its schema block is all the
 		// metadata there is. The server is already at work on the rows:
 		// the extract reads them from this same statement, so nothing is
-		// run twice to learn its columns.
-		statement, err := conn.Query(ctx, s.Pipeline.SQL)
+		// run twice to learn its columns. Its time limit starts here, for
+		// plan and for a run alike, and runs until the extract has read
+		// its last row.
+		statement, err := conn.Query(ctx, s.Pipeline.SQL, s.Pipeline.TimeLimit(s.Connection.ssas))
 		if err != nil {
 			f.Input.Source.MetadataError = err.Error()
 			return

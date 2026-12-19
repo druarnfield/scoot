@@ -141,7 +141,15 @@ func (s *Statement) Stage(ctx context.Context, db *duck.DB, duckTable string) (i
 	// Whatever happens, the rows are not left open on the connection.
 	defer s.Close()
 
-	a, err := s.attempt(ctx)
+	// The DuckDB statement runs under both contexts: the caller's, and the
+	// statement's own, which carries the time limit. Either ending stops
+	// the other, so the socket is closed whichever it was.
+	run, end := context.WithCancelCause(ctx)
+	defer end(nil)
+	defer context.AfterFunc(ctx, func() { s.stop(context.Cause(ctx)) })()
+	defer context.AfterFunc(s.ctx, func() { end(context.Cause(s.ctx)) })()
+
+	a, err := s.attempt(run)
 	if err != nil {
 		return 0, err
 	}
@@ -158,8 +166,10 @@ func (s *Statement) Stage(ctx context.Context, db *duck.DB, duckTable string) (i
 
 	go a.fill(s.rows)
 	var n int64
-	err = db.QueryRowContext(ctx, fmt.Sprintf("CREATE TABLE %s AS SELECT * FROM %s('%s') WHERE %s",
+	err = db.QueryRowContext(run, fmt.Sprintf("CREATE TABLE %s AS SELECT * FROM %s('%s') WHERE %s",
 		sqltext.DuckName(duckTable), rowsFunction, key, duck.RowCounter)).Scan(&n)
+	// Why the statement was stopped, if it was: read before the reader is.
+	cause := context.Cause(run)
 
 	// The DuckDB statement has ended. A reader still at work has nobody to
 	// read for: it is stopped, where it waits on the queue or on the
@@ -168,7 +178,7 @@ func (s *Statement) Stage(ctx context.Context, db *duck.DB, duckTable string) (i
 	select {
 	case <-a.read:
 	default:
-		s.conn.socket.abort()
+		s.stop(nil)
 		<-a.read
 	}
 	a.mu.Lock()
@@ -177,9 +187,9 @@ func (s *Statement) Stage(ctx context.Context, db *duck.DB, duckTable string) (i
 	switch {
 	case failed != nil:
 		// The function's own error, not DuckDB's wording of it.
-		return 0, cancelled(ctx, failed)
+		return 0, stopped(cause, failed)
 	case err != nil:
-		return 0, cancelled(ctx, err)
+		return 0, stopped(cause, err)
 	case !ended:
 		// DuckDB stopped asking before the rows ended: the table is short.
 		_, _ = db.ExecContext(context.WithoutCancel(ctx), "DROP TABLE IF EXISTS "+sqltext.DuckName(duckTable))

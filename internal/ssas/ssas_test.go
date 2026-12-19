@@ -85,7 +85,7 @@ func row(fields []xmlatest.Field, cells ...string) string {
 // block.
 func query(t *testing.T, srv *xmlatest.Server) *ssas.Statement {
 	t.Helper()
-	st, err := open(t, srv).Query(context.Background(), statement)
+	st, err := open(t, srv).Query(context.Background(), statement, time.Hour)
 	if err != nil {
 		t.Fatalf("Query: %v", err)
 	}
@@ -342,7 +342,7 @@ func TestAStatementThatEndsInErrorLeavesNoTable(t *testing.T) {
 // stage: Query fails, and there is no statement to start a DuckDB one from.
 func TestAStatementRefusedBeforeItsSchemaBlockFailsQuery(t *testing.T) {
 	srv := xmlatest.Start(t, xmlatest.Options{})
-	st, err := open(t, srv).Query(context.Background(), "EVALUATE nothing")
+	st, err := open(t, srv).Query(context.Background(), "EVALUATE nothing", time.Hour)
 	if err == nil {
 		st.Close()
 		t.Fatal("Query returned a statement")
@@ -386,11 +386,11 @@ func TestAConnectionRunsOneStatementAfterAnother(t *testing.T) {
 	srv.Reply("EVALUATE u", manyRows(5))
 	conn, db, ctx := open(t, srv), duckDB(t), context.Background()
 
-	first, err := conn.Query(ctx, statement)
+	first, err := conn.Query(ctx, statement, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := conn.Query(ctx, "EVALUATE u"); err == nil {
+	if _, err := conn.Query(ctx, "EVALUATE u", time.Hour); err == nil {
 		t.Error("a second statement was sent while the first was open")
 	}
 	if n, err := first.Stage(ctx, db, "first"); n != 3 || err != nil {
@@ -399,7 +399,7 @@ func TestAConnectionRunsOneStatementAfterAnother(t *testing.T) {
 	if _, err := first.Stage(ctx, db, "again"); err == nil {
 		t.Error("the statement was staged twice")
 	}
-	second, err := conn.Query(ctx, "EVALUATE u")
+	second, err := conn.Query(ctx, "EVALUATE u", time.Hour)
 	if err != nil {
 		t.Fatalf("the second statement: %v", err)
 	}
@@ -503,7 +503,7 @@ func TestCancellingEndsAStageThatWaitsOnTheServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := conn.Query(context.Background(), statement)
+	st, err := conn.Query(context.Background(), statement, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -520,7 +520,7 @@ func TestCancellingEndsAStageThatWaitsOnTheServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	if st, err = conn.Query(context.Background(), statement); err != nil {
+	if st, err = conn.Query(context.Background(), statement, time.Hour); err != nil {
 		t.Fatal(err)
 	}
 	db := duckDB(t)

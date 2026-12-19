@@ -39,7 +39,7 @@ func numbered(t *testing.T, n int) (*Statement, *duck.DB) {
 		t.Fatal(err)
 	}
 	t.Cleanup(conn.Close)
-	st, err := conn.Query(context.Background(), "EVALUATE t")
+	st, err := conn.Query(context.Background(), "EVALUATE t", time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
