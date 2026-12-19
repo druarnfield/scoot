@@ -1,0 +1,15 @@
+-- read [Measures].[p_str] as text
+-- read [Measures].[p_empty] as text
+-- read [Measures].[p_date] as date
+-- read [Measures].[p_bool] as text
+WITH
+  MEMBER [Measures].[p_int] AS 42
+  MEMBER [Measures].[p_dbl] AS 0.1
+  MEMBER [Measures].[p_str] AS "héllo <&> 日本"
+  MEMBER [Measures].[p_empty] AS ""
+  MEMBER [Measures].[p_date] AS CDate("2024-02-29 13:14:15")
+  MEMBER [Measures].[p_bool] AS (1 = 1)
+  MEMBER [Measures].[p_null] AS NULL
+SELECT {[Measures].[p_int], [Measures].[p_dbl], [Measures].[p_str], [Measures].[p_empty],
+        [Measures].[p_date], [Measures].[p_bool], [Measures].[p_null]} ON COLUMNS
+FROM [Adventure Works Internet Sales Model]

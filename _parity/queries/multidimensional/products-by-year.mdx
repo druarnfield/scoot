@@ -1,0 +1,7 @@
+SELECT {
+  [Measures].[Internet Sales Amount], [Measures].[Internet Order Quantity],
+  [Measures].[Internet Gross Profit Margin], [Measures].[Internet Average Unit Price],
+  [Measures].[Reseller Sales Amount]
+} ON 0,
+NonEmpty([Product].[Product].[Product].Members * [Date].[Calendar Year].[Calendar Year].Members, [Measures].[Internet Sales Amount]) ON 1
+FROM [Adventure Works]

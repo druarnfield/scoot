@@ -1,0 +1,12 @@
+EVALUATE
+SELECTCOLUMNS(
+  'Internet Sales',
+  "Product Id", 'Internet Sales'[Product Id],
+  "Sales Territory Id", 'Internet Sales'[Sales Territory Id],
+  "Order Quantity", 'Internet Sales'[Order Quantity],
+  "List Price", CONVERT(RELATED('Product'[List Price]), DOUBLE),
+  "Margin Pct", DIVIDE('Internet Sales'[Sales Amount] - 'Internet Sales'[Total Product Cost], 'Internet Sales'[Sales Amount]),
+  "Weight", RELATED('Product'[Weight]),
+  "Order Date", 'Internet Sales'[Order Date],
+  "Ship Date", 'Internet Sales'[Ship Date]
+)
