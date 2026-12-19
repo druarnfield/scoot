@@ -49,7 +49,7 @@ type Error struct {
 	// Instance is set when Open had looked an instance up and failed after
 	// it. Where Config.Instance is set and this is nil, the lookup itself
 	// failed: Connection is a Browser that could not be reached, and Refused
-	// a name it does not know.
+	// a name it does not know (ErrUnknownInstance) or a fault of its own.
 	Instance *Instance
 
 	text string
@@ -67,7 +67,9 @@ func (e *Error) Error() string {
 	return s
 }
 
-// Unwrap gives the underlying error.
+// Unwrap gives the underlying error. It is nil when all there is to say is
+// what the server said: a Refused error of a login has one only when the
+// server closed the connection in place of an answer.
 func (e *Error) Unwrap() error { return e.err }
 
 // responseError is a Response error: the bytes read broke the protocol.

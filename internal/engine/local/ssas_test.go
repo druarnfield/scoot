@@ -32,11 +32,22 @@ type cube struct {
 // after its source, statement and target.
 func newCube(t *testing.T, rest string) *cube {
 	t.Helper()
-	c := &cube{srv: xmlatest.Start(t, xmlatest.Options{}), f: testdb.New(t)}
+	return newCubeOn(t, xmlatest.Options{}, "", rest)
+}
+
+// newCubeOn is newCube with a fake of these options, and a source that names
+// the instance in place of the fake's port when one is given.
+func newCubeOn(t *testing.T, opts xmlatest.Options, instance, rest string) *cube {
+	t.Helper()
+	c := &cube{srv: xmlatest.Start(t, opts), f: testdb.New(t)}
+	at := fmt.Sprintf("port: %d", c.srv.Port())
+	if instance != "" {
+		at = "instance: " + instance
+	}
 	c.dir = writeProject(t, map[string]string{
 		"scoot_project.yaml": c.f.ProjectFile(),
-		"sources/cube.yaml": fmt.Sprintf("type: ssas\nhost: %s\nport: %d\ndatabase: Sales\nuser: %s\\%s\npassword: {env: CUBE_PASSWORD}\n",
-			c.srv.Host(), c.srv.Port(), xmlatest.Domain, xmlatest.User),
+		"sources/cube.yaml": fmt.Sprintf("type: ssas\nhost: %s\n%s\ndatabase: Sales\nuser: %s\\%s\npassword: {env: CUBE_PASSWORD}\n",
+			c.srv.Host(), at, xmlatest.Domain, xmlatest.User),
 		"pipelines/sales.yaml": "source: cube\nlanguage: dax\nquery: " + cubeStatement + "\ntarget: " + c.f.Table("sales") + "\n" + rest,
 	})
 	c.vars = c.f.Env()
@@ -302,26 +313,16 @@ func TestAnSSASSourceThatRefusesTheLoginIsUnreachable(t *testing.T) {
 	}
 }
 
-// `plan` and `doctor` do not read an SSAS source yet: each says so, and
-// nothing is sent.
-func TestPlanAndDoctorDoNotReadAnSSASSourceYet(t *testing.T) {
+// `plan` does not read an SSAS source yet: it says so, and nothing is sent.
+func TestPlanDoesNotReadAnSSASSourceYet(t *testing.T) {
 	t.Parallel()
 	c := newCube(t, "strategy: full\n")
-	const says = "cannot read an ssas source yet"
-
 	planned, err := oraclePlan(t, c.vars, c.dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p := blockedBy(t, planned, "sales", engine.BlockSourceMetadataFailed); p.Block != nil && !strings.Contains(p.Block.Message, says) {
+	if p := blockedBy(t, planned, "sales", engine.BlockSourceMetadataFailed); p.Block != nil && !strings.Contains(p.Block.Message, "cannot read an ssas source yet") {
 		t.Errorf("plan's block: %s", p.Block.Message)
-	}
-	checked, err := doctor(t, c.vars, engine.DoctorRequest{ProjectDir: c.dir})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c := check(t, checked, engine.CheckSourceConnects, "cube"); c.OK || !strings.Contains(c.Message, says) {
-		t.Errorf("source_connects of cube: %+v", c)
 	}
 	if stats := c.srv.Stats(); stats.Connections != 0 {
 		t.Errorf("the server saw %d connections, want none", stats.Connections)

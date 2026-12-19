@@ -100,4 +100,6 @@ Passwords: before any line is written, on both streams, every occurrence of the 
 
 `scoot doctor` is read-only and runs every check it can, even after one fails: engine and extension versions, the CA bundle, the temp directory, the memory limit, every referenced variable, the environment's connection, the state schema, each database, the right to create schemas, and every source. A warning (an orphan load table, a target whose pipeline is gone) never changes its exit code. `plan` needs read-only credentials for the environment, including the `_scoot` schema, and for each source.
 
+For an SSAS source, `doctor` looks the instance up when the source names one, logs in and runs one fixed statement, `EVALUATE ROW("ok", 1)`. It never sends a pipeline's own statement. Its message says which step failed: the SQL Server Browser, the instance, the login or the database. A run that fails at the same step says the same.
+
 Scoot never creates a database: create each one a project writes to first. It creates the `_scoot` schema, and any schema a target needs when `create_schemas` is true.

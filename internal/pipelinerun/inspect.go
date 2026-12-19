@@ -1,10 +1,12 @@
 package pipelinerun
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"path"
 	"slices"
+	"time"
 
 	"github.com/druarnfield/scoot/internal/definition"
 	"github.com/druarnfield/scoot/internal/duck"
@@ -42,7 +44,8 @@ func ConnectSource(ctx context.Context, db *duck.DB, name string, src *project.S
 		return connectOracle(ctx, db, name, src, lookup)
 	}
 	if src.SSAS != nil {
-		// Declared and validated, but nothing connects to one yet.
+		// `plan` does not read one yet. A pipeline run and `doctor` connect
+		// by connectSSAS.
 		return SourceConnection{MetadataError: "this engine cannot read an ssas source yet"}
 	}
 	cfg, problems := src.SQLServer.ResolveAt(src.Path, lookup)
@@ -85,6 +88,30 @@ func connectSSAS(ctx context.Context, db *duck.DB, src *project.Source, lookup p
 		return SourceConnection{Unreachable: err.Error()}
 	}
 	return SourceConnection{SSAS: conn, db: db}
+}
+
+// CheckSource tries a source once and returns why it does not answer, or
+// nothing when it does. Connecting to a SQL Server or an Oracle source asks
+// it a trivial query. An SSAS source is sent one fixed statement, under the
+// source's time limit, because a wrong database does not fail at login.
+func CheckSource(ctx context.Context, db *duck.DB, name string, src *project.Source, lookup project.Lookup) string {
+	if src.SSAS == nil {
+		conn := ConnectSource(ctx, db, name, src, lookup)
+		defer conn.Close()
+		return cmp.Or(conn.Unreachable, conn.MetadataError)
+	}
+	conn := connectSSAS(ctx, db, src, lookup)
+	defer conn.Close()
+	if conn.Unreachable != "" {
+		return conn.Unreachable
+	}
+	cfg, _ := src.SSAS.ResolveAt(src.Path, lookup)
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(cfg.TimeLimitMinutes)*time.Minute)
+	defer cancel()
+	if err := conn.SSAS.Check(ctx); err != nil {
+		return err.Error()
+	}
+	return ""
 }
 
 // Close releases the connection, when there is one.

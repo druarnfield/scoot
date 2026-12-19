@@ -7,6 +7,7 @@ package xmla
 import (
 	"context"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -15,6 +16,11 @@ import (
 // browserPort is the SQL Server Browser's TCP port for Analysis Services. It
 // cannot be configured on the server.
 const browserPort = 2382
+
+// ErrUnknownInstance is under the Refused error of an Open whose instance the
+// SQL Server Browser does not know, which tells it from a fault of the
+// Browser's.
+var ErrUnknownInstance = errors.New("the SQL Server Browser knows no Analysis Services instance of that name")
 
 // Instance is what the SQL Server Browser said of a named instance.
 type Instance struct {
@@ -110,7 +116,7 @@ func (l *lookupReply) find(name string) (*Instance, error) {
 		}
 		return found, nil
 	}
-	return nil, &Error{Kind: Refused, text: fmt.Sprintf("the SQL Server Browser knows no Analysis Services instance named %s", name)}
+	return nil, &Error{Kind: Refused, text: "look up instance " + name, err: ErrUnknownInstance}
 }
 
 // browserRefusal is the error for a Browser that answered with one of its own.
