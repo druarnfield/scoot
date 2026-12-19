@@ -205,6 +205,8 @@ func (l *loader) validatePipeline(pipeline *Pipeline) {
 		pipeline.Language = c.language(file)
 		pipeline.ValuesStatement = c.chunks(file, pipeline.Language)
 		c.placeholder(file, pipeline.SQL)
+		key := givenQuery(&file.Fields)
+		c.readOnly(file.At(key), key, pipeline.SQL, pipeline.Language)
 		c.rename(file)
 		c.timeLimit(&file.Fields, file.TimeLimitMinutes)
 	case typ != "":
