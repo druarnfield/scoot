@@ -38,7 +38,7 @@ func (tr *tracer) text(activity xmla.Activity, sent bool) string {
 
 func TestTheTraceHoldsEveryActivityInBothDirections(t *testing.T) {
 	srv := xmlatest.Start(t, xmlatest.Options{Browser: &xmlatest.Browser{Instance: "FINANCE"}})
-	document := fixture(t, "dax-typed-row.xml")
+	document := fixture(t, "tabular-dax-typed-row.xml")
 	srv.Reply("EVALUATE t", document)
 	var tr tracer
 	cfg := named(srv, "FINANCE")
@@ -110,7 +110,7 @@ func TestTheTraceHoldsEveryActivityInBothDirections(t *testing.T) {
 }
 
 func TestEachSealedFrameIsOneTraceEvent(t *testing.T) {
-	document := fixture(t, "dax-table.xml")
+	document := fixture(t, "tabular-dax-table.xml")
 	// The frames span the DIME records; the events follow the frames.
 	srv := xmlatest.Start(t, xmlatest.Options{FrameBytes: 100, RecordBytes: 33})
 	long := "EVALUATE t -- " + strings.Repeat("x", 7000)

@@ -7,7 +7,7 @@ import "strings"
 // frames of the statement activity only, so a fixture holds no handshake token.
 //
 // A fixture that is committed is recorded from Adventure Works and from
-// nothing else (spec #123, "Fixtures").
+// nothing else (spec #123, "Fixtures"; fixtures_test.go in the package above).
 type Recorder struct {
 	replies []*strings.Builder
 	sending bool

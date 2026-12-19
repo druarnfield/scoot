@@ -23,8 +23,8 @@ func record(cfg *xmla.Config, rec *xmlatest.Recorder) {
 
 func TestAFixtureIsRecordedThroughTheTraceHookAndServedBack(t *testing.T) {
 	source := xmlatest.Start(t, xmlatest.Options{FrameBytes: 700, RecordBytes: 512})
-	source.Reply("EVALUATE 't'", fixture(t, "dax-table.xml"))
-	source.Reply("EVALUATE ROW()", fixture(t, "dax-typed-row.xml"))
+	source.Reply("EVALUATE 't'", fixture(t, "tabular-dax-table.xml"))
+	source.Reply("EVALUATE ROW()", fixture(t, "tabular-dax-typed-row.xml"))
 	var rec xmlatest.Recorder
 	cfg := config(source)
 	record(&cfg, &rec)
@@ -43,7 +43,7 @@ func TestAFixtureIsRecordedThroughTheTraceHookAndServedBack(t *testing.T) {
 	_ = conn.Close()
 
 	replies := rec.Replies()
-	if want := []string{fixture(t, "dax-table.xml"), fixture(t, "dax-typed-row.xml")}; !reflect.DeepEqual(replies, want) {
+	if want := []string{fixture(t, "tabular-dax-table.xml"), fixture(t, "tabular-dax-typed-row.xml")}; !reflect.DeepEqual(replies, want) {
 		t.Fatalf("recorded\n%q\nwant the two statements' replies and nothing else\n%q", replies, want)
 	}
 	for i, reply := range replies {

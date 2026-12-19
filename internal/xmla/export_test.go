@@ -22,3 +22,11 @@ func SetEndSessionWait(t *testing.T, d time.Duration) {
 	endSessionWait = d
 	t.Cleanup(func() { endSessionWait = old })
 }
+
+// EndSession ends the connection's session on the server and leaves the
+// connection believing it still has one.
+func EndSession(c *Conn) { c.endSession() }
+
+// SetDatabase makes the connection's next statements name another database.
+// A caller cannot: the database is fixed when the connection is opened.
+func SetDatabase(c *Conn, database string) { c.database = database }

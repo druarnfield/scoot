@@ -14,8 +14,8 @@ $ProgressPreference = 'SilentlyContinue'
 $instance = if ($Mode -eq 'tabular') { 'MSSQLSERVER' } else { 'SCOOTMD' }
 
 # --- Two local accounts, in Users only. The administrator makes the databases,
-# below, and is used for nothing else. The live suite logs in as the reader,
-# whose password is the only one that leaves this script.
+# below. The live suite logs in as the reader; on Tabular it is also given the
+# administrator, for the one case that refreshes the database under a reader.
 function New-Account([string]$Name) {
     $password = [guid]::NewGuid().ToString() + 'Aa1!'
     Write-Host "::add-mask::$password"
@@ -78,6 +78,8 @@ if ($Mode -eq 'tabular') {
     $variables.SCOOT_TEST_SSAS_TABULAR_PORT = '2383'
     $variables.SCOOT_TEST_SSAS_TABULAR_DATABASE = 'scoot'
     $variables.SCOOT_TEST_SSAS_TABULAR_NOROLE_DATABASE = 'scoot_norole'
+    $variables.SCOOT_TEST_SSAS_ADMIN_USER = $admin
+    $variables.SCOOT_TEST_SSAS_ADMIN_PASSWORD = $adminPassword
 } else {
     $variables.SCOOT_TEST_SSAS_MULTIDIMENSIONAL_INSTANCE = $instance
     $variables.SCOOT_TEST_SSAS_MULTIDIMENSIONAL_DATABASE = 'awmd'

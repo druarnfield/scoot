@@ -139,7 +139,7 @@ func TestCancelMidRowsetStopsTheRows(t *testing.T) {
 // comes then stops the rows though more of them have already arrived.
 func TestCancelWhileTheCallerHoldsARowStopsTheRows(t *testing.T) {
 	srv := xmlatest.Start(t, xmlatest.Options{})
-	srv.Reply("EVALUATE 't'", fixture(t, "dax-table.xml"))
+	srv.Reply("EVALUATE 't'", fixture(t, "tabular-dax-table.xml"))
 	conn := open(t, srv)
 	ctx, cancel := context.WithCancel(context.Background())
 	rows, err := conn.Query(ctx, "EVALUATE 't'")
@@ -208,7 +208,7 @@ func TestTheDeadlineMidRowsetIsItsOwnError(t *testing.T) {
 
 func TestAContextThatHasAlreadyEndedSendsNothing(t *testing.T) {
 	srv := xmlatest.Start(t, xmlatest.Options{})
-	srv.Reply("EVALUATE 't'", fixture(t, "dax-table.xml"))
+	srv.Reply("EVALUATE 't'", fixture(t, "tabular-dax-table.xml"))
 	conn := open(t, srv)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -229,7 +229,7 @@ func TestAContextThatHasAlreadyEndedSendsNothing(t *testing.T) {
 // context does nothing to the connection.
 func TestCancelAfterTheLastRowLeavesTheConnectionUsable(t *testing.T) {
 	srv := xmlatest.Start(t, xmlatest.Options{})
-	srv.Reply("EVALUATE 't'", fixture(t, "dax-table.xml"))
+	srv.Reply("EVALUATE 't'", fixture(t, "tabular-dax-table.xml"))
 	conn := open(t, srv)
 	ctx, cancel := context.WithCancel(context.Background())
 	rows, err := conn.Query(ctx, "EVALUATE 't'")
@@ -259,7 +259,7 @@ func TestCancelAfterTheLastRowLeavesTheConnectionUsable(t *testing.T) {
 func TestCancellingOneConnectionsStatementLeavesAnotherAlone(t *testing.T) {
 	srv := xmlatest.Start(t, xmlatest.Options{})
 	srv.Stall("slow", "")
-	srv.Reply("EVALUATE 't'", fixture(t, "dax-table.xml"))
+	srv.Reply("EVALUATE 't'", fixture(t, "tabular-dax-table.xml"))
 	stopped, other := open(t, srv), open(t, srv)
 	rows, err := other.Query(context.Background(), "EVALUATE 't'")
 	if err != nil {
@@ -378,7 +378,7 @@ func TestCloseWithRowsOpenJustClosesTheSocket(t *testing.T) {
 // failure: with no deadline the client waits.
 func TestASilentServerIsWaitedFor(t *testing.T) {
 	srv := xmlatest.Start(t, xmlatest.Options{})
-	srv.ReplyAfter("EVALUATE 't'", fixture(t, "dax-table.xml"), 700*time.Millisecond)
+	srv.ReplyAfter("EVALUATE 't'", fixture(t, "tabular-dax-table.xml"), 700*time.Millisecond)
 	conn := open(t, srv)
 
 	rows, err := conn.Query(context.Background(), "EVALUATE 't'")

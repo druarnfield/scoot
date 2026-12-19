@@ -1,9 +1,10 @@
 package xmla_test
 
 // The live suite (spec #123, Testing Decisions): the XMLA client against real
-// SSAS, found through the SCOOT_TEST_SSAS_* variables. A TestShared case runs
-// against the fake server too, so that a fake that drifts from SSAS fails it
-// on one side or the other; a TestLive case needs a real server. The runner
+// SSAS, found through the SCOOT_TEST_SSAS_* variables. A TestShared case
+// (shared_test.go) runs against the fake server too, so that a fake that
+// drifts from SSAS fails it on one side or the other; a TestLive case needs a
+// real server. The runner
 // job runs the two by those prefixes (.github/workflows/ssas.yml).
 
 import (
@@ -52,80 +53,84 @@ func openConfig(t *testing.T, cfg xmla.Config) *xmla.Conn {
 	return conn
 }
 
-// shared runs a case against the fake, primed with the replies, and against
-// each real server there is.
-func shared(t *testing.T, replies map[string]string, run func(t *testing.T, cfg xmla.Config)) {
-	t.Run("fake", func(t *testing.T) {
-		srv := xmlatest.Start(t, xmlatest.Options{})
-		for statement, document := range replies {
-			srv.Reply(statement, document)
-		}
-		run(t, config(srv))
-	})
-	for _, mode := range xmlatest.ServerKinds {
-		t.Run(string(mode), func(t *testing.T) {
-			srv := live(t, mode)
-			run(t, liveConfig(srv, srv.Database))
-		})
-	}
+// target is a server a case runs against: the fake, answering as a server of
+// the mode did, or a real one.
+type target struct {
+	mode xmlatest.ServerKind
+	cfg  xmla.Config
+	// cube is the name of the model's cube.
+	cube string
+	// noRole is a database the account has no role on, or empty when the
+	// server has none.
+	noRole string
 }
 
-// typedRow is the statement whose reply was recorded as dax-typed-row.xml: a
-// value of every type DAX has, and nothing of any model's.
-const typedRow = `EVALUATE ROW(
-  "i", 42,
-  "big", 9007199254740993,
-  "neg", -7,
-  "dbl", 0.1,
-  "third", DIVIDE(1, 3),
-  "huge", 1.5e300,
-  "cur", CURRENCY(1234.5678),
-  "s", "héllo <&> ""wörld"" 日本",
-  "empty", "",
-  "dt", DATE(2024, 2, 29) + TIME(13, 14, 15),
-  "d", DATE(1899, 12, 31),
-  "b", TRUE(),
-  "blank", BLANK()
-)`
+// liveTarget is the real server of a mode, or the test is skipped.
+func liveTarget(t *testing.T, mode xmlatest.ServerKind) target {
+	t.Helper()
+	srv := live(t, mode)
+	at := target{mode: mode, cfg: liveConfig(srv, srv.Database), cube: multidimensionalCube, noRole: srv.NoRoleDatabase}
+	if mode == xmlatest.Tabular {
+		at.cube = tabularCubeOf(t, at.cfg)
+	}
+	return at
+}
 
-// Every message after the login is sealed, so a statement answered is the
-// seal working in both directions.
-func TestSharedLoginAndATypedDAXRowset(t *testing.T) {
-	replies := map[string]string{typedRow: fixture(t, "dax-typed-row.xml")}
-	shared(t, replies, func(t *testing.T, cfg xmla.Config) {
-		rows, err := openConfig(t, cfg).Query(context.Background(), typedRow)
-		if err != nil {
-			t.Fatalf("Query: %v", err)
+// tabularCubeOf asks a Tabular server for the name MDX knows its model by. A
+// row with a BASE_CUBE_NAME is a perspective.
+func tabularCubeOf(t *testing.T, cfg xmla.Config) string {
+	t.Helper()
+	rows, err := openConfig(t, cfg).Query(context.Background(), "SELECT [CUBE_NAME], [BASE_CUBE_NAME] FROM $SYSTEM.MDSCHEMA_CUBES")
+	if err != nil {
+		t.Fatalf("the model's name: %v", err)
+	}
+	for _, row := range readAll(t, rows) {
+		if row[1].Kind == xmla.Null {
+			return row[0].Str
 		}
+	}
+	t.Fatal("the database has no model")
+	return ""
+}
 
-		want := []xmla.Column{
-			{Name: "[i]", Type: xmla.Int, XSDType: "xsd:long"},
-			{Name: "[big]", Type: xmla.Int, XSDType: "xsd:long"},
-			{Name: "[neg]", Type: xmla.Int, XSDType: "xsd:long"},
-			{Name: "[dbl]", Type: xmla.Float, XSDType: "xsd:double"},
-			{Name: "[third]", Type: xmla.Float, XSDType: "xsd:double"},
-			{Name: "[huge]", Type: xmla.Float, XSDType: "xsd:double"},
-			{Name: "[cur]", Type: xmla.Decimal, XSDType: "xsd:decimal"},
-			{Name: "[s]", Type: xmla.String, XSDType: "xsd:string"},
-			{Name: "[empty]", Type: xmla.String, XSDType: "xsd:string"},
-			{Name: "[dt]", Type: xmla.Time, XSDType: "xsd:dateTime"},
-			{Name: "[d]", Type: xmla.Time, XSDType: "xsd:dateTime"},
-			{Name: "[b]", Type: xmla.Bool, XSDType: "xsd:boolean"},
-			{Name: "[blank]", Type: xmla.Int, XSDType: "xsd:long"},
-		}
-		if got := rows.Columns(); !reflect.DeepEqual(got, want) {
-			t.Errorf("Columns:\n got %+v\nwant %+v", got, want)
-		}
-		wantRows(t, readAll(t, rows), [][]xmla.Value{{
-			integer(42), integer(9007199254740993), integer(-7),
-			double(0.1), double(1.0 / 3), double(1.5e300),
-			decimal("1234.5678"),
-			text(`héllo <&> "wörld" 日本`), text(""),
-			at(2024, 2, 29, 13, 14, 15, 0), at(1899, 12, 31, 0, 0, 0, 0),
-			boolean(true),
-			null,
-		}})
+// fakeTarget is a fake that answers as a server of the mode did: with the
+// mode's recordings, its frames and records the sizes SSAS was seen to send.
+// Its Browser knows it as SCOOTMD.
+func fakeTarget(t *testing.T, mode xmlatest.ServerKind) target {
+	t.Helper()
+	srv := xmlatest.Start(t, xmlatest.Options{
+		FrameBytes: 7268, RecordBytes: 7288, AbortOnRefusal: true,
+		Databases: []string{"Sales"}, Browser: &xmlatest.Browser{Instance: "SCOOTMD"},
 	})
+	at := target{mode: mode, cfg: config(srv), cube: multidimensionalCube, noRole: "Sales_norole"}
+	if mode == xmlatest.Tabular {
+		at.cube = tabularCube
+	} else {
+		// As the live suite finds the Multidimensional server.
+		at.cfg = named(srv, "SCOOTMD")
+	}
+	for file, r := range recordings {
+		if r.mode == mode {
+			srv.Reply(inCube(r.statement, at.cube), fixture(t, file))
+		}
+	}
+	return at
+}
+
+// shared runs a case against the fake as each mode, and against each real
+// server there is.
+func shared(t *testing.T, run func(t *testing.T, at target)) {
+	for _, mode := range xmlatest.ServerKinds {
+		t.Run("fake "+string(mode), func(t *testing.T) { run(t, fakeTarget(t, mode)) })
+	}
+	onLive(t, run)
+}
+
+// onLive runs a case against each real server there is.
+func onLive(t *testing.T, run func(t *testing.T, at target)) {
+	for _, mode := range xmlatest.ServerKinds {
+		t.Run(string(mode), func(t *testing.T) { run(t, liveTarget(t, mode)) })
+	}
 }
 
 // The statement reads a table of the model the runner job deploys
@@ -169,30 +174,10 @@ func TestLiveTheAccountReadsTheMultidimensionalCube(t *testing.T) {
 	}
 }
 
-// Each server holds a second copy of its database that the account has no
-// role on. The login succeeds and the first statement is refused.
-func TestLiveADatabaseTheAccountHasNoRoleOnIsRefused(t *testing.T) {
-	for _, mode := range xmlatest.ServerKinds {
-		t.Run(string(mode), func(t *testing.T) {
-			srv := live(t, mode)
-			if srv.NoRoleDatabase == "" {
-				t.Skip("no database without a role is named")
-			}
-
-			rows, err := openConfig(t, liveConfig(srv, srv.NoRoleDatabase)).Query(context.Background(), `EVALUATE ROW("ok", 1)`)
-			if err == nil {
-				_ = rows.Close()
-				t.Fatal("the account read a database it has no role on")
-			}
-			wantKind(t, err, xmla.Statement)
-		})
-	}
-}
-
 // clearLive empties every variable of the live suite for one test.
 func clearLive(t *testing.T) {
 	for _, name := range []string{
-		"HOST", "USER", "PASSWORD", "REQUIRE",
+		"HOST", "USER", "PASSWORD", "ADMIN_USER", "ADMIN_PASSWORD", "REQUIRE",
 		"TABULAR_PORT", "TABULAR_INSTANCE", "TABULAR_DATABASE", "TABULAR_NOROLE_DATABASE",
 		"MULTIDIMENSIONAL_PORT", "MULTIDIMENSIONAL_INSTANCE", "MULTIDIMENSIONAL_DATABASE", "MULTIDIMENSIONAL_NOROLE_DATABASE",
 	} {
@@ -214,19 +199,22 @@ func TestTheVariablesNameALiveServer(t *testing.T) {
 	t.Setenv("SCOOT_TEST_SSAS_HOST", "localhost")
 	t.Setenv("SCOOT_TEST_SSAS_USER", `RUNNER\reader`)
 	t.Setenv("SCOOT_TEST_SSAS_PASSWORD", "x")
+	t.Setenv("SCOOT_TEST_SSAS_ADMIN_USER", `RUNNER\admin`)
+	t.Setenv("SCOOT_TEST_SSAS_ADMIN_PASSWORD", "y")
 	t.Setenv("SCOOT_TEST_SSAS_TABULAR_PORT", "2383")
 	t.Setenv("SCOOT_TEST_SSAS_TABULAR_DATABASE", "scoot")
 	t.Setenv("SCOOT_TEST_SSAS_MULTIDIMENSIONAL_INSTANCE", "SCOOTMD")
 	t.Setenv("SCOOT_TEST_SSAS_MULTIDIMENSIONAL_DATABASE", "awmd")
 	t.Setenv("SCOOT_TEST_SSAS_MULTIDIMENSIONAL_NOROLE_DATABASE", "awmd_norole")
 
+	admin := xmlatest.Account{Domain: "RUNNER", User: "admin", Password: "y"}
 	for mode, want := range map[xmlatest.ServerKind]xmlatest.LiveServer{
 		xmlatest.Tabular: {
-			Host: "localhost", Port: 2383, Domain: "RUNNER", User: "reader", Password: "x", Database: "scoot",
+			Host: "localhost", Port: 2383, Domain: "RUNNER", User: "reader", Password: "x", Database: "scoot", Admin: admin,
 		},
 		xmlatest.Multidimensional: {
 			Host: "localhost", Instance: "SCOOTMD", Domain: "RUNNER", User: "reader", Password: "x",
-			Database: "awmd", NoRoleDatabase: "awmd_norole",
+			Database: "awmd", NoRoleDatabase: "awmd_norole", Admin: admin,
 		},
 	} {
 		got, found, err := xmlatest.Live(mode)
@@ -243,12 +231,13 @@ func TestALiveServerHalfNamedOrRequiredIsNotSkipped(t *testing.T) {
 		set  map[string]string
 		want string
 	}{
-		"required":     {map[string]string{"REQUIRE": "tabular"}, "SCOOT_TEST_SSAS_TABULAR_DATABASE"},
-		"no password":  {map[string]string{"TABULAR_DATABASE": "d", "TABULAR_PORT": "1", "HOST": "h", "USER": "u"}, "SCOOT_TEST_SSAS_PASSWORD"},
-		"no address":   {map[string]string{"TABULAR_DATABASE": "d", "HOST": "h", "USER": "u", "PASSWORD": "p"}, "SCOOT_TEST_SSAS_TABULAR_INSTANCE"},
-		"two":          {map[string]string{"TABULAR_DATABASE": "d", "TABULAR_PORT": "1", "TABULAR_INSTANCE": "i", "HOST": "h", "USER": "u", "PASSWORD": "p"}, "SCOOT_TEST_SSAS_TABULAR_INSTANCE"},
-		"a bad port":   {map[string]string{"TABULAR_DATABASE": "d", "TABULAR_PORT": "x", "HOST": "h", "USER": "u", "PASSWORD": "p"}, "SCOOT_TEST_SSAS_TABULAR_PORT"},
-		"unknown mode": {map[string]string{"REQUIRE": "tabula"}, "SCOOT_TEST_SSAS_REQUIRE"},
+		"required":              {map[string]string{"REQUIRE": "tabular"}, "SCOOT_TEST_SSAS_TABULAR_DATABASE"},
+		"no password":           {map[string]string{"TABULAR_DATABASE": "d", "TABULAR_PORT": "1", "HOST": "h", "USER": "u"}, "SCOOT_TEST_SSAS_PASSWORD"},
+		"no address":            {map[string]string{"TABULAR_DATABASE": "d", "HOST": "h", "USER": "u", "PASSWORD": "p"}, "SCOOT_TEST_SSAS_TABULAR_INSTANCE"},
+		"two":                   {map[string]string{"TABULAR_DATABASE": "d", "TABULAR_PORT": "1", "TABULAR_INSTANCE": "i", "HOST": "h", "USER": "u", "PASSWORD": "p"}, "SCOOT_TEST_SSAS_TABULAR_INSTANCE"},
+		"a bad port":            {map[string]string{"TABULAR_DATABASE": "d", "TABULAR_PORT": "x", "HOST": "h", "USER": "u", "PASSWORD": "p"}, "SCOOT_TEST_SSAS_TABULAR_PORT"},
+		"half an administrator": {map[string]string{"TABULAR_DATABASE": "d", "TABULAR_PORT": "1", "HOST": "h", "USER": "u", "PASSWORD": "p", "ADMIN_USER": "a"}, "SCOOT_TEST_SSAS_ADMIN_PASSWORD"},
+		"unknown mode":          {map[string]string{"REQUIRE": "tabula"}, "SCOOT_TEST_SSAS_REQUIRE"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			clearLive(t)

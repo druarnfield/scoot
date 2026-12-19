@@ -29,7 +29,7 @@ import (
 // rowsetFixtures are the fixtures the row tokenizer is seeded from. A found
 // input names its fixture by its place here, so add to the end only.
 var rowsetFixtures = []string{
-	"dax-table.xml", "dax-typed-row.xml",
+	"tabular-dax-table.xml", "tabular-dax-typed-row.xml",
 	"md-mdx-typed.xml", "md-mdx-cell-error.xml", "tabular-mdx-cell-error.xml",
 }
 
@@ -59,7 +59,7 @@ func sameEnd(a, b error) bool {
 // reader that holds all the bytes finds, and a failure is the socket's end or
 // a Response error.
 func FuzzDIMEMessage(f *testing.F) {
-	document := fuzzFixture(f, "dax-table.xml")
+	document := fuzzFixture(f, "tabular-dax-table.xml")
 	whole := appendDIMEMessage(nil, requestOptions, document)
 	f.Add(whole)
 	f.Add(whole[:len(whole)/2])
@@ -206,7 +206,7 @@ func FuzzRows(f *testing.F) {
 		heads[i] = append(head, "</xsd:schema>"...)
 		f.Add(uint8(i), rest)
 	}
-	const id, end = "t_x005B_id_x005D_", "</root></return></ExecuteResponse></soap:Body></soap:Envelope>"
+	const id, end = "Product_x005B_Product_x0020_Id_x005D_", "</root></return></ExecuteResponse></soap:Body></soap:Envelope>"
 	for _, rows := range []string{
 		"", "<row/>", "<row></row>", "<row >\r\n\t<" + id + "/></row >",
 		"<row><" + id + " xsi:nil='true'/></row>",

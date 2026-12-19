@@ -27,6 +27,10 @@ const (
 	EnvLiveHost     = "SCOOT_TEST_SSAS_HOST"
 	EnvLiveUser     = "SCOOT_TEST_SSAS_USER" // DOMAIN\user, or user@domain
 	EnvLivePassword = "SCOOT_TEST_SSAS_PASSWORD"
+	// An SSAS administrator, for the one case that processes a database.
+	// Optional, and both or neither.
+	EnvLiveAdminUser     = "SCOOT_TEST_SSAS_ADMIN_USER"
+	EnvLiveAdminPassword = "SCOOT_TEST_SSAS_ADMIN_PASSWORD"
 	// EnvLiveRequire names a mode whose server must be there: with it, a
 	// missing server is an error and not a skip. The runner job sets it.
 	EnvLiveRequire = "SCOOT_TEST_SSAS_REQUIRE"
@@ -39,6 +43,18 @@ func (k ServerKind) variable(name string) string {
 // DatabaseVariable is the variable that says whether the mode has a server.
 func (k ServerKind) DatabaseVariable() string { return k.variable("DATABASE") }
 
+// Account is a Windows account.
+type Account struct{ User, Domain, Password string }
+
+// accountOf splits a user written DOMAIN\user. One written user@domain stays
+// whole.
+func accountOf(user, password string) Account {
+	if domain, name, ok := strings.Cut(user, `\`); ok {
+		return Account{User: name, Domain: domain, Password: password}
+	}
+	return Account{User: user, Password: password}
+}
+
 // LiveServer is a real server, and the account and databases to use on it.
 type LiveServer struct {
 	Host string
@@ -47,6 +63,8 @@ type LiveServer struct {
 	Instance string
 
 	User, Domain, Password string
+	// Admin is an administrator of the server, or the zero Account.
+	Admin Account
 
 	Database string
 	// NoRoleDatabase is a database on the server that the account has no
@@ -73,16 +91,21 @@ func Live(mode ServerKind) (srv LiveServer, found bool, err error) {
 		}
 	}
 
+	adminUser, adminPassword := os.Getenv(EnvLiveAdminUser), os.Getenv(EnvLiveAdminPassword)
+	if (adminUser == "") != (adminPassword == "") {
+		return LiveServer{}, false, fmt.Errorf("set both or neither of %s and %s", EnvLiveAdminUser, EnvLiveAdminPassword)
+	}
+
+	account := accountOf(os.Getenv(EnvLiveUser), os.Getenv(EnvLivePassword))
 	srv = LiveServer{
 		Host:           os.Getenv(EnvLiveHost),
 		Instance:       os.Getenv(mode.variable("INSTANCE")),
-		User:           os.Getenv(EnvLiveUser),
-		Password:       os.Getenv(EnvLivePassword),
+		User:           account.User,
+		Domain:         account.Domain,
+		Password:       account.Password,
+		Admin:          accountOf(adminUser, adminPassword),
 		Database:       os.Getenv(mode.DatabaseVariable()),
 		NoRoleDatabase: os.Getenv(mode.variable("NOROLE_DATABASE")),
-	}
-	if domain, user, ok := strings.Cut(srv.User, `\`); ok {
-		srv.Domain, srv.User = domain, user
 	}
 	port := os.Getenv(mode.variable("PORT"))
 	if (port == "") == (srv.Instance == "") {
