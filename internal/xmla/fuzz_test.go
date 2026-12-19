@@ -314,91 +314,139 @@ func fuzzText(rows *Rows) ([][]string, error) {
 // caller, since the bytes start inside elements the head opened. The prefixes
 // of the closing tags are not compared, here or in the tokenizer.
 func oracleRows(rest []byte, names [][]byte) ([][]string, error) {
-	dec := xml.NewDecoder(bytes.NewReader(rest))
-	raw := func(n xml.Name) string {
-		if n.Space != "" {
-			return n.Space + ":" + n.Local
-		}
-		return n.Local
+	o := &oracle{
+		dec:   xml.NewDecoder(bytes.NewReader(rest)),
+		names: names,
+		open:  []string{"Envelope", "Body", "ExecuteResponse", "return", "root"},
+		col:   -1,
 	}
-	open := []string{"Envelope", "Body", "ExecuteResponse", "return", "root"}
-	var all [][]string
-	var row []string
-	var seen map[int]bool
-	col, text, null, tail := -1, "", false, false
 	for {
-		tok, err := dec.RawToken()
+		tok, err := o.dec.RawToken()
 		if err == io.EOF {
-			if len(open) > 0 {
+			if len(o.open) > 0 {
 				return nil, errors.New("the document is not closed")
 			}
-			return all, nil
+			return o.all, nil
 		}
 		if err != nil {
 			return nil, err
 		}
-		switch tok := tok.(type) {
-		case xml.StartElement:
-			name := raw(tok.Name)
-			column := row != nil && col < 0 && slices.ContainsFunc(names, func(n []byte) bool { return string(n) == name })
-			switch local := tok.Name.Local; {
-			case col >= 0 && (local == "Error" || local == "Exception" || local == "Messages"):
-				return nil, errServerSaid
-			case col < 0 && !column && len(open) > 0 && (local == "Exception" || local == "Messages"):
-				failed, err := oracleReport(dec, tok)
-				if err != nil {
-					return nil, err
-				}
-				if failed {
-					return nil, errServerSaid
-				}
-				continue
-			}
-			switch {
-			case tail || row == nil && name != "row" || col >= 0:
-				return nil, fmt.Errorf("<%s> has no place here", name)
-			case row == nil:
-				row, seen = slices.Repeat([]string{nullCell}, len(names)), map[int]bool{}
-			default:
-				col = slices.IndexFunc(names, func(n []byte) bool { return string(n) == name })
-				if col < 0 || seen[col] {
-					return nil, fmt.Errorf("<%s> is not a column, or is there twice", name)
-				}
-				seen[col] = true
-				text, null = "", slices.ContainsFunc(tok.Attr, func(a xml.Attr) bool {
-					return raw(a.Name) == "xsi:nil" && (a.Value == "true" || a.Value == "1")
-				})
-			}
-		case xml.EndElement:
-			switch name := raw(tok.Name); {
-			case col >= 0:
-				if name != string(names[col]) {
-					return nil, fmt.Errorf("</%s> closes a cell", name)
-				}
-				if !null {
-					row[col] = text
-				}
-				col = -1
-			case row != nil:
-				if name != "row" {
-					return nil, fmt.Errorf("</%s> closes a row", name)
-				}
-				all, row = append(all, row), nil
-			default:
-				tail = true
-				if len(open) == 0 || tok.Name.Local != open[len(open)-1] {
-					return nil, fmt.Errorf("</%s> closes nothing", name)
-				}
-				open = open[:len(open)-1]
-			}
-		case xml.CharData:
-			if col >= 0 {
-				text += string(tok)
-			} else if strings.Trim(string(tok), " \t\r\n") != "" {
-				return nil, errors.New("text outside a cell")
-			}
+		if err := o.token(tok); err != nil {
+			return nil, err
 		}
 	}
+}
+
+// oracle is where oracleRows is in the rows: the elements still open above
+// them, the rows read, the row being read and the cell being read, if any.
+type oracle struct {
+	dec   *xml.Decoder
+	names [][]byte
+	open  []string
+	all   [][]string
+	row   []string
+	seen  map[int]bool
+	col   int
+	text  string
+	null  bool
+	tail  bool
+}
+
+// rawName is a name as written, with its prefix.
+func rawName(n xml.Name) string {
+	if n.Space != "" {
+		return n.Space + ":" + n.Local
+	}
+	return n.Local
+}
+
+// column is the index of the named column, or -1.
+func (o *oracle) column(name string) int {
+	return slices.IndexFunc(o.names, func(n []byte) bool { return string(n) == name })
+}
+
+func (o *oracle) token(tok xml.Token) error {
+	switch tok := tok.(type) {
+	case xml.StartElement:
+		return o.start(tok)
+	case xml.EndElement:
+		return o.end(tok)
+	case xml.CharData:
+		if o.col >= 0 {
+			o.text += string(tok)
+		} else if strings.Trim(string(tok), " \t\r\n") != "" {
+			return errors.New("text outside a cell")
+		}
+	}
+	return nil
+}
+
+// report reads what the server reports at a start tag, if it is a report,
+// and says whether it was.
+func (o *oracle) report(tok xml.StartElement) (bool, error) {
+	column := o.row != nil && o.col < 0 && o.column(rawName(tok.Name)) >= 0
+	switch local := tok.Name.Local; {
+	case o.col >= 0 && (local == "Error" || local == "Exception" || local == "Messages"):
+		return true, errServerSaid
+	case o.col < 0 && !column && len(o.open) > 0 && (local == "Exception" || local == "Messages"):
+		failed, err := oracleReport(o.dec, tok)
+		if err != nil {
+			return true, err
+		}
+		if failed {
+			return true, errServerSaid
+		}
+		return true, nil
+	}
+	return false, nil
+}
+
+func (o *oracle) start(tok xml.StartElement) error {
+	if reported, err := o.report(tok); reported || err != nil {
+		return err
+	}
+	name := rawName(tok.Name)
+	switch {
+	case o.tail || o.row == nil && name != "row" || o.col >= 0:
+		return fmt.Errorf("<%s> has no place here", name)
+	case o.row == nil:
+		o.row, o.seen = slices.Repeat([]string{nullCell}, len(o.names)), map[int]bool{}
+	default:
+		o.col = o.column(name)
+		if o.col < 0 || o.seen[o.col] {
+			return fmt.Errorf("<%s> is not a column, or is there twice", name)
+		}
+		o.seen[o.col] = true
+		o.text, o.null = "", slices.ContainsFunc(tok.Attr, func(a xml.Attr) bool {
+			return rawName(a.Name) == "xsi:nil" && (a.Value == "true" || a.Value == "1")
+		})
+	}
+	return nil
+}
+
+func (o *oracle) end(tok xml.EndElement) error {
+	switch name := rawName(tok.Name); {
+	case o.col >= 0:
+		if name != string(o.names[o.col]) {
+			return fmt.Errorf("</%s> closes a cell", name)
+		}
+		if !o.null {
+			o.row[o.col] = o.text
+		}
+		o.col = -1
+	case o.row != nil:
+		if name != "row" {
+			return fmt.Errorf("</%s> closes a row", name)
+		}
+		o.all, o.row = append(o.all, o.row), nil
+	default:
+		o.tail = true
+		if len(o.open) == 0 || tok.Name.Local != o.open[len(o.open)-1] {
+			return fmt.Errorf("</%s> closes nothing", name)
+		}
+		o.open = o.open[:len(o.open)-1]
+	}
+	return nil
 }
 
 // errServerSaid is the oracle's word for a reply in which the server reported
