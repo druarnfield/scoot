@@ -192,7 +192,7 @@ func TestLiveADatabaseTheAccountHasNoRoleOnIsRefused(t *testing.T) {
 // clearLive empties every variable of the live suite for one test.
 func clearLive(t *testing.T) {
 	for _, name := range []string{
-		"HOST", "USER", "PASSWORD", "REQUIRE",
+		"HOST", "USER", "PASSWORD", "REQUIRE", "ADOMD",
 		"TABULAR_PORT", "TABULAR_INSTANCE", "TABULAR_DATABASE", "TABULAR_NOROLE_DATABASE",
 		"MULTIDIMENSIONAL_PORT", "MULTIDIMENSIONAL_INSTANCE", "MULTIDIMENSIONAL_DATABASE", "MULTIDIMENSIONAL_NOROLE_DATABASE",
 	} {

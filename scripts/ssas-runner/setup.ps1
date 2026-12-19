@@ -67,12 +67,25 @@ $process = Start-Process (Get-Process -Id $PID).Path -Credential $credential -Wo
 Get-Content "$work\out.log", "$work\err.log"
 if ($process.ExitCode -ne 0) { throw "databases.ps1 failed with exit code $($process.ExitCode)" }
 
+# --- ADOMD.NET, the Windows client the live suite is compared with, at a
+# pinned version. The SqlServer module does not carry it.
+$version = '19.120.4'
+$sha256 = 'b98ccfcea504c1ac49dabdf9d0f7b850e34abe3d9e96abbe4fc0420cd1f23c65'
+$package = "$work\adomdclient.zip"
+Invoke-WebRequest -Uri "https://api.nuget.org/v3-flatcontainer/microsoft.analysisservices.adomdclient/$version/microsoft.analysisservices.adomdclient.$version.nupkg" -OutFile $package -MaximumRetryCount 3 -RetryIntervalSec 5
+if ((Get-FileHash $package -Algorithm SHA256).Hash -ne $sha256) { throw "the ADOMD.NET $version package is not the pinned one" }
+Expand-Archive $package -DestinationPath "$work\package"
+New-Item -ItemType Directory "$work\adomd" | Out-Null
+Copy-Item "$work\package\lib\net8.0\*.dll", "$work\package\runtimes\win-x64\native\*.dll" "$work\adomd"
+Copy-Item "$PSScriptRoot\adomd.ps1" $work
+
 # --- Where the live suite finds it all.
 $variables = @{
     SCOOT_TEST_SSAS_REQUIRE  = $Mode
     SCOOT_TEST_SSAS_HOST     = 'localhost'
     SCOOT_TEST_SSAS_USER     = $reader
     SCOOT_TEST_SSAS_PASSWORD = $readerPassword
+    SCOOT_TEST_SSAS_ADOMD    = "$work\adomd.ps1"
 }
 if ($Mode -eq 'tabular') {
     $variables.SCOOT_TEST_SSAS_TABULAR_PORT = '2383'
