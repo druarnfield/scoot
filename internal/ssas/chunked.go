@@ -21,8 +21,11 @@ type Chunk struct {
 // Chunked is an extract read in chunks (ADR 0011, and the SSAS spec #123,
 // section 9). Each chunk is its own DuckDB statement on its own DuckDB
 // connection: the first chunk value's creates the extract table, and the
-// rest insert into it, several at once. A chunk that fails, fails the
-// extract.
+// rest insert into it, several at once. A chunk that fails is read again,
+// twice, on a new connection each time, when another attempt can cure its
+// failure; a chunk that fails all the same fails the extract.
+//
+// An extract that is not chunked is read as one chunk: it is Whole.
 type Chunked struct {
 	// Chunks are in the author's order, and are started in it. There is at
 	// least one.
@@ -35,9 +38,22 @@ type Chunked struct {
 	TimeLimit time.Duration
 	// Open opens another connection to the source.
 	Open func(ctx context.Context) (*Connection, error)
+	// Whole says the extract is not chunked: its one chunk is the statement
+	// as written and has no chunk value, so no error and no retry names
+	// one, and Finished is not told of it.
+	Whole bool
+	// Once says a failed attempt at the first chunk value's schema block is
+	// not tried again: `plan` reads it once.
+	Once bool
+	// Retried, when set, is told of each failed attempt that is tried
+	// again, when it fails. It may be called from several goroutines.
+	Retried func(Retry)
 	// Finished is told of each chunk that finished: its rows, and how long
 	// its statement took. It may be called from several goroutines.
 	Finished func(value ChunkValue, rows int64, took time.Duration)
+
+	// first counts the attempts at the first chunk, from Begin on.
+	first *tries
 }
 
 // ChunkError is why an extract failed, and the chunk value it failed on.
@@ -49,14 +65,40 @@ type ChunkError struct {
 func (e *ChunkError) Error() string { return fmt.Sprintf("chunk value %s: %v", e.Value, e.Err) }
 func (e *ChunkError) Unwrap() error { return e.Err }
 
+// failure is the error of the extract when this chunk failed with err.
+func (c *Chunked) failure(chunk Chunk, err error) error {
+	if c.Whole {
+		return err
+	}
+	return &ChunkError{Value: chunk.Value, Err: err}
+}
+
+// tries starts the count of the attempts at a chunk.
+func (c *Chunked) tries(chunk Chunk) *tries {
+	t := &tries{retried: c.Retried}
+	if !c.Whole {
+		t.value = &chunk.Value
+	}
+	return t
+}
+
 // Begin sends the first chunk value's statement and returns once its schema
 // block is read: it is the one whose columns the extract table has, and the
-// one `plan` reads the columns of.
+// one `plan` reads the columns of. An attempt that fails is tried again as
+// any attempt at a chunk is, unless Once, and the attempts it took to open
+// the connection count with it.
 func (c *Chunked) Begin(ctx context.Context, conn *Connection) (*Statement, error) {
 	first := c.Chunks[0]
+	c.first = c.tries(first)
+	c.first.failed = conn.failed
 	st, err := conn.Query(ctx, first.Statement, c.TimeLimit)
+	for err != nil && !c.Once && c.first.again(ctx, err) {
+		if err = conn.Reopen(ctx); err == nil {
+			st, err = conn.Query(ctx, first.Statement, c.TimeLimit)
+		}
+	}
 	if err != nil {
-		return nil, &ChunkError{Value: first.Value, Err: err}
+		return nil, c.failure(first, c.first.spent(err))
 	}
 	return st, nil
 }
@@ -70,16 +112,28 @@ func (c *Chunked) Begin(ctx context.Context, conn *Connection) (*Statement, erro
 // statement. Its rows are read to their end,
 // which creates the table, before any other chunk starts; the others are
 // then read up to Connections at a time, each connection reading one chunk
-// after another. The first chunk to fail cancels those in flight, and the
-// error names its chunk value; the table is then whatever the chunks that
-// finished left in it, and is the caller's to drop.
+// after another. A failed attempt at a chunk leaves none of its rows, and
+// the chunk is read again while the others carry on. The first chunk to
+// fail for good cancels those in flight, and the error names its chunk
+// value; the table is then whatever the chunks that finished left in it,
+// and is the caller's to drop.
 func (c *Chunked) Stage(ctx context.Context, first *Statement, db *duck.DB, duckTable string, how Staging) (int64, error) {
 	table := &extractTable{columns: first.rows.Columns(), how: how, first: c.Chunks[0].Value}
-	rows, err := first.stage(ctx, db, duckTable, how, nil)
-	if err != nil {
-		return 0, &ChunkError{Value: c.Chunks[0].Value, Err: err}
+	if c.first == nil {
+		c.first = c.tries(c.Chunks[0])
 	}
-	c.finished(c.Chunks[0].Value, rows, first.sent)
+	sent := first.sent
+	rows, err := first.stage(ctx, db, duckTable, how, nil, true)
+	for err != nil && c.first.again(ctx, err) {
+		// Read again, the first chunk still creates the table, and its
+		// columns must be the ones the table was decided to have.
+		sent = time.Now()
+		rows, err = c.read(ctx, first.conn, true, c.Chunks[0], db, duckTable, table, true)
+	}
+	if err != nil {
+		return 0, c.failure(c.Chunks[0], c.first.spent(err))
+	}
+	c.finished(c.Chunks[0].Value, rows, sent)
 
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
@@ -93,7 +147,7 @@ func (c *Chunked) Stage(ctx context.Context, first *Statement, db *duck.DB, duck
 	total.Store(rows)
 	fail := func(chunk Chunk, err error) {
 		once.Do(func() {
-			failure = &ChunkError{Value: chunk.Value, Err: err}
+			failure = c.failure(chunk, err)
 			cancel(errors.New("another chunk failed"))
 		})
 	}
@@ -115,19 +169,30 @@ func (c *Chunked) Stage(ctx context.Context, first *Statement, db *duck.DB, duck
 					return
 				}
 				chunk := c.Chunks[i]
-				if conn == nil {
-					var err error
-					if conn, err = c.Open(ctx); err != nil {
-						fail(chunk, err)
+				tries := c.tries(chunk)
+				for fresh := false; ; {
+					var (
+						n   int64
+						err error
+					)
+					if conn == nil {
+						conn, err = c.Open(ctx)
+					}
+					if err == nil {
+						sent := time.Now()
+						if n, err = c.read(ctx, conn, fresh, chunk, db, duckTable, table, false); err == nil {
+							c.finished(chunk.Value, n, sent)
+							total.Add(n)
+							break
+						}
+					}
+					if !tries.again(ctx, err) {
+						fail(chunk, tries.spent(err))
 						return
 					}
+					// Every retry is on a new connection.
+					fresh = conn != nil
 				}
-				n, err := c.read(ctx, conn, chunk, db, duckTable, table)
-				if err != nil {
-					fail(chunk, err)
-					return
-				}
-				total.Add(n)
 			}
 		})
 	}
@@ -141,22 +206,24 @@ func (c *Chunked) Stage(ctx context.Context, first *Statement, db *duck.DB, duck
 	return total.Load(), nil
 }
 
-// read reads one chunk after the first into the extract table.
-func (c *Chunked) read(ctx context.Context, conn *Connection, chunk Chunk, db *duck.DB, duckTable string, table *extractTable) (int64, error) {
+// read is one attempt at a chunk: its statement is sent, on the connection
+// opened afresh when the attempt is a retry, and its rows are read into the
+// extract table, which the attempt creates when it is the first chunk's.
+func (c *Chunked) read(ctx context.Context, conn *Connection, fresh bool, chunk Chunk, db *duck.DB, duckTable string, table *extractTable, create bool) (int64, error) {
+	if fresh {
+		if err := conn.Reopen(ctx); err != nil {
+			return 0, err
+		}
+	}
 	st, err := conn.Query(ctx, chunk.Statement, c.TimeLimit)
 	if err != nil {
 		return 0, err
 	}
-	rows, err := st.stage(ctx, db, duckTable, table.how, table)
-	if err != nil {
-		return 0, err
-	}
-	c.finished(chunk.Value, rows, st.sent)
-	return rows, nil
+	return st.stage(ctx, db, duckTable, table.how, table, create)
 }
 
 func (c *Chunked) finished(value ChunkValue, rows int64, sent time.Time) {
-	if c.Finished != nil {
+	if c.Finished != nil && !c.Whole {
 		c.Finished(value, rows, time.Since(sent))
 	}
 }

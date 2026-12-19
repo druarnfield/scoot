@@ -48,12 +48,17 @@ type SourceConnection struct {
 // ConnectSource tries a source once, under a name no other connection of
 // the DuckDB has: lower-case letters, digits and underscores. warn, when not
 // nil, is given the warning an SSAS connection makes when it is traced.
-func ConnectSource(ctx context.Context, db *duck.DB, name string, src *project.Source, lookup project.Lookup, warn func(format string, args ...any)) SourceConnection {
+//
+// A run gives retried, and an SSAS source that cannot be connected to is
+// then tried again as a chunk is, since its first connection is the first
+// chunk's: retried is told of each failed attempt that is tried again.
+// Without it, as in plan, the source is tried once.
+func ConnectSource(ctx context.Context, db *duck.DB, name string, src *project.Source, lookup project.Lookup, warn func(format string, args ...any), retried func(ssas.Retry)) SourceConnection {
 	if src.Oracle != nil {
 		return connectOracle(ctx, db, name, src, lookup)
 	}
 	if src.SSAS != nil {
-		return connectSSAS(ctx, db, src, lookup, warn)
+		return connectSSAS(ctx, db, src, lookup, warn, retried)
 	}
 	cfg, problems := src.SQLServer.ResolveAt(src.Path, lookup)
 	if len(problems) > 0 {
@@ -85,8 +90,8 @@ func connectOracle(ctx context.Context, db *duck.DB, name string, src *project.S
 // statement of one pipeline. Every path that opens an SSAS connection comes
 // through here, so SCOOT_XMLA_TRACE applies to run, plan and doctor alike;
 // warn, when not nil, is given the warning that the trace file holds real
-// names and data.
-func connectSSAS(ctx context.Context, db *duck.DB, src *project.Source, lookup project.Lookup, warn func(format string, args ...any)) SourceConnection {
+// names and data. retried is as ConnectSource has it.
+func connectSSAS(ctx context.Context, db *duck.DB, src *project.Source, lookup project.Lookup, warn func(format string, args ...any), retried func(ssas.Retry)) SourceConnection {
 	cfg, problems := src.SSAS.ResolveAt(src.Path, lookup)
 	if len(problems) > 0 {
 		return SourceConnection{Unreachable: problems[0].Message}
@@ -99,7 +104,12 @@ func connectSSAS(ctx context.Context, db *duck.DB, src *project.Source, lookup p
 	if trace != nil && warn != nil {
 		warn("%s names %s: it will hold the real names and data of the cube, so treat it as you would the data, and never attach it to an issue", EnvXMLATrace, path)
 	}
-	conn, err := ssas.Open(ctx, ssasConfig(cfg, trace))
+	var conn *ssas.Connection
+	if retried != nil {
+		conn, err = ssas.OpenRetrying(ctx, ssasConfig(cfg, trace), retried)
+	} else {
+		conn, err = ssas.Open(ctx, ssasConfig(cfg, trace))
+	}
 	if err != nil {
 		trace.close()
 		return SourceConnection{Unreachable: err.Error()}
@@ -120,22 +130,27 @@ func ssasConfig(cfg project.ResolvedSSASSource, trace *xmlaTrace) ssas.Config {
 	}
 }
 
-// chunked is the chunked extract of a pipeline whose chunk values are
-// listed, or nil: each value rendered into the statement as a literal of
-// the pipeline's language, in the author's order. Validation has refused a
-// list that is empty or holds a value twice. Each chunk's statement runs
-// under the time limit an unchunked statement would, and every connection
-// it opens is traced as the pipeline's own is.
-func (s Subject) chunked() *ssas.Chunked {
+// extract is the extract of an SSAS pipeline. One whose chunk values are
+// listed is read in chunks: each value rendered into the statement as a
+// literal of the pipeline's language, in the author's order. Validation has
+// refused a list that is empty or holds a value twice. Any other is read
+// whole, as one chunk: its statement as written. Each statement runs under
+// the pipeline's time limit, every connection the extract opens is traced
+// as the pipeline's own is, and a run reads a chunk that fails again, where
+// plan reads a schema block once.
+func (s Subject) extract() *ssas.Chunked {
 	file := s.Pipeline.File
-	if file.Chunks == nil || len(file.Chunks.Values) == 0 {
-		return nil
-	}
 	cfg, trace := s.Connection.ssas, s.Connection.trace
 	c := &ssas.Chunked{
 		Connections: cfg.ChunkConnections,
 		TimeLimit:   s.Pipeline.TimeLimit(cfg),
 		Open:        func(ctx context.Context) (*ssas.Connection, error) { return ssas.Open(ctx, ssasConfig(cfg, trace)) },
+		Once:        s.ColumnsOnly,
+		Retried:     s.Retried,
+	}
+	if file.Chunks == nil || len(file.Chunks.Values) == 0 {
+		c.Whole, c.Chunks = true, []ssas.Chunk{{Statement: s.Pipeline.SQL}}
+		return c
 	}
 	for _, written := range file.Chunks.Values {
 		value := ssas.ChunkValue{Type: file.Chunks.Type, Text: written}
@@ -155,11 +170,11 @@ func (s Subject) chunked() *ssas.Chunked {
 // source's time limit, because a wrong database does not fail at login.
 func CheckSource(ctx context.Context, db *duck.DB, name string, src *project.Source, lookup project.Lookup) string {
 	if src.SSAS == nil {
-		conn := ConnectSource(ctx, db, name, src, lookup, nil)
+		conn := ConnectSource(ctx, db, name, src, lookup, nil, nil)
 		defer conn.Close()
 		return cmp.Or(conn.Unreachable, conn.MetadataError)
 	}
-	conn := connectSSAS(ctx, db, src, lookup, nil)
+	conn := connectSSAS(ctx, db, src, lookup, nil, nil)
 	defer conn.Close()
 	if conn.Unreachable != "" {
 		return conn.Unreachable
@@ -213,6 +228,10 @@ type Subject struct {
 	// that finished: its chunk value, its rows and how long its statement
 	// took. It may be called from several goroutines.
 	ChunkFinished func(value string, rows int64, took time.Duration)
+	// Retried, when set, is told of each failed attempt at a chunk of an
+	// SSAS extract that is tried again, when it fails. It may be called
+	// from several goroutines.
+	Retried func(ssas.Retry)
 	// Succeeded is the pipeline's earlier success under the run's run key,
 	// or nil. When it is set nothing of the source or the target is read:
 	// the pipeline is skipped whatever they hold.
@@ -433,17 +452,10 @@ func (f *Facts) readSource(ctx context.Context, s Subject) {
 		// A chunked pipeline sends its statement with the first chunk
 		// value, in plan and in run alike: that chunk's schema block fixes
 		// the extract table's columns. Chunked or not, the statement is
-		// under the same time limit.
-		chunked := s.chunked()
-		var (
-			statement *ssas.Statement
-			err       error
-		)
-		if chunked != nil {
-			statement, err = chunked.Begin(ctx, conn)
-		} else {
-			statement, err = conn.Query(ctx, s.Pipeline.SQL, s.Pipeline.TimeLimit(s.Connection.ssas))
-		}
+		// under the same time limit, and in a run an attempt that fails is
+		// tried again as any attempt at a chunk is.
+		extract := s.extract()
+		statement, err := extract.Begin(ctx, conn)
 		if err != nil {
 			f.Input.Source.MetadataError = err.Error()
 			return
@@ -463,12 +475,13 @@ func (f *Facts) readSource(ctx context.Context, s Subject) {
 				return 0, err
 			}
 			read := readings(columns, names, overrides(file))
-			if chunked != nil {
-				return chunked.Stage(ctx, statement, db, duckTable, ssas.Staging{
-					Names: names, Readings: read, Conversions: conversions(names, overrides(file)),
-				})
+			// Only a chunked extract converts an overridden column in
+			// its statements: read whole, the check stage converts it.
+			how := ssas.Staging{Names: names, Readings: read}
+			if !extract.Whole {
+				how.Conversions = conversions(names, overrides(file))
 			}
-			return statement.Stage(ctx, db, duckTable, names, read)
+			return extract.Stage(ctx, statement, db, duckTable, how)
 		}
 		return
 	}

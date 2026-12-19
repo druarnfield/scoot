@@ -66,12 +66,16 @@ type Connection struct {
 	addr, user, database string
 	// statement is the statement whose rows are open, if any.
 	statement *Statement
+	// cfg is how the connection was opened, and is opened again.
+	cfg Config
+	// failed is how many attempts to open it failed before it opened.
+	failed int
 }
 
 // Open connects and logs in, once. The error of a failed attempt says in
 // scoot's words which step failed, and holds the XMLA client's.
 func Open(ctx context.Context, cfg Config) (*Connection, error) {
-	c := &Connection{user: cfg.User, database: cfg.Database}
+	c := &Connection{user: cfg.User, database: cfg.Database, cfg: cfg}
 	connected := false
 	user, domain := splitUser(cfg.User)
 	conn, err := xmla.Open(ctx, xmla.Config{
@@ -98,7 +102,9 @@ func (c *Connection) Close() {
 	if c.statement != nil {
 		c.statement.Close()
 	}
-	_ = c.conn.Close()
+	if c.conn != nil {
+		_ = c.conn.Close()
+	}
 }
 
 // TimeLimitError is the error of a statement stopped because it reached

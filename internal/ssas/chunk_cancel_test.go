@@ -64,7 +64,7 @@ func TestCancellingOneChunksContextLeavesTheOtherConnectionsAlone(t *testing.T) 
 	}
 	how := Staging{Names: []string{"id"}}
 	table := &extractTable{columns: first.rows.Columns(), how: how}
-	if _, err := first.stage(ctx, db, "extract", how, nil); err != nil {
+	if _, err := first.stage(ctx, db, "extract", how, nil, true); err != nil {
 		t.Fatal(err)
 	}
 
@@ -80,12 +80,12 @@ func TestCancellingOneChunksContextLeavesTheOtherConnectionsAlone(t *testing.T) 
 	}
 	failed := make(chan error, 1)
 	go func() {
-		_, err := stalls.stage(stalled, db, "extract", how, table)
+		_, err := stalls.stage(stalled, db, "extract", how, table, false)
 		failed <- err
 	}()
 	// The other chunk is read to its end while the stalled one is open,
 	// and the stalled one is then cancelled.
-	n, err := other.stage(ctx, db, "extract", how, table)
+	n, err := other.stage(ctx, db, "extract", how, table, false)
 	if err != nil || n != each {
 		t.Fatalf("the other chunk: %d rows, %v; want %d", n, err, each)
 	}
@@ -110,7 +110,7 @@ func TestCancellingOneChunksContextLeavesTheOtherConnectionsAlone(t *testing.T) 
 		if err != nil {
 			t.Fatalf("%s connection: %v", name, err)
 		}
-		if _, err := again.stage(ctx, db, "extract", how, table); err != nil {
+		if _, err := again.stage(ctx, db, "extract", how, table, false); err != nil {
 			t.Fatalf("%s connection: %v", name, err)
 		}
 	}

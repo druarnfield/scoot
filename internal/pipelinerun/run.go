@@ -17,6 +17,7 @@ import (
 	"github.com/druarnfield/scoot/internal/plan"
 	"github.com/druarnfield/scoot/internal/project"
 	"github.com/druarnfield/scoot/internal/sqltext"
+	"github.com/druarnfield/scoot/internal/ssas"
 	"github.com/druarnfield/scoot/internal/state"
 )
 
@@ -228,7 +229,7 @@ func (r *run) stages(ctx context.Context) *failure {
 	// succeeded under the run key reads nothing of it.
 	var conn SourceConnection
 	if succeeded == nil {
-		conn = ConnectSource(ctx, r.DB, "src_"+r.Name, r.Source, r.LookupEnv, r.warn)
+		conn = ConnectSource(ctx, r.DB, "src_"+r.Name, r.Source, r.LookupEnv, r.warn, r.retried)
 	}
 	defer func() {
 		// A cancelled pipeline run does not wait for its source to detach.
@@ -249,7 +250,7 @@ func (r *run) stages(ctx context.Context) *failure {
 		Environment: r.Environment, Project: r.Project, StateSchemaExists: true,
 		Pipeline: r.Pipeline, Source: r.Source, Connection: conn,
 		Target: target, CreateSchemas: r.CreateSchemas, FullRefresh: r.FullRefresh,
-		Succeeded: succeeded, ChunkFinished: r.chunkFinished,
+		Succeeded: succeeded, ChunkFinished: r.chunkFinished, Retried: r.retried,
 	})
 	if err != nil {
 		return failWith(engine.FailApplyFailed, err, "could not read what is at %s", target)
@@ -840,6 +841,23 @@ func (r *run) chunkFinished(value string, rows int64, took time.Duration) {
 		Event: engine.EventChunkFinished, Level: engine.LevelInfo,
 		RunID: &r.RunID, Pipeline: &r.Pipeline.Name, Rows: &rows, DurationMS: &ms,
 		Message: fmt.Sprintf("chunk %s finished: %s in %.1f s", value, numtext.Count(rows, "row"), took.Seconds()),
+	})
+}
+
+// retried reports a failed attempt at a chunk of an SSAS extract that is
+// tried again: a warning, when it fails, with its own cause.
+func (r *run) retried(retry ssas.Retry) {
+	if r.Emit == nil {
+		return
+	}
+	of := "the extract"
+	if retry.Value != nil {
+		of = "chunk " + retry.Value.String()
+	}
+	r.Emit(engine.Event{
+		Event: engine.EventAttemptRetried, Level: engine.LevelWarn,
+		RunID: &r.RunID, Pipeline: &r.Pipeline.Name,
+		Message: fmt.Sprintf("attempt %d of %d at %s failed and is tried again on a new connection: %v", retry.Attempt, retry.Of, of, retry.Err),
 	})
 }
 

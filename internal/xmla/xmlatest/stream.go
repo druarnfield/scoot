@@ -2,7 +2,9 @@ package xmlatest
 
 import (
 	"encoding/binary"
+	"errors"
 	"io"
+	"sync"
 )
 
 // SSASFrameBytes is the plaintext of each sealed frame SSAS 2022 sends but a
@@ -136,4 +138,46 @@ func (w *replyWriter) record(data []byte, end bool) error {
 		rest = rest[n:]
 	}
 	return nil
+}
+
+// Turn is what the fake does with a statement one of the times it is sent.
+type Turn struct {
+	// Document is the response as plaintext XML, or the start of one when
+	// the turn is cut.
+	Document string
+	// Cut closes the socket in place of ending the response, as a
+	// connection lost mid-reply would. The client is sent the document
+	// but for its last frames, each of SSASFrameBytes: a short document
+	// is not seen at all.
+	Cut bool
+	// Before, when set, is called as the statement arrives.
+	Before func()
+}
+
+// errCut ends a turn that is cut.
+var errCut = errors.New("xmlatest: the turn is cut")
+
+// InTurn makes the fake answer the statement with the next of the turns each
+// time it is sent, and with the last of them from then on.
+func (s *Server) InTurn(statement string, turns ...Turn) {
+	var (
+		mu   sync.Mutex
+		sent int
+	)
+	s.Stream(statement, func(w io.Writer) error {
+		mu.Lock()
+		turn := turns[min(sent, len(turns)-1)]
+		sent++
+		mu.Unlock()
+		if turn.Before != nil {
+			turn.Before()
+		}
+		if _, err := io.WriteString(w, turn.Document); err != nil {
+			return err
+		}
+		if turn.Cut {
+			return errCut
+		}
+		return nil
+	})
 }
