@@ -57,7 +57,7 @@ func (c *Conn) Query(ctx context.Context, statement string) (*Rows, error) {
 	case c.rows != nil:
 		return nil, errors.New("xmla: query while the rows of the statement before it are still open")
 	}
-	c.phase = PhaseStatement
+	c.activity = ActivityStatement
 	rows, err := c.query(statement)
 	if err != nil {
 		return nil, c.fail(err)

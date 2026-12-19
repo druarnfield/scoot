@@ -75,8 +75,8 @@ type Conn struct {
 	seal   sealer
 	frames frameReader
 
-	trace func(TraceEvent) // nil when nothing is traced
-	phase Phase
+	trace    func(TraceEvent) // nil when nothing is traced
+	activity Activity
 
 	sessionID string
 	database  string
@@ -147,7 +147,7 @@ func open(ctx context.Context, cfg Config, at *progress) (*Conn, error) {
 	}
 	addr := address(cfg.Host, port)
 	at.step = "open " + addr + suffix
-	return connect(ctx, cfg, addr, PhaseLogin, func(c *Conn) error { return c.handshake(cfg) })
+	return connect(ctx, cfg, addr, ActivityLogin, func(c *Conn) error { return c.handshake(cfg) })
 }
 
 func isPort(n int) bool { return n > 0 && n <= 65535 }
@@ -155,8 +155,8 @@ func isPort(n int) bool { return n > 0 && n <= 65535 }
 func address(host string, port int) string { return net.JoinHostPort(host, strconv.Itoa(port)) }
 
 // connect opens a socket to addr and runs do on it, both under ctx, as the
-// phase of the trace. The socket is closed when either fails.
-func connect(ctx context.Context, cfg Config, addr string, phase Phase, do func(*Conn) error) (*Conn, error) {
+// activity of the trace. The socket is closed when either fails.
+func connect(ctx context.Context, cfg Config, addr string, activity Activity, do func(*Conn) error) (*Conn, error) {
 	dial := cfg.Dial
 	if dial == nil {
 		dial = (&net.Dialer{}).DialContext
@@ -174,7 +174,7 @@ func connect(ctx context.Context, cfg Config, addr string, phase Phase, do func(
 	// into the past.
 	stop := context.AfterFunc(ctx, func() { _ = nc.SetDeadline(time.Unix(1, 0)) })
 
-	c := &Conn{nc: nc, br: bufio.NewReaderSize(nc, 64<<10), database: cfg.Database, trace: cfg.Trace, phase: phase}
+	c := &Conn{nc: nc, br: bufio.NewReaderSize(nc, 64<<10), database: cfg.Database, trace: cfg.Trace, activity: activity}
 	c.frames.traced = c.traced
 	err = do(c)
 	if !stop() && err == nil {
@@ -217,7 +217,7 @@ func (c *Conn) Close() error {
 	}
 	c.closed = true
 	if c.sessionID != "" && !c.broken && c.rows == nil {
-		c.phase = PhaseClose
+		c.activity = ActivityClose
 		_ = c.nc.SetDeadline(time.Now().Add(endSessionWait))
 		c.endSession()
 	}

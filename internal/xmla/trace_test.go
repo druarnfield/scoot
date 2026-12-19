@@ -25,18 +25,18 @@ func (tr *tracer) hook(ev xmla.TraceEvent) {
 	tr.events = append(tr.events, ev)
 }
 
-// text joins the bytes of every event of one phase and direction.
-func (tr *tracer) text(phase xmla.Phase, sent bool) string {
+// text joins the bytes of every event of one activity and direction.
+func (tr *tracer) text(activity xmla.Activity, sent bool) string {
 	var b strings.Builder
 	for _, ev := range tr.events {
-		if ev.Phase == phase && ev.Sent == sent {
+		if ev.Activity == activity && ev.Sent == sent {
 			b.Write(ev.Bytes)
 		}
 	}
 	return b.String()
 }
 
-func TestTheTraceHoldsEveryPhaseInBothDirections(t *testing.T) {
+func TestTheTraceHoldsEveryActivityInBothDirections(t *testing.T) {
 	srv := xmlatest.Start(t, xmlatest.Options{Browser: &xmlatest.Browser{Instance: "FINANCE"}})
 	document := fixture(t, "dax-typed-row.xml")
 	srv.Reply("EVALUATE t", document)
@@ -57,49 +57,49 @@ func TestTheTraceHoldsEveryPhaseInBothDirections(t *testing.T) {
 	_ = conn.Close()
 
 	type step struct {
-		phase xmla.Phase
-		sent  bool
+		activity xmla.Activity
+		sent     bool
 	}
 	var got []step
 	for _, ev := range tr.events {
-		got = append(got, step{ev.Phase, ev.Sent})
+		got = append(got, step{ev.Activity, ev.Sent})
 		if ev.Time.Before(before) || ev.Time.After(time.Now()) {
 			t.Errorf("an event is timed %v, outside the test", ev.Time)
 		}
 		before = ev.Time
 	}
 	want := []step{
-		{xmla.PhaseLookup, true}, {xmla.PhaseLookup, false},
+		{xmla.ActivityLookup, true}, {xmla.ActivityLookup, false},
 		// Two rounds of the handshake, and the session begun.
-		{xmla.PhaseLogin, true}, {xmla.PhaseLogin, false},
-		{xmla.PhaseLogin, true}, {xmla.PhaseLogin, false},
-		{xmla.PhaseLogin, true}, {xmla.PhaseLogin, false},
-		{xmla.PhaseStatement, true}, {xmla.PhaseStatement, false},
-		{xmla.PhaseClose, true}, {xmla.PhaseClose, false},
+		{xmla.ActivityLogin, true}, {xmla.ActivityLogin, false},
+		{xmla.ActivityLogin, true}, {xmla.ActivityLogin, false},
+		{xmla.ActivityLogin, true}, {xmla.ActivityLogin, false},
+		{xmla.ActivityStatement, true}, {xmla.ActivityStatement, false},
+		{xmla.ActivityClose, true}, {xmla.ActivityClose, false},
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("events:\n got %v\nwant %v", got, want)
 	}
 
 	// Nothing is redacted.
-	if got := tr.text(xmla.PhaseStatement, false); got != document {
+	if got := tr.text(xmla.ActivityStatement, false); got != document {
 		t.Errorf("the statement's reply is traced as\n%s\nwant it as the server wrote it", got)
 	}
 	for _, tc := range []struct {
-		phase xmla.Phase
-		sent  bool
-		holds string
+		activity xmla.Activity
+		sent     bool
+		holds    string
 	}{
-		{xmla.PhaseLookup, true, "FINANCE"},
-		{xmla.PhaseLookup, false, "INSTANCE_PORT_NUMBER"},
-		{xmla.PhaseLogin, true, "<SspiHandshake>TlRMTVNTUA"}, // "NTLMSSP" in base64
-		{xmla.PhaseLogin, false, "<SspiHandshake>TlRMTVNTUA"},
-		{xmla.PhaseLogin, true, "<BeginSession "},
-		{xmla.PhaseStatement, true, "<Statement>EVALUATE t</Statement>"},
-		{xmla.PhaseClose, true, "<EndSession "},
+		{xmla.ActivityLookup, true, "FINANCE"},
+		{xmla.ActivityLookup, false, "INSTANCE_PORT_NUMBER"},
+		{xmla.ActivityLogin, true, "<SspiHandshake>TlRMTVNTUA"}, // "NTLMSSP" in base64
+		{xmla.ActivityLogin, false, "<SspiHandshake>TlRMTVNTUA"},
+		{xmla.ActivityLogin, true, "<BeginSession "},
+		{xmla.ActivityStatement, true, "<Statement>EVALUATE t</Statement>"},
+		{xmla.ActivityClose, true, "<EndSession "},
 	} {
-		if got := tr.text(tc.phase, tc.sent); !strings.Contains(got, tc.holds) {
-			t.Errorf("phase %v, sent %v, lacks %q:\n%s", tc.phase, tc.sent, tc.holds, got)
+		if got := tr.text(tc.activity, tc.sent); !strings.Contains(got, tc.holds) {
+			t.Errorf("activity %v, sent %v, lacks %q:\n%s", tc.activity, tc.sent, tc.holds, got)
 		}
 	}
 	for _, ev := range tr.events {
@@ -149,7 +149,7 @@ func TestEachSealedFrameIsOneTraceEvent(t *testing.T) {
 	if !reflect.DeepEqual(received, want) {
 		t.Errorf("the reply is traced in pieces of %v bytes, want %v", received, want)
 	}
-	if got := tr.text(xmla.PhaseStatement, true); !strings.Contains(got, long) {
+	if got := tr.text(xmla.ActivityStatement, true); !strings.Contains(got, long) {
 		t.Error("the pieces of the request do not join up to the statement")
 	}
 }
@@ -169,7 +169,7 @@ func TestEachRecordOfAnUnsealedMessageIsOneTraceEvent(t *testing.T) {
 
 	var sizes []int
 	for _, ev := range tr.events {
-		if ev.Phase == xmla.PhaseLookup && !ev.Sent {
+		if ev.Activity == xmla.ActivityLookup && !ev.Sent {
 			sizes = append(sizes, len(ev.Bytes))
 		}
 	}
@@ -195,7 +195,7 @@ func TestTracingALargeResultBuffersNothing(t *testing.T) {
 		if len(ev.Bytes) > 7268 {
 			t.Errorf("an event holds %d bytes, more than one frame", len(ev.Bytes))
 		}
-		if ev.Phase == xmla.PhaseStatement && !ev.Sent {
+		if ev.Activity == xmla.ActivityStatement && !ev.Sent {
 			traced += len(ev.Bytes)
 		}
 	}
@@ -246,7 +246,7 @@ func TestTheTraceHookRunsOnTheReadingAndWritingGoroutine(t *testing.T) {
 		return c
 	}
 	c := conn()
-	armed = func(ev xmla.TraceEvent) bool { return ev.Phase == xmla.PhaseStatement && ev.Sent }
+	armed = func(ev xmla.TraceEvent) bool { return ev.Activity == xmla.ActivityStatement && ev.Sent }
 	if recovered(func() { _, _ = c.Query(context.Background(), "EVALUATE t") }) == nil {
 		t.Error("a panic in the hook for a sent frame did not reach the caller of Query")
 	}
@@ -257,7 +257,7 @@ func TestTheTraceHookRunsOnTheReadingAndWritingGoroutine(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Query: %v", err)
 	}
-	armed = func(ev xmla.TraceEvent) bool { return ev.Phase == xmla.PhaseStatement && !ev.Sent }
+	armed = func(ev xmla.TraceEvent) bool { return ev.Activity == xmla.ActivityStatement && !ev.Sent }
 	if recovered(func() {
 		for rows.Next() {
 		}

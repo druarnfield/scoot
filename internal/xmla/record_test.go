@@ -15,7 +15,7 @@ import (
 // record makes cfg's trace keep the replies to statements in the recorder.
 func record(cfg *xmla.Config, rec *xmlatest.Recorder) {
 	cfg.Trace = func(ev xmla.TraceEvent) {
-		if ev.Phase == xmla.PhaseStatement {
+		if ev.Activity == xmla.ActivityStatement {
 			rec.Frame(ev.Sent, ev.Bytes)
 		}
 	}

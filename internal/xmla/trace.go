@@ -9,33 +9,33 @@ import (
 	"time"
 )
 
-// Phase says what the connection was doing when a frame was sent or received.
-type Phase int
+// Activity says what the connection was doing when a frame was sent or received.
+type Activity int
 
 const (
-	// PhaseLookup: the instance lookup, on its own socket.
-	PhaseLookup Phase = iota + 1
-	// PhaseLogin: the rest of Open, from the first Authenticate to the reply
+	// ActivityLookup: the instance lookup, on its own socket.
+	ActivityLookup Activity = iota + 1
+	// ActivityLogin: the rest of Open, from the first Authenticate to the reply
 	// that begins the session. It holds the handshake tokens.
-	PhaseLogin
-	// PhaseStatement: one statement and its response.
-	PhaseStatement
-	// PhaseClose: the end of the session.
-	PhaseClose
+	ActivityLogin
+	// ActivityStatement: one statement and its response.
+	ActivityStatement
+	// ActivityClose: the end of the session.
+	ActivityClose
 )
 
-func (p Phase) String() string {
-	switch p {
-	case PhaseLookup:
+func (a Activity) String() string {
+	switch a {
+	case ActivityLookup:
 		return "lookup"
-	case PhaseLogin:
+	case ActivityLogin:
 		return "login"
-	case PhaseStatement:
+	case ActivityStatement:
 		return "statement"
-	case PhaseClose:
+	case ActivityClose:
 		return "close"
 	}
-	return fmt.Sprintf("Phase(%d)", int(p))
+	return fmt.Sprintf("Activity(%d)", int(a))
 }
 
 // TraceEvent is one frame the client sent or received, above the seal. A
@@ -47,9 +47,9 @@ func (p Phase) String() string {
 // every cell, and during the login the handshake tokens. The password is
 // never on the wire.
 type TraceEvent struct {
-	Time  time.Time
-	Sent  bool // false: received
-	Phase Phase
+	Time     time.Time
+	Sent     bool // false: received
+	Activity Activity
 	// Bytes is the plaintext. It is valid only during the call, and must not
 	// be changed.
 	Bytes []byte
@@ -58,7 +58,7 @@ type TraceEvent struct {
 // traced calls the hook, if there is one, with one frame.
 func (c *Conn) traced(sent bool, plain []byte) {
 	if c.trace != nil {
-		c.trace(TraceEvent{Time: time.Now(), Sent: sent, Phase: c.phase, Bytes: plain})
+		c.trace(TraceEvent{Time: time.Now(), Sent: sent, Activity: c.activity, Bytes: plain})
 	}
 }
 

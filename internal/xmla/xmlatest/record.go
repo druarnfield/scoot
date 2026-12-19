@@ -4,7 +4,7 @@ import "strings"
 
 // Recorder builds fixtures out of a client's trace: the plaintext of each
 // statement's reply, which Server.Reply serves back as it is. It is given the
-// frames of the statement phase only, so a fixture holds no handshake token.
+// frames of the statement activity only, so a fixture holds no handshake token.
 //
 // A fixture that is committed is recorded from Adventure Works and from
 // nothing else (spec #123, "Fixtures").
@@ -13,7 +13,7 @@ type Recorder struct {
 	sending bool
 }
 
-// Frame takes one frame of the statement phase, as a trace event gives it. A
+// Frame takes one frame of the statement activity, as a trace event gives it. A
 // frame sent after one received starts the next statement.
 func (r *Recorder) Frame(sent bool, plain []byte) {
 	if sent {
