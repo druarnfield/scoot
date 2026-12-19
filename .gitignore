@@ -6,3 +6,7 @@
 *.tfstate
 *.tfstate.*
 .terraform/
+
+# Agent tooling: skills and shared settings are tracked, these are per machine
+/.claude/settings.local.json
+/.claude/worktrees/
