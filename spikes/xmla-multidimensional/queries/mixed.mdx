@@ -1,0 +1,7 @@
+WITH MEMBER [Measures].[mixed] AS
+  IIF([Product].[Category].CURRENTMEMBER IS [Product].[Category].[Category].MEMBERS.ITEM(0), "text",
+  IIF([Product].[Category].CURRENTMEMBER IS [Product].[Category].[Category].MEMBERS.ITEM(1), 1.5,
+  IIF([Product].[Category].CURRENTMEMBER IS [Product].[Category].[Category].MEMBERS.ITEM(2), 7, CDate("2024-01-02"))))
+SELECT {[Measures].[mixed]} ON COLUMNS,
+  [Product].[Category].[Category].MEMBERS ON ROWS
+FROM [Adventure Works]

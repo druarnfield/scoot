@@ -27,6 +27,9 @@ Probe 'mdx-cellerror'        @('-queryfile', 'queries/cellerror.mdx', '-show', '
 Probe 'mdx-bad-then-reuse'   @('-queryfile', 'queries/bad.mdx', '-queryfile2', 'queries/basic.mdx', '-continue')
 # The same query as a cellset, to see what the client would be refusing to parse.
 Probe 'mdx-as-cellset'       @('-format', 'Multidimensional', '-queryfile', 'queries/basic.mdx', '-show', '9000', '-tail', '3000')
+Probe 'cellerror-as-cellset'  @('-format', 'Multidimensional', '-queryfile', 'queries/cellerror.mdx', '-show', '200', '-tail', '3500')
+# One column whose cells are a string, a double, an integer and a date.
+Probe 'mdx-mixed'            @('-queryfile', 'queries/mixed.mdx', '-show', '9000')
 # A schema rowset query, and DAX against a Multidimensional database.
 Probe 'dmv'                  @('-queryfile', 'queries/dmv.mdx')
 Probe 'dax-row'              @('-queryfile', 'queries/daxrow.dax')
