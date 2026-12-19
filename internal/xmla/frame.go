@@ -79,6 +79,8 @@ type frameReader struct {
 	s     sealer
 	buf   []byte // the frame being read: data, then token
 	plain []byte // unsealed bytes not yet handed out
+
+	traced func(sent bool, plain []byte) // given each frame, or nil
 }
 
 func (f *frameReader) Read(p []byte) (int, error) {
@@ -95,8 +97,8 @@ func (f *frameReader) Read(p []byte) (int, error) {
 // next reads and unseals one frame.
 func (f *frameReader) next() error {
 	var h [frameHeaderLen]byte
-	if _, err := io.ReadFull(f.r, h[:]); err != nil {
-		if err == io.ErrUnexpectedEOF {
+	if n, err := readWhole(f.r, h[:]); err != nil {
+		if err == io.EOF && n > 0 {
 			return responseError("the message ends inside a sealed frame's header")
 		}
 		return err // io.EOF between frames is the end of the message
@@ -107,8 +109,8 @@ func (f *frameReader) next() error {
 		f.buf = make([]byte, dataSize+tokenSize)
 	}
 	f.buf = f.buf[:dataSize+tokenSize]
-	if _, err := io.ReadFull(f.r, f.buf); err != nil {
-		if err == io.EOF || err == io.ErrUnexpectedEOF {
+	if _, err := readWhole(f.r, f.buf); err != nil {
+		if err == io.EOF {
 			return responseError("a sealed frame of %d bytes runs past the end of its message", dataSize+tokenSize)
 		}
 		return err
@@ -117,6 +119,23 @@ func (f *frameReader) next() error {
 	if err != nil {
 		return &Error{Kind: Response, text: "a frame failed to unseal", err: err}
 	}
+	if f.traced != nil {
+		f.traced(false, plain)
+	}
 	f.plain = plain
 	return nil
+}
+
+// readWhole fills b from r. Where io.ReadFull turns an io.EOF part way into
+// io.ErrUnexpectedEOF, this passes r's error on as it came: io.EOF is the end
+// of the message, and errCut (dime.go) a socket that closed inside it.
+func readWhole(r io.Reader, b []byte) (n int, err error) {
+	for n < len(b) {
+		got, err := r.Read(b[n:])
+		n += got
+		if err != nil && n < len(b) {
+			return n, err
+		}
+	}
+	return n, nil
 }

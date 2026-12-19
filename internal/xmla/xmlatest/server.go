@@ -50,9 +50,9 @@ const (
 	EndSessionGarbage
 )
 
-// Options shape one fake server. The zero value behaves as SSAS 2022 was seen
-// to: whole replies in one sealed frame, one DIME record and one write.
-type Options struct {
+// Split sizes one reply's pieces at each layer, independently of the others.
+// Zero is no split.
+type Split struct {
 	// FrameBytes is the most plaintext put in one sealed frame of a reply.
 	FrameBytes int
 	// RecordBytes is the most data put in one DIME record of a reply. It is
@@ -60,6 +60,31 @@ type Options struct {
 	RecordBytes int
 	// WriteBytes is the most bytes handed to the socket in one write.
 	WriteBytes int
+}
+
+// Damage is what the fake does to one sealed frame of a statement's reply.
+type Damage int
+
+const (
+	// Undamaged sends every frame as it was sealed.
+	Undamaged Damage = iota
+	// DamageToken flips a bit of the frame's token.
+	DamageToken
+	// DamageData flips a bit of the frame's ciphertext.
+	DamageData
+	// CutHeader, CutData and CutToken end the message inside that part of the
+	// frame. The DIME records are whole, and the socket stays open.
+	CutHeader
+	CutData
+	CutToken
+)
+
+// Options shape one fake server. The zero value behaves as SSAS 2022 was seen
+// to: whole replies in one sealed frame, one DIME record and one write.
+type Options struct {
+	// The three split sizes, as in Split. Server.SetSplit changes them on a
+	// running server.
+	FrameBytes, RecordBytes, WriteBytes int
 
 	// LoginContentType and ContentType replace text/xml as the DIME type of
 	// the replies during the login and after it.
@@ -88,6 +113,10 @@ type Options struct {
 	BeginSessionReply string
 	// CorruptSeal damages the token of the first sealed frame sent.
 	CorruptSeal bool
+	// ReplyDamage is done to one frame of every statement's reply: the one
+	// DamagedFrame counts to, from 1.
+	ReplyDamage  Damage
+	DamagedFrame int
 
 	EndSession EndSessionReply
 
@@ -122,6 +151,7 @@ type Server struct {
 	ln   net.Listener
 
 	mu       sync.Mutex
+	split    Split
 	stats    Stats
 	conns    map[net.Conn]struct{}
 	sessions map[string]bool
@@ -142,7 +172,7 @@ func Start(tb testing.TB, opts Options) *Server {
 			tb.Fatalf("xmlatest: %v", err)
 		}
 	}
-	s := &Server{opts: opts, ln: ln, conns: map[net.Conn]struct{}{}, sessions: map[string]bool{}, replies: map[string]reply{}, raw: map[string][]byte{}}
+	s := &Server{opts: opts, ln: ln, split: Split{opts.FrameBytes, opts.RecordBytes, opts.WriteBytes}, conns: map[net.Conn]struct{}{}, sessions: map[string]bool{}, replies: map[string]reply{}, raw: map[string][]byte{}}
 	s.handlers.Add(1)
 	go s.accept(ln, func(conn net.Conn) {
 		s.count(func(st *Stats) { st.Connections++ })
@@ -229,6 +259,13 @@ func (s *Server) ForgetSessions() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	clear(s.sessions)
+}
+
+// SetSplit changes how the replies from now on are split.
+func (s *Server) SetSplit(split Split) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.split = split
 }
 
 // DropConnections closes every connection the fake holds, as a server that
@@ -462,9 +499,9 @@ func (p *peer) answer(body []byte) bool {
 		if r.stall {
 			// The client is waited for: the next read ends when it closes
 			// the socket.
-			return p.send(r.document, o.ContentType, false) == nil
+			return p.send(r.document, o.ContentType, false, o.ReplyDamage, o.DamagedFrame) == nil
 		}
-		return p.write(r.document, o.ContentType) == nil
+		return p.send(r.document, o.ContentType, true, o.ReplyDamage, o.DamagedFrame) == nil
 	}
 	return p.write(envelope("", empty), o.ContentType) == nil
 }
@@ -527,24 +564,27 @@ func (p *peer) read() ([]byte, error) {
 // write sends one reply: sealed once logged in, then cut into DIME records,
 // then into socket writes, each at its own size.
 func (p *peer) write(document, contentType string) error {
-	return p.send(document, contentType, true)
+	return p.send(document, contentType, true, Undamaged, 0)
 }
 
-// send is write for a message that may be left open: without end, the last
-// DIME record sent does not end the message, and an empty document sends
-// nothing.
-func (p *peer) send(document, contentType string, end bool) error {
+// send is write for a message that may be left open, with the damage done
+// to one sealed frame, counted from 1. Without end, the last DIME record
+// sent does not end the message, and an empty document sends nothing.
+func (p *peer) send(document, contentType string, end bool, damage Damage, frame int) error {
 	if document == "" && !end {
 		return nil
 	}
 	o := p.s.opts
+	p.s.mu.Lock()
+	split := p.s.split
+	p.s.mu.Unlock()
 	if contentType == "" {
 		contentType = "text/xml"
 	}
 	payload := []byte(document)
 	if p.sec != nil {
 		payload = nil
-		for _, part := range chunks([]byte(document), o.FrameBytes, 0xFFFF) {
+		for i, part := range chunks([]byte(document), split.FrameBytes, 0xFFFF) {
 			data, token := p.sec.seal(part)
 			if o.CorruptSeal && p.sent == 0 {
 				token[5] ^= 0x40
@@ -552,12 +592,19 @@ func (p *peer) send(document, contentType string, end bool) error {
 			p.sent++
 			payload = binary.LittleEndian.AppendUint16(payload, uint16(len(data)))
 			payload = binary.LittleEndian.AppendUint16(payload, uint16(len(token)))
+			at := len(payload) // where the data starts
 			payload = append(append(payload, data...), token...)
+			if i+1 == frame && damage != Undamaged {
+				var ends bool
+				if payload, ends = damageFrame(payload, at, len(data), damage); ends {
+					break
+				}
+			}
 		}
 	}
 
 	var wire []byte
-	parts := chunks(payload, o.RecordBytes, len(payload))
+	parts := chunks(payload, split.RecordBytes, len(payload))
 	for i, part := range parts {
 		rec := record{begin: i == 0, end: end && i == len(parts)-1, data: part}
 		if i == 0 {
@@ -567,12 +614,30 @@ func (p *peer) send(document, contentType string, end bool) error {
 		}
 		wire = rec.append(wire)
 	}
-	for _, part := range chunks(wire, o.WriteBytes, len(wire)) {
+	for _, part := range chunks(wire, split.WriteBytes, len(wire)) {
 		if _, err := p.conn.Write(part); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// damageFrame damages the last frame of payload, whose data starts at at and
+// is n bytes long, and reports whether the message ends with it.
+func damageFrame(payload []byte, at, n int, damage Damage) (damaged []byte, ends bool) {
+	switch damage {
+	case DamageToken:
+		payload[at+n+5] ^= 0x40
+	case DamageData:
+		payload[at+n/2] ^= 0x40
+	case CutHeader:
+		return payload[:at-2], true
+	case CutData:
+		return payload[:at+n/2], true
+	case CutToken:
+		return payload[:at+n+8], true
+	}
+	return payload, false
 }
 
 // chunks cuts b into pieces of at most size bytes, or of most when size is 0.

@@ -135,6 +135,7 @@ func (c *Conn) Query(ctx context.Context, statement string) (*Rows, error) {
 		_ = c.nc.Close()
 		return nil, stopError(ctx)
 	}
+	c.activity = ActivityStatement
 	st := c.begin(ctx)
 	rows, err := c.query(statement)
 	if err != nil {
@@ -168,6 +169,12 @@ func (c *Conn) query(statement string) (*Rows, error) {
 	if err != nil {
 		return nil, err
 	}
+	return c.readRowset(message)
+}
+
+// readRowset reads the head of a response, through the schema block. The
+// rows it returns read the rest.
+func (c *Conn) readRowset(message io.Reader) (*Rows, error) {
 	// One buffer serves the XML decoder and then the row reader. The decoder
 	// takes a reader that gives single bytes as it is, and reads no further
 	// than the token it returns, so the row reader carries on from the byte

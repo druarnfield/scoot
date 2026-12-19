@@ -30,7 +30,7 @@ type Instance struct {
 // closes it.
 func lookupInstance(ctx context.Context, cfg Config, addr string) (*Instance, error) {
 	var found *Instance
-	c, err := connect(ctx, cfg, addr, func(c *Conn) (err error) {
+	c, err := connect(ctx, cfg, addr, ActivityLookup, func(c *Conn) (err error) {
 		found, err = c.discoverInstance(cfg.Instance)
 		return err
 	})
