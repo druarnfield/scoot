@@ -223,6 +223,10 @@ func FuzzRows(f *testing.F) {
 	} {
 		f.Add(uint8(0), []byte(rows+end))
 	}
+	// Attribute names XML allows and the tokenizer refuses.
+	for _, name := range []string{"é", "a\u65e5", "xé:b", ":a", "a:", "a:1"} {
+		f.Add(uint8(0), []byte("<row><"+id+" b='1' "+name+" = \"1\">1</"+id+"></row>"+end))
+	}
 	// Found by fuzzing: a closing tag whose prefix is not a name.
 	f.Add(uint8(0), []byte(strings.Replace(end, "</soap:Body>", "</:Body>", 1)))
 	f.Fuzz(func(t *testing.T, fixture uint8, rest []byte) {
@@ -435,7 +439,17 @@ func oracleReport(dec *xml.Decoder, start xml.StartElement) (failed bool, err er
 // What XML allows and the tokenizer refuses: comments, CDATA sections,
 // processing instructions and directives; an attribute whose value holds a
 // reference, or whose name is not plain ASCII with at most one colon inside
-// it.
-var notReadForms = regexp.MustCompile(`<[!?]|<(?:[^<>"'&]|"[^"&]*"|'[^'&]*')*(?:"[^"&]*&|'[^'&]*&)`)
+// it, each side of it a name of its own.
+var (
+	// inTag is the start of a tag, up to a place outside its quoted values.
+	inTag = `<(?:[^<>"'&]|"[^"&]*"|'[^'&]*')*`
+	// inName is a byte or character of an attribute's name.
+	inName = `[^\s<>"'&=]`
+
+	notReadForms = regexp.MustCompile(`<[!?]|` +
+		inTag + `(?:"[^"&]*&|'[^'&]*&)|` +
+		inTag + `[\s"'](?:` +
+		inName + `*[^\x00-\x7F]` + inName + `*|:` + inName + `*|` + inName + `*:(?:[-.0-9]` + inName + `*)?)\s*=`)
+)
 
 func notRead(rest []byte) bool { return notReadForms.Match(rest) }
