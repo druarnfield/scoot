@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/druarnfield/scoot/internal/duck"
 	"github.com/druarnfield/scoot/internal/ssas"
@@ -38,7 +39,7 @@ func BenchmarkExtract(b *testing.B) {
 
 		measured := xmlatest.Measure(b, rows, doc.Len())
 		for b.Loop() {
-			st, err := conn.Query(ctx, w.Statement)
+			st, err := conn.Query(ctx, w.Statement, time.Hour)
 			if err != nil {
 				b.Fatal(err)
 			}

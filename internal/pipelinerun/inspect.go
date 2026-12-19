@@ -28,8 +28,10 @@ type SourceConnection struct {
 	Server *mssql.Server
 	Oracle *oracle.Database
 	SSAS   *ssas.Connection
-	// db is the DuckDB an SSAS statement's rows are staged in.
-	db *duck.DB
+	// db is the DuckDB an SSAS statement's rows are staged in, and ssas
+	// the SSAS source as resolved, which holds its time limit.
+	db   *duck.DB
+	ssas project.ResolvedSSASSource
 	// trace is the open trace file of an SSAS connection, if one was asked for.
 	trace *xmlaTrace
 	// Unreachable is the error of a source that could not be connected to.
@@ -105,7 +107,7 @@ func connectSSAS(ctx context.Context, db *duck.DB, src *project.Source, lookup p
 		trace.close()
 		return SourceConnection{Unreachable: err.Error()}
 	}
-	return SourceConnection{SSAS: conn, db: db, trace: trace}
+	return SourceConnection{SSAS: conn, db: db, ssas: cfg, trace: trace}
 }
 
 // CheckSource tries a source once and returns why it does not answer, or
@@ -123,10 +125,8 @@ func CheckSource(ctx context.Context, db *duck.DB, name string, src *project.Sou
 	if conn.Unreachable != "" {
 		return conn.Unreachable
 	}
-	cfg, _ := src.SSAS.ResolveAt(src.Path, lookup)
-	ctx, cancel := context.WithTimeout(ctx, time.Duration(cfg.TimeLimitMinutes)*time.Minute)
-	defer cancel()
-	if err := conn.SSAS.Check(ctx); err != nil {
+	limit := time.Duration(conn.ssas.TimeLimitMinutes) * time.Minute
+	if err := conn.SSAS.Check(ctx, limit); err != nil {
 		return err.Error()
 	}
 	return ""
@@ -309,11 +309,12 @@ func (f *Facts) readSource(ctx context.Context, s Subject) {
 		// metadata there is. The server is already at work on the rows: an
 		// extract reads them from this same statement, so nothing is run
 		// twice to learn its columns, and where there will be no extract
-		// the connection is closed.
+		// the connection is closed. Its time limit starts here, for plan and
+		// for a run alike, and runs until the extract has read its last row.
 		if s.ColumnsOnly {
 			defer conn.Close()
 		}
-		statement, err := conn.Query(ctx, s.Pipeline.SQL)
+		statement, err := conn.Query(ctx, s.Pipeline.SQL, s.Pipeline.TimeLimit(s.Connection.ssas))
 		if err != nil {
 			f.Input.Source.MetadataError = err.Error()
 			return

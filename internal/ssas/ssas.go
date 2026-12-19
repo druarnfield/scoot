@@ -14,7 +14,6 @@ import (
 	"fmt"
 	"net"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/druarnfield/scoot/internal/duck"
@@ -62,30 +61,11 @@ func splitUser(written string) (user, domain string) {
 // concurrent use.
 type Connection struct {
 	conn *xmla.Conn
-	// socket is the connection's socket, kept so that a read in flight can
-	// be ended from another goroutine.
-	socket socket
 	// addr is the host and port of the socket, and user and database are
 	// the configuration's, for what an error says.
 	addr, user, database string
 	// statement is the statement whose rows are open, if any.
 	statement *Statement
-}
-
-// socket holds the socket the client dialled.
-type socket struct {
-	mu sync.Mutex
-	nc net.Conn
-}
-
-// abort ends any read or write in flight on the socket, now and from now
-// on. It is safe from any goroutine; the connection is of no use afterwards.
-func (s *socket) abort() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.nc != nil {
-		_ = s.nc.SetDeadline(time.Unix(1, 0))
-	}
 }
 
 // Open connects and logs in, once. The error of a failed attempt says in
@@ -98,17 +78,11 @@ func Open(ctx context.Context, cfg Config) (*Connection, error) {
 		Host: cfg.Host, Port: cfg.Port, Instance: cfg.Instance, Database: cfg.Database,
 		User: user, Domain: domain, Password: cfg.Password, Trace: traceHook(cfg.Trace),
 		Dial: func(ctx context.Context, network, addr string) (net.Conn, error) {
-			// The lookup of an instance dials first; the last socket
+			// The lookup of an instance dials first; the last address
 			// dialled is the connection's.
 			nc, err := (&net.Dialer{}).DialContext(ctx, network, addr)
 			c.addr, connected = addr, err == nil
-			if err != nil {
-				return nil, err
-			}
-			c.socket.mu.Lock()
-			c.socket.nc = nc
-			c.socket.mu.Unlock()
-			return nc, nil
+			return nc, err
 		},
 	})
 	if err != nil {
@@ -127,6 +101,28 @@ func (c *Connection) Close() {
 	_ = c.conn.Close()
 }
 
+// TimeLimitError is the error of a statement stopped because it reached
+// its time limit. It is a deadline, never a cancel: errors.Is holds of
+// context.DeadlineExceeded.
+type TimeLimitError struct {
+	// Limit is the time limit the statement was sent under.
+	Limit time.Duration
+}
+
+func (e *TimeLimitError) Error() string {
+	limit := e.Limit.String()
+	switch minutes := e.Limit / time.Minute; {
+	case e.Limit == time.Minute:
+		limit = "1 minute"
+	case e.Limit%time.Minute == 0:
+		limit = fmt.Sprintf("%d minutes", minutes)
+	}
+	return "the statement reached its time limit of " + limit + " and was stopped"
+}
+
+// Is makes the time limit a deadline to errors.Is.
+func (e *TimeLimitError) Is(target error) bool { return target == context.DeadlineExceeded }
+
 // Statement is one statement the server accepted, at the end of its schema
 // block: its columns are known and none of its rows is read.
 type Statement struct {
@@ -134,24 +130,40 @@ type Statement struct {
 	rows    *xmla.Rows
 	columns []source.Column
 	staged  bool
+	// ctx is the statement's own context, from the moment it was sent
+	// until it is closed. It carries the time limit, and the XMLA client
+	// closes the socket when it ends. stop ends it with a cause.
+	ctx  context.Context
+	stop context.CancelCauseFunc
 }
 
 // Query sends one statement, DAX or MDX, as written, and returns once the
 // schema block of its response is read. The statement before it must have
-// been staged or closed. Cancelling the context ends the wait by ending the
-// connection.
-func (c *Connection) Query(ctx context.Context, statement string) (*Statement, error) {
+// been staged or closed.
+//
+// The limit is the statement's time limit: it runs from now until the last
+// row is read, through Stage and whatever happens between, and a statement
+// that reaches it is stopped with a *TimeLimitError. Cancelling the context
+// stops the statement too, here and for as long as its rows are open. Either
+// way the socket is closed and the connection is of no further use.
+func (c *Connection) Query(ctx context.Context, statement string, limit time.Duration) (*Statement, error) {
 	if c.statement != nil {
 		return nil, errors.New("ssas: query while the statement before it is still open")
 	}
 	duck.Trace(ctx, statement)
-	stop := context.AfterFunc(ctx, c.socket.abort)
-	rows, err := c.conn.Query(ctx, statement)
-	stop()
+	timed, release := context.WithTimeoutCause(ctx, limit, &TimeLimitError{Limit: limit})
+	own, stop := context.WithCancelCause(timed)
+	st := &Statement{conn: c, ctx: own, stop: func(cause error) {
+		stop(cause)
+		release()
+	}}
+	rows, err := c.conn.Query(own, statement)
 	if err != nil {
-		return nil, cancelled(ctx, c.statementFailure(err))
+		err = stopped(context.Cause(own), c.statementFailure(err))
+		st.stop(nil)
+		return nil, err
 	}
-	st := &Statement{conn: c, rows: rows, columns: make([]source.Column, len(rows.Columns()))}
+	st.rows, st.columns = rows, make([]source.Column, len(rows.Columns()))
 	for i, col := range rows.Columns() {
 		st.columns[i] = source.Column{Name: col.Name, Type: col.XSDType, Nullable: true}
 	}
@@ -165,16 +177,20 @@ const fixedStatement = `EVALUATE ROW("ok", 1)`
 
 // Check runs one fixed statement and reads its answer to the end. It is how
 // a database that cannot be opened is found, since the login does not name
-// one.
-func (c *Connection) Check(ctx context.Context) error {
-	st, err := c.Query(ctx, fixedStatement)
+// one. The limit is the statement's time limit, as for Query: it runs until
+// the answer is read to its end.
+func (c *Connection) Check(ctx context.Context, limit time.Duration) error {
+	st, err := c.Query(ctx, fixedStatement, limit)
 	if err != nil {
 		return err
 	}
 	defer st.Close()
 	for st.rows.Next() {
 	}
-	return c.statementFailure(st.rows.Err())
+	if err := st.rows.Err(); err != nil {
+		return stopped(context.Cause(st.ctx), c.statementFailure(err))
+	}
+	return nil
 }
 
 // Columns are the statement's columns in the order of its schema block: each
@@ -188,16 +204,25 @@ func (s *Statement) Close() {
 	if s.conn.statement == s {
 		s.conn.statement = nil
 		_ = s.rows.Close()
+		s.stop(nil)
 	}
 }
 
-// cancelled makes an error met under a cancelled context say so: the socket
-// was ended on purpose, and what the client reports is how that looked.
-func cancelled(ctx context.Context, err error) error {
-	if cause := context.Cause(ctx); cause != nil && !errors.Is(err, cause) {
-		return fmt.Errorf("%w: %w", cause, err)
+// stopped is the error of a statement that failed with err under a context
+// that had ended with this cause, or nil when it had not. The time limit is
+// its own error. Any other cause is a cancel: the socket was closed on
+// purpose, and what the client reports is how that looked.
+func stopped(cause, err error) error {
+	var limit *TimeLimitError
+	switch {
+	case cause == nil:
+		return err
+	case errors.As(cause, &limit):
+		return limit
+	case errors.Is(err, cause):
+		return err
 	}
-	return err
+	return fmt.Errorf("%w: %w", cause, err)
 }
 
 // traceHook adapts the caller's hook to the XMLA client's; nil stays nil.

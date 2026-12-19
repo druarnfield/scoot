@@ -68,19 +68,18 @@ func TestCheckFailsOnAnErrorAfterTheRow(t *testing.T) {
 	fields := []xmlatest.Field{{Name: "[ok]", Type: "xsd:long"}}
 	srv.Reply(check, xmlatest.AfterRows(xmlatest.Rowset(fields, row(fields, "1")),
 		xmlatest.Exception(xmlatest.Error{Code: 0xC1180016, Description: "Not for this account."})))
-	err := open(t, srv).Check(context.Background())
+	err := open(t, srv).Check(context.Background(), time.Hour)
 	if err == nil || !strings.Contains(err.Error(), "0xC1180016 Not for this account.") {
 		t.Errorf("Check: %v", err)
 	}
 }
 
-func TestCheckEndsAtItsDeadline(t *testing.T) {
+func TestCheckEndsAtItsTimeLimit(t *testing.T) {
 	srv := xmlatest.Start(t, xmlatest.Options{})
 	srv.Stall(check, "")
 	conn := open(t, srv)
-	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
-	defer cancel()
-	if err := conn.Check(ctx); !errors.Is(err, context.DeadlineExceeded) {
-		t.Errorf("Check: %v, want the deadline", err)
+	var limit *ssas.TimeLimitError
+	if err := conn.Check(context.Background(), 50*time.Millisecond); !errors.As(err, &limit) {
+		t.Errorf("Check: %v, want the time limit", err)
 	}
 }

@@ -611,3 +611,45 @@ func TestWithoutSCOOTXMLATraceNothingIsTracedAndNothingWarns(t *testing.T) {
 		}
 	}
 }
+
+// Cancelling the run stops an SSAS extract promptly while the table
+// function waits on an empty queue: the server sent the schema block and
+// then nothing. The pipeline run is interrupted, the socket is closed and
+// the target is as it was (SSAS spec #123, sections 6 and 8).
+func TestCancellingARunStopsAnSSASExtractThatWaitsOnTheServer(t *testing.T) {
+	t.Parallel()
+	c := newCube(t, "strategy: full\n")
+	good := cubeRowset(cubeMonths, []string{"1", "north", "10.5"})
+	c.srv.Reply(cubeStatement, good)
+	result, err := c.run(t)
+	succeeded(t, result, err)
+
+	// The schema block, and no row after it.
+	c.srv.Stall(cubeStatement, good[:strings.Index(good, "<row>")])
+	run := runCancelling(t, env(c.vars), engine.RunRequest{ProjectDir: c.dir}, func(ev engine.Event, cancel func()) {
+		if during(ev, engine.StageExtract, "sales") {
+			cancel()
+		}
+	})
+	if run.err != nil {
+		t.Fatalf("a cancelled run returned an error: %v", run.err)
+	}
+	run.inTime(t)
+	if got := outcomes(run.result); got != "sales:interrupted" || run.result.Outcome != engine.OutcomeInterrupted {
+		t.Errorf("the run is %s with %s", run.result.Outcome, got)
+	}
+	c.srv.AwaitDisconnect(t)
+	if got, want := c.landed("Month", "Region", "Amount"), []string{"1|north|10.5000"}; !slices.Equal(got, want) {
+		t.Errorf("the target's rows: got %q, want %q", got, want)
+	}
+}
+
+// A source's time_limit_minutes and a pipeline's own are taken by a run:
+// under either, a statement that is answered in time loads as ever.
+func TestAnSSASPipelineRunsUnderATimeLimit(t *testing.T) {
+	t.Parallel()
+	c := newCube(t, "strategy: full\ntime_limit_minutes: 1\n")
+	c.serve(cubeMonths, []string{"1", "north", "10.5"})
+	result, err := c.run(t)
+	counts(t, succeeded(t, result, err), 1, 1, 0)
+}
