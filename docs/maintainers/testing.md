@@ -11,7 +11,7 @@ There are three kinds of test (the step 1 spec, Testing Decisions), and one comm
 | `make test-one RUN='<pattern>' PKG=./internal/<package>` | The tests of one package whose names match the pattern, against the test databases | Docker |
 | `make bench-ssas` | The SSAS benchmarks, which no test run includes: [Benchmarks](benchmarks.md) | Nothing |
 | `make test-image` | The built image's commands as a subprocess, `run` included, against the test databases | Docker |
-| `make test-ssas`, `make test-ssas-large`, `make test-ssas-dropped` | The live SSAS suite and the cases only the SSAS test VM can run ([below](#the-ssas-test-vms-targets)) | The VM, from the dev machine; Docker for the last |
+| `make test-ssas`, `make test-ssas-large`, `make test-ssas-dropped`, `make test-ssas-parity` | The live SSAS suite, the cases only the SSAS test VM can run and the parity harness ([below](#the-ssas-test-vms-targets)) | The VM, from the dev machine; Docker for the last two |
 
 Pull request CI runs `make check`, `make test-integration` and `make test-image` in one job, and `make test-race` in a second beside it.
 
@@ -146,8 +146,10 @@ Read `docs/agents/ssas-vm.md` first. These run from the dev machine, by hand, an
 | `make test-ssas` | The live suite, and the client's VM cases: the instance lookup and the NTLM login from another machine, and how long a slow MDX statement takes to reach its schema block | 2 minutes 20 seconds |
 | `make test-ssas-large` | A cross join over Adventure Works of 2,415,920 rows, over 3 GB on the wire, read into DuckDB: its row count, and a live Go heap that stays flat | 12 minutes |
 | `make test-ssas-dropped` | A chunked run into the test SQL Server whose socket is cut after 1 MB, and which recovers | Half a minute |
+| `make test-ssas-parity` | The parity harness (`_parity/README.md`): each query of the fixed set through the fork and through scoot, compared. `PARITY=-timed` runs the timed query in place of the set | Not timed through the target |
 
 - Each goes through `scripts/ssas-vm.sh`, which maps `~/ssas/connection.env` to the variables above and replaces the VM's address, account and password in whatever is printed. Do not run the cases without it and keep the output.
+- What the script takes out: the password; the account as `DOMAIN\user`, however an error quotes it or cases it, and the user's name alone when it has five characters or more; the host as the file writes it, and every address it resolves to when the file gives a name. A database's or an instance's name is not taken out. A `connection.env` the shell cannot read as `NAME='value'` lines is refused with nothing of it shown.
 - The large result starts under the default time limit of 30 minutes. One that does not finish is read again from the start under twice the limit, and the log says `THE TIME LIMIT WAS RAISED`.
 - The large result and the cut socket also run small against the fake in `make test` (`TestAResultIsReadWithAFlatHeap`, `TestARunRecoversWhenItsSocketIsCut`).
 - Do not run `make test-ssas` beside `make test-ssas-large`: the lock conflict case refreshes the model the large result is read from, and the server may cancel the reader.

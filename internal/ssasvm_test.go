@@ -121,6 +121,100 @@ password <vm password>, no newline
 	}
 }
 
+// The account's name alone, without its domain, is taken out too: a server's
+// message may name the user so.
+func TestTheAccountsBareNameIsTakenOutOfTheOutput(t *testing.T) {
+	out, err := onVM(t, connectionEnv(listening(t)), "echo", "the user reader, or READER, was refused; readers are not")
+	if err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if want := "the user <vm user>, or <vm user>, was refused; <vm user>s are not\n"; out != want {
+		t.Errorf("the output is %q, want %q", out, want)
+	}
+	// A name too short to be told from ordinary words is left: taking it
+	// out would spoil the output and hide little.
+	short := strings.Replace(connectionEnv(listening(t)), `MADEUPVM\reader`, `MADEUPVM\go`, 1)
+	out, err = onVM(t, short, "echo", "go test: ok, MADEUPVM\\go")
+	if err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if want := "go test: ok, <vm account>\n"; out != want {
+		t.Errorf("the output is %q, want %q", out, want)
+	}
+}
+
+// When the file names the VM by a DNS name, an error may print the address
+// the name resolved to: every address of the name is taken out as the name
+// is.
+func TestTheAddressesOfANamedHostAreTakenOutOfTheOutput(t *testing.T) {
+	if _, err := exec.LookPath("getent"); err != nil {
+		t.Skip("no getent to resolve a name with")
+	}
+	env := strings.Replace(connectionEnv(listening(t)), "SSAS_HOST='127.0.0.1'", "SSAS_HOST='localhost'", 1)
+	out, err := onVM(t, env, "echo", "dial tcp 127.0.0.1:2383: refused (LOCALHOST:2383)")
+	if err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if want := "dial tcp <vm host>:2383: refused (<vm host>:2383)\n"; out != want {
+		t.Errorf("the output is %q, want %q", out, want)
+	}
+}
+
+// A file the shell cannot read as written is not half used: whatever the
+// shell says of it would hold part of a value, so none of that is printed
+// and the command is not run.
+func TestAConnectionFileThatIsBadlyQuotedShowsNothingOfItself(t *testing.T) {
+	port := listening(t)
+	for name, env := range map[string]string{
+		"a value with a space and no quotes": strings.Replace(connectionEnv(port), "'"+vmPassword+"'", "Made-up pw-part.1", 1),
+		"a quote that is not closed":         strings.Replace(connectionEnv(port), "'"+vmPassword+"'", "'Made-up-pw.1", 1),
+		"a line that prints":                 connectionEnv(port) + "echo Made-up-pw.1\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			out, err := onVM(t, env, "echo", "the command ran")
+			if err == nil || strings.Contains(out, "the command ran") {
+				t.Errorf("ended with %v and printed %q; want a failure before the command", err, out)
+			}
+			for _, never := range []string{"Made", "pw-part", "reader", "127.0.0.1", "command not found", "line "} {
+				if strings.Contains(out, never) {
+					t.Errorf("the output holds %q: %s", never, out)
+				}
+			}
+			if !strings.Contains(out, "connection.env") {
+				t.Errorf("the output does not name the file: %s", out)
+			}
+		})
+	}
+}
+
+// The parity harness reads the file's own names, SSAS_HOST and the rest, so
+// the script hands them on when asked to, and still takes the address,
+// account and password out of what is printed. Its make target runs the
+// harness that way and no other.
+func TestTheParityHarnessRunsThroughTheScript(t *testing.T) {
+	port := listening(t)
+	out, err := onVM(t, connectionEnv(port), "--file-variables", "bash", "-c", `
+		echo "$SSAS_HOST $SSAS_USER $SSAS_PASSWORD"
+		echo "$SSAS_TABULAR_PORT $SSAS_TABULAR_DATABASE $SSAS_MULTIDIMENSIONAL_PORT $SSAS_MULTIDIMENSIONAL_DATABASE"
+		echo "$SCOOT_TEST_SSAS_VM"`)
+	if err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if want := fmt.Sprintf("<vm host> <vm account> <vm password>\n%d tabdb 2384 mddb\n1\n", port); out != want {
+		t.Errorf("the output is %q, want %q", out, want)
+	}
+
+	recipe, err := exec.Command("make", "-C", "..", "-n", "test-ssas-parity", "PARITY=-verdict").CombinedOutput()
+	if err != nil {
+		t.Fatalf("make -n test-ssas-parity: %v: %s", err, recipe)
+	}
+	for _, want := range []string{"cd _parity", "scripts/ssas-vm.sh --file-variables go run . -queries queries -verdict"} {
+		if !strings.Contains(string(recipe), want) {
+			t.Errorf("the recipe does not hold %q:\n%s", want, recipe)
+		}
+	}
+}
+
 // Without the file, with one that lacks a value, or with the VM stopped, the
 // command is not run and the script says why, without the address.
 func TestWithoutTheVMTheCommandIsNotRun(t *testing.T) {
