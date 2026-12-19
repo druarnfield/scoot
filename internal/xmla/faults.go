@@ -103,12 +103,22 @@ type report struct {
 // only a Warning are not one.
 func (p *report) failed() bool { return p.exception || len(p.errs) > 0 }
 
-// read reads an Exception or a Messages element, whose start tag was just
-// read, through its end tag and no further.
+// read reads an Exception, a Messages or a soap:Fault element, whose start
+// tag was just read, through its end tag and no further. A fault in a reply
+// that has begun says what an Exception with its Messages says.
 func (p *report) read(dec *xml.Decoder, start *xml.StartElement) error {
-	if start.Name.Local == "Exception" {
+	switch start.Name.Local {
+	case "Exception":
 		p.exception = true
 		return xmlError(dec.Skip())
+	case "Fault":
+		var fault soapFault
+		if err := dec.DecodeElement(&fault, start); err != nil {
+			return xmlError(err)
+		}
+		p.exception = true
+		p.errs = append(p.errs, fault.Errors...)
+		return nil
 	}
 	var messages struct {
 		Errors []serverError `xml:"Error"`
@@ -133,9 +143,10 @@ func (p *report) failure(rest error) error {
 	return e
 }
 
-// isReport says whether an element is one that reports errors.
+// isReport says whether an element is one that reports errors: Exception,
+// Messages or a soap:Fault, wherever in the stream it sits.
 func isReport(name xml.Name) bool {
-	return name.Space == nsException && (name.Local == "Exception" || name.Local == "Messages")
+	return isFault(name) || name.Space == nsException && (name.Local == "Exception" || name.Local == "Messages")
 }
 
 // readRest reads a failed reply to its end through p. Only end tags and more
