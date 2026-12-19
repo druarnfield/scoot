@@ -33,6 +33,18 @@ type Config struct {
 	// or user@domain.
 	User     string
 	Password string
+	// Trace, when set, is called with the plaintext of every frame the
+	// connection sends and receives. Nothing in it is redacted.
+	Trace func(TraceEvent)
+}
+
+// TraceEvent is one frame the connection sent or received, above the seal.
+// Nothing is redacted. Bytes is valid only during the call.
+type TraceEvent struct {
+	Time     time.Time
+	Sent     bool
+	Activity string // lookup, login, statement or close
+	Bytes    []byte
 }
 
 // splitUser splits an account written as Windows writes it into the user
@@ -84,7 +96,7 @@ func Open(ctx context.Context, cfg Config) (*Connection, error) {
 	user, domain := splitUser(cfg.User)
 	conn, err := xmla.Open(ctx, xmla.Config{
 		Host: cfg.Host, Port: cfg.Port, Instance: cfg.Instance, Database: cfg.Database,
-		User: user, Domain: domain, Password: cfg.Password,
+		User: user, Domain: domain, Password: cfg.Password, Trace: traceHook(cfg.Trace),
 		Dial: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			// The lookup of an instance dials first; the last socket
 			// dialled is the connection's.
@@ -186,4 +198,14 @@ func cancelled(ctx context.Context, err error) error {
 		return fmt.Errorf("%w: %w", cause, err)
 	}
 	return err
+}
+
+// traceHook adapts the caller's hook to the XMLA client's; nil stays nil.
+func traceHook(hook func(TraceEvent)) func(xmla.TraceEvent) {
+	if hook == nil {
+		return nil
+	}
+	return func(ev xmla.TraceEvent) {
+		hook(TraceEvent{Time: ev.Time, Sent: ev.Sent, Activity: ev.Activity.String(), Bytes: ev.Bytes})
+	}
 }

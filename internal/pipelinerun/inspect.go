@@ -30,6 +30,8 @@ type SourceConnection struct {
 	SSAS   *ssas.Connection
 	// db is the DuckDB an SSAS statement's rows are staged in.
 	db *duck.DB
+	// trace is the open trace file of an SSAS connection, if one was asked for.
+	trace *xmlaTrace
 	// Unreachable is the error of a source that could not be connected to.
 	Unreachable string
 	// MetadataError is why nothing can be read from a source that needs no
@@ -38,13 +40,14 @@ type SourceConnection struct {
 }
 
 // ConnectSource tries a source once, under a name no other connection of
-// the DuckDB has: lower-case letters, digits and underscores.
-func ConnectSource(ctx context.Context, db *duck.DB, name string, src *project.Source, lookup project.Lookup) SourceConnection {
+// the DuckDB has: lower-case letters, digits and underscores. warn, when not
+// nil, is given the warning an SSAS connection makes when it is traced.
+func ConnectSource(ctx context.Context, db *duck.DB, name string, src *project.Source, lookup project.Lookup, warn func(format string, args ...any)) SourceConnection {
 	if src.Oracle != nil {
 		return connectOracle(ctx, db, name, src, lookup)
 	}
 	if src.SSAS != nil {
-		return connectSSAS(ctx, db, src, lookup)
+		return connectSSAS(ctx, db, src, lookup, warn)
 	}
 	cfg, problems := src.SQLServer.ResolveAt(src.Path, lookup)
 	if len(problems) > 0 {
@@ -73,19 +76,36 @@ func connectOracle(ctx context.Context, db *duck.DB, name string, src *project.S
 }
 
 // connectSSAS opens a connection to an SSAS source, once. It carries the
-// statement of one pipeline.
-func connectSSAS(ctx context.Context, db *duck.DB, src *project.Source, lookup project.Lookup) SourceConnection {
+// statement of one pipeline. Every path that opens an SSAS connection comes
+// through here, so SCOOT_XMLA_TRACE applies to run, plan and doctor alike;
+// warn, when not nil, is given the warning that the trace file holds real
+// names and data.
+func connectSSAS(ctx context.Context, db *duck.DB, src *project.Source, lookup project.Lookup, warn func(format string, args ...any)) SourceConnection {
 	cfg, problems := src.SSAS.ResolveAt(src.Path, lookup)
 	if len(problems) > 0 {
 		return SourceConnection{Unreachable: problems[0].Message}
 	}
-	conn, err := ssas.Open(ctx, ssas.Config{
-		Host: cfg.Host, Port: cfg.Port, Instance: cfg.Instance, Database: cfg.Database, User: cfg.User, Password: cfg.Password,
-	})
+	var hook func(ssas.TraceEvent)
+	path, _ := lookup(EnvXMLATrace)
+	trace, err := openXMLATrace(path)
 	if err != nil {
 		return SourceConnection{Unreachable: err.Error()}
 	}
-	return SourceConnection{SSAS: conn, db: db}
+	if trace != nil {
+		if warn != nil {
+			warn("%s names %s: it will hold the real names and data of the cube, so treat it as you would the data, and never attach it to an issue", EnvXMLATrace, path)
+		}
+		hook = trace.event
+	}
+	conn, err := ssas.Open(ctx, ssas.Config{
+		Host: cfg.Host, Port: cfg.Port, Instance: cfg.Instance, Database: cfg.Database, User: cfg.User, Password: cfg.Password,
+		Trace: hook,
+	})
+	if err != nil {
+		trace.close()
+		return SourceConnection{Unreachable: err.Error()}
+	}
+	return SourceConnection{SSAS: conn, db: db, trace: trace}
 }
 
 // CheckSource tries a source once and returns why it does not answer, or
@@ -94,11 +114,11 @@ func connectSSAS(ctx context.Context, db *duck.DB, src *project.Source, lookup p
 // source's time limit, because a wrong database does not fail at login.
 func CheckSource(ctx context.Context, db *duck.DB, name string, src *project.Source, lookup project.Lookup) string {
 	if src.SSAS == nil {
-		conn := ConnectSource(ctx, db, name, src, lookup)
+		conn := ConnectSource(ctx, db, name, src, lookup, nil)
 		defer conn.Close()
 		return cmp.Or(conn.Unreachable, conn.MetadataError)
 	}
-	conn := connectSSAS(ctx, db, src, lookup)
+	conn := connectSSAS(ctx, db, src, lookup, nil)
 	defer conn.Close()
 	if conn.Unreachable != "" {
 		return conn.Unreachable
@@ -117,6 +137,7 @@ func (c SourceConnection) Close() {
 	if c.SSAS != nil {
 		c.SSAS.Close()
 	}
+	c.trace.close()
 	if c.Server != nil {
 		c.Server.Close()
 	}

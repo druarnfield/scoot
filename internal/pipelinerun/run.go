@@ -228,7 +228,7 @@ func (r *run) stages(ctx context.Context) *failure {
 	// succeeded under the run key reads nothing of it.
 	var conn SourceConnection
 	if succeeded == nil {
-		conn = ConnectSource(ctx, r.DB, "src_"+r.Name, r.Source, r.LookupEnv)
+		conn = ConnectSource(ctx, r.DB, "src_"+r.Name, r.Source, r.LookupEnv, r.warn)
 	}
 	defer func() {
 		// A cancelled pipeline run does not wait for its source to detach.

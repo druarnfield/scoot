@@ -81,7 +81,7 @@ func (e *Engine) Plan(ctx context.Context, req engine.PlanRequest) (result engin
 		src := prep.project.Source(pipeline.File.Source)
 		conn, tried := sources[src.Name]
 		if !tried || conn.SSAS != nil {
-			conn = pipelinerun.ConnectSource(ctx, db, fmt.Sprintf("src_%d", len(sources)), src, prep.lookup)
+			conn = pipelinerun.ConnectSource(ctx, db, fmt.Sprintf("src_%d", len(sources)), src, prep.lookup, nil)
 			sources[src.Name] = conn
 		}
 		if err := ctx.Err(); err != nil {
