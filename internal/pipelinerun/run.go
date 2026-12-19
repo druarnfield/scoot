@@ -227,7 +227,11 @@ func (r *run) stages(ctx context.Context) *failure {
 	// that came back during a long run is used. A pipeline that has already
 	// succeeded under the run key reads nothing of it.
 	var conn SourceConnection
-	if succeeded == nil {
+	switch {
+	case succeeded != nil:
+	case r.Source.SSAS != nil:
+		conn = connectSSAS(ctx, r.DB, r.Source, r.LookupEnv)
+	default:
 		conn = ConnectSource(ctx, r.DB, "src_"+r.Name, r.Source, r.LookupEnv)
 	}
 	defer func() {

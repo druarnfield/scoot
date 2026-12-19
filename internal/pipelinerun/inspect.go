@@ -13,16 +13,21 @@ import (
 	"github.com/druarnfield/scoot/internal/plan"
 	"github.com/druarnfield/scoot/internal/project"
 	"github.com/druarnfield/scoot/internal/source"
+	"github.com/druarnfield/scoot/internal/ssas"
 	"github.com/druarnfield/scoot/internal/state"
 )
 
 // SourceConnection is a source connected to, or why it is not: a failed
 // attempt is a fact a decision is made from, not an error.
 type SourceConnection struct {
-	// Server is the connection to a SQL Server source and Oracle the one to
-	// an Oracle source; both are nil when there is none.
+	// Server is the connection to a SQL Server source, Oracle the one to an
+	// Oracle source and SSAS the one to an SSAS source; all are nil when
+	// there is none.
 	Server *mssql.Server
 	Oracle *oracle.Database
+	SSAS   *ssas.Connection
+	// db is the DuckDB an SSAS statement's rows are staged in.
+	db *duck.DB
 	// Unreachable is the error of a source that could not be connected to.
 	Unreachable string
 	// MetadataError is why nothing can be read from a source that needs no
@@ -66,8 +71,27 @@ func connectOracle(ctx context.Context, db *duck.DB, name string, src *project.S
 	return SourceConnection{Oracle: database}
 }
 
+// connectSSAS opens a connection to an SSAS source, once: what a pipeline
+// run reads its statement on.
+func connectSSAS(ctx context.Context, db *duck.DB, src *project.Source, lookup project.Lookup) SourceConnection {
+	cfg, problems := src.SSAS.ResolveAt(src.Path, lookup)
+	if len(problems) > 0 {
+		return SourceConnection{Unreachable: problems[0].Message}
+	}
+	conn, err := ssas.Open(ctx, ssas.Config{
+		Host: cfg.Host, Port: cfg.Port, Instance: cfg.Instance, Database: cfg.Database, User: cfg.User, Password: cfg.Password,
+	})
+	if err != nil {
+		return SourceConnection{Unreachable: err.Error()}
+	}
+	return SourceConnection{SSAS: conn, db: db}
+}
+
 // Close releases the connection, when there is one.
 func (c SourceConnection) Close() {
+	if c.SSAS != nil {
+		c.SSAS.Close()
+	}
 	if c.Server != nil {
 		c.Server.Close()
 	}
@@ -150,7 +174,7 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 		return facts, nil
 	}
 
-	if s.Connection.Server != nil || s.Connection.Oracle != nil {
+	if s.Connection.Server != nil || s.Connection.Oracle != nil || s.Connection.SSAS != nil {
 		facts.readSource(ctx, s)
 	}
 
@@ -229,6 +253,23 @@ func (f *Facts) readTarget(ctx context.Context, s Subject) error {
 // readSource reads the source's column metadata; a failure is a fact.
 func (f *Facts) readSource(ctx context.Context, s Subject) {
 	file := s.Pipeline.File
+	if conn := s.Connection.SSAS; conn != nil {
+		// The statement is sent as written, and its schema block is all the
+		// metadata there is. The server is already at work on the rows:
+		// the extract reads them from this same statement, so nothing is
+		// run twice to learn its columns.
+		statement, err := conn.Query(ctx, s.Pipeline.SQL)
+		if err != nil {
+			f.Input.Source.MetadataError = err.Error()
+			return
+		}
+		f.Input.Source.Columns = statement.Columns()
+		db := s.Connection.db
+		f.Extract = func(ctx context.Context, duckTable string) (int64, error) {
+			return statement.Stage(ctx, db, duckTable)
+		}
+		return
+	}
 	if file.Table == "" {
 		if database := s.Connection.Oracle; database != nil {
 			// The DuckDB type of each result column is all the metadata
