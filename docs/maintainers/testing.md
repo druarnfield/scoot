@@ -13,7 +13,7 @@ There are three kinds of test (the step 1 spec, Testing Decisions), and one comm
 | `make test-image` | The built image's commands as a subprocess, `run` included, against the test databases | Docker |
 | `make test-ssas`, `make test-ssas-large`, `make test-ssas-dropped`, `make test-ssas-parity` | The live SSAS suite, the cases only the SSAS test VM can run and the parity harness ([below](#the-ssas-test-vms-targets)) | The VM, from the dev machine; Docker for the last two |
 
-Pull request CI runs `make check`, `make test-integration` and `make test-image` in one job, and `make test-race` in a second beside it.
+Pull request CI (`.github/workflows/pull-request.yml`) runs `make check`, `make test-integration` and `make test-image` in one job, `Tests and image build`, and `make test-race` in a second beside it, `Race detector`. Three more are for SSAS: `SSAS paths` works out whether the change touches the SSAS code, `SSAS live` runs the live suite on a Windows runner when it does, and `SSAS` reports the result under one name ([below](#the-ssas-check-on-a-pull-request)).
 
 ## The race detector
 
@@ -136,6 +136,16 @@ go test -count=1 -v -run '^Test(Shared|Live)' ./internal/xmla
 - The lock conflict case takes about two minutes: the server waits 30 seconds before it cancels a reader that a refresh is waiting for.
 - A run sends one wrong password to each server. Do not run the suite in a loop, or the account is locked.
 - The test VM is the one real server the dev machine can reach. `make test-ssas` runs the suite there.
+
+- The lock conflict case sends the statement again by hand, on the same connection. The engine's own retry of a lock conflict, on a new connection, has run only against the fake (`TestAFailureARetryCanCureIsRetried` and the engine's retry tests): it has not been shown against a real processing commit.
+
+### The SSAS check on a pull request
+
+`SSAS` is the one job to require for SSAS. `SSAS live` cannot be required: when the change does not touch the SSAS code it is skipped, GitHub never reports its jobs, and a required check that is not reported stays pending. `SSAS` has the same name either way. It fails when the live suite ran and failed or the paths could not be worked out, and is skipped by its own condition otherwise, which GitHub reports as passed.
+
+- **Owed by the owner, once:** add `SSAS` to the required status checks of `main` (the repository's Settings, Branches, the rule for `main`, "Require status checks to pass"). No workflow can do this. Until it is done a failing live suite does not block a merge.
+- **Not yet seen:** that a pull request which leaves the SSAS code alone shows `SSAS` as passed and can be merged with the check required. Look at the first such pull request after the check is required; if `SSAS` shows as pending there, the job's condition is wrong and the requirement must come off until it is fixed.
+- `scripts/ssas-runner/touched.sh` decides whether a change touches the SSAS code, and it runs from the pull request's own checkout. A pull request that edits it can therefore make it answer `false` and skip the live suite. The edit shows in the diff, and a change to that script is itself an SSAS path: review one with that in mind.
 
 ### The SSAS test VM's targets
 

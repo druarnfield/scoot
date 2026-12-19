@@ -249,7 +249,9 @@ There is one statement per chunk value and no chunk size. Scoot substitutes at t
 | `<<chunk>>` | date | `DATE(y,m,d)` | `CDate("yyyy-mm-dd")` |
 | `<<chunk:raw>>` | any | the value's text, `]` doubled, for use inside a member key `&[...]` | the same |
 
-The two date forms have not been tried against a server. The first chunk value's schema block fixes the extract table's columns, and `plan` reads the same chunk's. A later chunk may declare another type for a column only if it holds no value in it (SSAS types an all-blank column `xsd:long`); any other disagreement fails the extract, naming the column and both types. A first chunk that is blank in a column types it `bigint`, and a later chunk with values in it fails: override the column, or start with a chunk value that has data. A retry of the pipeline run reads every chunk again.
+Both date forms were tried against SSAS 2022, in both server modes, and each selected its one date. Write `<<chunk:raw>>` only inside a member key `&[...]`: the one character it doubles is `]`, so anywhere else a value can end the literal around it, and with a values statement the values are whatever the server returns.
+
+The first chunk value's schema block fixes the extract table's columns, and `plan` reads the same chunk's. A later chunk may declare another type for a column only if it holds no value in it (SSAS types an all-blank column `xsd:long`); any other disagreement fails the extract, naming the column and both types. A first chunk that is blank in a column types it `bigint`, and a later chunk with values in it fails: override the column, or start with a chunk value that has data. A retry of the pipeline run reads every chunk again.
 
 ### Column names and `rename`
 
@@ -271,9 +273,22 @@ An MDX measure has no declared type. With no override it lands as `float` with t
 
 A column override (`columns:`) names the target column. On a declared column the reader still parses by the server's type and DuckDB casts to the override. A text month key keeps its leading zeros unless overridden to a number. Overridden columns are skipped when chunks' schemas are compared.
 
+On an undeclared column the override picks what is read from each cell:
+
+| Override | What is read |
+|---|---|
+| `decimal(p,s)`, `numeric`, `money`, `smallmoney`, and the integer types | A decimal or integer cell, exactly, from its printed text and never through a double |
+| `float`, `real` | Any numeric cell, as a double |
+| `nvarchar(n)` and any other type not listed here | Each cell as the server printed it |
+| `datetime2`, `datetime`, `smalldatetime`, `date` | Date cells only |
+
+A cell that does not fit fails the read, naming the column, the row and the cell's type.
+
+Where an overridden declared column is converted depends on `chunks`, and so does the failure of a value that does not convert. A chunked pipeline converts it in each chunk's statement, and the pipeline run fails with `extract_failed`, naming the column. A pipeline with no `chunks` converts it in the check stage, and the pipeline run fails with `check_failed`.
+
 ### What an MDX author meets
 
-Member columns and member properties are always `xsd:string`, whatever the key's type. A user hierarchy on rows gives one caption column per level; upper-level rows leave deeper columns null, and the All member's row has no caption. With no row axis the result is one row of measures. On Multidimensional, an MDX cell that raises an error reads as null, with nothing in the response to say so. On Tabular the same cell fails the statement. A DAX statement against a Multidimensional database works and is typed.
+Member columns and member properties are always `xsd:string`, whatever the key's type. A user hierarchy on rows gives one caption column per level; upper-level rows leave deeper columns null, and the All member's row has no caption. With no row axis the result is one row of measures. On Multidimensional, an MDX cell that raises an error reads as null, with nothing in the response to say so. On Tabular the same cell fails the statement. A DAX statement against a Multidimensional database works and is typed. One refusal was met there, on the Adventure Works sample: `CALCULATETABLE` with a filter on `'Date'[Date.Value]` is refused with `0xC13A009C`, because the attribute has a composite key, while `FILTER('Date', ...)` on the same column works.
 
 ### Row order
 
