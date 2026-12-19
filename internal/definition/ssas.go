@@ -1,0 +1,69 @@
+package definition
+
+import (
+	"fmt"
+
+	"github.com/druarnfield/scoot/internal/engine"
+	"github.com/druarnfield/scoot/internal/source"
+)
+
+// SSASDecimal is where an xsd:decimal lands: Tabular's fixed decimal
+// exactly.
+const SSASDecimal = "decimal(19,4)"
+
+// FromSSASStatement derives the target definition of a DAX or MDX statement
+// from the columns its rowset's schema block declares, never from a row:
+// the server's names and order, every column nullable, each declared type
+// by the closed table of the SSAS spec #123, section 10. A column's Type is
+// the XML Schema type as the schema block writes it ("xsd:long"). Any other
+// type is refused under that name, and so is a column with no declared
+// type. A string carries a warning: the schema block does not say how long
+// it is.
+func FromSSASStatement(columns []source.Column) (Definition, error) {
+	var def Definition
+	var refused []RefusedColumn
+	for _, c := range columns {
+		typ, ok := ssasType(c.Type)
+		if !ok {
+			declared := c.Type
+			if declared == "" {
+				declared = "of no declared type"
+			}
+			refused = append(refused, RefusedColumn{Column: c.Name, Type: declared})
+			continue
+		}
+		def.Columns = append(def.Columns, Column{Name: c.Name, Type: typ, Nullable: true})
+		if typ == UnknownLengthString {
+			name := c.Name
+			def.Warnings = append(def.Warnings, engine.Warning{
+				Code: engine.WarnUnknownStringLength, Column: &name,
+				Message: fmt.Sprintf("%s is a string whose length an SSAS result does not give, and lands as %s; declare its type under the pipeline's columns to give it its own", c.Name, UnknownLengthString),
+			})
+		}
+	}
+	if refused != nil {
+		return Definition{}, &RefusedTypes{Columns: refused}
+	}
+	return def, nil
+}
+
+// ssasType is the target type of a declared XML Schema type, when it is one
+// of the closed list.
+func ssasType(xsdType string) (string, bool) {
+	switch xsdType {
+	case "xsd:long", "xsd:int", "xsd:short", "xsd:byte",
+		"xsd:unsignedInt", "xsd:unsignedShort", "xsd:unsignedByte":
+		return "bigint", true
+	case "xsd:double", "xsd:float":
+		return "float", true
+	case "xsd:decimal":
+		return SSASDecimal, true
+	case "xsd:string":
+		return UnknownLengthString, true
+	case "xsd:dateTime":
+		return "datetime2(6)", true
+	case "xsd:boolean":
+		return "bit", true
+	}
+	return "", false
+}

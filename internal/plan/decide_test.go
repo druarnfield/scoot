@@ -71,6 +71,38 @@ func TestDecide(t *testing.T) {
 	}
 }
 
+// An SSAS pipeline's definition is derived from the types its statement's
+// schema block declares: a string lands as nvarchar(4000) with its warning,
+// a type outside the list is refused, and no column is held to the rule for
+// a SQL Server query's code-page strings.
+func TestDecideDerivesAnSSASPipelineFromItsDeclaredTypes(t *testing.T) {
+	target := plan.Target{Name: "dw.stg.sales", DatabaseExists: true, SchemaExists: true}
+	src := plan.Source{Name: "cube", Type: "ssas", Object: "the query", Query: true, Columns: []source.Column{
+		{Name: "Sales[Month]", Type: "xsd:long"}, {Name: "Sales[Region]", Type: "xsd:string", Collation: "Greek_CI_AS"}, {Name: "[Amount]", Type: "xsd:decimal"},
+	}}
+	got := plan.Decide(plan.Input{Strategy: "full", CreateSchemas: true, Source: src, Target: target})
+	if got.Block != nil || got.Definition == nil {
+		t.Fatalf("got %+v (block %+v), want a definition", got, got.Block)
+	}
+	want := []definition.Column{
+		{Name: "Sales[Month]", Type: "bigint", Nullable: true}, {Name: "Sales[Region]", Type: "nvarchar(4000)", Nullable: true},
+		{Name: "[Amount]", Type: "decimal(19,4)", Nullable: true},
+	}
+	if !reflect.DeepEqual(got.Definition.Columns, want) {
+		t.Errorf("definition:\n got %+v\nwant %+v", got.Definition.Columns, want)
+	}
+	warnings := got.Definition.Warnings
+	if len(warnings) != 1 || warnings[0].Code != engine.WarnUnknownStringLength || warnings[0].Column == nil || *warnings[0].Column != "Sales[Region]" {
+		t.Errorf("warnings: %+v", warnings)
+	}
+
+	src.Columns = append(src.Columns, source.Column{Name: "Big", Type: "xsd:unsignedLong"})
+	got = plan.Decide(plan.Input{Strategy: "full", CreateSchemas: true, Source: src, Target: target})
+	if got.Block == nil || got.Block.Code != engine.BlockRefusedType || !strings.Contains(got.Block.Message, "column Big is xsd:unsignedLong") {
+		t.Errorf("got %+v (block %+v), want it refused naming Big", got, got.Block)
+	}
+}
+
 // A source that cannot give its columns blocks the pipeline before anything
 // about the target counts, and no definition is derived.
 func TestDecideBlocksOnTheSource(t *testing.T) {

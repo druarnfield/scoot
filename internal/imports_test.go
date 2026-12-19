@@ -55,7 +55,7 @@ var allowed = map[string][]string{
 	// "Only pipelinerun and engine/local import across the access, state and
 	// pure modules."
 	"internal/engine/local": in("engine", pure, access, "state", "pipelinerun"),
-	"internal/pipelinerun":  in("engine", pure, access, "state"),
+	"internal/pipelinerun":  in("engine", pure, access, "state", "ssas"),
 
 	// The pure modules import each other and the contract, never an access
 	// module.
@@ -69,6 +69,11 @@ var allowed = map[string][]string{
 	"internal/duck":   in("engine", pure),
 	"internal/mssql":  in("engine", pure, "duck"),
 	"internal/oracle": in("engine", pure, "duck"),
+
+	// ssas is the counterpart of oracle for an SSAS source (SSAS source spec
+	// #123, section 14): it owns the table function, and it is the only
+	// package that imports the XMLA client. Only pipelinerun imports it.
+	"internal/ssas": append(in("engine", pure, "duck"), "internal/xmla"),
 
 	// "state imports mssql", is handed a control transaction and never
 	// opens a connection, so it does not import duck.
@@ -98,7 +103,7 @@ var allowed = map[string][]string{
 // usesDuckDB lists the packages that may import the DuckDB driver: the "Uses
 // DuckDB: Yes" rows of section 17, and the build-time installer through duck.
 var usesDuckDB = []string{
-	"internal/engine/local", "internal/duck", "internal/mssql", "internal/oracle",
+	"internal/engine/local", "internal/duck", "internal/mssql", "internal/oracle", "internal/ssas",
 	"internal/state", "internal/pipelinerun", "internal/testdb",
 }
 

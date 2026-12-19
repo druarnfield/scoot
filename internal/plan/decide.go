@@ -166,6 +166,9 @@ func Decide(in Input) Decision {
 	}
 	derive := definition.FromSQLServerTable
 	switch {
+	case src.Type == project.SourceSSAS:
+		// A statement's columns are what its schema block declares.
+		derive = definition.FromSSASStatement
 	case src.Type == project.SourceOracle && src.Query:
 		// A query's columns are the DuckDB types of its result.
 		derive = definition.FromOracleQuery
@@ -178,8 +181,8 @@ func Decide(in Input) Decision {
 	}
 	// A SQL Server query's code-page strings cannot be cast on the source.
 	// The check is of SQL Server types and collations: it is never made of
-	// an Oracle query.
-	if src.Query && src.Type != project.SourceOracle {
+	// an Oracle query or an SSAS statement.
+	if src.Query && src.Type != project.SourceOracle && src.Type != project.SourceSSAS {
 		if err := definition.CheckQueryStrings(src.Columns); err != nil {
 			return blocked(engine.BlockCodePageStringInQuery, "%s returns %v", src.Object, err)
 		}
