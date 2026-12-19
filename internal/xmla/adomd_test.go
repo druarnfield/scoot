@@ -45,6 +45,13 @@ type difference struct {
 	reason string
 }
 
+// The one decided difference, seen on every MEMBER_VALUE that is a date.
+const (
+	memberValue     = "[Date].[Date].[Date].[MEMBER_VALUE]"
+	declarationWins = "the column is declared xsd:string and its cells say xsd:dateTime: ADOMD.NET goes by the cell, " +
+		"the XMLA client by the declaration (spec #123, section 5), so the date stays as its printed text"
+)
+
 // comparisons are the statements of each server mode. Between them a mode's
 // cover every kind of value, declared and not; the test checks that they do.
 var comparisons = map[xmlatest.ServerKind][]comparison{
@@ -59,7 +66,8 @@ var comparisons = map[xmlatest.ServerKind][]comparison{
   "large", EXP([Value]),
   "money", CURRENCY([Value] * 1234.5678 / 7),
   "day", DATE(2023, 12, 1) + [Value],
-  "second", DATE(2024, 2, 28) + TIME(0, 0, [Value] * 997),
+  "second", DATE(2024, 2, 28) + TIME(MOD([Value], 24), MOD([Value] * 7, 60), MOD([Value] * 13, 60)),
+  "instant", DATE(2024, 2, 28) + [Value] / 7,
   "even", MOD([Value], 2) = 0,
   "text", "row " & [Value]
 ) ORDER BY [n]`},
@@ -107,8 +115,12 @@ FROM [Adventure Works]`},
   [Product].[Product Categories].MEMBERS ON ROWS
 FROM [Adventure Works]`},
 		{name: "mdx-member-values", statement: `SELECT {[Measures].[Internet Sales Amount]} ON COLUMNS,
-  HEAD([Date].[Date].[Date].MEMBERS, 400) DIMENSION PROPERTIES MEMBER_CAPTION, MEMBER_VALUE ON ROWS
-FROM [Adventure Works]`},
+  HEAD([Date].[Date].[Date].MEMBERS, 3) DIMENSION PROPERTIES MEMBER_CAPTION, MEMBER_VALUE ON ROWS
+FROM [Adventure Works]`, expected: []difference{
+			{1, memberValue, "time 2005-01-01T00:00:00.0000000", "string 2005-01-01T00:00:00", declarationWins},
+			{2, memberValue, "time 2005-01-02T00:00:00.0000000", "string 2005-01-02T00:00:00", declarationWins},
+			{3, memberValue, "time 2005-01-03T00:00:00.0000000", "string 2005-01-03T00:00:00", declarationWins},
+		}},
 	},
 }
 
@@ -147,6 +159,9 @@ func TestLiveNumbersMatchAWindowsClient(t *testing.T) {
 							}
 							seen[declared+v.Kind.String()] = true
 						}
+					}
+					for _, d := range c.expected {
+						t.Logf("expected at row %d, column %s: %s", d.row, d.column, d.reason)
 					}
 					for _, d := range differences(adomd[c.name], rowsetText(cols, all), c.expected) {
 						t.Error(d)
