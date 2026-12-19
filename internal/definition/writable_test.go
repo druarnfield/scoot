@@ -123,3 +123,24 @@ func TestAnOverrideTypeComparesEqualToTheLiveColumnItMakes(t *testing.T) {
 		}
 	}
 }
+
+func TestAnExactNumbersPrecisionAndScale(t *testing.T) {
+	for text, want := range map[string][3]int{
+		"decimal":       {18, 0, 1},
+		"decimal(10)":   {10, 0, 1},
+		"numeric(19,4)": {19, 4, 1},
+		"money":         {19, 4, 1},
+		"smallmoney":    {10, 4, 1},
+		"bigint":        {0, 0, 0},
+		"nvarchar(20)":  {0, 0, 0},
+	} {
+		declared, err := definition.ParseWritableType(text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		precision, scale, ok := declared.PrecisionScale()
+		if got := [3]int{precision, scale, map[bool]int{true: 1}[ok]}; got != want {
+			t.Errorf("%s: precision, scale, ok = %v, want %v", text, got, want)
+		}
+	}
+}

@@ -200,6 +200,29 @@ func length(most int, allowMax bool) func([]int, bool) string {
 	}
 }
 
+// PrecisionScale are the precision and scale of an exact number with decimal
+// places: decimal and numeric with T-SQL's defaults (a bare decimal is
+// (18,0), and a scale not given is 0), money (19,4) and smallmoney (10,4).
+// ok is false for every other type.
+func (t WritableType) PrecisionScale() (precision, scale int, ok bool) {
+	switch t.Name {
+	case "money":
+		return 19, 4, true
+	case "smallmoney":
+		return 10, 4, true
+	case "decimal", "numeric":
+		precision, scale = 18, 0
+		if len(t.Args) > 0 {
+			precision = t.Args[0]
+		}
+		if len(t.Args) > 1 {
+			scale = t.Args[1]
+		}
+		return precision, scale, true
+	}
+	return 0, 0, false
+}
+
 // DuckDB is the DuckDB type an extract column is converted to for this
 // type: the one the mssql extension reads a column of the type as, so a
 // converted column is written as a carried one is. A narrower numeric
@@ -217,20 +240,8 @@ func (t WritableType) DuckDB() string {
 		return "INTEGER"
 	case "bigint":
 		return "BIGINT"
-	case "money":
-		return "DECIMAL(19,4)"
-	case "smallmoney":
-		return "DECIMAL(10,4)"
-	case "decimal", "numeric":
-		// T-SQL's defaults: a bare decimal is (18,0), and a scale not
-		// given is 0.
-		precision, scale := 18, 0
-		if len(t.Args) > 0 {
-			precision = t.Args[0]
-		}
-		if len(t.Args) > 1 {
-			scale = t.Args[1]
-		}
+	case "money", "smallmoney", "decimal", "numeric":
+		precision, scale, _ := t.PrecisionScale()
 		return fmt.Sprintf("DECIMAL(%d,%d)", precision, scale)
 	case "real":
 		return "FLOAT"

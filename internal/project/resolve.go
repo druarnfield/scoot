@@ -341,11 +341,16 @@ func (s *SSASSource) ResolveAt(path string, lookup Lookup) (ResolvedSSASSource, 
 // TimeLimit is the time limit for one statement of an SSAS pipeline on this
 // source: the pipeline's own time_limit_minutes, or else the source's.
 func (p *Pipeline) TimeLimit(source ResolvedSSASSource) time.Duration {
-	minutes := source.TimeLimitMinutes
 	if p.File.Has("time_limit_minutes") {
-		minutes = p.File.TimeLimitMinutes
+		return time.Duration(p.File.TimeLimitMinutes) * time.Minute
 	}
-	return time.Duration(minutes) * time.Minute
+	return source.TimeLimit()
+}
+
+// TimeLimit is the source's own time limit for one statement: that of a
+// statement no pipeline sends, and of a pipeline that sets none.
+func (s ResolvedSSASSource) TimeLimit() time.Duration {
+	return time.Duration(s.TimeLimitMinutes) * time.Minute
 }
 
 // PasswordEnvVars are the variables any password key of the project refers

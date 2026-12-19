@@ -14,9 +14,10 @@ import (
 // metadata only: the source's column metadata, the live target and the
 // state schema's record of it. It reads no source row and never writes. An
 // SSAS source gives column metadata only at the head of a statement's
-// response, so the pipeline's statement is sent and its rows left unread.
-// Its values statement, if it has one, is run to its end for the first chunk
-// value, and its rows are the only source rows read.
+// response, so the pipeline's statement is sent, with the first chunk value
+// if it is chunked, and its rows left unread. Its values statement, if it has
+// one, is run to its end first, because its rows are the chunk values; they
+// are the only source rows read.
 // Each pipeline is decided by the function a run decides with.
 func (e *Engine) Plan(ctx context.Context, req engine.PlanRequest) (result engine.PlanResult, err error) {
 	// Nothing leaves the engine with a password in it.
