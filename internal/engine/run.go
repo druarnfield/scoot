@@ -117,6 +117,7 @@ const (
 	BlockInvalidColumnNames               PipelineErrorCode = "invalid_column_names"
 	BlockColumnNameCollision              PipelineErrorCode = "column_name_collision"
 	BlockRenameColumnMissing              PipelineErrorCode = "rename_column_missing"
+	BlockInvalidChunkValues               PipelineErrorCode = "invalid_chunk_values"
 	BlockInvalidClusteredIndex            PipelineErrorCode = "invalid_clustered_index"
 	BlockInvalidGroupBy                   PipelineErrorCode = "invalid_group_by"
 	BlockMissingDatabase                  PipelineErrorCode = "missing_database"

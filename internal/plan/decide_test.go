@@ -169,6 +169,9 @@ func TestDecideBlocksOnTheSource(t *testing.T) {
 		{name: "a source whose metadata could not be read carries the source's error text",
 			source: plan.Source{Name: "erp", Object: "dbo.orders", MetadataError: "[229] The SELECT permission was denied"},
 			block:  engine.BlockSourceMetadataFailed, says: []string{"erp", "dbo.orders", "[229] The SELECT permission was denied"}},
+		{name: "a values statement whose rows cannot be chunk values",
+			source: plan.Source{Name: "cube", Type: "ssas", Object: "the query", Query: true, InvalidChunkValues: "it returned no chunk value"},
+			block:  engine.BlockInvalidChunkValues, says: []string{"cube", "the query", "it returned no chunk value"}},
 		{name: "a type scoot cannot carry",
 			source: plan.Source{Name: "erp", Object: "dbo.orders", Columns: []source.Column{
 				{Name: "id", Type: "int"}, {Name: "moment", Type: "datetimeoffset", Scale: 3}}},
