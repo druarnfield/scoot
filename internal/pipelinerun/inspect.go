@@ -42,8 +42,7 @@ func ConnectSource(ctx context.Context, db *duck.DB, name string, src *project.S
 		return connectOracle(ctx, db, name, src, lookup)
 	}
 	if src.SSAS != nil {
-		// Declared and validated, but nothing connects to one yet.
-		return SourceConnection{MetadataError: "this engine cannot read an ssas source yet"}
+		return connectSSAS(ctx, db, src, lookup)
 	}
 	cfg, problems := src.SQLServer.ResolveAt(src.Path, lookup)
 	if len(problems) > 0 {
@@ -71,8 +70,8 @@ func connectOracle(ctx context.Context, db *duck.DB, name string, src *project.S
 	return SourceConnection{Oracle: database}
 }
 
-// connectSSAS opens a connection to an SSAS source, once: what a pipeline
-// run reads its statement on.
+// connectSSAS opens a connection to an SSAS source, once. It carries the
+// statement of one pipeline.
 func connectSSAS(ctx context.Context, db *duck.DB, src *project.Source, lookup project.Lookup) SourceConnection {
 	cfg, problems := src.SSAS.ResolveAt(src.Path, lookup)
 	if len(problems) > 0 {
@@ -120,6 +119,10 @@ type Subject struct {
 	CreateSchemas bool
 	// FullRefresh says the run is a full refresh.
 	FullRefresh bool
+	// ColumnsOnly says no row will be read. An SSAS connection, whose server
+	// starts on the rows as soon as it has the statement, is then closed once
+	// the statement's schema block is read, and there is no Extract.
+	ColumnsOnly bool
 	// Succeeded is the pipeline's earlier success under the run's run key,
 	// or nil. When it is set nothing of the source or the target is read:
 	// the pipeline is skipped whatever they hold.
@@ -131,8 +134,9 @@ type Subject struct {
 type Facts struct {
 	Input plan.Input
 	// Extract reads the source's rows into a new DuckDB table through the
-	// generated SELECT, or the author's query as written, and returns how many it read; nil when the source's
-	// metadata could not be read.
+	// generated SELECT, or the author's query as written, and returns how
+	// many it read; nil when the source's metadata could not be read, and
+	// for an SSAS source under ColumnsOnly.
 	Extract func(ctx context.Context, duckTable string) (int64, error)
 }
 
@@ -255,15 +259,22 @@ func (f *Facts) readSource(ctx context.Context, s Subject) {
 	file := s.Pipeline.File
 	if conn := s.Connection.SSAS; conn != nil {
 		// The statement is sent as written, and its schema block is all the
-		// metadata there is. The server is already at work on the rows:
-		// the extract reads them from this same statement, so nothing is
-		// run twice to learn its columns.
+		// metadata there is. The server is already at work on the rows: an
+		// extract reads them from this same statement, so nothing is run
+		// twice to learn its columns, and where there will be no extract
+		// the connection is closed.
+		if s.ColumnsOnly {
+			defer conn.Close()
+		}
 		statement, err := conn.Query(ctx, s.Pipeline.SQL)
 		if err != nil {
 			f.Input.Source.MetadataError = err.Error()
 			return
 		}
 		f.Input.Source.Columns = statement.Columns()
+		if s.ColumnsOnly {
+			return
+		}
 		db := s.Connection.db
 		f.Extract = func(ctx context.Context, duckTable string) (int64, error) {
 			return statement.Stage(ctx, db, duckTable)

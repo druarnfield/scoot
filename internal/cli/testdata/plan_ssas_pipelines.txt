@@ -1,0 +1,34 @@
+scoot plan   project finance_dw   environment prod   5 pipelines selected
+Metadata only: no source rows were read. A clean plan does not prove the account may read the rows.
+
+  PIPELINE    STRATEGY       TARGET             ACTION         DEFINITION  NOTES
+! budget      full           dw.stg.budget      REPLACE TABLE  1 change    grants lost; 1 warning
+x photos      full           dw.stg.photos      BLOCKED        -           refused type
+! sales       group replace  dw.stg.sales       CREATE TABLE   new         1 warning
+x sales_old   full           dw.stg.sales_old   BLOCKED        -           source metadata failed
+x sales_shut  full           dw.stg.sales_shut  BLOCKED        -           source unreachable
+
+Details (only pipelines marked ! or x)
+
+! budget   replaces the table dw.stg.budget: its definition changed; its 1,200 rows are discarded and grants made directly on it are lost
+    ~ Amount  decimal(19,4) -> float
+    warning: Year is a string whose length an SSAS result does not give, and lands as nvarchar(4000); declare its type under the pipeline's columns to give it its own
+
+x photos   refused_type: the query has a type scoot cannot carry to a target: column Photo is xsd:base64Binary; cast or drop the column in a query
+
+! sales   first run: creates the table dw.stg.sales
+    grouped by Month
+    clustered index on Month, Product Code
+    + Month         bigint NOT NULL
+    + Region        nvarchar(4000)   warning: Region is a string whose length an SSAS result does not give, and lands as nvarchar(4000); declare its type under the pipeline's columns to give it its own
+    + Product Code  nvarchar(20)
+    + Amount        decimal(19,4)
+    + Ratio         float
+    + Closed At     datetime2(6)
+    + Final         bit
+
+x sales_old   source_metadata_failed: the columns of the query could not be read from the source gone: xmla: the server refused the statement: 0xC1180001 Either the user, 'CORP\reader', does not have access to the 'Sales' database, or the database does not exist.
+
+x sales_shut   source_unreachable: the source shut could not be connected to: xmla: connect to ssas.corp:2383: connection refused; check its connection values and that it is up
+
+Plan: 2 would run, 3 blocked, 0 skipped, 2 warnings.

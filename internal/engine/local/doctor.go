@@ -453,6 +453,11 @@ func (d *doctor) sources() {
 		if !d.loaded[extension] || len(project.MissingEnvVars(d.lookup, src.EnvVars())) > 0 {
 			continue
 		}
+		if src.SSAS != nil {
+			// The check that logs in and runs a fixed statement is not built.
+			d.check(engine.CheckSourceConnects, src.Name, false, "this engine cannot read an ssas source yet")
+			continue
+		}
 		conn := pipelinerun.ConnectSource(d.ctx, d.db, fmt.Sprintf("src_%d", i), src, d.lookup)
 		if why := cmp.Or(conn.Unreachable, conn.MetadataError); why != "" {
 			d.check(engine.CheckSourceConnects, src.Name, false, "%s", why)

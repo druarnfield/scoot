@@ -92,7 +92,7 @@ func planText(result engine.PlanResult) string {
 	if result.RunKey != nil {
 		fmt.Fprintf(&b, "   run key %q", *result.RunKey)
 	}
-	b.WriteString("\nMetadata only: no source rows were read.\n")
+	b.WriteString("\nMetadata only: no source rows were read. A clean plan does not prove the account may read the rows.\n")
 	if !result.StateSchemaExists {
 		b.WriteString("The state schema _scoot does not exist: the first run creates it, and until then no target is a managed target.\n")
 	}
