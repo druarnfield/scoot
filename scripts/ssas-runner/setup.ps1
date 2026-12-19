@@ -13,25 +13,28 @@ $ProgressPreference = 'SilentlyContinue'
 # one, so the live suite finds its port through the SQL Server Browser.
 $instance = if ($Mode -eq 'tabular') { 'MSSQLSERVER' } else { 'SCOOTMD' }
 
-# --- Two local accounts. The administrator makes the databases, below, and is
-# used for nothing else. The reader is in Users only: the live suite logs in
-# as it, and its password is the only one that leaves this script.
-function New-Account([string]$Name, [string]$Group) {
+# --- Two local accounts, in Users only. The administrator makes the databases,
+# below, and is used for nothing else. The live suite logs in as the reader,
+# whose password is the only one that leaves this script.
+function New-Account([string]$Name) {
     $password = [guid]::NewGuid().ToString() + 'Aa1!'
     Write-Host "::add-mask::$password"
     $secure = ConvertTo-SecureString $password -AsPlainText -Force
     New-LocalUser -Name $Name -Password $secure -PasswordNeverExpires | Out-Null
-    Add-LocalGroupMember -Group $Group -Member $Name
+    Add-LocalGroupMember -Group Users -Member $Name
     $password
 }
-$adminPassword = New-Account 'scootadmin' 'Administrators'
-$readerPassword = New-Account 'scootreader' 'Users'
+$adminPassword = New-Account 'scootadmin'
+$readerPassword = New-Account 'scootreader'
+$admin = "$env:COMPUTERNAME\scootadmin"
 $reader = "$env:COMPUTERNAME\scootreader"
 
 # --- SQL Server 2022 Developer, Analysis Services only. The package downloads
 # the ISO: Microsoft's small web installer hangs without a desktop.
+# The administrator is named itself, not through BUILTIN\Administrators: a
+# process started with its credential has a token without that membership.
 $watch = [Diagnostics.Stopwatch]::StartNew()
-choco install sql-server-2022 -y --no-progress --params "'/FEATURES=AS /ASSERVERMODE=$($Mode.ToUpper()) /INSTANCENAME=$instance /ASSYSADMINACCOUNTS=BUILTIN\Administrators'"
+choco install sql-server-2022 -y --no-progress --params "'/FEATURES=AS /ASSERVERMODE=$($Mode.ToUpper()) /INSTANCENAME=$instance /ASSYSADMINACCOUNTS=$admin'"
 $code = $LASTEXITCODE
 "install took $([int]$watch.Elapsed.TotalSeconds)s, exit code $code"
 if ($code -notin 0, 3010) {
@@ -57,7 +60,7 @@ $work = 'C:\scoot-ssas'
 New-Item -ItemType Directory -Force $work | Out-Null
 icacls $work /grant 'Everyone:(OI)(CI)F' | Out-Null
 Copy-Item "$PSScriptRoot\databases.ps1", "$PSScriptRoot\model.tmsl.json" $work
-$credential = [pscredential]::new("$env:COMPUTERNAME\scootadmin", (ConvertTo-SecureString $adminPassword -AsPlainText -Force))
+$credential = [pscredential]::new($admin, (ConvertTo-SecureString $adminPassword -AsPlainText -Force))
 $process = Start-Process (Get-Process -Id $PID).Path -Credential $credential -WorkingDirectory $work -Wait -PassThru `
     -RedirectStandardOutput "$work\out.log" -RedirectStandardError "$work\err.log" `
     -ArgumentList '-NoProfile', '-NonInteractive', '-File', "$work\databases.ps1", '-Mode', $Mode, '-Reader', $reader
