@@ -53,6 +53,9 @@ type Connection struct {
 	// socket is the connection's socket, kept so that a read in flight can
 	// be ended from another goroutine.
 	socket socket
+	// addr is the host and port of the socket, and user and database are
+	// the configuration's, for what an error says.
+	addr, user, database string
 	// statement is the statement whose rows are open, if any.
 	statement *Statement
 }
@@ -73,21 +76,23 @@ func (s *socket) abort() {
 	}
 }
 
-// Open connects and logs in. The error of a failed attempt is the XMLA
-// client's.
+// Open connects and logs in, once. The error of a failed attempt says in
+// scoot's words which step failed, and holds the XMLA client's.
 func Open(ctx context.Context, cfg Config) (*Connection, error) {
-	c := &Connection{}
+	c := &Connection{user: cfg.User, database: cfg.Database}
+	connected := false
 	user, domain := splitUser(cfg.User)
 	conn, err := xmla.Open(ctx, xmla.Config{
 		Host: cfg.Host, Port: cfg.Port, Instance: cfg.Instance, Database: cfg.Database,
 		User: user, Domain: domain, Password: cfg.Password,
 		Dial: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			// The lookup of an instance dials first; the last socket
+			// dialled is the connection's.
 			nc, err := (&net.Dialer{}).DialContext(ctx, network, addr)
+			c.addr, connected = addr, err == nil
 			if err != nil {
 				return nil, err
 			}
-			// The lookup of an instance dials first; the last socket
-			// dialled is the connection's.
 			c.socket.mu.Lock()
 			c.socket.nc = nc
 			c.socket.mu.Unlock()
@@ -95,7 +100,7 @@ func Open(ctx context.Context, cfg Config) (*Connection, error) {
 		},
 	})
 	if err != nil {
-		return nil, err
+		return nil, openFailure(cfg, c.addr, connected, err)
 	}
 	c.conn = conn
 	return c, nil
@@ -132,7 +137,7 @@ func (c *Connection) Query(ctx context.Context, statement string) (*Statement, e
 	rows, err := c.conn.Query(ctx, statement)
 	stop()
 	if err != nil {
-		return nil, cancelled(ctx, err)
+		return nil, cancelled(ctx, c.statementFailure(err))
 	}
 	st := &Statement{conn: c, rows: rows, columns: make([]source.Column, len(rows.Columns()))}
 	for i, col := range rows.Columns() {
@@ -140,6 +145,24 @@ func (c *Connection) Query(ctx context.Context, statement string) (*Statement, e
 	}
 	c.statement = st
 	return st, nil
+}
+
+// fixedStatement is what Check sends: it reads nothing of the database and
+// every server answers it.
+const fixedStatement = `EVALUATE ROW("ok", 1)`
+
+// Check runs one fixed statement and reads its answer to the end. It is how
+// a database that cannot be opened is found, since the login does not name
+// one.
+func (c *Connection) Check(ctx context.Context) error {
+	st, err := c.Query(ctx, fixedStatement)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	for st.rows.Next() {
+	}
+	return c.statementFailure(st.rows.Err())
 }
 
 // Columns are the statement's columns in the order of its schema block: each

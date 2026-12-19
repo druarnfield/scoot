@@ -1,7 +1,6 @@
 package local
 
 import (
-	"cmp"
 	"context"
 	"encoding/pem"
 	"errors"
@@ -443,22 +442,20 @@ func (d *doctor) targetsWithoutPipeline(instance *mssql.Server, settings project
 
 // sources checks every source in the project, used by a pipeline or not.
 // One is left out when its extension did not load or a variable it needs is
-// unset.
+// unset. An SSAS source needs no extension.
 func (d *doctor) sources() {
 	for i, src := range d.project.Sources {
 		extension := alwaysLoaded
 		if src.Type == project.SourceOracle {
 			extension = "oracle_scanner"
 		}
-		if !d.loaded[extension] || len(project.MissingEnvVars(d.lookup, src.EnvVars())) > 0 {
+		if src.Type != project.SourceSSAS && !d.loaded[extension] || len(project.MissingEnvVars(d.lookup, src.EnvVars())) > 0 {
 			continue
 		}
-		conn := pipelinerun.ConnectSource(d.ctx, d.db, fmt.Sprintf("src_%d", i), src, d.lookup)
-		if why := cmp.Or(conn.Unreachable, conn.MetadataError); why != "" {
+		if why := pipelinerun.CheckSource(d.ctx, d.db, fmt.Sprintf("src_%d", i), src, d.lookup); why != "" {
 			d.check(engine.CheckSourceConnects, src.Name, false, "%s", why)
 			continue
 		}
-		conn.Close()
 		d.check(engine.CheckSourceConnects, src.Name, true, "connected and answered a query")
 	}
 }

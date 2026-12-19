@@ -157,6 +157,9 @@ func Decide(in Input) Decision {
 	// The source first: without its columns there is no definition.
 	src := in.Source
 	switch {
+	case src.Type == project.SourceSSAS && strings.HasSuffix(src.Unreachable, "."):
+		// A message in whole sentences ends in advice of its own.
+		return blocked(engine.BlockSourceUnreachable, "the source %s could not be connected to: %s", src.Name, src.Unreachable)
 	case src.Unreachable != "":
 		return blocked(engine.BlockSourceUnreachable,
 			"the source %s could not be connected to: %s; check its connection values and that it is up", src.Name, src.Unreachable)

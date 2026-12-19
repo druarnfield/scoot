@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/druarnfield/scoot/internal/engine"
 	"github.com/druarnfield/scoot/internal/mssql"
 	"github.com/druarnfield/scoot/internal/testdb"
 	"github.com/druarnfield/scoot/internal/xmla/xmlatest"
@@ -48,5 +49,46 @@ func TestImageSSASPipeline(t *testing.T) {
 	if len(rows) != 2 || mssql.Int(rows[0][0]) != 1 || mssql.String(rows[0][1]) != "12.5000" || mssql.String(rows[0][2]) != "één" ||
 		mssql.Int(rows[1][0]) != 2 || !mssql.Null(rows[1][1]) || !mssql.Null(rows[1][2]) {
 		t.Errorf("rows: %v", rows)
+	}
+}
+
+// The image's `doctor` checks an SSAS source, and a refused login fails it
+// in the words of the SSAS spec #123, section 12.
+func TestImageDoctorChecksAnSSASSource(t *testing.T) {
+	img := image(t)
+	t.Parallel()
+	f := testdb.New(t)
+	srv := xmlatest.Start(t, xmlatest.Options{})
+	ok := []xmlatest.Field{{Name: "[ok]", Type: "xsd:long"}}
+	name := xmlatest.ElementName(ok[0].Name)
+	srv.Reply(`EVALUATE ROW("ok", 1)`, xmlatest.Rowset(ok, "<"+name+">1</"+name+">"))
+	source := func(password string) string {
+		return fmt.Sprintf("type: ssas\nhost: %s\nport: %d\ndatabase: Sales\nuser: %s\\%s\npassword: {env: %s}\n",
+			srv.Host(), srv.Port(), xmlatest.Domain, xmlatest.User, password)
+	}
+	dir := imageProject(t, f, map[string]string{
+		"sales": "source: cube\nlanguage: dax\nquery: EVALUATE Sales\ntarget: " + f.Table("sales") + "\nstrategy: full\n",
+	}, map[string]string{
+		"sources/cube.yaml":       source("CUBE_PASSWORD"),
+		"sources/locked_out.yaml": source("LOCKED_OUT_PASSWORD"),
+	})
+	vars := f.Env()
+	vars["CUBE_PASSWORD"], vars["LOCKED_OUT_PASSWORD"] = xmlatest.Password, "not-the-password"
+
+	r := scootCommand(t, img, dir, vars, "doctor", "--format", "json")
+	if r.code != 1 || r.stderr != "" {
+		t.Fatalf("exit %d, stderr %q; want exit 1 and nothing on stderr\n%s", r.code, r.stderr, r.stdout)
+	}
+	found := map[string]engine.Check{}
+	for _, c := range doctorDocument(t, r).Checks {
+		if c.Check == engine.CheckSourceConnects {
+			found[c.Subject] = c
+		}
+	}
+	if c := found["cube"]; !c.OK {
+		t.Errorf("source_connects of cube: %+v", c)
+	}
+	if c := found["locked_out"]; c.OK || !strings.Contains(c.Message, "closed the connection during login as "+xmlatest.Domain+`\`+xmlatest.User+".") {
+		t.Errorf("source_connects of locked_out: %+v", c)
 	}
 }
