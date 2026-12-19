@@ -41,6 +41,12 @@ type Error struct {
 	Column    string // set when the error is about one cell
 	Row       int    // counts from 1, in the order received
 
+	// Instance is set when Open had looked an instance up and failed after
+	// it. Where Config.Instance is set and this is nil, the lookup itself
+	// failed: Connection is a Browser that could not be reached, and Refused
+	// a name it does not know.
+	Instance *Instance
+
 	text string
 	err  error
 }

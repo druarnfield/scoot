@@ -1,6 +1,7 @@
 // Package xmla is scoot's XMLA client: it logs in to SQL Server Analysis
 // Services over the native TCP binding with NTLM and keeps a sealed
-// connection (spec #123, sections 3 and 4). It imports the standard library
+// connection (spec #123, sections 3 and 4). A named instance's port is asked of
+// the SQL Server Browser first (lookup.go). It imports the standard library
 // and Azure/go-ntlmssp only, and nothing of scoot's, so that it can be lifted
 // into a module of its own.
 //
@@ -27,8 +28,12 @@ import (
 
 // Config says where and as whom to open a connection.
 type Config struct {
-	Host     string
+	Host string
+	// Exactly one of Port and Instance is set. An instance's port is asked of
+	// the SQL Server Browser on every Open, because it moves when the
+	// instance restarts.
 	Port     int
+	Instance string
 	Database string
 
 	// User, Domain and Password are the Windows account. A user written
@@ -40,8 +45,8 @@ type Config struct {
 	Dial func(ctx context.Context, network, addr string) (net.Conn, error)
 }
 
-// openLimit bounds the connect and the login together (spec #123, section
-// 3). It is fixed, and declared nowhere a user can reach.
+// openLimit bounds the lookup, the connect and the login together (spec #123,
+// section 3). It is fixed, and declared nowhere a user can reach.
 var openLimit = 30 * time.Second
 
 // endSessionWait is how long Close waits for the reply to EndSession.
@@ -65,18 +70,22 @@ type Conn struct {
 	closed    bool
 }
 
-// Open connects to cfg.Host on cfg.Port, logs in with NTLM, sets up the seal
-// and begins a session, all inside a fixed 30 seconds.
+// Open connects to cfg.Host, logs in with NTLM, sets up the seal and begins a
+// session. With cfg.Instance it first asks the SQL Server Browser for the
+// instance's port. All of it happens inside a fixed 30 seconds.
 func Open(ctx context.Context, cfg Config) (*Conn, error) {
-	if cfg.Port <= 0 || cfg.Port > 65535 {
+	if (cfg.Port != 0) == (cfg.Instance != "") {
+		return nil, fmt.Errorf("xmla: open %s: exactly one of Port and Instance must be set", cfg.Host)
+	}
+	if cfg.Instance == "" && !isPort(cfg.Port) {
 		return nil, fmt.Errorf("xmla: open %s: port %d is not a TCP port", cfg.Host, cfg.Port)
 	}
-	addr := net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port))
-	limit := fmt.Errorf("the connect and the login did not finish within %v", openLimit)
+	limit := fmt.Errorf("the connection was not open within %v", openLimit)
 	ctx, cancel := context.WithTimeoutCause(ctx, openLimit, limit)
 	defer cancel()
 
-	c, err := open(ctx, cfg, addr)
+	var at progress
+	c, err := open(ctx, cfg, &at)
 	if err == nil {
 		return c, nil
 	}
@@ -85,18 +94,48 @@ func Open(ctx context.Context, cfg Config) (*Conn, error) {
 	// connection failure (spec #123, section 7).
 	switch cause := context.Cause(ctx); {
 	case cause == limit:
-		return nil, &Error{Kind: Connection, text: "open " + addr, err: limit}
+		return nil, &Error{Kind: Connection, Instance: at.instance, text: at.step, err: limit}
 	case cause != nil:
-		return nil, fmt.Errorf("xmla: open %s: %w", addr, cause)
+		return nil, fmt.Errorf("xmla: %s: %w", at.step, cause)
 	}
 	var classified *Error
 	if errors.As(err, &classified) {
+		classified.Instance = at.instance
 		return nil, err
 	}
-	return nil, &Error{Kind: Connection, text: "open " + addr, err: err}
+	return nil, &Error{Kind: Connection, Instance: at.instance, text: at.step, err: err}
 }
 
-func open(ctx context.Context, cfg Config, addr string) (*Conn, error) {
+// progress is how far Open got, for the error it returns.
+type progress struct {
+	step     string    // what it was doing
+	instance *Instance // what the lookup found, once it has
+}
+
+func open(ctx context.Context, cfg Config, at *progress) (*Conn, error) {
+	port, suffix := cfg.Port, ""
+	if cfg.Instance != "" {
+		browser := address(cfg.Host, browserPort)
+		at.step = fmt.Sprintf("look up instance %s on %s", cfg.Instance, browser)
+		found, err := lookupInstance(ctx, cfg, browser)
+		if err != nil {
+			return nil, err
+		}
+		at.instance = found
+		port, suffix = found.Port, fmt.Sprintf(" (instance %s)", found.Name)
+	}
+	addr := address(cfg.Host, port)
+	at.step = "open " + addr + suffix
+	return connect(ctx, cfg, addr, func(c *Conn) error { return c.handshake(cfg) })
+}
+
+func isPort(n int) bool { return n > 0 && n <= 65535 }
+
+func address(host string, port int) string { return net.JoinHostPort(host, strconv.Itoa(port)) }
+
+// connect opens a socket to addr and runs do on it, both under ctx. The
+// socket is closed when either fails.
+func connect(ctx context.Context, cfg Config, addr string, do func(*Conn) error) (*Conn, error) {
 	dial := cfg.Dial
 	if dial == nil {
 		dial = (&net.Dialer{}).DialContext
@@ -115,7 +154,7 @@ func open(ctx context.Context, cfg Config, addr string) (*Conn, error) {
 	stop := context.AfterFunc(ctx, func() { _ = nc.SetDeadline(time.Unix(1, 0)) })
 
 	c := &Conn{nc: nc, br: bufio.NewReaderSize(nc, 64<<10)}
-	err = c.handshake(cfg)
+	err = do(c)
 	if !stop() && err == nil {
 		err = context.Cause(ctx)
 	}

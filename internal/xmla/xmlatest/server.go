@@ -79,10 +79,18 @@ type Options struct {
 	CorruptSeal bool
 
 	EndSession EndSessionReply
+
+	// Browser, when set, puts a SQL Server Browser on port 2382 of the
+	// server's address.
+	Browser *Browser
 }
 
 // Stats is what the fake has seen so far.
 type Stats struct {
+	// Connections counts the sockets opened to the server's own port, and
+	// Lookups the requests its Browser read.
+	Connections, Lookups int
+
 	Logins, Refusals             int
 	SessionsBegun, SessionsEnded int
 	// SealedMessages counts the messages received after a login.
@@ -107,15 +115,36 @@ type Server struct {
 // Start runs a fake server on a loopback port until the test ends.
 func Start(tb testing.TB, opts Options) *Server {
 	tb.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		tb.Fatalf("xmlatest: %v", err)
+	var ln, browser net.Listener
+	if opts.Browser != nil {
+		ln, browser = listenWithBrowser(tb)
+	} else {
+		var err error
+		if ln, err = net.Listen("tcp", "127.0.0.1:0"); err != nil {
+			tb.Fatalf("xmlatest: %v", err)
+		}
 	}
 	s := &Server{opts: opts, ln: ln, conns: map[net.Conn]struct{}{}, sessions: map[string]bool{}}
 	s.handlers.Add(1)
-	go s.accept()
+	go s.accept(ln, func(conn net.Conn) {
+		s.count(func(st *Stats) { st.Connections++ })
+		s.serve(conn)
+	})
+	if browser != nil {
+		s.handlers.Add(1)
+		go s.accept(browser, s.serveBrowser)
+		if opts.Browser.Reply == BrowserNotRunning {
+			_ = browser.Close()
+		}
+		if opts.Browser.Stopped {
+			_ = ln.Close()
+		}
+	}
 	tb.Cleanup(func() {
 		_ = ln.Close()
+		if browser != nil {
+			_ = browser.Close()
+		}
 		s.DropConnections()
 		s.handlers.Wait()
 	})
@@ -123,7 +152,7 @@ func Start(tb testing.TB, opts Options) *Server {
 }
 
 // Host is the address the fake listens on.
-func (s *Server) Host() string { return "127.0.0.1" }
+func (s *Server) Host() string { return s.ln.Addr().(*net.TCPAddr).IP.String() }
 
 // Port is the TCP port the fake listens on.
 func (s *Server) Port() int { return s.ln.Addr().(*net.TCPAddr).Port }
@@ -170,10 +199,10 @@ func (s *Server) count(f func(*Stats)) {
 	f(&s.stats)
 }
 
-func (s *Server) accept() {
+func (s *Server) accept(ln net.Listener, serve func(net.Conn)) {
 	defer s.handlers.Done()
 	for {
-		conn, err := s.ln.Accept()
+		conn, err := ln.Accept()
 		if err != nil {
 			return
 		}
@@ -183,7 +212,7 @@ func (s *Server) accept() {
 		s.handlers.Add(1)
 		go func() {
 			defer s.handlers.Done()
-			s.serve(conn)
+			serve(conn)
 			// serve returns when the socket is closed, by the client or by
 			// the fake: only then does it leave the count.
 			s.mu.Lock()
