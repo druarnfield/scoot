@@ -1,0 +1,446 @@
+package xmla
+
+// Rows, and the narrow tokenizer that reads <row> elements (spec #123,
+// section 4, "Reading a response").
+//
+// The tokenizer reads only what a rowset holds after its schema block: row
+// elements, each a run of cells that hold text, and then the end tags that
+// close the document. It reads no comments, CDATA sections, processing
+// instructions or elements inside a cell, and says so when it meets one.
+//
+// Scoot runs with asynchronous preemption off (ADR 0009), so a loop that
+// calls no function cannot be stopped by the scheduler or the collector.
+// Every loop here is built around a function call: bytes are searched with
+// the bytes package and taken from the buffer a slice at a time, never
+// walked one by one.
+
+import (
+	"bufio"
+	"bytes"
+	"errors"
+	"io"
+	"strconv"
+	"unicode/utf8"
+)
+
+// Rows is the rowset of one statement, read a row at a time as its bytes
+// arrive.
+type Rows struct {
+	c     *Conn
+	br    *bufio.Reader
+	cols  []Column
+	names [][]byte // the element that carries each column
+	row   []Value
+	seen  []bool
+	open  []string // the elements to close after the rows, innermost last
+
+	n    int // rows read
+	done bool
+	err  error
+
+	tag, text, plain []byte
+}
+
+func newRows(c *Conn, cols []Column, names [][]byte, open []string) *Rows {
+	return &Rows{
+		c: c, br: c.body, cols: cols, names: names, open: open,
+		row: make([]Value, len(cols)), seen: make([]bool, len(cols)),
+	}
+}
+
+// Columns are the rowset's columns, in the order of its schema block.
+func (r *Rows) Columns() []Column { return r.cols }
+
+// Next reads the next row and reports whether there is one. After it returns
+// false, Err says whether the rows ended or failed.
+func (r *Rows) Next() bool {
+	if r.done {
+		return false
+	}
+	more, err := r.next()
+	if err != nil {
+		r.done, r.err = true, r.c.fail(err)
+		r.c.rows = nil
+		return false
+	}
+	if !more {
+		// The response was read to its end: the connection can be used
+		// again.
+		r.done = true
+		r.c.rows = nil
+	}
+	return more
+}
+
+// Row is the row Next read, one value for each column. It is valid until the
+// next call of Next.
+func (r *Rows) Row() []Value { return r.row }
+
+// Err is the error that ended the rows, or nil when they were read to their
+// end.
+func (r *Rows) Err() error { return r.err }
+
+// Close stops reading. Before the end of the rows it leaves the rest of the
+// response unread, so the connection is broken from then on.
+func (r *Rows) Close() error {
+	if !r.done {
+		r.done = true
+		r.c.broken = true
+		r.c.rows = nil
+	}
+	return nil
+}
+
+// maxTag bounds one tag. A response has no size limit, but a tag is an
+// element's name and its attributes.
+const maxTag = 1 << 20
+
+const (
+	tagStart = iota
+	tagEnd
+	tagEmpty // <name/>
+)
+
+// next reads one row into r.row, or the document's end.
+func (r *Rows) next() (bool, error) {
+	form, name, _, err := r.nextTag()
+	if err != nil {
+		return false, err
+	}
+	if form == tagEnd || string(name) != "row" {
+		return false, r.finish(form, name)
+	}
+	r.n++
+	for i := range r.row {
+		r.row[i], r.seen[i] = Value{Kind: Null}, false
+	}
+	at := 0 // the column a cell is looked for first: the one after the last
+	for form == tagStart {
+		cellForm, name, attrs, err := r.nextTag()
+		if err != nil {
+			return false, err
+		}
+		if cellForm == tagEnd {
+			if string(name) != "row" {
+				return false, responseError("row %d is closed by </%s>", r.n, name)
+			}
+			break
+		}
+		i := r.column(name, at)
+		if i < 0 {
+			return false, responseError("row %d holds an element, %s, that the schema block does not declare", r.n, name)
+		}
+		if r.seen[i] {
+			return false, r.cellError(i, errors.New("the row holds the column twice"))
+		}
+		r.seen[i], at = true, i+1
+		if err := r.cell(i, cellForm, attrs); err != nil {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+// column finds the column an element carries, looking from column at on,
+// since a row's cells come in the schema's order.
+func (r *Rows) column(name []byte, at int) int {
+	for k := range r.names {
+		i := (at + k) % len(r.names)
+		if bytes.Equal(r.names[i], name) {
+			return i
+		}
+	}
+	return -1
+}
+
+// cell reads the rest of one cell, whose start tag was just read, into
+// r.row[i].
+func (r *Rows) cell(i int, form int, attrs []byte) error {
+	null := false
+	if len(attrs) > 0 {
+		var err error
+		if null, err = nilAttribute(attrs); err != nil {
+			return r.cellError(i, err)
+		}
+	}
+	text := []byte(nil)
+	if form == tagStart {
+		if err := r.readText(); err != nil {
+			return r.ended(err)
+		}
+		endForm, name, _, err := r.readTag()
+		if err != nil {
+			return err
+		}
+		if endForm != tagEnd {
+			return r.cellError(i, errors.New("the cell holds an element, "+string(name)+", where only text is read"))
+		}
+		if !bytes.Equal(name, r.names[i]) {
+			return r.cellError(i, errors.New("the cell is closed by </"+string(name)+">"))
+		}
+		if text, err = r.unescape(r.text); err != nil {
+			return r.cellError(i, err)
+		}
+	}
+	if null {
+		return nil // the row was filled with nulls
+	}
+	// The column's declared type decides how the cell is read; an xsi:type
+	// on the cell itself is not looked at.
+	v, err := parseValue(r.cols[i].Type, text)
+	if err != nil {
+		return r.cellError(i, err)
+	}
+	r.row[i] = v
+	return nil
+}
+
+// cellError is a Response error about one cell. It names the column and the
+// row and never holds the cell's value.
+func (r *Rows) cellError(i int, err error) error {
+	return &Error{
+		Kind: Response, Column: r.cols[i].Name, Row: r.n, err: err,
+		text: "row " + strconv.Itoa(r.n) + ", column " + strconv.Quote(r.cols[i].Name),
+	}
+}
+
+// finish reads what follows the last row: the end tags of the elements the
+// head of the response opened, and then the end of the message.
+func (r *Rows) finish(form int, name []byte) error {
+	for {
+		if form != tagEnd {
+			return responseError("an element, %s, follows the rows; only rows are read", name)
+		}
+		last := len(r.open) - 1
+		if last < 0 {
+			return responseError("the reply closes an element, %s, it did not open", name)
+		}
+		if local := name[bytes.IndexByte(name, ':')+1:]; string(local) != r.open[last] {
+			return responseError("the reply closes %s with </%s>", r.open[last], name)
+		}
+		r.open = r.open[:last]
+		if last == 0 {
+			break
+		}
+		var err error
+		if form, name, _, err = r.nextTag(); err != nil {
+			return err
+		}
+	}
+	// The message is read to its end, so the next one starts clean.
+	err := r.readText()
+	if err == nil {
+		return responseError("the reply carries on after its document has closed")
+	}
+	if err != io.EOF {
+		return err
+	}
+	if !onlySpace(r.text) {
+		return responseError("text follows the reply's document")
+	}
+	return nil
+}
+
+// nextTag skips the white space between elements and reads the tag after
+// it.
+func (r *Rows) nextTag() (form int, name, attrs []byte, err error) {
+	if err := r.readText(); err != nil {
+		return 0, nil, nil, r.ended(err)
+	}
+	if !onlySpace(r.text) {
+		return 0, nil, nil, responseError("text between the elements of row %d", r.n)
+	}
+	return r.readTag()
+}
+
+// ended turns the end of the message inside the document into a Response
+// error and leaves an error from the layers below as it is.
+func (r *Rows) ended(err error) error {
+	if err == io.EOF {
+		return responseError("the reply ends before its document is closed, after row %d", r.n)
+	}
+	return err
+}
+
+// readText reads text up to the next '<', which it leaves unread, into
+// r.text. The text may be any length.
+func (r *Rows) readText() error {
+	r.text = r.text[:0]
+	for {
+		chunk, err := r.br.ReadSlice('<')
+		switch err {
+		case nil:
+			r.text = append(r.text, chunk[:len(chunk)-1]...)
+			return r.br.UnreadByte()
+		case bufio.ErrBufferFull:
+			r.text = append(r.text, chunk...)
+		default:
+			r.text = append(r.text, chunk...)
+			return err
+		}
+	}
+}
+
+// readTag reads one tag, from its '<' through its '>', and returns its form,
+// its name and its attributes as written. They are valid until the next
+// read.
+func (r *Rows) readTag() (form int, name, attrs []byte, err error) {
+	r.tag = r.tag[:0]
+	quote := byte(0)
+	for {
+		chunk, err := r.br.ReadSlice('>')
+		if err != nil && err != bufio.ErrBufferFull {
+			return 0, nil, nil, r.ended(err)
+		}
+		r.tag = append(r.tag, chunk...)
+		if len(r.tag) > maxTag {
+			return 0, nil, nil, responseError("a tag in row %d is longer than %d bytes", r.n, maxTag)
+		}
+		// A '>' inside a quoted attribute value does not end the tag.
+		if quote = quoteAfter(chunk, quote); quote == 0 && err == nil {
+			break
+		}
+	}
+	body := r.tag[1 : len(r.tag)-1]
+	switch {
+	case len(body) > 0 && (body[0] == '!' || body[0] == '?'):
+		return 0, nil, nil, responseError("the rows hold a comment, a CDATA section or a processing instruction, which are not read")
+	case len(body) > 0 && body[0] == '/':
+		form, body = tagEnd, body[1:]
+	case len(body) > 0 && body[len(body)-1] == '/':
+		form, body = tagEmpty, body[:len(body)-1]
+	}
+	name = body
+	if i := bytes.IndexAny(body, " \t\r\n"); i >= 0 {
+		name, attrs = body[:i], bytes.TrimLeft(body[i:], " \t\r\n")
+	}
+	if len(name) == 0 || form == tagEnd && len(attrs) > 0 {
+		return 0, nil, nil, responseError("a tag in row %d is not well formed", r.n)
+	}
+	return form, name, attrs, nil
+}
+
+// quoteAfter follows quoted attribute values through b. It is given the
+// quote that was open before b, or 0, and returns the one open after it.
+func quoteAfter(b []byte, quote byte) byte {
+	for len(b) > 0 {
+		if quote != 0 {
+			i := bytes.IndexByte(b, quote)
+			if i < 0 {
+				return quote
+			}
+			b, quote = b[i+1:], 0
+			continue
+		}
+		i := bytes.IndexAny(b, `"'`)
+		if i < 0 {
+			return 0
+		}
+		quote, b = b[i], b[i+1:]
+	}
+	return quote
+}
+
+func onlySpace(b []byte) bool {
+	return len(b) == 0 || len(bytes.TrimLeft(b, " \t\r\n")) == 0
+}
+
+// nilAttribute reports whether a start tag's attributes hold xsi:nil with a
+// true value. Every other attribute, a cell's own xsi:type among them, is
+// passed over.
+func nilAttribute(attrs []byte) (bool, error) {
+	null := false
+	for {
+		attrs = bytes.TrimLeft(attrs, " \t\r\n")
+		if len(attrs) == 0 {
+			return null, nil
+		}
+		eq := bytes.IndexByte(attrs, '=')
+		if eq < 0 {
+			return false, errors.New("an attribute of the cell is not well formed")
+		}
+		name := bytes.TrimRight(attrs[:eq], " \t\r\n")
+		rest := bytes.TrimLeft(attrs[eq+1:], " \t\r\n")
+		if len(name) == 0 || len(rest) == 0 || rest[0] != '"' && rest[0] != '\'' {
+			return false, errors.New("an attribute of the cell is not well formed")
+		}
+		end := bytes.IndexByte(rest[1:], rest[0])
+		if end < 0 {
+			return false, errors.New("an attribute of the cell is not well formed")
+		}
+		value := rest[1 : 1+end]
+		if string(name) == "xsi:nil" && (string(value) == "true" || string(value) == "1") {
+			null = true
+		}
+		attrs = rest[end+2:]
+	}
+}
+
+// unescape returns text with its character and entity references replaced
+// and its line ends made "\n", as an XML parser gives it. Text with neither
+// is returned as it is.
+func (r *Rows) unescape(text []byte) ([]byte, error) {
+	if bytes.IndexByte(text, '&') < 0 && bytes.IndexByte(text, '\r') < 0 {
+		return text, nil
+	}
+	out := r.plain[:0]
+	for {
+		i := bytes.IndexAny(text, "&\r")
+		if i < 0 {
+			out = append(out, text...)
+			break
+		}
+		out = append(out, text[:i]...)
+		if text[i] == '\r' {
+			out = append(out, '\n')
+			text = text[i+1:]
+			if len(text) > 0 && text[0] == '\n' {
+				text = text[1:]
+			}
+			continue
+		}
+		end := bytes.IndexByte(text[i:], ';')
+		if end < 0 {
+			return nil, errors.New("the cell holds a reference that is not closed")
+		}
+		var ok bool
+		if out, ok = appendReference(out, text[i+1:i+end]); !ok {
+			return nil, errors.New("the cell holds a reference that is not read")
+		}
+		text = text[i+end+1:]
+	}
+	r.plain = out
+	return out, nil
+}
+
+// appendReference appends what the reference between '&' and ';' stands
+// for: one of XML's five entities or a character by number.
+func appendReference(out []byte, ref []byte) ([]byte, bool) {
+	switch string(ref) {
+	case "lt":
+		return append(out, '<'), true
+	case "gt":
+		return append(out, '>'), true
+	case "amp":
+		return append(out, '&'), true
+	case "quot":
+		return append(out, '"'), true
+	case "apos":
+		return append(out, '\''), true
+	}
+	if len(ref) < 2 || ref[0] != '#' {
+		return out, false
+	}
+	digits, base := string(ref[1:]), 10
+	if digits[0] == 'x' {
+		digits, base = digits[1:], 16
+	}
+	n, err := strconv.ParseUint(digits, base, 32)
+	// The characters XML allows (XML 1.0, production 2).
+	allowed := n == 0x9 || n == 0xA || n == 0xD || n >= 0x20 && n <= 0xD7FF ||
+		n >= 0xE000 && n <= 0xFFFD || n >= 0x10000 && n <= 0x10FFFF
+	if err != nil || !allowed || digits[0] == '+' || digits[0] == '-' {
+		return out, false
+	}
+	return utf8.AppendRune(out, rune(n)), true
+}

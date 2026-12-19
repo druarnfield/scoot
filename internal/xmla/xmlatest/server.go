@@ -85,6 +85,8 @@ type Options struct {
 type Stats struct {
 	Logins, Refusals             int
 	SessionsBegun, SessionsEnded int
+	// Statements counts the Execute requests that carried a statement.
+	Statements int
 	// SealedMessages counts the messages received after a login.
 	SealedMessages int
 	// ByteOrderMarks counts the messages received, sealed or not, that began
@@ -101,6 +103,7 @@ type Server struct {
 	stats    Stats
 	conns    map[net.Conn]struct{}
 	sessions map[string]bool
+	replies  map[string]string
 	handlers sync.WaitGroup
 }
 
@@ -111,7 +114,7 @@ func Start(tb testing.TB, opts Options) *Server {
 	if err != nil {
 		tb.Fatalf("xmlatest: %v", err)
 	}
-	s := &Server{opts: opts, ln: ln, conns: map[net.Conn]struct{}{}, sessions: map[string]bool{}}
+	s := &Server{opts: opts, ln: ln, conns: map[net.Conn]struct{}{}, sessions: map[string]bool{}, replies: map[string]string{}}
 	s.handlers.Add(1)
 	go s.accept()
 	tb.Cleanup(func() {
@@ -133,6 +136,15 @@ func (s *Server) Stats() Stats {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.stats
+}
+
+// Reply makes the fake answer the statement with the document: a whole
+// response held as plaintext XML, sent as it is written. A statement nothing
+// was given for is answered with a fault.
+func (s *Server) Reply(statement, document string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.replies[statement] = document
 }
 
 // DropConnections closes every connection the fake holds, as a server that
@@ -322,9 +334,29 @@ func (p *peer) answer(body []byte) bool {
 
 	case req.session != "" && !p.known(req.session):
 		return p.write(unknownSession(req.session), o.ContentType) == nil
+
+	case req.statement != "":
+		p.s.mu.Lock()
+		document, ok := p.s.replies[req.statement]
+		p.s.stats.Statements++
+		p.s.mu.Unlock()
+		switch {
+		case !ok:
+			document = fault("3238658121", "Query (1, 1) The fake server holds no reply for this statement.")
+		case req.format != "Tabular":
+			// Without Format=Tabular SSAS answers with a cellset.
+			document = envelope("", cellset)
+		}
+		return p.write(document, o.ContentType) == nil
 	}
 	return p.write(envelope("", empty), o.ContentType) == nil
 }
+
+// cellset is the start of what SSAS sends for a statement that did not ask
+// for Format=Tabular: a root in the mddataset namespace.
+const cellset = `<ExecuteResponse xmlns="urn:schemas-microsoft-com:xml-analysis"><return>` +
+	`<root xmlns="urn:schemas-microsoft-com:xml-analysis:mddataset" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">` +
+	`<OlapInfo><CubeInfo/><AxesInfo/><CellInfo/></OlapInfo><Axes/><CellData/></root></return></ExecuteResponse>`
 
 func (p *peer) known(id string) bool {
 	p.s.mu.Lock()
@@ -497,12 +529,15 @@ type request struct {
 	begin   bool   // a BeginSession header
 	session string // the SessionId of a Session header
 	end     string // the SessionId of an EndSession header
+
+	statement string // the text of Statement
+	format    string // the text of the Format property
 }
 
 func parseRequest(body []byte) (request, error) {
 	var req request
 	dec := xml.NewDecoder(bytes.NewReader(body))
-	inToken := false
+	inside := ""
 	for {
 		tok, err := dec.Token()
 		if err == io.EOF {
@@ -519,9 +554,8 @@ func parseRequest(body []byte) (request, error) {
 					id = a.Value
 				}
 			}
+			inside = t.Name.Local
 			switch t.Name.Local {
-			case "SspiHandshake":
-				inToken = true
 			case "BeginSession":
 				req.begin = true
 			case "Session":
@@ -530,10 +564,15 @@ func parseRequest(body []byte) (request, error) {
 				req.end = id
 			}
 		case xml.EndElement:
-			inToken = false
+			inside = ""
 		case xml.CharData:
-			if inToken {
+			switch inside {
+			case "SspiHandshake":
 				req.token += string(t)
+			case "Statement":
+				req.statement += string(t)
+			case "Format":
+				req.format += string(t)
 			}
 		}
 	}
