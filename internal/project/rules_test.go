@@ -158,10 +158,10 @@ func TestASourcesTypeDecidesItsKeys(t *testing.T) {
 		`sources/erp.yaml:3: unknown key "service_name"`)
 
 	f = validProject().replace(t, "sources/erp.yaml", "type: sqlserver", "type: postgres")
-	wantProblems(t, load(t, f), `sources/erp.yaml:1: type: expected oracle or sqlserver, found "postgres"`)
+	wantProblems(t, load(t, f), `sources/erp.yaml:1: type: expected oracle, sqlserver or ssas, found "postgres"`)
 
 	f = validProject().replace(t, "sources/erp.yaml", "type: sqlserver\n", "")
-	wantProblems(t, load(t, f), `sources/erp.yaml:1: missing required key "type": oracle or sqlserver`)
+	wantProblems(t, load(t, f), `sources/erp.yaml:1: missing required key "type": oracle, sqlserver or ssas`)
 
 	// A source file that is not plain YAML is reported once.
 	f = validProject().replace(t, "sources/erp.yaml", "database: erp", "database: &db erp")

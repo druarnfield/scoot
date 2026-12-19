@@ -128,6 +128,61 @@
       ],
       "title": "A SQL Server source",
       "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "not": {
+        "required": [
+          "port",
+          "instance"
+        ]
+      },
+      "properties": {
+        "chunk_connections": {
+          "default": 4,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "database": {
+          "$ref": "#/$defs/value_string"
+        },
+        "host": {
+          "$ref": "#/$defs/value_string"
+        },
+        "instance": {
+          "$ref": "#/$defs/value_string"
+        },
+        "password": {
+          "$ref": "#/$defs/envRef"
+        },
+        "port": {
+          "$ref": "#/$defs/value_int",
+          "default": 2383
+        },
+        "time_limit_minutes": {
+          "default": 30,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "type": {
+          "enum": [
+            "ssas"
+          ],
+          "type": "string"
+        },
+        "user": {
+          "$ref": "#/$defs/value_string"
+        }
+      },
+      "required": [
+        "type",
+        "host",
+        "database",
+        "user",
+        "password"
+      ],
+      "title": "An SSAS source",
+      "type": "object"
     }
   ],
   "title": "A source file, sources/<name>.yaml"

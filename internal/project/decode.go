@@ -224,6 +224,13 @@ func (d *decoder) decodeValue(n *yaml.Node, out reflect.Value, key string, field
 		return dec.decodeNode(d, n, key)
 	}
 	switch out.Kind() {
+	case reflect.Pointer:
+		entry := reflect.New(out.Type().Elem())
+		if !d.decodeStruct(n, entry.Elem(), at(n), key+": ") {
+			return false
+		}
+		out.Set(entry)
+		return true
 	case reflect.String:
 		s, ok := d.str(n, key)
 		out.SetString(s)
@@ -263,6 +270,16 @@ func (d *decoder) decodeValue(n *yaml.Node, out reflect.Value, key string, field
 		entries := reflect.MakeMap(out.Type())
 		d.pairs(n, func(name, value *yaml.Node) {
 			fields.entries[key] = append(fields.entries[key], name.Value)
+			if out.Type().Elem().Kind() == reflect.String {
+				if value.Kind == yaml.AliasNode {
+					return
+				}
+				if s, ok := d.str(value, key); ok {
+					entries.SetMapIndex(reflect.ValueOf(name.Value), reflect.ValueOf(s))
+					fields.at[fmt.Sprintf("%s[%s]", key, name.Value)] = at(name)
+				}
+				return
+			}
 			entry := reflect.New(out.Type().Elem().Elem())
 			if d.decodeStruct(value, entry.Elem(), at(name), name.Value+": ") {
 				entries.SetMapIndex(reflect.ValueOf(name.Value), entry)
