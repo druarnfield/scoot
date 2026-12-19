@@ -8,7 +8,6 @@ package xmla
 import (
 	"bufio"
 	"encoding/binary"
-	"errors"
 	"io"
 )
 
@@ -52,7 +51,7 @@ func appendDIMEMessage(out []byte, options byte, data []byte) []byte {
 // ME. Nothing is held back but the record being read.
 //
 // An error from the socket is passed on as it came, with a socket that closes
-// inside the message reported as errSocketClosed: never as io.EOF or
+// inside the message reported as errCut: never as io.EOF or
 // io.ErrUnexpectedEOF, which the layers above read as the end of the message
 // and would report as a Response error. A broken header is a Response error.
 type dimeMessage struct {
@@ -79,8 +78,8 @@ func readDIMEMessage(r *bufio.Reader) (*dimeMessage, error) {
 func (m *dimeMessage) header(first bool) error {
 	var h [dimeHeaderLen]byte
 	if _, err := io.ReadFull(m.r, h[:]); err != nil {
-		if err == io.EOF && first {
-			return err // the socket closed between messages
+		if err == io.EOF && !first {
+			err = errCut
 		}
 		return unexpected(err)
 	}
@@ -119,14 +118,12 @@ func (m *dimeMessage) skip(n int) error {
 	return unexpected(err)
 }
 
-// errSocketClosed is a socket that closed inside a message. It is the
-// socket's failure and not the response's, so it is a Connection error once
+// unexpected turns the end of the socket inside a message into errCut, the
+// socket's failure and not the response's, so a Connection error once
 // classified (spec #123, section 7: "including mid-frame").
-var errSocketClosed = errors.New("the socket was closed inside a message")
-
 func unexpected(err error) error {
 	if err == io.EOF || err == io.ErrUnexpectedEOF {
-		return errSocketClosed
+		return errCut
 	}
 	return err
 }

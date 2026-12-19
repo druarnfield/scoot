@@ -16,10 +16,11 @@ import (
 )
 
 // ErrBroken is the error from Query on a connection that cannot be used
-// again: its last response was not read to the end. Cancel, the deadline, a
-// lost socket, a Response error and rows closed before their end all leave
-// it so. The client reads no response to its end to save a connection and
-// never logs in again by itself: the caller opens another.
+// again: its last response was not read to the end, or its session is gone.
+// Cancel, the deadline, a lost socket, a Response error, the stale session
+// and rows closed before their end all leave it so. The client reads no
+// response to its end to save a connection and never logs in again by
+// itself: the caller opens another.
 var ErrBroken = errors.New("xmla: the connection is broken")
 
 // statement is one statement's hold on its context, from the moment it is
@@ -83,6 +84,7 @@ func stopError(ctx context.Context) error {
 
 const (
 	nsRowset  = "urn:schemas-microsoft-com:xml-analysis:rowset"
+	nsEmpty   = "urn:schemas-microsoft-com:xml-analysis:empty"
 	nsCellset = "urn:schemas-microsoft-com:xml-analysis:mddataset"
 	nsSchema  = "http://www.w3.org/2001/XMLSchema"
 	nsSOAP    = "http://schemas.xmlsoap.org/soap/envelope/"
@@ -143,15 +145,19 @@ func (c *Conn) Query(ctx context.Context, statement string) (*Rows, error) {
 	return rows, nil
 }
 
-// fail marks the connection broken and classifies the error: one the layers
-// below did not classify came from the socket.
+// fail classifies the error of a statement, one the layers below did not
+// classify having come from the socket, and marks the connection broken
+// unless the response was read to its end and its session still stands.
 func (c *Conn) fail(err error) error {
-	c.broken = true
 	var classified *Error
-	if errors.As(err, &classified) {
-		return err
+	if !errors.As(err, &classified) {
+		classified = &Error{Kind: Connection, text: "the connection was lost during the statement", err: err}
+		err = classified
 	}
-	return &Error{Kind: Connection, text: "statement", err: err}
+	if !classified.whole || classified.Kind != Statement {
+		c.broken = true
+	}
+	return err
 }
 
 func (c *Conn) query(statement string) (*Rows, error) {
@@ -174,6 +180,7 @@ func (c *Conn) query(statement string) (*Rows, error) {
 	dec := xml.NewDecoder(c.body)
 
 	var open []string // the elements open so far, innermost last
+	var said report
 	for {
 		tok, err := dec.Token()
 		if err == io.EOF {
@@ -186,20 +193,36 @@ func (c *Conn) query(statement string) (*Rows, error) {
 		case xml.EndElement:
 			open = open[:len(open)-1]
 		case xml.StartElement:
+			if isReport(t.Name) {
+				if err := said.read(dec, &t); err != nil {
+					return nil, err
+				}
+				if said.failed() {
+					return nil, said.failure(said.readRest(dec))
+				}
+				continue
+			}
 			open = append(open, t.Name.Local)
 			switch {
-			case t.Name.Local == "Fault" && t.Name.Space == nsSOAP:
-				// The fault's own code and message are read by the fault
-				// reader; until then the connection is not used again.
-				return nil, &Error{Kind: Statement, text: "the server answered the statement with a fault"}
+			case isFault(t.Name):
+				errs, rest, err := readFault(dec, &t)
+				if err != nil {
+					return nil, err
+				}
+				failure := statementError("the server refused the statement", errs)
+				failure.whole = rest == nil
+				return nil, failure
 			case t.Name.Local != "root":
 				continue
 			case t.Name.Space == nsCellset:
 				return nil, responseError("the server answered with a cellset, which is not read; only a rowset is")
+			case t.Name.Space == nsEmpty:
+				// An empty result, which may hold the server's error.
+				continue
 			case t.Name.Space != nsRowset:
 				return nil, responseError("the server's reply holds no rowset")
 			}
-			cols, names, err := readSchemaBlock(dec)
+			cols, names, err := readSchemaBlock(dec, &said)
 			if err != nil {
 				return nil, err
 			}
@@ -223,8 +246,9 @@ type schemaBlock struct {
 
 // readSchemaBlock reads the schema block, which must be the first element of
 // the rowset, through its end tag and no further. It returns the columns and
-// the name of the element that carries each one in a row.
-func readSchemaBlock(dec *xml.Decoder) ([]Column, [][]byte, error) {
+// the name of the element that carries each one in a row. Exception and
+// Messages before it are read into said.
+func readSchemaBlock(dec *xml.Decoder, said *report) ([]Column, [][]byte, error) {
 	for {
 		tok, err := dec.Token()
 		if err == io.EOF {
@@ -237,6 +261,15 @@ func readSchemaBlock(dec *xml.Decoder) ([]Column, [][]byte, error) {
 		case xml.EndElement:
 			return nil, nil, responseError("the rowset has no schema block")
 		case xml.StartElement:
+			if isReport(t.Name) {
+				if err := said.read(dec, &t); err != nil {
+					return nil, nil, err
+				}
+				if said.failed() {
+					return nil, nil, said.failure(said.readRest(dec))
+				}
+				continue
+			}
 			if t.Name.Local != "schema" || t.Name.Space != nsSchema {
 				return nil, nil, responseError("the rowset opens with %s, not with its schema block", t.Name.Local)
 			}

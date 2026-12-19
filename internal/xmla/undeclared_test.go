@@ -216,7 +216,7 @@ func TestAnErrorElementInsideACellFailsTheStatement(t *testing.T) {
 	if rows.Next() {
 		t.Fatal("Next gave the row that holds the error")
 	}
-	wantCellError(t, rows.Err(), "[Measures].[boom]", 2, "3238658224", "Query (8, 98) boom")
+	wantCellError(t, rows.Err(), "[Measures].[boom]", 2, "0xC10A00B0", "Query (8, 98) boom")
 }
 
 // wantCellError fails unless err is a Statement error with the server's code
@@ -245,10 +245,10 @@ func wantCellError(t *testing.T, err error, column string, row int, code, messag
 func TestAnErrorElementIsReadWhateverSurroundsIt(t *testing.T) {
 	const open = `<Error xmlns="urn:schemas-microsoft-com:xml-analysis:exception">`
 	for name, tc := range map[string]struct{ content, code, message string }{
-		"references and spaces": {"\n " + open + "\n <ErrorCode> 12 </ErrorCode>\n <Description>a &lt;b&gt; &amp; c</Description>\n </Error>\n ", "12", "a <b> & c"},
-		"a prefix":              {`<e:Error xmlns:e="urn:schemas-microsoft-com:xml-analysis:exception"><e:ErrorCode>12</e:ErrorCode><e:Description>no</e:Description></e:Error>`, "12", "no"},
-		"elements not known":    {open + `<Location><Start><Line>8</Line></Start><Description>not this</Description></Location><Help/><Description>no</Description><ErrorCode>12</ErrorCode></Error>`, "12", "no"},
-		"nothing but a code":    {open + `<ErrorCode>12</ErrorCode><Description/></Error>`, "12", ""},
+		"references and spaces": {"\n " + open + "\n <ErrorCode> 12 </ErrorCode>\n <Description>a &lt;b&gt; &amp; c</Description>\n </Error>\n ", "0x0000000C", "a <b> & c"},
+		"a prefix":              {`<e:Error xmlns:e="urn:schemas-microsoft-com:xml-analysis:exception"><e:ErrorCode>12</e:ErrorCode><e:Description>no</e:Description></e:Error>`, "0x0000000C", "no"},
+		"elements not known":    {open + `<Location><Start><Line>8</Line></Start><Description>not this</Description></Location><Help/><Description>no</Description><ErrorCode>12</ErrorCode></Error>`, "0x0000000C", "no"},
+		"nothing but a code":    {open + `<ErrorCode>12</ErrorCode><Description/></Error>`, "0x0000000C", ""},
 		"nothing at all":        {`<Error/>`, "", ""},
 	} {
 		t.Run(name, func(t *testing.T) {

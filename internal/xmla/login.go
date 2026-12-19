@@ -51,15 +51,18 @@ func (c *Conn) login(m mechanism) error {
 		if err := c.send(authenticateEnvelope(out)); err != nil {
 			return err
 		}
-		token, found, err := c.readHandshake()
-		if err != nil {
+		if done {
 			// Spec #123, section 7: the server refuses a login by closing
 			// or resetting the socket on the first read after the last
 			// token, with no fault. It is known by its place in the
-			// handshake.
-			if done && hungUp(err) {
+			// handshake: a reply that has begun and is then cut is a lost
+			// connection.
+			if _, err := c.br.Peek(1); err != nil && hungUp(err) {
 				return &Error{Kind: Refused, text: "the server closed the connection during login and gave no reason", err: err}
 			}
+		}
+		token, found, err := c.readHandshake()
+		if err != nil {
 			return err
 		}
 		if !found {
@@ -76,13 +79,19 @@ func (c *Conn) login(m mechanism) error {
 	return responseError("login: the handshake did not complete within %d rounds", maxLoginRounds)
 }
 
+// loginFault is the error for a soap:Fault, whose start tag was just read,
+// in reply to a message of Open's.
+func loginFault(dec *xml.Decoder, start *xml.StartElement) error {
+	errs, _, err := readFault(dec, start)
+	if err != nil {
+		return err
+	}
+	return newServerError(Refused, "the server refused the login", errs)
+}
+
 // hungUp reports whether a read failed because the peer closed or reset the
 // socket: a transport error that is not a timeout.
 func hungUp(err error) bool {
-	var classified *Error
-	if errors.As(err, &classified) {
-		return false
-	}
 	var ne net.Error
 	return !(errors.As(err, &ne) && ne.Timeout())
 }
@@ -114,6 +123,9 @@ func (c *Conn) readHandshake() (token []byte, found bool, err error) {
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
+			if isFault(t.Name) {
+				return nil, false, loginFault(dec, &t)
+			}
 			if t.Name.Local == "SspiHandshake" && t.Name.Space == nsAuthenticate {
 				found, inside = true, true
 			}
@@ -136,14 +148,4 @@ func (c *Conn) readHandshake() (token []byte, found bool, err error) {
 // AuthenticateResponse at 76 characters.
 func decodeBase64(s string) ([]byte, error) {
 	return base64.StdEncoding.DecodeString(strings.Join(strings.Fields(s), ""))
-}
-
-// xmlError turns XML that does not parse into a Response error and leaves an
-// error from the layers below as it is.
-func xmlError(err error) error {
-	var syntax *xml.SyntaxError
-	if errors.As(err, &syntax) {
-		return &Error{Kind: Response, text: "the server's XML does not parse", err: err}
-	}
-	return err
 }

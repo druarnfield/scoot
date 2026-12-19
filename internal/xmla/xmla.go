@@ -8,11 +8,11 @@
 // The layers, from the socket up: DIME records ([MS-SSAS] 2.1.1, dime.go),
 // sealed frames ([MS-SSAS] 2.1.3, frame.go), the decode stage chosen by each
 // message's content type, then XML: encoding/xml up to the end of a rowset's
-// schema block (query.go), and a narrow tokenizer for its rows (rows.go). A
-// response is read once, as its bytes arrive, and is never held whole. The
-// login (login.go) and the seal are
-// written against two unexported interfaces, mechanism and sealer; NTLM
-// (ntlm.go) is the one implementation of each.
+// schema block (query.go), and a narrow tokenizer for its rows (rows.go). The
+// errors a server reports are read in faults.go. A response is read once, as
+// its bytes arrive, and is never held whole. The login (login.go) and the
+// seal are written against two unexported interfaces, mechanism and sealer;
+// NTLM (ntlm.go) is the one implementation of each.
 //
 // The package is derived from an Apache-2.0 work: see LICENSE and
 // ATTRIBUTION.md in this directory.
@@ -167,7 +167,7 @@ func connect(ctx context.Context, cfg Config, addr string, do func(*Conn) error)
 	// into the past.
 	stop := context.AfterFunc(ctx, func() { _ = nc.SetDeadline(time.Unix(1, 0)) })
 
-	c := &Conn{nc: nc, br: bufio.NewReaderSize(nc, 64<<10), database: cfg.Database}
+	c := &Conn{nc: nc, br: bufio.NewReaderSize(socketReader{nc}, 64<<10), database: cfg.Database}
 	err = do(c)
 	if !stop() && err == nil {
 		err = context.Cause(ctx)

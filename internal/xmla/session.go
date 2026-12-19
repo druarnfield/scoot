@@ -44,6 +44,9 @@ func (c *Conn) beginSession() error {
 			return xmlError(err)
 		}
 		start, ok := tok.(xml.StartElement)
+		if ok && isFault(start.Name) {
+			return loginFault(dec, &start)
+		}
 		if !ok || start.Name.Local != "Session" || start.Name.Space != nsXMLA {
 			continue
 		}

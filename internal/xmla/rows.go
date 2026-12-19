@@ -18,6 +18,7 @@ package xmla
 import (
 	"bufio"
 	"bytes"
+	"encoding/xml"
 	"errors"
 	"io"
 	"strconv"
@@ -35,6 +36,9 @@ type Rows struct {
 	row   []Value
 	seen  []bool
 	open  []string // the elements to close after the rows, innermost last
+
+	// report is what Exception and Messages elements among the rows said.
+	report report
 
 	n    int // rows read
 	done bool
@@ -64,12 +68,16 @@ func (r *Rows) Next() bool {
 	more, err := false, error(nil)
 	if !r.st.stopped.Load() {
 		more, err = r.next()
+		if err == errReported {
+			err = r.report.failure(r.rest())
+		}
 	}
 	if more {
 		return true
 	}
-	// With no error the response was read to its end, and the connection
-	// can be used again unless the context ended first.
+	// The rows have ended, read to their end or failed. end decides the
+	// error and whether the connection can be used again: not when the
+	// context ended first.
 	r.done = true
 	r.c.rows = nil
 	r.err = r.c.end(r.st, err)
@@ -109,7 +117,7 @@ const (
 
 // next reads one row into r.row, or the document's end.
 func (r *Rows) next() (bool, error) {
-	form, name, _, err := r.nextTag()
+	form, name, _, err := r.nextElement(false)
 	if err != nil {
 		return false, err
 	}
@@ -122,8 +130,11 @@ func (r *Rows) next() (bool, error) {
 	}
 	at := 0 // the column a cell is looked for first: the one after the last
 	for form == tagStart {
-		cellForm, name, attrs, err := r.nextTag()
+		cellForm, name, attrs, err := r.nextElement(true)
 		if err != nil {
+			if err == errReported {
+				r.open = append(r.open, "row")
+			}
 			return false, err
 		}
 		if cellForm == tagEnd {
@@ -187,10 +198,20 @@ func (r *Rows) cell(i int, form int, attrs []byte) error {
 		if err != nil {
 			return err
 		}
-		if endForm != tagEnd {
-			if string(localName(name)) == "Error" {
-				return r.cellFailure(i, endForm, name)
+		if endForm != tagEnd && string(localName(name)) == "Error" {
+			return r.reportedInCell(i)
+		}
+		if endForm != tagEnd && isReportTag(name) {
+			if err := r.readReport(); err != nil {
+				return err
 			}
+			if r.report.failed() {
+				r.open = append(r.open, "row", string(localName(r.names[i])))
+				return errReported
+			}
+			return r.cellError(i, errors.New("the cell holds messages, where only text is read"))
+		}
+		if endForm != tagEnd {
 			return r.cellError(i, errors.New("the cell holds an element, "+string(name)+", where only text is read"))
 		}
 		if !bytes.Equal(name, r.names[i]) {
@@ -217,68 +238,17 @@ func (r *Rows) cell(i int, form int, attrs []byte) error {
 
 // cellError is a Response error about one cell. It names the column and the
 // row and never holds the cell's value.
-func (r *Rows) cellError(i int, err error) *Error {
+func (r *Rows) cellError(i int, err error) error {
 	return &Error{
 		Kind: Response, Column: r.cols[i].Name, Row: r.n, err: err,
-		text: "row " + strconv.Itoa(r.n) + ", column " + strconv.Quote(r.cols[i].Name),
+		text: r.place(i),
 	}
 }
 
-// cellFailure reads an Error element, whose first tag was just read, out of a
-// cell: SSAS Tabular puts one where an MDX cell raised an error. It is the
-// statement's failure, with the server's code and message as written. The rest
-// of the response is left unread.
-//
-// A Multidimensional server leaves such a cell out of the row instead. It
-// reads as a Null, and nothing on the wire says so (spec #123, section 5,
-// "Documented limit").
-func (r *Rows) cellFailure(i int, form int, name []byte) error {
-	failure := r.cellError(i, errors.New("the server gave an error in place of the cell's value"))
-	failure.Kind = Statement
-	if form == tagEmpty {
-		return failure
-	}
-	open := []string{string(name)} // the elements open inside the cell, innermost last
-	for len(open) > 0 {
-		if err := r.readText(); err != nil {
-			return r.ended(err)
-		}
-		form, name, _, err := r.readTag()
-		if err != nil {
-			return err
-		}
-		if form == tagStart {
-			open = append(open, string(name))
-		}
-		if form != tagEnd {
-			continue
-		}
-		last := len(open) - 1
-		if string(name) != open[last] {
-			return r.cellError(i, errors.New("the cell's "+open[last]+" element is closed by </"+string(name)+">"))
-		}
-		if last == 1 { // a child of the Error itself
-			text, err := r.unescape(r.text)
-			if err != nil {
-				return r.cellError(i, err)
-			}
-			switch string(localName(name)) {
-			case "ErrorCode":
-				failure.Code = string(bytes.TrimSpace(text))
-			case "Description":
-				failure.Message = string(text)
-			}
-		}
-		open = open[:last]
-	}
-	if failure.Message != "" {
-		failure.err = errors.New(failure.Message)
-	}
-	return failure
+// place names the cell of column i in the row being read.
+func (r *Rows) place(i int) string {
+	return "row " + strconv.Itoa(r.n) + ", column " + strconv.Quote(r.cols[i].Name)
 }
-
-// localName is an element's name without its prefix.
-func localName(name []byte) []byte { return name[bytes.IndexByte(name, ':')+1:] }
 
 // finish reads what follows the last row: the end tags of the elements the
 // head of the response opened, and then the end of the message.
@@ -299,7 +269,7 @@ func (r *Rows) finish(form int, name []byte) error {
 			break
 		}
 		var err error
-		if form, name, _, err = r.nextTag(); err != nil {
+		if form, name, _, err = r.nextElement(false); err != nil {
 			return err
 		}
 	}
@@ -315,6 +285,120 @@ func (r *Rows) finish(form int, name []byte) error {
 		return responseError("text follows the reply's document")
 	}
 	return nil
+}
+
+// errReported says the server has just reported an error among the rows. It
+// never leaves Next, which puts the report in its place.
+var errReported = errors.New("xmla: the server reported an error")
+
+// nextElement is nextTag past any Exception and Messages elements, which it
+// reads into r.report. It returns errReported after the first that says the
+// statement failed. In a row, a column may have the name of either.
+func (r *Rows) nextElement(inRow bool) (form int, name, attrs []byte, err error) {
+	for {
+		form, name, attrs, err = r.nextTag()
+		if err != nil || form == tagEnd || !isReportTag(name) || inRow && r.column(name, 0) >= 0 {
+			return form, name, attrs, err
+		}
+		failed := r.report.failed()
+		if err := r.readReport(); err != nil {
+			return 0, nil, nil, err
+		}
+		if !failed && r.report.failed() {
+			return 0, nil, nil, errReported
+		}
+	}
+}
+
+// rest reads a reply to its end after the server has reported an error in
+// it. Rows after the report are not read.
+func (r *Rows) rest() error {
+	form, name, _, err := r.nextElement(false)
+	if err != nil {
+		return err
+	}
+	return r.finish(form, name)
+}
+
+// localName is a tag's name without its namespace prefix.
+func localName(name []byte) []byte { return name[bytes.IndexByte(name, ':')+1:] }
+
+func isReportTag(name []byte) bool {
+	local := string(localName(name))
+	return local == "Exception" || local == "Messages"
+}
+
+// decoder is an XML decoder at the element whose start tag was just read,
+// and that tag. It reads no further than the token it returns, so the row
+// reader can carry on after the element's end.
+func (r *Rows) decoder() (*xml.Decoder, *xml.StartElement, error) {
+	dec := xml.NewDecoder(&afterTag{tag: bytes.Clone(r.tag), br: r.br})
+	tok, err := dec.Token()
+	if err != nil {
+		return nil, nil, xmlError(err)
+	}
+	start, ok := tok.(xml.StartElement)
+	if !ok {
+		return nil, nil, responseError("a tag in row %d is not well formed", r.n)
+	}
+	return dec, &start, nil
+}
+
+// afterTag reads a tag that was already taken from br, and then br. It is an
+// io.ByteReader, which is what keeps the decoder from reading ahead.
+type afterTag struct {
+	tag []byte
+	br  *bufio.Reader
+}
+
+func (a *afterTag) ReadByte() (byte, error) {
+	if len(a.tag) > 0 {
+		b := a.tag[0]
+		a.tag = a.tag[1:]
+		return b, nil
+	}
+	return a.br.ReadByte()
+}
+
+func (a *afterTag) Read(p []byte) (int, error) {
+	if len(a.tag) > 0 {
+		n := copy(p, a.tag)
+		a.tag = a.tag[n:]
+		return n, nil
+	}
+	return a.br.Read(p)
+}
+
+// readReport reads the Exception or Messages element whose start tag was
+// just read.
+func (r *Rows) readReport() error {
+	dec, start, err := r.decoder()
+	if err != nil {
+		return err
+	}
+	return r.report.read(dec, start)
+}
+
+// reportedInCell is the error for a cell that holds an Error element, whose
+// start tag was just read, in place of its value: SSAS Tabular puts one where
+// an MDX cell raised an error. The rest of the reply is left unread, which
+// breaks the connection.
+//
+// A Multidimensional server leaves such a cell out of the row instead. It
+// reads as a Null, and nothing on the wire says so (spec #123, section 5,
+// "Documented limit").
+func (r *Rows) reportedInCell(i int) error {
+	dec, start, err := r.decoder()
+	if err != nil {
+		return err
+	}
+	var se serverError
+	if err := dec.DecodeElement(&se, start); err != nil {
+		return xmlError(err)
+	}
+	e := statementError(r.place(i)+": the server failed the cell", []serverError{se})
+	e.Column, e.Row = r.cols[i].Name, r.n
+	return e
 }
 
 // nextTag skips the white space between elements and reads the tag after

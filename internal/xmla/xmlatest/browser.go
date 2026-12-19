@@ -117,7 +117,7 @@ func (s *Server) serveBrowser(conn net.Conn) {
 		case b.Reply == BrowserSendsNoRowset:
 			reply = envelope("", "")
 		case b.Reply == BrowserFaults, req.Restrictions.Instance == nil:
-			reply = fault("3238789166", "XML for Analysis parser: The INSTANCE_NAME restriction is required but is missing from the request.")
+			reply = Fault(Error{0xC10C002E, "XML for Analysis parser: The INSTANCE_NAME restriction is required but is missing from the request."})
 		case strings.EqualFold(*req.Restrictions.Instance, b.Instance):
 			port, state := strconv.Itoa(s.Port()), 4
 			if b.Port != "" {
