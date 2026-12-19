@@ -93,8 +93,9 @@ func (c check) chunks(file *PipelineFile, language string) string {
 		}
 		statement = c.queryFile(chunks.At("query_file"), "chunks: query_file", chunks.QueryFile, extensions)
 	}
+	key := givenQuery(&chunks.Fields)
+	c.readOnly(chunks.At(key), "chunks: "+key, statement, language)
 	if form := placeholderIn(statement); form != "" {
-		key := givenQuery(&chunks.Fields)
 		c.add(chunks.At(key), "chunks: %s: holds the placeholder %s, which stands for a chunk value; a values statement is what returns them", key, form)
 	}
 	return statement
