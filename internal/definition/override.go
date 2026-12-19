@@ -41,8 +41,8 @@ func (e *MissingOverrideColumns) Error() string {
 // keeps the extract's name: an override never renames. An overridden char
 // or varchar is written without a collation, so it takes the target
 // database's default. A warning about a column an override names is
-// silenced, except unknown_string_length under an override that declares no
-// type; the others are kept. The error is a *MissingOverrideColumns
+// silenced, except unknown_string_length and undeclared_type under an
+// override that declares no type; the others are kept. The error is a *MissingOverrideColumns
 // when an override names a column the extract lacks.
 func (d Definition) Override(overrides []Override) (Definition, error) {
 	out := Definition{Columns: append([]Column(nil), d.Columns...), DefaultCollation: d.DefaultCollation}
@@ -75,8 +75,9 @@ func (d Definition) Override(overrides []Override) (Definition, error) {
 			if !c.Overridden || w.Column == nil || !strings.EqualFold(c.Name, *w.Column) {
 				continue
 			}
-			// An unknown length stays unknown until a type is declared.
-			silenced = w.Code != engine.WarnUnknownStringLength || c.Declared != nil
+			// An unknown length stays unknown, and an undeclared type
+			// read as a double, until a type is declared.
+			silenced = c.Declared != nil || w.Code != engine.WarnUnknownStringLength && w.Code != engine.WarnUndeclaredType
 			break
 		}
 		if !silenced {

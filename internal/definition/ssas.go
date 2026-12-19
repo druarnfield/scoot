@@ -17,20 +17,27 @@ const SSASDecimal = "decimal(19,4)"
 // every column nullable, each declared type
 // by the closed table of the SSAS spec #123, section 10. A column's Type is
 // the XML Schema type as the schema block writes it ("xsd:long"). Any other
-// type is refused under that name, and so is a column with no declared
-// type. A string carries a warning: the schema block does not say how long
-// it is.
+// type is refused under that name. A string carries a warning: the schema
+// block does not say how long it is. A column with no declared type, an MDX
+// measure, lands as float, with a warning that names the override which
+// reads it exactly.
 func FromSSASStatement(columns []source.Column) (Definition, error) {
 	var def Definition
 	var refused []RefusedColumn
 	for _, c := range columns {
+		if c.Type == "" {
+			name := c.Name
+			def.Columns = append(def.Columns, Column{Name: c.Name, Type: "float", Nullable: true})
+			def.Warnings = append(def.Warnings, engine.Warning{
+				Code: engine.WarnUndeclaredType, Column: &name,
+				Message: fmt.Sprintf("%s is a measure whose type the server does not declare, and lands as float: a currency measure passes through a double on its way; "+
+					"declare its type as %s under the pipeline's columns to read it exactly", c.Name, SSASDecimal),
+			})
+			continue
+		}
 		typ, ok := ssasType(c.Type)
 		if !ok {
-			declared := c.Type
-			if declared == "" {
-				declared = "of no declared type"
-			}
-			refused = append(refused, RefusedColumn{Column: c.Name, Type: declared})
+			refused = append(refused, RefusedColumn{Column: c.Name, Type: c.Type})
 			continue
 		}
 		def.Columns = append(def.Columns, Column{Name: c.Name, Type: typ, Nullable: true})

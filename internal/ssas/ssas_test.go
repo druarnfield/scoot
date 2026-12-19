@@ -103,7 +103,7 @@ func stage(t *testing.T, document string) (*duck.DB, int64, error) {
 	t.Helper()
 	db := duckDB(t)
 	st := query(t, serve(t, document))
-	n, err := st.Stage(context.Background(), db, "extract", serverNames(st))
+	n, err := st.Stage(context.Background(), db, "extract", serverNames(st), nil)
 	return db, n, err
 }
 
@@ -201,7 +201,7 @@ func TestAStatementIsStagedWithTheDuckDBTypeOfEachDeclaredType(t *testing.T) {
 func TestAStatementIsStagedUnderTheNamesGiven(t *testing.T) {
 	ctx, db := context.Background(), duckDB(t)
 	good := xmlatest.Rowset(amounts, row(amounts, "1", "2.5"))
-	if n, err := query(t, serve(t, good)).Stage(ctx, db, "extract", []string{"Id", "Total [net]"}); n != 1 || err != nil {
+	if n, err := query(t, serve(t, good)).Stage(ctx, db, "extract", []string{"Id", "Total [net]"}, nil); n != 1 || err != nil {
 		t.Fatalf("Stage: %d, %v", n, err)
 	}
 	got := table(t, db, `SELECT CAST("Id" AS VARCHAR), CAST("Total [net]" AS VARCHAR) FROM extract`)
@@ -210,11 +210,11 @@ func TestAStatementIsStagedUnderTheNamesGiven(t *testing.T) {
 	}
 
 	long := xmlatest.Rowset(amounts, row(amounts, "1", "0.12345"))
-	_, err := query(t, serve(t, long)).Stage(ctx, db, "long", []string{"Id", "Total"})
+	_, err := query(t, serve(t, long)).Stage(ctx, db, "long", []string{"Id", "Total"}, nil)
 	if err == nil || !strings.Contains(err.Error(), "column Total") {
 		t.Errorf("got %v, want an error naming column Total", err)
 	}
-	if _, err := query(t, serve(t, good)).Stage(ctx, db, "short", []string{"Id"}); err == nil {
+	if _, err := query(t, serve(t, good)).Stage(ctx, db, "short", []string{"Id"}, nil); err == nil {
 		t.Error("two columns were staged under one name")
 	}
 }
@@ -423,17 +423,17 @@ func TestAConnectionRunsOneStatementAfterAnother(t *testing.T) {
 	if _, err := conn.Query(ctx, "EVALUATE u", time.Hour); err == nil {
 		t.Error("a second statement was sent while the first was open")
 	}
-	if n, err := first.Stage(ctx, db, "first", serverNames(first)); n != 3 || err != nil {
+	if n, err := first.Stage(ctx, db, "first", serverNames(first), nil); n != 3 || err != nil {
 		t.Fatalf("Stage: %d rows, %v", n, err)
 	}
-	if _, err := first.Stage(ctx, db, "again", serverNames(first)); err == nil {
+	if _, err := first.Stage(ctx, db, "again", serverNames(first), nil); err == nil {
 		t.Error("the statement was staged twice")
 	}
 	second, err := conn.Query(ctx, "EVALUATE u", time.Hour)
 	if err != nil {
 		t.Fatalf("the second statement: %v", err)
 	}
-	if n, err := second.Stage(ctx, db, "second", serverNames(second)); n != 5 || err != nil {
+	if n, err := second.Stage(ctx, db, "second", serverNames(second), nil); n != 5 || err != nil {
 		t.Fatalf("Stage: %d rows, %v", n, err)
 	}
 	if got := srv.Stats().Connections; got != 1 {
@@ -537,7 +537,7 @@ func TestCancellingEndsAStageThatWaitsOnTheServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.Stage(context.Background(), duckDB(t), "extract", serverNames(st)); err != nil {
+	if _, err := st.Stage(context.Background(), duckDB(t), "extract", serverNames(st), nil); err != nil {
 		t.Fatal(err)
 	}
 	total := whole.sent.Load()
@@ -558,7 +558,7 @@ func TestCancellingEndsAStageThatWaitsOnTheServer(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() {
-		_, err := st.Stage(ctx, db, "extract", serverNames(st))
+		_, err := st.Stage(ctx, db, "extract", serverNames(st), nil)
 		done <- err
 	}()
 	select {

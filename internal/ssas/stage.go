@@ -38,10 +38,15 @@ var attempts sync.Map // string -> *attempt
 
 // attempt is one statement's rows on their way into DuckDB.
 type attempt struct {
-	ctx     context.Context
-	names   []string
-	kinds   []xmla.Kind
-	columns []duckdb.ColumnInfo
+	ctx   context.Context
+	names []string
+	kinds []xmla.Kind
+	// readings holds, for a column of kind xmla.None, how its cells are
+	// read.
+	readings []Reading
+	columns  []duckdb.ColumnInfo
+	// written is how many rows the function has handed DuckDB.
+	written int
 
 	// queue carries the batches from the reader goroutine to the function.
 	// It is bounded, so a slow DuckDB slows the reader, and closed after
@@ -130,11 +135,15 @@ func register(ctx context.Context, db *duck.DB) error {
 // Stage reads the statement's rows into a new DuckDB table, as one DuckDB
 // statement, and returns how many it read. The table's columns are the
 // statement's in its order, under the names given, each as the DuckDB type
-// of its declared type. A statement
+// of its declared type. A column that declares none is read as read says,
+// which holds a Reading for each of the statement's columns in order and
+// may be nil or short: a column with none is read as a double. A cell that
+// does not fit its reading fails the statement, naming the column, the row
+// and the cell's type. A statement
 // that ends in error, even after its last row, fails the DuckDB statement
 // and leaves no table. The rows so far are counted into the context's
 // counter (duck.CountRows). A statement is staged once.
-func (s *Statement) Stage(ctx context.Context, db *duck.DB, duckTable string, names []string) (int64, error) {
+func (s *Statement) Stage(ctx context.Context, db *duck.DB, duckTable string, names []string, read []Reading) (int64, error) {
 	if s.staged || s.conn.statement != s {
 		return 0, errors.New("ssas: the statement's rows are no longer there to stage")
 	}
@@ -150,7 +159,7 @@ func (s *Statement) Stage(ctx context.Context, db *duck.DB, duckTable string, na
 	defer context.AfterFunc(ctx, func() { s.stop(context.Cause(ctx)) })()
 	defer context.AfterFunc(s.ctx, func() { end(context.Cause(s.ctx)) })()
 
-	a, err := s.attempt(run, names)
+	a, err := s.attempt(run, names, read)
 	if err != nil {
 		return 0, err
 	}
@@ -200,8 +209,8 @@ func (s *Statement) Stage(ctx context.Context, db *duck.DB, duckTable string, na
 }
 
 // attempt is the state of one staging of the statement's rows, its columns
-// under these names.
-func (s *Statement) attempt(ctx context.Context, names []string) (*attempt, error) {
+// under these names, its undeclared columns read as read says.
+func (s *Statement) attempt(ctx context.Context, names []string, read []Reading) (*attempt, error) {
 	if len(names) != len(s.columns) {
 		return nil, fmt.Errorf("ssas: %d names for the statement's %d columns", len(names), len(s.columns))
 	}
@@ -215,16 +224,22 @@ func (s *Statement) attempt(ctx context.Context, names []string) (*attempt, erro
 		read: make(chan struct{}),
 	}
 	for i, col := range s.rows.Columns() {
+		var reading Reading
 		info, ok := duckType(col.Type)
-		if !ok {
-			declared := col.XSDType
-			if declared == "" {
-				declared = "of no declared type"
+		if col.Type == xmla.None {
+			if i < len(read) {
+				reading = read[i]
 			}
-			return nil, fmt.Errorf("column %s is %s, which is not staged", names[i], declared)
+			var err error
+			if info, err = reading.duckType(); err != nil {
+				return nil, fmt.Errorf("column %s cannot be read as %s: %w", names[i], reading, err)
+			}
+		} else if !ok {
+			return nil, fmt.Errorf("column %s is %s, which is not staged", names[i], col.XSDType)
 		}
 		a.names = append(a.names, names[i])
 		a.kinds = append(a.kinds, col.Type)
+		a.readings = append(a.readings, reading)
 		a.columns = append(a.columns, duckdb.ColumnInfo{Name: names[i], T: info})
 	}
 	return a, nil
@@ -298,6 +313,7 @@ func (a *attempt) FillChunk(chunk duckdb.DataChunk) error {
 		if err := a.write(chunk, b); err != nil {
 			return a.fail(err)
 		}
+		a.written += b.rows
 		select {
 		case a.free <- b.values:
 		default:
@@ -320,6 +336,15 @@ func (a *attempt) fail(err error) error {
 func (a *attempt) write(chunk duckdb.DataChunk, b rowBlock) error {
 	width := len(a.kinds)
 	for col, kind := range a.kinds {
+		if kind == xmla.None {
+			reading := a.readings[col]
+			for row := range b.rows {
+				if err := reading.set(chunk, col, row, &b.values[row*width+col]); err != nil {
+					return fmt.Errorf("column %s, row %d: %w", a.names[col], a.written+row+1, err)
+				}
+			}
+			continue
+		}
 		for row := range b.rows {
 			if err := setValue(chunk, col, row, kind, &b.values[row*width+col]); err != nil {
 				return fmt.Errorf("column %s: %w", a.names[col], err)
