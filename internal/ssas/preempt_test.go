@@ -2,6 +2,7 @@ package ssas_test
 
 import (
 	"context"
+	"io"
 	"os"
 	"runtime"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/druarnfield/scoot/internal/duck"
+	"github.com/druarnfield/scoot/internal/xmla/xmlatest"
 )
 
 // scoot runs with asynchronous preemption off (ADR 0009), so a goroutine in
@@ -26,16 +28,11 @@ func TestTheRowReaderCanBeStoppedWithAsyncPreemptionOff(t *testing.T) {
 	srv := serve(t, manyRows(rows))
 	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
 
-	// How long the fake takes to reach the schema block of so long a
-	// result. Reading the rows takes several times as long.
-	var toSchema time.Duration
 	t.Run("by a cancel", func(t *testing.T) {
-		conn, sent := open(t, srv), time.Now()
-		st, err := conn.Query(context.Background(), statement, time.Hour)
+		st, err := open(t, srv).Query(context.Background(), statement, time.Hour)
 		if err != nil {
 			t.Fatal(err)
 		}
-		toSchema = time.Since(sent)
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
 		var read atomic.Int64
@@ -62,13 +59,28 @@ func TestTheRowReaderCanBeStoppedWithAsyncPreemptionOff(t *testing.T) {
 	})
 
 	t.Run("by the time limit", func(t *testing.T) {
-		// Long enough to reach the rows, and too short to read them all.
-		limit := 3 * toSchema
+		// The rows never end, so the limit falls among them however fast
+		// the machine is.
+		const limit = 2 * time.Second
+		head, rows, _ := strings.Cut(manyRows(1000), "<row>")
+		rows = "<row>" + rows[:strings.LastIndex(rows, "</row>")] + "</row>"
+		srv := xmlatest.Start(t, xmlatest.Options{})
+		srv.Stream(statement, func(w io.Writer) error {
+			_, err := io.WriteString(w, head)
+			for err == nil { // until the client closes the socket
+				_, err = io.WriteString(w, rows)
+			}
+			return err
+		})
 		st, err := open(t, srv).Query(context.Background(), statement, limit)
 		if err != nil {
 			t.Fatal(err)
 		}
-		err = startStage(context.Background(), t, st).stopped(t, limit+2*time.Second)
+		var read atomic.Int64
+		err = startStage(duck.CountRows(context.Background(), &read), t, st).stopped(t, limit+2*time.Second)
+		if read.Load() == 0 {
+			t.Error("no row was read before the limit")
+		}
 		isTheTimeLimit(t, err, limit)
 	})
 }
