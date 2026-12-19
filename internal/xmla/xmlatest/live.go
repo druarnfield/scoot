@@ -5,6 +5,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"testing"
 )
 
 // ServerKind is an SSAS server mode. Its value names the variables and the
@@ -72,6 +73,19 @@ type LiveServer struct {
 	NoRoleDatabase string
 }
 
+// Account is the account as a source file writes it: DOMAIN\user, or
+// user@domain.
+func (s LiveServer) Account() string {
+	if s.Domain == "" {
+		return s.User
+	}
+	return s.Domain + `\` + s.User
+}
+
+// InternetSalesRows is how many rows the internet sales of Adventure Works
+// have, in the sample databases of both server modes.
+const InternetSalesRows = 60_398
+
 // Live is the mode's real server and whether the variables name one. A server
 // that is half named is an error.
 func Live(mode ServerKind) (srv LiveServer, found bool, err error) {
@@ -117,4 +131,26 @@ func Live(mode ServerKind) (srv LiveServer, found bool, err error) {
 		}
 	}
 	return srv, true, nil
+}
+
+// EnvLiveVM says that the servers are the Azure test VM's, and switches on
+// the cases that only the VM can run. scripts/ssas-vm.sh sets it, and no CI
+// job does.
+const EnvLiveVM = "SCOOT_TEST_SSAS_VM"
+
+// OnVM is the VM's server of a mode. Without the VM's variables the test is
+// skipped; with them, a server that is not named fails it.
+func OnVM(t testing.TB, mode ServerKind) LiveServer {
+	t.Helper()
+	if os.Getenv(EnvLiveVM) == "" {
+		t.Skipf("not run against the SSAS test VM: %s is not set (make test-ssas)", EnvLiveVM)
+	}
+	srv, found, err := Live(mode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !found {
+		t.Fatalf("%s is set and %s is not", EnvLiveVM, mode.DatabaseVariable())
+	}
+	return srv
 }

@@ -45,7 +45,7 @@ GOLANGCI_LINT_PLATFORM := $(shell go env GOOS)_$(shell go env GOARCH)
 GOLANGCI_LINT_ARCHIVE   = golangci-lint-$(GOLANGCI_LINT_VERSION)-$(subst _,-,$(GOLANGCI_LINT_PLATFORM))
 GOLANGCI_LINT           = $(CURDIR)/.cache/bin/golangci-lint-$(GOLANGCI_LINT_VERSION)
 
-.PHONY: check lint schemas extensions test databases databases-down test-integration test-crash test-race test-one test-one-usage image test-image bench-ssas bench-ssas-compare bench-ssas-profile
+.PHONY: check lint schemas extensions test databases databases-down test-integration test-crash test-race test-one test-one-usage image test-image test-ssas test-ssas-large test-ssas-dropped bench-ssas bench-ssas-compare bench-ssas-profile
 
 # The build tag that puts the crash-safety tests' stage points into scoot.
 # Nothing that is released is built with it.
@@ -140,6 +140,24 @@ image:
 ## test-image: build the image and run the tests that drive it, against the test databases
 test-image: image extensions databases
 	$(DATABASE_ENV) SCOOT_IMAGE="$(IMAGE):$(TAG)" SCOOT_IMAGE_VERSION="$(VERSION)" go test -count=1 -run '^TestImage' ./cmd/scoot/
+
+# The tests against real SSAS on the Azure test VM, from the dev machine and
+# by hand: no CI job runs them. Read docs/agents/ssas-vm.md first. The script
+# gives the tests the VM's variables from ~/ssas/connection.env and takes its
+# address, account and password out of what they print.
+SSAS_VM = scripts/ssas-vm.sh
+
+## test-ssas: the live SSAS suite and the client's VM cases, against the SSAS test VM
+test-ssas:
+	$(SSAS_VM) go test -count=1 -v -timeout 30m -run '^Test(Shared|Live|VM)' ./internal/xmla
+
+## test-ssas-large: a result of several GB from the SSAS test VM, with a flat Go heap
+test-ssas-large:
+	$(SSAS_VM) go test -count=1 -v -timeout 0 -run '^TestVM' ./internal/ssas
+
+## test-ssas-dropped: a run from the SSAS test VM into the test SQL Server whose socket is cut, and which recovers
+test-ssas-dropped: extensions databases
+	@$(DATABASE_ENV) $(SSAS_VM) go test -count=1 -v -timeout 30m -run '^TestVM' ./internal/engine/local
 
 # The SSAS benchmarks (docs/maintainers/benchmarks.md). They read from the fake
 # server on loopback and are run by hand: no test and no CI job runs them.
