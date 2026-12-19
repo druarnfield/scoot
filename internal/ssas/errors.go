@@ -12,6 +12,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/druarnfield/scoot/internal/numtext"
 	"github.com/druarnfield/scoot/internal/xmla"
 )
 
@@ -76,17 +77,34 @@ func openFailure(cfg Config, addr string, connected bool, err error) error {
 	return err
 }
 
-// statementFailure words an error of a statement: a database that cannot be
-// opened is met by the first one and not at login. Any other error is left
-// as it is, with the server's code and message in it.
+// statementFailure words an error of a statement. A database that cannot be
+// opened is met by the first statement and not at login. A connection that
+// was lost, the session the server no longer holds among them, is said to be
+// the one to this host and port. Any other error is left as it is, with the
+// server's code and message in it.
 func (c *Connection) statementFailure(err error) error {
 	var e *xmla.Error
-	if !errors.As(err, &e) || e.Kind != xmla.Statement || e.Code != codeDatabase {
+	switch {
+	case !errors.As(err, &e):
+	case e.Kind == xmla.Statement && e.Code == codeDatabase:
+		return &failure{err: err, text: fmt.Sprintf("logged in to %s as %s, but database %s could not be opened: %s %s. "+
+			"The database does not exist, or the account has no role on it; the server gives the same code for both.",
+			c.addr, c.user, c.database, e.Code, strings.TrimSuffix(strings.TrimSpace(e.Message), "."))}
+	case e.Kind == xmla.Connection:
+		return &failure{err: err, text: fmt.Sprintf("the connection to %s was lost: %v", c.addr, err)}
+	}
+	return err
+}
+
+// rowsFailure words an error that ended a statement's rows, a late error:
+// the statement's failure, and how many rows had arrived before it.
+func (c *Connection) rowsFailure(err error, arrived int64) error {
+	var e *xmla.Error
+	if !errors.As(err, &e) {
 		return err
 	}
-	return &failure{err: err, text: fmt.Sprintf("logged in to %s as %s, but database %s could not be opened: %s %s. "+
-		"The database does not exist, or the account has no role on it; the server gives the same code for both.",
-		c.addr, c.user, c.database, e.Code, strings.TrimSuffix(strings.TrimSpace(e.Message), "."))}
+	err = c.statementFailure(err)
+	return &failure{err: err, text: fmt.Sprintf("%v (%s had arrived)", err, numtext.Count(arrived, "row"))}
 }
 
 // cause is why a connection failed, as the operating system says it, without

@@ -48,6 +48,9 @@ type attempt struct {
 	columns  []duckdb.ColumnInfo
 	// written is how many rows the function has handed DuckDB.
 	written int
+	// arrived is how many rows the reader has read from the server. It is
+	// the reader's until read is closed.
+	arrived int64
 	// disagree is, for a column a chunk declares another type for than the
 	// extract table has, the error a value in it is; nil for an attempt
 	// that creates its table.
@@ -71,8 +74,9 @@ type attempt struct {
 	mu sync.Mutex
 	// err is why the function failed its statement.
 	err error
-	// ended says the function saw the end of the rows.
-	ended bool
+	// ended says the function saw the end of the rows, and late that err
+	// is the error the rows ended in.
+	ended, late bool
 }
 
 // rowBlock is a batch: up to blockRows rows, value after value, a row at a time.
@@ -153,7 +157,7 @@ func register(ctx context.Context, db *duck.DB) error {
 // and leaves no table. The rows so far are counted into the context's
 // counter (duck.CountRows). A statement is staged once.
 func (s *Statement) Stage(ctx context.Context, db *duck.DB, duckTable string, names []string, read []Reading) (int64, error) {
-	return s.stage(ctx, db, duckTable, Staging{Names: names, Readings: read}, nil)
+	return s.stage(ctx, db, duckTable, Staging{Names: names, Readings: read}, nil, true)
 }
 
 // Staging says how the columns of a statement are staged: under which
@@ -191,11 +195,14 @@ func (g Staging) conversion(i int) *Conversion {
 	return nil
 }
 
-// stage is Stage, or with a table the statement's rows are inserted into
-// the extract table that is already there. Either way it is one DuckDB
-// statement of its own, on a DuckDB connection of its own, which leaves
-// none of its rows when it fails (ADR 0011).
-func (s *Statement) stage(ctx context.Context, db *duck.DB, duckTable string, how Staging, into *extractTable) (int64, error) {
+// stage is Stage when it creates the table, and otherwise inserts the
+// statement's rows into the extract table that is already there. With a
+// table to agree with, the statement's schema block is compared with that
+// table's columns first: a later chunk's is, and so is the first chunk's
+// when it is read again. Either way it is one DuckDB statement of its own,
+// on a DuckDB connection of its own, which leaves none of its rows when it
+// fails (ADR 0011).
+func (s *Statement) stage(ctx context.Context, db *duck.DB, duckTable string, how Staging, into *extractTable, create bool) (int64, error) {
 	if s.staged || s.conn.statement != s {
 		return 0, errors.New("ssas: the statement's rows are no longer there to stage")
 	}
@@ -232,7 +239,7 @@ func (s *Statement) stage(ctx context.Context, db *duck.DB, duckTable string, ho
 	}
 	defer conn.Close()
 	does := "CREATE TABLE %s AS"
-	if into != nil {
+	if !create {
 		does = "INSERT INTO %s"
 	}
 	go a.fill(s.rows)
@@ -253,9 +260,12 @@ func (s *Statement) stage(ctx context.Context, db *duck.DB, duckTable string, ho
 		<-a.read
 	}
 	a.mu.Lock()
-	failed, ended := a.err, a.ended
+	failed, ended, late := a.err, a.ended, a.late
 	a.mu.Unlock()
 	switch {
+	case failed != nil && late:
+		// The rows ended in error: said with how many had arrived.
+		return 0, stopped(cause, s.conn.rowsFailure(failed, a.arrived))
 	case failed != nil:
 		// The function's own error, not DuckDB's wording of it.
 		return 0, stopped(cause, failed)
@@ -263,7 +273,7 @@ func (s *Statement) stage(ctx context.Context, db *duck.DB, duckTable string, ho
 		return 0, stopped(cause, a.refusal(err))
 	case !ended:
 		// DuckDB stopped asking before the rows ended: the table is short.
-		if into == nil {
+		if create {
 			_, _ = db.ExecContext(context.WithoutCancel(ctx), "DROP TABLE IF EXISTS "+sqltext.DuckName(duckTable))
 		}
 		return 0, errors.New("ssas: the DuckDB statement ended before the statement's rows did")
@@ -428,6 +438,7 @@ func (a *attempt) fill(rows *xmla.Rows) {
 			copy(b.values[b.rows*width:], rows.Row())
 			b.rows++
 		}
+		a.arrived += int64(b.rows)
 		last := b.rows < blockRows
 		if last {
 			b.err = rows.Err()
@@ -471,6 +482,9 @@ func (a *attempt) FillChunk(chunk duckdb.DataChunk) error {
 		}
 		if b.err != nil {
 			// The rows before the error go with it: the statement fails.
+			a.mu.Lock()
+			a.late = a.err == nil
+			a.mu.Unlock()
 			return a.fail(b.err)
 		}
 		if b.rows == 0 {
