@@ -199,7 +199,7 @@ func TestLiveTheAccountReadsTheMultidimensionalCube(t *testing.T) {
 // clearLive empties every variable of the live suite for one test.
 func clearLive(t *testing.T) {
 	for _, name := range []string{
-		"HOST", "USER", "PASSWORD", "ADMIN_USER", "ADMIN_PASSWORD", "REQUIRE", "ADOMD",
+		"HOST", "USER", "PASSWORD", "ADMIN_USER", "ADMIN_PASSWORD", "REQUIRE", "ADOMD", "VM",
 		"TABULAR_PORT", "TABULAR_INSTANCE", "TABULAR_DATABASE", "TABULAR_NOROLE_DATABASE",
 		"MULTIDIMENSIONAL_PORT", "MULTIDIMENSIONAL_INSTANCE", "MULTIDIMENSIONAL_DATABASE", "MULTIDIMENSIONAL_NOROLE_DATABASE",
 	} {

@@ -78,13 +78,14 @@ func Open(ctx context.Context, cfg Config) (*Connection, error) {
 	c := &Connection{user: cfg.User, database: cfg.Database, cfg: cfg}
 	connected := false
 	user, domain := splitUser(cfg.User)
+	dial := dialOf(ctx)
 	conn, err := xmla.Open(ctx, xmla.Config{
 		Host: cfg.Host, Port: cfg.Port, Instance: cfg.Instance, Database: cfg.Database,
 		User: user, Domain: domain, Password: cfg.Password, Trace: traceHook(cfg.Trace),
 		Dial: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			// The lookup of an instance dials first; the last address
 			// dialled is the connection's.
-			nc, err := (&net.Dialer{}).DialContext(ctx, network, addr)
+			nc, err := dial(ctx, network, addr)
 			c.addr, connected = addr, err == nil
 			return nc, err
 		},

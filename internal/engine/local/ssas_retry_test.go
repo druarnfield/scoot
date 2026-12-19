@@ -38,9 +38,15 @@ func cutHalfWay(document string) xmlatest.Turn {
 // attempts that were tried again.
 func (c *cube) retried(t *testing.T) (engine.RunResult, []string, error) {
 	t.Helper()
+	return c.retriedUnder(context.Background(), t)
+}
+
+// retriedUnder is retried under a context of the test's.
+func (c *cube) retriedUnder(ctx context.Context, t *testing.T) (engine.RunResult, []string, error) {
+	t.Helper()
 	sink := &events{}
 	var eng engine.Engine = local.New(engine.Options{LookupEnv: env(c.vars), Sink: sink, MinLevel: engine.LevelInfo})
-	result, err := eng.Run(context.Background(), engine.RunRequest{ProjectDir: c.dir})
+	result, err := eng.Run(ctx, engine.RunRequest{ProjectDir: c.dir})
 	var warnings []string
 	for _, ev := range sink.list {
 		if ev.Event != engine.EventAttemptRetried {

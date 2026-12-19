@@ -11,6 +11,7 @@ There are three kinds of test (the step 1 spec, Testing Decisions), and one comm
 | `make test-one RUN='<pattern>' PKG=./internal/<package>` | The tests of one package whose names match the pattern, against the test databases | Docker |
 | `make bench-ssas` | The SSAS benchmarks, which no test run includes: [Benchmarks](benchmarks.md) | Nothing |
 | `make test-image` | The built image's commands as a subprocess, `run` included, against the test databases | Docker |
+| `make test-ssas`, `make test-ssas-large`, `make test-ssas-dropped` | The live SSAS suite and the cases only the SSAS test VM can run ([below](#the-ssas-test-vms-targets)) | The VM, from the dev machine; Docker for the last |
 
 Pull request CI runs `make check`, `make test-integration` and `make test-image` in one job, and `make test-race` in a second beside it.
 
@@ -123,6 +124,7 @@ CI runs both on a `windows-2022` runner, one job per server mode, when a change 
 | `SCOOT_TEST_SSAS_ADMIN_USER`, `_ADMIN_PASSWORD` | An SSAS administrator of the Tabular server, for the lock conflict alone. Without it that case is skipped |
 | `SCOOT_TEST_SSAS_ADOMD` | The path of `adomd.ps1` as `setup.ps1` placed it, beside ADOMD.NET, readable by the SSAS account. It enables the comparison with ADOMD.NET |
 | `SCOOT_TEST_SSAS_RECORD` | A directory. The benchmark workloads' `workload-*.xml` fixtures are recorded into it, a second mechanism beside `-update` |
+| `SCOOT_TEST_SSAS_VM` | Set by `scripts/ssas-vm.sh` alone: the servers are the test VM's, and the `TestVM…` cases run. With it set, a missing server fails them |
 | `SCOOT_TEST_SSAS_REQUIRE` | `tabular` or `multidimensional`: a missing server of that mode, or a missing administrator for the lock conflict, is a failure and not a skip |
 
 With them set:
@@ -134,7 +136,22 @@ go test -count=1 -v -run '^Test(Shared|Live)' ./internal/xmla
 - The Multidimensional database is Adventure Works. The Tabular one is Adventure Works or the runner's own small model; a case that reads a table knows both.
 - The lock conflict case takes about two minutes: the server waits 30 seconds before it cancels a reader that a refresh is waiting for.
 - A run sends one wrong password to each server. Do not run the suite in a loop, or the account is locked.
-- The test VM is the one real server the dev machine can reach. Read `docs/agents/ssas-vm.md` first: its variables are in `~/ssas/connection.env` under other names, and nothing from that file may reach the repository or a kept log.
+- The test VM is the one real server the dev machine can reach. `make test-ssas` runs the suite there.
+
+### The SSAS test VM's targets
+
+Read `docs/agents/ssas-vm.md` first. These run from the dev machine, by hand, and never in CI: `TestVM…` cases skip without `SCOOT_TEST_SSAS_VM`, and the SSAS job's pattern does not name them.
+
+| Target | What it runs | Took, December 2026 |
+|---|---|---|
+| `make test-ssas` | The live suite, and the client's VM cases: the instance lookup and the NTLM login from another machine, and how long a slow MDX statement takes to reach its schema block | 2 minutes 20 seconds |
+| `make test-ssas-large` | A cross join over Adventure Works of 2,415,920 rows, over 3 GB on the wire, read into DuckDB: its row count, and a live Go heap that stays flat | 12 minutes |
+| `make test-ssas-dropped` | A chunked run into the test SQL Server whose socket is cut after 1 MB, and which recovers | Half a minute |
+
+- Each goes through `scripts/ssas-vm.sh`, which maps `~/ssas/connection.env` to the variables above and replaces the VM's address, account and password in whatever is printed. Do not run the cases without it and keep the output.
+- The large result starts under the default time limit of 30 minutes. One that does not finish is read again from the start under twice the limit, and the log says `THE TIME LIMIT WAS RAISED`.
+- The large result and the cut socket also run small against the fake in `make test` (`TestAResultIsReadWithAFlatHeap`, `TestARunRecoversWhenItsSocketIsCut`).
+- Do not run `make test-ssas` beside `make test-ssas-large`: the lock conflict case refreshes the model the large result is read from, and the server may cancel the reader.
 
 ### The recorded fixtures
 

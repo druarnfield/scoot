@@ -67,12 +67,18 @@ func TestTheRowReaderCanBeStoppedWithAsyncPreemptionOff(t *testing.T) {
 	})
 
 	t.Run("by the time limit", func(t *testing.T) {
-		const limit = time.Second
+		// The rows never end, so the limit falls among them however fast
+		// the machine is.
+		const limit = 2 * time.Second
 		st, err := open(t, srv).Query(context.Background(), statement, limit)
 		if err != nil {
 			t.Fatal(err)
 		}
-		err = startStage(context.Background(), t, st).stopped(t, limit+2*time.Second)
+		var read atomic.Int64
+		err = startStage(duck.CountRows(context.Background(), &read), t, st).stopped(t, limit+2*time.Second)
+		if read.Load() == 0 {
+			t.Error("no row was read before the limit")
+		}
 		isTheTimeLimit(t, err, limit)
 	})
 }
