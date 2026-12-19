@@ -1,0 +1,365 @@
+﻿2026-12-19T01:15:31.3582620Z Current runner version: '2.338.2'
+##[group]Runner Image Provisioner
+Hosted Compute Agent
+Version: 20261207.648
+Commit: 28fb6ac5947595b6550f32bd231881ac121b6eb5
+Build Date: 2026-12-07T12:11:09Z
+Worker ID: {de4edc30-14ca-4f52-8734-adc7848396b8}
+Region: eastus2
+Cloud: Azure
+##[endgroup]
+##[group]Operating System
+Microsoft Windows Server 2022
+10.0.20348
+Datacenter
+##[endgroup]
+##[group]Runner Image
+Image: windows-2022
+Version: 20261213.394.1
+Included Software: https://github.com/actions/runner-images/blob/win22/20261213.394/images/windows/Windows2022-Readme.md
+Image Release: https://github.com/actions/runner-images/releases/tag/win22%2F20261213.394
+##[endgroup]
+##[group]GITHUB_TOKEN Permissions
+Contents: read
+Metadata: read
+##[endgroup]
+Secret source: Actions
+Cache mode: write
+Prepare workflow directory
+Prepare all required actions
+Getting action download info
+Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+Download action repository 'actions/setup-go@v5' (SHA:40f1582b2485089dde7abd97c1529aa768e1baff)
+Complete job name: tabular
+﻿2026-12-19T01:15:32.3120043Z ##[group]Run actions/checkout@v4
+with:
+  repository: druarnfield/scoot
+  token: ***
+  ssh-strict: true
+  ssh-user: git
+  persist-credentials: true
+  clean: true
+  sparse-checkout-cone-mode: true
+  fetch-depth: 1
+  fetch-tags: false
+  show-progress: true
+  lfs: false
+  submodules: false
+  set-safe-directory: true
+  allow-unsafe-pr-checkout: false
+##[endgroup]
+Syncing repository: druarnfield/scoot
+##[group]Getting Git version info
+Working directory is 'D:\a\scoot\scoot'
+[command]"C:\Program Files\Git\bin\git.exe" version
+git version 2.56.1.windows.2
+##[endgroup]
+Temporarily overriding HOME='D:\a\_temp\028a20f0-d4f9-4a3a-a107-19d4c30280cb' before making global git config changes
+Adding repository directory to the temporary git global config as a safe directory
+[command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\scoot\scoot
+Deleting the contents of 'D:\a\scoot\scoot'
+##[group]Initializing the repository
+[command]"C:\Program Files\Git\bin\git.exe" init D:\a\scoot\scoot
+Initialized empty Git repository in D:/a/scoot/scoot/.git/
+[command]"C:\Program Files\Git\bin\git.exe" remote add origin https://github.com/druarnfield/scoot
+##[endgroup]
+##[group]Disabling automatic garbage collection
+[command]"C:\Program Files\Git\bin\git.exe" config --local gc.auto 0
+##[endgroup]
+##[group]Setting up auth
+[command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+[command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+[command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+[command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+[command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+[command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+[command]"C:\Program Files\Git\bin\git.exe" config --local http.https://github.com/.extraheader "AUTHORIZATION: basic ***"
+##[endgroup]
+##[group]Fetching the repository
+[command]"C:\Program Files\Git\bin\git.exe" -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +62792c7286ec8964f89127b16571c73446651998:refs/remotes/origin/prototype/xmla-multidimensional
+From https://github.com/druarnfield/scoot
+ * [new ref]         62792c7286ec8964f89127b16571c73446651998 -> origin/prototype/xmla-multidimensional
+##[endgroup]
+##[group]Determining the checkout info
+##[endgroup]
+[command]"C:\Program Files\Git\bin\git.exe" sparse-checkout disable
+[command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all extensions.worktreeConfig
+##[group]Checking out the ref
+[command]"C:\Program Files\Git\bin\git.exe" checkout --progress --force -B prototype/xmla-multidimensional refs/remotes/origin/prototype/xmla-multidimensional
+Switched to a new branch 'prototype/xmla-multidimensional'
+branch 'prototype/xmla-multidimensional' set up to track 'origin/prototype/xmla-multidimensional'.
+##[endgroup]
+[command]"C:\Program Files\Git\bin\git.exe" log -1 --format=%H
+62792c7286ec8964f89127b16571c73446651998
+﻿2026-12-19T01:15:36.6551108Z ##[group]Run actions/setup-go@v5
+with:
+  go-version-file: spikes/xmla-multidimensional/go.mod
+  cache: false
+  check-latest: false
+  token: ***
+##[endgroup]
+Setup go version spec 1.27
+Found in cache @ C:\hostedtoolcache\windows\go\1.27.5\x64
+(node:7560) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+Added go to the path
+Successfully set up Go version 1.27
+go version go1.27.5 windows/amd64
+
+##[group]go env
+set AR=ar
+set CC=gcc
+set CGO_CFLAGS=-O2 -g
+set CGO_CPPFLAGS=
+set CGO_CXXFLAGS=-O2 -g
+set CGO_ENABLED=1
+set CGO_FFLAGS=-O2 -g
+set CGO_LDFLAGS=-O2 -g
+set CXX=g++
+set GCCGO=gccgo
+set GO111MODULE=
+set GOAMD64=v1
+set GOARCH=amd64
+set GOAUTH=netrc
+set GOBIN=C:\Users\runneradmin\go\bin
+set GOCACHE=C:\Users\runneradmin\AppData\Local\go-build
+set GOCACHEPROG=
+set GODEBUG=
+set GOENV=C:\Users\runneradmin\AppData\Roaming\go\env
+set GOEXE=.exe
+set GOEXPERIMENT=
+set GOFIPS140=off
+set GOFLAGS=
+set GOGCCFLAGS=-m64 -pthread -Wl,--no-gc-sections -fmessage-length=0 -ffile-prefix-map=C:\Users\RUNNER~1\AppData\Local\Temp\go-build2486246050=/tmp/go-build -gno-record-gcc-switches
+set GOHOSTARCH=amd64
+set GOHOSTOS=windows
+set GOINSECURE=
+set GOMOD=D:\a\scoot\scoot\go.mod
+set GOMODCACHE=C:\Users\runneradmin\go\pkg\mod
+set GONOPROXY=
+set GONOSUMDB=
+set GOOS=windows
+set GOPACKAGESDRIVER=
+set GOPATH=C:\Users\runneradmin\go
+set GOPRIVATE=
+set GOPROXY=https://proxy.golang.org,direct
+set GOROOT=C:\hostedtoolcache\windows\go\1.27.5\x64
+set GOSUMDB=sum.golang.org
+set GOTELEMETRY=local
+set GOTELEMETRYDIR=C:\Users\runneradmin\AppData\Roaming\go\telemetry
+set GOTMPDIR=
+set GOTOOLCHAIN=auto
+set GOTOOLDIR=C:\hostedtoolcache\windows\go\1.27.5\x64\pkg\tool\windows_amd64
+set GOVCS=
+set GOVERSION=go1.27.5
+set GOWORK=
+set PKG_CONFIG=pkg-config
+
+##[endgroup]
+﻿2026-12-19T01:15:41.4415376Z ##[group]Run go build -o probe.exe .
+^[[36;1mgo build -o probe.exe .^[[0m
+shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+env:
+  CGO_ENABLED: 0
+##[endgroup]
+go: downloading github.com/Azure/go-ntlmssp v0.1.2-0.20261111092545-5846b35b583b
+﻿2026-12-19T01:16:02.6012455Z ##[group]Run $pw = [guid]::NewGuid().ToString() + 'Aa1!'
+^[[36;1m$pw = [guid]::NewGuid().ToString() + 'Aa1!'^[[0m
+^[[36;1m"::add-mask::$pw"^[[0m
+^[[36;1mNew-LocalUser -Name scootntlm*** $pw -AsPlainText -Force) -PasswordNeverExpires | Out-Null^[[0m
+^[[36;1mAdd-LocalGroupMember -Group Administrators -Member scootntlm^[[0m
+^[[36;1m"SSAS_USER=$env:COMPUTERNAME\scootntlm" >> $env:GITHUB_ENV^[[0m
+^[[36;1m"SSAS_PASSWORD=$pw" >> $env:GITHUB_ENV^[[0m
+^[[36;1mchoco install sql-server-2022 -y --no-progress --params "'/FEATURES=AS /ASSERVERMODE=TABULAR /INSTANCENAME=MSSQLSERVER /ASSYSADMINACCOUNTS=BUILTIN\Administrators'"^[[0m
+^[[36;1mif ($LASTEXITCODE -ne 0) { exit 1 }^[[0m
+shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+##[endgroup]
+Chocolatey v2.8.0
+Installing the following packages:
+sql-server-2022
+By installing, you accept licenses for the packages.
+Downloading package from source 'https://community.chocolatey.org/api/v2/'
+
+chocolatey-dotnetfx.extension v1.0.1
+chocolatey-dotnetfx.extension package files install completed. Performing other installation steps.
+ Installed/updated chocolatey-dotnetfx extensions.
+ The install of chocolatey-dotnetfx.extension was successful.
+  Deployed to 'C:\ProgramData\chocolatey\extensions\chocolatey-dotnetfx'
+Downloading package from source 'https://community.chocolatey.org/api/v2/'
+
+netfx-4.7.2 v4.7.2 [Approved]
+netfx-4.7.2 package files install completed. Performing other installation steps.
+Microsoft .NET Framework 4.7.2 or later is already installed.
+ The install of netfx-4.7.2 was successful.
+  Software install location not explicitly set, it could be in package or
+  default install location of installer.
+Downloading package from source 'https://community.chocolatey.org/api/v2/'
+
+sql-server-2022 v16.0.1000.20260902 [Approved]
+sql-server-2022 package files install completed. Performing other installation steps.
+Downloading sql-server-2022 
+  from 'https://download.microsoft.com/download/3/8/d/38de7036-2433-4207-8eae-06e247e17b25/SQLServer2022-x64-ENU-Dev.iso'
+
+Download of SQLServer2022-x64-ENU-Dev.iso (1.08 GB) completed.
+Hashes match.
+C:\Users\runneradmin\AppData\Local\Temp\chocolatey\sql-server-2022\16.0.1000.20260902\SQLServer2022-x64-ENU-Dev.iso
+Installing sql-server-2022...
+sql-server-2022 has been installed.
+MSFT_DiskImage (ImagePath = "C:\Users\runneradmin\AppData\Local\Temp..., StorageType = 1)
+  sql-server-2022 may be able to be automatically uninstalled.
+ The install of sql-server-2022 was successful.
+  Software installed as 'EXE', install location is likely default.
+
+Chocolatey installed 3/3 packages. 
+ See the log for details (C:\ProgramData\chocolatey\logs\chocolatey.log).
+﻿2026-12-19T01:18:13.8835928Z ##[group]Run if (-not (Get-Command Invoke-ASCmd -ErrorAction SilentlyContinue)) { Install-Module SqlServer -Force -AllowClobber -Scope CurrentUser }
+^[[36;1mif (-not (Get-Command Invoke-ASCmd -ErrorAction SilentlyContinue)) { Install-Module SqlServer -Force -AllowClobber -Scope CurrentUser }^[[0m
+^[[36;1mInvoke-ASCmd -Server localhost -InputFile model.tmsl.json^[[0m
+^[[36;1mInvoke-ASCmd -Server localhost -InputFile refresh.tmsl.json^[[0m
+^[[36;1m"::group::tab-typed"^[[0m
+^[[36;1m./probe.exe -catalog probe -queryfile queries/tab-typed.mdx -show 12000 -tail 3000^[[0m
+^[[36;1m"::endgroup::"^[[0m
+^[[36;1m"::group::tab-ids"^[[0m
+^[[36;1m./probe.exe -catalog probe -queryfile queries/tab-ids.mdx -show 12000 -tail 3000^[[0m
+^[[36;1m"::endgroup::"^[[0m
+^[[36;1m"::group::tab-typed-cellset"^[[0m
+^[[36;1m./probe.exe -catalog probe -format Multidimensional -queryfile queries/tab-typed.mdx -show 200 -tail 3000^[[0m
+^[[36;1m"::endgroup::"^[[0m
+^[[36;1mexit 0^[[0m
+shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+env:
+  SSAS_USER: runnervm4wwbs\scootntlm
+  SSAS_PASSWORD: ***
+##[endgroup]
+<return xmlns="urn:schemas-microsoft-com:xml-analysis"><root xmlns="urn:schemas-microsoft-com:xml-analysis:empty"></root></return>
+<return xmlns="urn:schemas-microsoft-com:xml-analysis"><root xmlns="urn:schemas-microsoft-com:xml-analysis:empty"></root></return>
+##[group]tab-typed
+[  0.000s] probe: addr=127.0.0.1:2383 negotiate=azure chunk=2888 bom=true options=00 pad=0
+[  0.002s] NEGOTIATE flags=0xe0888231, 40 bytes
+[  0.002s] auth 1: send Authenticate, options=00000000, token 40 bytes
+[  0.002s] auth 1: recv record MB=true ME=true CF=false TYPE_T=1 options=00000000 id= type="text/xml" data=565
+[  0.002s] auth 1: response starts with BOM=false, 565 bytes
+----- auth 1 response (token elided) -----
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><AuthenticateResponse xmlns="http://schemas.microsoft.com/analysisservices/2003/ext"><return><SspiHandshake>...</SspiHandshake></return></AuthenticateResponse></soap:Body></soap:Envelope>
+-----
+[  0.002s] CHALLENGE in <SspiHandshake>, 218 bytes, flags=0xe28a8235 (SEAL=true SIGN=true ESS=true KEY_EXCH=true 128=true 56=true VERSION=true TARGET_INFO=true)
+[  0.002s] CHALLENGE version: 10.0 build 20348, NTLM revision 15
+[  0.002s] AUTHENTICATE 364 bytes, flags=0xe28a8235, session key 16 bytes
+[  0.002s] auth 2: send Authenticate, options=01000000, token 364 bytes
+[  0.003s] auth 2: recv record MB=true ME=true CF=false TYPE_T=1 options=00000000 id= type="text/xml" data=250
+[  0.003s] auth 2: response starts with BOM=false, 250 bytes
+----- auth 2 response -----
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><AuthenticateResponse xmlns="http://schemas.microsoft.com/analysisservices/2003/ext"><return><SspiHandshake/></return></AuthenticateResponse></soap:Body></soap:Envelope>
+-----
+[  0.004s] LOGIN OK after 4ms
+[  0.004s] query1: send Execute, options=01000000, envelope 1039 bytes in 2 sealed frames, one DIME record of 1082
+[  0.004s] query1: recv record 0: MB=true ME=true CF=false TYPE_T=1 options=00000000 id= type="text/xml" data=5810
+[  0.010s] query1: frame 0: data=5790 token=16 plain starts 3c 73 6f 61 70 3a 45 6e
+[  0.010s] query1: response complete: 1 DIME records, 1 sealed frames, 5790 plaintext bytes, first byte after 1ms, done after 6ms (0.9 MB/s)
+[  0.010s] query1: first record type="text/xml" options=00000000; records where a sealed frame spanned into the next record: 0
+[  0.010s] query1: DIME data sizes: 5810 x1
+[  0.010s] query1: sealed frame data sizes: 5790 x1
+[  0.010s] query1: sealed frame token sizes: 16 x1
+[  0.010s] query1: plaintext starts with BOM=false
+----- query1: head (5790 of 5790 bytes) -----
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Header><Session xmlns="urn:schemas-microsoft-com:xml-analysis" SessionId="5CFF091D-EBE0-4D73-88BF-2EDCF7BCFCF8"/></soap:Header><soap:Body><ExecuteResponse xmlns="urn:schemas-microsoft-com:xml-analysis"><return><root xmlns="urn:schemas-microsoft-com:xml-analysis:rowset" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msxmla="http://schemas.microsoft.com/analysisservices/2003/xmla"><xsd:schema targetNamespace="urn:schemas-microsoft-com:xml-analysis:rowset" xmlns:sql="urn:schemas-microsoft-com:xml-sql" elementFormDefault="qualified"><xsd:element name="root"><xsd:complexType><xsd:sequence minOccurs="0" maxOccurs="unbounded"><xsd:element name="row" type="row"/></xsd:sequence></xsd:complexType></xsd:element><xsd:simpleType name="uuid"><xsd:restriction base="xsd:string"><xsd:pattern value="[0-9a-zA-Z]{8}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{12}"/></xsd:restriction></xsd:simpleType><xsd:complexType name="xmlDocument"><xsd:sequence><xsd:any/></xsd:sequence></xsd:complexType><xsd:complexType name="row"><xsd:sequence><xsd:element sql:field="[t].[name].[name].[MEMBER_CAPTION]" name="_x005B_t_x005D_._x005B_name_x005D_._x005B_name_x005D_._x005B_MEMBER_CAPTION_x005D_" type="xsd:string" minOccurs="0"/><xsd:element sql:field="[t].[name].[name].[MEMBER_KEY]" name="_x005B_t_x005D_._x005B_name_x005D_._x005B_name_x005D_._x005B_MEMBER_KEY_x005D_" type="xsd:string" minOccurs="0"/><xsd:element sql:field="[t].[name].[name].[MEMBER_VALUE]" name="_x005B_t_x005D_._x005B_name_x005D_._x005B_name_x005D_._x005B_MEMBER_VALUE_x005D_" type="xsd:string" minOccurs="0"/><xsd:element sql:field="[Measures].[p_int]" name="_x005B_Measures_x005D_._x005B_p_int_x005D_" minOccurs="0"/><xsd:element sql:field="[Measures].[p_dbl]" name="_x005B_Measures_x005D_._x005B_p_dbl_x005D_" minOccurs="0"/><xsd:element sql:field="[Measures].[p_str]" name="_x005B_Measures_x005D_._x005B_p_str_x005D_" minOccurs="0"/><xsd:element sql:field="[Measures].[p_date]" name="_x005B_Measures_x005D_._x005B_p_date_x005D_" minOccurs="0"/><xsd:element sql:field="[Measures].[p_bool]" name="_x005B_Measures_x005D_._x005B_p_bool_x005D_" minOccurs="0"/><xsd:element sql:field="[Measures].[p_null]" name="_x005B_Measures_x005D_._x005B_p_null_x005D_" minOccurs="0"/><xsd:element sql:field="[Measures].[boom]" name="_x005B_Measures_x005D_._x005B_boom_x005D_" minOccurs="0"/></xsd:sequence></xsd:complexType></xsd:schema><row><_x005B_Measures_x005D_._x005B_p_int_x005D_ xsi:type="xsd:short">42</_x005B_Measures_x005D_._x005B_p_int_x005D_><_x005B_Measures_x005D_._x005B_p_dbl_x005D_ xsi:type="xsd:double">1.E-1</_x005B_Measures_x005D_._x005B_p_dbl_x005D_><_x005B_Measures_x005D_._x005B_p_str_x005D_>text</_x005B_Measures_x005D_._x005B_p_str_x005D_><_x005B_Measures_x005D_._x005B_p_date_x005D_ xsi:type="xsd:dateTime">2024-02-29T13:14:15</_x005B_Measures_x005D_._x005B_p_date_x005D_><_x005B_Measures_x005D_._x005B_p_bool_x005D_ xsi:type="xsd:boolean">true</_x005B_Measures_x005D_._x005B_p_bool_x005D_><_x005B_Measures_x005D_._x005B_boom_x005D_ xsi:type="xsd:short">1</_x005B_Measures_x005D_._x005B_boom_x005D_></row><row><_x005B_t_x005D_._x005B_name_x005D_._x005B_name_x005D_._x005B_MEMBER_CAPTION_x005D_>a</_x005B_t_x005D_._x005B_name_x005D_._x005B_name_x005D_._x005B_MEMBER_CAPTION_x005D_><_x005B_t_x005D_._x005B_name_x005D_._x005B_name_x005D_._x005B_MEMBER_KEY_x005D_>a</_x005B_t_x005D_._x005B_name_x005D_._x005B_name_x005D_._x005B_MEMBER_KEY_x005D_><_x005B_t_x005D_._x005B_name_x005D_._x005B_name_x005D_._x005B_MEMBER_VALUE_x005D_>a</_x005B_t_x005D_._x005B_name_x005D_._x005B_name_x005D_._x005B_MEMBER_VALUE_x005D_><_x005B_Measures_x005D_._x005B_p_int_x005D_ xsi:type="xsd:short">42</_x005B_Measures_x005D_._x005B_p_int_x005D_><_x005B_Measures_x005D_._x005B_p_dbl_x005D_ xsi:type="xsd:double">1.E-1</_x005B_Measures_x005D_._x005B_p_dbl_x005D_><_x005B_Measures_x005D_._x005B_p_str_x005D_>text</_x005B_Measures_x005D_._x005B_p_str_x005D_><_x005B_Measures_x005D_._x005B_p_date_x005D_ xsi:type="xsd:dateTime">2024-02-29T13:14:15</_x005B_Measures_x005D_._x005B_p_date_x005D_><_x005B_Measures_x005D_._x005B_p_bool_x005D_ xsi:type="xsd:boolean">true</_x005B_Measures_x005D_._x005B_p_bool_x005D_><_x005B_Measures_x005D_._x005B_boom_x005D_><Error xmlns="urn:schemas-microsoft-com:xml-analysis:exception"><ErrorCode>3238658224</ErrorCode><Description>Query (8, 98) boom</Description></Error></_x005B_Measures_x005D_._x005B_boom_x005D_></row><row><_x005B_t_x005D_._x005B_name_x005D_._x005B_name_x005D_._x005B_MEMBER_CAPTION_x005D_>b</_x005B_t_x005D_._x005B_name_x005D_._x005B_name_x005D_._x005B_MEMBER_CAPTION_x005D_><_x005B_t_x005D_._x005B_name_x005D_._x005B_name_x005D_._x005B_MEMBER_KEY_x005D_>b</_x005B_t_x005D_._x005B_name_x005D_._x005B_name_x005D_._x005B_MEMBER_KEY_x005D_><_x005B_t_x005D_._x005B_name_x005D_._x005B_name_x005D_._x005B_MEMBER_VALUE_x005D_>b</_x005B_t_x005D_._x005B_name_x005D_._x005B_name_x005D_._x005B_MEMBER_VALUE_x005D_><_x005B_Measures_x005D_._x005B_p_int_x005D_ xsi:type="xsd:short">42</_x005B_Measures_x005D_._x005B_p_int_x005D_><_x005B_Measures_x005D_._x005B_p_dbl_x005D_ xsi:type="xsd:double">1.E-1</_x005B_Measures_x005D_._x005B_p_dbl_x005D_><_x005B_Measures_x005D_._x005B_p_str_x005D_>text</_x005B_Measures_x005D_._x005B_p_str_x005D_><_x005B_Measures_x005D_._x005B_p_date_x005D_ xsi:type="xsd:dateTime">2024-02-29T13:14:15</_x005B_Measures_x005D_._x005B_p_date_x005D_><_x005B_Measures_x005D_._x005B_p_bool_x005D_ xsi:type="xsd:boolean">true</_x005B_Measures_x005D_._x005B_p_bool_x005D_><_x005B_Measures_x005D_._x005B_boom_x005D_ xsi:type="xsd:short">1</_x005B_Measures_x005D_._x005B_boom_x005D_></row></root></return></ExecuteResponse></soap:Body></soap:Envelope>
+-----
+[  0.010s] query1: rows=3 fault=true
+[  0.010s] query1: SessionId present in response (36 chars)
+[  0.010s] VERDICT FAIL: logged in and unsealed a reply, but it was a fault or held no rows
+##[endgroup]
+##[group]tab-ids
+[  0.001s] probe: addr=127.0.0.1:2383 negotiate=azure chunk=2888 bom=true options=00 pad=0
+[  0.002s] NEGOTIATE flags=0xe0888231, 40 bytes
+[  0.002s] auth 1: send Authenticate, options=00000000, token 40 bytes
+[  0.002s] auth 1: recv record MB=true ME=true CF=false TYPE_T=1 options=00000000 id= type="text/xml" data=565
+[  0.002s] auth 1: response starts with BOM=false, 565 bytes
+----- auth 1 response (token elided) -----
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><AuthenticateResponse xmlns="http://schemas.microsoft.com/analysisservices/2003/ext"><return><SspiHandshake>...</SspiHandshake></return></AuthenticateResponse></soap:Body></soap:Envelope>
+-----
+[  0.002s] CHALLENGE in <SspiHandshake>, 218 bytes, flags=0xe28a8235 (SEAL=true SIGN=true ESS=true KEY_EXCH=true 128=true 56=true VERSION=true TARGET_INFO=true)
+[  0.002s] CHALLENGE version: 10.0 build 20348, NTLM revision 15
+[  0.002s] AUTHENTICATE 364 bytes, flags=0xe28a8235, session key 16 bytes
+[  0.002s] auth 2: send Authenticate, options=01000000, token 364 bytes
+[  0.003s] auth 2: recv record MB=true ME=true CF=false TYPE_T=1 options=00000000 id= type="text/xml" data=250
+[  0.003s] auth 2: response starts with BOM=false, 250 bytes
+----- auth 2 response -----
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><AuthenticateResponse xmlns="http://schemas.microsoft.com/analysisservices/2003/ext"><return><SspiHandshake/></return></AuthenticateResponse></soap:Body></soap:Envelope>
+-----
+[  0.003s] LOGIN OK after 3ms
+[  0.003s] query1: send Execute, options=01000000, envelope 585 bytes in 2 sealed frames, one DIME record of 628
+[  0.005s] query1: recv record 0: MB=true ME=true CF=false TYPE_T=1 options=00000000 id= type="text/xml" data=4115
+[  0.005s] query1: frame 0: data=4095 token=16 plain starts 3c 73 6f 61 70 3a 45 6e
+[  0.005s] query1: response complete: 1 DIME records, 1 sealed frames, 4095 plaintext bytes, first byte after 1ms, done after 2ms (1.9 MB/s)
+[  0.005s] query1: first record type="text/xml" options=00000000; records where a sealed frame spanned into the next record: 0
+[  0.005s] query1: DIME data sizes: 4115 x1
+[  0.005s] query1: sealed frame data sizes: 4095 x1
+[  0.005s] query1: sealed frame token sizes: 16 x1
+[  0.005s] query1: plaintext starts with BOM=false
+----- query1: head (4095 of 4095 bytes) -----
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Header><Session xmlns="urn:schemas-microsoft-com:xml-analysis" SessionId="6BCF7E81-4F56-4CE2-A5E1-25D1BA225ADE"/></soap:Header><soap:Body><ExecuteResponse xmlns="urn:schemas-microsoft-com:xml-analysis"><return><root xmlns="urn:schemas-microsoft-com:xml-analysis:rowset" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msxmla="http://schemas.microsoft.com/analysisservices/2003/xmla"><xsd:schema targetNamespace="urn:schemas-microsoft-com:xml-analysis:rowset" xmlns:sql="urn:schemas-microsoft-com:xml-sql" elementFormDefault="qualified"><xsd:element name="root"><xsd:complexType><xsd:sequence minOccurs="0" maxOccurs="unbounded"><xsd:element name="row" type="row"/></xsd:sequence></xsd:complexType></xsd:element><xsd:simpleType name="uuid"><xsd:restriction base="xsd:string"><xsd:pattern value="[0-9a-zA-Z]{8}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{12}"/></xsd:restriction></xsd:simpleType><xsd:complexType name="xmlDocument"><xsd:sequence><xsd:any/></xsd:sequence></xsd:complexType><xsd:complexType name="row"><xsd:sequence><xsd:element sql:field="[t].[id].[id].[MEMBER_CAPTION]" name="_x005B_t_x005D_._x005B_id_x005D_._x005B_id_x005D_._x005B_MEMBER_CAPTION_x005D_" type="xsd:string" minOccurs="0"/><xsd:element sql:field="[t].[id].[id].[MEMBER_VALUE]" name="_x005B_t_x005D_._x005B_id_x005D_._x005B_id_x005D_._x005B_MEMBER_VALUE_x005D_" type="xsd:string" minOccurs="0"/><xsd:element sql:field="[t].[at].[at].[MEMBER_CAPTION]" name="_x005B_t_x005D_._x005B_at_x005D_._x005B_at_x005D_._x005B_MEMBER_CAPTION_x005D_" type="xsd:string" minOccurs="0"/><xsd:element sql:field="[t].[at].[at].[MEMBER_VALUE]" name="_x005B_t_x005D_._x005B_at_x005D_._x005B_at_x005D_._x005B_MEMBER_VALUE_x005D_" type="xsd:string" minOccurs="0"/><xsd:element sql:field="[Measures].[one]" name="_x005B_Measures_x005D_._x005B_one_x005D_" minOccurs="0"/></xsd:sequence></xsd:complexType></xsd:schema><row><_x005B_t_x005D_._x005B_id_x005D_._x005B_id_x005D_._x005B_MEMBER_CAPTION_x005D_>1</_x005B_t_x005D_._x005B_id_x005D_._x005B_id_x005D_._x005B_MEMBER_CAPTION_x005D_><_x005B_t_x005D_._x005B_id_x005D_._x005B_id_x005D_._x005B_MEMBER_VALUE_x005D_>1</_x005B_t_x005D_._x005B_id_x005D_._x005B_id_x005D_._x005B_MEMBER_VALUE_x005D_><_x005B_t_x005D_._x005B_at_x005D_._x005B_at_x005D_._x005B_MEMBER_CAPTION_x005D_>1/2/2024</_x005B_t_x005D_._x005B_at_x005D_._x005B_at_x005D_._x005B_MEMBER_CAPTION_x005D_><_x005B_t_x005D_._x005B_at_x005D_._x005B_at_x005D_._x005B_MEMBER_VALUE_x005D_>2024-01-02T00:00:00</_x005B_t_x005D_._x005B_at_x005D_._x005B_at_x005D_._x005B_MEMBER_VALUE_x005D_><_x005B_Measures_x005D_._x005B_one_x005D_ xsi:type="xsd:short">1</_x005B_Measures_x005D_._x005B_one_x005D_></row><row><_x005B_t_x005D_._x005B_id_x005D_._x005B_id_x005D_._x005B_MEMBER_CAPTION_x005D_>2</_x005B_t_x005D_._x005B_id_x005D_._x005B_id_x005D_._x005B_MEMBER_CAPTION_x005D_><_x005B_t_x005D_._x005B_id_x005D_._x005B_id_x005D_._x005B_MEMBER_VALUE_x005D_>2</_x005B_t_x005D_._x005B_id_x005D_._x005B_id_x005D_._x005B_MEMBER_VALUE_x005D_><_x005B_t_x005D_._x005B_at_x005D_._x005B_at_x005D_._x005B_MEMBER_CAPTION_x005D_>3/4/2024 5:06:07 AM</_x005B_t_x005D_._x005B_at_x005D_._x005B_at_x005D_._x005B_MEMBER_CAPTION_x005D_><_x005B_t_x005D_._x005B_at_x005D_._x005B_at_x005D_._x005B_MEMBER_VALUE_x005D_>2024-03-04T05:06:07</_x005B_t_x005D_._x005B_at_x005D_._x005B_at_x005D_._x005B_MEMBER_VALUE_x005D_><_x005B_Measures_x005D_._x005B_one_x005D_ xsi:type="xsd:short">1</_x005B_Measures_x005D_._x005B_one_x005D_></row><row><_x005B_t_x005D_._x005B_id_x005D_._x005B_id_x005D_._x005B_MEMBER_CAPTION_x005D_>3</_x005B_t_x005D_._x005B_id_x005D_._x005B_id_x005D_._x005B_MEMBER_CAPTION_x005D_><_x005B_t_x005D_._x005B_id_x005D_._x005B_id_x005D_._x005B_MEMBER_VALUE_x005D_>3</_x005B_t_x005D_._x005B_id_x005D_._x005B_id_x005D_._x005B_MEMBER_VALUE_x005D_><_x005B_Measures_x005D_._x005B_one_x005D_ xsi:type="xsd:short">1</_x005B_Measures_x005D_._x005B_one_x005D_></row></root></return></ExecuteResponse></soap:Body></soap:Envelope>
+-----
+[  0.005s] query1: rows=3 fault=false
+[  0.005s] query1: SessionId present in response (36 chars)
+[  0.005s] VERDICT OK: pure-Go NTLM login, sealed query, rows read back
+##[endgroup]
+##[group]tab-typed-cellset
+[  0.001s] probe: addr=127.0.0.1:2383 negotiate=azure chunk=2888 bom=true options=00 pad=0
+[  0.002s] NEGOTIATE flags=0xe0888231, 40 bytes
+[  0.002s] auth 1: send Authenticate, options=00000000, token 40 bytes
+[  0.002s] auth 1: recv record MB=true ME=true CF=false TYPE_T=1 options=00000000 id= type="text/xml" data=565
+[  0.002s] auth 1: response starts with BOM=false, 565 bytes
+----- auth 1 response (token elided) -----
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><AuthenticateResponse xmlns="http://schemas.microsoft.com/analysisservices/2003/ext"><return><SspiHandshake>...</SspiHandshake></return></AuthenticateResponse></soap:Body></soap:Envelope>
+-----
+[  0.002s] CHALLENGE in <SspiHandshake>, 218 bytes, flags=0xe28a8235 (SEAL=true SIGN=true ESS=true KEY_EXCH=true 128=true 56=true VERSION=true TARGET_INFO=true)
+[  0.002s] CHALLENGE version: 10.0 build 20348, NTLM revision 15
+[  0.002s] AUTHENTICATE 364 bytes, flags=0xe28a8235, session key 16 bytes
+[  0.002s] auth 2: send Authenticate, options=01000000, token 364 bytes
+[  0.003s] auth 2: recv record MB=true ME=true CF=false TYPE_T=1 options=00000000 id= type="text/xml" data=250
+[  0.003s] auth 2: response starts with BOM=false, 250 bytes
+----- auth 2 response -----
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><AuthenticateResponse xmlns="http://schemas.microsoft.com/analysisservices/2003/ext"><return><SspiHandshake/></return></AuthenticateResponse></soap:Body></soap:Envelope>
+-----
+[  0.003s] LOGIN OK after 3ms
+[  0.003s] query1: send Execute, options=01000000, envelope 1048 bytes in 2 sealed frames, one DIME record of 1091
+[  0.004s] query1: recv record 0: MB=true ME=false CF=true TYPE_T=1 options=00000000 id= type="text/xml" data=4832
+[  0.004s] query1: frame 0: data=4812 token=16 plain starts 3c 73 6f 61 70 3a 45 6e
+[  0.007s] query1: recv record 1: MB=false ME=false CF=true TYPE_T=0 options= id= type="" data=7288
+[  0.007s] query1: frame 1: data=7268 token=16 plain starts 3c 4f 6c 61 70 49 6e 66
+[  0.007s] query1: recv record 2: MB=false ME=true CF=false TYPE_T=0 options= id= type="" data=3133
+[  0.007s] query1: frame 2: data=3113 token=16 plain starts 3d 22 39 22 3e 3c 56 61
+[  0.007s] query1: response complete: 3 DIME records, 3 sealed frames, 15193 plaintext bytes, first byte after 1ms, done after 4ms (4.3 MB/s)
+[  0.007s] query1: first record type="text/xml" options=00000000; records where a sealed frame spanned into the next record: 0
+[  0.007s] query1: DIME data sizes: 3133 x1, 4832 x1, 7288 x1
+[  0.007s] query1: sealed frame data sizes: 4812 x1, 7268 x1, 3113 x1
+[  0.007s] query1: sealed frame token sizes: 16 x3
+[  0.007s] query1: plaintext starts with BOM=false
+----- query1: head (200 of 15193 bytes) -----
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Header><Session xmlns="urn:schemas-microsoft-com:xml-analysis" SessionId="9BEDE1B2-EE9B-42D7-B4F7-5E18AA9548C3"/></soap:Head
+----- query1: tail -----
+4-02-29T13:14:15</Value><FmtValue>2/29/2024 1:14:15 PM</FmtValue></Cell><Cell CellOrdinal="11"><Value xsi:type="xsd:boolean">true</Value><FmtValue>True</FmtValue></Cell><Exception xmlns="urn:schemas-microsoft-com:xml-analysis:exception"/></CellData><Messages xmlns="urn:schemas-microsoft-com:xml-analysis:exception"><Error ErrorCode="3238658224" Description="Query (8, 98) boom" Source="Microsoft Analysis Services" HelpFile=""><Location xmlns="http://schemas.microsoft.com/analysisservices/2003/engine" xmlns:ddl2="http://schemas.microsoft.com/analysisservices/2003/engine/2" xmlns:ddl2_2="http://schemas.microsoft.com/analysisservices/2003/engine/2/2" xmlns:ddl100="http://schemas.microsoft.com/analysisservices/2008/engine/100" xmlns:ddl100_100="http://schemas.microsoft.com/analysisservices/2008/engine/100/100" xmlns:ddl200="http://schemas.microsoft.com/analysisservices/2010/engine/200" xmlns:ddl200_200="http://schemas.microsoft.com/analysisservices/2010/engine/200/200" xmlns:ddl300="http://schemas.microsoft.com/analysisservices/2011/engine/300" xmlns:ddl300_300="http://schemas.microsoft.com/analysisservices/2011/engine/300/300" xmlns:ddl400="http://schemas.microsoft.com/analysisservices/2012/engine/400" xmlns:ddl400_400="http://schemas.microsoft.com/analysisservices/2012/engine/400/400" xmlns:ddl410="http://schemas.microsoft.com/analysisservices/2012/engine/410" xmlns:ddl410_410="http://schemas.microsoft.com/analysisservices/2012/engine/410/410" xmlns:ddl500="http://schemas.microsoft.com/analysisservices/2013/engine/500" xmlns:ddl500_500="http://schemas.microsoft.com/analysisservices/2013/engine/500/500" xmlns:ddl600="http://schemas.microsoft.com/analysisservices/2013/engine/600" xmlns:ddl600_600="http://schemas.microsoft.com/analysisservices/2013/engine/600/600" xmlns:ddl700="http://schemas.microsoft.com/analysisservices/2018/engine/700" xmlns:ddl700_700="http://schemas.microsoft.com/analysisservices/2018/engine/700/700" xmlns:ddl800="http://schemas.microsoft.com/analysisservices/2018/engine/800" xmlns:ddl800_800="http://schemas.microsoft.com/analysisservices/2018/engine/800/800" xmlns:ddl900="http://schemas.microsoft.com/analysisservices/2019/engine/900" xmlns:ddl900_900="http://schemas.microsoft.com/analysisservices/2019/engine/900/900" xmlns:ddl910="http://schemas.microsoft.com/analysisservices/2020/engine/910" xmlns:ddl910_910="http://schemas.microsoft.com/analysisservices/2020/engine/910/910" xmlns:ddl920="http://schemas.microsoft.com/analysisservices/2020/engine/920" xmlns:ddl920_920="http://schemas.microsoft.com/analysisservices/2020/engine/920/920" xmlns:ddl921="http://schemas.microsoft.com/analysisservices/2021/engine/921" xmlns:ddl921_921="http://schemas.microsoft.com/analysisservices/2021/engine/921/921"><Start><Line>8</Line><Column>98</Column></Start><End><Line>8</Line><Column>110</Column></End><LineOffset>250</LineOffset><TextLength>13</TextLength></Location></Error></Messages></root></return></ExecuteResponse></soap:Body></soap:Envelope>
+-----
+[  0.007s] query1: rows=0 fault=true
+[  0.007s] query1: SessionId present in response (36 chars)
+[  0.007s] VERDICT FAIL: logged in and unsealed a reply, but it was a fault or held no rows
+##[endgroup]
+﻿2026-12-19T01:18:18.3724744Z Post job cleanup.
+(node:2708) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+﻿2026-12-19T01:18:18.5048121Z Post job cleanup.
+[command]"C:\Program Files\Git\bin\git.exe" version
+git version 2.56.1.windows.2
+Temporarily overriding HOME='D:\a\_temp\f090bfe2-1b89-4cc4-9915-26423bee1bb3' before making global git config changes
+Adding repository directory to the temporary git global config as a safe directory
+[command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\scoot\scoot
+[command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+[command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+[command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+http.https://github.com/.extraheader
+[command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all http.https://github.com/.extraheader
+[command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+[command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+[command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+﻿2026-12-19T01:18:20.1507562Z Cleaning up orphan processes
+##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, actions/setup-go@v5. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/
