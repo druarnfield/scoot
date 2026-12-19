@@ -2,6 +2,8 @@
 
 Both extensions offer two ways to read a source: through the attached catalog (`FROM o.SCHEMA.TABLE`, `FROM ms.schema.table`) or through a table function that runs SQL as written (`oracle_query`, `mssql_scan`). The round-trip spike (`spikes/type-round-trip/` on its branch) found that only the catalog loses data silently. Through the catalog, SQL Server `datetime2(7)` arrives as `TIMESTAMP_NS` and values outside 1677–2262 become NULL with no error. Oracle `TIMESTAMP WITH LOCAL TIME ZONE` moves the twelve Julian-only 29 Februaries to 1 March. Oracle `FLOAT(p ≤ 38)` hits an internal error that leaves the connection unusable. So scoot reads every extract through a query: for a `table` pipeline it generates a SELECT in the source's own SQL, naming every column, and sends it through `oracle_query` or `mssql_scan`. A `query` or `query_file` pipeline's SQL is sent as written and never rewritten.
 
+This decision covers the sources scoot reads through a DuckDB extension. An SSAS source has no extension and no catalog: scoot's XMLA client sends the statement as written, and the rows reach DuckDB another way (ADR 0010).
+
 Most columns are read as they are. The exceptions are the read expressions:
 
 - Oracle `TIMESTAMP WITH LOCAL TIME ZONE` is read as `SYS_EXTRACT_UTC(col)`.

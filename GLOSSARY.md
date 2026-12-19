@@ -60,7 +60,11 @@ _Avoid_: Schema (a schema is the SQL Server namespace a target sits in), DDL, ta
 
 **Load table**:
 The table a pipeline run fills on the SQL Server instance before it changes its target. It exists only for the length of that pipeline run.
-_Avoid_: Staging table (the extract is also staged before it is sent), temp table, shadow table
+_Avoid_: Staging table (the extract is held in an extract table before it is sent), temp table, shadow table
+
+**Extract table**:
+The DuckDB table that holds a pipeline run's extract from the extract stage until the load stage has sent it.
+_Avoid_: Stage table, staging table (a stage is a part of a pipeline run), staged extract
 
 **Column override**:
 A pipeline's declaration of the type or nullability of one target column, replacing what scoot would derive from the source.
