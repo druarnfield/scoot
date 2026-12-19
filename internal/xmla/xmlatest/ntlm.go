@@ -12,6 +12,7 @@ import (
 	"crypto/rc4"
 	"encoding/binary"
 	"errors"
+	"hash"
 	"math/bits"
 	"strings"
 	"time"
@@ -209,9 +210,14 @@ func checkAuthenticate(m, serverChallenge []byte, flags uint32) (key []byte, err
 // half is one direction of NTLM session security ([MS-NLMP] 3.4) with
 // extended session security and a 128-bit key.
 type half struct {
-	signing []byte
-	stream  *rc4.Cipher
-	seq     uint32
+	mac    hash.Hash // HMAC-MD5 under the signing key
+	stream *rc4.Cipher
+	seq    uint32
+
+	// seqBytes, sum and sig are kept so that a signature allocates nothing.
+	seqBytes [4]byte
+	sum      [md5.Size]byte
+	sig      [16]byte
 }
 
 func newHalf(key []byte, from string) *half {
@@ -220,18 +226,28 @@ func newHalf(key []byte, from string) *half {
 		return sum[:]
 	}
 	stream, _ := rc4.NewCipher(magic("sealing"))
-	return &half{signing: magic("signing"), stream: stream}
+	return &half{mac: hmac.New(md5.New, magic("signing")), stream: stream}
 }
 
-// signature is the 16-byte NTLMSSP_MESSAGE_SIGNATURE of 3.4.4.2, and moves
-// the sequence number on.
-func (h *half) signature(plain []byte) []byte {
-	seq := binary.LittleEndian.AppendUint32(nil, h.seq)
+// signature is the 16-byte NTLMSSP_MESSAGE_SIGNATURE of 3.4.4.2 of a message
+// whose checksum was just taken and whose data has been through the stream.
+// It moves the sequence number on, and is valid until the next one.
+func (h *half) signature() []byte {
 	h.seq++
-	sig := []byte{1, 0, 0, 0}
-	sum := hmacMD5(h.signing, seq, plain)[:8]
-	h.stream.XORKeyStream(sum, sum)
-	return append(append(sig, sum...), seq...)
+	h.stream.XORKeyStream(h.sum[:8], h.sum[:8])
+	binary.LittleEndian.PutUint32(h.sig[:], 1)
+	copy(h.sig[4:], h.sum[:8])
+	copy(h.sig[12:], h.seqBytes[:])
+	return h.sig[:]
+}
+
+// checksum takes the HMAC of the next message's plaintext.
+func (h *half) checksum(plain []byte) {
+	binary.LittleEndian.PutUint32(h.seqBytes[:], h.seq)
+	h.mac.Reset()
+	h.mac.Write(h.seqBytes[:])
+	h.mac.Write(plain)
+	h.mac.Sum(h.sum[:0])
 }
 
 // session is the fake's security context after a login.
@@ -243,16 +259,25 @@ func newSession(key []byte) *session {
 	return &session{in: newHalf(key, "client-to-server"), out: newHalf(key, "server-to-client")}
 }
 
+// seal returns a frame's ciphertext, and its token until the next seal.
 func (s *session) seal(plain []byte) (data, token []byte) {
-	data = make([]byte, len(plain))
-	s.out.stream.XORKeyStream(data, plain)
-	return data, s.out.signature(plain)
+	data = bytes.Clone(plain)
+	return data, s.sealInPlace(data)
+}
+
+// sealInPlace puts the ciphertext of plain in its place and returns the
+// token, which is valid until the next seal.
+func (s *session) sealInPlace(plain []byte) (token []byte) {
+	s.out.checksum(plain)
+	s.out.stream.XORKeyStream(plain, plain)
+	return s.out.signature()
 }
 
 func (s *session) unseal(data, token []byte) ([]byte, error) {
 	plain := make([]byte, len(data))
 	s.in.stream.XORKeyStream(plain, data)
-	if !hmac.Equal(token, s.in.signature(plain)) {
+	s.in.checksum(plain)
+	if !hmac.Equal(token, s.in.signature()) {
 		return nil, errors.New("a frame from the client failed to unseal")
 	}
 	return plain, nil

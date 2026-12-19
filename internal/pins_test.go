@@ -43,8 +43,10 @@ func TestDuckDBIsPinnedOnlyByTheDriverLine(t *testing.T) {
 		rel, _ := filepath.Rel(root, path)
 		name := d.Name()
 		if d.IsDir() {
-			// .cache holds installed extensions; docs are documents.
-			if rel == ".git" || rel == ".cache" || rel == "docs" {
+			// .cache holds installed extensions; docs are documents; and
+			// testdata is the tests', whose recorded values may hold the
+			// digits of a version by chance.
+			if rel == ".git" || rel == ".cache" || rel == "docs" || name == "testdata" {
 				return filepath.SkipDir
 			}
 			return nil
