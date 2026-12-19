@@ -30,6 +30,14 @@ _Avoid_: Target (a target is a table), profile, connection
 The set of rows one pipeline run reads from its source.
 _Avoid_: Batch, payload
 
+**Chunk**:
+One of the parts in which a pipeline run reads its extract: one statement sent to the source for one chunk value. A chunk is a part of the read and has no tie to a group.
+_Avoid_: Partition, slice, page, batch
+
+**Chunk value**:
+The value that tells one chunk's statement which part of the source to read.
+_Avoid_: Partition key, period (a chunk value need not be a period)
+
 **Strategy**:
 The rule a pipeline declares for how an extract changes its target.
 _Avoid_: Mode, load type
@@ -46,7 +54,7 @@ _Avoid_: Insert-only, incremental
 
 **Group**:
 The rows that share one combination of values in a pipeline's grouping columns. A NULL is a value like any other.
-_Avoid_: Partition, slice, chunk
+_Avoid_: Partition, slice, chunk (a chunk is a part of the read)
 
 **Group replace**:
 The strategy under which every group present in the extract replaces that group's rows in the target. Groups absent from the extract are left alone.
