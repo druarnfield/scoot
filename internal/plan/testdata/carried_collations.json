@@ -15,6 +15,7 @@
     {
       "pipeline": "new_people",
       "source": "hr",
+      "source_type": "sqlserver",
       "target": "dw.hr.new_people",
       "strategy": "full",
       "group_by": [],
@@ -60,6 +61,7 @@
     {
       "pipeline": "people",
       "source": "hr",
+      "source_type": "sqlserver",
       "target": "dw.hr.people",
       "strategy": "full",
       "group_by": [],
@@ -122,6 +124,7 @@
     {
       "pipeline": "staff",
       "source": "hr",
+      "source_type": "sqlserver",
       "target": "dw.hr.staff",
       "strategy": "full",
       "group_by": [],

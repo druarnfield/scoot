@@ -15,6 +15,7 @@
     {
       "pipeline": "arc_notes",
       "source": "erp",
+      "source_type": "sqlserver",
       "target": "archive.dbo.notes",
       "strategy": "append",
       "group_by": [],
@@ -37,6 +38,7 @@
     {
       "pipeline": "dim_account",
       "source": "erp",
+      "source_type": "sqlserver",
       "target": "dw.dim.account",
       "strategy": "full",
       "group_by": [],
@@ -77,6 +79,7 @@
     {
       "pipeline": "fact_activity",
       "source": "erp",
+      "source_type": "sqlserver",
       "target": "dw.fact.activity",
       "strategy": "group_replace",
       "group_by": [
@@ -122,6 +125,7 @@
     {
       "pipeline": "legacy_customers",
       "source": "erp",
+      "source_type": "sqlserver",
       "target": "dw.dbo.customers",
       "strategy": "full",
       "group_by": [],
@@ -144,6 +148,7 @@
     {
       "pipeline": "ref_geo",
       "source": "erp",
+      "source_type": "sqlserver",
       "target": "dw.ref.geo",
       "strategy": "full",
       "group_by": [],
@@ -166,6 +171,7 @@
     {
       "pipeline": "stg_orders",
       "source": "crm",
+      "source_type": "sqlserver",
       "target": "dw.stg.orders",
       "strategy": "full",
       "group_by": [],
@@ -188,6 +194,7 @@
     {
       "pipeline": "stg_people",
       "source": "crm",
+      "source_type": "sqlserver",
       "target": "dw.stg.people",
       "strategy": "append",
       "group_by": [],
@@ -210,6 +217,7 @@
     {
       "pipeline": "stg_prices",
       "source": "erp",
+      "source_type": "sqlserver",
       "target": "dw.stg.prices",
       "strategy": "full",
       "group_by": [],

@@ -1,5 +1,5 @@
 scoot plan   project finance_dw   environment prod   3 pipelines selected
-Metadata only: no source rows were read. A clean plan does not prove the account may read the rows.
+Metadata only: no source rows were read.
 
   PIPELINE      STRATEGY  TARGET           ACTION   DEFINITION  NOTES
   log_events    append    dw.log.events    insert   unchanged

@@ -1,5 +1,5 @@
 scoot plan   project finance_dw   environment prod   4 pipelines selected   run key "scheduled__2026-12-18T02:00:00+00:00"
-Metadata only: no source rows were read. A clean plan does not prove the account may read the rows.
+Metadata only: no source rows were read.
 
   PIPELINE       STRATEGY       TARGET            ACTION        DEFINITION  NOTES
 ! dim_account    full           dw.dim.account    CREATE TABLE  new
