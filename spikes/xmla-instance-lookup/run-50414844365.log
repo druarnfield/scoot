@@ -1,0 +1,826 @@
+﻿2026-12-19T00:01:33.1760916Z Current runner version: '2.338.2'
+##[group]Runner Image Provisioner
+Hosted Compute Agent
+Version: 20261207.648
+Commit: 28fb6ac5947595b6550f32bd231881ac121b6eb5
+Build Date: 2026-12-07T12:11:09Z
+Worker ID: {ce1a933d-5a8f-40fa-a4f8-59b6476c5754}
+Region: westus
+Cloud: Azure
+##[endgroup]
+##[group]Operating System
+Microsoft Windows Server 2022
+10.0.20348
+Datacenter
+##[endgroup]
+##[group]Runner Image
+Image: windows-2022
+Version: 20261213.394.1
+Included Software: https://github.com/actions/runner-images/blob/win22/20261213.394/images/windows/Windows2022-Readme.md
+Image Release: https://github.com/actions/runner-images/releases/tag/win22%2F20261213.394
+##[endgroup]
+##[group]GITHUB_TOKEN Permissions
+Contents: read
+Metadata: read
+##[endgroup]
+Secret source: Actions
+Cache mode: write
+Prepare workflow directory
+Prepare all required actions
+Getting action download info
+Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+Download action repository 'actions/setup-go@v5' (SHA:40f1582b2485089dde7abd97c1529aa768e1baff)
+Complete job name: probe
+﻿2026-12-19T00:01:34.6199689Z ##[group]Run actions/checkout@v4
+with:
+  repository: druarnfield/scoot
+  token: ***
+  ssh-strict: true
+  ssh-user: git
+  persist-credentials: true
+  clean: true
+  sparse-checkout-cone-mode: true
+  fetch-depth: 1
+  fetch-tags: false
+  show-progress: true
+  lfs: false
+  submodules: false
+  set-safe-directory: true
+  allow-unsafe-pr-checkout: false
+##[endgroup]
+Syncing repository: druarnfield/scoot
+##[group]Getting Git version info
+Working directory is 'D:\a\scoot\scoot'
+[command]"C:\Program Files\Git\bin\git.exe" version
+git version 2.56.1.windows.2
+##[endgroup]
+Temporarily overriding HOME='D:\a\_temp\f88596fd-8636-4696-b15b-28d8cf7e1d9e' before making global git config changes
+Adding repository directory to the temporary git global config as a safe directory
+[command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\scoot\scoot
+Deleting the contents of 'D:\a\scoot\scoot'
+##[group]Initializing the repository
+[command]"C:\Program Files\Git\bin\git.exe" init D:\a\scoot\scoot
+Initialized empty Git repository in D:/a/scoot/scoot/.git/
+[command]"C:\Program Files\Git\bin\git.exe" remote add origin https://github.com/druarnfield/scoot
+##[endgroup]
+##[group]Disabling automatic garbage collection
+[command]"C:\Program Files\Git\bin\git.exe" config --local gc.auto 0
+##[endgroup]
+##[group]Setting up auth
+[command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+[command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+[command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+[command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+[command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+[command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+[command]"C:\Program Files\Git\bin\git.exe" config --local http.https://github.com/.extraheader "AUTHORIZATION: basic ***"
+##[endgroup]
+##[group]Fetching the repository
+[command]"C:\Program Files\Git\bin\git.exe" -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +e146d295e7c9903fa1a7973b911be6d885d74374:refs/remotes/origin/prototype/xmla-instance-lookup
+From https://github.com/druarnfield/scoot
+ * [new ref]         e146d295e7c9903fa1a7973b911be6d885d74374 -> origin/prototype/xmla-instance-lookup
+##[endgroup]
+##[group]Determining the checkout info
+##[endgroup]
+[command]"C:\Program Files\Git\bin\git.exe" sparse-checkout disable
+[command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all extensions.worktreeConfig
+##[group]Checking out the ref
+[command]"C:\Program Files\Git\bin\git.exe" checkout --progress --force -B prototype/xmla-instance-lookup refs/remotes/origin/prototype/xmla-instance-lookup
+Switched to a new branch 'prototype/xmla-instance-lookup'
+branch 'prototype/xmla-instance-lookup' set up to track 'origin/prototype/xmla-instance-lookup'.
+##[endgroup]
+[command]"C:\Program Files\Git\bin\git.exe" log -1 --format=%H
+e146d295e7c9903fa1a7973b911be6d885d74374
+﻿2026-12-19T00:01:39.3474013Z ##[group]Run actions/setup-go@v5
+with:
+  go-version-file: spikes/xmla-instance-lookup/go.mod
+  cache: false
+  check-latest: false
+  token: ***
+##[endgroup]
+Setup go version spec 1.27
+Found in cache @ C:\hostedtoolcache\windows\go\1.27.5\x64
+(node:8156) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+Added go to the path
+Successfully set up Go version 1.27
+go version go1.27.5 windows/amd64
+
+##[group]go env
+set AR=ar
+set CC=gcc
+set CGO_CFLAGS=-O2 -g
+set CGO_CPPFLAGS=
+set CGO_CXXFLAGS=-O2 -g
+set CGO_ENABLED=1
+set CGO_FFLAGS=-O2 -g
+set CGO_LDFLAGS=-O2 -g
+set CXX=g++
+set GCCGO=gccgo
+set GO111MODULE=
+set GOAMD64=v1
+set GOARCH=amd64
+set GOAUTH=netrc
+set GOBIN=C:\Users\runneradmin\go\bin
+set GOCACHE=C:\Users\runneradmin\AppData\Local\go-build
+set GOCACHEPROG=
+set GODEBUG=
+set GOENV=C:\Users\runneradmin\AppData\Roaming\go\env
+set GOEXE=.exe
+set GOEXPERIMENT=
+set GOFIPS140=off
+set GOFLAGS=
+set GOGCCFLAGS=-m64 -pthread -Wl,--no-gc-sections -fmessage-length=0 -ffile-prefix-map=C:\Users\RUNNER~1\AppData\Local\Temp\go-build3697638686=/tmp/go-build -gno-record-gcc-switches
+set GOHOSTARCH=amd64
+set GOHOSTOS=windows
+set GOINSECURE=
+set GOMOD=D:\a\scoot\scoot\go.mod
+set GOMODCACHE=C:\Users\runneradmin\go\pkg\mod
+set GONOPROXY=
+set GONOSUMDB=
+set GOOS=windows
+set GOPACKAGESDRIVER=
+set GOPATH=C:\Users\runneradmin\go
+set GOPRIVATE=
+set GOPROXY=https://proxy.golang.org,direct
+set GOROOT=C:\hostedtoolcache\windows\go\1.27.5\x64
+set GOSUMDB=sum.golang.org
+set GOTELEMETRY=local
+set GOTELEMETRYDIR=C:\Users\runneradmin\AppData\Roaming\go\telemetry
+set GOTMPDIR=
+set GOTOOLCHAIN=auto
+set GOTOOLDIR=C:\hostedtoolcache\windows\go\1.27.5\x64\pkg\tool\windows_amd64
+set GOVCS=
+set GOVERSION=go1.27.5
+set GOWORK=
+set PKG_CONFIG=pkg-config
+
+##[endgroup]
+﻿2026-12-19T00:01:43.5997548Z ##[group]Run go build -o probe.exe .
+^[[36;1mgo build -o probe.exe .^[[0m
+^[[36;1mgo version -m probe.exe | Select-String -Pattern 'CGO|path|dep'^[[0m
+shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+env:
+  CGO_ENABLED: 0
+##[endgroup]
+go: downloading github.com/Azure/go-ntlmssp v0.1.2-0.20261111092545-5846b35b583b
+
+	^[[7mpath^[[0m	xmlainstancelookup
+	^[[7mdep^[[0m	github.com/Azure/go-ntlmssp	v0.1.2-0.20261111092545-5846b35b583b	h1:bjbfDOR1AKL94pAT8/sD6RFm+MtcWskNqt8ELP33c+w=
+	build	^[[7mCGO^[[0m_ENABLED=0
+
+﻿2026-12-19T00:02:07.0550973Z ##[group]Run "PartOfDomain: $((Get-CimInstance Win32_ComputerSystem).PartOfDomain)"
+^[[36;1m"PartOfDomain: $((Get-CimInstance Win32_ComputerSystem).PartOfDomain)"^[[0m
+^[[36;1m$pw = [guid]::NewGuid().ToString() + 'Aa1!'^[[0m
+^[[36;1m"::add-mask::$pw"^[[0m
+^[[36;1mNew-LocalUser -Name scootntlm*** $pw -AsPlainText -Force) -PasswordNeverExpires | Out-Null^[[0m
+^[[36;1mAdd-LocalGroupMember -Group Administrators -Member scootntlm^[[0m
+^[[36;1m"SSAS_USER=$env:COMPUTERNAME\scootntlm" >> $env:GITHUB_ENV^[[0m
+^[[36;1m"SSAS_PASSWORD=$pw" >> $env:GITHUB_ENV^[[0m
+^[[36;1m"SSAS_INSTANCE=SCOOTNI" >> $env:GITHUB_ENV^[[0m
+^[[36;1m"--- services before the install ---"^[[0m
+^[[36;1mGet-Service | Where-Object { $_.Name -like '*OLAP*' -or $_.Name -like '*Browser*' } | Format-Table Name, Status, StartType^[[0m
+^[[36;1m$sw = [Diagnostics.Stopwatch]::StartNew()^[[0m
+^[[36;1mchoco install sql-server-2022 -y --no-progress --params "'/FEATURES=AS /ASSERVERMODE=TABULAR /INSTANCENAME=SCOOTNI /ASSYSADMINACCOUNTS=BUILTIN\Administrators'"^[[0m
+^[[36;1m$code = $LASTEXITCODE^[[0m
+^[[36;1m"install took $([int]$sw.Elapsed.TotalSeconds)s, exit $code"^[[0m
+^[[36;1mif ($code -ne 0) {^[[0m
+^[[36;1m  Get-ChildItem 'C:\Program Files\Microsoft SQL Server\*\Setup Bootstrap\Log' -Recurse -Filter Summary.txt -ErrorAction SilentlyContinue | Get-Content -Tail 80^[[0m
+^[[36;1m  exit 1^[[0m
+^[[36;1m}^[[0m
+^[[36;1m"--- services as setup left them ---"^[[0m
+^[[36;1mGet-Service | Where-Object { $_.Name -like '*OLAP*' -or $_.Name -like '*Browser*' } | Format-Table Name, Status, StartType^[[0m
+^[[36;1mGet-NetTCPConnection -State Listen -LocalPort 2382, 2383 -ErrorAction SilentlyContinue | Format-Table LocalAddress, LocalPort, OwningProcess^[[0m
+^[[36;1mif ((Get-Service SQLBrowser).Status -ne 'Running') {^[[0m
+^[[36;1m  "starting SQLBrowser by hand"^[[0m
+^[[36;1m  Set-Service SQLBrowser -StartupType Automatic^[[0m
+^[[36;1m  Start-Service SQLBrowser^[[0m
+^[[36;1m  Start-Sleep 3^[[0m
+^[[36;1m}^[[0m
+shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+##[endgroup]
+PartOfDomain: False
+--- services before the install ---
+Chocolatey v2.8.0
+Installing the following packages:
+sql-server-2022
+By installing, you accept licenses for the packages.
+Downloading package from source 'https://community.chocolatey.org/api/v2/'
+
+chocolatey-dotnetfx.extension v1.0.1
+chocolatey-dotnetfx.extension package files install completed. Performing other installation steps.
+ Installed/updated chocolatey-dotnetfx extensions.
+ The install of chocolatey-dotnetfx.extension was successful.
+  Deployed to 'C:\ProgramData\chocolatey\extensions\chocolatey-dotnetfx'
+Downloading package from source 'https://community.chocolatey.org/api/v2/'
+
+netfx-4.7.2 v4.7.2 [Approved]
+netfx-4.7.2 package files install completed. Performing other installation steps.
+Microsoft .NET Framework 4.7.2 or later is already installed.
+ The install of netfx-4.7.2 was successful.
+  Software install location not explicitly set, it could be in package or
+  default install location of installer.
+Downloading package from source 'https://community.chocolatey.org/api/v2/'
+
+sql-server-2022 v16.0.1000.20260902 [Approved]
+sql-server-2022 package files install completed. Performing other installation steps.
+Downloading sql-server-2022 
+  from 'https://download.microsoft.com/download/3/8/d/38de7036-2433-4207-8eae-06e247e17b25/SQLServer2022-x64-ENU-Dev.iso'
+
+Download of SQLServer2022-x64-ENU-Dev.iso (1.08 GB) completed.
+Hashes match.
+C:\Users\runneradmin\AppData\Local\Temp\chocolatey\sql-server-2022\16.0.1000.20260902\SQLServer2022-x64-ENU-Dev.iso
+Installing sql-server-2022...
+sql-server-2022 has been installed.
+MSFT_DiskImage (ImagePath = "C:\Users\runneradmin\AppData\Local\Temp..., StorageType = 1)
+  sql-server-2022 may be able to be automatically uninstalled.
+ The install of sql-server-2022 was successful.
+  Software installed as 'EXE', install location is likely default.
+
+Chocolatey installed 3/3 packages. 
+ See the log for details (C:\ProgramData\chocolatey\logs\chocolatey.log).
+install took 170s, exit 0
+--- services as setup left them ---
+
+^[[32;1mName          ^[[0m^[[32;1m  Status^[[0m^[[32;1m StartType^[[0m
+^[[32;1m----          ^[[0m ^[[32;1m ------^[[0m ^[[32;1m---------^[[0m
+MSOLAP$SCOOTNI Running Automatic
+SQLBrowser     Stopped  Disabled
+
+starting SQLBrowser by hand
+﻿2026-12-19T00:05:03.9653208Z ##[group]Run if (-not (Get-Command Invoke-ASCmd -ErrorAction SilentlyContinue)) { Install-Module SqlServer -Force -AllowClobber -Scope CurrentUser }
+^[[36;1mif (-not (Get-Command Invoke-ASCmd -ErrorAction SilentlyContinue)) { Install-Module SqlServer -Force -AllowClobber -Scope CurrentUser }^[[0m
+^[[36;1m"SqlServer module: $((Get-Module SqlServer -ListAvailable | Select-Object -First 1).Version)"^[[0m
+^[[36;1m# The deploy is itself a Windows client finding the instance through the Browser.^[[0m
+^[[36;1m$server = "localhost\$env:SSAS_INSTANCE"^[[0m
+^[[36;1mInvoke-ASCmd -Server $server -InputFile model.tmsl.json^[[0m
+^[[36;1mInvoke-ASCmd -Server $server -InputFile refresh.tmsl.json^[[0m
+^[[36;1mInvoke-ASCmd -Server $server -Database probe -Query "EVALUATE 't'"^[[0m
+shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+env:
+  SSAS_USER: runnervm4wwbs\scootntlm
+  SSAS_PASSWORD: ***
+  SSAS_INSTANCE: SCOOTNI
+##[endgroup]
+SqlServer module: 22.4.5.1
+<return xmlns="urn:schemas-microsoft-com:xml-analysis"><root xmlns="urn:schemas-microsoft-com:xml-analysis:empty"></root></return>
+<return xmlns="urn:schemas-microsoft-com:xml-analysis"><root xmlns="urn:schemas-microsoft-com:xml-analysis:empty"></root></return>
+<return xmlns="urn:schemas-microsoft-com:xml-analysis"><root xmlns="urn:schemas-microsoft-com:xml-analysis:mddataset" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema"><xsd:schema targetNamespace="urn:schemas-microsoft-com:xml-analysis:rowset" xmlns:sql="urn:schemas-microsoft-com:xml-sql" elementFormDefault="qualified" xmlns:xsd="http://www.w3.org/2001/XMLSchema"><xsd:element name="root"><xsd:complexType><xsd:sequence minOccurs="0" maxOccurs="unbounded"><xsd:element name="row" type="row" /></xsd:sequence></xsd:complexType></xsd:element><xsd:simpleType name="uuid"><xsd:restriction base="xsd:string"><xsd:pattern value="[0-9a-zA-Z]{8}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{12}" /></xsd:restriction></xsd:simpleType><xsd:complexType name="xmlDocument"><xsd:sequence><xsd:any /></xsd:sequence></xsd:complexType><xsd:complexType name="row"><xsd:sequence><xsd:element sql:field="t[id]" name="t_x005B_id_x005D_" type="xsd:long" minOccurs="0" /><xsd:element sql:field="t[name]" name="t_x005B_name_x005D_" type="xsd:string" minOccurs="0" /><xsd:element sql:field="t[amount]" name="t_x005B_amount_x005D_" type="xsd:decimal" minOccurs="0" /><xsd:element sql:field="t[ratio]" name="t_x005B_ratio_x005D_" type="xsd:double" minOccurs="0" /><xsd:element sql:field="t[at]" name="t_x005B_at_x005D_" type="xsd:dateTime" minOccurs="0" /><xsd:element sql:field="t[ok]" name="t_x005B_ok_x005D_" type="xsd:boolean" minOccurs="0" /></xsd:sequence></xsd:complexType></xsd:schema><row xmlns="urn:schemas-microsoft-com:xml-analysis:rowset"><t_x005B_id_x005D_>1</t_x005B_id_x005D_><t_x005B_name_x005D_>a</t_x005B_name_x005D_><t_x005B_amount_x005D_>1.5</t_x005B_amount_x005D_><t_x005B_ratio_x005D_>2.5E-1</t_x005B_ratio_x005D_><t_x005B_at_x005D_>2024-01-02T00:00:00</t_x005B_at_x005D_><t_x005B_ok_x005D_>true</t_x005B_ok_x005D_></row><row xmlns="urn:schemas-microsoft-com:xml-analysis:rowset"><t_x005B_id_x005D_>2</t_x005B_id_x005D_><t_x005B_name_x005D_>b</t_x005B_name_x005D_><t_x005B_amount_x005D_>2.25</t_x005B_amount_x005D_><t_x005B_ratio_x005D_>5.E-1</t_x005B_ratio_x005D_><t_x005B_at_x005D_>2024-03-04T05:06:07</t_x005B_at_x005D_><t_x005B_ok_x005D_>false</t_x005B_ok_x005D_></row><row xmlns="urn:schemas-microsoft-com:xml-analysis:rowset"><t_x005B_id_x005D_>3</t_x005B_id_x005D_></row></root></return>
+﻿2026-12-19T00:05:07.6588624Z ##[group]Run ./run.ps1
+^[[36;1m./run.ps1^[[0m
+shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+env:
+  SSAS_USER: runnervm4wwbs\scootntlm
+  SSAS_PASSWORD: ***
+  SSAS_INSTANCE: SCOOTNI
+##[endgroup]
+instance SCOOTNI listens on port 59258
+--- listeners on 2382 ---
+
+^[[32;1mLocalAddress^[[0m^[[32;1m LocalPort^[[0m^[[32;1m OwningProcess^[[0m
+^[[32;1m------------^[[0m ^[[32;1m---------^[[0m ^[[32;1m-------------^[[0m
+::                2382          2772
+0.0.0.0           2382          2772
+
+--- msmdredir.ini ---
+C:\Program Files (x86)\Microsoft SQL Server\90\Shared\ASConfig\msmdredir.ini
+<ConfigurationSettings>
+	<Security>
+		<RequireClientAuthentication>0</RequireClientAuthentication>
+		<SecurityPackageList/>
+		<HighTrustTokenSignerCert/>
+		<NormalTrustTokenSignerCert/>
+		<ServerSchannelTokenSignerCert/>
+	</Security>
+	<Network>
+		<Listener>
+			<RequestSizeThreshold>4095</RequestSizeThreshold>
+			<MaxAllowedRequestSize>0</MaxAllowedRequestSize>
+			<ServerSendTimeout>60000</ServerSendTimeout>
+			<ServerReceiveTimeout>60000</ServerReceiveTimeout>
+			<IPV4Support>2</IPV4Support>
+			<IPV6Support>2</IPV6Support>
+		</Listener>
+		<TCP>
+			<MaxPendingSendCount>12</MaxPendingSendCount>
+			<MaxPendingReceiveCount>4</MaxPendingReceiveCount>
+			<MinPendingReceiveCount>2</MinPendingReceiveCount>
+			<MaxCompletedReceiveCount>9</MaxCompletedReceiveCount>
+			<ScatterReceiveMultiplier>5</ScatterReceiveMultiplier>
+			<MaxPendingAcceptExCount>10</MaxPendingAcceptExCount>
+			<MinPendingAcceptExCount>2</MinPendingAcceptExCount>
+			<InitialConnectTimeout>10</InitialConnectTimeout>
+			<SendBufferSize>7300</SendBufferSize>
+			<SocketOptions>
+				<SendBufferSize>0</SendBufferSize>
+				<ReceiveBufferSize>0</ReceiveBufferSize>
+				<DisableNonblockingMode>1</DisableNonblockingMode>
+				<EnableNagleAlgorithm>0</EnableNagleAlgorithm>
+				<EnableLingerOnClose>0</EnableLingerOnClose>
+				<LingerTimeout>0</LingerTimeout>
+			</SocketOptions>
+		</TCP>
+		<Requests>
+			<EnableBinaryXML>0</EnableBinaryXML>
+			<EnableCompression>0</EnableCompression>
+		</Requests>
+		<Responses>
+			<EnableBinaryXML>1</EnableBinaryXML>
+			<EnableCompression>1</EnableCompression>
+			<CompressionLevel>9</CompressionLevel>
+		</Responses>
+		<ListenOnlyOnLocalConnections>0</ListenOnlyOnLocalConnections>
+		<ListenOnTCPConnections>1</ListenOnTCPConnections>
+	</Network>
+	<Log>
+		<File>msmdredir.log</File>
+		<FileBufferSize>0</FileBufferSize>
+		<MaxFileSizeMB>0</MaxFileSizeMB>
+		<MaxNumberOfLogFiles>0</MaxNumberOfLogFiles>
+		<MessageLogs>Console;System</MessageLogs>
+		<ErrorLog>
+			<WriteErrorType>0</WriteErrorType>
+		</ErrorLog>
+		<Exception>
+			<CreateAndSendCrashReports>0</CreateAndSendCrashReports>
+			<CrashReportsFolder/>
+			<SQLDumperFlagsOn>0x0</SQLDumperFlagsOn>
+			<SQLDumperFlagsOff>0x0</SQLDumperFlagsOff>
+			<MiniDumpFlagsOn>0x0</MiniDumpFlagsOn>
+			<MiniDumpFlagsOff>0x0</MiniDumpFlagsOff>
+			<MinidumpErrorList>0xC1000000, 0xC1000001, 0xC100000C, 0xC1000016, 0xC1360054, 0xC1360055, 0xC136010D</MinidumpErrorList>
+			<ExceptionHandlingMode>0</ExceptionHandlingMode>
+			<MaxExceptions>500</MaxExceptions>
+			<MaxDuplicateDumps>1</MaxDuplicateDumps>
+			<MaxDuplicateDumpsOnError>1</MaxDuplicateDumpsOnError>
+			<ExitOnMemoryHeapCorruption>0</ExitOnMemoryHeapCorruption>
+			<ExitOnSymFunctionsException>0</ExitOnSymFunctionsException>
+			<MemoryHeapCheckPeriod>0</MemoryHeapCheckPeriod>
+			<ExitOnMemoryHeapCheckFailed>0</ExitOnMemoryHeapCheckFailed>
+			<RecycleEngine>0</RecycleEngine>
+			<CloudStackTraceDepth>35</CloudStackTraceDepth>
+			<RemoveIMBIObjectsFromFilteredDump>0</RemoveIMBIObjectsFromFilteredDump>
+			<MemoryThresholdForFilteredDumpGB>0</MemoryThresholdForFilteredDumpGB>
+			<PercentageThresholdForFullDump>0</PercentageThresholdForFullDump>
+			<EnableSingleHugeDumpInCloudService>0</EnableSingleHugeDumpInCloudService>
+		</Exception>
+	</Log>
+	<Memory>
+		<HandleIA64AlignmentFaults>0</HandleIA64AlignmentFaults>
+		<PreAllocate>0</PreAllocate>
+		<VertiPaqPagingPolicy>0</VertiPaqPagingPolicy>
+		<AggressiveCleaning>0</AggressiveCleaning>
+		<PagePoolRestrictNumaNode>0</PagePoolRestrictNumaNode>
+		<HeapTypeForObjectGroupCount>0</HeapTypeForObjectGroupCount>
+		<UseCountersPerCPU>-1</UseCountersPerCPU>
+		<UseMemoryHolders>-1</UseMemoryHolders>
+	</Memory>
+	<CoordinatorSafeJobUnblocking>1</CoordinatorSafeJobUnblocking>
+	<OLAP>
+		<Query>
+			<RowsetSerializationLimit>-1</RowsetSerializationLimit>
+			<ExposeMeasureExpressionToReadUser>0</ExposeMeasureExpressionToReadUser>
+		</Query>
+	</OLAP>
+	<Instances>
+		<Instance>
+			<Name>SCOOTNI</Name>
+			<Port>59258</Port>
+			<PortIPv6>59258</PortIPv6>
+		</Instance>
+	</Instances>
+	<VertiPaq>
+		<ThreadPool>
+			<WorkStealing>0</WorkStealing>
+		</ThreadPool>
+		<DefaultSegmentRowCount>0</DefaultSegmentRowCount>
+		<ProcessingTimeboxSecPerMRow>0</ProcessingTimeboxSecPerMRow>
+		<NumaSegmentLoadPolicy>0</NumaSegmentLoadPolicy>
+		<ScaleOutEnabled>0</ScaleOutEnabled>
+		<CheckDimensionFilelistRequested>0</CheckDimensionFilelistRequested>
+		<ScaleOutPlanType>0</ScaleOutPlanType>
+		<QueryRetry>1</QueryRetry>
+		<MaxDatabaseSizeOnDiskMB>1024</MaxDatabaseSizeOnDiskMB>
+		<SEQueryRegistry>
+			<Size>0</Size>
+			<MinKCycles>0</MinKCycles>
+			<MinCyclesPerRow>0</MinCyclesPerRow>
+			<MaxArbShpSize>0</MaxArbShpSize>
+		</SEQueryRegistry>
+		<LoadIMBIDataParallel>0</LoadIMBIDataParallel>
+		<LoadIMBIDataParallelForTM>0</LoadIMBIDataParallelForTM>
+		<SaveIMBIDataParallel>0</SaveIMBIDataParallel>
+		<SkipDataFileInDQMode>0</SkipDataFileInDQMode>
+		<SkipVertipaqInDQMode>0</SkipVertipaqInDQMode>
+		<EnableDisklessTMImageSave>0</EnableDisklessTMImageSave>
+		<EnableDisklessUDMImageSave>0</EnableDisklessUDMImageSave>
+		<EnableProcessingSimplifiedLocks>0</EnableProcessingSimplifiedLocks>
+		<AutoImageSaveForScopedConnCommands>0</AutoImageSaveForScopedConnCommands>
+		<JobQueueType>-1</JobQueueType>
+	</VertiPaq>
+	<Tabular>
+		<AllowAmbiguousPath>0</AllowAmbiguousPath>
+		<ValidateImageLOGonUpload>0</ValidateImageLOGonUpload>
+		<ValidateTMMetadataOnReload>1</ValidateTMMetadataOnReload>
+	</Tabular>
+	<ASPaas>
+		<EvictionConfiguration>
+			<EvictionLimitEnforceOnQuery>0</EvictionLimitEnforceOnQuery>
+		</EvictionConfiguration>
+	</ASPaas>
+</ConfigurationSettings>
+##[group]lookup-clear  ::  probe.exe -mode lookup -addr 127.0.0.1:2382 -instance SCOOTNI
+[  0.001s] lookup: addr=127.0.0.1:2382 instance="SCOOTNI" auth=none bom=true
+[  0.003s] lookup: send Discover in the clear, no login, options=00000000, 342 bytes
+[  0.004s] lookup: recv record MB=true ME=true CF=false TYPE_T=1 options=00000000 id= type="text/xml" data=3830
+[  2.006s] lookup: reply complete after 3ms, 3830 bytes, BOM=false, then the server kept the connection open (2 s)
+----- lookup reply -----
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><DiscoverResponse xmlns="urn:schemas-microsoft-com:xml-analysis" xmlns:ddl2="http://schemas.microsoft.com/analysisservices/2003/engine/2" xmlns:ddl2_2="http://schemas.microsoft.com/analysisservices/2003/engine/2/2" xmlns:ddl100="http://schemas.microsoft.com/analysisservices/2008/engine/100" xmlns:ddl100_100="http://schemas.microsoft.com/analysisservices/2008/engine/100/100" xmlns:ddl200="http://schemas.microsoft.com/analysisservices/2010/engine/200" xmlns:ddl200_200="http://schemas.microsoft.com/analysisservices/2010/engine/200/200" xmlns:ddl300="http://schemas.microsoft.com/analysisservices/2011/engine/300" xmlns:ddl300_300="http://schemas.microsoft.com/analysisservices/2011/engine/300/300" xmlns:ddl400="http://schemas.microsoft.com/analysisservices/2012/engine/400" xmlns:ddl400_400="http://schemas.microsoft.com/analysisservices/2012/engine/400/400" xmlns:ddl410="http://schemas.microsoft.com/analysisservices/2012/engine/410" xmlns:ddl410_410="http://schemas.microsoft.com/analysisservices/2012/engine/410/410" xmlns:ddl500="http://schemas.microsoft.com/analysisservices/2013/engine/500" xmlns:ddl500_500="http://schemas.microsoft.com/analysisservices/2013/engine/500/500" xmlns:ddl600="http://schemas.microsoft.com/analysisservices/2013/engine/600" xmlns:ddl600_600="http://schemas.microsoft.com/analysisservices/2013/engine/600/600" xmlns:ddl700="http://schemas.microsoft.com/analysisservices/2018/engine/700" xmlns:ddl700_700="http://schemas.microsoft.com/analysisservices/2018/engine/700/700" xmlns:ddl800="http://schemas.microsoft.com/analysisservices/2018/engine/800" xmlns:ddl800_800="http://schemas.microsoft.com/analysisservices/2018/engine/800/800" xmlns:ddl900="http://schemas.microsoft.com/analysisservices/2019/engine/900" xmlns:ddl900_900="http://schemas.microsoft.com/analysisservices/2019/engine/900/900" xmlns:ddl910="http://schemas.microsoft.com/analysisservices/2020/engine/910" xmlns:ddl910_910="http://schemas.microsoft.com/analysisservices/2020/engine/910/910" xmlns:ddl920="http://schemas.microsoft.com/analysisservices/2020/engine/920" xmlns:ddl920_920="http://schemas.microsoft.com/analysisservices/2020/engine/920/920" xmlns:ddl921="http://schemas.microsoft.com/analysisservices/2021/engine/921" xmlns:ddl921_921="http://schemas.microsoft.com/analysisservices/2021/engine/921/921"><return><root xmlns="urn:schemas-microsoft-com:xml-analysis:rowset" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msxmla="http://schemas.microsoft.com/analysisservices/2003/xmla"><xsd:schema targetNamespace="urn:schemas-microsoft-com:xml-analysis:rowset" xmlns:sql="urn:schemas-microsoft-com:xml-sql" elementFormDefault="qualified"><xsd:element name="root"><xsd:complexType><xsd:sequence minOccurs="0" maxOccurs="unbounded"><xsd:element name="row" type="row"/></xsd:sequence></xsd:complexType></xsd:element><xsd:simpleType name="uuid"><xsd:restriction base="xsd:string"><xsd:pattern value="[0-9a-zA-Z]{8}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{12}"/></xsd:restriction></xsd:simpleType><xsd:complexType name="xmlDocument"><xsd:sequence><xsd:any/></xsd:sequence></xsd:complexType><xsd:complexType name="row"><xsd:sequence><xsd:element sql:field="INSTANCE_NAME" name="INSTANCE_NAME" type="xsd:string" minOccurs="0"/><xsd:element sql:field="INSTANCE_PORT_NUMBER" name="INSTANCE_PORT_NUMBER" type="xsd:int" minOccurs="0"/><xsd:element sql:field="INSTANCE_STATE" name="INSTANCE_STATE" type="xsd:int" minOccurs="0"/></xsd:sequence></xsd:complexType></xsd:schema><row><INSTANCE_NAME>SCOOTNI</INSTANCE_NAME><INSTANCE_PORT_NUMBER>59258</INSTANCE_PORT_NUMBER><INSTANCE_STATE>4</INSTANCE_STATE></row></root></return></DiscoverResponse></soap:Body></soap:Envelope>
+-----
+[  2.006s] lookup: row name="SCOOTNI" port=59258 state=4
+[  2.007s] LOOKUP VERDICT: found "SCOOTNI" on port 59258, state 4 (1 rows came back)
+##[endgroup]
+lookup-clear -> exit 0
+##[group]lookup-clear-no-bom  ::  probe.exe -mode lookup -addr 127.0.0.1:2382 -instance SCOOTNI -bom=false
+[  0.000s] lookup: addr=127.0.0.1:2382 instance="SCOOTNI" auth=none bom=false
+[  0.002s] lookup: send Discover in the clear, no login, options=00000000, 339 bytes
+[  0.002s] lookup: recv record MB=true ME=true CF=false TYPE_T=1 options=00000000 id= type="text/xml" data=3830
+[  2.005s] lookup: reply complete after 3ms, 3830 bytes, BOM=false, then the server kept the connection open (2 s)
+----- lookup reply -----
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><DiscoverResponse xmlns="urn:schemas-microsoft-com:xml-analysis" xmlns:ddl2="http://schemas.microsoft.com/analysisservices/2003/engine/2" xmlns:ddl2_2="http://schemas.microsoft.com/analysisservices/2003/engine/2/2" xmlns:ddl100="http://schemas.microsoft.com/analysisservices/2008/engine/100" xmlns:ddl100_100="http://schemas.microsoft.com/analysisservices/2008/engine/100/100" xmlns:ddl200="http://schemas.microsoft.com/analysisservices/2010/engine/200" xmlns:ddl200_200="http://schemas.microsoft.com/analysisservices/2010/engine/200/200" xmlns:ddl300="http://schemas.microsoft.com/analysisservices/2011/engine/300" xmlns:ddl300_300="http://schemas.microsoft.com/analysisservices/2011/engine/300/300" xmlns:ddl400="http://schemas.microsoft.com/analysisservices/2012/engine/400" xmlns:ddl400_400="http://schemas.microsoft.com/analysisservices/2012/engine/400/400" xmlns:ddl410="http://schemas.microsoft.com/analysisservices/2012/engine/410" xmlns:ddl410_410="http://schemas.microsoft.com/analysisservices/2012/engine/410/410" xmlns:ddl500="http://schemas.microsoft.com/analysisservices/2013/engine/500" xmlns:ddl500_500="http://schemas.microsoft.com/analysisservices/2013/engine/500/500" xmlns:ddl600="http://schemas.microsoft.com/analysisservices/2013/engine/600" xmlns:ddl600_600="http://schemas.microsoft.com/analysisservices/2013/engine/600/600" xmlns:ddl700="http://schemas.microsoft.com/analysisservices/2018/engine/700" xmlns:ddl700_700="http://schemas.microsoft.com/analysisservices/2018/engine/700/700" xmlns:ddl800="http://schemas.microsoft.com/analysisservices/2018/engine/800" xmlns:ddl800_800="http://schemas.microsoft.com/analysisservices/2018/engine/800/800" xmlns:ddl900="http://schemas.microsoft.com/analysisservices/2019/engine/900" xmlns:ddl900_900="http://schemas.microsoft.com/analysisservices/2019/engine/900/900" xmlns:ddl910="http://schemas.microsoft.com/analysisservices/2020/engine/910" xmlns:ddl910_910="http://schemas.microsoft.com/analysisservices/2020/engine/910/910" xmlns:ddl920="http://schemas.microsoft.com/analysisservices/2020/engine/920" xmlns:ddl920_920="http://schemas.microsoft.com/analysisservices/2020/engine/920/920" xmlns:ddl921="http://schemas.microsoft.com/analysisservices/2021/engine/921" xmlns:ddl921_921="http://schemas.microsoft.com/analysisservices/2021/engine/921/921"><return><root xmlns="urn:schemas-microsoft-com:xml-analysis:rowset" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msxmla="http://schemas.microsoft.com/analysisservices/2003/xmla"><xsd:schema targetNamespace="urn:schemas-microsoft-com:xml-analysis:rowset" xmlns:sql="urn:schemas-microsoft-com:xml-sql" elementFormDefault="qualified"><xsd:element name="root"><xsd:complexType><xsd:sequence minOccurs="0" maxOccurs="unbounded"><xsd:element name="row" type="row"/></xsd:sequence></xsd:complexType></xsd:element><xsd:simpleType name="uuid"><xsd:restriction base="xsd:string"><xsd:pattern value="[0-9a-zA-Z]{8}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{12}"/></xsd:restriction></xsd:simpleType><xsd:complexType name="xmlDocument"><xsd:sequence><xsd:any/></xsd:sequence></xsd:complexType><xsd:complexType name="row"><xsd:sequence><xsd:element sql:field="INSTANCE_NAME" name="INSTANCE_NAME" type="xsd:string" minOccurs="0"/><xsd:element sql:field="INSTANCE_PORT_NUMBER" name="INSTANCE_PORT_NUMBER" type="xsd:int" minOccurs="0"/><xsd:element sql:field="INSTANCE_STATE" name="INSTANCE_STATE" type="xsd:int" minOccurs="0"/></xsd:sequence></xsd:complexType></xsd:schema><row><INSTANCE_NAME>SCOOTNI</INSTANCE_NAME><INSTANCE_PORT_NUMBER>59258</INSTANCE_PORT_NUMBER><INSTANCE_STATE>4</INSTANCE_STATE></row></root></return></DiscoverResponse></soap:Body></soap:Envelope>
+-----
+[  2.005s] lookup: row name="SCOOTNI" port=59258 state=4
+[  2.005s] LOOKUP VERDICT: found "SCOOTNI" on port 59258, state 4 (1 rows came back)
+##[endgroup]
+lookup-clear-no-bom -> exit 0
+##[group]lookup-clear-all  ::  probe.exe -mode lookup -addr 127.0.0.1:2382
+[  0.000s] lookup: addr=127.0.0.1:2382 instance="" auth=none bom=true
+[  0.002s] lookup: send Discover in the clear, no login, options=00000000, 304 bytes
+[  0.003s] lookup: recv record MB=true ME=true CF=false TYPE_T=1 options=00000000 id= type="text/xml" data=571
+[  2.004s] lookup: reply complete after 1ms, 571 bytes, BOM=false, then the server kept the connection open (2 s)
+----- lookup reply -----
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><soap:Fault xmlns="http://schemas.xmlsoap.org/soap/envelope/"><faultcode>XMLAnalysisError.0xc10c002e</faultcode><faultstring>XML for Analysis parser: The INSTANCE_NAME restriction is required but is missing from the request.</faultstring><detail><Error ErrorCode="3238789166" Description="XML for Analysis parser: The INSTANCE_NAME restriction is required but is missing from the request." Source="Microsoft Analysis Services" HelpFile=""/></detail></soap:Fault></soap:Body></soap:Envelope>
+-----
+[  2.004s] LOOKUP VERDICT: fault
+##[endgroup]
+lookup-clear-all -> exit 2
+##[group]lookup-clear-lower-case  ::  probe.exe -mode lookup -addr 127.0.0.1:2382 -instance scootni
+[  0.000s] lookup: addr=127.0.0.1:2382 instance="scootni" auth=none bom=true
+[  0.002s] lookup: send Discover in the clear, no login, options=00000000, 342 bytes
+[  0.005s] lookup: recv record MB=true ME=true CF=false TYPE_T=1 options=00000000 id= type="text/xml" data=3830
+[  2.006s] lookup: reply complete after 3ms, 3830 bytes, BOM=false, then the server kept the connection open (2 s)
+----- lookup reply -----
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><DiscoverResponse xmlns="urn:schemas-microsoft-com:xml-analysis" xmlns:ddl2="http://schemas.microsoft.com/analysisservices/2003/engine/2" xmlns:ddl2_2="http://schemas.microsoft.com/analysisservices/2003/engine/2/2" xmlns:ddl100="http://schemas.microsoft.com/analysisservices/2008/engine/100" xmlns:ddl100_100="http://schemas.microsoft.com/analysisservices/2008/engine/100/100" xmlns:ddl200="http://schemas.microsoft.com/analysisservices/2010/engine/200" xmlns:ddl200_200="http://schemas.microsoft.com/analysisservices/2010/engine/200/200" xmlns:ddl300="http://schemas.microsoft.com/analysisservices/2011/engine/300" xmlns:ddl300_300="http://schemas.microsoft.com/analysisservices/2011/engine/300/300" xmlns:ddl400="http://schemas.microsoft.com/analysisservices/2012/engine/400" xmlns:ddl400_400="http://schemas.microsoft.com/analysisservices/2012/engine/400/400" xmlns:ddl410="http://schemas.microsoft.com/analysisservices/2012/engine/410" xmlns:ddl410_410="http://schemas.microsoft.com/analysisservices/2012/engine/410/410" xmlns:ddl500="http://schemas.microsoft.com/analysisservices/2013/engine/500" xmlns:ddl500_500="http://schemas.microsoft.com/analysisservices/2013/engine/500/500" xmlns:ddl600="http://schemas.microsoft.com/analysisservices/2013/engine/600" xmlns:ddl600_600="http://schemas.microsoft.com/analysisservices/2013/engine/600/600" xmlns:ddl700="http://schemas.microsoft.com/analysisservices/2018/engine/700" xmlns:ddl700_700="http://schemas.microsoft.com/analysisservices/2018/engine/700/700" xmlns:ddl800="http://schemas.microsoft.com/analysisservices/2018/engine/800" xmlns:ddl800_800="http://schemas.microsoft.com/analysisservices/2018/engine/800/800" xmlns:ddl900="http://schemas.microsoft.com/analysisservices/2019/engine/900" xmlns:ddl900_900="http://schemas.microsoft.com/analysisservices/2019/engine/900/900" xmlns:ddl910="http://schemas.microsoft.com/analysisservices/2020/engine/910" xmlns:ddl910_910="http://schemas.microsoft.com/analysisservices/2020/engine/910/910" xmlns:ddl920="http://schemas.microsoft.com/analysisservices/2020/engine/920" xmlns:ddl920_920="http://schemas.microsoft.com/analysisservices/2020/engine/920/920" xmlns:ddl921="http://schemas.microsoft.com/analysisservices/2021/engine/921" xmlns:ddl921_921="http://schemas.microsoft.com/analysisservices/2021/engine/921/921"><return><root xmlns="urn:schemas-microsoft-com:xml-analysis:rowset" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msxmla="http://schemas.microsoft.com/analysisservices/2003/xmla"><xsd:schema targetNamespace="urn:schemas-microsoft-com:xml-analysis:rowset" xmlns:sql="urn:schemas-microsoft-com:xml-sql" elementFormDefault="qualified"><xsd:element name="root"><xsd:complexType><xsd:sequence minOccurs="0" maxOccurs="unbounded"><xsd:element name="row" type="row"/></xsd:sequence></xsd:complexType></xsd:element><xsd:simpleType name="uuid"><xsd:restriction base="xsd:string"><xsd:pattern value="[0-9a-zA-Z]{8}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{12}"/></xsd:restriction></xsd:simpleType><xsd:complexType name="xmlDocument"><xsd:sequence><xsd:any/></xsd:sequence></xsd:complexType><xsd:complexType name="row"><xsd:sequence><xsd:element sql:field="INSTANCE_NAME" name="INSTANCE_NAME" type="xsd:string" minOccurs="0"/><xsd:element sql:field="INSTANCE_PORT_NUMBER" name="INSTANCE_PORT_NUMBER" type="xsd:int" minOccurs="0"/><xsd:element sql:field="INSTANCE_STATE" name="INSTANCE_STATE" type="xsd:int" minOccurs="0"/></xsd:sequence></xsd:complexType></xsd:schema><row><INSTANCE_NAME>SCOOTNI</INSTANCE_NAME><INSTANCE_PORT_NUMBER>59258</INSTANCE_PORT_NUMBER><INSTANCE_STATE>4</INSTANCE_STATE></row></root></return></DiscoverResponse></soap:Body></soap:Envelope>
+-----
+[  2.006s] lookup: row name="SCOOTNI" port=59258 state=4
+[  2.006s] LOOKUP VERDICT: found "SCOOTNI" on port 59258, state 4 (1 rows came back)
+##[endgroup]
+lookup-clear-lower-case -> exit 0
+##[group]lookup-clear-hostname  ::  probe.exe -mode lookup -addr runnervm4wwbs:2382 -instance SCOOTNI
+[  0.000s] lookup: addr=runnervm4wwbs:2382 instance="SCOOTNI" auth=none bom=true
+[  0.009s] lookup: send Discover in the clear, no login, options=00000000, 342 bytes
+[  0.010s] lookup: recv record MB=true ME=true CF=false TYPE_T=1 options=00000000 id= type="text/xml" data=3830
+[  2.012s] lookup: reply complete after 3ms, 3830 bytes, BOM=false, then the server kept the connection open (2 s)
+----- lookup reply -----
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><DiscoverResponse xmlns="urn:schemas-microsoft-com:xml-analysis" xmlns:ddl2="http://schemas.microsoft.com/analysisservices/2003/engine/2" xmlns:ddl2_2="http://schemas.microsoft.com/analysisservices/2003/engine/2/2" xmlns:ddl100="http://schemas.microsoft.com/analysisservices/2008/engine/100" xmlns:ddl100_100="http://schemas.microsoft.com/analysisservices/2008/engine/100/100" xmlns:ddl200="http://schemas.microsoft.com/analysisservices/2010/engine/200" xmlns:ddl200_200="http://schemas.microsoft.com/analysisservices/2010/engine/200/200" xmlns:ddl300="http://schemas.microsoft.com/analysisservices/2011/engine/300" xmlns:ddl300_300="http://schemas.microsoft.com/analysisservices/2011/engine/300/300" xmlns:ddl400="http://schemas.microsoft.com/analysisservices/2012/engine/400" xmlns:ddl400_400="http://schemas.microsoft.com/analysisservices/2012/engine/400/400" xmlns:ddl410="http://schemas.microsoft.com/analysisservices/2012/engine/410" xmlns:ddl410_410="http://schemas.microsoft.com/analysisservices/2012/engine/410/410" xmlns:ddl500="http://schemas.microsoft.com/analysisservices/2013/engine/500" xmlns:ddl500_500="http://schemas.microsoft.com/analysisservices/2013/engine/500/500" xmlns:ddl600="http://schemas.microsoft.com/analysisservices/2013/engine/600" xmlns:ddl600_600="http://schemas.microsoft.com/analysisservices/2013/engine/600/600" xmlns:ddl700="http://schemas.microsoft.com/analysisservices/2018/engine/700" xmlns:ddl700_700="http://schemas.microsoft.com/analysisservices/2018/engine/700/700" xmlns:ddl800="http://schemas.microsoft.com/analysisservices/2018/engine/800" xmlns:ddl800_800="http://schemas.microsoft.com/analysisservices/2018/engine/800/800" xmlns:ddl900="http://schemas.microsoft.com/analysisservices/2019/engine/900" xmlns:ddl900_900="http://schemas.microsoft.com/analysisservices/2019/engine/900/900" xmlns:ddl910="http://schemas.microsoft.com/analysisservices/2020/engine/910" xmlns:ddl910_910="http://schemas.microsoft.com/analysisservices/2020/engine/910/910" xmlns:ddl920="http://schemas.microsoft.com/analysisservices/2020/engine/920" xmlns:ddl920_920="http://schemas.microsoft.com/analysisservices/2020/engine/920/920" xmlns:ddl921="http://schemas.microsoft.com/analysisservices/2021/engine/921" xmlns:ddl921_921="http://schemas.microsoft.com/analysisservices/2021/engine/921/921"><return><root xmlns="urn:schemas-microsoft-com:xml-analysis:rowset" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msxmla="http://schemas.microsoft.com/analysisservices/2003/xmla"><xsd:schema targetNamespace="urn:schemas-microsoft-com:xml-analysis:rowset" xmlns:sql="urn:schemas-microsoft-com:xml-sql" elementFormDefault="qualified"><xsd:element name="root"><xsd:complexType><xsd:sequence minOccurs="0" maxOccurs="unbounded"><xsd:element name="row" type="row"/></xsd:sequence></xsd:complexType></xsd:element><xsd:simpleType name="uuid"><xsd:restriction base="xsd:string"><xsd:pattern value="[0-9a-zA-Z]{8}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{12}"/></xsd:restriction></xsd:simpleType><xsd:complexType name="xmlDocument"><xsd:sequence><xsd:any/></xsd:sequence></xsd:complexType><xsd:complexType name="row"><xsd:sequence><xsd:element sql:field="INSTANCE_NAME" name="INSTANCE_NAME" type="xsd:string" minOccurs="0"/><xsd:element sql:field="INSTANCE_PORT_NUMBER" name="INSTANCE_PORT_NUMBER" type="xsd:int" minOccurs="0"/><xsd:element sql:field="INSTANCE_STATE" name="INSTANCE_STATE" type="xsd:int" minOccurs="0"/></xsd:sequence></xsd:complexType></xsd:schema><row><INSTANCE_NAME>SCOOTNI</INSTANCE_NAME><INSTANCE_PORT_NUMBER>59258</INSTANCE_PORT_NUMBER><INSTANCE_STATE>4</INSTANCE_STATE></row></root></return></DiscoverResponse></soap:Body></soap:Envelope>
+-----
+[  2.012s] lookup: row name="SCOOTNI" port=59258 state=4
+[  2.013s] LOOKUP VERDICT: found "SCOOTNI" on port 59258, state 4 (1 rows came back)
+##[endgroup]
+lookup-clear-hostname -> exit 0
+##[group]lookup-clear-unknown  ::  probe.exe -mode lookup -addr 127.0.0.1:2382 -instance NOSUCHINST
+[  0.000s] lookup: addr=127.0.0.1:2382 instance="NOSUCHINST" auth=none bom=true
+[  0.002s] lookup: send Discover in the clear, no login, options=00000000, 345 bytes
+[  0.002s] lookup: recv record MB=true ME=true CF=false TYPE_T=1 options=00000000 id= type="text/xml" data=3697
+[  2.005s] lookup: reply complete after 3ms, 3697 bytes, BOM=false, then the server kept the connection open (2 s)
+----- lookup reply -----
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><DiscoverResponse xmlns="urn:schemas-microsoft-com:xml-analysis" xmlns:ddl2="http://schemas.microsoft.com/analysisservices/2003/engine/2" xmlns:ddl2_2="http://schemas.microsoft.com/analysisservices/2003/engine/2/2" xmlns:ddl100="http://schemas.microsoft.com/analysisservices/2008/engine/100" xmlns:ddl100_100="http://schemas.microsoft.com/analysisservices/2008/engine/100/100" xmlns:ddl200="http://schemas.microsoft.com/analysisservices/2010/engine/200" xmlns:ddl200_200="http://schemas.microsoft.com/analysisservices/2010/engine/200/200" xmlns:ddl300="http://schemas.microsoft.com/analysisservices/2011/engine/300" xmlns:ddl300_300="http://schemas.microsoft.com/analysisservices/2011/engine/300/300" xmlns:ddl400="http://schemas.microsoft.com/analysisservices/2012/engine/400" xmlns:ddl400_400="http://schemas.microsoft.com/analysisservices/2012/engine/400/400" xmlns:ddl410="http://schemas.microsoft.com/analysisservices/2012/engine/410" xmlns:ddl410_410="http://schemas.microsoft.com/analysisservices/2012/engine/410/410" xmlns:ddl500="http://schemas.microsoft.com/analysisservices/2013/engine/500" xmlns:ddl500_500="http://schemas.microsoft.com/analysisservices/2013/engine/500/500" xmlns:ddl600="http://schemas.microsoft.com/analysisservices/2013/engine/600" xmlns:ddl600_600="http://schemas.microsoft.com/analysisservices/2013/engine/600/600" xmlns:ddl700="http://schemas.microsoft.com/analysisservices/2018/engine/700" xmlns:ddl700_700="http://schemas.microsoft.com/analysisservices/2018/engine/700/700" xmlns:ddl800="http://schemas.microsoft.com/analysisservices/2018/engine/800" xmlns:ddl800_800="http://schemas.microsoft.com/analysisservices/2018/engine/800/800" xmlns:ddl900="http://schemas.microsoft.com/analysisservices/2019/engine/900" xmlns:ddl900_900="http://schemas.microsoft.com/analysisservices/2019/engine/900/900" xmlns:ddl910="http://schemas.microsoft.com/analysisservices/2020/engine/910" xmlns:ddl910_910="http://schemas.microsoft.com/analysisservices/2020/engine/910/910" xmlns:ddl920="http://schemas.microsoft.com/analysisservices/2020/engine/920" xmlns:ddl920_920="http://schemas.microsoft.com/analysisservices/2020/engine/920/920" xmlns:ddl921="http://schemas.microsoft.com/analysisservices/2021/engine/921" xmlns:ddl921_921="http://schemas.microsoft.com/analysisservices/2021/engine/921/921"><return><root xmlns="urn:schemas-microsoft-com:xml-analysis:rowset" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msxmla="http://schemas.microsoft.com/analysisservices/2003/xmla"><xsd:schema targetNamespace="urn:schemas-microsoft-com:xml-analysis:rowset" xmlns:sql="urn:schemas-microsoft-com:xml-sql" elementFormDefault="qualified"><xsd:element name="root"><xsd:complexType><xsd:sequence minOccurs="0" maxOccurs="unbounded"><xsd:element name="row" type="row"/></xsd:sequence></xsd:complexType></xsd:element><xsd:simpleType name="uuid"><xsd:restriction base="xsd:string"><xsd:pattern value="[0-9a-zA-Z]{8}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{12}"/></xsd:restriction></xsd:simpleType><xsd:complexType name="xmlDocument"><xsd:sequence><xsd:any/></xsd:sequence></xsd:complexType><xsd:complexType name="row"><xsd:sequence><xsd:element sql:field="INSTANCE_NAME" name="INSTANCE_NAME" type="xsd:string" minOccurs="0"/><xsd:element sql:field="INSTANCE_PORT_NUMBER" name="INSTANCE_PORT_NUMBER" type="xsd:int" minOccurs="0"/><xsd:element sql:field="INSTANCE_STATE" name="INSTANCE_STATE" type="xsd:int" minOccurs="0"/></xsd:sequence></xsd:complexType></xsd:schema></root></return></DiscoverResponse></soap:Body></soap:Envelope>
+-----
+[  2.005s] LOOKUP VERDICT: no row for "NOSUCHINST" (0 rows came back)
+##[endgroup]
+lookup-clear-unknown -> exit 3
+##[group]lookup-clear-default  ::  probe.exe -mode lookup -addr 127.0.0.1:2382 -instance MSSQLSERVER
+[  0.000s] lookup: addr=127.0.0.1:2382 instance="MSSQLSERVER" auth=none bom=true
+[  0.002s] lookup: send Discover in the clear, no login, options=00000000, 346 bytes
+[  0.002s] lookup: recv record MB=true ME=true CF=false TYPE_T=1 options=00000000 id= type="text/xml" data=3697
+[  2.005s] lookup: reply complete after 3ms, 3697 bytes, BOM=false, then the server kept the connection open (2 s)
+----- lookup reply -----
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><DiscoverResponse xmlns="urn:schemas-microsoft-com:xml-analysis" xmlns:ddl2="http://schemas.microsoft.com/analysisservices/2003/engine/2" xmlns:ddl2_2="http://schemas.microsoft.com/analysisservices/2003/engine/2/2" xmlns:ddl100="http://schemas.microsoft.com/analysisservices/2008/engine/100" xmlns:ddl100_100="http://schemas.microsoft.com/analysisservices/2008/engine/100/100" xmlns:ddl200="http://schemas.microsoft.com/analysisservices/2010/engine/200" xmlns:ddl200_200="http://schemas.microsoft.com/analysisservices/2010/engine/200/200" xmlns:ddl300="http://schemas.microsoft.com/analysisservices/2011/engine/300" xmlns:ddl300_300="http://schemas.microsoft.com/analysisservices/2011/engine/300/300" xmlns:ddl400="http://schemas.microsoft.com/analysisservices/2012/engine/400" xmlns:ddl400_400="http://schemas.microsoft.com/analysisservices/2012/engine/400/400" xmlns:ddl410="http://schemas.microsoft.com/analysisservices/2012/engine/410" xmlns:ddl410_410="http://schemas.microsoft.com/analysisservices/2012/engine/410/410" xmlns:ddl500="http://schemas.microsoft.com/analysisservices/2013/engine/500" xmlns:ddl500_500="http://schemas.microsoft.com/analysisservices/2013/engine/500/500" xmlns:ddl600="http://schemas.microsoft.com/analysisservices/2013/engine/600" xmlns:ddl600_600="http://schemas.microsoft.com/analysisservices/2013/engine/600/600" xmlns:ddl700="http://schemas.microsoft.com/analysisservices/2018/engine/700" xmlns:ddl700_700="http://schemas.microsoft.com/analysisservices/2018/engine/700/700" xmlns:ddl800="http://schemas.microsoft.com/analysisservices/2018/engine/800" xmlns:ddl800_800="http://schemas.microsoft.com/analysisservices/2018/engine/800/800" xmlns:ddl900="http://schemas.microsoft.com/analysisservices/2019/engine/900" xmlns:ddl900_900="http://schemas.microsoft.com/analysisservices/2019/engine/900/900" xmlns:ddl910="http://schemas.microsoft.com/analysisservices/2020/engine/910" xmlns:ddl910_910="http://schemas.microsoft.com/analysisservices/2020/engine/910/910" xmlns:ddl920="http://schemas.microsoft.com/analysisservices/2020/engine/920" xmlns:ddl920_920="http://schemas.microsoft.com/analysisservices/2020/engine/920/920" xmlns:ddl921="http://schemas.microsoft.com/analysisservices/2021/engine/921" xmlns:ddl921_921="http://schemas.microsoft.com/analysisservices/2021/engine/921/921"><return><root xmlns="urn:schemas-microsoft-com:xml-analysis:rowset" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msxmla="http://schemas.microsoft.com/analysisservices/2003/xmla"><xsd:schema targetNamespace="urn:schemas-microsoft-com:xml-analysis:rowset" xmlns:sql="urn:schemas-microsoft-com:xml-sql" elementFormDefault="qualified"><xsd:element name="root"><xsd:complexType><xsd:sequence minOccurs="0" maxOccurs="unbounded"><xsd:element name="row" type="row"/></xsd:sequence></xsd:complexType></xsd:element><xsd:simpleType name="uuid"><xsd:restriction base="xsd:string"><xsd:pattern value="[0-9a-zA-Z]{8}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{12}"/></xsd:restriction></xsd:simpleType><xsd:complexType name="xmlDocument"><xsd:sequence><xsd:any/></xsd:sequence></xsd:complexType><xsd:complexType name="row"><xsd:sequence><xsd:element sql:field="INSTANCE_NAME" name="INSTANCE_NAME" type="xsd:string" minOccurs="0"/><xsd:element sql:field="INSTANCE_PORT_NUMBER" name="INSTANCE_PORT_NUMBER" type="xsd:int" minOccurs="0"/><xsd:element sql:field="INSTANCE_STATE" name="INSTANCE_STATE" type="xsd:int" minOccurs="0"/></xsd:sequence></xsd:complexType></xsd:schema></root></return></DiscoverResponse></soap:Body></soap:Envelope>
+-----
+[  2.006s] LOOKUP VERDICT: no row for "MSSQLSERVER" (0 rows came back)
+##[endgroup]
+lookup-clear-default -> exit 3
+##[group]lookup-ntlm  ::  probe.exe -mode lookup -addr 127.0.0.1:2382 -instance SCOOTNI -lookupauth ntlm
+[  0.000s] lookup: addr=127.0.0.1:2382 instance="SCOOTNI" auth=ntlm bom=true
+[  0.002s] NEGOTIATE flags=0xe0888231, 40 bytes
+[  0.002s] auth 1: send Authenticate, options=00000000, token 40 bytes
+[  0.003s] auth 1: recv record MB=true ME=true CF=false TYPE_T=1 options=00000000 id= type="text/xml" data=565
+[  0.003s] auth 1: response starts with BOM=false, 565 bytes
+----- auth 1 response (token elided) -----
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><AuthenticateResponse xmlns="http://schemas.microsoft.com/analysisservices/2003/ext"><return><SspiHandshake>...</SspiHandshake></return></AuthenticateResponse></soap:Body></soap:Envelope>
+-----
+[  0.003s] CHALLENGE in <SspiHandshake>, 218 bytes, flags=0xe28a8235 (SEAL=true SIGN=true ESS=true KEY_EXCH=true 128=true 56=true VERSION=true TARGET_INFO=true)
+[  0.003s] CHALLENGE version: 10.0 build 20348, NTLM revision 15
+[  0.003s] AUTHENTICATE 364 bytes, flags=0xe28a8235, session key 16 bytes
+[  0.003s] auth 2: send Authenticate, options=01000000, token 364 bytes
+[  0.004s] auth 2: recv record MB=true ME=true CF=false TYPE_T=1 options=00000000 id= type="text/xml" data=250
+[  0.006s] auth 2: response starts with BOM=false, 250 bytes
+----- auth 2 response -----
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><AuthenticateResponse xmlns="http://schemas.microsoft.com/analysisservices/2003/ext"><return><SspiHandshake/></return></AuthenticateResponse></soap:Body></soap:Envelope>
+-----
+[  0.006s] LOGIN OK after 6ms
+[  0.006s] discover: send sealed request, options=01000000, envelope 339 bytes in 2 sealed frames, one DIME record of 382
+[  0.006s] discover: recv record 0: MB=true ME=true CF=false TYPE_T=1 options=00000000 id= type="text/xml" data=3850
+[  0.009s] discover: frame 0: data=3830 token=16 plain starts 3c 73 6f 61 70 3a 45 6e
+[  0.009s] discover: response complete: 1 DIME records, 1 sealed frames, 3830 plaintext bytes, first byte after 1ms, done after 3ms (1.3 MB/s)
+[  0.009s] discover: first record type="text/xml" options=00000000; records where a sealed frame spanned into the next record: 0
+[  0.009s] discover: DIME data sizes: 3850 x1
+[  0.009s] discover: sealed frame data sizes: 3830 x1
+[  0.009s] discover: sealed frame token sizes: 16 x1
+[  0.009s] discover: plaintext starts with BOM=false
+----- discover: head (3830 of 3830 bytes) -----
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><DiscoverResponse xmlns="urn:schemas-microsoft-com:xml-analysis" xmlns:ddl2="http://schemas.microsoft.com/analysisservices/2003/engine/2" xmlns:ddl2_2="http://schemas.microsoft.com/analysisservices/2003/engine/2/2" xmlns:ddl100="http://schemas.microsoft.com/analysisservices/2008/engine/100" xmlns:ddl100_100="http://schemas.microsoft.com/analysisservices/2008/engine/100/100" xmlns:ddl200="http://schemas.microsoft.com/analysisservices/2010/engine/200" xmlns:ddl200_200="http://schemas.microsoft.com/analysisservices/2010/engine/200/200" xmlns:ddl300="http://schemas.microsoft.com/analysisservices/2011/engine/300" xmlns:ddl300_300="http://schemas.microsoft.com/analysisservices/2011/engine/300/300" xmlns:ddl400="http://schemas.microsoft.com/analysisservices/2012/engine/400" xmlns:ddl400_400="http://schemas.microsoft.com/analysisservices/2012/engine/400/400" xmlns:ddl410="http://schemas.microsoft.com/analysisservices/2012/engine/410" xmlns:ddl410_410="http://schemas.microsoft.com/analysisservices/2012/engine/410/410" xmlns:ddl500="http://schemas.microsoft.com/analysisservices/2013/engine/500" xmlns:ddl500_500="http://schemas.microsoft.com/analysisservices/2013/engine/500/500" xmlns:ddl600="http://schemas.microsoft.com/analysisservices/2013/engine/600" xmlns:ddl600_600="http://schemas.microsoft.com/analysisservices/2013/engine/600/600" xmlns:ddl700="http://schemas.microsoft.com/analysisservices/2018/engine/700" xmlns:ddl700_700="http://schemas.microsoft.com/analysisservices/2018/engine/700/700" xmlns:ddl800="http://schemas.microsoft.com/analysisservices/2018/engine/800" xmlns:ddl800_800="http://schemas.microsoft.com/analysisservices/2018/engine/800/800" xmlns:ddl900="http://schemas.microsoft.com/analysisservices/2019/engine/900" xmlns:ddl900_900="http://schemas.microsoft.com/analysisservices/2019/engine/900/900" xmlns:ddl910="http://schemas.microsoft.com/analysisservices/2020/engine/910" xmlns:ddl910_910="http://schemas.microsoft.com/analysisservices/2020/engine/910/910" xmlns:ddl920="http://schemas.microsoft.com/analysisservices/2020/engine/920" xmlns:ddl920_920="http://schemas.microsoft.com/analysisservices/2020/engine/920/920" xmlns:ddl921="http://schemas.microsoft.com/analysisservices/2021/engine/921" xmlns:ddl921_921="http://schemas.microsoft.com/analysisservices/2021/engine/921/921"><return><root xmlns="urn:schemas-microsoft-com:xml-analysis:rowset" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msxmla="http://schemas.microsoft.com/analysisservices/2003/xmla"><xsd:schema targetNamespace="urn:schemas-microsoft-com:xml-analysis:rowset" xmlns:sql="urn:schemas-microsoft-com:xml-sql" elementFormDefault="qualified"><xsd:element name="root"><xsd:complexType><xsd:sequence minOccurs="0" maxOccurs="unbounded"><xsd:element name="row" type="row"/></xsd:sequence></xsd:complexType></xsd:element><xsd:simpleType name="uuid"><xsd:restriction base="xsd:string"><xsd:pattern value="[0-9a-zA-Z]{8}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{12}"/></xsd:restriction></xsd:simpleType><xsd:complexType name="xmlDocument"><xsd:sequence><xsd:any/></xsd:sequence></xsd:complexType><xsd:complexType name="row"><xsd:sequence><xsd:element sql:field="INSTANCE_NAME" name="INSTANCE_NAME" type="xsd:string" minOccurs="0"/><xsd:element sql:field="INSTANCE_PORT_NUMBER" name="INSTANCE_PORT_NUMBER" type="xsd:int" minOccurs="0"/><xsd:element sql:field="INSTANCE_STATE" name="INSTANCE_STATE" type="xsd:int" minOccurs="0"/></xsd:sequence></xsd:complexType></xsd:schema><row><INSTANCE_NAME>SCOOTNI</INSTANCE_NAME><INSTANCE_PORT_NUMBER>59258</INSTANCE_PORT_NUMBER><INSTANCE_STATE>4</INSTANCE_STATE></row></root></return></DiscoverResponse></soap:Body></soap:Envelope>
+-----
+[  0.009s] discover: rows=1 fault=false
+[  0.009s] lookup: row name="SCOOTNI" port=59258 state=4
+[  0.009s] LOOKUP VERDICT: found "SCOOTNI" on port 59258, state 4 (1 rows came back)
+##[endgroup]
+lookup-ntlm -> exit 0
+##[group]instance-port-clear  ::  probe.exe -mode lookup -addr 127.0.0.1:59258 -instance SCOOTNI
+[  0.000s] lookup: addr=127.0.0.1:59258 instance="SCOOTNI" auth=none bom=true
+[  0.002s] lookup: send Discover in the clear, no login, options=00000000, 342 bytes
+[  0.004s] lookup: reading DIME header: read tcp 127.0.0.1:59344->127.0.0.1:59258: wsarecv: An existing connection was forcibly closed by the remote host. after 1ms; the server sent 0 bytes in all:
+
+[  0.004s] LOOKUP VERDICT: closed
+##[endgroup]
+instance-port-clear -> exit 2
+##[group]instance-port-ntlm  ::  probe.exe -mode lookup -addr 127.0.0.1:59258 -instance SCOOTNI -lookupauth ntlm
+[  0.000s] lookup: addr=127.0.0.1:59258 instance="SCOOTNI" auth=ntlm bom=true
+[  0.002s] NEGOTIATE flags=0xe0888231, 40 bytes
+[  0.002s] auth 1: send Authenticate, options=00000000, token 40 bytes
+[  0.002s] auth 1: recv record MB=true ME=true CF=false TYPE_T=1 options=00000000 id= type="text/xml" data=565
+[  0.002s] auth 1: response starts with BOM=false, 565 bytes
+----- auth 1 response (token elided) -----
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><AuthenticateResponse xmlns="http://schemas.microsoft.com/analysisservices/2003/ext"><return><SspiHandshake>...</SspiHandshake></return></AuthenticateResponse></soap:Body></soap:Envelope>
+-----
+[  0.003s] CHALLENGE in <SspiHandshake>, 218 bytes, flags=0xe28a8235 (SEAL=true SIGN=true ESS=true KEY_EXCH=true 128=true 56=true VERSION=true TARGET_INFO=true)
+[  0.003s] CHALLENGE version: 10.0 build 20348, NTLM revision 15
+[  0.003s] AUTHENTICATE 364 bytes, flags=0xe28a8235, session key 16 bytes
+[  0.003s] auth 2: send Authenticate, options=01000000, token 364 bytes
+[  0.003s] auth 2: recv record MB=true ME=true CF=false TYPE_T=1 options=00000000 id= type="text/xml" data=250
+[  0.003s] auth 2: response starts with BOM=false, 250 bytes
+----- auth 2 response -----
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><AuthenticateResponse xmlns="http://schemas.microsoft.com/analysisservices/2003/ext"><return><SspiHandshake/></return></AuthenticateResponse></soap:Body></soap:Envelope>
+-----
+[  0.005s] LOGIN OK after 5ms
+[  0.005s] discover: send sealed request, options=01000000, envelope 339 bytes in 2 sealed frames, one DIME record of 382
+[  0.005s] discover: recv record 0: MB=true ME=true CF=false TYPE_T=1 options=00000000 id= type="text/xml" data=3850
+[  0.007s] discover: frame 0: data=3830 token=16 plain starts 3c 73 6f 61 70 3a 45 6e
+[  0.007s] discover: response complete: 1 DIME records, 1 sealed frames, 3830 plaintext bytes, first byte after 1ms, done after 3ms (1.4 MB/s)
+[  0.007s] discover: first record type="text/xml" options=00000000; records where a sealed frame spanned into the next record: 0
+[  0.007s] discover: DIME data sizes: 3850 x1
+[  0.007s] discover: sealed frame data sizes: 3830 x1
+[  0.007s] discover: sealed frame token sizes: 16 x1
+[  0.007s] discover: plaintext starts with BOM=false
+----- discover: head (3830 of 3830 bytes) -----
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><DiscoverResponse xmlns="urn:schemas-microsoft-com:xml-analysis" xmlns:ddl2="http://schemas.microsoft.com/analysisservices/2003/engine/2" xmlns:ddl2_2="http://schemas.microsoft.com/analysisservices/2003/engine/2/2" xmlns:ddl100="http://schemas.microsoft.com/analysisservices/2008/engine/100" xmlns:ddl100_100="http://schemas.microsoft.com/analysisservices/2008/engine/100/100" xmlns:ddl200="http://schemas.microsoft.com/analysisservices/2010/engine/200" xmlns:ddl200_200="http://schemas.microsoft.com/analysisservices/2010/engine/200/200" xmlns:ddl300="http://schemas.microsoft.com/analysisservices/2011/engine/300" xmlns:ddl300_300="http://schemas.microsoft.com/analysisservices/2011/engine/300/300" xmlns:ddl400="http://schemas.microsoft.com/analysisservices/2012/engine/400" xmlns:ddl400_400="http://schemas.microsoft.com/analysisservices/2012/engine/400/400" xmlns:ddl410="http://schemas.microsoft.com/analysisservices/2012/engine/410" xmlns:ddl410_410="http://schemas.microsoft.com/analysisservices/2012/engine/410/410" xmlns:ddl500="http://schemas.microsoft.com/analysisservices/2013/engine/500" xmlns:ddl500_500="http://schemas.microsoft.com/analysisservices/2013/engine/500/500" xmlns:ddl600="http://schemas.microsoft.com/analysisservices/2013/engine/600" xmlns:ddl600_600="http://schemas.microsoft.com/analysisservices/2013/engine/600/600" xmlns:ddl700="http://schemas.microsoft.com/analysisservices/2018/engine/700" xmlns:ddl700_700="http://schemas.microsoft.com/analysisservices/2018/engine/700/700" xmlns:ddl800="http://schemas.microsoft.com/analysisservices/2018/engine/800" xmlns:ddl800_800="http://schemas.microsoft.com/analysisservices/2018/engine/800/800" xmlns:ddl900="http://schemas.microsoft.com/analysisservices/2019/engine/900" xmlns:ddl900_900="http://schemas.microsoft.com/analysisservices/2019/engine/900/900" xmlns:ddl910="http://schemas.microsoft.com/analysisservices/2020/engine/910" xmlns:ddl910_910="http://schemas.microsoft.com/analysisservices/2020/engine/910/910" xmlns:ddl920="http://schemas.microsoft.com/analysisservices/2020/engine/920" xmlns:ddl920_920="http://schemas.microsoft.com/analysisservices/2020/engine/920/920" xmlns:ddl921="http://schemas.microsoft.com/analysisservices/2021/engine/921" xmlns:ddl921_921="http://schemas.microsoft.com/analysisservices/2021/engine/921/921"><return><root xmlns="urn:schemas-microsoft-com:xml-analysis:rowset" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msxmla="http://schemas.microsoft.com/analysisservices/2003/xmla"><xsd:schema targetNamespace="urn:schemas-microsoft-com:xml-analysis:rowset" xmlns:sql="urn:schemas-microsoft-com:xml-sql" elementFormDefault="qualified"><xsd:element name="root"><xsd:complexType><xsd:sequence minOccurs="0" maxOccurs="unbounded"><xsd:element name="row" type="row"/></xsd:sequence></xsd:complexType></xsd:element><xsd:simpleType name="uuid"><xsd:restriction base="xsd:string"><xsd:pattern value="[0-9a-zA-Z]{8}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{12}"/></xsd:restriction></xsd:simpleType><xsd:complexType name="xmlDocument"><xsd:sequence><xsd:any/></xsd:sequence></xsd:complexType><xsd:complexType name="row"><xsd:sequence><xsd:element sql:field="INSTANCE_NAME" name="INSTANCE_NAME" type="xsd:string" minOccurs="0"/><xsd:element sql:field="INSTANCE_PORT_NUMBER" name="INSTANCE_PORT_NUMBER" type="xsd:int" minOccurs="0"/><xsd:element sql:field="INSTANCE_STATE" name="INSTANCE_STATE" type="xsd:int" minOccurs="0"/></xsd:sequence></xsd:complexType></xsd:schema><row><INSTANCE_NAME>SCOOTNI</INSTANCE_NAME><INSTANCE_PORT_NUMBER>59258</INSTANCE_PORT_NUMBER><INSTANCE_STATE>4</INSTANCE_STATE></row></root></return></DiscoverResponse></soap:Body></soap:Envelope>
+-----
+[  0.007s] discover: rows=1 fault=false
+[  0.007s] lookup: row name="SCOOTNI" port=59258 state=4
+[  0.007s] LOOKUP VERDICT: found "SCOOTNI" on port 59258, state 4 (1 rows came back)
+##[endgroup]
+instance-port-ntlm -> exit 0
+##[group]resolve-and-query  ::  probe.exe -mode resolve -addr 127.0.0.1:2382 -instance SCOOTNI -queryfile queries/table.dax
+[  0.001s] lookup: addr=127.0.0.1:2382 instance="SCOOTNI" auth=none bom=true
+[  0.002s] lookup: send Discover in the clear, no login, options=00000000, 342 bytes
+[  0.003s] lookup: recv record MB=true ME=true CF=false TYPE_T=1 options=00000000 id= type="text/xml" data=3830
+[  2.005s] lookup: reply complete after 3ms, 3830 bytes, BOM=false, then the server kept the connection open (2 s)
+----- lookup reply -----
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><DiscoverResponse xmlns="urn:schemas-microsoft-com:xml-analysis" xmlns:ddl2="http://schemas.microsoft.com/analysisservices/2003/engine/2" xmlns:ddl2_2="http://schemas.microsoft.com/analysisservices/2003/engine/2/2" xmlns:ddl100="http://schemas.microsoft.com/analysisservices/2008/engine/100" xmlns:ddl100_100="http://schemas.microsoft.com/analysisservices/2008/engine/100/100" xmlns:ddl200="http://schemas.microsoft.com/analysisservices/2010/engine/200" xmlns:ddl200_200="http://schemas.microsoft.com/analysisservices/2010/engine/200/200" xmlns:ddl300="http://schemas.microsoft.com/analysisservices/2011/engine/300" xmlns:ddl300_300="http://schemas.microsoft.com/analysisservices/2011/engine/300/300" xmlns:ddl400="http://schemas.microsoft.com/analysisservices/2012/engine/400" xmlns:ddl400_400="http://schemas.microsoft.com/analysisservices/2012/engine/400/400" xmlns:ddl410="http://schemas.microsoft.com/analysisservices/2012/engine/410" xmlns:ddl410_410="http://schemas.microsoft.com/analysisservices/2012/engine/410/410" xmlns:ddl500="http://schemas.microsoft.com/analysisservices/2013/engine/500" xmlns:ddl500_500="http://schemas.microsoft.com/analysisservices/2013/engine/500/500" xmlns:ddl600="http://schemas.microsoft.com/analysisservices/2013/engine/600" xmlns:ddl600_600="http://schemas.microsoft.com/analysisservices/2013/engine/600/600" xmlns:ddl700="http://schemas.microsoft.com/analysisservices/2018/engine/700" xmlns:ddl700_700="http://schemas.microsoft.com/analysisservices/2018/engine/700/700" xmlns:ddl800="http://schemas.microsoft.com/analysisservices/2018/engine/800" xmlns:ddl800_800="http://schemas.microsoft.com/analysisservices/2018/engine/800/800" xmlns:ddl900="http://schemas.microsoft.com/analysisservices/2019/engine/900" xmlns:ddl900_900="http://schemas.microsoft.com/analysisservices/2019/engine/900/900" xmlns:ddl910="http://schemas.microsoft.com/analysisservices/2020/engine/910" xmlns:ddl910_910="http://schemas.microsoft.com/analysisservices/2020/engine/910/910" xmlns:ddl920="http://schemas.microsoft.com/analysisservices/2020/engine/920" xmlns:ddl920_920="http://schemas.microsoft.com/analysisservices/2020/engine/920/920" xmlns:ddl921="http://schemas.microsoft.com/analysisservices/2021/engine/921" xmlns:ddl921_921="http://schemas.microsoft.com/analysisservices/2021/engine/921/921"><return><root xmlns="urn:schemas-microsoft-com:xml-analysis:rowset" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msxmla="http://schemas.microsoft.com/analysisservices/2003/xmla"><xsd:schema targetNamespace="urn:schemas-microsoft-com:xml-analysis:rowset" xmlns:sql="urn:schemas-microsoft-com:xml-sql" elementFormDefault="qualified"><xsd:element name="root"><xsd:complexType><xsd:sequence minOccurs="0" maxOccurs="unbounded"><xsd:element name="row" type="row"/></xsd:sequence></xsd:complexType></xsd:element><xsd:simpleType name="uuid"><xsd:restriction base="xsd:string"><xsd:pattern value="[0-9a-zA-Z]{8}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{12}"/></xsd:restriction></xsd:simpleType><xsd:complexType name="xmlDocument"><xsd:sequence><xsd:any/></xsd:sequence></xsd:complexType><xsd:complexType name="row"><xsd:sequence><xsd:element sql:field="INSTANCE_NAME" name="INSTANCE_NAME" type="xsd:string" minOccurs="0"/><xsd:element sql:field="INSTANCE_PORT_NUMBER" name="INSTANCE_PORT_NUMBER" type="xsd:int" minOccurs="0"/><xsd:element sql:field="INSTANCE_STATE" name="INSTANCE_STATE" type="xsd:int" minOccurs="0"/></xsd:sequence></xsd:complexType></xsd:schema><row><INSTANCE_NAME>SCOOTNI</INSTANCE_NAME><INSTANCE_PORT_NUMBER>59258</INSTANCE_PORT_NUMBER><INSTANCE_STATE>4</INSTANCE_STATE></row></root></return></DiscoverResponse></soap:Body></soap:Envelope>
+-----
+[  2.005s] lookup: row name="SCOOTNI" port=59258 state=4
+[  2.006s] RESOLVED 127.0.0.1\SCOOTNI to 127.0.0.1:59258 after 2.006s
+[  2.006s] probe: addr=127.0.0.1:59258 negotiate=azure chunk=2888 bom=true options=00 pad=0
+[  2.006s] NEGOTIATE flags=0xe0888231, 40 bytes
+[  2.006s] auth 1: send Authenticate, options=00000000, token 40 bytes
+[  2.007s] auth 1: recv record MB=true ME=true CF=false TYPE_T=1 options=00000000 id= type="text/xml" data=565
+[  2.007s] auth 1: response starts with BOM=false, 565 bytes
+----- auth 1 response (token elided) -----
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><AuthenticateResponse xmlns="http://schemas.microsoft.com/analysisservices/2003/ext"><return><SspiHandshake>...</SspiHandshake></return></AuthenticateResponse></soap:Body></soap:Envelope>
+-----
+[  2.008s] CHALLENGE in <SspiHandshake>, 218 bytes, flags=0xe28a8235 (SEAL=true SIGN=true ESS=true KEY_EXCH=true 128=true 56=true VERSION=true TARGET_INFO=true)
+[  2.008s] CHALLENGE version: 10.0 build 20348, NTLM revision 15
+[  2.008s] AUTHENTICATE 364 bytes, flags=0xe28a8235, session key 16 bytes
+[  2.008s] auth 2: send Authenticate, options=01000000, token 364 bytes
+[  2.008s] auth 2: recv record MB=true ME=true CF=false TYPE_T=1 options=00000000 id= type="text/xml" data=250
+[  2.008s] auth 2: response starts with BOM=false, 250 bytes
+----- auth 2 response -----
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><AuthenticateResponse xmlns="http://schemas.microsoft.com/analysisservices/2003/ext"><return><SspiHandshake/></return></AuthenticateResponse></soap:Body></soap:Envelope>
+-----
+[  2.009s] LOGIN OK after 2.009s
+[  2.009s] query1: send sealed request, options=01000000, envelope 404 bytes in 2 sealed frames, one DIME record of 447
+[  2.010s] query1: recv record 0: MB=true ME=true CF=false TYPE_T=1 options=00000000 id= type="text/xml" data=2503
+[  2.011s] query1: frame 0: data=2483 token=16 plain starts 3c 73 6f 61 70 3a 45 6e
+[  2.011s] query1: response complete: 1 DIME records, 1 sealed frames, 2483 plaintext bytes, first byte after 1ms, done after 2ms (1.2 MB/s)
+[  2.011s] query1: first record type="text/xml" options=00000000; records where a sealed frame spanned into the next record: 0
+[  2.011s] query1: DIME data sizes: 2503 x1
+[  2.011s] query1: sealed frame data sizes: 2483 x1
+[  2.011s] query1: sealed frame token sizes: 16 x1
+[  2.011s] query1: plaintext starts with BOM=false
+----- query1: head (2483 of 2483 bytes) -----
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Header><Session xmlns="urn:schemas-microsoft-com:xml-analysis" SessionId="D89649FF-E1A6-4488-A457-F4F70F9C522A"/></soap:Header><soap:Body><ExecuteResponse xmlns="urn:schemas-microsoft-com:xml-analysis"><return><root xmlns="urn:schemas-microsoft-com:xml-analysis:rowset" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msxmla="http://schemas.microsoft.com/analysisservices/2003/xmla"><xsd:schema targetNamespace="urn:schemas-microsoft-com:xml-analysis:rowset" xmlns:sql="urn:schemas-microsoft-com:xml-sql" elementFormDefault="qualified"><xsd:element name="root"><xsd:complexType><xsd:sequence minOccurs="0" maxOccurs="unbounded"><xsd:element name="row" type="row"/></xsd:sequence></xsd:complexType></xsd:element><xsd:simpleType name="uuid"><xsd:restriction base="xsd:string"><xsd:pattern value="[0-9a-zA-Z]{8}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{12}"/></xsd:restriction></xsd:simpleType><xsd:complexType name="xmlDocument"><xsd:sequence><xsd:any/></xsd:sequence></xsd:complexType><xsd:complexType name="row"><xsd:sequence><xsd:element sql:field="t[id]" name="t_x005B_id_x005D_" type="xsd:long" minOccurs="0"/><xsd:element sql:field="t[name]" name="t_x005B_name_x005D_" type="xsd:string" minOccurs="0"/><xsd:element sql:field="t[amount]" name="t_x005B_amount_x005D_" type="xsd:decimal" minOccurs="0"/><xsd:element sql:field="t[ratio]" name="t_x005B_ratio_x005D_" type="xsd:double" minOccurs="0"/><xsd:element sql:field="t[at]" name="t_x005B_at_x005D_" type="xsd:dateTime" minOccurs="0"/><xsd:element sql:field="t[ok]" name="t_x005B_ok_x005D_" type="xsd:boolean" minOccurs="0"/></xsd:sequence></xsd:complexType></xsd:schema><row><t_x005B_id_x005D_>1</t_x005B_id_x005D_><t_x005B_name_x005D_>a</t_x005B_name_x005D_><t_x005B_amount_x005D_>1.5</t_x005B_amount_x005D_><t_x005B_ratio_x005D_>2.5E-1</t_x005B_ratio_x005D_><t_x005B_at_x005D_>2024-01-02T00:00:00</t_x005B_at_x005D_><t_x005B_ok_x005D_>true</t_x005B_ok_x005D_></row><row><t_x005B_id_x005D_>2</t_x005B_id_x005D_><t_x005B_name_x005D_>b</t_x005B_name_x005D_><t_x005B_amount_x005D_>2.25</t_x005B_amount_x005D_><t_x005B_ratio_x005D_>5.E-1</t_x005B_ratio_x005D_><t_x005B_at_x005D_>2024-03-04T05:06:07</t_x005B_at_x005D_><t_x005B_ok_x005D_>false</t_x005B_ok_x005D_></row><row><t_x005B_id_x005D_>3</t_x005B_id_x005D_></row></root></return></ExecuteResponse></soap:Body></soap:Envelope>
+-----
+[  2.011s] query1: rows=3 fault=false
+[  2.011s] query1: SessionId present in response (36 chars)
+[  2.011s] VERDICT OK: pure-Go NTLM login, sealed query, rows read back
+##[endgroup]
+resolve-and-query -> exit 0
+##[group]resolve-lower-and-query  ::  probe.exe -mode resolve -addr 127.0.0.1:2382 -instance scootni -queryfile queries/table.dax
+[  0.001s] lookup: addr=127.0.0.1:2382 instance="scootni" auth=none bom=true
+[  0.003s] lookup: send Discover in the clear, no login, options=00000000, 342 bytes
+[  0.007s] lookup: recv record MB=true ME=true CF=false TYPE_T=1 options=00000000 id= type="text/xml" data=3830
+[  2.007s] lookup: reply complete after 3ms, 3830 bytes, BOM=false, then the server kept the connection open (2 s)
+----- lookup reply -----
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><DiscoverResponse xmlns="urn:schemas-microsoft-com:xml-analysis" xmlns:ddl2="http://schemas.microsoft.com/analysisservices/2003/engine/2" xmlns:ddl2_2="http://schemas.microsoft.com/analysisservices/2003/engine/2/2" xmlns:ddl100="http://schemas.microsoft.com/analysisservices/2008/engine/100" xmlns:ddl100_100="http://schemas.microsoft.com/analysisservices/2008/engine/100/100" xmlns:ddl200="http://schemas.microsoft.com/analysisservices/2010/engine/200" xmlns:ddl200_200="http://schemas.microsoft.com/analysisservices/2010/engine/200/200" xmlns:ddl300="http://schemas.microsoft.com/analysisservices/2011/engine/300" xmlns:ddl300_300="http://schemas.microsoft.com/analysisservices/2011/engine/300/300" xmlns:ddl400="http://schemas.microsoft.com/analysisservices/2012/engine/400" xmlns:ddl400_400="http://schemas.microsoft.com/analysisservices/2012/engine/400/400" xmlns:ddl410="http://schemas.microsoft.com/analysisservices/2012/engine/410" xmlns:ddl410_410="http://schemas.microsoft.com/analysisservices/2012/engine/410/410" xmlns:ddl500="http://schemas.microsoft.com/analysisservices/2013/engine/500" xmlns:ddl500_500="http://schemas.microsoft.com/analysisservices/2013/engine/500/500" xmlns:ddl600="http://schemas.microsoft.com/analysisservices/2013/engine/600" xmlns:ddl600_600="http://schemas.microsoft.com/analysisservices/2013/engine/600/600" xmlns:ddl700="http://schemas.microsoft.com/analysisservices/2018/engine/700" xmlns:ddl700_700="http://schemas.microsoft.com/analysisservices/2018/engine/700/700" xmlns:ddl800="http://schemas.microsoft.com/analysisservices/2018/engine/800" xmlns:ddl800_800="http://schemas.microsoft.com/analysisservices/2018/engine/800/800" xmlns:ddl900="http://schemas.microsoft.com/analysisservices/2019/engine/900" xmlns:ddl900_900="http://schemas.microsoft.com/analysisservices/2019/engine/900/900" xmlns:ddl910="http://schemas.microsoft.com/analysisservices/2020/engine/910" xmlns:ddl910_910="http://schemas.microsoft.com/analysisservices/2020/engine/910/910" xmlns:ddl920="http://schemas.microsoft.com/analysisservices/2020/engine/920" xmlns:ddl920_920="http://schemas.microsoft.com/analysisservices/2020/engine/920/920" xmlns:ddl921="http://schemas.microsoft.com/analysisservices/2021/engine/921" xmlns:ddl921_921="http://schemas.microsoft.com/analysisservices/2021/engine/921/921"><return><root xmlns="urn:schemas-microsoft-com:xml-analysis:rowset" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msxmla="http://schemas.microsoft.com/analysisservices/2003/xmla"><xsd:schema targetNamespace="urn:schemas-microsoft-com:xml-analysis:rowset" xmlns:sql="urn:schemas-microsoft-com:xml-sql" elementFormDefault="qualified"><xsd:element name="root"><xsd:complexType><xsd:sequence minOccurs="0" maxOccurs="unbounded"><xsd:element name="row" type="row"/></xsd:sequence></xsd:complexType></xsd:element><xsd:simpleType name="uuid"><xsd:restriction base="xsd:string"><xsd:pattern value="[0-9a-zA-Z]{8}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{12}"/></xsd:restriction></xsd:simpleType><xsd:complexType name="xmlDocument"><xsd:sequence><xsd:any/></xsd:sequence></xsd:complexType><xsd:complexType name="row"><xsd:sequence><xsd:element sql:field="INSTANCE_NAME" name="INSTANCE_NAME" type="xsd:string" minOccurs="0"/><xsd:element sql:field="INSTANCE_PORT_NUMBER" name="INSTANCE_PORT_NUMBER" type="xsd:int" minOccurs="0"/><xsd:element sql:field="INSTANCE_STATE" name="INSTANCE_STATE" type="xsd:int" minOccurs="0"/></xsd:sequence></xsd:complexType></xsd:schema><row><INSTANCE_NAME>SCOOTNI</INSTANCE_NAME><INSTANCE_PORT_NUMBER>59258</INSTANCE_PORT_NUMBER><INSTANCE_STATE>4</INSTANCE_STATE></row></root></return></DiscoverResponse></soap:Body></soap:Envelope>
+-----
+[  2.007s] lookup: row name="SCOOTNI" port=59258 state=4
+[  2.008s] RESOLVED 127.0.0.1\scootni to 127.0.0.1:59258 after 2.008s
+[  2.008s] probe: addr=127.0.0.1:59258 negotiate=azure chunk=2888 bom=true options=00 pad=0
+[  2.008s] NEGOTIATE flags=0xe0888231, 40 bytes
+[  2.008s] auth 1: send Authenticate, options=00000000, token 40 bytes
+[  2.009s] auth 1: recv record MB=true ME=true CF=false TYPE_T=1 options=00000000 id= type="text/xml" data=565
+[  2.010s] auth 1: response starts with BOM=false, 565 bytes
+----- auth 1 response (token elided) -----
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><AuthenticateResponse xmlns="http://schemas.microsoft.com/analysisservices/2003/ext"><return><SspiHandshake>...</SspiHandshake></return></AuthenticateResponse></soap:Body></soap:Envelope>
+-----
+[  2.010s] CHALLENGE in <SspiHandshake>, 218 bytes, flags=0xe28a8235 (SEAL=true SIGN=true ESS=true KEY_EXCH=true 128=true 56=true VERSION=true TARGET_INFO=true)
+[  2.010s] CHALLENGE version: 10.0 build 20348, NTLM revision 15
+[  2.010s] AUTHENTICATE 364 bytes, flags=0xe28a8235, session key 16 bytes
+[  2.010s] auth 2: send Authenticate, options=01000000, token 364 bytes
+[  2.010s] auth 2: recv record MB=true ME=true CF=false TYPE_T=1 options=00000000 id= type="text/xml" data=250
+[  2.010s] auth 2: response starts with BOM=false, 250 bytes
+----- auth 2 response -----
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><AuthenticateResponse xmlns="http://schemas.microsoft.com/analysisservices/2003/ext"><return><SspiHandshake/></return></AuthenticateResponse></soap:Body></soap:Envelope>
+-----
+[  2.010s] LOGIN OK after 2.01s
+[  2.011s] query1: send sealed request, options=01000000, envelope 404 bytes in 2 sealed frames, one DIME record of 447
+[  2.012s] query1: recv record 0: MB=true ME=true CF=false TYPE_T=1 options=00000000 id= type="text/xml" data=2503
+[  2.013s] query1: frame 0: data=2483 token=16 plain starts 3c 73 6f 61 70 3a 45 6e
+[  2.013s] query1: response complete: 1 DIME records, 1 sealed frames, 2483 plaintext bytes, first byte after 1ms, done after 2ms (1.3 MB/s)
+[  2.013s] query1: first record type="text/xml" options=00000000; records where a sealed frame spanned into the next record: 0
+[  2.013s] query1: DIME data sizes: 2503 x1
+[  2.013s] query1: sealed frame data sizes: 2483 x1
+[  2.013s] query1: sealed frame token sizes: 16 x1
+[  2.013s] query1: plaintext starts with BOM=false
+----- query1: head (2483 of 2483 bytes) -----
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Header><Session xmlns="urn:schemas-microsoft-com:xml-analysis" SessionId="F347A708-37B6-483B-9877-6D8D384F625D"/></soap:Header><soap:Body><ExecuteResponse xmlns="urn:schemas-microsoft-com:xml-analysis"><return><root xmlns="urn:schemas-microsoft-com:xml-analysis:rowset" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msxmla="http://schemas.microsoft.com/analysisservices/2003/xmla"><xsd:schema targetNamespace="urn:schemas-microsoft-com:xml-analysis:rowset" xmlns:sql="urn:schemas-microsoft-com:xml-sql" elementFormDefault="qualified"><xsd:element name="root"><xsd:complexType><xsd:sequence minOccurs="0" maxOccurs="unbounded"><xsd:element name="row" type="row"/></xsd:sequence></xsd:complexType></xsd:element><xsd:simpleType name="uuid"><xsd:restriction base="xsd:string"><xsd:pattern value="[0-9a-zA-Z]{8}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{12}"/></xsd:restriction></xsd:simpleType><xsd:complexType name="xmlDocument"><xsd:sequence><xsd:any/></xsd:sequence></xsd:complexType><xsd:complexType name="row"><xsd:sequence><xsd:element sql:field="t[id]" name="t_x005B_id_x005D_" type="xsd:long" minOccurs="0"/><xsd:element sql:field="t[name]" name="t_x005B_name_x005D_" type="xsd:string" minOccurs="0"/><xsd:element sql:field="t[amount]" name="t_x005B_amount_x005D_" type="xsd:decimal" minOccurs="0"/><xsd:element sql:field="t[ratio]" name="t_x005B_ratio_x005D_" type="xsd:double" minOccurs="0"/><xsd:element sql:field="t[at]" name="t_x005B_at_x005D_" type="xsd:dateTime" minOccurs="0"/><xsd:element sql:field="t[ok]" name="t_x005B_ok_x005D_" type="xsd:boolean" minOccurs="0"/></xsd:sequence></xsd:complexType></xsd:schema><row><t_x005B_id_x005D_>1</t_x005B_id_x005D_><t_x005B_name_x005D_>a</t_x005B_name_x005D_><t_x005B_amount_x005D_>1.5</t_x005B_amount_x005D_><t_x005B_ratio_x005D_>2.5E-1</t_x005B_ratio_x005D_><t_x005B_at_x005D_>2024-01-02T00:00:00</t_x005B_at_x005D_><t_x005B_ok_x005D_>true</t_x005B_ok_x005D_></row><row><t_x005B_id_x005D_>2</t_x005B_id_x005D_><t_x005B_name_x005D_>b</t_x005B_name_x005D_><t_x005B_amount_x005D_>2.25</t_x005B_amount_x005D_><t_x005B_ratio_x005D_>5.E-1</t_x005B_ratio_x005D_><t_x005B_at_x005D_>2024-03-04T05:06:07</t_x005B_at_x005D_><t_x005B_ok_x005D_>false</t_x005B_ok_x005D_></row><row><t_x005B_id_x005D_>3</t_x005B_id_x005D_></row></root></return></ExecuteResponse></soap:Body></soap:Envelope>
+-----
+[  2.013s] query1: rows=3 fault=false
+[  2.013s] query1: SessionId present in response (36 chars)
+[  2.013s] VERDICT OK: pure-Go NTLM login, sealed query, rows read back
+##[endgroup]
+resolve-lower-and-query -> exit 0
+##[group]resolve-unknown  ::  probe.exe -mode resolve -addr 127.0.0.1:2382 -instance NOSUCHINST -queryfile queries/table.dax
+[  0.000s] lookup: addr=127.0.0.1:2382 instance="NOSUCHINST" auth=none bom=true
+[  0.002s] lookup: send Discover in the clear, no login, options=00000000, 345 bytes
+[  0.003s] lookup: recv record MB=true ME=true CF=false TYPE_T=1 options=00000000 id= type="text/xml" data=3697
+[  2.005s] lookup: reply complete after 3ms, 3697 bytes, BOM=false, then the server kept the connection open (2 s)
+----- lookup reply -----
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><DiscoverResponse xmlns="urn:schemas-microsoft-com:xml-analysis" xmlns:ddl2="http://schemas.microsoft.com/analysisservices/2003/engine/2" xmlns:ddl2_2="http://schemas.microsoft.com/analysisservices/2003/engine/2/2" xmlns:ddl100="http://schemas.microsoft.com/analysisservices/2008/engine/100" xmlns:ddl100_100="http://schemas.microsoft.com/analysisservices/2008/engine/100/100" xmlns:ddl200="http://schemas.microsoft.com/analysisservices/2010/engine/200" xmlns:ddl200_200="http://schemas.microsoft.com/analysisservices/2010/engine/200/200" xmlns:ddl300="http://schemas.microsoft.com/analysisservices/2011/engine/300" xmlns:ddl300_300="http://schemas.microsoft.com/analysisservices/2011/engine/300/300" xmlns:ddl400="http://schemas.microsoft.com/analysisservices/2012/engine/400" xmlns:ddl400_400="http://schemas.microsoft.com/analysisservices/2012/engine/400/400" xmlns:ddl410="http://schemas.microsoft.com/analysisservices/2012/engine/410" xmlns:ddl410_410="http://schemas.microsoft.com/analysisservices/2012/engine/410/410" xmlns:ddl500="http://schemas.microsoft.com/analysisservices/2013/engine/500" xmlns:ddl500_500="http://schemas.microsoft.com/analysisservices/2013/engine/500/500" xmlns:ddl600="http://schemas.microsoft.com/analysisservices/2013/engine/600" xmlns:ddl600_600="http://schemas.microsoft.com/analysisservices/2013/engine/600/600" xmlns:ddl700="http://schemas.microsoft.com/analysisservices/2018/engine/700" xmlns:ddl700_700="http://schemas.microsoft.com/analysisservices/2018/engine/700/700" xmlns:ddl800="http://schemas.microsoft.com/analysisservices/2018/engine/800" xmlns:ddl800_800="http://schemas.microsoft.com/analysisservices/2018/engine/800/800" xmlns:ddl900="http://schemas.microsoft.com/analysisservices/2019/engine/900" xmlns:ddl900_900="http://schemas.microsoft.com/analysisservices/2019/engine/900/900" xmlns:ddl910="http://schemas.microsoft.com/analysisservices/2020/engine/910" xmlns:ddl910_910="http://schemas.microsoft.com/analysisservices/2020/engine/910/910" xmlns:ddl920="http://schemas.microsoft.com/analysisservices/2020/engine/920" xmlns:ddl920_920="http://schemas.microsoft.com/analysisservices/2020/engine/920/920" xmlns:ddl921="http://schemas.microsoft.com/analysisservices/2021/engine/921" xmlns:ddl921_921="http://schemas.microsoft.com/analysisservices/2021/engine/921/921"><return><root xmlns="urn:schemas-microsoft-com:xml-analysis:rowset" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msxmla="http://schemas.microsoft.com/analysisservices/2003/xmla"><xsd:schema targetNamespace="urn:schemas-microsoft-com:xml-analysis:rowset" xmlns:sql="urn:schemas-microsoft-com:xml-sql" elementFormDefault="qualified"><xsd:element name="root"><xsd:complexType><xsd:sequence minOccurs="0" maxOccurs="unbounded"><xsd:element name="row" type="row"/></xsd:sequence></xsd:complexType></xsd:element><xsd:simpleType name="uuid"><xsd:restriction base="xsd:string"><xsd:pattern value="[0-9a-zA-Z]{8}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{12}"/></xsd:restriction></xsd:simpleType><xsd:complexType name="xmlDocument"><xsd:sequence><xsd:any/></xsd:sequence></xsd:complexType><xsd:complexType name="row"><xsd:sequence><xsd:element sql:field="INSTANCE_NAME" name="INSTANCE_NAME" type="xsd:string" minOccurs="0"/><xsd:element sql:field="INSTANCE_PORT_NUMBER" name="INSTANCE_PORT_NUMBER" type="xsd:int" minOccurs="0"/><xsd:element sql:field="INSTANCE_STATE" name="INSTANCE_STATE" type="xsd:int" minOccurs="0"/></xsd:sequence></xsd:complexType></xsd:schema></root></return></DiscoverResponse></soap:Body></soap:Envelope>
+-----
+[  2.006s] VERDICT FAIL: could not resolve 127.0.0.1\NOSUCHINST: lookup ended "ok" with 0 rows
+##[endgroup]
+resolve-unknown -> exit 1
+##[group]relay: Windows client lookup through 127.0.0.2:2382
+<return xmlns="urn:schemas-microsoft-com:xml-analysis"><root xmlns="urn:schemas-microsoft-com:xml-analysis:mddataset" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema"><xsd:schema targetNamespace="urn:schemas-microsoft-com:xml-analysis:rowset" xmlns:sql="urn:schemas-microsoft-com:xml-sql" elementFormDefault="qualified" xmlns:xsd="http://www.w3.org/2001/XMLSchema"><xsd:element name="root"><xsd:complexType><xsd:sequence minOccurs="0" maxOccurs="unbounded"><xsd:element name="row" type="row" /></xsd:sequence></xsd:complexType></xsd:element><xsd:simpleType name="uuid"><xsd:restriction base="xsd:string"><xsd:pattern value="[0-9a-zA-Z]{8}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{12}" /></xsd:restriction></xsd:simpleType><xsd:complexType name="xmlDocument"><xsd:sequence><xsd:any /></xsd:sequence></xsd:complexType><xsd:complexType name="row"><xsd:sequence><xsd:element sql:field="[one]" name="_x005B_one_x005D_" type="xsd:long" minOccurs="0" /></xsd:sequence></xsd:complexType></xsd:schema><row xmlns="urn:schemas-microsoft-com:xml-analysis:rowset"><_x005B_one_x005D_>1</_x005B_one_x005D_></row></root></return>
+Invoke-ASCmd threw: The 'NOSUCHINST' instance was not found on the '127.0.0.2' server.
+[  0.001s] VERDICT FAIL: relay: listen 127.0.0.2:2382: listen tcp 127.0.0.2:2382: bind: An attempt was made to access a socket in a way forbidden by its access permissions.
+##[endgroup]
+##[group]windows-client unknown-instance  ::  Invoke-ASCmd -Server localhost\NOSUCHINST
+Invoke-ASCmd threw: The 'NOSUCHINST' instance was not found on the 'localhost' server.
+##[endgroup]
+after restart: instance listens on port 59367 (was 59258)
+##[group]lookup-after-restart  ::  probe.exe -mode lookup -addr 127.0.0.1:2382 -instance SCOOTNI
+[  0.000s] lookup: addr=127.0.0.1:2382 instance="SCOOTNI" auth=none bom=true
+[  0.002s] lookup: send Discover in the clear, no login, options=00000000, 342 bytes
+[  0.005s] lookup: recv record MB=true ME=true CF=false TYPE_T=1 options=00000000 id= type="text/xml" data=3830
+[  2.005s] lookup: reply complete after 3ms, 3830 bytes, BOM=false, then the server kept the connection open (2 s)
+----- lookup reply -----
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><DiscoverResponse xmlns="urn:schemas-microsoft-com:xml-analysis" xmlns:ddl2="http://schemas.microsoft.com/analysisservices/2003/engine/2" xmlns:ddl2_2="http://schemas.microsoft.com/analysisservices/2003/engine/2/2" xmlns:ddl100="http://schemas.microsoft.com/analysisservices/2008/engine/100" xmlns:ddl100_100="http://schemas.microsoft.com/analysisservices/2008/engine/100/100" xmlns:ddl200="http://schemas.microsoft.com/analysisservices/2010/engine/200" xmlns:ddl200_200="http://schemas.microsoft.com/analysisservices/2010/engine/200/200" xmlns:ddl300="http://schemas.microsoft.com/analysisservices/2011/engine/300" xmlns:ddl300_300="http://schemas.microsoft.com/analysisservices/2011/engine/300/300" xmlns:ddl400="http://schemas.microsoft.com/analysisservices/2012/engine/400" xmlns:ddl400_400="http://schemas.microsoft.com/analysisservices/2012/engine/400/400" xmlns:ddl410="http://schemas.microsoft.com/analysisservices/2012/engine/410" xmlns:ddl410_410="http://schemas.microsoft.com/analysisservices/2012/engine/410/410" xmlns:ddl500="http://schemas.microsoft.com/analysisservices/2013/engine/500" xmlns:ddl500_500="http://schemas.microsoft.com/analysisservices/2013/engine/500/500" xmlns:ddl600="http://schemas.microsoft.com/analysisservices/2013/engine/600" xmlns:ddl600_600="http://schemas.microsoft.com/analysisservices/2013/engine/600/600" xmlns:ddl700="http://schemas.microsoft.com/analysisservices/2018/engine/700" xmlns:ddl700_700="http://schemas.microsoft.com/analysisservices/2018/engine/700/700" xmlns:ddl800="http://schemas.microsoft.com/analysisservices/2018/engine/800" xmlns:ddl800_800="http://schemas.microsoft.com/analysisservices/2018/engine/800/800" xmlns:ddl900="http://schemas.microsoft.com/analysisservices/2019/engine/900" xmlns:ddl900_900="http://schemas.microsoft.com/analysisservices/2019/engine/900/900" xmlns:ddl910="http://schemas.microsoft.com/analysisservices/2020/engine/910" xmlns:ddl910_910="http://schemas.microsoft.com/analysisservices/2020/engine/910/910" xmlns:ddl920="http://schemas.microsoft.com/analysisservices/2020/engine/920" xmlns:ddl920_920="http://schemas.microsoft.com/analysisservices/2020/engine/920/920" xmlns:ddl921="http://schemas.microsoft.com/analysisservices/2021/engine/921" xmlns:ddl921_921="http://schemas.microsoft.com/analysisservices/2021/engine/921/921"><return><root xmlns="urn:schemas-microsoft-com:xml-analysis:rowset" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msxmla="http://schemas.microsoft.com/analysisservices/2003/xmla"><xsd:schema targetNamespace="urn:schemas-microsoft-com:xml-analysis:rowset" xmlns:sql="urn:schemas-microsoft-com:xml-sql" elementFormDefault="qualified"><xsd:element name="root"><xsd:complexType><xsd:sequence minOccurs="0" maxOccurs="unbounded"><xsd:element name="row" type="row"/></xsd:sequence></xsd:complexType></xsd:element><xsd:simpleType name="uuid"><xsd:restriction base="xsd:string"><xsd:pattern value="[0-9a-zA-Z]{8}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{12}"/></xsd:restriction></xsd:simpleType><xsd:complexType name="xmlDocument"><xsd:sequence><xsd:any/></xsd:sequence></xsd:complexType><xsd:complexType name="row"><xsd:sequence><xsd:element sql:field="INSTANCE_NAME" name="INSTANCE_NAME" type="xsd:string" minOccurs="0"/><xsd:element sql:field="INSTANCE_PORT_NUMBER" name="INSTANCE_PORT_NUMBER" type="xsd:int" minOccurs="0"/><xsd:element sql:field="INSTANCE_STATE" name="INSTANCE_STATE" type="xsd:int" minOccurs="0"/></xsd:sequence></xsd:complexType></xsd:schema><row><INSTANCE_NAME>SCOOTNI</INSTANCE_NAME><INSTANCE_PORT_NUMBER>59367</INSTANCE_PORT_NUMBER><INSTANCE_STATE>4</INSTANCE_STATE></row></root></return></DiscoverResponse></soap:Body></soap:Envelope>
+-----
+[  2.005s] lookup: row name="SCOOTNI" port=59367 state=4
+[  2.005s] LOOKUP VERDICT: found "SCOOTNI" on port 59367, state 4 (1 rows came back)
+##[endgroup]
+lookup-after-restart -> exit 0
+##[group]lookup-instance-stopped  ::  probe.exe -mode lookup -addr 127.0.0.1:2382 -instance SCOOTNI
+[  0.001s] lookup: addr=127.0.0.1:2382 instance="SCOOTNI" auth=none bom=true
+[  0.002s] lookup: send Discover in the clear, no login, options=00000000, 342 bytes
+[  0.003s] lookup: recv record MB=true ME=true CF=false TYPE_T=1 options=00000000 id= type="text/xml" data=3830
+[  2.006s] lookup: reply complete after 3ms, 3830 bytes, BOM=false, then the server kept the connection open (2 s)
+----- lookup reply -----
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><DiscoverResponse xmlns="urn:schemas-microsoft-com:xml-analysis" xmlns:ddl2="http://schemas.microsoft.com/analysisservices/2003/engine/2" xmlns:ddl2_2="http://schemas.microsoft.com/analysisservices/2003/engine/2/2" xmlns:ddl100="http://schemas.microsoft.com/analysisservices/2008/engine/100" xmlns:ddl100_100="http://schemas.microsoft.com/analysisservices/2008/engine/100/100" xmlns:ddl200="http://schemas.microsoft.com/analysisservices/2010/engine/200" xmlns:ddl200_200="http://schemas.microsoft.com/analysisservices/2010/engine/200/200" xmlns:ddl300="http://schemas.microsoft.com/analysisservices/2011/engine/300" xmlns:ddl300_300="http://schemas.microsoft.com/analysisservices/2011/engine/300/300" xmlns:ddl400="http://schemas.microsoft.com/analysisservices/2012/engine/400" xmlns:ddl400_400="http://schemas.microsoft.com/analysisservices/2012/engine/400/400" xmlns:ddl410="http://schemas.microsoft.com/analysisservices/2012/engine/410" xmlns:ddl410_410="http://schemas.microsoft.com/analysisservices/2012/engine/410/410" xmlns:ddl500="http://schemas.microsoft.com/analysisservices/2013/engine/500" xmlns:ddl500_500="http://schemas.microsoft.com/analysisservices/2013/engine/500/500" xmlns:ddl600="http://schemas.microsoft.com/analysisservices/2013/engine/600" xmlns:ddl600_600="http://schemas.microsoft.com/analysisservices/2013/engine/600/600" xmlns:ddl700="http://schemas.microsoft.com/analysisservices/2018/engine/700" xmlns:ddl700_700="http://schemas.microsoft.com/analysisservices/2018/engine/700/700" xmlns:ddl800="http://schemas.microsoft.com/analysisservices/2018/engine/800" xmlns:ddl800_800="http://schemas.microsoft.com/analysisservices/2018/engine/800/800" xmlns:ddl900="http://schemas.microsoft.com/analysisservices/2019/engine/900" xmlns:ddl900_900="http://schemas.microsoft.com/analysisservices/2019/engine/900/900" xmlns:ddl910="http://schemas.microsoft.com/analysisservices/2020/engine/910" xmlns:ddl910_910="http://schemas.microsoft.com/analysisservices/2020/engine/910/910" xmlns:ddl920="http://schemas.microsoft.com/analysisservices/2020/engine/920" xmlns:ddl920_920="http://schemas.microsoft.com/analysisservices/2020/engine/920/920" xmlns:ddl921="http://schemas.microsoft.com/analysisservices/2021/engine/921" xmlns:ddl921_921="http://schemas.microsoft.com/analysisservices/2021/engine/921/921"><return><root xmlns="urn:schemas-microsoft-com:xml-analysis:rowset" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msxmla="http://schemas.microsoft.com/analysisservices/2003/xmla"><xsd:schema targetNamespace="urn:schemas-microsoft-com:xml-analysis:rowset" xmlns:sql="urn:schemas-microsoft-com:xml-sql" elementFormDefault="qualified"><xsd:element name="root"><xsd:complexType><xsd:sequence minOccurs="0" maxOccurs="unbounded"><xsd:element name="row" type="row"/></xsd:sequence></xsd:complexType></xsd:element><xsd:simpleType name="uuid"><xsd:restriction base="xsd:string"><xsd:pattern value="[0-9a-zA-Z]{8}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{12}"/></xsd:restriction></xsd:simpleType><xsd:complexType name="xmlDocument"><xsd:sequence><xsd:any/></xsd:sequence></xsd:complexType><xsd:complexType name="row"><xsd:sequence><xsd:element sql:field="INSTANCE_NAME" name="INSTANCE_NAME" type="xsd:string" minOccurs="0"/><xsd:element sql:field="INSTANCE_PORT_NUMBER" name="INSTANCE_PORT_NUMBER" type="xsd:int" minOccurs="0"/><xsd:element sql:field="INSTANCE_STATE" name="INSTANCE_STATE" type="xsd:int" minOccurs="0"/></xsd:sequence></xsd:complexType></xsd:schema><row><INSTANCE_NAME>SCOOTNI</INSTANCE_NAME><INSTANCE_PORT_NUMBER>59367</INSTANCE_PORT_NUMBER><INSTANCE_STATE>1</INSTANCE_STATE></row></root></return></DiscoverResponse></soap:Body></soap:Envelope>
+-----
+[  2.006s] lookup: row name="SCOOTNI" port=59367 state=1
+[  2.006s] LOOKUP VERDICT: found "SCOOTNI" on port 59367, state 1 (1 rows came back)
+##[endgroup]
+lookup-instance-stopped -> exit 0
+##[group]resolve-instance-stopped  ::  probe.exe -mode resolve -addr 127.0.0.1:2382 -instance SCOOTNI -queryfile queries/table.dax
+[  0.000s] lookup: addr=127.0.0.1:2382 instance="SCOOTNI" auth=none bom=true
+[  0.002s] lookup: send Discover in the clear, no login, options=00000000, 342 bytes
+[  0.002s] lookup: recv record MB=true ME=true CF=false TYPE_T=1 options=00000000 id= type="text/xml" data=3830
+[  2.005s] lookup: reply complete after 3ms, 3830 bytes, BOM=false, then the server kept the connection open (2 s)
+----- lookup reply -----
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><DiscoverResponse xmlns="urn:schemas-microsoft-com:xml-analysis" xmlns:ddl2="http://schemas.microsoft.com/analysisservices/2003/engine/2" xmlns:ddl2_2="http://schemas.microsoft.com/analysisservices/2003/engine/2/2" xmlns:ddl100="http://schemas.microsoft.com/analysisservices/2008/engine/100" xmlns:ddl100_100="http://schemas.microsoft.com/analysisservices/2008/engine/100/100" xmlns:ddl200="http://schemas.microsoft.com/analysisservices/2010/engine/200" xmlns:ddl200_200="http://schemas.microsoft.com/analysisservices/2010/engine/200/200" xmlns:ddl300="http://schemas.microsoft.com/analysisservices/2011/engine/300" xmlns:ddl300_300="http://schemas.microsoft.com/analysisservices/2011/engine/300/300" xmlns:ddl400="http://schemas.microsoft.com/analysisservices/2012/engine/400" xmlns:ddl400_400="http://schemas.microsoft.com/analysisservices/2012/engine/400/400" xmlns:ddl410="http://schemas.microsoft.com/analysisservices/2012/engine/410" xmlns:ddl410_410="http://schemas.microsoft.com/analysisservices/2012/engine/410/410" xmlns:ddl500="http://schemas.microsoft.com/analysisservices/2013/engine/500" xmlns:ddl500_500="http://schemas.microsoft.com/analysisservices/2013/engine/500/500" xmlns:ddl600="http://schemas.microsoft.com/analysisservices/2013/engine/600" xmlns:ddl600_600="http://schemas.microsoft.com/analysisservices/2013/engine/600/600" xmlns:ddl700="http://schemas.microsoft.com/analysisservices/2018/engine/700" xmlns:ddl700_700="http://schemas.microsoft.com/analysisservices/2018/engine/700/700" xmlns:ddl800="http://schemas.microsoft.com/analysisservices/2018/engine/800" xmlns:ddl800_800="http://schemas.microsoft.com/analysisservices/2018/engine/800/800" xmlns:ddl900="http://schemas.microsoft.com/analysisservices/2019/engine/900" xmlns:ddl900_900="http://schemas.microsoft.com/analysisservices/2019/engine/900/900" xmlns:ddl910="http://schemas.microsoft.com/analysisservices/2020/engine/910" xmlns:ddl910_910="http://schemas.microsoft.com/analysisservices/2020/engine/910/910" xmlns:ddl920="http://schemas.microsoft.com/analysisservices/2020/engine/920" xmlns:ddl920_920="http://schemas.microsoft.com/analysisservices/2020/engine/920/920" xmlns:ddl921="http://schemas.microsoft.com/analysisservices/2021/engine/921" xmlns:ddl921_921="http://schemas.microsoft.com/analysisservices/2021/engine/921/921"><return><root xmlns="urn:schemas-microsoft-com:xml-analysis:rowset" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msxmla="http://schemas.microsoft.com/analysisservices/2003/xmla"><xsd:schema targetNamespace="urn:schemas-microsoft-com:xml-analysis:rowset" xmlns:sql="urn:schemas-microsoft-com:xml-sql" elementFormDefault="qualified"><xsd:element name="root"><xsd:complexType><xsd:sequence minOccurs="0" maxOccurs="unbounded"><xsd:element name="row" type="row"/></xsd:sequence></xsd:complexType></xsd:element><xsd:simpleType name="uuid"><xsd:restriction base="xsd:string"><xsd:pattern value="[0-9a-zA-Z]{8}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{12}"/></xsd:restriction></xsd:simpleType><xsd:complexType name="xmlDocument"><xsd:sequence><xsd:any/></xsd:sequence></xsd:complexType><xsd:complexType name="row"><xsd:sequence><xsd:element sql:field="INSTANCE_NAME" name="INSTANCE_NAME" type="xsd:string" minOccurs="0"/><xsd:element sql:field="INSTANCE_PORT_NUMBER" name="INSTANCE_PORT_NUMBER" type="xsd:int" minOccurs="0"/><xsd:element sql:field="INSTANCE_STATE" name="INSTANCE_STATE" type="xsd:int" minOccurs="0"/></xsd:sequence></xsd:complexType></xsd:schema><row><INSTANCE_NAME>SCOOTNI</INSTANCE_NAME><INSTANCE_PORT_NUMBER>59367</INSTANCE_PORT_NUMBER><INSTANCE_STATE>1</INSTANCE_STATE></row></root></return></DiscoverResponse></soap:Body></soap:Envelope>
+-----
+[  2.005s] lookup: row name="SCOOTNI" port=59367 state=1
+[  2.005s] RESOLVED 127.0.0.1\SCOOTNI to 127.0.0.1:59367 after 2.005s
+[  2.005s] probe: addr=127.0.0.1:59367 negotiate=azure chunk=2888 bom=true options=00 pad=0
+[  2.006s] VERDICT FAIL: dial: dial tcp 127.0.0.1:59367: connectex: No connection could be made because the target machine actively refused it.
+##[endgroup]
+resolve-instance-stopped -> exit 1
+##[group]windows-client instance-stopped  ::  Invoke-ASCmd -Server localhost\SCOOTNI
+Invoke-ASCmd threw: A connection cannot be made. Ensure that the server is running.
+##[endgroup]
+##[group]lookup-browser-stopped  ::  probe.exe -mode lookup -addr 127.0.0.1:2382 -instance SCOOTNI
+[  0.000s] lookup: addr=127.0.0.1:2382 instance="SCOOTNI" auth=none bom=true
+[  0.002s] lookup: dial failed: dial tcp 127.0.0.1:2382: connectex: No connection could be made because the target machine actively refused it.
+[  0.003s] LOOKUP VERDICT: refused
+##[endgroup]
+lookup-browser-stopped -> exit 2
+##[group]windows-client browser-stopped  ::  Invoke-ASCmd -Server localhost\SCOOTNI
+Invoke-ASCmd threw: A connection cannot be made to redirector. Ensure that 'SQL Browser' service is running.
+##[endgroup]
+##[group]pinned-port-no-browser  ::  probe.exe -addr 127.0.0.1:59387 -queryfile queries/table.dax
+[  0.000s] probe: addr=127.0.0.1:59387 negotiate=azure chunk=2888 bom=true options=00 pad=0
+[  0.002s] NEGOTIATE flags=0xe0888231, 40 bytes
+[  0.002s] auth 1: send Authenticate, options=00000000, token 40 bytes
+[  0.002s] auth 1: recv record MB=true ME=true CF=false TYPE_T=1 options=00000000 id= type="text/xml" data=565
+[  0.004s] auth 1: response starts with BOM=false, 565 bytes
+----- auth 1 response (token elided) -----
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><AuthenticateResponse xmlns="http://schemas.microsoft.com/analysisservices/2003/ext"><return><SspiHandshake>...</SspiHandshake></return></AuthenticateResponse></soap:Body></soap:Envelope>
+-----
+[  0.004s] CHALLENGE in <SspiHandshake>, 218 bytes, flags=0xe28a8235 (SEAL=true SIGN=true ESS=true KEY_EXCH=true 128=true 56=true VERSION=true TARGET_INFO=true)
+[  0.004s] CHALLENGE version: 10.0 build 20348, NTLM revision 15
+[  0.004s] AUTHENTICATE 364 bytes, flags=0xe28a8235, session key 16 bytes
+[  0.004s] auth 2: send Authenticate, options=01000000, token 364 bytes
+[  0.005s] auth 2: recv record MB=true ME=true CF=false TYPE_T=1 options=00000000 id= type="text/xml" data=250
+[  0.006s] auth 2: response starts with BOM=false, 250 bytes
+----- auth 2 response -----
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><AuthenticateResponse xmlns="http://schemas.microsoft.com/analysisservices/2003/ext"><return><SspiHandshake/></return></AuthenticateResponse></soap:Body></soap:Envelope>
+-----
+[  0.006s] LOGIN OK after 6ms
+[  0.006s] query1: send sealed request, options=01000000, envelope 404 bytes in 2 sealed frames, one DIME record of 447
+[  0.024s] query1: recv record 0: MB=true ME=true CF=false TYPE_T=1 options=00000000 id= type="text/xml" data=2503
+[  0.027s] query1: frame 0: data=2483 token=16 plain starts 3c 73 6f 61 70 3a 45 6e
+[  0.027s] query1: response complete: 1 DIME records, 1 sealed frames, 2483 plaintext bytes, first byte after 18ms, done after 21ms (0.1 MB/s)
+[  0.027s] query1: first record type="text/xml" options=00000000; records where a sealed frame spanned into the next record: 0
+[  0.027s] query1: DIME data sizes: 2503 x1
+[  0.027s] query1: sealed frame data sizes: 2483 x1
+[  0.027s] query1: sealed frame token sizes: 16 x1
+[  0.027s] query1: plaintext starts with BOM=false
+----- query1: head (2483 of 2483 bytes) -----
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Header><Session xmlns="urn:schemas-microsoft-com:xml-analysis" SessionId="91E8AE7C-58FC-4015-88A0-5F316B067BA4"/></soap:Header><soap:Body><ExecuteResponse xmlns="urn:schemas-microsoft-com:xml-analysis"><return><root xmlns="urn:schemas-microsoft-com:xml-analysis:rowset" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msxmla="http://schemas.microsoft.com/analysisservices/2003/xmla"><xsd:schema targetNamespace="urn:schemas-microsoft-com:xml-analysis:rowset" xmlns:sql="urn:schemas-microsoft-com:xml-sql" elementFormDefault="qualified"><xsd:element name="root"><xsd:complexType><xsd:sequence minOccurs="0" maxOccurs="unbounded"><xsd:element name="row" type="row"/></xsd:sequence></xsd:complexType></xsd:element><xsd:simpleType name="uuid"><xsd:restriction base="xsd:string"><xsd:pattern value="[0-9a-zA-Z]{8}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{12}"/></xsd:restriction></xsd:simpleType><xsd:complexType name="xmlDocument"><xsd:sequence><xsd:any/></xsd:sequence></xsd:complexType><xsd:complexType name="row"><xsd:sequence><xsd:element sql:field="t[id]" name="t_x005B_id_x005D_" type="xsd:long" minOccurs="0"/><xsd:element sql:field="t[name]" name="t_x005B_name_x005D_" type="xsd:string" minOccurs="0"/><xsd:element sql:field="t[amount]" name="t_x005B_amount_x005D_" type="xsd:decimal" minOccurs="0"/><xsd:element sql:field="t[ratio]" name="t_x005B_ratio_x005D_" type="xsd:double" minOccurs="0"/><xsd:element sql:field="t[at]" name="t_x005B_at_x005D_" type="xsd:dateTime" minOccurs="0"/><xsd:element sql:field="t[ok]" name="t_x005B_ok_x005D_" type="xsd:boolean" minOccurs="0"/></xsd:sequence></xsd:complexType></xsd:schema><row><t_x005B_id_x005D_>1</t_x005B_id_x005D_><t_x005B_name_x005D_>a</t_x005B_name_x005D_><t_x005B_amount_x005D_>1.5</t_x005B_amount_x005D_><t_x005B_ratio_x005D_>2.5E-1</t_x005B_ratio_x005D_><t_x005B_at_x005D_>2024-01-02T00:00:00</t_x005B_at_x005D_><t_x005B_ok_x005D_>true</t_x005B_ok_x005D_></row><row><t_x005B_id_x005D_>2</t_x005B_id_x005D_><t_x005B_name_x005D_>b</t_x005B_name_x005D_><t_x005B_amount_x005D_>2.25</t_x005B_amount_x005D_><t_x005B_ratio_x005D_>5.E-1</t_x005B_ratio_x005D_><t_x005B_at_x005D_>2024-03-04T05:06:07</t_x005B_at_x005D_><t_x005B_ok_x005D_>false</t_x005B_ok_x005D_></row><row><t_x005B_id_x005D_>3</t_x005B_id_x005D_></row></root></return></ExecuteResponse></soap:Body></soap:Envelope>
+-----
+[  0.027s] query1: rows=3 fault=false
+[  0.027s] query1: SessionId present in response (36 chars)
+[  0.027s] VERDICT OK: pure-Go NTLM login, sealed query, rows read back
+##[endgroup]
+pinned-port-no-browser -> exit 0
+=== summary ===
+lookup-clear               exit 0
+lookup-clear-no-bom        exit 0
+lookup-clear-all           exit 2
+lookup-clear-lower-case    exit 0
+lookup-clear-hostname      exit 0
+lookup-clear-unknown       exit 3
+lookup-clear-default       exit 3
+lookup-ntlm                exit 0
+instance-port-clear        exit 2
+instance-port-ntlm         exit 0
+resolve-and-query          exit 0
+resolve-lower-and-query    exit 0
+resolve-unknown            exit 1
+lookup-after-restart       exit 0
+lookup-instance-stopped    exit 0
+resolve-instance-stopped   exit 1
+lookup-browser-stopped     exit 2
+pinned-port-no-browser     exit 0
+﻿2026-12-19T00:06:29.2587816Z Post job cleanup.
+(node:3460) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+﻿2026-12-19T00:06:29.4272934Z Post job cleanup.
+[command]"C:\Program Files\Git\bin\git.exe" version
+git version 2.56.1.windows.2
+Temporarily overriding HOME='D:\a\_temp\f9a6664b-0859-4d26-b7dc-98b3d30d4a0a' before making global git config changes
+Adding repository directory to the temporary git global config as a safe directory
+[command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\scoot\scoot
+[command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+[command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+[command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+http.https://github.com/.extraheader
+[command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all http.https://github.com/.extraheader
+[command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+[command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+[command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+﻿2026-12-19T00:06:31.1691377Z Cleaning up orphan processes
+##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, actions/setup-go@v5. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/
