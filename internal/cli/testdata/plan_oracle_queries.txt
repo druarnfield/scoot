@@ -1,0 +1,31 @@
+scoot plan   project finance_dw   environment prod   3 pipelines selected
+Metadata only: no source rows were read.
+
+  PIPELINE      STRATEGY  TARGET               ACTION        DEFINITION  NOTES
+! gl_history    append    dw.stg.gl_history    insert        1 change    3 warnings
+x gl_retention  full      dw.stg.gl_retention  BLOCKED       -           refused type
+! gl_totals     full      dw.stg.gl_totals     CREATE TABLE  new         2 warnings
+
+Details (only pipelines marked ! or x)
+
+! gl_history   1 change in the definition of dw.stg.gl_history
+    + ADJUSTED  decimal(38,10)  added in place: existing rows hold NULL  warning: ADJUSTED lands as decimal(38,10), which is how a NUMBER with no precision arrives, a SUM, a COUNT and any arithmetic included: a value rounds past 10 decimal places, and one with 29 or more integer digits fails the read; cast it in the query, or declare the column under the pipeline's columns
+    made by a run that extracts rows: an empty extract leaves the target as it is, and the change waits
+    warning: ACCOUNT is a string whose length a query's result does not give, and lands as nvarchar(4000); declare its type under the pipeline's columns to give it its own
+    warning: TOTAL lands as decimal(38,10), which is how a NUMBER with no precision arrives, a SUM, a COUNT and any arithmetic included: a value rounds past 10 decimal places, and one with 29 or more integer digits fails the read; cast it in the query, or declare the column under the pipeline's columns
+
+x gl_retention   refused_type: the query file queries/gl_retention.sql has a type scoot cannot carry to a target: column KEPT_FOR is INTERVAL; cast or drop the column in a query
+
+! gl_totals   first run: creates the table dw.stg.gl_totals
+    + ACCOUNT     nvarchar(4000)          warning: ACCOUNT is a string whose length a query's result does not give, and lands as nvarchar(4000); declare its type under the pipeline's columns to give it its own
+    + LINES       bigint
+    + TOTAL       decimal(38,10)          warning: TOTAL lands as decimal(38,10), which is how a NUMBER with no precision arrives, a SUM, a COUNT and any arithmetic included: a value rounds past 10 decimal places, and one with 29 or more integer digits fails the read; cast it in the query, or declare the column under the pipeline's columns
+    + LAST_ID     bigint
+    + RATE        float
+    + CHANGED_AT  datetime2(6)
+    + SEEN_AT     datetimeoffset(6)
+    + DOC         nvarchar(max)
+    + DIGEST      varbinary(max)
+    + NOTE        nvarchar(200) NOT NULL
+
+Plan: 2 would run, 1 blocked, 0 skipped, 5 warnings.

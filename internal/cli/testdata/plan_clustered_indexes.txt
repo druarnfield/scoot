@@ -1,0 +1,41 @@
+scoot plan   project finance_dw   environment prod   7 pipelines selected
+Metadata only: no source rows were read.
+
+  PIPELINE  STRATEGY       TARGET            ACTION               DEFINITION  NOTES
+! created   full           dw.mart.created   CREATE TABLE         new
+  kept      full           dw.mart.kept      truncate and switch  unchanged
+! rekeyed   full           dw.mart.rekeyed   REPLACE TABLE        1 change    grants lost
+! appended  append         dw.mart.appended  insert               1 change
+! heaped    group replace  dw.mart.heaped    replace groups       1 change
+! grown     append         dw.mart.grown     insert               2 changes
+x refused   full           dw.mart.refused   BLOCKED              -           invalid clustered index
+
+Details (only pipelines marked ! or x)
+
+! created   first run: creates the table dw.mart.created
+    clustered index on MONTH_START, Region
+    + MONTH_START  date
+    + Region       nvarchar(8)
+    + amount       decimal(18,2)
+    + note         nvarchar(max)
+
+! rekeyed   replaces the table dw.mart.rekeyed: its definition changed; its 4,500 rows are discarded and grants made directly on it are lost
+    ~ clustered index  MONTH_START -> Region, MONTH_START
+
+! appended   1 change in the definition of dw.mart.appended
+    + clustered index  MONTH_START  built in place
+    made by a run that extracts rows: an empty extract leaves the target as it is, and the change waits
+
+! heaped   1 change in the definition of dw.mart.heaped
+    grouped by MONTH_START
+    - clustered index  Region  dropped in place
+    made by a run that extracts rows: an empty extract leaves the target as it is, and the change waits
+
+! grown   2 changes in the definition of dw.mart.grown
+    + note             nvarchar(max)          added in place: existing rows hold NULL
+    ~ clustered index  MONTH_START -> Region  rebuilt in place
+    made by a run that extracts rows: an empty extract leaves the target as it is, and the change waits
+
+x refused   invalid_clustered_index: the clustered_index of refused cannot be built: column month is not in the extract; column note (nvarchar(max)) lands as a max type, which cannot be a key column; name columns of the extract that are not max types, whose sizes together are at most 900 bytes
+
+Plan: 6 would run, 1 blocked, 0 skipped, 0 warnings.

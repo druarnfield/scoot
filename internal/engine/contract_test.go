@@ -1,0 +1,197 @@
+package engine_test
+
+import (
+	"encoding/json"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/druarnfield/scoot/internal/engine"
+)
+
+// The contract tests (step 1 spec, section 15 "Contracts"): every code set
+// and every JSON field name below is stable. Values and fields may be
+// added; none may be renamed or removed. These lists are written out by
+// hand from the spec: when one fails, the change broke the contract, not
+// the test.
+
+// codeSets are the closed sets, by their Go type, as the spec spells them.
+var codeSets = map[string][]string{
+	"ErrorCode": {
+		"invalid_project", "no_project", "unknown_environment", "selector_matches_nothing", "empty_selection",
+		"engine_version_mismatch", "extension_unavailable", "missing_env_var", "environment_unreachable",
+		"state_schema_newer", "state_schema_older", "state_unwritable", "unknown_run", "internal",
+	},
+	"PipelineErrorCode": {
+		// The block codes.
+		"target_not_managed", "strategy_changed", "group_by_changed", "definition_change_needs_full_refresh",
+		"source_unreachable", "source_metadata_failed", "refused_type", "code_page_string_in_query",
+		"multi_byte_code_page_override", "override_column_missing", "invalid_column_names",
+		"invalid_clustered_index", "invalid_group_by", "missing_database", "missing_schema",
+		// The codes of a failure while running.
+		"target_lock_held", "extract_failed", "empty_extract", "check_failed", "load_failed",
+		"lock_timeout", "apply_failed", "outcome_unknown",
+	},
+	"SkipCode": {"protected", "run_key"},
+	"Action":   {"truncate_and_switch", "replace_table", "create_table", "insert", "replace_groups", "discard_and_reload"},
+	// running is what status shows of a run that has not finished.
+	"Outcome":              {"succeeded", "failed", "skipped", "interrupted", "running"},
+	"PlanOutcome":          {"would_run", "skipped", "blocked"},
+	"WarningCode":          {"unknown_string_length", "unconstrained_number"},
+	"DefinitionChangeCode": {"column_added", "column_removed", "type_changed", "nullability_changed", "clustered_index_changed"},
+	"EventKind":            {"run_started", "pipeline_started", "stage_finished", "stage_progress", "pipeline_finished", "run_finished", "log"},
+	"Stage":                {"extract", "check", "load", "apply"},
+	"Level":                {"debug", "info", "warn", "error"},
+	"CheckCode": {
+		"engine_version", "extension_loads", "ca_bundle", "temp_dir", "memory_limit", "env_var_set",
+		"environment_connects", "state_schema", "database_exists", "create_schema_right", "source_connects",
+	},
+	"DoctorWarningCode": {"orphan_load_table", "target_without_pipeline", "short_password", "dev_build"},
+}
+
+// declared reads the package's source for the string constants of each
+// named type.
+func declared(t *testing.T) map[string][]string {
+	t.Helper()
+	paths, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string][]string{}
+	fset := token.NewFileSet()
+	for _, path := range paths {
+		if strings.HasSuffix(path, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(fset, path, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, decl := range file.Decls {
+			gen, ok := decl.(*ast.GenDecl)
+			if !ok || gen.Tok != token.CONST {
+				continue
+			}
+			for _, spec := range gen.Specs {
+				vs := spec.(*ast.ValueSpec)
+				typ, ok := vs.Type.(*ast.Ident)
+				if !ok {
+					continue
+				}
+				for _, v := range vs.Values {
+					if lit, ok := v.(*ast.BasicLit); ok && lit.Kind == token.STRING {
+						s, _ := strconv.Unquote(lit.Value)
+						out[typ.Name] = append(out[typ.Name], s)
+					}
+				}
+			}
+		}
+	}
+	return out
+}
+
+func TestEveryCodeSetKeepsEveryValueAsSpelled(t *testing.T) {
+	have := declared(t)
+	for typ, want := range codeSets {
+		for _, v := range want {
+			if !slices.Contains(have[typ], v) {
+				t.Errorf("%s has no value %q: a value of a code set was renamed or removed", typ, v)
+			}
+		}
+	}
+}
+
+// jsonKeys are the top-level keys of a value marshalled.
+func jsonKeys(t *testing.T, v any) []string {
+	t.Helper()
+	doc, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(doc, &m); err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for k := range m {
+		out = append(out, k)
+	}
+	return out
+}
+
+func TestEveryJSONDocumentKeepsEveryFieldName(t *testing.T) {
+	documents := []struct {
+		name   string
+		value  any
+		fields []string
+	}{
+		{"the validate result", engine.ValidateResult{}, []string{"valid", "files", "env_vars", "problems"}},
+		{"the plan result", engine.PlanResult{}, []string{
+			"project", "environment", "full_refresh", "run_key", "state_schema_exists", "summary", "pipelines",
+		}},
+		{"the plan summary", engine.PlanSummary{}, []string{"selected", "would_run", "blocked", "skipped", "warnings"}},
+		{"a pipeline's part of a plan", engine.PipelinePlan{}, []string{
+			"pipeline", "source", "target", "strategy", "group_by", "clustered_index", "outcome", "action",
+			"first_run", "grants_lost", "creates_schema", "target_rows", "definition", "definition_changes",
+			"warnings", "block", "skip",
+		}},
+		{"a definition column", engine.DefinitionColumn{}, []string{"column", "type", "nullable"}},
+		{"a definition change", engine.DefinitionChange{}, []string{"change", "column", "from", "to"}},
+		{"a side of a definition change", engine.DefinitionSide{}, []string{"type", "nullable", "clustered_index"}},
+		{"a warning", engine.Warning{}, []string{"code", "column", "message"}},
+		{"a block", engine.Block{}, []string{"code", "message"}},
+		{"the status result", engine.StatusResult{}, []string{"project", "environment", "state_schema_exists", "run", "pipelines"}},
+		{"the run of a status", engine.StatusRun{}, []string{
+			"run_id", "outcome", "run_key", "select", "exclude", "started_at", "finished_at",
+		}},
+		{"a pipeline's part of a status", engine.PipelineStatus{}, []string{
+			"pipeline", "target", "outcome", "run_id", "started_at", "duration_ms", "rows_extracted", "rows_inserted",
+			"rows_deleted", "groups_replaced", "error", "last_success_at",
+		}},
+		{"a problem", engine.Problem{}, []string{"path", "line", "column", "message"}},
+		{"the engine error", engine.Error{}, []string{"code", "message", "problems"}},
+		{"the run result", engine.RunResult{}, []string{
+			"run_id", "project", "environment", "run_key", "full_refresh", "outcome",
+			"started_at", "finished_at", "duration_ms", "counts", "pipelines",
+		}},
+		{"the run counts", engine.RunCounts{}, []string{"succeeded", "failed", "skipped", "interrupted", "not_started"}},
+		{"a pipeline's part of a run", engine.PipelineResult{}, []string{
+			"pipeline", "target", "strategy", "outcome", "skip", "error", "rows_extracted", "rows_inserted",
+			"rows_deleted", "groups_replaced", "extract_ms", "check_ms", "load_ms", "apply_ms",
+		}},
+		{"a pipeline error", engine.PipelineError{}, []string{"code", "message", "sql_error_number"}},
+		{"a skip", engine.Skip{}, []string{"code", "message"}},
+		{"the doctor result", engine.DoctorResult{}, []string{"checks", "warnings", "summary"}},
+		{"a doctor check", engine.Check{}, []string{"check", "subject", "ok", "message"}},
+		{"a doctor warning", engine.DoctorWarning{}, []string{"code", "subject", "message", "statement"}},
+		{"the doctor summary", engine.DoctorSummary{}, []string{"checks", "failed", "warnings"}},
+		{"an event", engine.Event{}, []string{
+			"event", "level", "run_id", "pipeline", "stage", "rows", "duration_ms", "outcome", "counts", "error", "message",
+		}},
+	}
+	for _, d := range documents {
+		have := jsonKeys(t, d.value)
+		for _, f := range d.fields {
+			if !slices.Contains(have, f) {
+				t.Errorf("%s has no field %q: a field was renamed or removed", d.name, f)
+			}
+		}
+	}
+}
+
+// An engine error made by Errorf has a list of problems that is empty, not
+// null, as every list of the contract is.
+func TestAnEngineErrorWithNoProblemsMarshalsAnEmptyList(t *testing.T) {
+	doc, err := json.Marshal(engine.Errorf(engine.CodeUnknownRun, "there is no run %s", "r1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"code":"unknown_run","message":"there is no run r1","problems":[]}`; string(doc) != want {
+		t.Errorf("got %s, want %s", doc, want)
+	}
+}

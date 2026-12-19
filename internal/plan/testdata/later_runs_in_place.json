@@ -1,0 +1,146 @@
+{
+  "project": "finance_dw",
+  "environment": "prod",
+  "full_refresh": false,
+  "run_key": null,
+  "state_schema_exists": true,
+  "summary": {
+    "selected": 3,
+    "would_run": 2,
+    "blocked": 1,
+    "skipped": 0,
+    "warnings": 0
+  },
+  "pipelines": [
+    {
+      "pipeline": "log_events",
+      "source": "erp",
+      "target": "dw.log.events",
+      "strategy": "append",
+      "group_by": [],
+      "clustered_index": null,
+      "outcome": "would_run",
+      "action": "insert",
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": 1204551,
+      "definition": null,
+      "definition_changes": [],
+      "warnings": [],
+      "block": null,
+      "skip": null
+    },
+    {
+      "pipeline": "log_notes",
+      "source": "erp",
+      "target": "dw.log.notes",
+      "strategy": "append",
+      "group_by": [],
+      "clustered_index": null,
+      "outcome": "would_run",
+      "action": "insert",
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": 88,
+      "definition": null,
+      "definition_changes": [
+        {
+          "change": "column_added",
+          "column": "author",
+          "from": null,
+          "to": {
+            "type": "nvarchar(60)",
+            "nullable": true,
+            "clustered_index": null
+          }
+        },
+        {
+          "change": "column_added",
+          "column": "edited_at",
+          "from": null,
+          "to": {
+            "type": "datetime2(3)",
+            "nullable": true,
+            "clustered_index": null
+          }
+        }
+      ],
+      "warnings": [],
+      "block": null,
+      "skip": null
+    },
+    {
+      "pipeline": "log_payments",
+      "source": "erp",
+      "target": "dw.log.payments",
+      "strategy": "append",
+      "group_by": [],
+      "clustered_index": null,
+      "outcome": "blocked",
+      "action": null,
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": 52310,
+      "definition": null,
+      "definition_changes": [
+        {
+          "change": "type_changed",
+          "column": "id",
+          "from": {
+            "type": "int",
+            "nullable": false,
+            "clustered_index": null
+          },
+          "to": {
+            "type": "bigint",
+            "nullable": true,
+            "clustered_index": null
+          }
+        },
+        {
+          "change": "type_changed",
+          "column": "amount",
+          "from": {
+            "type": "decimal(18,2)",
+            "nullable": true,
+            "clustered_index": null
+          },
+          "to": {
+            "type": "decimal(18,4)",
+            "nullable": true,
+            "clustered_index": null
+          }
+        },
+        {
+          "change": "column_added",
+          "column": "currency",
+          "from": null,
+          "to": {
+            "type": "nvarchar(3)",
+            "nullable": true,
+            "clustered_index": null
+          }
+        },
+        {
+          "change": "column_removed",
+          "column": "method",
+          "from": {
+            "type": "nvarchar(10)",
+            "nullable": true,
+            "clustered_index": null
+          },
+          "to": null
+        }
+      ],
+      "warnings": [],
+      "block": {
+        "code": "definition_change_needs_full_refresh",
+        "message": "the definition of dw.log.payments changed in a way an append pipeline cannot apply in place: column id changed from int NOT NULL to bigint; column amount changed from decimal(18,2) to decimal(18,4); column method (nvarchar(10)) was removed from the extract; run with --full-refresh to replace the table, which discards the 52,310 rows it holds and loads the current extract"
+      },
+      "skip": null
+    }
+  ]
+}

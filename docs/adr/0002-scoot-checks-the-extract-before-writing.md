@@ -7,6 +7,7 @@ The alternatives were to give every string `nvarchar(max)`, which cannot be an i
 ## Consequences
 
 - Every pipeline run pays for one aggregate pass over the staged extract.
+- The path an insert of 1,000 rows or fewer takes writes each value as text, and was later measured on SQL Server 2019 to change some: a subnormal `float` lands as 0, a −0 loses its sign, and a backslash that ends a line inside a string is dropped. Scoot therefore sends every load by the bulk path, by setting the extension's `mssql_insert_bcp_threshold` to 1, and the check also fails on a `float` or `real` value that is not finite, which the bulk path refuses with an error that names no column.
 - A source value longer than its declared length (possible when an Oracle column is sized in bytes, or through a query expression) stops the load instead of being cut.
 - The check is scoot's own and must be kept even if a later extension version starts rejecting over-length values.
 - A column override may declare `char` or `varchar` for a column whose extract is Unicode. SQL Server replaces a character the column's code page cannot hold with a lookalike or `?` and reports nothing, so the check also fails on any such character.

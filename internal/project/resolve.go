@@ -1,0 +1,303 @@
+package project
+
+import (
+	"fmt"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/druarnfield/scoot/internal/engine"
+)
+
+// The defaults of the optional keys (step 1 spec, section 2).
+const (
+	DefaultSQLServerPort   = 1433
+	DefaultOraclePort      = 1521
+	DefaultLockWaitSeconds = 60
+	DefaultLoadConnections = 8
+)
+
+// Lookup looks up an environment variable, as os.LookupEnv does.
+type Lookup func(name string) (value string, ok bool)
+
+// Environment gives the environment a run uses: the named one, or the
+// project's default when the name is empty. An unknown name is the engine
+// error unknown_environment.
+func (p *Project) Environment(name string) (string, *Environment, error) {
+	if name == "" {
+		name = p.File.DefaultEnvironment
+	}
+	if env, ok := p.File.Environments[name]; ok && env != nil {
+		return name, env, nil
+	}
+	names := make([]string, 0, len(p.File.Environments))
+	for n := range p.File.Environments {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	return "", nil, engine.Errorf(engine.CodeUnknownEnvironment, "the project has no environment %q; it has %s", name, strings.Join(names, ", "))
+}
+
+// Source gives the named source, or nil.
+func (p *Project) Source(name string) *Source {
+	for _, s := range p.Sources {
+		if s.Name == name {
+			return s
+		}
+	}
+	return nil
+}
+
+// MissingEnvVars gives the names that are unset, sorted and without
+// repeats. A variable that is set but empty counts as unset.
+func MissingEnvVars(lookup Lookup, names []string) []string {
+	var missing []string
+	for _, name := range names {
+		if v, ok := lookup(name); !ok || v == "" {
+			missing = append(missing, name)
+		}
+	}
+	slices.Sort(missing)
+	return slices.Compact(missing)
+}
+
+// refs collects the variables a set of values refer to, sorted.
+type refs []string
+
+func ref[T string | int | bool](r *refs, v Value[T]) {
+	if v.IsRef() {
+		*r = append(*r, v.Env)
+	}
+}
+
+func (r refs) sorted() []string {
+	slices.Sort(r)
+	return slices.Compact([]string(r))
+}
+
+// resolver reads values, collecting a problem for each that cannot be read.
+type resolver struct {
+	lookup   Lookup
+	path     string
+	problems []engine.Problem
+}
+
+// resolve reads a value: a literal as written, a reference by the field's
+// type. A problem names the variable and never shows what it holds.
+func resolve[T string | int | bool](r *resolver, key string, v Value[T], fallback T) T {
+	if !v.IsSet() {
+		return fallback
+	}
+	if !v.IsRef() {
+		return v.Literal
+	}
+	text, _ := r.lookup(v.Env)
+	var out T
+	var fault string
+	switch p := any(&out).(type) {
+	case *string:
+		*p = text
+	case *int:
+		n, err := strconv.Atoi(strings.TrimSpace(text))
+		if err != nil {
+			fault = "a whole number"
+		}
+		*p = n
+	case *bool:
+		switch text {
+		case "true":
+			*p = true
+		case "false":
+		default:
+			fault = "true or false"
+		}
+	}
+	if fault != "" {
+		r.problems = append(r.problems, engine.Problem{
+			Path: r.path, Line: v.Pos.Line, Column: v.Pos.Column,
+			Message: fmt.Sprintf("%s: the variable %s does not hold %s", key, v.Env, fault),
+		})
+	}
+	return out
+}
+
+// certificate rejects trusting the certificate while naming its host, which
+// validate can only do when both are literals.
+func (r *resolver) certificate(trust bool, hostName string, at Pos) {
+	if trust && hostName != "" {
+		r.problems = append(r.problems, engine.Problem{
+			Path: r.path, Line: at.Line, Column: at.Column,
+			Message: "host_name_in_certificate: it has no effect with trust_server_certificate true; give one or the other",
+		})
+	}
+}
+
+// EnvVars are the variables the environment refers to, sorted.
+func (e *Environment) EnvVars() []string {
+	var r refs
+	ref(&r, e.Host)
+	ref(&r, e.Port)
+	ref(&r, e.Database)
+	ref(&r, e.User)
+	ref(&r, e.Password)
+	ref(&r, e.TrustServerCertificate)
+	ref(&r, e.HostNameInCertificate)
+	return r.sorted()
+}
+
+// ResolvedEnvironment is an environment with every value read and every
+// default filled in.
+type ResolvedEnvironment struct {
+	Host                   string
+	Port                   int
+	Database               string
+	User                   string
+	Password               string
+	TrustServerCertificate bool
+	HostNameInCertificate  string
+	CreateSchemas          bool
+	LockWaitSeconds        int
+	LoadConnections        int
+}
+
+// Resolve reads the environment's values. Every variable it refers to must
+// be set: check MissingEnvVars first.
+func (e *Environment) Resolve(lookup Lookup) (ResolvedEnvironment, []engine.Problem) {
+	r := &resolver{lookup: lookup, path: ProjectFileName}
+	out := ResolvedEnvironment{
+		Host:                   resolve(r, "host", e.Host, ""),
+		Port:                   resolve(r, "port", e.Port, DefaultSQLServerPort),
+		Database:               resolve(r, "database", e.Database, ""),
+		User:                   resolve(r, "user", e.User, ""),
+		Password:               resolve(r, "password", e.Password, ""),
+		TrustServerCertificate: resolve(r, "trust_server_certificate", e.TrustServerCertificate, false),
+		HostNameInCertificate:  resolve(r, "host_name_in_certificate", e.HostNameInCertificate, ""),
+		CreateSchemas:          true,
+		LockWaitSeconds:        DefaultLockWaitSeconds,
+		LoadConnections:        DefaultLoadConnections,
+	}
+	if e.Has("create_schemas") {
+		out.CreateSchemas = e.CreateSchemas
+	}
+	if e.Has("lock_wait_seconds") {
+		out.LockWaitSeconds = e.LockWaitSeconds
+	}
+	if e.Has("load_connections") {
+		out.LoadConnections = e.LoadConnections
+	}
+	r.certificate(out.TrustServerCertificate, out.HostNameInCertificate, e.HostNameInCertificate.Pos)
+	return out, r.problems
+}
+
+// EnvVars are the variables the source refers to, sorted.
+func (s *Source) EnvVars() []string {
+	var r refs
+	switch {
+	case s.SQLServer != nil:
+		ref(&r, s.SQLServer.Host)
+		ref(&r, s.SQLServer.Port)
+		ref(&r, s.SQLServer.Database)
+		ref(&r, s.SQLServer.User)
+		ref(&r, s.SQLServer.Password)
+		ref(&r, s.SQLServer.TrustServerCertificate)
+		ref(&r, s.SQLServer.HostNameInCertificate)
+	case s.Oracle != nil:
+		ref(&r, s.Oracle.Host)
+		ref(&r, s.Oracle.Port)
+		ref(&r, s.Oracle.ServiceName)
+		ref(&r, s.Oracle.User)
+		ref(&r, s.Oracle.Password)
+	}
+	return r.sorted()
+}
+
+// ResolveProblems are the problems of reading the source's connection
+// values: a variable that does not hold its field's type, or trust in the
+// server's certificate together with a host name for it.
+func (s *Source) ResolveProblems(lookup Lookup) []engine.Problem {
+	var problems []engine.Problem
+	switch {
+	case s.SQLServer != nil:
+		_, problems = s.SQLServer.ResolveAt(s.Path, lookup)
+	case s.Oracle != nil:
+		_, problems = s.Oracle.ResolveAt(s.Path, lookup)
+	}
+	return problems
+}
+
+// ResolvedSQLServerSource is a SQL Server source with every value read.
+type ResolvedSQLServerSource struct {
+	Host                   string
+	Port                   int
+	Database               string
+	User                   string
+	Password               string
+	TrustServerCertificate bool
+	HostNameInCertificate  string
+}
+
+// Resolve reads the source's values. The problems are reported against the
+// source file at path.
+func (s *SQLServerSource) Resolve(lookup Lookup) (ResolvedSQLServerSource, []engine.Problem) {
+	return s.ResolveAt("", lookup)
+}
+
+// ResolveAt is Resolve, with the source file's path for the problems.
+func (s *SQLServerSource) ResolveAt(path string, lookup Lookup) (ResolvedSQLServerSource, []engine.Problem) {
+	r := &resolver{lookup: lookup, path: path}
+	out := ResolvedSQLServerSource{
+		Host:                   resolve(r, "host", s.Host, ""),
+		Port:                   resolve(r, "port", s.Port, DefaultSQLServerPort),
+		Database:               resolve(r, "database", s.Database, ""),
+		User:                   resolve(r, "user", s.User, ""),
+		Password:               resolve(r, "password", s.Password, ""),
+		TrustServerCertificate: resolve(r, "trust_server_certificate", s.TrustServerCertificate, false),
+		HostNameInCertificate:  resolve(r, "host_name_in_certificate", s.HostNameInCertificate, ""),
+	}
+	r.certificate(out.TrustServerCertificate, out.HostNameInCertificate, s.HostNameInCertificate.Pos)
+	return out, r.problems
+}
+
+// ResolvedOracleSource is an Oracle source with every value read and the
+// default port filled in.
+type ResolvedOracleSource struct {
+	Host        string
+	Port        int
+	ServiceName string
+	User        string
+	Password    string
+}
+
+// ResolveAt reads the source's values. The problems are reported against
+// the source file at path.
+func (s *OracleSource) ResolveAt(path string, lookup Lookup) (ResolvedOracleSource, []engine.Problem) {
+	r := &resolver{lookup: lookup, path: path}
+	out := ResolvedOracleSource{
+		Host:        resolve(r, "host", s.Host, ""),
+		Port:        resolve(r, "port", s.Port, DefaultOraclePort),
+		ServiceName: resolve(r, "service_name", s.ServiceName, ""),
+		User:        resolve(r, "user", s.User, ""),
+		Password:    resolve(r, "password", s.Password, ""),
+	}
+	return out, r.problems
+}
+
+// PasswordEnvVars are the variables any password key of the project refers
+// to, in every environment and every source, sorted. Their values are what
+// the engine redacts.
+func (p *Project) PasswordEnvVars() []string {
+	var r refs
+	for _, e := range p.File.Environments {
+		ref(&r, e.Password)
+	}
+	for _, s := range p.Sources {
+		switch {
+		case s.SQLServer != nil:
+			ref(&r, s.SQLServer.Password)
+		case s.Oracle != nil:
+			ref(&r, s.Oracle.Password)
+		}
+	}
+	return r.sorted()
+}

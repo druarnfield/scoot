@@ -1,0 +1,64 @@
+package mssql
+
+import (
+	"fmt"
+	"time"
+)
+
+// The values of a row come as DuckDB hands them over. These read one as the
+// type the caller expects; a NULL reads as the zero value.
+
+// Int reads an integer column.
+func Int(v any) int64 {
+	switch v := v.(type) {
+	case int64:
+		return v
+	case int32:
+		return int64(v)
+	case int16:
+		return int64(v)
+	case int8:
+		return int64(v)
+	case uint8:
+		return int64(v)
+	case int:
+		return int64(v)
+	case bool:
+		if v {
+			return 1
+		}
+	}
+	return 0
+}
+
+// String reads a string column.
+func String(v any) string {
+	switch v := v.(type) {
+	case nil:
+		return ""
+	case string:
+		return v
+	case []byte:
+		return string(v)
+	}
+	return fmt.Sprint(v)
+}
+
+// Bool reads a bit column.
+func Bool(v any) bool {
+	if b, ok := v.(bool); ok {
+		return b
+	}
+	return Int(v) != 0
+}
+
+// Time reads a date and time column, in UTC.
+func Time(v any) time.Time {
+	if t, ok := v.(time.Time); ok {
+		return t.UTC()
+	}
+	return time.Time{}
+}
+
+// Null reports whether the value is NULL.
+func Null(v any) bool { return v == nil }

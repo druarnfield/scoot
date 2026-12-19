@@ -1,0 +1,144 @@
+package engine
+
+// PlanRequest is what Plan takes: the fields Run takes, so a plan previews
+// exactly the matching run.
+type PlanRequest struct {
+	ProjectDir string `json:"project_dir"`
+	// Environment names the environment; empty means the project's default.
+	Environment string `json:"environment"`
+	// Select and Exclude are selectors: an exact pipeline name or tag:<tag>.
+	Select      []string `json:"select"`
+	Exclude     []string `json:"exclude"`
+	FullRefresh bool     `json:"full_refresh"`
+	// RunKey is empty when none was given.
+	RunKey string `json:"run_key"`
+}
+
+// PlanResult is what a run would do to each selected pipeline's target. It
+// is the `plan --format json` document. No source row was read to make it.
+type PlanResult struct {
+	Project     string  `json:"project"`
+	Environment string  `json:"environment"`
+	FullRefresh bool    `json:"full_refresh"`
+	RunKey      *string `json:"run_key"`
+	// StateSchemaExists is false when the environment has no state schema
+	// yet: the first run creates it, and until then no target is managed.
+	StateSchemaExists bool        `json:"state_schema_exists"`
+	Summary           PlanSummary `json:"summary"`
+	// Pipelines has one entry per selected pipeline, in name order.
+	Pipelines []PipelinePlan `json:"pipelines"`
+}
+
+// PlanSummary counts a plan's pipelines by outcome, and its warnings.
+type PlanSummary struct {
+	Selected int `json:"selected"`
+	WouldRun int `json:"would_run"`
+	Blocked  int `json:"blocked"`
+	Skipped  int `json:"skipped"`
+	Warnings int `json:"warnings"`
+}
+
+// PipelinePlan is one pipeline's part of a plan.
+type PipelinePlan struct {
+	Pipeline string `json:"pipeline"`
+	// Source is the name of the source the pipeline reads.
+	Source string `json:"source"`
+	// Target is the target as one three-part name.
+	Target   string `json:"target"`
+	Strategy string `json:"strategy"`
+	// GroupBy is the grouping columns, in the extract's spelling where the
+	// extract's columns are known; empty when the strategy has none.
+	GroupBy []string `json:"group_by"`
+	// ClusteredIndex is the declared key columns in key order; nil for a
+	// heap.
+	ClusteredIndex []string    `json:"clustered_index"`
+	Outcome        PlanOutcome `json:"outcome"`
+	// Action is nil when the pipeline is skipped or blocked.
+	Action *Action `json:"action"`
+	// FirstRun says the run would create the target.
+	FirstRun bool `json:"first_run"`
+	// GrantsLost says the run would replace a table that exists, losing the
+	// grants made directly on it.
+	GrantsLost bool `json:"grants_lost"`
+	// CreatesSchema says the run would create the target's schema.
+	CreatesSchema bool `json:"creates_schema"`
+	// TargetRows is the target's current row count, from table metadata;
+	// nil when there is no managed target to count.
+	TargetRows *int64 `json:"target_rows"`
+	// Definition is the whole target definition on a first run, one entry
+	// per column in the extract's order; nil otherwise.
+	Definition []DefinitionColumn `json:"definition"`
+	// DefinitionChanges is empty on a first run.
+	DefinitionChanges []DefinitionChange `json:"definition_changes"`
+	Warnings          []Warning          `json:"warnings"`
+	Block             *Block             `json:"block"`
+	Skip              *Skip              `json:"skip"`
+}
+
+// PlanOutcome is what a plan says of a pipeline, from a closed set.
+type PlanOutcome string
+
+const (
+	PlanWouldRun PlanOutcome = "would_run"
+	PlanSkipped  PlanOutcome = "skipped"
+	PlanBlocked  PlanOutcome = "blocked"
+)
+
+// DefinitionColumn is one column of a target definition. Type is the type as
+// the DDL writes it, a carried collation included.
+type DefinitionColumn struct {
+	Column   string `json:"column"`
+	Type     string `json:"type"`
+	Nullable bool   `json:"nullable"`
+}
+
+// DefinitionChange is one difference between the derived definition and the
+// live table. A column change fills Column and the type and nullability of
+// each side that has the column; an index change leaves Column nil and fills
+// only the sides' clustered index.
+type DefinitionChange struct {
+	Change DefinitionChangeCode `json:"change"`
+	Column *string              `json:"column"`
+	From   *DefinitionSide      `json:"from"`
+	To     *DefinitionSide      `json:"to"`
+}
+
+// DefinitionSide is one side of a definition change.
+type DefinitionSide struct {
+	Type           *string  `json:"type"`
+	Nullable       *bool    `json:"nullable"`
+	ClusteredIndex []string `json:"clustered_index"`
+}
+
+// DefinitionChangeCode is a code from the closed set of definition changes.
+type DefinitionChangeCode string
+
+const (
+	ChangeColumnAdded           DefinitionChangeCode = "column_added"
+	ChangeColumnRemoved         DefinitionChangeCode = "column_removed"
+	ChangeTypeChanged           DefinitionChangeCode = "type_changed"
+	ChangeNullabilityChanged    DefinitionChangeCode = "nullability_changed"
+	ChangeClusteredIndexChanged DefinitionChangeCode = "clustered_index_changed"
+)
+
+// Warning is something in a plan to review that stops nothing. Column is nil
+// when it concerns the whole pipeline.
+type Warning struct {
+	Code    WarningCode `json:"code"`
+	Column  *string     `json:"column"`
+	Message string      `json:"message"`
+}
+
+// WarningCode is a code from the closed set of plan warning codes.
+type WarningCode string
+
+const (
+	WarnUnknownStringLength WarningCode = "unknown_string_length"
+	WarnUnconstrainedNumber WarningCode = "unconstrained_number"
+)
+
+// Block says why a pipeline cannot run. Its code is one of the block codes.
+type Block struct {
+	Code    PipelineErrorCode `json:"code"`
+	Message string            `json:"message"`
+}

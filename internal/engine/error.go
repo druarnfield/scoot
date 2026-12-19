@@ -1,0 +1,49 @@
+package engine
+
+import "fmt"
+
+// Error is the engine error: the operation could not do its job (exit 2).
+// Everything else an operation has to say is in its result.
+type Error struct {
+	Code    ErrorCode `json:"code"`
+	Message string    `json:"message"`
+	// Problems is filled only by invalid_project; otherwise it is empty.
+	Problems []Problem `json:"problems"`
+}
+
+func (e *Error) Error() string { return string(e.Code) + ": " + e.Message }
+
+// Errorf is an engine error of a code with a formatted message and no
+// problems: the list is empty, never null.
+func Errorf(code ErrorCode, format string, args ...any) *Error {
+	return &Error{Code: code, Message: fmt.Sprintf(format, args...), Problems: []Problem{}}
+}
+
+// Problem is one fault in a project file.
+type Problem struct {
+	Path    string `json:"path"`
+	Line    int    `json:"line"`
+	Column  int    `json:"column"`
+	Message string `json:"message"`
+}
+
+// ErrorCode is a code from the closed set of engine error codes. Values may be
+// added; none is renamed.
+type ErrorCode string
+
+const (
+	CodeInvalidProject         ErrorCode = "invalid_project"
+	CodeNoProject              ErrorCode = "no_project"
+	CodeUnknownEnvironment     ErrorCode = "unknown_environment"
+	CodeSelectorMatchesNothing ErrorCode = "selector_matches_nothing"
+	CodeEmptySelection         ErrorCode = "empty_selection"
+	CodeEngineVersionMismatch  ErrorCode = "engine_version_mismatch"
+	CodeExtensionUnavailable   ErrorCode = "extension_unavailable"
+	CodeMissingEnvVar          ErrorCode = "missing_env_var"
+	CodeEnvironmentUnreachable ErrorCode = "environment_unreachable"
+	CodeStateSchemaNewer       ErrorCode = "state_schema_newer"
+	CodeStateSchemaOlder       ErrorCode = "state_schema_older"
+	CodeStateUnwritable        ErrorCode = "state_unwritable"
+	CodeUnknownRun             ErrorCode = "unknown_run"
+	CodeInternal               ErrorCode = "internal"
+)

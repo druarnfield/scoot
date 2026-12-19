@@ -1,0 +1,59 @@
+name: Pull request
+
+# A pull request, and every push to a ticket branch or an integration branch.
+# A ticket's tests run on a machine and databases of their own, whether or not
+# it has a pull request yet. An integration branch (feat/**) gets the full run
+# on every merge into it, so what the tickets make together is tested too.
+on:
+  pull_request:
+  push:
+    branches:
+      - "ticket/**"
+      - "feat/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pull-request-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Tests and image build
+    runs-on: ubuntu-24.04
+    # A cold runner pulls three database images, waits for Oracle to start and
+    # builds the image from nothing before any test runs.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      # The lint is golangci-lint at the version and hash the Makefile pins:
+      # `make check` downloads that release, here as on any other machine.
+      - name: Format, vet and lint
+        run: make check
+      # The unit tests and the integration tests, against the containers of
+      # compose.yaml: SQL Server 2019 and 2017 and Oracle XE. A database that
+      # does not come up fails the job.
+      - name: Go tests against the test databases
+        run: make test-integration
+      # Builds the image exactly as `make image` does locally and runs the
+      # tests that drive it. Nothing is pushed.
+      - name: Build the image and test it
+        run: make test-image
+
+  # The same Go suite under the race detector, as a job of its own: it is
+  # several times slower than the plain run and must not hold that one up.
+  race:
+    name: Race detector
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Go tests against the test databases, with -race
+        run: make test-race

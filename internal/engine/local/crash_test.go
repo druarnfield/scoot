@@ -1,0 +1,536 @@
+//go:build scoot_stagepoints
+
+package local_test
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/druarnfield/scoot/internal/engine"
+	"github.com/druarnfield/scoot/internal/engine/local"
+	"github.com/druarnfield/scoot/internal/mssql"
+	"github.com/druarnfield/scoot/internal/testdb"
+)
+
+// The crash-safety tests (step 1 spec, section 11, "What a dead run leaves").
+// A pipeline `p` has run once; its source then changes, and its second run
+// dies at a stage point. Each test checks what the dead run left, then runs
+// the same command again under the same run key and checks what that run
+// swept and that the target ends correct, no row loaded twice.
+//
+// They need a build with the tag scoot_stagepoints: `make test-crash`.
+
+// crashKey is the run key the dying run and its retry share.
+const crashKey = "scheduled__2026-12-18T02:00:00+00:00"
+
+// What the target holds, as held prints it. The first run loads rows 1 and 2;
+// the source then holds rows 3 and 4, in the groups b and c.
+const untouched = "1a 2b"
+
+// changed is what the second run leaves when it succeeds, once.
+var changed = map[string]string{
+	"full":          "3b 4c",
+	"append":        "1a 2b 3b 4c",
+	"group_replace": "1a 3b 4c",
+}
+
+var crashStrategies = []string{"full", "append", "group_replace"}
+
+// crashProject makes the pipeline `p` of a strategy, runs it once, and
+// changes its source.
+func crashProject(t *testing.T, strategy string) (*testdb.Fixture, string) {
+	t.Helper()
+	f := testdb.New(t)
+	f.Exec("CREATE TABLE " + f.Table("src") + " (id int NOT NULL, grp nvarchar(8) NOT NULL)")
+	f.Exec("INSERT INTO " + f.Table("src") + " VALUES (1, N'a'), (2, N'b')")
+	text := fmt.Sprintf("source: src\ntable: %s\ntarget: %s\nstrategy: %s\n", f.Table("src"), f.Table("dst"), strategy)
+	if strategy == "group_replace" {
+		text += "group_by: [grp]\n"
+	}
+	dir := projectOf(t, f, map[string]string{"p": text})
+	first, _, err := runIn(t, f, dir)
+	succeeded(t, first, err)
+	f.Exec("DELETE FROM " + f.Table("src"))
+	f.Exec("INSERT INTO " + f.Table("src") + " VALUES (3, N'b'), (4, N'c')")
+	return f, dir
+}
+
+// crashTarget is every row of the target, in order: a row loaded twice
+// shows twice.
+func crashTarget(f *testdb.Fixture) string {
+	rows := f.Query("SELECT CAST(id AS nvarchar(10)) + grp AS r FROM " + f.Table("dst") + " ORDER BY id")
+	var out []string
+	for _, r := range rows {
+		out = append(out, mssql.String(r[0]))
+	}
+	return strings.Join(out, " ")
+}
+
+// left is what a run that died should leave, and what the next run should
+// then do.
+type left struct {
+	// changed says the target holds the second run's change.
+	changed bool
+	// pipelineRun and run are the recorded outcomes.
+	pipelineRun, run string
+	// loadTable says a load table is left.
+	loadTable bool
+	// swept is what the next run says it marked interrupted; empty when it
+	// should mark nothing.
+	swept string
+	// retry is the pipeline's outcome in the next run under the same key.
+	retry engine.Outcome
+}
+
+// rolledBack is a run that failed or was stopped before its commit and said
+// so itself.
+func rolledBack(outcome string) left {
+	return left{pipelineRun: outcome, run: outcome, retry: engine.OutcomeSucceeded}
+}
+
+// committed is a run whose commit landed.
+func committed(run string) left {
+	return left{changed: true, pipelineRun: "succeeded", run: run, retry: engine.OutcomeSkipped}
+}
+
+// lastRecorded is the id and the recorded outcome of the project's latest
+// run, and of its pipeline run.
+func lastRecorded(t *testing.T, f *testdb.Fixture) (runID, run, pipelineRun string) {
+	t.Helper()
+	rows := f.Query(`SELECT TOP 1 r.run_id, r.outcome AS run_outcome, pr.outcome AS pipeline_outcome FROM _scoot.runs r
+LEFT JOIN _scoot.pipeline_runs pr ON pr.run_id = r.run_id
+WHERE r.project = N'` + f.Project + `' ORDER BY r.run_id DESC`)
+	if len(rows) != 1 {
+		t.Fatalf("%d runs rows for the project", len(rows))
+	}
+	return mssql.String(rows[0][0]), mssql.String(rows[0][1]), mssql.String(rows[0][2])
+}
+
+// checkLeft checks what the dead run left against want, then runs again
+// under the same run key and checks the sweep and the end state.
+func checkLeft(t *testing.T, f *testdb.Fixture, dir, strategy string, want left) {
+	t.Helper()
+	// The target.
+	wantTarget := untouched
+	if want.changed {
+		wantTarget = changed[strategy]
+	}
+	if got := crashTarget(f); got != wantTarget {
+		t.Errorf("the target holds %q, want %q", got, wantTarget)
+	}
+	// The state rows.
+	dead, run, pipelineRun := lastRecorded(t, f)
+	if run != want.run || pipelineRun != want.pipelineRun {
+		t.Errorf("the run is recorded as %s and its pipeline run as %s, want %s and %s", run, pipelineRun, want.run, want.pipelineRun)
+	}
+	// The leftover load table.
+	if got := exists(t, f, "scoot_load_dst"); got != want.loadTable {
+		t.Errorf("a load table is left: %v, want %v", got, want.loadTable)
+	}
+
+	// The next run, under the same run key: its sweep, and the retry.
+	next, sink, err := keyed(t, f, dir, crashKey)
+	if err != nil {
+		t.Fatalf("the next run: %v", err)
+	}
+	var swept string
+	for _, ev := range sink.list {
+		if ev.Event == engine.EventLog && ev.Level == engine.LevelWarn && strings.HasPrefix(ev.Message, "marked ") {
+			swept = ev.Message
+		}
+	}
+	switch {
+	case want.swept == "" && swept != "":
+		t.Errorf("the next run swept: %s; want nothing swept", swept)
+	case want.swept != "" && !strings.HasPrefix(swept, "marked "+want.swept+" as interrupted"):
+		t.Errorf("the next run swept %q, want %q", swept, want.swept)
+	}
+	if len(next.Pipelines) != 1 || next.Pipelines[0].Outcome == nil || *next.Pipelines[0].Outcome != want.retry {
+		t.Errorf("the retry: %s, want p:%s", outcomes(next), want.retry)
+	}
+	// Whatever the dead run recorded or left running is settled now, and
+	// nothing of the project is running.
+	rows := f.Query("SELECT r.outcome AS run_outcome, pr.outcome AS pipeline_outcome FROM _scoot.runs r JOIN _scoot.pipeline_runs pr ON pr.run_id = r.run_id WHERE r.run_id = N'" + dead + "'")
+	wantRun, wantPipelineRun := want.run, want.pipelineRun
+	if wantRun == "running" {
+		wantRun = "interrupted"
+	}
+	if wantPipelineRun == "running" {
+		wantPipelineRun = "interrupted"
+	}
+	if len(rows) != 1 || mssql.String(rows[0][0]) != wantRun || mssql.String(rows[0][1]) != wantPipelineRun {
+		t.Errorf("the dead run's rows after the next run: %v, want %s and %s", rows, wantRun, wantPipelineRun)
+	}
+	if n := mssql.Int(one(t, f, `SELECT (SELECT COUNT(*) FROM _scoot.runs WHERE project = N'`+f.Project+`' AND outcome = N'running')
+	+ (SELECT COUNT(*) FROM _scoot.pipeline_runs WHERE project = N'`+f.Project+`' AND outcome = N'running')`)); n != 0 {
+		t.Errorf("%d rows of the project are still running after the next run", n)
+	}
+	// The target is correct: the second run's change, exactly once.
+	if got := crashTarget(f); got != changed[strategy] {
+		t.Errorf("after the retry the target holds %q, want %q", got, changed[strategy])
+	}
+	if exists(t, f, "scoot_load_dst") {
+		t.Error("a load table is left after the retry")
+	}
+}
+
+// runAt runs the project under the crash run key with a hook at the stage
+// points.
+func runAt(t *testing.T, f *testdb.Fixture, dir string, reached func(context.Context, engine.StagePointReached) error) (engine.RunResult, *events, error) {
+	t.Helper()
+	sink := &events{}
+	var eng engine.Engine = local.New(engine.Options{
+		LookupEnv: env(f.Env()), Sink: sink, MinLevel: engine.LevelInfo,
+		StagePoints: engine.StagePoints{Reached: reached},
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	result, err := eng.Run(ctx, engine.RunRequest{ProjectDir: dir, RunKey: crashKey})
+	return result, sink, err
+}
+
+// each runs a test for every strategy at every stage point, in parallel.
+func each(t *testing.T, test func(t *testing.T, strategy string, point engine.StagePoint)) {
+	for _, strategy := range crashStrategies {
+		for _, point := range engine.StagePointList {
+			t.Run(strategy+"/"+string(point), func(t *testing.T) {
+				t.Parallel()
+				test(t, strategy, point)
+			})
+		}
+	}
+}
+
+// An error at a stage point fails the pipeline run where it stood: before
+// the commit the target is untouched and the load table dropped; an error
+// answering a commit that landed changes nothing of what was committed.
+func TestCrashAnErrorAtAStagePoint(t *testing.T) {
+	failsAs := map[engine.StagePoint]engine.PipelineErrorCode{
+		engine.StagePointAfterStaging: engine.FailExtractFailed,
+		engine.StagePointAfterLoad:    engine.FailLoadFailed,
+		engine.StagePointBeforeCommit: engine.FailApplyFailed,
+	}
+	each(t, func(t *testing.T, strategy string, point engine.StagePoint) {
+		f, dir := crashProject(t, strategy)
+		reached := 0
+		result, _, err := runAt(t, f, dir, func(_ context.Context, at engine.StagePointReached) error {
+			if at.Point != point {
+				return nil
+			}
+			reached++
+			if at.Pipeline != "p" || at.RunID == "" || at.ControlSession == 0 {
+				t.Errorf("the stage point says %+v", at)
+			}
+			return fmt.Errorf("injected at %s", at.Point)
+		})
+		if reached != 1 {
+			t.Fatalf("the stage point was reached %d times, want once", reached)
+		}
+		if point == engine.StagePointAfterCommit {
+			// The commit landed; its row says so, and scoot believes the row.
+			p := succeeded(t, result, err)
+			if p.RowsInserted == nil || *p.RowsInserted != 2 {
+				t.Errorf("the change summary: %s", summary(p))
+			}
+			checkLeft(t, f, dir, strategy, committed("succeeded"))
+			return
+		}
+		p := failedPipeline(t, result, err, failsAs[point])
+		if !strings.Contains(p.Error.Message, "injected at "+string(point)) {
+			t.Errorf("the message does not carry the error: %s", p.Error.Message)
+		}
+		checkLeft(t, f, dir, strategy, rolledBack("failed"))
+	})
+}
+
+// sessionKiller kills a pipeline run's control connection from the server.
+// It notes the session at the first stage point, while the connection is
+// surely the run's, and kills that same session later: SQL Server gives a
+// session id that has ended to the next connection, and the next connection
+// may be another test's.
+type sessionKiller struct {
+	f      *testdb.Fixture
+	id     int
+	logged string
+}
+
+func (k *sessionKiller) note(at engine.StagePointReached) {
+	if k.id != 0 {
+		return
+	}
+	k.id = at.ControlSession
+	k.logged = mssql.String(k.f.Query(fmt.Sprintf(
+		"SELECT CONVERT(nvarchar(30), login_time, 126) AS logged FROM sys.dm_exec_sessions WHERE session_id = %d", k.id))[0][0])
+}
+
+// kill reports whether the session was there to kill.
+func (k *sessionKiller) kill() bool {
+	rows := k.f.Query(fmt.Sprintf(`DECLARE @n int = 0;
+IF EXISTS (SELECT 1 FROM sys.dm_exec_sessions WHERE session_id = %[1]d AND CONVERT(nvarchar(30), login_time, 126) = N'%[2]s')
+BEGIN
+	BEGIN TRY KILL %[1]d; SET @n = 1 END TRY BEGIN CATCH END CATCH
+END;
+SELECT @n AS killed`, k.id, k.logged))
+	return mssql.Int(rows[0][0]) == 1
+}
+
+// The control connection killed from the server: the control transaction
+// rolls back, so before the commit the target is untouched whatever had
+// been done in it, and the pipeline run fails. A commit sent on the dead
+// connection returns an error, and the row, read again, says it did not
+// land. Killed after the commit, nothing that was committed changes.
+func TestCrashTheControlConnectionKilledAtAStagePoint(t *testing.T) {
+	each(t, func(t *testing.T, strategy string, point engine.StagePoint) {
+		f, dir := crashProject(t, strategy)
+		killer := &sessionKiller{f: f}
+		killed := false
+		result, _, err := runAt(t, f, dir, func(_ context.Context, at engine.StagePointReached) error {
+			killer.note(at)
+			if at.Point == point {
+				killed = killer.kill()
+			}
+			return nil
+		})
+		if point == engine.StagePointAfterCommit {
+			// The connection was released at the commit; it may already be
+			// gone.
+			if !killed {
+				t.Log("the control connection was gone before it could be killed")
+			}
+			succeeded(t, result, err)
+			checkLeft(t, f, dir, strategy, committed("succeeded"))
+			return
+		}
+		if !killed {
+			t.Fatal("the control connection was not killed: the test proves nothing")
+		}
+		p := failedPipeline(t, result, err, engine.FailApplyFailed)
+		if point == engine.StagePointBeforeCommit && !strings.Contains(p.Error.Message, "did not land") {
+			t.Errorf("the message does not say the commit did not land: %s", p.Error.Message)
+		}
+		checkLeft(t, f, dir, strategy, rolledBack("failed"))
+	})
+}
+
+// When the commit returns an error and the row cannot be read again either,
+// scoot does not know whether the commit landed: the pipeline run is
+// reported failed with outcome_unknown and its row is left running.
+func TestCrashACommitErrorWhoseRowCannotBeReadAgainIsOutcomeUnknown(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	source(f, "src")
+	srv, dir := ownDatabase(t, f, map[string]string{
+		"p": "source: src\ntable: " + f.Table("src") + "\ntarget: dbo.dst\nstrategy: append\n",
+	})
+	ctx := context.Background()
+	first, _, err := runWith(t, env(f.Env()), engine.RunRequest{ProjectDir: dir}, nil)
+	succeeded(t, first, err)
+
+	// Before the commit the server kills the control connection, and the
+	// state schema loses the table the row is in.
+	killer := &sessionKiller{f: f}
+	result, _, err := runAt(t, f, dir, func(_ context.Context, at engine.StagePointReached) error {
+		killer.note(at)
+		if at.Point != engine.StagePointBeforeCommit {
+			return nil
+		}
+		if !killer.kill() {
+			t.Error("the control connection was not killed")
+		}
+		if _, err := srv.Exec(ctx, "EXEC sp_rename N'_scoot.pipeline_runs', N'pipeline_runs_gone'"); err != nil {
+			t.Error(err)
+		}
+		return nil
+	})
+	if _, err := srv.Exec(ctx, "EXEC sp_rename N'_scoot.pipeline_runs_gone', N'pipeline_runs'"); err != nil {
+		t.Fatal(err)
+	}
+	p := failedPipeline(t, result, err, engine.FailOutcomeUnknown)
+	if !strings.Contains(p.Error.Message, "outcome unknown, check `status`") {
+		t.Errorf("the message: %s", p.Error.Message)
+	}
+
+	// The row was not touched; the run itself is closed as failed.
+	if got := mssql.String(value(t, srv, "SELECT outcome FROM _scoot.pipeline_runs WHERE run_id = N'"+result.RunID+"'")); got != "running" {
+		t.Errorf("the pipeline run is recorded as %s, want it left running", got)
+	}
+	if got := mssql.String(value(t, srv, "SELECT outcome FROM _scoot.runs WHERE run_id = N'"+result.RunID+"'")); got != "failed" {
+		t.Errorf("the run is recorded as %s, want failed", got)
+	}
+	if got := mssql.Int(value(t, srv, "SELECT COUNT(*) FROM dbo.dst")); got != 1 {
+		t.Errorf("the target holds %d rows, want the first run's 1", got)
+	}
+
+	// The next run marks the row its dead run left, and loads.
+	next, sink, err := keyed(t, f, dir, crashKey)
+	succeeded(t, next, err)
+	var swept string
+	for _, ev := range sink.list {
+		if ev.Event == engine.EventLog && strings.HasPrefix(ev.Message, "marked ") {
+			swept = ev.Message
+		}
+	}
+	if !strings.HasPrefix(swept, "marked 0 earlier runs and 1 pipeline run as interrupted") {
+		t.Errorf("the next run swept %q", swept)
+	}
+	if got := mssql.String(value(t, srv, "SELECT outcome FROM _scoot.pipeline_runs WHERE run_id = N'"+result.RunID+"'")); got != "interrupted" {
+		t.Errorf("after the next run the pipeline run is recorded as %s, want interrupted", got)
+	}
+	if got := mssql.Int(value(t, srv, "SELECT COUNT(*) FROM dbo.dst")); got != 2 {
+		t.Errorf("after the next run the target holds %d rows, want 2", got)
+	}
+}
+
+// scootBinary builds the scoot command with the stage points in it.
+func scootBinary(t *testing.T) string {
+	t.Helper()
+	bin := filepath.Join(t.TempDir(), "scoot")
+	build := exec.Command("go", "build", "-tags", "scoot_stagepoints", "-o", bin, "github.com/druarnfield/scoot/cmd/scoot")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+	return bin
+}
+
+// signalled is how a signalled scoot process ended.
+type signalled struct {
+	// state is how the process ended; took is how long after the signal.
+	state  *os.ProcessState
+	took   time.Duration
+	stderr string
+}
+
+// signalAt starts `scoot run` under the crash run key as a process of its
+// own, waits until it stands at the stage point, sends it the signal and
+// waits for it to end.
+func signalAt(t *testing.T, bin string, f *testdb.Fixture, dir string, point engine.StagePoint, signal syscall.Signal) signalled {
+	t.Helper()
+	reached := filepath.Join(t.TempDir(), "reached")
+	cmd := exec.Command(bin, "run", "--project-dir", dir, "--run-key", crashKey)
+	// Only the fixture's variables and the stage point reach the process.
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "SCOOT_") {
+			cmd.Env = append(cmd.Env, kv)
+		}
+	}
+	for name, value := range f.Env() {
+		cmd.Env = append(cmd.Env, name+"="+value)
+	}
+	cmd.Env = append(cmd.Env, "SCOOT_STAGE_POINT="+string(point), "SCOOT_STAGE_POINT_REACHED="+reached)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start scoot: %v", err)
+	}
+	exited := make(chan struct{})
+	go func() {
+		_ = cmd.Wait()
+		close(exited)
+	}()
+
+	var runID []byte
+	deadline := time.Now().Add(2 * time.Minute)
+	for {
+		// The file holds the run id once the stage point is reached.
+		if id, err := os.ReadFile(reached); err == nil && len(id) == 36 {
+			runID = id
+			break
+		}
+		select {
+		case <-exited:
+			t.Fatalf("the run ended before it reached %s:\n%s", point, stderr.String())
+		default:
+		}
+		if time.Now().After(deadline) {
+			_ = cmd.Process.Kill()
+			<-exited
+			t.Fatalf("the run never reached %s:\n%s", point, stderr.String())
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if err := cmd.Process.Signal(signal); err != nil {
+		t.Fatalf("signal the process: %v", err)
+	}
+	sent := time.Now()
+	select {
+	case <-exited:
+	case <-time.After(time.Minute):
+		_ = cmd.Process.Kill()
+		<-exited
+		t.Fatalf("the process did not end within a minute of the signal:\n%s", stderr.String())
+	}
+	took := time.Since(sent)
+
+	// The server has noticed the process is gone once its run lock is free:
+	// from then on what the dead run left is what the next run finds.
+	free := "SELECT APPLOCK_TEST(N'public', N'scoot:run:" + string(runID) + "', N'Exclusive', N'Session')"
+	for wait := time.Now().Add(30 * time.Second); mssql.Int(one(t, f, free)) != 1; {
+		if time.Now().After(wait) {
+			t.Fatalf("the run lock of the ended process is still held after 30 seconds")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return signalled{state: cmd.ProcessState, took: took, stderr: stderr.String()}
+}
+
+// A scoot process killed at a stage point records nothing, and leaves what
+// "What a dead run leaves" says: the target untouched and both rows running
+// until the commit, with the load table once it was filled; after the
+// commit the target changed, the pipeline run succeeded and only the run's
+// row running. The next run marks the running rows interrupted.
+//
+// SIGTERM at the same points stops the run cleanly: before the commit the
+// control transaction rolls back, the load table is dropped and both rows
+// say interrupted; after it the pipeline run stays succeeded.
+func TestCrashTheProcessSignalledAtAStagePoint(t *testing.T) {
+	if _, have := testdb.MSSQL(""); !have {
+		t.Skip("needs the test databases")
+	}
+	bin := scootBinary(t)
+
+	t.Run("SIGKILL", func(t *testing.T) {
+		each(t, func(t *testing.T, strategy string, point engine.StagePoint) {
+			f, dir := crashProject(t, strategy)
+			r := signalAt(t, bin, f, dir, point, syscall.SIGKILL)
+			if ws, ok := r.state.Sys().(syscall.WaitStatus); !ok || !ws.Signaled() || ws.Signal() != syscall.SIGKILL {
+				t.Errorf("the process ended as %s, want killed", r.state)
+			}
+			want := left{pipelineRun: "running", run: "running", swept: "1 earlier run and 1 pipeline run", retry: engine.OutcomeSucceeded}
+			switch point {
+			case engine.StagePointAfterLoad, engine.StagePointBeforeCommit:
+				want.loadTable = true
+			case engine.StagePointAfterCommit:
+				want = committed("running")
+				want.swept = "1 earlier run and 0 pipeline runs"
+			}
+			checkLeft(t, f, dir, strategy, want)
+		})
+	})
+
+	t.Run("SIGTERM", func(t *testing.T) {
+		each(t, func(t *testing.T, strategy string, point engine.StagePoint) {
+			f, dir := crashProject(t, strategy)
+			r := signalAt(t, bin, f, dir, point, syscall.SIGTERM)
+			if r.state.ExitCode() != 143 {
+				t.Errorf("exit %d, want 143:\n%s", r.state.ExitCode(), r.stderr)
+			}
+			// "Within about 5 seconds", and a moment for a busy machine.
+			if r.took > 8*time.Second {
+				t.Errorf("the process ended %s after SIGTERM, want within about 5 seconds", r.took)
+			}
+			want := rolledBack("interrupted")
+			if point == engine.StagePointAfterCommit {
+				want = committed("interrupted")
+			}
+			checkLeft(t, f, dir, strategy, want)
+		})
+	})
+}

@@ -1,0 +1,8 @@
+# The DuckDB extensions scoot is built with: name, expected version, and the
+# SHA-256 of the installed <name>.duckdb_extension file.
+#
+# The DuckDB version itself is pinned by the driver line in go.mod and nowhere
+# else. The lock and that line change together: see "Moving to a new DuckDB
+# version" in docs/specs/step-1-engine-cli.md, section 16.
+mssql           v0.3.0  c07b3b12782c7302aa0b8ef46c327b7f44ad1aabf6725216e66e26b5ad73b9a1
+oracle_scanner  0.9.0   6317b0d40718f5789fc470c370ba58aa44201579be55329c4d25eea6d32a8247
