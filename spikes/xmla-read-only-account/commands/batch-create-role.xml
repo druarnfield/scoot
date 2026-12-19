@@ -1,0 +1,1 @@
+<Batch xmlns="http://schemas.microsoft.com/analysisservices/2003/engine"><Create><ParentObject><DatabaseID>__DB__</DatabaseID></ParentObject><ObjectDefinition><Role><ID>intruder2</ID><Name>intruder2</Name></Role></ObjectDefinition></Create></Batch>

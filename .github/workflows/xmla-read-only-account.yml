@@ -1,0 +1,179 @@
+name: PROTOTYPE xmla-read-only-account
+
+# Throwaway, for issue #122. Installs SSAS on the runner, once per server mode, makes a second local
+# account that is not an administrator of Windows or of SSAS, gives it a read-only role on one of two
+# databases, and runs the Go probe as both accounts.
+on:
+  push:
+    branches:
+      - "prototype/xmla-read-only-account"
+
+permissions:
+  contents: read
+
+jobs:
+  multidimensional:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: spikes/xmla-read-only-account/go.mod
+          cache: false
+      - name: Build the probe (no cgo)
+        working-directory: spikes/xmla-read-only-account
+        env:
+          CGO_ENABLED: "0"
+        run: go build -o probe.exe .
+      - name: Two local accounts and the SSAS install
+        run: |
+          foreach ($a in @(@('scootntlm', 'ADMIN'), @('scootro', 'RO'))) {
+            $pw = [guid]::NewGuid().ToString() + 'Aa1!'
+            "::add-mask::$pw"
+            New-LocalUser -Name $a[0] -Password (ConvertTo-SecureString $pw -AsPlainText -Force) -PasswordNeverExpires | Out-Null
+            "SSAS_USER_$($a[1])=$env:COMPUTERNAME\$($a[0])" >> $env:GITHUB_ENV
+            "SSAS_PASSWORD_$($a[1])=$pw" >> $env:GITHUB_ENV
+          }
+          Add-LocalGroupMember -Group Administrators -Member scootntlm
+          Add-LocalGroupMember -Group Users -Member scootro
+          "--- local groups ---"
+          "Administrators: $((Get-LocalGroupMember Administrators | ForEach-Object Name) -join ', ')"
+          "Users: $((Get-LocalGroupMember Users | ForEach-Object Name) -join ', ')"
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          choco install sql-server-2022 -y --no-progress --params "'/FEATURES=AS /ASSERVERMODE=MULTIDIMENSIONAL /INSTANCENAME=SCOOTMD /ASSYSADMINACCOUNTS=BUILTIN\Administrators'"
+          $code = $LASTEXITCODE
+          "install took $([int]$sw.Elapsed.TotalSeconds)s, exit $code"
+          if ($code -ne 0) {
+            Get-ChildItem 'C:\Program Files\Microsoft SQL Server\*\Setup Bootstrap\Log' -Recurse -Filter Summary.txt -ErrorAction SilentlyContinue | Get-Content -Tail 80
+            exit 1
+          }
+          if ((Get-Service SQLBrowser).Status -ne 'Running') {
+            "starting SQLBrowser by hand"
+            Set-Service SQLBrowser -StartupType Automatic
+            Start-Service SQLBrowser
+            Start-Sleep 3
+          }
+          Get-Service | Where-Object { $_.Name -like '*OLAP*' -or $_.Name -like '*Browser*' } | Format-Table Name, Status, StartType
+      - name: Restore the sample cube twice and give the read-only account a role on one
+        working-directory: spikes/xmla-read-only-account
+        run: |
+          if (-not (Get-Command Invoke-ASCmd -ErrorAction SilentlyContinue)) { Install-Module SqlServer -Force -AllowClobber -Scope CurrentUser }
+          Import-Module SqlServer
+          $server = 'localhost\SCOOTMD'
+          New-Item -ItemType Directory -Force C:\asbak | Out-Null
+          Invoke-WebRequest -Uri 'https://github.com/microsoft/sql-server-samples/releases/download/adventureworks-analysis-services/adventure-works-multidimensional-model-full-database-backup.zip' -OutFile C:\asbak\aw.zip
+          Expand-Archive C:\asbak\aw.zip -DestinationPath C:\asbak
+          icacls C:\asbak /grant 'Everyone:(OI)(CI)F' /T | Select-Object -Last 1
+          $abf = (Get-ChildItem C:\asbak -Recurse -Filter *.abf | Select-Object -First 1).FullName
+          Restore-ASDatabase -Server $server -RestoreFile $abf -Name awmd -AllowOverwrite
+          Restore-ASDatabase -Server $server -RestoreFile $abf -Name awmd2 -AllowOverwrite
+
+          $srv = New-Object Microsoft.AnalysisServices.Server
+          $srv.Connect($server)
+          "server mode: $($srv.ServerMode), version $($srv.Version)"
+          "server roles: $(($srv.Roles | ForEach-Object { $_.Name + ' = ' + (($_.Members | ForEach-Object Name) -join ', ') }) -join '; ')"
+          $db = $srv.Databases.FindByName('awmd')
+          $db2 = $srv.Databases.FindByName('awmd2')
+          "awmd has ID $($db.ID), awmd2 has ID $($db2.ID)"
+          "roles that came with the backup: $(($db.Roles | ForEach-Object Name) -join ', ')"
+          $role = $db.Roles.Add('reader')
+          [void]$role.Members.Add((New-Object Microsoft.AnalysisServices.RoleMember("$env:COMPUTERNAME\scootro")))
+          $role.Update()
+          $dp = $db.DatabasePermissions.Add($role.ID)
+          $dp.Read = [Microsoft.AnalysisServices.ReadAccess]::Allowed
+          $dp.Update()
+          foreach ($cube in $db.Cubes) {
+            $cp = $cube.CubePermissions.Add($role.ID)
+            $cp.Read = [Microsoft.AnalysisServices.ReadAccess]::Allowed
+            $cp.Update()
+            "cube permission on $($cube.Name): Read=$($cp.Read) Write=$($cp.Write) ReadDefinition=$($cp.ReadDefinition) Process=$($cp.Process)"
+          }
+          "database permission: Read=$($dp.Read) ReadDefinition=$($dp.ReadDefinition) Process=$($dp.Process) Administer=$($dp.Administer)"
+          "role reader members: $(($role.Members | ForEach-Object Name) -join ', ')"
+          $srv.Disconnect()
+          "AWMD_ID=$($db.ID)" >> $env:GITHUB_ENV
+          "AWMD2_ID=$($db2.ID)" >> $env:GITHUB_ENV
+      - name: Instance lookup on 2382, then log in as the read-only account at the port it gave
+        working-directory: spikes/xmla-read-only-account
+        run: |
+          $env:SSAS_USER = $env:SSAS_USER_RO
+          $env:SSAS_PASSWORD = $env:SSAS_PASSWORD_RO
+          "::group::lookup, no login"
+          ./probe.exe -mode lookup -addr 127.0.0.1:2382 -instance SCOOTMD
+          "::endgroup::"
+          "::group::resolve and query as the read-only account"
+          ./probe.exe -mode resolve -addr 127.0.0.1:2382 -instance SCOOTMD -catalog awmd -queryfile queries/doctor.dax
+          "resolve-and-query [ro] -> exit $LASTEXITCODE"
+          "::endgroup::"
+          exit 0
+      - name: Run the probe matrix
+        working-directory: spikes/xmla-read-only-account
+        run: |
+          $p = Get-Process msmdsrv
+          $port = (Get-NetTCPConnection -State Listen -OwningProcess $p.Id | Where-Object { $_.LocalAddress -in '0.0.0.0', '::' } | Select-Object -First 1).LocalPort
+          "instance SCOOTMD listens on $port"
+          ./run.ps1 -Mode multidimensional -Addr "127.0.0.1:$port" -Db awmd -DbId $env:AWMD_ID -NoRoleDb awmd2 -NoRoleDbId $env:AWMD2_ID
+
+  tabular:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: spikes/xmla-read-only-account/go.mod
+          cache: false
+      - name: Build the probe (no cgo)
+        working-directory: spikes/xmla-read-only-account
+        env:
+          CGO_ENABLED: "0"
+        run: go build -o probe.exe .
+      - name: Two local accounts and the SSAS install
+        run: |
+          foreach ($a in @(@('scootntlm', 'ADMIN'), @('scootro', 'RO'))) {
+            $pw = [guid]::NewGuid().ToString() + 'Aa1!'
+            "::add-mask::$pw"
+            New-LocalUser -Name $a[0] -Password (ConvertTo-SecureString $pw -AsPlainText -Force) -PasswordNeverExpires | Out-Null
+            "SSAS_USER_$($a[1])=$env:COMPUTERNAME\$($a[0])" >> $env:GITHUB_ENV
+            "SSAS_PASSWORD_$($a[1])=$pw" >> $env:GITHUB_ENV
+          }
+          Add-LocalGroupMember -Group Administrators -Member scootntlm
+          Add-LocalGroupMember -Group Users -Member scootro
+          "--- local groups ---"
+          "Administrators: $((Get-LocalGroupMember Administrators | ForEach-Object Name) -join ', ')"
+          "Users: $((Get-LocalGroupMember Users | ForEach-Object Name) -join ', ')"
+          choco install sql-server-2022 -y --no-progress --params "'/FEATURES=AS /ASSERVERMODE=TABULAR /INSTANCENAME=MSSQLSERVER /ASSYSADMINACCOUNTS=BUILTIN\Administrators'"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Deploy the model twice and give the read-only account a role on one
+        working-directory: spikes/xmla-read-only-account
+        run: |
+          if (-not (Get-Command Invoke-ASCmd -ErrorAction SilentlyContinue)) { Install-Module SqlServer -Force -AllowClobber -Scope CurrentUser }
+          Import-Module SqlServer
+          $model = Get-Content model.tmsl.json -Raw
+          foreach ($name in 'probe', 'norole') {
+            Invoke-ASCmd -Server localhost -Query ($model -replace '"probe"', "`"$name`"")
+            Invoke-ASCmd -Server localhost -Query "{ `"refresh`": { `"type`": `"full`", `"objects`": [ { `"database`": `"$name`" } ] } }"
+          }
+          $role = @{ createOrReplace = @{ object = @{ database = 'probe'; role = 'reader' }; role = @{ name = 'reader'; modelPermission = 'read'; members = @(@{ memberName = "$env:COMPUTERNAME\scootro" }) } } } | ConvertTo-Json -Depth 8
+          $role
+          Invoke-ASCmd -Server localhost -Query $role
+          "--- roles as the server holds them ---"
+          Invoke-ASCmd -Server localhost -Database probe -Query 'SELECT [Name], [ModelPermission] FROM $SYSTEM.TMSCHEMA_ROLES'
+          Invoke-ASCmd -Server localhost -Database probe -Query 'SELECT [MemberName], [MemberType] FROM $SYSTEM.TMSCHEMA_ROLE_MEMBERSHIPS'
+          $srv = New-Object Microsoft.AnalysisServices.Server
+          $srv.Connect('localhost')
+          "server mode: $($srv.ServerMode), version $($srv.Version)"
+          "server roles: $(($srv.Roles | ForEach-Object { $_.Name + ' = ' + (($_.Members | ForEach-Object Name) -join ', ') }) -join '; ')"
+          "PROBE_ID=$($srv.Databases.FindByName('probe').ID)" >> $env:GITHUB_ENV
+          "NOROLE_ID=$($srv.Databases.FindByName('norole').ID)" >> $env:GITHUB_ENV
+          $srv.Disconnect()
+      - name: Run the probe matrix
+        working-directory: spikes/xmla-read-only-account
+        run: ./run.ps1 -Mode tabular -Addr 127.0.0.1:2383 -Db probe -DbId $env:PROBE_ID -NoRoleDb norole -NoRoleDbId $env:NOROLE_ID

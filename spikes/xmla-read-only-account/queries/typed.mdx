@@ -1,0 +1,17 @@
+WITH
+  MEMBER [Measures].[p_int] AS 42
+  MEMBER [Measures].[p_big] AS 9007199254740993
+  MEMBER [Measures].[p_dbl] AS 0.1
+  MEMBER [Measures].[p_third] AS 1 / 3
+  MEMBER [Measures].[p_inf] AS 1 / 0
+  MEMBER [Measures].[p_str] AS "héllo <&> 日本"
+  MEMBER [Measures].[p_empty] AS ""
+  MEMBER [Measures].[p_date] AS CDate("2024-02-29 13:14:15")
+  MEMBER [Measures].[p_bool] AS (1 = 1)
+  MEMBER [Measures].[p_null] AS NULL
+SELECT {[Measures].[p_int], [Measures].[p_big], [Measures].[p_dbl], [Measures].[p_third], [Measures].[p_inf],
+        [Measures].[p_str], [Measures].[p_empty], [Measures].[p_date], [Measures].[p_bool], [Measures].[p_null],
+        [Measures].[Internet Sales Amount], [Measures].[Internet Order Quantity],
+        [Measures].[Internet Gross Profit Margin], [Measures].[Reseller Sales Amount]} ON COLUMNS,
+  [Product].[Category].MEMBERS ON ROWS
+FROM [Adventure Works]

@@ -1,0 +1,11 @@
+WITH
+  MEMBER [Measures].[p_int] AS 42
+  MEMBER [Measures].[p_dbl] AS 0.1
+  MEMBER [Measures].[p_str] AS "text"
+  MEMBER [Measures].[p_date] AS CDate("2024-02-29 13:14:15")
+  MEMBER [Measures].[p_bool] AS (1 = 1)
+  MEMBER [Measures].[p_null] AS NULL
+  MEMBER [Measures].[boom] AS IIF([t].[name].CURRENTMEMBER IS [t].[name].[name].MEMBERS.ITEM(1), Error("boom"), 1)
+SELECT {[Measures].[p_int], [Measures].[p_dbl], [Measures].[p_str], [Measures].[p_date], [Measures].[p_bool], [Measures].[p_null], [Measures].[boom]} ON COLUMNS,
+  [t].[name].[name].MEMBERS DIMENSION PROPERTIES MEMBER_CAPTION, MEMBER_KEY, MEMBER_VALUE ON ROWS
+FROM [Model]

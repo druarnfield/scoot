@@ -1,0 +1,4 @@
+WITH MEMBER [Measures].[one] AS 1
+SELECT {[Measures].[one]} ON COLUMNS,
+  [t].[id].[id].MEMBERS * [t].[at].[at].MEMBERS DIMENSION PROPERTIES MEMBER_CAPTION, MEMBER_VALUE ON ROWS
+FROM [Model]

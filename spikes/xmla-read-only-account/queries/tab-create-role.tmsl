@@ -1,0 +1,1 @@
+{ "createOrReplace": { "object": { "database": "__DB__", "role": "intruder" }, "role": { "name": "intruder", "modelPermission": "read" } } }

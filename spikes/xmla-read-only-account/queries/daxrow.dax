@@ -1,0 +1,1 @@
+EVALUATE ROW("i", 42, "dbl", 0.1, "s", "x", "dt", DATE(2024, 2, 29), "b", TRUE(), "blank", BLANK())
