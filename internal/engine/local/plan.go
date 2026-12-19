@@ -84,6 +84,9 @@ func (e *Engine) Plan(ctx context.Context, req engine.PlanRequest) (result engin
 		src := prep.project.Source(pipeline.File.Source)
 		conn, tried := sources[src.Name]
 		if !tried || conn.SSAS != nil {
+			// The connection before it has had its statement; what else
+			// it holds, its trace file above all, is released here.
+			conn.Close()
 			conn = pipelinerun.ConnectSource(ctx, db, fmt.Sprintf("src_%d", len(sources)), src, prep.lookup, nil, nil)
 			sources[src.Name] = conn
 		}
