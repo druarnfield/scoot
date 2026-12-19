@@ -1,0 +1,3 @@
+SELECT {[Measures].[Internet Sales Amount], [Measures].[Internet Order Quantity]} ON COLUMNS,
+  [Product].[Category].[Category].MEMBERS ON ROWS
+FROM [Adventure Works]

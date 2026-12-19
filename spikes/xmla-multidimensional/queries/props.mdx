@@ -1,0 +1,4 @@
+SELECT {[Measures].[Internet Sales Amount]} ON COLUMNS,
+  HEAD([Date].[Date].[Date].MEMBERS, 5)
+    DIMENSION PROPERTIES MEMBER_KEY, MEMBER_VALUE, MEMBER_UNIQUE_NAME, [Date].[Date].[Day Name] ON ROWS
+FROM [Adventure Works]

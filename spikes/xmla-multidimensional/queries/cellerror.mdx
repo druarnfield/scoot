@@ -1,0 +1,4 @@
+WITH MEMBER [Measures].[boom] AS IIF([Product].[Category].CURRENTMEMBER IS [Product].[Category].[Category].MEMBERS.ITEM(2), Error("boom"), 1)
+SELECT {[Measures].[Internet Order Quantity], [Measures].[boom]} ON COLUMNS,
+  [Product].[Category].[Category].MEMBERS ON ROWS
+FROM [Adventure Works]

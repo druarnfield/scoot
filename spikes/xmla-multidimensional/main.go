@@ -139,7 +139,8 @@ var (
 	addr      = flag.String("addr", "127.0.0.1:2383", "host:port")
 	user      = flag.String("user", os.Getenv("SSAS_USER"), `DOMAIN\user`)
 	pass      = flag.String("pass", os.Getenv("SSAS_PASSWORD"), "password")
-	catalog   = flag.String("catalog", "probe", "database")
+	catalog   = flag.String("catalog", "awmd", "database")
+	format    = flag.String("format", "Tabular", "the Format property: Tabular or Multidimensional")
 	queryFile = flag.String("queryfile", "", "file holding the statement")
 	query2    = flag.String("queryfile2", "", "optional second statement on the same connection, sent with the SessionId")
 	negotiate = flag.String("negotiate", "azure", "azure, or a hex flag word such as e2088237 for a hand-built NEGOTIATE")
@@ -287,7 +288,7 @@ func execute(conn net.Conn, r *bufio.Reader, send, recv *dir, statement, session
 	}
 	env := `<Envelope xmlns="http://schemas.xmlsoap.org/soap/envelope/">` + header +
 		`<Body><Execute xmlns="urn:schemas-microsoft-com:xml-analysis"><Command><Statement>` + esc.String() +
-		`</Statement></Command><Properties><PropertyList><Format>Tabular</Format><Catalog>` + *catalog +
+		`</Statement></Command><Properties><PropertyList><Format>` + *format + `</Format><Catalog>` + *catalog +
 		`</Catalog></PropertyList></Properties></Execute></Body></Envelope>`
 
 	var msg []byte
@@ -400,7 +401,7 @@ func execute(conn net.Conn, r *bufio.Reader, send, recv *dir, statement, session
 		sid = string(m[1])
 		logf("%s: SessionId present in response (%d chars)", name, len(sid))
 	}
-	return sid, !fault && out.rows > 0
+	return sid, !fault && (out.rows > 0 || *format != "Tabular")
 }
 
 func hist(m map[int]int) string {
