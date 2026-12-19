@@ -1,0 +1,97 @@
+package xmlatest
+
+import (
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+)
+
+// ServerKind is an SSAS server mode. Its value names the variables and the
+// subtests of that mode.
+type ServerKind string
+
+const (
+	Tabular          ServerKind = "tabular"
+	Multidimensional ServerKind = "multidimensional"
+)
+
+// ServerKinds are the server modes the live suite runs against.
+var ServerKinds = []ServerKind{Tabular, Multidimensional}
+
+// The variables that say where real SSAS servers are. The host and the
+// account serve both modes; each mode has variables of its own for the rest:
+// SCOOT_TEST_SSAS_<MODE>_DATABASE, _NOROLE_DATABASE, and one of _PORT and
+// _INSTANCE. A mode whose _DATABASE is unset has no server.
+const (
+	EnvLiveHost     = "SCOOT_TEST_SSAS_HOST"
+	EnvLiveUser     = "SCOOT_TEST_SSAS_USER" // DOMAIN\user, or user@domain
+	EnvLivePassword = "SCOOT_TEST_SSAS_PASSWORD"
+	// EnvLiveRequire names a mode whose server must be there: with it, a
+	// missing server is an error and not a skip. The runner job sets it.
+	EnvLiveRequire = "SCOOT_TEST_SSAS_REQUIRE"
+)
+
+func (k ServerKind) variable(name string) string {
+	return "SCOOT_TEST_SSAS_" + strings.ToUpper(string(k)) + "_" + name
+}
+
+// DatabaseVariable is the variable that says whether the mode has a server.
+func (k ServerKind) DatabaseVariable() string { return k.variable("DATABASE") }
+
+// LiveServer is a real server, and the account and databases to use on it.
+type LiveServer struct {
+	Host string
+	// One of Port and Instance is set.
+	Port     int
+	Instance string
+
+	User, Domain, Password string
+
+	Database string
+	// NoRoleDatabase is a database on the server that the account has no
+	// role on, or empty.
+	NoRoleDatabase string
+}
+
+// Live is the mode's real server and whether the variables name one. A server
+// that is half named is an error.
+func Live(mode ServerKind) (srv LiveServer, found bool, err error) {
+	required := ServerKind(os.Getenv(EnvLiveRequire))
+	if required != "" && required != Tabular && required != Multidimensional {
+		return LiveServer{}, false, fmt.Errorf("%s is %q: it is %s or %s", EnvLiveRequire, required, Tabular, Multidimensional)
+	}
+	if os.Getenv(mode.DatabaseVariable()) == "" {
+		if required == mode {
+			return LiveServer{}, false, fmt.Errorf("%s requires a %s server, and %s is not set", EnvLiveRequire, mode, mode.DatabaseVariable())
+		}
+		return LiveServer{}, false, nil
+	}
+	for _, name := range []string{EnvLiveHost, EnvLiveUser, EnvLivePassword} {
+		if os.Getenv(name) == "" {
+			return LiveServer{}, false, fmt.Errorf("%s is set and %s is not", mode.DatabaseVariable(), name)
+		}
+	}
+
+	srv = LiveServer{
+		Host:           os.Getenv(EnvLiveHost),
+		Instance:       os.Getenv(mode.variable("INSTANCE")),
+		User:           os.Getenv(EnvLiveUser),
+		Password:       os.Getenv(EnvLivePassword),
+		Database:       os.Getenv(mode.DatabaseVariable()),
+		NoRoleDatabase: os.Getenv(mode.variable("NOROLE_DATABASE")),
+	}
+	if domain, user, ok := strings.Cut(srv.User, `\`); ok {
+		srv.Domain, srv.User = domain, user
+	}
+	port := os.Getenv(mode.variable("PORT"))
+	if (port == "") == (srv.Instance == "") {
+		return LiveServer{}, false, fmt.Errorf("set one of %s and %s", mode.variable("PORT"), mode.variable("INSTANCE"))
+	}
+	if port != "" {
+		if srv.Port, err = strconv.Atoi(port); err != nil {
+			return LiveServer{}, false, fmt.Errorf("%s is %q, not a port number", mode.variable("PORT"), port)
+		}
+	}
+	return srv, true, nil
+}
