@@ -132,6 +132,35 @@ func TestPlanTextOfOracleSources(t *testing.T) {
 	}
 }
 
+// An SSAS plan reads as any other: the same marks, actions, changes and
+// blocks, and exit 1 for what is blocked.
+func TestPlanTextOfSSASPipelines(t *testing.T) {
+	r := planCommand(planEngine{result: planned(t, "ssas_pipelines")}, nil)
+	if r.code != 1 || r.stderr != "" {
+		t.Errorf("exit %d, stderr %q; want exit 1 for the blocked pipelines, and no stderr", r.code, r.stderr)
+	}
+	goldenText(t, "plan_ssas_pipelines.txt", r.stdout)
+	for _, want := range []string{
+		"! budget ", "REPLACE TABLE", "~ Amount  decimal(19,4) -> float",
+		"! sales ", "CREATE TABLE", "grouped by Month", "warning: Region is a string whose length an SSAS result does not give",
+		"x photos ", "x sales_old ", "0xC1180001", "x sales_shut ", "Plan: 2 would run, 3 blocked, 0 skipped, 2 warnings.",
+	} {
+		if !strings.Contains(r.stdout, want) {
+			t.Errorf("the text lacks %q:\n%s", want, r.stdout)
+		}
+	}
+}
+
+// The header's line that no source rows were read says what follows from it:
+// what a permission on the rows would refuse is met only by a run.
+func TestPlanTextSaysACleanPlanDoesNotProveTheRowsCanBeRead(t *testing.T) {
+	r := planCommand(planEngine{result: firstRun()}, nil)
+	const want = "Metadata only: no source rows were read. A clean plan does not prove the account may read the rows.\n"
+	if header, _, _ := strings.Cut(r.stdout, "\n\n"); !strings.Contains(header+"\n", want) {
+		t.Errorf("the header does not say %q:\n%s", want, header)
+	}
+}
+
 // An Oracle query's warnings each show on their column's line; an
 // overridden column's line shows none.
 func TestPlanTextOfOracleQueries(t *testing.T) {

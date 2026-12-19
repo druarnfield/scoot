@@ -11,8 +11,8 @@ import (
 	"github.com/druarnfield/scoot/internal/xmla/xmlatest"
 )
 
-// The image's `run` loads a target from an SSAS source with nothing but
-// what the image holds: the XMLA client and the table function are scoot's
+// The image's `plan` shows an SSAS pipeline and its `run` loads the target,
+// with nothing but what the image holds: the XMLA client and the table function are scoot's
 // own Go, so no extension is loaded for it. The fake listens on the host's
 // loopback, where the container's network is the host's.
 func TestImageSSASPipeline(t *testing.T) {
@@ -37,6 +37,22 @@ func TestImageSSASPipeline(t *testing.T) {
 	})
 	vars := f.Env()
 	vars["CUBE_PASSWORD"] = xmlatest.Password
+
+	planned := scootCommand(t, img, dir, vars, "plan")
+	if planned.code != 0 || planned.stderr != "" {
+		t.Fatalf("plan: exit %d, stderr %q; want exit 0 and nothing on stderr\n%s", planned.code, planned.stderr, planned.stdout)
+	}
+	for _, text := range []string{
+		"no source rows were read. A clean plan does not prove the account may read the rows.",
+		"! sales", "CREATE TABLE", "+ Sales[Id]      bigint", "+ Sales[Amount]  decimal(19,4)", "+ Sales[Note]    nvarchar(4000)", "Plan: 1 would run, 0 blocked",
+	} {
+		if !strings.Contains(planned.stdout, text) {
+			t.Errorf("plan does not say %q:\n%s", text, planned.stdout)
+		}
+	}
+	if !mssql.Null(f.Query("SELECT OBJECT_ID(N'" + f.Table("sales") + "')")[0][0]) {
+		t.Error("plan created the target")
+	}
 
 	r := scootRun(t, img, dir, vars)
 	if r.code != 0 {

@@ -3,6 +3,7 @@ package local_test
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -48,12 +49,26 @@ func newCubeOn(t *testing.T, opts xmlatest.Options, instance, rest string) *cube
 		"scoot_project.yaml": c.f.ProjectFile(),
 		"sources/cube.yaml": fmt.Sprintf("type: ssas\nhost: %s\n%s\ndatabase: Sales\nuser: %s\\%s\npassword: {env: CUBE_PASSWORD}\n",
 			c.srv.Host(), at, xmlatest.Domain, xmlatest.User),
-		"pipelines/sales.yaml": "source: cube\nlanguage: dax\nquery: " + cubeStatement + "\ntarget: " + c.f.Table("sales") + "\n" + rest,
 	})
+	c.pipeline(t, "sales", cubeStatement, rest)
 	c.vars = c.f.Env()
 	c.vars["CUBE_PASSWORD"] = xmlatest.Password
 	c.vars[engine.EnvTempDir] = filepath.Join(t.TempDir(), "spill")
 	return c
+}
+
+// pipeline writes a pipeline of this name that sends this statement and whose
+// target is the fixture's table of the same name. rest is as newCube has it.
+func (c *cube) pipeline(t *testing.T, name, statement, rest string) {
+	t.Helper()
+	dir := filepath.Join(c.dir, "pipelines")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	text := "source: cube\nlanguage: dax\nquery: " + statement + "\ntarget: " + c.f.Table(name) + "\n" + rest
+	if err := os.WriteFile(filepath.Join(dir, name+".yaml"), []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // serve makes the fake answer the statement with these rows of these fields.
@@ -82,6 +97,41 @@ func cubeRowset(fields []xmlatest.Field, rows ...[]string) string {
 func (c *cube) run(t *testing.T) (engine.RunResult, error) {
 	t.Helper()
 	return oracleRun(t, c.vars, c.dir)
+}
+
+func (c *cube) plan(t *testing.T) engine.PlanResult {
+	t.Helper()
+	result, err := oraclePlan(t, c.vars, c.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return result
+}
+
+// schemaBlockOnly is the start of a rowset's document, up to the end of its
+// schema block.
+func schemaBlockOnly(t *testing.T, document string) string {
+	t.Helper()
+	const end = "</xsd:schema>"
+	before, _, found := strings.Cut(document, end)
+	if !found {
+		t.Fatal("the document has no schema block")
+	}
+	return before + end
+}
+
+// written is each column of a planned definition as targetColumns writes a
+// live one.
+func written(definition []engine.DefinitionColumn) []string {
+	var out []string
+	for _, c := range definition {
+		null := "NOT NULL"
+		if c.Nullable {
+			null = "NULL"
+		}
+		out = append(out, c.Column+" "+c.Type+" "+null)
+	}
+	return out
 }
 
 // landed is every row of the target, each as the given expressions joined
@@ -313,19 +363,160 @@ func TestAnSSASSourceThatRefusesTheLoginIsUnreachable(t *testing.T) {
 	}
 }
 
-// `plan` does not read an SSAS source yet: it says so, and nothing is sent.
-func TestPlanDoesNotReadAnSSASSourceYet(t *testing.T) {
+// Plan sends the statement and stops at the schema block. The fake here sends
+// that block and then nothing, with the response never ended, so a plan that
+// waited for a row would not return. Two pipelines of one source each have
+// their statement sent, and every connection is closed. Run then makes the
+// target plan showed.
+func TestPlanOfAnSSASPipelineStopsAtTheSchemaBlockAndAgreesWithRun(t *testing.T) {
+	t.Parallel()
+	c := newCube(t, "strategy: full\ncolumns: {\"Sales[Customer Name]\": {type: nvarchar(40)}, \"Sales[Id]\": {nullable: false}}\n")
+	c.pipeline(t, "months", "EVALUATE Months", "strategy: group_replace\ngroup_by: [month]\nclustered_index: [amount, MONTH]\n")
+	document := cubeRowset(cubeEveryType, []string{"1", "-7", "0.5", "1.5", "Ann", "2024-02-29T13:14:15", "true"})
+	months := cubeRowset(cubeMonths, []string{"1", "north", "10.5"})
+	c.srv.Stall(cubeStatement, schemaBlockOnly(t, document))
+	c.srv.Stall("EVALUATE Months", schemaBlockOnly(t, months))
+
+	result := c.plan(t)
+	c.srv.AwaitDisconnect(t)
+	if stats := c.srv.Stats(); stats.Statements != 2 || stats.Connections != 2 {
+		t.Errorf("the server saw %d statements on %d connections, want 2 on 2", stats.Statements, stats.Connections)
+	}
+	if want := (engine.PlanSummary{Selected: 2, WouldRun: 2, Warnings: 1}); result.Summary != want {
+		t.Errorf("summary = %+v, want %+v", result.Summary, want)
+	}
+	if exists(t, c.f, "sales") || exists(t, c.f, "months") {
+		t.Error("plan created a table")
+	}
+	sales, grouped := planned(t, result, "sales"), planned(t, result, "months")
+	if !sales.FirstRun || sales.Action == nil || *sales.Action != engine.ActionCreateTable || len(sales.Warnings) != 0 {
+		t.Errorf("sales: %+v", sales)
+	}
+	if !slices.Equal(grouped.GroupBy, []string{"Month"}) || !slices.Equal(grouped.ClusteredIndex, []string{"Amount", "Month"}) {
+		t.Errorf("months: group_by %q, clustered_index %q", grouped.GroupBy, grouped.ClusteredIndex)
+	}
+	if len(grouped.Warnings) != 1 || grouped.Warnings[0].Code != engine.WarnUnknownStringLength ||
+		grouped.Warnings[0].Column == nil || *grouped.Warnings[0].Column != "Region" {
+		t.Errorf("months: warnings %+v, want unknown_string_length on Region", grouped.Warnings)
+	}
+
+	c.srv.Reply(cubeStatement, document)
+	c.srv.Reply("EVALUATE Months", months)
+	ran, err := c.run(t)
+	everySucceeded(t, ran, err)
+	for _, p := range []engine.PipelinePlan{sales, grouped} {
+		if made, shown := targetColumns(t, c.f, p.Pipeline), written(p.Definition); !slices.Equal(made, shown) {
+			t.Errorf("%s: run made\n     %q\nplan showed\n     %q", p.Pipeline, made, shown)
+		}
+	}
+}
+
+// Against a target that exists, plan shows the action and the definition
+// changes run then makes: none for the same schema block, and each changed,
+// added and removed column for another.
+func TestPlanOfALaterSSASRunShowsWhatRunDoes(t *testing.T) {
 	t.Parallel()
 	c := newCube(t, "strategy: full\n")
-	planned, err := oraclePlan(t, c.vars, c.dir)
-	if err != nil {
-		t.Fatal(err)
+	c.serve(cubeMonths, []string{"1", "north", "10.5"})
+	ran, err := c.run(t)
+	succeeded(t, ran, err)
+
+	same := planned(t, c.plan(t), "sales")
+	if same.Action == nil || *same.Action != engine.ActionTruncateAndSwitch || len(same.DefinitionChanges) != 0 || same.FirstRun {
+		t.Errorf("the same schema block: %+v", same)
 	}
-	if p := blockedBy(t, planned, "sales", engine.BlockSourceMetadataFailed); p.Block != nil && !strings.Contains(p.Block.Message, "cannot read an ssas source yet") {
-		t.Errorf("plan's block: %s", p.Block.Message)
+
+	c.serve([]xmlatest.Field{{Name: "Month", Type: "xsd:string"}, {Name: "Amount", Type: "xsd:decimal"}, {Name: "Closed", Type: "xsd:boolean"}},
+		[]string{"2024-01", "11", "true"})
+	p := planned(t, c.plan(t), "sales")
+	if p.Action == nil || *p.Action != engine.ActionReplaceTable || !p.GrantsLost || p.TargetRows == nil || *p.TargetRows != 1 {
+		t.Errorf("another schema block: %+v", p)
 	}
-	if stats := c.srv.Stats(); stats.Connections != 0 {
-		t.Errorf("the server saw %d connections, want none", stats.Connections)
+	var changes []string
+	for _, change := range p.DefinitionChanges {
+		changes = append(changes, string(change.Change)+" "+*change.Column)
+	}
+	slices.Sort(changes)
+	if want := []string{"column_added Closed", "column_removed Region", "type_changed Month"}; !slices.Equal(changes, want) {
+		t.Errorf("changes %q, want %q", changes, want)
+	}
+	ran, err = c.run(t)
+	succeeded(t, ran, err)
+	if got, want := targetColumns(t, c.f, "sales"), []string{"Month nvarchar(4000) NULL", "Amount decimal(19,4) NULL", "Closed bit NULL"}; !slices.Equal(got, want) {
+		t.Errorf("the target's columns: got %q, want %q", got, want)
+	}
+}
+
+// Step 1's blocks apply to an SSAS pipeline as they stand, in plan and in run
+// with the same words. What the server refused carries its code and message.
+func TestPlanBlocksAnSSASPipelineAsRunFailsIt(t *testing.T) {
+	t.Parallel()
+	big := []xmlatest.Field{{Name: "Id", Type: "xsd:long"}, {Name: "Big", Type: "xsd:unsignedLong"}}
+	twins := []xmlatest.Field{{Name: "Id", Type: "xsd:long"}, {Name: "ID", Type: "xsd:long"}}
+	for name, tc := range map[string]struct {
+		opts     xmlatest.Options
+		password string
+		rest     string
+		document string
+		code     engine.PipelineErrorCode
+		says     []string
+	}{
+		"a refused login": {password: "not-the-password", document: cubeRowset(cubeMonths), code: engine.BlockSourceUnreachable, says: []string{"cube"}},
+		"an unknown database": {
+			opts: xmlatest.Options{Databases: []string{"Other"}}, document: cubeRowset(cubeMonths),
+			code: engine.BlockSourceMetadataFailed, says: []string{"0xC1180001", "or the database does not exist"},
+		},
+		"a refused statement": {
+			document: xmlatest.Fault(xmlatest.Error{Code: 0xC1010009, Description: "Failed to resolve name 'Salez'."}),
+			code:     engine.BlockSourceMetadataFailed, says: []string{"0xC1010009", "Failed to resolve name 'Salez'."},
+		},
+		"a refused type":              {document: cubeRowset(big), code: engine.BlockRefusedType, says: []string{"column Big is xsd:unsignedLong"}},
+		"an override of no column":    {document: cubeRowset(cubeMonths), rest: "columns: {Regoin: {type: nvarchar(20)}}\n", code: engine.BlockOverrideColumnMissing, says: []string{"Regoin"}},
+		"two names alike":             {document: cubeRowset(twins), code: engine.BlockInvalidColumnNames, says: []string{"ID"}},
+		"a grouping column not there": {document: cubeRowset(cubeMonths), rest: "group_by: [Year]\n", code: engine.BlockInvalidGroupBy, says: []string{"Year"}},
+		"an index column not there":   {document: cubeRowset(cubeMonths), rest: "clustered_index: [Year]\n", code: engine.BlockInvalidClusteredIndex, says: []string{"Year"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			strategy := "strategy: full\n"
+			if strings.HasPrefix(tc.rest, "group_by") {
+				strategy = "strategy: group_replace\n"
+			}
+			c := newCubeOn(t, tc.opts, "", strategy+tc.rest)
+			if tc.password != "" {
+				c.vars["CUBE_PASSWORD"] = tc.password
+			}
+			c.srv.Reply(cubeStatement, tc.document)
+
+			p := blockedBy(t, c.plan(t), "sales", tc.code)
+			c.srv.AwaitDisconnect(t)
+			if p.Block == nil {
+				t.FailNow()
+			}
+			says(t, p.Block.Message, tc.says...)
+			if tc.password != "" && strings.Contains(p.Block.Message, tc.password) {
+				t.Errorf("the block holds the password: %s", p.Block.Message)
+			}
+			ran, err := c.run(t)
+			if got := failedPipeline(t, ran, err, tc.code).Error.Message; got != p.Block.Message {
+				t.Errorf("run says\n     %q\nplan said\n     %q", got, p.Block.Message)
+			}
+		})
+	}
+}
+
+// A source that cannot be opened is tried once however many pipelines read
+// it: a wrong password is one bad login, not one for each.
+func TestPlanTriesAnSSASSourceThatRefusesTheLoginOnce(t *testing.T) {
+	t.Parallel()
+	c := newCube(t, "strategy: full\n")
+	c.pipeline(t, "months", "EVALUATE Months", "strategy: full\n")
+	c.vars["CUBE_PASSWORD"] = "not-the-password"
+	result := c.plan(t)
+	blockedBy(t, result, "sales", engine.BlockSourceUnreachable)
+	blockedBy(t, result, "months", engine.BlockSourceUnreachable)
+	if stats := c.srv.Stats(); stats.Connections != 1 {
+		t.Errorf("the server saw %d connections, want 1", stats.Connections)
 	}
 }
 
