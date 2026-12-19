@@ -90,6 +90,12 @@ const (
 	DefaultTempDir = "/tmp/scoot"
 )
 
+// EnvXMLATrace names the variable that switches the XMLA trace on: the path
+// of a file the plaintext of the wire of every SSAS connection is appended
+// to (SSAS spec #123, section 13). It is the only way to switch it on; no
+// project file has a key for it.
+const EnvXMLATrace = "SCOOT_XMLA_TRACE"
+
 // The variables the extensions' TLS library reads for the CA bundle.
 const (
 	EnvCAFile = "SSL_CERT_FILE"

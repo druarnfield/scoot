@@ -552,3 +552,39 @@ func TestOnlyAPlanWithAnSSASPipelineSaysACleanPlanProvesNoPermission(t *testing.
 		}
 	}
 }
+
+// SCOOT_XMLA_TRACE switches the trace on for plan and doctor as for run, so
+// each warns on stderr that the file will hold real names and data. The
+// result on stdout is as it is without the variable.
+func TestPlanAndDoctorWarnThatAnXMLATraceHoldsRealNamesAndData(t *testing.T) {
+	vars := map[string]string{"SCOOT_XMLA_TRACE": "/tmp/wire.trace"}
+	for name, with := range map[string][2]result{
+		"plan":   {planCommand(planEngine{result: firstRun()}, vars), planCommand(planEngine{result: firstRun()}, nil)},
+		"doctor": {doctorCommand(doctorEngine{result: healthyDoctor()}, vars), doctorCommand(doctorEngine{result: healthyDoctor()}, nil)},
+	} {
+		traced, plain := with[0], with[1]
+		for _, want := range []string{"WARN", "SCOOT_XMLA_TRACE", "/tmp/wire.trace", "real names and data"} {
+			if !strings.Contains(traced.stderr, want) {
+				t.Errorf("%s: stderr does not say %q: %q", name, want, traced.stderr)
+			}
+		}
+		if strings.Count(traced.stderr, "\n") != 1 {
+			t.Errorf("%s: stderr is not one line: %q", name, traced.stderr)
+		}
+		if traced.stdout != plain.stdout || traced.code != plain.code {
+			t.Errorf("%s: the variable changed the result or the exit code", name)
+		}
+		if plain.stderr != "" {
+			t.Errorf("%s: stderr without the variable: %q", name, plain.stderr)
+		}
+	}
+	// As a JSON log line when the log format is JSON, and not below the level asked for.
+	r := planCommand(planEngine{result: firstRun()}, vars, "--log-format", "json")
+	var line struct{ Level, Msg, Event string }
+	if err := json.Unmarshal([]byte(r.stderr), &line); err != nil || line.Level != "warn" || line.Event != "log" || !strings.Contains(line.Msg, "real names and data") {
+		t.Errorf("the JSON log line is %q (%v)", r.stderr, err)
+	}
+	if r := planCommand(planEngine{result: firstRun()}, vars, "--log-level", "error"); r.stderr != "" {
+		t.Errorf("the warning shows at --log-level error: %q", r.stderr)
+	}
+}

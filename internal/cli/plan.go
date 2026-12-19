@@ -37,6 +37,7 @@ func (a App) planCommand(ctx context.Context, args []string) (int, error) {
 	if format != formatText && format != formatJSON {
 		return 0, usageError(fmt.Sprintf("--format is %s or %s, found %q", formatText, formatJSON, format))
 	}
+	a.warnOfXMLATrace()
 	opts := a.engineOptions()
 	if environment == "" {
 		environment, _ = opts.LookupEnv(EnvEnvironment)

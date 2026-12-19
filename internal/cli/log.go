@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -154,6 +155,19 @@ func (l *logger) Event(ev engine.Event) {
 // line writes a line of the CLI's own, about no run.
 func (l *logger) line(level engine.Level, msg string) {
 	l.Event(engine.Event{Event: engine.EventLog, Level: level, Message: msg})
+}
+
+// warnOfXMLATrace warns, in a command that is not a run, that the XMLA trace
+// is on. A run's warning is the engine's, a log line of the run; plan and
+// doctor have no log lines of the engine's, so the warning is the CLI's own
+// and their results are as they are without the trace.
+func (a App) warnOfXMLATrace() {
+	path, _ := a.lookupEnv(engine.EnvXMLATrace)
+	if path == "" || slices.Index(levels, a.log.minLevel()) > slices.Index(levels, engine.LevelWarn) {
+		return
+	}
+	a.log.line(engine.LevelWarn, fmt.Sprintf("%s names %s: what is sent to and received from every SSAS source this command connects to is written there. "+
+		"It will hold the real names and data of the cube, so treat it as you would the data, and never attach it to an issue", engine.EnvXMLATrace, path))
 }
 
 // problem writes a project problem as validate prints it: a bare `path:line:

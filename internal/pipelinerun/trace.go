@@ -5,13 +5,12 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/druarnfield/scoot/internal/engine"
 	"github.com/druarnfield/scoot/internal/ssas"
 )
 
-// EnvXMLATrace names the variable that switches the XMLA trace on: the path
-// of a file the plaintext of the wire is appended to (spec #123, section
-// 13). It is the only way to switch it on; no project file has a key for it.
-const EnvXMLATrace = "SCOOT_XMLA_TRACE"
+// EnvXMLATrace is the variable that switches the XMLA trace on.
+const EnvXMLATrace = engine.EnvXMLATrace
 
 // xmlaTrace is the open trace file of one SSAS connection.
 type xmlaTrace struct {
