@@ -32,7 +32,7 @@ _Avoid_: Batch, payload
 
 **Chunk**:
 One of the parts in which a pipeline run reads its extract: one statement sent to the source for one chunk value. A chunk is a part of the read and has no tie to a group.
-_Avoid_: Partition, slice, page, batch
+_Avoid_: Partition, slice, page (a chunk is not a page of results), batch
 
 **Chunk value**:
 The value that tells one chunk's statement which part of the source to read.
