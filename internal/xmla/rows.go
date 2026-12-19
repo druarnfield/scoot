@@ -5,8 +5,9 @@ package xmla
 //
 // The tokenizer reads only what a rowset holds after its schema block: row
 // elements, each a run of cells that hold text, and then the end tags that
-// close the document. It reads no comments, CDATA sections, processing
-// instructions or elements inside a cell, and says so when it meets one.
+// close the document. The one element it reads inside a cell is the server's
+// Error. It reads no comments, CDATA sections, processing instructions or
+// other elements inside a cell, and says so when it meets one.
 //
 // Scoot runs with asynchronous preemption off (ADR 0009), so a loop that
 // calls no function cannot be stopped by the scheduler or the collector.
@@ -156,12 +157,21 @@ func (r *Rows) column(name []byte, at int) int {
 // cell reads the rest of one cell, whose start tag was just read, into
 // r.row[i].
 func (r *Rows) cell(i int, form int, attrs []byte) error {
-	null := false
+	null, own := false, []byte(nil)
 	if len(attrs) > 0 {
 		var err error
-		if null, err = nilAttribute(attrs); err != nil {
+		if null, own, err = cellAttributes(attrs); err != nil {
 			return r.cellError(i, err)
 		}
+	}
+	// The column's declared type decides how the cell is read, and an xsi:type
+	// on the cell itself is not looked at. A column that declares none is read
+	// cell by cell, by each one's own type. The attributes are valid only until
+	// the next read.
+	kind := r.cols[i].Type
+	undeclared := kind == None
+	if undeclared {
+		kind = cellKind(own)
 	}
 	text := []byte(nil)
 	if form == tagStart {
@@ -173,6 +183,9 @@ func (r *Rows) cell(i int, form int, attrs []byte) error {
 			return err
 		}
 		if endForm != tagEnd {
+			if string(localName(name)) == "Error" {
+				return r.cellFailure(i, endForm, name)
+			}
 			return r.cellError(i, errors.New("the cell holds an element, "+string(name)+", where only text is read"))
 		}
 		if !bytes.Equal(name, r.names[i]) {
@@ -185,11 +198,13 @@ func (r *Rows) cell(i int, form int, attrs []byte) error {
 	if null {
 		return nil // the row was filled with nulls
 	}
-	// The column's declared type decides how the cell is read; an xsi:type
-	// on the cell itself is not looked at.
-	v, err := parseValue(r.cols[i].Type, text)
+	printed := string(text)
+	v, err := parseValue(kind, printed)
 	if err != nil {
 		return r.cellError(i, err)
+	}
+	if undeclared {
+		v.Text = printed
 	}
 	r.row[i] = v
 	return nil
@@ -197,12 +212,68 @@ func (r *Rows) cell(i int, form int, attrs []byte) error {
 
 // cellError is a Response error about one cell. It names the column and the
 // row and never holds the cell's value.
-func (r *Rows) cellError(i int, err error) error {
+func (r *Rows) cellError(i int, err error) *Error {
 	return &Error{
 		Kind: Response, Column: r.cols[i].Name, Row: r.n, err: err,
 		text: "row " + strconv.Itoa(r.n) + ", column " + strconv.Quote(r.cols[i].Name),
 	}
 }
+
+// cellFailure reads an Error element, whose first tag was just read, out of a
+// cell: SSAS Tabular puts one where an MDX cell raised an error. It is the
+// statement's failure, with the server's code and message as written. The rest
+// of the response is left unread.
+//
+// A Multidimensional server leaves such a cell out of the row instead. It
+// reads as a Null, and nothing on the wire says so (spec #123, section 5,
+// "Documented limit").
+func (r *Rows) cellFailure(i int, form int, name []byte) error {
+	failure := r.cellError(i, errors.New("the server gave an error in place of the cell's value"))
+	failure.Kind = Statement
+	if form == tagEmpty {
+		return failure
+	}
+	open := []string{string(name)} // the elements open inside the cell, innermost last
+	for len(open) > 0 {
+		if err := r.readText(); err != nil {
+			return r.ended(err)
+		}
+		form, name, _, err := r.readTag()
+		if err != nil {
+			return err
+		}
+		if form == tagStart {
+			open = append(open, string(name))
+		}
+		if form != tagEnd {
+			continue
+		}
+		last := len(open) - 1
+		if string(name) != open[last] {
+			return r.cellError(i, errors.New("the cell's "+open[last]+" element is closed by </"+string(name)+">"))
+		}
+		if last == 1 { // a child of the Error itself
+			text, err := r.unescape(r.text)
+			if err != nil {
+				return r.cellError(i, err)
+			}
+			switch string(localName(name)) {
+			case "ErrorCode":
+				failure.Code = string(bytes.TrimSpace(text))
+			case "Description":
+				failure.Message = string(text)
+			}
+		}
+		open = open[:last]
+	}
+	if failure.Message != "" {
+		failure.err = errors.New(failure.Message)
+	}
+	return failure
+}
+
+// localName is an element's name without its prefix.
+func localName(name []byte) []byte { return name[bytes.IndexByte(name, ':')+1:] }
 
 // finish reads what follows the last row: the end tags of the elements the
 // head of the response opened, and then the end of the message.
@@ -215,7 +286,7 @@ func (r *Rows) finish(form int, name []byte) error {
 		if last < 0 {
 			return responseError("the reply closes an element, %s, it did not open", name)
 		}
-		if local := name[bytes.IndexByte(name, ':')+1:]; string(local) != r.open[last] {
+		if string(localName(name)) != r.open[last] {
 			return responseError("the reply closes %s with </%s>", r.open[last], name)
 		}
 		r.open = r.open[:last]
@@ -345,32 +416,34 @@ func onlySpace(b []byte) bool {
 	return len(b) == 0 || len(bytes.TrimLeft(b, " \t\r\n")) == 0
 }
 
-// nilAttribute reports whether a start tag's attributes hold xsi:nil with a
-// true value. Every other attribute, a cell's own xsi:type among them, is
-// passed over.
-func nilAttribute(attrs []byte) (bool, error) {
-	null := false
+// cellAttributes reads a cell's start tag for the two attributes SSAS puts on
+// one: whether xsi:nil is true, and xsi:type as written, or nothing. Every
+// other attribute is passed over.
+func cellAttributes(attrs []byte) (null bool, xsiType []byte, err error) {
 	for {
 		attrs = bytes.TrimLeft(attrs, " \t\r\n")
 		if len(attrs) == 0 {
-			return null, nil
+			return null, xsiType, nil
 		}
 		eq := bytes.IndexByte(attrs, '=')
 		if eq < 0 {
-			return false, errors.New("an attribute of the cell is not well formed")
+			return false, nil, errors.New("an attribute of the cell is not well formed")
 		}
 		name := bytes.TrimRight(attrs[:eq], " \t\r\n")
 		rest := bytes.TrimLeft(attrs[eq+1:], " \t\r\n")
 		if len(name) == 0 || len(rest) == 0 || rest[0] != '"' && rest[0] != '\'' {
-			return false, errors.New("an attribute of the cell is not well formed")
+			return false, nil, errors.New("an attribute of the cell is not well formed")
 		}
 		end := bytes.IndexByte(rest[1:], rest[0])
 		if end < 0 {
-			return false, errors.New("an attribute of the cell is not well formed")
+			return false, nil, errors.New("an attribute of the cell is not well formed")
 		}
 		value := rest[1 : 1+end]
-		if string(name) == "xsi:nil" && (string(value) == "true" || string(value) == "1") {
-			null = true
+		switch string(name) {
+		case "xsi:nil":
+			null = string(value) == "true" || string(value) == "1"
+		case "xsi:type":
+			xsiType = value
 		}
 		attrs = rest[end+2:]
 	}
