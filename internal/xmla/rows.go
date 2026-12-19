@@ -11,8 +11,8 @@ package xmla
 // Scoot runs with asynchronous preemption off (ADR 0009), so a loop that
 // calls no function cannot be stopped by the scheduler or the collector.
 // Every loop here is built around a function call: bytes are searched with
-// the bytes package and taken from the buffer a slice at a time, never
-// walked one by one.
+// the bytes package and taken from the buffer a slice at a time. The one loop
+// that walks them (wellformed.go) stops for a call every few KiB.
 
 import (
 	"bufio"
@@ -178,6 +178,9 @@ func (r *Rows) cell(i int, form int, attrs []byte) error {
 		if !bytes.Equal(name, r.names[i]) {
 			return r.cellError(i, errors.New("the cell is closed by </"+string(name)+">"))
 		}
+		if err = checkText(r.text); err != nil {
+			return r.cellError(i, err)
+		}
 		if text, err = r.unescape(r.text); err != nil {
 			return r.cellError(i, err)
 		}
@@ -215,7 +218,9 @@ func (r *Rows) finish(form int, name []byte) error {
 		if last < 0 {
 			return responseError("the reply closes an element, %s, it did not open", name)
 		}
-		if local := name[bytes.IndexByte(name, ':')+1:]; string(local) != r.open[last] {
+		// The head of the response does not keep its prefixes, so a closing
+		// tag's is only checked to be a name.
+		if local := name[bytes.IndexByte(name, ':')+1:]; string(local) != r.open[last] || !asciiName(name) {
 			return responseError("the reply closes %s with </%s>", r.open[last], name)
 		}
 		r.open = r.open[:last]
@@ -316,6 +321,11 @@ func (r *Rows) readTag() (form int, name, attrs []byte, err error) {
 	}
 	if len(name) == 0 || form == tagEnd && len(attrs) > 0 {
 		return 0, nil, nil, responseError("a tag in row %d is not well formed", r.n)
+	}
+	if len(attrs) > 0 {
+		if err := checkAttributes(attrs); err != nil {
+			return 0, nil, nil, responseError("a tag in row %d: %v", r.n, err)
+		}
 	}
 	return form, name, attrs, nil
 }
