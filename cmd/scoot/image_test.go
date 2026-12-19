@@ -454,6 +454,31 @@ func TestImageValidate(t *testing.T) {
 		}
 	})
 
+	t.Run("an SSAS pipeline is checked offline", func(t *testing.T) {
+		files := map[string]string{
+			"scoot_project.yaml":   projectFile(imageVersion()),
+			"sources/cube.yaml":    "type: ssas\nhost: ssas01\ninstance: FINANCE\ndatabase: Sales\nuser: CORP\\reader\npassword: {env: CUBE_PASSWORD}\n",
+			"pipelines/sales.yaml": "source: cube\nquery_file: sales.dax\nchunks:\n  type: date\n  values: [2026-01-01, 2026-02-01]\ntarget: stg.sales\nstrategy: full\n",
+			"queries/sales.dax":    "EVALUATE FILTER(Sales, Sales[Month] = <<chunk>>)\n",
+		}
+		r := scoot(t, img, mount(t, projectDir(t, files)), "validate")
+		if r.code != 0 || !strings.HasPrefix(r.stdout, "The project is valid: 3 files checked.\n") || r.stderr != "" {
+			t.Errorf("valid: exit %d, stdout %q, stderr %q; want exit 0", r.code, r.stdout, r.stderr)
+		}
+
+		files["sources/cube.yaml"] += "port: 2383\n"
+		files["pipelines/sales.yaml"] = "source: cube\nlanguage: mdx\nquery_file: sales.dax\nchunks:\n  type: date\n  values: [2026-01-01, 2026-01-01]\ntarget: stg.sales\nstrategy: full\n"
+		r = scoot(t, img, mount(t, projectDir(t, files)), "validate")
+		lines := strings.Split(r.stdout, "\n")
+		if r.code != 1 || r.stderr != "" || len(lines) < 4 ||
+			!strings.HasPrefix(lines[0], "sources/cube.yaml:3: instance: ") ||
+			!strings.HasPrefix(lines[1], "pipelines/sales.yaml:2: language: ") ||
+			!strings.HasPrefix(lines[2], "pipelines/sales.yaml:6: chunks: values: ") ||
+			lines[3] != "3 problems in 3 files checked." {
+			t.Errorf("problems: exit %d, stderr %q, stdout:\n%s", r.code, r.stderr, r.stdout)
+		}
+	})
+
 	t.Run("no project exits 2", func(t *testing.T) {
 		for _, args := range [][]string{{"validate"}, {"validate", "--format", "json"}} {
 			msg := wantExitTwo(t, scoot(t, img, mount(t, projectDir(t, nil)), args...))
