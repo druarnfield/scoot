@@ -6,6 +6,7 @@ import (
 	"runtime/debug"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/druarnfield/scoot/internal/xmla/xmlatest"
 )
@@ -86,5 +87,40 @@ func TestDoctorWritesTheXMLATrace(t *testing.T) {
 	}
 	if n := openOn(t, file); n != 0 {
 		t.Errorf("doctor left the trace file open %d times", n)
+	}
+}
+
+// Every connection of a chunked extract is traced, not the first alone: each
+// chunk's statement is in the file, and as many sessions begin there as the
+// server saw.
+func TestEveryConnectionOfAChunkedExtractIsTraced(t *testing.T) {
+	t.Parallel()
+	c := newChunkedCube(t, "1, 2, 3, 4", "strategy: full\n")
+	c.source(t, "chunk_connections: 4\n")
+	months := []string{"1", "2", "3", "4"}
+	for _, month := range months {
+		// Slow enough that the chunks are in flight together.
+		c.srv.ReplyAfter(monthOf(month), manyMonths(month, 10), 300*time.Millisecond)
+	}
+	file := filepath.Join(t.TempDir(), "wire.trace")
+	c.vars["SCOOT_XMLA_TRACE"] = file
+
+	result, err := c.run(t)
+	everySucceeded(t, result, err)
+	wire, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatalf("no trace file: %v", err)
+	}
+	for _, month := range months {
+		if !strings.Contains(string(wire), "Sales[Month] = "+month+")") {
+			t.Errorf("the trace lacks the statement of chunk %s", month)
+		}
+	}
+	stats := c.srv.Stats()
+	if stats.Connections < 2 {
+		t.Fatalf("the server saw %d connections: the chunks did not run on connections of their own", stats.Connections)
+	}
+	if begun := strings.Count(string(wire), "<BeginSession"); begun != stats.SessionsBegun {
+		t.Errorf("the trace holds %d sessions begun, and the server saw %d", begun, stats.SessionsBegun)
 	}
 }
