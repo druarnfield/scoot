@@ -13,7 +13,8 @@ const SSASDecimal = "decimal(19,4)"
 
 // FromSSASStatement derives the target definition of a DAX or MDX statement
 // from the columns its rowset's schema block declares, never from a row:
-// the server's names and order, every column nullable, each declared type
+// the columns' names as given (see NameSSASColumns) and the server's order,
+// every column nullable, each declared type
 // by the closed table of the SSAS spec #123, section 10. A column's Type is
 // the XML Schema type as the schema block writes it ("xsd:long"). Any other
 // type is refused under that name, and so is a column with no declared

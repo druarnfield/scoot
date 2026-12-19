@@ -46,7 +46,7 @@ func TestImageSSASPipeline(t *testing.T) {
 	}
 	for _, text := range []string{
 		"no source rows were read. A clean plan does not prove the account may read the rows.",
-		"! sales", "CREATE TABLE", "+ Sales[Id]      bigint", "+ Sales[Amount]  decimal(19,4)", "+ Sales[Note]    nvarchar(4000)", "Plan: 1 would run, 0 blocked",
+		"! sales", "CREATE TABLE", "+ Id      bigint", "+ Amount  decimal(19,4)", "+ Note    nvarchar(4000)", "Plan: 1 would run, 0 blocked",
 	} {
 		if !strings.Contains(planned.stdout, text) {
 			t.Errorf("plan does not say %q:\n%s", text, planned.stdout)
@@ -63,7 +63,7 @@ func TestImageSSASPipeline(t *testing.T) {
 	if strings.Contains(r.stderr, xmlatest.Password) {
 		t.Errorf("the log holds the password:\n%s", r.stderr)
 	}
-	rows := f.Query("SELECT [Sales[Id]]], CONVERT(varchar(40), [Sales[Amount]]]) AS amount, [Sales[Note]]] FROM " + f.Table("sales") + " ORDER BY 1")
+	rows := f.Query("SELECT Id, CONVERT(varchar(40), Amount) AS amount, Note FROM " + f.Table("sales") + " ORDER BY 1")
 	if len(rows) != 2 || mssql.Int(rows[0][0]) != 1 || mssql.String(rows[0][1]) != "12.5000" || mssql.String(rows[0][2]) != "één" ||
 		mssql.Int(rows[1][0]) != 2 || !mssql.Null(rows[1][1]) || !mssql.Null(rows[1][2]) {
 		t.Errorf("rows: %v", rows)

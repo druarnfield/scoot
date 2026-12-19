@@ -159,8 +159,8 @@ var cubeEveryType = []xmlatest.Field{
 }
 
 var cubeEveryTypeTarget = []string{
-	"Sales[Id] bigint NULL", "Sales[Small] bigint NULL", "Sales[Ratio] float NULL", "Sales[Amount] decimal(19,4) NULL",
-	"Sales[Customer Name] nvarchar(4000) NULL", "[At] datetime2(6) NULL", "[Ok] bit NULL",
+	"Id bigint NULL", "Small bigint NULL", "Ratio float NULL", "Amount decimal(19,4) NULL",
+	"Customer Name nvarchar(4000) NULL", "At datetime2(6) NULL", "Ok bit NULL",
 }
 
 // The tracer for an SSAS source: a full pipeline loads its target from the
@@ -188,8 +188,8 @@ func TestAFullPipelineLoadsItsTargetFromAnSSASSource(t *testing.T) {
 		"2|NULL|NULL|NULL|NULL|NULL|NULL",
 		"3|0|-2.5000000000|-0.0001|0042|1899-12-31T00:00:00|0",
 	}
-	got := c.landed("[Sales[Id]]]", "[Sales[Small]]]", "CAST([Sales[Ratio]]] AS decimal(20,10))", "[Sales[Amount]]]",
-		"[Sales[Customer Name]]]", "CONVERT(nvarchar(30), [[At]]], 126)", "[[Ok]]]")
+	got := c.landed("Id", "Small", "CAST(Ratio AS decimal(20,10))", "Amount",
+		"[Customer Name]", "CONVERT(nvarchar(30), [At], 126)", "Ok")
 	if !slices.Equal(got, want) {
 		t.Errorf("the target's rows:\n got %q\nwant %q", got, want)
 	}
@@ -370,7 +370,7 @@ func TestAnSSASSourceThatRefusesTheLoginIsUnreachable(t *testing.T) {
 // target plan showed.
 func TestPlanOfAnSSASPipelineStopsAtTheSchemaBlockAndAgreesWithRun(t *testing.T) {
 	t.Parallel()
-	c := newCube(t, "strategy: full\ncolumns: {\"Sales[Customer Name]\": {type: nvarchar(40)}, \"Sales[Id]\": {nullable: false}}\n")
+	c := newCube(t, "strategy: full\ncolumns: {customer name: {type: nvarchar(40)}, id: {nullable: false}}\n")
 	c.pipeline(t, "months", "EVALUATE Months", "strategy: group_replace\ngroup_by: [month]\nclustered_index: [amount, MONTH]\n")
 	document := cubeRowset(cubeEveryType, []string{"1", "-7", "0.5", "1.5", "Ann", "2024-02-29T13:14:15", "true"})
 	months := cubeRowset(cubeMonths, []string{"1", "north", "10.5"})
@@ -408,6 +408,44 @@ func TestPlanOfAnSSASPipelineStopsAtTheSchemaBlockAndAgreesWithRun(t *testing.T)
 		if made, shown := targetColumns(t, c.f, p.Pipeline), written(p.Definition); !slices.Equal(made, shown) {
 			t.Errorf("%s: run made\n     %q\nplan showed\n     %q", p.Pipeline, made, shown)
 		}
+	}
+}
+
+// Every key of a pipeline takes a column's short name, or the one rename
+// gives it, and run loads the target under the names plan showed: the server's
+// appear nowhere in the plan.
+func TestAnSSASPipelineUsesTheShortAndRenamedColumnNames(t *testing.T) {
+	t.Parallel()
+	const year, code = "[Date].[Calendar].[Year].[MEMBER_CAPTION]", "[Date].[Calendar].[Year].[Code]"
+	c := newCube(t, "strategy: group_replace\ngroup_by: [year]\nclustered_index: [YEAR, region code]\n"+
+		"columns: {year: {type: nvarchar(4)}, region code: {type: nvarchar(20)}, budget: {nullable: false}}\n"+
+		"rename: {\"Region[Code]\": Region Code, \"[Measures].[Amount]\": Budget}\n")
+	fields := []xmlatest.Field{
+		{Name: year, Type: "xsd:string"}, {Name: code, Type: "xsd:long"}, {Name: "Region[Code]", Type: "xsd:string"},
+		{Name: "Sales[Amount]", Type: "xsd:decimal"}, {Name: "[Measures].[Amount]", Type: "xsd:decimal"},
+	}
+	c.serve(fields, []string{"2024", "24", "0042", "10.5", "11"}, []string{"2025", "25", "0043", "", "12"})
+
+	p := planned(t, c.plan(t), "sales")
+	want := []string{"Year nvarchar(4) NULL", "Year Code bigint NULL", "Region Code nvarchar(20) NULL", "Amount decimal(19,4) NULL", "Budget decimal(19,4) NOT NULL"}
+	if got := written(p.Definition); p.Block != nil || !slices.Equal(got, want) {
+		t.Fatalf("plan shows %q (block %+v), want %q", got, p.Block, want)
+	}
+	if !slices.Equal(p.GroupBy, []string{"Year"}) || !slices.Equal(p.ClusteredIndex, []string{"Year", "Region Code"}) {
+		t.Errorf("group_by %q, clustered_index %q", p.GroupBy, p.ClusteredIndex)
+	}
+	if shown := fmt.Sprintf("%+v", p); strings.Contains(shown, "MEMBER_CAPTION") || strings.Contains(shown, "[Amount]") {
+		t.Errorf("plan shows a server name: %s", shown)
+	}
+
+	ran, err := c.run(t)
+	succeeded(t, ran, err)
+	if got := targetColumns(t, c.f, "sales"); !slices.Equal(got, want) {
+		t.Errorf("run made %q, plan showed %q", got, want)
+	}
+	if got, want := c.landed("Year", "[Year Code]", "[Region Code]", "Amount", "Budget"),
+		[]string{"2024|24|0042|10.5000|11.0000", "2025|25|0043|NULL|12.0000"}; !slices.Equal(got, want) {
+		t.Errorf("the target's rows:\n got %q\nwant %q", got, want)
 	}
 }
 
@@ -453,6 +491,7 @@ func TestPlanBlocksAnSSASPipelineAsRunFailsIt(t *testing.T) {
 	t.Parallel()
 	big := []xmlatest.Field{{Name: "Id", Type: "xsd:long"}, {Name: "Big", Type: "xsd:unsignedLong"}}
 	twins := []xmlatest.Field{{Name: "Id", Type: "xsd:long"}, {Name: "ID", Type: "xsd:long"}}
+	joined := []xmlatest.Field{{Name: "Sales[Amount]", Type: "xsd:decimal"}, {Name: "Budget[Amount]", Type: "xsd:decimal"}}
 	for name, tc := range map[string]struct {
 		opts     xmlatest.Options
 		password string
@@ -470,9 +509,14 @@ func TestPlanBlocksAnSSASPipelineAsRunFailsIt(t *testing.T) {
 			document: xmlatest.Fault(xmlatest.Error{Code: 0xC1010009, Description: "Failed to resolve name 'Salez'."}),
 			code:     engine.BlockSourceMetadataFailed, says: []string{"0xC1010009", "Failed to resolve name 'Salez'."},
 		},
-		"a refused type":              {document: cubeRowset(big), code: engine.BlockRefusedType, says: []string{"column Big is xsd:unsignedLong"}},
-		"an override of no column":    {document: cubeRowset(cubeMonths), rest: "columns: {Regoin: {type: nvarchar(20)}}\n", code: engine.BlockOverrideColumnMissing, says: []string{"Regoin"}},
-		"two names alike":             {document: cubeRowset(twins), code: engine.BlockInvalidColumnNames, says: []string{"ID"}},
+		"a refused type":                       {document: cubeRowset(big), code: engine.BlockRefusedType, says: []string{"column Big is xsd:unsignedLong"}},
+		"an override of no column":             {document: cubeRowset(cubeMonths), rest: "columns: {Regoin: {type: nvarchar(20)}}\n", code: engine.BlockOverrideColumnMissing, says: []string{"Regoin"}},
+		"two names alike":                      {document: cubeRowset(twins), code: engine.BlockInvalidColumnNames, says: []string{"ID"}},
+		"two columns that shorten to one name": {document: cubeRowset(joined), code: engine.BlockColumnNameCollision, says: []string{"Sales[Amount]", "Budget[Amount]"}},
+		"a rename of no column": {
+			document: cubeRowset(joined), rest: "rename: {\"Budget[Amuont]\": Budget}\n", code: engine.BlockRenameColumnMissing,
+			says: []string{"Budget[Amuont]", "Budget[Amount]"},
+		},
 		"a grouping column not there": {document: cubeRowset(cubeMonths), rest: "group_by: [Year]\n", code: engine.BlockInvalidGroupBy, says: []string{"Year"}},
 		"an index column not there":   {document: cubeRowset(cubeMonths), rest: "clustered_index: [Year]\n", code: engine.BlockInvalidClusteredIndex, says: []string{"Year"}},
 	} {

@@ -3,6 +3,7 @@ package plan
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -80,6 +81,9 @@ type Input struct {
 	ClusteredIndex []string
 	// Overrides are the pipeline's column overrides, in name order.
 	Overrides []definition.Override
+	// Rename is the target column name of a server column, by the server's
+	// name for it; only an SSAS pipeline has any.
+	Rename map[string]string
 	// Protected says the pipeline declares that its target must never be
 	// discarded.
 	Protected bool
@@ -167,6 +171,18 @@ func Decide(in Input) Decision {
 		return blocked(engine.BlockSourceMetadataFailed,
 			"the columns of %s could not be read from the source %s: %s", src.Object, src.Name, src.MetadataError)
 	}
+	if src.Type == project.SourceSSAS {
+		// The server's names are met here alone: from here on a column has
+		// its target column name.
+		names, err := definition.NameSSASColumns(source.Names(src.Columns), in.Rename)
+		if err != nil {
+			return invalidSSASNames(src, err)
+		}
+		src.Columns = slices.Clone(src.Columns)
+		for i, name := range names {
+			src.Columns[i].Name = name
+		}
+	}
 	derive := definition.FromSQLServerTable
 	switch {
 	case src.Type == project.SourceSSAS:
@@ -227,6 +243,20 @@ func Decide(in Input) Decision {
 	}
 	d.Definition = &def
 	return d
+}
+
+// invalidSSASNames blocks an SSAS pipeline whose columns cannot be named: a
+// rename key that matches no column, or columns that come to have one name.
+func invalidSSASNames(src Source, err error) Decision {
+	var missing *definition.MissingRenameColumns
+	if errors.As(err, &missing) {
+		return blocked(engine.BlockRenameColumnMissing,
+			"the pipeline's rename names %s, which %s does not return: write each key as the server names the column, or take it out; the server's names are %s",
+			strings.Join(missing.Columns, ", "), src.Object, strings.Join(source.Names(src.Columns), ", "))
+	}
+	return blocked(engine.BlockColumnNameCollision,
+		"%s has columns that come to have the same name: %v; alias them apart in the statement, or give one another name under the pipeline's rename, by its server name",
+		src.Object, err)
 }
 
 // invalidGroupBy blocks a group replace pipeline whose grouping columns

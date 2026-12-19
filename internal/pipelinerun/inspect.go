@@ -209,7 +209,7 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 	file := s.Pipeline.File
 	facts := Facts{Input: plan.Input{
 		Pipeline: s.Pipeline.Name, Strategy: file.Strategy, ClusteredIndex: file.ClusteredIndex,
-		Overrides: overrides(file), CreateSchemas: s.CreateSchemas,
+		Overrides: overrides(file), Rename: file.Rename, CreateSchemas: s.CreateSchemas,
 		Protected: file.Protected, FullRefresh: s.FullRefresh,
 		Source: plan.Source{
 			Name: s.Source.Name, Type: s.Source.Type, Object: read(s.Pipeline), Query: file.Table == "",
@@ -319,13 +319,20 @@ func (f *Facts) readSource(ctx context.Context, s Subject) {
 			f.Input.Source.MetadataError = err.Error()
 			return
 		}
-		f.Input.Source.Columns = statement.Columns()
+		columns := statement.Columns()
+		f.Input.Source.Columns = columns
 		if s.ColumnsOnly {
 			return
 		}
 		db := s.Connection.db
 		f.Extract = func(ctx context.Context, duckTable string) (int64, error) {
-			return statement.Stage(ctx, db, duckTable)
+			// The target column names, by the function a decision names
+			// them with: names it refuses have blocked the pipeline.
+			names, err := definition.NameSSASColumns(source.Names(columns), file.Rename)
+			if err != nil {
+				return 0, err
+			}
+			return statement.Stage(ctx, db, duckTable, names)
 		}
 		return
 	}
