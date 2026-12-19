@@ -161,9 +161,12 @@ jobs:
             Invoke-ASCmd -Server localhost -Query ($model -replace '"probe"', "`"$name`"")
             Invoke-ASCmd -Server localhost -Query "{ `"refresh`": { `"type`": `"full`", `"objects`": [ { `"database`": `"$name`" } ] } }"
           }
-          $role = @{ createOrReplace = @{ object = @{ database = 'probe'; role = 'reader' }; role = @{ name = 'reader'; modelPermission = 'read'; members = @(@{ memberName = "$env:COMPUTERNAME\scootro" }) } } } | ConvertTo-Json -Depth 8
+          # TMSL reads "database" before "role", so the keys are ordered.
+          $role = [ordered]@{ createOrReplace = [ordered]@{ object = [ordered]@{ database = 'probe'; role = 'reader' }; role = [ordered]@{ name = 'reader'; modelPermission = 'read'; members = @(@{ memberName = "$env:COMPUTERNAME\scootro" }) } } } | ConvertTo-Json -Depth 8
           $role
-          Invoke-ASCmd -Server localhost -Query $role
+          $made = Invoke-ASCmd -Server localhost -Query $role
+          $made
+          if ($made -match '<Error') { "the role was not created"; exit 1 }
           "--- roles as the server holds them ---"
           Invoke-ASCmd -Server localhost -Database probe -Query 'SELECT [Name], [ModelPermission] FROM $SYSTEM.TMSCHEMA_ROLES'
           Invoke-ASCmd -Server localhost -Database probe -Query 'SELECT [MemberName], [MemberType] FROM $SYSTEM.TMSCHEMA_ROLE_MEMBERSHIPS'
