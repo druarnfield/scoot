@@ -408,9 +408,13 @@ func (s *Statement) attempt(ctx context.Context, how Staging, into *extractTable
 		if to := how.conversion(i); to != nil && table[i].Type != xmla.None {
 			q := sqltext.DuckName(names[i])
 			refusal := fmt.Sprintf("column %s holds a value that does not convert to %s, the type the pipeline's columns declare for it", names[i], to.Type)
+			// The error DuckDB raises opens with a mark that numbers the
+			// refusal, which is how it is known again whatever DuckDB
+			// writes around it and however it writes the name.
+			mark := fmt.Sprintf(refusalMark, len(a.refusals))
 			a.refusals = append(a.refusals, refusal)
 			converted = append(converted, fmt.Sprintf("CASE WHEN %[1]s IS NOT NULL AND TRY_CAST(%[1]s AS %[2]s) IS NULL THEN error(%[3]s) ELSE CAST(%[1]s AS %[2]s) END AS %[1]s",
-				q, to.DuckDB, sqltext.String(refusal)))
+				q, to.DuckDB, sqltext.String(mark+refusal)))
 		}
 	}
 	a.selected = "*"
@@ -424,13 +428,18 @@ func (s *Statement) attempt(ctx context.Context, how Staging, into *extractTable
 // attempt's own words when it was a value that does not convert, since
 // DuckDB puts its own around them.
 func (a *attempt) refusal(err error) error {
-	for _, refusal := range a.refusals {
-		if strings.Contains(err.Error(), refusal) {
+	for i, refusal := range a.refusals {
+		if strings.Contains(err.Error(), fmt.Sprintf(refusalMark, i)) {
 			return errors.New(refusal)
 		}
 	}
 	return err
 }
+
+// refusalMark opens the error a statement raises for a value that does not
+// convert: the number of the attempt's refusal, in a form no column name or
+// type is written in.
+const refusalMark = "scoot refusal #%d#: "
 
 // fill is the reader goroutine: it reads the rows a batch at a time and
 // puts each batch on the queue, waiting while the queue is full.
