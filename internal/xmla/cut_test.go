@@ -47,7 +47,7 @@ func (c *cutConn) Read(p []byte) (int, error) {
 	if c.sent == c.reply {
 		left := c.bytes - c.got
 		if left <= 0 {
-			_ = c.Conn.Close()
+			_ = c.Close()
 			return 0, c.err
 		}
 		p = p[:min(len(p), left)]
