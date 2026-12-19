@@ -39,4 +39,11 @@ for turn in $(seq "$count"); do
   done
 done
 
+# A pattern that matches nothing is no failure to go test, and benchstat
+# prints nothing for it.
+for side in base tree; do
+  grep -q '^Benchmark' "$work/$side.txt" \
+    || { echo "no benchmark of the $side ran for '$pattern': it is matched a level at a time, as Client/narrow" >&2; exit 1; }
+done
+
 (cd "$root" && go run "$benchstat" "$base=$work/base.txt" "working tree=$work/tree.txt")
