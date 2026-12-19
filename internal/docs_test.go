@@ -142,7 +142,8 @@ func TestDocsCoverTheSSASSource(t *testing.T) {
 			"plan reads values": {"values statement", "to its end"},
 		}},
 		{"docs/maintainers/testing.md", map[string][]string{
-			"adomd variable": {"SCOOT_TEST_SSAS_ADOMD", "SCOOT_TEST_SSAS_RECORD"},
+			"adomd variable": {"SCOOT_TEST_SSAS_ADOMD"},
+			"one recorder":   {"one recorder for both", "TestLiveAWorkloadsStatementIsAnsweredInItsForm"},
 		}},
 		{"docs/adr/0010-ssas-rows-reach-duckdb-through-a-go-table-function.md", map[string][]string{
 			"first chunk": {"the first chunk value's schema block"},

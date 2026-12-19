@@ -123,7 +123,6 @@ CI runs both on a `windows-2022` runner, one job per server mode, when a change 
 | `SCOOT_TEST_SSAS_<MODE>_NOROLE_DATABASE` | A database the account has no role on. Without it that case is skipped |
 | `SCOOT_TEST_SSAS_ADMIN_USER`, `_ADMIN_PASSWORD` | An SSAS administrator of the Tabular server, for the lock conflict alone. Without it that case is skipped |
 | `SCOOT_TEST_SSAS_ADOMD` | The path of `adomd.ps1` as `setup.ps1` placed it, beside ADOMD.NET, readable by the SSAS account. It enables the comparison with ADOMD.NET |
-| `SCOOT_TEST_SSAS_RECORD` | A directory. The benchmark workloads' `workload-*.xml` fixtures are recorded into it, a second mechanism beside `-update` |
 | `SCOOT_TEST_SSAS_VM` | Set by `scripts/ssas-vm.sh` alone: the servers are the test VM's, and the `TestVM…` cases run. With it set, a missing server fails them |
 | `SCOOT_TEST_SSAS_REQUIRE` | `tabular` or `multidimensional`: a missing server of that mode, or a missing administrator for the lock conflict, is a failure and not a skip |
 
@@ -155,7 +154,7 @@ Read `docs/agents/ssas-vm.md` first. These run from the dev machine, by hand, an
 
 ### The recorded fixtures
 
-`internal/xmla/testdata/*.xml` are whole replies that SSAS sent, and `internal/xmla/fixtures_test.go` lists the statement behind each, apart from the benchmark workloads' `workload-*.xml`, whose statements are in `internal/xmla/xmlatest/workload.go` and which `TestLiveAWorkloadsStatementIsAnsweredInItsForm` records with `SCOOT_TEST_SSAS_RECORD` set to a directory. They are recorded through the client's trace hook and never edited. `TestLiveTheFixturesAreWhatAServerSends` sends the statements again and compares byte for byte, so a changed server shows there first.
+`internal/xmla/testdata/*.xml` are whole replies that SSAS sent, and `internal/xmla/fixtures_test.go` lists the statement behind each, apart from the benchmark workloads' `workload-*.xml`, whose statements are in `internal/xmla/xmlatest/workload.go`. They are recorded through the client's trace hook and never edited. `TestLiveTheFixturesAreWhatAServerSends` sends the listed statements again and compares byte for byte, so a changed server shows there first. The workloads' fixtures are not compared byte for byte: `TestLiveAWorkloadsStatementIsAnsweredInItsForm` holds a server's reply to the form the generator writes.
 
 To add one, add its statement to the list and record, with both servers' variables set to Adventure Works:
 
@@ -163,7 +162,7 @@ To add one, add its statement to the list and record, with both servers' variabl
 go test -count=1 -run '^TestLiveTheFixturesAreWhatAServerSends$' ./internal/xmla -update
 ```
 
-It writes nothing from any other Tabular database, and refuses a reply that holds a login token, a session id, the host or the account. Record from the sample databases only, never from a server that holds real data. A reply no server can be made to send is written by hand, in `testdata/by-hand/` or with the builders of `xmlatest`.
+The workloads' fixtures are recorded the same way, by `-run '^TestLiveAWorkloadsStatementIsAnsweredInItsForm$'`. There is one recorder for both. It writes nothing from any other Tabular database, and refuses a reply that holds a login token, a session id, the host or the account. Record from the sample databases only, never from a server that holds real data. A reply no server can be made to send is written by hand, in `testdata/by-hand/` or with the builders of `xmlatest`.
 
 ## Golden files
 

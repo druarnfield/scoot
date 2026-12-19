@@ -28,7 +28,7 @@ Each reports `rows/s`, `MB/s` of reply, `allocs/row` and `heap-B/row`.
 The workloads are in `internal/xmla/xmlatest/workload.go`: narrow typed, wide mixed, long strings and untyped MDX. Their rows come from a seed, and a block of 256 different rows is repeated to any length. A test holds each to the form of a recorded reply of Adventure Works. To record the replies again, set the live suite's variables to a server with Adventure Works in both modes, and:
 
 ```sh
-SCOOT_TEST_SSAS_RECORD=$PWD/internal/xmla/testdata go test ./internal/xmla/ -run TestLiveAWorkloadsStatement
+go test -count=1 -run '^TestLiveAWorkloadsStatementIsAnsweredInItsForm$' ./internal/xmla -update
 ```
 
 Leave the fake's functions out when you read a profile: `go tool pprof -ignore '/xmlatest\.'`. The Go runtime's and the socket's share is still both sides'.

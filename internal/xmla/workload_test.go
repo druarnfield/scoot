@@ -6,7 +6,6 @@ package xmla_test
 import (
 	"context"
 	"io"
-	"os"
 	"reflect"
 	"regexp"
 	"strings"
@@ -236,33 +235,28 @@ func TestAWorkloadIsDecidedByItsSeed(t *testing.T) {
 	}
 }
 
-// recordVariable names a directory to write the fixtures to.
-const recordVariable = "SCOOT_TEST_SSAS_RECORD"
-
 // Each workload's statement is answered by Adventure Works in the form the
-// generator writes. With SCOOT_TEST_SSAS_RECORD set to a directory the replies
-// are recorded there, which is how the workloads' fixtures were made.
+// generator writes. With -update the replies are recorded as the workloads'
+// fixtures, under the rules of every recorded fixture (keepFixture).
 func TestLiveAWorkloadsStatementIsAnsweredInItsForm(t *testing.T) {
 	for _, w := range xmlatest.Workloads {
 		t.Run(w.Name, func(t *testing.T) {
-			srv := live(t, w.Server)
-			if srv.Database == "scoot" {
+			at := liveTarget(t, w.Server)
+			if !isSample(w.Server, at.cube) {
 				t.Skip("the database is not Adventure Works")
 			}
-			cfg := liveConfig(srv, srv.Database)
 			var rec xmlatest.Recorder
-			record(&cfg, &rec)
-			rows, err := openConfig(t, cfg).Query(context.Background(), w.Statement)
+			record(&at.cfg, &rec)
+			rows, err := openConfig(t, at.cfg).Query(context.Background(), w.Statement)
 			if err != nil {
 				t.Fatalf("Query: %v", err)
 			}
 			readAll(t, rows)
-			reply := rec.Replies()[0]
-			if dir := os.Getenv(recordVariable); dir != "" {
-				if err := os.WriteFile(dir+"/"+w.Fixture, []byte(reply), 0o644); err != nil {
-					t.Fatal(err)
-				}
-			}
+			// The model's name may have been asked for first: the reply is
+			// the last one.
+			replies := rec.Replies()
+			reply := replies[len(replies)-1]
+			keepFixture(t, w.Fixture, reply, at.cfg)
 			wantForm(t, formOf(t, w.Fields(), generated(t, w, 1, 1000)), formOf(t, w.Fields(), reply))
 		})
 	}
