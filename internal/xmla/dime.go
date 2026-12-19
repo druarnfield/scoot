@@ -51,7 +51,7 @@ func appendDIMEMessage(out []byte, options byte, data []byte) []byte {
 // ME. Nothing is held back but the record being read.
 //
 // An error from the socket is passed on as it came, with a socket that closes
-// inside the message reported as io.ErrUnexpectedEOF. A broken header is a
+// inside the message reported as errCut. A broken header is a
 // Response error.
 type dimeMessage struct {
 	r *bufio.Reader
@@ -78,9 +78,9 @@ func (m *dimeMessage) header(first bool) error {
 	var h [dimeHeaderLen]byte
 	if _, err := io.ReadFull(m.r, h[:]); err != nil {
 		if err == io.EOF && !first {
-			err = io.ErrUnexpectedEOF
+			err = errCut
 		}
-		return err
+		return unexpected(err)
 	}
 	if v := h[0] >> 3; v != dimeVersion {
 		return responseError("DIME version %d, want 1", v)
@@ -117,9 +117,10 @@ func (m *dimeMessage) skip(n int) error {
 	return unexpected(err)
 }
 
+// unexpected turns the end of the socket inside a message into errCut.
 func unexpected(err error) error {
-	if err == io.EOF {
-		return io.ErrUnexpectedEOF
+	if err == io.EOF || err == io.ErrUnexpectedEOF {
+		return errCut
 	}
 	return err
 }

@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -75,6 +76,16 @@ type Options struct {
 	// AbortOnRefusal refuses a login with a TCP reset, as SSAS was seen to.
 	// Without it the socket is closed.
 	AbortOnRefusal bool
+	// NegotiateReply and AuthenticateReply, when set, are the documents sent
+	// in reply to the login's first and second token, in place of the
+	// CHALLENGE and of the verdict. The socket stays open.
+	NegotiateReply, AuthenticateReply string
+	// Databases, when set, are the only ones a statement may name. Any other
+	// is answered with the fault for an unknown database, 0xC1180001.
+	Databases []string
+	// BeginSessionReply, when set, is the document sent in reply to
+	// BeginSession.
+	BeginSessionReply string
 	// CorruptSeal damages the token of the first sealed frame sent.
 	CorruptSeal bool
 
@@ -112,6 +123,7 @@ type Server struct {
 	conns    map[net.Conn]struct{}
 	sessions map[string]bool
 	replies  map[string]string
+	raw      map[string][]byte
 	handlers sync.WaitGroup
 }
 
@@ -127,7 +139,7 @@ func Start(tb testing.TB, opts Options) *Server {
 			tb.Fatalf("xmlatest: %v", err)
 		}
 	}
-	s := &Server{opts: opts, ln: ln, conns: map[net.Conn]struct{}{}, sessions: map[string]bool{}, replies: map[string]string{}}
+	s := &Server{opts: opts, ln: ln, conns: map[net.Conn]struct{}{}, sessions: map[string]bool{}, replies: map[string]string{}, raw: map[string][]byte{}}
 	s.handlers.Add(1)
 	go s.accept(ln, func(conn net.Conn) {
 		s.count(func(st *Stats) { st.Connections++ })
@@ -174,6 +186,22 @@ func (s *Server) Reply(statement, document string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.replies[statement] = document
+}
+
+// ReplyRaw makes the fake answer the statement with bytes written to the
+// socket as they are, with no DIME record and no seal around them.
+func (s *Server) ReplyRaw(statement string, wire []byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.raw[statement] = wire
+}
+
+// ForgetSessions drops every session the fake holds and leaves the sockets
+// open, as a server that ended idle sessions would.
+func (s *Server) ForgetSessions() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	clear(s.sessions)
 }
 
 // DropConnections closes every connection the fake holds, as a server that
@@ -272,6 +300,11 @@ func (p *peer) login() bool {
 		_, _ = io.Copy(io.Discard, p.r)
 		return false
 	}
+	if o.NegotiateReply != "" {
+		_ = p.write(o.NegotiateReply, "")
+		_, _ = io.Copy(io.Discard, p.r)
+		return false
+	}
 	flags := uint32(challengeFlags)
 	if o.NoConfidentiality {
 		flags &^= flagSeal
@@ -283,6 +316,11 @@ func (p *peer) login() bool {
 
 	token, err := p.readToken()
 	if err != nil {
+		return false
+	}
+	if o.AuthenticateReply != "" {
+		_ = p.write(o.AuthenticateReply, "")
+		_, _ = io.Copy(io.Discard, p.r)
 		return false
 	}
 	key, err := checkAuthenticate(token, serverChallenge, flags)
@@ -331,6 +369,9 @@ func (p *peer) answer(body []byte) bool {
 	}
 	const empty = `<ExecuteResponse xmlns="urn:schemas-microsoft-com:xml-analysis"><return><root xmlns="urn:schemas-microsoft-com:xml-analysis:empty"/></return></ExecuteResponse>`
 	switch {
+	case req.begin && o.BeginSessionReply != "":
+		return p.write(o.BeginSessionReply, o.ContentType) == nil
+
 	case req.begin:
 		id := newSessionID()
 		p.s.mu.Lock()
@@ -352,7 +393,7 @@ func (p *peer) answer(body []byte) bool {
 		case EndSessionNeverReplies:
 			return true
 		case EndSessionFaults:
-			return p.write(fault("3238002695", "Internal error: The operation terminated unsuccessfully."), o.ContentType) == nil
+			return p.write(Fault(Error{0xC1000007, "Internal error: The operation terminated unsuccessfully."}), o.ContentType) == nil
 		case EndSessionHangsUp:
 			_ = p.conn.Close()
 			return false
@@ -367,11 +408,17 @@ func (p *peer) answer(body []byte) bool {
 	case req.statement != "":
 		p.s.mu.Lock()
 		document, ok := p.s.replies[req.statement]
+		raw := p.s.raw[req.statement]
 		p.s.stats.Statements++
 		p.s.mu.Unlock()
 		switch {
+		case raw != nil:
+			_, err := p.conn.Write(raw)
+			return err == nil
+		case o.Databases != nil && !slices.Contains(o.Databases, req.catalog):
+			document = Fault(Error{0xC1180001, "Either the user, 'FAKE\\reader', does not have access to the '" + req.catalog + "' database, or the database does not exist."})
 		case !ok:
-			document = fault("3238658121", "Query (1, 1) The fake server holds no reply for this statement.")
+			document = Fault(Error{0xC10A0049, "Query (1, 1) The fake server holds no reply for this statement."})
 		case req.format != "Tabular":
 			// Without Format=Tabular SSAS answers with a cellset.
 			document = envelope("", cellset)
@@ -561,6 +608,7 @@ type request struct {
 
 	statement string // the text of Statement
 	format    string // the text of the Format property
+	catalog   string // the text of the Catalog property
 }
 
 func parseRequest(body []byte) (request, error) {
@@ -600,6 +648,8 @@ func parseRequest(body []byte) (request, error) {
 				req.token += string(t)
 			case "Statement":
 				req.statement += string(t)
+			case "Catalog":
+				req.catalog += string(t)
 			case "Format":
 				req.format += string(t)
 			}
@@ -627,16 +677,10 @@ func authenticateResponse(token string) string {
 		handshake+`</return></AuthenticateResponse>`)
 }
 
-func fault(code, description string) string {
-	return envelope("", `<soap:Fault xmlns="http://schemas.xmlsoap.org/soap/envelope/"><faultcode>XMLAnalysisError</faultcode><faultstring>`+
-		description+`</faultstring><detail><Error ErrorCode="`+code+`" Description="`+description+
-		`" Source="Microsoft Analysis Services" HelpFile=""/></detail></soap:Fault>`)
-}
-
 // unknownSession is the fault for a session id the server does not hold,
 // 0xC10C000A.
 func unknownSession(id string) string {
-	return fault("3238789130", "The '"+id+"' session ID cannot be found. Either the session does not exist or it has already expired.")
+	return Fault(Error{0xC10C000A, "The '" + id + "' session ID cannot be found. Either the session does not exist or it has already expired."})
 }
 
 // wrap76 breaks base64 text into lines of 76 characters, as SSAS does to the

@@ -67,11 +67,8 @@ func (c *Conn) discoverInstance(name string) (*Instance, error) {
 // lookupReply is the Browser's answer: the DISCOVER_INSTANCES rowset, or a
 // fault in its place.
 type lookupReply struct {
-	Fault *struct {
-		Reason string        `xml:"faultstring"`
-		Errors []serverError `xml:"detail>Error"`
-	} `xml:"Body>Fault"`
-	Root *struct {
+	Fault *soapFault `xml:"Body>Fault"`
+	Root  *struct {
 		Schema *struct{}     `xml:"http://www.w3.org/2001/XMLSchema schema"`
 		Errors []serverError `xml:"Messages>Error"`
 		Rows   []struct {
@@ -82,20 +79,15 @@ type lookupReply struct {
 	} `xml:"Body>DiscoverResponse>return>root"`
 }
 
-type serverError struct {
-	Code        string `xml:"ErrorCode,attr"`
-	Description string `xml:"Description,attr"`
-}
-
 // find returns the row for name, which matches without regard to case. The
 // state is kept and not acted on: only 1 and 4 have been seen, so the connect
 // is tried whatever it says.
 func (l *lookupReply) find(name string) (*Instance, error) {
 	if l.Fault != nil {
-		return nil, browserRefusal(name, l.Fault.Reason, l.Fault.Errors)
+		return nil, browserRefusal(name, l.Fault.Errors)
 	}
 	if l.Root != nil && len(l.Root.Errors) > 0 {
-		return nil, browserRefusal(name, "", l.Root.Errors)
+		return nil, browserRefusal(name, l.Root.Errors)
 	}
 	if l.Root == nil || l.Root.Schema == nil {
 		return nil, responseError("look up instance %s: the SQL Server Browser's reply is not a rowset", name)
@@ -122,15 +114,6 @@ func (l *lookupReply) find(name string) (*Instance, error) {
 }
 
 // browserRefusal is the error for a Browser that answered with one of its own.
-func browserRefusal(name, reason string, errs []serverError) *Error {
-	e := &Error{Kind: Refused, Message: reason}
-	if len(errs) > 0 {
-		e.Code, e.Message = errs[0].Code, errs[0].Description
-		// The wire has the code in decimal; it is documented in hex.
-		if n, err := strconv.ParseUint(e.Code, 10, 32); err == nil {
-			e.Code = fmt.Sprintf("0x%08X", n)
-		}
-	}
-	e.text = fmt.Sprintf("look up instance %s: the SQL Server Browser refused: %s %s", name, e.Code, e.Message)
-	return e
+func browserRefusal(name string, errs []serverError) *Error {
+	return newServerError(Refused, fmt.Sprintf("look up instance %s: the SQL Server Browser refused", name), errs)
 }

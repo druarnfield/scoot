@@ -1,0 +1,202 @@
+package xmla_test
+
+// Sockets cut through Config.Dial, at a chosen byte of a chosen reply.
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"sync/atomic"
+	"syscall"
+	"testing"
+
+	"github.com/druarnfield/scoot/internal/xmla"
+	"github.com/druarnfield/scoot/internal/xmla/xmlatest"
+)
+
+// The client's messages in the order it sends them, each in one write: a cut
+// is placed in the reply to one of them.
+const (
+	toNegotiate = iota + 1
+	toAuthenticate
+	toBeginSession
+	toFirstStatement
+	toSecondStatement
+)
+
+// cutConn fails every read once it has given bytes of the reply to the
+// client's message numbered reply. It is used by one goroutine at a time.
+type cutConn struct {
+	net.Conn
+	reply, bytes int
+	err          error
+
+	sent, got int
+}
+
+func (c *cutConn) Write(p []byte) (int, error) {
+	c.sent++
+	c.got = 0
+	return c.Conn.Write(p)
+}
+
+func (c *cutConn) Read(p []byte) (int, error) {
+	if c.sent == c.reply {
+		left := c.bytes - c.got
+		if left <= 0 {
+			_ = c.Conn.Close()
+			return 0, c.err
+		}
+		p = p[:min(len(p), left)]
+	}
+	n, err := c.Conn.Read(p)
+	c.got += n
+	return n, err
+}
+
+var reset error = &net.OpError{Op: "read", Net: "tcp", Err: os.NewSyscallError("read", syscall.ECONNRESET)}
+
+// cuts are the two ways a socket ends.
+var cuts = map[string]error{"closed": io.EOF, "reset": reset}
+
+// openCut opens a connection that is cut after the given bytes of a reply.
+func openCut(srv *xmlatest.Server, reply, bytes int, err error) (*xmla.Conn, *cutConn, error) {
+	cut := &cutConn{reply: reply, bytes: bytes, err: err}
+	cfg := config(srv)
+	cfg.Dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		nc, err := (&net.Dialer{}).DialContext(ctx, network, addr)
+		cut.Conn = nc
+		return cut, err
+	}
+	conn, err := xmla.Open(context.Background(), cfg)
+	return conn, cut, err
+}
+
+// Only the first read after AUTHENTICATE is a refusal. A reply that began and
+// was cut is a lost connection, as it is anywhere else in the login.
+func TestACutDuringTheLoginIsARefusalOnlyOnTheFirstReadAfterAuthenticate(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		reply, bytes int
+		want         xmla.ErrorKind
+	}{
+		{"before the challenge", toNegotiate, 0, xmla.Connection},
+		{"inside the challenge", toNegotiate, 40, xmla.Connection},
+		{"before the verdict", toAuthenticate, 0, xmla.Refused},
+		{"inside the verdict's header", toAuthenticate, 1, xmla.Connection},
+		{"inside the verdict", toAuthenticate, 40, xmla.Connection},
+		{"before the session", toBeginSession, 0, xmla.Connection},
+		{"inside the session's frame", toBeginSession, 40, xmla.Connection},
+	} {
+		for how, cutWith := range cuts {
+			t.Run(tc.name+", "+how, func(t *testing.T) {
+				srv := xmlatest.Start(t, xmlatest.Options{})
+				_, _, err := openCut(srv, tc.reply, tc.bytes, cutWith)
+				wantKind(t, err, tc.want)
+			})
+		}
+	}
+}
+
+// The statement's reply is cut at every few bytes: in a DIME header, in a
+// frame's header, inside a frame, between frames, in the schema block, in
+// the rows and after the last of them.
+func TestACutInsideAReplyIsALostConnectionWhereverItFalls(t *testing.T) {
+	srv := xmlatest.Start(t, xmlatest.Options{FrameBytes: 200, RecordBytes: 150})
+	srv.Reply("good", threeRows())
+	conn, whole, err := openCut(srv, 0, 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := failure(conn, "good"); err != nil {
+		t.Fatal(err)
+	}
+	size := whole.got
+	_ = conn.Close()
+
+	const step = 7 // prime to every size on the path
+	offsets := []int{size - 1}
+	for at := 0; at < size; at += step {
+		offsets = append(offsets, at)
+	}
+	var fromQuery, fromRows atomic.Int64
+	// The group returns when its parallel parts have.
+	t.Run("cuts", func(t *testing.T) {
+		const parts = 4
+		for how, cutWith := range cuts {
+			for part := range parts {
+				t.Run(fmt.Sprintf("%s, part %d", how, part+1), func(t *testing.T) {
+					t.Parallel()
+					for i := part; i < len(offsets); i += parts {
+						if cutInStatement(t, srv, offsets[i], cutWith) {
+							fromQuery.Add(1)
+						} else {
+							fromRows.Add(1)
+						}
+					}
+				})
+			}
+		}
+	})
+	if q, r := fromQuery.Load(), fromRows.Load(); q == 0 || r == 0 {
+		t.Errorf("%d cuts were met by Query and %d by Rows; want some of each", q, r)
+	}
+}
+
+// cutInStatement cuts the reply to a connection's first statement after at
+// bytes and checks the error. It reports whether Query gave it, not Rows.
+func cutInStatement(t *testing.T, srv *xmlatest.Server, at int, cutWith error) (fromQuery bool) {
+	t.Helper()
+	conn, _, err := openCut(srv, toFirstStatement, at, cutWith)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	n, fromQuery, err := failure(conn, "good")
+	what := fmt.Sprintf("after %d bytes, %d rows read", at, n)
+	var xe *xmla.Error
+	if !errors.As(err, &xe) || xe.Kind != xmla.Connection || xe.Transient {
+		t.Errorf("%s: %v, want a connection error", what, err)
+	}
+	if cutWith == reset && !errors.Is(err, syscall.ECONNRESET) {
+		t.Errorf("%s: the error does not carry the reset: %v", what, err)
+	}
+	if _, err := conn.Query(context.Background(), "good"); !errors.Is(err, xmla.ErrBroken) {
+		t.Errorf("%s: the next Query gave %v, want ErrBroken", what, err)
+	}
+	return fromQuery
+}
+
+func TestACutBetweenResponsesIsALostConnection(t *testing.T) {
+	for how, cutWith := range cuts {
+		t.Run(how, func(t *testing.T) {
+			srv := xmlatest.Start(t, xmlatest.Options{})
+			srv.Reply("good", threeRows())
+			conn, _, err := openCut(srv, toSecondStatement, 0, cutWith)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = conn.Close() }()
+			if n, _, err := failure(conn, "good"); err != nil || n != 3 {
+				t.Fatalf("the first statement read %d rows and gave %v", n, err)
+			}
+			_, err = conn.Query(context.Background(), "good")
+			wantKind(t, err, xmla.Connection)
+			wantBroken(t, conn)
+		})
+	}
+}
+
+// A server that goes away for real, with nothing injected.
+func TestAServerThatGoesAwayBetweenResponsesIsALostConnection(t *testing.T) {
+	srv := xmlatest.Start(t, xmlatest.Options{})
+	conn := open(t, srv)
+	srv.DropConnections()
+
+	_, err := conn.Query(context.Background(), "good")
+	wantKind(t, err, xmla.Connection)
+	wantBroken(t, conn)
+}

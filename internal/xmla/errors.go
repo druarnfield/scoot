@@ -8,7 +8,8 @@ import "fmt"
 type ErrorKind int
 
 const (
-	// Connection: the socket could not be opened, or was lost.
+	// Connection: the socket could not be opened, or was lost, or the server
+	// no longer holds the connection's session.
 	Connection ErrorKind = iota + 1
 	// Refused: the server answered at open and the answer was no.
 	Refused
@@ -34,12 +35,16 @@ func (k ErrorKind) String() string {
 
 // Error is a failure the client has classified.
 type Error struct {
-	Kind      ErrorKind
-	Transient bool   // set only by the client
-	Code      string // the server's, or empty
-	Message   string // the server's, or empty
-	Column    string // set when the error is about one cell
-	Row       int    // counts from 1, in the order received
+	Kind ErrorKind
+	// Transient marks a Statement error worth trying again: a lock conflict
+	// with a processing commit. Only the client sets it.
+	Transient bool
+	// Code and Message are those of the first error the server gave, or
+	// empty. The code is in hexadecimal, as it is documented ("0xC11C0009").
+	// Every error the server gave is in the text of Error.
+	Code, Message string
+	Column        string // set when the error is about one cell
+	Row           int    // counts from 1, in the order received
 
 	// Instance is set when Open had looked an instance up and failed after
 	// it. Where Config.Instance is set and this is nil, the lookup itself
@@ -49,6 +54,9 @@ type Error struct {
 
 	text string
 	err  error
+	// whole says the response that carried the error was read to its end, so
+	// the connection can be used again.
+	whole bool
 }
 
 func (e *Error) Error() string {
