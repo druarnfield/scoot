@@ -1,0 +1,33 @@
+[  0.001s] case=cancel mode=md catalog=awmd
+[  0.199s] A: login ok
+[  0.244s] A: BeginSession ok, session id 2E4D8F03-F010-475C-BEEF-F7D7D4609C45
+[  0.309s] B: login ok
+[  0.331s] B: BeginSession ok, session id 1462173F-554C-496A-B35A-712A06874CC1
+[  0.331s] A: case 4a: long compute, cancelled from B after 3 s
+[  3.338s] B: sending Cancel for A's session
+[  3.359s] B: Cancel: complete, 268 plaintext bytes, 0 rows, fault-ish element=false, after 20ms
+----- B: Cancel reply -----
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><ExecuteResponse xmlns="urn:schemas-microsoft-com:xml-analysis"><return><root xmlns="urn:schemas-microsoft-com:xml-analysis:empty"/></return></ExecuteResponse></soap:Body></soap:Envelope>
+-----
+[  3.400s] A: cancelled compute: complete, 1698 plaintext bytes, 0 rows, fault-ish element=true, after 3.064s
+----- A: cancelled compute reply -----
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><ExecuteResponse xmlns="urn:schemas-microsoft-com:xml-analysis"><return><root xmlns="urn:schemas-microsoft-com:xml-analysis:rowset" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msxmla="http://schemas.microsoft.com/analysisservices/2003/xmla"><xsd:schema targetNamespace="urn:schemas-microsoft-com:xml-analysis:rowset" xmlns:sql="urn:schemas-microsoft-com:xml-sql" elementFormDefault="qualified"><xsd:element name="root"><xsd:complexType><xsd:sequence minOccurs="0" maxOccurs="unbounded"><xsd:element name="row" type="row"/></xsd:sequence></xsd:complexType></xsd:element><xsd:simpleType name="uuid"><xsd:restriction base="xsd:string"><xsd:pattern value="[0-9a-zA-Z]{8}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{4}-[0-9a-zA-Z]{12}"/></xsd:restriction></xsd:simpleType><xsd:complexType name="xmlDocument"><xsd:sequence><xsd:any/></xsd:sequence></xsd:complexType><xsd:complexType name="row"><xsd:sequence><xsd:element sql:field="[Measures].[slow]" name="_x005B_Measures_x005D_._x005B_slow_x005D_" minOccurs="0"/></xsd:sequence></xsd:complexType></xsd:schema><Exception xmlns="urn:schemas-microsoft-com:xml-analysis:exception"/><Messages xmlns="urn:schemas-microsoft-com:xml-analysis:exception"><Error ErrorCode="3239837706" Description="Server: The operation was cancelled by the user." Source="Microsoft Analysis Services" HelpFile=""/><Error ErrorCode="3238002695" Description="Internal error: The operation terminated unsuccessfully." Source="Microsoft Analysis Services" HelpFile=""/></Messages></root></return></ExecuteResponse></soap:Body></soap:Envelope>
+-----
+[  4.901s] A: after cancelled compute the socket is OPEN (no bytes, no close within 1.5 s)
+[  4.920s] A: after cancelled compute, next statement (header "session:<id>") works=false
+[  4.920s] A: cancelled compute / next statement: complete, 469 plaintext bytes, 0 rows, fault-ish element=true, after 19ms
+----- A: cancelled compute / next statement reply -----
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><soap:Fault xmlns="http://schemas.xmlsoap.org/soap/envelope/"><faultcode>XMLAnalysisError.0xc11c000a</faultcode><faultstring>Server: The operation was cancelled by the user.</faultstring><detail><Error ErrorCode="3239837706" Description="Server: The operation was cancelled by the user." Source="Microsoft Analysis Services" HelpFile=""/></detail></soap:Fault></soap:Body></soap:Envelope>
+-----
+[  6.404s] B: sessions now: <row><SESSION_SPID>473</SESSION_SPID><SESSION_ID>2E4D8F03-F010-475C-BEEF-F7D7D4609C45</SESSION_ID><SESSION_STATUS>3</SESSION_STATUS><SESSION_CPU_TIME_MS>3031</SESSION_CPU_TIME_MS></row><row><SESSION_SPID>477</SESSION_SPID><SESSION_ID>1462173F-554C-496A-B35A-712A06874CC1</SESSION_ID><SESSION_STATUS>1</SESSION_STATUS><SESSION_CPU_TIME_MS>0</SESSION_CPU_TIME_MS></row></root></return></ExecuteResponse></soap:Body></soap:Envelope>
+[  8.422s] A: after cancelled compute +2 s the socket is OPEN (no bytes, no close within 1.5 s)
+[  8.439s] A: after cancelled compute +2 s, next statement (header "session:<id>") works=false
+[  8.439s] A: cancelled compute +2 s / next statement: complete, 685 plaintext bytes, 0 rows, fault-ish element=true, after 16ms
+----- A: cancelled compute +2 s / next statement reply -----
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><soap:Fault xmlns="http://schemas.xmlsoap.org/soap/envelope/"><faultcode>XMLAnalysisError.0xc10c000a</faultcode><faultstring>XML for Analysis parser: The '2E4D8F03-F010-475C-BEEF-F7D7D4609C45' session ID cannot be found. Either the session does not exist or it has already expired.</faultstring><detail><Error ErrorCode="3238789130" Description="XML for Analysis parser: The '2E4D8F03-F010-475C-BEEF-F7D7D4609C45' session ID cannot be found. Either the session does not exist or it has already expired." Source="Microsoft Analysis Services" HelpFile=""/></detail></soap:Fault></soap:Body></soap:Envelope>
+-----
+[  9.426s] B: sessions now: <row><SESSION_SPID>477</SESSION_SPID><SESSION_ID>1462173F-554C-496A-B35A-712A06874CC1</SESSION_ID><SESSION_STATUS>1</SESSION_STATUS><SESSION_CPU_TIME_MS>0</SESSION_CPU_TIME_MS></row></root></return></ExecuteResponse></soap:Body></soap:Envelope>
+[  9.940s] A: after cancelled compute (new session) the socket is OPEN (no bytes, no close within 1.5 s)
+[  9.959s] A: after cancelled compute (new session), next statement (header "begin") works=true
+[ 11.460s] A: after cancelled compute (no session header) the socket is OPEN (no bytes, no close within 1.5 s)
+[ 11.490s] A: after cancelled compute (no session header), next statement (header "") works=true

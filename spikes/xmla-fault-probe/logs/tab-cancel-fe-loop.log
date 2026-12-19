@@ -1,0 +1,20 @@
+[  0.000s] case=cancel mode=tabular catalog=awtab
+[  0.048s] A: login ok
+[  0.063s] A: BeginSession ok, session id C04B2667-02BE-4619-BCFB-1EC611AD5CF2
+[  0.110s] B: login ok
+[  0.124s] B: BeginSession ok, session id 8F7F667D-6EF1-48C4-B7E2-732751440572
+[  0.124s] A: case 4a: long compute, cancelled from B after 3 s
+[  3.127s] B: sending Cancel for A's session
+[  3.141s] B: Cancel: complete, 268 plaintext bytes, 0 rows, fault-ish element=false, after 13ms
+----- B: Cancel reply -----
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><ExecuteResponse xmlns="urn:schemas-microsoft-com:xml-analysis"><return><root xmlns="urn:schemas-microsoft-com:xml-analysis:empty"/></return></ExecuteResponse></soap:Body></soap:Envelope>
+-----
+[  6.157s] B: sessions now: <row><SESSION_SPID>82</SESSION_SPID><SESSION_ID>ECE0699D-0480-4101-9836-E1C4624B2E34</SESSION_ID><SESSION_STATUS>0</SESSION_STATUS><SESSION_CPU_TIME_MS>15</SESSION_CPU_TIME_MS></row><row><SESSION_SPID>97</SESSION_SPID><SESSION_ID>C57B4034-304D-4AF2-AB9E-5A7FC21B9954</SESSION_ID><SESSION_STATUS>0</SESSION_STATUS><SESSION_CPU_TIME_MS>0</SESSION_CPU_TIME_MS></row><row><SESSION_SPID>110</SESSION_SPID><SESSION_ID>8F7F667D-6EF1-48C4-B7E2-732751440572</SESSION_ID><SESSION_STATUS>1</SESSION_STATUS><SESSION_CPU_TIME_MS>0</SESSION_CPU_TIME_MS></row><row><SESSION_SPID>106</SESSION_SPID><SESSION_ID>C04B2667-02BE-4619-BCFB-1EC611AD5CF2</SESSION_ID><SESSION_STATUS>3</SESSION_STATUS><SESSION_CPU_TIME_MS>15</SESSION_CPU_TIME_MS></row></root></return></ExecuteResponse></soap:Body></soap:Envelope>
+[  9.178s] B: sessions now: <row><SESSION_SPID>82</SESSION_SPID><SESSION_ID>ECE0699D-0480-4101-9836-E1C4624B2E34</SESSION_ID><SESSION_STATUS>0</SESSION_STATUS><SESSION_CPU_TIME_MS>15</SESSION_CPU_TIME_MS></row><row><SESSION_SPID>97</SESSION_SPID><SESSION_ID>C57B4034-304D-4AF2-AB9E-5A7FC21B9954</SESSION_ID><SESSION_STATUS>0</SESSION_STATUS><SESSION_CPU_TIME_MS>0</SESSION_CPU_TIME_MS></row><row><SESSION_SPID>110</SESSION_SPID><SESSION_ID>8F7F667D-6EF1-48C4-B7E2-732751440572</SESSION_ID><SESSION_STATUS>1</SESSION_STATUS><SESSION_CPU_TIME_MS>0</SESSION_CPU_TIME_MS></row><row><SESSION_SPID>106</SESSION_SPID><SESSION_ID>C04B2667-02BE-4619-BCFB-1EC611AD5CF2</SESSION_ID><SESSION_STATUS>3</SESSION_STATUS><SESSION_CPU_TIME_MS>15</SESSION_CPU_TIME_MS></row></root></return></ExecuteResponse></soap:Body></soap:Envelope>
+[ 12.201s] B: sessions now: <row><SESSION_SPID>82</SESSION_SPID><SESSION_ID>ECE0699D-0480-4101-9836-E1C4624B2E34</SESSION_ID><SESSION_STATUS>0</SESSION_STATUS><SESSION_CPU_TIME_MS>15</SESSION_CPU_TIME_MS></row><row><SESSION_SPID>97</SESSION_SPID><SESSION_ID>C57B4034-304D-4AF2-AB9E-5A7FC21B9954</SESSION_ID><SESSION_STATUS>0</SESSION_STATUS><SESSION_CPU_TIME_MS>0</SESSION_CPU_TIME_MS></row><row><SESSION_SPID>110</SESSION_SPID><SESSION_ID>8F7F667D-6EF1-48C4-B7E2-732751440572</SESSION_ID><SESSION_STATUS>1</SESSION_STATUS><SESSION_CPU_TIME_MS>0</SESSION_CPU_TIME_MS></row><row><SESSION_SPID>106</SESSION_SPID><SESSION_ID>C04B2667-02BE-4619-BCFB-1EC611AD5CF2</SESSION_ID><SESSION_STATUS>3</SESSION_STATUS><SESSION_CPU_TIME_MS>15</SESSION_CPU_TIME_MS></row></root></return></ExecuteResponse></soap:Body></soap:Envelope>
+[ 40.126s] A: cancelled compute: TRANSPORT ERROR after 0 plaintext bytes: reading DIME header: read tcp <local>:51522-><scrubbed>:2383: i/o timeout | errors.Is(io.EOF)=false errors.Is(io.ErrUnexpectedEOF)=false errors.Is(ECONNRESET)=false errors.As(*net.OpError)=true timeout=false
+----- A: cancelled compute reply -----
+
+-----
+[ 41.628s] A: after cancelled compute the socket is OPEN (no bytes, no close within 1.5 s)
+[note added afterwards] This is the second run of this query (A's read deadline 40 s). The 'next statement' then hung, since the socket was still mid-response, and 'timeout 120' killed the probe. An earlier run without a deadline (log overwritten) waited ~300 s after the acknowledged Cancel and got nothing either. Once the probe exited, DISCOVER_SESSIONS no longer listed A's session.

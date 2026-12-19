@@ -1,0 +1,29 @@
+[  0.000s] case=session mode=tabular catalog=awtab
+[  0.062s] A: login ok
+[ 12.676s] A: BeginSession ok, session id F7C4EC84-E052-4166-B7DE-52DC8C0839D3
+[ 12.676s] A: case 1a: Execute with a made-up SessionId 243BC0FB-5F3F-C8C4-644C-193A2AF03CFE
+[ 12.737s] A: made-up session: complete, 635 plaintext bytes, 0 rows, fault-ish element=true, after 60ms
+----- A: made-up session reply -----
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><soap:Fault xmlns="http://schemas.xmlsoap.org/soap/envelope/"><faultcode>XMLAnalysisError.0xc10c000a</faultcode><faultstring>The '243BC0FB-5F3F-C8C4-644C-193A2AF03CFE' session ID cannot be found. Either the session does not exist or it has already expired.</faultstring><detail><Error ErrorCode="3238789130" Description="The '243BC0FB-5F3F-C8C4-644C-193A2AF03CFE' session ID cannot be found. Either the session does not exist or it has already expired." Source="Microsoft Analysis Services" HelpFile=""/></detail></soap:Fault></soap:Body></soap:Envelope>
+-----
+[ 14.238s] A: after made-up session the socket is OPEN (no bytes, no close within 1.5 s)
+[ 14.258s] A: after made-up session, next statement (header "session:<id>") works=true
+[ 14.258s] A: case 1b: EndSession on the real session, then reuse its id
+[ 14.273s] A: EndSession: complete, 268 plaintext bytes, 0 rows, fault-ish element=false, after 14ms
+----- A: EndSession reply -----
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><ExecuteResponse xmlns="urn:schemas-microsoft-com:xml-analysis"><return><root xmlns="urn:schemas-microsoft-com:xml-analysis:empty"/></return></ExecuteResponse></soap:Body></soap:Envelope>
+-----
+[ 15.774s] A: after EndSession the socket is OPEN (no bytes, no close within 1.5 s)
+[ 15.788s] A: ended session reused: complete, 635 plaintext bytes, 0 rows, fault-ish element=true, after 14ms
+----- A: ended session reused reply -----
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><soap:Fault xmlns="http://schemas.xmlsoap.org/soap/envelope/"><faultcode>XMLAnalysisError.0xc10c000a</faultcode><faultstring>The 'F7C4EC84-E052-4166-B7DE-52DC8C0839D3' session ID cannot be found. Either the session does not exist or it has already expired.</faultstring><detail><Error ErrorCode="3238789130" Description="The 'F7C4EC84-E052-4166-B7DE-52DC8C0839D3' session ID cannot be found. Either the session does not exist or it has already expired." Source="Microsoft Analysis Services" HelpFile=""/></detail></soap:Fault></soap:Body></soap:Envelope>
+-----
+[ 17.289s] A: after ended session reused the socket is OPEN (no bytes, no close within 1.5 s)
+[ 17.304s] A: after ended session reused, next statement (header "begin") works=true
+[ 17.304s] A: case 1c: a malformed SessionId (not a GUID)
+[ 17.320s] A: malformed session id: complete, 583 plaintext bytes, 0 rows, fault-ish element=true, after 15ms
+----- A: malformed session id reply -----
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><soap:Fault xmlns="http://schemas.xmlsoap.org/soap/envelope/"><faultcode>XMLAnalysisError.0xc10c000a</faultcode><faultstring>The 'not-a-guid' session ID cannot be found. Either the session does not exist or it has already expired.</faultstring><detail><Error ErrorCode="3238789130" Description="The 'not-a-guid' session ID cannot be found. Either the session does not exist or it has already expired." Source="Microsoft Analysis Services" HelpFile=""/></detail></soap:Fault></soap:Body></soap:Envelope>
+-----
+[ 18.821s] A: after malformed session id the socket is OPEN (no bytes, no close within 1.5 s)
+[ 18.836s] A: after malformed session id, next statement (header "begin") works=true

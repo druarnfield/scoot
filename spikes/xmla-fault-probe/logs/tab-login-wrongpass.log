@@ -1,0 +1,4 @@
+[  0.000s] case=login mode=tabular catalog=awtab
+[  0.020s] A: case 6: login with the given -user / -pass
+[  0.065s] A: login failed: AUTHENTICATE->reply: read after 0 records, 0 bytes: reading DIME header: read tcp <scrubbed>:58380-><scrubbed>:2383: read: connection reset by peer | errors.Is(io.EOF)=false errors.Is(io.ErrUnexpectedEOF)=false errors.Is(ECONNRESET)=true errors.As(*net.OpError)=true deadline=false
+[  0.065s] A: afterwards the socket is CLOSED: EOF | errors.Is(io.EOF)=true errors.Is(io.ErrUnexpectedEOF)=false errors.Is(ECONNRESET)=false errors.As(*net.OpError)=false deadline=false

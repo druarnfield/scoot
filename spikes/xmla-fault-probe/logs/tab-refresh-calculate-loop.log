@@ -1,0 +1,15 @@
+[  0.000s] case=refresh mode=tabular catalog=awtab
+[  0.047s] A: login ok
+[  0.063s] A: BeginSession ok, session id B398F066-E982-4564-8C68-0969B5A48BBB
+[  0.108s] B: login ok
+[  0.126s] B: BeginSession ok, session id 268CE281-11C2-4ABF-B99C-22847D592B1A
+[  0.126s] case 5c: B runs a calculate refresh; A sends medium queries back to back until it ends
+[  0.815s] A: query 0 during refresh ok, 20000 rows, 686ms
+[  0.831s] B: refresh during the loop: complete, 268 plaintext bytes, 0 rows, fault-ish element=false, after 705ms
+----- B: refresh during the loop reply -----
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><ExecuteResponse xmlns="urn:schemas-microsoft-com:xml-analysis"><return><root xmlns="urn:schemas-microsoft-com:xml-analysis:empty"/></return></ExecuteResponse></soap:Body></soap:Envelope>
+-----
+[  1.562s] A: query 1 during refresh ok, 20000 rows, 745ms
+[  1.562s] A: refresh finished after 2 queries
+[  3.063s] A: after the refresh loop the socket is OPEN (no bytes, no close within 1.5 s)
+[  3.078s] A: after the refresh loop, next statement (header "session:<id>") works=true

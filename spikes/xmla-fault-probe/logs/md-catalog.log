@@ -1,0 +1,28 @@
+[  0.000s] case=catalog mode=md catalog=awmd
+[  0.047s] A: login ok
+[  0.048s] A: case 2a: BeginSession together with an unknown Catalog
+[  0.062s] A: BeginSession + unknown catalog: complete, 748 plaintext bytes, 0 rows, fault-ish element=true, after 14ms
+----- A: BeginSession + unknown catalog reply -----
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Header><Session xmlns="urn:schemas-microsoft-com:xml-analysis" SessionId="7417DBB7-D708-4B15-A74A-2D1D053B1A7A"/></soap:Header><soap:Body><soap:Fault xmlns="http://schemas.xmlsoap.org/soap/envelope/"><faultcode>XMLAnalysisError.0xc1180001</faultcode><faultstring>Either the user, '<scrubbed>', does not have access to the 'nosuchdb' database, or the database does not exist.</faultstring><detail><Error ErrorCode="3239575553" Description="Either the user, '<scrubbed>', does not have access to the 'nosuchdb' database, or the database does not exist." Source="Microsoft Analysis Services" HelpFile=""/></detail></soap:Fault></soap:Body></soap:Envelope>
+-----
+[  1.565s] A: after BeginSession + unknown catalog the socket is OPEN (no bytes, no close within 1.5 s)
+[  1.606s] A: after BeginSession + unknown catalog, next statement (header "begin") works=true
+[  1.606s] A: the fault carried a Session header; is that session usable with a good Catalog?
+[  3.107s] A: after reusing the session the fault returned the socket is OPEN (no bytes, no close within 1.5 s)
+[  3.123s] A: after reusing the session the fault returned, next statement (header "session:<id>") works=true
+[  3.169s] B: login ok
+[  3.185s] B: BeginSession ok, session id 4B8508C7-BE29-4529-9FB6-FF1B8836DA89
+[  3.185s] B: case 2b: an established session, then an unknown Catalog
+[  3.199s] B: session + unknown catalog: complete, 615 plaintext bytes, 0 rows, fault-ish element=true, after 14ms
+----- B: session + unknown catalog reply -----
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><soap:Fault xmlns="http://schemas.xmlsoap.org/soap/envelope/"><faultcode>XMLAnalysisError.0xc1180001</faultcode><faultstring>Either the user, '<scrubbed>', does not have access to the 'nosuchdb' database, or the database does not exist.</faultstring><detail><Error ErrorCode="3239575553" Description="Either the user, '<scrubbed>', does not have access to the 'nosuchdb' database, or the database does not exist." Source="Microsoft Analysis Services" HelpFile=""/></detail></soap:Fault></soap:Body></soap:Envelope>
+-----
+[  4.700s] B: after session + unknown catalog the socket is OPEN (no bytes, no close within 1.5 s)
+[  4.716s] B: after session + unknown catalog, next statement (header "session:<id>") works=true
+[  4.716s] B: case 2c: no session header at all, unknown Catalog
+[  4.734s] B: no header + unknown catalog: complete, 615 plaintext bytes, 0 rows, fault-ish element=true, after 17ms
+----- B: no header + unknown catalog reply -----
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><soap:Fault xmlns="http://schemas.xmlsoap.org/soap/envelope/"><faultcode>XMLAnalysisError.0xc1180001</faultcode><faultstring>Either the user, '<scrubbed>', does not have access to the 'nosuchdb' database, or the database does not exist.</faultstring><detail><Error ErrorCode="3239575553" Description="Either the user, '<scrubbed>', does not have access to the 'nosuchdb' database, or the database does not exist." Source="Microsoft Analysis Services" HelpFile=""/></detail></soap:Fault></soap:Body></soap:Envelope>
+-----
+[  6.235s] B: after no header + unknown catalog the socket is OPEN (no bytes, no close within 1.5 s)
+[  6.252s] B: after no header + unknown catalog, next statement (header "session:<id>") works=true

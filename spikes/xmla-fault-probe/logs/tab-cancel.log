@@ -1,0 +1,33 @@
+[  0.000s] case=cancel mode=tabular catalog=awtab
+[  0.045s] A: login ok
+[  0.061s] A: BeginSession ok, session id 5681174E-3F3E-464C-8751-504B2CED10DA
+[  0.106s] B: login ok
+[  0.121s] B: BeginSession ok, session id 4E960771-98EA-44C7-A147-66FC74D954F5
+[  0.121s] A: case 4a: long compute, cancelled from B after 3 s
+[  3.123s] B: sending Cancel for A's session
+[  3.143s] B: Cancel: complete, 268 plaintext bytes, 0 rows, fault-ish element=false, after 19ms
+----- B: Cancel reply -----
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><ExecuteResponse xmlns="urn:schemas-microsoft-com:xml-analysis"><return><root xmlns="urn:schemas-microsoft-com:xml-analysis:empty"/></return></ExecuteResponse></soap:Body></soap:Envelope>
+-----
+[  3.145s] A: cancelled compute: complete, 453 plaintext bytes, 0 rows, fault-ish element=true, after 3.025s
+----- A: cancelled compute reply -----
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><soap:Fault xmlns="http://schemas.xmlsoap.org/soap/envelope/"><faultcode>XMLAnalysisError.0xc11c000a</faultcode><faultstring>The operation was cancelled by the user.</faultstring><detail><Error ErrorCode="3239837706" Description="The operation was cancelled by the user." Source="Microsoft Analysis Services" HelpFile=""/></detail></soap:Fault></soap:Body></soap:Envelope>
+-----
+[  4.646s] A: after cancelled compute the socket is OPEN (no bytes, no close within 1.5 s)
+[  4.661s] A: after cancelled compute, next statement (header "session:<id>") works=false
+[  4.661s] A: cancelled compute / next statement: complete, 453 plaintext bytes, 0 rows, fault-ish element=true, after 14ms
+----- A: cancelled compute / next statement reply -----
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><soap:Fault xmlns="http://schemas.xmlsoap.org/soap/envelope/"><faultcode>XMLAnalysisError.0xc11c000a</faultcode><faultstring>The operation was cancelled by the user.</faultstring><detail><Error ErrorCode="3239837706" Description="The operation was cancelled by the user." Source="Microsoft Analysis Services" HelpFile=""/></detail></soap:Fault></soap:Body></soap:Envelope>
+-----
+[  6.160s] B: sessions now: <row><SESSION_SPID>128</SESSION_SPID><SESSION_ID>1FCECDDF-949A-4E17-8013-22DC8CC1D0E2</SESSION_ID><SESSION_STATUS>0</SESSION_STATUS><SESSION_CPU_TIME_MS>0</SESSION_CPU_TIME_MS></row><row><SESSION_SPID>138</SESSION_SPID><SESSION_ID>9AC05DD5-4727-4FD7-884A-313C96166900</SESSION_ID><SESSION_STATUS>0</SESSION_STATUS><SESSION_CPU_TIME_MS>0</SESSION_CPU_TIME_MS></row><row><SESSION_SPID>143</SESSION_SPID><SESSION_ID>5681174E-3F3E-464C-8751-504B2CED10DA</SESSION_ID><SESSION_STATUS>3</SESSION_STATUS><SESSION_CPU_TIME_MS>3000</SESSION_CPU_TIME_MS></row><row><SESSION_SPID>124</SESSION_SPID><SESSION_ID>443C6934-BAC9-41B8-885A-ABAFEED900F1</SESSION_ID><SESSION_STATUS>0</SESSION_STATUS><SESSION_CPU_TIME_MS>0</SESSION_CPU_TIME_MS></row><row><SESSION_SPID>110</SESSION_SPID><SESSION_ID>8F7F667D-6EF1-48C4-B7E2-732751440572</SESSION_ID><SESSION_STATUS>0</SESSION_STATUS><SESSION_CPU_TIME_MS>0</SESSION_CPU_TIME_MS></row><row><SESSION_SPID>120</SESSION_SPID><SESSION_ID>DDA32E19-2DD0-4B05-9C10-F977C597FE33</SESSION_ID><SESSION_STATUS>0</SESSION_STATUS><SESSION_CPU_TIME_MS>0</SESSION_CPU_TIME_MS></row><row><SESSION_SPID>106</SESSION_SPID><SESSION_ID>C04B2667-02BE-4619-BCFB-1EC611AD5CF2</SESSION_ID><SESSION_STATUS>3</SESSION_STATUS><SESSION_CPU_TIME_MS>15</SESSION_CPU_TIME_MS></row><row><SESSION_SPID>147</SESSION_SPID><SESSION_ID>4E960771-98EA-44C7-A147-66FC74D954F5</SESSION_ID><SESSION_STATUS>1</SESSION_STATUS><SESSION_CPU_TIME_MS>0</SESSION_CPU_TIME_MS></row></root></return></ExecuteResponse></soap:Body></soap:Envelope>
+[  8.162s] A: after cancelled compute +2 s the socket is OPEN (no bytes, no close within 1.5 s)
+[  8.177s] A: after cancelled compute +2 s, next statement (header "session:<id>") works=false
+[  8.177s] A: cancelled compute +2 s / next statement: complete, 635 plaintext bytes, 0 rows, fault-ish element=true, after 15ms
+----- A: cancelled compute +2 s / next statement reply -----
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><soap:Fault xmlns="http://schemas.xmlsoap.org/soap/envelope/"><faultcode>XMLAnalysisError.0xc10c000a</faultcode><faultstring>The '5681174E-3F3E-464C-8751-504B2CED10DA' session ID cannot be found. Either the session does not exist or it has already expired.</faultstring><detail><Error ErrorCode="3238789130" Description="The '5681174E-3F3E-464C-8751-504B2CED10DA' session ID cannot be found. Either the session does not exist or it has already expired." Source="Microsoft Analysis Services" HelpFile=""/></detail></soap:Fault></soap:Body></soap:Envelope>
+-----
+[  9.179s] B: sessions now: <row><SESSION_SPID>128</SESSION_SPID><SESSION_ID>1FCECDDF-949A-4E17-8013-22DC8CC1D0E2</SESSION_ID><SESSION_STATUS>0</SESSION_STATUS><SESSION_CPU_TIME_MS>0</SESSION_CPU_TIME_MS></row><row><SESSION_SPID>138</SESSION_SPID><SESSION_ID>9AC05DD5-4727-4FD7-884A-313C96166900</SESSION_ID><SESSION_STATUS>0</SESSION_STATUS><SESSION_CPU_TIME_MS>0</SESSION_CPU_TIME_MS></row><row><SESSION_SPID>124</SESSION_SPID><SESSION_ID>443C6934-BAC9-41B8-885A-ABAFEED900F1</SESSION_ID><SESSION_STATUS>0</SESSION_STATUS><SESSION_CPU_TIME_MS>0</SESSION_CPU_TIME_MS></row><row><SESSION_SPID>110</SESSION_SPID><SESSION_ID>8F7F667D-6EF1-48C4-B7E2-732751440572</SESSION_ID><SESSION_STATUS>0</SESSION_STATUS><SESSION_CPU_TIME_MS>0</SESSION_CPU_TIME_MS></row><row><SESSION_SPID>120</SESSION_SPID><SESSION_ID>DDA32E19-2DD0-4B05-9C10-F977C597FE33</SESSION_ID><SESSION_STATUS>0</SESSION_STATUS><SESSION_CPU_TIME_MS>0</SESSION_CPU_TIME_MS></row><row><SESSION_SPID>106</SESSION_SPID><SESSION_ID>C04B2667-02BE-4619-BCFB-1EC611AD5CF2</SESSION_ID><SESSION_STATUS>3</SESSION_STATUS><SESSION_CPU_TIME_MS>15</SESSION_CPU_TIME_MS></row><row><SESSION_SPID>147</SESSION_SPID><SESSION_ID>4E960771-98EA-44C7-A147-66FC74D954F5</SESSION_ID><SESSION_STATUS>1</SESSION_STATUS><SESSION_CPU_TIME_MS>0</SESSION_CPU_TIME_MS></row></root></return></ExecuteResponse></soap:Body></soap:Envelope>
+[  9.678s] A: after cancelled compute (new session) the socket is OPEN (no bytes, no close within 1.5 s)
+[  9.693s] A: after cancelled compute (new session), next statement (header "begin") works=true
+[ 11.194s] A: after cancelled compute (no session header) the socket is OPEN (no bytes, no close within 1.5 s)
+[ 11.210s] A: after cancelled compute (no session header), next statement (header "") works=true
