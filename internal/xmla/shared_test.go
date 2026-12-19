@@ -234,19 +234,10 @@ func TestSharedAWrongDatabaseIsRefusedByTheFirstStatementAndNotAtLogin(t *testin
 	shared(t, func(t *testing.T, at target) { wantNoDatabase(t, at, "no_such_database") })
 }
 
-// byInstance skips a server that is named by its port.
-func byInstance(t *testing.T, at target) {
-	t.Helper()
-	if at.cfg.Instance == "" {
-		t.Skip("the server is named by its port, not as an instance")
-	}
-}
-
 // A connection opened by instance name, and statements run over it: the port
 // the Browser gave is the sealed server's.
 func TestSharedAnInstanceIsLookedUpAndThenQueried(t *testing.T) {
-	shared(t, func(t *testing.T, at target) {
-		byInstance(t, at)
+	sharedByInstance(t, func(t *testing.T, at target) {
 		lookups := 0
 		at.cfg.Trace = func(ev xmla.TraceEvent) {
 			if ev.Activity == xmla.ActivityLookup && ev.Sent {
@@ -268,8 +259,7 @@ func TestSharedAnInstanceIsLookedUpAndThenQueried(t *testing.T) {
 }
 
 func TestSharedAnUnknownInstanceIsRefusedByTheLookup(t *testing.T) {
-	shared(t, func(t *testing.T, at target) {
-		byInstance(t, at)
+	sharedByInstance(t, func(t *testing.T, at target) {
 		at.cfg.Instance = "NOSUCHINSTANCE"
 
 		conn, err := xmla.Open(context.Background(), at.cfg)

@@ -95,19 +95,21 @@ func tabularCubeOf(t *testing.T, cfg xmla.Config) string {
 
 // fakeTarget is a fake that answers as a server of the mode did: with the
 // mode's recordings, its frames and records the sizes SSAS was seen to send.
-// Its Browser knows it as SCOOTMD.
-func fakeTarget(t *testing.T, mode xmlatest.ServerKind) target {
+// With an instance name it has a Browser that knows it by that name, and is
+// opened by it.
+func fakeTarget(t *testing.T, mode xmlatest.ServerKind, instance string) target {
 	t.Helper()
-	srv := xmlatest.Start(t, xmlatest.Options{
-		FrameBytes: 7268, RecordBytes: 7288, AbortOnRefusal: true,
-		Databases: []string{"Sales"}, Browser: &xmlatest.Browser{Instance: "SCOOTMD"},
-	})
+	opts := xmlatest.Options{FrameBytes: 7268, RecordBytes: 7288, AbortOnRefusal: true, Databases: []string{"Sales"}}
+	if instance != "" {
+		opts.Browser = &xmlatest.Browser{Instance: instance}
+	}
+	srv := xmlatest.Start(t, opts)
 	at := target{mode: mode, cfg: config(srv), cube: multidimensionalCube, noRole: "Sales_norole"}
 	if mode == xmlatest.Tabular {
 		at.cube = tabularCube
-	} else {
-		// As the live suite finds the Multidimensional server.
-		at.cfg = named(srv, "SCOOTMD")
+	}
+	if instance != "" {
+		at.cfg = named(srv, instance)
 	}
 	for file, r := range recordings {
 		if r.mode == mode {
@@ -121,9 +123,29 @@ func fakeTarget(t *testing.T, mode xmlatest.ServerKind) target {
 // server there is.
 func shared(t *testing.T, run func(t *testing.T, at target)) {
 	for _, mode := range xmlatest.ServerKinds {
-		t.Run("fake "+string(mode), func(t *testing.T) { run(t, fakeTarget(t, mode)) })
+		t.Run("fake "+string(mode), func(t *testing.T) { run(t, fakeTarget(t, mode, "")) })
 	}
 	onLive(t, run)
+}
+
+// sharedByInstance is shared for the instance lookup: against a fake with a
+// Browser, and against the real servers that are named as an instance.
+func sharedByInstance(t *testing.T, run func(t *testing.T, at target)) {
+	t.Run("fake", func(t *testing.T) {
+		// A fake's Browser needs port 2382, which Windows gives to nothing
+		// else while the real Browser runs. make test runs this half.
+		srv, found, err := xmlatest.Live(xmlatest.Multidimensional)
+		if err == nil && found && srv.Instance != "" && srv.Host == "localhost" {
+			t.Skip("this machine's own SQL Server Browser holds the port")
+		}
+		run(t, fakeTarget(t, xmlatest.Multidimensional, "SCOOTMD"))
+	})
+	onLive(t, func(t *testing.T, at target) {
+		if at.cfg.Instance == "" {
+			t.Skip("the server is named by its port, not as an instance")
+		}
+		run(t, at)
+	})
 }
 
 // onLive runs a case against each real server there is.
