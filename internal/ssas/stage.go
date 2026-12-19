@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 
 	"github.com/duckdb/duckdb-go/v2"
@@ -47,6 +48,14 @@ type attempt struct {
 	columns  []duckdb.ColumnInfo
 	// written is how many rows the function has handed DuckDB.
 	written int
+	// disagree is, for a column a chunk declares another type for than the
+	// extract table has, the error a value in it is; nil for an attempt
+	// that creates its table.
+	disagree []error
+	// selected is the select list of the DuckDB statement, and refusals
+	// the errors it raises for a value that does not convert.
+	selected string
+	refusals []string
 
 	// queue carries the batches from the reader goroutine to the function.
 	// It is bounded, so a slow DuckDB slows the reader, and closed after
@@ -144,6 +153,49 @@ func register(ctx context.Context, db *duck.DB) error {
 // and leaves no table. The rows so far are counted into the context's
 // counter (duck.CountRows). A statement is staged once.
 func (s *Statement) Stage(ctx context.Context, db *duck.DB, duckTable string, names []string, read []Reading) (int64, error) {
+	return s.stage(ctx, db, duckTable, Staging{Names: names, Readings: read}, nil)
+}
+
+// Staging says how the columns of a statement are staged: under which
+// names, and how a column is read or converted on its way. Each holds an
+// entry for each of the statement's columns, in order.
+type Staging struct {
+	// Names are the columns' names in the extract table.
+	Names []string
+	// Readings say how a column that declares no type is read, as Stage
+	// has them. It may be nil or short.
+	Readings []Reading
+	// Conversions hold, for a column whose type the pipeline overrides,
+	// the type it declares; nil for any other column. It may be nil or
+	// short, and only a chunked extract gives any.
+	Conversions []*Conversion
+}
+
+// Conversion is the type a column override declares for a column of a
+// chunked extract. Each chunk's statement converts a column the first chunk
+// value's schema block declares a type for to it, so the extract table has
+// the override's type whatever each chunk declares (SSAS spec #123, section
+// 10). A column with no declared type is read as its Reading says, in every
+// chunk, and is not converted here.
+type Conversion struct {
+	// Type is the type as a message names it, and DuckDB the DuckDB type
+	// the column is converted to.
+	Type, DuckDB string
+}
+
+// conversion is the column's conversion, or nil.
+func (g Staging) conversion(i int) *Conversion {
+	if i < len(g.Conversions) {
+		return g.Conversions[i]
+	}
+	return nil
+}
+
+// stage is Stage, or with a table the statement's rows are inserted into
+// the extract table that is already there. Either way it is one DuckDB
+// statement of its own, on a DuckDB connection of its own, which leaves
+// none of its rows when it fails (ADR 0011).
+func (s *Statement) stage(ctx context.Context, db *duck.DB, duckTable string, how Staging, into *extractTable) (int64, error) {
 	if s.staged || s.conn.statement != s {
 		return 0, errors.New("ssas: the statement's rows are no longer there to stage")
 	}
@@ -159,12 +211,12 @@ func (s *Statement) Stage(ctx context.Context, db *duck.DB, duckTable string, na
 	defer context.AfterFunc(ctx, func() { s.stop(context.Cause(ctx)) })()
 	defer context.AfterFunc(s.ctx, func() { end(context.Cause(s.ctx)) })()
 
-	a, err := s.attempt(run, names, read)
+	a, err := s.attempt(run, how, into)
 	if err != nil {
 		return 0, err
 	}
-	if err := register(ctx, db); err != nil {
-		return 0, err
+	if err := register(run, db); err != nil {
+		return 0, stopped(context.Cause(run), err)
 	}
 	var random [16]byte
 	if _, err := rand.Read(random[:]); err != nil {
@@ -174,10 +226,19 @@ func (s *Statement) Stage(ctx context.Context, db *duck.DB, duckTable string, na
 	attempts.Store(key, a)
 	defer attempts.Delete(key)
 
+	conn, err := db.Conn(run)
+	if err != nil {
+		return 0, stopped(context.Cause(run), err)
+	}
+	defer conn.Close()
+	does := "CREATE TABLE %s AS"
+	if into != nil {
+		does = "INSERT INTO %s"
+	}
 	go a.fill(s.rows)
 	var n int64
-	err = db.QueryRowContext(run, fmt.Sprintf("CREATE TABLE %s AS SELECT * FROM %s('%s') WHERE %s",
-		sqltext.DuckName(duckTable), rowsFunction, key, duck.RowCounter)).Scan(&n)
+	err = conn.QueryRowContext(run, fmt.Sprintf(does+" SELECT %s FROM %s('%s') WHERE %s",
+		sqltext.DuckName(duckTable), a.selected, rowsFunction, key, duck.RowCounter)).Scan(&n)
 	// Why the statement was stopped, if it was: read before the reader is.
 	cause := context.Cause(run)
 
@@ -199,36 +260,114 @@ func (s *Statement) Stage(ctx context.Context, db *duck.DB, duckTable string, na
 		// The function's own error, not DuckDB's wording of it.
 		return 0, stopped(cause, failed)
 	case err != nil:
-		return 0, stopped(cause, err)
+		return 0, stopped(cause, a.refusal(err))
 	case !ended:
 		// DuckDB stopped asking before the rows ended: the table is short.
-		_, _ = db.ExecContext(context.WithoutCancel(ctx), "DROP TABLE IF EXISTS "+sqltext.DuckName(duckTable))
+		if into == nil {
+			_, _ = db.ExecContext(context.WithoutCancel(ctx), "DROP TABLE IF EXISTS "+sqltext.DuckName(duckTable))
+		}
 		return 0, errors.New("ssas: the DuckDB statement ended before the statement's rows did")
 	}
 	return n, nil
 }
 
+// extractTable is the extract table a later chunk's rows are inserted into:
+// what its insert must agree with (SSAS spec #123, section 9).
+type extractTable struct {
+	// columns are those of the first chunk value's schema block, which
+	// fixed the table's, and how says how they were staged.
+	columns []xmla.Column
+	how     Staging
+	// first is the first chunk value.
+	first ChunkValue
+}
+
+// declared is a column's declared type as a message names it.
+func declared(col xmla.Column) string {
+	if col.XSDType == "" {
+		return "no declared type"
+	}
+	return col.XSDType
+}
+
+// agree compares the chunk's schema block with the extract table's columns,
+// before its insert starts. The columns must be the same ones in the same
+// order, by the names the server gave them: those are all a chunk's column
+// has, so a message about a column that is not the table's gives the
+// server's names. For each column it returns the kind the function hands
+// DuckDB, and for a column the chunk declares another type for, the error
+// that a value in it is, which names the column as the extract table does:
+// the chunk may hold none. A column whose type the pipeline overrides is
+// left out of the comparison: it is handed over as the chunk declares it,
+// and DuckDB converts it in the chunk's statement.
+func (t *extractTable) agree(columns []xmla.Column) (kinds []xmla.Kind, disagree []error, err error) {
+	for i, col := range columns {
+		if i >= len(t.columns) {
+			return nil, nil, fmt.Errorf("the chunk's statement returned the column %s, which the first chunk value's, %s, did not: the first chunk value fixes the extract table's columns", col.Name, t.first)
+		}
+		if at := t.columns[i]; col.Name != at.Name {
+			return nil, nil, fmt.Errorf("column %d of the chunk's statement is %s, and of the first chunk value's, %s, it is %s: the first chunk value fixes the extract table's columns", i+1, col.Name, t.first, at.Name)
+		}
+	}
+	if len(columns) < len(t.columns) {
+		return nil, nil, fmt.Errorf("the chunk's statement returned no column %s, which the first chunk value's, %s, did: the first chunk value fixes the extract table's columns", t.columns[len(columns)].Name, t.first)
+	}
+	kinds, disagree = make([]xmla.Kind, len(columns)), make([]error, len(columns))
+	for i, col := range columns {
+		at := t.columns[i]
+		kinds[i] = col.Type
+		if col.Type == at.Type || t.how.conversion(i) != nil {
+			continue
+		}
+		kinds[i] = at.Type
+		disagree[i] = fmt.Errorf("column %s is %s in the chunk and %s in the extract table, whose columns the first chunk value, %s, fixed. "+
+			"A chunk may declare another type only for a column it holds no value in, and the server types a column with no value xsd:long: "+
+			"declare the column's type under the pipeline's columns, or put first a chunk value that has data in it",
+			t.how.Names[i], declared(col), declared(at), t.first)
+	}
+	return kinds, disagree, nil
+}
+
 // attempt is the state of one staging of the statement's rows, its columns
-// under these names, its undeclared columns read as read says.
-func (s *Statement) attempt(ctx context.Context, names []string, read []Reading) (*attempt, error) {
-	if len(names) != len(s.columns) {
-		return nil, fmt.Errorf("ssas: %d names for the statement's %d columns", len(names), len(s.columns))
+// staged as how says, into a new table or into the one that is there.
+func (s *Statement) attempt(ctx context.Context, how Staging, into *extractTable) (*attempt, error) {
+	columns := s.rows.Columns()
+	kinds := make([]xmla.Kind, len(columns))
+	for i, col := range columns {
+		kinds[i] = col.Type
+	}
+	// The columns of the extract table: this statement's, or those of the
+	// first chunk value's.
+	table := columns
+	var disagree []error
+	if into != nil {
+		var err error
+		if kinds, disagree, err = into.agree(columns); err != nil {
+			return nil, err
+		}
+		table = into.columns
+	}
+	names := how.Names
+	if len(names) != len(columns) {
+		return nil, fmt.Errorf("ssas: %d names for the statement's %d columns", len(names), len(columns))
 	}
 	a := &attempt{
-		ctx:   ctx,
-		queue: make(chan rowBlock, queueDepth),
+		disagree: disagree,
+		ctx:      ctx,
+		queue:    make(chan rowBlock, queueDepth),
 		// Every batch there can be at once: those waiting, the one the
 		// reader fills and the one the function empties.
 		free: make(chan []xmla.Value, queueDepth+2),
 		stop: make(chan struct{}),
 		read: make(chan struct{}),
 	}
-	for i, col := range s.rows.Columns() {
+	var converted []string
+	for i, col := range columns {
 		var reading Reading
-		info, ok := duckType(col.Type)
-		if col.Type == xmla.None {
-			if i < len(read) {
-				reading = read[i]
+		info, ok := duckType(kinds[i])
+		if kinds[i] == xmla.None {
+			if i < len(how.Readings) {
+				reading = how.Readings[i]
 			}
 			var err error
 			if info, err = reading.duckType(); err != nil {
@@ -238,11 +377,38 @@ func (s *Statement) attempt(ctx context.Context, names []string, read []Reading)
 			return nil, fmt.Errorf("column %s is %s, which is not staged", names[i], col.XSDType)
 		}
 		a.names = append(a.names, names[i])
-		a.kinds = append(a.kinds, col.Type)
+		a.kinds = append(a.kinds, kinds[i])
 		a.readings = append(a.readings, reading)
 		a.columns = append(a.columns, duckdb.ColumnInfo{Name: names[i], T: info})
+		// An overridden column the extract table's schema block declares
+		// a type for is converted to the override's in the statement. A
+		// value that does not convert fails it, with an error of scoot's
+		// own that names the column and never holds the value.
+		if to := how.conversion(i); to != nil && table[i].Type != xmla.None {
+			q := sqltext.DuckName(names[i])
+			refusal := fmt.Sprintf("column %s holds a value that does not convert to %s, the type the pipeline's columns declare for it", names[i], to.Type)
+			a.refusals = append(a.refusals, refusal)
+			converted = append(converted, fmt.Sprintf("CASE WHEN %[1]s IS NOT NULL AND TRY_CAST(%[1]s AS %[2]s) IS NULL THEN error(%[3]s) ELSE CAST(%[1]s AS %[2]s) END AS %[1]s",
+				q, to.DuckDB, sqltext.String(refusal)))
+		}
+	}
+	a.selected = "*"
+	if converted != nil {
+		a.selected = "* REPLACE (" + strings.Join(converted, ", ") + ")"
 	}
 	return a, nil
+}
+
+// refusal is the error of a DuckDB statement that failed with err: the
+// attempt's own words when it was a value that does not convert, since
+// DuckDB puts its own around them.
+func (a *attempt) refusal(err error) error {
+	for _, refusal := range a.refusals {
+		if strings.Contains(err.Error(), refusal) {
+			return errors.New(refusal)
+		}
+	}
+	return err
 }
 
 // fill is the reader goroutine: it reads the rows a batch at a time and
@@ -336,6 +502,11 @@ func (a *attempt) fail(err error) error {
 func (a *attempt) write(chunk duckdb.DataChunk, b rowBlock) error {
 	width := len(a.kinds)
 	for col, kind := range a.kinds {
+		for row := range b.rows {
+			if a.disagree != nil && a.disagree[col] != nil && b.values[row*width+col].Kind != xmla.Null {
+				return a.disagree[col]
+			}
+		}
 		if kind == xmla.None {
 			reading := a.readings[col]
 			for row := range b.rows {

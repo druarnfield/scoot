@@ -45,7 +45,7 @@ var codeSets = map[string][]string{
 	"PlanOutcome":          {"would_run", "skipped", "blocked"},
 	"WarningCode":          {"unknown_string_length", "unconstrained_number", "undeclared_type"},
 	"DefinitionChangeCode": {"column_added", "column_removed", "type_changed", "nullability_changed", "clustered_index_changed"},
-	"EventKind":            {"run_started", "pipeline_started", "stage_finished", "stage_progress", "pipeline_finished", "run_finished", "log"},
+	"EventKind":            {"run_started", "pipeline_started", "stage_finished", "stage_progress", "pipeline_finished", "run_finished", "log", "chunk_finished"},
 	"Stage":                {"extract", "check", "load", "apply"},
 	"Level":                {"debug", "info", "warn", "error"},
 	"CheckCode": {

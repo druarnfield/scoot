@@ -135,6 +135,8 @@ type Statement struct {
 	// closes the socket when it ends. stop ends it with a cause.
 	ctx  context.Context
 	stop context.CancelCauseFunc
+	// sent is when the statement was sent.
+	sent time.Time
 }
 
 // Query sends one statement, DAX or MDX, as written, and returns once the
@@ -153,7 +155,7 @@ func (c *Connection) Query(ctx context.Context, statement string, limit time.Dur
 	duck.Trace(ctx, statement)
 	timed, release := context.WithTimeoutCause(ctx, limit, &TimeLimitError{Limit: limit})
 	own, stop := context.WithCancelCause(timed)
-	st := &Statement{conn: c, ctx: own, stop: func(cause error) {
+	st := &Statement{conn: c, ctx: own, sent: time.Now(), stop: func(cause error) {
 		stop(cause)
 		release()
 	}}

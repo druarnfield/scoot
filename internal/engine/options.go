@@ -71,6 +71,9 @@ const (
 	EventPipelineFinished EventKind = "pipeline_finished"
 	EventRunFinished      EventKind = "run_finished"
 	EventLog              EventKind = "log"
+	// EventChunkFinished is one chunk of a chunked extract that finished:
+	// its rows and duration, and its chunk value in the message.
+	EventChunkFinished EventKind = "chunk_finished"
 )
 
 // Stage is one of the four stages of a pipeline run.

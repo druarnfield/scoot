@@ -31,10 +31,12 @@ type SourceConnection struct {
 	Oracle *oracle.Database
 	SSAS   *ssas.Connection
 	// db is the DuckDB an SSAS statement's rows are staged in, and ssas
-	// the SSAS source as resolved, which holds its time limit.
+	// the SSAS source as resolved, which holds its time limit and is how
+	// each further connection of a chunked extract reaches it again.
 	db   *duck.DB
 	ssas project.ResolvedSSASSource
-	// trace is the open trace file of an SSAS connection, if one was asked for.
+	// trace is the open trace file of an SSAS connection, if one was asked
+	// for. Every connection of the pipeline writes to it.
 	trace *xmlaTrace
 	// Unreachable is the error of a source that could not be connected to.
 	Unreachable string
@@ -89,27 +91,62 @@ func connectSSAS(ctx context.Context, db *duck.DB, src *project.Source, lookup p
 	if len(problems) > 0 {
 		return SourceConnection{Unreachable: problems[0].Message}
 	}
-	var hook func(ssas.TraceEvent)
 	path, _ := lookup(EnvXMLATrace)
 	trace, err := openXMLATrace(path)
 	if err != nil {
 		return SourceConnection{Unreachable: err.Error()}
 	}
-	if trace != nil {
-		if warn != nil {
-			warn("%s names %s: it will hold the real names and data of the cube, so treat it as you would the data, and never attach it to an issue", EnvXMLATrace, path)
-		}
-		hook = trace.event
+	if trace != nil && warn != nil {
+		warn("%s names %s: it will hold the real names and data of the cube, so treat it as you would the data, and never attach it to an issue", EnvXMLATrace, path)
 	}
-	conn, err := ssas.Open(ctx, ssas.Config{
-		Host: cfg.Host, Port: cfg.Port, Instance: cfg.Instance, Database: cfg.Database, User: cfg.User, Password: cfg.Password,
-		Trace: hook,
-	})
+	conn, err := ssas.Open(ctx, ssasConfig(cfg, trace))
 	if err != nil {
 		trace.close()
 		return SourceConnection{Unreachable: err.Error()}
 	}
 	return SourceConnection{SSAS: conn, db: db, ssas: cfg, trace: trace}
+}
+
+// ssasConfig is how a connection to the resolved source is opened, traced
+// into the trace file when there is one.
+func ssasConfig(cfg project.ResolvedSSASSource, trace *xmlaTrace) ssas.Config {
+	var hook func(ssas.TraceEvent)
+	if trace != nil {
+		hook = trace.event
+	}
+	return ssas.Config{
+		Host: cfg.Host, Port: cfg.Port, Instance: cfg.Instance, Database: cfg.Database, User: cfg.User, Password: cfg.Password,
+		Trace: hook,
+	}
+}
+
+// chunked is the chunked extract of a pipeline whose chunk values are
+// listed, or nil: each value rendered into the statement as a literal of
+// the pipeline's language, in the author's order. Validation has refused a
+// list that is empty or holds a value twice. Each chunk's statement runs
+// under the time limit an unchunked statement would, and every connection
+// it opens is traced as the pipeline's own is.
+func (s Subject) chunked() *ssas.Chunked {
+	file := s.Pipeline.File
+	if file.Chunks == nil || len(file.Chunks.Values) == 0 {
+		return nil
+	}
+	cfg, trace := s.Connection.ssas, s.Connection.trace
+	c := &ssas.Chunked{
+		Connections: cfg.ChunkConnections,
+		TimeLimit:   s.Pipeline.TimeLimit(cfg),
+		Open:        func(ctx context.Context) (*ssas.Connection, error) { return ssas.Open(ctx, ssasConfig(cfg, trace)) },
+	}
+	for _, written := range file.Chunks.Values {
+		value := ssas.ChunkValue{Type: file.Chunks.Type, Text: written}
+		c.Chunks = append(c.Chunks, ssas.Chunk{Value: value, Statement: ssas.Render(s.Pipeline.SQL, s.Pipeline.Language, value)})
+	}
+	if s.ChunkFinished != nil {
+		c.Finished = func(value ssas.ChunkValue, rows int64, took time.Duration) {
+			s.ChunkFinished(value.String(), rows, took)
+		}
+	}
+	return c
 }
 
 // CheckSource tries a source once and returns why it does not answer, or
@@ -172,6 +209,10 @@ type Subject struct {
 	// starts on the rows as soon as it has the statement, is then closed once
 	// the statement's schema block is read, and there is no Extract.
 	ColumnsOnly bool
+	// ChunkFinished, when set, is told of each chunk of a chunked extract
+	// that finished: its chunk value, its rows and how long its statement
+	// took. It may be called from several goroutines.
+	ChunkFinished func(value string, rows int64, took time.Duration)
 	// Succeeded is the pipeline's earlier success under the run's run key,
 	// or nil. When it is set nothing of the source or the target is read:
 	// the pipeline is skipped whatever they hold.
@@ -327,6 +368,30 @@ func readingOf(t definition.WritableType) ssas.Reading {
 	return ssas.Reading{As: ssas.AsText}
 }
 
+// conversions are, for each column of a chunked extract, the type its
+// column override declares, or nil with none: an entry that gives only a
+// nullability changes no type. names are the columns' target column names,
+// which are what an override names a column by, ignoring case. Each chunk's
+// statement converts a column the server declares a type for to it, so the
+// extract table's type comes from the override whatever type each chunk
+// declares for the column (SSAS spec #123, sections 9 and 10).
+func conversions(names []string, overrides []definition.Override) []*ssas.Conversion {
+	out := make([]*ssas.Conversion, len(names))
+	for i, name := range names {
+		for _, o := range overrides {
+			if o.Type == "" || !strings.EqualFold(o.Column, name) {
+				continue
+			}
+			// A type that is not writable blocks the pipeline before
+			// any extract.
+			if declared, err := definition.ParseWritableType(o.Type); err == nil {
+				out[i] = &ssas.Conversion{Type: declared.String(), DuckDB: declared.DuckDB()}
+			}
+		}
+	}
+	return out
+}
+
 // readTarget reads a managed target's live definition, its clustered index
 // and its row count, all from metadata.
 func (f *Facts) readTarget(ctx context.Context, s Subject) error {
@@ -365,7 +430,20 @@ func (f *Facts) readSource(ctx context.Context, s Subject) {
 		if s.ColumnsOnly {
 			defer conn.Close()
 		}
-		statement, err := conn.Query(ctx, s.Pipeline.SQL, s.Pipeline.TimeLimit(s.Connection.ssas))
+		// A chunked pipeline sends its statement with the first chunk
+		// value, in plan and in run alike: that chunk's schema block fixes
+		// the extract table's columns. Chunked or not, the statement is
+		// under the same time limit.
+		chunked := s.chunked()
+		var (
+			statement *ssas.Statement
+			err       error
+		)
+		if chunked != nil {
+			statement, err = chunked.Begin(ctx, conn)
+		} else {
+			statement, err = conn.Query(ctx, s.Pipeline.SQL, s.Pipeline.TimeLimit(s.Connection.ssas))
+		}
 		if err != nil {
 			f.Input.Source.MetadataError = err.Error()
 			return
@@ -384,7 +462,13 @@ func (f *Facts) readSource(ctx context.Context, s Subject) {
 			if err != nil {
 				return 0, err
 			}
-			return statement.Stage(ctx, db, duckTable, names, readings(columns, names, overrides(file)))
+			read := readings(columns, names, overrides(file))
+			if chunked != nil {
+				return chunked.Stage(ctx, statement, db, duckTable, ssas.Staging{
+					Names: names, Readings: read, Conversions: conversions(names, overrides(file)),
+				})
+			}
+			return statement.Stage(ctx, db, duckTable, names, read)
 		}
 		return
 	}
