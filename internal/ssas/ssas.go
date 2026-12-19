@@ -122,24 +122,57 @@ type Statement struct {
 	rows    *xmla.Rows
 	columns []source.Column
 	staged  bool
+	// sent is when the statement was sent, and limit its time limit from
+	// then until its last row is read; zero is no limit. release gives up
+	// the context the limit is kept by.
+	sent    time.Time
+	limit   time.Duration
+	release context.CancelFunc
 }
+
+// TimeLimitError is why a statement that ran past its time limit ended.
+// errors.Is holds for context.DeadlineExceeded.
+type TimeLimitError struct{ Limit time.Duration }
+
+func (e *TimeLimitError) Error() string {
+	return fmt.Sprintf("the statement ran past its time limit of %s", e.Limit)
+}
+
+func (e *TimeLimitError) Is(target error) bool { return target == context.DeadlineExceeded }
 
 // Query sends one statement, DAX or MDX, as written, and returns once the
 // schema block of its response is read. The statement before it must have
 // been staged or closed. Cancelling the context ends the wait by ending the
 // connection.
 func (c *Connection) Query(ctx context.Context, statement string) (*Statement, error) {
+	return c.query(ctx, statement, 0)
+}
+
+// query is Query under a time limit, when one is given: it runs from now
+// until the statement's last row is read or the statement is closed.
+func (c *Connection) query(ctx context.Context, statement string, limit time.Duration) (*Statement, error) {
 	if c.statement != nil {
 		return nil, errors.New("ssas: query while the statement before it is still open")
+	}
+	sent, release := time.Now(), context.CancelFunc(func() {})
+	if limit > 0 {
+		// The client keeps the context for the life of the statement, so
+		// the limit covers the rows as well as the wait for them.
+		ctx, release = context.WithDeadlineCause(ctx, sent.Add(limit), &TimeLimitError{Limit: limit})
 	}
 	duck.Trace(ctx, statement)
 	stop := context.AfterFunc(ctx, c.socket.abort)
 	rows, err := c.conn.Query(ctx, statement)
 	stop()
 	if err != nil {
-		return nil, cancelled(ctx, c.statementFailure(err))
+		err = cancelled(ctx, c.statementFailure(err))
+		release()
+		return nil, err
 	}
-	st := &Statement{conn: c, rows: rows, columns: make([]source.Column, len(rows.Columns()))}
+	st := &Statement{
+		conn: c, rows: rows, columns: make([]source.Column, len(rows.Columns())),
+		sent: sent, limit: limit, release: release,
+	}
 	for i, col := range rows.Columns() {
 		st.columns[i] = source.Column{Name: col.Name, Type: col.XSDType, Nullable: true}
 	}
@@ -176,6 +209,7 @@ func (s *Statement) Close() {
 	if s.conn.statement == s {
 		s.conn.statement = nil
 		_ = s.rows.Close()
+		s.release()
 	}
 }
 

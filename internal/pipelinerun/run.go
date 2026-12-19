@@ -249,7 +249,7 @@ func (r *run) stages(ctx context.Context) *failure {
 		Environment: r.Environment, Project: r.Project, StateSchemaExists: true,
 		Pipeline: r.Pipeline, Source: r.Source, Connection: conn,
 		Target: target, CreateSchemas: r.CreateSchemas, FullRefresh: r.FullRefresh,
-		Succeeded: succeeded,
+		Succeeded: succeeded, ChunkFinished: r.chunkFinished,
 	})
 	if err != nil {
 		return failWith(engine.FailApplyFailed, err, "could not read what is at %s", target)
@@ -826,6 +826,20 @@ func (r *run) emit(stage engine.Stage, ms, rows int64) {
 	r.Emit(engine.Event{
 		Event: engine.EventStageFinished, Level: engine.LevelInfo,
 		RunID: &r.RunID, Pipeline: &r.Pipeline.Name, Stage: &stage, Rows: &rows, DurationMS: &ms,
+	})
+}
+
+// chunkFinished reports one chunk of a chunked extract that finished: one
+// log line for each, with its chunk value, its rows and its seconds.
+func (r *run) chunkFinished(value string, rows int64, took time.Duration) {
+	if r.Emit == nil {
+		return
+	}
+	ms := took.Milliseconds()
+	r.Emit(engine.Event{
+		Event: engine.EventChunkFinished, Level: engine.LevelInfo,
+		RunID: &r.RunID, Pipeline: &r.Pipeline.Name, Rows: &rows, DurationMS: &ms,
+		Message: fmt.Sprintf("chunk %s finished: %s in %.1f s", value, numtext.Count(rows, "row"), took.Seconds()),
 	})
 }
 

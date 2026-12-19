@@ -30,6 +30,9 @@ type SourceConnection struct {
 	SSAS   *ssas.Connection
 	// db is the DuckDB an SSAS statement's rows are staged in.
 	db *duck.DB
+	// ssas is how the SSAS source is reached again, by each further
+	// connection a chunked extract reads on, with the source's limits.
+	ssas project.ResolvedSSASSource
 	// Unreachable is the error of a source that could not be connected to.
 	Unreachable string
 	// MetadataError is why nothing can be read from a source that needs no
@@ -79,13 +82,55 @@ func connectSSAS(ctx context.Context, db *duck.DB, src *project.Source, lookup p
 	if len(problems) > 0 {
 		return SourceConnection{Unreachable: problems[0].Message}
 	}
-	conn, err := ssas.Open(ctx, ssas.Config{
-		Host: cfg.Host, Port: cfg.Port, Instance: cfg.Instance, Database: cfg.Database, User: cfg.User, Password: cfg.Password,
-	})
+	conn, err := ssas.Open(ctx, ssasConfig(cfg))
 	if err != nil {
 		return SourceConnection{Unreachable: err.Error()}
 	}
-	return SourceConnection{SSAS: conn, db: db}
+	return SourceConnection{SSAS: conn, db: db, ssas: cfg}
+}
+
+func ssasConfig(cfg project.ResolvedSSASSource) ssas.Config {
+	return ssas.Config{
+		Host: cfg.Host, Port: cfg.Port, Instance: cfg.Instance, Database: cfg.Database, User: cfg.User, Password: cfg.Password,
+	}
+}
+
+// chunked is the chunked extract of a pipeline whose chunk values are
+// listed, or nil: each value rendered into the statement as a literal of
+// the pipeline's language, in the author's order. Validation has refused a
+// list that is empty or holds a value twice.
+func (s Subject) chunked() *ssas.Chunked {
+	file := s.Pipeline.File
+	if file.Chunks == nil || len(file.Chunks.Values) == 0 {
+		return nil
+	}
+	cfg := s.Connection.ssas
+	minutes := cfg.TimeLimitMinutes
+	if file.Has("time_limit_minutes") {
+		minutes = file.TimeLimitMinutes
+	}
+	c := &ssas.Chunked{
+		Connections: cfg.ChunkConnections,
+		TimeLimit:   time.Duration(minutes) * time.Minute,
+		Open:        func(ctx context.Context) (*ssas.Connection, error) { return ssas.Open(ctx, ssasConfig(cfg)) },
+	}
+	for _, written := range file.Chunks.Values {
+		value := ssas.ChunkValue{Type: file.Chunks.Type, Text: written}
+		c.Chunks = append(c.Chunks, ssas.Chunk{Value: value, Statement: ssas.Render(s.Pipeline.SQL, s.Pipeline.Language, value)})
+	}
+	// A column is overridden when its entry gives a type: an entry that
+	// gives only a nullability changes no type.
+	for _, o := range overrides(file) {
+		if o.Type != "" {
+			c.Overridden = append(c.Overridden, o.Column)
+		}
+	}
+	if s.ChunkFinished != nil {
+		c.Finished = func(value ssas.ChunkValue, rows int64, took time.Duration) {
+			s.ChunkFinished(value.String(), rows, took)
+		}
+	}
+	return c
 }
 
 // CheckSource tries a source once and returns why it does not answer, or
@@ -149,6 +194,10 @@ type Subject struct {
 	// starts on the rows as soon as it has the statement, is then closed once
 	// the statement's schema block is read, and there is no Extract.
 	ColumnsOnly bool
+	// ChunkFinished, when set, is told of each chunk of a chunked extract
+	// that finished: its chunk value, its rows and how long its statement
+	// took. It may be called from several goroutines.
+	ChunkFinished func(value string, rows int64, took time.Duration)
 	// Succeeded is the pipeline's earlier success under the run's run key,
 	// or nil. When it is set nothing of the source or the target is read:
 	// the pipeline is skipped whatever they hold.
@@ -292,7 +341,19 @@ func (f *Facts) readSource(ctx context.Context, s Subject) {
 		if s.ColumnsOnly {
 			defer conn.Close()
 		}
-		statement, err := conn.Query(ctx, s.Pipeline.SQL)
+		// A chunked pipeline sends its statement with the first chunk
+		// value, in plan and in run alike: that chunk's schema block fixes
+		// the extract table's columns.
+		chunked := s.chunked()
+		var (
+			statement *ssas.Statement
+			err       error
+		)
+		if chunked != nil {
+			statement, err = chunked.Begin(ctx, conn)
+		} else {
+			statement, err = conn.Query(ctx, s.Pipeline.SQL)
+		}
 		if err != nil {
 			f.Input.Source.MetadataError = err.Error()
 			return
@@ -303,6 +364,9 @@ func (f *Facts) readSource(ctx context.Context, s Subject) {
 		}
 		db := s.Connection.db
 		f.Extract = func(ctx context.Context, duckTable string) (int64, error) {
+			if chunked != nil {
+				return chunked.Stage(ctx, statement, db, duckTable)
+			}
 			return statement.Stage(ctx, db, duckTable)
 		}
 		return
