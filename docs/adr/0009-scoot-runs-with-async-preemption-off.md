@@ -11,7 +11,7 @@ Alternatives turned down: `//go:debug asyncpreemptoff=1` is refused by the compi
 ## Consequences
 
 - The real fix is upstream: the extension should wait again when `poll()` fails with EINTR, as `oracle_scanner` does. When a fixed `mssql` is locked, this restart can be removed.
-- Without asynchronous preemption a goroutine that loops without calling a function cannot be stopped by the scheduler or the garbage collector until it does. Scoot's own Go code orchestrates and does no such computation; the heavy work is in DuckDB, which preemption never reached.
+- Without asynchronous preemption a goroutine that loops without calling a function cannot be stopped by the scheduler or the garbage collector until it does. Scoot's own Go code orchestrates and does no such computation, with one exception: the XMLA client's row reader parses SSAS responses in Go (ADR 0010), so its loops must be built around function calls. The rest of the heavy work is in DuckDB, which preemption never reached.
 - A process started under a debugger that does not follow `execve` loses the debugger at the restart. Set `GODEBUG=asyncpreemptoff=1` before starting one.
 - Signals from outside the process still interrupt a read. SIGINT and SIGTERM cancel the run anyway, but the pipeline that was reading may report a lost connection, not an interruption.
 - If the restart itself fails, scoot says so on stderr and runs on unprotected.
