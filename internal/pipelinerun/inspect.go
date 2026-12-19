@@ -36,6 +36,10 @@ func ConnectSource(ctx context.Context, db *duck.DB, name string, src *project.S
 	if src.Oracle != nil {
 		return connectOracle(ctx, db, name, src, lookup)
 	}
+	if src.SSAS != nil {
+		// Declared and validated, but nothing connects to one yet.
+		return SourceConnection{MetadataError: "this engine cannot read an ssas source yet"}
+	}
 	cfg, problems := src.SQLServer.ResolveAt(src.Path, lookup)
 	if len(problems) > 0 {
 		return SourceConnection{Unreachable: problems[0].Message}

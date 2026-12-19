@@ -1,6 +1,7 @@
 package local
 
 import (
+	"cmp"
 	"context"
 	"encoding/pem"
 	"errors"
@@ -453,8 +454,8 @@ func (d *doctor) sources() {
 			continue
 		}
 		conn := pipelinerun.ConnectSource(d.ctx, d.db, fmt.Sprintf("src_%d", i), src, d.lookup)
-		if conn.Unreachable != "" {
-			d.check(engine.CheckSourceConnects, src.Name, false, "%s", conn.Unreachable)
+		if why := cmp.Or(conn.Unreachable, conn.MetadataError); why != "" {
+			d.check(engine.CheckSourceConnects, src.Name, false, "%s", why)
 			continue
 		}
 		conn.Close()

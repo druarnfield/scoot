@@ -102,6 +102,26 @@ func (l *loader) validateSource(source *Source) {
 			named: map[string]Value[string]{"database": s.Database},
 			trust: s.TrustServerCertificate, hostName: s.HostNameInCertificate,
 		})
+	case source.SSAS != nil:
+		s := source.SSAS
+		c.connection(connection{
+			host: s.Host, port: s.Port, user: s.User, password: s.Password,
+			named: map[string]Value[string]{"database": s.Database, "instance": s.Instance},
+		})
+		if s.seen["port"] && s.seen["instance"] {
+			c.add(s.At("instance"), "instance: it cannot be combined with port, because the port of an instance is looked up; remove one of the two")
+		}
+		if s.Has("chunk_connections") && s.ChunkConnections < 1 {
+			c.add(s.At("chunk_connections"), "chunk_connections: at least 1 is needed, found %d", s.ChunkConnections)
+		}
+		c.timeLimit(&s.Fields, s.TimeLimitMinutes)
+	}
+}
+
+// timeLimit checks a time_limit_minutes, of a source or of a pipeline.
+func (c check) timeLimit(fields *Fields, minutes int) {
+	if fields.Has("time_limit_minutes") && minutes < 1 {
+		c.add(fields.At("time_limit_minutes"), "time_limit_minutes: at least 1 is needed, found %d; the time limit cannot be turned off", minutes)
 	}
 }
 
@@ -150,16 +170,47 @@ func (l *loader) validatePipeline(pipeline *Pipeline) {
 		return // the file could not be read as a mapping, which is reported
 	}
 
+	source := l.project.Source(file.Source)
 	if file.Has("source") && !slices.ContainsFunc(l.project.Sources, func(s *Source) bool { return s.Name == file.Source }) {
 		c.add(file.At("source"), "source: %q is not a source; there is no %s", file.Source, path.Join(SourcesDir, file.Source+extension))
 	}
 
-	c.readKeys(file)
+	// A source that is missing or could not be read is reported as that; its
+	// pipelines are not judged by the rules of a type it may not have.
+	var typ string
+	if source != nil {
+		typ = source.Type
+	}
+	ssas := typ == SourceSSAS
+	if ssas {
+		c.statementKeys(file)
+	} else {
+		c.readKeys(file, "table", "query", "query_file")
+	}
 	if file.Has("query") {
 		pipeline.SQL = file.Query
 	}
 	if file.Has("query_file") {
-		pipeline.SQL = c.queryFile(file)
+		extensions := []string{".sql"}
+		switch typ {
+		case SourceSSAS:
+			extensions = statementExtensions
+		case "":
+			extensions = append(extensions, statementExtensions...)
+		}
+		pipeline.SQL = c.queryFile(file.At("query_file"), "query_file", file.QueryFile, extensions)
+	}
+	switch {
+	case ssas:
+		pipeline.Language = c.language(file)
+		pipeline.ValuesStatement = c.chunks(file, pipeline.Language)
+		c.placeholder(file, pipeline.SQL)
+		key := givenQuery(&file.Fields)
+		c.readOnly(file.At(key), key, pipeline.SQL, pipeline.Language)
+		c.rename(file)
+		c.timeLimit(&file.Fields, file.TimeLimitMinutes)
+	case typ != "":
+		c.ssasOnly(file)
 	}
 	c.strategy(file)
 
@@ -180,31 +231,40 @@ func (l *loader) validatePipeline(pipeline *Pipeline) {
 	}
 }
 
-// readKeys checks that exactly one of table, query and query_file is given.
-func (c check) readKeys(file *PipelineFile) {
-	var given []string
-	last := file.Pos()
-	for _, key := range []string{"table", "query", "query_file"} {
-		if file.seen[key] {
-			given = append(given, key)
-			if len(given) == 2 {
-				last = file.At(key)
-			}
-		}
-	}
-	if len(given) != 1 {
-		found := "none"
-		if len(given) > 0 {
-			found = keyList(given)
-		}
-		c.add(last, "exactly one of table, query and query_file is needed, found %s", found)
-	}
+// readKeys checks that exactly one of the keys that say what is read is
+// given, and that it is not empty.
+func (c check) readKeys(file *PipelineFile, keys ...string) {
+	c.exactlyOne(&file.Fields, "", keys)
 	if file.Has("table") && strings.TrimSpace(file.Table) == "" {
 		c.add(file.At("table"), "table: must not be empty")
 	}
 	if file.Has("query") && strings.TrimSpace(file.Query) == "" {
 		c.add(file.At("query"), "query: must not be empty")
 	}
+}
+
+// exactlyOne checks that a mapping gives exactly one of some keys. The
+// problem is reported at the second of them when there are more.
+func (c check) exactlyOne(fields *Fields, what string, keys []string) bool {
+	var given []string
+	last := fields.Pos()
+	for _, key := range keys {
+		if fields.seen[key] {
+			given = append(given, key)
+			if len(given) == 2 {
+				last = fields.At(key)
+			}
+		}
+	}
+	if len(given) == 1 {
+		return true
+	}
+	found := "none"
+	if len(given) > 0 {
+		found = keyList(given)
+	}
+	c.add(last, "%sexactly one of %s is needed, found %s", what, keyList(keys), found)
+	return false
 }
 
 // keyList is a list of keys for a message: a, b and c.
@@ -215,41 +275,40 @@ func keyList(keys []string) string {
 	return strings.Join(keys[:len(keys)-1], ", ") + " and " + keys[len(keys)-1]
 }
 
-// queryFile checks that query_file is a .sql file under the queries
-// directory and returns its content, which is the pipeline's query exactly
-// as an inline one is. Only a byte order mark is taken off.
-func (c check) queryFile(file *PipelineFile) string {
-	pos := file.At("query_file")
-	written := file.QueryFile
+// queryFile checks that the query_file written under key is a file under the
+// queries directory with one of the extensions, and returns its content,
+// which is the query exactly as an inline one is. Only a byte order mark is
+// taken off.
+func (c check) queryFile(pos Pos, key, written string, extensions []string) string {
 	inQueries := path.Join(QueriesDir, written)
 	switch local := filepath.FromSlash(written); {
-	case path.Ext(written) != ".sql":
-		c.add(pos, "query_file: must end in .sql, found %q", written)
+	case !slices.Contains(extensions, path.Ext(written)):
+		c.add(pos, "%s: must end in %s, found %q", key, strings.Join(extensions, " or "), written)
 	case strings.HasPrefix(written, "/") || !filepath.IsLocal(local):
-		c.add(pos, "query_file: must be a path inside %s/, found %q", QueriesDir, written)
+		c.add(pos, "%s: must be a path inside %s/, found %q", key, QueriesDir, written)
 	default:
 		name := filepath.Join(c.l.dir, QueriesDir, local)
 		info, err := os.Stat(name)
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
-			c.add(pos, "query_file: %s does not exist", inQueries)
+			c.add(pos, "%s: %s does not exist", key, inQueries)
 			return ""
 		case err != nil:
-			c.add(pos, "query_file: cannot read %s: %s", inQueries, errText(err))
+			c.add(pos, "%s: cannot read %s: %s", key, inQueries, errText(err))
 			return ""
 		case !info.Mode().IsRegular():
-			c.add(pos, "query_file: %s is not a file", inQueries)
+			c.add(pos, "%s: %s is not a file", key, inQueries)
 			return ""
 		}
 		content, err := os.ReadFile(name)
 		sql := strings.TrimPrefix(string(content), "\uFEFF")
 		switch {
 		case err != nil:
-			c.add(pos, "query_file: cannot read %s: %s", inQueries, errText(err))
+			c.add(pos, "%s: cannot read %s: %s", key, inQueries, errText(err))
 		case !utf8.ValidString(sql):
-			c.add(pos, "query_file: %s is not UTF-8", inQueries)
+			c.add(pos, "%s: %s is not UTF-8", key, inQueries)
 		case strings.TrimSpace(sql) == "":
-			c.add(pos, "query_file: %s must not be empty", inQueries)
+			c.add(pos, "%s: %s must not be empty", key, inQueries)
 		default:
 			return sql
 		}

@@ -6,7 +6,7 @@ import "fmt"
 // reads a file by walking one of them, so a key a type does not declare is an
 // unknown key. A `yaml` tag names the key; `scoot:"required"` makes it
 // required and `scoot:"ref"` makes it only ever an {env: NAME} reference.
-// `default`, `pattern` and `maxLength` tags carry through to the published
+// `default`, `minimum`, `pattern` and `maxLength` tags carry through to the published
 // JSON Schema (see jsonschema.go), which is generated from these types.
 
 // ProjectFile is scoot_project.yaml.
@@ -48,6 +48,7 @@ type Environment struct {
 const (
 	SourceOracle    = "oracle"
 	SourceSQLServer = "sqlserver"
+	SourceSSAS      = "ssas"
 )
 
 // OracleSource is a source file whose `type` is oracle.
@@ -79,6 +80,28 @@ type SQLServerSource struct {
 	HostNameInCertificate  Value[string] `yaml:"host_name_in_certificate"`
 }
 
+// SSASSource is a source file whose `type` is ssas: SQL Server Analysis
+// Services, in either server mode.
+type SSASSource struct {
+	Fields `yaml:"-"`
+
+	Type string        `yaml:"type" scoot:"required"`
+	Host Value[string] `yaml:"host" scoot:"required"`
+	// At most one of Port and Instance is given. With neither the port is
+	// 2383; with an instance the port is looked up.
+	Port     Value[int]    `yaml:"port" default:"2383"`
+	Instance Value[string] `yaml:"instance"`
+	Database Value[string] `yaml:"database" scoot:"required"`
+	// User is written as Windows writes it: DOMAIN\user or user@domain.
+	User     Value[string] `yaml:"user" scoot:"required"`
+	Password Value[string] `yaml:"password" scoot:"required,ref"`
+	// ChunkConnections is the limit on chunks read at once. It defaults to 4.
+	ChunkConnections int `yaml:"chunk_connections" default:"4" minimum:"1"`
+	// TimeLimitMinutes is the time limit for one statement. It defaults to
+	// 30 and cannot be turned off.
+	TimeLimitMinutes int `yaml:"time_limit_minutes" default:"30" minimum:"1"`
+}
+
 // The values of a pipeline's `strategy`.
 const (
 	StrategyFull         = "full"
@@ -86,15 +109,26 @@ const (
 	StrategyGroupReplace = "group_replace"
 )
 
+// The values of a pipeline's `language`: what the statement sent to an SSAS
+// source is written in. A query file's extension is its language's name.
+const (
+	LanguageDAX = "dax"
+	LanguageMDX = "mdx"
+)
+
 // PipelineFile is one file under pipelines/.
 type PipelineFile struct {
 	Fields `yaml:"-"`
 
 	Source string `yaml:"source" scoot:"required" pattern:"^[a-z][a-z0-9_]*$" maxLength:"64"`
-	// Exactly one of Table, Query and QueryFile is given.
+	// Exactly one of Table, Query and QueryFile is given. An SSAS source has
+	// no Table, and its QueryFile ends .dax or .mdx where another's ends
+	// .sql.
 	Table     string `yaml:"table"`
 	Query     string `yaml:"query"`
-	QueryFile string `yaml:"query_file" pattern:"\\.sql$"`
+	QueryFile string `yaml:"query_file" pattern:"\\.(sql|dax|mdx)$"`
+	// Language is the language of an SSAS pipeline's statement, dax or mdx.
+	Language string `yaml:"language"`
 	// Target is schema.table or database.schema.table, as written.
 	Target         string                     `yaml:"target" scoot:"required" pattern:"^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*){1,2}$"`
 	Strategy       string                     `yaml:"strategy" scoot:"required"`
@@ -104,8 +138,35 @@ type PipelineFile struct {
 	AllowEmpty     bool                       `yaml:"allow_empty" default:"false"`
 	ClusteredIndex []string                   `yaml:"clustered_index"`
 	Columns        map[string]*ColumnOverride `yaml:"columns"`
+	// Chunks, Rename and TimeLimitMinutes are an SSAS pipeline's only.
+	Chunks *Chunks `yaml:"chunks"`
+	// Rename is the target column name of a server column, by the server's
+	// name.
+	Rename map[string]string `yaml:"rename"`
+	// TimeLimitMinutes overrides the source's.
+	TimeLimitMinutes int `yaml:"time_limit_minutes" minimum:"1"`
 	// DependsOn is reserved: absent or empty.
 	DependsOn []string `yaml:"depends_on"`
+}
+
+// The types of a listed chunk value.
+const (
+	ChunkText    = "text"
+	ChunkInteger = "integer"
+	ChunkDate    = "date"
+)
+
+// Chunks is a pipeline's `chunks`: the chunk values, or the values statement
+// that returns them. Exactly one of Values, Query and QueryFile is given.
+type Chunks struct {
+	Fields `yaml:"-"`
+
+	// Type is the type of the listed values, and is given with them only.
+	Type string `yaml:"type"`
+	// Values are the chunk values as written, in the order they are read.
+	Values    []string `yaml:"values"`
+	Query     string   `yaml:"query"`
+	QueryFile string   `yaml:"query_file" pattern:"\\.(dax|mdx)$"`
 }
 
 // ColumnOverride is one entry of a pipeline's `columns`: a type, a
@@ -129,7 +190,7 @@ type Pos struct {
 type Fields struct {
 	self Pos
 	// at holds the keys that were read without a problem, and the items of
-	// their lists as "key[i]".
+	// their lists as "key[i]". The strings of a map are "key[name]".
 	at map[string]Pos
 	// seen holds every key the file gave, read or not.
 	seen map[string]bool
