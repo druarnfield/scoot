@@ -77,6 +77,14 @@ func openFailure(cfg Config, addr string, connected bool, err error) error {
 	return err
 }
 
+// Refused reports whether an error of Open is the server's refusal: the
+// login above all. The answer was no, and asking again repeats the bad
+// login, so nothing tries it again.
+func Refused(err error) bool {
+	var e *xmla.Error
+	return errors.As(err, &e) && e.Kind == xmla.Refused
+}
+
 // statementFailure words an error of a statement. A database that cannot be
 // opened is met by the first statement and not at login. A connection that
 // was lost, the session the server no longer holds among them, is said to be

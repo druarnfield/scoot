@@ -363,6 +363,59 @@ func TestAnSSASSourceThatRefusesTheLoginIsUnreachable(t *testing.T) {
 	}
 }
 
+// A run tries a login the server refuses once, however many pipelines read
+// the source: a wrong password is one bad login, not one for each pipeline,
+// and does not lock the account (SSAS spec #123, user story 20). The
+// pipelines after the first fail with the same error without connecting.
+func TestARunTriesAnSSASLoginThatIsRefusedOnce(t *testing.T) {
+	t.Parallel()
+	c := newCube(t, "strategy: full\n")
+	c.pipeline(t, "months", "EVALUATE Months", "strategy: full\n")
+	c.pipeline(t, "years", "EVALUATE Years", "strategy: full\n")
+	c.vars["CUBE_PASSWORD"] = "not-the-password"
+	result, err := c.run(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Pipelines) != 3 {
+		t.Fatalf("%d pipeline runs, want 3", len(result.Pipelines))
+	}
+	first := result.Pipelines[0].Error
+	for _, p := range result.Pipelines {
+		if p.Error == nil || p.Error.Code != engine.BlockSourceUnreachable {
+			t.Fatalf("%s: error %+v, want %s", p.Pipeline, p.Error, engine.BlockSourceUnreachable)
+		}
+		if p.Error.Message != first.Message {
+			t.Errorf("%s fails with %q, want the first pipeline's error: %q", p.Pipeline, p.Error.Message, first.Message)
+		}
+	}
+	if !strings.Contains(first.Message, "closed the connection during login") {
+		t.Errorf("the error is not a refused login's: %s", first.Message)
+	}
+	if stats := c.srv.Stats(); stats.Connections != 1 || stats.Refusals != 1 {
+		t.Errorf("the server saw %d connections and refused %d logins, want 1 and 1", stats.Connections, stats.Refusals)
+	}
+}
+
+// A source that could not be reached is tried again for the next pipeline,
+// since it may have come back: only a refusal is remembered.
+func TestARunTriesAnSSASSourceThatWasUnreachableAgainForTheNextPipeline(t *testing.T) {
+	t.Parallel()
+	c := newCube(t, "strategy: full\n")
+	c.pipeline(t, "months", "EVALUATE Months", "strategy: full\n")
+	// No statement is served, so each pipeline fails after it has connected.
+	result, err := c.run(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Pipelines) != 2 {
+		t.Fatalf("%d pipeline runs, want 2", len(result.Pipelines))
+	}
+	if stats := c.srv.Stats(); stats.Connections != 2 || stats.Logins != 2 {
+		t.Errorf("the server saw %d connections and %d logins, want 2 and 2", stats.Connections, stats.Logins)
+	}
+}
+
 // Plan sends the statement and stops at the schema block. The fake here sends
 // that block and then nothing, with the response never ended, so a plan that
 // waited for a row would not return. Two pipelines of one source each have

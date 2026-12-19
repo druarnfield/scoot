@@ -40,9 +40,41 @@ type SourceConnection struct {
 	trace *xmlaTrace
 	// Unreachable is the error of a source that could not be connected to.
 	Unreachable string
+	// refused says Unreachable is the source's refusal of the login, which
+	// a run does not try again for its other pipelines.
+	refused bool
 	// MetadataError is why nothing can be read from a source that needs no
 	// connection attempt to know it.
 	MetadataError string
+}
+
+// RefusedLogins are the sources that refused the login during one run, each
+// with the error it gave. A run of several pipelines shares one, so a wrong
+// password is one bad login and not one for each pipeline, which could lock
+// the account (SSAS spec #123, section 7). A source that could not be reached
+// is not remembered: it may have come back. The pipelines of a run are run
+// one after another, so it is not for several goroutines.
+type RefusedLogins struct {
+	errors map[string]string
+}
+
+// of is the error the source refused the login with, if it has.
+func (l *RefusedLogins) of(source string) (string, bool) {
+	if l == nil {
+		return "", false
+	}
+	text, refused := l.errors[source]
+	return text, refused
+}
+
+func (l *RefusedLogins) remember(source, text string) {
+	if l == nil {
+		return
+	}
+	if l.errors == nil {
+		l.errors = map[string]string{}
+	}
+	l.errors[source] = text
 }
 
 // ConnectSource tries a source once, under a name no other connection of
@@ -114,7 +146,7 @@ func connectSSAS(ctx context.Context, db *duck.DB, src *project.Source, lookup p
 	}
 	if err != nil {
 		trace.close()
-		return SourceConnection{Unreachable: err.Error()}
+		return SourceConnection{Unreachable: err.Error(), refused: ssas.Refused(err)}
 	}
 	return SourceConnection{SSAS: conn, db: db, ssas: cfg, trace: trace}
 }
