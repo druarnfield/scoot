@@ -3,6 +3,7 @@ package pipelinerun
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"path"
@@ -120,15 +121,33 @@ func ssasConfig(cfg project.ResolvedSSASSource, trace *xmlaTrace) ssas.Config {
 	}
 }
 
-// chunked is the chunked extract of a pipeline whose chunk values are
-// listed, or nil: each value rendered into the statement as a literal of
-// the pipeline's language, in the author's order. Validation has refused a
-// list that is empty or holds a value twice. Each chunk's statement runs
-// under the time limit an unchunked statement would, and every connection
-// it opens is traced as the pipeline's own is.
-func (s Subject) chunked() *ssas.Chunked {
-	file := s.Pipeline.File
-	if file.Chunks == nil || len(file.Chunks.Values) == 0 {
+// chunkValues are the chunk values of a chunked pipeline, in the author's
+// order, or nil for one that is not chunked: those listed, which validation
+// has refused when there are none or one is there twice, or those its values
+// statement returns, which is run to its end for them, under the time limit
+// the pipeline's own statement has.
+func (s Subject) chunkValues(ctx context.Context, conn *ssas.Connection) ([]ssas.ChunkValue, error) {
+	chunks := s.Pipeline.File.Chunks
+	if chunks == nil {
+		return nil, nil
+	}
+	if s.Pipeline.ValuesStatement != "" {
+		return conn.ChunkValues(ctx, s.Pipeline.ValuesStatement, s.Pipeline.TimeLimit(s.Connection.ssas))
+	}
+	values := make([]ssas.ChunkValue, len(chunks.Values))
+	for i, written := range chunks.Values {
+		values[i] = ssas.ChunkValue{Type: chunks.Type, Text: written}
+	}
+	return values, nil
+}
+
+// chunked is the extract read in a chunk for each of these chunk values, or
+// nil when there are none: each value rendered into the statement as a
+// literal of the pipeline's language, in the order given. Each chunk's
+// statement runs under the time limit an unchunked statement would, and
+// every connection it opens is traced as the pipeline's own is.
+func (s Subject) chunked(values []ssas.ChunkValue) *ssas.Chunked {
+	if len(values) == 0 {
 		return nil
 	}
 	cfg, trace := s.Connection.ssas, s.Connection.trace
@@ -137,8 +156,7 @@ func (s Subject) chunked() *ssas.Chunked {
 		TimeLimit:   s.Pipeline.TimeLimit(cfg),
 		Open:        func(ctx context.Context) (*ssas.Connection, error) { return ssas.Open(ctx, ssasConfig(cfg, trace)) },
 	}
-	for _, written := range file.Chunks.Values {
-		value := ssas.ChunkValue{Type: file.Chunks.Type, Text: written}
+	for _, value := range values {
 		c.Chunks = append(c.Chunks, ssas.Chunk{Value: value, Statement: ssas.Render(s.Pipeline.SQL, s.Pipeline.Language, value)})
 	}
 	if s.ChunkFinished != nil {
@@ -245,8 +263,10 @@ func read(p *project.Pipeline) string {
 // Inspect reads everything a decision about one pipeline is made from, and
 // nothing else: the source's column metadata, whether the target's
 // database, schema and table exist, the target's record in the state
-// schema, and a managed target's live columns and row count. It reads no source row and writes nothing. Plan and Run both
-// decide from what it returns. The error is of the environment: what could
+// schema, and a managed target's live columns and row count. It writes
+// nothing and reads no source row, but for those of an SSAS pipeline's
+// values statement, which it runs to its end. Plan and Run both decide from
+// what it returns. The error is of the environment: what could
 // not be read from the instance or the state schema.
 func Inspect(ctx context.Context, s Subject) (Facts, error) {
 	file := s.Pipeline.File
@@ -430,15 +450,25 @@ func (f *Facts) readSource(ctx context.Context, s Subject) {
 		if s.ColumnsOnly {
 			defer conn.Close()
 		}
+		// The chunk values come first, on the same connection. A values
+		// statement that fails is the source's failure; one that returns
+		// what cannot be chunk values is a fault of its own.
+		values, err := s.chunkValues(ctx, conn)
+		var invalid *ssas.InvalidChunkValuesError
+		switch {
+		case errors.As(err, &invalid):
+			f.Input.Source.InvalidChunkValues = invalid.Error()
+			return
+		case err != nil:
+			f.Input.Source.MetadataError = "its values statement failed: " + err.Error()
+			return
+		}
 		// A chunked pipeline sends its statement with the first chunk
 		// value, in plan and in run alike: that chunk's schema block fixes
 		// the extract table's columns. Chunked or not, the statement is
 		// under the same time limit.
-		chunked := s.chunked()
-		var (
-			statement *ssas.Statement
-			err       error
-		)
+		chunked := s.chunked(values)
+		var statement *ssas.Statement
 		if chunked != nil {
 			statement, err = chunked.Begin(ctx, conn)
 		} else {

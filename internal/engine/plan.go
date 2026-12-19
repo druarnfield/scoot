@@ -15,7 +15,8 @@ type PlanRequest struct {
 }
 
 // PlanResult is what a run would do to each selected pipeline's target. It
-// is the `plan --format json` document. No source row was read to make it.
+// is the `plan --format json` document. No source row was read to make it,
+// but for those of an SSAS pipeline's values statement.
 type PlanResult struct {
 	Project     string  `json:"project"`
 	Environment string  `json:"environment"`

@@ -16,6 +16,7 @@ const (
 // The types of a chunk value, and the one language whose date literal is
 // its own.
 const (
+	chunkText    = "text"
 	chunkInteger = "integer"
 	chunkDate    = "date"
 	languageMDX  = "mdx"

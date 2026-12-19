@@ -32,7 +32,7 @@ var codeSets = map[string][]string{
 		"target_not_managed", "strategy_changed", "group_by_changed", "definition_change_needs_full_refresh",
 		"source_unreachable", "source_metadata_failed", "refused_type", "code_page_string_in_query",
 		"multi_byte_code_page_override", "override_column_missing", "invalid_column_names",
-		"column_name_collision", "rename_column_missing",
+		"column_name_collision", "rename_column_missing", "invalid_chunk_values",
 		"invalid_clustered_index", "invalid_group_by", "missing_database", "missing_schema",
 		// The codes of a failure while running.
 		"target_lock_held", "extract_failed", "empty_extract", "check_failed", "load_failed",

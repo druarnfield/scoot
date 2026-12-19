@@ -30,6 +30,10 @@ type Source struct {
 	// MetadataError is the error of a source that connected and whose
 	// metadata could not be read; empty when it was read.
 	MetadataError string
+	// InvalidChunkValues is why what an SSAS pipeline's values statement
+	// returned cannot be its chunk values; empty when it can, and for a
+	// pipeline with no values statement.
+	InvalidChunkValues string
 	// Query says the pipeline reads a query its author wrote, which is sent
 	// as written; false for a table, which scoot writes the SELECT of.
 	Query bool
@@ -170,6 +174,9 @@ func Decide(in Input) Decision {
 	case src.MetadataError != "":
 		return blocked(engine.BlockSourceMetadataFailed,
 			"the columns of %s could not be read from the source %s: %s", src.Object, src.Name, src.MetadataError)
+	case src.InvalidChunkValues != "":
+		return blocked(engine.BlockInvalidChunkValues,
+			"the chunk values of %s could not be taken from its values statement on the source %s: %s", src.Object, src.Name, src.InvalidChunkValues)
 	}
 	if src.Type == project.SourceSSAS {
 		// The server's names are met here alone: from here on a column has
