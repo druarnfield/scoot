@@ -150,7 +150,8 @@ func TestLiveTheAccountReadsTheTabularModel(t *testing.T) {
 
 // Every database of this mode is Adventure Works. The figure is its
 // published total of internet sales, and reading it needs the role's
-// permission on the cube.
+// permission on the cube. SSAS 2022 declares no type for it, though the
+// language is DAX, so what is compared is the cell's printed text.
 func TestLiveTheAccountReadsTheMultidimensionalCube(t *testing.T) {
 	srv := live(t, xmlatest.Multidimensional)
 
@@ -159,10 +160,13 @@ func TestLiveTheAccountReadsTheMultidimensionalCube(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Query: %v", err)
 	}
-	if got := rows.Columns(); len(got) != 1 || got[0].Type != xmla.Decimal {
-		t.Errorf("Columns: got %+v, want one decimal", got)
+	if got, want := rows.Columns(), []xmla.Column{{Name: "[sales]", Type: xmla.None}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("Columns: got %+v, want %+v", got, want)
 	}
-	wantRows(t, readAll(t, rows), [][]xmla.Value{{decimal("29358677.2207")}})
+	got := readAll(t, rows)
+	if len(got) != 1 || got[0][0].Text != "29358677.2207" {
+		t.Errorf("read %+v, want one row holding 29358677.2207", got)
+	}
 }
 
 // Each server holds a second copy of its database that the account has no
