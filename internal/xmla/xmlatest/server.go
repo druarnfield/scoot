@@ -237,6 +237,8 @@ type reply struct {
 	document string
 	delay    time.Duration
 	stall    bool
+	// stream, when set, writes the document in place of document.
+	stream func(w io.Writer) error
 }
 
 func (s *Server) setReply(statement string, r reply) {
@@ -496,6 +498,9 @@ func (p *peer) answer(body []byte) bool {
 			r = reply{document: envelope("", cellset)}
 		}
 		time.Sleep(r.delay)
+		if r.stream != nil {
+			return p.stream(r.stream, o.ContentType) == nil
+		}
 		if r.stall {
 			// The client is waited for: the next read ends when it closes
 			// the socket.

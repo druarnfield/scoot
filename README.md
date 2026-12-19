@@ -11,7 +11,7 @@ The words used here (project, source, pipeline, target, environment, extract, st
 | Writing pipelines | [Authoring](docs/authoring.md): the three file kinds, strategies, column overrides, the clustered index, selectors and tags, and what to cast in a query |
 | Running scoot on a server | [Operations](docs/operations.md): connecting with TLS, working data, loading the image, recovering from a failed run, and what you may rely on |
 | Calling scoot from Airflow | [Airflow](docs/airflow.md): one thin example DAG |
-| Changing scoot | [The step 1 spec](docs/specs/step-1-engine-cli.md), the [decision records](docs/adr/), and [how to test](docs/maintainers/testing.md) and [release](docs/maintainers/releasing.md) |
+| Changing scoot | [The step 1 spec](docs/specs/step-1-engine-cli.md), the [decision records](docs/adr/), and [how to test](docs/maintainers/testing.md), [benchmark](docs/maintainers/benchmarks.md) and [release](docs/maintainers/releasing.md) |
 
 ## A project
 

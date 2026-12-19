@@ -9,6 +9,7 @@ There are three kinds of test (the step 1 spec, Testing Decisions), and one comm
 | `make test-crash` | Only the crash-safety tests | Docker |
 | `make test-race` | Every Go test against the test databases, under Go's race detector | Docker |
 | `make test-one RUN='<pattern>' PKG=./internal/<package>` | The tests of one package whose names match the pattern, against the test databases | Docker |
+| `make bench-ssas` | The SSAS benchmarks, which no test run includes: [Benchmarks](benchmarks.md) | Nothing |
 | `make test-image` | The built image's commands as a subprocess, `run` included, against the test databases | Docker |
 
 Pull request CI runs `make check`, `make test-integration` and `make test-image` in one job, and `make test-race` in a second beside it.
