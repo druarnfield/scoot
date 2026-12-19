@@ -142,8 +142,8 @@ Read `docs/agents/ssas-vm.md` first. These run from the dev machine, by hand, an
 
 | Target | What it runs | Took, December 2026 |
 |---|---|---|
-| `make test-ssas` | The live suite, and the client's VM cases: the instance lookup and the NTLM login from another machine, and how long a slow MDX statement takes to reach its schema block | 5 minutes |
-| `make test-ssas-large` | A cross join over Adventure Works of 2,415,920 rows, over 3 GB on the wire, read into DuckDB: its row count, and a live Go heap that stays flat | 16 minutes |
+| `make test-ssas` | The live suite, and the client's VM cases: the instance lookup and the NTLM login from another machine, and how long a slow MDX statement takes to reach its schema block | 2 minutes 20 seconds |
+| `make test-ssas-large` | A cross join over Adventure Works of 2,415,920 rows, over 3 GB on the wire, read into DuckDB: its row count, and a live Go heap that stays flat | 12 minutes |
 | `make test-ssas-dropped` | A chunked run into the test SQL Server whose socket is cut after 1 MB, and which recovers | Half a minute |
 
 - Each goes through `scripts/ssas-vm.sh`, which maps `~/ssas/connection.env` to the variables above and replaces the VM's address, account and password in whatever is printed. Do not run the cases without it and keep the output.
