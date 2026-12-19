@@ -78,9 +78,6 @@ func readDIMEMessage(r *bufio.Reader) (*dimeMessage, error) {
 func (m *dimeMessage) header(first bool) error {
 	var h [dimeHeaderLen]byte
 	if _, err := io.ReadFull(m.r, h[:]); err != nil {
-		if err == io.EOF && !first {
-			err = errCut
-		}
 		return unexpected(err)
 	}
 	if v := h[0] >> 3; v != dimeVersion {
