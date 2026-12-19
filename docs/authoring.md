@@ -40,7 +40,7 @@ environments:
 
 ### A source file
 
-`type` is `oracle` or `sqlserver`; a source has one connection, the same in every environment.
+`type` is `oracle`, `sqlserver` or `ssas` (see [SSAS](#ssas) below); a source has one connection, the same in every environment.
 
 ```yaml
 # sources/oracle_prod.yaml
@@ -189,7 +189,97 @@ Oracle labels days before 1582-10-15 with the Julian calendar; DuckDB and SQL Se
 - **One gap: a `TIMESTAMP WITH LOCAL TIME ZONE` column that a `query` or `query_file` selects as it is.** Every other day arrives correctly, but each of the twelve 29 Februaries above arrives already on the same instant as 1 March, so it loads one day late as 1 March, silently: the check cannot tell it from a real 1 March. Write `SYS_EXTRACT_UTC(col)` in the query instead. That arrives as a plain timestamp, and the check then finds those twelve dates and fails the pipeline run. (A `table` pipeline already reads such a column this way.) The target then holds the UTC wall clock, put at `+00:00` as `datetimeoffset(6)` as for any such column.
 - SQL Server sources are never relabelled.
 
+## SSAS
+
+An SSAS source reads a DAX or MDX statement from SQL Server Analysis Services, Tabular or Multidimensional, over the native TCP binding with NTLM login. Strategies are `full`, `append` and `group_replace`, and chunking works under all three. It was tested against SSAS 2022 only.
+
+```yaml
+# sources/sales_cube.yaml
+type: ssas
+host: {env: SSAS_HOST}
+instance: FINANCE            # or port: 2383; neither means 2383
+database: Sales
+user: {env: SSAS_USER}       # DOMAIN\user or user@domain
+password: {env: SSAS_PASSWORD}
+chunk_connections: 4         # optional, default 4
+time_limit_minutes: 30       # optional, default 30
+```
+
+| Key | Rule |
+|---|---|
+| `host`, `database` | Required |
+| `port`, `instance` | Optional, never both. With neither, the port is 2383 |
+| `user` | One value, `DOMAIN\user` or `user@domain`. There is no `domain` key |
+| `password` | Must be `{env: NAME}` |
+| `chunk_connections` | How many chunks are read at once. Default 4 |
+| `time_limit_minutes` | The time limit for one statement. Default 30, minimum 1, no off value |
+
+### The account
+
+Use a read-only account that is not an SSAS administrator. The minimum grant is, on **Tabular**, a role with model permission `read` on the database; on **Multidimensional**, a role with database `Read` and `Read` on each cube queried. A plain read role on Multidimensional cannot run `DRILLTHROUGH` (`0xC118002A`) or query a dimension as a cube (`FROM [$Dimension]`, `0xC10A0004`). A login that succeeds says nothing about the database: an account with no role anywhere logs in and every statement fails with `0xC1180001`, the code the server also gives for a database that does not exist. `scoot doctor` runs a statement to find out.
+
+**The read-only guard is no substitute for a read-only account.** `validate` refuses a statement that changes something, or a batch of more than one, reading the text as written. That catches a mistake, not an attacker or a clever statement. With a read-only account the server itself refused every lasting change tried; with an administrator account the guard is the only protection.
+
+### The pipeline
+
+A pipeline on an SSAS source takes step 1's keys with these differences. `table` is an error: an SSAS source has no source objects. `query` or `query_file` (exactly one) is sent as written; a `query_file` ends `.dax` or `.mdx`. `language` is `dax` or `mdx`: with a `query_file` and no `language` it is the file's extension, with both they must agree, and with an inline `query` it is required. `rename` maps a server column name to a target name. `time_limit_minutes` overrides the source's.
+
+```yaml
+# pipelines/finance/fact_sales.yaml
+source: sales_cube
+query_file: finance/fact_sales.dax     # contains <<chunk>>
+chunks:
+  type: date
+  values: [2026-01-01, 2026-02-01]
+target: stg.fact_sales
+strategy: group_replace
+group_by: [Month]
+```
+
+### Chunks
+
+`chunks` is one mapping holding either `values` (a list, with a required `type` of `text`, `integer` or `date`) or a **values statement**, `query` or `query_file`, where `type` is forbidden and comes from the statement's one column. A values statement is always in the pipeline's language, its `query_file` carries the matching extension, and it is tried once, with no retry. The placeholder must be in the statement exactly when `chunks` is. A list holding none, a duplicate or a null fails `validate`; a values statement that returns none, a duplicate or a null fails the pipeline run with `invalid_chunk_values`.
+
+There is one statement per chunk value and no chunk size. Scoot substitutes at the placeholder and rewrites nothing else.
+
+| Placeholder | Type | DAX | MDX |
+|---|---|---|---|
+| `<<chunk>>` | text | `"..."`, `"` doubled | the same |
+| `<<chunk>>` | integer | its digits | the same |
+| `<<chunk>>` | date | `DATE(y,m,d)` | `CDate("yyyy-mm-dd")` |
+| `<<chunk:raw>>` | any | the value's text, `]` doubled, for use inside a member key `&[...]` | the same |
+
+The two date forms have not been tried against a server. The first chunk value's schema block fixes the extract table's columns, and `plan` reads the same chunk's. A later chunk may declare another type for a column only if it holds no value in it (SSAS types an all-blank column `xsd:long`); any other disagreement fails the extract, naming the column and both types. A first chunk that is blank in a column types it `bigint`, and a later chunk with values in it fails: override the column, or start with a chunk value that has data. A retry of the pipeline run reads every chunk again.
+
+### Column names and `rename`
+
+Names come from the server's and are shortened by a fixed rule: `[alias]` becomes `alias`, `Table[Column]` becomes `Column`, `[Measures].[Name]` becomes `Name`, `[Dim].[Hier].[Level].[MEMBER_CAPTION]` becomes `Level`, `[Dim].[Hier].[Level].[OTHER_PROPERTY]` becomes `Level OTHER_PROPERTY`, and anything else keeps the server's name. The short name is the one `columns`, `group_by` and `clustered_index` use. Two columns that shorten to the same name block the plan with `column_name_collision`, naming both: a DAX author aliases, an MDX author uses `rename`. A `rename` key that matches no column blocks with `rename_column_missing`.
+
+### Types, undeclared measures and overrides
+
+| Server type | Target |
+|---|---|
+| `xsd:long` and narrower integers | `bigint` |
+| `xsd:double`, `xsd:float` | `float` |
+| `xsd:decimal` | `decimal(19,4)`; a value with more than four decimal places fails the read, never rounded |
+| `xsd:string` | `nvarchar(4000)`, with `unknown_string_length` |
+| `xsd:dateTime` | `datetime2(6)` |
+| `xsd:boolean` | `bit` |
+| anything else | refused (`refused_type`) |
+
+An MDX measure has no declared type. With no override it lands as `float` with the plan warning `undeclared_type`, naming the column; a currency measure then passes through a double, and an override to `decimal(19,4)` reads it exactly, from the printed text, never through a double. A string, date or boolean cell in an undeclared column with no override fails the read, naming the column, the row and the cell's type.
+
+A column override (`columns:`) names the target column. On a declared column the reader still parses by the server's type and DuckDB casts to the override. A text month key keeps its leading zeros unless overridden to a number. Overridden columns are skipped when chunks' schemas are compared.
+
+### What an MDX author meets
+
+Member columns and member properties are always `xsd:string`, whatever the key's type. A user hierarchy on rows gives one caption column per level; upper-level rows leave deeper columns null, and the All member's row has no caption. With no row axis the result is one row of measures. On Multidimensional, an MDX cell that raises an error reads as null, with nothing in the response to say so. On Tabular the same cell fails the statement. A DAX statement against a Multidimensional database works and is typed.
+
+### Row order
+
+The extract table promises no row order. An `ORDER BY` in a DAX or MDX statement means nothing to the target.
+
 ## Previewing and checking
 
-- `scoot validate`: files only. `scoot plan`: connects to the environment and each selected source, reads metadata only (no source row), and never writes. A clean plan does not prove the account may read the rows: a permission error on them is met only by a run. For an SSAS source the metadata is the schema block at the head of the statement's response, so `plan` sends the pipeline's statement, reads that block and closes the connection; it waits as long as the server takes to start answering. It shows each pipeline's action, definition changes, warnings, and any block with what to do. A column added in place, or a clustered index changed in place, under append or group replace is made by a run that extracts rows: an empty extract leaves the target as it is and the change waits. A pipeline is blocked in `plan` for the same reasons it would fail in `run`.
+- `scoot validate`: files only. `scoot plan`: connects to the environment and each selected source, reads metadata only (no source row), and never writes. A clean plan does not prove the account may read the rows: a permission error on them is met only by a run. For an SSAS source the metadata is the schema block at the head of the statement's response, so `plan` sends the pipeline's statement, reads that block and closes the connection; it waits as long as the server takes to start answering. When chunk values come from a values statement, `plan` runs that statement to its end to get the first chunk value: its rows are the only source rows `plan` reads, though its header still says no source rows were read. It shows each pipeline's action, definition changes, warnings, and any block with what to do. A column added in place, or a clustered index changed in place, under append or group replace is made by a run that extracts rows: an empty extract leaves the target as it is and the change waits. A pipeline is blocked in `plan` for the same reasons it would fail in `run`.
 - `scoot run` validates first and uses the same decision function as `plan`, so what `plan` showed is what `run` decides.

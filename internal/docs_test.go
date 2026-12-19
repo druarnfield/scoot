@@ -109,3 +109,73 @@ func TestReadmeUsesGlossaryTerms(t *testing.T) {
 		}
 	}
 }
+
+// The SSAS source (spec #123, section 16 and every place it says the authoring
+// docs state something; ticket #150).
+func TestDocsCoverTheSSASSource(t *testing.T) {
+	cases := []struct {
+		file  string
+		facts map[string][]string
+	}{
+		{"docs/authoring.md", map[string][]string{
+			"the source keys":           {"type: ssas", "chunk_connections", "time_limit_minutes", "instance", "DOMAIN\\user"},
+			"the account's grant":       {"not an SSAS administrator", "model permission `read`", "`Read` on each cube"},
+			"languages":                 {"`.dax`", "`.mdx`", "`language`"},
+			"placeholders":              {"<<chunk>>", "<<chunk:raw>>", "DATE(y,m,d)", `CDate("yyyy-mm-dd")`},
+			"values statement":          {"values statement", "one column", "tried once"},
+			"column names":              {"`rename`", "column_name_collision", "rename_column_missing", "Level OTHER_PROPERTY"},
+			"undeclared measures":       {"undeclared_type", "decimal(19,4)", "never through a double"},
+			"overrides":                 {"names the target column"},
+			"what an MDX author meets":  {"xsd:string", "All member", "one row of measures"},
+			"silent null":               {"reads as null", "nothing", "Multidimensional"},
+			"no row order":              {"promises no row order"},
+			"guard is no substitute":    {"no substitute for a read-only account", "administrator"},
+			"first chunk fixes columns": {"first chunk value", "bigint", "invalid_chunk_values"},
+		}},
+		{"docs/operations.md", map[string][]string{
+			"time limit":        {"time_limit_minutes", "30 minutes", "closes that connection"},
+			"retries":           {"three attempts", "no wait", "new connection", "never retried"},
+			"log lines":         {"chunk_finished", "attempt_retried"},
+			"failed extract":    {"extract_failed", "0xC1180001", "after 3 attempts"},
+			"doctor":            {"SQL Server Browser", "knows no Analysis Services instance", "is known to the SQL Server Browser", "closed the connection during login", "could not be opened"},
+			"trace":             {"SCOOT_XMLA_TRACE", "real names and data", "run, plan and doctor"},
+			"plan reads values": {"values statement", "to its end"},
+		}},
+		{"docs/maintainers/testing.md", map[string][]string{
+			"adomd variable": {"SCOOT_TEST_SSAS_ADOMD", "SCOOT_TEST_SSAS_RECORD"},
+		}},
+		{"docs/adr/0010-ssas-rows-reach-duckdb-through-a-go-table-function.md", map[string][]string{
+			"first chunk": {"the first chunk value's schema block"},
+		}},
+		{"docs/project-foundations.md", map[string][]string{
+			"3.4 history":     {"XMLA client", "history"},
+			"superseded":      {"superseded"},
+			"closed":          {"S4", "closed"},
+			"retry corrected": {"all its chunks"},
+		}},
+		{"docs/specs/step-1-engine-cli.md", map[string][]string{
+			"codes":          {"column_name_collision", "rename_column_missing", "invalid_chunk_values", "undeclared_type", "chunk_finished", "attempt_retried"},
+			"SSAS exception": {"an SSAS source"},
+		}},
+	}
+	for _, c := range cases {
+		text := strings.ToLower(readDoc(t, c.file))
+		for fact, words := range c.facts {
+			for _, w := range words {
+				if !strings.Contains(text, strings.ToLower(w)) {
+					t.Errorf("%s: %s: does not contain %q", c.file, fact, w)
+				}
+			}
+		}
+	}
+	// Left undone: no ADR for retirement.
+	entries, _ := os.ReadDir(filepath.Join("..", "docs", "adr"))
+	for _, e := range entries {
+		if strings.Contains(strings.ToLower(e.Name()), "retire") {
+			t.Errorf("docs/adr/%s: no ADR is written for retirement", e.Name())
+		}
+	}
+	if strings.Contains(readDoc(t, "docs/adr/0010-ssas-rows-reach-duckdb-through-a-go-table-function.md"), "the first schema block to arrive") {
+		t.Error("ADR 0010 still has the old consequence")
+	}
+}
