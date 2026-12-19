@@ -152,6 +152,7 @@ var (
 	tailN     = flag.Int("tail", 1500, "bytes of the tail of each response to print")
 	carryOn   = flag.Bool("continue", false, "send the second statement even if the first came back as a fault")
 	format    = flag.String("format", "Tabular", "the Format property: Tabular or Multidimensional")
+	catalog2  = flag.String("catalog2", "", "database for the second statement, if it is not the first one's")
 	rawCmd    = flag.Bool("command", false, "the file holds an XMLA command element, placed in <Command> as it is, not a statement")
 	endSess   = flag.Bool("endsession", false, "after the statements, send EndSession for the session and then try the ended session once more")
 )
@@ -687,6 +688,9 @@ func main() {
 	if (ok || *carryOn) && *query2 != "" {
 		if sid == "" {
 			logf("no SessionId came back; sending the second query with BeginSession again")
+		}
+		if *catalog2 != "" {
+			*catalog = *catalog2
 		}
 		_, ok = execute(conn, r, send, recv, readStatement(*query2), sid, "query2")
 	}

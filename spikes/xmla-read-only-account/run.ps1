@@ -67,6 +67,9 @@ if ($Mode -eq 'tabular') {
   Both 'dax-row'      @('-queryfile', 'queries/daxrow.dax')
   Both 'dax-table'    @('-queryfile', 'queries/daxtable.dax', '-show', '9000')
   Both 'dmv-cubes'    @('-queryfile', 'queries/dmv.mdx', '-show', '3000')
+  # Two things a plain read role may not reach: drillthrough, and a dimension queried as a cube.
+  Both 'mdx-drillthrough'   @('-queryfile', 'queries/md-drillthrough.mdx', '-show', '4000')
+  Both 'mdx-dimension-cube' @('-queryfile', 'queries/md-dimension-cube.mdx', '-show', '4000')
 }
 # Compression still works for the read-only account.
 Probe 'xpress'              'ro' @('-options', '10', '-queryfile', 'queries/doctor.dax', '-show', '2000')
@@ -79,7 +82,8 @@ Both 'dmv-sessions'  @('-queryfile', 'queries/sessions.dmv', '-show', '3000')
 Probe 'no-role-database'    'ro'    @('-catalog', $NoRoleDb, '-queryfile', 'queries/doctor.dax')
 Probe 'unknown-database'    'ro'    @('-catalog', 'nosuchdb', '-queryfile', 'queries/doctor.dax')
 Probe 'unknown-database'    'admin' @('-catalog', 'nosuchdb', '-queryfile', 'queries/doctor.dax')
-Probe 'no-role-then-good'   'ro'    @('-catalog', $NoRoleDb, '-queryfile', 'queries/doctor.dax', '-queryfile2', 'queries/doctor.dax', '-continue')
+# After that fault, on the same connection and with the session the fault named: the database the account can read.
+Probe 'no-role-then-good'   'ro'    @('-catalog', $NoRoleDb, '-catalog2', $Db, '-queryfile', 'queries/doctor.dax', '-queryfile2', 'queries/doctor.dax', '-continue')
 
 # 6. Statements and commands that would change something. The administrator runs the harmless ones
 # afterwards, to show the request was well formed and what success looks like.
