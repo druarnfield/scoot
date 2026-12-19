@@ -19,7 +19,7 @@ import (
 // A streamed reply is read as the same document held whole would be, and the
 // connection answers the next statement.
 func TestAStreamedReplyIsReadAsTheSameDocumentHeldWhole(t *testing.T) {
-	document := fixture(t, "dax-table.xml")
+	document := fixture(t, "tabular-dax-table.xml")
 	for name, opts := range map[string]xmlatest.Options{
 		"frames as SSAS sends them": {},
 		"a frame of one byte":       {FrameBytes: 1},

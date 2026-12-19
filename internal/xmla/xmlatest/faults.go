@@ -1,7 +1,10 @@
 package xmlatest
 
-// The failures the fake serves, in the forms SSAS 2022 was seen to send them
-// (the logs on prototype/xmla-fault-probe and prototype/xmla-read-only-account).
+// The failures the fake serves, written by hand: most cannot be had from a
+// server on request. Their form is the one SSAS 2022 was seen to send (the logs
+// on prototype/xmla-fault-probe and prototype/xmla-read-only-account, and the
+// recorded bad-syntax and late-error fixtures), without the Location element
+// that some errors hold.
 
 import (
 	"strconv"

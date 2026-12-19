@@ -29,7 +29,7 @@ import (
 // rowsetFixtures are the fixtures the row tokenizer is seeded from. A found
 // input names its fixture by its place here, so add to the end only.
 var rowsetFixtures = []string{
-	"dax-table.xml", "dax-typed-row.xml",
+	"tabular-dax-table.xml", "tabular-dax-typed-row.xml",
 	"md-mdx-typed.xml", "md-mdx-cell-error.xml", "tabular-mdx-cell-error.xml",
 }
 
@@ -59,7 +59,7 @@ func sameEnd(a, b error) bool {
 // reader that holds all the bytes finds, and a failure is the socket's end or
 // a Response error.
 func FuzzDIMEMessage(f *testing.F) {
-	document := fuzzFixture(f, "dax-table.xml")
+	document := fuzzFixture(f, "tabular-dax-table.xml")
 	whole := appendDIMEMessage(nil, requestOptions, document)
 	f.Add(whole)
 	f.Add(whole[:len(whole)/2])
@@ -206,7 +206,7 @@ func FuzzRows(f *testing.F) {
 		heads[i] = append(head, "</xsd:schema>"...)
 		f.Add(uint8(i), rest)
 	}
-	const id, end = "t_x005B_id_x005D_", "</root></return></ExecuteResponse></soap:Body></soap:Envelope>"
+	const id, end = "Product_x005B_Product_x0020_Id_x005D_", "</root></return></ExecuteResponse></soap:Body></soap:Envelope>"
 	for _, rows := range []string{
 		"", "<row/>", "<row></row>", "<row >\r\n\t<" + id + "/></row >",
 		"<row><" + id + " xsi:nil='true'/></row>",
@@ -222,6 +222,10 @@ func FuzzRows(f *testing.F) {
 		"<row><" + id + "><Error><ErrorCode>3238658121</ErrorCode><Description>e</Description></Error></" + id + "></row>",
 	} {
 		f.Add(uint8(0), []byte(rows+end))
+	}
+	// Attribute names XML allows and the tokenizer refuses.
+	for _, name := range []string{"é", "a\u65e5", "xé:b", ":a", "a:", "a:1"} {
+		f.Add(uint8(0), []byte("<row><"+id+" b='1' "+name+" = \"1\">1</"+id+"></row>"+end))
 	}
 	// Found by fuzzing: a closing tag whose prefix is not a name.
 	f.Add(uint8(0), []byte(strings.Replace(end, "</soap:Body>", "</:Body>", 1)))
@@ -483,7 +487,17 @@ func oracleReport(dec *xml.Decoder, start xml.StartElement) (failed bool, err er
 // What XML allows and the tokenizer refuses: comments, CDATA sections,
 // processing instructions and directives; an attribute whose value holds a
 // reference, or whose name is not plain ASCII with at most one colon inside
-// it.
-var notReadForms = regexp.MustCompile(`<[!?]|<(?:[^<>"'&]|"[^"&]*"|'[^'&]*')*(?:"[^"&]*&|'[^'&]*&)`)
+// it, each side of it a name of its own.
+var (
+	// inTag is the start of a tag, up to a place outside its quoted values.
+	inTag = `<(?:[^<>"'&]|"[^"&]*"|'[^'&]*')*`
+	// inName is a byte or character of an attribute's name.
+	inName = `[^\s<>"'&=]`
+
+	notReadForms = regexp.MustCompile(`<[!?]|` +
+		inTag + `(?:"[^"&]*&|'[^'&]*&)|` +
+		inTag + `[\s"'](?:` +
+		inName + `*[^\x00-\x7F]` + inName + `*|:` + inName + `*|` + inName + `*:(?:[-.0-9]` + inName + `*)?)\s*=`)
+)
 
 func notRead(rest []byte) bool { return notReadForms.Match(rest) }

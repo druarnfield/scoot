@@ -14,7 +14,7 @@ type Field struct {
 	Type string
 }
 
-// Rowset writes a statement's whole response in the form SSAS 2022 sends
+// Rowset writes by hand a statement's whole response in the form SSAS 2022 sends
 // (the run log on prototype/xmla-ntlm-probe): the envelope, the xsd:schema
 // naming each field, then the rows. Each row is the XML between <row> and
 // </row>, written by the test; ElementName gives a field's element name.

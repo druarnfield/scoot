@@ -103,6 +103,49 @@ Each then runs again under the same run key and checks the sweep, the state rows
 
 Every process that links `internal/duck` (scoot, the extension installer, and the test binary of any package that imports it) starts itself again at once with `asyncpreemptoff=1` added to `GODEBUG`, unless `GODEBUG` already sets `asyncpreemptoff`. Otherwise Go's preemption signal can interrupt the `mssql` extension while it waits on a socket, and the read fails at random with "Failed to receive TDS packet", "Connection closed while waiting for COLMETADATA" or "Poll failed: Interrupted system call" (ADR 0009). Nothing needs setting for `make` or for `go test` run directly. If you see those errors, check `GODEBUG` first: `asyncpreemptoff=0` turns the protection off, as does a debugger that does not follow the restart (set `GODEBUG=asyncpreemptoff=1` yourself before attaching one).
 
+## The live SSAS suite
+
+The XMLA client is tested against a fake SSAS server (`internal/xmla/xmlatest`) in every `make test`. The live suite is the part of `internal/xmla` that also meets a real one:
+
+| Tests | Run against |
+|---|---|
+| `TestShared…` | The fake, and each real server there is. The fake answers with replies recorded from each server mode, so one that has drifted from SSAS fails on the real side |
+| `TestLive…` | Real servers only |
+
+CI runs both on a `windows-2022` runner, one job per server mode, when a change touches the SSAS code and weekly on `main` (`.github/workflows/ssas.yml`, `scripts/ssas-runner/`). Everywhere else they find a server through variables, and a server mode with no variables is skipped:
+
+| Variable | |
+|---|---|
+| `SCOOT_TEST_SSAS_HOST`, `_USER`, `_PASSWORD` | The server and the account, `DOMAIN\user`, for both server modes |
+| `SCOOT_TEST_SSAS_TABULAR_DATABASE`, `SCOOT_TEST_SSAS_MULTIDIMENSIONAL_DATABASE` | The database. Set, it says there is a server of that mode |
+| `SCOOT_TEST_SSAS_<MODE>_PORT` or `_INSTANCE` | Exactly one. The instance lookup is tested only where an instance is named |
+| `SCOOT_TEST_SSAS_<MODE>_NOROLE_DATABASE` | A database the account has no role on. Without it that case is skipped |
+| `SCOOT_TEST_SSAS_ADMIN_USER`, `_ADMIN_PASSWORD` | An SSAS administrator of the Tabular server, for the lock conflict alone. Without it that case is skipped |
+| `SCOOT_TEST_SSAS_REQUIRE` | `tabular` or `multidimensional`: a missing server of that mode, or a missing administrator for the lock conflict, is a failure and not a skip |
+
+With them set:
+
+```sh
+go test -count=1 -v -run '^Test(Shared|Live)' ./internal/xmla
+```
+
+- The Multidimensional database is Adventure Works. The Tabular one is Adventure Works or the runner's own small model; a case that reads a table knows both.
+- The lock conflict case takes about two minutes: the server waits 30 seconds before it cancels a reader that a refresh is waiting for.
+- A run sends one wrong password to each server. Do not run the suite in a loop, or the account is locked.
+- The test VM is the one real server the dev machine can reach. Read `docs/agents/ssas-vm.md` first: its variables are in `~/ssas/connection.env` under other names, and nothing from that file may reach the repository or a kept log.
+
+### The recorded fixtures
+
+`internal/xmla/testdata/*.xml` are whole replies that SSAS sent, and `internal/xmla/fixtures_test.go` lists the statement behind each, apart from the benchmark workloads' `workload-*.xml`, whose statements are in `internal/xmla/xmlatest/workload.go` and which `TestLiveAWorkloadsStatementIsAnsweredInItsForm` records with `SCOOT_TEST_SSAS_RECORD` set to a directory. They are recorded through the client's trace hook and never edited. `TestLiveTheFixturesAreWhatAServerSends` sends the statements again and compares byte for byte, so a changed server shows there first.
+
+To add one, add its statement to the list and record, with both servers' variables set to Adventure Works:
+
+```sh
+go test -count=1 -run '^TestLiveTheFixturesAreWhatAServerSends$' ./internal/xmla -update
+```
+
+It writes nothing from any other Tabular database, and refuses a reply that holds a login token, a session id, the host or the account. Record from the sample databases only, never from a server that holds real data. A reply no server can be made to send is written by hand, in `testdata/by-hand/` or with the builders of `xmlatest`.
+
 ## Golden files
 
 What `plan` prints, its JSON document and the DDL scoot generates are compared with files under `testdata/`:

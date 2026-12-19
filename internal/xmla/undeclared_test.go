@@ -3,11 +3,9 @@ package xmla_test
 // Undeclared columns and the shapes a Multidimensional server sends (spec
 // #123, section 5, and "Offline, client" under Testing Decisions).
 //
-// The testdata files are responses SSAS 2022 sent, taken from the run logs on
-// prototype/xmla-multidimensional, where the statements are too: those named
-// md- from Adventure Works on a Multidimensional server, tabular-mdx-cell-error
-// from a Tabular one. The session header is taken off each, and
-// md-mdx-hierarchy.xml keeps the first four rows of its result.
+// The testdata files are responses SSAS 2022 sent for Adventure Works: those
+// named md- from a Multidimensional server, and tabular-mdx-cell-error from a
+// Tabular one. The statements are in fixtures_test.go.
 
 import (
 	"errors"
@@ -216,7 +214,7 @@ func TestAnErrorElementInsideACellFailsTheStatement(t *testing.T) {
 	if rows.Next() {
 		t.Fatal("Next gave the row that holds the error")
 	}
-	wantCellError(t, rows.Err(), "[Measures].[boom]", 2, "0xC10A00B0", "Query (8, 98) boom")
+	wantCellError(t, rows.Err(), "[Measures].[boom]", 2, "0xC10A00B0", "Query (4, 89) boom")
 }
 
 // wantCellError fails unless err is a Statement error with the server's code

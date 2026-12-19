@@ -18,7 +18,8 @@ import (
 	"github.com/druarnfield/scoot/internal/xmla/xmlatest"
 )
 
-// fixture is a recorded response from testdata.
+// fixture is a response from testdata: one recorded from a real server
+// (fixtures_test.go), or one written by hand, whose name starts by-hand/.
 func fixture(t *testing.T, name string) string {
 	t.Helper()
 	b, err := os.ReadFile("testdata/" + name)
@@ -46,18 +47,17 @@ func mustQuery(t *testing.T, document string) *xmla.Rows {
 	return rows
 }
 
-// The response is one SSAS 2022 sent for EVALUATE 't' (the run log on
-// prototype/xmla-ntlm-probe).
+// The response is one SSAS 2022 sent for three rows of a table.
 func TestQueryGivesTheColumnsBeforeAnyRow(t *testing.T) {
-	rows := mustQuery(t, fixture(t, "dax-table.xml"))
+	rows := mustQuery(t, fixture(t, "tabular-dax-table.xml"))
 
 	want := []xmla.Column{
-		{Name: "t[id]", Type: xmla.Int, XSDType: "xsd:long"},
-		{Name: "t[name]", Type: xmla.String, XSDType: "xsd:string"},
-		{Name: "t[amount]", Type: xmla.Decimal, XSDType: "xsd:decimal"},
-		{Name: "t[ratio]", Type: xmla.Float, XSDType: "xsd:double"},
-		{Name: "t[at]", Type: xmla.Time, XSDType: "xsd:dateTime"},
-		{Name: "t[ok]", Type: xmla.Bool, XSDType: "xsd:boolean"},
+		{Name: "Product[Product Id]", Type: xmla.Int, XSDType: "xsd:long"},
+		{Name: "Product[Product Name]", Type: xmla.String, XSDType: "xsd:string"},
+		{Name: "Product[Standard Cost]", Type: xmla.Decimal, XSDType: "xsd:decimal"},
+		{Name: "Product[Weight]", Type: xmla.Float, XSDType: "xsd:double"},
+		{Name: "Product[Product Start Date]", Type: xmla.Time, XSDType: "xsd:dateTime"},
+		{Name: "Product[Is Finished Product]", Type: xmla.Bool, XSDType: "xsd:boolean"},
 	}
 	if got := rows.Columns(); !reflect.DeepEqual(got, want) {
 		t.Errorf("Columns:\n got %+v\nwant %+v", got, want)
@@ -111,11 +111,10 @@ func wantRows(t *testing.T, got, want [][]xmla.Value) {
 	}
 }
 
-// The response is one SSAS 2022 sent for a ROW of every type DAX has (the
-// run log on prototype/xmla-ntlm-probe, queries/typed.dax): 0.1 printed as
+// The response is one SSAS 2022 sent for a ROW of every type DAX has: 0.1 printed as
 // 1.E-1, an empty string as an empty element, BLANK() as no element at all.
 func TestRowsCarryTheTypedValuesOfARecordedDAXRow(t *testing.T) {
-	rows := mustQuery(t, fixture(t, "dax-typed-row.xml"))
+	rows := mustQuery(t, fixture(t, "tabular-dax-typed-row.xml"))
 
 	wantRows(t, readAll(t, rows), [][]xmla.Value{{
 		integer(42), integer(9007199254740993), integer(-7),
@@ -129,12 +128,12 @@ func TestRowsCarryTheTypedValuesOfARecordedDAXRow(t *testing.T) {
 }
 
 func TestAMissingElementReadsAsNull(t *testing.T) {
-	rows := mustQuery(t, fixture(t, "dax-table.xml"))
+	rows := mustQuery(t, fixture(t, "tabular-dax-table.xml"))
 
 	wantRows(t, readAll(t, rows), [][]xmla.Value{
-		{integer(1), text("a"), decimal("1.5"), double(0.25), at(2024, 1, 2, 0, 0, 0, 0), boolean(true)},
-		{integer(2), text("b"), decimal("2.25"), double(0.5), at(2024, 3, 4, 5, 6, 7, 0), boolean(false)},
-		{integer(3), null, null, null, null, null},
+		{integer(1), text("Adjustable Race"), null, null, at(2003, 7, 1, 0, 0, 0, 0), boolean(false)},
+		{integer(210), text("HL Road Frame - Black, 58"), null, double(2.24), at(2003, 7, 1, 0, 0, 0, 0), boolean(true)},
+		{integer(603), text("HL Bottom Bracket"), decimal("53.9416"), double(170), at(2013, 7, 1, 0, 0, 0, 0), boolean(true)},
 	})
 }
 
@@ -337,7 +336,7 @@ func TestAValueThatDoesNotParseAsItsTypeIsAnErrorNamingTheColumnAndTheRow(t *tes
 
 func TestAReplyThatIsNotARowsetIsRefused(t *testing.T) {
 	for name, document := range map[string]string{
-		"a cellset":        fixture(t, "cellset.xml"),
+		"a cellset":        fixture(t, "by-hand/cellset.xml"),
 		"bytes, not XML":   "\x00\x01 this is not XML",
 		"words, not XML":   "The server is busy.",
 		"XML cut short":    `<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><Exec`,
@@ -357,11 +356,12 @@ func TestAReplyThatIsNotARowsetIsRefused(t *testing.T) {
 	}
 }
 
-// Without Format=Tabular the fake, like SSAS, answers with a cellset: every
+// The cellset is written by hand, as the client cannot be made to ask for
+// one. Without Format=Tabular the fake, like SSAS, answers with one: every
 // test that reads a rowset shows the property was sent. This one shows the
 // refusal says what arrived.
 func TestACellsetIsRefusedByName(t *testing.T) {
-	_, err := query(t, fixture(t, "cellset.xml"))
+	_, err := query(t, fixture(t, "by-hand/cellset.xml"))
 	if err == nil || !strings.Contains(err.Error(), "cellset") {
 		t.Errorf("the error does not say a cellset arrived: %v", err)
 	}
@@ -434,8 +434,8 @@ func TestALargeRowsetStreamsHoweverTheServerSplitsIt(t *testing.T) {
 
 func TestASecondStatementWorksAfterTheFirstWasReadToItsEnd(t *testing.T) {
 	srv := xmlatest.Start(t, xmlatest.Options{FrameBytes: 500, RecordBytes: 300})
-	srv.Reply("EVALUATE 't'", fixture(t, "dax-table.xml"))
-	srv.Reply("EVALUATE ROW(\"i\", 42) -- <&>", fixture(t, "dax-typed-row.xml"))
+	srv.Reply("EVALUATE 't'", fixture(t, "tabular-dax-table.xml"))
+	srv.Reply("EVALUATE ROW(\"i\", 42) -- <&>", fixture(t, "tabular-dax-typed-row.xml"))
 	conn := open(t, srv)
 
 	for i, tc := range []struct {
@@ -488,7 +488,7 @@ func TestAnEmptyResultLeavesTheConnectionUsable(t *testing.T) {
 
 func TestQueryWhileRowsAreOpenIsAnError(t *testing.T) {
 	srv := xmlatest.Start(t, xmlatest.Options{})
-	srv.Reply("EVALUATE 't'", fixture(t, "dax-table.xml"))
+	srv.Reply("EVALUATE 't'", fixture(t, "tabular-dax-table.xml"))
 	conn := open(t, srv)
 	rows, err := conn.Query(context.Background(), "EVALUATE 't'")
 	if err != nil {
@@ -506,7 +506,7 @@ func TestQueryWhileRowsAreOpenIsAnError(t *testing.T) {
 
 func TestClosingRowsBeforeTheirEndBreaksTheConnection(t *testing.T) {
 	srv := xmlatest.Start(t, xmlatest.Options{})
-	srv.Reply("EVALUATE 't'", fixture(t, "dax-table.xml"))
+	srv.Reply("EVALUATE 't'", fixture(t, "tabular-dax-table.xml"))
 	conn := open(t, srv)
 	rows, err := conn.Query(context.Background(), "EVALUATE 't'")
 	if err != nil {
@@ -538,7 +538,7 @@ func TestClosingRowsBeforeTheirEndBreaksTheConnection(t *testing.T) {
 
 func TestClosingRowsAtTheirEndLeavesTheConnectionUsable(t *testing.T) {
 	srv := xmlatest.Start(t, xmlatest.Options{})
-	srv.Reply("EVALUATE 't'", fixture(t, "dax-table.xml"))
+	srv.Reply("EVALUATE 't'", fixture(t, "tabular-dax-table.xml"))
 	conn := open(t, srv)
 	for range 2 {
 		rows, err := conn.Query(context.Background(), "EVALUATE 't'")
