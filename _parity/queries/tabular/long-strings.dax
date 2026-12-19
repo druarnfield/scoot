@@ -1,0 +1,11 @@
+EVALUATE
+VAR Described = FILTER('Product', NOT ISBLANK('Product'[Description]))
+RETURN
+SELECTCOLUMNS(
+  TOPN(3, Described, 'Product'[Product Id], ASC),
+  "Product Id", 'Product'[Product Id],
+  "Upwards", LEFT(CONCATENATEX(FILTER(Described, 'Product'[Product Id] >= EARLIER('Product'[Product Id])), 'Product'[Description], " ", 'Product'[Product Id], ASC), 4000),
+  "Downwards", LEFT(CONCATENATEX(Described, 'Product'[Description], " ", 'Product'[Product Id], DESC), 3990 + MOD('Product'[Product Id], 10)),
+  "Names", LEFT(CONCATENATEX(Described, 'Product'[Product Name] & " & " & 'Product'[Description], " ", 'Product'[Product Id], ASC), 3900 + MOD('Product'[Product Id], 100))
+)
+ORDER BY [Product Id]

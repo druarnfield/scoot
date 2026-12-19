@@ -1,0 +1,4 @@
+SELECT {[Measures].[Internet Sales Amount], [Measures].[Internet Order Quantity],
+        [Measures].[Internet Gross Profit Margin], [Measures].[Reseller Sales Amount]} ON COLUMNS,
+  [Product].[Product Categories].MEMBERS ON ROWS
+FROM [Adventure Works]

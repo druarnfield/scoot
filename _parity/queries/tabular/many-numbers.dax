@@ -1,0 +1,13 @@
+EVALUATE SELECTCOLUMNS(GENERATESERIES(1, 200),
+  "n", [Value],
+  "root", SQRT([Value]),
+  "ninth", -[Value] / 9,
+  "tiny", EXP(-[Value]),
+  "large", EXP([Value]),
+  "money", CURRENCY([Value] * 1234.5678 / 7),
+  "day", DATE(2023, 12, 1) + [Value],
+  "second", DATE(2024, 2, 28) + TIME(MOD([Value], 24), MOD([Value] * 7, 60), MOD([Value] * 13, 60)),
+  "instant", DATE(2024, 2, 28) + [Value] / 7,
+  "even", MOD([Value], 2) = 0,
+  "text", "row " & [Value]
+) ORDER BY [n]

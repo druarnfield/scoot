@@ -1,0 +1,2 @@
+EVALUATE
+SELECTCOLUMNS('Internet Sales', "Territory", 'Internet Sales'[Sales Territory Id], "Quantity", 'Internet Sales'[Order Quantity], "Price", 'Internet Sales'[Unit Price])
