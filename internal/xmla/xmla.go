@@ -46,6 +46,12 @@ type Config struct {
 	// Dial, when set, opens the socket in place of the net package. It is
 	// for injecting faults.
 	Dial func(ctx context.Context, network, addr string) (net.Conn, error)
+
+	// Trace, when set, is called with the plaintext of every frame sent and
+	// received. It runs on the goroutine that reads or writes, so a slow hook
+	// slows the statement and counts against its time limit. A panic in it is
+	// not caught.
+	Trace func(TraceEvent)
 }
 
 // openLimit bounds the lookup, the connect and the login together (spec #123,
@@ -68,6 +74,9 @@ type Conn struct {
 	// sealed.
 	seal   sealer
 	frames frameReader
+
+	trace func(TraceEvent) // nil when nothing is traced
+	phase Phase
 
 	sessionID string
 	database  string
@@ -138,16 +147,16 @@ func open(ctx context.Context, cfg Config, at *progress) (*Conn, error) {
 	}
 	addr := address(cfg.Host, port)
 	at.step = "open " + addr + suffix
-	return connect(ctx, cfg, addr, func(c *Conn) error { return c.handshake(cfg) })
+	return connect(ctx, cfg, addr, PhaseLogin, func(c *Conn) error { return c.handshake(cfg) })
 }
 
 func isPort(n int) bool { return n > 0 && n <= 65535 }
 
 func address(host string, port int) string { return net.JoinHostPort(host, strconv.Itoa(port)) }
 
-// connect opens a socket to addr and runs do on it, both under ctx. The
-// socket is closed when either fails.
-func connect(ctx context.Context, cfg Config, addr string, do func(*Conn) error) (*Conn, error) {
+// connect opens a socket to addr and runs do on it, both under ctx, as the
+// phase of the trace. The socket is closed when either fails.
+func connect(ctx context.Context, cfg Config, addr string, phase Phase, do func(*Conn) error) (*Conn, error) {
 	dial := cfg.Dial
 	if dial == nil {
 		dial = (&net.Dialer{}).DialContext
@@ -165,7 +174,8 @@ func connect(ctx context.Context, cfg Config, addr string, do func(*Conn) error)
 	// into the past.
 	stop := context.AfterFunc(ctx, func() { _ = nc.SetDeadline(time.Unix(1, 0)) })
 
-	c := &Conn{nc: nc, br: bufio.NewReaderSize(nc, 64<<10), database: cfg.Database}
+	c := &Conn{nc: nc, br: bufio.NewReaderSize(nc, 64<<10), database: cfg.Database, trace: cfg.Trace, phase: phase}
+	c.frames.traced = c.traced
 	err = do(c)
 	if !stop() && err == nil {
 		err = context.Cause(ctx)
@@ -207,6 +217,7 @@ func (c *Conn) Close() error {
 	}
 	c.closed = true
 	if c.sessionID != "" && !c.broken && c.rows == nil {
+		c.phase = PhaseClose
 		_ = c.nc.SetDeadline(time.Now().Add(endSessionWait))
 		c.endSession()
 	}
@@ -216,20 +227,30 @@ func (c *Conn) Close() error {
 
 // send writes one message as one DIME record, sealed once the login is done.
 func (c *Conn) send(document []byte) error {
-	payload := document
+	payload, frame := document, len(document)
 	if c.seal != nil {
 		var err error
 		if payload, err = appendSealed(nil, c.seal, document); err != nil {
 			return err
 		}
+		frame = c.seal.MaxChunk()
 	}
 	options := requestOptions
 	if c.negotiated {
 		options |= optionNegotiated
 	}
 	c.negotiated = true
-	_, err := c.nc.Write(appendDIMEMessage(nil, options, payload))
-	return err
+	if _, err := c.nc.Write(appendDIMEMessage(nil, options, payload)); err != nil {
+		return err
+	}
+	// What was sent is traced once it has been: frame by frame, as
+	// appendSealed cut it.
+	for len(document) > 0 {
+		n := min(len(document), frame)
+		c.traced(true, document[:n])
+		document = document[n:]
+	}
+	return nil
 }
 
 // receive returns the plaintext of the next message as a stream: the DIME
@@ -242,9 +263,12 @@ func (c *Conn) receive() (io.Reader, error) {
 		return nil, err
 	}
 	var r io.Reader = m
-	if c.seal != nil {
+	switch {
+	case c.seal != nil:
 		c.frames.r, c.frames.plain = m, nil
 		r = &c.frames
+	case c.trace != nil:
+		r = &tracedMessage{c: c, m: m}
 	}
 	return decodeStage(m.Type, r)
 }

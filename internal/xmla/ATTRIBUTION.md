@@ -19,6 +19,8 @@ The fork's C++ was translated to Go and rewritten to read a response as a stream
 | `frame.go` | `src/xmla/sealing.cpp` |
 | `login.go` | `src/xmla/auth.cpp` |
 | `session.go` | `src/xmla/envelopes.cpp` |
+| `split_test.go` | `test/cpp/test_client.cpp` |
+| `dime_test.go` | `test/cpp/test_transport.cpp` |
 | `xmlatest/server.go` | `test/cpp/fake_server.hpp` |
 
 `ntlm.go` and `xmlatest/ntlm.go` are not ported: the seal and the server side of the login are written from [MS-NLMP]. `lookup.go` and `xmlatest/browser.go` are not ported either: the instance lookup is written from [MS-SSAS].
