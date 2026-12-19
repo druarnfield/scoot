@@ -1,0 +1,5 @@
+# Terraform: values and state live in ~/ssas, never here
+*.tfvars
+*.tfstate
+*.tfstate.*
+.terraform/
