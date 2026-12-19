@@ -37,7 +37,7 @@ func startStage(ctx context.Context, t *testing.T, st *ssas.Statement) *staging 
 	t.Helper()
 	s := &staging{db: duckDB(t), started: time.Now(), done: make(chan error, 1)}
 	go func() {
-		_, err := st.Stage(ctx, s.db, "extract", serverNames(st), nil)
+		_, err := st.Stage(ctx, s.db, "extract", ssas.Staging{Names: serverNames(st)})
 		s.done <- err
 	}()
 	return s

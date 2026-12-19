@@ -58,7 +58,7 @@ func readScoot(ctx context.Context, dir string, q query) (_ *scootRead, err erro
 	for i, c := range st.Columns() {
 		names[i], readings[i] = c.Name, q.readings[c.Name]
 	}
-	rows, err := st.Stage(ctx, db, "rows", names, readings)
+	rows, err := st.Stage(ctx, db, "rows", ssas.Staging{Names: names, Readings: readings})
 	if err != nil {
 		return nil, err
 	}

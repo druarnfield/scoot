@@ -175,7 +175,7 @@ func (l large) read(t *testing.T) {
 			return err
 		}
 		heap := watchHeap(l.every)
-		n, err = st.Stage(ctx, db, "extract", serverNames(st), nil)
+		n, err = st.Stage(ctx, db, "extract", ssas.Staging{Names: serverNames(st)})
 		samples, took, bytes = heap.end(), time.Since(started), sockets.Received()-before
 		return err
 	})
@@ -250,7 +250,7 @@ func TestATimeLimitTooShortForTheResultIsRaisedAndSaidSo(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			rows, err = st.Stage(context.Background(), duckDB(t), "extract", serverNames(st), nil)
+			rows, err = st.Stage(context.Background(), duckDB(t), "extract", ssas.Staging{Names: serverNames(st)})
 			return err
 		})
 	if err != nil || limit != time.Second || rows != 10 {

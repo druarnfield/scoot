@@ -148,17 +148,16 @@ func register(ctx context.Context, db *duck.DB) error {
 
 // Stage reads the statement's rows into a new DuckDB table, as one DuckDB
 // statement, and returns how many it read. The table's columns are the
-// statement's in its order, under the names given, each as the DuckDB type
-// of its declared type. A column that declares none is read as read says,
-// which holds a Reading for each of the statement's columns in order and
-// may be nil or short: a column with none is read as a double. A cell that
-// does not fit its reading fails the statement, naming the column, the row
-// and the cell's type. A statement
-// that ends in error, even after its last row, fails the DuckDB statement
-// and leaves no table. The rows so far are counted into the context's
-// counter (duck.CountRows). A statement is staged once.
-func (s *Statement) Stage(ctx context.Context, db *duck.DB, duckTable string, names []string, read []Reading) (int64, error) {
-	return s.stage(ctx, db, duckTable, Staging{Names: names, Readings: read}, nil, true)
+// statement's in its order, under the names how gives, each as the DuckDB
+// type of its declared type. A column that declares none is read as its
+// Reading says: with none, as a double. A cell that does not fit its reading
+// fails the statement, naming the column, the row and the cell's type. A
+// statement that ends in error, even after its last row, fails the DuckDB
+// statement and leaves no table. The rows so far are counted into the
+// context's counter (duck.CountRows), and taken back out if the statement
+// fails. A statement is staged once.
+func (s *Statement) Stage(ctx context.Context, db *duck.DB, duckTable string, how Staging) (int64, error) {
+	return s.stage(ctx, db, duckTable, how, nil, true)
 }
 
 // Staging says how the columns of a statement are staged: under which
@@ -167,8 +166,9 @@ func (s *Statement) Stage(ctx context.Context, db *duck.DB, duckTable string, na
 type Staging struct {
 	// Names are the columns' names in the extract table.
 	Names []string
-	// Readings say how a column that declares no type is read, as Stage
-	// has them. It may be nil or short.
+	// Readings say how a column that declares no type is read: a Reading
+	// for each of the statement's columns, in order. It may be nil or
+	// short, and a column with none is read as a double.
 	Readings []Reading
 	// Conversions hold, for a column whose type the pipeline overrides,
 	// the type it declares; nil for any other column. It may be nil or
