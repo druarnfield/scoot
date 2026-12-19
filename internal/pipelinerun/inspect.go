@@ -15,6 +15,7 @@ import (
 	"github.com/druarnfield/scoot/internal/source"
 	"github.com/druarnfield/scoot/internal/ssas"
 	"github.com/druarnfield/scoot/internal/state"
+	"github.com/druarnfield/scoot/internal/xmla"
 )
 
 // SourceConnection is a source connected to, or why it is not: a failed
@@ -28,6 +29,8 @@ type SourceConnection struct {
 	SSAS   *ssas.Connection
 	// db is the DuckDB an SSAS statement's rows are staged in.
 	db *duck.DB
+	// trace is the open trace file of an SSAS connection, if one was asked for.
+	trace *xmlaTrace
 	// Unreachable is the error of a source that could not be connected to.
 	Unreachable string
 	// MetadataError is why nothing can be read from a source that needs no
@@ -73,18 +76,30 @@ func connectOracle(ctx context.Context, db *duck.DB, name string, src *project.S
 
 // connectSSAS opens a connection to an SSAS source, once: what a pipeline
 // run reads its statement on.
-func connectSSAS(ctx context.Context, db *duck.DB, src *project.Source, lookup project.Lookup) SourceConnection {
+func connectSSAS(ctx context.Context, db *duck.DB, src *project.Source, lookup project.Lookup, warn func(format string, args ...any)) SourceConnection {
 	cfg, problems := src.SSAS.ResolveAt(src.Path, lookup)
 	if len(problems) > 0 {
 		return SourceConnection{Unreachable: problems[0].Message}
 	}
-	conn, err := ssas.Open(ctx, ssas.Config{
-		Host: cfg.Host, Port: cfg.Port, Instance: cfg.Instance, Database: cfg.Database, User: cfg.User, Password: cfg.Password,
-	})
+	var hook func(xmla.TraceEvent)
+	path, _ := lookup(EnvXMLATrace)
+	trace, err := openXMLATrace(path)
 	if err != nil {
 		return SourceConnection{Unreachable: err.Error()}
 	}
-	return SourceConnection{SSAS: conn, db: db}
+	if trace != nil {
+		warn("%s names %s: it will hold the real names and data of the cube, so treat it as you would the data, and never attach it to an issue", EnvXMLATrace, path)
+		hook = trace.event
+	}
+	conn, err := ssas.Open(ctx, ssas.Config{
+		Host: cfg.Host, Port: cfg.Port, Instance: cfg.Instance, Database: cfg.Database, User: cfg.User, Password: cfg.Password,
+		Trace: hook,
+	})
+	if err != nil {
+		trace.close()
+		return SourceConnection{Unreachable: err.Error()}
+	}
+	return SourceConnection{SSAS: conn, db: db, trace: trace}
 }
 
 // Close releases the connection, when there is one.
@@ -92,6 +107,7 @@ func (c SourceConnection) Close() {
 	if c.SSAS != nil {
 		c.SSAS.Close()
 	}
+	c.trace.close()
 	if c.Server != nil {
 		c.Server.Close()
 	}

@@ -230,7 +230,7 @@ func (r *run) stages(ctx context.Context) *failure {
 	switch {
 	case succeeded != nil:
 	case r.Source.SSAS != nil:
-		conn = connectSSAS(ctx, r.DB, r.Source, r.LookupEnv)
+		conn = connectSSAS(ctx, r.DB, r.Source, r.LookupEnv, r.warn)
 	default:
 		conn = ConnectSource(ctx, r.DB, "src_"+r.Name, r.Source, r.LookupEnv)
 	}

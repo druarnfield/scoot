@@ -3,6 +3,7 @@ package local_test
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -356,6 +357,66 @@ func TestWhatTheReadOnlyGuardRefusesIsNeverSent(t *testing.T) {
 	for operation, err := range map[string]error{"plan": planErr, "run": runErr} {
 		if got := engineError(t, err, engine.CodeInvalidProject).Problems; !slices.Equal(got, validated.Problems) {
 			t.Errorf("%s refuses %+v, want what validate refuses: %+v", operation, got, validated.Problems)
+		}
+	}
+}
+
+// The trace: with SCOOT_XMLA_TRACE naming a file, the plaintext the client
+// sent and received is written to it; the run warns that the file holds real
+// names and data; the password is not in it (spec #123, section 13).
+func TestSCOOTXMLATraceWritesTheWireToTheNamedFile(t *testing.T) {
+	t.Parallel()
+	c := newCube(t, "strategy: full\n")
+	c.serve([]xmlatest.Field{{Name: "Sales[Customer Name]", Type: "xsd:string"}}, []string{"Zoë Ångström"})
+	file := filepath.Join(t.TempDir(), "wire.trace")
+	c.vars["SCOOT_XMLA_TRACE"] = file
+
+	sink := &events{}
+	eng := local.New(engine.Options{LookupEnv: env(c.vars), Sink: sink, MinLevel: engine.LevelInfo})
+	result, err := eng.Run(context.Background(), engine.RunRequest{ProjectDir: c.dir})
+	succeeded(t, result, err)
+
+	got, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatalf("no trace file: %v", err)
+	}
+	for _, want := range []string{cubeStatement, "Customer Name", "Zoë Ångström"} {
+		if !strings.Contains(string(got), want) {
+			t.Errorf("the trace lacks %q", want)
+		}
+	}
+	if strings.Contains(string(got), xmlatest.Password) {
+		t.Error("the trace holds the password")
+	}
+	warned := false
+	sink.mu.Lock()
+	for _, ev := range sink.list {
+		if ev.Level == engine.LevelWarn && strings.Contains(ev.Message, file) && strings.Contains(ev.Message, "real names and data") {
+			warned = true
+		}
+		if strings.Contains(ev.Message, xmlatest.Password) {
+			t.Errorf("an event holds the password: %s", ev.Message)
+		}
+	}
+	sink.mu.Unlock()
+	if !warned {
+		t.Errorf("no warning that the trace file holds real names and data; events: %v", sink.kinds())
+	}
+}
+
+func TestWithoutSCOOTXMLATraceNothingIsTracedAndNothingWarns(t *testing.T) {
+	t.Parallel()
+	c := newCube(t, "strategy: full\n")
+	c.serve([]xmlatest.Field{{Name: "Sales[Id]", Type: "xsd:long"}}, []string{"1"})
+	sink := &events{}
+	eng := local.New(engine.Options{LookupEnv: env(c.vars), Sink: sink, MinLevel: engine.LevelDebug})
+	result, err := eng.Run(context.Background(), engine.RunRequest{ProjectDir: c.dir})
+	succeeded(t, result, err)
+	sink.mu.Lock()
+	defer sink.mu.Unlock()
+	for _, ev := range sink.list {
+		if strings.Contains(ev.Message, "real names and data") {
+			t.Errorf("a trace warning without the variable: %s", ev.Message)
 		}
 	}
 }

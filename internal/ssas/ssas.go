@@ -33,6 +33,9 @@ type Config struct {
 	// or user@domain.
 	User     string
 	Password string
+	// Trace, when set, is called with the plaintext of every frame the
+	// connection sends and receives. Nothing in it is redacted.
+	Trace func(xmla.TraceEvent)
 }
 
 // splitUser splits an account written as Windows writes it into the user
@@ -80,7 +83,7 @@ func Open(ctx context.Context, cfg Config) (*Connection, error) {
 	user, domain := splitUser(cfg.User)
 	conn, err := xmla.Open(ctx, xmla.Config{
 		Host: cfg.Host, Port: cfg.Port, Instance: cfg.Instance, Database: cfg.Database,
-		User: user, Domain: domain, Password: cfg.Password,
+		User: user, Domain: domain, Password: cfg.Password, Trace: cfg.Trace,
 		Dial: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			nc, err := (&net.Dialer{}).DialContext(ctx, network, addr)
 			if err != nil {

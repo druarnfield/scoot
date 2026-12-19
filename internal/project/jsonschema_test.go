@@ -354,3 +354,13 @@ func isType(typ string, value any) bool {
 	}
 	return false
 }
+
+// The XMLA trace is switched on by an environment variable only (spec #123,
+// section 13): no schema offers a key for it.
+func TestNoSchemaOffersAKeyForTheXMLATrace(t *testing.T) {
+	for _, kind := range project.SchemaKinds {
+		if got := strings.ToLower(string(committed(t, kind))); strings.Contains(got, "trace") {
+			t.Errorf("schemas/%s.schema.json mentions a trace", kind)
+		}
+	}
+}
