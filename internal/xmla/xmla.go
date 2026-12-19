@@ -7,7 +7,10 @@
 //
 // The layers, from the socket up: DIME records ([MS-SSAS] 2.1.1, dime.go),
 // sealed frames ([MS-SSAS] 2.1.3, frame.go), the decode stage chosen by each
-// message's content type, then XML. The login (login.go) and the seal are
+// message's content type, then XML: encoding/xml up to the end of a rowset's
+// schema block (query.go), and a narrow tokenizer for its rows (rows.go). A
+// response is read once, as its bytes arrive, and is never held whole. The
+// login (login.go) and the seal are
 // written against two unexported interfaces, mechanism and sealer; NTLM
 // (ntlm.go) is the one implementation of each.
 //
@@ -67,7 +70,16 @@ type Conn struct {
 	frames frameReader
 
 	sessionID string
+	database  string
 	closed    bool
+
+	// body buffers the plaintext of the response being read.
+	body *bufio.Reader
+	// rows is the rowset being read, if one is open.
+	rows *Rows
+	// broken is set when a response was not read to its end: nothing more
+	// can be read from the socket in step with the server.
+	broken bool
 }
 
 // Open connects to cfg.Host, logs in with NTLM, sets up the seal and begins a
@@ -153,7 +165,7 @@ func connect(ctx context.Context, cfg Config, addr string, do func(*Conn) error)
 	// into the past.
 	stop := context.AfterFunc(ctx, func() { _ = nc.SetDeadline(time.Unix(1, 0)) })
 
-	c := &Conn{nc: nc, br: bufio.NewReaderSize(nc, 64<<10)}
+	c := &Conn{nc: nc, br: bufio.NewReaderSize(nc, 64<<10), database: cfg.Database}
 	err = do(c)
 	if !stop() && err == nil {
 		err = context.Cause(ctx)
@@ -187,13 +199,14 @@ func (c *Conn) handshake(cfg Config) error {
 // Close ends the session and closes the socket. It sends EndSession, as
 // [MS-SSAS] 3.1.3.1 requires of a client, waits up to 5 seconds for the
 // reply, and closes the socket whatever happened. A failed or slow
-// EndSession is never an error for the caller.
+// EndSession is never an error for the caller. A broken connection, and one
+// whose rows are still open, only closes the socket.
 func (c *Conn) Close() error {
 	if c.closed {
 		return nil
 	}
 	c.closed = true
-	if c.sessionID != "" {
+	if c.sessionID != "" && !c.broken && c.rows == nil {
 		_ = c.nc.SetDeadline(time.Now().Add(endSessionWait))
 		c.endSession()
 	}
