@@ -27,6 +27,7 @@ import (
 // arrive.
 type Rows struct {
 	c     *Conn
+	st    *statement
 	br    *bufio.Reader
 	cols  []Column
 	names [][]byte // the element that carries each column
@@ -57,19 +58,21 @@ func (r *Rows) Next() bool {
 	if r.done {
 		return false
 	}
-	more, err := r.next()
-	if err != nil {
-		r.done, r.err = true, r.c.fail(err)
-		r.c.rows = nil
-		return false
+	// A context that ended while the caller held a row stops the rows here,
+	// though more of them are already in the buffer.
+	more, err := false, error(nil)
+	if !r.st.stopped.Load() {
+		more, err = r.next()
 	}
-	if !more {
-		// The response was read to its end: the connection can be used
-		// again.
-		r.done = true
-		r.c.rows = nil
+	if more {
+		return true
 	}
-	return more
+	// With no error the response was read to its end, and the connection
+	// can be used again unless the context ended first.
+	r.done = true
+	r.c.rows = nil
+	r.err = r.c.end(r.st, err)
+	return false
 }
 
 // Row is the row Next read, one value for each column. It is valid until the
@@ -85,6 +88,8 @@ func (r *Rows) Err() error { return r.err }
 func (r *Rows) Close() error {
 	if !r.done {
 		r.done = true
+		r.c.stmt = nil
+		r.st.stop()
 		r.c.broken = true
 		r.c.rows = nil
 	}

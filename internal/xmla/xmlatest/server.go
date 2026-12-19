@@ -100,6 +100,9 @@ type Stats struct {
 	// ByteOrderMarks counts the messages received, sealed or not, that began
 	// with a UTF-8 byte-order mark.
 	ByteOrderMarks int
+	// Cancels counts the requests that carried an XMLA Cancel command, and
+	// TimeoutProperties those that carried a Timeout property.
+	Cancels, TimeoutProperties int
 }
 
 // Server is a running fake.
@@ -111,7 +114,7 @@ type Server struct {
 	stats    Stats
 	conns    map[net.Conn]struct{}
 	sessions map[string]bool
-	replies  map[string]string
+	replies  map[string]reply
 	handlers sync.WaitGroup
 }
 
@@ -127,7 +130,7 @@ func Start(tb testing.TB, opts Options) *Server {
 			tb.Fatalf("xmlatest: %v", err)
 		}
 	}
-	s := &Server{opts: opts, ln: ln, conns: map[net.Conn]struct{}{}, sessions: map[string]bool{}, replies: map[string]string{}}
+	s := &Server{opts: opts, ln: ln, conns: map[net.Conn]struct{}{}, sessions: map[string]bool{}, replies: map[string]reply{}}
 	s.handlers.Add(1)
 	go s.accept(ln, func(conn net.Conn) {
 		s.count(func(st *Stats) { st.Connections++ })
@@ -171,9 +174,33 @@ func (s *Server) Stats() Stats {
 // response held as plaintext XML, sent as it is written. A statement nothing
 // was given for is answered with a fault.
 func (s *Server) Reply(statement, document string) {
+	s.setReply(statement, reply{document: document})
+}
+
+// ReplyAfter is Reply with a silence first: the fake sends nothing for the
+// delay, as SSAS does while a long statement runs.
+func (s *Server) ReplyAfter(statement, document string, delay time.Duration) {
+	s.setReply(statement, reply{document: document, delay: delay})
+}
+
+// Stall makes the fake answer the statement with sent, the start of a
+// response, and then nothing: the message is never ended and the socket
+// stays open. An empty sent is a server that sends no byte at all.
+func (s *Server) Stall(statement, sent string) {
+	s.setReply(statement, reply{document: sent, stall: true})
+}
+
+// reply is what the fake does with one statement.
+type reply struct {
+	document string
+	delay    time.Duration
+	stall    bool
+}
+
+func (s *Server) setReply(statement string, r reply) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.replies[statement] = document
+	s.replies[statement] = r
 }
 
 // DropConnections closes every connection the fake holds, as a server that
@@ -329,6 +356,14 @@ func (p *peer) answer(body []byte) bool {
 	if err != nil {
 		return false
 	}
+	p.s.count(func(st *Stats) {
+		if req.cancel {
+			st.Cancels++
+		}
+		if req.timeout {
+			st.TimeoutProperties++
+		}
+	})
 	const empty = `<ExecuteResponse xmlns="urn:schemas-microsoft-com:xml-analysis"><return><root xmlns="urn:schemas-microsoft-com:xml-analysis:empty"/></return></ExecuteResponse>`
 	switch {
 	case req.begin:
@@ -366,17 +401,23 @@ func (p *peer) answer(body []byte) bool {
 
 	case req.statement != "":
 		p.s.mu.Lock()
-		document, ok := p.s.replies[req.statement]
+		r, ok := p.s.replies[req.statement]
 		p.s.stats.Statements++
 		p.s.mu.Unlock()
 		switch {
 		case !ok:
-			document = fault("3238658121", "Query (1, 1) The fake server holds no reply for this statement.")
+			r = reply{document: fault("3238658121", "Query (1, 1) The fake server holds no reply for this statement.")}
 		case req.format != "Tabular":
 			// Without Format=Tabular SSAS answers with a cellset.
-			document = envelope("", cellset)
+			r = reply{document: envelope("", cellset)}
 		}
-		return p.write(document, o.ContentType) == nil
+		time.Sleep(r.delay)
+		if r.stall {
+			// The client is waited for: the next read ends when it closes
+			// the socket.
+			return p.send(r.document, o.ContentType, false) == nil
+		}
+		return p.write(r.document, o.ContentType) == nil
 	}
 	return p.write(envelope("", empty), o.ContentType) == nil
 }
@@ -439,6 +480,16 @@ func (p *peer) read() ([]byte, error) {
 // write sends one reply: sealed once logged in, then cut into DIME records,
 // then into socket writes, each at its own size.
 func (p *peer) write(document, contentType string) error {
+	return p.send(document, contentType, true)
+}
+
+// send is write for a message that may be left open: without end, the last
+// DIME record sent does not end the message, and an empty document sends
+// nothing.
+func (p *peer) send(document, contentType string, end bool) error {
+	if document == "" && !end {
+		return nil
+	}
 	o := p.s.opts
 	if contentType == "" {
 		contentType = "text/xml"
@@ -461,7 +512,7 @@ func (p *peer) write(document, contentType string) error {
 	var wire []byte
 	parts := chunks(payload, o.RecordBytes, len(payload))
 	for i, part := range parts {
-		rec := record{begin: i == 0, end: i == len(parts)-1, data: part}
+		rec := record{begin: i == 0, end: end && i == len(parts)-1, data: part}
 		if i == 0 {
 			// Only the first record of a chunked message carries the type
 			// and the options (the DIME draft, on chunked records).
@@ -561,6 +612,9 @@ type request struct {
 
 	statement string // the text of Statement
 	format    string // the text of the Format property
+
+	cancel  bool // a Cancel command
+	timeout bool // a Timeout property
 }
 
 func parseRequest(body []byte) (request, error) {
@@ -591,6 +645,10 @@ func parseRequest(body []byte) (request, error) {
 				req.session = id
 			case "EndSession":
 				req.end = id
+			case "Cancel":
+				req.cancel = true
+			case "Timeout":
+				req.timeout = true
 			}
 		case xml.EndElement:
 			inside = ""
