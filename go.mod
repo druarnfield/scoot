@@ -3,6 +3,7 @@ module github.com/druarnfield/scoot
 go 1.27
 
 require (
+	github.com/Azure/go-ntlmssp v0.1.2-0.20261111092545-5846b35b583b
 	github.com/duckdb/duckdb-go/v2 v2.20001.0
 	go.yaml.in/yaml/v4 v4.0.0
 )

@@ -18,6 +18,9 @@ import (
 const (
 	modulePath = "github.com/druarnfield/scoot"
 	driverPath = "github.com/duckdb/"
+	// ntlmPath is the one module the XMLA client imports beyond the standard
+	// library (SSAS source spec #123, section 14).
+	ntlmPath = "github.com/Azure/go-ntlmssp"
 )
 
 // The modules of section 17, by their path under internal/.
@@ -28,6 +31,10 @@ var (
 	// text. They import the standard library only, and any package but
 	// engine may import them, as any may import engine.
 	text = []string{"internal/sqltext", "internal/numtext"}
+	// client is the XMLA client and its test package (SSAS source spec #123,
+	// section 14). They import nothing of scoot's and never DuckDB, so that
+	// the client can be lifted into a module of its own.
+	client = []string{"internal/xmla", "internal/xmla/xmlatest"}
 )
 
 // allowed lists, for every package in the module, which of scoot's own
@@ -80,6 +87,12 @@ var allowed = map[string][]string{
 	// "sqltext and numtext import the standard library only."
 	"internal/sqltext": {},
 	"internal/numtext": {},
+
+	// "xmla imports the standard library and Azure/go-ntlmssp only." Its
+	// fake server is written against the specs alone and imports the
+	// standard library only.
+	"internal/xmla":          {},
+	"internal/xmla/xmlatest": {},
 }
 
 // usesDuckDB lists the packages that may import the DuckDB driver: the "Uses
@@ -144,6 +157,8 @@ func TestImportRules(t *testing.T) {
 				}
 			case (pkg == "internal/engine" || slices.Contains(text, pkg)) && !standardLibrary(imp):
 				t.Errorf("%s imports %s; it imports the standard library only", pkg, imp)
+			case slices.Contains(client, pkg) && !standardLibrary(imp) && !(pkg == "internal/xmla" && imp == ntlmPath):
+				t.Errorf("%s imports %s; the XMLA client imports the standard library and %s only, and its test package the standard library only", pkg, imp, ntlmPath)
 			case strings.HasPrefix(imp, driverPath) && !slices.Contains(usesDuckDB, pkg):
 				t.Errorf("%s imports %s; it does not use DuckDB", pkg, imp)
 			}
