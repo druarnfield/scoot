@@ -289,7 +289,13 @@ func execute(conn net.Conn, r *bufio.Reader, send, recv *dir, statement, session
 		`<Body><Execute xmlns="urn:schemas-microsoft-com:xml-analysis"><Command><Statement>` + esc.String() +
 		`</Statement></Command><Properties><PropertyList><Format>Tabular</Format><Catalog>` + *catalog +
 		`</Catalog></PropertyList></Properties></Execute></Body></Envelope>`
+	return exchange(conn, r, send, recv, env, name)
+}
 
+// lastHead is the head of the last unsealed response, for the lookup to parse.
+var lastHead []byte
+
+func exchange(conn net.Conn, r *bufio.Reader, send, recv *dir, env, name string) (string, bool) {
 	var msg []byte
 	frames := 0
 	frame := func(p []byte) {
@@ -308,7 +314,7 @@ func execute(conn net.Conn, r *bufio.Reader, send, recv *dir, statement, session
 		b = b[n:]
 	}
 	o := options()
-	logf("%s: send Execute, options=%x, envelope %d bytes in %d sealed frames, one DIME record of %d", name, o, len(env), frames, len(msg))
+	logf("%s: send sealed request, options=%x, envelope %d bytes in %d sealed frames, one DIME record of %d", name, o, len(env), frames, len(msg))
 	sent := time.Now()
 	if _, err := conn.Write(encodeRecord(o, msg)); err != nil {
 		die("%s: write: %v", name, err)
@@ -393,6 +399,7 @@ func execute(conn net.Conn, r *bufio.Reader, send, recv *dir, statement, session
 		fmt.Printf("----- %s: tail -----\n%s\n", name, out.tail)
 	}
 	fmt.Println("-----")
+	lastHead = plainHead
 	fault := faultRe.Match(plainHead) || faultRe.Match(out.tail)
 	logf("%s: rows=%d fault=%v", name, out.rows, fault)
 	sid := ""
@@ -561,17 +568,8 @@ func readStatement(path string) string {
 	return s
 }
 
-func main() {
-	flag.Parse()
-	logf("probe: addr=%s negotiate=%s chunk=%d bom=%v options=%s pad=%d", *addr, *negotiate, *chunk, *bom, *optBits, *padBytes)
-	conn, err := net.DialTimeout("tcp", *addr, 10*time.Second)
-	if err != nil {
-		die("dial: %v", err)
-	}
-	defer conn.Close()
-	conn.SetDeadline(time.Now().Add(15 * time.Minute))
-	r := bufio.NewReaderSize(conn, 1<<20)
-
+func login(conn net.Conn, r *bufio.Reader) (*dir, *dir) {
+	var err error
 	var neg []byte
 	if *negotiate == "azure" {
 		neg, err = ntlmssp.NewNegotiateMessageWithOptions(ntlmssp.NegotiateMessageOptions{RequestSealing: true})
@@ -625,7 +623,31 @@ func main() {
 	}
 	logf("LOGIN OK after %v", time.Since(start).Round(time.Millisecond))
 
-	send, recv := newDir(key, "client-to-server"), newDir(key, "server-to-client")
+	return newDir(key, "client-to-server"), newDir(key, "server-to-client")
+}
+
+func main() {
+	flag.Parse()
+	switch *mode {
+	case "relay":
+		relay()
+		return
+	case "lookup":
+		lookupMode()
+		return
+	case "resolve":
+		resolveMode()
+	}
+	logf("probe: addr=%s negotiate=%s chunk=%d bom=%v options=%s pad=%d", *addr, *negotiate, *chunk, *bom, *optBits, *padBytes)
+	conn, err := net.DialTimeout("tcp", *addr, 10*time.Second)
+	if err != nil {
+		die("dial: %v", err)
+	}
+	defer conn.Close()
+	conn.SetDeadline(time.Now().Add(15 * time.Minute))
+	r := bufio.NewReaderSize(conn, 1<<20)
+
+	send, recv := login(conn, r)
 	sid, ok := execute(conn, r, send, recv, readStatement(*queryFile), "", "query1")
 	if (ok || *carryOn) && *query2 != "" {
 		if sid == "" {

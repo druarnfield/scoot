@@ -1,1 +1,0 @@
-EVALUATE ADDCOLUMNS(GENERATESERIES(1, 1000000), "s", "row " & [Value], "d", [Value] / 7)

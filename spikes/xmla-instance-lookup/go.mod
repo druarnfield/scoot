@@ -1,4 +1,4 @@
-module xmlantlmprobe
+module xmlainstancelookup
 
 go 1.27
 
