@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/duckdb/duckdb-go/v2"
 
@@ -202,7 +203,7 @@ func (g Staging) conversion(i int) *Conversion {
 // when it is read again. Either way it is one DuckDB statement of its own,
 // on a DuckDB connection of its own, which leaves none of its rows when it
 // fails (ADR 0011).
-func (s *Statement) stage(ctx context.Context, db *duck.DB, duckTable string, how Staging, into *extractTable, create bool) (int64, error) {
+func (s *Statement) stage(ctx context.Context, db *duck.DB, duckTable string, how Staging, into *extractTable, create bool) (staged int64, err error) {
 	if s.staged || s.conn.statement != s {
 		return 0, errors.New("ssas: the statement's rows are no longer there to stage")
 	}
@@ -210,10 +211,20 @@ func (s *Statement) stage(ctx context.Context, db *duck.DB, duckTable string, ho
 	// Whatever happens, the rows are not left open on the connection.
 	defer s.Close()
 
+	// The rows so far are the caller's to report. A statement that fails
+	// leaves none of its rows, so it takes back the ones it counted: a
+	// chunk that is read again is not counted twice.
+	var counted atomic.Int64
+	defer func() {
+		if err != nil {
+			duck.UncountRows(ctx, counted.Load())
+		}
+	}()
+
 	// The DuckDB statement runs under both contexts: the caller's, and the
 	// statement's own, which carries the time limit. Either ending stops
 	// the other, so the socket is closed whichever it was.
-	run, end := context.WithCancelCause(ctx)
+	run, end := context.WithCancelCause(duck.CountRows(ctx, &counted))
 	defer end(nil)
 	defer context.AfterFunc(ctx, func() { s.stop(context.Cause(ctx)) })()
 	defer context.AfterFunc(s.ctx, func() { end(context.Cause(s.ctx)) })()
