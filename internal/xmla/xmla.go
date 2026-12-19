@@ -77,6 +77,8 @@ type Conn struct {
 	body *bufio.Reader
 	// rows is the rowset being read, if one is open.
 	rows *Rows
+	// stmt is the statement in flight, from its send to its last row.
+	stmt *statement
 	// broken is set when a response was not read to its end: nothing more
 	// can be read from the socket in step with the server.
 	broken bool
@@ -206,6 +208,10 @@ func (c *Conn) Close() error {
 		return nil
 	}
 	c.closed = true
+	if c.stmt != nil {
+		c.stmt.stop()
+		c.stmt = nil
+	}
 	if c.sessionID != "" && !c.broken && c.rows == nil {
 		_ = c.nc.SetDeadline(time.Now().Add(endSessionWait))
 		c.endSession()

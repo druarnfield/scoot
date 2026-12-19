@@ -9,13 +9,77 @@ import (
 	"context"
 	"encoding/xml"
 	"errors"
+	"fmt"
 	"io"
 	"strings"
+	"sync/atomic"
 )
 
 // ErrBroken is the error from Query on a connection that cannot be used
-// again: its last response was not read to the end.
+// again: its last response was not read to the end. Cancel, the deadline, a
+// lost socket, a Response error and rows closed before their end all leave
+// it so. The client reads no response to its end to save a connection and
+// never logs in again by itself: the caller opens another.
 var ErrBroken = errors.New("xmla: the connection is broken")
+
+// statement is one statement's hold on its context, from the moment it is
+// sent until its last row is read (spec #123, section 6).
+type statement struct {
+	ctx context.Context
+	// stop takes the context's hold off the socket. It reports false when
+	// the context had ended first.
+	stop func() bool
+	// stopped is set, before the socket is closed, when the context ended
+	// with the statement still in flight.
+	stopped atomic.Bool
+}
+
+// begin ties the socket to the statement's context: when the context ends,
+// by cancel or by its deadline, the socket is closed, which ends a read or a
+// write in flight. Nothing else is done: no XMLA Cancel is sent, and the
+// server is left to find the session idle.
+func (c *Conn) begin(ctx context.Context) *statement {
+	s := &statement{ctx: ctx}
+	s.stop = context.AfterFunc(ctx, func() {
+		s.stopped.Store(true)
+		_ = c.nc.Close()
+	})
+	c.stmt = s
+	return s
+}
+
+// end is called once when a statement is over, with the error that ended it
+// or nil when its response was read to the end. It returns the error for
+// the caller. A context that ended first wins over whatever the closed
+// socket made of the read, and leaves the connection broken even when the
+// last byte had arrived.
+func (c *Conn) end(s *statement, err error) error {
+	c.stmt = nil
+	if !s.stop() {
+		c.broken = true
+		return stopError(s.ctx)
+	}
+	if err != nil {
+		return c.fail(err)
+	}
+	return nil
+}
+
+// stopError is the error of a statement its context stopped. It is not an
+// *Error and has no kind: errors.Is finds context.Canceled or
+// context.DeadlineExceeded in it, and the context's cause when it has one of
+// its own.
+func stopError(ctx context.Context) error {
+	err := ctx.Err()
+	text := "xmla: the statement was cancelled"
+	if errors.Is(err, context.DeadlineExceeded) {
+		text = "xmla: the statement ran past its deadline"
+	}
+	if cause := context.Cause(ctx); cause != nil && cause != err {
+		return fmt.Errorf("%s: %w: %w", text, err, cause)
+	}
+	return fmt.Errorf("%s: %w", text, err)
+}
 
 const (
 	nsRowset  = "urn:schemas-microsoft-com:xml-analysis:rowset"
@@ -47,7 +111,12 @@ func executeEnvelope(sessionID, database, statement string) []byte {
 // block of its response is read: Columns is known before the first row. The
 // rows must be read to their end, or closed, before the next Query.
 //
-// The context does not yet stop a statement in flight.
+// The context covers the statement until its last row is read. When it is
+// cancelled or reaches its deadline the socket is closed, Query or Rows.Err
+// gives an error for which errors.Is holds of context.Canceled or
+// context.DeadlineExceeded, and the connection is broken. The client has no
+// time limit of its own: a statement with no deadline waits as long as the
+// server is silent.
 func (c *Conn) Query(ctx context.Context, statement string) (*Rows, error) {
 	switch {
 	case c.closed:
@@ -57,10 +126,19 @@ func (c *Conn) Query(ctx context.Context, statement string) (*Rows, error) {
 	case c.rows != nil:
 		return nil, errors.New("xmla: query while the rows of the statement before it are still open")
 	}
+	if ctx.Err() != nil {
+		// A context that had already ended sends nothing, and closes the
+		// socket as it would have a moment later.
+		c.broken = true
+		_ = c.nc.Close()
+		return nil, stopError(ctx)
+	}
+	st := c.begin(ctx)
 	rows, err := c.query(statement)
 	if err != nil {
-		return nil, c.fail(err)
+		return nil, c.end(st, err)
 	}
+	rows.st = st
 	c.rows = rows
 	return rows, nil
 }
