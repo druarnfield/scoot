@@ -135,6 +135,9 @@ type WarningCode string
 const (
 	WarnUnknownStringLength WarningCode = "unknown_string_length"
 	WarnUnconstrainedNumber WarningCode = "unconstrained_number"
+	// WarnUndeclaredType: an SSAS column, an MDX measure, whose type the
+	// server does not declare, lands as float.
+	WarnUndeclaredType WarningCode = "undeclared_type"
 )
 
 // Block says why a pipeline cannot run. Its code is one of the block codes.

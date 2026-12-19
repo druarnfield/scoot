@@ -3,9 +3,11 @@ package pipelinerun
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"maps"
 	"path"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/druarnfield/scoot/internal/definition"
@@ -255,6 +257,54 @@ func overrides(file project.PipelineFile) []definition.Override {
 	return out
 }
 
+// readings says how each column of an SSAS statement that declares no type
+// is read: as the type its column override declares says, and as a double
+// with none (SSAS spec #123, section 10). An override matches a column
+// ignoring case, as it does in the definition. The check before writing
+// then converts the staged column to the declared type itself.
+func readings(columns []source.Column, overrides []definition.Override) []ssas.Reading {
+	read := make([]ssas.Reading, len(columns))
+	for i, c := range columns {
+		if c.Type != "" {
+			// A declared column is parsed by the server's type.
+			continue
+		}
+		for _, o := range overrides {
+			if o.Type == "" || !strings.EqualFold(o.Column, c.Name) {
+				continue
+			}
+			// A type that is not writable blocks the pipeline before
+			// any extract.
+			if declared, err := definition.ParseWritableType(o.Type); err == nil {
+				read[i] = readingOf(declared)
+			}
+		}
+	}
+	return read
+}
+
+// readingOf is the reading of an undeclared column that a declared type
+// asks for. An exact number is read exactly, a whole number as a decimal
+// with no decimal places; a date or time of day with a date takes only date
+// cells; and under any other type, a string above all, each cell is kept as
+// the server printed it.
+func readingOf(t definition.WritableType) ssas.Reading {
+	switch t.Name {
+	case "decimal", "numeric", "money", "smallmoney":
+		r := ssas.Reading{As: ssas.AsDecimal}
+		// The DuckDB type carries T-SQL's defaults and money's scale.
+		_, _ = fmt.Sscanf(t.DuckDB(), "DECIMAL(%d,%d)", &r.Precision, &r.Scale)
+		return r
+	case "bigint", "int", "smallint", "tinyint":
+		return ssas.Reading{As: ssas.AsDecimal, Precision: 19}
+	case "float", "real":
+		return ssas.Reading{As: ssas.AsDouble}
+	case "date", "datetime", "datetime2", "smalldatetime":
+		return ssas.Reading{As: ssas.AsTime}
+	}
+	return ssas.Reading{As: ssas.AsText}
+}
+
 // readTarget reads a managed target's live definition, its clustered index
 // and its row count, all from metadata.
 func (f *Facts) readTarget(ctx context.Context, s Subject) error {
@@ -301,9 +351,9 @@ func (f *Facts) readSource(ctx context.Context, s Subject) {
 		if s.ColumnsOnly {
 			return
 		}
-		db := s.Connection.db
+		db, read := s.Connection.db, readings(statement.Columns(), overrides(file))
 		f.Extract = func(ctx context.Context, duckTable string) (int64, error) {
-			return statement.Stage(ctx, db, duckTable)
+			return statement.Stage(ctx, db, duckTable, read)
 		}
 		return
 	}

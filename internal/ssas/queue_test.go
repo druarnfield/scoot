@@ -57,7 +57,7 @@ func numbered(t *testing.T, n int) (*Statement, *duck.DB) {
 func TestTheReaderWaitsWhileTheQueueIsFull(t *testing.T) {
 	const n = 20 * blockRows
 	st, _ := numbered(t, n)
-	a, err := st.attempt(context.Background())
+	a, err := st.attempt(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestBindingAgainDoesNotStartTheRowsAgain(t *testing.T) {
 	const n = 5000
 	st, db := numbered(t, n)
 	ctx := context.Background()
-	a, err := st.attempt(ctx)
+	a, err := st.attempt(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

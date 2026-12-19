@@ -96,7 +96,7 @@ func query(t *testing.T, srv *xmlatest.Server) *ssas.Statement {
 func stage(t *testing.T, document string) (*duck.DB, int64, error) {
 	t.Helper()
 	db := duckDB(t)
-	n, err := query(t, serve(t, document)).Stage(context.Background(), db, "extract")
+	n, err := query(t, serve(t, document)).Stage(context.Background(), db, "extract", nil)
 	return db, n, err
 }
 
@@ -393,17 +393,17 @@ func TestAConnectionRunsOneStatementAfterAnother(t *testing.T) {
 	if _, err := conn.Query(ctx, "EVALUATE u"); err == nil {
 		t.Error("a second statement was sent while the first was open")
 	}
-	if n, err := first.Stage(ctx, db, "first"); n != 3 || err != nil {
+	if n, err := first.Stage(ctx, db, "first", nil); n != 3 || err != nil {
 		t.Fatalf("Stage: %d rows, %v", n, err)
 	}
-	if _, err := first.Stage(ctx, db, "again"); err == nil {
+	if _, err := first.Stage(ctx, db, "again", nil); err == nil {
 		t.Error("the statement was staged twice")
 	}
 	second, err := conn.Query(ctx, "EVALUATE u")
 	if err != nil {
 		t.Fatalf("the second statement: %v", err)
 	}
-	if n, err := second.Stage(ctx, db, "second"); n != 5 || err != nil {
+	if n, err := second.Stage(ctx, db, "second", nil); n != 5 || err != nil {
 		t.Fatalf("Stage: %d rows, %v", n, err)
 	}
 	if got := srv.Stats().Connections; got != 1 {
@@ -507,7 +507,7 @@ func TestCancellingEndsAStageThatWaitsOnTheServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.Stage(context.Background(), duckDB(t), "extract"); err != nil {
+	if _, err := st.Stage(context.Background(), duckDB(t), "extract", nil); err != nil {
 		t.Fatal(err)
 	}
 	total := whole.sent.Load()
@@ -528,7 +528,7 @@ func TestCancellingEndsAStageThatWaitsOnTheServer(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() {
-		_, err := st.Stage(ctx, db, "extract")
+		_, err := st.Stage(ctx, db, "extract", nil)
 		done <- err
 	}()
 	select {
