@@ -76,7 +76,9 @@ func TestImageSSASTrace(t *testing.T) {
 	if err := os.Chmod(out, 0o777); err != nil {
 		t.Fatal(err)
 	}
-	volume := []string{"--volume", out + ":/trace"}
+	// The file is 0600 and owned by whoever writes it: the container runs as
+	// the test's own user so the test can read it.
+	volume := []string{"--volume", out + ":/trace", "--user", fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid())}
 
 	vars["SCOOT_XMLA_TRACE"] = "/trace/wire.txt"
 	cmd, _, stderr := scootContainer(t, img, dir, vars, volume, "run")
