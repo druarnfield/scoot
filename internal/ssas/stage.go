@@ -129,11 +129,12 @@ func register(ctx context.Context, db *duck.DB) error {
 
 // Stage reads the statement's rows into a new DuckDB table, as one DuckDB
 // statement, and returns how many it read. The table's columns are the
-// statement's, each as the DuckDB type of its declared type. A statement
+// statement's in its order, under the names given, each as the DuckDB type
+// of its declared type. A statement
 // that ends in error, even after its last row, fails the DuckDB statement
 // and leaves no table. The rows so far are counted into the context's
 // counter (duck.CountRows). A statement is staged once.
-func (s *Statement) Stage(ctx context.Context, db *duck.DB, duckTable string) (int64, error) {
+func (s *Statement) Stage(ctx context.Context, db *duck.DB, duckTable string, names []string) (int64, error) {
 	if s.staged || s.conn.statement != s {
 		return 0, errors.New("ssas: the statement's rows are no longer there to stage")
 	}
@@ -141,7 +142,7 @@ func (s *Statement) Stage(ctx context.Context, db *duck.DB, duckTable string) (i
 	// Whatever happens, the rows are not left open on the connection.
 	defer s.Close()
 
-	a, err := s.attempt(ctx)
+	a, err := s.attempt(ctx, names)
 	if err != nil {
 		return 0, err
 	}
@@ -188,8 +189,12 @@ func (s *Statement) Stage(ctx context.Context, db *duck.DB, duckTable string) (i
 	return n, nil
 }
 
-// attempt is the state of one staging of the statement's rows.
-func (s *Statement) attempt(ctx context.Context) (*attempt, error) {
+// attempt is the state of one staging of the statement's rows, its columns
+// under these names.
+func (s *Statement) attempt(ctx context.Context, names []string) (*attempt, error) {
+	if len(names) != len(s.columns) {
+		return nil, fmt.Errorf("ssas: %d names for the statement's %d columns", len(names), len(s.columns))
+	}
 	a := &attempt{
 		ctx:   ctx,
 		queue: make(chan rowBlock, queueDepth),
@@ -199,18 +204,18 @@ func (s *Statement) attempt(ctx context.Context) (*attempt, error) {
 		stop: make(chan struct{}),
 		read: make(chan struct{}),
 	}
-	for _, col := range s.rows.Columns() {
+	for i, col := range s.rows.Columns() {
 		info, ok := duckType(col.Type)
 		if !ok {
 			declared := col.XSDType
 			if declared == "" {
 				declared = "of no declared type"
 			}
-			return nil, fmt.Errorf("column %s is %s, which is not staged", col.Name, declared)
+			return nil, fmt.Errorf("column %s is %s, which is not staged", names[i], declared)
 		}
-		a.names = append(a.names, col.Name)
+		a.names = append(a.names, names[i])
 		a.kinds = append(a.kinds, col.Type)
-		a.columns = append(a.columns, duckdb.ColumnInfo{Name: col.Name, T: info})
+		a.columns = append(a.columns, duckdb.ColumnInfo{Name: names[i], T: info})
 	}
 	return a, nil
 }

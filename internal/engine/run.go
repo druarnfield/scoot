@@ -115,6 +115,8 @@ const (
 	BlockMultiByteCodePageOverride        PipelineErrorCode = "multi_byte_code_page_override"
 	BlockOverrideColumnMissing            PipelineErrorCode = "override_column_missing"
 	BlockInvalidColumnNames               PipelineErrorCode = "invalid_column_names"
+	BlockColumnNameCollision              PipelineErrorCode = "column_name_collision"
+	BlockRenameColumnMissing              PipelineErrorCode = "rename_column_missing"
 	BlockInvalidClusteredIndex            PipelineErrorCode = "invalid_clustered_index"
 	BlockInvalidGroupBy                   PipelineErrorCode = "invalid_group_by"
 	BlockMissingDatabase                  PipelineErrorCode = "missing_database"

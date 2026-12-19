@@ -85,14 +85,14 @@ func TestDecideDerivesAnSSASPipelineFromItsDeclaredTypes(t *testing.T) {
 		t.Fatalf("got %+v (block %+v), want a definition", got, got.Block)
 	}
 	want := []definition.Column{
-		{Name: "Sales[Month]", Type: "bigint", Nullable: true}, {Name: "Sales[Region]", Type: "nvarchar(4000)", Nullable: true},
-		{Name: "[Amount]", Type: "decimal(19,4)", Nullable: true},
+		{Name: "Month", Type: "bigint", Nullable: true}, {Name: "Region", Type: "nvarchar(4000)", Nullable: true},
+		{Name: "Amount", Type: "decimal(19,4)", Nullable: true},
 	}
 	if !reflect.DeepEqual(got.Definition.Columns, want) {
 		t.Errorf("definition:\n got %+v\nwant %+v", got.Definition.Columns, want)
 	}
 	warnings := got.Definition.Warnings
-	if len(warnings) != 1 || warnings[0].Code != engine.WarnUnknownStringLength || warnings[0].Column == nil || *warnings[0].Column != "Sales[Region]" {
+	if len(warnings) != 1 || warnings[0].Code != engine.WarnUnknownStringLength || warnings[0].Column == nil || *warnings[0].Column != "Region" {
 		t.Errorf("warnings: %+v", warnings)
 	}
 
@@ -100,6 +100,55 @@ func TestDecideDerivesAnSSASPipelineFromItsDeclaredTypes(t *testing.T) {
 	got = plan.Decide(plan.Input{Strategy: "full", CreateSchemas: true, Source: src, Target: target})
 	if got.Block == nil || got.Block.Code != engine.BlockRefusedType || !strings.Contains(got.Block.Message, "column Big is xsd:unsignedLong") {
 		t.Errorf("got %+v (block %+v), want it refused naming Big", got, got.Block)
+	}
+}
+
+// The target column names of an SSAS pipeline are decided before anything
+// else of its definition. A rename key that matches no column blocks, with
+// the server's names to choose from, and so do columns that come to have one
+// name, with each one's server name. Only an SSAS source's names are touched.
+func TestDecideNamesTheColumnsOfAnSSASPipeline(t *testing.T) {
+	columns := []source.Column{
+		{Name: "[Measures].[Amount]", Type: "xsd:double"}, {Name: "[Date].[Calendar].[Year].[MEMBER_CAPTION]", Type: "xsd:string"},
+		{Name: "Budget[Amount]", Type: "xsd:unsignedLong"},
+	}
+	decide := func(typ string, rename map[string]string) plan.Decision {
+		return plan.Decide(plan.Input{
+			Strategy: "full", CreateSchemas: true, Rename: rename,
+			Source: plan.Source{Name: "cube", Type: typ, Object: "the query", Query: true, Columns: columns},
+			Target: plan.Target{Name: "dw.stg.sales", DatabaseExists: true, SchemaExists: true},
+		})
+	}
+	for name, c := range map[string]struct {
+		rename map[string]string
+		code   engine.PipelineErrorCode
+		says   []string
+	}{
+		"a collision": {nil, engine.BlockColumnNameCollision,
+			[]string{"[Measures].[Amount] and Budget[Amount]", "the column Amount", "alias", "rename"}},
+		"a rename key that matches no column": {map[string]string{"Budget[Amuont]": "Budget"}, engine.BlockRenameColumnMissing,
+			[]string{"Budget[Amuont]", "[Measures].[Amount], [Date].[Calendar].[Year].[MEMBER_CAPTION], Budget[Amount]"}},
+		"a refused type, under its target's name": {map[string]string{"Budget[Amount]": "Planned"}, engine.BlockRefusedType,
+			[]string{"column Planned is xsd:unsignedLong"}},
+	} {
+		got := decide("ssas", c.rename)
+		if got.Block == nil || got.Block.Code != c.code || got.Definition != nil {
+			t.Errorf("%s: got %+v (block %+v), want %s", name, got, got.Block, c.code)
+			continue
+		}
+		for _, text := range c.says {
+			if !strings.Contains(got.Block.Message, text) {
+				t.Errorf("%s: the message does not say %q: %s", name, text, got.Block.Message)
+			}
+		}
+	}
+	if columns[0].Name != "[Measures].[Amount]" {
+		t.Errorf("the caller's columns were renamed: %+v", columns)
+	}
+
+	columns = []source.Column{{Name: "[net]", Type: "int"}}
+	if got := decide("sqlserver", nil); got.Definition == nil || got.Definition.Columns[0].Name != "[net]" {
+		t.Errorf("a SQL Server column's name was changed: %+v", got.Definition)
 	}
 }
 

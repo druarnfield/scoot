@@ -30,6 +30,15 @@ type Column struct {
 	Unconstrained bool
 }
 
+// Names are the columns' names, in their order.
+func Names(columns []Column) []string {
+	names := make([]string, len(columns))
+	for i, c := range columns {
+		names[i] = c.Name
+	}
+	return names
+}
+
 // SQLServerObject is a SQL Server source object: a table or view named by
 // one, two or three parts.
 type SQLServerObject struct {
