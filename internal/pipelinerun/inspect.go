@@ -15,7 +15,6 @@ import (
 	"github.com/druarnfield/scoot/internal/source"
 	"github.com/druarnfield/scoot/internal/ssas"
 	"github.com/druarnfield/scoot/internal/state"
-	"github.com/druarnfield/scoot/internal/xmla"
 )
 
 // SourceConnection is a source connected to, or why it is not: a failed
@@ -81,7 +80,7 @@ func connectSSAS(ctx context.Context, db *duck.DB, src *project.Source, lookup p
 	if len(problems) > 0 {
 		return SourceConnection{Unreachable: problems[0].Message}
 	}
-	var hook func(xmla.TraceEvent)
+	var hook func(ssas.TraceEvent)
 	path, _ := lookup(EnvXMLATrace)
 	trace, err := openXMLATrace(path)
 	if err != nil {

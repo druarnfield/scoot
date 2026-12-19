@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/druarnfield/scoot/internal/xmla"
+	"github.com/druarnfield/scoot/internal/ssas"
 )
 
 // EnvXMLATrace names the variable that switches the XMLA trace on: the path
@@ -33,7 +33,7 @@ func openXMLATrace(path string) (*xmlaTrace, error) {
 
 // event writes one frame as a header line and its bytes, in one write so
 // that connections sharing the file do not interleave a frame.
-func (t *xmlaTrace) event(ev xmla.TraceEvent) {
+func (t *xmlaTrace) event(ev ssas.TraceEvent) {
 	direction := "received"
 	if ev.Sent {
 		direction = "sent"
