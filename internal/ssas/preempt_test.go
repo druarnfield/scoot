@@ -2,6 +2,7 @@ package ssas_test
 
 import (
 	"context"
+	"io"
 	"os"
 	"runtime"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/druarnfield/scoot/internal/duck"
+	"github.com/druarnfield/scoot/internal/xmla/xmlatest"
 )
 
 // scoot runs with asynchronous preemption off (ADR 0009), so a goroutine in
@@ -22,20 +24,26 @@ func TestTheRowReaderCanBeStoppedWithAsyncPreemptionOff(t *testing.T) {
 	if !strings.Contains(os.Getenv("GODEBUG"), "asyncpreemptoff=1") {
 		t.Fatalf("the test binary runs with GODEBUG=%q: asynchronous preemption is not off", os.Getenv("GODEBUG"))
 	}
-	const rows = 1_000_000
-	srv := serve(t, manyRows(rows))
+	// A result with no end: however fast the machine, only what stops the
+	// reader ends the read.
+	srv := xmlatest.Start(t, xmlatest.Options{})
+	document := manyRows(1000)
+	first := strings.Index(document, "<row>")
+	head, rows := document[:first], document[first:strings.LastIndex(document, "</row>")+len("</row>")]
+	srv.Stream(statement, func(w io.Writer) error {
+		_, err := io.WriteString(w, head)
+		for err == nil {
+			_, err = io.WriteString(w, rows)
+		}
+		return err
+	})
 	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
 
-	// How long the fake takes to reach the schema block of so long a
-	// result. Reading the rows takes several times as long.
-	var toSchema time.Duration
 	t.Run("by a cancel", func(t *testing.T) {
-		conn, sent := open(t, srv), time.Now()
-		st, err := conn.Query(context.Background(), statement, time.Hour)
+		st, err := open(t, srv).Query(context.Background(), statement, time.Hour)
 		if err != nil {
 			t.Fatal(err)
 		}
-		toSchema = time.Since(sent)
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
 		var read atomic.Int64
@@ -56,14 +64,10 @@ func TestTheRowReaderCanBeStoppedWithAsyncPreemptionOff(t *testing.T) {
 		if took := time.Since(at); took > 2*time.Second {
 			t.Errorf("the reader went on for %s after the cancel", took)
 		}
-		if n := read.Load(); n >= rows {
-			t.Errorf("all %d rows were read: the result is too short to be stopped in", n)
-		}
 	})
 
 	t.Run("by the time limit", func(t *testing.T) {
-		// Long enough to reach the rows, and too short to read them all.
-		limit := 3 * toSchema
+		const limit = time.Second
 		st, err := open(t, srv).Query(context.Background(), statement, limit)
 		if err != nil {
 			t.Fatal(err)
