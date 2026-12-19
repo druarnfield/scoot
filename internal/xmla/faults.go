@@ -18,9 +18,9 @@ import (
 const nsException = "urn:schemas-microsoft-com:xml-analysis:exception"
 
 const (
-	// codeStaleSession: the server does not hold the session. The socket is
+	// codeSessionGone: the server does not hold the session. The socket is
 	// fine, and nothing more can be asked on it.
-	codeStaleSession = "0xC10C000A"
+	codeSessionGone = "0xC10C000A"
 	// codeLockConflict: the statement was cancelled because a processing
 	// commit needed its locks. It is the one code worth trying again.
 	codeLockConflict = "0xC11C0009"
@@ -84,7 +84,7 @@ func statementError(what string, errs []serverError) *Error {
 	has := func(code string) bool {
 		return slices.ContainsFunc(errs, func(se serverError) bool { return se.code() == code })
 	}
-	if has(codeStaleSession) {
+	if has(codeSessionGone) {
 		e.Kind = Connection
 	} else {
 		e.Transient = has(codeLockConflict)
