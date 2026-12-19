@@ -121,6 +121,8 @@ CI runs both on a `windows-2022` runner, one job per server mode, when a change 
 | `SCOOT_TEST_SSAS_<MODE>_PORT` or `_INSTANCE` | Exactly one. The instance lookup is tested only where an instance is named |
 | `SCOOT_TEST_SSAS_<MODE>_NOROLE_DATABASE` | A database the account has no role on. Without it that case is skipped |
 | `SCOOT_TEST_SSAS_ADMIN_USER`, `_ADMIN_PASSWORD` | An SSAS administrator of the Tabular server, for the lock conflict alone. Without it that case is skipped |
+| `SCOOT_TEST_SSAS_ADOMD` | The path of `adomd.ps1` as `setup.ps1` placed it, beside ADOMD.NET, readable by the SSAS account. It enables the comparison with ADOMD.NET |
+| `SCOOT_TEST_SSAS_RECORD` | A directory. The benchmark workloads' `workload-*.xml` fixtures are recorded into it, a second mechanism beside `-update` |
 | `SCOOT_TEST_SSAS_REQUIRE` | `tabular` or `multidimensional`: a missing server of that mode, or a missing administrator for the lock conflict, is a failure and not a skip |
 
 With them set:

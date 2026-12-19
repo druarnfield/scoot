@@ -53,7 +53,7 @@ Before any Go was written, a set of SQL-only feasibility spikes tested each unkn
 | Repository | Branch | Contents |
 |---|---|---|
 | `druarnfield/wh2` | `claude/vibrant-tesla-2it43d` (newest, unmerged) | Spike scripts, per-spike READMEs, findings summary, SSAS container images and write-ups |
-| `druarnfield/xmla-extension` | `claude/chunked-execute` | Our fork of the `hugr-lab/xmla-extention` DuckDB extension (upstream spells it that way) |
+| `druarnfield/xmla-extension` | `claude/chunked-execute` | **Superseded** by the XMLA client (spec #123). Our fork of the `hugr-lab/xmla-extention` DuckDB extension (upstream spells it that way) |
 
 ### The narrowing to scoot
 
@@ -111,6 +111,8 @@ What this means for scoot:
 
 ### 3.4 SSAS (the `xmla` extension, our fork)
 
+> **Superseded as a design.** Scoot's SSAS source is on its own XMLA client, not this extension (spec #123, ADRs 0010 and 0011). The numbers below are kept as history of what the fork measured; the fork is not used.
+
 Tested 2026-12-17 against one real Tabular database (compatibility level 1500) with a 30-column query. Server, database, cube, column and measure names are deliberately kept out of both repositories; keep it that way.
 
 **Performance of one MDX query (12,864 rows by 30 columns):**
@@ -153,7 +155,7 @@ COPY (
 | Memory | Follows the chunks in flight, not the size of the run. A 24-period, 320,202-row run peaked at 688 MiB |
 | Cancel | The server refused cancel-by-session for an ordinary account. Closing the connection is the only stop |
 
-The full contract is in `wh2` at `spikes/03-ssas-xmla/TOOL-INTERFACE.md`, with what has and has not been run against a real server. **Read it before designing the SSAS source.**
+The fork's contract is in `wh2` at `spikes/03-ssas-xmla/TOOL-INTERFACE.md`, **superseded** by spec #123 and kept as history.
 
 **Facts scoot must design around:**
 
@@ -375,7 +377,7 @@ Proposed for later: history tables that keep earlier versions of changed rows, a
 
 - **One thin DAG per project.** Airflow starts the image through the docker socket and calls `scoot run` with a selector. Scoot resolves the order.
 - **Adding a pipeline means adding a file,** never editing a DAG. This is the answer to the team's authoring problem.
-- **Retries are cheap** because state is on the target: a retry re-runs only what failed, including failed SSAS chunks.
+- **Retries are cheap** because state is on the target: a retry under a run key re-runs only a pipeline that failed. For SSAS that pipeline run is read again in all its chunks: there is no resume by chunk.
 - **The periodic full refresh is another schedule** on the same DAG with `--full-refresh`.
 - A `scoot airflow generate` command could emit a DAG with one task per pipeline, if finer visibility in the Airflow UI is wanted later.
 
@@ -442,6 +444,8 @@ Excel has never been tested. Cover: multiple sheets, named ranges, merged header
 
 ### S4. Go embedding and the image
 
+*Closed for SSAS: the xmla fork is not loaded; SSAS is read by scoot's own client (spec #123, ADR 0010). The rest stands.*
+
 **Question.** Does a Go binary embedding the pinned DuckDB load every extension, including the unsigned fork, inside one image?
 
 - Build a minimal binary with the DuckDB Go driver.
@@ -490,7 +494,7 @@ From `wh2`, still outstanding: Kerberos, a Multidimensional database, a result o
 - **Watermark details.** The overlap window, late-arriving rows, and sources whose `updated_at` is unreliable.
 - **Window details.** How "new" periods are discovered at the source, and how the lookback interacts with SSAS chunk values.
 - **Failure and resume semantics.** What is left behind when a run dies between staging and swap, and how the next run cleans up.
-- **Extension supply chain.** Building, versioning and storing the xmla fork; whether to offer the speed fix upstream; the process for moving to a new DuckDB version when every extension must move together.
+- **Extension supply chain.** *(The xmla fork part is closed: spec #123 replaces it with scoot's own client.)* Building, versioning and storing the fork; whether to offer the speed fix upstream; the process for moving to a new DuckDB version when every extension must move together.
 - **UI scope.** Which screens exist in the first version. Candidates: source browser, pipeline form, plan preview, dev run, run history.
 - **Windows client distribution.** A single executable with no installer and no admin rights is the aim; how it is updated and kept in step with the image.
 - **Logging and exit codes.** What Airflow sees, and structured logs for diagnosis.
@@ -513,7 +517,7 @@ From `wh2`, still outstanding: Kerberos, a Multidimensional database, a result o
 1. **Engine and CLI in the image,** for Oracle and SQL Server sources: `plan`, `run`, `status`, the state schema, full and append strategies, group replace. Usable from Airflow at this point.
 2. **Watermark, window and fingerprints.**
 3. **File sources:** CSV, Parquet, Excel.
-4. **SSAS** with chunking, using the interface already written.
+4. **SSAS** with chunking: built to spec #123 (closed as a step; the interface "already written" was the fork's and is superseded).
 5. **The UI,** served from the container and reached through `ssh -L`.
 6. **The Windows client,** automating the tunnel and the working-tree sync.
 
@@ -547,6 +551,6 @@ All in `druarnfield/wh2`, branch `claude/vibrant-tesla-2it43d`.
 | `spikes/01-mssql-bulk-write/README.md` | SQL Server write and read detail |
 | `spikes/02-oracle-read/README.md` | Oracle type mapping, pushdown and caveats |
 | `spikes/03-ssas-xmla/HANDOVER.md` | Everything done on SSAS and what is open |
-| `spikes/03-ssas-xmla/TOOL-INTERFACE.md` | The contract between a wrapping tool and the xmla fork |
+| `spikes/03-ssas-xmla/TOOL-INTERFACE.md` | The contract between a wrapping tool and the xmla fork (**superseded** by spec #123) |
 | `docs/plans/2026-12-17-ssas-chunked-queries-design.md` | Design of chunked SSAS queries |
 | `spikes/05-polyglot/README.md` | T-SQL translation results (parked) |
