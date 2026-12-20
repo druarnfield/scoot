@@ -46,6 +46,7 @@ type runner struct {
 	gos  map[string]*sql.DB // go-ora connections by option set
 	out  *strings.Builder
 	ver  int
+	utf8 bool // the database character set is UTF-8
 	seq  int
 	made []string
 }
@@ -216,6 +217,7 @@ func (r *runner) run(only string) error {
 	banner := r.goOne("SELECT VERSION_FULL FROM PRODUCT_COMPONENT_VERSION WHERE ROWNUM = 1")
 	r.ver, _ = strconv.Atoi(strings.SplitN(banner, ".", 2)[0])
 	charset := r.goOne("SELECT VALUE FROM NLS_DATABASE_PARAMETERS WHERE PARAMETER = 'NLS_CHARACTERSET'")
+	r.utf8 = strings.Contains(charset, "UTF8")
 	r.p("# go-ora against oracle_scanner: %s\n", flag.Lookup("name").Value)
 	r.p("Written by `spikes/go-ora-round-trip`. Connected with host, port, service name, user and password only, through `go_ora.BuildUrl`.\n")
 	r.table([]string{"what", "value"}, [][]string{
@@ -235,6 +237,7 @@ func (r *runner) run(only string) error {
 	}{
 		{"session", r.sectionSession},
 		{"main", r.sectionMain},
+		{"closers", r.sectionClosers},
 		{"dates", r.sectionDates},
 		{"sweep", r.sectionSweep},
 		{"bytes", func() error { return r.sectionBytes(charset) }},
@@ -865,6 +868,17 @@ func (r *runner) sectionMain() error {
 	r.p("## Tables, read as a `table` pipeline reads them\n")
 	r.p("Each table is read with the generated SELECT through `oracle_query`, staged and put through the check before writing (which relabels the dates), and read through go-ora with `SERVER LOCATION=UTC`, each column cast in DuckDB to the type the extension staged it as, and put through the same check. `XMLTYPE` is read through `XMLSERIALIZE` on both; `JSON` is read as it is by the extension and through `JSON_SERIALIZE(col RETURNING CLOB)` by go-ora.\n")
 	tables := []tableSpec{{name: "MAIN", probes: mainProbes}, {name: "FLT", probes: floatProbes}, {name: "EMPTY", probes: emptyProbes}}
+	if !r.utf8 {
+		// The extension reads no CLOB here, so MAIN has nothing to compare:
+		// the same cells without the CLOB and XMLTYPE columns.
+		var nc []probe
+		for _, p := range mainProbes {
+			if p.typ != "CLOB" && p.typ != "XMLTYPE" {
+				nc = append(nc, p)
+			}
+		}
+		tables = append(tables, tableSpec{name: "MAINNC", probes: nc})
+	}
 	tables = append(tables, longTables...)
 	tables = append(tables, emojiTables...)
 	tables = append(tables, numberEdges...)
@@ -1149,6 +1163,9 @@ func (r *runner) sectionBytes(charset string) error {
 		}
 		// What each path holds, in hex, for the first rows.
 		for _, tbl := range []string{"e_" + prefix + t.name} {
+			if t.name == "BYTESCL" {
+				break
+			}
 			rows, err := r.db.QueryContext(r.ctx, fmt.Sprintf(`SELECT CAST("ID" AS BIGINT), hex(encode("VC")) FROM %s WHERE "VC" IS NOT NULL ORDER BY 1 LIMIT 40`, sqltext.DuckName(tbl)))
 			if err != nil {
 				r.p("reading %s: %s\n", tbl, firstLine(err))
@@ -1163,6 +1180,21 @@ func (r *runner) sectionBytes(charset string) error {
 			}
 			rows.Close()
 			r.p("The extension's `VC` as UTF-8 bytes in hex, by ID (first 40): %s\n", strings.Join(parts, " "))
+		}
+		if t.name == "BYTESCL" {
+			g, err := r.goQuery(optUTC, `SELECT b.ID, b.VC, c.CL FROM `+prefix+`BYTES b JOIN `+prefix+`BYTESCL c ON c.ID = b.ID WHERE b.VC IS NOT NULL ORDER BY 1`)
+			if err != nil {
+				r.p("go-ora: %s\n", firstLine(err))
+				continue
+			}
+			differ := 0
+			for _, row := range g.rows {
+				if fmt.Sprint(row[1]) != fmt.Sprint(row[2]) {
+					differ++
+				}
+			}
+			r.p("Through go-ora, the CLOB of a byte against the VARCHAR2 of the same byte: %d of %d differ.\n", differ, len(g.rows))
+			continue
 		}
 		g, err := r.goQuery(optUTC, `SELECT ID, VC FROM `+prefix+t.name+` WHERE VC IS NOT NULL ORDER BY ID`)
 		if err != nil {
@@ -1393,6 +1425,9 @@ func (r *runner) lobCheck() {
 			if tailFrom != "NULL" && len(tail) > 0 && !(tail[0] >= 0xDC00 && tail[0] <= 0xDFFF) {
 				tailVerdict = verdict(sum(tail) == fmt.Sprint(row[4]))
 			}
+			if !r.utf8 {
+				headVerdict, tailVerdict = "n/a", "n/a"
+			}
 			rows = append(rows, []string{tc[0], c, fmt.Sprint(row[0]), fmt.Sprintf("%v, go-ora %d: %s", row[2], len(units), verdict(fmt.Sprint(row[2]) == strconv.Itoa(len(units)))),
 				headVerdict, tailVerdict,
 				fmt.Sprintf("%d U+FFFD, %d of U+1F600", strings.Count(text, "\uFFFD"), strings.Count(text, "\U0001F600"))})
@@ -1400,4 +1435,59 @@ func (r *runner) lobCheck() {
 	}
 	r.p("CLOBs through go-ora against Oracle's own length and hashes (the hashes are of the database character set's bytes, so they mean little in a database that is not UTF-8):\n")
 	r.table([]string{"table", "column", "ID", "length in UTF-16 units: Oracle", "first 1000", "last 1000", "in go-ora's value"}, rows)
+}
+
+// sectionClosers tries what might close two of the differences: the empty
+// LOB that arrives NULL, and the NUMBER that does not fit decimal(38,10).
+func (r *runner) sectionClosers() error {
+	r.p("## Closing the empty LOB, and the NUMBER that does not fit\n")
+	obj, _, err := r.build(tableSpec{name: "EMPTY2", probes: emptyProbes})
+	if err != nil {
+		return err
+	}
+	show := func(label string, opts map[string]string, query string) {
+		g, err := r.goQuery(opts, query)
+		if err != nil {
+			r.p("- %s: fails: %s", label, firstLine(err))
+			return
+		}
+		var parts []string
+		for _, row := range g.rows {
+			var vals []string
+			for _, v := range row[1:] {
+				vals = append(vals, fmt.Sprintf("%#v", v))
+			}
+			parts = append(parts, fmt.Sprintf("ID %v: %s", row[0], strings.Join(vals, ", ")))
+		}
+		r.p("- %s: %s", label, strings.Join(parts, "; "))
+	}
+	r.p("Row 1 holds empty LOBs, row 2 one byte or character, row 3 NULLs.\n")
+	show("as they come (`LOB FETCH=INLINE`, the default)", optUTC, "SELECT ID, BL, CL, NCL FROM "+obj.Quoted()+" ORDER BY ID")
+	show("`LOB FETCH=STREAM`", map[string]string{"SERVER LOCATION": "UTC", "LOB FETCH": "STREAM"}, "SELECT ID, BL, CL, NCL FROM "+obj.Quoted()+" ORDER BY ID")
+	show("with a hidden column `NVL2(col, 0, 1)` beside each (1 says NULL)", optUTC,
+		"SELECT ID, BL, NVL2(BL, 0, 1) AS BL_N, CL, NVL2(CL, 0, 1) AS CL_N, NCL, NVL2(NCL, 0, 1) AS NCL_N FROM "+obj.Quoted()+" ORDER BY ID")
+	r.p("")
+	for _, t := range numberEdges {
+		o, _, err := r.build(tableSpec{name: t.name + "B", probes: t.probes})
+		if err != nil {
+			return err
+		}
+		g, err := r.goQuery(optUTC, "SELECT ID, N FROM "+o.Quoted()+" WHERE N IS NOT NULL ORDER BY ID")
+		if err != nil {
+			r.p("- %s: go-ora read fails: %s", t.probes[0].values[0], firstLine(err))
+			continue
+		}
+		if err := r.stageRaw(g, "numx"); err != nil {
+			return err
+		}
+		var out sql.NullString
+		err = r.db.QueryRowContext(r.ctx, `SELECT string_agg(CAST(CAST("N" AS DECIMAL(38,10)) AS VARCHAR), ', ') FROM numx`).Scan(&out)
+		res := "casts to " + out.String
+		if err != nil {
+			res = "the cast fails: " + firstLine(err)
+		}
+		r.p("- `NUMBER` %s: go-ora gives the text %s; cast to `DECIMAL(38,10)` in DuckDB: %s", strings.Join(t.probes[0].values, ", "), short(fmt.Sprint(g.rows[0][1])), res)
+	}
+	r.p("")
+	return nil
 }

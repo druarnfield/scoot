@@ -1,0 +1,652 @@
+# go-ora against oracle_scanner: codepage-v2.9.0
+
+Written by `spikes/go-ora-round-trip`. Connected with host, port, service name, user and password only, through `go_ora.BuildUrl`.
+
+| what | value |
+|---|---|
+| go-ora | github.com/sijms/go-ora/v2 v2.9.0 |
+| oracle_scanner | 0.9.0 |
+| Oracle release | 23.26.4.0.0 |
+| database character set | WE8MSWIN1252 |
+| national character set | AL16UTF16 |
+| DBTIMEZONE | +00:00 |
+| SESSIONTIMEZONE (go-ora session) | +00:00 |
+| SYSTIMESTAMP offset (the server's clock) | +00:00 |
+
+## The session each path gets
+
+| parameter | extension | go-ora, untouched |  |
+|---|---|---|---|
+| NLS_CALENDAR | GREGORIAN | GREGORIAN |  |
+| NLS_COMP | BINARY | BINARY |  |
+| NLS_CURRENCY | $ | $ |  |
+| NLS_DATE_FORMAT | DD-MON-RR | DD-MON-RR |  |
+| NLS_DATE_LANGUAGE | AMERICAN | AMERICAN |  |
+| NLS_DUAL_CURRENCY | $ | $ |  |
+| NLS_ISO_CURRENCY | AMERICA | AMERICA |  |
+| NLS_LANGUAGE | AMERICAN | AMERICAN |  |
+| NLS_LENGTH_SEMANTICS | BYTE | BYTE |  |
+| NLS_NCHAR_CONV_EXCP | FALSE | FALSE |  |
+| NLS_NUMERIC_CHARACTERS | ., | ., |  |
+| NLS_SORT | BINARY | BINARY |  |
+| NLS_TERRITORY | AMERICA | AMERICA |  |
+| NLS_TIMESTAMP_FORMAT | DD-MON-RR HH.MI.SSXFF AM | DD-MON-RR HH.MI.SSXFF AM |  |
+| NLS_TIMESTAMP_TZ_FORMAT | DD-MON-RR HH.MI.SSXFF AM TZR | DD-MON-RR HH.MI.SSXFF AM TZR |  |
+| NLS_TIME_FORMAT | HH.MI.SSXFF AM | HH.MI.SSXFF AM |  |
+| NLS_TIME_TZ_FORMAT | HH.MI.SSXFF AM TZR | HH.MI.SSXFF AM TZR |  |
+| SESSIONTIMEZONE | +00:00 | +10:00 | differs |
+
+This machine's offset is +36000 seconds; go-ora sets the session time zone to it at login.
+
+
+## Tables, read as a `table` pipeline reads them
+
+Each table is read with the generated SELECT through `oracle_query`, staged and put through the check before writing (which relabels the dates), and read through go-ora with `SERVER LOCATION=UTC`, each column cast in DuckDB to the type the extension staged it as, and put through the same check. `XMLTYPE` is read through `XMLSERIALIZE` on both; `JSON` is read as it is by the extension and through `JSON_SERIALIZE(col RETURNING CLOB)` by go-ora.
+
+### Table MAIN
+
+Columns: VARCHAR2(20 BYTE), VARCHAR2(5 CHAR), VARCHAR2(4000 BYTE), NVARCHAR2(10), CHAR(10 BYTE), CHAR(5 CHAR), NCHAR(5), CLOB, NCLOB, XMLTYPE, JSON, NUMBER(10), NUMBER(18), NUMBER(19), NUMBER(38), INTEGER, NUMBER(9,2), NUMBER(38,38), NUMBER(3,5), NUMBER(10,-2), NUMBER(20,-2), NUMBER(*,3), NUMBER, BINARY_FLOAT, BINARY_DOUBLE, DATE, TIMESTAMP(0), TIMESTAMP(3), TIMESTAMP(6), TIMESTAMP(7), TIMESTAMP(9), TIMESTAMP(6) WITH LOCAL TIME ZONE, TIMESTAMP(0) WITH LOCAL TIME ZONE, TIMESTAMP(7) WITH LOCAL TIME ZONE, TIMESTAMP(9) WITH LOCAL TIME ZONE, BLOB, RAW(16), ROWID, BOOLEAN.
+
+- **extension (today)**: fails: IO Error: oracle_query could not fetch from Oracle: a CLOB read returned an odd number of UTF-16 bytes
+- **go-ora, dates as they come, no relabel**: check before writing: BF: range, 3 rows (-inf; inf; nan)<br>BD: range, 3 rows (-inf; inf; nan)
+- **go-ora, option A (every date as text)**: check before writing: BF: range, 3 rows (-inf; inf; nan)<br>BD: range, 3 rows (-inf; inf; nan)
+
+### Table FLT
+
+Columns: FLOAT, FLOAT(1), FLOAT(10), FLOAT(38), FLOAT(39), FLOAT(126).
+
+- **extension (today)**: check before writing: none
+- **go-ora, dates as they come, no relabel**: check before writing: none
+  - 60 cells compared with the extension's, 6 differ.
+
+| column | ID | extension (today) | go-ora, dates as they come, no relabel |
+|---|---|---|---|
+| F | 4 | `1e-130` | `0.0` |
+| F1 | 4 | `1e-130` | `0.0` |
+| F10 | 4 | `1e-130` | `0.0` |
+| F38 | 4 | `1e-130` | `0.0` |
+| F39 | 4 | `1e-130` | `0.0` |
+| F126 | 4 | `1e-130` | `0.0` |
+
+- **go-ora, option A (every date as text)**: check before writing: none
+  - 60 cells compared with the extension's, 6 differ.
+
+| column | ID | extension (today) | go-ora, option A (every date as text) |
+|---|---|---|---|
+| F | 4 | `1e-130` | `0.0` |
+| F1 | 4 | `1e-130` | `0.0` |
+| F10 | 4 | `1e-130` | `0.0` |
+| F38 | 4 | `1e-130` | `0.0` |
+| F39 | 4 | `1e-130` | `0.0` |
+| F126 | 4 | `1e-130` | `0.0` |
+
+
+### Table EMPTY
+
+Columns: BLOB, CLOB, NCLOB.
+
+- **extension (today)**: fails: IO Error: oracle_query could not fetch from Oracle: a CLOB read returned an odd number of UTF-16 bytes
+- **go-ora, dates as they come, no relabel**: check before writing: none
+- **go-ora, option A (every date as text)**: check before writing: none
+
+### Table MAINNC
+
+Columns: VARCHAR2(20 BYTE), VARCHAR2(5 CHAR), VARCHAR2(4000 BYTE), NVARCHAR2(10), CHAR(10 BYTE), CHAR(5 CHAR), NCHAR(5), NCLOB, JSON, NUMBER(10), NUMBER(18), NUMBER(19), NUMBER(38), INTEGER, NUMBER(9,2), NUMBER(38,38), NUMBER(3,5), NUMBER(10,-2), NUMBER(20,-2), NUMBER(*,3), NUMBER, BINARY_FLOAT, BINARY_DOUBLE, DATE, TIMESTAMP(0), TIMESTAMP(3), TIMESTAMP(6), TIMESTAMP(7), TIMESTAMP(9), TIMESTAMP(6) WITH LOCAL TIME ZONE, TIMESTAMP(0) WITH LOCAL TIME ZONE, TIMESTAMP(7) WITH LOCAL TIME ZONE, TIMESTAMP(9) WITH LOCAL TIME ZONE, BLOB, RAW(16), ROWID, BOOLEAN.
+
+- **extension (today)**: check before writing: BF: range, 3 rows (-inf; inf; nan)<br>BD: range, 3 rows (-inf; inf; nan)
+- **go-ora, dates as they come, no relabel**: check before writing: BF: range, 3 rows (-inf; inf; nan)<br>BD: range, 3 rows (-inf; inf; nan)
+  - 444 cells compared with the extension's, 1 differ.
+
+| column | ID | extension (today) | go-ora, dates as they come, no relabel |
+|---|---|---|---|
+| BL | 3 | (empty) | NULL |
+
+- **go-ora, option A (every date as text)**: check before writing: BF: range, 3 rows (-inf; inf; nan)<br>BD: range, 3 rows (-inf; inf; nan)
+  - 444 cells compared with the extension's, 1 differ.
+
+| column | ID | extension (today) | go-ora, option A (every date as text) |
+|---|---|---|---|
+| BL | 3 | (empty) | NULL |
+
+
+### Table LONG
+
+Columns: LONG.
+
+- **extension (today)**: check before writing: none
+- **go-ora, dates as they come, no relabel**: check before writing: none
+  - 3 cells compared with the extension's, 0 differ.
+
+- **go-ora, option A (every date as text)**: check before writing: none
+  - 3 cells compared with the extension's, 0 differ.
+
+
+### Table LRAW
+
+Columns: LONG RAW.
+
+- **extension (today)**: check before writing: none
+- **go-ora, dates as they come, no relabel**: check before writing: none
+  - 3 cells compared with the extension's, 0 differ.
+
+- **go-ora, option A (every date as text)**: check before writing: none
+  - 3 cells compared with the extension's, 0 differ.
+
+
+### Table EMOJI1
+
+Columns: CLOB, NCLOB.
+
+- **extension (today)**: fails: IO Error: oracle_query could not fetch from Oracle: a CLOB read returned an odd number of UTF-16 bytes
+- **go-ora, dates as they come, no relabel**: check before writing: none
+- **go-ora, option A (every date as text)**: check before writing: none
+
+### Table EMOJI2
+
+Columns: CLOB.
+
+- **extension (today)**: fails: Not implemented Error: oracle_query could not fetch from Oracle: LOB prefetch charset is not verified UTF-16BE
+- **go-ora, dates as they come, no relabel**: check before writing: none
+- **go-ora, option A (every date as text)**: check before writing: none
+
+### Table EMOJI3
+
+Columns: NCLOB.
+
+- **extension (today)**: fails: IO Error: oracle_query could not fetch from Oracle: a CLOB read ended on an unpaired UTF-16 surrogate
+- **go-ora, dates as they come, no relabel**: check before writing: none
+- **go-ora, option A (every date as text)**: check before writing: none
+
+### Table EMOJI4
+
+Columns: CLOB.
+
+- **extension (today)**: fails: Not implemented Error: oracle_query could not fetch from Oracle: LOB prefetch charset is not verified UTF-16BE
+- **go-ora, dates as they come, no relabel**: check before writing: none
+- **go-ora, option A (every date as text)**: check before writing: none
+
+### Table EMOJI5
+
+Columns: NCLOB.
+
+- **extension (today)**: check before writing: none
+- **go-ora, dates as they come, no relabel**: check before writing: none
+  - 3 cells compared with the extension's, 0 differ.
+
+- **go-ora, option A (every date as text)**: check before writing: none
+  - 3 cells compared with the extension's, 0 differ.
+
+
+### Table NUMX1
+
+Columns: NUMBER.
+
+- **extension (today)**: check before writing: none
+- **go-ora, dates as they come, no relabel**: check before writing: none
+  - 3 cells compared with the extension's, 0 differ.
+
+- **go-ora, option A (every date as text)**: check before writing: none
+  - 3 cells compared with the extension's, 0 differ.
+
+
+### Table NUMX2
+
+Columns: NUMBER.
+
+- **extension (today)**: fails: Invalid Input Error: Failed to cast value: Could not convert string "12345678901234567890123456789" to DECIMAL(38,10)
+- **go-ora, dates as they come, no relabel**: check before writing: none
+- **go-ora, option A (every date as text)**: check before writing: none
+
+### Table NUMX3
+
+Columns: NUMBER.
+
+- **extension (today)**: fails: Invalid Input Error: Failed to cast value: Could not convert string "100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" to DECIMAL(38,10)
+- **go-ora, dates as they come, no relabel**: check before writing: none
+- **go-ora, option A (every date as text)**: check before writing: none
+
+### Table NUMX4
+
+Columns: NUMBER.
+
+- **extension (today)**: fails: Invalid Input Error: Failed to cast value: Could not convert string "9999999999999999999999999999.99999999995" to DECIMAL(38,10)
+- **go-ora, dates as they come, no relabel**: check before writing: none
+- **go-ora, option A (every date as text)**: check before writing: none
+
+### Checks against Oracle's own answer
+
+Empty LOBs through go-ora, beside the length Oracle gives (NULL length means a NULL LOB):
+
+| ID | BLOB length | go value | CLOB length | go value | NCLOB length | go value |
+|---|---|---|---|---|---|---|
+| 1 | 0 | <nil> | 0 | <nil> | 0 | <nil> |
+| 2 | 1 | []byte{0x0} | 1 | "x" | 1 | "x" |
+| 3 | <nil> | <nil> | <nil> | <nil> | <nil> | <nil> |
+
+CLOBs through go-ora against Oracle's own length and hashes (the hashes are of the database character set's bytes, so they mean little in a database that is not UTF-8):
+
+| table | column | ID | length in UTF-16 units: Oracle | first 1000 | last 1000 | in go-ora's value |
+|---|---|---|---|---|---|---|
+| MAIN | CL | 1 | 7, go-ora 7: same | n/a | n/a | 0 U+FFFD, 0 of U+1F600 |
+| MAIN | CL | 2 | 20006, go-ora 20006: same | n/a | n/a | 0 U+FFFD, 0 of U+1F600 |
+| MAIN | NCL | 1 | 2, go-ora 2: same | n/a | n/a | 0 U+FFFD, 0 of U+1F600 |
+| MAIN | NCL | 2 | 2000, go-ora 2000: same | n/a | n/a | 0 U+FFFD, 0 of U+1F600 |
+| EMOJI1 | CL | 1 | 9, go-ora 9: same | n/a | n/a | 0 U+FFFD, 0 of U+1F600 |
+| EMOJI1 | NCL | 1 | 11, go-ora 11: same | n/a | n/a | 0 U+FFFD, 2 of U+1F600 |
+| EMOJI2 | CL | 1 | 9000, go-ora 9000: same | n/a | n/a | 0 U+FFFD, 0 of U+1F600 |
+| EMOJI2 | CL | 2 | 40000, go-ora 40000: same | n/a | n/a | 0 U+FFFD, 0 of U+1F600 |
+| EMOJI3 | NCL | 1 | 9000, go-ora 9000: same | n/a | n/a | 1 U+FFFD, 3000 of U+1F600 |
+| EMOJI3 | NCL | 2 | 40000, go-ora 40000: same | n/a | n/a | 1 U+FFFD, 19999 of U+1F600 |
+| EMOJI4 | CL | 1 | 9000, go-ora 9000: same | n/a | n/a | 0 U+FFFD, 0 of U+1F600 |
+| EMOJI4 | CL | 2 | 40001, go-ora 40001: same | n/a | n/a | 0 U+FFFD, 0 of U+1F600 |
+| EMOJI5 | NCL | 1 | 9000, go-ora 9000: same | n/a | n/a | 0 U+FFFD, 4500 of U+1F600 |
+| EMOJI5 | NCL | 2 | 40001, go-ora 40001: same | n/a | n/a | 0 U+FFFD, 20000 of U+1F600 |
+
+`ROWID` through go-ora against `ROWIDTOCHAR` read as text: 11 of 11 the same (go type string).
+
+## Closing the empty LOB, and the NUMBER that does not fit
+
+Row 1 holds empty LOBs, row 2 one byte or character, row 3 NULLs.
+
+- as they come (`LOB FETCH=INLINE`, the default): ID 1: <nil>, <nil>, <nil>; ID 2: []byte{0x0}, "x", "x"; ID 3: <nil>, <nil>, <nil>
+- `LOB FETCH=STREAM`: ID 1: []byte(nil), <nil>, <nil>; ID 2: []byte{0x0}, "x", "x"; ID 3: <nil>, <nil>, <nil>
+- with a hidden column `NVL2(col, 0, 1)` beside each (1 says NULL): ID 1: <nil>, "0", <nil>, "0", <nil>, "0"; ID 2: []byte{0x0}, "0", "x", "0", "x", "0"; ID 3: <nil>, "1", <nil>, "1", <nil>, "1"
+
+- `NUMBER` 1E-130, -1E-130: go-ora gives the text `0`; cast to `DECIMAL(38,10)` in DuckDB: casts to 0.0000000000, 0.0000000000
+- `NUMBER` 12345678901234567890123456789: go-ora gives the text `12345678901234567890123456789`; cast to `DECIMAL(38,10)` in DuckDB: the cast fails: Conversion Error: Could not convert string "12345678901234567890123456789" to DECIMAL(38,10) when casting from source column N
+- `NUMBER` 1E125: go-ora gives the text `100000000000000000000000000000…` (126 bytes, sha d62225c4d0b0956c); cast to `DECIMAL(38,10)` in DuckDB: the cast fails: Conversion Error: Could not convert string "100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" to DECIMAL(38,10) when casting from source column N
+- `NUMBER` 9999999999999999999999999999.99999999995: go-ora gives the text `9999999999999999999999999999.99999999995`; cast to `DECIMAL(38,10)` in DuckDB: the cast fails: Conversion Error: Could not convert string "9999999999999999999999999999.99999999995" to DECIMAL(38,10) when casting from source column N
+
+## Dates
+
+Every date is in five columns: `DATE`, `TIMESTAMP(6)`, `TIMESTAMP(9)`, and `TIMESTAMP(6)` and `(9) WITH LOCAL TIME ZONE` stored at +00:00. "Oracle prints" is `TO_CHAR` of the column (of `SYS_EXTRACT_UTC` of it for a local time zone), read as text. A path is right when what it would load is what Oracle prints. `SERVER LOCATION=Australia/Sydney` stands in for a server whose clock is at Sydney time: go-ora uses that option in place of the offset of `SYSTIMESTAMP`.
+
+Paths: **ext** is today's. The go-ora paths are named `<dates>/<SERVER LOCATION>`: `asis` binary values with no relabel; `asis+relabel` the same with ADR 0003's relabel run on them; `A` every date read as `TO_CHAR` text and parsed as today's `TIMESTAMP(7-9)` is; `B` binary values and a hidden `CASE WHEN col < 1582-10-15 THEN TO_CHAR(col) END` column; `ltzraw` as `asis` with a local time zone column read without `SYS_EXTRACT_UTC`; `fields` as `asis` with each `time.Time` rebuilt from its fields in UTC before staging. `TIMESTAMP(9)` columns are read as text on every path, as today.
+
+### Table DATES
+
+With the session time zone left as go-ora sets it (this machine's offset), `SYS_EXTRACT_UTC(TL)` fails on these rows, read one at a time: 9999-12-31 23:59:59 (ORA-01841: (full) year must be between -4713 and +9999, and not be 0).
+
+The check before writing, per path:
+
+| path | violations |
+|---|---|
+| ext | none |
+| asis/UTC | none |
+| asis+relabel/UTC | none |
+| A/UTC | none |
+| B/UTC | none |
+| ltzraw/UTC | none |
+| asis/no option | none |
+| ltzraw/no option | none |
+| asis/Sydney | none |
+| fields/Sydney | none |
+| A/Sydney | none |
+| asis/UTC, session zone left | FAILS: go-ora read: ORA-01841: (full) year must be between -4713 and +9999, and not be 0 |
+| B/Sydney | none |
+
+**D `DATE`**: rows where a path would not load what Oracle prints (`=` is the same; `[check stops the run]` is a column the check before writing failed, shown as it was staged; `[caught]` a value option B's hidden column caught; `-` a path that failed). 25 rows in all. Right on every row: ext, asis/UTC, A/UTC, B/UTC, ltzraw/UTC, asis/no option, ltzraw/no option, asis/Sydney, fields/Sydney, A/Sydney, B/Sydney.
+
+| ID | Oracle prints | asis+relabel/UTC | asis/UTC, session zone left |
+|---|---|---|---|
+| 1 | 0001-01-01 00:00:00.000000 | 0001-01-03 00:00:00.000000 | - |
+| 2 | 0001-01-02 00:00:00.000000 | 0001-01-04 00:00:00.000000 | - |
+| 3 | 0001-01-03 00:00:00.000000 | 0001-01-05 00:00:00.000000 | - |
+| 4 | 0001-01-01 13:14:15.000000 | 0001-01-03 13:14:15.000000 | - |
+| 5 | 0001-12-31 00:00:00.000000 | 0002-01-02 00:00:00.000000 | - |
+| 6 | 0100-02-28 00:00:00.000000 | 0100-03-01 00:00:00.000000 | - |
+| 7 | 0100-03-01 00:00:00.000000 | 0100-03-02 00:00:00.000000 | - |
+| 9 | 0300-03-01 00:00:00.000000 | NULL | - |
+| 10 | 0400-02-29 00:00:00.000000 | 0400-02-28 00:00:00.000000 | - |
+| 11 | 1000-01-01 00:00:00.000000 | 0999-12-27 00:00:00.000000 | - |
+| 12 | 1500-03-01 00:00:00.000000 | 1500-02-20 00:00:00.000000 | - |
+| 13 | 1582-10-04 23:59:59.000000 | 1582-09-24 23:59:59.000000 | - |
+
+**T6 `TIMESTAMP(6)`**: rows where a path would not load what Oracle prints (`=` is the same; `[check stops the run]` is a column the check before writing failed, shown as it was staged; `[caught]` a value option B's hidden column caught; `-` a path that failed). 25 rows in all. Right on every row: ext, asis/UTC, A/UTC, B/UTC, ltzraw/UTC, asis/no option, ltzraw/no option, asis/Sydney, fields/Sydney, A/Sydney, B/Sydney.
+
+| ID | Oracle prints | asis+relabel/UTC | asis/UTC, session zone left |
+|---|---|---|---|
+| 1 | 0001-01-01 00:00:00.000000 | 0001-01-03 00:00:00.000000 | - |
+| 2 | 0001-01-02 00:00:00.000000 | 0001-01-04 00:00:00.000000 | - |
+| 3 | 0001-01-03 00:00:00.000000 | 0001-01-05 00:00:00.000000 | - |
+| 4 | 0001-01-01 13:14:15.000000 | 0001-01-03 13:14:15.000000 | - |
+| 5 | 0001-12-31 00:00:00.000000 | 0002-01-02 00:00:00.000000 | - |
+| 6 | 0100-02-28 00:00:00.000000 | 0100-03-01 00:00:00.000000 | - |
+| 7 | 0100-03-01 00:00:00.000000 | 0100-03-02 00:00:00.000000 | - |
+| 9 | 0300-03-01 00:00:00.000000 | NULL | - |
+| 10 | 0400-02-29 00:00:00.000000 | 0400-02-28 00:00:00.000000 | - |
+| 11 | 1000-01-01 00:00:00.000000 | 0999-12-27 00:00:00.000000 | - |
+| 12 | 1500-03-01 00:00:00.000000 | 1500-02-20 00:00:00.000000 | - |
+| 13 | 1582-10-04 23:59:59.000000 | 1582-09-24 23:59:59.000000 | - |
+
+**T9 `TIMESTAMP(9)`**: rows where a path would not load what Oracle prints (`=` is the same; `[check stops the run]` is a column the check before writing failed, shown as it was staged; `[caught]` a value option B's hidden column caught; `-` a path that failed). 25 rows in all. Right on every row: ext, asis/UTC, asis+relabel/UTC, A/UTC, B/UTC, ltzraw/UTC, asis/no option, ltzraw/no option, asis/Sydney, fields/Sydney, A/Sydney, B/Sydney.
+
+(none)
+
+**TL `TIMESTAMP(6) WITH LOCAL TIME ZONE`**: rows where a path would not load what Oracle prints (`=` is the same; `[check stops the run]` is a column the check before writing failed, shown as it was staged; `[caught]` a value option B's hidden column caught; `-` a path that failed). 25 rows in all. Right on every row: ext, asis/UTC, A/UTC, B/UTC, ltzraw/UTC, asis/no option, ltzraw/no option, asis/Sydney, fields/Sydney, A/Sydney, B/Sydney.
+
+| ID | Oracle prints | asis+relabel/UTC | asis/UTC, session zone left |
+|---|---|---|---|
+| 1 | 0001-01-01 00:00:00.000000 | 0001-01-03 00:00:00.000000 | - |
+| 2 | 0001-01-02 00:00:00.000000 | 0001-01-04 00:00:00.000000 | - |
+| 3 | 0001-01-03 00:00:00.000000 | 0001-01-05 00:00:00.000000 | - |
+| 4 | 0001-01-01 13:14:15.000000 | 0001-01-03 13:14:15.000000 | - |
+| 5 | 0001-12-31 00:00:00.000000 | 0002-01-02 00:00:00.000000 | - |
+| 6 | 0100-02-28 00:00:00.000000 | 0100-03-01 00:00:00.000000 | - |
+| 7 | 0100-03-01 00:00:00.000000 | 0100-03-02 00:00:00.000000 | - |
+| 9 | 0300-03-01 00:00:00.000000 | NULL | - |
+| 10 | 0400-02-29 00:00:00.000000 | 0400-02-28 00:00:00.000000 | - |
+| 11 | 1000-01-01 00:00:00.000000 | 0999-12-27 00:00:00.000000 | - |
+| 12 | 1500-03-01 00:00:00.000000 | 1500-02-20 00:00:00.000000 | - |
+| 13 | 1582-10-04 23:59:59.000000 | 1582-09-24 23:59:59.000000 | - |
+
+**TL9 `TIMESTAMP(9) WITH LOCAL TIME ZONE`**: rows where a path would not load what Oracle prints (`=` is the same; `[check stops the run]` is a column the check before writing failed, shown as it was staged; `[caught]` a value option B's hidden column caught; `-` a path that failed). 25 rows in all. Right on every row: ext, asis/UTC, asis+relabel/UTC, A/UTC, B/UTC, ltzraw/UTC, asis/no option, ltzraw/no option, asis/Sydney, fields/Sydney, A/Sydney, B/Sydney.
+
+(none)
+
+### Table UNLOADABLE
+
+The check before writing, per path:
+
+| path | violations |
+|---|---|
+| ext | D: oracle_date, 15 rows (-0001-12-31 00:00:00; -0044-03-15 12:00:00; -4712-01-02 00:00:00; 0100-02-29 00:00:00; 0200-02-29 12:34:56)<br>T6: oracle_date, 15 rows (-0001-12-31 00:00:00; -0044-03-15 12:00:00; -4712-01-02 00:00:00; 0100-02-29 00:00:00; 0200-02-29 12:34:56)<br>T9: oracle_date, 15 rows (-0001-12-31 00:00:00.000000000; -0044-03-15 12:00:00.000000000; -4712-01-01 00:00:00.000000000; 0100-02-29 00:00:00.000000000; 0200-02-29 12:34:56.000000000)<br>TL: oracle_date, 15 rows (-0001-12-31 00:00:00 +00:00; -0044-03-15 12:00:00 +00:00; -4712-01-02 00:00:00 +00:00; 0100-02-29 00:00:00 +00:00; 0200-02-29 12:34:56 +00:00)<br>TL9: oracle_date, 15 rows (-0001-12-31 00:00:00.000000000; -0044-03-15 12:00:00.000000000; -4712-01-01 00:00:00.000000000; 0100-02-29 00:00:00.000000000; 0200-02-29 12:34:56.000000000) |
+| asis/UTC | D: range, 3 rows (0002-12-31 (BC) 00:00:00; 0045-03-15 (BC) 12:00:00; 4713-01-01 (BC) 00:00:00)<br>T6: range, 3 rows (0002-12-31 (BC) 00:00:00; 0045-03-15 (BC) 12:00:00; 4713-01-01 (BC) 00:00:00)<br>T9: oracle_date, 15 rows (-0001-12-31 00:00:00.000000000; -0044-03-15 12:00:00.000000000; -4712-01-01 00:00:00.000000000; 0100-02-29 00:00:00.000000000; 0200-02-29 12:34:56.000000000)<br>TL: range, 3 rows (0002-12-31 (BC) 00:00:00+00; 0045-03-15 (BC) 12:00:00+00; 4713-01-01 (BC) 00:00:00+00)<br>TL9: oracle_date, 15 rows (-0001-12-31 00:00:00.000000000; -0044-03-15 12:00:00.000000000; -4712-01-01 00:00:00.000000000; 0100-02-29 00:00:00.000000000; 0200-02-29 12:34:56.000000000) |
+| asis+relabel/UTC | D: range, 3 rows (0001-01-02 (BC) 00:00:00; 0045-03-17 (BC) 12:00:00; 4713-02-08 (BC) 00:00:00)<br>T6: range, 3 rows (0001-01-02 (BC) 00:00:00; 0045-03-17 (BC) 12:00:00; 4713-02-08 (BC) 00:00:00)<br>T9: oracle_date, 15 rows (-0001-12-31 00:00:00.000000000; -0044-03-15 12:00:00.000000000; -4712-01-01 00:00:00.000000000; 0100-02-29 00:00:00.000000000; 0200-02-29 12:34:56.000000000)<br>TL: range, 3 rows (0001-01-02 (BC) 00:00:00+00; 0045-03-17 (BC) 12:00:00+00; 4713-02-08 (BC) 00:00:00+00)<br>TL9: oracle_date, 15 rows (-0001-12-31 00:00:00.000000000; -0044-03-15 12:00:00.000000000; -4712-01-01 00:00:00.000000000; 0100-02-29 00:00:00.000000000; 0200-02-29 12:34:56.000000000) |
+| A/UTC | D: oracle_date, 15 rows (-0001-12-31 00:00:00; -0044-03-15 12:00:00; -4712-01-01 00:00:00; 0100-02-29 00:00:00; 0200-02-29 12:34:56)<br>T6: oracle_date, 15 rows (-0001-12-31 00:00:00.000000000; -0044-03-15 12:00:00.000000000; -4712-01-01 00:00:00.000000000; 0100-02-29 00:00:00.000000000; 0200-02-29 12:34:56.000000000)<br>T9: oracle_date, 15 rows (-0001-12-31 00:00:00.000000000; -0044-03-15 12:00:00.000000000; -4712-01-01 00:00:00.000000000; 0100-02-29 00:00:00.000000000; 0200-02-29 12:34:56.000000000)<br>TL: oracle_date, 15 rows (-0001-12-31 00:00:00.000000000; -0044-03-15 12:00:00.000000000; -4712-01-01 00:00:00.000000000; 0100-02-29 00:00:00.000000000; 0200-02-29 12:34:56.000000000)<br>TL9: oracle_date, 15 rows (-0001-12-31 00:00:00.000000000; -0044-03-15 12:00:00.000000000; -4712-01-01 00:00:00.000000000; 0100-02-29 00:00:00.000000000; 0200-02-29 12:34:56.000000000) |
+| B/UTC | T9: oracle_date, 15 rows (-0001-12-31 00:00:00.000000000; -0044-03-15 12:00:00.000000000; -4712-01-01 00:00:00.000000000; 0100-02-29 00:00:00.000000000; 0200-02-29 12:34:56.000000000)<br>TL9: oracle_date, 15 rows (-0001-12-31 00:00:00.000000000; -0044-03-15 12:00:00.000000000; -4712-01-01 00:00:00.000000000; 0100-02-29 00:00:00.000000000; 0200-02-29 12:34:56.000000000)<br>D: hidden text column caught 15 rows<br>T6: hidden text column caught 15 rows<br>TL: hidden text column caught 15 rows |
+| ltzraw/UTC | D: range, 3 rows (0002-12-31 (BC) 00:00:00; 0045-03-15 (BC) 12:00:00; 4713-01-01 (BC) 00:00:00)<br>T6: range, 3 rows (0002-12-31 (BC) 00:00:00; 0045-03-15 (BC) 12:00:00; 4713-01-01 (BC) 00:00:00)<br>T9: oracle_date, 15 rows (-0001-12-31 00:00:00.000000000; -0044-03-15 12:00:00.000000000; -4712-01-01 00:00:00.000000000; 0100-02-29 00:00:00.000000000; 0200-02-29 12:34:56.000000000)<br>TL: range, 3 rows (0002-12-31 (BC) 00:00:00+00; 0045-03-15 (BC) 12:00:00+00; 4713-01-01 (BC) 00:00:00+00)<br>TL9: oracle_date, 15 rows (-0001-12-31 00:00:00.000000000; -0044-03-15 12:00:00.000000000; -4712-01-01 00:00:00.000000000; 0100-02-29 00:00:00.000000000; 0200-02-29 12:34:56.000000000) |
+| asis/no option | D: range, 3 rows (0002-12-31 (BC) 00:00:00; 0045-03-15 (BC) 12:00:00; 4713-01-01 (BC) 00:00:00)<br>T6: range, 3 rows (0002-12-31 (BC) 00:00:00; 0045-03-15 (BC) 12:00:00; 4713-01-01 (BC) 00:00:00)<br>T9: oracle_date, 15 rows (-0001-12-31 00:00:00.000000000; -0044-03-15 12:00:00.000000000; -4712-01-01 00:00:00.000000000; 0100-02-29 00:00:00.000000000; 0200-02-29 12:34:56.000000000)<br>TL: range, 3 rows (0002-12-31 (BC) 00:00:00+00; 0045-03-15 (BC) 12:00:00+00; 4713-01-01 (BC) 00:00:00+00)<br>TL9: oracle_date, 15 rows (-0001-12-31 00:00:00.000000000; -0044-03-15 12:00:00.000000000; -4712-01-01 00:00:00.000000000; 0100-02-29 00:00:00.000000000; 0200-02-29 12:34:56.000000000) |
+| ltzraw/no option | D: range, 3 rows (0002-12-31 (BC) 00:00:00; 0045-03-15 (BC) 12:00:00; 4713-01-01 (BC) 00:00:00)<br>T6: range, 3 rows (0002-12-31 (BC) 00:00:00; 0045-03-15 (BC) 12:00:00; 4713-01-01 (BC) 00:00:00)<br>T9: oracle_date, 15 rows (-0001-12-31 00:00:00.000000000; -0044-03-15 12:00:00.000000000; -4712-01-01 00:00:00.000000000; 0100-02-29 00:00:00.000000000; 0200-02-29 12:34:56.000000000)<br>TL: range, 3 rows (0002-12-31 (BC) 00:00:00+00; 0045-03-15 (BC) 12:00:00+00; 4713-01-01 (BC) 00:00:00+00)<br>TL9: oracle_date, 15 rows (-0001-12-31 00:00:00.000000000; -0044-03-15 12:00:00.000000000; -4712-01-01 00:00:00.000000000; 0100-02-29 00:00:00.000000000; 0200-02-29 12:34:56.000000000) |
+| asis/Sydney | D: range, 3 rows (0002-12-31 (BC) 00:00:00; 0045-03-15 (BC) 12:00:00; 4713-01-01 (BC) 00:00:00)<br>T6: range, 3 rows (0002-12-31 (BC) 00:00:00; 0045-03-15 (BC) 12:00:00; 4713-01-01 (BC) 00:00:00)<br>T9: oracle_date, 15 rows (-0001-12-31 00:00:00.000000000; -0044-03-15 12:00:00.000000000; -4712-01-01 00:00:00.000000000; 0100-02-29 00:00:00.000000000; 0200-02-29 12:34:56.000000000)<br>TL: range, 3 rows (0002-12-31 (BC) 00:00:00+00; 0045-03-15 (BC) 12:00:00+00; 4713-01-01 (BC) 00:00:00+00)<br>TL9: oracle_date, 15 rows (-0001-12-31 00:00:00.000000000; -0044-03-15 12:00:00.000000000; -4712-01-01 00:00:00.000000000; 0100-02-29 00:00:00.000000000; 0200-02-29 12:34:56.000000000) |
+| fields/Sydney | D: range, 3 rows (0002-12-31 (BC) 00:00:00; 0045-03-15 (BC) 12:00:00; 4713-01-01 (BC) 00:00:00)<br>T6: range, 3 rows (0002-12-31 (BC) 00:00:00; 0045-03-15 (BC) 12:00:00; 4713-01-01 (BC) 00:00:00)<br>T9: oracle_date, 15 rows (-0001-12-31 00:00:00.000000000; -0044-03-15 12:00:00.000000000; -4712-01-01 00:00:00.000000000; 0100-02-29 00:00:00.000000000; 0200-02-29 12:34:56.000000000)<br>TL: range, 3 rows (0002-12-31 (BC) 00:00:00+00; 0045-03-15 (BC) 12:00:00+00; 4713-01-01 (BC) 00:00:00+00)<br>TL9: oracle_date, 15 rows (-0001-12-31 00:00:00.000000000; -0044-03-15 12:00:00.000000000; -4712-01-01 00:00:00.000000000; 0100-02-29 00:00:00.000000000; 0200-02-29 12:34:56.000000000) |
+| A/Sydney | D: oracle_date, 15 rows (-0001-12-31 00:00:00; -0044-03-15 12:00:00; -4712-01-01 00:00:00; 0100-02-29 00:00:00; 0200-02-29 12:34:56)<br>T6: oracle_date, 15 rows (-0001-12-31 00:00:00.000000000; -0044-03-15 12:00:00.000000000; -4712-01-01 00:00:00.000000000; 0100-02-29 00:00:00.000000000; 0200-02-29 12:34:56.000000000)<br>T9: oracle_date, 15 rows (-0001-12-31 00:00:00.000000000; -0044-03-15 12:00:00.000000000; -4712-01-01 00:00:00.000000000; 0100-02-29 00:00:00.000000000; 0200-02-29 12:34:56.000000000)<br>TL: oracle_date, 15 rows (-0001-12-31 00:00:00.000000000; -0044-03-15 12:00:00.000000000; -4712-01-01 00:00:00.000000000; 0100-02-29 00:00:00.000000000; 0200-02-29 12:34:56.000000000)<br>TL9: oracle_date, 15 rows (-0001-12-31 00:00:00.000000000; -0044-03-15 12:00:00.000000000; -4712-01-01 00:00:00.000000000; 0100-02-29 00:00:00.000000000; 0200-02-29 12:34:56.000000000) |
+| asis/UTC, session zone left | D: range, 3 rows (0002-12-31 (BC) 00:00:00; 0045-03-15 (BC) 12:00:00; 4713-01-01 (BC) 00:00:00)<br>T6: range, 3 rows (0002-12-31 (BC) 00:00:00; 0045-03-15 (BC) 12:00:00; 4713-01-01 (BC) 00:00:00)<br>T9: oracle_date, 15 rows (-0001-12-31 00:00:00.000000000; -0044-03-15 12:00:00.000000000; -4712-01-01 00:00:00.000000000; 0100-02-29 00:00:00.000000000; 0200-02-29 12:34:56.000000000)<br>TL: range, 3 rows (0002-12-31 (BC) 00:00:00+00; 0045-03-15 (BC) 12:00:00+00; 4713-01-01 (BC) 00:00:00+00)<br>TL9: oracle_date, 15 rows (-0001-12-31 00:00:00.000000000; -0044-03-15 12:00:00.000000000; -4712-01-01 00:00:00.000000000; 0100-02-29 00:00:00.000000000; 0200-02-29 12:34:56.000000000) |
+| B/Sydney | T9: oracle_date, 15 rows (-0001-12-31 00:00:00.000000000; -0044-03-15 12:00:00.000000000; -4712-01-01 00:00:00.000000000; 0100-02-29 00:00:00.000000000; 0200-02-29 12:34:56.000000000)<br>TL9: oracle_date, 15 rows (-0001-12-31 00:00:00.000000000; -0044-03-15 12:00:00.000000000; -4712-01-01 00:00:00.000000000; 0100-02-29 00:00:00.000000000; 0200-02-29 12:34:56.000000000)<br>D: hidden text column caught 15 rows<br>T6: hidden text column caught 15 rows<br>TL: hidden text column caught 15 rows |
+
+**D `DATE`**: rows where a path would not load what Oracle prints (`=` is the same; `[check stops the run]` is a column the check before writing failed, shown as it was staged; `[caught]` a value option B's hidden column caught; `-` a path that failed). 16 rows in all. Right on every row: .
+
+| ID | Oracle prints | ext | asis/UTC | asis+relabel/UTC | A/UTC | B/UTC | ltzraw/UTC | asis/no option | ltzraw/no option | asis/Sydney | fields/Sydney | A/Sydney | asis/UTC, session zone left | B/Sydney |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 0100-02-29 00:00:00.000000 | [check stops the run] 0100-02-27 00:00:00.000000 | [check stops the run] 0100-03-01 00:00:00.000000 | [check stops the run] 0100-03-02 00:00:00.000000 | [check stops the run] [text]  0100-02-29 00:00:00 | [caught] | [check stops the run] 0100-03-01 00:00:00.000000 | [check stops the run] 0100-03-01 00:00:00.000000 | [check stops the run] 0100-03-01 00:00:00.000000 | [check stops the run] 0100-03-01 00:00:00.000000 | [check stops the run] 0100-03-01 00:00:00.000000 | [check stops the run] [text]  0100-02-29 00:00:00 | [check stops the run] 0100-03-01 00:00:00.000000 | [caught] |
+| 2 | 0200-02-29 12:34:56.000000 | [check stops the run] 0200-02-28 12:34:56.000000 | [check stops the run] 0200-03-01 12:34:56.000000 | [check stops the run] 0200-03-01 12:34:56.000000 | [check stops the run] [text]  0200-02-29 12:34:56 | [caught] | [check stops the run] 0200-03-01 12:34:56.000000 | [check stops the run] 0200-03-01 12:34:56.000000 | [check stops the run] 0200-03-01 12:34:56.000000 | [check stops the run] 0200-03-01 12:34:56.000000 | [check stops the run] 0200-03-01 12:34:56.000000 | [check stops the run] [text]  0200-02-29 12:34:56 | [check stops the run] 0200-03-01 12:34:56.000000 | [caught] |
+| 3 | 0300-02-29 00:00:00.000000 | [check stops the run] 0300-03-01 00:00:00.000000 | [check stops the run] 0300-03-01 00:00:00.000000 | NULL | [check stops the run] [text]  0300-02-29 00:00:00 | [caught] | [check stops the run] 0300-03-01 00:00:00.000000 | [check stops the run] 0300-03-01 00:00:00.000000 | [check stops the run] 0300-03-01 00:00:00.000000 | [check stops the run] 0300-03-01 00:00:00.000000 | [check stops the run] 0300-03-01 00:00:00.000000 | [check stops the run] [text]  0300-02-29 00:00:00 | [check stops the run] 0300-03-01 00:00:00.000000 | [caught] |
+| 4 | 0500-02-29 00:00:00.000000 | [check stops the run] 0500-03-02 00:00:00.000000 | [check stops the run] 0500-03-01 00:00:00.000000 | [check stops the run] 0500-02-28 00:00:00.000000 | [check stops the run] [text]  0500-02-29 00:00:00 | [caught] | [check stops the run] 0500-03-01 00:00:00.000000 | [check stops the run] 0500-03-01 00:00:00.000000 | [check stops the run] 0500-03-01 00:00:00.000000 | [check stops the run] 0500-03-01 00:00:00.000000 | [check stops the run] 0500-03-01 00:00:00.000000 | [check stops the run] [text]  0500-02-29 00:00:00 | [check stops the run] 0500-03-01 00:00:00.000000 | [caught] |
+| 5 | 0600-02-29 00:00:00.000000 | [check stops the run] 0600-03-03 00:00:00.000000 | [check stops the run] 0600-03-01 00:00:00.000000 | [check stops the run] 0600-02-27 00:00:00.000000 | [check stops the run] [text]  0600-02-29 00:00:00 | [caught] | [check stops the run] 0600-03-01 00:00:00.000000 | [check stops the run] 0600-03-01 00:00:00.000000 | [check stops the run] 0600-03-01 00:00:00.000000 | [check stops the run] 0600-03-01 00:00:00.000000 | [check stops the run] 0600-03-01 00:00:00.000000 | [check stops the run] [text]  0600-02-29 00:00:00 | [check stops the run] 0600-03-01 00:00:00.000000 | [caught] |
+| 6 | 0700-02-29 00:00:00.000000 | [check stops the run] 0700-03-04 00:00:00.000000 | [check stops the run] 0700-03-01 00:00:00.000000 | [check stops the run] 0700-02-26 00:00:00.000000 | [check stops the run] [text]  0700-02-29 00:00:00 | [caught] | [check stops the run] 0700-03-01 00:00:00.000000 | [check stops the run] 0700-03-01 00:00:00.000000 | [check stops the run] 0700-03-01 00:00:00.000000 | [check stops the run] 0700-03-01 00:00:00.000000 | [check stops the run] 0700-03-01 00:00:00.000000 | [check stops the run] [text]  0700-02-29 00:00:00 | [check stops the run] 0700-03-01 00:00:00.000000 | [caught] |
+| 7 | 0900-02-29 00:00:00.000000 | [check stops the run] 0900-03-05 00:00:00.000000 | [check stops the run] 0900-03-01 00:00:00.000000 | [check stops the run] 0900-02-25 00:00:00.000000 | [check stops the run] [text]  0900-02-29 00:00:00 | [caught] | [check stops the run] 0900-03-01 00:00:00.000000 | [check stops the run] 0900-03-01 00:00:00.000000 | [check stops the run] 0900-03-01 00:00:00.000000 | [check stops the run] 0900-03-01 00:00:00.000000 | [check stops the run] 0900-03-01 00:00:00.000000 | [check stops the run] [text]  0900-02-29 00:00:00 | [check stops the run] 0900-03-01 00:00:00.000000 | [caught] |
+| 8 | 1000-02-29 00:00:00.000000 | [check stops the run] 1000-03-06 00:00:00.000000 | [check stops the run] 1000-03-01 00:00:00.000000 | [check stops the run] 1000-02-24 00:00:00.000000 | [check stops the run] [text]  1000-02-29 00:00:00 | [caught] | [check stops the run] 1000-03-01 00:00:00.000000 | [check stops the run] 1000-03-01 00:00:00.000000 | [check stops the run] 1000-03-01 00:00:00.000000 | [check stops the run] 1000-03-01 00:00:00.000000 | [check stops the run] 1000-03-01 00:00:00.000000 | [check stops the run] [text]  1000-02-29 00:00:00 | [check stops the run] 1000-03-01 00:00:00.000000 | [caught] |
+| 9 | 1100-02-29 00:00:00.000000 | [check stops the run] 1100-03-07 00:00:00.000000 | [check stops the run] 1100-03-01 00:00:00.000000 | [check stops the run] 1100-02-23 00:00:00.000000 | [check stops the run] [text]  1100-02-29 00:00:00 | [caught] | [check stops the run] 1100-03-01 00:00:00.000000 | [check stops the run] 1100-03-01 00:00:00.000000 | [check stops the run] 1100-03-01 00:00:00.000000 | [check stops the run] 1100-03-01 00:00:00.000000 | [check stops the run] 1100-03-01 00:00:00.000000 | [check stops the run] [text]  1100-02-29 00:00:00 | [check stops the run] 1100-03-01 00:00:00.000000 | [caught] |
+| 10 | 1300-02-29 00:00:00.000000 | [check stops the run] 1300-03-08 00:00:00.000000 | [check stops the run] 1300-03-01 00:00:00.000000 | [check stops the run] 1300-02-22 00:00:00.000000 | [check stops the run] [text]  1300-02-29 00:00:00 | [caught] | [check stops the run] 1300-03-01 00:00:00.000000 | [check stops the run] 1300-03-01 00:00:00.000000 | [check stops the run] 1300-03-01 00:00:00.000000 | [check stops the run] 1300-03-01 00:00:00.000000 | [check stops the run] 1300-03-01 00:00:00.000000 | [check stops the run] [text]  1300-02-29 00:00:00 | [check stops the run] 1300-03-01 00:00:00.000000 | [caught] |
+| 11 | 1400-02-29 00:00:00.000000 | [check stops the run] 1400-03-09 00:00:00.000000 | [check stops the run] 1400-03-01 00:00:00.000000 | [check stops the run] 1400-02-21 00:00:00.000000 | [check stops the run] [text]  1400-02-29 00:00:00 | [caught] | [check stops the run] 1400-03-01 00:00:00.000000 | [check stops the run] 1400-03-01 00:00:00.000000 | [check stops the run] 1400-03-01 00:00:00.000000 | [check stops the run] 1400-03-01 00:00:00.000000 | [check stops the run] 1400-03-01 00:00:00.000000 | [check stops the run] [text]  1400-02-29 00:00:00 | [check stops the run] 1400-03-01 00:00:00.000000 | [caught] |
+| 12 | 1500-02-29 23:59:59.000000 | [check stops the run] 1500-03-10 23:59:59.000000 | [check stops the run] 1500-03-01 23:59:59.000000 | [check stops the run] 1500-02-20 23:59:59.000000 | [check stops the run] [text]  1500-02-29 23:59:59 | [caught] | [check stops the run] 1500-03-01 23:59:59.000000 | [check stops the run] 1500-03-01 23:59:59.000000 | [check stops the run] 1500-03-01 23:59:59.000000 | [check stops the run] 1500-03-01 23:59:59.000000 | [check stops the run] 1500-03-01 23:59:59.000000 | [check stops the run] [text]  1500-02-29 23:59:59 | [check stops the run] 1500-03-01 23:59:59.000000 | [caught] |
+| 13 | -0001-12-31 00:00:00.000000 | [check stops the run] -1-12-29 00:00:00.000000 | [check stops the run] -1-12-31 00:00:00.000000 | [check stops the run] 0000-01-02 00:00:00.000000 | [check stops the run] [text] -0001-12-31 00:00:00 | [caught] | [check stops the run] -1-12-31 00:00:00.000000 | [check stops the run] -1-12-31 00:00:00.000000 | [check stops the run] -1-12-31 00:00:00.000000 | [check stops the run] -1-12-31 00:00:00.000000 | [check stops the run] -1-12-31 00:00:00.000000 | [check stops the run] [text] -0001-12-31 00:00:00 | [check stops the run] -1-12-31 00:00:00.000000 | [caught] |
+| 14 | -0044-03-15 12:00:00.000000 | [check stops the run] -44-03-13 12:00:00.000000 | [check stops the run] -44-03-15 12:00:00.000000 | [check stops the run] -44-03-17 12:00:00.000000 | [check stops the run] [text] -0044-03-15 12:00:00 | [caught] | [check stops the run] -44-03-15 12:00:00.000000 | [check stops the run] -44-03-15 12:00:00.000000 | [check stops the run] -44-03-15 12:00:00.000000 | [check stops the run] -44-03-15 12:00:00.000000 | [check stops the run] -44-03-15 12:00:00.000000 | [check stops the run] [text] -0044-03-15 12:00:00 | [check stops the run] -44-03-15 12:00:00.000000 | [caught] |
+| 15 | -4712-01-01 00:00:00.000000 | [check stops the run] -4713-11-25 00:00:00.000000 | [check stops the run] -4712-01-01 00:00:00.000000 | [check stops the run] -4712-02-08 00:00:00.000000 | [check stops the run] [text] -4712-01-01 00:00:00 | [caught] | [check stops the run] -4712-01-01 00:00:00.000000 | [check stops the run] -4712-01-01 00:00:00.000000 | [check stops the run] -4712-01-01 00:00:00.000000 | [check stops the run] -4712-01-01 00:00:00.000000 | [check stops the run] -4712-01-01 00:00:00.000000 | [check stops the run] [text] -4712-01-01 00:00:00 | [check stops the run] -4712-01-01 00:00:00.000000 | [caught] |
+| 16 | NULL | = | = | = | = | [caught] | = | = | = | = | = | = | = | [caught] |
+
+**T6 `TIMESTAMP(6)`**: rows where a path would not load what Oracle prints (`=` is the same; `[check stops the run]` is a column the check before writing failed, shown as it was staged; `[caught]` a value option B's hidden column caught; `-` a path that failed). 16 rows in all. Right on every row: .
+
+| ID | Oracle prints | ext | asis/UTC | asis+relabel/UTC | A/UTC | B/UTC | ltzraw/UTC | asis/no option | ltzraw/no option | asis/Sydney | fields/Sydney | A/Sydney | asis/UTC, session zone left | B/Sydney |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 0100-02-29 00:00:00.000000 | [check stops the run] 0100-02-27 00:00:00.000000 | [check stops the run] 0100-03-01 00:00:00.000000 | [check stops the run] 0100-03-02 00:00:00.000000 | [check stops the run] [text]  0100-02-29 00:00:00.000000000 | [caught] | [check stops the run] 0100-03-01 00:00:00.000000 | [check stops the run] 0100-03-01 00:00:00.000000 | [check stops the run] 0100-03-01 00:00:00.000000 | [check stops the run] 0100-03-01 00:00:00.000000 | [check stops the run] 0100-03-01 00:00:00.000000 | [check stops the run] [text]  0100-02-29 00:00:00.000000000 | [check stops the run] 0100-03-01 00:00:00.000000 | [caught] |
+| 2 | 0200-02-29 12:34:56.000000 | [check stops the run] 0200-02-28 12:34:56.000000 | [check stops the run] 0200-03-01 12:34:56.000000 | [check stops the run] 0200-03-01 12:34:56.000000 | [check stops the run] [text]  0200-02-29 12:34:56.000000000 | [caught] | [check stops the run] 0200-03-01 12:34:56.000000 | [check stops the run] 0200-03-01 12:34:56.000000 | [check stops the run] 0200-03-01 12:34:56.000000 | [check stops the run] 0200-03-01 12:34:56.000000 | [check stops the run] 0200-03-01 12:34:56.000000 | [check stops the run] [text]  0200-02-29 12:34:56.000000000 | [check stops the run] 0200-03-01 12:34:56.000000 | [caught] |
+| 3 | 0300-02-29 00:00:00.000000 | [check stops the run] 0300-03-01 00:00:00.000000 | [check stops the run] 0300-03-01 00:00:00.000000 | NULL | [check stops the run] [text]  0300-02-29 00:00:00.000000000 | [caught] | [check stops the run] 0300-03-01 00:00:00.000000 | [check stops the run] 0300-03-01 00:00:00.000000 | [check stops the run] 0300-03-01 00:00:00.000000 | [check stops the run] 0300-03-01 00:00:00.000000 | [check stops the run] 0300-03-01 00:00:00.000000 | [check stops the run] [text]  0300-02-29 00:00:00.000000000 | [check stops the run] 0300-03-01 00:00:00.000000 | [caught] |
+| 4 | 0500-02-29 00:00:00.000000 | [check stops the run] 0500-03-02 00:00:00.000000 | [check stops the run] 0500-03-01 00:00:00.000000 | [check stops the run] 0500-02-28 00:00:00.000000 | [check stops the run] [text]  0500-02-29 00:00:00.000000000 | [caught] | [check stops the run] 0500-03-01 00:00:00.000000 | [check stops the run] 0500-03-01 00:00:00.000000 | [check stops the run] 0500-03-01 00:00:00.000000 | [check stops the run] 0500-03-01 00:00:00.000000 | [check stops the run] 0500-03-01 00:00:00.000000 | [check stops the run] [text]  0500-02-29 00:00:00.000000000 | [check stops the run] 0500-03-01 00:00:00.000000 | [caught] |
+| 5 | 0600-02-29 00:00:00.000000 | [check stops the run] 0600-03-03 00:00:00.000000 | [check stops the run] 0600-03-01 00:00:00.000000 | [check stops the run] 0600-02-27 00:00:00.000000 | [check stops the run] [text]  0600-02-29 00:00:00.000000000 | [caught] | [check stops the run] 0600-03-01 00:00:00.000000 | [check stops the run] 0600-03-01 00:00:00.000000 | [check stops the run] 0600-03-01 00:00:00.000000 | [check stops the run] 0600-03-01 00:00:00.000000 | [check stops the run] 0600-03-01 00:00:00.000000 | [check stops the run] [text]  0600-02-29 00:00:00.000000000 | [check stops the run] 0600-03-01 00:00:00.000000 | [caught] |
+| 6 | 0700-02-29 00:00:00.000000 | [check stops the run] 0700-03-04 00:00:00.000000 | [check stops the run] 0700-03-01 00:00:00.000000 | [check stops the run] 0700-02-26 00:00:00.000000 | [check stops the run] [text]  0700-02-29 00:00:00.000000000 | [caught] | [check stops the run] 0700-03-01 00:00:00.000000 | [check stops the run] 0700-03-01 00:00:00.000000 | [check stops the run] 0700-03-01 00:00:00.000000 | [check stops the run] 0700-03-01 00:00:00.000000 | [check stops the run] 0700-03-01 00:00:00.000000 | [check stops the run] [text]  0700-02-29 00:00:00.000000000 | [check stops the run] 0700-03-01 00:00:00.000000 | [caught] |
+| 7 | 0900-02-29 00:00:00.000000 | [check stops the run] 0900-03-05 00:00:00.000000 | [check stops the run] 0900-03-01 00:00:00.000000 | [check stops the run] 0900-02-25 00:00:00.000000 | [check stops the run] [text]  0900-02-29 00:00:00.000000000 | [caught] | [check stops the run] 0900-03-01 00:00:00.000000 | [check stops the run] 0900-03-01 00:00:00.000000 | [check stops the run] 0900-03-01 00:00:00.000000 | [check stops the run] 0900-03-01 00:00:00.000000 | [check stops the run] 0900-03-01 00:00:00.000000 | [check stops the run] [text]  0900-02-29 00:00:00.000000000 | [check stops the run] 0900-03-01 00:00:00.000000 | [caught] |
+| 8 | 1000-02-29 00:00:00.000000 | [check stops the run] 1000-03-06 00:00:00.000000 | [check stops the run] 1000-03-01 00:00:00.000000 | [check stops the run] 1000-02-24 00:00:00.000000 | [check stops the run] [text]  1000-02-29 00:00:00.000000000 | [caught] | [check stops the run] 1000-03-01 00:00:00.000000 | [check stops the run] 1000-03-01 00:00:00.000000 | [check stops the run] 1000-03-01 00:00:00.000000 | [check stops the run] 1000-03-01 00:00:00.000000 | [check stops the run] 1000-03-01 00:00:00.000000 | [check stops the run] [text]  1000-02-29 00:00:00.000000000 | [check stops the run] 1000-03-01 00:00:00.000000 | [caught] |
+| 9 | 1100-02-29 00:00:00.000000 | [check stops the run] 1100-03-07 00:00:00.000000 | [check stops the run] 1100-03-01 00:00:00.000000 | [check stops the run] 1100-02-23 00:00:00.000000 | [check stops the run] [text]  1100-02-29 00:00:00.000000000 | [caught] | [check stops the run] 1100-03-01 00:00:00.000000 | [check stops the run] 1100-03-01 00:00:00.000000 | [check stops the run] 1100-03-01 00:00:00.000000 | [check stops the run] 1100-03-01 00:00:00.000000 | [check stops the run] 1100-03-01 00:00:00.000000 | [check stops the run] [text]  1100-02-29 00:00:00.000000000 | [check stops the run] 1100-03-01 00:00:00.000000 | [caught] |
+| 10 | 1300-02-29 00:00:00.000000 | [check stops the run] 1300-03-08 00:00:00.000000 | [check stops the run] 1300-03-01 00:00:00.000000 | [check stops the run] 1300-02-22 00:00:00.000000 | [check stops the run] [text]  1300-02-29 00:00:00.000000000 | [caught] | [check stops the run] 1300-03-01 00:00:00.000000 | [check stops the run] 1300-03-01 00:00:00.000000 | [check stops the run] 1300-03-01 00:00:00.000000 | [check stops the run] 1300-03-01 00:00:00.000000 | [check stops the run] 1300-03-01 00:00:00.000000 | [check stops the run] [text]  1300-02-29 00:00:00.000000000 | [check stops the run] 1300-03-01 00:00:00.000000 | [caught] |
+| 11 | 1400-02-29 00:00:00.000000 | [check stops the run] 1400-03-09 00:00:00.000000 | [check stops the run] 1400-03-01 00:00:00.000000 | [check stops the run] 1400-02-21 00:00:00.000000 | [check stops the run] [text]  1400-02-29 00:00:00.000000000 | [caught] | [check stops the run] 1400-03-01 00:00:00.000000 | [check stops the run] 1400-03-01 00:00:00.000000 | [check stops the run] 1400-03-01 00:00:00.000000 | [check stops the run] 1400-03-01 00:00:00.000000 | [check stops the run] 1400-03-01 00:00:00.000000 | [check stops the run] [text]  1400-02-29 00:00:00.000000000 | [check stops the run] 1400-03-01 00:00:00.000000 | [caught] |
+| 12 | 1500-02-29 23:59:59.000000 | [check stops the run] 1500-03-10 23:59:59.000000 | [check stops the run] 1500-03-01 23:59:59.000000 | [check stops the run] 1500-02-20 23:59:59.000000 | [check stops the run] [text]  1500-02-29 23:59:59.000000000 | [caught] | [check stops the run] 1500-03-01 23:59:59.000000 | [check stops the run] 1500-03-01 23:59:59.000000 | [check stops the run] 1500-03-01 23:59:59.000000 | [check stops the run] 1500-03-01 23:59:59.000000 | [check stops the run] 1500-03-01 23:59:59.000000 | [check stops the run] [text]  1500-02-29 23:59:59.000000000 | [check stops the run] 1500-03-01 23:59:59.000000 | [caught] |
+| 13 | -0001-12-31 00:00:00.000000 | [check stops the run] -1-12-29 00:00:00.000000 | [check stops the run] -1-12-31 00:00:00.000000 | [check stops the run] 0000-01-02 00:00:00.000000 | [check stops the run] [text] -0001-12-31 00:00:00.000000000 | [caught] | [check stops the run] -1-12-31 00:00:00.000000 | [check stops the run] -1-12-31 00:00:00.000000 | [check stops the run] -1-12-31 00:00:00.000000 | [check stops the run] -1-12-31 00:00:00.000000 | [check stops the run] -1-12-31 00:00:00.000000 | [check stops the run] [text] -0001-12-31 00:00:00.000000000 | [check stops the run] -1-12-31 00:00:00.000000 | [caught] |
+| 14 | -0044-03-15 12:00:00.000000 | [check stops the run] -44-03-13 12:00:00.000000 | [check stops the run] -44-03-15 12:00:00.000000 | [check stops the run] -44-03-17 12:00:00.000000 | [check stops the run] [text] -0044-03-15 12:00:00.000000000 | [caught] | [check stops the run] -44-03-15 12:00:00.000000 | [check stops the run] -44-03-15 12:00:00.000000 | [check stops the run] -44-03-15 12:00:00.000000 | [check stops the run] -44-03-15 12:00:00.000000 | [check stops the run] -44-03-15 12:00:00.000000 | [check stops the run] [text] -0044-03-15 12:00:00.000000000 | [check stops the run] -44-03-15 12:00:00.000000 | [caught] |
+| 15 | -4712-01-01 00:00:00.000000 | [check stops the run] -4713-11-25 00:00:00.000000 | [check stops the run] -4712-01-01 00:00:00.000000 | [check stops the run] -4712-02-08 00:00:00.000000 | [check stops the run] [text] -4712-01-01 00:00:00.000000000 | [caught] | [check stops the run] -4712-01-01 00:00:00.000000 | [check stops the run] -4712-01-01 00:00:00.000000 | [check stops the run] -4712-01-01 00:00:00.000000 | [check stops the run] -4712-01-01 00:00:00.000000 | [check stops the run] -4712-01-01 00:00:00.000000 | [check stops the run] [text] -4712-01-01 00:00:00.000000000 | [check stops the run] -4712-01-01 00:00:00.000000 | [caught] |
+| 16 | NULL | = | = | = | = | [caught] | = | = | = | = | = | = | = | [caught] |
+
+**T9 `TIMESTAMP(9)`**: rows where a path would not load what Oracle prints (`=` is the same; `[check stops the run]` is a column the check before writing failed, shown as it was staged; `[caught]` a value option B's hidden column caught; `-` a path that failed). 16 rows in all. Right on every row: .
+
+| ID | Oracle prints | ext | asis/UTC | asis+relabel/UTC | A/UTC | B/UTC | ltzraw/UTC | asis/no option | ltzraw/no option | asis/Sydney | fields/Sydney | A/Sydney | asis/UTC, session zone left | B/Sydney |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 0100-02-29 00:00:00.000000 | [check stops the run] [text]  0100-02-29 00:00:00.000000000 | [check stops the run] [text]  0100-02-29 00:00:00.000000000 | [check stops the run] [text]  0100-02-29 00:00:00.000000000 | [check stops the run] [text]  0100-02-29 00:00:00.000000000 | [check stops the run] [text]  0100-02-29 00:00:00.000000000 | [check stops the run] [text]  0100-02-29 00:00:00.000000000 | [check stops the run] [text]  0100-02-29 00:00:00.000000000 | [check stops the run] [text]  0100-02-29 00:00:00.000000000 | [check stops the run] [text]  0100-02-29 00:00:00.000000000 | [check stops the run] [text]  0100-02-29 00:00:00.000000000 | [check stops the run] [text]  0100-02-29 00:00:00.000000000 | [check stops the run] [text]  0100-02-29 00:00:00.000000000 | [check stops the run] [text]  0100-02-29 00:00:00.000000000 |
+| 2 | 0200-02-29 12:34:56.000000 | [check stops the run] [text]  0200-02-29 12:34:56.000000000 | [check stops the run] [text]  0200-02-29 12:34:56.000000000 | [check stops the run] [text]  0200-02-29 12:34:56.000000000 | [check stops the run] [text]  0200-02-29 12:34:56.000000000 | [check stops the run] [text]  0200-02-29 12:34:56.000000000 | [check stops the run] [text]  0200-02-29 12:34:56.000000000 | [check stops the run] [text]  0200-02-29 12:34:56.000000000 | [check stops the run] [text]  0200-02-29 12:34:56.000000000 | [check stops the run] [text]  0200-02-29 12:34:56.000000000 | [check stops the run] [text]  0200-02-29 12:34:56.000000000 | [check stops the run] [text]  0200-02-29 12:34:56.000000000 | [check stops the run] [text]  0200-02-29 12:34:56.000000000 | [check stops the run] [text]  0200-02-29 12:34:56.000000000 |
+| 3 | 0300-02-29 00:00:00.000000 | [check stops the run] [text]  0300-02-29 00:00:00.000000000 | [check stops the run] [text]  0300-02-29 00:00:00.000000000 | [check stops the run] [text]  0300-02-29 00:00:00.000000000 | [check stops the run] [text]  0300-02-29 00:00:00.000000000 | [check stops the run] [text]  0300-02-29 00:00:00.000000000 | [check stops the run] [text]  0300-02-29 00:00:00.000000000 | [check stops the run] [text]  0300-02-29 00:00:00.000000000 | [check stops the run] [text]  0300-02-29 00:00:00.000000000 | [check stops the run] [text]  0300-02-29 00:00:00.000000000 | [check stops the run] [text]  0300-02-29 00:00:00.000000000 | [check stops the run] [text]  0300-02-29 00:00:00.000000000 | [check stops the run] [text]  0300-02-29 00:00:00.000000000 | [check stops the run] [text]  0300-02-29 00:00:00.000000000 |
+| 4 | 0500-02-29 00:00:00.000000 | [check stops the run] [text]  0500-02-29 00:00:00.000000000 | [check stops the run] [text]  0500-02-29 00:00:00.000000000 | [check stops the run] [text]  0500-02-29 00:00:00.000000000 | [check stops the run] [text]  0500-02-29 00:00:00.000000000 | [check stops the run] [text]  0500-02-29 00:00:00.000000000 | [check stops the run] [text]  0500-02-29 00:00:00.000000000 | [check stops the run] [text]  0500-02-29 00:00:00.000000000 | [check stops the run] [text]  0500-02-29 00:00:00.000000000 | [check stops the run] [text]  0500-02-29 00:00:00.000000000 | [check stops the run] [text]  0500-02-29 00:00:00.000000000 | [check stops the run] [text]  0500-02-29 00:00:00.000000000 | [check stops the run] [text]  0500-02-29 00:00:00.000000000 | [check stops the run] [text]  0500-02-29 00:00:00.000000000 |
+| 5 | 0600-02-29 00:00:00.000000 | [check stops the run] [text]  0600-02-29 00:00:00.000000000 | [check stops the run] [text]  0600-02-29 00:00:00.000000000 | [check stops the run] [text]  0600-02-29 00:00:00.000000000 | [check stops the run] [text]  0600-02-29 00:00:00.000000000 | [check stops the run] [text]  0600-02-29 00:00:00.000000000 | [check stops the run] [text]  0600-02-29 00:00:00.000000000 | [check stops the run] [text]  0600-02-29 00:00:00.000000000 | [check stops the run] [text]  0600-02-29 00:00:00.000000000 | [check stops the run] [text]  0600-02-29 00:00:00.000000000 | [check stops the run] [text]  0600-02-29 00:00:00.000000000 | [check stops the run] [text]  0600-02-29 00:00:00.000000000 | [check stops the run] [text]  0600-02-29 00:00:00.000000000 | [check stops the run] [text]  0600-02-29 00:00:00.000000000 |
+| 6 | 0700-02-29 00:00:00.000000 | [check stops the run] [text]  0700-02-29 00:00:00.000000000 | [check stops the run] [text]  0700-02-29 00:00:00.000000000 | [check stops the run] [text]  0700-02-29 00:00:00.000000000 | [check stops the run] [text]  0700-02-29 00:00:00.000000000 | [check stops the run] [text]  0700-02-29 00:00:00.000000000 | [check stops the run] [text]  0700-02-29 00:00:00.000000000 | [check stops the run] [text]  0700-02-29 00:00:00.000000000 | [check stops the run] [text]  0700-02-29 00:00:00.000000000 | [check stops the run] [text]  0700-02-29 00:00:00.000000000 | [check stops the run] [text]  0700-02-29 00:00:00.000000000 | [check stops the run] [text]  0700-02-29 00:00:00.000000000 | [check stops the run] [text]  0700-02-29 00:00:00.000000000 | [check stops the run] [text]  0700-02-29 00:00:00.000000000 |
+| 7 | 0900-02-29 00:00:00.000000 | [check stops the run] [text]  0900-02-29 00:00:00.000000000 | [check stops the run] [text]  0900-02-29 00:00:00.000000000 | [check stops the run] [text]  0900-02-29 00:00:00.000000000 | [check stops the run] [text]  0900-02-29 00:00:00.000000000 | [check stops the run] [text]  0900-02-29 00:00:00.000000000 | [check stops the run] [text]  0900-02-29 00:00:00.000000000 | [check stops the run] [text]  0900-02-29 00:00:00.000000000 | [check stops the run] [text]  0900-02-29 00:00:00.000000000 | [check stops the run] [text]  0900-02-29 00:00:00.000000000 | [check stops the run] [text]  0900-02-29 00:00:00.000000000 | [check stops the run] [text]  0900-02-29 00:00:00.000000000 | [check stops the run] [text]  0900-02-29 00:00:00.000000000 | [check stops the run] [text]  0900-02-29 00:00:00.000000000 |
+| 8 | 1000-02-29 00:00:00.000000 | [check stops the run] [text]  1000-02-29 00:00:00.000000000 | [check stops the run] [text]  1000-02-29 00:00:00.000000000 | [check stops the run] [text]  1000-02-29 00:00:00.000000000 | [check stops the run] [text]  1000-02-29 00:00:00.000000000 | [check stops the run] [text]  1000-02-29 00:00:00.000000000 | [check stops the run] [text]  1000-02-29 00:00:00.000000000 | [check stops the run] [text]  1000-02-29 00:00:00.000000000 | [check stops the run] [text]  1000-02-29 00:00:00.000000000 | [check stops the run] [text]  1000-02-29 00:00:00.000000000 | [check stops the run] [text]  1000-02-29 00:00:00.000000000 | [check stops the run] [text]  1000-02-29 00:00:00.000000000 | [check stops the run] [text]  1000-02-29 00:00:00.000000000 | [check stops the run] [text]  1000-02-29 00:00:00.000000000 |
+| 9 | 1100-02-29 00:00:00.000000 | [check stops the run] [text]  1100-02-29 00:00:00.000000000 | [check stops the run] [text]  1100-02-29 00:00:00.000000000 | [check stops the run] [text]  1100-02-29 00:00:00.000000000 | [check stops the run] [text]  1100-02-29 00:00:00.000000000 | [check stops the run] [text]  1100-02-29 00:00:00.000000000 | [check stops the run] [text]  1100-02-29 00:00:00.000000000 | [check stops the run] [text]  1100-02-29 00:00:00.000000000 | [check stops the run] [text]  1100-02-29 00:00:00.000000000 | [check stops the run] [text]  1100-02-29 00:00:00.000000000 | [check stops the run] [text]  1100-02-29 00:00:00.000000000 | [check stops the run] [text]  1100-02-29 00:00:00.000000000 | [check stops the run] [text]  1100-02-29 00:00:00.000000000 | [check stops the run] [text]  1100-02-29 00:00:00.000000000 |
+| 10 | 1300-02-29 00:00:00.000000 | [check stops the run] [text]  1300-02-29 00:00:00.000000000 | [check stops the run] [text]  1300-02-29 00:00:00.000000000 | [check stops the run] [text]  1300-02-29 00:00:00.000000000 | [check stops the run] [text]  1300-02-29 00:00:00.000000000 | [check stops the run] [text]  1300-02-29 00:00:00.000000000 | [check stops the run] [text]  1300-02-29 00:00:00.000000000 | [check stops the run] [text]  1300-02-29 00:00:00.000000000 | [check stops the run] [text]  1300-02-29 00:00:00.000000000 | [check stops the run] [text]  1300-02-29 00:00:00.000000000 | [check stops the run] [text]  1300-02-29 00:00:00.000000000 | [check stops the run] [text]  1300-02-29 00:00:00.000000000 | [check stops the run] [text]  1300-02-29 00:00:00.000000000 | [check stops the run] [text]  1300-02-29 00:00:00.000000000 |
+| 11 | 1400-02-29 00:00:00.000000 | [check stops the run] [text]  1400-02-29 00:00:00.000000000 | [check stops the run] [text]  1400-02-29 00:00:00.000000000 | [check stops the run] [text]  1400-02-29 00:00:00.000000000 | [check stops the run] [text]  1400-02-29 00:00:00.000000000 | [check stops the run] [text]  1400-02-29 00:00:00.000000000 | [check stops the run] [text]  1400-02-29 00:00:00.000000000 | [check stops the run] [text]  1400-02-29 00:00:00.000000000 | [check stops the run] [text]  1400-02-29 00:00:00.000000000 | [check stops the run] [text]  1400-02-29 00:00:00.000000000 | [check stops the run] [text]  1400-02-29 00:00:00.000000000 | [check stops the run] [text]  1400-02-29 00:00:00.000000000 | [check stops the run] [text]  1400-02-29 00:00:00.000000000 | [check stops the run] [text]  1400-02-29 00:00:00.000000000 |
+| 12 | 1500-02-29 23:59:59.000000 | [check stops the run] [text]  1500-02-29 23:59:59.000000000 | [check stops the run] [text]  1500-02-29 23:59:59.000000000 | [check stops the run] [text]  1500-02-29 23:59:59.000000000 | [check stops the run] [text]  1500-02-29 23:59:59.000000000 | [check stops the run] [text]  1500-02-29 23:59:59.000000000 | [check stops the run] [text]  1500-02-29 23:59:59.000000000 | [check stops the run] [text]  1500-02-29 23:59:59.000000000 | [check stops the run] [text]  1500-02-29 23:59:59.000000000 | [check stops the run] [text]  1500-02-29 23:59:59.000000000 | [check stops the run] [text]  1500-02-29 23:59:59.000000000 | [check stops the run] [text]  1500-02-29 23:59:59.000000000 | [check stops the run] [text]  1500-02-29 23:59:59.000000000 | [check stops the run] [text]  1500-02-29 23:59:59.000000000 |
+| 13 | -0001-12-31 00:00:00.000000 | [check stops the run] [text] -0001-12-31 00:00:00.000000000 | [check stops the run] [text] -0001-12-31 00:00:00.000000000 | [check stops the run] [text] -0001-12-31 00:00:00.000000000 | [check stops the run] [text] -0001-12-31 00:00:00.000000000 | [check stops the run] [text] -0001-12-31 00:00:00.000000000 | [check stops the run] [text] -0001-12-31 00:00:00.000000000 | [check stops the run] [text] -0001-12-31 00:00:00.000000000 | [check stops the run] [text] -0001-12-31 00:00:00.000000000 | [check stops the run] [text] -0001-12-31 00:00:00.000000000 | [check stops the run] [text] -0001-12-31 00:00:00.000000000 | [check stops the run] [text] -0001-12-31 00:00:00.000000000 | [check stops the run] [text] -0001-12-31 00:00:00.000000000 | [check stops the run] [text] -0001-12-31 00:00:00.000000000 |
+| 14 | -0044-03-15 12:00:00.000000 | [check stops the run] [text] -0044-03-15 12:00:00.000000000 | [check stops the run] [text] -0044-03-15 12:00:00.000000000 | [check stops the run] [text] -0044-03-15 12:00:00.000000000 | [check stops the run] [text] -0044-03-15 12:00:00.000000000 | [check stops the run] [text] -0044-03-15 12:00:00.000000000 | [check stops the run] [text] -0044-03-15 12:00:00.000000000 | [check stops the run] [text] -0044-03-15 12:00:00.000000000 | [check stops the run] [text] -0044-03-15 12:00:00.000000000 | [check stops the run] [text] -0044-03-15 12:00:00.000000000 | [check stops the run] [text] -0044-03-15 12:00:00.000000000 | [check stops the run] [text] -0044-03-15 12:00:00.000000000 | [check stops the run] [text] -0044-03-15 12:00:00.000000000 | [check stops the run] [text] -0044-03-15 12:00:00.000000000 |
+| 15 | -4712-01-01 00:00:00.000000 | [check stops the run] [text] -4712-01-01 00:00:00.000000000 | [check stops the run] [text] -4712-01-01 00:00:00.000000000 | [check stops the run] [text] -4712-01-01 00:00:00.000000000 | [check stops the run] [text] -4712-01-01 00:00:00.000000000 | [check stops the run] [text] -4712-01-01 00:00:00.000000000 | [check stops the run] [text] -4712-01-01 00:00:00.000000000 | [check stops the run] [text] -4712-01-01 00:00:00.000000000 | [check stops the run] [text] -4712-01-01 00:00:00.000000000 | [check stops the run] [text] -4712-01-01 00:00:00.000000000 | [check stops the run] [text] -4712-01-01 00:00:00.000000000 | [check stops the run] [text] -4712-01-01 00:00:00.000000000 | [check stops the run] [text] -4712-01-01 00:00:00.000000000 | [check stops the run] [text] -4712-01-01 00:00:00.000000000 |
+
+**TL `TIMESTAMP(6) WITH LOCAL TIME ZONE`**: rows where a path would not load what Oracle prints (`=` is the same; `[check stops the run]` is a column the check before writing failed, shown as it was staged; `[caught]` a value option B's hidden column caught; `-` a path that failed). 16 rows in all. Right on every row: .
+
+| ID | Oracle prints | ext | asis/UTC | asis+relabel/UTC | A/UTC | B/UTC | ltzraw/UTC | asis/no option | ltzraw/no option | asis/Sydney | fields/Sydney | A/Sydney | asis/UTC, session zone left | B/Sydney |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 0100-02-29 00:00:00.000000 | [check stops the run] 0100-02-27 00:00:00.000000 | [check stops the run] 0100-03-01 00:00:00.000000 | [check stops the run] 0100-03-02 00:00:00.000000 | [check stops the run] [text]  0100-02-29 00:00:00.000000000 | [caught] | [check stops the run] 0100-03-01 00:00:00.000000 | [check stops the run] 0100-03-01 00:00:00.000000 | [check stops the run] 0100-03-01 00:00:00.000000 | [check stops the run] 0100-03-01 00:00:00.000000 | [check stops the run] 0100-03-01 00:00:00.000000 | [check stops the run] [text]  0100-02-29 00:00:00.000000000 | [check stops the run] 0100-03-01 00:00:00.000000 | [caught] |
+| 2 | 0200-02-29 12:34:56.000000 | [check stops the run] 0200-02-28 12:34:56.000000 | [check stops the run] 0200-03-01 12:34:56.000000 | [check stops the run] 0200-03-01 12:34:56.000000 | [check stops the run] [text]  0200-02-29 12:34:56.000000000 | [caught] | [check stops the run] 0200-03-01 12:34:56.000000 | [check stops the run] 0200-03-01 12:34:56.000000 | [check stops the run] 0200-03-01 12:34:56.000000 | [check stops the run] 0200-03-01 12:34:56.000000 | [check stops the run] 0200-03-01 12:34:56.000000 | [check stops the run] [text]  0200-02-29 12:34:56.000000000 | [check stops the run] 0200-03-01 12:34:56.000000 | [caught] |
+| 3 | 0300-02-29 00:00:00.000000 | [check stops the run] 0300-03-01 00:00:00.000000 | [check stops the run] 0300-03-01 00:00:00.000000 | NULL | [check stops the run] [text]  0300-02-29 00:00:00.000000000 | [caught] | [check stops the run] 0300-03-01 00:00:00.000000 | [check stops the run] 0300-03-01 00:00:00.000000 | [check stops the run] 0300-03-01 00:00:00.000000 | [check stops the run] 0300-03-01 00:00:00.000000 | [check stops the run] 0300-03-01 00:00:00.000000 | [check stops the run] [text]  0300-02-29 00:00:00.000000000 | [check stops the run] 0300-03-01 00:00:00.000000 | [caught] |
+| 4 | 0500-02-29 00:00:00.000000 | [check stops the run] 0500-03-02 00:00:00.000000 | [check stops the run] 0500-03-01 00:00:00.000000 | [check stops the run] 0500-02-28 00:00:00.000000 | [check stops the run] [text]  0500-02-29 00:00:00.000000000 | [caught] | [check stops the run] 0500-03-01 00:00:00.000000 | [check stops the run] 0500-03-01 00:00:00.000000 | [check stops the run] 0500-03-01 00:00:00.000000 | [check stops the run] 0500-03-01 00:00:00.000000 | [check stops the run] 0500-03-01 00:00:00.000000 | [check stops the run] [text]  0500-02-29 00:00:00.000000000 | [check stops the run] 0500-03-01 00:00:00.000000 | [caught] |
+| 5 | 0600-02-29 00:00:00.000000 | [check stops the run] 0600-03-03 00:00:00.000000 | [check stops the run] 0600-03-01 00:00:00.000000 | [check stops the run] 0600-02-27 00:00:00.000000 | [check stops the run] [text]  0600-02-29 00:00:00.000000000 | [caught] | [check stops the run] 0600-03-01 00:00:00.000000 | [check stops the run] 0600-03-01 00:00:00.000000 | [check stops the run] 0600-03-01 00:00:00.000000 | [check stops the run] 0600-03-01 00:00:00.000000 | [check stops the run] 0600-03-01 00:00:00.000000 | [check stops the run] [text]  0600-02-29 00:00:00.000000000 | [check stops the run] 0600-03-01 00:00:00.000000 | [caught] |
+| 6 | 0700-02-29 00:00:00.000000 | [check stops the run] 0700-03-04 00:00:00.000000 | [check stops the run] 0700-03-01 00:00:00.000000 | [check stops the run] 0700-02-26 00:00:00.000000 | [check stops the run] [text]  0700-02-29 00:00:00.000000000 | [caught] | [check stops the run] 0700-03-01 00:00:00.000000 | [check stops the run] 0700-03-01 00:00:00.000000 | [check stops the run] 0700-03-01 00:00:00.000000 | [check stops the run] 0700-03-01 00:00:00.000000 | [check stops the run] 0700-03-01 00:00:00.000000 | [check stops the run] [text]  0700-02-29 00:00:00.000000000 | [check stops the run] 0700-03-01 00:00:00.000000 | [caught] |
+| 7 | 0900-02-29 00:00:00.000000 | [check stops the run] 0900-03-05 00:00:00.000000 | [check stops the run] 0900-03-01 00:00:00.000000 | [check stops the run] 0900-02-25 00:00:00.000000 | [check stops the run] [text]  0900-02-29 00:00:00.000000000 | [caught] | [check stops the run] 0900-03-01 00:00:00.000000 | [check stops the run] 0900-03-01 00:00:00.000000 | [check stops the run] 0900-03-01 00:00:00.000000 | [check stops the run] 0900-03-01 00:00:00.000000 | [check stops the run] 0900-03-01 00:00:00.000000 | [check stops the run] [text]  0900-02-29 00:00:00.000000000 | [check stops the run] 0900-03-01 00:00:00.000000 | [caught] |
+| 8 | 1000-02-29 00:00:00.000000 | [check stops the run] 1000-03-06 00:00:00.000000 | [check stops the run] 1000-03-01 00:00:00.000000 | [check stops the run] 1000-02-24 00:00:00.000000 | [check stops the run] [text]  1000-02-29 00:00:00.000000000 | [caught] | [check stops the run] 1000-03-01 00:00:00.000000 | [check stops the run] 1000-03-01 00:00:00.000000 | [check stops the run] 1000-03-01 00:00:00.000000 | [check stops the run] 1000-03-01 00:00:00.000000 | [check stops the run] 1000-03-01 00:00:00.000000 | [check stops the run] [text]  1000-02-29 00:00:00.000000000 | [check stops the run] 1000-03-01 00:00:00.000000 | [caught] |
+| 9 | 1100-02-29 00:00:00.000000 | [check stops the run] 1100-03-07 00:00:00.000000 | [check stops the run] 1100-03-01 00:00:00.000000 | [check stops the run] 1100-02-23 00:00:00.000000 | [check stops the run] [text]  1100-02-29 00:00:00.000000000 | [caught] | [check stops the run] 1100-03-01 00:00:00.000000 | [check stops the run] 1100-03-01 00:00:00.000000 | [check stops the run] 1100-03-01 00:00:00.000000 | [check stops the run] 1100-03-01 00:00:00.000000 | [check stops the run] 1100-03-01 00:00:00.000000 | [check stops the run] [text]  1100-02-29 00:00:00.000000000 | [check stops the run] 1100-03-01 00:00:00.000000 | [caught] |
+| 10 | 1300-02-29 00:00:00.000000 | [check stops the run] 1300-03-08 00:00:00.000000 | [check stops the run] 1300-03-01 00:00:00.000000 | [check stops the run] 1300-02-22 00:00:00.000000 | [check stops the run] [text]  1300-02-29 00:00:00.000000000 | [caught] | [check stops the run] 1300-03-01 00:00:00.000000 | [check stops the run] 1300-03-01 00:00:00.000000 | [check stops the run] 1300-03-01 00:00:00.000000 | [check stops the run] 1300-03-01 00:00:00.000000 | [check stops the run] 1300-03-01 00:00:00.000000 | [check stops the run] [text]  1300-02-29 00:00:00.000000000 | [check stops the run] 1300-03-01 00:00:00.000000 | [caught] |
+| 11 | 1400-02-29 00:00:00.000000 | [check stops the run] 1400-03-09 00:00:00.000000 | [check stops the run] 1400-03-01 00:00:00.000000 | [check stops the run] 1400-02-21 00:00:00.000000 | [check stops the run] [text]  1400-02-29 00:00:00.000000000 | [caught] | [check stops the run] 1400-03-01 00:00:00.000000 | [check stops the run] 1400-03-01 00:00:00.000000 | [check stops the run] 1400-03-01 00:00:00.000000 | [check stops the run] 1400-03-01 00:00:00.000000 | [check stops the run] 1400-03-01 00:00:00.000000 | [check stops the run] [text]  1400-02-29 00:00:00.000000000 | [check stops the run] 1400-03-01 00:00:00.000000 | [caught] |
+| 12 | 1500-02-29 23:59:59.000000 | [check stops the run] 1500-03-10 23:59:59.000000 | [check stops the run] 1500-03-01 23:59:59.000000 | [check stops the run] 1500-02-20 23:59:59.000000 | [check stops the run] [text]  1500-02-29 23:59:59.000000000 | [caught] | [check stops the run] 1500-03-01 23:59:59.000000 | [check stops the run] 1500-03-01 23:59:59.000000 | [check stops the run] 1500-03-01 23:59:59.000000 | [check stops the run] 1500-03-01 23:59:59.000000 | [check stops the run] 1500-03-01 23:59:59.000000 | [check stops the run] [text]  1500-02-29 23:59:59.000000000 | [check stops the run] 1500-03-01 23:59:59.000000 | [caught] |
+| 13 | -0001-12-31 00:00:00.000000 | [check stops the run] -1-12-29 00:00:00.000000 | [check stops the run] -1-12-31 00:00:00.000000 | [check stops the run] 0000-01-02 00:00:00.000000 | [check stops the run] [text] -0001-12-31 00:00:00.000000000 | [caught] | [check stops the run] -1-12-31 00:00:00.000000 | [check stops the run] -1-12-31 00:00:00.000000 | [check stops the run] -1-12-31 00:00:00.000000 | [check stops the run] -1-12-31 00:00:00.000000 | [check stops the run] -1-12-31 00:00:00.000000 | [check stops the run] [text] -0001-12-31 00:00:00.000000000 | [check stops the run] -1-12-31 00:00:00.000000 | [caught] |
+| 14 | -0044-03-15 12:00:00.000000 | [check stops the run] -44-03-13 12:00:00.000000 | [check stops the run] -44-03-15 12:00:00.000000 | [check stops the run] -44-03-17 12:00:00.000000 | [check stops the run] [text] -0044-03-15 12:00:00.000000000 | [caught] | [check stops the run] -44-03-15 12:00:00.000000 | [check stops the run] -44-03-15 12:00:00.000000 | [check stops the run] -44-03-15 12:00:00.000000 | [check stops the run] -44-03-15 12:00:00.000000 | [check stops the run] -44-03-15 12:00:00.000000 | [check stops the run] [text] -0044-03-15 12:00:00.000000000 | [check stops the run] -44-03-15 12:00:00.000000 | [caught] |
+| 15 | -4712-01-01 00:00:00.000000 | [check stops the run] -4713-11-25 00:00:00.000000 | [check stops the run] -4712-01-01 00:00:00.000000 | [check stops the run] -4712-02-08 00:00:00.000000 | [check stops the run] [text] -4712-01-01 00:00:00.000000000 | [caught] | [check stops the run] -4712-01-01 00:00:00.000000 | [check stops the run] -4712-01-01 00:00:00.000000 | [check stops the run] -4712-01-01 00:00:00.000000 | [check stops the run] -4712-01-01 00:00:00.000000 | [check stops the run] -4712-01-01 00:00:00.000000 | [check stops the run] [text] -4712-01-01 00:00:00.000000000 | [check stops the run] -4712-01-01 00:00:00.000000 | [caught] |
+| 16 | NULL | = | = | = | = | [caught] | = | = | = | = | = | = | = | [caught] |
+
+**TL9 `TIMESTAMP(9) WITH LOCAL TIME ZONE`**: rows where a path would not load what Oracle prints (`=` is the same; `[check stops the run]` is a column the check before writing failed, shown as it was staged; `[caught]` a value option B's hidden column caught; `-` a path that failed). 16 rows in all. Right on every row: .
+
+| ID | Oracle prints | ext | asis/UTC | asis+relabel/UTC | A/UTC | B/UTC | ltzraw/UTC | asis/no option | ltzraw/no option | asis/Sydney | fields/Sydney | A/Sydney | asis/UTC, session zone left | B/Sydney |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 0100-02-29 00:00:00.000000 | [check stops the run] [text]  0100-02-29 00:00:00.000000000 | [check stops the run] [text]  0100-02-29 00:00:00.000000000 | [check stops the run] [text]  0100-02-29 00:00:00.000000000 | [check stops the run] [text]  0100-02-29 00:00:00.000000000 | [check stops the run] [text]  0100-02-29 00:00:00.000000000 | [check stops the run] [text]  0100-02-29 00:00:00.000000000 | [check stops the run] [text]  0100-02-29 00:00:00.000000000 | [check stops the run] [text]  0100-02-29 00:00:00.000000000 | [check stops the run] [text]  0100-02-29 00:00:00.000000000 | [check stops the run] [text]  0100-02-29 00:00:00.000000000 | [check stops the run] [text]  0100-02-29 00:00:00.000000000 | [check stops the run] [text]  0100-02-29 00:00:00.000000000 | [check stops the run] [text]  0100-02-29 00:00:00.000000000 |
+| 2 | 0200-02-29 12:34:56.000000 | [check stops the run] [text]  0200-02-29 12:34:56.000000000 | [check stops the run] [text]  0200-02-29 12:34:56.000000000 | [check stops the run] [text]  0200-02-29 12:34:56.000000000 | [check stops the run] [text]  0200-02-29 12:34:56.000000000 | [check stops the run] [text]  0200-02-29 12:34:56.000000000 | [check stops the run] [text]  0200-02-29 12:34:56.000000000 | [check stops the run] [text]  0200-02-29 12:34:56.000000000 | [check stops the run] [text]  0200-02-29 12:34:56.000000000 | [check stops the run] [text]  0200-02-29 12:34:56.000000000 | [check stops the run] [text]  0200-02-29 12:34:56.000000000 | [check stops the run] [text]  0200-02-29 12:34:56.000000000 | [check stops the run] [text]  0200-02-29 12:34:56.000000000 | [check stops the run] [text]  0200-02-29 12:34:56.000000000 |
+| 3 | 0300-02-29 00:00:00.000000 | [check stops the run] [text]  0300-02-29 00:00:00.000000000 | [check stops the run] [text]  0300-02-29 00:00:00.000000000 | [check stops the run] [text]  0300-02-29 00:00:00.000000000 | [check stops the run] [text]  0300-02-29 00:00:00.000000000 | [check stops the run] [text]  0300-02-29 00:00:00.000000000 | [check stops the run] [text]  0300-02-29 00:00:00.000000000 | [check stops the run] [text]  0300-02-29 00:00:00.000000000 | [check stops the run] [text]  0300-02-29 00:00:00.000000000 | [check stops the run] [text]  0300-02-29 00:00:00.000000000 | [check stops the run] [text]  0300-02-29 00:00:00.000000000 | [check stops the run] [text]  0300-02-29 00:00:00.000000000 | [check stops the run] [text]  0300-02-29 00:00:00.000000000 | [check stops the run] [text]  0300-02-29 00:00:00.000000000 |
+| 4 | 0500-02-29 00:00:00.000000 | [check stops the run] [text]  0500-02-29 00:00:00.000000000 | [check stops the run] [text]  0500-02-29 00:00:00.000000000 | [check stops the run] [text]  0500-02-29 00:00:00.000000000 | [check stops the run] [text]  0500-02-29 00:00:00.000000000 | [check stops the run] [text]  0500-02-29 00:00:00.000000000 | [check stops the run] [text]  0500-02-29 00:00:00.000000000 | [check stops the run] [text]  0500-02-29 00:00:00.000000000 | [check stops the run] [text]  0500-02-29 00:00:00.000000000 | [check stops the run] [text]  0500-02-29 00:00:00.000000000 | [check stops the run] [text]  0500-02-29 00:00:00.000000000 | [check stops the run] [text]  0500-02-29 00:00:00.000000000 | [check stops the run] [text]  0500-02-29 00:00:00.000000000 | [check stops the run] [text]  0500-02-29 00:00:00.000000000 |
+| 5 | 0600-02-29 00:00:00.000000 | [check stops the run] [text]  0600-02-29 00:00:00.000000000 | [check stops the run] [text]  0600-02-29 00:00:00.000000000 | [check stops the run] [text]  0600-02-29 00:00:00.000000000 | [check stops the run] [text]  0600-02-29 00:00:00.000000000 | [check stops the run] [text]  0600-02-29 00:00:00.000000000 | [check stops the run] [text]  0600-02-29 00:00:00.000000000 | [check stops the run] [text]  0600-02-29 00:00:00.000000000 | [check stops the run] [text]  0600-02-29 00:00:00.000000000 | [check stops the run] [text]  0600-02-29 00:00:00.000000000 | [check stops the run] [text]  0600-02-29 00:00:00.000000000 | [check stops the run] [text]  0600-02-29 00:00:00.000000000 | [check stops the run] [text]  0600-02-29 00:00:00.000000000 | [check stops the run] [text]  0600-02-29 00:00:00.000000000 |
+| 6 | 0700-02-29 00:00:00.000000 | [check stops the run] [text]  0700-02-29 00:00:00.000000000 | [check stops the run] [text]  0700-02-29 00:00:00.000000000 | [check stops the run] [text]  0700-02-29 00:00:00.000000000 | [check stops the run] [text]  0700-02-29 00:00:00.000000000 | [check stops the run] [text]  0700-02-29 00:00:00.000000000 | [check stops the run] [text]  0700-02-29 00:00:00.000000000 | [check stops the run] [text]  0700-02-29 00:00:00.000000000 | [check stops the run] [text]  0700-02-29 00:00:00.000000000 | [check stops the run] [text]  0700-02-29 00:00:00.000000000 | [check stops the run] [text]  0700-02-29 00:00:00.000000000 | [check stops the run] [text]  0700-02-29 00:00:00.000000000 | [check stops the run] [text]  0700-02-29 00:00:00.000000000 | [check stops the run] [text]  0700-02-29 00:00:00.000000000 |
+| 7 | 0900-02-29 00:00:00.000000 | [check stops the run] [text]  0900-02-29 00:00:00.000000000 | [check stops the run] [text]  0900-02-29 00:00:00.000000000 | [check stops the run] [text]  0900-02-29 00:00:00.000000000 | [check stops the run] [text]  0900-02-29 00:00:00.000000000 | [check stops the run] [text]  0900-02-29 00:00:00.000000000 | [check stops the run] [text]  0900-02-29 00:00:00.000000000 | [check stops the run] [text]  0900-02-29 00:00:00.000000000 | [check stops the run] [text]  0900-02-29 00:00:00.000000000 | [check stops the run] [text]  0900-02-29 00:00:00.000000000 | [check stops the run] [text]  0900-02-29 00:00:00.000000000 | [check stops the run] [text]  0900-02-29 00:00:00.000000000 | [check stops the run] [text]  0900-02-29 00:00:00.000000000 | [check stops the run] [text]  0900-02-29 00:00:00.000000000 |
+| 8 | 1000-02-29 00:00:00.000000 | [check stops the run] [text]  1000-02-29 00:00:00.000000000 | [check stops the run] [text]  1000-02-29 00:00:00.000000000 | [check stops the run] [text]  1000-02-29 00:00:00.000000000 | [check stops the run] [text]  1000-02-29 00:00:00.000000000 | [check stops the run] [text]  1000-02-29 00:00:00.000000000 | [check stops the run] [text]  1000-02-29 00:00:00.000000000 | [check stops the run] [text]  1000-02-29 00:00:00.000000000 | [check stops the run] [text]  1000-02-29 00:00:00.000000000 | [check stops the run] [text]  1000-02-29 00:00:00.000000000 | [check stops the run] [text]  1000-02-29 00:00:00.000000000 | [check stops the run] [text]  1000-02-29 00:00:00.000000000 | [check stops the run] [text]  1000-02-29 00:00:00.000000000 | [check stops the run] [text]  1000-02-29 00:00:00.000000000 |
+| 9 | 1100-02-29 00:00:00.000000 | [check stops the run] [text]  1100-02-29 00:00:00.000000000 | [check stops the run] [text]  1100-02-29 00:00:00.000000000 | [check stops the run] [text]  1100-02-29 00:00:00.000000000 | [check stops the run] [text]  1100-02-29 00:00:00.000000000 | [check stops the run] [text]  1100-02-29 00:00:00.000000000 | [check stops the run] [text]  1100-02-29 00:00:00.000000000 | [check stops the run] [text]  1100-02-29 00:00:00.000000000 | [check stops the run] [text]  1100-02-29 00:00:00.000000000 | [check stops the run] [text]  1100-02-29 00:00:00.000000000 | [check stops the run] [text]  1100-02-29 00:00:00.000000000 | [check stops the run] [text]  1100-02-29 00:00:00.000000000 | [check stops the run] [text]  1100-02-29 00:00:00.000000000 | [check stops the run] [text]  1100-02-29 00:00:00.000000000 |
+| 10 | 1300-02-29 00:00:00.000000 | [check stops the run] [text]  1300-02-29 00:00:00.000000000 | [check stops the run] [text]  1300-02-29 00:00:00.000000000 | [check stops the run] [text]  1300-02-29 00:00:00.000000000 | [check stops the run] [text]  1300-02-29 00:00:00.000000000 | [check stops the run] [text]  1300-02-29 00:00:00.000000000 | [check stops the run] [text]  1300-02-29 00:00:00.000000000 | [check stops the run] [text]  1300-02-29 00:00:00.000000000 | [check stops the run] [text]  1300-02-29 00:00:00.000000000 | [check stops the run] [text]  1300-02-29 00:00:00.000000000 | [check stops the run] [text]  1300-02-29 00:00:00.000000000 | [check stops the run] [text]  1300-02-29 00:00:00.000000000 | [check stops the run] [text]  1300-02-29 00:00:00.000000000 | [check stops the run] [text]  1300-02-29 00:00:00.000000000 |
+| 11 | 1400-02-29 00:00:00.000000 | [check stops the run] [text]  1400-02-29 00:00:00.000000000 | [check stops the run] [text]  1400-02-29 00:00:00.000000000 | [check stops the run] [text]  1400-02-29 00:00:00.000000000 | [check stops the run] [text]  1400-02-29 00:00:00.000000000 | [check stops the run] [text]  1400-02-29 00:00:00.000000000 | [check stops the run] [text]  1400-02-29 00:00:00.000000000 | [check stops the run] [text]  1400-02-29 00:00:00.000000000 | [check stops the run] [text]  1400-02-29 00:00:00.000000000 | [check stops the run] [text]  1400-02-29 00:00:00.000000000 | [check stops the run] [text]  1400-02-29 00:00:00.000000000 | [check stops the run] [text]  1400-02-29 00:00:00.000000000 | [check stops the run] [text]  1400-02-29 00:00:00.000000000 | [check stops the run] [text]  1400-02-29 00:00:00.000000000 |
+| 12 | 1500-02-29 23:59:59.000000 | [check stops the run] [text]  1500-02-29 23:59:59.000000000 | [check stops the run] [text]  1500-02-29 23:59:59.000000000 | [check stops the run] [text]  1500-02-29 23:59:59.000000000 | [check stops the run] [text]  1500-02-29 23:59:59.000000000 | [check stops the run] [text]  1500-02-29 23:59:59.000000000 | [check stops the run] [text]  1500-02-29 23:59:59.000000000 | [check stops the run] [text]  1500-02-29 23:59:59.000000000 | [check stops the run] [text]  1500-02-29 23:59:59.000000000 | [check stops the run] [text]  1500-02-29 23:59:59.000000000 | [check stops the run] [text]  1500-02-29 23:59:59.000000000 | [check stops the run] [text]  1500-02-29 23:59:59.000000000 | [check stops the run] [text]  1500-02-29 23:59:59.000000000 | [check stops the run] [text]  1500-02-29 23:59:59.000000000 |
+| 13 | -0001-12-31 00:00:00.000000 | [check stops the run] [text] -0001-12-31 00:00:00.000000000 | [check stops the run] [text] -0001-12-31 00:00:00.000000000 | [check stops the run] [text] -0001-12-31 00:00:00.000000000 | [check stops the run] [text] -0001-12-31 00:00:00.000000000 | [check stops the run] [text] -0001-12-31 00:00:00.000000000 | [check stops the run] [text] -0001-12-31 00:00:00.000000000 | [check stops the run] [text] -0001-12-31 00:00:00.000000000 | [check stops the run] [text] -0001-12-31 00:00:00.000000000 | [check stops the run] [text] -0001-12-31 00:00:00.000000000 | [check stops the run] [text] -0001-12-31 00:00:00.000000000 | [check stops the run] [text] -0001-12-31 00:00:00.000000000 | [check stops the run] [text] -0001-12-31 00:00:00.000000000 | [check stops the run] [text] -0001-12-31 00:00:00.000000000 |
+| 14 | -0044-03-15 12:00:00.000000 | [check stops the run] [text] -0044-03-15 12:00:00.000000000 | [check stops the run] [text] -0044-03-15 12:00:00.000000000 | [check stops the run] [text] -0044-03-15 12:00:00.000000000 | [check stops the run] [text] -0044-03-15 12:00:00.000000000 | [check stops the run] [text] -0044-03-15 12:00:00.000000000 | [check stops the run] [text] -0044-03-15 12:00:00.000000000 | [check stops the run] [text] -0044-03-15 12:00:00.000000000 | [check stops the run] [text] -0044-03-15 12:00:00.000000000 | [check stops the run] [text] -0044-03-15 12:00:00.000000000 | [check stops the run] [text] -0044-03-15 12:00:00.000000000 | [check stops the run] [text] -0044-03-15 12:00:00.000000000 | [check stops the run] [text] -0044-03-15 12:00:00.000000000 | [check stops the run] [text] -0044-03-15 12:00:00.000000000 |
+| 15 | -4712-01-01 00:00:00.000000 | [check stops the run] [text] -4712-01-01 00:00:00.000000000 | [check stops the run] [text] -4712-01-01 00:00:00.000000000 | [check stops the run] [text] -4712-01-01 00:00:00.000000000 | [check stops the run] [text] -4712-01-01 00:00:00.000000000 | [check stops the run] [text] -4712-01-01 00:00:00.000000000 | [check stops the run] [text] -4712-01-01 00:00:00.000000000 | [check stops the run] [text] -4712-01-01 00:00:00.000000000 | [check stops the run] [text] -4712-01-01 00:00:00.000000000 | [check stops the run] [text] -4712-01-01 00:00:00.000000000 | [check stops the run] [text] -4712-01-01 00:00:00.000000000 | [check stops the run] [text] -4712-01-01 00:00:00.000000000 | [check stops the run] [text] -4712-01-01 00:00:00.000000000 | [check stops the run] [text] -4712-01-01 00:00:00.000000000 |
+
+## Every day from 0001-01-01 to 1600-01-01, binary through go-ora
+
+- SERVER LOCATION=UTC: 584025 days read. The `time.Time`'s own year, month and day differ from Oracle's printed date on 12: 0100-02-29→0100-03-01, 0200-02-29→0200-03-01, 0300-02-29→0300-03-01, 0500-02-29→0500-03-01, 0600-02-29→0600-03-01, 0700-02-29→0700-03-01, 0900-02-29→0900-03-01, 1000-02-29→1000-03-01, 1100-02-29→1100-03-01, 1300-02-29→1300-03-01, 1400-02-29→1400-03-01, 1500-02-29→1500-03-01. The instant, which is what duckdb-go writes, is on another date than Oracle prints on 12 days.
+- SERVER LOCATION=Australia/Sydney: 584025 days read. The `time.Time`'s own year, month and day differ from Oracle's printed date on 12: 0100-02-29→0100-03-01, 0200-02-29→0200-03-01, 0300-02-29→0300-03-01, 0500-02-29→0500-03-01, 0600-02-29→0600-03-01, 0700-02-29→0700-03-01, 0900-02-29→0900-03-01, 1000-02-29→1000-03-01, 1100-02-29→1100-03-01, 1300-02-29→1300-03-01, 1400-02-29→1400-03-01, 1500-02-29→1500-03-01. The instant, which is what duckdb-go writes, is on another date than Oracle prints on 12 days.
+
+## Bytes the character set has no character for
+
+Every byte from 0x80 to 0xFF, stored with `UTL_RAW.CAST_TO_VARCHAR2` in a `WE8MSWIN1252` database: row ID is byte − 0x7F, so 0x81 is ID 2, 0x8D ID 14, 0x8F ID 16, 0x90 ID 17, 0x9D ID 30.
+
+### Table BYTES
+
+Columns: VARCHAR2(10), CHAR(2).
+
+- **extension (today)**: check before writing: none
+- **go-ora, dates as they come, no relabel**: check before writing: none
+  - 258 cells compared with the extension's, 0 differ.
+
+
+The extension's `VC` as UTF-8 bytes in hex, by ID (first 40): 1:E282AC 2:C281 3:E2809A 4:C692 5:E2809E 6:E280A6 7:E280A0 8:E280A1 9:CB86 10:E280B0 11:C5A0 12:E280B9 13:C592 14:C28D 15:C5BD 16:C28F 17:C290 18:E28098 19:E28099 20:E2809C 21:E2809D 22:E280A2 23:E28093 24:E28094 25:CB9C 26:E284A2 27:C5A1 28:E280BA 29:C593 30:C29D 31:C5BE 32:C5B8 33:C2A0 34:C2A1 35:C2A2 36:C2A3 37:C2A4 38:C2A5 39:C2A6 40:C2A7
+
+go-ora's `VC` as bytes in hex, by ID (first 40): 1:E282AC 2:C281 3:E2809A 4:C692 5:E2809E 6:E280A6 7:E280A0 8:E280A1 9:CB86 10:E280B0 11:C5A0 12:E280B9 13:C592 14:C28D 15:C5BD 16:C28F 17:C290 18:E28098 19:E28099 20:E2809C 21:E2809D 22:E280A2 23:E28093 24:E28094 25:CB9C 26:E284A2 27:C5A1 28:E280BA 29:C593 30:C29D 31:C5BE 32:C5B8 33:C2A0 34:C2A1 35:C2A2 36:C2A3 37:C2A4 38:C2A5 39:C2A6 40:C2A7
+
+### Table BYTESCL
+
+Columns: CLOB.
+
+- **extension (today)**: fails: Not implemented Error: oracle_query could not fetch from Oracle: LOB prefetch charset is not verified UTF-16BE
+- **go-ora, dates as they come, no relabel**: check before writing: none
+
+Through go-ora, the CLOB of a byte against the VARCHAR2 of the same byte: 0 of 128 differ.
+
+## A `query` pipeline, column by column
+
+Each column is selected on its own, `SELECT ID, col FROM t`, with no read expression. The extension's side is `QueryColumns` and `StageQuery`; go-ora's is `ColumnTypes` and the values as the driver gives them. "Same values" casts go-ora's value to the extension's DuckDB type and compares, before any relabel.
+
+| column | Oracle type | extension: DuckDB type | target today | go-ora: type name and sizes | go-ora: Go type | same values |
+|---|---|---|---|---|---|---|
+| VC_B | VARCHAR2(20 BYTE) | VARCHAR | nvarchar(4000) | NCHAR length 20 | string | yes (12) |
+| VC_C | VARCHAR2(5 CHAR) | VARCHAR | nvarchar(4000) | NCHAR length 5 | string | yes (12) |
+| VC_4K | VARCHAR2(4000 BYTE) | VARCHAR | nvarchar(4000) | NCHAR length 4000 | string | yes (12) |
+| NVC | NVARCHAR2(10) | VARCHAR | nvarchar(4000) | NCHAR length 10 | string | yes (12) |
+| CH | CHAR(10 BYTE) | VARCHAR | nvarchar(4000) | CHAR length 10 | string | yes (12) |
+| CH_C | CHAR(5 CHAR) | VARCHAR | nvarchar(4000) | CHAR length 5 | string | yes (12) |
+| NCH | NCHAR(5) | VARCHAR | nvarchar(4000) | CHAR length 5 | string | yes (12) |
+| CL | CLOB | fails: Not implemented Error: oracle_query could not fetch from Oracle: LOB prefetch charset is not verified UTF-16BE |  | LongVarChar | string |  |
+| NCL | NCLOB | VARCHAR | nvarchar(4000) | LongVarChar | string | yes (12) |
+| XML | XMLTYPE | fails: Not implemented Error: Oracle column "XML" cannot be read: Oracle type 109 has no mapping in this version |  | fails: TTC error: received code 2 during response reading |  |  |
+| JS | JSON | JSON | nvarchar(max) | OCIBlobLocator | []uint8 | NO: 2 of 12 differ |
+| I10 | NUMBER(10) | BIGINT | bigint | NUMBER precision 10 scale 0 | string | yes (12) |
+| I18 | NUMBER(18) | BIGINT | bigint | NUMBER precision 18 scale 0 | string | yes (12) |
+| I19 | NUMBER(19) | DECIMAL(19,0) | decimal(19,0) | NUMBER precision 19 scale 0 | string | yes (12) |
+| I38 | NUMBER(38) | DECIMAL(38,0) | decimal(38,0) | NUMBER precision 38 scale 0 | string | yes (12) |
+| INTG | INTEGER | DECIMAL(38,0) | decimal(38,0) | NUMBER precision 38 scale 0 | string | yes (12) |
+| N9_2 | NUMBER(9,2) | DECIMAL(9,2) | decimal(9,2) | NUMBER precision 9 scale 2 | string | yes (12) |
+| N38_38 | NUMBER(38,38) | DECIMAL(38,38) | decimal(38,38) | NUMBER precision 38 scale 38 | string | yes (12) |
+| N3_5 | NUMBER(3,5) | DECIMAL(5,5) | decimal(5,5) | NUMBER precision 3 scale 5 | string | yes (12) |
+| NNEG | NUMBER(10,-2) | BIGINT | bigint | NUMBER precision 10 scale 254 | string | yes (12) |
+| NNEG_W | NUMBER(20,-2) | DECIMAL(22,0) | decimal(22,0) | NUMBER precision 20 scale 254 | string | yes (12) |
+| NSTAR | NUMBER(*,3) | DECIMAL(38,3) | decimal(38,3) | NUMBER precision 38 scale 3 | string | yes (12) |
+| N | NUMBER | DECIMAL(38,10) | decimal(38,10) | NUMBER precision 38 scale 255 | string | yes (12) |
+| BF | BINARY_FLOAT | FLOAT | real | IBFloat | float32 | yes (12) |
+| BD | BINARY_DOUBLE | DOUBLE | float | IBDouble | float64 | yes (12) |
+| D | DATE | TIMESTAMP | datetime2(6) | DATE | time.Time | NO: 2 of 12 differ |
+| T0 | TIMESTAMP(0) | TIMESTAMP | datetime2(6) | TimeStampDTY | time.Time | NO: 1 of 12 differ |
+| T3 | TIMESTAMP(3) | TIMESTAMP | datetime2(6) | TimeStampDTY | time.Time | NO: 1 of 12 differ |
+| T6 | TIMESTAMP(6) | TIMESTAMP | datetime2(6) | TimeStampDTY | time.Time | NO: 3 of 12 differ |
+| T7 | TIMESTAMP(7) | fails: Conversion Error: Oracle timestamp 9999-12-31 23:59:59.999999900 is outside the nanosecond range DuckDB can represent |  | TimeStampDTY | time.Time |  |
+| T9 | TIMESTAMP(9) | fails: Conversion Error: Oracle timestamp 9999-12-31 23:59:59.999999999 is outside the nanosecond range DuckDB can represent |  | TimeStampDTY | time.Time |  |
+| TL | TIMESTAMP(6) WITH LOCAL TIME ZONE | TIMESTAMP WITH TIME ZONE | datetimeoffset(6) | TimeStampLTZ_DTY | time.Time | NO: 3 of 12 differ |
+| TL0 | TIMESTAMP(0) WITH LOCAL TIME ZONE | TIMESTAMP WITH TIME ZONE | datetimeoffset(6) | TimeStampLTZ_DTY | time.Time | yes (12) |
+| TL7 | TIMESTAMP(7) WITH LOCAL TIME ZONE | fails: Conversion Error: Oracle column "TL7" carries sub-microsecond precision its declared scale 7 does not allow |  | TimeStampLTZ_DTY | time.Time |  |
+| TL9 | TIMESTAMP(9) WITH LOCAL TIME ZONE | fails: Conversion Error: Oracle column "TL9" carries sub-microsecond precision its declared scale 9 does not allow |  | TimeStampLTZ_DTY | time.Time |  |
+| BL | BLOB | BLOB | varbinary(max) | LongRaw | []uint8 | NO: 1 of 12 differ |
+| R | RAW(16) | BLOB | varbinary(max) | RAW | []uint8 | yes (12) |
+| RID | ROWID | VARCHAR | nvarchar(4000) | ROWID | string | yes (12) |
+| B | BOOLEAN | BOOLEAN | bit | NUMBER precision 38 scale 255 | string | yes (12) |
+| F | FLOAT | VARCHAR | nvarchar(4000) | NUMBER precision 38 scale 255 | string | NO: 1 of 10 differ |
+| F10 | FLOAT(10) | VARCHAR | nvarchar(4000) | NUMBER precision 4 scale 255 | string | NO: 1 of 10 differ |
+| F126 | FLOAT(126) | VARCHAR | nvarchar(4000) | NUMBER precision 38 scale 255 | string | NO: 1 of 10 differ |
+| TZ | TIMESTAMP(6) WITH TIME ZONE | VARCHAR | nvarchar(4000) | TimeStampTZ_DTY | time.Time | NO: 5 of 6 differ |
+| TZR | TIMESTAMP(6) WITH TIME ZONE | fails: Not implemented Error: oracle_query could not convert an Oracle value: Oracle named time-zone regions are not supported |  | TimeStampTZ_DTY | time.Time |  |
+| TZ9 | TIMESTAMP(9) WITH TIME ZONE | VARCHAR | nvarchar(4000) | TimeStampTZ_DTY | time.Time | NO: 1 of 6 differ |
+| TZ0 | TIMESTAMP(0) WITH TIME ZONE | VARCHAR | nvarchar(4000) | TimeStampTZ_DTY | time.Time | NO: 1 of 6 differ |
+| IYM | INTERVAL YEAR TO MONTH | INTERVAL | refused | IntervalYM_DTY | string | cast to INTERVAL fails: Conversion Error: Could not convert string '+01-02' to INTERVAL when casting from source column IYM |
+| IDS | INTERVAL DAY TO SECOND | INTERVAL | refused | IntervalDS_DTY | string | cast to INTERVAL fails: Conversion Error: Could not convert string '+01 02:03:04.567891' to INTERVAL when casting from source column IDS |
+| URID | UROWID | VARCHAR | nvarchar(4000) | UROWID | string | yes (6) |
+| N5_NEG1 | NUMBER(5,-1) | BIGINT | bigint | NUMBER precision 5 scale 255 | string | yes (6) |
+| F15 | FLOAT(15) | VARCHAR | nvarchar(4000) | NUMBER precision 5 scale 255 | string | yes (6) |
+| L | LONG | VARCHAR | nvarchar(4000) | LONG | string | yes (3) |
+| LR | LONG RAW | BLOB | varbinary(max) | LongRaw | []uint8 | yes (3) |
+| COUNT(*) | expression | DECIMAL(38,10) | decimal(38,10) | NUMBER precision 38 scale 255 | string | yes (1) |
+| SUM(I10) | expression | DECIMAL(38,10) | decimal(38,10) | NUMBER precision 38 scale 255 | string | yes (1) |
+| AVG(N9_2) | expression | DECIMAL(38,10) | decimal(38,10) | NUMBER precision 38 scale 255 | string | yes (1) |
+| 1/3 | expression | DECIMAL(38,10) | decimal(38,10) | NUMBER precision 38 scale 255 | string | yes (1) |
+| 2/3 | expression | DECIMAL(38,10) | decimal(38,10) | NUMBER precision 38 scale 255 | string | yes (1) |
+| CAST(D AS TIMESTAMP WITH TIME ZONE) | expression | VARCHAR | nvarchar(4000) | TimeStampTZ_DTY | time.Time | NO: 1 of 1 differ |
+| SYSDATE | expression | TIMESTAMP | datetime2(6) | DATE | time.Time | yes (1) |
+| TO_CHAR(D, 'YYYY') | expression | VARCHAR | nvarchar(4000) | NCHAR length 4 | string | yes (1) |
+| D - 1 | expression | TIMESTAMP | datetime2(6) | DATE | time.Time | yes (1) |
+| I10 + 0.5 | expression | DECIMAL(38,10) | decimal(38,10) | NUMBER precision 38 scale 255 | string | yes (1) |
+| CAST(I10 AS NUMBER(12,2)) | expression | DECIMAL(12,2) | decimal(12,2) | NUMBER precision 12 scale 2 | string | yes (1) |
+| TO_BINARY_DOUBLE(I10) | expression | DOUBLE | float | IBDouble | float64 | yes (1) |
+| SYSTIMESTAMP | expression | VARCHAR | nvarchar(4000) | TimeStampTZ_DTY | time.Time | NO: 1 of 1 differ |
+
+Values, as text, for the differing cells and for the types whose text matters:
+
+| column | ID | extension | go-ora |
+|---|---|---|---|
+| JS | 1 | `{"a":1,"b":[1,2.5,"é"]}` | `{\x22a\x22:1,\x22b\x22:[1,2.5,\x22\xC3\xA9\x22]}` |
+| JS | 3 | `{"big":12345678901234567890.123}` | `{\x22big\x22:12345678901234567890.123}` |
+| JS (value) | 1 | `{"a":1,"b":[1,2.5,"é"]}` | `7B2261223A312C2262223A5B312C322E352C22C3A9225D7D` |
+| JS (value) | 2 | `[]` | `5B5D` |
+| N (value) | 1 | `1.5000000000` | `1.5` |
+| N (value) | 2 | `0.0000000001` | `0.00000000005` |
+| D | 5 | `0001-12-30 (BC) 13:14:15` | `0001-01-01 13:14:15` |
+| D | 6 | `1582-10-14 23:59:59` | `1582-10-04 23:59:59` |
+| D (value) | 1 | `2020-02-29 12:34:56` | `2020-02-29 12:34:56 +00:00 UTC (location UTC)` |
+| D (value) | 2 | `9999-12-31 23:59:59` | `9999-12-31 23:59:59 +00:00 UTC (location UTC)` |
+| T0 | 3 | `0100-02-28 00:00:00` | `0100-03-01 00:00:00` |
+| T3 | 3 | `1000-01-06 00:00:00.001` | `1000-01-01 00:00:00.001` |
+| T6 | 4 | `0001-12-30 (BC) 00:00:00.000001` | `0001-01-01 00:00:00.000001` |
+| T6 | 5 | `1500-03-11 12:00:00.999999` | `1500-03-01 12:00:00.999999` |
+| T6 | 6 | `0400-03-01 00:00:00` | `0400-02-29 00:00:00` |
+| TL | 5 | `0001-12-30 (BC) 00:00:00+00` | `0001-01-01 00:00:00+00` |
+| TL | 6 | `1500-03-11 12:00:00.999999+00` | `1500-03-01 12:00:00.999999+00` |
+| TL | 7 | `1000-01-05 22:00:00+00` | `0999-12-31 22:00:00+00` |
+| TL (value) | 1 | `2020-01-01 22:04:05.123456+00` | `2020-01-01 22:04:05.123456 +00:00 UTC (location UTC)` |
+| TL (value) | 2 | `9999-12-31 23:59:59.999999+00` | `9999-12-31 23:59:59.999999 +00:00 UTC (location UTC)` |
+| TL0 (value) | 1 | `2020-01-02 14:04:05+00` | `2020-01-02 14:04:05 +00:00 UTC (location UTC)` |
+| TL7 (value) | 1 | `-` | `2020-06-15 01:02:03.1234567 +00:00 UTC (location UTC)` |
+| TL7 (value) | 2 | `-` | `9999-12-31 23:59:59.9999999 +00:00 UTC (location UTC)` |
+| TL9 (value) | 1 | `-` | `2020-06-15 01:02:03.123456789 +00:00 UTC (location UTC)` |
+| TL9 (value) | 2 | `-` | `9999-12-31 23:59:59.999999999 +00:00 UTC (location UTC)` |
+| BL | 3 | (empty) | NULL |
+| RID (value) | 1 | `AAASC6AAAAAAAMNAAA` | `AAASC6AAAAAAAMNAAA` |
+| RID (value) | 2 | `AAASC6AAAAAAAMOAAA` | `AAASC6AAAAAAAMOAAA` |
+| B (value) | 1 | `true` | `1` |
+| B (value) | 2 | `false` | `0` |
+| F | 4 | `0.0000000000000000000000000000…` (132 bytes, sha b189107733bae8c3) | `0` |
+| F (value) | 1 | `1.5` | `1.5` |
+| F (value) | 2 | `0.33333333333333333333333333333333333333` | `0.33333333333333333333333333333333333333` |
+| F10 | 4 | `0.0000000000000000000000000000…` (132 bytes, sha b189107733bae8c3) | `0` |
+| F10 (value) | 1 | `1.5` | `1.5` |
+| F10 (value) | 2 | `0.3333` | `0.3333` |
+| F126 | 4 | `0.0000000000000000000000000000…` (132 bytes, sha b189107733bae8c3) | `0` |
+| F126 (value) | 1 | `1.5` | `1.5` |
+| F126 (value) | 2 | `0.33333333333333333333333333333333333333` | `0.33333333333333333333333333333333333333` |
+| TZ | 1 | `2020-01-02 03:04:05.123456000+05:00` | `2020-01-01 22:04:05.123456` |
+| TZ | 2 | `2020-01-02 03:04:05-08:00` | `2020-01-02 11:04:05` |
+| TZ | 3 | `1000-01-01 00:00:00+00:00` | `1000-01-01 00:00:00` |
+| TZ | 4 | `2020-01-02 03:04:05+00:00` | `2020-01-02 03:04:05` |
+| TZ | 5 | `2020-01-02 03:04:05.500000000-03:30` | `2020-01-02 06:34:05.5` |
+| TZ (value) | 1 | `2020-01-02 03:04:05.123456000+05:00` | `2020-01-02 03:04:05.123456 +05:00 +05:00 (location +05:00)` |
+| TZ (value) | 2 | `2020-01-02 03:04:05-08:00` | `2020-01-02 03:04:05 -08:00 -08:00 (location -08:00)` |
+| TZR (value) | 1 | `-` | `2020-06-15 12:00:00 +01:00 BST (location Europe/London)` |
+| TZ9 | 1 | `2020-01-02 03:04:05.123456789+05:30` | `2020-01-01 21:34:05.123456` |
+| TZ9 (value) | 1 | `2020-01-02 03:04:05.123456789+05:30` | `2020-01-02 03:04:05.123456789 +05:30 +05:30 (location +05:30)` |
+| TZ0 | 1 | `2020-01-02 03:04:05+05:00` | `2020-01-01 22:04:05` |
+| TZ0 (value) | 1 | `2020-01-02 03:04:05+05:00` | `2020-01-02 03:04:05 +05:00 +05:00 (location +05:00)` |
+| IYM (value) | 1 | `1 year 2 months` | `+01-02` |
+| IYM (value) | 2 | `-3 years -11 months` | `-03-11` |
+| IDS (value) | 1 | `1 day 02:03:04.567891` | `+01 02:03:04.567891` |
+| IDS (value) | 2 | `-1 day -00:00:00.000001` | `-01 00:00:00.000001` |
+| URID (value) | 1 | `AAASD8AAAAAAAp1AAA` | `AAASD8AAAAAAAp1AAA` |
+| URID (value) | 2 | `AAASD8AAAAAAAp1AAB` | `AAASD8AAAAAAAp1AAB` |
+| F15 (value) | 1 | `1.5` | `1.5` |
+| F15 (value) | 2 | `0.33333` | `0.33333` |
+| COUNT(*) (value) | 1 | `4.0000000000` | `4` |
+| SUM(I10) (value) | 1 | `1.0000000000` | `1` |
+| AVG(N9_2) (value) | 1 | `0.0000000000` | `0` |
+| 1/3 (value) | 1 | `0.3333333333` | `0.3333333333333333333333333333333333333333` |
+| 2/3 (value) | 1 | `0.6666666667` | `0.6666666666666666666666666666666666666667` |
+| CAST(D AS TIMESTAMP WITH TIME ZONE) | 1 | `2020-02-29 12:34:56+00:00` | `2020-02-29 12:34:56` |
+| CAST(D AS TIMESTAMP WITH TIME ZONE) (value) | 1 | `2020-02-29 12:34:56+00:00` | `2020-02-29 12:34:56 +00:00 UTC (location UTC)` |
+| SYSDATE (value) | 1 | `2026-12-20 08:18:45` | `2026-12-20 08:18:45 +00:00 UTC (location UTC)` |
+| TO_CHAR(D, 'YYYY') (value) | 1 | `2020` | `2020` |
+| D - 1 (value) | 1 | `2020-02-28 12:34:56` | `2020-02-28 12:34:56 +00:00 UTC (location UTC)` |
+| I10 + 0.5 (value) | 1 | `9999999999.5000000000` | `9999999999.5` |
+| CAST(I10 AS NUMBER(12,2)) (value) | 1 | `9999999999.00` | `9999999999` |
+| TO_BINARY_DOUBLE(I10) (value) | 1 | `9999999999.0` | `9.999999999e+09` |
+| SYSTIMESTAMP | 1 | `2026-12-20 08:18:45.677376000+00:00` | `2026-12-20 08:18:45.683567` |
+| SYSTIMESTAMP (value) | 1 | `2026-12-20 08:18:45.677376000+00:00` | `2026-12-20 08:18:45.683567 +00:00 UTC (location UTC)` |
+

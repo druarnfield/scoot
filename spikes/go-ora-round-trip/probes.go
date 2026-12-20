@@ -161,14 +161,15 @@ var queryProbes = []probe{
 // Bytes of a one-byte character set, WE8MSWIN1252 among them: every byte
 // from 0x80, of which 0x81, 0x8D, 0x8F, 0x90 and 0x9D have no character.
 func codePageBytes() []tableSpec {
-	p := []probe{{name: "VC", typ: "VARCHAR2(10)"}, {name: "CH", typ: "CHAR(2)"}, {name: "CL", typ: "CLOB"}}
+	p := []probe{{name: "VC", typ: "VARCHAR2(10)"}, {name: "CH", typ: "CHAR(2)"}}
+	cl := []probe{{name: "CL", typ: "CLOB"}}
 	for b := 0x80; b <= 0xFF; b++ {
 		v := fmt.Sprintf("UTL_RAW.CAST_TO_VARCHAR2(HEXTORAW('%02X'))", b)
 		p[0].values = append(p[0].values, v)
 		p[1].values = append(p[1].values, v)
-		p[2].values = append(p[2].values, "TO_CLOB("+v+")")
+		cl[0].values = append(cl[0].values, "TO_CLOB("+v+")")
 	}
-	return []tableSpec{{name: "BYTES", probes: p}}
+	return []tableSpec{{name: "BYTES", probes: p}, {name: "BYTESCL", probes: cl}}
 }
 
 // Bytes that are not UTF-8, stored in a database whose character set is.
