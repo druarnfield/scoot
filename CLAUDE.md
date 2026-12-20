@@ -20,6 +20,10 @@ When launching or working as one of several agents building tickets in separate 
 
 A Windows VM on Azure that bills by the hour. Read `docs/agents/ssas-vm.md` before connecting to it, starting it or touching `infra/ssas-vm/`: it says where the credentials are, what an agent may never do, and that every use ends by asking whether to deallocate.
 
+### Code-page Oracle
+
+An opt-in Oracle Free 26ai on the dev machine whose character set is not UTF-8. Read `docs/agents/oracle-codepage.md` before starting it, testing against it or touching its service in `compose.yaml`: it says how to start and stop it, what an agent may never do, and why there is no test 19c.
+
 ### Overseeing a wayfinder map
 
 To steer a whole wayfinder map from one session (research agents in the background, one Herdr tab per ticket that needs a human), use the `overseer` skill in `.claude/skills/overseer/`.

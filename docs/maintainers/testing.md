@@ -47,6 +47,8 @@ make test-one RUN='^TestClusteredIndexReadsTheLiveIndex$' PKG=./internal/mssql
 | `mssql2017` | SQL Server 2017: a source only | `127.0.0.1:11434` |
 | `oracle` | Oracle XE 21c: a source only | `127.0.0.1:11521` |
 
+A fourth service, `oracle-codepage`, is opt-in: an Oracle Free 26ai whose pluggable database `FREEPDB1` has the character set `WE8MSWIN1252`, on `127.0.0.1:11522`. `make databases` does not start it and CI does not run it. `make database-codepage` starts it, `make database-codepage-stop` stops it, and `make test-one-codepage` is `make test-one` with the Oracle tests reading it. Read `docs/agents/oracle-codepage.md` first.
+
 The ports are away from 1433 and 1521 so your own servers can keep those. Change one with `SCOOT_TEST_MSSQL_PORT`, `SCOOT_TEST_MSSQL2017_PORT` or `SCOOT_TEST_ORACLE_PORT`. The containers' password is a throwaway in the Makefile and the compose file; it guards nothing, because the containers hold only what the tests create.
 
 ## How a test finds a database

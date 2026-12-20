@@ -58,3 +58,32 @@ services:
       timeout: 5s
       retries: 60
       start_period: 20s
+
+  # Oracle Free 26ai with a database character set that is not UTF-8, for the
+  # code-page cases: the `oracle` service's database is built into its image
+  # as AL32UTF8 and cannot be anything else. This image creates its database
+  # on first start, in the character set named here, which takes some
+  # minutes. Opt-in: only `--profile oracle-codepage` starts it, so
+  # `make databases` and CI do not. See docs/agents/oracle-codepage.md.
+  oracle-codepage:
+    profiles: ["oracle-codepage"]
+    # The full image, by digest: the tags move, and the Lite image cannot
+    # change its character set.
+    image: container-registry.oracle.com/database/free@sha256:f5a1791bf5628fd1a97e07584ff5ac5537da5021c23e70f5083f48c8fcd6476e
+    environment:
+      ORACLE_PWD: ${SCOOT_TEST_DB_PASSWORD:-Scoot-test-0nly}
+      # Read only when the volume is empty: to change it, delete the volume.
+      ORACLE_CHARACTERSET: ${SCOOT_TEST_ORACLE_CODEPAGE_CHARSET:-WE8MSWIN1252}
+    ports:
+      - "127.0.0.1:${SCOOT_TEST_ORACLE_CODEPAGE_PORT:-11522}:1521"
+    volumes:
+      - oracle-codepage-data:/opt/oracle/oradata
+    healthcheck:
+      test: ["CMD-SHELL", "\"$$ORACLE_BASE/$$CHECK_DB_FILE\" >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 30s
+      retries: 180
+      start_period: 60s
+
+volumes:
+  oracle-codepage-data:
