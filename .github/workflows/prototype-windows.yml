@@ -26,6 +26,10 @@ jobs:
     env:
       CGO_ENABLED: "1"
     steps:
+      # Run 1 failed every test that compares a committed text file: the
+      # runner's git checks files out with CRLF line endings.
+      - name: Check files out as committed
+        run: git config --global core.autocrlf false
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
@@ -67,10 +71,14 @@ jobs:
       - name: Everything else, to list what fails
         if: always()
         continue-on-error: true
-        run: go test -count=1 ./... 2>&1 | tail -150
+        run: |
+          go test -count=1 ./... > all-tests.log 2>&1 || true
+          grep -E "^(ok|FAIL|--- FAIL|panic|the test databases)" all-tests.log
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: scoot-${{ matrix.os }}
-          path: scoot.exe
+          path: |
+            scoot.exe
+            all-tests.log
           retention-days: 3
