@@ -3,7 +3,9 @@ name: Spike - read rate
 # Throwaway, for issue #161: rows read through go-ora and go-mssqldb into a
 # DuckDB extract table against oracle_query and mssql_scan, extension and
 # driver interleaved on the same tables. Lives on the prototype branch only
-# and is never merged. Started by hand and by nothing else. A standard runner
+# and is never merged. Started by hand and by nothing else. It carries the
+# file name of ticket #172's workflow because GitHub starts by hand only a
+# workflow file it has already seen, and it has seen that name. A standard runner
 # has 4 cores, with the client and the database on the same machine: compare
 # ratios within one job, never rates across jobs.
 on:

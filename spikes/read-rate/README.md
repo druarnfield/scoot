@@ -2,7 +2,7 @@
 
 A throwaway prototype for ticket #161 (map #152). It asks whether reading through `sijms/go-ora` and `microsoft/go-mssqldb` into an extract table is within the provisional read floor (1.25 times the extension's time), by which hand-off, and what each leap-day guard option costs.
 
-**Status: the harness works on small tables on the dev machine; no figure of record has been taken yet.** The figures of record come from the hand-triggered workflow `.github/workflows/spike-read-rate.yml` on this branch.
+**Status: the harness works on small tables on the dev machine; no figure of record has been taken yet.** The figures of record come from the hand-triggered workflow `.github/workflows/spike-bulk-encoder.yml` on this branch (named for ticket #172's workflow, which GitHub already knew: a workflow started only by hand cannot be started from a branch under a new file name).
 
 ## What a run is
 
