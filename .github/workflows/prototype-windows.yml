@@ -1,0 +1,76 @@
+name: Prototype - native Windows build
+
+# PROTOTYPE (#163): throwaway, lives on this branch only and is never merged.
+# Builds scoot with cgo on each Windows runner image and runs the tests that
+# need no extension and no database. Every step after the build carries on
+# past a failure, so one run reports everything.
+on:
+  push:
+    branches: [prototype/native-windows-build]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    defaults:
+      run:
+        shell: bash
+    env:
+      CGO_ENABLED: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Toolchain
+        run: |
+          go version
+          which gcc g++ objdump
+          gcc --version | head -1
+      - name: Build scoot.exe
+        run: |
+          start=$(date +%s)
+          go build -trimpath -ldflags "-s -w" -o scoot.exe ./cmd/scoot
+          echo "build seconds: $(( $(date +%s) - start ))"
+          ls -l scoot.exe
+          objdump -p scoot.exe | grep "DLL Name"
+      - name: Compile every package and test for Windows
+        if: always()
+        run: go vet ./...
+      - name: scoot --version (fails for want of the mssql extension)
+        if: always()
+        continue-on-error: true
+        run: ./scoot.exe --version
+      - name: What DuckDB says of itself
+        if: always()
+        run: go test -count=1 -v -run Prototype ./internal/duck
+      - name: Tests with no extension and no database, as built
+        if: always()
+        continue-on-error: true
+        run: go test -count=1 ./internal/duck ./internal/ssas ./internal/xmla/... ./internal/project/... ./internal/cli/... ./internal/engine ./internal/plan/... ./internal/sqltext/... ./internal/numtext/... ./internal/definition/... ./internal/source/...
+      - name: The SSAS source with asynchronous preemption off
+        if: always()
+        continue-on-error: true
+        run: GODEBUG=asyncpreemptoff=1 go test -count=1 -v ./internal/ssas
+      - name: The SSAS source under the race detector
+        if: always()
+        continue-on-error: true
+        run: go test -count=1 -race ./internal/ssas
+      - name: Everything else, to list what fails
+        if: always()
+        continue-on-error: true
+        run: go test -count=1 ./... 2>&1 | tail -150
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: scoot-${{ matrix.os }}
+          path: scoot.exe
+          retention-days: 3
