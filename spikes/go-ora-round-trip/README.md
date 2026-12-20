@@ -86,11 +86,14 @@ Nothing here ran on a 19c. To check on a licensed server:
 - Native network encryption, if production requires it, and the open go-ora issues that name 19c (#697, #724).
 - The `query ID` line on stdout: never met here, but it depends on what the server sends.
 
-## Choices for the owner
+## Choices, and what the owner chose on 20 December 2026
 
-1. **Which go-ora.** v2.9.0 is out on these results. The pinned v2 master commit is what was tested; v3 was not.
-2. **The leap-day guard** (difference 5): option A, option B, or accept the slip. And what a `query` pipeline does about it.
-3. **The empty LOB** (difference 1): a hidden column per LOB column, or accept NULL.
+1. **Which go-ora.** v2.9.0 is ruled out by these results. The pinned v2 master commit is what was tested. **The owner's choice: repeat these runs on v3 before choosing**, as a ticket of its own.
+2. **The leap-day guard** (difference 5): option A or option B. **The owner's choice: decide once the read-rate ticket (#161) has measured what reading every date as text costs.** What a `query` pipeline does about the leap days is still open.
+3. **The empty LOB** (difference 1). **The owner's choice: the hidden column**, so an empty LOB keeps loading as empty.
+
+Still open, for the spec:
+
 4. **The query-pipeline definition**: describe on the server, wait for a go-ora with better metadata, or accept changed targets for `FLOAT` in a query.
 5. **`TIMESTAMP WITH TIME ZONE` with a region name, and `TIMESTAMP(7–9)` out of range, in a query**: keep failing them as today, or let them load.
 6. Whether the extension's failure on a CLOB in a non-UTF8 database is worth a ticket of its own, since production's character set decides whether it bites today.
