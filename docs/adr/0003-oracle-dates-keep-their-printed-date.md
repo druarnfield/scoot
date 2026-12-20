@@ -11,3 +11,16 @@ The alternative was to keep the day, which is what the extension does unaided. I
 - A target date before 1582-10-15 is not the same day as the Oracle value by day count. Arithmetic across that boundary differs from Oracle's by up to 10 days.
 - ~~A filter that the extension pushes down to an attached Oracle table compares against the unrelabelled value.~~ No longer applies: extracts are read through a generated query, not the attached catalog (ADR 0008). A date filter scoot writes into Oracle SQL compares against Oracle's own value, which is the printed date.
 - Every Oracle pipeline run pays for the relabel on its date columns. The cost at volume has not been measured.
+
+## Amendment: when Go reads Oracle
+
+*Decided with the owner on 20 December 2026, for the Oracle source read through `sijms/go-ora` (ADR 0013). The decision above stands; how it is carried out changes.*
+
+go-ora builds a date from the year, month and day Oracle prints, so its dates already carry Oracle's label and the relabel must not run on them: run again, it moves every early date a second time. But a Go time value cannot hold the twelve dates with no Gregorian label, and go-ora turns each into 1 March with no error. It also stamps the server's clock offset on every date. So scoot does not take go-ora's time values. It registers a decoder of its own for `DATE` and `TIMESTAMP` result columns, which reads Oracle's bytes and writes the printed date's fields straight into the extract table.
+
+- A value the target cannot hold, one of the twelve dates or a date before year 1, is not written as a timestamp. Its printed text goes into a companion text column beside the date column, which is NULL for every other row. The check before writing reads the companion column, reports the value as Oracle prints it and fails the pipeline run before writing, as before, and the column never reaches the target. A row with companion text holds a value, and is not also reported as NULL.
+- The decoder works on whatever the statement returns, so a query pipeline's dates are guarded as a table pipeline's are.
+- The alternatives were reading every date as `TO_CHAR` text, which took about 5.4 times the extension's time on a table of dates against 2.3 unguarded, and a hidden text column in the generated SELECT for values before 1582-10-15, which took 3.4, cannot be added to a query pipeline's SQL, still needs go-ora told that the server is at UTC, and names a date before year 1 differently from Oracle.
+- The decoder is registered on the driver, so it holds for every Oracle connection of the process. It depends on a call go-ora has only from v3.
+- Its speed has not been measured. It was chosen on condition that a run on a runner shows it no slower than the hidden text column; if it is slower, the hidden text column is the fallback.
+- The session time zone is still set to +00:00, and a `TIMESTAMP WITH LOCAL TIME ZONE` is still read through `SYS_EXTRACT_UTC` (ADR 0008).

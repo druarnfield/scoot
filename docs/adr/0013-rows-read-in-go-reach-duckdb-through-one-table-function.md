@@ -1,0 +1,27 @@
+# Rows read in Go reach DuckDB through one table function, for every source kind
+
+Oracle and SQL Server sources are to be read by Go drivers (`sijms/go-ora` and `microsoft/go-mssqldb`), as an SSAS source already is by scoot's XMLA client. All three kinds then have rows in Go to hand to DuckDB, below the interface of ADR 0012. They share one hand-off: the Go table function ADR 0010 chose for SSAS, in a package of its own. An extract is still one DuckDB statement, `CREATE TABLE … AS SELECT <stage expressions> FROM <the function>`. This supersedes ADR 0010 for the hand-off; ADR 0010 stays as the record of why the table function was chosen for SSAS and of what was measured then.
+
+The alternatives were measured against the extensions on 4-core GitHub runners, on tables of 2,000,000 to 5,000,000 rows, twice (`spikes/read-rate/` on its branch). Each figure is the time to land a table over the extension's time in the same repetition, first run then second:
+
+| Table | Driver's fetch alone | Table function as built | Parallel table function | Arrow, 122,880-row batches |
+|---|---|---|---|---|
+| Oracle, 10 columns | 3.15, 3.22 | 4.19, 4.09 | 4.19, 4.17 | 3.80, 3.75 |
+| Oracle, 30 columns | 2.61, 2.61 | 3.12, 3.16 | 3.09, 3.17 | 3.24, 3.20 |
+| SQL Server, 10 columns | 2.51, 2.51 | 3.16, 3.00 | 3.16, 3.01 | 3.00, 2.86 |
+| SQL Server, 30 columns | 1.46, 1.38 | 1.89, 1.67 | 1.92, 1.68 | 1.96, 1.62 |
+
+The driver's fetch is the limit, so no hand-off recovers the difference, and the owner accepted the Go drivers' speed as fit for purpose. The three hand-offs landed within about 10% of each other. The binding's parallel table function gained nothing, because one reader feeds it. Arrow in large batches was 5 to 10% ahead on narrow tables at up to twice the memory, and still needs a build tag and a direct dependency on the Arrow library. With nothing to choose on speed, the reasons of ADR 0010 decide it again: a failed `CREATE TABLE … AS` leaves no table, cancel returns quickly, and the statement has the shape the engine already runs.
+
+The seam has no value type of its own. Each kind decodes a driver's value once, straight into a typed column of a batch: an integer, a double, a decimal, text, bytes, a boolean, or a timestamp as microseconds. The shared package owns the batches, the queue and the function, and knows nothing of any driver. A row of Go values would box every cell and would fix one representation for every kind, which is what ADR 0012 turned down one level up. A timestamp set as microseconds is never a Go time value, so nothing at the seam can apply a time zone to it.
+
+## Consequences
+
+- There is one table function. The SSAS kind moves onto it when the Oracle read path lands, and `internal/ssas` no longer owns a function of its own.
+- What the function promises every kind is what ADR 0010 promised SSAS. An error from the kind's reader at any point, even after the last row, fails the DuckDB statement and leaves no extract table. A statement the source refuses before its columns are known fails with no DuckDB statement started. Memory in Go follows the batches in flight; batch size and queue depth are fixed and are not settings.
+- Cancel is the context alone (ADR 0012). The function stops waiting on the queue when the context ends. Unblocking the driver is the kind's work: go-ora does not return from a cancelled fetch unless scoot closes the socket, and go-mssqldb sends an attention.
+- An Oracle or SQL Server extract is one source statement on one connection, landed by one DuckDB statement. Reading through several streams was left out by the owner as a later option, and chunking stays SSAS-only (ADR 0011).
+- Read expressions stay in the source's SQL and stage expressions stay DuckDB expressions in the same statement. Go decodes each value into the DuckDB type the extension staged, so the extract table is column for column what it was, and the check before writing works from it as before. The one change is to Oracle dates (ADR 0003).
+- The settings the measurements were taken with are fixed, and none is a setting of scoot's: the driver's own rows and not `database/sql`'s `Scan` (5 to 25% slower), go-ora's `PREFETCH_ROWS` at 1,000 with LOBs read inline (`LOB FETCH=STREAM` took 16 times as long), and 16 K packets for go-mssqldb.
+- The build must not be slower than the figures on the read floor ticket (#161), measured the same way on a runner.
+- Not measured: a database on another machine, an Oracle 19c, and a query pipeline.
