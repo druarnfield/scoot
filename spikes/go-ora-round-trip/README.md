@@ -68,6 +68,10 @@ With the `JSON` column left out (`-no-json`, as on a 19c) the main table reads, 
 - sijms/go-ora issue #795, "Error tring to connect to ORACLE 19c from go-ora V3", opened 14 November 2026, **is still open** with no answer from the maintainer. One other user wrote that 3.0.1 failed for them and "the latest master version" works; the reporter's server has native network encryption on. Issue #759, a panic connecting to servers older than 19c, is open too. No 19c could be tested here.
 - Not compared: speed, memory, writing, anything but the cells and probes of this program.
 
+### The owner's choice, 20 December 2026
+
+**v3 at master commit `827975e`.** The spec then carries, beyond the guards of the v2 run: `ROWIDTOCHAR` (or a hidden column) for `ROWID` and `UROWID`, a `[]byte(nil)` taken as NULL, `FAST LOGIN=FALSE`, and a first check that v3 connects to the production 19c. Option C joins A and B as a leap-day guard to choose from after the read-rate ticket (#161).
+
 ### To check on a 19c, beyond the list further down
 
 - That v3 connects at all (issue #795), with and without `FAST LOGIN=FALSE`.
