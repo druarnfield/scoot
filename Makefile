@@ -26,8 +26,10 @@ SCOOT_TEST_DB_PASSWORD    ?= Scoot-test-0nly
 SCOOT_TEST_MSSQL_PORT     ?= 11433
 SCOOT_TEST_MSSQL2017_PORT ?= 11434
 SCOOT_TEST_ORACLE_PORT    ?= 11521
+SCOOT_TEST_ORACLE_CODEPAGE_PORT ?= 11522
 COMPOSE = SCOOT_TEST_DB_PASSWORD='$(SCOOT_TEST_DB_PASSWORD)' SCOOT_TEST_MSSQL_PORT=$(SCOOT_TEST_MSSQL_PORT) \
   SCOOT_TEST_MSSQL2017_PORT=$(SCOOT_TEST_MSSQL2017_PORT) SCOOT_TEST_ORACLE_PORT=$(SCOOT_TEST_ORACLE_PORT) \
+  SCOOT_TEST_ORACLE_CODEPAGE_PORT=$(SCOOT_TEST_ORACLE_CODEPAGE_PORT) \
   docker compose -f compose.yaml
 
 # The lint `make check` runs: golangci-lint at exactly this version, with the
@@ -45,7 +47,7 @@ GOLANGCI_LINT_PLATFORM := $(shell go env GOOS)_$(shell go env GOARCH)
 GOLANGCI_LINT_ARCHIVE   = golangci-lint-$(GOLANGCI_LINT_VERSION)-$(subst _,-,$(GOLANGCI_LINT_PLATFORM))
 GOLANGCI_LINT           = $(CURDIR)/.cache/bin/golangci-lint-$(GOLANGCI_LINT_VERSION)
 
-.PHONY: check lint schemas extensions test databases databases-down test-integration test-crash test-race test-one test-one-usage image test-image test-ssas test-ssas-large test-ssas-dropped test-ssas-parity bench-ssas bench-ssas-compare bench-ssas-profile
+.PHONY: check lint schemas extensions test databases databases-down database-codepage database-codepage-stop test-integration test-crash test-race test-one test-one-codepage test-one-usage image test-image test-ssas test-ssas-large test-ssas-dropped test-ssas-parity bench-ssas bench-ssas-compare bench-ssas-profile
 
 # The build tag that puts the crash-safety tests' stage points into scoot.
 # Nothing that is released is built with it.
@@ -95,6 +97,14 @@ databases:
 databases-down:
 	$(COMPOSE) down --volumes
 
+## database-codepage: start the opt-in Oracle whose character set is not UTF-8 and wait until it answers; its first start takes about two minutes
+database-codepage:
+	$(COMPOSE) --profile oracle-codepage up --detach --wait --wait-timeout 1800 oracle-codepage
+
+## database-codepage-stop: stop the opt-in Oracle and keep its data
+database-codepage-stop:
+	$(COMPOSE) --profile oracle-codepage stop oracle-codepage
+
 # The variables that point the tests at the databases of compose.yaml.
 DATABASE_ENV = SCOOT_TEST_REQUIRE_DATABASES=1 \
 	SCOOT_TEST_MSSQL_HOST=127.0.0.1 SCOOT_TEST_MSSQL_PORT=$(SCOOT_TEST_MSSQL_PORT) \
@@ -128,6 +138,10 @@ test-crash: extensions databases
 ## test-one: the tests of one package that a pattern names, against the test databases: make test-one RUN='^TestName$$' PKG=./internal/mssql
 test-one: test-one-usage extensions databases
 	$(DATABASE_ENV) go test -count=1 -run '$(value RUN)' $(PKG)
+
+## test-one-codepage: as test-one, with the Oracle tests reading the opt-in Oracle whose character set is not UTF-8
+test-one-codepage: test-one-usage extensions databases database-codepage
+	$(DATABASE_ENV) SCOOT_TEST_ORACLE_PORT=$(SCOOT_TEST_ORACLE_CODEPAGE_PORT) SCOOT_TEST_ORACLE_SERVICE=FREEPDB1 go test -count=1 -run '$(value RUN)' $(PKG)
 
 test-one-usage:
 	@test -n '$(value RUN)' && test -n "$(PKG)" \
