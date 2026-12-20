@@ -11,8 +11,12 @@ type Engine interface {
 	// Validate checks a project's files without connecting to anything.
 	Validate(context.Context, ValidateRequest) (ValidateResult, error)
 	// Plan says what a run would do to each selected pipeline's target,
-	// from metadata only: it reads no source row and writes nothing. A
-	// blocked pipeline is in the result, not the error.
+	// from metadata only: it writes nothing and reads no source row,
+	// except those of an SSAS pipeline's values statement, which is run to
+	// its end because its rows are the chunk values. The pipeline's own
+	// statement is then sent with the first chunk value, and only its
+	// schema block is read. A blocked pipeline is in the result, not the
+	// error.
 	Plan(context.Context, PlanRequest) (PlanResult, error)
 	// Run runs the selected pipelines against one environment. A pipeline
 	// run that failed is in the result, not the error. Cancelling the

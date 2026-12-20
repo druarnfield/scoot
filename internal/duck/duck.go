@@ -51,6 +51,10 @@ type DB struct {
 	// Close was asked for while there were some.
 	held    int
 	closing bool
+
+	// done names what Once has run.
+	onceMu sync.Mutex
+	done   map[string]bool
 }
 
 // Open opens an in-memory DuckDB with auto-install and auto-load off, sets
@@ -240,4 +244,23 @@ func fileSHA256(path string) (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// Once runs f the first time it is called with a name on this DuckDB, and
+// never again once f has returned nil: for what is registered with the
+// database once, by whichever package owns it.
+func (db *DB) Once(name string, f func() error) error {
+	db.onceMu.Lock()
+	defer db.onceMu.Unlock()
+	if db.done[name] {
+		return nil
+	}
+	if err := f(); err != nil {
+		return err
+	}
+	if db.done == nil {
+		db.done = map[string]bool{}
+	}
+	db.done[name] = true
+	return nil
 }

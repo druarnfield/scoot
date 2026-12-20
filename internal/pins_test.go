@@ -43,8 +43,10 @@ func TestDuckDBIsPinnedOnlyByTheDriverLine(t *testing.T) {
 		rel, _ := filepath.Rel(root, path)
 		name := d.Name()
 		if d.IsDir() {
-			// .cache holds installed extensions; docs are documents.
-			if rel == ".git" || rel == ".cache" || rel == "docs" {
+			// .cache holds installed extensions; docs are documents; and
+			// testdata is the tests', whose recorded values may hold the
+			// digits of a version by chance.
+			if rel == ".git" || rel == ".cache" || rel == "docs" || name == "testdata" {
 				return filepath.SkipDir
 			}
 			return nil
@@ -105,5 +107,28 @@ func TestDependabotCoversEverythingButTheDuckDBDriver(t *testing.T) {
 		if !strings.Contains(string(dockerfile), from) {
 			t.Errorf("the Dockerfile has no %q line for Dependabot to update", from)
 		}
+	}
+}
+
+// ntlmLine is the require line of the one module the XMLA client imports.
+var ntlmLine = regexp.MustCompile(`(?m)^(?:require |\t)github\.com/Azure/go-ntlmssp (\S+)$`)
+
+// TestTheNTLMModuleIsPinnedToTheCommitThatExportsTheSessionKey holds
+// Azure/go-ntlmssp at the commit on its untagged main where
+// AuthenticateMessageOptions.ExportedSessionKey lives: the seal is keyed from
+// it (SSAS source spec #123, section 14, "Dependency"). Moving the pin is a
+// deliberate edit here; a tagged release that has the field would replace it.
+func TestTheNTLMModuleIsPinnedToTheCommitThatExportsTheSessionKey(t *testing.T) {
+	mod, err := os.ReadFile(filepath.Join("..", "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := ntlmLine.FindSubmatch(mod)
+	if m == nil {
+		t.Fatal("go.mod has no direct require line for github.com/Azure/go-ntlmssp")
+	}
+	const commit = "5846b35b583b"
+	if got := string(m[1]); !strings.HasSuffix(got, "-"+commit) {
+		t.Errorf("go.mod requires go-ntlmssp %s; it is pinned to commit %s", got, commit)
 	}
 }

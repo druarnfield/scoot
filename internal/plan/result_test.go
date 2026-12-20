@@ -44,6 +44,9 @@ type catalog struct {
 	types map[string]string
 	// unreachable maps a source that cannot be connected to, to its error.
 	unreachable map[string]string
+	// metadataErrors maps a source that refuses to give any columns, to its
+	// error.
+	metadataErrors map[string]string
 	// columns maps "source:object" to the object's columns.
 	columns map[string][]source.Column
 	// databases, schemas and tables are what the instance holds, each
@@ -115,6 +118,8 @@ func (c catalog) input(p pipeline) plan.Input {
 	}
 	if text, down := c.unreachable[p.source]; down {
 		in.Source.Unreachable = text
+	} else if text, refused := c.metadataErrors[p.source]; refused {
+		in.Source.MetadataError = text
 	} else if columns, found := c.columns[p.source+":"+p.object]; found {
 		in.Source.Columns = columns
 	} else {
@@ -635,7 +640,7 @@ func TestEveryPlanFieldIsAlwaysPresentAndNoListIsNull(t *testing.T) {
 		t.Fatalf("pipelines: %s, %v", top["pipelines"], err)
 	}
 	entry := keys(pipelines[0])
-	want("a pipeline", entry, "pipeline", "source", "target", "strategy", "group_by", "clustered_index", "outcome", "action",
+	want("a pipeline", entry, "pipeline", "source", "source_type", "target", "strategy", "group_by", "clustered_index", "outcome", "action",
 		"first_run", "grants_lost", "creates_schema", "target_rows", "definition", "definition_changes", "warnings", "block", "skip")
 	for _, list := range []string{"group_by", "definition_changes", "warnings"} {
 		if string(entry[list]) != "[]" {
@@ -693,6 +698,70 @@ func TestPlanOfOracleSources(t *testing.T) {
 	}
 	if b := result.Pipelines[0].Block; b == nil || b.Code != engine.BlockRefusedType {
 		t.Errorf("gl_audit block: %+v, want refused_type", b)
+	}
+}
+
+// SSAS pipelines: the type each column of the schema block declares gives the
+// definition, with a warning on each string no override types. A later run
+// shows its changes, and what the server refused keeps its words.
+func TestPlanOfSSASPipelines(t *testing.T) {
+	no := false
+	const refused = `xmla: the server refused the statement: 0xC1180001 Either the user, 'CORP\reader', does not have access to the 'Sales' database, or the database does not exist.`
+	c := catalog{
+		types: map[string]string{"cube": "ssas", "gone": "ssas", "shut": "ssas"},
+		columns: map[string][]source.Column{
+			"cube:the query file queries/sales.dax": {
+				{Name: "Month", Type: "xsd:long", Nullable: true},
+				{Name: "Region", Type: "xsd:string", Nullable: true},
+				{Name: "Product Code", Type: "xsd:string", Nullable: true},
+				{Name: "Amount", Type: "xsd:decimal", Nullable: true},
+				{Name: "Ratio", Type: "xsd:double", Nullable: true},
+				{Name: "Closed At", Type: "xsd:dateTime", Nullable: true},
+				{Name: "Final", Type: "xsd:boolean", Nullable: true},
+			},
+			"cube:the query file queries/budget.mdx": {
+				{Name: "Year", Type: "xsd:string", Nullable: true},
+				{Name: "Amount", Type: "xsd:double", Nullable: true},
+			},
+			"cube:the query": {
+				{Name: "Id", Type: "xsd:long", Nullable: true},
+				{Name: "Photo", Type: "xsd:base64Binary", Nullable: true},
+			},
+		},
+		metadataErrors: map[string]string{"gone": refused},
+		unreachable:    map[string]string{"shut": "xmla: connect to ssas.corp:2383: connection refused"},
+		databases:      []string{"dw"},
+		schemas:        []string{"dw.stg"},
+		tables:         []string{"dw.stg.budget"},
+		managed:        []string{"dw.stg.budget"},
+		live: map[string][]definition.Column{"dw.stg.budget": {
+			{Name: "Year", Type: "nvarchar(4000)", Nullable: true}, {Name: "Amount", Type: "decimal(19,4)", Nullable: true}}},
+		rows:          map[string]int64{"dw.stg.budget": 1200},
+		createSchemas: true,
+	}
+	result := plan.Result(plan.Header{Project: "finance_dw", Environment: "prod", StateSchemaExists: true}, c.inputs(
+		pipeline{name: "budget", source: "cube", object: "the query file queries/budget.mdx", query: true, target: "dw.stg.budget", strategy: "full"},
+		pipeline{name: "photos", source: "cube", object: "the query", query: true, target: "dw.stg.photos", strategy: "full"},
+		pipeline{name: "sales", source: "cube", object: "the query file queries/sales.dax", query: true, target: "dw.stg.sales", strategy: "group_replace",
+			groupBy: []string{"month"}, clusteredIndex: []string{"month", "product code"},
+			overrides: []definition.Override{{Column: "month", Nullable: &no}, {Column: "product code", Type: "nvarchar(20)"}}},
+		pipeline{name: "sales_old", source: "gone", object: "the query", query: true, target: "dw.stg.sales_old", strategy: "full"},
+		pipeline{name: "sales_shut", source: "shut", object: "the query", query: true, target: "dw.stg.sales_shut", strategy: "full"},
+	))
+	golden(t, "ssas_pipelines.json", document(t, result))
+
+	if want := (engine.PlanSummary{Selected: 5, WouldRun: 2, Blocked: 3, Warnings: 2}); result.Summary != want {
+		t.Errorf("summary = %+v, want %+v", result.Summary, want)
+	}
+	for i, code := range map[int]engine.PipelineErrorCode{
+		1: engine.BlockRefusedType, 3: engine.BlockSourceMetadataFailed, 4: engine.BlockSourceUnreachable,
+	} {
+		if b := result.Pipelines[i].Block; b == nil || b.Code != code {
+			t.Errorf("%s: block %+v, want %s", result.Pipelines[i].Pipeline, b, code)
+		}
+	}
+	if b := result.Pipelines[3].Block; b != nil && !strings.Contains(b.Message, refused) {
+		t.Errorf("the block does not carry the server's code and message: %s", b.Message)
 	}
 }
 

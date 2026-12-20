@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/druarnfield/scoot/internal/engine"
@@ -36,6 +37,7 @@ func (a App) planCommand(ctx context.Context, args []string) (int, error) {
 	if format != formatText && format != formatJSON {
 		return 0, usageError(fmt.Sprintf("--format is %s or %s, found %q", formatText, formatJSON, format))
 	}
+	a.warnOfXMLATrace()
 	opts := a.engineOptions()
 	if environment == "" {
 		environment, _ = opts.LookupEnv(EnvEnvironment)
@@ -79,6 +81,9 @@ var actionText = map[engine.Action]string{
 	engine.ActionDiscardAndReload:  "DISCARD AND RELOAD",
 }
 
+// sourceTypeSSAS is the source_type of a pipeline that reads an SSAS source.
+const sourceTypeSSAS = "ssas"
+
 // planText is the text form of a Plan result: a header, one line per
 // pipeline, the details of the marked pipelines, and a one-line summary. It
 // adds no fact to the result.
@@ -92,7 +97,13 @@ func planText(result engine.PlanResult) string {
 	if result.RunKey != nil {
 		fmt.Fprintf(&b, "   run key %q", *result.RunKey)
 	}
-	b.WriteString("\nMetadata only: no source rows were read.\n")
+	b.WriteString("\nMetadata only: no source rows were read.")
+	// Plan stops at an SSAS statement's schema block, and a permission
+	// error can come after it.
+	if slices.ContainsFunc(result.Pipelines, func(p engine.PipelinePlan) bool { return p.SourceType == sourceTypeSSAS }) {
+		b.WriteString(" A clean plan does not prove the account may read the rows.")
+	}
+	b.WriteString("\n")
 	if !result.StateSchemaExists {
 		b.WriteString("The state schema _scoot does not exist: the first run creates it, and until then no target is a managed target.\n")
 	}

@@ -71,6 +71,14 @@ const (
 	EventPipelineFinished EventKind = "pipeline_finished"
 	EventRunFinished      EventKind = "run_finished"
 	EventLog              EventKind = "log"
+	// EventChunkFinished is one chunk of a chunked extract that finished:
+	// its rows and duration, and its chunk value in the message.
+	EventChunkFinished EventKind = "chunk_finished"
+	// EventAttemptRetried is one failed attempt at a chunk of an SSAS
+	// extract, or at an extract that is not chunked, that is tried again:
+	// a warning, with the chunk value and the attempt's cause in the
+	// message.
+	EventAttemptRetried EventKind = "attempt_retried"
 )
 
 // Stage is one of the four stages of a pipeline run.

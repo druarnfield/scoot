@@ -15,6 +15,7 @@
     {
       "pipeline": "fact_costs",
       "source": "erp",
+      "source_type": "sqlserver",
       "target": "dw.fact.costs",
       "strategy": "group_replace",
       "group_by": [
@@ -41,6 +42,7 @@
     {
       "pipeline": "fact_orders",
       "source": "erp",
+      "source_type": "sqlserver",
       "target": "dw.fact.orders",
       "strategy": "group_replace",
       "group_by": [
@@ -65,6 +67,7 @@
     {
       "pipeline": "fact_plans",
       "source": "erp",
+      "source_type": "sqlserver",
       "target": "dw.fact.plans",
       "strategy": "group_replace",
       "group_by": [
@@ -89,6 +92,7 @@
     {
       "pipeline": "fact_returns",
       "source": "erp",
+      "source_type": "sqlserver",
       "target": "dw.fact.returns",
       "strategy": "group_replace",
       "group_by": [
@@ -114,6 +118,7 @@
     {
       "pipeline": "fact_sales",
       "source": "erp",
+      "source_type": "sqlserver",
       "target": "dw.fact.sales",
       "strategy": "group_replace",
       "group_by": [
@@ -136,6 +141,7 @@
     {
       "pipeline": "fact_stock",
       "source": "erp",
+      "source_type": "sqlserver",
       "target": "dw.fact.stock",
       "strategy": "group_replace",
       "group_by": [

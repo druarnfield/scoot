@@ -1,0 +1,5 @@
+EVALUATE ROW(
+  "sales", [Internet Sales Amount],
+  "quantity", [Internet Order Quantity],
+  "margin", [Internet Gross Profit Margin]
+)

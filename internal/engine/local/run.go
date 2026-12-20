@@ -233,6 +233,8 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 	}
 
 	var stopped error
+	// A login a source refuses is tried once in the run.
+	refused := &pipelinerun.RefusedLogins{}
 	for i, pipeline := range pipelines {
 		// A cancelled run starts no further pipeline and writes no row for
 		// one.
@@ -310,6 +312,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 				return st.recorded(ctx, runID, pipeline.Name, wait)
 			},
 			Succeeded:   succeeded,
+			Refused:     refused,
 			StagePoints: e.opts.StagePoints,
 		})
 		// The failure's message goes into the state row: redacted first.

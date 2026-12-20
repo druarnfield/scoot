@@ -3,6 +3,7 @@ package plan
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -29,6 +30,10 @@ type Source struct {
 	// MetadataError is the error of a source that connected and whose
 	// metadata could not be read; empty when it was read.
 	MetadataError string
+	// InvalidChunkValues is why what an SSAS pipeline's values statement
+	// returned cannot be its chunk values; empty when it can, and for a
+	// pipeline with no values statement.
+	InvalidChunkValues string
 	// Query says the pipeline reads a query its author wrote, which is sent
 	// as written; false for a table, which scoot writes the SELECT of.
 	Query bool
@@ -80,6 +85,9 @@ type Input struct {
 	ClusteredIndex []string
 	// Overrides are the pipeline's column overrides, in name order.
 	Overrides []definition.Override
+	// Rename is the target column name of a server column, by the server's
+	// name for it; only an SSAS pipeline has any.
+	Rename map[string]string
 	// Protected says the pipeline declares that its target must never be
 	// discarded.
 	Protected bool
@@ -157,15 +165,36 @@ func Decide(in Input) Decision {
 	// The source first: without its columns there is no definition.
 	src := in.Source
 	switch {
+	case src.Type == project.SourceSSAS && strings.HasSuffix(src.Unreachable, "."):
+		// A message in whole sentences ends in advice of its own.
+		return blocked(engine.BlockSourceUnreachable, "the source %s could not be connected to: %s", src.Name, src.Unreachable)
 	case src.Unreachable != "":
 		return blocked(engine.BlockSourceUnreachable,
 			"the source %s could not be connected to: %s; check its connection values and that it is up", src.Name, src.Unreachable)
 	case src.MetadataError != "":
 		return blocked(engine.BlockSourceMetadataFailed,
 			"the columns of %s could not be read from the source %s: %s", src.Object, src.Name, src.MetadataError)
+	case src.InvalidChunkValues != "":
+		return blocked(engine.BlockInvalidChunkValues,
+			"the chunk values of %s could not be taken from its values statement on the source %s: %s", src.Object, src.Name, src.InvalidChunkValues)
+	}
+	if src.Type == project.SourceSSAS {
+		// The server's names are met here alone: from here on a column has
+		// its target column name.
+		names, err := definition.NameSSASColumns(source.Names(src.Columns), in.Rename)
+		if err != nil {
+			return invalidSSASNames(src, err)
+		}
+		src.Columns = slices.Clone(src.Columns)
+		for i, name := range names {
+			src.Columns[i].Name = name
+		}
 	}
 	derive := definition.FromSQLServerTable
 	switch {
+	case src.Type == project.SourceSSAS:
+		// A statement's columns are what its schema block declares.
+		derive = definition.FromSSASStatement
 	case src.Type == project.SourceOracle && src.Query:
 		// A query's columns are the DuckDB types of its result.
 		derive = definition.FromOracleQuery
@@ -178,8 +207,8 @@ func Decide(in Input) Decision {
 	}
 	// A SQL Server query's code-page strings cannot be cast on the source.
 	// The check is of SQL Server types and collations: it is never made of
-	// an Oracle query.
-	if src.Query && src.Type != project.SourceOracle {
+	// an Oracle query or an SSAS statement.
+	if src.Query && src.Type != project.SourceOracle && src.Type != project.SourceSSAS {
 		if err := definition.CheckQueryStrings(src.Columns); err != nil {
 			return blocked(engine.BlockCodePageStringInQuery, "%s returns %v", src.Object, err)
 		}
@@ -221,6 +250,20 @@ func Decide(in Input) Decision {
 	}
 	d.Definition = &def
 	return d
+}
+
+// invalidSSASNames blocks an SSAS pipeline whose columns cannot be named: a
+// rename key that matches no column, or columns that come to have one name.
+func invalidSSASNames(src Source, err error) Decision {
+	var missing *definition.MissingRenameColumns
+	if errors.As(err, &missing) {
+		return blocked(engine.BlockRenameColumnMissing,
+			"the pipeline's rename names %s, which %s does not return: write each key as the server names the column, or take it out; the server's names are %s",
+			strings.Join(missing.Columns, ", "), src.Object, strings.Join(source.Names(src.Columns), ", "))
+	}
+	return blocked(engine.BlockColumnNameCollision,
+		"%s has columns that come to have the same name: %v; alias them apart in the statement, or give one another name under the pipeline's rename, by its server name",
+		src.Object, err)
 }
 
 // invalidGroupBy blocks a group replace pipeline whose grouping columns

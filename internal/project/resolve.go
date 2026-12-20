@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/druarnfield/scoot/internal/engine"
 )
@@ -16,6 +17,11 @@ const (
 	DefaultOraclePort      = 1521
 	DefaultLockWaitSeconds = 60
 	DefaultLoadConnections = 8
+
+	// Of an SSAS source (SSAS spec, section 2).
+	DefaultSSASPort         = 2383
+	DefaultChunkConnections = 4
+	DefaultTimeLimitMinutes = 30
 )
 
 // Lookup looks up an environment variable, as os.LookupEnv does.
@@ -208,6 +214,13 @@ func (s *Source) EnvVars() []string {
 		ref(&r, s.Oracle.ServiceName)
 		ref(&r, s.Oracle.User)
 		ref(&r, s.Oracle.Password)
+	case s.SSAS != nil:
+		ref(&r, s.SSAS.Host)
+		ref(&r, s.SSAS.Port)
+		ref(&r, s.SSAS.Instance)
+		ref(&r, s.SSAS.Database)
+		ref(&r, s.SSAS.User)
+		ref(&r, s.SSAS.Password)
 	}
 	return r.sorted()
 }
@@ -222,6 +235,8 @@ func (s *Source) ResolveProblems(lookup Lookup) []engine.Problem {
 		_, problems = s.SQLServer.ResolveAt(s.Path, lookup)
 	case s.Oracle != nil:
 		_, problems = s.Oracle.ResolveAt(s.Path, lookup)
+	case s.SSAS != nil:
+		_, problems = s.SSAS.ResolveAt(s.Path, lookup)
 	}
 	return problems
 }
@@ -283,6 +298,61 @@ func (s *OracleSource) ResolveAt(path string, lookup Lookup) (ResolvedOracleSour
 	return out, r.problems
 }
 
+// ResolvedSSASSource is an SSAS source with every value read and every
+// default filled in.
+type ResolvedSSASSource struct {
+	Host string
+	// Exactly one of Port and Instance is set.
+	Port     int
+	Instance string
+	Database string
+	// User is as written: DOMAIN\user or user@domain.
+	User             string
+	Password         string
+	ChunkConnections int
+	TimeLimitMinutes int
+}
+
+// ResolveAt reads the source's values. The problems are reported against
+// the source file at path.
+func (s *SSASSource) ResolveAt(path string, lookup Lookup) (ResolvedSSASSource, []engine.Problem) {
+	r := &resolver{lookup: lookup, path: path}
+	out := ResolvedSSASSource{
+		Host:             resolve(r, "host", s.Host, ""),
+		Instance:         resolve(r, "instance", s.Instance, ""),
+		Database:         resolve(r, "database", s.Database, ""),
+		User:             resolve(r, "user", s.User, ""),
+		Password:         resolve(r, "password", s.Password, ""),
+		ChunkConnections: DefaultChunkConnections,
+		TimeLimitMinutes: DefaultTimeLimitMinutes,
+	}
+	if !s.Instance.IsSet() {
+		out.Port = resolve(r, "port", s.Port, DefaultSSASPort)
+	}
+	if s.Has("chunk_connections") {
+		out.ChunkConnections = s.ChunkConnections
+	}
+	if s.Has("time_limit_minutes") {
+		out.TimeLimitMinutes = s.TimeLimitMinutes
+	}
+	return out, r.problems
+}
+
+// TimeLimit is the time limit for one statement of an SSAS pipeline on this
+// source: the pipeline's own time_limit_minutes, or else the source's.
+func (p *Pipeline) TimeLimit(source ResolvedSSASSource) time.Duration {
+	if p.File.Has("time_limit_minutes") {
+		return time.Duration(p.File.TimeLimitMinutes) * time.Minute
+	}
+	return source.TimeLimit()
+}
+
+// TimeLimit is the source's own time limit for one statement: that of a
+// statement no pipeline sends, and of a pipeline that sets none.
+func (s ResolvedSSASSource) TimeLimit() time.Duration {
+	return time.Duration(s.TimeLimitMinutes) * time.Minute
+}
+
 // PasswordEnvVars are the variables any password key of the project refers
 // to, in every environment and every source, sorted. Their values are what
 // the engine redacts.
@@ -297,6 +367,8 @@ func (p *Project) PasswordEnvVars() []string {
 			ref(&r, s.SQLServer.Password)
 		case s.Oracle != nil:
 			ref(&r, s.Oracle.Password)
+		case s.SSAS != nil:
+			ref(&r, s.SSAS.Password)
 		}
 	}
 	return r.sorted()

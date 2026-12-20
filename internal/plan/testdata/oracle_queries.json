@@ -15,6 +15,7 @@
     {
       "pipeline": "gl_history",
       "source": "fin",
+      "source_type": "oracle",
       "target": "dw.stg.gl_history",
       "strategy": "append",
       "group_by": [],
@@ -61,6 +62,7 @@
     {
       "pipeline": "gl_retention",
       "source": "fin",
+      "source_type": "oracle",
       "target": "dw.stg.gl_retention",
       "strategy": "full",
       "group_by": [],
@@ -83,6 +85,7 @@
     {
       "pipeline": "gl_totals",
       "source": "fin",
+      "source_type": "oracle",
       "target": "dw.stg.gl_totals",
       "strategy": "full",
       "group_by": [],

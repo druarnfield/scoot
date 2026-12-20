@@ -45,11 +45,13 @@ type Source struct {
 	Name string
 	// Path is relative to the project directory, with forward slashes.
 	Path string
-	// Type is oracle or sqlserver, and says which of the two below is set.
-	// It is empty, and both are nil, when the file's type could not be read.
+	// Type is oracle, sqlserver or ssas, and says which of those below is
+	// set. It is empty, and all are nil, when the file's type could not be
+	// read.
 	Type      string
 	Oracle    *OracleSource
 	SQLServer *SQLServerSource
+	SSAS      *SSASSource
 }
 
 // Pipeline is one file under pipelines/. Its name is the file's base name,
@@ -61,8 +63,14 @@ type Pipeline struct {
 	File PipelineFile
 	// SQL is the query of a query or query_file pipeline, as written: the
 	// inline query, or the content of the query file. Empty for a table
-	// pipeline.
+	// pipeline. On an SSAS source it is the statement, in DAX or MDX.
 	SQL string
+	// Language is the language of an SSAS pipeline's statement, given by the
+	// file or by the query file's extension; empty on any other source.
+	Language string
+	// ValuesStatement is the statement that returns an SSAS pipeline's chunk
+	// values, as written; empty when they are listed or there are no chunks.
+	ValuesStatement string
 }
 
 // Loaded is what reading a project directory gives: the project as far as it
@@ -303,7 +311,7 @@ func decodeSource(d *decoder, data []byte, source *Source) {
 			break
 		}
 	}
-	const types = SourceOracle + " or " + SourceSQLServer
+	const types = SourceOracle + ", " + SourceSQLServer + " or " + SourceSSAS
 	switch {
 	case typ == nil:
 		d.add(top, "missing required key \"type\": %s", types)
@@ -314,6 +322,9 @@ func decodeSource(d *decoder, data []byte, source *Source) {
 	case typ.Kind == yaml.ScalarNode && typ.Value == SourceSQLServer:
 		source.Type, source.SQLServer = SourceSQLServer, &SQLServerSource{}
 		d.decodeStruct(root, reflect.ValueOf(source.SQLServer).Elem(), top, "")
+	case typ.Kind == yaml.ScalarNode && typ.Value == SourceSSAS:
+		source.Type, source.SSAS = SourceSSAS, &SSASSource{}
+		d.decodeStruct(root, reflect.ValueOf(source.SSAS).Elem(), top, "")
 	default:
 		d.add(at(typ), "type: expected %s, found %s", types, describe(typ))
 	}

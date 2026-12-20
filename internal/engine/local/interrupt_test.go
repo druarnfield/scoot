@@ -326,7 +326,10 @@ func rowsOf(t *testing.T, f *testdb.Fixture, runID string) string {
 }
 
 func TestARunMarksTheRowsOfDeadRunsInterruptedBeforeItStarts(t *testing.T) {
-	t.Parallel()
+	// Not parallel: a sweep passes over a row that another session holds
+	// locked and leaves it to the next one, and the clean-up of every other
+	// test, a DELETE by project in the same state schema, locks each row it
+	// reads.
 	f := testdb.New(t)
 	source(f, "src")
 	dir := projectOf(t, f, map[string]string{"dst": appendPipeline(f, "src", "dst")})

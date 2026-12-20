@@ -23,6 +23,66 @@
       "default": false,
       "type": "boolean"
     },
+    "chunks": {
+      "additionalProperties": false,
+      "dependentRequired": {
+        "type": [
+          "values"
+        ],
+        "values": [
+          "type"
+        ]
+      },
+      "oneOf": [
+        {
+          "required": [
+            "values"
+          ]
+        },
+        {
+          "required": [
+            "query"
+          ]
+        },
+        {
+          "required": [
+            "query_file"
+          ]
+        }
+      ],
+      "properties": {
+        "query": {
+          "type": "string"
+        },
+        "query_file": {
+          "pattern": "\\.(dax|mdx)$",
+          "type": "string"
+        },
+        "type": {
+          "enum": [
+            "text",
+            "integer",
+            "date"
+          ],
+          "type": "string"
+        },
+        "values": {
+          "items": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ]
+          },
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
     "clustered_index": {
       "items": {
         "type": "string"
@@ -58,6 +118,13 @@
       },
       "type": "array"
     },
+    "language": {
+      "enum": [
+        "dax",
+        "mdx"
+      ],
+      "type": "string"
+    },
     "protected": {
       "default": false,
       "type": "boolean"
@@ -66,8 +133,15 @@
       "type": "string"
     },
     "query_file": {
-      "pattern": "\\.sql$",
+      "pattern": "\\.(sql|dax|mdx)$",
       "type": "string"
+    },
+    "rename": {
+      "additionalProperties": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "type": "object"
     },
     "source": {
       "maxLength": 64,
@@ -96,6 +170,10 @@
     "target": {
       "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*){1,2}$",
       "type": "string"
+    },
+    "time_limit_minutes": {
+      "minimum": 1,
+      "type": "integer"
     }
   },
   "required": [

@@ -1,0 +1,43 @@
+name: SSAS
+
+# The live suite against real SSAS, installed on the runner in each server
+# mode. Weekly on main, to catch a change in the runner image or the
+# installer; on demand; and called by pull-request.yml for a change that
+# touches the SSAS code.
+on:
+  workflow_call:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 18 * * 0" # schedules run on the default branch only
+
+permissions:
+  contents: read
+
+jobs:
+  live:
+    name: Live suite (${{ matrix.mode }})
+    # Pinned: SSAS 2022 and its NTLM login are tried on Windows Server 2022
+    # only, and windows-latest has a tighter NTLM policy.
+    runs-on: windows-2022
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [tabular, multidimensional]
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Install SSAS, its databases and its accounts
+        run: ./scripts/ssas-runner/setup.ps1 -Mode ${{ matrix.mode }}
+      # Logs in as the read-only account: setup.ps1 sets SCOOT_TEST_SSAS_*.
+      # The other mode's cases skip themselves; this mode's may not. One of
+      # them runs its statements through ADOMD.NET too, and compares.
+      - name: Live suite
+        env:
+          CGO_ENABLED: "0"
+        run: go test -count=1 -v -run '^Test(Shared|Live)' ./internal/xmla

@@ -15,6 +15,7 @@
     {
       "pipeline": "dim_account",
       "source": "erp",
+      "source_type": "sqlserver",
       "target": "dw.dim.account",
       "strategy": "full",
       "group_by": [],
@@ -55,6 +56,7 @@
     {
       "pipeline": "fact_activity",
       "source": "erp",
+      "source_type": "sqlserver",
       "target": "dw.fact.activity",
       "strategy": "group_replace",
       "group_by": [
@@ -82,6 +84,7 @@
     {
       "pipeline": "log_notes",
       "source": "erp",
+      "source_type": "sqlserver",
       "target": "dw.log.notes",
       "strategy": "append",
       "group_by": [],
@@ -101,6 +104,7 @@
     {
       "pipeline": "stg_orders",
       "source": "crm",
+      "source_type": "sqlserver",
       "target": "dw.stg.orders",
       "strategy": "append",
       "group_by": [],

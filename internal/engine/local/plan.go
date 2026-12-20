@@ -12,7 +12,12 @@ import (
 
 // Plan says what a run would do to each selected pipeline's target, from
 // metadata only: the source's column metadata, the live target and the
-// state schema's record of it. It reads no source row and never writes.
+// state schema's record of it. It reads no source row and never writes. An
+// SSAS source gives column metadata only at the head of a statement's
+// response, so the pipeline's statement is sent, with the first chunk value
+// if it is chunked, and its rows left unread. Its values statement, if it has
+// one, is run to its end first, because its rows are the chunk values; they
+// are the only source rows read.
 // Each pipeline is decided by the function a run decides with.
 func (e *Engine) Plan(ctx context.Context, req engine.PlanRequest) (result engine.PlanResult, err error) {
 	// Nothing leaves the engine with a password in it.
@@ -58,7 +63,10 @@ func (e *Engine) Plan(ctx context.Context, req engine.PlanRequest) (result engin
 	}
 
 	// Each source is tried once, however many pipelines read it: one that
-	// cannot be reached blocks its pipelines and the rest are planned.
+	// cannot be reached blocks its pipelines and the rest are planned. An
+	// SSAS connection is spent on one pipeline's statement, so a source that
+	// opened is opened again for the next; one that did not is not tried
+	// again, and a refused login is one bad login.
 	sources := map[string]pipelinerun.SourceConnection{}
 	defer func() {
 		for _, conn := range sources {
@@ -75,8 +83,11 @@ func (e *Engine) Plan(ctx context.Context, req engine.PlanRequest) (result engin
 		}
 		src := prep.project.Source(pipeline.File.Source)
 		conn, tried := sources[src.Name]
-		if !tried {
-			conn = pipelinerun.ConnectSource(ctx, db, fmt.Sprintf("src_%d", len(sources)), src, prep.lookup)
+		if !tried || conn.SSAS != nil {
+			// The connection before it has had its statement; what else
+			// it holds, its trace file above all, is released here.
+			conn.Close()
+			conn = pipelinerun.ConnectSource(ctx, db, fmt.Sprintf("src_%d", len(sources)), src, prep.lookup, nil, nil)
 			sources[src.Name] = conn
 		}
 		if err := ctx.Err(); err != nil {
@@ -87,6 +98,7 @@ func (e *Engine) Plan(ctx context.Context, req engine.PlanRequest) (result engin
 			Environment: instance, Project: prep.project.File.Name, StateSchemaExists: stateExists,
 			Pipeline: pipeline, Source: src, Connection: conn,
 			Target: target, CreateSchemas: prep.settings.CreateSchemas, FullRefresh: req.FullRefresh,
+			ColumnsOnly: true,
 		})
 		if err != nil {
 			if ctxErr := ctx.Err(); ctxErr != nil {

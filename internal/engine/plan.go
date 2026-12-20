@@ -15,7 +15,8 @@ type PlanRequest struct {
 }
 
 // PlanResult is what a run would do to each selected pipeline's target. It
-// is the `plan --format json` document. No source row was read to make it.
+// is the `plan --format json` document. No source row was read to make it,
+// but for those of an SSAS pipeline's values statement.
 type PlanResult struct {
 	Project     string  `json:"project"`
 	Environment string  `json:"environment"`
@@ -43,6 +44,9 @@ type PipelinePlan struct {
 	Pipeline string `json:"pipeline"`
 	// Source is the name of the source the pipeline reads.
 	Source string `json:"source"`
+	// SourceType is that source's type, as a source file writes it:
+	// sqlserver, oracle or ssas.
+	SourceType string `json:"source_type"`
 	// Target is the target as one three-part name.
 	Target   string `json:"target"`
 	Strategy string `json:"strategy"`
@@ -135,6 +139,9 @@ type WarningCode string
 const (
 	WarnUnknownStringLength WarningCode = "unknown_string_length"
 	WarnUnconstrainedNumber WarningCode = "unconstrained_number"
+	// WarnUndeclaredType: an SSAS column, an MDX measure, whose type the
+	// server does not declare, lands as float.
+	WarnUndeclaredType WarningCode = "undeclared_type"
 )
 
 // Block says why a pipeline cannot run. Its code is one of the block codes.

@@ -195,7 +195,7 @@ columns:
 - Every command takes `--project-dir`; the default is the working directory, `/project` in the image.
 - Pipelines are independent. Selected pipelines run one at a time in ascending name order; the order is not a contract. There is no concurrency flag and no `--fail-fast`.
 - A failed pipeline run never stops the others. The one exception: when scoot cannot write to the state schema and one reconnect attempt fails, the run stops.
-- Scoot retries nothing itself: not a statement, not a slice, not a pipeline run.
+- Scoot retries nothing itself: not a statement, not a slice, not a pipeline run. *(Amended by the SSAS spec, #123: for an SSAS source a chunk, or an unchunked extract, is read again, twice, on a new connection. Oracle and SQL Server sources are unchanged.)*
 
 ### 4. Strategies
 
@@ -427,7 +427,7 @@ A pipeline run has four stages, always in this order: **extract** (read the sour
 
 **Readers.** They never see a half-loaded target. Under full they see the old rows until the swap. Under append and group replace they wait for the whole move. Scoot never kills a reader: it sets `LOCK_TIMEOUT` in the control transaction to the environment's `lock_wait_seconds`, and a blocked swap or move fails the pipeline run with a lock-timeout error. Measured on SQL Server 2019 (#83): `SET LOCK_TIMEOUT` sent through `mssql_exec` holds for the rest of the control transaction and is gone when the connection goes back to the extension's pool; the blocked statement fails with error 1222, which the extension's error text carries, and the reader's transaction is untouched.
 
-**Timeouts.** Scoot sets `mssql_query_timeout` to 0 (no limit) once, globally, and has no statement-timeout setting. The lock wait and Airflow's task timeout are the bounds. A bulk round trip has a fixed 30 second limit scoot cannot change, and a bulk insert blocked by a lock is bounded by nothing, which is harmless because bulk inserts only go into a load table.
+**Timeouts.** Scoot sets `mssql_query_timeout` to 0 (no limit) once, globally, and has no statement-timeout setting for Oracle and SQL Server. *(An SSAS source has `time_limit_minutes`, #123.)* The lock wait and Airflow's task timeout are the bounds. A bulk round trip has a fixed 30 second limit scoot cannot change, and a bulk insert blocked by a lock is bounded by nothing, which is harmless because bulk inserts only go into a load table.
 
 **Recovery model.** Scoot behaves the same under every recovery model and never changes one. Under `FULL` recovery the moves are fully logged and scoot has no second path.
 
@@ -527,7 +527,7 @@ A renamed pipeline keeps its target: the row is found by target and `pipeline` i
 
 ### 12. `plan`
 
-- Reads metadata only: the source's column metadata, the live target table, the target database's default collation, and `_scoot.targets`. It reads no source row, so it shows no extract counts and does not run the check. The one row count shown is the target's current count, from table metadata.
+- Reads metadata only: the source's column metadata, the live target table, the target database's default collation, and `_scoot.targets`. It reads no source row of the pipeline's own statement (for an SSAS source it sends the statement, reads its schema block and stops, and a values statement is read to its end; #123), so it shows no extract counts and does not run the check. The one row count shown is the target's current count, from table metadata.
 - Needs a connection to the environment, and tries every selected pipeline's source once. A source that cannot be reached blocks its pipelines and the rest are planned as normal. Never writes. A CI job running it needs read-only credentials for both, including `_scoot`.
 - Takes `--full-refresh` and `--run-key` and previews that run.
 - `Run` uses the same decision function `Plan` does; nothing else decides an action or a block.
@@ -553,7 +553,7 @@ The text table shows `SKIPPED` or `BLOCKED` in the action column from the outcom
 
 **Plan `outcome`:** `would_run`, `skipped`, `blocked`.
 
-**Warning codes:** `unknown_string_length` (a string mapped to `nvarchar(4000)`), `unconstrained_number` (an Oracle `NUMBER` with no precision mapped to `decimal(38,10)`; in an Oracle query result, every `DECIMAL(38,10)` column without an override). Each names its column.
+**Warning codes:** `unknown_string_length` (a string mapped to `nvarchar(4000)`), `undeclared_type` (an SSAS MDX measure with no declared type read as `float`; added by #123), `unconstrained_number` (an Oracle `NUMBER` with no precision mapped to `decimal(38,10)`; in an Oracle query result, every `DECIMAL(38,10)` column without an override). Each names its column.
 
 **Skip codes** (plan and run): `protected` (a protected pipeline under `--full-refresh`), `run_key` (already succeeded under this run key).
 
@@ -566,6 +566,7 @@ The text table shows `SKIPPED` or `BLOCKED` in the action column from the outcom
 | `group_by_changed` | The grouping columns differ, as sets ignoring case and order, from the last successful pipeline run |
 | `definition_change_needs_full_refresh` | Under append or group replace: a column removed, or a type, length, precision or nullability changed |
 | `source_unreachable` | The pipeline's source could not be connected to |
+| `column_name_collision`, `rename_column_missing`, `invalid_chunk_values` | SSAS only, added by #123: two server column names shorten to one (names both); a `rename` key matches no column; a values statement returned none, a duplicate or a NULL |
 | `source_metadata_failed` | The source connected but its metadata could not be read: a source object that does not exist or cannot be seen, a query the source rejects, a missing privilege. Carries the source's error text |
 | `refused_type` | A source type on a refused list, `datetimeoffset` included; in an Oracle query result, a DuckDB type not in the mapping table |
 | `code_page_string_in_query` | A SQL Server query result with a non-`_UTF8` `char`, `varchar` or `text` column |
@@ -623,7 +624,7 @@ The engine error has `code`, `message` and `problems`; a problem is `{path, line
 
 **Events.** The sink has one method. The engine calls it synchronously and in order, never from two goroutines at once for one run. Only `Run` emits events. An event is one flat value: `event`, `level`, `run_id`, `pipeline`, `stage`, `rows`, `duration_ms`, `outcome`, `error`, `message`.
 
-- `event` is one of `run_started`, `pipeline_started`, `stage_finished`, `stage_progress`, `pipeline_finished`, `run_finished`, `log`.
+- `event` is one of `run_started`, `pipeline_started`, `stage_finished`, `stage_progress`, `pipeline_finished`, `run_finished`, `log`, and, added by #123 for an SSAS source, `chunk_finished` and `attempt_retried`.
 - `stage` is one of `extract`, `check`, `load`, `apply`.
 - Warnings (for example a load table that could not be dropped) and debug SQL text are `log` events with a level.
 - `run_finished` carries the same counts as the result, in a `counts` field that is `null` on every other event; the JSON log line has it too.
@@ -632,7 +633,7 @@ The engine error has `code`, `message` and `problems`; a problem is `{path, line
 
 - Top level: `project`, `environment`, `full_refresh`, `run_key`, `state_schema_exists`, `summary`, `pipelines`.
 - `summary`: `selected`, `would_run`, `blocked`, `skipped`, `warnings`.
-- Per pipeline: `pipeline`, `source`, `target`, `strategy`, `group_by`, `clustered_index`, `outcome`, `action`, `first_run`, `grants_lost`, `creates_schema`, `target_rows`, `definition`, `definition_changes`, `warnings`, `block`, `skip`.
+- Per pipeline: `pipeline`, `source`, `source_type`, `target`, `strategy`, `group_by`, `clustered_index`, `outcome`, `action`, `first_run`, `grants_lost`, `creates_schema`, `target_rows`, `definition`, `definition_changes`, `warnings`, `block`, `skip`.
 - `clustered_index` is the declared key columns in key order, or `null` for a heap. It is always filled, not only on a first run, and is not part of `definition`.
 - `definition` is filled on a first run and `null` otherwise; `definition_changes` is `[]` on a first run.
 - A `definition` entry is `{column, type, nullable}`, one per column in the extract's order. `type` is the type as the DDL writes it, a carried collation included. A column's warnings are in `warnings` and not repeated here.
@@ -836,7 +837,7 @@ A good test here checks what a user or a caller can observe: the rows in a targe
 - Per-environment database aliases for three-part targets.
 - Primary keys, nonclustered indexes, columnstore.
 - Preserving a `datetimeoffset` offset; counting bytes for `varchar` in a multi-byte code page; a NULL, clamp or policy for out-of-range dates.
-- A statement timeout, a retry inside scoot, `--fail-fast`, a concurrency flag, parallel Oracle reads.
+- A statement timeout, a retry inside scoot, `--fail-fast`, a concurrency flag, parallel Oracle reads. *(For an SSAS source only, #123 adds a time limit, the retry of a chunk and `chunk_connections`.)*
 - `unlock`, `repair` and `clean` commands; pruning history.
 - Image signing, an SBOM, platforms other than `linux/amd64`.
 - Server access control for developers; whether dev runs share the production host; open source or internal.

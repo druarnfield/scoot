@@ -9,9 +9,11 @@ There are three kinds of test (the step 1 spec, Testing Decisions), and one comm
 | `make test-crash` | Only the crash-safety tests | Docker |
 | `make test-race` | Every Go test against the test databases, under Go's race detector | Docker |
 | `make test-one RUN='<pattern>' PKG=./internal/<package>` | The tests of one package whose names match the pattern, against the test databases | Docker |
+| `make bench-ssas` | The SSAS benchmarks, which no test run includes: [Benchmarks](benchmarks.md) | Nothing |
 | `make test-image` | The built image's commands as a subprocess, `run` included, against the test databases | Docker |
+| `make test-ssas`, `make test-ssas-large`, `make test-ssas-dropped`, `make test-ssas-parity` | The live SSAS suite, the cases only the SSAS test VM can run and the parity harness ([below](#the-ssas-test-vms-targets)) | The VM, from the dev machine; Docker for the last two |
 
-Pull request CI runs `make check`, `make test-integration` and `make test-image` in one job, and `make test-race` in a second beside it.
+Pull request CI (`.github/workflows/pull-request.yml`) runs `make check`, `make test-integration` and `make test-image` in one job, `Tests and image build`, and `make test-race` in a second beside it, `Race detector`. Three more are for SSAS: `SSAS paths` works out whether the change touches the SSAS code, `SSAS live` runs the live suite on a Windows runner when it does, and `SSAS` reports the result under one name ([below](#the-ssas-check-on-a-pull-request)).
 
 ## The race detector
 
@@ -101,6 +103,78 @@ Each then runs again under the same run key and checks the sweep, the state rows
 ## Asynchronous preemption is off
 
 Every process that links `internal/duck` (scoot, the extension installer, and the test binary of any package that imports it) starts itself again at once with `asyncpreemptoff=1` added to `GODEBUG`, unless `GODEBUG` already sets `asyncpreemptoff`. Otherwise Go's preemption signal can interrupt the `mssql` extension while it waits on a socket, and the read fails at random with "Failed to receive TDS packet", "Connection closed while waiting for COLMETADATA" or "Poll failed: Interrupted system call" (ADR 0009). Nothing needs setting for `make` or for `go test` run directly. If you see those errors, check `GODEBUG` first: `asyncpreemptoff=0` turns the protection off, as does a debugger that does not follow the restart (set `GODEBUG=asyncpreemptoff=1` yourself before attaching one).
+
+## The live SSAS suite
+
+The XMLA client is tested against a fake SSAS server (`internal/xmla/xmlatest`) in every `make test`. The live suite is the part of `internal/xmla` that also meets a real one:
+
+| Tests | Run against |
+|---|---|
+| `TestShared…` | The fake, and each real server there is. The fake answers with replies recorded from each server mode, so one that has drifted from SSAS fails on the real side |
+| `TestLive…` | Real servers only |
+
+CI runs both on a `windows-2022` runner, one job per server mode, when a change touches the SSAS code and weekly on `main` (`.github/workflows/ssas.yml`, `scripts/ssas-runner/`). Everywhere else they find a server through variables, and a server mode with no variables is skipped:
+
+| Variable | |
+|---|---|
+| `SCOOT_TEST_SSAS_HOST`, `_USER`, `_PASSWORD` | The server and the account, `DOMAIN\user`, for both server modes |
+| `SCOOT_TEST_SSAS_TABULAR_DATABASE`, `SCOOT_TEST_SSAS_MULTIDIMENSIONAL_DATABASE` | The database. Set, it says there is a server of that mode |
+| `SCOOT_TEST_SSAS_<MODE>_PORT` or `_INSTANCE` | Exactly one. The instance lookup is tested only where an instance is named |
+| `SCOOT_TEST_SSAS_<MODE>_NOROLE_DATABASE` | A database the account has no role on. Without it that case is skipped |
+| `SCOOT_TEST_SSAS_ADMIN_USER`, `_ADMIN_PASSWORD` | An SSAS administrator of the Tabular server, for the lock conflict alone. Without it that case is skipped |
+| `SCOOT_TEST_SSAS_ADOMD` | The path of `adomd.ps1` as `setup.ps1` placed it, beside ADOMD.NET, readable by the SSAS account. It enables the comparison with ADOMD.NET |
+| `SCOOT_TEST_SSAS_VM` | Set by `scripts/ssas-vm.sh` alone: the servers are the test VM's, and the `TestVM…` cases run. With it set, a missing server fails them |
+| `SCOOT_TEST_SSAS_REQUIRE` | `tabular` or `multidimensional`: a missing server of that mode, or a missing administrator for the lock conflict, is a failure and not a skip |
+
+With them set:
+
+```sh
+go test -count=1 -v -run '^Test(Shared|Live)' ./internal/xmla
+```
+
+- The Multidimensional database is Adventure Works. The Tabular one is Adventure Works or the runner's own small model; a case that reads a table knows both.
+- The lock conflict case takes about two minutes: the server waits 30 seconds before it cancels a reader that a refresh is waiting for.
+- A run sends one wrong password to each server. Do not run the suite in a loop, or the account is locked.
+- The test VM is the one real server the dev machine can reach. `make test-ssas` runs the suite there.
+
+- The lock conflict case sends the statement again by hand, on the same connection. The engine's own retry of a lock conflict, on a new connection, has run only against the fake (`TestAFailureARetryCanCureIsRetried` and the engine's retry tests): it has not been shown against a real processing commit.
+
+### The SSAS check on a pull request
+
+`SSAS` is the one job to require for SSAS. `SSAS live` cannot be required: when the change does not touch the SSAS code it is skipped, GitHub never reports its jobs, and a required check that is not reported stays pending. `SSAS` has the same name either way. It fails when the live suite ran and failed or the paths could not be worked out, and is skipped by its own condition otherwise, which GitHub reports as passed.
+
+- **Owed by the owner, once:** add `SSAS` to the required status checks of `main` (the repository's Settings, Branches, the rule for `main`, "Require status checks to pass"). No workflow can do this. Until it is done a failing live suite does not block a merge.
+- **Not yet seen:** that a pull request which leaves the SSAS code alone shows `SSAS` as passed and can be merged with the check required. Look at the first such pull request after the check is required; if `SSAS` shows as pending there, the job's condition is wrong and the requirement must come off until it is fixed.
+- `scripts/ssas-runner/touched.sh` decides whether a change touches the SSAS code, and it runs from the pull request's own checkout. A pull request that edits it can therefore make it answer `false` and skip the live suite. The edit shows in the diff, and a change to that script is itself an SSAS path: review one with that in mind.
+
+### The SSAS test VM's targets
+
+Read `docs/agents/ssas-vm.md` first. These run from the dev machine, by hand, and never in CI: `TestVM…` cases skip without `SCOOT_TEST_SSAS_VM`, and the SSAS job's pattern does not name them.
+
+| Target | What it runs | Took, December 2026 |
+|---|---|---|
+| `make test-ssas` | The live suite, and the client's VM cases: the instance lookup and the NTLM login from another machine, and how long a slow MDX statement takes to reach its schema block | 2 minutes 20 seconds |
+| `make test-ssas-large` | A cross join over Adventure Works of 2,415,920 rows, over 3 GB on the wire, read into DuckDB: its row count, and a live Go heap that stays flat | 12 minutes |
+| `make test-ssas-dropped` | A chunked run into the test SQL Server whose socket is cut after 1 MB, and which recovers | Half a minute |
+| `make test-ssas-parity` | The parity harness (`_parity/README.md`): each query of the fixed set through the fork and through scoot, compared. `PARITY=-timed` runs the timed query in place of the set. It is the one target that gives its command the file's own `SSAS_*` variables (`ssas-vm.sh --file-variables`), which the harness reads | Not timed through the target |
+
+- Each goes through `scripts/ssas-vm.sh`, which maps `~/ssas/connection.env` to the variables above and replaces the VM's address, account and password in whatever is printed. Do not run the cases without it and keep the output.
+- What the script takes out: the password; the account as `DOMAIN\user`, however an error quotes it or cases it, and the user's name alone when it has five characters or more; the host as the file writes it, and every address it resolves to when the file gives a name. A database's or an instance's name is not taken out. A `connection.env` the shell cannot read as `NAME='value'` lines is refused with nothing of it shown.
+- The large result starts under the default time limit of 30 minutes. One that does not finish is read again from the start under twice the limit, and the log says `THE TIME LIMIT WAS RAISED`.
+- The large result and the cut socket also run small against the fake in `make test` (`TestAResultIsReadWithAFlatHeap`, `TestARunRecoversWhenItsSocketIsCut`).
+- Do not run `make test-ssas` beside `make test-ssas-large`: the lock conflict case refreshes the model the large result is read from, and the server may cancel the reader.
+
+### The recorded fixtures
+
+`internal/xmla/testdata/*.xml` are whole replies that SSAS sent, and `internal/xmla/fixtures_test.go` lists the statement behind each, apart from the benchmark workloads' `workload-*.xml`, whose statements are in `internal/xmla/xmlatest/workload.go`. They are recorded through the client's trace hook and never edited. `TestLiveTheFixturesAreWhatAServerSends` sends the listed statements again and compares byte for byte, so a changed server shows there first. The workloads' fixtures are not compared byte for byte: `TestLiveAWorkloadsStatementIsAnsweredInItsForm` holds a server's reply to the form the generator writes.
+
+To add one, add its statement to the list and record, with both servers' variables set to Adventure Works:
+
+```sh
+go test -count=1 -run '^TestLiveTheFixturesAreWhatAServerSends$' ./internal/xmla -update
+```
+
+The workloads' fixtures are recorded the same way, by `-run '^TestLiveAWorkloadsStatementIsAnsweredInItsForm$'`. There is one recorder for both. It writes nothing from any other Tabular database, and refuses a reply that holds a login token, a session id, the host or the account. Record from the sample databases only, never from a server that holds real data. A reply no server can be made to send is written by hand, in `testdata/by-hand/` or with the builders of `xmlatest`.
 
 ## Golden files
 

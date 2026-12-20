@@ -145,6 +145,55 @@ func TestSchemasExpressTheEnvReference(t *testing.T) {
 	wantInvalid(t, "source", "type: oracle\nhost: h\nservice_name: s\nuser: u\npassword: hunter2\n", "password")
 }
 
+func TestTheSourceSchemaDescribesAnSSASSource(t *testing.T) {
+	const required = "type: ssas\nhost: h\ndatabase: d\nuser: 'CORP\\reader'\npassword: {env: P}\n"
+	wantValid(t, "source", cubeSource)
+	wantValid(t, "source", required)
+	wantValid(t, "source", required+"port: 2383\n")
+	wantInvalid(t, "source", required+"port: 2383\ninstance: FINANCE\n", "instance")
+	wantInvalid(t, "source", required+"domain: CORP\n", "domain")
+	wantInvalid(t, "source", required+"time_limit_minutes: 0\n", "time_limit_minutes")
+	wantInvalid(t, "source", required+"chunk_connections: 0\n", "chunk_connections")
+	wantInvalid(t, "source", "type: ssas\nhost: h\ndatabase: d\nuser: u\npassword: hunter2\n", "password")
+	wantInvalid(t, "source", "type: ssas\nhost: h\nuser: u\npassword: {env: P}\n", "database")
+}
+
+func TestThePipelineSchemaDescribesAnSSASPipeline(t *testing.T) {
+	const statement = "source: cube\ntarget: stg.sales\nstrategy: full\nquery_file: sales.dax\n"
+	for _, keys := range []string{
+		"",
+		"language: dax\n",
+		"chunks: {type: date, values: ['2026-01-01', '2026-02-01']}\n",
+		"chunks: {type: integer, values: [202601, 202602]}\n",
+		"chunks: {query: EVALUATE X}\n",
+		"chunks: {query_file: months.dax}\n",
+		"rename: {'Sales[Month]': month}\ntime_limit_minutes: 45\n",
+	} {
+		wantValid(t, "pipeline", statement+keys)
+	}
+	wantValid(t, "pipeline", "source: cube\ntarget: stg.sales\nstrategy: full\nquery_file: sales.mdx\n")
+	for keys, mention := range map[string]string{
+		"language: sql\n":                               "sql",
+		"chunks: {}\n":                                  "chunks",
+		"chunks: {values: [1]}\n":                       "type",
+		"chunks: {type: date}\n":                        "chunks",
+		"chunks: {type: date, query: EVALUATE X}\n":     "values",
+		"chunks: {type: number, values: [1]}\n":         "number",
+		"chunks: {type: integer, values: []}\n":         "values",
+		"chunks: {type: text, values: [a, null]}\n":     "values",
+		"chunks: {type: text, values: [a], query: X}\n": "chunks",
+		"chunks: {query: X, query_file: months.dax}\n":  "chunks",
+		"chunks: {query_file: months.sql}\n":            "query_file",
+		"chunks: {query: X, size: 3}\n":                 "size",
+		"rename: {a: 1}\n":                              "rename",
+		"rename: {a: ''}\n":                             "rename",
+		"time_limit_minutes: 0\n":                       "time_limit_minutes",
+	} {
+		wantInvalid(t, "pipeline", statement+keys, mention)
+	}
+	wantInvalid(t, "pipeline", "source: cube\ntarget: stg.sales\nstrategy: full\nquery_file: sales.txt\n", "query_file")
+}
+
 // validator checks a value against the subset of JSON Schema the generated
 // schemas use.
 type validator struct {
@@ -197,8 +246,22 @@ func (v *validator) validate(schema map[string]any, value any, path string) {
 			}
 		}
 	}
+	if not, ok := schema["not"].(map[string]any); ok {
+		sub := &validator{root: v.root}
+		sub.validate(not, value, path)
+		if len(sub.errs) == 0 {
+			v.fail(path, "must not match %v", not)
+		}
+	}
 	switch x := value.(type) {
+	case int:
+		if m, ok := schema["minimum"].(float64); ok && float64(x) < m {
+			v.fail(path, "less than %v", m)
+		}
 	case string:
+		if m, ok := schema["minLength"].(float64); ok && float64(len([]rune(x))) < m {
+			v.fail(path, "shorter than %v", m)
+		}
 		if p, ok := schema["pattern"].(string); ok && !regexp.MustCompile(p).MatchString(x) {
 			v.fail(path, "%q does not match %s", x, p)
 		}
@@ -241,6 +304,18 @@ func (v *validator) validate(schema map[string]any, value any, path string) {
 				}
 			}
 		}
+		if dependent, ok := schema["dependentRequired"].(map[string]any); ok {
+			for key, needs := range dependent {
+				if _, given := x[key]; !given {
+					continue
+				}
+				for _, need := range needs.([]any) {
+					if _, ok := x[need.(string)]; !ok {
+						v.fail(path, "%q needs %q", key, need)
+					}
+				}
+			}
+		}
 		if m, ok := schema["minProperties"].(float64); ok && float64(len(x)) < m {
 			v.fail(path, "fewer than %v keys", m)
 		}
@@ -278,4 +353,14 @@ func isType(typ string, value any) bool {
 		return ok
 	}
 	return false
+}
+
+// The XMLA trace is switched on by an environment variable only (spec #123,
+// section 13): no schema offers a key for it.
+func TestNoSchemaOffersAKeyForTheXMLATrace(t *testing.T) {
+	for _, kind := range project.SchemaKinds {
+		if got := strings.ToLower(string(committed(t, kind))); strings.Contains(got, "trace") {
+			t.Errorf("schemas/%s.schema.json mentions a trace", kind)
+		}
+	}
 }

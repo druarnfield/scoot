@@ -17,6 +17,7 @@ import (
 	"github.com/druarnfield/scoot/internal/plan"
 	"github.com/druarnfield/scoot/internal/project"
 	"github.com/druarnfield/scoot/internal/sqltext"
+	"github.com/druarnfield/scoot/internal/ssas"
 	"github.com/druarnfield/scoot/internal/state"
 )
 
@@ -67,6 +68,10 @@ type Request struct {
 	// that loaded the pipeline under the same key has committed by then,
 	// or cannot start.
 	Succeeded func(ctx context.Context) (*plan.EarlierSuccess, error)
+	// Refused, when set, is shared by the pipeline runs of one run: a
+	// source that refused the login to one of them is not connected to
+	// again, and the pipeline run fails with the error the first one had.
+	Refused *RefusedLogins
 	// StagePoints is for the crash-safety tests only; it holds nothing in a
 	// released build.
 	StagePoints engine.StagePoints
@@ -224,11 +229,19 @@ func (r *run) stages(ctx context.Context) *failure {
 	}
 
 	// The source is connected to afresh for each pipeline run, so a source
-	// that came back during a long run is used. A pipeline that has already
+	// that came back during a long run is used; one that refused the login
+	// is the exception. A pipeline that has already
 	// succeeded under the run key reads nothing of it.
 	var conn SourceConnection
-	if succeeded == nil {
-		conn = ConnectSource(ctx, r.DB, "src_"+r.Name, r.Source, r.LookupEnv)
+	if refusal, refused := r.Refused.of(r.Source.Name); refused && succeeded == nil {
+		// The answer was no, earlier in this run: asking again is another
+		// bad login.
+		conn = SourceConnection{Unreachable: refusal, refused: true}
+	} else if succeeded == nil {
+		conn = ConnectSource(ctx, r.DB, "src_"+r.Name, r.Source, r.LookupEnv, r.warn, r.retried)
+		if conn.refused {
+			r.Refused.remember(r.Source.Name, conn.Unreachable)
+		}
 	}
 	defer func() {
 		// A cancelled pipeline run does not wait for its source to detach.
@@ -249,7 +262,7 @@ func (r *run) stages(ctx context.Context) *failure {
 		Environment: r.Environment, Project: r.Project, StateSchemaExists: true,
 		Pipeline: r.Pipeline, Source: r.Source, Connection: conn,
 		Target: target, CreateSchemas: r.CreateSchemas, FullRefresh: r.FullRefresh,
-		Succeeded: succeeded,
+		Succeeded: succeeded, ChunkFinished: r.chunkFinished, Retried: r.retried,
 	})
 	if err != nil {
 		return failWith(engine.FailApplyFailed, err, "could not read what is at %s", target)
@@ -826,6 +839,37 @@ func (r *run) emit(stage engine.Stage, ms, rows int64) {
 	r.Emit(engine.Event{
 		Event: engine.EventStageFinished, Level: engine.LevelInfo,
 		RunID: &r.RunID, Pipeline: &r.Pipeline.Name, Stage: &stage, Rows: &rows, DurationMS: &ms,
+	})
+}
+
+// chunkFinished reports one chunk of a chunked extract that finished: one
+// log line for each, with its chunk value, its rows and its seconds.
+func (r *run) chunkFinished(value string, rows int64, took time.Duration) {
+	if r.Emit == nil {
+		return
+	}
+	ms := took.Milliseconds()
+	r.Emit(engine.Event{
+		Event: engine.EventChunkFinished, Level: engine.LevelInfo,
+		RunID: &r.RunID, Pipeline: &r.Pipeline.Name, Rows: &rows, DurationMS: &ms,
+		Message: fmt.Sprintf("chunk %s finished: %s in %.1f s", value, numtext.Count(rows, "row"), took.Seconds()),
+	})
+}
+
+// retried reports a failed attempt at a chunk of an SSAS extract that is
+// tried again: a warning, when it fails, with its own cause.
+func (r *run) retried(retry ssas.Retry) {
+	if r.Emit == nil {
+		return
+	}
+	of := "the extract"
+	if retry.Value != nil {
+		of = "chunk " + retry.Value.String()
+	}
+	r.Emit(engine.Event{
+		Event: engine.EventAttemptRetried, Level: engine.LevelWarn,
+		RunID: &r.RunID, Pipeline: &r.Pipeline.Name,
+		Message: fmt.Sprintf("attempt %d of %d at %s failed and is tried again on a new connection: %v", retry.Attempt, retry.Of, of, retry.Err),
 	})
 }
 

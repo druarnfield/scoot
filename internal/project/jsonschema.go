@@ -24,21 +24,21 @@ func Schema(kind string) ([]byte, error) {
 	case "project":
 		doc = g.object(reflect.TypeFor[ProjectFile](), "The project file, scoot_project.yaml")
 	case "source":
+		ssas := g.object(reflect.TypeFor[SSASSource](), "An SSAS source")
+		// An instance's port is looked up, so a source never gives both.
+		ssas["not"] = map[string]any{"required": []any{"port", "instance"}}
 		doc = map[string]any{
 			"title": "A source file, sources/<name>.yaml",
 			"oneOf": []any{
 				g.object(reflect.TypeFor[OracleSource](), "An Oracle source"),
 				g.object(reflect.TypeFor[SQLServerSource](), "A SQL Server source"),
+				ssas,
 			},
 		}
 	case "pipeline":
 		doc = g.object(reflect.TypeFor[PipelineFile](), "A pipeline file, pipelines/**/<name>.yaml")
 		// Exactly one way to say what is read.
-		doc["oneOf"] = []any{
-			map[string]any{"required": []any{"table"}},
-			map[string]any{"required": []any{"query"}},
-			map[string]any{"required": []any{"query_file"}},
-		}
+		doc["oneOf"] = oneKeyOf("table", "query", "query_file")
 	default:
 		return nil, fmt.Errorf("project: no schema for file kind %q", kind)
 	}
@@ -60,7 +60,19 @@ func Schema(kind string) ([]byte, error) {
 var enums = map[string][]string{
 	"OracleSource.Type":     {SourceOracle},
 	"SQLServerSource.Type":  {SourceSQLServer},
+	"SSASSource.Type":       {SourceSSAS},
+	"PipelineFile.Language": {LanguageDAX, LanguageMDX},
+	"Chunks.Type":           {ChunkText, ChunkInteger, ChunkDate},
 	"PipelineFile.Strategy": {StrategyFull, StrategyAppend, StrategyGroupReplace},
+}
+
+// oneKeyOf is the rule that exactly one of some keys is given.
+func oneKeyOf(keys ...string) []any {
+	out := make([]any, len(keys))
+	for i, key := range keys {
+		out[i] = map[string]any{"required": []any{key}}
+	}
+	return out
 }
 
 type schemaGen struct {
@@ -135,14 +147,36 @@ func (g *schemaGen) typ(t reflect.Type, f reflect.StructField, refOnly bool) map
 	case reflect.Bool:
 		return map[string]any{"type": "boolean"}
 	case reflect.Int:
-		return map[string]any{"type": "integer"}
+		out := map[string]any{"type": "integer"}
+		if m := f.Tag.Get("minimum"); m != "" {
+			out["minimum"] = number(f, "minimum", m)
+		}
+		return out
+	case reflect.Pointer:
+		out := g.object(t.Elem(), "")
+		delete(out, "title")
+		if t.Elem() == reflect.TypeFor[Chunks]() {
+			out["oneOf"] = oneKeyOf("values", "query", "query_file")
+			out["dependentRequired"] = map[string]any{"type": []any{"values"}, "values": []any{"type"}}
+		}
+		return out
 	case reflect.Slice:
+		if f.Name == "Values" {
+			// A chunk value is kept as written, so a whole number may be
+			// given plain.
+			return map[string]any{"type": "array", "minItems": 1, "items": map[string]any{
+				"oneOf": []any{map[string]any{"type": "string"}, map[string]any{"type": "integer"}},
+			}}
+		}
 		out := map[string]any{"type": "array", "items": g.str(f)}
 		if f.Name == "DependsOn" {
 			out["maxItems"] = 0 // reserved: absent or empty
 		}
 		return out
 	case reflect.Map:
+		if t.Elem().Kind() == reflect.String {
+			return map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string", "minLength": 1}}
+		}
 		elem := t.Elem().Elem()
 		item := g.object(elem, "")
 		delete(item, "title")
@@ -164,13 +198,18 @@ func (g *schemaGen) str(f reflect.StructField) map[string]any {
 		out["pattern"] = p
 	}
 	if m := f.Tag.Get("maxLength"); m != "" {
-		n, err := strconv.Atoi(m)
-		if err != nil {
-			panic(fmt.Sprintf("project: bad maxLength on %s", f.Name))
-		}
-		out["maxLength"] = n
+		out["maxLength"] = number(f, "maxLength", m)
 	}
 	return out
+}
+
+// number reads a tag that holds a whole number.
+func number(f reflect.StructField, tag, text string) int {
+	n, err := strconv.Atoi(text)
+	if err != nil {
+		panic(fmt.Sprintf("project: bad %s on %s", tag, f.Name))
+	}
+	return n
 }
 
 // envRef defines {env: NAME}, a reference to an environment variable.

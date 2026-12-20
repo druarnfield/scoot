@@ -39,6 +39,7 @@ func (a App) doctorCommand(ctx context.Context, args []string) (int, error) {
 			projectDir = "."
 		}
 	}
+	a.warnOfXMLATrace()
 	opts := a.engineOptions()
 	if environment == "" {
 		environment, _ = opts.LookupEnv(EnvEnvironment)

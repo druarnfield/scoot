@@ -32,6 +32,7 @@ var codeSets = map[string][]string{
 		"target_not_managed", "strategy_changed", "group_by_changed", "definition_change_needs_full_refresh",
 		"source_unreachable", "source_metadata_failed", "refused_type", "code_page_string_in_query",
 		"multi_byte_code_page_override", "override_column_missing", "invalid_column_names",
+		"column_name_collision", "rename_column_missing", "invalid_chunk_values",
 		"invalid_clustered_index", "invalid_group_by", "missing_database", "missing_schema",
 		// The codes of a failure while running.
 		"target_lock_held", "extract_failed", "empty_extract", "check_failed", "load_failed",
@@ -42,9 +43,9 @@ var codeSets = map[string][]string{
 	// running is what status shows of a run that has not finished.
 	"Outcome":              {"succeeded", "failed", "skipped", "interrupted", "running"},
 	"PlanOutcome":          {"would_run", "skipped", "blocked"},
-	"WarningCode":          {"unknown_string_length", "unconstrained_number"},
+	"WarningCode":          {"unknown_string_length", "unconstrained_number", "undeclared_type"},
 	"DefinitionChangeCode": {"column_added", "column_removed", "type_changed", "nullability_changed", "clustered_index_changed"},
-	"EventKind":            {"run_started", "pipeline_started", "stage_finished", "stage_progress", "pipeline_finished", "run_finished", "log"},
+	"EventKind":            {"run_started", "pipeline_started", "stage_finished", "stage_progress", "pipeline_finished", "run_finished", "log", "chunk_finished", "attempt_retried"},
 	"Stage":                {"extract", "check", "load", "apply"},
 	"Level":                {"debug", "info", "warn", "error"},
 	"CheckCode": {
@@ -136,7 +137,7 @@ func TestEveryJSONDocumentKeepsEveryFieldName(t *testing.T) {
 		}},
 		{"the plan summary", engine.PlanSummary{}, []string{"selected", "would_run", "blocked", "skipped", "warnings"}},
 		{"a pipeline's part of a plan", engine.PipelinePlan{}, []string{
-			"pipeline", "source", "target", "strategy", "group_by", "clustered_index", "outcome", "action",
+			"pipeline", "source", "source_type", "target", "strategy", "group_by", "clustered_index", "outcome", "action",
 			"first_run", "grants_lost", "creates_schema", "target_rows", "definition", "definition_changes",
 			"warnings", "block", "skip",
 		}},

@@ -45,7 +45,7 @@ GOLANGCI_LINT_PLATFORM := $(shell go env GOOS)_$(shell go env GOARCH)
 GOLANGCI_LINT_ARCHIVE   = golangci-lint-$(GOLANGCI_LINT_VERSION)-$(subst _,-,$(GOLANGCI_LINT_PLATFORM))
 GOLANGCI_LINT           = $(CURDIR)/.cache/bin/golangci-lint-$(GOLANGCI_LINT_VERSION)
 
-.PHONY: check lint schemas extensions test databases databases-down test-integration test-crash test-race test-one test-one-usage image test-image
+.PHONY: check lint schemas extensions test databases databases-down test-integration test-crash test-race test-one test-one-usage image test-image test-ssas test-ssas-large test-ssas-dropped test-ssas-parity bench-ssas bench-ssas-compare bench-ssas-profile
 
 # The build tag that puts the crash-safety tests' stage points into scoot.
 # Nothing that is released is built with it.
@@ -140,3 +140,67 @@ image:
 ## test-image: build the image and run the tests that drive it, against the test databases
 test-image: image extensions databases
 	$(DATABASE_ENV) SCOOT_IMAGE="$(IMAGE):$(TAG)" SCOOT_IMAGE_VERSION="$(VERSION)" go test -count=1 -run '^TestImage' ./cmd/scoot/
+
+# The tests against real SSAS on the Azure test VM, from the dev machine and
+# by hand: no CI job runs them. Read docs/agents/ssas-vm.md first. The script
+# gives the tests the VM's variables from ~/ssas/connection.env and takes its
+# address, account and password out of what they print.
+SSAS_VM = scripts/ssas-vm.sh
+
+## test-ssas: the live SSAS suite and the client's VM cases, against the SSAS test VM
+test-ssas:
+	$(SSAS_VM) go test -count=1 -v -timeout 30m -run '^Test(Shared|Live|VM)' ./internal/xmla
+
+## test-ssas-large: a result of several GB from the SSAS test VM, with a flat Go heap
+test-ssas-large:
+	$(SSAS_VM) go test -count=1 -v -timeout 0 -run '^TestVM' ./internal/ssas
+
+## test-ssas-dropped: a run from the SSAS test VM into the test SQL Server whose socket is cut, and which recovers
+test-ssas-dropped: extensions databases
+	@$(DATABASE_ENV) $(SSAS_VM) go test -count=1 -v -timeout 30m -run '^TestVM' ./internal/engine/local
+
+# PARITY is what follows the harness's query set: -timed, -profile FILE or
+# -verdict (_parity/README.md).
+PARITY ?=
+
+## test-ssas-parity: the parity harness, the fork and scoot compared over the fixed query set, against the SSAS test VM: make test-ssas-parity PARITY=-timed
+test-ssas-parity:
+	cd _parity && ../$(SSAS_VM) --file-variables go run . -queries queries $(PARITY)
+
+# The SSAS benchmarks (docs/maintainers/benchmarks.md). They read from the fake
+# server on loopback and are run by hand: no test and no CI job runs them.
+# BENCH_ROWS is the rows of each reply of the client alone, and
+# BENCH_EXTRACT_ROWS those of the whole extract; BENCH is a `go test -bench`
+# pattern.
+BENCH              ?= .
+BENCH_ROWS         ?= 1000000
+BENCH_EXTRACT_ROWS ?= 10000000
+BENCH_ENV = SCOOT_BENCH_ROWS=$(BENCH_ROWS) SCOOT_BENCH_EXTRACT_ROWS=$(BENCH_EXTRACT_ROWS)
+BENCH_PACKAGES = ./internal/xmla ./internal/ssas
+
+# Comparing takes many turns of both versions, so its replies are shorter.
+BENCH_BASE                 ?= main
+BENCH_COUNT                ?= 6
+bench-ssas-compare: BENCH_ROWS         = 100000
+bench-ssas-compare: BENCH_EXTRACT_ROWS = 200000
+
+BENCH_PROFILES ?= $(CURDIR)/.cache/bench
+
+## bench-ssas: the SSAS benchmarks, one turn of each: make bench-ssas BENCH=Client/wide BENCH_ROWS=100000
+bench-ssas:
+	$(BENCH_ENV) go test -p 1 -timeout 0 -run '^$$' -bench '$(value BENCH)' -benchtime 1x $(BENCH_PACKAGES)
+
+## bench-ssas-compare: the SSAS benchmarks of BENCH_BASE (main) and of the working tree by turns, through benchstat
+bench-ssas-compare:
+	$(BENCH_ENV) scripts/bench-ssas-compare.sh '$(BENCH_BASE)' '$(value BENCH)' $(BENCH_COUNT)
+
+## bench-ssas-profile: the SSAS benchmarks with a CPU and a heap profile of each package, the fake server's functions left out of what is printed
+bench-ssas-profile:
+	@mkdir -p "$(BENCH_PROFILES)"
+	@set -e; for package in $(BENCH_PACKAGES); do \
+	  out="$(BENCH_PROFILES)/$$(basename $$package)"; \
+	  $(BENCH_ENV) go test -timeout 0 -run '^$$' -bench '$(value BENCH)' -benchtime 1x \
+	    -cpuprofile "$$out.cpu" -memprofile "$$out.heap" -o "$$out.test" $$package; \
+	  go tool pprof -top -nodecount 25 -ignore '/xmlatest\.' "$$out.test" "$$out.cpu"; \
+	  echo "profiles: $$out.cpu and $$out.heap (go tool pprof -http : -ignore '/xmlatest\.' $$out.test $$out.cpu)"; \
+	done
