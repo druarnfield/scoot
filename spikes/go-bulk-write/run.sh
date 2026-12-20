@@ -7,6 +7,7 @@
 #   ./run.sh heap [REPS]     fact table into a typed heap: every variant
 #   ./run.sh wide [REPS]     30-column table with strings into a typed heap
 #   ./run.sh indexed [REPS]  fact table into a clustered key, an indexed heap, a columnstore
+#   ./run.sh slice8 [REPS]   issue #175: the slice reads at eight connections
 #   ./run.sh encfact|encwide|enctext [REPS]   issue #172: the vector encoder against the
 #                            extension (and go-mssqldb's own bulk copy where it can load the shape)
 #
@@ -48,6 +49,27 @@ for rep in $(seq 1 "$reps"); do
       enctext)
         ext -shape text -target heap -conns "$conns"
         enc -shape text -target heap -conns "$conns" -packet 16383
+        ;;
+      slice8)
+        # Issue #175: the slice reads at eight connections, each against the
+        # extension, on all three tables. The order turns with the repetition
+        # so no variant always follows the same neighbour.
+        [ "$conns" = 8 ] || continue
+        for shape in fact wide text; do
+          variants=("ext" "enc -slicing query" "enc -slicing query -loadthreads 1" "enc -slicing query -loadthreads 2" "enc -slicing scan")
+          if [ "$(nproc)" -gt 4 ]; then
+            variants+=("enc -slicing query -loadthreads 4")
+          else
+            # A small machine: DuckDB made to fan out as a 16-core one does.
+            variants+=("enc -slicing query -duckthreads 16" "enc -slicing scan -duckthreads 16")
+          fi
+          n=${#variants[@]}
+          for i in $(seq 0 $((n - 1))); do
+            v=${variants[$(((i + rep - 1) % n))]}
+            if [ "$v" = ext ]; then ext -shape "$shape" -target heap -conns 8
+            else ${v%% *} ${v#* } -shape "$shape" -target heap -conns 8 -packet 16383; fi
+          done
+        done
         ;;
       indexed)
         for target in pk ncix cci; do

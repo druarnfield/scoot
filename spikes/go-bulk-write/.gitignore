@@ -2,3 +2,4 @@ bulkwrite
 run.err
 *.prof
 go-mssqldb-patched/
+slice8.log

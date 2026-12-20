@@ -1,6 +1,6 @@
 name: Spike - bulk encoder cross-check
 
-# Throwaway, for issue #172: the benchmark of spikes/go-bulk-write on a second
+# Throwaway, for issues #172 and #175: the benchmark of spikes/go-bulk-write on a second
 # machine. Lives on the prototype branch only and is never merged. A standard
 # runner has 4 cores, with the client and SQL Server on the same machine, so
 # the eight-connection rows are CPU-bound and say little.
@@ -11,6 +11,7 @@ on:
     paths:
       - ".github/workflows/spike-bulk-encoder.yml"
       - "spikes/go-bulk-write/gha-run"
+      - "spikes/go-bulk-write/run.sh"
   workflow_dispatch:
 
 permissions:
@@ -29,7 +30,7 @@ jobs:
       SCOOT_TEST_MSSQL_PORT: "11433"
       SCOOT_TEST_MSSQL_USER: sa
       SCOOT_TEST_MSSQL_PASSWORD: Scoot-test-0nly
-      OUT: results-gha.jsonl
+      OUT: results-gha-slices.jsonl
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -55,9 +56,7 @@ jobs:
         run: set -o pipefail; ./bulkwrite -rows 1000 -varcharcheck | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Benchmark
         run: |
-          ./run.sh encfact 3
-          ./run.sh encwide 3
-          ./run.sh enctext 3
+          ./run.sh slice8 5
           cat run.err || true
       - name: Summary
         if: always()
@@ -65,7 +64,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: results-gha
+          name: results-gha-slices
           path: |
-            spikes/go-bulk-write/results-gha.jsonl
+            spikes/go-bulk-write/results-gha-slices.jsonl
             spikes/go-bulk-write/run.err

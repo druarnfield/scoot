@@ -25,6 +25,7 @@ import (
 	"os"
 	"runtime"
 	"runtime/pprof"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -210,6 +211,17 @@ type result struct {
 	SysSec   float64 `json:"sys_s"`
 	MinFault int64   `json:"minor_faults"`
 	DuckSet  string  `json:"duckdb_set,omitempty"`
+	// Added for issue #175: how the slices were read (query: a DuckDB query a
+	// slice; scan: one scan handing chunks to the connections), the thread
+	// count set around the load (0: left alone) and what it was restored to,
+	// the scan's time inside DuckDB's fetch, and the side query's runs.
+	Slicing      string  `json:"slicing,omitempty"`
+	LoadThreads  int     `json:"load_threads,omitempty"`
+	ThreadsAfter int     `json:"duckdb_threads_after,omitempty"`
+	ScanFetchSec float64 `json:"scan_fetch_s,omitempty"`
+	SideRuns     int     `json:"side_runs,omitempty"`
+	SideMedianS  float64 `json:"side_median_s,omitempty"`
+	SideAloneS   float64 `json:"side_alone_s,omitempty"`
 }
 
 func main() {
@@ -229,6 +241,10 @@ func main() {
 	cpuprofile := flag.String("cpuprofile", "", "write a CPU profile of the load here")
 	duckSet := flag.String("duckset", "", "DuckDB statements to run before staging, separated by ;")
 	flag.BoolVar(&noSend, "nosend", false, "enc path, diagnostic: read and encode but send no rows (the run then reports 0 landed and exits 1)")
+	slicing := flag.String("slicing", "query", "enc path: query (a DuckDB query a slice, as scoot cuts today) | scan (one scan, its chunks handed to the connections)")
+	loadThreads := flag.Int("loadthreads", 0, "enc path: SET threads to this just before the load and restore it after; 0 leaves it alone")
+	duckThreads := flag.Int("duckthreads", 0, "SET threads to this before staging and leave it; 0 is DuckDB's default, one a core (a 4-core runner made to fan out as a 16-core machine does)")
+	side := flag.Bool("side", false, "run an aggregate over the staged table again and again while the load runs, as something else DuckDB might be doing")
 	install := flag.Bool("install", false, "install the mssql extension from the community repository, print its version, and exit")
 	flag.Parse()
 	if *install {
@@ -264,6 +280,7 @@ func main() {
 		if *stream {
 			res.Read = "stream"
 		}
+		res.Slicing, res.LoadThreads = *slicing, *loadThreads
 	}
 
 	ctx := context.Background()
@@ -278,6 +295,10 @@ func main() {
 	check(err)
 	defer duck.Close()
 	res.DuckSet = *duckSet
+	if *duckThreads > 0 {
+		_, err = duck.Exec(fmt.Sprintf("SET threads = %d", *duckThreads))
+		check(err)
+	}
 	for _, st := range strings.Split(*duckSet, ";") {
 		if strings.TrimSpace(st) != "" {
 			_, err = duck.Exec(st)
@@ -343,6 +364,17 @@ func main() {
 
 	slices := cut(sh.rows, *conns)
 	res.Slices = len(slices)
+	writers := len(slices)
+	if *path == "enc" && *slicing == "scan" {
+		slices = []slice{{0, sh.rows}} // one query; loadEncScan starts the writers
+	}
+	sideQuery := fmt.Sprintf("SELECT count(*), sum(hash(%s)) FROM stage", sh.column[len(sh.column)-1])
+	if *side {
+		t := time.Now()
+		var a, b any
+		check(duck.QueryRow(sideQuery).Scan(&a, &b))
+		res.SideAloneS = time.Since(t).Seconds()
+	}
 	sampler := startSampler(ctx, ms)
 
 	// Measure from here.
@@ -362,6 +394,31 @@ func main() {
 		check(pprof.StartCPUProfile(f))
 	}
 	start := time.Now()
+	if *loadThreads > 0 {
+		// The candidate "set it around the load": inside the measured time.
+		_, err := duck.Exec(fmt.Sprintf("SET threads = %d", *loadThreads))
+		check(err)
+	}
+	sideStop, sideDone := make(chan struct{}), make(chan struct{})
+	var sideTimes []float64
+	if *side {
+		go func() {
+			defer close(sideDone)
+			for {
+				select {
+				case <-sideStop:
+					return
+				default:
+				}
+				t := time.Now()
+				var a, b any
+				if duck.QueryRow(sideQuery).Scan(&a, &b) != nil {
+					return
+				}
+				sideTimes = append(sideTimes, time.Since(t).Seconds())
+			}
+		}()
+	}
 
 	var wg sync.WaitGroup
 	errs := make(chan error, len(slices))
@@ -374,6 +431,8 @@ func main() {
 			switch {
 			case *path == "ext":
 				err = loadExt(ctx, duck, sh.column, query)
+			case *path == "enc" && *slicing == "scan":
+				err = loadEncScan(ctx, duck, ms, sh.column, fmt.Sprintf("SELECT %s FROM stage", strings.Join(sh.column, ", ")), writers, lock, sh.rows)
 			case *path == "enc":
 				err = loadEnc(ctx, duck, ms, sh.column, query, *stream, lock)
 			case *api == "copyin":
@@ -388,8 +447,23 @@ func main() {
 	}
 	wg.Wait()
 	close(errs)
+	if *loadThreads > 0 {
+		_, err := duck.Exec(fmt.Sprintf("SET threads = %d", res.Threads))
+		check(err)
+	}
 
 	elapsed := time.Since(start)
+	if *side {
+		close(sideStop)
+		<-sideDone
+		res.SideRuns = len(sideTimes)
+		if len(sideTimes) > 0 {
+			sort.Float64s(sideTimes)
+			res.SideMedianS = sideTimes[len(sideTimes)/2]
+		}
+	}
+	check(duck.QueryRow("SELECT current_setting('threads')").Scan(&res.ThreadsAfter))
+	res.ScanFetchSec = scanFetchSeconds
 	pprof.StopCPUProfile()
 	cpu1 := cpuSeconds()
 	check(syscall.Getrusage(syscall.RUSAGE_SELF, &ru1))

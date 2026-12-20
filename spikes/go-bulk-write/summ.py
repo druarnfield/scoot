@@ -10,6 +10,11 @@ runs = [json.loads(l) for l in open(sys.argv[1] if len(sys.argv) > 1 else "resul
 def variant(r):
     if r["path"] == "ext":
         return "extension"
+    if r["path"] == "enc" and r.get("slicing"):
+        v = "encoder, " + ("one scan" if r["slicing"] == "scan" else "a query a slice")
+        if r.get("load_threads"):
+            v += ", %d threads around the load" % r["load_threads"]
+        return v + " (DuckDB at %d)" % r["duckdb_threads"]
     if r["path"] == "enc":
         return "encoder, " + r["read"] + " read" + (", packet %d" % r["packet_size_asked"] if r.get("packet_size_asked") else "")
     v = "go " + r["api"] + ", " + r["read"] + " read"
