@@ -1,0 +1,5 @@
+readrate
+results.jsonl
+ref-*.json
+run.err
+*.prof
