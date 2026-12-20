@@ -1,0 +1,72 @@
+### server default, pin-v2
+driver github.com/sijms/go-ora/v2 v2.9.1-0.20261219212846-827975e1f242, options map[]
+connection 1: open after 176ms
+  release: 21.3.0.0.0
+  network banner: TCP/IP NT Protocol Adapter for Linux: Version 21.0.0.0.0 - Production
+  network banner: Encryption service for Linux: Version 21.0.1.0.0 - Production
+  network banner: Crypto-checksumming service for Linux: Version 21.0.1.0.0 - Production
+  server clock offset, DBTIMEZONE, session time zone: +00:00 +00:00 +10:00
+  rows: read 2000 of 2000
+connection 2: open after 76ms
+  release: 21.3.0.0.0
+  network banner: TCP/IP NT Protocol Adapter for Linux: Version 21.0.0.0.0 - Production
+  network banner: Encryption service for Linux: Version 21.0.1.0.0 - Production
+  network banner: Crypto-checksumming service for Linux: Version 21.0.1.0.0 - Production
+  server clock offset, DBTIMEZONE, session time zone: +00:00 +00:00 +10:00
+  rows: read 2000 of 2000
+RESULT: CONNECTED
+exit 0
+### server default, pin-v3
+driver github.com/sijms/go-ora/v3 v3.0.2-0.20261219212846-827975e1f242, options map[]
+connection 1: open after 80ms
+  release: 21.3.0.0.0
+  network banner: TCP/IP NT Protocol Adapter for Linux: Version 21.0.0.0.0 - Production
+  network banner: Encryption service for Linux: Version 21.0.1.0.0 - Production
+  network banner: Crypto-checksumming service for Linux: Version 21.0.1.0.0 - Production
+  server clock offset, DBTIMEZONE, session time zone: +00:00 +00:00 +10:00
+  rows: read 2000 of 2000
+connection 2: open after 86ms
+  release: 21.3.0.0.0
+  network banner: TCP/IP NT Protocol Adapter for Linux: Version 21.0.0.0.0 - Production
+  network banner: Encryption service for Linux: Version 21.0.1.0.0 - Production
+  network banner: Crypto-checksumming service for Linux: Version 21.0.1.0.0 - Production
+  server clock offset, DBTIMEZONE, session time zone: +00:00 +00:00 +10:00
+  rows: read 2000 of 2000
+RESULT: CONNECTED
+exit 0
+### server default, rel-v2
+driver github.com/sijms/go-ora/v2 v2.9.0, options map[]
+connection 1: open after 91ms
+  release: 21.3.0.0.0
+  network banner: TCP/IP NT Protocol Adapter for Linux: Version 21.0.0.0.0 - Production
+  network banner: Encryption service for Linux: Version 21.0.1.0.0 - Production
+  network banner: Crypto-checksumming service for Linux: Version 21.0.1.0.0 - Production
+  server clock offset, DBTIMEZONE, session time zone: +00:00 +00:00 +10:00
+  rows: read 2000 of 2000
+connection 2: open after 89ms
+  release: 21.3.0.0.0
+  network banner: TCP/IP NT Protocol Adapter for Linux: Version 21.0.0.0.0 - Production
+  network banner: Encryption service for Linux: Version 21.0.1.0.0 - Production
+  network banner: Crypto-checksumming service for Linux: Version 21.0.1.0.0 - Production
+  server clock offset, DBTIMEZONE, session time zone: +00:00 +00:00 +10:00
+  rows: read 2000 of 2000
+RESULT: CONNECTED
+exit 0
+### server default, rel-v3
+driver github.com/sijms/go-ora/v3 v3.0.1, options map[]
+connection 1: open after 125ms
+  release: 21.3.0.0.0
+  network banner: TCP/IP NT Protocol Adapter for Linux: Version 21.0.0.0.0 - Production
+  network banner: Encryption service for Linux: Version 21.0.1.0.0 - Production
+  network banner: Crypto-checksumming service for Linux: Version 21.0.1.0.0 - Production
+  server clock offset, DBTIMEZONE, session time zone: +00:00 +00:00 +10:00
+  rows: read 2000 of 2000
+connection 2: open after 133ms
+  release: 21.3.0.0.0
+  network banner: TCP/IP NT Protocol Adapter for Linux: Version 21.0.0.0.0 - Production
+  network banner: Encryption service for Linux: Version 21.0.1.0.0 - Production
+  network banner: Crypto-checksumming service for Linux: Version 21.0.1.0.0 - Production
+  server clock offset, DBTIMEZONE, session time zone: +00:00 +00:00 +10:00
+  rows: read 2000 of 2000
+RESULT: CONNECTED
+exit 0

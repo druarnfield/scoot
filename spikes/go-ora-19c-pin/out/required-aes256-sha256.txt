@@ -1,0 +1,72 @@
+### server required-aes256-sha256, pin-v2 
+driver github.com/sijms/go-ora/v2 v2.9.1-0.20261219212846-827975e1f242, options map[]
+connection 1: open after 288ms
+  release: 21.3.0.0.0
+  network banner: TCP/IP NT Protocol Adapter for Linux: Version 21.0.0.0.0 - Production
+  network banner: Encryption service for Linux: Version 21.0.1.0.0 - Production
+  network banner: AES256 Encryption service adapter for Linux: Version 21.0.1.0.0 - Production
+  network banner: Crypto-checksumming service for Linux: Version 21.0.1.0.0 - Production
+  network banner: SHA256 Crypto-checksumming service adapter for Linux: Version 21.0.1.0.0 - Production
+  server clock offset, DBTIMEZONE, session time zone: +00:00 +00:00 +10:00
+  rows: read 2000 of 2000
+connection 2: open after 268ms
+  release: 21.3.0.0.0
+  network banner: TCP/IP NT Protocol Adapter for Linux: Version 21.0.0.0.0 - Production
+  network banner: Encryption service for Linux: Version 21.0.1.0.0 - Production
+  network banner: AES256 Encryption service adapter for Linux: Version 21.0.1.0.0 - Production
+  network banner: Crypto-checksumming service for Linux: Version 21.0.1.0.0 - Production
+  network banner: SHA256 Crypto-checksumming service adapter for Linux: Version 21.0.1.0.0 - Production
+  server clock offset, DBTIMEZONE, session time zone: +00:00 +00:00 +10:00
+  rows: read 2000 of 2000
+RESULT: CONNECTED
+exit 0
+### server required-aes256-sha256, pin-v3 
+driver github.com/sijms/go-ora/v3 v3.0.2-0.20261219212846-827975e1f242, options map[]
+connection 1: open after 416ms
+  release: 21.3.0.0.0
+  network banner: TCP/IP NT Protocol Adapter for Linux: Version 21.0.0.0.0 - Production
+  network banner: Encryption service for Linux: Version 21.0.1.0.0 - Production
+  network banner: AES256 Encryption service adapter for Linux: Version 21.0.1.0.0 - Production
+  network banner: Crypto-checksumming service for Linux: Version 21.0.1.0.0 - Production
+  network banner: SHA256 Crypto-checksumming service adapter for Linux: Version 21.0.1.0.0 - Production
+  server clock offset, DBTIMEZONE, session time zone: +00:00 +00:00 +10:00
+  rows: read 2000 of 2000
+connection 2: open after 547ms
+  release: 21.3.0.0.0
+  network banner: TCP/IP NT Protocol Adapter for Linux: Version 21.0.0.0.0 - Production
+  network banner: Encryption service for Linux: Version 21.0.1.0.0 - Production
+  network banner: AES256 Encryption service adapter for Linux: Version 21.0.1.0.0 - Production
+  network banner: Crypto-checksumming service for Linux: Version 21.0.1.0.0 - Production
+  network banner: SHA256 Crypto-checksumming service adapter for Linux: Version 21.0.1.0.0 - Production
+  server clock offset, DBTIMEZONE, session time zone: +00:00 +00:00 +10:00
+  rows: read 2000 of 2000
+RESULT: CONNECTED
+exit 0
+### server required-aes256-sha256, rel-v2 
+driver github.com/sijms/go-ora/v2 v2.9.0, options map[]
+connection 1: open after 272ms
+  release: 21.3.0.0.0
+  network banner: TCP/IP NT Protocol Adapter for Linux: Version 21.0.0.0.0 - Production
+  network banner: Encryption service for Linux: Version 21.0.1.0.0 - Production
+  network banner: AES256 Encryption service adapter for Linux: Version 21.0.1.0.0 - Production
+  network banner: Crypto-checksumming service for Linux: Version 21.0.1.0.0 - Production
+  network banner: SHA256 Crypto-checksumming service adapter for Linux: Version 21.0.1.0.0 - Production
+  server clock offset, DBTIMEZONE, session time zone: +00:00 +00:00 +10:00
+  rows: read 2000 of 2000
+connection 2: open after 315ms
+  release: 21.3.0.0.0
+  network banner: TCP/IP NT Protocol Adapter for Linux: Version 21.0.0.0.0 - Production
+  network banner: Encryption service for Linux: Version 21.0.1.0.0 - Production
+  network banner: AES256 Encryption service adapter for Linux: Version 21.0.1.0.0 - Production
+  network banner: Crypto-checksumming service for Linux: Version 21.0.1.0.0 - Production
+  network banner: SHA256 Crypto-checksumming service adapter for Linux: Version 21.0.1.0.0 - Production
+  server clock offset, DBTIMEZONE, session time zone: +00:00 +00:00 +10:00
+  rows: read 2000 of 2000
+RESULT: CONNECTED
+exit 0
+### server required-aes256-sha256, rel-v3 
+driver github.com/sijms/go-ora/v3 v3.0.1, options map[]
+connection 1: FAILED after 270ms: EOF
+connection 2: FAILED after 361ms: EOF
+RESULT: FAILED
+exit 1
