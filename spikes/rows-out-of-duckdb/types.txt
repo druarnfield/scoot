@@ -1,0 +1,58 @@
+v0   VARCHAR         scan type string         value string pool_34
+v1   VARCHAR         scan type string         value string k6
+v2   VARCHAR         scan type string         value string category_37
+v3   VARCHAR         scan type string         value string AB9
+v4   VARCHAR         scan type string         value string customer number 0
+v5   VARCHAR         scan type string         value string unique-0-cfcd208495d565ef66e7dff9f98764da
+v6   VARCHAR         scan type string         value string xxxxxxxxxxxxxxx
+v7   VARCHAR         scan type string         value string cfcd208495d565ef66e7dff9f98764da
+f0   DOUBLE          scan type float64        value float64 12482.714285714286
+f1   DOUBLE          scan type float64        value float64 59
+f2   DOUBLE          scan type float64        value float64 0
+f3   DOUBLE          scan type float64        value float64 -15174.333333333334
+f4   DOUBLE          scan type float64        value float64 0.651
+i0   BIGINT          scan type int64          value int64 866441813772
+i1   BIGINT          scan type int64          value <nil> <nil>
+i2   BIGINT          scan type int64          value int64 85
+i3   BIGINT          scan type int64          value int64 0
+n0   INTEGER         scan type int32          value int32 75936
+n1   INTEGER         scan type int32          value int32 0
+s0   SMALLINT        scan type int16          value int16 5187
+d0   DECIMAL(18,4)   scan type duckdb.Decimal value duckdb.Decimal 815907.61
+d1   DECIMAL(18,4)   scan type duckdb.Decimal value duckdb.Decimal 0
+d2   DECIMAL(38,10)  scan type duckdb.Decimal value duckdb.Decimal 9611806.6666666656
+h0   HUGEINT         scan type *big.Int       value *big.Int 0
+t0   TIMESTAMP       scan type time.Time      value time.Time 2022-03-26 10:14:29.451863 +0000 UTC
+t1   TIMESTAMP       scan type time.Time      value time.Time 2024-06-01 12:00:00 +0000 UTC
+dt0  DATE            scan type time.Time      value time.Time 2004-02-10 00:00:00 +0000 UTC
+b0   BOOLEAN         scan type bool           value bool true
+bl0  BLOB            scan type []uint8        value []uint8 [98 108 111 98 48]
+arrow v0   utf8
+arrow v1   utf8
+arrow v2   utf8
+arrow v3   utf8
+arrow v4   utf8
+arrow v5   utf8
+arrow v6   utf8
+arrow v7   utf8
+arrow f0   float64
+arrow f1   float64
+arrow f2   float64
+arrow f3   float64
+arrow f4   float64
+arrow i0   int64
+arrow i1   int64
+arrow i2   int64
+arrow i3   int64
+arrow n0   int32
+arrow n1   int32
+arrow s0   int16
+arrow d0   decimal(18, 4)
+arrow d1   decimal(18, 4)
+arrow d2   decimal(38, 10)
+arrow h0   decimal(38, 0)
+arrow t0   timestamp[us]
+arrow t1   timestamp[us]
+arrow dt0  date32
+arrow b0   bool
+arrow bl0  binary
