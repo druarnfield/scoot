@@ -15,7 +15,7 @@ Everything that identifies or unlocks the VM is in `~/ssas/` on the dev machine,
 - `~/ssas/connection.env`: host, NTLM account, password, ports and database names. Load it with `set -a; . ~/ssas/connection.env; set +a`.
 - `~/ssas/terraform.tfvars` and `~/ssas/terraform.tfstate`: the owner's. Do not read values out of them into anything else.
 
-To run the tests, use `make test-ssas`, `make test-ssas-large` and `make test-ssas-dropped` (`docs/maintainers/testing.md`): they load the variables themselves and take the address, account and password out of the output.
+To run the tests, use `make test-ssas`, `make test-ssas-large`, `make test-ssas-dropped` and, for the parity harness, `make test-ssas-parity` (`docs/maintainers/testing.md`): they load the variables themselves and take the address, account and password out of the output. Prefer them to loading the file into a shell: a command run bare prints the address and the account as they are.
 
 Read these files to connect. Never copy a value from them anywhere.
 

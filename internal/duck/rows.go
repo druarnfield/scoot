@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"slices"
 	"sync/atomic"
 
 	"github.com/duckdb/duckdb-go/v2"
@@ -18,9 +19,24 @@ const RowCounter = "scoot_count_rows()"
 type counterKey struct{}
 
 // CountRows returns a context under which RowCounter adds each row it sees
-// to n. n may be read while the statement runs.
+// to n. n may be read while the statement runs. A context that counts
+// already goes on counting into its own counter as well.
 func CountRows(ctx context.Context, n *atomic.Int64) context.Context {
-	return context.WithValue(ctx, counterKey{}, n)
+	return context.WithValue(ctx, counterKey{}, append(counting(ctx), n))
+}
+
+// UncountRows takes n rows back out of every counter of the context: the
+// rows a statement counted and then did not keep, because it failed.
+func UncountRows(ctx context.Context, n int64) {
+	for _, counter := range counting(ctx) {
+		counter.Add(-n)
+	}
+}
+
+// counting are the counters of a context, a new slice each time.
+func counting(ctx context.Context) []*atomic.Int64 {
+	counters, _ := ctx.Value(counterKey{}).([]*atomic.Int64)
+	return slices.Clone(counters)
 }
 
 // registerRowCounter makes RowCounter known to the database.
@@ -47,8 +63,11 @@ func (rowCounter) Config() duckdb.ScalarFuncConfig {
 func (rowCounter) Executor() duckdb.ScalarFuncExecutor {
 	return duckdb.ScalarFuncExecutor{
 		ChunkContextExecutor: func(ctx context.Context, chunk *duckdb.ChunkIteratorState) error {
-			if n, ok := ctx.Value(counterKey{}).(*atomic.Int64); ok {
-				n.Add(int64(chunk.GetInputChunk().GetSize()))
+			if counters, _ := ctx.Value(counterKey{}).([]*atomic.Int64); len(counters) > 0 {
+				rows := int64(chunk.GetInputChunk().GetSize())
+				for _, n := range counters {
+					n.Add(rows)
+				}
 			}
 			for row, err := range chunk.Rows() {
 				if err != nil {

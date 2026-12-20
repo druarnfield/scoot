@@ -43,7 +43,7 @@ func BenchmarkExtract(b *testing.B) {
 			if err != nil {
 				b.Fatal(err)
 			}
-			n, err := st.Stage(ctx, db, "extract", serverNames(st), nil)
+			n, err := st.Stage(ctx, db, "extract", ssas.Staging{Names: serverNames(st)})
 			if err != nil || n != int64(rows) {
 				b.Fatalf("staged %d rows of %d: %v", n, rows, err)
 			}

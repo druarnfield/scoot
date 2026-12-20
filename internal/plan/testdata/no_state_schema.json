@@ -15,6 +15,7 @@
     {
       "pipeline": "dim_account",
       "source": "erp",
+      "source_type": "sqlserver",
       "target": "dw.dim.account",
       "strategy": "full",
       "group_by": [],
@@ -55,6 +56,7 @@
     {
       "pipeline": "fact_activity",
       "source": "erp",
+      "source_type": "sqlserver",
       "target": "dw.fact.activity",
       "strategy": "append",
       "group_by": [],
@@ -77,6 +79,7 @@
     {
       "pipeline": "legacy_customers",
       "source": "erp",
+      "source_type": "sqlserver",
       "target": "dw.dbo.customers",
       "strategy": "full",
       "group_by": [],

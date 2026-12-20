@@ -15,6 +15,7 @@
     {
       "pipeline": "log_events",
       "source": "erp",
+      "source_type": "sqlserver",
       "target": "dw.log.events",
       "strategy": "append",
       "group_by": [],
@@ -34,6 +35,7 @@
     {
       "pipeline": "log_notes",
       "source": "erp",
+      "source_type": "sqlserver",
       "target": "dw.log.notes",
       "strategy": "append",
       "group_by": [],
@@ -74,6 +76,7 @@
     {
       "pipeline": "log_payments",
       "source": "erp",
+      "source_type": "sqlserver",
       "target": "dw.log.payments",
       "strategy": "append",
       "group_by": [],

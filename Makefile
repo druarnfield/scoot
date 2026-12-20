@@ -45,7 +45,7 @@ GOLANGCI_LINT_PLATFORM := $(shell go env GOOS)_$(shell go env GOARCH)
 GOLANGCI_LINT_ARCHIVE   = golangci-lint-$(GOLANGCI_LINT_VERSION)-$(subst _,-,$(GOLANGCI_LINT_PLATFORM))
 GOLANGCI_LINT           = $(CURDIR)/.cache/bin/golangci-lint-$(GOLANGCI_LINT_VERSION)
 
-.PHONY: check lint schemas extensions test databases databases-down test-integration test-crash test-race test-one test-one-usage image test-image test-ssas test-ssas-large test-ssas-dropped bench-ssas bench-ssas-compare bench-ssas-profile
+.PHONY: check lint schemas extensions test databases databases-down test-integration test-crash test-race test-one test-one-usage image test-image test-ssas test-ssas-large test-ssas-dropped test-ssas-parity bench-ssas bench-ssas-compare bench-ssas-profile
 
 # The build tag that puts the crash-safety tests' stage points into scoot.
 # Nothing that is released is built with it.
@@ -158,6 +158,14 @@ test-ssas-large:
 ## test-ssas-dropped: a run from the SSAS test VM into the test SQL Server whose socket is cut, and which recovers
 test-ssas-dropped: extensions databases
 	@$(DATABASE_ENV) $(SSAS_VM) go test -count=1 -v -timeout 30m -run '^TestVM' ./internal/engine/local
+
+# PARITY is what follows the harness's query set: -timed, -profile FILE or
+# -verdict (_parity/README.md).
+PARITY ?=
+
+## test-ssas-parity: the parity harness, the fork and scoot compared over the fixed query set, against the SSAS test VM: make test-ssas-parity PARITY=-timed
+test-ssas-parity:
+	cd _parity && ../$(SSAS_VM) --file-variables go run . -queries queries $(PARITY)
 
 # The SSAS benchmarks (docs/maintainers/benchmarks.md). They read from the fake
 # server on loopback and are run by hand: no test and no CI job runs them.

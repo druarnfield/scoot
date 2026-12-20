@@ -137,7 +137,7 @@ func TestEveryJSONDocumentKeepsEveryFieldName(t *testing.T) {
 		}},
 		{"the plan summary", engine.PlanSummary{}, []string{"selected", "would_run", "blocked", "skipped", "warnings"}},
 		{"a pipeline's part of a plan", engine.PipelinePlan{}, []string{
-			"pipeline", "source", "target", "strategy", "group_by", "clustered_index", "outcome", "action",
+			"pipeline", "source", "source_type", "target", "strategy", "group_by", "clustered_index", "outcome", "action",
 			"first_run", "grants_lost", "creates_schema", "target_rows", "definition", "definition_changes",
 			"warnings", "block", "skip",
 		}},

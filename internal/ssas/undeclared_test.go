@@ -49,7 +49,7 @@ func stageAs(t *testing.T, document string, as ssas.Reading) (*duck.DB, error) {
 	t.Helper()
 	db := duckDB(t)
 	st := query(t, serve(t, document))
-	_, err := st.Stage(context.Background(), db, "extract", serverNames(st), []ssas.Reading{{}, as})
+	_, err := st.Stage(context.Background(), db, "extract", ssas.Staging{Names: serverNames(st), Readings: []ssas.Reading{{}, as}})
 	return db, err
 }
 
@@ -237,7 +237,7 @@ func TestAMixedTypeMeasureColumnUnderEachReading(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			db := duckDB(t)
 			st := query(t, serve(t, string(recorded)))
-			n, err := st.Stage(context.Background(), db, "extract", serverNames(st), []ssas.Reading{{}, c.as})
+			n, err := st.Stage(context.Background(), db, "extract", ssas.Staging{Names: serverNames(st), Readings: []ssas.Reading{{}, c.as}})
 			if c.row == "" {
 				if err != nil || n != 4 {
 					t.Fatalf("Stage read %d rows: %v", n, err)

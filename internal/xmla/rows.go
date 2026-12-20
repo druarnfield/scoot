@@ -63,6 +63,13 @@ func (r *Rows) Next() bool {
 	if r.done {
 		return false
 	}
+	if r.c.closed {
+		// The connection was closed under the rows. Nothing more is read,
+		// and the context did not end.
+		r.done = true
+		r.err = ErrClosed
+		return false
+	}
 	// A context that ended while the caller held a row stops the rows here,
 	// though more of them are already in the buffer.
 	more, err := false, error(nil)
@@ -296,8 +303,8 @@ func (r *Rows) finish(form int, name []byte) error {
 // never leaves Next, which puts the report in its place.
 var errReported = errors.New("xmla: the server reported an error")
 
-// nextElement is nextTag past any Exception and Messages elements, which it
-// reads into r.report. It returns errReported after the first that says the
+// nextElement is nextTag past any Exception, Messages and Fault elements,
+// which it reads into r.report. It returns errReported after the first that says the
 // statement failed. In a row, a column may have the name of either.
 func (r *Rows) nextElement(inRow bool) (form int, name, attrs []byte, err error) {
 	for {
@@ -330,7 +337,7 @@ func localName(name []byte) []byte { return name[bytes.IndexByte(name, ':')+1:] 
 
 func isReportTag(name []byte) bool {
 	local := string(localName(name))
-	return local == "Exception" || local == "Messages"
+	return local == "Exception" || local == "Messages" || local == "Fault"
 }
 
 // decoder is an XML decoder at the element whose start tag was just read,
@@ -374,8 +381,8 @@ func (a *afterTag) Read(p []byte) (int, error) {
 	return a.br.Read(p)
 }
 
-// readReport reads the Exception or Messages element whose start tag was
-// just read.
+// readReport reads the Exception, Messages or Fault element whose start tag
+// was just read.
 func (r *Rows) readReport() error {
 	dec, start, err := r.decoder()
 	if err != nil {

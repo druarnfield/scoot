@@ -15,6 +15,7 @@
     {
       "pipeline": "products",
       "source": "shop",
+      "source_type": "sqlserver",
       "target": "dw.shop.products",
       "strategy": "append",
       "group_by": [],
@@ -34,6 +35,7 @@
     {
       "pipeline": "products_jp",
       "source": "shop",
+      "source_type": "sqlserver",
       "target": "jp.shop.products",
       "strategy": "full",
       "group_by": [],
@@ -56,6 +58,7 @@
     {
       "pipeline": "products_new",
       "source": "shop",
+      "source_type": "sqlserver",
       "target": "dw.shop.products_new",
       "strategy": "full",
       "group_by": [],
@@ -101,6 +104,7 @@
     {
       "pipeline": "products_old",
       "source": "shop",
+      "source_type": "sqlserver",
       "target": "dw.shop.products_old",
       "strategy": "full",
       "group_by": [],
@@ -163,6 +167,7 @@
     {
       "pipeline": "products_typo",
       "source": "shop",
+      "source_type": "sqlserver",
       "target": "dw.shop.products_typo",
       "strategy": "full",
       "group_by": [],

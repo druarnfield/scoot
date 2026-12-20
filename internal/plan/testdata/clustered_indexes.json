@@ -15,6 +15,7 @@
     {
       "pipeline": "created",
       "source": "erp",
+      "source_type": "sqlserver",
       "target": "dw.mart.created",
       "strategy": "full",
       "group_by": [],
@@ -58,6 +59,7 @@
     {
       "pipeline": "kept",
       "source": "erp",
+      "source_type": "sqlserver",
       "target": "dw.mart.kept",
       "strategy": "full",
       "group_by": [],
@@ -80,6 +82,7 @@
     {
       "pipeline": "rekeyed",
       "source": "erp",
+      "source_type": "sqlserver",
       "target": "dw.mart.rekeyed",
       "strategy": "full",
       "group_by": [],
@@ -122,6 +125,7 @@
     {
       "pipeline": "appended",
       "source": "erp",
+      "source_type": "sqlserver",
       "target": "dw.mart.appended",
       "strategy": "append",
       "group_by": [],
@@ -156,6 +160,7 @@
     {
       "pipeline": "heaped",
       "source": "erp",
+      "source_type": "sqlserver",
       "target": "dw.mart.heaped",
       "strategy": "group_replace",
       "group_by": [
@@ -190,6 +195,7 @@
     {
       "pipeline": "grown",
       "source": "erp",
+      "source_type": "sqlserver",
       "target": "dw.mart.grown",
       "strategy": "append",
       "group_by": [],
@@ -240,6 +246,7 @@
     {
       "pipeline": "refused",
       "source": "erp",
+      "source_type": "sqlserver",
       "target": "dw.mart.refused",
       "strategy": "full",
       "group_by": [],

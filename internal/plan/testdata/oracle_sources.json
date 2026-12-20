@@ -15,6 +15,7 @@
     {
       "pipeline": "gl_audit",
       "source": "fin",
+      "source_type": "oracle",
       "target": "dw.stg.gl_audit",
       "strategy": "full",
       "group_by": [],
@@ -37,6 +38,7 @@
     {
       "pipeline": "gl_lines",
       "source": "fin",
+      "source_type": "oracle",
       "target": "dw.stg.gl_lines",
       "strategy": "full",
       "group_by": [],
@@ -103,6 +105,7 @@
     {
       "pipeline": "gl_missing",
       "source": "fin",
+      "source_type": "oracle",
       "target": "dw.stg.gl_missing",
       "strategy": "append",
       "group_by": [],

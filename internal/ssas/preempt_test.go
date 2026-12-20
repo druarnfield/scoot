@@ -75,10 +75,20 @@ func TestTheRowReaderCanBeStoppedWithAsyncPreemptionOff(t *testing.T) {
 			t.Fatal(err)
 		}
 		var read atomic.Int64
-		err = startStage(duck.CountRows(context.Background(), &read), t, st).stopped(t, limit+2*time.Second)
-		if read.Load() == 0 {
+		s := startStage(duck.CountRows(context.Background(), &read), t, st)
+		// The rows so far are looked at while the statement runs: one that
+		// is stopped takes its rows back out of the count.
+		flowing := false
+		for !flowing && len(s.done) == 0 {
+			flowing = read.Load() > 0
+			time.Sleep(time.Millisecond)
+		}
+		if !flowing {
 			t.Error("no row was read before the limit")
 		}
-		isTheTimeLimit(t, err, limit)
+		isTheTimeLimit(t, s.stopped(t, limit+2*time.Second), limit)
+		if left := read.Load(); left != 0 {
+			t.Errorf("the stopped statement left %d rows in the count of rows so far", left)
+		}
 	})
 }

@@ -9,14 +9,17 @@ Nothing in scoot, its tests or its image uses it, and it is the only thing that 
 On a Linux machine with Docker, Go and the Kerberos libraries (`libgssapi-krb5-2`):
 
 ```sh
-cd _parity
-./fetch-fork.sh                               # once: the fork's build, into ~/.cache/scoot-parity/fork
+(cd _parity && ./fetch-fork.sh)               # once: the fork's build, into ~/.cache/scoot-parity/fork
 
-set -a; . ~/ssas/connection.env; set +a       # the test VM; read docs/agents/ssas-vm.md first
-go run . -queries queries                     # the fixed set
-go run . -queries queries -timed -profile /tmp/parity.cpu   # the result of about 1 GB
+make test-ssas-parity                         # the fixed set, against the test VM; read docs/agents/ssas-vm.md first
+make test-ssas-parity PARITY=-timed           # the result of about 1 GB, three turns each
+make test-ssas-parity PARITY='-timed -profile /tmp/parity.cpu'
 go tool pprof -top /tmp/parity.cpu
 ```
+
+The target runs `go run . -queries queries` here through `scripts/ssas-vm.sh --file-variables`, which gives the harness the variables of `~/ssas/connection.env` and takes the VM's address, account and password out of everything printed. Do not load that file into a shell and run the harness bare: what it prints then is not safe to keep.
+
+**What the profile is good for.** Its total, the CPU time against the wall time, says whether the path waits on the processor or on the network. Its split by function is not to be trusted: it has given large shares to functions that are not on the path (the proxy configuration's `init`, `pprof`'s own line builder, a netlink call). The process holds DuckDB and the fork's extension, which are C++ reached through cgo, and their samples are probably credited to whatever Go symbol is nearest; that has not been confirmed. For a split by function, profile the benchmarks instead (`make bench-ssas-profile`), which run scoot's side alone.
 
 It exits with 0 when every query passed, 1 when one did not, and 2 when nothing was compared. Under `go run` any failure is 1.
 
@@ -39,7 +42,7 @@ Keep the queries outside this repository, and record only the output of `-verdic
     timed/big.mdx       a query for -timed
 ```
 
-The address is in the environment. `SSAS_HOST`, `SSAS_USER` (`DOMAIN\user`) and `SSAS_PASSWORD` serve every directory; each has its own `SSAS_<DIRECTORY>_PORT` and `SSAS_<DIRECTORY>_DATABASE`, here `SSAS_SALES_PORT` and `SSAS_SALES_DATABASE`. The fork has no instance lookup, so a named instance needs its port. Both log in with NTLM.
+Run it there with `go run . -queries ~/parity -verdict`. The address is in the environment. `SSAS_HOST`, `SSAS_USER` (`DOMAIN\user`) and `SSAS_PASSWORD` serve every directory; each has its own `SSAS_<DIRECTORY>_PORT` and `SSAS_<DIRECTORY>_DATABASE`, here `SSAS_SALES_PORT` and `SSAS_SALES_DATABASE`. The fork has no instance lookup, so a named instance needs its port. Both log in with NTLM.
 
 scoot reads a measure that declares no type as a float, and refuses one that is not a number. A comment in the query says otherwise, as a column override does in a pipeline, naming the column as the server does:
 

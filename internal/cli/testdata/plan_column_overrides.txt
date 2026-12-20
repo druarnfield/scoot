@@ -1,5 +1,5 @@
 scoot plan   project shop_dw   environment prod   5 pipelines selected
-Metadata only: no source rows were read. A clean plan does not prove the account may read the rows.
+Metadata only: no source rows were read.
 
   PIPELINE       STRATEGY  TARGET                 ACTION         DEFINITION  NOTES
   products       append    dw.shop.products       insert         unchanged

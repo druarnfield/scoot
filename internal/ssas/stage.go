@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/duckdb/duckdb-go/v2"
 
@@ -147,17 +148,16 @@ func register(ctx context.Context, db *duck.DB) error {
 
 // Stage reads the statement's rows into a new DuckDB table, as one DuckDB
 // statement, and returns how many it read. The table's columns are the
-// statement's in its order, under the names given, each as the DuckDB type
-// of its declared type. A column that declares none is read as read says,
-// which holds a Reading for each of the statement's columns in order and
-// may be nil or short: a column with none is read as a double. A cell that
-// does not fit its reading fails the statement, naming the column, the row
-// and the cell's type. A statement
-// that ends in error, even after its last row, fails the DuckDB statement
-// and leaves no table. The rows so far are counted into the context's
-// counter (duck.CountRows). A statement is staged once.
-func (s *Statement) Stage(ctx context.Context, db *duck.DB, duckTable string, names []string, read []Reading) (int64, error) {
-	return s.stage(ctx, db, duckTable, Staging{Names: names, Readings: read}, nil, true)
+// statement's in its order, under the names how gives, each as the DuckDB
+// type of its declared type. A column that declares none is read as its
+// Reading says: with none, as a double. A cell that does not fit its reading
+// fails the statement, naming the column, the row and the cell's type. A
+// statement that ends in error, even after its last row, fails the DuckDB
+// statement and leaves no table. The rows so far are counted into the
+// context's counter (duck.CountRows), and taken back out if the statement
+// fails. A statement is staged once.
+func (s *Statement) Stage(ctx context.Context, db *duck.DB, duckTable string, how Staging) (int64, error) {
+	return s.stage(ctx, db, duckTable, how, nil, true)
 }
 
 // Staging says how the columns of a statement are staged: under which
@@ -166,8 +166,9 @@ func (s *Statement) Stage(ctx context.Context, db *duck.DB, duckTable string, na
 type Staging struct {
 	// Names are the columns' names in the extract table.
 	Names []string
-	// Readings say how a column that declares no type is read, as Stage
-	// has them. It may be nil or short.
+	// Readings say how a column that declares no type is read: a Reading
+	// for each of the statement's columns, in order. It may be nil or
+	// short, and a column with none is read as a double.
 	Readings []Reading
 	// Conversions hold, for a column whose type the pipeline overrides,
 	// the type it declares; nil for any other column. It may be nil or
@@ -202,7 +203,7 @@ func (g Staging) conversion(i int) *Conversion {
 // when it is read again. Either way it is one DuckDB statement of its own,
 // on a DuckDB connection of its own, which leaves none of its rows when it
 // fails (ADR 0011).
-func (s *Statement) stage(ctx context.Context, db *duck.DB, duckTable string, how Staging, into *extractTable, create bool) (int64, error) {
+func (s *Statement) stage(ctx context.Context, db *duck.DB, duckTable string, how Staging, into *extractTable, create bool) (staged int64, err error) {
 	if s.staged || s.conn.statement != s {
 		return 0, errors.New("ssas: the statement's rows are no longer there to stage")
 	}
@@ -210,10 +211,20 @@ func (s *Statement) stage(ctx context.Context, db *duck.DB, duckTable string, ho
 	// Whatever happens, the rows are not left open on the connection.
 	defer s.Close()
 
+	// The rows so far are the caller's to report. A statement that fails
+	// leaves none of its rows, so it takes back the ones it counted: a
+	// chunk that is read again is not counted twice.
+	var counted atomic.Int64
+	defer func() {
+		if err != nil {
+			duck.UncountRows(ctx, counted.Load())
+		}
+	}()
+
 	// The DuckDB statement runs under both contexts: the caller's, and the
 	// statement's own, which carries the time limit. Either ending stops
 	// the other, so the socket is closed whichever it was.
-	run, end := context.WithCancelCause(ctx)
+	run, end := context.WithCancelCause(duck.CountRows(ctx, &counted))
 	defer end(nil)
 	defer context.AfterFunc(ctx, func() { s.stop(context.Cause(ctx)) })()
 	defer context.AfterFunc(s.ctx, func() { end(context.Cause(s.ctx)) })()
@@ -397,9 +408,13 @@ func (s *Statement) attempt(ctx context.Context, how Staging, into *extractTable
 		if to := how.conversion(i); to != nil && table[i].Type != xmla.None {
 			q := sqltext.DuckName(names[i])
 			refusal := fmt.Sprintf("column %s holds a value that does not convert to %s, the type the pipeline's columns declare for it", names[i], to.Type)
+			// The error DuckDB raises opens with a mark that numbers the
+			// refusal, which is how it is known again whatever DuckDB
+			// writes around it and however it writes the name.
+			mark := fmt.Sprintf(refusalMark, len(a.refusals))
 			a.refusals = append(a.refusals, refusal)
 			converted = append(converted, fmt.Sprintf("CASE WHEN %[1]s IS NOT NULL AND TRY_CAST(%[1]s AS %[2]s) IS NULL THEN error(%[3]s) ELSE CAST(%[1]s AS %[2]s) END AS %[1]s",
-				q, to.DuckDB, sqltext.String(refusal)))
+				q, to.DuckDB, sqltext.String(mark+refusal)))
 		}
 	}
 	a.selected = "*"
@@ -413,13 +428,18 @@ func (s *Statement) attempt(ctx context.Context, how Staging, into *extractTable
 // attempt's own words when it was a value that does not convert, since
 // DuckDB puts its own around them.
 func (a *attempt) refusal(err error) error {
-	for _, refusal := range a.refusals {
-		if strings.Contains(err.Error(), refusal) {
+	for i, refusal := range a.refusals {
+		if strings.Contains(err.Error(), fmt.Sprintf(refusalMark, i)) {
 			return errors.New(refusal)
 		}
 	}
 	return err
 }
+
+// refusalMark opens the error a statement raises for a value that does not
+// convert: the number of the attempt's refusal, in a form no column name or
+// type is written in.
+const refusalMark = "scoot refusal #%d#: "
 
 // fill is the reader goroutine: it reads the rows a batch at a time and
 // puts each batch on the queue, waiting while the queue is full.

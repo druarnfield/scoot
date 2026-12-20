@@ -68,6 +68,10 @@ type Request struct {
 	// that loaded the pipeline under the same key has committed by then,
 	// or cannot start.
 	Succeeded func(ctx context.Context) (*plan.EarlierSuccess, error)
+	// Refused, when set, is shared by the pipeline runs of one run: a
+	// source that refused the login to one of them is not connected to
+	// again, and the pipeline run fails with the error the first one had.
+	Refused *RefusedLogins
 	// StagePoints is for the crash-safety tests only; it holds nothing in a
 	// released build.
 	StagePoints engine.StagePoints
@@ -225,11 +229,19 @@ func (r *run) stages(ctx context.Context) *failure {
 	}
 
 	// The source is connected to afresh for each pipeline run, so a source
-	// that came back during a long run is used. A pipeline that has already
+	// that came back during a long run is used; one that refused the login
+	// is the exception. A pipeline that has already
 	// succeeded under the run key reads nothing of it.
 	var conn SourceConnection
-	if succeeded == nil {
+	if refusal, refused := r.Refused.of(r.Source.Name); refused && succeeded == nil {
+		// The answer was no, earlier in this run: asking again is another
+		// bad login.
+		conn = SourceConnection{Unreachable: refusal, refused: true}
+	} else if succeeded == nil {
 		conn = ConnectSource(ctx, r.DB, "src_"+r.Name, r.Source, r.LookupEnv, r.warn, r.retried)
+		if conn.refused {
+			r.Refused.remember(r.Source.Name, conn.Unreachable)
+		}
 	}
 	defer func() {
 		// A cancelled pipeline run does not wait for its source to detach.

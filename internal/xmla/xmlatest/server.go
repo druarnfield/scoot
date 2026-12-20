@@ -106,7 +106,9 @@ type Options struct {
 	// CHALLENGE and of the verdict. The socket stays open.
 	NegotiateReply, AuthenticateReply string
 	// Databases, when set, are the only ones a statement may name. Any other
-	// is answered with the fault for an unknown database, 0xC1180001.
+	// is answered with the fault for an unknown database, 0xC1180001, at
+	// once and whole: what Reply, ReplyAfter, Stall or Stream set for the
+	// statement, a delay included, is not used.
 	Databases []string
 	// BeginSessionReply, when set, is the document sent in reply to
 	// BeginSession.
@@ -114,7 +116,9 @@ type Options struct {
 	// CorruptSeal damages the token of the first sealed frame sent.
 	CorruptSeal bool
 	// ReplyDamage is done to one frame of every statement's reply: the one
-	// DamagedFrame counts to, from 1.
+	// DamagedFrame counts to, from 1. A fault is a reply, and so is what
+	// Stall sends before it stops; a reply that Stream writes or ReplyRaw
+	// set is not damaged.
 	ReplyDamage  Damage
 	DamagedFrame int
 

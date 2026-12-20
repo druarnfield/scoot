@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -435,5 +436,41 @@ func TestFailedAttemptsLeaveNoRowsAndNoMemoryOrSpill(t *testing.T) {
 	t.Logf("held with no failure %d bytes, with 16 failed attempts %d bytes", clean, failed)
 	if failed > clean+clean/4 {
 		t.Errorf("the DuckDB holds %d bytes after failed attempts and %d after none", failed, clean)
+	}
+}
+
+// The rows so far that an extract reports are rows it will keep: an attempt
+// that fails takes the rows it had counted back, so a chunk that is read
+// again is not counted twice.
+func TestTheRowsSoFarLeaveOutAnAttemptThatFailed(t *testing.T) {
+	const chunks, each = 3, 20000
+	srv := xmlatest.Start(t, xmlatest.Options{})
+	for i := range chunks {
+		srv.Reply(chunkOf(i), rowsFrom(i*each, each))
+	}
+	// The second chunk's first attempt gives every row and then fails.
+	late := xmlatest.AfterRows(rowsFrom(each, each), xmlatest.Exception(lockConflict))
+	srv.InTurn(chunkOf(1), xmlatest.Turn{Document: late}, xmlatest.Turn{Document: rowsFrom(each, each)})
+	c := chunked(srv, chunks)
+	var told retries
+	c.Retried = told.add
+
+	var soFar atomic.Int64
+	db := duckDB(t)
+	conn := open(t, srv)
+	ctx := duck.CountRows(context.Background(), &soFar)
+	first, err := c.Begin(ctx, conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := c.Stage(ctx, first, db, "extract", ssas.Staging{Names: serverNames(first)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(told.list) != 1 {
+		t.Fatalf("the extract told of %d retried attempts, want 1", len(told.list))
+	}
+	if n != chunks*each || soFar.Load() != n {
+		t.Errorf("Stage read %d rows and counted %d so far, want %d of each", n, soFar.Load(), chunks*each)
 	}
 }

@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"fmt"
 	"maps"
 	"path"
 	"slices"
@@ -41,9 +40,41 @@ type SourceConnection struct {
 	trace *xmlaTrace
 	// Unreachable is the error of a source that could not be connected to.
 	Unreachable string
+	// refused says Unreachable is the source's refusal of the login, which
+	// a run does not try again for its other pipelines.
+	refused bool
 	// MetadataError is why nothing can be read from a source that needs no
 	// connection attempt to know it.
 	MetadataError string
+}
+
+// RefusedLogins are the sources that refused the login during one run, each
+// with the error it gave. A run of several pipelines shares one, so a wrong
+// password is one bad login and not one for each pipeline, which could lock
+// the account (SSAS spec #123, section 7). A source that could not be reached
+// is not remembered: it may have come back. The pipelines of a run are run
+// one after another, so it is not for several goroutines.
+type RefusedLogins struct {
+	errors map[string]string
+}
+
+// of is the error the source refused the login with, if it has.
+func (l *RefusedLogins) of(source string) (string, bool) {
+	if l == nil {
+		return "", false
+	}
+	text, refused := l.errors[source]
+	return text, refused
+}
+
+func (l *RefusedLogins) remember(source, text string) {
+	if l == nil {
+		return
+	}
+	if l.errors == nil {
+		l.errors = map[string]string{}
+	}
+	l.errors[source] = text
 }
 
 // ConnectSource tries a source once, under a name no other connection of
@@ -87,11 +118,13 @@ func connectOracle(ctx context.Context, db *duck.DB, name string, src *project.S
 	return SourceConnection{Oracle: database}
 }
 
-// connectSSAS opens a connection to an SSAS source, once. It carries the
-// statement of one pipeline. Every path that opens an SSAS connection comes
-// through here, so SCOOT_XMLA_TRACE applies to run, plan and doctor alike;
-// warn, when not nil, is given the warning that the trace file holds real
-// names and data. retried is as ConnectSource has it.
+// connectSSAS opens the first connection to an SSAS source: the one a
+// pipeline's values statement and its first statement are sent on, or
+// doctor's fixed statement. It is tried once, or as ConnectSource says when
+// retried is given. A chunked extract opens further connections of its own
+// (Subject.extract); what all of them share is ssasConfig, which is what
+// makes SCOOT_XMLA_TRACE apply to run, plan and doctor alike. warn, when not
+// nil, is given the warning that the trace file holds real names and data.
 func connectSSAS(ctx context.Context, db *duck.DB, src *project.Source, lookup project.Lookup, warn func(format string, args ...any), retried func(ssas.Retry)) SourceConnection {
 	cfg, problems := src.SSAS.ResolveAt(src.Path, lookup)
 	if len(problems) > 0 {
@@ -113,7 +146,7 @@ func connectSSAS(ctx context.Context, db *duck.DB, src *project.Source, lookup p
 	}
 	if err != nil {
 		trace.close()
-		return SourceConnection{Unreachable: err.Error()}
+		return SourceConnection{Unreachable: err.Error(), refused: ssas.Refused(err)}
 	}
 	return SourceConnection{SSAS: conn, db: db, ssas: cfg, trace: trace}
 }
@@ -198,8 +231,7 @@ func CheckSource(ctx context.Context, db *duck.DB, name string, src *project.Sou
 	if conn.Unreachable != "" {
 		return conn.Unreachable
 	}
-	limit := time.Duration(conn.ssas.TimeLimitMinutes) * time.Minute
-	if err := conn.SSAS.Check(ctx, limit); err != nil {
+	if err := conn.SSAS.Check(ctx, conn.ssas.TimeLimit()); err != nil {
 		return err.Error()
 	}
 	return ""
@@ -372,18 +404,27 @@ func readings(columns []source.Column, names []string, overrides []definition.Ov
 			// A declared column is parsed by the server's type.
 			continue
 		}
-		for _, o := range overrides {
-			if o.Type == "" || !strings.EqualFold(o.Column, names[i]) {
-				continue
-			}
-			// A type that is not writable blocks the pipeline before
-			// any extract.
-			if declared, err := definition.ParseWritableType(o.Type); err == nil {
-				read[i] = readingOf(declared)
-			}
+		if declared, ok := overrideType(names[i], overrides); ok {
+			read[i] = readingOf(declared)
 		}
 	}
 	return read
+}
+
+// overrideType is the type a column override declares for the column with
+// this target column name, ignoring case; ok is false when none does. An
+// entry that gives only a nullability declares no type, and a type that is
+// not writable has blocked the pipeline before any extract.
+func overrideType(name string, overrides []definition.Override) (declared definition.WritableType, ok bool) {
+	for _, o := range overrides {
+		if o.Type == "" || !strings.EqualFold(o.Column, name) {
+			continue
+		}
+		if t, err := definition.ParseWritableType(o.Type); err == nil {
+			declared, ok = t, true
+		}
+	}
+	return declared, ok
 }
 
 // readingOf is the reading of an undeclared column that a declared type
@@ -394,10 +435,8 @@ func readings(columns []source.Column, names []string, overrides []definition.Ov
 func readingOf(t definition.WritableType) ssas.Reading {
 	switch t.Name {
 	case "decimal", "numeric", "money", "smallmoney":
-		r := ssas.Reading{As: ssas.AsDecimal}
-		// The DuckDB type carries T-SQL's defaults and money's scale.
-		_, _ = fmt.Sscanf(t.DuckDB(), "DECIMAL(%d,%d)", &r.Precision, &r.Scale)
-		return r
+		precision, scale, _ := t.PrecisionScale()
+		return ssas.Reading{As: ssas.AsDecimal, Precision: precision, Scale: scale}
 	case "bigint", "int", "smallint", "tinyint":
 		return ssas.Reading{As: ssas.AsDecimal, Precision: 19}
 	case "float", "real":
@@ -418,15 +457,8 @@ func readingOf(t definition.WritableType) ssas.Reading {
 func conversions(names []string, overrides []definition.Override) []*ssas.Conversion {
 	out := make([]*ssas.Conversion, len(names))
 	for i, name := range names {
-		for _, o := range overrides {
-			if o.Type == "" || !strings.EqualFold(o.Column, name) {
-				continue
-			}
-			// A type that is not writable blocks the pipeline before
-			// any extract.
-			if declared, err := definition.ParseWritableType(o.Type); err == nil {
-				out[i] = &ssas.Conversion{Type: declared.String(), DuckDB: declared.DuckDB()}
-			}
+		if declared, ok := overrideType(name, overrides); ok {
+			out[i] = &ssas.Conversion{Type: declared.String(), DuckDB: declared.DuckDB()}
 		}
 	}
 	return out

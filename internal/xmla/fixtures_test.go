@@ -179,13 +179,7 @@ func TestLiveTheFixturesAreWhatAServerSends(t *testing.T) {
 				if len(replies) != 1 || replies[0] == "" {
 					t.Fatalf("%s: recorded %d replies, want 1", file, len(replies))
 				}
-				if why := notAFixture(replies[0], at.cfg); why != "" {
-					t.Fatalf("%s: the reply holds %s and cannot be a fixture", file, why)
-				}
-				if *update {
-					if err := os.WriteFile(filepath.Join("testdata", file), []byte(replies[0]), 0o644); err != nil {
-						t.Fatal(err)
-					}
+				if keepFixture(t, file, replies[0], at.cfg) {
 					continue
 				}
 				if want := fixture(t, file); replies[0] != want {
@@ -203,6 +197,24 @@ func differ(a, b string) string {
 		i++
 	}
 	return a[max(0, i-60):min(len(a), i+200)]
+}
+
+// keepFixture is the one way a reply becomes a fixture. It fails the test for
+// a reply that may not be committed, whether or not it is being recorded.
+// With -update it writes the reply to testdata and reports true. The caller
+// has already checked that the server holds the sample database.
+func keepFixture(t *testing.T, file, reply string, cfg xmla.Config) (written bool) {
+	t.Helper()
+	if why := notAFixture(reply, cfg); why != "" {
+		t.Fatalf("%s: the reply holds %s and cannot be a fixture", file, why)
+	}
+	if !*update {
+		return false
+	}
+	if err := os.WriteFile(filepath.Join("testdata", file), []byte(reply), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return true
 }
 
 var sessionOrToken = regexp.MustCompile(`SspiHandshake|SessionId|<(\w+:)?Session\b`)
@@ -225,7 +237,7 @@ func notAFixture(reply string, cfg xmla.Config) string {
 
 // Every file beside by-hand is a recording, and holds nothing of a login. The
 // benchmark workloads' fixtures are recorded by
-// TestLiveAWorkloadsStatementIsAnsweredInItsForm.
+// TestLiveAWorkloadsStatementIsAnsweredInItsForm, under the same -update.
 func TestEveryFixtureIsRecordedOrMarkedAsWrittenByHand(t *testing.T) {
 	files, err := filepath.Glob("testdata/*.xml")
 	if err != nil {
@@ -245,6 +257,25 @@ func TestEveryFixtureIsRecordedOrMarkedAsWrittenByHand(t *testing.T) {
 	for _, file := range files {
 		if why := notAFixture(fixture(t, file), xmla.Config{}); why != "" {
 			t.Errorf("%s holds %s", file, why)
+		}
+	}
+}
+
+func TestAReplyThatHoldsSomethingOfALoginIsNotAFixture(t *testing.T) {
+	cfg := xmla.Config{Host: "cube.invalid", User: "reader", Domain: "CORPDOM", Password: "made-up"}
+	good := threeRows()
+	if why := notAFixture(good, cfg); why != "" {
+		t.Fatalf("a plain rowset holds %s", why)
+	}
+	for want, reply := range map[string]string{
+		"the host":                       strings.Replace(good, "<row>", "<row><!-- CUBE.invalid -->", 1),
+		"the account":                    strings.Replace(good, "<row>", "<row><!-- Reader -->", 1),
+		"the account's domain":           strings.Replace(good, "<row>", "<row><!-- corpdom -->", 1),
+		"the password":                   strings.Replace(good, "<row>", "<row><!-- made-up -->", 1),
+		"a handshake token or a session": strings.Replace(good, "<row>", `<Session SessionId="1"/><row>`, 1),
+	} {
+		if got := notAFixture(reply, cfg); got != want {
+			t.Errorf("a reply that holds %s: notAFixture says %q", want, got)
 		}
 	}
 }

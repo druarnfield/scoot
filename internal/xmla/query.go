@@ -13,6 +13,7 @@ import (
 	"io"
 	"strings"
 	"sync/atomic"
+	"unicode/utf8"
 )
 
 // ErrBroken is the error from Query on a connection that cannot be used
@@ -22,6 +23,11 @@ import (
 // response to its end to save a connection and never logs in again by
 // itself: the caller opens another.
 var ErrBroken = errors.New("xmla: the connection is broken")
+
+// ErrClosed is the error of rows whose connection was closed before they
+// were read to their end. It is not a cancel: errors.Is holds for neither
+// context.Canceled nor context.DeadlineExceeded.
+var ErrClosed = errors.New("xmla: the connection was closed before the statement's rows were read to their end")
 
 // statement is one statement's hold on its context, from the moment it is
 // sent until its last row is read (spec #123, section 6).
@@ -56,7 +62,9 @@ func (c *Conn) begin(ctx context.Context) *statement {
 // last byte had arrived.
 func (c *Conn) end(s *statement, err error) error {
 	c.stmt = nil
-	if !s.stop() {
+	// stop reports false too when it was called before, so the context is
+	// asked whether it ended.
+	if !s.stop() && s.ctx.Err() != nil {
 		c.broken = true
 		return stopError(s.ctx)
 	}
@@ -93,6 +101,25 @@ const (
 // executeEnvelope is an Execute of one statement under the connection's
 // session ([MS-SSAS] 3.1.4.3). Format=Tabular asks for a rowset whatever the
 // statement's language.
+// carried says whether XML can carry a text as it is written: every character
+// is one XML 1.0 allows (production 2) and the text is UTF-8. Escaping
+// replaces any other with U+FFFD and reports nothing.
+func carried(text string) error {
+	for i, r := range text {
+		allowed := r == 0x9 || r == 0xA || r == 0xD || r >= 0x20 && r <= 0xD7FF ||
+			r >= 0xE000 && r <= 0xFFFD || r >= 0x10000 && r <= 0x10FFFF
+		if r == utf8.RuneError {
+			if _, size := utf8.DecodeRuneInString(text[i:]); size == 1 {
+				return fmt.Errorf("a byte at offset %d that is not UTF-8", i)
+			}
+		}
+		if !allowed {
+			return fmt.Errorf("the character U+%04X at offset %d", r, i)
+		}
+	}
+	return nil
+}
+
 func executeEnvelope(sessionID, database, statement string) []byte {
 	var b strings.Builder
 	b.WriteString(`<Envelope xmlns="` + nsSOAP + `"><Header><Session xmlns="` + nsXMLA + `" mustUnderstand="1" SessionId="`)
@@ -113,6 +140,10 @@ func executeEnvelope(sessionID, database, statement string) []byte {
 // block of its response is read: Columns is known before the first row. The
 // rows must be read to their end, or closed, before the next Query.
 //
+// The statement is sent exactly as written. One that holds a character XML
+// cannot carry, or bytes that are not UTF-8, is refused before anything is
+// sent, and the connection stays as it was.
+//
 // The context covers the statement until its last row is read. When it is
 // cancelled or reaches its deadline the socket is closed, Query or Rows.Err
 // gives an error for which errors.Is holds of context.Canceled or
@@ -127,6 +158,13 @@ func (c *Conn) Query(ctx context.Context, statement string) (*Rows, error) {
 		return nil, ErrBroken
 	case c.rows != nil:
 		return nil, errors.New("xmla: query while the rows of the statement before it are still open")
+	}
+	// A statement is sent exactly as written or not at all.
+	if err := carried(statement); err != nil {
+		return nil, fmt.Errorf("xmla: the statement was not sent: it holds %w, which XML cannot carry", err)
+	}
+	if err := carried(c.database); err != nil {
+		return nil, fmt.Errorf("xmla: the statement was not sent: the database's name holds %w, which XML cannot carry", err)
 	}
 	if ctx.Err() != nil {
 		// A context that had already ended sends nothing, and closes the
@@ -200,7 +238,8 @@ func (c *Conn) readRowset(message io.Reader) (*Rows, error) {
 		case xml.EndElement:
 			open = open[:len(open)-1]
 		case xml.StartElement:
-			if isReport(t.Name) {
+			// A fault before the rowset is the reply itself, read below.
+			if isReport(t.Name) && !isFault(t.Name) {
 				if err := said.read(dec, &t); err != nil {
 					return nil, err
 				}

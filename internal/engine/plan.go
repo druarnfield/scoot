@@ -44,6 +44,9 @@ type PipelinePlan struct {
 	Pipeline string `json:"pipeline"`
 	// Source is the name of the source the pipeline reads.
 	Source string `json:"source"`
+	// SourceType is that source's type, as a source file writes it:
+	// sqlserver, oracle or ssas.
+	SourceType string `json:"source_type"`
 	// Target is the target as one three-part name.
 	Target   string `json:"target"`
 	Strategy string `json:"strategy"`
