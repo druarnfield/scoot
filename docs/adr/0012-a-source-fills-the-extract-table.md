@@ -1,0 +1,18 @@
+# The engine asks a source to fill the extract table, and no rows cross the interface
+
+Oracle, SQL Server and SSAS sources are all to be read by Go, and file sources come next. The engine sees every source kind through one interface, and what it asks of a source is to fill a named extract table and say how many rows it read. Rows never cross the interface. The order is the same for every kind: connect, open a source query, which returns its columns, then either extract from it or close it.
+
+The alternative was an interface that hands the engine rows in Go, with the engine owning the one hand-off to DuckDB. It was turned down for three reasons. DuckDB reads CSV and Parquet files itself, so a file source has no rows in Go to hand over, and a rows interface would push DuckDB's own readers through Go to satisfy it. The value type of a rows interface would be fixed for every kind, and one kind already breaks the obvious choice: an Oracle date can carry a label the Gregorian calendar lacks, which a Go time value cannot hold (ADR 0003). And everything above the extract stage already works from an extract table and a row count, so nothing gains from seeing rows.
+
+The order comes from SSAS, the kind with least freedom. Its columns are known only from the reply to the statement, and its rows are read from that same statement, so that no statement is run twice (ADR 0010). Opening a source query before extracting it fits that. For an Oracle or SQL Server source the opened source query holds nothing on the server, so the order costs them nothing.
+
+## Consequences
+
+- The kinds that read rows in Go share a second, lower seam: rows from Go into DuckDB. It sits below this interface and may change without changing it.
+- The generated SELECT, read expressions, stage expressions, the handling of Oracle dates and the mapping of source types stay inside each kind. Only the neutral description of a column crosses.
+- A plan is "open, read the columns, close" for every kind.
+- Chunking is private to a kind that offers it (ADR 0011). The engine sees one extract, and is told of a finished chunk or a retried attempt as progress.
+- Cancel is the context alone. Each kind must return promptly from a cancelled read by whatever its driver needs, and the connection is of no use afterwards.
+- The interface says nothing of the SQL Server instance a run writes to.
+- A preview of rows is the same read with a row limit, landing in a DuckDB table. Listing what a source holds is a separate capability a kind may lack. Neither is built.
+- The interface names a DuckDB table, so it cannot live in a package that must stay free of DuckDB.

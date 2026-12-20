@@ -14,6 +14,14 @@ _Avoid_: Repo, workspace
 A named connection to a system that pipelines read from. The table or view a pipeline reads in it is a source object.
 _Avoid_: Connection, source system; "source" for the table read
 
+**Source kind**:
+The sort of system a source connects to: Oracle, SQL Server or SSAS.
+_Avoid_: Source type (a type is a column's), "driver" for the kind (a driver is a library scoot reads a source through), dialect
+
+**Source query**:
+What a pipeline reads from its source: a source object it names, or a statement its author wrote. Reading a named table is a source query too.
+_Avoid_: "Query" alone for both (a query is a statement the author wrote), "read" as a noun for it (to read is what scoot does to a source)
+
 **Pipeline**:
 The declaration of one load: one source query into one target table, under one strategy.
 _Avoid_: Job, task, model
