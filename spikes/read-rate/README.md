@@ -82,3 +82,9 @@ A database on another machine or a real network; a 19c; streams sliced by range;
     ./run.sh ora fact 1 && ./summ.py
 
 It needs `SCOOT_EXTENSION_DIR` and the `SCOOT_TEST_*` variables, as the tests do. Setup creates the Oracle user `SCOOT_RR` and the SQL Server database `scoot_readrate` and leaves them; both are on the dev machine's compose databases, with tables of 100,000 rows or fewer.
+
+## The owner's choices, 20 December 2026
+
+- **The read floor.** One stream is enough. The ratio of 1.25 times the extension's time is dropped for reads: the Go drivers' speed is accepted as fit for purpose, in exchange for taking the community extensions out of the CLI's packaging. The build must not be slower than the figures above, measured the same way on a runner.
+- **The leap-day guard.** Option B: dates read as binary, with a hidden text column for values before 1582-10-15.
+- Reading through several streams stays out of the spec, as a later option.
