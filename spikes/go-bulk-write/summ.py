@@ -10,6 +10,8 @@ runs = [json.loads(l) for l in open(sys.argv[1] if len(sys.argv) > 1 else "resul
 def variant(r):
     if r["path"] == "ext":
         return "extension"
+    if r["path"] == "enc":
+        return "encoder, " + r["read"] + " read" + (", packet %d" % r["packet_size_asked"] if r.get("packet_size_asked") else "")
     v = "go " + r["api"] + ", " + r["read"] + " read"
     if r.get("packet_size_asked"):
         v += ", packet %d" % r["packet_size_asked"]

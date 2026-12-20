@@ -3,13 +3,14 @@ module gobulkwrite
 go 1.27
 
 require (
+	github.com/duckdb/duckdb-go-bindings v0.20001.0
 	github.com/duckdb/duckdb-go/v2 v2.20001.0
 	github.com/microsoft/go-mssqldb v1.12.0
+	golang.org/x/text v0.41.0
 )
 
 require (
 	github.com/apache/arrow-go/v18 v18.5.2 // indirect
-	github.com/duckdb/duckdb-go-bindings v0.20001.0 // indirect
 	github.com/go-viper/mapstructure/v2 v2.5.0 // indirect
 	github.com/goccy/go-json v0.12.0 // indirect
 	github.com/golang-sql/civil v0.0.0-20220223132316-b832511892a9 // indirect
@@ -32,7 +33,8 @@ require (
 	golang.org/x/sync v0.22.0 // indirect
 	golang.org/x/sys v0.47.0 // indirect
 	golang.org/x/telemetry v0.0.0-20260708182218-49f421fb7959 // indirect
-	golang.org/x/text v0.41.0 // indirect
 	golang.org/x/tools v0.48.0 // indirect
 	golang.org/x/xerrors v0.0.0-20240903120638-7835f813f4da // indirect
 )
+
+replace github.com/microsoft/go-mssqldb => ./go-mssqldb-patched

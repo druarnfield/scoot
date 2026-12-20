@@ -7,6 +7,8 @@
 #   ./run.sh heap [REPS]     fact table into a typed heap: every variant
 #   ./run.sh wide [REPS]     30-column table with strings into a typed heap
 #   ./run.sh indexed [REPS]  fact table into a clustered key, an indexed heap, a columnstore
+#   ./run.sh encfact|encwide|enctext [REPS]   issue #172: the vector encoder against the
+#                            extension (and go-mssqldb's own bulk copy where it can load the shape)
 #
 # Needs SCOOT_TEST_MSSQL_HOST, _PORT, _USER and _PASSWORD, and the database
 # scoot_bulkwrite (see README.md).
@@ -18,6 +20,7 @@ phase=${1:?phase}
 reps=${2:-3}
 
 ext() { GODEBUG=asyncpreemptoff=1 "$bin" -path ext "$@" >>"$out" 2>>run.err || echo "failed: ext $*" >&2; }   # as scoot runs (ADR 0009)
+enc() { "$bin" -path enc "$@" >>"$out" 2>>run.err || echo "failed: enc $*" >&2; }
 go_() { "$bin" -path go "$@" >>"$out" 2>>run.err || echo "failed: go $*" >&2; }
 
 for rep in $(seq 1 "$reps"); do
@@ -34,6 +37,17 @@ for rep in $(seq 1 "$reps"); do
         ext -shape wide -target heap -conns "$conns"
         go_ -shape wide -target heap -conns "$conns" -read raw -packet 16383
         go_ -shape wide -target heap -conns "$conns" -read driver -packet 16383
+        ;;
+      encfact|encwide)
+        shape=${phase#enc}
+        ext -shape "$shape" -target heap -conns "$conns"
+        enc -shape "$shape" -target heap -conns "$conns" -packet 16383
+        enc -shape "$shape" -target heap -conns "$conns"
+        go_ -shape "$shape" -target heap -conns "$conns" -read raw -packet 16383
+        ;;
+      enctext)
+        ext -shape text -target heap -conns "$conns"
+        enc -shape text -target heap -conns "$conns" -packet 16383
         ;;
       indexed)
         for target in pk ncix cci; do

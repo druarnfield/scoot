@@ -1,0 +1,71 @@
+name: Spike - bulk encoder cross-check
+
+# Throwaway, for issue #172: the benchmark of spikes/go-bulk-write on a second
+# machine. Lives on the prototype branch only and is never merged. A standard
+# runner has 4 cores, with the client and SQL Server on the same machine, so
+# the eight-connection rows are CPU-bound and say little.
+on:
+  push:
+    branches:
+      - "prototype/vector-bulk-encoder"
+    paths:
+      - ".github/workflows/spike-bulk-encoder.yml"
+      - "spikes/go-bulk-write/gha-run"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    name: Encoder against the extension
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: spikes/go-bulk-write
+    env:
+      SCOOT_TEST_MSSQL_HOST: 127.0.0.1
+      SCOOT_TEST_MSSQL_PORT: "11433"
+      SCOOT_TEST_MSSQL_USER: sa
+      SCOOT_TEST_MSSQL_PASSWORD: Scoot-test-0nly
+      OUT: results-gha.jsonl
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: spikes/go-bulk-write/go.mod
+          cache: false
+      - name: The machine
+        run: nproc; free -m; uptime
+      - name: SQL Server 2019, as compose.yaml runs it
+        run: |
+          docker run -d --name mssql -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_SA_PASSWORD="$SCOOT_TEST_MSSQL_PASSWORD" \
+            -e MSSQL_MEMORY_LIMIT_MB=3072 -p 127.0.0.1:11433:1433 mcr.microsoft.com/mssql/server:2019-latest
+          q() { docker exec mssql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$SCOOT_TEST_MSSQL_PASSWORD" -b -Q "$1"; }
+          for i in $(seq 1 60); do q "SELECT 1" >/dev/null 2>&1 && break; sleep 2; done
+          q "SELECT @@VERSION"
+          q "CREATE DATABASE scoot_bulkwrite ON (NAME = d, FILENAME = '/var/opt/mssql/data/scoot_bulkwrite.mdf', SIZE = 3GB) LOG ON (NAME = l, FILENAME = '/var/opt/mssql/data/scoot_bulkwrite.ldf', SIZE = 2GB); ALTER DATABASE scoot_bulkwrite SET RECOVERY SIMPLE"
+      - name: Build
+        run: |
+          ./patch-driver.sh
+          go build -o bulkwrite .
+          ./bulkwrite -install
+      - name: Non-ASCII varchar check
+        run: ./bulkwrite -rows 1000 -varcharcheck | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Benchmark
+        run: |
+          ./run.sh encfact 3
+          ./run.sh encwide 3
+          ./run.sh enctext 3
+          cat run.err || true
+      - name: Summary
+        if: always()
+        run: ./summ.py "$OUT" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: results-gha
+          path: |
+            spikes/go-bulk-write/results-gha.jsonl
+            spikes/go-bulk-write/run.err

@@ -135,9 +135,36 @@ FROM range(?) t(i)`,
 		key: "id", index: "n1",
 		column: []string{"id", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "f0", "f1", "f2", "f3", "f4", "i0", "i1", "i2", "i3", "n0", "n1", "s0", "d0", "d1", "d2", "h0", "t0", "t1", "dt0", "b0", "bl0"},
 	},
+	// Added for issue #172: text with characters outside ASCII, six columns of
+	// it into varchar in a Latin1 collation (code page 1252, not UTF-8) and
+	// two into nvarchar, about 5% NULL. Every character is one code page 1252
+	// has. go-mssqldb's own bulk copy garbles this shape, so only the
+	// extension and the encoder load it.
+	"text": {
+		rows: 2_000_000,
+		stage: `CREATE TABLE stage AS
+SELECT
+  i AS id,
+  CASE WHEN hash(i,1) % 20 = 0 THEN NULL ELSE 'café nº ' || (hash(i,2) % 5000)::VARCHAR END AS c0,
+  CASE WHEN hash(i,3) % 20 = 0 THEN NULL ELSE 'Ærøskøbing ' || (i % 100000)::VARCHAR END AS c1,
+  CASE WHEN hash(i,5) % 20 = 0 THEN NULL ELSE 'price €' || (hash(i,6) % 100000)::VARCHAR || ',50' END AS c2,
+  CASE WHEN hash(i,7) % 20 = 0 THEN NULL ELSE 'plain ascii ' || (hash(i,8) % 1000)::VARCHAR END AS c3,
+  CASE WHEN hash(i,9) % 20 = 0 THEN NULL ELSE repeat('ñü', (hash(i,10) % 20)::INT) || 'ß' END AS c4,
+  CASE WHEN hash(i,11) % 20 = 0 THEN NULL ELSE 'naïve Zoë — “' || md5(i::VARCHAR) || '”' END AS c5,
+  CASE WHEN hash(i,13) % 20 = 0 THEN NULL ELSE 'Ærøskøbing ' || (i % 100000)::VARCHAR END AS n0,
+  CASE WHEN hash(i,15) % 20 = 0 THEN NULL ELSE 'naïve Zoë — “' || md5(i::VARCHAR) || '”' END AS n1
+FROM range(?) t(i)`,
+		ddl: `id bigint NOT NULL,
+  c0 varchar(60) COLLATE Latin1_General_CI_AS NULL, c1 varchar(60) COLLATE Latin1_General_CI_AS NULL,
+  c2 varchar(60) COLLATE Latin1_General_CI_AS NULL, c3 varchar(60) COLLATE Latin1_General_CI_AS NULL,
+  c4 varchar(60) COLLATE Latin1_General_CI_AS NULL, c5 varchar(60) COLLATE Latin1_General_CI_AS NULL,
+  n0 nvarchar(60) NULL, n1 nvarchar(60) NULL`,
+		key: "id", index: "id",
+		column: []string{"id", "c0", "c1", "c2", "c3", "c4", "c5", "n0", "n1"},
+	},
 }
 
-const table = "scoot_spike.probe"
+var table = "scoot_spike.probe"
 
 type result struct {
 	Shape      string  `json:"shape"`
@@ -178,13 +205,20 @@ type result struct {
 	Load        string  `json:"loadavg_start"`
 	LoadEnd     string  `json:"loadavg_end"`
 	Error       string  `json:"error,omitempty"`
+	// Added for issue #172: the CPU split, and page faults over the load.
+	UserSec  float64 `json:"user_s"`
+	SysSec   float64 `json:"sys_s"`
+	MinFault int64   `json:"minor_faults"`
+	DuckSet  string  `json:"duckdb_set,omitempty"`
 }
 
 func main() {
 	shapeName := flag.String("shape", "fact", "fact | wide")
 	rows := flag.Int64("rows", 0, "rows to generate; 0 is the shape's own count")
 	target := flag.String("target", "heap", "heap | pk | ncix | cci")
-	path := flag.String("path", "go", "ext (the mssql extension, as scoot loads today) | go (go-mssqldb bulk copy)")
+	path := flag.String("path", "go", "ext (the mssql extension, as scoot loads today) | go (go-mssqldb bulk copy) | enc (the vector encoder)")
+	stream := flag.Bool("stream", true, "enc path: read a streaming result, not a materialized one")
+	varchar := flag.Bool("varcharcheck", false, "run the non-ASCII varchar check for the encoder and the extension, and exit")
 	read := flag.String("read", "raw", "go path: driver (the binding's rows under Conn.Raw) | raw (the C API, chunks read in place)")
 	api := flag.String("api", "bulk", "go path: bulk (Bulk.AddRow under Conn.Raw) | copyin (CopyIn through database/sql)")
 	conns := flag.Int("conns", 1, "load connections")
@@ -193,7 +227,21 @@ func main() {
 	tablock := flag.String("tablock", "auto", "go path: true | false | auto (a heap only)")
 	database := flag.String("db", "scoot_bulkwrite", "database to load into")
 	cpuprofile := flag.String("cpuprofile", "", "write a CPU profile of the load here")
+	duckSet := flag.String("duckset", "", "DuckDB statements to run before staging, separated by ;")
+	install := flag.Bool("install", false, "install the mssql extension from the community repository, print its version, and exit")
 	flag.Parse()
+	if *install {
+		d, err := sql.Open("duckdb", "")
+		check(err)
+		_, err = d.Exec("INSTALL mssql FROM community")
+		check(err)
+		_, err = d.Exec("LOAD mssql")
+		check(err)
+		var v, dv string
+		check(d.QueryRow("SELECT extension_version, version() FROM duckdb_extensions() WHERE extension_name = 'mssql'").Scan(&v, &dv))
+		fmt.Println("mssql extension", v, "on DuckDB", dv)
+		return
+	}
 
 	sh, ok := shapes[*shapeName]
 	if !ok {
@@ -210,6 +258,12 @@ func main() {
 	if *path == "go" {
 		res.Read, res.API, res.Packet, res.Tablock = *read, *api, *packet, lock
 	}
+	if *path == "enc" {
+		res.Read, res.Packet, res.Tablock = "materialized", *packet, lock
+		if *stream {
+			res.Read = "stream"
+		}
+	}
 
 	ctx := context.Background()
 	host, port := os.Getenv("SCOOT_TEST_MSSQL_HOST"), os.Getenv("SCOOT_TEST_MSSQL_PORT")
@@ -222,6 +276,13 @@ func main() {
 	duck, err := sql.Open("duckdb", "")
 	check(err)
 	defer duck.Close()
+	res.DuckSet = *duckSet
+	for _, st := range strings.Split(*duckSet, ";") {
+		if strings.TrimSpace(st) != "" {
+			_, err = duck.Exec(st)
+			check(err)
+		}
+	}
 	_, err = duck.Exec(sh.stage, sh.rows)
 	check(err)
 	check(duck.QueryRow("SELECT current_setting('threads')").Scan(&res.Threads))
@@ -240,6 +301,10 @@ func main() {
 	ms, err := sql.Open("sqlserver", dsn)
 	check(err)
 	defer ms.Close()
+	if *varchar {
+		varcharCheck(ctx, duck, ms, host, port, user, password, *database)
+		return
+	}
 	check(ms.QueryRow("SELECT recovery_model_desc FROM sys.databases WHERE database_id = DB_ID()").Scan(&res.Recovery))
 	exec(ms, "IF SCHEMA_ID('scoot_spike') IS NULL EXEC('CREATE SCHEMA scoot_spike')")
 	exec(ms, "DROP TABLE IF EXISTS "+table)
@@ -287,6 +352,8 @@ func main() {
 	var ms0, ms1 runtime.MemStats
 	runtime.ReadMemStats(&ms0)
 	cpu0 := cpuSeconds()
+	var ru0, ru1 syscall.Rusage
+	check(syscall.Getrusage(syscall.RUSAGE_SELF, &ru0))
 	res.Load = loadavg()
 	if *cpuprofile != "" {
 		f, err := os.Create(*cpuprofile)
@@ -306,6 +373,8 @@ func main() {
 			switch {
 			case *path == "ext":
 				err = loadExt(ctx, duck, sh.column, query)
+			case *path == "enc":
+				err = loadEnc(ctx, duck, ms, sh.column, query, *stream, lock)
 			case *api == "copyin":
 				err = loadCopyIn(ctx, duck, ms, sh.column, query, lock)
 			default:
@@ -322,6 +391,9 @@ func main() {
 	elapsed := time.Since(start)
 	pprof.StopCPUProfile()
 	cpu1 := cpuSeconds()
+	check(syscall.Getrusage(syscall.RUSAGE_SELF, &ru1))
+	tv := func(t syscall.Timeval) float64 { return float64(t.Sec) + float64(t.Usec)/1e6 }
+	res.UserSec, res.SysSec, res.MinFault = tv(ru1.Utime)-tv(ru0.Utime), tv(ru1.Stime)-tv(ru0.Stime), ru1.Minflt-ru0.Minflt
 	runtime.ReadMemStats(&ms1)
 	res.LoadEnd = loadavg()
 	res.PeakRSSMiB = rssMiB("VmHWM")
