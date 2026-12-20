@@ -36,6 +36,8 @@ github.com/pierrec/lz4/v4 v4.1.33 h1:GjG1TJ1V4IzKP8L96muuuDNpTwd7D+l2ccXrjAbe014
 github.com/pierrec/lz4/v4 v4.1.33/go.mod h1:7SE9MC2STkNtL4PIwGhjmyVwvILaGI9/COYQNBhKM/c=
 github.com/sijms/go-ora/v2 v2.9.1-0.20261219212846-827975e1f242 h1:s4nNuqdCvrI0k8GCcxfleDJqObfEiZq/nK+q0I9GF0Y=
 github.com/sijms/go-ora/v2 v2.9.1-0.20261219212846-827975e1f242/go.mod h1:fXBN+1XaXb8EA+Ubbl5nf2USo+o90MeQ3pjlkdwxIaI=
+github.com/sijms/go-ora/v3 v3.0.2-0.20261219212846-827975e1f242 h1:H6pXRd36gD/UMvW9O4sUHCcWmJ+Hx0tx2sLhQ271Nk4=
+github.com/sijms/go-ora/v3 v3.0.2-0.20261219212846-827975e1f242/go.mod h1:9NMI4/C/J9ExE/YNgQQlZXic2U1aCLHchJmmnDOK0jM=
 github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWDWE=
 github.com/stretchr/testify v1.12.1/go.mod h1:MDEgiDPPsNp5cuIrHPPCyornHKgEVbtFUmoNlxoYthg=
 github.com/zeebo/assert v1.3.0 h1:g7C04CbJuIDKNPFHmsk4hwZDO5O+kntRxzaUoNXj+IQ=

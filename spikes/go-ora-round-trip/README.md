@@ -4,13 +4,82 @@ A throwaway prototype for ticket #162 (map #152). It answers: does go-ora connec
 
 **Answer.** It connects with host, port, service name, user and password and nothing else. Read with today's read expressions and no relabel, it loads the same value in every cell compared, on XE 21 and on the code-page Oracle, except an empty LOB. Four more differences do not show in those cells and each needs a guard: the session time zone, the server's clock, the twelve leap days, and dates before year 1 in the check's message. Each is listed below with what closes it. Nothing was decided here: the choices are at the end.
 
+## go-ora v3, for ticket #174
+
+Run on 20 December 2026 on the same two databases, from branch `prototype/go-ora-v3-round-trip`. The program is the same with its import changed to `go-ora/v3`; `v3.go` holds what was added, and `connect/` a one-connection probe. Reports are `out/*-v3-master*.md` and `out/*-v3.0.1*.md`. Nothing was decided here.
+
+**Two v3s were run.** The only releases are v3.0.0 and **v3.0.1** (25 July 2026). **v3 at master commit `827975e`** (`v3.0.2-0.20261219212846-827975e1f242`) is the same commit as the v2 pin: v2 and v3 are two directories of one repository, and 69 commits have touched `v3/` since v3.0.1. No release holds them.
+
+### v3 at master `827975e` against v2 at `827975e`
+
+Every difference in the table below is still there and the same thing closes it, on both databases, with the server's clock at +11:00 and with `DBTIMEZONE` at `Europe/London`. What is new or changed:
+
+| | v2 at `827975e` | v3 at `827975e` |
+|---|---|---|
+| Connecting to the code-page Oracle (release 23) | connects | **hangs until the server drops it after 60 seconds**, with host, port, service name, user and password only. v3 takes up the "fast login" a release 23 server offers and gets no answer. The URL option `FAST LOGIN=FALSE` closes it; every code-page run here has it. XE 21 does not offer fast login and connects without the option. A 19c is not expected to offer it; not tested. |
+| A NULL `ROWID` | NULL | **the text `AAAAAAAAAAAAAAAAAA`**, with no error. Closed by reading `ROWIDTOCHAR(col)`, or by a hidden `NVL2(col, 0, 1)` column. |
+| A NULL `UROWID` | NULL | **an empty string.** Closed the same way. |
+| A NULL `BLOB`, `RAW`, `LONG RAW` | an untyped `nil` | a `[]byte(nil)`, which `database/sql` hands on as it is. Taken as NULL (`-nil-bytes-null`), the main table differs from v2's only in the NULL `ROWID`. An empty BLOB is a `[]byte(nil)` too, so difference 1 stands and the hidden column closes it (`out/*-nil-bytes-null.md`, "Added for v3"). |
+| `JSON` as it is (difference 7) | `[]byte` of the text | a `*types.Json`; printed, it is the same text in every cell. `JSON_SERIALIZE` still gives the same text. |
+| `XMLTYPE` as it is (difference 8) | fails | reads, as text Oracle has re-indented, with a newline at the end: not what `XMLSERIALIZE(… NO INDENT)` gives. Keep `XMLSERIALIZE`. |
+| `BOOLEAN` in a query (23) | the text `1` or `0`, described as a `NUMBER` | a Go `bool`, named `BOOLEAN` |
+| Session time zone (2), the server's clock (3), no relabel (4), the leap days (5), dates before year 1 (6), a region-named `DBTIMEZONE` (9) | | the same, cell for cell: the date reports differ from v2's only in their headers |
+| A `FLOAT` of `1E-130`; a long `CLOB` of emoji | right | right |
+| Stdout | nothing | nothing |
+
+**Column metadata for a query** (`out/xe21-v3-master.md`, "A `query` pipeline" and "Added for v3"):
+
+- `FLOAT` is named `FLOAT` and carries its binary precision: `FLOAT` and `FLOAT(126)` are precision 126, `FLOAT(15)` 15, `FLOAT(10)` 10, all with scale -127. An unconstrained `NUMBER` is named `NUMBER` with precision and scale both `math.MaxInt64`. So the three can be told apart.
+- Scale is signed: `NUMBER(10,-2)` is scale -2, `NUMBER(5,-1)` scale -1.
+- `VARCHAR2` and `NVARCHAR2` are named apart, with their lengths. `CHAR` and `NCHAR` are named apart but **lose their length**.
+- **`CLOB` and `NCLOB` are both named `NCLOB`**, on `AL32UTF8` and on `WE8MSWIN1252`. Today's targets do not tell them apart either.
+- **Timestamp digits are still not given**: `TIMESTAMP(0)` to `(9)` are all `TIMESTAMP`, with no precision. The three kinds are named apart.
+- `COUNT(*)`, `SUM` and `+` are `NUMBER` precision 0 scale 0; `1/3` is as an unconstrained `NUMBER`. Today all are `decimal(38,10)`.
+- `BLOB`, `RAW(16)` with its length, `LONG`, `LONG RAW`, `ROWID`, `UROWID`, `JSON`, `XMLTYPE` and both `INTERVAL`s are named as Oracle names them.
+
+**Option C, decoding the raw bytes, can be done on v3** (`out/*-option-c.md`, run with `-raw-dates`). `go_ora.AddParameterCoder` puts a coder of scoot's own in place of go-ora's for `DATE` and `TIMESTAMP` result columns; the one in `v3.go` is 30 lines and prints Oracle's bytes as `TO_CHAR` would. With it:
+
+- All twelve leap days are caught, in all five column types, and the check prints them as Oracle does.
+- All 584,025 days from 0001-01-01 to 1600-01-01 read as Oracle prints them: none differ.
+- It is right with no `SERVER LOCATION` option and with the server's clock at +11:00, so it closes difference 3 as well: no `time.Time` is made.
+- Dates before year 1 are printed as Oracle prints them (difference 6).
+- The session time zone still has to be set (difference 2), and a local time zone column still goes through `SYS_EXTRACT_UTC`.
+- The registration is on the driver, so it holds for every connection of the process. A `TIMESTAMP WITH TIME ZONE` was left to go-ora's own coder.
+- v3.0.1 has `AddParameterCoder` too. v2 has no such call.
+
+### Released v3.0.1
+
+It has the two faults that ruled out v2.9.0, and more:
+
+- A `FLOAT` or `NUMBER` of `1E-130` arrives as `0`.
+- The long `CLOB` of emoji comes back 18 bytes longer, damaged (XE 21, table `EMOJI4`).
+- `JSON_SERIALIZE(col RETURNING CLOB)` fails the read, and the main table with it ("TTC error", then errors on the statements that follow). `JSON` as it is arrives as undecoded binary JSON.
+- `INTERVAL` columns arrive as a `time.Time` that means nothing (`0001-01-31` for one year and two months).
+- `DatabaseTypeName` is empty for every column, and scale wraps as on v2.
+- `XMLTYPE` as it is fails.
+- It stamps the server's clock on dates, as the two `827975e` builds do and v2.9.0 does not, and `SERVER LOCATION=UTC` closes it.
+- The NULL `ROWID`, the NULL `UROWID`, the `[]byte(nil)` and the fast login hang are the same as on v3 at master.
+
+With the `JSON` column left out (`-no-json`, as on a 19c) the main table reads, and differs from v3 at master's in nothing.
+
+### Release state
+
+- v3.0.1 is the newest v3 release, five months old on the day of the run. The fixes for `1E-130`, the CLOB, `JSON`, `INTERVAL`, `XMLTYPE` and the column metadata are on master only. v2's newest release, v2.9.0, is in the same state. Whichever major version is chosen, a commit is pinned.
+- sijms/go-ora issue #795, "Error tring to connect to ORACLE 19c from go-ora V3", opened 14 November 2026, **is still open** with no answer from the maintainer. One other user wrote that 3.0.1 failed for them and "the latest master version" works; the reporter's server has native network encryption on. Issue #759, a panic connecting to servers older than 19c, is open too. No 19c could be tested here.
+- Not compared: speed, memory, writing, anything but the cells and probes of this program.
+
+### To check on a 19c, beyond the list further down
+
+- That v3 connects at all (issue #795), with and without `FAST LOGIN=FALSE`.
+- The NULL `ROWID`, since it is a silent wrong value.
+
 ## What was run
 
 - `main.go` builds probe tables (`GORT_*`, dropped at the end), reads each through `oracle_query` exactly as scoot does today (`TableColumns`, `Stage`, then `pipelinerun.Check`, which relabels) and through go-ora, stages go-ora's rows in DuckDB through a Go table function, casts each column to the type the extension staged it as, runs the same check, and compares cell by cell. Dates are also compared with what Oracle itself prints (`TO_CHAR`, read as text).
 - The cells are those of `internal/engine/local/oracle_roundtrip_test.go` (the spikes `type-round-trip` and `generated-query-round-trip`), the dates of `spike/oracle-early-dates`, and the cases listed on the ticket.
-- **go-ora version used: v2 at master commit `827975e`** (`v2.9.1-0.20261219212846-827975e1f242`), which is what `research/go-ora-oracle-types` recommends. Every run was repeated on **v2.9.0**. **v3 was not run.**
+- **go-ora version used: v2 at master commit `827975e`** (`v2.9.1-0.20261219212846-827975e1f242`), which is what `research/go-ora-oracle-types` recommends. Every run was repeated on **v2.9.0**. v3 was run later: see the section above.
 - Databases: the compose XE 21 (21.3, `AL32UTF8`) and the opt-in `oracle-codepage` (23.26.4, `WE8MSWIN1252`). With the owner's leave, the code-page database was twice changed and put back: its `DBTIMEZONE` set to `Europe/London`, and its container recreated with `TZ=Australia/Sydney` so that `SYSTIMESTAMP` is at +11:00.
-- Reports, one per run, are in `out/`. Run it with `SCOOT_EXTENSION_DIR` and the `SCOOT_TEST_ORACLE_*` variables set, from this directory: `go run . -name xe21`. Its own output goes to the report and stderr, so stdout holds only what go-ora prints.
+- Reports, one per run, are in `out/`. Run it with `SCOOT_EXTENSION_DIR` and the `SCOOT_TEST_ORACLE_*` variables set, from this directory: `go run . -name xe21`. On this branch that is v3 at master; for v3.0.1, `go get github.com/sijms/go-ora/v3@v3.0.1` first and put `go.mod` back after. The v2 program is on branch `prototype/go-ora-round-trip`. Its own output goes to the report and stderr, so stdout holds only what go-ora prints.
 
 ## Same on both paths
 
