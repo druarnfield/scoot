@@ -78,6 +78,8 @@ services:
       - "127.0.0.1:${SCOOT_TEST_ORACLE_CODEPAGE_PORT:-11522}:1521"
     volumes:
       - oracle-codepage-data:/opt/oracle/oradata
+    # Oracle takes longer than compose's ten seconds to shut down cleanly.
+    stop_grace_period: 2m
     healthcheck:
       test: ["CMD-SHELL", "\"$$ORACLE_BASE/$$CHECK_DB_FILE\" >/dev/null || exit 1"]
       interval: 10s
