@@ -140,8 +140,16 @@ _Avoid_: Owned table, scoot table
 
 **Engine**:
 The scoot program that plans and runs pipelines. It has a version, and a project names the one version it runs under.
-_Avoid_: Binary, runner, CLI (the commands are only how the engine is called)
+_Avoid_: Runner, CLI (the commands are only how the engine is called)
+
+**Release**:
+The unit of release: one engine version together with the DuckDB version and the extensions it was built with. A release is published as an image, as binaries, or as both, all built from the same commit.
+_Avoid_: Version (a release has a version; the engine version names it), distribution
 
 **Image**:
-The unit of release: one engine version together with the DuckDB version and the extensions it was built with.
+A release as a container image.
 _Avoid_: Container (a container is one running copy of an image), build, package
+
+**Binary**:
+A release as a single program file for one platform.
+_Avoid_: Executable (a binary need not be run to be a binary), installer (a binary is run as it is; nothing installs it)
