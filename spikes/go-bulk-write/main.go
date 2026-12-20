@@ -222,6 +222,7 @@ type result struct {
 	SideRuns     int     `json:"side_runs,omitempty"`
 	SideMedianS  float64 `json:"side_median_s,omitempty"`
 	SideAloneS   float64 `json:"side_alone_s,omitempty"`
+	Rep          int     `json:"rep,omitempty"`
 }
 
 func main() {
@@ -245,6 +246,8 @@ func main() {
 	loadThreads := flag.Int("loadthreads", 0, "enc path: SET threads to this just before the load and restore it after; 0 leaves it alone")
 	duckThreads := flag.Int("duckthreads", 0, "SET threads to this before staging and leave it; 0 is DuckDB's default, one a core (a 4-core runner made to fan out as a 16-core machine does)")
 	side := flag.Bool("side", false, "run an aggregate over the staged table again and again while the load runs, as something else DuckDB might be doing")
+	rep := flag.Int("rep", 0, "issue #178: the repetition this run belongs to, for the summary")
+	stageSQL := flag.Bool("stagesql", false, "issue #178: print the shape's staging statement, columns and row count as JSON, for the Python routes, and exit")
 	install := flag.Bool("install", false, "install the mssql extension from the community repository, print its version, and exit")
 	flag.Parse()
 	if *install {
@@ -267,11 +270,16 @@ func main() {
 	if *rows > 0 {
 		sh.rows = *rows
 	}
+	if *stageSQL {
+		out, _ := json.Marshal(map[string]any{"stage": sh.stage, "ddl": sh.ddl, "columns": sh.column, "rows": sh.rows})
+		fmt.Println(string(out))
+		return
+	}
 	lock := *target == "heap"
 	if *tablock != "auto" {
 		lock = *tablock == "true"
 	}
-	res := result{Shape: *shapeName, Target: *target, Path: *path, Conns: *conns, Rows: sh.rows, Preempt: os.Getenv("GODEBUG")}
+	res := result{Shape: *shapeName, Target: *target, Path: *path, Conns: *conns, Rows: sh.rows, Rep: *rep, Preempt: os.Getenv("GODEBUG")}
 	if *path == "go" {
 		res.Read, res.API, res.Packet, res.Tablock = *read, *api, *packet, lock
 	}

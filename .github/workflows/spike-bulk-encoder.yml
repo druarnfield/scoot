@@ -1,23 +1,25 @@
-name: Spike - read rate
+name: Spike - Python routes beside the extensions and the Go drivers
 
-# Throwaway, for issue #161: rows read through go-ora and go-mssqldb into a
-# DuckDB extract table against oracle_query and mssql_scan, extension and
-# driver interleaved on the same tables. Lives on the prototype branch only
-# and is never merged. Started by hand and by nothing else. It carries the
-# file name of ticket #172's workflow because GitHub starts by hand only a
-# workflow file it has already seen, and it has seen that name. A standard runner
-# has 4 cores, with the client and the database on the same machine: compare
-# ratios within one job, never rates across jobs.
+# Throwaway, for issue #178: the Python routes a team would otherwise use
+# (pyodbc fast_executemany, pandas to_sql, bcp; pyodbc and pymssql fetch,
+# pandas read_sql; python-oracledb thin) beside the extensions and the Go
+# paths of issues #160, #172, #175 and #161, every variant interleaved in one
+# job a comparison. Lives on the prototype branch only and is never merged.
+# Started by hand and by nothing else. It carries the file name of ticket
+# #172's workflow because GitHub starts by hand only a workflow file it has
+# already seen. A standard runner has 4 cores, with the client and the
+# database on the same machine: compare multiples within one job, never rates
+# across jobs.
 on:
   workflow_dispatch:
     inputs:
-      db:
-        description: Which database's job to run
+      job:
+        description: Which comparison to run
         type: choice
-        options: [both, ora, mssql]
-        default: both
+        options: [all, write, read-mssql, read-ora]
+        default: all
       scale:
-        description: Percent of each table's full row count (100 is 5,000,000 fact rows, 2,000,000 wide)
+        description: Percent of each table's full row count (100 is 5,000,000 fact rows, 2,000,000 wide and text)
         default: "100"
       reps:
         description: Repetitions of the matrix a table
@@ -31,17 +33,71 @@ env:
   SCOOT_TEST_DB_PASSWORD: Scoot-test-0nly
   SCOOT_TEST_ORACLE_PASSWORD: Scoot-test-0nly
   SCOOT_TEST_MSSQL_PASSWORD: Scoot-test-0nly
+  SCOOT_TEST_MSSQL_HOST: 127.0.0.1
+  SCOOT_TEST_MSSQL_PORT: "11433"
+  SCOOT_TEST_MSSQL_USER: sa
   SCALE: ${{ inputs.scale }}
   REPS: ${{ inputs.reps }}
 
 jobs:
-  ora:
-    name: go-ora against oracle_query
-    if: inputs.db != 'mssql'
+  write:
+    name: SQL Server write
+    if: inputs.job == 'all' || inputs.job == 'write'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    defaults:
+      run:
+        working-directory: spikes/go-bulk-write
+    env:
+      OUT: results-gha-py-write.jsonl
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: spikes/go-bulk-write/go.mod
+          cache: false
+      - name: The machine
+        run: nproc; free -m; uptime
+      - name: The Python routes' tools
+        working-directory: spikes/python-routes
+        run: ./tools.sh
+      - name: SQL Server 2019, as compose.yaml runs it
+        run: |
+          docker run -d --name mssql -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_SA_PASSWORD="$SCOOT_TEST_MSSQL_PASSWORD" \
+            -e MSSQL_MEMORY_LIMIT_MB=3072 -p 127.0.0.1:11433:1433 mcr.microsoft.com/mssql/server:2019-latest
+          q() { docker exec mssql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$SCOOT_TEST_MSSQL_PASSWORD" -b -Q "$1"; }
+          for i in $(seq 1 60); do q "SELECT 1" >/dev/null 2>&1 && break; sleep 2; done
+          q "SELECT @@VERSION"
+          q "CREATE DATABASE scoot_bulkwrite ON (NAME = d, FILENAME = '/var/opt/mssql/data/scoot_bulkwrite.mdf', SIZE = 3GB) LOG ON (NAME = l, FILENAME = '/var/opt/mssql/data/scoot_bulkwrite.ldf', SIZE = 4GB); ALTER DATABASE scoot_bulkwrite SET RECOVERY SIMPLE"
+      - name: Build
+        run: |
+          ./patch-driver.sh
+          go build -o bulkwrite .
+          ./bulkwrite -install
+          for s in fact wide text; do ./bulkwrite -shape "$s" -stagesql > "../python-routes/stage-$s.json"; done
+      - name: Benchmark
+        run: |
+          ./run.sh py "$REPS"
+          cat run.err || true
+      - name: Summary
+        if: always()
+        run: ../python-routes/summ.py "$OUT" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: results-gha-py-write
+          path: |
+            spikes/go-bulk-write/results-gha-py-write.jsonl
+            spikes/go-bulk-write/run.err
+
+  read-mssql:
+    name: SQL Server read
+    if: inputs.job == 'all' || inputs.job == 'read-mssql'
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     env:
-      OUT: results-gha-ora.jsonl
+      OUT: results-gha-py-read-mssql.jsonl
+      SET: py
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -49,6 +105,56 @@ jobs:
           go-version-file: go.mod
       - name: The machine
         run: nproc; free -m; uptime
+      - name: The Python routes' tools
+        working-directory: spikes/python-routes
+        run: ./tools.sh
+      - name: SQL Server 2019, as compose.yaml runs it
+        run: docker compose -f compose.yaml up --detach --wait --wait-timeout 300 mssql2019
+      - name: Build
+        run: |
+          make extensions
+          go build -tags duckdb_arrow -o spikes/read-rate/readrate ./spikes/read-rate
+      - name: Tables
+        working-directory: spikes/read-rate
+        run: |
+          ./readrate -db mssql -shape fact -rows $((5000000 * SCALE / 100)) -setup
+          ./readrate -db mssql -shape wide -rows $((2000000 * SCALE / 100)) -setup
+          ./readrate -db mssql -shape text -rows $((2000000 * SCALE / 100)) -setup
+      - name: Benchmark
+        working-directory: spikes/read-rate
+        run: |
+          for shape in fact wide text; do ./run.sh mssql "$shape" "$REPS"; done
+          cat run.err || true
+      - name: Summary
+        if: always()
+        working-directory: spikes/read-rate
+        run: ../python-routes/summ.py "$OUT" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: results-gha-py-read-mssql
+          path: |
+            spikes/read-rate/results-gha-py-read-mssql.jsonl
+            spikes/read-rate/run.err
+
+  read-ora:
+    name: Oracle read
+    if: inputs.job == 'all' || inputs.job == 'read-ora'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      OUT: results-gha-py-read-ora.jsonl
+      SET: py
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: The machine
+        run: nproc; free -m; uptime
+      - name: The Python routes' tools
+        working-directory: spikes/python-routes
+        run: ./tools.sh
       - name: Oracle XE 21, as compose.yaml runs it
         run: docker compose -f compose.yaml up --detach --wait --wait-timeout 600 oracle
       - name: Build
@@ -70,56 +176,11 @@ jobs:
       - name: Summary
         if: always()
         working-directory: spikes/read-rate
-        run: ./summ.py "$OUT" | tee -a "$GITHUB_STEP_SUMMARY"
+        run: ../python-routes/summ.py "$OUT" | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: results-gha-ora
+          name: results-gha-py-read-ora
           path: |
-            spikes/read-rate/results-gha-ora.jsonl
+            spikes/read-rate/results-gha-py-read-ora.jsonl
             spikes/read-rate/run.err
-            spikes/read-rate/ref-*.json
-
-  mssql:
-    name: go-mssqldb against mssql_scan
-    if: inputs.db != 'ora'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 240
-    env:
-      OUT: results-gha-mssql.jsonl
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-      - name: The machine
-        run: nproc; free -m; uptime
-      - name: SQL Server 2019, as compose.yaml runs it
-        run: docker compose -f compose.yaml up --detach --wait --wait-timeout 300 mssql2019
-      - name: Build
-        run: |
-          make extensions
-          go build -tags duckdb_arrow -o spikes/read-rate/readrate ./spikes/read-rate
-      - name: Tables
-        working-directory: spikes/read-rate
-        run: |
-          ./readrate -db mssql -shape fact -rows $((5000000 * SCALE / 100)) -setup
-          ./readrate -db mssql -shape wide -rows $((2000000 * SCALE / 100)) -setup
-          ./readrate -db mssql -shape text -rows $((2000000 * SCALE / 100)) -setup
-      - name: Benchmark
-        working-directory: spikes/read-rate
-        run: |
-          for shape in fact wide text; do ./run.sh mssql "$shape" "$REPS"; done
-          cat run.err || true
-      - name: Summary
-        if: always()
-        working-directory: spikes/read-rate
-        run: ./summ.py "$OUT" | tee -a "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: results-gha-mssql
-          path: |
-            spikes/read-rate/results-gha-mssql.jsonl
-            spikes/read-rate/run.err
-            spikes/read-rate/ref-*.json

@@ -1,0 +1,8 @@
+# Throwaway, issue #178. duckdb is held to the release the Go binding embeds,
+# so the staged rows are the same rows.
+duckdb==2.0.1
+pyodbc
+pymssql
+oracledb
+pandas
+sqlalchemy
