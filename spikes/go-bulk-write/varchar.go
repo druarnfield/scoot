@@ -14,6 +14,7 @@ import (
 func varcharCheck(ctx context.Context, duck, ms *sql.DB, host, port, user, password, database string) {
 	texts := []string{"plain ascii", "café", "naïve Zoë", "price €5", "Ærøskøbing", "", "日本語 text", "smile 😀 end"}
 	const ddl = "(id int NOT NULL, c varchar(40) COLLATE Latin1_General_CI_AS NULL, n nvarchar(40) NULL)"
+	exec(ms, "IF SCHEMA_ID('scoot_spike') IS NULL EXEC('CREATE SCHEMA scoot_spike')")
 	for _, t := range []string{"scoot_spike.vc_enc", "scoot_spike.vc_ext"} {
 		exec(ms, "DROP TABLE IF EXISTS "+t)
 		exec(ms, "CREATE TABLE "+t+" "+ddl)

@@ -52,7 +52,7 @@ jobs:
           go build -o bulkwrite .
           ./bulkwrite -install
       - name: Non-ASCII varchar check
-        run: ./bulkwrite -rows 1000 -varcharcheck | tee -a "$GITHUB_STEP_SUMMARY"
+        run: set -o pipefail; ./bulkwrite -rows 1000 -varcharcheck | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Benchmark
         run: |
           ./run.sh encfact 3
