@@ -136,6 +136,13 @@ res.update(seconds=t2 - t0, prep_s=t1 - t0, load_s=t2 - t1, rows_per_s=rows / (t
            cpu_s=u1 - u0 + s1 - s0, cpu_cores=(u1 - u0 + s1 - s0) / (t2 - t0), peak_rss_mib=max(rss("VmHWM"), child_peak),
            loadavg_end=loadavg(), log_mib=(q(LOG)[0][0] - log0) / (1 << 20))
 res["rows_landed"], res["checksum"] = q(f"SELECT COUNT_BIG(*), ISNULL(CHECKSUM_AGG(BINARY_CHECKSUM(*)), 0) FROM {TABLE}")[0]
+# A checksum a column, and how many empty strings landed in each text column
+# (BINARY_CHECKSUM does not tell an empty string from NULL).
+res["col_checksums"] = dict(zip(cols, q("SELECT %s FROM %s" % (", ".join("ISNULL(CHECKSUM_AGG(BINARY_CHECKSUM(%s)), 0)" % c for c in cols), TABLE))[0]))
+text = [r[0] for r in q("SELECT name FROM sys.columns WHERE object_id = OBJECT_ID('%s') AND system_type_id IN (167, 231, 175, 239)" % TABLE)]
+if text:
+    res["empty_strings"] = dict(zip(text, q("SELECT %s FROM %s" % (", ".join("SUM(CASE WHEN %s = '' THEN 1 ELSE 0 END)" % c for c in text), TABLE))[0]))
+    res["empty_strings_staged"] = dict(zip(text, duck.execute("SELECT %s FROM stage" % ", ".join("count(*) FILTER (%s = '')" % c for c in text)).fetchall()[0]))
 res["recovery"] = q("SELECT recovery_model_desc FROM sys.databases WHERE database_id = DB_ID()")[0][0]
 if err: res["error"] = err
 if not os.environ.get("KEEP"): q("DROP TABLE IF EXISTS " + TABLE)

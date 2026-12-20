@@ -69,6 +69,15 @@ for k in sorted(order):
             cells.append("%.0f" % med(r["log_mib"] for r in rs))
         cells += ["%.1f" % med(r["cpu_s"] for r in rs), "%.0f" % med(r["peak_rss_mib"] for r in rs), load(rs)]
         print("| " + " | ".join(cells) + " |")
+    if write:
+        ref = next((r["col_checksums"] for r in ok("extension") if r.get("col_checksums")), None)
+        for v in names:
+            for r in ok(v)[:1]:
+                if ref and r.get("col_checksums"):
+                    d = [c for c in ref if r["col_checksums"].get(c) != ref[c]]
+                    if d: print("\n%s lands other values than the extension in: %s" % (v, ", ".join(d)))
+                e = {c: (n, r["empty_strings_staged"][c]) for c, n in (r.get("empty_strings") or {}).items() if n != r["empty_strings_staged"][c]}
+                if e: print("\n%s, empty strings landed against staged: %s" % (v, ", ".join("%s %s of %s" % (c, n, m) for c, (n, m) in e.items())))
     if not write:
         for v in names:
             ts = {json.dumps(r["types"]) for r in ok(v) if r.get("types")}

@@ -223,6 +223,8 @@ type result struct {
 	SideMedianS  float64 `json:"side_median_s,omitempty"`
 	SideAloneS   float64 `json:"side_alone_s,omitempty"`
 	Rep          int     `json:"rep,omitempty"`
+	// Issue #178: a checksum a column, so a route that lands other values shows where.
+	ColSums map[string]int64 `json:"col_checksums,omitempty"`
 }
 
 func main() {
@@ -494,6 +496,20 @@ func main() {
 		}
 	}
 	check(ms.QueryRow(fmt.Sprintf("SELECT COUNT_BIG(*), ISNULL(CHECKSUM_AGG(BINARY_CHECKSUM(*)), 0) FROM %s", table)).Scan(&res.Landed, &res.Checksum))
+	if *rep > 0 {
+		parts := make([]string, len(sh.column))
+		vals := make([]any, len(sh.column))
+		sums := make([]int64, len(sh.column))
+		for i, c := range sh.column {
+			parts[i] = fmt.Sprintf("ISNULL(CHECKSUM_AGG(BINARY_CHECKSUM(%s)), 0)", c)
+			vals[i] = &sums[i]
+		}
+		check(ms.QueryRow(fmt.Sprintf("SELECT %s FROM %s", strings.Join(parts, ", "), table)).Scan(vals...))
+		res.ColSums = map[string]int64{}
+		for i, c := range sh.column {
+			res.ColSums[c] = sums[i]
+		}
+	}
 	exec(ms, "DROP TABLE IF EXISTS "+table)
 	out, _ := json.Marshal(res)
 	fmt.Println(string(out))
