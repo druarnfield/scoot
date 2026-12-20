@@ -228,6 +228,7 @@ func main() {
 	database := flag.String("db", "scoot_bulkwrite", "database to load into")
 	cpuprofile := flag.String("cpuprofile", "", "write a CPU profile of the load here")
 	duckSet := flag.String("duckset", "", "DuckDB statements to run before staging, separated by ;")
+	flag.BoolVar(&noSend, "nosend", false, "enc path, diagnostic: read and encode but send no rows (the run then reports 0 landed and exits 1)")
 	install := flag.Bool("install", false, "install the mssql extension from the community repository, print its version, and exit")
 	flag.Parse()
 	if *install {

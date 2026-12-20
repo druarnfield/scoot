@@ -64,6 +64,9 @@ type encCol struct {
 	codepage  *charmap.Charmap
 }
 
+// noSend is a diagnostic: read and encode, send no rows.
+var noSend bool
+
 const epochDays = 719162 // 0001-01-01 to 1970-01-01
 
 func planColumn(src column, dst mssql.BulkColumn) (encCol, error) {
@@ -190,7 +193,11 @@ func loadEnc(ctx context.Context, duck, ms *sql.DB, columns []string, query stri
 		var sent int64
 		err = dconn.Raw(func(dd any) error {
 			return duckdb.WithNativeConnection(dd.(driver.Conn), func(c mapping.Connection) error {
-				n, err := encodeQuery(c, query, stream, dst, bulk.WriteRows)
+				write := bulk.WriteRows
+				if noSend {
+					write = func([]byte, int) error { return nil }
+				}
+				n, err := encodeQuery(c, query, stream, dst, write)
 				sent = n
 				return err
 			})
@@ -198,6 +205,9 @@ func loadEnc(ctx context.Context, duck, ms *sql.DB, columns []string, query stri
 		if err != nil {
 			// A half-sent copy: the connection must not be used again.
 			return errors.Join(err, driver.ErrBadConn)
+		}
+		if noSend {
+			return driver.ErrBadConn // nothing was sent: drop the half-open copy
 		}
 		n, err := bulk.Done()
 		if err == nil && n != sent {
