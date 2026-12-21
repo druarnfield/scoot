@@ -1,0 +1,12 @@
+go-mssqldb v1.12.0 (unpatched), 22 December 2026, groups [sslcertfile]
+
+##### target 2017-cert: SQL Server 14.0.3580.5 Developer Edition (64-bit)
+=== [2017-cert] SSL_CERT_FILE=ca.pem in this process
+--- [2017-cert] no certificate key (the system CAs, which SSL_CERT_FILE replaces)
+    host as written: 127.0.0.1    settings: encrypt=mandatory
+    CONNECTED  encrypt_option=TRUE  tds=0x74000004  packet=4266  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+--- [2017-cert] certificate = a CA that did not sign (are the system CAs put aside?)
+    host as written: 127.0.0.1    settings: encrypt=mandatory certificate=other.pem
+    REFUSED after 0s
+    error text: TLS Handshake failed: tls: failed to verify certificate: x509: certificate signed by unknown authority
+    error types: *errors.errorString

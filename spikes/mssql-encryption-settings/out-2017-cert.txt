@@ -1,0 +1,196 @@
+go-mssqldb v1.12.0 (unpatched), 22 December 2026, groups [certs modes]
+
+##### target 2017-cert: SQL Server 14.0.3580.5 Developer Edition (64-bit)
+=== [2017-cert] MODES: disable, optional, mandatory; with and without trust
+--- [2017-cert] disable
+    host as written: 127.0.0.1    settings: encrypt=disable
+    CONNECTED  encrypt_option=FALSE  tds=0x74000004  packet=4096  handshake: no TLS config 
+--- [2017-cert] disable with trust (trust should not matter)
+    host as written: 127.0.0.1    settings: encrypt=disable trustservercertificate=true
+    CONNECTED  encrypt_option=FALSE  tds=0x74000004  packet=4096  handshake: no TLS config 
+--- [2017-cert] optional, trust not set
+    host as written: 127.0.0.1    settings: encrypt=optional
+    REFUSED after 100ms
+    error text: TLS Handshake failed: tls: failed to verify certificate: x509: certificate signed by unknown authority
+    error types: *errors.errorString
+--- [2017-cert] optional, trust false
+    host as written: 127.0.0.1    settings: encrypt=optional trustservercertificate=false
+    REFUSED after 0s
+    error text: TLS Handshake failed: tls: failed to verify certificate: x509: certificate signed by unknown authority
+    error types: *errors.errorString
+--- [2017-cert] optional, trust true
+    host as written: 127.0.0.1    settings: encrypt=optional trustservercertificate=true
+    CONNECTED  encrypt_option=FALSE  tds=0x74000004  packet=4096  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+--- [2017-cert] false (the older spelling of optional), trust true
+    host as written: 127.0.0.1    settings: encrypt=false trustservercertificate=true
+    CONNECTED  encrypt_option=FALSE  tds=0x74000004  packet=4096  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+--- [2017-cert] no encrypt key and no trust key (the driver's own default, not scoot's)
+    host as written: 127.0.0.1    settings: (no encryption key at all)
+    CONNECTED  encrypt_option=FALSE  tds=0x74000004  packet=4096  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+--- [2017-cert] mandatory, trust not set (scoot's default)
+    host as written: 127.0.0.1    settings: encrypt=mandatory
+    REFUSED after 100ms
+    error text: TLS Handshake failed: tls: failed to verify certificate: x509: certificate signed by unknown authority
+    error types: *errors.errorString
+--- [2017-cert] mandatory, trust not set, host written as a name
+    host as written: localhost    settings: encrypt=mandatory
+    REFUSED after 0s
+    error text: TLS Handshake failed: tls: failed to verify certificate: x509: certificate signed by unknown authority
+    error types: *errors.errorString
+--- [2017-cert] mandatory, trust true
+    host as written: 127.0.0.1    settings: encrypt=mandatory trustservercertificate=true
+    CONNECTED  encrypt_option=TRUE  tds=0x74000004  packet=4266  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+=== [2017-cert] CERTIFICATE FILES
+    the server presents: subject="CN=scoot-proto203-server" issuer="CN=scoot-proto203 test CA" self-signed=false DNS names=[localhost] IP names=[127.0.0.1] key=RSA sig=SHA256-RSA not after 2027-01-20 sha256=91e37be0b5b29b28270cabf7931e5b33a7af6d2a03c1a9e126afa7c8280f27ea
+  -- certificate (a CA file)
+--- [2017-cert] certificate = the CA that signed, PEM
+    host as written: 127.0.0.1    settings: encrypt=mandatory certificate=ca.pem
+    CONNECTED  encrypt_option=TRUE  tds=0x74000004  packet=4266  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+--- [2017-cert] certificate = the CA that signed, PEM, host as a name
+    host as written: localhost    settings: encrypt=mandatory certificate=ca.pem
+    CONNECTED  encrypt_option=TRUE  tds=0x74000004  packet=4266  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+--- [2017-cert] certificate = the CA that signed, DER
+    host as written: 127.0.0.1    settings: encrypt=mandatory certificate=ca-copy.der
+    CONNECTED  encrypt_option=TRUE  tds=0x74000004  packet=4266  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+--- [2017-cert] certificate = the CA that signed, PEM in a file named .crt
+    host as written: 127.0.0.1    settings: encrypt=mandatory certificate=ca-copy.crt
+    REFUSED after 0s
+    error text: [parse] failed to setup TLS: cannot read certificate "/tmp/proto203-1281461143/ca-copy.crt": certificate type .crt is not supported
+    error types: *fmt.wrapError <- *fmt.wrapError <- *fmt.wrapError <- *errors.errorString
+--- [2017-cert] certificate = the CA that signed, with optional
+    host as written: 127.0.0.1    settings: encrypt=optional certificate=ca.pem
+    CONNECTED  encrypt_option=FALSE  tds=0x74000004  packet=4096  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+--- [2017-cert] certificate = the CA that signed, with hostnameincertificate a name the certificate lacks
+    host as written: 127.0.0.1    settings: encrypt=mandatory certificate=ca.pem hostnameincertificate=not-the-server.example
+    REFUSED after 200ms
+    error text: TLS Handshake failed: tls: failed to verify certificate: x509: certificate is valid for localhost, not not-the-server.example
+    error types: *errors.errorString
+--- [2017-cert] certificate = the CA that signed, with hostnameincertificate localhost
+    host as written: 127.0.0.1    settings: encrypt=mandatory certificate=ca.pem hostnameincertificate=localhost
+    CONNECTED  encrypt_option=TRUE  tds=0x74000004  packet=4266  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+--- [2017-cert] no certificate key: the system CAs (the unknown-issuer case)
+    host as written: 127.0.0.1    settings: encrypt=mandatory
+    REFUSED after 0s
+    error text: TLS Handshake failed: tls: failed to verify certificate: x509: certificate signed by unknown authority
+    error types: *errors.errorString
+--- [2017-cert] no certificate key, host as a name (the unknown-issuer case)
+    host as written: localhost    settings: encrypt=mandatory
+    REFUSED after 0s
+    error text: TLS Handshake failed: tls: failed to verify certificate: x509: certificate signed by unknown authority
+    error types: *errors.errorString
+--- [2017-cert] no certificate key, optional (the unknown-issuer case under optional)
+    host as written: 127.0.0.1    settings: encrypt=optional
+    REFUSED after 0s
+    error text: TLS Handshake failed: tls: failed to verify certificate: x509: certificate signed by unknown authority
+    error types: *errors.errorString
+    (SSL_CERT_FILE now names the CA that signed; Go reads it once a process, so the next cases are the first use of the system CAs only if run alone: see -groups sslcertfile)
+--- [2017-cert] certificate = a CA that did not sign, PEM
+    host as written: 127.0.0.1    settings: encrypt=mandatory certificate=other.pem
+    REFUSED after 0s
+    error text: TLS Handshake failed: tls: failed to verify certificate: x509: certificate signed by unknown authority
+    error types: *errors.errorString
+--- [2017-cert] certificate = a CA that did not sign, PEM, host as a name
+    host as written: localhost    settings: encrypt=mandatory certificate=other.pem
+    REFUSED after 100ms
+    error text: TLS Handshake failed: tls: failed to verify certificate: x509: certificate signed by unknown authority
+    error types: *errors.errorString
+--- [2017-cert] certificate = a CA that did not sign, DER
+    host as written: 127.0.0.1    settings: encrypt=mandatory certificate=other.der
+    REFUSED after 0s
+    error text: TLS Handshake failed: tls: failed to verify certificate: x509: certificate signed by unknown authority
+    error types: *errors.errorString
+--- [2017-cert] certificate = a missing file
+    host as written: 127.0.0.1    settings: encrypt=mandatory certificate=no-such-file.pem
+    REFUSED after 0s
+    error text: [parse] failed to setup TLS: cannot read certificate "/tmp/proto203-1281461143/no-such-file.pem": open /tmp/proto203-1281461143/no-such-file.pem: no such file or directory
+    error types: *fmt.wrapError <- *fmt.wrapError <- *fmt.wrapError <- *fs.PathError <- syscall.Errno
+--- [2017-cert] certificate = a file that is not a certificate
+    host as written: 127.0.0.1    settings: encrypt=mandatory certificate=garbage.pem
+    REFUSED after 0s
+    error text: TLS Handshake failed: tls: failed to verify certificate: x509: certificate signed by unknown authority
+    error types: *errors.errorString
+--- [2017-cert] certificate = a CA that did not sign, with trust true (validate is to refuse this pair)
+    host as written: 127.0.0.1    settings: encrypt=mandatory certificate=other.pem trustservercertificate=true
+    CONNECTED  encrypt_option=TRUE  tds=0x74000004  packet=4266  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+--- [2017-cert] certificate = a missing file, with disable (validate is to refuse this pair)
+    host as written: 127.0.0.1    settings: encrypt=disable certificate=no-such-file.pem
+    CONNECTED  encrypt_option=FALSE  tds=0x74000004  packet=4096  handshake: no TLS config 
+  -- servercertificate (one pinned certificate)
+--- [2017-cert] servercertificate = the server's own, PEM
+    host as written: 127.0.0.1    settings: encrypt=mandatory servercertificate=2017-cert-server.pem
+    CONNECTED  encrypt_option=TRUE  tds=0x74000004  packet=4266  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+--- [2017-cert] servercertificate = the server's own, PEM, host as a name
+    host as written: localhost    settings: encrypt=mandatory servercertificate=2017-cert-server.pem
+    CONNECTED  encrypt_option=TRUE  tds=0x74000004  packet=4266  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+--- [2017-cert] servercertificate = the server's own, DER
+    host as written: 127.0.0.1    settings: encrypt=mandatory servercertificate=2017-cert-server.der
+    CONNECTED  encrypt_option=TRUE  tds=0x74000004  packet=4266  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+--- [2017-cert] servercertificate = the server's own, PEM in a file named .crt
+    host as written: 127.0.0.1    settings: encrypt=mandatory servercertificate=2017-cert-server.crt
+    REFUSED after 0s
+    error text: [parse] failed to setup TLS: cannot read server certificate "/tmp/proto203-1281461143/2017-cert-server.crt": certificate type .crt is not supported
+    error types: *fmt.wrapError <- *fmt.wrapError <- *fmt.wrapError <- *errors.errorString
+--- [2017-cert] servercertificate = the server's own, with optional
+    host as written: 127.0.0.1    settings: encrypt=optional servercertificate=2017-cert-server.pem
+    CONNECTED  encrypt_option=FALSE  tds=0x74000004  packet=4096  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+--- [2017-cert] servercertificate = a different certificate, PEM
+    host as written: 127.0.0.1    settings: encrypt=mandatory servercertificate=other.pem
+    REFUSED after 0s
+    error text: TLS Handshake failed: server certificate doesn't match the provided certificate
+    error types: *errors.errorString
+--- [2017-cert] servercertificate = a different certificate, with optional
+    host as written: 127.0.0.1    settings: encrypt=optional servercertificate=other.pem
+    REFUSED after 0s
+    error text: TLS Handshake failed: server certificate doesn't match the provided certificate
+    error types: *errors.errorString
+--- [2017-cert] servercertificate = a missing file
+    host as written: 127.0.0.1    settings: encrypt=mandatory servercertificate=no-such-file.pem
+    REFUSED after 0s
+    error text: [parse] failed to setup TLS: cannot read server certificate "/tmp/proto203-1281461143/no-such-file.pem": open /tmp/proto203-1281461143/no-such-file.pem: no such file or directory
+    error types: *fmt.wrapError <- *fmt.wrapError <- *fmt.wrapError <- *fs.PathError <- syscall.Errno
+--- [2017-cert] servercertificate = a file that is not a certificate
+    host as written: 127.0.0.1    settings: encrypt=mandatory servercertificate=garbage.pem
+    REFUSED after 0s
+    error text: [parse] failed to setup TLS: failed to decode PEM certificate
+    error types: *fmt.wrapError <- *fmt.wrapError <- *errors.errorString
+--- [2017-cert] servercertificate = a different certificate, with trust true (validate is to refuse this pair)
+    host as written: 127.0.0.1    settings: encrypt=mandatory servercertificate=other.pem trustservercertificate=true
+    REFUSED after 100ms
+    error text: TLS Handshake failed: server certificate doesn't match the provided certificate
+    error types: *errors.errorString
+--- [2017-cert] servercertificate with certificate (the driver refuses the pair)
+    host as written: 127.0.0.1    settings: encrypt=mandatory servercertificate=2017-cert-server.pem certificate=other.pem
+    REFUSED after 0s
+    error text: [parse] cannot specify both 'certificate' and 'serverCertificate' parameters
+    error types: *fmt.wrapError <- *errors.errorString
+--- [2017-cert] servercertificate with hostnameincertificate (the driver refuses the pair)
+    host as written: 127.0.0.1    settings: encrypt=mandatory servercertificate=2017-cert-server.pem hostnameincertificate=localhost
+    REFUSED after 0s
+    error text: [parse] cannot specify both 'serverCertificate' and 'hostnameincertificate' parameters
+    error types: *fmt.wrapError <- *errors.errorString
+--- [2017-cert] servercertificate = the CA that signed (not the server's own)
+    host as written: 127.0.0.1    settings: encrypt=mandatory servercertificate=ca.pem
+    REFUSED after 0s
+    error text: TLS Handshake failed: server certificate doesn't match the provided certificate
+    error types: *errors.errorString
+--- [2017-cert] strict with servercertificate = the server's own
+    host as written: 127.0.0.1    settings: encrypt=strict servercertificate=2017-cert-server.pem
+    REFUSED after 0s
+    error text: TLS Handshake failed: EOF
+    error types: *fmt.wrapError <- *errors.errorString
+--- [2017-cert] strict with servercertificate = a different certificate
+    host as written: 127.0.0.1    settings: encrypt=strict servercertificate=other.pem
+    REFUSED after 0s
+    error text: TLS Handshake failed: EOF
+    error types: *fmt.wrapError <- *errors.errorString
+  -- hostnameincertificate, for reference beside the above
+--- [2017-cert] hostnameincertificate = localhost
+    host as written: 127.0.0.1    settings: encrypt=mandatory hostnameincertificate=localhost
+    REFUSED after 0s
+    error text: TLS Handshake failed: tls: failed to verify certificate: x509: certificate signed by unknown authority
+    error types: *errors.errorString
+--- [2017-cert] hostnameincertificate = the certificate's common name
+    host as written: 127.0.0.1    settings: encrypt=mandatory hostnameincertificate=scoot-proto203-server
+    REFUSED after 0s
+    error text: TLS Handshake failed: tls: failed to verify certificate: x509: certificate is valid for localhost, not scoot-proto203-server
+    error types: *errors.errorString

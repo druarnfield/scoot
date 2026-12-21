@@ -1,0 +1,305 @@
+go-mssqldb v1.12.0 (unpatched), 22 December 2026, groups [certs work]
+
+##### target 2019: SQL Server 15.0.4520.7 Developer Edition (64-bit)
+=== [2019] CERTIFICATE FILES
+    the server presents: subject="CN=SSL_Self_Signed_Fallback" issuer="CN=SSL_Self_Signed_Fallback" self-signed=true DNS names=[] IP names=[] key=RSA sig=SHA256-RSA not after 2056-12-20 sha256=61bc10c3f6c935db2eb83e72165d7830f73f944833f1309c991075a0c7a57145
+  -- certificate (a CA file)
+    (no CA given: the server's own self-signed certificate stands in as the CA that signed)
+--- [2019] certificate = the CA that signed, PEM
+    host as written: 127.0.0.1    settings: encrypt=mandatory certificate=2019-server.pem
+    REFUSED after 0s
+    error text: TLS Handshake failed: tls: failed to verify certificate: x509: cannot validate certificate for 127.0.0.1 because it doesn't contain any IP SANs
+    error types: *errors.errorString
+--- [2019] certificate = the CA that signed, PEM, host as a name
+    host as written: localhost    settings: encrypt=mandatory certificate=2019-server.pem
+    REFUSED after 0s
+    error text: TLS Handshake failed: tls: failed to verify certificate: x509: certificate is not valid for any names, but wanted to match localhost
+    error types: *errors.errorString
+--- [2019] certificate = the server's own, DER
+    host as written: 127.0.0.1    settings: encrypt=mandatory certificate=2019-server.der
+    REFUSED after 0s
+    error text: TLS Handshake failed: tls: failed to verify certificate: x509: cannot validate certificate for 127.0.0.1 because it doesn't contain any IP SANs
+    error types: *errors.errorString
+--- [2019] certificate = the server's own, PEM in a file named .crt
+    host as written: 127.0.0.1    settings: encrypt=mandatory certificate=2019-server.crt
+    REFUSED after 0s
+    error text: [parse] failed to setup TLS: cannot read certificate "/tmp/proto203-2041594743/2019-server.crt": certificate type .crt is not supported
+    error types: *fmt.wrapError <- *fmt.wrapError <- *fmt.wrapError <- *errors.errorString
+--- [2019] certificate = a CA that did not sign, PEM
+    host as written: 127.0.0.1    settings: encrypt=mandatory certificate=other.pem
+    REFUSED after 0s
+    error text: TLS Handshake failed: tls: failed to verify certificate: x509: cannot validate certificate for 127.0.0.1 because it doesn't contain any IP SANs
+    error types: *errors.errorString
+--- [2019] certificate = a CA that did not sign, PEM, host as a name
+    host as written: localhost    settings: encrypt=mandatory certificate=other.pem
+    REFUSED after 0s
+    error text: TLS Handshake failed: tls: failed to verify certificate: x509: certificate is not valid for any names, but wanted to match localhost
+    error types: *errors.errorString
+--- [2019] certificate = a CA that did not sign, DER
+    host as written: 127.0.0.1    settings: encrypt=mandatory certificate=other.der
+    REFUSED after 0s
+    error text: TLS Handshake failed: tls: failed to verify certificate: x509: cannot validate certificate for 127.0.0.1 because it doesn't contain any IP SANs
+    error types: *errors.errorString
+--- [2019] certificate = a missing file
+    host as written: 127.0.0.1    settings: encrypt=mandatory certificate=no-such-file.pem
+    REFUSED after 0s
+    error text: [parse] failed to setup TLS: cannot read certificate "/tmp/proto203-2041594743/no-such-file.pem": open /tmp/proto203-2041594743/no-such-file.pem: no such file or directory
+    error types: *fmt.wrapError <- *fmt.wrapError <- *fmt.wrapError <- *fs.PathError <- syscall.Errno
+--- [2019] certificate = a file that is not a certificate
+    host as written: 127.0.0.1    settings: encrypt=mandatory certificate=garbage.pem
+    REFUSED after 0s
+    error text: TLS Handshake failed: tls: failed to verify certificate: x509: cannot validate certificate for 127.0.0.1 because it doesn't contain any IP SANs
+    error types: *errors.errorString
+--- [2019] certificate = a CA that did not sign, with trust true (validate is to refuse this pair)
+    host as written: 127.0.0.1    settings: encrypt=mandatory certificate=other.pem trustservercertificate=true
+    CONNECTED  encrypt_option=TRUE  tds=0x74000004  packet=4266  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+--- [2019] certificate = a missing file, with disable (validate is to refuse this pair)
+    host as written: 127.0.0.1    settings: encrypt=disable certificate=no-such-file.pem
+    CONNECTED  encrypt_option=FALSE  tds=0x74000004  packet=4096  handshake: no TLS config 
+  -- servercertificate (one pinned certificate)
+--- [2019] servercertificate = the server's own, PEM
+    host as written: 127.0.0.1    settings: encrypt=mandatory servercertificate=2019-server.pem
+    CONNECTED  encrypt_option=TRUE  tds=0x74000004  packet=4266  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+--- [2019] servercertificate = the server's own, PEM, host as a name
+    host as written: localhost    settings: encrypt=mandatory servercertificate=2019-server.pem
+    CONNECTED  encrypt_option=TRUE  tds=0x74000004  packet=4266  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+--- [2019] servercertificate = the server's own, DER
+    host as written: 127.0.0.1    settings: encrypt=mandatory servercertificate=2019-server.der
+    CONNECTED  encrypt_option=TRUE  tds=0x74000004  packet=4266  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+--- [2019] servercertificate = the server's own, PEM in a file named .crt
+    host as written: 127.0.0.1    settings: encrypt=mandatory servercertificate=2019-server.crt
+    REFUSED after 0s
+    error text: [parse] failed to setup TLS: cannot read server certificate "/tmp/proto203-2041594743/2019-server.crt": certificate type .crt is not supported
+    error types: *fmt.wrapError <- *fmt.wrapError <- *fmt.wrapError <- *errors.errorString
+--- [2019] servercertificate = the server's own, with optional
+    host as written: 127.0.0.1    settings: encrypt=optional servercertificate=2019-server.pem
+    CONNECTED  encrypt_option=FALSE  tds=0x74000004  packet=4096  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+--- [2019] servercertificate = a different certificate, PEM
+    host as written: 127.0.0.1    settings: encrypt=mandatory servercertificate=other.pem
+    REFUSED after 0s
+    error text: TLS Handshake failed: server certificate doesn't match the provided certificate
+    error types: *errors.errorString
+--- [2019] servercertificate = a different certificate, with optional
+    host as written: 127.0.0.1    settings: encrypt=optional servercertificate=other.pem
+    REFUSED after 0s
+    error text: TLS Handshake failed: server certificate doesn't match the provided certificate
+    error types: *errors.errorString
+--- [2019] servercertificate = a missing file
+    host as written: 127.0.0.1    settings: encrypt=mandatory servercertificate=no-such-file.pem
+    REFUSED after 0s
+    error text: [parse] failed to setup TLS: cannot read server certificate "/tmp/proto203-2041594743/no-such-file.pem": open /tmp/proto203-2041594743/no-such-file.pem: no such file or directory
+    error types: *fmt.wrapError <- *fmt.wrapError <- *fmt.wrapError <- *fs.PathError <- syscall.Errno
+--- [2019] servercertificate = a file that is not a certificate
+    host as written: 127.0.0.1    settings: encrypt=mandatory servercertificate=garbage.pem
+    REFUSED after 0s
+    error text: [parse] failed to setup TLS: failed to decode PEM certificate
+    error types: *fmt.wrapError <- *fmt.wrapError <- *errors.errorString
+--- [2019] servercertificate = a different certificate, with trust true (validate is to refuse this pair)
+    host as written: 127.0.0.1    settings: encrypt=mandatory servercertificate=other.pem trustservercertificate=true
+    REFUSED after 0s
+    error text: TLS Handshake failed: server certificate doesn't match the provided certificate
+    error types: *errors.errorString
+--- [2019] servercertificate with certificate (the driver refuses the pair)
+    host as written: 127.0.0.1    settings: encrypt=mandatory servercertificate=2019-server.pem certificate=other.pem
+    REFUSED after 0s
+    error text: [parse] cannot specify both 'certificate' and 'serverCertificate' parameters
+    error types: *fmt.wrapError <- *errors.errorString
+--- [2019] servercertificate with hostnameincertificate (the driver refuses the pair)
+    host as written: 127.0.0.1    settings: encrypt=mandatory servercertificate=2019-server.pem hostnameincertificate=localhost
+    REFUSED after 0s
+    error text: [parse] cannot specify both 'serverCertificate' and 'hostnameincertificate' parameters
+    error types: *fmt.wrapError <- *errors.errorString
+  -- hostnameincertificate, for reference beside the above
+--- [2019] hostnameincertificate = localhost
+    host as written: 127.0.0.1    settings: encrypt=mandatory hostnameincertificate=localhost
+    REFUSED after 0s
+    error text: TLS Handshake failed: tls: failed to verify certificate: x509: certificate is not valid for any names, but wanted to match localhost
+    error types: *errors.errorString
+--- [2019] hostnameincertificate = the certificate's common name
+    host as written: 127.0.0.1    settings: encrypt=mandatory hostnameincertificate=SSL_Self_Signed_Fallback
+    REFUSED after 0s
+    error text: TLS Handshake failed: tls: failed to verify certificate: x509: certificate relies on legacy Common Name field, use SANs instead
+    error types: *errors.errorString
+=== [2019] WORK UNDER A SETTING
+--- [2019] control transaction at 16 K packets under: disable (encrypt=disable)
+    session: encrypt_option=FALSE net_packet_size=16192
+    holder: SET XACT_ABORT ON, then sp_getapplock -> status 0 err=<nil>
+    contender, timeout 0 -> status -1 err=<nil>
+    contender, waiting without limit, cancelled after 2 s -> err=context canceled, returned 40ms after the cancel
+    contender Rollback -> <nil>
+    contender's connection afterwards: SELECT 1 -> err=<nil>
+    holder: TRUNCATE and ALTER TABLE ... SWITCH in the transaction -> err=<nil>
+    holder Commit -> <nil>
+    after the swap: 500 rows, 2000000 characters read back (500 and 2000000 expected)
+--- [2019] control transaction at 16 K packets under: optional (encrypt=optional trustservercertificate=true)
+    session: encrypt_option=FALSE net_packet_size=16192
+    holder: SET XACT_ABORT ON, then sp_getapplock -> status 0 err=<nil>
+    contender, timeout 0 -> status -1 err=<nil>
+    contender, waiting without limit, cancelled after 2 s -> err=context canceled, returned 10ms after the cancel
+    contender Rollback -> <nil>
+    contender's connection afterwards: SELECT 1 -> err=<nil>
+    holder: TRUNCATE and ALTER TABLE ... SWITCH in the transaction -> err=<nil>
+    holder Commit -> <nil>
+    after the swap: 500 rows, 2000000 characters read back (500 and 2000000 expected)
+--- [2019] control transaction at 16 K packets under: mandatory, for comparison (encrypt=mandatory trustservercertificate=true)
+    session: encrypt_option=TRUE net_packet_size=16362
+    holder: SET XACT_ABORT ON, then sp_getapplock -> status 0 err=<nil>
+    contender, timeout 0 -> status -1 err=<nil>
+    contender, waiting without limit, cancelled after 2 s -> err=context canceled, returned 0s after the cancel
+    contender Rollback -> <nil>
+    contender's connection afterwards: SELECT 1 -> err=<nil>
+    holder: TRUNCATE and ALTER TABLE ... SWITCH in the transaction -> err=<nil>
+    holder Commit -> <nil>
+    after the swap: 500 rows, 2000000 characters read back (500 and 2000000 expected)
+
+##### target 2017: SQL Server 14.0.3580.5 Developer Edition (64-bit)
+=== [2017] CERTIFICATE FILES
+    the server presents: subject="CN=SSL_Self_Signed_Fallback" issuer="CN=SSL_Self_Signed_Fallback" self-signed=true DNS names=[] IP names=[] key=RSA sig=SHA256-RSA not after 2056-12-19 sha256=c5cdb739c2dc7edb4882fc6d32e60c7dce3eb06b8d4783599b6db2554e40a886
+  -- certificate (a CA file)
+    (no CA given: the server's own self-signed certificate stands in as the CA that signed)
+--- [2017] certificate = the CA that signed, PEM
+    host as written: 127.0.0.1    settings: encrypt=mandatory certificate=2017-server.pem
+    REFUSED after 0s
+    error text: TLS Handshake failed: tls: failed to verify certificate: x509: cannot validate certificate for 127.0.0.1 because it doesn't contain any IP SANs
+    error types: *errors.errorString
+--- [2017] certificate = the CA that signed, PEM, host as a name
+    host as written: localhost    settings: encrypt=mandatory certificate=2017-server.pem
+    REFUSED after 0s
+    error text: TLS Handshake failed: tls: failed to verify certificate: x509: certificate is not valid for any names, but wanted to match localhost
+    error types: *errors.errorString
+--- [2017] certificate = the server's own, DER
+    host as written: 127.0.0.1    settings: encrypt=mandatory certificate=2017-server.der
+    REFUSED after 0s
+    error text: TLS Handshake failed: tls: failed to verify certificate: x509: cannot validate certificate for 127.0.0.1 because it doesn't contain any IP SANs
+    error types: *errors.errorString
+--- [2017] certificate = the server's own, PEM in a file named .crt
+    host as written: 127.0.0.1    settings: encrypt=mandatory certificate=2017-server.crt
+    REFUSED after 0s
+    error text: [parse] failed to setup TLS: cannot read certificate "/tmp/proto203-2041594743/2017-server.crt": certificate type .crt is not supported
+    error types: *fmt.wrapError <- *fmt.wrapError <- *fmt.wrapError <- *errors.errorString
+--- [2017] certificate = a CA that did not sign, PEM
+    host as written: 127.0.0.1    settings: encrypt=mandatory certificate=other.pem
+    REFUSED after 0s
+    error text: TLS Handshake failed: tls: failed to verify certificate: x509: cannot validate certificate for 127.0.0.1 because it doesn't contain any IP SANs
+    error types: *errors.errorString
+--- [2017] certificate = a CA that did not sign, PEM, host as a name
+    host as written: localhost    settings: encrypt=mandatory certificate=other.pem
+    REFUSED after 0s
+    error text: TLS Handshake failed: tls: failed to verify certificate: x509: certificate is not valid for any names, but wanted to match localhost
+    error types: *errors.errorString
+--- [2017] certificate = a CA that did not sign, DER
+    host as written: 127.0.0.1    settings: encrypt=mandatory certificate=other.der
+    REFUSED after 0s
+    error text: TLS Handshake failed: tls: failed to verify certificate: x509: cannot validate certificate for 127.0.0.1 because it doesn't contain any IP SANs
+    error types: *errors.errorString
+--- [2017] certificate = a missing file
+    host as written: 127.0.0.1    settings: encrypt=mandatory certificate=no-such-file.pem
+    REFUSED after 0s
+    error text: [parse] failed to setup TLS: cannot read certificate "/tmp/proto203-2041594743/no-such-file.pem": open /tmp/proto203-2041594743/no-such-file.pem: no such file or directory
+    error types: *fmt.wrapError <- *fmt.wrapError <- *fmt.wrapError <- *fs.PathError <- syscall.Errno
+--- [2017] certificate = a file that is not a certificate
+    host as written: 127.0.0.1    settings: encrypt=mandatory certificate=garbage.pem
+    REFUSED after 0s
+    error text: TLS Handshake failed: tls: failed to verify certificate: x509: cannot validate certificate for 127.0.0.1 because it doesn't contain any IP SANs
+    error types: *errors.errorString
+--- [2017] certificate = a CA that did not sign, with trust true (validate is to refuse this pair)
+    host as written: 127.0.0.1    settings: encrypt=mandatory certificate=other.pem trustservercertificate=true
+    CONNECTED  encrypt_option=TRUE  tds=0x74000004  packet=4266  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+--- [2017] certificate = a missing file, with disable (validate is to refuse this pair)
+    host as written: 127.0.0.1    settings: encrypt=disable certificate=no-such-file.pem
+    CONNECTED  encrypt_option=FALSE  tds=0x74000004  packet=4096  handshake: no TLS config 
+  -- servercertificate (one pinned certificate)
+--- [2017] servercertificate = the server's own, PEM
+    host as written: 127.0.0.1    settings: encrypt=mandatory servercertificate=2017-server.pem
+    CONNECTED  encrypt_option=TRUE  tds=0x74000004  packet=4266  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+--- [2017] servercertificate = the server's own, PEM, host as a name
+    host as written: localhost    settings: encrypt=mandatory servercertificate=2017-server.pem
+    CONNECTED  encrypt_option=TRUE  tds=0x74000004  packet=4266  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+--- [2017] servercertificate = the server's own, DER
+    host as written: 127.0.0.1    settings: encrypt=mandatory servercertificate=2017-server.der
+    CONNECTED  encrypt_option=TRUE  tds=0x74000004  packet=4266  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+--- [2017] servercertificate = the server's own, PEM in a file named .crt
+    host as written: 127.0.0.1    settings: encrypt=mandatory servercertificate=2017-server.crt
+    REFUSED after 0s
+    error text: [parse] failed to setup TLS: cannot read server certificate "/tmp/proto203-2041594743/2017-server.crt": certificate type .crt is not supported
+    error types: *fmt.wrapError <- *fmt.wrapError <- *fmt.wrapError <- *errors.errorString
+--- [2017] servercertificate = the server's own, with optional
+    host as written: 127.0.0.1    settings: encrypt=optional servercertificate=2017-server.pem
+    CONNECTED  encrypt_option=FALSE  tds=0x74000004  packet=4096  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+--- [2017] servercertificate = a different certificate, PEM
+    host as written: 127.0.0.1    settings: encrypt=mandatory servercertificate=other.pem
+    REFUSED after 0s
+    error text: TLS Handshake failed: server certificate doesn't match the provided certificate
+    error types: *errors.errorString
+--- [2017] servercertificate = a different certificate, with optional
+    host as written: 127.0.0.1    settings: encrypt=optional servercertificate=other.pem
+    REFUSED after 0s
+    error text: TLS Handshake failed: server certificate doesn't match the provided certificate
+    error types: *errors.errorString
+--- [2017] servercertificate = a missing file
+    host as written: 127.0.0.1    settings: encrypt=mandatory servercertificate=no-such-file.pem
+    REFUSED after 0s
+    error text: [parse] failed to setup TLS: cannot read server certificate "/tmp/proto203-2041594743/no-such-file.pem": open /tmp/proto203-2041594743/no-such-file.pem: no such file or directory
+    error types: *fmt.wrapError <- *fmt.wrapError <- *fmt.wrapError <- *fs.PathError <- syscall.Errno
+--- [2017] servercertificate = a file that is not a certificate
+    host as written: 127.0.0.1    settings: encrypt=mandatory servercertificate=garbage.pem
+    REFUSED after 0s
+    error text: [parse] failed to setup TLS: failed to decode PEM certificate
+    error types: *fmt.wrapError <- *fmt.wrapError <- *errors.errorString
+--- [2017] servercertificate = a different certificate, with trust true (validate is to refuse this pair)
+    host as written: 127.0.0.1    settings: encrypt=mandatory servercertificate=other.pem trustservercertificate=true
+    REFUSED after 100ms
+    error text: TLS Handshake failed: server certificate doesn't match the provided certificate
+    error types: *errors.errorString
+--- [2017] servercertificate with certificate (the driver refuses the pair)
+    host as written: 127.0.0.1    settings: encrypt=mandatory servercertificate=2017-server.pem certificate=other.pem
+    REFUSED after 0s
+    error text: [parse] cannot specify both 'certificate' and 'serverCertificate' parameters
+    error types: *fmt.wrapError <- *errors.errorString
+--- [2017] servercertificate with hostnameincertificate (the driver refuses the pair)
+    host as written: 127.0.0.1    settings: encrypt=mandatory servercertificate=2017-server.pem hostnameincertificate=localhost
+    REFUSED after 0s
+    error text: [parse] cannot specify both 'serverCertificate' and 'hostnameincertificate' parameters
+    error types: *fmt.wrapError <- *errors.errorString
+  -- hostnameincertificate, for reference beside the above
+--- [2017] hostnameincertificate = localhost
+    host as written: 127.0.0.1    settings: encrypt=mandatory hostnameincertificate=localhost
+    REFUSED after 0s
+    error text: TLS Handshake failed: tls: failed to verify certificate: x509: certificate is not valid for any names, but wanted to match localhost
+    error types: *errors.errorString
+--- [2017] hostnameincertificate = the certificate's common name
+    host as written: 127.0.0.1    settings: encrypt=mandatory hostnameincertificate=SSL_Self_Signed_Fallback
+    REFUSED after 0s
+    error text: TLS Handshake failed: tls: failed to verify certificate: x509: certificate relies on legacy Common Name field, use SANs instead
+    error types: *errors.errorString
+=== [2017] WORK UNDER A SETTING
+--- [2017] control transaction at 16 K packets under: disable (encrypt=disable)
+    session: encrypt_option=FALSE net_packet_size=16192
+    holder: SET XACT_ABORT ON, then sp_getapplock -> status 0 err=<nil>
+    contender, timeout 0 -> status -1 err=<nil>
+    contender, waiting without limit, cancelled after 2 s -> err=context canceled, returned 10ms after the cancel
+    contender Rollback -> <nil>
+    contender's connection afterwards: SELECT 1 -> err=<nil>
+    holder: TRUNCATE and ALTER TABLE ... SWITCH in the transaction -> err=<nil>
+    holder Commit -> <nil>
+    after the swap: 500 rows, 2000000 characters read back (500 and 2000000 expected)
+--- [2017] control transaction at 16 K packets under: optional (encrypt=optional trustservercertificate=true)
+    session: encrypt_option=FALSE net_packet_size=16192
+    holder: SET XACT_ABORT ON, then sp_getapplock -> status 0 err=<nil>
+    contender, timeout 0 -> status -1 err=<nil>
+    contender, waiting without limit, cancelled after 2 s -> err=context canceled, returned 10ms after the cancel
+    contender Rollback -> <nil>
+    contender's connection afterwards: SELECT 1 -> err=<nil>
+    holder: TRUNCATE and ALTER TABLE ... SWITCH in the transaction -> err=<nil>
+    holder Commit -> <nil>
+    after the swap: 500 rows, 2000000 characters read back (500 and 2000000 expected)
+--- [2017] control transaction at 16 K packets under: mandatory, for comparison (encrypt=mandatory trustservercertificate=true)
+    session: encrypt_option=TRUE net_packet_size=16362
+    holder: SET XACT_ABORT ON, then sp_getapplock -> status 0 err=<nil>
+    contender, timeout 0 -> status -1 err=<nil>
+    contender, waiting without limit, cancelled after 2 s -> err=context canceled, returned 10ms after the cancel
+    contender Rollback -> <nil>
+    contender's connection afterwards: SELECT 1 -> err=<nil>
+    holder: TRUNCATE and ALTER TABLE ... SWITCH in the transaction -> err=<nil>
+    holder Commit -> <nil>
+    after the swap: 500 rows, 2000000 characters read back (500 and 2000000 expected)

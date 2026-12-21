@@ -1,0 +1,143 @@
+go-mssqldb v1.12.0 (unpatched), 22 December 2026, groups [modes strict tlsmin work]
+
+##### target 2022-cert: SQL Server 16.0.4335.5 Developer Edition (64-bit)
+=== [2022-cert] MODES: disable, optional, mandatory; with and without trust
+--- [2022-cert] disable
+    host as written: 127.0.0.1    settings: encrypt=disable
+    CONNECTED  encrypt_option=FALSE  tds=0x74000004  packet=4096  handshake: no TLS config 
+--- [2022-cert] disable with trust (trust should not matter)
+    host as written: 127.0.0.1    settings: encrypt=disable trustservercertificate=true
+    CONNECTED  encrypt_option=FALSE  tds=0x74000004  packet=4096  handshake: no TLS config 
+--- [2022-cert] optional, trust not set
+    host as written: 127.0.0.1    settings: encrypt=optional
+    REFUSED after 100ms
+    error text: TLS Handshake failed: tls: failed to verify certificate: x509: certificate signed by unknown authority
+    error types: *errors.errorString
+--- [2022-cert] optional, trust false
+    host as written: 127.0.0.1    settings: encrypt=optional trustservercertificate=false
+    REFUSED after 0s
+    error text: TLS Handshake failed: tls: failed to verify certificate: x509: certificate signed by unknown authority
+    error types: *errors.errorString
+--- [2022-cert] optional, trust true
+    host as written: 127.0.0.1    settings: encrypt=optional trustservercertificate=true
+    CONNECTED  encrypt_option=FALSE  tds=0x74000004  packet=4096  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+--- [2022-cert] false (the older spelling of optional), trust true
+    host as written: 127.0.0.1    settings: encrypt=false trustservercertificate=true
+    CONNECTED  encrypt_option=FALSE  tds=0x74000004  packet=4096  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+--- [2022-cert] no encrypt key and no trust key (the driver's own default, not scoot's)
+    host as written: 127.0.0.1    settings: (no encryption key at all)
+    CONNECTED  encrypt_option=FALSE  tds=0x74000004  packet=4096  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+--- [2022-cert] mandatory, trust not set (scoot's default)
+    host as written: 127.0.0.1    settings: encrypt=mandatory
+    REFUSED after 100ms
+    error text: TLS Handshake failed: tls: failed to verify certificate: x509: certificate signed by unknown authority
+    error types: *errors.errorString
+--- [2022-cert] mandatory, trust not set, host written as a name
+    host as written: localhost    settings: encrypt=mandatory
+    REFUSED after 0s
+    error text: TLS Handshake failed: tls: failed to verify certificate: x509: certificate signed by unknown authority
+    error types: *errors.errorString
+--- [2022-cert] mandatory, trust true
+    host as written: 127.0.0.1    settings: encrypt=mandatory trustservercertificate=true
+    CONNECTED  encrypt_option=TRUE  tds=0x74000004  packet=4266  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+=== [2022-cert] STRICT
+--- [2022-cert] strict, trust not set
+    host as written: 127.0.0.1    settings: encrypt=strict
+    REFUSED after 100ms
+    error text: TLS Handshake failed: EOF
+    error types: *fmt.wrapError <- *errors.errorString
+--- [2022-cert] strict, host written as a name
+    host as written: localhost    settings: encrypt=strict
+    REFUSED after 0s
+    error text: TLS Handshake failed: EOF
+    error types: *fmt.wrapError <- *errors.errorString
+--- [2022-cert] strict with trust true (the driver reads trust as ignored under strict)
+    host as written: 127.0.0.1    settings: encrypt=strict trustservercertificate=true
+    REFUSED after 0s
+    error text: TLS Handshake failed: EOF
+    error types: *fmt.wrapError <- *errors.errorString
+--- [2022-cert] strict with certificate = the CA that signed
+    host as written: 127.0.0.1    settings: encrypt=strict certificate=ca.pem
+    REFUSED after 0s
+    error text: TLS Handshake failed: EOF
+    error types: *fmt.wrapError <- *errors.errorString
+--- [2022-cert] strict with certificate = the CA that signed, host as a name
+    host as written: localhost    settings: encrypt=strict certificate=ca.pem
+    REFUSED after 0s
+    error text: TLS Handshake failed: EOF
+    error types: *fmt.wrapError <- *errors.errorString
+--- [2022-cert] strict with the CA and trust true
+    host as written: 127.0.0.1    settings: encrypt=strict certificate=ca.pem trustservercertificate=true
+    REFUSED after 0s
+    error text: TLS Handshake failed: EOF
+    error types: *fmt.wrapError <- *errors.errorString
+--- [2022-cert] strict with the CA and tlsmin 1.3
+    host as written: 127.0.0.1    settings: encrypt=strict certificate=ca.pem tlsmin=1.3
+    REFUSED after 0s
+    error text: TLS Handshake failed: EOF
+    error types: *fmt.wrapError <- *errors.errorString
+=== [2022-cert] TLS MINIMUM (mandatory, trust true, so only the version is in question)
+--- [2022-cert] tlsmin not set
+    host as written: 127.0.0.1    settings: encrypt=mandatory trustservercertificate=true
+    CONNECTED  encrypt_option=TRUE  tds=0x74000004  packet=4266  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+--- [2022-cert] tlsmin 1.0
+    host as written: 127.0.0.1    settings: encrypt=mandatory trustservercertificate=true tlsmin=1.0
+    CONNECTED  encrypt_option=TRUE  tds=0x74000004  packet=4266  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+--- [2022-cert] tlsmin 1.1
+    host as written: 127.0.0.1    settings: encrypt=mandatory trustservercertificate=true tlsmin=1.1
+    CONNECTED  encrypt_option=TRUE  tds=0x74000004  packet=4266  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+--- [2022-cert] tlsmin 1.2
+    host as written: 127.0.0.1    settings: encrypt=mandatory trustservercertificate=true tlsmin=1.2
+    CONNECTED  encrypt_option=TRUE  tds=0x74000004  packet=4266  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+--- [2022-cert] tlsmin 1.3
+    host as written: 127.0.0.1    settings: encrypt=mandatory trustservercertificate=true tlsmin=1.3
+    REFUSED after 0s
+    error text: TLS Handshake failed: cannot read handshake packet: EOF
+    error types: *errors.errorString
+--- [2022-cert] tlsmin 1.4
+    host as written: 127.0.0.1    settings: encrypt=mandatory trustservercertificate=true tlsmin=1.4
+    CONNECTED  encrypt_option=TRUE  tds=0x74000004  packet=4266  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+--- [2022-cert] tlsmin tls1.2
+    host as written: 127.0.0.1    settings: encrypt=mandatory trustservercertificate=true tlsmin=tls1.2
+    CONNECTED  encrypt_option=TRUE  tds=0x74000004  packet=4266  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+--- [2022-cert] tlsmin 1.3 with optional and trust (login-only encryption)
+    host as written: 127.0.0.1    settings: encrypt=optional trustservercertificate=true tlsmin=1.3
+    REFUSED after 0s
+    error text: TLS Handshake failed: cannot read handshake packet: EOF
+    error types: *errors.errorString
+--- [2022-cert] tlsmin 1.3 with disable (a key with no effect)
+    host as written: 127.0.0.1    settings: encrypt=disable tlsmin=1.3
+    CONNECTED  encrypt_option=FALSE  tds=0x74000004  packet=4096  handshake: no TLS config 
+=== [2022-cert] WORK UNDER A SETTING
+--- [2022-cert] control transaction at 16 K packets under: disable (encrypt=disable)
+    session: encrypt_option=FALSE net_packet_size=16192
+    holder: SET XACT_ABORT ON, then sp_getapplock -> status 0 err=<nil>
+    contender, timeout 0 -> status -1 err=<nil>
+    contender, waiting without limit, cancelled after 2 s -> err=context canceled, returned 10ms after the cancel
+    contender Rollback -> <nil>
+    contender's connection afterwards: SELECT 1 -> err=<nil>
+    holder: TRUNCATE and ALTER TABLE ... SWITCH in the transaction -> err=<nil>
+    holder Commit -> <nil>
+    after the swap: 500 rows, 2000000 characters read back (500 and 2000000 expected)
+--- [2022-cert] control transaction at 16 K packets under: optional (encrypt=optional trustservercertificate=true)
+    session: encrypt_option=FALSE net_packet_size=16192
+    holder: SET XACT_ABORT ON, then sp_getapplock -> status 0 err=<nil>
+    contender, timeout 0 -> status -1 err=<nil>
+    contender, waiting without limit, cancelled after 2 s -> err=context canceled, returned 10ms after the cancel
+    contender Rollback -> <nil>
+    contender's connection afterwards: SELECT 1 -> err=<nil>
+    holder: TRUNCATE and ALTER TABLE ... SWITCH in the transaction -> err=<nil>
+    holder Commit -> <nil>
+    after the swap: 500 rows, 2000000 characters read back (500 and 2000000 expected)
+--- [2022-cert] control transaction at 16 K packets under: mandatory, for comparison (encrypt=mandatory trustservercertificate=true)
+    session: encrypt_option=TRUE net_packet_size=16362
+    holder: SET XACT_ABORT ON, then sp_getapplock -> status 0 err=<nil>
+    contender, timeout 0 -> status -1 err=<nil>
+    contender, waiting without limit, cancelled after 2 s -> err=context canceled, returned 10ms after the cancel
+    contender Rollback -> <nil>
+    contender's connection afterwards: SELECT 1 -> err=<nil>
+    holder: TRUNCATE and ALTER TABLE ... SWITCH in the transaction -> err=<nil>
+    holder Commit -> <nil>
+    after the swap: 500 rows, 2000000 characters read back (500 and 2000000 expected)
+--- [2022-cert] control transaction at 16 K packets under: strict (encrypt=strict certificate=ca.pem)
+    REFUSED: TLS Handshake failed: EOF

@@ -1,0 +1,2 @@
+2026-12-21 14:29:20.18 Logon       Error: 17821, Severity: 20, State: 1.
+2026-12-21 14:29:20.18 Logon       A valid TLS certificate is not configured to accept strict (TDS 8.0 and above) connections. The connection has been closed.

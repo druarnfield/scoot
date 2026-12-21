@@ -1,0 +1,3 @@
+{"server":"2019-force","shape":"text","conns":4,"packet_size_asked":16383,"encrypt_asked":"true","server_encrypt_option":"TRUE","server_packet_size":16362,"rows":300000,"rows_landed":300000,"checksum":1425261199,"error":null}
+{"server":"2019-force","shape":"text","conns":4,"packet_size_asked":16383,"encrypt_asked":"optional","server_encrypt_option":"TRUE","server_packet_size":16362,"rows":300000,"rows_landed":300000,"checksum":1425261199,"error":null}
+TLS Handshake failed: cannot read handshake packet: EOF

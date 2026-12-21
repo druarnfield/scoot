@@ -1,0 +1,69 @@
+go-mssqldb v1.12.0 (unpatched), 22 December 2026, groups [modes work]
+
+##### target 2019-force: SQL Server 15.0.4520.7 Developer Edition (64-bit)
+=== [2019-force] MODES: disable, optional, mandatory; with and without trust
+--- [2019-force] disable
+    host as written: 127.0.0.1    settings: encrypt=disable
+    REFUSED after 0s
+    error text: TLS Handshake failed: cannot read handshake packet: read tcp 127.0.0.1:54500->127.0.0.1:11441: read: connection reset by peer
+    error types: *errors.errorString
+--- [2019-force] disable with trust (trust should not matter)
+    host as written: 127.0.0.1    settings: encrypt=disable trustservercertificate=true
+    REFUSED after 0s
+    error text: TLS Handshake failed: cannot read handshake packet: read tcp 127.0.0.1:54506->127.0.0.1:11441: read: connection reset by peer
+    error types: *errors.errorString
+--- [2019-force] optional, trust not set
+    host as written: 127.0.0.1    settings: encrypt=optional
+    REFUSED after 0s
+    error text: TLS Handshake failed: tls: failed to verify certificate: x509: cannot validate certificate for 127.0.0.1 because it doesn't contain any IP SANs
+    error types: *errors.errorString
+--- [2019-force] optional, trust false
+    host as written: 127.0.0.1    settings: encrypt=optional trustservercertificate=false
+    REFUSED after 100ms
+    error text: TLS Handshake failed: tls: failed to verify certificate: x509: cannot validate certificate for 127.0.0.1 because it doesn't contain any IP SANs
+    error types: *errors.errorString
+--- [2019-force] optional, trust true
+    host as written: 127.0.0.1    settings: encrypt=optional trustservercertificate=true
+    CONNECTED  encrypt_option=TRUE  tds=0x74000004  packet=4266  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+--- [2019-force] false (the older spelling of optional), trust true
+    host as written: 127.0.0.1    settings: encrypt=false trustservercertificate=true
+    CONNECTED  encrypt_option=TRUE  tds=0x74000004  packet=4266  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+--- [2019-force] no encrypt key and no trust key (the driver's own default, not scoot's)
+    host as written: 127.0.0.1    settings: (no encryption key at all)
+    CONNECTED  encrypt_option=TRUE  tds=0x74000004  packet=4266  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+--- [2019-force] mandatory, trust not set (scoot's default)
+    host as written: 127.0.0.1    settings: encrypt=mandatory
+    REFUSED after 0s
+    error text: TLS Handshake failed: tls: failed to verify certificate: x509: cannot validate certificate for 127.0.0.1 because it doesn't contain any IP SANs
+    error types: *errors.errorString
+--- [2019-force] mandatory, trust not set, host written as a name
+    host as written: localhost    settings: encrypt=mandatory
+    REFUSED after 0s
+    error text: TLS Handshake failed: tls: failed to verify certificate: x509: certificate is not valid for any names, but wanted to match localhost
+    error types: *errors.errorString
+--- [2019-force] mandatory, trust true
+    host as written: 127.0.0.1    settings: encrypt=mandatory trustservercertificate=true
+    CONNECTED  encrypt_option=TRUE  tds=0x74000004  packet=4266  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+=== [2019-force] WORK UNDER A SETTING
+--- [2019-force] control transaction at 16 K packets under: disable (encrypt=disable)
+    REFUSED: TLS Handshake failed: cannot read handshake packet: read tcp 127.0.0.1:50880->127.0.0.1:11441: read: connection reset by peer
+--- [2019-force] control transaction at 16 K packets under: optional (encrypt=optional trustservercertificate=true)
+    session: encrypt_option=TRUE net_packet_size=16362
+    holder: SET XACT_ABORT ON, then sp_getapplock -> status 0 err=<nil>
+    contender, timeout 0 -> status -1 err=<nil>
+    contender, waiting without limit, cancelled after 2 s -> err=context canceled, returned 10ms after the cancel
+    contender Rollback -> <nil>
+    contender's connection afterwards: SELECT 1 -> err=<nil>
+    holder: TRUNCATE and ALTER TABLE ... SWITCH in the transaction -> err=<nil>
+    holder Commit -> <nil>
+    after the swap: 500 rows, 2000000 characters read back (500 and 2000000 expected)
+--- [2019-force] control transaction at 16 K packets under: mandatory, for comparison (encrypt=mandatory trustservercertificate=true)
+    session: encrypt_option=TRUE net_packet_size=16362
+    holder: SET XACT_ABORT ON, then sp_getapplock -> status 0 err=<nil>
+    contender, timeout 0 -> status -1 err=<nil>
+    contender, waiting without limit, cancelled after 2 s -> err=context canceled, returned 0s after the cancel
+    contender Rollback -> <nil>
+    contender's connection afterwards: SELECT 1 -> err=<nil>
+    holder: TRUNCATE and ALTER TABLE ... SWITCH in the transaction -> err=<nil>
+    holder Commit -> <nil>
+    after the swap: 500 rows, 2000000 characters read back (500 and 2000000 expected)

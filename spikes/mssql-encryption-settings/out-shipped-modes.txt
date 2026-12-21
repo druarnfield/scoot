@@ -1,0 +1,179 @@
+go-mssqldb v1.12.0 (unpatched), 22 December 2026, groups [modes strict tlsmin]
+
+##### target 2019: SQL Server 15.0.4520.7 Developer Edition (64-bit)
+=== [2019] MODES: disable, optional, mandatory; with and without trust
+--- [2019] disable
+    host as written: 127.0.0.1    settings: encrypt=disable
+    CONNECTED  encrypt_option=FALSE  tds=0x74000004  packet=4096  handshake: no TLS config 
+--- [2019] disable with trust (trust should not matter)
+    host as written: 127.0.0.1    settings: encrypt=disable trustservercertificate=true
+    CONNECTED  encrypt_option=FALSE  tds=0x74000004  packet=4096  handshake: no TLS config 
+--- [2019] optional, trust not set
+    host as written: 127.0.0.1    settings: encrypt=optional
+    REFUSED after 200ms
+    error text: TLS Handshake failed: tls: failed to verify certificate: x509: cannot validate certificate for 127.0.0.1 because it doesn't contain any IP SANs
+    error types: *errors.errorString
+--- [2019] optional, trust false
+    host as written: 127.0.0.1    settings: encrypt=optional trustservercertificate=false
+    REFUSED after 0s
+    error text: TLS Handshake failed: tls: failed to verify certificate: x509: cannot validate certificate for 127.0.0.1 because it doesn't contain any IP SANs
+    error types: *errors.errorString
+--- [2019] optional, trust true
+    host as written: 127.0.0.1    settings: encrypt=optional trustservercertificate=true
+    CONNECTED  encrypt_option=FALSE  tds=0x74000004  packet=4096  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+--- [2019] false (the older spelling of optional), trust true
+    host as written: 127.0.0.1    settings: encrypt=false trustservercertificate=true
+    CONNECTED  encrypt_option=FALSE  tds=0x74000004  packet=4096  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+--- [2019] no encrypt key and no trust key (the driver's own default, not scoot's)
+    host as written: 127.0.0.1    settings: (no encryption key at all)
+    CONNECTED  encrypt_option=FALSE  tds=0x74000004  packet=4096  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+--- [2019] mandatory, trust not set (scoot's default)
+    host as written: 127.0.0.1    settings: encrypt=mandatory
+    REFUSED after 0s
+    error text: TLS Handshake failed: tls: failed to verify certificate: x509: cannot validate certificate for 127.0.0.1 because it doesn't contain any IP SANs
+    error types: *errors.errorString
+--- [2019] mandatory, trust not set, host written as a name
+    host as written: localhost    settings: encrypt=mandatory
+    REFUSED after 0s
+    error text: TLS Handshake failed: tls: failed to verify certificate: x509: certificate is not valid for any names, but wanted to match localhost
+    error types: *errors.errorString
+--- [2019] mandatory, trust true
+    host as written: 127.0.0.1    settings: encrypt=mandatory trustservercertificate=true
+    CONNECTED  encrypt_option=TRUE  tds=0x74000004  packet=4266  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+=== [2019] STRICT
+--- [2019] strict, trust not set
+    host as written: 127.0.0.1    settings: encrypt=strict
+    REFUSED after 0s
+    error text: TLS Handshake failed: EOF
+    error types: *fmt.wrapError <- *errors.errorString
+--- [2019] strict, host written as a name
+    host as written: localhost    settings: encrypt=strict
+    REFUSED after 0s
+    error text: TLS Handshake failed: EOF
+    error types: *fmt.wrapError <- *errors.errorString
+--- [2019] strict with trust true (the driver reads trust as ignored under strict)
+    host as written: 127.0.0.1    settings: encrypt=strict trustservercertificate=true
+    REFUSED after 0s
+    error text: TLS Handshake failed: EOF
+    error types: *fmt.wrapError <- *errors.errorString
+=== [2019] TLS MINIMUM (mandatory, trust true, so only the version is in question)
+--- [2019] tlsmin not set
+    host as written: 127.0.0.1    settings: encrypt=mandatory trustservercertificate=true
+    CONNECTED  encrypt_option=TRUE  tds=0x74000004  packet=4266  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+--- [2019] tlsmin 1.0
+    host as written: 127.0.0.1    settings: encrypt=mandatory trustservercertificate=true tlsmin=1.0
+    CONNECTED  encrypt_option=TRUE  tds=0x74000004  packet=4266  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+--- [2019] tlsmin 1.1
+    host as written: 127.0.0.1    settings: encrypt=mandatory trustservercertificate=true tlsmin=1.1
+    CONNECTED  encrypt_option=TRUE  tds=0x74000004  packet=4266  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+--- [2019] tlsmin 1.2
+    host as written: 127.0.0.1    settings: encrypt=mandatory trustservercertificate=true tlsmin=1.2
+    CONNECTED  encrypt_option=TRUE  tds=0x74000004  packet=4266  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+--- [2019] tlsmin 1.3
+    host as written: 127.0.0.1    settings: encrypt=mandatory trustservercertificate=true tlsmin=1.3
+    REFUSED after 0s
+    error text: TLS Handshake failed: cannot read handshake packet: EOF
+    error types: *errors.errorString
+--- [2019] tlsmin 1.4
+    host as written: 127.0.0.1    settings: encrypt=mandatory trustservercertificate=true tlsmin=1.4
+    CONNECTED  encrypt_option=TRUE  tds=0x74000004  packet=4266  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+--- [2019] tlsmin tls1.2
+    host as written: 127.0.0.1    settings: encrypt=mandatory trustservercertificate=true tlsmin=tls1.2
+    CONNECTED  encrypt_option=TRUE  tds=0x74000004  packet=4266  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+--- [2019] tlsmin 1.3 with optional and trust (login-only encryption)
+    host as written: 127.0.0.1    settings: encrypt=optional trustservercertificate=true tlsmin=1.3
+    REFUSED after 0s
+    error text: TLS Handshake failed: cannot read handshake packet: EOF
+    error types: *errors.errorString
+--- [2019] tlsmin 1.3 with disable (a key with no effect)
+    host as written: 127.0.0.1    settings: encrypt=disable tlsmin=1.3
+    CONNECTED  encrypt_option=FALSE  tds=0x74000004  packet=4096  handshake: no TLS config 
+
+##### target 2017: SQL Server 14.0.3580.5 Developer Edition (64-bit)
+=== [2017] MODES: disable, optional, mandatory; with and without trust
+--- [2017] disable
+    host as written: 127.0.0.1    settings: encrypt=disable
+    CONNECTED  encrypt_option=FALSE  tds=0x74000004  packet=4096  handshake: no TLS config 
+--- [2017] disable with trust (trust should not matter)
+    host as written: 127.0.0.1    settings: encrypt=disable trustservercertificate=true
+    CONNECTED  encrypt_option=FALSE  tds=0x74000004  packet=4096  handshake: no TLS config 
+--- [2017] optional, trust not set
+    host as written: 127.0.0.1    settings: encrypt=optional
+    REFUSED after 0s
+    error text: TLS Handshake failed: tls: failed to verify certificate: x509: cannot validate certificate for 127.0.0.1 because it doesn't contain any IP SANs
+    error types: *errors.errorString
+--- [2017] optional, trust false
+    host as written: 127.0.0.1    settings: encrypt=optional trustservercertificate=false
+    REFUSED after 0s
+    error text: TLS Handshake failed: tls: failed to verify certificate: x509: cannot validate certificate for 127.0.0.1 because it doesn't contain any IP SANs
+    error types: *errors.errorString
+--- [2017] optional, trust true
+    host as written: 127.0.0.1    settings: encrypt=optional trustservercertificate=true
+    CONNECTED  encrypt_option=FALSE  tds=0x74000004  packet=4096  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+--- [2017] false (the older spelling of optional), trust true
+    host as written: 127.0.0.1    settings: encrypt=false trustservercertificate=true
+    CONNECTED  encrypt_option=FALSE  tds=0x74000004  packet=4096  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+--- [2017] no encrypt key and no trust key (the driver's own default, not scoot's)
+    host as written: 127.0.0.1    settings: (no encryption key at all)
+    CONNECTED  encrypt_option=FALSE  tds=0x74000004  packet=4096  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+--- [2017] mandatory, trust not set (scoot's default)
+    host as written: 127.0.0.1    settings: encrypt=mandatory
+    REFUSED after 0s
+    error text: TLS Handshake failed: tls: failed to verify certificate: x509: cannot validate certificate for 127.0.0.1 because it doesn't contain any IP SANs
+    error types: *errors.errorString
+--- [2017] mandatory, trust not set, host written as a name
+    host as written: localhost    settings: encrypt=mandatory
+    REFUSED after 0s
+    error text: TLS Handshake failed: tls: failed to verify certificate: x509: certificate is not valid for any names, but wanted to match localhost
+    error types: *errors.errorString
+--- [2017] mandatory, trust true
+    host as written: 127.0.0.1    settings: encrypt=mandatory trustservercertificate=true
+    CONNECTED  encrypt_option=TRUE  tds=0x74000004  packet=4266  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+=== [2017] STRICT
+--- [2017] strict, trust not set
+    host as written: 127.0.0.1    settings: encrypt=strict
+    REFUSED after 0s
+    error text: TLS Handshake failed: EOF
+    error types: *fmt.wrapError <- *errors.errorString
+--- [2017] strict, host written as a name
+    host as written: localhost    settings: encrypt=strict
+    REFUSED after 0s
+    error text: TLS Handshake failed: EOF
+    error types: *fmt.wrapError <- *errors.errorString
+--- [2017] strict with trust true (the driver reads trust as ignored under strict)
+    host as written: 127.0.0.1    settings: encrypt=strict trustservercertificate=true
+    REFUSED after 0s
+    error text: TLS Handshake failed: EOF
+    error types: *fmt.wrapError <- *errors.errorString
+=== [2017] TLS MINIMUM (mandatory, trust true, so only the version is in question)
+--- [2017] tlsmin not set
+    host as written: 127.0.0.1    settings: encrypt=mandatory trustservercertificate=true
+    CONNECTED  encrypt_option=TRUE  tds=0x74000004  packet=4266  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+--- [2017] tlsmin 1.0
+    host as written: 127.0.0.1    settings: encrypt=mandatory trustservercertificate=true tlsmin=1.0
+    CONNECTED  encrypt_option=TRUE  tds=0x74000004  packet=4266  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+--- [2017] tlsmin 1.1
+    host as written: 127.0.0.1    settings: encrypt=mandatory trustservercertificate=true tlsmin=1.1
+    CONNECTED  encrypt_option=TRUE  tds=0x74000004  packet=4266  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+--- [2017] tlsmin 1.2
+    host as written: 127.0.0.1    settings: encrypt=mandatory trustservercertificate=true tlsmin=1.2
+    CONNECTED  encrypt_option=TRUE  tds=0x74000004  packet=4266  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+--- [2017] tlsmin 1.3
+    host as written: 127.0.0.1    settings: encrypt=mandatory trustservercertificate=true tlsmin=1.3
+    REFUSED after 100ms
+    error text: TLS Handshake failed: cannot read handshake packet: EOF
+    error types: *errors.errorString
+--- [2017] tlsmin 1.4
+    host as written: 127.0.0.1    settings: encrypt=mandatory trustservercertificate=true tlsmin=1.4
+    CONNECTED  encrypt_option=TRUE  tds=0x74000004  packet=4266  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+--- [2017] tlsmin tls1.2
+    host as written: 127.0.0.1    settings: encrypt=mandatory trustservercertificate=true tlsmin=tls1.2
+    CONNECTED  encrypt_option=TRUE  tds=0x74000004  packet=4266  handshake: TLS 1.2 TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+--- [2017] tlsmin 1.3 with optional and trust (login-only encryption)
+    host as written: 127.0.0.1    settings: encrypt=optional trustservercertificate=true tlsmin=1.3
+    REFUSED after 0s
+    error text: TLS Handshake failed: cannot read handshake packet: EOF
+    error types: *errors.errorString
+--- [2017] tlsmin 1.3 with disable (a key with no effect)
+    host as written: 127.0.0.1    settings: encrypt=disable tlsmin=1.3
+    CONNECTED  encrypt_option=FALSE  tds=0x74000004  packet=4096  handshake: no TLS config 
