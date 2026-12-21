@@ -447,7 +447,10 @@ func (conn *Connection) GetDefaultStringCoder() (converters.IStringConverter, er
 }
 
 func (conn *Connection) GetStringCoder(charsetID, charsetForm int) (converters.IStringConverter, error) {
-	errStringCoder := fmt.Errorf("server requested charset id: %d which is not supported by the driver", charsetID)
+	// Built only when it is returned: this runs once for every string value read.
+	errStringCoder := func() error {
+		return fmt.Errorf("server requested charset id: %d which is not supported by the driver", charsetID)
+	}
 	if charsetID == 0 {
 		if charsetForm == 1 {
 			if conn.cStrConv != nil {
@@ -461,7 +464,7 @@ func (conn *Connection) GetStringCoder(charsetID, charsetForm int) (converters.I
 				return conn.nStrConv, nil
 			}
 		}
-		return nil, errStringCoder
+		return nil, errStringCoder()
 	}
 	if conn.cStrConv != nil && charsetID == conn.cStrConv.GetLangID() {
 		return conn.cStrConv, nil
@@ -479,7 +482,7 @@ func (conn *Connection) GetStringCoder(charsetID, charsetForm int) (converters.I
 	//return conn.sStrConv, nil
 	temp := converters.NewStringConverter(charsetID)
 	if temp == nil {
-		return nil, errStringCoder
+		return nil, errStringCoder()
 	}
 	return temp, nil
 }
