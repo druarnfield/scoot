@@ -1,0 +1,109 @@
+# Server: SQLNET.ENCRYPTION_SERVER and SQLNET.CRYPTO_CHECKSUM_SERVER = requested
+
+## tcps + native_encryption and data_integrity ACCEPTED
+host localhost port 11532 options [DATA INTEGRITY=ACCEPTED ENCRYPTION=ACCEPTED SSL=true] SSL_CERT_FILE="gen/ca.pem"
+RESULT: CONNECTED after 1.006s
+  session protocol: tcps
+  native services on: AES256 Encryption service adapter; SHA1 Crypto-checksumming service adapter
+  session time zone after the guard: +00:00
+  driver's own read of row 60: D=2000-02-29T00:00:00Z T=2024-03-01T00:59:59.123456Z Z(utc)=2024-07-02T14:00:00.5Z
+  raw sink read: 5000 rows, 35000 values, sha256 36eff27b70f95774
+
+## tcps + native_encryption and data_integrity REJECTED
+host localhost port 11532 options [DATA INTEGRITY=REJECTED ENCRYPTION=REJECTED SSL=true] SSL_CERT_FILE="gen/ca.pem"
+RESULT: CONNECTED after 264ms
+  session protocol: tcps
+  native encryption and integrity: off
+  session time zone after the guard: +00:00
+  driver's own read of row 60: D=2000-02-29T00:00:00Z T=2024-03-01T00:59:59.123456Z Z(utc)=2024-07-02T14:00:00.5Z
+  raw sink read: 5000 rows, 35000 values, sha256 36eff27b70f95774
+
+## tcps + native_encryption and data_integrity REQUESTED
+host localhost port 11532 options [DATA INTEGRITY=REQUESTED ENCRYPTION=REQUESTED SSL=true] SSL_CERT_FILE="gen/ca.pem"
+RESULT: CONNECTED after 1.67s
+  session protocol: tcps
+  native services on: AES256 Encryption service adapter; SHA1 Crypto-checksumming service adapter
+  session time zone after the guard: +00:00
+  driver's own read of row 60: D=2000-02-29T00:00:00Z T=2024-03-01T00:59:59.123456Z Z(utc)=2024-07-02T14:00:00.5Z
+  raw sink read: 5000 rows, 35000 values, sha256 36eff27b70f95774
+
+## tcps + native_encryption and data_integrity REQUIRED
+host localhost port 11532 options [DATA INTEGRITY=REQUIRED ENCRYPTION=REQUIRED SSL=true] SSL_CERT_FILE="gen/ca.pem"
+RESULT: CONNECTED after 614ms
+  session protocol: tcps
+  native services on: AES256 Encryption service adapter; SHA1 Crypto-checksumming service adapter
+  session time zone after the guard: +00:00
+  driver's own read of row 60: D=2000-02-29T00:00:00Z T=2024-03-01T00:59:59.123456Z Z(utc)=2024-07-02T14:00:00.5Z
+  raw sink read: 5000 rows, 35000 values, sha256 36eff27b70f95774
+
+## tcp + native_encryption and data_integrity ACCEPTED
+host localhost port 11531 options [DATA INTEGRITY=ACCEPTED ENCRYPTION=ACCEPTED] SSL_CERT_FILE="gen/ca.pem"
+RESULT: CONNECTED after 564ms
+  session protocol: tcp
+  native services on: AES256 Encryption service adapter; SHA1 Crypto-checksumming service adapter
+  session time zone after the guard: +00:00
+  driver's own read of row 60: D=2000-02-29T00:00:00Z T=2024-03-01T00:59:59.123456Z Z(utc)=2024-07-02T14:00:00.5Z
+  raw sink read: 5000 rows, 35000 values, sha256 36eff27b70f95774
+
+## tcp + native_encryption and data_integrity REJECTED
+host localhost port 11531 options [DATA INTEGRITY=REJECTED ENCRYPTION=REJECTED] SSL_CERT_FILE="gen/ca.pem"
+RESULT: CONNECTED after 89ms
+  session protocol: tcp
+  native encryption and integrity: off
+  session time zone after the guard: +00:00
+  driver's own read of row 60: D=2000-02-29T00:00:00Z T=2024-03-01T00:59:59.123456Z Z(utc)=2024-07-02T14:00:00.5Z
+  raw sink read: 5000 rows, 35000 values, sha256 36eff27b70f95774
+
+## tcp + native_encryption and data_integrity REQUESTED
+host localhost port 11531 options [DATA INTEGRITY=REQUESTED ENCRYPTION=REQUESTED] SSL_CERT_FILE="gen/ca.pem"
+RESULT: CONNECTED after 646ms
+  session protocol: tcp
+  native services on: AES256 Encryption service adapter; SHA1 Crypto-checksumming service adapter
+  session time zone after the guard: +00:00
+  driver's own read of row 60: D=2000-02-29T00:00:00Z T=2024-03-01T00:59:59.123456Z Z(utc)=2024-07-02T14:00:00.5Z
+  raw sink read: 5000 rows, 35000 values, sha256 36eff27b70f95774
+
+## tcp + native_encryption and data_integrity REQUIRED
+host localhost port 11531 options [DATA INTEGRITY=REQUIRED ENCRYPTION=REQUIRED] SSL_CERT_FILE="gen/ca.pem"
+RESULT: CONNECTED after 538ms
+  session protocol: tcp
+  native services on: AES256 Encryption service adapter; SHA1 Crypto-checksumming service adapter
+  session time zone after the guard: +00:00
+  driver's own read of row 60: D=2000-02-29T00:00:00Z T=2024-03-01T00:59:59.123456Z Z(utc)=2024-07-02T14:00:00.5Z
+  raw sink read: 5000 rows, 35000 values, sha256 36eff27b70f95774
+
+## tcp + native_encryption REQUIRED, data_integrity REJECTED
+host localhost port 11531 options [DATA INTEGRITY=REJECTED ENCRYPTION=REQUIRED] SSL_CERT_FILE=""
+RESULT: CONNECTED after 312ms
+  session protocol: tcp
+  native services on: AES256 Encryption service adapter
+  session time zone after the guard: +00:00
+  driver's own read of row 60: D=2000-02-29T00:00:00Z T=2024-03-01T00:59:59.123456Z Z(utc)=2024-07-02T14:00:00.5Z
+  raw sink read: 5000 rows, 35000 values, sha256 36eff27b70f95774
+
+## tcp + native_encryption REJECTED, data_integrity REQUIRED
+host localhost port 11531 options [DATA INTEGRITY=REQUIRED ENCRYPTION=REJECTED] SSL_CERT_FILE=""
+RESULT: CONNECTED after 322ms
+  session protocol: tcp
+  native services on: SHA1 Crypto-checksumming service adapter
+  session time zone after the guard: +00:00
+  driver's own read of row 60: D=2000-02-29T00:00:00Z T=2024-03-01T00:59:59.123456Z Z(utc)=2024-07-02T14:00:00.5Z
+  raw sink read: 5000 rows, 35000 values, sha256 36eff27b70f95774
+
+## tcps + native_encryption REQUIRED, data_integrity REJECTED
+host localhost port 11532 options [DATA INTEGRITY=REJECTED ENCRYPTION=REQUIRED SSL=true] SSL_CERT_FILE="gen/ca.pem"
+RESULT: CONNECTED after 374ms
+  session protocol: tcps
+  native services on: AES256 Encryption service adapter
+  session time zone after the guard: +00:00
+  driver's own read of row 60: D=2000-02-29T00:00:00Z T=2024-03-01T00:59:59.123456Z Z(utc)=2024-07-02T14:00:00.5Z
+  raw sink read: 5000 rows, 35000 values, sha256 36eff27b70f95774
+
+## tcps + native_encryption REJECTED, data_integrity REQUIRED
+host localhost port 11532 options [DATA INTEGRITY=REQUIRED ENCRYPTION=REJECTED SSL=true] SSL_CERT_FILE="gen/ca.pem"
+RESULT: CONNECTED after 348ms
+  session protocol: tcps
+  native services on: SHA1 Crypto-checksumming service adapter
+  session time zone after the guard: +00:00
+  driver's own read of row 60: D=2000-02-29T00:00:00Z T=2024-03-01T00:59:59.123456Z Z(utc)=2024-07-02T14:00:00.5Z
+  raw sink read: 5000 rows, 35000 values, sha256 36eff27b70f95774

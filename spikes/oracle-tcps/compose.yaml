@@ -1,0 +1,21 @@
+# A throwaway Oracle XE 21 for the TCPS probe (ticket 202). Its own compose
+# project, so the scoot-test databases are untouched. No volume: `down`
+# deletes everything. server-config.sh gives it a TCPS listener.
+name: scoot-tcps
+
+services:
+  oracle:
+    image: gvenzl/oracle-xe:21-slim-faststart
+    environment:
+      ORACLE_PASSWORD: ${SCOOT_TEST_DB_PASSWORD:-Scoot-test-0nly}
+    ports:
+      - "127.0.0.1:11531:1521"
+      - "127.0.0.1:11532:2484"
+    volumes:
+      - ./gen/wallet-server:/wallet:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+      start_period: 20s

@@ -1,0 +1,250 @@
+# Server: SQLNET.ENCRYPTION_SERVER and SQLNET.CRYPTO_CHECKSUM_SERVER = accepted
+
+## 1a tcps, CA in SSL_CERT_FILE, host localhost
+host localhost port 11532 options [SSL=true] SSL_CERT_FILE="gen/ca.pem"
+RESULT: CONNECTED after 179ms
+  session protocol: tcps
+  native encryption and integrity: off
+  session time zone after the guard: +00:00
+  driver's own read of row 60: D=2000-02-29T00:00:00Z T=2024-03-01T00:59:59.123456Z Z(utc)=2024-07-02T14:00:00.5Z
+  raw sink read: 5000 rows, 35000 values, sha256 36eff27b70f95774
+
+## 1b tcps, CA absent (SSL_CERT_FILE names another CA)
+host localhost port 11532 options [SSL=true] SSL_CERT_FILE="gen/other-ca.pem"
+RESULT: REFUSED at connect after 28ms
+  error text: tls: failed to verify certificate: x509: certificate signed by unknown authority
+  error types: *tls.CertificateVerificationError -> x509.UnknownAuthorityError
+
+## 1b' tcps, CA absent (system CAs, SSL_CERT_FILE unset)
+host localhost port 11532 options [SSL=true] SSL_CERT_FILE=""
+RESULT: REFUSED at connect after 46ms
+  error text: tls: failed to verify certificate: x509: certificate signed by unknown authority
+  error types: *tls.CertificateVerificationError -> x509.UnknownAuthorityError
+
+## 1c tcps, CA trusted, host written 127.0.0.1
+host 127.0.0.1 port 11532 options [SSL=true] SSL_CERT_FILE="gen/ca.pem"
+RESULT: REFUSED at connect after 26ms
+  error text: tls: failed to verify certificate: x509: cannot validate certificate for 127.0.0.1 because it doesn't contain any IP SANs
+  error types: *tls.CertificateVerificationError -> x509.HostnameError
+
+## 2a trust_server_certificate, CA absent
+host localhost port 11532 options [SSL VERIFY=false SSL=true] SSL_CERT_FILE="gen/other-ca.pem"
+RESULT: CONNECTED after 154ms
+  session protocol: tcps
+  native encryption and integrity: off
+  session time zone after the guard: +00:00
+  driver's own read of row 60: D=2000-02-29T00:00:00Z T=2024-03-01T00:59:59.123456Z Z(utc)=2024-07-02T14:00:00.5Z
+  raw sink read: 5000 rows, 35000 values, sha256 36eff27b70f95774
+
+## 2b trust_server_certificate, CA absent, host 127.0.0.1
+host 127.0.0.1 port 11532 options [SSL VERIFY=false SSL=true] SSL_CERT_FILE="gen/other-ca.pem"
+RESULT: CONNECTED after 127ms
+  session protocol: tcps
+  native encryption and integrity: off
+  session time zone after the guard: +00:00
+  driver's own read of row 60: D=2000-02-29T00:00:00Z T=2024-03-01T00:59:59.123456Z Z(utc)=2024-07-02T14:00:00.5Z
+  raw sink read: 5000 rows, 35000 values, sha256 36eff27b70f95774
+
+## 3a wallet holding only the CA; SSL_CERT_FILE names another CA
+host localhost port 11532 options [SSL=true WALLET=gen/wallet-ca] SSL_CERT_FILE="gen/other-ca.pem"
+RESULT: CONNECTED after 325ms
+  session protocol: tcps
+  native encryption and integrity: off
+  session time zone after the guard: +00:00
+  driver's own read of row 60: D=2000-02-29T00:00:00Z T=2024-03-01T00:59:59.123456Z Z(utc)=2024-07-02T14:00:00.5Z
+  raw sink read: 5000 rows, 35000 values, sha256 36eff27b70f95774
+
+## 3b wallet holding only the CA, host 127.0.0.1
+host 127.0.0.1 port 11532 options [SSL=true WALLET=gen/wallet-ca] SSL_CERT_FILE="gen/other-ca.pem"
+RESULT: REFUSED at connect after 17ms
+  error text: tls: failed to verify certificate: x509: cannot validate certificate for 127.0.0.1 because it doesn't contain any IP SANs
+  error types: *tls.CertificateVerificationError -> x509.HostnameError
+
+## 3c wallet holding another CA; SSL_CERT_FILE names the right CA
+host localhost port 11532 options [SSL=true WALLET=gen/wallet-other-ca] SSL_CERT_FILE="gen/ca.pem"
+RESULT: REFUSED at connect after 22ms
+  error text: tls: failed to verify certificate: x509: certificate signed by unknown authority
+  error types: *tls.CertificateVerificationError -> x509.UnknownAuthorityError
+
+## 3d wallet with no certificate; SSL_CERT_FILE names the right CA
+host localhost port 11532 options [SSL=true WALLET=gen/wallet-empty] SSL_CERT_FILE="gen/ca.pem"
+RESULT: CONNECTED after 195ms
+  session protocol: tcps
+  native encryption and integrity: off
+  session time zone after the guard: +00:00
+  driver's own read of row 60: D=2000-02-29T00:00:00Z T=2024-03-01T00:59:59.123456Z Z(utc)=2024-07-02T14:00:00.5Z
+  raw sink read: 5000 rows, 35000 values, sha256 36eff27b70f95774
+
+## 3e wallet with no certificate; SSL_CERT_FILE names another CA
+host localhost port 11532 options [SSL=true WALLET=gen/wallet-empty] SSL_CERT_FILE="gen/other-ca.pem"
+RESULT: REFUSED at connect after 27ms
+  error text: tls: failed to verify certificate: x509: certificate signed by unknown authority
+  error types: *tls.CertificateVerificationError -> x509.UnknownAuthorityError
+
+## 3f wallet directory missing
+host localhost port 11532 options [SSL=true WALLET=gen/no-such-wallet] SSL_CERT_FILE="gen/ca.pem"
+RESULT: REFUSED at connect after 0s
+  error text: open gen/no-such-wallet/cwallet.sso: no such file or directory
+  error types: *fs.PathError -> syscall.Errno
+
+## 3g wallet directory with no cwallet.sso
+host localhost port 11532 options [SSL=true WALLET=gen/wallet-nofile] SSL_CERT_FILE="gen/ca.pem"
+RESULT: REFUSED at connect after 0s
+  error text: open gen/wallet-nofile/cwallet.sso: no such file or directory
+  error types: *fs.PathError -> syscall.Errno
+
+## 3h wallet unreadable (mode 000)
+host localhost port 11532 options [SSL=true WALLET=gen/wallet-unreadable] SSL_CERT_FILE="gen/ca.pem"
+RESULT: REFUSED at connect after 0s
+  error text: open gen/wallet-unreadable/cwallet.sso: permission denied
+  error types: *fs.PathError -> syscall.Errno
+
+## 3i cwallet.sso is not a wallet
+host localhost port 11532 options [SSL=true WALLET=gen/wallet-garbage] SSL_CERT_FILE="gen/ca.pem"
+RESULT: REFUSED at connect after 1ms
+  error text: TCPS: Invalid SSL Wallet (Magic)
+  error types: *errors.errorString
+
+## 3j wallet given without tcps, on the TCP port
+host localhost port 11531 options [WALLET=gen/wallet-other-ca] SSL_CERT_FILE="gen/ca.pem"
+RESULT: CONNECTED after 105ms
+  session protocol: tcp
+  native encryption and integrity: off
+  session time zone after the guard: +00:00
+  driver's own read of row 60: D=2000-02-29T00:00:00Z T=2024-03-01T00:59:59.123456Z Z(utc)=2024-07-02T14:00:00.5Z
+  raw sink read: 5000 rows, 35000 values, sha256 36eff27b70f95774
+
+## 3k trust_server_certificate with a wallet holding another CA
+host localhost port 11532 options [SSL VERIFY=false SSL=true WALLET=gen/wallet-other-ca] SSL_CERT_FILE="gen/ca.pem"
+RESULT: CONNECTED after 193ms
+  session protocol: tcps
+  native encryption and integrity: off
+  session time zone after the guard: +00:00
+  driver's own read of row 60: D=2000-02-29T00:00:00Z T=2024-03-01T00:59:59.123456Z Z(utc)=2024-07-02T14:00:00.5Z
+  raw sink read: 5000 rows, 35000 values, sha256 36eff27b70f95774
+
+## 7a tcps asked of the plain TCP port
+host localhost port 11531 options [SSL=true] SSL_CERT_FILE="gen/ca.pem"
+RESULT: REFUSED at connect after 11ms
+  error text: EOF
+  error types: *errors.errorString
+
+## 7b plain TCP asked of the TCPS port
+host localhost port 11532 options [] SSL_CERT_FILE="gen/ca.pem"
+RESULT: REFUSED at connect after 19ms
+  error text: read tcp 127.0.0.1:37580->127.0.0.1:11532: read: connection reset by peer
+  error types: *net.OpError -> *os.SyscallError -> syscall.Errno
+
+## 7c tcps asked of a port nothing listens on
+host localhost port 11539 options [SSL=true] SSL_CERT_FILE="gen/ca.pem"
+RESULT: REFUSED at connect after 1ms
+  error text: dial tcp [::1]:11539: connect: connection refused
+  error types: *net.OpError -> *os.SyscallError -> syscall.Errno
+
+## tcps + native_encryption and data_integrity ACCEPTED
+host localhost port 11532 options [DATA INTEGRITY=ACCEPTED ENCRYPTION=ACCEPTED SSL=true] SSL_CERT_FILE="gen/ca.pem"
+RESULT: CONNECTED after 262ms
+  session protocol: tcps
+  native encryption and integrity: off
+  session time zone after the guard: +00:00
+  driver's own read of row 60: D=2000-02-29T00:00:00Z T=2024-03-01T00:59:59.123456Z Z(utc)=2024-07-02T14:00:00.5Z
+  raw sink read: 5000 rows, 35000 values, sha256 36eff27b70f95774
+
+## tcps + native_encryption and data_integrity REJECTED
+host localhost port 11532 options [DATA INTEGRITY=REJECTED ENCRYPTION=REJECTED SSL=true] SSL_CERT_FILE="gen/ca.pem"
+RESULT: CONNECTED after 288ms
+  session protocol: tcps
+  native encryption and integrity: off
+  session time zone after the guard: +00:00
+  driver's own read of row 60: D=2000-02-29T00:00:00Z T=2024-03-01T00:59:59.123456Z Z(utc)=2024-07-02T14:00:00.5Z
+  raw sink read: 5000 rows, 35000 values, sha256 36eff27b70f95774
+
+## tcps + native_encryption and data_integrity REQUESTED
+host localhost port 11532 options [DATA INTEGRITY=REQUESTED ENCRYPTION=REQUESTED SSL=true] SSL_CERT_FILE="gen/ca.pem"
+RESULT: CONNECTED after 586ms
+  session protocol: tcps
+  native services on: AES256 Encryption service adapter; SHA1 Crypto-checksumming service adapter
+  session time zone after the guard: +00:00
+  driver's own read of row 60: D=2000-02-29T00:00:00Z T=2024-03-01T00:59:59.123456Z Z(utc)=2024-07-02T14:00:00.5Z
+  raw sink read: 5000 rows, 35000 values, sha256 36eff27b70f95774
+
+## tcps + native_encryption and data_integrity REQUIRED
+host localhost port 11532 options [DATA INTEGRITY=REQUIRED ENCRYPTION=REQUIRED SSL=true] SSL_CERT_FILE="gen/ca.pem"
+RESULT: CONNECTED after 814ms
+  session protocol: tcps
+  native services on: AES256 Encryption service adapter; SHA1 Crypto-checksumming service adapter
+  session time zone after the guard: +00:00
+  driver's own read of row 60: D=2000-02-29T00:00:00Z T=2024-03-01T00:59:59.123456Z Z(utc)=2024-07-02T14:00:00.5Z
+  raw sink read: 5000 rows, 35000 values, sha256 36eff27b70f95774
+
+## tcp + native_encryption and data_integrity ACCEPTED
+host localhost port 11531 options [DATA INTEGRITY=ACCEPTED ENCRYPTION=ACCEPTED] SSL_CERT_FILE="gen/ca.pem"
+RESULT: CONNECTED after 134ms
+  session protocol: tcp
+  native encryption and integrity: off
+  session time zone after the guard: +00:00
+  driver's own read of row 60: D=2000-02-29T00:00:00Z T=2024-03-01T00:59:59.123456Z Z(utc)=2024-07-02T14:00:00.5Z
+  raw sink read: 5000 rows, 35000 values, sha256 36eff27b70f95774
+
+## tcp + native_encryption and data_integrity REJECTED
+host localhost port 11531 options [DATA INTEGRITY=REJECTED ENCRYPTION=REJECTED] SSL_CERT_FILE="gen/ca.pem"
+RESULT: CONNECTED after 94ms
+  session protocol: tcp
+  native encryption and integrity: off
+  session time zone after the guard: +00:00
+  driver's own read of row 60: D=2000-02-29T00:00:00Z T=2024-03-01T00:59:59.123456Z Z(utc)=2024-07-02T14:00:00.5Z
+  raw sink read: 5000 rows, 35000 values, sha256 36eff27b70f95774
+
+## tcp + native_encryption and data_integrity REQUESTED
+host localhost port 11531 options [DATA INTEGRITY=REQUESTED ENCRYPTION=REQUESTED] SSL_CERT_FILE="gen/ca.pem"
+RESULT: CONNECTED after 263ms
+  session protocol: tcp
+  native services on: AES256 Encryption service adapter; SHA1 Crypto-checksumming service adapter
+  session time zone after the guard: +00:00
+  driver's own read of row 60: D=2000-02-29T00:00:00Z T=2024-03-01T00:59:59.123456Z Z(utc)=2024-07-02T14:00:00.5Z
+  raw sink read: 5000 rows, 35000 values, sha256 36eff27b70f95774
+
+## tcp + native_encryption and data_integrity REQUIRED
+host localhost port 11531 options [DATA INTEGRITY=REQUIRED ENCRYPTION=REQUIRED] SSL_CERT_FILE="gen/ca.pem"
+RESULT: CONNECTED after 284ms
+  session protocol: tcp
+  native services on: AES256 Encryption service adapter; SHA1 Crypto-checksumming service adapter
+  session time zone after the guard: +00:00
+  driver's own read of row 60: D=2000-02-29T00:00:00Z T=2024-03-01T00:59:59.123456Z Z(utc)=2024-07-02T14:00:00.5Z
+  raw sink read: 5000 rows, 35000 values, sha256 36eff27b70f95774
+
+## tcp + native_encryption REQUIRED, data_integrity REJECTED
+host localhost port 11531 options [DATA INTEGRITY=REJECTED ENCRYPTION=REQUIRED] SSL_CERT_FILE=""
+RESULT: CONNECTED after 288ms
+  session protocol: tcp
+  native services on: AES256 Encryption service adapter
+  session time zone after the guard: +00:00
+  driver's own read of row 60: D=2000-02-29T00:00:00Z T=2024-03-01T00:59:59.123456Z Z(utc)=2024-07-02T14:00:00.5Z
+  raw sink read: 5000 rows, 35000 values, sha256 36eff27b70f95774
+
+## tcp + native_encryption REJECTED, data_integrity REQUIRED
+host localhost port 11531 options [DATA INTEGRITY=REQUIRED ENCRYPTION=REJECTED] SSL_CERT_FILE=""
+RESULT: CONNECTED after 320ms
+  session protocol: tcp
+  native services on: SHA1 Crypto-checksumming service adapter
+  session time zone after the guard: +00:00
+  driver's own read of row 60: D=2000-02-29T00:00:00Z T=2024-03-01T00:59:59.123456Z Z(utc)=2024-07-02T14:00:00.5Z
+  raw sink read: 5000 rows, 35000 values, sha256 36eff27b70f95774
+
+## tcps + native_encryption REQUIRED, data_integrity REJECTED
+host localhost port 11532 options [DATA INTEGRITY=REJECTED ENCRYPTION=REQUIRED SSL=true] SSL_CERT_FILE="gen/ca.pem"
+RESULT: CONNECTED after 379ms
+  session protocol: tcps
+  native services on: AES256 Encryption service adapter
+  session time zone after the guard: +00:00
+  driver's own read of row 60: D=2000-02-29T00:00:00Z T=2024-03-01T00:59:59.123456Z Z(utc)=2024-07-02T14:00:00.5Z
+  raw sink read: 5000 rows, 35000 values, sha256 36eff27b70f95774
+
+## tcps + native_encryption REJECTED, data_integrity REQUIRED
+host localhost port 11532 options [DATA INTEGRITY=REQUIRED ENCRYPTION=REJECTED SSL=true] SSL_CERT_FILE="gen/ca.pem"
+RESULT: CONNECTED after 344ms
+  session protocol: tcps
+  native services on: SHA1 Crypto-checksumming service adapter
+  session time zone after the guard: +00:00
+  driver's own read of row 60: D=2000-02-29T00:00:00Z T=2024-03-01T00:59:59.123456Z Z(utc)=2024-07-02T14:00:00.5Z
+  raw sink read: 5000 rows, 35000 values, sha256 36eff27b70f95774

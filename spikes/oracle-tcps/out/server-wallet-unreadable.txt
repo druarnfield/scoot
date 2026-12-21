@@ -1,0 +1,19 @@
+# Server whose TCPS wallet directory does not exist (a slip while setting up, kept: this is what a listener with no usable wallet looks like)
+
+## 8a CA trusted, host localhost
+host localhost port 11532 options [SSL=true] SSL_CERT_FILE="gen/ca.pem"
+RESULT: REFUSED at connect after 603ms
+  error text: EOF
+  error types: *errors.errorString
+
+## 8b wallet holding the CA
+host localhost port 11532 options [SSL=true WALLET=gen/wallet-ca] SSL_CERT_FILE="gen/other-ca.pem"
+RESULT: REFUSED at connect after 108ms
+  error text: EOF
+  error types: *errors.errorString
+
+## 8c trust_server_certificate
+host localhost port 11532 options [SSL VERIFY=false SSL=true] SSL_CERT_FILE="gen/ca.pem"
+RESULT: REFUSED at connect after 15ms
+  error text: EOF
+  error types: *errors.errorString

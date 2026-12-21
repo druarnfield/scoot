@@ -1,0 +1,91 @@
+# Server: SQLNET.ENCRYPTION_SERVER and SQLNET.CRYPTO_CHECKSUM_SERVER = required
+
+## tcps + native_encryption and data_integrity ACCEPTED
+host localhost port 11532 options [DATA INTEGRITY=ACCEPTED ENCRYPTION=ACCEPTED SSL=true] SSL_CERT_FILE="gen/ca.pem"
+RESULT: CONNECTED after 633ms
+  session protocol: tcps
+  native services on: AES256 Encryption service adapter; SHA1 Crypto-checksumming service adapter
+  session time zone after the guard: +00:00
+  driver's own read of row 60: D=2000-02-29T00:00:00Z T=2024-03-01T00:59:59.123456Z Z(utc)=2024-07-02T14:00:00.5Z
+  raw sink read: 5000 rows, 35000 values, sha256 36eff27b70f95774
+
+## tcps + native_encryption and data_integrity REJECTED
+host localhost port 11532 options [DATA INTEGRITY=REJECTED ENCRYPTION=REJECTED SSL=true] SSL_CERT_FILE="gen/ca.pem"
+RESULT: REFUSED at connect after 253ms
+  error text: ORA-00001: Unique constraint violation
+  error types: *network.OracleError
+
+## tcps + native_encryption and data_integrity REQUESTED
+host localhost port 11532 options [DATA INTEGRITY=REQUESTED ENCRYPTION=REQUESTED SSL=true] SSL_CERT_FILE="gen/ca.pem"
+RESULT: CONNECTED after 526ms
+  session protocol: tcps
+  native services on: AES256 Encryption service adapter; SHA1 Crypto-checksumming service adapter
+  session time zone after the guard: +00:00
+  driver's own read of row 60: D=2000-02-29T00:00:00Z T=2024-03-01T00:59:59.123456Z Z(utc)=2024-07-02T14:00:00.5Z
+  raw sink read: 5000 rows, 35000 values, sha256 36eff27b70f95774
+
+## tcps + native_encryption and data_integrity REQUIRED
+host localhost port 11532 options [DATA INTEGRITY=REQUIRED ENCRYPTION=REQUIRED SSL=true] SSL_CERT_FILE="gen/ca.pem"
+RESULT: CONNECTED after 515ms
+  session protocol: tcps
+  native services on: AES256 Encryption service adapter; SHA1 Crypto-checksumming service adapter
+  session time zone after the guard: +00:00
+  driver's own read of row 60: D=2000-02-29T00:00:00Z T=2024-03-01T00:59:59.123456Z Z(utc)=2024-07-02T14:00:00.5Z
+  raw sink read: 5000 rows, 35000 values, sha256 36eff27b70f95774
+
+## tcp + native_encryption and data_integrity ACCEPTED
+host localhost port 11531 options [DATA INTEGRITY=ACCEPTED ENCRYPTION=ACCEPTED] SSL_CERT_FILE="gen/ca.pem"
+RESULT: CONNECTED after 317ms
+  session protocol: tcp
+  native services on: AES256 Encryption service adapter; SHA1 Crypto-checksumming service adapter
+  session time zone after the guard: +00:00
+  driver's own read of row 60: D=2000-02-29T00:00:00Z T=2024-03-01T00:59:59.123456Z Z(utc)=2024-07-02T14:00:00.5Z
+  raw sink read: 5000 rows, 35000 values, sha256 36eff27b70f95774
+
+## tcp + native_encryption and data_integrity REJECTED
+host localhost port 11531 options [DATA INTEGRITY=REJECTED ENCRYPTION=REJECTED] SSL_CERT_FILE="gen/ca.pem"
+RESULT: REFUSED at connect after 38ms
+  error text: ORA-00001: Unique constraint violation
+  error types: *network.OracleError
+
+## tcp + native_encryption and data_integrity REQUESTED
+host localhost port 11531 options [DATA INTEGRITY=REQUESTED ENCRYPTION=REQUESTED] SSL_CERT_FILE="gen/ca.pem"
+RESULT: CONNECTED after 303ms
+  session protocol: tcp
+  native services on: AES256 Encryption service adapter; SHA1 Crypto-checksumming service adapter
+  session time zone after the guard: +00:00
+  driver's own read of row 60: D=2000-02-29T00:00:00Z T=2024-03-01T00:59:59.123456Z Z(utc)=2024-07-02T14:00:00.5Z
+  raw sink read: 5000 rows, 35000 values, sha256 36eff27b70f95774
+
+## tcp + native_encryption and data_integrity REQUIRED
+host localhost port 11531 options [DATA INTEGRITY=REQUIRED ENCRYPTION=REQUIRED] SSL_CERT_FILE="gen/ca.pem"
+RESULT: CONNECTED after 341ms
+  session protocol: tcp
+  native services on: AES256 Encryption service adapter; SHA1 Crypto-checksumming service adapter
+  session time zone after the guard: +00:00
+  driver's own read of row 60: D=2000-02-29T00:00:00Z T=2024-03-01T00:59:59.123456Z Z(utc)=2024-07-02T14:00:00.5Z
+  raw sink read: 5000 rows, 35000 values, sha256 36eff27b70f95774
+
+## tcp + native_encryption REQUIRED, data_integrity REJECTED
+host localhost port 11531 options [DATA INTEGRITY=REJECTED ENCRYPTION=REQUIRED] SSL_CERT_FILE=""
+RESULT: REFUSED at connect after 69ms
+  error text: ORA-00001: Unique constraint violation
+  error types: *network.OracleError
+
+## tcp + native_encryption REJECTED, data_integrity REQUIRED
+host localhost port 11531 options [DATA INTEGRITY=REQUIRED ENCRYPTION=REJECTED] SSL_CERT_FILE=""
+RESULT: REFUSED at connect after 62ms
+  error text: ORA-00001: Unique constraint violation
+  error types: *network.OracleError
+
+## tcps + native_encryption REQUIRED, data_integrity REJECTED
+host localhost port 11532 options [DATA INTEGRITY=REJECTED ENCRYPTION=REQUIRED SSL=true] SSL_CERT_FILE="gen/ca.pem"
+RESULT: REFUSED at connect after 149ms
+  error text: ORA-00001: Unique constraint violation
+  error types: *network.OracleError
+
+## tcps + native_encryption REJECTED, data_integrity REQUIRED
+host localhost port 11532 options [DATA INTEGRITY=REQUIRED ENCRYPTION=REJECTED SSL=true] SSL_CERT_FILE="gen/ca.pem"
+RESULT: REFUSED at connect after 173ms
+  error text: ORA-00001: Unique constraint violation
+  error types: *network.OracleError

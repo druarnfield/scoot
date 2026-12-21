@@ -1,0 +1,22 @@
+# Server certificate with a common name (CN=localhost) and no alternative names; server levels accepted
+
+## 8a CA trusted, host localhost
+host localhost port 11532 options [SSL=true] SSL_CERT_FILE="gen/ca.pem"
+RESULT: REFUSED at connect after 66ms
+  error text: tls: failed to verify certificate: x509: certificate relies on legacy Common Name field, use SANs instead
+  error types: *tls.CertificateVerificationError -> x509.HostnameError
+
+## 8b wallet holding the CA
+host localhost port 11532 options [SSL=true WALLET=gen/wallet-ca] SSL_CERT_FILE="gen/other-ca.pem"
+RESULT: REFUSED at connect after 49ms
+  error text: tls: failed to verify certificate: x509: certificate relies on legacy Common Name field, use SANs instead
+  error types: *tls.CertificateVerificationError -> x509.HostnameError
+
+## 8c trust_server_certificate
+host localhost port 11532 options [SSL VERIFY=false SSL=true] SSL_CERT_FILE="gen/ca.pem"
+RESULT: CONNECTED after 287ms
+  session protocol: tcps
+  native encryption and integrity: off
+  session time zone after the guard: +00:00
+  driver's own read of row 60: D=2000-02-29T00:00:00Z T=2024-03-01T00:59:59.123456Z Z(utc)=2024-07-02T14:00:00.5Z
+  raw sink read: 5000 rows, 35000 values, sha256 36eff27b70f95774
