@@ -14,7 +14,7 @@ The alternative was to keep the day, which is what the extension does unaided. I
 
 ## Amendment: when Go reads Oracle
 
-*Decided with the owner on 20 December 2026, for the Oracle source read through `sijms/go-ora` (ADR 0013). The decision above stands; how it is carried out changes.*
+*Decided with the owner on 20 December 2026, for the Oracle source read through `sijms/go-ora` (ADR 0015). The decision above stands; how it is carried out changes.*
 
 go-ora builds a date from the year, month and day Oracle prints, so its dates already carry Oracle's label and the relabel must not run on them: run again, it moves every early date a second time. But a Go time value cannot hold the twelve dates with no Gregorian label, and go-ora turns each into 1 March with no error. It also stamps the server's clock offset on every date. So scoot does not take go-ora's time values. It registers a decoder of its own for `DATE` and `TIMESTAMP` result columns, which reads Oracle's bytes and writes the printed date's fields straight into the extract table.
 
