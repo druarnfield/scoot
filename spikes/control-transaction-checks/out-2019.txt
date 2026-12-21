@@ -1,0 +1,261 @@
+21:42:56.317  server mssql2019 version 15.0.4520.7
+21:42:57.213  === CHECK 1: sp_getapplock by RPC with ReturnStatus inside BeginTx on a pinned sql.Conn
+21:42:57.213  --- lock before XACT_ABORT
+21:42:57.274  holder (spid 51) asks, timeout 0: status=0 err=nil
+21:42:57.278  holder SET XACT_ABORT ON after the lock: err=nil
+21:42:57.286  holder's next statement in the transaction: APPLOCK_MODE=Exclusive err=nil; @@TRANCOUNT=1 XACT_STATE()=1
+21:42:57.289  contender (spid 52) asks, timeout 0: status=-1 err=nil
+21:42:57.990  contender asks, timeout 700 ms: status=-1 err=nil after 701ms
+21:42:57.992  contender's transaction after two refusals: @@TRANCOUNT=1 XACT_STATE()=1
+21:42:59.005  contender asks, timeout 10 s, holder commits after 1 s: status=1 err=nil after 1.012s
+21:42:59.041  contender Commit: nil; usable: spid=52 (was 52) @@TRANCOUNT=0 @@LOCK_TIMEOUT=-1 XACT_ABORT=0
+21:42:59.041  --- lock after XACT_ABORT
+21:42:59.066  holder (spid 52) asks, timeout 0: status=0 err=nil
+21:42:59.073  holder's next statement in the transaction: APPLOCK_MODE=Exclusive err=nil; @@TRANCOUNT=1 XACT_STATE()=1
+21:42:59.079  contender (spid 51) asks, timeout 0: status=-1 err=nil
+21:42:59.783  contender asks, timeout 700 ms: status=-1 err=nil after 703ms
+21:42:59.786  contender's transaction after two refusals: @@TRANCOUNT=1 XACT_STATE()=1
+21:43:00.793  contender asks, timeout 10 s, holder commits after 1 s: status=1 err=nil after 1.008s
+21:43:00.803  contender Commit: nil; usable: spid=51 (was 51) @@TRANCOUNT=0 @@LOCK_TIMEOUT=-1 XACT_ABORT=1
+21:43:00.803  === CHECK 2: cancel a blocked statement in the control transaction (context cancelled after 2 s)
+21:43:00.803  --- blocked sp_getapplock wait, XACT_ABORT ON, ended with Commit
+21:43:00.923  before: spid 52 holds its own applock; server says: open_transaction_count=1 applocks_granted=1
+21:43:02.927  cancelled statement returned 2ms after the cancel: err=[*errors.errorString] "context canceled" is(context.Canceled) (return status 0; -12345 means not filled)
+21:43:02.946  after cancel: server says: open_transaction_count=0 applocks_granted=0
+21:43:02.947  after cancel, next statement in the transaction: [mssql.Error] "mssql: server does not have an active transaction: the transaction was aborted by the server, likely due to an error while SET XACT_ABORT is ON; any changes have been rolled back (0)" Number=0 Class=0 State=0 Line=0 All=[] in 0s
+21:43:02.947  Commit: [mssql.Error] "mssql: server does not have an active transaction: the transaction was aborted by the server, likely due to an error while SET XACT_ABORT is ON; any changes have been rolled back (0)" Number=0 Class=0 State=0 Line=0 All=[] in 0s
+21:43:02.949  after Commit: connection usable: spid=52 (was 52) @@TRANCOUNT=0 @@LOCK_TIMEOUT=-1 XACT_ABORT=1
+21:43:03.053  after Commit: server says: open_transaction_count=0 applocks_granted=0
+21:43:03.070  after Commit: fresh session asking for c2 own: status=0 err=nil
+21:43:03.098  new transaction on the same connection (begin, lock, commit): nil in 28ms
+21:43:03.112  tables untouched: t=3 (want 3) t_load=1 (want 1) t_target=0 (want 0)
+21:43:03.122  --- blocked sp_getapplock wait, XACT_ABORT ON, ended with Rollback
+21:43:03.297  before: spid 52 holds its own applock; server says: open_transaction_count=1 applocks_granted=1
+21:43:05.305  cancelled statement returned 5ms after the cancel: err=[*errors.errorString] "context canceled" is(context.Canceled) (return status 0; -12345 means not filled)
+21:43:05.312  after cancel: server says: open_transaction_count=0 applocks_granted=0
+21:43:05.312  after cancel, next statement in the transaction: [mssql.Error] "mssql: server does not have an active transaction: the transaction was aborted by the server, likely due to an error while SET XACT_ABORT is ON; any changes have been rolled back (0)" Number=0 Class=0 State=0 Line=0 All=[] in 0s
+21:43:05.312  Rollback: nil in 0s
+21:43:05.314  after Rollback: connection usable: spid=52 (was 52) @@TRANCOUNT=0 @@LOCK_TIMEOUT=-1 XACT_ABORT=1
+21:43:05.321  after Rollback: server says: open_transaction_count=0 applocks_granted=0
+21:43:05.346  after Rollback: fresh session asking for c2 own: status=0 err=nil
+21:43:05.359  new transaction on the same connection (begin, lock, commit): nil in 12ms
+21:43:05.361  tables untouched: t=3 (want 3) t_load=1 (want 1) t_target=0 (want 0)
+21:43:05.366  --- blocked sp_getapplock wait, XACT_ABORT OFF, ended with Commit
+21:43:05.435  before: spid 52 holds its own applock; server says: open_transaction_count=1 applocks_granted=1
+21:43:07.442  cancelled statement returned 5ms after the cancel: err=[*errors.errorString] "context canceled" is(context.Canceled) (return status 0; -12345 means not filled)
+21:43:07.451  after cancel: server says: open_transaction_count=1 applocks_granted=1
+21:43:07.454  after cancel, next statement in the transaction: @@TRANCOUNT=1 XACT_STATE()=1
+21:43:07.460  Commit: nil in 5ms
+21:43:07.463  after Commit: connection usable: spid=52 (was 52) @@TRANCOUNT=0 @@LOCK_TIMEOUT=-1 XACT_ABORT=0
+21:43:07.472  after Commit: server says: open_transaction_count=0 applocks_granted=0
+21:43:07.477  after Commit: fresh session asking for c2 own: status=0 err=nil
+21:43:07.488  new transaction on the same connection (begin, lock, commit): nil in 11ms
+21:43:07.491  tables untouched: t=3 (want 3) t_load=1 (want 1) t_target=0 (want 0)
+21:43:07.493  --- blocked sp_getapplock wait, XACT_ABORT OFF, ended with Rollback
+21:43:07.565  before: spid 52 holds its own applock; server says: open_transaction_count=1 applocks_granted=1
+21:43:09.566  cancelled statement returned 1ms after the cancel: err=[*errors.errorString] "context canceled" is(context.Canceled) (return status 0; -12345 means not filled)
+21:43:09.575  after cancel: server says: open_transaction_count=1 applocks_granted=1
+21:43:09.576  after cancel, next statement in the transaction: @@TRANCOUNT=1 XACT_STATE()=1
+21:43:09.577  Rollback: nil in 1ms
+21:43:09.579  after Rollback: connection usable: spid=52 (was 52) @@TRANCOUNT=0 @@LOCK_TIMEOUT=-1 XACT_ABORT=0
+21:43:09.587  after Rollback: server says: open_transaction_count=0 applocks_granted=0
+21:43:09.595  after Rollback: fresh session asking for c2 own: status=0 err=nil
+21:43:09.612  new transaction on the same connection (begin, lock, commit): nil in 17ms
+21:43:09.615  tables untouched: t=3 (want 3) t_load=1 (want 1) t_target=0 (want 0)
+21:43:09.617  --- blocked TRUNCATE, XACT_ABORT ON, ended with Commit
+21:43:09.791  before: spid 52 holds its own applock; server says: open_transaction_count=1 applocks_granted=1
+21:43:11.794  cancelled statement returned 2ms after the cancel: err=[*errors.errorString] "context canceled" is(context.Canceled) (return status -12345; -12345 means not filled)
+21:43:11.802  after cancel: server says: open_transaction_count=0 applocks_granted=0
+21:43:11.802  after cancel, next statement in the transaction: [mssql.Error] "mssql: server does not have an active transaction: the transaction was aborted by the server, likely due to an error while SET XACT_ABORT is ON; any changes have been rolled back (0)" Number=0 Class=0 State=0 Line=0 All=[] in 0s
+21:43:11.802  Commit: [mssql.Error] "mssql: server does not have an active transaction: the transaction was aborted by the server, likely due to an error while SET XACT_ABORT is ON; any changes have been rolled back (0)" Number=0 Class=0 State=0 Line=0 All=[] in 0s
+21:43:11.804  after Commit: connection usable: spid=52 (was 52) @@TRANCOUNT=0 @@LOCK_TIMEOUT=-1 XACT_ABORT=1
+21:43:11.811  after Commit: server says: open_transaction_count=0 applocks_granted=0
+21:43:11.818  after Commit: fresh session asking for c2 own: status=0 err=nil
+21:43:11.828  new transaction on the same connection (begin, lock, commit): nil in 10ms
+21:43:11.830  tables untouched: t=3 (want 3) t_load=1 (want 1) t_target=0 (want 0)
+21:43:11.832  --- blocked TRUNCATE, XACT_ABORT ON, ended with Rollback
+21:43:11.901  before: spid 52 holds its own applock; server says: open_transaction_count=1 applocks_granted=1
+21:43:13.906  cancelled statement returned 5ms after the cancel: err=[*errors.errorString] "context canceled" is(context.Canceled) (return status -12345; -12345 means not filled)
+21:43:13.914  after cancel: server says: open_transaction_count=0 applocks_granted=0
+21:43:13.914  after cancel, next statement in the transaction: [mssql.Error] "mssql: server does not have an active transaction: the transaction was aborted by the server, likely due to an error while SET XACT_ABORT is ON; any changes have been rolled back (0)" Number=0 Class=0 State=0 Line=0 All=[] in 0s
+21:43:13.914  Rollback: nil in 0s
+21:43:13.921  after Rollback: connection usable: spid=52 (was 52) @@TRANCOUNT=0 @@LOCK_TIMEOUT=-1 XACT_ABORT=1
+21:43:13.933  after Rollback: server says: open_transaction_count=0 applocks_granted=0
+21:43:13.939  after Rollback: fresh session asking for c2 own: status=0 err=nil
+21:43:13.948  new transaction on the same connection (begin, lock, commit): nil in 8ms
+21:43:13.950  tables untouched: t=3 (want 3) t_load=1 (want 1) t_target=0 (want 0)
+21:43:13.952  --- blocked TRUNCATE, XACT_ABORT OFF, ended with Commit
+21:43:14.079  before: spid 52 holds its own applock; server says: open_transaction_count=1 applocks_granted=1
+21:43:16.083  cancelled statement returned 3ms after the cancel: err=[*errors.errorString] "context canceled" is(context.Canceled) (return status -12345; -12345 means not filled)
+21:43:16.091  after cancel: server says: open_transaction_count=1 applocks_granted=1
+21:43:16.092  after cancel, next statement in the transaction: @@TRANCOUNT=1 XACT_STATE()=1
+21:43:16.103  Commit: nil in 10ms
+21:43:16.105  after Commit: connection usable: spid=52 (was 52) @@TRANCOUNT=0 @@LOCK_TIMEOUT=-1 XACT_ABORT=0
+21:43:16.116  after Commit: server says: open_transaction_count=0 applocks_granted=0
+21:43:16.129  after Commit: fresh session asking for c2 own: status=0 err=nil
+21:43:16.141  new transaction on the same connection (begin, lock, commit): nil in 12ms
+21:43:16.142  tables untouched: t=3 (want 3) t_load=1 (want 1) t_target=0 (want 0)
+21:43:16.145  --- blocked TRUNCATE, XACT_ABORT OFF, ended with Rollback
+21:43:16.209  before: spid 52 holds its own applock; server says: open_transaction_count=1 applocks_granted=1
+21:43:18.214  cancelled statement returned 4ms after the cancel: err=[*errors.errorString] "context canceled" is(context.Canceled) (return status -12345; -12345 means not filled)
+21:43:18.221  after cancel: server says: open_transaction_count=1 applocks_granted=1
+21:43:18.224  after cancel, next statement in the transaction: @@TRANCOUNT=1 XACT_STATE()=1
+21:43:18.227  Rollback: nil in 4ms
+21:43:18.233  after Rollback: connection usable: spid=52 (was 52) @@TRANCOUNT=0 @@LOCK_TIMEOUT=-1 XACT_ABORT=0
+21:43:18.248  after Rollback: server says: open_transaction_count=0 applocks_granted=0
+21:43:18.259  after Rollback: fresh session asking for c2 own: status=0 err=nil
+21:43:18.278  new transaction on the same connection (begin, lock, commit): nil in 20ms
+21:43:18.288  tables untouched: t=3 (want 3) t_load=1 (want 1) t_target=0 (want 0)
+21:43:18.298  --- blocked SWITCH, XACT_ABORT ON, ended with Commit
+21:43:18.391  before: spid 52 holds its own applock; server says: open_transaction_count=1 applocks_granted=1
+21:43:20.395  cancelled statement returned 3ms after the cancel: err=[*errors.errorString] "context canceled" is(context.Canceled) (return status -12345; -12345 means not filled)
+21:43:20.407  after cancel: server says: open_transaction_count=0 applocks_granted=0
+21:43:20.407  after cancel, next statement in the transaction: [mssql.Error] "mssql: server does not have an active transaction: the transaction was aborted by the server, likely due to an error while SET XACT_ABORT is ON; any changes have been rolled back (0)" Number=0 Class=0 State=0 Line=0 All=[] in 0s
+21:43:20.407  Commit: [mssql.Error] "mssql: server does not have an active transaction: the transaction was aborted by the server, likely due to an error while SET XACT_ABORT is ON; any changes have been rolled back (0)" Number=0 Class=0 State=0 Line=0 All=[] in 0s
+21:43:20.412  after Commit: connection usable: spid=52 (was 52) @@TRANCOUNT=0 @@LOCK_TIMEOUT=-1 XACT_ABORT=1
+21:43:20.421  after Commit: server says: open_transaction_count=0 applocks_granted=0
+21:43:20.436  after Commit: fresh session asking for c2 own: status=0 err=nil
+21:43:20.459  new transaction on the same connection (begin, lock, commit): nil in 23ms
+21:43:20.462  tables untouched: t=3 (want 3) t_load=1 (want 1) t_target=0 (want 0)
+21:43:20.464  --- blocked SWITCH, XACT_ABORT ON, ended with Rollback
+21:43:20.546  before: spid 52 holds its own applock; server says: open_transaction_count=1 applocks_granted=1
+21:43:22.549  cancelled statement returned 2ms after the cancel: err=[*errors.errorString] "context canceled" is(context.Canceled) (return status -12345; -12345 means not filled)
+21:43:22.560  after cancel: server says: open_transaction_count=0 applocks_granted=0
+21:43:22.560  after cancel, next statement in the transaction: [mssql.Error] "mssql: server does not have an active transaction: the transaction was aborted by the server, likely due to an error while SET XACT_ABORT is ON; any changes have been rolled back (0)" Number=0 Class=0 State=0 Line=0 All=[] in 0s
+21:43:22.560  Rollback: nil in 0s
+21:43:22.563  after Rollback: connection usable: spid=52 (was 52) @@TRANCOUNT=0 @@LOCK_TIMEOUT=-1 XACT_ABORT=1
+21:43:22.575  after Rollback: server says: open_transaction_count=0 applocks_granted=0
+21:43:22.580  after Rollback: fresh session asking for c2 own: status=0 err=nil
+21:43:22.589  new transaction on the same connection (begin, lock, commit): nil in 9ms
+21:43:22.590  tables untouched: t=3 (want 3) t_load=1 (want 1) t_target=0 (want 0)
+21:43:22.594  --- blocked SWITCH, XACT_ABORT OFF, ended with Commit
+21:43:22.671  before: spid 52 holds its own applock; server says: open_transaction_count=1 applocks_granted=1
+21:43:24.675  cancelled statement returned 3ms after the cancel: err=[*errors.errorString] "context canceled" is(context.Canceled) (return status -12345; -12345 means not filled)
+21:43:24.691  after cancel: server says: open_transaction_count=1 applocks_granted=1
+21:43:24.695  after cancel, next statement in the transaction: @@TRANCOUNT=1 XACT_STATE()=1
+21:43:24.705  Commit: nil in 9ms
+21:43:24.709  after Commit: connection usable: spid=52 (was 52) @@TRANCOUNT=0 @@LOCK_TIMEOUT=-1 XACT_ABORT=0
+21:43:24.721  after Commit: server says: open_transaction_count=0 applocks_granted=0
+21:43:24.727  after Commit: fresh session asking for c2 own: status=0 err=nil
+21:43:24.740  new transaction on the same connection (begin, lock, commit): nil in 14ms
+21:43:24.742  tables untouched: t=3 (want 3) t_load=1 (want 1) t_target=0 (want 0)
+21:43:24.746  --- blocked SWITCH, XACT_ABORT OFF, ended with Rollback
+21:43:24.822  before: spid 52 holds its own applock; server says: open_transaction_count=1 applocks_granted=1
+21:43:26.826  cancelled statement returned 3ms after the cancel: err=[*errors.errorString] "context canceled" is(context.Canceled) (return status -12345; -12345 means not filled)
+21:43:26.841  after cancel: server says: open_transaction_count=1 applocks_granted=1
+21:43:26.844  after cancel, next statement in the transaction: @@TRANCOUNT=1 XACT_STATE()=1
+21:43:26.845  Rollback: nil in 2ms
+21:43:26.847  after Rollback: connection usable: spid=52 (was 52) @@TRANCOUNT=0 @@LOCK_TIMEOUT=-1 XACT_ABORT=0
+21:43:26.863  after Rollback: server says: open_transaction_count=0 applocks_granted=0
+21:43:26.871  after Rollback: fresh session asking for c2 own: status=0 err=nil
+21:43:26.879  new transaction on the same connection (begin, lock, commit): nil in 8ms
+21:43:26.880  tables untouched: t=3 (want 3) t_load=1 (want 1) t_target=0 (want 0)
+21:43:26.881  === CHECK 3: error 1222 inside the control transaction, then the next call and Rollback (driver issue #407)
+21:43:26.882  --- Exec TRUNCATE, XACT_ABORT ON, LOCK_TIMEOUT 500
+21:43:27.432  blocked statement: [mssql.Error] "mssql: Lock request time out period exceeded. (1222)" Number=1222 Class=16 State=56 Line=1 All=[1222] in 503ms
+21:43:27.470  server after the error: server says: open_transaction_count=0 applocks_granted=0
+21:43:27.471  next call in the transaction: [mssql.Error] "mssql: server does not have an active transaction: the transaction was aborted by the server, likely due to an error while SET XACT_ABORT is ON; any changes have been rolled back (0)" Number=0 Class=0 State=0 Line=0 All=[] in 0s
+21:43:27.471  Rollback: nil in 0s
+21:43:27.472  after Rollback: connection usable: spid=52 (was 52) @@TRANCOUNT=0 @@LOCK_TIMEOUT=500 XACT_ABORT=1
+21:43:27.487  after Rollback: server says: open_transaction_count=0 applocks_granted=0; fresh session asking for c3 own: status=0 err=nil
+21:43:27.487  Conn.Close: nil in 0s
+21:43:27.491  --- Exec TRUNCATE, XACT_ABORT OFF, LOCK_TIMEOUT 500
+21:43:28.040  blocked statement: [mssql.Error] "mssql: Lock request time out period exceeded. (1222)" Number=1222 Class=16 State=56 Line=1 All=[1222] in 502ms
+21:43:28.061  server after the error: server says: open_transaction_count=0 applocks_granted=0
+21:43:28.061  next call in the transaction: [mssql.Error] "mssql: server does not have an active transaction: the transaction was aborted by the server, likely due to an error while SET XACT_ABORT is ON; any changes have been rolled back (0)" Number=0 Class=0 State=0 Line=0 All=[] in 0s
+21:43:28.061  Rollback: nil in 0s
+21:43:28.063  after Rollback: connection usable: spid=52 (was 52) @@TRANCOUNT=0 @@LOCK_TIMEOUT=500 XACT_ABORT=0
+21:43:28.077  after Rollback: server says: open_transaction_count=0 applocks_granted=0; fresh session asking for c3 own: status=0 err=nil
+21:43:28.077  Conn.Close: nil in 0s
+21:43:28.080  --- Query one SELECT, XACT_ABORT ON, LOCK_TIMEOUT 500
+21:43:28.621  blocked statement: [mssql.Error] "mssql: Lock request time out period exceeded. (1222)" Number=1222 Class=16 State=56 Line=1 All=[1222] in 505ms
+21:43:28.650  server after the error: server says: open_transaction_count=0 applocks_granted=0
+21:43:28.650  next call in the transaction: [mssql.Error] "mssql: server does not have an active transaction: the transaction was aborted by the server, likely due to an error while SET XACT_ABORT is ON; any changes have been rolled back (0)" Number=0 Class=0 State=0 Line=0 All=[] in 0s
+21:43:28.650  Rollback: nil in 0s
+21:43:28.653  after Rollback: connection usable: spid=52 (was 52) @@TRANCOUNT=0 @@LOCK_TIMEOUT=500 XACT_ABORT=1
+21:43:28.671  after Rollback: server says: open_transaction_count=0 applocks_granted=0; fresh session asking for c3 own: status=0 err=nil
+21:43:28.671  Conn.Close: nil in 0s
+21:43:28.672  --- Query one SELECT, XACT_ABORT OFF, LOCK_TIMEOUT 500
+21:43:29.223  blocked statement: [mssql.Error] "mssql: Lock request time out period exceeded. (1222)" Number=1222 Class=16 State=56 Line=1 All=[1222] in 502ms
+21:43:29.248  server after the error: server says: open_transaction_count=1 applocks_granted=1
+21:43:29.250  next call in the transaction: @@TRANCOUNT=1 XACT_STATE()=1
+21:43:29.251  Rollback: nil in 1ms
+21:43:29.253  after Rollback: connection usable: spid=52 (was 52) @@TRANCOUNT=0 @@LOCK_TIMEOUT=500 XACT_ABORT=0
+21:43:29.268  after Rollback: server says: open_transaction_count=0 applocks_granted=0; fresh session asking for c3 own: status=0 err=nil
+21:43:29.268  Conn.Close: nil in 0s
+21:43:29.270  --- Query SELECT; SELECT batch, XACT_ABORT ON, LOCK_TIMEOUT 500
+21:43:29.827  blocked statement: [mssql.Error] "mssql: Lock request time out period exceeded. (1222)" Number=1222 Class=16 State=56 Line=1 All=[1222] in 504ms
+21:43:29.859  server after the error: server says: open_transaction_count=0 applocks_granted=0
+21:43:29.859  next call in the transaction: [mssql.Error] "mssql: server does not have an active transaction: the transaction was aborted by the server, likely due to an error while SET XACT_ABORT is ON; any changes have been rolled back (0)" Number=0 Class=0 State=0 Line=0 All=[] in 0s
+21:43:29.859  Rollback: nil in 0s
+21:43:29.863  after Rollback: connection usable: spid=52 (was 52) @@TRANCOUNT=0 @@LOCK_TIMEOUT=500 XACT_ABORT=1
+21:43:29.876  after Rollback: server says: open_transaction_count=0 applocks_granted=0; fresh session asking for c3 own: status=0 err=nil
+21:43:29.876  Conn.Close: nil in 0s
+21:43:29.877  --- Query SELECT; SELECT batch, XACT_ABORT OFF, LOCK_TIMEOUT 500
+21:43:30.445  blocked statement: [mssql.Error] "mssql: Lock request time out period exceeded. (1222)" Number=1222 Class=16 State=56 Line=1 All=[1222] in 502ms
+21:43:30.471  server after the error: server says: open_transaction_count=1 applocks_granted=1
+21:43:30.473  next call in the transaction: @@TRANCOUNT=1 XACT_STATE()=1
+21:43:30.474  Rollback: nil in 1ms
+21:43:30.476  after Rollback: connection usable: spid=52 (was 52) @@TRANCOUNT=0 @@LOCK_TIMEOUT=500 XACT_ABORT=0
+21:43:30.493  after Rollback: server says: open_transaction_count=0 applocks_granted=0; fresh session asking for c3 own: status=0 err=nil
+21:43:30.493  Conn.Close: nil in 0s
+21:43:30.495  --- Query one SELECT with a parameter, XACT_ABORT ON, LOCK_TIMEOUT 500
+21:43:31.062  blocked statement: [mssql.Error] "mssql: Lock request time out period exceeded. (1222)" Number=1222 Class=16 State=56 Line=1 All=[1222] in 511ms
+21:43:31.093  server after the error: server says: open_transaction_count=0 applocks_granted=0
+21:43:31.093  next call in the transaction: [mssql.Error] "mssql: server does not have an active transaction: the transaction was aborted by the server, likely due to an error while SET XACT_ABORT is ON; any changes have been rolled back (0)" Number=0 Class=0 State=0 Line=0 All=[] in 0s
+21:43:31.093  Rollback: nil in 0s
+21:43:31.095  after Rollback: connection usable: spid=52 (was 52) @@TRANCOUNT=0 @@LOCK_TIMEOUT=500 XACT_ABORT=1
+21:43:31.111  after Rollback: server says: open_transaction_count=0 applocks_granted=0; fresh session asking for c3 own: status=0 err=nil
+21:43:31.112  Conn.Close: nil in 0s
+21:43:31.113  --- Query one SELECT with a parameter, XACT_ABORT OFF, LOCK_TIMEOUT 500
+21:43:31.583  blocked statement: [mssql.Error] "mssql: Lock request time out period exceeded. (1222)" Number=1222 Class=16 State=56 Line=1 All=[1222] in 414ms
+21:43:31.609  server after the error: server says: open_transaction_count=1 applocks_granted=1
+21:43:31.611  next call in the transaction: @@TRANCOUNT=1 XACT_STATE()=1
+21:43:31.613  Rollback: nil in 1ms
+21:43:31.616  after Rollback: connection usable: spid=52 (was 52) @@TRANCOUNT=0 @@LOCK_TIMEOUT=500 XACT_ABORT=0
+21:43:31.630  after Rollback: server says: open_transaction_count=0 applocks_granted=0; fresh session asking for c3 own: status=0 err=nil
+21:43:31.630  Conn.Close: nil in 0s
+21:43:31.633  --- Query SELECT then 40 large result sets, XACT_ABORT ON, LOCK_TIMEOUT 500
+21:43:32.520  blocked statement: [mssql.Error] "mssql: Lock request time out period exceeded. (1222)" Number=1222 Class=16 State=56 Line=1 All=[1222] in 835ms
+21:43:32.550  server after the error: server says: open_transaction_count=0 applocks_granted=0
+21:43:32.550  next call in the transaction: [mssql.Error] "mssql: server does not have an active transaction: the transaction was aborted by the server, likely due to an error while SET XACT_ABORT is ON; any changes have been rolled back (0)" Number=0 Class=0 State=0 Line=0 All=[] in 0s
+21:43:32.550  Rollback: nil in 0s
+21:43:32.554  after Rollback: connection usable: spid=52 (was 52) @@TRANCOUNT=0 @@LOCK_TIMEOUT=500 XACT_ABORT=1
+21:43:32.580  after Rollback: server says: open_transaction_count=0 applocks_granted=0; fresh session asking for c3 own: status=0 err=nil
+21:43:32.580  Conn.Close: nil in 0s
+21:43:32.582  --- Query SELECT then 40 large result sets, XACT_ABORT OFF, LOCK_TIMEOUT 500
+21:43:33.138  blocked statement: [mssql.Error] "mssql: Lock request time out period exceeded. (1222)" Number=1222 Class=16 State=56 Line=1 All=[1222] in 506ms
+21:43:33.162  server after the error: server says: open_transaction_count=1 applocks_granted=1
+21:43:48.163  next call in the transaction: HUNG (no return in 15.001s)
+21:44:03.178  Rollback: HUNG (no return in 15.014s)
+21:44:18.194  after Rollback: connection HUNG (no return in 15.015s)
+21:44:18.216  after Rollback: server says: open_transaction_count=1 applocks_granted=1; fresh session asking for c3 own: status=-1 err=nil
+21:44:28.224  Conn.Close: HUNG (no return in 10.008s)
+21:44:28.224  a call hung: closing the connection's socket from outside (1 socket kept by the dialer)
+21:44:31.292  3 s after closing the socket: session gone; fresh session asking for c3 own: status=0 err=nil
+21:44:31.292  Conn.Close again: [*errors.errorString] "sql: connection is already closed" in 0s
+21:44:31.299  === CHECK 4: SET LOCK_TIMEOUT (and XACT_ABORT) as a batch with no parameters; pool reuse
+21:44:31.384  fresh connection: usable: spid=51 (was 51) @@TRANCOUNT=0 @@LOCK_TIMEOUT=-1 XACT_ABORT=0
+21:44:31.389  SET LOCK_TIMEOUT 777 sent WITH a parameter (goes inside sp_executesql): err=nil
+21:44:31.392  SET XACT_ABORT ON sent WITH a parameter: err=nil
+21:44:31.395    then: usable: spid=51 (was 51) @@TRANCOUNT=1 @@LOCK_TIMEOUT=-1 XACT_ABORT=0
+21:44:31.397  SET LOCK_TIMEOUT 1234 as a batch with no parameters: err=nil
+21:44:31.399  SET XACT_ABORT ON as a batch with no parameters: err=nil
+21:44:31.401    then: usable: spid=51 (was 51) @@TRANCOUNT=1 @@LOCK_TIMEOUT=1234 XACT_ABORT=1
+21:44:31.407    after a parameterised SELECT and an sp_getapplock RPC (status 0, err nil): usable: spid=51 (was 51) @@TRANCOUNT=1 @@LOCK_TIMEOUT=1234 XACT_ABORT=1
+21:44:31.415  Commit: nil
+21:44:31.418    same pinned connection after Commit: usable: spid=51 (was 51) @@TRANCOUNT=0 @@LOCK_TIMEOUT=1234 XACT_ABORT=1
+21:44:31.419  connection returned to the pool (Conn.Close)
+21:44:31.423  taken from the pool again: usable: spid=51 (was 51) @@TRANCOUNT=0 @@LOCK_TIMEOUT=-1 XACT_ABORT=0
+21:44:31.424  === CHECK 5: the server's self-signed certificate without trust_server_certificate
+21:44:31.463  encrypt=true, trustservercertificate=false: err=[*errors.errorString] "TLS Handshake failed: tls: failed to verify certificate: x509: cannot validate certificate for 127.0.0.1 because it doesn't contain any IP SANs"; whole session encrypted=""
+21:44:31.463    errors.As: UnknownAuthorityError=false HostnameError=false CertificateInvalidError=false; text contains "x509:"=true, "TLS Handshake failed"=true, "certificate"=true
+21:44:31.494  encrypt=true, trustservercertificate=true: err=nil; whole session encrypted="TRUE"
+21:44:31.512  neither key written (the driver's defaults): err=nil; whole session encrypted="FALSE"
+21:44:31.523  host written as localhost, trustservercertificate=false: err=[*errors.errorString] "TLS Handshake failed: tls: failed to verify certificate: x509: certificate is not valid for any names, but wanted to match localhost"; whole session encrypted=""
+21:44:31.523    errors.As: UnknownAuthorityError=false HostnameError=false CertificateInvalidError=false; text contains "x509:"=true, "TLS Handshake failed"=true, "certificate"=true
+21:44:31.532  host localhost, trustservercertificate=false, hostnameincertificate=some.other.name: err=[*errors.errorString] "TLS Handshake failed: tls: failed to verify certificate: x509: certificate is not valid for any names, but wanted to match some.other.name"; whole session encrypted=""
+21:44:31.532    errors.As: UnknownAuthorityError=false HostnameError=false CertificateInvalidError=false; text contains "x509:"=true, "TLS Handshake failed"=true, "certificate"=true
+21:44:31.542  encrypt=true, trustservercertificate=false, wrong password: err=[*errors.errorString] "TLS Handshake failed: tls: failed to verify certificate: x509: cannot validate certificate for 127.0.0.1 because it doesn't contain any IP SANs"; whole session encrypted=""
+21:44:31.542    errors.As: UnknownAuthorityError=false HostnameError=false CertificateInvalidError=false; text contains "x509:"=true, "TLS Handshake failed"=true, "certificate"=true
+21:44:31.738  dropped scratch database: nil
