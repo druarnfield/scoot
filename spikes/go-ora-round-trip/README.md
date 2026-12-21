@@ -4,6 +4,57 @@ A throwaway prototype for ticket #162 (map #152). It answers: does go-ora connec
 
 **Answer.** It connects with host, port, service name, user and password and nothing else. Read with today's read expressions and no relabel, it loads the same value in every cell compared, on XE 21 and on the code-page Oracle, except an empty LOB. Four more differences do not show in those cells and each needs a guard: the session time zone, the server's clock, the twelve leap days, and dates before year 1 in the check's message. Each is listed below with what closes it. Nothing was decided here: the choices are at the end.
 
+## The raw sink, for ticket #192
+
+Run on 21 December 2026 on the compose XE 21 (21.3, `AL32UTF8`) and the `oracle-codepage` service (23.26.4, `WE8MSWIN1252`), from branch `prototype/raw-sink-round-trip`, which is the fork branch of ticket #188 (`prototype/go-ora-fork-read`) with this program brought in. With `-sink` every statement the program reads through go-ora goes through the go-ora copy's raw sink (`spikes/read-rate/go-ora-v3/raw_sink.go`) and scoot's own decoders (`decode.go`) in place of the driver's values; `sink.go` holds the collector and the sections added. Reports: `out/xe21-sink.md` and `out/codepage-sink.md`. Values were compared, not speed: another session was benchmarking.
+
+```
+go run . -sink -name xe21-sink
+SCOOT_TEST_ORACLE_PORT=11522 SCOOT_TEST_ORACLE_SERVICE=FREEPDB1 go run . -sink -fast-login-off -name codepage-sink
+```
+
+**Answer.** Scoot's decoders on the sink's bytes land the extension's value in every cell compared on both databases: 456 cells of the main table on XE 21 and 444 on the code-page Oracle, the floats, the long and emoji LOBs, the empty LOBs, the 258 code-page bytes, the repeated values and the `NUMBER` edges. No cell of a `table` pipeline differs. Three cells of a `query` pipeline differ, all a `TIMESTAMP WITH TIME ZONE` before 1582-10-15 at an offset other than zero, where the sink gives what Oracle prints and today's read does not. Nothing was decided here.
+
+### What each part of the ticket found
+
+| Asked | Found |
+|---|---|
+| A character set that is not UTF-8 | The sink's string bytes are in the column's own character set, which `RawColumns` (added to the copy) names for each column. `Connection.GetStringCoder(id, form)` gives go-ora's converter for it. All 128 high bytes of `WE8MSWIN1252`, in `VARCHAR2` and `CHAR`, are the extension's: 258 cells, none differ. `NCHAR`, `NVARCHAR2` and every `CLOB` and `NCLOB` arrive as big-endian UTF-16 whatever the database character set. A UTF-8 database's bytes are taken as they are; go-ora's converter gave the same string for each of 584,805 strings. |
+| The twelve leap days and a date before year 1 | In `DATE`, `TIMESTAMP(6)` and a local-time-zone column through `SYS_EXTRACT_UTC`, all fifteen go to the companion column with the text Oracle prints, and the value column is NULL. The extension's check stops the run on the same fifteen. `TIMESTAMP(7-9)` is read as text, as today, and its check is unchanged. |
+| All 584,025 days from 0001-01-01 to 1600-01-01 | Read as `DATE`, as `TIMESTAMP` and as `TIMESTAMP WITH LOCAL TIME ZONE` selected as it is: every day is the date Oracle prints, bar the twelve, which go to the companion column. |
+| A server clock not at UTC, no `SERVER LOCATION` | Every sink read here has no `SERVER LOCATION` option. With `SERVER LOCATION=Australia/Sydney`, which is how go-ora is told of such a clock, nothing changes: the decoders make no `time.Time` from the driver. A server whose own clock is off UTC was not run. |
+| `NUMBER` | Unconstrained, `FLOAT` at every precision, 38 digits, negative scale, `1E-130`, 38 nines at `E88`: the extension's value in every cell, and where the extension's read fails because the value does not fit `decimal(38,10)`, the same DuckDB cast fails on the sink's text. Infinity (`UTL_RAW.CAST_TO_NUMBER` of `FF65` and `00`, printed `~` and `-~`) fails the read on both paths, with different words. The int64 decoder and the text decoder agreed on all 1,704 values both could take. |
+| Types with no decoder | `BINARY_FLOAT`, `NCHAR`, `NVARCHAR2`, `LONG`, `LONG RAW` and `BOOLEAN` (23) now have one and match. `ROWID` and `UROWID` are not sent as plain bytes: read as they are they go through the driver's own coder (`RawDriverSink`, added to the copy) and keep v3's NULL fault (`AAAAAAAAAAAAAAAAAA`, an empty string); read as `ROWIDTOCHAR(col)` they are a `VARCHAR2` the sink takes raw, NULL as NULL, equal to today's in every cell. Intervals have no decoder: the column description names them, so they are refused before any row is read, as ticket #181 decided. |
+| NULLs, and the value the server does not resend | A NULL of every type is an empty value to the sink and lands NULL. In a table of fourteen types with each value repeated down the rows, the sink was told 42 times to take the previous row's value (50 with the two LOB columns) and every cell is the extension's, the leap day's companion text included. |
+| A table with a LOB column | It goes through the sink whole. With go-ora's default `LOB FETCH=INLINE` the server sends a `CLOB` or `NCLOB` as a long character value in UTF-16 and a `BLOB` as a long raw one, complete, in the row: 40,001 characters of emoji arrive whole. The sink takes them raw like any other column. An empty LOB and a NULL one are both empty to the sink, so the hidden `NVL2(col, 0, 1)` column is still what tells them apart: with it the empty LOBs land as today's. |
+| Cancel during a fetch | A sink that returns the context's error ends the read 2 to 7 ms after the cancel. A sink that ignores it is not interrupted by `DrainRaw`: the read ran to its last row, 9 seconds later. `DrainRawContext` (added to the copy, 7 lines) puts go-ora's own interrupt around the drain: the read ended in 8 to 32 ms with `ORA-01013`. In all three the connection answered the next statement, closed, and its session was gone from `V$SESSION` at once. One run of each on each database. |
+| Ticket #181, point 7 | A `TIMESTAMP WITH LOCAL TIME ZONE` selected as it is, session time zone +00:00, decodes to what `TO_CHAR(SYS_EXTRACT_UTC(col))` prints in all 41 probe rows and all 584,025 days, and the twelve leap days and the three dates before year 1 go to the companion column. `DBTIMEZONE` was +00:00 on both databases; a region-named `DBTIMEZONE` was not run. |
+| Ticket #181, point 6 | A region-named `TIMESTAMP WITH TIME ZONE` is told from an offset by the high bit of the value's twelfth byte. Six region-named values (`Europe/London` in summer and winter, `UTC`, `Australia/Sydney`, `America/St_Johns`, `Etc/GMT+5`) fail the read, as today; eighteen values with offsets from -12:00 to +14:00 land as today's text. XE 21 sends the wall clock at the value's offset and marks it with a bit; release 23 sent the region-named value as UTC without the mark. The decoder reads both. |
+
+### Differences, and what closes each
+
+| # | Difference | What closes it |
+|---|---|---|
+| 1 | **A `TIMESTAMP WITH TIME ZONE` before 1582-10-15 at an offset other than zero**, in a query, where the UTC day and the local day fall either side of a day the two calendars disagree on. Three of nine such probes: `1582-10-15 00:30:00 +01:00` lands today as `1582-10-05 …`, `1500-03-01 00:30:00 +01:00` as `1500-03-02 …`, `1582-10-04 23:30:00 -01:00` as `1582-10-14 …`. The sink gives the text Oracle prints. | Accept it (today's value is not what Oracle prints), or copy the extension's arithmetic into the decoder. |
+| 2 | **Wording**, where both paths fail: infinity in a `NUMBER`, a `CLOB` ending on half a surrogate pair, a region-named zone. | The error-wording ticket (#186). |
+| 3 | **A `CLOB` ending on half a surrogate pair** fails today. go-ora's converter would load it with U+FFFD in place of the half. Scoot's own UTF-16 decoder (`utf16Text`) refuses it, so it fails as today. | Scoot's own UTF-16 decoder, not go-ora's converter. |
+| 4 | **On the code-page Oracle the extension reads no `CLOB`** (ticket #162), so `CLOB` cells there have no extension value to compare. The sink's were held to Oracle's own lengths: all the same. | Nothing to close: the sink reads what today cannot. |
+
+Carried over unchanged from tickets #162 and #174, and seen again: the session time zone must be set to +00:00; an empty LOB needs the hidden column; a query that selects a `ROWID`, `UROWID` or LOB as it is needs ticket #181's wrap.
+
+### What the go-ora copy gained
+
+120 lines on top of ticket #188's 92-line sink (`git diff c46dec6 -- spikes/read-rate/go-ora-v3`):
+
+- `RawColumns`: each result column's type code, type name, precision, scale, length and character set. The decoders cannot be chosen for a query without it.
+- LONG, LONG RAW, the zoned timestamp, intervals and `BOOLEAN` handed over raw, with the two numbers that follow a LONG read past.
+- `RawDriverSink`: a column that is not plain bytes on the wire (`ROWID`, `UROWID`, `JSON`) is read by the driver's own coder and given to the sink once its fetch is read. No `table` pipeline needs it if `ROWID` is read through `ROWIDTOCHAR` and `JSON` through `JSON_SERIALIZE`; a query selecting one as it is does.
+- `DrainRawContext`.
+
+### Not run
+
+A 19c. A server whose clock is not at UTC, and a region-named `DBTIMEZONE` (both were run on tickets #162 and #174 by changing the code-page service; not repeated here, by the owner's choice). Invalid bytes in a UTF-8 database (21 refuses to store them). The table with LOB columns and repeated values on the code-page Oracle, where the extension reads no CLOB. Speed. The harness keeps every row's bytes before decoding, because it learns its columns after the first rows arrive; scoot knows its columns before it reads.
+
 ## go-ora v3, for ticket #174
 
 Run on 20 December 2026 on the same two databases, from branch `prototype/go-ora-v3-round-trip`. The program is the same with its import changed to `go-ora/v3`; `v3.go` holds what was added, and `connect/` a one-connection probe. Reports are `out/*-v3-master*.md` and `out/*-v3.0.1*.md`. Nothing was decided here.
