@@ -24,6 +24,10 @@ type basicSession struct {
 
 // GetByte read one uint8 from input buffer
 func (session *basicSession) GetByte() (uint8, error) {
+	// The usual case, a byte already in the input buffer, needs no slice.
+	if session.inBuffer != nil && session.inBuffer.Len() > 0 {
+		return session.inBuffer.ReadByte()
+	}
 	rb, err := session.terminal.read(1)
 	if err != nil {
 		return 0, err
