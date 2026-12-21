@@ -49,6 +49,9 @@ type runner struct {
 	utf8 bool // the database character set is UTF-8
 	seq  int
 	made []string
+
+	stats sinkStats
+	notes []string
 }
 
 func main() {
@@ -123,15 +126,16 @@ func (r *runner) goDB(opts map[string]string) *sql.DB {
 			real[k] = v
 		}
 	}
-	if *fastLoginOff {
-		real["FAST LOGIN"] = "FALSE"
+	if *sinkMode {
+		// The fetch size the Oracle read floor was set at (ticket #188).
+		real["PREFETCH_ROWS"] = "1000"
 	}
 	sort.Strings(keys)
 	key := strings.Join(keys, "&")
 	if db, ok := r.gos[key]; ok {
 		return db
 	}
-	db, err := sql.Open("oracle", go_ora.BuildUrl(r.cfg.Host, r.cfg.Port, r.cfg.ServiceName, r.cfg.User, r.cfg.Password, real))
+	db, err := sql.Open("oracle", r.goURL(real))
 	if err != nil {
 		panic(err)
 	}
@@ -145,6 +149,17 @@ func (r *runner) goDB(opts map[string]string) *sql.DB {
 	}
 	r.gos[key] = db
 	return db
+}
+
+func (r *runner) goURL(opts map[string]string) string {
+	real := map[string]string{}
+	for k, v := range opts {
+		real[k] = v
+	}
+	if *fastLoginOff {
+		real["FAST LOGIN"] = "FALSE"
+	}
+	return go_ora.BuildUrl(r.cfg.Host, r.cfg.Port, r.cfg.ServiceName, r.cfg.User, r.cfg.Password, real)
 }
 
 // clientZone, as an option, leaves the session time zone as go-ora set it.
@@ -220,6 +235,9 @@ func (r *runner) run(only string) error {
 		}
 		mainVariants = []variant{{label: "go-ora, option C (dates printed from their raw bytes)", opts: optUTC, dates: "C"}}
 	}
+	if *sinkMode {
+		mainVariants = []variant{{label: "sink (scoot's decoders on the raw bytes, no SERVER LOCATION)", opts: optNone, dates: "S"}}
+	}
 	if err := r.goDB(optUTC).PingContext(r.ctx); err != nil {
 		return fmt.Errorf("go-ora connect: %w", err)
 	}
@@ -258,11 +276,42 @@ func (r *runner) run(only string) error {
 		{"main", r.sectionMain},
 		{"closers", r.sectionClosers},
 		{"dates", r.sectionDates},
-		{"sweep", r.sectionSweep},
+		{"sweep", func() error {
+			if *sinkMode {
+				return r.sectionSinkSweep()
+			}
+			return r.sectionSweep()
+		}},
 		{"bytes", func() error { return r.sectionBytes(charset) }},
 		{"query", r.sectionQuery},
-		{"v3", r.sectionV3},
+		{"v3", func() error {
+			if *sinkMode {
+				return nil // within the sink's own section
+			}
+			return r.sectionV3()
+		}},
+		{"sinkextra", func() error {
+			if !*sinkMode {
+				return nil
+			}
+			return r.sectionSinkExtra()
+		}},
+		{"cancel", func() error {
+			if !*sinkMode {
+				return nil
+			}
+			return r.sectionSinkCancel()
+		}},
 	}
+	defer func() {
+		if *sinkMode {
+			r.p("## What the sink reads of this run did\n")
+			r.p("%s.\n", r.stats)
+			for _, n := range r.notes {
+				r.p("- %s", n)
+			}
+		}
+	}()
 	for _, s := range sections {
 		if only != "" && !strings.Contains(","+only+",", ","+s.name+",") {
 			continue
@@ -420,9 +469,15 @@ type goRows struct {
 	types   []*sql.ColumnType
 	rows    [][]any
 	goTypes []string // the Go types met in each column, joined
+	// Set by a read through the sink.
+	meta     []string // each column as the go-ora copy describes it
+	dateCols []bool   // the columns scoot's date decoder read
 }
 
 func (r *runner) goQuery(opts map[string]string, query string) (*goRows, error) {
+	if *sinkMode {
+		return r.sinkQuery(opts, query)
+	}
 	rows, err := r.goDB(opts).QueryContext(r.ctx, query)
 	if err != nil {
 		return nil, err
@@ -473,6 +528,7 @@ func (r *runner) goQuery(opts map[string]string, query string) (*goRows, error) 
 // of the Go type the driver gave: a time.Time goes in as duckdb-go writes
 // one, which is its instant.
 func (r *runner) stageRaw(g *goRows, table string) error {
+	g = expandDates(g)
 	s := &rowsSource{names: g.names, rows: g.rows}
 	for i := range g.names {
 		t := duckdb.TYPE_VARCHAR
@@ -611,12 +667,22 @@ func isDate(c source.Column) (digits int, local, ok bool) {
 
 func (r *runner) goPath(obj source.OracleObject, cols []source.Column, def definition.Definition, extTypes map[string]string, v variant) staged {
 	st := staged{label: v.label, table: fmt.Sprintf("g%d_%s", r.seq+1, obj.Name), caught: map[string]int{}}
-	var items []string
+	var items, hidden []string
 	twins := map[string]bool{}
+	sink := v.dates == "S"
+	isLOB := func(c source.Column) bool {
+		return sink && (c.Type == "CLOB" || c.Type == "NCLOB" || c.Type == "BLOB")
+	}
 	for _, c := range cols {
 		q := `"` + c.Name + `"`
 		item := q
+		if isLOB(c) {
+			// The hidden column that tells an empty LOB from a NULL one.
+			hidden = append(hidden, fmt.Sprintf(`NVL2(%s, 0, 1) AS "%s__N"`, q, c.Name))
+		}
 		switch {
+		case sink && (c.Type == "ROWID" || strings.HasPrefix(c.Type, "UROWID")):
+			item = "ROWIDTOCHAR(" + q + ")"
 		case c.Type == "XMLTYPE":
 			item = "XMLSERIALIZE(CONTENT " + q + " AS CLOB NO INDENT)"
 		case c.Type == "JSON" && !v.rawJSON:
@@ -637,6 +703,10 @@ func (r *runner) goPath(obj source.OracleObject, cols []source.Column, def defin
 				item = inner
 			case digits > 6 || v.dates == "A":
 				item = text
+			case sink:
+				// Binary; scoot's decoder gives the value or the companion text.
+				item = inner
+				twins[c.Name] = true
 			case v.dates == "B":
 				item = inner
 				bound := "TIMESTAMP '1582-10-15 00:00:00'"
@@ -652,6 +722,7 @@ func (r *runner) goPath(obj source.OracleObject, cols []source.Column, def defin
 		}
 		items = append(items, item+" AS "+q)
 	}
+	items = append(items, hidden...)
 	query := "SELECT " + strings.Join(items, ", ") + " FROM " + obj.Quoted()
 	g, err := r.goQuery(v.opts, query)
 	if err != nil {
@@ -684,6 +755,18 @@ func (r *runner) goPath(obj source.OracleObject, cols []source.Column, def defin
 		if want := extTypes[c.Name]; want != "" && rawTypes[c.Name] != want {
 			expr = "CAST(" + q + " AS " + want + ")"
 		}
+		if t := def.Columns[i].Type; sink && extTypes == nil && strings.HasPrefix(t, "decimal(") {
+			// The extension's read failed, so there is no staged type to
+			// copy: the cast is to the target's own decimal.
+			expr = "CAST(" + q + " AS " + strings.ToUpper(t) + ")"
+		}
+		if isLOB(c) {
+			empty := "''"
+			if c.Type == "BLOB" {
+				empty = "''::BLOB"
+			}
+			expr = fmt.Sprintf("CASE WHEN %s = '1' THEN NULL ELSE coalesce(%s, %s) END", sqltext.DuckName(c.Name+"__N"), expr, empty)
+		}
 		if digits, local, ok := isDate(c); ok {
 			expr = q
 			switch {
@@ -694,6 +777,24 @@ func (r *runner) goPath(obj source.OracleObject, cols []source.Column, def defin
 				if local {
 					godef.Columns[i].OracleDate = definition.OraclePrintedUTC
 				}
+			case sink:
+				twin := sqltext.DuckName(c.Name + "__P")
+				var n int
+				if err := r.db.QueryRowContext(r.ctx, fmt.Sprintf("SELECT count(%s) FROM %s", twin, sqltext.DuckName(raw))).Scan(&n); err != nil {
+					st.err = err
+					return st
+				}
+				st.caught[c.Name] = n
+				if n > 0 {
+					var texts sql.NullString
+					_ = r.db.QueryRowContext(r.ctx, fmt.Sprintf("SELECT string_agg(%s, '; ') FROM %s", twin, sqltext.DuckName(raw))).Scan(&texts)
+					st.notes = append(st.notes, fmt.Sprintf("%s: the companion column holds %s", c.Name, texts.String))
+				}
+				expr = fmt.Sprintf("CASE WHEN %s IS NULL THEN %s END", twin, q)
+				if local {
+					expr = "timezone('UTC', " + expr + ")"
+				}
+				godef.Columns[i].OracleDate = ""
 			case v.dates == "B":
 				twin := sqltext.DuckName(c.Name + "__P")
 				parsed := "TRY_CAST(substr(ltrim(" + twin + "), 1, 26) AS TIMESTAMP)"
@@ -719,6 +820,14 @@ func (r *runner) goPath(obj source.OracleObject, cols []source.Column, def defin
 			}
 		}
 		exprs = append(exprs, expr+" AS "+q)
+	}
+	if sink {
+		// The companion columns stay beside the extract's, for the report.
+		for _, c := range cols {
+			if twins[c.Name] {
+				exprs = append(exprs, sqltext.DuckName(c.Name+"__P"))
+			}
+		}
 	}
 	_, _ = r.db.ExecContext(r.ctx, "DROP TABLE IF EXISTS "+sqltext.DuckName(st.table))
 	create := func(exprs []string) error {
@@ -872,6 +981,27 @@ func (r *runner) roundTrip(t tableSpec, variants []variant) error {
 			r.p("  - comparing fails: %s", firstLine(err))
 			continue
 		}
+		if v.dates == "S" {
+			// A date the extension's check stops the run on and the sink gave
+			// to its companion column is the same outcome, not a difference.
+			stopped := map[string]bool{}
+			for _, vi := range ext.violations {
+				stopped[vi.Check.Column] = true
+			}
+			var kept [][]string
+			both := 0
+			for _, d := range diffs {
+				if stopped[d[0]] && g.caught[d[0]] > 0 && d[3] == "NULL" {
+					both++
+					continue
+				}
+				kept = append(kept, d)
+			}
+			diffs = kept
+			if both > 0 {
+				r.p("  - %d cells stop the run on both paths: the extension's check before writing refuses the date, and the sink gave it to the companion column.", both)
+			}
+		}
 		r.p("  - %d cells compared with the extension's, %d differ.\n", compared, len(diffs))
 		if len(diffs) > 0 {
 			if len(diffs) > 60 {
@@ -964,6 +1094,14 @@ func (r *runner) sectionDates() error {
 		{label: "asis/UTC, session zone left", opts: optClient, dates: "asis"},
 		{label: "B/Sydney", opts: optSydney, dates: "B"},
 	}
+	if *sinkMode {
+		variants = []variant{
+			{label: "sink/no option", opts: optNone, dates: "S"},
+			{label: "sink/Sydney", opts: optSydney, dates: "S"},
+			{label: "sink/UTC", opts: optUTC, dates: "S"},
+		}
+		r.p("**This run is the raw sink**: `DATE` and `TIMESTAMP(0-6)` columns are read as binary (a local time zone column through `SYS_EXTRACT_UTC`) and decoded by scoot from the bytes the go-ora copy's sink hands over; a value the target cannot hold goes to a companion text column as Oracle prints it, shown as `[caught]`. `TIMESTAMP(7-9)` is read as text, as today.\n")
+	}
 	if *rawDates {
 		variants = []variant{
 			{label: "C/UTC", opts: optUTC, dates: "C"},
@@ -1005,7 +1143,10 @@ func (r *runner) loaded(st staged, col string) (map[int64]string, error) {
 			break
 		}
 	}
-	if st.caught[col] > 0 {
+	if _, companion := types[col+"__P"]; companion {
+		p := sqltext.DuckName(col + "__P")
+		expr = "CASE WHEN " + p + " IS NOT NULL THEN '[caught] ' || " + p + " ELSE " + expr + " END"
+	} else if st.caught[col] > 0 {
 		expr = "CASE WHEN " + q + " IS NULL THEN '[caught]' ELSE " + expr + " END"
 	}
 	rows, err := r.db.QueryContext(r.ctx, fmt.Sprintf(`SELECT CAST("ID" AS BIGINT), %s FROM %s`, expr, sqltext.DuckName(st.table)))
@@ -1337,13 +1478,18 @@ func (r *runner) sectionQuery() error {
 			rows = append(rows, row)
 			return
 		}
-		ct := g.types[1]
-		meta := ct.DatabaseTypeName()
-		if l, ok := ct.Length(); ok {
-			meta += fmt.Sprintf(" length %d", l)
-		}
-		if p, s, ok := ct.DecimalSize(); ok {
-			meta += fmt.Sprintf(" precision %d scale %d", p, s)
+		meta := ""
+		if g.types == nil {
+			meta = g.meta[1]
+		} else {
+			ct := g.types[1]
+			meta = ct.DatabaseTypeName()
+			if l, ok := ct.Length(); ok {
+				meta += fmt.Sprintf(" length %d", l)
+			}
+			if p, s, ok := ct.DecimalSize(); ok {
+				meta += fmt.Sprintf(" precision %d scale %d", p, s)
+			}
 		}
 		row = append(row, meta, g.goTypes[1])
 		same := ""

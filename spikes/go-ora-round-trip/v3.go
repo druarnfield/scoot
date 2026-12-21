@@ -162,6 +162,13 @@ func (r *runner) sectionV3() error {
 		return nil
 	}
 	var rows [][]string
+	if g.types == nil {
+		for i, m := range g.meta {
+			rows = append(rows, []string{g.names[i], m})
+		}
+		r.table([]string{"column", "as the go-ora copy's RawColumns describes it"}, rows)
+		return nil
+	}
 	for i, ct := range g.types {
 		l, lok := ct.Length()
 		p, s, pok := ct.DecimalSize()
