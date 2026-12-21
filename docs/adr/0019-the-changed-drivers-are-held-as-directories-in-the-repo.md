@@ -1,0 +1,30 @@
+# The changed drivers are held as directories in the repo
+
+Scoot carries changes to both Go drivers: seven to `sijms/go-ora` v3 (ADR 0015's amendment and the round trip of #192) and one added file to `microsoft/go-mssqldb` (ADR 0014). Each changed driver is held as a directory in scoot's own repo, `third_party/go-ora/` and `third_party/go-mssqldb/`, keeping upstream's `go.mod` and module path, and `go.mod` names it with a `replace` to that directory. This is what ADRs 0014 and 0015 call the fork. There is no fork repository, public or private, and nothing is offered upstream for now.
+
+The usual way to carry a changed Go dependency is a fork repository that `go.mod` points to, where git keeps the changes as commits on upstream's and a newer version is a rebase. It was turned down because it means a second repository now. A public one is a published fork, which the owner has not chosen to make for either driver; a private one needs a token in every CI job, the image build and the Windows runner. Either way a change to a driver would span two repositories, and a deleted branch there could break scoot's build. Go's `vendor/` directory was turned down as well: it would hold every module, DuckDB's prebuilt libraries included, and `go mod vendor` overwrites edits made by hand.
+
+With a directory, one clone builds scoot, a change to a driver is reviewed in a scoot pull request, and the build depends on nothing the owner must keep alive elsewhere. What git would have kept, scoot keeps itself:
+
+- A directory is upstream's module complete, tests and README included and nothing trimmed, with scoot's changes applied.
+- Each change is also a numbered patch file beside the directory, one change a file.
+- A manifest names the upstream version and its `h1:` hash: for go-ora the master commit `827975e` (`v3.0.2-0.20261219212846-827975e1f242` at the Go proxy), for go-mssqldb a release tag.
+- A required CI check rebuilds each directory from the proxy's module and the patches and fails on any difference. This is the test ADR 0014 asks for.
+
+This is cheap to leave. The patch files apply to a real fork as commits, and moving to one is a changed `replace` line and a deleted directory; only the weight already in the history stays. If the owner later offers changes upstream a public fork will exist anyway, and moving to it then is the expected way out.
+
+## Consequences
+
+- The repo gains about 17 MB and 450 files of other people's code: go-ora is 12 MB, of which 11.3 MB is one file of character-set tables, and go-mssqldb v1.12.0 is 5.4 MB. A newer version adds every file it changes to the history for good.
+- A directory `replace` has no version, so a tool that matches advisories by module version may not match one for either driver. This was not tested. The manifest's version is what must be watched against upstream's advisories.
+- `go install` of scoot at a version no longer works. A release is the image and the binaries (ADR 0013).
+- Each directory is a module of its own, so scoot's format and vet checks pass over it. Both are marked `-text` in `.gitattributes`, so a Windows checkout leaves them byte for byte as upstream's.
+- The Windows build needs nothing more. The go-ora copy is pure Go, requires no other module, and compiled for windows-amd64 with cgo off (the prototype's copy, compiled once).
+- **The go-ora directory arrives whole,** with every patch and the check, in the first change that imports go-ora (the Oracle fixtures), so scoot is never built against go-ora as upstream has it. `internal/oracle` is its only importer, as `internal/mssql` is go-mssqldb's.
+- **The go-mssqldb directory arrives at the SQL Server target cutover,** with the encoder. Until then scoot builds against the driver as released.
+- **The go-mssqldb addition is one new file** of about 125 lines and edits no file of upstream's, so its patch cannot fail to apply to a newer tag. ADR 0014's amendment left a shorter form with a three-line edit open; it is turned down.
+- **What go-ora carries is closed** at seven changes: an error built only when returned, one coder a result column, one byte read without a slice, the raw sink, a description of each result column, long values and the zoned timestamp handed over raw, and `DrainRawContext`. It does not gain a `TIMESTAMP` column's digits or a way to tell an empty LOB from a NULL one; ADR 0016's hidden columns do that. Any later change to either directory is a decision of its own and a patch file of its own.
+- **A newer upstream version is taken for a named reason only:** a fix scoot needs, a security advisory, or a Go or DuckDB upgrade that forces it. Automated dependency updates leave both drivers alone. Whoever takes one changes the manifest, applies the patches again and mends any that no longer apply. Before it merges it passes the rebuild check, the integration suite, for go-ora the round trip of every mapped Oracle type through scoot's decoders (kept as a test, on XE 21 and the code-page Oracle), and the read floor or the write floor measured on a runner. The owner then runs the Oracle round trip against a 19c by hand.
+- **Nothing is offered upstream for now,** for go-ora as for go-mssqldb. Three of go-ora's changes are plain fixes its maintainer could take as they stand; the raw sink is a new public interface. The owner will consider offering them once scoot has run on the copies in production for a while.
+- **Licences.** go-ora is MIT and go-mssqldb BSD-3-Clause, and each directory keeps upstream's licence file. Each binary archive and the image carry a file of the licence texts of every module linked in, generated when the release is built. No release carries one today. Scoot's repo has no licence of its own, which is not decided here.
+- Not run: the rebuild check, the patches applied to a newer upstream version, and an advisory tool against a directory `replace`.
