@@ -9,4 +9,4 @@ Three alternatives were turned down. A write guard in the project (an `allow_wri
 - Who can write to production is decided by who can read the production variables: Airflow's Connections and whatever holds the env file on the server. That is outside scoot and has to be managed there.
 - A developer who has the production variables can write to production with `--environment prod`. Scoot does not notice.
 - A pipeline with a three-part target writes to a database of that name on whichever instance the environment names. Dev and prod are kept apart for it only when they are separate instances.
-- Passwords never appear in logs, `plan` output, error messages or the state schema; scoot scrubs them from errors relayed by the extensions. Host, port, user, database and service name may be printed.
+- Passwords never appear in logs, `plan` output, error messages or the state schema; scoot scrubs them from errors relayed by the drivers and the servers ("by the extensions" until each extension goes; ADR 0018). Host, port, user, database and service name may be printed.
