@@ -94,7 +94,7 @@ Scoot retries nothing itself, apart from an SSAS source's chunks (see [SSAS sour
 
 ## What you may rely on
 
-**Stable contracts** (fields and values may be added; none is renamed or removed without a version bump):
+**Stable contracts** (fields and values may be added; none is renamed or removed without a new engine version: a minor version before 1.0 and a major one after, with the change listed in the release notes):
 
 - the **exit codes**: 0 did its job and found nothing bad (a `run` where every pipeline is skipped included); 1 did its job and reports a problem (a failed pipeline run, a blocked plan, a validation problem, a failed check); 2 could not do its job (a usage error or any engine error); 130 and 143 for SIGINT and SIGTERM. The highest applies;
 - the **`--format json`** documents of `plan`, `status`, `doctor` and `validate`;

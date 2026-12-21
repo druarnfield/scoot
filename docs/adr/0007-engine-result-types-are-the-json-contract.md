@@ -11,3 +11,17 @@ The alternative was to keep the engine's types private to Go and have the CLI ma
 - Every field is always present, `null` when it does not apply, and lists are never `null`, so a consumer does not have to guess from a missing key.
 - The engine redacts password values from everything that leaves it, so no caller, CLI or transport, ever holds one.
 - The engine writes nothing to stdout, stderr or a logger. What the user sees is entirely the caller's rendering of results and events.
+
+## Amendment: the version is the engine version, and the extension fields leave the contract
+
+*Added 22 December 2026, decided with the owner (#191).*
+
+The first consequence above says a removal "needs a version bump" and does not say of what. Oracle and SQL Server are moving from DuckDB extensions to Go drivers, and three names in the contract exist only for the extensions, so the question had to be answered.
+
+- **The engine version is the contract's version.** No document carries a contract or schema version of its own. A project names its engine version exactly, so nobody takes a new engine without editing that key. Before 1.0 a breaking change is a minor version; from 1.0 it is a major one. Either way the release notes list it. The alternative was a second number in every document, which would be one more thing to keep in step with the first.
+- **The promise starts at the first release.** No version of scoot has been released, and the owner knows of nothing outside the repo that reads the names below. A removal before the first release needs no bump.
+- **Three names are removed, not kept empty,** in the change that removes the last extension (the SQL Server target cutover, when ADR 0007, the install, is retired): the `extensions` key of `--version`, the check code `extension_loads` and the error code `extension_unavailable`. The image's labels for extension versions go with them. If a release has been made before that change, the release that carries it is a minor version and its notes list the three.
+- **Nothing replaces them.** `--version` does not report the drivers' versions: they are compiled in and fixed by the engine version. `doctor` gains no check: `source_connects` and `environment_connects` already test each connection, and with no extension to fail first, every source and the environment are always tried.
+- **Until then the names stay and only what they hold changes.** When Oracle moves to its driver, `doctor` reports one `extension_loads` check where it reported two, so `checks` and `summary.checks` are one fewer, and `extensions` lists `mssql` alone. That is not a change to the contract.
+
+The alternative for `extensions` was to keep the key as an empty list for ever. It would protect a reader that does not exist and would read as though a build could hold extensions. A later round that brings a DuckDB extension back can add a field then, which breaks nothing.
