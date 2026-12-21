@@ -39,3 +39,9 @@ The control transaction, the lock, the swap and the state writes move to the sam
 - Not run: SQL Server 2017 for the encoder, cancel during a copy, and the hold against a server on another machine.
 
 With this, ADR 0002 (no Go driver) is marked superseded, and its text says where each of its consequences went.
+
+## Amendment: encryption becomes a setting
+
+*Added 22 December 2026, decided with the owner (#201).*
+
+The consequence above that says every connection is sent `encrypt=true` and that none of this is a setting of scoot's no longer holds for encryption. From the SQL Server target cutover, what is sent is what the author's keys say (ADR 0017), and a project that sets none is still sent `encrypt=true` and `trustservercertificate=false`. Scoot still writes both out on every connection and never leaves them to the driver's defaults. `connection timeout` and the 16 K packets stay fixed and are not settings.
