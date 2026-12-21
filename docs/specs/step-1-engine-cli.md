@@ -146,7 +146,7 @@ environments:
 - A variable that is set but empty counts as unset. A referenced value is read by the field's type, as a literal is.
 - `plan` and `run` require the variables of the chosen environment and of the sources the selected pipelines use, and no others. All are checked before anything connects; one engine error `missing_env_var` names every unset one. `doctor` checks every source in the project.
 - `trust_server_certificate: true` together with `host_name_in_certificate` is rejected: by `validate` when both are literals, otherwise when the values are resolved.
-- Scoot always encrypts. There is no `encrypt` key and it never sends `Encrypt=no`.
+- Scoot always encrypts. There is no `encrypt` key and it never sends `Encrypt=no`. *(Amended by ADR 0017, #201: once SQL Server is reached through the Go driver, encryption is set by named keys, and a project that sets none is encrypted as before.)*
 
 **Pipeline file.**
 
