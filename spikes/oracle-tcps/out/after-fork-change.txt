@@ -1,0 +1,178 @@
+# After the change to the copy's advanced_nego.go (the service's own error code is read)
+
+# Server rejected
+
+## -port 11531 ENCRYPTION=REQUIRED
+host localhost port 11531 options [ENCRYPTION=REQUIRED] SSL_CERT_FILE="/home/dru/dev/scoot-tcps-go-ora/spikes/oracle-tcps/gen/ca.pem"
+RESULT: REFUSED at connect after 142ms
+  error text: ORA-12660
+  error types: *network.OracleError
+
+## -port 11531 ENCRYPTION=REJECTED
+host localhost port 11531 options [ENCRYPTION=REJECTED] SSL_CERT_FILE="/home/dru/dev/scoot-tcps-go-ora/spikes/oracle-tcps/gen/ca.pem"
+RESULT: CONNECTED after 89ms
+  session protocol: tcp
+  native encryption and integrity: off
+  session time zone after the guard: +00:00
+  driver's own read of row 60: D=2000-02-29T00:00:00Z T=2024-03-01T00:59:59.123456Z Z(utc)=2024-07-02T14:00:00.5Z
+  raw sink read: 5000 rows, 35000 values, sha256 36eff27b70f95774
+
+## -port 11531 DATA\ INTEGRITY=REQUIRED
+host localhost port 11531 options [DATA INTEGRITY=REQUIRED] SSL_CERT_FILE="/home/dru/dev/scoot-tcps-go-ora/spikes/oracle-tcps/gen/ca.pem"
+RESULT: REFUSED at connect after 45ms
+  error text: ORA-12660
+  error types: *network.OracleError
+
+## -port 11531 DATA\ INTEGRITY=REJECTED
+host localhost port 11531 options [DATA INTEGRITY=REJECTED] SSL_CERT_FILE="/home/dru/dev/scoot-tcps-go-ora/spikes/oracle-tcps/gen/ca.pem"
+RESULT: CONNECTED after 104ms
+  session protocol: tcp
+  native encryption and integrity: off
+  session time zone after the guard: +00:00
+  driver's own read of row 60: D=2000-02-29T00:00:00Z T=2024-03-01T00:59:59.123456Z Z(utc)=2024-07-02T14:00:00.5Z
+  raw sink read: 5000 rows, 35000 values, sha256 36eff27b70f95774
+
+## -port 11532 SSL=true ENCRYPTION=REQUIRED DATA\ INTEGRITY=REQUIRED
+host localhost port 11532 options [DATA INTEGRITY=REQUIRED ENCRYPTION=REQUIRED SSL=true] SSL_CERT_FILE="/home/dru/dev/scoot-tcps-go-ora/spikes/oracle-tcps/gen/ca.pem"
+RESULT: REFUSED at connect after 190ms
+  error text: ORA-12660
+  error types: *network.OracleError
+
+## -port 11532 SSL=true ENCRYPTION=REJECTED DATA\ INTEGRITY=REJECTED
+host localhost port 11532 options [DATA INTEGRITY=REJECTED ENCRYPTION=REJECTED SSL=true] SSL_CERT_FILE="/home/dru/dev/scoot-tcps-go-ora/spikes/oracle-tcps/gen/ca.pem"
+RESULT: CONNECTED after 158ms
+  session protocol: tcps
+  native encryption and integrity: off
+  session time zone after the guard: +00:00
+  driver's own read of row 60: D=2000-02-29T00:00:00Z T=2024-03-01T00:59:59.123456Z Z(utc)=2024-07-02T14:00:00.5Z
+  raw sink read: 5000 rows, 35000 values, sha256 36eff27b70f95774
+
+## -port 11531 ENCRYPTION=REQUESTED DATA\ INTEGRITY=REQUESTED
+host localhost port 11531 options [DATA INTEGRITY=REQUESTED ENCRYPTION=REQUESTED] SSL_CERT_FILE="/home/dru/dev/scoot-tcps-go-ora/spikes/oracle-tcps/gen/ca.pem"
+RESULT: CONNECTED after 87ms
+  session protocol: tcp
+  native encryption and integrity: off
+  session time zone after the guard: +00:00
+  driver's own read of row 60: D=2000-02-29T00:00:00Z T=2024-03-01T00:59:59.123456Z Z(utc)=2024-07-02T14:00:00.5Z
+  raw sink read: 5000 rows, 35000 values, sha256 36eff27b70f95774
+
+# Server required
+
+## -port 11531 ENCRYPTION=REQUIRED
+host localhost port 11531 options [ENCRYPTION=REQUIRED] SSL_CERT_FILE="/home/dru/dev/scoot-tcps-go-ora/spikes/oracle-tcps/gen/ca.pem"
+RESULT: CONNECTED after 283ms
+  session protocol: tcp
+  native services on: AES256 Encryption service adapter; SHA1 Crypto-checksumming service adapter
+  session time zone after the guard: +00:00
+  driver's own read of row 60: D=2000-02-29T00:00:00Z T=2024-03-01T00:59:59.123456Z Z(utc)=2024-07-02T14:00:00.5Z
+  raw sink read: 5000 rows, 35000 values, sha256 36eff27b70f95774
+
+## -port 11531 ENCRYPTION=REJECTED
+host localhost port 11531 options [ENCRYPTION=REJECTED] SSL_CERT_FILE="/home/dru/dev/scoot-tcps-go-ora/spikes/oracle-tcps/gen/ca.pem"
+RESULT: REFUSED at connect after 74ms
+  error text: ORA-12660
+  error types: *network.OracleError
+
+## -port 11531 DATA\ INTEGRITY=REQUIRED
+host localhost port 11531 options [DATA INTEGRITY=REQUIRED] SSL_CERT_FILE="/home/dru/dev/scoot-tcps-go-ora/spikes/oracle-tcps/gen/ca.pem"
+RESULT: CONNECTED after 323ms
+  session protocol: tcp
+  native services on: AES256 Encryption service adapter; SHA1 Crypto-checksumming service adapter
+  session time zone after the guard: +00:00
+  driver's own read of row 60: D=2000-02-29T00:00:00Z T=2024-03-01T00:59:59.123456Z Z(utc)=2024-07-02T14:00:00.5Z
+  raw sink read: 5000 rows, 35000 values, sha256 36eff27b70f95774
+
+## -port 11531 DATA\ INTEGRITY=REJECTED
+host localhost port 11531 options [DATA INTEGRITY=REJECTED] SSL_CERT_FILE="/home/dru/dev/scoot-tcps-go-ora/spikes/oracle-tcps/gen/ca.pem"
+RESULT: REFUSED at connect after 110ms
+  error text: ORA-12660
+  error types: *network.OracleError
+
+## -port 11532 SSL=true ENCRYPTION=REQUIRED DATA\ INTEGRITY=REQUIRED
+host localhost port 11532 options [DATA INTEGRITY=REQUIRED ENCRYPTION=REQUIRED SSL=true] SSL_CERT_FILE="/home/dru/dev/scoot-tcps-go-ora/spikes/oracle-tcps/gen/ca.pem"
+RESULT: CONNECTED after 441ms
+  session protocol: tcps
+  native services on: AES256 Encryption service adapter; SHA1 Crypto-checksumming service adapter
+  session time zone after the guard: +00:00
+  driver's own read of row 60: D=2000-02-29T00:00:00Z T=2024-03-01T00:59:59.123456Z Z(utc)=2024-07-02T14:00:00.5Z
+  raw sink read: 5000 rows, 35000 values, sha256 36eff27b70f95774
+
+## -port 11532 SSL=true ENCRYPTION=REJECTED DATA\ INTEGRITY=REJECTED
+host localhost port 11532 options [DATA INTEGRITY=REJECTED ENCRYPTION=REJECTED SSL=true] SSL_CERT_FILE="/home/dru/dev/scoot-tcps-go-ora/spikes/oracle-tcps/gen/ca.pem"
+RESULT: REFUSED at connect after 206ms
+  error text: ORA-12660
+  error types: *network.OracleError
+
+## -port 11531 ENCRYPTION=REQUESTED DATA\ INTEGRITY=REQUESTED
+host localhost port 11531 options [DATA INTEGRITY=REQUESTED ENCRYPTION=REQUESTED] SSL_CERT_FILE="/home/dru/dev/scoot-tcps-go-ora/spikes/oracle-tcps/gen/ca.pem"
+RESULT: CONNECTED after 547ms
+  session protocol: tcp
+  native services on: AES256 Encryption service adapter; SHA1 Crypto-checksumming service adapter
+  session time zone after the guard: +00:00
+  driver's own read of row 60: D=2000-02-29T00:00:00Z T=2024-03-01T00:59:59.123456Z Z(utc)=2024-07-02T14:00:00.5Z
+  raw sink read: 5000 rows, 35000 values, sha256 36eff27b70f95774
+
+# Server accepted
+
+## -port 11531 ENCRYPTION=REQUIRED
+host localhost port 11531 options [ENCRYPTION=REQUIRED] SSL_CERT_FILE="/home/dru/dev/scoot-tcps-go-ora/spikes/oracle-tcps/gen/ca.pem"
+RESULT: CONNECTED after 628ms
+  session protocol: tcp
+  native services on: AES256 Encryption service adapter
+  session time zone after the guard: +00:00
+  driver's own read of row 60: D=2000-02-29T00:00:00Z T=2024-03-01T00:59:59.123456Z Z(utc)=2024-07-02T14:00:00.5Z
+  raw sink read: 5000 rows, 35000 values, sha256 36eff27b70f95774
+
+## -port 11531 ENCRYPTION=REJECTED
+host localhost port 11531 options [ENCRYPTION=REJECTED] SSL_CERT_FILE="/home/dru/dev/scoot-tcps-go-ora/spikes/oracle-tcps/gen/ca.pem"
+RESULT: CONNECTED after 99ms
+  session protocol: tcp
+  native encryption and integrity: off
+  session time zone after the guard: +00:00
+  driver's own read of row 60: D=2000-02-29T00:00:00Z T=2024-03-01T00:59:59.123456Z Z(utc)=2024-07-02T14:00:00.5Z
+  raw sink read: 5000 rows, 35000 values, sha256 36eff27b70f95774
+
+## -port 11531 DATA\ INTEGRITY=REQUIRED
+host localhost port 11531 options [DATA INTEGRITY=REQUIRED] SSL_CERT_FILE="/home/dru/dev/scoot-tcps-go-ora/spikes/oracle-tcps/gen/ca.pem"
+RESULT: CONNECTED after 408ms
+  session protocol: tcp
+  native services on: SHA1 Crypto-checksumming service adapter
+  session time zone after the guard: +00:00
+  driver's own read of row 60: D=2000-02-29T00:00:00Z T=2024-03-01T00:59:59.123456Z Z(utc)=2024-07-02T14:00:00.5Z
+  raw sink read: 5000 rows, 35000 values, sha256 36eff27b70f95774
+
+## -port 11531 DATA\ INTEGRITY=REJECTED
+host localhost port 11531 options [DATA INTEGRITY=REJECTED] SSL_CERT_FILE="/home/dru/dev/scoot-tcps-go-ora/spikes/oracle-tcps/gen/ca.pem"
+RESULT: CONNECTED after 254ms
+  session protocol: tcp
+  native encryption and integrity: off
+  session time zone after the guard: +00:00
+  driver's own read of row 60: D=2000-02-29T00:00:00Z T=2024-03-01T00:59:59.123456Z Z(utc)=2024-07-02T14:00:00.5Z
+  raw sink read: 5000 rows, 35000 values, sha256 36eff27b70f95774
+
+## -port 11532 SSL=true ENCRYPTION=REQUIRED DATA\ INTEGRITY=REQUIRED
+host localhost port 11532 options [DATA INTEGRITY=REQUIRED ENCRYPTION=REQUIRED SSL=true] SSL_CERT_FILE="/home/dru/dev/scoot-tcps-go-ora/spikes/oracle-tcps/gen/ca.pem"
+RESULT: CONNECTED after 407ms
+  session protocol: tcps
+  native services on: AES256 Encryption service adapter; SHA1 Crypto-checksumming service adapter
+  session time zone after the guard: +00:00
+  driver's own read of row 60: D=2000-02-29T00:00:00Z T=2024-03-01T00:59:59.123456Z Z(utc)=2024-07-02T14:00:00.5Z
+  raw sink read: 5000 rows, 35000 values, sha256 36eff27b70f95774
+
+## -port 11532 SSL=true ENCRYPTION=REJECTED DATA\ INTEGRITY=REJECTED
+host localhost port 11532 options [DATA INTEGRITY=REJECTED ENCRYPTION=REJECTED SSL=true] SSL_CERT_FILE="/home/dru/dev/scoot-tcps-go-ora/spikes/oracle-tcps/gen/ca.pem"
+RESULT: CONNECTED after 179ms
+  session protocol: tcps
+  native encryption and integrity: off
+  session time zone after the guard: +00:00
+  driver's own read of row 60: D=2000-02-29T00:00:00Z T=2024-03-01T00:59:59.123456Z Z(utc)=2024-07-02T14:00:00.5Z
+  raw sink read: 5000 rows, 35000 values, sha256 36eff27b70f95774
+
+## -port 11531 ENCRYPTION=REQUESTED DATA\ INTEGRITY=REQUESTED
+host localhost port 11531 options [DATA INTEGRITY=REQUESTED ENCRYPTION=REQUESTED] SSL_CERT_FILE="/home/dru/dev/scoot-tcps-go-ora/spikes/oracle-tcps/gen/ca.pem"
+RESULT: CONNECTED after 763ms
+  session protocol: tcp
+  native services on: AES256 Encryption service adapter; SHA1 Crypto-checksumming service adapter
+  session time zone after the guard: +00:00
+  driver's own read of row 60: D=2000-02-29T00:00:00Z T=2024-03-01T00:59:59.123456Z Z(utc)=2024-07-02T14:00:00.5Z
+  raw sink read: 5000 rows, 35000 values, sha256 36eff27b70f95774

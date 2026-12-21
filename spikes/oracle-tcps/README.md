@@ -52,6 +52,8 @@ The same in every cell over TCPS and over TCP: TCPS changes nothing about the na
 
 **A refusal here is misreported by the driver**: `ORA-00001: Unique constraint violation`, a `*network.OracleError` with `ErrCode` 1. The server sends ORA-12660 in the service's header (seen in the driver's trace of one refusal: `00 00 31 74`); the driver reads the packet header's error flag, 1, as an error code first (`advanced_nego/advanced_nego.go`, `readHeader`) and never gets to it.
 
+**Decided by the owner, 22 December 2026: fixed in the fork.** A fifth change to the copy (+7 -1 in `advanced_nego.go`, `Read`): the header's flag no longer ends the read, so the service's own code is returned. Run after it (`out/after-fork-change.txt`): every refusal is a `*network.OracleError` with `ErrCode` 12660 and the text `ORA-12660` alone (the driver has no message for it), over TCP and TCPS, and every pairing that connected before still connects and reads the same bytes.
+
 ## The guards and the raw sink
 
 All 43 connections that succeeded in `run.sh`, over `tcp` and `tcps`, with native services off, on, or one of the two: the session time zone reads `+00:00` after the guard, the driver's own read returns the same date and timestamps, and the raw sink read is 5,000 rows and 35,000 values with the same SHA-256.
