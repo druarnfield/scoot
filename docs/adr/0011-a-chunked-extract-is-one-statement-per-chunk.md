@@ -11,7 +11,7 @@ The forked extension could skip a failed chunk and finish with the rest. Scoot d
 ## Consequences
 
 - An extract that is not chunked is still one statement, as in ADR 0010.
-- Chunking is offered for SSAS sources only. An Oracle or SQL Server extract read by a Go driver is one statement in one stream (ADR 0013).
+- Chunking is offered for SSAS sources only. An Oracle or SQL Server extract read by a Go driver is one statement in one stream (ADR 0015).
 - A chunk is one chunk value. There is no chunk size, and a chunk that reaches the time limit is not split: it fails the extract, and the author makes the statement cheaper or chunks on a finer column.
 - The engine does not rewrite DAX or MDX. A chunked pipeline whose statement has no placeholder is refused when the run is planned. Chunk values are typed, are rendered as literals for the statement's language, and are started in the order given.
 - The engine does not find chunk values from a column name. The author's list or values statement is the only origin.

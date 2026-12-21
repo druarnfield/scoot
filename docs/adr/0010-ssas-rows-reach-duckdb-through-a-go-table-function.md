@@ -1,6 +1,6 @@
 # SSAS rows are read in Go and reach DuckDB through a Go table function
 
-*Superseded for the hand-off by ADR 0013, which makes this table function the one every source kind read in Go uses, in a package of its own. What follows is the record of the choice for SSAS and of what was measured for it.*
+*Superseded for the hand-off by ADR 0015, which makes this table function the one every source kind read in Go uses, in a package of its own. What follows is the record of the choice for SSAS and of what was measured for it.*
 
 Scoot reads Oracle and SQL Server through DuckDB extensions, so DuckDB does the reading and Go only waits (ADRs 0002 and 0008). SSAS is different. The forked `xmla` extension is being replaced by scoot's own XMLA client, a Go package, so for an SSAS source Go reads the rows and something has to hand them to DuckDB. Scoot does it with a table function written in Go: the extract is still one DuckDB statement, `CREATE TABLE … AS SELECT <stage expressions> FROM <the function>`, and the function hands DuckDB batches of rows the XMLA client has already read and typed. An extract read in chunks is one such statement for each chunk (ADR 0011).
 
