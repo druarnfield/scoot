@@ -92,6 +92,23 @@ func (session *basicSession) GetInt(size int, compress bool, bigEndian bool) (in
 	return int(temp), nil
 }
 
+// GetClrView is GetClr with no copy when the whole value is already in the
+// input buffer: the slice it returns is then valid only until the next read.
+func (session *basicSession) GetClrView() ([]byte, error) {
+	if session.inBuffer != nil && session.inBuffer.Len() > 0 {
+		nb := session.inBuffer.Bytes()[0]
+		if nb == 0 || nb == 0xFF || nb == 0xFD {
+			_, _ = session.inBuffer.ReadByte()
+			return nil, nil
+		}
+		if nb != 0xFE && session.inBuffer.Len() > int(nb) {
+			_, _ = session.inBuffer.ReadByte()
+			return session.inBuffer.Next(int(nb)), nil
+		}
+	}
+	return session.GetClr()
+}
+
 // GetClr reed variable length bytearray from input buffer
 func (session *basicSession) GetClr() (output []byte, err error) {
 	var nb byte

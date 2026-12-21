@@ -94,6 +94,7 @@ type NLSData struct {
 	Charset         string
 }
 type Connection struct {
+	rawSink           RawSink
 	State             ConnectionState
 	LogonMode         LogonMode
 	autoCommit        bool
