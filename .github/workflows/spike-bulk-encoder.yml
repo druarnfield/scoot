@@ -1,13 +1,13 @@
 name: Spike - bulk encoder cross-check
 
-# Throwaway, for issues #172 and #175: the benchmark of spikes/go-bulk-write on a second
+# Throwaway, for issues #172, #175 and #185: the benchmark of spikes/go-bulk-write on a second
 # machine. Lives on the prototype branch only and is never merged. A standard
 # runner has 4 cores, with the client and SQL Server on the same machine, so
 # the eight-connection rows are CPU-bound and say little.
 on:
   push:
     branches:
-      - "prototype/vector-bulk-encoder"
+      - "prototype/encoder-type-round-trip"
     paths:
       - ".github/workflows/spike-bulk-encoder.yml"
       - "spikes/go-bulk-write/gha-run"
@@ -30,7 +30,7 @@ jobs:
       SCOOT_TEST_MSSQL_PORT: "11433"
       SCOOT_TEST_MSSQL_USER: sa
       SCOOT_TEST_MSSQL_PASSWORD: Scoot-test-0nly
-      OUT: results-gha-slices.jsonl
+      OUT: results-gha-types185.jsonl
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -56,15 +56,23 @@ jobs:
         run: set -o pipefail; ./bulkwrite -rows 1000 -varcharcheck | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Benchmark
         run: |
-          ./run.sh slice8 5
+          ./run.sh types185 5
           cat run.err || true
+      - name: Every target type, cell by cell
+        run: |
+          GODEBUG=asyncpreemptoff=1 ./bulkwrite -rows 1000 -typecheck -typesout type-cells-gha.jsonl > type-check-gha.md
+          grep '^totals' type-check-gha.md | tee -a "$GITHUB_STEP_SUMMARY"
+          GODEBUG=asyncpreemptoff=1 ./bulkwrite -rows 1000 -roundprobe | tee round-probe-gha.md | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Summary
         if: always()
         run: ./summ.py "$OUT" | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: results-gha-slices
+          name: results-gha-types185
           path: |
-            spikes/go-bulk-write/results-gha-slices.jsonl
+            spikes/go-bulk-write/results-gha-types185.jsonl
+            spikes/go-bulk-write/type-cells-gha.jsonl
+            spikes/go-bulk-write/type-check-gha.md
+            spikes/go-bulk-write/round-probe-gha.md
             spikes/go-bulk-write/run.err
