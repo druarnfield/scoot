@@ -68,7 +68,7 @@ func (r *records) Release() {
 		r.bld.Release()
 	}
 }
-func (r *records) Schema() *arrow.Schema         { return r.schema }
+func (r *records) Schema() *arrow.Schema          { return r.schema }
 func (r *records) Record() arrow.RecordBatch      { return r.cur }
 func (r *records) RecordBatch() arrow.RecordBatch { return r.cur }
 func (r *records) Err() error                     { return r.err }

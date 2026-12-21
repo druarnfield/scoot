@@ -57,7 +57,7 @@ type result struct {
 	Handoff string `json:"handoff,omitempty"`
 	Reader  string `json:"reader,omitempty"`
 	// Driver says which go-ora the binary was built with (ticket #188).
-	Driver string `json:"driver,omitempty"`
+	Driver  string `json:"driver,omitempty"`
 	Guard   string `json:"guard,omitempty"`
 	Strings string `json:"strings,omitempty"`
 	// Driver settings asked for; zero or empty is the driver's default.
@@ -66,7 +66,7 @@ type result struct {
 	Packet   int    `json:"packet_size,omitempty"`
 	// The packet size the server reports for the reading session.
 	ServerPacket int64 `json:"server_packet_size,omitempty"`
-	Streams  int    `json:"streams,omitempty"`
+	Streams      int   `json:"streams,omitempty"`
 	// Threads the parallel table function may run on; 0 is DuckDB's own.
 	FnThreads int `json:"function_threads,omitempty"`
 	Batch     int `json:"batch_rows,omitempty"`
@@ -685,7 +685,7 @@ func doSetup(ctx context.Context) error {
 			func() error {
 				return run(fmt.Sprintf(`CREATE USER %s IDENTIFIED BY "%s" DEFAULT TABLESPACE USERS QUOTA UNLIMITED ON USERS`, oraSchema, oraConfig().Password), "ORA-01920")
 			},
-			func() error { return run("DROP TABLE " + table + " PURGE", "ORA-00942") },
+			func() error { return run("DROP TABLE "+table+" PURGE", "ORA-00942") },
 			func() error { return run(fmt.Sprintf("CREATE TABLE %s (%s)", table, sh.ddl)) },
 			func() error {
 				return run(fmt.Sprintf("INSERT /*+ APPEND */ INTO %s SELECT %s FROM %s", table, sh.gen, oraGenerator(sh.rows)))

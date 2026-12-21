@@ -18,13 +18,13 @@ import (
 type kind uint8
 
 const (
-	kString kind = iota // VARCHAR
-	kBytes              // BLOB
-	kFloat64            // DOUBLE
-	kFloat32            // FLOAT
-	kInt64              // BIGINT
-	kBool               // BOOLEAN
-	kTime               // TIMESTAMP
+	kString  kind = iota // VARCHAR
+	kBytes               // BLOB
+	kFloat64             // DOUBLE
+	kFloat32             // FLOAT
+	kInt64               // BIGINT
+	kBool                // BOOLEAN
+	kTime                // TIMESTAMP
 )
 
 func (k kind) duck() string {
