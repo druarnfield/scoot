@@ -38,3 +38,4 @@ go-ora as pinned landed tables in 4.4 to 8.8 times the extension's time on the r
 - It is conditional on a round trip of every mapped Oracle type through scoot's decoders (#192). The fallback is the driver's own decoding with the three small changes, at 2.8 to 5.4 times the extension's time.
 - Not built: a database character set that is not UTF-8, and LOBs through the sink.
 - Not decided: how the fork is held in the build, and whether any change is offered upstream.
+- *Added 22 December 2026 (#200).* Both are decided in ADR 0019: the fork is a directory in scoot's repo that `go.mod` names with a `replace`, and nothing is offered upstream for now. Since this amendment the round trip (#192) confirmed the sink, dropped the fallback and added three changes to the four above, and the floor is treated as met on every table (#193).
