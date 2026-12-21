@@ -51,6 +51,13 @@ Carried over unchanged from tickets #162 and #174, and seen again: the session t
 - `RawDriverSink`: a column that is not plain bytes on the wire (`ROWID`, `UROWID`, `JSON`) is read by the driver's own coder and given to the sink once its fetch is read. No `table` pipeline needs it if `ROWID` is read through `ROWIDTOCHAR` and `JSON` through `JSON_SERIALIZE`; a query selecting one as it is does.
 - `DrainRawContext`.
 
+### The owner's choices, 21 December 2026
+
+- **The raw sink is confirmed for the spec.** The fallback, the driver's own decoding with the three small changes, is dropped.
+- **A zoned timestamp lands as Oracle prints it.** Difference 1 is accepted: the spec records it beside the `TIMESTAMP(7-9)` limit ticket #181 lifted.
+- **Cancel is both:** the sink returns the context's error at each row, and the drain is `DrainRawContext`. The connection is closed after a cancel, not reused.
+- **`ROWID`, `UROWID` and `JSON` go through read expressions, and `RawDriverSink` leaves the copy.** A `table` pipeline reads `ROWIDTOCHAR(col)` and `JSON_SERIALIZE(col RETURNING CLOB)`. Ticket #181's wrap of a query puts the same expression in place of such a column, where it would have added a hidden `NVL2` column for `ROWID` and `UROWID`. The expressions were run here on tables; the wrap of a query was not.
+
 ### Not run
 
 A 19c. A server whose clock is not at UTC, and a region-named `DBTIMEZONE` (both were run on tickets #162 and #174 by changing the code-page service; not repeated here, by the owner's choice). Invalid bytes in a UTF-8 database (21 refuses to store them). The table with LOB columns and repeated values on the code-page Oracle, where the extension reads no CLOB. Speed. The harness keeps every row's bytes before decoding, because it learns its columns after the first rows arrive; scoot knows its columns before it reads.
