@@ -2,7 +2,7 @@
 
 A throwaway prototype for ticket #193 (map #152), on the harness of tickets #161 and #188 (`README.md`, `README-fork.md`). Never merged.
 
-**Answer.** Yes, and it brings the wide table inside the read floor, but only when the strings also reach DuckDB in one call a column. Packing them without Go strings is not enough on its own. Whether the floor is now met on every table is the owner's to decide.
+**Answer.** Yes, and it brings the wide table inside the read floor, but only when the strings also reach DuckDB in one call a column. Packing them without Go strings is not enough on its own. Decided by the owner on 22 December 2026: the floor of 1.25 is treated as met on every table on the read as it is, and one call a column is a later improvement the spec lists and does not carry.
 
 ## The figures
 
