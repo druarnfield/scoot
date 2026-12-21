@@ -50,6 +50,17 @@ for rep in $(seq 1 "$reps"); do
         ext -shape text -target heap -conns "$conns"
         enc -shape text -target heap -conns "$conns" -packet 16383
         ;;
+      types185)
+        # Issue #185: the text table with char and varchar declared nvarchar
+        # on the wire, against the extension and against the encoder's own
+        # code page 1252 encoding. One scan hands out the chunks (issue #175).
+        variants=("ext" "enc -wire nvarchar" "enc -wire native")
+        for i in 0 1 2; do
+          v=${variants[$(((i + rep - 1) % 3))]}
+          if [ "$v" = ext ]; then ext -shape text -target heap -conns "$conns"
+          else ${v%% *} ${v#* } -shape text -target heap -conns "$conns" -packet 16383 -slicing scan; fi
+        done
+        ;;
       slice8)
         # Issue #175: the slice reads at eight connections, each against the
         # extension, on all three tables. The order turns with the repetition

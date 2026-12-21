@@ -120,7 +120,8 @@ func loadEncScan(ctx context.Context, duck, ms *sql.DB, columns []string, query 
 					err = mconn.Raw(func(dc any) error {
 						bulk := dc.(*mssql.Conn).CreateBulkContext(ctx, table, columns)
 						bulk.Options.Tablock = tablock
-						dst, err := bulk.Start()
+						bulk.Options.KeepNulls, bulk.Options.CheckConstraints, bulk.Options.FireTriggers = true, true, true
+						dst, err := bulk.StartAs(wire)
 						if err != nil {
 							return err
 						}

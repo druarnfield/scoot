@@ -215,6 +215,7 @@ type result struct {
 	// slice; scan: one scan handing chunks to the connections), the thread
 	// count set around the load (0: left alone) and what it was restored to,
 	// the scan's time inside DuckDB's fetch, and the side query's runs.
+	Wire         string  `json:"wire_mode,omitempty"` // issue #185
 	Slicing      string  `json:"slicing,omitempty"`
 	LoadThreads  int     `json:"load_threads,omitempty"`
 	ThreadsAfter int     `json:"duckdb_threads_after,omitempty"`
@@ -245,6 +246,14 @@ func main() {
 	loadThreads := flag.Int("loadthreads", 0, "enc path: SET threads to this just before the load and restore it after; 0 leaves it alone")
 	duckThreads := flag.Int("duckthreads", 0, "SET threads to this before staging and leave it; 0 is DuckDB's default, one a core (a 4-core runner made to fan out as a 16-core machine does)")
 	side := flag.Bool("side", false, "run an aggregate over the staged table again and again while the load runs, as something else DuckDB might be doing")
+	types := flag.Bool("typecheck", false, "issue #185: load every target type by the encoder and by the extension, compare every cell, and exit")
+	typesOut := flag.String("typesout", "type-cells.jsonl", "typecheck: where every cell goes, a JSON line each")
+	skip := flag.String("skip", "", "typecheck: leave out the cases whose column type contains this (a server with no UTF8 collations)")
+	only := flag.String("only", "", "typecheck: only the cases whose column type contains this")
+	flag.StringVar(&wireMode, "wire", "nvarchar", "enc path: how char and varchar are declared in the copy: nvarchar | nvarchar-all | native")
+	flag.StringVar(&roundMode, "round", "extension", "enc path: a time finer than the wire type holds: extension (as the extension was measured to) | halfup")
+	round := flag.Bool("roundprobe", false, "issue #185: many times around every rounding tie into each date and time type, by both paths, and exit")
+	dump := flag.Bool("rounddump", false, "issue #185: every microsecond of a second through the extension into datetime2(n), and where the landed value steps")
 	install := flag.Bool("install", false, "install the mssql extension from the community repository, print its version, and exit")
 	flag.Parse()
 	if *install {
@@ -281,6 +290,7 @@ func main() {
 			res.Read = "stream"
 		}
 		res.Slicing, res.LoadThreads = *slicing, *loadThreads
+		res.Wire = wireMode
 	}
 
 	ctx := context.Background()
@@ -323,6 +333,18 @@ func main() {
 	ms, err := sql.Open("sqlserver", dsn)
 	check(err)
 	defer ms.Close()
+	if *dump {
+		roundDump(duck, ms, host, port, user, password, *database)
+		return
+	}
+	if *round {
+		roundProbe(ctx, duck, ms, host, port, user, password, *database)
+		return
+	}
+	if *types {
+		typeCheck(ctx, duck, ms, host, port, user, password, *database, *typesOut, *only, *skip)
+		return
+	}
 	if *varchar {
 		varcharCheck(ctx, duck, ms, host, port, user, password, *database)
 		return
