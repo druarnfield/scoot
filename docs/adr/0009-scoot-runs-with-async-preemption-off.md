@@ -1,5 +1,16 @@
 # Scoot runs with Go's asynchronous preemption off
 
+*Retired from the SQL Server target cutover, decided with the owner on 21 December 2026. The restart exists for the `mssql` extension's `poll()`. When the extension goes (ADR 0014), no C code in the process waits on a socket: the Go drivers read through Go's own network poller, which signals do not interrupt, and the DuckDB binding cancels with `duckdb_interrupt`, not a signal. That is read from the Go runtime's and the binding's source. What was run is narrower: the SSAS source's tests pass on Windows with asynchronous preemption on. So the restart is removed on evidence the cutover itself must produce:*
+
+- *The probe described below, which sends SIGURG to every thread of the process every 50 ms, is rebuilt as a test; it was never kept in the repo. With Go's preemption on and the probe running, 10 of 10 must pass for each of a go-ora read, a go-mssqldb read, the control transaction and a bulk load.*
+- *The integration suite passes with asynchronous preemption on, which is how it runs once the restart is gone.*
+
+*If the probe fails on any of the four, the restart stays and this note is wrong.*
+
+*Until then the restart stays, and from the Oracle read cutover more of scoot's Go code computes under it: the decoders for go-ora and the reading of go-mssqldb's rows. The rule below for the XMLA client's row reader holds for them too: their loops are built around function calls. This was accepted without measuring. On Windows the restart is absent from the first build: it cannot work there and Go does not preempt by signal.*
+
+*When the restart is removed, `internal/ssas/preempt_test.go` changes in the same commit, and the loop rule, which ADR 0010 points here for, falls away. The text below is kept as the record of the fault and of what was measured.*
+
 Integration tests lost SQL Server connections at random: "Failed to receive TDS packet", "Connection closed while waiting for COLMETADATA", a dead run-lock connection, and once "Failed to receive PRELOGIN response: Poll failed: Interrupted system call". The evidence points to a signal, not the network. Go preempts a goroutine that has run too long by sending its thread SIGURG, and a thread that has just entered a call into DuckDB can still receive one. The `mssql` extension (v0.3.0, `hugr-lab/mssql-extension`, `src/tds/tds_socket.cpp` and `tds_tls_impl.cpp`) waits for data with `poll()`, and on Linux `poll()` interrupted by a signal fails with EINTR whatever `SA_RESTART` says. The extension does not wait again: `TdsSocket::WaitForReady` reports "Poll failed", which most callers read as a timeout and, with no query timeout set, as a lost connection; TLS reads through `SSL_read` with a receive timeout end the same way. `oracle_scanner` 0.9.0 waits again after EINTR and is not affected.
 
 So every process that links `internal/duck`, which is every process that can load the extensions, starts itself again in place (`execve` of `/proc/self/exe`, same pid, arguments, open files and exit code) with `asyncpreemptoff=1` added to `GODEBUG`, before `main` runs. The Go runtime then sends no preemption signals. A `GODEBUG` that already sets `asyncpreemptoff`, to any value, is left alone, so the restart happens once and a person can turn preemption back on.

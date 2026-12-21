@@ -25,3 +25,16 @@ The seam has no value type of its own. Each kind decodes a driver's value once, 
 - The settings the measurements were taken with are fixed, and none is a setting of scoot's: the driver's own rows and not `database/sql`'s `Scan` (5 to 25% slower), go-ora's `PREFETCH_ROWS` at 1,000 with LOBs read inline (`LOB FETCH=STREAM` took 16 times as long), and 16 K packets for go-mssqldb.
 - The build must not be slower than the figures on the read floor ticket (#161), measured the same way on a runner.
 - Not measured: a database on another machine, an Oracle 19c, and a query pipeline.
+
+## Amendment: Oracle is read through a fork of go-ora, to a floor
+
+*Added 21 December 2026, decided with the owner (#188). The hand-off above stands. Two of its consequences change for Oracle: the read settings, and what the build is held to.*
+
+go-ora as pinned landed tables in 4.4 to 8.8 times the extension's time on the runners this was measured on, and the time was in allocation, about 5 objects a value. So scoot carries a fork of go-ora v3 with four changes: three small ones (32 lines) and a raw sink (92 lines), which hands each column's bytes as the server sent them to the caller. Scoot decodes every Oracle value itself, straight into the typed columns of this ADR's seam. Measured twice on 4-core GitHub runners with `PREFETCH_ROWS` at 1,000, this landed a 10-column table in 1.09 to 1.13 of the extension's time, a table of dates in 0.96, and a 30-column table in 1.19 and 1.28, each the extension's by count, types and checksum.
+
+- **The Oracle read floor is 1.25 times the extension's time on one stream,** with `PREFETCH_ROWS` at 1,000, in place of "not slower than the figures on the read floor ticket". It is provisional on wide tables until their strings are looked at (#193). For SQL Server the consequence above is unchanged.
+- "The driver's own rows" above now means, for Oracle, the fork's raw sink.
+- The sink carries the date decoder of ADR 0003's amendment.
+- It is conditional on a round trip of every mapped Oracle type through scoot's decoders (#192). The fallback is the driver's own decoding with the three small changes, at 2.8 to 5.4 times the extension's time.
+- Not built: a database character set that is not UTF-8, and LOBs through the sink.
+- Not decided: how the fork is held in the build, and whether any change is offered upstream.

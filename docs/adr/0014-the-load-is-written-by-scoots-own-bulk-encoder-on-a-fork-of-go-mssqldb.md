@@ -23,3 +23,19 @@ The control transaction, the lock, the swap and the state writes move to the sam
 - The streaming read uses a DuckDB C API call the binding marks deprecated. The engine's pin on an exact DuckDB version keeps it available; a DuckDB upgrade must check it is still there.
 - Moving to a new driver release means moving the fork's tag. A test holds the fork to an upstream tag plus the added file.
 - Not run: the control transaction on the driver (six checks, #184), and the encoder on `time`, `datetimeoffset`, `uniqueidentifier`, `money`, `real`, the legacy `datetime` and a timestamp finer than its column's scale (#185).
+
+## Amendment: what the control-transaction checks and the type round trip settled
+
+*Added 21 December 2026, from the two runs the last consequence above names (#184 and #185). Decided with the owner.*
+
+- **The control transaction holds on the driver.** Five of the six checks passed on SQL Server 2019 and 2017 with go-mssqldb v1.12.0, unpatched. A cancelled lock wait, `TRUNCATE` or `SWITCH` returns in milliseconds.
+- **`SET XACT_ABORT ON` is the first batch after `BeginTx`, before the lock,** so no statement of the control transaction runs without it. ADR 0002 took the lock first; on the driver the order has no effect.
+- **The error is read before the return status.** A cancelled lock wait leaves the status at 0.
+- **The keep-alive stays.** The hour-long hold passed over loopback only, which says nothing of a firewall. One run would retire it: the same hold against a server on another machine.
+- **Scoot keeps each connection's socket.** When the bounded wait around `Rollback` or `Commit` runs out, scoot closes the socket; closing the connection hangs with it. The connector's dialer, inside `internal/mssql`, keeps the socket.
+- **The fork carries no fix for the driver's hang after an error in a transaction.** It was reproduced only with `XACT_ABORT` off.
+- **`nvarchar` on the wire stands, and the fallback is not needed.** Every cell the check before writing lets through lands as the extension's, once the encoder declares the extension's wire types, asks for `KEEP_NULLS`, `CHECK_CONSTRAINTS` and `FIRE_TRIGGERS` as it does, and copies its rounding. The text table took 1.02, 0.83 and 0.97 of the extension's time at one, four and eight connections on a runner.
+- **The addition to the driver is about 125 lines in one new file,** or about 40 with a three-line edit to an existing function. It is still one fork on an upstream tag.
+- Not run: SQL Server 2017 for the encoder, cancel during a copy, and the hold against a server on another machine.
+
+With this, ADR 0002 (no Go driver) is marked superseded, and its text says where each of its consequences went.

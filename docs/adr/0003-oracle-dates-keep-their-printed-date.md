@@ -24,3 +24,11 @@ go-ora builds a date from the year, month and day Oracle prints, so its dates al
 - The decoder is registered on the driver, so it holds for every Oracle connection of the process. It depends on a call go-ora has only from v3.
 - Its speed has not been measured. It was chosen on condition that a run on a runner shows it no slower than the hidden text column; if it is slower, the hidden text column is the fallback.
 - The session time zone is still set to +00:00, and a `TIMESTAMP WITH LOCAL TIME ZONE` is still read through `SYS_EXTRACT_UTC` (ADR 0008).
+
+### What later tickets settled
+
+*Added 21 December 2026. This replaces the two bullets above on how the decoder is registered and on its speed.*
+
+- The decoder is no longer registered on the driver as a coder for dates. Scoot carries a fork of go-ora with a raw sink, which hands every column's bytes as the server sent them to scoot's own decoders (ADR 0015's amendment). The date decoder is one of them, and the companion text column is unchanged.
+- Its speed was measured twice on 4-core GitHub runners: a table of dates, each with its companion column, landed in 0.93 to 0.96 of the extension's time, against 3.86 and 4.27 for the hidden text column. The condition above is met and the hidden text column is no longer the fallback on speed.
+- Not yet run through the sink: the twelve dates and a date before year 1 reaching the companion column. The decoders are conditional on a round trip of every mapped Oracle type against `oracle_scanner` (#192). If it fails, the fallback is go-ora's own decoding with the hidden text column.
