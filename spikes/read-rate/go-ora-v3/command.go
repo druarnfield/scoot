@@ -46,6 +46,7 @@ type defaultStmt struct {
 	// disableCompression bool
 	_hasLONG          bool
 	_hasBLOB          bool
+	rawPending        []Row
 	_hasMoreRows      bool
 	_hasReturnClause  bool
 	_noOfRowsToFetch  int
@@ -2232,6 +2233,9 @@ func (stmt *Stmt) _query() (*DataSet, error) {
 
 func (stmt *defaultStmt) decodePrim(resultSet *ResultSet) error {
 	var err error
+	if len(stmt.rawPending) > 0 {
+		return stmt.flushRawPending(stmt.connection.rawSink)
+	}
 	// convert from go-ora primitives to sql primitives
 	for rowIndex, row := range resultSet.rows {
 		for colIndex, _ := range stmt.columns {

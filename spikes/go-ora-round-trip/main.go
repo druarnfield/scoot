@@ -25,7 +25,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/duckdb/duckdb-go/v2"
-	go_ora "github.com/sijms/go-ora/v2"
+	go_ora "github.com/sijms/go-ora/v3"
 
 	"github.com/druarnfield/scoot/internal/definition"
 	"github.com/druarnfield/scoot/internal/duck"
@@ -123,6 +123,9 @@ func (r *runner) goDB(opts map[string]string) *sql.DB {
 			real[k] = v
 		}
 	}
+	if *fastLoginOff {
+		real["FAST LOGIN"] = "FALSE"
+	}
 	sort.Strings(keys)
 	key := strings.Join(keys, "&")
 	if db, ok := r.gos[key]; ok {
@@ -202,6 +205,21 @@ func (r *runner) run(only string) error {
 	if err != nil {
 		return fmt.Errorf("extension connect: %w", err)
 	}
+	if *noJSON {
+		var keep []probe
+		for _, p := range mainProbes {
+			if p.typ != "JSON" {
+				keep = append(keep, p)
+			}
+		}
+		mainProbes = keep
+	}
+	if *rawDates {
+		if err := registerRawDates(r.goDB(optUTC)); err != nil {
+			return err
+		}
+		mainVariants = []variant{{label: "go-ora, option C (dates printed from their raw bytes)", opts: optUTC, dates: "C"}}
+	}
 	if err := r.goDB(optUTC).PingContext(r.ctx); err != nil {
 		return fmt.Errorf("go-ora connect: %w", err)
 	}
@@ -209,7 +227,7 @@ func (r *runner) run(only string) error {
 	goOraVersion := "?"
 	if info, ok := debug.ReadBuildInfo(); ok {
 		for _, m := range info.Deps {
-			if strings.HasPrefix(m.Path, "github.com/sijms/go-ora") {
+			if m.Path == "github.com/sijms/go-ora/v3" {
 				goOraVersion = m.Path + " " + m.Version
 			}
 		}
@@ -222,6 +240,7 @@ func (r *runner) run(only string) error {
 	r.p("Written by `spikes/go-ora-round-trip`. Connected with host, port, service name, user and password only, through `go_ora.BuildUrl`.\n")
 	r.table([]string{"what", "value"}, [][]string{
 		{"go-ora", goOraVersion},
+		{"go-ora URL options on every connection", map[bool]string{true: "`FAST LOGIN=FALSE`, without which v3 does not connect to this server", false: "none but the path's own"}[*fastLoginOff]},
 		{"oracle_scanner", extn.Version},
 		{"Oracle release", banner},
 		{"database character set", charset},
@@ -242,6 +261,7 @@ func (r *runner) run(only string) error {
 		{"sweep", r.sectionSweep},
 		{"bytes", func() error { return r.sectionBytes(charset) }},
 		{"query", r.sectionQuery},
+		{"v3", r.sectionV3},
 	}
 	for _, s := range sections {
 		if only != "" && !strings.Contains(","+only+",", ","+s.name+",") {
@@ -429,6 +449,9 @@ func (r *runner) goQuery(opts map[string]string, query string) (*goRows, error) 
 			return nil, err
 		}
 		for i, v := range vals {
+			if b, ok := v.([]byte); ok && b == nil && *nilBytesNull {
+				vals[i], v = nil, nil
+			}
 			if v != nil {
 				seen[i][fmt.Sprintf("%T", v)] = true
 			}
@@ -609,6 +632,9 @@ func (r *runner) goPath(obj source.OracleObject, cols []source.Column, def defin
 				text = "TO_CHAR(" + q + ", 'SYYYY-MM-DD HH24:MI:SS')"
 			}
 			switch {
+			case v.dates == "C" && !strings.Contains(c.Type, "TIME ZONE"):
+				// Binary, printed by scoot's own coder: every digit count.
+				item = inner
 			case digits > 6 || v.dates == "A":
 				item = text
 			case v.dates == "B":
@@ -629,7 +655,7 @@ func (r *runner) goPath(obj source.OracleObject, cols []source.Column, def defin
 	query := "SELECT " + strings.Join(items, ", ") + " FROM " + obj.Quoted()
 	g, err := r.goQuery(v.opts, query)
 	if err != nil {
-		st.err = fmt.Errorf("go-ora read: %w", err)
+		st.err = fmt.Errorf("go-ora read: %w (%s)", err, r.whichItems(v.opts, items, obj.Quoted()))
 		return st
 	}
 	if v.dates == "fields" {
@@ -663,7 +689,7 @@ func (r *runner) goPath(obj source.OracleObject, cols []source.Column, def defin
 			switch {
 			case digits > 6:
 				// As today: the printed text, parsed by the check.
-			case v.dates == "A":
+			case v.dates == "A" || v.dates == "C":
 				godef.Columns[i].OracleDate = definition.OraclePrinted
 				if local {
 					godef.Columns[i].OracleDate = definition.OraclePrintedUTC
@@ -938,6 +964,15 @@ func (r *runner) sectionDates() error {
 		{label: "asis/UTC, session zone left", opts: optClient, dates: "asis"},
 		{label: "B/Sydney", opts: optSydney, dates: "B"},
 	}
+	if *rawDates {
+		variants = []variant{
+			{label: "C/UTC", opts: optUTC, dates: "C"},
+			{label: "C/no option", opts: optNone, dates: "C"},
+			{label: "C/Sydney", opts: optSydney, dates: "C"},
+			{label: "C/UTC, session zone left", opts: optClient, dates: "C"},
+		}
+		r.p("**This run is option C**: scoot's own coder is registered with `AddParameterCoder` for `DATE` and `TIMESTAMP` result columns and prints each value from Oracle's bytes; a local time zone column is read through `SYS_EXTRACT_UTC`, which makes it a `TIMESTAMP`. The text is parsed as today's `TIMESTAMP(7-9)` is.\n")
+	}
 	r.p("Paths: **ext** is today's. The go-ora paths are named `<dates>/<SERVER LOCATION>`: `asis` binary values with no relabel; `asis+relabel` the same with ADR 0003's relabel run on them; `A` every date read as `TO_CHAR` text and parsed as today's `TIMESTAMP(7-9)` is; `B` binary values and a hidden `CASE WHEN col < 1582-10-15 THEN TO_CHAR(col) END` column; `ltzraw` as `asis` with a local time zone column read without `SYS_EXTRACT_UTC`; `fields` as `asis` with each `time.Time` rebuilt from its fields in UTC before staging. `TIMESTAMP(9)` columns are read as text on every path, as today.\n")
 	for _, t := range []tableSpec{{name: "DATES", probes: dateProbes(earlyDates)}, {name: "UNLOADABLE", probes: dateProbes(unloadableDates)}} {
 		if err := r.datesTable(t, variants); err != nil {
@@ -1123,6 +1158,18 @@ func (r *runner) sectionSweep() error {
 		for rows.Next() {
 			var d time.Time
 			var text string
+			if *rawDates {
+				var raw any
+				if err := rows.Scan(&raw, &text); err != nil {
+					rows.Close()
+					return err
+				}
+				n++
+				if got := strings.TrimSpace(fmt.Sprint(raw)); len(got) < 10 || got[:10] != text {
+					bad = append(bad, text+"→"+got)
+				}
+				continue
+			}
 			if err := rows.Scan(&d, &text); err != nil {
 				rows.Close()
 				return err
