@@ -38,15 +38,15 @@ func kindOf(db, name string) (kind, error) {
 		switch {
 		case n == "NUMBER":
 			return kString, nil // go-ora gives every NUMBER as exact text
-		case n == "IBDOUBLE":
+		case n == "IBDOUBLE", n == "BINARY_DOUBLE":
 			return kFloat64, nil
-		case n == "IBFLOAT":
+		case n == "IBFLOAT", n == "BINARY_FLOAT":
 			return kFloat32, nil
 		case n == "DATE", strings.HasPrefix(n, "TIMESTAMP"):
 			return kTime, nil
-		case n == "CHAR", n == "NCHAR", n == "LONGVARCHAR", n == "LONG", n == "OCICLOBLOCATOR":
+		case n == "CHAR", n == "NCHAR", n == "LONGVARCHAR", n == "LONG", n == "OCICLOBLOCATOR", n == "VARCHAR2", n == "NVARCHAR2", n == "CLOB", n == "NCLOB":
 			return kString, nil
-		case n == "RAW", n == "LONGRAW", n == "OCIBLOBLOCATOR":
+		case n == "RAW", n == "LONGRAW", n == "OCIBLOBLOCATOR", n == "LONG RAW", n == "BLOB":
 			return kBytes, nil
 		}
 		return 0, fmt.Errorf("go-ora column type %q has no kind here", name)

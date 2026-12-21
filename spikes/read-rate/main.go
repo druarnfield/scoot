@@ -32,7 +32,7 @@ import (
 	"time"
 
 	_ "github.com/microsoft/go-mssqldb"
-	go_ora "github.com/sijms/go-ora/v2"
+	go_ora "github.com/sijms/go-ora/v3"
 
 	"github.com/druarnfield/scoot/internal/duck"
 	"github.com/druarnfield/scoot/internal/engine"
@@ -122,12 +122,22 @@ var (
 	depth    = flag.Int("queue", 4, "go path: batches that may wait for DuckDB")
 	duckSet  = flag.String("duckset", "", "DuckDB statements to run first, separated by ;")
 	profile  = flag.String("cpuprofile", "", "write a CPU profile of the read here")
+	memProf  = flag.String("memprofile", "", "write an allocation profile of the whole run here (every allocation sampled)")
 	refDir   = flag.String("refdir", ".", "where the reference files are")
 	rep      = flag.Int("rep", 0, "the repetition this run belongs to, for the summary")
 )
 
 func main() {
 	flag.Parse()
+	if *memProf != "" {
+		runtime.MemProfileRate = 1
+		defer func() {
+			f, err := os.Create(*memProf)
+			check(err)
+			check(pprof.Lookup("allocs").WriteTo(f, 0))
+			f.Close()
+		}()
+	}
 	ctx := context.Background()
 	if *setup {
 		check(doSetup(ctx))
@@ -181,7 +191,7 @@ func msConfig(database string) mssql.Config {
 // needs: SERVER LOCATION=UTC and the session time zone at +00:00.
 func goOra(ctx context.Context) (*sql.Conn, error) {
 	cfg := oraConfig()
-	opts := map[string]string{"SERVER LOCATION": "UTC"}
+	opts := map[string]string{"SERVER LOCATION": "UTC", "FAST LOGIN": "FALSE"}
 	if *prefetch > 0 {
 		opts["PREFETCH_ROWS"] = strconv.Itoa(*prefetch)
 	}
