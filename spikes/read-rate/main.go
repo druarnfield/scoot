@@ -59,6 +59,7 @@ type result struct {
 	// Driver says which go-ora the binary was built with (ticket #188).
 	Driver string `json:"driver,omitempty"`
 	Guard   string `json:"guard,omitempty"`
+	Strings string `json:"strings,omitempty"`
 	// Driver settings asked for; zero or empty is the driver's default.
 	Prefetch int    `json:"prefetch_rows,omitempty"`
 	LOB      string `json:"lob_fetch,omitempty"`
@@ -115,6 +116,7 @@ var (
 	handoff  = flag.String("handoff", "tf", "go path: tf (table function, one thread) | ptf (parallel table function) | arrow | batches (decoded and dropped) | discard (fetched and dropped)")
 	reader   = flag.String("reader", "raw", "go path: raw (the driver's rows under Conn.Raw) | sql (database/sql Scan) | bytes (ora: the go-ora copy's raw sink and scoot's own decoders, with the leap-day guard's option C)")
 	guard    = flag.String("guard", "none", "ora go path, the leap-day guard: none | A (every date as text, parsed in the statement) | Atext (the same, left as text) | B (binary and a hidden text column before 1582)")
+	strMode  = flag.String("strings", "go", "bytes reader, string and bytes columns: go (a Go string a value) | buf (packed in one buffer a column, a call into DuckDB a value) | bulk (packed, one call into DuckDB a column)")
 	prefetch = flag.Int("prefetch", 0, "ora go path: PREFETCH_ROWS; 0 is go-ora's default")
 	lob      = flag.String("lob", "", "ora go path: LOB FETCH, INLINE or STREAM; empty is go-ora's default")
 	packet   = flag.Int("packet", 0, "mssql go path: packet size; 0 is go-mssqldb's default")
@@ -438,6 +440,10 @@ func run(ctx context.Context, res *result) error {
 			return err
 		}
 		res.Guard = "C"
+		if *strMode != "go" {
+			res.Strings = *strMode
+			packed, bulk = true, *strMode == "bulk"
+		}
 	}
 	began := time.Now()
 	var rawConn *sql.Conn

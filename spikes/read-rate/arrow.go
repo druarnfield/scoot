@@ -101,6 +101,8 @@ func (r *records) Next() bool {
 			for i := 0; i < b.n; i++ {
 				if col.null[i] {
 					bl.AppendNull()
+				} else if col.end != nil {
+					bl.BinaryBuilder.Append(col.span(i))
 				} else {
 					bl.Append(col.str[i])
 				}
@@ -111,6 +113,8 @@ func (r *records) Next() bool {
 			for i := 0; i < b.n; i++ {
 				if col.null[i] {
 					bl.AppendNull()
+				} else if col.end != nil {
+					bl.Append(col.span(i))
 				} else {
 					bl.Append(col.byt[i])
 				}

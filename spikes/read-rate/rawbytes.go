@@ -151,6 +151,22 @@ func (k *rawSink) put(col int, b []byte) error {
 		k.b.cols[p.out+1].null[r] = true
 	}
 	if null {
+		if c.end != nil {
+			c.end[r] = uint32(len(c.buf))
+		}
+		return nil
+	}
+	if c.end != nil {
+		// Packed: the value's bytes go on the column's buffer, no Go string.
+		if p.kind == rNumText {
+			var err error
+			if c.buf, err = numberText(c.buf, b); err != nil {
+				return fmt.Errorf("column %d: %w", col+1, err)
+			}
+		} else {
+			c.buf = append(c.buf, b...)
+		}
+		c.end[r] = uint32(len(c.buf))
 		return nil
 	}
 	switch p.kind {
@@ -213,7 +229,7 @@ func (k *rawSink) RawRowEnd() error {
 
 func (k *rawSink) flush() error {
 	if k.m == modeBatches || k.b.n == 0 {
-		k.b.n = 0
+		k.b.reset()
 		return nil
 	}
 	select {

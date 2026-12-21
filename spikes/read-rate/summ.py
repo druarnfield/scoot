@@ -18,6 +18,8 @@ def variant(r):
         v = r["driver"] + ": " + v
     if r.get("reader") == "bytes":
         v += ", raw bytes"
+    if r.get("strings"):
+        v += ", strings " + r["strings"]
     if r["handoff"] == "arrow":
         v += " %d" % r["batch_rows"]
     if r.get("reader") == "sql":

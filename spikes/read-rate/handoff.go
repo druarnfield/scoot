@@ -77,9 +77,21 @@ func (s *rowsSource) fill(chunk duckdb.DataChunk) error {
 	for c, k := range s.kinds {
 		col := &b.cols[c]
 		var err error
+		if col.end != nil && bulk {
+			// One call into DuckDB a column: values and NULLs together.
+			if err = assignPacked(&chunk, c, col, b.n, k == kString); err != nil {
+				return fmt.Errorf("column %s: %w", s.names[c], err)
+			}
+			continue
+		}
 		for r := 0; r < b.n && err == nil; r++ {
 			if col.null[r] {
 				err = chunk.SetValue(c, r, nil)
+				continue
+			}
+			if col.end != nil {
+				// Packed: the bytes straight from the buffer, a call a value.
+				err = duckdb.SetChunkValue(chunk, c, r, col.span(r))
 				continue
 			}
 			switch k {

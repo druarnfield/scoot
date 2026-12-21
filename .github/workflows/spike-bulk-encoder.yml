@@ -1,9 +1,9 @@
-name: Spike - go-ora fork read
+name: Spike - wide table strings
 
-# Throwaway, for issue #188: an Oracle read through go-ora v3 as pinned,
-# through a copy with three small changes, and through that copy's raw sink
-# with scoot's own decoders, each against oracle_query in the same
-# repetition. Lives on the prototype branch only and is never merged. Started
+# Throwaway, for issue #193: an Oracle read through the go-ora copy's raw
+# sink with string columns handed to DuckDB as Go strings, packed in a buffer
+# a column, and packed with one call a column, each against oracle_query in
+# the same repetition. Lives on the prototype branch only and is never merged. Started
 # by hand and by nothing else. It carries the file name of ticket #172's
 # workflow because GitHub starts by hand only a workflow file it has already
 # seen. A standard runner has 4 cores, with the client and the database on
@@ -16,7 +16,7 @@ on:
         default: "100"
       reps:
         description: Repetitions of the matrix a table
-        default: "3"
+        default: "5"
 
 permissions:
   contents: read
@@ -30,11 +30,11 @@ env:
 
 jobs:
   ora:
-    name: go-ora, pinned and changed, against oracle_query
+    name: the raw sink's strings three ways, against oracle_query
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 45
     env:
-      OUT: results-gha-fork.jsonl
+      OUT: results-gha-strings.jsonl
     steps:
       - uses: actions/checkout@v7
         with:
@@ -56,11 +56,10 @@ jobs:
           ./readrate -db ora -shape fact -rows $((5000000 * SCALE / 100)) -setup
           ./readrate -db ora -shape wide -rows $((2000000 * SCALE / 100)) -setup
           ./readrate -db ora -shape dates -rows $((2000000 * SCALE / 100)) -setup
-          ./readrate -db ora -shape lob -rows $((100000 * SCALE / 100)) -setup
       - name: Benchmark
         working-directory: spikes/read-rate
         run: |
-          for shape in fact wide dates lob; do ./run-fork.sh "$shape" "$REPS"; done
+          for shape in wide fact dates; do ./run-strings.sh "$shape" "$REPS"; done
           cat run.err || true
       - name: Summary
         if: always()
@@ -69,8 +68,8 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: results-gha-fork
+          name: results-gha-strings
           path: |
-            spikes/read-rate/results-gha-fork.jsonl
+            spikes/read-rate/results-gha-strings.jsonl
             spikes/read-rate/run.err
             spikes/read-rate/ref-*.json

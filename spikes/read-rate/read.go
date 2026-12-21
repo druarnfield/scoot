@@ -80,6 +80,29 @@ type column struct {
 	i64  []int64
 	bl   []bool
 	tm   []time.Time
+	// Packed strings (ticket #193): a string or bytes column's values end to
+	// end in buf, row r ending at end[r]. No Go string or slice a value.
+	buf []byte
+	end []uint32
+}
+
+// packed is whether string and bytes columns are kept packed.
+var packed bool
+
+// span is row r's bytes in a packed column.
+func (c *column) span(r int) []byte {
+	start := uint32(0)
+	if r > 0 {
+		start = c.end[r-1]
+	}
+	return c.buf[start:c.end[r]]
+}
+
+func (b *batch) reset() {
+	b.n = 0
+	for i := range b.cols {
+		b.cols[i].buf = b.cols[i].buf[:0]
+	}
 }
 
 // batch is up to cap rows, a column at a time.
@@ -94,10 +117,14 @@ func newBatch(kinds []kind, size int) *batch {
 		c := &b.cols[i]
 		c.null = make([]bool, size)
 		switch k {
-		case kString:
-			c.str = make([]string, size)
-		case kBytes:
-			c.byt = make([][]byte, size)
+		case kString, kBytes:
+			if packed {
+				c.end = make([]uint32, size)
+			} else if k == kString {
+				c.str = make([]string, size)
+			} else {
+				c.byt = make([][]byte, size)
+			}
 		case kFloat64:
 			c.f64 = make([]float64, size)
 		case kFloat32:
@@ -196,7 +223,7 @@ func (s *stream) failure() error {
 func (s *stream) get() *batch {
 	select {
 	case b := <-s.free:
-		b.n = 0
+		b.reset()
 		return b
 	default:
 		return newBatch(s.kinds, s.size)
