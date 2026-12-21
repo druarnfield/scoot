@@ -14,7 +14,7 @@ Two runs of the hand-triggered workflow on 21 December 2026, each on a 4-core `u
 | fact, 5,000,000 x 10 | 1.13, 1.09 | 1.11, 1.09 | 1.12, 1.08 | 1.03, 1.00 | 1.03, 1.01 | 1.14, 1.17 |
 | dates, 2,000,000 x 9 | 0.97, 0.93 | 0.97, 0.94 | 0.98, 0.93 | 0.95, 0.93 | 0.96, 0.91 | 1.05, 1.06 |
 
-Every table landed is the extension's: row count, column types and a checksum of every row, in all 240 landed runs.
+Every table landed is the extension's: row count, column types and a checksum of every row, in all 180 landed runs.
 
 Peak memory of the process on the wide table, MiB: the extension 864; Go strings 835; packed either way 832; Arrow at 122,880 rows 1,457 to 1,546; Arrow at 2,048 rows 912. Allocations a row on the wide table: 11 with Go strings, none packed.
 
