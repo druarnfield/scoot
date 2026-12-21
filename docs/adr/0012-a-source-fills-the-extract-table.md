@@ -16,3 +16,9 @@ The order comes from SSAS, the kind with least freedom. Its columns are known on
 - The interface says nothing of the SQL Server instance a run writes to.
 - A preview of rows is the same read with a row limit, landing in a DuckDB table. Listing what a source holds is a separate capability a kind may lack. Neither is built.
 - The interface names a DuckDB table, so it cannot live in a package that must stay free of DuckDB.
+
+## Amendment: which driver errors are the failures named in common
+
+*Added 22 December 2026. Decided with the owner.*
+
+The interface names four failures the engine acts on: could not connect, the login was refused, there is no such source object, and the read reached its time limit. Which errors of go-ora and go-mssqldb are each, how they are worded, and that Oracle and SQL Server sources remember a refused login for the run from their cutovers, are in ADR 0018. Only an SSAS source sets a time limit, so neither driver has an error for the fourth.
