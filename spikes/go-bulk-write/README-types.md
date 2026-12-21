@@ -2,16 +2,16 @@
 
 Throwaway, for the ticket [Does the vector encoder land every target type as the extension does, with char and varchar sent as nvarchar on the wire?](https://github.com/druarnfield/scoot/issues/185). Never merged. It extends the encoder of [`README-encoder.md`](README-encoder.md) (issue #172); read that first.
 
-Everything here ran on the dev machine against the compose SQL Server 2019 (15.0.4520), database `scoot_bulkwrite`, with DuckDB 2.0.1 and the `mssql` extension v0.3.0 driven as scoot drives it (`mssql_insert_bcp_threshold = 1`, a single row written twice and one deleted). Nothing ran on a GitHub runner or on SQL Server 2017.
+Everything here ran on the dev machine against the compose SQL Server 2019 (15.0.4520), database `scoot_bulkwrite`, with DuckDB 2.0.1 and the `mssql` extension v0.3.0 driven as scoot drives it (`mssql_insert_bcp_threshold = 1`, a single row written twice and one deleted). The floor and a second run of the whole comparison were then run on a GitHub `ubuntu-24.04` runner (4 cores, SQL Server 2019 in a container, run 50801170015), with the owner's go-ahead. Nothing ran on SQL Server 2017.
 
 ## Answer
 
-**Yes for the values, once the encoder copies two things from the extension. The floor is not settled: see [The floor](#the-floor).**
+**Yes to both. The values match once the encoder copies two things from the extension, and with `nvarchar` on the wire the text table is within the floor on a 4-core GitHub runner at one, four and eight connections (1.02, 0.83 and 0.97 of the extension's time).**
 
 1. **It must declare the wire types the extension declares,** not the column's own. The extension sends six kinds of column as another type and lets the server convert; an encoder that writes the column's own type lands different values in `datetime` and `smalldatetime`.
 2. **It must round a time finer than the wire type as the extension does,** which is not one rule (below).
 
-With both, **2,628 of the 2,696 cells the check before writing lets through land byte for byte as the extension's, and none lands differently**, across 88 target column types, each nullable and `NOT NULL`. Of the other 68, both paths refuse 48, and the extension cuts 20 that the server refuses under the encoder, all in a UTF-8 collation. A separate probe of 61,200 timestamps around every rounding tie into each of ten date and time types, and 1,020 times into each of `time(0)` to `time(7)`, found no cell that differs in 620,160 ([`round-probe.md`](round-probe.md)).
+With both, **2,628 of the 2,696 cells the check before writing lets through land byte for byte as the extension's, and none lands differently**, across 88 target column types, each nullable and `NOT NULL`. Of the other 68, both paths refuse 48, and the extension cuts 20 that the server refuses under the encoder, all in a UTF-8 collation. A separate probe of 61,200 timestamps around every rounding tie into each of ten date and time types, and 1,020 times into each of `time(0)` to `time(7)`, found no cell that differs in 620,160 ([`round-probe.md`](round-probe.md)). The runner's run of both gave the same counts in every verdict ([`type-cells-gha.jsonl`](type-cells-gha.jsonl), [`round-probe-gha.md`](round-probe-gha.md)).
 
 ## The wire types
 
@@ -142,9 +142,21 @@ A column override cannot declare `char` or `varchar` where the database's defaul
 
 ## The floor
 
-**Not met at eight connections on the dev machine; met at one and four. It was not run on a GitHub runner, which is where the ticket asked for it and where the earlier floor was judged.**
+**Met on the runner at one, four and eight connections. On the dev machine it is met at one and four and missed at eight, on runs too uneven to rest on.**
 
-The text table (2,000,000 rows, six `varchar(60)` columns in `Latin1_General_CI_AS` and two `nvarchar(60)`), into a typed bare heap, 16 K packets, one scan handing its chunks to the connections, eight runs a cell interleaved with the extension. Median seconds (range) and the ratio to the extension's median; bold is over the floor of 1.25.
+On a GitHub `ubuntu-24.04` runner (4 cores, client and SQL Server 2019 on one machine, 1-minute load 2.1 to 4.0), five runs a cell interleaved with the extension, median seconds (range) and the ratio to the extension's median:
+
+| Connections | Extension | Encoder, `nvarchar` on the wire | | Encoder, its own code page 1252 | |
+|---|---|---|---|---|---|
+| 1 | 6.09 (5.88 to 7.14) | 6.23 (6.15 to 7.36) | 1.02 | 5.16 (4.99 to 6.08) | 0.85 |
+| 4 | 4.17 (3.55 to 4.80) | 3.44 (3.38 to 4.16) | 0.83 | 3.36 (3.12 to 3.44) | 0.81 |
+| 8 | 3.93 (3.74 to 4.14) | 3.79 (3.47 to 4.16) | 0.97 | 3.35 (3.32 to 3.64) | 0.85 |
+
+CPU in the process there was 3.0 to 3.7 s for the encoder with `nvarchar` against 3.2 to 4.0 for the extension, and peak memory 607 to 637 MiB against 629 to 653. Raw runs: [`results-gha-types185.jsonl`](results-gha-types185.jsonl).
+
+On the dev machine, against the compose SQL Server 2019:
+
+The text table (2,000,000 rows, six `varchar(60)` columns in `Latin1_General_CI_AS` and two `nvarchar(60)`), into a typed bare heap, 16 K packets, one scan handing its chunks to the connections, on both machines. Eight runs a cell here; bold is over the floor of 1.25.
 
 | Connections | Extension | Encoder, `nvarchar` on the wire | | Encoder, its own code page 1252 | |
 |---|---|---|---|---|---|
@@ -168,7 +180,6 @@ Raw runs, each with its load average: [`results-types185.jsonl`](results-types18
 
 ## Not done
 
-- **A GitHub runner.** The ticket asked for the floor there; this session was told to run against the compose SQL Server only.
 - **SQL Server 2017.** It has no UTF-8 collations; everything else should be the same and was not run.
 - **`datetimeoffset` at a scale other than 6** and any offset other than `+00:00`: no target definition has them.
 - **Collations beyond the seven above.** `nvarchar` on the wire leaves the code page to the server, so none needs a table in scoot.
