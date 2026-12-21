@@ -14,6 +14,10 @@ def variant(r):
     if r["path"] == "ext":
         return "extension"
     v = r["handoff"]
+    if r.get("driver"):
+        v = r["driver"] + ": " + v
+    if r.get("reader") == "bytes":
+        v += ", raw bytes"
     if r["handoff"] == "arrow":
         v += " %d" % r["batch_rows"]
     if r.get("reader") == "sql":

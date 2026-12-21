@@ -56,6 +56,8 @@ type result struct {
 	Path    string `json:"path"` // ext | go
 	Handoff string `json:"handoff,omitempty"`
 	Reader  string `json:"reader,omitempty"`
+	// Driver says which go-ora the binary was built with (ticket #188).
+	Driver string `json:"driver,omitempty"`
 	Guard   string `json:"guard,omitempty"`
 	// Driver settings asked for; zero or empty is the driver's default.
 	Prefetch int    `json:"prefetch_rows,omitempty"`
@@ -111,7 +113,7 @@ var (
 	setup    = flag.Bool("setup", false, "build the table, stage it once through the extension, and write the reference file")
 	path     = flag.String("path", "go", "ext (as scoot reads today) | go (the Go driver)")
 	handoff  = flag.String("handoff", "tf", "go path: tf (table function, one thread) | ptf (parallel table function) | arrow | batches (decoded and dropped) | discard (fetched and dropped)")
-	reader   = flag.String("reader", "raw", "go path: raw (the driver's rows under Conn.Raw) | sql (database/sql Scan)")
+	reader   = flag.String("reader", "raw", "go path: raw (the driver's rows under Conn.Raw) | sql (database/sql Scan) | bytes (ora: the go-ora copy's raw sink and scoot's own decoders, with the leap-day guard's option C)")
 	guard    = flag.String("guard", "none", "ora go path, the leap-day guard: none | A (every date as text, parsed in the statement) | Atext (the same, left as text) | B (binary and a hidden text column before 1582)")
 	prefetch = flag.Int("prefetch", 0, "ora go path: PREFETCH_ROWS; 0 is go-ora's default")
 	lob      = flag.String("lob", "", "ora go path: LOB FETCH, INLINE or STREAM; empty is go-ora's default")
@@ -123,6 +125,7 @@ var (
 	duckSet  = flag.String("duckset", "", "DuckDB statements to run first, separated by ;")
 	profile  = flag.String("cpuprofile", "", "write a CPU profile of the read here")
 	memProf  = flag.String("memprofile", "", "write an allocation profile of the whole run here (every allocation sampled)")
+	driverID = flag.String("driver", "", "a label for the go-ora this binary was built with, copied to the result")
 	refDir   = flag.String("refdir", ".", "where the reference files are")
 	rep      = flag.Int("rep", 0, "the repetition this run belongs to, for the summary")
 )
@@ -146,6 +149,7 @@ func main() {
 	res := result{Rep: *rep, DB: *dbName, Shape: *shape, Path: *path, Preempt: os.Getenv("GODEBUG"), DuckSet: *duckSet}
 	if *path == "go" {
 		res.Handoff, res.Reader, res.Streams, res.Batch = *handoff, *reader, *nstreams, *batchN
+		res.Driver = *driverID
 		if *dbName == "ora" {
 			res.Guard, res.Prefetch, res.LOB = *guard, *prefetch, *lob
 		} else {
@@ -423,7 +427,20 @@ func run(ctx context.Context, res *result) error {
 	} else {
 		query, selected = msQuery(msObject(), ref.Columns, ref.Types)
 	}
+	var rawNames []string
+	var rawKinds []kind
+	var rawPlan []rawColumn
+	if *reader == "bytes" {
+		if *dbName != "ora" || *nstreams != 1 {
+			return errors.New("the raw-bytes reader is for one go-ora stream")
+		}
+		if query, selected, rawNames, rawKinds, rawPlan, err = oraRawPlan(oraObject(), ref.Columns, ref.Types); err != nil {
+			return err
+		}
+		res.Guard = "C"
+	}
 	began := time.Now()
+	var rawConn *sql.Conn
 	opens := make([]opener, *nstreams)
 	queries := make([]string, *nstreams)
 	for i := range opens {
@@ -437,6 +454,7 @@ func run(ctx context.Context, res *result) error {
 			return err
 		}
 		defer conn.Close()
+		rawConn = conn
 		if *dbName == "mssql" && i == 0 {
 			_ = conn.QueryRowContext(ctx, packetSizeQuery).Scan(&res.ServerPacket)
 		}
@@ -463,7 +481,11 @@ func run(ctx context.Context, res *result) error {
 	defer cancel(nil)
 	var counted atomic.Int64
 	m := begin(res)
-	s.start(runCtx, *dbName, opens, queries, mode)
+	if *reader == "bytes" {
+		s.startRaw(runCtx, rawConn, query, rawNames, rawKinds, rawPlan, mode)
+	} else {
+		s.start(runCtx, *dbName, opens, queries, mode)
+	}
 	<-s.ready
 	var n int64
 	err = s.failure()
