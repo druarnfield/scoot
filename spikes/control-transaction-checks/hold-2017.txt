@@ -1,0 +1,20 @@
+21:46:30.032  === CHECK 6: hold a transaction applock for 60 minutes with no statement on that connection (mssql2017, loopback)
+21:46:30.084  lock: status=0 err=nil spid=51
+21:46:30.122  server sees client port 44912; last request on the holding session ended 2026-12-21T11:46:30.080 (server clock)
+21:51:30.266  observer: server says: open_transaction_count=1 applocks_granted=1; last request on holding session 2026-12-21T11:46:30.080; err=nil
+21:56:30.688  observer: server says: open_transaction_count=1 applocks_granted=1; last request on holding session 2026-12-21T11:46:30.080; err=nil
+22:01:30.770  observer: server says: open_transaction_count=1 applocks_granted=1; last request on holding session 2026-12-21T11:46:30.080; err=nil
+22:06:30.894  observer: server says: open_transaction_count=1 applocks_granted=1; last request on holding session 2026-12-21T11:46:30.080; err=nil
+22:11:30.979  observer: server says: open_transaction_count=1 applocks_granted=1; last request on holding session 2026-12-21T11:46:30.080; err=nil
+22:16:31.007  observer: server says: open_transaction_count=1 applocks_granted=1; last request on holding session 2026-12-21T11:46:30.080; err=nil
+22:21:31.123  observer: server says: open_transaction_count=1 applocks_granted=1; last request on holding session 2026-12-21T11:46:30.080; err=nil
+22:26:31.203  observer: server says: open_transaction_count=1 applocks_granted=1; last request on holding session 2026-12-21T11:46:30.080; err=nil
+22:31:31.332  observer: server says: open_transaction_count=1 applocks_granted=1; last request on holding session 2026-12-21T11:46:30.080; err=nil
+22:36:31.488  observer: server says: open_transaction_count=1 applocks_granted=1; last request on holding session 2026-12-21T11:46:30.080; err=nil
+22:41:31.596  observer: server says: open_transaction_count=1 applocks_granted=1; last request on holding session 2026-12-21T11:46:30.080; err=nil
+22:46:30.249  observer: server says: open_transaction_count=1 applocks_granted=1; last request on holding session 2026-12-21T11:46:30.080; err=nil
+22:46:30.250  hold over; first statement on the holding connection since the lock:
+22:46:30.299    spid=51 (was 51) APPLOCK_MODE=Exclusive: nil in 48ms
+22:46:30.344    before commit: fresh session asking for c6 hold: status=-1 err=nil
+22:46:30.349    Commit: nil in 4ms
+22:46:30.366    after commit: fresh session asking for c6 hold: status=0 err=nil
