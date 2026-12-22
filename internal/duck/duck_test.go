@@ -59,23 +59,6 @@ func TestOpenLoadsALockedExtensionFromTheExtensionDirectory(t *testing.T) {
 	}
 }
 
-func TestOpenLoadsOnlyTheExtensionsAsked(t *testing.T) {
-	ctx := context.Background()
-	db, err := duck.Open(ctx, duck.Options{ExtensionDir: extensionDir(t), Extensions: []engine.Extension{mssql(t)}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	var loaded bool
-	err = db.QueryRowContext(ctx, "SELECT loaded FROM duckdb_extensions() WHERE extension_name = 'oracle_scanner'").Scan(&loaded)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if loaded {
-		t.Error("oracle_scanner was loaded without being asked for")
-	}
-}
-
 func unavailable(t *testing.T, err error) *engine.Error {
 	t.Helper()
 	var e *engine.Error
@@ -145,12 +128,12 @@ func TestCheckFilesAcceptsTheLockedHashes(t *testing.T) {
 func TestCheckFilesRefusesAHashMismatch(t *testing.T) {
 	exts := engine.Extensions()
 	wrong := strings.Repeat("0", 64)
-	exts[1].SHA256 = wrong
+	exts[0].SHA256 = wrong
 	err := duck.CheckFiles(context.Background(), extensionDir(t), exts)
 	if err == nil {
 		t.Fatal("no error for a file whose hash is not the lock's")
 	}
-	for _, want := range []string{"oracle_scanner", wrong, "4ac112ed09942c48623325042f94abb86079c6bc1f1457ecd305353a009cf704"} {
+	for _, want := range []string{"mssql", wrong, "c07b3b12782c7302aa0b8ef46c327b7f44ad1aabf6725216e66e26b5ad73b9a1"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error %q does not say %q", err, want)
 		}

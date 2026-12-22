@@ -28,7 +28,6 @@ func TestAnOracleQueryMapsByItsDuckDBTypesAlone(t *testing.T) {
 		{"JSON", "nvarchar(max)"},
 		{"BLOB", "varbinary(max)"},
 		{"TIMESTAMP", "datetime2(6)"},
-		{"TIMESTAMP_NS", "datetime2(6)"},
 		{"TIMESTAMP WITH TIME ZONE", "datetimeoffset(6)"},
 		{"BOOLEAN", "bit"},
 	}
@@ -49,7 +48,7 @@ func TestAnOracleQueryMapsByItsDuckDBTypesAlone(t *testing.T) {
 // each column with the DuckDB type it arrived as.
 func TestAnOracleQueryRefusesEveryOtherDuckDBType(t *testing.T) {
 	for _, duckType := range []string{
-		"INTERVAL", "INTEGER", "SMALLINT", "TINYINT", "HUGEINT", "UBIGINT", "DATE", "TIME", "TIMESTAMP_S", "TIMESTAMP_MS",
+		"INTERVAL", "INTERVAL YEAR TO MONTH", "XMLTYPE", "TIMESTAMP_NS", "INTEGER", "SMALLINT", "TINYINT", "HUGEINT", "UBIGINT", "DATE", "TIME", "TIMESTAMP_S", "TIMESTAMP_MS",
 		"TIME WITH TIME ZONE", "UUID", "VARCHAR[]", "STRUCT(a INTEGER)", "DECIMAL", "DECIMAL(39,0)", "DECIMAL(x,y)", "DECIMAL(9,2) ", "",
 	} {
 		_, err := definition.FromOracleQuery([]source.Column{{Name: "OK", Type: "BIGINT"}, {Name: "ODD", Type: duckType}})
@@ -130,14 +129,12 @@ func TestAColumnOverrideSilencesAnOracleQueryColumnsWarning(t *testing.T) {
 	}
 }
 
-// A query's column that arrives as a timestamp is relabelled as a table's
-// is. A TIMESTAMP_NS cannot hold a day before 1677, so there is nothing in
-// one to relabel.
-func TestEveryTimestampOfAnOracleQueryIsMarkedForTheRelabel(t *testing.T) {
+// A query's column that arrives as a timestamp holds Oracle dates as a
+// table's does, with a companion column beside it.
+func TestEveryTimestampOfAnOracleQueryIsMarkedAsOracleDates(t *testing.T) {
 	for duckType, want := range map[string]definition.OracleDate{
 		"TIMESTAMP":                definition.OracleDay,
 		"TIMESTAMP WITH TIME ZONE": definition.OracleDayUTC,
-		"TIMESTAMP_NS":             "",
 		"VARCHAR":                  "",
 		"BIGINT":                   "",
 	} {

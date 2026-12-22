@@ -779,7 +779,7 @@ func TestPlanOfOracleQueries(t *testing.T) {
 				{Name: "TOTAL", Type: "DECIMAL(38,10)"},
 				{Name: "LAST_ID", Type: "BIGINT"},
 				{Name: "RATE", Type: "DOUBLE"},
-				{Name: "CHANGED_AT", Type: "TIMESTAMP_NS"},
+				{Name: "CHANGED_AT", Type: "TIMESTAMP"},
 				{Name: "SEEN_AT", Type: "TIMESTAMP WITH TIME ZONE"},
 				{Name: "DOC", Type: "JSON"},
 				{Name: "DIGEST", Type: "BLOB"},

@@ -605,7 +605,7 @@ func TestDecideMapsAnOracleQueryByDuckDBTypesAndAnOracleTableByOracles(t *testin
 	for _, c := range []struct {
 		query bool
 		typ   string
-	}{{false, "VARCHAR"}, {false, "TIMESTAMP_NS"}, {true, "VARCHAR2"}, {true, "DATE"}, {true, "INTERVAL"}} {
+	}{{false, "VARCHAR"}, {false, "TIMESTAMP_NS"}, {true, "VARCHAR2"}, {true, "DATE"}, {true, "INTERVAL DAY TO SECOND"}, {true, "XMLTYPE"}, {true, "TIMESTAMP_NS"}} {
 		got := decide(c.query, c.typ)
 		if got.Block == nil || got.Block.Code != engine.BlockRefusedType || !strings.Contains(got.Block.Message, "column C is "+c.typ) {
 			t.Errorf("query %v, %s: got %+v (block %+v), want refused_type naming the type", c.query, c.typ, got, got.Block)

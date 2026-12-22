@@ -171,7 +171,13 @@ func (d Definition) Checks(page *CodePage) []Check {
 			out = append(out, Check{Column: c.Name, Type: c.Written(), Kind: kind, Bound: bound, Offends: offends, Shows: shows, quoted: quoted})
 		}
 		if !c.Nullable {
-			check(CheckNull, "", q+" IS NULL", "", false)
+			null := q + " IS NULL"
+			if companion := d.companion(c); companion != "" {
+				// A date the column could not hold is in its companion,
+				// and is reported there: the row is not a NULL as well.
+				null += " AND " + companion + " IS NULL"
+			}
+			check(CheckNull, "", null, "", false)
 		}
 		t := readType(c.Type)
 		switch t.name {

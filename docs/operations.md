@@ -81,6 +81,29 @@ Scoot retries nothing itself, apart from an SSAS source's chunks (see [SSAS sour
 - A `full` or `--full-refresh` run that fails leaves the old rows in place for readers. A leftover `scoot_load_<table>` table is dropped by the next pipeline run of its target; `doctor` lists those that no pipeline owns, with the `DROP TABLE` statement, and never drops one.
 - SIGTERM and SIGINT stop scoot within about 5 seconds: it rolls back, records `interrupted`, starts nothing else, and exits 143 or 130. If it has not stopped 15 seconds after the signal it logs a warning and exits with the signal's code anyway; a second signal ends it at once. A run ended that way may be left `running` in the state schema, and the next run records it as `interrupted`.
 
+## Oracle sources
+
+Scoot reads Oracle through a Go driver built into the binary. `scoot --version` and `doctor` name no Oracle extension.
+
+What scoot sets on every Oracle connection, none of it a setting of yours:
+
+- The session time zone is `+00:00`.
+- `FAST LOGIN` is off. The driver hangs connecting to a release 23 server with it on.
+- `PREFETCH_ROWS` is 1,000 and LOBs are read inline.
+- The connection is plain TCP. Native network encryption and data integrity are accepted when the server asks for them, as before.
+
+What to expect:
+
+- **Errors.** A failed connect, extract or metadata read carries the server's own code and message (`ORA-…`), the host and the port. Scoot adds no statement, password or cell value to it. An unconstrained `NUMBER` that does not fit `decimal(38,10)` fails the read with an error that names the column and not the value.
+- **A refused login** is `ORA-01017`, `ORA-28000`, `ORA-28001` or `ORA-01045`. It is remembered for the run: scoot does not try that source's login again for another pipeline. Every other failure to connect says "could not connect". Nothing is retried.
+- **Cancel.** A cancelled run returns promptly, whether Oracle was still working on the statement or sending rows.
+- **An Oracle 19c that turns native network encryption on.** The driver fails while connecting to an unpatched one. Scoot reports it as could not connect, and says so.
+- **Speed.** An extract is one statement on one connection, read in one stream. The build is held to 1.25 times the time the `oracle_scanner` extension took on the same table, measured on a CI runner. That is what the build is held to, not a promise for your tables.
+
+Tested: Oracle XE 21, in CI. By hand, and not by CI: the read of every mapped type on an Oracle whose character set is not UTF-8, and a connect and the same read on one unpatched Oracle 19c. No 19c gates a release.
+
+Text that is not valid in a UTF-8 database's character set, which a client that misstates its own character set can store, fails the read with an error that names the column. Scoot does not replace or drop the bytes.
+
 ## SSAS sources
 
 - **Time limit.** `time_limit_minutes` (default 30 minutes, on the source or the pipeline) bounds each statement from the moment it is sent until its last row is read, including time spent waiting on DuckDB. It applies to each chunk's statement, to `plan`'s statement and to a values statement. Reaching it closes that connection's socket; nothing is sent to the server, so the query may keep running there.
@@ -109,7 +132,9 @@ Passwords: before any line is written, on both streams, every occurrence of the 
 
 ## The checks before a first run
 
-`scoot doctor` is read-only and runs every check it can, even after one fails: engine and extension versions, the CA bundle, the temp directory, the memory limit, every referenced variable, the environment's connection, the state schema, each database, the right to create schemas, and every source. A warning (an orphan load table, a target whose pipeline is gone) never changes its exit code. `plan` needs read-only credentials for the environment, including the `_scoot` schema, and for each source.
+`scoot doctor` is read-only and runs every check it can, even after one fails: engine and extension versions (one `extension_loads` line, for `mssql`), the CA bundle, the temp directory, the memory limit, every referenced variable, the environment's connection, the state schema, each database, the right to create schemas, and every source. A warning (an orphan load table, a target whose pipeline is gone) never changes its exit code. `plan` needs read-only credentials for the environment, including the `_scoot` schema, and for each source.
+
+An Oracle source is read through a driver compiled into scoot, with no extension to load, so `doctor` always tries one whose variables are set.
 
 For an SSAS source, `doctor` looks the instance up when the source names one, logs in and runs one fixed statement, `EVALUATE ROW("ok", 1)`. It never sends a pipeline's own statement. Its message says which step failed: the SQL Server Browser, the instance, the login or the database. A run that fails at the same step says the same.
 

@@ -13,14 +13,17 @@ import (
 // oracleSource is a connected Oracle source.
 type oracleSource struct{ database *oracle.Database }
 
-func connectOracle(ctx context.Context, db *duck.DB, name string, src *project.Source, lookup project.Lookup) (connected, error) {
+func connectOracle(ctx context.Context, db *duck.DB, src *project.Source, lookup project.Lookup) (connected, error) {
 	cfg, problems := src.Oracle.ResolveAt(src.Path, lookup)
 	if err := unresolved(problems); err != nil {
 		return nil, err
 	}
 	// The resolved source is the connection's configuration field for field.
-	database, err := oracle.Connect(ctx, db, name, oracle.Config(cfg))
-	if err != nil {
+	database, err := oracle.Connect(ctx, db, oracle.Config(cfg))
+	switch {
+	case oracle.LoginRefused(err):
+		return nil, &failure{name: ErrLoginRefused, err: err}
+	case err != nil:
 		return nil, err
 	}
 	return &oracleSource{database: database}, nil
@@ -28,9 +31,11 @@ func connectOracle(ctx context.Context, db *duck.DB, name string, src *project.S
 
 func (s *oracleSource) open(ctx context.Context, q Query, _ Options) (opened, error) {
 	if q.Object == "" {
-		// The DuckDB type of each result column is all the metadata there
-		// is; describing the query reads no row. The extract is the query
-		// exactly as written.
+		// The DuckDB type of each result column, from what the driver
+		// reports of it, is all the metadata there is; describing the query
+		// reads no row. The extract is the query as written, or as the
+		// source of a SELECT when its result has a LOB, a row id or a JSON
+		// column (ADR 0016).
 		columns, err := s.database.QueryColumns(ctx, q.Statement)
 		if err != nil {
 			return nil, err

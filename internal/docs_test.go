@@ -38,7 +38,7 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 			"datetimeoffset casts": {"AT TIME ZONE 'UTC'", "DATEPART(tz", "datetime2(n)"},
 			"Oracle FLOAT":         {"TO_BINARY_DOUBLE"},
 			"Oracle time zones":    {"TIMESTAMP WITH TIME ZONE"},
-			"read expressions":     {"SYS_EXTRACT_UTC", "XMLSERIALIZE", "CAST(col AS nvarchar(n))", "TO_CHAR(col, 'SYYYY-MM-DD HH24:MI:SS.FF9')"},
+			"read expressions":     {"SYS_EXTRACT_UTC", "XMLSERIALIZE", "CAST(col AS nvarchar(n))"},
 			"float grouping":       {"float", "real", "exactly as stored"},
 			"Oracle dates":         {"1582-10-15", "printed", "29 February"},
 		}},

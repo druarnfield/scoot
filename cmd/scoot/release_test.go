@@ -134,8 +134,8 @@ func tamper(t *testing.T, file, name string) string {
 }
 
 func TestImageRebuildChecksTheArchiveAgainstTheLock(t *testing.T) {
-	const lockedHash = "4ac112ed09942c48623325042f94abb86079c6bc1f1457ecd305353a009cf704"
-	file := tamper(t, archive(t), "oracle_scanner.duckdb_extension")
+	const lockedHash = "c07b3b12782c7302aa0b8ef46c327b7f44ad1aabf6725216e66e26b5ad73b9a1"
+	file := tamper(t, archive(t), "mssql.duckdb_extension")
 	tag := "scoot-test-tampered:" + strings.ReplaceAll(t.Name(), "/", "-")
 	t.Cleanup(func() { docker(t, "image", "rm", "--force", tag) })
 
@@ -143,7 +143,7 @@ func TestImageRebuildChecksTheArchiveAgainstTheLock(t *testing.T) {
 	if r.code == 0 {
 		t.Fatal("the image built from an archive whose file is not the one the lock names")
 	}
-	for _, want := range []string{"oracle_scanner", "the lock expects " + lockedHash} {
+	for _, want := range []string{"mssql", "the lock expects " + lockedHash} {
 		if !strings.Contains(r.stderr, want) {
 			t.Errorf("the build output does not say %q", want)
 		}

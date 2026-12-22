@@ -13,15 +13,20 @@ import (
 	"github.com/druarnfield/scoot/internal/testdb"
 )
 
-// extended is a DuckDB with the extension the source is read through.
+// extended is a DuckDB with the extension the source is read through, or
+// with none for a source read through a driver.
 func extended(t *testing.T, src *project.Source) *duck.DB {
 	t.Helper()
-	ext, ok := engine.LockedExtension(extract.Extension(src))
-	if !ok {
-		t.Fatalf("no locked extension %q", extract.Extension(src))
+	var exts []engine.Extension
+	if name := extract.Extension(src); name != "" {
+		ext, ok := engine.LockedExtension(name)
+		if !ok {
+			t.Fatalf("no locked extension %q", name)
+		}
+		exts = []engine.Extension{ext}
 	}
 	dir, _ := testdb.ExtensionDir()
-	db, err := duck.Open(context.Background(), duck.Options{ExtensionDir: dir, Extensions: []engine.Extension{ext}, TempDir: t.TempDir()})
+	db, err := duck.Open(context.Background(), duck.Options{ExtensionDir: dir, Extensions: exts, TempDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,8 +35,10 @@ func extended(t *testing.T, src *project.Source) *duck.DB {
 }
 
 // aSourceReadThroughAnExtension walks the order of the interface over a table
-// of the ids 1 to 3: the same for each kind, whatever is under it.
-func aSourceReadThroughAnExtension(t *testing.T, src, wrong *project.Source, table, missing, query string) {
+// of the ids 1 to 3: the same for each kind, whatever is under it, but for
+// a refused login, which a driver tells from a source that is not there and
+// an extension does not.
+func aSourceReadThroughAnExtension(t *testing.T, src, wrong *project.Source, table, missing, query string, tellsARefusedLogin bool) {
 	ctx := context.Background()
 	db := extended(t, src)
 	connect := func(name string) *extract.Connection {
@@ -89,9 +96,10 @@ func aSourceReadThroughAnExtension(t *testing.T, src, wrong *project.Source, tab
 	if err := extract.Check(ctx, db, "checked", src, noVariables); err != nil {
 		t.Errorf("a source that answers: %v", err)
 	}
-	// The extension gives a refused login as text only.
-	if err := extract.Check(ctx, db, "refused", wrong, noVariables); !errors.Is(err, extract.ErrUnreachable) || errors.Is(err, extract.ErrLoginRefused) {
-		t.Errorf("a wrong password gave %v, want ErrUnreachable", err)
+	// An extension gives a refused login as text only.
+	err = extract.Check(ctx, db, "refused", wrong, noVariables)
+	if refused := errors.Is(err, extract.ErrLoginRefused); err == nil || refused != tellsARefusedLogin || !refused && !errors.Is(err, extract.ErrUnreachable) {
+		t.Errorf("a wrong password gave %v; want ErrLoginRefused %t, and ErrUnreachable otherwise", err, tellsARefusedLogin)
 	}
 }
 
@@ -109,7 +117,7 @@ func TestASQLServerSourceBehindTheInterface(t *testing.T) {
 	}
 	cfg, _ := testdb.MSSQL(testdb.Database())
 	aSourceReadThroughAnExtension(t, declared(cfg.Password), declared("not the password"),
-		f.Table("src"), f.Table("no_such_table"), "SELECT id FROM "+f.Table("src"))
+		f.Table("src"), f.Table("no_such_table"), "SELECT id FROM "+f.Table("src"), false)
 }
 
 func TestAnOracleSourceBehindTheInterface(t *testing.T) {
@@ -125,5 +133,5 @@ func TestAnOracleSourceBehindTheInterface(t *testing.T) {
 	}
 	cfg, _ := testdb.Oracle()
 	aSourceReadThroughAnExtension(t, declared(cfg.Password), declared("not the password"),
-		table, o.Table("NO_SUCH_TABLE"), "SELECT ID FROM "+table)
+		table, o.Table("NO_SUCH_TABLE"), "SELECT ID FROM "+table, true)
 }

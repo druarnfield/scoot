@@ -235,8 +235,9 @@ func TestOneFailureReportsEveryOffendingColumn(t *testing.T) {
 
 // An Oracle date with no date in the calendar SQL Server uses is reported
 // with its column, its target type, the rows and the values as Oracle
-// prints them; the column's own test is the only one that reads the staged
-// extract before it is relabelled.
+// prints them. A column the decoder staged is tested by its companion
+// column, named for it, and stays as it was staged; one staged as the text
+// Oracle printed is parsed.
 func TestAnOracleDateWithNoGregorianLabelIsReportedAsOraclePrintsIt(t *testing.T) {
 	def := definition.Definition{Columns: []definition.Column{
 		carried("id", "bigint"),
@@ -248,9 +249,15 @@ func TestAnOracleDateWithNoGregorianLabelIsReportedAsOraclePrintsIt(t *testing.T
 		t.Fatalf("the date columns: %+v", dates)
 	}
 	for _, d := range dates {
-		if d.Check.Kind != definition.CheckOracleDate || d.Check.Offends == "" || d.Check.Shows == "" || d.Type != "TIMESTAMP" || d.Using == "" {
+		if d.Check.Kind != definition.CheckOracleDate || d.Check.Offends == "" || d.Check.Shows == "" {
 			t.Errorf("%s: %+v", d.Check.Column, d)
 		}
+	}
+	if born := dates[0]; born.Check.Offends != `"BORN__PRINTED" IS NOT NULL` || born.Check.Shows != `"BORN__PRINTED"` || born.Type != "" || born.Using != "" {
+		t.Errorf("BORN, staged by the decoder: %+v", born)
+	}
+	if seen := dates[1]; seen.Type != "TIMESTAMP" || seen.Using == "" {
+		t.Errorf("SEEN, staged as printed: %+v", seen)
 	}
 	got := definition.CheckFailed("warehouse.dbo.people", []definition.Violation{
 		{Check: dates[0].Check, Rows: 2, Values: []string{"-0044-03-15 00:00:00", "0100-02-29 00:00:00"}},

@@ -3,7 +3,7 @@ package cutover
 // change is the change of #209 this check is of. Every change that must pass
 // the harness writes its own name here: the pull request job runs for a
 // change that touches this directory.
-const change = "change 5: the SQL Server fixtures on go-mssqldb"
+const change = "change 4: the Oracle read on go-ora"
 
 // The allowed differences of the spec (#209, section 1), each on the one
 // pipeline of the fixed set that shows it. There are no others. A cutover
@@ -31,14 +31,14 @@ var (
 	// it is loads, cut to microseconds, where a value outside 1677-2262
 	// failed the read ...
 	timestamp9 = exception{
-		name: "a TIMESTAMP(9) outside 1677-2262 loads from a query", state: pending,
+		name: "a TIMESTAMP(9) outside 1677-2262 loads from a query", state: inForce,
 		was: readFailed, becomes: loads,
 		columns: "ID bigint NULL, T9 datetime2(6) NULL",
 		rows:    "(1, '1500-03-01 00:00:00.123456'), (2, '9999-12-31 23:59:59.999999')",
 	}
 	// ... and where a local time zone column failed whatever its value.
 	localTimestamp9 = exception{
-		name: "a TIMESTAMP(9) WITH LOCAL TIME ZONE loads from a query", state: pending,
+		name: "a TIMESTAMP(9) WITH LOCAL TIME ZONE loads from a query", state: inForce,
 		was: readFailed, becomes: loads,
 		columns: "ID bigint NULL, TL9 datetimeoffset(6) NULL",
 		rows:    "(1, '2024-03-05 07:34:56.123456 +00:00')",

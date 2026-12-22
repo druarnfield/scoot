@@ -588,19 +588,19 @@ const oracleSessions = 4
 // what made it. It connects at the first statement.
 func openOracle(cfg oracle.Config) *sql.DB {
 	// A release 23 server does not answer go-ora without FAST LOGIN=FALSE.
-	db := sql.OpenDB(utcConnector{go_ora.NewConnector(go_ora.BuildUrl(cfg.Host, cfg.Port, cfg.ServiceName, cfg.User, cfg.Password,
+	db := sql.OpenDB(utcSessions{go_ora.NewConnector(go_ora.BuildUrl(cfg.Host, cfg.Port, cfg.ServiceName, cfg.User, cfg.Password,
 		map[string]string{"FAST LOGIN": "FALSE"}))})
 	db.SetMaxOpenConns(oracleSessions)
 	db.SetMaxIdleConns(oracleSessions)
 	return db
 }
 
-// utcConnector sets each session it opens to +00:00. go-ora sets the time
+// utcSessions sets each session it opens to +00:00. go-ora sets the time
 // zone of the machine it runs on, and a fixture statement that names no
 // time zone must mean the same on every one.
-type utcConnector struct{ driver.Connector }
+type utcSessions struct{ driver.Connector }
 
-func (c utcConnector) Connect(ctx context.Context) (driver.Conn, error) {
+func (c utcSessions) Connect(ctx context.Context) (driver.Conn, error) {
 	conn, err := c.Connector.Connect(ctx)
 	if err != nil {
 		return nil, err
@@ -677,10 +677,8 @@ type OracleFixture struct {
 // needs no extension, but scoot reads Oracle through one.
 func NewOracle(t *testing.T) *OracleFixture {
 	t.Helper()
-	_, haveDir := ExtensionDir()
-	_, haveOracle := Oracle()
-	if !haveDir || !haveOracle {
-		t.Skipf("needs the Oracle test database: set %s and %s, or run `make test-integration`", engine.EnvExtensionDir, EnvOraclePassword)
+	if _, haveOracle := Oracle(); !haveOracle {
+		t.Skipf("needs the Oracle test database: set %s, or run `make test-integration`", EnvOraclePassword)
 	}
 	db, err := oracleConnection()
 	if err != nil {

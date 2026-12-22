@@ -11,10 +11,8 @@ import (
 )
 
 // A query Oracle works on for seconds before its first row. A cancelled
-// caller is not kept waiting for it, whether the extension can stop it or
-// not, and its error says it was cancelled. (Measured: oracle_scanner stops
-// this query within milliseconds by itself, as a bare "INTERRUPT Error";
-// duck.Await is the bound for a wait it cannot stop.)
+// caller is not kept waiting for it: a cancel during execute, before the
+// first row, returns promptly, and its error says it was cancelled.
 func TestACancelledStatementOracleIsSilentOnReturnsWithoutIt(t *testing.T) {
 	t.Parallel()
 	d, err := connect(t, func(*oracle.Config) {})

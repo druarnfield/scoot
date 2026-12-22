@@ -41,3 +41,9 @@ A path is a string value like `host`: a literal or a reference to an environment
 Every setting above was read in the drivers' sources (go-mssqldb v1.12.0; go-ora v3 at commit `827975e`). Run so far, on earlier tickets: SQL Server with `mandatory`, with and without trust and with `host_name_in_certificate` (#184); Oracle native encryption off, requested and required on XE 21, where the pinned driver connects, and on one unpatched 19c, where it fails once the server turns native encryption on (#177). `native_encryption: rejected` may be the way to reach a 19c that only requests it; nobody has tried.
 
 Not run: TCPS in any form (#202); `optional`, `disable`, `strict`, `certificate`, `server_certificate` and `tls_min` (#203); whether TCPS and native encryption can be asked for together (#202). The keys and the refusals above are conditional on those two runs.
+
+## Amendment: `SERVER LOCATION` is no longer fixed
+
+*Added 22 December 2026, with the Oracle read cutover (#218).*
+
+The decision names `SERVER LOCATION` among what scoot fixes on an Oracle connection. Scoot sets none. Every session is put at +00:00 and scoot's own decoders read a date's bytes, so nothing on the read path uses the driver's idea of where the server is. What scoot fixes on Oracle is the session time zone, `FAST LOGIN` off, `PREFETCH_ROWS` at 1,000 and LOBs read inline. The reason against passing driver options through is unchanged.

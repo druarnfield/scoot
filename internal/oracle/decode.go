@@ -49,6 +49,14 @@ var pow10 = [...]uint64{1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 1000
 	10000000000, 100000000000, 1000000000000, 10000000000000, 100000000000000, 1000000000000000,
 	10000000000000000, 100000000000000000, 1000000000000000000, 10000000000000000000}
 
+// fits10[p] is the most that times 10^p still fits 64 bits with a sign.
+var fits10 = func() (fits [len(pow10)]uint64) {
+	for p := range fits {
+		fits[p] = math.MaxInt64 / pow10[p]
+	}
+	return fits
+}()
+
 // number is a NUMBER taken apart: its base-100 digits as Oracle wrote them,
 // the power of 100 the first stands for, and its sign. A zero has no
 // digits.
@@ -105,6 +113,44 @@ func parseNumber(b []byte) (number, error) {
 // NUMBER(p,s) of at most 18 digits is staged as. It refuses a value with
 // more decimals than the scale, and one that does not fit 64 bits.
 func numberUnits(b []byte, scale int) (int64, error) {
+	// Nearly every value is this: at most nine base-100 digits, which fit
+	// 64 bits whatever they are, read in one pass. Anything else, and
+	// anything not as Oracle writes a NUMBER, is left to the general
+	// reading below, which says what is wrong with it.
+	if len(b) >= 2 && len(b) <= 10 {
+		var m uint64
+		var exp int
+		digits, neg, plain := b[1:], b[0]&0x80 == 0, true
+		if neg {
+			exp = int(^b[0]&0x7F) - 65
+			if digits[len(digits)-1] == 102 {
+				digits = digits[:len(digits)-1]
+			}
+			for _, d := range digits {
+				v := 101 - uint64(d) // wraps past 99 for a byte that is no digit
+				plain = plain && v <= 99
+				m = m*100 + v
+			}
+		} else {
+			exp = int(b[0]&0x7F) - 65
+			for _, d := range digits {
+				v := uint64(d) - 1
+				plain = plain && v <= 99
+				m = m*100 + v
+			}
+		}
+		if p := 2*(exp-len(digits)+1) + scale; plain && len(digits) > 0 && p >= 0 && p <= 19 && m <= fits10[p] {
+			m *= pow10[p]
+			if neg {
+				return -int64(m), nil
+			}
+			return int64(m), nil
+		}
+	}
+	return numberUnitsOfAny(b, scale)
+}
+
+func numberUnitsOfAny(b []byte, scale int) (int64, error) {
 	n, err := parseNumber(b)
 	if err != nil || n.digits == nil {
 		return 0, err

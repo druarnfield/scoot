@@ -3,6 +3,7 @@ package oracle
 import (
 	"context"
 	"fmt"
+	"strconv"
 
 	"github.com/druarnfield/scoot/internal/source"
 	"github.com/druarnfield/scoot/internal/sqltext"
@@ -28,9 +29,7 @@ func (d *Database) TableColumns(ctx context.Context, object source.OracleObject)
 	}
 	// The dictionary's numbers are NUMBER with no precision; they are read
 	// as whole numbers here.
-	rows, err := d.query(ctx,
-		`COLUMN_NAME, DATA_TYPE, DATA_TYPE_OWNER, CAST(DATA_LENGTH AS BIGINT), CAST(CHAR_LENGTH AS BIGINT),
-		CAST(DATA_PRECISION AS BIGINT), CAST(DATA_SCALE AS BIGINT), NULLABLE`,
+	rows, err := d.Query(ctx,
 		fmt.Sprintf(`SELECT COLUMN_NAME, DATA_TYPE, DATA_TYPE_OWNER, DATA_LENGTH, CHAR_LENGTH, DATA_PRECISION, DATA_SCALE, NULLABLE
 FROM ALL_TAB_COLUMNS WHERE OWNER = %s AND TABLE_NAME = %s ORDER BY COLUMN_ID`, owner, sqltext.String(object.Name)))
 	if err != nil {
@@ -69,9 +68,16 @@ func text(v any) string {
 	return ""
 }
 
+// whole is a whole number of the dictionary's, however the driver gives it.
 func whole(v any) int64 {
-	if n, ok := v.(int64); ok {
+	switch n := v.(type) {
+	case int64:
 		return n
+	case float64:
+		return int64(n)
+	case string:
+		i, _ := strconv.ParseInt(n, 10, 64)
+		return i
 	}
 	return 0
 }
