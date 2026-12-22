@@ -753,6 +753,25 @@ func TestDoctorReadsTheFreeSpaceOfTheTempDirectory(t *testing.T) {
 	t.Logf("temp_dir %s: %s", spill, c.Message)
 }
 
+// With no SCOOT_TEMP_DIR DuckDB spills to a fixed directory on Linux, whatever
+// TMPDIR says, and to `scoot` under the user's temp directory on Windows.
+func TestTheDefaultTempDirectoryIsThePlatforms(t *testing.T) {
+	users := t.TempDir()
+	want := "/tmp/scoot"
+	t.Setenv("TMPDIR", users)
+	if runtime.GOOS == "windows" {
+		t.Setenv("TMP", users)
+		want = users + `\scoot`
+	}
+	result, err := doctor(t, nil, engine.DoctorRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := check(t, result, engine.CheckTempDir, want); !c.OK {
+		t.Errorf("temp_dir = %+v; want it writable", c)
+	}
+}
+
 func TestDoctorFailsATempDirectoryThatCannotBeWrittenTo(t *testing.T) {
 	t.Parallel()
 	vars := tempDirOnly(t)

@@ -79,14 +79,14 @@ jobs:
   # scoot.exe built natively with cgo, and the Go tests that need no database.
   # The MinGW-w64 GCC is the one already on the runner image, not pinned: an
   # image that moves to a GCC the prebuilt DuckDB of the driver does not link
-  # with (GCC 16) shows here as a failed build. No pipeline is run here, so
-  # this proves the build and these tests only. The bash-driven tests skip
-  # themselves here; the lint, the race detector, the database tests and the
-  # image tests are the Linux jobs'.
+  # with (GCC 16) shows here as a failed build. Then a SQL Server is installed
+  # on the runner and the built scoot.exe runs a whole pipeline on it. The
+  # bash-driven tests skip themselves here; the lint, the race detector, the
+  # other database tests and the image tests are the Linux jobs'.
   windows:
     name: Windows build and tests
     runs-on: windows-2025
-    timeout-minutes: 30
+    timeout-minutes: 40
     defaults:
       run:
         shell: bash
@@ -117,6 +117,14 @@ jobs:
       # The same test again, with its line in the log.
       - name: The doctor's free-space line on this disk
         run: go test -count=1 -v -run '^TestDoctorReadsTheFreeSpaceOfTheTempDirectory$' ./internal/engine/local
+      # After the tests with no database: from here on SCOOT_TEST_MSSQL_* are
+      # set. The step's time is the install's, which is held to about ten
+      # minutes (Go drivers spec #209, change 7).
+      - name: Install SQL Server 2022
+        shell: pwsh
+        run: ./scripts/windows-runner/setup.ps1
+      - name: A whole pipeline through scoot.exe
+        run: SCOOT_EXE="$RUNNER_TEMP/scoot.exe" go test -count=1 -v -run '^TestExe|^TestTheDriverConnectsUnderStrictEncryption$' ./cmd/scoot
 
   # The parity check of the Go drivers' cutovers (_cutover/README.md): the
   # image of the commit the change left its base at, and the change's own,
