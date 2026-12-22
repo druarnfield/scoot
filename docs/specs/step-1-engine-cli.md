@@ -222,7 +222,7 @@ Each is all or nothing per pipeline run.
 |---|---|
 | SQL Server `table` | `sys.columns` |
 | SQL Server `query` / `query_file` | `sp_describe_first_result_set` |
-| Oracle `table` | `ALL_TAB_COLUMNS` (type, character length, precision, scale), through `oracle_query` |
+| Oracle `table` | `ALL_TAB_COLUMNS` (type, character length, precision, scale), through `oracle_query` *(Superseded: through go-ora, ADR 0015.)* |
 | Oracle `query` / `query_file` | The DuckDB type of the result. No string lengths, no timestamp precision |
 
 **SQL Server sources.** The target type is the source type exactly, except:
@@ -262,7 +262,7 @@ A SQL Server `query` / `query_file` result with a `char`, `varchar` or `text` co
 | `BOOLEAN` | `bit` |
 | `TIMESTAMP WITH TIME ZONE`, `INTERVAL`, `VECTOR`, `BFILE`, object types | Refused |
 
-- Scoot sets `oracle_unconstrained_number` to `decimal(38,10)` before any Oracle read. Past 10 decimal places a value rounds half up. A value with 29 or more integer digits fails the read in DuckDB, with a message that does not name the column, and nothing is sent.
+- Scoot sets `oracle_unconstrained_number` to `decimal(38,10)` before any Oracle read. Past 10 decimal places a value rounds half up. A value with 29 or more integer digits fails the read in DuckDB, with a message that does not name the column, and nothing is sent. *(Superseded: there is no `oracle_unconstrained_number`; `decimal(38,10)` is scoot's own mapping, still rounded half up, and a value with 29 or more integer digits fails the read naming the column, ADR 0015.)*
 - Oracle strings are always Unicode on the target. Declared lengths are carried exactly.
 
 **Oracle `query` / `query_file` sources.** The definition comes from the DuckDB type of each result column alone. Scoot does not describe the query on Oracle.
@@ -349,9 +349,9 @@ Read expressions in the generated SELECT; every other column is the quoted colum
 - SQL Server `datetime2(7)` and `time(7)` keep their full range; the 7th digit is cut.
 - **Not run:** the cast of a `char(n)` or `varchar(n)` over 4,000 to `nvarchar(max)`. Trailing-space padding of such a `char(n)` gets an integration test.
 
-**What a query pipeline's author meets**, since no read expression is applied: an Oracle `FLOAT` reads as exact text and lands as a string unless cast or overridden; an Oracle `XMLTYPE` fails with an error; an Oracle `TIMESTAMP(7–9)` outside 1677–2262 fails the read; an Oracle `TIMESTAMP WITH LOCAL TIME ZONE` selected as it is may land the twelve Julian-only leap days one day late (**untested through `oracle_query`, and accepted**). The authoring docs give the expressions above.
+**What a query pipeline's author meets**, since no read expression is applied: an Oracle `FLOAT` reads as exact text and lands as a string unless cast or overridden; an Oracle `XMLTYPE` fails with an error; an Oracle `TIMESTAMP(7–9)` outside 1677–2262 fails the read; an Oracle `TIMESTAMP WITH LOCAL TIME ZONE` selected as it is may land the twelve Julian-only leap days one day late (**untested through `oracle_query`, and accepted**). The authoring docs give the expressions above. *(Superseded: a `TIMESTAMP(7–9)` selected as it is loads at any date, cut to microseconds, and each Julian-only 29 February fails the check before writing, ADR 0016.)*
 
-**Throughput.** One `oracle_query` stream read 350,000–480,000 rows a second on a 2,000,000-row, five-column table on a shared machine. Whether that is fast enough for the largest Oracle tables, and whether scoot should split them itself, is **not decided**; it does not block step 1.
+**Throughput.** One `oracle_query` stream read 350,000–480,000 rows a second on a 2,000,000-row, five-column table on a shared machine. Whether that is fast enough for the largest Oracle tables, and whether scoot should split them itself, is **not decided**; it does not block step 1. *(Superseded: `oracle_query` is gone; one stream of scoot's read is held to the Oracle read floor, ADR 0015.)*
 
 ### 7. Oracle dates (ADR 0003)
 
@@ -780,7 +780,7 @@ One Go module at the repository root. Everything except the command's `main` is 
 | `plan` | Turns project, source columns, target metadata and state into each pipeline's action, warnings, block or skip | No |
 | `duck` | Opens the in-memory DuckDB, sets the temp directory, loads the extensions, checks their versions *(Superseded: it loads no extension, #224.)* | Yes |
 | `mssql` | The only caller of `mssql_exec`, `mssql_scan` and the bulk write. The control transaction, the six rules, the SQL error type. Reads source and target metadata *(Superseded: it is the only importer of go-mssqldb and calls no extension function, ADR 0014.)* | Yes |
-| `oracle` | The only caller of `oracle_query`. Reads source metadata | Yes |
+| `oracle` | The only caller of `oracle_query`. Reads source metadata *(Superseded: it is the only importer of go-ora in the product and calls no extension function, ADR 0015.)* | Yes |
 | `state` | The `_scoot` tables, migrations, the sweep, the target and run locks. Built on `mssql`; handed a control transaction, never opens a connection | Yes |
 | `pipelinerun` | The four stages of one pipeline run. The three apply paths are one internal interface with three implementations | Yes |
 | `sqltext`, `numtext` | Two leaves: the quoting of a name or a value written into a statement, and a number or a count written as text | No |

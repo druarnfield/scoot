@@ -10,7 +10,7 @@ Read this before launching, or working as, one of several agents that each build
 ## Tests
 
 - Locally, run only the tests you are working on: `make test-one RUN=<names> PKG=<package>`.
-- The full run is made on GitHub Actions: format and vet, the whole Go suite against all three databases, the image build and the image tests, and on Windows the build of `scoot.exe`, the Go tests that need no database and one pipeline through it. The orchestrator pushes the ticket branch (the workflow runs on pushes to `ticket/**` and `feat/**` and on pull requests) and reads the result:
+- The full run is made on GitHub Actions: format and vet, the whole Go suite against all three databases, the image build and the image tests, the same suite under the race detector, the rebuild check of `third_party/` (`Changed drivers`), and on Windows the build of `scoot.exe`, the Go tests that need no database and one pipeline through it. The orchestrator pushes the ticket branch (the workflow runs on pushes to `ticket/**` and `feat/**` and on pull requests) and reads the result:
   `gh run list --branch <branch>`, then `gh run watch <id> --exit-status` or `gh run view <id> --log-failed`. It takes about 4 minutes.
 - Full suites side by side on one machine against shared databases produced false failures and hid a real one.
 - The run tests the committed head, so commit first. Image tests belong to that run and are not run locally.

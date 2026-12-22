@@ -32,8 +32,8 @@ type DB struct {
 	Platform string
 
 	mu sync.Mutex
-	// held counts the statements in flight under Await, and closing says
-	// Close was asked for while there were some.
+	// held counts the holds on the DuckDB (Hold), and closing says Close
+	// was asked for while there were some.
 	held    int
 	closing bool
 

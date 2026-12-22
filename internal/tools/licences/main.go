@@ -155,8 +155,7 @@ func linked(root, pkg, goos, goarch string) ([]module, error) {
 }
 
 // heldDrivers lists the changed drivers in third_party/, which go.mod names by
-// a replace (ADR 0019). They are carried whether or not the build links them
-// yet: go-mssqldb is in the tests only until the SQL Server cutovers.
+// a replace (ADR 0019). They are carried whether or not a build links them.
 func heldDrivers(root string) ([]module, error) {
 	out, err := goTool(root, nil, "mod", "edit", "-json")
 	if err != nil {
