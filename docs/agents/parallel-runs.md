@@ -1,6 +1,6 @@
 # Running many implementer agents at once
 
-Read this before launching, or working as, one of several agents that each build a ticket in their own worktree. Helper scripts: `scripts/agents/README.md`.
+Read this before launching, or working as, one of several agents that each build a ticket in their own worktree. Helper scripts: `scripts/agents/README.md`; `scripts/agents/land.sh <n>` merges, verifies the merged state, pushes and closes a ticket, stopping at the first failure.
 
 ## Roles
 
