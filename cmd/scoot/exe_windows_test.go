@@ -102,30 +102,29 @@ func TestExeReportsItsVersion(t *testing.T) {
 	}
 }
 
-// What SCOOT_MEMORY_LIMIT's default means on Windows: 80% of the machine's
-// memory, as the operations guide says.
-func TestExeTakesFourFifthsOfTheMachinesMemory(t *testing.T) {
+// What SCOOT_MEMORY_LIMIT's default means on Windows, as the operations guide
+// says: about 78% of the installed memory, not 80%. The figures fit DuckDB
+// taking 80% of the installed KiB counted as 1,000 bytes each: 12.5 GiB of 16.
+func TestExeTakesAbout78PercentOfTheInstalledMemory(t *testing.T) {
 	exe(t)
-	// MEMORYSTATUSEX, of which the third field is the physical memory.
-	var status struct {
-		length, load uint32
-		total        uint64
-		_            [6]uint64
-	}
-	status.length = uint32(unsafe.Sizeof(status))
-	if ok, _, err := windows.NewLazySystemDLL("kernel32.dll").NewProc("GlobalMemoryStatusEx").Call(uintptr(unsafe.Pointer(&status))); ok == 0 {
+	var installed uint64 // in KiB
+	if ok, _, err := windows.NewLazySystemDLL("kernel32.dll").NewProc("GetPhysicallyInstalledSystemMemory").Call(uintptr(unsafe.Pointer(&installed))); ok == 0 {
 		t.Fatal(err)
 	}
-	want := fmt.Sprintf("the DuckDB memory limit is %.1f GiB (", float64(status.total)*0.8/(1<<30))
 	r := runExe(t, t.TempDir(), nil, "doctor", "--format", "json")
 	for _, c := range doctorDocument(t, r).Checks {
-		if c.Check == engine.CheckMemoryLimit {
-			t.Logf("%d bytes of memory; doctor: %s", status.total, c.Message)
-			if !strings.HasPrefix(c.Message, want) {
-				t.Errorf("doctor says %q, want %q", c.Message, want)
-			}
-			return
+		if c.Check != engine.CheckMemoryLimit {
+			continue
 		}
+		t.Logf("%d KiB installed; doctor: %s", installed, c.Message)
+		var limit float64
+		if _, err := fmt.Sscanf(c.Message, "the DuckDB memory limit is %f GiB", &limit); err != nil {
+			t.Fatalf("%q: %v", c.Message, err)
+		}
+		if share := limit * (1 << 20) / float64(installed); share < 0.77 || share > 0.79 {
+			t.Errorf("the limit is %.3f of the installed memory, want about 0.78", share)
+		}
+		return
 	}
 	t.Errorf("doctor checked no memory limit:\n%s%s", r.stdout, r.stderr)
 }

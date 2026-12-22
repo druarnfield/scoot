@@ -221,7 +221,7 @@ func bytesText(n uint64) string {
 // memoryLimit reports the DuckDB memory limit in effect. It fails only when
 // SCOOT_MEMORY_LIMIT holds something DuckDB does not accept.
 func (d *doctor) memoryLimit() {
-	source := "DuckDB's default, 80% of the machine's memory, or of the limit of its container or cgroup"
+	source := "DuckDB's default, about 80% of the machine's memory, or of the limit of its container or cgroup"
 	if limit := memoryLimit(d.engine.opts); limit != "" {
 		if err := d.db.SetMemoryLimit(d.ctx, limit); err != nil {
 			d.check(engine.CheckMemoryLimit, engine.SubjectEngine, false, "%s: %v", engine.EnvMemoryLimit, err)

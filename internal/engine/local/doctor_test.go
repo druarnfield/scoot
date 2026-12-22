@@ -119,7 +119,7 @@ func TestDoctorOutsideAProjectRunsOnlyTheChecksThatNeedNone(t *testing.T) {
 	}
 	if msg := check(t, result, engine.CheckMemoryLimit, "engine").Message; !strings.Contains(msg, "iB") {
 		t.Errorf("memory_limit says %q; want the limit in effect", msg)
-	} else if !strings.Contains(msg, "80% of the machine's memory, or of the limit of its container or cgroup") {
+	} else if !strings.Contains(msg, "about 80% of the machine's memory, or of the limit of its container or cgroup") {
 		t.Errorf("memory_limit says %q; want what the default is taken of", msg)
 	}
 	// The test binary is a dev build.

@@ -52,7 +52,7 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 			"Oracle over TLS":      {"as the server and the author's settings make it", "ORA-12660", "unpatched Oracle 19c", "Not tested: a patched 19c, release 23 over TCPS"},
 			"TCP Keep Alive":       {"TCP Keep Alive", "30 seconds"},
 			"loading without GHCR": {"docker save", "docker load"},
-			"working data":         {"SCOOT_TEMP_DIR", "SCOOT_MEMORY_LIMIT", "80% of the machine's memory", "cgroup"},
+			"working data":         {"SCOOT_TEMP_DIR", "SCOOT_MEMORY_LIMIT", "80% of the machine's memory", "cgroup", "about 78%"},
 			"the binaries":         {"linux-amd64.tar.gz", "windows-amd64.zip", "SHA256SUMS", "sha256sum --check", "Get-FileHash", "glibc 2.34", "Enterprise Linux 8", "ATTRIBUTION.md"},
 			"an unsigned exe":      {"Neither binary is signed", "SmartScreen", "antivirus"},
 			"what Windows proves":  {"one SQL Server pipeline", "Oracle read is untested on Windows"},
