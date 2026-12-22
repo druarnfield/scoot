@@ -55,12 +55,12 @@ func startUp(ctx context.Context, opts engine.Options) (*duck.DB, error) {
 	return db, err
 }
 
-// tempDir is where DuckDB spills: SCOOT_TEMP_DIR, or the fixed default.
+// tempDir is where DuckDB spills: SCOOT_TEMP_DIR, or the platform's default.
 func tempDir(opts engine.Options) string {
 	if dir := variable(opts, engine.EnvTempDir); dir != "" {
 		return dir
 	}
-	return engine.DefaultTempDir
+	return engine.DefaultTempDir()
 }
 
 // memoryLimit is SCOOT_MEMORY_LIMIT; empty leaves DuckDB's default, 80% of

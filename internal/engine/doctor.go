@@ -1,5 +1,11 @@
 package engine
 
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+)
+
 // DoctorRequest is what Doctor takes. An empty ProjectDir means outside a
 // project: only the checks that need none run. An empty Environment means
 // the project's default.
@@ -85,9 +91,16 @@ const SubjectEngine = "engine"
 const (
 	EnvTempDir     = "SCOOT_TEMP_DIR"
 	EnvMemoryLimit = "SCOOT_MEMORY_LIMIT"
-	// DefaultTempDir is where DuckDB spills when EnvTempDir is unset.
-	DefaultTempDir = "/tmp/scoot"
 )
+
+// DefaultTempDir is where DuckDB spills when EnvTempDir is unset: /tmp/scoot,
+// or on Windows `scoot` under the user's temp directory.
+func DefaultTempDir() string {
+	if runtime.GOOS == "windows" {
+		return filepath.Join(os.TempDir(), "scoot")
+	}
+	return "/tmp/scoot"
+}
 
 // EnvXMLATrace names the variable that switches the XMLA trace on: the path
 // of a file the plaintext of the wire of every SSAS connection is appended

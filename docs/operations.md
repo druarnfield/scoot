@@ -63,6 +63,8 @@ docker run --rm --env-file prod.env \
 
 `SSL_CERT_FILE` names the CA file scoot reads in place of the system's bundle file. Scoot also reads the system's certificate directories, so in the image the public CAs stay trusted beside the CAs in your file. `SSL_CERT_DIR` names directories to read in place of the system's. Alternatively, build a derived image that carries the bundle, or name the CA file in one connection's `certificate`: mount it readable by user 65532, too. It is then the only CA file that connection is checked against. The `ca_bundle` check in `doctor` fails when the path does not exist, is unreadable by the container's user, or the file holds no certificate.
 
+On Windows a private CA goes in the Windows certificate store, among the trusted root certificates, and scoot then needs no variable. `SSL_CERT_FILE` and `SSL_CERT_DIR` work there too, and are read in place of the store: with either one set, a CA that only the store holds is not trusted.
+
 ### Names, pinned certificates and trust
 
 - A server reached by an alias or an address, whose certificate names it otherwise, needs `host_name_in_certificate: <the name on the certificate>` in the environment (or SQL Server source).
@@ -94,7 +96,7 @@ DuckDB runs in memory with no database file; it spills to disk under pressure.
 
 | Variable | Default | Sets |
 |---|---|---|
-| `SCOOT_TEMP_DIR` | `/tmp/scoot` | Where DuckDB spills. Give a large, writable mount for large extracts. `doctor`'s `temp_dir` check reports its free space |
+| `SCOOT_TEMP_DIR` | `/tmp/scoot`; on Windows `scoot` under the user's temp directory | Where DuckDB spills. Give a large, writable mount for large extracts. `doctor`'s `temp_dir` check reports its free space |
 | `SCOOT_MEMORY_LIMIT` | 80% of the memory the container is given | DuckDB's memory limit, written as DuckDB writes one (for example `8GB`). `doctor`'s `memory_limit` check reports the one in effect |
 
 ## Verifying TCP Keep Alive
@@ -113,6 +115,7 @@ Scoot retries nothing itself, apart from an SSAS source's chunks (see [SSAS sour
 - When a commit's outcome cannot be read back, the pipeline run fails as `outcome_unknown`: check `status` before running it again.
 - A `full` or `--full-refresh` run that fails leaves the old rows in place for readers. A leftover `scoot_load_<table>` table is dropped by the next pipeline run of its target; `doctor` lists those that no pipeline owns, with the `DROP TABLE` statement, and never drops one.
 - SIGTERM and SIGINT stop scoot within about 5 seconds: it rolls back, records `interrupted`, starts nothing else, and exits 143 or 130. If it has not stopped 15 seconds after the signal it logs a warning and exits with the signal's code anyway; a second signal ends it at once. A run ended that way may be left `running` in the state schema, and the next run records it as `interrupted`.
+- On Windows Ctrl+C stops a run in the same way, and it exits 130. Exit code 143 is Linux only: Windows has no SIGTERM to send. A process ended from Task Manager has no chance to stop: it is a dead run, which leaves its target as it was, and the next run records it as `interrupted`.
 
 ## Oracle sources
 
