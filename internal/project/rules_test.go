@@ -192,3 +192,52 @@ func TestPipelineNamesAreUniqueAcrossDirectories(t *testing.T) {
 	wantProblems(t, load(t, f),
 		`pipelines/sales/fact_activity.yaml:1: the pipeline name "fact_activity" is already taken by pipelines/finance/fact_activity.yaml`)
 }
+
+// Oracle's encryption keys (ADR 0017): a key that can have no effect is
+// refused, and nothing else is. No pairing of tcps with the native keys is.
+func TestOracleEncryptionKeysThatCanHaveNoEffectAreRefused(t *testing.T) {
+	const path = "sources/oracle_prod.yaml"
+	const noTCPS = "it has no effect without tcps: true"
+	for name, c := range map[string]struct {
+		keys string // from line 7 of the source file
+		want []string
+	}{
+		"trust without tcps":              {"trust_server_certificate: true\n", []string{":7: trust_server_certificate: " + noTCPS}},
+		"trust false without tcps":        {"trust_server_certificate: false\n", []string{":7: trust_server_certificate: " + noTCPS}},
+		"trust with tcps false":           {"tcps: false\ntrust_server_certificate: true\n", []string{":8: trust_server_certificate: " + noTCPS}},
+		"a wallet without tcps":           {"wallet: /etc/wallet\n", []string{":7: wallet: " + noTCPS}},
+		"a wallet reference without tcps": {"wallet: {env: W}\n", []string{":7: wallet: " + noTCPS}},
+		"trust with a wallet":             {"tcps: true\ntrust_server_certificate: true\nwallet: /etc/wallet\n", []string{":9: wallet: it has no effect with trust_server_certificate: true"}},
+		"both without tcps":               {"trust_server_certificate: true\nwallet: /etc/wallet\n", []string{":7: trust_server_certificate: " + noTCPS, ":8: wallet: " + noTCPS}},
+		"an empty wallet":                 {"tcps: true\nwallet: \"\"\n", []string{":8: wallet: must not be empty"}},
+		"an unknown level":                {"native_encryption: on\n", []string{`:7: native_encryption: "on" is not one of accepted, rejected, requested, required`}},
+		"a level in capitals":             {"data_integrity: REQUIRED\n", []string{`:7: data_integrity: "REQUIRED" is not one of accepted, rejected, requested, required`}},
+
+		"tcps alone":                     {"tcps: true\n", nil},
+		"trust with tcps":                {"tcps: true\ntrust_server_certificate: true\n", nil},
+		"a wallet with tcps":             {"tcps: true\nwallet: /etc/wallet\n", nil},
+		"a wallet and no trust":          {"tcps: true\ntrust_server_certificate: false\nwallet: /etc/wallet\n", nil},
+		"left to the run by a reference": {"tcps: {env: T}\ntrust_server_certificate: true\n", nil},
+		"left to the run by another":     {"tcps: true\ntrust_server_certificate: {env: T}\nwallet: /etc/wallet\n", nil},
+		"levels by reference":            {"native_encryption: {env: N}\ndata_integrity: {env: D}\n", nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := validProject()
+			f[path] += c.keys
+			want := make([]string, len(c.want))
+			for i, w := range c.want {
+				want[i] = path + w
+			}
+			wantProblems(t, load(t, f), want...)
+		})
+	}
+	for _, tcps := range []string{"true", "false"} {
+		for _, native := range []string{"accepted", "rejected", "requested", "required"} {
+			for _, integrity := range []string{"accepted", "rejected", "requested", "required"} {
+				f := validProject()
+				f[path] += "tcps: " + tcps + "\nnative_encryption: " + native + "\ndata_integrity: " + integrity + "\n"
+				wantProblems(t, load(t, f))
+			}
+		}
+	}
+}

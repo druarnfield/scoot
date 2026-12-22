@@ -194,8 +194,8 @@ func (s *ssasSource) chunked(q Query, o Options, values []ssas.ChunkValue, limit
 
 // check sends one fixed statement, under the source's time limit, because a
 // wrong database does not fail at login.
-func (s *ssasSource) check(ctx context.Context) error {
-	return ssasFailure(s.conn.Check(ctx, s.cfg.TimeLimit()))
+func (s *ssasSource) check(ctx context.Context) (string, error) {
+	return "", ssasFailure(s.conn.Check(ctx, s.cfg.TimeLimit()))
 }
 
 func (s *ssasSource) close() {

@@ -56,6 +56,6 @@ func (s *sqlServerSource) open(ctx context.Context, q Query, _ Options) (opened,
 }
 
 // check has nothing left to ask: connecting asked a trivial query.
-func (s *sqlServerSource) check(context.Context) error { return nil }
+func (s *sqlServerSource) check(context.Context) (string, error) { return "", nil }
 
 func (s *sqlServerSource) close() { s.server.Close() }

@@ -41,10 +41,12 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 			"read expressions":     {"SYS_EXTRACT_UTC", "XMLSERIALIZE", "CAST(col AS nvarchar(n))"},
 			"float grouping":       {"float", "real", "exactly as stored"},
 			"Oracle dates":         {"1582-10-15", "printed", "29 February"},
+			"Oracle encryption":    {"`tcps`", "`trust_server_certificate`", "`wallet`", "`native_encryption`", "`data_integrity`", "cwallet.sso", "never the login"},
 		}},
 		{"docs/operations.md", map[string][]string{
 			"CA bundle":            {"SSL_CERT_FILE", "65532"},
 			"certificate keys":     {"host_name_in_certificate", "trust_server_certificate"},
+			"Oracle over TLS":      {"as the server and the author's settings make it", "ORA-12660", "unpatched Oracle 19c", "Not tested: a patched 19c, release 23 over TCPS"},
 			"TCP Keep Alive":       {"TCP Keep Alive", "30 seconds"},
 			"loading without GHCR": {"docker save", "docker load"},
 			"working data":         {"SCOOT_TEMP_DIR", "SCOOT_MEMORY_LIMIT"},

@@ -448,11 +448,16 @@ func (d *doctor) sources() {
 		if extension != "" && !d.loaded[extension] || len(project.MissingEnvVars(d.lookup, src.EnvVars())) > 0 {
 			continue
 		}
-		if err := extract.Check(d.ctx, d.db, fmt.Sprintf("src_%d", i), src, d.lookup); err != nil {
+		note, err := extract.Check(d.ctx, d.db, fmt.Sprintf("src_%d", i), src, d.lookup)
+		if err != nil {
 			d.check(engine.CheckSourceConnects, src.Name, false, "%v", err)
 			continue
 		}
-		d.check(engine.CheckSourceConnects, src.Name, true, "connected and answered a query")
+		message := "connected and answered a query"
+		if note != "" {
+			message += "; " + note
+		}
+		d.check(engine.CheckSourceConnects, src.Name, true, "%s", message)
 	}
 }
 

@@ -33,7 +33,7 @@ The extensions are inside the image and scoot never downloads anything at run ti
 
 ## Connecting with TLS
 
-Scoot always encrypts. Every certificate refusal fails the connection check with the extension's reason (`unable to get local issuer certificate`, `hostname mismatch`, `IP address mismatch`, `self-signed certificate`) and advice naming the settings below. `scoot doctor` tests every connection without a run.
+This is about SQL Server; for Oracle see [below](#connecting-to-oracle-with-tls). Scoot always encrypts a SQL Server connection. Every certificate refusal fails the connection check with the extension's reason (`unable to get local issuer certificate`, `hostname mismatch`, `IP address mismatch`, `self-signed certificate`) and advice naming the settings below. `scoot doctor` tests every connection without a run.
 
 ### Supplying a CA bundle
 
@@ -53,7 +53,20 @@ docker run --rm --env-file prod.env \
 - A server presenting SQL Server's self-signed fallback certificate can be reached only with `trust_server_certificate: true`, which skips verification.
 - The two together are rejected: trusting the certificate makes the name moot. `validate` refuses it when both are literals; otherwise it fails when the values are resolved.
 
-The extension needs TLS 1.2; an old instance that cannot speak it is unreachable. A chain with an intermediate CA, an expired or wildcard certificate, SQL Server 2016 and 2017 as the server, and Oracle over TCPS have not been tested.
+The extension needs TLS 1.2; an old instance that cannot speak it is unreachable. A chain with an intermediate CA, an expired or wildcard certificate, and SQL Server 2016 and 2017 as the server have not been tested.
+
+### Connecting to Oracle with TLS
+
+An Oracle connection is as the server and the author's settings make it. With no encryption key on the source it is plain TCP, and native network encryption and data integrity are on only if the server asks for them. The keys are in [the authoring guide](authoring.md#encrypting-an-oracle-connection). `doctor`'s `source_connects` says which setting is in force when a connection is not sure to be encrypted; that is information, and the check passes.
+
+With `tcps: true` the server's certificate is checked against the CAs scoot trusts and against the source's `host`:
+
+- **A private CA** goes in the file `SSL_CERT_FILE` names, as above, or in a wallet: mount a directory that holds an auto-login `cwallet.sso`, **readable by user 65532**, and name it in `wallet`. The wallet's certificates replace the system's CAs and `SSL_CERT_FILE` for that source. A wallet that holds no certificate changes nothing: the system's CAs are used.
+- **The name must match.** The certificate needs an alternative name equal to `host`, with a wallet too. Oracle has no `host_name_in_certificate`: write `host` as the certificate names it.
+- **A certificate with only a common name** and no alternative names is refused. Only `trust_server_certificate: true` reaches that server.
+- **"The server closed the connection during the handshake"** with `tcps: true` most often means that `port` is the listener's TCP port.
+
+`ORA-12660` is the server refusing the level `native_encryption` or `data_integrity` asked for. Scoot reports it as could not connect and names both keys' values.
 
 ## Working data
 
@@ -90,17 +103,20 @@ What scoot sets on every Oracle connection, none of it a setting of yours:
 - The session time zone is `+00:00`.
 - `FAST LOGIN` is off. The driver hangs connecting to a release 23 server with it on.
 - `PREFETCH_ROWS` is 1,000 and LOBs are read inline.
-- The connection is plain TCP. Native network encryption and data integrity are accepted when the server asks for them, as before.
+
+Encryption is yours to set: see [Connecting to Oracle with TLS](#connecting-to-oracle-with-tls).
 
 What to expect:
 
 - **Errors.** A failed connect, extract or metadata read carries the server's own code and message (`ORA-…`), the host and the port. Scoot adds no statement, password or cell value to it. An unconstrained `NUMBER` that does not fit `decimal(38,10)` fails the read with an error that names the column and not the value.
 - **A refused login** is `ORA-01017`, `ORA-28000`, `ORA-28001` or `ORA-01045`. It is remembered for the run: scoot does not try that source's login again for another pipeline. Every other failure to connect says "could not connect". Nothing is retried.
 - **Cancel.** A cancelled run returns promptly, whether Oracle was still working on the statement or sending rows.
-- **An Oracle 19c that turns native network encryption on.** The driver fails while connecting to an unpatched one. Scoot reports it as could not connect, and says so.
+- **Native network encryption does not work on an unpatched Oracle 19c.** Whichever side turns it on, over TCP or TCPS, the driver fails while connecting; scoot reports it as could not connect, and says so. TCPS to such a server that *requires* native encryption fails under every setting, with "the server closed the connection during the handshake". `data_integrity` on its own works.
 - **Speed.** An extract is one statement on one connection, read in one stream. The build is held to 1.25 times the time the `oracle_scanner` extension took on the same table, measured on a CI runner. That is what the build is held to, not a promise for your tables.
 
 Tested: Oracle XE 21, in CI. By hand, and not by CI: the read of every mapped type on an Oracle whose character set is not UTF-8, and a connect and the same read on one unpatched Oracle 19c. No 19c gates a release.
+
+Encryption, tested on XE 21 in CI, with the server at its defaults: `tcps` with `SSL_CERT_FILE`, `trust_server_certificate`, `wallet`, and each native level over TCP and over TCPS. By hand, once, on the unpatched 19c: the three TCPS settings, `data_integrity` on its own and the `ORA-12660` refusal work. Not tested: a patched 19c, release 23 over TCPS, a client key in a wallet (mutual TLS), an expired certificate, and `native_encryption: rejected` against a 19c that asks for native encryption.
 
 Text that is not valid in a UTF-8 database's character set, which a client that misstates its own character set can store, fails the read with an error that names the column. Scoot does not replace or drop the bytes.
 

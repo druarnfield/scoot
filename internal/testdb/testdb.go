@@ -16,6 +16,8 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -59,6 +61,10 @@ const (
 	EnvOracleService  = "SCOOT_TEST_ORACLE_SERVICE"
 	EnvOracleUser     = "SCOOT_TEST_ORACLE_USER"
 	EnvOraclePassword = "SCOOT_TEST_ORACLE_PASSWORD"
+
+	// The same Oracle's TCPS port, on localhost: its certificate names that
+	// host. Unset means it has none, and the tests that need it skip.
+	EnvOracleTCPSPort = "SCOOT_TEST_ORACLE_TCPS_PORT"
 )
 
 func env(name, fallback string) string {
@@ -135,6 +141,28 @@ func Oracle() (oracle.Config, bool) {
 		ServiceName: env(EnvOracleService, "XEPDB1"), User: env(EnvOracleUser, "system"),
 		Password: os.Getenv(EnvOraclePassword),
 	}, os.Getenv(EnvOraclePassword) != ""
+}
+
+// OracleTCPS is the Oracle database over TCPS, by the host its certificate
+// names. The test is skipped when the Oracle has no TCPS port. Nothing here
+// says why the certificate is trusted: the CA is in a file of TCPSFixture.
+func OracleTCPS(t *testing.T) oracle.Config {
+	t.Helper()
+	cfg, ok := Oracle()
+	port := envInt(EnvOracleTCPSPort, 0)
+	if !ok || port == 0 {
+		t.Skipf("needs the Oracle test database's TCPS port: set %s, or run `make test-integration`", EnvOracleTCPSPort)
+	}
+	cfg.Host, cfg.Port, cfg.TCPS = "localhost", port, true
+	return cfg
+}
+
+// TCPSFixture is the path of a fixture of the TCPS listener: ca.pem, the CA
+// of its certificate, or a directory that holds a wallet: client (trusts
+// that CA), other (trusts another) and empty (holds no certificate).
+func TCPSFixture(name string) string {
+	_, file, _, _ := runtime.Caller(0)
+	return filepath.Join(filepath.Dir(file), "testdata", "oracle-tcps", name)
 }
 
 // ExtensionDir is the directory the tests load the extensions from, and

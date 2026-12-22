@@ -280,12 +280,12 @@ func TestCheckAsksAnSSASSourceItsFixedStatement(t *testing.T) {
 	src := cube(srv, xmlatest.Password)
 	const fixed = `EVALUATE ROW("ok", 1)`
 	srv.Reply(fixed, rowset(1))
-	if err := extract.Check(context.Background(), duckDB(t), "src", src, noVariables); err != nil {
+	if _, err := extract.Check(context.Background(), duckDB(t), "src", src, noVariables); err != nil {
 		t.Errorf("a source that answers: %v", err)
 	}
 	srv.AwaitDisconnect(t)
 	srv.Reply(fixed, xmlatest.Fault(xmlatest.Error{Code: 0xC1180001, Description: "No such database."}))
-	if err := extract.Check(context.Background(), duckDB(t), "src", src, noVariables); err == nil || !strings.Contains(err.Error(), "database Sales could not be opened") {
+	if _, err := extract.Check(context.Background(), duckDB(t), "src", src, noVariables); err == nil || !strings.Contains(err.Error(), "database Sales could not be opened") {
 		t.Errorf("a database that cannot be opened gave %v", err)
 	}
 }

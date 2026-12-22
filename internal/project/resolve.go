@@ -120,22 +120,29 @@ func resolve[T string | int | bool](r *resolver, key string, v Value[T], fallbac
 		}
 	}
 	if fault != "" {
-		r.problems = append(r.problems, engine.Problem{
-			Path: r.path, Line: v.Pos.Line, Column: v.Pos.Column,
-			Message: fmt.Sprintf("%s: the variable %s does not hold %s", key, v.Env, fault),
-		})
+		r.add(v.Pos, fmt.Sprintf("%s: the variable %s does not hold %s", key, v.Env, fault))
 	}
 	return out
+}
+
+func (r *resolver) add(at Pos, message string) {
+	r.problems = append(r.problems, engine.Problem{Path: r.path, Line: at.Line, Column: at.Column, Message: message})
+}
+
+// level reads a level of Oracle's native encryption or data integrity.
+func (r *resolver) level(key string, v Value[string]) string {
+	level := resolve(r, key, v, NativeAccepted)
+	if v.IsRef() && !slices.Contains(NativeLevels, level) {
+		r.add(v.Pos, fmt.Sprintf("%s: the variable %s does not hold one of %s", key, v.Env, strings.Join(NativeLevels, ", ")))
+	}
+	return level
 }
 
 // certificate rejects trusting the certificate while naming its host, which
 // validate can only do when both are literals.
 func (r *resolver) certificate(trust bool, hostName string, at Pos) {
 	if trust && hostName != "" {
-		r.problems = append(r.problems, engine.Problem{
-			Path: r.path, Line: at.Line, Column: at.Column,
-			Message: "host_name_in_certificate: it has no effect with trust_server_certificate true; give one or the other",
-		})
+		r.add(at, "host_name_in_certificate: it has no effect with trust_server_certificate true; give one or the other")
 	}
 }
 
@@ -214,6 +221,11 @@ func (s *Source) EnvVars() []string {
 		ref(&r, s.Oracle.ServiceName)
 		ref(&r, s.Oracle.User)
 		ref(&r, s.Oracle.Password)
+		ref(&r, s.Oracle.TCPS)
+		ref(&r, s.Oracle.TrustServerCertificate)
+		ref(&r, s.Oracle.Wallet)
+		ref(&r, s.Oracle.NativeEncryption)
+		ref(&r, s.Oracle.DataIntegrity)
 	case s.SSAS != nil:
 		ref(&r, s.SSAS.Host)
 		ref(&r, s.SSAS.Port)
@@ -226,8 +238,8 @@ func (s *Source) EnvVars() []string {
 }
 
 // ResolveProblems are the problems of reading the source's connection
-// values: a variable that does not hold its field's type, or trust in the
-// server's certificate together with a host name for it.
+// values: a variable that does not hold its field's type, or a key that can
+// have no effect beside the others.
 func (s *Source) ResolveProblems(lookup Lookup) []engine.Problem {
 	var problems []engine.Problem
 	switch {
@@ -275,13 +287,19 @@ func (s *SQLServerSource) ResolveAt(path string, lookup Lookup) (ResolvedSQLServ
 }
 
 // ResolvedOracleSource is an Oracle source with every value read and the
-// default port filled in.
+// defaults filled in.
 type ResolvedOracleSource struct {
-	Host        string
-	Port        int
-	ServiceName string
-	User        string
-	Password    string
+	Host                   string
+	Port                   int
+	ServiceName            string
+	User                   string
+	Password               string
+	TCPS                   bool
+	TrustServerCertificate bool
+	Wallet                 string
+	// NativeEncryption and DataIntegrity are each one of NativeLevels.
+	NativeEncryption string
+	DataIntegrity    string
 }
 
 // ResolveAt reads the source's values. The problems are reported against
@@ -289,11 +307,21 @@ type ResolvedOracleSource struct {
 func (s *OracleSource) ResolveAt(path string, lookup Lookup) (ResolvedOracleSource, []engine.Problem) {
 	r := &resolver{lookup: lookup, path: path}
 	out := ResolvedOracleSource{
-		Host:        resolve(r, "host", s.Host, ""),
-		Port:        resolve(r, "port", s.Port, DefaultOraclePort),
-		ServiceName: resolve(r, "service_name", s.ServiceName, ""),
-		User:        resolve(r, "user", s.User, ""),
-		Password:    resolve(r, "password", s.Password, ""),
+		Host:                   resolve(r, "host", s.Host, ""),
+		Port:                   resolve(r, "port", s.Port, DefaultOraclePort),
+		ServiceName:            resolve(r, "service_name", s.ServiceName, ""),
+		User:                   resolve(r, "user", s.User, ""),
+		Password:               resolve(r, "password", s.Password, ""),
+		TCPS:                   resolve(r, "tcps", s.TCPS, false),
+		TrustServerCertificate: resolve(r, "trust_server_certificate", s.TrustServerCertificate, false),
+		Wallet:                 resolve(r, "wallet", s.Wallet, ""),
+		NativeEncryption:       r.level("native_encryption", s.NativeEncryption),
+		DataIntegrity:          r.level("data_integrity", s.DataIntegrity),
+	}
+	if len(r.problems) == 0 {
+		for _, p := range s.ineffective(out.TCPS, out.TrustServerCertificate) {
+			r.add(p.at, p.message)
+		}
 	}
 	return out, r.problems
 }

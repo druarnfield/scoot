@@ -121,8 +121,9 @@ func (e *InvalidChunkValuesError) Unwrap() error { return e.err }
 type connected interface {
 	// open opens a source query and returns once its columns are known.
 	open(ctx context.Context, q Query, o Options) (opened, error)
-	// check asks the source something it must answer.
-	check(ctx context.Context) error
+	// check asks the source something it must answer. The note is as Check
+	// gives it.
+	check(ctx context.Context) (note string, err error)
 	// close releases the connection, and with it whatever is open on it.
 	close()
 }
