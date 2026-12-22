@@ -20,7 +20,8 @@ import (
 // The errors of a Session, and of a Server's and a Tx's statements, are recognised by the driver's type and the
 // server's number and worded by scoot (ADR 0018): none holds a cell's value,
 // a statement or a password. The failures of the TLS handshake are
-// matched on text (encryption.go), because go-mssqldb gives them no type.
+// matched on text (encryption.go, ADR 0018 and its amendment of 23 December
+// 2026), because go-mssqldb gives them no type.
 
 // loginRefused is the numbers with which a server refuses a login. A number
 // is added when a test has shown it (ADR 0018): a locked or expired login
@@ -64,6 +65,10 @@ func failed(ctx context.Context, cfg Config, err error, at doing) error {
 		refuse *encoder.Refused
 	)
 	where := "the SQL Server at " + cfg.address()
+	var handshake string
+	if at == connecting {
+		handshake = cfg.handshakeRefused(err)
+	}
 	switch {
 	case errors.As(err, &mine):
 		return mine
@@ -86,8 +91,8 @@ func failed(ctx context.Context, cfg Config, err error, at doing) error {
 		return &Error{Text: fmt.Sprintf("could not connect to %s: no address was found for the host", where), Cause: err}
 	case at == connecting && errors.Is(err, os.ErrDeadlineExceeded):
 		return &Error{Text: fmt.Sprintf("could not connect to %s: it took the connection and did not answer the login in time", where), Cause: err}
-	case at == connecting && cfg.handshakeRefused(err) != "":
-		return &Error{Text: fmt.Sprintf("could not connect to %s: %s", where, cfg.handshakeRefused(err)), Cause: err}
+	case handshake != "":
+		return &Error{Text: fmt.Sprintf("could not connect to %s: %s", where, handshake), Cause: err}
 	case at == connecting && errors.Is(err, io.EOF):
 		return &Error{Text: fmt.Sprintf("could not connect to %s: the server closed the connection during the handshake", where), Cause: err}
 	case at == connecting && errors.As(err, &dial):
