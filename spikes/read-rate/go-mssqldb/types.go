@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"math/bits"
 	"reflect"
 	"strconv"
 	"strings"
@@ -941,6 +942,57 @@ func decodeGuid(buf []byte, encoding msdsn.EncodeParameters) []byte {
 }
 
 func decodeDecimal(prec uint8, scale uint8, buf []byte) []byte {
+	// Any value SQL Server can send (under 10^38) is printed from two
+	// 64-bit words, with one allocation and no math/big.
+	if n := len(buf) - 1; n == 4 || n == 8 || n == 12 || n == 16 {
+		var w [16]byte
+		copy(w[:], buf[1:])
+		lo, hi := binary.LittleEndian.Uint64(w[:8]), binary.LittleEndian.Uint64(w[8:])
+		if hi < 1e19 {
+			return appendDecimal(lo, hi, buf[0] == 0, int(scale))
+		}
+	}
+	return decodeDecimalBig(prec, scale, buf)
+}
+
+// appendDecimal prints hi*2^64+lo, which is under 10^38, as decodeDecimalBig
+// does: a minus sign, the digits, and a point before the last scale of them.
+func appendDecimal(lo, hi uint64, negative bool, scale int) []byte {
+	var d [40]byte
+	i := len(d)
+	if hi != 0 {
+		var rem uint64
+		lo, rem = bits.Div64(hi, lo, 1e19)
+		for range 19 {
+			i--
+			d[i] = byte('0' + rem%10)
+			rem /= 10
+		}
+	}
+	for lo != 0 {
+		i--
+		d[i] = byte('0' + lo%10)
+		lo /= 10
+	}
+	negative = negative && i < len(d)
+	for len(d)-i < scale+1 {
+		i--
+		d[i] = '0'
+	}
+	out := make([]byte, 0, len(d)-i+2)
+	if negative {
+		out = append(out, '-')
+	}
+	point := len(d) - scale
+	out = append(out, d[i:point]...)
+	if scale > 0 {
+		out = append(out, '.')
+		out = append(out, d[point:]...)
+	}
+	return out
+}
+
+func decodeDecimalBig(prec uint8, scale uint8, buf []byte) []byte {
 	sign := buf[0]
 	var dec decimal.Decimal
 	dec.SetPositive(sign != 0)
