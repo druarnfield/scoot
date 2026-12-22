@@ -88,6 +88,11 @@ var allowed = map[string][]string{
 	// ones, never the reverse."
 	"internal/duck":  in("engine", pure),
 	"internal/mssql": in("engine", pure, "duck"),
+	// encoder is the bulk encoder, beneath mssql (ADR 0014): DuckDB's vectors
+	// in, the rows of a bulk copy out. It knows no driver and imports nothing
+	// of scoot's; mssql is to be its only importer, from the SQL Server load
+	// cutover (Go drivers spec #209, change 7).
+	"internal/mssql/encoder": {},
 	// oracle also decodes go-ora's rows into the batches of the shared
 	// table function (Go drivers spec #209, change 4).
 	"internal/oracle": in("engine", pure, "duck", "tablefunc"),
@@ -140,7 +145,7 @@ var allowed = map[string][]string{
 // usesDuckDB lists the packages that may import the DuckDB driver: the "Uses
 // DuckDB: Yes" rows of section 17, and the build-time installer through duck.
 var usesDuckDB = []string{
-	"internal/engine/local", "internal/duck", "internal/mssql", "internal/oracle", "internal/tablefunc",
+	"internal/engine/local", "internal/duck", "internal/mssql", "internal/mssql/encoder", "internal/oracle", "internal/tablefunc",
 	"internal/state", "internal/pipelinerun", "internal/testdb",
 }
 
