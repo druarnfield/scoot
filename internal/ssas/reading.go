@@ -5,8 +5,7 @@ import (
 	"fmt"
 	"strconv"
 
-	"github.com/duckdb/duckdb-go/v2"
-
+	"github.com/druarnfield/scoot/internal/tablefunc"
 	"github.com/druarnfield/scoot/internal/xmla"
 )
 
@@ -52,18 +51,19 @@ func (r Reading) String() string {
 	return "float"
 }
 
-// duckType is the DuckDB type an undeclared column under the reading is
-// staged as.
-func (r Reading) duckType() (duckdb.TypeInfo, error) {
+// column is the shared function's column an undeclared column under the
+// reading is staged as.
+func (r Reading) column(name string) tablefunc.Column {
+	col := tablefunc.Column{Name: name, Kind: tablefunc.Double}
 	switch r.As {
 	case AsDecimal:
-		return duckdb.NewDecimalInfo(uint8(r.Precision), uint8(r.Scale))
+		col.Kind, col.Precision, col.Scale = tablefunc.Decimal, r.Precision, r.Scale
 	case AsText:
-		return duckdb.NewTypeInfo(duckdb.TYPE_VARCHAR)
+		col.Kind = tablefunc.Text
 	case AsTime:
-		return duckdb.NewTypeInfo(duckdb.TYPE_TIMESTAMP)
+		col.Kind = tablefunc.Timestamp
 	}
-	return duckdb.NewTypeInfo(duckdb.TYPE_DOUBLE)
+	return col
 }
 
 // cellType names the type a cell of an undeclared column arrived as.
@@ -85,21 +85,24 @@ func cellType(kind xmla.Kind) string {
 	return "a cell of a type scoot does not read"
 }
 
-// set writes one cell of an undeclared column into its vector, read as the
+// set decodes one cell of an undeclared column into the batch, read as the
 // reading says. A cell that does not fit the reading is an error that names
 // the cell's type and never holds its value.
-func (r Reading) set(chunk duckdb.DataChunk, col, row int, v *xmla.Value) error {
+func (r Reading) set(b *tablefunc.Batch, col int, v *xmla.Value) error {
 	if v.Kind == xmla.Null {
-		return chunk.SetValue(col, row, nil)
+		b.Null(col)
+		return nil
 	}
 	switch r.As {
 	case AsText:
-		return duckdb.SetChunkValue(chunk, col, row, v.Text)
+		b.Text(col, v.Text)
+		return nil
 	case AsTime:
 		if v.Kind != xmla.Time {
 			return r.refuse(v, "only a date cell is")
 		}
-		return duckdb.SetChunkValue(chunk, col, row, v.Time)
+		b.Timestamp(col, v.Time.UnixMicro())
+		return nil
 	case AsDecimal:
 		var text string
 		switch v.Kind {
@@ -117,7 +120,8 @@ func (r Reading) set(chunk duckdb.DataChunk, col, row int, v *xmla.Value) error 
 		case errDecimalDigits:
 			return fmt.Errorf("%s has more than %d digits before the point, and the column is read as %s", cellType(v.Kind), r.Precision-r.Scale, r)
 		}
-		return setDecimal(chunk, col, row, units, wide)
+		setDecimal(b, col, units, wide)
+		return nil
 	}
 	var f float64
 	switch v.Kind {
@@ -132,7 +136,8 @@ func (r Reading) set(chunk duckdb.DataChunk, col, row int, v *xmla.Value) error 
 	default:
 		return r.refuse(v, "the column declares no type, and with no column override that says how to read it only a number is")
 	}
-	return duckdb.SetChunkValue(chunk, col, row, f)
+	b.Double(col, f)
+	return nil
 }
 
 // refuse is the error for a cell whose type the reading does not take.

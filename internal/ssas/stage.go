@@ -2,148 +2,43 @@ package ssas
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
-	"sync"
 	"sync/atomic"
-
-	"github.com/duckdb/duckdb-go/v2"
 
 	"github.com/druarnfield/scoot/internal/duck"
 	"github.com/druarnfield/scoot/internal/sqltext"
+	"github.com/druarnfield/scoot/internal/tablefunc"
 	"github.com/druarnfield/scoot/internal/xmla"
 )
 
-// The table function (ADR 0010). It is the engine's own: its one argument
-// is the key of an attempt, a name made at random for one Stage call and
-// forgotten when that call returns, so no statement but the one Stage runs
-// can call it.
-const rowsFunction = "scoot_ssas_rows"
+// The rows reach DuckDB through the shared table function (ADR 0015): this
+// package decodes each cell once into a typed column of the function's
+// batches.
 
-// blockRows is how many rows the reader hands over at once, one DuckDB
-// vector, and queueDepth how many such batches may wait for DuckDB. They
-// are fixed: memory in Go follows the batches in flight, never the size of
-// the result (SSAS spec #123, section 8).
-const (
-	blockRows  = 2048
-	queueDepth = 4
-)
-
-// attempts are the Stage calls in flight, by key. An attempt's state lives
-// here and not in the function's bind callback, which DuckDB calls more
-// than once for a statement: every bind of one key is given the same
-// attempt.
-var attempts sync.Map // string -> *attempt
-
-// attempt is one statement's rows on their way into DuckDB.
-type attempt struct {
-	ctx   context.Context
-	names []string
-	kinds []xmla.Kind
-	// readings holds, for a column of kind xmla.None, how its cells are
-	// read.
-	readings []Reading
-	columns  []duckdb.ColumnInfo
-	// written is how many rows the function has handed DuckDB.
-	written int
-	// arrived is how many rows the reader has read from the server. It is
-	// the reader's until read is closed.
-	arrived int64
-	// disagree is, for a column a chunk declares another type for than the
-	// extract table has, the error a value in it is; nil for an attempt
-	// that creates its table.
-	disagree []error
-	// selected is the select list of the DuckDB statement, and refusals
-	// the errors it raises for a value that does not convert.
-	selected string
-	refusals []string
-
-	// queue carries the batches from the reader goroutine to the function.
-	// It is bounded, so a slow DuckDB slows the reader, and closed after
-	// the last batch.
-	queue chan rowBlock
-	// free returns the batches the function has emptied to the reader.
-	free chan []xmla.Value
-	// stop is closed when the DuckDB statement has ended.
-	stop chan struct{}
-	// read is closed when the reader goroutine has returned.
-	read chan struct{}
-
-	mu sync.Mutex
-	// err is why the function failed its statement.
-	err error
-	// ended says the function saw the end of the rows, and late that err
-	// is the error the rows ended in.
-	ended, late bool
-}
-
-// rowBlock is a batch: up to blockRows rows, value after value, a row at a time.
-type rowBlock struct {
-	values []xmla.Value
-	rows   int
-	// err is the error that ended the statement after these rows.
-	err error
-}
-
-// duckType is the DuckDB type a column of a kind is staged as: the table of
-// the SSAS spec #123, section 10. It reports false for a kind with none.
-func duckType(kind xmla.Kind) (duckdb.TypeInfo, bool) {
-	var (
-		info duckdb.TypeInfo
-		err  error
-	)
+// columnOf is the shared function's column a declared column of a kind is
+// staged as: the table of the SSAS spec #123, section 10. It reports false
+// for a kind with none.
+func columnOf(name string, kind xmla.Kind) (tablefunc.Column, bool) {
+	col := tablefunc.Column{Name: name}
 	switch kind {
 	case xmla.Int:
-		info, err = duckdb.NewTypeInfo(duckdb.TYPE_BIGINT)
+		col.Kind = tablefunc.Integer
 	case xmla.Float:
-		info, err = duckdb.NewTypeInfo(duckdb.TYPE_DOUBLE)
+		col.Kind = tablefunc.Double
 	case xmla.Decimal:
-		info, err = duckdb.NewDecimalInfo(decimalWidth, decimalScale)
+		col.Kind, col.Precision, col.Scale = tablefunc.Decimal, decimalWidth, decimalScale
 	case xmla.String:
-		info, err = duckdb.NewTypeInfo(duckdb.TYPE_VARCHAR)
+		col.Kind = tablefunc.Text
 	case xmla.Time:
-		info, err = duckdb.NewTypeInfo(duckdb.TYPE_TIMESTAMP)
+		col.Kind = tablefunc.Timestamp
 	case xmla.Bool:
-		info, err = duckdb.NewTypeInfo(duckdb.TYPE_BOOLEAN)
+		col.Kind = tablefunc.Boolean
 	default:
-		return nil, false
+		return col, false
 	}
-	return info, err == nil
-}
-
-// register makes the table function known to the DuckDB, once.
-func register(ctx context.Context, db *duck.DB) error {
-	return db.Once(rowsFunction, func() error {
-		conn, err := db.Conn(ctx)
-		if err != nil {
-			return err
-		}
-		defer conn.Close()
-		key, err := duckdb.NewTypeInfo(duckdb.TYPE_VARCHAR)
-		if err != nil {
-			return err
-		}
-		err = duckdb.RegisterTableUDF(conn, rowsFunction, duckdb.ChunkTableFunction{
-			Config: duckdb.TableFunctionConfig{Arguments: []duckdb.TypeInfo{key}},
-			BindArguments: func(_ map[string]any, args ...any) (duckdb.ChunkTableSource, error) {
-				if len(args) == 1 {
-					if key, ok := args[0].(string); ok {
-						if a, found := attempts.Load(key); found {
-							return a.(*attempt), nil
-						}
-					}
-				}
-				return nil, errors.New(rowsFunction + " is scoot's own: it reads the rows of the statement scoot is staging, and nothing else can call it")
-			},
-		})
-		if err != nil {
-			return fmt.Errorf("register %s: %w", rowsFunction, err)
-		}
-		return nil
-	})
+	return col, true
 }
 
 // Stage reads the statement's rows into a new DuckDB table, as one DuckDB
@@ -233,61 +128,18 @@ func (s *Statement) stage(ctx context.Context, db *duck.DB, duckTable string, ho
 	if err != nil {
 		return 0, err
 	}
-	if err := register(run, db); err != nil {
-		return 0, stopped(context.Cause(run), err)
-	}
-	var random [16]byte
-	if _, err := rand.Read(random[:]); err != nil {
-		return 0, err
-	}
-	key := hex.EncodeToString(random[:])
-	attempts.Store(key, a)
-	defer attempts.Delete(key)
-
-	conn, err := db.Conn(run)
-	if err != nil {
-		return 0, stopped(context.Cause(run), err)
-	}
-	defer conn.Close()
-	does := "CREATE TABLE %s AS"
-	if !create {
-		does = "INSERT INTO %s"
-	}
-	go a.fill(s.rows)
-	var n int64
-	err = conn.QueryRowContext(run, fmt.Sprintf(does+" SELECT %s FROM %s('%s') WHERE %s",
-		sqltext.DuckName(duckTable), a.selected, rowsFunction, key, duck.RowCounter)).Scan(&n)
-	// Why the statement was stopped, if it was: read before the reader is.
+	n, err := tablefunc.Run(run, db, tablefunc.Statement{Table: duckTable, Insert: !create, Select: a.selected}, a.columns, a)
+	// Why the statement was stopped, if it was. A reader the shared
+	// function stopped because DuckDB had ended is no cause of it.
 	cause := context.Cause(run)
-
-	// The DuckDB statement has ended. A reader still at work has nobody to
-	// read for: it is stopped, where it waits on the queue or on the
-	// server, and waited for.
-	close(a.stop)
-	select {
-	case <-a.read:
-	default:
-		s.stop(nil)
-		<-a.read
+	if errors.Is(cause, errStatementEnded) {
+		cause = nil
 	}
-	a.mu.Lock()
-	failed, ended, late := a.err, a.ended, a.late
-	a.mu.Unlock()
 	switch {
-	case failed != nil && late:
-		// The rows ended in error: said with how many had arrived.
-		return 0, stopped(cause, s.conn.rowsFailure(failed, a.arrived))
-	case failed != nil:
-		// The function's own error, not DuckDB's wording of it.
-		return 0, stopped(cause, failed)
+	case errors.Is(err, tablefunc.ErrEndedEarly):
+		return 0, errors.New("ssas: the DuckDB statement ended before the statement's rows did")
 	case err != nil:
 		return 0, stopped(cause, a.refusal(err))
-	case !ended:
-		// DuckDB stopped asking before the rows ended: the table is short.
-		if create {
-			_, _ = db.ExecContext(context.WithoutCancel(ctx), "DROP TABLE IF EXISTS "+sqltext.DuckName(duckTable))
-		}
-		return 0, errors.New("ssas: the DuckDB statement ended before the statement's rows did")
 	}
 	return n, nil
 }
@@ -349,6 +201,37 @@ func (t *extractTable) agree(columns []xmla.Column) (kinds []xmla.Kind, disagree
 	return kinds, disagree, nil
 }
 
+// errStatementEnded is the cause the statement's own context is ended with
+// when the DuckDB statement has ended before its rows: nobody reads them.
+var errStatementEnded = errors.New("ssas: the DuckDB statement has ended")
+
+// attempt is one staging of the statement's rows: the columns the shared
+// function returns, the select list over them, and the reader that decodes
+// the rows into its batches.
+type attempt struct {
+	rows *xmla.Rows
+	conn *Connection
+	// stop ends the statement's own context, which closes the socket.
+	stop context.CancelCauseFunc
+
+	names []string
+	kinds []xmla.Kind
+	// readings holds, for a column of kind xmla.None, how its cells are
+	// read.
+	readings []Reading
+	columns  []tablefunc.Column
+	// arrived is how many rows the reader has read from the server.
+	arrived int64
+	// disagree is, for a column a chunk declares another type for than the
+	// extract table has, the error a value in it is; nil for an attempt
+	// that creates its table.
+	disagree []error
+	// selected is the select list of the DuckDB statement, and refusals
+	// the errors it raises for a value that does not convert.
+	selected string
+	refusals []string
+}
+
 // attempt is the state of one staging of the statement's rows, its columns
 // staged as how says, into a new table or into the one that is there.
 func (s *Statement) attempt(ctx context.Context, how Staging, into *extractTable) (*attempt, error) {
@@ -372,26 +255,17 @@ func (s *Statement) attempt(ctx context.Context, how Staging, into *extractTable
 	if len(names) != len(columns) {
 		return nil, fmt.Errorf("ssas: %d names for the statement's %d columns", len(names), len(columns))
 	}
-	a := &attempt{
-		disagree: disagree,
-		ctx:      ctx,
-		queue:    make(chan rowBlock, queueDepth),
-		// Every batch there can be at once: those waiting, the one the
-		// reader fills and the one the function empties.
-		free: make(chan []xmla.Value, queueDepth+2),
-		stop: make(chan struct{}),
-		read: make(chan struct{}),
-	}
+	a := &attempt{rows: s.rows, conn: s.conn, stop: s.stop, disagree: disagree}
 	var converted []string
 	for i, col := range columns {
 		var reading Reading
-		info, ok := duckType(kinds[i])
+		column, ok := columnOf(names[i], kinds[i])
 		if kinds[i] == xmla.None {
 			if i < len(how.Readings) {
 				reading = how.Readings[i]
 			}
-			var err error
-			if info, err = reading.duckType(); err != nil {
+			column = reading.column(names[i])
+			if err := column.Valid(); err != nil {
 				return nil, fmt.Errorf("column %s cannot be read as %s: %w", names[i], reading, err)
 			}
 		} else if !ok {
@@ -400,7 +274,7 @@ func (s *Statement) attempt(ctx context.Context, how Staging, into *extractTable
 		a.names = append(a.names, names[i])
 		a.kinds = append(a.kinds, kinds[i])
 		a.readings = append(a.readings, reading)
-		a.columns = append(a.columns, duckdb.ColumnInfo{Name: names[i], T: info})
+		a.columns = append(a.columns, column)
 		// An overridden column the extract table's schema block declares
 		// a type for is converted to the override's in the statement. A
 		// value that does not convert fails it, with an error of scoot's
@@ -441,120 +315,36 @@ func (a *attempt) refusal(err error) error {
 // type is written in.
 const refusalMark = "scoot refusal #%d#: "
 
-// fill is the reader goroutine: it reads the rows a batch at a time and
-// puts each batch on the queue, waiting while the queue is full.
-func (a *attempt) fill(rows *xmla.Rows) {
-	defer close(a.read)
-	defer close(a.queue)
-	width := len(a.kinds)
-	for {
-		var b rowBlock
-		select {
-		case b.values = <-a.free:
-		default:
-			b.values = make([]xmla.Value, blockRows*width)
-		}
-		for b.rows < blockRows && rows.Next() {
-			copy(b.values[b.rows*width:], rows.Row())
-			b.rows++
-		}
-		a.arrived += int64(b.rows)
-		last := b.rows < blockRows
-		if last {
-			b.err = rows.Err()
-		}
-		select {
-		case a.queue <- b:
-		case <-a.stop:
-			return
-		}
-		if last {
-			return
-		}
-	}
-}
-
-// ColumnInfos, Cardinality and Init make the attempt the function's source.
-func (a *attempt) ColumnInfos() []duckdb.ColumnInfo { return a.columns }
-
-func (a *attempt) Cardinality() *duckdb.CardinalityInfo { return nil }
-
-func (a *attempt) Init() {}
-
-// FillChunk hands DuckDB the next batch. It runs on a DuckDB thread, and
-// watches the context while it waits on the queue.
-func (a *attempt) FillChunk(chunk duckdb.DataChunk) error {
-	for {
-		var (
-			b    rowBlock
-			more bool
-		)
-		select {
-		case b, more = <-a.queue:
-		case <-a.ctx.Done():
-			return a.fail(context.Cause(a.ctx))
-		}
-		if !more {
-			a.mu.Lock()
-			a.ended = true
-			a.mu.Unlock()
-			return chunk.SetSize(0)
-		}
-		if b.err != nil {
-			// The rows before the error go with it: the statement fails.
-			a.mu.Lock()
-			a.late = a.err == nil
-			a.mu.Unlock()
-			return a.fail(b.err)
-		}
-		if b.rows == 0 {
-			continue
-		}
-		if err := a.write(chunk, b); err != nil {
-			return a.fail(err)
-		}
-		a.written += b.rows
-		select {
-		case a.free <- b.values:
-		default:
-		}
-		return chunk.SetSize(b.rows)
-	}
-}
-
-// fail records why the function failed its statement.
-func (a *attempt) fail(err error) error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.err == nil {
-		a.err = err
-	}
-	return a.err
-}
-
-// write puts a batch's values into the chunk's vectors.
-func (a *attempt) write(chunk duckdb.DataChunk, b rowBlock) error {
-	width := len(a.kinds)
-	for col, kind := range a.kinds {
-		for row := range b.rows {
-			if a.disagree != nil && a.disagree[col] != nil && b.values[row*width+col].Kind != xmla.Null {
-				return a.disagree[col]
+// Read is the attempt as the shared function's reader: it decodes the rows
+// from the server, a row at a time, into the batch. A cell that does not
+// fit its column fails the statement, naming the column, and for an
+// undeclared column the row. The rows ending in error fail it too, said
+// with how many had arrived.
+func (a *attempt) Read(b *tablefunc.Batch) (bool, error) {
+	for !b.Full() {
+		if !a.rows.Next() {
+			if err := a.rows.Err(); err != nil {
+				return false, a.conn.rowsFailure(err, a.arrived)
 			}
+			return false, nil
 		}
-		if kind == xmla.None {
-			reading := a.readings[col]
-			for row := range b.rows {
-				if err := reading.set(chunk, col, row, &b.values[row*width+col]); err != nil {
-					return fmt.Errorf("column %s, row %d: %w", a.names[col], a.written+row+1, err)
+		a.arrived++
+		for col, v := range a.rows.Row() {
+			if a.disagree != nil && a.disagree[col] != nil && v.Kind != xmla.Null {
+				return false, a.disagree[col]
+			}
+			if kind := a.kinds[col]; kind == xmla.None {
+				if err := a.readings[col].set(b, col, &v); err != nil {
+					return false, fmt.Errorf("column %s, row %d: %w", a.names[col], a.arrived, err)
 				}
-			}
-			continue
-		}
-		for row := range b.rows {
-			if err := setValue(chunk, col, row, kind, &b.values[row*width+col]); err != nil {
-				return fmt.Errorf("column %s: %w", a.names[col], err)
+			} else if err := setValue(b, col, kind, &v); err != nil {
+				return false, fmt.Errorf("column %s: %w", a.names[col], err)
 			}
 		}
+		b.Add()
 	}
-	return nil
+	return true, nil
 }
+
+// Stop closes the socket, where the reader waits on the server.
+func (a *attempt) Stop() { a.stop(errStatementEnded) }
