@@ -175,7 +175,7 @@ Other behaviour to know:
 - A string with no known length lands as `nvarchar(4000)` and `plan` warns (`unknown_string_length`). Declare the length with an override to silence it.
 - An Oracle `NUMBER` without precision, and every `SUM`, `COUNT` or arithmetic result in a query, is `decimal(38,10)` with the warning `unconstrained_number`. Past 10 decimal places a value rounds half up, and a value with 29 or more integer digits fails the read. Override the column to silence the warning.
 - A `CHAR(n BYTE)` holding multi-byte text gains trailing spaces up to n characters.
-- Scoot checks the extract before it writes anything: string and binary lengths (`nvarchar` counted in UTF-16 code units), NULLs in `nullable: false` columns, every conversion, every date against its target type's range, and every character of an overridden `char`/`varchar` against the code page. A violation fails the pipeline run with the target untouched. Loss of precision is not a violation.
+- Scoot checks the extract before it writes anything: string and binary lengths (`nvarchar` counted in UTF-16 code units), NULLs in `nullable: false` columns, every conversion, every date against its target type's range, every `money` and `smallmoney` against its type's range, and every character of an overridden `char`/`varchar` against the code page. A violation fails the pipeline run with the target untouched. Loss of precision is not a violation.
 
 #### Oracle dates
 
