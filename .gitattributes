@@ -1,0 +1,4 @@
+# Every text file is checked out with the LF line endings it was committed
+# with, on Windows too: tests compare committed text (golden files, the JSON
+# schemas, ATTRIBUTION.md) byte for byte.
+* text=auto eol=lf

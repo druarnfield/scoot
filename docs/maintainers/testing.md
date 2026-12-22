@@ -13,7 +13,18 @@ There are three kinds of test (the step 1 spec, Testing Decisions), and one comm
 | `make test-image` | The built image's commands as a subprocess, `run` included, against the test databases | Docker |
 | `make test-ssas`, `make test-ssas-large`, `make test-ssas-dropped`, `make test-ssas-parity` | The live SSAS suite, the cases only the SSAS test VM can run and the parity harness ([below](#the-ssas-test-vms-targets)) | The VM, from the dev machine; Docker for the last two |
 
-Pull request CI (`.github/workflows/pull-request.yml`) runs `make check`, `make test-integration` and `make test-image` in one job, `Tests and image build`, and `make test-race` in a second beside it, `Race detector`. Three more are for SSAS: `SSAS paths` works out whether the change touches the SSAS code, `SSAS live` runs the live suite on a Windows runner when it does, and `SSAS` reports the result under one name ([below](#the-ssas-check-on-a-pull-request)).
+Pull request CI (`.github/workflows/pull-request.yml`) runs `make check`, `make test-integration` and `make test-image` in one job, `Tests and image build`, and `make test-race` in a second beside it, `Race detector`. A third, `Windows build and tests`, builds `scoot.exe` on Windows and runs the Go tests that need no database there ([below](#the-windows-job)). Three more are for SSAS: `SSAS paths` works out whether the change touches the SSAS code, `SSAS live` runs the live suite on a Windows runner when it does, and `SSAS` reports the result under one name ([below](#the-ssas-check-on-a-pull-request)).
+
+## The Windows job
+
+`Windows build and tests` runs on `windows-2025` on every pull request and every push to a ticket or integration branch. With `CGO_ENABLED=1` and the MinGW-w64 GCC already on the runner image, it builds `scoot.exe`, runs `go vet` (with and without the stage points) and `go test ./...` with no database, and prints the GCC version.
+
+- **The GCC is not pinned.** It is the runner image's (15.2 when measured). GCC 16 does not link the prebuilt DuckDB of the driver, so a runner image that moves to it shows as a failed build on a pull request.
+- **What stays on Linux:** the bash-driven tests (they skip themselves on Windows), the image tests, the lint, the race detector and every database test. With no `SCOOT_TEST_*` variable set, every test that needs a database or the extensions skips itself.
+- **Not yet a working scoot.** Start-up loads the `mssql` extension, which has no Windows build, so no command that opens DuckDB works on Windows until the SQL Server target is read through the Go driver. The job proves the build and the database-free tests only.
+- **Line endings.** `.gitattributes` checks every text file out with LF, so the tests that compare committed text (golden files, the JSON schemas) pass on Windows.
+- **Asynchronous preemption** is not turned off on Windows: the restart of ADR 0009 is built off Windows only. `TestTheRowReaderCanBeStoppedWithAsyncPreemptionOff` starts its test binary again with `GODEBUG=asyncpreemptoff=1` there, and runs the same cases.
+- **Owed by the owner, once:** add `Windows build and tests` to the required status checks of `main`. Until it is done a broken Windows build does not block a merge.
 
 ## The race detector
 
