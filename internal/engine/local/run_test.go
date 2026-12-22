@@ -513,10 +513,8 @@ func TestAMissingSchemaIsCreatedWhenTheEnvironmentAllowsIt(t *testing.T) {
 	f.Exec("CREATE TABLE " + f.Table("src") + " (id int NOT NULL)")
 	f.Exec("INSERT INTO " + f.Table("src") + " VALUES (7)")
 	other := f.Schema + "_made"
-	t.Cleanup(func() {
-		f.Exec("DROP TABLE IF EXISTS " + other + ".dst")
-		f.Exec("IF SCHEMA_ID(N'" + other + "') IS NOT NULL EXEC(N'DROP SCHEMA " + other + "')")
-	})
+	// The schema stays until the binary's database goes, as a fixture's does.
+	t.Cleanup(func() { f.Exec("DROP TABLE IF EXISTS " + other + ".dst") })
 	pipeline := fmt.Sprintf("source: src\ntable: %s\ntarget: %s.dst\nstrategy: append\n", f.Table("src"), other)
 
 	// Not when create_schemas is false.

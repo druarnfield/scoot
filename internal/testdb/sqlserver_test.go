@@ -3,6 +3,7 @@ package testdb
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -129,5 +130,25 @@ func TestASessionHoldsItsLockAndItsChangesUntilItIsRolledBack(t *testing.T) {
 	}
 	if n := mssql.Int(f.Query("SELECT COUNT(*) FROM " + f.Table("t"))[0][0]); n != 0 {
 		t.Errorf("%d rows are left of a session that was rolled back", n)
+	}
+}
+
+// DROP SCHEMA beside a load of another test kills the load: the extension
+// reads the schemas inside the load's transaction, SQL Server ends that
+// transaction to break the deadlock between the two, and the extension runs
+// its query again in the transaction that is gone ("The server failed to
+// resume the transaction"). So a fixture empties its schema and leaves it.
+func TestAFixtureEmptiesItsSchemaAndLeavesItToTheDatabase(t *testing.T) {
+	t.Parallel()
+	f := New(t)
+	var ended string
+	t.Run("a test", func(t *testing.T) {
+		of := New(t)
+		ended = of.Schema
+		of.Exec("CREATE TABLE " + of.Table("made") + " (id int)")
+		of.Exec("EXEC(N'CREATE VIEW " + of.Table("seen") + " AS SELECT 1 AS x')")
+	})
+	if got := f.Query("SELECT (SELECT COUNT(*) FROM sys.schemas WHERE name = N'" + ended + "'), (SELECT COUNT(*) FROM sys.objects o JOIN sys.schemas s ON s.schema_id = o.schema_id WHERE s.name = N'" + ended + "')"); !reflect.DeepEqual(got, [][]any{{int64(1), int64(0)}}) {
+		t.Errorf("schemas and objects left by the ended test: %v, want the schema and nothing in it", got)
 	}
 }

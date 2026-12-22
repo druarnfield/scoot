@@ -106,8 +106,7 @@ func TestDependabotCoversEverythingButTheDuckDBDriver(t *testing.T) {
 	if !regexp.MustCompile(`(?s)ignore:.*- dependency-name: "github\.com/sijms/go-ora/v3"`).MatchString(entries["gomod"]) {
 		t.Error("the gomod entry does not ignore go-ora")
 	}
-	// go-mssqldb moves by hand too: the changed driver of the SQL Server
-	// cutover is based on the version pinned here (#209, sections 6 and 7).
+	// go-mssqldb is held there too.
 	if !regexp.MustCompile(`(?s)ignore:.*- dependency-name: "github\.com/microsoft/go-mssqldb"`).MatchString(entries["gomod"]) {
 		t.Error("the gomod entry does not ignore go-mssqldb")
 	}
@@ -145,11 +144,10 @@ func TestTheNTLMModuleIsPinnedToTheCommitThatExportsTheSessionKey(t *testing.T) 
 	}
 }
 
-// TestTheTestsReachSQLServerThroughGoMSSQLDBAsReleased holds go-mssqldb at the
-// release the changed driver will be based on, with no replace: until the SQL
-// Server target cutover it is upstream's own code (Go drivers spec #209,
-// change 5).
-func TestTheTestsReachSQLServerThroughGoMSSQLDBAsReleased(t *testing.T) {
+// TestGoMSSQLDBIsScootsChangedCopyOfTheRelease holds go-mssqldb at the release
+// scoot's changes are made to, and the build to the directory that carries
+// them (ADR 0019). What the directory holds is the rebuild check's to say.
+func TestGoMSSQLDBIsScootsChangedCopyOfTheRelease(t *testing.T) {
 	mod, err := os.ReadFile(filepath.Join("..", "go.mod"))
 	if err != nil {
 		t.Fatal(err)
@@ -157,8 +155,15 @@ func TestTheTestsReachSQLServerThroughGoMSSQLDBAsReleased(t *testing.T) {
 	if !regexp.MustCompile(`(?m)^(?:require |\t)github\.com/microsoft/go-mssqldb v1\.12\.0$`).Match(mod) {
 		t.Error("go.mod has no direct require line for github.com/microsoft/go-mssqldb v1.12.0")
 	}
-	if regexp.MustCompile(`(?m)^(?:replace |\t)github\.com/microsoft/go-mssqldb\b.*=>`).Match(mod) {
-		t.Error("go.mod replaces github.com/microsoft/go-mssqldb; the tests use it as released")
+	if !regexp.MustCompile(`(?m)^(?:replace |\t)github\.com/microsoft/go-mssqldb => \./third_party/go-mssqldb$`).Match(mod) {
+		t.Error("go.mod does not replace github.com/microsoft/go-mssqldb with ./third_party/go-mssqldb")
+	}
+	manifest, err := os.ReadFile(filepath.Join("..", "third_party", "go-mssqldb.manifest"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !regexp.MustCompile(`(?m)^version v1\.12\.0$`).Match(manifest) {
+		t.Error("third_party/go-mssqldb.manifest is not of the version go.mod requires, v1.12.0")
 	}
 }
 
@@ -172,7 +177,9 @@ func TestTheChangedDriversAreCheckedOutByteForByte(t *testing.T) {
 		t.Skip("no git")
 	}
 	files := []string{"third_party/go-ora/driver.go", "third_party/go-ora/README.md", "third_party/go-ora.manifest",
-		"third_party/go-ora.patches/0001-build-the-string-coder-error-only-when-it-is-returned.patch"}
+		"third_party/go-ora.patches/0001-build-the-string-coder-error-only-when-it-is-returned.patch",
+		"third_party/go-mssqldb/token.go", "third_party/go-mssqldb/README.md", "third_party/go-mssqldb.manifest",
+		"third_party/go-mssqldb.patches/0001-a-raw-row-sink.patch"}
 	out, err := exec.Command("git", append([]string{"-C", "..", "check-attr", "text", "--"}, files...)...).Output()
 	if err != nil {
 		t.Skipf("not a git checkout: %v", err)
