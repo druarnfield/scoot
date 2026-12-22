@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"sync"
+	"time"
 
 	go_ora "github.com/sijms/go-ora/v3"
 	"github.com/sijms/go-ora/v3/configurations"
@@ -53,6 +55,9 @@ type Database struct {
 	// mu holds the connection for the statement that runs on it.
 	mu   sync.Mutex
 	conn *go_ora.Connection
+	// socket is the connection's own, which scoot closes under the driver
+	// when the driver does not come back from the server.
+	socket socket
 	// described is the last query QueryColumns described, which the extract
 	// of the same query need not describe again.
 	described struct {
@@ -124,6 +129,8 @@ func (d *Database) connect(ctx context.Context) (err error) {
 		return &Error{Text: fmt.Sprintf("could not connect to the Oracle server at %s: %v", d.address(), err), Cause: err}
 	}
 	d.walletIsEmpty = c.Wallet != nil && len(c.Wallet.Certificates) == 0
+	d.socket.timeout = c.ConnectTimeout
+	c.Dialer = &d.socket
 	defer func() {
 		if r := recover(); r != nil {
 			err = &Error{Text: fmt.Sprintf("could not connect to the Oracle server at %s: the Oracle driver failed while connecting, which it does when native network encryption is turned on, by either side, with an unpatched Oracle 19c server (%s)", d.address(), d.cfg.levels())}
@@ -140,16 +147,50 @@ func (d *Database) connect(ctx context.Context) (err error) {
 // address is the server as a message names it.
 func (d *Database) address() string { return fmt.Sprintf("%s:%d", d.cfg.Host, d.cfg.Port) }
 
-// Close closes the connection. Closing a nil Database does nothing.
+// Close closes the connection. A statement still on it, whose driver has
+// not come back from the server, has its socket closed under it first.
+// Closing a nil Database does nothing.
 func (d *Database) Close() {
 	if d == nil {
 		return
 	}
-	d.mu.Lock()
+	if !d.mu.TryLock() {
+		d.socket.cut()
+		d.mu.Lock()
+	}
 	defer d.mu.Unlock()
 	if d.conn != nil {
 		_ = d.conn.Close()
 		d.conn = nil
+	}
+}
+
+// socket dials the connection's socket for the driver, as the driver's own
+// dialer would, and keeps the last it dialled.
+type socket struct {
+	// timeout is the driver's connect timeout.
+	timeout time.Duration
+	mu      sync.Mutex
+	conn    net.Conn
+}
+
+// DialContext dials as the driver does when it is given no dialer.
+func (s *socket) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
+	conn, err := (&net.Dialer{Timeout: s.timeout}).DialContext(ctx, network, address)
+	if err == nil {
+		s.mu.Lock()
+		s.conn = conn
+		s.mu.Unlock()
+	}
+	return conn, err
+}
+
+// cut closes the socket, which ends whatever the driver waits for on it.
+func (s *socket) cut() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.conn != nil {
+		_ = s.conn.Close()
 	}
 }
 

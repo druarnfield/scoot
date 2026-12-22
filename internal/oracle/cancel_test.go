@@ -3,11 +3,18 @@ package oracle_test
 import (
 	"context"
 	"errors"
+	"io"
+	"net"
+	"strconv"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/druarnfield/scoot/internal/duck"
 	"github.com/druarnfield/scoot/internal/oracle"
 	"github.com/druarnfield/scoot/internal/source"
+	"github.com/druarnfield/scoot/internal/testdb"
 )
 
 // A query Oracle works on for seconds before its first row. A cancelled
@@ -56,4 +63,136 @@ CROSS JOIN (SELECT 1 FROM DUAL CONNECT BY LEVEL <= 15) c`
 			return err
 		})
 	})
+}
+
+// relay stands between scoot and the Oracle test database and passes every
+// byte on, until it is told to hold: then what either end sends goes no
+// further, as when something between them stops carrying the connection.
+type relay struct {
+	listener net.Listener
+	holding  atomic.Bool
+	mu       sync.Mutex
+	conns    []net.Conn
+}
+
+func newRelay(t *testing.T, to oracle.Config) *relay {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &relay{listener: listener}
+	t.Cleanup(r.close)
+	go func() {
+		for {
+			from, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			server, err := net.Dial("tcp", net.JoinHostPort(to.Host, strconv.Itoa(to.Port)))
+			if err != nil {
+				from.Close()
+				continue
+			}
+			r.mu.Lock()
+			r.conns = append(r.conns, from, server)
+			r.mu.Unlock()
+			go r.pass(server, from)
+			go r.pass(from, server)
+		}
+	}()
+	return r
+}
+
+func (r *relay) pass(to, from net.Conn) {
+	buf := make([]byte, 32<<10)
+	for {
+		n, err := from.Read(buf)
+		if r.holding.Load() {
+			// Nothing is passed on and neither end is told.
+			if err != nil {
+				return
+			}
+			continue
+		}
+		if n > 0 {
+			if _, err := to.Write(buf[:n]); err != nil {
+				return
+			}
+		}
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				_ = to.Close()
+			}
+			return
+		}
+	}
+}
+
+func (r *relay) port() int { return r.listener.Addr().(*net.TCPAddr).Port }
+
+func (r *relay) close() {
+	_ = r.listener.Close()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, c := range r.conns {
+		_ = c.Close()
+	}
+}
+
+// The server goes silent in the middle of an extract's rows, and never
+// answers the break a cancel sends. The cancelled read still returns within
+// the bound, saying it was cancelled, and the connection can be closed.
+func TestACancelledReadTheServerNeverAnswersReturnsAndTheConnectionCloses(t *testing.T) {
+	t.Parallel()
+	testdb.NewOracle(t) // skips without the Oracle test database
+	cfg, _ := testdb.Oracle()
+	through := newRelay(t, cfg)
+	d, err := connect(t, func(c *oracle.Config) { c.Host, c.Port = "127.0.0.1", through.port() })
+	if err != nil {
+		t.Fatal(err)
+	}
+	const many = "SELECT LEVEL AS N FROM DUAL CONNECT BY LEVEL <= 50000000"
+	var rows atomic.Int64
+	ctx, cancel := context.WithCancel(duck.CountRows(context.Background(), &rows))
+	defer cancel()
+	var cancelledAt atomic.Pointer[time.Time]
+	go func() {
+		for rows.Load() == 0 {
+			time.Sleep(time.Millisecond)
+		}
+		through.holding.Store(true)
+		time.Sleep(200 * time.Millisecond)
+		now := time.Now()
+		cancelledAt.Store(&now)
+		cancel()
+	}()
+	returned := make(chan error, 1)
+	go func() {
+		_, err := d.StageQuery(ctx, "silent", many, []source.Column{{Name: "N", Type: "DECIMAL(38,10)", Nullable: true}})
+		returned <- err
+	}()
+	select {
+	case err := <-returned:
+		if at := cancelledAt.Load(); at == nil {
+			t.Fatalf("the read returned before it was cancelled: %v", err)
+		} else if took := time.Since(*at); took > 5*time.Second {
+			t.Errorf("the read returned %s after it was cancelled, want within 5s", took)
+		}
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("error = %v, want one that is context.Canceled", err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("the cancelled read had not returned 30 seconds after it started")
+	}
+	closed := make(chan struct{})
+	go func() {
+		d.Close()
+		close(closed)
+	}()
+	select {
+	case <-closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Close had not returned 5 seconds after the read did")
+	}
 }

@@ -108,7 +108,9 @@ func (d *Database) stage(ctx context.Context, duckTable, statement string, reads
 	case <-r.finished:
 	case <-time.After(cancelWait):
 		// The driver has not come back from the server. Nothing waits for
-		// it: the connection is closed after a read that failed.
+		// it: its socket is closed, which ends the wait, and the connection
+		// is closed after a read that failed.
+		d.socket.cut()
 		if err == nil {
 			err = errors.New("the Oracle driver did not finish the read")
 		}
@@ -321,8 +323,13 @@ func (r *reader) Read(b *tablefunc.Batch) (bool, error) {
 	case <-r.stopped:
 		return false, errStopped
 	}
-	got := <-r.done
-	return got.more, got.err
+	select {
+	case got := <-r.done:
+		return got.more, got.err
+	case <-r.stopped:
+		// The driver may never come back from the server.
+		return false, errStopped
+	}
 }
 
 // Stop ends the read: the context it runs under is cancelled, which
@@ -360,7 +367,11 @@ func (r *reader) feed() {
 			return nil
 		}
 		r.rows.Store(rows)
-		r.done <- result{more: true}
+		select {
+		case r.done <- result{more: true}:
+		case <-r.stopped:
+			return errStopped
+		}
 		select {
 		case batch = <-r.next:
 			r.dec.Into(batch)
@@ -371,7 +382,11 @@ func (r *reader) feed() {
 	}
 	err := r.run()
 	r.rows.Store(rows)
-	r.done <- result{err: err}
+	select {
+	case r.done <- result{err: err}:
+	default:
+		// A Read that was stopped left a result unread: nobody reads now.
+	}
 }
 
 // run sends the statement and fetches every row of it into the sink. A done
