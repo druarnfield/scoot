@@ -1,0 +1,85 @@
+diff --git a/scoot_ucs2_test.go b/scoot_ucs2_test.go
+new file mode 100644
+index 0000000..d56aa01
+--- /dev/null
++++ b/scoot_ucs2_test.go
+@@ -0,0 +1,40 @@
++//go:build !386 && !arm && !mips && !mipsle
++
++package mssql
++
++import (
++	"encoding/binary"
++	"math/rand"
++	"testing"
++	"unicode/utf16"
++)
++
++// The one-pass decode gives the string utf16.Decode gives: ASCII, accented
++// and wide characters, surrogate pairs, and surrogates with no partner.
++func TestUcs22strMatchesUtf16Decode(t *testing.T) {
++	rng := rand.New(rand.NewSource(1))
++	units := []uint16{'a', 'Z', '0', ' ', 0, 0x7f, 0x80, 0xe9, 0xff, 0x100, 0x7ff, 0x800, 0x20ac, 0xd7ff,
++		0xd800, 0xdbff, 0xdc00, 0xdfff, 0xe000, 0xfffd, 0xffff}
++	for n := 0; n <= 40; n++ {
++		for range 2000 {
++			u := make([]uint16, n)
++			for i := range u {
++				u[i] = units[rng.Intn(len(units))]
++				if rng.Intn(3) == 0 {
++					u[i] = uint16('a' + rng.Intn(26)) // mostly ASCII, as real text is
++				}
++			}
++			b := make([]byte, 2*n)
++			for i, x := range u {
++				binary.LittleEndian.PutUint16(b[2*i:], x)
++			}
++			got, err := ucs22str(b)
++			if err != nil {
++				t.Fatal(err)
++			}
++			if want := string(utf16.Decode(u)); got != want {
++				t.Fatalf("%x: %q, utf16.Decode gives %q", u, got, want)
++			}
++		}
++	}
++}
+diff --git a/ucs22str.go b/ucs22str.go
+index 4baa654..4b2690c 100644
+--- a/ucs22str.go
++++ b/ucs22str.go
+@@ -6,6 +6,7 @@ package mssql
+ import (
+ 	"fmt"
+ 	"unicode/utf16"
++	"unicode/utf8"
+ 	"unsafe"
+ )
+ 
+@@ -130,7 +131,23 @@ func ucs22str(s []byte) (string, error) {
+ 	// because utf16.Decode allocates a new buffer and only reads its input.
+ 	uint16slice := unsafe.Slice((*uint16)(unsafe.Pointer(&s[0])), len(s)/2)
+ 
+-	// decode the uint16s as utf-16 and return a string.
+-	// After this point both s and uint16slice can be garbage collected.
+-	return string(utf16.Decode(uint16slice)), nil
++	// Decode the uint16s as UTF-16 straight into UTF-8, in the buffer the
++	// fast path allocated: utf16.Decode and string() between them allocate
++	// a rune slice and the string as well. An unpaired surrogate becomes
++	// U+FFFD, as utf16.Decode makes it.
++	out := buf[:0]
++	for i := 0; i < len(uint16slice); i++ {
++		r := rune(uint16slice[i])
++		if utf16.IsSurrogate(r) {
++			r = utf8.RuneError
++			if i+1 < len(uint16slice) {
++				if pair := utf16.DecodeRune(rune(uint16slice[i]), rune(uint16slice[i+1])); pair != utf8.RuneError {
++					r = pair
++					i++
++				}
++			}
++		}
++		out = utf8.AppendRune(out, r)
++	}
++	return unsafe.String(unsafe.SliceData(out), len(out)), nil
+ }

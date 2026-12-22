@@ -6,6 +6,7 @@ package mssql
 import (
 	"fmt"
 	"unicode/utf16"
+	"unicode/utf8"
 	"unsafe"
 )
 
@@ -130,7 +131,23 @@ func ucs22str(s []byte) (string, error) {
 	// because utf16.Decode allocates a new buffer and only reads its input.
 	uint16slice := unsafe.Slice((*uint16)(unsafe.Pointer(&s[0])), len(s)/2)
 
-	// decode the uint16s as utf-16 and return a string.
-	// After this point both s and uint16slice can be garbage collected.
-	return string(utf16.Decode(uint16slice)), nil
+	// Decode the uint16s as UTF-16 straight into UTF-8, in the buffer the
+	// fast path allocated: utf16.Decode and string() between them allocate
+	// a rune slice and the string as well. An unpaired surrogate becomes
+	// U+FFFD, as utf16.Decode makes it.
+	out := buf[:0]
+	for i := 0; i < len(uint16slice); i++ {
+		r := rune(uint16slice[i])
+		if utf16.IsSurrogate(r) {
+			r = utf8.RuneError
+			if i+1 < len(uint16slice) {
+				if pair := utf16.DecodeRune(rune(uint16slice[i]), rune(uint16slice[i+1])); pair != utf8.RuneError {
+					r = pair
+					i++
+				}
+			}
+		}
+		out = utf8.AppendRune(out, r)
+	}
+	return unsafe.String(unsafe.SliceData(out), len(out)), nil
 }
