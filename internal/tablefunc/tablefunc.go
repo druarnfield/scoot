@@ -363,7 +363,11 @@ func (a *attempt) FillChunk(chunk duckdb.DataChunk) error {
 		if err := a.write(chunk, b); err != nil {
 			return a.fail(err)
 		}
+		// DuckDB has the rows: the batch lets go of their text now, not when
+		// it is filled again, or every batch waiting on the free list would
+		// hold a batch of rows already written.
 		rows := b.rows
+		b.reset()
 		select {
 		case a.free <- b:
 		default:
