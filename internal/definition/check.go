@@ -19,8 +19,9 @@ const (
 	CheckNull CheckKind = "null"
 	// CheckLength is a value longer than a bounded string or binary column.
 	CheckLength CheckKind = "length"
-	// CheckRange is a date or time outside the range of its target type, or
-	// a floating-point number that is not finite.
+	// CheckRange is a date or time outside the range of its target type, a
+	// money or smallmoney value outside its type's range, or a
+	// floating-point number that is not finite.
 	CheckRange CheckKind = "range"
 	// CheckCodePage is a character the target database's default code page
 	// does not hold, in an overridden char or varchar column.
@@ -157,8 +158,9 @@ const longerInUTF16 = `CASE WHEN length(%[1]s) > %[2]d THEN true WHEN strlen(%[1
 // Checks are the tests of the staged extract against the definition, run
 // once every declared type is converted to: the length of every bounded
 // string and binary column, a NULL in every non-nullable column, every
-// date and time column against the range of its target type, every float
-// and real column for a number that is not finite, and every
+// date and time column against the range of its target type, every money
+// and smallmoney column against its type's range, every float and real
+// column for a number that is not finite, and every
 // character of an overridden char or varchar column against the code page,
 // when one is given. Loss of precision is never tested.
 func (d Definition) Checks(page *CodePage) []Check {
@@ -213,9 +215,19 @@ func (d Definition) Checks(page *CodePage) []Check {
 				fmt.Sprintf("%[1]s < TIMESTAMP '1753-01-01 00:00:00' OR %[1]s > TIMESTAMP '9999-12-31 23:59:59.998'", q), "CAST("+q+" AS VARCHAR)", false)
 		case "smalldatetime":
 			// smalldatetime rounds to the minute: half a minute past its
-			// last one rounds out of range.
+			// last one rounds out of range. The value is rounded to the
+			// second before the server rounds it, so 23:59:29.5 is already
+			// 23:59:30.
 			check(CheckRange, "1900-01-01 to 2079-06-06",
-				fmt.Sprintf("%[1]s < TIMESTAMP '1900-01-01 00:00:00' OR %[1]s >= TIMESTAMP '2079-06-06 23:59:30'", q), "CAST("+q+" AS VARCHAR)", false)
+				fmt.Sprintf("%[1]s < TIMESTAMP '1900-01-01 00:00:00' OR %[1]s >= TIMESTAMP '2079-06-06 23:59:29.5'", q), "CAST("+q+" AS VARCHAR)", false)
+		case "money":
+			// Staged as DECIMAL(19,4), which holds more than money does.
+			check(CheckRange, "-922337203685477.5808 to 922337203685477.5807",
+				fmt.Sprintf("%[1]s < -922337203685477.5808 OR %[1]s > 922337203685477.5807", q), "CAST("+q+" AS VARCHAR)", false)
+		case "smallmoney":
+			// Staged as DECIMAL(10,4), which holds more than smallmoney does.
+			check(CheckRange, "-214748.3648 to 214748.3647",
+				fmt.Sprintf("%[1]s < -214748.3648 OR %[1]s > 214748.3647", q), "CAST("+q+" AS VARCHAR)", false)
 		case "datetimeoffset":
 			check(CheckRange, "0001-01-01 to 9999-12-31",
 				fmt.Sprintf("%[1]s < TIMESTAMPTZ '0001-01-01 00:00:00+00' OR %[1]s > TIMESTAMPTZ '9999-12-31 23:59:59.999999+00'", q), "CAST("+q+" AS VARCHAR)", false)

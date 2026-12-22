@@ -110,6 +110,27 @@ func TestEveryDateAndTimeColumnIsTestedAgainstItsTargetTypesRange(t *testing.T) 
 	}
 }
 
+// Every money and smallmoney column, carried or declared, is tested against
+// its type's range, which the decimal it is staged as exceeds. No other
+// decimal or integer column is.
+func TestEveryMoneyAndSmallmoneyColumnIsTestedAgainstItsRange(t *testing.T) {
+	def := definition.Definition{Columns: []definition.Column{
+		carried("m", "money"),
+		carried("s", "smallmoney"),
+		declared(t, "om", "money"),
+		carried("d", "decimal(19,4)"),
+		carried("n", "bigint"),
+	}}
+	want := []string{
+		"m range -922337203685477.5808 to 922337203685477.5807",
+		"s range -214748.3648 to 214748.3647",
+		"om range -922337203685477.5808 to 922337203685477.5807",
+	}
+	if got := tested(def.Checks(nil)); !reflect.DeepEqual(got, want) {
+		t.Errorf("the tests:\n got %q\nwant %q", got, want)
+	}
+}
+
 // Every character of an overridden char or varchar column, varchar(max)
 // included, is tested against the target database's default code page. A
 // column carrying its source's collation is not, and neither is a Unicode

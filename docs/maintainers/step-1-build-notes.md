@@ -63,7 +63,7 @@ Measured behaviours the `mssql` package is built around. Several are the six rul
 - A failed `INSERT` in the control transaction (error 547 from a hand-made `CHECK` constraint is a cheap way to cause one) rolls back the added columns and carries its number.
 - `ALTER TABLE … ALTER COLUMN … SET DATA TYPE` in DuckDB rounds a narrowed decimal half away from zero; the extension's own `INSERT` rounds a microsecond timestamp into `datetime2(n)`/`time(n)` and `datetime`; `smalldatetime` rounds to the minute on the server.
 - Code-page check: nothing is ever refused by the write path. Out-of-code-page characters become lookalikes (`Ω` to `O`) or `?`, silently, on every path; the bulk path also truncates over-length values silently where the statement path errors 2628. The server maps unassigned single-byte slots to C1 controls, so a client-side codec table disagrees with the server for most code pages: the check asks the server (`CodePage`), once per collation.
-- `datetime` fails above `9999-12-31 23:59:59.998`; `smalldatetime` from `2079-06-06 23:59:30` and before `1900-01-01`.
+- `datetime` fails above `9999-12-31 23:59:59.998`; `smalldatetime` from `2079-06-06 23:59:29.5` (rounded to the second before the server rounds to the minute) and before `1900-01-01`; `money` and `smallmoney` beyond their ranges, which the staged `DECIMAL(19,4)` and `DECIMAL(10,4)` exceed. The check tests all of these.
 - An empty extract under append or group replace touches nothing, so a pending added column or index change waits for a run with rows. Full with `allow_empty` still swaps and empties the target.
 
 ## Interruption and crash safety

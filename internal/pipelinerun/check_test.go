@@ -117,6 +117,50 @@ func TestADateOutsideItsTargetTypesRangeIsAViolation(t *testing.T) {
 	})
 }
 
+// A smalldatetime value is rounded to the second before the server rounds it
+// to the minute, so the last value its range holds is 2079-06-06
+// 23:59:29.499999: 23:59:29.5 rounds to 23:59:30 and then out of range.
+func TestASmalldatetimeThatRoundsPastItsLastMinuteIsAViolation(t *testing.T) {
+	db := staged(t, `SELECT ts::TIMESTAMP AS sdt, ts::TIMESTAMP AS seen FROM (VALUES
+		('2079-06-06 23:59:29'),
+		('2079-06-06 23:59:29.499999'),
+		('2079-06-06 23:59:29.5'),
+		('2079-06-06 23:59:29.999999'),
+		('2079-06-06 23:59:30'),
+		(NULL)) t(ts)`)
+	def := definition.Definition{Columns: []definition.Column{
+		column("sdt", "smalldatetime"), override(t, "seen", "smalldatetime"),
+	}}
+	same(t, found(t, db, def, nil), []string{
+		"sdt range 3: 2079-06-06 23:59:29.5|2079-06-06 23:59:29.999999|2079-06-06 23:59:30",
+		"seen range 3: 2079-06-06 23:59:29.5|2079-06-06 23:59:29.999999|2079-06-06 23:59:30",
+	})
+}
+
+// money and smallmoney are staged as DECIMAL(19,4) and DECIMAL(10,4), which
+// hold more than the two types do: a value beyond the type's range is a
+// violation, and the first and last values it holds pass. The ranges are
+// SQL Server's, measured on 2019: -922337203685477.5808 converts to money
+// and -214748.3648 to smallmoney, and 214748.3648 overflows smallmoney.
+func TestAMoneyOrSmallmoneyValueOutsideItsRangeIsAViolation(t *testing.T) {
+	db := staged(t, `SELECT m::DECIMAL(19,4) AS m, s::DECIMAL(10,4) AS s, s::DECIMAL(10,4) AS o FROM (VALUES
+		('-922337203685477.5808', '-214748.3648'),
+		('922337203685477.5807', '214748.3647'),
+		('-922337203685477.5809', '-214748.3649'),
+		('922337203685477.5808', '214748.3648'),
+		('999999999999999.9999', '999999.9999'),
+		('0', '0'),
+		(NULL, NULL)) t(m, s)`)
+	def := definition.Definition{Columns: []definition.Column{
+		column("m", "money"), column("s", "smallmoney"), override(t, "o", "smallmoney"),
+	}}
+	same(t, found(t, db, def, nil), []string{
+		"m range 3: -922337203685477.5809|922337203685477.5808|999999999999999.9999",
+		"s range 3: -214748.3649|214748.3648|999999.9999",
+		"o range 3: -214748.3649|214748.3648|999999.9999",
+	})
+}
+
 // A value that cannot be converted to the declared type is a violation, and
 // the column's other tests wait for a run in which it converts.
 func TestAValueThatDoesNotConvertToTheDeclaredTypeIsAViolation(t *testing.T) {
