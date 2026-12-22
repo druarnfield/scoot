@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"strings"
 	"syscall"
 
@@ -15,7 +16,7 @@ import (
 	"github.com/druarnfield/scoot/internal/numtext"
 )
 
-// The errors of a Session are recognised by the driver's type and the
+// The errors of a Session, and of a Server's and a Tx's statements, are recognised by the driver's type and the
 // server's number and worded by scoot (ADR 0018): none holds a cell's value,
 // a statement or a password. A certificate refusal is the one failure
 // matched on text, because go-mssqldb gives it no type.
@@ -40,9 +41,15 @@ const (
 	reading
 )
 
-// failed words an error of the driver's. Any error under a context that is
-// done is the cancel, whatever the driver made of it.
+// failed words an error of the driver's on the session's connection.
 func (s *Session) failed(ctx context.Context, err error, at doing) error {
+	return failed(ctx, s.address(), err, at)
+}
+
+// failed words an error of the driver's from the server at an address. Any
+// error under a context that is done is the cancel, whatever the driver made
+// of it.
+func failed(ctx context.Context, address string, err error, at doing) error {
 	if ctx.Err() != nil {
 		cause := context.Cause(ctx)
 		return &Error{Text: cause.Error(), Cause: fmt.Errorf("%w: %w", ctx.Err(), err)}
@@ -54,19 +61,21 @@ func (s *Session) failed(ctx context.Context, err error, at doing) error {
 		dial   *net.OpError
 		lookup *net.DNSError
 	)
-	where := "the SQL Server at " + s.address()
+	where := "the SQL Server at " + address
 	switch {
 	case errors.As(err, &mine):
 		return mine
 	case errors.As(err, &decode):
 		return &Error{Text: decode.Error() + ": scoot cannot read the value; in a query, cast the column or leave it out", Cause: err}
 	case errors.As(err, &server):
-		return s.serverError(server, at)
+		return serverError(address, server, at)
 	case certificateRefused(err):
 		return &Error{Text: fmt.Sprintf("could not connect to %s: it presented a certificate scoot does not accept: %s. %s",
 			where, certificateReason(err), certificateAdviceFor(err)), Cause: err}
 	case errors.As(err, &lookup):
 		return &Error{Text: fmt.Sprintf("could not connect to %s: no address was found for the host", where), Cause: err}
+	case at == connecting && errors.Is(err, os.ErrDeadlineExceeded):
+		return &Error{Text: fmt.Sprintf("could not connect to %s: it took the connection and did not answer the login in time", where), Cause: err}
 	case at == connecting && errors.Is(err, io.EOF):
 		return &Error{Text: fmt.Sprintf("could not connect to %s: the server closed the connection during the handshake", where), Cause: err}
 	case at == connecting && errors.As(err, &dial):
@@ -111,7 +120,7 @@ func lost(err error) bool {
 // procedure and line when it came from a procedure. The number kept is the
 // first of severity 11 or higher: SQL Server sends the cause first, and the
 // driver's own is the last.
-func (s *Session) serverError(server mssqldb.Error, at doing) error {
+func serverError(address string, server mssqldb.Error, at doing) error {
 	all := server.All
 	if len(all) == 0 {
 		all = []mssqldb.Error{server}
@@ -134,9 +143,9 @@ func (s *Session) serverError(server mssqldb.Error, at doing) error {
 	e.Text = strings.Join(messages, "\n")
 	switch {
 	case at == connecting && e.refused:
-		e.Text = fmt.Sprintf("the SQL Server at %s refused the login: %s", s.address(), e.Text)
+		e.Text = fmt.Sprintf("the SQL Server at %s refused the login: %s", address, e.Text)
 	case at == connecting:
-		e.Text = fmt.Sprintf("could not connect to the SQL Server at %s: %s", s.address(), e.Text)
+		e.Text = fmt.Sprintf("could not connect to the SQL Server at %s: %s", address, e.Text)
 	}
 	e.refused = e.refused && at == connecting
 	return e

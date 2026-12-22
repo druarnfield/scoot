@@ -164,8 +164,9 @@ var usesGoOra = []string{"internal/oracle", "internal/testdb"}
 
 // usesGoMSSQLDB lists the packages that may import go-mssqldb: the tests'
 // fixtures, and internal/mssql, the driver's only importer in the product,
-// which reads a SQL Server source through it (Go drivers spec #209, change
-// 6).
+// which reads a SQL Server source through it and holds an environment's
+// control transaction, metadata and DDL on it (Go drivers spec #209, changes
+// 6 and 7).
 var usesGoMSSQLDB = []string{"internal/mssql", "internal/testdb"}
 
 // namesNoKind lists the packages that see a source only through extract:

@@ -1,16 +1,19 @@
 package mssql
 
 import (
+	"errors"
 	"regexp"
 	"strconv"
 	"strings"
+
+	mssqldb "github.com/microsoft/go-mssqldb"
 )
 
-// Error is the one error type for anything SQL Server, the extension or the
-// driver refused. Every statement this package sends returns its failure as
-// one. An error of the extension's, which the target is still reached
-// through, is read from its text (parse); an error of a Session's is
-// recognised by the driver's type and worded by scoot (sessionerror.go).
+// Error is the one error type for anything SQL Server, the driver or the
+// extension refused. Every statement this package sends returns its failure
+// as one. An error of the driver's is recognised by its type and worded by
+// scoot (sessionerror.go). The load alone still goes through the extension,
+// whose error is read from its text (parse).
 type Error struct {
 	// Number is the SQL Server error number, or zero when there is none, as
 	// for a timeout or a lost connection.
@@ -28,9 +31,27 @@ func (e *Error) Error() string { return e.Text }
 
 func (e *Error) Unwrap() error { return e.Cause }
 
-// The extension writes a SQL Server error number in three ways: from a
-// statement that returns no rows, from one that returns rows, and from a
-// write through the attached catalog.
+// Has reports whether the server sent the error number anywhere in the
+// reply that failed: Number is only the first of them.
+func (e *Error) Has(number int) bool {
+	if e.Number == number {
+		return true
+	}
+	var server mssqldb.Error
+	if !errors.As(e.Cause, &server) {
+		return false
+	}
+	for _, one := range server.All {
+		if int(one.Number) == number {
+			return true
+		}
+	}
+	return false
+}
+
+// The extension writes a SQL Server error number in several ways. Only a
+// write through the attached catalog and the attach itself still pass
+// through it.
 var numberForms = []*regexp.Regexp{
 	regexp.MustCompile(`SQL Server error (\d+):`),
 	regexp.MustCompile(`SQL Server error \[(\d+), severity \d+\]`),

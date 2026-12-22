@@ -375,16 +375,19 @@ func TestACertificateRefusalKeepsItsReasonAndAdvisesInTheProjectFilesKeys(t *tes
 		"pipelines/orders.yaml": fullPipeline(f, "src", "orders"),
 	})
 	vars := doctorVars(t, f)
+	// The environment and a source are both connected through the Go
+	// driver: the reason is Go's, and the advice names only what can help a
+	// certificate with no name.
 	refusal := func(what, msg string) {
 		t.Helper()
-		for _, want := range []string{"self-signed certificate", "host_name_in_certificate", "trust_server_certificate", "SSL_CERT_FILE"} {
+		for _, want := range []string{"x509:", "trust_server_certificate: true"} {
 			if !strings.Contains(msg, want) {
 				t.Errorf("%s says %q; want it to hold %q", what, msg, want)
 			}
 		}
-		for _, not := range []string{"TrustServerCertificate", "HostNameInCertificate"} {
+		for _, not := range []string{"TrustServerCertificate", "HostNameInCertificate", "SSL_CERT_FILE"} {
 			if strings.Contains(msg, not) {
-				t.Errorf("%s says %q; want the extension's advice (%s) replaced", what, msg, not)
+				t.Errorf("%s says %q; want no advice in %s", what, msg, not)
 			}
 		}
 	}
@@ -402,18 +405,7 @@ func TestACertificateRefusalKeepsItsReasonAndAdvisesInTheProjectFilesKeys(t *tes
 	if strict.OK {
 		t.Fatalf("source_connects passed against a self-signed certificate: %+v", strict)
 	}
-	// A source is connected through the Go driver: the reason is Go's, and
-	// the advice names only what can help a certificate with no name.
-	for _, want := range []string{"x509:", "trust_server_certificate: true"} {
-		if !strings.Contains(strict.Message, want) {
-			t.Errorf("source_connects says %q; want it to hold %q", strict.Message, want)
-		}
-	}
-	for _, not := range []string{"TrustServerCertificate", "HostNameInCertificate", "SSL_CERT_FILE"} {
-		if strings.Contains(strict.Message, not) {
-			t.Errorf("source_connects says %q; want no advice in %s", strict.Message, not)
-		}
-	}
+	refusal("source_connects", strict.Message)
 	// A certificate refusal is the connection check's failure, not a check
 	// of its own.
 	if result.Summary.Failed != 2 {

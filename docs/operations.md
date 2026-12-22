@@ -35,12 +35,13 @@ The extensions are inside the image and scoot never downloads anything at run ti
 
 This is about SQL Server; for Oracle see [below](#connecting-to-oracle-with-tls). Scoot always encrypts a SQL Server connection. Every certificate refusal fails the connection check with a reason and advice naming the settings below. `scoot doctor` tests every connection without a run. The reason's words depend on what makes the connection:
 
-- **The environment** is connected through the `mssql` extension, and the reason is the extension's: `unable to get local issuer certificate`, `hostname mismatch`, `IP address mismatch` or `self-signed certificate`.
-- **A SQL Server source** is connected through a Go driver built into the binary, and the reason is Go's, starting `x509:`. The advice names only what can help:
+- **The environment and a SQL Server source** are connected through a Go driver built into the binary, and the reason is Go's, starting `x509:`. The advice names only what can help:
   - `certificate signed by unknown authority`: supply the CA with `SSL_CERT_FILE`, or trust the certificate.
   - `certificate is valid for <names>, not <host>`: set `host_name_in_certificate`, or trust the certificate.
   - `doesn't contain any IP SANs`: the server was reached by an address and the certificate names none. If it names a host, set `host_name_in_certificate` to that name.
   - `not valid for any names` or `relies on legacy Common Name field`: the certificate has no subject alternative name. `host_name_in_certificate` cannot help, because Go checks a name against the alternative names only and never against the common name. Have the certificate reissued with an alternative name, or set `trust_server_certificate: true`.
+
+Until the load leaves it, the `mssql` extension connects to the environment as well, after the driver has and with the same settings. `environment_connects`, and every command that connects, fails when either cannot connect and says which: a failure of the driver's starts `could not connect to the SQL Server at` or says that the server refused the login, and a failure of the extension's says that scoot connected and the `mssql` extension could not attach. A certificate the driver accepts and the extension refuses is reported with the extension's reason: `unable to get local issuer certificate`, `hostname mismatch`, `IP address mismatch` or `self-signed certificate`.
 
 ### Supplying a CA bundle
 
@@ -60,7 +61,7 @@ docker run --rm --env-file prod.env \
 - A server presenting SQL Server's self-signed fallback certificate can be reached only with `trust_server_certificate: true`, which skips verification.
 - The two together are rejected: trusting the certificate makes the name moot. `validate` refuses it when both are literals; otherwise it fails when the values are resolved.
 
-The extension, which connects the environment, needs TLS 1.2, and so does the Go driver that connects a SQL Server source, at Go's own default; an old instance that cannot speak it is unreachable. To a SQL Server source scoot sends the driver `encrypt=true` and `trustservercertificate` written out as your setting has it, since the driver's own defaults encrypt only the login and check no certificate. It never sets the driver's `connection timeout`.
+The Go driver that connects the environment and a SQL Server source needs TLS 1.2, at Go's own default, and so does the extension the load still goes through; an old instance that cannot speak it is unreachable. To the environment and to a SQL Server source scoot sends the driver `encrypt=true` and `trustservercertificate` written out as your setting has it, since the driver's own defaults encrypt only the login and check no certificate. It never sets the driver's `connection timeout`.
 
 SQL Server 2017 is tested as a source, in CI. A SQL Server 2017 can make itself a certificate with a negative serial number, which Go refuses by default; scoot is built to accept one, so such a server is reached as before, with `trust_server_certificate: true`. A chain with an intermediate CA, an expired or wildcard certificate and SQL Server 2016 as the server have not been tested.
 
@@ -88,7 +89,7 @@ DuckDB runs in memory with no database file; it spills to disk under pressure.
 
 ## Verifying TCP Keep Alive
 
-A run holds one connection (its run lock) for its whole length, and each pipeline run holds another while it waits. Scoot relies on SQL Server's TCP Keep Alive being on, at its default of 30 seconds, to keep firewall and NAT state alive on an idle connection. To verify it, capture traffic on the scoot host while a run waits (for example `tcpdump -n port 1433` filtered to the server) and confirm a small packet crosses about every 30 seconds on an otherwise idle connection; check too that no firewall on the path has an idle timeout shorter than that. A run that holds its lock for hours, over a real network, has not been tested. A dropped connection already stops the run cleanly at its next pipeline, and a run-key retry redoes what is left.
+A run holds one connection (its run lock) for its whole length, and each pipeline run holds another while it waits. Both hold an application lock in an open transaction and are otherwise idle. Two things keep firewall and NAT state alive on them: TCP Keep Alive, which scoot turns on at its own end at 30 seconds and SQL Server has on at its default of 30 seconds, and a trivial statement scoot sends on each about once a minute. The statement stays until a lock held for an hour against a server on another machine has been seen to survive without it; that hold has passed over loopback only. To verify the keep-alive, capture traffic on the scoot host while a run waits (for example `tcpdump -n port 1433` filtered to the server; on Windows, `pktmon` or Wireshark) and confirm a small packet crosses about every 30 seconds on an otherwise idle connection; check too that no firewall on the path has an idle timeout shorter than that. A run that holds its lock for hours, over a real network, has not been tested. A dropped connection already stops the run cleanly at its next pipeline, and a run-key retry redoes what is left.
 
 ## Recovery is "run it again"
 
@@ -131,7 +132,7 @@ Text that is not valid in a UTF-8 database's character set, which a client that 
 
 ## SQL Server sources
 
-Scoot reads a SQL Server source through a Go driver built into the binary: the `mssql` extension, which `scoot --version` and `doctor` still name, now serves the environment alone.
+Scoot reads a SQL Server source through a Go driver built into the binary: the `mssql` extension, which `scoot --version` and `doctor` still name, now serves the load into the environment alone.
 
 What scoot sets on every connection to a SQL Server source, none of it a setting of yours:
 
@@ -150,6 +151,25 @@ What to expect:
 - **Speed.** An extract is one statement on one connection, read in one stream. The build is held to 1.25 times the time the `mssql` extension took on the same table, measured on a CI runner. That is what the build is held to, not a promise for your tables.
 
 Tested: SQL Server 2019 and 2017, in CI. Not tested: a locked or expired login, a table the account has no privilege on, and a server whose messages are not in English.
+
+## The environment's connections
+
+Scoot reaches the environment's SQL Server through the same Go driver: the lock, the control transaction that changes a target, the reads of what a target is, the state schema and the creation of a load table. Only the load itself, the bulk insert into the load table, still goes through the `mssql` extension, on connections of the extension's own.
+
+What scoot sets, none of it a setting of yours:
+
+- The whole session is encrypted, and the certificate is checked unless `trust_server_certificate` is `true`. Packets are 16 K. No connection timeout is set.
+- One pool of connections for the environment. A statement runs on one connection and is sent once: nothing is sent again on another.
+- The run lock and each pipeline run's control transaction each hold one connection of their own for as long as they last. Both are application locks (`sp_getapplock`) owned by a transaction, so SQL Server frees them when the transaction or the connection ends.
+- `SET XACT_ABORT ON` is the first statement of the control transaction, before the lock: any error in it rolls the whole transaction back on the server.
+
+What to expect:
+
+- **Cancel.** A cancelled run stops a statement that is waiting, for a lock or for a reader of the target, as promptly as one that is working: the driver tells the server to stop, and the server rolls the control transaction back and frees its lock. Scoot no longer goes on without a statement the server is silent on.
+- **A commit or rollback the server does not answer** within 10 seconds, or within half a second of a cancel, ends with scoot closing the connection, at which the server rolls back whatever was open. After a commit that ended so, the pipeline run's row is read again to find out whether it landed, as after any commit that returns an error (`outcome_unknown` when that cannot be read).
+- **Errors.** As for a SQL Server source: the server's message, then `(SQL Server error N, state S)`, with procedure and line when there are any, and every message of a reply with several. `sql_error_number` is the first error of the reply of severity 11 or higher. `lock_timeout` is SQL Server's error 1222 anywhere in the reply. The words the extension put in front are gone from these errors too; an error of the load itself still carries them.
+
+Tested: SQL Server 2019, in CI; a load table made through the driver and loaded through the extension, on SQL Server 2019 and 2017. Not tested: a lock held for an hour over a real network, and a server whose messages are not in English.
 
 ## SSAS sources
 

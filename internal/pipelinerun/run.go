@@ -543,7 +543,8 @@ type changed struct {
 // session holds, apply_failed for anything else.
 func (r *run) applyFailure(err error, format string, args ...any) *failure {
 	var sqlErr *mssql.Error
-	if errors.As(err, &sqlErr) && sqlErr.Number == mssql.LockTimeoutNumber {
+	// A lock timeout is looked for among all the errors of the reply.
+	if errors.As(err, &sqlErr) && sqlErr.Has(mssql.LockTimeoutNumber) {
 		what := fmt.Sprintf(format, args...)
 		return failWith(engine.FailLockTimeout, err,
 			"%s: another session held a lock for longer than the %s scoot waits (the environment's lock_wait_seconds), and scoot never kills a reader",
@@ -767,9 +768,8 @@ func (r *run) dropLoadTable(ctx context.Context, load definition.Table) {
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), limit)
 	defer cancel()
-	// The drop waits for whoever holds the table, and the extension cannot
-	// stop a statement that is waiting: SQL Server gives the wait up itself,
-	// a little before the limit.
+	// The drop waits for whoever holds the table. SQL Server gives the wait
+	// up itself, a little before the limit stops the statement.
 	drop := fmt.Sprintf("SET LOCK_TIMEOUT %d; %s", (limit - 500*time.Millisecond).Milliseconds(), definition.DropTable(load))
 	if _, err := r.Environment.Exec(ctx, drop); err != nil {
 		r.warn("the load table %s could not be dropped; the next run of the pipeline drops it: %v", load, err)
