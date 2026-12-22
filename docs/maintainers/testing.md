@@ -28,7 +28,7 @@ Pull request CI (`.github/workflows/pull-request.yml`) runs `make check`, `make 
   - A process ended as Task Manager ends one: a dead run, which the next run sweeps.
   - A refused connection's message.
   - A private CA in the Windows certificate store, and through `SSL_CERT_FILE` and `SSL_CERT_DIR`, which Go reads on Windows from 1.27 on.
-  - The driver scoot carries, connecting under `strict` encryption (TDS 8).
+  - A pipeline under `encrypt: strict` (TDS 8) with `certificate`, on the environment and the source, with every connection of the run TDS 8 on the server's side; and the driver scoot carries, connecting so on its own.
 - **What this proves.** Windows is proven by one SQL Server pipeline. Oracle, SQL Server 2019 and 2017, crash safety and the race detector are tested on Linux only.
 - **Line endings.** `.gitattributes` checks every text file out with LF, so the tests that compare committed text (golden files, the JSON schemas) pass on Windows.
 - **Owed by the owner, once:** add `Windows build and tests` to the required status checks of `main`. Until it is done a broken Windows build does not block a merge.

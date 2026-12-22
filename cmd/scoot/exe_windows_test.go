@@ -362,9 +362,104 @@ func TestExeFindsAPrivateCAInTheStoreOrThroughTheVariables(t *testing.T) {
 	refused("the CA is in the store and SSL_CERT_FILE names another", with(f.Env(), "SSL_CERT_FILE", others))
 }
 
-// `encrypt: strict` (TDS 8) was never seen to connect: SQL Server on Linux
-// refuses it (ADR 0017). This is the driver scoot carries, with the settings
-// strict means, against SQL Server 2022 on Windows.
+// strictly makes a project file or a source file of the fixture's ask for
+// `encrypt: strict`, checked against the CA file ca, in place of trusting the
+// certificate, which strict refuses.
+func strictly(t *testing.T, path, ca string) {
+	t.Helper()
+	text, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const trust = "trust_server_certificate: true\n"
+	before, after, found := strings.Cut(string(text), trust)
+	if !found {
+		t.Fatalf("%s does not trust the certificate:\n%s", path, text)
+	}
+	indent := before[strings.LastIndex(before, "\n")+1:]
+	strict := "encrypt: strict\n" + indent + "certificate: '" + ca + "'\n"
+	if err := os.WriteFile(path, []byte(before+strict+after), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A run under `encrypt: strict` (TDS 8), set on the environment and on the
+// source, against SQL Server 2022 on Windows: SQL Server on Linux refuses it
+// (ADR 0017). While the run goes on, every connection the server has from
+// that scoot.exe is watched: each is TDS 8, and there are at least four, the
+// run's lock, the pipeline run's control transaction, the source and a load.
+func TestExeRunsAPipelineUnderStrictEncryption(t *testing.T) {
+	ca := privateCA(t)
+	path := exe(t)
+	f := testdb.New(t)
+	dir := growingSource(t, f)
+	strictly(t, filepath.Join(dir, "scoot_project.yaml"), ca)
+	strictly(t, filepath.Join(dir, "sources", "src.yaml"), ca)
+	// 500,000 rows: a load of several connections, long enough to be watched.
+	f.Exec("UPDATE " + f.Table("scale") + " SET n = 500")
+
+	var stdout, stderr bytes.Buffer
+	cmd := exec.Command(path, "run")
+	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = dir, exeEnv(f.Env()), &stdout, &stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start the run: %v", err)
+	}
+	exited := make(chan error, 1)
+	go func() { exited <- cmd.Wait() }()
+	t.Cleanup(func() { _ = cmd.Process.Kill() })
+
+	// seen is each connection's encrypt_option and protocol version, by its
+	// connection_id, which no later connection takes as a session id can.
+	seen := map[string]string{}
+	watch := fmt.Sprintf(`SELECT CONVERT(varchar(36), c.connection_id), c.encrypt_option, CONVERT(varchar(10), CONVERT(varbinary(4), c.protocol_version), 1)
+FROM sys.dm_exec_sessions s JOIN sys.dm_exec_connections c ON c.session_id = s.session_id
+WHERE s.program_name = N'scoot' AND s.host_process_id = %d`, cmd.Process.Pid)
+	deadline := time.Now().Add(3 * time.Minute)
+	for running := true; running; {
+		select {
+		case err := <-exited:
+			var exit *exec.ExitError
+			if err != nil && !errors.As(err, &exit) {
+				t.Fatalf("scoot.exe: %v", err)
+			}
+			running = false
+		default:
+			if time.Now().After(deadline) {
+				_ = cmd.Process.Kill()
+				t.Fatalf("the run did not end within 3 minutes:\n%s", stderr.String())
+			}
+			for _, row := range f.Query(watch) {
+				seen[mssql.String(row[0])] = mssql.String(row[1]) + " " + mssql.String(row[2])
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+
+	r := result{cmd.ProcessState.ExitCode(), stdout.String(), stderr.String()}
+	if r.code != 0 {
+		t.Fatalf("run: exit %d, want 0:\n%s", r.code, r.stderr)
+	}
+	lines := logLines(t, r)
+	if closing := lines[len(lines)-1]; !strings.HasSuffix(closing[2], ": 1 succeeded") {
+		t.Errorf("closing line: %v", closing)
+	}
+	if n := count(t, f, "big_dst"); n != 500_000 {
+		t.Errorf("the target holds %d rows, want 500,000", n)
+	}
+	if len(seen) < 4 {
+		t.Errorf("the server had %d connections from the run, want its lock, the control transaction, the source and a load", len(seen))
+	}
+	for connection, how := range seen {
+		if how != "TRUE 0x08000000" {
+			t.Errorf("connection %s: encrypt_option and protocol version %s; want TRUE and TDS 8, 0x08000000", connection, how)
+		}
+	}
+	t.Logf("%d connections of the run, each TDS 8", len(seen))
+}
+
+// The driver scoot carries, with the settings strict means, connecting to
+// SQL Server 2022 on Windows: the session is TDS 8 whatever scoot makes of
+// the project's keys.
 func TestTheDriverConnectsUnderStrictEncryption(t *testing.T) {
 	ca := privateCA(t)
 	testdb.New(t)

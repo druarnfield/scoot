@@ -52,7 +52,7 @@ The decision names `SERVER LOCATION` among what scoot fixes on an Oracle connect
 
 *Added 23 December 2026, with the SQL Server keys (#225).*
 
-The run this record was conditional on (#203) upheld every key. `strict` is kept and has never been seen to connect: SQL Server 2017, 2019 and 2022 on Linux refuse it. The rule on `.pem` and `.der`, above, came from that run.
+The run this record was conditional on (#203) upheld every key. `strict` is kept. SQL Server 2017, 2019 and 2022 on Linux refuse it; SQL Server 2022 on Windows takes it, and the Windows job runs a pipeline under it there (#227). The rule on `.pem` and `.der`, above, came from that run.
 
 Under `encrypt: disable` the other five keys are refused whatever their value, `trust_server_certificate: false` included, as the Oracle keys are without `tcps`.
 
