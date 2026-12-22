@@ -74,9 +74,9 @@ func (l *loader) validateProjectFile() {
 		}
 		c.connection(connection{
 			host: env.Host, port: env.Port, user: env.User, password: env.Password,
-			named: map[string]Value[string]{"database": env.Database},
-			trust: env.TrustServerCertificate, hostName: env.HostNameInCertificate,
+			named: map[string]Value[string]{"database": env.Database, "host_name_in_certificate": env.HostNameInCertificate},
 		})
+		c.encryption(env.encryption())
 		if env.Has("load_connections") && env.LoadConnections < 1 {
 			c.add(env.At("load_connections"), "load_connections: at least 1 is needed, found %d", env.LoadConnections)
 		}
@@ -95,8 +95,8 @@ func (l *loader) validateSource(source *Source) {
 			host: s.Host, port: s.Port, user: s.User, password: s.Password,
 			named: map[string]Value[string]{"service_name": s.ServiceName, "wallet": s.Wallet},
 		})
-		c.level("native_encryption", s.NativeEncryption)
-		c.level("data_integrity", s.DataIntegrity)
+		c.oneOf("native_encryption", s.NativeEncryption, NativeLevels)
+		c.oneOf("data_integrity", s.DataIntegrity, NativeLevels)
 		// What a reference holds is judged when it is read.
 		for _, p := range s.ineffective(s.TCPS.IsRef() || s.TCPS.Literal, s.TrustServerCertificate.IsLiteral() && s.TrustServerCertificate.Literal) {
 			c.add(p.at, "%s", p.message)
@@ -105,9 +105,9 @@ func (l *loader) validateSource(source *Source) {
 		s := source.SQLServer
 		c.connection(connection{
 			host: s.Host, port: s.Port, user: s.User, password: s.Password,
-			named: map[string]Value[string]{"database": s.Database},
-			trust: s.TrustServerCertificate, hostName: s.HostNameInCertificate,
+			named: map[string]Value[string]{"database": s.Database, "host_name_in_certificate": s.HostNameInCertificate},
 		})
+		c.encryption(s.encryption())
 	case source.SSAS != nil:
 		s := source.SSAS
 		c.connection(connection{
@@ -128,13 +128,6 @@ func (l *loader) validateSource(source *Source) {
 func (c check) timeLimit(fields *Fields, minutes int) {
 	if fields.Has("time_limit_minutes") && minutes < 1 {
 		c.add(fields.At("time_limit_minutes"), "time_limit_minutes: at least 1 is needed, found %d; the time limit cannot be turned off", minutes)
-	}
-}
-
-// level checks a level of Oracle's native encryption or data integrity.
-func (c check) level(key string, v Value[string]) {
-	if v.IsLiteral() && !slices.Contains(NativeLevels, v.Literal) {
-		c.add(v.Pos, "%s: %q is not one of %s", key, v.Literal, strings.Join(NativeLevels, ", "))
 	}
 }
 
@@ -168,14 +161,12 @@ func (s *OracleSource) ineffective(tcps, trusted bool) []ineffectiveKey {
 type connection struct {
 	host, user, password Value[string]
 	port                 Value[int]
-	// named are the other required strings, by key.
-	named    map[string]Value[string]
-	trust    Value[bool]
-	hostName Value[string]
+	// named are the other strings that must not be empty, by key.
+	named map[string]Value[string]
 }
 
 func (c check) connection(conn connection) {
-	strs := map[string]Value[string]{"host": conn.host, "user": conn.user, "host_name_in_certificate": conn.hostName}
+	strs := map[string]Value[string]{"host": conn.host, "user": conn.user}
 	for key, v := range conn.named {
 		strs[key] = v
 	}
@@ -190,9 +181,6 @@ func (c check) connection(conn connection) {
 	// The password itself is never repeated.
 	if conn.password.IsLiteral() {
 		c.add(conn.password.Pos, "password: a literal password is refused; give it as {env: NAME} and set that environment variable")
-	}
-	if conn.trust.IsLiteral() && conn.trust.Literal && conn.hostName.IsLiteral() {
-		c.add(conn.trust.Pos, "trust_server_certificate: true cannot be combined with host_name_in_certificate; a trusted certificate is not checked against a name, so remove one of the two")
 	}
 }
 

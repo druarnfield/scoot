@@ -33,12 +33,21 @@ Scoot loads no DuckDB extension and never downloads anything at run time, so the
 
 ## Connecting with TLS
 
-This is about SQL Server; for Oracle see [below](#connecting-to-oracle-with-tls). Scoot always encrypts a SQL Server connection. Every certificate refusal fails the connection check with a reason and advice naming the settings below. `scoot doctor` tests every connection without a run. For the environment and a SQL Server source the reason is Go's, starting `x509:`, and the advice names only what can help:
+This is about SQL Server; for Oracle see [below](#connecting-to-oracle-with-tls). SQL Server connections are encrypted by default; the keys that change it are in [the authoring guide](authoring.md#encrypting-a-sql-server-connection), the same on the environment and on a SQL Server source. `scoot doctor` tests every connection without a run. `environment_connects` and `source_connects` say which setting is in force when a session is not fully encrypted (`encrypt: disable` or `optional`); that is information, and the check passes.
 
-- `certificate signed by unknown authority`: supply the CA with `SSL_CERT_FILE`, or trust the certificate.
+A certificate that is refused fails the connection with Go's reason, starting `x509:`, and advice that names only what can help under the settings in force:
+
+- `certificate signed by unknown authority`: supply the CA in the file `SSL_CERT_FILE` names or in `certificate`, or trust the certificate. With `certificate` set, check that the file holds the CA: one that holds no certificate is not an error of its own, and refuses every server this way.
 - `certificate is valid for <names>, not <host>`: set `host_name_in_certificate`, or trust the certificate.
-- `doesn't contain any IP SANs`: the server was reached by an address and the certificate names none. If it names a host, set `host_name_in_certificate` to that name.
-- `not valid for any names` or `relies on legacy Common Name field`: the certificate has no subject alternative name. `host_name_in_certificate` cannot help, because Go checks a name against the alternative names only and never against the common name. Have the certificate reissued with an alternative name, or set `trust_server_certificate: true`.
+- `doesn't contain any IP SANs`: the server was reached by an address and the certificate names none. If it names a host, set `host_name_in_certificate` to that name; if it names none, it is the next case.
+- `not valid for any names` or `relies on legacy Common Name field`: the certificate has no subject alternative name. `host_name_in_certificate` cannot help, because Go checks a name against the alternative names only and never against the common name. Set `server_certificate` to a file that holds that certificate, have it reissued with an alternative name, or set `trust_server_certificate: true`.
+
+Four refusals have no `x509:` reason, and scoot words them by the setting in force:
+
+- **The certificate is not the one `server_certificate` names.** If the server's certificate was replaced, put the new one in the file. SQL Server's self-signed fallback certificate is made afresh each time the server starts, so do not pin that one.
+- **`encrypt: disable`** to a server that forces encryption: leave `encrypt` out.
+- **`tls_min`** above what the server offers: set a lower one or leave it out.
+- **`encrypt: strict`** to a server that has no TDS 8, or no certificate set up for it: leave `encrypt` out.
 
 `environment_connects`, and every command that connects, fails with that reason after `could not connect to the SQL Server at`, or says that the server refused the login.
 
@@ -52,15 +61,17 @@ docker run --rm --env-file prod.env \
   -v /srv/finance_dw:/project:ro scoot:0.3.0 doctor
 ```
 
-`SSL_CERT_FILE` names the CA file scoot reads in place of the system's bundle file. Scoot also reads the system's certificate directories, so in the image the public CAs stay trusted beside the CAs in your file. `SSL_CERT_DIR` names directories to read in place of the system's. Alternatively, build a derived image that carries the bundle. The `ca_bundle` check in `doctor` fails when the path does not exist, is unreadable by the container's user, or the file holds no certificate.
+`SSL_CERT_FILE` names the CA file scoot reads in place of the system's bundle file. Scoot also reads the system's certificate directories, so in the image the public CAs stay trusted beside the CAs in your file. `SSL_CERT_DIR` names directories to read in place of the system's. Alternatively, build a derived image that carries the bundle, or name the CA file in one connection's `certificate`: mount it readable by user 65532, too. It is then the only CA file that connection is checked against. The `ca_bundle` check in `doctor` fails when the path does not exist, is unreadable by the container's user, or the file holds no certificate.
 
-### `host_name_in_certificate` and `trust_server_certificate`
+### Names, pinned certificates and trust
 
 - A server reached by an alias or an address, whose certificate names it otherwise, needs `host_name_in_certificate: <the name on the certificate>` in the environment (or SQL Server source).
-- A server presenting SQL Server's self-signed fallback certificate can be reached only with `trust_server_certificate: true`, which skips verification.
-- The two together are rejected: trusting the certificate makes the name moot. `validate` refuses it when both are literals; otherwise it fails when the values are resolved.
+- A server presenting SQL Server's self-signed fallback certificate is reached with `trust_server_certificate: true`, which accepts any certificate, or, until the server next starts, with `server_certificate`.
+- A server with a lasting certificate that has no names is reached with `server_certificate`, which still proves it is that server.
 
-The Go driver that connects the environment and a SQL Server source needs TLS 1.2, at Go's own default; an old instance that cannot speak it is unreachable. To the environment and to a SQL Server source scoot sends the driver `encrypt=true` and `trustservercertificate` written out as your setting has it, since the driver's own defaults encrypt only the login and check no certificate. It never sets the driver's `connection timeout`.
+The lowest TLS version is Go's default, 1.2, unless `tls_min` says otherwise; an old instance that cannot speak it needs `tls_min: 1.0` or `1.1`. To the environment and to a SQL Server source scoot always gives the driver `encrypt` and `trustservercertificate` written out, as your settings or scoot's defaults (`mandatory`, `false`) have them, since the driver's own defaults encrypt only the login and check no certificate. It never sets the driver's `connection timeout`.
+
+Tested in CI on SQL Server 2019: a load under `encrypt: disable`, `encrypt: optional`, `tls_min` and `server_certificate`, and `tls_min: 1.3` refused; on SQL Server 2017, as a source: `certificate`. Not tested: `encrypt: strict` has never been seen to connect (SQL Server 2017, 2019 and 2022 on Linux refuse it), nor has `tls_min` been tried against a server that offers TLS 1.3 or that agrees a version below 1.2.
 
 SQL Server 2017 is tested as a source, in CI. A SQL Server 2017 can make itself a certificate with a negative serial number, which Go refuses by default; scoot is built to accept one, so such a server is reached as before, with `trust_server_certificate: true`. A chain with an intermediate CA, an expired or wildcard certificate and SQL Server 2016 as the server have not been tested.
 
@@ -107,7 +118,7 @@ Scoot retries nothing itself, apart from an SSAS source's chunks (see [SSAS sour
 
 Scoot reads Oracle through a Go driver built into the binary.
 
-What scoot sets on every Oracle connection, none of it a setting of yours:
+What scoot sets on every Oracle connection, none of it a setting of yours but the encryption:
 
 - The session time zone is `+00:00`.
 - `FAST LOGIN` is off. The driver hangs connecting to a release 23 server with it on.
@@ -133,9 +144,9 @@ Text that is not valid in a UTF-8 database's character set, which a client that 
 
 Scoot reads a SQL Server source through a Go driver built into the binary.
 
-What scoot sets on every connection to a SQL Server source, none of it a setting of yours:
+What scoot sets on every connection to a SQL Server source, none of it a setting of yours but the encryption:
 
-- The whole session is encrypted, and the certificate is checked unless `trust_server_certificate` is `true`.
+- The whole session is encrypted and the certificate is checked, unless [the encryption keys](authoring.md#encrypting-a-sql-server-connection) say otherwise.
 - Packets are 16 K.
 - No connection timeout: a read has no time limit.
 - One connection for each pipeline run, opened fresh and never reused after an extract, a cancel or an error.
@@ -155,9 +166,9 @@ Tested: SQL Server 2019 and 2017, in CI. Not tested: a locked or expired login, 
 
 Scoot reaches the environment's SQL Server through the same Go driver, for everything: the lock, the control transaction that changes a target, the reads of what a target is, the state schema, the creation of a load table and the load into it.
 
-What scoot sets, none of it a setting of yours:
+What scoot sets, none of it a setting of yours but the encryption:
 
-- The whole session is encrypted, and the certificate is checked unless `trust_server_certificate` is `true`. Packets are 16 K. No connection timeout is set.
+- The whole session is encrypted and the certificate is checked, unless [the encryption keys](authoring.md#encrypting-a-sql-server-connection) say otherwise. Packets are 16 K. No connection timeout is set.
 - One pool of connections for the environment. A statement runs on one connection and is sent once: nothing is sent again on another.
 - The run lock and each pipeline run's control transaction each hold one connection of their own for as long as they last. Both are application locks (`sp_getapplock`) owned by a transaction, so SQL Server frees them when the transaction or the connection ends.
 - `SET XACT_ABORT ON` is the first statement of the control transaction, before the lock: any error in it rolls the whole transaction back on the server.

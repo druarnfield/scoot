@@ -14,8 +14,9 @@ import (
 	"github.com/druarnfield/scoot/internal/duck"
 )
 
-// Config is how to reach one SQL Server instance. Scoot always encrypts:
-// there is no way to ask for an unencrypted connection.
+// Config is how to reach one SQL Server instance. With none of the
+// encryption keys set the whole session is encrypted and the certificate is
+// checked against the host.
 type Config struct {
 	Host string
 	Port int
@@ -28,6 +29,18 @@ type Config struct {
 	// HostNameInCertificate is the name the certificate was issued for, when
 	// it is not the host.
 	HostNameInCertificate string
+	// Encrypt is mandatory, optional, disable or strict (ADR 0017). Empty is
+	// mandatory.
+	Encrypt string
+	// Certificate is the path of a CA file that takes the place of the
+	// system's CAs.
+	Certificate string
+	// ServerCertificate is the path of the one certificate the server must
+	// present.
+	ServerCertificate string
+	// TLSMin is the lowest TLS version: 1.0, 1.1, 1.2 or 1.3. Empty is Go's
+	// default, 1.2.
+	TLSMin string
 }
 
 // Executor runs statements on SQL Server: a Server runs each on a pooled
@@ -99,11 +112,11 @@ func Connect(ctx context.Context, cfg Config) (*Server, error) {
 }
 
 // address is the server as a message names it.
-func (s *Server) address() string { return fmt.Sprintf("%s:%d", s.cfg.Host, s.cfg.Port) }
+func (c Config) address() string { return fmt.Sprintf("%s:%d", c.Host, c.Port) }
 
 // failed words an error of the driver's.
 func (s *Server) failed(ctx context.Context, err error, at doing) error {
-	return failed(ctx, s.address(), err, at)
+	return failed(ctx, s.cfg, err, at)
 }
 
 // answers opens the first connection and proves the instance answers a

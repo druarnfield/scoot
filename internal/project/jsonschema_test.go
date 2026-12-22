@@ -342,6 +342,12 @@ func isType(typ string, value any) bool {
 			return n == math.Trunc(n)
 		}
 		return false
+	case "number":
+		switch value.(type) {
+		case int, int64, float64:
+			return true
+		}
+		return false
 	case "boolean":
 		_, ok := value.(bool)
 		return ok
@@ -372,4 +378,34 @@ func TestTheSourceSchemaHasOraclesEncryptionKeys(t *testing.T) {
 	wantInvalid(t, "source", oracle+"native_encryption: sometimes\n", "native_encryption")
 	wantInvalid(t, "source", oracle+"data_integrity: true\n", "data_integrity")
 	wantInvalid(t, "source", oracle+"tcps: 1\n", "tcps")
+}
+
+func TestTheSchemasHaveSQLServersEncryptionKeys(t *testing.T) {
+	for kind, file := range map[string]struct{ head, indent string }{
+		"source":  {"type: sqlserver\nhost: h\ndatabase: d\nuser: u\npassword: {env: P}\n", ""},
+		"project": {"name: n\nengine: 1.0.0\ndefault_environment: dev\nenvironments:\n  dev:\n    host: h\n    database: d\n    user: u\n    password: {env: P}\n", "    "},
+	} {
+		with := func(keys ...string) string {
+			out := file.head
+			for _, key := range keys {
+				out += file.indent + key + "\n"
+			}
+			return out
+		}
+		for _, encrypt := range []string{"mandatory", "optional", "disable", "strict", "{env: E}"} {
+			wantValid(t, kind, with("encrypt: "+encrypt))
+		}
+		// A version may be written plain, which YAML reads as a number.
+		for _, version := range []string{"1.0", "1.1", "1.2", "1.3", `"1.0"`, `"1.2"`, "{env: V}"} {
+			wantValid(t, kind, with("tls_min: "+version))
+		}
+		wantValid(t, kind, with("certificate: /c/ca.pem", "host_name_in_certificate: h"))
+		wantValid(t, kind, with("server_certificate: C:\\certs\\server.DER"))
+		wantValid(t, kind, with("certificate: {env: C}", "server_certificate: {env: S}"))
+		wantInvalid(t, kind, with("encrypt: true"), "encrypt")
+		wantInvalid(t, kind, with("encrypt: sometimes"), "encrypt")
+		wantInvalid(t, kind, with("tls_min: 1.4"), "tls_min")
+		wantInvalid(t, kind, with("certificate: /c/ca.crt"), "certificate")
+		wantInvalid(t, kind, with("server_certificate: /c/server"), "server_certificate")
+	}
 }

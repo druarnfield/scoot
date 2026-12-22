@@ -138,7 +138,7 @@ environments:
 **Source file.** `type` is `oracle` or `sqlserver`. One connection per source, with no per-environment variants.
 
 - `oracle`: `host`, `port` (default 1521), `service_name`, `user`, `password`. No wallets, TNS aliases or SID.
-- `sqlserver`: `host`, `port`, `database`, `user`, `password`, `trust_server_certificate`, `host_name_in_certificate`.
+- `sqlserver`: `host`, `port`, `database`, `user`, `password`, `trust_server_certificate`, `host_name_in_certificate`. *(Four encryption keys added by ADR 0017, #225; see `docs/authoring.md`.)*
 
 **References to environment variables.**
 

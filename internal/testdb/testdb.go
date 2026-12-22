@@ -13,6 +13,7 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"encoding/hex"
+	"encoding/pem"
 	"fmt"
 	"os"
 	"os/signal"
@@ -161,6 +162,32 @@ func OracleTCPS(t *testing.T) oracle.Config {
 func TCPSFixture(name string) string {
 	_, file, _, _ := runtime.Caller(0)
 	return filepath.Join(filepath.Dir(file), "testdata", "oracle-tcps", name)
+}
+
+// SQLServerTLSFixture is the path of a fixture of the SQL Server 2017
+// container's certificate, which names localhost, 127.0.0.1 and ::1: ca.pem
+// and ca.der, the CA that signed it; other-ca.pem, one that did not;
+// empty.pem, which holds no certificate; and server/server.pem, the
+// certificate itself.
+func SQLServerTLSFixture(name string) string {
+	_, file, _, _ := runtime.Caller(0)
+	return filepath.Join(filepath.Dir(file), "testdata", "mssql-tls", filepath.FromSlash(name))
+}
+
+// PresentedCertificate writes the certificate an instance presents to a file
+// and gives its path: the containers' SQL Server 2019 makes itself another
+// each time it starts. It is read over a connection that trusts it.
+func PresentedCertificate(t *testing.T, cfg mssql.Config) string {
+	t.Helper()
+	der, err := presentedCertificate(cfg)
+	if err != nil {
+		t.Fatalf("read the certificate %s:%d presents: %v", cfg.Host, cfg.Port, err)
+	}
+	path := filepath.Join(t.TempDir(), "presented.pem")
+	if err := os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }
 
 func required() bool { return os.Getenv(EnvRequire) == "1" }

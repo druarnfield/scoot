@@ -266,14 +266,16 @@ func (d *doctor) environment() {
 		d.check(engine.CheckEnvironmentConnects, d.envName, false, "%s", problems[0].Message)
 		return
 	}
-	instance, err := mssql.Connect(d.ctx, instanceConfig(settings))
+	config := instanceConfig(settings)
+	instance, err := mssql.Connect(d.ctx, config)
 	if err != nil {
 		d.check(engine.CheckEnvironmentConnects, d.envName, false, "%v", err)
 		return
 	}
 	defer instance.Close()
-	d.check(engine.CheckEnvironmentConnects, d.envName, true, "connected to %s:%d as %s, database %s",
-		settings.Host, settings.Port, settings.User, settings.Database)
+	d.check(engine.CheckEnvironmentConnects, d.envName, true, "%s", noted(
+		fmt.Sprintf("connected to %s:%d as %s, database %s", settings.Host, settings.Port, settings.User, settings.Database),
+		config.NotFullyEncrypted()))
 
 	stateExists, stateKnown := d.stateSchema(instance)
 	existing := d.databases(instance, settings)
@@ -429,12 +431,17 @@ func (d *doctor) sources() {
 			d.check(engine.CheckSourceConnects, src.Name, false, "%v", err)
 			continue
 		}
-		message := "connected and answered a query"
-		if note != "" {
-			message += "; " + note
-		}
-		d.check(engine.CheckSourceConnects, src.Name, true, "%s", message)
+		d.check(engine.CheckSourceConnects, src.Name, true, "%s", noted("connected and answered a query", note))
 	}
+}
+
+// noted is a message with which setting is in force, where the connection is
+// not sure to be encrypted.
+func noted(message, note string) string {
+	if note == "" {
+		return message
+	}
+	return message + "; " + note
 }
 
 // shortPasswords warns of every password variable whose value is too short

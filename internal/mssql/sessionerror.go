@@ -19,8 +19,8 @@ import (
 
 // The errors of a Session, and of a Server's and a Tx's statements, are recognised by the driver's type and the
 // server's number and worded by scoot (ADR 0018): none holds a cell's value,
-// a statement or a password. A certificate refusal is the one failure
-// matched on text, because go-mssqldb gives it no type.
+// a statement or a password. The failures of the TLS handshake are
+// matched on text (encryption.go), because go-mssqldb gives them no type.
 
 // loginRefused is the numbers with which a server refuses a login. A number
 // is added when a test has shown it (ADR 0018): a locked or expired login
@@ -44,13 +44,13 @@ const (
 
 // failed words an error of the driver's on the session's connection.
 func (s *Session) failed(ctx context.Context, err error, at doing) error {
-	return failed(ctx, s.address(), err, at)
+	return failed(ctx, s.cfg, err, at)
 }
 
-// failed words an error of the driver's from the server at an address. Any
+// failed words an error of the driver's from the server of a Config. Any
 // error under a context that is done is the cancel, whatever the driver made
 // of it.
-func failed(ctx context.Context, address string, err error, at doing) error {
+func failed(ctx context.Context, cfg Config, err error, at doing) error {
 	if ctx.Err() != nil {
 		cause := context.Cause(ctx)
 		return &Error{Text: cause.Error(), Cause: fmt.Errorf("%w: %w", ctx.Err(), err)}
@@ -63,7 +63,7 @@ func failed(ctx context.Context, address string, err error, at doing) error {
 		lookup *net.DNSError
 		refuse *encoder.Refused
 	)
-	where := "the SQL Server at " + address
+	where := "the SQL Server at " + cfg.address()
 	switch {
 	case errors.As(err, &mine):
 		return mine
@@ -72,14 +72,22 @@ func failed(ctx context.Context, address string, err error, at doing) error {
 	case errors.As(err, &refuse):
 		return &Error{Text: fmt.Sprintf("%v. This is a fault in scoot: the check before writing should have stopped the value before anything was sent. Please report it, with the target column's type", refuse), Cause: err}
 	case errors.As(err, &server):
-		return serverError(address, server, at)
-	case certificateRefused(err):
-		return &Error{Text: fmt.Sprintf("could not connect to %s: it presented a certificate scoot does not accept: %s. %s",
-			where, certificateReason(err), certificateAdviceFor(err)), Cause: err}
+		return serverError(cfg.address(), server, at)
+	case at == connecting && otherCertificate(err):
+		return &Error{Text: fmt.Sprintf("could not connect to %s: the certificate it presented is not the one server_certificate names. "+
+			"If the server's certificate was replaced, put the new one in that file", where), Cause: err}
+	case at == connecting && cfg.certificateRefused(err):
+		text := fmt.Sprintf("could not connect to %s: it presented a certificate scoot does not accept: %s", where, certificateReason(err))
+		if advice := cfg.certificateAdvice(err); advice != "" {
+			text += ". " + advice
+		}
+		return &Error{Text: text, Cause: err}
 	case errors.As(err, &lookup):
 		return &Error{Text: fmt.Sprintf("could not connect to %s: no address was found for the host", where), Cause: err}
 	case at == connecting && errors.Is(err, os.ErrDeadlineExceeded):
 		return &Error{Text: fmt.Sprintf("could not connect to %s: it took the connection and did not answer the login in time", where), Cause: err}
+	case at == connecting && cfg.handshakeRefused(err) != "":
+		return &Error{Text: fmt.Sprintf("could not connect to %s: %s", where, cfg.handshakeRefused(err)), Cause: err}
 	case at == connecting && errors.Is(err, io.EOF):
 		return &Error{Text: fmt.Sprintf("could not connect to %s: the server closed the connection during the handshake", where), Cause: err}
 	case at == connecting && errors.As(err, &dial):
@@ -153,58 +161,4 @@ func serverError(address string, server mssqldb.Error, at doing) error {
 	}
 	e.refused = e.refused && at == connecting
 	return e
-}
-
-// certificateRefused says the error is the server's certificate failing its
-// check, by the driver's text for it.
-func certificateRefused(err error) bool {
-	text := err.Error()
-	return strings.Contains(text, "TLS Handshake failed") && strings.Contains(text, "x509:")
-}
-
-// certificateReason is why Go refused the certificate, in its own words.
-func certificateReason(err error) string {
-	text := err.Error()
-	return strings.TrimSpace(text[strings.Index(text, "x509:"):])
-}
-
-// What scoot advises after a certificate refusal, in the project file's own
-// keys, naming only what can help.
-const (
-	// The certificate names nothing a client can check it against, so no
-	// name the author gives can match it.
-	adviceNoNames = "The certificate has no subject alternative name, which host_name_in_certificate cannot make up for: " +
-		"have the server's certificate reissued with one, or set trust_server_certificate: true to accept the certificate without verifying it"
-	// The server was reached by an address and the certificate names no
-	// address. It may still name a host.
-	adviceNoAddress = "The certificate names no IP address. If it names a host, set host_name_in_certificate to that name; " +
-		"if it has no subject alternative name at all, host_name_in_certificate cannot make up for it: " +
-		"have the server's certificate reissued with one, or set trust_server_certificate: true to accept the certificate without verifying it"
-	adviceUnknownIssuer = "Give scoot the CA that issued the server's certificate by setting SSL_CERT_FILE to a bundle holding it; " +
-		"or set trust_server_certificate: true to accept the certificate without verifying it"
-	adviceOtherName = "Set host_name_in_certificate to the name the certificate was issued for; " +
-		"or set trust_server_certificate: true to accept the certificate without verifying it"
-)
-
-func certificateAdviceFor(err error) string {
-	text := err.Error()
-	holds := func(parts ...string) bool {
-		for _, part := range parts {
-			if strings.Contains(text, part) {
-				return true
-			}
-		}
-		return false
-	}
-	switch {
-	case holds("doesn't contain any IP SANs"):
-		return adviceNoAddress
-	case holds("not valid for any names", "relies on legacy Common Name field"):
-		return adviceNoNames
-	case holds("certificate signed by unknown authority"):
-		return adviceUnknownIssuer
-	case holds("certificate is valid for", "certificate is not valid for"):
-		return adviceOtherName
-	}
-	return CertificateAdvice
 }

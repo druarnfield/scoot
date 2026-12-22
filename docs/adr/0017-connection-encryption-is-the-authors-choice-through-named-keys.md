@@ -27,7 +27,7 @@ A path is a string value like `host`: a literal or a reference to an environment
 ## Consequences
 
 - No pass-through of driver options exists, and none is to be added for encryption.
-- `validate` refuses a key that can have no effect, as it does today for `trust_server_certificate: true` with `host_name_in_certificate`. For SQL Server: `server_certificate` with `certificate` or `host_name_in_certificate`; `trust_server_certificate: true` with `certificate`, `server_certificate` or `encrypt: strict`; any certificate key or `tls_min` with `encrypt: disable`. For Oracle: `trust_server_certificate` or `wallet` without `tcps: true`; `trust_server_certificate: true` with `wallet`. Whether a file or directory exists is found when connecting, since `validate` may run on another machine.
+- `validate` refuses a key that can have no effect, as it does today for `trust_server_certificate: true` with `host_name_in_certificate`. For SQL Server: `server_certificate` with `certificate` or `host_name_in_certificate`; `trust_server_certificate: true` with `certificate`, `server_certificate` or `encrypt: strict`; any certificate key or `tls_min` with `encrypt: disable`. For Oracle: `trust_server_certificate` or `wallet` without `tcps: true`; `trust_server_certificate: true` with `wallet`. A `certificate` or `server_certificate` written as a literal path must end `.pem` or `.der`, in either case, and `validate` refuses any other: the driver goes by the name and takes no other. That is all `validate` checks of a path. The ending of a path from an environment variable, and whether a file or directory exists, are found when connecting, since `validate` may run on another machine.
 - `doctor` gains no check and no failure. `environment_connects` and `source_connects` say in their message which setting is in force when a connection is not fully encrypted. That is information, not a warning.
 - Certificate advice names only what can help under the setting in force: no `SSL_CERT_FILE` when `certificate` is set, no certificate advice under `disable`, and for Oracle over TCPS `SSL_CERT_FILE`, `wallet` or `trust_server_certificate`.
 - Oracle has no `host_name_in_certificate`, CA file key or TLS minimum, because go-ora has none. A private CA is given through `SSL_CERT_FILE` or a wallet.
@@ -47,3 +47,13 @@ Not run: TCPS in any form (#202); `optional`, `disable`, `strict`, `certificate`
 *Added 22 December 2026, with the Oracle read cutover (#218).*
 
 The decision names `SERVER LOCATION` among what scoot fixes on an Oracle connection. Scoot sets none. Every session is put at +00:00 and scoot's own decoders read a date's bytes, so nothing on the read path uses the driver's idea of where the server is. What scoot fixes on Oracle is the session time zone, `FAST LOGIN` off, `PREFETCH_ROWS` at 1,000 and LOBs read inline. The reason against passing driver options through is unchanged.
+
+## Amendment: the SQL Server keys as run
+
+*Added 23 December 2026, with the SQL Server keys (#225).*
+
+The run this record was conditional on (#203) upheld every key. `strict` is kept and has never been seen to connect: SQL Server 2017, 2019 and 2022 on Linux refuse it. The rule on `.pem` and `.der`, above, came from that run.
+
+Under `encrypt: disable` the other five keys are refused whatever their value, `trust_server_certificate: false` included, as the Oracle keys are without `tcps`.
+
+One thing is set around the driver, not on top of it. Given a certificate name with a colon in it, which an IPv6 address is, go-mssqldb puts a check of the common name in place of the CA file's. Scoot gives it the name after the file, so that `certificate` means the same for every host.
