@@ -180,3 +180,16 @@ func TestEveryDirectoryIsChecked(t *testing.T) {
 		}
 	}
 }
+
+// A machine's git settings do not change the bytes a patch writes. Git for
+// Windows sets core.autocrlf, which made git apply write CRLF line endings
+// and every patched file differ.
+func TestGitSettingsThatConvertLineEndingsChangeNothing(t *testing.T) {
+	f := newFixture(t)
+	config := filepath.Join(t.TempDir(), "gitconfig")
+	f.write(t, filepath.Dir(config), "gitconfig", "[core]\n\tautocrlf = true\n\teol = crlf\n")
+	t.Setenv("GIT_CONFIG_GLOBAL", config)
+	if problems := f.check(t); len(problems) != 0 {
+		t.Errorf("problems: %q", problems)
+	}
+}

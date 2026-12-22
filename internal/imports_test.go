@@ -172,27 +172,34 @@ func TestImportRules(t *testing.T) {
 			t.Errorf("%s: everything but the command's main is internal", pkg)
 		}
 		for _, imp := range imports[pkg] {
-			switch {
-			case strings.HasPrefix(imp, modulePath+"/"):
-				dep := strings.TrimPrefix(imp, modulePath+"/")
-				if slices.Contains(text, dep) && pkg != "internal/engine" && !slices.Contains(text, pkg) && !(pkg == "internal/cli" && dep == "internal/sqltext") {
-					continue
-				}
-				if !slices.Contains(may, dep) {
-					t.Errorf("%s imports %s; it may import only %v", pkg, dep, may)
-				}
-			case (pkg == "internal/engine" || slices.Contains(text, pkg)) && !standardLibrary(imp):
-				t.Errorf("%s imports %s; it imports the standard library only", pkg, imp)
-			case pkg == sharedFunction && !standardLibrary(imp) && imp != duckDBPath:
-				t.Errorf("%s imports %s; the shared table function knows no driver, and imports the standard library and %s only", pkg, imp, duckDBPath)
-			case slices.Contains(client, pkg) && !standardLibrary(imp) && !(pkg == "internal/xmla" && imp == ntlmPath):
-				t.Errorf("%s imports %s; the XMLA client imports the standard library and %s only, and its test package the standard library only", pkg, imp, ntlmPath)
-			case strings.HasPrefix(imp, driverPath) && !slices.Contains(usesDuckDB, pkg):
-				t.Errorf("%s imports %s; it does not use DuckDB", pkg, imp)
-			case (imp == oraPath || strings.HasPrefix(imp, oraPath+"/")) && !slices.Contains(usesGoOra, pkg):
-				t.Errorf("%s imports %s; only %v import go-ora", pkg, imp, usesGoOra)
-			}
+			checkImport(t, pkg, imp, may)
 		}
+	}
+}
+
+// checkImport holds one import of a package to the rules: may is what of
+// scoot's own the package may import. The first rule that applies decides.
+func checkImport(t *testing.T, pkg, imp string, may []string) {
+	t.Helper()
+	switch {
+	case strings.HasPrefix(imp, modulePath+"/"):
+		dep := strings.TrimPrefix(imp, modulePath+"/")
+		if slices.Contains(text, dep) && pkg != "internal/engine" && !slices.Contains(text, pkg) && !(pkg == "internal/cli" && dep == "internal/sqltext") {
+			return
+		}
+		if !slices.Contains(may, dep) {
+			t.Errorf("%s imports %s; it may import only %v", pkg, dep, may)
+		}
+	case (pkg == "internal/engine" || slices.Contains(text, pkg)) && !standardLibrary(imp):
+		t.Errorf("%s imports %s; it imports the standard library only", pkg, imp)
+	case pkg == sharedFunction && !standardLibrary(imp) && imp != duckDBPath:
+		t.Errorf("%s imports %s; the shared table function knows no driver, and imports the standard library and %s only", pkg, imp, duckDBPath)
+	case slices.Contains(client, pkg) && !standardLibrary(imp) && !(pkg == "internal/xmla" && imp == ntlmPath):
+		t.Errorf("%s imports %s; the XMLA client imports the standard library and %s only, and its test package the standard library only", pkg, imp, ntlmPath)
+	case strings.HasPrefix(imp, driverPath) && !slices.Contains(usesDuckDB, pkg):
+		t.Errorf("%s imports %s; it does not use DuckDB", pkg, imp)
+	case (imp == oraPath || strings.HasPrefix(imp, oraPath+"/")) && !slices.Contains(usesGoOra, pkg):
+		t.Errorf("%s imports %s; only %v import go-ora", pkg, imp, usesGoOra)
 	}
 }
 
