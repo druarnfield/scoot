@@ -42,7 +42,7 @@ func TestInspectForColumnsOnlyClosesTheSSASConnectionBeforeReadingTheTarget(t *t
 		Database: project.Value[string]{Literal: "Sales", Pos: at},
 		User:     project.Value[string]{Literal: xmlatest.Domain + `\` + xmlatest.User, Pos: at}, Password: project.Value[string]{Literal: xmlatest.Password, Pos: at},
 	}}
-	conn, err := extract.Connect(ctx, db, "src", src, func(string) (string, bool) { return "", false }, extract.ConnectOptions{})
+	conn, err := extract.Connect(ctx, db, src, func(string) (string, bool) { return "", false }, extract.ConnectOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

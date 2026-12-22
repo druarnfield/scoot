@@ -18,7 +18,7 @@ var ErrNoResult = errors.New("the query returns no result set: it must be one st
 // sp_describe_first_result_set, in the result's order, as mssql.Columns gives a
 // table's: the query is described, never run, and no row is read. A query
 // the source rejects gives the source's error.
-func QueryColumns(ctx context.Context, r mssql.Executor, tsql string) ([]source.Column, error) {
+func QueryColumns(ctx context.Context, r mssql.Querier, tsql string) ([]source.Column, error) {
 	rows, err := r.Query(ctx, "EXEC sys.sp_describe_first_result_set @tsql = "+sqltext.NString(tsql)+", @params = NULL, @browse_information_mode = 0")
 	if err != nil {
 		return nil, err

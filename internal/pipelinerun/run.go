@@ -242,7 +242,7 @@ func (r *run) stages(ctx context.Context) *failure {
 		// bad login.
 		unreachable = refusal
 	} else if succeeded == nil {
-		conn, err = extract.Connect(ctx, r.DB, "src_"+r.Name, r.Source, r.LookupEnv, extract.ConnectOptions{Retry: true, Progress: progress, Warn: r.warn})
+		conn, err = extract.Connect(ctx, r.DB, r.Source, r.LookupEnv, extract.ConnectOptions{Retry: true, Progress: progress, Warn: r.warn})
 		if err != nil {
 			unreachable = err.Error()
 			if errors.Is(err, extract.ErrLoginRefused) {

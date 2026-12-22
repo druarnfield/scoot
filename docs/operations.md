@@ -33,7 +33,14 @@ The extensions are inside the image and scoot never downloads anything at run ti
 
 ## Connecting with TLS
 
-Scoot always encrypts. Every certificate refusal fails the connection check with the extension's reason (`unable to get local issuer certificate`, `hostname mismatch`, `IP address mismatch`, `self-signed certificate`) and advice naming the settings below. `scoot doctor` tests every connection without a run.
+Scoot always encrypts. Every certificate refusal fails the connection check with a reason and advice naming the settings below. `scoot doctor` tests every connection without a run. The reason's words depend on what makes the connection:
+
+- **The environment** is connected through the `mssql` extension, and the reason is the extension's: `unable to get local issuer certificate`, `hostname mismatch`, `IP address mismatch` or `self-signed certificate`.
+- **A SQL Server source** is connected through a Go driver built into the binary, and the reason is Go's, starting `x509:`. The advice names only what can help:
+  - `certificate signed by unknown authority`: supply the CA with `SSL_CERT_FILE`, or trust the certificate.
+  - `certificate is valid for <names>, not <host>`: set `host_name_in_certificate`, or trust the certificate.
+  - `doesn't contain any IP SANs`: the server was reached by an address and the certificate names none. If it names a host, set `host_name_in_certificate` to that name.
+  - `not valid for any names` or `relies on legacy Common Name field`: the certificate has no subject alternative name. `host_name_in_certificate` cannot help, because Go checks a name against the alternative names only and never against the common name. Have the certificate reissued with an alternative name, or set `trust_server_certificate: true`.
 
 ### Supplying a CA bundle
 
@@ -53,7 +60,9 @@ docker run --rm --env-file prod.env \
 - A server presenting SQL Server's self-signed fallback certificate can be reached only with `trust_server_certificate: true`, which skips verification.
 - The two together are rejected: trusting the certificate makes the name moot. `validate` refuses it when both are literals; otherwise it fails when the values are resolved.
 
-The extension needs TLS 1.2; an old instance that cannot speak it is unreachable. A chain with an intermediate CA, an expired or wildcard certificate, SQL Server 2016 and 2017 as the server, and Oracle over TCPS have not been tested.
+The extension, which connects the environment, needs TLS 1.2, and so does the Go driver that connects a SQL Server source, at Go's own default; an old instance that cannot speak it is unreachable. To a SQL Server source scoot sends the driver `encrypt=true` and `trustservercertificate` written out as your setting has it, since the driver's own defaults encrypt only the login and check no certificate. It never sets the driver's `connection timeout`.
+
+SQL Server 2017 is tested as a source, in CI. A SQL Server 2017 can make itself a certificate with a negative serial number, which Go refuses by default; scoot is built to accept one, so such a server is reached as before, with `trust_server_certificate: true`. A chain with an intermediate CA, an expired or wildcard certificate, SQL Server 2016 as the server, and Oracle over TCPS have not been tested.
 
 ## Working data
 
@@ -104,6 +113,28 @@ Tested: Oracle XE 21, in CI. By hand, and not by CI: the read of every mapped ty
 
 Text that is not valid in a UTF-8 database's character set, which a client that misstates its own character set can store, fails the read with an error that names the column. Scoot does not replace or drop the bytes.
 
+## SQL Server sources
+
+Scoot reads a SQL Server source through a Go driver built into the binary: the `mssql` extension, which `scoot --version` and `doctor` still name, now serves the environment alone.
+
+What scoot sets on every connection to a SQL Server source, none of it a setting of yours:
+
+- The whole session is encrypted, and the certificate is checked unless `trust_server_certificate` is `true`.
+- Packets are 16 K.
+- No connection timeout: a read has no time limit.
+- One connection for each pipeline run, opened fresh and never reused after an extract, a cancel or an error.
+
+What to expect:
+
+- **Errors.** A failed connect, extract or metadata read carries the server's message, followed by `(SQL Server error N, state S)`, with the procedure and line when the error came from one; a reply with several errors gives every message in the order sent. A failure to connect names the host and the port. Scoot adds no statement, password or cell value. The words the extension put in front (`MSSQL connection validation failed:`, `Authentication failed for user`, `Invalid Error:`) are gone from a source's errors: match on the error code, never on the text.
+- **A refused login** is SQL Server's error 18456. It is remembered for the run: scoot does not try that source's login again for another pipeline, so a wrong password is one bad login. Every other failure to connect says "could not connect", a database that cannot be opened and a locked or expired login (18486, 18487, 18488, not tested) included, and is tried again for each pipeline. Nothing is retried within a pipeline run.
+- **A column scoot cannot read** (a `sql_variant`, a CLR type such as `geography`, or a `char`, `varchar` or `text` column of a query in a collation that is not `_UTF8`) is refused by `plan` and `run` by its name before a row is read, as before.
+- **Cancel.** A cancelled run returns promptly, whether SQL Server was still working on the statement or sending rows: the driver tells the server to stop.
+- **A lost connection** fails the extract, saying how many rows had arrived.
+- **Speed.** An extract is one statement on one connection, read in one stream. The build is held to 1.25 times the time the `mssql` extension took on the same table, measured on a CI runner. That is what the build is held to, not a promise for your tables.
+
+Tested: SQL Server 2019 and 2017, in CI. Not tested: a locked or expired login, a table the account has no privilege on, and a server whose messages are not in English.
+
 ## SSAS sources
 
 - **Time limit.** `time_limit_minutes` (default 30 minutes, on the source or the pipeline) bounds each statement from the moment it is sent until its last row is read, including time spent waiting on DuckDB. It applies to each chunk's statement, to `plan`'s statement and to a values statement. Reaching it closes that connection's socket; nothing is sent to the server, so the query may keep running there.
@@ -134,7 +165,7 @@ Passwords: before any line is written, on both streams, every occurrence of the 
 
 `scoot doctor` is read-only and runs every check it can, even after one fails: engine and extension versions (one `extension_loads` line, for `mssql`), the CA bundle, the temp directory, the memory limit, every referenced variable, the environment's connection, the state schema, each database, the right to create schemas, and every source. A warning (an orphan load table, a target whose pipeline is gone) never changes its exit code. `plan` needs read-only credentials for the environment, including the `_scoot` schema, and for each source.
 
-An Oracle source is read through a driver compiled into scoot, with no extension to load, so `doctor` always tries one whose variables are set.
+An Oracle or SQL Server source is read through a driver compiled into scoot, with no extension to load, so `doctor` always tries one whose variables are set.
 
 For an SSAS source, `doctor` looks the instance up when the source names one, logs in and runs one fixed statement, `EVALUATE ROW("ok", 1)`. It never sends a pipeline's own statement. Its message says which step failed: the SQL Server Browser, the instance, the login or the database. A run that fails at the same step says the same.
 

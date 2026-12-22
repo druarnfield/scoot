@@ -38,7 +38,8 @@ JoOnm+wDVm3nKhacDykz
 // serial number while parsing it, trusted or not, unless the binary is built
 // with x509negativeserial=1. That is set by a line in each test binary and
 // not in the environment, which the scoot processes that tests start would
-// inherit: whether scoot itself takes such a certificate is scoot's to say.
+// inherit: whether scoot itself takes such a certificate is scoot's to say,
+// and go.mod says it for scoot.
 func acceptsServerCertificates() error {
 	block, _ := pem.Decode([]byte(negativeSerial))
 	if _, err := x509.ParseCertificate(block.Bytes); err != nil {

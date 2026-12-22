@@ -54,7 +54,7 @@ func TestACancelledStatementTheServerIsSilentOnReturnsWithoutIt(t *testing.T) {
 
 	t.Run("an extract", func(t *testing.T) {
 		cancelled(t, func(ctx context.Context) error {
-			_, err := f.Server().Stage(ctx, "silent_"+f.Schema, silent+"; SELECT 1 AS x")
+			_, err := f.Server().StageByScan(ctx, "silent_"+f.Schema, silent+"; SELECT 1 AS x")
 			return err
 		})
 	})

@@ -24,14 +24,11 @@ type ConnectOptions struct {
 }
 
 // Connect connects to a declared source: the one place a declaration becomes
-// a source of its kind. The name is one no other connection of the DuckDB
-// has: lower-case letters, digits and underscores. lookup resolves the
-// source's connection values.
+// a source of its kind. db is the DuckDB its reads are staged in, and lookup
+// resolves the source's connection values.
 //
-// The error is ErrLoginRefused or, but for a cancel, ErrUnreachable. A SQL
-// Server source is read through an extension, which gives a refused login
-// as text only, so its error is always ErrUnreachable.
-func Connect(ctx context.Context, db *duck.DB, name string, src *project.Source, lookup project.Lookup, o ConnectOptions) (*Connection, error) {
+// The error is ErrLoginRefused or, but for a cancel, ErrUnreachable.
+func Connect(ctx context.Context, db *duck.DB, src *project.Source, lookup project.Lookup, o ConnectOptions) (*Connection, error) {
 	var (
 		to  connected
 		err error
@@ -40,7 +37,7 @@ func Connect(ctx context.Context, db *duck.DB, name string, src *project.Source,
 	case src.Oracle != nil:
 		to, err = connectOracle(ctx, db, src, lookup)
 	case src.SQLServer != nil:
-		to, err = connectSQLServer(ctx, db, name, src, lookup)
+		to, err = connectSQLServer(ctx, db, src, lookup)
 	case src.SSAS != nil:
 		to, err = connectSSAS(ctx, db, src, lookup, o)
 	default:
@@ -57,22 +54,13 @@ func Connect(ctx context.Context, db *duck.DB, name string, src *project.Source,
 
 // Check tries a source once and returns why it does not answer, or nil when
 // it does.
-func Check(ctx context.Context, db *duck.DB, name string, src *project.Source, lookup project.Lookup) error {
-	conn, err := Connect(ctx, db, name, src, lookup, ConnectOptions{})
+func Check(ctx context.Context, db *duck.DB, src *project.Source, lookup project.Lookup) error {
+	conn, err := Connect(ctx, db, src, lookup, ConnectOptions{})
 	if err != nil {
 		return err
 	}
 	defer conn.Close()
 	return conn.source.check(ctx)
-}
-
-// Extension is the DuckDB extension the source is read through, which must
-// be loaded before Connect; empty when it needs none.
-func Extension(src *project.Source) string {
-	if src.SQLServer != nil {
-		return "mssql"
-	}
-	return ""
 }
 
 // unresolved is the error of connection values that cannot be read, or nil.
@@ -98,3 +86,56 @@ func (d *described) extract(ctx context.Context, duckTable string) (int64, error
 }
 
 func (d *described) close() (reusable bool) { return true }
+
+// catalogued is a source whose columns come from its metadata, for a source
+// object of type O and for a query alike, and whose extract is then one
+// statement: an Oracle or a SQL Server source.
+type catalogued[O any] interface {
+	TableColumns(ctx context.Context, object O) ([]source.Column, error)
+	QueryColumns(ctx context.Context, statement string) ([]source.Column, error)
+	Stage(ctx context.Context, duckTable string, object O, columns []source.Column) (int64, error)
+	StageQuery(ctx context.Context, duckTable, statement string, columns []source.Column) (int64, error)
+	Close()
+}
+
+// cataloguedSource is a connected source of that sort. parse reads a source object
+// as written, and missing says an error of TableColumns is that there is no
+// such object.
+type cataloguedSource[O any] struct {
+	src     catalogued[O]
+	parse   func(string) (O, error)
+	missing func(error) bool
+}
+
+// open reads the columns and holds nothing on the source. A query is
+// described, never run: no row is read.
+func (s *cataloguedSource[O]) open(ctx context.Context, q Query, _ Options) (opened, error) {
+	if q.Object == "" {
+		columns, err := s.src.QueryColumns(ctx, q.Statement)
+		if err != nil {
+			return nil, err
+		}
+		return &described{from: columns, stage: func(ctx context.Context, duckTable string) (int64, error) {
+			return s.src.StageQuery(ctx, duckTable, q.Statement, columns)
+		}}, nil
+	}
+	object, err := s.parse(q.Object)
+	if err != nil {
+		return nil, err
+	}
+	columns, err := s.src.TableColumns(ctx, object)
+	switch {
+	case s.missing(err):
+		return nil, &failure{name: ErrNoSuchObject, err: err}
+	case err != nil:
+		return nil, err
+	}
+	return &described{from: columns, stage: func(ctx context.Context, duckTable string) (int64, error) {
+		return s.src.Stage(ctx, duckTable, object, columns)
+	}}, nil
+}
+
+// check has nothing left to ask: connecting asked a trivial query.
+func (s *cataloguedSource[O]) check(context.Context) error { return nil }
+
+func (s *cataloguedSource[O]) close() { s.src.Close() }

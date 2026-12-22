@@ -440,15 +440,14 @@ func (d *doctor) targetsWithoutPipeline(instance *mssql.Server, settings project
 }
 
 // sources checks every source in the project, used by a pipeline or not.
-// One is left out when its extension did not load or a variable it needs is
-// unset.
+// One is left out when a variable it needs is unset. No source is read
+// through an extension, so none waits on one to load.
 func (d *doctor) sources() {
-	for i, src := range d.project.Sources {
-		extension := extract.Extension(src)
-		if extension != "" && !d.loaded[extension] || len(project.MissingEnvVars(d.lookup, src.EnvVars())) > 0 {
+	for _, src := range d.project.Sources {
+		if len(project.MissingEnvVars(d.lookup, src.EnvVars())) > 0 {
 			continue
 		}
-		if err := extract.Check(d.ctx, d.db, fmt.Sprintf("src_%d", i), src, d.lookup); err != nil {
+		if err := extract.Check(d.ctx, d.db, src, d.lookup); err != nil {
 			d.check(engine.CheckSourceConnects, src.Name, false, "%v", err)
 			continue
 		}

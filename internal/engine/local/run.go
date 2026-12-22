@@ -13,7 +13,6 @@ import (
 	"github.com/druarnfield/scoot/internal/definition"
 	"github.com/druarnfield/scoot/internal/duck"
 	"github.com/druarnfield/scoot/internal/engine"
-	"github.com/druarnfield/scoot/internal/extract"
 	"github.com/druarnfield/scoot/internal/mssql"
 	"github.com/druarnfield/scoot/internal/numtext"
 	"github.com/druarnfield/scoot/internal/pipelinerun"
@@ -621,21 +620,10 @@ func (e *Engine) prepare(c *call, projectDir, environment string, selectors, exc
 	return &prepared{project: p, envName: envName, settings: settings, pipelines: pipelines, lookup: lookup, sources: sources}, nil
 }
 
-// connect opens the call's DuckDB, with the source extensions the selected
-// pipelines need when the operation reads sources, and connects to the
-// environment's instance. The caller closes both.
+// connect opens the call's DuckDB and connects to the environment's
+// instance. No source is read through an extension. The caller closes both.
 func (e *Engine) connect(ctx context.Context, prep *prepared) (*duck.DB, *mssql.Server, error) {
-	var sourceExtensions []string
-	for _, pipeline := range prep.pipelines {
-		src := prep.project.Source(pipeline.File.Source)
-		if !prep.sources || src == nil {
-			continue
-		}
-		if name := extract.Extension(src); name != "" && name != alwaysLoaded && !slices.Contains(sourceExtensions, name) {
-			sourceExtensions = append(sourceExtensions, name)
-		}
-	}
-	db, err := startUp(ctx, e.opts, sourceExtensions...)
+	db, err := startUp(ctx, e.opts)
 	if err != nil {
 		return nil, nil, err
 	}

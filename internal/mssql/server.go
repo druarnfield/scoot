@@ -261,19 +261,6 @@ func queryOn(ctx context.Context, db *duck.DB, q querier, name, tsql string) ([]
 	return out, asError(err), left
 }
 
-// Stage reads the rows of a statement into a new DuckDB table, as one
-// stream, and returns how many it read. The rows so far are counted into
-// the context's counter (duck.CountRows).
-func (s *Server) Stage(ctx context.Context, duckTable, tsql string) (int64, error) {
-	duck.Trace(ctx, tsql)
-	n, err, left := duck.Await(ctx, s.db, func() (n int64, err error) {
-		err = s.db.QueryRowContext(ctx,
-			fmt.Sprintf("CREATE TABLE %s AS SELECT * FROM mssql_scan('%s', ?) WHERE %s", sqltext.DuckName(duckTable), s.name, duck.RowCounter), tsql).Scan(&n)
-		return n, err
-	})
-	return n, s.left(asError(err), left)
-}
-
 // BulkInsert writes the rows of a DuckDB query into a table of the instance,
 // as one atomic insert on a connection of its own, and returns how many it
 // wrote. The query's columns are the named columns, in order, and rows is

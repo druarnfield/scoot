@@ -56,7 +56,7 @@ func duckDB(t *testing.T) *duck.DB {
 
 func connectCube(t *testing.T, srv *xmlatest.Server, db *duck.DB) *extract.Connection {
 	t.Helper()
-	conn, err := extract.Connect(context.Background(), db, "src", cube(srv, xmlatest.Password), noVariables, extract.ConnectOptions{})
+	conn, err := extract.Connect(context.Background(), db, cube(srv, xmlatest.Password), noVariables, extract.ConnectOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +150,7 @@ func TestTheNamedFailuresOfAnSSASSource(t *testing.T) {
 		}
 	}
 	connect := func(t *testing.T, src *project.Source) error {
-		conn, err := extract.Connect(context.Background(), duckDB(t), "src", src, noVariables, extract.ConnectOptions{})
+		conn, err := extract.Connect(context.Background(), duckDB(t), src, noVariables, extract.ConnectOptions{})
 		conn.Close()
 		return err
 	}
@@ -280,12 +280,12 @@ func TestCheckAsksAnSSASSourceItsFixedStatement(t *testing.T) {
 	src := cube(srv, xmlatest.Password)
 	const fixed = `EVALUATE ROW("ok", 1)`
 	srv.Reply(fixed, rowset(1))
-	if err := extract.Check(context.Background(), duckDB(t), "src", src, noVariables); err != nil {
+	if err := extract.Check(context.Background(), duckDB(t), src, noVariables); err != nil {
 		t.Errorf("a source that answers: %v", err)
 	}
 	srv.AwaitDisconnect(t)
 	srv.Reply(fixed, xmlatest.Fault(xmlatest.Error{Code: 0xC1180001, Description: "No such database."}))
-	if err := extract.Check(context.Background(), duckDB(t), "src", src, noVariables); err == nil || !strings.Contains(err.Error(), "database Sales could not be opened") {
+	if err := extract.Check(context.Background(), duckDB(t), src, noVariables); err == nil || !strings.Contains(err.Error(), "database Sales could not be opened") {
 		t.Errorf("a database that cannot be opened gave %v", err)
 	}
 }

@@ -810,3 +810,54 @@ func TestASourceValueThatCannotBeReadIsAProblemOfTheProjectNotAnUnreachableSourc
 	_, err = e.Plan(context.Background(), engine.PlanRequest{ProjectDir: dir})
 	_ = engineError(t, err, engine.CodeInvalidProject)
 }
+
+// A SQL Server source that refuses the login is asked once in a run: the
+// pipelines that read it afterwards fail with the same error and do not
+// connect, so a wrong password is one bad login and does not lock the
+// account. The server's own log of failed logins says how many there were.
+func TestASQLServerSourceThatRefusesTheLoginIsAskedOnceInARun(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	// A login nobody else fails with: the server's log is every test's.
+	nobody := "scoot_nobody_" + f.Schema
+	vars := f.Env()
+	vars["NOBODY"], vars["NOBODY_PASSWORD"] = nobody, "not-the-password-9431"
+	source := strings.NewReplacer(
+		"user: {env: "+testdb.EnvMSSQLUser+"}", "user: {env: NOBODY}",
+		"password: {env: "+testdb.EnvMSSQLPassword+"}", "password: {env: NOBODY_PASSWORD}").Replace(f.SourceFile())
+	if !strings.Contains(source, "NOBODY_PASSWORD") {
+		t.Fatal("the fixture's source file no longer names its login as the test expects")
+	}
+	files := map[string]string{"scoot_project.yaml": f.ProjectFile(), "sources/src.yaml": source}
+	for _, name := range []string{"a", "b", "c"} {
+		files["pipelines/"+name+".yaml"] = fullPipeline(f, "src", name)
+	}
+	result, err := local.New(engine.Options{LookupEnv: env(vars)}).Run(context.Background(), engine.RunRequest{ProjectDir: writeProject(t, files)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Counts != (engine.RunCounts{Failed: 3}) {
+		t.Fatalf("counts %+v, want three failed", result.Counts)
+	}
+	var first string
+	for _, p := range result.Pipelines {
+		if p.Error == nil || p.Error.Code != engine.BlockSourceUnreachable {
+			t.Fatalf("%s: error %+v, want %s", p.Pipeline, p.Error, engine.BlockSourceUnreachable)
+		}
+		if !strings.Contains(p.Error.Message, "refused the login") || !strings.Contains(p.Error.Message, "(SQL Server error 18456, state ") {
+			t.Errorf("%s: the message does not say the server refused the login, with its number: %s", p.Pipeline, p.Error.Message)
+		}
+		if strings.Contains(p.Error.Message, "not-the-password-9431") {
+			t.Errorf("%s: the message holds the password: %s", p.Pipeline, p.Error.Message)
+		}
+		if first == "" {
+			first = p.Error.Message
+		}
+		if p.Error.Message != first {
+			t.Errorf("%s failed with %q, and the pipeline before it with %q", p.Pipeline, p.Error.Message, first)
+		}
+	}
+	if logins := f.Query("EXEC sys.xp_readerrorlog 0, 1, N'Login failed', N'" + nobody + "'"); len(logins) != 1 {
+		t.Errorf("the server logged %d failed logins of %s, want 1", len(logins), nobody)
+	}
+}
