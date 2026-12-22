@@ -1214,7 +1214,10 @@ func (sess *tdsSession) startResponseReader(ctx context.Context, tokChan chan to
 }
 
 func startReading(sess *tdsSession, ctx context.Context, outs outputs) *tokenProcessor {
-	tokChan := make(chan tokenStruct, 5)
+	// Room for the rows of a packet or so, where there was room for five:
+	// the goroutine that parses and the one that reads then wake each other
+	// once in hundreds of rows, not once in a handful.
+	tokChan := make(chan tokenStruct, 512)
 	sess.startResponseReader(ctx, tokChan, outs)
 	return &tokenProcessor{
 		tokChan: tokChan,
