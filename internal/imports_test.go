@@ -230,27 +230,24 @@ func TestImportRules(t *testing.T) {
 			t.Errorf("%s: everything but the command's main is internal", pkg)
 		}
 		for _, imp := range imports[pkg] {
-			switch {
-			case strings.HasPrefix(imp, modulePath+"/"):
-				dep := strings.TrimPrefix(imp, modulePath+"/")
-				if slices.Contains(text, dep) && pkg != "internal/engine" && !slices.Contains(text, pkg) && !(pkg == "internal/cli" && dep == "internal/sqltext") {
-					continue
-				}
-				if !slices.Contains(may, dep) {
-					t.Errorf("%s imports %s; it may import only %v", pkg, dep, may)
-				}
-			default:
-				outsideImport(t, pkg, imp)
-			}
+			checkImport(t, pkg, imp, may)
 		}
 	}
 }
 
-// outsideImport holds one import of a package that is not scoot's own to the
-// rules on who may use which module.
-func outsideImport(t *testing.T, pkg, imp string) {
+// checkImport holds one import of a package to the rules: may is what of
+// scoot's own the package may import. The first rule that applies decides.
+func checkImport(t *testing.T, pkg, imp string, may []string) {
 	t.Helper()
 	switch {
+	case strings.HasPrefix(imp, modulePath+"/"):
+		dep := strings.TrimPrefix(imp, modulePath+"/")
+		if slices.Contains(text, dep) && pkg != "internal/engine" && !slices.Contains(text, pkg) && !(pkg == "internal/cli" && dep == "internal/sqltext") {
+			return
+		}
+		if !slices.Contains(may, dep) {
+			t.Errorf("%s imports %s; it may import only %v", pkg, dep, may)
+		}
 	case (pkg == "internal/engine" || slices.Contains(text, pkg)) && !standardLibrary(imp):
 		t.Errorf("%s imports %s; it imports the standard library only", pkg, imp)
 	case pkg == sharedFunction && !standardLibrary(imp) && imp != duckDBPath:
