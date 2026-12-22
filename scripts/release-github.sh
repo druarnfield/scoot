@@ -3,18 +3,22 @@
 # release workflow runs this last, once the image is published (Go drivers
 # spec #209, change R).
 #
-# Usage: scripts/release-github.sh <version> <directory of the archives> <file naming the GCC of scoot.exe>
+# Usage: scripts/release-github.sh <version> <directory of the archives> <file naming the GCC of scoot.exe> <commit>
 #
 # The release is a draft, which only the repository's maintainers see, until
 # it holds all three. An asset that is there is never replaced: a rerun adds
 # what is missing, and SHA256SUMS is made from what the release holds, not
 # from what this run built.
+#
+# The notes name the commit released. A rerun of another commit (the tag was
+# moved after a run that stopped half way) adds nothing.
 set -eu
 
-[ $# -eq 3 ] || { echo "usage: release-github.sh <version> <directory> <gcc file>" >&2; exit 2; }
+[ $# -eq 4 ] || { echo "usage: release-github.sh <version> <directory> <gcc file> <commit>" >&2; exit 2; }
 version=$1
 archives=$2
 gcc=$3
+commit=$4
 tag=v$version
 linux=scoot-$version-linux-amd64.tar.gz
 windows=scoot-$version-windows-amd64.zip
@@ -31,8 +35,15 @@ mkdir "$work/release"
 # not pinned (ADR 0013).
 marker='`scoot.exe` is compiled with '
 compiled="$marker$(head -n 1 "$gcc" | tr -d '\r')"
+# The line of the notes that names the commit released.
+from='Built from commit '
 
 if found=$(gh release view "$tag" --json isDraft --jq .isDraft 2>&1); then
+	recorded=$(gh release view "$tag" --json body --jq .body | sed -n "s/^$from//p" | head -n 1)
+	if [ "$recorded" != "$commit" ]; then
+		echo "the GitHub release $tag is of commit \"$recorded\", and this run is of commit $commit: the tag was moved after a release that stopped half way. Nothing is added: delete the draft or release a new version" >&2
+		exit 1
+	fi
 	echo "the GitHub release $tag is there: adding only what it lacks"
 else
 	case $found in
@@ -43,7 +54,7 @@ else
 		exit 1
 		;;
 	esac
-	printf '%s\n' "$compiled" >"$work/notes"
+	printf '%s\n%s\n' "$compiled" "$from$commit" >"$work/notes"
 	gh release create "$tag" --draft --verify-tag --title "$tag" --generate-notes --notes-file "$work/notes"
 	# GitHub may take a moment to list a release it has just made.
 	tries=0

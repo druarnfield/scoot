@@ -96,13 +96,21 @@ func published(t *testing.T, api, tag string) (tags []string, digest string) {
 	return list.Tags, head.Header.Get("Docker-Content-Digest")
 }
 
-// stampedImage builds the image under test's sources as another version, with
-// any other docker build flags, and removes it when the test ends.
+// The commits a test's images say they were built from.
+const (
+	builtFrom = "1111111111111111111111111111111111111111"
+	movedTo   = "2222222222222222222222222222222222222222"
+)
+
+// stampedImage builds the image under test's sources as another version, from
+// the commit builtFrom, with any other docker build flags, and removes it when
+// the test ends.
 func stampedImage(t *testing.T, tag, version string, flags ...string) {
 	t.Helper()
 	t.Cleanup(func() { docker(t, "image", "rm", "--force", tag) })
 	args := append([]string{"build", "--platform", "linux/amd64", "--build-arg", "VERSION=" + version,
-		"--label", "org.opencontainers.image.version=" + version, "--tag", tag}, flags...)
+		"--label", "org.opencontainers.image.version=" + version,
+		"--label", "org.opencontainers.image.revision=" + builtFrom, "--tag", tag}, flags...)
 	if r := docker(t, append(args, "../..")...); r.code != 0 {
 		t.Fatalf("the build failed:\n%s", r.stderr)
 	}
@@ -117,7 +125,7 @@ func TestImageReleasePublishesExactlyTheVersionAndOnlyOnce(t *testing.T) {
 	ref := repository + ":" + version
 	t.Cleanup(func() { docker(t, "image", "rm", "--force", ref) })
 
-	r := script(t, nil, "release.sh", repository, version, built)
+	r := script(t, nil, "release.sh", repository, version, built, builtFrom)
 	if r.code != 0 {
 		t.Fatalf("release.sh failed:\n%s", r.stderr)
 	}
@@ -145,7 +153,7 @@ func TestImageReleasePublishesExactlyTheVersionAndOnlyOnce(t *testing.T) {
 	other := built + "-other"
 	stampedImage(t, other, version, "--label", "scoot.test=another")
 	docker(t, "tag", other, ref)
-	r = script(t, nil, "release.sh", repository, version, other)
+	r = script(t, nil, "release.sh", repository, version, other, builtFrom)
 	if r.code != 0 {
 		t.Fatalf("the second release.sh failed:\n%s", r.stderr)
 	}
@@ -164,12 +172,62 @@ func TestImageReleasePublishesExactlyTheVersionAndOnlyOnce(t *testing.T) {
 func TestImageReleaseRefusesAnImageOfAnotherVersion(t *testing.T) {
 	img := image(t)
 	repository, api := registry(t)
-	r := script(t, nil, "release.sh", repository, "9.9.7", img)
+	r := script(t, nil, "release.sh", repository, "9.9.7", img, builtFrom)
 	if r.code == 0 || !strings.Contains(r.stderr, "9.9.7") {
 		t.Errorf("exit %d, stderr %q; want a refusal naming the version", r.code, r.stderr)
 	}
 	if _, digest := published(t, api, "9.9.7"); digest != "" {
 		t.Error("the image was published")
+	}
+}
+
+// labelledImage is a small image, not scoot's, that says it is a version
+// built from a commit: what release.sh reads of an image is its labels.
+func labelledImage(t *testing.T, tag, version, commit string) {
+	t.Helper()
+	t.Cleanup(func() { docker(t, "image", "rm", "--force", tag) })
+	cmd := exec.Command("docker", "build", "--label", "org.opencontainers.image.version="+version,
+		"--label", "org.opencontainers.image.revision="+commit, "--tag", tag, "-")
+	cmd.Stdin = strings.NewReader("FROM registry:2\n")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("the build failed: %v\n%s", err, out)
+	}
+}
+
+// The tag of a release was moved to another commit after the image was
+// published: the release of the new commit stops, and the published image
+// stays, so no release mixes two commits. An image that does not say it is
+// of the commit released is never pushed.
+func TestImageReleaseStopsWhenTheVersionWasPublishedFromAnotherCommit(t *testing.T) {
+	image(t)
+	const version = "9.9.6"
+	repository, api := registry(t)
+	ref := repository + ":" + version
+	t.Cleanup(func() { docker(t, "image", "rm", "--force", ref) })
+	first := fmt.Sprintf("scoot-test-release-first:%d", os.Getpid())
+	labelledImage(t, first, version, builtFrom)
+
+	mislabelled := script(t, nil, "release.sh", repository, version, first, movedTo)
+	if mislabelled.code == 0 || !strings.Contains(mislabelled.stderr, builtFrom) || !strings.Contains(mislabelled.stderr, movedTo) {
+		t.Errorf("an image of another commit: exit %d, stderr %q; want a refusal naming both commits", mislabelled.code, mislabelled.stderr)
+	}
+	if _, digest := published(t, api, version); digest != "" {
+		t.Fatal("an image of another commit was published")
+	}
+
+	if r := script(t, nil, "release.sh", repository, version, first, builtFrom); r.code != 0 {
+		t.Fatalf("release.sh failed:\n%s", r.stderr)
+	}
+	_, was := published(t, api, version)
+	docker(t, "image", "rm", "--force", ref)
+	moved := fmt.Sprintf("scoot-test-release-moved:%d", os.Getpid())
+	labelledImage(t, moved, version, movedTo)
+	r := script(t, nil, "release.sh", repository, version, moved, movedTo)
+	if r.code == 0 || !strings.Contains(r.stderr, builtFrom) || !strings.Contains(r.stderr, movedTo) {
+		t.Errorf("a moved tag: exit %d, stderr %q; want a refusal naming both commits", r.code, r.stderr)
+	}
+	if _, now := published(t, api, version); now != was {
+		t.Errorf("the published image is now %s, want %s still", now, was)
 	}
 }
 
@@ -239,7 +297,7 @@ func TestImageBinaryIsTheOnePublishedAndStartsOnTheOldestSystems(t *testing.T) {
 
 func TestReleaseRefusesAVersionThatIsNotSemver(t *testing.T) {
 	for _, version := range []string{"latest", "v1.2.3", "1.2", "1.2.3.4", ""} {
-		r := script(t, nil, "release.sh", "localhost:1/scoot", version, "scoot:none")
+		r := script(t, nil, "release.sh", "localhost:1/scoot", version, "scoot:none", builtFrom)
 		if r.code == 0 || !strings.Contains(r.stderr, "not a semantic version") {
 			t.Errorf("version %q: exit %d, stderr %q; want a refusal", version, r.code, r.stderr)
 		}

@@ -69,6 +69,8 @@ A release is complete only when the image and both archives are there. Look at t
 - If an archive was taken off a release whose `SHA256SUMS` is there, the rerun adds another only when it has the very same bytes, and otherwise stops. Release a new version.
 - An upload that was cut off can leave an unfinished asset, whose name GitHub then refuses. Delete that asset by hand and run again.
 
+A release is of one commit, the one the tag names (`GITHUB_SHA`). The image carries the commit it was built from in its label `org.opencontainers.image.revision` (`scripts/build-image.sh`), and the release's notes name it in a line `Built from commit …`. An image of another commit is never pushed. If the version is already on GHCR from another commit, or the GitHub release names another, the run stops and publishes nothing more: the tag was moved after a run that stopped half way, and the archives of the new commit must not join what the old one published.
+
 So a version tag is never moved or reused: a fix is a new version.
 
 A server that cannot reach GHCR takes the image by `docker save` on a machine that can and `docker load` on the server, or the binary.

@@ -149,9 +149,14 @@ func TestImageConfiguration(t *testing.T) {
 
 func TestImageLabelsCarryTheVersions(t *testing.T) {
 	labels := inspect(t, image(t)).Config.Labels
+	head, err := exec.Command("git", "-C", "../..", "rev-parse", "HEAD").Output()
+	if err != nil {
+		t.Fatalf("git rev-parse HEAD: %v", err)
+	}
 	for label, want := range map[string]string{
-		"org.opencontainers.image.version": imageVersion(),
-		"scoot.duckdb.version":             duckDBVersion,
+		"org.opencontainers.image.version":  imageVersion(),
+		"org.opencontainers.image.revision": strings.TrimSpace(string(head)),
+		"scoot.duckdb.version":              duckDBVersion,
 	} {
 		if got := labels[label]; got != want {
 			t.Errorf("label %s = %q, want %q", label, got, want)

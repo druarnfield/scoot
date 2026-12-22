@@ -111,7 +111,13 @@ func (g *gitHub) built(t *testing.T, which, gcc string) {
 
 func (g *gitHub) publish(t *testing.T, env ...string) result {
 	t.Helper()
-	return script(t, append(slices.Clone(g.env), env...), "release-github.sh", "1.2.3", g.archives, filepath.Join(g.archives, "gcc.txt"))
+	return g.publishOf(t, builtFrom, env...)
+}
+
+// publishOf is a release run of a commit.
+func (g *gitHub) publishOf(t *testing.T, commit string, env ...string) result {
+	t.Helper()
+	return script(t, append(slices.Clone(g.env), env...), "release-github.sh", "1.2.3", g.archives, filepath.Join(g.archives, "gcc.txt"), commit)
 }
 
 // read is a file of the release; empty when it is not there.
@@ -151,8 +157,30 @@ func TestReleaseOnGitHubHoldsBothArchivesAndTheirSums(t *testing.T) {
 	g := newGitHub(t)
 	g.wantRelease(t, g.publish(t), "first linux", "first windows")
 	notes := g.read("notes")
-	if !strings.Contains(notes, "gcc 15.2.0") || !strings.Contains(notes, "generated notes") {
-		t.Errorf("the notes do not hold the compiler of scoot.exe and the generated notes:\n%s", notes)
+	if !strings.Contains(notes, "gcc 15.2.0") || !strings.Contains(notes, "generated notes") || !strings.Contains(notes, builtFrom) {
+		t.Errorf("the notes do not hold the compiler of scoot.exe, the commit and the generated notes:\n%s", notes)
+	}
+}
+
+// The tag was moved to another commit after a release that stopped half
+// way: the run of the new commit adds nothing, so no release holds the
+// archives of two commits.
+func TestAReleaseOnGitHubOfAnotherCommitThanItsDraftAddsNothing(t *testing.T) {
+	g := newGitHub(t)
+	if r := g.publish(t, "GH_FAILS_ON="+windowsArchive); r.code == 0 {
+		t.Fatal("a failed upload did not fail the script")
+	}
+	before := g.assets()
+	g.built(t, "second", "gcc 15.3.0")
+	r := g.publishOf(t, movedTo)
+	if r.code == 0 || !strings.Contains(r.stderr, builtFrom) || !strings.Contains(r.stderr, movedTo) {
+		t.Errorf("exit %d, stderr %q; want a refusal naming both commits", r.code, r.stderr)
+	}
+	if got := g.assets(); !maps.Equal(got, before) {
+		t.Errorf("the release now holds %q, want it as it was, %q", got, before)
+	}
+	if draft := strings.TrimSpace(g.read("draft")); draft != "true" {
+		t.Errorf("draft = %q: the half-made release is still not visible", draft)
 	}
 }
 

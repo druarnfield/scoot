@@ -151,11 +151,12 @@ jobs:
         run: echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
 
       # Pushes $REPOSITORY:$VERSION only; there is no `latest`. If the version
-      # is already there nothing is pushed.
+      # is already there nothing is pushed, and if it was published from
+      # another commit than this one the release stops.
       - name: Publish the image
         run: |
           docker load --input "$RUNNER_TEMP/built/image/image.tar.gz"
-          scripts/release.sh "$REPOSITORY" "$VERSION" "scoot:$VERSION"
+          scripts/release.sh "$REPOSITORY" "$VERSION" "scoot:$VERSION" "$GITHUB_SHA"
 
       # Packed again from the published image, which an earlier attempt may
       # have pushed: the archive's binary is always the published image's.
@@ -163,4 +164,4 @@ jobs:
         run: scripts/pack-release.sh "$REPOSITORY:$VERSION" "$VERSION" "$RUNNER_TEMP/built/windows" "$RUNNER_TEMP/archives"
 
       - name: Fill the GitHub release
-        run: scripts/release-github.sh "$VERSION" "$RUNNER_TEMP/archives" "$RUNNER_TEMP/built/windows/gcc.txt"
+        run: scripts/release-github.sh "$VERSION" "$RUNNER_TEMP/archives" "$RUNNER_TEMP/built/windows/gcc.txt" "$GITHUB_SHA"
