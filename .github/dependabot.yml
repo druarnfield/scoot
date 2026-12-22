@@ -2,10 +2,10 @@
 # version"). A base image or Go patch update is a patch release.
 version: 2
 updates:
-  # The Go modules, and the one exception: the DuckDB driver. Its version is
-  # the DuckDB version, and both extensions load only into the exact DuckDB
-  # they were built for, so it moves by hand, with the lock:
-  # docs/maintainers/releasing.md.
+  # The Go modules, and two exceptions. The DuckDB driver: its version is the
+  # DuckDB version, and both extensions load only into the exact DuckDB they
+  # were built for, so it moves by hand, with the lock:
+  # docs/maintainers/releasing.md. And go-ora, below.
   - package-ecosystem: "gomod"
     directory: "/"
     schedule:
@@ -15,6 +15,10 @@ updates:
       # These come with the driver and move only when it does.
       - dependency-name: "github.com/duckdb/duckdb-go-bindings"
       - dependency-name: "go.duckdb.org/libduckdb/*"
+      # go-ora is held in third_party/ with scoot's changes and is moved by
+      # hand, for a named reason only: docs/maintainers/releasing.md, "The
+      # changed drivers".
+      - dependency-name: "github.com/sijms/go-ora/v3"
 
   # The Dockerfile's two FROM lines: the Go toolchain image and the runtime
   # base, each pinned by digest.

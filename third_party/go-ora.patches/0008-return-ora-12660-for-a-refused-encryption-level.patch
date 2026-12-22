@@ -1,0 +1,32 @@
+A refused encryption or integrity level returns ORA-12660
+
+When the server refuses the native encryption or integrity level, the
+advanced negotiation reads on to the refusing service's own header and
+returns its code, ORA-12660, where the driver reported ORA-00001.
+---
+diff --git a/advanced_nego/advanced_nego.go b/advanced_nego/advanced_nego.go
+index 32c0a9d..d8a37f7 100644
+--- a/advanced_nego/advanced_nego.go
++++ b/advanced_nego/advanced_nego.go
+@@ -146,7 +146,10 @@ func (nego *AdvNego) IsKerberosAuth() bool {
+ 
+ func (nego *AdvNego) Read() error {
+ 	_, version, count, err := nego.readHeader()
+-	if err != nil {
++	// The header's error flag says only that a service refused: the code is
++	// in that service's own header, so read on to it.
++	var flagged *network.OracleError
++	if err != nil && !errors.As(err, &flagged) {
+ 		return err
+ 	}
+ 	nego.version = uint32(version)
+@@ -164,6 +167,9 @@ func (nego *AdvNego) Read() error {
+ 			return err
+ 		}
+ 	}
++	if flagged != nil {
++		return flagged
++	}
+ 	nego.authKerberos = false
+ 	nego.authNTS = false
+ 	if authServ, ok := nego.serviceList[1].(*authService); ok {

@@ -19,3 +19,11 @@ The alternative was to relay each driver's own text, as scoot relayed the extens
 - **A certificate refusal is the one failure matched on text** (ADR 0014), because go-mssqldb gives it no type.
 - **The drivers are given their settings as a value, never as a connection URL,** so no error can repeat a password in an escaped form that redaction by value would miss (ADR 0006).
 - Tested on Oracle XE 21 and SQL Server 2019 with throwaway probes: the codes above, the network errors, an error while fetching and a killed session. The Oracle codes were verified on a 19c. Not tested: SQL Server's locked and expired logins (18486, 18487, 18488), a table the account has no privilege on, and a server whose messages are not in English.
+
+## Amendment: Oracle 12660
+
+*Added 22 December 2026, decided with the owner (#202, the Go drivers spec #209, section 5).*
+
+- **ORA-12660 is "could not connect".** It is the server refusing the native encryption or integrity level asked for. Scoot words it with the two keys in force, `native_encryption` and `data_integrity` (ADR 0017), so the author sees which setting met the refusal. It is not a refused login and is not remembered for the run.
+- **go-ora returns it because scoot's copy is changed to** (ADR 0019's amendment, the eighth change). As upstream has it the driver reported ORA-00001 for a refused level, a code that names a unique constraint and could only have been matched by text.
+

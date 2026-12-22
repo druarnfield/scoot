@@ -21,6 +21,8 @@ RUN test "$TARGETOS/$TARGETARCH" = linux/amd64 \
 WORKDIR /src
 ENV CGO_ENABLED=1
 COPY go.mod go.sum ./
+# The changed drivers, which go.mod names by a replace (ADR 0019).
+COPY third_party/ third_party/
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 
 # --- extensions: installed now, never at run time ---------------------------

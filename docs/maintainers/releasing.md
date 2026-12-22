@@ -9,6 +9,7 @@ For release maintainers. The decisions behind this are in the step 1 spec, secti
 | DuckDB | The `github.com/duckdb/duckdb-go/v2` line in `go.mod`, and nowhere else. The driver's minor version is the DuckDB version: `v2.20001.0` is DuckDB 2.0.1 |
 | The extensions | `internal/engine/extensions.lock`: name, version, SHA-256 of the installed file |
 | The Go toolchain image and the runtime base | The two `FROM` lines in `Dockerfile`, by digest |
+| go-ora | `third_party/go-ora/`: go-ora v3 at master commit `827975e` (`v3.0.2-0.20261219212846-827975e1f242` at the Go proxy) with scoot's eight changes, named in `go.mod` by a `replace`. `third_party/go-ora.manifest` names the version and its `h1:` hash. It moves by hand: [The changed drivers](#the-changed-drivers) |
 
 A test (`internal/pins_test.go`) fails if anything a build reads names the DuckDB version a second time.
 
@@ -84,4 +85,62 @@ The steps are the same as for a new DuckDB version, without the driver bump: reg
 
 ## Dependabot
 
-`.github/dependabot.yml` watches the Go modules, the Dockerfile's two images (the Go toolchain image and the runtime base) and the workflow actions. It ignores the DuckDB driver and the modules that come with it. Merging one of its pull requests is followed by a patch release when the change should reach users.
+`.github/dependabot.yml` watches the Go modules, the Dockerfile's two images (the Go toolchain image and the runtime base) and the workflow actions. It ignores the DuckDB driver and the modules that come with it, and go-ora, which is held in `third_party/` and moves by hand, for a named reason only ([The changed drivers](#the-changed-drivers)). Merging one of its pull requests is followed by a patch release when the change should reach users.
+
+## The changed drivers
+
+Scoot carries changes to go-ora, and holds the changed driver as a directory in this repo rather than in a fork repository (ADR 0019). For each changed driver `third_party/` has three things:
+
+| Path | What it is |
+|---|---|
+| `third_party/<name>/` | Upstream's module complete, tests and README included, with scoot's changes applied. It keeps upstream's `go.mod`, module path and licence file. `go.mod` names it by a `replace` |
+| `third_party/<name>.patches/` | Each of scoot's changes as a numbered patch file, one change a file, as `git diff` writes it: `0001-<what>.patch`, `0002-…` |
+| `third_party/<name>.manifest` | The upstream module, its version and the `h1:` hash the Go proxy gives its zip |
+
+`make third-party` is the rebuild check. For every directory it downloads the manifest's module from the Go proxy, fails if the hash is not the manifest's, applies the patches in order, fails on any file that differs from the directory byte for byte, and then builds the directory for linux/amd64 and windows/amd64. The pull request workflow runs it as the job **Changed drivers**, with no module cache, and it is a required check. A change to a file under `third_party/` with no patch for it fails there.
+
+`third_party/` is marked `-text` in `.gitattributes`, so no checkout converts a line ending. Each directory is a module of its own: `go vet`, the lint and `go test ./...` pass by it, and `make check` leaves it out of `gofmt`. Upstream's own tests are kept but not run; at the pinned commit some of go-ora's test packages do not build or pass as upstream has them. Only `internal/oracle` and the tests' fixtures (`internal/testdb`) may import go-ora (`internal/imports_test.go`).
+
+### What go-ora carries
+
+The list is closed at these eight; any other change is a decision of its own and a patch file of its own.
+
+1. An error is built only when it is returned (`GetStringCoder`).
+2. One coder a result column, where one was copied for every value.
+3. One byte read from the input buffer without a slice.
+4. A raw sink: each column's bytes as the server sent them, handed to the caller.
+5. A description of each result column (type code, character set, size).
+6. Long values and the zoned timestamp handed over raw.
+7. `DrainRawContext`, so a done context ends the drain.
+8. A refused native encryption or integrity level returns the server's ORA-12660, where the driver reported ORA-00001.
+
+### Taking a newer upstream version
+
+Only for a named reason: a fix scoot needs, a security advisory, or a Go or DuckDB upgrade that forces it. Dependabot leaves the drivers alone.
+
+1. **Download the new version** and note its directory and hash:
+
+   ```sh
+   go mod download -json github.com/sijms/go-ora/v3@<version>
+   ```
+
+   Put `<version>` and the `Sum` it prints in `third_party/go-ora.manifest`.
+2. **Replace the directory with upstream's and apply the patches in order:**
+
+   ```sh
+   rm -rf third_party/go-ora
+   cp -r "<Dir from step 1>" third_party/go-ora && chmod -R u+w third_party/go-ora
+   for p in third_party/go-ora.patches/*.patch; do git apply --directory=third_party/go-ora "$p" || break; done
+   ```
+
+3. **Mend any patch that no longer applies.** Make the change by hand on top of the patches before it, then write that patch again from the difference, under the same number and name: still one change a file.
+4. **Run `make third-party`** until it passes.
+5. **Before it merges** it passes the integration suite, the round trip of every mapped Oracle type through scoot's decoders (kept as a test: on XE 21 in CI, and by hand on the code-page Oracle with `make test-one-codepage`), and the Oracle read floor measured on a runner. Once merged, the owner runs the Oracle round trip against a 19c by hand, recording the verdict only.
+6. **Release as a minor version.**
+
+Nothing is offered upstream for now. The patch files would apply to a real fork as commits; moving to one is a changed `replace` line and a deleted directory.
+
+### Advisories
+
+A directory `replace` has no version, so advisory tools cannot match the changed driver. `govulncheck` (v1.11.0, run on 22 December 2026 against a module that imports go-ora through this `replace`) lists it by its directory path with no version, not as `github.com/sijms/go-ora/v3`, and so would report no advisory for it whatever the database held; the Go vulnerability database had no entry for go-ora that day. Watch upstream's advisories against the manifest's version by hand.
+

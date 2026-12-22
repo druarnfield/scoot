@@ -1,0 +1,47 @@
+Long values and the zoned timestamp handed over raw
+
+LONG, LONG RAW and a LOB read inline, the zoned timestamp, the intervals
+and BOOLEAN go to the sink as their bytes, with the two numbers that
+follow a long value read past.
+---
+diff --git a/raw_sink.go b/raw_sink.go
+index 1aec847..b17dcb0 100644
+--- a/raw_sink.go
++++ b/raw_sink.go
+@@ -71,7 +71,20 @@ func (dataSet *DataSet) RawColumns() []RawColumn {
+ // rawReadable says whether a column's value is on the wire as one
+ // length-prefixed run of bytes, which is what a sink's RawValue takes.
+ func rawReadable(col *ParameterInfo) bool {
+-	return col.ArraySize == 0 && reusableCoder(col.DataType)
++	if col.ArraySize > 0 {
++		return false
++	}
++	switch col.DataType {
++	// A long value comes as one run of bytes, and with LOB FETCH=INLINE a
++	// LOB comes as one too, complete in its row. The zoned timestamp, the
++	// intervals and BOOLEAN are plain bytes the driver would decode itself.
++	case 0, oraTypes.LONG, oraTypes.LongRaw, oraTypes.LongVarChar, oraTypes.LongVarRaw,
++		oraTypes.TimeStampTZ_DTY, oraTypes.TIMESTAMPTZ,
++		oraTypes.INTERVALYM_DTY, oraTypes.INTERVALDS_DTY, oraTypes.IntervalYM, oraTypes.IntervalDS,
++		oraTypes.BOOLEAN:
++		return true
++	}
++	return reusableCoder(col.DataType)
+ }
+ 
+ // readRawRow hands one row's columns to the sink as they stand in the
+@@ -100,6 +113,14 @@ func (stmt *defaultStmt) readRawRow(sink RawSink) error {
+ 		if err := sink.RawValue(index, b); err != nil {
+ 			return err
+ 		}
++		if col.isLongType() {
++			// As the driver's own read: two numbers follow a long value.
++			for i := 0; i < 2; i++ {
++				if _, err := session.GetInt(4, true, true); err != nil {
++					return err
++				}
++			}
++		}
+ 	}
+ 	return sink.RawRowEnd()
+ }

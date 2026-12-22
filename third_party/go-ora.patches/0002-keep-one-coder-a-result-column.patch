@@ -1,0 +1,51 @@
+Keep one coder a result column
+
+A plain scalar column keeps the coder of its first value for every row,
+where one was copied for every value.
+---
+diff --git a/parameter.go b/parameter.go
+index eaeb32c..4e70d38 100644
+--- a/parameter.go
++++ b/parameter.go
+@@ -88,6 +88,9 @@ type ParameterInfo struct {
+ 	lobReadMode           configurations.LobReadMode
+ 	lobReadModeKnown      bool
+ 	udtScanType           reflect.Type
++	// rowCoder is the coder for this column's values, kept from one row to
++	// the next so a new one is not copied for every value.
++	rowCoder parameter_coder.OracleParameterCoder
+ }
+ 
+ // captureColumnMetadata preserves descriptor state needed by ColumnType methods
+@@ -529,8 +532,15 @@ func (par *ParameterInfo) decodePrimValue(conn *Connection, udt bool) error {
+ 	} else {
+ 		if par.DataType == oraTypes.XMLType {
+ 			decoder, err = conn.GetParameterCoder(par.TypeName)
++		} else if par.rowCoder != nil {
++			decoder = par.rowCoder
+ 		} else {
+ 			decoder, err = conn.GetParameterCoder(par.DataType)
++			// A coder for a plain scalar keeps nothing between values but
++			// the parameter info set below, so one serves every row.
++			if err == nil && !udt && !par.isLobType() && reusableCoder(par.DataType) {
++				par.rowCoder = decoder
++			}
+ 		}
+ 	}
+ 	if err != nil {
+@@ -740,3 +750,15 @@ func (par *ParameterInfo) decodeColumnValue(connection *Connection, udt bool) er
+ 	// par.Value, err = par.decodeValue(connection, udt)
+ 	return par.decodePrimValue(connection, udt)
+ }
++
++// reusableCoder says whether a column of this type may keep one coder for
++// all its rows.
++func reusableCoder(dataType uint16) bool {
++	switch dataType {
++	case oraTypes.NUMBER, oraTypes.FLOAT, oraTypes.NCHAR, oraTypes.CHAR, oraTypes.VARCHAR, oraTypes.DATE,
++		oraTypes.TimeStampDTY, oraTypes.TIMESTAMP, oraTypes.TimeStampLTZ_DTY, oraTypes.TimeStampLTZ,
++		oraTypes.RAW, oraTypes.IBFLOAT, oraTypes.IBDOUBLE, oraTypes.BFLOAT, oraTypes.BDOUBLE:
++		return true
++	}
++	return false
++}

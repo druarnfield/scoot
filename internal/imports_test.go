@@ -25,6 +25,9 @@ const (
 	// the one module beyond the standard library it imports.
 	sharedFunction = "internal/tablefunc"
 	duckDBPath     = "github.com/duckdb/duckdb-go/v2"
+	// oraPath is go-ora, held in third_party/ with scoot's changes (Go
+	// drivers spec #209, section 6): any version of it.
+	oraPath = "github.com/sijms/go-ora"
 )
 
 // The modules of section 17, by their path under internal/.
@@ -99,6 +102,10 @@ var allowed = map[string][]string{
 	// The program that writes the published JSON Schemas (section 2).
 	"internal/tools/schemas": in("project"),
 
+	// The rebuild check of the changed drivers in third_party/ (Go drivers
+	// spec #209, section 6). It imports the standard library only.
+	"internal/tools/thirdparty": {},
+
 	// "sqltext and numtext import the standard library only."
 	"internal/sqltext": {},
 	"internal/numtext": {},
@@ -116,6 +123,10 @@ var usesDuckDB = []string{
 	"internal/engine/local", "internal/duck", "internal/mssql", "internal/oracle", "internal/tablefunc",
 	"internal/state", "internal/pipelinerun", "internal/testdb",
 }
+
+// usesGoOra lists the packages that may import go-ora: the Oracle package,
+// and the tests' fixtures, which make and check Oracle tables through it.
+var usesGoOra = []string{"internal/oracle", "internal/testdb"}
 
 func in(parts ...any) []string {
 	var out []string
@@ -178,6 +189,8 @@ func TestImportRules(t *testing.T) {
 				t.Errorf("%s imports %s; the XMLA client imports the standard library and %s only, and its test package the standard library only", pkg, imp, ntlmPath)
 			case strings.HasPrefix(imp, driverPath) && !slices.Contains(usesDuckDB, pkg):
 				t.Errorf("%s imports %s; it does not use DuckDB", pkg, imp)
+			case (imp == oraPath || strings.HasPrefix(imp, oraPath+"/")) && !slices.Contains(usesGoOra, pkg):
+				t.Errorf("%s imports %s; only %v import go-ora", pkg, imp, usesGoOra)
 			}
 		}
 	}

@@ -32,3 +32,7 @@ require (
 	golang.org/x/tools v0.42.0 // indirect
 	golang.org/x/xerrors v0.0.0-20240903120638-7835f813f4da // indirect
 )
+
+// The changed drivers are held in the repo, upstream with scoot's patches
+// (ADR 0019); internal/tools/thirdparty rebuilds each from the Go proxy.
+replace github.com/sijms/go-ora/v3 => ./third_party/go-ora

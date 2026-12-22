@@ -1,0 +1,7 @@
+# third_party/go-ora/ is this module, as the Go proxy serves it, with the
+# patches of go-ora.patches/ applied in order (ADR 0019). The version is
+# master commit 827975e. Moving it: docs/maintainers/releasing.md, "The
+# changed drivers".
+module github.com/sijms/go-ora/v3
+version v3.0.2-0.20261219212846-827975e1f242
+sum h1:H6pXRd36gD/UMvW9O4sUHCcWmJ+Hx0tx2sLhQ271Nk4=

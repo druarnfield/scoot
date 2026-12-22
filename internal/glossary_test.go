@@ -244,6 +244,21 @@ type declared struct {
 	pos string
 }
 
+// outsideTheModule says whether a directory below root holds none of the
+// module's own code: a hidden or underscore directory, testdata, spikes, or a
+// nested module (a changed driver in third_party).
+func outsideTheModule(root, path string) bool {
+	if path == root {
+		return false
+	}
+	name := filepath.Base(path)
+	if strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || name == "testdata" || name == "spikes" {
+		return true
+	}
+	_, err := os.Stat(filepath.Join(path, "go.mod"))
+	return err == nil
+}
+
 // declaredNames lists the names the test holds to the glossary, from every
 // non-test Go file of the module: each package-level function, type,
 // variable and constant, and each exported method, struct field and
@@ -286,8 +301,7 @@ func declaredNames(t *testing.T, root string) []declared {
 			return err
 		}
 		if d.IsDir() {
-			name := d.Name()
-			if path != root && (strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || name == "testdata" || name == "spikes") {
+			if outsideTheModule(root, path) {
 				return filepath.SkipDir
 			}
 			return nil
