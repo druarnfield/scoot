@@ -1,0 +1,84 @@
+name: devcontainer
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - '.devcontainer/**'
+      - '.dockerignore'
+      - '.github/workflows/devcontainer.yml'
+      - 'go.mod'
+  push:
+    branches:
+      - main
+    paths:
+      - '.devcontainer/**'
+      - '.dockerignore'
+      - '.github/workflows/devcontainer.yml'
+      - 'go.mod'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check-go-version-alignment:
+    name: Verify Go version alignment
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      # actions/checkout v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Verify Dockerfile Go version satisfies go.mod
+        run: |
+          # Extract the major.minor Go version required by go.mod
+          GOMOD_VERSION=$(grep '^go ' go.mod | awk '{print $2}')
+          GOMOD_MAJOR_MINOR=$(echo "$GOMOD_VERSION" | grep -oE '^[0-9]+\.[0-9]+')
+
+          # Extract the Go version from the Dockerfile base image tag
+          DOCKERFILE_TAG=$(sed -n 's/.*devcontainers\/go:\([0-9]*\.[0-9]*\).*/\1/p' .devcontainer/Dockerfile)
+
+          echo "go.mod floor:           go ${GOMOD_VERSION} (major.minor: ${GOMOD_MAJOR_MINOR})"
+          echo "Dockerfile base image:  go:${DOCKERFILE_TAG}"
+
+          if [[ -z "$GOMOD_MAJOR_MINOR" || -z "$DOCKERFILE_TAG" ]]; then
+            echo "ERROR: Could not parse versions"
+            exit 1
+          fi
+
+          # The image may be newer than the go directive -- that is the floor we
+          # promise consumers, not the version we develop with. It must not be older.
+          OLDEST=$(printf '%s\n%s\n' "$GOMOD_MAJOR_MINOR" "$DOCKERFILE_TAG" | sort -V | head -1)
+          if [[ "$OLDEST" != "$GOMOD_MAJOR_MINOR" ]]; then
+            echo ""
+            echo "ERROR: The devcontainer cannot build this module!"
+            echo "The base image (go:${DOCKERFILE_TAG}) is older than the Go version"
+            echo "required by go.mod (${GOMOD_MAJOR_MINOR})."
+            echo ""
+            echo "Update .devcontainer/Dockerfile to ${GOMOD_MAJOR_MINOR} or newer:"
+            echo "  FROM mcr.microsoft.com/devcontainers/go:${GOMOD_MAJOR_MINOR}-bookworm"
+            echo ""
+            echo "You may also need to update the pinned Go tool versions in the Dockerfile"
+            echo "(gopls, delve, staticcheck) to versions compatible with Go ${GOMOD_MAJOR_MINOR}."
+            exit 1
+          fi
+
+          echo "OK: The devcontainer satisfies the go.mod requirement."
+
+  build:
+    name: Build devcontainer
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      # actions/checkout v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build devcontainer image
+        # devcontainers/ci v0.3
+        uses: devcontainers/ci@513af61f4de4f75d37e4438f184ba4358f0fc1ca # v0.3
+        with:
+          imageName: go-mssqldb-devcontainer
+          push: never
