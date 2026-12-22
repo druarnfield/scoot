@@ -47,7 +47,7 @@ GOLANGCI_LINT_PLATFORM := $(shell go env GOOS)_$(shell go env GOARCH)
 GOLANGCI_LINT_ARCHIVE   = golangci-lint-$(GOLANGCI_LINT_VERSION)-$(subst _,-,$(GOLANGCI_LINT_PLATFORM))
 GOLANGCI_LINT           = $(CURDIR)/.cache/bin/golangci-lint-$(GOLANGCI_LINT_VERSION)
 
-.PHONY: check lint third-party schemas extensions test databases databases-down database-codepage database-codepage-stop test-integration test-crash test-race test-one test-one-codepage test-one-usage image test-image test-ssas test-ssas-large test-ssas-dropped test-ssas-parity test-cutover test-cutover-codepage bench-ssas bench-ssas-compare bench-ssas-profile
+.PHONY: check lint third-party schemas licences extensions test databases databases-down database-codepage database-codepage-stop test-integration test-crash test-race test-one test-one-codepage test-one-usage image test-image test-ssas test-ssas-large test-ssas-dropped test-ssas-parity test-cutover test-cutover-codepage bench-ssas bench-ssas-compare bench-ssas-profile
 
 # The build tag that puts the crash-safety tests' stage points into scoot.
 # Nothing that is released is built with it.
@@ -97,6 +97,16 @@ third-party:
 ## schemas: regenerate the published JSON Schemas from the Go types
 schemas:
 	go run ./internal/tools/schemas schemas
+
+# The platform of the binary the licence texts go with, and where they are
+# written: a release generates the file and it is never committed.
+LICENCES_GOOS   ?= linux
+LICENCES_GOARCH ?= amd64
+LICENCES        ?= .cache/THIRD_PARTY_LICENCES.txt
+
+## licences: write the licence texts of every module linked into scoot: make licences LICENCES_GOOS=windows
+licences:
+	go run ./internal/tools/licences -goos $(LICENCES_GOOS) -goarch $(LICENCES_GOARCH) -o "$(LICENCES)"
 
 ## extensions: install the locked extensions for the tests (needs the network once)
 extensions:
