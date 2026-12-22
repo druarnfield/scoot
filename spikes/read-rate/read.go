@@ -150,9 +150,12 @@ func (b *batch) put(kinds []kind, row []driver.Value) error {
 type stream struct {
 	names []string
 	kinds []kind
-	size  int // rows a batch
-	queue chan *batch
-	free  chan *batch
+	// selected is the select list DuckDB runs over the rows, when the
+	// reader and not the caller decides it (the raw read).
+	selected string
+	size     int // rows a batch
+	queue    chan *batch
+	free     chan *batch
 	// ready is closed once names and kinds are known, or the open failed.
 	ready chan struct{}
 	once  sync.Once

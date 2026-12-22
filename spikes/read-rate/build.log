@@ -1,0 +1,7 @@
+built build/readrate-base (no patch)
+built build/readrate-p1 (patches/0001-readfull-copies-from-the-packet.patch)
+built build/readrate-p2 (patches/0002-decimal-printed-without-math-big.patch)
+built build/readrate-p3 (patches/0003-ucs2-decoded-in-one-pass.patch)
+built build/readrate-p4 (patches/0004-room-for-512-tokens.patch)
+built build/readrate-all (patches/0001-readfull-copies-from-the-packet.patch patches/0002-decimal-printed-without-math-big.patch patches/0003-ucs2-decoded-in-one-pass.patch patches/0004-room-for-512-tokens.patch)
+built

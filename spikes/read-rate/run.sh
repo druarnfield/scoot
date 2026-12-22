@@ -26,10 +26,13 @@ run() { "$@" -db mssql -shape "$shape" -rep "$rep" >>"$out" 2>>run.err || echo "
 for rep in $(seq 1 "$reps"); do
   run build/readrate-base -path ext
   for v in "${variants[@]}"; do
-    # The read as the spec has it: the driver's own rows, 16 K packets, the
-    # table function as built. Then the driver's fetch alone, rows dropped.
-    run "build/readrate-$v" -variant "$v" -path go -handoff tf -packet 16383
-    run "build/readrate-$v" -variant "$v" -path go -handoff discard -packet 16383
+    # The read as the spec has it: 16 K packets, the table function as
+    # built; then the fetch alone, rows dropped. A build with the raw sink
+    # (p5, all) reads through it, the others through the driver's own rows.
+    reader=raw
+    case "$v" in p5 | all) reader=sink ;; esac
+    run "build/readrate-$v" -variant "$v" -path go -handoff tf -packet 16383 -reader "$reader"
+    run "build/readrate-$v" -variant "$v" -path go -handoff discard -packet 16383 -reader "$reader"
   done
 done
 echo "$shape done" >&2

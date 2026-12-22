@@ -1031,6 +1031,7 @@ func processSingleResponse(ctx context.Context, sess *tdsSession, ch chan tokenS
 		badStreamPanic(fmt.Errorf("unexpected packet type in reply: got %v, expected %v", packet_type, packReply))
 	}
 	var columns []columnStruct
+	var raw *rawRows // set when the context carries a RawRowSink
 	errs := make([]Error, 0, 5)
 	for tokens := 0; ; tokens += 1 {
 		token := token(sess.buf.byte())
@@ -1130,6 +1131,12 @@ func processSingleResponse(ctx context.Context, sess *tdsSession, ch chan tokenS
 			}
 		case tokenColMetadata:
 			columns = parseColMetadata72(sess.buf, sess)
+			if raw = newRawRows(ctx); raw != nil {
+				if err := raw.columns(columns); err != nil {
+					ch <- err
+					return
+				}
+			}
 			ch <- columns
 			colsReceived = true
 			if outs.msgq != nil {
@@ -1137,6 +1144,13 @@ func processSingleResponse(ctx context.Context, sess *tdsSession, ch chan tokenS
 			}
 
 		case tokenRow:
+			if raw != nil {
+				if err = raw.row(sess.buf, columns, false); err != nil {
+					ch <- err
+					return
+				}
+				break
+			}
 			row := make([]interface{}, len(columns))
 			err = parseRow(ctx, sess.buf, sess, columns, row)
 			if err != nil {
@@ -1145,6 +1159,13 @@ func processSingleResponse(ctx context.Context, sess *tdsSession, ch chan tokenS
 			}
 			ch <- row
 		case tokenNbcRow:
+			if raw != nil {
+				if err = raw.row(sess.buf, columns, true); err != nil {
+					ch <- err
+					return
+				}
+				break
+			}
 			row := make([]interface{}, len(columns))
 			err = parseNbcRow(ctx, sess.buf, sess, columns, row)
 			if err != nil {

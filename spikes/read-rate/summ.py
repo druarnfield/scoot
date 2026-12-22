@@ -16,6 +16,8 @@ def variant(r):
     v = (r["variant"] + ": " if r.get("variant") else "") + r["handoff"]
     if r["handoff"] == "arrow":
         v += " %d" % r["batch_rows"]
+    if r.get("reader") == "sink":
+        v += ", raw sink"
     if r.get("reader") == "sql":
         v += ", database/sql"
     if r.get("guard", "none") != "none":

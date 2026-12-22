@@ -50,10 +50,10 @@ const extract = "extract"
 var msDatabase = env("SCOOT_RR_DATABASE", "scoot_readrate")
 
 type result struct {
-	Rep     int    `json:"rep,omitempty"`
-	DB      string `json:"db"`
-	Shape   string `json:"shape"`
-	Path    string `json:"path"` // ext | go
+	Rep   int    `json:"rep,omitempty"`
+	DB    string `json:"db"`
+	Shape string `json:"shape"`
+	Path  string `json:"path"` // ext | go
 	// Variant names the driver build: which patches it carries.
 	Variant string `json:"variant,omitempty"`
 	Handoff string `json:"handoff,omitempty"`
@@ -113,7 +113,7 @@ var (
 	setup    = flag.Bool("setup", false, "build the table, stage it once through the extension, and write the reference file")
 	path     = flag.String("path", "go", "ext (as scoot reads today) | go (the Go driver)")
 	handoff  = flag.String("handoff", "tf", "go path: tf (table function, one thread) | ptf (parallel table function) | arrow | batches (decoded and dropped) | discard (fetched and dropped)")
-	reader   = flag.String("reader", "raw", "go path: raw (the driver's rows under Conn.Raw) | sql (database/sql Scan)")
+	reader   = flag.String("reader", "raw", "go path: raw (the driver's rows under Conn.Raw) | sql (database/sql Scan) | sink (the copy's raw row sink, change 5)")
 	packet   = flag.Int("packet", 0, "mssql go path: packet size; 0 is go-mssqldb's default")
 	nstreams = flag.Int("streams", 1, "go path: connections, each reading the rows whose key is k modulo this")
 	fnThread = flag.Int("fnthreads", 0, "ptf: threads the function may run on; 0 is DuckDB's own")
@@ -360,6 +360,7 @@ func run(ctx context.Context, res *result) error {
 	query, selected = msQuery(msObject(), ref.Columns, ref.Types)
 	began := time.Now()
 	opens := make([]opener, *nstreams)
+	conns := make([]*sql.Conn, *nstreams)
 	queries := make([]string, *nstreams)
 	for i := range opens {
 		var conn *sql.Conn
@@ -368,6 +369,7 @@ func run(ctx context.Context, res *result) error {
 			return err
 		}
 		defer conn.Close()
+		conns[i] = conn
 		if i == 0 {
 			_ = conn.QueryRowContext(ctx, packetSizeQuery).Scan(&res.ServerPacket)
 		}
@@ -390,8 +392,18 @@ func run(ctx context.Context, res *result) error {
 	defer cancel(nil)
 	var counted atomic.Int64
 	m := begin(res)
-	s.start(runCtx, *dbName, opens, queries, mode)
+	if *reader == "sink" {
+		if !hasRawSink || *nstreams != 1 {
+			return errors.New("the raw sink needs a build with the tag rawsink, and one stream")
+		}
+		s.startRaw(runCtx, conns[0], query, ref.Types, mode)
+	} else {
+		s.start(runCtx, *dbName, opens, queries, mode)
+	}
 	<-s.ready
+	if s.selected != "" {
+		selected = s.selected
+	}
 	var n int64
 	err = s.failure()
 	if err == nil {
