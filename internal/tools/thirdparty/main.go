@@ -225,13 +225,20 @@ func listPatches(dir string) (patches, bad []string) {
 
 // apply applies one patch to the tree with git apply, which takes the
 // patches `git diff` writes, new files and modes included. Git looks for no
-// repository above work, so the paths are the tree's.
+// repository above work, so the paths are the tree's. The machine's settings
+// that convert line endings are overridden, so the patch's bytes are written
+// as they are: Git for Windows sets core.autocrlf, which wrote CRLF.
 func apply(work, tree, patch string) error {
 	abs, err := filepath.Abs(patch)
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command("git", "apply", "--whitespace=nowarn", abs)
+	noAttributes := filepath.Join(work, "no-attributes")
+	if err := os.WriteFile(noAttributes, nil, 0o644); err != nil {
+		return err
+	}
+	cmd := exec.Command("git", "-c", "core.autocrlf=false", "-c", "core.eol=lf", "-c", "core.safecrlf=false",
+		"-c", "core.attributesFile="+noAttributes, "apply", "--whitespace=nowarn", abs)
 	cmd.Dir = tree
 	cmd.Env = append(os.Environ(), "GIT_CEILING_DIRECTORIES="+work)
 	out, err := cmd.CombinedOutput()
