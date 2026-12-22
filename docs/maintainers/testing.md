@@ -57,11 +57,13 @@ make test-one RUN='^TestClusteredIndexReadsTheLiveIndex$' PKG=./internal/mssql
 |---|---|---|
 | `mssql2019` | SQL Server 2019: the target, and a source | `127.0.0.1:11433` |
 | `mssql2017` | SQL Server 2017: a source only | `127.0.0.1:11434` |
-| `oracle` | Oracle XE 21c: a source only | `127.0.0.1:11521` |
+| `oracle` | Oracle XE 21c: a source only | `127.0.0.1:11521`, and TCPS on `11523` |
+
+An init script gives the `oracle` service's listener its TCPS address on the container's first start (`internal/testdb/testdata/oracle-tcps/listener.sh`), and the service is healthy only once that address serves the database. The certificate names `localhost`. The server's wallet, the CA file and the client wallets are throwaway fixtures beside the script, good until 2046; `make.sh` there makes them again. A container started before the TCPS address was added has none: `make databases` makes it anew.
 
 A fourth service, `oracle-codepage`, is opt-in: an Oracle Free 26ai whose pluggable database `FREEPDB1` has the character set `WE8MSWIN1252`, on `127.0.0.1:11522`. `make databases` does not start it and CI does not run it. `make database-codepage` starts it, `make database-codepage-stop` stops it, and `make test-one-codepage` is `make test-one` with the Oracle tests reading it. Read `docs/agents/oracle-codepage.md` first.
 
-The ports are away from 1433 and 1521 so your own servers can keep those. Change one with `SCOOT_TEST_MSSQL_PORT`, `SCOOT_TEST_MSSQL2017_PORT` or `SCOOT_TEST_ORACLE_PORT`. The containers' password is a throwaway in the Makefile and the compose file; it guards nothing, because the containers hold only what the tests create.
+The ports are away from 1433 and 1521 so your own servers can keep those. Change one with `SCOOT_TEST_MSSQL_PORT`, `SCOOT_TEST_MSSQL2017_PORT`, `SCOOT_TEST_ORACLE_PORT` or `SCOOT_TEST_ORACLE_TCPS_PORT`. The containers' password is a throwaway in the Makefile and the compose file; it guards nothing, because the containers hold only what the tests create.
 
 ## How a test finds a database
 
@@ -74,6 +76,7 @@ Through environment variables, read by `internal/testdb`. `make test-integration
 | `SCOOT_TEST_MSSQL_HOST`, `_PORT`, `_USER` | `127.0.0.1`, `11433`, `sa` | |
 | `SCOOT_TEST_MSSQL2017_PASSWORD`, `_HOST`, `_PORT`, `_USER` | as above, port `11434` | |
 | `SCOOT_TEST_ORACLE_PASSWORD`, `_HOST`, `_PORT`, `_SERVICE`, `_USER` | port `11521`, service `XEPDB1`, user `system` | |
+| `SCOOT_TEST_ORACLE_TCPS_PORT` | | The same Oracle's TCPS port on `localhost`. Unset means it has none, and the TCPS tests skip. `make test-one-codepage` leaves it unset |
 | `SCOOT_TEST_REQUIRE_DATABASES` | | `1` makes all three databases required: a missing one fails the run instead of skipping tests |
 
 Never put a real server's password in a file in the repository. Export it from wherever you keep it.

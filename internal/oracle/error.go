@@ -2,6 +2,7 @@ package oracle
 
 import (
 	"context"
+	"crypto/tls"
 	"database/sql/driver"
 	"errors"
 	"fmt"
@@ -66,6 +67,8 @@ func (d *Database) failed(ctx context.Context, err error, at doing) error {
 		server *network.OracleError
 		dial   *net.OpError
 		lookup *net.DNSError
+
+		certificate *tls.CertificateVerificationError
 	)
 	switch {
 	case errors.As(err, &mine):
@@ -76,8 +79,14 @@ func (d *Database) failed(ctx context.Context, err error, at doing) error {
 		return d.serverError(server, at)
 	case errors.As(err, &lookup):
 		return &Error{Text: fmt.Sprintf("could not connect to the Oracle server at %s: no address was found for the host", d.address()), Cause: err}
+	case errors.As(err, &certificate):
+		return &Error{Text: d.certificateRefused(certificate), Cause: err}
 	case at == connecting && errors.Is(err, io.EOF):
-		return &Error{Text: fmt.Sprintf("could not connect to the Oracle server at %s: the server closed the connection during the handshake", d.address()), Cause: err}
+		text := fmt.Sprintf("could not connect to the Oracle server at %s: the server closed the connection during the handshake", d.address())
+		if d.cfg.TCPS {
+			text += "; with tcps: true the port must be the listener's TCPS port"
+		}
+		return &Error{Text: text, Cause: err}
 	case at == connecting && errors.As(err, &dial):
 		return &Error{Text: fmt.Sprintf("could not connect to the Oracle server at %s: %v", d.address(), dial.Err), Cause: err}
 	case at == connecting:
@@ -105,7 +114,7 @@ func (d *Database) serverError(server *network.OracleError, at doing) error {
 	case loginRefused[server.ErrCode]:
 		e.Text = fmt.Sprintf("the Oracle server at %s refused the login: %s", d.address(), message)
 	case server.ErrCode == refusedLevel:
-		e.Text = fmt.Sprintf("could not connect to the Oracle server at %s: the server refused the connection's native encryption or data integrity level, which scoot leaves to the server (both are accepted, neither is asked for): %s", d.address(), message)
+		e.Text = fmt.Sprintf("could not connect to the Oracle server at %s: the server refused the connection's native encryption or data integrity level (%s): %s", d.address(), d.cfg.levels(), message)
 	case at == connecting:
 		e.Text = fmt.Sprintf("could not connect to the Oracle server at %s: %s", d.address(), message)
 	}

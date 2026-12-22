@@ -62,6 +62,8 @@ func (s *oracleSource) open(ctx context.Context, q Query, _ Options) (opened, er
 }
 
 // check has nothing left to ask: connecting asked a trivial query.
-func (s *oracleSource) check(context.Context) error { return nil }
+func (s *oracleSource) check(context.Context) (string, error) {
+	return s.database.NotFullyEncrypted(), nil
+}
 
 func (s *oracleSource) close() { s.database.Close() }

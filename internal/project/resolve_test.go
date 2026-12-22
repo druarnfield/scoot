@@ -3,6 +3,7 @@ package project_test
 import (
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -188,5 +189,82 @@ func TestPasswordEnvVarsAreEveryVariableAPasswordKeyRefersTo(t *testing.T) {
 	want := []string{"DEV_PASSWORD", "ERP_PASSWORD", "LEDGER_PASSWORD", "PROD_PASSWORD"}
 	if got := p.PasswordEnvVars(); !reflect.DeepEqual(got, want) {
 		t.Errorf("PasswordEnvVars = %v, want %v", got, want)
+	}
+}
+
+const oracleSource = "type: oracle\nhost: ora01\nservice_name: LEDGER\nuser: reader\npassword: {env: PW}\n"
+
+func TestAnOracleSourceResolvesItsEncryptionKeys(t *testing.T) {
+	plain := project.ResolvedOracleSource{Host: "ora01", Port: 1521, ServiceName: "LEDGER", User: "reader", Password: "pw-of-ledger",
+		NativeEncryption: "accepted", DataIntegrity: "accepted"}
+	with := func(change func(*project.ResolvedOracleSource)) project.ResolvedOracleSource {
+		out := plain
+		change(&out)
+		return out
+	}
+	for name, c := range map[string]struct {
+		keys string
+		vars map[string]string
+		want project.ResolvedOracleSource
+	}{
+		"none": {"", nil, plain},
+		"literals": {"tcps: true\nwallet: /etc/wallet\nnative_encryption: rejected\ndata_integrity: required\n", nil, with(func(s *project.ResolvedOracleSource) {
+			s.TCPS, s.Wallet, s.NativeEncryption, s.DataIntegrity = true, "/etc/wallet", "rejected", "required"
+		})},
+		"references": {"tcps: {env: T}\ntrust_server_certificate: {env: C}\nnative_encryption: {env: N}\ndata_integrity: {env: D}\n",
+			map[string]string{"T": "true", "C": "true", "N": "requested", "D": "rejected"}, with(func(s *project.ResolvedOracleSource) {
+				s.TCPS, s.TrustServerCertificate, s.NativeEncryption, s.DataIntegrity = true, true, "requested", "rejected"
+			})},
+		"a wallet by reference": {"tcps: true\nwallet: {env: W}\n", map[string]string{"W": "/run/wallet"}, with(func(s *project.ResolvedOracleSource) {
+			s.TCPS, s.Wallet = true, "/run/wallet"
+		})},
+	} {
+		t.Run(name, func(t *testing.T) {
+			src := loadValid(t, files{"scoot_project.yaml": resolveProject, "sources/ledger.yaml": oracleSource + c.keys}).Source("ledger")
+			vars := map[string]string{"PW": "pw-of-ledger"}
+			names := []string{"PW"}
+			for k, v := range c.vars {
+				vars[k] = v
+				names = append(names, k)
+			}
+			slices.Sort(names)
+			if got := src.EnvVars(); !reflect.DeepEqual(got, names) {
+				t.Errorf("EnvVars = %v, want %v", got, names)
+			}
+			got, problems := src.Oracle.ResolveAt(src.Path, lookup(vars))
+			if len(problems) != 0 {
+				t.Fatalf("problems: %+v", problems)
+			}
+			if got != c.want {
+				t.Errorf("resolved:\n got %+v\nwant %+v", got, c.want)
+			}
+		})
+	}
+}
+
+// What validate left to the run is refused when the values are read, in the
+// same words.
+func TestOracleEncryptionKeysAreRefusedOnceResolved(t *testing.T) {
+	for name, c := range map[string]struct {
+		keys string
+		vars map[string]string
+		want string
+	}{
+		"trust, tcps turns out false":  {"tcps: {env: T}\ntrust_server_certificate: true\n", map[string]string{"T": "false"}, "trust_server_certificate: it has no effect without tcps: true"},
+		"wallet, tcps turns out false": {"tcps: {env: T}\nwallet: /w\n", map[string]string{"T": "false"}, "wallet: it has no effect without tcps: true"},
+		"trust turns out true":         {"tcps: true\ntrust_server_certificate: {env: C}\nwallet: /w\n", map[string]string{"C": "true"}, "wallet: it has no effect with trust_server_certificate: true"},
+		"not a level":                  {"native_encryption: {env: N}\n", map[string]string{"N": "sometimes"}, "native_encryption: the variable N does not hold one of accepted, rejected, requested, required"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			src := loadValid(t, files{"scoot_project.yaml": resolveProject, "sources/ledger.yaml": oracleSource + c.keys}).Source("ledger")
+			c.vars["PW"] = "pw"
+			problems := src.ResolveProblems(lookup(c.vars))
+			if len(problems) != 1 || !strings.Contains(problems[0].Message, c.want) || problems[0].Line < 6 || problems[0].Path != "sources/ledger.yaml" {
+				t.Fatalf("problems = %+v, want one saying %q", problems, c.want)
+			}
+			if strings.Contains(problems[0].Message, "sometimes") {
+				t.Errorf("the problem shows the variable's value: %s", problems[0].Message)
+			}
+		})
 	}
 }

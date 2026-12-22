@@ -55,12 +55,13 @@ func Connect(ctx context.Context, db *duck.DB, name string, src *project.Source,
 	return nil, &failure{name: ErrUnreachable, err: err}
 }
 
-// Check tries a source once and returns why it does not answer, or nil when
-// it does.
-func Check(ctx context.Context, db *duck.DB, name string, src *project.Source, lookup project.Lookup) error {
+// Check tries a source once. The error is why it does not answer, or nil when
+// it does; the note then says which setting is in force where the connection
+// is not sure to be encrypted, for a kind that says so.
+func Check(ctx context.Context, db *duck.DB, name string, src *project.Source, lookup project.Lookup) (note string, err error) {
 	conn, err := Connect(ctx, db, name, src, lookup, ConnectOptions{})
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer conn.Close()
 	return conn.source.check(ctx)

@@ -93,11 +93,11 @@ func aSourceReadThroughAnExtension(t *testing.T, src, wrong *project.Source, tab
 		t.Error("the connection is offered again after an error")
 	}
 
-	if err := extract.Check(ctx, db, "checked", src, noVariables); err != nil {
+	if _, err := extract.Check(ctx, db, "checked", src, noVariables); err != nil {
 		t.Errorf("a source that answers: %v", err)
 	}
 	// An extension gives a refused login as text only.
-	err = extract.Check(ctx, db, "refused", wrong, noVariables)
+	_, err = extract.Check(ctx, db, "refused", wrong, noVariables)
 	if refused := errors.Is(err, extract.ErrLoginRefused); err == nil || refused != tellsARefusedLogin || !refused && !errors.Is(err, extract.ErrUnreachable) {
 		t.Errorf("a wrong password gave %v; want ErrLoginRefused %t, and ErrUnreachable otherwise", err, tellsARefusedLogin)
 	}

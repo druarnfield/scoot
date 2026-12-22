@@ -364,3 +364,12 @@ func TestNoSchemaOffersAKeyForTheXMLATrace(t *testing.T) {
 		}
 	}
 }
+
+func TestTheSourceSchemaHasOraclesEncryptionKeys(t *testing.T) {
+	const oracle = "type: oracle\nhost: h\nservice_name: s\nuser: u\npassword: {env: P}\n"
+	wantValid(t, "source", oracle+"tcps: true\nwallet: /w\nnative_encryption: required\ndata_integrity: rejected\n")
+	wantValid(t, "source", oracle+"tcps: {env: T}\ntrust_server_certificate: {env: C}\nwallet: {env: W}\nnative_encryption: {env: N}\ndata_integrity: {env: D}\n")
+	wantInvalid(t, "source", oracle+"native_encryption: sometimes\n", "native_encryption")
+	wantInvalid(t, "source", oracle+"data_integrity: true\n", "data_integrity")
+	wantInvalid(t, "source", oracle+"tcps: 1\n", "tcps")
+}

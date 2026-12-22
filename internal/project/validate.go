@@ -93,8 +93,14 @@ func (l *loader) validateSource(source *Source) {
 		s := source.Oracle
 		c.connection(connection{
 			host: s.Host, port: s.Port, user: s.User, password: s.Password,
-			named: map[string]Value[string]{"service_name": s.ServiceName},
+			named: map[string]Value[string]{"service_name": s.ServiceName, "wallet": s.Wallet},
 		})
+		c.level("native_encryption", s.NativeEncryption)
+		c.level("data_integrity", s.DataIntegrity)
+		// What a reference holds is judged when it is read.
+		for _, p := range s.ineffective(s.TCPS.IsRef() || s.TCPS.Literal, s.TrustServerCertificate.IsLiteral() && s.TrustServerCertificate.Literal) {
+			c.add(p.at, "%s", p.message)
+		}
 	case source.SQLServer != nil:
 		s := source.SQLServer
 		c.connection(connection{
@@ -123,6 +129,39 @@ func (c check) timeLimit(fields *Fields, minutes int) {
 	if fields.Has("time_limit_minutes") && minutes < 1 {
 		c.add(fields.At("time_limit_minutes"), "time_limit_minutes: at least 1 is needed, found %d; the time limit cannot be turned off", minutes)
 	}
+}
+
+// level checks a level of Oracle's native encryption or data integrity.
+func (c check) level(key string, v Value[string]) {
+	if v.IsLiteral() && !slices.Contains(NativeLevels, v.Literal) {
+		c.add(v.Pos, "%s: %q is not one of %s", key, v.Literal, strings.Join(NativeLevels, ", "))
+	}
+}
+
+// ineffectiveKey is a key that can have no effect beside the others given.
+type ineffectiveKey struct {
+	at      Pos
+	message string
+}
+
+// ineffective are the source's encryption keys that can have no effect (ADR
+// 0017), given whether tcps can be true and whether the certificate is known
+// to be trusted. A key about the certificate is refused without tcps whatever
+// its value.
+func (s *OracleSource) ineffective(tcps, trusted bool) []ineffectiveKey {
+	var out []ineffectiveKey
+	switch {
+	case !tcps:
+		if s.TrustServerCertificate.IsSet() {
+			out = append(out, ineffectiveKey{s.TrustServerCertificate.Pos, "trust_server_certificate: it has no effect without tcps: true"})
+		}
+		if s.Wallet.IsSet() {
+			out = append(out, ineffectiveKey{s.Wallet.Pos, "wallet: it has no effect without tcps: true"})
+		}
+	case trusted && s.Wallet.IsSet():
+		out = append(out, ineffectiveKey{s.Wallet.Pos, "wallet: it has no effect with trust_server_certificate: true, which checks no certificate; remove one of the two"})
+	}
+	return out
 }
 
 // connection is the connection values an environment and a source share.

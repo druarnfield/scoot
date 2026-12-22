@@ -62,7 +62,28 @@ type OracleSource struct {
 	ServiceName Value[string] `yaml:"service_name" scoot:"required"`
 	User        Value[string] `yaml:"user" scoot:"required"`
 	Password    Value[string] `yaml:"password" scoot:"required,ref"`
+	// The encryption keys (ADR 0017). TCPS defaults to false; the two after
+	// it are about its certificate and need it.
+	TCPS                   Value[bool] `yaml:"tcps" default:"false"`
+	TrustServerCertificate Value[bool] `yaml:"trust_server_certificate" default:"false"`
+	// Wallet is a directory that holds an auto-login cwallet.sso.
+	Wallet Value[string] `yaml:"wallet"`
+	// NativeEncryption and DataIntegrity are each one of NativeLevels and
+	// default to accepted.
+	NativeEncryption Value[string] `yaml:"native_encryption" default:"\"accepted\""`
+	DataIntegrity    Value[string] `yaml:"data_integrity" default:"\"accepted\""`
 }
+
+// The levels of Oracle's native network encryption and data integrity.
+const (
+	NativeAccepted  = "accepted"
+	NativeRejected  = "rejected"
+	NativeRequested = "requested"
+	NativeRequired  = "required"
+)
+
+// NativeLevels are the values of native_encryption and data_integrity.
+var NativeLevels = []string{NativeAccepted, NativeRejected, NativeRequested, NativeRequired}
 
 // SQLServerSource is a source file whose `type` is sqlserver.
 type SQLServerSource struct {

@@ -58,9 +58,13 @@ func Schema(kind string) ([]byte, error) {
 
 // enums are the closed value sets of string fields, by "Type.Field".
 var enums = map[string][]string{
-	"OracleSource.Type":     {SourceOracle},
-	"SQLServerSource.Type":  {SourceSQLServer},
-	"SSASSource.Type":       {SourceSSAS},
+	"OracleSource.Type":    {SourceOracle},
+	"SQLServerSource.Type": {SourceSQLServer},
+	"SSASSource.Type":      {SourceSSAS},
+
+	"OracleSource.NativeEncryption": NativeLevels,
+	"OracleSource.DataIntegrity":    NativeLevels,
+
 	"PipelineFile.Language": {LanguageDAX, LanguageMDX},
 	"Chunks.Type":           {ChunkText, ChunkInteger, ChunkDate},
 	"PipelineFile.Strategy": {StrategyFull, StrategyAppend, StrategyGroupReplace},
@@ -93,7 +97,16 @@ func (g *schemaGen) object(typ reflect.Type, title string) map[string]any {
 		opts := strings.Split(f.Tag.Get("scoot"), ",")
 		prop := g.field(f, slices.Contains(opts, "ref"))
 		if values, ok := enums[typ.Name()+"."+f.Name]; ok {
-			prop["enum"] = toAny(values)
+			if prop["$ref"] != nil {
+				// A connection value: one of the set, or a reference.
+				delete(prop, "$ref")
+				prop["oneOf"] = []any{
+					map[string]any{"type": "string", "enum": toAny(values)},
+					map[string]any{"$ref": "#/$defs/" + g.envRef()},
+				}
+			} else {
+				prop["enum"] = toAny(values)
+			}
 		}
 		props[key] = prop
 		if slices.Contains(opts, "required") {

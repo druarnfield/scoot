@@ -21,6 +21,19 @@ type Config struct {
 	ServiceName string
 	User        string
 	Password    string
+
+	// The encryption keys (ADR 0017). TCPS says the port is the listener's
+	// TCPS one; the two after it are about its certificate.
+	TCPS                   bool
+	TrustServerCertificate bool
+	// Wallet is a directory that holds an auto-login cwallet.sso. Its
+	// certificates are trusted in place of the system's CAs. It is never
+	// the login.
+	Wallet string
+	// NativeEncryption and DataIntegrity are each accepted, rejected,
+	// requested or required; empty is accepted.
+	NativeEncryption string
+	DataIntegrity    string
 }
 
 // prefetchRows is how many rows the server sends at a time. It is fixed, and
@@ -33,6 +46,9 @@ const prefetchRows = 1000
 type Database struct {
 	db  *duck.DB
 	cfg Config
+	// walletIsEmpty says the wallet was read and holds no certificate, so
+	// the system's CAs are what is trusted.
+	walletIsEmpty bool
 
 	// mu holds the connection for the statement that runs on it.
 	mu   sync.Mutex
@@ -65,7 +81,7 @@ func settings(cfg Config) (*configurations.ConnectionConfig, error) {
 	c.FastLogin = false
 	c.PrefetchRows = prefetchRows
 	c.Lob = configurations.INLINE
-	return c, nil
+	return c, encrypt(c, cfg)
 }
 
 // open is the driver's connect, through its connector, which also gives the
@@ -107,9 +123,10 @@ func (d *Database) connect(ctx context.Context) (err error) {
 	if err != nil {
 		return &Error{Text: fmt.Sprintf("could not connect to the Oracle server at %s: %v", d.address(), err), Cause: err}
 	}
+	d.walletIsEmpty = c.Wallet != nil && len(c.Wallet.Certificates) == 0
 	defer func() {
 		if r := recover(); r != nil {
-			err = &Error{Text: fmt.Sprintf("could not connect to the Oracle server at %s: the Oracle driver failed while connecting, which it does when an Oracle 19c server turns native network encryption on", d.address())}
+			err = &Error{Text: fmt.Sprintf("could not connect to the Oracle server at %s: the Oracle driver failed while connecting, which it does when native network encryption is turned on, by either side, with an unpatched Oracle 19c server (%s)", d.address(), d.cfg.levels())}
 		}
 	}()
 	conn, err := open(ctx, c)
