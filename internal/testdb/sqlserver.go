@@ -286,6 +286,19 @@ func (f *Fixture) Server() *mssql.Server {
 // test of what the engine does beside one.
 func (f *Fixture) Begin(ctx context.Context) (*Session, error) { return begin(ctx, f.db) }
 
+// Conn is a connection of the test's own to SQL Server 2019, in the test
+// database, for a test of go-mssqldb itself: of the changes scoot makes to it.
+// It is closed when the test ends.
+func (f *Fixture) Conn() *sql.Conn {
+	f.t.Helper()
+	conn, err := f.db.Conn(context.Background())
+	if err != nil {
+		f.t.Fatalf("connect to the test database: %v", err)
+	}
+	f.t.Cleanup(func() { conn.Close() })
+	return conn
+}
+
 // Session is one transaction on a connection of its own. Roll it back when
 // the test is done with it.
 type Session struct{ tx *sql.Tx }

@@ -20,9 +20,7 @@ updates:
       # hand, for a named reason only: docs/maintainers/releasing.md, "The
       # changed drivers".
       - dependency-name: "github.com/sijms/go-ora/v3"
-      # go-mssqldb is held at the release scoot's changed copy will be based
-      # on, and is moved by hand, for a named reason only. The tests use it as
-      # released until the SQL Server target cutover (#209, change 7).
+      # go-mssqldb is held there too, and is moved by hand the same way.
       - dependency-name: "github.com/microsoft/go-mssqldb"
 
   # The Dockerfile's two FROM lines: the Go toolchain image and the runtime

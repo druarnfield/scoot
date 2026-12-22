@@ -38,3 +38,12 @@ This is cheap to leave. The patch files apply to a real fork as commits, and mov
 - **Run.** The rebuild check passes from the proxy's module and the eight patches, from an empty module cache. The directory builds for windows-amd64 with cgo off.
 - **The advisory tool, run.** `govulncheck` v1.11.0, on a module importing go-ora through a directory `replace`, lists the module by its directory path with no version and not by its module path, so it cannot match an advisory for go-ora. The Go vulnerability database had no entry for go-ora on 22 December 2026. The manifest's version is watched by hand, as the consequence above says.
 
+## Amendment: go-mssqldb carries two changes, and one edits a file of upstream's
+
+*Added 22 December 2026, decided with the owner after the prototype on #231 (the Go drivers spec #209, section 6; built by #222).*
+
+- **A raw row sink is added.** Each value's wire bytes are handed to the caller, and no Go value or row is made. The prototype read the three benchmark tables through it in 1.03 to 1.19 times `mssql_scan`'s time, where the driver as released took 1.68 to 3.02. It is one new file and 22 lines in `token.go`. The prototype's four other changes are not carried: with the sink in they added nothing.
+- **So the consequence above that go-mssqldb's addition edits no file of upstream's holds for the bulk copy only.** The sink's patch can fail to apply to a newer tag, at the token reader, and is then mended by hand as go-ora's are. The two changes are patches 0001 (the sink) and 0002 (the bulk copy, one new file), and the list is closed at these two.
+- **The directory arrives before the SQL Server read cutover,** not at the target cutover: the read goes through the sink. Until those cutovers only the tests use the driver.
+- **Cancel.** Once the read's context is done the sink is handed nothing more. The rest of the response is read and dropped, so the driver's own cancellation with the server completes, and the read ends in an error even when the response had already arrived whole. A sink's own error closes the connection, because the rest of the rows is still on it.
+- **Run.** The rebuild check passes from the proxy's module and the two patches, and the directory builds for windows-amd64 with cgo off.

@@ -10,7 +10,7 @@ For release maintainers. The decisions behind this are in the step 1 spec, secti
 | The extensions | `internal/engine/extensions.lock`: name, version, SHA-256 of the installed file |
 | The Go toolchain image and the runtime base | The two `FROM` lines in `Dockerfile`, by digest |
 | go-ora | `third_party/go-ora/`: go-ora v3 at master commit `827975e` (`v3.0.2-0.20261219212846-827975e1f242` at the Go proxy) with scoot's eight changes, named in `go.mod` by a `replace`. `third_party/go-ora.manifest` names the version and its `h1:` hash. It moves by hand: [The changed drivers](#the-changed-drivers) |
-| go-mssqldb | The `github.com/microsoft/go-mssqldb` line in `go.mod`: v1.12.0 as released, used by the tests only until the SQL Server target cutover. It moves by hand |
+| go-mssqldb | `third_party/go-mssqldb/`: go-mssqldb v1.12.0 with scoot's two changes, named in `go.mod` by a `replace`. `third_party/go-mssqldb.manifest` names the version and its `h1:` hash. Only the tests use it until the SQL Server cutovers. It moves by hand: [The changed drivers](#the-changed-drivers) |
 
 A test (`internal/pins_test.go`) fails if anything a build reads names the DuckDB version a second time.
 
@@ -86,11 +86,11 @@ The steps are the same as for a new DuckDB version, without the driver bump: reg
 
 ## Dependabot
 
-`.github/dependabot.yml` watches the Go modules, the Dockerfile's two images (the Go toolchain image and the runtime base) and the workflow actions. It ignores the DuckDB driver and the modules that come with it, and go-ora, which is held in `third_party/` and moves by hand, for a named reason only ([The changed drivers](#the-changed-drivers)), and go-mssqldb, which moves by hand for the same reasons: it is held at the release scoot's changed copy will be based on. Merging one of its pull requests is followed by a patch release when the change should reach users.
+`.github/dependabot.yml` watches the Go modules, the Dockerfile's two images (the Go toolchain image and the runtime base) and the workflow actions. It ignores the DuckDB driver and the modules that come with it, and go-ora and go-mssqldb, which are held in `third_party/` and move by hand, for a named reason only ([The changed drivers](#the-changed-drivers)). Merging one of its pull requests is followed by a patch release when the change should reach users.
 
 ## The changed drivers
 
-Scoot carries changes to go-ora, and holds the changed driver as a directory in this repo rather than in a fork repository (ADR 0019). For each changed driver `third_party/` has three things:
+Scoot carries changes to go-ora and to go-mssqldb, and holds each changed driver as a directory in this repo rather than in a fork repository (ADR 0019). For each changed driver `third_party/` has three things:
 
 | Path | What it is |
 |---|---|
@@ -100,7 +100,7 @@ Scoot carries changes to go-ora, and holds the changed driver as a directory in 
 
 `make third-party` is the rebuild check. For every directory it downloads the manifest's module from the Go proxy, fails if the hash is not the manifest's, applies the patches in order, fails on any file that differs from the directory byte for byte, and then builds the directory for linux/amd64 and windows/amd64. The pull request workflow runs it as the job **Changed drivers**, with no module cache, and it is a required check. A change to a file under `third_party/` with no patch for it fails there.
 
-`third_party/` is marked `-text` in `.gitattributes`, so no checkout converts a line ending. Each directory is a module of its own: `go vet`, the lint and `go test ./...` pass by it, and `make check` leaves it out of `gofmt`. Upstream's own tests are kept but not run; at the pinned commit some of go-ora's test packages do not build or pass as upstream has them. Only `internal/oracle` and the tests' fixtures (`internal/testdb`) may import go-ora (`internal/imports_test.go`).
+`third_party/` is marked `-text` in `.gitattributes`, so no checkout converts a line ending. Each directory is a module of its own: `go vet`, the lint and `go test ./...` pass by it, and `make check` leaves it out of `gofmt`. Upstream's own tests are kept but not run; at the pinned commit some of go-ora's test packages do not build or pass as upstream has them. Only `internal/oracle` and the tests' fixtures (`internal/testdb`) may import go-ora, and until the SQL Server cutovers only `internal/testdb` may import go-mssqldb (`internal/imports_test.go`; a package's tests may import either).
 
 ### What go-ora carries
 
@@ -115,9 +115,18 @@ The list is closed at these eight; any other change is a decision of its own and
 7. `DrainRawContext`, so a done context ends the drain.
 8. A refused native encryption or integrity level returns the server's ORA-12660, where the driver reported ORA-00001.
 
+### What go-mssqldb carries
+
+Two changes; any other is a decision of its own and a patch file of its own. Nothing in the product uses either yet: the SQL Server read cutover takes the first and the load cutover the second.
+
+1. A raw row sink (`WithRawRows`, in `scoot_rawrows.go`): each value's bytes as the server sent them, handed to the caller, with no Go value or row made. It ends promptly when the read's context is done. It adds 22 lines to `token.go`, the only file of upstream's that is edited. A `sql_variant` or an encrypted column is refused by name.
+2. A bulk copy of rows already encoded (`StartEncoded` and `WriteEncoded`, in `scoot_encodedbulk.go`): the caller sets each column's wire type, size, precision and scale, is given the columns, and sends the rows it has encoded. It edits no file of upstream's.
+
+`internal/mssql/rawrows_test.go` and `internal/mssql/encodedbulk_test.go` hold both against a real SQL Server.
+
 ### Taking a newer upstream version
 
-Only for a named reason: a fix scoot needs, a security advisory, or a Go or DuckDB upgrade that forces it. Dependabot leaves the drivers alone.
+Only for a named reason: a fix scoot needs, a security advisory, or a Go or DuckDB upgrade that forces it. Dependabot leaves the drivers alone. The commands are written for go-ora; for go-mssqldb the module is `github.com/microsoft/go-mssqldb`, the name in `third_party/` is `go-mssqldb`, and the `require` line in `go.mod` moves with the manifest (`internal/pins_test.go` names the version too).
 
 1. **Download the new version** and note its directory and hash:
 
@@ -135,13 +144,13 @@ Only for a named reason: a fix scoot needs, a security advisory, or a Go or Duck
    ```
 
 3. **Mend any patch that no longer applies.** Make the change by hand on top of the patches before it, then write that patch again from the difference, under the same number and name: still one change a file.
-4. **Run `make third-party`** until it passes.
-5. **Before it merges** it passes the integration suite, the round trip of every mapped Oracle type through scoot's decoders (kept as a test: on XE 21 in CI, and by hand on the code-page Oracle with `make test-one-codepage`), and the Oracle read floor measured on a runner. Once merged, the owner runs the Oracle round trip against a 19c by hand, recording the verdict only.
+4. **Run `make third-party`** until it passes. Add the directory with `git add -f`: upstream's own `.gitignore` inside it could leave a file out.
+5. **Before it merges** it passes the integration suite. For go-mssqldb, also the SQL Server read and write floors measured on a runner, each once its cutover has landed. For go-ora, also the round trip of every mapped Oracle type through scoot's decoders (kept as a test: on XE 21 in CI, and by hand on the code-page Oracle with `make test-one-codepage`), and the Oracle read floor measured on a runner. Once merged, the owner runs the Oracle round trip against a 19c by hand, recording the verdict only.
 6. **Release as a minor version.**
 
 Nothing is offered upstream for now. The patch files would apply to a real fork as commits; moving to one is a changed `replace` line and a deleted directory.
 
 ### Advisories
 
-A directory `replace` has no version, so advisory tools cannot match the changed driver. `govulncheck` (v1.11.0, run on 22 December 2026 against a module that imports go-ora through this `replace`) lists it by its directory path with no version, not as `github.com/sijms/go-ora/v3`, and so would report no advisory for it whatever the database held; the Go vulnerability database had no entry for go-ora that day. Watch upstream's advisories against the manifest's version by hand.
+A directory `replace` has no version, so advisory tools cannot match the changed driver. `govulncheck` (v1.11.0, run on 22 December 2026 against a module that imports go-ora through this `replace`) lists it by its directory path with no version, not as `github.com/sijms/go-ora/v3`, and so would report no advisory for it whatever the database held; the Go vulnerability database had no entry for go-ora that day. go-mssqldb is held the same way, so the same is expected of it; that was not run. Watch both upstreams' advisories against the manifests' versions by hand.
 

@@ -29,7 +29,7 @@ const (
 	// oraPath is go-ora, held in third_party/ with scoot's changes (Go
 	// drivers spec #209, section 6): any version of it.
 	oraPath = "github.com/sijms/go-ora"
-	// mssqldbPath is go-mssqldb (Go drivers spec #209, section 6).
+	// mssqldbPath is go-mssqldb, held in third_party/ too.
 	mssqldbPath = "github.com/microsoft/go-mssqldb"
 )
 

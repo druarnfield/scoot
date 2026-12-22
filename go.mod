@@ -43,3 +43,6 @@ require (
 // The changed drivers are held in the repo, upstream with scoot's patches
 // (ADR 0019); internal/tools/thirdparty rebuilds each from the Go proxy.
 replace github.com/sijms/go-ora/v3 => ./third_party/go-ora
+
+// The changed go-mssqldb, the same way.
+replace github.com/microsoft/go-mssqldb => ./third_party/go-mssqldb

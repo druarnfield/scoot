@@ -51,3 +51,5 @@ The consequence above that says every connection is sent `encrypt=true` and that
 *Added 22 December 2026, decided with the owner (#200).*
 
 The fork is a directory in scoot's repo, `third_party/go-mssqldb/`, and the `replace` in `go.mod` points to it (ADR 0019). There is no fork repository. The test that holds it to an upstream tag plus the added file is ADR 0019's check, which rebuilds the directory from upstream's module and a patch file. The addition is the one new file of about 125 lines; the shorter form with a three-line edit to the driver is turned down, so that no file of upstream's is edited. It is still not offered upstream.
+
+*22 December 2026 (#222): the same directory now also carries a raw row sink, for reading a SQL Server source, and that change does edit one file of upstream's (ADR 0019's second amendment). The bulk copy's own file still edits none.*
