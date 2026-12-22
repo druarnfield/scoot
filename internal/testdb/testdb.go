@@ -10,6 +10,8 @@ package testdb
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
+	"database/sql/driver"
 	"encoding/hex"
 	"fmt"
 	"os"
@@ -21,6 +23,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	go_ora "github.com/sijms/go-ora/v3"
 
 	"github.com/druarnfield/scoot/internal/duck"
 	"github.com/druarnfield/scoot/internal/engine"
@@ -173,7 +177,7 @@ func Main(m *testing.M) int {
 	signal.Stop(signals)
 	shared.close()
 	if oracleShared.db != nil {
-		oracleShared.db.Close()
+		_ = oracleShared.db.Close()
 	}
 	shared2017.close()
 	if !dropOwn() && code == 0 {
@@ -222,11 +226,7 @@ func check(ctx context.Context) error {
 	if !haveDir || !(haveTarget || haveOld || haveOracle) {
 		return nil
 	}
-	names := []string{"mssql"}
-	if haveOracle {
-		names = append(names, "oracle_scanner")
-	}
-	db, err := open(ctx, dir, names...)
+	db, err := open(ctx, dir, "mssql")
 	if err != nil {
 		return err
 	}
@@ -262,8 +262,9 @@ func check(ctx context.Context) error {
 	}
 	if haveOracle {
 		err := waitFor(ctx, "Oracle", func() error {
-			_, err := oracle.Connect(ctx, db, "ora", ora)
-			return err
+			db := openOracle(ora)
+			defer db.Close()
+			return db.PingContext(ctx)
 		})
 		if err != nil {
 			return err
@@ -680,7 +681,7 @@ const oraclePrefix = "T_"
 // ago, and the users a test made under such a name. It is the sweep of what
 // killed runs left. What cannot be dropped is passed over: another binary
 // starting at the same moment may be dropping it too.
-func dropOracleObjects(ctx context.Context, db *duck.DB, ora *oracle.Database, prefix string, olderThan time.Duration) error {
+func dropOracleObjects(ctx context.Context, db *sql.DB, prefix string, olderThan time.Duration) error {
 	named := fmt.Sprintf("SUBSTR(%%s, 1, %d) = %s AND CREATED <= SYSDATE - %d / 86400",
 		len(prefix), sqltext.String(prefix), int(olderThan/time.Second))
 	object := func(kind, suffix string) string {
@@ -694,45 +695,68 @@ func dropOracleObjects(ctx context.Context, db *duck.DB, ora *oracle.Database, p
 		fmt.Sprintf(`SELECT 'USER "' || USERNAME || '" CASCADE' FROM ALL_USERS WHERE REGEXP_LIKE(USERNAME, '^%s[0-9A-F]{10}_') AND `,
 			oraclePrefix) + fmt.Sprintf(named, "USERNAME"),
 	} {
-		rows, err := ora.Query(ctx, query)
+		rows, err := oracleQuery(ctx, db, query)
 		if err != nil {
 			return err
 		}
 		for _, row := range rows {
-			_ = oracleAdmin(ctx, db, "DROP "+fmt.Sprint(row[0]))
+			_, _ = db.ExecContext(ctx, "DROP "+fmt.Sprint(row[0]))
 		}
 	}
 	return nil
 }
 
-// oracleShared is the one connection the tests of a package use for their
-// own Oracle fixture and checking statements.
+// oracleShared is the one pool of connections the tests of a package use for
+// their own Oracle fixture and checking statements.
 var oracleShared struct {
 	once sync.Once
-	db   *duck.DB
-	ora  *oracle.Database
+	db   *sql.DB
 	// version is the server's major version.
 	version int
 	err     error
 }
 
-// oracleFixtureName is the name the harness's own connection has in its
-// DuckDB.
-const oracleFixtureName = "ora_fixtures"
+// oracleSessions is how many connections a test binary keeps to the Oracle
+// database at most. Every package's binary has its own, and the server's
+// sessions are few.
+const oracleSessions = 4
 
-func oracleConnection() (*oracle.Database, error) {
+// openOracle opens the harness's own way to an Oracle database, through
+// go-ora, whatever scoot reads the database with: what checks a load is not
+// what made it. It connects at the first statement.
+func openOracle(cfg oracle.Config) *sql.DB {
+	// A release 23 server does not answer go-ora without FAST LOGIN=FALSE.
+	db := sql.OpenDB(utcConnector{go_ora.NewConnector(go_ora.BuildUrl(cfg.Host, cfg.Port, cfg.ServiceName, cfg.User, cfg.Password,
+		map[string]string{"FAST LOGIN": "FALSE"}))})
+	db.SetMaxOpenConns(oracleSessions)
+	db.SetMaxIdleConns(oracleSessions)
+	return db
+}
+
+// utcConnector sets each session it opens to +00:00. go-ora sets the time
+// zone of the machine it runs on, and a fixture statement that names no
+// time zone must mean the same on every one.
+type utcConnector struct{ driver.Connector }
+
+func (c utcConnector) Connect(ctx context.Context) (driver.Conn, error) {
+	conn, err := c.Connector.Connect(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := conn.(driver.ExecerContext).ExecContext(ctx, "ALTER SESSION SET TIME_ZONE = '+00:00'", nil); err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	return conn, nil
+}
+
+func oracleConnection() (*sql.DB, error) {
 	s := &oracleShared
 	s.once.Do(func() {
 		ctx := context.Background()
-		dir, _ := ExtensionDir()
 		cfg, _ := Oracle()
-		if s.db, s.err = open(ctx, dir, "oracle_scanner"); s.err != nil {
-			return
-		}
-		if s.ora, s.err = oracle.Connect(ctx, s.db, oracleFixtureName, cfg); s.err != nil {
-			return
-		}
-		rows, err := s.ora.Query(ctx, "SELECT VERSION FROM PRODUCT_COMPONENT_VERSION WHERE PRODUCT LIKE 'Oracle%'")
+		s.db = openOracle(cfg)
+		rows, err := oracleQuery(ctx, s.db, "SELECT VERSION FROM PRODUCT_COMPONENT_VERSION WHERE PRODUCT LIKE 'Oracle%'")
 		if err != nil || len(rows) == 0 {
 			s.err = fmt.Errorf("read the Oracle version: %v", err)
 			return
@@ -741,27 +765,39 @@ func oracleConnection() (*oracle.Database, error) {
 		s.version, _ = strconv.Atoi(major)
 		// The schema is made once and kept: two packages' tests may race
 		// to make it, and the loser finds it there.
-		if err := oracleAdmin(ctx, s.db, fmt.Sprintf(`CREATE USER %s NO AUTHENTICATION QUOTA UNLIMITED ON USERS`, OracleSchema)); err != nil &&
+		if _, err := s.db.ExecContext(ctx, fmt.Sprintf(`CREATE USER %s NO AUTHENTICATION QUOTA UNLIMITED ON USERS`, OracleSchema)); err != nil &&
 			!strings.Contains(err.Error(), "ORA-01920") {
 			s.err = err
 			return
 		}
-		s.err = dropOracleObjects(ctx, s.db, s.ora, oraclePrefix, leftoverAge)
+		s.err = dropOracleObjects(ctx, s.db, oraclePrefix, leftoverAge)
 	})
-	return s.ora, s.err
+	return s.db, s.err
 }
 
-// oracleAdmin runs a DDL statement on the Oracle database. Scoot itself
-// never writes to a source, so the harness calls the extension directly.
-func oracleAdmin(ctx context.Context, db *duck.DB, sql string) error {
-	rows, err := db.QueryContext(ctx, fmt.Sprintf("SELECT * FROM oracle_execute_admin('%s', ?)", oracleFixtureName), sql)
+// oracleQuery runs a query in Oracle's SQL and returns its rows.
+func oracleQuery(ctx context.Context, db *sql.DB, query string) ([][]any, error) {
+	rows, err := db.QueryContext(ctx, query)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer rows.Close()
-	for rows.Next() {
+	cols, err := rows.Columns()
+	if err != nil {
+		return nil, err
 	}
-	return rows.Err()
+	out := [][]any{}
+	for rows.Next() {
+		vals, ptrs := make([]any, len(cols)), make([]any, len(cols))
+		for i := range vals {
+			ptrs[i] = &vals[i]
+		}
+		if err := rows.Scan(ptrs...); err != nil {
+			return nil, err
+		}
+		out = append(out, vals)
+	}
+	return out, rows.Err()
 }
 
 // OracleFixture is one test's own tables on the Oracle database: every name
@@ -770,12 +806,13 @@ func oracleAdmin(ctx context.Context, db *duck.DB, sql string) error {
 type OracleFixture struct {
 	t      *testing.T
 	prefix string
-	ora    *oracle.Database
+	db     *sql.DB
 	made   []string
 }
 
 // NewOracle gives a test its Oracle fixture. The test is skipped when no
-// Oracle database is named.
+// Oracle database is named, or no extension directory: the fixture itself
+// needs no extension, but scoot reads Oracle through one.
 func NewOracle(t *testing.T) *OracleFixture {
 	t.Helper()
 	_, haveDir := ExtensionDir()
@@ -783,11 +820,11 @@ func NewOracle(t *testing.T) *OracleFixture {
 	if !haveDir || !haveOracle {
 		t.Skipf("needs the Oracle test database: set %s and %s, or run `make test-integration`", engine.EnvExtensionDir, EnvOraclePassword)
 	}
-	ora, err := oracleConnection()
+	db, err := oracleConnection()
 	if err != nil {
 		t.Fatalf("connect to the Oracle test database: %v", err)
 	}
-	o := &OracleFixture{t: t, prefix: oraclePrefix + strings.ToUpper(randomID()) + "_", ora: ora}
+	o := &OracleFixture{t: t, prefix: oraclePrefix + strings.ToUpper(randomID()) + "_", db: db}
 	t.Cleanup(o.drop)
 	return o
 }
@@ -816,27 +853,22 @@ func (o *OracleFixture) CreateTable(name, columns string) string {
 // ALTER, a GRANT. What it makes is the test's to drop: name it to Dropping.
 func (o *OracleFixture) Admin(sql string) {
 	o.t.Helper()
-	if err := oracleAdmin(context.Background(), oracleShared.db, sql); err != nil {
-		o.t.Fatalf("%s\n%v", sql, err)
-	}
+	o.run(sql)
 }
 
 // Dropping notes an object to drop when the test ends, as DROP writes it:
 // "VIEW SCOOT_TEST.X", "USER X CASCADE".
 func (o *OracleFixture) Dropping(object string) { o.made = append(o.made, object) }
 
-// Exec runs an INSERT, UPDATE, DELETE or MERGE, which the extension commits.
+// Exec runs an INSERT, UPDATE, DELETE or MERGE, and commits it.
 func (o *OracleFixture) Exec(sql string) {
 	o.t.Helper()
-	rows, err := oracleShared.db.QueryContext(context.Background(),
-		fmt.Sprintf("SELECT * FROM oracle_execute('%s', ?)", oracleFixtureName), sql)
-	if err == nil {
-		for rows.Next() {
-		}
-		err = rows.Err()
-		rows.Close()
-	}
-	if err != nil {
+	o.run(sql)
+}
+
+func (o *OracleFixture) run(sql string) {
+	o.t.Helper()
+	if _, err := o.db.ExecContext(context.Background(), sql); err != nil {
 		o.t.Fatalf("%s\n%v", sql, err)
 	}
 }
@@ -844,20 +876,16 @@ func (o *OracleFixture) Exec(sql string) {
 // Query runs a query in Oracle's SQL and returns its rows.
 func (o *OracleFixture) Query(sql string) [][]any {
 	o.t.Helper()
-	rows, err := o.ora.Query(context.Background(), sql)
+	rows, err := oracleQuery(context.Background(), o.db, sql)
 	if err != nil {
 		o.t.Fatalf("%s\n%v", sql, err)
 	}
 	return rows
 }
 
-// Database is the fixture connection itself, for a test of the access
-// package.
-func (o *OracleFixture) Database() *oracle.Database { return o.ora }
-
 func (o *OracleFixture) drop() {
 	for i := len(o.made) - 1; i >= 0; i-- {
-		if err := oracleAdmin(context.Background(), oracleShared.db, "DROP "+o.made[i]); err != nil {
+		if _, err := o.db.ExecContext(context.Background(), "DROP "+o.made[i]); err != nil {
 			o.t.Errorf("clean up: DROP %s\n%v", o.made[i], err)
 		}
 	}

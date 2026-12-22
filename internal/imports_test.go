@@ -109,8 +109,9 @@ var allowed = map[string][]string{
 	// opens a connection, so it does not import duck.
 	"internal/state": in("engine", pure, "mssql"),
 
-	// The integration harness: it reaches the test databases the only way
-	// scoot can, through the access modules. Only tests import it.
+	// The integration harness: it reaches SQL Server the only way scoot can,
+	// through the access modules, and Oracle through go-ora by itself. Only
+	// tests import it.
 	"internal/testdb": in("engine", access),
 
 	// The build-time program that installs the extensions (section 16).

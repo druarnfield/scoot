@@ -27,7 +27,7 @@ func TestQueryColumnsGivesEachResultColumnsDuckDBType(t *testing.T) {
 	o := testdb.NewOracle(t)
 	table := o.CreateTable("EVERY", every)
 
-	got, err := o.Database().QueryColumns(context.Background(),
+	got, err := connected(t).QueryColumns(context.Background(),
 		"SELECT t.*, COUNT(*) OVER () AS ROWS_IN_ALL, ID * 2 AS DOUBLED, UPPER(VC) || 'x' AS SHOUTED, SYSTIMESTAMP AS NOW_TZ FROM "+table+" t")
 	if err != nil {
 		t.Fatal(err)
@@ -65,7 +65,8 @@ func TestQueryColumnsReadsNoRow(t *testing.T) {
 	table := o.CreateTable("ROWS", "ID NUMBER(4)")
 	o.Exec("INSERT INTO " + table + " VALUES (7)")
 
-	got, err := o.Database().QueryColumns(ctx, "SELECT ID, 1 / (ID - ID) AS RATIO FROM "+table)
+	d := connected(t)
+	got, err := d.QueryColumns(ctx, "SELECT ID, 1 / (ID - ID) AS RATIO FROM "+table)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +75,7 @@ func TestQueryColumnsReadsNoRow(t *testing.T) {
 		t.Errorf("columns:\n got %+v\nwant %+v", got, want)
 	}
 
-	got, err = o.Database().QueryColumns(ctx, "WITH r AS (SELECT ID FROM "+table+")\nSELECT ID AS \"n\" FROM r ORDER BY ID -- newest last")
+	got, err = d.QueryColumns(ctx, "WITH r AS (SELECT ID FROM "+table+")\nSELECT ID AS \"n\" FROM r ORDER BY ID -- newest last")
 	if want := []source.Column{{Name: "n", Type: "BIGINT", Nullable: true}}; err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("a WITH query ending in a comment: %+v, %v", got, err)
 	}
@@ -87,6 +88,7 @@ func TestQueryColumnsOfAQueryThatCannotBeDescribedSaysWhy(t *testing.T) {
 	o := testdb.NewOracle(t)
 	ctx := context.Background()
 	table := o.CreateTable("X", "ID NUMBER(4), X XMLTYPE")
+	d := connected(t)
 	for query, says := range map[string]string{
 		"SELECT ID FROM " + o.Table("NO_SUCH_TABLE"):      "ORA-00942",
 		"SELECT NO_SUCH_COLUMN FROM " + table:             "ORA-00904",
@@ -96,7 +98,7 @@ func TestQueryColumnsOfAQueryThatCannotBeDescribedSaysWhy(t *testing.T) {
 		"-- all of it\n/* really */ DELETE FROM " + table: "SELECT or WITH",
 		"SELECT ID FROM " + table + ";\n":                 "semicolon",
 	} {
-		_, err := o.Database().QueryColumns(ctx, query)
+		_, err := d.QueryColumns(ctx, query)
 		if err == nil || !strings.Contains(err.Error(), says) {
 			t.Errorf("%s\n gave %v, want an error saying %q", query, err, says)
 			continue

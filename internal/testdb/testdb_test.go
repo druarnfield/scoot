@@ -193,7 +193,7 @@ func TestTheOracleSweepDropsOnlyOldObjectsOfItsPrefix(t *testing.T) {
 	o.Admin("CREATE TABLE " + o.Table("LEFT") + " (ID NUMBER(10))")
 	o.Admin("CREATE VIEW " + o.Table("LEFT_V") + " AS SELECT ID FROM " + o.Table("LEFT"))
 	sweep := func(olderThan time.Duration) error {
-		return dropOracleObjects(ctx, oracleShared.db, o.ora, o.prefix, olderThan)
+		return dropOracleObjects(ctx, o.db, o.prefix, olderThan)
 	}
 	t.Cleanup(func() { _ = sweep(0) })
 
