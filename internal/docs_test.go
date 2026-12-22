@@ -151,6 +151,7 @@ func TestDocsCoverTheSSASSource(t *testing.T) {
 			"adomd variable": {"SCOOT_TEST_SSAS_ADOMD"},
 			"one recorder":   {"one recorder for both", "TestLiveAWorkloadsStatementIsAnsweredInItsForm"},
 			"CI jobs":        {"SSAS paths", "SSAS live", "Race detector"},
+			"windows job":    {"Windows build and tests", "windows-2025", "scoot.exe", ".gitattributes", "not pinned"},
 			"required check": {"required status checks", "Owed by the owner", "touched.sh"},
 			"VM targets":     {"make test-ssas-parity", "--file-variables", "every address it resolves to"},
 			"check 8":        {"has run only against the fake"},

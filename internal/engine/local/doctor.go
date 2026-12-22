@@ -8,7 +8,6 @@ import (
 	"os"
 	"slices"
 	"strings"
-	"syscall"
 
 	"github.com/druarnfield/scoot/internal/definition"
 	"github.com/druarnfield/scoot/internal/duck"
@@ -217,12 +216,12 @@ func (d *doctor) tempDir() {
 	}
 	probe.Close()
 	os.Remove(probe.Name())
-	var fs syscall.Statfs_t
-	if err := syscall.Statfs(path, &fs); err != nil {
+	free, err := freeSpace(path)
+	if err != nil {
 		d.check(engine.CheckTempDir, path, true, "writable; its free space could not be read: %v", err)
 		return
 	}
-	d.check(engine.CheckTempDir, path, true, "writable; %s free", bytesText(fs.Bavail*uint64(fs.Bsize)))
+	d.check(engine.CheckTempDir, path, true, "writable; %s free", bytesText(free))
 }
 
 // bytesText writes a size in the largest binary unit that keeps it at one

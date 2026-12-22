@@ -14,6 +14,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -740,6 +741,23 @@ func TestDoctorReportsTheMemoryLimitAndFailsOneDuckDBRefuses(t *testing.T) {
 	if c := check(t, result, engine.CheckMemoryLimit, "engine"); c.OK || !strings.Contains(c.Message, engine.EnvMemoryLimit) {
 		t.Errorf("memory_limit = %+v; want a failure naming %s", c, engine.EnvMemoryLimit)
 	}
+}
+
+// The free space of the temp directory is read from the disk it is on, on
+// each platform: the Windows job runs this on a real Windows disk. It needs no
+// extension, so it runs where none can be loaded.
+func TestDoctorReadsTheFreeSpaceOfTheTempDirectory(t *testing.T) {
+	t.Parallel()
+	spill := filepath.Join(t.TempDir(), "spill")
+	result, err := doctor(t, map[string]string{engine.EnvExtensionDir: t.TempDir(), engine.EnvTempDir: spill}, engine.DoctorRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := check(t, result, engine.CheckTempDir, spill)
+	if !c.OK || !regexp.MustCompile(`^writable; [0-9.]+ (KiB|MiB|GiB|TiB) free$`).MatchString(c.Message) {
+		t.Errorf("temp_dir = %+v; want it writable and its free space read", c)
+	}
+	t.Logf("temp_dir %s: %s", spill, c.Message)
 }
 
 func TestDoctorFailsATempDirectoryThatCannotBeWrittenTo(t *testing.T) {

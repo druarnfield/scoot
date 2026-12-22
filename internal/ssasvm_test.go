@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -47,9 +48,13 @@ SSAS_LOOKUP_PORT=2382
 }
 
 // onVM runs a command through the script, with this connection.env in the
-// home directory, or none when it is empty.
+// home directory, or none when it is empty. The script is bash, and its tests
+// stay on Linux: on Windows they are skipped.
 func onVM(t *testing.T, env string, command ...string) (string, error) {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("scripts/ssas-vm.sh is a bash script: its tests run on Linux")
+	}
 	home := t.TempDir()
 	if env != "" {
 		if err := os.Mkdir(filepath.Join(home, "ssas"), 0o700); err != nil {

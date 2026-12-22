@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -31,9 +32,13 @@ func script(t *testing.T, env []string, name string, args ...string) result {
 	return scriptIn(t, root, env, name, args...)
 }
 
-// scriptIn runs a script of the copy of the repository at root.
+// scriptIn runs a script of the copy of the repository at root. The scripts
+// are bash, and their tests stay on Linux: on Windows they are skipped.
 func scriptIn(t *testing.T, root string, env []string, name string, args ...string) result {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skipf("%s is a bash script: its tests run on Linux", name)
+	}
 	var stdout, stderr bytes.Buffer
 	cmd := exec.Command(filepath.Join(root, "scripts", name), args...)
 	cmd.Env = append(os.Environ(), env...)

@@ -76,6 +76,49 @@ jobs:
       - name: Go tests against the test databases, with -race
         run: make test-race
 
+  # scoot.exe built natively with cgo, and the Go tests that need no database.
+  # The MinGW-w64 GCC is the one already on the runner image, not pinned: an
+  # image that moves to a GCC the prebuilt DuckDB of the driver does not link
+  # with (GCC 16) shows here as a failed build. Until the SQL Server target
+  # cutover no command that opens DuckDB works on Windows (start-up loads
+  # mssql, which has no Windows build), so this proves the build and these
+  # tests only. The bash-driven tests skip themselves here; the lint, the race
+  # detector, the database tests and the image tests are the Linux jobs'.
+  windows:
+    name: Windows build and tests
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      CGO_ENABLED: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Toolchain
+        run: |
+          go version
+          which gcc
+          gcc --version | head -1
+      # Built outside the checkout: a test reads every file of the repository.
+      - name: Build scoot.exe
+        run: go build -o "$RUNNER_TEMP/scoot.exe" ./cmd/scoot
+      - name: Vet
+        run: |
+          go vet ./...
+          go vet -tags scoot_stagepoints ./...
+      # No SCOOT_TEST_* variable is set, so every test that needs a database
+      # or the extensions skips itself. The doctor's free-space line is read
+      # off the runner's disk by TestDoctorReadsTheFreeSpaceOfTheTempDirectory.
+      - name: Go tests with no database
+        run: go test -count=1 ./...
+      # The same test again, with its line in the log.
+      - name: The doctor's free-space line on this disk
+        run: go test -count=1 -v -run '^TestDoctorReadsTheFreeSpaceOfTheTempDirectory$' ./internal/engine/local
+
   # Whether the change touches the SSAS code, for the two jobs below.
   ssas-touched:
     name: SSAS paths
