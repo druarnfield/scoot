@@ -10,6 +10,7 @@ package testdb
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/hex"
 	"fmt"
 	"os"
@@ -176,6 +177,7 @@ func Main(m *testing.M) int {
 		oracleShared.db.Close()
 	}
 	shared2017.close()
+	closeProduct()
 	if !dropOwn() && code == 0 {
 		code = 1
 	}
@@ -204,8 +206,8 @@ const reachWithin = 90 * time.Second
 
 func check(ctx context.Context) error {
 	dir, haveDir := ExtensionDir()
-	target, haveTarget := MSSQL("master")
-	old, haveOld := MSSQL2017("master")
+	_, haveTarget := MSSQL("master")
+	_, haveOld := MSSQL2017("master")
 	ora, haveOracle := Oracle()
 	if required() {
 		switch {
@@ -222,46 +224,23 @@ func check(ctx context.Context) error {
 	if !haveDir || !(haveTarget || haveOld || haveOracle) {
 		return nil
 	}
-	names := []string{"mssql"}
-	if haveOracle {
-		names = append(names, "oracle_scanner")
-	}
-	db, err := open(ctx, dir, names...)
-	if err != nil {
-		return err
-	}
-	defer db.Close()
-
 	if haveTarget {
-		err := waitFor(ctx, "SQL Server 2019", func() error {
-			srv, err := mssql.Connect(ctx, db, "target", target)
-			if err != nil {
-				return err
-			}
-			defer srv.Close()
-			_, err = srv.Exec(ctx, dropDatabases(DatabasePrefix, leftoverAge))
-			return err
-		})
-		if err != nil {
+		if err := waitFor(ctx, "SQL Server 2019", func() error { return shared.sweep(ctx) }); err != nil {
 			return err
 		}
 	}
 	if haveOld {
-		err := waitFor(ctx, "SQL Server 2017", func() error {
-			srv, err := mssql.Connect(ctx, db, "old", old)
-			if err != nil {
-				return err
-			}
-			defer srv.Close()
-			_, err = srv.Exec(ctx, dropDatabases(DatabasePrefix, leftoverAge))
-			return err
-		})
-		if err != nil {
+		if err := waitFor(ctx, "SQL Server 2017", func() error { return shared2017.sweep(ctx) }); err != nil {
 			return err
 		}
 	}
 	if haveOracle {
-		err := waitFor(ctx, "Oracle", func() error {
+		db, err := open(ctx, dir, "oracle_scanner")
+		if err != nil {
+			return err
+		}
+		defer db.Close()
+		err = waitFor(ctx, "Oracle", func() error {
 			_, err := oracle.Connect(ctx, db, "ora", ora)
 			return err
 		})
@@ -325,106 +304,6 @@ func open(ctx context.Context, dir string, names ...string) (*duck.DB, error) {
 	return duck.Open(ctx, duck.Options{ExtensionDir: dir, Extensions: exts})
 }
 
-// shared is the one connection the tests of a package use for their own
-// fixture and checking statements on SQL Server 2019, and shared2017 the one
-// for SQL Server 2017. The engine under test never uses them.
-var (
-	shared     = connection{server: MSSQL}
-	shared2017 = connection{server: MSSQL2017}
-)
-
-type connection struct {
-	// server gives the instance's configuration, opening in a database.
-	server func(database string) (mssql.Config, bool)
-	once   sync.Once
-	db     *duck.DB
-	srv    *mssql.Server
-	err    error
-	// mu guards made, which the signal handler reads while a test may be
-	// making the database.
-	mu sync.Mutex
-	// made says this binary's database was asked for on the instance, so
-	// there may be one to drop.
-	made bool
-}
-
-// get makes this binary's database on the instance the first time it is
-// called, and connects to it.
-func (c *connection) get() (*mssql.Server, error) {
-	c.once.Do(func() {
-		ctx := context.Background()
-		dir, _ := ExtensionDir()
-		if c.db, c.err = open(ctx, dir, "mssql"); c.err != nil {
-			return
-		}
-		c.mu.Lock()
-		c.made = true
-		c.mu.Unlock()
-		master, err := c.onMaster(ctx, c.db)
-		if err != nil {
-			c.err = err
-			return
-		}
-		_, c.err = master.Exec(ctx, "CREATE DATABASE "+sqltext.Bracket(Database()))
-		master.Close()
-		if c.err != nil {
-			return
-		}
-		cfg, _ := c.server(Database())
-		c.srv, c.err = mssql.Connect(ctx, c.db, "fixtures", cfg)
-	})
-	return c.srv, c.err
-}
-
-func (c *connection) close() {
-	if c.db != nil {
-		c.db.Close()
-	}
-}
-
-// onMaster connects to the instance's master database in the given DuckDB.
-func (c *connection) onMaster(ctx context.Context, db *duck.DB) (*mssql.Server, error) {
-	cfg, _ := c.server("master")
-	return mssql.Connect(ctx, db, "admin", cfg)
-}
-
-// drop removes this binary's database from the instance, and any database a
-// test made beside it, when the binary made one there. It uses a DuckDB of
-// its own, so it works while tests are still using the shared one.
-func (c *connection) drop() error {
-	c.mu.Lock()
-	made := c.made
-	c.mu.Unlock()
-	if !made {
-		return nil
-	}
-	ctx := context.Background()
-	dir, _ := ExtensionDir()
-	db, err := open(ctx, dir, "mssql")
-	if err != nil {
-		return err
-	}
-	defer db.Close()
-	master, err := c.onMaster(ctx, db)
-	if err != nil {
-		return err
-	}
-	defer master.Close()
-	if _, err := master.Exec(ctx, dropDatabases(Database(), 0)); err != nil {
-		return err
-	}
-	rows, err := master.Query(ctx, fmt.Sprintf("SELECT name FROM sys.databases WHERE LEFT(name, %d) = %s",
-		len([]rune(Database())), sqltext.NString(Database())))
-	if err != nil {
-		return err
-	}
-	if len(rows) > 0 {
-		cfg, _ := c.server("master")
-		return fmt.Errorf("%v could not be dropped from %s:%d", rows, cfg.Host, cfg.Port)
-	}
-	return nil
-}
-
 // Fixture is one test's own corner of its binary's database: a project name no
 // other test has, which gives it its own state rows, and a randomly named
 // schema for its targets and its source objects. Everything in it is dropped
@@ -435,7 +314,7 @@ type Fixture struct {
 	Project string
 	// Schema is the test's schema in the test database.
 	Schema string
-	srv    *mssql.Server
+	db     *sql.DB
 }
 
 // New gives a test its fixture. The test is skipped when no SQL Server 2019
@@ -450,12 +329,12 @@ func New(t *testing.T) *Fixture {
 	if !underMain.Load() {
 		t.Fatal("this package has no test main that calls testdb.Main, so nothing would drop its database: add\n\tfunc TestMain(m *testing.M) { os.Exit(testdb.Main(m)) }")
 	}
-	srv, err := shared.get()
+	db, err := shared.get()
 	if err != nil {
 		t.Fatalf("connect to the test database: %v", err)
 	}
 	id := randomID()
-	f := &Fixture{t: t, Project: "p_" + id, Schema: "t_" + id, srv: srv}
+	f := &Fixture{t: t, Project: "p_" + id, Schema: "t_" + id, db: db}
 	f.Exec(fmt.Sprintf("EXEC(N'CREATE SCHEMA %s')", sqltext.Bracket(f.Schema)))
 	t.Cleanup(f.drop)
 	return f
@@ -464,7 +343,7 @@ func New(t *testing.T) *Fixture {
 // Exec runs a statement on SQL Server 2019, in the test database.
 func (f *Fixture) Exec(tsql string) {
 	f.t.Helper()
-	if _, err := f.srv.Exec(context.Background(), tsql); err != nil {
+	if _, err := execOn(context.Background(), f.db, tsql); err != nil {
 		f.t.Fatalf("%s\n%v", tsql, err)
 	}
 }
@@ -473,16 +352,12 @@ func (f *Fixture) Exec(tsql string) {
 // returns its rows.
 func (f *Fixture) Query(tsql string) [][]any {
 	f.t.Helper()
-	rows, err := f.srv.Query(context.Background(), tsql)
+	rows, err := queryOn(context.Background(), f.db, tsql)
 	if err != nil {
 		f.t.Fatalf("%s\n%v", tsql, err)
 	}
 	return rows
 }
-
-// Server is the fixture connection itself, for a test of the access
-// packages.
-func (f *Fixture) Server() *mssql.Server { return f.srv }
 
 // Table is a table of the test's schema, written for a statement or a
 // project file.
@@ -512,7 +387,7 @@ func (f *Fixture) drop() {
 			table, table, sqltext.NString(f.Project)))
 	}
 	for _, stmt := range stmts {
-		if _, err := f.srv.Exec(ctx, stmt); err != nil {
+		if _, err := execOn(ctx, f.db, stmt); err != nil {
 			f.t.Errorf("clean up: %s\n%v", stmt, err)
 		}
 	}
@@ -544,8 +419,8 @@ func (f *Fixture) Env() map[string]string {
 // only: a schema of the fixture's name in the test database there, dropped
 // when the test ends.
 type SQLServer2017 struct {
-	f   *Fixture
-	srv *mssql.Server
+	f  *Fixture
+	db *sql.DB
 }
 
 // SQLServer2017 gives the test its schema on SQL Server 2017. The test is
@@ -555,15 +430,15 @@ func (f *Fixture) SQLServer2017() *SQLServer2017 {
 	if _, have := MSSQL2017(""); !have {
 		f.t.Skipf("needs SQL Server 2017: set %s, or run `make test-integration`", EnvMSSQL2017Password)
 	}
-	srv, err := shared2017.get()
+	db, err := shared2017.get()
 	if err != nil {
 		f.t.Fatalf("connect to SQL Server 2017: %v", err)
 	}
-	old := &SQLServer2017{f: f, srv: srv}
+	old := &SQLServer2017{f: f, db: db}
 	old.Exec(fmt.Sprintf("EXEC(N'CREATE SCHEMA %s')", sqltext.Bracket(f.Schema)))
 	f.t.Cleanup(func() {
 		for _, stmt := range dropSchema(f.Schema) {
-			if _, err := srv.Exec(context.Background(), stmt); err != nil {
+			if _, err := execOn(context.Background(), db, stmt); err != nil {
 				f.t.Errorf("clean up SQL Server 2017: %s\n%v", stmt, err)
 			}
 		}
@@ -574,7 +449,7 @@ func (f *Fixture) SQLServer2017() *SQLServer2017 {
 // Exec runs a statement on SQL Server 2017, in the test database.
 func (o *SQLServer2017) Exec(tsql string) {
 	o.f.t.Helper()
-	if _, err := o.srv.Exec(context.Background(), tsql); err != nil {
+	if _, err := execOn(context.Background(), o.db, tsql); err != nil {
 		o.f.t.Fatalf("%s\n%v", tsql, err)
 	}
 }
@@ -583,7 +458,7 @@ func (o *SQLServer2017) Exec(tsql string) {
 // returns its rows.
 func (o *SQLServer2017) Query(tsql string) [][]any {
 	o.f.t.Helper()
-	rows, err := o.srv.Query(context.Background(), tsql)
+	rows, err := queryOn(context.Background(), o.db, tsql)
 	if err != nil {
 		o.f.t.Fatalf("%s\n%v", tsql, err)
 	}
@@ -636,31 +511,6 @@ user: {env: %s}
 password: {env: %s}
 trust_server_certificate: true
 `, EnvMSSQLHost, EnvMSSQLPort, Database(), EnvMSSQLUser, EnvMSSQLPassword)
-}
-
-// NewDatabase makes a database of the test's own on SQL Server 2019 and
-// connects to it, for a test that cannot share its binary's database with
-// the binary's other tests: one that needs the state schema missing, or at a
-// version of its choosing. Its name starts with the binary's database's, and
-// it is dropped when the test ends.
-func NewDatabase(t *testing.T) *mssql.Server {
-	t.Helper()
-	f := New(t)
-	ctx := context.Background()
-	name := Database() + "_" + f.Schema
-	f.Exec("CREATE DATABASE " + sqltext.Bracket(name))
-	cfg, _ := MSSQL(name)
-	srv, err := mssql.Connect(ctx, shared.db, "db_"+f.Schema, cfg)
-	t.Cleanup(func() {
-		if srv != nil {
-			srv.Close()
-		}
-		f.Exec(fmt.Sprintf("ALTER DATABASE %[1]s SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE %[1]s", sqltext.Bracket(name)))
-	})
-	if err != nil {
-		t.Fatalf("connect to %s: %v", name, err)
-	}
-	return srv
 }
 
 // OracleSchema is the schema on the Oracle database the tests keep their

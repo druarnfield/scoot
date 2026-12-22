@@ -98,7 +98,8 @@ Oracle is a source only: scoot keeps no state there, so there is nothing whose s
 - SQL Server 2017 is a source only. `old := f.SQLServer2017()` gives the test a schema of the same name there, in a database of the same name as the binary's, with its own `Exec`, `Query` and `SourceFile`; the test is skipped when no SQL Server 2017 is named. The type cell matrix in `internal/engine/local/types_test.go` runs against both servers this way.
 - Write fixture rows out row by row. Generate rows only for a volume test or the 100,000-row slice boundary.
 - A test that needs the state schema missing, or at a version of its choosing, cannot share its binary's database with the binary's other tests: `testdb.NewDatabase(t)` gives it a database of its own. A test that makes a database itself (one with another collation, say) starts its name with `testdb.Database()` and drops it when it ends.
-- There is no Go SQL Server driver in scoot, and none in the tests: fixture and checking statements go through `f.Exec` and `f.Query`, which use the same extension the engine does.
+- Fixture and checking statements on SQL Server go through [go-mssqldb](https://github.com/microsoft/go-mssqldb) v1.12.0 as released, and never through what the engine under test uses: `f.Exec`, `f.Query`, and `f.Begin` for a session of its own that holds a transaction or one of scoot's locks. A database of the test's own (`testdb.NewDatabase`) has the same three. `Server()` on either is scoot's own connection: only for calling scoot's code that takes one, never for a fixture or a check.
+- **Temporary, until the SQL Server target cutover** ([#209](https://github.com/druarnfield/scoot/issues/209), change 7): the tests use go-mssqldb and the product does not. `internal/imports_test.go` lets only `internal/testdb` import it. That cutover moves the product to go-mssqldb too, with `internal/mssql` as its only importer there.
 
 ## The cutover parity harness
 

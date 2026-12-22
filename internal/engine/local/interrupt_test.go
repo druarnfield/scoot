@@ -191,13 +191,13 @@ func TestACancelledRunStopsInTimeEvenWhenItsLoadTableCannotBeDropped(t *testing.
 
 	// Once the load table is filled another session locks it, and the run
 	// is cancelled: the drop can only wait.
-	var holder *mssql.Tx
+	var holder *testdb.Session
 	run := runCancelling(t, env(f.Env()), engine.RunRequest{ProjectDir: dir}, func(ev engine.Event, cancel func()) {
 		if ev.Event != engine.EventStageFinished || !is(ev, engine.EventStageFinished, "dst") || *ev.Stage != engine.StageLoad {
 			return
 		}
 		var err error
-		if holder, err = f.Server().Begin(ctx); err != nil {
+		if holder, err = f.Begin(ctx); err != nil {
 			t.Error(err)
 			return
 		}
@@ -275,6 +275,7 @@ func someRunID(t *testing.T) string {
 func stateSchema(t *testing.T, f *testdb.Fixture) {
 	t.Helper()
 	ctx := context.Background()
+	// Migrate is scoot's own code, and takes a transaction of scoot's own.
 	tx, err := f.Server().Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -348,7 +349,7 @@ func TestARunMarksTheRowsOfDeadRunsInterruptedBeforeItStarts(t *testing.T) {
 	half := recordedRun(t, f, f.Project, "test", "interrupted", "running")
 	// A run as old that is alive: its process holds its lock.
 	alive := recordedRun(t, f, f.Project, "test", "running", "running")
-	holder, err := f.Server().Begin(ctx)
+	holder, err := f.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -442,7 +443,7 @@ func TestCancellingARunWhoseSourceIsSilentStillStopsInTime(t *testing.T) {
 
 	// Another session holds the source table, so the extract's SELECT waits
 	// and SQL Server sends nothing: the extension cannot be interrupted.
-	holder, err := f.Server().Begin(ctx)
+	holder, err := f.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}

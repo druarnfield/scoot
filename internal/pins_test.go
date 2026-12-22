@@ -106,6 +106,11 @@ func TestDependabotCoversEverythingButTheDuckDBDriver(t *testing.T) {
 	if !regexp.MustCompile(`(?s)ignore:.*- dependency-name: "github\.com/sijms/go-ora/v3"`).MatchString(entries["gomod"]) {
 		t.Error("the gomod entry does not ignore go-ora")
 	}
+	// go-mssqldb moves by hand too: the changed driver of the SQL Server
+	// cutover is based on the version pinned here (#209, sections 6 and 7).
+	if !regexp.MustCompile(`(?s)ignore:.*- dependency-name: "github\.com/microsoft/go-mssqldb"`).MatchString(entries["gomod"]) {
+		t.Error("the gomod entry does not ignore go-mssqldb")
+	}
 	dockerfile, err := os.ReadFile("../Dockerfile")
 	if err != nil {
 		t.Fatal(err)
@@ -137,6 +142,23 @@ func TestTheNTLMModuleIsPinnedToTheCommitThatExportsTheSessionKey(t *testing.T) 
 	const commit = "5846b35b583b"
 	if got := string(m[1]); !strings.HasSuffix(got, "-"+commit) {
 		t.Errorf("go.mod requires go-ntlmssp %s; it is pinned to commit %s", got, commit)
+	}
+}
+
+// TestTheTestsReachSQLServerThroughGoMSSQLDBAsReleased holds go-mssqldb at the
+// release the changed driver will be based on, with no replace: until the SQL
+// Server target cutover it is upstream's own code (Go drivers spec #209,
+// change 5).
+func TestTheTestsReachSQLServerThroughGoMSSQLDBAsReleased(t *testing.T) {
+	mod, err := os.ReadFile(filepath.Join("..", "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !regexp.MustCompile(`(?m)^(?:require |\t)github\.com/microsoft/go-mssqldb v1\.12\.0$`).Match(mod) {
+		t.Error("go.mod has no direct require line for github.com/microsoft/go-mssqldb v1.12.0")
+	}
+	if regexp.MustCompile(`(?m)^(?:replace |\t)github\.com/microsoft/go-mssqldb\b.*=>`).Match(mod) {
+		t.Error("go.mod replaces github.com/microsoft/go-mssqldb; the tests use it as released")
 	}
 }
 

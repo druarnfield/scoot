@@ -15,6 +15,7 @@ import (
 func TestSweepsAtTheSameTimeAreSafe(t *testing.T) {
 	t.Parallel()
 	srv := testdb.NewDatabase(t)
+	scoot := srv.Server()
 	ctx := context.Background()
 	if err := migrate(t, srv); err != nil {
 		t.Fatal(err)
@@ -55,7 +56,7 @@ VALUES (N'%s', N'%s', N'p', N'db.s.%s', N'full', SYSUTCDATETIME(), N'running')`,
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			swept, err := state.Sweep(ctx, srv, "p", "e")
+			swept, err := state.Sweep(ctx, scoot, "p", "e")
 			if err != nil {
 				t.Errorf("a sweep failed beside another: %v", err)
 			}
@@ -92,6 +93,7 @@ VALUES (N'%s', N'%s', N'p', N'db.s.%s', N'full', SYSUTCDATETIME(), N'running')`,
 func TestSweepDoesNotWaitForARowALiveRunIsWriting(t *testing.T) {
 	t.Parallel()
 	srv := testdb.NewDatabase(t)
+	scoot := srv.Server()
 	ctx := context.Background()
 	if err := migrate(t, srv); err != nil {
 		t.Fatal(err)
@@ -128,7 +130,7 @@ VALUES (N'%s', N'a', N'p', N'db.s.a', N'full', SYSUTCDATETIME(), N'running')`, i
 
 	within, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	swept, err := state.Sweep(within, srv, "p", "e")
+	swept, err := state.Sweep(within, scoot, "p", "e")
 	if err != nil {
 		t.Fatalf("the sweep waited for the live run's row: %v", err)
 	}

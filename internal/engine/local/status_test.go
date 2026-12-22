@@ -161,7 +161,7 @@ func TestStatusShowsARunningRowWhoseRunLockIsFreeAsInterruptedAndWritesNothing(t
 	pipelineRun(f, dead, "gone", "running")
 	alive := recordedRun(t, f, f.Project, "test", "running")
 	pipelineRun(f, alive, "alive", "running")
-	holder, err := f.Server().Begin(ctx)
+	holder, err := f.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}

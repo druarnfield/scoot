@@ -1,0 +1,384 @@
+package testdb
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"sync"
+	"testing"
+	"time"
+
+	mssqldb "github.com/microsoft/go-mssqldb"
+	"github.com/microsoft/go-mssqldb/msdsn"
+
+	"github.com/druarnfield/scoot/internal/duck"
+	"github.com/druarnfield/scoot/internal/mssql"
+	"github.com/druarnfield/scoot/internal/sqltext"
+)
+
+// openSQLServer gives connections to an instance through go-mssqldb, which
+// is how every fixture and checking statement reaches SQL Server. The engine
+// under test never uses them. Nothing is dialled yet.
+func openSQLServer(cfg mssql.Config) (*sql.DB, error) {
+	host := cfg.Host
+	if cfg.HostNameInCertificate != "" {
+		host = cfg.HostNameInCertificate
+	}
+	tls, err := msdsn.SetupTLS("", "", cfg.TrustServerCertificate, host, "")
+	if err != nil {
+		return nil, err
+	}
+	// The settings are given as a value: no connection URL holds the
+	// password.
+	return sql.OpenDB(mssqldb.NewConnectorConfig(msdsn.Config{
+		Host: cfg.Host, Port: uint64(cfg.Port), Database: cfg.Database, User: cfg.User, Password: cfg.Password,
+		Encryption: msdsn.EncryptionRequired, TLSConfig: tls, TrustServerCertificate: cfg.TrustServerCertificate,
+		HostInCertificateProvided: cfg.HostNameInCertificate != "",
+		AppName:                   "scoot testdb",
+		Protocols:                 []string{"tcp"},
+		DialTimeout:               15 * time.Second,
+		KeepAlive:                 30 * time.Second,
+		Encoding:                  msdsn.EncodeParameters{Timezone: time.UTC},
+	})), nil
+}
+
+// statements is what a pool of connections and a transaction share.
+type statements interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
+func execOn(ctx context.Context, r statements, tsql string) (int64, error) {
+	result, err := r.ExecContext(ctx, tsql)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+// queryOn runs a batch and returns the rows of its first result. The rest of
+// the reply is read too: a batch can fail after its first rows.
+func queryOn(ctx context.Context, r statements, tsql string) ([][]any, error) {
+	rows, err := r.QueryContext(ctx, tsql)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	types, err := rows.ColumnTypes()
+	if err != nil {
+		return nil, err
+	}
+	out := [][]any{}
+	for rows.Next() {
+		row := make([]any, len(types))
+		into := make([]any, len(types))
+		for i := range row {
+			into[i] = &row[i]
+		}
+		if err := rows.Scan(into...); err != nil {
+			return nil, err
+		}
+		for i, t := range types {
+			if row[i], err = readable(t.DatabaseTypeName(), row[i]); err != nil {
+				return nil, err
+			}
+		}
+		out = append(out, row)
+	}
+	for rows.NextResultSet() {
+		for rows.Next() {
+		}
+	}
+	return out, rows.Err()
+}
+
+// readable gives the types the driver hands over as bare bytes as the text
+// SQL Server writes for them. Every other value stays as it came: the
+// readers of internal/mssql read them.
+func readable(typ string, v any) (any, error) {
+	b, isBytes := v.([]byte)
+	if !isBytes {
+		return v, nil
+	}
+	switch typ {
+	case "DECIMAL", "NUMERIC", "MONEY", "SMALLMONEY":
+		return string(b), nil
+	case "UNIQUEIDENTIFIER":
+		var id mssqldb.UniqueIdentifier
+		if err := id.Scan(b); err != nil {
+			return nil, err
+		}
+		return id.String(), nil
+	}
+	return v, nil
+}
+
+// shared is the connections the tests of a package use for their own fixture
+// and checking statements on SQL Server 2019, and shared2017 those for SQL
+// Server 2017. The engine under test never uses them.
+var (
+	shared     = connection{server: MSSQL}
+	shared2017 = connection{server: MSSQL2017}
+)
+
+type connection struct {
+	// server gives the instance's configuration, opening in a database.
+	server func(database string) (mssql.Config, bool)
+	once   sync.Once
+	db     *sql.DB
+	err    error
+	// mu guards made, which the signal handler reads while a test may be
+	// making the database.
+	mu sync.Mutex
+	// made says this binary's database was asked for on the instance, so
+	// there may be one to drop.
+	made bool
+}
+
+// get makes this binary's database on the instance the first time it is
+// called, and connects to it.
+func (c *connection) get() (*sql.DB, error) {
+	c.once.Do(func() {
+		c.mu.Lock()
+		c.made = true
+		c.mu.Unlock()
+		c.err = c.onMaster(func(master *sql.DB) error {
+			_, err := master.Exec("CREATE DATABASE " + sqltext.Bracket(Database()))
+			return err
+		})
+		if c.err != nil {
+			return
+		}
+		cfg, _ := c.server(Database())
+		c.db, c.err = openSQLServer(cfg)
+	})
+	return c.db, c.err
+}
+
+func (c *connection) close() {
+	if c.db != nil {
+		c.db.Close()
+	}
+}
+
+// onMaster gives a function connections to the instance's master database.
+func (c *connection) onMaster(do func(master *sql.DB) error) error {
+	cfg, _ := c.server("master")
+	master, err := openSQLServer(cfg)
+	if err != nil {
+		return err
+	}
+	defer master.Close()
+	return do(master)
+}
+
+// sweep drops what killed runs left on the instance.
+func (c *connection) sweep(ctx context.Context) error {
+	return c.onMaster(func(master *sql.DB) error {
+		_, err := execOn(ctx, master, dropDatabases(DatabasePrefix, leftoverAge))
+		return err
+	})
+}
+
+// drop removes this binary's database from the instance, and any database a
+// test made beside it, when the binary made one there. Its connections are
+// its own, so it works while tests are still using the shared ones.
+func (c *connection) drop() error {
+	c.mu.Lock()
+	made := c.made
+	c.mu.Unlock()
+	if !made {
+		return nil
+	}
+	ctx := context.Background()
+	return c.onMaster(func(master *sql.DB) error {
+		if _, err := execOn(ctx, master, dropDatabases(Database(), 0)); err != nil {
+			return err
+		}
+		rows, err := queryOn(ctx, master, fmt.Sprintf("SELECT name FROM sys.databases WHERE LEFT(name, %d) = %s",
+			len([]rune(Database())), sqltext.NString(Database())))
+		if err != nil {
+			return err
+		}
+		if len(rows) > 0 {
+			cfg, _ := c.server("master")
+			return fmt.Errorf("%v could not be dropped from %s:%d", rows, cfg.Host, cfg.Port)
+		}
+		return nil
+	})
+}
+
+// product is scoot's own way to SQL Server, opened when a test first asks
+// for it as the thing it tests. No fixture and no check goes through it.
+var product struct {
+	once sync.Once
+	db   *duck.DB
+	srv  *mssql.Server
+	err  error
+}
+
+func productServer() (*mssql.Server, error) {
+	p := &product
+	p.once.Do(func() {
+		ctx := context.Background()
+		dir, _ := ExtensionDir()
+		if p.db, p.err = open(ctx, dir, "mssql"); p.err != nil {
+			return
+		}
+		cfg, _ := MSSQL(Database())
+		p.srv, p.err = mssql.Connect(ctx, p.db, "product", cfg)
+	})
+	return p.srv, p.err
+}
+
+func closeProduct() {
+	if product.db != nil {
+		product.db.Close()
+	}
+}
+
+// Server is scoot's own access to the test database, for a test of the
+// access packages, which it is the subject of. A fixture or a check uses
+// Exec, Query and Begin.
+func (f *Fixture) Server() *mssql.Server {
+	f.t.Helper()
+	srv, err := productServer()
+	if err != nil {
+		f.t.Fatalf("connect scoot to the test database: %v", err)
+	}
+	return srv
+}
+
+// Begin opens a session of its own on SQL Server 2019, in the test database
+// and in a transaction: another run, or another user of the table, for a
+// test of what the engine does beside one.
+func (f *Fixture) Begin(ctx context.Context) (*Session, error) { return begin(ctx, f.db) }
+
+// Session is one transaction on a connection of its own. Roll it back when
+// the test is done with it.
+type Session struct{ tx *sql.Tx }
+
+func begin(ctx context.Context, db *sql.DB) (*Session, error) {
+	// The transaction lives until it is rolled back, whatever becomes of the
+	// context it was begun in.
+	tx, err := db.BeginTx(context.WithoutCancel(ctx), nil)
+	if err != nil {
+		return nil, err
+	}
+	return &Session{tx: tx}, nil
+}
+
+// Exec runs a statement in the session's transaction.
+func (s *Session) Exec(ctx context.Context, tsql string) (int64, error) {
+	return execOn(ctx, s.tx, tsql)
+}
+
+// Query runs a statement in the session's transaction and returns its rows.
+func (s *Session) Query(ctx context.Context, tsql string) ([][]any, error) {
+	return queryOn(ctx, s.tx, tsql)
+}
+
+// Lock takes an exclusive application lock that lasts as long as the
+// transaction, as a run of scoot does, and says whether it was granted
+// within the wait.
+func (s *Session) Lock(ctx context.Context, resource string, wait time.Duration) (bool, error) {
+	rows, err := s.Query(ctx, fmt.Sprintf(
+		"DECLARE @r int; EXEC @r = sp_getapplock @Resource = %s, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = %d; SELECT @r AS rc",
+		sqltext.NString(resource), wait.Milliseconds()))
+	if err != nil {
+		return false, err
+	}
+	if len(rows) != 1 {
+		return false, errors.New("the lock request returned no result")
+	}
+	switch rc := mssql.Int(rows[0][0]); {
+	case rc >= 0:
+		return true, nil
+	case rc == -1:
+		return false, nil
+	default:
+		return false, fmt.Errorf("sp_getapplock returned %d", rc)
+	}
+}
+
+// Rollback ends the session and lets go of everything it holds. It is safe
+// to call twice, so it can be deferred.
+func (s *Session) Rollback() { _ = s.tx.Rollback() }
+
+// OwnDatabase is a database of one test's own on SQL Server 2019.
+type OwnDatabase struct {
+	t    *testing.T
+	name string
+	cfg  mssql.Config
+	db   *sql.DB
+	// alias is the name scoot's own connection to it has in its DuckDB.
+	alias string
+	srv   *mssql.Server
+}
+
+// NewDatabase makes a database of the test's own on SQL Server 2019 and
+// connects to it, for a test that cannot share its binary's database with
+// the binary's other tests: one that needs the state schema missing, or at a
+// version of its choosing. Its name starts with the binary's database's, and
+// it is dropped when the test ends.
+func NewDatabase(t *testing.T) *OwnDatabase {
+	t.Helper()
+	f := New(t)
+	d := &OwnDatabase{t: t, name: Database() + "_" + f.Schema, alias: "db_" + f.Schema}
+	f.Exec("CREATE DATABASE " + sqltext.Bracket(d.name))
+	d.cfg, _ = MSSQL(d.name)
+	t.Cleanup(func() {
+		if d.srv != nil {
+			d.srv.Close()
+		}
+		if d.db != nil {
+			d.db.Close()
+		}
+		f.Exec(fmt.Sprintf("ALTER DATABASE %[1]s SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE %[1]s", sqltext.Bracket(d.name)))
+	})
+	var err error
+	if d.db, err = openSQLServer(d.cfg); err == nil {
+		// Connected now and not at the first statement: a test that kills a
+		// run's sessions tells them from this one by its being older.
+		err = d.db.Ping()
+	}
+	if err != nil {
+		t.Fatalf("connect to %s: %v", d.name, err)
+	}
+	return d
+}
+
+// Database is the database's name.
+func (d *OwnDatabase) Database() string { return d.name }
+
+// Exec runs a statement in the database.
+func (d *OwnDatabase) Exec(ctx context.Context, tsql string) (int64, error) {
+	return execOn(ctx, d.db, tsql)
+}
+
+// Query runs a statement in the database and returns its rows.
+func (d *OwnDatabase) Query(ctx context.Context, tsql string) ([][]any, error) {
+	return queryOn(ctx, d.db, tsql)
+}
+
+// Begin opens a session of its own in the database, as Fixture.Begin does.
+func (d *OwnDatabase) Begin(ctx context.Context) (*Session, error) { return begin(ctx, d.db) }
+
+// Server is scoot's own access to the database, for the package a test
+// tests. It is opened at the first call, which must come from the test's own
+// goroutine.
+func (d *OwnDatabase) Server() *mssql.Server {
+	d.t.Helper()
+	if d.srv != nil {
+		return d.srv
+	}
+	_, err := productServer()
+	if err == nil {
+		d.srv, err = mssql.Connect(context.Background(), product.db, d.alias, d.cfg)
+	}
+	if err != nil {
+		d.t.Fatalf("connect scoot to %s: %v", d.name, err)
+	}
+	return d.srv
+}

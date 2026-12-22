@@ -164,14 +164,14 @@ func TestTheSweepDropsOnlyOldDatabasesOfItsPrefix(t *testing.T) {
 		})
 	}
 
-	if _, err := f.Server().Exec(ctx, dropDatabases(prefix, leftoverAge)); err != nil {
+	if _, err := execOn(ctx, f.db, dropDatabases(prefix, leftoverAge)); err != nil {
 		t.Fatal(err)
 	}
 	if !exists(f, mine) {
 		t.Fatalf("a sweep of databases older than %v dropped one made a moment ago", leftoverAge)
 	}
 
-	if _, err := f.Server().Exec(ctx, dropDatabases(prefix, 0)); err != nil {
+	if _, err := execOn(ctx, f.db, dropDatabases(prefix, 0)); err != nil {
 		t.Fatal(err)
 	}
 	if exists(f, mine) {
