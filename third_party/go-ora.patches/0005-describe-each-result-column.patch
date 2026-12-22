@@ -1,0 +1,59 @@
+A description of each result column
+
+RawColumns gives each result column's type code, character set, size,
+precision and scale, and whether the sink takes it raw.
+---
+diff --git a/raw_sink.go b/raw_sink.go
+index d70ea04..1aec847 100644
+--- a/raw_sink.go
++++ b/raw_sink.go
+@@ -39,13 +39,48 @@ func (dataSet *DataSet) DrainRaw() error {
+ 	return nil
+ }
+ 
++// RawColumn describes a result column for a sink's decoders.
++type RawColumn struct {
++	Name        string
++	DataType    uint16 // Oracle's type code, as in go-ora's types package
++	TypeName    string // as ColumnTypeDatabaseTypeName
++	Precision   int
++	Scale       int
++	MaxLen      int64
++	CharsetID   int
++	CharsetForm int  // 1 the database character set, 2 the national one
++	Raw         bool // given to RawValue; a query with a column that is not fails at its first row
++}
++
++// RawColumns describes the query's result columns.
++func (dataSet *DataSet) RawColumns() []RawColumn {
++	resultSet := dataSet.currentResultSet()
++	if resultSet.cols == nil {
++		return nil
++	}
++	out := make([]RawColumn, len(*resultSet.cols))
++	for i := range *resultSet.cols {
++		col := &(*resultSet.cols)[i]
++		out[i] = RawColumn{Name: col.Name, DataType: col.DataType, TypeName: dataSet.ColumnTypeDatabaseTypeName(i),
++			Precision: int(col.Precision), Scale: int(int8(col.Scale)), MaxLen: col.MaxLen,
++			CharsetID: col.CharsetID, CharsetForm: col.CharsetForm, Raw: rawReadable(col)}
++	}
++	return out
++}
++
++// rawReadable says whether a column's value is on the wire as one
++// length-prefixed run of bytes, which is what a sink's RawValue takes.
++func rawReadable(col *ParameterInfo) bool {
++	return col.ArraySize == 0 && reusableCoder(col.DataType)
++}
++
+ // readRawRow hands one row's columns to the sink as they stand in the
+ // input buffer.
+ func (stmt *defaultStmt) readRawRow(sink RawSink) error {
+ 	session := stmt.connection.session
+ 	for index := range stmt.columns {
+ 		col := &stmt.columns[index]
+-		if !reusableCoder(col.DataType) || col.ArraySize > 0 {
++		if !rawReadable(col) {
+ 			return fmt.Errorf("column %s: oracle type %d cannot be read raw", col.Name, col.DataType)
+ 		}
+ 		if !col.getDataFromServer {

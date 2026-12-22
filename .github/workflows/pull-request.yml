@@ -44,6 +44,24 @@ jobs:
       - name: Build the image and test it
         run: make test-image
 
+  # The rebuild check of the changed drivers (ADR 0019): each directory of
+  # third_party/ must be the Go proxy's module, at its manifest's version and
+  # hash, with the numbered patches beside it applied, byte for byte; and each
+  # must build for linux/amd64 and windows/amd64. A required check. The module
+  # cache is not restored, so every run downloads from the proxy.
+  third-party:
+    name: Changed drivers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Rebuild third_party/ from the Go proxy and the patches
+        run: make third-party
+
   # The same Go suite under the race detector, as a job of its own: it is
   # several times slower than the plain run and must not hold that one up.
   race:

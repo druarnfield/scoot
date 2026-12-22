@@ -1,0 +1,19 @@
+Read one byte from the input buffer without a slice
+
+GetByte takes a byte already in the input buffer straight from it.
+---
+diff --git a/network/basic_session.go b/network/basic_session.go
+index 39c008b..1aa896b 100644
+--- a/network/basic_session.go
++++ b/network/basic_session.go
+@@ -24,6 +24,10 @@ type basicSession struct {
+ 
+ // GetByte read one uint8 from input buffer
+ func (session *basicSession) GetByte() (uint8, error) {
++	// The usual case, a byte already in the input buffer, needs no slice.
++	if session.inBuffer != nil && session.inBuffer.Len() > 0 {
++		return session.inBuffer.ReadByte()
++	}
+ 	rb, err := session.terminal.read(1)
+ 	if err != nil {
+ 		return 0, err

@@ -146,7 +146,10 @@ func (nego *AdvNego) IsKerberosAuth() bool {
 
 func (nego *AdvNego) Read() error {
 	_, version, count, err := nego.readHeader()
-	if err != nil {
+	// The header's error flag says only that a service refused: the code is
+	// in that service's own header, so read on to it.
+	var flagged *network.OracleError
+	if err != nil && !errors.As(err, &flagged) {
 		return err
 	}
 	nego.version = uint32(version)
@@ -163,6 +166,9 @@ func (nego *AdvNego) Read() error {
 		if err != nil {
 			return err
 		}
+	}
+	if flagged != nil {
+		return flagged
 	}
 	nego.authKerberos = false
 	nego.authNTS = false

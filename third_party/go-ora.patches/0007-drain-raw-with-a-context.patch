@@ -1,0 +1,29 @@
+DrainRawContext, so a done context ends the drain
+
+DrainRawContext is DrainRaw interrupted by a done context, as the query
+itself is.
+---
+diff --git a/raw_sink.go b/raw_sink.go
+index b17dcb0..f0316d3 100644
+--- a/raw_sink.go
++++ b/raw_sink.go
+@@ -1,6 +1,7 @@
+ package go_ora
+ 
+ import (
++	"context"
+ 	"fmt"
+ 
+ 	oraTypes "github.com/sijms/go-ora/v3/types"
+@@ -124,3 +125,11 @@ func (stmt *defaultStmt) readRawRow(sink RawSink) error {
+ 	}
+ 	return sink.RawRowEnd()
+ }
++
++// DrainRawContext is DrainRaw of a query on this connection that a done
++// context interrupts, as it interrupts the query itself.
++func (conn *Connection) DrainRawContext(ctx context.Context, dataSet *DataSet) error {
++	done := conn.session.StartContext(ctx)
++	defer conn.session.EndContext(done)
++	return dataSet.DrainRaw()
++}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -43,10 +44,11 @@ func TestDuckDBIsPinnedOnlyByTheDriverLine(t *testing.T) {
 		rel, _ := filepath.Rel(root, path)
 		name := d.Name()
 		if d.IsDir() {
-			// .cache holds installed extensions; docs are documents; and
+			// .cache holds installed extensions; docs are documents;
 			// testdata is the tests', whose recorded values may hold the
-			// digits of a version by chance.
-			if rel == ".git" || rel == ".cache" || rel == "docs" || name == "testdata" {
+			// digits of a version by chance; and third_party is the changed
+			// drivers, other people's code whose tables hold them too.
+			if rel == ".git" || rel == ".cache" || rel == "docs" || rel == "third_party" || name == "testdata" {
 				return filepath.SkipDir
 			}
 			return nil
@@ -99,6 +101,11 @@ func TestDependabotCoversEverythingButTheDuckDBDriver(t *testing.T) {
 	if !ignored.MatchString(entries["gomod"]) {
 		t.Error("the gomod entry does not ignore the DuckDB driver")
 	}
+	// go-ora is held in third_party/ with scoot's changes and moves by hand
+	// (Go drivers spec #209, section 6).
+	if !regexp.MustCompile(`(?s)ignore:.*- dependency-name: "github\.com/sijms/go-ora/v3"`).MatchString(entries["gomod"]) {
+		t.Error("the gomod entry does not ignore go-ora")
+	}
 	dockerfile, err := os.ReadFile("../Dockerfile")
 	if err != nil {
 		t.Fatal(err)
@@ -130,5 +137,27 @@ func TestTheNTLMModuleIsPinnedToTheCommitThatExportsTheSessionKey(t *testing.T) 
 	const commit = "5846b35b583b"
 	if got := string(m[1]); !strings.HasSuffix(got, "-"+commit) {
 		t.Errorf("go.mod requires go-ntlmssp %s; it is pinned to commit %s", got, commit)
+	}
+}
+
+// TestTheChangedDriversAreCheckedOutByteForByte asks git how it treats the
+// files of third_party/: never as text, so no checkout, on Windows or
+// anywhere, converts a line ending and the rebuild check sees upstream's
+// bytes (ADR 0019). A later .gitattributes line can override an earlier
+// one, so git is asked rather than the file read.
+func TestTheChangedDriversAreCheckedOutByteForByte(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	files := []string{"third_party/go-ora/driver.go", "third_party/go-ora/README.md", "third_party/go-ora.manifest",
+		"third_party/go-ora.patches/0001-build-the-string-coder-error-only-when-it-is-returned.patch"}
+	out, err := exec.Command("git", append([]string{"-C", "..", "check-attr", "text", "--"}, files...)...).Output()
+	if err != nil {
+		t.Skipf("not a git checkout: %v", err)
+	}
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if !strings.HasSuffix(line, ": text: unset") {
+			t.Errorf("git check-attr: %q; every file of third_party/ is -text in .gitattributes", line)
+		}
 	}
 }

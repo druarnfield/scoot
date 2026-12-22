@@ -861,6 +861,10 @@ func (stmt *defaultStmt) read(resultSet *ResultSet) (err error) {
 							}
 						}
 					}
+				} else if sink := stmt.connection.rawSink; sink != nil {
+					if err = stmt.readRawRow(sink); err != nil {
+						return err
+					}
 				} else {
 					newRow := make(Row, resultSet.columnCount)
 					for index, col := range stmt.columns {

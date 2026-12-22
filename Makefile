@@ -47,15 +47,20 @@ GOLANGCI_LINT_PLATFORM := $(shell go env GOOS)_$(shell go env GOARCH)
 GOLANGCI_LINT_ARCHIVE   = golangci-lint-$(GOLANGCI_LINT_VERSION)-$(subst _,-,$(GOLANGCI_LINT_PLATFORM))
 GOLANGCI_LINT           = $(CURDIR)/.cache/bin/golangci-lint-$(GOLANGCI_LINT_VERSION)
 
-.PHONY: check lint schemas extensions test databases databases-down database-codepage database-codepage-stop test-integration test-crash test-race test-one test-one-codepage test-one-usage image test-image test-ssas test-ssas-large test-ssas-dropped test-ssas-parity bench-ssas bench-ssas-compare bench-ssas-profile
+.PHONY: check lint third-party schemas extensions test databases databases-down database-codepage database-codepage-stop test-integration test-crash test-race test-one test-one-codepage test-one-usage image test-image test-ssas test-ssas-large test-ssas-dropped test-ssas-parity bench-ssas bench-ssas-compare bench-ssas-profile
 
 # The build tag that puts the crash-safety tests' stage points into scoot.
 # Nothing that is released is built with it.
 STAGE_POINTS_TAG = scoot_stagepoints
 
+# What gofmt reads: scoot's own files. The changed drivers in third_party/
+# are other modules, which go vet and the lint pass by as well; the rebuild
+# check holds them instead.
+GOFMT_PATHS = $(wildcard *.go) $(filter-out third_party/,$(wildcard */))
+
 ## check: formatting, vet and lint
 check: lint
-	@test -z "$$(gofmt -l .)" || { echo "gofmt needed:"; gofmt -l .; exit 1; }
+	@test -z "$$(gofmt -l $(GOFMT_PATHS))" || { echo "gofmt needed:"; gofmt -l $(GOFMT_PATHS); exit 1; }
 	go vet ./...
 	go vet -tags $(STAGE_POINTS_TAG) ./...
 
@@ -75,6 +80,19 @@ $(GOLANGCI_LINT):
 	@echo "$(GOLANGCI_LINT_SHA256_$(GOLANGCI_LINT_PLATFORM))  $@.tar.gz" | shasum -a 256 -c - >/dev/null \
 	  || { echo "$(GOLANGCI_LINT_ARCHIVE).tar.gz does not have the hash the Makefile pins"; exit 1; }
 	@tar -xzf "$@.tar.gz" -O "$(GOLANGCI_LINT_ARCHIVE)/golangci-lint" > "$@.part" && chmod +x "$@.part" && mv "$@.part" "$@"
+
+# The changed drivers (ADR 0019): every directory of third_party/ but the
+# patches beside each.
+THIRD_PARTY = $(filter-out %.patches/,$(wildcard third_party/*/))
+
+## third-party: rebuild each changed driver from the Go proxy's module and its patches and fail on any difference; then build each for linux/amd64 and windows/amd64
+third-party:
+	go run ./internal/tools/thirdparty check .
+	@set -e; for dir in $(THIRD_PARTY); do \
+	  echo "building $$dir for linux/amd64 and windows/amd64"; \
+	  (cd "$$dir" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build ./... \
+	    && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build ./...); \
+	done
 
 ## schemas: regenerate the published JSON Schemas from the Go types
 schemas:

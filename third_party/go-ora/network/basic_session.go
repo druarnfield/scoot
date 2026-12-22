@@ -24,6 +24,10 @@ type basicSession struct {
 
 // GetByte read one uint8 from input buffer
 func (session *basicSession) GetByte() (uint8, error) {
+	// The usual case, a byte already in the input buffer, needs no slice.
+	if session.inBuffer != nil && session.inBuffer.Len() > 0 {
+		return session.inBuffer.ReadByte()
+	}
 	rb, err := session.terminal.read(1)
 	if err != nil {
 		return 0, err
@@ -86,6 +90,23 @@ func (session *basicSession) GetInt(size int, compress bool, bigEndian bool) (in
 		return 0, err
 	}
 	return int(temp), nil
+}
+
+// GetClrView is GetClr with no copy when the whole value is already in the
+// input buffer: the slice it returns is then valid only until the next read.
+func (session *basicSession) GetClrView() ([]byte, error) {
+	if session.inBuffer != nil && session.inBuffer.Len() > 0 {
+		nb := session.inBuffer.Bytes()[0]
+		if nb == 0 || nb == 0xFF || nb == 0xFD {
+			_, _ = session.inBuffer.ReadByte()
+			return nil, nil
+		}
+		if nb != 0xFE && session.inBuffer.Len() > int(nb) {
+			_, _ = session.inBuffer.ReadByte()
+			return session.inBuffer.Next(int(nb)), nil
+		}
+	}
+	return session.GetClr()
 }
 
 // GetClr reed variable length bytearray from input buffer

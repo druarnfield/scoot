@@ -2,5 +2,6 @@
 *
 !go.mod
 !go.sum
+!third_party/
 !cmd/
 !internal/
