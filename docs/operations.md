@@ -51,6 +51,8 @@ Four refusals have no `x509:` reason, and scoot words them by the setting in for
 
 `environment_connects`, and every command that connects, fails with that reason after `could not connect to the SQL Server at`, or says that the server refused the login.
 
+**`encrypt: strict`** to SQL Server 2022 as first released, build 16.0.1000.6, is not refused when connecting, and scoot does not word it: the connection is made and the run then fails with `state_unwritable` and SQL Server error 8005, "The incoming tabular data stream (TDS) remote procedure call (RPC) protocol stream is incorrect". That build refuses every procedure call under TDS 8, and a run starts with one. It is Microsoft's known issue "RPC calls fail with `Encrypt=Strict`", fixed from build 16.0.1050.5 (KB5021522) and in every cumulative update: update the server, or leave `encrypt` out until it is.
+
 ### Supplying a CA bundle
 
 The image ships only public CAs. For a server whose certificate a private CA signed, mount the CA bundle, **readable by user 65532**, and set `SSL_CERT_FILE`:
@@ -73,7 +75,7 @@ On Windows a private CA goes in the Windows certificate store, among the trusted
 
 The lowest TLS version is Go's default, 1.2, unless `tls_min` says otherwise; an old instance that cannot speak it needs `tls_min: 1.0` or `1.1`. To the environment and to a SQL Server source scoot always gives the driver `encrypt` and `trustservercertificate` written out, as your settings or scoot's defaults (`mandatory`, `false`) have them, since the driver's own defaults encrypt only the login and check no certificate. It never sets the driver's `connection timeout`.
 
-Tested in CI on SQL Server 2019: a load under `encrypt: disable`, `encrypt: optional`, `tls_min` and `server_certificate`, and `tls_min: 1.3` refused; on SQL Server 2017, as a source: `certificate`; on SQL Server 2022 on Windows, as the environment and a source: a load under `encrypt: strict` with `certificate`. `encrypt: strict` is not tested on Linux, where SQL Server 2017, 2019 and 2022 refuse it. Not tested: `tls_min` against a server that offers TLS 1.3 or that agrees a version below 1.2.
+Tested in CI on SQL Server 2019: a load under `encrypt: disable`, `encrypt: optional`, `tls_min` and `server_certificate`, and `tls_min: 1.3` refused; on SQL Server 2017, as a source: `certificate`; on SQL Server 2022 on Windows with a security update (KB5136059), as the environment and a source: a load under `encrypt: strict` with `certificate`. `encrypt: strict` is not tested on Linux, where SQL Server 2017, 2019 and 2022 refuse it. Not tested: `tls_min` against a server that offers TLS 1.3 or that agrees a version below 1.2.
 
 SQL Server 2017 is tested as a source, in CI. A SQL Server 2017 can make itself a certificate with a negative serial number, which Go refuses by default; scoot is built to accept one, so such a server is reached as before, with `trust_server_certificate: true`. A chain with an intermediate CA, an expired or wildcard certificate and SQL Server 2016 as the server have not been tested.
 

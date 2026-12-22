@@ -59,7 +59,7 @@ Six optional keys, on an environment and on a SQL Server source alike. With none
 
 | Key | Values | Rule |
 |---|---|---|
-| `encrypt` | `mandatory` (default), `optional`, `disable`, `strict` | `mandatory`: the whole session is encrypted, or the connection fails. `optional`: only the login is, unless the server forces more; the certificate is still checked. `disable`: no TLS, so the login crosses the network unencrypted. `strict`: TDS 8, for SQL Server 2022 or later; the certificate is always checked. `strict` is tested against SQL Server 2022 on Windows only: SQL Server 2017, 2019 and 2022 on Linux refuse it |
+| `encrypt` | `mandatory` (default), `optional`, `disable`, `strict` | `mandatory`: the whole session is encrypted, or the connection fails. `optional`: only the login is, unless the server forces more; the certificate is still checked. `disable`: no TLS, so the login crosses the network unencrypted. `strict`: TDS 8, for SQL Server 2022 or later; the certificate is always checked. SQL Server 2022 as first released (16.0.1000.6) connects under it and then fails every run: it needs a security update or a cumulative update. `strict` is tested against SQL Server 2022 on Windows only: SQL Server 2017, 2019 and 2022 on Linux refuse it |
 | `trust_server_certificate` | `true`, `false` (default) | `true` accepts any certificate |
 | `host_name_in_certificate` | a name | The name the certificate must have, when it is not `host` |
 | `certificate` | a path | A CA file, `.pem` or `.der`, that the certificate is checked against. For this connection it replaces the system's CAs and `SSL_CERT_FILE` |
