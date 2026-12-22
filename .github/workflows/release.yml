@@ -31,8 +31,14 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # The tag, or a rehearsal's version with the "v" a tag has.
-  TAG: ${{ github.event_name == 'push' && github.ref_name || format('v{0}', inputs.version) }}
+  # The tag, or a rehearsal's version with the "v" a tag has. Not TAG, which
+  # the Makefile would take for the image's.
+  RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || format('v{0}', inputs.version) }}
+
+# Named, bash also fails a step whose pipe fails half way.
+defaults:
+  run:
+    shell: bash
 
 jobs:
   # The image, and in it the Linux binary. The image tests start that binary
@@ -51,9 +57,9 @@ jobs:
       - name: Go tests
         run: make test
       - name: Build the image and test it
-        run: make test-image VERSION="${TAG#v}"
+        run: make test-image VERSION="${RELEASE_TAG#v}"
       - name: Keep the tested image
-        run: docker save "scoot:${TAG#v}" | gzip >"$RUNNER_TEMP/image.tar.gz"
+        run: docker save "scoot:${RELEASE_TAG#v}" | gzip >"$RUNNER_TEMP/image.tar.gz"
       - uses: actions/upload-artifact@v7
         with:
           name: image
@@ -70,7 +76,7 @@ jobs:
       - uses: actions/checkout@v7
       - id: version
         shell: bash
-        run: echo "version=${TAG#v}" >>"$GITHUB_OUTPUT"
+        run: echo "version=${RELEASE_TAG#v}" >>"$GITHUB_OUTPUT"
       - uses: ./.github/actions/windows
         with:
           version: ${{ steps.version.outputs.version }}
@@ -100,11 +106,11 @@ jobs:
       - name: Pack
         run: |
           docker load --input "$RUNNER_TEMP/built/image/image.tar.gz"
-          scripts/pack-release.sh "scoot:${TAG#v}" "${TAG#v}" "$RUNNER_TEMP/built/windows" "$RUNNER_TEMP/archives"
+          scripts/pack-release.sh "scoot:${RELEASE_TAG#v}" "${RELEASE_TAG#v}" "$RUNNER_TEMP/built/windows" "$RUNNER_TEMP/archives"
           cd "$RUNNER_TEMP/archives"
           ls -l
-          tar -tvzf "scoot-${TAG#v}-linux-amd64.tar.gz"
-          unzip -l "scoot-${TAG#v}-windows-amd64.zip"
+          tar -tvzf "scoot-${RELEASE_TAG#v}-linux-amd64.tar.gz"
+          unzip -l "scoot-${RELEASE_TAG#v}-windows-amd64.zip"
           cat "$RUNNER_TEMP/built/windows/gcc.txt"
       - uses: actions/upload-artifact@v7
         with:
@@ -138,7 +144,7 @@ jobs:
       - name: Names
         run: |
           {
-            echo "VERSION=${TAG#v}"
+            echo "VERSION=${RELEASE_TAG#v}"
             echo "REPOSITORY=ghcr.io/$(echo "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
           } >>"$GITHUB_ENV"
       - name: Log in to GHCR

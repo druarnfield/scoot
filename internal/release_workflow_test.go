@@ -21,6 +21,8 @@ func TestNothingIsReleasedUntilAllThreeArePassed(t *testing.T) {
 	type permissions map[string]string
 	var workflow struct {
 		Permissions permissions
+		Env         map[string]string
+		Defaults    struct{ Run struct{ Shell string } }
 		Jobs        map[string]struct {
 			If          string
 			Needs       []string
@@ -29,6 +31,16 @@ func TestNothingIsReleasedUntilAllThreeArePassed(t *testing.T) {
 	}
 	if err := yaml.Unmarshal(text, &workflow); err != nil {
 		t.Fatal(err)
+	}
+	// make takes these from the environment, and would name the image by them.
+	for _, name := range []string{"IMAGE", "TAG", "VERSION"} {
+		if value, set := workflow.Env[name]; set {
+			t.Errorf("the workflow sets %s (%s), which the Makefile reads", name, value)
+		}
+	}
+	// Named, bash runs with pipefail; the default does not.
+	if shell := workflow.Defaults.Run.Shell; shell != "bash" {
+		t.Errorf("the default shell is %q, want bash: a command that fails in a pipe must fail its step", shell)
 	}
 	writes := func(p permissions) bool {
 		for _, level := range p {
