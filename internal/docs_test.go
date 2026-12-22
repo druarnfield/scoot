@@ -11,6 +11,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"go.yaml.in/yaml/v4"
 )
 
 func readDoc(t *testing.T, path string) string {
@@ -253,6 +255,46 @@ func TestTheCutoverParityHarnessIsGone(t *testing.T) {
 			if strings.Contains(text, name) {
 				t.Errorf("%s still names %q", file, name)
 			}
+		}
+	}
+}
+
+// A workflow with only workflow_dispatch cannot be started until its file is on
+// main, so each floor workflow also runs on a push to floor/** (ticket #239),
+// and on no other push.
+func TestTheFloorWorkflowsRunOnAPushToFloorBranches(t *testing.T) {
+	for _, file := range []string{".github/workflows/oracle-read-floor.yml", ".github/workflows/mssql-write-floor.yml"} {
+		var wf struct {
+			On struct {
+				Push struct {
+					Branches []string `yaml:"branches"`
+					Tags     []string `yaml:"tags"`
+					Paths    []string `yaml:"paths"`
+				} `yaml:"push"`
+				PullRequest any `yaml:"pull_request"`
+				Dispatch    any `yaml:"workflow_dispatch"`
+			} `yaml:"on"`
+		}
+		if err := yaml.Unmarshal([]byte(readDoc(t, file)), &wf); err != nil {
+			t.Fatalf("%s: %v", file, err)
+		}
+		if got := wf.On.Push.Branches; len(got) != 1 || got[0] != "floor/**" {
+			t.Errorf("%s: push branches = %v, want [floor/**]", file, got)
+		}
+		if len(wf.On.Push.Tags) != 0 {
+			t.Errorf("%s: a push of a tag starts it: %v", file, wf.On.Push.Tags)
+		}
+		if wf.On.Dispatch == nil {
+			t.Errorf("%s: workflow_dispatch is gone", file)
+		}
+		if wf.On.PullRequest != nil {
+			t.Errorf("%s: a pull request starts it", file)
+		}
+	}
+	text := strings.ToLower(readDoc(t, "docs/maintainers/benchmarks.md"))
+	for _, w := range []string{"push the branch as `floor/<name>`", "run it twice", "delete the branch"} {
+		if !strings.Contains(text, w) {
+			t.Errorf("docs/maintainers/benchmarks.md: does not contain %q", w)
 		}
 	}
 }
