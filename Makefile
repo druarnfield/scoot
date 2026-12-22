@@ -67,7 +67,7 @@ $(GOLANGCI_LINT):
 	@test -n "$(GOLANGCI_LINT_SHA256_$(GOLANGCI_LINT_PLATFORM))" \
 	  || { echo "no golangci-lint hash for $(GOLANGCI_LINT_PLATFORM): add one to the Makefile"; exit 1; }
 	@mkdir -p "$(@D)"
-	curl -fsSL -o "$@.tar.gz" \
+	curl -fsSL --retry 3 --retry-all-errors --retry-delay 5 -o "$@.tar.gz" \
 	  "https://github.com/golangci/golangci-lint/releases/download/v$(GOLANGCI_LINT_VERSION)/$(GOLANGCI_LINT_ARCHIVE).tar.gz"
 	@echo "$(GOLANGCI_LINT_SHA256_$(GOLANGCI_LINT_PLATFORM))  $@.tar.gz" | shasum -a 256 -c - >/dev/null \
 	  || { echo "$(GOLANGCI_LINT_ARCHIVE).tar.gz does not have the hash the Makefile pins"; exit 1; }

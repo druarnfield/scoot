@@ -71,6 +71,9 @@ type Server struct {
 	// keepAliveEvery is how often an idle transaction on the instance sends
 	// a trivial statement.
 	keepAliveEvery time.Duration
+	// keepAliveWait is how long a keep-alive may go unanswered before the
+	// connection is taken as lost.
+	keepAliveWait time.Duration
 	// endWait is how long a Commit, a Rollback or a begin is waited for
 	// before the socket under it is closed.
 	endWait time.Duration
@@ -93,7 +96,7 @@ const idleConns = 8
 // *Error: LoginRefused says whether the server refused the login, and
 // anything else is that scoot could not connect.
 func Connect(ctx context.Context, cfg Config) (*Server, error) {
-	s := &Server{cfg: cfg, keepAliveEvery: keepAliveEvery, endWait: cleanupTimeout}
+	s := &Server{cfg: cfg, keepAliveEvery: keepAliveEvery, keepAliveWait: keepAliveWait, endWait: cleanupTimeout}
 	c, err := settings(cfg)
 	if err != nil {
 		return nil, s.failed(ctx, err, connecting)
