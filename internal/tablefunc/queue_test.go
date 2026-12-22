@@ -137,3 +137,63 @@ func TestBindingAgainDoesNotStartTheRowsAgain(t *testing.T) {
 		t.Errorf("a key that is over: %v", err)
 	}
 }
+
+// texts is a reader of n rows of one text column, each a text of its own.
+type texts struct{ n, next int }
+
+func (r *texts) Read(b *Batch) (bool, error) {
+	for !b.Full() && r.next < r.n {
+		b.Text(0, strings.Repeat("x", 100)+string(rune('a'+r.next%26)))
+		b.Add()
+		r.next++
+	}
+	return r.next < r.n, nil
+}
+
+func (r *texts) Stop() {}
+
+// A batch DuckDB has emptied lets go of its rows' text at once: a batch
+// waiting to be filled again holds none, so the Go heap holds only the rows
+// on their way to DuckDB and not those it already has.
+func TestABatchDuckDBHasEmptiedHoldsNoText(t *testing.T) {
+	const n = 10 * batchRows
+	ctx := context.Background()
+	db, err := duck.Open(ctx, duck.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	columns := []Column{{Name: "t", Kind: Text}}
+	info, err := columns[0].typeInfo()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := newAttempt(ctx, columns, []duckdb.ColumnInfo{{Name: "t", T: info}})
+	if err := register(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	attempts.Store("the-key", a)
+	defer attempts.Delete("the-key")
+	go a.fill(&texts{n: n})
+	var count int64
+	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM "+rowsFunction+"('the-key')").Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != n {
+		t.Fatalf("%d rows, want %d", count, n)
+	}
+	<-a.read
+	freed := 0
+	for len(a.free) > 0 {
+		b := <-a.free
+		freed++
+		for i, s := range b.cols[0].texts {
+			if s != "" {
+				t.Fatalf("an emptied batch still holds the text of its row %d", i)
+			}
+		}
+	}
+	if freed == 0 {
+		t.Fatal("no batch came back to be filled again")
+	}
+}
