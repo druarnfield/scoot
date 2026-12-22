@@ -10,10 +10,11 @@ There are three kinds of test (the step 1 spec, Testing Decisions), and one comm
 | `make test-race` | Every Go test against the test databases, under Go's race detector | Docker |
 | `make test-one RUN='<pattern>' PKG=./internal/<package>` | The tests of one package whose names match the pattern, against the test databases | Docker |
 | `make bench-ssas` | The SSAS benchmarks, which no test run includes: [Benchmarks](benchmarks.md) | Nothing |
+| `make test-cutover BEFORE=<image> AFTER=<image>` | The same pipelines through two images, and the targets compared ([below](#the-cutover-parity-harness)) | Docker |
 | `make test-image` | The built image's commands as a subprocess, `run` included, against the test databases | Docker |
 | `make test-ssas`, `make test-ssas-large`, `make test-ssas-dropped`, `make test-ssas-parity` | The live SSAS suite, the cases only the SSAS test VM can run and the parity harness ([below](#the-ssas-test-vms-targets)) | The VM, from the dev machine; Docker for the last two |
 
-Pull request CI (`.github/workflows/pull-request.yml`) runs `make check`, `make test-integration` and `make test-image` in one job, `Tests and image build`, and `make test-race` in a second beside it, `Race detector`. A third, `Windows build and tests`, builds `scoot.exe` on Windows and runs the Go tests that need no database there ([below](#the-windows-job)). Three more are for SSAS: `SSAS paths` works out whether the change touches the SSAS code, `SSAS live` runs the live suite on a Windows runner when it does, and `SSAS` reports the result under one name ([below](#the-ssas-check-on-a-pull-request)).
+Pull request CI (`.github/workflows/pull-request.yml`) runs `make check`, `make test-integration` and `make test-image` in one job, `Tests and image build`, and `make test-race` in a second beside it, `Race detector`. Another, `Cutover parity`, compares the image with the one before it, for a change that touches `_cutover/` ([below](#the-cutover-parity-harness)). Another, `Windows build and tests`, builds `scoot.exe` on Windows and runs the Go tests that need no database there ([below](#the-windows-job)). Three more are for SSAS: `SSAS paths` works out whether the change touches the SSAS code, `SSAS live` runs the live suite on a Windows runner when it does, and `SSAS` reports the result under one name ([below](#the-ssas-check-on-a-pull-request)).
 
 ## The Windows job
 
@@ -98,6 +99,17 @@ Oracle is a source only: scoot keeps no state there, so there is nothing whose s
 - Write fixture rows out row by row. Generate rows only for a volume test or the 100,000-row slice boundary.
 - A test that needs the state schema missing, or at a version of its choosing, cannot share its binary's database with the binary's other tests: `testdb.NewDatabase(t)` gives it a database of its own. A test that makes a database itself (one with another collation, say) starts its name with `testdb.Database()` and drops it when it ends.
 - There is no Go SQL Server driver in scoot, and none in the tests: fixture and checking statements go through `f.Exec` and `f.Query`, which use the same extension the engine does.
+
+## The cutover parity harness
+
+While scoot moves from the DuckDB extensions to Go drivers ([#209](https://github.com/druarnfield/scoot/issues/209)), `_cutover/` checks that what must not change does not. It runs the same pipelines through two images, the one before a change and the one after it, into two target schemas, and compares the targets on SQL Server. It lies beside the SSAS fork's `_parity/`, and `./...` passes both by. It is deleted in the change after the SQL Server target cutover, and this section with it. How to run it is in [`_cutover/README.md`](../../_cutover/README.md).
+
+- **The bars, for each pipeline.** (a) Both sides end with the same outcome, and on failure the same failure code. (b) The two target definitions are identical column for column (type, length, precision, scale, nullability, collation), with keys and indexes. (c) Every row is in both targets equally often. `plan` must say the same on both sides as well.
+- **The fixed set.** Every carried type of SQL Server 2019, SQL Server 2017 and Oracle; early dates; LOBs; non-ASCII `varchar` in a Latin1 collation; a `query` for each source kind, and a `table` and a `query` on the same objects; full, append and group replace, each run twice; and pipelines that are refused today (a leap day, a date out of range, an over-length value and others), so that a refusal which became a load fails. A smaller part loads into SQL Server 2017.
+- **Allowed differences** are those of #209's section 1, each a named exception on one pipeline that says exactly what each side must do. None is a tolerance, and none is in force before its own cutover.
+- **No cutover edits an expected target definition or a loaded value,** in the harness or in the test suite. The one exception is `sql_error_number`, which the SQL Server target cutover fills where it is null today.
+- **Where it runs.** The pull request job `Cutover parity` runs it against the databases of `compose.yaml` for a change that touches `_cutover/`, which each change that has to pass it does by writing its name there. Any other change passes the job at once. Before a cutover merges it is also run by hand against the dev servers and the code-page Oracle, and only pass or fail is recorded.
+- **How it is trusted.** It passed on a commit compared with itself, and failed on builds altered on purpose: one that loaded a single wrong value, one that gave a single wrong column type, and one that loaded what is refused today. Its own tests hold each bar and each exception to the same (`make test-one RUN='^Test' PKG=./_cutover`).
 
 ## Crash safety and the stage points
 
