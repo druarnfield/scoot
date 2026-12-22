@@ -87,8 +87,8 @@ func TestDependabotCoversEverythingButTheDuckDBDriver(t *testing.T) {
 		name, rest, _ := strings.Cut(entry, "\n")
 		entries[strings.Trim(strings.TrimSpace(name), `"`)] = rest
 	}
-	// The docker entry reads the Dockerfile's two FROM lines: the Go
-	// toolchain image and the runtime base.
+	// The docker entry reads the Dockerfile's two FROM lines: the builder and
+	// the runtime base.
 	for _, ecosystem := range []string{"gomod", "docker"} {
 		entry, ok := entries[ecosystem]
 		if !ok {
@@ -114,10 +114,45 @@ func TestDependabotCoversEverythingButTheDuckDBDriver(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, from := range []string{"FROM golang:", "FROM gcr.io/distroless/cc-debian12:nonroot@sha256:"} {
+	for _, from := range []string{"FROM almalinux:9@sha256:", "FROM gcr.io/distroless/cc-debian12:nonroot@sha256:"} {
 		if !strings.Contains(string(dockerfile), from) {
 			t.Errorf("the Dockerfile has no %q line for Dependabot to update", from)
 		}
+	}
+	// A newer Enterprise Linux would raise the Linux binary's floor (ADR 0013).
+	if !regexp.MustCompile(`(?s)ignore:.*- dependency-name: "almalinux"\s+update-types: \["version-update:semver-major"\]`).MatchString(entries["docker"]) {
+		t.Error("the docker entry does not hold the builder at Enterprise Linux 9")
+	}
+}
+
+// TestGoIsPinnedByVersionAndHash holds the Go that builds both binaries: the
+// Dockerfile names its version and the hash of its Linux archive, and the
+// Windows build takes the version from there (Go drivers spec #209, change R).
+func TestGoIsPinnedByVersionAndHash(t *testing.T) {
+	dockerfile, err := os.ReadFile(filepath.Join("..", "Dockerfile"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	version := regexp.MustCompile(`(?m)^ARG GO_VERSION=(\d+\.\d+)\.\d+$`).FindSubmatch(dockerfile)
+	if version == nil {
+		t.Fatal("the Dockerfile pins no Go version")
+	}
+	if !regexp.MustCompile(`(?m)^ARG GO_SHA256=[0-9a-f]{64}$`).Match(dockerfile) {
+		t.Error("the Dockerfile pins no hash of the Go archive")
+	}
+	mod, err := os.ReadFile(filepath.Join("..", "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !regexp.MustCompile(`(?m)^go ` + regexp.QuoteMeta(string(version[1])) + `(\.\d+)?$`).Match(mod) {
+		t.Errorf("go.mod is not of the Go %s that the Dockerfile pins", version[1])
+	}
+	action, err := os.ReadFile(filepath.Join("..", ".github", "actions", "windows", "action.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(action), "s/^ARG GO_VERSION=//p' Dockerfile") {
+		t.Error("the Windows build does not take its Go version from the Dockerfile")
 	}
 }
 

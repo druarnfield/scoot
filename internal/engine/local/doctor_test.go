@@ -119,6 +119,8 @@ func TestDoctorOutsideAProjectRunsOnlyTheChecksThatNeedNone(t *testing.T) {
 	}
 	if msg := check(t, result, engine.CheckMemoryLimit, "engine").Message; !strings.Contains(msg, "iB") {
 		t.Errorf("memory_limit says %q; want the limit in effect", msg)
+	} else if !strings.Contains(msg, "about 80% of the machine's memory, or of the limit of its container or cgroup") {
+		t.Errorf("memory_limit says %q; want what the default is taken of", msg)
 	}
 	// The test binary is a dev build.
 	dev := warningsOf(result, engine.DoctorDevBuild)
@@ -610,6 +612,9 @@ func TestDoctorReportsAnEngineVersionMismatchAsAFailedCheckAndCarriesOn(t *testi
 	c := check(t, result, engine.CheckEngineVersion, "engine")
 	if c.OK || !strings.Contains(c.Message, "0.0.0") || !strings.Contains(c.Message, "1.2.3") || !strings.Contains(c.Message, "DuckDB v2.0.1") {
 		t.Errorf("engine_version = %+v; want a failure naming both versions and DuckDB's", c)
+	}
+	if want := "https://github.com/druarnfield/scoot/releases/tag/v0.0.0"; !strings.Contains(c.Message, want) {
+		t.Errorf("engine_version = %+v; want it to say the project's release is at %s", c, want)
 	}
 	if c := check(t, result, engine.CheckSourceConnects, "src"); !c.OK {
 		t.Errorf("source_connects: %+v", c)

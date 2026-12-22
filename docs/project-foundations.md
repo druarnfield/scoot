@@ -4,6 +4,8 @@ Written 2026-12-17. This is the first document in the repository. It records whe
 
 > **Superseded on extensions.** Scoot loads no DuckDB extension: it reads Oracle and SQL Server, and writes SQL Server, through Go drivers (ADRs 0014 and 0015), and ADR 0007, the install of extensions at image build, is retired. What this document says about a pinned set of extensions, their supply chain, version lock-in and the risk of experimental extensions is kept as history.
 
+> **Superseded on platforms.** This records the design as of 17 December 2026. Scoot is no longer Linux only or an image only: a release is an image and two native binaries, for Linux and Windows (ADR 0013), and how rows are read and written is in ADRs 0014, 0015 and 0016. Where this document says the engine runs on Linux only or that there is no native Windows engine, it is kept as history. The Windows SSH client is still not built.
+
 ## How to read this document
 
 Every statement about the design carries one of three weights. They are kept in separate sections so nothing proposed is mistaken for something settled.
@@ -219,7 +221,7 @@ The hybrid is delivered as a **local UI**: a web app embedded in the scoot binar
 
 ### 4.3 Platforms
 
-- **The engine runs on Linux only**, packaged as a Docker image. This is how it deploys to the team's Linux server and how Airflow runs it, matching how dbt already runs.
+- *(Superseded, with the next point, by ADR 0013: there is a native binary for Linux and one for Windows.)* **The engine runs on Linux only**, packaged as a Docker image. This is how it deploys to the team's Linux server and how Airflow runs it, matching how dbt already runs.
 - **There is no native Windows engine.** A Windows build of DuckDB plus every extension (above all the xmla fork and its authentication libraries) was considered and dropped.
 - **Development is overwhelmingly on Windows 10.** Developers get a Windows client that behaves like an SSH client: it connects to a Linux server that has the image, makes the project available there, and runs it. The local UI remains available on Windows.
 - Every team member already has SSH access to the server.
@@ -533,7 +535,7 @@ Spikes S1 and S2 come before step 1 because they decide the write path. S4 is th
 |---|---|
 | A hosted, long-running scoot service | Rejected in favour of the local UI and Airflow |
 | A scheduler | Airflow does this |
-| A native Windows engine | Dropped in favour of the SSH client |
+| A native Windows engine | Dropped in favour of the SSH client. *(Superseded: a release has a Windows binary, ADR 0013. The SSH client stays out of scope.)* |
 | Change data capture | Change detection here is watermark, window and fingerprint only |
 | Delete propagation in incremental loads | Handled by periodic full refresh |
 | Targets other than SQL Server | By definition of the product |

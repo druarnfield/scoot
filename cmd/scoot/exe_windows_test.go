@@ -23,6 +23,7 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"unsafe"
 
 	mssqldb "github.com/microsoft/go-mssqldb"
 	"github.com/microsoft/go-mssqldb/msdsn"
@@ -90,6 +91,42 @@ func with(vars map[string]string, name, value string) map[string]string {
 	out := maps.Clone(vars)
 	out[name] = value
 	return out
+}
+
+// The job says in SCOOT_IMAGE_VERSION what it stamped the program with.
+func TestExeReportsItsVersion(t *testing.T) {
+	exe(t)
+	r := runExe(t, t.TempDir(), nil, "--version")
+	if want := versionText(imageVersion()); r.code != 0 || r.stdout != want {
+		t.Errorf("exit %d, stdout %q, stderr %q; want stdout %q", r.code, r.stdout, r.stderr, want)
+	}
+}
+
+// What SCOOT_MEMORY_LIMIT's default means on Windows, as the operations guide
+// says: about 78% of the installed memory, not 80%. The figures fit DuckDB
+// taking 80% of the installed KiB counted as 1,000 bytes each: 12.5 GiB of 16.
+func TestExeTakesAbout78PercentOfTheInstalledMemory(t *testing.T) {
+	exe(t)
+	var installed uint64 // in KiB
+	if ok, _, err := windows.NewLazySystemDLL("kernel32.dll").NewProc("GetPhysicallyInstalledSystemMemory").Call(uintptr(unsafe.Pointer(&installed))); ok == 0 {
+		t.Fatal(err)
+	}
+	r := runExe(t, t.TempDir(), nil, "doctor", "--format", "json")
+	for _, c := range doctorDocument(t, r).Checks {
+		if c.Check != engine.CheckMemoryLimit {
+			continue
+		}
+		t.Logf("%d KiB installed; doctor: %s", installed, c.Message)
+		var limit float64
+		if _, err := fmt.Sscanf(c.Message, "the DuckDB memory limit is %f GiB", &limit); err != nil {
+			t.Fatalf("%q: %v", c.Message, err)
+		}
+		if share := limit * (1 << 20) / float64(installed); share < 0.77 || share > 0.79 {
+			t.Errorf("the limit is %.3f of the installed memory, want about 0.78", share)
+		}
+		return
+	}
+	t.Errorf("doctor checked no memory limit:\n%s%s", r.stdout, r.stderr)
 }
 
 func TestExeRunsAPipelineFromSQLServerToSQLServer(t *testing.T) {

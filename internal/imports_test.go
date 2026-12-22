@@ -136,6 +136,10 @@ var allowed = map[string][]string{
 	// standard library only.
 	"internal/tools/licences": {},
 
+	// The program that makes a release's archives (the same change). It
+	// imports the standard library only.
+	"internal/tools/pack": {},
+
 	// "sqltext and numtext import the standard library only."
 	"internal/sqltext": {},
 	"internal/numtext": {},

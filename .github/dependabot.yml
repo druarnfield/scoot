@@ -23,15 +23,21 @@ updates:
       # go-mssqldb is held there too, and is moved by hand the same way.
       - dependency-name: "github.com/microsoft/go-mssqldb"
 
-  # The Dockerfile's two FROM lines: the Go toolchain image and the runtime
-  # base, each pinned by digest.
+  # The Dockerfile's two FROM lines, each pinned by digest: the builder and
+  # the runtime base. The Go beside them (GO_VERSION and GO_SHA256) is not
+  # something Dependabot reads: it moves by hand, docs/maintainers/releasing.md.
   - package-ecosystem: "docker"
     directory: "/"
     schedule:
       interval: "weekly"
+    ignore:
+      # The builder stays on Enterprise Linux 9: a newer one would raise the
+      # glibc the Linux binary needs (ADR 0013).
+      - dependency-name: "almalinux"
+        update-types: ["version-update:semver-major"]
 
-  # The actions the workflows use.
+  # The actions the workflows use, and those of the Windows build's action.
   - package-ecosystem: "github-actions"
-    directory: "/"
+    directories: ["/", "/.github/actions/*"]
     schedule:
       interval: "weekly"

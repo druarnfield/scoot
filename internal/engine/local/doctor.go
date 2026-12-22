@@ -20,8 +20,8 @@ import (
 	"github.com/druarnfield/scoot/internal/state"
 )
 
-// Doctor reports whether this container can reach what the project needs.
-// It is read-only towards every database, and every check that can be
+// Doctor reports whether this machine or container can reach what the project
+// needs. It is read-only towards every database, and every check that can be
 // evaluated runs even after another fails. A check that depends on one that
 // failed is left out, so one fault shows as one failure.
 func (e *Engine) Doctor(ctx context.Context, req engine.DoctorRequest) (result engine.DoctorResult, err error) {
@@ -131,7 +131,7 @@ func (d *doctor) engineVersion() {
 			"%s; a dev build is not compared with the project's engine %s", versions, d.project.File.Engine)
 	case d.project.File.Engine != running:
 		d.check(engine.CheckEngineVersion, engine.SubjectEngine, false,
-			"the project is written for engine %s and this is %s; they must be equal exactly", d.project.File.Engine, versions)
+			"%s", engine.VersionsDiffer(d.project.File.Engine, versions))
 	default:
 		d.check(engine.CheckEngineVersion, engine.SubjectEngine, true, "%s, the engine the project is written for", versions)
 	}
@@ -221,7 +221,7 @@ func bytesText(n uint64) string {
 // memoryLimit reports the DuckDB memory limit in effect. It fails only when
 // SCOOT_MEMORY_LIMIT holds something DuckDB does not accept.
 func (d *doctor) memoryLimit() {
-	source := "DuckDB's default, 80% of what the container is given"
+	source := "DuckDB's default, about 80% of the machine's memory, or of the limit of its container or cgroup"
 	if limit := memoryLimit(d.engine.opts); limit != "" {
 		if err := d.db.SetMemoryLimit(d.ctx, limit); err != nil {
 			d.check(engine.CheckMemoryLimit, engine.SubjectEngine, false, "%s: %v", engine.EnvMemoryLimit, err)

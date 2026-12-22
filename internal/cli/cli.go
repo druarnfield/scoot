@@ -48,8 +48,8 @@ const usage = `Usage:
                      check the project's files without connecting to anything
   scoot doctor [--project-dir DIR] [--environment NAME] [--format text|json]
                [LOG FLAGS]
-                     check that this container can run the project: versions,
-                     the CA bundle, the temp directory, every
+                     check that this machine or container can run the
+                     project: versions, the CA bundle, the temp directory, every
                      variable, the environment and every source. Every check
                      runs even after another fails, and nothing is written to
                      a database. With no --project-dir and no project in the

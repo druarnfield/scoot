@@ -19,7 +19,7 @@ The Windows binary is built on a GitHub `windows-2025` runner with the MinGW-w64
 
 ## Consequences
 
-- The Go toolchain is no longer pinned by the digest of a `golang` image. The builder's digest pins the compiler and the C libraries, and the Go download is pinned by its version and hash.
+- The Go toolchain is no longer pinned by the digest of a `golang` image. The builder's digest pins the C libraries, and the Go download is pinned by its version and hash. *(Corrected when it was built, #230: the AlmaLinux image has no compiler, so GCC is installed from the distribution's repositories, which move. The build fails unless it is GCC 11, the version Enterprise Linux 9 keeps to.)*
 - The image's binary is compiled by GCC 11 from the first release built this way, not GCC 12.
 - The floor is a promise the release must test: the published binary is started in a CentOS Stream 9 and an Ubuntu 22.04 container before anything is published.
 - The Windows compiler is not pinned. The runner image can move it, and GCC 16 is known not to link the binding's prebuilt DuckDB. A move shows as a failed build on a pull request, not as a changed binary. The release records the GCC version it was built with.

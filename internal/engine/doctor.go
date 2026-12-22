@@ -25,7 +25,7 @@ type DoctorResult struct {
 	Summary  DoctorSummary   `json:"summary"`
 }
 
-// Check is one thing this container needs in order to run, tested now.
+// Check is one thing this machine or container needs in order to run, tested now.
 type Check struct {
 	Check CheckCode `json:"check"`
 	// Subject is what was checked: the engine, a path, a variable's

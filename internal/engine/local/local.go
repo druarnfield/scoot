@@ -64,7 +64,7 @@ func tempDir(opts engine.Options) string {
 }
 
 // memoryLimit is SCOOT_MEMORY_LIMIT; empty leaves DuckDB's default, 80% of
-// what the container is given.
+// the machine's memory, or of the limit of its container or cgroup.
 func memoryLimit(opts engine.Options) string { return variable(opts, engine.EnvMemoryLimit) }
 
 // variable is a variable's value, empty when it is unset.

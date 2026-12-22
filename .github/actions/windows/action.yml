@@ -1,0 +1,79 @@
+name: Windows build and tests
+description: >-
+  Builds scoot.exe natively with cgo as a release publishes it, runs the Go
+  tests that need no database, installs a SQL Server and runs whole pipelines
+  through the built scoot.exe. The pull request workflow and the release
+  workflow both run this, so what is published is what every pull request
+  builds. For a throwaway windows-2025 runner only.
+
+inputs:
+  version:
+    description: The engine version to stamp, or dev
+    required: true
+  output:
+    description: The directory to leave scoot.exe, its licence texts and gcc.txt in, outside the checkout
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # The Go that builds the Linux binary, which the Dockerfile names.
+    - id: go
+      shell: bash
+      run: |
+        version=$(sed -n 's/^ARG GO_VERSION=//p' Dockerfile)
+        test -n "$version"
+        echo "version=$version" >>"$GITHUB_OUTPUT"
+    - uses: actions/setup-go@v7
+      with:
+        go-version: ${{ steps.go.outputs.version }}
+    # The MinGW-w64 GCC is the one already on the runner image, not pinned: an
+    # image that moves to a GCC the prebuilt DuckDB of the driver does not link
+    # with (GCC 16) shows here as a failed build.
+    - name: Toolchain
+      shell: bash
+      run: |
+        go version
+        which gcc
+        gcc --version | head -1
+    # Built outside the checkout: a test reads every file of the repository.
+    - name: Build scoot.exe
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+        OUTPUT: ${{ inputs.output }}
+      run: scripts/build-windows.sh "$VERSION" "$OUTPUT"
+    - name: Vet
+      shell: bash
+      env:
+        CGO_ENABLED: "1"
+      run: |
+        go vet ./...
+        go vet -tags scoot_stagepoints ./...
+    # No SCOOT_TEST_* variable is set, so every test that needs a database
+    # skips itself. The doctor's free-space line is read off the runner's
+    # disk by TestDoctorReadsTheFreeSpaceOfTheTempDirectory.
+    - name: Go tests with no database
+      shell: bash
+      env:
+        CGO_ENABLED: "1"
+      run: go test -count=1 ./...
+    # The same test again, with its line in the log.
+    - name: The doctor's free-space line on this disk
+      shell: bash
+      env:
+        CGO_ENABLED: "1"
+      run: go test -count=1 -v -run '^TestDoctorReadsTheFreeSpaceOfTheTempDirectory$' ./internal/engine/local
+    # After the tests with no database: from here on SCOOT_TEST_MSSQL_* are
+    # set. The step's time is the install's, which is held to about ten
+    # minutes (Go drivers spec #209, change 7).
+    - name: Install SQL Server 2022
+      shell: pwsh
+      run: ./scripts/windows-runner/setup.ps1
+    - name: A whole pipeline through scoot.exe
+      shell: bash
+      env:
+        CGO_ENABLED: "1"
+        SCOOT_IMAGE_VERSION: ${{ inputs.version }}
+        OUTPUT: ${{ inputs.output }}
+      run: SCOOT_EXE="$OUTPUT/scoot.exe" go test -count=1 -v -run '^TestExe|^TestTheDriverConnectsUnderStrictEncryption$' ./cmd/scoot

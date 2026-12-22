@@ -684,7 +684,7 @@ func (e *Engine) engineMatches(p *project.Project) error {
 	if _, differs := p.EngineProblem(e.version); !differs {
 		return nil
 	}
-	return engine.Errorf(engine.CodeEngineVersionMismatch, "the project is written for engine %s and this is engine %s; they must be equal exactly", p.File.Engine, e.version)
+	return engine.Errorf(engine.CodeEngineVersionMismatch, "%s", engine.VersionsDiffer(p.File.Engine, "engine "+e.version))
 }
 
 func (e *Engine) lookup() project.Lookup {
