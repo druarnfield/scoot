@@ -21,8 +21,8 @@ const every = `ID NUMBER(4) NOT NULL, VC VARCHAR2(20 BYTE), NVC NVARCHAR2(10), C
 // A query's columns are its result's names, in order, each with the DuckDB
 // type it is staged as and nothing else: the type the extension gave, from
 // what go-ora reports. A TIMESTAMP(9) is a TIMESTAMP, since go-ora does not
-// report the digits. An interval, of either kind, has no DuckDB type: it
-// keeps its Oracle name, under which the definition refuses it.
+// report the digits. An interval, of either kind, is INTERVAL, which the
+// definition refuses.
 func TestQueryColumnsGivesEachResultColumnsDuckDBType(t *testing.T) {
 	t.Parallel()
 	o := testdb.NewOracle(t)
@@ -39,7 +39,7 @@ func TestQueryColumnsGivesEachResultColumnsDuckDBType(t *testing.T) {
 		{"N", "DECIMAL(38,10)"}, {"N3_5", "DECIMAL(5,5)"},
 		{"F", "VARCHAR"}, {"F10", "VARCHAR"}, {"BF", "FLOAT"}, {"BD", "DOUBLE"}, {"D", "TIMESTAMP"}, {"T0", "TIMESTAMP"}, {"T6", "TIMESTAMP"}, {"T9", "TIMESTAMP"},
 		{"TL", "TIMESTAMP WITH TIME ZONE"}, {"TL9", "TIMESTAMP WITH TIME ZONE"}, {"TZ", "VARCHAR"},
-		{"IYM", "INTERVAL YEAR TO MONTH"}, {"IDS", "INTERVAL DAY TO SECOND"}, {"BL", "BLOB"}, {"R", "BLOB"}, {"RID", "VARCHAR"}, {"Mixed Case", "VARCHAR"},
+		{"IYM", "INTERVAL"}, {"IDS", "INTERVAL"}, {"BL", "BLOB"}, {"R", "BLOB"}, {"RID", "VARCHAR"}, {"Mixed Case", "VARCHAR"},
 		{"ROWS_IN_ALL", "DECIMAL(38,10)"}, {"DOUBLED", "DECIMAL(38,10)"}, {"SHOUTED", "VARCHAR"}, {"NOW_TZ", "VARCHAR"},
 	}
 	var cols []source.Column
@@ -93,6 +93,7 @@ func TestQueryColumnsOfAQueryThatCannotBeDescribedSaysWhy(t *testing.T) {
 	for query, says := range map[string]string{
 		"SELECT ID FROM " + o.Table("NO_SUCH_TABLE"):      "ORA-00942",
 		"SELECT NO_SUCH_COLUMN FROM " + table:             "ORA-00904",
+		"SELECT X FROM " + table:                          `Oracle column "X" cannot be read`,
 		"SELECT ID, ID FROM " + table:                     "ORA-00918",
 		"UPDATE " + table + " SET ID = 1":                 "SELECT or WITH",
 		"-- all of it\n/* really */ DELETE FROM " + table: "SELECT or WITH",
@@ -103,7 +104,7 @@ func TestQueryColumnsOfAQueryThatCannotBeDescribedSaysWhy(t *testing.T) {
 			t.Errorf("%s\n gave %v, want an error saying %q", query, err, says)
 			continue
 		}
-		if strings.Contains(err.Error(), "LINE 1") || strings.Contains(err.Error(), "oracle_query(") || strings.Contains(err.Error(), "1 = 0") {
+		if strings.Contains(err.Error(), "LINE 1") || strings.Contains(err.Error(), "1 = 0") {
 			t.Errorf("%s\n the error echoes scoot's own statement: %v", query, err)
 		}
 	}

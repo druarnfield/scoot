@@ -8,7 +8,7 @@ import (
 )
 
 // UnconstrainedNumber is where an Oracle NUMBER that declares no precision
-// lands, and what scoot tells the extension to read one as.
+// lands, and what scoot casts one to as it is staged.
 const UnconstrainedNumber = "decimal(38,10)"
 
 // The widest decimal SQL Server has, and the widest NUMBER read as a bigint.
@@ -116,7 +116,7 @@ func oracleNumber(c source.Column) string {
 }
 
 // oracleTableDate is how the staged extract of a table holds a column's
-// dates: the day the extension carried, or, for the seven to nine digit
+// dates: the day scoot decoded, or, for the seven to nine digit
 // timestamps the generated SELECT reads as text, what Oracle printed.
 func oracleTableDate(c source.Column) OracleDate {
 	if c.Type == "DATE" {

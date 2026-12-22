@@ -15,7 +15,7 @@ A test (`internal/pins_test.go`) fails if anything a build reads names the DuckD
 
 ## Cutting a release
 
-1. Pick the version. It is semver. A base image, Go patch or module update is a patch release; a new DuckDB version or a changed extension is a minor release.
+1. Pick the version. It is semver. A base image, Go patch or other module update is a patch release; a new DuckDB version, a changed extension or a moved go-ora is a minor release, after the full suite and the hand-run dev-server suite.
 2. Run the hand-run dev-server suite (spec, "Testing Decisions"). CI does not run it.
 3. Tag the commit on `main` and push the tag:
 
@@ -51,7 +51,7 @@ The `Release` workflow does the same on its own when the tag's release already c
 
 Extensions load only into the exact DuckDB they were built for, so the driver and the lock move together, by hand. Dependabot is told to ignore the driver.
 
-1. **Confirm both extensions are published for the new version.** `mssql` and `oracle_scanner` must both be in the community repository for it. If either is not, wait.
+1. **Confirm the extension is published for the new version.** `mssql` must be in the community repository for it. If it is not, wait. (Oracle is read through go-ora, which does not move with DuckDB.)
 2. **Bump the driver.** The driver version encodes the DuckDB version (DuckDB 2.1.0 is `v2.20100.x`):
 
    ```sh

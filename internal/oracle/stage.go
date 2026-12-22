@@ -155,7 +155,7 @@ func unfit(err error) (column string, found bool) {
 }
 
 // stageSelect is the select list of the DuckDB statement over the decoder's
-// columns: each extract column in the DuckDB type the extension staged it
+// columns: each extract column in the DuckDB type it has always been staged
 // in, so the extract table is column for column what it was, and after each
 // column of dates its companion.
 func stageSelect(reads []read, described []resultColumn, dec *Decoder) (string, error) {
@@ -191,7 +191,7 @@ func stageSelect(reads []read, described []resultColumn, dec *Decoder) (string, 
 		case tablefunc.Text:
 			switch {
 			case mapped == strings.ToUpper(definition.UnconstrainedNumber):
-				// The cast the extension made, which a value of 29 or more
+				// The cast the read has always made, which a value of 29 or more
 				// integer digits fails; the error names the column and not
 				// the value.
 				cast := "TRY_CAST(" + q + " AS " + mapped + ")"
@@ -241,7 +241,7 @@ func stageSelect(reads []read, described []resultColumn, dec *Decoder) (string, 
 const rowIDDigits = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 
 // extendedRowID is a row id in the 18 characters of the extended form,
-// which is the form the extension landed every row id in. Oracle prints one
+// which is the form every row id has always landed in. Oracle prints one
 // that names no data object, as a row id written by hand does, in the
 // restricted form, block.row.file in hexadecimal (00000000.0001.0000): the
 // same three numbers, written out in the extended form's digits after an

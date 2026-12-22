@@ -133,7 +133,7 @@ func TestDoctorOutsideAProjectRunsOnlyTheChecksThatNeedNone(t *testing.T) {
 	if len(dev) != 1 || dev[0].Subject != "engine" || dev[0].Statement != nil {
 		t.Errorf("dev_build warnings = %+v; want one about the engine with no statement", dev)
 	}
-	if want := (engine.DoctorSummary{Checks: 5, Failed: 0, Warnings: 1}); result.Summary != want {
+	if want := (engine.DoctorSummary{Checks: 4, Failed: 0, Warnings: 1}); result.Summary != want {
 		t.Errorf("summary = %+v, want %+v", result.Summary, want)
 	}
 	if _, err := os.Stat(vars[engine.EnvTempDir]); err != nil {
@@ -774,7 +774,7 @@ func TestDoctorFailsATempDirectoryThatCannotBeWrittenTo(t *testing.T) {
 	if c := check(t, result, engine.CheckTempDir, vars[engine.EnvTempDir]); c.OK {
 		t.Errorf("temp_dir = %+v; want a failure", c)
 	}
-	if result.Summary.Failed != 1 || result.Summary.Checks != 5 {
+	if result.Summary.Failed != 1 || result.Summary.Checks != 4 {
 		t.Errorf("summary = %+v; want every other check run", result.Summary)
 	}
 }
@@ -803,8 +803,39 @@ func TestDoctorLeavesOutEveryConnectionWhenItsExtensionDoesNotLoad(t *testing.T)
 	if c := check(t, result, engine.CheckEnvVarSet, testdb.EnvMSSQLHost); !c.OK {
 		t.Errorf("env_var_set: %+v", c)
 	}
-	if result.Summary.Failed != 2 {
-		t.Errorf("summary = %+v; want the two extensions as the only failures", result.Summary)
+	if result.Summary.Failed != 1 {
+		t.Errorf("summary = %+v; want the extension as the only failure", result.Summary)
+	}
+}
+
+// An Oracle source is read through no extension, so it is always tried:
+// with no extension to load at all, its connection is still checked.
+func TestDoctorTriesAnOracleSourceWhenNoExtensionLoads(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	o := testdb.NewOracle(t)
+	dir, vars := oracleProject(t, f, o, nil)
+	vars[engine.EnvTempDir] = filepath.Join(t.TempDir(), "spill")
+	vars[engine.EnvExtensionDir] = t.TempDir()
+
+	result, err := doctor(t, vars, engine.DoctorRequest{ProjectDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := check(t, result, engine.CheckExtensionLoads, "mssql"); c.OK {
+		t.Errorf("extension_loads of mssql = %+v; want a failure", c)
+	}
+	if c := check(t, result, engine.CheckSourceConnects, "ora"); !c.OK {
+		t.Errorf("source_connects of ora: %+v", c)
+	}
+	var loads int
+	for _, c := range result.Checks {
+		if c.Check == engine.CheckExtensionLoads {
+			loads++
+		}
+	}
+	if loads != 1 {
+		t.Errorf("%d extension_loads checks, want one, for mssql", loads)
 	}
 }
 

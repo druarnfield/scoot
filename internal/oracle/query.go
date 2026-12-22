@@ -18,10 +18,11 @@ import (
 // TIME ZONE). The type comes from the name, precision and scale go-ora
 // reports, through the fixed table of definition.FromOracleResult, and is
 // all that is known of a column: Oracle is not asked for lengths or a
-// timestamp's digits. A column of a type that table does not hold, an
-// XMLTYPE or an interval selected as it is, has the name go-ora reports for
-// its type, which is no DuckDB type: the definition refuses it under that
-// name (definition.FromOracleQuery), before any row is read.
+// timestamp's digits. An interval selected as it is has no DuckDB type
+// scoot stages: it is INTERVAL, which the definition refuses under that
+// name (definition.FromOracleQuery). A column of any other type the table
+// does not hold, an XMLTYPE selected as it is, cannot be read, and the
+// query cannot be described.
 //
 // No row of the query is read. The driver learns a result's types by
 // running its statement, so what it is given is the query as the source of
@@ -41,9 +42,14 @@ func (d *Database) QueryColumns(ctx context.Context, sql string) ([]source.Colum
 	}
 	columns := make([]source.Column, len(described))
 	for i, c := range described {
-		columns[i] = source.Column{Name: c.Name, Type: c.TypeName, Nullable: true}
-		if mapped, err := definition.FromOracleResult([]definition.OracleResultColumn{c.reported()}); err == nil {
+		mapped, err := definition.FromOracleResult([]definition.OracleResultColumn{c.reported()})
+		switch {
+		case err == nil:
 			columns[i] = mapped[0]
+		case strings.HasPrefix(c.TypeName, "INTERVAL"):
+			columns[i] = source.Column{Name: c.Name, Type: "INTERVAL", Nullable: true}
+		default:
+			return nil, &Error{Text: fmt.Sprintf("Oracle column %q cannot be read: it is %s, which scoot reads only through an expression; cast the column or leave it out", c.Name, c.TypeName)}
 		}
 	}
 	// DuckDB, where the extract is staged, tells names apart by their

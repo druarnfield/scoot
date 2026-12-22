@@ -45,17 +45,17 @@ func LoginRefused(err error) bool {
 	return errors.As(err, &e) && loginRefused[e.Code]
 }
 
-// phase is what a connection was doing when it failed.
-type phase int
+// doing is what a connection was doing when it failed.
+type doing int
 
 const (
-	connecting phase = iota
+	connecting doing = iota
 	reading
 )
 
 // failed words an error of the driver's. Any error under a context that is
 // done is the cancel, whatever the driver made of it.
-func (d *Database) failed(ctx context.Context, err error, at phase) error {
+func (d *Database) failed(ctx context.Context, err error, at doing) error {
 	if ctx.Err() != nil {
 		cause := context.Cause(ctx)
 		return &Error{Text: cause.Error(), Cause: fmt.Errorf("%w: %w", ctx.Err(), err)}
@@ -98,7 +98,7 @@ func lost(err error) bool {
 
 // serverError words an error the server sent: its own message, with its
 // code, without the driver's character position.
-func (d *Database) serverError(server *network.OracleError, at phase) error {
+func (d *Database) serverError(server *network.OracleError, at doing) error {
 	message := serverMessage(server)
 	e := &Error{Code: server.ErrCode, Text: message, Cause: server}
 	switch {

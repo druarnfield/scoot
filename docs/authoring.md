@@ -70,7 +70,7 @@ Oracle takes `host`, `port` (default 1521), `service_name`, `user` and `password
 
 Each part of a target name is a letter or underscore followed by letters, digits and underscores. A table name starting `scoot_load_` is refused, and no two pipelines may share a target, ignoring case, in any environment.
 
-A `query` is sent to the source exactly as written. A `table` is read through a `SELECT` scoot generates that names every column.
+A `query` is sent to the source exactly as written, with one exception on Oracle: a query whose result has a `CLOB`, `NCLOB`, `BLOB`, `ROWID`, `UROWID` or `JSON` column is sent wrapped in a `SELECT` of scoot's, which adds a hidden column for each LOB so scoot can tell NULL from empty. Every other query is still sent as written. A `table` is read through a `SELECT` scoot generates that names every column.
 
 ## Strategies
 
@@ -155,39 +155,39 @@ In a `query` or `query_file`, a `char`, `varchar` or `text` column in a collatio
 
 ### Oracle
 
-A `table` pipeline reads each column's declared type; a `query` is typed from what DuckDB receives, with no string lengths. Strings are always Unicode on the target (`nvarchar`, `nchar`), `NUMBER(p,0)` with p ≤ 18 is `bigint`, other `NUMBER` is `decimal`, `DATE` is `datetime2(0)`, and `TIMESTAMP(n)` is `datetime2(n)` up to 6 (7 to 9 give `datetime2(6)`, cut and not rounded). `plan` lists every mapping and warning for your pipeline.
+A `table` pipeline reads each column's declared type; a `query` is typed from what the driver reports for each column (type name, precision and scale), with no string lengths and no timestamp digits. Strings are always Unicode on the target (`nvarchar`, `nchar`), `NUMBER(p,0)` with p ≤ 18 is `bigint`, other `NUMBER` is `decimal`, `DATE` is `datetime2(0)`, and `TIMESTAMP(n)` is `datetime2(n)` up to 6 (7 to 9 give `datetime2(6)`, cut and not rounded). `plan` lists every mapping and warning for your pipeline.
 
 In a `query` or `query_file`, scoot applies no read expression, so write the ones you need:
 
 | Column | Write | Why |
 |---|---|---|
-| `FLOAT`, `FLOAT(p)` | `TO_BINARY_DOUBLE(col)`, or declare `{type: float}` | It arrives as text and cannot be told from a string, so it lands as `nvarchar(4000)` with the warning `unknown_string_length` |
-| `TIMESTAMP WITH TIME ZONE` | Convert it in the query to a type that is not text, to the zone you want stored | It also arrives as text and lands as `nvarchar(4000)` with the same warning. In a `table` pipeline it is refused |
-| `TIMESTAMP(n) WITH LOCAL TIME ZONE` (n ≤ 6) | `SYS_EXTRACT_UTC(col)` | Lands at `+00:00` as `datetimeoffset(6)`. Without it, twelve dates load a day late: see Oracle dates below |
-| `TIMESTAMP(7–9)` | `TO_CHAR(col, 'SYYYY-MM-DD HH24:MI:SS.FF9')` | Outside 1677–2262 the read fails; this text form is parsed and cut to microseconds |
-| `TIMESTAMP(7–9) WITH LOCAL TIME ZONE` | `TO_CHAR(SYS_EXTRACT_UTC(col), 'SYYYY-MM-DD HH24:MI:SS.FF9')` | The same |
-| `XMLTYPE` | `XMLSERIALIZE(CONTENT col AS CLOB NO INDENT)` | Otherwise the read fails |
+| `FLOAT`, `FLOAT(p)` | `TO_BINARY_DOUBLE(col)`, or declare `{type: float}` | Scoot reads it as exact text, since a binary float cannot hold every `FLOAT`, so it lands as `nvarchar(4000)` with the warning `unknown_string_length` |
+| `TIMESTAMP WITH TIME ZONE` | Convert it in the query to a type that is not text, to the zone you want stored | It is also read as text and lands as `nvarchar(4000)` with the same warning. A value with a region name instead of an offset fails the read. In a `table` pipeline it is refused |
+| `TIMESTAMP WITH LOCAL TIME ZONE` | Nothing is needed | Selected as it is, it lands at `+00:00` as `datetimeoffset(6)`, cut to microseconds, and is checked like any other date: see Oracle dates below. Not run: a database whose `DBTIMEZONE` names a region; write `SYS_EXTRACT_UTC(col)` there until it is |
+| `TIMESTAMP(7–9)` | Nothing is needed | Selected as it is, it loads at any date, cut to microseconds |
+| `XMLTYPE` | `XMLSERIALIZE(CONTENT col AS CLOB NO INDENT)` | Otherwise `plan` and `run` refuse the query when it is opened, before any row is read (`source_metadata_failed`, naming the column) |
+| `INTERVAL YEAR TO MONTH`, `INTERVAL DAY TO SECOND` | Cast it, or leave it out | Selected as it is, it is refused in the same place, as `refused_type` |
 
 A `table` pipeline gets these expressions without you writing them.
 
 Other behaviour to know:
 
 - A string with no known length lands as `nvarchar(4000)` and `plan` warns (`unknown_string_length`). Declare the length with an override to silence it.
-- An Oracle `NUMBER` without precision, and every `SUM`, `COUNT` or arithmetic result in a query, is `decimal(38,10)` with the warning `unconstrained_number`. Past 10 decimal places a value rounds half up, and a value with 29 or more integer digits fails the read. Override the column to silence the warning.
+- An Oracle `NUMBER` without precision, and every `SUM`, `COUNT` or arithmetic result in a query, is `decimal(38,10)` with the warning `unconstrained_number`. Past 10 decimal places a value rounds half up, and a value with 29 or more integer digits fails the read, with an error that names the column and not the value. Override the column to silence the warning.
 - A `CHAR(n BYTE)` holding multi-byte text gains trailing spaces up to n characters.
 - Scoot checks the extract before it writes anything: string and binary lengths (`nvarchar` counted in UTF-16 code units), NULLs in `nullable: false` columns, every conversion, every date against its target type's range, every `money` and `smallmoney` against its type's range, and every character of an overridden `char`/`varchar` against the code page. A violation fails the pipeline run with the target untouched. Loss of precision is not a violation.
 
 #### Oracle dates
 
-Oracle labels days before 1582-10-15 with the Julian calendar; DuckDB and SQL Server use the Gregorian. Scoot relabels every Oracle date and timestamp value before 1582-10-15 so that **the target shows the date Oracle prints**. It does this for every date and timestamp column of every Oracle pipeline, `table` or `query`, with no setting to turn it off, and says nothing when it does. `0001-01-01` therefore lands as `0001-01-01`.
+Oracle labels days before 1582-10-15 with the Julian calendar; DuckDB and SQL Server use the Gregorian. Scoot reads every Oracle date and timestamp under the label Oracle gives it, so that **the target shows the date Oracle prints**. This holds for every date and timestamp column of every Oracle pipeline, `table` or `query`, with no setting to turn it off, and scoot says nothing about it. `0001-01-01` therefore lands as `0001-01-01`.
 
 - A target date before 1582-10-15 is not the same day as Oracle's by day count, so date arithmetic across that boundary differs from Oracle's by up to 10 days.
 - A date filter you write into Oracle SQL compares against Oracle's own value, which is the printed date.
 - Twelve Oracle dates have no Gregorian label: 29 February of 100, 200, 300, 500, 600, 700, 900, 1000, 1100, 1300, 1400 and 1500. A pipeline run that reads one fails in the check, before anything is written (`check_failed`), naming the column and printing the value as Oracle does (for example `-0044-03-15 12:34:56`, with ` +00:00` after a local-time-zone column).
 - A BC date, or one outside the target type's range (before 1753-01-01 into `datetime`, outside 1900-01-01 to 2079-06-06 into `smalldatetime`), fails the check in the same way. Scoot has no sentinel and no clamp: handle placeholder dates in the query.
-- A `TIMESTAMP(7–9)` column is read as the text Oracle printed, which already has Oracle's label, so it is not relabelled, only parsed and cut (not rounded) to microseconds. A BC value, a Julian-only 29 February or a value that does not parse fails the check, printed exactly as Oracle printed it.
-- A `TIMESTAMP WITH LOCAL TIME ZONE` column that a `query` or `query_file` selects as it is is checked like any other: each of those twelve dates fails the pipeline run in the check. (Before `oracle_scanner` 0.9.1 such a column loaded them one day late, as 1 March, silently.) The target holds the UTC wall clock, put at `+00:00` as `datetimeoffset(6)` as for any such column.
-- SQL Server sources are never relabelled.
+- A `TIMESTAMP(7–9)` column of a `table` pipeline is read as the text Oracle printed, parsed and cut (not rounded) to microseconds. One that a `query` selects as it is is read like any other timestamp and cut in the same way. Either way a BC value or a Julian-only 29 February fails the check, printed as Oracle prints it.
+- A `TIMESTAMP WITH LOCAL TIME ZONE` column that a `query` or `query_file` selects as it is is checked like any other: each of those twelve dates fails the pipeline run in the check. The target holds the UTC wall clock, put at `+00:00` as `datetimeoffset(6)` as for any such column.
+- None of this applies to a SQL Server source.
 
 ## SSAS
 

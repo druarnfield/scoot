@@ -39,3 +39,14 @@ Leave the fake's functions out when you read a profile: `go tool pprof -ignore '
 
 - Reading a row of each workload allocates no more than its ceiling. Counts are the same on any machine. Raising a ceiling is a deliberate edit: say why in the commit. The test also fails when a ceiling could be lower, so that what a change wins is kept.
 - The client's Go heap holds no more at the end of a long result than near its start.
+
+## The Oracle read floor
+
+Oracle is read through scoot's copy of go-ora and scoot's own decoders. The build is held to a floor (ADR 0015's amendment): a table lands in no more than 1.25 times the time `oracle_query` of the `oracle_scanner` extension took to land it, on one stream, with `PREFETCH_ROWS` at 1,000.
+
+- It is measured on a GitHub runner, not a development machine, by the workflow `Oracle read floor`, which is started by hand (`gh workflow run "Oracle read floor"`). No pull request runs it.
+- The measurement is `TestOracleReadFloor` in `internal/oracle`, which runs only when `SCOOT_ORACLE_FLOOR_ROWS` gives it a number of rows. It makes one five-column table in the Oracle XE of the test databases, 2,000,000 rows unless told otherwise, and reads it five times with each side, turn about, into a DuckDB table: the extension through `oracle_query`, installed from the community repository for the measurement alone, and scoot through its own read. The figure is the middle time of scoot's five over the middle time of the extension's. The job's summary has every time, and the job fails over 1.25.
+- It is to be measured before the Oracle read cutover is merged, and the run recorded on the cutover's ticket.
+- A move of go-ora, or a change to the decoders or the table function, is a reason to measure it again.
+- When the extension can no longer be installed for scoot's DuckDB, the measurement goes and the floor is held by the figure last recorded.
+

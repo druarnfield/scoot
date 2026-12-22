@@ -1,0 +1,33 @@
+name: Oracle read floor
+
+# The measurement of the Oracle read floor (docs/maintainers/benchmarks.md):
+# scoot's read of one table beside the oracle_scanner extension's, on a
+# runner. Started by hand, before a change to the Oracle read is merged; no
+# pull request runs it. It installs the extension from the community
+# repository, which nothing else in the build does.
+on:
+  workflow_dispatch:
+    inputs:
+      rows:
+        description: The number of rows in the table that is read
+        default: "2000000"
+
+permissions:
+  contents: read
+
+jobs:
+  floor:
+    name: Oracle read floor
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      # The figures are in the job's summary. The job fails when scoot's time
+      # is more than 1.25 times the extension's.
+      - name: Read the same table with the extension and with scoot
+        env:
+          SCOOT_ORACLE_FLOOR_ROWS: ${{ inputs.rows }}
+        run: make test-one RUN='^TestOracleReadFloor$' PKG=./internal/oracle

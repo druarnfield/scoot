@@ -255,9 +255,8 @@ func TestPlanOfAnOracleQueryReadsNoSourceRow(t *testing.T) {
 }
 
 // What plan blocks, run fails with the same code, and no target is made. An
-// INTERVAL of either kind and an XMLTYPE selected as they are are refused
-// under Oracle's name for the type when the query is opened; a query Oracle
-// cannot describe is source_metadata_failed with its own words.
+// INTERVAL of either kind is refused under that name; a query Oracle or
+// scoot cannot describe is source_metadata_failed with their own words.
 func TestAnOracleQueryThatCannotGiveADefinitionBlocksInPlanAndFailsInRun(t *testing.T) {
 	t.Parallel()
 	f := testdb.New(t)
@@ -279,9 +278,9 @@ func TestAnOracleQueryThatCannotGiveADefinitionBlocksInPlanAndFailsInRun(t *test
 		says     []string
 	}
 	wants := []want{
-		{"spans", engine.BlockRefusedType, []string{"the query has types scoot cannot carry", "column IYM is INTERVAL YEAR TO MONTH,", "column IDS is INTERVAL DAY TO SECOND;", "cast or drop the column in a query"}},
-		{"overrode", engine.BlockRefusedType, []string{"column IYM is INTERVAL YEAR TO MONTH;"}},
-		{"xml", engine.BlockRefusedType, []string{"column X is XMLTYPE;", "cast or drop the column in a query"}},
+		{"spans", engine.BlockRefusedType, []string{"the query has types scoot cannot carry", "column IYM is INTERVAL,", "column IDS is INTERVAL;", "cast or drop the column in a query"}},
+		{"overrode", engine.BlockRefusedType, []string{"column IYM is INTERVAL;"}},
+		{"xml", engine.BlockSourceMetadataFailed, []string{"the columns of the query could not be read from the source ora", `Oracle column "X" cannot be read`}},
 		{"missing", engine.BlockSourceMetadataFailed, []string{"ORA-00942"}},
 		{"semicolon", engine.BlockSourceMetadataFailed, []string{"semicolon"}},
 		{"twice", engine.BlockSourceMetadataFailed, []string{"duplicate column name"}},
