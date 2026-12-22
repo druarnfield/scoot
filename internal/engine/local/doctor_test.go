@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -678,7 +679,9 @@ func TestDoctorChecksTheCABundleAVariableNames(t *testing.T) {
 	if got := bundleOf(empty, ""); len(got) != 1 || got[0].OK {
 		t.Errorf("a file with no certificate: %+v", got)
 	}
-	if os.Getuid() != 0 {
+	// Root reads any file, and on Windows a mode takes no read permission
+	// away, so there the case cannot be made.
+	if os.Getuid() != 0 && runtime.GOOS != "windows" {
 		secret := write("secret.pem", testCertificate(t))
 		if err := os.Chmod(secret, 0); err != nil {
 			t.Fatal(err)
