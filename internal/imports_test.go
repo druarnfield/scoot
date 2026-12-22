@@ -8,6 +8,7 @@ import (
 	"go/token"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -289,11 +290,100 @@ func checkImport(t *testing.T, pkg, imp string, may []string) {
 	}
 }
 
-// packageImports maps each package directory under root (slash-separated,
-// relative) to what its non-test files import. Tests may import anything.
-func packageImports(t *testing.T, root string) map[string][]string {
+// testDrivers lists the test files that import a driver their package may
+// not, each with the drivers it imports and why. Every other test imports a
+// driver only where its package may (usesDuckDB, usesGoOra, usesGoMSSQLDB):
+// beyond that a test may import anything.
+var testDrivers = map[string]struct {
+	drivers []string
+	why     string
+}{
+	"cmd/scoot/exe_windows_test.go":        {[]string{mssqldbPath}, "the Windows job's one test of the driver alone: the go-mssqldb scoot carries connecting under encrypt: strict on its own, beside scoot.exe"},
+	"internal/mssql/encoder/cells_test.go": {[]string{mssqldbPath}, "the encoder's cells sent through the changed driver's encoded bulk copy, as the load sends them, with no internal/mssql between"},
+}
+
+// driverOf is the driver an import is of, or empty when it is of none.
+func driverOf(imp string) string {
+	switch {
+	case strings.HasPrefix(imp, driverPath):
+		return driverPath
+	case imp == oraPath || strings.HasPrefix(imp, oraPath+"/"):
+		return oraPath
+	case imp == mssqldbPath || strings.HasPrefix(imp, mssqldbPath+"/"):
+		return mssqldbPath
+	}
+	return ""
+}
+
+// A test imports a driver only where its package may, or where testDrivers
+// names the file and the driver. Every file is read, whatever its build
+// constraints, so a test built only on Windows is held too.
+func TestATestImportsADriverOnlyWhereTheRulesSay(t *testing.T) {
+	root, err := filepath.Abs("..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	may := map[string][]string{driverPath: usesDuckDB, oraPath: usesGoOra, mssqldbPath: usesGoMSSQLDB}
+	used := map[string]bool{}
+	for file, imports := range testImports(t, root) {
+		pkg := path.Dir(file)
+		for _, imp := range imports {
+			driver := driverOf(imp)
+			if driver == "" || slices.Contains(may[driver], pkg) {
+				continue
+			}
+			if listed, ok := testDrivers[file]; ok && slices.Contains(listed.drivers, driver) {
+				used[file+" "+driver] = true
+				continue
+			}
+			t.Errorf("%s imports %s; a test imports a driver only where its package may (%v), or where testDrivers names the file and says why", file, imp, may[driver])
+		}
+	}
+	for file, listed := range testDrivers {
+		for _, driver := range listed.drivers {
+			if !used[file+" "+driver] {
+				t.Errorf("testDrivers lets %s import %s, for %s, and it does not: take it off the list", file, driver, listed.why)
+			}
+		}
+	}
+}
+
+// testImports maps each test file under root (slash-separated, relative) to
+// what it imports.
+func testImports(t *testing.T, root string) map[string][]string {
 	t.Helper()
 	imports := map[string][]string{}
+	walkGo(t, root, func(path string, f *ast.File) {
+		if !strings.HasSuffix(path, "_test.go") {
+			return
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		imports[filepath.ToSlash(rel)] = importsOf(t, f)
+	})
+	return imports
+}
+
+// importsOf is what a file imports.
+func importsOf(t *testing.T, f *ast.File) []string {
+	t.Helper()
+	var out []string
+	for _, spec := range f.Imports {
+		imp, err := strconv.Unquote(spec.Path.Value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, imp)
+	}
+	return out
+}
+
+// walkGo parses the imports of every Go file of the module under root,
+// whatever its build constraints.
+func walkGo(t *testing.T, root string, each func(path string, f *ast.File)) {
+	t.Helper()
 	fset := token.NewFileSet()
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -304,7 +394,8 @@ func packageImports(t *testing.T, root string) map[string][]string {
 			if path != root && (strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || name == "testdata" || name == "spikes") {
 				return filepath.SkipDir
 			}
-			// A nested module (a spike) is not part of this one.
+			// A nested module (a spike, a changed driver) is not part of
+			// this one.
 			if path != root {
 				if _, err := os.Stat(filepath.Join(path, "go.mod")); err == nil {
 					return filepath.SkipDir
@@ -312,35 +403,45 @@ func packageImports(t *testing.T, root string) map[string][]string {
 			}
 			return nil
 		}
-		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+		if !strings.HasSuffix(path, ".go") {
 			return nil
 		}
 		f, err := parser.ParseFile(fset, path, nil, parser.ImportsOnly)
 		if err != nil {
 			return err
 		}
-		rel, err := filepath.Rel(root, filepath.Dir(path))
-		if err != nil {
-			return err
-		}
-		pkg := filepath.ToSlash(rel)
-		if _, ok := imports[pkg]; !ok {
-			imports[pkg] = nil
-		}
-		for _, spec := range f.Imports {
-			imp, err := strconv.Unquote(spec.Path.Value)
-			if err != nil {
-				return err
-			}
-			if !slices.Contains(imports[pkg], imp) {
-				imports[pkg] = append(imports[pkg], imp)
-			}
-		}
+		each(path, f)
 		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+// packageImports maps each package directory under root (slash-separated,
+// relative) to what its non-test files import. A test's imports are held by
+// TestATestImportsADriverOnlyWhereTheRulesSay.
+func packageImports(t *testing.T, root string) map[string][]string {
+	t.Helper()
+	imports := map[string][]string{}
+	walkGo(t, root, func(path string, f *ast.File) {
+		if strings.HasSuffix(path, "_test.go") {
+			return
+		}
+		rel, err := filepath.Rel(root, filepath.Dir(path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		pkg := filepath.ToSlash(rel)
+		if _, ok := imports[pkg]; !ok {
+			imports[pkg] = nil
+		}
+		for _, imp := range importsOf(t, f) {
+			if !slices.Contains(imports[pkg], imp) {
+				imports[pkg] = append(imports[pkg], imp)
+			}
+		}
+	})
 	return imports
 }
 
