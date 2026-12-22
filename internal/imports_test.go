@@ -126,6 +126,11 @@ var allowed = map[string][]string{
 	// spec #209, section 6). It imports the standard library only.
 	"internal/tools/thirdparty": {},
 
+	// The program that writes the licence texts of the modules scoot links,
+	// for a release to carry (Go drivers spec #209, change R). It imports the
+	// standard library only.
+	"internal/tools/licences": {},
+
 	// "sqltext and numtext import the standard library only."
 	"internal/sqltext": {},
 	"internal/numtext": {},

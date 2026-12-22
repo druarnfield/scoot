@@ -14,6 +14,12 @@ For release maintainers. The decisions behind this are in the step 1 spec, secti
 
 A test (`internal/pins_test.go`) fails if anything a build reads names the DuckDB version a second time.
 
+## Licence texts
+
+`make licences` writes `.cache/THIRD_PARTY_LICENCES.txt`: the licence and notice files of every module linked into scoot, of both changed drivers in `third_party/`, and of Go's standard library. It is generated and never committed. `LICENCES_GOOS=windows` writes the file for `scoot.exe`, and `LICENCES=<file>` names another path. It fails, naming the module, if a linked module has no `LICENSE` or `COPYING` file at its top.
+
+The image build runs the same program and carries the file at `/opt/scoot/THIRD_PARTY_LICENCES.txt`. It reads module trees only: what DuckDB compiles into its static library, and the extensions, are not listed beyond their own modules' files.
+
 ## Cutting a release
 
 1. Pick the version. It is semver. A base image, Go patch or module update is a patch release; a new DuckDB version or a changed extension is a minor release.

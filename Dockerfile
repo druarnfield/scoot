@@ -72,11 +72,17 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     go build -trimpath -buildvcs=false \
       -ldflags="-s -w -X github.com/druarnfield/scoot/internal/engine.version=${VERSION}" \
       -o /out/scoot ./cmd/scoot
+# The licence texts of what the binary links, from the same module list. A
+# module with none fails the build.
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    go run ./internal/tools/licences -o /out/THIRD_PARTY_LICENCES.txt
 
 # --- the image: the binary and the extension directory, no shell ------------
 FROM gcr.io/distroless/cc-debian12:nonroot@sha256:9dac0a79194e45a7da0158a9c6da57b217585af0786db3845d1f0ec1a0dd182f
 COPY --from=extensions /ext /opt/scoot/extensions
 COPY --from=build /out/scoot /usr/local/bin/scoot
+COPY --from=build /out/THIRD_PARTY_LICENCES.txt /opt/scoot/THIRD_PARTY_LICENCES.txt
 # The public CAs the base ships. A site replaces them by mounting its own
 # bundle and setting SSL_CERT_FILE to it.
 ENV SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt

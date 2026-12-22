@@ -238,6 +238,35 @@ func TestImageHasNoShellAndPresetsACABundle(t *testing.T) {
 	}
 }
 
+// The image carries the licence texts of what is linked into scoot, generated
+// as it is built (Go drivers spec #209, change R).
+func TestImageCarriesTheLicenceTexts(t *testing.T) {
+	img := image(t)
+	r := docker(t, "create", img)
+	if r.code != 0 {
+		t.Fatalf("docker create: %s", r.stderr)
+	}
+	id := strings.TrimSpace(r.stdout)
+	defer docker(t, "rm", id)
+
+	file := filepath.Join(t.TempDir(), "licences.txt")
+	if r := docker(t, "cp", id+":/opt/scoot/THIRD_PARTY_LICENCES.txt", file); r.code != 0 {
+		t.Fatalf("docker cp: %s", r.stderr)
+	}
+	text, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"Go standard library", "third_party/go-ora", "third_party/go-mssqldb",
+		"github.com/duckdb/duckdb-go/v2 ", "go.duckdb.org/libduckdb/linux-amd64 ", "Stichting DuckDB Foundation",
+	} {
+		if !strings.Contains(string(text), want) {
+			t.Errorf("the licence texts lack %q", want)
+		}
+	}
+}
+
 func TestImageStartUpWithAMissingExtensionFile(t *testing.T) {
 	// An empty directory over the fixed path: the files are gone.
 	r := scoot(t, image(t), []string{"--tmpfs", "/opt/scoot/extensions"}, "--version")
