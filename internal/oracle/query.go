@@ -5,21 +5,27 @@ import (
 	"fmt"
 	"strings"
 
+	go_ora "github.com/sijms/go-ora/v3"
+
+	"github.com/druarnfield/scoot/internal/definition"
 	"github.com/druarnfield/scoot/internal/duck"
 	"github.com/druarnfield/scoot/internal/source"
-	"github.com/druarnfield/scoot/internal/sqltext"
 )
 
 // QueryColumns describes a query its author wrote, in Oracle's own SQL: the
-// result's column names, in order, each with the DuckDB type it arrives as,
-// written as DuckDB writes it (VARCHAR, DECIMAL(38,10), TIMESTAMP WITH TIME
-// ZONE). That type is all that is known of a column: Oracle is not asked
-// for lengths or precisions.
+// result's column names, in order, each with the DuckDB type it is staged
+// as, written as DuckDB writes it (VARCHAR, DECIMAL(38,10), TIMESTAMP WITH
+// TIME ZONE). The type comes from the name, precision and scale go-ora
+// reports, through the fixed table of definition.FromOracleResult, and is
+// all that is known of a column: Oracle is not asked for lengths or a
+// timestamp's digits. A column of a type that table does not hold, an
+// XMLTYPE or an interval selected as it is, has the name go-ora reports for
+// its type, which is no DuckDB type: the definition refuses it under that
+// name (definition.FromOracleQuery), before any row is read.
 //
-// No row of the query is read. The extension opens a cursor to learn a
-// result's types, which would run the query, so what it is given is the
-// query as the source of a SELECT that can return no row; Oracle types that
-// and evaluates nothing.
+// No row of the query is read. The driver learns a result's types by
+// running its statement, so what it is given is the query as the source of
+// a SELECT that can return no row; Oracle types that and evaluates nothing.
 func (d *Database) QueryColumns(ctx context.Context, sql string) ([]source.Column, error) {
 	// Inside another SELECT, Oracle's complaint about these two is not one
 	// an author could act on.
@@ -29,64 +35,107 @@ func (d *Database) QueryColumns(ctx context.Context, sql string) ([]source.Colum
 	case strings.HasSuffix(strings.TrimSpace(sql), ";"):
 		return nil, &Error{Text: "the query ends with a semicolon, which Oracle does not take in a statement sent to it: take it out"}
 	}
-	// The line breaks keep a trailing -- comment of the query to itself.
+	described, err := d.describe(ctx, sql)
+	if err != nil {
+		return nil, err
+	}
+	columns := make([]source.Column, len(described))
+	for i, c := range described {
+		columns[i] = source.Column{Name: c.Name, Type: c.TypeName, Nullable: true}
+		if mapped, err := definition.FromOracleResult([]definition.OracleResultColumn{c.reported()}); err == nil {
+			columns[i] = mapped[0]
+		}
+	}
+	// DuckDB, where the extract is staged, tells names apart by their
+	// letters alone.
+	for i, c := range columns {
+		for _, earlier := range columns[:i] {
+			if strings.EqualFold(c.Name, earlier.Name) {
+				return nil, &Error{Text: fmt.Sprintf("duplicate column name: the query's result has the columns %s and %s, which differ at most by case; name them apart in the query", earlier.Name, c.Name)}
+			}
+		}
+	}
+	d.mu.Lock()
+	d.described.sql, d.described.columns = sql, described
+	d.mu.Unlock()
+	return columns, nil
+}
+
+// resultColumn is a result column as go-ora describes it, for a decoder and
+// for the definition.
+type resultColumn struct {
+	go_ora.RawColumn
+	// precision and scale are those go-ora reports to database/sql: both
+	// the largest integer for a NUMBER that declares neither.
+	precision, scale int64
+}
+
+// reported is the result column as the definition's table takes it.
+func (c resultColumn) reported() definition.OracleResultColumn {
+	return definition.OracleResultColumn{Name: c.Name, Type: c.TypeName, Precision: c.precision, Scale: c.scale}
+}
+
+// describe learns the result columns of a statement without reading a row
+// of it. The line breaks keep a trailing -- comment of the statement to
+// itself.
+func (d *Database) describe(ctx context.Context, sql string) ([]resultColumn, error) {
 	described := "SELECT * FROM (\n" + sql + "\n) WHERE 1 = 0"
 	duck.Trace(ctx, described)
-	return await(ctx, d, func() ([]source.Column, error) {
-		rows, err := d.db.QueryContext(ctx,
-			fmt.Sprintf("SELECT column_name, column_type FROM (DESCRIBE SELECT * FROM oracle_query('%s', ?))", d.name),
-			described)
-		if err != nil {
-			return nil, err
-		}
-		defer rows.Close()
-		var columns []source.Column
-		for rows.Next() {
-			c := source.Column{Nullable: true}
-			if err := rows.Scan(&c.Name, &c.Type); err != nil {
-				return nil, err
-			}
-			columns = append(columns, c)
-		}
-		return columns, rows.Err()
-	})
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.conn == nil {
+		return nil, &Error{Text: errClosed.Error(), Cause: errClosed}
+	}
+	rows, err := d.conn.QueryContext(ctx, described, nil)
+	if err != nil {
+		return nil, d.failed(ctx, err, reading)
+	}
+	defer rows.Close()
+	set := rows.(*go_ora.DataSet)
+	raw := set.RawColumns()
+	out := make([]resultColumn, len(raw))
+	for i, c := range raw {
+		out[i].RawColumn = c
+		out[i].precision, out[i].scale, _ = set.ColumnTypePrecisionScale(i)
+	}
+	return out, nil
 }
 
 // StageQuery reads a query's rows into a new DuckDB table, as one stream
 // and one statement, and returns how many it read. The query is sent as
-// written and no read expression is applied on Oracle. Each column is
-// staged in the form its target type takes, given the columns QueryColumns
-// described. The rows so far are counted into the context's counter
-// (duck.CountRows).
+// written, unless its result has a LOB, a row id or a JSON column
+// (source.OracleQuery). Each column is staged in the form its target type
+// takes, given the columns QueryColumns described. The rows so far are
+// counted into the context's counter (duck.CountRows).
 func (d *Database) StageQuery(ctx context.Context, duckTable, sql string, columns []source.Column) (int64, error) {
-	items := make([]string, len(columns))
-	for i, c := range columns {
-		items[i] = stageQueryExpression(c) + " AS " + sqltext.DuckName(c.Name)
+	d.mu.Lock()
+	described := d.described.columns
+	if d.described.sql != sql {
+		described = nil
 	}
-	duck.Trace(ctx, sql)
-	return await(ctx, d, func() (n int64, err error) {
-		err = d.db.QueryRowContext(ctx,
-			fmt.Sprintf("CREATE TABLE %s AS SELECT %s FROM oracle_query('%s', ?) WHERE %s",
-				sqltext.DuckName(duckTable), strings.Join(items, ", "), d.name, duck.RowCounter),
-			sql).Scan(&n)
-		return n, err
-	})
-}
-
-// stageQueryExpression is what DuckDB makes of a column a query returns:
-// the column as it arrived, but for the two types no target type holds as
-// they are.
-func stageQueryExpression(c source.Column) string {
-	q := sqltext.DuckName(c.Name)
-	switch c.Type {
-	case "TIMESTAMP_NS":
-		// Cut, not rounded, to microseconds, before 1970 as after it.
-		ns := "epoch_ns(" + q + ")"
-		return fmt.Sprintf("CAST(make_timestamp_ns(%[1]s - ((%[1]s %% 1000) + 1000) %% 1000) AS TIMESTAMP)", ns)
-	case "JSON":
-		return "CAST(" + q + " AS VARCHAR)"
+	d.mu.Unlock()
+	if described == nil {
+		var err error
+		if described, err = d.describe(ctx, sql); err != nil {
+			return 0, err
+		}
 	}
-	return q
+	// The wrap is decided from the types go-ora names, which the DuckDB
+	// types of columns no longer tell apart.
+	named := make([]source.Column, len(described))
+	for i, c := range described {
+		named[i] = source.Column{Name: c.Name, Type: c.TypeName}
+	}
+	statement := source.OracleQuery(sql, named)
+	reads := make([]read, len(named))
+	for i, flag := range source.OracleEmptyFlags(named) {
+		reads[i] = read{name: named[i].Name, flag: flag, rowid: named[i].Type == "ROWID" || named[i].Type == "UROWID"}
+	}
+	if statement == sql {
+		// Sent as written: the result is the one already described.
+		return d.stage(ctx, duckTable, statement, reads, described)
+	}
+	return d.stage(ctx, duckTable, statement, reads, nil)
 }
 
 // isSelect says a statement's first word, after any comments, is SELECT or

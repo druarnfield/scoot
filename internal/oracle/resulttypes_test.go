@@ -33,9 +33,6 @@ type resultTypeCase struct {
 	precision, scale int64
 	// duckType is the DuckDB type, or empty for a type that is refused.
 	duckType string
-	// extension is what oracle_scanner answers where that is not duckType:
-	// a DuckDB type, or a part of its error. It goes with the extension.
-	extension string
 	// since is the first Oracle release that has the type, when that is
 	// after 21.
 	since int
@@ -126,8 +123,8 @@ var resultTypeCases = []resultTypeCase{
 	{expr: "D - 1", reports: "DATE", duckType: "TIMESTAMP"},
 	{column: "TIMESTAMP(0)", reports: "TIMESTAMP", duckType: "TIMESTAMP"},
 	{column: "TIMESTAMP(6)", reports: "TIMESTAMP", duckType: "TIMESTAMP"},
-	{column: "TIMESTAMP(7)", reports: "TIMESTAMP", duckType: "TIMESTAMP", extension: "TIMESTAMP_NS"},
-	{column: "TIMESTAMP(9)", reports: "TIMESTAMP", duckType: "TIMESTAMP", extension: "TIMESTAMP_NS"},
+	{column: "TIMESTAMP(7)", reports: "TIMESTAMP", duckType: "TIMESTAMP"},
+	{column: "TIMESTAMP(9)", reports: "TIMESTAMP", duckType: "TIMESTAMP"},
 	{column: "TIMESTAMP(6) WITH LOCAL TIME ZONE", reports: "TIMESTAMP WITH LOCAL TIME ZONE", duckType: "TIMESTAMP WITH TIME ZONE"},
 	{column: "TIMESTAMP(9) WITH LOCAL TIME ZONE", reports: "TIMESTAMP WITH LOCAL TIME ZONE", duckType: "TIMESTAMP WITH TIME ZONE"},
 	{column: "TIMESTAMP(6) WITH TIME ZONE", reports: "TIMESTAMP WITH TIME ZONE", duckType: "VARCHAR"},
@@ -141,10 +138,10 @@ var resultTypeCases = []resultTypeCase{
 	{column: "BOOLEAN", reports: "BOOLEAN", duckType: "BOOLEAN", since: 23},
 
 	// Refused, under the name go-ora reports.
-	{column: "XMLTYPE", reports: "XMLTYPE", extension: "cannot be read"},
-	{column: "INTERVAL YEAR TO MONTH", reports: "INTERVAL YEAR TO MONTH", extension: "INTERVAL"},
-	{column: "INTERVAL DAY TO SECOND", reports: "INTERVAL DAY TO SECOND", extension: "INTERVAL"},
-	{column: "BFILE", reports: "BFILE", extension: "cannot be read"},
+	{column: "XMLTYPE", reports: "XMLTYPE"},
+	{column: "INTERVAL YEAR TO MONTH", reports: "INTERVAL YEAR TO MONTH"},
+	{column: "INTERVAL DAY TO SECOND", reports: "INTERVAL DAY TO SECOND"},
+	{column: "BFILE", reports: "BFILE"},
 }
 
 func (c resultTypeCase) name() string { return c.column + c.expr }
@@ -177,11 +174,11 @@ func TestAnOracleResultColumnsReportedTypeGivesItsDuckDBType(t *testing.T) {
 	}
 }
 
-// The reports above are go-ora's own, of a query described as scoot will
-// describe one, and the DuckDB types are those oracle_scanner gives for the
-// same query. At the cutover the half that asks the extension goes, with
-// the extension field.
-func TestOracleResultTypesAgreeWithGoOraAndTheExtension(t *testing.T) {
+// The reports above are go-ora's own, of a query described as scoot
+// describes one. The DuckDB types are those oracle_scanner 0.9.1 gave for
+// the same query: this test held each case against the extension until the
+// cutover that removed it (#217, #218).
+func TestOracleResultTypesAgreeWithGoOra(t *testing.T) {
 	t.Parallel()
 	o := testdb.NewOracle(t)
 	ctx := context.Background()
@@ -190,7 +187,6 @@ func TestOracleResultTypesAgreeWithGoOraAndTheExtension(t *testing.T) {
 	db := sql.OpenDB(go_ora.NewConnector(go_ora.BuildUrl(cfg.Host, cfg.Port, cfg.ServiceName, cfg.User, cfg.Password,
 		map[string]string{"FAST LOGIN": "FALSE"})))
 	defer db.Close()
-	extension := connected(t)
 	// One table for them all, but for the two long types: a table takes one
 	// column of either.
 	base, declared := resultTypeBase, map[int]string{}
@@ -221,20 +217,6 @@ func TestOracleResultTypesAgreeWithGoOraAndTheExtension(t *testing.T) {
 				t.Errorf("go-ora reports %+v, want %+v", reported, want)
 			}
 			c.check(t, reported)
-
-			answer := c.extension
-			if answer == "" {
-				answer = c.duckType
-			}
-			columns, err := extension.QueryColumns(ctx, query)
-			switch {
-			case err != nil:
-				if answer == "" || !strings.Contains(err.Error(), answer) {
-					t.Errorf("the extension fails: %v, want %q", err, answer)
-				}
-			case len(columns) != 1 || columns[0].Type != answer:
-				t.Errorf("the extension gives %+v, want %q", columns, answer)
-			}
 		})
 	}
 }

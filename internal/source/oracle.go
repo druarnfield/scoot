@@ -3,6 +3,7 @@ package source
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -100,12 +101,18 @@ func (o OracleObject) Quoted() string {
 const oracleTimestampText = "'SYYYY-MM-DD HH24:MI:SS.FF9'"
 
 // oracleReadExpression is how the generated SELECT reads a column: the
-// quoted column as it is, or the read expression of the step 1 spec's
-// section 6.
+// quoted column as it is, or its read expression (the step 1 spec's section
+// 6; the Go drivers spec #209, change 4).
 func oracleReadExpression(c Column) string {
 	q := oracleQuote(c.Name)
-	if c.Type == "XMLTYPE" {
+	switch c.Type {
+	case "XMLTYPE":
 		return "XMLSERIALIZE(CONTENT " + q + " AS CLOB NO INDENT)"
+	case "ROWID", "UROWID":
+		// A row id is not plain bytes on the wire. As text, a NULL is a NULL.
+		return "ROWIDTOCHAR(" + q + ")"
+	case "JSON":
+		return "JSON_SERIALIZE(" + q + " RETURNING CLOB)"
 	}
 	digits, local, ok := OracleTimestamp(c.Type)
 	if !ok {
@@ -121,16 +128,90 @@ func oracleReadExpression(c Column) string {
 }
 
 // OracleSelect is the SELECT scoot generates to read an Oracle table's
-// extract: every column named, in order, in Oracle's own SQL.
+// extract: every column named, in order, in Oracle's own SQL, and beside
+// each LOB its hidden column (OracleEmptyFlags).
 func OracleSelect(object OracleObject, columns []Column) string {
-	items := make([]string, len(columns))
-	for i, c := range columns {
-		items[i] = oracleReadExpression(c)
-		if name := oracleQuote(c.Name); items[i] != name {
-			items[i] += " AS " + name
+	return "SELECT " + oracleSelectList(columns) + " FROM " + object.Quoted()
+}
+
+// OracleQuery is the statement sent to read a query's extract, given the
+// result's columns, each Type the name go-ora reports. A query is sent as
+// written unless its result has a LOB, a row id or a JSON column: it is
+// then the source of a SELECT of every one of its columns, in which those
+// are read as a table's are (ADR 0016). The line breaks keep a trailing --
+// comment of the query to itself.
+func OracleQuery(sql string, columns []Column) string {
+	wrapped := false
+	for _, c := range columns {
+		switch c.Type {
+		case "CLOB", "NCLOB", "BLOB", "ROWID", "UROWID", "JSON":
+			wrapped = true
 		}
 	}
-	return "SELECT " + strings.Join(items, ", ") + " FROM " + object.Quoted()
+	if !wrapped {
+		return sql
+	}
+	plain := make([]Column, len(columns))
+	for i, c := range columns {
+		// Only those six are read through an expression here: every other
+		// column is the author's own to cast.
+		plain[i] = Column{Name: c.Name}
+		switch c.Type {
+		case "CLOB", "NCLOB", "BLOB", "ROWID", "UROWID", "JSON":
+			plain[i].Type = c.Type
+		}
+	}
+	return "SELECT " + oracleSelectList(plain) + " FROM (\n" + sql + "\n)"
+}
+
+func oracleSelectList(columns []Column) string {
+	flags := OracleEmptyFlags(columns)
+	var items []string
+	for i, c := range columns {
+		item, name := oracleReadExpression(c), oracleQuote(c.Name)
+		if item != name {
+			item += " AS " + name
+		}
+		items = append(items, item)
+		if flags[i] != "" {
+			items = append(items, "NVL2("+name+", 0, 1) AS "+oracleQuote(flags[i]))
+		}
+	}
+	return strings.Join(items, ", ")
+}
+
+// OracleEmptyFlags are the names of the hidden columns of a read, by
+// column: one beside each CLOB, NCLOB and BLOB, in the result straight
+// after it, and empty for any other column. An empty LOB arrives as a NULL
+// does; the hidden column is 0 for a LOB that is not NULL and 1 for one
+// that is, so scoot can tell them apart, and it is dropped. Its name is one
+// no column has.
+func OracleEmptyFlags(columns []Column) []string {
+	names := Names(columns)
+	flags := make([]string, len(columns))
+	for i, c := range columns {
+		switch c.Type {
+		case "CLOB", "NCLOB", "BLOB":
+			flags[i] = unusedName(names, fmt.Sprintf("SCOOT_EMPTY_%d", i+1))
+		}
+	}
+	return flags
+}
+
+// OracleCompanion is the name of the companion column of a date column of
+// an Oracle extract, which has these columns: the text of a date the target
+// cannot hold, beside the date. Its name is one no column has.
+func OracleCompanion(names []string, name string) string {
+	return unusedName(names, name+"__PRINTED")
+}
+
+// unusedName lengthens a name until no column has it. DuckDB tells names
+// apart by their letters alone, whatever their case.
+func unusedName(names []string, name string) string {
+	for slices.ContainsFunc(names, func(n string) bool { return strings.EqualFold(n, name) }) {
+		name += "_"
+	}
+	return name
 }
 
 // oracleQuote puts a name in double quotes. Oracle allows no double quote

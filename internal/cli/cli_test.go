@@ -29,7 +29,6 @@ func fixedVersions(context.Context, engine.Options) (engine.Versions, error) {
 		DuckDB: "v2.0.1",
 		Extensions: []engine.ExtensionVersion{
 			{Name: "mssql", Version: "v0.3.0"},
-			{Name: "oracle_scanner", Version: "0.9.0"},
 		},
 	}, nil
 }
@@ -54,7 +53,7 @@ func wantOneErrorLine(t *testing.T, r result) string {
 
 func TestVersionPrintsTheEngineDuckDBAndEachExtension(t *testing.T) {
 	r := run(fixedVersions, "--version")
-	want := "scoot 1.2.3\nduckdb v2.0.1\nmssql v0.3.0\noracle_scanner 0.9.0\n"
+	want := "scoot 1.2.3\nduckdb v2.0.1\nmssql v0.3.0\n"
 	if r.code != 0 || r.stdout != want || r.stderr != "" {
 		t.Fatalf("got exit %d, stdout %q, stderr %q; want exit 0, stdout %q, no stderr", r.code, r.stdout, r.stderr, want)
 	}

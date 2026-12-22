@@ -308,13 +308,12 @@ func TestStatusRefusesANewerOrOlderStateSchemaAsPlanDoes(t *testing.T) {
 }
 
 // Status reads the state schema and nothing else: it needs the
-// environment's variables and the mssql extension, and neither a source's
-// variables nor the extension that reads its kind of source.
+// environment's variables and the mssql extension, and no variable of a
+// source.
 func TestStatusNeedsNoSourceVariablesAndLoadsNoSourceExtension(t *testing.T) {
 	t.Parallel()
 	f := testdb.New(t)
-	// An extension directory that holds the mssql extension alone: loading
-	// oracle_scanner from it would fail.
+	// An extension directory that holds the mssql extension alone.
 	installed, _ := testdb.ExtensionDir()
 	files, err := filepath.Glob(filepath.Join(installed, "*", "*", "mssql.duckdb_extension*"))
 	if err != nil || len(files) == 0 {

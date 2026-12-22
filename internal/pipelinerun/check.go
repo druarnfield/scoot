@@ -23,9 +23,10 @@ const shownValues = 5
 // Check is the check before writing: it tests a staged extract against the
 // target definition, in DuckDB, and returns every violation, in the
 // definition's column order. First each column holding Oracle dates is
-// relabelled, in place, to the dates Oracle prints, or parsed from the text
-// Oracle printed. Then each column with a declared type is converted to it,
-// in place, so what is loaded is already what the target column holds. A
+// tested for a date the target cannot hold, which its companion column
+// holds as text, and one staged as the text Oracle printed is parsed, in
+// place. Then each column with a declared type is converted to it, in
+// place, so what is loaded is already what the target column holds. A
 // column holding an Oracle date with no Gregorian label, or a value that
 // does not convert, is left as it was staged, and only its NULLs are tested
 // further. page is what the target
@@ -47,7 +48,7 @@ func Check(ctx context.Context, db stagedDB, stage string, def definition.Defini
 		unconverted[v.Check.Column] = true
 	}
 	for _, d := range dates {
-		if unconverted[d.Check.Column] {
+		if unconverted[d.Check.Column] || d.Using == "" {
 			continue
 		}
 		_, err := execStaged(ctx, db, fmt.Sprintf(`ALTER TABLE %s ALTER COLUMN %s SET DATA TYPE %s USING %s`,

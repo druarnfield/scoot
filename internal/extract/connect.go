@@ -28,9 +28,9 @@ type ConnectOptions struct {
 // has: lower-case letters, digits and underscores. lookup resolves the
 // source's connection values.
 //
-// The error is ErrLoginRefused or, but for a cancel, ErrUnreachable. An
-// Oracle or SQL Server source is read through an extension, which gives a
-// refused login as text only, so theirs is always ErrUnreachable.
+// The error is ErrLoginRefused or, but for a cancel, ErrUnreachable. A SQL
+// Server source is read through an extension, which gives a refused login
+// as text only, so its error is always ErrUnreachable.
 func Connect(ctx context.Context, db *duck.DB, name string, src *project.Source, lookup project.Lookup, o ConnectOptions) (*Connection, error) {
 	var (
 		to  connected
@@ -38,7 +38,7 @@ func Connect(ctx context.Context, db *duck.DB, name string, src *project.Source,
 	)
 	switch {
 	case src.Oracle != nil:
-		to, err = connectOracle(ctx, db, name, src, lookup)
+		to, err = connectOracle(ctx, db, src, lookup)
 	case src.SQLServer != nil:
 		to, err = connectSQLServer(ctx, db, name, src, lookup)
 	case src.SSAS != nil:
@@ -69,10 +69,7 @@ func Check(ctx context.Context, db *duck.DB, name string, src *project.Source, l
 // Extension is the DuckDB extension the source is read through, which must
 // be loaded before Connect; empty when it needs none.
 func Extension(src *project.Source) string {
-	switch {
-	case src.Oracle != nil:
-		return "oracle_scanner"
-	case src.SQLServer != nil:
+	if src.SQLServer != nil {
 		return "mssql"
 	}
 	return ""

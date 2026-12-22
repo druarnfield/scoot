@@ -109,7 +109,6 @@ func TestDoctorOutsideAProjectRunsOnlyTheChecksThatNeedNone(t *testing.T) {
 	want := []string{
 		"engine_version engine ok",
 		"extension_loads mssql ok",
-		"extension_loads oracle_scanner ok",
 		"temp_dir " + vars[engine.EnvTempDir] + " ok",
 		"memory_limit engine ok",
 	}
@@ -172,7 +171,6 @@ func TestDoctorChecksEveryVariableConnectionAndDatabaseOfAHealthyProject(t *test
 	want := []string{
 		"engine_version engine ok",
 		"extension_loads mssql ok",
-		"extension_loads oracle_scanner ok",
 		"temp_dir " + vars[engine.EnvTempDir] + " ok",
 		"memory_limit engine ok",
 		"env_var_set " + testdb.EnvMSSQLHost + " ok",
@@ -793,7 +791,7 @@ func TestDoctorLeavesOutEveryConnectionWhenItsExtensionDoesNotLoad(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"mssql", "oracle_scanner"} {
+	for _, name := range []string{"mssql"} {
 		lock, _ := engine.LockedExtension(name)
 		if c := check(t, result, engine.CheckExtensionLoads, name); c.OK || !strings.Contains(c.Message, lock.Version) {
 			t.Errorf("extension_loads of %s = %+v; want a failure naming the expected version", name, c)

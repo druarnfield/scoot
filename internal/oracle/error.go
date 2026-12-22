@@ -1,12 +1,27 @@
 package oracle
 
-import "strings"
+import (
+	"context"
+	"database/sql/driver"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"strings"
+	"syscall"
 
-// Error is the error for anything Oracle or the extension refused: the text
-// as the extension gave it.
+	"github.com/sijms/go-ora/v3/network"
+)
+
+// Error is the error for anything that failed on an Oracle connection,
+// recognised by the driver's type and code and worded by scoot (ADR 0018).
+// It holds no cell's value, no statement and no password.
 type Error struct {
+	// Code is Oracle's code, the 1017 of ORA-01017, for an error the server
+	// sent; zero for any other.
+	Code int
 	Text string
-	// Cause is the error the text was read from.
+	// Cause is the error the text was made from.
 	Cause error
 }
 
@@ -14,15 +29,114 @@ func (e *Error) Error() string { return e.Text }
 
 func (e *Error) Unwrap() error { return e.Cause }
 
-// asError turns an error from DuckDB into an *Error, and keeps nil nil.
-func asError(err error) error {
-	if err == nil {
-		return nil
+// The codes with which a server refuses a login: a wrong user or password,
+// a locked account, an expired password, and a user with no privilege to
+// log on. A code is added when a test has shown it (ADR 0018).
+var loginRefused = map[int]bool{1017: true, 28000: true, 28001: true, 1045: true}
+
+// refusedLevel is the server refusing the native encryption or integrity
+// level a connection asked for.
+const refusedLevel = 12660
+
+// LoginRefused reports whether the error is the server refusing the login.
+// Every other error of Connect is that scoot could not connect.
+func LoginRefused(err error) bool {
+	var e *Error
+	return errors.As(err, &e) && loginRefused[e.Code]
+}
+
+// phase is what a connection was doing when it failed.
+type phase int
+
+const (
+	connecting phase = iota
+	reading
+)
+
+// failed words an error of the driver's. Any error under a context that is
+// done is the cancel, whatever the driver made of it.
+func (d *Database) failed(ctx context.Context, err error, at phase) error {
+	if ctx.Err() != nil {
+		cause := context.Cause(ctx)
+		return &Error{Text: cause.Error(), Cause: fmt.Errorf("%w: %w", ctx.Err(), err)}
 	}
-	text := err.Error()
-	// DuckDB follows the message with the statement and a caret line.
-	if i := strings.Index(text, "\n\nLINE "); i >= 0 {
+	var (
+		mine   *Error
+		decode *DecodeError
+		server *network.OracleError
+		dial   *net.OpError
+		lookup *net.DNSError
+	)
+	switch {
+	case errors.As(err, &mine):
+		return mine
+	case errors.As(err, &decode):
+		return &Error{Text: decode.Error() + ": scoot cannot read the value; in a query, cast the column or leave it out", Cause: err}
+	case errors.As(err, &server):
+		return d.serverError(server, at)
+	case errors.As(err, &lookup):
+		return &Error{Text: fmt.Sprintf("could not connect to the Oracle server at %s: no address was found for the host", d.address()), Cause: err}
+	case at == connecting && errors.Is(err, io.EOF):
+		return &Error{Text: fmt.Sprintf("could not connect to the Oracle server at %s: the server closed the connection during the handshake", d.address()), Cause: err}
+	case at == connecting && errors.As(err, &dial):
+		return &Error{Text: fmt.Sprintf("could not connect to the Oracle server at %s: %v", d.address(), dial.Err), Cause: err}
+	case at == connecting:
+		return &Error{Text: fmt.Sprintf("could not connect to the Oracle server at %s: %s", d.address(), withoutPosition(err.Error())), Cause: err}
+	case lost(err):
+		return &Error{Text: fmt.Sprintf("the connection to the Oracle server at %s was lost", d.address()), Cause: err}
+	}
+	return &Error{Text: withoutPosition(err.Error()), Cause: err}
+}
+
+// lost says the error is the connection going away under a statement: the
+// driver's word for a session it can no longer use, or the network's.
+func lost(err error) bool {
+	var broken *net.OpError
+	return errors.Is(err, driver.ErrBadConn) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
+		errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.EPIPE) || errors.Is(err, net.ErrClosed) || errors.As(err, &broken)
+}
+
+// serverError words an error the server sent: its own message, with its
+// code, without the driver's character position.
+func (d *Database) serverError(server *network.OracleError, at phase) error {
+	message := serverMessage(server)
+	e := &Error{Code: server.ErrCode, Text: message, Cause: server}
+	switch {
+	case loginRefused[server.ErrCode]:
+		e.Text = fmt.Sprintf("the Oracle server at %s refused the login: %s", d.address(), message)
+	case server.ErrCode == refusedLevel:
+		e.Text = fmt.Sprintf("could not connect to the Oracle server at %s: the server refused the connection's native encryption or data integrity level, which scoot leaves to the server (both are accepted, neither is asked for): %s", d.address(), message)
+	case at == connecting:
+		e.Text = fmt.Sprintf("could not connect to the Oracle server at %s: %s", d.address(), message)
+	}
+	return e
+}
+
+// serverMessage is the server's message, trimmed. The driver adds its
+// character position only when the error is printed, so the message itself
+// has none. A line that only points at Oracle's help pages is left out.
+func serverMessage(server *network.OracleError) string {
+	// Printing the error fills in the message of a code the driver made.
+	_ = server.Error()
+	var lines []string
+	for _, line := range strings.Split(server.ErrMsg, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "Help: ") {
+			continue
+		}
+		lines = append(lines, line)
+	}
+	if len(lines) == 0 {
+		return fmt.Sprintf("ORA-%05d", server.ErrCode)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// withoutPosition is an error's text without the character position go-ora
+// ends a server error with, which counts into SQL scoot generated.
+func withoutPosition(text string) string {
+	if i := strings.Index(text, " error occur at position: "); i >= 0 {
 		text = text[:i]
 	}
-	return &Error{Text: strings.TrimSpace(text), Cause: err}
+	return strings.TrimSpace(text)
 }

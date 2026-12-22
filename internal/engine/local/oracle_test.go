@@ -3,10 +3,7 @@ package local_test
 import (
 	"context"
 	"fmt"
-	"io/fs"
 	"maps"
-	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -338,79 +335,6 @@ func TestAnOracleTimestampReadAsTextThatIsNoLoadableDateFailsTheCheck(t *testing
 		if exists(t, f, name) {
 			t.Errorf("%s: the target was created", name)
 		}
-	}
-}
-
-// extensionsWithout is a copy of the extension directory lacking one
-// extension.
-func extensionsWithout(t *testing.T, missing string) string {
-	t.Helper()
-	from, _ := testdb.ExtensionDir()
-	to := t.TempDir()
-	err := filepath.WalkDir(from, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, _ := filepath.Rel(from, path)
-		switch {
-		case d.IsDir():
-			return os.MkdirAll(filepath.Join(to, rel), 0o755)
-		case strings.HasPrefix(d.Name(), missing+"."):
-			return nil
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		return os.WriteFile(filepath.Join(to, rel), data, 0o644)
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return to
-}
-
-// oracle_scanner is loaded only when a selected pipeline uses an Oracle
-// source: an image without it still plans and runs every other pipeline, and
-// fails naming it, and the version the lock expects, when one is selected.
-func TestOracleScannerIsLoadedOnlyWhenASelectedPipelineUsesAnOracleSource(t *testing.T) {
-	t.Parallel()
-	f := testdb.New(t)
-	o := testdb.NewOracle(t)
-	f.Exec("CREATE TABLE " + f.Table("orders_src") + " (id int NOT NULL)")
-	f.Exec("INSERT INTO " + f.Table("orders_src") + " VALUES (1)")
-	table := o.CreateTable("LINES", "ID NUMBER(10)")
-	dir, vars := oracleProject(t, f, o, map[string]string{
-		"from_mssql":  fullPipeline(f, "orders_src", "from_mssql"),
-		"from_oracle": oraclePipeline(f, table, "from_oracle"),
-	}, map[string]string{"src": f.SourceFile()})
-	vars[engine.EnvExtensionDir] = extensionsWithout(t, "oracle_scanner")
-	var eng engine.Engine = local.New(engine.Options{LookupEnv: env(vars)})
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
-	defer cancel()
-
-	planResult, err := eng.Plan(ctx, engine.PlanRequest{ProjectDir: dir, Select: []string{"from_mssql"}})
-	if err != nil {
-		t.Fatalf("plan of the SQL Server pipeline alone: %v", err)
-	}
-	if p := planned(t, planResult, "from_mssql"); p.Outcome != engine.PlanWouldRun {
-		t.Errorf("plan: %+v (block %+v)", p, p.Block)
-	}
-	runResult, err := eng.Run(ctx, engine.RunRequest{ProjectDir: dir, Select: []string{"from_mssql"}})
-	everySucceeded(t, runResult, err)
-
-	_, planErr := eng.Plan(ctx, engine.PlanRequest{ProjectDir: dir})
-	_, runErr := eng.Run(ctx, engine.RunRequest{ProjectDir: dir, Select: []string{"from_oracle"}})
-	for _, err := range []error{planErr, runErr} {
-		e := engineError(t, err, engine.CodeExtensionUnavailable)
-		for _, want := range []string{"oracle_scanner", "expected 0.9.1", "found no file"} {
-			if !strings.Contains(e.Message, want) {
-				t.Errorf("message %q does not say %q", e.Message, want)
-			}
-		}
-	}
-	if exists(t, f, "from_oracle") {
-		t.Error("the Oracle pipeline's target was created")
 	}
 }
 

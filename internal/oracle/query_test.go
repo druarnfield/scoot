@@ -19,9 +19,10 @@ const every = `ID NUMBER(4) NOT NULL, VC VARCHAR2(20 BYTE), NVC NVARCHAR2(10), C
 	IYM INTERVAL YEAR TO MONTH, IDS INTERVAL DAY TO SECOND, BL BLOB, R RAW(16), RID ROWID, "Mixed Case" VARCHAR2(3)`
 
 // A query's columns are its result's names, in order, each with the DuckDB
-// type it arrives as and nothing else. This settles two of the spec's "not
-// run": a TIMESTAMP WITH LOCAL TIME ZONE selected as it is arrives as
-// TIMESTAMP WITH TIME ZONE, and an INTERVAL, of either kind, as INTERVAL.
+// type it is staged as and nothing else: the type the extension gave, from
+// what go-ora reports. A TIMESTAMP(9) is a TIMESTAMP, since go-ora does not
+// report the digits. An interval, of either kind, has no DuckDB type: it
+// keeps its Oracle name, under which the definition refuses it.
 func TestQueryColumnsGivesEachResultColumnsDuckDBType(t *testing.T) {
 	t.Parallel()
 	o := testdb.NewOracle(t)
@@ -36,9 +37,9 @@ func TestQueryColumnsGivesEachResultColumnsDuckDBType(t *testing.T) {
 		{"ID", "BIGINT"}, {"VC", "VARCHAR"}, {"NVC", "VARCHAR"}, {"CH", "VARCHAR"}, {"NCH", "VARCHAR"}, {"CL", "VARCHAR"}, {"NCL", "VARCHAR"}, {"JS", "JSON"},
 		{"I18", "BIGINT"}, {"I19", "DECIMAL(19,0)"}, {"INTG", "DECIMAL(38,0)"}, {"N9_2", "DECIMAL(9,2)"}, {"NNEG", "BIGINT"}, {"NSTAR", "DECIMAL(38,3)"},
 		{"N", "DECIMAL(38,10)"}, {"N3_5", "DECIMAL(5,5)"},
-		{"F", "VARCHAR"}, {"F10", "VARCHAR"}, {"BF", "FLOAT"}, {"BD", "DOUBLE"}, {"D", "TIMESTAMP"}, {"T0", "TIMESTAMP"}, {"T6", "TIMESTAMP"}, {"T9", "TIMESTAMP_NS"},
+		{"F", "VARCHAR"}, {"F10", "VARCHAR"}, {"BF", "FLOAT"}, {"BD", "DOUBLE"}, {"D", "TIMESTAMP"}, {"T0", "TIMESTAMP"}, {"T6", "TIMESTAMP"}, {"T9", "TIMESTAMP"},
 		{"TL", "TIMESTAMP WITH TIME ZONE"}, {"TL9", "TIMESTAMP WITH TIME ZONE"}, {"TZ", "VARCHAR"},
-		{"IYM", "INTERVAL"}, {"IDS", "INTERVAL"}, {"BL", "BLOB"}, {"R", "BLOB"}, {"RID", "VARCHAR"}, {"Mixed Case", "VARCHAR"},
+		{"IYM", "INTERVAL YEAR TO MONTH"}, {"IDS", "INTERVAL DAY TO SECOND"}, {"BL", "BLOB"}, {"R", "BLOB"}, {"RID", "VARCHAR"}, {"Mixed Case", "VARCHAR"},
 		{"ROWS_IN_ALL", "DECIMAL(38,10)"}, {"DOUBLED", "DECIMAL(38,10)"}, {"SHOUTED", "VARCHAR"}, {"NOW_TZ", "VARCHAR"},
 	}
 	var cols []source.Column
@@ -81,8 +82,8 @@ func TestQueryColumnsReadsNoRow(t *testing.T) {
 	}
 }
 
-// What Oracle or the extension says of a query that cannot be described is
-// the error, without DuckDB's echo of the statement around it.
+// What Oracle says of a query that cannot be described is the error,
+// without the statement scoot wrapped it in.
 func TestQueryColumnsOfAQueryThatCannotBeDescribedSaysWhy(t *testing.T) {
 	t.Parallel()
 	o := testdb.NewOracle(t)
@@ -92,7 +93,6 @@ func TestQueryColumnsOfAQueryThatCannotBeDescribedSaysWhy(t *testing.T) {
 	for query, says := range map[string]string{
 		"SELECT ID FROM " + o.Table("NO_SUCH_TABLE"):      "ORA-00942",
 		"SELECT NO_SUCH_COLUMN FROM " + table:             "ORA-00904",
-		"SELECT X FROM " + table:                          `Oracle column "X" cannot be read`,
 		"SELECT ID, ID FROM " + table:                     "ORA-00918",
 		"UPDATE " + table + " SET ID = 1":                 "SELECT or WITH",
 		"-- all of it\n/* really */ DELETE FROM " + table: "SELECT or WITH",
@@ -107,4 +107,34 @@ func TestQueryColumnsOfAQueryThatCannotBeDescribedSaysWhy(t *testing.T) {
 			t.Errorf("%s\n the error echoes scoot's own statement: %v", query, err)
 		}
 	}
+}
+
+// A row id lands in the 18 characters of the extended form, as the
+// extension landed it, and a NULL one as NULL. Oracle prints a row id that
+// names no data object in the restricted form; it is the same block, row
+// and file, so it lands as the extended form of them: here each row's own
+// row id, with its object taken out, lands as the row id does but for the
+// object's six digits.
+func TestARowIDOfAQueryLandsInTheExtendedForm(t *testing.T) {
+	t.Parallel()
+	o := testdb.NewOracle(t)
+	ctx := context.Background()
+	table := o.CreateTable("RIDS", "ID NUMBER(4), RID ROWID, U UROWID, BARE ROWID")
+	o.Exec("INSERT INTO " + table + " SELECT LEVEL, NULL, NULL, NULL FROM DUAL CONNECT BY LEVEL <= 300")
+	o.Exec("UPDATE " + table + " SET RID = ROWID, U = ROWID, BARE = DBMS_ROWID.ROWID_TO_RESTRICTED(ROWID, 0) WHERE ID < 300")
+	o.Exec("INSERT INTO " + table + " VALUES (301, 'AAAAAAAAAAAAAAAAAB', 'AAAAAAAAAAAAAAAAAB', 'AAAAAAAAAAAAAAAAAB')")
+	d := connected(t)
+	query := "SELECT ID, RID, U, BARE, ROWIDTOCHAR(RID) AS PRINTED FROM " + table
+	columns, err := d.QueryColumns(ctx, query)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.StageQuery(ctx, "rids", query, columns); err != nil {
+		t.Fatal(err)
+	}
+	l := &landed{t: t, db: duckOf(d)}
+	same(t, "the row ids that are not as Oracle prints them, or whose bare form is not theirs without the object",
+		l.text(`SELECT ID FROM rids WHERE ID < 300 AND (RID IS DISTINCT FROM PRINTED OR U IS DISTINCT FROM PRINTED OR BARE IS DISTINCT FROM 'AAAAAA' || substr(PRINTED, 7) OR length(RID) <> 18) ORDER BY ID`), nil)
+	same(t, "a NULL row id, and one written by hand", l.text(`SELECT ID, RID, U, BARE FROM rids WHERE ID >= 300 ORDER BY ID`),
+		[]string{"300 | NULL | NULL | NULL", "301 | AAAAAAAAAAAAAAAAAB | AAAAAAAAAAAAAAAAAB | AAAAAAAAAAAAAAAAAB"})
 }

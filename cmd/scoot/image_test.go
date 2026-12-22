@@ -24,7 +24,6 @@ import (
 const (
 	duckDBVersion = "v2.0.1"
 	mssqlVersion  = "v0.3.0"
-	oracleVersion = "0.9.1"
 )
 
 func image(t *testing.T) string {
@@ -71,7 +70,7 @@ func scoot(t *testing.T, img string, flags []string, args ...string) result {
 }
 
 func versionText(engineVersion string) string {
-	return fmt.Sprintf("scoot %s\nduckdb %s\nmssql %s\noracle_scanner %s\n", engineVersion, duckDBVersion, mssqlVersion, oracleVersion)
+	return fmt.Sprintf("scoot %s\nduckdb %s\nmssql %s\n", engineVersion, duckDBVersion, mssqlVersion)
 }
 
 var errorLine = regexp.MustCompile(`^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ ERROR - (.+)\n$`)
@@ -154,10 +153,9 @@ func TestImageConfiguration(t *testing.T) {
 func TestImageLabelsCarryTheVersions(t *testing.T) {
 	labels := inspect(t, image(t)).Config.Labels
 	for label, want := range map[string]string{
-		"org.opencontainers.image.version":       imageVersion(),
-		"scoot.duckdb.version":                   duckDBVersion,
-		"scoot.extension.mssql.version":          mssqlVersion,
-		"scoot.extension.oracle_scanner.version": oracleVersion,
+		"org.opencontainers.image.version": imageVersion(),
+		"scoot.duckdb.version":             duckDBVersion,
+		"scoot.extension.mssql.version":    mssqlVersion,
 	} {
 		if got := labels[label]; got != want {
 			t.Errorf("label %s = %q, want %q", label, got, want)
@@ -230,7 +228,7 @@ func TestImageHasNoShellAndPresetsACABundle(t *testing.T) {
 	}
 
 	// The extension directory, at its fixed path.
-	for _, name := range []string{"mssql", "oracle_scanner"} {
+	for _, name := range []string{"mssql"} {
 		file := "/opt/scoot/extensions/" + duckDBVersion + "/linux_amd64/" + name + ".duckdb_extension"
 		if fs[file] == 0 {
 			t.Errorf("the image has no %s", file)
@@ -321,7 +319,7 @@ func TestImageStartUpWithAnExtensionAtTheWrongVersion(t *testing.T) {
 
 func TestImageBuildFailsOnAHashMismatch(t *testing.T) {
 	image(t)
-	const lockedHash = "4ac112ed09942c48623325042f94abb86079c6bc1f1457ecd305353a009cf704"
+	const lockedHash = "c07b3b12782c7302aa0b8ef46c327b7f44ad1aabf6725216e66e26b5ad73b9a1"
 	wrong := strings.Repeat("0", 64)
 	_, r := buildVariant(t, "wrong-hash", "dev", func(lock string) string {
 		return strings.Replace(lock, lockedHash, wrong, 1)
@@ -329,7 +327,7 @@ func TestImageBuildFailsOnAHashMismatch(t *testing.T) {
 	if r.code == 0 {
 		t.Fatal("the image built although an installed file's hash is not the lock's")
 	}
-	for _, want := range []string{"oracle_scanner", lockedHash, wrong} {
+	for _, want := range []string{"mssql", lockedHash, wrong} {
 		if !strings.Contains(r.stderr, want) {
 			t.Errorf("the build output does not say %q", want)
 		}

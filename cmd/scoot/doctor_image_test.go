@@ -49,7 +49,6 @@ func TestImageDoctor(t *testing.T) {
 		want := []string{
 			"engine_version engine ok",
 			"extension_loads mssql ok",
-			"extension_loads oracle_scanner ok",
 			"ca_bundle /etc/ssl/certs/ca-certificates.crt ok",
 			"temp_dir /tmp/scoot ok",
 			"memory_limit engine ok",
