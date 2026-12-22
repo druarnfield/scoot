@@ -3,7 +3,7 @@ package cutover
 // change is the change of #209 this check is of. Every change that must pass
 // the harness writes its own name here: the pull request job runs for a
 // change that touches this directory.
-const change = "change 2: the parity harness"
+const change = "change 3: the Oracle fixtures on go-ora"
 
 // The allowed differences of the spec (#209, section 1), each on the one
 // pipeline of the fixed set that shows it. There are no others. A cutover

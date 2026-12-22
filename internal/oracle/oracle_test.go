@@ -30,6 +30,17 @@ func connect(t *testing.T, change func(*oracle.Config)) (*oracle.Database, error
 	return oracle.Connect(ctx, db, "src", cfg)
 }
 
+// connected is the access package's own connection to the Oracle test
+// database, for a test that needs no other configuration.
+func connected(t *testing.T) *oracle.Database {
+	t.Helper()
+	d, err := connect(t, func(*oracle.Config) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+
 // From the first read on, a NUMBER that declares no precision is read as
 // decimal(38,10): rounded half up at 10 places, not the extension's text.
 func TestConnectReadsANumberWithNoPrecisionAsDecimal3810(t *testing.T) {

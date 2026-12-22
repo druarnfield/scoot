@@ -190,6 +190,7 @@ func TestOracleResultTypesAgreeWithGoOraAndTheExtension(t *testing.T) {
 	db := sql.OpenDB(go_ora.NewConnector(go_ora.BuildUrl(cfg.Host, cfg.Port, cfg.ServiceName, cfg.User, cfg.Password,
 		map[string]string{"FAST LOGIN": "FALSE"})))
 	defer db.Close()
+	extension := connected(t)
 	// One table for them all, but for the two long types: a table takes one
 	// column of either.
 	base, declared := resultTypeBase, map[int]string{}
@@ -225,7 +226,7 @@ func TestOracleResultTypesAgreeWithGoOraAndTheExtension(t *testing.T) {
 			if answer == "" {
 				answer = c.duckType
 			}
-			columns, err := o.Database().QueryColumns(ctx, query)
+			columns, err := extension.QueryColumns(ctx, query)
 			switch {
 			case err != nil:
 				if answer == "" || !strings.Contains(err.Error(), answer) {
