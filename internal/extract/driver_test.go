@@ -136,7 +136,10 @@ func TestAnOracleSourceBehindTheInterface(t *testing.T) {
 // and leaves no extract table and a connection of no further use.
 func TestACancelledSQLServerExtractReturnsPromptly(t *testing.T) {
 	t.Parallel()
-	cfg, _ := testdb.MSSQL(testdb.Database())
+	cfg, have := testdb.MSSQL(testdb.Database())
+	if !have {
+		t.Skipf("needs SQL Server 2019: set %s, or run `make test-integration`", testdb.EnvMSSQLPassword)
+	}
 	src := &project.Source{Name: "erp", Type: project.SourceSQLServer, SQLServer: &project.SQLServerSource{
 		Host: literal(cfg.Host), Port: literal(cfg.Port), Database: literal(cfg.Database), User: literal(cfg.User),
 		Password: literal(cfg.Password), TrustServerCertificate: project.Value[bool]{Literal: true, Pos: project.Pos{Line: 1}},

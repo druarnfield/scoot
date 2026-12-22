@@ -20,7 +20,7 @@ import (
 func session(t *testing.T, change ...func(*mssql.Config)) (*mssql.Session, *duck.DB) {
 	t.Helper()
 	db := openDuck(t)
-	s, err := openSession(db, change...)
+	s, err := openSession(t, db, change...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,8 +28,14 @@ func session(t *testing.T, change ...func(*mssql.Config)) (*mssql.Session, *duck
 	return s, db
 }
 
-func openSession(db *duck.DB, change ...func(*mssql.Config)) (*mssql.Session, error) {
-	cfg, _ := testdb.MSSQL(testdb.Database())
+// openSession opens a session on SQL Server 2019. The test is skipped when
+// none is named.
+func openSession(t *testing.T, db *duck.DB, change ...func(*mssql.Config)) (*mssql.Session, error) {
+	t.Helper()
+	cfg, have := testdb.MSSQL(testdb.Database())
+	if !have {
+		t.Skipf("needs SQL Server 2019: set %s, or run `make test-integration`", testdb.EnvMSSQLPassword)
+	}
 	for _, c := range change {
 		c(&cfg)
 	}
@@ -218,7 +224,7 @@ func TestASessionErrorOfSeveralKeepsTheFirstNumberAndEveryMessage(t *testing.T) 
 func TestASessionTellsARefusedLoginFromAServerItCouldNotReach(t *testing.T) {
 	t.Parallel()
 	db := openDuck(t)
-	_, err := openSession(db, func(c *mssql.Config) { c.Password = "not-the-password" })
+	_, err := openSession(t, db, func(c *mssql.Config) { c.Password = "not-the-password" })
 	if !mssql.LoginRefused(err) {
 		t.Errorf("a wrong password: %v; want a refused login", err)
 	}
@@ -232,7 +238,7 @@ func TestASessionTellsARefusedLoginFromAServerItCouldNotReach(t *testing.T) {
 		"an unknown host":     func(c *mssql.Config) { c.Host = "no-such-host.invalid" },
 		"an unknown database": func(c *mssql.Config) { c.Database = "scoot_no_such_database" },
 	} {
-		_, err := openSession(db, change)
+		_, err := openSession(t, db, change)
 		if err == nil || mssql.LoginRefused(err) || !strings.HasPrefix(err.Error(), "could not connect to the SQL Server at ") {
 			t.Errorf("%s: %v; want could not connect, and no refused login", name, err)
 		}
@@ -247,7 +253,7 @@ func TestASessionTellsARefusedLoginFromAServerItCouldNotReach(t *testing.T) {
 // with advice that names only what can help.
 func TestASessionThatDoesNotTrustTheCertificateIsAdvised(t *testing.T) {
 	t.Parallel()
-	_, err := openSession(openDuck(t), func(c *mssql.Config) { c.TrustServerCertificate = false })
+	_, err := openSession(t, openDuck(t), func(c *mssql.Config) { c.TrustServerCertificate = false })
 	if err == nil || mssql.LoginRefused(err) {
 		t.Fatalf("error = %v, want a certificate refusal", err)
 	}
@@ -285,15 +291,15 @@ func TestNoSessionErrorTextHoldsAPasswordAStatementOrACellValue(t *testing.T) {
 	}
 	db := openDuck(t)
 	t.Run("a refused login", func(t *testing.T) {
-		_, err := openSession(db, func(c *mssql.Config) { c.Password = secret })
+		_, err := openSession(t, db, func(c *mssql.Config) { c.Password = secret })
 		holdsNone(t, err, secret)
 	})
 	t.Run("a server that is not there", func(t *testing.T) {
-		_, err := openSession(db, func(c *mssql.Config) { c.Password, c.Port = secret, 1 })
+		_, err := openSession(t, db, func(c *mssql.Config) { c.Password, c.Port = secret, 1 })
 		holdsNone(t, err, secret)
 	})
 	t.Run("a certificate that is not trusted", func(t *testing.T) {
-		_, err := openSession(db, func(c *mssql.Config) { c.Password, c.TrustServerCertificate = secret, false })
+		_, err := openSession(t, db, func(c *mssql.Config) { c.Password, c.TrustServerCertificate = secret, false })
 		holdsNone(t, err, secret)
 	})
 
