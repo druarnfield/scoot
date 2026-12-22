@@ -13,9 +13,23 @@ What building step 1 measured or decided that the code, the spec and the Makefil
 - DuckDB's `duckdb_query_progress` reports nothing for an extension's table function (measured: 0 rows throughout). Rows so far come from a volatile scalar function `duck.RowCounter` placed in a `WHERE` and counted under `duck.CountRows`; any new stage that reads through an extension should use it.
 - In one test process, `duckdb_close` and `ATTACH` of different DuckDB instances queue behind each other and take seconds when many tests run with `t.Parallel()`. The tests that time how long a cancelled run takes are deliberately not parallel, and tests that time a contested pipeline run use `clocked(pipeline)` (`pipeline_started` to `pipeline_finished`), not the whole run.
 
+## The control transaction on go-mssqldb
+
+From the SQL Server control cutover (Go drivers spec #209, change 7; ADR 0014) every statement on the environment but the load goes through go-mssqldb. What `mssql.Server` and `mssql.Tx` are built around:
+
+- **One `sql.DB` per `Server`, and every statement on a pinned `sql.Conn`.** `sql.DB.ExecContext` sends a statement again on another connection when the driver reports a bad one; a pinned connection never does. A connection whose statement ended in anything but a server error is closed, not pooled.
+- **`BeginTx` on a pinned connection, under a context that is never cancelled.** The driver races when a transaction's context is cancelled. Scoot cancels the statement's context instead, and ends the transaction itself.
+- **`SET XACT_ABORT ON` is the first batch, before the lock,** and it and `SET LOCK_TIMEOUT` are sent with no parameters: with parameters the driver sends `sp_executesql`, and the setting is undone when that returns.
+- **The lock is `sp_getapplock` called as a procedure,** its result read from the return status (`mssqldb.ReturnStatus`). The error is read first: a cancelled lock wait leaves the status at 0, which reads as granted. A refused lock (-1) is no error, and the transaction goes on.
+- **A cancelled lock wait, `TRUNCATE` or `SWITCH` returns in milliseconds.** Under `XACT_ABORT ON` the server has then rolled the transaction back and freed the lock, with the connection still open. `Tx` is dead after any error and never sends `COMMIT`; the driver's own `Commit` would report the aborted transaction too.
+- **`Rollback` and `Commit` take no context,** so each runs under a bounded wait (`ended`), and when that runs out scoot closes the socket: `sql.Conn.Close` would wait behind them. The connector's dialer keeps each connection's socket (`pool.go`), and a `Tx` looks its socket up before its first statement, because `sql.Conn.Raw` waits behind a statement in flight.
+- **Errors are read from `mssqldb.Error`,** worded in one place for a source and the environment (`sessionerror.go`). `Error.Number` is the first error of the reply of severity 11 or higher; `Error.Has` looks through all of them, which is how a lock timeout (1222) is found.
+- **Values** come as the driver's: `int64`, `bool`, `string`, `time.Time` in UTC, and bytes. `Server` and `Tx` turn an exact number and a `uniqueidentifier` into text, as the tests' own connections do.
+- **The keep-alive statement stays** (`Tx.keepAlive`), until a lock held for an hour against a server on another machine survives without it.
+
 ## The mssql extension
 
-Measured behaviours the `mssql` package is built around. Several are the six rules of spec section 9.
+Measured behaviours the `mssql` package was built around while the extension carried everything. Several are the six rules of spec section 9. **From the control cutover only the load goes through the extension**: the items on the dead DuckDB transaction, `sql.Conn.Close()`, locks read through `mssql_scan`, the lock before `SET XACT_ABORT ON`, `SET LOCK_TIMEOUT` through `mssql_exec`, the statement that cannot be interrupted and the error formats of `mssql_exec` and `mssql_scan` are history, kept as the list of behaviours the parity check covered. `duck.Await` now wraps the bulk insert alone.
 
 - **Any error aborts the DuckDB transaction.** Every later statement fails with `Current transaction is aborted`, and `COMMIT` then returns nil and commits nothing, through `sql.Tx` too. `mssql.Tx` therefore tracks its own errors, is dead after one, and never sends `COMMIT` after one.
 - **`sql.Conn.Close()` does not end a transaction.** The connection returns to the pool with both transactions open and the lock held. Roll back before closing.

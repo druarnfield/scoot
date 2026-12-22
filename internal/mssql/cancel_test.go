@@ -14,9 +14,11 @@ import (
 	"github.com/druarnfield/scoot/internal/testdb"
 )
 
-// The extension cannot interrupt a statement SQL Server is silent on: one
-// that waits for a lock, or works a long time before its first row. A
-// cancelled caller is not kept waiting for it.
+// A cancelled caller is not kept waiting for a statement SQL Server is
+// silent on: one that waits for a lock, or works a long time before its
+// first row. The driver stops a statement on the environment by telling the
+// server; the extension, which only a test still reads through, cannot, and
+// its caller goes on without it.
 func TestACancelledStatementTheServerIsSilentOnReturnsWithoutIt(t *testing.T) {
 	t.Parallel()
 	f := testdb.New(t)
@@ -52,14 +54,14 @@ func TestACancelledStatementTheServerIsSilentOnReturnsWithoutIt(t *testing.T) {
 		})
 	})
 
-	t.Run("an extract", func(t *testing.T) {
+	t.Run("a read through the extension", func(t *testing.T) {
 		cancelled(t, func(ctx context.Context) error {
 			_, err := f.Server().StageByScan(ctx, "silent_"+f.Schema, silent+"; SELECT 1 AS x")
 			return err
 		})
 	})
 
-	t.Run("a statement in a transaction, which then rolls back without it", func(t *testing.T) {
+	t.Run("a statement in a transaction, which is then dead", func(t *testing.T) {
 		ctx := context.Background()
 		f.Exec("CREATE TABLE " + f.Table("t") + " (id int NOT NULL)")
 		tx, err := f.Server().Begin(ctx)
@@ -74,18 +76,17 @@ func TestACancelledStatementTheServerIsSilentOnReturnsWithoutIt(t *testing.T) {
 			return err
 		})
 		if _, err := tx.Exec(ctx, "INSERT INTO "+f.Table("t")+" VALUES (2)"); err == nil {
-			t.Error("the transaction took a statement after one was left behind")
+			t.Error("the transaction took a statement after one was cancelled")
 		}
 		if err := tx.Commit(ctx); err == nil {
-			t.Error("the transaction committed after a statement was left behind")
+			t.Error("the transaction committed after a statement was cancelled")
 		}
 		started := time.Now()
 		tx.Rollback()
 		if took := time.Since(started); took > time.Second {
 			t.Errorf("Rollback took %s", took)
 		}
-		// When the server lets go of the statement, the transaction is
-		// rolled back: nothing of it stays.
+		// The transaction is rolled back: nothing of it stays.
 		deadline := time.Now().Add(30 * time.Second)
 		for {
 			rows := f.Query("SELECT COUNT(*) FROM " + f.Table("t") + " WITH (READPAST)")

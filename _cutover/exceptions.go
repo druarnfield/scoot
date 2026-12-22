@@ -3,7 +3,7 @@ package cutover
 // change is the change of #209 this check is of. Every change that must pass
 // the harness writes its own name here: the pull request job runs for a
 // change that touches this directory.
-const change = "change 6: the SQL Server read on go-mssqldb"
+const change = "change 7, the control half: the control transaction, target metadata and the load table's DDL on go-mssqldb"
 
 // The allowed differences of the spec (#209, section 1), each on the one
 // pipeline of the fixed set that shows it. There are no others. A cutover
@@ -17,8 +17,11 @@ const change = "change 6: the SQL Server read on go-mssqldb"
 // TIMESTAMP WITH TIME ZONE already lands as Oracle prints it: its entry is
 // landed from the start, which holds both sides to those very rows.
 //
-// The SQL Server read (change 6) has no allowed difference: no exception is
-// in force for it, and the two of the Oracle read before it are landed.
+// The SQL Server read (change 6) had no allowed difference, and neither has
+// the control half of the SQL Server target (change 7, #232): no exception
+// is in force for it. The load still goes through the mssql extension, so
+// the bulk error's number stays pending until the load cutover (#224). The
+// two of the Oracle read are landed.
 var (
 	loads      = ended{Outcome: "succeeded"}
 	loadFailed = ended{Outcome: "failed", Code: "load_failed"}

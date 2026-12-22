@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -71,6 +72,8 @@ func settings(cfg Config) (msdsn.Config, error) {
 		// The driver's own, which a connection string would have given.
 		DialTimeout: 15 * time.Second,
 		KeepAlive:   30 * time.Second,
+		// The client's host name, which HOST_NAME() gives and a run records.
+		Workstation: workstation(),
 		// One connection, so there is no other to send a statement again on.
 		DisableRetry: true,
 	}, nil
@@ -380,4 +383,11 @@ func (r *reader) run() error {
 		}
 		return closed
 	}
+}
+
+// workstation is the name of the machine scoot runs on, as a connection
+// string would have given it to the driver.
+func workstation() string {
+	name, _ := os.Hostname()
+	return name
 }
