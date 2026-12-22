@@ -246,6 +246,73 @@ func TestACancelledRawReadEndsPromptly(t *testing.T) {
 	})
 }
 
+// lateContext is a query's context that hears of its parent's cancellation a
+// while after the parent's own Done has closed. A cancellation always reaches
+// a derived context after its parent, and the driver reads under one derived
+// from the query's; this makes the moment between the two long.
+type lateContext struct {
+	context.Context
+	done chan struct{}
+}
+
+func newLateContext(parent context.Context, late time.Duration) *lateContext {
+	c := &lateContext{Context: parent, done: make(chan struct{})}
+	context.AfterFunc(parent, func() {
+		time.Sleep(late)
+		close(c.done)
+	})
+	return c
+}
+
+func (c *lateContext) Done() <-chan struct{} { return c.done }
+
+func (c *lateContext) Err() error {
+	select {
+	case <-c.done:
+		return c.Context.Err()
+	default:
+		return nil
+	}
+}
+
+// A sink that waits on its context can give up before the driver's own
+// context is done. That is the cancellation, not a fault of the sink's: the
+// connection is kept.
+func TestASinkThatHearsOfTheCancelBeforeTheDriverKeepsTheConnection(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	for name, query := range map[string]string{
+		"with rows still to come": endless,
+		// The response ends before the driver's context is done.
+		"on the last row": "SELECT 1 AS x",
+	} {
+		t.Run(name, func(t *testing.T) {
+			conn := f.Conn()
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			sink := &kept{onRow: func(int) error {
+				cancel()
+				return ctx.Err()
+			}}
+			err := conn.Raw(func(dc any) error {
+				// The driver's own answer, as in the test below.
+				return driverRead(newLateContext(mssqldb.WithRawRows(ctx, sink), 100*time.Millisecond), dc.(*mssqldb.Conn), query)
+			})
+			var cut mssqldb.Error
+			if !errors.Is(err, context.Canceled) && !(errors.As(err, &cut) && strings.Contains(cut.Message, "cut short")) {
+				t.Errorf("error = %v, want context.Canceled or the read cut short", err)
+			}
+			if len(sink.rows) != 1 {
+				t.Errorf("the sink was given %d rows, want none after the first, which cancelled", len(sink.rows))
+			}
+			var x int
+			if err := conn.QueryRowContext(context.Background(), "SELECT 42").Scan(&x); err != nil || x != 42 {
+				t.Errorf("the next query on the connection: %d, %v; want 42", x, err)
+			}
+		})
+	}
+}
+
 // The whole result is on its way before the sink's first row returns, so the
 // server has nothing left to stop: the rows not handed over must still make
 // the read fail, not end as if it were complete.

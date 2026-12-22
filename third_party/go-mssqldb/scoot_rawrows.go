@@ -10,10 +10,13 @@ import (
 // bytes off the wire, with no Go value made of it and no row sent to
 // Rows.Next. The driver calls it on the goroutine that reads the response,
 // from before the query returns, so a sink that blocks holds the read. It
-// must not panic, and must stop waiting when the query's context is done.
+// must not panic, and must stop waiting when the context WithRawRows was given
+// is done.
 //
 // A sink's error ends the read and is returned by the query or by Rows.Next;
-// the connection is closed, since the rest of the rows is still on it.
+// the connection is closed, since the rest of the rows is still on it. Once
+// that context is done any error is taken as the sink giving up with it: the
+// read ends as a cancelled one does, and the connection is kept.
 type RawRowSink interface {
 	// RawColumns is called once a result set, before its first row.
 	RawColumns(cols []RawColumn) error
@@ -37,6 +40,13 @@ type RawColumn struct {
 
 type rawRowsKey struct{}
 
+// rawRowsValue is what WithRawRows leaves in the context: the sink, and the
+// context the caller knows.
+type rawRowsValue struct {
+	sink RawRowSink
+	ctx  context.Context
+}
+
 // WithRawRows returns a context under which a query hands its rows to sink
 // and Rows.Next returns io.EOF once the last has gone.
 //
@@ -46,7 +56,7 @@ type rawRowsKey struct{}
 // the cancellation. It never returns io.EOF for a result the sink was not
 // given whole. Rows.Close, which cancels too, may return the second.
 func WithRawRows(ctx context.Context, sink RawRowSink) context.Context {
-	return context.WithValue(ctx, rawRowsKey{}, sink)
+	return context.WithValue(ctx, rawRowsKey{}, rawRowsValue{sink, ctx})
 }
 
 // The ways a value's length is sent.
@@ -60,7 +70,8 @@ const (
 
 // rawRows is the state of one response read into a sink.
 type rawRows struct {
-	ctx   context.Context
+	ctx   context.Context // the response's, derived from asked
+	asked context.Context // the one WithRawRows was given
 	ch    chan tokenStruct
 	sink  RawRowSink
 	class []uint8
@@ -72,10 +83,21 @@ type rawRows struct {
 }
 
 func newRawRows(ctx context.Context, ch chan tokenStruct) *rawRows {
-	if sink, ok := ctx.Value(rawRowsKey{}).(RawRowSink); ok {
-		return &rawRows{ctx: ctx, ch: ch, sink: sink}
+	if v, ok := ctx.Value(rawRowsKey{}).(rawRowsValue); ok && v.sink != nil {
+		return &rawRows{ctx: ctx, asked: v.ctx, ch: ch, sink: v.sink}
 	}
 	return nil
+}
+
+// done is why the read is to stop, or nil. A cancellation closes the caller's
+// context before it reaches the one derived from it here, and a sink that
+// waits on the caller's can answer in between, so both are asked. Rows.Close
+// cancels the derived one alone.
+func (rr *rawRows) done() error {
+	if err := rr.asked.Err(); err != nil {
+		return err
+	}
+	return rr.ctx.Err()
 }
 
 // end follows the response's last token. A response can end whole just as
@@ -85,7 +107,7 @@ func newRawRows(ctx context.Context, ch chan tokenStruct) *rawRows {
 // where a bare error would make it give the connection up.
 func (rr *rawRows) end() {
 	if rr != nil && rr.cut {
-		rr.ch <- doneStruct{Status: doneError, errors: []Error{{Message: "the read was cut short: " + rr.ctx.Err().Error()}}}
+		rr.ch <- doneStruct{Status: doneError, errors: []Error{{Message: "the read was cut short: " + rr.done().Error()}}}
 	}
 }
 
@@ -124,7 +146,7 @@ func (rr *rawRows) row(r *tdsBuffer, columns []columnStruct, nbc bool) error {
 	if nbc {
 		rr.pres = append(rr.pres[:0], r.rawBytes((len(columns)+7)/8, rr.pres)...)
 	}
-	rr.cut = rr.cut || rr.ctx.Err() != nil
+	rr.cut = rr.cut || rr.done() != nil
 	for i := range columns {
 		var b []byte
 		null := nbc && rr.pres[i/8]&(1<<(uint(i)%8)) != 0
@@ -150,7 +172,7 @@ func (rr *rawRows) took(r *tdsBuffer, err error) error {
 	if err == nil {
 		return nil
 	}
-	if rr.ctx.Err() != nil {
+	if rr.done() != nil {
 		rr.cut = true
 		return nil
 	}
@@ -212,7 +234,7 @@ func (rr *rawRows) value(r *tdsBuffer, ti *typeInfo, class uint8) (b []byte, nul
 // only as the bytes arrive.
 func (rr *rawRows) gather(r *tdsBuffer, n int) {
 	for n > 0 {
-		if rr.cut = rr.cut || rr.ctx.Err() != nil; rr.cut {
+		if rr.cut = rr.cut || rr.done() != nil; rr.cut {
 			rr.long = rr.long[:0]
 		}
 		step := min(n, 1<<15)
