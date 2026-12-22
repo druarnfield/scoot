@@ -79,7 +79,10 @@ func (d *Database) NotFullyEncrypted() string {
 // certificateRefused words a refusal of the server's certificate, with only
 // the advice that can help under the keys in force.
 func (d *Database) certificateRefused(refusal *tls.CertificateVerificationError) string {
-	const trust = "trust_server_certificate: true to accept the certificate without checking it"
+	trust := "set trust_server_certificate: true to accept the certificate without checking it"
+	if d.cfg.Wallet != "" {
+		trust = "without the wallet, " + trust // the two together are refused
+	}
 	var (
 		authority x509.UnknownAuthorityError
 		roots     x509.SystemRootsError
@@ -88,15 +91,15 @@ func (d *Database) certificateRefused(refusal *tls.CertificateVerificationError)
 	)
 	switch {
 	case errors.As(refusal, &name):
-		advice = "write the host as the certificate names it, or set " + trust
+		advice = "write the host as the certificate names it, or " + trust
 	case !errors.As(refusal, &authority) && !errors.As(refusal, &roots):
-		advice = "set " + trust
+		advice = trust
 	case d.cfg.Wallet == "":
-		advice = "give the CA that signed it in the file SSL_CERT_FILE names or in a wallet, or set " + trust
+		advice = "give the CA that signed it in the file SSL_CERT_FILE names or in a wallet, or " + trust
 	case d.walletIsEmpty:
-		advice = "the wallet holds no certificate, so the system's CAs were used: add the CA that signed it to the wallet or to the file SSL_CERT_FILE names, or, without the wallet, set " + trust
+		advice = "the wallet holds no certificate, so the system's CAs were used: add the CA that signed it to the wallet or to the file SSL_CERT_FILE names, or " + trust
 	default:
-		advice = "add the CA that signed it to the wallet, whose certificates replace the system's CAs, or, without the wallet, set " + trust
+		advice = "add the CA that signed it to the wallet, whose certificates replace the system's CAs, or " + trust
 	}
 	return fmt.Sprintf("could not connect to the Oracle server at %s: its certificate was refused: %v; %s", d.address(), refusal.Err, advice)
 }

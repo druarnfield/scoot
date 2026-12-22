@@ -44,7 +44,7 @@ func TestARefusalOverTCPSAdvisesOnlyWhatCanHelp(t *testing.T) {
 		"a wallet that holds no certificate": {func(c *oracle.Config) { c.Wallet = testdb.TCPSFixture("empty") },
 			[]string{"unknown authority", "holds no certificate", ca, trust}, nil},
 		"a host the certificate does not name": {func(c *oracle.Config) { c.Wallet, c.Host = testdb.TCPSFixture("client"), "127.0.0.1" },
-			[]string{"127.0.0.1", "host", trust}, []string{ca, "wallet"}},
+			[]string{"127.0.0.1", "write the host", "without the wallet, set " + trust}, []string{ca, "add the CA"}},
 		"no wallet there": {func(c *oracle.Config) { c.Wallet = missing },
 			[]string{missing, "cwallet.sso", "no such file"}, []string{ca, trust}},
 		"a file that is not a wallet": {func(c *oracle.Config) { c.Wallet = wallet([]byte("this is not a wallet, whatever its name says")) },
