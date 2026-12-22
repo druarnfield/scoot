@@ -30,11 +30,11 @@ func TestTheRowInsertingStateWritesCanBeTriedAgainAfterTheyLanded(t *testing.T) 
 	}
 
 	run := state.Run{ID: "01890000-0000-7000-8000-000000000001", Project: "p", Environment: "dev", EngineVersion: "dev"}
-	first, err := state.StartRun(ctx, srv, run)
+	first, err := state.StartRun(ctx, srv.Server(), run)
 	if err != nil {
 		t.Fatal(err)
 	}
-	again, err := state.StartRun(ctx, srv, run)
+	again, err := state.StartRun(ctx, srv.Server(), run)
 	if err != nil {
 		t.Fatalf("the run's row again: %v", err)
 	}
@@ -48,10 +48,10 @@ func TestTheRowInsertingStateWritesCanBeTriedAgainAfterTheyLanded(t *testing.T) 
 	started := state.PipelineRun{RunID: run.ID, Pipeline: "a", Project: "p", Target: "db.dbo.a", Strategy: "full"}
 	skipped := state.PipelineRun{RunID: run.ID, Pipeline: "b", Project: "p", Target: "db.dbo.b", Strategy: "full"}
 	for range 2 {
-		if err := state.StartPipelineRun(ctx, srv, started); err != nil {
+		if err := state.StartPipelineRun(ctx, srv.Server(), started); err != nil {
 			t.Fatalf("the pipeline run's row: %v", err)
 		}
-		if err := state.SkipPipelineRun(ctx, srv, skipped, "already succeeded"); err != nil {
+		if err := state.SkipPipelineRun(ctx, srv.Server(), skipped, "already succeeded"); err != nil {
 			t.Fatalf("the skipped pipeline run's row: %v", err)
 		}
 	}
@@ -74,7 +74,7 @@ func TestAFailureOrASkipNeverOverwritesARecordedOutcome(t *testing.T) {
 		t.Fatal(err)
 	}
 	run := state.Run{ID: "01890000-0000-7000-8000-000000000002", Project: "p", Environment: "dev", EngineVersion: "dev"}
-	if _, err := state.StartRun(ctx, srv, run); err != nil {
+	if _, err := state.StartRun(ctx, srv.Server(), run); err != nil {
 		t.Fatal(err)
 	}
 	outcome := func(pipeline string) string {
@@ -87,33 +87,33 @@ func TestAFailureOrASkipNeverOverwritesARecordedOutcome(t *testing.T) {
 	}
 	failure := engine.PipelineError{Code: engine.FailLoadFailed, Message: "a slice failed"}
 	for _, pipeline := range []string{"done", "live", "passed"} {
-		if err := state.StartPipelineRun(ctx, srv, state.PipelineRun{RunID: run.ID, Pipeline: pipeline, Project: "p", Target: "db.dbo." + pipeline, Strategy: "full"}); err != nil {
+		if err := state.StartPipelineRun(ctx, srv.Server(), state.PipelineRun{RunID: run.ID, Pipeline: pipeline, Project: "p", Target: "db.dbo." + pipeline, Strategy: "full"}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if _, err := srv.Exec(ctx, "UPDATE _scoot.pipeline_runs SET outcome = N'succeeded' WHERE pipeline = N'done'"); err != nil {
 		t.Fatal(err)
 	}
-	if err := state.Fail(ctx, srv, run.ID, "done", state.Stages{}, failure); err != nil {
+	if err := state.Fail(ctx, srv.Server(), run.ID, "done", state.Stages{}, failure); err != nil {
 		t.Fatal(err)
 	}
-	if err := state.Skip(ctx, srv, run.ID, "done", "protected"); err != nil {
+	if err := state.Skip(ctx, srv.Server(), run.ID, "done", "protected"); err != nil {
 		t.Fatal(err)
 	}
 	if got := outcome("done"); got != "succeeded|-|-" {
 		t.Errorf("a succeeded row reads %s after a failure and a skip, want it untouched", got)
 	}
 	// A running row takes either, and the first one stands.
-	if err := state.Fail(ctx, srv, run.ID, "live", state.Stages{}, failure); err != nil {
+	if err := state.Fail(ctx, srv.Server(), run.ID, "live", state.Stages{}, failure); err != nil {
 		t.Fatal(err)
 	}
-	if err := state.Skip(ctx, srv, run.ID, "live", "protected"); err != nil {
+	if err := state.Skip(ctx, srv.Server(), run.ID, "live", "protected"); err != nil {
 		t.Fatal(err)
 	}
 	if got := outcome("live"); got != "failed|load_failed|-" {
 		t.Errorf("a running row that failed reads %s", got)
 	}
-	if err := state.Skip(ctx, srv, run.ID, "passed", "protected"); err != nil {
+	if err := state.Skip(ctx, srv.Server(), run.ID, "passed", "protected"); err != nil {
 		t.Fatal(err)
 	}
 	if got := outcome("passed"); got != "skipped|-|protected" {

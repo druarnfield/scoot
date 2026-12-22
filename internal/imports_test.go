@@ -29,6 +29,8 @@ const (
 	// oraPath is go-ora, held in third_party/ with scoot's changes (Go
 	// drivers spec #209, section 6): any version of it.
 	oraPath = "github.com/sijms/go-ora"
+	// mssqldbPath is go-mssqldb (Go drivers spec #209, section 6).
+	mssqldbPath = "github.com/microsoft/go-mssqldb"
 )
 
 // The modules of section 17, by their path under internal/.
@@ -109,9 +111,9 @@ var allowed = map[string][]string{
 	// opens a connection, so it does not import duck.
 	"internal/state": in("engine", pure, "mssql"),
 
-	// The integration harness: it reaches SQL Server the only way scoot can,
-	// through the access modules, and Oracle through go-ora by itself. Only
-	// tests import it.
+	// The integration harness: its fixtures and checks reach SQL Server
+	// through go-mssqldb and Oracle through go-ora, and it gives the tests of
+	// the access modules scoot's own connection. Only tests import it.
 	"internal/testdb": in("engine", access),
 
 	// The build-time program that installs the extensions (section 16).
@@ -145,6 +147,12 @@ var usesDuckDB = []string{
 // usesGoOra lists the packages that may import go-ora: the Oracle package,
 // and the tests' fixtures, which make and check Oracle tables through it.
 var usesGoOra = []string{"internal/oracle", "internal/testdb"}
+
+// usesGoMSSQLDB lists the packages that may import go-mssqldb. TEMPORARY, until
+// the SQL Server target cutover (Go drivers spec #209, changes 5 to 7): the
+// tests' fixtures use it and the product does not. That cutover makes
+// internal/mssql its only importer in the product.
+var usesGoMSSQLDB = []string{"internal/testdb"}
 
 // namesNoKind lists the packages that see a source only through extract:
 // they neither import a kind's package nor ask a source which kind it is.
@@ -261,6 +269,8 @@ func checkImport(t *testing.T, pkg, imp string, may []string) {
 		t.Errorf("%s imports %s; it does not use DuckDB", pkg, imp)
 	case (imp == oraPath || strings.HasPrefix(imp, oraPath+"/")) && !slices.Contains(usesGoOra, pkg):
 		t.Errorf("%s imports %s; only %v import go-ora", pkg, imp, usesGoOra)
+	case (imp == mssqldbPath || strings.HasPrefix(imp, mssqldbPath+"/")) && !slices.Contains(usesGoMSSQLDB, pkg):
+		t.Errorf("%s imports %s; only %v import go-mssqldb", pkg, imp, usesGoMSSQLDB)
 	}
 }
 

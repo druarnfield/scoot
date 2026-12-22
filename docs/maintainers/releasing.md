@@ -10,6 +10,7 @@ For release maintainers. The decisions behind this are in the step 1 spec, secti
 | The extensions | `internal/engine/extensions.lock`: name, version, SHA-256 of the installed file |
 | The Go toolchain image and the runtime base | The two `FROM` lines in `Dockerfile`, by digest |
 | go-ora | `third_party/go-ora/`: go-ora v3 at master commit `827975e` (`v3.0.2-0.20261219212846-827975e1f242` at the Go proxy) with scoot's eight changes, named in `go.mod` by a `replace`. `third_party/go-ora.manifest` names the version and its `h1:` hash. It moves by hand: [The changed drivers](#the-changed-drivers) |
+| go-mssqldb | The `github.com/microsoft/go-mssqldb` line in `go.mod`: v1.12.0 as released, used by the tests only until the SQL Server target cutover. It moves by hand |
 
 A test (`internal/pins_test.go`) fails if anything a build reads names the DuckDB version a second time.
 
@@ -85,7 +86,7 @@ The steps are the same as for a new DuckDB version, without the driver bump: reg
 
 ## Dependabot
 
-`.github/dependabot.yml` watches the Go modules, the Dockerfile's two images (the Go toolchain image and the runtime base) and the workflow actions. It ignores the DuckDB driver and the modules that come with it, and go-ora, which is held in `third_party/` and moves by hand, for a named reason only ([The changed drivers](#the-changed-drivers)). Merging one of its pull requests is followed by a patch release when the change should reach users.
+`.github/dependabot.yml` watches the Go modules, the Dockerfile's two images (the Go toolchain image and the runtime base) and the workflow actions. It ignores the DuckDB driver and the modules that come with it, and go-ora, which is held in `third_party/` and moves by hand, for a named reason only ([The changed drivers](#the-changed-drivers)), and go-mssqldb, which moves by hand for the same reasons: it is held at the release scoot's changed copy will be based on. Merging one of its pull requests is followed by a patch release when the change should reach users.
 
 ## The changed drivers
 

@@ -328,7 +328,7 @@ func TestAReaderSeesTheOldRowsUntilTheSwap(t *testing.T) {
 	// with it.
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	reader, err := f.Server().Begin(ctx)
+	reader, err := f.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}

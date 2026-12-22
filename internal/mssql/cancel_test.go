@@ -88,14 +88,8 @@ func TestACancelledStatementTheServerIsSilentOnReturnsWithoutIt(t *testing.T) {
 		// rolled back: nothing of it stays.
 		deadline := time.Now().Add(30 * time.Second)
 		for {
-			rows, err := f.Server().Query(ctx, "SELECT COUNT(*) FROM "+f.Table("t")+" WITH (READPAST)")
-			if err != nil {
-				t.Fatal(err)
-			}
-			locked, err := f.Server().Query(ctx, "SELECT COUNT(*) FROM sys.dm_tran_locks WHERE resource_type = 'OBJECT' AND resource_database_id = DB_ID() AND resource_associated_entity_id = OBJECT_ID(N'"+f.Table("t")+"')")
-			if err != nil {
-				t.Fatal(err)
-			}
+			rows := f.Query("SELECT COUNT(*) FROM " + f.Table("t") + " WITH (READPAST)")
+			locked := f.Query("SELECT COUNT(*) FROM sys.dm_tran_locks WHERE resource_type = 'OBJECT' AND resource_database_id = DB_ID() AND resource_associated_entity_id = OBJECT_ID(N'" + f.Table("t") + "')")
 			if mssql.Int(locked[0][0]) == 0 {
 				if n := mssql.Int(rows[0][0]); n != 0 {
 					t.Errorf("%d rows of the cancelled transaction were committed", n)

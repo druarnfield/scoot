@@ -83,7 +83,7 @@ Measured behaviours the `mssql` package is built around. Several are the six rul
 
 - The compose SQL Servers present SQL Server's self-signed fallback certificate, so a fixture without `trust_server_certificate: true` is a real certificate refusal to test against.
 - The test databases are shared by every worktree: keep fixtures small, use names no other test has, drop what a test creates. A migration test that needs no `_scoot` or a newer one needs a database of its own (`testdb.NewDatabase`). Running the whole suite from several worktrees at once against one set of databases produced failures that disappear when run alone: run the full suite on GitHub Actions (`docs/agents/parallel-runs.md`).
-- A fixture statement that reads a table an uncommitted transaction of the same test holds blocks forever (the query timeout is 0): do not query across an open `Tx` from `f.Query`. A reader for a swap test is `f.Server().Begin()` + `SELECT … WITH (TABLOCK, HOLDLOCK)`.
+- A fixture statement that reads a table an uncommitted transaction of the same test holds blocks forever (the query timeout is 0): do not query across an open session from `f.Query`. A reader for a swap test is `f.Begin()` + `SELECT … WITH (TABLOCK, HOLDLOCK)`.
 - A multi-byte test database is one made with `CREATE DATABASE … COLLATE Japanese_CI_AS` used as the environment; a case-sensitive source is one made `COLLATE Latin1_General_CS_AS`. A test that needs a login without rights creates its own and drops it in cleanup.
 - Golden files regenerate with `-update` after a merge; do not hand-merge them (see `testing.md`).
 - Statements and finished stages in order: `runAtDebug` in `internal/engine/local/clustered_test.go`.

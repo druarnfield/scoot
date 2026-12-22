@@ -717,7 +717,7 @@ func TestATargetAnotherRunHoldsFailsThePipelineRunAtOnce(t *testing.T) {
 	// Another run's control transaction holds the target's lock. The name
 	// is spelled differently: the lock is on the lower-cased name.
 	ctx := context.Background()
-	holder, err := f.Server().Begin(ctx)
+	holder, err := f.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -477,7 +477,7 @@ func TestABlockedSwapFailsWithLockTimeoutAndKillsNoReader(t *testing.T) {
 		if !is(ev, engine.EventStageFinished, "a_blocked") || *ev.Stage != engine.StageLoad {
 			return
 		}
-		reader, err := f.Server().Begin(ctx)
+		reader, err := f.Begin(ctx)
 		if err != nil {
 			t.Error(err)
 			return
@@ -526,7 +526,7 @@ func TestABlockedSwapFailsWithLockTimeoutAndKillsNoReader(t *testing.T) {
 
 // threePipelines is a project on a database of the test's own with the
 // pipelines a, b and c.
-func threePipelines(t *testing.T, f *testdb.Fixture) (*mssql.Server, string) {
+func threePipelines(t *testing.T, f *testdb.Fixture) (*testdb.OwnDatabase, string) {
 	t.Helper()
 	source(f, "src")
 	pipeline := func(name string) string {
