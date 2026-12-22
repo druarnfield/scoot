@@ -350,7 +350,9 @@ func (r *reader) feed() {
 	rows := int64(0)
 	r.dec.AfterRow = func() error {
 		rows++
-		if r.cancelled.Load() {
+		// A cancel is looked for every few rows, not at each: it is seen
+		// within a fraction of a millisecond all the same.
+		if rows&63 == 0 && r.cancelled.Load() {
 			r.rows.Store(rows)
 			return context.Cause(r.ctx)
 		}

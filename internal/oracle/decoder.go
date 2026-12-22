@@ -98,8 +98,13 @@ type column struct {
 	zone      bool // a TIMESTAMP WITH LOCAL TIME ZONE
 	conv      converters.IStringConverter
 	// last is the bytes of the column's value in the row before, which the
-	// server does not send again when the next row's are the same.
-	last []byte
+	// server does not send again when the next row's are the same. A value
+	// of a few bytes, as a number's and a date's are, is kept in short, in
+	// the column itself: lastShort says how many of its bytes, or -1 for a
+	// value kept in last.
+	last      []byte
+	short     [24]byte
+	lastShort int
 }
 
 // NewDecoder makes the decoder of a result with these columns, as go-ora
@@ -201,13 +206,21 @@ func (d *Decoder) Into(b *tablefunc.Batch) { d.batch = b }
 // NULL.
 func (d *Decoder) RawValue(col int, b []byte) error {
 	c := &d.cols[col]
-	c.last = append(c.last[:0], b...)
+	if len(b) <= len(c.short) {
+		c.lastShort = copy(c.short[:], b)
+	} else {
+		c.lastShort = -1
+		c.last = append(c.last[:0], b...)
+	}
 	return d.set(c, b)
 }
 
 // RawRepeat gives the column the value it had in the row before.
 func (d *Decoder) RawRepeat(col int) error {
 	c := &d.cols[col]
+	if c.lastShort >= 0 {
+		return d.set(c, c.short[:c.lastShort])
+	}
 	return d.set(c, c.last)
 }
 
