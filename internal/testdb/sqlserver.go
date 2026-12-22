@@ -2,7 +2,9 @@ package testdb
 
 import (
 	"context"
+	"crypto/x509"
 	"database/sql"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"sync"
@@ -16,6 +18,35 @@ import (
 	"github.com/druarnfield/scoot/internal/mssql"
 	"github.com/druarnfield/scoot/internal/sqltext"
 )
+
+// negativeSerial is a certificate whose serial number is negative, as about
+// half of those are that a SQL Server 2017 makes for itself when it starts.
+const negativeSerial = `-----BEGIN CERTIFICATE-----
+MIIBizCCATCgAwIBAgIB+zAKBggqhkjOPQQDAjAjMSEwHwYDVQQDDBhTU0xfU2Vs
+Zl9TaWduZWRfRmFsbGJhY2swIBcNMjYxMjIyMTIyMjM5WhgPMjEyNjExMjgxMjIy
+MzlaMCMxITAfBgNVBAMMGFNTTF9TZWxmX1NpZ25lZF9GYWxsYmFjazBZMBMGByqG
+SM49AgEGCCqGSM49AwEHA0IABG0YOWVT9i2gIF6RZXAJUC3rXm6uWP9y8mFgzDCF
+14OOlpOBPevxyU7cuzt5tklylnaQYZkYFCeSOmmGAT4LFaajUzBRMB0GA1UdDgQW
+BBRhU3Z061WtAwGBGI3yJNRxciTN5TAfBgNVHSMEGDAWgBRhU3Z061WtAwGBGI3y
+JNRxciTN5TAPBgNVHRMBAf8EBTADAQH/MAoGCCqGSM49BAMCA0kAMEYCIQCQ5/Mk
+ZrN/x0DI2/zQBkGL03csIA3p7niSoK/tF4+ccQIhAKiN1jz9EClsOb8ty+fF8qgP
+JoOnm+wDVm3nKhacDykz
+-----END CERTIFICATE-----`
+
+// acceptsServerCertificates says whether this binary can read every
+// certificate a test server may present. Go refuses one with a negative
+// serial number while parsing it, trusted or not, unless the binary is built
+// with x509negativeserial=1. That is set by a line in each test binary and
+// not in the environment, which the scoot processes that tests start would
+// inherit: whether scoot itself takes such a certificate is scoot's to say.
+func acceptsServerCertificates() error {
+	block, _ := pem.Decode([]byte(negativeSerial))
+	if _, err := x509.ParseCertificate(block.Bytes); err != nil {
+		return fmt.Errorf("this test binary refuses the certificate some SQL Server 2017 servers make for themselves (%w): "+
+			"put the line\n\t//go:debug x509negativeserial=1\nabove the package clause of the file with its TestMain", err)
+	}
+	return nil
+}
 
 // openSQLServer gives connections to an instance through go-mssqldb, which
 // is how every fixture and checking statement reaches SQL Server. The engine

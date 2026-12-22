@@ -157,6 +157,10 @@ func required() bool { return os.Getenv(EnvRequire) == "1" }
 // A binary that dies without the chance to clean up (a panic, a test
 // timeout, SIGKILL) leaves its databases for the next binary's sweep.
 func Main(m *testing.M) int {
+	if err := acceptsServerCertificates(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
 	if err := check(context.Background()); err != nil {
 		fmt.Fprintf(os.Stderr, "the test databases are not ready: %v\n", err)
 		return 1
