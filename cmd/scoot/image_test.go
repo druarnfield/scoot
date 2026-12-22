@@ -250,7 +250,8 @@ func TestImageStartUpWithAMissingExtensionFile(t *testing.T) {
 }
 
 // copyRepo copies what an image build reads, and the scripts, to a temporary
-// directory a test can edit.
+// directory a test can edit. third_party holds the changed drivers, which
+// the Dockerfile copies because go.mod names them by a replace (ADR 0019).
 func copyRepo(t *testing.T) string {
 	t.Helper()
 	root, err := filepath.Abs("../..")
@@ -267,7 +268,7 @@ func copyRepo(t *testing.T) string {
 			t.Fatal(err)
 		}
 	}
-	for _, dir := range []string{"cmd", "internal", "scripts"} {
+	for _, dir := range []string{"cmd", "internal", "scripts", "third_party"} {
 		if err := os.CopyFS(filepath.Join(ctx, dir), os.DirFS(filepath.Join(root, dir))); err != nil {
 			t.Fatal(err)
 		}
