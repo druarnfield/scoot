@@ -407,3 +407,37 @@ func TestACommitOrRollbackTheServerDoesNotAnswerEndsWithTheConnectionClosed(t *t
 		rolledBack(t, through, spid)
 	})
 }
+
+// A keep-alive the server does not answer in time fails the transaction as
+// a lost connection that names the server, not as a deadline of scoot's
+// own: the next statement says so.
+func TestAKeepAliveTheServerDoesNotAnswerIsALostConnection(t *testing.T) {
+	t.Parallel()
+	testdb.New(t)
+	bg := context.Background()
+	through := newRelay(t, environment(t))
+	srv, err := mssql.Connect(bg, environment(t, func(c *mssql.Config) { c.Port = through.port() }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(srv.Close)
+	srv.EndWait(500 * time.Millisecond)
+	srv.KeepAliveEvery(300 * time.Millisecond)
+	tx, err := srv.Begin(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(tx.Rollback)
+	through.holding.Store(true)
+	// A keep-alive is sent, and waits on the silent server.
+	time.Sleep(400 * time.Millisecond)
+	_, err = tx.Exec(bg, "SELECT 1")
+	var e *mssql.Error
+	if !errors.As(err, &e) {
+		t.Fatalf("Exec returned %v (%T), want a *mssql.Error", err, err)
+	}
+	want := fmt.Sprintf("the connection to the SQL Server at %s:%d was lost", environment(t).Host, through.port())
+	if !strings.Contains(e.Text, want) || strings.Contains(e.Text, "deadline") {
+		t.Errorf("the error says %q, want one that says %q", e.Text, want)
+	}
+}

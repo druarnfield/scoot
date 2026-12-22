@@ -155,11 +155,15 @@ func (tx *Tx) keepAlive() {
 				continue
 			}
 			if !tx.done && tx.failed == nil {
-				ctx, cancel := context.WithTimeout(context.Background(), keepAliveEvery)
+				ctx, cancel := context.WithTimeout(context.Background(), every)
 				_, err := queryOn(ctx, tx.tx, "SELECT 1 AS alive")
+				if err != nil && ctx.Err() != nil {
+					// No caller cancelled it: the server did not answer.
+					err = &Error{Text: fmt.Sprintf("the connection to the SQL Server at %s was lost: it did not answer a keep-alive within %s", tx.s.cfg.address(), every), Cause: err}
+				}
 				// ran records a failure in the transaction; the next
 				// statement reports it.
-				_ = tx.ran(ctx, err)
+				_ = tx.ran(context.Background(), err)
 				cancel()
 			}
 			tx.mu.Unlock()
