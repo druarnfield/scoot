@@ -258,41 +258,10 @@ func TestImageCarriesTheLicenceTexts(t *testing.T) {
 	}
 }
 
-// copyRepo copies what an image build reads, and the scripts, to a temporary
-// directory a test can edit. third_party holds the changed drivers, which
-// the Dockerfile copies because go.mod names them by a replace (ADR 0019).
-func copyRepo(t *testing.T) string {
-	t.Helper()
-	root, err := filepath.Abs("../..")
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx := t.TempDir()
-	for _, file := range []string{"go.mod", "go.sum", "Dockerfile", ".dockerignore"} {
-		data, err := os.ReadFile(filepath.Join(root, file))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(ctx, file), data, 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, dir := range []string{"cmd", "internal", "scripts", "third_party"} {
-		if err := os.CopyFS(filepath.Join(ctx, dir), os.DirFS(filepath.Join(root, dir))); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return ctx
-}
-
 func TestImageEngineVersionIsStampedAtBuild(t *testing.T) {
 	image(t)
 	tag := fmt.Sprintf("scoot-test-stamped:%d", os.Getpid())
-	t.Cleanup(func() { docker(t, "image", "rm", "--force", tag) })
-	r := docker(t, "build", "--platform", "linux/amd64", "--build-arg", "VERSION=7.8.9", "-t", tag, "../..")
-	if r.code != 0 {
-		t.Fatalf("the build failed:\n%s", r.stderr)
-	}
+	stampedImage(t, tag, "7.8.9")
 	got := scoot(t, tag, nil, "--version")
 	if want := versionText("7.8.9"); got.code != 0 || got.stdout != want {
 		t.Fatalf("exit %d, stdout %q, stderr %q; want stdout %q", got.code, got.stdout, got.stderr, want)
@@ -308,6 +277,9 @@ func TestImageEngineVersionIsStampedAtBuild(t *testing.T) {
 	if got.code != 1 || !strings.HasPrefix(got.stdout, "scoot_project.yaml:2: engine: ") ||
 		!strings.Contains(got.stdout, "7.8.8") || !strings.Contains(got.stdout, "7.8.9") {
 		t.Errorf("a project for another engine: exit %d, stdout %q, stderr %q; want exit 1 and a problem on line 2 naming both versions", got.code, got.stdout, got.stderr)
+	}
+	if want := "https://github.com/druarnfield/scoot/releases/tag/v7.8.8"; !strings.Contains(got.stdout, want) {
+		t.Errorf("the refusal does not say the project's release is at %s: %s", want, got.stdout)
 	}
 }
 

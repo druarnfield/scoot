@@ -1,17 +1,29 @@
 name: Release
 
-# A version tag push (v1.2.3) builds the image, publishes it to GHCR tagged
-# 1.2.3 and nothing else, and creates the GitHub release.
+# A version tag push (v1.2.3) builds and tests the image, the Linux binary
+# inside it and the Windows binary, all from the tagged commit, and only then
+# publishes: the image to GHCR, tagged 1.2.3 and nothing else, then the GitHub
+# release with both archives and their SHA256SUMS.
+#
+# Run by hand (workflow_dispatch) on a branch, it is a rehearsal: everything
+# up to the archives, under the version given, and nothing is published. The
+# archives are left as an artifact of the run.
+#
 # docs/maintainers/releasing.md is the maintainer's side.
 on:
   push:
     tags:
       - "v[0-9]+.[0-9]+.[0-9]+"
       - "v[0-9]+.[0-9]+.[0-9]+-*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version to stamp the rehearsal with
+        default: 0.0.0-rehearsal
 
+# Only the job that publishes may write.
 permissions:
-  contents: write # create the release
-  packages: write # push to GHCR
+  contents: read
 
 # One release of a tag at a time, and never cancelled half way.
 concurrency:
@@ -19,12 +31,14 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  TAG: ${{ github.ref_name }}
-  GH_TOKEN: ${{ github.token }}
+  # The tag, or a rehearsal's version with the "v" a tag has.
+  TAG: ${{ github.event_name == 'push' && github.ref_name || format('v{0}', inputs.version) }}
 
 jobs:
-  release:
-    name: Publish the image
+  # The image, and in it the Linux binary. The image tests start that binary
+  # on CentOS Stream 9 and Ubuntu 22.04.
+  linux:
+    name: Linux binary and image
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -32,32 +46,115 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-
-      - name: Names
-        run: |
-          version=${TAG#v}
-          {
-            echo "VERSION=$version"
-            echo "REPOSITORY=ghcr.io/$(echo "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
-          } >>"$GITHUB_ENV"
-
       - name: Format and vet
         run: make check
       - name: Go tests
         run: make test
       - name: Build the image and test it
-        run: make test-image VERSION="$VERSION"
+        run: make test-image VERSION="${TAG#v}"
+      - name: Keep the tested image
+        run: docker save "scoot:${TAG#v}" | gzip >"$RUNNER_TEMP/image.tar.gz"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: image
+          path: ${{ runner.temp }}/image.tar.gz
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true # a rerun of the whole run uploads again
 
+  windows:
+    name: Windows binary
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - id: version
+        shell: bash
+        run: echo "version=${TAG#v}" >>"$GITHUB_OUTPUT"
+      - uses: ./.github/actions/windows
+        with:
+          version: ${{ steps.version.outputs.version }}
+          output: ${{ runner.temp }}/windows
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: ${{ runner.temp }}/windows
+          if-no-files-found: error
+          overwrite: true # a rerun of the whole run uploads again
+
+  # Both archives, from the tested image and the tested scoot.exe. A
+  # rehearsal ends here.
+  archives:
+    name: Archives
+    needs: [linux, windows]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@v8
+        with:
+          path: ${{ runner.temp }}/built
+      - name: Pack
+        run: |
+          docker load --input "$RUNNER_TEMP/built/image/image.tar.gz"
+          scripts/pack-release.sh "scoot:${TAG#v}" "${TAG#v}" "$RUNNER_TEMP/built/windows" "$RUNNER_TEMP/archives"
+          cd "$RUNNER_TEMP/archives"
+          ls -l
+          tar -tvzf "scoot-${TAG#v}-linux-amd64.tar.gz"
+          unzip -l "scoot-${TAG#v}-windows-amd64.zip"
+          cat "$RUNNER_TEMP/built/windows/gcc.txt"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: archives
+          path: ${{ runner.temp }}/archives
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true # a rerun of the whole run uploads again
+
+  # The one job that publishes, and only for a tag that was pushed. A run
+  # after one that stopped half way adds what is missing and replaces nothing.
+  publish:
+    name: Publish
+    needs: [linux, windows, archives]
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write # create the release
+      packages: write # push to GHCR
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/download-artifact@v8
+        with:
+          path: ${{ runner.temp }}/built
+      - name: Names
+        run: |
+          {
+            echo "VERSION=${TAG#v}"
+            echo "REPOSITORY=ghcr.io/$(echo "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
+          } >>"$GITHUB_ENV"
       - name: Log in to GHCR
         run: echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
 
       # Pushes $REPOSITORY:$VERSION only; there is no `latest`. If the version
       # is already there nothing is pushed.
-      - name: Publish
-        run: scripts/release.sh "$REPOSITORY" "$VERSION"
-
-      # A run after one that stopped half way may find the release there.
-      - name: Create the GitHub release
+      - name: Publish the image
         run: |
-          gh release view "$TAG" >/dev/null 2>&1 ||
-            gh release create "$TAG" --verify-tag --title "$TAG" --generate-notes
+          docker load --input "$RUNNER_TEMP/built/image/image.tar.gz"
+          scripts/release.sh "$REPOSITORY" "$VERSION" "scoot:$VERSION"
+
+      # Packed again from the published image, which an earlier attempt may
+      # have pushed: the archive's binary is always the published image's.
+      - name: Pack the archives
+        run: scripts/pack-release.sh "$REPOSITORY:$VERSION" "$VERSION" "$RUNNER_TEMP/built/windows" "$RUNNER_TEMP/archives"
+
+      - name: Fill the GitHub release
+        run: scripts/release-github.sh "$VERSION" "$RUNNER_TEMP/archives" "$RUNNER_TEMP/built/windows/gcc.txt"

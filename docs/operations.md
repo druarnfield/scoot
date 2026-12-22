@@ -4,7 +4,7 @@ For the person who runs scoot on a server. Words in **bold** are defined in the 
 
 ## The image
 
-A **release** is one engine version with the DuckDB version it was built with, and the **image** is a release as a container image. It is `linux/amd64`, has no shell, holds no project and no private CA, and its entrypoint is `scoot` with working directory `/project`. The tag is exactly the engine version; there is no `latest`, and a tag is never pushed twice. `scoot --version` (and the image's labels) give the engine version and the DuckDB version.
+A **release** is one engine version with the DuckDB version it was built with, published as an image and two binaries from one commit. The **image** is a release as a container image. It is `linux/amd64`, has no shell, holds no project and no private CA, and its entrypoint is `scoot` with working directory `/project`. The tag is exactly the engine version; there is no `latest`, and a tag is never pushed twice. `scoot --version` (and the image's labels) give the engine version and the DuckDB version.
 
 The project arrives as a bind mount at `/project`, or is baked into a derived image:
 
@@ -12,7 +12,7 @@ The project arrives as a bind mount at `/project`, or is baked into a derived im
 docker run --rm --env-file prod.env -v /srv/finance_dw:/project:ro ghcr.io/<owner>/scoot:0.3.0 run
 ```
 
-The project's `engine` key must equal the image's version exactly, patch included.
+The project's `engine` key must equal the engine's version exactly, patch included, for the image and for a binary. An engine of another version refuses the project, and the refusal says where that version's release is. Scoot does not fetch it, and nothing updates scoot but you.
 
 ### Loading the image without GHCR
 
@@ -30,6 +30,41 @@ docker load -i scoot-0.3.0.tar
 ```
 
 Scoot loads no DuckDB extension and never downloads anything at run time, so the server needs no access beyond its databases.
+
+## The binary
+
+A **binary** is a release as one program file. Each [GitHub release](https://github.com/druarnfield/scoot/releases) holds two, and the sums of both:
+
+| File | For |
+|---|---|
+| `scoot-<version>-linux-amd64.tar.gz` | Linux on x86-64 |
+| `scoot-<version>-windows-amd64.zip` | Windows on x86-64 |
+| `SHA256SUMS` | The SHA-256 of each archive |
+
+An archive holds the program (`scoot` or `scoot.exe`), `ATTRIBUTION.md` and `LICENSE`, which are those of the SSAS client scoot carries, a derivative of the xmla extension, and `THIRD_PARTY_LICENCES.txt`, the licence texts of every module linked in. There is no installer: check the archive, unpack it and put the program where you want it.
+
+On Linux:
+
+```sh
+sha256sum --check --ignore-missing SHA256SUMS
+tar -xzf scoot-0.3.0-linux-amd64.tar.gz
+./scoot-0.3.0-linux-amd64/scoot --version
+```
+
+In PowerShell on Windows, compare the hash with the archive's line in `SHA256SUMS` by eye:
+
+```powershell
+Get-FileHash scoot-0.3.0-windows-amd64.zip
+Expand-Archive scoot-0.3.0-windows-amd64.zip -DestinationPath .
+.\scoot-0.3.0-windows-amd64\scoot.exe --version
+```
+
+The commands are the image's. Run them in the project's directory or name it with `--project-dir`, with the project's variables set in the shell or by whatever starts scoot.
+
+- **Linux needs glibc 2.34 or newer and the `libstdc++` of GCC 11 or newer.** Every release is started on CentOS Stream 9 and Ubuntu 22.04 before it is published. Enterprise Linux 8 is below the floor and cannot run it: use the image there. The program loads `libstdc++` and `libgcc_s` from the machine; a server installed without them needs the package (`libstdc++` on Enterprise Linux, `libstdc++6` on Ubuntu). The binary inside the image is this same file.
+- **Windows needs nothing beside the program**: it loads system DLLs only.
+- **Neither binary is signed.** Windows SmartScreen may warn about a `scoot.exe` that was downloaded, and antivirus software may flag or hold it. Check the archive against `SHA256SUMS`, then allow the file in the way your site does.
+- **What is tested on Windows.** Windows is proven by one SQL Server pipeline: every release's `scoot.exe` runs it against SQL Server 2022 before it is published. The Windows binary's Oracle read is untested on Windows, and no SSAS pipeline has been run through it. Oracle, SQL Server 2019 and 2017 and the crash-safety tests run on Linux only.
 
 ## Connecting with TLS
 
@@ -63,7 +98,9 @@ docker run --rm --env-file prod.env \
   -v /srv/finance_dw:/project:ro scoot:0.3.0 doctor
 ```
 
-`SSL_CERT_FILE` names the CA file scoot reads in place of the system's bundle file. Scoot also reads the system's certificate directories, so in the image the public CAs stay trusted beside the CAs in your file. `SSL_CERT_DIR` names directories to read in place of the system's. Alternatively, build a derived image that carries the bundle, or name the CA file in one connection's `certificate`: mount it readable by user 65532, too. It is then the only CA file that connection is checked against. The `ca_bundle` check in `doctor` fails when the path does not exist, is unreadable by the container's user, or the file holds no certificate.
+`SSL_CERT_FILE` names the CA file scoot reads in place of the system's bundle file. Scoot also reads the system's certificate directories, so in the image the public CAs stay trusted beside the CAs in your file. `SSL_CERT_DIR` names directories to read in place of the system's. Alternatively, build a derived image that carries the bundle, or name the CA file in one connection's `certificate`: mount it readable by user 65532, too. It is then the only CA file that connection is checked against. The `ca_bundle` check in `doctor` fails when the path does not exist, is unreadable by the user scoot runs as, or the file holds no certificate.
+
+With the Linux binary the same two variables work, the file needs to be readable only by the user who runs scoot, and a CA already in the system's trust store needs no variable.
 
 On Windows a private CA goes in the Windows certificate store, among the trusted root certificates, and scoot then needs no variable. `SSL_CERT_FILE` and `SSL_CERT_DIR` work there too, and are read in place of the store: with either one set, a CA that only the store holds is not trusted.
 
@@ -99,7 +136,9 @@ DuckDB runs in memory with no database file; it spills to disk under pressure.
 | Variable | Default | Sets |
 |---|---|---|
 | `SCOOT_TEMP_DIR` | `/tmp/scoot`; on Windows `scoot` under the user's temp directory | Where DuckDB spills. Give a large, writable mount for large extracts. `doctor`'s `temp_dir` check reports its free space |
-| `SCOOT_MEMORY_LIMIT` | 80% of the memory the container is given | DuckDB's memory limit, written as DuckDB writes one (for example `8GB`). `doctor`'s `memory_limit` check reports the one in effect |
+| `SCOOT_MEMORY_LIMIT` | 80% of the machine's memory, or of the memory limit of the container or cgroup scoot runs in | DuckDB's memory limit, written as DuckDB writes one (for example `8GB`). `doctor`'s `memory_limit` check reports the one in effect |
+
+So a binary on a shared server takes up to 80% of the whole machine's memory before it spills, whatever else runs there: set `SCOOT_MEMORY_LIMIT` on such a server. On Linux a hard limit on scoot's own cgroup counts (`docker run --memory`, or `MemoryMax=` on the systemd service that runs it); a limit set only on a parent, such as a slice, does not, and neither does `MemoryHigh=`. On Windows it is 80% of the machine's physical memory.
 
 ## Verifying TCP Keep Alive
 

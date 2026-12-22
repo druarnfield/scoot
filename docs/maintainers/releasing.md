@@ -7,7 +7,10 @@ For release maintainers. The decisions behind this are in the step 1 spec, secti
 | Piece | Pinned by |
 |---|---|
 | DuckDB | The `github.com/duckdb/duckdb-go/v2` line in `go.mod`, and nowhere else. The driver's minor version is the DuckDB version: `v2.20001.0` is DuckDB 2.0.1 |
-| The Go toolchain image and the runtime base | The two `FROM` lines in `Dockerfile`, by digest |
+| The Linux builder and the runtime base | The two `FROM` lines in `Dockerfile`, by digest: AlmaLinux 9 and distroless |
+| Go, for both binaries | `GO_VERSION` and `GO_SHA256` in `Dockerfile`: the version, and the hash of its Linux archive. The Windows build takes the version from there |
+| The Linux binary's GCC | Not pinned: the builder image has none, and it is installed from AlmaLinux 9's repositories. The build fails unless it is GCC 11 |
+| The Windows binary's GCC | Not pinned: it is the `windows-2025` runner's. The release notes name it |
 | go-ora | `third_party/go-ora/`: go-ora v3 at master commit `827975e` (`v3.0.2-0.20261219212846-827975e1f242` at the Go proxy) with scoot's eight changes, named in `go.mod` by a `replace`. `third_party/go-ora.manifest` names the version and its `h1:` hash. It moves by hand: [The changed drivers](#the-changed-drivers) |
 | go-mssqldb | `third_party/go-mssqldb/`: go-mssqldb v1.12.0 with scoot's three changes, named in `go.mod` by a `replace`. `third_party/go-mssqldb.manifest` names the version and its `h1:` hash. It moves by hand: [The changed drivers](#the-changed-drivers) |
 
@@ -17,27 +20,62 @@ A test (`internal/pins_test.go`) fails if anything a build reads names the DuckD
 
 `make licences` writes `.cache/THIRD_PARTY_LICENCES.txt`: the licence and notice files of every module linked into scoot, of both changed drivers in `third_party/`, and of Go's standard library. It is generated and never committed. `LICENCES_GOOS=windows` writes the file for `scoot.exe`, and `LICENCES=<file>` names another path. It fails, naming the module, if a linked module has no `LICENSE` or `COPYING` file at its top.
 
-The image build runs the same program and carries the file at `/opt/scoot/THIRD_PARTY_LICENCES.txt`. It reads module trees only: what DuckDB compiles into its static library is not listed beyond its own modules' files.
+The image build runs the same program and carries the file at `/opt/scoot/THIRD_PARTY_LICENCES.txt`; the Linux archive carries that file, and the Windows archive the one made beside `scoot.exe`. It reads module trees only: what DuckDB compiles into its static library is not listed beyond its own modules' files.
+
+## What a release is
+
+One image and two binaries, linux-amd64 and windows-amd64, from one commit:
+
+| Published | Where | Holds |
+|---|---|---|
+| The image | `ghcr.io/druarnfield/scoot:1.2.3`, that tag alone. There is no `latest` | The Linux binary and its licence texts |
+| `scoot-1.2.3-linux-amd64.tar.gz` | The GitHub release `v1.2.3` | `scoot`, `LICENSE`, `ATTRIBUTION.md`, `THIRD_PARTY_LICENCES.txt` |
+| `scoot-1.2.3-windows-amd64.zip` | the same | `scoot.exe` and the same three |
+| `SHA256SUMS` | the same | The SHA-256 of both archives |
+
+The Linux binary is built once, in the `Dockerfile`, on Enterprise Linux 9 (ADR 0013). The archive's file is taken out of the image, so the two are one file and the image tests cover it. `LICENSE` and `ATTRIBUTION.md` are `internal/xmla/`'s, for the client ported from the xmla extension; scoot itself has no licence. Nothing is signed.
+
+## The version
+
+It is semver, and the git tag is it with a `v` in front.
+
+- A new DuckDB, a moved go-ora or a new go-mssqldb is a **minor** release, after the full suite and the hand-run dev-server suite. Dependabot leaves those three alone; they move by hand, one at a time.
+- A new builder or runtime base, a Go patch or any other module is a **patch** release.
 
 ## Cutting a release
 
-1. Pick the version. It is semver. A base image, Go patch or other module update is a patch release; a new DuckDB version or a moved go-ora or go-mssqldb is a minor release, after the full suite and the hand-run dev-server suite.
-2. Run the hand-run dev-server suite (spec, "Testing Decisions"). CI does not run it.
-3. Tag the commit on `main` and push the tag:
+1. Pick the version, by the rules above.
+2. Run the hand-run dev-server suite (spec, "Testing Decisions"). CI does not run it. No pipeline has been run from the Windows binary against the dev servers, and the operations guide says its Oracle read is untested on Windows: if a Windows machine that reaches them turns up, run one pipeline from Oracle and one from SQL Server there before the tag, and change that sentence.
+3. If the workflow or the build has changed since the last release, make a rehearsal first ([below](#a-rehearsal)).
+4. Tag the commit on `main` and push the tag:
 
    ```sh
    git tag v1.2.3
    git push origin v1.2.3
    ```
 
-4. The `Release` workflow (`.github/workflows/release.yml`) then:
-   - runs the checks, the tests and the image tests;
-   - builds the image stamped with `1.2.3` and pushes `ghcr.io/druarnfield/scoot:1.2.3`. That is the only tag. There is no `latest`;
-   - creates the GitHub release `v1.2.3`.
+5. The `Release` workflow (`.github/workflows/release.yml`) then runs four jobs:
+   - **Linux binary and image**: the checks, the Go tests that need no database, the image build and the image tests. Those take the binary out of the image as the archive does and start it on CentOS Stream 9 and Ubuntu 22.04.
+   - **Windows binary**: the pull request's Windows job, with the version stamped in: the build, the Go tests that need no database, and whole pipelines through that `scoot.exe`.
+   - **Archives**: both archives, from the tested image and the tested `scoot.exe`.
+   - **Publish**, only when the other three have passed: it pushes the image, then makes the GitHub release as a draft, uploads both archives and `SHA256SUMS`, and makes it visible.
 
-**A tag is never pushed twice.** If `ghcr.io/druarnfield/scoot:1.2.3` exists, the workflow builds and pushes nothing. So a version tag is never moved or reused: a fix is a new version. If the workflow failed after the push (for example while creating the GitHub release), run it again: it skips the push and creates the release if there is none.
+A release is complete only when the image and both archives are there. Look at the first one made by a changed workflow: the notes open with the GCC of `scoot.exe`.
 
-A server that cannot reach GHCR takes the image by `docker save` on a machine that can and `docker load` on the server.
+**Nothing is published twice.** If a run fails half way, run it again ("Re-run failed jobs", or all of them): it adds what is missing and replaces nothing.
+
+- An image that is on GHCR stays, and the Linux archive is then packed from that image, not from the rerun's build.
+- An archive on the GitHub release stays, and `SHA256SUMS` is made from the archives the release holds.
+- If an archive was taken off a release whose `SHA256SUMS` is there, the rerun adds another only when it has the very same bytes, and otherwise stops. Release a new version.
+- An upload that was cut off can leave an unfinished asset, whose name GitHub then refuses. Delete that asset by hand and run again.
+
+So a version tag is never moved or reused: a fix is a new version.
+
+A server that cannot reach GHCR takes the image by `docker save` on a machine that can and `docker load` on the server, or the binary.
+
+### A rehearsal
+
+Run the `Release` workflow by hand on a branch (`gh workflow run release.yml --ref <branch>`). It builds and tests everything and packs both archives, under the version `0.0.0-rehearsal` or the one you give, and leaves them as the run's `archives` artifact. The job that publishes is skipped: it runs only for a pushed tag, and it alone has the rights to write.
 
 ## Rebuilding a released version
 
@@ -48,7 +86,13 @@ git checkout v1.2.3
 make image VERSION=1.2.3
 ```
 
-The two base images are pinned by digest and the Go modules by `go.sum`.
+The two base images are pinned by digest, Go by its version and hash and the modules by `go.sum`. GCC is whichever GCC 11 AlmaLinux 9 has that day, so the bytes may differ from the published ones.
+
+`scoot.exe` is built on Windows, with a MinGW-w64 GCC older than 16, by `scripts/build-windows.sh 1.2.3 <directory>` in Git's bash.
+
+## Moving to a new Go
+
+Dependabot does not read `GO_VERSION`. Change it and `GO_SHA256` in the `Dockerfile` together; the hash is the one [go.dev/dl](https://go.dev/dl/) gives for `go<version>.linux-amd64.tar.gz`. A Go patch is a patch release. For a new minor version of Go, move the `go` line of `go.mod` too (`internal/pins_test.go` holds the two together).
 
 ## Moving to a new DuckDB version
 
@@ -68,7 +112,7 @@ The driver moves by hand. Dependabot is told to ignore it.
 
 ## Dependabot
 
-`.github/dependabot.yml` watches the Go modules, the Dockerfile's two images (the Go toolchain image and the runtime base) and the workflow actions. It ignores the DuckDB driver and the modules that come with it, and go-ora and go-mssqldb, which are held in `third_party/` and move by hand, for a named reason only ([The changed drivers](#the-changed-drivers)). Merging one of its pull requests is followed by a patch release when the change should reach users.
+`.github/dependabot.yml` watches the Go modules, the Dockerfile's two images (the builder, which it keeps on Enterprise Linux 9, and the runtime base) and the workflow actions. It does not see the Go the Dockerfile downloads ([Moving to a new Go](#moving-to-a-new-go)). It ignores the DuckDB driver and the modules that come with it, and go-ora and go-mssqldb, which are held in `third_party/` and move by hand, for a named reason only ([The changed drivers](#the-changed-drivers)). Merging one of its pull requests is followed by a patch release when the change should reach users.
 
 ## The changed drivers
 

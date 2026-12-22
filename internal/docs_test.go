@@ -52,7 +52,11 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 			"Oracle over TLS":      {"as the server and the author's settings make it", "ORA-12660", "unpatched Oracle 19c", "Not tested: a patched 19c, release 23 over TCPS"},
 			"TCP Keep Alive":       {"TCP Keep Alive", "30 seconds"},
 			"loading without GHCR": {"docker save", "docker load"},
-			"working data":         {"SCOOT_TEMP_DIR", "SCOOT_MEMORY_LIMIT"},
+			"working data":         {"SCOOT_TEMP_DIR", "SCOOT_MEMORY_LIMIT", "80% of the machine's memory", "cgroup"},
+			"the binaries":         {"linux-amd64.tar.gz", "windows-amd64.zip", "SHA256SUMS", "sha256sum --check", "Get-FileHash", "glibc 2.34", "Enterprise Linux 8", "ATTRIBUTION.md"},
+			"an unsigned exe":      {"Neither binary is signed", "SmartScreen", "antivirus"},
+			"what Windows proves":  {"one SQL Server pipeline", "Oracle read is untested on Windows"},
+			"the engine's version": {"the engine's version exactly", "where that version's release is"},
 			"recovery":             {"run it again"},
 			"stable contracts":     {"exit codes", "--format json", "do not parse"},
 		}},
@@ -63,6 +67,22 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 			"retries with run key":  {"--run-key", "run_id", "retries"},
 			"full refresh schedule": {"--full-refresh"},
 			"developer env file":    {"docker run", "--env-file"},
+			"developer's binary":    {"or runs the binary"},
+		}},
+		{"README.md", map[string][]string{
+			"image or binary": {"container **image**", "**binary**", "Linux or Windows", "installing the binary or loading the image", "this machine or container can run the project"},
+			"native calls":    {"\nscoot plan\n", "$env:SCOOT_DEV_HOST"},
+		}},
+		{"GLOSSARY.md", map[string][]string{
+			"a release":  {"published as an image and two binaries"},
+			"a platform": {"linux-amd64", "windows-amd64"},
+		}},
+		{"docs/maintainers/releasing.md", map[string][]string{
+			"three artefacts": {"linux-amd64.tar.gz", "windows-amd64.zip", "SHA256SUMS", "CentOS Stream 9", "Ubuntu 22.04"},
+			"a rerun":         {"adds what is missing and replaces nothing"},
+			"version rules":   {"is a **minor** release", "is a **patch** release"},
+			"moving Go":       {"GO_VERSION", "GO_SHA256"},
+			"a rehearsal":     {"rehearsal"},
 		}},
 	}
 	for _, c := range cases {

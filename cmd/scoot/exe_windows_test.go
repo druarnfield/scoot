@@ -23,6 +23,7 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"unsafe"
 
 	mssqldb "github.com/microsoft/go-mssqldb"
 	"github.com/microsoft/go-mssqldb/msdsn"
@@ -90,6 +91,43 @@ func with(vars map[string]string, name, value string) map[string]string {
 	out := maps.Clone(vars)
 	out[name] = value
 	return out
+}
+
+// The job says in SCOOT_IMAGE_VERSION what it stamped the program with.
+func TestExeReportsItsVersion(t *testing.T) {
+	exe(t)
+	r := runExe(t, t.TempDir(), nil, "--version")
+	if want := versionText(imageVersion()); r.code != 0 || r.stdout != want {
+		t.Errorf("exit %d, stdout %q, stderr %q; want stdout %q", r.code, r.stdout, r.stderr, want)
+	}
+}
+
+// What SCOOT_MEMORY_LIMIT's default means on Windows: 80% of the machine's
+// memory, as the operations guide says.
+func TestExeTakesFourFifthsOfTheMachinesMemory(t *testing.T) {
+	exe(t)
+	// MEMORYSTATUSEX, of which the third field is the physical memory.
+	var status struct {
+		length, load uint32
+		total        uint64
+		_            [6]uint64
+	}
+	status.length = uint32(unsafe.Sizeof(status))
+	if ok, _, err := windows.NewLazySystemDLL("kernel32.dll").NewProc("GlobalMemoryStatusEx").Call(uintptr(unsafe.Pointer(&status))); ok == 0 {
+		t.Fatal(err)
+	}
+	want := fmt.Sprintf("the DuckDB memory limit is %.1f GiB (", float64(status.total)*0.8/(1<<30))
+	r := runExe(t, t.TempDir(), nil, "doctor", "--format", "json")
+	for _, c := range doctorDocument(t, r).Checks {
+		if c.Check == engine.CheckMemoryLimit {
+			t.Logf("%d bytes of memory; doctor: %s", status.total, c.Message)
+			if !strings.HasPrefix(c.Message, want) {
+				t.Errorf("doctor says %q, want %q", c.Message, want)
+			}
+			return
+		}
+	}
+	t.Errorf("doctor checked no memory limit:\n%s%s", r.stdout, r.stderr)
 }
 
 func TestExeRunsAPipelineFromSQLServerToSQLServer(t *testing.T) {

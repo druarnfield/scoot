@@ -662,6 +662,9 @@ func TestAnEngineVersionMismatchRefusesToRunNamingBothVersions(t *testing.T) {
 	if !strings.Contains(engErr.Message, "9.9.9") || !strings.Contains(engErr.Message, "1.2.3") {
 		t.Errorf("the message does not name both versions: %s", engErr.Message)
 	}
+	if want := "https://github.com/druarnfield/scoot/releases/tag/v9.9.9"; !strings.Contains(engErr.Message, want) {
+		t.Errorf("the message does not say the project's release is at %s: %s", want, engErr.Message)
+	}
 
 	// The same version goes on to the next thing it needs.
 	_, err = local.NewVersion(engine.Options{}, "9.9.9").Run(context.Background(), engine.RunRequest{ProjectDir: dir})

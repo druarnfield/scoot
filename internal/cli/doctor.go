@@ -13,8 +13,8 @@ import (
 	"github.com/druarnfield/scoot/internal/numtext"
 )
 
-// doctorCommand is `scoot doctor`: whether this container can reach what
-// the project needs. Its result goes to stdout, as text or as one JSON
+// doctorCommand is `scoot doctor`: whether this machine or container can
+// reach what the project needs. Its result goes to stdout, as text or as one JSON
 // document; when the engine could not examine anything, stdout stays empty.
 func (a App) doctorCommand(ctx context.Context, args []string) (int, error) {
 	projectDir, environment, format := "", "", formatText

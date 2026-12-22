@@ -64,7 +64,7 @@ with DAG("finance_dw_full_refresh", schedule="0 3 * * 0", start_date=datetime(20
 
 ## A developer on the server
 
-A developer runs the same image by hand, with the variables in an env file instead of Connections:
+A developer runs the same image by hand, with the variables in an env file instead of Connections, or runs the binary of the same version with the variables in the shell ([operations](operations.md#the-binary)):
 
 ```sh
 docker run --rm --env-file dev.env -v "$PWD":/project:ro ghcr.io/<owner>/scoot:0.3.0 plan -e dev
