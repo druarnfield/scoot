@@ -39,7 +39,7 @@ GOLANGCI_LINT_PLATFORM := $(shell go env GOOS)_$(shell go env GOARCH)
 GOLANGCI_LINT_ARCHIVE   = golangci-lint-$(GOLANGCI_LINT_VERSION)-$(subst _,-,$(GOLANGCI_LINT_PLATFORM))
 GOLANGCI_LINT           = $(CURDIR)/.cache/bin/golangci-lint-$(GOLANGCI_LINT_VERSION)
 
-.PHONY: check lint third-party schemas licences test databases databases-down database-codepage database-codepage-stop test-integration test-crash test-race test-one test-one-codepage test-one-usage test-oracle-floor test-mssql-write-floor image test-image test-ssas test-ssas-large test-ssas-dropped test-ssas-parity test-cutover test-cutover-codepage bench-ssas bench-ssas-compare bench-ssas-profile
+.PHONY: check lint third-party schemas licences test databases databases-down database-codepage database-codepage-stop test-integration test-crash test-race test-one test-one-codepage test-one-usage test-oracle-floor test-mssql-write-floor image test-image test-ssas test-ssas-large test-ssas-dropped test-ssas-parity bench-ssas bench-ssas-compare bench-ssas-profile
 
 # The build tag that puts the crash-safety tests' stage points into scoot.
 # Nothing that is released is built with it.
@@ -205,26 +205,6 @@ PARITY ?=
 ## test-ssas-parity: the parity harness, the fork and scoot compared over the fixed query set, against the SSAS test VM: make test-ssas-parity PARITY=-timed
 test-ssas-parity:
 	cd _parity && ../$(SSAS_VM) --file-variables go run . -queries queries $(PARITY)
-
-# The parity harness of the Go drivers' cutovers (_cutover/README.md).
-# BEFORE and AFTER are two images; _cutover/build.sh makes one of a commit.
-# CUTOVER_TESTS names part of the fixed set: '^TestParity$$/^oracle$$'.
-CUTOVER_TESTS ?= ^TestParity$$
-CUTOVER = cd _cutover && $(DATABASE_ENV) $(1) CUTOVER_BEFORE='$(BEFORE)' CUTOVER_AFTER='$(AFTER)' go test -count=1 -v -timeout 40m -run '$(value CUTOVER_TESTS)' .
-
-## test-cutover: the parity harness, the same pipelines through two images and the targets compared, against the test databases: make test-cutover BEFORE=<image> AFTER=<image>
-test-cutover: test-cutover-usage databases
-	$(call CUTOVER)
-
-## test-cutover-codepage: as test-cutover, the Oracle pipelines alone, reading the opt-in Oracle whose character set is not UTF-8
-test-cutover-codepage: CUTOVER_TESTS = ^TestParity$$/^oracle$$
-test-cutover-codepage: test-cutover-usage databases database-codepage
-	$(call CUTOVER,SCOOT_TEST_ORACLE_PORT=$(SCOOT_TEST_ORACLE_CODEPAGE_PORT) SCOOT_TEST_ORACLE_SERVICE=FREEPDB1)
-
-.PHONY: test-cutover-usage
-test-cutover-usage:
-	@test -n '$(BEFORE)' && test -n '$(AFTER)' \
-	  || { echo "usage: make test-cutover BEFORE=<image> AFTER=<image> (_cutover/README.md)"; exit 2; }
 
 # The SSAS benchmarks (docs/maintainers/benchmarks.md). They read from the fake
 # server on loopback and are run by hand: no test and no CI job runs them.

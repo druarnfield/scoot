@@ -118,48 +118,6 @@ jobs:
       - name: The doctor's free-space line on this disk
         run: go test -count=1 -v -run '^TestDoctorReadsTheFreeSpaceOfTheTempDirectory$' ./internal/engine/local
 
-  # The parity check of the Go drivers' cutovers (_cutover/README.md): the
-  # image of the commit the change left its base at, and the change's own,
-  # through the same pipelines. It runs for a change that touches _cutover/,
-  # which every cutover does; any other change passes at once. The pull request
-  # of an integration branch holds several cutovers, each checked by itself
-  # when it was made, and is left out.
-  cutover:
-    name: Cutover parity
-    if: "!startsWith(github.head_ref, 'feat/')"
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      - id: base
-        env:
-          BASE: ${{ github.base_ref && format('origin/{0}', github.base_ref) }}
-        run: |
-          before=$(_cutover/base.sh "$BASE")
-          echo "before=$before" | tee -a "$GITHUB_OUTPUT"
-          if git diff --quiet "$before" HEAD -- _cutover; then touched=false; else touched=true; fi
-          echo "touched=$touched" | tee -a "$GITHUB_OUTPUT"
-      - uses: actions/setup-go@v7
-        if: steps.base.outputs.touched == 'true'
-        with:
-          go-version-file: go.mod
-      - name: The harness's own tests
-        if: steps.base.outputs.touched == 'true'
-        run: |
-          test -z "$(gofmt -l _cutover)"
-          go vet ./_cutover
-          make test-one RUN='^Test' PKG=./_cutover
-      - name: Build the two images
-        if: steps.base.outputs.touched == 'true'
-        run: |
-          _cutover/build.sh "${{ steps.base.outputs.before }}" scoot-cutover:before
-          _cutover/build.sh HEAD scoot-cutover:after
-      - name: The same pipelines through both
-        if: steps.base.outputs.touched == 'true'
-        run: make test-cutover BEFORE=scoot-cutover:before AFTER=scoot-cutover:after
-
   # Whether the change touches the SSAS code, for the two jobs below.
   ssas-touched:
     name: SSAS paths

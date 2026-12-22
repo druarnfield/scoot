@@ -193,3 +193,28 @@ func TestDocsCoverTheSSASSource(t *testing.T) {
 		t.Error("ADR 0010 still has the old consequence")
 	}
 }
+
+// The parity harness compared two images while scoot moved from the DuckDB
+// extensions to Go drivers, and went with the last of the cutovers (spec #209,
+// change 8). Nothing may still send a reader or a job to it. The SSAS fork's
+// harness is another one and stays.
+func TestTheCutoverParityHarnessIsGone(t *testing.T) {
+	if _, err := os.Stat(filepath.Join("..", "_cutover")); !os.IsNotExist(err) {
+		t.Errorf("_cutover is still there (%v)", err)
+	}
+	if _, err := os.Stat(filepath.Join("..", "_parity", "README.md")); err != nil {
+		t.Errorf("the SSAS fork's harness: %v", err)
+	}
+	for file, names := range map[string][]string{
+		"Makefile":                           {"_cutover", "test-cutover"},
+		".github/workflows/pull-request.yml": {"_cutover", "test-cutover", "Cutover parity"},
+		"docs/maintainers/testing.md":        {"_cutover", "test-cutover", "Cutover parity", "cutover parity harness"},
+	} {
+		text := readDoc(t, file)
+		for _, name := range names {
+			if strings.Contains(text, name) {
+				t.Errorf("%s still names %q", file, name)
+			}
+		}
+	}
+}
