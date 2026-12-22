@@ -48,16 +48,24 @@ Oracle is read through scoot's copy of go-ora and scoot's own decoders. The buil
 - The measurement is `TestOracleReadFloor` in `internal/oracle`, run by `make test-oracle-floor`. It makes the spec's three tables in the Oracle XE of the test databases: a fact table of 5,000,000 rows and 10 columns, a wide table of 2,000,000 rows and 30 columns, and a table of dates of 2,000,000 rows and 9 columns. `ROWS` is the fact table's rows, for a quick run on a smaller size (`make test-oracle-floor ROWS=500000`); the other two tables have two rows for each five of it.
 - Each table is read five times by each side, turn about, into a DuckDB table, on one stream: the extension through `oracle_query`, installed from the community repository for the measurement alone, and scoot through its read of a table. Both send Oracle the SELECT scoot generates for the table.
 - A table's figure is the middle one of its five rounds' ratios, scoot's time over the extension's. The job's summary has a row for each table, and the job fails when any is over 1.25.
-- It is to be measured before the Oracle read cutover is merged, and the run recorded on the cutover's ticket.
 - A move of go-ora, or a change to the decoders or the table function, is a reason to measure it again.
+- The extension is installed at test time, on purpose, through `testdb.Yardstick`, into a DuckDB of the test's own: it is the yardstick a newer go-ora is measured against. It stays until the extension can no longer be installed for scoot's DuckDB. Nothing in the product or the pull-request suite loads an extension.
 - When the extension can no longer be installed for scoot's DuckDB, the measurement goes and the floor is held by the figure last recorded.
+
+It was measured before the Oracle read cutover merged, and recorded on its ticket, #218 (Actions run 51084376927, two attempts on an `ubuntu-24.04` runner against `oracle_scanner` 0.9.1, scoot's time over the extension's, the middle of five rounds):
+
+| Table | Attempt 1 | Attempt 2 |
+|---|---|---|
+| Fact, 5,000,000 rows and 10 columns | 1.13 | 1.14 |
+| Wide, 2,000,000 rows and 30 columns | 1.19 | 1.19 |
+| Dates, 2,000,000 rows and 9 columns | 1.15 | 1.14 |
 
 
 ## The SQL Server read floor
 
 A SQL Server source is read through scoot's copy of go-mssqldb, by its raw row sink, and scoot's own decoders. The build was held to a floor (the Go drivers spec, #209, as amended on #221): each of three tables landed in no more than 1.25 times the time `mssql_scan` of the `mssql` extension took to land it, on one stream, at 16 K packets.
 
-Scoot loads no extension, so there is nothing to measure it beside, and the floor is held by the figure last recorded, on #221 (two attempts on an `ubuntu-24.04` runner, scoot's time over the extension's, the middle of five rounds):
+Its measurement was removed with the SQL Server load cutover (#224), and the floor is held by the figure last recorded, on #221 (two attempts on an `ubuntu-24.04` runner, scoot's time over the extension's, the middle of five rounds). The `mssql` extension can still be installed at test time, as the write floor below installs it, should the read be measured again:
 
 | Table | Attempt 1 | Attempt 2 |
 |---|---|---|
@@ -73,6 +81,20 @@ The load is written by scoot's bulk encoder through scoot's copy of go-mssqldb (
 - The measurement is `TestSQLServerWriteFloor` in `internal/mssql`, run by `make test-mssql-write-floor`. It makes the read floor's three tables in DuckDB and loads each into an empty heap in the SQL Server 2019 of the test databases, three times by each side at each number of connections, turn about. `ROWS` is the fact table's rows, for a quick run on a smaller size (`make test-mssql-write-floor ROWS=500000`).
 - The extension's side is what scoot did with it before the cutover: the extract cut into one slice for each 100,000 rows up to the connections, each slice one `INSERT` through the attached catalog in a transaction of its own, with `mssql_insert_bcp_threshold = 1`. The `mssql` extension is installed from the community repository, into a DuckDB of the test's own, for this measurement alone.
 - A figure is the middle one of its three rounds' ratios, scoot's time over the extension's. The job's summary has a row for each table at each number of connections, and the job fails when any is over 1.25.
-- It is to be measured before the SQL Server load cutover is merged, and the run recorded on the cutover's ticket.
 - A move of go-mssqldb or DuckDB, or a change to the encoder or the load, is a reason to measure it again.
+- The extension is installed at test time, on purpose, through `testdb.Yardstick`: it is the yardstick a newer go-mssqldb is measured against. It stays until the extension can no longer be installed for scoot's DuckDB. Nothing in the product or the pull-request suite loads an extension.
 - When the extension can no longer be installed for scoot's DuckDB, the measurement goes and the floor is held by the figure last recorded.
+
+It was measured before the SQL Server load cutover merged, and recorded on its ticket, #224 (Actions run 51135410513, two attempts on an `ubuntu-24.04` runner, scoot's time over the extension's, the middle of three rounds):
+
+| Table | Connections | Attempt 1 | Attempt 2 |
+|---|---|---|---|
+| Fact, 5,000,000 rows | 1 | 1.00 | 0.78 |
+| Fact | 4 | 0.88 | 0.84 |
+| Fact | 8 | 0.91 | 0.97 |
+| Wide, 2,000,000 rows | 1 | 0.92 | 0.74 |
+| Wide | 4 | 0.92 | 1.00 |
+| Wide | 8 | 0.98 | 1.03 |
+| Text, 2,000,000 rows | 1 | 1.08 | 0.90 |
+| Text | 4 | 1.06 | 0.89 |
+| Text | 8 | 0.89 | 0.84 |

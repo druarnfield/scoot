@@ -181,6 +181,14 @@ func TestDocsCoverTheSSASSource(t *testing.T) {
 			"required check":   {"required status checks", "Owed by the owner", "touched.sh"},
 			"VM targets":       {"make test-ssas-parity", "--file-variables", "every address it resolves to"},
 			"check 8":          {"has run only against the fake"},
+			"yardsticks":       {"only the Oracle read floor installs it, at test time and on purpose"},
+		}},
+		{"docs/maintainers/benchmarks.md", map[string][]string{
+			"yardsticks kept": {"testdb.Yardstick", "until the extension can no longer be installed for scoot's DuckDB", "Nothing in the product or the pull-request suite loads an extension"},
+			"floors recorded": {"#218 (Actions run 51084376927", "#224 (Actions run 51135410513", "figure last recorded, on #221"},
+		}},
+		{"docs/adr/0007-extensions-are-installed-when-the-image-is-built.md", map[string][]string{
+			"yardsticks kept": {"testdb.Yardstick", "nothing in the product or the pull-request suite loads an extension"},
 		}},
 		{"docs/adr/0010-ssas-rows-reach-duckdb-through-a-go-table-function.md", map[string][]string{
 			"first chunk": {"the first chunk value's schema block"},
@@ -215,6 +223,12 @@ func TestDocsCoverTheSSASSource(t *testing.T) {
 	}
 	if strings.Contains(readDoc(t, "docs/adr/0010-ssas-rows-reach-duckdb-through-a-go-table-function.md"), "the first schema block to arrive") {
 		t.Error("ADR 0010 still has the old consequence")
+	}
+	// Both floors were measured at their cutovers, and their yardsticks kept.
+	for _, stale := range []string{"nothing to measure it beside", "is to be measured before"} {
+		if strings.Contains(readDoc(t, "docs/maintainers/benchmarks.md"), stale) {
+			t.Errorf("docs/maintainers/benchmarks.md still says %q", stale)
+		}
 	}
 }
 
