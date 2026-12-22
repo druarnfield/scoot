@@ -47,3 +47,12 @@ This is cheap to leave. The patch files apply to a real fork as commits, and mov
 - **The directory arrives before the SQL Server read cutover,** not at the target cutover: the read goes through the sink. Until those cutovers only the tests use the driver.
 - **Cancel.** Once the read's context is done the sink is handed nothing more. The rest of the response is read and dropped, so the driver's own cancellation with the server completes, and the read ends in an error even when the response had already arrived whole. A sink's own error closes the connection, because the rest of the rows is still on it. An error a sink returns once the context given to `WithRawRows` is done is the cancellation and not the sink's own, and the connection is kept; the driver reads under a context derived from that one, which hears of a cancellation a moment later, so both are asked.
 - **Run.** The rebuild check passes from the proxy's module and the two patches, and the directory builds for windows-amd64 with cgo off.
+
+## Amendment: go-mssqldb carries a third change, a fix of upstream's own code
+
+*Added 23 December 2026, with the first pipeline run under `encrypt: strict` (#227). Not yet put to the owner: the list was closed at two.*
+
+- **TDS 8 is a version at least as new as TDS 7.4.** A server reports TDS 8 as `0x08000000`, a number below every TDS 7 version's, and the driver compared versions as numbers. On a TDS 8 session it framed a bulk copy as before TDS 7.2, a user type of two bytes and a row count of four, and SQL Server refused the load with error 4816; it also sent a `time.Time` parameter as `datetime`. Patch 0003 puts the four comparisons through one function that knows TDS 8. It edits `tds.go`, `bulkcopy.go` and `mssql.go`.
+- **It is not scoot's own change.** It is upstream's issue 520, and the patch is its pull request 521 without that pull request's tests. Both were open on 23 December 2026. A newer upstream version that has the fix is a named reason to take it, and the patch is then dropped.
+- **Without it `encrypt: strict` (ADR 0017) cannot load.** Every load is a bulk copy.
+- **Run.** The rebuild check passes from the proxy's module and the three patches. `internal/mssql/tds8_test.go` holds what a TDS 8 session is sent against a server of its own, and the Windows job runs a pipeline under `encrypt: strict` against SQL Server 2022.

@@ -9,7 +9,7 @@ For release maintainers. The decisions behind this are in the step 1 spec, secti
 | DuckDB | The `github.com/duckdb/duckdb-go/v2` line in `go.mod`, and nowhere else. The driver's minor version is the DuckDB version: `v2.20001.0` is DuckDB 2.0.1 |
 | The Go toolchain image and the runtime base | The two `FROM` lines in `Dockerfile`, by digest |
 | go-ora | `third_party/go-ora/`: go-ora v3 at master commit `827975e` (`v3.0.2-0.20261219212846-827975e1f242` at the Go proxy) with scoot's eight changes, named in `go.mod` by a `replace`. `third_party/go-ora.manifest` names the version and its `h1:` hash. It moves by hand: [The changed drivers](#the-changed-drivers) |
-| go-mssqldb | `third_party/go-mssqldb/`: go-mssqldb v1.12.0 with scoot's two changes, named in `go.mod` by a `replace`. `third_party/go-mssqldb.manifest` names the version and its `h1:` hash. It moves by hand: [The changed drivers](#the-changed-drivers) |
+| go-mssqldb | `third_party/go-mssqldb/`: go-mssqldb v1.12.0 with scoot's three changes, named in `go.mod` by a `replace`. `third_party/go-mssqldb.manifest` names the version and its `h1:` hash. It moves by hand: [The changed drivers](#the-changed-drivers) |
 
 A test (`internal/pins_test.go`) fails if anything a build reads names the DuckDB version a second time.
 
@@ -99,12 +99,13 @@ The list is closed at these eight; any other change is a decision of its own and
 
 ### What go-mssqldb carries
 
-Two changes; any other is a decision of its own and a patch file of its own. A SQL Server source is read through the first and the load is written through the second.
+Three changes; any other is a decision of its own and a patch file of its own. A SQL Server source is read through the first and the load is written through the second. The third is a fix of upstream's own code.
 
 1. A raw row sink (`WithRawRows`, in `scoot_rawrows.go`): each value's bytes as the server sent them, handed to the caller, with no Go value or row made. It ends promptly when the read's context is done. It adds 22 lines to `token.go`, the only file of upstream's that is edited. A `sql_variant` or an encrypted column is refused by name.
 2. A bulk copy of rows already encoded (`StartEncoded` and `WriteEncoded`, in `scoot_encodedbulk.go`): the caller sets each column's wire type, size, precision and scale, is given the columns, and sends the rows it has encoded. It edits no file of upstream's.
+3. TDS 8 is a version at least as new as TDS 7.4 (`tdsVersionAtLeast`, in `tds.go`, and the four comparisons that use it, in `bulkcopy.go` and `mssql.go`). A server reports TDS 8 as `0x08000000`, a number below every TDS 7 version's, and the driver compared versions as numbers. Under `encrypt: strict` it framed a bulk copy as before TDS 7.2, which SQL Server refuses with error 4816, and sent a `time.Time` parameter as `datetime`. It is upstream's issue 520 and its pull request 521, open in December 2026: drop the patch when a version that has the fix is taken.
 
-`internal/mssql/rawrows_test.go` and `internal/mssql/encodedbulk_test.go` hold both against a real SQL Server.
+`internal/mssql/rawrows_test.go` and `internal/mssql/encodedbulk_test.go` hold the first two against a real SQL Server. `internal/mssql/tds8_test.go` holds the third against a server of its own, which only records what a TDS 8 session is sent, and the Windows job's pipeline under `encrypt: strict` holds it against SQL Server 2022.
 
 ### Taking a newer upstream version
 
