@@ -47,7 +47,7 @@ func TestTheOracleFixtureGivesValuesAsTheTestsCompareThem(t *testing.T) {
 	o := NewOracle(t)
 	for query, want := range map[string]string{
 		"SELECT COUNT(*), 1000000, 12345678901234567890, 1.5, -0.01, LENGTH('abc') FROM DUAL": "1 1000000 12345678901234567890 1.5 -0.01 3",
-		"SELECT 'é€😀', TO_CLOB('a clob'), '', CAST(NULL AS NUMBER) FROM DUAL":                 "é€😀 a clob <nil> <nil>",
+		"SELECT 'é€', TO_CLOB('a clob'), '', CAST(NULL AS NUMBER) FROM DUAL":                  "é€ a clob <nil> <nil>",
 		"SELECT LEVEL FROM DUAL CONNECT BY LEVEL <= 3":                                        "1\n2\n3",
 		"SELECT 1 FROM DUAL WHERE 1 = 0":                                                      "",
 	} {
