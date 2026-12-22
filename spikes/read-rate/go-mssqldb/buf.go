@@ -220,6 +220,13 @@ func (r *tdsBuffer) byte() byte {
 }
 
 func (r *tdsBuffer) ReadFull(buf []byte) {
+	// The bytes are nearly always in the packet already read: copy them
+	// without the three calls io.ReadFull makes for each value.
+	if len(buf) <= r.rsize-r.rpos {
+		copy(buf, r.rbuf[r.rpos:])
+		r.rpos += len(buf)
+		return
+	}
 	_, err := io.ReadFull(r, buf)
 	if err != nil {
 		badStreamPanic(err)
