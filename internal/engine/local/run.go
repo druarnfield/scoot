@@ -13,6 +13,7 @@ import (
 	"github.com/druarnfield/scoot/internal/definition"
 	"github.com/druarnfield/scoot/internal/duck"
 	"github.com/druarnfield/scoot/internal/engine"
+	"github.com/druarnfield/scoot/internal/extract"
 	"github.com/druarnfield/scoot/internal/mssql"
 	"github.com/druarnfield/scoot/internal/numtext"
 	"github.com/druarnfield/scoot/internal/pipelinerun"
@@ -626,8 +627,12 @@ func (e *Engine) prepare(c *call, projectDir, environment string, selectors, exc
 func (e *Engine) connect(ctx context.Context, prep *prepared) (*duck.DB, *mssql.Server, error) {
 	var sourceExtensions []string
 	for _, pipeline := range prep.pipelines {
-		if src := prep.project.Source(pipeline.File.Source); prep.sources && src != nil && src.Type == project.SourceOracle && !slices.Contains(sourceExtensions, "oracle_scanner") {
-			sourceExtensions = append(sourceExtensions, "oracle_scanner")
+		src := prep.project.Source(pipeline.File.Source)
+		if !prep.sources || src == nil {
+			continue
+		}
+		if name := extract.Extension(src); name != "" && name != alwaysLoaded && !slices.Contains(sourceExtensions, name) {
+			sourceExtensions = append(sourceExtensions, name)
 		}
 	}
 	db, err := startUp(ctx, e.opts, sourceExtensions...)

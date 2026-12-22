@@ -12,9 +12,9 @@ import (
 	"github.com/druarnfield/scoot/internal/definition"
 	"github.com/druarnfield/scoot/internal/duck"
 	"github.com/druarnfield/scoot/internal/engine"
+	"github.com/druarnfield/scoot/internal/extract"
 	"github.com/druarnfield/scoot/internal/mssql"
 	"github.com/druarnfield/scoot/internal/numtext"
-	"github.com/druarnfield/scoot/internal/pipelinerun"
 	"github.com/druarnfield/scoot/internal/project"
 	"github.com/druarnfield/scoot/internal/sqltext"
 	"github.com/druarnfield/scoot/internal/state"
@@ -441,18 +441,15 @@ func (d *doctor) targetsWithoutPipeline(instance *mssql.Server, settings project
 
 // sources checks every source in the project, used by a pipeline or not.
 // One is left out when its extension did not load or a variable it needs is
-// unset. An SSAS source needs no extension.
+// unset.
 func (d *doctor) sources() {
 	for i, src := range d.project.Sources {
-		extension := alwaysLoaded
-		if src.Type == project.SourceOracle {
-			extension = "oracle_scanner"
-		}
-		if src.Type != project.SourceSSAS && !d.loaded[extension] || len(project.MissingEnvVars(d.lookup, src.EnvVars())) > 0 {
+		extension := extract.Extension(src)
+		if extension != "" && !d.loaded[extension] || len(project.MissingEnvVars(d.lookup, src.EnvVars())) > 0 {
 			continue
 		}
-		if why := pipelinerun.CheckSource(d.ctx, d.db, fmt.Sprintf("src_%d", i), src, d.lookup); why != "" {
-			d.check(engine.CheckSourceConnects, src.Name, false, "%s", why)
+		if err := extract.Check(d.ctx, d.db, fmt.Sprintf("src_%d", i), src, d.lookup); err != nil {
+			d.check(engine.CheckSourceConnects, src.Name, false, "%v", err)
 			continue
 		}
 		d.check(engine.CheckSourceConnects, src.Name, true, "connected and answered a query")

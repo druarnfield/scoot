@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/druarnfield/scoot/internal/engine"
+	"github.com/druarnfield/scoot/internal/extract"
 	"github.com/druarnfield/scoot/internal/pipelinerun"
 	"github.com/druarnfield/scoot/internal/plan"
 	"github.com/druarnfield/scoot/internal/state"
@@ -63,14 +64,19 @@ func (e *Engine) Plan(ctx context.Context, req engine.PlanRequest) (result engin
 	}
 
 	// Each source is tried once, however many pipelines read it: one that
-	// cannot be reached blocks its pipelines and the rest are planned. An
-	// SSAS connection is spent on one pipeline's statement, so a source that
-	// opened is opened again for the next; one that did not is not tried
-	// again, and a refused login is one bad login.
-	sources := map[string]pipelinerun.SourceConnection{}
+	// cannot be reached blocks its pipelines and the rest are planned, and a
+	// refused login is one bad login. A connection serves the pipelines of
+	// its source one after another for as long as it can; one that is spent
+	// is replaced for the next.
+	type attempt struct {
+		conn        *extract.Connection
+		unreachable string
+	}
+	sources := map[string]attempt{}
+	connections := 0
 	defer func() {
-		for _, conn := range sources {
-			conn.Close()
+		for _, source := range sources {
+			source.conn.Close()
 		}
 	}()
 	var inputs []plan.Input
@@ -82,13 +88,17 @@ func (e *Engine) Plan(ctx context.Context, req engine.PlanRequest) (result engin
 			continue
 		}
 		src := prep.project.Source(pipeline.File.Source)
-		conn, tried := sources[src.Name]
-		if !tried || conn.SSAS != nil {
-			// The connection before it has had its statement; what else
-			// it holds, its trace file above all, is released here.
-			conn.Close()
-			conn = pipelinerun.ConnectSource(ctx, db, fmt.Sprintf("src_%d", len(sources)), src, prep.lookup, nil, nil)
-			sources[src.Name] = conn
+		source, tried := sources[src.Name]
+		if !tried || source.conn != nil && source.conn.Spent() {
+			// What the connection before it still holds is released here.
+			source.conn.Close()
+			source = attempt{}
+			source.conn, err = extract.Connect(ctx, db, fmt.Sprintf("src_%d", connections), src, prep.lookup, extract.ConnectOptions{})
+			if err != nil {
+				source.unreachable = err.Error()
+			}
+			connections++
+			sources[src.Name] = source
 		}
 		if err := ctx.Err(); err != nil {
 			return engine.PlanResult{}, err
@@ -96,7 +106,7 @@ func (e *Engine) Plan(ctx context.Context, req engine.PlanRequest) (result engin
 		target := targetOf(pipeline, prep.settings.Database)
 		facts, err := pipelinerun.Inspect(ctx, pipelinerun.Subject{
 			Environment: instance, Project: prep.project.File.Name, StateSchemaExists: stateExists,
-			Pipeline: pipeline, Source: src, Connection: conn,
+			Pipeline: pipeline, Source: src, Connection: source.conn, Unreachable: source.unreachable,
 			Target: target, CreateSchemas: prep.settings.CreateSchemas, FullRefresh: req.FullRefresh,
 			ColumnsOnly: true,
 		})

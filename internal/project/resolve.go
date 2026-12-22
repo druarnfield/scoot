@@ -338,13 +338,13 @@ func (s *SSASSource) ResolveAt(path string, lookup Lookup) (ResolvedSSASSource, 
 	return out, r.problems
 }
 
-// TimeLimit is the time limit for one statement of an SSAS pipeline on this
-// source: the pipeline's own time_limit_minutes, or else the source's.
-func (p *Pipeline) TimeLimit(source ResolvedSSASSource) time.Duration {
+// OwnTimeLimit is the time limit the pipeline sets for one statement, its
+// time_limit_minutes, or zero when it sets none and its source's applies.
+func (p *Pipeline) OwnTimeLimit() time.Duration {
 	if p.File.Has("time_limit_minutes") {
 		return time.Duration(p.File.TimeLimitMinutes) * time.Minute
 	}
-	return source.TimeLimit()
+	return 0
 }
 
 // TimeLimit is the source's own time limit for one statement: that of a

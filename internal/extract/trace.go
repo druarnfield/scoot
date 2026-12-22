@@ -1,4 +1,4 @@
-package pipelinerun
+package extract
 
 import (
 	"bytes"
@@ -8,9 +8,6 @@ import (
 	"github.com/druarnfield/scoot/internal/engine"
 	"github.com/druarnfield/scoot/internal/ssas"
 )
-
-// EnvXMLATrace is the variable that switches the XMLA trace on.
-const EnvXMLATrace = engine.EnvXMLATrace
 
 // xmlaTrace is the open trace file of one SSAS connection.
 type xmlaTrace struct {
@@ -25,7 +22,7 @@ func openXMLATrace(path string) (*xmlaTrace, error) {
 	}
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
-		return nil, fmt.Errorf("cannot open the trace file named by %s: %w", EnvXMLATrace, err)
+		return nil, fmt.Errorf("cannot open the trace file named by %s: %w", engine.EnvXMLATrace, err)
 	}
 	return &xmlaTrace{f: f}, nil
 }
