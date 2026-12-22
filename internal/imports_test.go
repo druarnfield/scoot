@@ -84,9 +84,11 @@ var allowed = map[string][]string{
 
 	// "mssql and oracle import duck. The access modules import the pure
 	// ones, never the reverse."
-	"internal/duck":   in("engine", pure),
-	"internal/mssql":  in("engine", pure, "duck"),
-	"internal/oracle": in("engine", pure, "duck"),
+	"internal/duck":  in("engine", pure),
+	"internal/mssql": in("engine", pure, "duck"),
+	// oracle also decodes go-ora's rows into the batches of the shared
+	// table function (Go drivers spec #209, change 4).
+	"internal/oracle": in("engine", pure, "duck", "tablefunc"),
 
 	// ssas is the counterpart of oracle for an SSAS source (SSAS source spec
 	// #123, section 14): it is the only package that imports the XMLA
