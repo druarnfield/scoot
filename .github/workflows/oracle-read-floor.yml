@@ -1,7 +1,7 @@
 name: Oracle read floor
 
 # The measurement of the Oracle read floor (docs/maintainers/benchmarks.md):
-# scoot's read of one table beside the oracle_scanner extension's, on a
+# scoot's read of three tables beside the oracle_scanner extension's, on a
 # runner. Started by hand, before a change to the Oracle read is merged; no
 # pull request runs it. It installs the extension from the community
 # repository, which nothing else in the build does.
@@ -9,8 +9,8 @@ on:
   workflow_dispatch:
     inputs:
       rows:
-        description: The number of rows in the table that is read
-        default: "2000000"
+        description: The fact table's rows; the wide and dates tables have two for each five of it
+        default: "5000000"
 
 permissions:
   contents: read
@@ -19,15 +19,17 @@ jobs:
   floor:
     name: Oracle read floor
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # Nine million rows are made in Oracle XE and each table is read ten
+    # times. The test's own limit is 40 minutes (the Makefile's).
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      # The figures are in the job's summary. The job fails when scoot's time
-      # is more than 1.25 times the extension's.
-      - name: Read the same table with the extension and with scoot
+      # A ratio for each table is in the job's summary. The job fails when
+      # scoot's time is more than 1.25 times the extension's on any of them.
+      - name: Read the same three tables with the extension and with scoot
         env:
-          SCOOT_ORACLE_FLOOR_ROWS: ${{ inputs.rows }}
-        run: make test-one RUN='^TestOracleReadFloor$' PKG=./internal/oracle
+          ROWS: ${{ inputs.rows || '5000000' }}
+        run: make test-oracle-floor ROWS="$ROWS"
