@@ -12,4 +12,6 @@ Steps:
 
 Flake ledger: `{{LEDGER_FILE}}`.
 
+A call the ticket or its spec names as the owner's goes under a heading "Owner decisions" at the top of the report, before "What was built", not under "Calls made".
+
 Ask no questions; make the sensible call and record it under "Calls made".
