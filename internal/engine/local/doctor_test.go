@@ -402,7 +402,18 @@ func TestACertificateRefusalKeepsItsReasonAndAdvisesInTheProjectFilesKeys(t *tes
 	if strict.OK {
 		t.Fatalf("source_connects passed against a self-signed certificate: %+v", strict)
 	}
-	refusal("source_connects", strict.Message)
+	// A source is connected through the Go driver: the reason is Go's, and
+	// the advice names only what can help a certificate with no name.
+	for _, want := range []string{"x509:", "trust_server_certificate: true"} {
+		if !strings.Contains(strict.Message, want) {
+			t.Errorf("source_connects says %q; want it to hold %q", strict.Message, want)
+		}
+	}
+	for _, not := range []string{"TrustServerCertificate", "HostNameInCertificate", "SSL_CERT_FILE"} {
+		if strings.Contains(strict.Message, not) {
+			t.Errorf("source_connects says %q; want no advice in %s", strict.Message, not)
+		}
+	}
 	// A certificate refusal is the connection check's failure, not a check
 	// of its own.
 	if result.Summary.Failed != 2 {
@@ -779,7 +790,10 @@ func TestDoctorFailsATempDirectoryThatCannotBeWrittenTo(t *testing.T) {
 	}
 }
 
-func TestDoctorLeavesOutEveryConnectionWhenItsExtensionDoesNotLoad(t *testing.T) {
+// The environment is still connected through the mssql extension, so its
+// checks are left out when the extension does not load. A SQL Server source
+// is read through no extension, so it is tried all the same.
+func TestDoctorLeavesOutTheEnvironmentWhenItsExtensionDoesNotLoad(t *testing.T) {
 	t.Parallel()
 	f := testdb.New(t)
 	source(f, "src")
@@ -797,8 +811,11 @@ func TestDoctorLeavesOutEveryConnectionWhenItsExtensionDoesNotLoad(t *testing.T)
 			t.Errorf("extension_loads of %s = %+v; want a failure naming the expected version", name, c)
 		}
 	}
-	for _, code := range []engine.CheckCode{engine.CheckEnvironmentConnects, engine.CheckStateSchema, engine.CheckSourceConnects} {
+	for _, code := range []engine.CheckCode{engine.CheckEnvironmentConnects, engine.CheckStateSchema} {
 		absent(t, result, code)
+	}
+	if c := check(t, result, engine.CheckSourceConnects, "src"); !c.OK {
+		t.Errorf("source_connects of src: %+v", c)
 	}
 	if c := check(t, result, engine.CheckEnvVarSet, testdb.EnvMSSQLHost); !c.OK {
 		t.Errorf("env_var_set: %+v", c)

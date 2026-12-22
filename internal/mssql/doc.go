@@ -1,9 +1,15 @@
-// Package mssql is the only caller of the mssql extension's functions: the
-// control transaction, the bulk write, the SQL error type, and the metadata of
-// tables. Package sqlserver reads a SQL Server source through it.
+// Package mssql is the only caller of the mssql extension's functions and
+// the only importer of go-mssqldb.
 //
-// It also holds scoot's own decoders of the bytes go-mssqldb's raw row sink
-// hands over (Decoder), which nothing in the product uses yet: the SQL
-// Server read moves onto them with the cutover of the Go drivers spec #209,
-// change 6.
+// Through the extension it holds what the target still needs (Server, Tx):
+// the control transaction, the bulk write, and the metadata of tables.
+//
+// Through go-mssqldb it reads a SQL Server source (Go drivers spec #209,
+// change 6): a Session is one connection of the driver's, whose metadata
+// reads are the driver's ordinary rows and whose extract goes through the
+// driver's raw row sink into scoot's own decoders (Decoder) and on into
+// DuckDB through the shared table function. Package sqlserver is the source
+// kind built on it.
+//
+// Error is the one error type of both.
 package mssql

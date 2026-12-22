@@ -73,7 +73,6 @@ func (e *Engine) Plan(ctx context.Context, req engine.PlanRequest) (result engin
 		unreachable string
 	}
 	sources := map[string]attempt{}
-	connections := 0
 	defer func() {
 		for _, source := range sources {
 			source.conn.Close()
@@ -93,11 +92,10 @@ func (e *Engine) Plan(ctx context.Context, req engine.PlanRequest) (result engin
 			// What the connection before it still holds is released here.
 			source.conn.Close()
 			source = attempt{}
-			source.conn, err = extract.Connect(ctx, db, fmt.Sprintf("src_%d", connections), src, prep.lookup, extract.ConnectOptions{})
+			source.conn, err = extract.Connect(ctx, db, src, prep.lookup, extract.ConnectOptions{})
 			if err != nil {
 				source.unreachable = err.Error()
 			}
-			connections++
 			sources[src.Name] = source
 		}
 		if err := ctx.Err(); err != nil {

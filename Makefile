@@ -49,7 +49,7 @@ GOLANGCI_LINT_PLATFORM := $(shell go env GOOS)_$(shell go env GOARCH)
 GOLANGCI_LINT_ARCHIVE   = golangci-lint-$(GOLANGCI_LINT_VERSION)-$(subst _,-,$(GOLANGCI_LINT_PLATFORM))
 GOLANGCI_LINT           = $(CURDIR)/.cache/bin/golangci-lint-$(GOLANGCI_LINT_VERSION)
 
-.PHONY: check lint third-party schemas licences extensions test databases databases-down database-codepage database-codepage-stop test-integration test-crash test-race test-one test-one-codepage test-one-usage test-oracle-floor image test-image test-ssas test-ssas-large test-ssas-dropped test-ssas-parity test-cutover test-cutover-codepage bench-ssas bench-ssas-compare bench-ssas-profile
+.PHONY: check lint third-party schemas licences extensions test databases databases-down database-codepage database-codepage-stop test-integration test-crash test-race test-one test-one-codepage test-one-usage test-oracle-floor test-mssql-floor image test-image test-ssas test-ssas-large test-ssas-dropped test-ssas-parity test-cutover test-cutover-codepage bench-ssas bench-ssas-compare bench-ssas-profile
 
 # The build tag that puts the crash-safety tests' stage points into scoot.
 # Nothing that is released is built with it.
@@ -174,6 +174,10 @@ test-one: test-one-usage extensions databases
 ROWS ?= 5000000
 test-oracle-floor: extensions databases
 	$(DATABASE_ENV) SCOOT_ORACLE_FLOOR_ROWS=$(ROWS) go test -count=1 -v -timeout 40m -run '^TestOracleReadFloor$$' ./internal/oracle
+
+## test-mssql-floor: the SQL Server read floor, scoot's read beside the mssql extension's mssql_scan on three tables (docs/maintainers/benchmarks.md); ROWS is the fact table's rows, 5000000 for the spec's sizes: make test-mssql-floor ROWS=500000
+test-mssql-floor: extensions databases
+	$(DATABASE_ENV) SCOOT_MSSQL_FLOOR_ROWS=$(ROWS) go test -count=1 -v -timeout 40m -run '^TestSQLServerReadFloor$$' ./internal/mssql
 
 ## test-one-codepage: as test-one, with the Oracle tests reading the opt-in Oracle whose character set is not UTF-8
 test-one-codepage: test-one-usage extensions databases database-codepage

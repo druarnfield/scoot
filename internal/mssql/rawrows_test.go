@@ -19,7 +19,8 @@ import (
 )
 
 // These tests hold the raw row sink scoot adds to go-mssqldb (ADR 0019,
-// third_party/go-mssqldb.patches/0001). Nothing in the product uses it yet.
+// third_party/go-mssqldb.patches/0001), which the read of a SQL Server source
+// is built on (Session.Stage).
 
 // kept is a sink that keeps every row, each value as the hex of its bytes and
 // a NULL as "NULL". onRow, when set, is asked after each whole row.

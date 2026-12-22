@@ -148,7 +148,9 @@ func TestImageDoctor(t *testing.T) {
 			if c.Check != engine.CheckSourceConnects || c.Subject != "strict" {
 				continue
 			}
-			for _, want := range []string{"self-signed certificate", "host_name_in_certificate", "trust_server_certificate", "SSL_CERT_FILE"} {
+			// A source is connected through the Go driver: the reason is
+			// Go's, and the advice names what can help this certificate.
+			for _, want := range []string{"x509:", "host_name_in_certificate", "trust_server_certificate"} {
 				if c.OK || !strings.Contains(c.Message, want) {
 					t.Errorf("source_connects of strict = %+v; want a failure holding %q", c, want)
 				}

@@ -2,6 +2,12 @@ module github.com/druarnfield/scoot
 
 go 1.27
 
+// SQL Server 2017 can make itself a certificate with a negative serial number,
+// which Go refuses while parsing it, trusted or not. Scoot connected to such
+// a server through the mssql extension, and still does (Go drivers spec #209,
+// change 6).
+godebug x509negativeserial=1
+
 require (
 	github.com/Azure/go-ntlmssp v0.1.2-0.20261111092545-5846b35b583b
 	github.com/duckdb/duckdb-go/v2 v2.20001.0

@@ -75,9 +75,8 @@ var ErrSecondResult = errors.New("the statement returned a second result: a sour
 // Decoder decodes the rows of one result from the bytes the server sent,
 // straight into the typed columns of a batch: it is the raw row sink
 // (mssqldb.WithRawRows) of the query the result is read by. The driver's own
-// decoding is used for no column. Nothing in the product uses it yet: the
-// SQL Server read moves onto it with the cutover of the Go drivers spec
-// #209, change 6.
+// decoding is used for no column. The read of a SQL Server source is built
+// on it (Session.Stage; Go drivers spec #209, change 6).
 //
 // Each column lands, through its stage expression (Select), as the DuckDB
 // type and value the mssql extension staged for it:

@@ -21,17 +21,11 @@ func (e *ErrNoSuchObject) Error() string {
 	return fmt.Sprintf("%s does not exist on the source, or the login cannot see it", e.Object)
 }
 
-// TableColumns reads a table's or view's columns from sys.columns, in column
-// order.
-func (s *Server) TableColumns(ctx context.Context, object source.SQLServerObject) ([]source.Column, error) {
-	return Columns(ctx, s, object)
-}
-
 // Columns reads a table's or view's columns from sys.columns, in column
-// order, through any executor. A column of an alias type is given as its
+// order, through a session or any executor. A column of an alias type is given as its
 // system type; a column of a CLR type (hierarchyid, geography, geometry, or
 // one of the database's own) keeps that type's name.
-func Columns(ctx context.Context, r Executor, object source.SQLServerObject) ([]source.Column, error) {
+func Columns(ctx context.Context, r Querier, object source.SQLServerObject) ([]source.Column, error) {
 	sys := "sys"
 	if db := object.Database(); db != "" {
 		sys = sqltext.Bracket(db) + ".sys"

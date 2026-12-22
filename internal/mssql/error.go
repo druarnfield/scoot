@@ -6,16 +6,22 @@ import (
 	"strings"
 )
 
-// Error is the one error type for anything SQL Server or the extension
-// refused. Every statement this package sends returns its failure as one.
+// Error is the one error type for anything SQL Server, the extension or the
+// driver refused. Every statement this package sends returns its failure as
+// one. An error of the extension's, which the target is still reached
+// through, is read from its text (parse); an error of a Session's is
+// recognised by the driver's type and worded by scoot (sessionerror.go).
 type Error struct {
 	// Number is the SQL Server error number, or zero when there is none, as
 	// for a timeout or a lost connection.
 	Number int
-	// Text is the raw text of the failure, as the extension gave it.
+	// Text is the failure's text: as the extension gave it, or as scoot
+	// worded a driver's error.
 	Text string
 	// Cause is the error the text was read from.
 	Cause error
+	// refused says the server refused the login (LoginRefused).
+	refused bool
 }
 
 func (e *Error) Error() string { return e.Text }

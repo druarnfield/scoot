@@ -48,14 +48,14 @@ func Versions(ctx context.Context, opts engine.Options) (engine.Versions, error)
 }
 
 // alwaysLoaded is the extension every operation needs: the target is SQL
-// Server. A source extension is loaded only when a selected pipeline uses it.
+// Server, which is still written through it. No source is read through an
+// extension.
 const alwaysLoaded = "mssql"
 
-// startUp opens the in-memory DuckDB of one call with mssql loaded, plus the
-// named source extensions.
-func startUp(ctx context.Context, opts engine.Options, sourceExtensions ...string) (*duck.DB, error) {
+// startUp opens the in-memory DuckDB of one call with mssql loaded.
+func startUp(ctx context.Context, opts engine.Options) (*duck.DB, error) {
 	var exts []engine.Extension
-	for _, name := range append([]string{alwaysLoaded}, sourceExtensions...) {
+	for _, name := range []string{alwaysLoaded} {
 		ext, ok := engine.LockedExtension(name)
 		if !ok {
 			return nil, engine.Errorf(engine.CodeExtensionUnavailable, "extension %s: expected an entry in the lock, found none", name)

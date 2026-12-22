@@ -272,6 +272,8 @@ type instance struct {
 	scan *mssql.Server
 	// char is what the reader of a query tells the decoder of its columns.
 	char []bool
+	// cfg is how to reach the instance, for a session of scoot's own.
+	cfg mssql.Config
 }
 
 // both runs a round trip on SQL Server 2019 and on SQL Server 2017.
@@ -290,6 +292,7 @@ func both(t *testing.T, run func(t *testing.T, s *instance)) {
 				s.conn = f.Conn()
 			}
 			s.db, s.scan = scanned(t, cfg)
+			s.cfg = cfg
 			run(t, s)
 		})
 	}
@@ -474,22 +477,43 @@ func (s *instance) compare(query string, probes []probe, rows int, nullable bool
 
 	// What mssql_scan stages today.
 	const scannedTable = "scanned"
-	if _, err := s.scan.Stage(ctx, scannedTable, query); err != nil {
+	if _, err := s.scan.StageByScan(ctx, scannedTable, query); err != nil {
 		s.t.Fatalf("mssql_scan of %s\n%v", query, err)
 	}
+	s.against(decodedTable, scannedTable, probes, rows)
+
+	// The read itself: a session of scoot's own stages the query, and what
+	// lands is held against mssql_scan's too.
+	const readTable = "read_by_session"
+	session, err := mssql.OpenSession(ctx, s.db, s.cfg)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	defer session.Close()
+	n, err := session.Stage(ctx, readTable, query, s.char)
+	if err != nil || n != int64(rows) {
+		s.t.Fatalf("the session staged %d rows, %v; want %d", n, err, rows)
+	}
+	s.against(readTable, scannedTable, probes, rows)
+}
+
+// against holds a table of decoded rows to the one mssql_scan staged: type
+// for type and cell for cell.
+func (s *instance) against(decoded, scannedTable string, probes []probe, rows int) {
+	s.t.Helper()
 	scannedTypes := typesOf(s.t, s.db, scannedTable)
 	for i, typ := range scannedTypes {
 		scannedTypes[i] = extensionsOwn.ReplaceAllString(typ, "VARCHAR")
 	}
-	same(s.t, "types against mssql_scan's", typesOf(s.t, s.db, decodedTable), scannedTypes)
-	same(s.t, "rows against mssql_scan's", textOf(s.t, s.db, "SELECT count(*) FROM "+decodedTable+" FULL JOIN "+scannedTable+" USING (id)"), []string{fmt.Sprint(rows)})
+	same(s.t, decoded+": types against mssql_scan's", typesOf(s.t, s.db, decoded), scannedTypes)
+	same(s.t, decoded+": rows against mssql_scan's", textOf(s.t, s.db, "SELECT count(*) FROM "+decoded+" FULL JOIN "+scannedTable+" USING (id)"), []string{fmt.Sprint(rows)})
 	for _, p := range probes {
 		d, m := "d."+p.name, "m."+p.name
 		for _, differs := range textOf(s.t, s.db, fmt.Sprintf(
 			`SELECT concat_ws(' | ', id, left(coalesce(%[3]s, 'NULL'), 120), left(coalesce(%[4]s, 'NULL'), 120)) FROM %[5]s d FULL JOIN %[6]s m USING (id)
 			 WHERE %[1]s IS DISTINCT FROM %[2]s OR %[3]s IS DISTINCT FROM %[4]s ORDER BY id`,
-			d, m, printed(d, p.duck), printed(m, p.duck), decodedTable, scannedTable)) {
-			s.t.Errorf("%s (%s): row, decoded, mssql_scan's: %s", p.name, p.typ, differs)
+			d, m, printed(d, p.duck), printed(m, p.duck), decoded, scannedTable)) {
+			s.t.Errorf("%s, %s (%s): row, decoded, mssql_scan's: %s", decoded, p.name, p.typ, differs)
 		}
 	}
 }
@@ -498,7 +522,7 @@ func TestRoundTripOfEveryMappedType(t *testing.T) {
 	t.Parallel()
 	both(t, func(t *testing.T, s *instance) {
 		object, rows := s.build("every", mapped, true)
-		columns, err := s.scan.TableColumns(context.Background(), object)
+		columns, err := mssql.Columns(context.Background(), s.scan, object)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -512,7 +536,7 @@ func TestRoundTripOfColumnsThatAreNeverNull(t *testing.T) {
 	t.Parallel()
 	both(t, func(t *testing.T, s *instance) {
 		object, rows := s.build("never_null", neverNull, false)
-		columns, err := s.scan.TableColumns(context.Background(), object)
+		columns, err := mssql.Columns(context.Background(), s.scan, object)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -528,6 +552,7 @@ func TestRoundTripOfAQuerysUTF8Strings(t *testing.T) {
 	cfg, _ := testdb.MSSQL(testdb.Database())
 	s := &instance{t: t, schema: f.Schema, exec: f.Exec, query: f.Query, conn: f.Conn()}
 	s.db, s.scan = scanned(t, cfg)
+	s.cfg = cfg
 	object, rows := s.build("utf8", utf8Strings, true)
 	// The reader knows a query's columns from the server's description of
 	// it: id is not a char, and c is.

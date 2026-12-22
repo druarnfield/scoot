@@ -87,8 +87,9 @@ var allowed = map[string][]string{
 	// "mssql and oracle import duck. The access modules import the pure
 	// ones, never the reverse."
 	"internal/duck": in("engine", pure),
-	// mssql also decodes go-mssqldb's rows into the batches of the shared
-	// table function (Go drivers spec #209, change 6).
+	// mssql also reads a SQL Server source through go-mssqldb, and decodes
+	// its rows into the batches of the shared table function (Go drivers
+	// spec #209, change 6).
 	"internal/mssql": in("engine", pure, "duck", "tablefunc"),
 	// encoder is the bulk encoder, beneath mssql (ADR 0014): DuckDB's vectors
 	// in, the rows of a bulk copy out. It knows no driver and imports nothing
@@ -106,7 +107,8 @@ var allowed = map[string][]string{
 	"internal/ssas": append(in("engine", pure, "duck", "tablefunc"), "internal/xmla"),
 
 	// sqlserver is the counterpart of oracle for a SQL Server source: it
-	// connects through mssql and gives mssql's errors.
+	// connects through mssql, which holds the driver, and gives mssql's
+	// errors.
 	"internal/sqlserver": in("engine", pure, "duck", "mssql"),
 
 	// tablefunc is the one table function through which rows read in Go
@@ -161,9 +163,9 @@ var usesDuckDB = []string{
 var usesGoOra = []string{"internal/oracle", "internal/testdb"}
 
 // usesGoMSSQLDB lists the packages that may import go-mssqldb: the tests'
-// fixtures, and internal/mssql, whose decoders are the driver's raw row sink
-// (Go drivers spec #209, change 6) and which the SQL Server target cutover
-// (change 7) makes the driver's only importer in the product.
+// fixtures, and internal/mssql, the driver's only importer in the product,
+// which reads a SQL Server source through it (Go drivers spec #209, change
+// 6).
 var usesGoMSSQLDB = []string{"internal/mssql", "internal/testdb"}
 
 // namesNoKind lists the packages that see a source only through extract:
