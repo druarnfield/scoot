@@ -54,6 +54,8 @@ type result struct {
 	DB      string `json:"db"`
 	Shape   string `json:"shape"`
 	Path    string `json:"path"` // ext | go
+	// Variant names the driver build: which patches it carries.
+	Variant string `json:"variant,omitempty"`
 	Handoff string `json:"handoff,omitempty"`
 	Reader  string `json:"reader,omitempty"`
 	Guard   string `json:"guard,omitempty"`
@@ -120,6 +122,7 @@ var (
 	duckSet  = flag.String("duckset", "", "DuckDB statements to run first, separated by ;")
 	profile  = flag.String("cpuprofile", "", "write a CPU profile of the read here")
 	refDir   = flag.String("refdir", ".", "where the reference files are")
+	variant  = flag.String("variant", "", "a name for this binary's driver build, carried to the result")
 	rep      = flag.Int("rep", 0, "the repetition this run belongs to, for the summary")
 )
 
@@ -133,7 +136,7 @@ func main() {
 	res := result{Rep: *rep, DB: *dbName, Shape: *shape, Path: *path, Preempt: os.Getenv("GODEBUG"), DuckSet: *duckSet}
 	if *path == "go" {
 		res.Handoff, res.Reader, res.Streams, res.Batch = *handoff, *reader, *nstreams, *batchN
-		res.Packet = *packet
+		res.Packet, res.Variant = *packet, *variant
 		if *handoff == "ptf" {
 			res.FnThreads = *fnThread
 		}

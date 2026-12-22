@@ -3,3 +3,4 @@ results.jsonl
 ref-*.json
 run.err
 *.prof
+build/

@@ -1,82 +1,35 @@
 #!/usr/bin/env bash
-# Runs the matrix for one table, each run a fresh process, and appends one
-# JSON line a run to $OUT. Within a repetition the extension and every Go
-# variant run back to back, so they see the same machine: compare them within
-# a repetition, never across files.
+# Runs one table through the extension and through every driver build, each
+# run a fresh process, and appends one JSON line a run to $OUT. Within a
+# repetition the extension and every build run back to back, so they see the
+# same machine: compare them within a repetition, never across files.
 #
-#   ./run.sh ora fact|wide|dates|lob [REPS]
-#   ./run.sh mssql fact|wide|text [REPS]
+#   ./run.sh fact|wide|text [REPS] [VARIANT...]
 #
-# The table must have been set up first (./readrate -db ... -shape ... -setup).
-# Needs SCOOT_EXTENSION_DIR and the SCOOT_TEST_* variables.
+# A variant is a binary build/readrate-VARIANT that build.sh made; with none
+# named, every one there. The table must have been set up first
+# (build/readrate-base -db mssql -shape ... -setup). Needs SCOOT_EXTENSION_DIR
+# and the SCOOT_TEST_* variables.
 set -u
 cd "$(dirname "${BASH_SOURCE[0]}")"
-bin=${BIN:-./readrate}
 out=${OUT:-results.jsonl}
-db=${1:?ora or mssql}
-shape=${2:?shape}
-reps=${3:-3}
+shape=${1:?shape}
+reps=${2:-3}
+shift; shift || true
+variants=("$@")
+if [ ${#variants[@]} -eq 0 ]; then
+  for b in build/readrate-*; do variants+=("${b#build/readrate-}"); done
+fi
 
-# Every process that links scoot's DuckDB package starts again with
-# asynchronous preemption off (ADR 0009), so every run has it off, as scoot
-# runs today. go_on asks for Go's default back, as a build with no extension
-# loaded could run.
-run() { "$bin" -db "$db" -shape "$shape" -rep "$rep" "$@" >>"$out" 2>>run.err || echo "failed: $db $shape $*" >&2; }
-ext() { run -path ext; }
-go_() { run -path go "$@"; }
-go_on() { GODEBUG=asyncpreemptoff=0 "$bin" -db "$db" -shape "$shape" -rep "$rep" -path go "$@" >>"$out" 2>>run.err || echo "failed: $db $shape $*" >&2; }
+run() { "$@" -db mssql -shape "$shape" -rep "$rep" >>"$out" 2>>run.err || echo "failed: $shape $*" >&2; }
 
 for rep in $(seq 1 "$reps"); do
-  ext
-  case "$db" in
-    ora)
-      if [ "$shape" = lob ]; then
-        go_ -handoff discard
-        go_ -handoff tf
-        go_ -handoff ptf
-        go_ -handoff arrow
-        # A round trip a LOB: slow enough that once is plenty.
-        [ "$rep" = 1 ] && go_ -handoff discard -lob STREAM
-        [ "$rep" = 1 ] && go_ -handoff ptf -lob STREAM
-        continue
-      fi
-      # The driver's own fetch, rows dropped in Go.
-      go_ -handoff discard
-      go_ -handoff discard -reader sql
-      go_ -handoff discard -prefetch 1000
-      go_ -handoff discard -prefetch 10000
-      go_ -handoff batches
-      # The hand-offs, dates read as binary with no leap-day guard.
-      go_ -handoff tf
-      go_ -handoff ptf
-      go_ -handoff arrow
-      go_ -handoff arrow -batch 122880
-      # The leap-day guard options, through the parallel table function.
-      go_ -handoff ptf -guard A
-      go_ -handoff ptf -guard Atext
-      go_ -handoff ptf -guard B
-      # Fetch size, streams, and Go's default preemption.
-      go_ -handoff ptf -guard B -prefetch 1000
-      go_ -handoff ptf -guard B -streams 2
-      go_ -handoff ptf -guard B -streams 4
-      go_on -handoff ptf -guard B
-      ;;
-    mssql)
-      go_ -handoff discard
-      go_ -handoff discard -reader sql
-      go_ -handoff discard -packet 16383
-      go_ -handoff discard -packet 32767
-      go_ -handoff batches -packet 16383
-      go_ -handoff tf
-      go_ -handoff ptf
-      go_ -handoff tf -packet 16383
-      go_ -handoff ptf -packet 16383
-      go_ -handoff arrow -packet 16383
-      go_ -handoff arrow -packet 16383 -batch 122880
-      go_ -handoff ptf -packet 16383 -streams 2
-      go_ -handoff ptf -packet 16383 -streams 4
-      go_on -handoff ptf -packet 16383
-      ;;
-  esac
+  run build/readrate-base -path ext
+  for v in "${variants[@]}"; do
+    # The read as the spec has it: the driver's own rows, 16 K packets, the
+    # table function as built. Then the driver's fetch alone, rows dropped.
+    run "build/readrate-$v" -variant "$v" -path go -handoff tf -packet 16383
+    run "build/readrate-$v" -variant "$v" -path go -handoff discard -packet 16383
+  done
 done
-echo "$db $shape done" >&2
+echo "$shape done" >&2

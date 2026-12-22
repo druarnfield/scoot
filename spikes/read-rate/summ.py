@@ -13,7 +13,7 @@ runs = [json.loads(l) for l in open(sys.argv[1] if len(sys.argv) > 1 else "resul
 def variant(r):
     if r["path"] == "ext":
         return "extension"
-    v = r["handoff"]
+    v = (r["variant"] + ": " if r.get("variant") else "") + r["handoff"]
     if r["handoff"] == "arrow":
         v += " %d" % r["batch_rows"]
     if r.get("reader") == "sql":
@@ -72,6 +72,6 @@ for k in sorted(order):
             format(round(med("rows_per_s")), ","), ratio, med("cpu_s"), med("cpu_cores"), med("peak_rss_mib"),
             med("go_allocs_per_row"), same, load(rs)))
 
-pk = sorted({(variant(r).split(",")[0] if r["path"] == "go" else "extension", r.get("packet_size", 0), r["server_packet_size"]) for r in runs if r.get("server_packet_size")})
+pk = sorted({(r["handoff"] if r["path"] == "go" else "extension", r.get("packet_size", 0), r["server_packet_size"]) for r in runs if r.get("server_packet_size")})
 if pk:
     print("\nSQL Server sessions (path, packet size asked, packet size the server reports):", pk)
