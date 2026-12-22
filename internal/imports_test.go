@@ -86,8 +86,10 @@ var allowed = map[string][]string{
 
 	// "mssql and oracle import duck. The access modules import the pure
 	// ones, never the reverse."
-	"internal/duck":  in("engine", pure),
-	"internal/mssql": in("engine", pure, "duck"),
+	"internal/duck": in("engine", pure),
+	// mssql also decodes go-mssqldb's rows into the batches of the shared
+	// table function (Go drivers spec #209, change 6).
+	"internal/mssql": in("engine", pure, "duck", "tablefunc"),
 	// oracle also decodes go-ora's rows into the batches of the shared
 	// table function (Go drivers spec #209, change 4).
 	"internal/oracle": in("engine", pure, "duck", "tablefunc"),
@@ -153,11 +155,11 @@ var usesDuckDB = []string{
 // and the tests' fixtures, which make and check Oracle tables through it.
 var usesGoOra = []string{"internal/oracle", "internal/testdb"}
 
-// usesGoMSSQLDB lists the packages that may import go-mssqldb. TEMPORARY, until
-// the SQL Server target cutover (Go drivers spec #209, changes 5 to 7): the
-// tests' fixtures use it and the product does not. That cutover makes
-// internal/mssql its only importer in the product.
-var usesGoMSSQLDB = []string{"internal/testdb"}
+// usesGoMSSQLDB lists the packages that may import go-mssqldb: the tests'
+// fixtures, and internal/mssql, whose decoders are the driver's raw row sink
+// (Go drivers spec #209, change 6) and which the SQL Server target cutover
+// (change 7) makes the driver's only importer in the product.
+var usesGoMSSQLDB = []string{"internal/mssql", "internal/testdb"}
 
 // namesNoKind lists the packages that see a source only through extract:
 // they neither import a kind's package nor ask a source which kind it is.
@@ -373,5 +375,50 @@ func TestTheImageCopiesEveryPackageTheExtensionInstallerIsBuiltFrom(t *testing.T
 		if line := "COPY " + pkg + "/ " + pkg + "/\n"; !strings.Contains(stage, line) {
 			t.Errorf("the extensions-tool stage of the Dockerfile lacks %q: the installer is built from %s", strings.TrimSpace(line), pkg)
 		}
+	}
+}
+
+// decoderFiles are scoot's decoders of a SQL Server source's rows.
+var decoderFiles = []string{"mssql/decoder.go", "mssql/decode.go"}
+
+// The decoders take from go-mssqldb what its raw row sink hands over and
+// nothing else (Go drivers spec #209, change 6): the description of a
+// column. Its bytes they read by [MS-TDS] alone, so that no change inside
+// the driver changes a value scoot stages.
+func TestTheSQLServerDecodersUseNoDriverInternals(t *testing.T) {
+	fset := token.NewFileSet()
+	for _, file := range decoderFiles {
+		f, err := parser.ParseFile(fset, filepath.FromSlash(file), nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		driver := ""
+		for _, spec := range f.Imports {
+			imp, _ := strconv.Unquote(spec.Path.Value)
+			switch {
+			case imp == mssqldbPath:
+				driver = "mssql"
+				if spec.Name != nil {
+					driver = spec.Name.Name
+				}
+			case strings.HasPrefix(imp, mssqldbPath+"/"):
+				t.Errorf("%s imports %s; the decoders import nothing from inside the driver", file, imp)
+			case strings.HasPrefix(imp, driverPath) || strings.HasPrefix(imp, oraPath):
+				t.Errorf("%s imports %s; the decoders import no other driver", file, imp)
+			}
+		}
+		if driver == "" {
+			continue
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			sel, ok := n.(*ast.SelectorExpr)
+			if !ok {
+				return true
+			}
+			if pkg, ok := sel.X.(*ast.Ident); ok && pkg.Name == driver && pkg.Obj == nil && sel.Sel.Name != "RawColumn" {
+				t.Errorf("%s uses the driver's %s; the decoders use only RawColumn, which the sink hands over", fset.Position(sel.Pos()), sel.Sel.Name)
+			}
+			return true
+		})
 	}
 }
