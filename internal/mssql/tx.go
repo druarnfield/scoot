@@ -57,6 +57,11 @@ func (tx *Tx) ran(ctx context.Context, err error) error {
 // keepAliveEvery is how often an idle transaction sends a trivial statement.
 const keepAliveEvery = time.Minute
 
+// keepAliveWait is how long a keep-alive may go unanswered before the
+// connection is taken as lost. It is not the interval: a keep-alive answered
+// late, after the next was due, is still answered.
+const keepAliveWait = time.Minute
+
 // ErrFinished is returned by a statement on a transaction that was already
 // committed or rolled back.
 var ErrFinished = errors.New("the transaction is finished")
@@ -142,7 +147,7 @@ func ended(ctx context.Context, socket *socket, wait time.Duration, do func() er
 }
 
 func (tx *Tx) keepAlive() {
-	every := tx.s.keepAliveEvery
+	every, wait := tx.s.keepAliveEvery, tx.s.keepAliveWait
 	tick := time.NewTicker(every)
 	defer tick.Stop()
 	for {
@@ -155,11 +160,11 @@ func (tx *Tx) keepAlive() {
 				continue
 			}
 			if !tx.done && tx.failed == nil {
-				ctx, cancel := context.WithTimeout(context.Background(), every)
+				ctx, cancel := context.WithTimeout(context.Background(), wait)
 				_, err := queryOn(ctx, tx.tx, "SELECT 1 AS alive")
 				if err != nil && ctx.Err() != nil {
 					// No caller cancelled it: the server did not answer.
-					err = &Error{Text: fmt.Sprintf("the connection to the SQL Server at %s was lost: it did not answer a keep-alive within %s", tx.s.cfg.address(), every), Cause: err}
+					err = &Error{Text: fmt.Sprintf("the connection to the SQL Server at %s was lost: it did not answer a keep-alive within %s", tx.s.cfg.address(), wait), Cause: err}
 				}
 				// ran records a failure in the transaction; the next
 				// statement reports it.

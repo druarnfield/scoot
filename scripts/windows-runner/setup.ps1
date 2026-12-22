@@ -28,7 +28,15 @@ $updateSha256 = '2b074293e1d21d599f9dcf8b398c91ca11e9f60db7b6fa504a90a93a1d5eebf
 $updates = "$work\updates"
 New-Item -ItemType Directory -Force $updates | Out-Null
 $updateFile = "$updates\SQLServer2022-KB5136059-x64.exe"
-curl.exe --silent --show-error --fail --location --retry 3 --output $updateFile $update
+# A download cut short is taken up where it stopped (the server answers byte
+# ranges), by curl's own retries and then by a fresh curl; the hash proves
+# the pieces make the file.
+foreach ($try in 1..5) {
+    curl.exe --silent --show-error --fail --location --retry 3 --retry-all-errors --retry-delay 5 --continue-at - --output $updateFile $update
+    if ($LASTEXITCODE -eq 0) { break }
+    "the download stopped with curl exit code $LASTEXITCODE, try $try of 5"
+    Start-Sleep -Seconds 10
+}
 if ($LASTEXITCODE -ne 0) { throw 'the SQL Server update was not downloaded' }
 if ((Get-FileHash $updateFile -Algorithm SHA256).Hash -ne $updateSha256) { throw 'the SQL Server update is not the file expected' }
 "the update took $([int]$watch.Elapsed.TotalSeconds)s to download"
