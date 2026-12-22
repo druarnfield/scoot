@@ -23,8 +23,7 @@ var suspect = func() (t [256]bool) {
 	return t
 }()
 
-// scanPiece is how much of a cell is walked without a function call (see
-// rows.go).
+// scanPiece is how much of a cell one call walks (see rows.go).
 const scanPiece = 4 << 10
 
 // checkText reports text, as written, that XML does not allow between tags. It leaves references to unescape.
@@ -46,9 +45,7 @@ func anySuspect(b []byte) bool {
 	return false
 }
 
-// holdsSuspect is not inlined, so that each piece is a function call.
-//
-//go:noinline
+// holdsSuspect walks one piece.
 func holdsSuspect(b []byte) bool {
 	for _, c := range b {
 		if suspect[c] {

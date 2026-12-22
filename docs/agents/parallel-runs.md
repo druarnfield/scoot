@@ -20,7 +20,7 @@ Read this before launching, or working as, one of several agents that each build
 
 A test that fails and then passes on a re-run is recorded. Append one line to the ledger file the orchestrator names: test name, exact error text, commit, date. The same error text three times is a bug to investigate, not load.
 
-Eight agents each re-ran `Failed to receive TDS packet` and moved on. It was the `mssql` extension failing on an interrupted `poll()`, fixed by ADR 0009.
+Eight agents each re-ran `Failed to receive TDS packet` and moved on. It was the `mssql` extension failing on an interrupted `poll()`, fixed by ADR 0009. The extension and the fix are both gone.
 
 ## Reports
 

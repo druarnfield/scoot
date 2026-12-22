@@ -7,13 +7,9 @@ package oracle
 // An error here says what is wrong with a value and never shows it: the
 // Decoder adds the column and the row.
 //
-// Scoot runs with asynchronous preemption off (ADR 0009), so a loop that
-// calls no function cannot be stopped by the scheduler or the collector.
-// A value arrives by a call, so only a loop inside one value matters, and
-// only a long value's can run long: UTF-16 text is decoded a piece at a
-// time, each piece a call that is not inlined (utf16Piece). Every other
-// loop here ends within the 22 bytes of a NUMBER or the 126 digits one can
-// print.
+// UTF-16 text is decoded a piece at a time (utf16Piece): scoot once ran with
+// Go's asynchronous preemption off (ADR 0009), and a loop over a long value
+// that called nothing could not then be stopped. No loop needs that now.
 
 import (
 	"encoding/binary"
@@ -474,8 +470,8 @@ func binaryDouble(b []byte) (float64, error) {
 
 // ---- UTF-16 ----
 
-// utf16PieceBytes is how much UTF-16 text is decoded without a function
-// call (see the top of this file).
+// utf16PieceBytes is how much UTF-16 text one call decodes (see the top of
+// this file).
 const utf16PieceBytes = 4 << 10
 
 // utf16Text is big-endian UTF-16, which is how the national character set
@@ -502,10 +498,7 @@ func utf16Text(b []byte) (string, error) {
 
 // utf16Piece decodes a piece of UTF-16 text and says how much of it it
 // took: a pair cut in two by the end of a piece that is not the last is
-// left for the next. It is not inlined, so that each piece is a function
-// call.
-//
-//go:noinline
+// left for the next.
 func utf16Piece(dst, b []byte, last bool) ([]byte, int, error) {
 	i := 0
 	for ; i < len(b); i += 2 {

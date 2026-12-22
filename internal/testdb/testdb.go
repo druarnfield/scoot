@@ -551,6 +551,7 @@ func dropOracleObjects(ctx context.Context, db *sql.DB, prefix string, olderThan
 	}
 	for _, query := range []string{
 		object("VIEW", ""),
+		object("FUNCTION", ""),
 		object("TABLE", " CASCADE CONSTRAINTS PURGE"),
 		object("TYPE", " FORCE"),
 		fmt.Sprintf(`SELECT 'USER "' || USERNAME || '" CASCADE' FROM ALL_USERS WHERE REGEXP_LIKE(USERNAME, '^%s[0-9A-F]{10}_') AND `,

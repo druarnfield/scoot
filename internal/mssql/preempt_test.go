@@ -2,10 +2,7 @@ package mssql_test
 
 import (
 	"context"
-	"os"
-	"os/exec"
 	"runtime"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -55,22 +52,11 @@ func (r *longValue) Read(b *tablefunc.Batch) (bool, error) {
 
 func (r *longValue) Stop() {}
 
-// scoot runs with asynchronous preemption off (ADR 0009), so a goroutine in
-// a loop that calls nothing is never taken off its thread. A decoder in the
-// middle of a long value must still give way: the collector, a cancel and a
-// timer all wait on it. Not parallel: it sets GOMAXPROCS.
-func TestADecoderInALongValueGivesWayWithAsyncPreemptionOff(t *testing.T) {
-	if !strings.Contains(os.Getenv("GODEBUG"), "asyncpreemptoff=1") {
-		// The test binary starts itself again with it off: nothing has
-		// opened a DuckDB yet, which is what turns it off for scoot.
-		cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$", "-test.count=1", "-test.v")
-		cmd.Env = append(os.Environ(), "GODEBUG=asyncpreemptoff=1")
-		out, err := cmd.CombinedOutput()
-		if err != nil || !strings.Contains(string(out), "--- PASS: "+t.Name()) {
-			t.Fatalf("with GODEBUG=asyncpreemptoff=1 the test did not pass (%v):\n%s", err, out)
-		}
-		return
-	}
+// Go can take a goroutine off its thread in the middle of a loop, but not in
+// the middle of one large clearing or copying of memory. A decoder in the
+// middle of a long value must give way all the same: a cancel, a timer and
+// the collector wait on it. Not parallel: it sets GOMAXPROCS.
+func TestADecoderInALongValueGivesWay(t *testing.T) {
 	// 128 million characters of UTF-16: long enough that the scheduler asks
 	// the decoder to give way many times over while it decodes them.
 	value := make([]byte, 256<<20)
@@ -86,10 +72,6 @@ func TestADecoderInALongValueGivesWayWithAsyncPreemptionOff(t *testing.T) {
 		if _, err := tablefunc.Run(context.Background(), openDuck(t), tablefunc.Statement{Table: decodedTable, Select: dec.Select()}, dec.Columns(), r); err != nil {
 			t.Fatal(err)
 		}
-		// A decoder that walks the whole value in one loop gives way only
-		// at the calls around the loop: the other goroutine waits out the
-		// loop, which is most of the time the value takes. Decoded in one
-		// loop into room made beforehand, it waited three quarters of it.
 		t.Logf("the value took %s to decode, and another goroutine waited at most %s to run meanwhile", r.took, r.waited)
 		if r.waited <= r.took/4 {
 			return
