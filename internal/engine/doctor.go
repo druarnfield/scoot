@@ -22,7 +22,7 @@ type DoctorResult struct {
 // Check is one thing this container needs in order to run, tested now.
 type Check struct {
 	Check CheckCode `json:"check"`
-	// Subject is what was checked: an extension, a path, a variable's
+	// Subject is what was checked: the engine, a path, a variable's
 	// name, the environment, a database, a source.
 	Subject string `json:"subject"`
 	OK      bool   `json:"ok"`
@@ -34,7 +34,6 @@ type CheckCode string
 
 const (
 	CheckEngineVersion       CheckCode = "engine_version"
-	CheckExtensionLoads      CheckCode = "extension_loads"
 	CheckCABundle            CheckCode = "ca_bundle"
 	CheckTempDir             CheckCode = "temp_dir"
 	CheckMemoryLimit         CheckCode = "memory_limit"
@@ -96,7 +95,8 @@ const (
 // project file has a key for it.
 const EnvXMLATrace = "SCOOT_XMLA_TRACE"
 
-// The variables the extensions' TLS library reads for the CA bundle.
+// The variables Go's TLS reads for the CA bundle a server's certificate is
+// checked against.
 const (
 	EnvCAFile = "SSL_CERT_FILE"
 	EnvCADir  = "SSL_CERT_DIR"

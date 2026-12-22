@@ -18,9 +18,8 @@ import (
 	"github.com/druarnfield/scoot/internal/tablefunc"
 )
 
-// Querier runs a statement on SQL Server and returns all its rows: a Session
-// through go-mssqldb, a Server or a Tx through the extension. It is for the
-// few rows of a metadata read.
+// Querier runs a statement on SQL Server and returns all its rows: a
+// Session, a Server or a Tx. It is for the few rows of a metadata read.
 type Querier interface {
 	Query(ctx context.Context, tsql string) ([][]any, error)
 }
@@ -89,11 +88,11 @@ func OpenSession(ctx context.Context, db *duck.DB, cfg Config) (*Session, error)
 	if err != nil {
 		return nil, s.failed(ctx, err, connecting)
 	}
-	conn, err := mssqldb.NewConnectorConfig(c).Connect(ctx)
+	conn, err := connect(ctx, c)
 	if err != nil {
 		return nil, s.failed(ctx, err, connecting)
 	}
-	s.conn = conn.(*mssqldb.Conn)
+	s.conn = conn
 	if _, err := s.Query(ctx, "SELECT 1 AS ok"); err != nil {
 		s.Close()
 		return nil, err

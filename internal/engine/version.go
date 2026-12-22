@@ -16,13 +16,6 @@ func DevBuild() bool { return version == DevVersion }
 
 // Versions is what `scoot --version` prints.
 type Versions struct {
-	Engine     string             `json:"engine"`
-	DuckDB     string             `json:"duckdb"`
-	Extensions []ExtensionVersion `json:"extensions"`
-}
-
-// ExtensionVersion is one extension and its version.
-type ExtensionVersion struct {
-	Name    string `json:"name"`
-	Version string `json:"version"`
+	Engine string `json:"engine"`
+	DuckDB string `json:"duckdb"`
 }

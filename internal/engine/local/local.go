@@ -30,9 +30,8 @@ func New(opts engine.Options) *Engine {
 }
 
 // Versions is the version function behind `scoot --version`. It starts up as
-// every operation does (an in-memory DuckDB with mssql loaded and checked
-// against the lock), so a broken image fails here too, and reports the
-// engine version, the DuckDB version and each locked extension's version.
+// every operation does, opening an in-memory DuckDB, and reports the engine
+// version and the DuckDB version.
 func Versions(ctx context.Context, opts engine.Options) (engine.Versions, error) {
 	db, err := startUp(ctx, opts)
 	if err != nil {
@@ -40,30 +39,13 @@ func Versions(ctx context.Context, opts engine.Options) (engine.Versions, error)
 	}
 	defer db.Close()
 
-	v := engine.Versions{Engine: engine.Version(), DuckDB: db.Version, Extensions: []engine.ExtensionVersion{}}
-	for _, ext := range engine.Extensions() {
-		v.Extensions = append(v.Extensions, engine.ExtensionVersion{Name: ext.Name, Version: ext.Version})
-	}
-	return v, nil
+	return engine.Versions{Engine: engine.Version(), DuckDB: db.Version}, nil
 }
 
-// alwaysLoaded is the extension every operation needs: the target is SQL
-// Server, which is still written through it. No source is read through an
-// extension.
-const alwaysLoaded = "mssql"
-
-// startUp opens the in-memory DuckDB of one call with mssql loaded.
+// startUp opens the in-memory DuckDB of one call. It loads no extension.
 func startUp(ctx context.Context, opts engine.Options) (*duck.DB, error) {
-	var exts []engine.Extension
-	for _, name := range []string{alwaysLoaded} {
-		ext, ok := engine.LockedExtension(name)
-		if !ok {
-			return nil, engine.Errorf(engine.CodeExtensionUnavailable, "extension %s: expected an entry in the lock, found none", name)
-		}
-		exts = append(exts, ext)
-	}
 	limit := memoryLimit(opts)
-	db, err := duck.Open(ctx, duck.Options{ExtensionDir: extensionDir(opts), Extensions: exts, TempDir: tempDir(opts), MemoryLimit: limit})
+	db, err := duck.Open(ctx, duck.Options{TempDir: tempDir(opts), MemoryLimit: limit})
 	if err != nil && limit != "" {
 		var engErr *engine.Error
 		if !errors.As(err, &engErr) {
@@ -92,13 +74,6 @@ func variable(opts engine.Options, name string) string {
 	}
 	v, _ := opts.LookupEnv(name)
 	return v
-}
-
-func extensionDir(opts engine.Options) string {
-	if dir := variable(opts, engine.EnvExtensionDir); dir != "" {
-		return dir
-	}
-	return engine.DefaultExtensionDir
 }
 
 // cancelled makes a cancelled operation return the context's error and no

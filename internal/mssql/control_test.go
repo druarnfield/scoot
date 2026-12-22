@@ -324,7 +324,7 @@ func TestACommitOrRollbackTheServerDoesNotAnswerEndsWithTheConnectionClosed(t *t
 	begin := func(t *testing.T, wait time.Duration) (*mssql.Tx, *relay, int64) {
 		t.Helper()
 		through := newRelay(t, environment(t))
-		srv, err := mssql.Connect(bg, withExtension(t), "relayed", environment(t, func(c *mssql.Config) { c.Port = through.port() }))
+		srv, err := mssql.Connect(bg, environment(t, func(c *mssql.Config) { c.Port = through.port() }))
 		if err != nil {
 			t.Fatal(err)
 		}

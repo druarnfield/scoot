@@ -16,17 +16,31 @@ import (
 // the socket of each. Nothing is dialled yet.
 func openPool(c msdsn.Config) (*sql.DB, *sockets) {
 	inner := mssqldb.NewConnectorConfig(c)
-	kept := &sockets{of: map[*mssqldb.Conn]*socket{}}
+	kept := &sockets{byConn: map[*mssqldb.Conn]*socket{}}
 	inner.Dialer = dialer{kept: kept, net: &net.Dialer{KeepAlive: c.KeepAlive}}
 	return sql.OpenDB(&opener{inner: inner, kept: kept}), kept
+}
+
+// connect makes one connection that is in no pool, with the pool's own
+// protection while it is made: a cancel closes its socket, and the login has
+// loginWait to be answered. A source's session is read on it.
+func connect(ctx context.Context, c msdsn.Config) (*mssqldb.Conn, error) {
+	inner := mssqldb.NewConnectorConfig(c)
+	kept := &sockets{byConn: map[*mssqldb.Conn]*socket{}}
+	inner.Dialer = dialer{kept: kept, net: &net.Dialer{KeepAlive: c.KeepAlive}}
+	made, err := (&opener{inner: inner, kept: kept}).Connect(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return made.(*mssqldb.Conn), nil
 }
 
 // sockets keeps the socket of each open connection of a pool (ADR 0014). A
 // Rollback or a Commit the server does not answer is ended by closing the
 // socket under it: closing the connection would wait as they do.
 type sockets struct {
-	mu sync.Mutex
-	of map[*mssqldb.Conn]*socket
+	mu     sync.Mutex
+	byConn map[*mssqldb.Conn]*socket
 }
 
 // socket is a connection's socket. It forgets itself when the driver closes
@@ -41,7 +55,7 @@ type socket struct {
 func (s *socket) Close() error {
 	s.kept.mu.Lock()
 	if s.conn != nil {
-		delete(s.kept.of, s.conn)
+		delete(s.kept.byConn, s.conn)
 	}
 	s.kept.mu.Unlock()
 	return s.Conn.Close()
@@ -54,12 +68,20 @@ func (k *sockets) under(conn *sql.Conn) *socket {
 	_ = conn.Raw(func(raw any) error {
 		if c, ok := raw.(*mssqldb.Conn); ok {
 			k.mu.Lock()
-			s = k.of[c]
+			s = k.byConn[c]
 			k.mu.Unlock()
 		}
 		return nil
 	})
 	return s
+}
+
+// of gives the socket under one of the driver's connections. It is nil when
+// the socket is already closed.
+func (k *sockets) of(c *mssqldb.Conn) *socket {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.byConn[c]
 }
 
 // cut closes the socket, at which whatever waits on the server through it
@@ -149,7 +171,7 @@ func (c *opener) Connect(ctx context.Context) (driver.Conn, error) {
 		_ = socket.SetDeadline(time.Time{})
 		c.kept.mu.Lock()
 		socket.conn = conn
-		c.kept.of[conn] = socket
+		c.kept.byConn[conn] = socket
 		c.kept.mu.Unlock()
 	}
 	return made, nil

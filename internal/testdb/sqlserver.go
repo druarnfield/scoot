@@ -14,7 +14,6 @@ import (
 	mssqldb "github.com/microsoft/go-mssqldb"
 	"github.com/microsoft/go-mssqldb/msdsn"
 
-	"github.com/druarnfield/scoot/internal/duck"
 	"github.com/druarnfield/scoot/internal/mssql"
 	"github.com/druarnfield/scoot/internal/sqltext"
 )
@@ -245,7 +244,6 @@ func (c *connection) drop() error {
 // for it as the thing it tests. No fixture and no check goes through it.
 var product struct {
 	once sync.Once
-	db   *duck.DB
 	srv  *mssql.Server
 	err  error
 }
@@ -253,20 +251,15 @@ var product struct {
 func productServer() (*mssql.Server, error) {
 	p := &product
 	p.once.Do(func() {
-		ctx := context.Background()
-		dir, _ := ExtensionDir()
-		if p.db, p.err = open(ctx, dir, "mssql"); p.err != nil {
-			return
-		}
 		cfg, _ := MSSQL(Database())
-		p.srv, p.err = mssql.Connect(ctx, p.db, "product", cfg)
+		p.srv, p.err = mssql.Connect(context.Background(), cfg)
 	})
 	return p.srv, p.err
 }
 
 func closeProduct() {
-	if product.db != nil {
-		product.db.Close()
+	if product.srv != nil {
+		product.srv.Close()
 	}
 }
 
@@ -357,9 +350,7 @@ type OwnDatabase struct {
 	name string
 	cfg  mssql.Config
 	db   *sql.DB
-	// alias is the name scoot's own connection to it has in its DuckDB.
-	alias string
-	srv   *mssql.Server
+	srv  *mssql.Server
 }
 
 // NewDatabase makes a database of the test's own on SQL Server 2019 and
@@ -370,7 +361,7 @@ type OwnDatabase struct {
 func NewDatabase(t *testing.T) *OwnDatabase {
 	t.Helper()
 	f := New(t)
-	d := &OwnDatabase{t: t, name: Database() + "_" + f.Schema, alias: "db_" + f.Schema}
+	d := &OwnDatabase{t: t, name: Database() + "_" + f.Schema}
 	f.Exec("CREATE DATABASE " + sqltext.Bracket(d.name))
 	d.cfg, _ = MSSQL(d.name)
 	t.Cleanup(func() {
@@ -418,11 +409,8 @@ func (d *OwnDatabase) Server() *mssql.Server {
 	if d.srv != nil {
 		return d.srv
 	}
-	_, err := productServer()
-	if err == nil {
-		d.srv, err = mssql.Connect(context.Background(), product.db, d.alias, d.cfg)
-	}
-	if err != nil {
+	var err error
+	if d.srv, err = mssql.Connect(context.Background(), d.cfg); err != nil {
 		d.t.Fatalf("connect scoot to %s: %v", d.name, err)
 	}
 	return d.srv

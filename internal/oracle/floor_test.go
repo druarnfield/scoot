@@ -11,16 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/druarnfield/scoot/internal/duck"
-	"github.com/druarnfield/scoot/internal/engine"
 	"github.com/druarnfield/scoot/internal/source"
 	"github.com/druarnfield/scoot/internal/sqltext"
 	"github.com/druarnfield/scoot/internal/testdb"
 )
-
-// The extension the Oracle read was cut over from, as its last lock entry
-// named it. Nothing but this measurement installs it.
-var oracleScanner = engine.Extension{Name: "oracle_scanner", Version: "0.9.1", SHA256: "4ac112ed09942c48623325042f94abb86079c6bc1f1457ecd305353a009cf704"}
 
 // floorTable is one table of the Oracle read floor: its columns, the select
 // list that makes row I of it, and its rows for each five of the fact
@@ -119,15 +113,8 @@ func TestOracleReadFloor(t *testing.T) {
 	cfg, _ := testdb.Oracle()
 
 	// The extension's side: its own DuckDB, with the setting scoot gave it.
-	dir := t.TempDir()
-	if err := duck.Install(ctx, dir, []engine.Extension{oracleScanner}); err != nil {
-		t.Fatalf("install the extension to measure against: %v", err)
-	}
-	before, err := duck.Open(ctx, duck.Options{ExtensionDir: dir, Extensions: []engine.Extension{oracleScanner}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer before.Close()
+	before, version := testdb.Yardstick(t, "oracle_scanner")
+	t.Logf("measured beside oracle_scanner %s", version)
 	for _, statement := range []string{
 		"SET GLOBAL oracle_unconstrained_number = 'decimal(38,10)'",
 		fmt.Sprintf("CREATE SECRET floor (TYPE oracle, HOST %s, PORT %d, SERVICE_NAME %s, USER %s, PASSWORD %s)",

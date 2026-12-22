@@ -34,7 +34,6 @@ var ordinaryWords = map[string]string{
 	// Avoided for Extract, Chunk and Run.
 	"batch": "the spec's and ADR 0015's word for the rows the shared table function hands DuckDB at once, one DuckDB vector",
 	// Avoided for Protected pipeline.
-	"locked": "an extension pinned in extensions.lock",
 	// Avoided for Target.
 	"sink": "the spec's word for what receives a run's events",
 	// Avoided for Image.

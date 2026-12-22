@@ -19,9 +19,6 @@ import (
 	mssqldb "github.com/microsoft/go-mssqldb"
 
 	"github.com/druarnfield/scoot/internal/definition"
-	"github.com/druarnfield/scoot/internal/duck"
-	"github.com/druarnfield/scoot/internal/engine"
-	"github.com/druarnfield/scoot/internal/mssql"
 	"github.com/druarnfield/scoot/internal/mssql/encoder"
 	"github.com/druarnfield/scoot/internal/testdb"
 )
@@ -229,11 +226,6 @@ func (r cellRun) name() string {
 }
 
 const cellsFile = "testdata/cells.jsonl"
-
-// recordCells, when set to 1, makes the test of the extension write
-// testdata/cells.jsonl from what the extension lands, and not compare with
-// it. It can only be done while scoot still loads the mssql extension.
-const recordCells = "SCOOT_RECORD_ENCODER_CELLS"
 
 func readCells(t *testing.T) map[string]cellRun {
 	t.Helper()
@@ -519,13 +511,13 @@ func TestEveryCellLandsAsTheExtensionsOrIsRefused(t *testing.T) {
 			record := readCells(t)
 			c := stageCells(t, tg, openDuck(t))
 			if tg.utf8 && len(c.runs) != len(record) {
-				t.Errorf("the cell list has %d runs and the record %d: record it again (%s=1)", len(c.runs), len(record), recordCells)
+				t.Errorf("the cell list has %d runs and the record %d: the record is of the mssql extension and cannot be made again, so the list must stay as recorded", len(c.runs), len(record))
 			}
 			var cellCount, rejected atomic.Int64
 			c.each(func(r *stagedRun) {
 				want, ok := record[r.name()]
 				if !ok || !slices.Equal(want.Sent, r.Sent) {
-					t.Errorf("%s: the record does not have these values: record it again (%s=1)", r.name(), recordCells)
+					t.Errorf("%s: the record does not have these values, and it cannot be made again: the list must stay as recorded", r.name())
 					return
 				}
 				if !slices.Equal(want.Check, r.Check) {
@@ -598,105 +590,4 @@ func TestTheRecordedCellsPartOnlyWhereTheEncodersCopyIsRefused(t *testing.T) {
 	if same < 2500 {
 		t.Errorf("%d cells land as the extension's; the list holds more than 2,500 that do", same)
 	}
-}
-
-// extensionServer is scoot's own way to SQL Server 2019 while it is still
-// the mssql extension, on a DuckDB of the test's own.
-func extensionServer(t *testing.T) (*duck.DB, *mssql.Server) {
-	t.Helper()
-	ctx := context.Background()
-	dir, _ := testdb.ExtensionDir()
-	ext, ok := engine.LockedExtension("mssql")
-	if !ok {
-		t.Fatal("the mssql extension is not in the lock")
-	}
-	db, err := duck.Open(ctx, duck.Options{ExtensionDir: dir, Extensions: []engine.Extension{ext}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { db.Close() })
-	if _, err := db.ExecContext(ctx, "SET GLOBAL threads = 1; SET GLOBAL TimeZone = 'UTC'"); err != nil {
-		t.Fatal(err)
-	}
-	cfg, _ := testdb.MSSQL(testdb.Database())
-	srv, err := mssql.Connect(ctx, db, "cells", cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(srv.Close)
-	return db, srv
-}
-
-// TO DELETE with the mssql extension (the SQL Server load cutover, #224):
-// it holds the record of testdata/cells.jsonl to what the extension lands
-// for as long as there is an extension to ask. With SCOOT_RECORD_ENCODER_CELLS=1
-// it writes the record instead.
-func TestTheExtensionLandsTheRecordedCells(t *testing.T) {
-	t.Parallel()
-	f := testdb.New(t)
-	ctx := context.Background()
-	db, srv := extensionServer(t)
-	tg := target2019(f)
-	c := stageCells(t, tg, db.DB)
-	if err := srv.InvalidateCache(ctx); err != nil {
-		t.Fatal(err)
-	}
-	byExtension := func(r *stagedRun) []string {
-		return c.land(t, r, func(query string, rows int64) error {
-			// The extension will not send one row by its bulk path, so scoot
-			// writes a single row twice and deletes one of the two. Its own
-			// deletion is for a table that was empty; this one is not.
-			single := rows == 1
-			if single {
-				query, rows = "SELECT q.* FROM ("+query+") AS q, range(2)", 2
-			}
-			_, err := srv.BulkInsert(ctx, testdb.Database(), f.Schema, r.stage(), []string{"id", "v"}, query, rows)
-			if err == nil && single {
-				tg.exec("DELETE TOP (1) FROM " + tg.table(r.stage()) + " WHERE id = (SELECT id FROM " + tg.table(r.stage()) + " GROUP BY id HAVING COUNT(*) = 2)")
-			}
-			return err
-		})
-	}
-	if os.Getenv(recordCells) == "1" {
-		out, err := os.Create(filepath.FromSlash(cellsFile))
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer out.Close()
-		enc := json.NewEncoder(out)
-		enc.SetEscapeHTML(false)
-		c.each(func(r *stagedRun) {
-			r.Extension = byExtension(r)
-			tg.exec("TRUNCATE TABLE " + tg.table(r.stage()))
-			for id, got := range c.landByEncoder(t, r) {
-				switch got {
-				case r.Extension[id]:
-				case refused:
-					r.EncoderRefuses = append(r.EncoderRefuses, id)
-				default:
-					t.Errorf("%s: %s lands as %s by the encoder and as %s by the extension", r.name(), r.Sent[id], got, r.Extension[id])
-				}
-			}
-		})
-		for _, r := range c.runs {
-			if err := enc.Encode(r.cellRun); err != nil {
-				t.Fatal(err)
-			}
-		}
-		return
-	}
-	record := readCells(t)
-	c.each(func(r *stagedRun) {
-		want, ok := record[r.name()]
-		if !ok || !slices.Equal(want.Sent, r.Sent) {
-			t.Errorf("%s: the record does not have these values: record it again (%s=1)", r.name(), recordCells)
-			return
-		}
-		got := byExtension(r)
-		for id := range got {
-			if got[id] != want.Extension[id] {
-				t.Errorf("%s: the extension lands %s as %s, and the record says %s", r.name(), r.Sent[id], got[id], want.Extension[id])
-			}
-		}
-	})
 }

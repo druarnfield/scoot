@@ -3,7 +3,7 @@ package cutover
 // change is the change of #209 this check is of. Every change that must pass
 // the harness writes its own name here: the pull request job runs for a
 // change that touches this directory.
-const change = "change 7, the control half: the control transaction, target metadata and the load table's DDL on go-mssqldb"
+const change = "change 7, the load: the bulk load on go-mssqldb and the bulk encoder, and the mssql extension removed"
 
 // The allowed differences of the spec (#209, section 1), each on the one
 // pipeline of the fixed set that shows it. There are no others. A cutover
@@ -17,11 +17,10 @@ const change = "change 7, the control half: the control transaction, target meta
 // TIMESTAMP WITH TIME ZONE already lands as Oracle prints it: its entry is
 // landed from the start, which holds both sides to those very rows.
 //
-// The SQL Server read (change 6) had no allowed difference, and neither has
-// the control half of the SQL Server target (change 7, #232): no exception
-// is in force for it. The load still goes through the mssql extension, so
-// the bulk error's number stays pending until the load cutover (#224). The
-// two of the Oracle read are landed.
+// The SQL Server read (change 6) had no allowed difference, and neither had
+// the control half of the SQL Server target (change 7, #232). The load
+// cutover (change 7, #224) has one, and it is in force: a bulk error has its
+// server's number. The two of the Oracle read are landed.
 var (
 	loads      = ended{Outcome: "succeeded"}
 	loadFailed = ended{Outcome: "failed", Code: "load_failed"}
@@ -29,7 +28,7 @@ var (
 
 	// Allowed difference 1, change 7: a bulk error has its server's number.
 	loadErrorNumber = exception{
-		name: "sql_error_number is filled for a bulk error", state: pending,
+		name: "sql_error_number is filled for a bulk error", state: inForce,
 		was: loadFailed, becomes: loadFailed, numbered: true,
 	}
 

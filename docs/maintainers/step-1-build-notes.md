@@ -1,21 +1,21 @@
 # Step 1 build notes
 
-What building step 1 measured or decided that the code, the spec and the Makefile do not say. Each entry gives the reason, so you can tell when it no longer applies. Versions throughout: DuckDB 2.0.1, `mssql` 0.3.0, `oracle_scanner` 0.9.0, SQL Server 2019, Oracle XE 21c. `oracle_scanner` is history: since the Oracle read cutover (#218) Oracle is read through scoot's copy of go-ora v3 (`third_party/go-ora/`, see `releasing.md`), and an entry below that is marked *History* describes the extension scoot no longer loads.
+What building step 1 measured or decided that the code, the spec and the Makefile do not say. Each entry gives the reason, so you can tell when it no longer applies. Versions throughout: DuckDB 2.0.1, `mssql` 0.3.0, `oracle_scanner` 0.9.0, SQL Server 2019, Oracle XE 21c. `oracle_scanner` is history: since the Oracle read cutover (#218) Oracle is read through scoot's copy of go-ora v3 (`third_party/go-ora/`, see `releasing.md`), and an entry below that is marked *History* describes the extension scoot no longer loads. `mssql` is history too: since the SQL Server load cutover (#224) scoot loads no extension at all.
 
 ## DuckDB and the extensions
 
-- An extension loads only by name from a directory that `INSTALL` populated, because DuckDB needs the `.info` sidecar `INSTALL` writes beside each `.duckdb_extension`. A plain download of the same bytes does not load; copying the whole directory does. `allow_unsigned_extensions` stays off. Install with the pinned DuckDB itself (the installer on the repo's `go.mod`), never a different CLI.
-- The community repository's URL carries no extension version. A republish shows up only as a hash mismatch against `extensions.lock`, and the old file is then unobtainable: that is why releases publish an extension archive.
+- *History (#224): nothing is installed or loaded; ADR 0007, the install, is retired.* An extension loads only by name from a directory that `INSTALL` populated, because DuckDB needs the `.info` sidecar `INSTALL` writes beside each `.duckdb_extension`. A plain download of the same bytes does not load; copying the whole directory does. `allow_unsigned_extensions` stays off. Install with the pinned DuckDB itself (the installer on the repo's `go.mod`), never a different CLI.
+- *History (#224): there is no lock and no extension archive.* The community repository's URL carries no extension version. A republish shows up only as a hash mismatch against `extensions.lock`, and the old file is then unobtainable: that is why releases publish an extension archive.
 - `internal/pins_test.go` fails when a non-test, non-Markdown file outside `docs/` contains the DuckDB version or the driver's encoded minor, comments included. Write "the DuckDB version" in code comments. `go mod tidy` moves the driver into a `require (...)` block once there is a second direct dependency; the test's pattern accepts that, so leave `go.mod` as tidy writes it.
-- `mssql_exec` and `mssql_scan` take their context name as a literal; the statement can be a bound parameter.
+- *History (#224).* `mssql_exec` and `mssql_scan` take their context name as a literal; the statement can be a bound parameter.
 - The image build reads only `go.mod`, `go.sum`, `cmd/` and `internal/` (allow-list `.dockerignore`). A new top-level directory the build needs goes in both.
 - The image runs as uid 65532: a bind-mounted project or CA bundle must be world-readable.
-- DuckDB's `duckdb_query_progress` reports nothing for an extension's table function (measured: 0 rows throughout). Rows so far come from a volatile scalar function `duck.RowCounter` placed in a `WHERE` and counted under `duck.CountRows`; any new stage that reads through an extension should use it.
-- In one test process, `duckdb_close` and `ATTACH` of different DuckDB instances queue behind each other and take seconds when many tests run with `t.Parallel()`. The tests that time how long a cancelled run takes are deliberately not parallel, and tests that time a contested pipeline run use `clocked(pipeline)` (`pipeline_started` to `pipeline_finished`), not the whole run.
+- DuckDB's `duckdb_query_progress` reported nothing for an extension's table function (measured: 0 rows throughout). Rows so far come from a volatile scalar function `duck.RowCounter` placed in a `WHERE` and counted under `duck.CountRows`; any new stage that reads through a table function should use it.
+- *History (#224): scoot attaches nothing.* In one test process, `duckdb_close` and `ATTACH` of different DuckDB instances queue behind each other and take seconds when many tests run with `t.Parallel()`. The tests that time how long a cancelled run takes are deliberately not parallel, and tests that time a contested pipeline run use `clocked(pipeline)` (`pipeline_started` to `pipeline_finished`), not the whole run.
 
 ## The control transaction on go-mssqldb
 
-From the SQL Server control cutover (Go drivers spec #209, change 7; ADR 0014) every statement on the environment but the load goes through go-mssqldb. What `mssql.Server` and `mssql.Tx` are built around:
+Since the SQL Server target cutover (Go drivers spec #209, change 7; ADR 0014) everything on the environment goes through go-mssqldb, the load included. What `mssql.Server` and `mssql.Tx` are built around:
 
 - **One `sql.DB` per `Server`, and every statement on a pinned `sql.Conn`.** `sql.DB.ExecContext` sends a statement again on another connection when the driver reports a bad one; a pinned connection never does. A connection whose statement ended in anything but a server error is closed, not pooled.
 - **`BeginTx` on a pinned connection, under a context that is never cancelled.** The driver races when a transaction's context is cancelled. Scoot cancels the statement's context instead, and ends the transaction itself.
@@ -29,7 +29,7 @@ From the SQL Server control cutover (Go drivers spec #209, change 7; ADR 0014) e
 
 ## The mssql extension
 
-Measured behaviours the `mssql` package was built around while the extension carried everything. Several are the six rules of spec section 9. **From the control cutover only the load goes through the extension**: the items on the dead DuckDB transaction, `sql.Conn.Close()`, locks read through `mssql_scan`, the lock before `SET XACT_ABORT ON`, `SET LOCK_TIMEOUT` through `mssql_exec`, the statement that cannot be interrupted and the error formats of `mssql_exec` and `mssql_scan` are history, kept as the list of behaviours the parity check covered. `duck.Await` now wraps the bulk insert alone.
+*History, the whole section (#224): scoot loads no extension. It is kept as the list of behaviours the parity check covered.* These are measured behaviours the `mssql` package was built around while it went through the extension; several are the six rules of spec section 9.
 
 - **Any error aborts the DuckDB transaction.** Every later statement fails with `Current transaction is aborted`, and `COMMIT` then returns nil and commits nothing, through `sql.Tx` too. `mssql.Tx` therefore tracks its own errors, is dead after one, and never sends `COMMIT` after one.
 - **`sql.Conn.Close()` does not end a transaction.** The connection returns to the pool with both transactions open and the lock held. Roll back before closing.
@@ -72,11 +72,11 @@ Measured behaviours the `mssql` package was built around while the extension car
 
 ## Writing to the target
 
-- Small loads go by the bulk path too (see the `mssql` extension section), which costs them SQL Server error numbers in return for exact values.
+- There is one load path whatever the size, scoot's bulk encoder. A load error carries SQL Server's error number.
 - A column added in place under append is always added `NULL`, even when its override says `nullable: false`; the next run then sees `nullability_changed` and asks for `--full-refresh`. A `NULL` in a `nullable: false` column is caught by the check.
 - A failed `INSERT` in the control transaction (error 547 from a hand-made `CHECK` constraint is a cheap way to cause one) rolls back the added columns and carries its number.
-- `ALTER TABLE … ALTER COLUMN … SET DATA TYPE` in DuckDB rounds a narrowed decimal half away from zero; the extension's own `INSERT` rounds a microsecond timestamp into `datetime2(n)`/`time(n)` and `datetime`; `smalldatetime` rounds to the minute on the server.
-- Code-page check: nothing is ever refused by the write path. Out-of-code-page characters become lookalikes (`Ω` to `O`) or `?`, silently, on every path; the bulk path also truncates over-length values silently where the statement path errors 2628. The server maps unassigned single-byte slots to C1 controls, so a client-side codec table disagrees with the server for most code pages: the check asks the server (`CodePage`), once per collation.
+- `ALTER TABLE … ALTER COLUMN … SET DATA TYPE` in DuckDB rounds a narrowed decimal half away from zero; the bulk encoder rounds a microsecond timestamp into `datetime2(n)`/`time(n)` and `datetime` as the `mssql` extension did; `smalldatetime` rounds to the minute on the server.
+- Code-page check: nothing is ever refused by the write path. Out-of-code-page characters become lookalikes (`Ω` to `O`) or `?`, silently, on every path. An over-length string or binary is refused by the server under the encoder (errors 4815 and 2628), where the extension's bulk path cut it silently; the check stays because it fails before anything is sent and names the column, bound, row count and values. The server maps unassigned single-byte slots to C1 controls, so a client-side codec table disagrees with the server for most code pages: the check asks the server (`CodePage`), once per collation.
 - `datetime` fails above `9999-12-31 23:59:59.998`; `smalldatetime` from `2079-06-06 23:59:29.5` (rounded to the second before the server rounds to the minute) and before `1900-01-01`; `money` and `smallmoney` beyond their ranges, which the staged `DECIMAL(19,4)` and `DECIMAL(10,4)` exceed. The check tests all of these.
 - An empty extract under append or group replace touches nothing, so a pending added column or index change waits for a run with rows. Full with `allow_empty` still swaps and empties the target.
 

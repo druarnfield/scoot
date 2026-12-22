@@ -13,7 +13,7 @@ import (
 // RowCounter is a condition that is true for every row and counts the rows
 // it sees into the counter of the statement's context (CountRows). Put in a
 // WHERE clause, it gives the rows so far of a long statement: DuckDB's own
-// query progress knows nothing of an extension's table function.
+// query progress knows nothing of a table function's rows.
 const RowCounter = "scoot_count_rows()"
 
 type counterKey struct{}
@@ -23,6 +23,16 @@ type counterKey struct{}
 // already goes on counting into its own counter as well.
 func CountRows(ctx context.Context, n *atomic.Int64) context.Context {
 	return context.WithValue(ctx, counterKey{}, append(counting(ctx), n))
+}
+
+// AddRows adds n rows to every counter of the context: the rows of a
+// statement that runs outside DuckDB, counted by the Go code that moves
+// them.
+func AddRows(ctx context.Context, n int64) {
+	counters, _ := ctx.Value(counterKey{}).([]*atomic.Int64)
+	for _, counter := range counters {
+		counter.Add(n)
+	}
 }
 
 // UncountRows takes n rows back out of every counter of the context: the

@@ -163,8 +163,10 @@ func newSide(t *testing.T, g group, name, image string) *side {
 	t.Helper()
 	f := g.fixture(t)
 	s := &side{name: name, image: image, f: f, vars: f.Env(), environment: g.environment}
-	// The image's extension directory, if it has one, is its own.
-	delete(s.vars, engine.EnvExtensionDir)
+	// The extension directory of an image that has one is its own: the
+	// harness's is not passed on. (The name is spelt out here: scoot no
+	// longer has the variable, and the image before the cutover does.)
+	delete(s.vars, "SCOOT_EXTENSION_DIR")
 	for k, v := range g.vars {
 		s.vars[k] = v
 	}

@@ -13,7 +13,7 @@ import (
 // also holds the counter to having no data race there.
 func TestTheRowCounterCountsEveryRowOfAStatementDuckDBRunsOnManyThreads(t *testing.T) {
 	ctx := context.Background()
-	db, err := duck.Open(ctx, duck.Options{ExtensionDir: extensionDir(t)})
+	db, err := duck.Open(ctx, duck.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -56,16 +56,14 @@ func (e *Engine) Doctor(ctx context.Context, req engine.DoctorRequest) (result e
 		}
 	}
 
-	// No extension is loaded at the start: each one is a check.
-	db, err := duck.Open(ctx, duck.Options{ExtensionDir: extensionDir(e.opts), TempDir: tempDir(e.opts)})
+	db, err := duck.Open(ctx, duck.Options{TempDir: tempDir(e.opts)})
 	if err != nil {
 		return engine.DoctorResult{}, err
 	}
 	defer db.Close()
 
-	d := &doctor{engine: e, ctx: ctx, db: db, project: p, envName: envName, env: env, lookup: e.lookup(), loaded: map[string]bool{}}
+	d := &doctor{engine: e, ctx: ctx, db: db, project: p, envName: envName, env: env, lookup: e.lookup()}
 	d.engineVersion()
-	d.extensions()
 	d.caBundle()
 	d.tempDir()
 	d.memoryLimit()
@@ -91,8 +89,6 @@ type doctor struct {
 	envName string
 	env     *project.Environment
 	lookup  project.Lookup
-	// loaded says which extensions loaded.
-	loaded map[string]bool
 
 	checks   []engine.Check
 	warnings []engine.DoctorWarning
@@ -141,24 +137,7 @@ func (d *doctor) engineVersion() {
 	}
 }
 
-// extensions loads every extension in the lock, whatever the project uses.
-func (d *doctor) extensions() {
-	for _, ext := range engine.Extensions() {
-		if err := d.db.Load(d.ctx, ext); err != nil {
-			var engErr *engine.Error
-			msg := err.Error()
-			if errors.As(err, &engErr) {
-				msg = engErr.Message
-			}
-			d.check(engine.CheckExtensionLoads, ext.Name, false, "%s", msg)
-			continue
-		}
-		d.loaded[ext.Name] = true
-		d.check(engine.CheckExtensionLoads, ext.Name, true, "loaded version %s, the version in the lock", ext.Version)
-	}
-}
-
-// caBundle checks the CA bundle the extensions verify certificates against,
+// caBundle checks the CA bundle a server's certificate is verified against,
 // when a variable names one.
 func (d *doctor) caBundle() {
 	if path := variable(d.engine.opts, engine.EnvCAFile); path != "" {
@@ -277,10 +256,9 @@ func (d *doctor) envVars() {
 
 // environment checks the environment's instance and everything read from
 // it. Each is left out when what it depends on failed: the connection when
-// mssql did not load or a variable it needs is unset, and the rest when the
-// connection failed.
+// a variable it needs is unset, and the rest when the connection failed.
 func (d *doctor) environment() {
-	if !d.loaded[alwaysLoaded] || len(project.MissingEnvVars(d.lookup, d.env.EnvVars())) > 0 {
+	if len(project.MissingEnvVars(d.lookup, d.env.EnvVars())) > 0 {
 		return
 	}
 	settings, problems := d.env.Resolve(d.lookup)
@@ -288,7 +266,7 @@ func (d *doctor) environment() {
 		d.check(engine.CheckEnvironmentConnects, d.envName, false, "%s", problems[0].Message)
 		return
 	}
-	instance, err := mssql.Connect(d.ctx, d.db, "environment", instanceConfig(settings))
+	instance, err := mssql.Connect(d.ctx, instanceConfig(settings))
 	if err != nil {
 		d.check(engine.CheckEnvironmentConnects, d.envName, false, "%v", err)
 		return
@@ -440,8 +418,7 @@ func (d *doctor) targetsWithoutPipeline(instance *mssql.Server, settings project
 }
 
 // sources checks every source in the project, used by a pipeline or not.
-// One is left out when a variable it needs is unset. No source is read
-// through an extension, so none waits on one to load.
+// One is left out when a variable it needs is unset.
 func (d *doctor) sources() {
 	for _, src := range d.project.Sources {
 		if len(project.MissingEnvVars(d.lookup, src.EnvVars())) > 0 {

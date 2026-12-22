@@ -38,7 +38,6 @@ const (
 	CodeSelectorMatchesNothing ErrorCode = "selector_matches_nothing"
 	CodeEmptySelection         ErrorCode = "empty_selection"
 	CodeEngineVersionMismatch  ErrorCode = "engine_version_mismatch"
-	CodeExtensionUnavailable   ErrorCode = "extension_unavailable"
 	CodeMissingEnvVar          ErrorCode = "missing_env_var"
 	CodeEnvironmentUnreachable ErrorCode = "environment_unreachable"
 	CodeStateSchemaNewer       ErrorCode = "state_schema_newer"

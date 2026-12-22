@@ -8,27 +8,24 @@ import (
 	"github.com/druarnfield/scoot/internal/testdb"
 )
 
-// A handful of rows must land exactly as a million do. The extension writes
-// a small insert as INSERT ... VALUES statements unless told otherwise, and
-// T-SQL literals cannot carry every value: these are the values a literal
-// loses or changes.
+// A handful of rows must land exactly as a million do: a load has one path,
+// the bulk copy, whatever its size. These are the values a T-SQL literal
+// loses or changes, which the mssql extension's own path for a small insert
+// once lost.
 func TestAnInsertOfAFewRowsWritesEveryValueExactly(t *testing.T) {
 	t.Parallel()
 	f := testdb.New(t)
 	ctx := context.Background()
 	f.Exec("CREATE TABLE " + f.Table("exact") + " (id int NULL, d float NULL, r real NULL, s nvarchar(20) NULL)")
-	if err := f.Server().InvalidateCache(ctx); err != nil {
-		t.Fatal(err)
-	}
-	n, err := f.Server().BulkInsert(ctx, testdb.Database(), f.Schema, "exact", []string{"id", "d", "r", "s"}, `SELECT * FROM (VALUES
+	n, err := f.Server().Load(ctx, openDuck(t), mssql.Load{Database: testdb.Database(), Schema: f.Schema, Table: "exact", Columns: []string{"id", "d", "r", "s"}, Connections: 4, Rows: 6, Query: `SELECT * FROM (VALUES
 		(1, 4.9406564584124654e-324::DOUBLE, 1e-45::FLOAT, 'a\' || chr(10) || 'b'),
 		(2, 0.1::DOUBLE, 0.1::FLOAT, 'a\' || chr(13) || chr(10) || 'b'),
 		(3, '-0.0'::DOUBLE, '-0.0'::FLOAT, 'a' || chr(0) || 'b'),
 		(4, 1.7976931348623157e308::DOUBLE, 3.4028235e38::FLOAT, 'it''s'),
 		(5, 2.2250738585072014e-308::DOUBLE, 1.17549435e-38::FLOAT, '\'),
-		(6, 2.2250738585072009e-308::DOUBLE, 1.17549421e-38::FLOAT, NULL)) AS v(id, d, r, s)`, 6)
+		(6, 2.2250738585072009e-308::DOUBLE, 1.17549421e-38::FLOAT, NULL)) AS v(id, d, r, s)`})
 	if err != nil || n != 6 {
-		t.Fatalf("BulkInsert: %d rows, %v; want 6", n, err)
+		t.Fatalf("Load: %d rows, %v; want 6", n, err)
 	}
 	// Each value's own bytes, so nothing between the server and the test
 	// can round them.
@@ -53,20 +50,16 @@ func TestAnInsertOfAFewRowsWritesEveryValueExactly(t *testing.T) {
 	}
 }
 
-// The extension's threshold for the bulk path cannot be lower than one row,
-// so a single row needs its own care to land exactly.
+// A single row goes by the bulk copy too, and lands exactly.
 func TestAnInsertOfOneRowWritesEveryValueExactly(t *testing.T) {
 	t.Parallel()
 	f := testdb.New(t)
 	ctx := context.Background()
 	f.Exec("CREATE TABLE " + f.Table("one") + " (d float NULL, r real NULL, s nvarchar(20) NULL)")
-	if err := f.Server().InvalidateCache(ctx); err != nil {
-		t.Fatal(err)
-	}
-	n, err := f.Server().BulkInsert(ctx, testdb.Database(), f.Schema, "one", []string{"d", "r", "s"},
-		`SELECT 4.9406564584124654e-324::DOUBLE AS d, '-0.0'::FLOAT AS r, 'a\' || chr(10) || 'b' AS s`, 1)
+	n, err := f.Server().Load(ctx, openDuck(t), mssql.Load{Database: testdb.Database(), Schema: f.Schema, Table: "one", Columns: []string{"d", "r", "s"}, Connections: 4, Rows: 1,
+		Query: `SELECT 4.9406564584124654e-324::DOUBLE AS d, '-0.0'::FLOAT AS r, 'a\' || chr(10) || 'b' AS s`})
 	if err != nil || n != 1 {
-		t.Fatalf("BulkInsert: %d rows, %v; want 1", n, err)
+		t.Fatalf("Load: %d rows, %v; want 1", n, err)
 	}
 	rows := f.Query(`SELECT CONVERT(varchar(16), CAST(d AS binary(8)), 2) AS d, CONVERT(varchar(8), CAST(r AS binary(4)), 2) AS r,
 		CONVERT(varchar(80), CAST(s AS varbinary(40)), 2) AS s FROM ` + f.Table("one"))

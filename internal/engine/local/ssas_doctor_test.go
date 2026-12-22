@@ -58,18 +58,6 @@ func TestDoctorConnectsToAnSSASSource(t *testing.T) {
 	}
 }
 
-// No extension is loaded for an SSAS source, so it is checked when none
-// loads.
-func TestDoctorChecksAnSSASSourceWithoutAnyExtension(t *testing.T) {
-	t.Parallel()
-	c := newCube(t, "strategy: full\n")
-	c.serveFixed()
-	c.vars[engine.EnvExtensionDir] = t.TempDir()
-	if got := c.connects(t); !got.OK {
-		t.Errorf("source_connects: %+v", got)
-	}
-}
-
 // Each step that can fail has its own message, word for word the spec's, and
 // a run that fails at the step says the same. Neither tries again.
 func TestEachStepOfReachingAnSSASSourceFailsInItsOwnWords(t *testing.T) {

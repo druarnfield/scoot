@@ -14,9 +14,9 @@ import (
 )
 
 // The image's `plan` shows an SSAS pipeline and its `run` loads the target,
-// with nothing but what the image holds: the XMLA client and the table function are scoot's
-// own Go, so no extension is loaded for it. The fake listens on the host's
-// loopback, where the container's network is the host's.
+// with nothing but what the image holds: the XMLA client and the table
+// function are scoot's own Go. The fake listens on the host's loopback, where
+// the container's network is the host's.
 func TestImageSSASPipeline(t *testing.T) {
 	img := image(t)
 	t.Parallel()

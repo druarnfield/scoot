@@ -48,7 +48,6 @@ func TestImageDoctor(t *testing.T) {
 		// The image presets SSL_CERT_FILE, so the bundle is always checked.
 		want := []string{
 			"engine_version engine ok",
-			"extension_loads mssql ok",
 			"ca_bundle /etc/ssl/certs/ca-certificates.crt ok",
 			"temp_dir /tmp/scoot ok",
 			"memory_limit engine ok",

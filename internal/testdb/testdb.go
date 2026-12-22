@@ -28,8 +28,6 @@ import (
 
 	go_ora "github.com/sijms/go-ora/v3"
 
-	"github.com/druarnfield/scoot/internal/duck"
-	"github.com/druarnfield/scoot/internal/engine"
 	"github.com/druarnfield/scoot/internal/mssql"
 	"github.com/druarnfield/scoot/internal/oracle"
 	"github.com/druarnfield/scoot/internal/sqltext"
@@ -165,13 +163,6 @@ func TCPSFixture(name string) string {
 	return filepath.Join(filepath.Dir(file), "testdata", "oracle-tcps", name)
 }
 
-// ExtensionDir is the directory the tests load the extensions from, and
-// whether it is set.
-func ExtensionDir() (string, bool) {
-	dir := os.Getenv(engine.EnvExtensionDir)
-	return dir, dir != ""
-}
-
 func required() bool { return os.Getenv(EnvRequire) == "1" }
 
 // Main is the body of a TestMain for a package with integration tests:
@@ -240,14 +231,11 @@ func dropOwn() bool {
 const reachWithin = 90 * time.Second
 
 func check(ctx context.Context) error {
-	_, haveDir := ExtensionDir()
 	_, haveTarget := MSSQL("master")
 	_, haveOld := MSSQL2017("master")
 	ora, haveOracle := Oracle()
 	if required() {
 		switch {
-		case !haveDir:
-			return fmt.Errorf("%s is not set", engine.EnvExtensionDir)
 		case !haveTarget:
 			return fmt.Errorf("%s is not set", EnvMSSQLPassword)
 		case !haveOld:
@@ -256,7 +244,7 @@ func check(ctx context.Context) error {
 			return fmt.Errorf("%s is not set", EnvOraclePassword)
 		}
 	}
-	if !haveDir || !(haveTarget || haveOld || haveOracle) {
+	if !(haveTarget || haveOld || haveOracle) {
 		return nil
 	}
 	if haveTarget {
@@ -323,18 +311,6 @@ func waitFor(ctx context.Context, what string, try func() error) error {
 	}
 }
 
-func open(ctx context.Context, dir string, names ...string) (*duck.DB, error) {
-	var exts []engine.Extension
-	for _, name := range names {
-		ext, ok := engine.LockedExtension(name)
-		if !ok {
-			return nil, fmt.Errorf("%s is not in the lock", name)
-		}
-		exts = append(exts, ext)
-	}
-	return duck.Open(ctx, duck.Options{ExtensionDir: dir, Extensions: exts})
-}
-
 // Fixture is one test's own corner of its binary's database: a project name no
 // other test has, which gives it its own state rows, and a randomly named
 // schema for its targets and its source objects. Everything in it is dropped
@@ -352,10 +328,8 @@ type Fixture struct {
 // is named.
 func New(t *testing.T) *Fixture {
 	t.Helper()
-	_, haveDir := ExtensionDir()
-	_, haveTarget := MSSQL("")
-	if !haveDir || !haveTarget {
-		t.Skipf("needs the test databases: set %s and %s, or run `make test-integration`", engine.EnvExtensionDir, EnvMSSQLPassword)
+	if _, haveTarget := MSSQL(""); !haveTarget {
+		t.Skipf("needs the test databases: set %s, or run `make test-integration`", EnvMSSQLPassword)
 	}
 	if !underMain.Load() {
 		t.Fatal("this package has no test main that calls testdb.Main, so nothing would drop its database: add\n\tfunc TestMain(m *testing.M) { os.Exit(testdb.Main(m)) }")
@@ -395,10 +369,10 @@ func (f *Fixture) Query(tsql string) [][]any {
 func (f *Fixture) Table(name string) string { return f.Schema + "." + name }
 
 // emptySchema is the statement that drops every table and view of a schema.
-// The schema itself stays until the binary's database is dropped: DROP SCHEMA
-// deadlocks with the schema list the mssql extension reads inside a load's
-// transaction, and the load of another test then fails with "The server
-// failed to resume the transaction".
+// The schema itself stays until the binary's database is dropped. It was
+// left there because DROP SCHEMA deadlocked with a schema list the mssql
+// extension read inside a load's transaction; nothing reads one now, and no
+// run has yet shown the tests whole with the drop put back.
 func emptySchema(name string) string {
 	return fmt.Sprintf(`DECLARE @sql nvarchar(max) = N'';
 SELECT @sql += N'DROP ' + CASE WHEN o.type = 'V' THEN N'VIEW ' ELSE N'TABLE ' END + QUOTENAME(s.name) + N'.' + QUOTENAME(o.name) + N';'
@@ -424,17 +398,14 @@ func (f *Fixture) drop() {
 }
 
 // Env is the variables a test project's files refer to: where SQL Server
-// 2019 is, where SQL Server 2017 is when there is one, and the extension
-// directory.
+// 2019 is, and where SQL Server 2017 is when there is one.
 func (f *Fixture) Env() map[string]string {
 	cfg, _ := MSSQL(Database())
-	dir, _ := ExtensionDir()
 	vars := map[string]string{
-		engine.EnvExtensionDir: dir,
-		EnvMSSQLHost:           cfg.Host,
-		EnvMSSQLPort:           strconv.Itoa(cfg.Port),
-		EnvMSSQLUser:           cfg.User,
-		EnvMSSQLPassword:       cfg.Password,
+		EnvMSSQLHost:     cfg.Host,
+		EnvMSSQLPort:     strconv.Itoa(cfg.Port),
+		EnvMSSQLUser:     cfg.User,
+		EnvMSSQLPassword: cfg.Password,
 	}
 	if old, have := MSSQL2017(Database()); have {
 		vars[EnvMSSQL2017Host] = old.Host
@@ -701,8 +672,7 @@ type OracleFixture struct {
 }
 
 // NewOracle gives a test its Oracle fixture. The test is skipped when no
-// Oracle database is named, or no extension directory: the fixture itself
-// needs no extension, but scoot reads Oracle through one.
+// Oracle database is named.
 func NewOracle(t *testing.T) *OracleFixture {
 	t.Helper()
 	if _, haveOracle := Oracle(); !haveOracle {

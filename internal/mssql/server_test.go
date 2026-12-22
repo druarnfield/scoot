@@ -9,8 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/druarnfield/scoot/internal/duck"
-	"github.com/druarnfield/scoot/internal/engine"
 	"github.com/druarnfield/scoot/internal/mssql"
 	"github.com/druarnfield/scoot/internal/testdb"
 )
@@ -142,24 +140,6 @@ func TestALockIsHeldUntilItsTransactionEnds(t *testing.T) {
 	}
 }
 
-// withExtension is a DuckDB of the test's own with the mssql extension
-// loaded, which the load still goes through. The test is skipped when there
-// is no extension directory.
-func withExtension(t *testing.T) *duck.DB {
-	t.Helper()
-	dir, ok := testdb.ExtensionDir()
-	if !ok {
-		t.Skip("needs the extension directory")
-	}
-	ext, _ := engine.LockedExtension("mssql")
-	db, err := duck.Open(context.Background(), duck.Options{ExtensionDir: dir, Extensions: []engine.Extension{ext}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	return db
-}
-
 // environment is where SQL Server 2019 is. The test is skipped when none is
 // named.
 func environment(t *testing.T, change ...func(*mssql.Config)) mssql.Config {
@@ -174,103 +154,91 @@ func environment(t *testing.T, change ...func(*mssql.Config)) mssql.Config {
 	return cfg
 }
 
-// An environment is connected to twice over until the load leaves the
-// extension: by the driver, and by the extension's attach. Connect fails
-// when either cannot be made, and its error says which.
-func TestConnectFailsWhenTheDriverOrTheAttachCannotConnectAndSaysWhich(t *testing.T) {
+// Connect fails when the instance cannot be reached, refuses the login or
+// presents a certificate that is not accepted, and its error says which.
+func TestConnectFailsWhenTheInstanceCannotBeConnectedToAndSaysWhy(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	db := withExtension(t)
-
-	t.Run("the driver's connection", func(t *testing.T) {
-		_, err := mssql.Connect(ctx, db, "refused", environment(t, func(c *mssql.Config) { c.Password = "not-the-password" }))
-		e := sqlError(t, err)
-		if !mssql.LoginRefused(err) || e.Number != 18456 || !strings.Contains(e.Text, "refused the login") {
-			t.Errorf("a wrong password: %v; want the server's 18456, worded as a refused login", err)
-		}
-		for name, change := range map[string]func(c *mssql.Config){
-			// Port 1 on loopback refuses at once.
-			"a closed port":       func(c *mssql.Config) { c.Port = 1 },
-			"an unknown host":     func(c *mssql.Config) { c.Host = "no-such-host.invalid" },
-			"an unknown database": func(c *mssql.Config) { c.Database = "scoot_no_such_database" },
-		} {
-			_, err := mssql.Connect(ctx, db, "nowhere", environment(t, change))
-			if err == nil || mssql.LoginRefused(err) || !strings.HasPrefix(err.Error(), "could not connect to the SQL Server at ") {
-				t.Errorf("%s: %v; want could not connect, and no refused login", name, err)
-			}
-			if err != nil && strings.Contains(err.Error(), "extension") {
-				t.Errorf("%s: the error blames the extension: %v", name, err)
-			}
-			_ = sqlError(t, err)
-		}
-		_, err = mssql.Connect(ctx, db, "untrusted", environment(t, func(c *mssql.Config) { c.TrustServerCertificate = false }))
-		for _, want := range []string{"could not connect to the SQL Server at ", "x509:", "trust_server_certificate: true"} {
-			if err == nil || !strings.Contains(err.Error(), want) {
-				t.Errorf("a certificate that is not trusted: the error does not hold %q: %v", want, err)
-			}
-		}
-	})
-
-	t.Run("the attach", func(t *testing.T) {
-		// A DuckDB the extension is not loaded in can attach nothing, and
-		// the driver connects all the same.
-		_, err := mssql.Connect(ctx, openDuck(t), "unattached", environment(t))
-		if err == nil {
-			t.Fatal("Connect succeeded with no extension to attach through")
+	_, err := mssql.Connect(ctx, environment(t, func(c *mssql.Config) { c.Password = "not-the-password" }))
+	e := sqlError(t, err)
+	if !mssql.LoginRefused(err) || e.Number != 18456 || !strings.Contains(e.Text, "refused the login") {
+		t.Errorf("a wrong password: %v; want the server's 18456, worded as a refused login", err)
+	}
+	for name, change := range map[string]func(c *mssql.Config){
+		// Port 1 on loopback refuses at once.
+		"a closed port":       func(c *mssql.Config) { c.Port = 1 },
+		"an unknown host":     func(c *mssql.Config) { c.Host = "no-such-host.invalid" },
+		"an unknown database": func(c *mssql.Config) { c.Database = "scoot_no_such_database" },
+	} {
+		_, err := mssql.Connect(ctx, environment(t, change))
+		if err == nil || mssql.LoginRefused(err) || !strings.HasPrefix(err.Error(), "could not connect to the SQL Server at ") {
+			t.Errorf("%s: %v; want could not connect, and no refused login", name, err)
 		}
 		_ = sqlError(t, err)
-		if mssql.LoginRefused(err) {
-			t.Errorf("the attach failing is reported as a refused login: %v", err)
+	}
+	_, err = mssql.Connect(ctx, environment(t, func(c *mssql.Config) { c.TrustServerCertificate = false }))
+	for _, want := range []string{"could not connect to the SQL Server at ", "x509:", "trust_server_certificate: true"} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("a certificate that is not trusted: the error does not hold %q: %v", want, err)
 		}
-		for _, want := range []string{"scoot connected to the SQL Server at ", "the mssql extension", "could not attach"} {
-			if !strings.Contains(err.Error(), want) {
-				t.Errorf("the error does not hold %q: %v", want, err)
-			}
-		}
-	})
+	}
 }
 
 // A server that takes the connection and then says nothing holds the
 // driver's login, which does not look at the context. Scoot holds the socket
-// and closes it when the caller is cancelled.
+// and closes it when the caller is cancelled: for an environment, and for a
+// source's session.
 func TestConnectingToAServerThatSaysNothingStopsWhenCancelled(t *testing.T) {
 	t.Parallel()
-	silent, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer silent.Close()
-	go func() {
-		for {
-			conn, err := silent.Accept()
+	for name, connect := range map[string]func(context.Context, mssql.Config) error{
+		"an environment": func(ctx context.Context, cfg mssql.Config) error {
+			_, err := mssql.Connect(ctx, cfg)
+			return err
+		},
+		"a source": func(ctx context.Context, cfg mssql.Config) error {
+			_, err := mssql.OpenSession(ctx, openDuck(t), cfg)
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			silent, err := net.Listen("tcp", "127.0.0.1:0")
 			if err != nil {
-				return
+				t.Fatal(err)
 			}
-			defer conn.Close()
-		}
-	}()
-	ctx, cancel := context.WithCancel(context.Background())
-	var cancelled time.Time
-	time.AfterFunc(300*time.Millisecond, func() { cancelled = time.Now(); cancel() })
-	_, err = mssql.Connect(ctx, withExtension(t), "silent", environment(t, func(c *mssql.Config) {
-		c.Host, c.Port = "127.0.0.1", silent.Addr().(*net.TCPAddr).Port
-	}))
-	if cancelled.IsZero() {
-		t.Fatalf("Connect returned before it was cancelled: %v", err)
+			defer silent.Close()
+			go func() {
+				for {
+					conn, err := silent.Accept()
+					if err != nil {
+						return
+					}
+					defer conn.Close()
+				}
+			}()
+			ctx, cancel := context.WithCancel(context.Background())
+			var cancelled time.Time
+			time.AfterFunc(300*time.Millisecond, func() { cancelled = time.Now(); cancel() })
+			err = connect(ctx, environment(t, func(c *mssql.Config) {
+				c.Host, c.Port = "127.0.0.1", silent.Addr().(*net.TCPAddr).Port
+			}))
+			if cancelled.IsZero() {
+				t.Fatalf("connecting returned before it was cancelled: %v", err)
+			}
+			if took := time.Since(cancelled); took > 2*time.Second {
+				t.Errorf("connecting returned %s after it was cancelled", took)
+			}
+			if !errors.Is(err, context.Canceled) {
+				t.Errorf("error = %v, want one that is context.Canceled", err)
+			}
+			_ = sqlError(t, err)
+		})
 	}
-	if took := time.Since(cancelled); took > 2*time.Second {
-		t.Errorf("Connect returned %s after it was cancelled", took)
-	}
-	if !errors.Is(err, context.Canceled) {
-		t.Errorf("error = %v, want one that is context.Canceled", err)
-	}
-	_ = sqlError(t, err)
 }
 
-// The load still goes through the extension, and the load table it fills is
-// made through the driver: the extension sees the table once its catalog is
-// refreshed, on SQL Server 2019 and on 2017.
-func TestATableMadeThroughTheDriverIsLoadedThroughTheExtension(t *testing.T) {
+// A load table made through the driver is loaded through it, on SQL Server
+// 2019 and on 2017.
+func TestATableMadeOnTheInstanceIsLoadedOn2019AndOn2017(t *testing.T) {
 	t.Parallel()
 	f := testdb.New(t)
 	ctx := context.Background()
@@ -279,7 +247,7 @@ func TestATableMadeThroughTheDriverIsLoadedThroughTheExtension(t *testing.T) {
 		"2017": func(t *testing.T) *mssql.Server {
 			f.SQLServer2017()
 			cfg, _ := testdb.MSSQL2017(testdb.Database())
-			srv, err := mssql.Connect(ctx, withExtension(t), "old", cfg)
+			srv, err := mssql.Connect(ctx, cfg)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -290,27 +258,20 @@ func TestATableMadeThroughTheDriverIsLoadedThroughTheExtension(t *testing.T) {
 	for name, connect := range servers {
 		t.Run(name, func(t *testing.T) {
 			srv := connect(t)
-			// The catalog has read the schema before the table is there.
-			if err := srv.InvalidateCache(ctx); err != nil {
+			if _, err := srv.Exec(ctx, "CREATE TABLE "+f.Table("made")+" (id int NOT NULL, name nvarchar(20) NULL, amount decimal(9,2) NULL, city varchar(20) NULL)"); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := srv.Exec(ctx, "CREATE TABLE "+f.Table("made")+" (id int NOT NULL, name nvarchar(20) NULL, amount decimal(9,2) NULL)"); err != nil {
-				t.Fatal(err)
-			}
-			if err := srv.InvalidateCache(ctx); err != nil {
-				t.Fatal(err)
-			}
-			n, err := srv.BulkInsert(ctx, testdb.Database(), f.Schema, "made", []string{"id", "name", "amount"},
-				"SELECT * FROM (VALUES (1, 'één', 1.50::DECIMAL(9,2)), (2, '二', NULL), (3, NULL, -0.25::DECIMAL(9,2))) AS v(id, name, amount)", 3)
+			n, err := srv.Load(ctx, openDuck(t), mssql.Load{Database: testdb.Database(), Schema: f.Schema, Table: "made", Columns: []string{"id", "name", "amount", "city"}, Rows: 3, Connections: 4,
+				Query: "SELECT * FROM (VALUES (1, 'één', 1.50::DECIMAL(9,2), 'Zürich'), (2, '二', NULL, NULL), (3, NULL, -0.25::DECIMAL(9,2), 'x')) AS v(id, name, amount, city)"})
 			if err != nil || n != 3 {
-				t.Fatalf("BulkInsert: %d rows, %v; want 3", n, err)
+				t.Fatalf("Load: %d rows, %v; want 3", n, err)
 			}
-			rows, err := srv.Query(ctx, "SELECT id, name, amount FROM "+f.Table("made")+" ORDER BY id")
+			rows, err := srv.Query(ctx, "SELECT id, name, amount, city FROM "+f.Table("made")+" ORDER BY id")
 			if err != nil {
 				t.Fatal(err)
 			}
 			got := fmt.Sprint(rows)
-			if want := "[[1 één 1.50] [2 二 <nil>] [3 <nil> -0.25]]"; got != want {
+			if want := "[[1 één 1.50 Zürich] [2 二 <nil> <nil>] [3 <nil> -0.25 x]]"; got != want {
 				t.Errorf("the table holds %s, want %s", got, want)
 			}
 			if _, err := srv.Exec(ctx, "DROP TABLE "+f.Table("made")); err != nil {
@@ -341,22 +302,17 @@ func TestNoServerErrorTextHoldsAPasswordAStatementOrACellValue(t *testing.T) {
 			}
 		}
 	}
-	db := withExtension(t)
 	t.Run("a refused login", func(t *testing.T) {
-		_, err := mssql.Connect(ctx, db, "secret1", environment(t, func(c *mssql.Config) { c.Password = secret }))
+		_, err := mssql.Connect(ctx, environment(t, func(c *mssql.Config) { c.Password = secret }))
 		holdsNone(t, err, secret)
 	})
 	t.Run("a server that is not there", func(t *testing.T) {
-		_, err := mssql.Connect(ctx, db, "secret2", environment(t, func(c *mssql.Config) { c.Password, c.Port = secret, 1 }))
+		_, err := mssql.Connect(ctx, environment(t, func(c *mssql.Config) { c.Password, c.Port = secret, 1 }))
 		holdsNone(t, err, secret)
 	})
 	t.Run("a certificate that is not trusted", func(t *testing.T) {
-		_, err := mssql.Connect(ctx, db, "secret3", environment(t, func(c *mssql.Config) { c.Password, c.TrustServerCertificate = secret, false }))
+		_, err := mssql.Connect(ctx, environment(t, func(c *mssql.Config) { c.Password, c.TrustServerCertificate = secret, false }))
 		holdsNone(t, err, secret)
-	})
-	t.Run("an attach that cannot be made", func(t *testing.T) {
-		_, err := mssql.Connect(ctx, openDuck(t), "secret4", environment(t))
-		holdsNone(t, err, "SECRET", "ATTACH")
 	})
 
 	f.Exec("CREATE TABLE " + f.Table("hidden") + " (id int NOT NULL, word nvarchar(40) NOT NULL, n int NOT NULL)")

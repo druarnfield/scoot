@@ -133,11 +133,10 @@ func TestASessionHoldsItsLockAndItsChangesUntilItIsRolledBack(t *testing.T) {
 	}
 }
 
-// DROP SCHEMA beside a load of another test kills the load: the extension
-// reads the schemas inside the load's transaction, SQL Server ends that
-// transaction to break the deadlock between the two, and the extension runs
-// its query again in the transaction that is gone ("The server failed to
-// resume the transaction"). So a fixture empties its schema and leaves it.
+// DROP SCHEMA beside a load of another test killed the load while the mssql
+// extension read the schemas inside the load's transaction. Nothing reads
+// them there now, and no run has yet shown the tests whole with the drop put
+// back, so a fixture still empties its schema and leaves it.
 func TestAFixtureEmptiesItsSchemaAndLeavesItToTheDatabase(t *testing.T) {
 	t.Parallel()
 	f := New(t)

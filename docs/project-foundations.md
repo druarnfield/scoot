@@ -2,6 +2,8 @@
 
 Written 2026-12-17. This is the first document in the repository. It records where the project came from, what has already been tested, what is decided, what must be tested next, and what still needs planning. No scoot code exists yet.
 
+> **Superseded on extensions.** Scoot loads no DuckDB extension: it reads Oracle and SQL Server, and writes SQL Server, through Go drivers (ADRs 0014 and 0015), and ADR 0007, the install of extensions at image build, is retired. What this document says about a pinned set of extensions, their supply chain, version lock-in and the risk of experimental extensions is kept as history.
+
 ## How to read this document
 
 Every statement about the design carries one of three weights. They are kept in separate sections so nothing proposed is mistaken for something settled.

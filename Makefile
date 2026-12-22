@@ -9,16 +9,6 @@ endif
 IMAGE ?= scoot
 TAG   ?= $(VERSION)
 
-# Where the tests load the extensions from: a directory filled by the same
-# install the image build runs. Point it elsewhere to share one between
-# checkouts.
-SCOOT_EXTENSION_DIR ?= $(CURDIR)/.cache/extensions
-export SCOOT_EXTENSION_DIR
-
-# A release's extension archive. When set, `make image` restores the extensions
-# from it and does not install them: how a released version is rebuilt.
-EXTENSION_ARCHIVE ?= $(SCOOT_EXTENSION_ARCHIVE)
-
 # The test databases of compose.yaml: where they listen and their throwaway
 # password. `make test-integration` hands these to the tests; point the
 # SCOOT_TEST_* variables at other servers to run the same tests there.
@@ -49,7 +39,7 @@ GOLANGCI_LINT_PLATFORM := $(shell go env GOOS)_$(shell go env GOARCH)
 GOLANGCI_LINT_ARCHIVE   = golangci-lint-$(GOLANGCI_LINT_VERSION)-$(subst _,-,$(GOLANGCI_LINT_PLATFORM))
 GOLANGCI_LINT           = $(CURDIR)/.cache/bin/golangci-lint-$(GOLANGCI_LINT_VERSION)
 
-.PHONY: check lint third-party schemas licences extensions test databases databases-down database-codepage database-codepage-stop test-integration test-crash test-race test-one test-one-codepage test-one-usage test-oracle-floor test-mssql-floor image test-image test-ssas test-ssas-large test-ssas-dropped test-ssas-parity test-cutover test-cutover-codepage bench-ssas bench-ssas-compare bench-ssas-profile
+.PHONY: check lint third-party schemas licences test databases databases-down database-codepage database-codepage-stop test-integration test-crash test-race test-one test-one-codepage test-one-usage test-oracle-floor test-mssql-write-floor image test-image test-ssas test-ssas-large test-ssas-dropped test-ssas-parity test-cutover test-cutover-codepage bench-ssas bench-ssas-compare bench-ssas-profile
 
 # The build tag that puts the crash-safety tests' stage points into scoot.
 # Nothing that is released is built with it.
@@ -110,13 +100,8 @@ LICENCES        ?= .cache/THIRD_PARTY_LICENCES.txt
 licences:
 	go run ./internal/tools/licences -goos $(LICENCES_GOOS) -goarch $(LICENCES_GOARCH) -o "$(LICENCES)"
 
-## extensions: install the locked extensions for the tests (needs the network once)
-extensions:
-	@go run ./internal/tools/extensions check "$(SCOOT_EXTENSION_DIR)" >/dev/null 2>&1 \
-	  || go run ./internal/tools/extensions install "$(SCOOT_EXTENSION_DIR)"
-
-## test: the Go tests, with the real extensions; the tests that need a database skip themselves
-test: extensions
+## test: the Go tests; the tests that need a database skip themselves
+test:
 	go test ./...
 
 ## databases: start the test databases and wait until each answers
@@ -154,45 +139,45 @@ RACE_TIMEOUT ?= 30m
 CRASH_TESTS = $(DATABASE_ENV) go test -count=1 -tags $(STAGE_POINTS_TAG) -run '^TestCrash' ./internal/engine/local/
 
 ## test-integration: every Go test against the test databases, then the crash-safety tests; a database that is missing fails
-test-integration: extensions databases
+test-integration: databases
 	$(DATABASE_ENV) go test -count=1 ./...
 	$(CRASH_TESTS)
 
 ## test-race: every Go test against the test databases, under the race detector
-test-race: extensions databases
+test-race: databases
 	$(DATABASE_ENV) go test -race -count=1 -timeout $(RACE_TIMEOUT) ./...
 
 ## test-crash: only the crash-safety tests, which kill a run at each stage point
-test-crash: extensions databases
+test-crash: databases
 	$(CRASH_TESTS)
 
 ## test-one: the tests of one package that a pattern names, against the test databases: make test-one RUN='^TestName$$' PKG=./internal/mssql
-test-one: test-one-usage extensions databases
+test-one: test-one-usage databases
 	$(DATABASE_ENV) go test -count=1 -run '$(value RUN)' $(PKG)
 
 ## test-oracle-floor: the Oracle read floor, scoot's read beside the oracle_scanner extension's on three tables (docs/maintainers/benchmarks.md); ROWS is the fact table's rows, 5000000 for the spec's sizes: make test-oracle-floor ROWS=500000
 ROWS ?= 5000000
-test-oracle-floor: extensions databases
+test-oracle-floor: databases
 	$(DATABASE_ENV) SCOOT_ORACLE_FLOOR_ROWS=$(ROWS) go test -count=1 -v -timeout 40m -run '^TestOracleReadFloor$$' ./internal/oracle
 
-## test-mssql-floor: the SQL Server read floor, scoot's read beside the mssql extension's mssql_scan on three tables (docs/maintainers/benchmarks.md); ROWS is the fact table's rows, 5000000 for the spec's sizes: make test-mssql-floor ROWS=500000
-test-mssql-floor: extensions databases
-	$(DATABASE_ENV) SCOOT_MSSQL_FLOOR_ROWS=$(ROWS) go test -count=1 -v -timeout 40m -run '^TestSQLServerReadFloor$$' ./internal/mssql
+## test-mssql-write-floor: the SQL Server write floor, scoot's load beside the mssql extension's on three tables at 1, 4 and 8 connections (docs/maintainers/benchmarks.md); ROWS is the fact table's rows, 5000000 for the spec's sizes: make test-mssql-write-floor ROWS=500000
+test-mssql-write-floor: databases
+	$(DATABASE_ENV) SCOOT_MSSQL_FLOOR_ROWS=$(ROWS) go test -count=1 -v -timeout 55m -run '^TestSQLServerWriteFloor$$' ./internal/mssql
 
 ## test-one-codepage: as test-one, with the Oracle tests reading the opt-in Oracle whose character set is not UTF-8
-test-one-codepage: test-one-usage extensions databases database-codepage
+test-one-codepage: test-one-usage databases database-codepage
 	$(DATABASE_ENV) SCOOT_TEST_ORACLE_PORT=$(SCOOT_TEST_ORACLE_CODEPAGE_PORT) SCOOT_TEST_ORACLE_SERVICE=FREEPDB1 SCOOT_TEST_ORACLE_TCPS_PORT= go test -count=1 -run '$(value RUN)' $(PKG)
 
 test-one-usage:
 	@test -n '$(value RUN)' && test -n "$(PKG)" \
 	  || { echo "usage: make test-one RUN='<pattern>' PKG=./internal/<package>"; exit 2; }
 
-## image: build the image locally, as CI does (EXTENSION_ARCHIVE=<file> to rebuild a release)
+## image: build the image locally, as CI does
 image:
-	SCOOT_EXTENSION_ARCHIVE="$(EXTENSION_ARCHIVE)" scripts/build-image.sh "$(IMAGE):$(TAG)" "$(VERSION)"
+	scripts/build-image.sh "$(IMAGE):$(TAG)" "$(VERSION)"
 
 ## test-image: build the image and run the tests that drive it, against the test databases
-test-image: image extensions databases
+test-image: image databases
 	$(DATABASE_ENV) SCOOT_IMAGE="$(IMAGE):$(TAG)" SCOOT_IMAGE_VERSION="$(VERSION)" go test -count=1 -run '^TestImage' ./cmd/scoot/
 
 # The tests against real SSAS on the Azure test VM, from the dev machine and
@@ -210,7 +195,7 @@ test-ssas-large:
 	$(SSAS_VM) go test -count=1 -v -timeout 0 -run '^TestVM' ./internal/ssas
 
 ## test-ssas-dropped: a run from the SSAS test VM into the test SQL Server whose socket is cut, and which recovers
-test-ssas-dropped: extensions databases
+test-ssas-dropped: databases
 	@$(DATABASE_ENV) $(SSAS_VM) go test -count=1 -v -timeout 30m -run '^TestVM' ./internal/engine/local
 
 # PARITY is what follows the harness's query set: -timed, -profile FILE or
@@ -228,12 +213,12 @@ CUTOVER_TESTS ?= ^TestParity$$
 CUTOVER = cd _cutover && $(DATABASE_ENV) $(1) CUTOVER_BEFORE='$(BEFORE)' CUTOVER_AFTER='$(AFTER)' go test -count=1 -v -timeout 40m -run '$(value CUTOVER_TESTS)' .
 
 ## test-cutover: the parity harness, the same pipelines through two images and the targets compared, against the test databases: make test-cutover BEFORE=<image> AFTER=<image>
-test-cutover: test-cutover-usage extensions databases
+test-cutover: test-cutover-usage databases
 	$(call CUTOVER)
 
 ## test-cutover-codepage: as test-cutover, the Oracle pipelines alone, reading the opt-in Oracle whose character set is not UTF-8
 test-cutover-codepage: CUTOVER_TESTS = ^TestParity$$/^oracle$$
-test-cutover-codepage: test-cutover-usage extensions databases database-codepage
+test-cutover-codepage: test-cutover-usage databases database-codepage
 	$(call CUTOVER,SCOOT_TEST_ORACLE_PORT=$(SCOOT_TEST_ORACLE_CODEPAGE_PORT) SCOOT_TEST_ORACLE_SERVICE=FREEPDB1)
 
 .PHONY: test-cutover-usage

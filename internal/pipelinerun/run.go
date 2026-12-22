@@ -477,11 +477,6 @@ func (r *run) stages(ctx context.Context) *failure {
 	r.result.RowsInserted, r.result.RowsDeleted, r.result.GroupsReplaced = &rows, &change.deleted, change.groups
 	r.result.ApplyMS = &applyMS
 	r.emit(engine.StageApply, applyMS, rows)
-	// The catalog must forget the load table, and the table it knew under
-	// the load table's name.
-	if err := r.Environment.InvalidateCache(ctx); err != nil {
-		r.warn("the catalog cache could not be invalidated after the commit: %v", err)
-	}
 	return nil
 }
 
@@ -680,9 +675,10 @@ func (r *run) check(ctx context.Context, stage string, def definition.Definition
 }
 
 // load creates the load table and fills it, each of its columns from the
-// extract column named for it: the staged extract is cut into
-// equal slices, each one atomic bulk insert on a connection of its own. A
-// failed slice cancels the others and the load table is dropped.
+// extract column named for it: one scan of the staged extract, written over
+// the load's connections, each one atomic bulk copy (mssql.Server.Load). A
+// load that fails or is cancelled leaves only the load table, which is
+// dropped.
 func (r *run) load(ctx context.Context, load definition.Table, def definition.Definition, extractNames []string, stage string, rows int64, createSchema bool) *failure {
 	if createSchema {
 		if _, err := r.Environment.Exec(ctx, definition.CreateSchema(load.Database, load.Schema)); err != nil {
@@ -693,47 +689,19 @@ func (r *run) load(ctx context.Context, load definition.Table, def definition.De
 	if _, err := r.Environment.Exec(ctx, definition.CreateTable(load, def)); err != nil {
 		return failWith(engine.FailLoadFailed, err, "could not create the load table %s", load)
 	}
-	// The catalog has not seen the table just made.
-	if err := r.Environment.InvalidateCache(ctx); err != nil {
-		r.dropLoadTable(ctx, load)
-		return failWith(engine.FailLoadFailed, err, "could not refresh the catalog for the load table %s", load)
-	}
 
-	names := def.Names()
 	quoted := make([]string, len(extractNames))
 	for i, name := range extractNames {
 		quoted[i] = sqltext.DuckName(name)
 	}
-	slices := cut(rows, r.LoadConnections)
-	sliceCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	var (
-		wg    sync.WaitGroup
-		mu    sync.Mutex
-		first error
-	)
-	for _, s := range slices {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			// The rows so far are counted as they are read from the stage.
-			query := fmt.Sprintf(`SELECT %s FROM %s WHERE rowid >= %d AND rowid < %d AND %s`, strings.Join(quoted, ", "), sqltext.DuckName(stage), s.from, s.to, duck.RowCounter)
-			_, err := r.Environment.BulkInsert(sliceCtx, load.Database, load.Schema, load.Name, names, query, s.to-s.from)
-			if err != nil {
-				mu.Lock()
-				if first == nil {
-					first = err
-				}
-				mu.Unlock()
-				// One failed slice fails the load: stop the others.
-				cancel()
-			}
-		}()
-	}
-	wg.Wait()
-	if first != nil {
+	_, err := r.Environment.Load(ctx, r.DB, mssql.Load{
+		Database: load.Database, Schema: load.Schema, Table: load.Name, Columns: def.Names(),
+		Query: fmt.Sprintf("SELECT %s FROM %s", strings.Join(quoted, ", "), sqltext.DuckName(stage)),
+		Rows:  rows, Connections: r.LoadConnections,
+	})
+	if err != nil {
 		r.dropLoadTable(ctx, load)
-		return failWith(engine.FailLoadFailed, first, "a slice of the load into %s failed", load)
+		return failWith(engine.FailLoadFailed, err, "the load into %s failed", load)
 	}
 	return nil
 }
@@ -774,8 +742,6 @@ func (r *run) dropLoadTable(ctx context.Context, load definition.Table) {
 	if _, err := r.Environment.Exec(ctx, drop); err != nil {
 		r.warn("the load table %s could not be dropped; the next run of the pipeline drops it: %v", load, err)
 	}
-	// Best effort, as the drop is.
-	_ = r.Environment.InvalidateCache(ctx)
 }
 
 // groupBy is the pipeline's grouping columns in the extract's spelling, or
