@@ -89,10 +89,12 @@ func settings(cfg Config) (*configurations.ConnectionConfig, error) {
 	return c, encrypt(c, cfg)
 }
 
+// opener is a connect of the driver's.
+type opener func(ctx context.Context, c *configurations.ConnectionConfig) (driver.Conn, error)
+
 // open is the driver's connect, through its connector, which also gives the
-// connection the driver's coders for the values of an ordinary read. A test
-// replaces it.
-var open = func(ctx context.Context, c *configurations.ConnectionConfig) (driver.Conn, error) {
+// connection the driver's coders for the values of an ordinary read.
+func open(ctx context.Context, c *configurations.ConnectionConfig) (driver.Conn, error) {
 	return go_ora.NewConnectorWithConfig(c).Connect(ctx)
 }
 
@@ -101,8 +103,14 @@ var open = func(ctx context.Context, c *configurations.ConnectionConfig) (driver
 // in. The error is an *Error: LoginRefused says whether the server refused
 // the login, and anything else is that scoot could not connect.
 func Connect(ctx context.Context, db *duck.DB, cfg Config) (*Database, error) {
+	return connectBy(ctx, db, cfg, open)
+}
+
+// connectBy is Connect through a connect of the driver's: a test gives one
+// of its own.
+func connectBy(ctx context.Context, db *duck.DB, cfg Config, open opener) (*Database, error) {
 	d := &Database{db: db, cfg: cfg}
-	if err := d.connect(ctx); err != nil {
+	if err := d.connect(ctx, open); err != nil {
 		return nil, err
 	}
 	for _, statement := range []string{"ALTER SESSION SET TIME_ZONE = '+00:00'"} {
@@ -123,7 +131,7 @@ func Connect(ctx context.Context, db *duck.DB, cfg Config) (*Database, error) {
 // on an unpatched 19c that turns native network encryption on, go-ora
 // panics while it sets up its cipher. That is a server scoot could not
 // connect to, not a crash.
-func (d *Database) connect(ctx context.Context) (err error) {
+func (d *Database) connect(ctx context.Context, open opener) (err error) {
 	c, err := settings(d.cfg)
 	if err != nil {
 		return &Error{Text: fmt.Sprintf("could not connect to the Oracle server at %s: %v", d.address(), err), Cause: err}

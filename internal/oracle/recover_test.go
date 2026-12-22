@@ -14,14 +14,12 @@ import (
 // network encryption on. Scoot recovers: the caller gets could not connect,
 // naming the server, and no panic.
 func TestAPanicInTheDriversConnectIsCouldNotConnect(t *testing.T) {
-	was := open
-	t.Cleanup(func() { open = was })
-	open = func(context.Context, *configurations.ConnectionConfig) (driver.Conn, error) {
+	panics := func(context.Context, *configurations.ConnectionConfig) (driver.Conn, error) {
 		var cipher []byte
 		_ = cipher[3] // as the driver does: an index out of range
 		return nil, nil
 	}
-	_, err := Connect(context.Background(), nil, Config{Host: "db.example", Port: 1521, ServiceName: "S", User: "u", Password: "hidden-pw"})
+	_, err := connectBy(context.Background(), nil, Config{Host: "db.example", Port: 1521, ServiceName: "S", User: "u", Password: "hidden-pw"}, panics)
 	if err == nil {
 		t.Fatal("no error")
 	}
@@ -42,15 +40,13 @@ func TestAPanicInTheDriversConnectIsCouldNotConnect(t *testing.T) {
 // Connect makes of what the driver answered.
 func given(t *testing.T, cfg Config, answer error) (*configurations.ConnectionConfig, error) {
 	t.Helper()
-	was := open
-	t.Cleanup(func() { open = was })
 	var got *configurations.ConnectionConfig
-	open = func(_ context.Context, c *configurations.ConnectionConfig) (driver.Conn, error) {
+	answers := func(_ context.Context, c *configurations.ConnectionConfig) (driver.Conn, error) {
 		got = c
 		return nil, answer
 	}
 	cfg.Host, cfg.Port, cfg.ServiceName, cfg.User, cfg.Password = "db.example", 1521, "S", "u", "hidden-pw"
-	_, err := Connect(context.Background(), nil, cfg)
+	_, err := connectBy(context.Background(), nil, cfg, answers)
 	return got, err
 }
 
