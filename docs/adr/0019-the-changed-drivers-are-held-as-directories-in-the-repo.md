@@ -50,7 +50,7 @@ This is cheap to leave. The patch files apply to a real fork as commits, and mov
 
 ## Amendment: go-mssqldb carries a third change, a fix of upstream's own code
 
-*Added 23 December 2026, with the first pipeline run under `encrypt: strict` (#227). Not yet put to the owner: the list was closed at two.*
+*Added 23 December 2026, with the first pipeline run under `encrypt: strict` (#227). The list was closed at two; the owner accepted this third change on 23 December 2026, before the branch merged.*
 
 - **TDS 8 is a version at least as new as TDS 7.4.** A server reports TDS 8 as `0x08000000`, a number below every TDS 7 version's, and the driver compared versions as numbers. On a TDS 8 session it framed a bulk copy as before TDS 7.2, a user type of two bytes and a row count of four, and SQL Server refused the load with error 4816; it also sent a `time.Time` parameter as `datetime`. Patch 0003 puts the four comparisons through one function that knows TDS 8. It edits `tds.go`, `bulkcopy.go` and `mssql.go`.
 - **It is not scoot's own change.** It is upstream's issue 520, and the patch is its pull request 521 without that pull request's tests. Both were open on 23 December 2026. A newer upstream version that has the fix is a named reason to take it, and the patch is then dropped.
