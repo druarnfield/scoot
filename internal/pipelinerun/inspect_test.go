@@ -6,8 +6,9 @@ import (
 	"testing"
 
 	"github.com/druarnfield/scoot/internal/definition"
+	"github.com/druarnfield/scoot/internal/duck"
+	"github.com/druarnfield/scoot/internal/extract"
 	"github.com/druarnfield/scoot/internal/project"
-	"github.com/druarnfield/scoot/internal/ssas"
 	"github.com/druarnfield/scoot/internal/xmla/xmlatest"
 )
 
@@ -29,9 +30,19 @@ func (f onFirstUse) Query(context.Context, string) ([][]any, error) {
 func TestInspectForColumnsOnlyClosesTheSSASConnectionBeforeReadingTheTarget(t *testing.T) {
 	srv := xmlatest.Start(t, xmlatest.Options{})
 	srv.Reply("EVALUATE Sales", xmlatest.Rowset([]xmlatest.Field{{Name: "Id", Type: "xsd:long"}}, "<Id>1</Id>"))
-	conn, err := ssas.Open(context.Background(), ssas.Config{
-		Host: srv.Host(), Port: srv.Port(), Database: "Sales", User: xmlatest.Domain + `\` + xmlatest.User, Password: xmlatest.Password,
-	})
+	ctx := context.Background()
+	db, err := duck.Open(ctx, duck.Options{TempDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	at := project.Pos{Line: 1}
+	src := &project.Source{Name: "cube", Type: project.SourceSSAS, SSAS: &project.SSASSource{
+		Host: project.Value[string]{Literal: srv.Host(), Pos: at}, Port: project.Value[int]{Literal: srv.Port(), Pos: at},
+		Database: project.Value[string]{Literal: "Sales", Pos: at},
+		User:     project.Value[string]{Literal: xmlatest.Domain + `\` + xmlatest.User, Pos: at}, Password: project.Value[string]{Literal: xmlatest.Password, Pos: at},
+	}}
+	conn, err := extract.Connect(ctx, db, "src", src, func(string) (string, bool) { return "", false }, extract.ConnectOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,8 +52,8 @@ func TestInspectForColumnsOnlyClosesTheSSASConnectionBeforeReadingTheTarget(t *t
 	_, err = Inspect(context.Background(), Subject{
 		Environment: onFirstUse(func() { read = true; srv.AwaitDisconnect(t) }),
 		Pipeline:    &project.Pipeline{Name: "sales", SQL: "EVALUATE Sales"},
-		Source:      &project.Source{Name: "cube", Type: project.SourceSSAS},
-		Connection:  SourceConnection{SSAS: conn},
+		Source:      src,
+		Connection:  conn,
 		Target:      definition.Table{Database: "dw", Schema: "stg", Name: "sales"},
 		ColumnsOnly: true,
 	})

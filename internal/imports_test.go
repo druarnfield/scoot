@@ -3,6 +3,7 @@
 package internal_test
 
 import (
+	"go/ast"
 	"go/parser"
 	"go/token"
 	"io/fs"
@@ -34,6 +35,8 @@ const (
 var (
 	pure   = []string{"project", "source", "definition", "plan"}
 	access = []string{"duck", "mssql", "oracle"}
+	// kinds are the packages of the source kinds, one each.
+	kinds = []string{"oracle", "sqlserver", "ssas"}
 	// text are the two leaves that write a name, a value or a number into
 	// text. They import the standard library only, and any package but
 	// engine may import them, as any may import engine.
@@ -61,8 +64,16 @@ var allowed = map[string][]string{
 
 	// "Only pipelinerun and engine/local import across the access, state and
 	// pure modules."
-	"internal/engine/local": in("engine", pure, access, "state", "pipelinerun"),
-	"internal/pipelinerun":  in("engine", pure, access, "state", "ssas"),
+	//
+	// Neither names a source kind (Go drivers spec #209, section 4): a source
+	// is reached through extract. The mssql they import is the instance the
+	// target is on.
+	"internal/engine/local": in("engine", pure, "duck", "mssql", "state", "extract", "pipelinerun"),
+	"internal/pipelinerun":  in("engine", pure, "duck", "mssql", "state", "extract"),
+
+	// extract is the one interface to every source kind, and the one switch
+	// that turns a source declaration into a connected source (ADR 0012).
+	"internal/extract": in("engine", pure, "duck", kinds),
 
 	// The pure modules import each other and the contract, never an access
 	// module.
@@ -80,8 +91,12 @@ var allowed = map[string][]string{
 	// ssas is the counterpart of oracle for an SSAS source (SSAS source spec
 	// #123, section 14): it is the only package that imports the XMLA
 	// client. Its rows reach DuckDB through the shared table function. Only
-	// pipelinerun imports it.
+	// extract imports it.
 	"internal/ssas": append(in("engine", pure, "duck", "tablefunc"), "internal/xmla"),
+
+	// sqlserver is the counterpart of oracle for a SQL Server source: it
+	// connects through mssql and gives mssql's errors.
+	"internal/sqlserver": in("engine", pure, "duck", "mssql"),
 
 	// tablefunc is the one table function through which rows read in Go
 	// reach DuckDB, for every source kind (ADR 0015). It knows no driver:
@@ -127,6 +142,49 @@ var usesDuckDB = []string{
 // usesGoOra lists the packages that may import go-ora: the Oracle package,
 // and the tests' fixtures, which make and check Oracle tables through it.
 var usesGoOra = []string{"internal/oracle", "internal/testdb"}
+
+// namesNoKind lists the packages that see a source only through extract:
+// they neither import a kind's package nor ask a source which kind it is.
+var namesNoKind = []string{"internal/engine/local", "internal/pipelinerun"}
+
+// kindNames are what package project calls the kinds: the types a source
+// file writes, and the fields and types of a source's declaration.
+var kindNames = []string{
+	"SourceOracle", "SourceSQLServer", "SourceSSAS",
+	"Oracle", "SQLServer", "SSAS",
+	"OracleSource", "SQLServerSource", "SSASSource",
+	"ResolvedOracleSource", "ResolvedSQLServerSource", "ResolvedSSASSource",
+}
+
+func TestTheEngineNamesNoSourceKind(t *testing.T) {
+	for _, pkg := range namesNoKind {
+		for _, kind := range in(kinds) {
+			if slices.Contains(allowed[pkg], kind) {
+				t.Errorf("the import rules let %s import the source kind %s", pkg, kind)
+			}
+		}
+		files, err := filepath.Glob(filepath.Join("..", filepath.FromSlash(pkg), "*.go"))
+		if err != nil || len(files) == 0 {
+			t.Fatalf("%s: %d files, %v", pkg, len(files), err)
+		}
+		fset := token.NewFileSet()
+		for _, file := range files {
+			if strings.HasSuffix(file, "_test.go") {
+				continue
+			}
+			f, err := parser.ParseFile(fset, file, nil, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ast.Inspect(f, func(n ast.Node) bool {
+				if sel, ok := n.(*ast.SelectorExpr); ok && slices.Contains(kindNames, sel.Sel.Name) {
+					t.Errorf("%s names a source kind, %s: only internal/extract tells the kinds apart", fset.Position(sel.Sel.Pos()), sel.Sel.Name)
+				}
+				return true
+			})
+		}
+	}
+}
 
 func in(parts ...any) []string {
 	var out []string
