@@ -289,7 +289,7 @@ type reader struct {
 	// finished is closed when the statement's goroutine has returned.
 	finished chan struct{}
 	// cancelled is set when the context is done: the sink looks at it at
-	// every row.
+	// every 64th row.
 	cancelled atomic.Bool
 	rows      atomic.Int64
 }
@@ -357,8 +357,9 @@ func (r *reader) feed() {
 	rows := int64(0)
 	r.dec.AfterRow = func() error {
 		rows++
-		// A cancel is looked for every few rows, not at each: it is seen
-		// within a fraction of a millisecond all the same.
+		// A cancel is looked for at every 64th row, not at each as the
+		// spec says, for the read floor: 64 rows pass in a fraction of a
+		// millisecond (ADR 0015, cancel on Oracle).
 		if rows&63 == 0 && r.cancelled.Load() {
 			r.rows.Store(rows)
 			return context.Cause(r.ctx)
