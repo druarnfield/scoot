@@ -36,6 +36,15 @@ type Environment struct {
 	// TrustServerCertificate defaults to false.
 	TrustServerCertificate Value[bool]   `yaml:"trust_server_certificate" default:"false"`
 	HostNameInCertificate  Value[string] `yaml:"host_name_in_certificate"`
+	// The encryption keys beside those two (ADR 0017). Encrypt is one of
+	// EncryptValues and defaults to mandatory.
+	Encrypt Value[string] `yaml:"encrypt" default:"\"mandatory\""`
+	// Certificate and ServerCertificate are the paths of a CA file and of
+	// the one certificate the server must present.
+	Certificate       Value[string] `yaml:"certificate" pattern:"\\.([Pp][Ee][Mm]|[Dd][Ee][Rr])$"`
+	ServerCertificate Value[string] `yaml:"server_certificate" pattern:"\\.([Pp][Ee][Mm]|[Dd][Ee][Rr])$"`
+	// TLSMin is one of TLSVersions. Unset is Go's default, 1.2.
+	TLSMin Value[string] `yaml:"tls_min"`
 	// CreateSchemas defaults to true.
 	CreateSchemas bool `yaml:"create_schemas" default:"true"`
 	// LockWaitSeconds defaults to 60.
@@ -99,6 +108,15 @@ type SQLServerSource struct {
 	// TrustServerCertificate defaults to false.
 	TrustServerCertificate Value[bool]   `yaml:"trust_server_certificate" default:"false"`
 	HostNameInCertificate  Value[string] `yaml:"host_name_in_certificate"`
+	// The encryption keys beside those two (ADR 0017). Encrypt is one of
+	// EncryptValues and defaults to mandatory.
+	Encrypt Value[string] `yaml:"encrypt" default:"\"mandatory\""`
+	// Certificate and ServerCertificate are the paths of a CA file and of
+	// the one certificate the server must present.
+	Certificate       Value[string] `yaml:"certificate" pattern:"\\.([Pp][Ee][Mm]|[Dd][Ee][Rr])$"`
+	ServerCertificate Value[string] `yaml:"server_certificate" pattern:"\\.([Pp][Ee][Mm]|[Dd][Ee][Rr])$"`
+	// TLSMin is one of TLSVersions. Unset is Go's default, 1.2.
+	TLSMin Value[string] `yaml:"tls_min"`
 }
 
 // SSASSource is a source file whose `type` is ssas: SQL Server Analysis

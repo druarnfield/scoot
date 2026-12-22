@@ -28,7 +28,9 @@ services:
       retries: 36
       start_period: 20s
 
-  # SQL Server 2017: a source only.
+  # SQL Server 2017: a source only. It presents a certificate with names, from
+  # the tests' fixtures, signed by a CA made for them; mssql2019 keeps the
+  # nameless one SQL Server makes for itself.
   mssql2017:
     image: mcr.microsoft.com/mssql/server:2017-latest
     environment:
@@ -38,6 +40,9 @@ services:
       MSSQL_MEMORY_LIMIT_MB: "2048"
     ports:
       - "127.0.0.1:${SCOOT_TEST_MSSQL2017_PORT:-11434}:1433"
+    volumes:
+      - ./internal/testdb/testdata/mssql-tls/server:/tls:ro
+      - ./internal/testdb/testdata/mssql-tls/mssql.conf:/var/opt/mssql/mssql.conf:ro
     healthcheck:
       test: ["CMD-SHELL", "/opt/mssql-tools/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' -b -o /dev/null"]
       interval: 5s

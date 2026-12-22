@@ -35,7 +35,7 @@ environments:
 
 - An **environment** is chosen by `--environment` (`-e`), else `SCOOT_ENVIRONMENT`, else `default_environment`.
 - Any connection value may be `{env: NAME}`, and a `password` must be: a literal password is refused. A variable that is set but empty counts as unset. There are no secret files and no `${VAR}` interpolation.
-- Logins are SQL logins. Scoot always encrypts the connection to an environment and to a SQL Server source.
+- Logins are SQL logins. SQL Server connections are encrypted by default: [Encrypting a SQL Server connection](#encrypting-a-sql-server-connection) has the keys, the same on an environment and on a SQL Server source.
 - On an `engine` mismatch every command except `validate` and `doctor` refuses to run.
 
 ### A source file
@@ -51,7 +51,36 @@ user: {env: ORACLE_PROD_USER}
 password: {env: ORACLE_PROD_PASSWORD}
 ```
 
-Oracle takes `host`, `port` (default 1521), `service_name`, `user`, `password` and the encryption keys below. SQL Server takes `host`, `port`, `database`, `user`, `password`, `trust_server_certificate` and `host_name_in_certificate`. There are no Oracle TNS aliases or SIDs.
+Oracle takes `host`, `port` (default 1521), `service_name`, `user`, `password` and the encryption keys below. SQL Server takes `host`, `port` (default 1433), `database`, `user`, `password` and [its own encryption keys](#encrypting-a-sql-server-connection). There are no Oracle TNS aliases or SIDs.
+
+#### Encrypting a SQL Server connection
+
+Six optional keys, on an environment and on a SQL Server source alike. With none of them the whole session is encrypted and the server's certificate is checked: a CA the system trusts must have signed it, and it must name `host`.
+
+| Key | Values | Rule |
+|---|---|---|
+| `encrypt` | `mandatory` (default), `optional`, `disable`, `strict` | `mandatory`: the whole session is encrypted, or the connection fails. `optional`: only the login is, unless the server forces more; the certificate is still checked. `disable`: no TLS, so the login crosses the network unencrypted. `strict`: TDS 8, for SQL Server 2022 or later; the certificate is always checked. `strict` is untested |
+| `trust_server_certificate` | `true`, `false` (default) | `true` accepts any certificate |
+| `host_name_in_certificate` | a name | The name the certificate must have, when it is not `host` |
+| `certificate` | a path | A CA file, `.pem` or `.der`, that the certificate is checked against. For this connection it replaces the system's CAs and `SSL_CERT_FILE` |
+| `server_certificate` | a path | The one certificate the server must present, `.pem` or `.der`, compared byte for byte. Its CA, expiry and names are not checked, so it also serves a certificate with no names |
+| `tls_min` | `1.0`, `1.1`, `1.2`, `1.3` | The lowest TLS version. Unset is 1.2 |
+
+```yaml
+# checked against a private CA, reached by an address
+host: 10.0.4.17
+certificate: /certs/corp-ca.pem
+host_name_in_certificate: sql01.example.internal
+```
+
+- `validate` refuses a key that can have no effect:
+  - `certificate` or `host_name_in_certificate` with `server_certificate`;
+  - `trust_server_certificate: true` with `host_name_in_certificate`, `certificate`, `server_certificate` or `encrypt: strict`;
+  - any of the other five keys, whatever its value, with `encrypt: disable`.
+- `validate` refuses a `certificate` or `server_certificate` whose name does not end in `.pem` or `.der`: no other ending can be read.
+- When a refusal turns on what an `{env: NAME}` holds, it comes when the value is read. The ending of such a path, and whether a file is there at all, are found when scoot connects. `scoot doctor` connects without a run.
+
+[Connecting with TLS](operations.md#connecting-with-tls) says what each refusal at connect means and what was tested.
 
 #### Encrypting an Oracle connection
 

@@ -129,21 +129,13 @@ func (r *resolver) add(at Pos, message string) {
 	r.problems = append(r.problems, engine.Problem{Path: r.path, Line: at.Line, Column: at.Column, Message: message})
 }
 
-// level reads a level of Oracle's native encryption or data integrity.
-func (r *resolver) level(key string, v Value[string]) string {
-	level := resolve(r, key, v, NativeAccepted)
-	if v.IsRef() && !slices.Contains(NativeLevels, level) {
-		r.add(v.Pos, fmt.Sprintf("%s: the variable %s does not hold one of %s", key, v.Env, strings.Join(NativeLevels, ", ")))
+// oneOf reads a value that is one of a few words.
+func (r *resolver) oneOf(key string, v Value[string], words []string, fallback string) string {
+	word := resolve(r, key, v, fallback)
+	if v.IsRef() && !slices.Contains(words, word) {
+		r.add(v.Pos, fmt.Sprintf("%s: the variable %s does not hold one of %s", key, v.Env, strings.Join(words, ", ")))
 	}
-	return level
-}
-
-// certificate rejects trusting the certificate while naming its host, which
-// validate can only do when both are literals.
-func (r *resolver) certificate(trust bool, hostName string, at Pos) {
-	if trust && hostName != "" {
-		r.add(at, "host_name_in_certificate: it has no effect with trust_server_certificate true; give one or the other")
-	}
+	return word
 }
 
 // EnvVars are the variables the environment refers to, sorted.
@@ -154,8 +146,7 @@ func (e *Environment) EnvVars() []string {
 	ref(&r, e.Database)
 	ref(&r, e.User)
 	ref(&r, e.Password)
-	ref(&r, e.TrustServerCertificate)
-	ref(&r, e.HostNameInCertificate)
+	e.encryption().refs(&r)
 	return r.sorted()
 }
 
@@ -169,9 +160,14 @@ type ResolvedEnvironment struct {
 	Password               string
 	TrustServerCertificate bool
 	HostNameInCertificate  string
-	CreateSchemas          bool
-	LockWaitSeconds        int
-	LoadConnections        int
+	// Encrypt is one of EncryptValues, and TLSMin of TLSVersions or empty.
+	Encrypt           string
+	Certificate       string
+	ServerCertificate string
+	TLSMin            string
+	CreateSchemas     bool
+	LockWaitSeconds   int
+	LoadConnections   int
 }
 
 // Resolve reads the environment's values. Every variable it refers to must
@@ -186,6 +182,10 @@ func (e *Environment) Resolve(lookup Lookup) (ResolvedEnvironment, []engine.Prob
 		Password:               resolve(r, "password", e.Password, ""),
 		TrustServerCertificate: resolve(r, "trust_server_certificate", e.TrustServerCertificate, false),
 		HostNameInCertificate:  resolve(r, "host_name_in_certificate", e.HostNameInCertificate, ""),
+		Encrypt:                r.oneOf("encrypt", e.Encrypt, EncryptValues, EncryptMandatory),
+		Certificate:            resolve(r, "certificate", e.Certificate, ""),
+		ServerCertificate:      resolve(r, "server_certificate", e.ServerCertificate, ""),
+		TLSMin:                 r.oneOf("tls_min", e.TLSMin, TLSVersions, ""),
 		CreateSchemas:          true,
 		LockWaitSeconds:        DefaultLockWaitSeconds,
 		LoadConnections:        DefaultLoadConnections,
@@ -199,7 +199,7 @@ func (e *Environment) Resolve(lookup Lookup) (ResolvedEnvironment, []engine.Prob
 	if e.Has("load_connections") {
 		out.LoadConnections = e.LoadConnections
 	}
-	r.certificate(out.TrustServerCertificate, out.HostNameInCertificate, e.HostNameInCertificate.Pos)
+	r.encryption(e.encryption(), out.Encrypt, out.TrustServerCertificate)
 	return out, r.problems
 }
 
@@ -213,8 +213,7 @@ func (s *Source) EnvVars() []string {
 		ref(&r, s.SQLServer.Database)
 		ref(&r, s.SQLServer.User)
 		ref(&r, s.SQLServer.Password)
-		ref(&r, s.SQLServer.TrustServerCertificate)
-		ref(&r, s.SQLServer.HostNameInCertificate)
+		s.SQLServer.encryption().refs(&r)
 	case s.Oracle != nil:
 		ref(&r, s.Oracle.Host)
 		ref(&r, s.Oracle.Port)
@@ -262,6 +261,11 @@ type ResolvedSQLServerSource struct {
 	Password               string
 	TrustServerCertificate bool
 	HostNameInCertificate  string
+	// Encrypt is one of EncryptValues, and TLSMin of TLSVersions or empty.
+	Encrypt           string
+	Certificate       string
+	ServerCertificate string
+	TLSMin            string
 }
 
 // Resolve reads the source's values. The problems are reported against the
@@ -281,8 +285,12 @@ func (s *SQLServerSource) ResolveAt(path string, lookup Lookup) (ResolvedSQLServ
 		Password:               resolve(r, "password", s.Password, ""),
 		TrustServerCertificate: resolve(r, "trust_server_certificate", s.TrustServerCertificate, false),
 		HostNameInCertificate:  resolve(r, "host_name_in_certificate", s.HostNameInCertificate, ""),
+		Encrypt:                r.oneOf("encrypt", s.Encrypt, EncryptValues, EncryptMandatory),
+		Certificate:            resolve(r, "certificate", s.Certificate, ""),
+		ServerCertificate:      resolve(r, "server_certificate", s.ServerCertificate, ""),
+		TLSMin:                 r.oneOf("tls_min", s.TLSMin, TLSVersions, ""),
 	}
-	r.certificate(out.TrustServerCertificate, out.HostNameInCertificate, s.HostNameInCertificate.Pos)
+	r.encryption(s.encryption(), out.Encrypt, out.TrustServerCertificate)
 	return out, r.problems
 }
 
@@ -315,8 +323,8 @@ func (s *OracleSource) ResolveAt(path string, lookup Lookup) (ResolvedOracleSour
 		TCPS:                   resolve(r, "tcps", s.TCPS, false),
 		TrustServerCertificate: resolve(r, "trust_server_certificate", s.TrustServerCertificate, false),
 		Wallet:                 resolve(r, "wallet", s.Wallet, ""),
-		NativeEncryption:       r.level("native_encryption", s.NativeEncryption),
-		DataIntegrity:          r.level("data_integrity", s.DataIntegrity),
+		NativeEncryption:       r.oneOf("native_encryption", s.NativeEncryption, NativeLevels, NativeAccepted),
+		DataIntegrity:          r.oneOf("data_integrity", s.DataIntegrity, NativeLevels, NativeAccepted),
 	}
 	if len(r.problems) == 0 {
 		for _, p := range s.ineffective(out.TCPS, out.TrustServerCertificate) {

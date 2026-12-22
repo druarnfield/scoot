@@ -50,6 +50,6 @@ docker run --rm --env-file dev.env -v "$PWD":/project:ro scoot:0.3.0 plan
 docker run --rm --env-file dev.env -v "$PWD":/project:ro scoot:0.3.0 run --select tag:nightly
 ```
 
-Exit codes: 0 did its job and found nothing bad; 1 did its job and reports a problem (a failed pipeline run, a blocked plan); 2 could not do its job. Scoot always encrypts its connections, writes only to targets it created, and retries nothing itself: recovery is running it again.
+Exit codes: 0 did its job and found nothing bad; 1 did its job and reports a problem (a failed pipeline run, a blocked plan); 2 could not do its job. SQL Server connections are encrypted by default, and an Oracle connection is as the server and the author's settings make it. Scoot writes only to targets it created, and retries nothing itself: recovery is running it again.
 
 The project's [foundations document](docs/project-foundations.md) records where scoot came from and what was measured before it was built.

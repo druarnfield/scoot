@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql/driver"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"sync"
@@ -48,22 +47,18 @@ type Session struct {
 // settings is what go-mssqldb is given: the author's values as a value,
 // never as a connection URL, so no error can repeat a password in an escaped
 // form (ADR 0018). The rest is set on every connection and none of it is a
-// setting. The whole session is encrypted and the certificate checked unless
-// the author trusts it: both are written out, since the driver's defaults
-// encrypt the login alone and check nothing. Packets are 16 K. No connection
-// timeout is set: a read has no time limit.
+// setting, but for the encryption keys (encryption.go). With none of those the
+// whole session is encrypted and the certificate checked: both are written
+// out, since the driver's defaults encrypt the login alone and check nothing.
+// Packets are 16 K. No connection timeout is set: a read has no time limit.
 func settings(cfg Config) (msdsn.Config, error) {
-	name := cfg.Host
-	if cfg.HostNameInCertificate != "" {
-		name = cfg.HostNameInCertificate
-	}
-	tls, err := msdsn.SetupTLS("", "", cfg.TrustServerCertificate, name, "")
+	encryption, tls, err := cfg.tlsSettings()
 	if err != nil {
 		return msdsn.Config{}, err
 	}
 	return msdsn.Config{
 		Host: cfg.Host, Port: uint64(cfg.Port), Database: cfg.Database, User: cfg.User, Password: cfg.Password,
-		Encryption: msdsn.EncryptionRequired, TLSConfig: tls, TrustServerCertificate: cfg.TrustServerCertificate,
+		Encryption: encryption, TLSConfig: tls, TrustServerCertificate: cfg.TrustServerCertificate,
 		HostInCertificateProvided: cfg.HostNameInCertificate != "",
 		AppName:                   "scoot",
 		Protocols:                 []string{"tcp"},
@@ -99,9 +94,6 @@ func OpenSession(ctx context.Context, db *duck.DB, cfg Config) (*Session, error)
 	}
 	return s, nil
 }
-
-// address is the server as a message names it.
-func (s *Session) address() string { return fmt.Sprintf("%s:%d", s.cfg.Host, s.cfg.Port) }
 
 // Close closes the connection, and ends a read still in flight on it.
 // Closing a nil Session does nothing.

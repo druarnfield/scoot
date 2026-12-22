@@ -52,17 +52,48 @@ func acceptsServerCertificates() error {
 // is how every fixture and checking statement reaches SQL Server. The engine
 // under test never uses them. Nothing is dialled yet.
 func openSQLServer(cfg mssql.Config) (*sql.DB, error) {
+	c, err := settings(cfg)
+	if err != nil {
+		return nil, err
+	}
+	return sql.OpenDB(mssqldb.NewConnectorConfig(c)), nil
+}
+
+// presentedCertificate connects and gives the certificate the server
+// presented, in DER.
+func presentedCertificate(cfg mssql.Config) ([]byte, error) {
+	c, err := settings(cfg)
+	if err != nil {
+		return nil, err
+	}
+	var der []byte
+	c.TLSConfig.VerifyPeerCertificate = func(raw [][]byte, _ [][]*x509.Certificate) error {
+		der = raw[0]
+		return nil
+	}
+	db := sql.OpenDB(mssqldb.NewConnectorConfig(c))
+	defer db.Close()
+	if err := db.Ping(); err != nil {
+		return nil, err
+	}
+	if der == nil {
+		return nil, errors.New("no certificate was presented")
+	}
+	return der, nil
+}
+
+// settings is what the driver is given, as a value: no connection URL holds
+// the password.
+func settings(cfg mssql.Config) (msdsn.Config, error) {
 	host := cfg.Host
 	if cfg.HostNameInCertificate != "" {
 		host = cfg.HostNameInCertificate
 	}
 	tls, err := msdsn.SetupTLS("", "", cfg.TrustServerCertificate, host, "")
 	if err != nil {
-		return nil, err
+		return msdsn.Config{}, err
 	}
-	// The settings are given as a value: no connection URL holds the
-	// password.
-	return sql.OpenDB(mssqldb.NewConnectorConfig(msdsn.Config{
+	return msdsn.Config{
 		Host: cfg.Host, Port: uint64(cfg.Port), Database: cfg.Database, User: cfg.User, Password: cfg.Password,
 		Encryption: msdsn.EncryptionRequired, TLSConfig: tls, TrustServerCertificate: cfg.TrustServerCertificate,
 		HostInCertificateProvided: cfg.HostNameInCertificate != "",
@@ -71,7 +102,7 @@ func openSQLServer(cfg mssql.Config) (*sql.DB, error) {
 		DialTimeout:               15 * time.Second,
 		KeepAlive:                 30 * time.Second,
 		Encoding:                  msdsn.EncodeParameters{Timezone: time.UTC},
-	})), nil
+	}, nil
 }
 
 // statements is what a pool of connections and a transaction share.

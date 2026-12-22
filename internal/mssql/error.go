@@ -43,9 +43,3 @@ func (e *Error) Has(number int) bool {
 	}
 	return false
 }
-
-// CertificateAdvice is what scoot advises after a certificate refusal, in
-// the project file's own keys.
-const CertificateAdvice = "Give scoot the CA that issued the server's certificate by setting SSL_CERT_FILE to a bundle holding it; " +
-	"or set host_name_in_certificate to the name the certificate was issued for; " +
-	"or set trust_server_certificate: true to accept the certificate without verifying it"

@@ -638,6 +638,7 @@ func instanceConfig(s project.ResolvedEnvironment) mssql.Config {
 	return mssql.Config{
 		Host: s.Host, Port: s.Port, Database: s.Database, User: s.User, Password: s.Password,
 		TrustServerCertificate: s.TrustServerCertificate, HostNameInCertificate: s.HostNameInCertificate,
+		Encrypt: s.Encrypt, Certificate: s.Certificate, ServerCertificate: s.ServerCertificate, TLSMin: s.TLSMin,
 	}
 }
 
