@@ -238,10 +238,13 @@ func TestAStatementThatWaitsPastTheLockWaitFailsWithALockTimeout(t *testing.T) {
 
 // relay stands between scoot and SQL Server 2019 and passes every byte on,
 // until it is told to hold: then what either end sends goes no further, as
-// when something between them stops carrying the connection.
+// when something between them stops carrying the connection. Told to lag,
+// it passes each piece on that long after it came, as a busy machine or
+// network might.
 type relay struct {
 	listener net.Listener
 	holding  atomic.Bool
+	lag      atomic.Int64
 	mu       sync.Mutex
 	conns    []net.Conn
 }
@@ -287,6 +290,7 @@ func (r *relay) pass(to, from net.Conn) {
 			continue
 		}
 		if n > 0 {
+			time.Sleep(time.Duration(r.lag.Load()))
 			if _, err := to.Write(buf[:n]); err != nil {
 				return
 			}
@@ -408,9 +412,39 @@ func TestACommitOrRollbackTheServerDoesNotAnswerEndsWithTheConnectionClosed(t *t
 	})
 }
 
+// A keep-alive that is answered late, after the next one was due, is still
+// answered: the transaction goes on.
+func TestAKeepAliveAnsweredAfterItsIntervalKeepsTheTransaction(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	bg := context.Background()
+	through := newRelay(t, environment(t))
+	srv, err := mssql.Connect(bg, environment(t, func(c *mssql.Config) { c.Port = through.port() }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(srv.Close)
+	srv.KeepAliveEvery(100 * time.Millisecond)
+	tx, err := srv.Begin(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(tx.Rollback)
+	// Each way takes 300 ms: a keep-alive is answered well past its
+	// interval, and well within a minute.
+	through.lag.Store(int64(300 * time.Millisecond))
+	time.Sleep(1500 * time.Millisecond)
+	if _, err := tx.Exec(bg, "CREATE TABLE "+f.Table("after_slow_keep_alives")+" (id int)"); err != nil {
+		t.Errorf("a statement after slow keep-alives: %v", err)
+	}
+	if err := tx.Commit(bg); err != nil {
+		t.Error(err)
+	}
+}
+
 // A keep-alive the server does not answer in time fails the transaction as
 // a lost connection that names the server, not as a deadline of scoot's
-// own: the next statement says so.
+// own: the next statement says so, and how long it waited.
 func TestAKeepAliveTheServerDoesNotAnswerIsALostConnection(t *testing.T) {
 	t.Parallel()
 	testdb.New(t)
@@ -423,6 +457,7 @@ func TestAKeepAliveTheServerDoesNotAnswerIsALostConnection(t *testing.T) {
 	t.Cleanup(srv.Close)
 	srv.EndWait(500 * time.Millisecond)
 	srv.KeepAliveEvery(300 * time.Millisecond)
+	srv.KeepAliveWait(200 * time.Millisecond)
 	tx, err := srv.Begin(bg)
 	if err != nil {
 		t.Fatal(err)
@@ -437,6 +472,7 @@ func TestAKeepAliveTheServerDoesNotAnswerIsALostConnection(t *testing.T) {
 		t.Fatalf("Exec returned %v (%T), want a *mssql.Error", err, err)
 	}
 	want := fmt.Sprintf("the connection to the SQL Server at %s:%d was lost", environment(t).Host, through.port())
+	want += ": it did not answer a keep-alive within 200ms"
 	if !strings.Contains(e.Text, want) || strings.Contains(e.Text, "deadline") {
 		t.Errorf("the error says %q, want one that says %q", e.Text, want)
 	}
