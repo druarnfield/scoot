@@ -43,7 +43,7 @@ tags: [nightly]
 | `scoot run` | Runs the selected pipelines, one at a time, against one environment |
 | `scoot status` | Shows how each pipeline's last run ended |
 | `scoot doctor` | Checks that the container can run the project |
-| `scoot --version` | Prints the engine, DuckDB and extension versions |
+| `scoot --version` | Prints the engine and DuckDB versions |
 
 ```sh
 docker run --rm --env-file dev.env -v "$PWD":/project:ro scoot:0.3.0 plan

@@ -147,7 +147,7 @@ The scoot program that plans and runs pipelines. It has a version, and a project
 _Avoid_: Runner, CLI (the commands are only how the engine is called)
 
 **Release**:
-The unit of release: one engine version together with the DuckDB version and the extensions it was built with. A release is published as an image, as binaries, or as both, all built from the same commit.
+The unit of release: one engine version together with the DuckDB version it was built with. A release is published as an image, as binaries, or as both, all built from the same commit.
 _Avoid_: Version (a release has a version; the engine version names it), distribution
 
 **Image**:

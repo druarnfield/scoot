@@ -9,8 +9,7 @@ import (
 	"github.com/druarnfield/scoot/internal/testdb"
 )
 
-// The image reads an Oracle source through the driver compiled into it:
-// there is no extension to load, and nothing to install.
+// The image reads an Oracle source through the driver compiled into it.
 func TestImageOracleTablePipeline(t *testing.T) {
 	img := image(t)
 	t.Parallel()

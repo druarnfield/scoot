@@ -13,6 +13,7 @@ import (
 
 	mssqldb "github.com/microsoft/go-mssqldb"
 
+	"github.com/druarnfield/scoot/internal/mssql/encoder"
 	"github.com/druarnfield/scoot/internal/numtext"
 )
 
@@ -60,6 +61,7 @@ func failed(ctx context.Context, address string, err error, at doing) error {
 		server mssqldb.Error
 		dial   *net.OpError
 		lookup *net.DNSError
+		refuse *encoder.Refused
 	)
 	where := "the SQL Server at " + address
 	switch {
@@ -67,6 +69,8 @@ func failed(ctx context.Context, address string, err error, at doing) error {
 		return mine
 	case errors.As(err, &decode):
 		return &Error{Text: decode.Error() + ": scoot cannot read the value; in a query, cast the column or leave it out", Cause: err}
+	case errors.As(err, &refuse):
+		return &Error{Text: fmt.Sprintf("%v. This is a fault in scoot: the check before writing should have stopped the value before anything was sent. Please report it, with the target column's type", refuse), Cause: err}
 	case errors.As(err, &server):
 		return serverError(address, server, at)
 	case certificateRefused(err):

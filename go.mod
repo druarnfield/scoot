@@ -10,6 +10,11 @@ godebug x509negativeserial=1
 
 require (
 	github.com/Azure/go-ntlmssp v0.1.2-0.20261111092545-5846b35b583b
+	// The load's one streaming scan of the extract (internal/mssql) runs on
+	// duckdb_execute_prepared_streaming, a C API call the bindings mark
+	// deprecated: a move to a new DuckDB must check that the call is still
+	// there, or move the scan to what replaces it.
+	github.com/duckdb/duckdb-go-bindings v0.20001.0
 	github.com/duckdb/duckdb-go/v2 v2.20001.0
 	github.com/microsoft/go-mssqldb v1.12.0
 	github.com/sijms/go-ora/v3 v3.0.2-0.20261219212846-827975e1f242
@@ -19,7 +24,6 @@ require (
 
 require (
 	github.com/apache/arrow-go/v18 v18.5.2 // indirect
-	github.com/duckdb/duckdb-go-bindings v0.20001.0 // indirect
 	github.com/go-viper/mapstructure/v2 v2.5.0 // indirect
 	github.com/goccy/go-json v0.12.0 // indirect
 	github.com/golang-sql/civil v0.0.0-20220223132316-b832511892a9 // indirect

@@ -90,11 +90,10 @@ var allowed = map[string][]string{
 	// mssql also reads a SQL Server source through go-mssqldb, and decodes
 	// its rows into the batches of the shared table function (Go drivers
 	// spec #209, change 6).
-	"internal/mssql": in("engine", pure, "duck", "tablefunc"),
+	"internal/mssql": in("engine", pure, "duck", "tablefunc", "mssql/encoder"),
 	// encoder is the bulk encoder, beneath mssql (ADR 0014): DuckDB's vectors
 	// in, the rows of a bulk copy out. It knows no driver and imports nothing
-	// of scoot's; mssql is to be its only importer, from the SQL Server load
-	// cutover (Go drivers spec #209, change 7).
+	// of scoot's; mssql is its only importer.
 	"internal/mssql/encoder": {},
 	// oracle also decodes go-ora's rows into the batches of the shared
 	// table function (Go drivers spec #209, change 4).
@@ -125,9 +124,6 @@ var allowed = map[string][]string{
 	// the access modules scoot's own connection. Only tests import it.
 	"internal/testdb": in("engine", access),
 
-	// The build-time program that installs the extensions (section 16).
-	"internal/tools/extensions": in("engine", "duck"),
-
 	// The program that writes the published JSON Schemas (section 2).
 	"internal/tools/schemas": in("project"),
 
@@ -152,7 +148,7 @@ var allowed = map[string][]string{
 }
 
 // usesDuckDB lists the packages that may import the DuckDB driver: the "Uses
-// DuckDB: Yes" rows of section 17, and the build-time installer through duck.
+// DuckDB: Yes" rows of section 17.
 var usesDuckDB = []string{
 	"internal/engine/local", "internal/duck", "internal/mssql", "internal/mssql/encoder", "internal/oracle", "internal/tablefunc",
 	"internal/state", "internal/pipelinerun", "internal/testdb",
@@ -165,8 +161,8 @@ var usesGoOra = []string{"internal/oracle", "internal/testdb"}
 // usesGoMSSQLDB lists the packages that may import go-mssqldb: the tests'
 // fixtures, and internal/mssql, the driver's only importer in the product,
 // which reads a SQL Server source through it and holds an environment's
-// control transaction, metadata and DDL on it (Go drivers spec #209, changes
-// 6 and 7).
+// control transaction, metadata, DDL and load on it (Go drivers spec #209,
+// changes 6 and 7).
 var usesGoMSSQLDB = []string{"internal/mssql", "internal/testdb"}
 
 // namesNoKind lists the packages that see a source only through extract:
@@ -349,41 +345,6 @@ func packageImports(t *testing.T, root string) map[string][]string {
 func standardLibrary(imp string) bool {
 	first, _, _ := strings.Cut(imp, "/")
 	return !strings.Contains(first, ".")
-}
-
-// The image builds the extension installer from only the packages it copies
-// into that stage, so most edits to scoot do not install the extensions
-// again. Every package of scoot's the installer is built from must be one
-// of them, or the image does not build.
-func TestTheImageCopiesEveryPackageTheExtensionInstallerIsBuiltFrom(t *testing.T) {
-	root, err := filepath.Abs("..")
-	if err != nil {
-		t.Fatal(err)
-	}
-	dockerfile, err := os.ReadFile(filepath.Join(root, "Dockerfile"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, stage, found := strings.Cut(string(dockerfile), "\nFROM base AS extensions-tool\n")
-	if !found {
-		t.Fatal("the Dockerfile has no stage extensions-tool built from base")
-	}
-	stage, _, _ = strings.Cut(stage, "\nFROM ")
-
-	imports := packageImports(t, root)
-	needed := []string{"internal/tools/extensions"}
-	for i := 0; i < len(needed); i++ {
-		for _, imp := range imports[needed[i]] {
-			if dep, own := strings.CutPrefix(imp, modulePath+"/"); own && !slices.Contains(needed, dep) {
-				needed = append(needed, dep)
-			}
-		}
-	}
-	for _, pkg := range needed {
-		if line := "COPY " + pkg + "/ " + pkg + "/\n"; !strings.Contains(stage, line) {
-			t.Errorf("the extensions-tool stage of the Dockerfile lacks %q: the installer is built from %s", strings.TrimSpace(line), pkg)
-		}
-	}
 }
 
 // decoderFiles are scoot's decoders of a SQL Server source's rows.

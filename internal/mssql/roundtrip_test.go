@@ -5,14 +5,12 @@ import (
 	"database/sql"
 	"fmt"
 	"reflect"
-	"regexp"
 	"strings"
 	"testing"
 
 	mssqldb "github.com/microsoft/go-mssqldb"
 
 	"github.com/druarnfield/scoot/internal/duck"
-	"github.com/druarnfield/scoot/internal/engine"
 	"github.com/druarnfield/scoot/internal/mssql"
 	"github.com/druarnfield/scoot/internal/source"
 	"github.com/druarnfield/scoot/internal/testdb"
@@ -21,16 +19,10 @@ import (
 // The round trip of every mapped type (Go drivers spec #209, change 6): a
 // value goes into SQL Server, comes back as the bytes the server sends,
 // through go-mssqldb's raw row sink and scoot's decoders into a DuckDB
-// table, and is held against two things.
-//
-// The recorded answers: for each column, how the server describes it on the
-// wire, the DuckDB type it is staged as, and each value as DuckDB prints it.
-// They were recorded from what the mssql extension staged for the same
-// table, and read over by hand.
-//
-// What mssql_scan stages today for the same query, cell for cell and type
-// for type. This half goes with the extension (change 7): delete scanned
-// and its callers, and the test stands on the recorded answers.
+// table, and is held against the recorded answers: for each column, how the
+// server describes it on the wire, the DuckDB type it is staged as, and each
+// value as DuckDB prints it. They were recorded from what the mssql
+// extension staged for the same table, and read over by hand.
 
 // probe is one column of the round trip: a SQL Server type and the values
 // put in it, as T-SQL expressions.
@@ -259,8 +251,8 @@ const utf8Collation = "Latin1_General_100_CI_AS_SC_UTF8"
 func fill(template, name string) string { return strings.ReplaceAll(template, "{}", name) }
 
 // instance is one SQL Server the round trip reads: the test's own schema on
-// it, a go-mssqldb connection for the decoders, and scoot's own access for
-// what mssql_scan stages.
+// it, a go-mssqldb connection for the decoders, and the DuckDB what is read
+// lands in.
 type instance struct {
 	t      *testing.T
 	schema string
@@ -268,13 +260,16 @@ type instance struct {
 	query  func(tsql string) [][]any
 	conn   *sql.Conn
 	db     *duck.DB
-	// scan is the instance attached to db by the mssql extension.
-	scan *mssql.Server
 	// char is what the reader of a query tells the decoder of its columns.
 	char []bool
 	// cfg is how to reach the instance, for a session of scoot's own.
 	cfg mssql.Config
 }
+
+// asked gives a metadata read its rows through the test's own connection.
+type asked func(tsql string) [][]any
+
+func (q asked) Query(_ context.Context, tsql string) ([][]any, error) { return q(tsql), nil }
 
 // both runs a round trip on SQL Server 2019 and on SQL Server 2017.
 func both(t *testing.T, run func(t *testing.T, s *instance)) {
@@ -291,34 +286,10 @@ func both(t *testing.T, run func(t *testing.T, s *instance)) {
 			} else {
 				s.conn = f.Conn()
 			}
-			s.db, s.scan = scanned(t, cfg)
-			s.cfg = cfg
+			s.db, s.cfg = openDuck(t), cfg
 			run(t, s)
 		})
 	}
-}
-
-// scanned opens a DuckDB with the mssql extension and attaches an instance
-// to it: what the decoders are held against until the extension goes.
-func scanned(t *testing.T, cfg mssql.Config) (*duck.DB, *mssql.Server) {
-	t.Helper()
-	ctx := context.Background()
-	dir, _ := testdb.ExtensionDir()
-	ext, ok := engine.LockedExtension("mssql")
-	if !ok {
-		t.Fatal("the mssql extension is not in the lock")
-	}
-	db, err := duck.Open(ctx, duck.Options{ExtensionDir: dir, Extensions: []engine.Extension{ext}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	srv, err := mssql.Connect(ctx, db, "scanned", cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(srv.Close)
-	return db, srv
 }
 
 // build makes a table of the probes and fills it: row i holds each probe's
@@ -409,13 +380,9 @@ func printed(name, duckType string) string {
 	return "CAST(" + name + " AS VARCHAR)"
 }
 
-// extensionsOwn is the names the mssql extension gives the type of a string
-// with a declared length: each is a VARCHAR.
-var extensionsOwn = regexp.MustCompile(`MSSQL_N?VARCHAR\(\d+\)`)
-
 // compare reads the probes' columns through a query and holds what lands
-// against the recorded answers, then against what mssql_scan stages for the
-// same query.
+// against the recorded answers; then a session of scoot's own stages the
+// same query, and what lands is held against what was decoded.
 func (s *instance) compare(query string, probes []probe, rows int, nullable bool) {
 	s.t.Helper()
 	ctx := context.Background()
@@ -475,15 +442,8 @@ func (s *instance) compare(query string, probes []probe, rows int, nullable bool
 		}
 	}
 
-	// What mssql_scan stages today.
-	const scannedTable = "scanned"
-	if _, err := s.scan.StageByScan(ctx, scannedTable, query); err != nil {
-		s.t.Fatalf("mssql_scan of %s\n%v", query, err)
-	}
-	s.against(decodedTable, scannedTable, probes, rows)
-
 	// The read itself: a session of scoot's own stages the query, and what
-	// lands is held against mssql_scan's too.
+	// lands is held against what the decoders gave above.
 	const readTable = "read_by_session"
 	session, err := mssql.OpenSession(ctx, s.db, s.cfg)
 	if err != nil {
@@ -494,26 +454,15 @@ func (s *instance) compare(query string, probes []probe, rows int, nullable bool
 	if err != nil || n != int64(rows) {
 		s.t.Fatalf("the session staged %d rows, %v; want %d", n, err, rows)
 	}
-	s.against(readTable, scannedTable, probes, rows)
-}
-
-// against holds a table of decoded rows to the one mssql_scan staged: type
-// for type and cell for cell.
-func (s *instance) against(decoded, scannedTable string, probes []probe, rows int) {
-	s.t.Helper()
-	scannedTypes := typesOf(s.t, s.db, scannedTable)
-	for i, typ := range scannedTypes {
-		scannedTypes[i] = extensionsOwn.ReplaceAllString(typ, "VARCHAR")
-	}
-	same(s.t, decoded+": types against mssql_scan's", typesOf(s.t, s.db, decoded), scannedTypes)
-	same(s.t, decoded+": rows against mssql_scan's", textOf(s.t, s.db, "SELECT count(*) FROM "+decoded+" FULL JOIN "+scannedTable+" USING (id)"), []string{fmt.Sprint(rows)})
+	same(s.t, "the session's read: types", typesOf(s.t, s.db, readTable), typesOf(s.t, s.db, decodedTable))
+	same(s.t, "the session's read: rows", textOf(s.t, s.db, "SELECT count(*) FROM "+readTable+" FULL JOIN "+decodedTable+" USING (id)"), []string{fmt.Sprint(rows)})
 	for _, p := range probes {
-		d, m := "d."+p.name, "m."+p.name
+		r, d := "r."+p.name, "d."+p.name
 		for _, differs := range textOf(s.t, s.db, fmt.Sprintf(
-			`SELECT concat_ws(' | ', id, left(coalesce(%[3]s, 'NULL'), 120), left(coalesce(%[4]s, 'NULL'), 120)) FROM %[5]s d FULL JOIN %[6]s m USING (id)
+			`SELECT concat_ws(' | ', id, left(coalesce(%[3]s, 'NULL'), 120), left(coalesce(%[4]s, 'NULL'), 120)) FROM %[5]s r FULL JOIN %[6]s d USING (id)
 			 WHERE %[1]s IS DISTINCT FROM %[2]s OR %[3]s IS DISTINCT FROM %[4]s ORDER BY id`,
-			d, m, printed(d, p.duck), printed(m, p.duck), decoded, scannedTable)) {
-			s.t.Errorf("%s, %s (%s): row, decoded, mssql_scan's: %s", decoded, p.name, p.typ, differs)
+			r, d, printed(r, p.duck), printed(d, p.duck), readTable, decodedTable)) {
+			s.t.Errorf("%s (%s): row, the session's read, decoded: %s", p.name, p.typ, differs)
 		}
 	}
 }
@@ -522,7 +471,7 @@ func TestRoundTripOfEveryMappedType(t *testing.T) {
 	t.Parallel()
 	both(t, func(t *testing.T, s *instance) {
 		object, rows := s.build("every", mapped, true)
-		columns, err := mssql.Columns(context.Background(), s.scan, object)
+		columns, err := mssql.Columns(context.Background(), asked(s.query), object)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -536,7 +485,7 @@ func TestRoundTripOfColumnsThatAreNeverNull(t *testing.T) {
 	t.Parallel()
 	both(t, func(t *testing.T, s *instance) {
 		object, rows := s.build("never_null", neverNull, false)
-		columns, err := mssql.Columns(context.Background(), s.scan, object)
+		columns, err := mssql.Columns(context.Background(), asked(s.query), object)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -551,8 +500,7 @@ func TestRoundTripOfAQuerysUTF8Strings(t *testing.T) {
 	f := testdb.New(t)
 	cfg, _ := testdb.MSSQL(testdb.Database())
 	s := &instance{t: t, schema: f.Schema, exec: f.Exec, query: f.Query, conn: f.Conn()}
-	s.db, s.scan = scanned(t, cfg)
-	s.cfg = cfg
+	s.db, s.cfg = openDuck(t), cfg
 	object, rows := s.build("utf8", utf8Strings, true)
 	// The reader knows a query's columns from the server's description of
 	// it: id is not a char, and c is.

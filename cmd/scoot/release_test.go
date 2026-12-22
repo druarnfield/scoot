@@ -5,12 +5,9 @@ package main_test
 // image tests these need SCOOT_IMAGE and are run by `make test-image`.
 
 import (
-	"archive/tar"
 	"bytes"
-	"compress/gzip"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -49,105 +46,6 @@ func scriptIn(t *testing.T, root string, env []string, name string, args ...stri
 		t.Fatalf("%s: %v", name, err)
 	}
 	return result{cmd.ProcessState.ExitCode(), stdout.String(), stderr.String()}
-}
-
-// archive writes the extension archive of the image under test.
-func archive(t *testing.T) string {
-	t.Helper()
-	file := filepath.Join(t.TempDir(), "scoot-extensions.tar.gz")
-	if r := script(t, nil, "extension-archive.sh", image(t), file); r.code != 0 {
-		t.Fatalf("extension-archive.sh failed:\n%s", r.stderr)
-	}
-	return file
-}
-
-func TestImageRebuildRestoresTheExtensionsFromTheArchive(t *testing.T) {
-	file := archive(t)
-	tag := "scoot-test-restored:" + strings.ReplaceAll(t.Name(), "/", "-")
-	t.Cleanup(func() { docker(t, "image", "rm", "--force", tag) })
-
-	r := script(t, []string{"SCOOT_EXTENSION_ARCHIVE=" + file}, "build-image.sh", tag, "4.5.6")
-	if r.code != 0 {
-		t.Fatalf("the build failed:\n%s", r.stderr)
-	}
-	// The restoring stage has no network, so a build that reaches here did
-	// not install from the community repository.
-	if !strings.Contains(r.stderr+r.stdout, "restored the extensions from the archive") {
-		t.Errorf("the build does not say it restored from the archive")
-	}
-	got := scoot(t, tag, nil, "--version")
-	if want := versionText("4.5.6"); got.code != 0 || got.stdout != want {
-		t.Fatalf("exit %d, stdout %q, stderr %q; want stdout %q", got.code, got.stdout, got.stderr, want)
-	}
-}
-
-// tamper rewrites an archive with one byte added to the named file.
-func tamper(t *testing.T, file, name string) string {
-	t.Helper()
-	in, err := os.Open(file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer in.Close()
-	unzipped, err := gzip.NewReader(in)
-	if err != nil {
-		t.Fatal(err)
-	}
-	out, err := os.Create(filepath.Join(t.TempDir(), "tampered.tar.gz"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer out.Close()
-	zipped, _ := gzip.NewWriterLevel(out, gzip.BestSpeed)
-	from, to := tar.NewReader(unzipped), tar.NewWriter(zipped)
-	found := false
-	for {
-		h, err := from.Next()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		var extra []byte
-		if filepath.Base(h.Name) == name {
-			found, extra = true, []byte{0}
-			h.Size++
-		}
-		if err := to.WriteHeader(h); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := io.Copy(to, from); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := to.Write(extra); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if !found {
-		t.Fatalf("the archive holds no %s", name)
-	}
-	if err := errors.Join(to.Close(), zipped.Close()); err != nil {
-		t.Fatal(err)
-	}
-	return out.Name()
-}
-
-func TestImageRebuildChecksTheArchiveAgainstTheLock(t *testing.T) {
-	const lockedHash = "c07b3b12782c7302aa0b8ef46c327b7f44ad1aabf6725216e66e26b5ad73b9a1"
-	file := tamper(t, archive(t), "mssql.duckdb_extension")
-	tag := "scoot-test-tampered:" + strings.ReplaceAll(t.Name(), "/", "-")
-	t.Cleanup(func() { docker(t, "image", "rm", "--force", tag) })
-
-	r := script(t, []string{"SCOOT_EXTENSION_ARCHIVE=" + file}, "build-image.sh", tag, "4.5.6")
-	if r.code == 0 {
-		t.Fatal("the image built from an archive whose file is not the one the lock names")
-	}
-	for _, want := range []string{"mssql", "the lock expects " + lockedHash} {
-		if !strings.Contains(r.stderr, want) {
-			t.Errorf("the build output does not say %q", want)
-		}
-	}
 }
 
 // registry starts a throwaway registry and returns the repository to publish
@@ -209,9 +107,8 @@ func TestImageReleasePublishesExactlyTheVersionAndOnlyOnce(t *testing.T) {
 	repository, api := registry(t)
 	ref := repository + ":" + version
 	t.Cleanup(func() { docker(t, "image", "rm", "--force", ref) })
-	out := filepath.Join(t.TempDir(), "extensions.tar.gz")
 
-	r := script(t, nil, "release.sh", repository, version, out)
+	r := script(t, nil, "release.sh", repository, version)
 	if r.code != 0 {
 		t.Fatalf("release.sh failed:\n%s", r.stderr)
 	}
@@ -221,9 +118,6 @@ func TestImageReleasePublishesExactlyTheVersionAndOnlyOnce(t *testing.T) {
 	}
 	if first == "" {
 		t.Fatalf("the registry has no %s", ref)
-	}
-	if info, err := os.Stat(out); err != nil || info.Size() == 0 {
-		t.Errorf("no extension archive was written: %v", err)
 	}
 
 	// The published image, not a local one, is the version.
@@ -237,7 +131,7 @@ func TestImageReleasePublishesExactlyTheVersionAndOnlyOnce(t *testing.T) {
 	}
 
 	// The same version released again from different sources: nothing is
-	// pushed, and the archive still comes out, taken from what was published.
+	// pushed.
 	changed := copyRepo(t)
 	main := filepath.Join(changed, "cmd", "scoot", "main.go")
 	src, err := os.ReadFile(main)
@@ -247,8 +141,7 @@ func TestImageReleasePublishesExactlyTheVersionAndOnlyOnce(t *testing.T) {
 	if err := os.WriteFile(main, append(src, "\n// a later edit\n"...), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	again := filepath.Join(t.TempDir(), "extensions.tar.gz")
-	r = scriptIn(t, changed, nil, "release.sh", repository, version, again)
+	r = scriptIn(t, changed, nil, "release.sh", repository, version)
 	if r.code != 0 {
 		t.Fatalf("the second release.sh failed:\n%s", r.stderr)
 	}
@@ -259,14 +152,11 @@ func TestImageReleasePublishesExactlyTheVersionAndOnlyOnce(t *testing.T) {
 	if !slices.Equal(tags, []string{version}) || second != first {
 		t.Errorf("after a second release the registry holds %q at %s, want only %q still at %s", tags, second, version, first)
 	}
-	if info, err := os.Stat(again); err != nil || info.Size() == 0 {
-		t.Errorf("the second release wrote no extension archive: %v", err)
-	}
 }
 
 func TestReleaseRefusesAVersionThatIsNotSemver(t *testing.T) {
 	for _, version := range []string{"latest", "v1.2.3", "1.2", "1.2.3.4", ""} {
-		r := script(t, nil, "release.sh", "localhost:1/scoot", version, filepath.Join(t.TempDir(), "x.tar.gz"))
+		r := script(t, nil, "release.sh", "localhost:1/scoot", version)
 		if r.code == 0 || !strings.Contains(r.stderr, "not a semantic version") {
 			t.Errorf("version %q: exit %d, stderr %q; want a refusal", version, r.code, r.stderr)
 		}

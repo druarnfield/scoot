@@ -1,24 +1,19 @@
 #!/bin/sh
-# Publishes one version of the scoot image and writes its extension archive.
-# The release workflow runs this on a version tag push (step 1 spec,
-# section 16, "Publishing" and "Versions").
+# Publishes one version of the scoot image. The release workflow runs this on
+# a version tag push (step 1 spec, section 16, "Publishing" and "Versions").
 #
-# Usage: scripts/release.sh <repository> <version> <archive.tar.gz>
-#   e.g. scripts/release.sh ghcr.io/druarnfield/scoot 1.2.3 scoot-extensions-1.2.3.tar.gz
+# Usage: scripts/release.sh <repository> <version>
+#   e.g. scripts/release.sh ghcr.io/druarnfield/scoot 1.2.3
 #
 # The image is pushed under exactly one tag, the version: there is no `latest`.
 # A tag is never pushed twice: if the registry already holds the version,
-# nothing is built or pushed, and the archive is taken from the published
-# image, so a release that stopped half way can be run again.
-#
-# SCOOT_EXTENSION_ARCHIVE, if set, is passed on to build-image.sh: the
-# extensions are restored from that archive and not installed.
+# nothing is built or pushed, so a release that stopped half way can be run
+# again.
 set -eu
 
-[ $# -eq 3 ] || { echo "usage: release.sh <repository> <version> <archive.tar.gz>" >&2; exit 2; }
+[ $# -eq 2 ] || { echo "usage: release.sh <repository> <version>" >&2; exit 2; }
 repository=$1
 version=$2
-archive=$3
 scripts=$(cd "$(dirname "$0")" && pwd)
 
 # The engine version is semver, and the git tag is it with a "v" in front.
@@ -51,5 +46,3 @@ else
 	docker push --quiet "$ref"
 	echo "published $ref"
 fi
-
-"$scripts/extension-archive.sh" "$ref" "$archive"

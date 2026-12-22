@@ -7,9 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/druarnfield/scoot/internal/duck"
-	"github.com/druarnfield/scoot/internal/engine"
-
 	"github.com/druarnfield/scoot/internal/mssql"
 	"github.com/druarnfield/scoot/internal/testdb"
 )
@@ -17,8 +14,7 @@ import (
 // A cancelled caller is not kept waiting for a statement SQL Server is
 // silent on: one that waits for a lock, or works a long time before its
 // first row. The driver stops a statement on the environment by telling the
-// server; the extension, which only a test still reads through, cannot, and
-// its caller goes on without it.
+// server.
 func TestACancelledStatementTheServerIsSilentOnReturnsWithoutIt(t *testing.T) {
 	t.Parallel()
 	f := testdb.New(t)
@@ -50,13 +46,6 @@ func TestACancelledStatementTheServerIsSilentOnReturnsWithoutIt(t *testing.T) {
 		})
 		cancelled(t, func(ctx context.Context) error {
 			_, err := f.Server().Query(ctx, silent+"; SELECT 1 AS x")
-			return err
-		})
-	})
-
-	t.Run("a read through the extension", func(t *testing.T) {
-		cancelled(t, func(ctx context.Context) error {
-			_, err := f.Server().StageByScan(ctx, "silent_"+f.Schema, silent+"; SELECT 1 AS x")
 			return err
 		})
 	})
@@ -108,16 +97,9 @@ func TestACancelledStatementTheServerIsSilentOnReturnsWithoutIt(t *testing.T) {
 func TestAnIdleTransactionKeepsItsConnectionInUse(t *testing.T) {
 	t.Parallel()
 	f := testdb.New(t)
-	dir, _ := testdb.ExtensionDir()
 	cfg, _ := testdb.MSSQL(testdb.Database())
 	ctx := context.Background()
-	ext, _ := engine.LockedExtension("mssql")
-	db, err := duck.Open(ctx, duck.Options{ExtensionDir: dir, Extensions: []engine.Extension{ext}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	srv, err := mssql.Connect(ctx, db, "kept", cfg)
+	srv, err := mssql.Connect(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

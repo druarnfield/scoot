@@ -44,7 +44,7 @@ func TestDuckDBIsPinnedOnlyByTheDriverLine(t *testing.T) {
 		rel, _ := filepath.Rel(root, path)
 		name := d.Name()
 		if d.IsDir() {
-			// .cache holds installed extensions; docs are documents;
+			// .cache holds downloaded tools; docs are documents;
 			// testdata is the tests', whose recorded values may hold the
 			// digits of a version by chance; and third_party is the changed
 			// drivers, other people's code whose tables hold them too.

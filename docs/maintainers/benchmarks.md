@@ -55,12 +55,24 @@ Oracle is read through scoot's copy of go-ora and scoot's own decoders. The buil
 
 ## The SQL Server read floor
 
-A SQL Server source is read through scoot's copy of go-mssqldb, by its raw row sink, and scoot's own decoders. The build is held to a floor (the Go drivers spec, #209, as amended on #221): each of three tables lands in no more than 1.25 times the time `mssql_scan` of the `mssql` extension took to land it, on one stream, at 16 K packets.
+A SQL Server source is read through scoot's copy of go-mssqldb, by its raw row sink, and scoot's own decoders. The build was held to a floor (the Go drivers spec, #209, as amended on #221): each of three tables landed in no more than 1.25 times the time `mssql_scan` of the `mssql` extension took to land it, on one stream, at 16 K packets.
 
-- It is measured on a GitHub runner, not a development machine, by the workflow `SQL Server read floor`, which is started by hand and repeated (`gh workflow run "SQL Server read floor"`). No pull request runs it. Ratios compare within a job only.
-- The measurement is `TestSQLServerReadFloor` in `internal/mssql`, run by `make test-mssql-floor`. It makes the spec's three tables in the SQL Server 2019 of the test databases: a fact table of 5,000,000 rows and 10 columns, a wide table of 2,000,000 rows and 30 columns, and a text table of 2,000,000 rows and 9 columns, six of them `varchar` in a Latin1 collation. `ROWS` is the fact table's rows, for a quick run on a smaller size (`make test-mssql-floor ROWS=500000`); the other two tables have two rows for each five of it.
-- Each table is read five times by each side, turn about, into a DuckDB table, on one stream: the extension through `mssql_scan`, as a source was read before the cutover, and scoot through its read of a table. Both send SQL Server the SELECT scoot generates for the table.
-- A table's figure is the middle one of its five rounds' ratios, scoot's time over the extension's. The job's summary has a row for each table, and the job fails when any is over 1.25. The prototype of the sink gave 1.17 to 1.19 on the fact table, 1.03 to 1.08 on the wide one and 1.03 to 1.05 on the text one.
-- It is to be measured before the SQL Server read cutover is merged, and the runs recorded on the cutover's ticket.
-- A move of go-mssqldb, or a change to the decoders or the table function, is a reason to measure it again.
-- The extension is the yardstick, so the measurement goes when the extension does (the SQL Server target cutover), and the floor is then held by the figure last recorded.
+Scoot loads no extension, so there is nothing to measure it beside, and the floor is held by the figure last recorded, on #221 (two attempts on an `ubuntu-24.04` runner, scoot's time over the extension's, the middle of five rounds):
+
+| Table | Attempt 1 | Attempt 2 |
+|---|---|---|
+| Fact, 5,000,000 rows and 10 columns | 1.17 | 1.19 |
+| Wide, 2,000,000 rows and 30 columns | 1.10 | 1.08 |
+| Text, 2,000,000 rows and 9 columns, six of them `varchar` in a Latin1 collation | 1.07 | 1.01 |
+
+## The SQL Server write floor
+
+The load is written by scoot's bulk encoder through scoot's copy of go-mssqldb (ADR 0014). The build is held to a floor: scoot's load of each of three tables, a fact table, a wide table and a text table of non-ASCII `varchar` in a Latin1 collation, takes no more than 1.25 times the time the `mssql` extension takes to load the same table, at 1, 4 and 8 load connections.
+
+- It is measured on a GitHub runner, not a development machine, by the workflow `SQL Server write floor`, which is started by hand (`gh workflow run "SQL Server write floor"`). No pull request runs it. Ratios compare within a job only.
+- The measurement is `TestSQLServerWriteFloor` in `internal/mssql`, run by `make test-mssql-write-floor`. It makes the read floor's three tables in DuckDB and loads each into an empty heap in the SQL Server 2019 of the test databases, three times by each side at each number of connections, turn about. `ROWS` is the fact table's rows, for a quick run on a smaller size (`make test-mssql-write-floor ROWS=500000`).
+- The extension's side is what scoot did with it before the cutover: the extract cut into one slice for each 100,000 rows up to the connections, each slice one `INSERT` through the attached catalog in a transaction of its own, with `mssql_insert_bcp_threshold = 1`. The `mssql` extension is installed from the community repository, into a DuckDB of the test's own, for this measurement alone.
+- A figure is the middle one of its three rounds' ratios, scoot's time over the extension's. The job's summary has a row for each table at each number of connections, and the job fails when any is over 1.25.
+- It is to be measured before the SQL Server load cutover is merged, and the run recorded on the cutover's ticket.
+- A move of go-mssqldb or DuckDB, or a change to the encoder or the load, is a reason to measure it again.
+- When the extension can no longer be installed for scoot's DuckDB, the measurement goes and the floor is held by the figure last recorded.

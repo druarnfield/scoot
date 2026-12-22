@@ -1,8 +1,8 @@
 name: Release
 
 # A version tag push (v1.2.3) builds the image, publishes it to GHCR tagged
-# 1.2.3 and nothing else, and attaches the extension directory to the GitHub
-# release as an archive. docs/maintainers/releasing.md is the maintainer's side.
+# 1.2.3 and nothing else, and creates the GitHub release.
+# docs/maintainers/releasing.md is the maintainer's side.
 on:
   push:
     tags:
@@ -10,7 +10,7 @@ on:
       - "v[0-9]+.[0-9]+.[0-9]+-*"
 
 permissions:
-  contents: write # create the release and attach the archive
+  contents: write # create the release
   packages: write # push to GHCR
 
 # One release of a tag at a time, and never cancelled half way.
@@ -39,21 +39,7 @@ jobs:
           {
             echo "VERSION=$version"
             echo "REPOSITORY=ghcr.io/$(echo "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
-            echo "ARCHIVE=scoot-extensions-$version.tar.gz"
           } >>"$GITHUB_ENV"
-
-      # A rebuild of a version that was released before restores the extension
-      # directory from that release's archive and does not install: the
-      # community repository may no longer hold the files it was built with.
-      # build-image.sh reads SCOOT_EXTENSION_ARCHIVE; the files are checked
-      # against the lock either way.
-      - name: Restore the extension archive of an earlier release of this tag
-        run: |
-          if gh release download "$TAG" --pattern "$ARCHIVE" --dir "$RUNNER_TEMP/restore"; then
-            echo "SCOOT_EXTENSION_ARCHIVE=$RUNNER_TEMP/restore/$ARCHIVE" >>"$GITHUB_ENV"
-          else
-            echo "no archive for $TAG yet: the extensions are installed"
-          fi
 
       - name: Format and vet
         run: make check
@@ -66,19 +52,12 @@ jobs:
         run: echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
 
       # Pushes $REPOSITORY:$VERSION only; there is no `latest`. If the version
-      # is already there nothing is pushed, and the archive is taken from the
-      # published image.
+      # is already there nothing is pushed.
       - name: Publish
-        run: scripts/release.sh "$REPOSITORY" "$VERSION" "$RUNNER_TEMP/$ARCHIVE"
+        run: scripts/release.sh "$REPOSITORY" "$VERSION"
 
-      # An archive already on the release is the record of what that version
-      # was built with: it is never replaced.
-      - name: Attach the extension archive to the release
+      # A run after one that stopped half way may find the release there.
+      - name: Create the GitHub release
         run: |
-          if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --verify-tag --title "$TAG" --generate-notes "$RUNNER_TEMP/$ARCHIVE"
-          elif gh release view "$TAG" --json assets --jq '.assets[].name' | grep -Fxq "$ARCHIVE"; then
-            echo "$TAG already has $ARCHIVE; it is left as it is"
-          else
-            gh release upload "$TAG" "$RUNNER_TEMP/$ARCHIVE"
-          fi
+          gh release view "$TAG" >/dev/null 2>&1 ||
+            gh release create "$TAG" --verify-tag --title "$TAG" --generate-notes

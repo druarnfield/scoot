@@ -151,7 +151,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 		}
 		closeAll()
 	}()
-	st := &stateWriter{db: db, instance: instance, config: instanceConfig(prep.settings)}
+	st := &stateWriter{instance: instance, config: instanceConfig(prep.settings)}
 	tidy = append(tidy, st.close)
 
 	if err := migrate(ctx, instance); err != nil {
@@ -478,7 +478,6 @@ func skipInput(prep *prepared, pipeline *project.Pipeline, e plan.EarlierSuccess
 // fails is tried once more on a fresh connection to the environment; when
 // that fails too the state schema is unwritable and the run stops.
 type stateWriter struct {
-	db     *duck.DB
 	config mssql.Config
 	// instance is the connection in use: the first one, or the latest
 	// reconnect. Pipeline runs use it too.
@@ -521,7 +520,7 @@ func (w *stateWriter) recorded(ctx context.Context, runID, pipeline string, wait
 // reconnect opens a fresh connection to the environment and makes it the
 // one in use. The one before it stays open: see replaced.
 func (w *stateWriter) reconnect(ctx context.Context) (*mssql.Server, error) {
-	fresh, err := mssql.Connect(ctx, w.db, fmt.Sprintf("environment_r%d", len(w.replaced)+1), w.config)
+	fresh, err := mssql.Connect(ctx, w.config)
 	if err != nil {
 		return nil, err
 	}
@@ -621,13 +620,13 @@ func (e *Engine) prepare(c *call, projectDir, environment string, selectors, exc
 }
 
 // connect opens the call's DuckDB and connects to the environment's
-// instance. No source is read through an extension. The caller closes both.
+// instance. The caller closes both.
 func (e *Engine) connect(ctx context.Context, prep *prepared) (*duck.DB, *mssql.Server, error) {
 	db, err := startUp(ctx, e.opts)
 	if err != nil {
 		return nil, nil, err
 	}
-	instance, err := mssql.Connect(ctx, db, "environment", instanceConfig(prep.settings))
+	instance, err := mssql.Connect(ctx, instanceConfig(prep.settings))
 	if err != nil {
 		db.Close()
 		return nil, nil, engine.Errorf(engine.CodeEnvironmentUnreachable, "the environment %s could not be connected to: %v", prep.envName, err)

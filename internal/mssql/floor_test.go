@@ -2,22 +2,23 @@ package mssql_test
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"os"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
-	"github.com/druarnfield/scoot/internal/duck"
 	"github.com/druarnfield/scoot/internal/mssql"
-	"github.com/druarnfield/scoot/internal/source"
+	"github.com/druarnfield/scoot/internal/sqltext"
 	"github.com/druarnfield/scoot/internal/testdb"
 )
 
-// floorTable is one table of the SQL Server read floor: the DuckDB statement
+// floorTable is one table of the SQL Server write floor: the DuckDB statement
 // that makes its rows (one ? for how many), its columns on SQL Server, and
 // its rows for each five of the fact table's.
 type floorTable struct {
@@ -29,10 +30,9 @@ type floorTable struct {
 }
 
 // The three tables of the spec (#209, "The floors and how each is
-// measured"), in the shapes the read rate was first measured on (#161,
-// #231): a fact table of ten NOT NULL columns, 5,000,000 rows; a wide table
-// of thirty columns with about one NULL in twenty, 2,000,000 rows; and a
-// text table of nine, 2,000,000 rows.
+// measured"): a fact table of ten NOT NULL columns, 5,000,000 rows; a wide
+// table of thirty columns with about one NULL in twenty, 2,000,000 rows; and
+// a text table of nine, 2,000,000 rows.
 var floorTables = []floorTable{
 	{
 		name: "fact",
@@ -114,8 +114,8 @@ FROM range(?) t(i)`,
   t0 datetime2(6) NULL, t1 datetime2(0) NULL, dt0 date NULL, b0 bit NULL, bl0 varbinary(50) NULL`,
 		columns: []string{"id", "v0", "v1", "v2", "v3", "v4", "v5", "v6", "v7", "f0", "f1", "f2", "f3", "f4", "i0", "i1", "i2", "i3", "n0", "n1", "s0", "d0", "d1", "d2", "h0", "t0", "t1", "dt0", "b0", "bl0"},
 	},
-	// Six varchar columns in a Latin1 collation, which the generated SELECT
-	// casts to nvarchar on the source, and two nvarchar.
+	// Six varchar columns in a Latin1 collation, holding text that is not
+	// ASCII, and two nvarchar.
 	{
 		name: "text",
 		per5: 2,
@@ -140,115 +140,121 @@ FROM range(?) t(i)`,
 	},
 }
 
-// The SQL Server read floor (Go drivers spec #209 as amended on #221, "The
-// floors and how each is measured"): three tables, each read into a DuckDB
-// table on one stream by the mssql extension's mssql_scan, as a source was
-// read before the cutover, and by scoot's read through go-mssqldb's raw row
-// sink and its own decoders, turn about and repeated. Both sides send SQL
-// Server the same SELECT, the one scoot generates for the table. A table's
-// figure is the middle one of its rounds' ratios, scoot's time over the
-// extension's, and on every table it may be at most 1.25.
+// The SQL Server write floor (Go drivers spec #209, "The floors and how each
+// is measured"): three tables, each loaded into an empty heap at 1, 4 and 8
+// connections by the mssql extension, as scoot loaded before the cutover,
+// and by scoot's load, turn about and repeated. A figure is the middle one
+// of its rounds' ratios, scoot's time over the extension's, and each may be
+// at most 1.25.
+//
+// The extension's side is what scoot did with it: the extract cut into one
+// slice per 100,000 rows up to the connections, each slice one INSERT
+// through the attached catalog in a transaction of its own, every row by
+// the bulk path (mssql_insert_bcp_threshold = 1).
 //
 // It is a measurement, so it runs only when asked, with the fact table's
 // rows in SCOOT_MSSQL_FLOOR_ROWS: 5,000,000 is the spec's size, and the
 // other two tables have two rows for each five of it. `make
-// test-mssql-floor` runs it, and the workflow "SQL Server read floor" runs
-// that on a GitHub runner, started by hand. A development machine's figure
-// is not the floor's. It goes with the extension: when mssql is no longer
-// loaded there is nothing to measure beside.
-func TestSQLServerReadFloor(t *testing.T) {
+// test-mssql-write-floor` runs it, and the workflow "SQL Server write floor"
+// runs that on a GitHub runner, started by hand; it installs the extension
+// from the community repository to do so. A development machine's figure is
+// not the floor's.
+func TestSQLServerWriteFloor(t *testing.T) {
 	factRows, _ := strconv.Atoi(os.Getenv("SCOOT_MSSQL_FLOOR_ROWS"))
 	if factRows <= 0 {
 		t.Skip("a measurement: set SCOOT_MSSQL_FLOOR_ROWS to the fact table's rows, 5000000 for the spec's sizes")
 	}
-	const rounds, floor = 5, 1.25
+	const rounds, floor = 3, 1.25
 	ctx := context.Background()
 	f := testdb.New(t)
 	cfg, _ := testdb.MSSQL(testdb.Database())
 
-	// The extension's side, which also fills the tables: its own DuckDB.
-	before, scan := scanned(t, cfg)
-	// Scoot's side: a DuckDB with no extension, and one connection.
-	after := openDuck(t)
-	session, err := mssql.OpenSession(ctx, after, cfg)
-	if err != nil {
-		t.Fatal(err)
+	// The extension's side: its own DuckDB, set up as scoot set it up.
+	before, version := testdb.Yardstick(t, "mssql")
+	for _, statement := range []string{
+		"SET GLOBAL mssql_query_timeout = 0",
+		"SET GLOBAL mssql_insert_bcp_threshold = 1",
+		fmt.Sprintf("CREATE SECRET floor (TYPE mssql, host %s, port %d, database %s, user %s, password %s, trust_server_certificate true)",
+			sqltext.String(cfg.Host), cfg.Port, sqltext.String(cfg.Database), sqltext.String(cfg.User), sqltext.String(cfg.Password)),
+		"ATTACH '' AS floor (TYPE mssql, SECRET floor)",
+	} {
+		if _, err := before.ExecContext(ctx, statement); err != nil {
+			t.Fatalf("set the extension up: %v", strings.ReplaceAll(err.Error(), cfg.Password, "…"))
+		}
 	}
-	defer session.Close()
+	// Scoot's side: a DuckDB with no extension, and the instance.
+	after := openDuck(t)
+	server := f.Server()
 
-	report := fmt.Sprintf("## SQL Server read floor\n\nEach table read %d times by each side, turn about. A table's figure is the middle one of its rounds' ratios, scoot's time over the extension's. The floor is %.2f on every table.\n\n"+
-		"| table | rows | columns | mssql_scan, middle | scoot, middle | ratio, middle (least to most) | within the floor |\n|---|---|---|---|---|---|---|\n", rounds, floor)
+	report := fmt.Sprintf("## SQL Server write floor\n\nEach table loaded %d times by each side at each number of connections, turn about, beside mssql %s. A figure is the middle one of its rounds' ratios, scoot's time over the extension's. The floor is %.2f on every one.\n\n"+
+		"| table | rows | connections | extension, middle | scoot, middle | ratio, middle (least to most) | within the floor |\n|---|---|---|---|---|---|---|\n", rounds, version, floor)
 	var over []string
 	for _, table := range floorTables {
-		rows := max(factRows/5*table.per5, 1)
+		rows := int64(max(factRows/5*table.per5, 1))
 		name := "floor_" + table.name
 		f.Exec("CREATE TABLE " + f.Table(name) + " (" + table.ddl + ")")
-		if _, err := before.ExecContext(ctx, table.stage, rows); err != nil {
-			t.Fatalf("%s: make the rows: %v", table.name, err)
-		}
-		if err := scan.InvalidateCache(ctx); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := scan.BulkInsert(ctx, testdb.Database(), f.Schema, name, table.columns, "SELECT * FROM floor_stage", int64(rows)); err != nil {
-			t.Fatalf("%s: fill the table: %v", table.name, err)
-		}
-		if _, err := before.ExecContext(ctx, "DROP TABLE floor_stage"); err != nil {
-			t.Fatal(err)
-		}
-		object, err := source.ParseSQLServerObject(f.Table(name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		columns, err := mssql.Columns(ctx, session, object)
-		if err != nil {
-			t.Fatal(err)
-		}
-		statement := source.SQLServerSelect(object, columns)
-
-		var extension, scoot []time.Duration
-		var ratios []float64
-		for round := range rounds {
-			started := time.Now()
-			scannedRows, err := scan.StageByScan(ctx, "floor_read", statement)
-			if err != nil {
-				t.Fatalf("%s: the extension's read: %v", table.name, err)
+		for _, db := range []*sql.DB{before, after.DB} {
+			if _, err := db.ExecContext(ctx, table.stage, rows); err != nil {
+				t.Fatalf("%s: make the rows: %v", table.name, err)
 			}
-			extension = append(extension, time.Since(started))
-
-			started = time.Now()
-			staged, err := session.Stage(ctx, "floor_read", statement, nil)
-			if err != nil {
-				t.Fatalf("%s: scoot's read: %v", table.name, err)
+		}
+		if _, err := before.ExecContext(ctx, "SELECT mssql_invalidate_cache('floor')"); err != nil {
+			t.Fatal(err)
+		}
+		quoted := make([]string, len(table.columns))
+		for i, column := range table.columns {
+			quoted[i] = sqltext.DuckName(column)
+		}
+		columns := strings.Join(quoted, ", ")
+		landed := func(side string, round int) {
+			t.Helper()
+			if got := mssql.Int(f.Query("SELECT COUNT_BIG(*) FROM " + f.Table(name))[0][0]); got != rows {
+				t.Fatalf("%s, round %d: %s landed %d rows, want %d", table.name, round+1, side, got, rows)
 			}
-			scoot = append(scoot, time.Since(started))
-			ratios = append(ratios, float64(scoot[round])/float64(extension[round]))
+			f.Exec("TRUNCATE TABLE " + f.Table(name))
+		}
 
-			if staged != int64(rows) || scannedRows != int64(rows) {
-				t.Fatalf("%s, round %d: scoot staged %d rows and the extension %d, want %d of each", table.name, round+1, staged, scannedRows, rows)
-			}
-			// Neither DuckDB keeps anything between rounds.
-			for _, db := range []*duck.DB{before, after} {
-				if _, err := db.ExecContext(ctx, "DROP TABLE floor_read"); err != nil {
-					t.Fatal(err)
+		for _, connections := range []int{1, 4, 8} {
+			var extension, scoot []time.Duration
+			var ratios []float64
+			for round := range rounds {
+				started := time.Now()
+				if err := loadBySlices(ctx, before, fmt.Sprintf("floor.%s.%s", sqltext.DuckName(f.Schema), sqltext.DuckName(name)), columns, rows, connections); err != nil {
+					t.Fatalf("%s: the extension's load: %v", table.name, err)
 				}
+				extension = append(extension, time.Since(started))
+				landed("the extension", round)
+
+				started = time.Now()
+				if _, err := server.Load(ctx, after, mssql.Load{Database: testdb.Database(), Schema: f.Schema, Table: name, Columns: table.columns,
+					Query: "SELECT " + columns + " FROM floor_stage", Rows: rows, Connections: connections}); err != nil {
+					t.Fatalf("%s: scoot's load: %v", table.name, err)
+				}
+				scoot = append(scoot, time.Since(started))
+				landed("scoot", round)
+				ratios = append(ratios, float64(scoot[round])/float64(extension[round]))
 			}
+			middle := func(times []time.Duration) time.Duration {
+				sorted := slices.Clone(times)
+				slices.Sort(sorted)
+				return sorted[len(sorted)/2]
+			}
+			sort.Float64s(ratios)
+			ratio, within := ratios[len(ratios)/2], "yes"
+			if ratio > floor {
+				within = "**no**"
+				over = append(over, fmt.Sprintf("%s at %d %.2f", table.name, connections, ratio))
+			}
+			report += fmt.Sprintf("| %s | %d | %d | %v | %v | %.2f (%.2f to %.2f) | %s |\n", table.name, rows, connections,
+				middle(extension).Round(time.Millisecond), middle(scoot).Round(time.Millisecond), ratio, ratios[0], ratios[len(ratios)-1], within)
+			t.Logf("%s at %d: the extension %v, scoot %v", table.name, connections, extension, scoot)
 		}
 		f.Exec("DROP TABLE " + f.Table(name))
-
-		middle := func(times []time.Duration) time.Duration {
-			sorted := slices.Clone(times)
-			slices.Sort(sorted)
-			return sorted[len(sorted)/2]
+		for _, db := range []*sql.DB{before, after.DB} {
+			if _, err := db.ExecContext(ctx, "DROP TABLE floor_stage"); err != nil {
+				t.Fatal(err)
+			}
 		}
-		sort.Float64s(ratios)
-		ratio, within := ratios[len(ratios)/2], "yes"
-		if ratio > floor {
-			within = "**no**"
-			over = append(over, fmt.Sprintf("%s %.2f", table.name, ratio))
-		}
-		report += fmt.Sprintf("| %s | %d | %d | %v | %v | %.2f (%.2f to %.2f) | %s |\n", table.name, rows, len(columns),
-			middle(extension).Round(time.Millisecond), middle(scoot).Round(time.Millisecond), ratio, ratios[0], ratios[len(ratios)-1], within)
-		t.Logf("%s: mssql_scan %v, scoot %v", table.name, extension, scoot)
 	}
 	t.Log("\n" + report)
 	if summary := os.Getenv("GITHUB_STEP_SUMMARY"); summary != "" {
@@ -257,6 +263,57 @@ func TestSQLServerReadFloor(t *testing.T) {
 		}
 	}
 	if len(over) > 0 {
-		t.Errorf("scoot's read is over the floor of %.2f times the extension's time on: %s", floor, strings.Join(over, ", "))
+		t.Errorf("scoot's load is over the floor of %.2f times the extension's time on: %s", floor, strings.Join(over, ", "))
 	}
+}
+
+// loadBySlices loads floor_stage through the extension as scoot loaded an
+// extract through it: cut into equal slices, one per 100,000 rows and no
+// more than the connections, each one INSERT in a transaction on a
+// connection of its own.
+func loadBySlices(ctx context.Context, db *sql.DB, table, columns string, rows int64, connections int) error {
+	n := min((rows+mssql.LoadRows-1)/mssql.LoadRows, int64(connections))
+	size, extra := rows/n, rows%n
+	var (
+		wg    sync.WaitGroup
+		mu    sync.Mutex
+		first error
+	)
+	from := int64(0)
+	for i := range n {
+		to := from + size
+		if i < extra {
+			to++
+		}
+		wg.Add(1)
+		go func(from, to int64) {
+			defer wg.Done()
+			err := func() error {
+				conn, err := db.Conn(ctx)
+				if err != nil {
+					return err
+				}
+				defer conn.Close()
+				if _, err := conn.ExecContext(ctx, "BEGIN"); err != nil {
+					return err
+				}
+				if _, err := conn.ExecContext(ctx, fmt.Sprintf("INSERT INTO %s (%s) SELECT %s FROM floor_stage WHERE rowid >= %d AND rowid < %d", table, columns, columns, from, to)); err != nil {
+					_, _ = conn.ExecContext(ctx, "ROLLBACK")
+					return err
+				}
+				_, err = conn.ExecContext(ctx, "COMMIT")
+				return err
+			}()
+			if err != nil {
+				mu.Lock()
+				if first == nil {
+					first = err
+				}
+				mu.Unlock()
+			}
+		}(from, to)
+		from = to
+	}
+	wg.Wait()
+	return first
 }

@@ -20,11 +20,8 @@ import (
 	"testing"
 )
 
-// The versions of the step 1 spec, section 1.
-const (
-	duckDBVersion = "v2.0.1"
-	mssqlVersion  = "v0.3.0"
-)
+// The DuckDB version of the step 1 spec, section 1.
+const duckDBVersion = "v2.0.1"
 
 func image(t *testing.T) string {
 	t.Helper()
@@ -70,7 +67,7 @@ func scoot(t *testing.T, img string, flags []string, args ...string) result {
 }
 
 func versionText(engineVersion string) string {
-	return fmt.Sprintf("scoot %s\nduckdb %s\nmssql %s\n", engineVersion, duckDBVersion, mssqlVersion)
+	return fmt.Sprintf("scoot %s\nduckdb %s\n", engineVersion, duckDBVersion)
 }
 
 var errorLine = regexp.MustCompile(`^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ ERROR - (.+)\n$`)
@@ -155,7 +152,6 @@ func TestImageLabelsCarryTheVersions(t *testing.T) {
 	for label, want := range map[string]string{
 		"org.opencontainers.image.version": imageVersion(),
 		"scoot.duckdb.version":             duckDBVersion,
-		"scoot.extension.mssql.version":    mssqlVersion,
 	} {
 		if got := labels[label]; got != want {
 			t.Errorf("label %s = %q, want %q", label, got, want)
@@ -200,13 +196,18 @@ func files(t *testing.T, img string) map[string]int64 {
 	return found
 }
 
-func TestImageHasNoShellAndPresetsACABundle(t *testing.T) {
+// The image is the binary and what it reads: no shell, and no DuckDB extension,
+// since scoot loads none.
+func TestImageHasNoShellAndNoExtensionAndPresetsACABundle(t *testing.T) {
 	img := image(t)
 	fs := files(t, img)
 
 	for name := range fs {
 		switch path.Base(name) {
 		case "sh", "bash", "dash", "ash", "busybox":
+			t.Errorf("the image holds %s", name)
+		}
+		if strings.HasPrefix(name, "/opt/scoot/extensions") || path.Ext(name) == ".duckdb_extension" {
 			t.Errorf("the image holds %s", name)
 		}
 	}
@@ -225,14 +226,6 @@ func TestImageHasNoShellAndPresetsACABundle(t *testing.T) {
 	}
 	if fs[bundle] == 0 {
 		t.Errorf("SSL_CERT_FILE names %s, which is not a file with content in the image", bundle)
-	}
-
-	// The extension directory, at its fixed path.
-	for _, name := range []string{"mssql"} {
-		file := "/opt/scoot/extensions/" + duckDBVersion + "/linux_amd64/" + name + ".duckdb_extension"
-		if fs[file] == 0 {
-			t.Errorf("the image has no %s", file)
-		}
 	}
 }
 
@@ -265,17 +258,6 @@ func TestImageCarriesTheLicenceTexts(t *testing.T) {
 	}
 }
 
-func TestImageStartUpWithAMissingExtensionFile(t *testing.T) {
-	// An empty directory over the fixed path: the files are gone.
-	r := scoot(t, image(t), []string{"--tmpfs", "/opt/scoot/extensions"}, "--version")
-	msg := wantExitTwo(t, r)
-	for _, want := range []string{"extension_unavailable", "mssql", "expected " + mssqlVersion, "found no file"} {
-		if !strings.Contains(msg, want) {
-			t.Errorf("message %q does not say %q", msg, want)
-		}
-	}
-}
-
 // copyRepo copies what an image build reads, and the scripts, to a temporary
 // directory a test can edit. third_party holds the changed drivers, which
 // the Dockerfile copies because go.mod names them by a replace (ADR 0019).
@@ -303,69 +285,11 @@ func copyRepo(t *testing.T) string {
 	return ctx
 }
 
-// buildVariant builds the image from a copy of the repository in which the
-// lock has been rewritten, and returns its tag and the build's output.
-func buildVariant(t *testing.T, name, version string, editLock func(string) string) (tag string, r result) {
-	t.Helper()
-	ctx := copyRepo(t)
-	lock := filepath.Join(ctx, "internal", "engine", "extensions.lock")
-	data, err := os.ReadFile(lock)
-	if err != nil {
-		t.Fatal(err)
-	}
-	edited := editLock(string(data))
-	if edited == string(data) {
-		t.Fatal("the lock edit changed nothing")
-	}
-	if err := os.WriteFile(lock, []byte(edited), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	tag = fmt.Sprintf("scoot-test-%s:%d", name, os.Getpid())
-	r = docker(t, "build", "--platform", "linux/amd64", "--build-arg", "VERSION="+version, "-t", tag, ctx)
-	t.Cleanup(func() { docker(t, "image", "rm", "--force", tag) })
-	return tag, r
-}
-
-func TestImageStartUpWithAnExtensionAtTheWrongVersion(t *testing.T) {
-	image(t)
-	// The lock expects a version other than the one the installed file
-	// reports. Hashes are checked at build and versions at start-up, so this
-	// image builds and then refuses to start.
-	tag, r := buildVariant(t, "wrong-version", "dev", func(lock string) string {
-		return strings.Replace(lock, mssqlVersion, "v9.9.9", 1)
-	})
-	if r.code != 0 {
-		t.Fatalf("the build failed:\n%s", r.stderr)
-	}
-	msg := wantExitTwo(t, scoot(t, tag, nil, "--version"))
-	for _, want := range []string{"extension_unavailable", "mssql", "expected v9.9.9", "found " + mssqlVersion} {
-		if !strings.Contains(msg, want) {
-			t.Errorf("message %q does not say %q", msg, want)
-		}
-	}
-}
-
-func TestImageBuildFailsOnAHashMismatch(t *testing.T) {
-	image(t)
-	const lockedHash = "c07b3b12782c7302aa0b8ef46c327b7f44ad1aabf6725216e66e26b5ad73b9a1"
-	wrong := strings.Repeat("0", 64)
-	_, r := buildVariant(t, "wrong-hash", "dev", func(lock string) string {
-		return strings.Replace(lock, lockedHash, wrong, 1)
-	})
-	if r.code == 0 {
-		t.Fatal("the image built although an installed file's hash is not the lock's")
-	}
-	for _, want := range []string{"mssql", lockedHash, wrong} {
-		if !strings.Contains(r.stderr, want) {
-			t.Errorf("the build output does not say %q", want)
-		}
-	}
-}
-
 func TestImageEngineVersionIsStampedAtBuild(t *testing.T) {
 	image(t)
-	tag, r := buildVariant(t, "stamped", "7.8.9", func(lock string) string { return lock + "\n" })
+	tag := fmt.Sprintf("scoot-test-stamped:%d", os.Getpid())
+	t.Cleanup(func() { docker(t, "image", "rm", "--force", tag) })
+	r := docker(t, "build", "--platform", "linux/amd64", "--build-arg", "VERSION=7.8.9", "-t", tag, "../..")
 	if r.code != 0 {
 		t.Fatalf("the build failed:\n%s", r.stderr)
 	}
