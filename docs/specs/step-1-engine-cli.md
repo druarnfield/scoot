@@ -80,7 +80,7 @@ Scoot step 1: an engine and its commands, released as one image, that loads Orac
 - Sources: Oracle and SQL Server. Target: one SQL Server instance per environment.
 - Strategies: full, append, group replace.
 - Production: the target is SQL Server 2019 (CU32). SQL Server 2016 and 2017 instances exist only as sources. Oracle sources are 19c Enterprise (19.30, 19.32). Airflow is 3.1.7 with docker provider 4.5.2.
-- Built on DuckDB v2.0.1 through `duckdb-go/v2` v2.20001.0, with the `mssql` extension v0.3.0 and `oracle_scanner` 0.9.0.
+- Built on DuckDB v2.0.1 through `duckdb-go/v2` v2.20001.0, with the `mssql` extension v0.3.0 and `oracle_scanner` 0.9.1.
 - **Not run:** no spike ran against Oracle 19c (they ran against Oracle 26ai Free), nor against SQL Server 2016 or 2017 as a source.
 
 ### 2. Project files

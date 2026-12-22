@@ -129,7 +129,7 @@ func tamper(t *testing.T, file, name string) string {
 }
 
 func TestImageRebuildChecksTheArchiveAgainstTheLock(t *testing.T) {
-	const lockedHash = "6317b0d40718f5789fc470c370ba58aa44201579be55329c4d25eea6d32a8247"
+	const lockedHash = "4ac112ed09942c48623325042f94abb86079c6bc1f1457ecd305353a009cf704"
 	file := tamper(t, archive(t), "oracle_scanner.duckdb_extension")
 	tag := "scoot-test-tampered:" + strings.ReplaceAll(t.Name(), "/", "-")
 	t.Cleanup(func() { docker(t, "image", "rm", "--force", tag) })

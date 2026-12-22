@@ -403,7 +403,7 @@ func TestOracleScannerIsLoadedOnlyWhenASelectedPipelineUsesAnOracleSource(t *tes
 	_, runErr := eng.Run(ctx, engine.RunRequest{ProjectDir: dir, Select: []string{"from_oracle"}})
 	for _, err := range []error{planErr, runErr} {
 		e := engineError(t, err, engine.CodeExtensionUnavailable)
-		for _, want := range []string{"oracle_scanner", "expected 0.9.0", "found no file"} {
+		for _, want := range []string{"oracle_scanner", "expected 0.9.1", "found no file"} {
 			if !strings.Contains(e.Message, want) {
 				t.Errorf("message %q does not say %q", e.Message, want)
 			}

@@ -19,7 +19,7 @@ func TestAnUnstampedBuildReportsDev(t *testing.T) {
 func TestTheLockNamesEachExtensionItsVersionAndItsHash(t *testing.T) {
 	want := []engine.Extension{
 		{Name: "mssql", Version: "v0.3.0", SHA256: "c07b3b12782c7302aa0b8ef46c327b7f44ad1aabf6725216e66e26b5ad73b9a1"},
-		{Name: "oracle_scanner", Version: "0.9.0", SHA256: "6317b0d40718f5789fc470c370ba58aa44201579be55329c4d25eea6d32a8247"},
+		{Name: "oracle_scanner", Version: "0.9.1", SHA256: "4ac112ed09942c48623325042f94abb86079c6bc1f1457ecd305353a009cf704"},
 	}
 	got := engine.Extensions()
 	if len(got) != len(want) {

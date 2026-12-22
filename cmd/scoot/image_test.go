@@ -24,7 +24,7 @@ import (
 const (
 	duckDBVersion = "v2.0.1"
 	mssqlVersion  = "v0.3.0"
-	oracleVersion = "0.9.0"
+	oracleVersion = "0.9.1"
 )
 
 func image(t *testing.T) string {
@@ -320,7 +320,7 @@ func TestImageStartUpWithAnExtensionAtTheWrongVersion(t *testing.T) {
 
 func TestImageBuildFailsOnAHashMismatch(t *testing.T) {
 	image(t)
-	const lockedHash = "6317b0d40718f5789fc470c370ba58aa44201579be55329c4d25eea6d32a8247"
+	const lockedHash = "4ac112ed09942c48623325042f94abb86079c6bc1f1457ecd305353a009cf704"
 	wrong := strings.Repeat("0", 64)
 	_, r := buildVariant(t, "wrong-hash", "dev", func(lock string) string {
 		return strings.Replace(lock, lockedHash, wrong, 1)

@@ -150,7 +150,7 @@ func TestCheckFilesRefusesAHashMismatch(t *testing.T) {
 	if err == nil {
 		t.Fatal("no error for a file whose hash is not the lock's")
 	}
-	for _, want := range []string{"oracle_scanner", wrong, "6317b0d40718f5789fc470c370ba58aa44201579be55329c4d25eea6d32a8247"} {
+	for _, want := range []string{"oracle_scanner", wrong, "4ac112ed09942c48623325042f94abb86079c6bc1f1457ecd305353a009cf704"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error %q does not say %q", err, want)
 		}
