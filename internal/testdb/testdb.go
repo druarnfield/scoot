@@ -366,25 +366,24 @@ func (f *Fixture) Query(tsql string) [][]any {
 // project file.
 func (f *Fixture) Table(name string) string { return f.Schema + "." + name }
 
-// dropSchema is the statements that remove a schema with every table and
-// view in it.
-func dropSchema(name string) []string {
-	schema := sqltext.NString(name)
-	return []string{
-		fmt.Sprintf(`DECLARE @sql nvarchar(max) = N'';
+// emptySchema is the statement that drops every table and view of a schema.
+// The schema itself stays until the binary's database is dropped: DROP SCHEMA
+// deadlocks with the schema list the mssql extension reads inside a load's
+// transaction, and the load of another test then fails with "The server
+// failed to resume the transaction".
+func emptySchema(name string) string {
+	return fmt.Sprintf(`DECLARE @sql nvarchar(max) = N'';
 SELECT @sql += N'DROP ' + CASE WHEN o.type = 'V' THEN N'VIEW ' ELSE N'TABLE ' END + QUOTENAME(s.name) + N'.' + QUOTENAME(o.name) + N';'
 FROM sys.objects o JOIN sys.schemas s ON s.schema_id = o.schema_id
 WHERE s.name = %s AND o.type IN ('U', 'V');
-EXEC(@sql);`, schema),
-		fmt.Sprintf("IF SCHEMA_ID(%s) IS NOT NULL EXEC(N'DROP SCHEMA %s')", schema, sqltext.Bracket(name)),
-	}
+EXEC(@sql);`, sqltext.NString(name))
 }
 
-// drop removes the test's schema with everything in it and the state rows of
-// its project.
+// drop removes everything in the test's schema and the state rows of its
+// project.
 func (f *Fixture) drop() {
 	ctx := context.Background()
-	stmts := dropSchema(f.Schema)
+	stmts := []string{emptySchema(f.Schema)}
 	for _, table := range []string{"pipeline_runs", "targets", "runs"} {
 		stmts = append(stmts, fmt.Sprintf("IF OBJECT_ID(N'_scoot.%s') IS NOT NULL DELETE FROM _scoot.%s WHERE project = %s",
 			table, table, sqltext.NString(f.Project)))
@@ -440,10 +439,8 @@ func (f *Fixture) SQLServer2017() *SQLServer2017 {
 	old := &SQLServer2017{f: f, db: db}
 	old.Exec(fmt.Sprintf("EXEC(N'CREATE SCHEMA %s')", sqltext.Bracket(f.Schema)))
 	f.t.Cleanup(func() {
-		for _, stmt := range dropSchema(f.Schema) {
-			if _, err := execOn(context.Background(), db, stmt); err != nil {
-				f.t.Errorf("clean up SQL Server 2017: %s\n%v", stmt, err)
-			}
+		if _, err := execOn(context.Background(), db, emptySchema(f.Schema)); err != nil {
+			f.t.Errorf("clean up SQL Server 2017: %v", err)
 		}
 	})
 	return old
