@@ -21,6 +21,10 @@ const (
 	// ntlmPath is the one module the XMLA client imports beyond the standard
 	// library (SSAS source spec #123, section 14).
 	ntlmPath = "github.com/Azure/go-ntlmssp"
+	// sharedFunction is the one table function (ADR 0015), and duckDBPath
+	// the one module beyond the standard library it imports.
+	sharedFunction = "internal/tablefunc"
+	duckDBPath     = "github.com/duckdb/duckdb-go/v2"
 )
 
 // The modules of section 17, by their path under internal/.
@@ -71,9 +75,15 @@ var allowed = map[string][]string{
 	"internal/oracle": in("engine", pure, "duck"),
 
 	// ssas is the counterpart of oracle for an SSAS source (SSAS source spec
-	// #123, section 14): it owns the table function, and it is the only
-	// package that imports the XMLA client. Only pipelinerun imports it.
-	"internal/ssas": append(in("engine", pure, "duck"), "internal/xmla"),
+	// #123, section 14): it is the only package that imports the XMLA
+	// client. Its rows reach DuckDB through the shared table function. Only
+	// pipelinerun imports it.
+	"internal/ssas": append(in("engine", pure, "duck", "tablefunc"), "internal/xmla"),
+
+	// tablefunc is the one table function through which rows read in Go
+	// reach DuckDB, for every source kind (ADR 0015). It knows no driver:
+	// beyond DuckDB and the standard library it imports nothing.
+	"internal/tablefunc": in("engine", "duck"),
 
 	// "state imports mssql", is handed a control transaction and never
 	// opens a connection, so it does not import duck.
@@ -103,7 +113,7 @@ var allowed = map[string][]string{
 // usesDuckDB lists the packages that may import the DuckDB driver: the "Uses
 // DuckDB: Yes" rows of section 17, and the build-time installer through duck.
 var usesDuckDB = []string{
-	"internal/engine/local", "internal/duck", "internal/mssql", "internal/oracle", "internal/ssas",
+	"internal/engine/local", "internal/duck", "internal/mssql", "internal/oracle", "internal/tablefunc",
 	"internal/state", "internal/pipelinerun", "internal/testdb",
 }
 
@@ -162,6 +172,8 @@ func TestImportRules(t *testing.T) {
 				}
 			case (pkg == "internal/engine" || slices.Contains(text, pkg)) && !standardLibrary(imp):
 				t.Errorf("%s imports %s; it imports the standard library only", pkg, imp)
+			case pkg == sharedFunction && !standardLibrary(imp) && imp != duckDBPath:
+				t.Errorf("%s imports %s; the shared table function knows no driver, and imports the standard library and %s only", pkg, imp, duckDBPath)
 			case slices.Contains(client, pkg) && !standardLibrary(imp) && !(pkg == "internal/xmla" && imp == ntlmPath):
 				t.Errorf("%s imports %s; the XMLA client imports the standard library and %s only, and its test package the standard library only", pkg, imp, ntlmPath)
 			case strings.HasPrefix(imp, driverPath) && !slices.Contains(usesDuckDB, pkg):

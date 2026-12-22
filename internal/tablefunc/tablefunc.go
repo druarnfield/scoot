@@ -1,0 +1,423 @@
+// Package tablefunc is the one hand-off of rows read in Go into DuckDB, for
+// every source kind that reads them (ADR 0015, superseding ADR 0010 for the
+// hand-off). It knows no driver: a kind's reader decodes each value once
+// into a typed column of a Batch, and Run lands the rows with one DuckDB
+// statement, CREATE TABLE … AS SELECT <stage expressions> FROM the function.
+//
+// What it promises a kind: an error from the reader at any point, even after
+// the last row, fails the DuckDB statement and leaves no extract table; and
+// columns it cannot stage are refused before any DuckDB statement starts.
+// Batch size and queue depth are fixed, and are not settings.
+package tablefunc
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+
+	"github.com/duckdb/duckdb-go/v2"
+
+	"github.com/druarnfield/scoot/internal/duck"
+	"github.com/druarnfield/scoot/internal/sqltext"
+)
+
+// The function's name. Its one argument is the key of a Run, a name made at
+// random for that call and forgotten when it returns, so no statement but
+// the one Run sends can call it.
+const rowsFunction = "scoot_rows"
+
+// batchRows is how many rows a batch holds, one DuckDB vector, and
+// queueDepth how many batches may wait for DuckDB. Memory in Go follows the
+// batches in flight, never the size of the result.
+const (
+	batchRows  = 2048
+	queueDepth = 4
+)
+
+// Kind is the type of a column at the seam, and so of its vector.
+type Kind int
+
+const (
+	// Integer is a BIGINT.
+	Integer Kind = iota
+	// Double is a DOUBLE.
+	Double
+	// Decimal is a DECIMAL(Precision,Scale), set as a count of its
+	// smallest units.
+	Decimal
+	// Text is a VARCHAR.
+	Text
+	// Bytes is a BLOB.
+	Bytes
+	// Boolean is a BOOLEAN.
+	Boolean
+	// Timestamp is a TIMESTAMP, set as microseconds.
+	Timestamp
+)
+
+// String names the kind.
+func (k Kind) String() string {
+	switch k {
+	case Integer:
+		return "integer"
+	case Double:
+		return "double"
+	case Decimal:
+		return "decimal"
+	case Text:
+		return "text"
+	case Bytes:
+		return "bytes"
+	case Boolean:
+		return "boolean"
+	case Timestamp:
+		return "timestamp"
+	}
+	return fmt.Sprintf("kind %d", int(k))
+}
+
+// Column is one column the function returns: its name and its kind.
+type Column struct {
+	Name string
+	Kind Kind
+	// Precision and Scale are a Decimal's.
+	Precision, Scale int
+}
+
+// Valid says whether the function can return the column, and if not, why.
+func (c Column) Valid() error {
+	_, err := c.typeInfo()
+	return err
+}
+
+func (c Column) typeInfo() (duckdb.TypeInfo, error) {
+	switch c.Kind {
+	case Integer:
+		return duckdb.NewTypeInfo(duckdb.TYPE_BIGINT)
+	case Double:
+		return duckdb.NewTypeInfo(duckdb.TYPE_DOUBLE)
+	case Decimal:
+		if c.Precision < 1 || c.Precision > 38 || c.Scale < 0 || c.Scale > c.Precision {
+			return nil, fmt.Errorf("a decimal(%d,%d) has no DuckDB type: the precision is 1 to 38 and the scale 0 to the precision", c.Precision, c.Scale)
+		}
+		return duckdb.NewDecimalInfo(uint8(c.Precision), uint8(c.Scale))
+	case Text:
+		return duckdb.NewTypeInfo(duckdb.TYPE_VARCHAR)
+	case Bytes:
+		return duckdb.NewTypeInfo(duckdb.TYPE_BLOB)
+	case Boolean:
+		return duckdb.NewTypeInfo(duckdb.TYPE_BOOLEAN)
+	case Timestamp:
+		return duckdb.NewTypeInfo(duckdb.TYPE_TIMESTAMP)
+	}
+	return nil, errors.New("no column is of " + c.Kind.String())
+}
+
+// Reader is a kind's side of the hand-off: it reads its source's rows into
+// batches. Read runs on a goroutine of its own, one call at a time.
+type Reader interface {
+	// Read adds rows to b until b is full or the rows have ended, and
+	// reports whether more may follow. An error, with the rows or after
+	// the last, fails the DuckDB statement; Run returns it as it is.
+	Read(b *Batch) (more bool, err error)
+	// Stop makes a Read in progress, or the next, return soon. Run calls
+	// it, from another goroutine, when the DuckDB statement has ended and
+	// the reader has not: nobody is reading for it. Unblocking the driver
+	// is the kind's work.
+	Stop()
+}
+
+// Statement is the DuckDB statement Run sends.
+type Statement struct {
+	// Table is the extract table.
+	Table string
+	// Insert adds the rows to the table that is there, where Run would
+	// otherwise create it.
+	Insert bool
+	// Select is the select list over the function's columns: the stage
+	// expressions. Empty is "*".
+	Select string
+}
+
+// ErrEndedEarly is the error of a DuckDB statement that stopped asking for
+// rows before the reader's had ended. Its table, if Run made one, is dropped.
+var ErrEndedEarly = errors.New("the DuckDB statement ended before the source's rows did")
+
+// Run lands the reader's rows, of these columns, with one DuckDB statement on
+// a DuckDB connection of its own, and returns how many rows it landed. The
+// rows are counted into the context's counter (duck.CountRows) as DuckDB
+// sees them.
+//
+// An error of the reader's is returned as it is. When the context ended
+// first the error is its cause, or holds it (errors.Is); the statement fails and leaves no
+// table, or for an insert none of its rows. Any other error is DuckDB's.
+// Columns the function cannot return are refused before any statement.
+func Run(ctx context.Context, db *duck.DB, st Statement, columns []Column, r Reader) (int64, error) {
+	if len(columns) == 0 {
+		return 0, errors.New("tablefunc: a statement of no columns")
+	}
+	infos := make([]duckdb.ColumnInfo, len(columns))
+	for i, col := range columns {
+		info, err := col.typeInfo()
+		if err != nil {
+			return 0, fmt.Errorf("column %s: %w", col.Name, err)
+		}
+		infos[i] = duckdb.ColumnInfo{Name: col.Name, T: info}
+	}
+	if err := register(ctx, db); err != nil {
+		return 0, err
+	}
+	var random [16]byte
+	if _, err := rand.Read(random[:]); err != nil {
+		return 0, err
+	}
+	key := hex.EncodeToString(random[:])
+	a := newAttempt(ctx, columns, infos)
+	attempts.Store(key, a)
+	defer attempts.Delete(key)
+
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer conn.Close()
+
+	does := "CREATE TABLE %s AS"
+	if st.Insert {
+		does = "INSERT INTO %s"
+	}
+	selected := st.Select
+	if selected == "" {
+		selected = "*"
+	}
+	go a.fill(r)
+	var n int64
+	err = conn.QueryRowContext(ctx, fmt.Sprintf(does+" SELECT %s FROM %s('%s') WHERE %s",
+		sqltext.DuckName(st.Table), selected, rowsFunction, key, duck.RowCounter)).Scan(&n)
+
+	// The statement has ended. A reader still at work has nobody to read
+	// for: it is stopped and waited for.
+	close(a.stop)
+	select {
+	case <-a.read:
+	default:
+		r.Stop()
+		<-a.read
+	}
+	a.mu.Lock()
+	failed, ended := a.err, a.ended
+	a.mu.Unlock()
+	switch {
+	case failed != nil:
+		return 0, failed
+	case err != nil && ctx.Err() != nil:
+		// DuckDB was interrupted by the context before the function saw it.
+		return 0, fmt.Errorf("%w: %w", context.Cause(ctx), err)
+	case err != nil:
+		return 0, err
+	case !ended:
+		if !st.Insert {
+			_, _ = db.ExecContext(context.WithoutCancel(ctx), "DROP TABLE IF EXISTS "+sqltext.DuckName(st.Table))
+		}
+		return 0, ErrEndedEarly
+	}
+	return n, nil
+}
+
+// attempts are the Run calls in flight, by key. An attempt's state lives
+// here and not in the function's bind callback, which DuckDB calls more than
+// once for a statement: every bind of one key is given the same attempt.
+var attempts sync.Map // string -> *attempt
+
+// register makes the function known to the DuckDB, once.
+func register(ctx context.Context, db *duck.DB) error {
+	return db.Once(rowsFunction, func() error {
+		conn, err := db.Conn(ctx)
+		if err != nil {
+			return err
+		}
+		defer conn.Close()
+		key, err := duckdb.NewTypeInfo(duckdb.TYPE_VARCHAR)
+		if err != nil {
+			return err
+		}
+		err = duckdb.RegisterTableUDF(conn, rowsFunction, duckdb.ChunkTableFunction{
+			Config: duckdb.TableFunctionConfig{Arguments: []duckdb.TypeInfo{key}},
+			BindArguments: func(_ map[string]any, args ...any) (duckdb.ChunkTableSource, error) {
+				if len(args) == 1 {
+					if key, ok := args[0].(string); ok {
+						if a, found := attempts.Load(key); found {
+							return a.(*attempt), nil
+						}
+					}
+				}
+				return nil, errors.New(rowsFunction + " is scoot's own: it reads the rows of the source scoot is extracting, and nothing else can call it")
+			},
+		})
+		if err != nil {
+			return fmt.Errorf("register %s: %w", rowsFunction, err)
+		}
+		return nil
+	})
+}
+
+// attempt is one Run's rows on their way into DuckDB.
+type attempt struct {
+	ctx     context.Context
+	columns []Column
+	infos   []duckdb.ColumnInfo
+
+	// queue carries the batches from the reader goroutine to the function.
+	// It is bounded, so a slow DuckDB slows the reader, and closed after
+	// the last batch.
+	queue chan *Batch
+	// free returns the batches the function has emptied to the reader.
+	free chan *Batch
+	// stop is closed when the DuckDB statement has ended.
+	stop chan struct{}
+	// read is closed when the reader goroutine has returned.
+	read chan struct{}
+
+	mu sync.Mutex
+	// err is why the function failed its statement.
+	err error
+	// ended says the function saw the end of the rows.
+	ended bool
+}
+
+func newAttempt(ctx context.Context, columns []Column, infos []duckdb.ColumnInfo) *attempt {
+	return &attempt{
+		ctx: ctx, columns: columns, infos: infos,
+		queue: make(chan *Batch, queueDepth),
+		// Every batch there can be at once: those waiting, the one the
+		// reader fills and the one the function empties.
+		free: make(chan *Batch, queueDepth+2),
+		stop: make(chan struct{}),
+		read: make(chan struct{}),
+	}
+}
+
+// fill is the reader goroutine: it has the reader fill a batch at a time and
+// puts each on the queue, waiting while the queue is full.
+func (a *attempt) fill(r Reader) {
+	defer close(a.read)
+	defer close(a.queue)
+	for {
+		var b *Batch
+		select {
+		case b = <-a.free:
+			b.reset()
+		default:
+			b = newBatch(a.columns)
+		}
+		more, err := r.Read(b)
+		b.err = err
+		select {
+		case a.queue <- b:
+		case <-a.stop:
+			return
+		}
+		if !more || err != nil {
+			return
+		}
+	}
+}
+
+// ColumnInfos, Cardinality and Init make the attempt the function's source.
+func (a *attempt) ColumnInfos() []duckdb.ColumnInfo { return a.infos }
+
+func (a *attempt) Cardinality() *duckdb.CardinalityInfo { return nil }
+
+func (a *attempt) Init() {}
+
+// FillChunk hands DuckDB the next batch. It runs on a DuckDB thread, and
+// watches the context while it waits on the queue.
+func (a *attempt) FillChunk(chunk duckdb.DataChunk) error {
+	for {
+		var (
+			b    *Batch
+			more bool
+		)
+		select {
+		case b, more = <-a.queue:
+		case <-a.ctx.Done():
+			return a.fail(context.Cause(a.ctx))
+		}
+		if !more {
+			a.mu.Lock()
+			a.ended = true
+			a.mu.Unlock()
+			return chunk.SetSize(0)
+		}
+		if b.err != nil {
+			// The rows before the error go with it: the statement fails.
+			return a.fail(b.err)
+		}
+		if b.rows == 0 {
+			continue
+		}
+		if err := a.write(chunk, b); err != nil {
+			return a.fail(err)
+		}
+		rows := b.rows
+		select {
+		case a.free <- b:
+		default:
+		}
+		return chunk.SetSize(rows)
+	}
+}
+
+// fail records why the function failed its statement: the first reason.
+func (a *attempt) fail(err error) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.err == nil {
+		a.err = err
+	}
+	return a.err
+}
+
+// write puts a batch's vectors into the chunk's.
+func (a *attempt) write(chunk duckdb.DataChunk, b *Batch) error {
+	for col := range b.cols {
+		v := &b.cols[col]
+		var err error
+		for row := range b.rows {
+			if v.null[row] {
+				err = chunk.SetValue(col, row, nil)
+			} else {
+				switch v.kind {
+				case Integer:
+					err = duckdb.SetChunkValue(chunk, col, row, v.ints[row])
+				case Double:
+					err = duckdb.SetChunkValue(chunk, col, row, v.floats[row])
+				case Decimal:
+					if v.wide != nil && v.wide[row] != nil {
+						err = duckdb.SetChunkValue(chunk, col, row, v.wide[row])
+					} else {
+						err = duckdb.SetChunkValue(chunk, col, row, v.ints[row])
+					}
+				case Text:
+					err = duckdb.SetChunkValue(chunk, col, row, v.texts[row])
+				case Bytes:
+					err = duckdb.SetChunkValue(chunk, col, row, v.bytes[row])
+				case Boolean:
+					err = duckdb.SetChunkValue(chunk, col, row, v.bools[row])
+				case Timestamp:
+					// The binding takes a timestamp only as a Go time; in
+					// UTC its microseconds are the ones set.
+					err = duckdb.SetChunkValue(chunk, col, row, time.UnixMicro(v.ints[row]).UTC())
+				}
+			}
+			if err != nil {
+				return fmt.Errorf("column %s: %w", a.columns[col].Name, err)
+			}
+		}
+	}
+	return nil
+}

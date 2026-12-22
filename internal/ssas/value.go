@@ -5,8 +5,7 @@ import (
 	"math/big"
 	"strings"
 
-	"github.com/duckdb/duckdb-go/v2"
-
+	"github.com/druarnfield/scoot/internal/tablefunc"
 	"github.com/druarnfield/scoot/internal/xmla"
 )
 
@@ -17,21 +16,22 @@ const (
 	decimalScale = 4
 )
 
-// setValue writes one value into a vector of its column's kind. The error
-// never holds the value.
-func setValue(chunk duckdb.DataChunk, col, row int, kind xmla.Kind, v *xmla.Value) error {
+// setValue decodes one value into the batch's column of its kind. The
+// error never holds the value.
+func setValue(b *tablefunc.Batch, col int, kind xmla.Kind, v *xmla.Value) error {
 	if v.Kind == xmla.Null {
-		return chunk.SetValue(col, row, nil)
+		b.Null(col)
+		return nil
 	}
 	if v.Kind != kind {
 		return errors.New("a value arrived as " + v.Kind.String() + " in a column read as " + kind.String())
 	}
 	switch kind {
 	case xmla.Int:
-		return duckdb.SetChunkValue(chunk, col, row, v.Int)
+		b.Int(col, v.Int)
 	case xmla.Float:
 		// INF and NaN are DuckDB's too: the check before writing meets them.
-		return duckdb.SetChunkValue(chunk, col, row, v.Float)
+		b.Double(col, v.Float)
 	case xmla.Decimal:
 		units, wide, err := fixedDecimal(v.Str, decimalWidth, decimalScale)
 		switch err {
@@ -40,15 +40,17 @@ func setValue(chunk duckdb.DataChunk, col, row int, kind xmla.Kind, v *xmla.Valu
 		case errDecimalDigits:
 			return errors.New("a value has more than fifteen digits before the point, and the column is decimal(19,4)")
 		}
-		return setDecimal(chunk, col, row, units, wide)
+		setDecimal(b, col, units, wide)
 	case xmla.String:
-		return duckdb.SetChunkValue(chunk, col, row, v.Str)
+		b.Text(col, v.Str)
 	case xmla.Time:
-		return duckdb.SetChunkValue(chunk, col, row, v.Time)
+		b.Timestamp(col, v.Time.UnixMicro())
 	case xmla.Bool:
-		return duckdb.SetChunkValue(chunk, col, row, v.Bool)
+		b.Bool(col, v.Bool)
+	default:
+		return errors.New("no vector holds a value of kind " + kind.String())
 	}
-	return errors.New("no vector holds a value of kind " + kind.String())
+	return nil
 }
 
 var (
@@ -97,10 +99,11 @@ func fixedDecimal(text string, width, scale int) (units int64, wide *big.Int, er
 	return units, nil, nil
 }
 
-// setDecimal writes a count of a decimal's smallest units.
-func setDecimal(chunk duckdb.DataChunk, col, row int, units int64, wide *big.Int) error {
+// setDecimal sets a count of a decimal's smallest units.
+func setDecimal(b *tablefunc.Batch, col int, units int64, wide *big.Int) {
 	if wide != nil {
-		return duckdb.SetChunkValue(chunk, col, row, wide)
+		b.WideDecimal(col, wide)
+		return
 	}
-	return duckdb.SetChunkValue(chunk, col, row, units)
+	b.Decimal(col, units)
 }

@@ -19,7 +19,7 @@ import (
 )
 
 func TestCancellingOneChunksContextLeavesTheOtherConnectionsAlone(t *testing.T) {
-	const each = 20 * blockRows
+	const each = 20 * 2048 // twenty of the shared function's batches
 	fields := []xmlatest.Field{{Name: "id", Type: "xsd:long"}}
 	rowset := func(start, n int) string {
 		rows := make([]string, n)

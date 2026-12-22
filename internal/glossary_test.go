@@ -31,6 +31,8 @@ var ordinaryWords = map[string]string{
 	"cast": "SQL's CAST, which scoot writes into the statements it generates",
 	// Avoided for Group.
 	"slice": "the spec's word for the rows of a staged extract one load connection sends (section 9)",
+	// Avoided for Extract, Chunk and Run.
+	"batch": "the spec's and ADR 0015's word for the rows the shared table function hands DuckDB at once, one DuckDB vector",
 	// Avoided for Protected pipeline.
 	"locked": "an extension pinned in extensions.lock",
 	// Avoided for Target.
