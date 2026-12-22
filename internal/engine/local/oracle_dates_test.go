@@ -203,17 +203,11 @@ func TestAnOracleDateWithNoGregorianLabelFailsTheCheck(t *testing.T) {
 		}
 		const what = ", and 14 rows hold an Oracle date the calendar SQL Server uses does not have (a year before 1, or a 29 February of the Julian calendar alone): "
 		const five = "-0001-12-31 00:00:00%[1]s, -0044-03-15 12:34:56%[1]s, 0100-02-29 00:00:00%[1]s, 0200-02-29 00:00:00%[1]s, 0300-02-29 00:00:00%[1]s, …"
-		// The one loss, which the spec accepts: a TIMESTAMP WITH LOCAL TIME
-		// ZONE a query selects as it is arrives from the extension with
-		// each of the twelve leap days already on the day after it, the
-		// same instant as 1 March, so only the years before 1 are found.
-		// SYS_EXTRACT_UTC in the query, as the generated SELECT has it,
-		// keeps them apart.
+		// A TIMESTAMP WITH LOCAL TIME ZONE a query selects as it is is found
+		// too, from oracle_scanner 0.9.1 on. 0.9.0 handed each of the twelve
+		// leap days over already on the day after it, the same instant as
+		// 1 March, so only the years before 1 were found.
 		local := "column TL is " + types[p.Pipeline][2] + what + fmt.Sprintf(five, " +00:00")
-		if p.Pipeline == "from_query" {
-			local = "column TL is datetimeoffset(6), and 2 rows hold an Oracle date the calendar SQL Server uses does not have " +
-				"(a year before 1, or a 29 February of the Julian calendar alone): -0001-12-31 00:00:00 +00:00, -0044-03-15 12:34:56 +00:00;"
-		}
 		says(t, p.Error.Message,
 			"column D is "+types[p.Pipeline][0]+what+fmt.Sprintf(five, ""),
 			"column TS is "+types[p.Pipeline][1]+what+fmt.Sprintf(five, ""),

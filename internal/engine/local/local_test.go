@@ -50,7 +50,7 @@ func TestVersionsReportsTheEngineDuckDBAndEveryLockedExtension(t *testing.T) {
 		DuckDB: "v2.0.1",
 		Extensions: []engine.ExtensionVersion{
 			{Name: "mssql", Version: "v0.3.0"},
-			{Name: "oracle_scanner", Version: "0.9.0"},
+			{Name: "oracle_scanner", Version: "0.9.1"},
 		},
 	}
 	if !reflect.DeepEqual(got, want) {
