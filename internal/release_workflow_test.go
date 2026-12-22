@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"go.yaml.in/yaml/v4"
@@ -12,7 +13,9 @@ import (
 // TestNothingIsReleasedUntilAllThreeArePassed reads the release workflow: one
 // job may write to the repository or the registry, it runs only for a pushed
 // tag, and it waits for the image and both binaries, built and tested (Go
-// drivers spec #209, change R).
+// drivers spec #209, change R). Before anything is built the changed drivers
+// are rebuilt from the Go proxy and their patches (change 6), and what is
+// published is checked against the commit the tag names.
 func TestNothingIsReleasedUntilAllThreeArePassed(t *testing.T) {
 	text, err := os.ReadFile(filepath.Join("..", ".github", "workflows", "release.yml"))
 	if err != nil {
@@ -27,6 +30,7 @@ func TestNothingIsReleasedUntilAllThreeArePassed(t *testing.T) {
 			If          string
 			Needs       []string
 			Permissions permissions
+			Steps       []struct{ Run string }
 		}
 	}
 	if err := yaml.Unmarshal(text, &workflow); err != nil {
@@ -64,6 +68,29 @@ func TestNothingIsReleasedUntilAllThreeArePassed(t *testing.T) {
 	}
 	if want := "github.event_name == 'push' && github.ref_type == 'tag'"; publish.If != want {
 		t.Errorf("publish runs if %q, want %q", publish.If, want)
+	}
+	// The first command the Linux job runs, before the checks and the build.
+	for _, step := range workflow.Jobs["linux"].Steps {
+		if step.Run != "" {
+			if step.Run != "make third-party" {
+				t.Errorf("the Linux job runs %q first, want make third-party, the rebuild check", step.Run)
+			}
+			break
+		}
+	}
+	for _, script := range []string{"scripts/release.sh ", "scripts/release-github.sh "} {
+		found := false
+		for _, step := range publish.Steps {
+			if strings.Contains(step.Run, script) {
+				found = true
+				if !strings.Contains(step.Run, `"$GITHUB_SHA"`) {
+					t.Errorf("publish runs %s without the commit released: %q", script, step.Run)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("publish does not run %s", script)
+		}
 	}
 	for _, need := range []string{"linux", "windows", "archives"} {
 		if !slices.Contains(publish.Needs, need) {

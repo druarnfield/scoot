@@ -1,9 +1,10 @@
 name: Release
 
-# A version tag push (v1.2.3) builds and tests the image, the Linux binary
-# inside it and the Windows binary, all from the tagged commit, and only then
-# publishes: the image to GHCR, tagged 1.2.3 and nothing else, then the GitHub
-# release with both archives and their SHA256SUMS.
+# A version tag push (v1.2.3) checks the changed drivers in third_party/,
+# builds and tests the image, the Linux binary inside it and the Windows
+# binary, all from the tagged commit, and only then publishes: the image to
+# GHCR, tagged 1.2.3 and nothing else, then the GitHub release with both
+# archives and their SHA256SUMS.
 #
 # Run by hand (workflow_dispatch) on a branch, it is a rehearsal: everything
 # up to the archives, under the version given, and nothing is published. The
@@ -52,6 +53,10 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+      # The pull request's required check Changed drivers, before anything is
+      # built: third_party/ is rebuilt from the Go proxy and the patches.
+      - name: Rebuild third_party/ from the Go proxy and the patches
+        run: make third-party
       - name: Format and vet
         run: make check
       - name: Go tests

@@ -55,7 +55,7 @@ It is semver, and the git tag is it with a `v` in front.
    ```
 
 5. The `Release` workflow (`.github/workflows/release.yml`) then runs four jobs:
-   - **Linux binary and image**: the checks, the Go tests that need no database, the image build and the image tests. Those take the binary out of the image as the archive does and start it on CentOS Stream 9 and Ubuntu 22.04.
+   - **Linux binary and image**: the rebuild check of `third_party/` (`make third-party`, the pull request's **Changed drivers**), the checks, the Go tests that need no database, the image build and the image tests. Those take the binary out of the image as the archive does and start it on CentOS Stream 9 and Ubuntu 22.04.
    - **Windows binary**: the pull request's Windows job, with the version stamped in: the build, the Go tests that need no database, and whole pipelines through that `scoot.exe`.
    - **Archives**: both archives, from the tested image and the tested `scoot.exe`.
    - **Publish**, only when the other three have passed: it pushes the image, then makes the GitHub release as a draft, uploads both archives and `SHA256SUMS`, and makes it visible.
