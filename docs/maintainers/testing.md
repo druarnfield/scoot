@@ -64,7 +64,7 @@ make test-one RUN='^TestClusteredIndexReadsTheLiveIndex$' PKG=./internal/mssql
 |---|---|---|
 | `mssql2019` | SQL Server 2019: the target, and a source | `127.0.0.1:11433` |
 | `mssql2017` | SQL Server 2017: a source only | `127.0.0.1:11434` |
-| `oracle` | Oracle XE 21c: a source only | `127.0.0.1:11521`, and TCPS on `11523` |
+| `oracle` | Oracle XE 21c: a source only | `127.0.0.1:11521`, and TCPS on `11524` |
 
 `mssql2017` presents a certificate that names `localhost`, `127.0.0.1` and `::1`, signed by a CA made for the tests; `mssql2019` keeps the nameless one SQL Server makes for itself at each start, which the tests of the certificate advice lean on. The certificate, its key, the CA files and the `mssql.conf` that names them are throwaway fixtures in `internal/testdb/testdata/mssql-tls/`, good until 2046; `make.sh` there makes them again.
 

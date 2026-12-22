@@ -61,7 +61,7 @@ services:
       ORACLE_PASSWORD: ${SCOOT_TEST_DB_PASSWORD:-Scoot-test-0nly}
     ports:
       - "127.0.0.1:${SCOOT_TEST_ORACLE_PORT:-11521}:1521"
-      - "127.0.0.1:${SCOOT_TEST_ORACLE_TCPS_PORT:-11523}:2484"
+      - "127.0.0.1:${SCOOT_TEST_ORACLE_TCPS_PORT:-11524}:2484"
     volumes:
       - ./internal/testdb/testdata/oracle-tcps/server:/tcps-wallet:ro
       - ./internal/testdb/testdata/oracle-tcps/listener.sh:/container-entrypoint-initdb.d/listener.sh:ro
