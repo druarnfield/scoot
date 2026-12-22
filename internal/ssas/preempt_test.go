@@ -3,8 +3,6 @@ package ssas_test
 import (
 	"context"
 	"io"
-	"os"
-	"os/exec"
 	"runtime"
 	"strings"
 	"sync/atomic"
@@ -15,24 +13,11 @@ import (
 	"github.com/druarnfield/scoot/internal/xmla/xmlatest"
 )
 
-// scoot runs with asynchronous preemption off (ADR 0009), so a goroutine in
-// a loop that calls nothing is never taken off its thread. With one thread
-// to run Go on, the row reader in the middle of a long result must still
-// give way to what stops it: the cancel, or the timer of the time limit
-// (acceptance check 18 of the SSAS spec #123). Not parallel: it sets
-// GOMAXPROCS.
-//
-// On Windows scoot leaves asynchronous preemption on (the restart of ADR 0009
-// is built off Windows only), so the test binary there starts itself again
-// with it off and runs the same cases.
-func TestTheRowReaderCanBeStoppedWithAsyncPreemptionOff(t *testing.T) {
-	if !strings.Contains(os.Getenv("GODEBUG"), "asyncpreemptoff=1") {
-		if runtime.GOOS != "windows" {
-			t.Fatalf("the test binary runs with GODEBUG=%q: asynchronous preemption is not off", os.Getenv("GODEBUG"))
-		}
-		withAsyncPreemptionOff(t)
-		return
-	}
+// With one thread to run Go on, the row reader in the middle of a long
+// result must still give way to what stops it: the cancel, or the timer of
+// the time limit (acceptance check 18 of the SSAS spec #123). Not parallel:
+// it sets GOMAXPROCS.
+func TestTheRowReaderCanBeStoppedWithOneThreadToRunOn(t *testing.T) {
 	// A result with no end: however fast the machine, only what stops the
 	// reader ends the read.
 	srv := xmlatest.Start(t, xmlatest.Options{})
@@ -100,30 +85,4 @@ func TestTheRowReaderCanBeStoppedWithAsyncPreemptionOff(t *testing.T) {
 			t.Errorf("the stopped statement left %d rows in the count of rows so far", left)
 		}
 	})
-}
-
-// withAsyncPreemptionOff runs the test again in a new test binary with
-// asyncpreemptoff=1 added to GODEBUG, and fails unless each of its cases
-// passed there.
-func withAsyncPreemptionOff(t *testing.T) {
-	t.Helper()
-	cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$", "-test.count=1", "-test.v")
-	godebug := "asyncpreemptoff=1"
-	for _, kv := range os.Environ() {
-		if value, ok := strings.CutPrefix(kv, "GODEBUG="); ok {
-			if value != "" {
-				godebug = value + "," + godebug
-			}
-			continue
-		}
-		cmd.Env = append(cmd.Env, kv)
-	}
-	cmd.Env = append(cmd.Env, "GODEBUG="+godebug)
-	out, err := cmd.CombinedOutput()
-	for _, want := range []string{"--- PASS: " + t.Name() + "/by_a_cancel", "--- PASS: " + t.Name() + "/by_the_time_limit"} {
-		if err != nil || !strings.Contains(string(out), want) {
-			t.Fatalf("with GODEBUG=%s the test did not pass (%v):\n%s", godebug, err, out)
-		}
-	}
-	t.Logf("passed with GODEBUG=%s", godebug)
 }

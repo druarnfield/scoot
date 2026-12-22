@@ -8,14 +8,8 @@ package mssql
 // An error here says what is wrong with a value and never shows it: the
 // Decoder adds the column and the row.
 //
-// Scoot runs with asynchronous preemption off (ADR 0009), so a loop that
-// calls no function cannot be stopped by the scheduler or the collector. A
-// value arrives by a call, so only a loop inside one value matters, and only
-// a long value's can run long: text is decoded a piece at a time, each
-// piece a call that is not inlined (ucs2Piece), and a long value's pieces
-// go straight into its string (Decoder.longUCS2). Every
-// other loop here ends within the 17 bytes of a decimal or the 36
-// characters of a uniqueidentifier.
+// Text is decoded a piece at a time (ucs2Piece), and a long value's pieces go
+// straight into its string: Decoder.longUCS2 says why.
 
 import (
 	"encoding/binary"
@@ -286,9 +280,7 @@ func appendUCS2(dst, b []byte) ([]byte, error) {
 
 // ucs2Piece decodes a piece of the text and says how much of it it took: a
 // pair cut in two by the end of a piece that is not the last is left for the
-// next. It is not inlined, so that each piece is a function call.
-//
-//go:noinline
+// next.
 func ucs2Piece(dst, b []byte, last bool) ([]byte, int) {
 	i := 0
 	for ; i < len(b); i += 2 {

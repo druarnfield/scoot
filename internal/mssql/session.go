@@ -241,11 +241,6 @@ func (s *Session) Stage(ctx context.Context, duckTable, tsql string, char []bool
 // time, of rows the driver pushes at a sink as they arrive: the statement
 // runs on a goroutine of its own and the driver's goroutine waits, at the
 // row that fills a batch, for the next.
-//
-// Scoot runs with asynchronous preemption off (ADR 0009). The loop over a
-// result's rows is the driver's, and every row of it is calls: the driver's
-// reads of the packet, the decoder of each value, and the sink's row end.
-// Nothing here loops over rows or values without one.
 type reader struct {
 	// ctx is the read's own: the driver is given it with the sink, and the
 	// sink waits on it and on nothing else (Decoder).

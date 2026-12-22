@@ -23,7 +23,6 @@ Pull request CI (`.github/workflows/pull-request.yml`) runs `make check`, `make 
 - **What stays on Linux:** the bash-driven tests (they skip themselves on Windows), the image tests, the lint, the race detector and every database test. With no `SCOOT_TEST_*` variable set, every test that needs a database skips itself.
 - **No pipeline is run.** The job proves the build and the database-free tests only; it does not show that a pipeline runs on Windows.
 - **Line endings.** `.gitattributes` checks every text file out with LF, so the tests that compare committed text (golden files, the JSON schemas) pass on Windows.
-- **Asynchronous preemption** is not turned off on Windows: the restart of ADR 0009 is built off Windows only. `TestTheRowReaderCanBeStoppedWithAsyncPreemptionOff` starts its test binary again with `GODEBUG=asyncpreemptoff=1` there, and runs the same cases.
 - **Owed by the owner, once:** add `Windows build and tests` to the required status checks of `main`. Until it is done a broken Windows build does not block a merge.
 
 ## The race detector
@@ -116,9 +115,9 @@ At each point, for full, append and group replace, a test:
 
 Each then runs again under the same run key and checks the sweep, the state rows, the load table and that no row was loaded twice. An error returned at `after_commit` stands for a `COMMIT` that landed and still answered with an error: scoot reads the pipeline run's row again and believes it.
 
-## Asynchronous preemption is off
+## The preemption signal
 
-Every process that links `internal/duck` (scoot, and the test binary of any package that imports it) starts itself again at once with `asyncpreemptoff=1` added to `GODEBUG`, unless `GODEBUG` already sets `asyncpreemptoff`. The restart was made for the `mssql` extension, which failed a read at random when Go's preemption signal interrupted it on a socket (ADR 0009). Scoot loads no extension now; the restart stays, and the suite runs with preemption off, until a change of its own retires it. Nothing needs setting for `make` or for `go test` run directly. A debugger that does not follow the restart needs `GODEBUG=asyncpreemptoff=1` set before it is attached.
+Go stops a goroutine that has run too long by sending its thread `SIGURG`. Scoot once ran with that turned off, because the `mssql` extension lost connections to the signal (ADR 0009). It runs with it on now, and so does the suite. `TestEveryPathToADatabaseTakesThePreemptionSignal` (`internal/testdb`, Linux only) is the probe that allowed the change: it sends `SIGURG` to every thread of the process every 50 ms while an Oracle read, a SQL Server read, the control transaction and a bulk load each run 10 times, and every run must pass. If a new driver or a C library that waits on a socket fails it, read ADR 0009 before anything else.
 
 ## The live SSAS suite
 

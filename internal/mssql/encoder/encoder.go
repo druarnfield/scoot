@@ -470,8 +470,6 @@ func (e *Encoder) Append(buf []byte, chunk mapping.DataChunk) ([]byte, error) {
 		buf = append(buf, 0xd1) // ROW
 		for i := range e.cols {
 			var kind Kind
-			// A call a value: the loop can be interrupted while scoot runs
-			// with asynchronous preemption off (ADR 0009).
 			if buf, kind = e.cols[i].value(buf, e.data[i], e.mask[i], r); kind != "" {
 				return buf, &Refused{Column: e.cols[i].name, Kind: kind}
 			}
