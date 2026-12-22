@@ -5,6 +5,7 @@ go 1.27
 require (
 	github.com/Azure/go-ntlmssp v0.1.2-0.20261111092545-5846b35b583b
 	github.com/duckdb/duckdb-go/v2 v2.20001.0
+	github.com/sijms/go-ora/v3 v3.0.2-0.20261219212846-827975e1f242
 	go.yaml.in/yaml/v4 v4.0.0
 	golang.org/x/sys v0.41.0
 )
