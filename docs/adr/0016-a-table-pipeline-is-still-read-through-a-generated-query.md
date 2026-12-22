@@ -46,15 +46,15 @@ With the extension, DuckDB typed a query's result and scoot derived the definiti
 
 The alternatives for the empty LOB and the NULL `ROWID` were to tell them apart inside the driver, which needs a fork of go-ora that had not been decided on, and to let an empty LOB in a query load as NULL, which changes loaded values. The alternative for `TIMESTAMP(7–9)` was to learn the digits from a fork or from a describe on the server (`DBMS_SQL.DESCRIBE_COLUMNS3`), to keep a failure no author wants.
 
-### Amendment: row ids and `JSON` in the wrap
+### Amendment: row ids, `JSON` and local time zone timestamps in the wrap
 
 *Added 22 December 2026, with the Oracle read cutover (#218).*
 
-- **A query is also wrapped when its result has a `JSON` column.** The list is `CLOB`, `NCLOB`, `BLOB`, `ROWID`, `UROWID` and `JSON`. The hidden `NVL2(col, 0, 1)` column is added for each LOB only.
+- **A query is also wrapped when its result has a `JSON` column or a `TIMESTAMP WITH LOCAL TIME ZONE`.** The list is `CLOB`, `NCLOB`, `BLOB`, `ROWID`, `UROWID`, `JSON` and `TIMESTAMP WITH LOCAL TIME ZONE`. The hidden `NVL2(col, 0, 1)` column is added for each LOB only.
 - **The wrap reads a row id through `ROWIDTOCHAR(col)` and a `JSON` column through `JSON_SERIALIZE(col RETURNING CLOB)`,** and a `table` pipeline's generated SELECT does the same, with the hidden `NVL2` column beside each `CLOB`, `NCLOB` and `BLOB`. These are three read expressions more than the ones kept above. Oracle then sends a NULL row id as NULL and `JSON` as its text, so neither needs a hidden column.
 - **A row id still lands in the 18 characters of the extended form.** Oracle prints a row id that names no data object, as one written by hand does, in the restricted form. Scoot writes the same block, row and file in the extended form, which is what the extension landed.
 - **An empty LOB loads as empty and a NULL row id as NULL through the wrap.** Both are run, on XE 21.
-- **A `TIMESTAMP WITH LOCAL TIME ZONE` selected as it is has been run through the sink** on XE 21, whose database time zone is an offset: it lands at +00:00 and the twelve dates fail the check. Under a database time zone that names a region it is not run. The fallback is still a hidden `SYS_EXTRACT_UTC` column in the wrap.
+- **A `TIMESTAMP WITH LOCAL TIME ZONE` selected as it is was run through the sink under a database time zone that names a region, and was wrong.** The server sends the value on the database's own clock, so the value decoded as it came was out by the region's offset. It was run by hand on an XE 21 whose pluggable database was set to a region; the test databases keep an offset, where it was right. The fallback this ADR named is therefore in: a query whose result has such a column is wrapped too, and the wrap reads the column through `SYS_EXTRACT_UTC(col)`, as a `table` pipeline's SELECT does. It is not a hidden column beside the author's: the expression takes the column's place under its name. The column still lands at +00:00, cut to microseconds, and the twelve dates still fail the check.
 - **The two refusals keep the codes they had.** An `XMLTYPE` selected as it is blocks `plan` and fails `run` with `source_metadata_failed`, naming the column. An `INTERVAL` of either kind is `refused_type`, under the name `INTERVAL`.
 
 ## Consequences

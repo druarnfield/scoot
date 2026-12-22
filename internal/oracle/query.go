@@ -135,7 +135,12 @@ func (d *Database) StageQuery(ctx context.Context, duckTable, sql string, column
 	statement := source.OracleQuery(sql, named)
 	reads := make([]read, len(named))
 	for i, flag := range source.OracleEmptyFlags(named) {
-		reads[i] = read{name: named[i].Name, flag: flag, rowid: named[i].Type == "ROWID" || named[i].Type == "UROWID"}
+		reads[i] = read{
+			name: named[i].Name, flag: flag,
+			rowid: named[i].Type == "ROWID" || named[i].Type == "UROWID",
+			// Read through SYS_EXTRACT_UTC, as a table's is.
+			utc: named[i].Type == source.OracleLocalTimestamp,
+		}
 	}
 	if statement == sql {
 		// Sent as written: the result is the one already described.

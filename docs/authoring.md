@@ -70,7 +70,7 @@ Oracle takes `host`, `port` (default 1521), `service_name`, `user` and `password
 
 Each part of a target name is a letter or underscore followed by letters, digits and underscores. A table name starting `scoot_load_` is refused, and no two pipelines may share a target, ignoring case, in any environment.
 
-A `query` is sent to the source exactly as written, with one exception on Oracle: a query whose result has a `CLOB`, `NCLOB`, `BLOB`, `ROWID`, `UROWID` or `JSON` column is sent wrapped in a `SELECT` of scoot's, which adds a hidden column for each LOB so scoot can tell NULL from empty. Every other query is still sent as written. A `table` is read through a `SELECT` scoot generates that names every column.
+A `query` is sent to the source exactly as written, with one exception on Oracle: a query whose result has a `CLOB`, `NCLOB`, `BLOB`, `ROWID`, `UROWID`, `JSON` or `TIMESTAMP WITH LOCAL TIME ZONE` column is sent wrapped in a `SELECT` of scoot's, which adds a hidden column for each LOB so scoot can tell NULL from empty, and reads a local-time-zone column at UTC. Every other query is still sent as written. A `table` is read through a `SELECT` scoot generates that names every column.
 
 ## Strategies
 
@@ -163,7 +163,7 @@ In a `query` or `query_file`, scoot applies no read expression, so write the one
 |---|---|---|
 | `FLOAT`, `FLOAT(p)` | `TO_BINARY_DOUBLE(col)`, or declare `{type: float}` | Scoot reads it as exact text, since a binary float cannot hold every `FLOAT`, so it lands as `nvarchar(4000)` with the warning `unknown_string_length` |
 | `TIMESTAMP WITH TIME ZONE` | Convert it in the query to a type that is not text, to the zone you want stored | It is also read as text and lands as `nvarchar(4000)` with the same warning. A value with a region name instead of an offset fails the read. In a `table` pipeline it is refused |
-| `TIMESTAMP WITH LOCAL TIME ZONE` | Nothing is needed | Selected as it is, it lands at `+00:00` as `datetimeoffset(6)`, cut to microseconds, and is checked like any other date: see Oracle dates below. Not run: a database whose `DBTIMEZONE` names a region; write `SYS_EXTRACT_UTC(col)` there until it is |
+| `TIMESTAMP WITH LOCAL TIME ZONE` | Nothing is needed | Selected as it is, it lands at `+00:00` as `datetimeoffset(6)`, cut to microseconds, and is checked like any other date: see Oracle dates below. |
 | `TIMESTAMP(7–9)` | Nothing is needed | Selected as it is, it loads at any date, cut to microseconds |
 | `XMLTYPE` | `XMLSERIALIZE(CONTENT col AS CLOB NO INDENT)` | Otherwise `plan` and `run` refuse the query when it is opened, before any row is read (`source_metadata_failed`, naming the column) |
 | `INTERVAL YEAR TO MONTH`, `INTERVAL DAY TO SECOND` | Cast it, or leave it out | Selected as it is, it is refused in the same place, as `refused_type` |

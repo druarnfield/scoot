@@ -88,22 +88,24 @@ func TestTheOracleSelectUsesTheReadExpressions(t *testing.T) {
 // columns, with the same hidden column and read expressions as a table's
 // (ADR 0016). The line breaks keep a trailing comment of the query to
 // itself.
-func TestAnOracleQueryIsWrappedOnlyForALOBARowIDOrJSON(t *testing.T) {
+func TestAnOracleQueryIsWrappedOnlyForALOBARowIDJSONOrALocalTimeZone(t *testing.T) {
 	const query = "SELECT * FROM t -- newest last"
-	plain := []source.Column{{Name: "ID", Type: "NUMBER"}, {Name: "D", Type: "DATE"}, {Name: "L", Type: "LONG"}, {Name: "X", Type: "TIMESTAMP WITH LOCAL TIME ZONE"}}
+	plain := []source.Column{{Name: "ID", Type: "NUMBER"}, {Name: "D", Type: "DATE"}, {Name: "L", Type: "LONG"}, {Name: "X", Type: "TIMESTAMP WITH TIME ZONE"}}
 	if got := source.OracleQuery(query, plain); got != query {
 		t.Errorf("a query with none of them is sent as %s, want it as written", got)
 	}
 	got := source.OracleQuery(query, []source.Column{
 		{Name: "ID", Type: "NUMBER"}, {Name: "Mixed Case", Type: "NCLOB"}, {Name: "B", Type: "BLOB"},
 		{Name: "RID", Type: "ROWID"}, {Name: "U", Type: "UROWID"}, {Name: "JS", Type: "JSON"},
+		{Name: "TL", Type: "TIMESTAMP WITH LOCAL TIME ZONE"},
 	})
 	want := `SELECT "ID", "Mixed Case", NVL2("Mixed Case", 0, 1) AS "SCOOT_EMPTY_2", "B", NVL2("B", 0, 1) AS "SCOOT_EMPTY_3", ` +
-		`ROWIDTOCHAR("RID") AS "RID", ROWIDTOCHAR("U") AS "U", JSON_SERIALIZE("JS" RETURNING CLOB) AS "JS" FROM (` + "\n" + query + "\n)"
+		`ROWIDTOCHAR("RID") AS "RID", ROWIDTOCHAR("U") AS "U", JSON_SERIALIZE("JS" RETURNING CLOB) AS "JS", ` +
+		`SYS_EXTRACT_UTC("TL") AS "TL" FROM (` + "\n" + query + "\n)"
 	if got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
-	for _, typ := range []string{"CLOB", "NCLOB", "BLOB", "ROWID", "UROWID", "JSON"} {
+	for _, typ := range []string{"CLOB", "NCLOB", "BLOB", "ROWID", "UROWID", "JSON", "TIMESTAMP WITH LOCAL TIME ZONE"} {
 		if got := source.OracleQuery(query, []source.Column{{Name: "C", Type: typ}}); got == query {
 			t.Errorf("a query with a %s column is sent as written", typ)
 		}

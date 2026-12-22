@@ -158,27 +158,22 @@ func TestAWrappedQueryLandsAnEmptyLOBAsEmptyAndANullRowIDAsNull(t *testing.T) {
 	same(t, "the staged columns", l.text(`SELECT column_name FROM (DESCRIBE wrapped)`), []string{"ID", "CL", "NCL", "BL", "RID"})
 }
 
-// A TIMESTAMP WITH LOCAL TIME ZONE that a query selects as it is, in a
-// database whose DBTIMEZONE names a region: the server sends such a value
-// on the database's own clock, which a region's rules move about. It is
-// held against Oracle's own answer, SYS_EXTRACT_UTC of the same value,
+// A TIMESTAMP WITH LOCAL TIME ZONE that a query selects as it is lands as
+// Oracle's own answer for it at UTC, SYS_EXTRACT_UTC of the same value,
 // across both sides of a clock change and back to year 1.
 //
-// The test databases keep DBTIMEZONE at an offset, where this passes
-// whatever the decoder does, so it says so and skips there. It was run by
-// hand against an XE 21 whose pluggable database was set to a region.
-func TestALocalTimeZoneTimestampSelectedAsItIsUnderARegionNamedDBTimeZone(t *testing.T) {
+// The server sends such a value on the database's own clock. Where
+// DBTIMEZONE names a region that clock moves about, and the value decoded
+// as it came was out by the region's offset: run by hand against an XE 21
+// whose pluggable database was set to a region. So a query with such a
+// column is wrapped, and Oracle is asked for it at UTC (ADR 0016). The test
+// databases keep DBTIMEZONE at an offset, where this test passes either
+// way; it is the by-hand run that holds the wrap.
+func TestALocalTimeZoneTimestampSelectedAsItIsIsOraclesOwnUTC(t *testing.T) {
 	t.Parallel()
 	o := testdb.NewOracle(t)
 	ctx := context.Background()
 	d := connected(t)
-	zone, err := d.Query(ctx, "SELECT DBTIMEZONE AS Z FROM DUAL")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if name, _ := zone[0][0].(string); !strings.Contains(name, "/") {
-		t.Skipf("DBTIMEZONE is %v, not a region", zone[0][0])
-	}
 	table := o.CreateTable("LOCAL", "ID NUMBER(4), TL TIMESTAMP WITH LOCAL TIME ZONE")
 	for i, at := range []string{
 		"2024-01-15 12:00:00.000001 +00:00", "2024-07-15 12:00:00.5 +00:00",

@@ -113,6 +113,9 @@ func oracleReadExpression(c Column) string {
 		return "ROWIDTOCHAR(" + q + ")"
 	case "JSON":
 		return "JSON_SERIALIZE(" + q + " RETURNING CLOB)"
+	case OracleLocalTimestamp:
+		// A query's, whose digits are not known: decoded, not read as text.
+		return "SYS_EXTRACT_UTC(" + q + ")"
 	}
 	digits, local, ok := OracleTimestamp(c.Type)
 	if !ok {
@@ -134,30 +137,38 @@ func OracleSelect(object OracleObject, columns []Column) string {
 	return "SELECT " + oracleSelectList(columns) + " FROM " + object.Quoted()
 }
 
+// OracleLocalTimestamp is the name go-ora reports for a TIMESTAMP WITH
+// LOCAL TIME ZONE of a query's result, whatever its digits.
+const OracleLocalTimestamp = "TIMESTAMP WITH LOCAL TIME ZONE"
+
+// oracleWrapped says a query's result column of this type, as go-ora names
+// it, is read through an expression of scoot's.
+func oracleWrapped(typ string) bool {
+	switch typ {
+	case "CLOB", "NCLOB", "BLOB", "ROWID", "UROWID", "JSON", OracleLocalTimestamp:
+		return true
+	}
+	return false
+}
+
 // OracleQuery is the statement sent to read a query's extract, given the
 // result's columns, each Type the name go-ora reports. A query is sent as
-// written unless its result has a LOB, a row id or a JSON column: it is
-// then the source of a SELECT of every one of its columns, in which those
-// are read as a table's are (ADR 0016). The line breaks keep a trailing --
-// comment of the query to itself.
+// written unless its result has a LOB, a row id, a JSON column or a
+// TIMESTAMP WITH LOCAL TIME ZONE: it is then the source of a SELECT of
+// every one of its columns, in which those are read as a table's are (ADR
+// 0016). The server sends a local time zone timestamp on the database's own
+// clock, which a region's rules move about, so Oracle is asked for it at
+// UTC. The line breaks keep a trailing -- comment of the query to itself.
 func OracleQuery(sql string, columns []Column) string {
-	wrapped := false
-	for _, c := range columns {
-		switch c.Type {
-		case "CLOB", "NCLOB", "BLOB", "ROWID", "UROWID", "JSON":
-			wrapped = true
-		}
-	}
-	if !wrapped {
+	if !slices.ContainsFunc(columns, func(c Column) bool { return oracleWrapped(c.Type) }) {
 		return sql
 	}
 	plain := make([]Column, len(columns))
 	for i, c := range columns {
-		// Only those six are read through an expression here: every other
+		// Only those are read through an expression here: every other
 		// column is the author's own to cast.
 		plain[i] = Column{Name: c.Name}
-		switch c.Type {
-		case "CLOB", "NCLOB", "BLOB", "ROWID", "UROWID", "JSON":
+		if oracleWrapped(c.Type) {
 			plain[i].Type = c.Type
 		}
 	}
