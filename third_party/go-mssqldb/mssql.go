@@ -488,8 +488,21 @@ func (d *Driver) connect(ctx context.Context, c *Connector, params msdsn.Config)
 }
 
 func (c *Conn) Close() error {
+	err := c.sess.buf.transport.Close()
+	// A statement that returned early, as one does whose context is done and
+	// whose attention could not be sent, leaves its response reader running,
+	// and that reader reads the buffer. The buffer goes back to the pool,
+	// for the next connection made, only once the reader has ended;
+	// otherwise it is left to the garbage collector.
+	if done := c.sess.readDone; done != nil {
+		select {
+		case <-done:
+		default:
+			return err
+		}
+	}
 	c.sess.buf.bufClose()
-	return c.sess.buf.transport.Close()
+	return err
 }
 
 type Stmt struct {

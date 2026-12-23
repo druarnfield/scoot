@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"reflect"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -255,5 +256,65 @@ func TestACancelledLoadStopsPromptlyAndLandsNothing(t *testing.T) {
 				t.Errorf("a load after the cancelled one: %d rows, %v; want 1", n, err)
 			}
 		})
+	}
+}
+
+// A load cancelled while a connection of it starts its copy leaves the
+// driver's reader of that connection running for a moment. Connections made
+// straight afterwards must share no memory with it: go-mssqldb gave a closed
+// connection's buffer to the next one made, whether or not its reader had
+// ended (#242). Only the race detector sees the difference, so this test
+// holds it in the race-detector run alone.
+func TestAConnectionMadeAfterACancelledLoadSharesNoBufferWithIt(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	f.Exec("CREATE TABLE " + f.Table("dst") + " (id bigint NOT NULL, name nvarchar(40) NULL)")
+	cfg, ok := testdb.MSSQL(testdb.Database())
+	if !ok {
+		t.Skip("no SQL Server to test against")
+	}
+	// An instance of its own, whose pool starts empty.
+	s, err := mssql.Connect(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	db := openDuck(t)
+	for i := range 300 {
+		ctx, cancel := context.WithCancel(context.Background())
+		// Cancelled within the first statements of the copies: the load
+		// traces INSERT BULK just before a connection sends them.
+		after := time.Duration(i%30) * 50 * time.Microsecond
+		var once sync.Once
+		_, err := s.Load(duck.WithTrace(ctx, func(statement string) {
+			if strings.HasPrefix(statement, "INSERT BULK") {
+				once.Do(func() { time.AfterFunc(after, cancel) })
+			}
+		}), db, mssql.Load{
+			Database: testdb.Database(), Schema: f.Schema, Table: "dst", Columns: []string{"id", "name"},
+			Query: "SELECT i AS id, 'x' AS name FROM range(400000) AS r(i)", Rows: 400_000, Connections: 4,
+		})
+		cancel()
+		if err == nil {
+			// The load outran its cancel: nothing was given up this time.
+			f.Exec("TRUNCATE TABLE " + f.Table("dst"))
+			continue
+		}
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("the cancelled load: %v, want one that is context.Canceled", err)
+		}
+		// The load's connections are gone, so these statements make new
+		// ones.
+		var wg sync.WaitGroup
+		for range 6 {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				if _, err := s.Exec(context.Background(), "SELECT 1"); err != nil {
+					t.Errorf("a statement after the cancelled load: %v", err)
+				}
+			}()
+		}
+		wg.Wait()
 	}
 }
