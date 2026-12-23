@@ -77,7 +77,7 @@ The strategy under which each row of the extract replaces the target's row with 
 _Avoid_: Upsert, sync; "merge" for adding rows without a key (that is append)
 
 **Watermark**:
-The greatest value of one declared column among the rows loaded so far, past which the next extract reads. It is load state.
+The greatest value of one declared column among the rows loaded so far, from which the next extract reads on. It is load state.
 _Avoid_: Cursor, bookmark, high-water mark, checkpoint
 
 **Window**:
@@ -86,7 +86,7 @@ _Avoid_: Lookback, overlap, date range
 
 **Fingerprint**:
 A hash and row count that stand for all the rows of one group, by which a pipeline run tells whether the group has changed since it was last loaded. It is load state.
-_Avoid_: Checksum, signature, row hash (a fingerprint covers a group)
+_Avoid_: Checksum, signature (a signature proves who sent a message), row hash (a fingerprint covers a group)
 
 ### Target tables
 
@@ -166,7 +166,7 @@ _Avoid_: Metadata (what a source or SQL Server says about its own tables), state
 
 **Load state**:
 What scoot records about how the rows a target holds were loaded, so that the next pipeline run into that target loads correctly. It is replaced when those rows are discarded. The run record is not load state.
-_Avoid_: Metadata, state (alone), checkpoint
+_Avoid_: Metadata (what a source or SQL Server says about its own tables), state (alone), checkpoint
 
 **Run record**:
 What scoot keeps in an environment about each run and pipeline run: what was asked, what happened and how it ended. It is an account of the past; only the run key's skip lets it change what a later run loads.
@@ -175,6 +175,10 @@ _Avoid_: History, log (the log is what a run prints as it goes), audit trail
 **Target record**:
 What scoot keeps in an environment about each managed target itself: that scoot created it, and its target definitions over time. How its rows were loaded is load state.
 _Avoid_: Catalogue, schema history
+
+**Compatibility contract**:
+The promise that an engine upgrade leaves scoot's records usable: with the project unchanged, the next run of every pipeline loads correctly from what any older engine recorded, and the upgrade never forces a full refresh. It does not promise that an older engine can use what a newer one recorded.
+_Avoid_: "Contract" alone (the JSON documents are a contract too), backwards compatibility, migration guarantee
 
 ### Releasing
 
