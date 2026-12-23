@@ -239,6 +239,13 @@ prototype-watermark:
 	$(DATABASE_ENV) SCOOT_PROTOTYPE_OUT=$(CURDIR)/prototypes/watermark-on-append/transcript \
 	  go test -count=1 -parallel 8 -tags $(STAGE_POINTS_TAG) -run '^TestPrototypeWatermark$$' ./internal/engine/local
 
+## prototype-window: PROTOTYPE (#259), throwaway: run every window scenario and write its transcript
+prototype-window:
+	mkdir -p prototypes/window-on-group-replace/transcript
+	rm -f prototypes/window-on-group-replace/transcript/*.md
+	$(DATABASE_ENV) SCOOT_PROTOTYPE_OUT=$(CURDIR)/prototypes/window-on-group-replace/transcript \
+	  go test -count=1 -parallel 8 -tags $(STAGE_POINTS_TAG) -run '^TestPrototypeWindow$$' ./internal/engine/local
+
 ## test-oracle-floor: the Oracle read floor, scoot's read beside the oracle_scanner extension's on three tables (docs/maintainers/benchmarks.md); ROWS is the fact table's rows, 5000000 for the spec's sizes: make test-oracle-floor ROWS=500000
 ROWS ?= 5000000
 test-oracle-floor: databases

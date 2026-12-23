@@ -91,6 +91,8 @@ type Facts struct {
 	Extract func(ctx context.Context, duckTable string) (int64, error)
 	// After has Extract read only what is past a watermark. PROTOTYPE (#252).
 	After func(column source.Column, value string) error
+	// From has it read a window. PROTOTYPE (#259).
+	From func(column source.Column, period, written, from string)
 }
 
 // reads is what a pipeline asks its source for, as its watermark records it.
@@ -129,7 +131,7 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 		Pipeline: s.Pipeline.Name, Strategy: file.Strategy, ClusteredIndex: file.ClusteredIndex,
 		Overrides: overrides(file), Rename: file.Rename, CreateSchemas: s.CreateSchemas,
 		Protected: file.Protected, FullRefresh: s.FullRefresh,
-		Watermark: file.Watermark, Reads: reads(s.Pipeline),
+		Watermark: file.Watermark, Reads: reads(s.Pipeline), Window: file.Window,
 		Source: plan.Source{
 			Name: s.Source.Name, Type: s.Source.Type, Object: read(s.Pipeline), Query: file.Table == "",
 			Unreachable: s.Unreachable,
@@ -144,7 +146,10 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 		return facts, nil
 	}
 
-	if s.Connection != nil {
+	// A window picks its chunks by what is recorded, so there the source comes
+	// last; otherwise it is read, and let go of, first. PROTOTYPE (#259).
+	sourceLast := file.Window != nil && file.Chunks != nil
+	if s.Connection != nil && !sourceLast {
 		facts.readSource(ctx, s)
 	}
 
@@ -172,6 +177,9 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 				if t.Watermark, t.WatermarkProblem, err = state.ReadWatermark(ctx, s.Environment, s.Project, s.Target.Key()); err != nil {
 					return Facts{}, err
 				}
+				if t.Window, t.WindowProblem, err = state.ReadWindow(ctx, s.Environment, s.Project, s.Target.Key()); err != nil {
+					return Facts{}, err
+				}
 			}
 		}
 	}
@@ -179,6 +187,9 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 		if err := facts.readTarget(ctx, s); err != nil {
 			return Facts{}, err
 		}
+	}
+	if s.Connection != nil && sourceLast {
+		facts.readSource(ctx, s)
 	}
 	return facts, nil
 }
@@ -230,7 +241,15 @@ func (f *Facts) readTarget(ctx context.Context, s Subject) error {
 // readSource opens the pipeline's source query for its columns; a failure is
 // a fact. With no row to read, the query is closed at once.
 func (f *Facts) readSource(ctx context.Context, s Subject) {
-	query, err := s.Connection.Open(ctx, queryOf(s.Pipeline), extract.Options{
+	q := queryOf(s.Pipeline)
+	if s.Pipeline.File.Window != nil && q.Chunks != nil { // PROTOTYPE (#259)
+		q.Within = func(typ string, values []string) (keep []bool, err error) {
+			keep, f.Input.Source.WindowChunks, err = plan.PickChunks(f.Input, typ, values)
+			f.Input.Source.AllChunks = len(values)
+			return keep, err
+		}
+	}
+	query, err := s.Connection.Open(ctx, q, extract.Options{
 		TimeLimit: s.Pipeline.OwnTimeLimit(), Once: s.ColumnsOnly, Progress: s.Progress,
 	})
 	var invalid *extract.InvalidChunkValuesError
@@ -247,7 +266,7 @@ func (f *Facts) readSource(ctx context.Context, s Subject) {
 		query.Close()
 		return
 	}
-	f.Extract, f.After = query.Extract, query.After
+	f.Extract, f.After, f.From = query.Extract, query.After, query.From
 }
 
 // queryOf is the pipeline's source query, with everything of the pipeline a
@@ -256,7 +275,7 @@ func queryOf(p *project.Pipeline) extract.Query {
 	q := extract.Query{
 		Object: p.File.Table, Statement: p.SQL, Language: p.Language,
 		Rename: p.File.Rename, Overrides: overrides(p.File),
-		Watermark: p.File.Watermark != "",
+		Watermark: p.File.Watermark != "" || p.File.Window != nil,
 	}
 	if chunks := p.File.Chunks; chunks != nil {
 		q.Chunks = &extract.Chunks{Type: chunks.Type, Values: chunks.Values, Statement: p.ValuesStatement}

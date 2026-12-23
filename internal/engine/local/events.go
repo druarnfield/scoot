@@ -157,6 +157,23 @@ func pipelineFinished(runID string, pr engine.PipelineResult, applied pipelineru
 		}
 		ev.Message += "; the watermark on " + w.Column + " is " + to
 	}
+	if w := pr.Window; w != nil && pr.Error == nil && pr.RowsInserted != nil { // PROTOTYPE (#259)
+		read := "every period was read"
+		if w.From != nil {
+			read = "read " + w.Column + " from " + *w.From + " on"
+		}
+		if w.OfChunks > 0 {
+			read += fmt.Sprintf(" (%d of %s)", len(w.Chunks), numtext.Count(int64(w.OfChunks), "chunk"))
+		}
+		newest := "none yet"
+		if w.Recorded != nil {
+			newest = *w.Recorded
+		}
+		ev.Message += "; " + read + "; the newest period loaded is " + newest
+		if w.NotBegun > 0 {
+			ev.Message += fmt.Sprintf(", not counting %s still to begin", numtext.Count(int64(w.NotBegun), "period"))
+		}
+	}
 	return ev
 }
 

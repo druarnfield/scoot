@@ -43,6 +43,9 @@ type Query struct {
 	// Watermark says the read may be told to start past a watermark
 	// (SourceQuery.After). PROTOTYPE (#252).
 	Watermark bool
+	// Within picks the chunk values a window reads, out of all there are, by
+	// their type and text. PROTOTYPE (#259).
+	Within func(typ string, values []string) (keep []bool, err error)
 }
 
 // Chunks says where the chunk values of a chunked read come from: Values,
@@ -204,6 +207,14 @@ func (q *SourceQuery) After(column source.Column, value string) error {
 	}
 	d.after(column, value)
 	return nil
+}
+
+// From has Extract read only the periods from this one on. A kind that picks
+// chunks has done so by now. PROTOTYPE (#259).
+func (q *SourceQuery) From(column source.Column, period, written, from string) {
+	if d, ok := q.opened.(*described); ok {
+		d.from(column, period, written, from)
+	}
 }
 
 // Extract reads the rows into a new DuckDB table and returns how many it

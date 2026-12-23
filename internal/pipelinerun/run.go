@@ -321,6 +321,9 @@ func (r *run) stages(ctx context.Context) *failure {
 			return failWith(engine.FailExtractFailed, err, "could not read past the watermark")
 		}
 	}
+	if w := decision.Window; w != nil && w.From != nil { // PROTOTYPE (#259)
+		facts.From(w.Column, w.Declared.Period, w.Written, *w.From)
+	}
 	var extracted atomic.Int64
 	stop := r.progress(engine.StageExtract, started, &extracted)
 	rows, err := facts.Extract(duck.CountRows(ctx, &extracted), stage)
@@ -335,6 +338,10 @@ func (r *run) stages(ctx context.Context) *failure {
 	r.result.ExtractMS = r.finished(engine.StageExtract, started, rows)
 	// Before the check, which rounds a column to its declared type.
 	keeps, f := r.watermark(ctx, stage, decision.Watermark)
+	if f != nil {
+		return f
+	}
+	keepsWindow, f := r.window(ctx, stage, decision.Window) // PROTOTYPE (#259)
 	if f != nil {
 		return f
 	}
@@ -431,6 +438,11 @@ func (r *run) stages(ctx context.Context) *failure {
 			return r.applyFailure(err, "could not change %s", target)
 		}
 	}
+	if !moves { // PROTOTYPE (#259)
+		if err := r.vanished(ctx, control, decision, groupBy, &change); err != nil {
+			return r.applyFailure(err, "could not look for vanished groups in %s", target)
+		}
+	}
 	applyMS := time.Since(started).Milliseconds()
 	// A first run, an append and a group replace discard nothing: a
 	// replaced group's rows are deleted, which the summary counts. A later
@@ -454,7 +466,14 @@ func (r *run) stages(ctx context.Context) *failure {
 	}
 	if err == nil {
 		// Whatever the strategy: only what this run vouches for remains.
-		err = state.ReplaceLoadState(ctx, control, r.Project, target.Key(), r.Pipeline.Name, r.RunID, keeps)
+		kind, document := "", any(nil)
+		switch {
+		case keeps != nil:
+			kind, document = state.KindWatermark, keeps
+		case keepsWindow != nil: // PROTOTYPE (#259)
+			kind, document = state.KindWindow, keepsWindow
+		}
+		err = state.ReplaceLoadState(ctx, control, r.Project, target.Key(), r.Pipeline.Name, r.RunID, kind, document)
 	}
 	if err == nil {
 		err = r.reached(ctx, beforeCommit, control)
@@ -656,6 +675,11 @@ func (r *run) apply(ctx context.Context, control *mssql.Tx, decision plan.Decisi
 			return err
 		}
 		change.deleted = deleted
+		// PROTOTYPE (#259): the groups present are gone, so what is left of
+		// the window is what the source no longer has.
+		if err := r.vanished(ctx, control, decision, groupBy, change); err != nil {
+			return err
+		}
 	}
 	// Every row of the load table is added to the target, which sorts them
 	// into its own index. The load table goes in the same commit.

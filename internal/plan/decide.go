@@ -12,6 +12,7 @@ import (
 	"github.com/druarnfield/scoot/internal/numtext"
 	"github.com/druarnfield/scoot/internal/project"
 	"github.com/druarnfield/scoot/internal/source"
+	"github.com/druarnfield/scoot/internal/state"
 )
 
 // Source is what is known of what a pipeline reads: its columns, or why
@@ -39,6 +40,10 @@ type Source struct {
 	Query bool
 	// Columns are the extract's columns, in the extract's order.
 	Columns []source.Column
+	// WindowChunks are the chunk values a window reads, of AllChunks there
+	// are. PROTOTYPE (#259).
+	WindowChunks []WindowChunk
+	AllChunks    int
 }
 
 // Target is what is known of a pipeline's target before a run touches it.
@@ -68,6 +73,9 @@ type Target struct {
 	// WatermarkProblem why it cannot be used. PROTOTYPE (#252).
 	Watermark        *recordedWatermark
 	WatermarkProblem string
+	// Window and WindowProblem are the same of a window. PROTOTYPE (#259).
+	Window        *state.Window
+	WindowProblem string
 	// Collation is the default collation of the target's database, which a
 	// column override's char or varchar takes, and CodePage that
 	// collation's code page; empty and zero when the database does not
@@ -91,6 +99,7 @@ type Input struct {
 	// is asked for: a table's name, or a query's hash. PROTOTYPE (#252).
 	Watermark string
 	Reads     string
+	Window    *project.Window // PROTOTYPE (#259)
 	// Overrides are the pipeline's column overrides, in name order.
 	Overrides []definition.Override
 	// Rename is the target column name of a server column, by the server's
@@ -158,6 +167,7 @@ type Decision struct {
 	// Watermark is the watermark the run keeps, and Warnings what is worth a
 	// look about it. PROTOTYPE (#252).
 	Watermark *Watermark
+	Window    *Window // PROTOTYPE (#259)
 	Warnings  []engine.Warning
 	Block     *Block
 	// Skip is set when the run skips the pipeline: its target is left as it
@@ -201,6 +211,7 @@ func Decide(in Input) Decision {
 		for i, name := range names {
 			src.Columns[i].Name = name
 		}
+		in.Source = src // PROTOTYPE (#259): a window names the target's column
 	}
 	derive := definition.FromSQLServerTable
 	switch {
@@ -257,7 +268,7 @@ func Decide(in Input) Decision {
 		}
 	}
 	if d.Block == nil {
-		d = decideWatermark(in, def, decideTarget(in, def, key))
+		d = decideWindow(in, decideWatermark(in, def, decideTarget(in, def, key)))
 		d.ClusteredIndex = key
 	}
 	d.Definition = &def

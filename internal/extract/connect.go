@@ -76,12 +76,13 @@ func unresolved(problems []engine.Problem) error {
 // columns came from metadata, and stage sends the one statement of the
 // extract.
 type described struct {
-	from  []source.Column
+	cols  []source.Column
 	stage func(ctx context.Context, duckTable string) (int64, error)
 	after func(column source.Column, value string)
+	from  func(column source.Column, period, written, from string) // PROTOTYPE (#259)
 }
 
-func (d *described) columns() []source.Column { return d.from }
+func (d *described) columns() []source.Column { return d.cols }
 
 func (d *described) extract(ctx context.Context, duckTable string) (int64, error) {
 	return d.stage(ctx, duckTable)
@@ -114,12 +115,17 @@ type cataloguedSource[O any] struct {
 	// after and wrap are the source's own SQL for a watermark.
 	after func(column source.Column, value string) string
 	wrap  func(sql string) string
+	// from is the same for a window. PROTOTYPE (#259).
+	from func(column source.Column, period, written, from string) string
 }
 
 // open reads the columns and holds nothing on the source. A query is
 // described, never run: no row is read.
 func (s *cataloguedSource[O]) open(ctx context.Context, q Query, _ Options) (opened, error) {
 	after := func(column source.Column, value string) { s.src.Filter(s.after(column, value)) }
+	from := func(column source.Column, period, written, first string) {
+		s.src.Filter(s.from(column, period, written, first))
+	}
 	if q.Object == "" {
 		if q.Watermark {
 			q.Statement = s.wrap(q.Statement)
@@ -128,7 +134,7 @@ func (s *cataloguedSource[O]) open(ctx context.Context, q Query, _ Options) (ope
 		if err != nil {
 			return nil, err
 		}
-		return &described{from: columns, after: after, stage: func(ctx context.Context, duckTable string) (int64, error) {
+		return &described{cols: columns, after: after, from: from, stage: func(ctx context.Context, duckTable string) (int64, error) {
 			return s.src.StageQuery(ctx, duckTable, q.Statement, columns)
 		}}, nil
 	}
@@ -143,7 +149,7 @@ func (s *cataloguedSource[O]) open(ctx context.Context, q Query, _ Options) (ope
 	case err != nil:
 		return nil, err
 	}
-	return &described{from: columns, after: after, stage: func(ctx context.Context, duckTable string) (int64, error) {
+	return &described{cols: columns, after: after, from: from, stage: func(ctx context.Context, duckTable string) (int64, error) {
 		return s.src.Stage(ctx, duckTable, object, columns)
 	}}, nil
 }

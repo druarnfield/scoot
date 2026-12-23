@@ -131,6 +131,23 @@ func (s *ssasSource) open(ctx context.Context, q Query, o Options) (_ opened, er
 	case err != nil:
 		return nil, ssasFailure(fmt.Errorf("its values statement failed: %w", err))
 	}
+	if q.Within != nil && len(values) > 0 { // PROTOTYPE (#259)
+		texts := make([]string, len(values))
+		for i, v := range values {
+			texts[i] = v.String()
+		}
+		keep, err := q.Within(values[0].Type, texts)
+		if err != nil {
+			return nil, &InvalidChunkValuesError{err: err}
+		}
+		var kept []ssas.ChunkValue
+		for i, v := range values {
+			if keep[i] {
+				kept = append(kept, v)
+			}
+		}
+		values = kept
+	}
 	// A chunked read sends its statement with the first chunk value, whether
 	// its rows will be read or not: that chunk's schema block fixes the
 	// extract table's columns. Chunked or not, the statement is under the

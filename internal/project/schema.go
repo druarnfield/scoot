@@ -174,7 +174,10 @@ type PipelineFile struct {
 	GroupBy  []string `yaml:"group_by"`
 	// Watermark is the extract column an append pipeline reads past.
 	// PROTOTYPE (#252).
-	Watermark      string                     `yaml:"watermark"`
+	Watermark string `yaml:"watermark"`
+	// Window has a group replace pipeline read its last periods again.
+	// PROTOTYPE (#259).
+	Window         *Window                    `yaml:"window"`
 	Tags           []string                   `yaml:"tags" pattern:"^[a-z][a-z0-9_]*$" maxLength:"64"`
 	Protected      bool                       `yaml:"protected" default:"false"`
 	AllowEmpty     bool                       `yaml:"allow_empty" default:"false"`
@@ -190,6 +193,28 @@ type PipelineFile struct {
 	// DependsOn is reserved: absent or empty.
 	DependsOn []string `yaml:"depends_on"`
 }
+
+// Window is a pipeline's `window`. PROTOTYPE (#259).
+type Window struct {
+	Fields `yaml:"-"`
+
+	// Column is the extract column that says which period a row is of.
+	Column string `yaml:"column" scoot:"required"`
+	// Period is what one period is: day, month, year, or number for whole
+	// numbers that go up by one.
+	Period string `yaml:"period" scoot:"required"`
+	// Length is how many periods are read again, the newest loaded included.
+	Length int `yaml:"length" scoot:"required" minimum:"1"`
+	// Vanished is what becomes of a group inside the window that the source
+	// no longer has: keep, the default, or remove.
+	Vanished string `yaml:"vanished"`
+}
+
+// The values of a window's `vanished`.
+const (
+	VanishedKeep   = "keep"
+	VanishedRemove = "remove"
+)
 
 // The types of a listed chunk value.
 const (

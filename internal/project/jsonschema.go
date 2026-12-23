@@ -72,6 +72,8 @@ var enums = map[string][]string{
 
 	"PipelineFile.Language": {LanguageDAX, LanguageMDX},
 	"Chunks.Type":           {ChunkText, ChunkInteger, ChunkDate},
+	"Window.Period":         {"day", "month", "year", "number"}, // PROTOTYPE (#259)
+	"Window.Vanished":       {VanishedKeep, VanishedRemove},
 	"PipelineFile.Strategy": {StrategyFull, StrategyAppend, StrategyGroupReplace},
 }
 

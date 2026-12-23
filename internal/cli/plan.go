@@ -199,6 +199,16 @@ func planNotes(p engine.PipelinePlan) string {
 			notes = append(notes, "reads every row, then keeps a watermark on "+w.Column)
 		}
 	}
+	if w := p.Window; w != nil { // PROTOTYPE (#259)
+		note := "reads every period"
+		if w.From != nil {
+			note = fmt.Sprintf("reads %s from %s on (%d back from %s)", w.Column, *w.From, w.Length, *w.Newest)
+		}
+		if w.OfChunks > 0 {
+			note += fmt.Sprintf(", %d of %s: %s", len(w.Chunks), numtext.Count(int64(w.OfChunks), "chunk"), strings.Join(w.Chunks, ", "))
+		}
+		notes = append(notes, note)
+	}
 	if p.GrantsLost {
 		notes = append(notes, "grants lost")
 	}

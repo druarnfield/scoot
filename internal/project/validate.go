@@ -232,6 +232,9 @@ func (l *loader) validatePipeline(pipeline *Pipeline) {
 		pipeline.Language = c.language(file)
 		pipeline.ValuesStatement = c.chunks(file, pipeline.Language)
 		c.placeholder(file, pipeline.SQL)
+		if file.Window != nil && file.Chunks == nil { // PROTOTYPE (#259)
+			c.add(file.At("window"), "window: an SSAS pipeline needs chunks to take a window, one chunk value for each period: scoot cannot add a filter to a DAX or MDX statement, and picks the chunks to read instead")
+		}
 		if file.seen["watermark"] { // PROTOTYPE (#252)
 			c.add(file.At("watermark"), "watermark: an SSAS pipeline takes no watermark")
 		}
@@ -373,8 +376,34 @@ func (c check) strategy(file *PipelineFile) {
 	case file.Has("watermark") && strings.TrimSpace(file.Watermark) == "":
 		c.add(file.At("watermark"), "watermark: a column name must not be empty")
 	}
+	c.window(file) // PROTOTYPE (#259)
 	if file.Strategy != StrategyFull && file.seen["allow_empty"] {
 		c.add(file.At("allow_empty"), "allow_empty: only strategy %s takes allow_empty", StrategyFull)
+	}
+}
+
+// window checks a window's settings. PROTOTYPE (#259).
+func (c check) window(file *PipelineFile) {
+	w := file.Window
+	if w == nil {
+		return
+	}
+	if file.Strategy != StrategyGroupReplace {
+		c.add(file.At("window"), "window: only strategy %s takes a window", StrategyGroupReplace)
+		return
+	}
+	if w.Has("period") && !slices.Contains([]string{"day", "month", "year", "number"}, w.Period) {
+		c.add(w.At("period"), "window: period: %q is not a period; it is day, month, year or number", w.Period)
+	}
+	if w.Has("length") && w.Length < 1 {
+		c.add(w.At("length"), "window: length: at least 1 period is needed, found %d", w.Length)
+	}
+	if w.Has("vanished") && w.Vanished != VanishedKeep && w.Vanished != VanishedRemove {
+		c.add(w.At("vanished"), "window: vanished: %q is neither %s nor %s", w.Vanished, VanishedKeep, VanishedRemove)
+	}
+	if w.Has("column") && file.Has("group_by") && !slices.ContainsFunc(file.GroupBy, func(g string) bool { return strings.EqualFold(g, w.Column) }) {
+		c.add(w.At("column"), "window: column: %s is not one of the grouping columns (%s), so a group could have rows both inside and outside the window, and replacing it would lose the rows outside: add %s to group_by",
+			w.Column, strings.Join(file.GroupBy, ", "), w.Column)
 	}
 }
 

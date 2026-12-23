@@ -177,6 +177,40 @@
     },
     "watermark": {
       "type": "string"
+    },
+    "window": {
+      "additionalProperties": false,
+      "properties": {
+        "column": {
+          "type": "string"
+        },
+        "length": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "period": {
+          "enum": [
+            "day",
+            "month",
+            "year",
+            "number"
+          ],
+          "type": "string"
+        },
+        "vanished": {
+          "enum": [
+            "keep",
+            "remove"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "column",
+        "period",
+        "length"
+      ],
+      "type": "object"
     }
   },
   "required": [

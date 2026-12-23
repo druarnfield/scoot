@@ -37,6 +37,7 @@ type demo struct {
 	out   strings.Builder
 	point engine.StagePoint // the next run dies here
 	key   string
+	extra map[string]string // more variables (#259)
 }
 
 func newDemo(t *testing.T, title string) *demo {
@@ -50,7 +51,7 @@ func newDemo(t *testing.T, title string) *demo {
 			text = strings.ReplaceAll(text, d.o.Name(""), "")
 		}
 		if dir := os.Getenv("SCOOT_PROTOTYPE_OUT"); dir != "" {
-			if err := os.WriteFile(filepath.Join(dir, strings.TrimPrefix(t.Name(), "TestPrototypeWatermark/")+".md"), []byte(text), 0o644); err != nil {
+			if err := os.WriteFile(filepath.Join(dir, t.Name()[strings.LastIndex(t.Name(), "/")+1:]+".md"), []byte(text), 0o644); err != nil {
 				t.Error(err)
 			}
 		}
@@ -74,6 +75,7 @@ func (d *demo) pipeline(name, text string) {
 
 func (d *demo) vars() map[string]string {
 	vars := d.f.Env()
+	maps.Copy(vars, d.extra)
 	if d.o != nil {
 		maps.Copy(vars, d.o.Env())
 	}

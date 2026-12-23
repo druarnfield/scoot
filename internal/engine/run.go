@@ -64,6 +64,27 @@ type PipelineResult struct {
 	ApplyMS   *int64 `json:"apply_ms"`
 	// Watermark is the watermark the pipeline run kept. PROTOTYPE (#252).
 	Watermark *Watermark `json:"watermark,omitempty"`
+	Window    *Window    `json:"window,omitempty"` // PROTOTYPE (#259)
+}
+
+// Window is what a pipeline run reads again. PROTOTYPE (#259).
+type Window struct {
+	Column string `json:"column"`
+	Period string `json:"period"`
+	Length int    `json:"length"`
+	// Newest is the recorded period the window counts back from and From the
+	// first it reads; both nil when the extract is read whole, and Whole is
+	// then why.
+	Newest *string `json:"newest"`
+	From   *string `json:"from"`
+	Whole  *string `json:"whole,omitempty"`
+	// Chunks are the chunk values read and OfChunks how many there are.
+	Chunks   []string `json:"chunks,omitempty"`
+	OfChunks int      `json:"of_chunks,omitempty"`
+	// Recorded is the newest period the run recorded, and NotBegun how many
+	// periods it loaded are later than the day of the run; none in a plan.
+	Recorded *string `json:"recorded,omitempty"`
+	NotBegun int     `json:"not_begun,omitempty"`
 }
 
 // Watermark is where an extract began and where the next one does.
@@ -139,6 +160,7 @@ const (
 	BlockWatermarkMissing  PipelineErrorCode = "watermark_missing"
 	BlockWatermarkChanged  PipelineErrorCode = "watermark_changed"
 	BlockWatermarkUnusable PipelineErrorCode = "watermark_unusable"
+	BlockInvalidWindow     PipelineErrorCode = "invalid_window" // PROTOTYPE (#259)
 )
 
 // The codes of a failure while running.

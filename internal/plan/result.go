@@ -103,6 +103,7 @@ func Entry(in Input, d Decision) engine.PipelinePlan {
 	if w := d.Watermark; w != nil {
 		entry.Watermark = &engine.Watermark{Column: w.Column.Name, After: w.After}
 	}
+	entry.Window = d.Window.Result() // PROTOTYPE (#259)
 	if d.FirstRun && d.Definition != nil {
 		entry.Definition = []engine.DefinitionColumn{}
 		for _, c := range d.Definition.Columns {
