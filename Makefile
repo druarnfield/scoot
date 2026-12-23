@@ -39,7 +39,7 @@ GOLANGCI_LINT_PLATFORM := $(shell go env GOOS)_$(shell go env GOARCH)
 GOLANGCI_LINT_ARCHIVE   = golangci-lint-$(GOLANGCI_LINT_VERSION)-$(subst _,-,$(GOLANGCI_LINT_PLATFORM))
 GOLANGCI_LINT           = $(CURDIR)/.cache/bin/golangci-lint-$(GOLANGCI_LINT_VERSION)
 
-.PHONY: check lint third-party schemas licences test databases databases-down database-codepage database-codepage-stop test-integration test-crash test-race test-one test-one-codepage test-one-usage test-oracle-floor test-mssql-write-floor image test-image test-ssas test-ssas-large test-ssas-dropped test-ssas-parity bench-ssas bench-ssas-compare bench-ssas-profile
+.PHONY: check lint lint-workflows lint-shell test-lint third-party schemas licences test databases databases-down database-codepage database-codepage-stop test-integration test-crash test-race test-one test-one-codepage test-one-usage test-oracle-floor test-mssql-write-floor image test-image test-ssas test-ssas-large test-ssas-dropped test-ssas-parity bench-ssas bench-ssas-compare bench-ssas-profile
 
 # The build tag that puts the crash-safety tests' stage points into scoot.
 # Nothing that is released is built with it.
@@ -51,7 +51,7 @@ STAGE_POINTS_TAG = scoot_stagepoints
 GOFMT_PATHS = $(wildcard *.go) $(filter-out third_party/,$(wildcard */))
 
 ## check: formatting, vet and lint
-check: lint
+check: lint lint-workflows lint-shell
 	@test -z "$$(gofmt -l $(GOFMT_PATHS))" || { echo "gofmt needed:"; gofmt -l $(GOFMT_PATHS); exit 1; }
 	go vet ./...
 	go vet -tags $(STAGE_POINTS_TAG) ./...
@@ -72,6 +72,71 @@ $(GOLANGCI_LINT):
 	@echo "$(GOLANGCI_LINT_SHA256_$(GOLANGCI_LINT_PLATFORM))  $@.tar.gz" | shasum -a 256 -c - >/dev/null \
 	  || { echo "$(GOLANGCI_LINT_ARCHIVE).tar.gz does not have the hash the Makefile pins"; exit 1; }
 	@tar -xzf "$@.tar.gz" -O "$(GOLANGCI_LINT_ARCHIVE)/golangci-lint" > "$@.part" && chmod +x "$@.part" && mv "$@.part" "$@"
+
+# The workflow and shell lints `make check` runs, pinned and fetched as
+# golangci-lint is: the archive is checked against the hash here before
+# anything is taken out of it. To move to another version, change the version
+# and the hash of each platform's archive together (actionlint's
+# checksums.txt; shellcheck publishes none: take the hash of the downloaded
+# archive).
+ACTIONLINT_VERSION = 1.7.12
+ACTIONLINT_SHA256_linux_amd64  = 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+ACTIONLINT_SHA256_linux_arm64  = 325e971b6ba9bfa504672e29be93c24981eeb1c07576d730e9f7c8805afff0c6
+ACTIONLINT_SHA256_darwin_amd64 = 5b44c3bc2255115c9b69e30efc0fecdf498fdb63c5d58e17084fd5f16324c644
+ACTIONLINT_SHA256_darwin_arm64 = aba9ced2dee8d27fecca3dc7feb1a7f9a52caefa1eb46f3271ea66b6e0e6953f
+ACTIONLINT = $(CURDIR)/.cache/bin/actionlint-$(ACTIONLINT_VERSION)
+
+SHELLCHECK_VERSION = 0.12.0
+SHELLCHECK_SHA256_linux_amd64  = 28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754
+SHELLCHECK_SHA256_linux_arm64  = ce1d8583a588c1065afc6808ee2d80746d463228323281e625300b3c5df35491
+SHELLCHECK_SHA256_darwin_amd64 = 31b90f7479ff233e612e5a30b8120bd16194bc7453e9dfdbec40328ad791850a
+SHELLCHECK_SHA256_darwin_arm64 = 4ea9ce683eb2a3350fb87940161b0c2c15e5d98dff3f410860401c9c9664c11a
+# shellcheck names the platforms by uname -m.
+SHELLCHECK_ARCH_linux_amd64  = linux.x86_64
+SHELLCHECK_ARCH_linux_arm64  = linux.aarch64
+SHELLCHECK_ARCH_darwin_amd64 = darwin.x86_64
+SHELLCHECK_ARCH_darwin_arm64 = darwin.aarch64
+SHELLCHECK = $(CURDIR)/.cache/bin/shellcheck-$(SHELLCHECK_VERSION)
+
+# What they read: every workflow (actionlint does not read a composite action's action.yml: it takes it for a workflow), and every shell script
+# the repository tracks (scripts/, scripts/agents/, the fixtures' scripts and
+# the rest). Override either to lint something else; an empty list fails.
+ACTIONLINT_PATHS ?= $(sort $(wildcard .github/workflows/*.yml .github/workflows/*.yaml))
+SHELL_FILES      ?= $(shell git ls-files '*.sh' ':!:third_party')
+
+## lint-workflows: actionlint at the pinned version over .github/workflows/
+lint-workflows: $(ACTIONLINT)
+	@test -n "$(strip $(ACTIONLINT_PATHS))" || { echo "lint-workflows: no workflow to lint"; exit 1; }
+	$(ACTIONLINT) -shellcheck=$(SHELLCHECK) $(ACTIONLINT_PATHS)
+
+## lint-shell: shellcheck at the pinned version over the repository's shell scripts
+lint-shell: $(SHELLCHECK)
+	@test -n "$(strip $(SHELL_FILES))" || { echo "lint-shell: no script to lint"; exit 1; }
+	$(SHELLCHECK) -x -P SCRIPTDIR $(SHELL_FILES)
+
+## test-lint: the lints fail on what they exist to catch
+test-lint:
+	scripts/lint_test.sh
+
+$(ACTIONLINT):
+	@test -n "$(ACTIONLINT_SHA256_$(GOLANGCI_LINT_PLATFORM))" \
+	  || { echo "no actionlint hash for $(GOLANGCI_LINT_PLATFORM): add one to the Makefile"; exit 1; }
+	@mkdir -p "$(@D)"
+	curl -fsSL --retry 3 --retry-all-errors --retry-delay 5 -o "$@.tar.gz" \
+	  "https://github.com/rhysd/actionlint/releases/download/v$(ACTIONLINT_VERSION)/actionlint_$(ACTIONLINT_VERSION)_$(GOLANGCI_LINT_PLATFORM).tar.gz"
+	@echo "$(ACTIONLINT_SHA256_$(GOLANGCI_LINT_PLATFORM))  $@.tar.gz" | shasum -a 256 -c - >/dev/null \
+	  || { echo "actionlint $(ACTIONLINT_VERSION) archive does not have the hash the Makefile pins"; exit 1; }
+	@tar -xzf "$@.tar.gz" -O actionlint > "$@.part" && chmod +x "$@.part" && mv "$@.part" "$@"
+
+$(SHELLCHECK):
+	@test -n "$(SHELLCHECK_SHA256_$(GOLANGCI_LINT_PLATFORM))" \
+	  || { echo "no shellcheck hash for $(GOLANGCI_LINT_PLATFORM): add one to the Makefile"; exit 1; }
+	@mkdir -p "$(@D)"
+	curl -fsSL --retry 3 --retry-all-errors --retry-delay 5 -o "$@.tar.xz" \
+	  "https://github.com/koalaman/shellcheck/releases/download/v$(SHELLCHECK_VERSION)/shellcheck-v$(SHELLCHECK_VERSION).$(SHELLCHECK_ARCH_$(GOLANGCI_LINT_PLATFORM)).tar.xz"
+	@echo "$(SHELLCHECK_SHA256_$(GOLANGCI_LINT_PLATFORM))  $@.tar.xz" | shasum -a 256 -c - >/dev/null \
+	  || { echo "shellcheck $(SHELLCHECK_VERSION) archive does not have the hash the Makefile pins"; exit 1; }
+	@tar -xJf "$@.tar.xz" -O shellcheck-v$(SHELLCHECK_VERSION)/shellcheck > "$@.part" && chmod +x "$@.part" && mv "$@.part" "$@"
 
 # The changed drivers (ADR 0019): every directory of third_party/ but the
 # patches beside each.

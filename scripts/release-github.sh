@@ -33,6 +33,7 @@ mkdir "$work/release"
 
 # The line of the notes that says what compiled scoot.exe: the runner's GCC is
 # not pinned (ADR 0013).
+# shellcheck disable=SC2016  # the backticks are markdown, not a command substitution
 marker='`scoot.exe` is compiled with '
 compiled="$marker$(head -n 1 "$gcc" | tr -d '\r')"
 # The line of the notes that names the commit released.

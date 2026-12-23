@@ -11,6 +11,7 @@ vm_user=$(terraform output -raw admin_username)
 # Optional defaults, kept outside the repo: SSH_TARGET=user@host and SSH_PORT=n.
 SSH_TARGET="$USER@$(hostname)"
 SSH_PORT=22
+# shellcheck source=/dev/null  # the file is the user's, outside the repository
 [ ! -f "$HOME/ssas/rdp-help.env" ] || . "$HOME/ssas/rdp-help.env"
 
 printf 'How do you SSH to this dev machine from the laptop (user@host)? [%s] ' "$SSH_TARGET"

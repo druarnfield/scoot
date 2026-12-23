@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Tests for land.sh against a throwaway repository, a bare origin and stub
 # gh / herdr commands. Run: scripts/agents/land_test.sh
+# Each check is given the status of the command or condition just before it,
+# on purpose: the $? that SC2319 and SC2181 flag is what the check reads.
+# shellcheck disable=SC2319,SC2181
 set -uo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 fails=0
@@ -128,4 +131,4 @@ out=$("$here/land.sh" 7 2>&1); rc=$?
 [ $rc -ne 0 ]; check "integration worktree on another branch: stops" $?
 grep -q 'issue close' "$FAKE_LOG"; [ $? -ne 0 ]; check "other branch: not closed" $?
 
-echo; [ $fails -eq 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }
+echo; if [ "$fails" -eq 0 ]; then echo "all passed"; else echo "$fails failed"; exit 1; fi

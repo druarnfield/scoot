@@ -8,6 +8,8 @@ There are three kinds of test (the step 1 spec, Testing Decisions), and one comm
 | `make test-integration` | Every Go test against the test databases, then the crash-safety tests. A database that is missing or unreachable is a failure | Docker |
 | `make test-crash` | Only the crash-safety tests | Docker |
 | `make test-race` | Every Go test against the test databases, under Go's race detector | Docker |
+| `make lint-workflows`, `make lint-shell` | `actionlint` over `.github/workflows/` and `shellcheck` over every tracked `*.sh`: the two lints of `make check`, alone | Nothing |
+| `make test-lint` | That those two lints fail on a workflow with an undefined step output and on a script with an unquoted variable in a test | Nothing |
 | `make test-one RUN='<pattern>' PKG=./internal/<package>` | The tests of one package whose names match the pattern, against the test databases | Docker |
 | `make bench-ssas` | The SSAS benchmarks, which no test run includes: [Benchmarks](benchmarks.md) | Nothing |
 | `make test-image` | The built image's commands as a subprocess, `run` included, against the test databases; the Linux binary a release publishes, taken from the image, started on CentOS Stream 9 and Ubuntu 22.04; and the publishing scripts against a throwaway registry | Docker |
@@ -53,6 +55,8 @@ make test-one RUN='^TestClusteredIndexReadsTheLiveIndex$' PKG=./internal/mssql
 ## Format, vet and lint
 
 `make check` runs `gofmt`, `go vet` and the lint, each over the code as released and as built with the stage points. The lint is golangci-lint at the version the Makefile pins: `make check` downloads that release once into `.cache/bin`, checks it against the hash beside the version, and runs it with `.golangci.yml`. CI does the same, so every machine lints with the same linter and the same checks.
+
+Beside it `make check` runs `actionlint` over `.github/workflows/` and `shellcheck` over every shell script the repository tracks (`scripts/`, `scripts/agents/`, the fixtures' scripts, the rest), each at a version and archive hash the Makefile pins and fetched into `.cache/bin` as golangci-lint is. `actionlint` runs `shellcheck` over each workflow's `run:` steps as well. It does not read a composite action's `action.yml` (it takes the file for a workflow), so `.github/actions/` is not linted. The `Format, vet and lint` step of the `Pull request` workflow runs `make check`, so it runs both, and then `make test-lint`. Fix a finding before you silence it: a `# shellcheck disable=SCnnnn` carries its reason on the same line or the one above.
 
 `.golangci.yml` says why each exclusion is there. Fix a finding before you exclude it. The complexity limit sits one above the worst function that is not excluded by name, so a function that grows past it fails the check.
 

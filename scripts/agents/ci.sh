@@ -11,6 +11,7 @@
 # go over SSH.
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=lib.sh
 . "$here/lib.sh"
 [ $# -ge 1 ] || { sed -n '2,11p' "$0"; exit 2; }
 n=${1#t} name="t$n"
