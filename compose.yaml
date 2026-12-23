@@ -8,6 +8,12 @@
 # 1433 and 1521 so a developer's own servers can keep those; override a port
 # with its SCOOT_TEST_*_PORT variable. The password is a throwaway for these
 # containers alone and guards nothing: they hold only what the tests create.
+#
+# The fixtures a service mounts are read from one directory outside every
+# worktree, SCOOT_TEST_FIXTURES (by default ~/.cache/scoot-test), which
+# `make databases` fills from internal/testdb/testdata/ first. A path inside
+# the tree would differ from tree to tree, and compose would recreate the
+# shared containers each time another worktree started them.
 name: scoot-test
 
 services:
@@ -41,8 +47,8 @@ services:
     ports:
       - "127.0.0.1:${SCOOT_TEST_MSSQL2017_PORT:-11434}:1433"
     volumes:
-      - ./internal/testdb/testdata/mssql-tls/server:/tls:ro
-      - ./internal/testdb/testdata/mssql-tls/mssql.conf:/var/opt/mssql/mssql.conf:ro
+      - ${SCOOT_TEST_FIXTURES:-${HOME}/.cache/scoot-test}/mssql-tls/server:/tls:ro
+      - ${SCOOT_TEST_FIXTURES:-${HOME}/.cache/scoot-test}/mssql-tls/mssql.conf:/var/opt/mssql/mssql.conf:ro
     healthcheck:
       test: ["CMD-SHELL", "/opt/mssql-tools/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' -b -o /dev/null"]
       interval: 5s
@@ -63,8 +69,8 @@ services:
       - "127.0.0.1:${SCOOT_TEST_ORACLE_PORT:-11521}:1521"
       - "127.0.0.1:${SCOOT_TEST_ORACLE_TCPS_PORT:-11524}:2484"
     volumes:
-      - ./internal/testdb/testdata/oracle-tcps/server:/tcps-wallet:ro
-      - ./internal/testdb/testdata/oracle-tcps/listener.sh:/container-entrypoint-initdb.d/listener.sh:ro
+      - ${SCOOT_TEST_FIXTURES:-${HOME}/.cache/scoot-test}/oracle-tcps/server:/tcps-wallet:ro
+      - ${SCOOT_TEST_FIXTURES:-${HOME}/.cache/scoot-test}/oracle-tcps/listener.sh:/container-entrypoint-initdb.d/listener.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "healthcheck.sh && lsnrctl status > /tmp/listener.txt && grep -q 'PORT=2484' /tmp/listener.txt && grep -qi 'service \"xepdb1\"' /tmp/listener.txt"]
       interval: 5s

@@ -41,6 +41,7 @@ A script that prints a verdict (`pass`) fails when no case ran: all groups skipp
 ## Shared resources
 
 - The compose test databases serve every worktree: leave them running.
+- A ticket that edits `compose.yaml` says so at the top of its report, and the orchestrator merges it when no agent is mid-run: the first `make databases` after it recreates the changed services under everyone.
 - Docker is shared: prune nothing.
 
 ## Models
