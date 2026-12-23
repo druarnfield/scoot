@@ -1,57 +1,106 @@
 # Releasing scoot
 
-For release maintainers. The decisions behind this are in the step 1 spec, section 16 (`docs/specs/step-1-engine-cli.md`), and ADR 0007, "Extensions are installed when the image is built".
+For release maintainers. The decisions behind this are in the step 1 spec, section 16 (`docs/specs/step-1-engine-cli.md`), and in ADRs 0013, "The Linux binary is built on Enterprise Linux 9", 0014, "The load is written by scoot's own bulk encoder on a fork of go-mssqldb", 0015, "Rows read in Go reach DuckDB through one table function", and 0016, "A table pipeline is still read through a generated query". Scoot loads no DuckDB extension, so a release has none to install, pin or attach.
 
 ## What is pinned where
 
 | Piece | Pinned by |
 |---|---|
 | DuckDB | The `github.com/duckdb/duckdb-go/v2` line in `go.mod`, and nowhere else. The driver's minor version is the DuckDB version: `v2.20001.0` is DuckDB 2.0.1 |
-| The extensions | `internal/engine/extensions.lock`: name, version, SHA-256 of the installed file |
-| The Go toolchain image and the runtime base | The two `FROM` lines in `Dockerfile`, by digest |
+| The Linux builder and the runtime base | The two `FROM` lines in `Dockerfile`, by digest: AlmaLinux 9 and distroless |
+| Go, for both binaries | `GO_VERSION` and `GO_SHA256` in `Dockerfile`: the version, and the hash of its Linux archive. The Windows build takes the version from there |
+| The Linux binary's GCC | Not pinned: the builder image has none, and it is installed from AlmaLinux 9's repositories. The build fails unless it is GCC 11 |
+| The Windows binary's GCC | Not pinned: it is the `windows-2025` runner's. The release notes name it |
+| go-ora | `third_party/go-ora/`: go-ora v3 at master commit `827975e` (`v3.0.2-0.20261219212846-827975e1f242` at the Go proxy) with scoot's eight changes, named in `go.mod` by a `replace`. `third_party/go-ora.manifest` names the version and its `h1:` hash. It moves by hand: [The changed drivers](#the-changed-drivers) |
+| go-mssqldb | `third_party/go-mssqldb/`: go-mssqldb v1.12.0 with scoot's four changes, named in `go.mod` by a `replace`. `third_party/go-mssqldb.manifest` names the version and its `h1:` hash. It moves by hand: [The changed drivers](#the-changed-drivers) |
 
 A test (`internal/pins_test.go`) fails if anything a build reads names the DuckDB version a second time.
 
+## Licence texts
+
+`make licences` writes `.cache/THIRD_PARTY_LICENCES.txt`: the licence and notice files of every module linked into scoot, of both changed drivers in `third_party/`, and of Go's standard library. It is generated and never committed. `LICENCES_GOOS=windows` writes the file for `scoot.exe`, and `LICENCES=<file>` names another path. It fails, naming the module, if a linked module has no `LICENSE` or `COPYING` file at its top.
+
+The image build runs the same program and carries the file at `/opt/scoot/THIRD_PARTY_LICENCES.txt`; the Linux archive carries that file, and the Windows archive the one made beside `scoot.exe`. It reads module trees only: what DuckDB compiles into its static library is not listed beyond its own modules' files.
+
+## What a release is
+
+One image and two binaries, linux-amd64 and windows-amd64, from one commit:
+
+| Published | Where | Holds |
+|---|---|---|
+| The image | `ghcr.io/druarnfield/scoot:1.2.3`, that tag alone. There is no `latest` | The Linux binary and its licence texts |
+| `scoot-1.2.3-linux-amd64.tar.gz` | The GitHub release `v1.2.3` | `scoot`, `LICENSE`, `ATTRIBUTION.md`, `THIRD_PARTY_LICENCES.txt` |
+| `scoot-1.2.3-windows-amd64.zip` | the same | `scoot.exe` and the same three |
+| `SHA256SUMS` | the same | The SHA-256 of both archives |
+
+The Linux binary is built once, in the `Dockerfile`, on Enterprise Linux 9 (ADR 0013). The archive's file is taken out of the image, so the two are one file and the image tests cover it. `LICENSE` and `ATTRIBUTION.md` are `internal/xmla/`'s, for the client ported from the xmla extension; scoot itself has no licence. Nothing is signed.
+
+## The version
+
+It is semver, and the git tag is it with a `v` in front.
+
+- A new DuckDB, a moved go-ora or a new go-mssqldb is a **minor** release, after the full suite and the hand-run dev-server suite. Dependabot leaves those three alone; they move by hand, one at a time.
+- A new builder or runtime base, a Go patch or any other module is a **patch** release.
+
 ## Cutting a release
 
-1. Pick the version. It is semver. A base image, Go patch or module update is a patch release; a new DuckDB version or a changed extension is a minor release.
-2. Run the hand-run dev-server suite (spec, "Testing Decisions"). CI does not run it.
-3. Tag the commit on `main` and push the tag:
+1. Pick the version, by the rules above.
+2. Run the hand-run dev-server suite (spec, "Testing Decisions"). CI does not run it. No pipeline has been run from the Windows binary against the dev servers, and the operations guide says its Oracle read is untested on Windows: if a Windows machine that reaches them turns up, run one pipeline from Oracle and one from SQL Server there before the tag, and change that sentence.
+3. If the workflow or the build has changed since the last release, make a rehearsal first ([below](#a-rehearsal)).
+4. Tag the commit on `main` and push the tag:
 
    ```sh
    git tag v1.2.3
    git push origin v1.2.3
    ```
 
-4. The `Release` workflow (`.github/workflows/release.yml`) then:
-   - runs the checks, the tests and the image tests;
-   - builds the image stamped with `1.2.3` and pushes `ghcr.io/druarnfield/scoot:1.2.3`. That is the only tag. There is no `latest`;
-   - creates the GitHub release `v1.2.3` and attaches `scoot-extensions-1.2.3.tar.gz`, the extension directory taken out of the image.
+5. The `Release` workflow (`.github/workflows/release.yml`) then runs four jobs:
+   - **Linux binary and image**: the rebuild check of `third_party/` (`make third-party`, the pull request's **Changed drivers**), the checks, the Go tests that need no database, the image build and the image tests. Those take the binary out of the image as the archive does and start it on CentOS Stream 9 and Ubuntu 22.04.
+   - **Windows binary**: the pull request's Windows job, with the version stamped in: the build, the Go tests that need no database, and whole pipelines through that `scoot.exe`.
+   - **Archives**: both archives, from the tested image and the tested `scoot.exe`.
+   - **Publish**, only when the other three have passed: it pushes the image, then makes the GitHub release as a draft, uploads both archives and `SHA256SUMS`, and makes it visible.
 
-**A tag is never pushed twice.** If `ghcr.io/druarnfield/scoot:1.2.3` exists, the workflow builds and pushes nothing. So a version tag is never moved or reused: a fix is a new version. If the workflow failed after the push (for example while attaching the archive), run it again: it skips the push, takes the archive from the published image and attaches it. An archive already attached is never replaced.
+A release is complete only when the image and both archives are there. Look at the first one made by a changed workflow: the notes open with the GCC of `scoot.exe`.
 
-A server that cannot reach GHCR takes the image by `docker save` on a machine that can and `docker load` on the server.
+**Nothing is published twice.** If a run fails half way, run it again ("Re-run failed jobs", or all of them): it adds what is missing and replaces nothing.
+
+- An image that is on GHCR stays, and the Linux archive is then packed from that image, not from the rerun's build.
+- An archive on the GitHub release stays, and `SHA256SUMS` is made from the archives the release holds.
+- If an archive was taken off a release whose `SHA256SUMS` is there, the rerun adds another only when it has the very same bytes, and otherwise stops. Release a new version.
+- An upload that was cut off can leave an unfinished asset, whose name GitHub then refuses. Delete that asset by hand and run again.
+
+A release is of one commit, the one the tag names (`GITHUB_SHA`). The image carries the commit it was built from in its label `org.opencontainers.image.revision` (`scripts/build-image.sh`), and the release's notes name it in a line `Built from commit …`. An image of another commit is never pushed. If the version is already on GHCR from another commit, or the GitHub release names another, the run stops and publishes nothing more: the tag was moved after a run that stopped half way, and the archives of the new commit must not join what the old one published.
+
+So a version tag is never moved or reused: a fix is a new version.
+
+A server that cannot reach GHCR takes the image by `docker save` on a machine that can and `docker load` on the server, or the binary.
+
+### A rehearsal
+
+Run the `Release` workflow by hand on a branch (`gh workflow run release.yml --ref <branch>`). It builds and tests everything and packs both archives, under the version `0.0.0-rehearsal` or the one you give, and leaves them as the run's `archives` artifact. The job that publishes is skipped: it runs only for a pushed tag, and it alone has the rights to write.
 
 ## Rebuilding a released version
 
-The community repository keeps one file per extension and DuckDB version. If an extension is republished, the file a release was built with can no longer be downloaded, and DuckDB will not load a plain copy of it: it needs the directory its own `INSTALL` wrote. The archive on the GitHub release is that directory.
+Check out the tag and build the image:
 
 ```sh
 git checkout v1.2.3
-gh release download v1.2.3 --pattern 'scoot-extensions-*.tar.gz'
-make image EXTENSION_ARCHIVE=scoot-extensions-1.2.3.tar.gz
+make image VERSION=1.2.3
 ```
 
-The build unpacks the archive in a stage with no network and still checks every file against the lock; a file that is not the one the lock names fails the build. `scripts/extension-archive.sh <image> <file>` writes the same archive from any built image.
+The two base images are pinned by digest, Go by its version and hash and the modules by `go.sum`. GCC is whichever GCC 11 AlmaLinux 9 has that day, so the bytes may differ from the published ones.
 
-The `Release` workflow does the same on its own when the tag's release already carries an archive.
+`scoot.exe` is built on Windows, with a MinGW-w64 GCC older than 16, by `scripts/build-windows.sh 1.2.3 <directory>` in Git's bash.
+
+## Moving to a new Go
+
+Dependabot does not read `GO_VERSION`. Change it and `GO_SHA256` in the `Dockerfile` together; the hash is the one [go.dev/dl](https://go.dev/dl/) gives for `go<version>.linux-amd64.tar.gz`. A Go patch is a patch release. For a new minor version of Go, move the `go` line of `go.mod` too (`internal/pins_test.go` holds the two together).
 
 ## Moving to a new DuckDB version
 
-Extensions load only into the exact DuckDB they were built for, so the driver and the lock move together, by hand. Dependabot is told to ignore the driver.
+The driver moves by hand. Dependabot is told to ignore it.
 
-1. **Confirm both extensions are published for the new version.** `mssql` and `oracle_scanner` must both be in the community repository for it. If either is not, wait.
-2. **Bump the driver.** The driver version encodes the DuckDB version (DuckDB 2.1.0 is `v2.20100.x`):
+1. **Bump the driver.** The driver version encodes the DuckDB version (DuckDB 2.1.0 is `v2.20100.x`):
 
    ```sh
    go get github.com/duckdb/duckdb-go/v2@v2.20100.0
@@ -59,29 +108,79 @@ Extensions load only into the exact DuckDB they were built for, so the driver an
    ```
 
    Change nothing else: no other file names the DuckDB version.
-3. **Regenerate the lock.** Install into an empty directory with the new DuckDB:
-
-   ```sh
-   go run ./internal/tools/extensions install "$(mktemp -d)"
-   ```
-
-   It fails, naming each installed file's SHA-256 beside the one the lock expects. Put the new hashes in `internal/engine/extensions.lock`, and the extension versions published for the new DuckDB. Run it again until it passes. Then run `make test` with an empty `.cache/extensions`: start-up compares the version each extension reports with the lock and names any that differ.
-4. **Review the lock diff.** Every changed line should be one you expected: check the extension versions against the extensions' own release notes.
-5. **Run the full suite**, including the type round trip, and then the hand-run dev-server suite. An extension upgrade can change type mapping without failing to load.
-6. **Release as a minor version.**
-
-## An extension republished under the same version
-
-The community repository's URL carries no extension version, so a republish for the same DuckDB version replaces the file in place. It shows up as a failed hash check when the image is built (pull requests build the image, so the next one fails):
-
-```
-extension mssql: …/mssql.duckdb_extension has SHA-256 <found>, the lock expects <locked>
-```
-
-Nothing already released is affected: published images hold the old file, and their archives rebuild them.
-
-The steps are the same as for a new DuckDB version, without the driver bump: regenerate the lock (step 3), review the diff (the version may or may not have changed; the hash has), run the full suite and the dev-server suite, and release as a minor version. Do not copy the new hash into the lock without the suite: a republished file is new code.
+2. **Check that the streaming read is still there.** The load reads the extract table through `duckdb_execute_prepared_streaming`, a DuckDB C API call the binding marks deprecated (ADR 0014; `internal/mssql/load.go`).
+3. **Run the full suite**, including the type round trip, and then the hand-run dev-server suite.
+4. **Release as a minor version.**
 
 ## Dependabot
 
-`.github/dependabot.yml` watches the Go modules, the Dockerfile's two images (the Go toolchain image and the runtime base) and the workflow actions. It ignores the DuckDB driver and the modules that come with it. Merging one of its pull requests is followed by a patch release when the change should reach users.
+`.github/dependabot.yml` watches the Go modules, the Dockerfile's two images (the builder, which it keeps on Enterprise Linux 9, and the runtime base) and the workflow actions. It does not see the Go the Dockerfile downloads ([Moving to a new Go](#moving-to-a-new-go)). It ignores the DuckDB driver and the modules that come with it, and go-ora and go-mssqldb, which are held in `third_party/` and move by hand, for a named reason only ([The changed drivers](#the-changed-drivers)). Merging one of its pull requests is followed by a patch release when the change should reach users.
+
+## The changed drivers
+
+Scoot carries changes to go-ora and to go-mssqldb, and holds each changed driver as a directory in this repo rather than in a fork repository (ADR 0019). For each changed driver `third_party/` has three things:
+
+| Path | What it is |
+|---|---|
+| `third_party/<name>/` | Upstream's module complete, tests and README included, with scoot's changes applied. It keeps upstream's `go.mod`, module path and licence file. `go.mod` names it by a `replace` |
+| `third_party/<name>.patches/` | Each of scoot's changes as a numbered patch file, one change a file, as `git diff` writes it: `0001-<what>.patch`, `0002-…` |
+| `third_party/<name>.manifest` | The upstream module, its version and the `h1:` hash the Go proxy gives its zip |
+
+`make third-party` is the rebuild check. For every directory it downloads the manifest's module from the Go proxy, fails if the hash is not the manifest's, applies the patches in order, fails on any file that differs from the directory byte for byte, and then builds the directory for linux/amd64 and windows/amd64. The pull request workflow runs it as the job **Changed drivers**, with no module cache, and it is a required check. A change to a file under `third_party/` with no patch for it fails there.
+
+`third_party/` is marked `-text` in `.gitattributes`, so no checkout converts a line ending. Each directory is a module of its own: `go vet`, the lint and `go test ./...` pass by it, and `make check` leaves it out of `gofmt`. Upstream's own tests are kept but not run; at the pinned commit some of go-ora's test packages do not build or pass as upstream has them. Only `internal/oracle` and the tests' fixtures (`internal/testdb`) may import go-ora, and only `internal/mssql` and the tests' fixtures may import go-mssqldb (`internal/imports_test.go`). A test may import either only where its package may, or where that file's list `testDrivers` names it and says why.
+
+### What go-ora carries
+
+The list is closed at these eight; any other change is a decision of its own and a patch file of its own.
+
+1. An error is built only when it is returned (`GetStringCoder`).
+2. One coder a result column, where one was copied for every value.
+3. One byte read from the input buffer without a slice.
+4. A raw sink: each column's bytes as the server sent them, handed to the caller.
+5. A description of each result column (type code, character set, size).
+6. Long values and the zoned timestamp handed over raw.
+7. `DrainRawContext`, so a done context ends the drain.
+8. A refused native encryption or integrity level returns the server's ORA-12660, where the driver reported ORA-00001.
+
+### What go-mssqldb carries
+
+Four changes; any other is a decision of its own and a patch file of its own. A SQL Server source is read through the first and the load is written through the second. The third and the fourth are fixes of upstream's own code.
+
+1. A raw row sink (`WithRawRows`, in `scoot_rawrows.go`): each value's bytes as the server sent them, handed to the caller, with no Go value or row made. It ends promptly when the read's context is done. It adds 22 lines to `token.go`, the only file of upstream's that is edited. A `sql_variant` or an encrypted column is refused by name.
+2. A bulk copy of rows already encoded (`StartEncoded` and `WriteEncoded`, in `scoot_encodedbulk.go`): the caller sets each column's wire type, size, precision and scale, is given the columns, and sends the rows it has encoded. It edits no file of upstream's.
+3. TDS 8 is a version at least as new as TDS 7.4 (`tdsVersionAtLeast`, in `tds.go`, and the four comparisons that use it, in `bulkcopy.go` and `mssql.go`). A server reports TDS 8 as `0x08000000`, a number below every TDS 7 version's, and the driver compared versions as numbers. Under `encrypt: strict` it framed a bulk copy as before TDS 7.2, which SQL Server refuses with error 4816, and sent a `time.Time` parameter as `datetime`. It is upstream's issue 520 and its pull request 521, open in December 2026: drop the patch when a version that has the fix is taken.
+4. A closed connection's buffer is reused only once its reader has ended (`Conn.Close`, in `mssql.go`). The driver keeps the 64 KiB read and write buffers of closed connections in a pool and gives the next connection made one of them. A statement that returns early, as one does whose context is done once scoot has closed the socket under it, leaves its response reader running for a moment, and `Close` returned the buffer all the same, so two connections held the same memory (#242, a race detector report). `Close` now closes the socket first and returns the buffer only when the reader has ended; otherwise the buffer is left to the garbage collector. `internal/mssql/load_test.go` holds it, under the race detector only. It is upstream's pull request 497, open in December 2026, which makes the same change but returns the buffer to the pool once the reader ends: drop the patch when a version that has the fix is taken.
+
+`internal/mssql/rawrows_test.go` and `internal/mssql/encodedbulk_test.go` hold the first two against a real SQL Server. `internal/mssql/tds8_test.go` holds the third against a server of its own, which only records what a TDS 8 session is sent, and the Windows job's pipeline under `encrypt: strict` holds it against SQL Server 2022.
+
+### Taking a newer upstream version
+
+Only for a named reason: a fix scoot needs, a security advisory, or a Go or DuckDB upgrade that forces it. Dependabot leaves the drivers alone. The commands are written for go-ora; for go-mssqldb the module is `github.com/microsoft/go-mssqldb`, the name in `third_party/` is `go-mssqldb`, and the `require` line in `go.mod` moves with the manifest (`internal/pins_test.go` names the version too).
+
+1. **Download the new version** and note its directory and hash:
+
+   ```sh
+   go mod download -json github.com/sijms/go-ora/v3@<version>
+   ```
+
+   Put `<version>` and the `Sum` it prints in `third_party/go-ora.manifest`.
+2. **Replace the directory with upstream's and apply the patches in order:**
+
+   ```sh
+   rm -rf third_party/go-ora
+   cp -r "<Dir from step 1>" third_party/go-ora && chmod -R u+w third_party/go-ora
+   for p in third_party/go-ora.patches/*.patch; do git apply --directory=third_party/go-ora "$p" || break; done
+   ```
+
+3. **Mend any patch that no longer applies.** Make the change by hand on top of the patches before it, then write that patch again from the difference, under the same number and name: still one change a file.
+4. **Run `make third-party`** until it passes. Add the directory with `git add -f`: upstream's own `.gitignore` inside it could leave a file out.
+5. **Before it merges** it passes the integration suite. For go-mssqldb, also the SQL Server write floor measured on a runner; the read floor is held by the figure last recorded. For go-ora, also the round trip of every mapped Oracle type through scoot's decoders (kept as a test: on XE 21 in CI, and by hand on the code-page Oracle with `make test-one-codepage`), and the Oracle read floor measured on a runner. Once merged, the owner runs the Oracle round trip against a 19c by hand, recording the verdict only.
+6. **Release as a minor version.**
+
+Nothing is offered upstream for now. The patch files would apply to a real fork as commits; moving to one is a changed `replace` line and a deleted directory.
+
+### Advisories
+
+A directory `replace` has no version, so advisory tools cannot match the changed driver. `govulncheck` (v1.11.0, run on 22 December 2026 against a module that imports go-ora through this `replace`) lists it by its directory path with no version, not as `github.com/sijms/go-ora/v3`, and so would report no advisory for it whatever the database held; the Go vulnerability database had no entry for go-ora that day. go-mssqldb is held the same way, so the same is expected of it; that was not run. Watch both upstreams' advisories against the manifests' versions by hand.
+

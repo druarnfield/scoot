@@ -255,9 +255,8 @@ func TestPlanOfAnOracleQueryReadsNoSourceRow(t *testing.T) {
 }
 
 // What plan blocks, run fails with the same code, and no target is made. An
-// INTERVAL of either kind arrives as DuckDB's INTERVAL and is refused under
-// that name; a query Oracle or the extension cannot describe is
-// source_metadata_failed with their own words.
+// INTERVAL of either kind is refused under that name; a query Oracle or
+// scoot cannot describe is source_metadata_failed with their own words.
 func TestAnOracleQueryThatCannotGiveADefinitionBlocksInPlanAndFailsInRun(t *testing.T) {
 	t.Parallel()
 	f := testdb.New(t)
@@ -359,9 +358,11 @@ func TestADateOverrideOnAnOracleQueryColumnThatArrivedAsText(t *testing.T) {
 }
 
 // What a query's author meets with a TIMESTAMP(7-9) WITH LOCAL TIME ZONE
-// selected as it is: it plans as datetimeoffset(6), and a value with digits
-// past the microsecond fails the read, naming the column.
-func TestAnOracleQuerysLocalTimeZoneTimestampPastMicrosecondsFailsTheExtract(t *testing.T) {
+// selected as it is: it plans as datetimeoffset(6) and loads, cut to
+// microseconds. It failed the read through the extension; go-ora does not
+// report a timestamp's digits, so the failure cannot be kept (the Go drivers
+// spec #209, allowed difference 2).
+func TestAnOracleQuerysLocalTimeZoneTimestampPastMicrosecondsIsCut(t *testing.T) {
 	t.Parallel()
 	f := testdb.New(t)
 	o := testdb.NewOracle(t)
@@ -378,10 +379,8 @@ func TestAnOracleQuerysLocalTimeZoneTimestampPastMicrosecondsFailsTheExtract(t *
 		t.Errorf("outcome %s, block %+v, definition %+v", p.Outcome, p.Block, p.Definition)
 	}
 	result, err := oracleRun(t, vars, dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if message := failedWith(t, result, engine.FailExtractFailed); !strings.Contains(message, `"TL9"`) || !strings.Contains(message, "sub-microsecond") {
-		t.Errorf("the run's error does not name the column and the lost digits: %s", message)
+	everySucceeded(t, result, err)
+	if got := values(t, f, "seen", "1", "CONVERT(nvarchar(40), TL9, 121)"); !reflect.DeepEqual(got, []string{"2024-03-05 07:34:56.123456 +00:00"}) {
+		t.Errorf("got %q, want the value at +00:00, cut to microseconds", got)
 	}
 }

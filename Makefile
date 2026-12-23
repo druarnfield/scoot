@@ -9,16 +9,6 @@ endif
 IMAGE ?= scoot
 TAG   ?= $(VERSION)
 
-# Where the tests load the extensions from: a directory filled by the same
-# install the image build runs. Point it elsewhere to share one between
-# checkouts.
-SCOOT_EXTENSION_DIR ?= $(CURDIR)/.cache/extensions
-export SCOOT_EXTENSION_DIR
-
-# A release's extension archive. When set, `make image` restores the extensions
-# from it and does not install them: how a released version is rebuilt.
-EXTENSION_ARCHIVE ?= $(SCOOT_EXTENSION_ARCHIVE)
-
 # The test databases of compose.yaml: where they listen and their throwaway
 # password. `make test-integration` hands these to the tests; point the
 # SCOOT_TEST_* variables at other servers to run the same tests there.
@@ -27,9 +17,16 @@ SCOOT_TEST_MSSQL_PORT     ?= 11433
 SCOOT_TEST_MSSQL2017_PORT ?= 11434
 SCOOT_TEST_ORACLE_PORT    ?= 11521
 SCOOT_TEST_ORACLE_CODEPAGE_PORT ?= 11522
+SCOOT_TEST_ORACLE_TCPS_PORT ?= 11524
+# Where the services find the fixtures they mount: one directory outside every
+# worktree, so that compose sees the same services from each. Empty means
+# compose.yaml's default, ~/.cache/scoot-test.
+SCOOT_TEST_FIXTURES ?=
 COMPOSE = SCOOT_TEST_DB_PASSWORD='$(SCOOT_TEST_DB_PASSWORD)' SCOOT_TEST_MSSQL_PORT=$(SCOOT_TEST_MSSQL_PORT) \
   SCOOT_TEST_MSSQL2017_PORT=$(SCOOT_TEST_MSSQL2017_PORT) SCOOT_TEST_ORACLE_PORT=$(SCOOT_TEST_ORACLE_PORT) \
   SCOOT_TEST_ORACLE_CODEPAGE_PORT=$(SCOOT_TEST_ORACLE_CODEPAGE_PORT) \
+  SCOOT_TEST_ORACLE_TCPS_PORT=$(SCOOT_TEST_ORACLE_TCPS_PORT) \
+  $(if $(SCOOT_TEST_FIXTURES),SCOOT_TEST_FIXTURES='$(SCOOT_TEST_FIXTURES)') \
   docker compose -f compose.yaml
 
 # The lint `make check` runs: golangci-lint at exactly this version, with the
@@ -47,15 +44,20 @@ GOLANGCI_LINT_PLATFORM := $(shell go env GOOS)_$(shell go env GOARCH)
 GOLANGCI_LINT_ARCHIVE   = golangci-lint-$(GOLANGCI_LINT_VERSION)-$(subst _,-,$(GOLANGCI_LINT_PLATFORM))
 GOLANGCI_LINT           = $(CURDIR)/.cache/bin/golangci-lint-$(GOLANGCI_LINT_VERSION)
 
-.PHONY: check lint schemas extensions test databases databases-down database-codepage database-codepage-stop test-integration test-crash test-race test-one test-one-codepage test-one-usage image test-image test-ssas test-ssas-large test-ssas-dropped test-ssas-parity bench-ssas bench-ssas-compare bench-ssas-profile
+.PHONY: check lint lint-workflows lint-shell test-lint test-databases third-party schemas licences test databases databases-fixtures databases-down database-codepage database-codepage-stop test-integration test-crash test-race test-one test-one-codepage test-one-usage test-oracle-floor test-mssql-write-floor image test-image test-ssas test-ssas-large test-ssas-dropped test-ssas-parity bench-ssas bench-ssas-compare bench-ssas-profile
 
 # The build tag that puts the crash-safety tests' stage points into scoot.
 # Nothing that is released is built with it.
 STAGE_POINTS_TAG = scoot_stagepoints
 
+# What gofmt reads: scoot's own files. The changed drivers in third_party/
+# are other modules, which go vet and the lint pass by as well; the rebuild
+# check holds them instead.
+GOFMT_PATHS = $(wildcard *.go) $(filter-out third_party/,$(wildcard */))
+
 ## check: formatting, vet and lint
-check: lint
-	@test -z "$$(gofmt -l .)" || { echo "gofmt needed:"; gofmt -l .; exit 1; }
+check: lint lint-workflows lint-shell
+	@test -z "$$(gofmt -l $(GOFMT_PATHS))" || { echo "gofmt needed:"; gofmt -l $(GOFMT_PATHS); exit 1; }
 	go vet ./...
 	go vet -tags $(STAGE_POINTS_TAG) ./...
 
@@ -70,28 +72,119 @@ $(GOLANGCI_LINT):
 	@test -n "$(GOLANGCI_LINT_SHA256_$(GOLANGCI_LINT_PLATFORM))" \
 	  || { echo "no golangci-lint hash for $(GOLANGCI_LINT_PLATFORM): add one to the Makefile"; exit 1; }
 	@mkdir -p "$(@D)"
-	curl -fsSL -o "$@.tar.gz" \
+	curl -fsSL --retry 3 --retry-all-errors --retry-delay 5 -o "$@.tar.gz" \
 	  "https://github.com/golangci/golangci-lint/releases/download/v$(GOLANGCI_LINT_VERSION)/$(GOLANGCI_LINT_ARCHIVE).tar.gz"
 	@echo "$(GOLANGCI_LINT_SHA256_$(GOLANGCI_LINT_PLATFORM))  $@.tar.gz" | shasum -a 256 -c - >/dev/null \
 	  || { echo "$(GOLANGCI_LINT_ARCHIVE).tar.gz does not have the hash the Makefile pins"; exit 1; }
 	@tar -xzf "$@.tar.gz" -O "$(GOLANGCI_LINT_ARCHIVE)/golangci-lint" > "$@.part" && chmod +x "$@.part" && mv "$@.part" "$@"
 
+# The workflow and shell lints `make check` runs, pinned and fetched as
+# golangci-lint is: the archive is checked against the hash here before
+# anything is taken out of it. To move to another version, change the version
+# and the hash of each platform's archive together (actionlint's
+# checksums.txt; shellcheck publishes none: take the hash of the downloaded
+# archive).
+ACTIONLINT_VERSION = 1.7.12
+ACTIONLINT_SHA256_linux_amd64  = 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+ACTIONLINT_SHA256_linux_arm64  = 325e971b6ba9bfa504672e29be93c24981eeb1c07576d730e9f7c8805afff0c6
+ACTIONLINT_SHA256_darwin_amd64 = 5b44c3bc2255115c9b69e30efc0fecdf498fdb63c5d58e17084fd5f16324c644
+ACTIONLINT_SHA256_darwin_arm64 = aba9ced2dee8d27fecca3dc7feb1a7f9a52caefa1eb46f3271ea66b6e0e6953f
+ACTIONLINT = $(CURDIR)/.cache/bin/actionlint-$(ACTIONLINT_VERSION)
+
+SHELLCHECK_VERSION = 0.12.0
+SHELLCHECK_SHA256_linux_amd64  = 28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754
+SHELLCHECK_SHA256_linux_arm64  = ce1d8583a588c1065afc6808ee2d80746d463228323281e625300b3c5df35491
+SHELLCHECK_SHA256_darwin_amd64 = 31b90f7479ff233e612e5a30b8120bd16194bc7453e9dfdbec40328ad791850a
+SHELLCHECK_SHA256_darwin_arm64 = 4ea9ce683eb2a3350fb87940161b0c2c15e5d98dff3f410860401c9c9664c11a
+# shellcheck names the platforms by uname -m.
+SHELLCHECK_ARCH_linux_amd64  = linux.x86_64
+SHELLCHECK_ARCH_linux_arm64  = linux.aarch64
+SHELLCHECK_ARCH_darwin_amd64 = darwin.x86_64
+SHELLCHECK_ARCH_darwin_arm64 = darwin.aarch64
+SHELLCHECK = $(CURDIR)/.cache/bin/shellcheck-$(SHELLCHECK_VERSION)
+
+# What they read: every workflow (actionlint does not read a composite action's action.yml: it takes it for a workflow), and every shell script
+# the repository tracks (scripts/, scripts/agents/, the fixtures' scripts and
+# the rest). Override either to lint something else; an empty list fails.
+ACTIONLINT_PATHS ?= $(sort $(wildcard .github/workflows/*.yml .github/workflows/*.yaml))
+SHELL_FILES      ?= $(shell git ls-files '*.sh' ':!:third_party')
+
+## lint-workflows: actionlint at the pinned version over .github/workflows/
+lint-workflows: $(ACTIONLINT)
+	@test -n "$(strip $(ACTIONLINT_PATHS))" || { echo "lint-workflows: no workflow to lint"; exit 1; }
+	$(ACTIONLINT) -shellcheck=$(SHELLCHECK) $(ACTIONLINT_PATHS)
+
+## lint-shell: shellcheck at the pinned version over the repository's shell scripts
+lint-shell: $(SHELLCHECK)
+	@test -n "$(strip $(SHELL_FILES))" || { echo "lint-shell: no script to lint"; exit 1; }
+	$(SHELLCHECK) -x -P SCRIPTDIR $(SHELL_FILES)
+
+## test-lint: the lints fail on what they exist to catch
+test-lint:
+	scripts/lint_test.sh
+
+$(ACTIONLINT):
+	@test -n "$(ACTIONLINT_SHA256_$(GOLANGCI_LINT_PLATFORM))" \
+	  || { echo "no actionlint hash for $(GOLANGCI_LINT_PLATFORM): add one to the Makefile"; exit 1; }
+	@mkdir -p "$(@D)"
+	curl -fsSL --retry 3 --retry-all-errors --retry-delay 5 -o "$@.tar.gz" \
+	  "https://github.com/rhysd/actionlint/releases/download/v$(ACTIONLINT_VERSION)/actionlint_$(ACTIONLINT_VERSION)_$(GOLANGCI_LINT_PLATFORM).tar.gz"
+	@echo "$(ACTIONLINT_SHA256_$(GOLANGCI_LINT_PLATFORM))  $@.tar.gz" | shasum -a 256 -c - >/dev/null \
+	  || { echo "actionlint $(ACTIONLINT_VERSION) archive does not have the hash the Makefile pins"; exit 1; }
+	@tar -xzf "$@.tar.gz" -O actionlint > "$@.part" && chmod +x "$@.part" && mv "$@.part" "$@"
+
+$(SHELLCHECK):
+	@test -n "$(SHELLCHECK_SHA256_$(GOLANGCI_LINT_PLATFORM))" \
+	  || { echo "no shellcheck hash for $(GOLANGCI_LINT_PLATFORM): add one to the Makefile"; exit 1; }
+	@mkdir -p "$(@D)"
+	curl -fsSL --retry 3 --retry-all-errors --retry-delay 5 -o "$@.tar.xz" \
+	  "https://github.com/koalaman/shellcheck/releases/download/v$(SHELLCHECK_VERSION)/shellcheck-v$(SHELLCHECK_VERSION).$(SHELLCHECK_ARCH_$(GOLANGCI_LINT_PLATFORM)).tar.xz"
+	@echo "$(SHELLCHECK_SHA256_$(GOLANGCI_LINT_PLATFORM))  $@.tar.xz" | shasum -a 256 -c - >/dev/null \
+	  || { echo "shellcheck $(SHELLCHECK_VERSION) archive does not have the hash the Makefile pins"; exit 1; }
+	@tar -xJf "$@.tar.xz" -O shellcheck-v$(SHELLCHECK_VERSION)/shellcheck > "$@.part" && chmod +x "$@.part" && mv "$@.part" "$@"
+
+# The changed drivers (ADR 0019): every directory of third_party/ but the
+# patches beside each.
+THIRD_PARTY = $(filter-out %.patches/,$(wildcard third_party/*/))
+
+## third-party: rebuild each changed driver from the Go proxy's module and its patches and fail on any difference; then build each for linux/amd64 and windows/amd64
+third-party:
+	go run ./internal/tools/thirdparty check .
+	@set -e; for dir in $(THIRD_PARTY); do \
+	  echo "building $$dir for linux/amd64 and windows/amd64"; \
+	  (cd "$$dir" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build ./... \
+	    && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build ./...); \
+	done
+
 ## schemas: regenerate the published JSON Schemas from the Go types
 schemas:
 	go run ./internal/tools/schemas schemas
 
-## extensions: install the locked extensions for the tests (needs the network once)
-extensions:
-	@go run ./internal/tools/extensions check "$(SCOOT_EXTENSION_DIR)" >/dev/null 2>&1 \
-	  || go run ./internal/tools/extensions install "$(SCOOT_EXTENSION_DIR)"
+# The platform of the binary the licence texts go with, and where they are
+# written: a release generates the file and it is never committed.
+LICENCES_GOOS   ?= linux
+LICENCES_GOARCH ?= amd64
+LICENCES        ?= .cache/THIRD_PARTY_LICENCES.txt
 
-## test: the Go tests, with the real extensions; the tests that need a database skip themselves
-test: extensions
+## licences: write the licence texts of every module linked into scoot: make licences LICENCES_GOOS=windows
+licences:
+	go run ./internal/tools/licences -goos $(LICENCES_GOOS) -goarch $(LICENCES_GOARCH) -o "$(LICENCES)"
+
+## test: the Go tests; the tests that need a database skip themselves
+test:
 	go test ./...
 
 ## databases: start the test databases and wait until each answers
-databases:
+databases: databases-fixtures
 	$(COMPOSE) up --detach --wait --wait-timeout 300
+
+## databases-fixtures: put the fixtures the test databases mount in SCOOT_TEST_FIXTURES, outside the tree
+databases-fixtures:
+	scripts/databases-fixtures.sh $(if $(SCOOT_TEST_FIXTURES),'$(SCOOT_TEST_FIXTURES)')
+
+## test-databases: the services of compose.yaml are the same from every worktree
+test-databases:
+	scripts/databases_test.sh
 
 ## databases-down: stop the test databases and delete their data
 databases-down:
@@ -112,6 +205,7 @@ DATABASE_ENV = SCOOT_TEST_REQUIRE_DATABASES=1 \
 	SCOOT_TEST_MSSQL2017_HOST=127.0.0.1 SCOOT_TEST_MSSQL2017_PORT=$(SCOOT_TEST_MSSQL2017_PORT) \
 	SCOOT_TEST_MSSQL2017_USER=sa SCOOT_TEST_MSSQL2017_PASSWORD='$(SCOOT_TEST_DB_PASSWORD)' \
 	SCOOT_TEST_ORACLE_HOST=127.0.0.1 SCOOT_TEST_ORACLE_PORT=$(SCOOT_TEST_ORACLE_PORT) \
+	SCOOT_TEST_ORACLE_TCPS_PORT=$(SCOOT_TEST_ORACLE_TCPS_PORT) \
 	SCOOT_TEST_ORACLE_SERVICE=XEPDB1 SCOOT_TEST_ORACLE_USER=system SCOOT_TEST_ORACLE_PASSWORD='$(SCOOT_TEST_DB_PASSWORD)'
 
 # The race detector slows scoot's own code several times over, and the
@@ -123,36 +217,45 @@ RACE_TIMEOUT ?= 30m
 CRASH_TESTS = $(DATABASE_ENV) go test -count=1 -tags $(STAGE_POINTS_TAG) -run '^TestCrash' ./internal/engine/local/
 
 ## test-integration: every Go test against the test databases, then the crash-safety tests; a database that is missing fails
-test-integration: extensions databases
+test-integration: databases
 	$(DATABASE_ENV) go test -count=1 ./...
 	$(CRASH_TESTS)
 
 ## test-race: every Go test against the test databases, under the race detector
-test-race: extensions databases
+test-race: databases
 	$(DATABASE_ENV) go test -race -count=1 -timeout $(RACE_TIMEOUT) ./...
 
 ## test-crash: only the crash-safety tests, which kill a run at each stage point
-test-crash: extensions databases
+test-crash: databases
 	$(CRASH_TESTS)
 
 ## test-one: the tests of one package that a pattern names, against the test databases: make test-one RUN='^TestName$$' PKG=./internal/mssql
-test-one: test-one-usage extensions databases
+test-one: test-one-usage databases
 	$(DATABASE_ENV) go test -count=1 -run '$(value RUN)' $(PKG)
 
+## test-oracle-floor: the Oracle read floor, scoot's read beside the oracle_scanner extension's on three tables (docs/maintainers/benchmarks.md); ROWS is the fact table's rows, 5000000 for the spec's sizes: make test-oracle-floor ROWS=500000
+ROWS ?= 5000000
+test-oracle-floor: databases
+	$(DATABASE_ENV) SCOOT_ORACLE_FLOOR_ROWS=$(ROWS) go test -count=1 -v -timeout 40m -run '^TestOracleReadFloor$$' ./internal/oracle
+
+## test-mssql-write-floor: the SQL Server write floor, scoot's load beside the mssql extension's on three tables at 1, 4 and 8 connections (docs/maintainers/benchmarks.md); ROWS is the fact table's rows, 5000000 for the spec's sizes: make test-mssql-write-floor ROWS=500000
+test-mssql-write-floor: databases
+	$(DATABASE_ENV) SCOOT_MSSQL_FLOOR_ROWS=$(ROWS) go test -count=1 -v -timeout 55m -run '^TestSQLServerWriteFloor$$' ./internal/mssql
+
 ## test-one-codepage: as test-one, with the Oracle tests reading the opt-in Oracle whose character set is not UTF-8
-test-one-codepage: test-one-usage extensions databases database-codepage
-	$(DATABASE_ENV) SCOOT_TEST_ORACLE_PORT=$(SCOOT_TEST_ORACLE_CODEPAGE_PORT) SCOOT_TEST_ORACLE_SERVICE=FREEPDB1 go test -count=1 -run '$(value RUN)' $(PKG)
+test-one-codepage: test-one-usage databases database-codepage
+	$(DATABASE_ENV) SCOOT_TEST_ORACLE_PORT=$(SCOOT_TEST_ORACLE_CODEPAGE_PORT) SCOOT_TEST_ORACLE_SERVICE=FREEPDB1 SCOOT_TEST_ORACLE_TCPS_PORT= go test -count=1 -run '$(value RUN)' $(PKG)
 
 test-one-usage:
 	@test -n '$(value RUN)' && test -n "$(PKG)" \
 	  || { echo "usage: make test-one RUN='<pattern>' PKG=./internal/<package>"; exit 2; }
 
-## image: build the image locally, as CI does (EXTENSION_ARCHIVE=<file> to rebuild a release)
+## image: build the image locally, as CI does
 image:
-	SCOOT_EXTENSION_ARCHIVE="$(EXTENSION_ARCHIVE)" scripts/build-image.sh "$(IMAGE):$(TAG)" "$(VERSION)"
+	scripts/build-image.sh "$(IMAGE):$(TAG)" "$(VERSION)"
 
 ## test-image: build the image and run the tests that drive it, against the test databases
-test-image: image extensions databases
+test-image: image databases
 	$(DATABASE_ENV) SCOOT_IMAGE="$(IMAGE):$(TAG)" SCOOT_IMAGE_VERSION="$(VERSION)" go test -count=1 -run '^TestImage' ./cmd/scoot/
 
 # The tests against real SSAS on the Azure test VM, from the dev machine and
@@ -170,7 +273,7 @@ test-ssas-large:
 	$(SSAS_VM) go test -count=1 -v -timeout 0 -run '^TestVM' ./internal/ssas
 
 ## test-ssas-dropped: a run from the SSAS test VM into the test SQL Server whose socket is cut, and which recovers
-test-ssas-dropped: extensions databases
+test-ssas-dropped: databases
 	@$(DATABASE_ENV) $(SSAS_VM) go test -count=1 -v -timeout 30m -run '^TestVM' ./internal/engine/local
 
 # PARITY is what follows the harness's query set: -timed, -profile FILE or

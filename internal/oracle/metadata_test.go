@@ -35,7 +35,7 @@ func TestTableColumnsReadsAllTabColumnsInColumnOrder(t *testing.T) {
 		TL TIMESTAMP WITH LOCAL TIME ZONE, TL9 TIMESTAMP(9) WITH LOCAL TIME ZONE, TZ TIMESTAMP WITH TIME ZONE,
 		IYM INTERVAL YEAR TO MONTH, IDS INTERVAL DAY TO SECOND, BL BLOB, R RAW(16), RID ROWID, BF2 BFILE, "Mixed Case" VARCHAR2(3)`)
 
-	got, err := o.Database().TableColumns(ctx, object(t, table))
+	got, err := connected(t).TableColumns(ctx, object(t, table))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func TestTableColumnsNamesAnObjectTypeWithItsOwner(t *testing.T) {
 	o.Dropping("TYPE " + typ)
 	table := o.CreateTable("OBJ", "ID NUMBER(4), A "+typ)
 
-	got, err := o.Database().TableColumns(context.Background(), object(t, table))
+	got, err := connected(t).TableColumns(context.Background(), object(t, table))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +116,8 @@ func TestTableColumnsReadsAViewAndAMissingTableIsNoSuchObject(t *testing.T) {
 	o.Admin("CREATE VIEW " + view + " AS SELECT ID, AMOUNT * 2 AS DOUBLED FROM " + table)
 	o.Dropping("VIEW " + view)
 
-	got, err := o.Database().TableColumns(ctx, object(t, view))
+	d := connected(t)
+	got, err := d.TableColumns(ctx, object(t, view))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +130,7 @@ func TestTableColumnsReadsAViewAndAMissingTableIsNoSuchObject(t *testing.T) {
 	}
 
 	for _, missing := range []string{o.Table("NO_SUCH_TABLE"), "NO_SUCH_SCHEMA.T", strings.TrimPrefix(table, testdb.OracleSchema+".")} {
-		_, err = o.Database().TableColumns(ctx, object(t, missing))
+		_, err = d.TableColumns(ctx, object(t, missing))
 		var none *oracle.ErrNoSuchObject
 		if !errors.As(err, &none) {
 			t.Errorf("%s gave %v, want ErrNoSuchObject", missing, err)

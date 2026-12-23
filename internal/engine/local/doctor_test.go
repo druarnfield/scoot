@@ -14,6 +14,8 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -39,15 +41,11 @@ func doctorOn(t *testing.T, eng engine.Engine, req engine.DoctorRequest) (engine
 	return eng.Doctor(ctx, req)
 }
 
-// extensionsOnly is the variables of a container with the extensions and a
-// temp directory of the test's own, and nothing else.
-func extensionsOnly(t *testing.T) map[string]string {
+// tempDirOnly is the variables of a container with a temp directory of the
+// test's own, and nothing else.
+func tempDirOnly(t *testing.T) map[string]string {
 	t.Helper()
-	dir, ok := testdb.ExtensionDir()
-	if !ok {
-		t.Skipf("needs the extensions: set %s", engine.EnvExtensionDir)
-	}
-	return map[string]string{engine.EnvExtensionDir: dir, engine.EnvTempDir: filepath.Join(t.TempDir(), "spill")}
+	return map[string]string{engine.EnvTempDir: filepath.Join(t.TempDir(), "spill")}
 }
 
 // checksOf is the result's checks as "check subject ok|FAILED", in order.
@@ -98,7 +96,7 @@ func warningsOf(result engine.DoctorResult, code engine.DoctorWarningCode) []eng
 
 func TestDoctorOutsideAProjectRunsOnlyTheChecksThatNeedNone(t *testing.T) {
 	t.Parallel()
-	vars := extensionsOnly(t)
+	vars := tempDirOnly(t)
 
 	result, err := doctor(t, vars, engine.DoctorRequest{})
 	if err != nil {
@@ -107,8 +105,6 @@ func TestDoctorOutsideAProjectRunsOnlyTheChecksThatNeedNone(t *testing.T) {
 
 	want := []string{
 		"engine_version engine ok",
-		"extension_loads mssql ok",
-		"extension_loads oracle_scanner ok",
 		"temp_dir " + vars[engine.EnvTempDir] + " ok",
 		"memory_limit engine ok",
 	}
@@ -118,22 +114,20 @@ func TestDoctorOutsideAProjectRunsOnlyTheChecksThatNeedNone(t *testing.T) {
 	if msg := check(t, result, engine.CheckEngineVersion, "engine").Message; !strings.Contains(msg, "engine dev") || !strings.Contains(msg, "DuckDB v2.0.1") {
 		t.Errorf("engine_version says %q; want the engine and DuckDB versions", msg)
 	}
-	mssqlLock, _ := engine.LockedExtension("mssql")
-	if msg := check(t, result, engine.CheckExtensionLoads, "mssql").Message; !strings.Contains(msg, mssqlLock.Version) {
-		t.Errorf("extension_loads says %q; want the version %s", msg, mssqlLock.Version)
-	}
 	if msg := check(t, result, engine.CheckTempDir, vars[engine.EnvTempDir]).Message; !strings.Contains(msg, "free") {
 		t.Errorf("temp_dir says %q; want its free space", msg)
 	}
 	if msg := check(t, result, engine.CheckMemoryLimit, "engine").Message; !strings.Contains(msg, "iB") {
 		t.Errorf("memory_limit says %q; want the limit in effect", msg)
+	} else if !strings.Contains(msg, "about 80% of the machine's memory, or of the limit of its container or cgroup") {
+		t.Errorf("memory_limit says %q; want what the default is taken of", msg)
 	}
 	// The test binary is a dev build.
 	dev := warningsOf(result, engine.DoctorDevBuild)
 	if len(dev) != 1 || dev[0].Subject != "engine" || dev[0].Statement != nil {
 		t.Errorf("dev_build warnings = %+v; want one about the engine with no statement", dev)
 	}
-	if want := (engine.DoctorSummary{Checks: 5, Failed: 0, Warnings: 1}); result.Summary != want {
+	if want := (engine.DoctorSummary{Checks: 3, Failed: 0, Warnings: 1}); result.Summary != want {
 		t.Errorf("summary = %+v, want %+v", result.Summary, want)
 	}
 	if _, err := os.Stat(vars[engine.EnvTempDir]); err != nil {
@@ -170,8 +164,6 @@ func TestDoctorChecksEveryVariableConnectionAndDatabaseOfAHealthyProject(t *test
 
 	want := []string{
 		"engine_version engine ok",
-		"extension_loads mssql ok",
-		"extension_loads oracle_scanner ok",
 		"temp_dir " + vars[engine.EnvTempDir] + " ok",
 		"memory_limit engine ok",
 		"env_var_set " + testdb.EnvMSSQLHost + " ok",
@@ -376,16 +368,19 @@ func TestACertificateRefusalKeepsItsReasonAndAdvisesInTheProjectFilesKeys(t *tes
 		"pipelines/orders.yaml": fullPipeline(f, "src", "orders"),
 	})
 	vars := doctorVars(t, f)
+	// The environment and a source are both connected through the Go
+	// driver: the reason is Go's, and the advice names only what can help a
+	// certificate with no name.
 	refusal := func(what, msg string) {
 		t.Helper()
-		for _, want := range []string{"self-signed certificate", "host_name_in_certificate", "trust_server_certificate", "SSL_CERT_FILE"} {
+		for _, want := range []string{"x509:", "trust_server_certificate: true"} {
 			if !strings.Contains(msg, want) {
 				t.Errorf("%s says %q; want it to hold %q", what, msg, want)
 			}
 		}
-		for _, not := range []string{"TrustServerCertificate", "HostNameInCertificate"} {
+		for _, not := range []string{"TrustServerCertificate", "HostNameInCertificate", "SSL_CERT_FILE"} {
 			if strings.Contains(msg, not) {
-				t.Errorf("%s says %q; want the extension's advice (%s) replaced", what, msg, not)
+				t.Errorf("%s says %q; want no advice in %s", what, msg, not)
 			}
 		}
 	}
@@ -618,6 +613,9 @@ func TestDoctorReportsAnEngineVersionMismatchAsAFailedCheckAndCarriesOn(t *testi
 	if c.OK || !strings.Contains(c.Message, "0.0.0") || !strings.Contains(c.Message, "1.2.3") || !strings.Contains(c.Message, "DuckDB v2.0.1") {
 		t.Errorf("engine_version = %+v; want a failure naming both versions and DuckDB's", c)
 	}
+	if want := "https://github.com/druarnfield/scoot/releases/tag/v0.0.0"; !strings.Contains(c.Message, want) {
+		t.Errorf("engine_version = %+v; want it to say the project's release is at %s", c, want)
+	}
 	if c := check(t, result, engine.CheckSourceConnects, "src"); !c.OK {
 		t.Errorf("source_connects: %+v", c)
 	}
@@ -639,7 +637,7 @@ func TestDoctorReportsAnEngineVersionMismatchAsAFailedCheckAndCarriesOn(t *testi
 
 func TestDoctorChecksTheCABundleAVariableNames(t *testing.T) {
 	t.Parallel()
-	vars := extensionsOnly(t)
+	vars := tempDirOnly(t)
 	dir := t.TempDir()
 	write := func(name, text string) string {
 		t.Helper()
@@ -686,7 +684,9 @@ func TestDoctorChecksTheCABundleAVariableNames(t *testing.T) {
 	if got := bundleOf(empty, ""); len(got) != 1 || got[0].OK {
 		t.Errorf("a file with no certificate: %+v", got)
 	}
-	if os.Getuid() != 0 {
+	// Root reads any file, and on Windows a mode takes no read permission
+	// away, so there the case cannot be made.
+	if os.Getuid() != 0 && runtime.GOOS != "windows" {
 		secret := write("secret.pem", testCertificate(t))
 		if err := os.Chmod(secret, 0); err != nil {
 			t.Fatal(err)
@@ -722,7 +722,7 @@ func testCertificate(t *testing.T) string {
 
 func TestDoctorReportsTheMemoryLimitAndFailsOneDuckDBRefuses(t *testing.T) {
 	t.Parallel()
-	vars := extensionsOnly(t)
+	vars := tempDirOnly(t)
 	vars[engine.EnvMemoryLimit] = "2GiB"
 	result, err := doctor(t, vars, engine.DoctorRequest{})
 	if err != nil {
@@ -742,9 +742,44 @@ func TestDoctorReportsTheMemoryLimitAndFailsOneDuckDBRefuses(t *testing.T) {
 	}
 }
 
+// The free space of the temp directory is read from the disk it is on, on
+// each platform: the Windows job runs this on a real Windows disk.
+func TestDoctorReadsTheFreeSpaceOfTheTempDirectory(t *testing.T) {
+	t.Parallel()
+	spill := filepath.Join(t.TempDir(), "spill")
+	result, err := doctor(t, map[string]string{engine.EnvTempDir: spill}, engine.DoctorRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := check(t, result, engine.CheckTempDir, spill)
+	if !c.OK || !regexp.MustCompile(`^writable; [0-9.]+ (KiB|MiB|GiB|TiB) free$`).MatchString(c.Message) {
+		t.Errorf("temp_dir = %+v; want it writable and its free space read", c)
+	}
+	t.Logf("temp_dir %s: %s", spill, c.Message)
+}
+
+// With no SCOOT_TEMP_DIR DuckDB spills to a fixed directory on Linux, whatever
+// TMPDIR says, and to `scoot` under the user's temp directory on Windows.
+func TestTheDefaultTempDirectoryIsThePlatforms(t *testing.T) {
+	users := t.TempDir()
+	want := "/tmp/scoot"
+	t.Setenv("TMPDIR", users)
+	if runtime.GOOS == "windows" {
+		t.Setenv("TMP", users)
+		want = users + `\scoot`
+	}
+	result, err := doctor(t, nil, engine.DoctorRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := check(t, result, engine.CheckTempDir, want); !c.OK {
+		t.Errorf("temp_dir = %+v; want it writable", c)
+	}
+}
+
 func TestDoctorFailsATempDirectoryThatCannotBeWrittenTo(t *testing.T) {
 	t.Parallel()
-	vars := extensionsOnly(t)
+	vars := tempDirOnly(t)
 	// A file stands where the directory should be.
 	blocked := filepath.Join(t.TempDir(), "file")
 	if err := os.WriteFile(blocked, nil, 0o644); err != nil {
@@ -758,37 +793,8 @@ func TestDoctorFailsATempDirectoryThatCannotBeWrittenTo(t *testing.T) {
 	if c := check(t, result, engine.CheckTempDir, vars[engine.EnvTempDir]); c.OK {
 		t.Errorf("temp_dir = %+v; want a failure", c)
 	}
-	if result.Summary.Failed != 1 || result.Summary.Checks != 5 {
+	if result.Summary.Failed != 1 || result.Summary.Checks != 3 {
 		t.Errorf("summary = %+v; want every other check run", result.Summary)
-	}
-}
-
-func TestDoctorLeavesOutEveryConnectionWhenItsExtensionDoesNotLoad(t *testing.T) {
-	t.Parallel()
-	f := testdb.New(t)
-	source(f, "src")
-	dir := projectOf(t, f, map[string]string{"orders": fullPipeline(f, "src", "orders")})
-	vars := doctorVars(t, f)
-	vars[engine.EnvExtensionDir] = t.TempDir()
-
-	result, err := doctor(t, vars, engine.DoctorRequest{ProjectDir: dir})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{"mssql", "oracle_scanner"} {
-		lock, _ := engine.LockedExtension(name)
-		if c := check(t, result, engine.CheckExtensionLoads, name); c.OK || !strings.Contains(c.Message, lock.Version) {
-			t.Errorf("extension_loads of %s = %+v; want a failure naming the expected version", name, c)
-		}
-	}
-	for _, code := range []engine.CheckCode{engine.CheckEnvironmentConnects, engine.CheckStateSchema, engine.CheckSourceConnects} {
-		absent(t, result, code)
-	}
-	if c := check(t, result, engine.CheckEnvVarSet, testdb.EnvMSSQLHost); !c.OK {
-		t.Errorf("env_var_set: %+v", c)
-	}
-	if result.Summary.Failed != 2 {
-		t.Errorf("summary = %+v; want the two extensions as the only failures", result.Summary)
 	}
 }
 
@@ -819,7 +825,7 @@ func TestDoctorChecksAnOracleSource(t *testing.T) {
 
 func TestDoctorCannotExamineAProjectItCannotRead(t *testing.T) {
 	t.Parallel()
-	vars := extensionsOnly(t)
+	vars := tempDirOnly(t)
 	var engErr *engine.Error
 
 	_, err := doctor(t, vars, engine.DoctorRequest{ProjectDir: t.TempDir()})
@@ -840,7 +846,7 @@ func TestDoctorCannotExamineAProjectItCannotRead(t *testing.T) {
 
 func TestEveryOperationRefusesAMemoryLimitDuckDBCannotRead(t *testing.T) {
 	t.Parallel()
-	vars := extensionsOnly(t)
+	vars := tempDirOnly(t)
 	vars[engine.EnvMemoryLimit] = "plenty"
 	_, err := local.Versions(context.Background(), engine.Options{LookupEnv: env(vars)})
 	if err == nil || !strings.Contains(err.Error(), engine.EnvMemoryLimit) {

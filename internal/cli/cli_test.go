@@ -27,10 +27,6 @@ func fixedVersions(context.Context, engine.Options) (engine.Versions, error) {
 	return engine.Versions{
 		Engine: "1.2.3",
 		DuckDB: "v2.0.1",
-		Extensions: []engine.ExtensionVersion{
-			{Name: "mssql", Version: "v0.3.0"},
-			{Name: "oracle_scanner", Version: "0.9.0"},
-		},
 	}, nil
 }
 
@@ -52,9 +48,9 @@ func wantOneErrorLine(t *testing.T, r result) string {
 	return m[1]
 }
 
-func TestVersionPrintsTheEngineDuckDBAndEachExtension(t *testing.T) {
+func TestVersionPrintsTheEngineAndDuckDBAndNothingElse(t *testing.T) {
 	r := run(fixedVersions, "--version")
-	want := "scoot 1.2.3\nduckdb v2.0.1\nmssql v0.3.0\noracle_scanner 0.9.0\n"
+	want := "scoot 1.2.3\nduckdb v2.0.1\n"
 	if r.code != 0 || r.stdout != want || r.stderr != "" {
 		t.Fatalf("got exit %d, stdout %q, stderr %q; want exit 0, stdout %q, no stderr", r.code, r.stdout, r.stderr, want)
 	}
@@ -94,12 +90,12 @@ func TestHelpPrintsTheUsageAndExitsZero(t *testing.T) {
 func TestAnEngineErrorExitsTwoWithItsCode(t *testing.T) {
 	r := run(func(context.Context, engine.Options) (engine.Versions, error) {
 		return engine.Versions{}, &engine.Error{
-			Code:    engine.CodeExtensionUnavailable,
-			Message: "extension mssql: expected v0.3.0, found v0.2.0",
+			Code:    engine.CodeEngineVersionMismatch,
+			Message: "the project is written for engine 1.2.3 and this is engine 1.2.4; they must be equal exactly",
 		}
 	}, "--version")
 	msg := wantOneErrorLine(t, r)
-	if want := "extension_unavailable: extension mssql: expected v0.3.0, found v0.2.0"; msg != want {
+	if want := "engine_version_mismatch: the project is written for engine 1.2.3 and this is engine 1.2.4; they must be equal exactly"; msg != want {
 		t.Errorf("message = %q, want %q", msg, want)
 	}
 }
@@ -122,7 +118,7 @@ func TestTheEngineIsGivenTheAppsEnvironmentLookup(t *testing.T) {
 		LookupEnv: func(name string) (string, bool) { return "value of " + name, true },
 		Versions: func(_ context.Context, opts engine.Options) (engine.Versions, error) {
 			got, _ = opts.LookupEnv("X")
-			return engine.Versions{Extensions: []engine.ExtensionVersion{}}, nil
+			return engine.Versions{}, nil
 		},
 	}
 	if code := app.Run(context.Background(), []string{"--version"}); code != 0 {

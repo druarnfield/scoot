@@ -3,54 +3,62 @@ package definition
 import (
 	"fmt"
 
+	"github.com/druarnfield/scoot/internal/source"
 	"github.com/druarnfield/scoot/internal/sqltext"
 )
 
 // OracleDate says a column of an Oracle extract holds dates, and how the
-// staged extract holds them. Oracle labels a day before 1582-10-15 by the
-// Julian calendar, and the extension carries the day across, not its
-// label: such a column is relabelled before anything else looks at it, so
-// the target shows the date Oracle prints (ADR 0003). The zero value is a
-// column that holds no Oracle date, which is every column of a SQL Server
-// extract.
+// staged extract holds them. Scoot's own decoder reads the fields Oracle
+// prints, so a date arrives under Oracle's label and nothing relabels it
+// (ADR 0003, as amended). A date the target cannot hold, a year before 1 or
+// one of the twelve 29 Februaries of the Julian calendar alone, is not in
+// the column at all: its row is NULL there and the companion column beside
+// it holds the date as text. The zero value is a column that holds no
+// Oracle date, which is every column of a SQL Server extract.
 type OracleDate string
 
 const (
-	// OracleDay is a column staged as a TIMESTAMP that carries Oracle's
-	// day: it is relabelled.
+	// OracleDay is a column staged as a TIMESTAMP with a companion column
+	// beside it.
 	OracleDay OracleDate = "day"
-	// OracleDayUTC is the same staged as a TIMESTAMP WITH TIME ZONE: it is
-	// relabelled on its UTC wall clock.
+	// OracleDayUTC is the same staged as a TIMESTAMP WITH TIME ZONE, at
+	// +00:00.
 	OracleDayUTC OracleDate = "day_utc"
 	// OraclePrinted is a column staged as the text Oracle printed, in the
-	// format of the generated SELECT: it already has Oracle's label, and
-	// is only parsed, and cut to microseconds.
+	// format of the generated SELECT: it is parsed, and cut to
+	// microseconds.
 	OraclePrinted OracleDate = "printed"
 	// OraclePrintedUTC is the same, the text being a UTC wall clock: it is
 	// put at +00:00.
 	OraclePrintedUTC OracleDate = "printed_utc"
 )
 
-// OracleDateRead is how one column holding Oracle dates becomes the
-// timestamps the target shows.
+// companion is the staged extract's companion column of a column of dates,
+// as a DuckDB name; empty for any other column.
+func (d Definition) companion(c Column) string {
+	if c.OracleDate != OracleDay && c.OracleDate != OracleDayUTC {
+		return ""
+	}
+	return sqltext.DuckName(source.OracleCompanion(d.Names(), c.Name))
+}
+
+// OracleDateRead is how one column holding Oracle dates is tested, and how
+// it becomes the timestamps the target shows.
 type OracleDateRead struct {
-	// Check tests the column as it was staged: a value that is not NULL
-	// and has no date in the calendar SQL Server uses offends. It shows
-	// the value as Oracle prints it.
+	// Check tests the column as it was staged: a value that has no date in
+	// the calendar SQL Server uses offends. It shows the value as Oracle
+	// prints it.
 	Check Check
 	// Type is the DuckDB type the column becomes and Using the DuckDB
 	// expression, over the staged extract, that gives each value. Using
-	// is only right for a column no value of which offends.
+	// is only right for a column no value of which offends. Both are empty
+	// for a column that is staged as it is loaded.
 	Type, Using string
 }
 
-// The first day Oracle and DuckDB label alike, and the day number of
-// Oracle's 0001-01-01.
-const (
-	gregorianFrom  = "TIMESTAMP '1582-10-15 00:00:00'"
-	julianYearOne  = 1721424
-	printedInMicro = 26
-)
+// printedInMicro is how much of the text Oracle prints holds the date down
+// to its microseconds.
+const printedInMicro = 26
 
 // OracleDates is how each column of the definition that holds Oracle dates
 // is read, in the definition's order. It is settled before any conversion
@@ -62,22 +70,10 @@ func (d Definition) OracleDates() []OracleDateRead {
 		read := OracleDateRead{Check: Check{Column: c.Name, Type: c.Written(), Kind: CheckOracleDate}}
 		switch c.OracleDate {
 		case OracleDay, OracleDayUTC:
-			// The wall clock the day is counted on.
-			wall, suffix := q, ""
-			if c.OracleDate == OracleDayUTC {
-				wall, suffix = "timezone('UTC', "+q+")", " || ' +00:00'"
-			}
-			l := julianDayOf(wall)
-			before := wall + " < " + gregorianFrom
-			read.Check.Offends = fmt.Sprintf("%s AND (%s < %d OR %s IS NULL)", before, l.day, julianYearOne, l.date())
-			read.Check.Shows = fmt.Sprintf("%[1]s || ' ' || strftime(%[2]s, '%%H:%%M:%%S') || "+
-				"CASE WHEN microsecond(%[2]s) %% 1000000 = 0 THEN '' ELSE '.' || lpad(CAST(microsecond(%[2]s) %% 1000000 AS VARCHAR), 6, '0') END%[3]s",
-				l.printed(), wall, suffix)
-			read.Type = "TIMESTAMP"
-			read.Using = fmt.Sprintf("CASE WHEN %s THEN %s + (%s - date_trunc('day', %s)) ELSE %s END", before, l.date(), wall, wall, wall)
-			if c.OracleDate == OracleDayUTC {
-				read.Type, read.Using = "TIMESTAMP WITH TIME ZONE", "timezone('UTC', "+read.Using+")"
-			}
+			// The companion holds text only for a date the column could not.
+			companion := d.companion(c)
+			read.Check.Offends = companion + " IS NOT NULL"
+			read.Check.Shows = companion
 		case OraclePrinted, OraclePrintedUTC:
 			// A space or a minus sign before the year, then nine digits of
 			// the second: cut, not rounded, to six. A year before 1 and a
@@ -95,39 +91,4 @@ func (d Definition) OracleDates() []OracleDateRead {
 		out = append(out, read)
 	}
 	return out
-}
-
-// julianDay is the Julian calendar's label of the day a DuckDB timestamp is
-// on, as DuckDB expressions: the arithmetic of the relabel macros of the
-// spike oracle-early-dates, written out. Every division is of whole,
-// positive numbers.
-type julianDay struct {
-	day, year, month, dayOfMonth string
-}
-
-func julianDayOf(timestamp string) julianDay {
-	day := "CAST(julian(CAST(" + timestamp + " AS DATE)) AS BIGINT)"
-	e := "(4 * (" + day + " + 1401) + 3)"
-	h := "(5 * ((" + e + " % 1461) // 4) + 2)"
-	month := "(((" + h + " // 153 + 2) % 12) + 1)"
-	return julianDay{
-		day:        day,
-		month:      month,
-		dayOfMonth: "((" + h + " % 153) // 5 + 1)",
-		year:       "(" + e + " // 1461 - 4716 + (14 - " + month + ") // 12)",
-	}
-}
-
-// date is the date of that label in the calendar DuckDB and SQL Server
-// use: NULL when it has none, which is so of 29 February in the twelve
-// century years that calendar does not make leap years.
-func (l julianDay) date() string {
-	return "TRY_CAST(format('{:04d}-{:02d}-{:02d}', " + l.year + ", " + l.month + ", " + l.dayOfMonth + ") AS DATE)"
-}
-
-// printed is the label as Oracle prints it, with a signed year: its -0001
-// is the year before its 0001.
-func (l julianDay) printed() string {
-	return fmt.Sprintf("(CASE WHEN %[1]s > 0 THEN lpad(CAST(%[1]s AS VARCHAR), 4, '0') ELSE '-' || lpad(CAST(-%[1]s AS VARCHAR), 4, '0') END"+
-		" || '-' || lpad(CAST(%[2]s AS VARCHAR), 2, '0') || '-' || lpad(CAST(%[3]s AS VARCHAR), 2, '0'))", l.year, l.month, l.dayOfMonth)
 }

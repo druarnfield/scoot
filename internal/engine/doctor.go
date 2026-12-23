@@ -1,5 +1,11 @@
 package engine
 
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+)
+
 // DoctorRequest is what Doctor takes. An empty ProjectDir means outside a
 // project: only the checks that need none run. An empty Environment means
 // the project's default.
@@ -19,10 +25,10 @@ type DoctorResult struct {
 	Summary  DoctorSummary   `json:"summary"`
 }
 
-// Check is one thing this container needs in order to run, tested now.
+// Check is one thing this machine or container needs in order to run, tested now.
 type Check struct {
 	Check CheckCode `json:"check"`
-	// Subject is what was checked: an extension, a path, a variable's
+	// Subject is what was checked: the engine, a path, a variable's
 	// name, the environment, a database, a source.
 	Subject string `json:"subject"`
 	OK      bool   `json:"ok"`
@@ -34,7 +40,6 @@ type CheckCode string
 
 const (
 	CheckEngineVersion       CheckCode = "engine_version"
-	CheckExtensionLoads      CheckCode = "extension_loads"
 	CheckCABundle            CheckCode = "ca_bundle"
 	CheckTempDir             CheckCode = "temp_dir"
 	CheckMemoryLimit         CheckCode = "memory_limit"
@@ -86,9 +91,16 @@ const SubjectEngine = "engine"
 const (
 	EnvTempDir     = "SCOOT_TEMP_DIR"
 	EnvMemoryLimit = "SCOOT_MEMORY_LIMIT"
-	// DefaultTempDir is where DuckDB spills when EnvTempDir is unset.
-	DefaultTempDir = "/tmp/scoot"
 )
+
+// DefaultTempDir is where DuckDB spills when EnvTempDir is unset: /tmp/scoot,
+// or on Windows `scoot` under the user's temp directory.
+func DefaultTempDir() string {
+	if runtime.GOOS == "windows" {
+		return filepath.Join(os.TempDir(), "scoot")
+	}
+	return "/tmp/scoot"
+}
 
 // EnvXMLATrace names the variable that switches the XMLA trace on: the path
 // of a file the plaintext of the wire of every SSAS connection is appended
@@ -96,7 +108,8 @@ const (
 // project file has a key for it.
 const EnvXMLATrace = "SCOOT_XMLA_TRACE"
 
-// The variables the extensions' TLS library reads for the CA bundle.
+// The variables Go's TLS reads for the CA bundle a server's certificate is
+// checked against.
 const (
 	EnvCAFile = "SSL_CERT_FILE"
 	EnvCADir  = "SSL_CERT_DIR"

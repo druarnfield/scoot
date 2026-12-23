@@ -19,9 +19,9 @@ agent_status() {
 # A prompt is sometimes left typed but unsubmitted: if the agent is not
 # `working` shortly after, send Enter, and check again.
 prompt_agent() {
-  local name=$1 text=$2 st="" i
+  local name=$1 text=$2 st=""
   herdr agent prompt "$name" "$text" >/dev/null 2>&1 || true
-  for i in 1 2 3; do
+  for _ in 1 2 3; do
     sleep 6
     st=$(agent_status "$name" 2>/dev/null || true)
     [ "$st" = working ] && return 0

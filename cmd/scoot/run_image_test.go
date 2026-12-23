@@ -1,3 +1,5 @@
+//go:debug x509negativeserial=1
+
 package main_test
 
 import (
@@ -53,10 +55,6 @@ func scootContainer(t *testing.T, img, dir string, vars map[string]string, docke
 		}
 	}
 	for name, value := range vars {
-		// The image's extension directory is its own.
-		if name == engine.EnvExtensionDir {
-			continue
-		}
 		run = append(run, "--env", name)
 		env = append(env, name+"="+value)
 	}

@@ -36,6 +36,15 @@ type Environment struct {
 	// TrustServerCertificate defaults to false.
 	TrustServerCertificate Value[bool]   `yaml:"trust_server_certificate" default:"false"`
 	HostNameInCertificate  Value[string] `yaml:"host_name_in_certificate"`
+	// The encryption keys beside those two (ADR 0017). Encrypt is one of
+	// EncryptValues and defaults to mandatory.
+	Encrypt Value[string] `yaml:"encrypt" default:"\"mandatory\""`
+	// Certificate and ServerCertificate are the paths of a CA file and of
+	// the one certificate the server must present.
+	Certificate       Value[string] `yaml:"certificate" pattern:"\\.([Pp][Ee][Mm]|[Dd][Ee][Rr])$"`
+	ServerCertificate Value[string] `yaml:"server_certificate" pattern:"\\.([Pp][Ee][Mm]|[Dd][Ee][Rr])$"`
+	// TLSMin is one of TLSVersions. Unset is Go's default, 1.2.
+	TLSMin Value[string] `yaml:"tls_min"`
 	// CreateSchemas defaults to true.
 	CreateSchemas bool `yaml:"create_schemas" default:"true"`
 	// LockWaitSeconds defaults to 60.
@@ -62,7 +71,28 @@ type OracleSource struct {
 	ServiceName Value[string] `yaml:"service_name" scoot:"required"`
 	User        Value[string] `yaml:"user" scoot:"required"`
 	Password    Value[string] `yaml:"password" scoot:"required,ref"`
+	// The encryption keys (ADR 0017). TCPS defaults to false; the two after
+	// it are about its certificate and need it.
+	TCPS                   Value[bool] `yaml:"tcps" default:"false"`
+	TrustServerCertificate Value[bool] `yaml:"trust_server_certificate" default:"false"`
+	// Wallet is a directory that holds an auto-login cwallet.sso.
+	Wallet Value[string] `yaml:"wallet"`
+	// NativeEncryption and DataIntegrity are each one of NativeLevels and
+	// default to accepted.
+	NativeEncryption Value[string] `yaml:"native_encryption" default:"\"accepted\""`
+	DataIntegrity    Value[string] `yaml:"data_integrity" default:"\"accepted\""`
 }
+
+// The levels of Oracle's native network encryption and data integrity.
+const (
+	NativeAccepted  = "accepted"
+	NativeRejected  = "rejected"
+	NativeRequested = "requested"
+	NativeRequired  = "required"
+)
+
+// NativeLevels are the values of native_encryption and data_integrity.
+var NativeLevels = []string{NativeAccepted, NativeRejected, NativeRequested, NativeRequired}
 
 // SQLServerSource is a source file whose `type` is sqlserver.
 type SQLServerSource struct {
@@ -78,6 +108,15 @@ type SQLServerSource struct {
 	// TrustServerCertificate defaults to false.
 	TrustServerCertificate Value[bool]   `yaml:"trust_server_certificate" default:"false"`
 	HostNameInCertificate  Value[string] `yaml:"host_name_in_certificate"`
+	// The encryption keys beside those two (ADR 0017). Encrypt is one of
+	// EncryptValues and defaults to mandatory.
+	Encrypt Value[string] `yaml:"encrypt" default:"\"mandatory\""`
+	// Certificate and ServerCertificate are the paths of a CA file and of
+	// the one certificate the server must present.
+	Certificate       Value[string] `yaml:"certificate" pattern:"\\.([Pp][Ee][Mm]|[Dd][Ee][Rr])$"`
+	ServerCertificate Value[string] `yaml:"server_certificate" pattern:"\\.([Pp][Ee][Mm]|[Dd][Ee][Rr])$"`
+	// TLSMin is one of TLSVersions. Unset is Go's default, 1.2.
+	TLSMin Value[string] `yaml:"tls_min"`
 }
 
 // SSASSource is a source file whose `type` is ssas: SQL Server Analysis

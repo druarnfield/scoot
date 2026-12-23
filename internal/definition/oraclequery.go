@@ -68,8 +68,9 @@ func oracleQueryType(duckType string) (string, bool) {
 		return "nvarchar(max)", true
 	case "BLOB":
 		return "varbinary(max)", true
-	case "TIMESTAMP", "TIMESTAMP_NS":
-		// Scoot carries microseconds: nanoseconds are cut to them.
+	case "TIMESTAMP":
+		// Scoot carries microseconds: a TIMESTAMP(7-9) is cut to them by
+		// its decoder.
 		return "datetime2(6)", true
 	case "TIMESTAMP WITH TIME ZONE":
 		return "datetimeoffset(6)", true
@@ -87,8 +88,7 @@ func oracleQueryType(duckType string) (string, bool) {
 }
 
 // oracleQueryDate is how the staged extract of a query holds a column's
-// dates. A TIMESTAMP_NS holds no day before 1677, so it has none to
-// relabel.
+// dates.
 func oracleQueryDate(duckType string) OracleDate {
 	switch duckType {
 	case "TIMESTAMP":

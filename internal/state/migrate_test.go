@@ -13,10 +13,10 @@ import (
 	"github.com/druarnfield/scoot/internal/testdb"
 )
 
-func migrate(t *testing.T, srv *mssql.Server) error {
+func migrate(t *testing.T, srv *testdb.OwnDatabase) error {
 	t.Helper()
 	ctx := context.Background()
-	tx, err := srv.Begin(ctx)
+	tx, err := srv.Server().Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,7 +27,7 @@ func migrate(t *testing.T, srv *mssql.Server) error {
 	return tx.Commit(ctx)
 }
 
-func columns(t *testing.T, srv *mssql.Server, table string) []string {
+func columns(t *testing.T, srv *testdb.OwnDatabase, table string) []string {
 	t.Helper()
 	rows, err := srv.Query(context.Background(),
 		"SELECT name FROM sys.columns WHERE object_id = OBJECT_ID(N'_scoot."+table+"') ORDER BY column_id")

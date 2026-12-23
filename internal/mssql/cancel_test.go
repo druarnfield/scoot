@@ -7,16 +7,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/druarnfield/scoot/internal/duck"
-	"github.com/druarnfield/scoot/internal/engine"
-
 	"github.com/druarnfield/scoot/internal/mssql"
 	"github.com/druarnfield/scoot/internal/testdb"
 )
 
-// The extension cannot interrupt a statement SQL Server is silent on: one
-// that waits for a lock, or works a long time before its first row. A
-// cancelled caller is not kept waiting for it.
+// A cancelled caller is not kept waiting for a statement SQL Server is
+// silent on: one that waits for a lock, or works a long time before its
+// first row. The driver stops a statement on the environment by telling the
+// server.
 func TestACancelledStatementTheServerIsSilentOnReturnsWithoutIt(t *testing.T) {
 	t.Parallel()
 	f := testdb.New(t)
@@ -52,14 +50,7 @@ func TestACancelledStatementTheServerIsSilentOnReturnsWithoutIt(t *testing.T) {
 		})
 	})
 
-	t.Run("an extract", func(t *testing.T) {
-		cancelled(t, func(ctx context.Context) error {
-			_, err := f.Server().Stage(ctx, "silent_"+f.Schema, silent+"; SELECT 1 AS x")
-			return err
-		})
-	})
-
-	t.Run("a statement in a transaction, which then rolls back without it", func(t *testing.T) {
+	t.Run("a statement in a transaction, which is then dead", func(t *testing.T) {
 		ctx := context.Background()
 		f.Exec("CREATE TABLE " + f.Table("t") + " (id int NOT NULL)")
 		tx, err := f.Server().Begin(ctx)
@@ -74,28 +65,21 @@ func TestACancelledStatementTheServerIsSilentOnReturnsWithoutIt(t *testing.T) {
 			return err
 		})
 		if _, err := tx.Exec(ctx, "INSERT INTO "+f.Table("t")+" VALUES (2)"); err == nil {
-			t.Error("the transaction took a statement after one was left behind")
+			t.Error("the transaction took a statement after one was cancelled")
 		}
 		if err := tx.Commit(ctx); err == nil {
-			t.Error("the transaction committed after a statement was left behind")
+			t.Error("the transaction committed after a statement was cancelled")
 		}
 		started := time.Now()
 		tx.Rollback()
 		if took := time.Since(started); took > time.Second {
 			t.Errorf("Rollback took %s", took)
 		}
-		// When the server lets go of the statement, the transaction is
-		// rolled back: nothing of it stays.
+		// The transaction is rolled back: nothing of it stays.
 		deadline := time.Now().Add(30 * time.Second)
 		for {
-			rows, err := f.Server().Query(ctx, "SELECT COUNT(*) FROM "+f.Table("t")+" WITH (READPAST)")
-			if err != nil {
-				t.Fatal(err)
-			}
-			locked, err := f.Server().Query(ctx, "SELECT COUNT(*) FROM sys.dm_tran_locks WHERE resource_type = 'OBJECT' AND resource_database_id = DB_ID() AND resource_associated_entity_id = OBJECT_ID(N'"+f.Table("t")+"')")
-			if err != nil {
-				t.Fatal(err)
-			}
+			rows := f.Query("SELECT COUNT(*) FROM " + f.Table("t") + " WITH (READPAST)")
+			locked := f.Query("SELECT COUNT(*) FROM sys.dm_tran_locks WHERE resource_type = 'OBJECT' AND resource_database_id = DB_ID() AND resource_associated_entity_id = OBJECT_ID(N'" + f.Table("t") + "')")
 			if mssql.Int(locked[0][0]) == 0 {
 				if n := mssql.Int(rows[0][0]); n != 0 {
 					t.Errorf("%d rows of the cancelled transaction were committed", n)
@@ -113,16 +97,9 @@ func TestACancelledStatementTheServerIsSilentOnReturnsWithoutIt(t *testing.T) {
 func TestAnIdleTransactionKeepsItsConnectionInUse(t *testing.T) {
 	t.Parallel()
 	f := testdb.New(t)
-	dir, _ := testdb.ExtensionDir()
 	cfg, _ := testdb.MSSQL(testdb.Database())
 	ctx := context.Background()
-	ext, _ := engine.LockedExtension("mssql")
-	db, err := duck.Open(ctx, duck.Options{ExtensionDir: dir, Extensions: []engine.Extension{ext}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	srv, err := mssql.Connect(ctx, db, "kept", cfg)
+	srv, err := mssql.Connect(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

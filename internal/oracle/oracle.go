@@ -2,13 +2,18 @@ package oracle
 
 import (
 	"context"
+	"database/sql/driver"
+	"errors"
 	"fmt"
+	"io"
+	"net"
 	"sync"
 	"time"
 
-	"github.com/druarnfield/scoot/internal/definition"
+	go_ora "github.com/sijms/go-ora/v3"
+	"github.com/sijms/go-ora/v3/configurations"
+
 	"github.com/druarnfield/scoot/internal/duck"
-	"github.com/druarnfield/scoot/internal/sqltext"
 )
 
 // Config is how to reach one Oracle database.
@@ -18,55 +23,103 @@ type Config struct {
 	ServiceName string
 	User        string
 	Password    string
+
+	// The encryption keys (ADR 0017). TCPS says the port is the listener's
+	// TCPS one; the two after it are about its certificate.
+	TCPS                   bool
+	TrustServerCertificate bool
+	// Wallet is a directory that holds an auto-login cwallet.sso. Its
+	// certificates are trusted in place of the system's CAs. It is never
+	// the login.
+	Wallet string
+	// NativeEncryption and DataIntegrity are each accepted, rejected,
+	// requested or required; empty is accepted.
+	NativeEncryption string
+	DataIntegrity    string
 }
 
-// Database is one Oracle database known to a DuckDB under a name.
+// prefetchRows is how many rows the server sends at a time. It is fixed, and
+// is not a setting: the Oracle read floor was measured at it.
+const prefetchRows = 1000
+
+// Database is one connection to an Oracle database, for one pipeline run:
+// it is opened fresh, carries one extract and is never pooled or used again
+// after a cancel or an error. One statement runs on it at a time.
 type Database struct {
-	db   *duck.DB
-	name string
+	db  *duck.DB
+	cfg Config
+	// walletIsEmpty says the wallet was read and holds no certificate, so
+	// the system's CAs are what is trusted.
+	walletIsEmpty bool
 
-	mu sync.Mutex
-	// leaving are the statements a cancelled caller went on without
-	// (duck.Await): each channel is closed when its statement ends.
-	leaving []<-chan struct{}
-}
-
-// await runs one statement under duck.Await: a cancelled caller is not kept
-// waiting on Oracle while it is silent, before the first row of a slow
-// query. A statement the caller went on without is remembered for Close.
-func await[T any](ctx context.Context, d *Database, do func() (T, error)) (T, error) {
-	v, err, left := duck.Await(ctx, d.db, do)
-	if left != nil {
-		d.mu.Lock()
-		d.leaving = append(d.leaving, left)
-		d.mu.Unlock()
+	// mu holds the connection for the statement that runs on it.
+	mu   sync.Mutex
+	conn *go_ora.Connection
+	// socket is the connection's own, which scoot closes under the driver
+	// when the driver does not come back from the server.
+	socket socket
+	// described is the last query QueryColumns described, which the extract
+	// of the same query need not describe again.
+	described struct {
+		sql     string
+		columns []resultColumn
 	}
-	return v, asError(err)
 }
 
-// Connect registers the database under a name and proves it answers a
-// trivial query. The name is scoot's own: lower-case letters, digits and
-// underscores. The oracle_scanner extension must be loaded.
-func Connect(ctx context.Context, db *duck.DB, name string, cfg Config) (*Database, error) {
-	for _, r := range name {
-		if !(r == '_' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9') {
-			return nil, fmt.Errorf("%q is not a connection name", name)
+// settings is what go-ora is given: the author's values as a value, never
+// as a connection URL, so no error can repeat a password in an escaped form
+// (ADR 0018). The rest is set on every connection and none of it is a
+// setting: FAST LOGIN off, without which v3 hangs connecting to a release 23
+// server; the prefetch; LOBs read inline, complete in their row. No SERVER
+// LOCATION is sent: no time value comes from the driver.
+func settings(cfg Config) (*configurations.ConnectionConfig, error) {
+	// The driver's own defaults, from a constant that holds nothing of the
+	// author's.
+	c, err := configurations.ParseConfig("oracle://scoot:scoot@localhost:1521/scoot")
+	if err != nil {
+		return nil, err
+	}
+	c.Servers = []configurations.ServerAddr{{Addr: cfg.Host, Port: cfg.Port}}
+	c.ServiceName = cfg.ServiceName
+	c.UserID, c.Password = cfg.User, cfg.Password
+	c.DBAPrivilege = configurations.NONE
+	c.FastLogin = false
+	c.PrefetchRows = prefetchRows
+	c.Lob = configurations.INLINE
+	return c, encrypt(c, cfg)
+}
+
+// opener is a connect of the driver's.
+type opener func(ctx context.Context, c *configurations.ConnectionConfig) (driver.Conn, error)
+
+// open is the driver's connect, through its connector, which also gives the
+// connection the driver's coders for the values of an ordinary read.
+func open(ctx context.Context, c *configurations.ConnectionConfig) (driver.Conn, error) {
+	return go_ora.NewConnectorWithConfig(c).Connect(ctx)
+}
+
+// Connect opens a connection, puts its session at +00:00 and proves the
+// database answers a trivial query. db is the DuckDB its reads are staged
+// in. The error is an *Error: LoginRefused says whether the server refused
+// the login, and anything else is that scoot could not connect.
+func Connect(ctx context.Context, db *duck.DB, cfg Config) (*Database, error) {
+	return connectBy(ctx, db, cfg, open)
+}
+
+// connectBy is Connect through a connect of the driver's: a test gives one
+// of its own.
+func connectBy(ctx context.Context, db *duck.DB, cfg Config, open opener) (*Database, error) {
+	d := &Database{db: db, cfg: cfg}
+	if err := d.connect(ctx, open); err != nil {
+		return nil, err
+	}
+	for _, statement := range []string{"ALTER SESSION SET TIME_ZONE = '+00:00'"} {
+		duck.Trace(ctx, statement)
+		if _, err := d.conn.ExecContext(ctx, statement, nil); err != nil {
+			d.Close()
+			return nil, d.failed(ctx, err, connecting)
 		}
 	}
-	// Before any Oracle read: a NUMBER that declares no precision is read as
-	// the type it lands as, not the extension's default, text.
-	if _, err := db.ExecContext(ctx, "SET GLOBAL oracle_unconstrained_number = "+sqltext.String(definition.UnconstrainedNumber)); err != nil {
-		return nil, asError(err)
-	}
-	_, err := db.ExecContext(ctx, fmt.Sprintf(
-		"CREATE OR REPLACE SECRET %s (TYPE oracle, HOST %s, PORT %d, SERVICE_NAME %s, USER %s, PASSWORD %s)",
-		name, sqltext.String(cfg.Host), cfg.Port, sqltext.String(cfg.ServiceName), sqltext.String(cfg.User), sqltext.String(cfg.Password)))
-	if err != nil {
-		// The statement holds the password; asError drops DuckDB's echo of
-		// it.
-		return nil, asError(err)
-	}
-	d := &Database{db: db, name: name}
 	if _, err := d.Query(ctx, "SELECT 1 AS OK FROM DUAL"); err != nil {
 		d.Close()
 		return nil, err
@@ -74,77 +127,114 @@ func Connect(ctx context.Context, db *duck.DB, name string, cfg Config) (*Databa
 	return d, nil
 }
 
-// Close forgets the database's connection values. While a statement a
-// cancelled caller went on without is still in flight, Close returns at once
-// and the values are forgotten when the last one ends.
-func (d *Database) Close() {
-	d.mu.Lock()
-	leaving := d.leaving
-	d.leaving = nil
-	d.mu.Unlock()
-	var pending []<-chan struct{}
-	for _, left := range leaving {
-		select {
-		case <-left:
-		default:
-			pending = append(pending, left)
-		}
+// connect is the driver's connect, with scoot standing after a panic in it:
+// on an unpatched 19c that turns native network encryption on, go-ora
+// panics while it sets up its cipher. That is a server scoot could not
+// connect to, not a crash.
+func (d *Database) connect(ctx context.Context, open opener) (err error) {
+	c, err := settings(d.cfg)
+	if err != nil {
+		return &Error{Text: fmt.Sprintf("could not connect to the Oracle server at %s: %v", d.address(), err), Cause: err}
 	}
-	if len(pending) == 0 {
-		d.forget()
+	d.walletIsEmpty = c.Wallet != nil && len(c.Wallet.Certificates) == 0
+	d.socket.timeout = c.ConnectTimeout
+	c.Dialer = &d.socket
+	defer func() {
+		if r := recover(); r != nil {
+			err = &Error{Text: fmt.Sprintf("could not connect to the Oracle server at %s: the Oracle driver failed while connecting, which it does when native network encryption is turned on, by either side, with an unpatched Oracle 19c server (%s)", d.address(), d.cfg.levels())}
+		}
+	}()
+	conn, err := open(ctx, c)
+	if err != nil {
+		return d.failed(ctx, err, connecting)
+	}
+	d.conn = conn.(*go_ora.Connection)
+	return nil
+}
+
+// address is the server as a message names it.
+func (d *Database) address() string { return fmt.Sprintf("%s:%d", d.cfg.Host, d.cfg.Port) }
+
+// Close closes the connection. A statement still on it, whose driver has
+// not come back from the server, has its socket closed under it first.
+// Closing a nil Database does nothing.
+func (d *Database) Close() {
+	if d == nil {
 		return
 	}
-	release := d.db.Hold()
-	go func() {
-		defer release()
-		for _, left := range pending {
-			<-left
-		}
-		d.forget()
-	}()
+	if !d.mu.TryLock() {
+		d.socket.cut()
+		d.mu.Lock()
+	}
+	defer d.mu.Unlock()
+	if d.conn != nil {
+		_ = d.conn.Close()
+		d.conn = nil
+	}
 }
 
-func (d *Database) forget() {
-	ctx, cancel := context.WithTimeout(context.Background(), cleanupTimeout)
-	defer cancel()
-	_, _ = d.db.ExecContext(ctx, "DROP SECRET IF EXISTS "+d.name)
+// socket dials the connection's socket for the driver, as the driver's own
+// dialer would, and keeps the last it dialled.
+type socket struct {
+	// timeout is the driver's connect timeout.
+	timeout time.Duration
+	mu      sync.Mutex
+	conn    net.Conn
 }
 
-// cleanupTimeout bounds the statements that tidy up, which run whatever
-// became of the caller's context.
-const cleanupTimeout = 10 * time.Second
+// DialContext dials as the driver does when it is given no dialer.
+func (s *socket) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
+	conn, err := (&net.Dialer{Timeout: s.timeout}).DialContext(ctx, network, address)
+	if err == nil {
+		s.mu.Lock()
+		s.conn = conn
+		s.mu.Unlock()
+	}
+	return conn, err
+}
 
-// Query runs a query in Oracle's own SQL and returns all its rows.
+// cut closes the socket, which ends whatever the driver waits for on it.
+func (s *socket) cut() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.conn != nil {
+		_ = s.conn.Close()
+	}
+}
+
+// errClosed is the error of a statement on a connection that is closed.
+var errClosed = errors.New("the connection to the Oracle server is closed")
+
+// Query runs a query in Oracle's own SQL and returns all its rows, each
+// value as the driver gives it. It is for the few rows of a catalog read:
+// an extract's rows never pass through it.
 func (d *Database) Query(ctx context.Context, sql string) ([][]any, error) {
-	return d.query(ctx, "*", sql)
-}
-
-// query runs a query in Oracle's own SQL and returns its rows as a DuckDB
-// select list makes them.
-func (d *Database) query(ctx context.Context, selectList, sql string) ([][]any, error) {
 	duck.Trace(ctx, sql)
-	return await(ctx, d, func() ([][]any, error) {
-		rows, err := d.db.QueryContext(ctx, fmt.Sprintf("SELECT %s FROM oracle_query('%s', ?)", selectList, d.name), sql)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.conn == nil {
+		return nil, &Error{Text: errClosed.Error(), Cause: errClosed}
+	}
+	rows, err := d.conn.QueryContext(ctx, sql, nil)
+	if err != nil {
+		return nil, d.failed(ctx, err, reading)
+	}
+	defer rows.Close()
+	out := [][]any{}
+	width := len(rows.Columns())
+	for {
+		vals := make([]driver.Value, width)
+		err := rows.Next(vals)
+		if errors.Is(err, io.EOF) {
+			return out, nil
+		}
 		if err != nil {
-			return nil, err
+			return nil, d.failed(ctx, err, reading)
 		}
-		defer rows.Close()
-		cols, err := rows.Columns()
-		if err != nil {
-			return nil, err
+		row := make([]any, width)
+		for i, v := range vals {
+			row[i] = v
 		}
-		out := [][]any{}
-		for rows.Next() {
-			vals := make([]any, len(cols))
-			ptrs := make([]any, len(cols))
-			for i := range vals {
-				ptrs[i] = &vals[i]
-			}
-			if err := rows.Scan(ptrs...); err != nil {
-				return nil, err
-			}
-			out = append(out, vals)
-		}
-		return out, rows.Err()
-	})
+		out = append(out, row)
+	}
 }

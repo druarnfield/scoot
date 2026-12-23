@@ -58,7 +58,7 @@ Scoot step 1: an engine and its commands, released as one image, that loads Orac
 37. As an on-call engineer, I want `status` to show each pipeline's latest outcome, error and last success, so that I can see the state of the warehouse without opening Airflow.
 38. As an on-call engineer, I want a run that was killed to show as interrupted, not running, so that I know nothing is still holding a target.
 39. As an on-call engineer, I want a killed run to leave no lock and at most one load table that the next run removes, so that recovery is "run it again".
-40. As an on-call engineer, I want `doctor` to check versions, extensions, variables, the CA bundle and every connection, running every check even after one fails, so that I find all the faults in one go.
+40. As an on-call engineer, I want `doctor` to check versions, extensions, variables, the CA bundle and every connection, running every check even after one fails, so that I find all the faults in one go. *(Superseded: `doctor` checks no extension, #224.)*
 41. As an on-call engineer, I want a certificate refusal to come with advice that names scoot's own settings, so that I know which key or variable to change.
 42. As a security-minded operator, I want no password ever to appear in a log line, plan output, result document, error message or state table, so that logs can be shared.
 43. As an operator, I want dev kept from prod by which credentials a container holds, so that a developer's `--environment prod` fails before it connects.
@@ -66,11 +66,11 @@ Scoot step 1: an engine and its commands, released as one image, that loads Orac
 45. As a DBA, I want a full load with an unchanged definition to keep the table's identity, so that grants and views survive nightly loads.
 46. As a DBA, I want scoot's state in its own `_scoot` schema keyed by project, so that two projects can share a database and I can query the history.
 47. As a DBA, I want scoot never to create a database, drop a managed target whose pipeline is gone, or drop a leftover table it does not own, so that nothing disappears without a person deciding.
-48. As a release maintainer, I want DuckDB pinned in one place and extensions pinned by hash in one committed file, so that an image is reproducible and an upgrade is a reviewed diff.
+48. As a release maintainer, I want DuckDB pinned in one place and extensions pinned by hash in one committed file, so that an image is reproducible and an upgrade is a reviewed diff. *(Superseded: there are no extensions to pin, #224.)*
 49. As a release maintainer, I want a project to name the exact engine version it runs under and a mismatch to refuse to run, so that development and Airflow cannot drift apart.
-50. As a release maintainer, I want the engine to exit 2 naming a missing or wrong-version extension, so that a bad image is found at start-up.
+50. As a release maintainer, I want the engine to exit 2 naming a missing or wrong-version extension, so that a bad image is found at start-up. *(Superseded: there is no extension to be missing, #224.)*
 51. As a developer of a later client, I want the engine behind one interface whose requests, results and events are plain data, so that a transport can be added without changing it.
-52. As a contributor, I want all SQL Server access behind one internal package, so that a Go driver could replace the extension for control work without touching the strategies.
+52. As a contributor, I want all SQL Server access behind one internal package, so that a Go driver could replace the extension for control work without touching the strategies. *(Superseded: SQL Server access is behind `internal/mssql`, on go-mssqldb, ADR 0014.)*
 
 ## Implementation Decisions
 
@@ -80,7 +80,7 @@ Scoot step 1: an engine and its commands, released as one image, that loads Orac
 - Sources: Oracle and SQL Server. Target: one SQL Server instance per environment.
 - Strategies: full, append, group replace.
 - Production: the target is SQL Server 2019 (CU32). SQL Server 2016 and 2017 instances exist only as sources. Oracle sources are 19c Enterprise (19.30, 19.32). Airflow is 3.1.7 with docker provider 4.5.2.
-- Built on DuckDB v2.0.1 through `duckdb-go/v2` v2.20001.0, with the `mssql` extension v0.3.0 and `oracle_scanner` 0.9.0.
+- Built on DuckDB v2.0.1 through `duckdb-go/v2` v2.20001.0, with the `mssql` extension v0.3.0 and `oracle_scanner` 0.9.1. *(Superseded: scoot loads neither extension, ADRs 0014 and 0015.)*
 - **Not run:** no spike ran against Oracle 19c (they ran against Oracle 26ai Free), nor against SQL Server 2016 or 2017 as a source.
 
 ### 2. Project files
@@ -138,7 +138,7 @@ environments:
 **Source file.** `type` is `oracle` or `sqlserver`. One connection per source, with no per-environment variants.
 
 - `oracle`: `host`, `port` (default 1521), `service_name`, `user`, `password`. No wallets, TNS aliases or SID.
-- `sqlserver`: `host`, `port`, `database`, `user`, `password`, `trust_server_certificate`, `host_name_in_certificate`.
+- `sqlserver`: `host`, `port`, `database`, `user`, `password`, `trust_server_certificate`, `host_name_in_certificate`. *(Four encryption keys added by ADR 0017, #225; see `docs/authoring.md`.)*
 
 **References to environment variables.**
 
@@ -222,7 +222,7 @@ Each is all or nothing per pipeline run.
 |---|---|
 | SQL Server `table` | `sys.columns` |
 | SQL Server `query` / `query_file` | `sp_describe_first_result_set` |
-| Oracle `table` | `ALL_TAB_COLUMNS` (type, character length, precision, scale), through `oracle_query` |
+| Oracle `table` | `ALL_TAB_COLUMNS` (type, character length, precision, scale), through `oracle_query` *(Superseded: through go-ora, ADR 0015.)* |
 | Oracle `query` / `query_file` | The DuckDB type of the result. No string lengths, no timestamp precision |
 
 **SQL Server sources.** The target type is the source type exactly, except:
@@ -262,7 +262,7 @@ A SQL Server `query` / `query_file` result with a `char`, `varchar` or `text` co
 | `BOOLEAN` | `bit` |
 | `TIMESTAMP WITH TIME ZONE`, `INTERVAL`, `VECTOR`, `BFILE`, object types | Refused |
 
-- Scoot sets `oracle_unconstrained_number` to `decimal(38,10)` before any Oracle read. Past 10 decimal places a value rounds half up. A value with 29 or more integer digits fails the read in DuckDB, with a message that does not name the column, and nothing is sent.
+- Scoot sets `oracle_unconstrained_number` to `decimal(38,10)` before any Oracle read. Past 10 decimal places a value rounds half up. A value with 29 or more integer digits fails the read in DuckDB, with a message that does not name the column, and nothing is sent. *(Superseded: there is no `oracle_unconstrained_number`; `decimal(38,10)` is scoot's own mapping, still rounded half up, and a value with 29 or more integer digits fails the read naming the column, ADR 0015.)*
 - Oracle strings are always Unicode on the target. Declared lengths are carried exactly.
 
 **Oracle `query` / `query_file` sources.** The definition comes from the DuckDB type of each result column alone. Scoot does not describe the query on Oracle.
@@ -282,10 +282,10 @@ A SQL Server `query` / `query_file` result with a `char`, `varchar` or `text` co
 | `BOOLEAN` | `bit` | `BOOLEAN` |
 | Anything else, `INTERVAL` included | Refused, naming the DuckDB type | |
 
-- The list is closed: a type the extension starts returning later is refused, not guessed at. A column override replaces any cell that gives a type. A refused type stays refused under an override, here as for `datetimeoffset`: the author casts or drops the column in the query.
+- The list is closed: a type the extension starts returning later is refused, not guessed at. A column override replaces any cell that gives a type. A refused type stays refused under an override, here as for `datetimeoffset`: the author casts or drops the column in the query. *(Superseded: no extension returns a type; Oracle is read through go-ora, ADRs 0015 and 0016.)*
 - Oracle `FLOAT` and `TIMESTAMP WITH TIME ZONE` arrive as text and cannot be told from a string, so they land as `nvarchar(4000)` with the warning and are not refused. For `FLOAT` the author writes `TO_BINARY_DOUBLE(col)` in the query or declares `{type: float}`; a time-zone timestamp is converted in the query. The authoring docs say so.
 - Every `DECIMAL(38,10)` column carries the warning `unconstrained_number`, because an unconstrained `NUMBER` (every `SUM`, `COUNT` and arithmetic expression included) cannot be told from a real `NUMBER(38,10)`. A column override on the column silences it.
-- **Not run:** a `TIMESTAMP WITH LOCAL TIME ZONE` column selected as it is through `oracle_query` (its DuckDB type was observed only through the attached catalog); what an `INTERVAL` arrives as (as text, it lands as a string); an override of a date type on a column that arrived as text.
+- **Not run:** a `TIMESTAMP WITH LOCAL TIME ZONE` column selected as it is through `oracle_query` (its DuckDB type was observed only through the attached catalog); what an `INTERVAL` arrives as (as text, it lands as a string); an override of a date type on a column that arrived as text. *(Superseded: `oracle_query` is gone, ADRs 0015 and 0016.)*
 
 **A refused type** blocks the pipeline in `plan` and fails it in `run`, naming the column and telling the author to cast or drop it in the query. This holds for `table`, `query` and `query_file` alike. For `datetimeoffset` the authoring docs give `CAST(col AS datetime2(n))` for the local wall clock, `CAST(col AT TIME ZONE 'UTC' AS datetime2(n))` for UTC, and `DATEPART(tz, col)` for the offset in minutes.
 
@@ -330,7 +330,7 @@ There is no shortcut for harmless widenings.
 
 ### 6. Reading the extract
 
-Every extract is read through a query, never the attached catalog (ADR 0008). A `table` pipeline's extract is a SELECT scoot generates in the source's own SQL, naming every column, sent through `oracle_query` or `mssql_scan`. A `query` / `query_file` pipeline's SQL is sent as written and never rewritten or wrapped. Every extract is one stream and one statement.
+Every extract is read through a query, never the attached catalog (ADR 0008). A `table` pipeline's extract is a SELECT scoot generates in the source's own SQL, naming every column, sent through `oracle_query` or `mssql_scan`. A `query` / `query_file` pipeline's SQL is sent as written and never rewritten or wrapped. Every extract is one stream and one statement. *(Superseded: `oracle_query` and `mssql_scan` are gone; the generated SELECT and the query as written are sent through the Go drivers, ADRs 0015 and 0016.)*
 
 Read expressions in the generated SELECT; every other column is the quoted column as it is:
 
@@ -349,9 +349,9 @@ Read expressions in the generated SELECT; every other column is the quoted colum
 - SQL Server `datetime2(7)` and `time(7)` keep their full range; the 7th digit is cut.
 - **Not run:** the cast of a `char(n)` or `varchar(n)` over 4,000 to `nvarchar(max)`. Trailing-space padding of such a `char(n)` gets an integration test.
 
-**What a query pipeline's author meets**, since no read expression is applied: an Oracle `FLOAT` reads as exact text and lands as a string unless cast or overridden; an Oracle `XMLTYPE` fails with an error; an Oracle `TIMESTAMP(7–9)` outside 1677–2262 fails the read; an Oracle `TIMESTAMP WITH LOCAL TIME ZONE` selected as it is may land the twelve Julian-only leap days one day late (**untested through `oracle_query`, and accepted**). The authoring docs give the expressions above.
+**What a query pipeline's author meets**, since no read expression is applied: an Oracle `FLOAT` reads as exact text and lands as a string unless cast or overridden; an Oracle `XMLTYPE` fails with an error; an Oracle `TIMESTAMP(7–9)` outside 1677–2262 fails the read; an Oracle `TIMESTAMP WITH LOCAL TIME ZONE` selected as it is may land the twelve Julian-only leap days one day late (**untested through `oracle_query`, and accepted**). The authoring docs give the expressions above. *(Superseded: a `TIMESTAMP(7–9)` selected as it is loads at any date, cut to microseconds, and each Julian-only 29 February fails the check before writing, ADR 0016.)*
 
-**Throughput.** One `oracle_query` stream read 350,000–480,000 rows a second on a 2,000,000-row, five-column table on a shared machine. Whether that is fast enough for the largest Oracle tables, and whether scoot should split them itself, is **not decided**; it does not block step 1.
+**Throughput.** One `oracle_query` stream read 350,000–480,000 rows a second on a 2,000,000-row, five-column table on a shared machine. Whether that is fast enough for the largest Oracle tables, and whether scoot should split them itself, is **not decided**; it does not block step 1. *(Superseded: `oracle_query` is gone; one stream of scoot's read is held to the Oracle read floor, ADR 0015.)*
 
 ### 7. Oracle dates (ADR 0003)
 
@@ -377,13 +377,13 @@ After the extract is staged in DuckDB and before anything is sent to SQL Server,
 - Loss of precision is not a violation: a value rounded to fit `datetime`, `smalldatetime` or a narrower numeric scale loads silently.
 - **The code-page test.** Scoot reads the target database's default collation with `DATABASEPROPERTYEX`, asks the server once which code points U+0000–U+FFFF that code page holds (cast `NCHAR(i)` to `varchar` and back, keep those unchanged under a binary comparison), builds a character class from the answer, and tests each such column with one regular expression. A table built into scoot is the wrong source. **Not run:** U+0000 through the write path, the statement path (1,000 rows or fewer), characters above U+FFFF beyond one example, columns longer than about 40 characters.
 - **The failure reports**, for every offending column in one failure: the column, the target type and its bound or range, the number of offending rows, and up to five distinct offending values written as the source prints them. The message tells the author to handle the values in the query.
-- The check is scoot's own because the extension's bulk path truncates an over-length value silently and SQL Server replaces a character outside a code page silently. It is kept even if a later extension rejects such values.
+- The check is scoot's own because the extension's bulk path truncates an over-length value silently and SQL Server replaces a character outside a code page silently. It is kept even if a later extension rejects such values. *(Superseded: the check is kept; under scoot's bulk encoder the server refuses an over-length string or binary, errors 4815 and 2628, and the check stays because it fails before anything is sent and names the column, bound, row count and values, ADR 0014.)*
 
 ### 9. A pipeline run
 
 A pipeline run has four stages, always in this order: **extract** (read the source into DuckDB), **check**, **load** (fill the load table), **apply** (the control transaction that changes the target). Only apply touches the target.
 
-**SQL Server access (ADR 0002, "No Go SQL Server driver").** Every SQL Server statement goes through the `mssql` extension, behind one internal package. That package enforces:
+**SQL Server access (ADR 0002, "No Go SQL Server driver").** Every SQL Server statement goes through the `mssql` extension, behind one internal package. That package enforces: *(Superseded: this and the six rules below; every statement goes through go-mssqldb, and ADR 0002 says where each rule went, ADR 0014.)*
 
 1. Any statement error rolls the transaction back. `COMMIT` is never sent after an error, because it would report success and commit nothing.
 2. A connection is always rolled back before it is released.
@@ -404,9 +404,9 @@ A pipeline run has four stages, always in this order: **extract** (read the sour
 
 - A bare heap with the target's column definitions, in the target's own database and schema, named `scoot_load_<target table name>`, shortened with a hash when the target's name is over 117 characters. The target lock covers it.
 - At the start of a pipeline run, after the lock is taken, scoot drops whatever table holds that name.
-- The staged extract is cut by DuckDB row number into equal slices: one per 100,000 rows, up to the environment's `load_connections`. Each slice is one atomic bulk `INSERT` on its own connection. `COPY (FORMAT bcp)` is never used: it splits the target's name on `.` and `/`.
-- Every slice goes by the extension's bulk path, whatever its size. The extension sends an insert of `mssql_insert_bcp_threshold` rows or fewer (1,000 by default) as `INSERT` statements with the values written as text instead, and on SQL Server 2019 that path was measured to land a subnormal `float` as 0, to drop the sign of a `float` or `real` −0, and to drop a backslash that ends a line inside a string; the bulk path lands all three exactly. Scoot sets the threshold to 1, its lowest value, once and globally. One row is still not over the threshold, so a slice of one row is written twice and one of the two copies deleted, in the load table, before the control transaction sees it.
-- A bulk path error carries no SQL Server error number, so a failed load's `sql_error_number` is `null`.
+- The staged extract is cut by DuckDB row number into equal slices: one per 100,000 rows, up to the environment's `load_connections`. Each slice is one atomic bulk `INSERT` on its own connection. `COPY (FORMAT bcp)` is never used: it splits the target's name on `.` and `/`. *(Superseded: one scan of the extract table hands chunks to the load connections, each one atomic bulk copy written by scoot's encoder, ADR 0014. The count of connections is unchanged.)*
+- Every slice goes by the extension's bulk path, whatever its size. The extension sends an insert of `mssql_insert_bcp_threshold` rows or fewer (1,000 by default) as `INSERT` statements with the values written as text instead, and on SQL Server 2019 that path was measured to land a subnormal `float` as 0, to drop the sign of a `float` or `real` −0, and to drop a backslash that ends a line inside a string; the bulk path lands all three exactly. Scoot sets the threshold to 1, its lowest value, once and globally. One row is still not over the threshold, so a slice of one row is written twice and one of the two copies deleted, in the load table, before the control transaction sees it. *(Superseded: there is no extension, threshold or second path, ADR 0014.)*
+- A bulk path error carries no SQL Server error number, so a failed load's `sql_error_number` is `null`. *(Superseded: `sql_error_number` is filled from a SQL Server error, ADR 0018.)*
 - When a slice fails, scoot cancels the others, drops the load table on a best-effort basis and fails the pipeline run.
 - An empty extract under append or group replace on a managed target creates no load table and touches nothing: a pending added column or clustered index change is not made, and waits for a run that extracts rows. `plan`, which reads no rows, says so beside such a change. A first run always creates the load table, even with no rows, and takes the first-run apply below; the change summary is zeros (`groups_replaced` 0 under group replace), `discarded` is false, and the pipeline's closing log line says the target was created empty.
 
@@ -423,11 +423,11 @@ A pipeline run has four stages, always in this order: **extract** (read the sour
 - Full builds the declared clustered index on the load table after it is filled and before the swap, on a worker connection outside the control transaction. Under append and group replace the load table stays a heap and the insert sorts into the target's index.
 - Under append and group replace, an added column and a changed or removed clustered index are applied inside the control transaction just before the move.
 - Append and group replace write each row twice. That is the accepted cost of one commit for target and state (ADR 0004).
-- After every control-transaction commit scoot calls `mssql_invalidate_cache()`.
+- After every control-transaction commit scoot calls `mssql_invalidate_cache()`. *(Superseded: there is no catalog cache to invalidate, ADR 0014.)*
 
-**Readers.** They never see a half-loaded target. Under full they see the old rows until the swap. Under append and group replace they wait for the whole move. Scoot never kills a reader: it sets `LOCK_TIMEOUT` in the control transaction to the environment's `lock_wait_seconds`, and a blocked swap or move fails the pipeline run with a lock-timeout error. Measured on SQL Server 2019 (#83): `SET LOCK_TIMEOUT` sent through `mssql_exec` holds for the rest of the control transaction and is gone when the connection goes back to the extension's pool; the blocked statement fails with error 1222, which the extension's error text carries, and the reader's transaction is untouched.
+**Readers.** They never see a half-loaded target. Under full they see the old rows until the swap. Under append and group replace they wait for the whole move. Scoot never kills a reader: it sets `LOCK_TIMEOUT` in the control transaction to the environment's `lock_wait_seconds`, and a blocked swap or move fails the pipeline run with a lock-timeout error. Measured on SQL Server 2019 (#83): `SET LOCK_TIMEOUT` sent through `mssql_exec` holds for the rest of the control transaction and is gone when the connection goes back to the extension's pool; the blocked statement fails with error 1222, which the extension's error text carries, and the reader's transaction is untouched. *(Superseded: `mssql_exec` and the extension's pool and error text are gone; `LOCK_TIMEOUT` and error 1222 stand, ADR 0014.)*
 
-**Timeouts.** Scoot sets `mssql_query_timeout` to 0 (no limit) once, globally, and has no statement-timeout setting for Oracle and SQL Server. *(An SSAS source has `time_limit_minutes`, #123.)* The lock wait and Airflow's task timeout are the bounds. A bulk round trip has a fixed 30 second limit scoot cannot change, and a bulk insert blocked by a lock is bounded by nothing, which is harmless because bulk inserts only go into a load table.
+**Timeouts.** Scoot sets `mssql_query_timeout` to 0 (no limit) once, globally, and has no statement-timeout setting for Oracle and SQL Server. *(An SSAS source has `time_limit_minutes`, #123.)* The lock wait and Airflow's task timeout are the bounds. A bulk round trip has a fixed 30 second limit scoot cannot change, and a bulk insert blocked by a lock is bounded by nothing, which is harmless because bulk inserts only go into a load table. *(Superseded: there is no `mssql_query_timeout` and no fixed bulk timeout of the extension's, ADR 0014.)*
 
 **Recovery model.** Scoot behaves the same under every recovery model and never changes one. Under `FULL` recovery the moves are fully logged and scoot has no second path.
 
@@ -519,7 +519,7 @@ A renamed pipeline keeps its target: the row is found by target and `pipeline` i
 
 - **Interrupted** is the outcome of a run or pipeline run whose process ended before recording another. A `running` row whose run lock is free belongs to a dead run; nothing is judged by elapsed time. The test is `APPLOCK_TEST` with the `Session` owner form.
 - **The sweep.** At the start of every `scoot run`, scoot marks as `interrupted` every `running` row of the same project and environment whose run lock is free. It is safe to run twice at once. `status` never writes; it tests the run lock and shows such rows as interrupted.
-- **SIGTERM and SIGINT.** Scoot cancels what is in flight and rolls back the control transaction, drops the load table on a best-effort basis, records the current pipeline run and the run as `interrupted`, starts no further pipelines and writes no rows for them, and exits within about 5 seconds. A second signal exits at once. Whatever is not recorded in time stays `running` for the sweep. Measured (#85): the `mssql` extension cannot interrupt a statement while SQL Server is sending nothing, as when it waits for a lock or works towards the first row of a slow query; a cancelled `WAITFOR` returned only when it ended. So scoot waits half a second for a cancelled statement and then goes on without it: the statement, and a control transaction it belongs to, end when the server answers or when the process exits, whichever is first. The best-effort drop of the load table sets its own `LOCK_TIMEOUT` for the same reason. The sweep reads past rows another session holds locked, so it never waits for a live run's control transaction.
+- **SIGTERM and SIGINT.** Scoot cancels what is in flight and rolls back the control transaction, drops the load table on a best-effort basis, records the current pipeline run and the run as `interrupted`, starts no further pipelines and writes no rows for them, and exits within about 5 seconds. A second signal exits at once. Whatever is not recorded in time stays `running` for the sweep. Measured (#85): the `mssql` extension cannot interrupt a statement while SQL Server is sending nothing, as when it waits for a lock or works towards the first row of a slow query; a cancelled `WAITFOR` returned only when it ended. So scoot waits half a second for a cancelled statement and then goes on without it: the statement, and a control transaction it belongs to, end when the server answers or when the process exits, whichever is first. The best-effort drop of the load table sets its own `LOCK_TIMEOUT` for the same reason. The sweep reads past rows another session holds locked, so it never waits for a live run's control transaction. *(Superseded: what it measured of the `mssql` extension; a cancel stops a waiting statement through the driver, ADR 0014.)*
 - **A connection lost during the commit.** When `COMMIT` returns an error, scoot re-reads the pipeline run's row on a fresh connection. `succeeded`: the commit landed. Still `running`: it did not, and scoot marks it `failed`. The re-read fails too: the row stays `running` and the pipeline run is reported failed with "outcome unknown, check `status`".
 - **The run key (ADR 0005).** `scoot run --run-key <string>` is optional: free text up to 200 characters, compared exactly, never expiring. A pipeline that already succeeded in an earlier run with the same project, environment and run key is skipped; failed, interrupted and never-started pipelines run. Flags and selectors are ignored in the match. Each skip is a `pipeline_runs` row with outcome `skipped` and a reason naming the earlier run id and when it succeeded. A run in which every pipeline is skipped this way succeeds. Without a run key every selected pipeline runs every time, and "a retry re-runs only what failed" holds only when a run key is given.
 
@@ -618,7 +618,7 @@ An empty `environment` means the project's default; the CLI folds `--environment
 
 The engine error has `code`, `message` and `problems`; a problem is `{path, line, column, message}` and only `invalid_project` fills the list.
 
-**Engine error codes:** `invalid_project`, `no_project`, `unknown_environment`, `selector_matches_nothing`, `empty_selection`, `engine_version_mismatch`, `extension_unavailable`, `missing_env_var`, `environment_unreachable`, `state_schema_newer`, `state_schema_older`, `state_unwritable`, `unknown_run`, `internal`. Usage errors never reach the engine.
+**Engine error codes:** `invalid_project`, `no_project`, `unknown_environment`, `selector_matches_nothing`, `empty_selection`, `engine_version_mismatch`, `extension_unavailable`, `missing_env_var`, `environment_unreachable`, `state_schema_newer`, `state_schema_older`, `state_unwritable`, `unknown_run`, `internal`. Usage errors never reach the engine. *(Superseded: `extension_unavailable` is removed, ADR 0007, "Engine result types are the JSON contract".)*
 
 **Cancellation.** Cancelling the context is the only way to stop a run. `Run` then rolls back the control transaction, records the pipeline run and the run as `interrupted`, and returns within about 5 seconds. Cancelling any other operation returns the context's error and no result, whatever the cancelled statement or connection said. The engine knows nothing about signals. The CLI gives a signalled command 15 seconds to stop, then logs a warning and exits with the signal's code; a second signal ends it at once.
 
@@ -678,7 +678,7 @@ The engine error has `code`, `message` and `problems`; a problem is `{path, line
 - `run` is `null`, or under `--run` the header: `run_id`, `outcome`, `run_key`, `select`, `exclude`, `started_at`, `finished_at`.
 - Per pipeline: `pipeline`, `target`, `outcome` (`null` for never run), `run_id`, `started_at`, `duration_ms`, the four change-summary numbers, `error`, `last_success_at`.
 - An `outcome` here, of the run or of a pipeline, is one of the four a run records or `running`: started, not finished, and its run lock still held. Only `Status` returns `running`. A `running` row whose run lock is free is shown `interrupted`.
-- `Status` reads the state schema alone: it needs the environment's variables and the `mssql` extension, and neither a source's variables nor the extension that reads its kind of source.
+- `Status` reads the state schema alone: it needs the environment's variables and the `mssql` extension, and neither a source's variables nor the extension that reads its kind of source. *(Superseded: it needs no extension, #224.)*
 
 **Doctor result.** `checks`, each `{check, subject, ok, message}`; `warnings`, each `{code, subject, message, statement}`; `summary` `{checks, failed, warnings}`. `statement` is `null` except where section 14 says otherwise.
 
@@ -693,7 +693,7 @@ A **check** is something this container needs in order to run and that can be te
 | `check` | `subject` | Passes when | Outside a project |
 |---|---|---|---|
 | `engine_version` | The engine | The project's `engine` equals the running version. Reports the engine and DuckDB versions | Yes (reports only) |
-| `extension_loads` | `mssql`, `oracle_scanner` | The extension loads and its version matches the lock. `doctor` loads every extension | Yes |
+| `extension_loads` | `mssql`, `oracle_scanner` | The extension loads and its version matches the lock. `doctor` loads every extension *(Superseded: the check is removed, ADR 0007, "Engine result types are the JSON contract".)* | Yes |
 | `ca_bundle` | The path | When `SSL_CERT_FILE` or `SSL_CERT_DIR` is set: the path exists, is readable by the container's user and, for the file, holds at least one certificate. The image presets `SSL_CERT_FILE`, so it always runs | Yes |
 | `temp_dir` | The path | The temp directory is writable. The message gives its free space; no amount of free space fails it | Yes |
 | `memory_limit` | The engine | Always. Reports the DuckDB memory limit in effect | Yes |
@@ -704,7 +704,7 @@ A **check** is something this container needs in order to run and that can be te
 | `create_schema_right` | The environment | Only where `create_schemas` is true, or `_scoot` is missing: the login may create a schema | No |
 | `source_connects` | The source | Every source in the project connects and answers a trivial query | No |
 
-- A certificate refusal fails the connection check, not a check of its own. The message keeps the extension's reason (`unable to get local issuer certificate`, `hostname mismatch`, `IP address mismatch`, `self-signed certificate`) and replaces its trailing advice with advice naming `host_name_in_certificate`, `trust_server_certificate` and `SSL_CERT_FILE`. A run that fails to connect uses the same wording.
+- A certificate refusal fails the connection check, not a check of its own. The message keeps the extension's reason (`unable to get local issuer certificate`, `hostname mismatch`, `IP address mismatch`, `self-signed certificate`) and replaces its trailing advice with advice naming `host_name_in_certificate`, `trust_server_certificate` and `SSL_CERT_FILE`. A run that fails to connect uses the same wording. *(Superseded: the reason is the driver's, ADRs 0014 and 0018.)*
 - A check that depends on one that failed is left out of the result, not reported as failed, so one fault shows as one failure. A connection check is left out when a variable it needs is unset. When `environment_connects` fails, `state_schema`, `database_exists`, `create_schema_right` and the warnings read from the instance are left out. `summary.checks` counts the checks reported.
 
 | Warning `code` | `subject` | Given when | `statement` | Outside a project |
@@ -751,19 +751,19 @@ A **check** is something this container needs in order to run and that can be te
 
 **Contracts.** Stable: the exit codes, the `--format json` documents, the JSON log field names and `event` values, and every code set. Fields and values may be added; none is renamed or removed without a version bump. Not stable: every text form. The docs say not to parse them.
 
-**Passwords.** Before any line is written, on both streams and in both formats, every occurrence of the value of a variable referenced by a `password` key is replaced with `***`, errors relayed from the extensions included. Only values of 6 characters or more are redacted. Host, port, user, database and service name may be printed. The state schema records only the environment's name.
+**Passwords.** Before any line is written, on both streams and in both formats, every occurrence of the value of a variable referenced by a `password` key is replaced with `***`, errors relayed from the extensions included. Only values of 6 characters or more are redacted. Host, port, user, database and service name may be printed. The state schema records only the environment's name. *(Superseded: there are no extensions to relay errors; the drivers' errors are redacted the same way, #224.)*
 
 ### 16. The image and release (ADR 0007, "Extensions are installed when the image is built")
 
-- **Pins.** DuckDB is pinned by the driver line in `go.mod` and nowhere else. Extensions are pinned in one committed `extensions.lock`: name, expected version and the SHA-256 of the installed file. The lock is compiled into the engine.
-- **Build.** A build stage runs a small program embedding the same DuckDB, which runs `INSTALL … FROM community` into a directory. Every installed file is checked against the lock; a mismatch fails the build. The directory is copied into the image. After each release CI attaches the directory to the GitHub release as an archive; a rebuild of that version restores from it and still checks the hashes. Signature checking stays on. A plain download of the same files fails the signature check.
-- **Image.** `gcr.io/distroless/cc-debian12:nonroot` pinned by digest, `linux/amd64` only. It holds the scoot binary and the extension directory at a fixed path: no shell, no project, no private CA. The entrypoint is `scoot` and the working directory `/project`. The project arrives as a bind mount or baked into a derived image. The spike image was 228 MB.
-- **Publishing.** GitHub Actions builds on a version tag push and publishes to GHCR. Pull requests build without pushing. A make target produces the same image locally. A server that cannot reach GHCR takes it by `docker save` and `docker load`. No signing or SBOM.
-- **Versions.** The engine version is semver, set by the git tag and stamped in at build. The image tag is exactly that version; a tag is never pushed twice and there is no `latest`. `scoot --version` prints the engine, DuckDB and each extension version; the image carries the same as labels.
-- **Start-up.** The extension directory is the fixed image path, with auto-install and auto-load off; the engine never downloads. `mssql` is always loaded. A source extension is loaded only when a selected pipeline uses a source of that type. After loading, the version DuckDB reports is compared with the lock. A missing file, a failed load or a version mismatch is exit 2 (`extension_unavailable`), naming the extension, what was expected and what was found. File hashes are checked at build only.
-- **Working data.** DuckDB runs in memory with no database file. Spill goes to `/tmp/scoot`, or `SCOOT_TEMP_DIR`. The memory limit is DuckDB's default, 80% of what the container is given, or `SCOOT_MEMORY_LIMIT`.
-- **Certificates.** The image ships only public CAs. A site supplies its CA by mounting a bundle readable by user 65532 and setting `SSL_CERT_FILE`, which replaces the public CAs for the process (`SSL_CERT_DIR` adds to them), or through a derived image. A server reached by an alias or address needs `host_name_in_certificate`. A server presenting SQL Server's self-signed fallback certificate can only be reached with `trust_server_certificate: true`. **Not tested:** a chain with an intermediate CA, an expired or wildcard certificate, SQL Server 2016 and 2017 as the server, a real network, Oracle over TCPS. **Known risk:** the extension requires TLS 1.2; an old instance that cannot speak it would be unreachable.
-- **Moving to a new DuckDB version.** Confirm both extensions are published for it; bump the driver; regenerate the lock and review the diff; run the full suite including the type round trip; release as a minor version. An extension republished for the same DuckDB version shows as a failed hash check at build, and the same steps apply. Dependabot covers the Go toolchain image, the base image and modules, and is told to ignore the DuckDB driver. A base image or Go patch update is a patch release.
+- **Pins.** DuckDB is pinned by the driver line in `go.mod` and nowhere else. Extensions are pinned in one committed `extensions.lock`: name, expected version and the SHA-256 of the installed file. The lock is compiled into the engine. *(Superseded: ADR 0007, the install of extensions, is retired; scoot installs and loads none, #224.)*
+- **Build.** A build stage runs a small program embedding the same DuckDB, which runs `INSTALL … FROM community` into a directory. Every installed file is checked against the lock; a mismatch fails the build. The directory is copied into the image. After each release CI attaches the directory to the GitHub release as an archive; a rebuild of that version restores from it and still checks the hashes. Signature checking stays on. A plain download of the same files fails the signature check. *(Superseded: ADR 0007, the install of extensions, is retired; scoot installs and loads none, #224.)*
+- **Image.** `gcr.io/distroless/cc-debian12:nonroot` pinned by digest, `linux/amd64` only. It holds the scoot binary and the extension directory at a fixed path: no shell, no project, no private CA. The entrypoint is `scoot` and the working directory `/project`. The project arrives as a bind mount or baked into a derived image. The spike image was 228 MB. *(Superseded: the image holds no extension directory, #224; its binary is built on Enterprise Linux 9 and published beside it, ADR 0013.)*
+- **Publishing.** GitHub Actions builds on a version tag push and publishes to GHCR. Pull requests build without pushing. A make target produces the same image locally. A server that cannot reach GHCR takes it by `docker save` and `docker load`. No signing or SBOM. *(Superseded: a release is the image and two binaries, see `docs/maintainers/releasing.md`, #230.)*
+- **Versions.** The engine version is semver, set by the git tag and stamped in at build. The image tag is exactly that version; a tag is never pushed twice and there is no `latest`. `scoot --version` prints the engine, DuckDB and each extension version; the image carries the same as labels. *(Superseded: `--version` and the image's labels give the engine and DuckDB versions only, #224.)*
+- **Start-up.** The extension directory is the fixed image path, with auto-install and auto-load off; the engine never downloads. `mssql` is always loaded. A source extension is loaded only when a selected pipeline uses a source of that type. After loading, the version DuckDB reports is compared with the lock. A missing file, a failed load or a version mismatch is exit 2 (`extension_unavailable`), naming the extension, what was expected and what was found. File hashes are checked at build only. *(Superseded: ADR 0007, the install of extensions, is retired; scoot installs and loads none, #224.)*
+- **Working data.** DuckDB runs in memory with no database file. Spill goes to `/tmp/scoot`, or `SCOOT_TEMP_DIR`. The memory limit is DuckDB's default, 80% of what the container is given, or `SCOOT_MEMORY_LIMIT`. *(Outside a container it is 80% of the machine's memory, see `docs/operations.md`, #230.)*
+- **Certificates.** The image ships only public CAs. A site supplies its CA by mounting a bundle readable by user 65532 and setting `SSL_CERT_FILE`, which replaces the public CAs for the process (`SSL_CERT_DIR` adds to them), or through a derived image. A server reached by an alias or address needs `host_name_in_certificate`. A server presenting SQL Server's self-signed fallback certificate can only be reached with `trust_server_certificate: true`. **Not tested:** a chain with an intermediate CA, an expired or wildcard certificate, SQL Server 2016 and 2017 as the server, a real network, Oracle over TCPS. **Known risk:** the extension requires TLS 1.2; an old instance that cannot speak it would be unreachable. *(Superseded: the extension's TLS 1.2 risk; the floor is Go's. And `SSL_CERT_FILE` does not remove the public CAs under Go, see `docs/operations.md`, ADR 0014.)*
+- **Moving to a new DuckDB version.** Confirm both extensions are published for it; bump the driver; regenerate the lock and review the diff; run the full suite including the type round trip; release as a minor version. An extension republished for the same DuckDB version shows as a failed hash check at build, and the same steps apply. Dependabot covers the Go toolchain image, the base image and modules, and is told to ignore the DuckDB driver. A base image or Go patch update is a patch release. *(Superseded: there are no extensions or lock; see `docs/maintainers/releasing.md`, #224.)*
 
 ### 17. Modules
 
@@ -778,9 +778,9 @@ One Go module at the repository root. Everything except the command's `main` is 
 | `source` | The neutral description of a source column, and the generated SELECT text for each source kind | No |
 | `definition` | Type mapping, column overrides, the target definition, definition changes, DDL rendering | No |
 | `plan` | Turns project, source columns, target metadata and state into each pipeline's action, warnings, block or skip | No |
-| `duck` | Opens the in-memory DuckDB, sets the temp directory, loads the extensions, checks their versions | Yes |
-| `mssql` | The only caller of `mssql_exec`, `mssql_scan` and the bulk write. The control transaction, the six rules, the SQL error type. Reads source and target metadata | Yes |
-| `oracle` | The only caller of `oracle_query`. Reads source metadata | Yes |
+| `duck` | Opens the in-memory DuckDB, sets the temp directory, loads the extensions, checks their versions *(Superseded: it loads no extension, #224.)* | Yes |
+| `mssql` | The only caller of `mssql_exec`, `mssql_scan` and the bulk write. The control transaction, the six rules, the SQL error type. Reads source and target metadata *(Superseded: it is the only importer of go-mssqldb and calls no extension function, ADR 0014.)* | Yes |
+| `oracle` | The only caller of `oracle_query`. Reads source metadata *(Superseded: it is the only importer of go-ora in the product and calls no extension function, ADR 0015.)* | Yes |
 | `state` | The `_scoot` tables, migrations, the sweep, the target and run locks. Built on `mssql`; handed a control transaction, never opens a connection | Yes |
 | `pipelinerun` | The four stages of one pipeline run. The three apply paths are one internal interface with three implementations | Yes |
 | `sqltext`, `numtext` | Two leaves: the quoting of a name or a value written into a statement, and a number or a count written as text | No |
@@ -792,7 +792,7 @@ Rules, enforced by one unit test that walks the import graph:
 - `cli` imports `engine`, `engine/local` and `numtext`, and nothing else of scoot's. Only `cli` and tests import `engine/local`. Nothing imports `cli`.
 - `state` imports `mssql`; `mssql` and `oracle` import `duck`. The access modules import the pure ones, never the reverse.
 - Only `pipelinerun` and `engine/local` import across the access, state and pure modules.
-- DDL text is rendered by `definition` and state SQL by `state`, as plain functions returning strings. No module other than `mssql` and `oracle` names an extension function.
+- DDL text is rendered by `definition` and state SQL by `state`, as plain functions returning strings. No module other than `mssql` and `oracle` names an extension function. *(Superseded: no module names an extension function, ADRs 0014 and 0015.)*
 
 ### 18. Airflow
 
@@ -811,8 +811,8 @@ A good test here checks what a user or a caller can observe: the rows in a targe
 
 | Seam | What it runs | Covers |
 |---|---|---|
-| **The engine interface** (the main seam) | `go test` drives the engine in-process with real DuckDB, the real extensions (installed by the same build-time install the image uses, cached) and real databases | Every strategy end to end, the write path and swap, state rows, locks, the sweep, run keys, crash safety. The type cell matrix and the Oracle early-date cases as regression tests |
-| **The image's CLI** | The built image's commands as a subprocess | `plan`, `run`, `status`, `doctor`, `validate`; the offline extension load; exit codes; one log stream; the SIGTERM path; start-up with a missing or wrong-version extension |
+| **The engine interface** (the main seam) | `go test` drives the engine in-process with real DuckDB, the real extensions (installed by the same build-time install the image uses, cached) and real databases *(Superseded: the tests install and load no extension, #224.)* | Every strategy end to end, the write path and swap, state rows, locks, the sweep, run keys, crash safety. The type cell matrix and the Oracle early-date cases as regression tests |
+| **The image's CLI** | The built image's commands as a subprocess *(Superseded: there is no extension load or missing-extension start-up, #224.)* | `plan`, `run`, `status`, `doctor`, `validate`; the offline extension load; exit codes; one log stream; the SIGTERM path; start-up with a missing or wrong-version extension |
 | **The pure modules** | Go only, no DuckDB | Parsing and validation of every file kind; selectors; planning against a fake catalog; DDL and statement text; load-table naming and hashing; the type mapping table; the length, NULL and date checks. `plan` text and JSON and generated DDL are golden-file tests |
 
 - **Contract tests** pin the exit codes, the `--format json` documents, the JSON log field names and `event` values, and every code set. Redaction is tested against real driver error text. The JSON Schema drift test and the import-graph test are unit tests.
@@ -821,7 +821,7 @@ A good test here checks what a user or a caller can observe: the rows in a targe
 - **Data.** Small test-owned SQL fixtures, written out row by row. Generated rows (seeded, deterministic) only for volume tests and the 100,000-row slice boundary.
 - **Crash safety.** The engine has named stage points that exist only under a test build tag: after staging, after the load-table fill, inside the control transaction before the commit, and after the commit. At each a test can return an injected error, `SIGKILL` the CLI subprocess, send SIGTERM, or kill the control connection from the server. Each case checks the target, the state rows, the next run's sweep, and the leftover load table against "What a dead run leaves", with a run-key retry test on top.
 - **What runs when.** Every pull request: all three seams against the containers with small data, within 15 minutes, and an image build that is not pushed. On demand or on a schedule, never blocking a merge: volume tests. By hand: the dev-server suite. No automatic retry of a failed test.
-- **The hand-run dev-server suite** points the same integration tests at the dev SQL Server and dev Oracle 19c through environment variables, in a `scoot_test` schema. It runs before a release and after any DuckDB or extension upgrade. It also holds: the run-lock soak test, once before first production use (hold the lock for several hours from another host, idle between statements, then kill the client host and restart the server; the next run's sweep must mark the rows `interrupted` and a running process must stop cleanly at its next pipeline); connecting to the 2016 and 2017 instances over TLS 1.2; and the items marked not run above that only a real server can settle.
+- **The hand-run dev-server suite** points the same integration tests at the dev SQL Server and dev Oracle 19c through environment variables, in a `scoot_test` schema. It runs before a release and after any DuckDB or extension upgrade. It also holds: the run-lock soak test, once before first production use (hold the lock for several hours from another host, idle between statements, then kill the client host and restart the server; the next run's sweep must mark the rows `interrupted` and a running process must stop cleanly at its next pipeline); connecting to the 2016 and 2017 instances over TLS 1.2; and the items marked not run above that only a real server can settle. *(Superseded: there is no extension to upgrade, #224.)*
 - **Prior art.** No scoot code or tests exist yet. The spikes on their branches (`type-round-trip`, `generated-query-round-trip`, `oracle-early-dates`, `code-page-fit`, `mssql-control-plane`, `parallel-writes`, `join-group-replace`, `tls-ca-bundle`) hold the probe tables, the cell-by-cell comparison scripts and the relabel macros that the regression tests are built from. The plan prototype on its branch holds the layout the golden files start from.
 
 ## Out of Scope

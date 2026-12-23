@@ -20,12 +20,8 @@ import (
 	"testing"
 )
 
-// The versions of the step 1 spec, section 1.
-const (
-	duckDBVersion = "v2.0.1"
-	mssqlVersion  = "v0.3.0"
-	oracleVersion = "0.9.0"
-)
+// The DuckDB version of the step 1 spec, section 1.
+const duckDBVersion = "v2.0.1"
 
 func image(t *testing.T) string {
 	t.Helper()
@@ -71,7 +67,7 @@ func scoot(t *testing.T, img string, flags []string, args ...string) result {
 }
 
 func versionText(engineVersion string) string {
-	return fmt.Sprintf("scoot %s\nduckdb %s\nmssql %s\noracle_scanner %s\n", engineVersion, duckDBVersion, mssqlVersion, oracleVersion)
+	return fmt.Sprintf("scoot %s\nduckdb %s\n", engineVersion, duckDBVersion)
 }
 
 var errorLine = regexp.MustCompile(`^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ ERROR - (.+)\n$`)
@@ -153,11 +149,14 @@ func TestImageConfiguration(t *testing.T) {
 
 func TestImageLabelsCarryTheVersions(t *testing.T) {
 	labels := inspect(t, image(t)).Config.Labels
+	head, err := exec.Command("git", "-C", "../..", "rev-parse", "HEAD").Output()
+	if err != nil {
+		t.Fatalf("git rev-parse HEAD: %v", err)
+	}
 	for label, want := range map[string]string{
-		"org.opencontainers.image.version":       imageVersion(),
-		"scoot.duckdb.version":                   duckDBVersion,
-		"scoot.extension.mssql.version":          mssqlVersion,
-		"scoot.extension.oracle_scanner.version": oracleVersion,
+		"org.opencontainers.image.version":  imageVersion(),
+		"org.opencontainers.image.revision": strings.TrimSpace(string(head)),
+		"scoot.duckdb.version":              duckDBVersion,
 	} {
 		if got := labels[label]; got != want {
 			t.Errorf("label %s = %q, want %q", label, got, want)
@@ -202,13 +201,18 @@ func files(t *testing.T, img string) map[string]int64 {
 	return found
 }
 
-func TestImageHasNoShellAndPresetsACABundle(t *testing.T) {
+// The image is the binary and what it reads: no shell, and no DuckDB extension,
+// since scoot loads none.
+func TestImageHasNoShellAndNoExtensionAndPresetsACABundle(t *testing.T) {
 	img := image(t)
 	fs := files(t, img)
 
 	for name := range fs {
 		switch path.Base(name) {
 		case "sh", "bash", "dash", "ash", "busybox":
+			t.Errorf("the image holds %s", name)
+		}
+		if strings.HasPrefix(name, "/opt/scoot/extensions") || path.Ext(name) == ".duckdb_extension" {
 			t.Errorf("the image holds %s", name)
 		}
 	}
@@ -228,119 +232,41 @@ func TestImageHasNoShellAndPresetsACABundle(t *testing.T) {
 	if fs[bundle] == 0 {
 		t.Errorf("SSL_CERT_FILE names %s, which is not a file with content in the image", bundle)
 	}
-
-	// The extension directory, at its fixed path.
-	for _, name := range []string{"mssql", "oracle_scanner"} {
-		file := "/opt/scoot/extensions/" + duckDBVersion + "/linux_amd64/" + name + ".duckdb_extension"
-		if fs[file] == 0 {
-			t.Errorf("the image has no %s", file)
-		}
-	}
 }
 
-func TestImageStartUpWithAMissingExtensionFile(t *testing.T) {
-	// An empty directory over the fixed path: the files are gone.
-	r := scoot(t, image(t), []string{"--tmpfs", "/opt/scoot/extensions"}, "--version")
-	msg := wantExitTwo(t, r)
-	for _, want := range []string{"extension_unavailable", "mssql", "expected " + mssqlVersion, "found no file"} {
-		if !strings.Contains(msg, want) {
-			t.Errorf("message %q does not say %q", msg, want)
-		}
-	}
-}
-
-// copyRepo copies what an image build reads, and the scripts, to a temporary
-// directory a test can edit.
-func copyRepo(t *testing.T) string {
-	t.Helper()
-	root, err := filepath.Abs("../..")
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx := t.TempDir()
-	for _, file := range []string{"go.mod", "go.sum", "Dockerfile", ".dockerignore"} {
-		data, err := os.ReadFile(filepath.Join(root, file))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(ctx, file), data, 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, dir := range []string{"cmd", "internal", "scripts"} {
-		if err := os.CopyFS(filepath.Join(ctx, dir), os.DirFS(filepath.Join(root, dir))); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return ctx
-}
-
-// buildVariant builds the image from a copy of the repository in which the
-// lock has been rewritten, and returns its tag and the build's output.
-func buildVariant(t *testing.T, name, version string, editLock func(string) string) (tag string, r result) {
-	t.Helper()
-	ctx := copyRepo(t)
-	lock := filepath.Join(ctx, "internal", "engine", "extensions.lock")
-	data, err := os.ReadFile(lock)
-	if err != nil {
-		t.Fatal(err)
-	}
-	edited := editLock(string(data))
-	if edited == string(data) {
-		t.Fatal("the lock edit changed nothing")
-	}
-	if err := os.WriteFile(lock, []byte(edited), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	tag = fmt.Sprintf("scoot-test-%s:%d", name, os.Getpid())
-	r = docker(t, "build", "--platform", "linux/amd64", "--build-arg", "VERSION="+version, "-t", tag, ctx)
-	t.Cleanup(func() { docker(t, "image", "rm", "--force", tag) })
-	return tag, r
-}
-
-func TestImageStartUpWithAnExtensionAtTheWrongVersion(t *testing.T) {
-	image(t)
-	// The lock expects a version other than the one the installed file
-	// reports. Hashes are checked at build and versions at start-up, so this
-	// image builds and then refuses to start.
-	tag, r := buildVariant(t, "wrong-version", "dev", func(lock string) string {
-		return strings.Replace(lock, mssqlVersion, "v9.9.9", 1)
-	})
+// The image carries the licence texts of what is linked into scoot, generated
+// as it is built (Go drivers spec #209, change R).
+func TestImageCarriesTheLicenceTexts(t *testing.T) {
+	img := image(t)
+	r := docker(t, "create", img)
 	if r.code != 0 {
-		t.Fatalf("the build failed:\n%s", r.stderr)
+		t.Fatalf("docker create: %s", r.stderr)
 	}
-	msg := wantExitTwo(t, scoot(t, tag, nil, "--version"))
-	for _, want := range []string{"extension_unavailable", "mssql", "expected v9.9.9", "found " + mssqlVersion} {
-		if !strings.Contains(msg, want) {
-			t.Errorf("message %q does not say %q", msg, want)
-		}
-	}
-}
+	id := strings.TrimSpace(r.stdout)
+	defer docker(t, "rm", id)
 
-func TestImageBuildFailsOnAHashMismatch(t *testing.T) {
-	image(t)
-	const lockedHash = "6317b0d40718f5789fc470c370ba58aa44201579be55329c4d25eea6d32a8247"
-	wrong := strings.Repeat("0", 64)
-	_, r := buildVariant(t, "wrong-hash", "dev", func(lock string) string {
-		return strings.Replace(lock, lockedHash, wrong, 1)
-	})
-	if r.code == 0 {
-		t.Fatal("the image built although an installed file's hash is not the lock's")
+	file := filepath.Join(t.TempDir(), "licences.txt")
+	if r := docker(t, "cp", id+":/opt/scoot/THIRD_PARTY_LICENCES.txt", file); r.code != 0 {
+		t.Fatalf("docker cp: %s", r.stderr)
 	}
-	for _, want := range []string{"oracle_scanner", lockedHash, wrong} {
-		if !strings.Contains(r.stderr, want) {
-			t.Errorf("the build output does not say %q", want)
+	text, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"Go standard library", "third_party/go-ora", "third_party/go-mssqldb",
+		"github.com/duckdb/duckdb-go/v2 ", "go.duckdb.org/libduckdb/linux-amd64 ", "Stichting DuckDB Foundation",
+	} {
+		if !strings.Contains(string(text), want) {
+			t.Errorf("the licence texts lack %q", want)
 		}
 	}
 }
 
 func TestImageEngineVersionIsStampedAtBuild(t *testing.T) {
 	image(t)
-	tag, r := buildVariant(t, "stamped", "7.8.9", func(lock string) string { return lock + "\n" })
-	if r.code != 0 {
-		t.Fatalf("the build failed:\n%s", r.stderr)
-	}
+	tag := fmt.Sprintf("scoot-test-stamped:%d", os.Getpid())
+	stampedImage(t, tag, "7.8.9")
 	got := scoot(t, tag, nil, "--version")
 	if want := versionText("7.8.9"); got.code != 0 || got.stdout != want {
 		t.Fatalf("exit %d, stdout %q, stderr %q; want stdout %q", got.code, got.stdout, got.stderr, want)
@@ -356,6 +282,9 @@ func TestImageEngineVersionIsStampedAtBuild(t *testing.T) {
 	if got.code != 1 || !strings.HasPrefix(got.stdout, "scoot_project.yaml:2: engine: ") ||
 		!strings.Contains(got.stdout, "7.8.8") || !strings.Contains(got.stdout, "7.8.9") {
 		t.Errorf("a project for another engine: exit %d, stdout %q, stderr %q; want exit 1 and a problem on line 2 naming both versions", got.code, got.stdout, got.stderr)
+	}
+	if want := "https://github.com/druarnfield/scoot/releases/tag/v7.8.8"; !strings.Contains(got.stdout, want) {
+		t.Errorf("the refusal does not say the project's release is at %s: %s", want, got.stdout)
 	}
 }
 

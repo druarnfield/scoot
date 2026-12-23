@@ -36,6 +36,26 @@ WHERE b.id <= 1000 AND a.id <= (SELECT n FROM %s)`, f.Table("big"), f.Table("k")
 	})
 }
 
+// untilItsLoadBegins waits until the load table of growingSource's pipeline
+// exists. A run that ends before, or that never gets there, fails the test,
+// the latter once it is killed.
+func untilItsLoadBegins(t *testing.T, f *testdb.Fixture, exited <-chan error, stderr fmt.Stringer, kill func()) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Minute)
+	for mssql.Null(f.Query("SELECT OBJECT_ID(N'" + f.Table("scoot_load_big_dst") + "')")[0][0]) {
+		select {
+		case err := <-exited:
+			t.Fatalf("the run ended before its load began: %v\n%s", err, stderr)
+		default:
+		}
+		if time.Now().After(deadline) {
+			kill()
+			t.Fatalf("the load never began:\n%s", stderr)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
 // signalDuringLoad starts a run of 2,000,000 rows in a container, sends it
 // the signal once its load table exists, and returns how it ended and how
 // long after the signal.
@@ -50,19 +70,7 @@ func signalDuringLoad(t *testing.T, img, dir string, f *testdb.Fixture, signal s
 	exited := make(chan error, 1)
 	go func() { exited <- cmd.Wait() }()
 
-	deadline := time.Now().Add(3 * time.Minute)
-	for mssql.Null(f.Query("SELECT OBJECT_ID(N'" + f.Table("scoot_load_big_dst") + "')")[0][0]) {
-		select {
-		case err := <-exited:
-			t.Fatalf("the run ended before its load began: %v\n%s", err, stderr)
-		default:
-		}
-		if time.Now().After(deadline) {
-			_ = exec.Command("docker", "kill", name).Run()
-			t.Fatalf("the load never began:\n%s", stderr)
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
+	untilItsLoadBegins(t, f, exited, stderr, func() { _ = exec.Command("docker", "kill", name).Run() })
 	if out, err := exec.Command("docker", "kill", "--signal", signal, name).CombinedOutput(); err != nil {
 		t.Fatalf("docker kill --signal %s: %v\n%s", signal, err, out)
 	}

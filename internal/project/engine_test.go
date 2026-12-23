@@ -23,6 +23,9 @@ func TestAnEngineValueThatDiffersFromTheRunningVersionIsAProblem(t *testing.T) {
 		if !strings.Contains(problem.Message, "0.3.0") || !strings.Contains(problem.Message, running) {
 			t.Errorf("running %s: %q does not name both versions", running, problem.Message)
 		}
+		if want := "https://github.com/druarnfield/scoot/releases/tag/v0.3.0"; !strings.Contains(problem.Message, want) {
+			t.Errorf("running %s: %q does not say the project's release is at %s", running, problem.Message, want)
+		}
 	}
 }
 

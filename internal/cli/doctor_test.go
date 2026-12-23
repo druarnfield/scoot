@@ -48,7 +48,6 @@ func faultyDoctor() engine.DoctorResult {
 	return engine.DoctorResult{
 		Checks: []engine.Check{
 			{Check: engine.CheckEngineVersion, Subject: "engine", OK: true, Message: "engine 1.2.3, DuckDB v2.0.1, the engine the project is written for"},
-			{Check: engine.CheckExtensionLoads, Subject: "mssql", OK: true, Message: "loaded version v0.3.0, the version in the lock"},
 			{Check: engine.CheckEnvVarSet, Subject: "ERP_PASSWORD", OK: false, Message: "not set, or set to nothing"},
 			{Check: engine.CheckEnvironmentConnects, Subject: "prod", OK: false, Message: "Connection timed out\nto dw:1433"},
 		},
@@ -78,7 +77,6 @@ func TestDoctorPrintsOneLinePerCheckThenTheWarningsThenACountAndExitsOneOnAFailu
 		t.Errorf("exit %d, stderr %q; want exit 1 and no stderr", r.code, r.stderr)
 	}
 	want := "ok       engine_version engine: engine 1.2.3, DuckDB v2.0.1, the engine the project is written for\n" +
-		"ok       extension_loads mssql: loaded version v0.3.0, the version in the lock\n" +
 		"FAILED   env_var_set ERP_PASSWORD: not set, or set to nothing\n" +
 		"FAILED   environment_connects prod: Connection timed out to dw:1433\n" +
 		"warning  orphan_load_table dw.dbo.scoot_load_orders_old: a load table no pipeline of this project owns: DROP TABLE IF EXISTS [dw].[dbo].[scoot_load_orders_old]\n" +

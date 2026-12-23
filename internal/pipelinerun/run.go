@@ -12,12 +12,12 @@ import (
 	"github.com/druarnfield/scoot/internal/definition"
 	"github.com/druarnfield/scoot/internal/duck"
 	"github.com/druarnfield/scoot/internal/engine"
+	"github.com/druarnfield/scoot/internal/extract"
 	"github.com/druarnfield/scoot/internal/mssql"
 	"github.com/druarnfield/scoot/internal/numtext"
 	"github.com/druarnfield/scoot/internal/plan"
 	"github.com/druarnfield/scoot/internal/project"
 	"github.com/druarnfield/scoot/internal/sqltext"
-	"github.com/druarnfield/scoot/internal/ssas"
 	"github.com/druarnfield/scoot/internal/state"
 )
 
@@ -232,15 +232,22 @@ func (r *run) stages(ctx context.Context) *failure {
 	// that came back during a long run is used; one that refused the login
 	// is the exception. A pipeline that has already
 	// succeeded under the run key reads nothing of it.
-	var conn SourceConnection
+	var (
+		conn        *extract.Connection
+		unreachable string
+	)
+	progress := extract.Progress{ChunkFinished: r.chunkFinished, Retried: r.retried}
 	if refusal, refused := r.Refused.of(r.Source.Name); refused && succeeded == nil {
 		// The answer was no, earlier in this run: asking again is another
 		// bad login.
-		conn = SourceConnection{Unreachable: refusal, refused: true}
+		unreachable = refusal
 	} else if succeeded == nil {
-		conn = ConnectSource(ctx, r.DB, "src_"+r.Name, r.Source, r.LookupEnv, r.warn, r.retried)
-		if conn.refused {
-			r.Refused.remember(r.Source.Name, conn.Unreachable)
+		conn, err = extract.Connect(ctx, r.DB, r.Source, r.LookupEnv, extract.ConnectOptions{Retry: true, Progress: progress, Warn: r.warn})
+		if err != nil {
+			unreachable = err.Error()
+			if errors.Is(err, extract.ErrLoginRefused) {
+				r.Refused.remember(r.Source.Name, unreachable)
+			}
 		}
 	}
 	defer func() {
@@ -260,9 +267,9 @@ func (r *run) stages(ctx context.Context) *failure {
 	// facts, by the same function.
 	facts, err := Inspect(ctx, Subject{
 		Environment: r.Environment, Project: r.Project, StateSchemaExists: true,
-		Pipeline: r.Pipeline, Source: r.Source, Connection: conn,
+		Pipeline: r.Pipeline, Source: r.Source, Connection: conn, Unreachable: unreachable,
 		Target: target, CreateSchemas: r.CreateSchemas, FullRefresh: r.FullRefresh,
-		Succeeded: succeeded, ChunkFinished: r.chunkFinished, Retried: r.retried,
+		Succeeded: succeeded, Progress: progress,
 	})
 	if err != nil {
 		return failWith(engine.FailApplyFailed, err, "could not read what is at %s", target)
@@ -470,11 +477,6 @@ func (r *run) stages(ctx context.Context) *failure {
 	r.result.RowsInserted, r.result.RowsDeleted, r.result.GroupsReplaced = &rows, &change.deleted, change.groups
 	r.result.ApplyMS = &applyMS
 	r.emit(engine.StageApply, applyMS, rows)
-	// The catalog must forget the load table, and the table it knew under
-	// the load table's name.
-	if err := r.Environment.InvalidateCache(ctx); err != nil {
-		r.warn("the catalog cache could not be invalidated after the commit: %v", err)
-	}
 	return nil
 }
 
@@ -536,7 +538,8 @@ type changed struct {
 // session holds, apply_failed for anything else.
 func (r *run) applyFailure(err error, format string, args ...any) *failure {
 	var sqlErr *mssql.Error
-	if errors.As(err, &sqlErr) && sqlErr.Number == mssql.LockTimeoutNumber {
+	// A lock timeout is looked for among all the errors of the reply.
+	if errors.As(err, &sqlErr) && sqlErr.Has(mssql.LockTimeoutNumber) {
 		what := fmt.Sprintf(format, args...)
 		return failWith(engine.FailLockTimeout, err,
 			"%s: another session held a lock for longer than the %s scoot waits (the environment's lock_wait_seconds), and scoot never kills a reader",
@@ -672,9 +675,10 @@ func (r *run) check(ctx context.Context, stage string, def definition.Definition
 }
 
 // load creates the load table and fills it, each of its columns from the
-// extract column named for it: the staged extract is cut into
-// equal slices, each one atomic bulk insert on a connection of its own. A
-// failed slice cancels the others and the load table is dropped.
+// extract column named for it: one scan of the staged extract, written over
+// the load's connections, each one atomic bulk copy (mssql.Server.Load). A
+// load that fails or is cancelled leaves only the load table, which is
+// dropped.
 func (r *run) load(ctx context.Context, load definition.Table, def definition.Definition, extractNames []string, stage string, rows int64, createSchema bool) *failure {
 	if createSchema {
 		if _, err := r.Environment.Exec(ctx, definition.CreateSchema(load.Database, load.Schema)); err != nil {
@@ -685,47 +689,19 @@ func (r *run) load(ctx context.Context, load definition.Table, def definition.De
 	if _, err := r.Environment.Exec(ctx, definition.CreateTable(load, def)); err != nil {
 		return failWith(engine.FailLoadFailed, err, "could not create the load table %s", load)
 	}
-	// The catalog has not seen the table just made.
-	if err := r.Environment.InvalidateCache(ctx); err != nil {
-		r.dropLoadTable(ctx, load)
-		return failWith(engine.FailLoadFailed, err, "could not refresh the catalog for the load table %s", load)
-	}
 
-	names := def.Names()
 	quoted := make([]string, len(extractNames))
 	for i, name := range extractNames {
 		quoted[i] = sqltext.DuckName(name)
 	}
-	slices := cut(rows, r.LoadConnections)
-	sliceCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	var (
-		wg    sync.WaitGroup
-		mu    sync.Mutex
-		first error
-	)
-	for _, s := range slices {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			// The rows so far are counted as they are read from the stage.
-			query := fmt.Sprintf(`SELECT %s FROM %s WHERE rowid >= %d AND rowid < %d AND %s`, strings.Join(quoted, ", "), sqltext.DuckName(stage), s.from, s.to, duck.RowCounter)
-			_, err := r.Environment.BulkInsert(sliceCtx, load.Database, load.Schema, load.Name, names, query, s.to-s.from)
-			if err != nil {
-				mu.Lock()
-				if first == nil {
-					first = err
-				}
-				mu.Unlock()
-				// One failed slice fails the load: stop the others.
-				cancel()
-			}
-		}()
-	}
-	wg.Wait()
-	if first != nil {
+	_, err := r.Environment.Load(ctx, r.DB, mssql.Load{
+		Database: load.Database, Schema: load.Schema, Table: load.Name, Columns: def.Names(),
+		Query: fmt.Sprintf("SELECT %s FROM %s", strings.Join(quoted, ", "), sqltext.DuckName(stage)),
+		Rows:  rows, Connections: r.LoadConnections,
+	})
+	if err != nil {
 		r.dropLoadTable(ctx, load)
-		return failWith(engine.FailLoadFailed, first, "a slice of the load into %s failed", load)
+		return failWith(engine.FailLoadFailed, err, "the load into %s failed", load)
 	}
 	return nil
 }
@@ -760,15 +736,12 @@ func (r *run) dropLoadTable(ctx context.Context, load definition.Table) {
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), limit)
 	defer cancel()
-	// The drop waits for whoever holds the table, and the extension cannot
-	// stop a statement that is waiting: SQL Server gives the wait up itself,
-	// a little before the limit.
+	// The drop waits for whoever holds the table. SQL Server gives the wait
+	// up itself, a little before the limit stops the statement.
 	drop := fmt.Sprintf("SET LOCK_TIMEOUT %d; %s", (limit - 500*time.Millisecond).Milliseconds(), definition.DropTable(load))
 	if _, err := r.Environment.Exec(ctx, drop); err != nil {
 		r.warn("the load table %s could not be dropped; the next run of the pipeline drops it: %v", load, err)
 	}
-	// Best effort, as the drop is.
-	_ = r.Environment.InvalidateCache(ctx)
 }
 
 // groupBy is the pipeline's grouping columns in the extract's spelling, or
@@ -844,27 +817,27 @@ func (r *run) emit(stage engine.Stage, ms, rows int64) {
 
 // chunkFinished reports one chunk of a chunked extract that finished: one
 // log line for each, with its chunk value, its rows and its seconds.
-func (r *run) chunkFinished(value string, rows int64, took time.Duration) {
+func (r *run) chunkFinished(chunk extract.Chunk) {
 	if r.Emit == nil {
 		return
 	}
-	ms := took.Milliseconds()
+	ms := chunk.Took.Milliseconds()
 	r.Emit(engine.Event{
 		Event: engine.EventChunkFinished, Level: engine.LevelInfo,
-		RunID: &r.RunID, Pipeline: &r.Pipeline.Name, Rows: &rows, DurationMS: &ms,
-		Message: fmt.Sprintf("chunk %s finished: %s in %.1f s", value, numtext.Count(rows, "row"), took.Seconds()),
+		RunID: &r.RunID, Pipeline: &r.Pipeline.Name, Rows: &chunk.Rows, DurationMS: &ms,
+		Message: fmt.Sprintf("chunk %s finished: %s in %.1f s", chunk.Value, numtext.Count(chunk.Rows, "row"), chunk.Took.Seconds()),
 	})
 }
 
-// retried reports a failed attempt at a chunk of an SSAS extract that is
+// retried reports a failed attempt at an extract, or at a chunk of it, that is
 // tried again: a warning, when it fails, with its own cause.
-func (r *run) retried(retry ssas.Retry) {
+func (r *run) retried(retry extract.Retry) {
 	if r.Emit == nil {
 		return
 	}
 	of := "the extract"
-	if retry.Value != nil {
-		of = "chunk " + retry.Value.String()
+	if retry.Chunk != nil {
+		of = "chunk " + *retry.Chunk
 	}
 	r.Emit(engine.Event{
 		Event: engine.EventAttemptRetried, Level: engine.LevelWarn,

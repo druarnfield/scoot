@@ -224,7 +224,7 @@ func (t WritableType) PrecisionScale() (precision, scale int, ok bool) {
 }
 
 // DuckDB is the DuckDB type an extract column is converted to for this
-// type: the one the mssql extension reads a column of the type as, so a
+// type: the one a column of the type is staged as when it is read, so a
 // converted column is written as a carried one is. A narrower numeric
 // precision or scale rounds in the conversion; fractional seconds past the
 // declared precision round when the value is written.

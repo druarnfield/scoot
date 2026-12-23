@@ -1,0 +1,80 @@
+TDS 8 is a version at least as new as TDS 7.4
+
+A server reports TDS 8.0 as 0x08000000, a number below every TDS 7
+version's, and the driver compared the versions as numbers. On a TDS 8
+session (encrypt=strict) it therefore framed a bulk copy as before TDS 7.2,
+a user type of two bytes and a row count of four, which SQL Server refuses
+with error 4816, and sent a time.Time parameter as datetime, of three
+digits, where it sends datetimeoffset(7).
+
+The four comparisons, in bulkcopy.go and mssql.go, now go through
+tdsVersionAtLeast, which knows TDS 8. It is upstream's issue 520, as its
+pull request 521 mends it, less that pull request's tests.
+---
+diff --git a/bulkcopy.go b/bulkcopy.go
+index b98acc2..5451931 100644
+--- a/bulkcopy.go
++++ b/bulkcopy.go
+@@ -246,7 +246,7 @@ func (b *Bulk) Done() (rowcount int64, err error) {
+ 	binary.Write(buf, binary.LittleEndian, uint16(doneFinal))
+ 	binary.Write(buf, binary.LittleEndian, uint16(0)) //     curcmd
+ 
+-	if b.cn.sess.loginAck.TDSVersion >= verTDS72 {
++	if tdsVersionAtLeast(b.cn.sess.loginAck.TDSVersion, verTDS72) {
+ 		binary.Write(buf, binary.LittleEndian, uint64(0)) //rowcount 0
+ 	} else {
+ 		binary.Write(buf, binary.LittleEndian, uint32(0)) //rowcount 0
+@@ -274,7 +274,7 @@ func (b *Bulk) createColMetadata() []byte {
+ 	}
+ 	for i, col := range b.bulkColumns {
+ 
+-		if b.cn.sess.loginAck.TDSVersion >= verTDS72 {
++		if tdsVersionAtLeast(b.cn.sess.loginAck.TDSVersion, verTDS72) {
+ 			binary.Write(buf, binary.LittleEndian, uint32(col.UserType)) //  usertype, always 0?
+ 		} else {
+ 			binary.Write(buf, binary.LittleEndian, uint16(col.UserType))
+diff --git a/mssql.go b/mssql.go
+index b24d739..0e209f9 100644
+--- a/mssql.go
++++ b/mssql.go
+@@ -1209,7 +1209,7 @@ func (s *Stmt) makeParam(val driver.Value) (res param, err error) {
+ 		res.buffer = []byte{}
+ 
+ 	case time.Time:
+-		if s.c.sess.loginAck.TDSVersion >= verTDS73 {
++		if tdsVersionAtLeast(s.c.sess.loginAck.TDSVersion, verTDS73) {
+ 			res.ti.TypeId = typeDateTimeOffsetN
+ 			res.ti.Scale = 7
+ 			res.buffer = encodeDateTimeOffset(val, int(res.ti.Scale))
+@@ -1222,7 +1222,7 @@ func (s *Stmt) makeParam(val driver.Value) (res param, err error) {
+ 	case sql.NullTime: // only null values reach here
+ 		res.buffer = []byte{}
+ 		res.ti.Size = 8
+-		if s.c.sess.loginAck.TDSVersion >= verTDS73 {
++		if tdsVersionAtLeast(s.c.sess.loginAck.TDSVersion, verTDS73) {
+ 			res.ti.TypeId = typeDateTimeOffsetN
+ 			res.ti.Scale = 7
+ 		} else {
+diff --git a/tds.go b/tds.go
+index b1f79d8..8ac02a4 100644
+--- a/tds.go
++++ b/tds.go
+@@ -132,6 +132,18 @@ const (
+ 	verTDS80     = 0x08000000
+ )
+ 
++// tdsVersionAtLeast reports whether version is a TDS version at least as new
++// as minimum. TDS 8.0 is 0x08000000, a number below every TDS 7 version's.
++func tdsVersionAtLeast(version, minimum uint32) bool {
++	if version == verTDS80 {
++		return true
++	}
++	if minimum == verTDS80 {
++		return false
++	}
++	return version >= minimum
++}
++
+ // packet types
+ // https://msdn.microsoft.com/en-us/library/dd304214.aspx
+ const (

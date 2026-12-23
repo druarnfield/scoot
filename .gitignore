@@ -1,4 +1,4 @@
-# The extension directory `make extensions` fills for the tests.
+# What `make` downloads and writes: the linter, the licence text, profiles.
 /.cache/
 
 # Terraform: values and state live in ~/ssas, never here

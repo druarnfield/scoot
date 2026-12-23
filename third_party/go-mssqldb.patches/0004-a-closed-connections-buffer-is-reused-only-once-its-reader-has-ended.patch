@@ -1,0 +1,40 @@
+A closed connection's buffer is reused only once its reader has ended
+
+Conn.Close returned the connection's buffer to bufpool, from which the next
+connection made takes its own, without regard for the response reader. A
+statement that returns early, as one does whose context is done and whose
+attention cannot be sent because the socket is closed, leaves that reader
+running, and the reader reads the buffer: two connections then held the same
+memory for a moment, which the race detector reports.
+
+Close now closes the transport first and returns the buffer only when the
+reader has ended. A buffer whose reader has not is left to the garbage
+collector. mssql.go is the only file edited.
+---
+diff --git a/mssql.go b/mssql.go
+index 0e209f9..0963276 100644
+--- a/mssql.go
++++ b/mssql.go
+@@ -488,8 +488,21 @@ func (d *Driver) connect(ctx context.Context, c *Connector, params msdsn.Config)
+ }
+ 
+ func (c *Conn) Close() error {
++	err := c.sess.buf.transport.Close()
++	// A statement that returned early, as one does whose context is done and
++	// whose attention could not be sent, leaves its response reader running,
++	// and that reader reads the buffer. The buffer goes back to the pool,
++	// for the next connection made, only once the reader has ended;
++	// otherwise it is left to the garbage collector.
++	if done := c.sess.readDone; done != nil {
++		select {
++		case <-done:
++		default:
++			return err
++		}
++	}
+ 	c.sess.buf.bufClose()
+-	return c.sess.buf.transport.Close()
++	return err
+ }
+ 
+ type Stmt struct {

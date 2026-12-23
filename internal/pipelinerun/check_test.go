@@ -117,6 +117,50 @@ func TestADateOutsideItsTargetTypesRangeIsAViolation(t *testing.T) {
 	})
 }
 
+// A smalldatetime value is rounded to the second before the server rounds it
+// to the minute, so the last value its range holds is 2079-06-06
+// 23:59:29.499999: 23:59:29.5 rounds to 23:59:30 and then out of range.
+func TestASmalldatetimeThatRoundsPastItsLastMinuteIsAViolation(t *testing.T) {
+	db := staged(t, `SELECT ts::TIMESTAMP AS sdt, ts::TIMESTAMP AS seen FROM (VALUES
+		('2079-06-06 23:59:29'),
+		('2079-06-06 23:59:29.499999'),
+		('2079-06-06 23:59:29.5'),
+		('2079-06-06 23:59:29.999999'),
+		('2079-06-06 23:59:30'),
+		(NULL)) t(ts)`)
+	def := definition.Definition{Columns: []definition.Column{
+		column("sdt", "smalldatetime"), override(t, "seen", "smalldatetime"),
+	}}
+	same(t, found(t, db, def, nil), []string{
+		"sdt range 3: 2079-06-06 23:59:29.5|2079-06-06 23:59:29.999999|2079-06-06 23:59:30",
+		"seen range 3: 2079-06-06 23:59:29.5|2079-06-06 23:59:29.999999|2079-06-06 23:59:30",
+	})
+}
+
+// money and smallmoney are staged as DECIMAL(19,4) and DECIMAL(10,4), which
+// hold more than the two types do: a value beyond the type's range is a
+// violation, and the first and last values it holds pass. The ranges are
+// SQL Server's, measured on 2019: -922337203685477.5808 converts to money
+// and -214748.3648 to smallmoney, and 214748.3648 overflows smallmoney.
+func TestAMoneyOrSmallmoneyValueOutsideItsRangeIsAViolation(t *testing.T) {
+	db := staged(t, `SELECT m::DECIMAL(19,4) AS m, s::DECIMAL(10,4) AS s, s::DECIMAL(10,4) AS o FROM (VALUES
+		('-922337203685477.5808', '-214748.3648'),
+		('922337203685477.5807', '214748.3647'),
+		('-922337203685477.5809', '-214748.3649'),
+		('922337203685477.5808', '214748.3648'),
+		('999999999999999.9999', '999999.9999'),
+		('0', '0'),
+		(NULL, NULL)) t(m, s)`)
+	def := definition.Definition{Columns: []definition.Column{
+		column("m", "money"), column("s", "smallmoney"), override(t, "o", "smallmoney"),
+	}}
+	same(t, found(t, db, def, nil), []string{
+		"m range 3: -922337203685477.5809|922337203685477.5808|999999999999999.9999",
+		"s range 3: -214748.3649|214748.3648|999999.9999",
+		"o range 3: -214748.3649|214748.3648|999999.9999",
+	})
+}
+
 // A value that cannot be converted to the declared type is a violation, and
 // the column's other tests wait for a run in which it converts.
 func TestAValueThatDoesNotConvertToTheDeclaredTypeIsAViolation(t *testing.T) {
@@ -208,63 +252,45 @@ func oracleDate(name, typ string, as definition.OracleDate) definition.Column {
 	return definition.Column{Name: name, Type: typ, Nullable: true, OracleDate: as}
 }
 
-// The values are those the early-date spike read: what DuckDB holds for a
-// date Oracle prints. Before 1582-10-15 the extension carries the day and
-// not its label, and the check puts the label back.
-func TestAnOracleDateBefore1582IsRelabelledToTheDateOraclePrints(t *testing.T) {
-	db := staged(t, `SELECT * FROM (VALUES
-		(1, TIMESTAMP '0001-12-30 (BC) 00:00:00'),
-		(2, TIMESTAMP '0001-12-31 (BC) 00:00:00'),
-		(3, TIMESTAMP '0001-01-01 00:00:00'),
-		(4, TIMESTAMP '0001-12-30 (BC) 13:14:15'),
-		(5, TIMESTAMP '0001-12-29 00:00:00'),
-		(6, TIMESTAMP '0100-02-28 00:00:00'),
-		(7, TIMESTAMP '0200-03-01 00:00:00'),
-		(8, TIMESTAMP '0300-03-02 00:00:00'),
-		(9, TIMESTAMP '1000-01-06 00:00:00'),
-		(10, TIMESTAMP '1500-03-11 00:00:00'),
-		(11, TIMESTAMP '1582-10-14 23:59:59.999999'),
-		(12, TIMESTAMP '1582-10-15 00:00:00'),
-		(13, TIMESTAMP '1752-12-31 00:00:00'),
-		(14, TIMESTAMP '2026-12-17 13:14:15'),
-		(15, TIMESTAMP '9999-12-31 23:59:59'),
-		(16, NULL)) t(id, d)`)
+// Scoot's decoder stages an Oracle date under the label Oracle prints, with
+// a companion column beside it: nothing relabels it, before 1582-10-15 or
+// after, and the column is left exactly as it was staged.
+func TestAnOracleDateIsLoadedAsItWasStaged(t *testing.T) {
+	db := staged(t, `SELECT id, d, NULL::VARCHAR AS "d__PRINTED" FROM (VALUES
+		(1, TIMESTAMP '0001-01-01 00:00:00'),
+		(2, TIMESTAMP '0100-03-01 00:00:00'),
+		(3, TIMESTAMP '1500-03-01 00:00:00'),
+		(4, TIMESTAMP '1582-10-04 23:59:59.999999'),
+		(5, TIMESTAMP '1582-10-15 00:00:00'),
+		(6, TIMESTAMP '9999-12-31 23:59:59'),
+		(7, NULL)) t(id, d)`)
 	def := definition.Definition{Columns: []definition.Column{
 		column("id", "int"), oracleDate("d", "datetime2(6)", definition.OracleDay),
 	}}
 	same(t, found(t, db, def, nil), nil)
-	same(t, held(t, db, "id", "d"), []string{
-		"1 0001-01-01 00:00:00",
-		"2 0001-01-02 00:00:00",
-		"3 0001-01-03 00:00:00",
-		"4 0001-01-01 13:14:15",
-		"5 0001-12-31 00:00:00",
-		"6 0100-03-01 00:00:00",
-		"7 0200-03-01 00:00:00",
-		"8 0300-03-01 00:00:00",
-		"9 1000-01-01 00:00:00",
-		"10 1500-03-01 00:00:00",
-		"11 1582-10-04 23:59:59.999999",
-		"12 1582-10-15 00:00:00",
-		"13 1752-12-31 00:00:00",
-		"14 2026-12-17 13:14:15",
-		"15 9999-12-31 23:59:59",
-		"16 NULL",
+	same(t, held(t, db, "id", "typeof(d)", "d"), []string{
+		"1 TIMESTAMP 0001-01-01 00:00:00",
+		"2 TIMESTAMP 0100-03-01 00:00:00",
+		"3 TIMESTAMP 1500-03-01 00:00:00",
+		"4 TIMESTAMP 1582-10-04 23:59:59.999999",
+		"5 TIMESTAMP 1582-10-15 00:00:00",
+		"6 TIMESTAMP 9999-12-31 23:59:59",
+		"7 TIMESTAMP NULL",
 	})
 }
 
 // A year before 1 and a 29 February the Gregorian calendar lacks have no
-// date SQL Server holds. They are shown as Oracle prints them, their column
-// is left as it was staged, and the other columns are still relabelled.
-// Oracle's -0044-03-15 arrives as 13 March 45 BC and its -0001-12-31 as 29
-// December 2 BC (measured by the spikes).
+// date SQL Server holds. The decoder leaves the column NULL in such a row
+// and puts the date, as Oracle prints it, in the companion column: the
+// check reports it from there. Such a row is not also reported as a NULL,
+// and a NULL of the source's still is.
 func TestAnOracleDateWithNoGregorianLabelIsAViolationShownAsOraclePrintsIt(t *testing.T) {
 	db := staged(t, `SELECT * FROM (VALUES
-		(TIMESTAMP '0045-03-13 (BC) 00:00:00', TIMESTAMP '1000-01-06 00:00:00', TIMESTAMP '2020-01-01 00:00:00'),
-		(TIMESTAMP '0002-12-29 (BC) 13:14:15.5', TIMESTAMP '1000-01-06 00:00:00', NULL),
-		(TIMESTAMP '0100-02-27 00:00:00', TIMESTAMP '1000-01-06 00:00:00', NULL),
-		(TIMESTAMP '0100-02-27 00:00:00', TIMESTAMP '1000-01-06 00:00:00', NULL),
-		(TIMESTAMP '1000-01-06 00:00:00', NULL, NULL)) t(bad, good, needed)`)
+		(NULL::TIMESTAMP, '-0044-03-15 00:00:00', TIMESTAMP '1000-01-01 00:00:00', NULL, NULL::TIMESTAMP, '0100-02-29 00:00:00'),
+		(NULL, '-0001-12-31 13:14:15.500000', TIMESTAMP '1000-01-01 00:00:00', NULL, NULL, NULL),
+		(NULL, '0100-02-29 00:00:00', TIMESTAMP '1000-01-01 00:00:00', NULL, NULL, NULL),
+		(NULL, '0100-02-29 00:00:00', TIMESTAMP '1000-01-01 00:00:00', NULL, TIMESTAMP '2020-01-01 00:00:00', NULL),
+		(TIMESTAMP '1000-01-01 00:00:00', NULL, NULL, NULL, NULL, NULL)) t(bad, "bad__PRINTED", good, "good__PRINTED", needed, "needed__PRINTED")`)
 	def := definition.Definition{Columns: []definition.Column{
 		oracleDate("bad", "datetime", definition.OracleDay),
 		oracleDate("good", "datetime2(0)", definition.OracleDay),
@@ -272,24 +298,18 @@ func TestAnOracleDateWithNoGregorianLabelIsAViolationShownAsOraclePrintsIt(t *te
 	}}
 	same(t, found(t, db, def, nil), []string{
 		"bad oracle_date 4: -0001-12-31 13:14:15.500000|-0044-03-15 00:00:00|0100-02-29 00:00:00",
-		"needed null 4: ",
-	})
-	same(t, held(t, db, "bad", "good"), []string{
-		"0045-03-13 (BC) 00:00:00 1000-01-01 00:00:00",
-		"0002-12-29 (BC) 13:14:15.5 1000-01-01 00:00:00",
-		"0100-02-27 00:00:00 1000-01-01 00:00:00",
-		"0100-02-27 00:00:00 1000-01-01 00:00:00",
-		"1000-01-06 00:00:00 NULL",
+		"needed oracle_date 1: 0100-02-29 00:00:00",
+		"needed null 3: ",
 	})
 }
 
-// A TIMESTAMP WITH LOCAL TIME ZONE is staged at +00:00 and relabelled on
-// its UTC wall clock, whatever the session's time zone.
-func TestAnOracleTimestampStagedWithATimeZoneIsRelabelledOnItsUTCWallClock(t *testing.T) {
+// A TIMESTAMP WITH LOCAL TIME ZONE is staged at +00:00, and its companion
+// shows that zone, whatever the session's time zone.
+func TestAnOracleTimestampStagedWithATimeZoneIsShownAtUTC(t *testing.T) {
 	db := staged(t, `SELECT * FROM (VALUES
-		(TIMESTAMPTZ '1000-01-06 23:30:00+00', TIMESTAMPTZ '2020-01-01 00:00:00+00'),
-		(TIMESTAMPTZ '0001-12-30 (BC) 00:00:00+00', TIMESTAMPTZ '0100-02-27 12:00:00+00'),
-		(TIMESTAMPTZ '2020-06-15 12:00:00+05', NULL)) t(tl, bad)`)
+		(TIMESTAMPTZ '1000-01-01 23:30:00+00', NULL, TIMESTAMPTZ '2020-01-01 00:00:00+00', NULL),
+		(TIMESTAMPTZ '0001-01-01 00:00:00+00', NULL, NULL, '0100-02-29 12:00:00 +00:00'),
+		(TIMESTAMPTZ '2020-06-15 12:00:00+05', NULL, NULL, NULL)) t(tl, "tl__PRINTED", bad, "bad__PRINTED")`)
 	if _, err := db.Exec(`SET TimeZone = 'Pacific/Auckland'`); err != nil {
 		t.Skipf("this DuckDB has no time zones: %v", err)
 	}
@@ -328,97 +348,29 @@ func TestAnOracleTimestampStagedAsPrintedTextIsParsedAndNotRelabelled(t *testing
 	})
 }
 
-// The relabel comes before a conversion to a declared type: an override of
-// date gets the date Oracle prints.
-func TestAnOracleDateIsRelabelledBeforeItIsConvertedToADeclaredType(t *testing.T) {
+// The test of an Oracle date comes before a conversion to a declared type:
+// an override of date gets the date Oracle prints, and a column with a date
+// the target cannot hold is not converted at all.
+func TestAnOracleDateIsTestedBeforeItIsConvertedToADeclaredType(t *testing.T) {
 	db := staged(t, `SELECT * FROM (VALUES
-		(TIMESTAMP '1500-03-11 12:00:00', TIMESTAMP '0100-02-27 00:00:00'),
-		(TIMESTAMP '0001-12-30 (BC) 00:00:00', NULL)) t(d, bad)`)
+		(TIMESTAMP '1500-03-01 12:00:00', NULL, NULL::TIMESTAMP, '0100-02-29 00:00:00'),
+		(TIMESTAMP '0001-01-01 00:00:00', NULL, NULL, NULL)) t(d, "d__PRINTED", bad, "bad__PRINTED")`)
 	d, bad := override(t, "d", "date"), override(t, "bad", "varchar(30)")
 	d.OracleDate, bad.OracleDate = definition.OracleDay, definition.OracleDay
 	same(t, found(t, db, definition.Definition{Columns: []definition.Column{d, bad}}, nil), []string{
 		"bad oracle_date 1: 0100-02-29 00:00:00",
 	})
-	same(t, held(t, db, "typeof(d)", "d"), []string{"DATE 1500-03-01", "DATE 0001-01-01"})
+	same(t, held(t, db, "typeof(d)", "d", "typeof(bad)"), []string{"DATE 1500-03-01 TIMESTAMP", "DATE 0001-01-01 TIMESTAMP"})
 }
 
-// A column that holds no Oracle date is never relabelled: that is every
-// column of a SQL Server extract.
-func TestADateThatIsNotOraclesIsNeverRelabelled(t *testing.T) {
+// A column that holds no Oracle date has no companion and is left alone:
+// that is every column of a SQL Server extract.
+func TestADateThatIsNotOraclesHasNoCompanion(t *testing.T) {
 	db := staged(t, `SELECT * FROM (VALUES
 		(TIMESTAMP '1000-01-06 00:00:00', DATE '0100-02-28'), (TIMESTAMP '0001-01-01 00:00:00', DATE '1582-10-04')) t(ts, d)`)
 	def := definition.Definition{Columns: []definition.Column{column("ts", "datetime2(6)"), column("d", "date")}}
 	same(t, found(t, db, def, nil), nil)
 	same(t, held(t, db, "ts", "d"), []string{"1000-01-06 00:00:00 0100-02-28", "0001-01-01 00:00:00 1582-10-04"})
-}
-
-// Every day from Oracle's 0001-01-01 to its 1582-10-04, the sweep of the
-// early-date spike. The labels are counted out here by the Julian
-// calendar's own rule, a leap year every fourth year, from the two ends the
-// spike measured: Oracle's 0001-01-01 arrives as 30 December 1 BC and its
-// 1582-10-04 as 1582-10-14.
-func TestEveryDayBefore1582IsRelabelledToItsJulianLabel(t *testing.T) {
-	var labels, unlabelled []string
-	var leapDays []string
-	year, month, day := 1, 1, 1
-	for year != 1582 || month != 10 || day != 5 {
-		label := fmt.Sprintf("%04d-%02d-%02d", year, month, day)
-		if month == 2 && day == 29 && year%100 == 0 && year%400 != 0 {
-			leapDays = append(leapDays, fmt.Sprint(len(labels)))
-			unlabelled = append(unlabelled, label+" 00:00:00")
-		}
-		labels = append(labels, label)
-		length := []int{31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}[month-1]
-		if month == 2 && year%4 == 0 {
-			length = 29
-		}
-		if day++; day > length {
-			day = 1
-			if month++; month > 12 {
-				month, year = 1, year+1
-			}
-		}
-	}
-	if len(leapDays) != 12 {
-		t.Fatalf("%d days with no Gregorian label, want the twelve of ADR 0003", len(leapDays))
-	}
-	days := fmt.Sprintf(`SELECT i, TIMESTAMP '0001-12-30 (BC) 00:00:00' + to_days(CAST(i AS INTEGER)) AS d FROM range(%d) r(i)`, len(labels))
-	def := definition.Definition{Columns: []definition.Column{column("i", "bigint"), oracleDate("d", "datetime2(0)", definition.OracleDay)}}
-
-	// The twelve are all found, and nothing else is.
-	db := staged(t, days)
-	same(t, found(t, db, def, nil), []string{"d oracle_date 12: " + strings.Join(unlabelled[:5], "|") + "|more"})
-
-	db = staged(t, days+` WHERE i NOT IN (`+strings.Join(leapDays, ", ")+`)`)
-	same(t, found(t, db, def, nil), nil)
-	rows, err := db.Query(`SELECT i, CAST(CAST(d AS DATE) AS VARCHAR), CAST(max(d) OVER () AS VARCHAR) FROM "stage" ORDER BY i`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rows.Close()
-	wrong, seen := 0, 0
-	for rows.Next() {
-		var i int
-		var got, last string
-		if err := rows.Scan(&i, &got, &last); err != nil {
-			t.Fatal(err)
-		}
-		seen++
-		if got != labels[i] {
-			if wrong++; wrong <= 10 {
-				t.Errorf("day %d is relabelled %s, and the Julian calendar calls it %s", i, got, labels[i])
-			}
-		}
-		if last != "1582-10-04 00:00:00" {
-			t.Fatalf("the last day is relabelled %s", last)
-		}
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
-	}
-	if want := len(labels) - 12; seen != want || wrong > 0 {
-		t.Errorf("%d days read, want %d; %d relabelled wrongly", seen, want, wrong)
-	}
 }
 
 // SQL Server's float and real hold no NaN and no infinity, and DuckDB's do.

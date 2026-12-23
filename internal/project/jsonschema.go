@@ -58,9 +58,18 @@ func Schema(kind string) ([]byte, error) {
 
 // enums are the closed value sets of string fields, by "Type.Field".
 var enums = map[string][]string{
-	"OracleSource.Type":     {SourceOracle},
-	"SQLServerSource.Type":  {SourceSQLServer},
-	"SSASSource.Type":       {SourceSSAS},
+	"OracleSource.Type":    {SourceOracle},
+	"SQLServerSource.Type": {SourceSQLServer},
+	"SSASSource.Type":      {SourceSSAS},
+
+	"OracleSource.NativeEncryption": NativeLevels,
+	"OracleSource.DataIntegrity":    NativeLevels,
+
+	"Environment.Encrypt":     EncryptValues,
+	"Environment.TLSMin":      TLSVersions,
+	"SQLServerSource.Encrypt": EncryptValues,
+	"SQLServerSource.TLSMin":  TLSVersions,
+
 	"PipelineFile.Language": {LanguageDAX, LanguageMDX},
 	"Chunks.Type":           {ChunkText, ChunkInteger, ChunkDate},
 	"PipelineFile.Strategy": {StrategyFull, StrategyAppend, StrategyGroupReplace},
@@ -93,7 +102,18 @@ func (g *schemaGen) object(typ reflect.Type, title string) map[string]any {
 		opts := strings.Split(f.Tag.Get("scoot"), ",")
 		prop := g.field(f, slices.Contains(opts, "ref"))
 		if values, ok := enums[typ.Name()+"."+f.Name]; ok {
-			prop["enum"] = toAny(values)
+			if prop["$ref"] != nil {
+				// A connection value: one of the set, or a reference.
+				delete(prop, "$ref")
+				oneOf := []any{map[string]any{"type": "string", "enum": toAny(values)}}
+				if f.Name == "TLSMin" {
+					// A version may be written plain, which YAML reads as a number.
+					oneOf = append(oneOf, map[string]any{"type": "number", "enum": numbers(values)})
+				}
+				prop["oneOf"] = append(oneOf, map[string]any{"$ref": "#/$defs/" + g.envRef()})
+			} else {
+				prop["enum"] = toAny(values)
+			}
 		}
 		props[key] = prop
 		if slices.Contains(opts, "required") {
@@ -108,6 +128,14 @@ func (g *schemaGen) object(typ reflect.Type, title string) map[string]any {
 	}
 	if len(required) > 0 {
 		out["required"] = required
+	}
+	return out
+}
+
+func numbers(values []string) []any {
+	out := make([]any, len(values))
+	for i, v := range values {
+		out[i] = json.Number(v)
 	}
 	return out
 }
@@ -137,6 +165,12 @@ func (g *schemaGen) typ(t reflect.Type, f reflect.StructField, refOnly bool) map
 	if strings.HasPrefix(t.Name(), "Value[") {
 		if refOnly {
 			return map[string]any{"$ref": "#/$defs/" + g.envRef()}
+		}
+		if p := f.Tag.Get("pattern"); p != "" {
+			return map[string]any{"oneOf": []any{
+				map[string]any{"type": "string", "pattern": p},
+				map[string]any{"$ref": "#/$defs/" + g.envRef()},
+			}}
 		}
 		lit, _ := t.FieldByName("Literal")
 		return map[string]any{"$ref": "#/$defs/" + g.value(lit.Type)}

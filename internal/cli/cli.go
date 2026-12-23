@@ -48,14 +48,14 @@ const usage = `Usage:
                      check the project's files without connecting to anything
   scoot doctor [--project-dir DIR] [--environment NAME] [--format text|json]
                [LOG FLAGS]
-                     check that this container can run the project: versions,
-                     extensions, the CA bundle, the temp directory, every
+                     check that this machine or container can run the
+                     project: versions, the CA bundle, the temp directory, every
                      variable, the environment and every source. Every check
                      runs even after another fails, and nothing is written to
                      a database. With no --project-dir and no project in the
                      working directory, only the checks that need no project
                      run
-  scoot --version    print the engine, DuckDB and extension versions
+  scoot --version    print the engine and DuckDB versions
   scoot --help       print this help
 
   --project-dir DIR  the project directory; the default is the working directory
@@ -240,9 +240,6 @@ func (a App) version(ctx context.Context) error {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "scoot %s\nduckdb %s\n", v.Engine, v.DuckDB)
-	for _, ext := range v.Extensions {
-		fmt.Fprintf(&b, "%s %s\n", ext.Name, ext.Version)
-	}
 	_, err = io.WriteString(a.Stdout, b.String())
 	return err
 }

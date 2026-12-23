@@ -26,7 +26,7 @@ func TestTableColumnsReadsSysColumnsInColumnOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := f.Server().TableColumns(ctx, object)
+	got, err := mssql.Columns(ctx, f.Server(), object)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +44,7 @@ func TestTableColumnsReadsSysColumnsInColumnOrder(t *testing.T) {
 	}
 
 	missing, _ := source.ParseSQLServerObject(f.Table("no_such_table"))
-	_, err = f.Server().TableColumns(ctx, missing)
+	_, err = mssql.Columns(ctx, f.Server(), missing)
 	var none *mssql.ErrNoSuchObject
 	if !errors.As(err, &none) {
 		t.Errorf("a missing table gave %v, want ErrNoSuchObject", err)
@@ -75,7 +75,7 @@ func TestTableColumnsNamesEveryKindOfType(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	columns, err := f.Server().TableColumns(ctx, object)
+	columns, err := mssql.Columns(ctx, f.Server(), object)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,32 +139,5 @@ func TestReadTargetSaysWhatExists(t *testing.T) {
 		if got != c.want {
 			t.Errorf("%s.%s.%s = %+v, want %+v", c.database, c.schema, c.table, got, c.want)
 		}
-	}
-}
-
-func TestBulkInsertWritesAStagedQueryIntoATable(t *testing.T) {
-	t.Parallel()
-	f := testdb.New(t)
-	ctx := context.Background()
-	f.Exec("CREATE TABLE " + f.Table("src") + " (id int, name nvarchar(20))")
-	f.Exec("INSERT INTO " + f.Table("src") + " VALUES (1, N'één'), (2, N'二'), (3, NULL)")
-	f.Exec("CREATE TABLE " + f.Table("dst") + " (id int NULL, name nvarchar(20) NULL)")
-
-	stage := "stage_" + f.Schema
-	n, err := f.Server().Stage(ctx, stage, "SELECT [id], [name] FROM "+f.Table("src"))
-	if err != nil || n != 3 {
-		t.Fatalf("Stage: %d rows, %v; want 3", n, err)
-	}
-	if err := f.Server().InvalidateCache(ctx); err != nil {
-		t.Fatal(err)
-	}
-	n, err = f.Server().BulkInsert(ctx, testdb.Database(), f.Schema, "dst", []string{"id", "name"},
-		`SELECT "id", "name" FROM "`+stage+`" WHERE rowid < 2`, 2)
-	if err != nil || n != 2 {
-		t.Fatalf("BulkInsert: %d rows, %v; want 2", n, err)
-	}
-	rows := f.Query("SELECT id, name FROM " + f.Table("dst") + " ORDER BY id")
-	if len(rows) != 2 || mssql.String(rows[0][1]) != "één" || mssql.String(rows[1][1]) != "二" {
-		t.Errorf("rows = %v", rows)
 	}
 }

@@ -11,6 +11,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"go.yaml.in/yaml/v4"
 )
 
 func readDoc(t *testing.T, path string) string {
@@ -28,26 +30,35 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 		facts map[string][]string
 	}{
 		{"docs/authoring.md", map[string][]string{
-			"the three file kinds": {"scoot_project.yaml", "sources/", "pipelines/"},
-			"strategies":           {"full", "append", "group_replace"},
-			"column overrides":     {"columns:", "nullable"},
-			"the clustered index":  {"clustered_index", "heap"},
-			"selectors and tags":   {"--select", "--exclude", "tag:"},
-			"full refresh warning": {"self-scoping", "--full-refresh", "recent"},
-			"re-runnable load":     {"re-run", "group replace"},
-			"datetimeoffset casts": {"AT TIME ZONE 'UTC'", "DATEPART(tz", "datetime2(n)"},
-			"Oracle FLOAT":         {"TO_BINARY_DOUBLE"},
-			"Oracle time zones":    {"TIMESTAMP WITH TIME ZONE"},
-			"read expressions":     {"SYS_EXTRACT_UTC", "XMLSERIALIZE", "CAST(col AS nvarchar(n))", "TO_CHAR(col, 'SYYYY-MM-DD HH24:MI:SS.FF9')"},
-			"float grouping":       {"float", "real", "exactly as stored"},
-			"Oracle dates":         {"1582-10-15", "printed", "29 February"},
+			"the three file kinds":  {"scoot_project.yaml", "sources/", "pipelines/"},
+			"strategies":            {"full", "append", "group_replace"},
+			"column overrides":      {"columns:", "nullable"},
+			"the clustered index":   {"clustered_index", "heap"},
+			"selectors and tags":    {"--select", "--exclude", "tag:"},
+			"full refresh warning":  {"self-scoping", "--full-refresh", "recent"},
+			"re-runnable load":      {"re-run", "group replace"},
+			"datetimeoffset casts":  {"AT TIME ZONE 'UTC'", "DATEPART(tz", "datetime2(n)"},
+			"Oracle FLOAT":          {"TO_BINARY_DOUBLE"},
+			"Oracle time zones":     {"TIMESTAMP WITH TIME ZONE"},
+			"read expressions":      {"SYS_EXTRACT_UTC", "XMLSERIALIZE", "CAST(col AS nvarchar(n))"},
+			"float grouping":        {"float", "real", "exactly as stored"},
+			"Oracle dates":          {"1582-10-15", "printed", "29 February"},
+			"SQL Server encryption": {"SQL Server connections are encrypted by default", "`encrypt`", "`certificate`", "`server_certificate`", "`tls_min`", "`strict` is tested against SQL Server 2022 on Windows only", "`.pem` or `.der`"},
+			"Oracle encryption":     {"`tcps`", "`trust_server_certificate`", "`wallet`", "`native_encryption`", "`data_integrity`", "cwallet.sso", "never the login"},
 		}},
 		{"docs/operations.md", map[string][]string{
 			"CA bundle":            {"SSL_CERT_FILE", "65532"},
 			"certificate keys":     {"host_name_in_certificate", "trust_server_certificate"},
+			"SQL Server over TLS":  {"SQL Server connections are encrypted by default", "`tls_min` says otherwise", "a load under `encrypt: strict` with `certificate`", "`encrypt: strict` is not tested on Linux"},
+			"on Windows":           {"`scoot` under the user's temp directory", "Ctrl+C", "143 is Linux only", "Task Manager", "Windows certificate store", "in place of the store"},
+			"Oracle over TLS":      {"as the server and the author's settings make it", "ORA-12660", "unpatched Oracle 19c", "Not tested: a patched 19c, release 23 over TCPS"},
 			"TCP Keep Alive":       {"TCP Keep Alive", "30 seconds"},
 			"loading without GHCR": {"docker save", "docker load"},
-			"working data":         {"SCOOT_TEMP_DIR", "SCOOT_MEMORY_LIMIT"},
+			"working data":         {"SCOOT_TEMP_DIR", "SCOOT_MEMORY_LIMIT", "80% of the machine's memory", "cgroup", "about 78%"},
+			"the binaries":         {"linux-amd64.tar.gz", "windows-amd64.zip", "SHA256SUMS", "sha256sum --check", "Get-FileHash", "glibc 2.34", "Enterprise Linux 8", "ATTRIBUTION.md"},
+			"an unsigned exe":      {"Neither binary is signed", "SmartScreen", "antivirus"},
+			"what Windows proves":  {"one SQL Server pipeline", "Oracle read is untested on Windows"},
+			"the engine's version": {"the engine's version exactly", "where that version's release is"},
 			"recovery":             {"run it again"},
 			"stable contracts":     {"exit codes", "--format json", "do not parse"},
 		}},
@@ -58,6 +69,22 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 			"retries with run key":  {"--run-key", "run_id", "retries"},
 			"full refresh schedule": {"--full-refresh"},
 			"developer env file":    {"docker run", "--env-file"},
+			"developer's binary":    {"or runs the binary"},
+		}},
+		{"README.md", map[string][]string{
+			"image or binary": {"container **image**", "**binary**", "Linux or Windows", "installing the binary or loading the image", "this machine or container can run the project"},
+			"native calls":    {"\nscoot plan\n", "$env:SCOOT_DEV_HOST"},
+		}},
+		{"GLOSSARY.md", map[string][]string{
+			"a release":  {"published as an image and two binaries"},
+			"a platform": {"linux-amd64", "windows-amd64"},
+		}},
+		{"docs/maintainers/releasing.md", map[string][]string{
+			"three artefacts": {"linux-amd64.tar.gz", "windows-amd64.zip", "SHA256SUMS", "CentOS Stream 9", "Ubuntu 22.04"},
+			"a rerun":         {"adds what is missing and replaces nothing"},
+			"version rules":   {"is a **minor** release", "is a **patch** release"},
+			"moving Go":       {"GO_VERSION", "GO_SHA256"},
+			"a rehearsal":     {"rehearsal"},
 		}},
 	}
 	for _, c := range cases {
@@ -148,12 +175,22 @@ func TestDocsCoverTheSSASSource(t *testing.T) {
 			"plan reads values": {"values statement", "to its end"},
 		}},
 		{"docs/maintainers/testing.md", map[string][]string{
-			"adomd variable": {"SCOOT_TEST_SSAS_ADOMD"},
-			"one recorder":   {"one recorder for both", "TestLiveAWorkloadsStatementIsAnsweredInItsForm"},
-			"CI jobs":        {"SSAS paths", "SSAS live", "Race detector"},
-			"required check": {"required status checks", "Owed by the owner", "touched.sh"},
-			"VM targets":     {"make test-ssas-parity", "--file-variables", "every address it resolves to"},
-			"check 8":        {"has run only against the fake"},
+			"adomd variable":   {"SCOOT_TEST_SSAS_ADOMD"},
+			"one recorder":     {"one recorder for both", "TestLiveAWorkloadsStatementIsAnsweredInItsForm"},
+			"CI jobs":          {"SSAS paths", "SSAS live", "Race detector"},
+			"windows job":      {"Windows build and tests", "windows-2025", "scoot.exe", ".gitattributes", "not pinned"},
+			"windows pipeline": {"scripts/windows-runner/setup.ps1", "SCOOT_EXE", "one SQL Server pipeline", "tested on Linux only", "A pipeline under `encrypt: strict`"},
+			"required check":   {"required status checks", "Owed by the owner", "touched.sh"},
+			"VM targets":       {"make test-ssas-parity", "--file-variables", "every address it resolves to"},
+			"check 8":          {"has run only against the fake"},
+			"yardsticks":       {"only the Oracle read floor installs it, at test time and on purpose"},
+		}},
+		{"docs/maintainers/benchmarks.md", map[string][]string{
+			"yardsticks kept": {"testdb.Yardstick", "until the extension can no longer be installed for scoot's DuckDB", "Nothing in the product or the pull-request suite loads an extension"},
+			"floors recorded": {"#218 (Actions run 51084376927", "#224 (Actions run 51135410513", "figure last recorded, on #221"},
+		}},
+		{"docs/adr/0007-extensions-are-installed-when-the-image-is-built.md", map[string][]string{
+			"yardsticks kept": {"testdb.Yardstick", "nothing in the product or the pull-request suite loads an extension"},
 		}},
 		{"docs/adr/0010-ssas-rows-reach-duckdb-through-a-go-table-function.md", map[string][]string{
 			"first chunk": {"the first chunk value's schema block"},
@@ -188,5 +225,76 @@ func TestDocsCoverTheSSASSource(t *testing.T) {
 	}
 	if strings.Contains(readDoc(t, "docs/adr/0010-ssas-rows-reach-duckdb-through-a-go-table-function.md"), "the first schema block to arrive") {
 		t.Error("ADR 0010 still has the old consequence")
+	}
+	// Both floors were measured at their cutovers, and their yardsticks kept.
+	for _, stale := range []string{"nothing to measure it beside", "is to be measured before"} {
+		if strings.Contains(readDoc(t, "docs/maintainers/benchmarks.md"), stale) {
+			t.Errorf("docs/maintainers/benchmarks.md still says %q", stale)
+		}
+	}
+}
+
+// The parity harness compared two images while scoot moved from the DuckDB
+// extensions to Go drivers, and went with the last of the cutovers (spec #209,
+// change 8). Nothing may still send a reader or a job to it. The SSAS fork's
+// harness is another one and stays.
+func TestTheCutoverParityHarnessIsGone(t *testing.T) {
+	if _, err := os.Stat(filepath.Join("..", "_cutover")); !os.IsNotExist(err) {
+		t.Errorf("_cutover is still there (%v)", err)
+	}
+	if _, err := os.Stat(filepath.Join("..", "_parity", "README.md")); err != nil {
+		t.Errorf("the SSAS fork's harness: %v", err)
+	}
+	for file, names := range map[string][]string{
+		"Makefile":                           {"_cutover", "test-cutover"},
+		".github/workflows/pull-request.yml": {"_cutover", "test-cutover", "Cutover parity"},
+		"docs/maintainers/testing.md":        {"_cutover", "test-cutover", "Cutover parity", "cutover parity harness"},
+	} {
+		text := readDoc(t, file)
+		for _, name := range names {
+			if strings.Contains(text, name) {
+				t.Errorf("%s still names %q", file, name)
+			}
+		}
+	}
+}
+
+// A workflow with only workflow_dispatch cannot be started until its file is on
+// main, so each floor workflow also runs on a push to floor/** (ticket #239),
+// and on no other push.
+func TestTheFloorWorkflowsRunOnAPushToFloorBranches(t *testing.T) {
+	for _, file := range []string{".github/workflows/oracle-read-floor.yml", ".github/workflows/mssql-write-floor.yml"} {
+		var wf struct {
+			On struct {
+				Push struct {
+					Branches []string `yaml:"branches"`
+					Tags     []string `yaml:"tags"`
+					Paths    []string `yaml:"paths"`
+				} `yaml:"push"`
+				PullRequest any `yaml:"pull_request"`
+				Dispatch    any `yaml:"workflow_dispatch"`
+			} `yaml:"on"`
+		}
+		if err := yaml.Unmarshal([]byte(readDoc(t, file)), &wf); err != nil {
+			t.Fatalf("%s: %v", file, err)
+		}
+		if got := wf.On.Push.Branches; len(got) != 1 || got[0] != "floor/**" {
+			t.Errorf("%s: push branches = %v, want [floor/**]", file, got)
+		}
+		if len(wf.On.Push.Tags) != 0 {
+			t.Errorf("%s: a push of a tag starts it: %v", file, wf.On.Push.Tags)
+		}
+		if wf.On.Dispatch == nil {
+			t.Errorf("%s: workflow_dispatch is gone", file)
+		}
+		if wf.On.PullRequest != nil {
+			t.Errorf("%s: a pull request starts it", file)
+		}
+	}
+	text := strings.ToLower(readDoc(t, "docs/maintainers/benchmarks.md"))
+	for _, w := range []string{"push the branch as `floor/<name>`", "run it twice", "delete the branch"} {
+		if !strings.Contains(text, w) {
+			t.Errorf("docs/maintainers/benchmarks.md: does not contain %q", w)
+		}
 	}
 }

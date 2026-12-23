@@ -392,11 +392,11 @@ func TestNothingButStageCanCallTheTableFunction(t *testing.T) {
 		t.Fatalf("Stage: %v", err)
 	}
 	for _, sql := range []string{
-		"SELECT * FROM scoot_ssas_rows()",
-		"SELECT * FROM scoot_ssas_rows('')",
-		"SELECT * FROM scoot_ssas_rows('00000000000000000000000000000000')",
-		"SELECT * FROM scoot_ssas_rows(NULL)",
-		"CREATE TABLE mine AS SELECT * FROM scoot_ssas_rows('extract')",
+		"SELECT * FROM scoot_rows()",
+		"SELECT * FROM scoot_rows('')",
+		"SELECT * FROM scoot_rows('00000000000000000000000000000000')",
+		"SELECT * FROM scoot_rows(NULL)",
+		"CREATE TABLE mine AS SELECT * FROM scoot_rows('extract')",
 	} {
 		rows, err := db.QueryContext(context.Background(), sql)
 		if err == nil {

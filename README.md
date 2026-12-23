@@ -1,17 +1,17 @@
 # Scoot
 
-Scoot loads data from source systems into tables on a SQL Server target. A **project** of YAML files declares **sources** and **pipelines**; each pipeline reads one **extract** from a source and loads it into one **target** table under a **strategy**: full, append or group replace. Scoot runs as a container **image**, one run at a time, and is called by Airflow or by hand. It does no scheduling of its own.
+Scoot loads data from source systems into tables on a SQL Server target. A **project** of YAML files declares **sources** and **pipelines**; each pipeline reads one **extract** from a source and loads it into one **target** table under a **strategy**: full, append or group replace. Scoot runs as a container **image**, or as a native program on Linux or Windows (a **binary**), one run at a time, and is called by Airflow or by hand. It does no scheduling of its own.
 
-The words used here (project, source, pipeline, target, environment, extract, strategy, run, run key, full refresh) mean what [GLOSSARY.md](GLOSSARY.md) says.
+The words used here (project, source, source kind, source query, driver, pipeline, target, environment, extract, strategy, run, run key, full refresh, release, image, binary) mean what [GLOSSARY.md](GLOSSARY.md) says.
 
 ## Read next
 
 | You are | Read |
 |---|---|
 | Writing pipelines | [Authoring](docs/authoring.md): the three file kinds, strategies, column overrides, the clustered index, selectors and tags, and what to cast in a query |
-| Running scoot on a server | [Operations](docs/operations.md): connecting with TLS, working data, loading the image, recovering from a failed run, and what you may rely on |
+| Running scoot on a server | [Operations](docs/operations.md): connecting with TLS, working data, installing the binary or loading the image, recovering from a failed run, and what you may rely on |
 | Calling scoot from Airflow | [Airflow](docs/airflow.md): one thin example DAG |
-| Changing scoot | [The step 1 spec](docs/specs/step-1-engine-cli.md), the [decision records](docs/adr/), and [how to test](docs/maintainers/testing.md), [benchmark](docs/maintainers/benchmarks.md) and [release](docs/maintainers/releasing.md) |
+| Changing scoot | [The step 1 spec](docs/specs/step-1-engine-cli.md), the [decision records](docs/adr/), and [how to test](docs/maintainers/testing.md), [benchmark](docs/maintainers/benchmarks.md) and [release](docs/maintainers/releasing.md), which also says how [the changed drivers](docs/maintainers/releasing.md#the-changed-drivers) are held |
 
 ## A project
 
@@ -42,14 +42,30 @@ tags: [nightly]
 | `scoot plan` | Shows what a run would do to each target, reading metadata only |
 | `scoot run` | Runs the selected pipelines, one at a time, against one environment |
 | `scoot status` | Shows how each pipeline's last run ended |
-| `scoot doctor` | Checks that the container can run the project |
-| `scoot --version` | Prints the engine, DuckDB and extension versions |
+| `scoot doctor` | Checks that this machine or container can run the project |
+| `scoot --version` | Prints the engine and DuckDB versions |
 
 ```sh
 docker run --rm --env-file dev.env -v "$PWD":/project:ro scoot:0.3.0 plan
 docker run --rm --env-file dev.env -v "$PWD":/project:ro scoot:0.3.0 run --select tag:nightly
 ```
 
-Exit codes: 0 did its job and found nothing bad; 1 did its job and reports a problem (a failed pipeline run, a blocked plan); 2 could not do its job. Scoot always encrypts its connections, writes only to targets it created, and retries nothing itself: recovery is running it again.
+The same two with the binary, from the project's directory. The variables an env file gives the image are the shell's own here:
+
+```sh
+export SCOOT_DEV_HOST=sql01   # and every other variable the project refers to
+scoot plan
+scoot run --select tag:nightly
+```
+
+In PowerShell on Windows:
+
+```powershell
+$env:SCOOT_DEV_HOST = "sql01"   # and every other variable the project refers to
+.\scoot.exe plan
+.\scoot.exe run --select tag:nightly
+```
+
+Exit codes: 0 did its job and found nothing bad; 1 did its job and reports a problem (a failed pipeline run, a blocked plan); 2 could not do its job. SQL Server connections are encrypted by default, and an Oracle connection is as the server and the author's settings make it. Scoot writes only to targets it created, and retries nothing itself: recovery is running it again.
 
 The project's [foundations document](docs/project-foundations.md) records where scoot came from and what was measured before it was built.

@@ -9,11 +9,11 @@ package xmla
 // Error. It reads no comments, CDATA sections, processing instructions or
 // other elements inside a cell, and says so when it meets one.
 //
-// Scoot runs with asynchronous preemption off (ADR 0009), so a loop that
-// calls no function cannot be stopped by the scheduler or the collector.
-// Every loop here is built around a function call: bytes are searched with
-// the bytes package and taken from the buffer a slice at a time. The one loop
-// that walks them (wellformed.go) stops for a call every few KiB.
+// Bytes are searched with the bytes package and taken from the buffer a slice
+// at a time. The one loop that walks them (wellformed.go) goes a few KiB to a
+// call: scoot once ran with Go's asynchronous preemption off (ADR 0009), and
+// a loop that called nothing could not then be stopped. No loop needs that
+// now.
 
 import (
 	"bufio"

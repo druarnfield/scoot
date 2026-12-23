@@ -8,21 +8,20 @@ import (
 	"os"
 	"slices"
 	"strings"
-	"syscall"
 
 	"github.com/druarnfield/scoot/internal/definition"
 	"github.com/druarnfield/scoot/internal/duck"
 	"github.com/druarnfield/scoot/internal/engine"
+	"github.com/druarnfield/scoot/internal/extract"
 	"github.com/druarnfield/scoot/internal/mssql"
 	"github.com/druarnfield/scoot/internal/numtext"
-	"github.com/druarnfield/scoot/internal/pipelinerun"
 	"github.com/druarnfield/scoot/internal/project"
 	"github.com/druarnfield/scoot/internal/sqltext"
 	"github.com/druarnfield/scoot/internal/state"
 )
 
-// Doctor reports whether this container can reach what the project needs.
-// It is read-only towards every database, and every check that can be
+// Doctor reports whether this machine or container can reach what the project
+// needs. It is read-only towards every database, and every check that can be
 // evaluated runs even after another fails. A check that depends on one that
 // failed is left out, so one fault shows as one failure.
 func (e *Engine) Doctor(ctx context.Context, req engine.DoctorRequest) (result engine.DoctorResult, err error) {
@@ -57,16 +56,14 @@ func (e *Engine) Doctor(ctx context.Context, req engine.DoctorRequest) (result e
 		}
 	}
 
-	// No extension is loaded at the start: each one is a check.
-	db, err := duck.Open(ctx, duck.Options{ExtensionDir: extensionDir(e.opts), TempDir: tempDir(e.opts)})
+	db, err := duck.Open(ctx, duck.Options{TempDir: tempDir(e.opts)})
 	if err != nil {
 		return engine.DoctorResult{}, err
 	}
 	defer db.Close()
 
-	d := &doctor{engine: e, ctx: ctx, db: db, project: p, envName: envName, env: env, lookup: e.lookup(), loaded: map[string]bool{}}
+	d := &doctor{engine: e, ctx: ctx, db: db, project: p, envName: envName, env: env, lookup: e.lookup()}
 	d.engineVersion()
-	d.extensions()
 	d.caBundle()
 	d.tempDir()
 	d.memoryLimit()
@@ -92,8 +89,6 @@ type doctor struct {
 	envName string
 	env     *project.Environment
 	lookup  project.Lookup
-	// loaded says which extensions loaded.
-	loaded map[string]bool
 
 	checks   []engine.Check
 	warnings []engine.DoctorWarning
@@ -136,30 +131,13 @@ func (d *doctor) engineVersion() {
 			"%s; a dev build is not compared with the project's engine %s", versions, d.project.File.Engine)
 	case d.project.File.Engine != running:
 		d.check(engine.CheckEngineVersion, engine.SubjectEngine, false,
-			"the project is written for engine %s and this is %s; they must be equal exactly", d.project.File.Engine, versions)
+			"%s", engine.VersionsDiffer(d.project.File.Engine, versions))
 	default:
 		d.check(engine.CheckEngineVersion, engine.SubjectEngine, true, "%s, the engine the project is written for", versions)
 	}
 }
 
-// extensions loads every extension in the lock, whatever the project uses.
-func (d *doctor) extensions() {
-	for _, ext := range engine.Extensions() {
-		if err := d.db.Load(d.ctx, ext); err != nil {
-			var engErr *engine.Error
-			msg := err.Error()
-			if errors.As(err, &engErr) {
-				msg = engErr.Message
-			}
-			d.check(engine.CheckExtensionLoads, ext.Name, false, "%s", msg)
-			continue
-		}
-		d.loaded[ext.Name] = true
-		d.check(engine.CheckExtensionLoads, ext.Name, true, "loaded version %s, the version in the lock", ext.Version)
-	}
-}
-
-// caBundle checks the CA bundle the extensions verify certificates against,
+// caBundle checks the CA bundle a server's certificate is verified against,
 // when a variable names one.
 func (d *doctor) caBundle() {
 	if path := variable(d.engine.opts, engine.EnvCAFile); path != "" {
@@ -217,12 +195,12 @@ func (d *doctor) tempDir() {
 	}
 	probe.Close()
 	os.Remove(probe.Name())
-	var fs syscall.Statfs_t
-	if err := syscall.Statfs(path, &fs); err != nil {
+	free, err := freeSpace(path)
+	if err != nil {
 		d.check(engine.CheckTempDir, path, true, "writable; its free space could not be read: %v", err)
 		return
 	}
-	d.check(engine.CheckTempDir, path, true, "writable; %s free", bytesText(fs.Bavail*uint64(fs.Bsize)))
+	d.check(engine.CheckTempDir, path, true, "writable; %s free", bytesText(free))
 }
 
 // bytesText writes a size in the largest binary unit that keeps it at one
@@ -243,7 +221,7 @@ func bytesText(n uint64) string {
 // memoryLimit reports the DuckDB memory limit in effect. It fails only when
 // SCOOT_MEMORY_LIMIT holds something DuckDB does not accept.
 func (d *doctor) memoryLimit() {
-	source := "DuckDB's default, 80% of what the container is given"
+	source := "DuckDB's default, about 80% of the machine's memory, or of the limit of its container or cgroup"
 	if limit := memoryLimit(d.engine.opts); limit != "" {
 		if err := d.db.SetMemoryLimit(d.ctx, limit); err != nil {
 			d.check(engine.CheckMemoryLimit, engine.SubjectEngine, false, "%s: %v", engine.EnvMemoryLimit, err)
@@ -278,10 +256,9 @@ func (d *doctor) envVars() {
 
 // environment checks the environment's instance and everything read from
 // it. Each is left out when what it depends on failed: the connection when
-// mssql did not load or a variable it needs is unset, and the rest when the
-// connection failed.
+// a variable it needs is unset, and the rest when the connection failed.
 func (d *doctor) environment() {
-	if !d.loaded[alwaysLoaded] || len(project.MissingEnvVars(d.lookup, d.env.EnvVars())) > 0 {
+	if len(project.MissingEnvVars(d.lookup, d.env.EnvVars())) > 0 {
 		return
 	}
 	settings, problems := d.env.Resolve(d.lookup)
@@ -289,14 +266,16 @@ func (d *doctor) environment() {
 		d.check(engine.CheckEnvironmentConnects, d.envName, false, "%s", problems[0].Message)
 		return
 	}
-	instance, err := mssql.Connect(d.ctx, d.db, "environment", instanceConfig(settings))
+	config := instanceConfig(settings)
+	instance, err := mssql.Connect(d.ctx, config)
 	if err != nil {
 		d.check(engine.CheckEnvironmentConnects, d.envName, false, "%v", err)
 		return
 	}
 	defer instance.Close()
-	d.check(engine.CheckEnvironmentConnects, d.envName, true, "connected to %s:%d as %s, database %s",
-		settings.Host, settings.Port, settings.User, settings.Database)
+	d.check(engine.CheckEnvironmentConnects, d.envName, true, "%s", noted(
+		fmt.Sprintf("connected to %s:%d as %s, database %s", settings.Host, settings.Port, settings.User, settings.Database),
+		config.NotFullyEncrypted()))
 
 	stateExists, stateKnown := d.stateSchema(instance)
 	existing := d.databases(instance, settings)
@@ -441,23 +420,28 @@ func (d *doctor) targetsWithoutPipeline(instance *mssql.Server, settings project
 }
 
 // sources checks every source in the project, used by a pipeline or not.
-// One is left out when its extension did not load or a variable it needs is
-// unset. An SSAS source needs no extension.
+// One is left out when a variable it needs is unset.
 func (d *doctor) sources() {
-	for i, src := range d.project.Sources {
-		extension := alwaysLoaded
-		if src.Type == project.SourceOracle {
-			extension = "oracle_scanner"
-		}
-		if src.Type != project.SourceSSAS && !d.loaded[extension] || len(project.MissingEnvVars(d.lookup, src.EnvVars())) > 0 {
+	for _, src := range d.project.Sources {
+		if len(project.MissingEnvVars(d.lookup, src.EnvVars())) > 0 {
 			continue
 		}
-		if why := pipelinerun.CheckSource(d.ctx, d.db, fmt.Sprintf("src_%d", i), src, d.lookup); why != "" {
-			d.check(engine.CheckSourceConnects, src.Name, false, "%s", why)
+		note, err := extract.Check(d.ctx, d.db, src, d.lookup)
+		if err != nil {
+			d.check(engine.CheckSourceConnects, src.Name, false, "%v", err)
 			continue
 		}
-		d.check(engine.CheckSourceConnects, src.Name, true, "connected and answered a query")
+		d.check(engine.CheckSourceConnects, src.Name, true, "%s", noted("connected and answered a query", note))
 	}
+}
+
+// noted is a message with which setting is in force, where the connection is
+// not sure to be encrypted.
+func noted(message, note string) string {
+	if note == "" {
+		return message
+	}
+	return message + "; " + note
 }
 
 // shortPasswords warns of every password variable whose value is too short

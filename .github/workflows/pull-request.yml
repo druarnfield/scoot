@@ -30,10 +30,14 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      # The lint is golangci-lint at the version and hash the Makefile pins:
-      # `make check` downloads that release, here as on any other machine.
+      # The lints are golangci-lint, actionlint (over the workflows) and
+      # shellcheck (over the shell scripts), each at the version and hash the
+      # Makefile pins: `make check` downloads them, here as on any other
+      # machine. `make test-lint` shows the last two fail on what they are
+      # there to catch; `make test-databases` that the compose services are
+      # the same from every worktree.
       - name: Format, vet and lint
-        run: make check
+        run: make check test-lint test-databases
       # The unit tests and the integration tests, against the containers of
       # compose.yaml: SQL Server 2019 and 2017 and Oracle XE. A database that
       # does not come up fails the job.
@@ -43,6 +47,24 @@ jobs:
       # tests that drive it. Nothing is pushed.
       - name: Build the image and test it
         run: make test-image
+
+  # The rebuild check of the changed drivers (ADR 0019): each directory of
+  # third_party/ must be the Go proxy's module, at its manifest's version and
+  # hash, with the numbered patches beside it applied, byte for byte; and each
+  # must build for linux/amd64 and windows/amd64. A required check. The module
+  # cache is not restored, so every run downloads from the proxy.
+  third-party:
+    name: Changed drivers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Rebuild third_party/ from the Go proxy and the patches
+        run: make third-party
 
   # The same Go suite under the race detector, as a job of its own: it is
   # several times slower than the plain run and must not hold that one up.
@@ -57,6 +79,23 @@ jobs:
           go-version-file: go.mod
       - name: Go tests against the test databases, with -race
         run: make test-race
+
+  # scoot.exe built as a release publishes it, the Go tests that need no
+  # database, and whole pipelines through the built scoot.exe on a SQL Server
+  # installed on the runner. The steps are .github/actions/windows, which the
+  # release workflow runs too. The bash-driven tests skip themselves here; the
+  # lint, the race detector, the other database tests and the image tests are
+  # the Linux jobs'.
+  windows:
+    name: Windows build and tests
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/windows
+        with:
+          version: dev
+          output: ${{ runner.temp }}/windows
 
   # Whether the change touches the SSAS code, for the two jobs below.
   ssas-touched:

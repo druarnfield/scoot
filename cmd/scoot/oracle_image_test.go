@@ -9,8 +9,7 @@ import (
 	"github.com/druarnfield/scoot/internal/testdb"
 )
 
-// The image holds oracle_scanner and loads it, with no network to install it
-// from, when a selected pipeline reads an Oracle source.
+// The image reads an Oracle source through the driver compiled into it.
 func TestImageOracleTablePipeline(t *testing.T) {
 	img := image(t)
 	t.Parallel()

@@ -21,7 +21,7 @@ The fork's weaknesses came from living inside a table function: a login per call
 
 ## Consequences
 
-- Parsing an SSAS response is heavy work done in Go, the one place scoot's Go code computes rather than orchestrates. ADR 0009 is amended to say so.
+- Parsing an SSAS response is heavy work done in Go, the one place scoot's Go code computes rather than orchestrates. ADR 0009 was amended to say so; it is now retired, and the rule it set for these loops with it.
 - The XMLA client imports neither scoot nor DuckDB. A separate engine package, the counterpart of the Oracle one, owns the table function.
 - A statement that ends in error, even after its last row, fails the extract and leaves no extract table.
 - A statement the server refuses before any schema block arrives fails the extract with no DuckDB statement started.

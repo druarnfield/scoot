@@ -20,6 +20,8 @@ export INTEG_WORKTREE=<path of the integration worktree>   # merge.sh only
 4. `merge.sh <n>` merges the branch into the integration worktree. It exits 1 on a dirty worktree (`BUSY`), a conflict (aborts and lists the files; hand them to a merger agent), or a merge that fails `go build` / `go vet`.
 5. `ci.sh <n>` can be run by hand to push and test a branch without a request: it pushes, finds the Actions run for the pushed commit, waits, saves the failed-step log to `$AGENT_STATE/results/`, and messages the agent.
 
+6. `land.sh <n>` does 4 and the rest in one go: `merge.sh`, then (unless the merged tree equals the ticket branch's tested head) push the merged state to the ticket branch and wait for its Actions run, then push the integration branch and close the ticket with a comment from the report's `Calls made`, `For the merge` and `Still owed` sections and the run ids. It needs `INTEGRATION_BRANCH` and `INTEG_WORKTREE`, checks before every step that it is in that worktree on that branch, and stops at the first failure with nothing pushed or closed after it. A failed run's log goes to `$AGENT_STATE/results/<n>-land-<run id>.log`. `land_test.sh` tests it with stub `gh` and `herdr`.
+
 `lib.sh` holds the shared helpers. `prompt-implementer.md` is the implementer's prompt; edit the template, not `launch.sh`.
 
 ## Herdr gotchas

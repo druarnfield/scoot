@@ -3,10 +3,12 @@
 package internal_test
 
 import (
+	"go/ast"
 	"go/parser"
 	"go/token"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -21,12 +23,23 @@ const (
 	// ntlmPath is the one module the XMLA client imports beyond the standard
 	// library (SSAS source spec #123, section 14).
 	ntlmPath = "github.com/Azure/go-ntlmssp"
+	// sharedFunction is the one table function (ADR 0015), and duckDBPath
+	// the one module beyond the standard library it imports.
+	sharedFunction = "internal/tablefunc"
+	duckDBPath     = "github.com/duckdb/duckdb-go/v2"
+	// oraPath is go-ora, held in third_party/ with scoot's changes (Go
+	// drivers spec #209, section 6): any version of it.
+	oraPath = "github.com/sijms/go-ora"
+	// mssqldbPath is go-mssqldb, held in third_party/ too.
+	mssqldbPath = "github.com/microsoft/go-mssqldb"
 )
 
 // The modules of section 17, by their path under internal/.
 var (
 	pure   = []string{"project", "source", "definition", "plan"}
 	access = []string{"duck", "mssql", "oracle"}
+	// kinds are the packages of the source kinds, one each.
+	kinds = []string{"oracle", "sqlserver", "ssas"}
 	// text are the two leaves that write a name, a value or a number into
 	// text. They import the standard library only, and any package but
 	// engine may import them, as any may import engine.
@@ -54,8 +67,16 @@ var allowed = map[string][]string{
 
 	// "Only pipelinerun and engine/local import across the access, state and
 	// pure modules."
-	"internal/engine/local": in("engine", pure, access, "state", "pipelinerun"),
-	"internal/pipelinerun":  in("engine", pure, access, "state", "ssas"),
+	//
+	// Neither names a source kind (Go drivers spec #209, section 4): a source
+	// is reached through extract. The mssql they import is the instance the
+	// target is on.
+	"internal/engine/local": in("engine", pure, "duck", "mssql", "state", "extract", "pipelinerun"),
+	"internal/pipelinerun":  in("engine", pure, "duck", "mssql", "state", "extract"),
+
+	// extract is the one interface to every source kind, and the one switch
+	// that turns a source declaration into a connected source (ADR 0012).
+	"internal/extract": in("engine", pure, "duck", kinds),
 
 	// The pure modules import each other and the contract, never an access
 	// module.
@@ -66,28 +87,59 @@ var allowed = map[string][]string{
 
 	// "mssql and oracle import duck. The access modules import the pure
 	// ones, never the reverse."
-	"internal/duck":   in("engine", pure),
-	"internal/mssql":  in("engine", pure, "duck"),
-	"internal/oracle": in("engine", pure, "duck"),
+	"internal/duck": in("engine", pure),
+	// mssql also reads a SQL Server source through go-mssqldb, and decodes
+	// its rows into the batches of the shared table function (Go drivers
+	// spec #209, change 6).
+	"internal/mssql": in("engine", pure, "duck", "tablefunc", "mssql/encoder"),
+	// encoder is the bulk encoder, beneath mssql (ADR 0014): DuckDB's vectors
+	// in, the rows of a bulk copy out. It knows no driver and imports nothing
+	// of scoot's; mssql is its only importer.
+	"internal/mssql/encoder": {},
+	// oracle also decodes go-ora's rows into the batches of the shared
+	// table function (Go drivers spec #209, change 4).
+	"internal/oracle": in("engine", pure, "duck", "tablefunc"),
 
 	// ssas is the counterpart of oracle for an SSAS source (SSAS source spec
-	// #123, section 14): it owns the table function, and it is the only
-	// package that imports the XMLA client. Only pipelinerun imports it.
-	"internal/ssas": append(in("engine", pure, "duck"), "internal/xmla"),
+	// #123, section 14): it is the only package that imports the XMLA
+	// client. Its rows reach DuckDB through the shared table function. Only
+	// extract imports it.
+	"internal/ssas": append(in("engine", pure, "duck", "tablefunc"), "internal/xmla"),
+
+	// sqlserver is the counterpart of oracle for a SQL Server source: it
+	// connects through mssql, which holds the driver, and gives mssql's
+	// errors.
+	"internal/sqlserver": in("engine", pure, "duck", "mssql"),
+
+	// tablefunc is the one table function through which rows read in Go
+	// reach DuckDB, for every source kind (ADR 0015). It knows no driver:
+	// beyond DuckDB and the standard library it imports nothing.
+	"internal/tablefunc": in("engine", "duck"),
 
 	// "state imports mssql", is handed a control transaction and never
 	// opens a connection, so it does not import duck.
 	"internal/state": in("engine", pure, "mssql"),
 
-	// The integration harness: it reaches the test databases the only way
-	// scoot can, through the access modules. Only tests import it.
+	// The integration harness: its fixtures and checks reach SQL Server
+	// through go-mssqldb and Oracle through go-ora, and it gives the tests of
+	// the access modules scoot's own connection. Only tests import it.
 	"internal/testdb": in("engine", access),
-
-	// The build-time program that installs the extensions (section 16).
-	"internal/tools/extensions": in("engine", "duck"),
 
 	// The program that writes the published JSON Schemas (section 2).
 	"internal/tools/schemas": in("project"),
+
+	// The rebuild check of the changed drivers in third_party/ (Go drivers
+	// spec #209, section 6). It imports the standard library only.
+	"internal/tools/thirdparty": {},
+
+	// The program that writes the licence texts of the modules scoot links,
+	// for a release to carry (Go drivers spec #209, change R). It imports the
+	// standard library only.
+	"internal/tools/licences": {},
+
+	// The program that makes a release's archives (the same change). It
+	// imports the standard library only.
+	"internal/tools/pack": {},
 
 	// "sqltext and numtext import the standard library only."
 	"internal/sqltext": {},
@@ -101,10 +153,64 @@ var allowed = map[string][]string{
 }
 
 // usesDuckDB lists the packages that may import the DuckDB driver: the "Uses
-// DuckDB: Yes" rows of section 17, and the build-time installer through duck.
+// DuckDB: Yes" rows of section 17.
 var usesDuckDB = []string{
-	"internal/engine/local", "internal/duck", "internal/mssql", "internal/oracle", "internal/ssas",
+	"internal/engine/local", "internal/duck", "internal/mssql", "internal/mssql/encoder", "internal/oracle", "internal/tablefunc",
 	"internal/state", "internal/pipelinerun", "internal/testdb",
+}
+
+// usesGoOra lists the packages that may import go-ora: the Oracle package,
+// and the tests' fixtures, which make and check Oracle tables through it.
+var usesGoOra = []string{"internal/oracle", "internal/testdb"}
+
+// usesGoMSSQLDB lists the packages that may import go-mssqldb: the tests'
+// fixtures, and internal/mssql, the driver's only importer in the product,
+// which reads a SQL Server source through it and holds an environment's
+// control transaction, metadata, DDL and load on it (Go drivers spec #209,
+// changes 6 and 7).
+var usesGoMSSQLDB = []string{"internal/mssql", "internal/testdb"}
+
+// namesNoKind lists the packages that see a source only through extract:
+// they neither import a kind's package nor ask a source which kind it is.
+var namesNoKind = []string{"internal/engine/local", "internal/pipelinerun"}
+
+// kindNames are what package project calls the kinds: the types a source
+// file writes, and the fields and types of a source's declaration.
+var kindNames = []string{
+	"SourceOracle", "SourceSQLServer", "SourceSSAS",
+	"Oracle", "SQLServer", "SSAS",
+	"OracleSource", "SQLServerSource", "SSASSource",
+	"ResolvedOracleSource", "ResolvedSQLServerSource", "ResolvedSSASSource",
+}
+
+func TestTheEngineNamesNoSourceKind(t *testing.T) {
+	for _, pkg := range namesNoKind {
+		for _, kind := range in(kinds) {
+			if slices.Contains(allowed[pkg], kind) {
+				t.Errorf("the import rules let %s import the source kind %s", pkg, kind)
+			}
+		}
+		files, err := filepath.Glob(filepath.Join("..", filepath.FromSlash(pkg), "*.go"))
+		if err != nil || len(files) == 0 {
+			t.Fatalf("%s: %d files, %v", pkg, len(files), err)
+		}
+		fset := token.NewFileSet()
+		for _, file := range files {
+			if strings.HasSuffix(file, "_test.go") {
+				continue
+			}
+			f, err := parser.ParseFile(fset, file, nil, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ast.Inspect(f, func(n ast.Node) bool {
+				if sel, ok := n.(*ast.SelectorExpr); ok && slices.Contains(kindNames, sel.Sel.Name) {
+					t.Errorf("%s names a source kind, %s: only internal/extract tells the kinds apart", fset.Position(sel.Sel.Pos()), sel.Sel.Name)
+				}
+				return true
+			})
+		}
+	}
 }
 
 func in(parts ...any) []string {
@@ -151,31 +257,133 @@ func TestImportRules(t *testing.T) {
 			t.Errorf("%s: everything but the command's main is internal", pkg)
 		}
 		for _, imp := range imports[pkg] {
-			switch {
-			case strings.HasPrefix(imp, modulePath+"/"):
-				dep := strings.TrimPrefix(imp, modulePath+"/")
-				if slices.Contains(text, dep) && pkg != "internal/engine" && !slices.Contains(text, pkg) && !(pkg == "internal/cli" && dep == "internal/sqltext") {
-					continue
-				}
-				if !slices.Contains(may, dep) {
-					t.Errorf("%s imports %s; it may import only %v", pkg, dep, may)
-				}
-			case (pkg == "internal/engine" || slices.Contains(text, pkg)) && !standardLibrary(imp):
-				t.Errorf("%s imports %s; it imports the standard library only", pkg, imp)
-			case slices.Contains(client, pkg) && !standardLibrary(imp) && !(pkg == "internal/xmla" && imp == ntlmPath):
-				t.Errorf("%s imports %s; the XMLA client imports the standard library and %s only, and its test package the standard library only", pkg, imp, ntlmPath)
-			case strings.HasPrefix(imp, driverPath) && !slices.Contains(usesDuckDB, pkg):
-				t.Errorf("%s imports %s; it does not use DuckDB", pkg, imp)
+			checkImport(t, pkg, imp, may)
+		}
+	}
+}
+
+// checkImport holds one import of a package to the rules: may is what of
+// scoot's own the package may import. The first rule that applies decides.
+func checkImport(t *testing.T, pkg, imp string, may []string) {
+	t.Helper()
+	switch {
+	case strings.HasPrefix(imp, modulePath+"/"):
+		dep := strings.TrimPrefix(imp, modulePath+"/")
+		if slices.Contains(text, dep) && pkg != "internal/engine" && !slices.Contains(text, pkg) && !(pkg == "internal/cli" && dep == "internal/sqltext") {
+			return
+		}
+		if !slices.Contains(may, dep) {
+			t.Errorf("%s imports %s; it may import only %v", pkg, dep, may)
+		}
+	case (pkg == "internal/engine" || slices.Contains(text, pkg)) && !standardLibrary(imp):
+		t.Errorf("%s imports %s; it imports the standard library only", pkg, imp)
+	case pkg == sharedFunction && !standardLibrary(imp) && imp != duckDBPath:
+		t.Errorf("%s imports %s; the shared table function knows no driver, and imports the standard library and %s only", pkg, imp, duckDBPath)
+	case slices.Contains(client, pkg) && !standardLibrary(imp) && !(pkg == "internal/xmla" && imp == ntlmPath):
+		t.Errorf("%s imports %s; the XMLA client imports the standard library and %s only, and its test package the standard library only", pkg, imp, ntlmPath)
+	case strings.HasPrefix(imp, driverPath) && !slices.Contains(usesDuckDB, pkg):
+		t.Errorf("%s imports %s; it does not use DuckDB", pkg, imp)
+	case (imp == oraPath || strings.HasPrefix(imp, oraPath+"/")) && !slices.Contains(usesGoOra, pkg):
+		t.Errorf("%s imports %s; only %v import go-ora", pkg, imp, usesGoOra)
+	case (imp == mssqldbPath || strings.HasPrefix(imp, mssqldbPath+"/")) && !slices.Contains(usesGoMSSQLDB, pkg):
+		t.Errorf("%s imports %s; only %v import go-mssqldb", pkg, imp, usesGoMSSQLDB)
+	}
+}
+
+// testDrivers lists the test files that import a driver their package may
+// not, each with the drivers it imports and why. Every other test imports a
+// driver only where its package may (usesDuckDB, usesGoOra, usesGoMSSQLDB):
+// beyond that a test may import anything.
+var testDrivers = map[string]struct {
+	drivers []string
+	why     string
+}{
+	"cmd/scoot/exe_windows_test.go":        {[]string{mssqldbPath}, "the Windows job's one test of the driver alone: the go-mssqldb scoot carries connecting under encrypt: strict on its own, beside scoot.exe"},
+	"internal/mssql/encoder/cells_test.go": {[]string{mssqldbPath}, "the encoder's cells sent through the changed driver's encoded bulk copy, as the load sends them, with no internal/mssql between"},
+}
+
+// driverOf is the driver an import is of, or empty when it is of none.
+func driverOf(imp string) string {
+	switch {
+	case strings.HasPrefix(imp, driverPath):
+		return driverPath
+	case imp == oraPath || strings.HasPrefix(imp, oraPath+"/"):
+		return oraPath
+	case imp == mssqldbPath || strings.HasPrefix(imp, mssqldbPath+"/"):
+		return mssqldbPath
+	}
+	return ""
+}
+
+// A test imports a driver only where its package may, or where testDrivers
+// names the file and the driver. Every file is read, whatever its build
+// constraints, so a test built only on Windows is held too.
+func TestATestImportsADriverOnlyWhereTheRulesSay(t *testing.T) {
+	root, err := filepath.Abs("..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	may := map[string][]string{driverPath: usesDuckDB, oraPath: usesGoOra, mssqldbPath: usesGoMSSQLDB}
+	used := map[string]bool{}
+	for file, imports := range testImports(t, root) {
+		pkg := path.Dir(file)
+		for _, imp := range imports {
+			driver := driverOf(imp)
+			if driver == "" || slices.Contains(may[driver], pkg) {
+				continue
+			}
+			if listed, ok := testDrivers[file]; ok && slices.Contains(listed.drivers, driver) {
+				used[file+" "+driver] = true
+				continue
+			}
+			t.Errorf("%s imports %s; a test imports a driver only where its package may (%v), or where testDrivers names the file and says why", file, imp, may[driver])
+		}
+	}
+	for file, listed := range testDrivers {
+		for _, driver := range listed.drivers {
+			if !used[file+" "+driver] {
+				t.Errorf("testDrivers lets %s import %s, for %s, and it does not: take it off the list", file, driver, listed.why)
 			}
 		}
 	}
 }
 
-// packageImports maps each package directory under root (slash-separated,
-// relative) to what its non-test files import. Tests may import anything.
-func packageImports(t *testing.T, root string) map[string][]string {
+// testImports maps each test file under root (slash-separated, relative) to
+// what it imports.
+func testImports(t *testing.T, root string) map[string][]string {
 	t.Helper()
 	imports := map[string][]string{}
+	walkGo(t, root, func(path string, f *ast.File) {
+		if !strings.HasSuffix(path, "_test.go") {
+			return
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		imports[filepath.ToSlash(rel)] = importsOf(t, f)
+	})
+	return imports
+}
+
+// importsOf is what a file imports.
+func importsOf(t *testing.T, f *ast.File) []string {
+	t.Helper()
+	var out []string
+	for _, spec := range f.Imports {
+		imp, err := strconv.Unquote(spec.Path.Value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, imp)
+	}
+	return out
+}
+
+// walkGo parses the imports of every Go file of the module under root,
+// whatever its build constraints.
+func walkGo(t *testing.T, root string, each func(path string, f *ast.File)) {
+	t.Helper()
 	fset := token.NewFileSet()
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -186,7 +394,8 @@ func packageImports(t *testing.T, root string) map[string][]string {
 			if path != root && (strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || name == "testdata" || name == "spikes") {
 				return filepath.SkipDir
 			}
-			// A nested module (a spike) is not part of this one.
+			// A nested module (a spike, a changed driver) is not part of
+			// this one.
 			if path != root {
 				if _, err := os.Stat(filepath.Join(path, "go.mod")); err == nil {
 					return filepath.SkipDir
@@ -194,35 +403,45 @@ func packageImports(t *testing.T, root string) map[string][]string {
 			}
 			return nil
 		}
-		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+		if !strings.HasSuffix(path, ".go") {
 			return nil
 		}
 		f, err := parser.ParseFile(fset, path, nil, parser.ImportsOnly)
 		if err != nil {
 			return err
 		}
-		rel, err := filepath.Rel(root, filepath.Dir(path))
-		if err != nil {
-			return err
-		}
-		pkg := filepath.ToSlash(rel)
-		if _, ok := imports[pkg]; !ok {
-			imports[pkg] = nil
-		}
-		for _, spec := range f.Imports {
-			imp, err := strconv.Unquote(spec.Path.Value)
-			if err != nil {
-				return err
-			}
-			if !slices.Contains(imports[pkg], imp) {
-				imports[pkg] = append(imports[pkg], imp)
-			}
-		}
+		each(path, f)
 		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+// packageImports maps each package directory under root (slash-separated,
+// relative) to what its non-test files import. A test's imports are held by
+// TestATestImportsADriverOnlyWhereTheRulesSay.
+func packageImports(t *testing.T, root string) map[string][]string {
+	t.Helper()
+	imports := map[string][]string{}
+	walkGo(t, root, func(path string, f *ast.File) {
+		if strings.HasSuffix(path, "_test.go") {
+			return
+		}
+		rel, err := filepath.Rel(root, filepath.Dir(path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		pkg := filepath.ToSlash(rel)
+		if _, ok := imports[pkg]; !ok {
+			imports[pkg] = nil
+		}
+		for _, imp := range importsOf(t, f) {
+			if !slices.Contains(imports[pkg], imp) {
+				imports[pkg] = append(imports[pkg], imp)
+			}
+		}
+	})
 	return imports
 }
 
@@ -233,37 +452,47 @@ func standardLibrary(imp string) bool {
 	return !strings.Contains(first, ".")
 }
 
-// The image builds the extension installer from only the packages it copies
-// into that stage, so most edits to scoot do not install the extensions
-// again. Every package of scoot's the installer is built from must be one
-// of them, or the image does not build.
-func TestTheImageCopiesEveryPackageTheExtensionInstallerIsBuiltFrom(t *testing.T) {
-	root, err := filepath.Abs("..")
-	if err != nil {
-		t.Fatal(err)
-	}
-	dockerfile, err := os.ReadFile(filepath.Join(root, "Dockerfile"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, stage, found := strings.Cut(string(dockerfile), "\nFROM base AS extensions-tool\n")
-	if !found {
-		t.Fatal("the Dockerfile has no stage extensions-tool built from base")
-	}
-	stage, _, _ = strings.Cut(stage, "\nFROM ")
+// decoderFiles are scoot's decoders of a SQL Server source's rows.
+var decoderFiles = []string{"mssql/decoder.go", "mssql/decode.go"}
 
-	imports := packageImports(t, root)
-	needed := []string{"internal/tools/extensions"}
-	for i := 0; i < len(needed); i++ {
-		for _, imp := range imports[needed[i]] {
-			if dep, own := strings.CutPrefix(imp, modulePath+"/"); own && !slices.Contains(needed, dep) {
-				needed = append(needed, dep)
+// The decoders take from go-mssqldb what its raw row sink hands over and
+// nothing else (Go drivers spec #209, change 6): the description of a
+// column. Its bytes they read by [MS-TDS] alone, so that no change inside
+// the driver changes a value scoot stages.
+func TestTheSQLServerDecodersUseNoDriverInternals(t *testing.T) {
+	fset := token.NewFileSet()
+	for _, file := range decoderFiles {
+		f, err := parser.ParseFile(fset, filepath.FromSlash(file), nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		driver := ""
+		for _, spec := range f.Imports {
+			imp, _ := strconv.Unquote(spec.Path.Value)
+			switch {
+			case imp == mssqldbPath:
+				driver = "mssql"
+				if spec.Name != nil {
+					driver = spec.Name.Name
+				}
+			case strings.HasPrefix(imp, mssqldbPath+"/"):
+				t.Errorf("%s imports %s; the decoders import nothing from inside the driver", file, imp)
+			case strings.HasPrefix(imp, driverPath) || strings.HasPrefix(imp, oraPath):
+				t.Errorf("%s imports %s; the decoders import no other driver", file, imp)
 			}
 		}
-	}
-	for _, pkg := range needed {
-		if line := "COPY " + pkg + "/ " + pkg + "/\n"; !strings.Contains(stage, line) {
-			t.Errorf("the extensions-tool stage of the Dockerfile lacks %q: the installer is built from %s", strings.TrimSpace(line), pkg)
+		if driver == "" {
+			continue
 		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			sel, ok := n.(*ast.SelectorExpr)
+			if !ok {
+				return true
+			}
+			if pkg, ok := sel.X.(*ast.Ident); ok && pkg.Name == driver && pkg.Obj == nil && sel.Sel.Name != "RawColumn" {
+				t.Errorf("%s uses the driver's %s; the decoders use only RawColumn, which the sink hands over", fset.Position(sel.Pos()), sel.Sel.Name)
+			}
+			return true
+		})
 	}
 }

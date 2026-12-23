@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"os"
-	"path/filepath"
 	"reflect"
 	"strconv"
 	"strings"
@@ -161,7 +159,7 @@ func TestStatusShowsARunningRowWhoseRunLockIsFreeAsInterruptedAndWritesNothing(t
 	pipelineRun(f, dead, "gone", "running")
 	alive := recordedRun(t, f, f.Project, "test", "running")
 	pipelineRun(f, alive, "alive", "running")
-	holder, err := f.Server().Begin(ctx)
+	holder, err := f.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -308,28 +306,10 @@ func TestStatusRefusesANewerOrOlderStateSchemaAsPlanDoes(t *testing.T) {
 }
 
 // Status reads the state schema and nothing else: it needs the
-// environment's variables and the mssql extension, and neither a source's
-// variables nor the extension that reads its kind of source.
-func TestStatusNeedsNoSourceVariablesAndLoadsNoSourceExtension(t *testing.T) {
+// environment's variables, and no variable of a source.
+func TestStatusNeedsNoSourceVariables(t *testing.T) {
 	t.Parallel()
 	f := testdb.New(t)
-	// An extension directory that holds the mssql extension alone: loading
-	// oracle_scanner from it would fail.
-	installed, _ := testdb.ExtensionDir()
-	files, err := filepath.Glob(filepath.Join(installed, "*", "*", "mssql.duckdb_extension*"))
-	if err != nil || len(files) == 0 {
-		t.Fatalf("no mssql extension under %s: %v", installed, err)
-	}
-	only := t.TempDir()
-	for _, file := range files {
-		rel, _ := filepath.Rel(installed, file)
-		if err := os.MkdirAll(filepath.Dir(filepath.Join(only, rel)), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Symlink(file, filepath.Join(only, rel)); err != nil {
-			t.Fatal(err)
-		}
-	}
 	dir := writeProject(t, map[string]string{
 		"scoot_project.yaml": f.ProjectFile(),
 		"sources/erp.yaml":   "type: sqlserver\nhost: {env: ERP_HOST}\nport: {env: ERP_PORT}\ndatabase: erp\nuser: reader\npassword: {env: ERP_PASSWORD}\n",
@@ -337,9 +317,7 @@ func TestStatusNeedsNoSourceVariablesAndLoadsNoSourceExtension(t *testing.T) {
 		"pipelines/a.yaml":   "source: erp\ntable: dbo.a\ntarget: " + f.Table("a") + "\nstrategy: full\n",
 		"pipelines/b.yaml":   "source: ora\ntable: FIN.B\ntarget: " + f.Table("b") + "\nstrategy: full\n",
 	})
-	vars := f.Env()
-	vars[engine.EnvExtensionDir] = only
-	var eng engine.Engine = local.New(engine.Options{LookupEnv: env(vars)})
+	var eng engine.Engine = local.New(engine.Options{LookupEnv: env(f.Env())})
 
 	result, err := eng.Status(context.Background(), engine.StatusRequest{ProjectDir: dir})
 	if err != nil {

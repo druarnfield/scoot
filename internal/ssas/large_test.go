@@ -13,6 +13,7 @@ import (
 	"io"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -25,15 +26,20 @@ import (
 
 const (
 	mib = 1 << 20
-	// heapCeiling is the most the live Go heap may be while a result of any
-	// size is read, and heapGrowth the most its peak may rise from the first
-	// half of the result to the second.
+	// heapCeiling is the most the live Go heap may be in any sample while a
+	// result of any size is read, and heapGrowth the most its middle sample
+	// may rise from the first half of the result to the second.
 	heapCeiling = 64 * mib
 	heapGrowth  = 4 * mib
 )
 
 // heapWatch samples the live Go heap while a result is read. The heap is
-// collected before each sample, so that garbage is not counted.
+// collected before each sample, so that garbage is not counted. What is
+// allocated while that collection runs is counted live all the same, and
+// with the reader allocating fast and the collection slowed by a busy
+// machine one sample can carry several MiB of it: 5.5 MiB in a collection of
+// 166 ms on a loaded Linux machine. So a sample is never less than what is
+// held, and now and then more.
 type heapWatch struct {
 	stop    chan struct{}
 	samples chan []uint64
@@ -67,25 +73,36 @@ func (w *heapWatch) end() []uint64 {
 }
 
 // flat is why the samples, taken evenly over one result, are not of a flat
-// heap, or nil.
+// heap, or nil. No sample may pass the ceiling. Growth is judged by the
+// middle sample of each half: rows held on to raise every sample after
+// them, and so the second half's middle one, while one sample made high by
+// a slow collection moves neither middle.
 func flat(samples []uint64) error {
 	if len(samples) < 10 {
 		return fmt.Errorf("%d samples of the heap are too few to judge it by", len(samples))
 	}
-	peak := func(of []uint64) (most uint64) {
-		for _, s := range of {
-			most = max(most, s)
-		}
-		return most
-	}
-	early, late := peak(samples[:len(samples)/2]), peak(samples[len(samples)/2:])
-	if most := max(early, late); most > heapCeiling {
+	if most := slices.Max(samples); most > heapCeiling {
 		return fmt.Errorf("the live heap reached %d MiB, want at most %d", most/mib, heapCeiling/mib)
 	}
+	middle := func(of []uint64) uint64 {
+		sorted := slices.Sorted(slices.Values(of))
+		return sorted[len(sorted)/2]
+	}
+	early, late := middle(samples[:len(samples)/2]), middle(samples[len(samples)/2:])
 	if late > early+heapGrowth {
-		return fmt.Errorf("the live heap's peak rose from %.1f MiB in the first half of the result to %.1f in the second", float64(early)/mib, float64(late)/mib)
+		return fmt.Errorf("the live heap rose from %.1f MiB in the middle of the first half of the result to %.1f in the middle of the second (samples, MiB: %s)",
+			float64(early)/mib, float64(late)/mib, mibs(samples))
 	}
 	return nil
+}
+
+// mibs writes the samples in MiB, for a failure to show them all.
+func mibs(samples []uint64) string {
+	out := make([]string, len(samples))
+	for i, s := range samples {
+		out[i] = fmt.Sprintf("%.1f", float64(s)/mib)
+	}
+	return strings.Join(out, " ")
 }
 
 func TestAHeapThatGrowsWithTheResultIsNotFlat(t *testing.T) {
@@ -96,11 +113,23 @@ func TestAHeapThatGrowsWithTheResultIsNotFlat(t *testing.T) {
 		}
 		return out
 	}
+	// One sample high in the second half: the collection it follows ran
+	// slowly while the reader allocated, and all that was allocated during
+	// it counts as live. It goes with the next sample.
+	spike := series(5*mib, 0)
+	spike[30] = 12 * mib
+	// A level that steps up once and stays: rows held on to from then on.
+	step := series(5*mib, 0)
+	for i := 20; i < len(step); i++ {
+		step[i] = 10 * mib
+	}
 	for name, c := range map[string]struct {
 		samples []uint64
 		want    string
 	}{
 		"level":               {series(5*mib, 0), ""},
+		"level, one high":     {spike, ""},
+		"a step that stays":   {step, "rose"},
 		"growing":             {series(5*mib, mib/2), "rose"},
 		"level, but the size": {series(200*mib, 0), "reached 200 MiB"},
 		"hardly sampled":      {series(5*mib, 0)[:3], "too few"},
@@ -201,12 +230,12 @@ func (l large) read(t *testing.T) {
 	}
 }
 
-// numbered writes a rowset of n rows, each a number and a text of 1000
-// characters, without holding it.
-func numbered(n int) func(w io.Writer) error {
+// numbered writes a rowset of n rows, each a number and a text of width
+// characters (a multiple of 10), without holding it.
+func numbered(n, width int) func(w io.Writer) error {
 	fields := []xmlatest.Field{{Name: "id", Type: "xsd:long"}, {Name: "text", Type: "xsd:string"}}
 	head, tail, _ := strings.Cut(xmlatest.Rowset(fields, "@"), "<row>@</row>")
-	text := strings.Repeat("abcdefghi ", 100)
+	text := strings.Repeat("abcdefghi ", width/10)
 	return func(w io.Writer) error {
 		if _, err := io.WriteString(w, head); err != nil {
 			return err
@@ -221,13 +250,17 @@ func numbered(n int) func(w io.Writer) error {
 	}
 }
 
+// The rows are narrow so that what the design holds at once is small beside
+// heapGrowth: up to queueDepth+2 batches of 2,048 rows are in Go while DuckDB
+// is slow to take them, about 1.5 MiB here. With rows of 1,000 characters it
+// was 12 MiB, and one slow moment of DuckDB's failed the test (#210).
 func TestAResultIsReadWithAFlatHeap(t *testing.T) {
-	const rows = 150_000
+	const rows, width = 1_000_000, 100
 	srv := xmlatest.Start(t, xmlatest.Options{})
-	srv.Stream(statement, numbered(rows))
+	srv.Stream(statement, numbered(rows, width))
 	large{
 		cfg: config(srv), statement: statement, rows: rows, key: "id",
-		least: rows * 1000, limit: time.Hour, every: 50 * time.Millisecond,
+		least: rows * width, limit: time.Hour, every: 50 * time.Millisecond,
 	}.read(t)
 }
 
@@ -240,7 +273,7 @@ func TestATimeLimitTooShortForTheResultIsRaisedAndSaidSo(t *testing.T) {
 		if sent.Add(1) == 1 {
 			time.Sleep(time.Second)
 		}
-		return numbered(10)(w)
+		return numbered(10, 1000)(w)
 	})
 	var said []string
 	var rows int64

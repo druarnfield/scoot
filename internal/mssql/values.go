@@ -5,8 +5,13 @@ import (
 	"time"
 )
 
-// The values of a row come as DuckDB hands them over. These read one as the
-// type the caller expects; a NULL reads as the zero value.
+// The values of a row come as go-mssqldb hands them over: an integer of any
+// width as an int64, a bit as a bool, a string as a string, a date and time
+// as a time.Time, a float as a float64 and binary as bytes. A Server and a Tx
+// give an exact number as the text of its digits and a uniqueidentifier as
+// SQL Server writes one; a Session gives both as the driver's bytes. These
+// read a value as the type the caller expects; a NULL reads as the zero
+// value.
 
 // Int reads an integer column.
 func Int(v any) int64 {

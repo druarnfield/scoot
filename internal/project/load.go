@@ -341,6 +341,6 @@ func (p *Project) EngineProblem(running string) (engine.Problem, bool) {
 	pos := file.At("engine")
 	return engine.Problem{
 		Path: ProjectFileName, Line: pos.Line, Column: pos.Column,
-		Message: fmt.Sprintf("engine: the project is written for engine %s and this is engine %s; they must be equal exactly", file.Engine, running),
+		Message: "engine: " + engine.VersionsDiffer(file.Engine, "engine "+running),
 	}, true
 }

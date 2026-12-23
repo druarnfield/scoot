@@ -3,7 +3,6 @@ package ssas_test
 import (
 	"context"
 	"io"
-	"os"
 	"runtime"
 	"strings"
 	"sync/atomic"
@@ -14,16 +13,11 @@ import (
 	"github.com/druarnfield/scoot/internal/xmla/xmlatest"
 )
 
-// scoot runs with asynchronous preemption off (ADR 0009), so a goroutine in
-// a loop that calls nothing is never taken off its thread. With one thread
-// to run Go on, the row reader in the middle of a long result must still
-// give way to what stops it: the cancel, or the timer of the time limit
-// (acceptance check 18 of the SSAS spec #123). Not parallel: it sets
-// GOMAXPROCS.
-func TestTheRowReaderCanBeStoppedWithAsyncPreemptionOff(t *testing.T) {
-	if !strings.Contains(os.Getenv("GODEBUG"), "asyncpreemptoff=1") {
-		t.Fatalf("the test binary runs with GODEBUG=%q: asynchronous preemption is not off", os.Getenv("GODEBUG"))
-	}
+// With one thread to run Go on, the row reader in the middle of a long
+// result must still give way to what stops it: the cancel, or the timer of
+// the time limit (acceptance check 18 of the SSAS spec #123). Not parallel:
+// it sets GOMAXPROCS.
+func TestTheRowReaderCanBeStoppedWithOneThreadToRunOn(t *testing.T) {
 	// A result with no end: however fast the machine, only what stops the
 	// reader ends the read.
 	srv := xmlatest.Start(t, xmlatest.Options{})

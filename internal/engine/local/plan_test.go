@@ -237,7 +237,7 @@ func TestPlanBlocksWhatRunWouldFail(t *testing.T) {
 // ownDatabase is a project whose environment is a database of the test's
 // own, so the test decides what its state schema is. The source stays the
 // binary's database.
-func ownDatabase(t *testing.T, f *testdb.Fixture, pipelines map[string]string) (*mssql.Server, string) {
+func ownDatabase(t *testing.T, f *testdb.Fixture, pipelines map[string]string) (*testdb.OwnDatabase, string) {
 	t.Helper()
 	srv := testdb.NewDatabase(t)
 	projectFile := strings.Replace(f.ProjectFile(), "database: "+testdb.Database()+"\n", "database: "+srv.Database()+"\n", 1)
@@ -251,7 +251,7 @@ func ownDatabase(t *testing.T, f *testdb.Fixture, pipelines map[string]string) (
 	return srv, writeProject(t, files)
 }
 
-func value(t *testing.T, srv *mssql.Server, tsql string) any {
+func value(t *testing.T, srv *testdb.OwnDatabase, tsql string) any {
 	t.Helper()
 	rows, err := srv.Query(context.Background(), tsql)
 	if err != nil || len(rows) != 1 {
@@ -298,10 +298,11 @@ func TestPlanTreatsAMissingStateSchemaAsHoldingNoRecords(t *testing.T) {
 	}
 }
 
-func migrated(t *testing.T, srv *mssql.Server, version int) {
+func migrated(t *testing.T, srv *testdb.OwnDatabase, version int) {
 	t.Helper()
 	ctx := context.Background()
-	tx, err := srv.Begin(ctx)
+	// Migrate is scoot's own code, and takes a transaction of scoot's own.
+	tx, err := srv.Server().Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}

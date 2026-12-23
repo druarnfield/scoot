@@ -1,3 +1,5 @@
+//go:debug x509negativeserial=1
+
 package testdb
 
 import (
@@ -164,14 +166,14 @@ func TestTheSweepDropsOnlyOldDatabasesOfItsPrefix(t *testing.T) {
 		})
 	}
 
-	if _, err := f.Server().Exec(ctx, dropDatabases(prefix, leftoverAge)); err != nil {
+	if _, err := execOn(ctx, f.db, dropDatabases(prefix, leftoverAge)); err != nil {
 		t.Fatal(err)
 	}
 	if !exists(f, mine) {
 		t.Fatalf("a sweep of databases older than %v dropped one made a moment ago", leftoverAge)
 	}
 
-	if _, err := f.Server().Exec(ctx, dropDatabases(prefix, 0)); err != nil {
+	if _, err := execOn(ctx, f.db, dropDatabases(prefix, 0)); err != nil {
 		t.Fatal(err)
 	}
 	if exists(f, mine) {
@@ -193,7 +195,7 @@ func TestTheOracleSweepDropsOnlyOldObjectsOfItsPrefix(t *testing.T) {
 	o.Admin("CREATE TABLE " + o.Table("LEFT") + " (ID NUMBER(10))")
 	o.Admin("CREATE VIEW " + o.Table("LEFT_V") + " AS SELECT ID FROM " + o.Table("LEFT"))
 	sweep := func(olderThan time.Duration) error {
-		return dropOracleObjects(ctx, oracleShared.db, o.ora, o.prefix, olderThan)
+		return dropOracleObjects(ctx, o.db, o.prefix, olderThan)
 	}
 	t.Cleanup(func() { _ = sweep(0) })
 

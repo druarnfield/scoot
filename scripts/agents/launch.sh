@@ -10,6 +10,7 @@
 # Needs a Herdr session (HERDR_ENV=1), jq and herdr on PATH.
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=lib.sh
 . "$here/lib.sh"
 : "${INTEGRATION_BRANCH:?set INTEGRATION_BRANCH}"
 [ $# -ge 2 ] || { sed -n '2,10p' "$0"; exit 2; }

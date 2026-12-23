@@ -39,3 +39,12 @@ go-ora as pinned landed tables in 4.4 to 8.8 times the extension's time on the r
 - Not built: a database character set that is not UTF-8, and LOBs through the sink.
 - Not decided: how the fork is held in the build, and whether any change is offered upstream.
 - *Added 22 December 2026 (#200).* Both are decided in ADR 0019: the fork is a directory in scoot's repo that `go.mod` names with a `replace`, and nothing is offered upstream for now. Since this amendment the round trip (#192) confirmed the sink, dropped the fallback and added three changes to the four above, and the floor is treated as met on every table (#193).
+
+## Amendment: cancel on Oracle
+
+*Added 22 December 2026, with the Oracle read cutover (#218). It says how the Oracle kind does the work the consequence on cancel leaves to it.*
+
+- A cancel returns promptly both while Oracle is still executing the statement, before the first row, and during a fetch. Both are tests on XE 21.
+- When the context ends, scoot waits up to 2 seconds for the driver to stop. Then it returns whether the driver has stopped or not, and closes the connection. *Added 23 December 2026:* a driver that has not stopped by then has its socket closed under it first, which ends its wait even when the server never answers the break; closing the connection does not wait for it. A test holds this with a relay that goes silent in the middle of the rows.
+- The sink looks at the context at every 64th row, not at each row as the spec says. It is a departure made for the read floor, which holds every row's path to time; 64 rows pass in a fraction of a millisecond, so a cancel is seen as promptly. The code says the same where it looks (`internal/oracle/stage.go`).
+- Any error that arrives under a context that is done is reported as the cancel, whatever the driver called it. The driver's own error is kept as its cause.

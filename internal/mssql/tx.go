@@ -8,42 +8,48 @@ import (
 	"sync"
 	"time"
 
+	mssqldb "github.com/microsoft/go-mssqldb"
+
 	"github.com/druarnfield/scoot/internal/duck"
 	"github.com/druarnfield/scoot/internal/sqltext"
 )
 
-// Tx is one transaction on a connection of its own. It runs with XACT_ABORT
-// ON. After any statement error it is dead: every later statement and Commit
-// return that error, and nothing is committed.
+// Tx is one transaction on a connection of its own, pinned from the
+// instance's pool (ADR 0014). It runs with XACT_ABORT ON from before its
+// first statement. After any statement error it is dead: every later
+// statement and Commit return that error, and nothing is committed.
+//
+// A statement is stopped by cancelling its own context: the driver tells
+// the server, the statement returns promptly, and under XACT_ABORT ON the
+// server has then rolled the transaction back and let go of its locks. The
+// transaction's own context is never cancelled.
 //
 // A Tx sends a trivial statement about once a minute while it is idle, so
 // nothing between scoot and the server drops the connection for silence.
 type Tx struct {
 	s    *Server
 	conn *sql.Conn
+	// socket is the connection's own, closed under a Commit or a Rollback
+	// the server does not answer.
+	socket *socket
+	tx     *sql.Tx
 
 	mu sync.Mutex
-	// failed is the first statement error; the transaction is rolled back
-	// and no COMMIT is ever sent after it.
+	// failed is the first statement error. No COMMIT is ever sent after it.
 	failed error
-	// abortOn records that XACT_ABORT is on. Locks are taken before it is:
-	// reading a lock's result under XACT_ABORT kills the transaction.
-	abortOn bool
-	done    bool
-	stop    chan struct{}
-	// inFlight is set when the caller of a statement was cancelled and
-	// went on without it: it is closed when the statement ends. Until then
-	// the connection is busy, and the transaction is dead.
-	inFlight <-chan struct{}
+	done   bool
+	stop   chan struct{}
 }
 
-// ran notes how a statement ended: any error kills the transaction.
-func (tx *Tx) ran(err error, left <-chan struct{}) error {
-	if err != nil && tx.failed == nil {
-		tx.failed = err
+// ran notes how a statement ended, and words its error: any error kills the
+// transaction.
+func (tx *Tx) ran(ctx context.Context, err error) error {
+	if err == nil {
+		return nil
 	}
-	if left != nil {
-		tx.inFlight = left
+	err = tx.s.failed(ctx, err, reading)
+	if tx.failed == nil {
+		tx.failed = err
 	}
 	return err
 }
@@ -51,28 +57,97 @@ func (tx *Tx) ran(err error, left <-chan struct{}) error {
 // keepAliveEvery is how often an idle transaction sends a trivial statement.
 const keepAliveEvery = time.Minute
 
+// keepAliveWait is how long a keep-alive may go unanswered before the
+// connection is taken as lost. It is not the interval: a keep-alive answered
+// late, after the next was due, is still answered.
+const keepAliveWait = time.Minute
+
 // ErrFinished is returned by a statement on a transaction that was already
 // committed or rolled back.
 var ErrFinished = errors.New("the transaction is finished")
 
 // Begin opens a transaction on a dedicated connection.
 func (s *Server) Begin(ctx context.Context) (*Tx, error) {
-	conn, err := s.db.Conn(ctx)
+	conn, err := s.conn(ctx)
 	if err != nil {
-		return nil, asError(err)
+		return nil, err
 	}
-	if _, err := conn.ExecContext(ctx, "BEGIN"); err != nil {
-		rollback(conn)
-		conn.Close()
-		return nil, asError(err)
+	// The transaction outlives the context it was begun under: scoot ends
+	// it itself, and the driver races when a transaction's context is
+	// cancelled (ADR 0014). A cancel while it is being begun cuts the socket.
+	// The socket is found now: while a statement runs on the connection
+	// nothing else can ask the connection for it.
+	socket := s.sockets.under(conn)
+	var begun *sql.Tx
+	err = ended(ctx, socket, s.endWait, func() (err error) {
+		begun, err = conn.BeginTx(context.WithoutCancel(ctx), nil)
+		return err
+	})
+	if err != nil {
+		if begun != nil {
+			_ = begun.Rollback()
+		}
+		s.release(conn, err)
+		return nil, s.failed(ctx, err, reading)
 	}
-	tx := &Tx{s: s, conn: conn, stop: make(chan struct{})}
+	tx := &Tx{s: s, conn: conn, socket: socket, tx: begun, stop: make(chan struct{})}
+	// First, before any lock: no statement of the transaction runs without
+	// it. Sent as a batch with no parameters, or it is undone when the
+	// statement returns.
+	if _, err := execOn(ctx, begun, "SET XACT_ABORT ON"); err != nil {
+		err = tx.ran(ctx, err)
+		tx.finish()
+		return nil, err
+	}
 	go tx.keepAlive()
 	return tx, nil
 }
 
+// cancelGrace is how long a Commit, a Rollback or a begin in flight is given
+// to be answered once its caller is cancelled.
+const cancelGrace = 500 * time.Millisecond
+
+// errUnanswered is the error of a Commit, a Rollback or a begin the server
+// did not answer in the time scoot waits.
+var errUnanswered = errors.New("the server did not answer, and scoot closed the connection")
+
+// ended runs do, which begins or ends a transaction on the connection the
+// socket is under and cannot be given a context to stop it by. It waits for
+// it as long as wait, or a little past the cancel of ctx; then it closes the
+// socket, at which do returns: closing the connection would wait as do does.
+// What do asked of the server may then have been done or not.
+func ended(ctx context.Context, socket *socket, wait time.Duration, do func() error) error {
+	done := make(chan error, 1)
+	go func() { done <- do() }()
+	limit := time.NewTimer(wait)
+	defer limit.Stop()
+	select {
+	case err := <-done:
+		return err
+	case <-limit.C:
+	case <-ctx.Done():
+		grace := time.NewTimer(cancelGrace)
+		defer grace.Stop()
+		select {
+		case err := <-done:
+			return err
+		case <-grace.C:
+		case <-limit.C:
+		}
+	}
+	socket.cut()
+	if err := <-done; err == nil {
+		// It was answered as the socket closed.
+		return nil
+	}
+	if ctx.Err() != nil {
+		return fmt.Errorf("%w: %w", context.Cause(ctx), errUnanswered)
+	}
+	return errUnanswered
+}
+
 func (tx *Tx) keepAlive() {
-	every := tx.s.keepAliveEvery
+	every, wait := tx.s.keepAliveEvery, tx.s.keepAliveWait
 	tick := time.NewTicker(every)
 	defer tick.Stop()
 	for {
@@ -85,11 +160,15 @@ func (tx *Tx) keepAlive() {
 				continue
 			}
 			if !tx.done && tx.failed == nil {
-				ctx, cancel := context.WithTimeout(context.Background(), keepAliveEvery)
-				_, err, left := queryOn(ctx, tx.s.db, tx.conn, tx.s.name, "SELECT 1 AS alive")
+				ctx, cancel := context.WithTimeout(context.Background(), wait)
+				_, err := queryOn(ctx, tx.tx, "SELECT 1 AS alive")
+				if err != nil && ctx.Err() != nil {
+					// No caller cancelled it: the server did not answer.
+					err = &Error{Text: fmt.Sprintf("the connection to the SQL Server at %s was lost: it did not answer a keep-alive within %s", tx.s.cfg.address(), wait), Cause: err}
+				}
 				// ran records a failure in the transaction; the next
 				// statement reports it.
-				_ = tx.ran(err, left)
+				_ = tx.ran(context.Background(), err)
 				cancel()
 			}
 			tx.mu.Unlock()
@@ -107,29 +186,27 @@ func (tx *Tx) ready() error {
 
 // Lock takes a transaction-owned exclusive application lock, waiting up to
 // wait for it, and reports whether it was granted. It is held until the
-// transaction ends. Locks must be taken before any other statement.
+// transaction ends. A lock that was not granted is no error, and the
+// transaction goes on.
 func (tx *Tx) Lock(ctx context.Context, resource string, wait time.Duration) (bool, error) {
 	tx.mu.Lock()
 	defer tx.mu.Unlock()
 	if err := tx.ready(); err != nil {
 		return false, err
 	}
-	if tx.abortOn {
-		return false, errors.New("a lock must be taken before the transaction's first statement")
+	duck.Trace(ctx, fmt.Sprintf("EXEC sp_getapplock @Resource = %s, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = %d", sqltext.NString(resource), wait.Milliseconds()))
+	// Called as a procedure, and read from its return status: a plain EXEC
+	// reports success whether the lock was granted or not.
+	var status mssqldb.ReturnStatus
+	_, err := tx.tx.ExecContext(ctx, "sp_getapplock",
+		sql.Named("Resource", resource), sql.Named("LockMode", "Exclusive"),
+		sql.Named("LockOwner", "Transaction"), sql.Named("LockTimeout", wait.Milliseconds()), &status)
+	// The error is read before the status: a cancelled lock wait leaves the
+	// status at 0, which would read as a lock granted.
+	if err != nil {
+		return false, tx.ran(ctx, err)
 	}
-	// The result is read as a row: a plain EXEC reports success whether the
-	// lock was granted or not.
-	rows, err, left := queryOn(ctx, tx.s.db, tx.conn, tx.s.name, fmt.Sprintf(
-		"DECLARE @r int; EXEC @r = sp_getapplock @Resource = %s, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = %d; SELECT @r AS rc",
-		sqltext.NString(resource), wait.Milliseconds()))
-	if tx.ran(err, left) != nil {
-		return false, err
-	}
-	if len(rows) != 1 {
-		tx.failed = &Error{Text: "the lock request returned no result"}
-		return false, tx.failed
-	}
-	granted, err := lockResult(Int(rows[0][0]))
+	granted, err := lockResult(int64(status))
 	if err != nil {
 		tx.failed = err
 	}
@@ -155,28 +232,18 @@ func lockResult(rc int64) (granted bool, err error) {
 }
 
 // LockTimeoutNumber is the SQL Server error of a statement that waited
-// longer for a lock than the session's LOCK_TIMEOUT.
+// longer for a lock than the session's LOCK_TIMEOUT. It is looked for with
+// Error.Has: it need not be the first error of its reply.
 const LockTimeoutNumber = 1222
 
 // SetLockTimeout bounds how long each later statement of the transaction
 // waits for a lock: one that waits longer fails with error 1222 and the
-// transaction is dead. Whoever holds the lock is left alone. The setting
-// lasts for the transaction: the connection is reset when it is released.
+// transaction is dead. Whoever holds the lock is left alone. It is sent as
+// a batch with no parameters, so the setting lasts for the transaction: the
+// connection is reset before it is used again.
 func (tx *Tx) SetLockTimeout(ctx context.Context, wait time.Duration) error {
 	_, err := tx.Exec(ctx, fmt.Sprintf("SET LOCK_TIMEOUT %d", wait.Milliseconds()))
 	return err
-}
-
-// abort turns XACT_ABORT on before the first statement that is not a lock.
-func (tx *Tx) abort(ctx context.Context) error {
-	if tx.abortOn {
-		return nil
-	}
-	if _, err, left := execOn(ctx, tx.s.db, tx.conn, tx.s.name, "SET XACT_ABORT ON"); tx.ran(err, left) != nil {
-		return err
-	}
-	tx.abortOn = true
-	return nil
 }
 
 // Exec runs a statement that returns no rows, in the transaction.
@@ -186,12 +253,9 @@ func (tx *Tx) Exec(ctx context.Context, tsql string) (int64, error) {
 	if err := tx.ready(); err != nil {
 		return 0, err
 	}
-	if err := tx.abort(ctx); err != nil {
-		tx.failed = err
-		return 0, err
-	}
-	n, err, left := execOn(ctx, tx.s.db, tx.conn, tx.s.name, tsql)
-	return n, tx.ran(err, left)
+	duck.Trace(ctx, tsql)
+	n, err := execOn(ctx, tx.tx, tsql)
+	return n, tx.ran(ctx, err)
 }
 
 // Query runs a statement and returns all its rows, in the transaction.
@@ -201,12 +265,9 @@ func (tx *Tx) Query(ctx context.Context, tsql string) ([][]any, error) {
 	if err := tx.ready(); err != nil {
 		return nil, err
 	}
-	if err := tx.abort(ctx); err != nil {
-		tx.failed = err
-		return nil, err
-	}
-	rows, err, left := queryOn(ctx, tx.s.db, tx.conn, tx.s.name, tsql)
-	return rows, tx.ran(err, left)
+	duck.Trace(ctx, tsql)
+	rows, err := queryOn(ctx, tx.tx, tsql)
+	return rows, tx.ran(ctx, err)
 }
 
 // Alive runs a trivial statement and reports whether the transaction, and so
@@ -217,14 +278,14 @@ func (tx *Tx) Alive(ctx context.Context) error {
 	if err := tx.ready(); err != nil {
 		return err
 	}
-	_, err, left := queryOn(ctx, tx.s.db, tx.conn, tx.s.name, "SELECT 1 AS alive")
-	return tx.ran(err, left)
+	_, err := queryOn(ctx, tx.tx, "SELECT 1 AS alive")
+	return tx.ran(ctx, err)
 }
 
 // Commit commits. After a statement error it rolls back and returns that
-// error: a COMMIT sent then would report success and commit nothing. An
-// error of the COMMIT itself is a *CommitError, and so is a COMMIT whose
-// cancelled caller went on without its answer.
+// error: no COMMIT is sent after one. An error of the COMMIT itself is a
+// *CommitError, and so is a COMMIT the server did not answer in the time
+// scoot waits for it, or within a moment of the caller being cancelled.
 func (tx *Tx) Commit(ctx context.Context) error {
 	tx.mu.Lock()
 	defer tx.mu.Unlock()
@@ -235,17 +296,17 @@ func (tx *Tx) Commit(ctx context.Context) error {
 		tx.finish()
 		return tx.failed
 	}
-	// A cancelled caller goes on without a COMMIT the server is silent on,
-	// as it does without any other statement: whether it landed is then not
-	// known, which is what a CommitError says.
-	_, err, left := duck.Await(ctx, tx.s.db, func() (struct{}, error) {
-		_, err := tx.conn.ExecContext(ctx, "COMMIT")
-		return struct{}{}, err
-	})
-	tx.inFlight = left
-	tx.finish()
+	tx.done = true
+	close(tx.stop)
+	err := ended(ctx, tx.socket, tx.s.endWait, tx.tx.Commit)
 	if err != nil {
-		return &CommitError{Err: asError(err)}
+		discard(tx.conn)
+	}
+	_ = tx.conn.Close()
+	if err != nil {
+		// The context that was cancelled is the caller's, not the
+		// commit's: the error says what became of the commit.
+		return &CommitError{Err: tx.s.failed(context.WithoutCancel(ctx), err, reading)}
 	}
 	return nil
 }
@@ -271,29 +332,20 @@ func (tx *Tx) Rollback() {
 	}
 }
 
-// finish rolls back whatever is open and releases the connection. After a
-// commit the rollback finds nothing to do.
-//
-// A connection still busy with a statement left running cannot be rolled back
-// yet: that is done when the statement ends, and finish does not wait for
-// it. Until then SQL Server keeps the transaction and its locks, unless the
-// process ends first, which rolls it back too.
+// finish rolls back whatever is open and releases the connection. A
+// rollback the server does not answer in time ends with the socket closed,
+// at which the server rolls the transaction back itself. The connection of
+// a transaction that failed is closed, not used again: what state the
+// session is in is not known.
 func (tx *Tx) finish() {
 	tx.done = true
 	close(tx.stop)
-	if tx.inFlight == nil {
-		rollback(tx.conn)
-		tx.conn.Close()
-		return
+	err := ended(context.Background(), tx.socket, tx.s.endWait, tx.tx.Rollback)
+	if err == nil {
+		err = tx.failed
 	}
-	release := tx.s.db.Hold()
-	gone := make(chan struct{})
-	_ = tx.s.left(nil, gone)
-	go func() {
-		defer release()
-		defer close(gone)
-		<-tx.inFlight
-		rollback(tx.conn)
-		tx.conn.Close()
-	}()
+	if err != nil {
+		discard(tx.conn)
+	}
+	_ = tx.conn.Close()
 }

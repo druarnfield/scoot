@@ -19,3 +19,28 @@ The alternative was to relay each driver's own text, as scoot relayed the extens
 - **A certificate refusal is the one failure matched on text** (ADR 0014), because go-mssqldb gives it no type.
 - **The drivers are given their settings as a value, never as a connection URL,** so no error can repeat a password in an escaped form that redaction by value would miss (ADR 0006).
 - Tested on Oracle XE 21 and SQL Server 2019 with throwaway probes: the codes above, the network errors, an error while fetching and a killed session. The Oracle codes were verified on a 19c. Not tested: SQL Server's locked and expired logins (18486, 18487, 18488), a table the account has no privilege on, and a server whose messages are not in English.
+
+## Amendment: Oracle 12660
+
+*Added 22 December 2026, decided with the owner (#202, the Go drivers spec #209, section 5).*
+
+- **ORA-12660 is "could not connect".** It is the server refusing the native encryption or integrity level asked for. Scoot words it with the two keys in force, `native_encryption` and `data_integrity` (ADR 0017), so the author sees which setting met the refusal. It is not a refused login and is not remembered for the run.
+- **go-ora returns it because scoot's copy is changed to** (ADR 0019's amendment, the eighth change). As upstream has it the driver reported ORA-00001 for a refused level, a code that names a unique constraint and could only have been matched by text.
+
+
+## Amendment: a handshake the server ended is matched on text too
+
+*Added 23 December 2026, from the final review of the Go drivers branch (#209). The consequence "a certificate refusal is the one failure matched on text" is no longer true; this says what else is, and how far.*
+
+- **A TLS handshake the SQL Server ended is the second failure matched on text,** because go-mssqldb gives it no type either: it wraps whatever the handshake met in the text `TLS Handshake failed: ` and nothing else. Scoot reads it in one place, `handshakeRefused` (`internal/mssql/encryption.go`). The certificate refusal it stands beside is matched on the same words with `x509:` after them, and a certificate that is not the one `server_certificate` names on the same words with the driver's own sentence for that.
+- **Its bounds.** It is looked for only while connecting, and only after the driver's types, a server error, the certificate refusals, a failed lookup and a login that timed out have been ruled out. The text after `TLS Handshake failed: ` is quoted, not matched. A reason that holds `i/o timeout` is a server that went silent, not one that refused, and is left to the plain "could not connect". It is worded only when the setting in force accounts for it (`encrypt: disable` beside a server that forces encryption, `encrypt: strict`, or a `tls_min` above 1.0), since those servers all end the handshake alike; otherwise the failure is the plain "could not connect" with the driver's text.
+- **What breaks it.** A go-mssqldb whose text changes there. Scoot's copy is held as a directory (ADR 0019), so the text changes only when scoot moves the driver, and the tests of each wording (`internal/mssql/error_test.go` and the encryption tests against the compose servers) fail then.
+
+## Amendment: a server's message is passed on as the server sent it
+
+*Added 23 December 2026, decided with the owner before the Go drivers branch (#209) merged.*
+
+- **Scoot adds no cell value to an error, and takes none out of the server's message.** The spec asked for both "the server's own message" and "no cell value in an error". Two of SQL Server's own messages quote part of a value: error 245, a failed conversion, and error 2628, a value too long for its column. Scoot passes both on whole, as the `mssql` extension's text did.
+- **Why.** The quoted value is what whoever mends the pipeline needs, and taking it out would mean matching a server's message on text for two error numbers, which this ADR keeps to a minimum.
+- **The consequence.** A run's error text, and so its log and the row in the state schema, can hold part of a cell value when the server put it there. `docs/operations.md` says so. Scoot's own refusals, a decoder's or the encoder's, still name the column and the kind of fault and never the value.
+- **`godebug x509negativeserial=1` stays in `go.mod`,** decided the same day: a SQL Server 2017 whose self-made certificate has a negative serial number is reached as it was through the extension.

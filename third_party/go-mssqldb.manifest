@@ -1,0 +1,7 @@
+# third_party/go-mssqldb/ is this module, as the Go proxy serves it, with the
+# patches of go-mssqldb.patches/ applied in order (ADR 0019). The version is
+# upstream's release tag. Moving it: docs/maintainers/releasing.md, "The
+# changed drivers".
+module github.com/microsoft/go-mssqldb
+version v1.12.0
+sum h1:Jwg/8jz2MKlFOYf4Oj7wMOQuTpCLrP4PIx0aINasMfw=

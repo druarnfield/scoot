@@ -151,7 +151,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 		}
 		closeAll()
 	}()
-	st := &stateWriter{db: db, instance: instance, config: instanceConfig(prep.settings)}
+	st := &stateWriter{instance: instance, config: instanceConfig(prep.settings)}
 	tidy = append(tidy, st.close)
 
 	if err := migrate(ctx, instance); err != nil {
@@ -478,7 +478,6 @@ func skipInput(prep *prepared, pipeline *project.Pipeline, e plan.EarlierSuccess
 // fails is tried once more on a fresh connection to the environment; when
 // that fails too the state schema is unwritable and the run stops.
 type stateWriter struct {
-	db     *duck.DB
 	config mssql.Config
 	// instance is the connection in use: the first one, or the latest
 	// reconnect. Pipeline runs use it too.
@@ -521,7 +520,7 @@ func (w *stateWriter) recorded(ctx context.Context, runID, pipeline string, wait
 // reconnect opens a fresh connection to the environment and makes it the
 // one in use. The one before it stays open: see replaced.
 func (w *stateWriter) reconnect(ctx context.Context) (*mssql.Server, error) {
-	fresh, err := mssql.Connect(ctx, w.db, fmt.Sprintf("environment_r%d", len(w.replaced)+1), w.config)
+	fresh, err := mssql.Connect(ctx, w.config)
 	if err != nil {
 		return nil, err
 	}
@@ -620,21 +619,14 @@ func (e *Engine) prepare(c *call, projectDir, environment string, selectors, exc
 	return &prepared{project: p, envName: envName, settings: settings, pipelines: pipelines, lookup: lookup, sources: sources}, nil
 }
 
-// connect opens the call's DuckDB, with the source extensions the selected
-// pipelines need when the operation reads sources, and connects to the
-// environment's instance. The caller closes both.
+// connect opens the call's DuckDB and connects to the environment's
+// instance. The caller closes both.
 func (e *Engine) connect(ctx context.Context, prep *prepared) (*duck.DB, *mssql.Server, error) {
-	var sourceExtensions []string
-	for _, pipeline := range prep.pipelines {
-		if src := prep.project.Source(pipeline.File.Source); prep.sources && src != nil && src.Type == project.SourceOracle && !slices.Contains(sourceExtensions, "oracle_scanner") {
-			sourceExtensions = append(sourceExtensions, "oracle_scanner")
-		}
-	}
-	db, err := startUp(ctx, e.opts, sourceExtensions...)
+	db, err := startUp(ctx, e.opts)
 	if err != nil {
 		return nil, nil, err
 	}
-	instance, err := mssql.Connect(ctx, db, "environment", instanceConfig(prep.settings))
+	instance, err := mssql.Connect(ctx, instanceConfig(prep.settings))
 	if err != nil {
 		db.Close()
 		return nil, nil, engine.Errorf(engine.CodeEnvironmentUnreachable, "the environment %s could not be connected to: %v", prep.envName, err)
@@ -646,6 +638,7 @@ func instanceConfig(s project.ResolvedEnvironment) mssql.Config {
 	return mssql.Config{
 		Host: s.Host, Port: s.Port, Database: s.Database, User: s.User, Password: s.Password,
 		TrustServerCertificate: s.TrustServerCertificate, HostNameInCertificate: s.HostNameInCertificate,
+		Encrypt: s.Encrypt, Certificate: s.Certificate, ServerCertificate: s.ServerCertificate, TLSMin: s.TLSMin,
 	}
 }
 
@@ -691,7 +684,7 @@ func (e *Engine) engineMatches(p *project.Project) error {
 	if _, differs := p.EngineProblem(e.version); !differs {
 		return nil
 	}
-	return engine.Errorf(engine.CodeEngineVersionMismatch, "the project is written for engine %s and this is engine %s; they must be equal exactly", p.File.Engine, e.version)
+	return engine.Errorf(engine.CodeEngineVersionMismatch, "%s", engine.VersionsDiffer(p.File.Engine, "engine "+e.version))
 }
 
 func (e *Engine) lookup() project.Lookup {

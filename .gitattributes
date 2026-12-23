@@ -1,0 +1,16 @@
+# Every text file is checked out with the LF line endings it was committed
+# with, on Windows too: tests compare committed text (golden files, the JSON
+# schemas, ATTRIBUTION.md) byte for byte.
+* text=auto eol=lf
+
+# The test Oracle's wallets are binary.
+*.sso binary
+
+# A certificate in DER is too.
+*.der binary
+
+# The changed drivers, their manifests and their patches are kept byte for
+# byte as committed, never converted as text on any checkout: the rebuild
+# check compares them with upstream's module (ADR 0019). Keep this line last,
+# so no broader line overrides it.
+third_party/** -text

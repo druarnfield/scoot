@@ -387,10 +387,12 @@ func TestAFailedSliceFailsThePipelineRunAndLeavesNothingBehind(t *testing.T) {
 	result, sink, err := runIn(t, f, dir)
 	p := failedPipeline(t, result, err, engine.FailLoadFailed)
 
-	// Every load goes by the bulk path, whose errors carry the server's
-	// text and no error number.
-	if !strings.Contains(p.Error.Message, "String or binary data would be truncated") || p.Error.SQLErrorNumber != nil {
-		t.Errorf("the error is %q with sql_error_number %v; want the server's truncation text and no number", p.Error.Message, p.Error.SQLErrorNumber)
+	// A bulk copy's error carries the server's text and its number.
+	if !strings.Contains(p.Error.Message, "String or binary data would be truncated") || p.Error.SQLErrorNumber == nil || *p.Error.SQLErrorNumber != 2628 {
+		t.Errorf("the error is %q with sql_error_number %v; want the server's truncation text and 2628", p.Error.Message, p.Error.SQLErrorNumber)
+	}
+	if !strings.HasPrefix(p.Error.Message, "the load into "+f.Table("scoot_load_dst")+" failed: ") && !strings.HasPrefix(p.Error.Message, "the load into "+testdb.Database()+"."+f.Table("scoot_load_dst")+" failed: ") {
+		t.Errorf("the error is %q; want it to start by naming the load table", p.Error.Message)
 	}
 	if p.ExtractMS == nil || p.CheckMS == nil || p.LoadMS != nil || p.ApplyMS != nil {
 		t.Errorf("stage durations: extract %v, check %v, load %v, apply %v; want only the finished stages", p.ExtractMS, p.CheckMS, p.LoadMS, p.ApplyMS)
@@ -402,7 +404,7 @@ func TestAFailedSliceFailsThePipelineRunAndLeavesNothingBehind(t *testing.T) {
 		t.Error("the load table was left behind")
 	}
 	outcome, number, message := recorded(t, f, result.RunID, "dst")
-	if outcome != "failed" || number != nil || message != p.Error.Message {
+	if outcome != "failed" || number == nil || mssql.Int(number) != 2628 || message != p.Error.Message {
 		t.Errorf("pipeline_runs: outcome %s, error_number %v, error_message %q", outcome, number, message)
 	}
 	// The code has a column of its own; the message is the error's text.
@@ -513,10 +515,8 @@ func TestAMissingSchemaIsCreatedWhenTheEnvironmentAllowsIt(t *testing.T) {
 	f.Exec("CREATE TABLE " + f.Table("src") + " (id int NOT NULL)")
 	f.Exec("INSERT INTO " + f.Table("src") + " VALUES (7)")
 	other := f.Schema + "_made"
-	t.Cleanup(func() {
-		f.Exec("DROP TABLE IF EXISTS " + other + ".dst")
-		f.Exec("IF SCHEMA_ID(N'" + other + "') IS NOT NULL EXEC(N'DROP SCHEMA " + other + "')")
-	})
+	// The schema stays until the binary's database goes, as a fixture's does.
+	t.Cleanup(func() { f.Exec("DROP TABLE IF EXISTS " + other + ".dst") })
 	pipeline := fmt.Sprintf("source: src\ntable: %s\ntarget: %s.dst\nstrategy: append\n", f.Table("src"), other)
 
 	// Not when create_schemas is false.
@@ -572,7 +572,7 @@ func TestAnExtractOverTheSliceBoundaryLoadsEveryRowOnce(t *testing.T) {
 }
 
 func TestRunValidatesTheProjectFirst(t *testing.T) {
-	// No extension directory and no variable: nothing is opened.
+	// No variable is set: nothing is connected to.
 	dir := writeProject(t, map[string]string{
 		"scoot_project.yaml":    projectFile,
 		"sources/erp.yaml":      "type: sqlserver\nhost: erp01\ndatabase: erp\nuser: reader\npassword: hunter2\n",
@@ -629,8 +629,8 @@ func TestAnUnknownEnvironmentIsAnError(t *testing.T) {
 
 func TestOneErrorNamesEveryUnsetVariableBeforeAnythingConnects(t *testing.T) {
 	dir := writeProject(t, runFiles())
-	// No extension directory is set: were anything opened, the error would
-	// be extension_unavailable.
+	// Nothing listens where the variables point: were anything connected
+	// to, the error would be environment_unreachable.
 	vars := map[string]string{"DEV_HOST": "db", "DEV_USER": "", "ERP_HOST": "erp01", "PROD_HOST": "sql01"}
 	_, err := local.New(engine.Options{LookupEnv: env(vars)}).Run(context.Background(), engine.RunRequest{ProjectDir: dir})
 	engErr := engineError(t, err, engine.CodeMissingEnvVar)
@@ -662,6 +662,9 @@ func TestAnEngineVersionMismatchRefusesToRunNamingBothVersions(t *testing.T) {
 	if !strings.Contains(engErr.Message, "9.9.9") || !strings.Contains(engErr.Message, "1.2.3") {
 		t.Errorf("the message does not name both versions: %s", engErr.Message)
 	}
+	if want := "https://github.com/druarnfield/scoot/releases/tag/v9.9.9"; !strings.Contains(engErr.Message, want) {
+		t.Errorf("the message does not say the project's release is at %s: %s", want, engErr.Message)
+	}
 
 	// The same version goes on to the next thing it needs.
 	_, err = local.NewVersion(engine.Options{}, "9.9.9").Run(context.Background(), engine.RunRequest{ProjectDir: dir})
@@ -671,7 +674,6 @@ func TestAnEngineVersionMismatchRefusesToRunNamingBothVersions(t *testing.T) {
 func TestAnUnreachableEnvironmentIsAnError(t *testing.T) {
 	t.Parallel()
 	vars := map[string]string{
-		engine.EnvExtensionDir: extensionDir(t),
 		// Nothing listens on port 1.
 		"DEV_HOST": "127.0.0.1", "DEV_PORT": "1", "DEV_USER": "nobody", "DEV_PASSWORD": "not-a-real-password",
 		"ERP_HOST": "127.0.0.1", "ERP_PASSWORD": "not-a-real-password",
@@ -717,7 +719,7 @@ func TestATargetAnotherRunHoldsFailsThePipelineRunAtOnce(t *testing.T) {
 	// Another run's control transaction holds the target's lock. The name
 	// is spelled differently: the lock is on the lower-cased name.
 	ctx := context.Background()
-	holder, err := f.Server().Begin(ctx)
+	holder, err := f.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -755,9 +757,9 @@ func TestTwoPipelinesThatShareATargetOnceTheDatabaseIsResolvedAreRefused(t *test
 	files["scoot_project.yaml"] = strings.Replace(runProject, "database: analytics_dev", "database: {env: DEV_DATABASE}", 1)
 	files["pipelines/orders_again.yaml"] = "source: erp\ntable: dbo.orders\ntarget: Warehouse.STG.Orders\nstrategy: append\n"
 	dir := writeProject(t, files)
-	// No extension directory is set: were anything opened, the error would
-	// be extension_unavailable.
-	vars := map[string]string{"DEV_HOST": "db", "DEV_USER": "u", "DEV_PASSWORD": "p", "ERP_HOST": "erp01", "ERP_PASSWORD": "p", "DEV_DATABASE": "warehouse"}
+	// No host has this name: were anything connected to, the error would be
+	// environment_unreachable.
+	vars := map[string]string{"DEV_HOST": "db.invalid", "DEV_USER": "u", "DEV_PASSWORD": "p", "ERP_HOST": "erp01", "ERP_PASSWORD": "p", "DEV_DATABASE": "warehouse"}
 	e := local.New(engine.Options{LookupEnv: env(vars)})
 
 	_, err := e.Run(context.Background(), engine.RunRequest{ProjectDir: dir})
@@ -782,7 +784,7 @@ func TestTwoPipelinesThatShareATargetOnceTheDatabaseIsResolvedAreRefused(t *test
 	// Another database, and the two targets are two tables.
 	vars["DEV_DATABASE"] = "elsewhere"
 	_, err = e.Run(context.Background(), engine.RunRequest{ProjectDir: dir})
-	_ = engineError(t, err, engine.CodeExtensionUnavailable)
+	_ = engineError(t, err, engine.CodeEnvironmentUnreachable)
 }
 
 // A source's connection values are read with the environment's, before
@@ -811,4 +813,55 @@ func TestASourceValueThatCannotBeReadIsAProblemOfTheProjectNotAnUnreachableSourc
 	}
 	_, err = e.Plan(context.Background(), engine.PlanRequest{ProjectDir: dir})
 	_ = engineError(t, err, engine.CodeInvalidProject)
+}
+
+// A SQL Server source that refuses the login is asked once in a run: the
+// pipelines that read it afterwards fail with the same error and do not
+// connect, so a wrong password is one bad login and does not lock the
+// account. The server's own log of failed logins says how many there were.
+func TestASQLServerSourceThatRefusesTheLoginIsAskedOnceInARun(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	// A login nobody else fails with: the server's log is every test's.
+	nobody := "scoot_nobody_" + f.Schema
+	vars := f.Env()
+	vars["NOBODY"], vars["NOBODY_PASSWORD"] = nobody, "not-the-password-9431"
+	source := strings.NewReplacer(
+		"user: {env: "+testdb.EnvMSSQLUser+"}", "user: {env: NOBODY}",
+		"password: {env: "+testdb.EnvMSSQLPassword+"}", "password: {env: NOBODY_PASSWORD}").Replace(f.SourceFile())
+	if !strings.Contains(source, "NOBODY_PASSWORD") {
+		t.Fatal("the fixture's source file no longer names its login as the test expects")
+	}
+	files := map[string]string{"scoot_project.yaml": f.ProjectFile(), "sources/src.yaml": source}
+	for _, name := range []string{"a", "b", "c"} {
+		files["pipelines/"+name+".yaml"] = fullPipeline(f, "src", name)
+	}
+	result, err := local.New(engine.Options{LookupEnv: env(vars)}).Run(context.Background(), engine.RunRequest{ProjectDir: writeProject(t, files)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Counts != (engine.RunCounts{Failed: 3}) {
+		t.Fatalf("counts %+v, want three failed", result.Counts)
+	}
+	var first string
+	for _, p := range result.Pipelines {
+		if p.Error == nil || p.Error.Code != engine.BlockSourceUnreachable {
+			t.Fatalf("%s: error %+v, want %s", p.Pipeline, p.Error, engine.BlockSourceUnreachable)
+		}
+		if !strings.Contains(p.Error.Message, "refused the login") || !strings.Contains(p.Error.Message, "(SQL Server error 18456, state ") {
+			t.Errorf("%s: the message does not say the server refused the login, with its number: %s", p.Pipeline, p.Error.Message)
+		}
+		if strings.Contains(p.Error.Message, "not-the-password-9431") {
+			t.Errorf("%s: the message holds the password: %s", p.Pipeline, p.Error.Message)
+		}
+		if first == "" {
+			first = p.Error.Message
+		}
+		if p.Error.Message != first {
+			t.Errorf("%s failed with %q, and the pipeline before it with %q", p.Pipeline, p.Error.Message, first)
+		}
+	}
+	if logins := f.Query("EXEC sys.xp_readerrorlog 0, 1, N'Login failed', N'" + nobody + "'"); len(logins) != 1 {
+		t.Errorf("the server logged %d failed logins of %s, want 1", len(logins), nobody)
+	}
 }

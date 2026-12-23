@@ -14,6 +14,10 @@ _Avoid_: Repo, workspace
 A named connection to a system that pipelines read from. The table or view a pipeline reads in it is a source object.
 _Avoid_: Connection, source system; "source" for the table read
 
+**Driver**:
+The Go library scoot reads a source kind through, or writes SQL Server through: a fork of `sijms/go-ora` for Oracle, a fork of `microsoft/go-mssqldb` for SQL Server. The XMLA client plays the part for SSAS.
+_Avoid_: Extension (a DuckDB extension is code DuckDB loads; scoot loads none), connector, plugin
+
 **Source kind**:
 The sort of system a source connects to: Oracle, SQL Server or SSAS.
 _Avoid_: Source type (a type is a column's), "driver" for the kind (a driver is a library scoot reads a source through), dialect
@@ -143,7 +147,7 @@ The scoot program that plans and runs pipelines. It has a version, and a project
 _Avoid_: Runner, CLI (the commands are only how the engine is called)
 
 **Release**:
-The unit of release: one engine version together with the DuckDB version and the extensions it was built with. A release is published as an image, as binaries, or as both, all built from the same commit.
+The unit of release: one engine version together with the DuckDB version it was built with. A release is published as an image and two binaries, all built from the same commit.
 _Avoid_: Version (a release has a version; the engine version names it), distribution
 
 **Image**:
@@ -151,5 +155,5 @@ A release as a container image.
 _Avoid_: Container (a container is one running copy of an image), build, package
 
 **Binary**:
-A release as a single program file for one platform.
+A release as a single program file for one platform: `linux-amd64` or `windows-amd64`. The Linux binary is the file inside the image.
 _Avoid_: Executable (a binary need not be run to be a binary), installer (a binary is run as it is; nothing installs it)

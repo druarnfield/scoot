@@ -4,7 +4,7 @@ For the person who runs scoot on a server. Words in **bold** are defined in the 
 
 ## The image
 
-The **image** is the unit of release: one engine version with the DuckDB version and the extensions it was built with. It is `linux/amd64`, has no shell, holds no project and no private CA, and its entrypoint is `scoot` with working directory `/project`. The tag is exactly the engine version; there is no `latest`, and a tag is never pushed twice. `scoot --version` (and the image's labels) give the engine, DuckDB and each extension version.
+A **release** is one engine version with the DuckDB version it was built with, published as an image and two binaries from one commit. The **image** is a release as a container image. It is `linux/amd64`, has no shell, holds no project and no private CA, and its entrypoint is `scoot` with working directory `/project`. The tag is exactly the engine version; there is no `latest`, and a tag is never pushed twice. `scoot --version` (and the image's labels) give the engine version and the DuckDB version.
 
 The project arrives as a bind mount at `/project`, or is baked into a derived image:
 
@@ -12,7 +12,7 @@ The project arrives as a bind mount at `/project`, or is baked into a derived im
 docker run --rm --env-file prod.env -v /srv/finance_dw:/project:ro ghcr.io/<owner>/scoot:0.3.0 run
 ```
 
-The project's `engine` key must equal the image's version exactly, patch included.
+The project's `engine` key must equal the engine's version exactly, patch included, for the image and for a binary. An engine of another version refuses the project, and the refusal says where that version's release is. Scoot does not fetch it, and nothing updates scoot but you.
 
 ### Loading the image without GHCR
 
@@ -29,11 +29,64 @@ Copy the file across, then on the server:
 docker load -i scoot-0.3.0.tar
 ```
 
-The extensions are inside the image and scoot never downloads anything at run time, so the server needs no other access.
+Scoot loads no DuckDB extension and never downloads anything at run time, so the server needs no access beyond its databases.
+
+## The binary
+
+A **binary** is a release as one program file. Each [GitHub release](https://github.com/druarnfield/scoot/releases) holds two, and the sums of both:
+
+| File | For |
+|---|---|
+| `scoot-<version>-linux-amd64.tar.gz` | Linux on x86-64 |
+| `scoot-<version>-windows-amd64.zip` | Windows on x86-64 |
+| `SHA256SUMS` | The SHA-256 of each archive |
+
+An archive holds the program (`scoot` or `scoot.exe`), `ATTRIBUTION.md` and `LICENSE`, which are those of the SSAS client scoot carries, a derivative of the xmla extension, and `THIRD_PARTY_LICENCES.txt`, the licence texts of every module linked in. There is no installer: check the archive, unpack it and put the program where you want it.
+
+On Linux:
+
+```sh
+sha256sum --check --ignore-missing SHA256SUMS
+tar -xzf scoot-0.3.0-linux-amd64.tar.gz
+./scoot-0.3.0-linux-amd64/scoot --version
+```
+
+In PowerShell on Windows, compare the hash with the archive's line in `SHA256SUMS` by eye:
+
+```powershell
+Get-FileHash scoot-0.3.0-windows-amd64.zip
+Expand-Archive scoot-0.3.0-windows-amd64.zip -DestinationPath .
+.\scoot-0.3.0-windows-amd64\scoot.exe --version
+```
+
+The commands are the image's. Run them in the project's directory or name it with `--project-dir`, with the project's variables set in the shell or by whatever starts scoot.
+
+- **Linux needs glibc 2.34 or newer and the `libstdc++` of GCC 11 or newer.** Every release is started on CentOS Stream 9 and Ubuntu 22.04 before it is published. Enterprise Linux 8 is below the floor and cannot run it: use the image there. The program loads `libstdc++` and `libgcc_s` from the machine; a server installed without them needs the package (`libstdc++` on Enterprise Linux, `libstdc++6` on Ubuntu). The binary inside the image is this same file.
+- **Windows needs nothing beside the program**: it loads system DLLs only.
+- **Neither binary is signed.** Windows SmartScreen may warn about a `scoot.exe` that was downloaded, and antivirus software may flag or hold it. Check the archive against `SHA256SUMS`, then allow the file in the way your site does.
+- **What is tested on Windows.** Windows is proven by one SQL Server pipeline: every release's `scoot.exe` runs it against SQL Server 2022 before it is published. The Windows binary's Oracle read is untested on Windows, and no SSAS pipeline has been run through it. Oracle, SQL Server 2019 and 2017 and the crash-safety tests run on Linux only.
 
 ## Connecting with TLS
 
-Scoot always encrypts. Every certificate refusal fails the connection check with the extension's reason (`unable to get local issuer certificate`, `hostname mismatch`, `IP address mismatch`, `self-signed certificate`) and advice naming the settings below. `scoot doctor` tests every connection without a run.
+This is about SQL Server; for Oracle see [below](#connecting-to-oracle-with-tls). SQL Server connections are encrypted by default; the keys that change it are in [the authoring guide](authoring.md#encrypting-a-sql-server-connection), the same on the environment and on a SQL Server source. `scoot doctor` tests every connection without a run. `environment_connects` and `source_connects` say which setting is in force when a session is not fully encrypted (`encrypt: disable` or `optional`); that is information, and the check passes.
+
+A certificate that is refused fails the connection with Go's reason, starting `x509:`, and advice that names only what can help under the settings in force:
+
+- `certificate signed by unknown authority`: supply the CA in the file `SSL_CERT_FILE` names or in `certificate`, or trust the certificate. With `certificate` set, check that the file holds the CA: one that holds no certificate is not an error of its own, and refuses every server this way.
+- `certificate is valid for <names>, not <host>`: set `host_name_in_certificate`, or trust the certificate.
+- `doesn't contain any IP SANs`: the server was reached by an address and the certificate names none. If it names a host, set `host_name_in_certificate` to that name; if it names none, it is the next case.
+- `not valid for any names` or `relies on legacy Common Name field`: the certificate has no subject alternative name. `host_name_in_certificate` cannot help, because Go checks a name against the alternative names only and never against the common name. Set `server_certificate` to a file that holds that certificate, have it reissued with an alternative name, or set `trust_server_certificate: true`.
+
+Four refusals have no `x509:` reason, and scoot words them by the setting in force:
+
+- **The certificate is not the one `server_certificate` names.** If the server's certificate was replaced, put the new one in the file. SQL Server's self-signed fallback certificate is made afresh each time the server starts, so do not pin that one.
+- **`encrypt: disable`** to a server that forces encryption: leave `encrypt` out.
+- **`tls_min`** above what the server offers: set a lower one or leave it out.
+- **`encrypt: strict`** to a server that has no TDS 8, or no certificate set up for it: leave `encrypt` out.
+
+`environment_connects`, and every command that connects, fails with that reason after `could not connect to the SQL Server at`, or says that the server refused the login.
+
+**`encrypt: strict`** to SQL Server 2022 as first released, build 16.0.1000.6, is not refused when connecting, and scoot does not word it: the connection is made and the run then fails with `state_unwritable` and SQL Server error 8005, "The incoming tabular data stream (TDS) remote procedure call (RPC) protocol stream is incorrect". That build refuses every procedure call under TDS 8, and a run starts with one. It is Microsoft's known issue "RPC calls fail with `Encrypt=Strict`", fixed from build 16.0.1050.5 (KB5021522) and in every cumulative update: update the server, or leave `encrypt` out until it is.
 
 ### Supplying a CA bundle
 
@@ -45,15 +98,36 @@ docker run --rm --env-file prod.env \
   -v /srv/finance_dw:/project:ro scoot:0.3.0 doctor
 ```
 
-`SSL_CERT_FILE` **replaces** the public CAs for the process; put every CA you need in the file. `SSL_CERT_DIR` adds a directory to them. Alternatively, build a derived image that carries the bundle. The `ca_bundle` check in `doctor` fails when the path does not exist, is unreadable by the container's user, or the file holds no certificate.
+`SSL_CERT_FILE` names the CA file scoot reads in place of the system's bundle file. Scoot also reads the system's certificate directories, so in the image the public CAs stay trusted beside the CAs in your file. `SSL_CERT_DIR` names directories to read in place of the system's. Alternatively, build a derived image that carries the bundle, or name the CA file in one connection's `certificate`: mount it readable by user 65532, too. It is then the only CA file that connection is checked against. The `ca_bundle` check in `doctor` fails when the path does not exist, is unreadable by the user scoot runs as, or the file holds no certificate.
 
-### `host_name_in_certificate` and `trust_server_certificate`
+With the Linux binary the same two variables work, the file needs to be readable only by the user who runs scoot, and a CA already in the system's trust store needs no variable.
+
+On Windows a private CA goes in the Windows certificate store, among the trusted root certificates, and scoot then needs no variable. `SSL_CERT_FILE` and `SSL_CERT_DIR` work there too, and are read in place of the store: with either one set, a CA that only the store holds is not trusted.
+
+### Names, pinned certificates and trust
 
 - A server reached by an alias or an address, whose certificate names it otherwise, needs `host_name_in_certificate: <the name on the certificate>` in the environment (or SQL Server source).
-- A server presenting SQL Server's self-signed fallback certificate can be reached only with `trust_server_certificate: true`, which skips verification.
-- The two together are rejected: trusting the certificate makes the name moot. `validate` refuses it when both are literals; otherwise it fails when the values are resolved.
+- A server presenting SQL Server's self-signed fallback certificate is reached with `trust_server_certificate: true`, which accepts any certificate, or, until the server next starts, with `server_certificate`.
+- A server with a lasting certificate that has no names is reached with `server_certificate`, which still proves it is that server.
 
-The extension needs TLS 1.2; an old instance that cannot speak it is unreachable. A chain with an intermediate CA, an expired or wildcard certificate, SQL Server 2016 and 2017 as the server, and Oracle over TCPS have not been tested.
+The lowest TLS version is Go's default, 1.2, unless `tls_min` says otherwise; an old instance that cannot speak it needs `tls_min: 1.0` or `1.1`. To the environment and to a SQL Server source scoot always gives the driver `encrypt` and `trustservercertificate` written out, as your settings or scoot's defaults (`mandatory`, `false`) have them, since the driver's own defaults encrypt only the login and check no certificate. It never sets the driver's `connection timeout`.
+
+Tested in CI on SQL Server 2019: a load under `encrypt: disable`, `encrypt: optional`, `tls_min` and `server_certificate`, and `tls_min: 1.3` refused; on SQL Server 2017, as a source: `certificate`; on SQL Server 2022 on Windows with a security update (KB5136059), as the environment and a source: a load under `encrypt: strict` with `certificate`. `encrypt: strict` is not tested on Linux, where SQL Server 2017, 2019 and 2022 refuse it. Not tested: `tls_min` against a server that offers TLS 1.3 or that agrees a version below 1.2.
+
+SQL Server 2017 is tested as a source, in CI. A SQL Server 2017 can make itself a certificate with a negative serial number, which Go refuses by default; scoot is built to accept one, so such a server is reached as before, with `trust_server_certificate: true`. A chain with an intermediate CA, an expired or wildcard certificate and SQL Server 2016 as the server have not been tested.
+
+### Connecting to Oracle with TLS
+
+An Oracle connection is as the server and the author's settings make it. With no encryption key on the source it is plain TCP, and native network encryption and data integrity are on only if the server asks for them. The keys are in [the authoring guide](authoring.md#encrypting-an-oracle-connection). `doctor`'s `source_connects` says which setting is in force when a connection is not sure to be encrypted; that is information, and the check passes.
+
+With `tcps: true` the server's certificate is checked against the CAs scoot trusts and against the source's `host`:
+
+- **A private CA** goes in the file `SSL_CERT_FILE` names, as above, or in a wallet: mount a directory that holds an auto-login `cwallet.sso`, **readable by user 65532**, and name it in `wallet`. The wallet's certificates replace the system's CAs and `SSL_CERT_FILE` for that source. A wallet that holds no certificate changes nothing: the system's CAs are used.
+- **The name must match.** The certificate needs an alternative name equal to `host`, with a wallet too. Oracle has no `host_name_in_certificate`: write `host` as the certificate names it.
+- **A certificate with only a common name** and no alternative names is refused. Only `trust_server_certificate: true` reaches that server.
+- **"The server closed the connection during the handshake"** with `tcps: true` most often means that `port` is the listener's TCP port.
+
+`ORA-12660` is the server refusing the level `native_encryption` or `data_integrity` asked for. Scoot reports it as could not connect and names both keys' values.
 
 ## Working data
 
@@ -61,18 +135,20 @@ DuckDB runs in memory with no database file; it spills to disk under pressure.
 
 | Variable | Default | Sets |
 |---|---|---|
-| `SCOOT_TEMP_DIR` | `/tmp/scoot` | Where DuckDB spills. Give a large, writable mount for large extracts. `doctor`'s `temp_dir` check reports its free space |
-| `SCOOT_MEMORY_LIMIT` | 80% of the memory the container is given | DuckDB's memory limit, written as DuckDB writes one (for example `8GB`). `doctor`'s `memory_limit` check reports the one in effect |
+| `SCOOT_TEMP_DIR` | `/tmp/scoot`; on Windows `scoot` under the user's temp directory | Where DuckDB spills. Give a large, writable mount for large extracts. `doctor`'s `temp_dir` check reports its free space |
+| `SCOOT_MEMORY_LIMIT` | 80% of the machine's memory, or of the memory limit of the container or cgroup scoot runs in; on Windows about 78% | DuckDB's memory limit, written as DuckDB writes one (for example `8GB`). `doctor`'s `memory_limit` check reports the one in effect |
+
+So a binary on a shared server takes up to 80% of the whole machine's memory before it spills, whatever else runs there: set `SCOOT_MEMORY_LIMIT` on such a server. On Linux a hard limit on scoot's own cgroup counts (`docker run --memory`, or `MemoryMax=` on the systemd service that runs it); a limit set only on a parent, such as a slice, does not, and neither does `MemoryHigh=`. On Windows it comes to about 78% of the installed memory (12.5 GiB of 16), and whether a job object's limit counts was not tested.
 
 ## Verifying TCP Keep Alive
 
-A run holds one connection (its run lock) for its whole length, and each pipeline run holds another while it waits. Scoot relies on SQL Server's TCP Keep Alive being on, at its default of 30 seconds, to keep firewall and NAT state alive on an idle connection. To verify it, capture traffic on the scoot host while a run waits (for example `tcpdump -n port 1433` filtered to the server) and confirm a small packet crosses about every 30 seconds on an otherwise idle connection; check too that no firewall on the path has an idle timeout shorter than that. A run that holds its lock for hours, over a real network, has not been tested. A dropped connection already stops the run cleanly at its next pipeline, and a run-key retry redoes what is left.
+A run holds one connection (its run lock) for its whole length, and each pipeline run holds another while it waits. Both hold an application lock in an open transaction and are otherwise idle. Two things keep firewall and NAT state alive on them: TCP Keep Alive, which scoot turns on at its own end at 30 seconds and SQL Server has on at its default of 30 seconds, and a trivial statement scoot sends on each about once a minute. The statement stays until a lock held for an hour against a server on another machine has been seen to survive without it; that hold has passed over loopback only. To verify the keep-alive, capture traffic on the scoot host while a run waits (for example `tcpdump -n port 1433` filtered to the server; on Windows, `pktmon` or Wireshark) and confirm a small packet crosses about every 30 seconds on an otherwise idle connection; check too that no firewall on the path has an idle timeout shorter than that. A run that holds its lock for hours, over a real network, has not been tested. A dropped connection already stops the run cleanly at its next pipeline, and a run-key retry redoes what is left.
 
 ## Recovery is "run it again"
 
 Scoot retries nothing itself, apart from an SSAS source's chunks (see [SSAS sources](#ssas-sources)). After a failed or interrupted run, find out what happened and run it again.
 
-- **`scoot status`** shows each pipeline's last outcome and, for a failed or interrupted one, its error. Beside the four outcomes a run records (`succeeded`, `failed`, `skipped`, `interrupted`) it shows `running` for a run, or a pipeline run, that has started and not finished while its process is still alive; only `status` shows it. It needs the environment's variables and the `mssql` extension, and neither a source's variables nor a connection to one. `--run <id>` shows that run's pipelines under a header with its outcome. It takes `--select` and `--exclude` to filter, never writes, and shows a run whose process died as interrupted. It exits 0 whatever outcomes it shows, and 2 (with nothing on stdout) when it cannot read them. Before any run in an environment it says the `_scoot` state schema does not exist yet.
+- **`scoot status`** shows each pipeline's last outcome and, for a failed or interrupted one, its error. Beside the four outcomes a run records (`succeeded`, `failed`, `skipped`, `interrupted`) it shows `running` for a run, or a pipeline run, that has started and not finished while its process is still alive; only `status` shows it. It needs the environment's variables, and neither a source's variables nor a connection to one. `--run <id>` shows that run's pipelines under a header with its outcome. It takes `--select` and `--exclude` to filter, never writes, and shows a run whose process died as interrupted. It exits 0 whatever outcomes it shows, and 2 (with nothing on stdout) when it cannot read them. Before any run in an environment it says the `_scoot` state schema does not exist yet.
 - A dead run leaves the target as it was, because the target changes only in one transaction that SQL Server rolls back: an interrupted pipeline run left its target untouched. The one exception is a run that died after the commit: that pipeline run is `succeeded` and only the run itself is `running`.
 - There are no stale locks: SQL Server frees them when the connection goes. At the start of every `scoot run`, scoot marks as `interrupted` every run of the same project and environment that is still `running` with its lock free. Nothing is judged by elapsed time, and you never clear anything by hand.
 - A pipeline run that finds its target's lock held fails at once (`target_lock_held`) and the run carries on. Run it again when the other run is done.
@@ -80,6 +156,79 @@ Scoot retries nothing itself, apart from an SSAS source's chunks (see [SSAS sour
 - When a commit's outcome cannot be read back, the pipeline run fails as `outcome_unknown`: check `status` before running it again.
 - A `full` or `--full-refresh` run that fails leaves the old rows in place for readers. A leftover `scoot_load_<table>` table is dropped by the next pipeline run of its target; `doctor` lists those that no pipeline owns, with the `DROP TABLE` statement, and never drops one.
 - SIGTERM and SIGINT stop scoot within about 5 seconds: it rolls back, records `interrupted`, starts nothing else, and exits 143 or 130. If it has not stopped 15 seconds after the signal it logs a warning and exits with the signal's code anyway; a second signal ends it at once. A run ended that way may be left `running` in the state schema, and the next run records it as `interrupted`.
+- On Windows Ctrl+C stops a run in the same way, and it exits 130. Exit code 143 is Linux only: Windows has no SIGTERM to send. A process ended from Task Manager has no chance to stop: it is a dead run, which leaves its target as it was, and the next run records it as `interrupted`.
+
+## Oracle sources
+
+Scoot reads Oracle through a Go driver built into the binary.
+
+What scoot sets on every Oracle connection, none of it a setting of yours but the encryption:
+
+- The session time zone is `+00:00`.
+- `FAST LOGIN` is off. The driver hangs connecting to a release 23 server with it on.
+- `PREFETCH_ROWS` is 1,000 and LOBs are read inline.
+
+Encryption is yours to set: see [Connecting to Oracle with TLS](#connecting-to-oracle-with-tls).
+
+What to expect:
+
+- **Errors.** A failed connect, extract or metadata read carries the server's own code and message (`ORA-…`), the host and the port. Scoot adds no statement, password or cell value to it. An unconstrained `NUMBER` that does not fit `decimal(38,10)` fails the read with an error that names the column and not the value.
+- **A refused login** is `ORA-01017`, `ORA-28000`, `ORA-28001` or `ORA-01045`. It is remembered for the run: scoot does not try that source's login again for another pipeline. Every other failure to connect says "could not connect". Nothing is retried.
+- **Cancel.** A cancelled run returns promptly, whether Oracle was still working on the statement or sending rows.
+- **Native network encryption does not work on an unpatched Oracle 19c.** Whichever side turns it on, over TCP or TCPS, the driver fails while connecting; scoot reports it as could not connect, and says so. TCPS to such a server that *requires* native encryption fails under every setting, with "the server closed the connection during the handshake". `data_integrity` on its own works.
+- **Speed.** An extract is one statement on one connection, read in one stream. The build is held to 1.25 times the time the `oracle_scanner` extension took on the same table, measured on a CI runner. That is what the build is held to, not a promise for your tables.
+
+Tested: Oracle XE 21, in CI. By hand, and not by CI: the read of every mapped type on an Oracle whose character set is not UTF-8, and a connect and the same read on one unpatched Oracle 19c. No 19c gates a release.
+
+Encryption, tested on XE 21 in CI, with the server at its defaults: `tcps` with `SSL_CERT_FILE`, `trust_server_certificate`, `wallet`, and each native level over TCP and over TCPS. By hand, once, on the unpatched 19c: the three TCPS settings, `data_integrity` on its own and the `ORA-12660` refusal work. Not tested: a patched 19c, release 23 over TCPS, a client key in a wallet (mutual TLS), an expired certificate, and `native_encryption: rejected` against a 19c that asks for native encryption.
+
+Text that is not valid in a UTF-8 database's character set, which a client that misstates its own character set can store, fails the read with an error that names the column. Scoot does not replace or drop the bytes.
+
+## SQL Server sources
+
+Scoot reads a SQL Server source through a Go driver built into the binary.
+
+What scoot sets on every connection to a SQL Server source, none of it a setting of yours but the encryption:
+
+- The whole session is encrypted and the certificate is checked, unless [the encryption keys](authoring.md#encrypting-a-sql-server-connection) say otherwise.
+- Packets are 16 K.
+- No connection timeout: a read has no time limit.
+- One connection for each pipeline run, opened fresh and never reused after an extract, a cancel or an error.
+
+What to expect:
+
+- **Errors.** A failed connect, extract or metadata read carries the server's message, followed by `(SQL Server error N, state S)`, with the procedure and line when the error came from one; a reply with several errors gives every message in the order sent. A failure to connect names the host and the port. Scoot adds no statement, password or cell value. The words the extension put in front (`MSSQL connection validation failed:`, `Authentication failed for user`, `Invalid Error:`) are gone from a source's errors: match on the error code, never on the text. SQL Server's message is passed on as sent, and two of its messages quote part of a cell value: error 245 (a failed conversion) and error 2628 (a value too long for its column). An error text, a log line or the run's row in the state schema can therefore hold part of a value.
+- **A refused login** is SQL Server's error 18456. It is remembered for the run: scoot does not try that source's login again for another pipeline, so a wrong password is one bad login. Every other failure to connect says "could not connect", a database that cannot be opened and a locked or expired login (18486, 18487, 18488, not tested) included, and is tried again for each pipeline. Nothing is retried within a pipeline run.
+- **A column scoot cannot read** (a `sql_variant`, a CLR type such as `geography`, or a `char`, `varchar` or `text` column of a query in a collation that is not `_UTF8`) is refused by `plan` and `run` by its name before a row is read, as before.
+- **Cancel.** A cancelled run returns promptly, whether SQL Server was still working on the statement or sending rows: the driver tells the server to stop.
+- **A lost connection** fails the extract, saying how many rows had arrived.
+- **Speed.** An extract is one statement on one connection, read in one stream. The build is held to 1.25 times the time the `mssql` extension took on the same table, measured on a CI runner. That is what the build is held to, not a promise for your tables.
+
+Tested: SQL Server 2019 and 2017, in CI. Not tested: a locked or expired login, a table the account has no privilege on, and a server whose messages are not in English.
+
+## The environment's connections
+
+Scoot reaches the environment's SQL Server through the same Go driver, for everything: the lock, the control transaction that changes a target, the reads of what a target is, the state schema, the creation of a load table and the load into it.
+
+What scoot sets, none of it a setting of yours but the encryption:
+
+- The whole session is encrypted and the certificate is checked, unless [the encryption keys](authoring.md#encrypting-a-sql-server-connection) say otherwise. Packets are 16 K. No connection timeout is set.
+- One pool of connections for the environment. A statement runs on one connection and is sent once: nothing is sent again on another.
+- The run lock and each pipeline run's control transaction each hold one connection of their own for as long as they last. Both are application locks (`sp_getapplock`) owned by a transaction, so SQL Server frees them when the transaction or the connection ends.
+- `SET XACT_ABORT ON` is the first statement of the control transaction, before the lock: any error in it rolls the whole transaction back on the server.
+- A load uses one connection for each 100,000 rows of the extract, up to `load_connections`. Each is one atomic bulk copy (`INSERT BULK` with `TABLOCK`, `KEEP_NULLS`, `CHECK_CONSTRAINTS` and `FIRE_TRIGGERS`) into the load table. The rows the server counts across them must equal the extract's. An empty extract sends no copy.
+
+What to expect:
+
+- **Cancel.** A cancelled run stops a statement that is waiting, for a lock or for a reader of the target, as promptly as one that is working: the driver tells the server to stop, and the server rolls the control transaction back and frees its lock. A load in progress stops too.
+- **A commit or rollback the server does not answer** within 10 seconds, or within half a second of a cancel, ends with scoot closing the connection, at which the server rolls back whatever was open. After a commit that ended so, the pipeline run's row is read again to find out whether it landed, as after any commit that returns an error (`outcome_unknown` when that cannot be read).
+- **A load that fails or is cancelled** leaves the target untouched and at most a load table, which scoot tries to drop. The first failure stops the other load connections.
+- **Errors.** As for a SQL Server source: the server's message, then `(SQL Server error N, state S)`, with procedure and line when there are any. `sql_error_number` is the first error of the reply of severity 11 or higher. `lock_timeout` is SQL Server's error 1222 anywhere in the reply.
+- **A failed load** is `load_failed`, and its message starts `the load into <table> failed:`, naming the load table, followed by the first error only.
+- **A value scoot cannot send** is a `load_failed` that calls itself a fault in scoot and names the column and the kind of value: the check before writing should have stopped it. Please report it, with the target column's type.
+- **Speed.** The build is held to 1.25 times the time the `mssql` extension took to load the same table over the same number of connections, measured on a CI runner. That is what the build is held to, not a promise for your tables.
+
+Tested: SQL Server 2019, in CI; a load table made and loaded through the driver, on SQL Server 2019 and 2017. Not tested: a lock held for an hour over a real network, and a server whose messages are not in English.
 
 ## SSAS sources
 
@@ -101,6 +250,8 @@ Scoot retries nothing itself, apart from an SSAS source's chunks (see [SSAS sour
 - the **JSON log lines** (`--log-format json` or `SCOOT_LOG_FORMAT=json`): the field names `time`, `level`, `msg`, `run_id`, `event`, and where they apply `pipeline`, `stage`, `rows`, `duration_ms`, `outcome`, `counts` (on the line that ends a run: `succeeded`, `failed`, `skipped`, `interrupted`, `not_started`), `error`, and every `event` value;
 - every **code set**: block, skip, warning, action, error and check codes.
 
+A pipeline's error carries SQL Server's number in `sql_error_number` when SQL Server refused a statement, a bulk copy of the load included.
+
 **Not stable: every text form** (the `plan` table, `status` rows, `doctor` and `validate` lines, text log lines). **Do not parse them.** Read `--format json`, the JSON log or the exit code.
 
 Output streams: stdout carries only a command's result; stderr carries the log and errors. `run` has no result document: everything it prints is a log line on stderr, ending with a closing line that names the run id and outcome. With `--format json`, exit 0 or 1 means the document is complete and exit 2 means stdout is empty.
@@ -109,7 +260,9 @@ Passwords: before any line is written, on both streams, every occurrence of the 
 
 ## The checks before a first run
 
-`scoot doctor` is read-only and runs every check it can, even after one fails: engine and extension versions, the CA bundle, the temp directory, the memory limit, every referenced variable, the environment's connection, the state schema, each database, the right to create schemas, and every source. A warning (an orphan load table, a target whose pipeline is gone) never changes its exit code. `plan` needs read-only credentials for the environment, including the `_scoot` schema, and for each source.
+`scoot doctor` is read-only and runs every check it can, even after one fails: the engine and DuckDB versions, the CA bundle, the temp directory, the memory limit, every referenced variable, the environment's connection, the state schema, each database, the right to create schemas, and every source. A warning (an orphan load table, a target whose pipeline is gone) never changes its exit code. `plan` needs read-only credentials for the environment, including the `_scoot` schema, and for each source.
+
+Every driver is compiled into scoot, so `doctor` always tries the environment and every source whose variables are set.
 
 For an SSAS source, `doctor` looks the instance up when the source names one, logs in and runs one fixed statement, `EVALUATE ROW("ok", 1)`. It never sends a pipeline's own statement. Its message says which step failed: the SQL Server Browser, the instance, the login or the database. A run that fails at the same step says the same.
 

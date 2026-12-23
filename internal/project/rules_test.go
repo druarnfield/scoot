@@ -1,6 +1,7 @@
 package project_test
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -191,4 +192,132 @@ func TestPipelineNamesAreUniqueAcrossDirectories(t *testing.T) {
 	})
 	wantProblems(t, load(t, f),
 		`pipelines/sales/fact_activity.yaml:1: the pipeline name "fact_activity" is already taken by pipelines/finance/fact_activity.yaml`)
+}
+
+// Oracle's encryption keys (ADR 0017): a key that can have no effect is
+// refused, and nothing else is. No pairing of tcps with the native keys is.
+func TestOracleEncryptionKeysThatCanHaveNoEffectAreRefused(t *testing.T) {
+	const path = "sources/oracle_prod.yaml"
+	const noTCPS = "it has no effect without tcps: true"
+	for name, c := range map[string]struct {
+		keys string // from line 7 of the source file
+		want []string
+	}{
+		"trust without tcps":              {"trust_server_certificate: true\n", []string{":7: trust_server_certificate: " + noTCPS}},
+		"trust false without tcps":        {"trust_server_certificate: false\n", []string{":7: trust_server_certificate: " + noTCPS}},
+		"trust with tcps false":           {"tcps: false\ntrust_server_certificate: true\n", []string{":8: trust_server_certificate: " + noTCPS}},
+		"a wallet without tcps":           {"wallet: /etc/wallet\n", []string{":7: wallet: " + noTCPS}},
+		"a wallet reference without tcps": {"wallet: {env: W}\n", []string{":7: wallet: " + noTCPS}},
+		"trust with a wallet":             {"tcps: true\ntrust_server_certificate: true\nwallet: /etc/wallet\n", []string{":9: wallet: it has no effect with trust_server_certificate: true"}},
+		"both without tcps":               {"trust_server_certificate: true\nwallet: /etc/wallet\n", []string{":7: trust_server_certificate: " + noTCPS, ":8: wallet: " + noTCPS}},
+		"an empty wallet":                 {"tcps: true\nwallet: \"\"\n", []string{":8: wallet: must not be empty"}},
+		"an unknown level":                {"native_encryption: on\n", []string{`:7: native_encryption: "on" is not one of accepted, rejected, requested, required`}},
+		"a level in capitals":             {"data_integrity: REQUIRED\n", []string{`:7: data_integrity: "REQUIRED" is not one of accepted, rejected, requested, required`}},
+
+		"tcps alone":                     {"tcps: true\n", nil},
+		"trust with tcps":                {"tcps: true\ntrust_server_certificate: true\n", nil},
+		"a wallet with tcps":             {"tcps: true\nwallet: /etc/wallet\n", nil},
+		"a wallet and no trust":          {"tcps: true\ntrust_server_certificate: false\nwallet: /etc/wallet\n", nil},
+		"left to the run by a reference": {"tcps: {env: T}\ntrust_server_certificate: true\n", nil},
+		"left to the run by another":     {"tcps: true\ntrust_server_certificate: {env: T}\nwallet: /etc/wallet\n", nil},
+		"levels by reference":            {"native_encryption: {env: N}\ndata_integrity: {env: D}\n", nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := validProject()
+			f[path] += c.keys
+			want := make([]string, len(c.want))
+			for i, w := range c.want {
+				want[i] = path + w
+			}
+			wantProblems(t, load(t, f), want...)
+		})
+	}
+	for _, tcps := range []string{"true", "false"} {
+		for _, native := range []string{"accepted", "rejected", "requested", "required"} {
+			for _, integrity := range []string{"accepted", "rejected", "requested", "required"} {
+				f := validProject()
+				f[path] += "tcps: " + tcps + "\nnative_encryption: " + native + "\ndata_integrity: " + integrity + "\n"
+				wantProblems(t, load(t, f))
+			}
+		}
+	}
+}
+
+// SQL Server's encryption keys (ADR 0017), the same on an environment and on
+// a source: a key that can have no effect is refused, and nothing else is.
+func TestSQLServerEncryptionKeysThatCanHaveNoEffectAreRefused(t *testing.T) {
+	const underDisable = "it has no effect with encrypt: disable"
+	cases := map[string]struct {
+		keys []string
+		// want is each problem, after the number of its key's line counted
+		// from 1: "2 certificate: …".
+		want []string
+	}{
+		"a certificate with a pinned one":     {[]string{"certificate: /c/ca.pem", "server_certificate: /c/server.pem"}, []string{"1 certificate: it has no effect with server_certificate"}},
+		"the same by references":              {[]string{"certificate: {env: A}", "server_certificate: {env: B}"}, []string{"1 certificate: it has no effect with server_certificate"}},
+		"a host name with a pinned one":       {[]string{"host_name_in_certificate: h", "server_certificate: /c/server.pem"}, []string{"1 host_name_in_certificate: it has no effect with server_certificate"}},
+		"trust with a host name":              {[]string{"trust_server_certificate: true", "host_name_in_certificate: h"}, []string{"1 trust_server_certificate: true…host_name_in_certificate"}},
+		"trust with a certificate":            {[]string{"trust_server_certificate: true", "certificate: /c/ca.pem"}, []string{"2 certificate: it has no effect with trust_server_certificate: true"}},
+		"trust with a pinned certificate":     {[]string{"trust_server_certificate: true", "server_certificate: /c/server.pem"}, []string{"1 trust_server_certificate: it has no effect with server_certificate"}},
+		"trust with strict":                   {[]string{"encrypt: strict", "trust_server_certificate: true"}, []string{"2 trust_server_certificate: it has no effect with encrypt: strict"}},
+		"trust with disable":                  {[]string{"encrypt: disable", "trust_server_certificate: true"}, []string{"2 trust_server_certificate: " + underDisable}},
+		"trust false with disable":            {[]string{"encrypt: disable", "trust_server_certificate: false"}, []string{"2 trust_server_certificate: " + underDisable}},
+		"a host name with disable":            {[]string{"encrypt: disable", "host_name_in_certificate: h"}, []string{"2 host_name_in_certificate: " + underDisable}},
+		"a certificate with disable":          {[]string{"encrypt: disable", "certificate: {env: A}"}, []string{"2 certificate: " + underDisable}},
+		"a pinned certificate with disable":   {[]string{"encrypt: disable", "server_certificate: /c/server.pem"}, []string{"2 server_certificate: " + underDisable}},
+		"tls_min with disable":                {[]string{"encrypt: disable", "tls_min: 1.2"}, []string{"2 tls_min: " + underDisable}},
+		"trust and a host name with disable":  {[]string{"encrypt: disable", "trust_server_certificate: true", "host_name_in_certificate: h"}, []string{"2 trust_server_certificate: " + underDisable, "3 host_name_in_certificate: " + underDisable}},
+		"a certificate named .crt":            {[]string{"certificate: /c/ca.crt"}, []string{`1 certificate: "/c/ca.crt" must end in .pem or .der`}},
+		"a pinned certificate with no ending": {[]string{"server_certificate: /c/server"}, []string{`1 server_certificate: "/c/server" must end in .pem or .der`}},
+		"an empty certificate":                {[]string{`certificate: ""`}, []string{"1 certificate: must not be empty"}},
+		"an empty pinned certificate":         {[]string{`server_certificate: ""`}, []string{"1 server_certificate: must not be empty"}},
+		"encrypt true":                        {[]string{"encrypt: true"}, []string{`1 encrypt: "true" is not one of mandatory, optional, disable, strict`}},
+		"encrypt in capitals":                 {[]string{"encrypt: Mandatory"}, []string{`1 encrypt: "Mandatory" is not one of`}},
+		"an unknown tls_min":                  {[]string{"tls_min: 1.4"}, []string{`1 tls_min: "1.4" is not one of 1.0, 1.1, 1.2, 1.3`}},
+		"tls_min as the driver would not":     {[]string{"tls_min: tls1.2"}, []string{`1 tls_min: "tls1.2" is not one of 1.0, 1.1, 1.2, 1.3`}},
+
+		"nothing":                           {nil, nil},
+		"mandatory":                         {[]string{"encrypt: mandatory"}, nil},
+		"optional with trust":               {[]string{"encrypt: optional", "trust_server_certificate: true"}, nil},
+		"disable alone":                     {[]string{"encrypt: disable"}, nil},
+		"strict with a certificate":         {[]string{"encrypt: strict", "certificate: /c/ca.pem", "host_name_in_certificate: h", "tls_min: 1.3"}, nil},
+		"strict without trust":              {[]string{"encrypt: strict", "trust_server_certificate: false"}, nil},
+		"a certificate and a host name":     {[]string{"certificate: ca.der", "host_name_in_certificate: h"}, nil},
+		"an ending in capitals":             {[]string{"certificate: /c/CA.PEM"}, nil},
+		"a pinned certificate, trust false": {[]string{"server_certificate: /c/server.pem", "trust_server_certificate: false"}, nil},
+		"tls_min plain":                     {[]string{"tls_min: 1.0"}, nil},
+		"tls_min quoted":                    {[]string{`tls_min: "1.1"`}, nil},
+		"references":                        {[]string{"encrypt: {env: E}", "certificate: {env: C}", "tls_min: {env: M}"}, nil},
+		"left to the run by encrypt":        {[]string{"encrypt: {env: E}", "trust_server_certificate: true", "tls_min: 1.2"}, nil},
+		"left to the run by trust":          {[]string{"trust_server_certificate: {env: T}", "certificate: /c/ca.pem", "encrypt: strict"}, nil},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			check := func(path string, before int, f files) {
+				t.Helper()
+				want := make([]string, len(c.want))
+				for i, w := range c.want {
+					line, message, _ := strings.Cut(w, " ")
+					n, err := strconv.Atoi(line)
+					if err != nil {
+						t.Fatal(err)
+					}
+					want[i] = path + ":" + strconv.Itoa(before+n) + ": " + message
+				}
+				wantProblems(t, load(t, f), want...)
+			}
+			// On the source, from line 6 of its file.
+			f := validProject().replace(t, "sources/erp.yaml", "trust_server_certificate: true\n", "")
+			for _, key := range c.keys {
+				f["sources/erp.yaml"] += key + "\n"
+			}
+			check("sources/erp.yaml", 5, f)
+			// On the environment prod, from line 21.
+			f = validProject()
+			for _, key := range c.keys {
+				f[projectPath] += "    " + key + "\n"
+			}
+			check(projectPath, 20, f)
+		})
+	}
 }

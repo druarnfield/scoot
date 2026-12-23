@@ -1,85 +1,76 @@
 package mssql
 
 import (
+	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 )
 
-// The texts are what the extension returned on the dev server.
-func TestAnErrorCarriesTheSQLServerNumberAndTheRawText(t *testing.T) {
-	cases := []struct {
-		name, text string
-		number     int
-		raw        string
+// Each text the driver refuses a handshake with (issue #203), and the advice
+// under the settings in force. The refusals the test servers can make are
+// tested against them (encryption_test.go).
+func TestTheAdviceAfterARefusedHandshakeNamesOnlyWhatCanHelp(t *testing.T) {
+	const (
+		x509      = "TLS Handshake failed: tls: failed to verify certificate: x509: "
+		unknown   = x509 + "certificate signed by unknown authority"
+		noAddress = x509 + "cannot validate certificate for 10.0.0.1 because it doesn't contain any IP SANs"
+		noNames   = x509 + "certificate is not valid for any names, but wanted to match db"
+		legacy    = x509 + "certificate relies on legacy Common Name field, use SANs instead"
+		otherName = x509 + "certificate is valid for db1, not db"
+		expired   = x509 + "certificate has expired or is not yet valid: current time 2026-12-23T00:00:00Z is after 2025-01-01T00:00:00Z"
+		unread    = "TLS Handshake failed: tls: failed to parse certificate from server: x509: malformed certificate"
+		closed    = "TLS Handshake failed: cannot read handshake packet: EOF"
+		reset     = "TLS Handshake failed: cannot read handshake packet: read tcp 127.0.0.1:54500->127.0.0.1:1433: read: connection reset by peer"
+		silent    = "TLS Handshake failed: cannot read handshake packet: read tcp 127.0.0.1:54500->127.0.0.1:1433: i/o timeout"
+	)
+	const (
+		env, ca, pin, name, trust = "SSL_CERT_FILE", "the file certificate names", "et server_certificate to", "host_name_in_certificate to", "trust_server_certificate: true"
+		off, tds8, low            = "encrypt is disable", "encrypt is strict", "tls_min is"
+	)
+	every := []string{env, ca, pin, name, trust, off, tds8, low}
+	for what, c := range map[string]struct {
+		cfg  Config
+		text string
+		want []string
 	}{
-		{
-			"a statement with no rows",
-			"Invalid Input Error: MSSQL execution error: SQL Server error 8134: Divide by zero error encountered.",
-			8134, "Invalid Input Error: MSSQL execution error: SQL Server error 8134: Divide by zero error encountered.",
-		},
-		{
-			"a statement with rows, with DuckDB's caret lines",
-			"Invalid Input Error: SQL Server error [208, severity 16]: Invalid object name 'tempdb.dbo.x'.\n\nLINE 1: SELECT * FROM mssql_scan('env', 'SELECT 1')\n                      ^^^^^",
-			208, "Invalid Input Error: SQL Server error [208, severity 16]: Invalid object name 'tempdb.dbo.x'.",
-		},
-		{
-			"a write through the attached catalog",
-			"IO Error: INSERT failed at statement 0 (rows 0-2): [2628] String or binary data would be truncated in table 'tempdb.dbo.x', column 'name'. Truncated value: 'xxxxxxxxxx'.; rolled back, the 0 row(s) from the batches before it included",
-			2628, "",
-		},
-		{
-			"a timeout has no number",
-			"Invalid Input Error: MSSQL execution error: Query timeout",
-			0, "Invalid Input Error: MSSQL execution error: Query timeout",
-		},
-		{
-			"an aborted transaction has no number",
-			"TransactionContext Error: Current transaction is aborted (please ROLLBACK)",
-			0, "",
-		},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			cause := errors.New(c.text)
-			got := parse(cause)
-			if got.Number != c.number {
-				t.Errorf("Number = %d, want %d", got.Number, c.number)
-			}
-			if c.raw != "" && got.Text != c.raw {
-				t.Errorf("Text = %q, want %q", got.Text, c.raw)
-			}
-			if !errors.Is(got, cause) {
-				t.Error("the error does not wrap its cause")
-			}
-		})
-	}
-	if asError(nil) != nil {
-		t.Error("no error became an error")
-	}
-}
-
-// The refusal is the one the tls-ca-bundle spike recorded; each reason is
-// one the extension gives.
-func TestACertificateRefusalKeepsTheReasonAndAdvisesInTheProjectFilesKeys(t *testing.T) {
-	for _, reason := range []string{"unable to get local issuer certificate", "hostname mismatch", "IP address mismatch", "self-signed certificate"} {
-		refusal := "Invalid Input Error: MSSQL connection validation failed: TLS negotiation failed to sql.scoot.test:1433 - check TLS configuration. " +
-			"Details: TLS handshake failed: certificate verification failed for sql.scoot.test: " + reason
-		got := parse(errors.New(refusal + ". Set TrustServerCertificate=yes to accept this server's certificate without verification, " +
-			"or HostNameInCertificate=<name> if the certificate is valid but issued for a different name")).Text
-		if want := refusal + ". " + CertificateAdvice; got != want {
-			t.Errorf("%s:\n got %q\nwant %q", reason, got, want)
+		"unknown issuer":                        {Config{}, unknown, []string{env, trust}},
+		"unknown issuer, optional":              {Config{Encrypt: "optional"}, unknown, []string{env, trust}},
+		"unknown issuer, strict":                {Config{Encrypt: "strict"}, unknown, []string{env}},
+		"unknown issuer, certificate":           {Config{Certificate: "ca.pem"}, unknown, []string{ca, trust}},
+		"unknown issuer, certificate, strict":   {Config{Certificate: "ca.pem", Encrypt: "strict"}, unknown, []string{ca}},
+		"no address":                            {Config{}, noAddress, []string{name, pin, trust}},
+		"no address, strict":                    {Config{Encrypt: "strict"}, noAddress, []string{name, pin}},
+		"no names":                              {Config{}, noNames, []string{pin, trust}},
+		"only a common name":                    {Config{HostNameInCertificate: "db"}, legacy, []string{pin, trust}},
+		"another name":                          {Config{}, otherName, []string{name, trust}},
+		"expired":                               {Config{}, expired, []string{pin, trust}},
+		"a certificate that cannot be read":     {Config{}, unread, nil},
+		"the same, trusted":                     {Config{TrustServerCertificate: true}, unread, nil},
+		"the same, pinned":                      {Config{ServerCertificate: "s.pem"}, unread, nil},
+		"a certificate text under disable":      {Config{Encrypt: "disable"}, unknown, []string{off}},
+		"closed under disable":                  {Config{Encrypt: "disable"}, closed, []string{off}},
+		"reset under disable":                   {Config{Encrypt: "disable"}, reset, []string{off}},
+		"closed under tls_min":                  {Config{TLSMin: "1.3"}, closed, []string{low}},
+		"closed under tls_min, optional":        {Config{TLSMin: "1.3", Encrypt: "optional"}, closed, []string{low}},
+		"closed under the lowest tls_min":       {Config{TLSMin: "1.0"}, closed, nil},
+		"closed under strict":                   {Config{Encrypt: "strict"}, "TLS Handshake failed: EOF", []string{tds8}},
+		"closed under strict and tls_min":       {Config{Encrypt: "strict", TLSMin: "1.2"}, "TLS Handshake failed: EOF", []string{tds8}},
+		"closed with no key":                    {Config{}, closed, nil},
+		"a server that does not answer in time": {Config{Encrypt: "disable", TLSMin: "1.3"}, silent, nil},
+		"a handshake is not what failed":        {Config{Encrypt: "disable"}, "read tcp: connection reset by peer", nil},
+	} {
+		c.cfg.Host, c.cfg.Port = "db", 1433
+		got := failed(context.Background(), c.cfg, errors.New(c.text), connecting).Error()
+		if !strings.HasPrefix(got, "could not connect to the SQL Server at db:1433: ") {
+			t.Errorf("%s: %q does not say it could not connect", what, got)
 		}
-	}
-	for _, key := range []string{"host_name_in_certificate", "trust_server_certificate", "SSL_CERT_FILE"} {
-		if !strings.Contains(CertificateAdvice, key) {
-			t.Errorf("the advice does not name %s: %q", key, CertificateAdvice)
+		for _, advice := range every {
+			if has, want := strings.Contains(got, advice), slices.Contains(c.want, advice); has != want {
+				t.Errorf("%s: advises %q: %t, want %t: %s", what, advice, has, want, got)
+			}
 		}
-	}
-	// Any other failure is relayed as the extension wrote it.
-	other := "Invalid Input Error: MSSQL connection validation failed: Authentication failed for user 'sa' (server error 18456, state 1)"
-	if got := parse(errors.New(other)); got.Text != other || got.Number != 18456 {
-		t.Errorf("a refused login became %+v", got)
 	}
 }
 

@@ -1,7 +1,8 @@
 // Package ssas reads an SSAS source for the engine: it is the only caller of
-// the XMLA client outside tests, and it owns the table function through
-// which the rows the client read reach DuckDB (SSAS spec #123, sections 8
-// and 14, and ADR 0010).
+// the XMLA client outside tests. The rows the client reads reach DuckDB
+// through the shared table function, package tablefunc (ADR 0015), which
+// this package's reader feeds a decoded batch at a time (SSAS spec #123,
+// sections 8 and 14).
 //
 // The order is fixed. Open logs in; Query sends a statement and returns once
 // its schema block is read, so its columns are known before any row; only

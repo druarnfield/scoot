@@ -15,15 +15,6 @@ type Options struct {
 	StagePoints StagePoints
 }
 
-// EnvExtensionDir names the variable that overrides the extension directory.
-// The image never sets it: the directory is the fixed image path. It exists so
-// the tests can point the engine at a cached install.
-const EnvExtensionDir = "SCOOT_EXTENSION_DIR"
-
-// DefaultExtensionDir is the fixed path of the extension directory in the
-// image.
-const DefaultExtensionDir = "/opt/scoot/extensions"
-
 // Sink receives events. The engine calls it synchronously and in order, never
 // from two goroutines at once for one run.
 type Sink interface {

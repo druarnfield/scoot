@@ -1,3 +1,3 @@
-// Package duck opens the in-memory DuckDB, loads the extensions from the
-// extension directory and checks their versions against the lock.
+// Package duck opens the in-memory DuckDB every operation works in. The
+// DuckDB loads no extension, and can install or load none by itself.
 package duck

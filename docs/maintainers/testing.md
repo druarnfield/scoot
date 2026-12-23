@@ -4,26 +4,47 @@ There are three kinds of test (the step 1 spec, Testing Decisions), and one comm
 
 | Command | Runs | Needs |
 |---|---|---|
-| `make test` | Every Go test. A test that needs a database skips itself | The network once, to install the extensions |
+| `make test` | Every Go test. A test that needs a database skips itself | Nothing |
 | `make test-integration` | Every Go test against the test databases, then the crash-safety tests. A database that is missing or unreachable is a failure | Docker |
 | `make test-crash` | Only the crash-safety tests | Docker |
 | `make test-race` | Every Go test against the test databases, under Go's race detector | Docker |
+| `make lint-workflows`, `make lint-shell` | `actionlint` over `.github/workflows/` and `shellcheck` over every tracked `*.sh`: the two lints of `make check`, alone | Nothing |
+| `make test-lint` | That those two lints fail on a workflow with an undefined step output and on a script with an unquoted variable in a test | Nothing |
 | `make test-one RUN='<pattern>' PKG=./internal/<package>` | The tests of one package whose names match the pattern, against the test databases | Docker |
 | `make bench-ssas` | The SSAS benchmarks, which no test run includes: [Benchmarks](benchmarks.md) | Nothing |
-| `make test-image` | The built image's commands as a subprocess, `run` included, against the test databases | Docker |
+| `make test-image` | The built image's commands as a subprocess, `run` included, against the test databases; the Linux binary a release publishes, taken from the image, started on CentOS Stream 9 and Ubuntu 22.04; and the publishing scripts against a throwaway registry | Docker |
 | `make test-ssas`, `make test-ssas-large`, `make test-ssas-dropped`, `make test-ssas-parity` | The live SSAS suite, the cases only the SSAS test VM can run and the parity harness ([below](#the-ssas-test-vms-targets)) | The VM, from the dev machine; Docker for the last two |
 
-Pull request CI (`.github/workflows/pull-request.yml`) runs `make check`, `make test-integration` and `make test-image` in one job, `Tests and image build`, and `make test-race` in a second beside it, `Race detector`. Three more are for SSAS: `SSAS paths` works out whether the change touches the SSAS code, `SSAS live` runs the live suite on a Windows runner when it does, and `SSAS` reports the result under one name ([below](#the-ssas-check-on-a-pull-request)).
+Pull request CI (`.github/workflows/pull-request.yml`) runs `make check`, `make test-integration` and `make test-image` in one job, `Tests and image build`, `make test-race` in a second beside it, `Race detector`, and `make third-party`, the rebuild check of the changed drivers, in a third, `Changed drivers` ([The changed drivers](releasing.md#the-changed-drivers)). Another, `Windows build and tests`, builds `scoot.exe` on Windows, runs the Go tests that need no database there and then a whole pipeline through it ([below](#the-windows-job)). Three more are for SSAS: `SSAS paths` works out whether the change touches the SSAS code, `SSAS live` runs the live suite on a Windows runner when it does, and `SSAS` reports the result under one name ([below](#the-ssas-check-on-a-pull-request)).
+
+## The Windows job
+
+`Windows build and tests` runs on `windows-2025` on every pull request and every push to a ticket or integration branch. Its steps are `.github/actions/windows`, which the release workflow runs too, with the version stamped in, so the `scoot.exe` a release publishes is built and tested as a pull request's is. With the Go version the `Dockerfile` names, `CGO_ENABLED=1` and the MinGW-w64 GCC already on the runner image, it builds `scoot.exe` (`scripts/build-windows.sh`), runs `go vet` (with and without the stage points) and `go test ./...` with no database, and prints the GCC version. Then it installs a SQL Server 2022 engine on the runner and runs the built `scoot.exe` against it.
+
+- **The GCC is not pinned.** It is the runner image's (15.2 when measured). GCC 16 does not link the prebuilt DuckDB of the driver, so a runner image that moves to it shows as a failed build on a pull request.
+- **What stays on Linux:** the bash-driven tests (they skip themselves on Windows), the image tests, the lint, the race detector and every other database test. `go test ./...` runs before the engine is installed, with no `SCOOT_TEST_*` variable set, so every test that needs a database skips itself.
+- **The engine** is installed by `scripts/windows-runner/setup.ps1`, as the SSAS job installs Analysis Services: SQL Server 2022 Developer, with TCP on and a certificate for `localhost` signed by a private CA the script makes. Setup installs it with a security update (KB5136059, build 16.0.1230.4), which the script downloads from the Microsoft Update Catalog, taking a download cut short up where it stopped, and checks against its SHA-256: the ISO's build, 16.0.1000.6, refuses every procedure call of a TDS 8 session, so no run under `encrypt: strict` gets past the state schema's lock there (Microsoft's known issue "RPC calls fail with `Encrypt=Strict`", fixed from 16.0.1050.5). The script fails if the engine is older than that. The install took 276 seconds and the whole set-up 280 (December 2026, Actions run 51156646103); without the update it took 173 and 175 (run 51144239382). It was to leave the pull request for the release workflow and a weekly run if it cost more than about ten minutes; it does not.
+- **The pipeline** is `cmd/scoot/exe_windows_test.go`: every test named `TestExe…`, and one of the driver alone. They run the program that `SCOOT_EXE` names, and skip themselves without it. With it set, a missing server or CA fails them.
+  - The version it was stamped with, and DuckDB's default memory limit as about 78% of the installed memory.
+  - `doctor`, `plan` and two runs of an append pipeline from SQL Server to SQL Server, with the default temp directory.
+  - Ctrl+C during a load: a clean stop within the bound, exit code 130, and a next run that is whole. Ctrl+C goes to every process of a console, so the test gives the run a console of its own.
+  - A process ended as Task Manager ends one: a dead run, which the next run sweeps.
+  - A refused connection's message.
+  - A private CA in the Windows certificate store, and through `SSL_CERT_FILE` and `SSL_CERT_DIR`, which Go reads on Windows from 1.27 on.
+  - A pipeline under `encrypt: strict` (TDS 8) with `certificate`, on the environment and the source, with every connection of the run TDS 8 on the server's side; and the driver scoot carries, connecting so on its own.
+- **What this proves.** Windows is proven by one SQL Server pipeline. Oracle, SQL Server 2019 and 2017, crash safety and the race detector are tested on Linux only.
+- **Line endings.** `.gitattributes` checks every text file out with LF, so the tests that compare committed text (golden files, the JSON schemas) pass on Windows.
+- **Owed by the owner, once:** add `Windows build and tests` to the required status checks of `main`. Until it is done a broken Windows build does not block a merge.
 
 ## The race detector
 
-`make test-race` is `go test -race` over every package, against the test databases. The detector watches scoot's Go code and the DuckDB driver's; it does not see inside DuckDB or the extensions, which are C++. A report is a failure: the test that was running fails with "race detected during execution of test", and the report above it names both goroutines.
+`make test-race` is `go test -race` over every package, against the test databases. The detector watches scoot's Go code and the DuckDB driver's; it does not see inside DuckDB, which is C++. A report is a failure: the test that was running fails with "race detected during execution of test", and the report above it names both goroutines.
 
 It is several times slower than the plain run, so each package has `RACE_TIMEOUT` (30 minutes) in place of `go test`'s ten: `make test-race RACE_TIMEOUT=60m` on a slow machine.
 
 ## One test
 
-In a fresh worktree, one command installs the extensions, starts the test databases if they are not up, and runs a named test with every variable set:
+In a fresh worktree, one command starts the test databases if they are not up, and runs a named test with every variable set:
 
 ```sh
 make test-one RUN='^TestClusteredIndexReadsTheLiveIndex$' PKG=./internal/mssql
@@ -35,21 +56,29 @@ make test-one RUN='^TestClusteredIndexReadsTheLiveIndex$' PKG=./internal/mssql
 
 `make check` runs `gofmt`, `go vet` and the lint, each over the code as released and as built with the stage points. The lint is golangci-lint at the version the Makefile pins: `make check` downloads that release once into `.cache/bin`, checks it against the hash beside the version, and runs it with `.golangci.yml`. CI does the same, so every machine lints with the same linter and the same checks.
 
+Beside it `make check` runs `actionlint` over `.github/workflows/` and `shellcheck` over every shell script the repository tracks (`scripts/`, `scripts/agents/`, the fixtures' scripts, the rest), each at a version and archive hash the Makefile pins and fetched into `.cache/bin` as golangci-lint is. `actionlint` runs `shellcheck` over each workflow's `run:` steps as well. It does not read a composite action's `action.yml` (it takes the file for a workflow), so `.github/actions/` is not linted. The `Format, vet and lint` step of the `Pull request` workflow runs `make check`, so it runs both, and then `make test-lint`. Fix a finding before you silence it: a `# shellcheck disable=SCnnnn` carries its reason on the same line or the one above.
+
 `.golangci.yml` says why each exclusion is there. Fix a finding before you exclude it. The complexity limit sits one above the worst function that is not excluded by name, so a function that grows past it fails the check.
 
 ## The test databases
 
 `compose.yaml` is the one compose file, used locally and in CI. `make databases` starts it and waits until each service answers; `make databases-down` stops them and deletes their data.
 
+The fixtures the services mount are not read from the tree: `make databases` first copies them from `internal/testdb/testdata/` into one directory outside every worktree, `SCOOT_TEST_FIXTURES` (by default `~/.cache/scoot-test`), and `compose.yaml` mounts them from there. A path inside the tree differs from worktree to worktree, and compose would recreate the shared containers each time another tree started them; from one directory, every tree at the same commit gives each service the same definition. A file is rewritten only when it differs, and in place, since a running container holds the file it mounts. `make test-databases` checks all of this without starting a container. Started by hand, `docker compose up` needs `make databases-fixtures` first.
+
 | Service | Is | Published on |
 |---|---|---|
 | `mssql2019` | SQL Server 2019: the target, and a source | `127.0.0.1:11433` |
 | `mssql2017` | SQL Server 2017: a source only | `127.0.0.1:11434` |
-| `oracle` | Oracle XE 21c: a source only | `127.0.0.1:11521` |
+| `oracle` | Oracle XE 21c: a source only | `127.0.0.1:11521`, and TCPS on `11524` |
+
+`mssql2017` presents a certificate that names `localhost`, `127.0.0.1` and `::1`, signed by a CA made for the tests; `mssql2019` keeps the nameless one SQL Server makes for itself at each start, which the tests of the certificate advice lean on. The certificate, its key, the CA files and the `mssql.conf` that names them are throwaway fixtures in `internal/testdb/testdata/mssql-tls/`, good until 2046; `make.sh` there makes them again.
+
+An init script gives the `oracle` service's listener its TCPS address on the container's first start (`internal/testdb/testdata/oracle-tcps/listener.sh`), and the service is healthy only once that address serves the database. The certificate names `localhost`. The server's wallet, the CA file and the client wallets are throwaway fixtures beside the script, good until 2046; `make.sh` there makes them again. A container started before the TCPS address was added has none: `make databases` makes it anew.
 
 A fourth service, `oracle-codepage`, is opt-in: an Oracle Free 26ai whose pluggable database `FREEPDB1` has the character set `WE8MSWIN1252`, on `127.0.0.1:11522`. `make databases` does not start it and CI does not run it. `make database-codepage` starts it, `make database-codepage-stop` stops it, and `make test-one-codepage` is `make test-one` with the Oracle tests reading it. Read `docs/agents/oracle-codepage.md` first.
 
-The ports are away from 1433 and 1521 so your own servers can keep those. Change one with `SCOOT_TEST_MSSQL_PORT`, `SCOOT_TEST_MSSQL2017_PORT` or `SCOOT_TEST_ORACLE_PORT`. The containers' password is a throwaway in the Makefile and the compose file; it guards nothing, because the containers hold only what the tests create.
+The ports are away from 1433 and 1521 so your own servers can keep those. Change one with `SCOOT_TEST_MSSQL_PORT`, `SCOOT_TEST_MSSQL2017_PORT`, `SCOOT_TEST_ORACLE_PORT` or `SCOOT_TEST_ORACLE_TCPS_PORT`. The containers' password is a throwaway in the Makefile and the compose file; it guards nothing, because the containers hold only what the tests create.
 
 ## How a test finds a database
 
@@ -57,11 +86,11 @@ Through environment variables, read by `internal/testdb`. `make test-integration
 
 | Variable | Default | |
 |---|---|---|
-| `SCOOT_EXTENSION_DIR` | | Where the extensions are installed. `make` sets it |
 | `SCOOT_TEST_MSSQL_PASSWORD` | | Unset means there is no SQL Server 2019, and the tests that need it skip |
 | `SCOOT_TEST_MSSQL_HOST`, `_PORT`, `_USER` | `127.0.0.1`, `11433`, `sa` | |
 | `SCOOT_TEST_MSSQL2017_PASSWORD`, `_HOST`, `_PORT`, `_USER` | as above, port `11434` | |
 | `SCOOT_TEST_ORACLE_PASSWORD`, `_HOST`, `_PORT`, `_SERVICE`, `_USER` | port `11521`, service `XEPDB1`, user `system` | |
+| `SCOOT_TEST_ORACLE_TCPS_PORT` | | The same Oracle's TCPS port on `localhost`. Unset means it has none, and the TCPS tests skip. `make test-one-codepage` leaves it unset |
 | `SCOOT_TEST_REQUIRE_DATABASES` | | `1` makes all three databases required: a missing one fails the run instead of skipping tests |
 
 Never put a real server's password in a file in the repository. Export it from wherever you keep it.
@@ -79,14 +108,15 @@ Oracle is a source only: scoot keeps no state there, so there is nothing whose s
 
 ## Writing an integration test
 
-- Give the package a test main: `func TestMain(m *testing.M) { os.Exit(testdb.Main(m)) }`. Before any test runs it checks that every database the variables name is reachable, waiting while one is still starting, and when the tests are done it drops the binary's database. A fixture fails in a package without it.
-- Start each test with `f := testdb.New(t)`. The fixture has a project name and a schema no other test has, in the binary's database, so the test has its own state rows and its own tables, and can run in parallel with every other test. Everything in the schema, and the project's state rows, are dropped when the test ends.
+- Give the package a test main: `func TestMain(m *testing.M) { os.Exit(testdb.Main(m)) }`, in a file whose first line is `//go:debug x509negativeserial=1`. A SQL Server 2017 that is given no certificate, unlike the compose one, makes itself one with a random serial number when it starts, and Go refuses one that is negative even where the certificate is trusted unread; without the line `testdb.Main` fails and says so. Scoot itself is built to take such a certificate too, by the `godebug` line of `go.mod`, from the SQL Server read cutover on (whether it keeps that is the owner's to say); the line in the test main holds for the tests whatever becomes of that one. Before any test runs it checks that every database the variables name is reachable, waiting while one is still starting, and when the tests are done it drops the binary's database. A fixture fails in a package without it.
+- Start each test with `f := testdb.New(t)`. The fixture has a project name and a schema no other test has, in the binary's database, so the test has its own state rows and its own tables, and can run in parallel with every other test. Everything in the schema, and the project's state rows, are dropped when the test ends. The schema itself stays, empty, until the binary's database is dropped; no test drops a schema.
 - `f.ProjectFile()` and `f.SourceFile()` are project files for that fixture; `f.Env()` is the variables they refer to. Drive the engine in-process with them, as `internal/engine/local/run_test.go` does.
-- A test that reads Oracle also starts with `o := testdb.NewOracle(t)`. Its tables live in the `SCOOT_TEST` schema, which the harness creates, under names no other test has: `o.CreateTable(name, columns)` makes one and drops it when the test ends, `o.Exec` runs an `INSERT`, `o.Admin` anything else (name what it made to `o.Dropping`). `o.SourceFile()` and `o.Env()` are the source file and its variables. `o.Version()` is the server's major version: skip a cell whose type the server lacks (`BOOLEAN` and `VECTOR` need 23ai; the compose file's Oracle is XE 21c).
+- A test that reads Oracle also starts with `o := testdb.NewOracle(t)`. Its tables live in the `SCOOT_TEST` schema, which the harness creates, under names no other test has: `o.CreateTable(name, columns)` makes one and drops it when the test ends, `o.Exec` runs an `INSERT`, `o.Admin` anything else (name what it made to `o.Dropping`). `o.Query` gives a query's rows. These statements go through go-ora, on the harness's own connection, whatever scoot itself reads Oracle with: what checks a load is not what made it. Each is committed when it returns, and every session is at `+00:00`, so a timestamp written with no time zone means the same on every machine. No fixture or check uses `oracle_scanner`: only the Oracle read floor installs it, at test time and on purpose, as the yardstick a newer go-ora is measured against, as the SQL Server write floor installs `mssql` ([Benchmarks](benchmarks.md)); nothing in the product or the pull-request suite loads an extension. A test of the access package opens scoot's own connection (`connected` in `internal/oracle/oracle_test.go`). `o.SourceFile()` and `o.Env()` are the source file and its variables. `o.Version()` is the server's major version: skip a cell whose type the server lacks (`BOOLEAN` and `VECTOR` need 23ai; the compose file's Oracle is XE 21c).
 - SQL Server 2017 is a source only. `old := f.SQLServer2017()` gives the test a schema of the same name there, in a database of the same name as the binary's, with its own `Exec`, `Query` and `SourceFile`; the test is skipped when no SQL Server 2017 is named. The type cell matrix in `internal/engine/local/types_test.go` runs against both servers this way.
 - Write fixture rows out row by row. Generate rows only for a volume test or the 100,000-row slice boundary.
 - A test that needs the state schema missing, or at a version of its choosing, cannot share its binary's database with the binary's other tests: `testdb.NewDatabase(t)` gives it a database of its own. A test that makes a database itself (one with another collation, say) starts its name with `testdb.Database()` and drops it when it ends.
-- There is no Go SQL Server driver in scoot, and none in the tests: fixture and checking statements go through `f.Exec` and `f.Query`, which use the same extension the engine does.
+- Fixture and checking statements on SQL Server go through [go-mssqldb](https://github.com/microsoft/go-mssqldb) (scoot's copy, [The changed drivers](releasing.md#the-changed-drivers)) and its ordinary rows, and never through what the engine under test uses: `f.Exec`, `f.Query`, and `f.Begin` for a session of its own that holds a transaction or one of scoot's locks. A database of the test's own (`testdb.NewDatabase`) has the same three. `Server()` on either is scoot's own connection: only for calling scoot's code that takes one, never for a fixture or a check. `f.Conn` is a driver connection of the test's own, for a test of the changes scoot makes to go-mssqldb.
+- In the product `internal/mssql` is the only importer of go-mssqldb. Beside it only `internal/testdb` imports it. A test imports a driver (go-mssqldb, go-ora or DuckDB's) only where its package may, or where the short list `testDrivers` in `internal/imports_test.go` names the file and says why: today the Windows job's test of go-mssqldb alone (`cmd/scoot/exe_windows_test.go`) and the encoder's test through the changed bulk copy (`internal/mssql/encoder/cells_test.go`). Every file is read whatever its build constraints, so a new test that imports a driver elsewhere fails the rule.
 
 ## Crash safety and the stage points
 
@@ -102,9 +132,9 @@ At each point, for full, append and group replace, a test:
 
 Each then runs again under the same run key and checks the sweep, the state rows, the load table and that no row was loaded twice. An error returned at `after_commit` stands for a `COMMIT` that landed and still answered with an error: scoot reads the pipeline run's row again and believes it.
 
-## Asynchronous preemption is off
+## The preemption signal
 
-Every process that links `internal/duck` (scoot, the extension installer, and the test binary of any package that imports it) starts itself again at once with `asyncpreemptoff=1` added to `GODEBUG`, unless `GODEBUG` already sets `asyncpreemptoff`. Otherwise Go's preemption signal can interrupt the `mssql` extension while it waits on a socket, and the read fails at random with "Failed to receive TDS packet", "Connection closed while waiting for COLMETADATA" or "Poll failed: Interrupted system call" (ADR 0009). Nothing needs setting for `make` or for `go test` run directly. If you see those errors, check `GODEBUG` first: `asyncpreemptoff=0` turns the protection off, as does a debugger that does not follow the restart (set `GODEBUG=asyncpreemptoff=1` yourself before attaching one).
+Go stops a goroutine that has run too long by sending its thread `SIGURG`. Scoot once ran with that turned off, because the `mssql` extension lost connections to the signal (ADR 0009). It runs with it on now, and so does the suite. `TestEveryPathToADatabaseTakesThePreemptionSignal` (`internal/testdb`, Linux only) is the probe that allowed the change: it sends `SIGURG` to every thread of the process every 50 ms while an Oracle read, a SQL Server read, the control transaction and a bulk load each run 10 times, and every run must pass. If a new driver or a C library that waits on a socket fails it, read ADR 0009 before anything else.
 
 ## The live SSAS suite
 
