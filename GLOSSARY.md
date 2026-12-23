@@ -72,6 +72,22 @@ _Avoid_: Partition, slice, chunk (a chunk is a part of the read)
 The strategy under which every group present in the extract replaces that group's rows in the target. Groups absent from the extract are left alone.
 _Avoid_: Partition overwrite, delete-insert, replace-every-group as a description of full
 
+**Merge**:
+The strategy under which each row of the extract replaces the target's row with the same key, or is added if there is none. Rows absent from the extract are left alone.
+_Avoid_: Upsert, sync; "merge" for adding rows without a key (that is append)
+
+**Watermark**:
+The greatest value of one declared column among the rows loaded so far, past which the next extract reads. It is load state.
+_Avoid_: Cursor, bookmark, high-water mark, checkpoint
+
+**Window**:
+The most recent periods that a pipeline run reads again in case the source has changed them, counted back from the newest period loaded.
+_Avoid_: Lookback, overlap, date range
+
+**Fingerprint**:
+A hash and row count that stand for all the rows of one group, by which a pipeline run tells whether the group has changed since it was last loaded. It is load state.
+_Avoid_: Checksum, signature, row hash (a fingerprint covers a group)
+
 ### Target tables
 
 **Target definition**:
@@ -108,6 +124,10 @@ _Avoid_: Task, step
 One of the four parts of a pipeline run, always in this order: extract (read the source), check (test the extract against the target definition), load (fill the load table) and apply (change the target). Only apply touches the target.
 _Avoid_: Step, phase; "swap" for the last stage (a swap is what full does during apply)
 
+**Declared check**:
+A test of the extract that a pipeline's author declares, such as a minimum row count. It is carried out within its own pipeline run and can stop that run before the target changes, or only warn.
+_Avoid_: "Check" alone (check is a stage, in which scoot also makes tests of its own), data test, assertion, quality rule
+
 **Outcome**:
 How a run or pipeline run ended: succeeded, failed, skipped or interrupted. A run is never skipped; a pipeline run is skipped when its pipeline is protected under a full refresh or has already succeeded under the run key.
 _Avoid_: Status (the command that shows outcomes), state, result
@@ -139,6 +159,22 @@ _Avoid_: Locked, frozen
 **Managed target**:
 A target that scoot created and has a record of. Scoot writes only to managed targets.
 _Avoid_: Owned table, scoot table
+
+**Scoot's records**:
+Everything scoot records in an environment about its runs and its targets. There are three kinds: load state, the run record and the target record. The state schema is the place that holds them.
+_Avoid_: Metadata (what a source or SQL Server says about its own tables), state (alone), "state schema" for the records themselves
+
+**Load state**:
+What scoot records about how the rows a target holds were loaded, so that the next pipeline run into that target loads correctly. It is replaced when those rows are discarded. The run record is not load state.
+_Avoid_: Metadata, state (alone), checkpoint
+
+**Run record**:
+What scoot keeps in an environment about each run and pipeline run: what was asked, what happened and how it ended. It is an account of the past; only the run key's skip lets it change what a later run loads.
+_Avoid_: History, log (the log is what a run prints as it goes), audit trail
+
+**Target record**:
+What scoot keeps in an environment about each managed target itself: that scoot created it, and its target definitions over time. How its rows were loaded is load state.
+_Avoid_: Catalogue, schema history
 
 ### Releasing
 
