@@ -69,3 +69,7 @@ $env:SCOOT_DEV_HOST = "sql01"   # and every other variable the project refers to
 Exit codes: 0 did its job and found nothing bad; 1 did its job and reports a problem (a failed pipeline run, a blocked plan); 2 could not do its job. SQL Server connections are encrypted by default, and an Oracle connection is as the server and the author's settings make it. Scoot writes only to targets it created, and retries nothing itself: recovery is running it again.
 
 The project's [foundations document](docs/project-foundations.md) records where scoot came from and what was measured before it was built.
+
+## Licence
+
+Scoot's own code is licensed under the Apache License 2.0: [LICENSE](LICENSE), with the copyright line in [NOTICE](NOTICE). The copies of the Go drivers in `third_party/` keep their upstream licences, MIT for go-ora and BSD-3-Clause for go-mssqldb, and scoot's changes to them are under those licences too. The SSAS client in `internal/xmla/` is a derivative of the xmla extension under the Apache License 2.0, with its own [licence](internal/xmla/LICENSE) and [attribution](internal/xmla/ATTRIBUTION.md). Every module linked in is under its own licence, whose text each release carries.

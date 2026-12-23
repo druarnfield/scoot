@@ -47,20 +47,21 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 			"Oracle encryption":     {"`tcps`", "`trust_server_certificate`", "`wallet`", "`native_encryption`", "`data_integrity`", "cwallet.sso", "never the login"},
 		}},
 		{"docs/operations.md", map[string][]string{
-			"CA bundle":            {"SSL_CERT_FILE", "65532"},
-			"certificate keys":     {"host_name_in_certificate", "trust_server_certificate"},
-			"SQL Server over TLS":  {"SQL Server connections are encrypted by default", "`tls_min` says otherwise", "a load under `encrypt: strict` with `certificate`", "`encrypt: strict` is not tested on Linux"},
-			"on Windows":           {"`scoot` under the user's temp directory", "Ctrl+C", "143 is Linux only", "Task Manager", "Windows certificate store", "in place of the store"},
-			"Oracle over TLS":      {"as the server and the author's settings make it", "ORA-12660", "unpatched Oracle 19c", "Not tested: a patched 19c, release 23 over TCPS"},
-			"TCP Keep Alive":       {"TCP Keep Alive", "30 seconds"},
-			"loading without GHCR": {"docker save", "docker load"},
-			"working data":         {"SCOOT_TEMP_DIR", "SCOOT_MEMORY_LIMIT", "80% of the machine's memory", "cgroup", "about 78%"},
-			"the binaries":         {"linux-amd64.tar.gz", "windows-amd64.zip", "SHA256SUMS", "sha256sum --check", "Get-FileHash", "glibc 2.34", "Enterprise Linux 8", "ATTRIBUTION.md"},
-			"an unsigned exe":      {"Neither binary is signed", "SmartScreen", "antivirus"},
-			"what Windows proves":  {"one SQL Server pipeline", "Oracle read is untested on Windows"},
-			"the engine's version": {"the engine's version exactly", "where that version's release is"},
-			"recovery":             {"run it again"},
-			"stable contracts":     {"exit codes", "--format json", "do not parse"},
+			"CA bundle":              {"SSL_CERT_FILE", "65532"},
+			"certificate keys":       {"host_name_in_certificate", "trust_server_certificate"},
+			"SQL Server over TLS":    {"SQL Server connections are encrypted by default", "`tls_min` says otherwise", "a load under `encrypt: strict` with `certificate`", "`encrypt: strict` is not tested on Linux"},
+			"on Windows":             {"`scoot` under the user's temp directory", "Ctrl+C", "143 is Linux only", "Task Manager", "Windows certificate store", "in place of the store"},
+			"Oracle over TLS":        {"as the server and the author's settings make it", "ORA-12660", "unpatched Oracle 19c", "Not tested: a patched 19c, release 23 over TCPS"},
+			"TCP Keep Alive":         {"TCP Keep Alive", "30 seconds"},
+			"loading without GHCR":   {"docker save", "docker load"},
+			"working data":           {"SCOOT_TEMP_DIR", "SCOOT_MEMORY_LIMIT", "80% of the machine's memory", "cgroup", "about 78%"},
+			"the binaries":           {"linux-amd64.tar.gz", "windows-amd64.zip", "SHA256SUMS", "sha256sum --check", "Get-FileHash", "glibc 2.34", "Enterprise Linux 8", "ATTRIBUTION.md"},
+			"the archive's licences": {"`LICENSE` and `NOTICE`", "Apache License 2.0", "`internal/xmla/LICENSE`"},
+			"an unsigned exe":        {"Neither binary is signed", "SmartScreen", "antivirus"},
+			"what Windows proves":    {"one SQL Server pipeline", "Oracle read is untested on Windows"},
+			"the engine's version":   {"the engine's version exactly", "where that version's release is"},
+			"recovery":               {"run it again"},
+			"stable contracts":       {"exit codes", "--format json", "do not parse"},
 		}},
 		{"docs/airflow.md", map[string][]string{
 			"templated environment": {"environment", "Connections"},
@@ -74,6 +75,7 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 		{"README.md", map[string][]string{
 			"image or binary": {"container **image**", "**binary**", "Linux or Windows", "installing the binary or loading the image", "this machine or container can run the project"},
 			"native calls":    {"\nscoot plan\n", "$env:SCOOT_DEV_HOST"},
+			"the licence":     {"Apache License 2.0", "](LICENSE)", "](NOTICE)", "`third_party/`"},
 		}},
 		{"GLOSSARY.md", map[string][]string{
 			"a release":  {"published as an image and two binaries"},
@@ -85,6 +87,7 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 			"version rules":   {"is a **minor** release", "is a **patch** release"},
 			"moving Go":       {"GO_VERSION", "GO_SHA256"},
 			"a rehearsal":     {"rehearsal"},
+			"licences":        {"`NOTICE`", "Apache License 2.0", "contributed under that upstream's licence"},
 		}},
 	}
 	for _, c := range cases {
@@ -295,6 +298,19 @@ func TestTheFloorWorkflowsRunOnAPushToFloorBranches(t *testing.T) {
 	for _, w := range []string{"push the branch as `floor/<name>`", "run it twice", "delete the branch"} {
 		if !strings.Contains(text, w) {
 			t.Errorf("docs/maintainers/benchmarks.md: does not contain %q", w)
+		}
+	}
+}
+
+// Scoot has had a licence of its own since #235; no document may still say it
+// has none.
+func TestNoDocSaysScootHasNoLicence(t *testing.T) {
+	for _, file := range []string{"README.md", "docs/operations.md", "docs/maintainers/releasing.md", "GLOSSARY.md"} {
+		text := strings.ToLower(readDoc(t, file))
+		for _, said := range []string{"scoot itself has no licence", "has no licence of its own", "no licence of its own"} {
+			if strings.Contains(text, said) {
+				t.Errorf("%s says %q", file, said)
+			}
 		}
 	}
 }

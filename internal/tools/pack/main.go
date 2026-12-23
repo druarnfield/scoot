@@ -1,7 +1,8 @@
-// Command pack makes one archive of a release: the binary, the licence and
-// attribution of the client ported from the xmla extension, and the licence
-// texts of every module linked in (Go drivers spec #209, change R). The same
-// files make the same archive, byte for byte.
+// Command pack makes one archive of a release: the binary, scoot's own
+// licence and notice (#235), the licence and attribution of the client ported
+// from the xmla extension, and the licence texts of every module linked in (Go
+// drivers spec #209, change R). The same files make the same archive, byte for
+// byte.
 //
 // Usage, from the repository's root:
 //
@@ -73,8 +74,11 @@ func pack(root, platform, version, binary, licences, out string) error {
 		mode       fs.FileMode
 	}{
 		{p.program, binary, 0o755},
-		{"LICENSE", filepath.Join(root, "internal", "xmla", "LICENSE"), 0o644},
-		{"ATTRIBUTION.md", filepath.Join(root, "internal", "xmla", "ATTRIBUTION.md"), 0o644},
+		{"LICENSE", filepath.Join(root, "LICENSE"), 0o644},
+		{"NOTICE", filepath.Join(root, "NOTICE"), 0o644},
+		// The port's own, under its path in the repo, which NOTICE names.
+		{"internal/xmla/LICENSE", filepath.Join(root, "internal", "xmla", "LICENSE"), 0o644},
+		{"internal/xmla/ATTRIBUTION.md", filepath.Join(root, "internal", "xmla", "ATTRIBUTION.md"), 0o644},
 		{"THIRD_PARTY_LICENCES.txt", licences, 0o644},
 	} {
 		data, err := os.ReadFile(f.from)

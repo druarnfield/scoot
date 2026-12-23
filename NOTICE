@@ -1,0 +1,26 @@
+Scoot
+Copyright 2026 Dru Arnfield
+
+Scoot's own code is licensed under the Apache License, Version 2.0, whose
+text is in LICENSE.
+
+What scoot carries or links that is not its own is under its own licence,
+which the root licence does not cover:
+
+- The copies of the Go drivers in third_party/: go-ora (MIT) in
+  third_party/go-ora/ and go-mssqldb (BSD-3-Clause) in third_party/go-mssqldb/,
+  each with upstream's licence file. Scoot's changes to each copy are
+  contributed under that upstream's licence.
+- The modules linked into scoot, each under the licence in its own module.
+
+A release carries their licence texts in THIRD_PARTY_LICENCES.txt, generated
+when it is built.
+
+The SSAS client in internal/xmla/ is a derivative work of the
+XMLA extension for DuckDB, ported from the fork druarnfield/xmla-extension
+(https://github.com/druarnfield/xmla-extension) of hugr-lab/xmla-extention
+(https://github.com/hugr-lab/xmla-extention).
+Copyright 2026 the xmla extension authors.
+It is licensed under the Apache License, Version 2.0: its licence is
+internal/xmla/LICENSE, and internal/xmla/ATTRIBUTION.md says what it derives
+from and what was changed.

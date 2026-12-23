@@ -55,12 +55,16 @@ func generate(root, pkg, goos, goarch string) ([]byte, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", m.Path, err)
 		}
-		// Scoot's own module needs no licence; what is ported into it carries
-		// its own, further down.
+		// Scoot's own module is not held to a licence here: its LICENSE and
+		// NOTICE are carried beside this file, and what is ported into it
+		// carries its own, further down.
 		if !licensed && !m.Main {
 			missing = append(missing, m.Path+" "+m.Version)
 		}
 		for _, file := range files {
+			if m.Main && !strings.Contains(file, "/") {
+				continue
+			}
 			text, err := os.ReadFile(filepath.Join(m.Dir, filepath.FromSlash(file)))
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", m.Path, err)
