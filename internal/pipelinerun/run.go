@@ -313,6 +313,14 @@ func (r *run) stages(ctx context.Context) *failure {
 		_, _ = r.DB.ExecContext(context.WithoutCancel(ctx), "DROP TABLE IF EXISTS "+sqltext.DuckName(stage))
 	}()
 	started := time.Now()
+	for _, w := range decision.Warnings {
+		r.warn("%s", w.Message)
+	}
+	if w := decision.Watermark; w != nil && w.After != nil { // PROTOTYPE (#252)
+		if err := facts.After(w.Column, *w.After); err != nil {
+			return failWith(engine.FailExtractFailed, err, "could not read past the watermark")
+		}
+	}
 	var extracted atomic.Int64
 	stop := r.progress(engine.StageExtract, started, &extracted)
 	rows, err := facts.Extract(duck.CountRows(ctx, &extracted), stage)
@@ -325,6 +333,11 @@ func (r *run) stages(ctx context.Context) *failure {
 		return fail(engine.FailExtractFailed, "%v", err)
 	}
 	r.result.ExtractMS = r.finished(engine.StageExtract, started, rows)
+	// Before the check, which rounds a column to its declared type.
+	keeps, f := r.watermark(ctx, stage, decision.Watermark)
+	if f != nil {
+		return f
+	}
 	if rows == 0 && r.Pipeline.File.Strategy == project.StrategyFull && !r.Pipeline.File.AllowEmpty {
 		return fail(engine.FailEmptyExtract, "the extract is empty and %s is a full pipeline: set allow_empty: true if an empty target is right", r.Pipeline.Name)
 	}
@@ -438,6 +451,10 @@ func (r *run) stages(ctx context.Context) *failure {
 			Project: r.Project, Target: target.Key(), Pipeline: r.Pipeline.Name,
 			Strategy: r.Pipeline.File.Strategy, GroupBy: groupBy,
 		}, r.RunID)
+	}
+	if err == nil {
+		// Whatever the strategy: only what this run vouches for remains.
+		err = state.ReplaceLoadState(ctx, control, r.Project, target.Key(), r.Pipeline.Name, r.RunID, keeps)
 	}
 	if err == nil {
 		err = r.reached(ctx, beforeCommit, control)

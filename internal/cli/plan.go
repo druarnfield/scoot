@@ -192,6 +192,13 @@ func planNotes(p engine.PipelinePlan) string {
 	if p.Action != nil && *p.Action == engine.ActionDiscardAndReload && p.TargetRows != nil {
 		notes = append(notes, numtext.Count(*p.TargetRows, "row")+" discarded")
 	}
+	if w := p.Watermark; w != nil { // PROTOTYPE (#252)
+		if w.After != nil {
+			notes = append(notes, "reads "+w.Column+" past "+*w.After)
+		} else {
+			notes = append(notes, "reads every row, then keeps a watermark on "+w.Column)
+		}
+	}
 	if p.GrantsLost {
 		notes = append(notes, "grants lost")
 	}

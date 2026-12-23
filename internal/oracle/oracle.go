@@ -46,8 +46,9 @@ const prefetchRows = 1000
 // it is opened fresh, carries one extract and is never pooled or used again
 // after a cancel or an error. One statement runs on it at a time.
 type Database struct {
-	db  *duck.DB
-	cfg Config
+	where string // PROTOTYPE (#252)
+	db    *duck.DB
+	cfg   Config
 	// walletIsEmpty says the wallet was read and holds no certificate, so
 	// the system's CAs are what is trusted.
 	walletIsEmpty bool
@@ -238,3 +239,6 @@ func (d *Database) Query(ctx context.Context, sql string) ([][]any, error) {
 		out = append(out, row)
 	}
 }
+
+// Filter puts a WHERE clause after what is staged. PROTOTYPE (#252).
+func (d *Database) Filter(where string) { d.where = where }

@@ -40,7 +40,7 @@ func (d *Database) Stage(ctx context.Context, duckTable string, object source.Or
 			utc: timestamp && local && digits <= 6,
 		}
 	}
-	return d.stage(ctx, duckTable, source.OracleSelect(object, columns), reads, nil)
+	return d.stage(ctx, duckTable, source.OracleSelect(object, columns)+d.where, reads, nil)
 }
 
 // read is one column of an extract, and what in the statement's result it

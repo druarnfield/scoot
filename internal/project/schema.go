@@ -169,9 +169,12 @@ type PipelineFile struct {
 	// Language is the language of an SSAS pipeline's statement, dax or mdx.
 	Language string `yaml:"language"`
 	// Target is schema.table or database.schema.table, as written.
-	Target         string                     `yaml:"target" scoot:"required" pattern:"^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*){1,2}$"`
-	Strategy       string                     `yaml:"strategy" scoot:"required"`
-	GroupBy        []string                   `yaml:"group_by"`
+	Target   string   `yaml:"target" scoot:"required" pattern:"^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*){1,2}$"`
+	Strategy string   `yaml:"strategy" scoot:"required"`
+	GroupBy  []string `yaml:"group_by"`
+	// Watermark is the extract column an append pipeline reads past.
+	// PROTOTYPE (#252).
+	Watermark      string                     `yaml:"watermark"`
 	Tags           []string                   `yaml:"tags" pattern:"^[a-z][a-z0-9_]*$" maxLength:"64"`
 	Protected      bool                       `yaml:"protected" default:"false"`
 	AllowEmpty     bool                       `yaml:"allow_empty" default:"false"`

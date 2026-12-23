@@ -99,6 +99,10 @@ func Entry(in Input, d Decision) engine.PipelinePlan {
 	if d.Definition != nil {
 		entry.Warnings = append(entry.Warnings, d.Definition.Warnings...)
 	}
+	entry.Warnings = append(entry.Warnings, d.Warnings...)
+	if w := d.Watermark; w != nil {
+		entry.Watermark = &engine.Watermark{Column: w.Column.Name, After: w.After}
+	}
 	if d.FirstRun && d.Definition != nil {
 		entry.Definition = []engine.DefinitionColumn{}
 		for _, c := range d.Definition.Columns {

@@ -72,6 +72,8 @@ var migrations = [][]string{
 	CONSTRAINT pk_scoot_targets PRIMARY KEY NONCLUSTERED (project, target)
 )`,
 	},
+	// 2: load state. PROTOTYPE (#252).
+	loadStateTable,
 }
 
 // Version is the state schema version this engine reads and writes.

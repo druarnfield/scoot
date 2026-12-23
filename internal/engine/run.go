@@ -62,6 +62,18 @@ type PipelineResult struct {
 	CheckMS   *int64 `json:"check_ms"`
 	LoadMS    *int64 `json:"load_ms"`
 	ApplyMS   *int64 `json:"apply_ms"`
+	// Watermark is the watermark the pipeline run kept. PROTOTYPE (#252).
+	Watermark *Watermark `json:"watermark,omitempty"`
+}
+
+// Watermark is where an extract began and where the next one does.
+// PROTOTYPE (#252).
+type Watermark struct {
+	Column string `json:"column"`
+	// After is the watermark the extract is read past; nil when it is read
+	// whole. To is the one the run recorded, nil in a plan.
+	After *string `json:"after"`
+	To    *string `json:"to,omitempty"`
 }
 
 // Outcome is how a run or a pipeline run ended, from a closed set. A run is
@@ -122,6 +134,11 @@ const (
 	BlockInvalidGroupBy                   PipelineErrorCode = "invalid_group_by"
 	BlockMissingDatabase                  PipelineErrorCode = "missing_database"
 	BlockMissingSchema                    PipelineErrorCode = "missing_schema"
+	// PROTOTYPE (#252).
+	BlockInvalidWatermark  PipelineErrorCode = "invalid_watermark"
+	BlockWatermarkMissing  PipelineErrorCode = "watermark_missing"
+	BlockWatermarkChanged  PipelineErrorCode = "watermark_changed"
+	BlockWatermarkUnusable PipelineErrorCode = "watermark_unusable"
 )
 
 // The codes of a failure while running.

@@ -28,7 +28,11 @@ type (
 // pipeline run.
 type Source struct {
 	session *mssql.Session
+	where   string // PROTOTYPE (#252)
 }
+
+// Filter puts a WHERE clause after what is staged. PROTOTYPE (#252).
+func (s *Source) Filter(where string) { s.where = where }
 
 // Connect connects to the source and proves it answers a trivial query. db
 // is the DuckDB its reads are staged in. LoginRefused says whether the
@@ -65,7 +69,7 @@ func (s *Source) QueryColumns(ctx context.Context, tsql string) ([]source.Column
 func (s *Source) Stage(ctx context.Context, duckTable string, object source.SQLServerObject, columns []source.Column) (int64, error) {
 	// The generated SELECT reads a char as an nvarchar of its own, which
 	// nothing fills with spaces.
-	return s.session.Stage(ctx, duckTable, source.SQLServerSelect(object, columns), nil)
+	return s.session.Stage(ctx, duckTable, source.SQLServerSelect(object, columns)+s.where, nil)
 }
 
 // StageQuery is Stage for a query its author wrote, which is sent as written.
@@ -77,5 +81,5 @@ func (s *Source) StageQuery(ctx context.Context, duckTable, tsql string, columns
 	for i, c := range columns {
 		char[i] = strings.EqualFold(c.Type, "char")
 	}
-	return s.session.Stage(ctx, duckTable, tsql, char)
+	return s.session.Stage(ctx, duckTable, tsql+s.where, char)
 }

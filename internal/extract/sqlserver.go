@@ -28,5 +28,5 @@ func connectSQLServer(ctx context.Context, db *duck.DB, src *project.Source, loo
 	return &cataloguedSource[source.SQLServerObject]{src: server, parse: source.ParseSQLServerObject, missing: func(err error) bool {
 		var missing *sqlserver.ErrNoSuchObject
 		return errors.As(err, &missing)
-	}, note: sqlserver.Config(cfg).NotFullyEncrypted}, nil
+	}, note: sqlserver.Config(cfg).NotFullyEncrypted, after: source.SQLServerAfter, wrap: source.SQLServerWrap}, nil
 }

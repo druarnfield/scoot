@@ -64,6 +64,10 @@ type Target struct {
 	// target is managed.
 	Strategy string
 	GroupBy  []string
+	// Watermark is the target's recorded watermark, nil when it has none, and
+	// WatermarkProblem why it cannot be used. PROTOTYPE (#252).
+	Watermark        *recordedWatermark
+	WatermarkProblem string
 	// Collation is the default collation of the target's database, which a
 	// column override's char or varchar takes, and CodePage that
 	// collation's code page; empty and zero when the database does not
@@ -83,6 +87,10 @@ type Input struct {
 	// them; nil when it declares none.
 	GroupBy        []string
 	ClusteredIndex []string
+	// Watermark is the declared watermark column, and Reads what the source
+	// is asked for: a table's name, or a query's hash. PROTOTYPE (#252).
+	Watermark string
+	Reads     string
 	// Overrides are the pipeline's column overrides, in name order.
 	Overrides []definition.Override
 	// Rename is the target column name of a server column, by the server's
@@ -147,7 +155,11 @@ type Decision struct {
 	// GrantsLost says the run would replace a table that exists, losing the
 	// grants made directly on it.
 	GrantsLost bool
-	Block      *Block
+	// Watermark is the watermark the run keeps, and Warnings what is worth a
+	// look about it. PROTOTYPE (#252).
+	Watermark *Watermark
+	Warnings  []engine.Warning
+	Block     *Block
 	// Skip is set when the run skips the pipeline: its target is left as it
 	// is.
 	Skip *Skip
@@ -245,7 +257,7 @@ func Decide(in Input) Decision {
 		}
 	}
 	if d.Block == nil {
-		d = decideTarget(in, def, key)
+		d = decideWatermark(in, def, decideTarget(in, def, key))
 		d.ClusteredIndex = key
 	}
 	d.Definition = &def

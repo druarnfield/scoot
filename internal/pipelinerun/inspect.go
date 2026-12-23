@@ -2,6 +2,8 @@ package pipelinerun
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"maps"
 	"path"
@@ -87,6 +89,18 @@ type Facts struct {
 	// how many it read; nil when the source's metadata could not be read,
 	// and under ColumnsOnly.
 	Extract func(ctx context.Context, duckTable string) (int64, error)
+	// After has Extract read only what is past a watermark. PROTOTYPE (#252).
+	After func(column source.Column, value string) error
+}
+
+// reads is what a pipeline asks its source for, as its watermark records it.
+// PROTOTYPE (#252).
+func reads(p *project.Pipeline) string {
+	if p.File.Table != "" {
+		return p.File.Table
+	}
+	sum := sha256.Sum256([]byte(p.SQL))
+	return "query sha256:" + hex.EncodeToString(sum[:6])
 }
 
 // read is what a pipeline reads, as a message names it.
@@ -115,6 +129,7 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 		Pipeline: s.Pipeline.Name, Strategy: file.Strategy, ClusteredIndex: file.ClusteredIndex,
 		Overrides: overrides(file), Rename: file.Rename, CreateSchemas: s.CreateSchemas,
 		Protected: file.Protected, FullRefresh: s.FullRefresh,
+		Watermark: file.Watermark, Reads: reads(s.Pipeline),
 		Source: plan.Source{
 			Name: s.Source.Name, Type: s.Source.Type, Object: read(s.Pipeline), Query: file.Table == "",
 			Unreachable: s.Unreachable,
@@ -151,6 +166,13 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 			// guard on a changed strategy or grouping columns reads.
 			t := &facts.Input.Target
 			t.Managed, t.Strategy, t.GroupBy = true, recorded.Strategy, recorded.GroupBy
+			// Load state is of the rows: with no table there is none.
+			// PROTOTYPE (#252).
+			if t.TableExists {
+				if t.Watermark, t.WatermarkProblem, err = state.ReadWatermark(ctx, s.Environment, s.Project, s.Target.Key()); err != nil {
+					return Facts{}, err
+				}
+			}
 		}
 	}
 	if facts.Input.Target.TableExists && facts.Input.Target.Managed {
@@ -225,7 +247,7 @@ func (f *Facts) readSource(ctx context.Context, s Subject) {
 		query.Close()
 		return
 	}
-	f.Extract = query.Extract
+	f.Extract, f.After = query.Extract, query.After
 }
 
 // queryOf is the pipeline's source query, with everything of the pipeline a
@@ -234,6 +256,7 @@ func queryOf(p *project.Pipeline) extract.Query {
 	q := extract.Query{
 		Object: p.File.Table, Statement: p.SQL, Language: p.Language,
 		Rename: p.File.Rename, Overrides: overrides(p.File),
+		Watermark: p.File.Watermark != "",
 	}
 	if chunks := p.File.Chunks; chunks != nil {
 		q.Chunks = &extract.Chunks{Type: chunks.Type, Values: chunks.Values, Statement: p.ValuesStatement}

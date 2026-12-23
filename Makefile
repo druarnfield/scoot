@@ -233,6 +233,12 @@ test-crash: databases
 test-one: test-one-usage databases
 	$(DATABASE_ENV) go test -count=1 -run '$(value RUN)' $(PKG)
 
+## prototype-watermark: PROTOTYPE (#252), throwaway: run every watermark scenario and write its transcript
+prototype-watermark:
+	rm -f prototypes/watermark-on-append/transcript/*.md
+	$(DATABASE_ENV) SCOOT_PROTOTYPE_OUT=$(CURDIR)/prototypes/watermark-on-append/transcript \
+	  go test -count=1 -parallel 8 -tags $(STAGE_POINTS_TAG) -run '^TestPrototypeWatermark$$' ./internal/engine/local
+
 ## test-oracle-floor: the Oracle read floor, scoot's read beside the oracle_scanner extension's on three tables (docs/maintainers/benchmarks.md); ROWS is the fact table's rows, 5000000 for the spec's sizes: make test-oracle-floor ROWS=500000
 ROWS ?= 5000000
 test-oracle-floor: databases

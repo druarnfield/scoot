@@ -132,6 +132,7 @@ func (d *Database) StageQuery(ctx context.Context, duckTable, sql string, column
 	for i, c := range described {
 		named[i] = source.Column{Name: c.Name, Type: c.TypeName}
 	}
+	sql += d.where // PROTOTYPE (#252)
 	statement := source.OracleQuery(sql, named)
 	reads := make([]read, len(named))
 	for i, flag := range source.OracleEmptyFlags(named) {

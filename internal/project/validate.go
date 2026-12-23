@@ -232,6 +232,9 @@ func (l *loader) validatePipeline(pipeline *Pipeline) {
 		pipeline.Language = c.language(file)
 		pipeline.ValuesStatement = c.chunks(file, pipeline.Language)
 		c.placeholder(file, pipeline.SQL)
+		if file.seen["watermark"] { // PROTOTYPE (#252)
+			c.add(file.At("watermark"), "watermark: an SSAS pipeline takes no watermark")
+		}
 		key := givenQuery(&file.Fields)
 		c.readOnly(file.At(key), key, pipeline.SQL, pipeline.Language)
 		c.rename(file)
@@ -363,6 +366,12 @@ func (c check) strategy(file *PipelineFile) {
 		c.add(file.At("group_by"), "group_by: at least one grouping column is needed")
 	default:
 		c.columnList(file, "group_by", file.GroupBy)
+	}
+	switch { // PROTOTYPE (#252)
+	case file.seen["watermark"] && file.Strategy != StrategyAppend:
+		c.add(file.At("watermark"), "watermark: only strategy %s takes watermark", StrategyAppend)
+	case file.Has("watermark") && strings.TrimSpace(file.Watermark) == "":
+		c.add(file.At("watermark"), "watermark: a column name must not be empty")
 	}
 	if file.Strategy != StrategyFull && file.seen["allow_empty"] {
 		c.add(file.At("allow_empty"), "allow_empty: only strategy %s takes allow_empty", StrategyFull)

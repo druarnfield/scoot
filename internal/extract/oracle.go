@@ -30,5 +30,5 @@ func connectOracle(ctx context.Context, db *duck.DB, src *project.Source, lookup
 	return &cataloguedSource[source.OracleObject]{src: database, parse: source.ParseOracleObject, missing: func(err error) bool {
 		var missing *oracle.ErrNoSuchObject
 		return errors.As(err, &missing)
-	}, note: database.NotFullyEncrypted}, nil
+	}, note: database.NotFullyEncrypted, after: source.OracleAfter, wrap: source.OracleWrap}, nil
 }

@@ -150,6 +150,13 @@ func pipelineFinished(runID string, pr engine.PipelineResult, applied pipelineru
 		ev.Rows = pr.RowsInserted
 		ev.Message = fmt.Sprintf("succeeded: created %s with %s in %s", pr.Target, numtext.Count(*pr.RowsInserted, "row"), duration(ms))
 	}
+	if w := pr.Watermark; w != nil && pr.Error == nil && pr.RowsInserted != nil { // PROTOTYPE (#252)
+		to := "none yet"
+		if w.To != nil {
+			to = *w.To
+		}
+		ev.Message += "; the watermark on " + w.Column + " is " + to
+	}
 	return ev
 }
 

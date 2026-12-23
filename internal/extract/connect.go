@@ -78,6 +78,7 @@ func unresolved(problems []engine.Problem) error {
 type described struct {
 	from  []source.Column
 	stage func(ctx context.Context, duckTable string) (int64, error)
+	after func(column source.Column, value string)
 }
 
 func (d *described) columns() []source.Column { return d.from }
@@ -96,6 +97,9 @@ type catalogued[O any] interface {
 	QueryColumns(ctx context.Context, statement string) ([]source.Column, error)
 	Stage(ctx context.Context, duckTable string, object O, columns []source.Column) (int64, error)
 	StageQuery(ctx context.Context, duckTable, statement string, columns []source.Column) (int64, error)
+	// Filter is a WHERE clause put after what Stage and StageQuery send.
+	// PROTOTYPE (#252).
+	Filter(where string)
 	Close()
 }
 
@@ -107,17 +111,24 @@ type cataloguedSource[O any] struct {
 	parse   func(string) (O, error)
 	missing func(error) bool
 	note    func() string
+	// after and wrap are the source's own SQL for a watermark.
+	after func(column source.Column, value string) string
+	wrap  func(sql string) string
 }
 
 // open reads the columns and holds nothing on the source. A query is
 // described, never run: no row is read.
 func (s *cataloguedSource[O]) open(ctx context.Context, q Query, _ Options) (opened, error) {
+	after := func(column source.Column, value string) { s.src.Filter(s.after(column, value)) }
 	if q.Object == "" {
+		if q.Watermark {
+			q.Statement = s.wrap(q.Statement)
+		}
 		columns, err := s.src.QueryColumns(ctx, q.Statement)
 		if err != nil {
 			return nil, err
 		}
-		return &described{from: columns, stage: func(ctx context.Context, duckTable string) (int64, error) {
+		return &described{from: columns, after: after, stage: func(ctx context.Context, duckTable string) (int64, error) {
 			return s.src.StageQuery(ctx, duckTable, q.Statement, columns)
 		}}, nil
 	}
@@ -132,7 +143,7 @@ func (s *cataloguedSource[O]) open(ctx context.Context, q Query, _ Options) (ope
 	case err != nil:
 		return nil, err
 	}
-	return &described{from: columns, stage: func(ctx context.Context, duckTable string) (int64, error) {
+	return &described{from: columns, after: after, stage: func(ctx context.Context, duckTable string) (int64, error) {
 		return s.src.Stage(ctx, duckTable, object, columns)
 	}}, nil
 }

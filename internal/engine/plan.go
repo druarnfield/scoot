@@ -77,6 +77,8 @@ type PipelinePlan struct {
 	Warnings          []Warning          `json:"warnings"`
 	Block             *Block             `json:"block"`
 	Skip              *Skip              `json:"skip"`
+	// Watermark is what the next extract is read past. PROTOTYPE (#252).
+	Watermark *Watermark `json:"watermark,omitempty"`
 }
 
 // PlanOutcome is what a plan says of a pipeline, from a closed set.
@@ -142,6 +144,8 @@ const (
 	// WarnUndeclaredType: an SSAS column, an MDX measure, whose type the
 	// server does not declare, lands as float.
 	WarnUndeclaredType WarningCode = "undeclared_type"
+	// WarnWatermarkSourceChanged: PROTOTYPE (#252).
+	WarnWatermarkSourceChanged WarningCode = "watermark_source_changed"
 )
 
 // Block says why a pipeline cannot run. Its code is one of the block codes.

@@ -40,6 +40,9 @@ type Query struct {
 	Overrides []definition.Override
 	// Chunks says the statement is read in chunks; nil when it is not.
 	Chunks *Chunks
+	// Watermark says the read may be told to start past a watermark
+	// (SourceQuery.After). PROTOTYPE (#252).
+	Watermark bool
 }
 
 // Chunks says where the chunk values of a chunked read come from: Values,
@@ -191,6 +194,17 @@ type SourceQuery struct {
 
 // Columns are the extract's columns, in its order, as the source gives them.
 func (q *SourceQuery) Columns() []source.Column { return q.opened.columns() }
+
+// After has Extract read only the rows whose column is past the value.
+// PROTOTYPE (#252).
+func (q *SourceQuery) After(column source.Column, value string) error {
+	d, ok := q.opened.(*described)
+	if !ok {
+		return errors.New("this kind of source takes no watermark")
+	}
+	d.after(column, value)
+	return nil
+}
 
 // Extract reads the rows into a new DuckDB table and returns how many it
 // read. The rows so far are counted into the context's counter
