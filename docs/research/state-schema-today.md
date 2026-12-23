@@ -1,6 +1,6 @@
 # The `_scoot` state schema today: what scoot acts on, and what an engine upgrade would do to it
 
-Research for issue #247 (map #245). Baseline: `main` at `850cff0`. Everything was read from the repo; nothing was run. "Read" marks what the cited lines say; "Inferred" marks a conclusion drawn from them. The schema is at version 1 (`len(migrations)`, `internal/state/migrate.go:90`), so no migration has ever run past creation.
+Research for issue #247 (map #245). Baseline: `main` at `850cff0`. Everything was read from the repo; nothing was run. "Read" marks what the cited lines say; "Inferred" marks a conclusion drawn from them. The schema is at version 1 (`len(migrations)`, `internal/state/migrate.go:78`), so no migration has ever run past creation.
 
 Note: the map says the term "load state" is in `GLOSSARY.md`. It is not there at this commit (`grep -i "load state" GLOSSARY.md` is empty), so this file uses the map's definition: what a succeeded pipeline run records on the target for the next run of the same pipeline to act on.
 
@@ -12,8 +12,8 @@ Note: the map says the term "load state" is in `GLOSSARY.md`. It is not there at
 
 | Column | Verdict | Where (read) |
 |---|---|---|
-| `run_id` | Acts. Keys the row; names the run lock, which the sweep and `status` test (`APPLOCK_TEST`) to decide a `running` row is dead | `state/sweep.go:21` (`dead`), `state/status.go:49-52` |
-| `project`, `environment` | Acts. Scope every sweep, run-key match and `status` read | `sweep.go:25`, `records.go:150`, `status.go:82-83` |
+| `run_id` | Acts. Keys the row; names the run lock, which the sweep and `status` test (`APPLOCK_TEST`) to decide a `running` row is dead | `state/sweep.go:15` (`dead`), `state/status.go:49-52` |
+| `project`, `environment` | Acts. Scope every sweep, run-key match and `status` read | `sweep.go:33`, `records.go:150`, `status.go:82-83` |
 | `engine_version` | Only written (`records.go:52`); never read | none |
 | `selectors`, `excludes` | Shown. Read by `status --run` | `status.go:108,122` |
 | `full_refresh` | Only written; never read. ADR 0005 says flags are ignored in the run-key match | `records.go:53` |
@@ -21,7 +21,7 @@ Note: the map says the term "load state" is in `GLOSSARY.md`. It is not there at
 | `invoked_by` | Only written (`SUSER_SNAME()@HOST_NAME()`); never read | `records.go:50` |
 | `started_at` | Shown (`status --run`) | `status.go:116` |
 | `finished_at` | Shown | `status.go:116` |
-| `outcome` | Acts for `running` (the sweep and the dead-run test select `outcome = 'running'`); otherwise shown | `sweep.go:50-60`, `status.go:49` |
+| `outcome` | Acts for `running` (the sweep and the dead-run test select `outcome = 'running'`); otherwise shown | `sweep.go:39-45`, `status.go:49` |
 
 ### `pipeline_runs`
 
@@ -35,7 +35,7 @@ Note: the map says the term "load state" is in `GLOSSARY.md`. It is not there at
 | `discarded` | Only written; never read | `records.go:195` |
 | `started_at` | Shown; also orders "latest" in `status` | `status.go:81` |
 | `finished_at` | Acts in one place: orders the run-key match so the earliest success wins (`ORDER BY pr.finished_at DESC`), and its value is shown as "when it succeeded" in the skip reason. Otherwise shown | `records.go:152,160` |
-| `outcome` | Acts. `succeeded` under a run key causes a skip; `running` selects sweep rows; the rest is shown | `records.go:150`, `sweep.go:50` |
+| `outcome` | Acts. `succeeded` under a run key causes a skip; `running` selects sweep rows; the rest is shown | `records.go:150`, `sweep.go:39-45` |
 | `skip_reason`, `extract_ms`, `check_ms`, `load_ms`, `apply_ms`, `definition_change`, `error_*` | Only written; `status` reads `error_code`, `error_number` and `error_message` (shown) but not the others | `status.go:57` |
 | `rows_extracted`, `rows_inserted`, `rows_deleted`, `groups_replaced` | Shown | `status.go:57,63` |
 
@@ -50,7 +50,7 @@ Note: the map says the term "load state" is in `GLOSSARY.md`. It is not there at
 
 ### `schema_version`
 
-`version` acts: every command compares `MAX(version)` to `state.Version` (`migrate.go:117`).
+`version` acts: every command compares `MAX(version)` to `state.Version` (`migrate.go:138-143`).
 
 ### Totals (read)
 
@@ -69,11 +69,11 @@ Not recorded anywhere: the target definition ("The target definition is not stor
 
 ## (c) How migrations work today
 
-**What a migration is** (read, `migrate.go:15-26`): `migrations` is a `[][]string`, a list of steps, each a list of static T-SQL statement strings. There is no Go code in a step, no parameters, no per-row callback. A released entry is never edited. `Version` is `len(migrations)`, so the version number is the step count. Step 1 creates the schema (if absent), then the four tables. Nothing prevents a step from containing `ALTER TABLE`, `UPDATE` or `INSERT ... SELECT`; T-SQL is whatever the statement says (inferred), and `tx.Exec` runs each in order (`migrate.go:96-100`).
+**What a migration is** (read, `migrate.go:15-26`): `migrations` is a `[][]string`, a list of steps, each a list of static T-SQL statement strings. There is no Go code in a step, no parameters, no per-row callback. A released entry is never edited. `Version` is `len(migrations)`, so the version number is the step count. Step 1 creates the schema (if absent), then the four tables. Nothing prevents a step from containing `ALTER TABLE`, `UPDATE` or `INSERT ... SELECT`; T-SQL is whatever the statement says (inferred), and `tx.Exec` runs each in order (`migrate.go:144-150`).
 
-**How a migration runs** (read, `migrate.go:77-104`): `Migrate` takes the application lock `scoot:migrate` (waits one minute, else an error), reads the version, refuses if `version > Version`, returns if equal, otherwise runs every statement of `migrations[version:]` in order inside the caller's transaction, then does `DELETE FROM _scoot.schema_version; INSERT ... (Version)` once at the end. The caller (`engine/local/run.go:646-662`) opens a transaction, calls it, commits; failure rolls back everything. SQL Server DDL is transactional, so a half-applied migration rolls back whole (inferred; the step 1 spec section 10 says "in one transaction under an application lock").
+**How a migration runs** (read, `migrate.go:126-153`): `Migrate` takes the application lock `scoot:migrate` (waits one minute, else an error), reads the version, refuses if `version > Version`, returns if equal, otherwise runs every statement of `migrations[version:]` in order inside the caller's transaction, then does `DELETE FROM _scoot.schema_version; INSERT ... (Version)` once at the end. The caller (`engine/local/run.go:646-662`) opens a transaction, calls it, commits; failure rolls back everything. SQL Server DDL is transactional, so a half-applied migration rolls back whole (inferred; the step 1 spec section 10 says "in one transaction under an application lock").
 
-**How the version is checked** (read, `migrate.go:40-57`): missing means no `_scoot.schema_version` table (`OBJECT_ID`), so an empty `_scoot` schema is missing and version 0. Otherwise `MAX(version)`. Note the first migration creates `schema_version` but inserts no row; the row appears only at the end of `Migrate` (read).
+**How the version is checked** (read, `migrate.go:90-106`): missing means no `_scoot.schema_version` table (`OBJECT_ID`), so an empty `_scoot` schema is missing and version 0. Otherwise `MAX(version)`. Note the first migration creates `schema_version` but inserts no row; the row appears only at the end of `Migrate` (read).
 
 **What each command does:**
 
@@ -82,7 +82,7 @@ Not recorded anywhere: the target definition ("The target definition is not stor
 | Missing | Creates it, migrates from 0, commits, then sweeps (`run.go:157-164`) | Proceeds; header says it does not exist; no run-key skip; existing tables blocked `target_not_managed` (`plan.go:48-62`, `cli/plan.go:107`) | Proceeds; every pipeline never run; `--run` fails `unknown_run` (`status.go:42-62`) | Check passes: "missing; the first run creates it" (`doctor.go:297-301`) |
 | Older | Migrates, then runs | Refuses: `state_schema_older` (`plan.go:54`) | Refuses: `state_schema_older` (`status.go:48`) | Check passes, "older ... the next run migrates it"; continues and still reads `targets` (`doctor.go:306`) |
 | Current | Migrate is a no-op under the lock | Reads | Reads | Check passes |
-| Newer | Refuses inside `Migrate`: `state_schema_newer`, nothing written (`migrate.go:89`) | Refuses (`plan.go:52`) | Refuses (`status.go:46`) | Check fails but doctor carries on; it still calls `state.Targets` against the newer schema (`doctor.go:288-290,410`); an error there is swallowed (`return` at `doctor.go:412`) |
+| Newer | Refuses inside `Migrate`: `state_schema_newer`, nothing written (`migrate.go:138`) | Refuses (`plan.go:52`) | Refuses (`status.go:46`) | Check fails but doctor carries on; it still calls `state.Targets` against the newer schema (`doctor.go:288-290,410`); an error there is swallowed (`return` at `doctor.go:412`) |
 
 Gap against the spec (read and compared): section 10 says "A schema newer than the engine: every command refuses, naming both versions." `doctor` reports a failed check rather than refusing, and goes on to read a schema it has just said it cannot read. This works today only because there is one version.
 
@@ -90,15 +90,15 @@ Gap against the spec (read and compared): section 10 says "A schema newer than t
 
 Read from the code unless marked inferred. None of these is a current bug; each is a rule a migration would have to respect or the spec would have to change.
 
-1. **Strategy and outcome values are compared as literal strings.** `t.Strategy != in.Strategy` (`plan/decide.go:425`) compares the stored strategy name to the declared one; `outcome` is compared to `'running'`, `'succeeded'` and so on in SQL (`records.go:150`, `sweep.go:50`). Renaming or adding a strategy name or an outcome value would need a data rewrite of old rows, or the old rows turn into a spurious `strategy_changed` block on every managed target.
+1. **Strategy and outcome values are compared as literal strings.** `t.Strategy != in.Strategy` (`plan/decide.go:425`) compares the stored strategy name to the declared one; `outcome` is compared to `'running'`, `'succeeded'` and so on in SQL (`records.go:150`, `sweep.go:39-45`). Renaming or adding a strategy name or an outcome value would need a data rewrite of old rows, or the old rows turn into a spurious `strategy_changed` block on every managed target.
 2. **`group_by` is a JSON array of text in the extract's spelling**, parsed on read with a hard error for anything else (`records.go:256`). A change in format needs a rewrite of `targets.group_by`; the spelling-vs-declared comparison ignores case and order only (`decide.go:sameSet`).
 3. **The key of `targets` is `(project, target)`, target lower-cased** (`records.go:242`). No environment in the key (one `_scoot` per environment's database, by the map's baseline). Changing what identifies a target needs a key rewrite.
 4. **A new NOT NULL column needs a default or a backfill.** Old rows exist with no value; there is no backfill facility beyond what static T-SQL in a step can do (inferred).
 5. **Reads select columns by position, from fixed lists.** `recordedColumns` and the `ReadRun`/`ReadTarget` selects index `row[n]` (`status.go:56-73,108-137`, `records.go:249-254`). Adding a column is safe; reordering or changing a column's type in a select is not. `Latest` uses `SELECT pr.*` inside a CTE but reads named columns out of it (`status.go:81`), so it is also safe to extend (inferred).
 6. **Inserts name their columns** (`records.go:48,98,117,240`). A new engine inserting into an older-shaped table is a non-issue because it migrates first; an older engine mid-run while a newer one migrates is the only exposure. The older engine's named inserts would fail on a new NOT NULL column with no default (inferred). An older run past its own `Migrate` is not stopped from continuing (read: the check happens once, at the start).
-7. **One transaction, one-minute wait.** A data migration over many `pipeline_runs` rows runs in the single migration transaction holding `scoot:migrate`; other runs wait one minute, then fail with a `state_unwritable` error (`migrate.go:35,82-84`, `run.go:652-656`). History is never pruned (spec section 10), so a rewrite grows with use (inferred).
+7. **One transaction, one-minute wait.** A data migration over many `pipeline_runs` rows runs in the single migration transaction holding `scoot:migrate`; other runs wait one minute, then fail with a `state_unwritable` error (`migrate.go:84,131-133`, `run.go:652-656`). History is never pruned (spec section 10), so a rewrite grows with use (inferred).
 8. **The version is one integer, the whole schema's, set at the end.** There is no per-table version and no record of which migrations ran (read). A schema at version 3 cannot say it came from 1 or 2.
-9. **The spec fixes the shape.** "Exactly four tables; there is no lock table" and "The target definition is not stored" (section 10) would have to be revised for a new kind of load state. "A released entry is never edited" is only a code comment (`migrate.go:15`); no test enforces it. Nothing in the repo tests a migration with rows in the tables: all three `migrate_test.go` tests start from nothing, an empty schema, or a newer version (`migrate_test.go:62,90,104`), and the older-schema tests set the version by hand (`plan_test.go:316`, `status_test.go:303`).
+9. **The spec fixes the shape.** "Exactly four tables; there is no lock table" and "The target definition is not stored" (section 10) would have to be revised for a new kind of load state. "A released entry is never edited" is only a code comment (`migrate.go:15-16`); no test enforces it. Nothing in the repo tests a migration with rows in the tables: all three `migrate_test.go` tests start from nothing, an empty schema, or a newer version (`migrate_test.go:62,90,104`), and the older-schema tests set the version by hand (`plan_test.go:316`, `status_test.go:303`).
 10. **Status and the JSON documents expose some column values by name.** `status` shows `rows_*`, `error`, `last_success_at`, `run_key`, `select`, `exclude` (`engine/status.go`). Those are covered by `engine/contract_test.go`; a migration that changed their stored form would need a read-side conversion, because the JSON is the contract (ADR 0007, per the map's notes).
 11. **Spec text that conflicts with a stricter contract:** section 10 "plan and status refuse when older" is built (`plan.go:54`, `status.go:48`). If a newer engine is to read old state without migration (for `plan`/`status`), that rule has to change; if migration stays a `run`-only act, it stands. Not a blocker for migrations themselves (inferred).
 
