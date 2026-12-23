@@ -12,7 +12,7 @@ For release maintainers. The decisions behind this are in the step 1 spec, secti
 | The Linux binary's GCC | Not pinned: the builder image has none, and it is installed from AlmaLinux 9's repositories. The build fails unless it is GCC 11 |
 | The Windows binary's GCC | Not pinned: it is the `windows-2025` runner's. The release notes name it |
 | go-ora | `third_party/go-ora/`: go-ora v3 at master commit `827975e` (`v3.0.2-0.20261219212846-827975e1f242` at the Go proxy) with scoot's eight changes, named in `go.mod` by a `replace`. `third_party/go-ora.manifest` names the version and its `h1:` hash. It moves by hand: [The changed drivers](#the-changed-drivers) |
-| go-mssqldb | `third_party/go-mssqldb/`: go-mssqldb v1.12.0 with scoot's three changes, named in `go.mod` by a `replace`. `third_party/go-mssqldb.manifest` names the version and its `h1:` hash. It moves by hand: [The changed drivers](#the-changed-drivers) |
+| go-mssqldb | `third_party/go-mssqldb/`: go-mssqldb v1.12.0 with scoot's four changes, named in `go.mod` by a `replace`. `third_party/go-mssqldb.manifest` names the version and its `h1:` hash. It moves by hand: [The changed drivers](#the-changed-drivers) |
 
 A test (`internal/pins_test.go`) fails if anything a build reads names the DuckDB version a second time.
 
@@ -145,11 +145,12 @@ The list is closed at these eight; any other change is a decision of its own and
 
 ### What go-mssqldb carries
 
-Three changes; any other is a decision of its own and a patch file of its own. A SQL Server source is read through the first and the load is written through the second. The third is a fix of upstream's own code.
+Four changes; any other is a decision of its own and a patch file of its own. A SQL Server source is read through the first and the load is written through the second. The third and the fourth are fixes of upstream's own code.
 
 1. A raw row sink (`WithRawRows`, in `scoot_rawrows.go`): each value's bytes as the server sent them, handed to the caller, with no Go value or row made. It ends promptly when the read's context is done. It adds 22 lines to `token.go`, the only file of upstream's that is edited. A `sql_variant` or an encrypted column is refused by name.
 2. A bulk copy of rows already encoded (`StartEncoded` and `WriteEncoded`, in `scoot_encodedbulk.go`): the caller sets each column's wire type, size, precision and scale, is given the columns, and sends the rows it has encoded. It edits no file of upstream's.
 3. TDS 8 is a version at least as new as TDS 7.4 (`tdsVersionAtLeast`, in `tds.go`, and the four comparisons that use it, in `bulkcopy.go` and `mssql.go`). A server reports TDS 8 as `0x08000000`, a number below every TDS 7 version's, and the driver compared versions as numbers. Under `encrypt: strict` it framed a bulk copy as before TDS 7.2, which SQL Server refuses with error 4816, and sent a `time.Time` parameter as `datetime`. It is upstream's issue 520 and its pull request 521, open in December 2026: drop the patch when a version that has the fix is taken.
+4. A closed connection's buffer is reused only once its reader has ended (`Conn.Close`, in `mssql.go`). The driver keeps the 64 KiB read and write buffers of closed connections in a pool and gives the next connection made one of them. A statement that returns early, as one does whose context is done once scoot has closed the socket under it, leaves its response reader running for a moment, and `Close` returned the buffer all the same, so two connections held the same memory (#242, a race detector report). `Close` now closes the socket first and returns the buffer only when the reader has ended; otherwise the buffer is left to the garbage collector. `internal/mssql/load_test.go` holds it, under the race detector only. Not looked for upstream: when a newer version is taken, see whether `Conn.Close` waits for `readDone` there, and drop the patch if it does.
 
 `internal/mssql/rawrows_test.go` and `internal/mssql/encodedbulk_test.go` hold the first two against a real SQL Server. `internal/mssql/tds8_test.go` holds the third against a server of its own, which only records what a TDS 8 session is sent, and the Windows job's pipeline under `encrypt: strict` holds it against SQL Server 2022.
 
