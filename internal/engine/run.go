@@ -74,6 +74,12 @@ type Watermark struct {
 	// whole. To is the one the run recorded, nil in a plan.
 	After *string `json:"after"`
 	To    *string `json:"to,omitempty"`
+	// From is where the extract starts, itself included: the watermark less
+	// the overlap. Only merge has it. Overlap is as declared. Always is how
+	// many rows of the extract no watermark ever passes. PROTOTYPE (#258).
+	From    *string `json:"from,omitempty"`
+	Overlap string  `json:"overlap,omitempty"`
+	Always  int64   `json:"always,omitempty"`
 }
 
 // Outcome is how a run or a pipeline run ended, from a closed set. A run is
@@ -139,6 +145,9 @@ const (
 	BlockWatermarkMissing  PipelineErrorCode = "watermark_missing"
 	BlockWatermarkChanged  PipelineErrorCode = "watermark_changed"
 	BlockWatermarkUnusable PipelineErrorCode = "watermark_unusable"
+	// PROTOTYPE (#258).
+	BlockInvalidKey PipelineErrorCode = "invalid_key"
+	BlockKeyChanged PipelineErrorCode = "key_changed"
 )
 
 // The codes of a failure while running.
@@ -162,5 +171,7 @@ const (
 	ActionCreateTable       Action = "create_table"
 	ActionInsert            Action = "insert"
 	ActionReplaceGroups     Action = "replace_groups"
-	ActionDiscardAndReload  Action = "discard_and_reload"
+	// ActionMerge: PROTOTYPE (#258).
+	ActionMerge            Action = "merge"
+	ActionDiscardAndReload Action = "discard_and_reload"
 )

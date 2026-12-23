@@ -112,7 +112,20 @@
       "maxItems": 0,
       "type": "array"
     },
+    "duplicate_keys": {
+      "enum": [
+        "fail",
+        "newest"
+      ],
+      "type": "string"
+    },
     "group_by": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "key": {
       "items": {
         "type": "string"
       },
@@ -123,6 +136,9 @@
         "dax",
         "mdx"
       ],
+      "type": "string"
+    },
+    "overlap": {
       "type": "string"
     },
     "protected": {
@@ -152,7 +168,8 @@
       "enum": [
         "full",
         "append",
-        "group_replace"
+        "group_replace",
+        "merge"
       ],
       "type": "string"
     },

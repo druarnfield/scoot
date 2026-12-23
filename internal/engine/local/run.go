@@ -708,6 +708,9 @@ func targetOf(pipeline *project.Pipeline, defaultDatabase string) definition.Tab
 // declaredGroupBy is the grouping columns as the pipeline declares them, or
 // nil when its strategy has none.
 func declaredGroupBy(pipeline *project.Pipeline) []string {
+	if pipeline.File.Strategy == project.StrategyMerge { // PROTOTYPE (#258)
+		return append([]string{}, pipeline.File.Key...)
+	}
 	if pipeline.File.Strategy != project.StrategyGroupReplace {
 		return nil
 	}

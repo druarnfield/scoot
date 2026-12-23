@@ -146,6 +146,8 @@ const (
 	StrategyFull         = "full"
 	StrategyAppend       = "append"
 	StrategyGroupReplace = "group_replace"
+	// StrategyMerge: PROTOTYPE (#258).
+	StrategyMerge = "merge"
 )
 
 // The values of a pipeline's `language`: what the statement sent to an SSAS
@@ -174,7 +176,14 @@ type PipelineFile struct {
 	GroupBy  []string `yaml:"group_by"`
 	// Watermark is the extract column an append pipeline reads past.
 	// PROTOTYPE (#252).
-	Watermark      string                     `yaml:"watermark"`
+	Watermark string `yaml:"watermark"`
+	// Key is the columns that name one row under merge. Overlap is how far
+	// below the watermark each extract starts: "2 hours", or a number for a
+	// number. DuplicateKeys says what two rows of one extract with one key
+	// do: fail (the default) or newest. PROTOTYPE (#258).
+	Key            []string                   `yaml:"key"`
+	Overlap        string                     `yaml:"overlap"`
+	DuplicateKeys  string                     `yaml:"duplicate_keys"`
 	Tags           []string                   `yaml:"tags" pattern:"^[a-z][a-z0-9_]*$" maxLength:"64"`
 	Protected      bool                       `yaml:"protected" default:"false"`
 	AllowEmpty     bool                       `yaml:"allow_empty" default:"false"`

@@ -91,6 +91,9 @@ type Input struct {
 	// is asked for: a table's name, or a query's hash. PROTOTYPE (#252).
 	Watermark string
 	Reads     string
+	// Key and Overlap are merge's, as declared. PROTOTYPE (#258).
+	Key     []string
+	Overlap string
 	// Overrides are the pipeline's column overrides, in name order.
 	Overrides []definition.Override
 	// Rename is the target column name of a server column, by the server's
@@ -246,6 +249,9 @@ func Decide(in Input) Decision {
 	// Grouping columns are matched against the definition as overridden:
 	// an override can make a column a max type, or stop it being one.
 	d := invalidGroupBy(in, def)
+	if d.Block == nil {
+		d = invalidKey(in, def)
+	}
 	// The key likewise: it is refused on a first run as on any other.
 	var key []string
 	if d.Block == nil {
@@ -385,7 +391,7 @@ func later(in Input, def definition.Definition, key []string, discard bool) Deci
 	// index differs.
 	changes := changes(in, def, key)
 	switch in.Strategy {
-	case project.StrategyAppend, project.StrategyGroupReplace:
+	case project.StrategyAppend, project.StrategyGroupReplace, project.StrategyMerge:
 		if discard {
 			// The same swap as full: the table keeps its identity when its
 			// definition is unchanged, and is replaced when it changed.
@@ -393,6 +399,9 @@ func later(in Input, def definition.Definition, key []string, discard bool) Deci
 		}
 		if in.Strategy == project.StrategyAppend {
 			return inPlace(in, changes, engine.ActionInsert)
+		}
+		if in.Strategy == project.StrategyMerge {
+			return inPlace(in, changes, engine.ActionMerge)
 		}
 		return inPlace(in, changes, engine.ActionReplaceGroups)
 	}
@@ -438,6 +447,10 @@ func guard(in Input) Decision {
 		return blocked(engine.BlockStrategyChanged,
 			"the strategy of %s is %s, and the last successful pipeline run into %s was %s; %s",
 			in.Pipeline, in.Strategy, t.Name, t.Strategy, fullRefresh(in))
+	case in.Strategy == project.StrategyMerge && !sameSet(in.Key, t.GroupBy): // PROTOTYPE (#258)
+		return blocked(engine.BlockKeyChanged,
+			"the key of %s is %s, and the rows %s holds are one for each %s; %s",
+			in.Pipeline, strings.Join(in.Key, ", "), t.Name, strings.Join(t.GroupBy, ", "), fullRefresh(in))
 	case in.Strategy == project.StrategyGroupReplace && !sameSet(in.GroupBy, t.GroupBy):
 		return blocked(engine.BlockGroupByChanged,
 			"the grouping columns of %s are %s, and the last successful pipeline run into %s grouped by %s; %s",
@@ -512,6 +525,7 @@ func inPlace(in Input, changes []definition.Change, action engine.Action) Decisi
 var strategyWords = map[string]string{
 	project.StrategyAppend:       "an append pipeline",
 	project.StrategyGroupReplace: "a group replace pipeline",
+	project.StrategyMerge:        "a merge pipeline",
 }
 
 func blocked(code engine.PipelineErrorCode, format string, args ...any) Decision {

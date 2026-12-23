@@ -20,6 +20,10 @@ type Watermark struct {
 	// After is the watermark the extract is read past; nil when the extract
 	// is read whole.
 	After *string
+	// From is, under merge, where the extract starts, itself included: After
+	// less the overlap. nil when the extract is read whole. PROTOTYPE (#258).
+	From    *string
+	Overlap string
 }
 
 // watermarkColumn finds the declared column among the source's.
@@ -66,6 +70,9 @@ func decideWatermark(in Input, _ definition.Definition, d Decision) Decision {
 		return d
 	}
 	w, block := watermarkColumn(in)
+	if block == nil && in.Strategy == project.StrategyMerge { // PROTOTYPE (#258)
+		block = mergeWatermark(in, w, &d)
+	}
 	if block == nil && d.Action == engine.ActionInsert {
 		if block = watermarkGuard(in, w); block == nil {
 			was := in.Target.Watermark

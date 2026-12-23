@@ -160,6 +160,30 @@ func DeleteGroups(target, from Table, groupBy []string) string {
 		qualified("t", groupBy) + " INTERSECT SELECT " + qualified("k", groupBy) + ")"
 }
 
+// DeleteKeys deletes from a target the rows whose key is in another table.
+// No key holds a NULL, so plain equality matches them. PROTOTYPE (#258).
+func DeleteKeys(target, from Table, key []string) string {
+	on := make([]string, len(key))
+	for i, name := range key {
+		on[i] = "t." + sqltext.Bracket(name) + " = k." + sqltext.Bracket(name)
+	}
+	return "DELETE t FROM " + target.Quoted() + " AS t WITH (TABLOCK) INNER JOIN " + from.Quoted() + " AS k ON " + strings.Join(on, " AND ")
+}
+
+// DropOlderVersions deletes every row of a table that has a newer one with
+// its key. Rows that are the newest together all stay. PROTOTYPE (#258).
+func DropOlderVersions(table Table, key []string, by string) string {
+	return "WITH v AS (SELECT RANK() OVER (PARTITION BY " + qualified("l", key) + " ORDER BY l." + sqltext.Bracket(by) + " DESC) AS place FROM " +
+		table.Quoted() + " AS l) DELETE FROM v WHERE place > 1"
+}
+
+// DuplicateKeys is the query that counts the keys more than one row of a
+// table has, and the rows that have them: as the server compares them, in the
+// target's collation. PROTOTYPE (#258).
+func DuplicateKeys(table Table, key []string) string {
+	return "SELECT COUNT_BIG(*), COALESCE(SUM(n), 0) FROM (SELECT COUNT_BIG(*) AS n FROM " + table.Quoted() + " AS l GROUP BY " + qualified("l", key) + " HAVING COUNT_BIG(*) > 1) AS d"
+}
+
 // CountGroups is the query that counts the groups present in a table: the
 // distinct values of its grouping columns, a NULL being a value.
 func CountGroups(table Table, groupBy []string) string {

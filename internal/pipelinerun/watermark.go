@@ -10,6 +10,7 @@ import (
 	"github.com/druarnfield/scoot/internal/engine"
 	"github.com/druarnfield/scoot/internal/numtext"
 	"github.com/druarnfield/scoot/internal/plan"
+	"github.com/druarnfield/scoot/internal/project"
 	"github.com/druarnfield/scoot/internal/source"
 	"github.com/druarnfield/scoot/internal/sqltext"
 	"github.com/druarnfield/scoot/internal/state"
@@ -26,6 +27,9 @@ func (r *run) watermark(ctx context.Context, stage string, w *plan.Watermark) (*
 	name, table := w.Column.Name, sqltext.DuckName(stage)
 	failed := func(err error) (*state.Watermark, *failure) {
 		return nil, fail(engine.FailCheckFailed, "the watermark could not be taken from the extract: %v", err)
+	}
+	if r.Pipeline.File.Strategy == project.StrategyMerge {
+		return r.mergeWatermark(ctx, stage, w)
 	}
 	var typ string
 	if err := r.DB.QueryRowContext(ctx, "SELECT data_type FROM duckdb_columns() WHERE table_name = ? AND column_name = ?", stage, name).Scan(&typ); err != nil {

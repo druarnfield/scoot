@@ -143,6 +143,13 @@ func pipelineFinished(runID string, pr engine.PipelineResult, applied pipelineru
 		if applied.DefinitionChange != "" {
 			ev.Message += "; " + applied.DefinitionChange
 		}
+	case applied.Action == engine.ActionMerge: // PROTOTYPE (#258)
+		ev.Rows = pr.RowsInserted
+		ev.Message = fmt.Sprintf("succeeded: merged %s into %s: replaced %s, added %s in %s",
+			numtext.Count(*pr.RowsInserted, "row"), pr.Target, numtext.Count(*pr.RowsDeleted, "row"), numtext.Count(max(0, *pr.RowsInserted-*pr.RowsDeleted), "row"), duration(ms))
+		if applied.DefinitionChange != "" {
+			ev.Message += "; " + applied.DefinitionChange
+		}
 	case *pr.RowsInserted == 0:
 		ev.Rows = pr.RowsInserted
 		ev.Message = fmt.Sprintf("succeeded: created %s empty in %s", pr.Target, duration(ms))
@@ -156,6 +163,9 @@ func pipelineFinished(runID string, pr engine.PipelineResult, applied pipelineru
 			to = *w.To
 		}
 		ev.Message += "; the watermark on " + w.Column + " is " + to
+		if w.Always > 0 { // PROTOTYPE (#258)
+			ev.Message += fmt.Sprintf("; %s with no %s, or one in the future, will be read again on every run", numtext.Count(w.Always, "row"), w.Column)
+		}
 	}
 	return ev
 }

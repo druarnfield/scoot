@@ -195,14 +195,15 @@ type SourceQuery struct {
 // Columns are the extract's columns, in its order, as the source gives them.
 func (q *SourceQuery) Columns() []source.Column { return q.opened.columns() }
 
-// After has Extract read only the rows whose column is past the value.
+// After has Extract read only the rows whose column is past the value, or at
+// it too when itself is set.
 // PROTOTYPE (#252).
-func (q *SourceQuery) After(column source.Column, value string) error {
+func (q *SourceQuery) After(column source.Column, value string, itself bool) error {
 	d, ok := q.opened.(*described)
 	if !ok {
 		return errors.New("this kind of source takes no watermark")
 	}
-	d.after(column, value)
+	d.after(column, value, itself)
 	return nil
 }
 

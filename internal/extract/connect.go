@@ -78,7 +78,7 @@ func unresolved(problems []engine.Problem) error {
 type described struct {
 	from  []source.Column
 	stage func(ctx context.Context, duckTable string) (int64, error)
-	after func(column source.Column, value string)
+	after func(column source.Column, value string, itself bool)
 }
 
 func (d *described) columns() []source.Column { return d.from }
@@ -113,13 +113,20 @@ type cataloguedSource[O any] struct {
 	note    func() string
 	// after and wrap are the source's own SQL for a watermark.
 	after func(column source.Column, value string) string
+	from  func(column source.Column, value string) string // PROTOTYPE (#258)
 	wrap  func(sql string) string
 }
 
 // open reads the columns and holds nothing on the source. A query is
 // described, never run: no row is read.
 func (s *cataloguedSource[O]) open(ctx context.Context, q Query, _ Options) (opened, error) {
-	after := func(column source.Column, value string) { s.src.Filter(s.after(column, value)) }
+	after := func(column source.Column, value string, itself bool) {
+		if itself {
+			s.src.Filter(s.from(column, value))
+			return
+		}
+		s.src.Filter(s.after(column, value))
+	}
 	if q.Object == "" {
 		if q.Watermark {
 			q.Statement = s.wrap(q.Statement)

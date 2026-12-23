@@ -79,6 +79,8 @@ type PipelinePlan struct {
 	Skip              *Skip              `json:"skip"`
 	// Watermark is what the next extract is read past. PROTOTYPE (#252).
 	Watermark *Watermark `json:"watermark,omitempty"`
+	// Key is the columns merge matches rows by. PROTOTYPE (#258).
+	Key []string `json:"key,omitempty"`
 }
 
 // PlanOutcome is what a plan says of a pipeline, from a closed set.
@@ -146,6 +148,8 @@ const (
 	WarnUndeclaredType WarningCode = "undeclared_type"
 	// WarnWatermarkSourceChanged: PROTOTYPE (#252).
 	WarnWatermarkSourceChanged WarningCode = "watermark_source_changed"
+	// WarnReadsEverything: PROTOTYPE (#258).
+	WarnReadsEverything WarningCode = "reads_everything"
 )
 
 // Block says why a pipeline cannot run. Its code is one of the block codes.

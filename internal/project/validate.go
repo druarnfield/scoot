@@ -352,9 +352,9 @@ func (c check) strategy(file *PipelineFile) {
 		return
 	}
 	switch file.Strategy {
-	case StrategyFull, StrategyAppend, StrategyGroupReplace:
+	case StrategyFull, StrategyAppend, StrategyGroupReplace, StrategyMerge:
 	default:
-		c.add(file.At("strategy"), "strategy: %q is not a strategy; it is %s, %s or %s", file.Strategy, StrategyFull, StrategyAppend, StrategyGroupReplace)
+		c.add(file.At("strategy"), "strategy: %q is not a strategy; it is %s, %s, %s or %s", file.Strategy, StrategyFull, StrategyAppend, StrategyGroupReplace, StrategyMerge)
 		return
 	}
 	switch groupReplace := file.Strategy == StrategyGroupReplace; {
@@ -368,11 +368,12 @@ func (c check) strategy(file *PipelineFile) {
 		c.columnList(file, "group_by", file.GroupBy)
 	}
 	switch { // PROTOTYPE (#252)
-	case file.seen["watermark"] && file.Strategy != StrategyAppend:
-		c.add(file.At("watermark"), "watermark: only strategy %s takes watermark", StrategyAppend)
+	case file.seen["watermark"] && file.Strategy != StrategyAppend && file.Strategy != StrategyMerge:
+		c.add(file.At("watermark"), "watermark: only strategies %s and %s take watermark", StrategyAppend, StrategyMerge)
 	case file.Has("watermark") && strings.TrimSpace(file.Watermark) == "":
 		c.add(file.At("watermark"), "watermark: a column name must not be empty")
 	}
+	c.merge(file)
 	if file.Strategy != StrategyFull && file.seen["allow_empty"] {
 		c.add(file.At("allow_empty"), "allow_empty: only strategy %s takes allow_empty", StrategyFull)
 	}

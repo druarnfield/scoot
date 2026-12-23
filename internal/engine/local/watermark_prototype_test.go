@@ -50,7 +50,7 @@ func newDemo(t *testing.T, title string) *demo {
 			text = strings.ReplaceAll(text, d.o.Name(""), "")
 		}
 		if dir := os.Getenv("SCOOT_PROTOTYPE_OUT"); dir != "" {
-			if err := os.WriteFile(filepath.Join(dir, strings.TrimPrefix(t.Name(), "TestPrototypeWatermark/")+".md"), []byte(text), 0o644); err != nil {
+			if err := os.WriteFile(filepath.Join(dir, t.Name()[strings.LastIndex(t.Name(), "/")+1:]+".md"), []byte(text), 0o644); err != nil {
 				t.Error(err)
 			}
 		}
@@ -129,6 +129,9 @@ func (d *demo) plan(flags ...string) {
 }
 
 func (d *demo) state() {
+	for _, r := range d.f.Query("SELECT target, strategy, group_by FROM _scoot.targets WHERE strategy = N'merge' AND project = N'" + d.f.Project + "'") {
+		fmt.Fprintf(&d.out, "    _scoot.targets: %s | %s | %s\n", mssql.String(r[0]), mssql.String(r[1]), mssql.String(r[2]))
+	}
 	for _, r := range d.f.Query("SELECT target, kind, format, document FROM _scoot.load_state WHERE project = N'" + d.f.Project + "'") {
 		fmt.Fprintf(&d.out, "    _scoot.load_state: %s | %s | format %d | %s\n", mssql.String(r[0]), mssql.String(r[1]), mssql.Int(r[2]), mssql.String(r[3]))
 	}

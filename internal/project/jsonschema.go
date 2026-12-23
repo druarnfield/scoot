@@ -70,9 +70,10 @@ var enums = map[string][]string{
 	"SQLServerSource.Encrypt": EncryptValues,
 	"SQLServerSource.TLSMin":  TLSVersions,
 
-	"PipelineFile.Language": {LanguageDAX, LanguageMDX},
-	"Chunks.Type":           {ChunkText, ChunkInteger, ChunkDate},
-	"PipelineFile.Strategy": {StrategyFull, StrategyAppend, StrategyGroupReplace},
+	"PipelineFile.Language":      {LanguageDAX, LanguageMDX},
+	"Chunks.Type":                {ChunkText, ChunkInteger, ChunkDate},
+	"PipelineFile.Strategy":      {StrategyFull, StrategyAppend, StrategyGroupReplace, StrategyMerge},
+	"PipelineFile.DuplicateKeys": {DuplicatesFail, DuplicatesNewest},
 }
 
 // oneKeyOf is the rule that exactly one of some keys is given.

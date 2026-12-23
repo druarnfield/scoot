@@ -78,6 +78,7 @@ var actionText = map[engine.Action]string{
 	engine.ActionCreateTable:       "CREATE TABLE",
 	engine.ActionInsert:            "insert",
 	engine.ActionReplaceGroups:     "replace groups",
+	engine.ActionMerge:             "merge",
 	engine.ActionDiscardAndReload:  "DISCARD AND RELOAD",
 }
 
@@ -193,11 +194,20 @@ func planNotes(p engine.PipelinePlan) string {
 		notes = append(notes, numtext.Count(*p.TargetRows, "row")+" discarded")
 	}
 	if w := p.Watermark; w != nil { // PROTOTYPE (#252)
-		if w.After != nil {
+		if w.From != nil { // PROTOTYPE (#258)
+			note := "reads " + w.Column + " from " + *w.From + " on"
+			if w.Overlap != "" {
+				note += " (the watermark " + *w.After + " less " + w.Overlap + ")"
+			}
+			notes = append(notes, note)
+		} else if w.After != nil {
 			notes = append(notes, "reads "+w.Column+" past "+*w.After)
 		} else {
 			notes = append(notes, "reads every row, then keeps a watermark on "+w.Column)
 		}
+	}
+	if p.Strategy == "merge" && p.Watermark == nil && p.Action != nil {
+		notes = append(notes, "reads every row")
 	}
 	if p.GrantsLost {
 		notes = append(notes, "grants lost")
@@ -234,6 +244,9 @@ func planDetails(b *strings.Builder, p engine.PipelinePlan) {
 	if len(p.GroupBy) > 0 {
 		fmt.Fprintf(b, "    grouped by %s\n", strings.Join(p.GroupBy, ", "))
 	}
+	if len(p.Key) > 0 { // PROTOTYPE (#258)
+		fmt.Fprintf(b, "    one row for each %s\n", strings.Join(p.Key, ", "))
+	}
 	if p.FirstRun && len(p.ClusteredIndex) > 0 {
 		fmt.Fprintf(b, "    clustered index on %s\n", strings.Join(p.ClusteredIndex, ", "))
 	}
@@ -265,7 +278,7 @@ func planDetails(b *strings.Builder, p engine.PipelinePlan) {
 	writeTable(b, rows)
 	// Append and group replace touch nothing of a managed target when the
 	// extract is empty, a change to its definition included.
-	if p.Action != nil && (*p.Action == engine.ActionInsert || *p.Action == engine.ActionReplaceGroups) && len(p.DefinitionChanges) > 0 {
+	if p.Action != nil && (*p.Action == engine.ActionInsert || *p.Action == engine.ActionReplaceGroups || *p.Action == engine.ActionMerge) && len(p.DefinitionChanges) > 0 {
 		b.WriteString("    made by a run that extracts rows: an empty extract leaves the target as it is, and the change waits\n")
 	}
 	for _, w := range unplaced {
@@ -294,7 +307,7 @@ func planLost(p engine.PipelinePlan) string {
 // for a removed one, ~ for a changed one with its old and new types.
 func planChanges(p engine.PipelinePlan) [][]string {
 	// Append and group replace add a column to the table that is there.
-	inPlace := p.Action != nil && (*p.Action == engine.ActionInsert || *p.Action == engine.ActionReplaceGroups)
+	inPlace := p.Action != nil && (*p.Action == engine.ActionInsert || *p.Action == engine.ActionReplaceGroups || *p.Action == engine.ActionMerge)
 	written := func(side *engine.DefinitionSide) string {
 		if side == nil || side.Type == nil {
 			return "-"

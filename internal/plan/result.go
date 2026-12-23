@@ -93,6 +93,9 @@ func Entry(in Input, d Decision) engine.PipelinePlan {
 		entry.Block = &engine.Block{Code: d.Block.Code, Message: d.Block.Message}
 		return entry
 	}
+	if len(in.Key) > 0 { // PROTOTYPE (#258)
+		entry.Key = spelled(in.Key, d.Definition)
+	}
 	action := d.Action
 	entry.Action = &action
 	entry.GrantsLost = d.GrantsLost
@@ -101,7 +104,7 @@ func Entry(in Input, d Decision) engine.PipelinePlan {
 	}
 	entry.Warnings = append(entry.Warnings, d.Warnings...)
 	if w := d.Watermark; w != nil {
-		entry.Watermark = &engine.Watermark{Column: w.Column.Name, After: w.After}
+		entry.Watermark = &engine.Watermark{Column: w.Column.Name, After: w.After, From: w.From, Overlap: w.Overlap}
 	}
 	if d.FirstRun && d.Definition != nil {
 		entry.Definition = []engine.DefinitionColumn{}

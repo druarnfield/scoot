@@ -90,7 +90,7 @@ type Facts struct {
 	// and under ColumnsOnly.
 	Extract func(ctx context.Context, duckTable string) (int64, error)
 	// After has Extract read only what is past a watermark. PROTOTYPE (#252).
-	After func(column source.Column, value string) error
+	After func(column source.Column, value string, itself bool) error
 }
 
 // reads is what a pipeline asks its source for, as its watermark records it.
@@ -129,7 +129,7 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 		Pipeline: s.Pipeline.Name, Strategy: file.Strategy, ClusteredIndex: file.ClusteredIndex,
 		Overrides: overrides(file), Rename: file.Rename, CreateSchemas: s.CreateSchemas,
 		Protected: file.Protected, FullRefresh: s.FullRefresh,
-		Watermark: file.Watermark, Reads: reads(s.Pipeline),
+		Watermark: file.Watermark, Reads: reads(s.Pipeline), Key: file.Key, Overlap: file.Overlap,
 		Source: plan.Source{
 			Name: s.Source.Name, Type: s.Source.Type, Object: read(s.Pipeline), Query: file.Table == "",
 			Unreachable: s.Unreachable,
