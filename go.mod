@@ -19,7 +19,7 @@ require (
 	github.com/microsoft/go-mssqldb v1.12.0
 	github.com/sijms/go-ora/v3 v3.0.2-0.20261219212846-827975e1f242
 	go.yaml.in/yaml/v4 v4.0.0
-	golang.org/x/sys v0.47.0
+	golang.org/x/sys v0.51.0
 )
 
 require (
