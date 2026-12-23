@@ -3,9 +3,12 @@ name: Oracle read floor
 # The measurement of the Oracle read floor (docs/maintainers/benchmarks.md):
 # scoot's read of three tables beside the oracle_scanner extension's, on a
 # runner. Started by hand, before a change to the Oracle read is merged; no
-# pull request runs it. It installs the extension from the community
+# pull request runs it. A push to a branch named floor/** starts it too, since
+# a workflow cannot be dispatched before its file is on main. It installs the extension from the community
 # repository, which nothing else in the build does.
 on:
+  push:
+    branches: ["floor/**"]
   workflow_dispatch:
     inputs:
       rows:

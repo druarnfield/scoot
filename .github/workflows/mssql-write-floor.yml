@@ -4,9 +4,12 @@ name: SQL Server write floor
 # scoot's load of three tables through go-mssqldb and the bulk encoder beside
 # the mssql extension's, at 1, 4 and 8 connections, on a runner. Started by
 # hand, and repeated, before a change to the SQL Server load is merged; no
-# pull request runs it. It is the one place the extension is installed: the
+# pull request runs it. A push to a branch named floor/** starts it too, since
+# a workflow cannot be dispatched before its file is on main. It is the one place the extension is installed: the
 # test fetches it from DuckDB's community repository.
 on:
+  push:
+    branches: ["floor/**"]
   workflow_dispatch:
     inputs:
       rows:

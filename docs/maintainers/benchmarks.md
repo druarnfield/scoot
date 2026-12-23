@@ -40,6 +40,10 @@ Leave the fake's functions out when you read a profile: `go tool pprof -ignore '
 - Reading a row of each workload allocates no more than its ceiling. Counts are the same on any machine. Raising a ceiling is a deliberate edit: say why in the commit. The test also fails when a ceiling could be lower, so that what a change wins is kept.
 - The client's Go heap holds no more at the end of a long result than near its start.
 
+## Running a floor before a driver upgrade merges
+
+A workflow with only `workflow_dispatch` cannot be started until its file is on `main`, so both floor workflows also start on a push to `floor/**`, and on no other push. To measure a floor before a driver upgrade merges: push the branch as `floor/<name>` (`git push origin HEAD:floor/<name>`), run it twice (push again, or re-run the workflow), and delete the branch (`git push origin --delete floor/<name>`). Ratios compare within a job only, so the two runs are two attempts, not one result.
+
 ## The Oracle read floor
 
 Oracle is read through scoot's copy of go-ora and scoot's own decoders. The build is held to a floor (ADR 0015's amendment): each of three tables lands in no more than 1.25 times the time `oracle_query` of the `oracle_scanner` extension took to land it, on one stream, with `PREFETCH_ROWS` at 1,000.
