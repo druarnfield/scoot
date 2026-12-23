@@ -17,6 +17,7 @@
 # SCOOT_REPO, LAND_POLL (seconds between run lookups, default 6).
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=lib.sh
 . "$here/lib.sh"
 : "${INTEG_WORKTREE:?set INTEG_WORKTREE to the integration worktree path}"
 : "${INTEGRATION_BRANCH:?set INTEGRATION_BRANCH}"

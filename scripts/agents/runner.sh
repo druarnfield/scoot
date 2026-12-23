@@ -9,6 +9,7 @@
 # Environment: AGENT_STATE (required), SCOOT_REPO, SSH_AUTH_SOCK.
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=lib.sh
 . "$here/lib.sh"
 while :; do
   for req in "$AGENT_STATE"/queue/*; do

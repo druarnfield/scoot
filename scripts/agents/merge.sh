@@ -12,6 +12,7 @@
 # integration branch checked out) are required; SCOOT_REPO.
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=lib.sh
 . "$here/lib.sh"
 : "${INTEG_WORKTREE:?set INTEG_WORKTREE to the integration worktree path}"
 [ $# -ge 1 ] || { sed -n '2,12p' "$0"; exit 2; }
