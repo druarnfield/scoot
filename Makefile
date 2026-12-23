@@ -18,10 +18,15 @@ SCOOT_TEST_MSSQL2017_PORT ?= 11434
 SCOOT_TEST_ORACLE_PORT    ?= 11521
 SCOOT_TEST_ORACLE_CODEPAGE_PORT ?= 11522
 SCOOT_TEST_ORACLE_TCPS_PORT ?= 11524
+# Where the services find the fixtures they mount: one directory outside every
+# worktree, so that compose sees the same services from each. Empty means
+# compose.yaml's default, ~/.cache/scoot-test.
+SCOOT_TEST_FIXTURES ?=
 COMPOSE = SCOOT_TEST_DB_PASSWORD='$(SCOOT_TEST_DB_PASSWORD)' SCOOT_TEST_MSSQL_PORT=$(SCOOT_TEST_MSSQL_PORT) \
   SCOOT_TEST_MSSQL2017_PORT=$(SCOOT_TEST_MSSQL2017_PORT) SCOOT_TEST_ORACLE_PORT=$(SCOOT_TEST_ORACLE_PORT) \
   SCOOT_TEST_ORACLE_CODEPAGE_PORT=$(SCOOT_TEST_ORACLE_CODEPAGE_PORT) \
   SCOOT_TEST_ORACLE_TCPS_PORT=$(SCOOT_TEST_ORACLE_TCPS_PORT) \
+  $(if $(SCOOT_TEST_FIXTURES),SCOOT_TEST_FIXTURES='$(SCOOT_TEST_FIXTURES)') \
   docker compose -f compose.yaml
 
 # The lint `make check` runs: golangci-lint at exactly this version, with the
@@ -39,7 +44,7 @@ GOLANGCI_LINT_PLATFORM := $(shell go env GOOS)_$(shell go env GOARCH)
 GOLANGCI_LINT_ARCHIVE   = golangci-lint-$(GOLANGCI_LINT_VERSION)-$(subst _,-,$(GOLANGCI_LINT_PLATFORM))
 GOLANGCI_LINT           = $(CURDIR)/.cache/bin/golangci-lint-$(GOLANGCI_LINT_VERSION)
 
-.PHONY: check lint lint-workflows lint-shell test-lint third-party schemas licences test databases databases-down database-codepage database-codepage-stop test-integration test-crash test-race test-one test-one-codepage test-one-usage test-oracle-floor test-mssql-write-floor image test-image test-ssas test-ssas-large test-ssas-dropped test-ssas-parity bench-ssas bench-ssas-compare bench-ssas-profile
+.PHONY: check lint lint-workflows lint-shell test-lint test-databases third-party schemas licences test databases databases-fixtures databases-down database-codepage database-codepage-stop test-integration test-crash test-race test-one test-one-codepage test-one-usage test-oracle-floor test-mssql-write-floor image test-image test-ssas test-ssas-large test-ssas-dropped test-ssas-parity bench-ssas bench-ssas-compare bench-ssas-profile
 
 # The build tag that puts the crash-safety tests' stage points into scoot.
 # Nothing that is released is built with it.
@@ -170,8 +175,16 @@ test:
 	go test ./...
 
 ## databases: start the test databases and wait until each answers
-databases:
+databases: databases-fixtures
 	$(COMPOSE) up --detach --wait --wait-timeout 300
+
+## databases-fixtures: put the fixtures the test databases mount in SCOOT_TEST_FIXTURES, outside the tree
+databases-fixtures:
+	scripts/databases-fixtures.sh $(if $(SCOOT_TEST_FIXTURES),'$(SCOOT_TEST_FIXTURES)')
+
+## test-databases: the services of compose.yaml are the same from every worktree
+test-databases:
+	scripts/databases_test.sh
 
 ## databases-down: stop the test databases and delete their data
 databases-down:

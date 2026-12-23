@@ -34,9 +34,10 @@ jobs:
       # shellcheck (over the shell scripts), each at the version and hash the
       # Makefile pins: `make check` downloads them, here as on any other
       # machine. `make test-lint` shows the last two fail on what they are
-      # there to catch.
+      # there to catch; `make test-databases` that the compose services are
+      # the same from every worktree.
       - name: Format, vet and lint
-        run: make check test-lint
+        run: make check test-lint test-databases
       # The unit tests and the integration tests, against the containers of
       # compose.yaml: SQL Server 2019 and 2017 and Oracle XE. A database that
       # does not come up fails the job.

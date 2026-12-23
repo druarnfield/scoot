@@ -64,6 +64,8 @@ Beside it `make check` runs `actionlint` over `.github/workflows/` and `shellche
 
 `compose.yaml` is the one compose file, used locally and in CI. `make databases` starts it and waits until each service answers; `make databases-down` stops them and deletes their data.
 
+The fixtures the services mount are not read from the tree: `make databases` first copies them from `internal/testdb/testdata/` into one directory outside every worktree, `SCOOT_TEST_FIXTURES` (by default `~/.cache/scoot-test`), and `compose.yaml` mounts them from there. A path inside the tree differs from worktree to worktree, and compose would recreate the shared containers each time another tree started them; from one directory, every tree at the same commit gives each service the same definition. A file is rewritten only when it differs, and in place, since a running container holds the file it mounts. `make test-databases` checks all of this without starting a container. Started by hand, `docker compose up` needs `make databases-fixtures` first.
+
 | Service | Is | Published on |
 |---|---|---|
 | `mssql2019` | SQL Server 2019: the target, and a source | `127.0.0.1:11433` |
