@@ -41,7 +41,7 @@ A **binary** is a release as one program file. Each [GitHub release](https://git
 | `scoot-<version>-windows-amd64.zip` | Windows on x86-64 |
 | `SHA256SUMS` | The SHA-256 of each archive |
 
-An archive holds the program (`scoot` or `scoot.exe`), `ATTRIBUTION.md` and `LICENSE`, which are those of the SSAS client scoot carries, a derivative of the xmla extension, and `THIRD_PARTY_LICENCES.txt`, the licence texts of every module linked in. There is no installer: check the archive, unpack it and put the program where you want it.
+An archive holds the program (`scoot` or `scoot.exe`); `LICENSE` and `NOTICE`, scoot's own licence, the Apache License 2.0, and its notice; `internal/xmla/LICENSE` and `internal/xmla/ATTRIBUTION.md`, those of the SSAS client scoot carries, a derivative of the xmla extension; and `THIRD_PARTY_LICENCES.txt`, the licence texts of every module linked in. The image carries `LICENSE`, `NOTICE` and `THIRD_PARTY_LICENCES.txt` in `/opt/scoot/`. There is no installer: check the archive, unpack it and put the program where you want it.
 
 On Linux:
 

@@ -18,7 +18,7 @@ A test (`internal/pins_test.go`) fails if anything a build reads names the DuckD
 
 ## Licence texts
 
-`make licences` writes `.cache/THIRD_PARTY_LICENCES.txt`: the licence and notice files of every module linked into scoot, of both changed drivers in `third_party/`, and of Go's standard library. It is generated and never committed. `LICENCES_GOOS=windows` writes the file for `scoot.exe`, and `LICENCES=<file>` names another path. It fails, naming the module, if a linked module has no `LICENSE` or `COPYING` file at its top.
+`make licences` writes `.cache/THIRD_PARTY_LICENCES.txt`: the licence and notice files of every module linked into scoot, of both changed drivers in `third_party/`, and of Go's standard library. It is generated and never committed. `LICENCES_GOOS=windows` writes the file for `scoot.exe`, and `LICENCES=<file>` names another path. It fails, naming the module, if a linked module has no `LICENSE` or `COPYING` file at its top. Scoot's own `LICENSE` and `NOTICE` are left out of it, since each release carries them beside it; what is ported into scoot's tree, `internal/xmla/`, is in it.
 
 The image build runs the same program and carries the file at `/opt/scoot/THIRD_PARTY_LICENCES.txt`; the Linux archive carries that file, and the Windows archive the one made beside `scoot.exe`. It reads module trees only: what DuckDB compiles into its static library is not listed beyond its own modules' files.
 
@@ -28,12 +28,12 @@ One image and two binaries, linux-amd64 and windows-amd64, from one commit:
 
 | Published | Where | Holds |
 |---|---|---|
-| The image | `ghcr.io/druarnfield/scoot:1.2.3`, that tag alone. There is no `latest` | The Linux binary and its licence texts |
-| `scoot-1.2.3-linux-amd64.tar.gz` | The GitHub release `v1.2.3` | `scoot`, `LICENSE`, `ATTRIBUTION.md`, `THIRD_PARTY_LICENCES.txt` |
-| `scoot-1.2.3-windows-amd64.zip` | the same | `scoot.exe` and the same three |
+| The image | `ghcr.io/druarnfield/scoot:1.2.3`, that tag alone. There is no `latest` | The Linux binary, and in `/opt/scoot/` `LICENSE`, `NOTICE` and its licence texts |
+| `scoot-1.2.3-linux-amd64.tar.gz` | The GitHub release `v1.2.3` | `scoot`, `LICENSE`, `NOTICE`, `internal/xmla/LICENSE`, `internal/xmla/ATTRIBUTION.md`, `THIRD_PARTY_LICENCES.txt` |
+| `scoot-1.2.3-windows-amd64.zip` | the same | `scoot.exe` and the same five |
 | `SHA256SUMS` | the same | The SHA-256 of both archives |
 
-The Linux binary is built once, in the `Dockerfile`, on Enterprise Linux 9 (ADR 0013). The archive's file is taken out of the image, so the two are one file and the image tests cover it. `LICENSE` and `ATTRIBUTION.md` are `internal/xmla/`'s, for the client ported from the xmla extension; scoot itself has no licence. Nothing is signed.
+The Linux binary is built once, in the `Dockerfile`, on Enterprise Linux 9 (ADR 0013). The archive's file is taken out of the image, so the two are one file and the image tests cover it. `LICENSE` and `NOTICE` are the repo root's: scoot's own code is under the Apache License 2.0, and `NOTICE` holds its copyright line and the port's attribution. `internal/xmla/LICENSE` and `internal/xmla/ATTRIBUTION.md` are the licence and attribution of the client ported from the xmla extension, kept under their path in the repo so that neither `LICENSE` overwrites the other. Nothing is signed.
 
 ## The version
 
@@ -125,6 +125,8 @@ Scoot carries changes to go-ora and to go-mssqldb, and holds each changed driver
 | `third_party/<name>/` | Upstream's module complete, tests and README included, with scoot's changes applied. It keeps upstream's `go.mod`, module path and licence file. `go.mod` names it by a `replace` |
 | `third_party/<name>.patches/` | Each of scoot's changes as a numbered patch file, one change a file, as `git diff` writes it: `0001-<what>.patch`, `0002-…` |
 | `third_party/<name>.manifest` | The upstream module, its version and the `h1:` hash the Go proxy gives its zip |
+
+The copies keep upstream's licences, which scoot's Apache License 2.0 does not cover: go-ora is MIT and go-mssqldb BSD-3-Clause. Scoot's patches to each are contributed under that upstream's licence. `NOTICE` at the root says so.
 
 `make third-party` is the rebuild check. For every directory it downloads the manifest's module from the Go proxy, fails if the hash is not the manifest's, applies the patches in order, fails on any file that differs from the directory byte for byte, and then builds the directory for linux/amd64 and windows/amd64. The pull request workflow runs it as the job **Changed drivers**, with no module cache, and it is a required check. A change to a file under `third_party/` with no patch for it fails there.
 

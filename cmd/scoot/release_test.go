@@ -276,6 +276,17 @@ func TestImageBinaryIsTheOnePublishedAndStartsOnTheOldestSystems(t *testing.T) {
 	if err != nil || !strings.Contains(string(licences), "go.duckdb.org/libduckdb/linux-amd64 ") {
 		t.Errorf("the archive does not hold the image's licence texts (%v)", err)
 	}
+	// Scoot's own licence and notice, and the SSAS client port's beside them
+	// under the path they have in the repo (#235).
+	for _, name := range []string{"LICENSE", "NOTICE", "internal/xmla/LICENSE", "internal/xmla/ATTRIBUTION.md"} {
+		want, err := os.ReadFile(filepath.Join("..", "..", filepath.FromSlash(name)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := os.ReadFile(filepath.Join(unpacked, filepath.FromSlash(name))); err != nil || !bytes.Equal(got, want) {
+			t.Errorf("the archive's %s is not the repo's (%v)", name, err)
+		}
+	}
 
 	for _, system := range oldestSystems {
 		t.Run(system, func(t *testing.T) {

@@ -263,6 +263,37 @@ func TestImageCarriesTheLicenceTexts(t *testing.T) {
 	}
 }
 
+// The image carries scoot's own licence and notice beside the licence texts
+// (#235), as the repo's root has them.
+func TestImageCarriesScootsLicenceAndNotice(t *testing.T) {
+	img := image(t)
+	r := docker(t, "create", img)
+	if r.code != 0 {
+		t.Fatalf("docker create: %s", r.stderr)
+	}
+	id := strings.TrimSpace(r.stdout)
+	defer docker(t, "rm", id)
+
+	for _, name := range []string{"LICENSE", "NOTICE"} {
+		file := filepath.Join(t.TempDir(), name)
+		if r := docker(t, "cp", id+":/opt/scoot/"+name, file); r.code != 0 {
+			t.Errorf("docker cp /opt/scoot/%s: %s", name, r.stderr)
+			continue
+		}
+		got, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := os.ReadFile(filepath.Join("..", "..", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(got, want) {
+			t.Errorf("the image's /opt/scoot/%s is not the repo's %s", name, name)
+		}
+	}
+}
+
 func TestImageEngineVersionIsStampedAtBuild(t *testing.T) {
 	image(t)
 	tag := fmt.Sprintf("scoot-test-stamped:%d", os.Getpid())

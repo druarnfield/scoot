@@ -1,7 +1,8 @@
 #!/bin/sh
 # Makes the two archives of a release: the Linux one from an image, whose
 # binary is the one a release publishes (ADR 0013), and the Windows one from
-# what scripts/build-windows.sh left.
+# what scripts/build-windows.sh left. Scoot's LICENSE and NOTICE, and the SSAS
+# client port's licence and attribution, come from this repo (internal/tools/pack).
 #
 # Usage, with docker and go: scripts/pack-release.sh <image> <version> <windows directory> <output directory>
 set -eu

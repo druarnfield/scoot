@@ -5,3 +5,5 @@
 !third_party/
 !cmd/
 !internal/
+!LICENSE
+!NOTICE

@@ -1,6 +1,9 @@
 package main
 
-// What a release's archives hold (Go drivers spec #209, change R).
+// What a release's archives hold (Go drivers spec #209, change R): scoot's own
+// licence and notice at the top (#235), and the SSAS client port's licence and
+// attribution under the path they have in the repo, so neither LICENSE
+// overwrites the other.
 
 import (
 	"archive/tar"
@@ -110,10 +113,12 @@ func TestAnArchiveHoldsTheBinaryAndItsLicences(t *testing.T) {
 			got := c.read(t, filepath.Join(out, c.archive))
 			top := "scoot-1.2.3-" + c.platform + "/"
 			want := map[string]entry{
-				top + c.program:                  {0o755, "the program"},
-				top + "LICENSE":                  {0o644, repoFile(t, "internal/xmla/LICENSE")},
-				top + "ATTRIBUTION.md":           {0o644, repoFile(t, "internal/xmla/ATTRIBUTION.md")},
-				top + "THIRD_PARTY_LICENCES.txt": {0o644, "the licence texts"},
+				top + c.program:                      {0o755, "the program"},
+				top + "LICENSE":                      {0o644, repoFile(t, "LICENSE")},
+				top + "NOTICE":                       {0o644, repoFile(t, "NOTICE")},
+				top + "internal/xmla/LICENSE":        {0o644, repoFile(t, "internal/xmla/LICENSE")},
+				top + "internal/xmla/ATTRIBUTION.md": {0o644, repoFile(t, "internal/xmla/ATTRIBUTION.md")},
+				top + "THIRD_PARTY_LICENCES.txt":     {0o644, "the licence texts"},
 			}
 			for name, w := range want {
 				if g, ok := got[name]; !ok {

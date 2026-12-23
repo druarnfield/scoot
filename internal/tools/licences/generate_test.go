@@ -108,6 +108,25 @@ func TestEveryLicenceAndNoticeFileOfAModuleIsCarried(t *testing.T) {
 	}
 }
 
+// Scoot's own licence and notice are carried beside the file, as LICENSE and
+// NOTICE (#235): the file is what is not scoot's own, and what is ported into
+// scoot's tree is not.
+func TestTheFileLeavesOutTheProgramsOwnLicenceAndNoticeButNotWhatIsPortedIntoIt(t *testing.T) {
+	f := newFixture(t)
+	f.write(t, "LICENSE", "The program's own licence.\n")
+	f.write(t, "NOTICE", "The program's own notice.\n")
+	f.write(t, "internal/ported/LICENSE", "The ported licence.\n")
+	f.write(t, "internal/ported/ATTRIBUTION.md", "Where the port came from.\n")
+
+	text := f.generate(t)
+	wantIn(t, text, "internal/ported/LICENSE", "The ported licence.", "Where the port came from.")
+	for _, unwanted := range []string{"The program's own licence.", "The program's own notice."} {
+		if strings.Contains(text, unwanted) {
+			t.Errorf("the file holds %q", unwanted)
+		}
+	}
+}
+
 // A changed driver the product does not link yet is carried all the same.
 func TestEveryDriverHeldInThirdPartyIsCarried(t *testing.T) {
 	f := newFixture(t)

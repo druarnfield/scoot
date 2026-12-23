@@ -54,10 +54,12 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,id=scoot-el9-go-build,target=/root/.cache/go-build \
     go run ./internal/tools/licences -o /out/THIRD_PARTY_LICENCES.txt
 
-# --- the image: the binary and its licence texts, no shell ------------------
+# --- the image: the binary, its licence and the licence texts, no shell -----
 FROM gcr.io/distroless/cc-debian12:nonroot@sha256:9dac0a79194e45a7da0158a9c6da57b217585af0786db3845d1f0ec1a0dd182f
 COPY --from=build /out/scoot /usr/local/bin/scoot
 COPY --from=build /out/THIRD_PARTY_LICENCES.txt /opt/scoot/THIRD_PARTY_LICENCES.txt
+# Scoot's own licence and notice (#235).
+COPY LICENSE NOTICE /opt/scoot/
 # The public CAs the base ships. A site supplies its own by mounting a bundle
 # and setting SSL_CERT_FILE to it (docs/operations.md).
 ENV SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
