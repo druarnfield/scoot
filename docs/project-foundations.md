@@ -518,6 +518,8 @@ From `wh2`, still outstanding: Kerberos, a Multidimensional database, a result o
 
 ## 8. Proposed build order
 
+> **Superseded on the order.** The owner ranked what follows step 1 again on 24 December 2026: the records foundation, then watermark, window and fingerprints with the other features they allow, all against SQL Server, Oracle and SSAS, then file sources. See section 6 of [Scoot's records](scoots-records.md).
+
 1. **Engine and CLI in the image,** for Oracle and SQL Server sources: `plan`, `run`, `status`, the state schema, full and append strategies, group replace. Usable from Airflow at this point.
 2. **Watermark, window and fingerprints.**
 3. **File sources:** CSV, Parquet, Excel.
