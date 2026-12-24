@@ -362,6 +362,11 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 				stopped = err
 			}
 		}
+		// Every later pipeline would fail the same way, whether or not this
+		// failure could be recorded.
+		if pr.Error != nil && pr.Error.Code == engine.FailStateSchemaNewer && ctx.Err() == nil {
+			stopped = engine.Errorf(engine.CodeStateSchemaNewer, "the run stopped at %s: %s", pipeline.Name, pr.Error.Message)
+		}
 		result.Pipelines[i] = pr
 		c.emit(pipelineFinished(runID, pr, applied, time.Since(started)))
 		if stopped != nil {
