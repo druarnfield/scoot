@@ -13,7 +13,14 @@ import (
 const Schema = "_scoot"
 
 // migrations are the statements that take the state schema from each version
-// to the next. A released entry is never edited: a change is a new entry.
+// to the next. What a statement here may and may not do is in
+// docs/maintainers/changing-the-records.md: read it before adding one.
+//
+// A released entry is never edited: a change is a new entry. An entry no
+// release holds yet is still open, and changes are added to it. Until it is
+// released, no build that holds it may run against a real environment: a
+// state schema already at its version would never gain what is added
+// afterwards.
 var migrations = [][]string{
 	// 1: the four tables.
 	{
@@ -71,6 +78,11 @@ var migrations = [][]string{
 	last_success_at datetime2(3) NOT NULL,
 	CONSTRAINT pk_scoot_targets PRIMARY KEY NONCLUSTERED (project, target)
 )`,
+	},
+	// 2: the records foundation (issue 265). Not released yet, so still open.
+	{
+		// The pipeline run's run holds the project.
+		`ALTER TABLE _scoot.pipeline_runs DROP COLUMN project`,
 	},
 }
 

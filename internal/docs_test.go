@@ -61,6 +61,8 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 			"what Windows proves":    {"one SQL Server pipeline", "Oracle read is untested on Windows"},
 			"the engine's version":   {"the engine's version exactly", "where that version's release is"},
 			"recovery":               {"run it again"},
+			"upgrading":              {"Do not upgrade while a run is in progress", "checks the state schema's version only when a run starts", "no way back"},
+			"scoot's records":        {"only while scoot is the target's only writer", "tolerated, not supported"},
 			"stable contracts":       {"exit codes", "--format json", "do not parse"},
 		}},
 		{"docs/airflow.md", map[string][]string{
@@ -72,14 +74,22 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 			"developer env file":    {"docker run", "--env-file"},
 			"developer's binary":    {"or runs the binary"},
 		}},
+		{"docs/maintainers/changing-the-records.md", map[string][]string{
+			"the promise":             {"with the project unchanged except its `engine` key", "never stops to ask for a full refresh because of the upgrade", "v0.1.0"},
+			"what a migration may do": {"| Allowed | Forbidden |", "nullable or has a default", "Edit a released migration", "outside `_scoot`"},
+			"an open migration":       {"no build of `main` runs against a real environment"},
+			"what a format covers":    {"fields, encoding and meaning", "collation"},
+			"names stored as values":  {"never renamed", "`group_replace`", "`succeeded`"},
+		}},
 		{"README.md", map[string][]string{
 			"image or binary": {"container **image**", "**binary**", "Linux or Windows", "installing the binary or loading the image", "this machine or container can run the project"},
 			"native calls":    {"\nscoot plan\n", "$env:SCOOT_DEV_HOST"},
 			"the licence":     {"Apache License 2.0", "](LICENSE)", "](NOTICE)", "`third_party/`"},
 		}},
 		{"GLOSSARY.md", map[string][]string{
-			"a release":  {"published as an image and two binaries"},
-			"a platform": {"linux-amd64", "windows-amd64"},
+			"the compatibility contract": {"with the project unchanged except its `engine` key"},
+			"a release":                  {"published as an image and two binaries"},
+			"a platform":                 {"linux-amd64", "windows-amd64"},
 		}},
 		{"docs/maintainers/releasing.md", map[string][]string{
 			"three artefacts": {"linux-amd64.tar.gz", "windows-amd64.zip", "SHA256SUMS", "CentOS Stream 9", "Ubuntu 22.04"},

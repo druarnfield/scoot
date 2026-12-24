@@ -83,7 +83,6 @@ func runTime(ctx context.Context, r mssql.Executor, column, runID string) (time.
 type PipelineRun struct {
 	RunID    string
 	Pipeline string
-	Project  string
 	// Target is the target as one three-part name.
 	Target   string
 	Strategy string
@@ -95,10 +94,10 @@ type PipelineRun struct {
 // StartPipelineRun inserts the pipeline run's row, running. A row the
 // pipeline run already has is left as it is, as StartRun leaves the run's.
 func StartPipelineRun(ctx context.Context, r mssql.Executor, p PipelineRun) error {
-	_, err := r.Exec(ctx, fmt.Sprintf(`INSERT INTO _scoot.pipeline_runs (run_id, pipeline, project, target, strategy, group_by, started_at, outcome)
-SELECT %s, %s, %s, %s, %s, %s, SYSUTCDATETIME(), %s
+	_, err := r.Exec(ctx, fmt.Sprintf(`INSERT INTO _scoot.pipeline_runs (run_id, pipeline, target, strategy, group_by, started_at, outcome)
+SELECT %s, %s, %s, %s, %s, SYSUTCDATETIME(), %s
 WHERE NOT EXISTS (%s)`,
-		lit(p.RunID), lit(p.Pipeline), lit(p.Project), lit(p.Target), lit(p.Strategy), groupBy(p.GroupBy), lit(OutcomeRunning),
+		lit(p.RunID), lit(p.Pipeline), lit(p.Target), lit(p.Strategy), groupBy(p.GroupBy), lit(OutcomeRunning),
 		pipelineRunRow(p)))
 	return err
 }
@@ -114,10 +113,10 @@ func pipelineRunRow(p PipelineRun) string {
 // SkipPipelineRun inserts the row of a pipeline the run skipped: it started
 // and finished at once, and the reason says why.
 func SkipPipelineRun(ctx context.Context, r mssql.Executor, p PipelineRun, reason string) error {
-	_, err := r.Exec(ctx, fmt.Sprintf(`INSERT INTO _scoot.pipeline_runs (run_id, pipeline, project, target, strategy, group_by, started_at, finished_at, outcome, skip_reason)
-SELECT %s, %s, %s, %s, %s, %s, now.at, now.at, %s, %s FROM (SELECT SYSUTCDATETIME() AS at) AS now
+	_, err := r.Exec(ctx, fmt.Sprintf(`INSERT INTO _scoot.pipeline_runs (run_id, pipeline, target, strategy, group_by, started_at, finished_at, outcome, skip_reason)
+SELECT %s, %s, %s, %s, %s, now.at, now.at, %s, %s FROM (SELECT SYSUTCDATETIME() AS at) AS now
 WHERE NOT EXISTS (%s)`,
-		lit(p.RunID), lit(p.Pipeline), lit(p.Project), lit(p.Target), lit(p.Strategy), groupBy(p.GroupBy),
+		lit(p.RunID), lit(p.Pipeline), lit(p.Target), lit(p.Strategy), groupBy(p.GroupBy),
 		lit(string(engine.OutcomeSkipped)), lit(reason), pipelineRunRow(p)))
 	return err
 }

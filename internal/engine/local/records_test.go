@@ -341,3 +341,92 @@ func TestARunGoesOnFromTheRecordsOfEveryRelease(t *testing.T) {
 		})
 	}
 }
+
+// savedState is every row of every table of the state schema, each as its
+// columns' names and values.
+func savedState(t *testing.T, r *testdb.SavedRecords) []string {
+	t.Helper()
+	ctx := context.Background()
+	tables, err := r.Query(ctx, "SELECT name FROM sys.tables WHERE schema_id = SCHEMA_ID(N'_scoot') ORDER BY name")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var all []string
+	for _, table := range tables {
+		name := mssql.String(table[0])
+		rows, err := r.Query(ctx, "SELECT (SELECT s.* FOR JSON PATH, INCLUDE_NULL_VALUES, WITHOUT_ARRAY_WRAPPER) AS r FROM _scoot."+name+" AS s")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range rows {
+			all = append(all, name+" "+mssql.String(row[0]))
+		}
+	}
+	slices.Sort(all)
+	return all
+}
+
+func stateVersion(t *testing.T, r *testdb.SavedRecords) int64 {
+	t.Helper()
+	return mssql.Int(value(t, r.OwnDatabase, "SELECT version FROM _scoot.schema_version"))
+}
+
+// A migration happens whole or not at all. Here every table is changed and
+// the new version is what cannot be written, so all of it must come back.
+func TestAMigrationThatFailsPartWayLeavesTheRecordsAsTheyWere(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	r := testdb.RestoreRecords(t, "0.1.0")
+	if _, err := r.Exec(ctx, "ALTER TABLE _scoot.schema_version ADD CONSTRAINT stays_at_one CHECK (version = 1)"); err != nil {
+		t.Fatal(err)
+	}
+	before := savedState(t, r)
+
+	eng := local.New(engine.Options{LookupEnv: env(r.Env())})
+	req := engine.RunRequest{ProjectDir: r.ProjectDir, Select: []string{"customers"}}
+	_, err := eng.Run(ctx, req)
+	if engErr := engineError(t, err, engine.CodeStateUnwritable); !strings.Contains(engErr.Message, "stays_at_one") {
+		t.Fatalf("the run stopped before the last step of the migration: %s", engErr.Message)
+	}
+	if after := savedState(t, r); !slices.Equal(after, before) {
+		t.Errorf("the failed migration changed the records:\n got %s\nwant %s", strings.Join(after, "\n"), strings.Join(before, "\n"))
+	}
+
+	// With the cause gone the next run migrates them.
+	if _, err := r.Exec(ctx, "ALTER TABLE _scoot.schema_version DROP CONSTRAINT stays_at_one"); err != nil {
+		t.Fatal(err)
+	}
+	result, err := eng.Run(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := outcomes(result); got != "customers:succeeded" {
+		t.Errorf("the run that migrates: %s", got)
+	}
+	if got := stateVersion(t, r); got != 2 {
+		t.Errorf("the state schema is at version %d, want 2", got)
+	}
+}
+
+func TestPlanAndStatusRefuseTheRecordsOfAnOlderRelease(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	r := testdb.RestoreRecords(t, "0.1.0")
+	before := savedState(t, r)
+	eng := local.New(engine.Options{LookupEnv: env(r.Env())})
+	_, planErr := eng.Plan(ctx, engine.PlanRequest{ProjectDir: r.ProjectDir})
+	_, statusErr := eng.Status(ctx, engine.StatusRequest{ProjectDir: r.ProjectDir})
+	for command, err := range map[string]error{"plan": planErr, "status": statusErr} {
+		engErr := engineError(t, err, engine.CodeStateSchemaOlder)
+		for _, says := range []string{"version 1", "version 2", "the next run will migrate it"} {
+			if !strings.Contains(engErr.Message, says) {
+				t.Errorf("%s does not say %q: %s", command, says, engErr.Message)
+			}
+		}
+	}
+	if after := savedState(t, r); !slices.Equal(after, before) {
+		t.Error("plan or status wrote to the state schema")
+	}
+}

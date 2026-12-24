@@ -256,7 +256,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 			pr.Outcome, pr.Skip = &outcome, engine.Redact(c.redactor(), skip)
 			err := st.write(ctx, func(instance *mssql.Server) error {
 				return state.SkipPipelineRun(ctx, instance, state.PipelineRun{
-					RunID: runID, Pipeline: pipeline.Name, Project: p.File.Name, Target: target.String(),
+					RunID: runID, Pipeline: pipeline.Name, Target: target.String(),
 					Strategy: pipeline.File.Strategy, GroupBy: declaredGroupBy(pipeline),
 				}, pr.Skip.Message)
 			}, "could not record the skipped pipeline run of %s in %s.pipeline_runs", pipeline.Name, state.Schema)
@@ -272,7 +272,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 		}
 		err := st.write(ctx, func(instance *mssql.Server) error {
 			return state.StartPipelineRun(ctx, instance, state.PipelineRun{
-				RunID: runID, Pipeline: pipeline.Name, Project: p.File.Name, Target: target.String(),
+				RunID: runID, Pipeline: pipeline.Name, Target: target.String(),
 				Strategy: pipeline.File.Strategy, GroupBy: declaredGroupBy(pipeline),
 			})
 		}, "could not record the pipeline run of %s in %s.pipeline_runs", pipeline.Name, state.Schema)

@@ -88,7 +88,7 @@ Since the SQL Server target cutover (Go drivers spec #209, change 7; ADR 0014) e
 
 ## State schema
 
-- Migrations are an append-only list in `internal/state/migrate.go`; never edit an entry. Changing one already applied makes every other worktree's tests meet `state_schema_newer` on the shared `scoot_test`, which is why `error_code` was folded into version 1 before release.
+- Migrations are an append-only list in `internal/state/migrate.go`; never edit a released entry ([Changing scoot's records](changing-the-records.md)). Changing one already applied made every other worktree's tests meet `state_schema_newer` on the shared `scoot_test`, which is why `error_code` was folded into version 1 before release; each test binary has its own database now.
 - That change left old databases in the old shape: `testdb` drops a `_scoot` whose `pipeline_runs` lacks `error_code` (`dropStaleStateSchema`). On a database shared with an older build the two recreate each other's shape; give the old build its own `SCOOT_TEST_MSSQL_DATABASE`. Remove the drop once no old-shape database is left.
 - Run ids are `nchar(36)` text; times are `datetime2(3)`. A skipped pipeline run is one `INSERT` with `started_at = finished_at`, never a `running` row first, so marking dead runs never sees it.
 - Anything written to the state schema is redacted first (`engine.Redact`), and every operation sets its per-call redactor as soon as the project loads, from every environment's and source's password variable, chosen or not. The inserts of a run row, a pipeline run row and a skip row are written to be safe to repeat (`INSERT … WHERE NOT EXISTS` under `UPDLOCK, HOLDLOCK`), because a first attempt can land and lose its reply before the one retry.

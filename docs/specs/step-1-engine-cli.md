@@ -439,7 +439,7 @@ A pipeline run has four stages, always in this order: **extract** (read the sour
 
 ### 10. State schema
 
-A `_scoot` schema in the environment's default database. Every row carries the project's name, so two projects can share a database. Each environment has its own. Exactly four tables; there is no lock table. All times are UTC from SQL Server's clock. No history is pruned.
+A `_scoot` schema in the environment's default database. Every run and every managed target carries the project's name, so two projects can share a database. Each environment has its own. Exactly four tables; there is no lock table. All times are UTC from SQL Server's clock. No history is pruned. What an engine upgrade promises of these records, and what a migration may do to them: [Changing scoot's records](../maintainers/changing-the-records.md).
 
 **`runs`**: one row per `scoot run`.
 
@@ -458,7 +458,7 @@ A `_scoot` schema in the environment's default database. Every row carries the p
 | Column | Holds |
 |---|---|
 | `run_id`, `pipeline` | Primary key |
-| `project`, `target` | The target as a three-part name |
+| `target` | The target as a three-part name. The project is the run's |
 | `strategy`, `group_by` | As declared for this run, grouping columns in the extract's spelling. A pipeline run that is skipped, or that fails or is interrupted before its source's metadata is read, has no extract to take the spelling from and records the file's |
 | `discarded` | Whether the target's rows were discarded (full, or a full refresh) |
 | `started_at`, `finished_at` | |

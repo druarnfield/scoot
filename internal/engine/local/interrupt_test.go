@@ -298,8 +298,8 @@ func recordedRun(t *testing.T, f *testdb.Fixture, project, environment, outcome 
 	f.Exec(fmt.Sprintf(`INSERT INTO _scoot.runs (run_id, project, environment, engine_version, selectors, excludes, full_refresh, invoked_by, started_at, outcome)
 VALUES (N'%s', N'%s', N'%s', N'dev', N'[]', N'[]', 0, N'test', DATEADD(day, -3, SYSUTCDATETIME()), N'%s')`, id, project, environment, outcome))
 	for i, po := range pipelineOutcomes {
-		f.Exec(fmt.Sprintf(`INSERT INTO _scoot.pipeline_runs (run_id, pipeline, project, target, strategy, started_at, outcome)
-VALUES (N'%s', N'p%d', N'%s', N'db.s.t%d', N'full', DATEADD(day, -3, SYSUTCDATETIME()), N'%s')`, id, i, project, i, po))
+		f.Exec(fmt.Sprintf(`INSERT INTO _scoot.pipeline_runs (run_id, pipeline, target, strategy, started_at, outcome)
+VALUES (N'%s', N'p%d', N'db.s.t%d', N'full', DATEADD(day, -3, SYSUTCDATETIME()), N'%s')`, id, i, i, po))
 	}
 	return id
 }
@@ -337,7 +337,7 @@ func TestARunMarksTheRowsOfDeadRunsInterruptedBeforeItStarts(t *testing.T) {
 	ctx := context.Background()
 	other := f.Project + "_other"
 	t.Cleanup(func() {
-		f.Exec("DELETE FROM _scoot.pipeline_runs WHERE project = N'" + other + "'")
+		f.Exec("DELETE FROM _scoot.pipeline_runs WHERE run_id IN (SELECT run_id FROM _scoot.runs WHERE project = N'" + other + "')")
 		f.Exec("DELETE FROM _scoot.runs WHERE project = N'" + other + "'")
 	})
 

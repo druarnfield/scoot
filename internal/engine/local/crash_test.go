@@ -170,7 +170,7 @@ func checkLeft(t *testing.T, f *testdb.Fixture, dir, strategy string, want left)
 		t.Errorf("the dead run's rows after the next run: %v, want %s and %s", rows, wantRun, wantPipelineRun)
 	}
 	if n := mssql.Int(one(t, f, `SELECT (SELECT COUNT(*) FROM _scoot.runs WHERE project = N'`+f.Project+`' AND outcome = N'running')
-	+ (SELECT COUNT(*) FROM _scoot.pipeline_runs WHERE project = N'`+f.Project+`' AND outcome = N'running')`)); n != 0 {
+	+ (SELECT COUNT(*) FROM _scoot.pipeline_runs pr JOIN _scoot.runs r ON r.run_id = pr.run_id WHERE r.project = N'`+f.Project+`' AND pr.outcome = N'running')`)); n != 0 {
 		t.Errorf("%d rows of the project are still running after the next run", n)
 	}
 	// The target is correct: the second run's change, exactly once.

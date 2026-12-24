@@ -177,6 +177,18 @@ Each pipeline run has its row and, when it failed or was interrupted, its error.
 
 The JSON of plain `status` has the same fields for each pipeline's latest pipeline run; its text does not show them. In JSON a value that does not apply is `null`, and `group_by` is `[]` where there is no grouping.
 
+## Upgrading scoot
+
+Set the project's `engine` key to the new version and use that release's image or binary. The first `scoot run` then migrates the `_scoot` state schema, whole or not at all, and loads on from what the older engine recorded: an upgrade never asks for a full refresh, from any release since v0.1.0.
+
+- **Do not upgrade while a run is in progress.** Let every run in the environment's database end first, those of other projects included. Scoot v0.1.0 checks the state schema's version only when a run starts, so a migration can change the tables under it: the pipeline run it is in can still finish, and it cannot start or skip another.
+- **There is no way back.** An older engine refuses a newer state schema and names both versions. Projects whose environments use the same database share its state schema, so upgrade them together.
+- **The first run on a new engine may not be previewed.** Where the state schema is older than the engine, `plan` and `status` refuse and say that the next run will migrate it.
+
+## Scoot's records
+
+What scoot keeps in `_scoot` is true only while scoot is the target's only writer. It does not see rows that something else adds, changes or deletes there. Changing the records themselves by hand, in SQL, is tolerated, not supported: scoot does not check for it, and the next run acts on what it finds.
+
 ## Oracle sources
 
 Scoot reads Oracle through a Go driver built into the binary.
