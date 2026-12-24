@@ -154,7 +154,7 @@ Scoot retries nothing itself, apart from an SSAS source's chunks (see [SSAS sour
 - A dead run leaves the target as it was, because the target changes only in one transaction that SQL Server rolls back: an interrupted pipeline run left its target untouched. The one exception is a run that died after the commit: that pipeline run is `succeeded` and only the run itself is `running`.
 - There are no stale locks: SQL Server frees them when the connection goes. At the start of every `scoot run`, scoot marks as `interrupted` every run of the same project and environment that is still `running` with its lock free. Nothing is judged by elapsed time, and you never clear anything by hand.
 - A pipeline run that finds its target's lock held fails at once (`target_lock_held`) and the run carries on. Run it again when the other run is done.
-- **`--run-key <string>`** makes a retry redo only what did not succeed: a pipeline that already succeeded under the same project, environment and run key is skipped, and failed, interrupted and never-started pipelines run. Use one key per piece of work, the same across its attempts and different between schedules. A constant key skips every pipeline after its first success. Without a run key every selected pipeline runs every time.
+- **`--run-key <string>`** makes a retry redo only what did not succeed: a pipeline that already succeeded under the same project, environment and run key is skipped, and failed, interrupted and never-started pipelines run. Use one key per piece of work, the same across its attempts and different between schedules. A constant key skips every pipeline after its first success. Where the environment sets a retention period, a key is forgotten with the runs that carried it: a later retry loads an `append` pipeline again, and scoot cannot detect it (see [Pruning old runs](#pruning-old-runs)). Without a run key every selected pipeline runs every time.
 - When a commit's outcome cannot be read back, the pipeline run fails as `outcome_unknown`: check `status` before running it again.
 - A `full` or `--full-refresh` run that fails leaves the old rows in place for readers. A leftover `scoot_load_<table>` table is dropped by the next pipeline run of its target; `doctor` lists those that no pipeline owns, with the `DROP TABLE` statement, and never drops one.
 - SIGTERM and SIGINT stop scoot within about 5 seconds: it rolls back, records `interrupted`, starts nothing else, and exits 143 or 130. If it has not stopped 15 seconds after the signal it logs a warning and exits with the signal's code anyway; a second signal ends it at once. A run ended that way may be left `running` in the state schema, and the next run records it as `interrupted`.
@@ -217,6 +217,16 @@ With `--format json` the view is the `history` object of the same document, wher
 Its `definition_history` has every column of each definition, where the text has only what changed: `columns`, each with its `type`, `nullable` and `source_type`, and `clustered_index`, `null` for a heap. `changes` is what changed since the entry that `compared_with` numbers. That is `null`, and `changes` is `[]`, for the first entry, for one that cannot be read, which says why in `unreadable`, and for the one after it.
 
 `--runs`, `--run`, `--select` and `--exclude` do not go with `--history`: each is a usage error. It writes nothing and exits 0 whatever outcomes it shows, and a pipeline run whose process died shows as `interrupted`.
+
+## Pruning old runs
+
+Where the environment sets [`retention_days`](authoring.md#how-long-runs-are-kept), `scoot run` ends by pruning the project's older runs in that environment. That page says what always stays and what pruning forgets.
+
+- **When.** After the run's record is closed, so it is not in the run's duration, and before the closing line. A run that was cancelled or stopped early does not prune.
+- **How much.** At most 1,000 rows in a transaction, oldest first, and for at most 60 seconds: the next run goes on from there. So the first runs after the setting is added to an old environment may each take a minute longer. An info line says how many rows went.
+- **A failure to prune is a warning** and changes neither the outcome nor the exit code; the next run tries again. Pruning waits at most 5 seconds for a lock, whatever `lock_wait_seconds` says, and gives way in a deadlock. When a newer engine has migrated the state schema meanwhile it stops, because that engine may keep rows this one does not know of.
+- **One run at a time prunes in a database,** whatever its project. A run that ends while another is at it does not prune, and says nothing of it: a later run will.
+- **A cancel while it prunes** stops it within about 5 seconds. The run was already over: its outcome stays, and the exit code is the signal's.
 
 ## Upgrading scoot
 

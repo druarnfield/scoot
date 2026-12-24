@@ -149,7 +149,7 @@ The outcome of a run or pipeline run whose process ended before it recorded any 
 _Avoid_: Crashed, killed, stale, abandoned
 
 **Run key**:
-A label the caller gives a run to mark it as an attempt at one piece of work. A pipeline that has succeeded under a run key is skipped by later runs carrying the same key.
+A label the caller gives a run to mark it as an attempt at one piece of work. A pipeline that has succeeded under a run key is skipped by later runs carrying the same key, for as long as the earlier run is recorded.
 _Avoid_: Idempotency key, batch id, resume token; "run id" (scoot's own identifier for one run)
 
 **Tag**:
@@ -183,6 +183,10 @@ _Avoid_: Metadata (what a source or SQL Server says about its own tables), state
 **Run record**:
 What scoot keeps in an environment about each run and pipeline run: what was asked, what happened and how it ended. It is an account of the past; only the run key's skip lets it change what a later run loads.
 _Avoid_: History, log (the log is what a run prints as it goes), audit trail
+
+**Retention period**:
+How long an environment keeps its run record, in days from a run's start; without one it is kept for ever. A run ends by pruning what is older, except what always stays, such as each pipeline's latest success. A run key is forgotten with the runs that carried it.
+_Avoid_: Expiry, time to live, archive
 
 **Target record**:
 What scoot keeps in an environment about each managed target itself: that scoot created it, and its target definitions over time. How its rows were loaded is load state.

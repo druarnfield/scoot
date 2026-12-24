@@ -34,6 +34,7 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 			"strategies":            {"full", "append", "group_replace"},
 			"column overrides":      {"columns:", "nullable"},
 			"the clustered index":   {"clustered_index", "heap"},
+			"the retention period":  {"`retention_days`", "at least 7", "pruning forgets run keys", "scoot cannot detect it", "first failure after that success", "also for a pipeline you have deleted"},
 			"selectors and tags":    {"--select", "--exclude", "tag:"},
 			"full refresh warning":  {"self-scoping", "--full-refresh", "recent"},
 			"re-runnable load":      {"re-run", "group replace"},
@@ -66,13 +67,18 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 			"total rows":             {"documents as approximate", "can only hint"},
 			"definition history":     {"where the record begins", "An empty extract", "cannot be read"},
 			"not recorded":           {"`not_recorded`", "too old to record them"},
+			"pruning":                {"`retention_days`", "at most 60 seconds", "is a warning", "loads an `append` pipeline again"},
 			"stable contracts":       {"exit codes", "--format json", "do not parse"},
+		}},
+		{"docs/adr/0005-a-run-key-makes-retries-safe.md", map[string][]string{
+			"how long a key lasts": {"a key lasts as long as its rows", "retention period", "scoot cannot detect it"},
 		}},
 		{"docs/airflow.md", map[string][]string{
 			"templated environment": {"environment", "Connections"},
 			"password naming":       {"PASSWORD"},
 			"exit codes":            {"skip_on_exit_code", "non-zero"},
 			"retries with run key":  {"--run-key", "run_id", "retries"},
+			"a forgotten run key":   {"`retention_days`", "its key is forgotten"},
 			"full refresh schedule": {"--full-refresh"},
 			"developer env file":    {"docker run", "--env-file"},
 			"developer's binary":    {"or runs the binary"},
@@ -94,6 +100,7 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 		{"GLOSSARY.md", map[string][]string{
 			"the compatibility contract": {"with the project unchanged except its `engine` key"},
 			"a release":                  {"published as an image and two binaries"},
+			"the retention period":       {"**Retention period**"},
 			"a platform":                 {"linux-amd64", "windows-amd64"},
 		}},
 		{"docs/maintainers/releasing.md", map[string][]string{

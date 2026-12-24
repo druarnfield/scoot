@@ -419,6 +419,15 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 		finishedAt = startedAt.Add(time.Since(began))
 	}
 
+	// The run's record is closed and says how long it took. Pruning is no
+	// part of that, and nothing that becomes of it changes the outcome.
+	if stopped == nil && ctx.Err() == nil && settings.RetentionDays > 0 {
+		level, message := e.prune(ctx, st, p.File.Name, envName, settings.RetentionDays)
+		if message != "" {
+			c.emit(engine.Event{Event: engine.EventLog, Level: level, RunID: &runID, Message: message})
+		}
+	}
+
 	// A run that stopped early says why before its last lines; the caller
 	// gets the same error with the result so far.
 	if stopped != nil {

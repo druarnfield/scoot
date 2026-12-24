@@ -31,12 +31,31 @@ environments:
     create_schemas: true              # optional, default true
     lock_wait_seconds: 60             # optional, default 60
     load_connections: 8               # optional, default 8
+    retention_days: 90                # optional, at least 7; unset keeps every run
 ```
 
 - An **environment** is chosen by `--environment` (`-e`), else `SCOOT_ENVIRONMENT`, else `default_environment`.
 - Any connection value may be `{env: NAME}`, and a `password` must be: a literal password is refused. A variable that is set but empty counts as unset. There are no secret files and no `${VAR}` interpolation.
 - Logins are SQL logins. SQL Server connections are encrypted by default: [Encrypting a SQL Server connection](#encrypting-a-sql-server-connection) has the keys, the same on an environment and on a SQL Server source.
 - On an `engine` mismatch every command except `validate` and `doctor` refuses to run.
+- `retention_days` is the environment's retention period: [How long runs are kept](#how-long-runs-are-kept).
+
+#### How long runs are kept
+
+Scoot records every run and pipeline run in the environment, and keeps them for ever unless the environment sets `retention_days`: a whole number of days, at least 7. Each run that succeeded or failed then ends by pruning what the project recorded in that environment of runs that **started** longer ago than that.
+
+These always stay, whatever their age, also for a pipeline you have deleted:
+
+- each pipeline's latest pipeline run and its latest success;
+- its first failure after that success, so that `scoot status --history` can still say whether the declaration changed when it began to fail;
+- anything still running;
+- the run each of these belongs to.
+
+**Pruning forgets run keys.** A run key lasts only as long as the rows of the runs that carried it. **A retry that comes after they are pruned loads an `append` pipeline again: its rows are in the target twice, and scoot cannot detect it.** Set a period longer than the oldest work anyone would still retry or clear in the orchestrator.
+
+- **What a target holds is never touched,** nor what scoot needs to load it: the strategy and grouping of each managed target and its definition history stay whole. Only the run key's skip depends on what is pruned.
+- **`status` shows less.** A run stays while one of its pipeline runs does, so `scoot status --run` may show an old run with only some of its pipelines.
+- **There is no way to get pruned runs back,** and no command that prunes: `plan`, `status` and `doctor` never do.
 
 ### A source file
 

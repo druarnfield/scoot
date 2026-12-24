@@ -168,6 +168,8 @@ type ResolvedEnvironment struct {
 	CreateSchemas     bool
 	LockWaitSeconds   int
 	LoadConnections   int
+	// RetentionDays is 0 where none is set: everything is kept.
+	RetentionDays int
 }
 
 // Resolve reads the environment's values. Every variable it refers to must
@@ -198,6 +200,9 @@ func (e *Environment) Resolve(lookup Lookup) (ResolvedEnvironment, []engine.Prob
 	}
 	if e.Has("load_connections") {
 		out.LoadConnections = e.LoadConnections
+	}
+	if e.Has("retention_days") {
+		out.RetentionDays = e.RetentionDays
 	}
 	r.encryption(e.encryption(), out.Encrypt, out.TrustServerCertificate)
 	return out, r.problems

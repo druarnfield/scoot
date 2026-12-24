@@ -110,6 +110,16 @@ func TestSchemasRejectUnknownKeysAtEveryLevel(t *testing.T) {
 	wantInvalid(t, "pipeline", "source: s\ntable: A.B\ntarget: a.b\nstrategy: full\ncolumns:\n  X: {type: int, size: 3}\n", "size")
 }
 
+func TestTheProjectSchemaHasTheRetentionPeriod(t *testing.T) {
+	project := func(days string) string {
+		return "name: a\nengine: 1.0.0\ndefault_environment: dev\nenvironments:\n  dev: {host: h, database: d, user: u, password: {env: P}, retention_days: " + days + "}\n"
+	}
+	wantValid(t, "project", project("7"))
+	for _, days := range []string{"6", "7.5", `"30"`, "{env: DAYS}"} {
+		wantInvalid(t, "project", project(days), "retention_days")
+	}
+}
+
 func TestSchemasExpressRequiredKeys(t *testing.T) {
 	wantInvalid(t, "project", "name: a\nengine: 1.0.0\nenvironments:\n  dev: {host: h, database: d, user: u, password: {env: P}}\n", "default_environment")
 	wantInvalid(t, "project", "name: a\nengine: 1.0.0\ndefault_environment: dev\nenvironments:\n  dev: {host: h, user: u, password: {env: P}}\n", "database")
