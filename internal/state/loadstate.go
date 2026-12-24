@@ -82,3 +82,6 @@ VALUES (%s, %s, %s, %d, %s, %s, %s, SYSUTCDATETIME())`,
 		lit(project), target, lit(KindWatermark), watermarkFormat, lit(string(document)), lit(pipeline), lit(runID)))
 	return err
 }
+
+// ReleasedV1 is the state schema v0.1.0 made. PROTOTYPE (#250).
+func ReleasedV1() []string { return migrations[0] }

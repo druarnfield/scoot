@@ -338,3 +338,9 @@ bench-ssas-profile:
 	  go tool pprof -top -nodecount 25 -ignore '/xmlatest\.' "$$out.test" "$$out.cpu"; \
 	  echo "profiles: $$out.cpu and $$out.heap (go tool pprof -http : -ignore '/xmlatest\.' $$out.test $$out.cpu)"; \
 	done
+
+## prototype-records: PROTOTYPE (#250), throwaway: every kind of record in one model, and an imagined upgrade of each; rewrites prototypes/one-record-model/transcript
+prototype-records:
+	mkdir -p prototypes/one-record-model/transcript
+	$(DATABASE_ENV) SCOOT_PROTOTYPE_OUT=$(CURDIR)/prototypes/one-record-model/transcript \
+	  go test -count=1 -tags $(STAGE_POINTS_TAG) -timeout 20m -run '^TestPrototypeRecordModel' $(PROTO_V) ./internal/state/recordproto ./internal/engine/local
