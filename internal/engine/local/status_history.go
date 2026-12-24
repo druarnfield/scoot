@@ -12,13 +12,10 @@ import (
 )
 
 // onePipeline is Status's view of one pipeline: its newest pipeline runs in the
-// environment, at most limit of them or the default number when limit is
-// zero, and the definition history of its target. The pipeline is one of the
-// project's, or one that has left it and still has records.
+// environment, at most limit of them, and the definition history of its
+// target. The pipeline is one of the project's, or one that has left it and
+// still has records.
 func onePipeline(ctx context.Context, instance *mssql.Server, prep *prepared, stateExists bool, name string, limit int) (*engine.PipelineHistory, error) {
-	if limit == 0 {
-		limit = engine.DefaultStatusLimit
-	}
 	h := &engine.PipelineHistory{Pipeline: name, PipelineRuns: []engine.PipelineStatus{}, DefinitionHistory: []engine.DefinitionEntry{}}
 	if i := slices.IndexFunc(prep.project.Pipelines, func(p *project.Pipeline) bool { return p.Name == name }); i >= 0 {
 		h.InProject = true

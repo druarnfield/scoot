@@ -3,8 +3,6 @@ package local_test
 import (
 	"context"
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -52,20 +50,6 @@ func execute(t *testing.T, srv *testdb.OwnDatabase, tsql string) {
 	}
 }
 
-// withLockWait gives the project's one environment a lock_wait_seconds. Its
-// keys end the project file.
-func withLockWait(t *testing.T, dir string, seconds int) {
-	t.Helper()
-	file, err := os.OpenFile(filepath.Join(dir, "scoot_project.yaml"), os.O_APPEND|os.O_WRONLY, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer file.Close()
-	if _, err := fmt.Fprintf(file, "    lock_wait_seconds: %d\n", seconds); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // loadedOnce runs the project once with the lock wait as it is, so that each
 // target exists, and then shortens the wait. A first run renames its load
 // table, and SQL Server lets one session at a time on the whole server
@@ -77,7 +61,7 @@ func loadedOnce(t *testing.T, f *testdb.Fixture, dir string, seconds int) {
 	if err != nil || first.Outcome != engine.OutcomeSucceeded {
 		t.Fatalf("the first run: %s, %v", outcomes(first), err)
 	}
-	withLockWait(t, dir, seconds)
+	setting(t, dir, fmt.Sprintf("lock_wait_seconds: %d", seconds))
 }
 
 // eachSnapshotSetting runs a test in a database with READ_COMMITTED_SNAPSHOT
@@ -430,7 +414,7 @@ func TestAMigrationThatWaitsTooLongStopsTheRunWithNothingChanged(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			r := testdb.RestoreRecords(t, "0.1.0")
-			withLockWait(t, r.ProjectDir, 2)
+			setting(t, r.ProjectDir, "lock_wait_seconds: 2")
 			before := savedState(t, r)
 			other, _ := session(t, r.OwnDatabase)
 			in(t, other, held.by)

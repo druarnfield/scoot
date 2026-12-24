@@ -250,17 +250,18 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 			break
 		}
 		target := targetOf(pipeline, settings.Database)
+		row := state.PipelineRun{
+			RunID: runID, Pipeline: pipeline.Name, Target: target.String(),
+			Strategy: pipeline.File.Strategy, GroupBy: declaredGroupBy(pipeline),
+			Declaration: declarationOf(p, pipeline),
+		}
 		if skip := skipped(prep, pipeline, earlier); skip != nil {
 			// The reason goes into the state row: redacted first.
 			pr := engine.Redact(c.redactor(), result.Pipelines[i])
 			outcome := engine.OutcomeSkipped
 			pr.Outcome, pr.Skip = &outcome, engine.Redact(c.redactor(), skip)
 			err := st.write(ctx, func(instance mssql.Executor) error {
-				return state.SkipPipelineRun(ctx, instance, state.PipelineRun{
-					RunID: runID, Pipeline: pipeline.Name, Target: target.String(),
-					Strategy: pipeline.File.Strategy, GroupBy: declaredGroupBy(pipeline),
-					Declaration: declarationOf(p, pipeline),
-				}, pr.Skip.Message)
+				return state.SkipPipelineRun(ctx, instance, row, pr.Skip.Message)
 			}, "could not record the skipped pipeline run of %s in %s.pipeline_runs", pipeline.Name, state.Schema)
 			if err != nil {
 				if ctx.Err() == nil {
@@ -273,11 +274,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 			continue
 		}
 		err := st.write(ctx, func(instance mssql.Executor) error {
-			return state.StartPipelineRun(ctx, instance, state.PipelineRun{
-				RunID: runID, Pipeline: pipeline.Name, Target: target.String(),
-				Strategy: pipeline.File.Strategy, GroupBy: declaredGroupBy(pipeline),
-				Declaration: declarationOf(p, pipeline),
-			})
+			return state.StartPipelineRun(ctx, instance, row)
 		}, "could not record the pipeline run of %s in %s.pipeline_runs", pipeline.Name, state.Schema)
 		if err != nil {
 			if ctx.Err() == nil {

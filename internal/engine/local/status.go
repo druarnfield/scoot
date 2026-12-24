@@ -60,9 +60,13 @@ func (e *Engine) Status(ctx context.Context, req engine.StatusRequest) (result e
 		Pipelines: []engine.PipelineStatus{}, Runs: []engine.ListedRun{},
 	}
 
+	limit := req.Limit
+	if limit == 0 {
+		limit = engine.DefaultStatusLimit
+	}
 	if req.Runs {
 		if stateExists {
-			if result.Runs, err = recentRuns(ctx, instance, projectName, prep.envName, req.Limit); err != nil {
+			if result.Runs, err = recentRuns(ctx, instance, projectName, prep.envName, limit); err != nil {
 				return engine.StatusResult{}, err
 			}
 		}
@@ -70,7 +74,7 @@ func (e *Engine) Status(ctx context.Context, req engine.StatusRequest) (result e
 	}
 
 	if req.History != "" {
-		if result.History, err = onePipeline(ctx, instance, prep, stateExists, req.History, req.Limit); err != nil {
+		if result.History, err = onePipeline(ctx, instance, prep, stateExists, req.History, limit); err != nil {
 			return engine.StatusResult{}, err
 		}
 		return result, nil
