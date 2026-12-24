@@ -1,0 +1,195 @@
+package cli_test
+
+import (
+	"encoding/json"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/druarnfield/scoot/internal/engine"
+)
+
+// oneHistory is a status with the history of a pipeline that has failed
+// twice since its last success, the second time after a dead run. The oldest
+// pipeline run is of an engine too old to record its declaration, and loaded
+// another target.
+func oneHistory() engine.StatusResult {
+	const changed, before = "c4825d6e3935327574af794ebe8bece8f678bde8f957cd402dd57464307ca0a8", "15b6b1036cc63842aabe6de056b4807291826f557381ac772ecd98428a52651c"
+	of := func(run, at, target string, outcome engine.Outcome, fingerprint *string) engine.PipelineStatus {
+		p := engine.PipelineStatus{Pipeline: "fact_orders", Target: target, Outcome: &outcome, RunID: ptr("0190a2b4-0000-7000-8000-00000000000" + run), StartedAt: ptr(at)}
+		p.RecordedValues = engine.RecordedValues{Strategy: ptr("append"), GroupBy: []string{}, NotRecorded: []string{"declaration_fingerprint", "source", "source_kind", "source_object"}}
+		if fingerprint != nil {
+			p.DeclarationFingerprint, p.NotRecorded = fingerprint, []string{}
+			p.Source, p.SourceKind, p.SourceObject = ptr("erp"), ptr("oracle"), ptr("ERP.ORDERS")
+		}
+		return p
+	}
+	refused := &engine.PipelineError{Code: engine.FailExtractFailed, Message: "the source refused the query:\nORA-00904: \"CHANNEL_CD\": invalid identifier"}
+	latest := of("5", "2024-03-06T02:00:01.000Z", "dw.sales.fact_orders", engine.OutcomeFailed, ptr(changed))
+	latest.DurationMS, latest.Error = ptr(int64(4_900)), refused
+	dead := of("4", "2024-03-05T14:00:01.000Z", "dw.sales.fact_orders", engine.OutcomeInterrupted, ptr(changed))
+	first := of("3", "2024-03-05T02:00:01.000Z", "dw.sales.fact_orders", engine.OutcomeFailed, ptr(changed))
+	first.DurationMS, first.Error = ptr(int64(5_500)), refused
+	success := of("2", "2024-03-04T02:00:01.000Z", "dw.sales.fact_orders", engine.OutcomeSucceeded, ptr(before))
+	success.DurationMS, success.RowsInserted, success.Discarded = ptr(int64(198_000)), ptr(int64(32_181)), ptr(false)
+	success.ExtractMS, success.CheckMS, success.LoadMS, success.ApplyMS = ptr(int64(180_000)), ptr(int64(12)), ptr(int64(17_000)), ptr(int64(900))
+	old := of("1", "2024-03-03T02:00:01.000Z", "dw.sales.orders", engine.OutcomeSucceeded, nil)
+	old.DurationMS, old.RowsInserted, old.Discarded = ptr(int64(188_000)), ptr(int64(31_923)), ptr(false)
+	return engine.StatusResult{
+		Project: "sales", Environment: "prod", StateSchemaExists: true, Pipelines: []engine.PipelineStatus{}, Runs: []engine.ListedRun{},
+		History: &engine.PipelineHistory{
+			Pipeline: "fact_orders", Target: "dw.sales.fact_orders", InProject: true,
+			Failure: &engine.HistoryFailure{
+				LastSuccess:        &engine.HistoryPoint{RunID: *success.RunID, StartedAt: *success.StartedAt},
+				FirstFailure:       engine.HistoryPoint{RunID: *first.RunID, StartedAt: *first.StartedAt},
+				DeclarationChanged: ptr(true), NotRecorded: []string{},
+			},
+			PipelineRuns: []engine.PipelineStatus{latest, dead, first, success, old},
+		},
+	}
+}
+
+func TestStatusHistoryTextShowsWhereItBeganToFailAndEachPipelineRun(t *testing.T) {
+	var req engine.StatusRequest
+	r := statusCommand(statusEngine{result: oneHistory(), request: &req}, nil, "--history", "fact_orders")
+	if r.code != 0 || r.stderr != "" {
+		t.Errorf("exit %d, stderr %q; want exit 0 whatever the outcomes and no stderr", r.code, r.stderr)
+	}
+	if want := (engine.StatusRequest{ProjectDir: ".", Select: []string{}, Exclude: []string{}, History: "fact_orders"}); !reflect.DeepEqual(req, want) {
+		t.Errorf("request %+v, want %+v", req, want)
+	}
+	goldenText(t, "status_history.txt", r.stdout)
+}
+
+// Each pipeline run has beneath it what status --run shows of it.
+func TestStatusHistoryTextShowsTheRecordedValuesAsStatusOfARunDoes(t *testing.T) {
+	run := oneRun()
+	shown := statusCommand(statusEngine{result: run}, nil, "--run", run.Run.RunID).stdout
+	h := oneHistory()
+	h.History.PipelineRuns, h.History.Failure = run.Pipelines, nil
+	for i := range run.Pipelines {
+		run.Pipelines[i].Target = h.History.Target
+	}
+	history := statusCommand(statusEngine{result: h}, nil, "--history", "fact_orders").stdout
+	beneath := func(text string) []string {
+		return slices.DeleteFunc(strings.Split(text, "\n"), func(line string) bool { return !strings.HasPrefix(line, "    ") })
+	}
+	if got, want := beneath(history), beneath(shown); len(want) < 10 || !slices.Equal(got, want) {
+		t.Errorf("beneath its pipeline runs the history has\n%s\nand status --run\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestStatusHistoryTextSaysWhatIsKnownOfTheDeclaration(t *testing.T) {
+	for _, c := range []struct {
+		golden string
+		change func(*engine.PipelineHistory)
+	}{
+		{"status_history_unchanged.txt", func(h *engine.PipelineHistory) { h.Failure.DeclarationChanged = ptr(false) }},
+		{"status_history_not_recorded.txt", func(h *engine.PipelineHistory) {
+			h.Failure.DeclarationChanged, h.Failure.NotRecorded = nil, []string{"declaration_changed"}
+		}},
+		{"status_history_never_succeeded.txt", func(h *engine.PipelineHistory) {
+			h.Failure.DeclarationChanged, h.Failure.LastSuccess = nil, nil
+		}},
+		{"status_history_not_in_project.txt", func(h *engine.PipelineHistory) { h.InProject, h.Failure = false, nil }},
+	} {
+		h := oneHistory()
+		h.History.PipelineRuns = h.History.PipelineRuns[:1]
+		c.change(h.History)
+		r := statusCommand(statusEngine{result: h}, nil, "--history", "fact_orders")
+		if r.code != 0 || r.stderr != "" {
+			t.Errorf("%s: exit %d, stderr %q", c.golden, r.code, r.stderr)
+		}
+		goldenText(t, c.golden, r.stdout)
+	}
+}
+
+func TestStatusHistoryTextOfAPipelineThatHasNeverRunSaysSo(t *testing.T) {
+	h := oneHistory()
+	h.History.PipelineRuns, h.History.Failure = []engine.PipelineStatus{}, nil
+	goldenText(t, "status_history_never_run.txt", statusCommand(statusEngine{result: h}, nil, "--history", "fact_orders").stdout)
+	h.StateSchemaExists = false
+	goldenText(t, "status_history_no_state_schema.txt", statusCommand(statusEngine{result: h}, nil, "--history", "fact_orders").stdout)
+}
+
+func TestStatusHistoryJSONIsTheStatusDocumentWithTheHistory(t *testing.T) {
+	r := statusCommand(statusEngine{result: oneHistory()}, nil, "--history", "fact_orders", "--format", "json")
+	if r.code != 0 || r.stderr != "" {
+		t.Fatalf("exit %d, stderr %q", r.code, r.stderr)
+	}
+	var doc struct {
+		Pipelines []any
+		History   struct {
+			Pipeline     string
+			Failure      map[string]any
+			PipelineRuns []map[string]any `json:"pipeline_runs"`
+		}
+	}
+	if err := json.Unmarshal([]byte(r.stdout), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.Pipelines == nil || doc.History.Pipeline != "fact_orders" || len(doc.History.PipelineRuns) != 5 {
+		t.Fatalf("want an empty list of pipelines and the history's 5 pipeline runs: %s", r.stdout)
+	}
+	want := map[string]any{
+		"last_success":        map[string]any{"run_id": "0190a2b4-0000-7000-8000-000000000002", "started_at": "2024-03-04T02:00:01.000Z"},
+		"first_failure":       map[string]any{"run_id": "0190a2b4-0000-7000-8000-000000000003", "started_at": "2024-03-05T02:00:01.000Z"},
+		"declaration_changed": true, "not_recorded": []any{},
+	}
+	if !reflect.DeepEqual(doc.History.Failure, want) {
+		t.Errorf("the failure is %v, want %v", doc.History.Failure, want)
+	}
+	if p := doc.History.PipelineRuns[4]; p["declaration_fingerprint"] != nil || len(p["not_recorded"].([]any)) != 4 || p["strategy"] != "append" {
+		t.Errorf("the oldest pipeline run is %v, want its recorded values", p)
+	}
+
+	// Not asked for, it is null.
+	r = statusCommand(statusEngine{result: history()}, nil, "--format", "json")
+	if !strings.Contains(r.stdout, `"history":null`) {
+		t.Errorf("plain status has no null history: %s", r.stdout)
+	}
+}
+
+func TestStatusHistoryTakesALimit(t *testing.T) {
+	for _, args := range [][]string{{"--history", "fact_orders", "--limit", "50"}, {"--limit=50", "--history=fact_orders"}} {
+		var req engine.StatusRequest
+		if r := statusCommand(statusEngine{result: oneHistory(), request: &req}, nil, args...); r.code != 0 {
+			t.Fatalf("%v: exit %d: %s", args, r.code, r.stderr)
+		}
+		if req.History != "fact_orders" || req.Limit != 50 {
+			t.Errorf("%v: request %+v, want the history up to 50", args, req)
+		}
+	}
+}
+
+func TestStatusRefusesWhatDoesNotGoWithAHistory(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		// says is what the message must name.
+		says string
+	}{
+		{[]string{"--history", "a", "--select", "a"}, "--select does not go with --history"},
+		{[]string{"--exclude", "a", "--history", "a"}, "--exclude does not go with --history"},
+		{[]string{"--history", "a", "--run", "0190a2b4-0000-7000-8000-000000000001"}, "--run does not go with --history"},
+		{[]string{"--history", "a", "--runs"}, "--runs does not go with --history"},
+		{[]string{"--runs", "--history", "a", "--limit", "5"}, "--runs does not go with --history"},
+		{[]string{"--history", "a", "--limit", "0"}, `"0"`},
+		{[]string{"--history", "a", "--limit", "ten"}, `"ten"`},
+		{[]string{"--history"}, "--history"},
+		{[]string{"--history="}, "--history"},
+		{[]string{"--history", "a", "b"}, `"b"`},
+		{[]string{"--limit", "5"}, "--limit goes only with --runs or --history"},
+	} {
+		for _, format := range []string{"text", "json"} {
+			var req engine.StatusRequest
+			r := statusCommand(statusEngine{result: oneHistory(), request: &req}, nil, slices.Concat([]string{"--format", format}, c.args)...)
+			if r.code != 2 || r.stdout != "" || !reflect.DeepEqual(req, engine.StatusRequest{}) {
+				t.Errorf("%v: exit %d, stdout %q, request %+v; want exit 2, nothing on stdout and no request", c.args, r.code, r.stdout, req)
+			}
+			if !strings.Contains(r.stderr, c.says) || !strings.Contains(r.stderr, "scoot --help") {
+				t.Errorf("%v: stderr %q does not say %s as a usage error does", c.args, r.stderr, c.says)
+			}
+		}
+	}
+}

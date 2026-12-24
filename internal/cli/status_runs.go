@@ -10,17 +10,20 @@ import (
 )
 
 // statusList is the flags of status that ask for a list instead of the
-// pipelines, and how long it may be.
+// pipelines, of runs or of one pipeline's pipeline runs, and how long it may
+// be.
 type statusList struct {
 	runs bool
-	// limit is --limit as typed; empty when it was not given, because the
-	// flag refuses an empty value.
-	limit string
+	// history is the pipeline --history names, and limit is --limit as
+	// typed; each is empty when it was not given, because the flag refuses an
+	// empty value.
+	history, limit string
 }
 
 // add adds the list's flags to a command's flags.
 func (l *statusList) add(f flags) flags {
 	f["--runs"] = &l.runs
+	f["--history"] = &l.history
 	f["--limit"] = &l.limit
 	return f
 }
@@ -28,21 +31,28 @@ func (l *statusList) add(f flags) flags {
 // check refuses the flags that do not go together, and returns the limit:
 // zero when none was given, which leaves it to the engine.
 func (l *statusList) check(runID string, selectors, excludes []string) (int, error) {
-	if l.runs {
+	view := ""
+	switch {
+	case l.history != "":
+		view = "--history, which shows one pipeline"
+	case l.runs:
+		view = "--runs, which lists the project's recent runs"
+	}
+	if view != "" {
 		for _, other := range []struct {
 			flag  string
 			given bool
-		}{{"--run", runID != ""}, {"--select", len(selectors) > 0}, {"--exclude", len(excludes) > 0}} {
+		}{{"--runs", l.runs && l.history != ""}, {"--run", runID != ""}, {"--select", len(selectors) > 0}, {"--exclude", len(excludes) > 0}} {
 			if other.given {
-				return 0, usageError(fmt.Sprintf("%s does not go with --runs, which lists the project's recent runs", other.flag))
+				return 0, usageError(fmt.Sprintf("%s does not go with %s", other.flag, view))
 			}
 		}
 	}
 	if l.limit == "" {
 		return 0, nil
 	}
-	if !l.runs {
-		return 0, usageError("--limit goes only with --runs")
+	if view == "" {
+		return 0, usageError("--limit goes only with --runs or --history")
 	}
 	limit, err := strconv.Atoi(l.limit)
 	if err != nil || limit < 1 {

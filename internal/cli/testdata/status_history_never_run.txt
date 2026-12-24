@@ -1,0 +1,3 @@
+scoot status   project sales   environment prod   0 pipeline runs
+Pipeline fact_orders   target dw.sales.fact_orders
+It has never run in this environment.

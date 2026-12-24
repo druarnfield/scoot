@@ -17,8 +17,12 @@ type StatusRequest struct {
 	// Exclude and RunID do not apply to it, and the command line refuses
 	// them with it.
 	Runs bool `json:"runs"`
-	// Limit is the most entries Runs lists; zero means
-	// DefaultStatusLimit. It applies to no other view.
+	// History, when not empty, names the one pipeline whose history to show.
+	// It is a view of its own, as Runs is, and the command line refuses the
+	// two together.
+	History string `json:"history"`
+	// Limit is the most entries Runs lists, or pipeline runs History shows;
+	// zero means DefaultStatusLimit. It applies to no other view.
 	Limit int `json:"limit"`
 }
 
@@ -38,11 +42,55 @@ type StatusResult struct {
 	Run *StatusRun `json:"run"`
 	// Pipelines has one entry per pipeline shown, in name order: each
 	// selected pipeline's latest pipeline run, or under RunID that run's.
-	// It is empty under Runs, which shows no pipeline.
+	// It is empty under Runs, which shows no pipeline, and under History.
 	Pipelines []PipelineStatus `json:"pipelines"`
 	// Runs is the recent runs asked for with Runs, newest first; empty when
 	// they were not asked for.
 	Runs []ListedRun `json:"runs"`
+	// History is the history of the pipeline asked for with History; nil
+	// when it was not asked for.
+	History *PipelineHistory `json:"history"`
+}
+
+// PipelineHistory is one pipeline's history in the environment.
+type PipelineHistory struct {
+	Pipeline string `json:"pipeline"`
+	// Target is the target as one three-part name: as the newest pipeline run
+	// recorded it, or for a pipeline that never ran as the project declares
+	// it now.
+	Target string `json:"target"`
+	// InProject is false for a pipeline that has left the project and is
+	// shown from its records.
+	InProject bool `json:"in_project"`
+	// Failure is where the pipeline began to fail; nil when it has not failed
+	// since it last succeeded.
+	Failure *HistoryFailure `json:"failure"`
+	// PipelineRuns are its pipeline runs, newest first, up to the request's
+	// Limit; empty when it has never run. LastSuccessAt is nil in each.
+	PipelineRuns []PipelineStatus `json:"pipeline_runs"`
+}
+
+// HistoryFailure is the first failed pipeline run after a pipeline's last
+// success, whatever the limit hides. An interrupted pipeline run is not a
+// failed one.
+type HistoryFailure struct {
+	// LastSuccess is nil when no pipeline run that succeeded is recorded.
+	LastSuccess  *HistoryPoint `json:"last_success"`
+	FirstFailure HistoryPoint  `json:"first_failure"`
+	// DeclarationChanged says whether the fingerprint of the declaration
+	// differs between the two; nil when there is no last success, and where
+	// NotRecorded names it.
+	DeclarationChanged *bool `json:"declaration_changed"`
+	// NotRecorded names the fields above that are nil because the engine that
+	// made one of the two was too old to record what they need.
+	NotRecorded []string `json:"not_recorded"`
+}
+
+// HistoryPoint is one pipeline run a history points to. Its time is UTC, RFC
+// 3339.
+type HistoryPoint struct {
+	RunID     string `json:"run_id"`
+	StartedAt string `json:"started_at"`
 }
 
 // ListedRun is one run in the list of recent runs. Times are UTC, RFC 3339.
@@ -98,7 +146,7 @@ type PipelineStatus struct {
 	// Error is the failure of a failed pipeline run; nil otherwise.
 	Error *PipelineError `json:"error"`
 	// LastSuccessAt is when the pipeline last succeeded in the environment;
-	// nil when it never has, and always nil under RunID.
+	// nil when it never has, and always nil under RunID and in a history.
 	LastSuccessAt *string `json:"last_success_at"`
 	RecordedValues
 }

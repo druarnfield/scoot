@@ -44,5 +44,6 @@ const (
 	CodeStateSchemaOlder       ErrorCode = "state_schema_older"
 	CodeStateUnwritable        ErrorCode = "state_unwritable"
 	CodeUnknownRun             ErrorCode = "unknown_run"
+	CodeUnknownPipeline        ErrorCode = "unknown_pipeline"
 	CodeInternal               ErrorCode = "internal"
 )
