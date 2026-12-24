@@ -85,7 +85,7 @@ The most recent periods that a pipeline run reads again in case the source has c
 _Avoid_: Lookback, overlap, date range
 
 **Reread**:
-A pipeline run that is asked to read again rows that earlier runs have read, discarding nothing from the target. Only merge and group replace allow it.
+A pipeline run that is asked to read again rows that earlier runs have read, discarding nothing from the target. Append does not allow it.
 _Avoid_: Refresh (a full refresh discards the target's rows), backfill, reset, replay
 
 **Sweep**:
@@ -93,7 +93,7 @@ A pipeline run under merge that first compares the key and watermark of every so
 _Avoid_: Reconcile, resync, backfill; "reread" for this (a reread compares nothing first)
 
 **Fingerprint**:
-A hash and row count that stand for all the rows of one group, by which a pipeline run tells whether the group has changed since it was last loaded. It is load state.
+A hash and row count that stand for all the rows of one group, or of a whole target under full, by which a pipeline run tells whether they have changed since they were last loaded. It is load state.
 _Avoid_: Checksum, signature (a signature proves who sent a message), row hash (a fingerprint covers a group)
 
 ### Target tables
