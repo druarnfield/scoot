@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -451,15 +452,40 @@ func runWithin(t *testing.T, limit time.Duration, f *testdb.Fixture, req engine.
 		err    error
 	}
 	done := make(chan ended, 1)
+	var (
+		began = time.Now()
+		mu    sync.Mutex
+		said  []string
+	)
 	go func() {
-		result, _, err := runWith(t, env(f.Env()), req, on)
+		result, _, err := runWith(t, env(f.Env()), req, func(ev engine.Event) {
+			line := fmt.Sprintf("%6.1fs %s", time.Since(began).Seconds(), ev.Event)
+			if ev.Pipeline != nil {
+				line += " " + *ev.Pipeline
+			}
+			if ev.Stage != nil {
+				line += " " + string(*ev.Stage)
+			}
+			mu.Lock()
+			said = append(said, line)
+			mu.Unlock()
+			on(ev)
+		})
 		done <- ended{result, err}
 	}()
 	select {
 	case e := <-done:
 		return e.result, e.err
 	case <-time.After(limit):
-		t.Fatalf("the run still waits after %s", limit)
+		// Where it stands, and what SQL Server is waiting for: a slow
+		// machine and a wait nothing bounds look the same otherwise.
+		var waits []string
+		for _, row := range f.Query("SELECT CONCAT(DB_NAME(r.database_id), ' ', r.session_id, ' behind ', r.blocking_session_id, ', ', r.wait_type, ' ', r.wait_time, ' ms, ', r.wait_resource, ': ', LEFT(t.text, 200)) FROM sys.dm_exec_requests AS r CROSS APPLY sys.dm_exec_sql_text(r.sql_handle) AS t WHERE r.session_id <> @@SPID") {
+			waits = append(waits, mssql.String(row[0]))
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		t.Fatalf("the run still waits after %s\n its events:\n%s\n the server's requests:\n%s", limit, strings.Join(said, "\n"), strings.Join(waits, "\n"))
 		return engine.RunResult{}, nil
 	}
 }
