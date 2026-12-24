@@ -40,7 +40,7 @@ func FromSSASStatement(columns []source.Column) (Definition, error) {
 			refused = append(refused, RefusedColumn{Column: c.Name, Type: c.Type})
 			continue
 		}
-		def.Columns = append(def.Columns, Column{Name: c.Name, Type: typ, Nullable: true})
+		def.Columns = append(def.Columns, Column{Name: c.Name, Type: typ, Nullable: true, SourceType: c.Type})
 		if typ == UnknownLengthString {
 			name := c.Name
 			def.Warnings = append(def.Warnings, engine.Warning{

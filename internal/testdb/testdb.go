@@ -418,6 +418,7 @@ func (f *Fixture) drop() {
 	for _, rows := range []struct{ table, where string }{
 		{"pipeline_runs", "run_id IN (SELECT run_id FROM _scoot.runs WHERE project = " + project + ")"},
 		{"targets", "project = " + project},
+		{"definition_history", "project = " + project},
 		{"runs", "project = " + project},
 	} {
 		stmts = append(stmts, fmt.Sprintf("IF OBJECT_ID(N'_scoot.%s') IS NOT NULL DELETE FROM _scoot.%s WHERE %s", rows.table, rows.table, rows.where))

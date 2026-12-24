@@ -48,8 +48,8 @@ const usage = `Usage:
                      show each pipeline's latest outcome, error and last
                      success from the state schema, or with --run that run's
                      pipelines, or with --runs the recent runs, or with
-                     --history one pipeline's pipeline runs. Nothing is
-                     written
+                     --history one pipeline's pipeline runs and its target's
+                     definition history. Nothing is written
   scoot validate [--project-dir DIR] [--format text|json] [LOG FLAGS]
                      check the project's files without connecting to anything
   scoot doctor [--project-dir DIR] [--environment NAME] [--format text|json]
@@ -93,8 +93,9 @@ const usage = `Usage:
   --history PIPELINE show one pipeline's pipeline runs, newest first, each as
                      --run shows it, and after a failure whether the
                      declaration changed between the last success and the
-                     first failure after it. A pipeline deleted from the
-                     project is shown from its records. It does not go with
+                     first failure after it. Before them, how its target's
+                     definition changed. A pipeline deleted from the project
+                     is shown from its records. It does not go with
                      --runs, --run, --select or --exclude
   --limit N          how many runs --runs lists, or pipeline runs --history
                      shows; the default is 20

@@ -65,6 +65,10 @@ type PipelineHistory struct {
 	// Failure is where the pipeline began to fail; nil when it has not failed
 	// since it last succeeded.
 	Failure *HistoryFailure `json:"failure"`
+	// DefinitionHistory is the definition history of Target, newest first:
+	// every entry, whatever the request's Limit. It is empty until a pipeline
+	// run into the target has recorded one.
+	DefinitionHistory []DefinitionEntry `json:"definition_history"`
 	// PipelineRuns are its pipeline runs, newest first, up to the request's
 	// Limit; empty when it has never run. LastSuccessAt is nil in each.
 	PipelineRuns []PipelineStatus `json:"pipeline_runs"`
@@ -91,6 +95,60 @@ type HistoryFailure struct {
 type HistoryPoint struct {
 	RunID     string `json:"run_id"`
 	StartedAt string `json:"started_at"`
+}
+
+// DefinitionEntry is one entry of a target's definition history: the target
+// definition as a pipeline run left it, recorded because it differed from the
+// entry before.
+type DefinitionEntry struct {
+	// Entry numbers the target's entries from 1.
+	Entry int64 `json:"entry"`
+	// RunID is the run that recorded it, which may no longer be in the run
+	// record. RecordedAt is UTC, RFC 3339.
+	RunID      string `json:"run_id"`
+	RecordedAt string `json:"recorded_at"`
+	// Unreadable is why the entry cannot be read; nil when it can. Columns is
+	// then empty.
+	Unreadable *string `json:"unreadable"`
+	// Columns are in the target's order.
+	Columns []DefinitionEntryColumn `json:"columns"`
+	// ClusteredIndex is the key columns in key order; nil for a heap.
+	ClusteredIndex []string `json:"clustered_index"`
+	// ComparedWith is the number of the entry Changes are the differences
+	// from: the one before. It is nil where there is nothing to compare, and
+	// the entry is then no change: the first, where the record begins, and
+	// one that cannot be read or that follows one that cannot.
+	ComparedWith *int64                  `json:"compared_with"`
+	Changes      []DefinitionEntryChange `json:"changes"`
+}
+
+// DefinitionEntryColumn is one column of an entry. Type is as in a
+// DefinitionColumn, but that a char or varchar column's always has its
+// collation.
+type DefinitionEntryColumn struct {
+	Column   string `json:"column"`
+	Type     string `json:"type"`
+	Nullable bool   `json:"nullable"`
+	// SourceType is the type of the source's column, as the source writes it;
+	// nil when the source declares none.
+	SourceType *string `json:"source_type"`
+}
+
+// DefinitionEntryChange is one difference between an entry and the one before
+// it. It is filled as a DefinitionChange is.
+type DefinitionEntryChange struct {
+	Change DefinitionChangeCode `json:"change"`
+	Column *string              `json:"column"`
+	From   *DefinitionEntrySide `json:"from"`
+	To     *DefinitionEntrySide `json:"to"`
+}
+
+// DefinitionEntrySide is one side of such a difference.
+type DefinitionEntrySide struct {
+	Type           *string  `json:"type"`
+	Nullable       *bool    `json:"nullable"`
+	SourceType     *string  `json:"source_type"`
+	ClusteredIndex []string `json:"clustered_index"`
 }
 
 // ListedRun is one run in the list of recent runs. Times are UTC, RFC 3339.

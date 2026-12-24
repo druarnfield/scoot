@@ -1,0 +1,10 @@
+{
+  "clustered_index": ["Month", "code"],
+  "columns": [
+    {"name": "Month", "type": "date", "nullable": false, "source_type": "DATE"},
+    {"name": "code", "type": "varchar(20)", "nullable": true, "collation": "Latin1_General_CI_AS", "source_type": "varchar(20)"},
+    {"name": "Région <a> \"b\"", "type": "nvarchar(max)", "nullable": true, "source_type": "CLOB"},
+    {"name": "amount", "type": "decimal(18,4)", "nullable": true, "source_type": "NUMBER(18,4)"},
+    {"name": "margin", "type": "float", "nullable": true}
+  ]
+}

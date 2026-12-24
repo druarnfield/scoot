@@ -29,7 +29,7 @@ func TestAnSSASStatementMapsByItsDeclaredTypes(t *testing.T) {
 	for _, c := range cases {
 		// The source's nullability is never copied.
 		columns = append(columns, source.Column{Name: "Sales[" + c.xsd + "]", Type: c.xsd, Nullable: len(columns)%2 == 0})
-		want = append(want, definition.Column{Name: "Sales[" + c.xsd + "]", Type: c.want, Nullable: true})
+		want = append(want, definition.Column{Name: "Sales[" + c.xsd + "]", Type: c.want, Nullable: true, SourceType: c.xsd})
 	}
 	def, err := definition.FromSSASStatement(columns)
 	if err != nil {

@@ -202,9 +202,19 @@ The JSON of plain `status` has the same fields for each pipeline's latest pipeli
 
 Only a pipeline run that `failed` counts as a failure here: an `interrupted` one is in the list and is not where the pipeline is said to have begun to fail.
 
-**A pipeline that has left the project** is shown from its records, and the text says so. A name that has neither a file in the project nor a record in the environment is the error `unknown_pipeline`, with exit code 2. After a pipeline is renamed, each name has its own history.
+**How the target's definition changed** is the list `Target definition`, newest first: when each definition was recorded, by which run, and what changed since the one before. A line is an added, removed or changed column, a changed clustered index, or a changed source type, which can change while the target's own type stays the same.
+
+- **The oldest entry is where the record begins,** and is no change. For a target made by v0.1.0 that is its first successful pipeline run on a newer engine.
+- **All of it is shown,** whatever `--limit` says, and nothing prunes it. An entry may name a run that is no longer recorded.
+- **It is the target's, not the pipeline's.** A renamed pipeline, a full refresh and a target dropped by hand leave it. A pipeline given another target shows that target's.
+- **An entry is what the target had after the run.** An empty extract under append or group replace leaves a definition change waiting, and the change is recorded by the run that makes it.
+- **It only informs.** `plan` and `run` compare with the table itself. A last entry that cannot be read, because it was edited by hand, is a warning in the log: the run goes on and records a new entry, which is not shown as a change.
+
+**A pipeline that has left the project** is shown from its records, and the text says so. A name that has neither a file in the project nor a record in the environment is the error `unknown_pipeline`, with exit code 2. After a pipeline is renamed, each name has its own pipeline runs, and both show the definitions of the one target.
 
 With `--format json` the view is the `history` object of the same document, where `pipelines` and `runs` are then `[]`; in every other view `history` is `null`. Its `pipeline_runs` have the fields of a pipeline in plain `status`, with `last_success_at` always `null`. Its `failure` is `null` when the pipeline has not failed since it last succeeded. In it `declaration_changed` is `true` or `false`, or `null` where it cannot be told: `not_recorded` then names it when an older engine is why.
+
+Its `definition_history` has every column of each definition, where the text has only what changed: `columns`, each with its `type`, `nullable` and `source_type`, and `clustered_index`, `null` for a heap. `changes` is what changed since the entry that `compared_with` numbers. That is `null`, and `changes` is `[]`, for the first entry, for one that cannot be read, which says why in `unreadable`, and for the one after it.
 
 `--runs`, `--run`, `--select` and `--exclude` do not go with `--history`: each is a usage error. It writes nothing and exits 0 whatever outcomes it shows, and a pipeline run whose process died shows as `interrupted`.
 

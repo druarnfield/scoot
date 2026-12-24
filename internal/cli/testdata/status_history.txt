@@ -5,6 +5,29 @@ Last success             2024-03-04 02:00:01   run 0190a2b4-0000-7000-8000-00000
 First failure after it   2024-03-05 02:00:01   run 0190a2b4-0000-7000-8000-000000000003
 The declaration changed between the two.
 
+Target definition, newest first
+RECORDED (UTC)       RUN
+2024-02-07 02:00:09  0190a2b4-0000-7000-8000-000000000107
+    the same as the entry before
+2024-02-06 02:00:09  0190a2b4-0000-7000-8000-000000000106
+    changed the source type of column code from VARCHAR2(20) to NVARCHAR2(20)
+    changed the source type of column margin from not declared to xsd:double
+    removed the clustered index on code, id
+2024-02-05 02:00:09  0190a2b4-0000-7000-8000-000000000105
+    changed column id from int NOT NULL to bigint NOT NULL, and its source type from NUMBER(9,0) to NUMBER(10,0)
+    changed column code from nvarchar(20) NOT NULL to nvarchar(20)
+    added column margin float, source type not declared
+    removed column note nvarchar(max)
+    changed the clustered index from id to code, id
+2024-02-04 02:00:09  0190a2b4-0000-7000-8000-000000000104
+    not compared, as the entry before cannot be read: 3 columns and a clustered index on id
+2024-02-03 02:00:09  0190a2b4-0000-7000-8000-000000000103
+    this entry cannot be read: its document has no columns
+2024-02-02 02:00:09  0190a2b4-0000-7000-8000-000000000102
+    added the clustered index on id
+2024-02-01 02:00:09  0190a2b4-0000-7000-8000-000000000101
+    the record begins here, with 3 columns and no clustered index
+
 Pipeline runs, newest first
 STARTED (UTC)        OUTCOME      DURATION  ROWS IN  RUN
 2024-03-06 02:00:01  failed       4.9 s     -        0190a2b4-0000-7000-8000-000000000005

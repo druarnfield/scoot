@@ -534,3 +534,31 @@ func TestCrashTheProcessSignalledAtAStagePoint(t *testing.T) {
 		})
 	})
 }
+
+// An entry of the definition history commits with the change it records, or
+// not at all: an error just before the commit leaves none, and the retry
+// writes it.
+func TestCrashAnEntryOfTheDefinitionHistoryCommitsWithItsChange(t *testing.T) {
+	for _, strategy := range crashStrategies {
+		t.Run(strategy, func(t *testing.T) {
+			t.Parallel()
+			f, dir := crashProject(t, strategy)
+			f.Exec("ALTER TABLE " + f.Table("src") + " ADD channel int NULL")
+			result, _, err := runAt(t, f, dir, func(_ context.Context, at engine.StagePointReached) error {
+				if at.Point == engine.StagePointBeforeCommit {
+					return fmt.Errorf("injected at %s", at.Point)
+				}
+				return nil
+			})
+			failedPipeline(t, result, err, engine.FailApplyFailed)
+			if entries := entriesOf(t, f, dir, "p"); len(entries) != 1 {
+				t.Errorf("the pipeline run that rolled back left an entry: %s", asJSON(t, entries))
+			}
+			retry, _, err := keyed(t, f, dir, crashKey)
+			succeeded(t, retry, err)
+			if entries := entriesOf(t, f, dir, "p"); len(entries) != 2 || entryChanges(entries[0]) != "column_added channel: - > int from int" {
+				t.Errorf("after the retry the entries are %s, want a second for the added column", asJSON(t, entries))
+			}
+		})
+	}
+}

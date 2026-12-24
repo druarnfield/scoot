@@ -4,6 +4,8 @@ Pipeline fact_orders   target dw.sales.fact_orders
 First failure   2024-03-05 02:00:01   run 0190a2b4-0000-7000-8000-000000000003
 No success of this pipeline is recorded.
 
+No definition of the target is recorded yet: the next successful pipeline run into it records the first.
+
 Pipeline runs, newest first
 STARTED (UTC)        OUTCOME  DURATION  ROWS IN  RUN
 2024-03-06 02:00:01  failed   4.9 s     -        0190a2b4-0000-7000-8000-000000000005

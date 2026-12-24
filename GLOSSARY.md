@@ -188,6 +188,10 @@ _Avoid_: History, log (the log is what a run prints as it goes), audit trail
 What scoot keeps in an environment about each managed target itself: that scoot created it, and its target definitions over time. How its rows were loaded is load state.
 _Avoid_: Catalogue, schema history
 
+**Definition history**:
+The part of the target record that keeps how a managed target's definition changed: an entry for each definition it has had, with the source type each column came from and the run that recorded it. It belongs to the target and not to a pipeline, and only informs: a definition change is a difference from the live table, never from the last entry.
+_Avoid_: Schema history, change log
+
 **Compatibility contract**:
 The promise that an engine upgrade leaves scoot's records usable: with the project unchanged except its `engine` key, the next run of every pipeline loads correctly from what any older engine recorded, and the upgrade never forces a full refresh. It does not promise that an older engine can use what a newer one recorded.
 _Avoid_: "Contract" alone (the JSON documents are a contract too), backwards compatibility, migration guarantee

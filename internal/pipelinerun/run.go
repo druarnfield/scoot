@@ -397,6 +397,8 @@ func (r *run) stages(ctx context.Context) *failure {
 	}
 	r.result.LoadMS = r.finished(engine.StageLoad, started, rows)
 
+	recorded := r.lastDefinition(ctx)
+
 	// Apply: the target is changed, and the pipeline run's final update and
 	// the target's row are written, in one commit. Until it, a reader of
 	// the target sees the rows it held before.
@@ -439,6 +441,9 @@ func (r *run) stages(ctx context.Context) *failure {
 			Project: r.Project, Target: target.Key(), Pipeline: r.Pipeline.Name,
 			Strategy: r.Pipeline.File.Strategy, GroupBy: groupBy,
 		}, r.RunID)
+	}
+	if err == nil {
+		err = r.recordDefinition(ctx, control, recorded, definitionAfter(facts.Input.Target, decision, swap, loadDef, moves))
 	}
 	if err == nil {
 		err = r.reached(ctx, beforeCommit, control)
