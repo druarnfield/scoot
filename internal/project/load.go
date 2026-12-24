@@ -61,6 +61,9 @@ type Pipeline struct {
 	// Path is relative to the project directory, with forward slashes.
 	Path string
 	File PipelineFile
+	// text is the pipeline file's content without its byte order mark, for
+	// the fingerprint of the declaration.
+	text string
 	// SQL is the query of a query or query_file pipeline, as written: the
 	// inline query, or the content of the query file. Empty for a table
 	// pipeline. On an SSAS source it is the statement, in DAX or MDX.
@@ -230,7 +233,10 @@ func (l *loader) pipelines() {
 		name := strings.TrimSuffix(path.Base(file), extension)
 		pipeline := &Pipeline{Name: name, Path: file}
 		l.project.Pipelines = append(l.project.Pipelines, pipeline)
-		l.read(file, func(d *decoder, data []byte) { d.decodeFile(data, &pipeline.File) })
+		l.read(file, func(d *decoder, data []byte) {
+			pipeline.text = strings.TrimPrefix(string(data), byteOrderMark)
+			d.decodeFile(data, &pipeline.File)
+		})
 		if first, taken := byName[name]; taken {
 			l.add(file, top, "the pipeline name %q is already taken by %s; a pipeline's name is its file's base name, whatever directory it is in", name, first)
 		} else {

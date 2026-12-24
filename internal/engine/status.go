@@ -106,7 +106,7 @@ type PipelineStatus struct {
 // RecordedValues are what a pipeline run recorded besides its outcome, error
 // and change summary. Its fields are fields of the document that holds it. A
 // value is nil where it does not apply, as every one is for a pipeline that
-// has never run.
+// has never run, and where NotRecorded names it.
 type RecordedValues struct {
 	// Strategy is as the pipeline declared it for the pipeline run.
 	Strategy *string `json:"strategy"`
@@ -126,6 +126,20 @@ type RecordedValues struct {
 	// DefinitionChange is a short text of the definition change the pipeline
 	// run made; nil when it made none.
 	DefinitionChange *string `json:"definition_change"`
+	// DeclarationFingerprint is the fingerprint of the declaration the
+	// pipeline run was made from: 64 hexadecimal characters that differ when
+	// the text of one of the pipeline's files did.
+	DeclarationFingerprint *string `json:"declaration_fingerprint"`
+	// Source and SourceKind are the name and the source kind (oracle,
+	// sqlserver or ssas) of the source, and SourceObject is the source object
+	// as the pipeline declared it, or "a query".
+	Source       *string `json:"source"`
+	SourceKind   *string `json:"source_kind"`
+	SourceObject *string `json:"source_object"`
+	// NotRecorded names the fields above that are nil because the engine that
+	// made the pipeline run was too old to record them, and not because they
+	// do not apply.
+	NotRecorded []string `json:"not_recorded"`
 }
 
 // OutcomeRunning is the outcome status shows for a run or pipeline run that

@@ -63,6 +63,7 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 			"recovery":               {"run it again"},
 			"upgrading":              {"Do not upgrade while a run is in progress", "checks the state schema's version only when a run starts", "no way back"},
 			"scoot's records":        {"only while scoot is the target's only writer", "tolerated, not supported"},
+			"not recorded":           {"`not_recorded`", "too old to record them"},
 			"stable contracts":       {"exit codes", "--format json", "do not parse"},
 		}},
 		{"docs/airflow.md", map[string][]string{
@@ -79,7 +80,8 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 			"what a migration may do": {"| Allowed | Forbidden |", "nullable or has a default", "Edit a released migration", "outside `_scoot`"},
 			"an open migration":       {"no build of `main` runs against a real environment"},
 			"what a format covers":    {"fields, encoding and meaning", "collation"},
-			"names stored as values":  {"never renamed", "`group_replace`", "`succeeded`"},
+			"names stored as values":  {"never renamed", "`group_replace`", "`succeeded`", "`a query`"},
+			"the declaration's hash":  {"the method never changes", "`pipeline_file`", "`query_file`", "`values_statement_file`", "one byte order mark", "each CR LF becomes LF"},
 		}},
 		{"README.md", map[string][]string{
 			"image or binary": {"container **image**", "**binary**", "Linux or Windows", "installing the binary or loading the image", "this machine or container can run the project"},

@@ -170,12 +170,18 @@ Each pipeline run has its row and, when it failed or was interrupted, its error.
 | Line | JSON field | Shown for |
 |---|---|---|
 | `skip reason` | `skip_reason` | A skipped pipeline run |
+| `source` | `source`, `source_kind`, `source_object` | Every pipeline run: the source's name, its source kind, and the source object as the pipeline declares it. For a pipeline that reads a query it is `a query`: scoot does not look inside one for its tables |
 | `strategy` | `strategy`, `group_by` | Every pipeline run. Under group replace the grouping columns follow it |
 | `stages` | `extract_ms`, `check_ms`, `load_ms`, `apply_ms` | Each stage that finished. A failed pipeline run shows the stages before the one it failed in; one whose process died shows none |
 | `rows discarded` | `discarded` | A pipeline run that succeeded: `yes` when a later full run or a full refresh discarded what the target held. A first run, an append and a group replace discard nothing |
 | `definition change` | `definition_change` | A pipeline run that changed its target's definition |
+| `fingerprint of the declaration` | `declaration_fingerprint` | Every pipeline run. See below |
 
-The JSON of plain `status` has the same fields for each pipeline's latest pipeline run; its text does not show them. In JSON a value that does not apply is `null`, and `group_by` is `[]` where there is no grouping.
+**Did the declaration change?** Compare the fingerprint of the declaration of two pipeline runs, say the first that failed and the last that succeeded. It is a hash of the text of the pipeline file, of its query file and of its values statement's query file. The same fingerprint means the same declaration: look at the source or the data instead. An edited comment changes it. A Windows and a Linux checkout, another value of an environment variable, and an engine upgrade do not. Nor does an edit to the source's file or the project file.
+
+**"Not recorded"** is what the source and the fingerprint of the declaration show for a pipeline run made by an engine too old to record them, v0.1.0. In JSON such a field is `null` and its name is in the pipeline run's `not_recorded` list, which is `[]` otherwise.
+
+The JSON of plain `status` has the same fields for each pipeline's latest pipeline run; its text does not show them. In JSON a value that does not apply is `null` and is not in `not_recorded`, and `group_by` is `[]` where there is no grouping.
 
 ## Upgrading scoot
 

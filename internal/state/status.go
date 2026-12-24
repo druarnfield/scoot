@@ -61,7 +61,8 @@ func outcome(column string) string {
 // run and r its run.
 var recordedColumns = "pr.run_id, pr.pipeline, pr.target, " + outcome("pr.outcome") +
 	", pr.started_at, pr.finished_at, pr.rows_extracted, pr.rows_inserted, pr.rows_deleted, pr.groups_replaced, pr.error_number, pr.error_message, pr.error_code" +
-	", pr.strategy, pr.group_by, pr.discarded, pr.extract_ms, pr.check_ms, pr.load_ms, pr.apply_ms, pr.skip_reason, pr.definition_change"
+	", pr.strategy, pr.group_by, pr.discarded, pr.extract_ms, pr.check_ms, pr.load_ms, pr.apply_ms, pr.skip_reason, pr.definition_change" +
+	", pr.declaration_fingerprint, pr.source, pr.source_kind, pr.source_object"
 
 // readRecorded reads a row that starts with recordedColumns.
 func readRecorded(row []any) (Recorded, error) {
@@ -85,8 +86,36 @@ func readRecorded(row []any) (Recorded, error) {
 		Strategy: optionalString(row[13]), GroupBy: groupBy, Discarded: optionalBool(row[15]),
 		ExtractMS: optionalInt(row[16]), CheckMS: optionalInt(row[17]), LoadMS: optionalInt(row[18]), ApplyMS: optionalInt(row[19]),
 		SkipReason: optionalString(row[20]), DefinitionChange: optionalString(row[21]),
+		DeclarationFingerprint: optionalString(row[22]),
+		Source:                 optionalString(row[23]), SourceKind: optionalString(row[24]), SourceObject: optionalString(row[25]),
 	}
+	rec.NotRecorded = notRecorded(rec)
 	return rec, nil
+}
+
+// notRecorded names the fields of a pipeline run that are empty because the
+// engine that made it was too old to record them. The columns a migration
+// adds are empty for every earlier row, so each value recorded since the
+// first migration has an entry here. It says when the value applies, which
+// is when today's engine always records it: empty is then "not recorded", and
+// otherwise "does not apply".
+func notRecorded(rec Recorded) []string {
+	fields := []string{}
+	for _, value := range []struct {
+		field   string
+		empty   bool
+		applies bool
+	}{
+		{"declaration_fingerprint", rec.DeclarationFingerprint == nil, true},
+		{"source", rec.Source == nil, true},
+		{"source_kind", rec.SourceKind == nil, true},
+		{"source_object", rec.SourceObject == nil, true},
+	} {
+		if value.applies && value.empty {
+			fields = append(fields, value.field)
+		}
+	}
+	return fields
 }
 
 // Latest reads the latest pipeline run of each pipeline of the project in

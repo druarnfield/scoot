@@ -387,8 +387,10 @@ func TestStatusCarriesEveryValueARunRecorded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(doc), `"group_by":null`) || !strings.Contains(string(doc), `"group_by":[]`) {
-		t.Errorf("a group_by is null: %s", doc)
+	for _, list := range []string{"group_by", "not_recorded"} {
+		if strings.Contains(string(doc), `"`+list+`":null`) || !strings.Contains(string(doc), `"`+list+`":[]`) {
+			t.Errorf("a %s is null: %s", list, doc)
+		}
 	}
 	// It still says when each pipeline last succeeded.
 	if last := parsed(t, shown(t, latest, "d_history").LastSuccessAt); last.After(parsed(t, &first.FinishedAt)) {

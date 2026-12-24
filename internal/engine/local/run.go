@@ -258,6 +258,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 				return state.SkipPipelineRun(ctx, instance, state.PipelineRun{
 					RunID: runID, Pipeline: pipeline.Name, Target: target.String(),
 					Strategy: pipeline.File.Strategy, GroupBy: declaredGroupBy(pipeline),
+					Declaration: declarationOf(p, pipeline),
 				}, pr.Skip.Message)
 			}, "could not record the skipped pipeline run of %s in %s.pipeline_runs", pipeline.Name, state.Schema)
 			if err != nil {
@@ -274,6 +275,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 			return state.StartPipelineRun(ctx, instance, state.PipelineRun{
 				RunID: runID, Pipeline: pipeline.Name, Target: target.String(),
 				Strategy: pipeline.File.Strategy, GroupBy: declaredGroupBy(pipeline),
+				Declaration: declarationOf(p, pipeline),
 			})
 		}, "could not record the pipeline run of %s in %s.pipeline_runs", pipeline.Name, state.Schema)
 		if err != nil {
@@ -712,6 +714,20 @@ func declaredGroupBy(pipeline *project.Pipeline) []string {
 		return nil
 	}
 	return append([]string{}, pipeline.File.GroupBy...)
+}
+
+// declarationOf is what a pipeline run records of its pipeline: the
+// fingerprint of its declaration and the source it reads.
+func declarationOf(p *project.Project, pipeline *project.Pipeline) state.Declaration {
+	d := state.Declaration{
+		Fingerprint: pipeline.DeclarationFingerprint(),
+		Source:      pipeline.File.Source, SourceKind: p.Source(pipeline.File.Source).Type,
+		SourceObject: pipeline.File.Table,
+	}
+	if d.SourceObject == "" {
+		d.SourceObject = state.SourceObjectQuery
+	}
+	return d
 }
 
 // newRunID makes a version 7 UUID: 48 bits of Unix milliseconds, then

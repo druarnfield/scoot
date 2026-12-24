@@ -79,7 +79,8 @@ func history() engine.StatusResult {
 
 // oneRun is a status of one run, whose pipeline runs recorded all there is to
 // record: failed after two stages, succeeded, interrupted by a dead process
-// and skipped.
+// and skipped. The interrupted one was made by an engine too old to record its
+// declaration and its source.
 func oneRun() engine.StatusResult {
 	h := history()
 	h.Run = &engine.StatusRun{
@@ -94,15 +95,23 @@ func oneRun() engine.StatusResult {
 	}
 	h.Pipelines[0].RecordedValues = engine.RecordedValues{
 		Strategy: ptr("full"), GroupBy: []string{}, ExtractMS: ptr(int64(80_000)), CheckMS: ptr(int64(12)),
+		DeclarationFingerprint: ptr("f7746f1c294c1cbcf0f54a6de854fccde3f184dd69a867180c9c28e6f7b81eca"),
+		Source:                 ptr("crm"), SourceKind: ptr("oracle"), SourceObject: ptr("CRM.CUSTOMER"), NotRecorded: []string{},
 	}
 	h.Pipelines[1].RecordedValues = engine.RecordedValues{
 		Strategy: ptr("group_replace"), GroupBy: []string{"Order Month", "region"}, Discarded: ptr(false),
 		ExtractMS: ptr(int64(3_600_000)), CheckMS: ptr(int64(950)), LoadMS: ptr(int64(122_000)), ApplyMS: ptr(int64(1_500)),
-		DefinitionChange: ptr("added column channel nvarchar(20); added the clustered index on Order Month"),
+		DefinitionChange:       ptr("added column channel nvarchar(20); added the clustered index on Order Month"),
+		DeclarationFingerprint: ptr("c4825d6e3935327574af794ebe8bece8f678bde8f957cd402dd57464307ca0a8"),
+		Source:                 ptr("erp"), SourceKind: ptr("sqlserver"), SourceObject: ptr("a query"), NotRecorded: []string{},
 	}
-	h.Pipelines[2].RecordedValues = engine.RecordedValues{Strategy: ptr("append"), GroupBy: []string{}}
+	h.Pipelines[2].RecordedValues = engine.RecordedValues{
+		Strategy: ptr("append"), GroupBy: []string{}, NotRecorded: []string{"declaration_fingerprint", "source", "source_kind", "source_object"},
+	}
 	h.Pipelines[3].RecordedValues = engine.RecordedValues{
 		Strategy: ptr("full"), GroupBy: []string{}, SkipReason: ptr("already succeeded in an earlier run\nunder the run key \"2024-03-05\""),
+		DeclarationFingerprint: ptr("15b6b1036cc63842aabe6de056b4807291826f557381ac772ecd98428a52651c"),
+		Source:                 ptr("crm"), SourceKind: ptr("oracle"), SourceObject: ptr("REF.REGIONS"), NotRecorded: []string{},
 	}
 	return h
 }
@@ -154,10 +163,28 @@ func TestPlainStatusTextShowsNoneOfTheOtherRecordedValues(t *testing.T) {
 	h := oneRun()
 	h.Run = nil
 	r := statusCommand(statusEngine{result: h}, nil)
-	for _, text := range []string{"strategy", "stages", "discarded", "definition change", "skip reason"} {
+	for _, text := range []string{"strategy", "stages", "discarded", "definition change", "skip reason", "fingerprint", "source", "not recorded"} {
 		if strings.Contains(r.stdout, text) {
 			t.Errorf("plain status shows %q:\n%s", text, r.stdout)
 		}
+	}
+}
+
+// A value that does not apply has no line; one an older engine never recorded
+// says so.
+func TestStatusTextOfOneRunTellsNotRecordedFromDoesNotApply(t *testing.T) {
+	h := oneRun()
+	h.Pipelines = h.Pipelines[2:3]
+	r := statusCommand(statusEngine{result: h}, nil, "--run", h.Run.RunID)
+	for _, line := range []string{"\n    source: not recorded\n", "\n    fingerprint of the declaration: not recorded\n"} {
+		if !strings.Contains(r.stdout, line) {
+			t.Errorf("no line %q in:\n%s", line, r.stdout)
+		}
+	}
+	h.Pipelines[0].NotRecorded = []string{}
+	r = statusCommand(statusEngine{result: h}, nil, "--run", h.Run.RunID)
+	if strings.Contains(r.stdout, "not recorded") || strings.Contains(r.stdout, "source") {
+		t.Errorf("a value that does not apply is shown:\n%s", r.stdout)
 	}
 }
 
@@ -191,7 +218,8 @@ func TestStatusJSONIsTheResultMarshalled(t *testing.T) {
 	first := doc["pipelines"].([]any)[0].(map[string]any)
 	for _, key := range []string{"pipeline", "target", "outcome", "run_id", "started_at", "duration_ms", "rows_extracted",
 		"rows_inserted", "rows_deleted", "groups_replaced", "error", "last_success_at",
-		"strategy", "group_by", "discarded", "extract_ms", "check_ms", "load_ms", "apply_ms", "skip_reason", "definition_change"} {
+		"strategy", "group_by", "discarded", "extract_ms", "check_ms", "load_ms", "apply_ms", "skip_reason", "definition_change",
+		"declaration_fingerprint", "source", "source_kind", "source_object", "not_recorded"} {
 		if _, ok := first[key]; !ok {
 			t.Errorf("no %s in a pipeline: %v", key, first)
 		}

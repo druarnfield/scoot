@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
@@ -175,12 +176,25 @@ func statusError(p engine.PipelineStatus) string {
 }
 
 // recordedLines are the other values a pipeline run recorded, one line for
-// each that applies to it: "name: value".
+// each that applies to it: "name: value". One that applies and that its
+// engine was too old to record is "name: not recorded".
 func recordedLines(v engine.RecordedValues) []string {
 	var lines []string
 	add := func(name, value string) { lines = append(lines, name+": "+oneLine(value)) }
+	// notRecorded adds the line of a value the pipeline run's engine was too
+	// old to record. field is its field in the JSON document.
+	notRecorded := func(name, field string) {
+		if slices.Contains(v.NotRecorded, field) {
+			add(name, "not recorded")
+		}
+	}
 	if v.SkipReason != nil {
 		add("skip reason", *v.SkipReason)
+	}
+	if v.Source != nil && v.SourceKind != nil && v.SourceObject != nil {
+		add("source", fmt.Sprintf("%s (%s), %s", *v.Source, *v.SourceKind, *v.SourceObject))
+	} else {
+		notRecorded("source", "source")
 	}
 	if v.Strategy != nil {
 		strategy := *v.Strategy
@@ -212,6 +226,11 @@ func recordedLines(v engine.RecordedValues) []string {
 	}
 	if v.DefinitionChange != nil {
 		add("definition change", *v.DefinitionChange)
+	}
+	if v.DeclarationFingerprint != nil {
+		add("fingerprint of the declaration", *v.DeclarationFingerprint)
+	} else {
+		notRecorded("fingerprint of the declaration", "declaration_fingerprint")
 	}
 	return lines
 }
