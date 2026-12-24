@@ -413,9 +413,14 @@ EXEC(@sql);`, sqltext.NString(name))
 func (f *Fixture) drop() {
 	ctx := context.Background()
 	stmts := []string{emptySchema(f.Schema)}
-	for _, table := range []string{"pipeline_runs", "targets", "runs"} {
-		stmts = append(stmts, fmt.Sprintf("IF OBJECT_ID(N'_scoot.%s') IS NOT NULL DELETE FROM _scoot.%s WHERE project = %s",
-			table, table, sqltext.NString(f.Project)))
+	// The pipeline runs go before the runs, which hold their project.
+	project := sqltext.NString(f.Project)
+	for _, rows := range []struct{ table, where string }{
+		{"pipeline_runs", "run_id IN (SELECT run_id FROM _scoot.runs WHERE project = " + project + ")"},
+		{"targets", "project = " + project},
+		{"runs", "project = " + project},
+	} {
+		stmts = append(stmts, fmt.Sprintf("IF OBJECT_ID(N'_scoot.%s') IS NOT NULL DELETE FROM _scoot.%s WHERE %s", rows.table, rows.table, rows.where))
 	}
 	for _, stmt := range stmts {
 		if _, err := execOn(ctx, f.db, stmt); err != nil {

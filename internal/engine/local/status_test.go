@@ -142,8 +142,8 @@ func TestStatusShowsEachPipelinesLatestOutcomeErrorAndLastSuccess(t *testing.T) 
 // pipelineRun writes a pipeline run's row of a recorded run, started an hour
 // ago, with no stage finished.
 func pipelineRun(f *testdb.Fixture, runID, pipeline, outcome string) {
-	f.Exec(fmt.Sprintf(`INSERT INTO _scoot.pipeline_runs (run_id, pipeline, project, target, strategy, started_at, outcome)
-VALUES (N'%s', N'%s', N'%s', N'db.s.%s', N'full', DATEADD(hour, -1, SYSUTCDATETIME()), N'%s')`, runID, pipeline, f.Project, pipeline, outcome))
+	f.Exec(fmt.Sprintf(`INSERT INTO _scoot.pipeline_runs (run_id, pipeline, target, strategy, started_at, outcome)
+VALUES (N'%s', N'%s', N'db.s.%s', N'full', DATEADD(hour, -1, SYSUTCDATETIME()), N'%s')`, runID, pipeline, pipeline, outcome))
 }
 
 func TestStatusShowsARunningRowWhoseRunLockIsFreeAsInterruptedAndWritesNothing(t *testing.T) {

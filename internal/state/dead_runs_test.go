@@ -33,8 +33,8 @@ func TestMarkingDeadRunsAtTheSameTimeIsSafe(t *testing.T) {
 		exec(fmt.Sprintf(`INSERT INTO _scoot.runs (run_id, project, environment, engine_version, selectors, excludes, full_refresh, invoked_by, started_at, outcome)
 VALUES (N'%s', N'p', N'e', N'dev', N'[]', N'[]', 0, N'test', SYSUTCDATETIME(), N'running')`, id(i)))
 		for _, pipeline := range []string{"a", "b"} {
-			exec(fmt.Sprintf(`INSERT INTO _scoot.pipeline_runs (run_id, pipeline, project, target, strategy, started_at, outcome)
-VALUES (N'%s', N'%s', N'p', N'db.s.%s', N'full', SYSUTCDATETIME(), N'running')`, id(i), pipeline, pipeline))
+			exec(fmt.Sprintf(`INSERT INTO _scoot.pipeline_runs (run_id, pipeline, target, strategy, started_at, outcome)
+VALUES (N'%s', N'%s', N'db.s.%s', N'full', SYSUTCDATETIME(), N'running')`, id(i), pipeline, pipeline))
 		}
 	}
 	live, err := srv.Begin(ctx)
@@ -108,8 +108,8 @@ func TestMarkingDeadRunsDoesNotWaitForARowALiveRunIsWriting(t *testing.T) {
 	for _, id := range []string{liveRun, deadRun} {
 		exec(srv, fmt.Sprintf(`INSERT INTO _scoot.runs (run_id, project, environment, engine_version, selectors, excludes, full_refresh, invoked_by, started_at, outcome)
 VALUES (N'%s', N'p', N'e', N'dev', N'[]', N'[]', 0, N'test', SYSUTCDATETIME(), N'running')`, id))
-		exec(srv, fmt.Sprintf(`INSERT INTO _scoot.pipeline_runs (run_id, pipeline, project, target, strategy, started_at, outcome)
-VALUES (N'%s', N'a', N'p', N'db.s.a', N'full', SYSUTCDATETIME(), N'running')`, id))
+		exec(srv, fmt.Sprintf(`INSERT INTO _scoot.pipeline_runs (run_id, pipeline, target, strategy, started_at, outcome)
+VALUES (N'%s', N'a', N'db.s.a', N'full', SYSUTCDATETIME(), N'running')`, id))
 	}
 	// The live run: it holds its lock, and its control transaction has
 	// written the pipeline run's row and not yet committed.

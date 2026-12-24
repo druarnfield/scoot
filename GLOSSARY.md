@@ -185,7 +185,7 @@ What scoot keeps in an environment about each managed target itself: that scoot 
 _Avoid_: Catalogue, schema history
 
 **Compatibility contract**:
-The promise that an engine upgrade leaves scoot's records usable: with the project unchanged, the next run of every pipeline loads correctly from what any older engine recorded, and the upgrade never forces a full refresh. It does not promise that an older engine can use what a newer one recorded.
+The promise that an engine upgrade leaves scoot's records usable: with the project unchanged except its `engine` key, the next run of every pipeline loads correctly from what any older engine recorded, and the upgrade never forces a full refresh. It does not promise that an older engine can use what a newer one recorded.
 _Avoid_: "Contract" alone (the JSON documents are a contract too), backwards compatibility, migration guarantee
 
 ### Releasing

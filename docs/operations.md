@@ -158,6 +158,18 @@ Scoot retries nothing itself, apart from an SSAS source's chunks (see [SSAS sour
 - SIGTERM and SIGINT stop scoot within about 5 seconds: it rolls back, records `interrupted`, starts nothing else, and exits 143 or 130. If it has not stopped 15 seconds after the signal it logs a warning and exits with the signal's code anyway; a second signal ends it at once. A run ended that way may be left `running` in the state schema, and the next run records it as `interrupted`.
 - On Windows Ctrl+C stops a run in the same way, and it exits 130. Exit code 143 is Linux only: Windows has no SIGTERM to send. A process ended from Task Manager has no chance to stop: it is a dead run, which leaves its target as it was, and the next run records it as `interrupted`.
 
+## Upgrading scoot
+
+Set the project's `engine` key to the new version and use that release's image or binary. The first `scoot run` then migrates the `_scoot` state schema, whole or not at all, and loads on from what the older engine recorded: an upgrade never asks for a full refresh, from any release since v0.1.0.
+
+- **Do not upgrade while a run is in progress.** Let every run in the environment's database end first, those of other projects included. Scoot v0.1.0 checks the state schema's version only when a run starts, so a migration can change the tables under it: the pipeline run it is in can still finish, and it cannot start or skip another.
+- **There is no way back.** An older engine refuses a newer state schema and names both versions. Projects whose environments use the same database share its state schema, so upgrade them together.
+- **The first run on a new engine may not be previewed.** Where the state schema is older than the engine, `plan` and `status` refuse and say that the next run will migrate it.
+
+## Scoot's records
+
+What scoot keeps in `_scoot` is true only while scoot is the target's only writer. It does not see rows that something else adds, changes or deletes there. Changing the records themselves by hand, in SQL, is tolerated, not supported: scoot does not check for it, and the next run acts on what it finds.
+
 ## Oracle sources
 
 Scoot reads Oracle through a Go driver built into the binary.

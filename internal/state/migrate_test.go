@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -49,7 +50,7 @@ var stateTables = map[string][]string{
 		"invoked_by", "started_at", "finished_at", "outcome",
 	},
 	"pipeline_runs": {
-		"run_id", "pipeline", "project", "target", "strategy", "group_by", "discarded", "started_at", "finished_at",
+		"run_id", "pipeline", "target", "strategy", "group_by", "discarded", "started_at", "finished_at",
 		"outcome", "skip_reason", "extract_ms", "check_ms", "load_ms", "apply_ms", "rows_extracted", "rows_inserted",
 		"rows_deleted", "groups_replaced", "definition_change", "error_code", "error_number", "error_message",
 	},
@@ -118,5 +119,65 @@ func TestMigrateRefusesAStateSchemaNewerThanTheEngine(t *testing.T) {
 	}
 	if !strings.Contains(engErr.Message, "999") {
 		t.Errorf("the message does not name the schema's version: %s", engErr.Message)
+	}
+}
+
+// stateShape describes the state schema a line at a time: each column, each
+// column of each index, and each constraint.
+func stateShape(t *testing.T, srv *testdb.OwnDatabase) []string {
+	t.Helper()
+	rows, err := srv.Query(context.Background(), `WITH state_table AS (SELECT object_id, name FROM sys.tables WHERE schema_id = SCHEMA_ID(N'_scoot'))
+SELECT CONCAT(N'column ', t.name, N' ', ROW_NUMBER() OVER (PARTITION BY t.name ORDER BY c.column_id), N' ', c.name, N' ', TYPE_NAME(c.user_type_id),
+	N' ', c.max_length, N' ', c.precision, N' ', c.scale, N' nullable=', c.is_nullable, N' identity=', c.is_identity, N' computed=', c.is_computed, N' ', c.collation_name) COLLATE DATABASE_DEFAULT AS line
+FROM state_table AS t JOIN sys.columns AS c ON c.object_id = t.object_id
+UNION ALL
+SELECT CONCAT(N'index ', t.name, N' ', i.name, N' ', i.type_desc, N' unique=', i.is_unique, N' key=', i.is_primary_key,
+	N' ', ic.key_ordinal, N' ', COL_NAME(ic.object_id, ic.column_id), N' descending=', ic.is_descending_key, N' included=', ic.is_included_column, N' ', i.filter_definition) COLLATE DATABASE_DEFAULT
+FROM state_table AS t JOIN sys.indexes AS i ON i.object_id = t.object_id
+	LEFT JOIN sys.index_columns AS ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id
+UNION ALL
+SELECT CONCAT(N'constraint ', t.name, N' ', o.name, N' ', o.type_desc, N' ', OBJECT_DEFINITION(o.object_id)) COLLATE DATABASE_DEFAULT
+FROM state_table AS t JOIN sys.objects AS o ON o.parent_object_id = t.object_id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lines []string
+	for _, row := range rows {
+		lines = append(lines, mssql.String(row[0]))
+	}
+	return lines
+}
+
+// Whatever release an environment comes from, its state schema ends as one
+// made today: columns in the same order, the same keys, indexes and
+// constraints under the same names.
+func TestAMigratedStateSchemaIsTheSameAsANewOne(t *testing.T) {
+	t.Parallel()
+	fresh := testdb.NewDatabase(t)
+	if err := migrate(t, fresh); err != nil {
+		t.Fatal(err)
+	}
+	want := stateShape(t, fresh)
+	if len(want) == 0 {
+		t.Fatal("a new state schema has no columns")
+	}
+	for _, release := range testdb.SavedReleases() {
+		t.Run(release, func(t *testing.T) {
+			r := testdb.RestoreRecords(t, release)
+			if err := migrate(t, r.OwnDatabase); err != nil {
+				t.Fatal(err)
+			}
+			got := stateShape(t, r.OwnDatabase)
+			for _, line := range got {
+				if !slices.Contains(want, line) {
+					t.Errorf("only the migrated state schema has: %s", line)
+				}
+			}
+			for _, line := range want {
+				if !slices.Contains(got, line) {
+					t.Errorf("only a new state schema has: %s", line)
+				}
+			}
+		})
 	}
 }
