@@ -232,9 +232,15 @@ func lockResult(rc int64) (granted bool, err error) {
 }
 
 // LockTimeoutNumber is the SQL Server error of a statement that waited
-// longer for a lock than the session's LOCK_TIMEOUT. It is looked for with
-// Error.Has: it need not be the first error of its reply.
+// longer for a lock than the session's LOCK_TIMEOUT: see LockTimedOut.
 const LockTimeoutNumber = 1222
+
+// LockTimedOut reports whether the error is of a statement that waited too
+// long for a lock. The number need not be the first of its reply.
+func LockTimedOut(err error) bool {
+	var sqlErr *Error
+	return errors.As(err, &sqlErr) && sqlErr.Has(LockTimeoutNumber)
+}
 
 // SetLockTimeout bounds how long each later statement of the transaction
 // waits for a lock: one that waits longer fails with error 1222 and the

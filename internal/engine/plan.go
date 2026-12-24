@@ -114,7 +114,9 @@ type DefinitionSide struct {
 	ClusteredIndex []string `json:"clustered_index"`
 }
 
-// DefinitionChangeCode is a code from the closed set of definition changes.
+// DefinitionChangeCode is a code from the closed set of the differences
+// between two definitions: the derived one and the live table's, which is a
+// definition change, or two entries of a target's definition history.
 type DefinitionChangeCode string
 
 const (
@@ -123,9 +125,9 @@ const (
 	ChangeTypeChanged           DefinitionChangeCode = "type_changed"
 	ChangeNullabilityChanged    DefinitionChangeCode = "nullability_changed"
 	ChangeClusteredIndexChanged DefinitionChangeCode = "clustered_index_changed"
-	// ChangeSourceTypeChanged: the column's source type changed and its target
-	// definition did not. Only a pipeline's definition history has it: it is
-	// no change to the target, so a plan never does.
+	// ChangeSourceTypeChanged: the column's source type changed and nothing
+	// else of it did. Only a target's definition history has it: the target
+	// itself is the same, so it is no definition change and no plan has it.
 	ChangeSourceTypeChanged DefinitionChangeCode = "source_type_changed"
 )
 

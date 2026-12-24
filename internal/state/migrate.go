@@ -117,7 +117,7 @@ var migrations = [][]string{
 		// a run's start does not slow down as the record grows.
 		`CREATE INDEX ix_scoot_runs_running ON _scoot.runs (project, environment) WHERE outcome = N'running' WITH (MAXDOP = 1)`,
 		`CREATE INDEX ix_scoot_pipeline_runs_running ON _scoot.pipeline_runs (run_id, pipeline) WHERE outcome = N'running' WITH (MAXDOP = 1)`,
-		// status and status --history: Latest and ReadHistory. They find
+		// status and status --history: Latest and ReadPipelineRuns. They find
 		// their pipeline runs in the index alone, which is what the two
 		// included columns are for. FindPrunable reads it too, and gains
 		// little.
@@ -194,7 +194,7 @@ func Migrate(ctx context.Context, tx *mssql.Tx, lockWait time.Duration) error {
 	}
 	version, exists, err := ReadVersion(ctx, tx)
 	if err != nil {
-		return timedOut(err, "another session was changing the state schema and was not done", lockWait)
+		return timedOut(err, "another session was changing the state schema and was not done", lockWaited(lockWait))
 	}
 	if version > Version {
 		return Newer(version)
@@ -206,13 +206,13 @@ func Migrate(ctx context.Context, tx *mssql.Tx, lockWait time.Duration) error {
 		// The version read above still stands: only a migration changes it,
 		// and this one holds the migration lock.
 		if _, err := tx.Query(ctx, "SELECT version FROM _scoot.schema_version WITH (TABLOCKX, HOLDLOCK)"); err != nil {
-			return timedOut(err, "another run was changing its target and was not done", lockWait)
+			return timedOut(err, "another run was changing its target and was not done", lockWaited(lockWait))
 		}
 	}
 	for _, step := range migrations[version:] {
 		for _, stmt := range step {
 			if _, err := tx.Exec(ctx, stmt); err != nil {
-				return timedOut(err, "another session was using scoot's records and was not done", lockWait)
+				return timedOut(err, "another session was using scoot's records and was not done", lockWaited(lockWait))
 			}
 		}
 	}

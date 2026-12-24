@@ -12,7 +12,7 @@ Migration 2 creates them (#278). Until then `runs` and `pipeline_runs` had their
 | `ix_scoot_runs_started_at` | `runs` (`project`, `environment`, `started_at`) | `status --runs`, `RecentRuns` |
 | `ix_scoot_runs_running` | `runs` (`project`, `environment`), only rows that are `running` | The marking of dead runs, `MarkDeadRunsInterrupted`, at the start of every run |
 | `ix_scoot_pipeline_runs_running` | `pipeline_runs` (`run_id`, `pipeline`), only rows that are `running` | The same |
-| `ix_scoot_pipeline_runs_pipeline` | `pipeline_runs` (`pipeline`, `started_at`), with `outcome` and `finished_at` | Plain `status`, `Latest`, and `status --history`, `ReadHistory`. Pruning's search, `FindPrunable`, reads it too and gains little |
+| `ix_scoot_pipeline_runs_pipeline` | `pipeline_runs` (`pipeline`, `started_at`), with `outcome` and `finished_at` | Plain `status`, `Latest`, and `status --history`, `ReadPipelineRuns`. Pruning's search, `FindPrunable`, reads it too and gains little |
 
 `TestEachIndexOfTheRunRecordServesAQuery` holds this list: it fails when a query stops reading its index, and when there is an index no query is named for.
 

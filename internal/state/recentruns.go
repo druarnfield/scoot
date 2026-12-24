@@ -33,15 +33,10 @@ ORDER BY r.started_at DESC, r.run_id DESC`, limit, outcome("r.outcome"), lit(pro
 	}
 	var runs []ListedRun
 	for _, row := range rows {
-		run := ListedRun{
-			RunID: strings.TrimSpace(mssql.String(row[0])), Outcome: mssql.String(row[1]),
+		runs = append(runs, ListedRun{
+			RunID: strings.TrimSpace(mssql.String(row[0])), Outcome: mssql.String(row[1]), RunKey: optionalString(row[2]),
 			StartedAt: mssql.Time(row[3]), FinishedAt: optionalTime(row[4]),
-		}
-		if !mssql.Null(row[2]) {
-			key := mssql.String(row[2])
-			run.RunKey = &key
-		}
-		runs = append(runs, run)
+		})
 	}
 	return runs, nil
 }

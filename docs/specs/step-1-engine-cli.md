@@ -474,7 +474,7 @@ A `_scoot` schema in the environment's default database. Every run and every man
 | `source`, `source_kind`, `source_object` | The source's name; `oracle`, `sqlserver` or `ssas`; and the source object as declared, or `a query` |
 | `total_rows` | How many rows the target held after the pipeline run; NULL unless it succeeded |
 
-The declaration's fingerprint and the source's three columns were added by #272. Every pipeline run records them when its row is inserted, a skipped one too, and they are NULL only for a pipeline run made by v0.1.0: "not recorded".
+The fingerprint of the declaration and the source's three columns were added by #272. Every pipeline run records them when its row is inserted, a skipped one too, and they are NULL only for a pipeline run made by v0.1.0: "not recorded".
 
 `total_rows` was added by #273. It is written in the control transaction and worked out, not read there: reading table metadata after the transaction's own DDL deadlocks with other pipelines. For Full, a first run and a full refresh it is the rows inserted. For Append and Group replace it is the rows before, less the rows deleted, plus the rows inserted, and so after an empty extract the rows before. "Rows before" is the count read from table metadata once the target's lock is held. SQL Server documents it as approximate, so the total can only hint that a table was changed by hand, and it is never put below the rows inserted. NULL for a pipeline run that succeeded means "not recorded".
 
@@ -530,6 +530,7 @@ An entry is what the target has once a pipeline run that succeeded has committed
 
 - Run and migration both take the version row before anything else they change, so whichever is second waits and neither deadlocks. Without `HOLDLOCK` a migration could commit under an apply where `READ_COMMITTED_SNAPSHOT` is on.
 - The pipeline run fails with `state_schema_newer`, naming both versions, and the run stops there with the engine error of the same name, exit 2. Later pipelines are not started.
+- Between the two checks a pipeline run reads the run key again, the target's record and the last entry of the definition history, each for at most `lock_wait_seconds`, or 5 seconds when that is longer. A migration may have come after the first check, or, where `READ_COMMITTED_SNAPSHOT` is on, that check may not have seen it. The first two then fail the pipeline run as `lock_timeout`, as a check does; the third is a warning.
 - What is written outside the control transaction (a pipeline run's start, failure, interruption or skip, and the run's close) is not checked. Each such statement waits for a lock for `lock_wait_seconds`, or 5 seconds when that is longer, and then the state schema counts as unwritable.
 
 **Pruning (#277).** Where the environment sets `retention_days`, a run that succeeded or failed prunes as its last act, before the closing line. A cancelled run and one that stopped early do not. No other command prunes.
@@ -543,7 +544,7 @@ It deletes rows of `runs` and `pipeline_runs` alone, of the run's own project an
 5. the `runs` rows these belong to. So a run may be left with some of its pipeline runs.
 
 - **In batches of at most 1,000 rows,** both tables counted, oldest first. The rows are found first, with no lock held, and deleted by primary key, each batch in its own transaction. Its first statement is the version check of an apply, with `HOLDLOCK`: a newer engine may keep kinds of row this one does not know, so pruning stops when the schema has moved.
-- **It holds nobody up.** It waits for a lock at most 5 seconds, whatever `lock_wait_seconds` says, because a migration would wait behind it and every apply behind the migration. It is the one to give way in a deadlock. One run at a time prunes in a database, under the lock `scoot:prune`; another that comes to it meanwhile, of any project, leaves its pruning to a later run.
+- **It holds nobody up.** It waits for a lock at most 5 seconds, whatever `lock_wait_seconds` says, because a migration would wait behind it and every apply behind the migration. It is the one to give way in a deadlock. One run at a time prunes in a database, under the lock `scoot:prune`; another that comes to it meanwhile, of any project, leaves its pruning to a later run and says so in an info line.
 - **It is outside the run's recorded duration,** and stops after 60 seconds, leaving the rest to the next run.
 - **A failure is a warning,** and changes neither the outcome nor the exit code. A cancel leaves the outcome alone too: the run is already recorded.
 - **It forgets run keys** (section 11). `targets` and `definition_history` are never touched, and may name a run that is no longer recorded.
@@ -717,7 +718,7 @@ The engine error has `code`, `message` and `problems`; a problem is `{path, line
 | `empty_extract` | An empty extract under full or a full refresh, without `allow_empty` |
 | `check_failed` | The check before writing found a violation |
 | `load_failed` | A slice of the load failed |
-| `lock_timeout` | The apply waited longer than `lock_wait_seconds`, or a version check did, for a migration (section 10) |
+| `lock_timeout` | The apply waited longer than `lock_wait_seconds`; or a version check or a read of scoot's records before the apply waited too long, as for a migration (section 10) |
 | `apply_failed` | Any other failure inside the control transaction |
 | `outcome_unknown` | The commit returned an error and the row could not be re-read |
 | `state_schema_newer` | A newer engine migrated the state schema while the run was going (section 10). The run stops |
@@ -798,11 +799,11 @@ A **check** is something this container needs in order to run and that can be te
 - When more than one applies, the highest wins: a signal over 2 over 1.
 - A panic is caught at the top, logged as one `ERROR` line saying "internal error", and exits 2.
 
-**`status`.** One row per selected pipeline in name order, times in UTC: pipeline, outcome, started, duration, rows in, last success. A failed or interrupted row is followed by an indented line with its error. A pipeline that has never run is listed as such. `--run <id>` shows the same for that run's pipelines under a header with the run's outcome, run key, selectors, engine version, full refresh and `invoked_by`, without the last-success column, and beneath each pipeline run the other values it recorded: skip reason, source, strategy and grouping, stage durations, whether rows were discarded, the definition change, and the fingerprint of the declaration. The source and the fingerprint read "not recorded" for a pipeline run of an engine too old to record them. No paging.
+**`status`.** One row per selected pipeline in name order, times in UTC: pipeline, outcome, started, duration, rows in, last success. A failed or interrupted row is followed by an indented line with its error. A pipeline that has never run is listed as such. `--run <id>` shows the same for that run's pipelines under a header with the run's outcome, run key, selectors, engine version, full refresh and `invoked_by`, without the last-success column, and beneath each pipeline run the other values it recorded: skip reason, source, strategy and grouping, stage durations, whether rows were discarded, the total rows, the definition change, and the fingerprint of the declaration. The source, the total rows and the fingerprint of the declaration read "not recorded" for a pipeline run of an engine too old to record them. No paging.
 
 **`status --runs`,** added by #274, lists the project's recent runs in the environment instead of any pipeline: 20, unless `--limit` says otherwise.
 
-**`status --history <pipeline>`,** added by #275, shows one pipeline's pipeline runs in the environment, newest first, each with what `--run` shows of it: 20, unless `--limit` says otherwise. After a failure it says, whatever the limit hides, whether the declaration changed between the last success and the first failure after it, or that the fingerprint was not recorded. Since #276 it shows how the target's definition changed: every entry of its definition history, newest first, whatever the limit. A pipeline that has left the project is shown from its records; a name with neither a file nor records is `unknown_pipeline`, exit 2.
+**`status --history <pipeline>`,** added by #275, shows one pipeline's pipeline runs in the environment, newest first, each with what `--run` shows of it: 20, unless `--limit` says otherwise. After a failure it says, whatever the limit hides, whether the declaration changed between the last success and the first failure after it, or that the fingerprint of the declaration was not recorded. Since #276 it shows how the target's definition changed: every entry of its definition history, newest first, whatever the limit. A pipeline that has left the project is shown from its records; a name with neither a file nor records is `unknown_pipeline`, exit 2.
 
 **`doctor` and `validate` text.** `doctor`: one line per check, status word first, then one line per warning, then a closing count. `validate`: one `path:line: message` line per problem, then a count of problems and files, or a line saying the project is valid.
 

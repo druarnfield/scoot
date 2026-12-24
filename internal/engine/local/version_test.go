@@ -3,8 +3,6 @@ package local_test
 import (
 	"context"
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -52,20 +50,6 @@ func execute(t *testing.T, srv *testdb.OwnDatabase, tsql string) {
 	}
 }
 
-// withLockWait gives the project's one environment a lock_wait_seconds. Its
-// keys end the project file.
-func withLockWait(t *testing.T, dir string, seconds int) {
-	t.Helper()
-	file, err := os.OpenFile(filepath.Join(dir, "scoot_project.yaml"), os.O_APPEND|os.O_WRONLY, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer file.Close()
-	if _, err := fmt.Fprintf(file, "    lock_wait_seconds: %d\n", seconds); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // loadedOnce runs the project once with the lock wait as it is, so that each
 // target exists, and then shortens the wait. A first run renames its load
 // table, and SQL Server lets one session at a time on the whole server
@@ -77,7 +61,7 @@ func loadedOnce(t *testing.T, f *testdb.Fixture, dir string, seconds int) {
 	if err != nil || first.Outcome != engine.OutcomeSucceeded {
 		t.Fatalf("the first run: %s, %v", outcomes(first), err)
 	}
-	withLockWait(t, dir, seconds)
+	setting(t, dir, fmt.Sprintf("lock_wait_seconds: %d", seconds))
 }
 
 // eachSnapshotSetting runs a test in a database with READ_COMMITTED_SNAPSHOT
@@ -430,7 +414,7 @@ func TestAMigrationThatWaitsTooLongStopsTheRunWithNothingChanged(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			r := testdb.RestoreRecords(t, "0.1.0")
-			withLockWait(t, r.ProjectDir, 2)
+			setting(t, r.ProjectDir, "lock_wait_seconds: 2")
 			before := savedState(t, r)
 			other, _ := session(t, r.OwnDatabase)
 			in(t, other, held.by)
@@ -460,7 +444,7 @@ func TestAMigrationThatWaitsTooLongStopsTheRunWithNothingChanged(t *testing.T) {
 // runWithin runs a project and fails the test when it is not over in time:
 // a wait that nothing bounds would otherwise last until the other session
 // ends.
-func runWithin(t *testing.T, limit time.Duration, f *testdb.Fixture, dir string, on func(engine.Event)) (engine.RunResult, error) {
+func runWithin(t *testing.T, limit time.Duration, f *testdb.Fixture, req engine.RunRequest, on func(engine.Event)) (engine.RunResult, error) {
 	t.Helper()
 	type ended struct {
 		result engine.RunResult
@@ -468,7 +452,7 @@ func runWithin(t *testing.T, limit time.Duration, f *testdb.Fixture, dir string,
 	}
 	done := make(chan ended, 1)
 	go func() {
-		result, _, err := runWith(t, env(f.Env()), engine.RunRequest{ProjectDir: dir}, on)
+		result, _, err := runWith(t, env(f.Env()), req, on)
 		done <- ended{result, err}
 	}()
 	select {
@@ -481,13 +465,14 @@ func runWithin(t *testing.T, limit time.Duration, f *testdb.Fixture, dir string,
 }
 
 // waitedForAMigration checks that a pipeline failed because a migration was
-// not done in time, and that its message says so and blames no reader.
-func waitedForAMigration(t *testing.T, p engine.PipelineResult) {
+// not done in time, and that its message says so, with how long that was, and
+// blames no reader.
+func waitedForAMigration(t *testing.T, p engine.PipelineResult, waited string) {
 	t.Helper()
 	if p.Error == nil || p.Error.Code != engine.FailLockTimeout {
 		t.Fatalf("%s: %+v, want lock_timeout", p.Pipeline, p.Error)
 	}
-	for _, says := range []string{"migrating the state schema", "2 seconds", "lock_wait_seconds", "nothing was changed"} {
+	for _, says := range []string{"migrating the state schema", waited, "lock_wait_seconds", "nothing was changed"} {
 		if !strings.Contains(p.Error.Message, says) {
 			t.Errorf("the message does not say %q: %s", says, p.Error.Message)
 		}
@@ -508,7 +493,7 @@ func TestAPipelineRunGivesUpOnAMigrationThatGoesOnTooLong(t *testing.T) {
 		loadedOnce(t, f, dir, 2)
 		f.Exec("UPDATE " + f.Table("src") + " SET id = 2")
 		migration, _ := session(t, srv)
-		result, err := runWithin(t, time.Minute, f, dir, func(ev engine.Event) {
+		result, err := runWithin(t, time.Minute, f, engine.RunRequest{ProjectDir: dir}, func(ev engine.Event) {
 			// It takes the version when a has loaded, and gives up when b
 			// is over.
 			if is(ev, engine.EventStageFinished, "a") && *ev.Stage == engine.StageLoad {
@@ -524,8 +509,8 @@ func TestAPipelineRunGivesUpOnAMigrationThatGoesOnTooLong(t *testing.T) {
 		if got, want := outcomes(result), "a:lock_timeout b:lock_timeout c:succeeded"; got != want {
 			t.Fatalf("pipelines:\n got %s\nwant %s", got, want)
 		}
-		waitedForAMigration(t, result.Pipelines[0])
-		waitedForAMigration(t, result.Pipelines[1])
+		waitedForAMigration(t, result.Pipelines[0], "2 seconds")
+		waitedForAMigration(t, result.Pipelines[1], "2 seconds")
 		if got := mssql.String(value(t, srv, "SELECT CONCAT((SELECT id FROM dbo.a), (SELECT id FROM dbo.b), (SELECT id FROM dbo.c))")); got != "112" {
 			t.Errorf("a, b and c hold %s, want 112: only c loaded the changed row", got)
 		}
@@ -540,6 +525,61 @@ func TestAPipelineRunGivesUpOnAMigrationThatGoesOnTooLong(t *testing.T) {
 	})
 }
 
+// What a pipeline run reads of scoot's records before its apply can meet a
+// migration too: one that came after the first check of the version, or, where
+// a plain read of the version takes no lock, one that check did not see. The
+// wait then ends as it does at the checks.
+func TestAPipelineRunThatCannotReadItsRecordsForAMigrationSaysSo(t *testing.T) {
+	t.Parallel()
+	eachSnapshotSetting(t, func(t *testing.T, setting string) {
+		for name, read := range map[string]struct{ table, runKey string }{
+			"the target's record": {"targets", ""},
+			"the run key":         {"runs", "nightly"},
+		} {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				f := testdb.New(t)
+				srv, dir := threePipelines(t, f)
+				setSnapshot(t, srv, setting)
+				loadedOnce(t, f, dir, 2)
+				f.Exec("UPDATE " + f.Table("src") + " SET id = 2")
+				migration, _ := session(t, srv)
+				result, err := runWithin(t, time.Minute, f, engine.RunRequest{ProjectDir: dir, RunKey: read.runKey}, func(ev engine.Event) {
+					if is(ev, engine.EventPipelineStarted, "a") {
+						// With the setting off the first check would wait
+						// for the version. This stands for a migration that
+						// takes both just after that check, so it leaves the
+						// version alone.
+						if setting == "ON" {
+							in(t, migration, takeVersion)
+						}
+						in(t, migration, "ALTER TABLE _scoot."+read.table+" ADD from_later int NULL")
+					}
+					if is(ev, engine.EventPipelineFinished, "a") {
+						migration.Rollback()
+					}
+				})
+				if err != nil {
+					t.Fatalf("a wait that ran out is not an engine error: %v", err)
+				}
+				if got, want := outcomes(result), "a:lock_timeout b:succeeded c:succeeded"; got != want {
+					t.Fatalf("pipelines:\n got %s\nwant %s\n%+v", got, want, result.Pipelines[0].Error)
+				}
+				waitedForAMigration(t, result.Pipelines[0], "5 seconds")
+				if number := result.Pipelines[0].Error.SQLErrorNumber; number == nil || *number != mssql.LockTimeoutNumber {
+					t.Errorf("sql_error_number %v, want %d", number, mssql.LockTimeoutNumber)
+				}
+				if result.Pipelines[0].ExtractMS != nil {
+					t.Error("a read its source's rows")
+				}
+				if got := mssql.String(value(t, srv, "SELECT CONCAT((SELECT id FROM dbo.a), (SELECT id FROM dbo.b), (SELECT id FROM dbo.c))")); got != "122" {
+					t.Errorf("a, b and c hold %s, want 122: a did not load the changed row", got)
+				}
+			})
+		}
+	})
+}
+
 // A migration that already has the table a failure is recorded in does not
 // hold the run for as long as it lasts, either: the run stops and says so.
 func TestARunThatCannotRecordAFailureBecauseOfAMigrationStops(t *testing.T) {
@@ -548,7 +588,7 @@ func TestARunThatCannotRecordAFailureBecauseOfAMigrationStops(t *testing.T) {
 	srv, dir := threePipelines(t, f)
 	loadedOnce(t, f, dir, 2)
 	migration, _ := session(t, srv)
-	result, err := runWithin(t, time.Minute, f, dir, func(ev engine.Event) {
+	result, err := runWithin(t, time.Minute, f, engine.RunRequest{ProjectDir: dir}, func(ev engine.Event) {
 		if is(ev, engine.EventStageFinished, "a") && *ev.Stage == engine.StageLoad {
 			in(t, migration, takeVersion)
 			in(t, migration, changeRecords)
@@ -563,7 +603,7 @@ func TestARunThatCannotRecordAFailureBecauseOfAMigrationStops(t *testing.T) {
 	if got, want := outcomes(result), "a:lock_timeout b:null c:null"; got != want {
 		t.Fatalf("pipelines:\n got %s\nwant %s", got, want)
 	}
-	waitedForAMigration(t, result.Pipelines[0])
+	waitedForAMigration(t, result.Pipelines[0], "2 seconds")
 	// The row stays running until a run marks it, as a dead run's does.
 	migration.Rollback()
 	if got := mssql.String(value(t, srv, "SELECT outcome FROM _scoot.pipeline_runs WHERE run_id = N'"+result.RunID+"'")); got != "running" {

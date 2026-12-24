@@ -424,8 +424,8 @@ func TestPruningGivesUpOnRowsAnotherSessionHolds(t *testing.T) {
 			t.Errorf("the run ended %s after its last pipeline", waited)
 		}
 		o.ended(result, sink, err, engine.OutcomeSucceeded)
-		if said := warned(sink); len(said) != 1 || !strings.Contains(said[0], "another session held scoot's records for over 5 seconds") {
-			t.Errorf("warnings %q, want one that says what pruning waited for", said)
+		if said := warned(sink); len(said) != 1 || !strings.Contains(said[0], "another session held scoot's records for over 5 seconds") || !strings.Contains(said[0], "(SQL Server error 1222") {
+			t.Errorf("warnings %q, want one that says what pruning waited for, with SQL Server's number", said)
 		}
 		in(t, holder, "COMMIT")
 		if got := kept(o.query, goes); len(got) != 1 {
@@ -610,7 +610,8 @@ func TestPruningStopsAtItsTimeLimitAndLeavesTheRestToTheNextRun(t *testing.T) {
 }
 
 // Two runs that end together do not prune side by side: the one that comes
-// second leaves it to the first, or to the next run.
+// second leaves it to the first, or to the next run, and says so: a project
+// whose runs always come second would otherwise go unpruned with no sign.
 func TestARunLeavesPruningToAnotherThatIsAtIt(t *testing.T) {
 	t.Parallel()
 	o := newOwnRecords(t)
@@ -619,9 +620,14 @@ func TestARunLeavesPruningToAnotherThatIsAtIt(t *testing.T) {
 	if granted, err := other.Lock(context.Background(), state.PruneLock, 0); err != nil || !granted {
 		t.Fatalf("take the lock: %t, %v", granted, err)
 	}
-	pruning(t, o.f, o.dir)
+	result, sink, err := runIn(t, o.f, o.dir)
+	o.ended(result, sink, err, engine.OutcomeSucceeded)
 	if got := kept(o.query, goes); len(got) != 1 {
 		t.Error("the run pruned beside another")
+	}
+	if last := sink.list[len(sink.list)-2]; last.Event != engine.EventLog || last.Level != engine.LevelInfo ||
+		!strings.Contains(last.Message, "did not prune") || !strings.Contains(last.Message, "another run") || !strings.Contains(last.Message, "a later run") {
+		t.Errorf("the line before the closing one: %+v, want an info line that says the pruning is left to a later run", last)
 	}
 	other.Rollback()
 	pruning(t, o.f, o.dir)

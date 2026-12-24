@@ -193,7 +193,7 @@ What scoot keeps in an environment about each managed target itself: that scoot 
 _Avoid_: Catalogue, schema history
 
 **Definition history**:
-The part of the target record that keeps how a managed target's definition changed: an entry for each definition it has had, with the source type each column came from and the run that recorded it. It belongs to the target and not to a pipeline, and only informs: a definition change is a difference from the live table, never from the last entry.
+The part of the target record that keeps how a managed target's definition changed: an entry for each definition it has had, with the source type each column came from and the run that recorded it. It belongs to the target and not to a pipeline, and only informs: a definition change is a difference from the live table, never from the last entry. Two entries may differ in a source type alone, which is no definition change.
 _Avoid_: Schema history, change log
 
 **Compatibility contract**:

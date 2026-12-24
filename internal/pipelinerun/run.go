@@ -66,7 +66,7 @@ type Request struct {
 	// run key by now, in this run's project and environment; nil when the
 	// run has no key. It is called once the target's lock is held: a run
 	// that loaded the pipeline under the same key has committed by then,
-	// or cannot start.
+	// or cannot start. Its error is the one the statement gave.
 	Succeeded func(ctx context.Context) (*plan.EarlierSuccess, error)
 	// Refused, when set, is shared by the pipeline runs of one run: a
 	// source that refused the login to one of them is not connected to
@@ -230,7 +230,7 @@ func (r *run) stages(ctx context.Context) *failure {
 	var succeeded *plan.EarlierSuccess
 	if r.Succeeded != nil {
 		if succeeded, err = r.Succeeded(ctx); err != nil {
-			return failWith(engine.FailApplyFailed, err, "could not read whether %s has already succeeded under the run key", r.Pipeline.Name)
+			return r.recordsFailure(err, "could not read whether %s has already succeeded under the run key", r.Pipeline.Name)
 		}
 	}
 
@@ -278,7 +278,7 @@ func (r *run) stages(ctx context.Context) *failure {
 		Succeeded: succeeded, Progress: progress,
 	})
 	if err != nil {
-		return failWith(engine.FailApplyFailed, err, "could not read what is at %s", target)
+		return r.recordsFailure(err, "could not read what is at %s", target)
 	}
 	decision := plan.Decide(facts.Input)
 	if decision.Block != nil {
@@ -575,9 +575,7 @@ func totalRows(how engine.Action, before *int64, deleted, inserted int64) *int64
 // when a statement waited longer than the lock wait for a lock another
 // session holds, apply_failed for anything else.
 func (r *run) applyFailure(err error, format string, args ...any) *failure {
-	var sqlErr *mssql.Error
-	// A lock timeout is looked for among all the errors of the reply.
-	if errors.As(err, &sqlErr) && sqlErr.Has(mssql.LockTimeoutNumber) {
+	if mssql.LockTimedOut(err) {
 		what := fmt.Sprintf(format, args...)
 		return failWith(engine.FailLockTimeout, err,
 			"%s: another session held a lock for longer than the %s scoot waits (the environment's lock_wait_seconds), and scoot never kills a reader",
@@ -589,17 +587,23 @@ func (r *run) applyFailure(err error, format string, args ...any) *failure {
 // versionFailure is a check of the state schema's version that did not pass.
 // Neither check is made after the target was touched.
 func (r *run) versionFailure(err error) *failure {
-	var (
-		engErr *engine.Error
-		sqlErr *mssql.Error
-	)
-	switch {
-	case errors.As(err, &engErr) && engErr.Code == engine.CodeStateSchemaNewer:
+	var engErr *engine.Error
+	if errors.As(err, &engErr) && engErr.Code == engine.CodeStateSchemaNewer {
 		return fail(engine.FailStateSchemaNewer, "%s: nothing was changed in %s, run a newer engine", engErr.Message, r.Target)
-	case errors.As(err, &sqlErr) && sqlErr.Has(mssql.LockTimeoutNumber):
-		return failWith(engine.FailLockTimeout, err, "nothing was changed in %s", r.Target)
 	}
-	return failWith(engine.FailApplyFailed, err, "could not check the state schema's version, and nothing was changed in %s", r.Target)
+	return r.recordsFailure(err, "could not check the state schema's version")
+}
+
+// recordsFailure is a read of scoot's records that failed before the target
+// was touched, and the words say what could not be read: lock_timeout when it
+// waited too long for whoever holds them, as a migration does, apply_failed
+// for anything else. The error itself says who that may be, and for how long.
+func (r *run) recordsFailure(err error, format string, args ...any) *failure {
+	code := engine.FailApplyFailed
+	if mssql.LockTimedOut(err) {
+		code = engine.FailLockTimeout
+	}
+	return failWith(code, err, "%s, and nothing was changed in %s", fmt.Sprintf(format, args...), r.Target)
 }
 
 func seconds(d time.Duration) string {

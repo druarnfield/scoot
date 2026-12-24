@@ -250,17 +250,18 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 			break
 		}
 		target := targetOf(pipeline, settings.Database)
+		row := state.PipelineRun{
+			RunID: runID, Pipeline: pipeline.Name, Target: target.String(),
+			Strategy: pipeline.File.Strategy, GroupBy: declaredGroupBy(pipeline),
+			Declaration: declarationOf(p, pipeline),
+		}
 		if skip := skipped(prep, pipeline, earlier); skip != nil {
 			// The reason goes into the state row: redacted first.
 			pr := engine.Redact(c.redactor(), result.Pipelines[i])
 			outcome := engine.OutcomeSkipped
 			pr.Outcome, pr.Skip = &outcome, engine.Redact(c.redactor(), skip)
 			err := st.write(ctx, func(instance mssql.Executor) error {
-				return state.SkipPipelineRun(ctx, instance, state.PipelineRun{
-					RunID: runID, Pipeline: pipeline.Name, Target: target.String(),
-					Strategy: pipeline.File.Strategy, GroupBy: declaredGroupBy(pipeline),
-					Declaration: declarationOf(p, pipeline),
-				}, pr.Skip.Message)
+				return state.SkipPipelineRun(ctx, instance, row, pr.Skip.Message)
 			}, "could not record the skipped pipeline run of %s in %s.pipeline_runs", pipeline.Name, state.Schema)
 			if err != nil {
 				if ctx.Err() == nil {
@@ -273,11 +274,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 			continue
 		}
 		err := st.write(ctx, func(instance mssql.Executor) error {
-			return state.StartPipelineRun(ctx, instance, state.PipelineRun{
-				RunID: runID, Pipeline: pipeline.Name, Target: target.String(),
-				Strategy: pipeline.File.Strategy, GroupBy: declaredGroupBy(pipeline),
-				Declaration: declarationOf(p, pipeline),
-			})
+			return state.StartPipelineRun(ctx, instance, row)
 		}, "could not record the pipeline run of %s in %s.pipeline_runs", pipeline.Name, state.Schema)
 		if err != nil {
 			if ctx.Err() == nil {
@@ -297,11 +294,12 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 		var succeeded func(context.Context) (*plan.EarlierSuccess, error)
 		if req.RunKey != "" {
 			succeeded = func(ctx context.Context) (*plan.EarlierSuccess, error) {
-				found, err := succeededUnder(ctx, st.records(), prep, req.RunKey)
-				if e, ok := found[pipeline.Name]; ok {
-					return &e, err
+				found, err := state.SucceededUnder(ctx, st.records(), p.File.Name, envName, req.RunKey)
+				e, ok := found[pipeline.Name]
+				if err != nil || !ok {
+					return nil, err
 				}
-				return nil, err
+				return &plan.EarlierSuccess{RunKey: req.RunKey, RunID: e.RunID, At: e.At}, nil
 			}
 		}
 		pr, applied := pipelinerun.Run(ctx, pipelinerun.Request{
@@ -515,8 +513,7 @@ func (w *stateWriter) write(ctx context.Context, do func(mssql.Executor) error, 
 		return nil
 	}
 	// A fresh connection would only wait for the same lock again.
-	var sqlErr *mssql.Error
-	if ctx.Err() != nil || errors.As(first, &sqlErr) && sqlErr.Has(mssql.LockTimeoutNumber) {
+	if ctx.Err() != nil || mssql.LockTimedOut(first) {
 		return unwritable(first, format, args...)
 	}
 	if _, err := w.reconnect(ctx); err != nil {

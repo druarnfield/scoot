@@ -179,7 +179,7 @@ Each pipeline run has its row and, when it failed or was interrupted, its error.
 | `definition change` | `definition_change` | A pipeline run that changed its target's definition |
 | `fingerprint of the declaration` | `declaration_fingerprint` | Every pipeline run. See below |
 
-**Did the declaration change?** Compare the fingerprint of the declaration of two pipeline runs, say the first that failed and the last that succeeded. It is a hash of the text of the pipeline file, of its query file and of its values statement's query file. The same fingerprint means the same declaration: look at the source or the data instead. An edited comment changes it. A Windows and a Linux checkout, another value of an environment variable, and an engine upgrade do not. Nor does an edit to the source's file or the project file.
+**Did the declaration change?** Compare the fingerprint of the declaration of two pipeline runs, say the first that failed and the last that succeeded. It is a hash of the text of the pipeline file, of its query file and of its values statement's query file. The same fingerprint of the declaration means the same declaration: look at the source or the data instead. An edited comment changes it. A Windows and a Linux checkout, another value of an environment variable, and an engine upgrade do not. Nor does an edit to the source's file or the project file.
 
 **How far to trust the total rows.** Scoot works them out: the rows the target held before, less those the pipeline run deleted, plus those it inserted. For a full pipeline, a first run and a full refresh they are the rows inserted. The rows before come from SQL Server's own table metadata, a count it documents as approximate, read before the extract. So a total that does not follow from the one before it can only hint that something other than scoot changed the table: count the rows to be sure.
 
@@ -197,7 +197,7 @@ The JSON of plain `status` has the same fields for each pipeline's latest pipeli
 |---|---|
 | The declaration changed | The pull request that changed the pipeline's files. An edited comment counts as a change |
 | The declaration did not change | The source and its data, then the error itself |
-| It is not known: the fingerprint was not recorded | Either. An older engine, v0.1.0, made one of the two or both. Nothing is said to be unchanged |
+| It is not known: the fingerprint of the declaration was not recorded | Either. An older engine, v0.1.0, made one of the two or both. Nothing is said to be unchanged |
 | No success of this pipeline is recorded | The error. There is nothing to compare with |
 
 Only a pipeline run that `failed` counts as a failure here: an `interrupted` one is in the list and is not where the pipeline is said to have begun to fail.
@@ -225,7 +225,7 @@ Where the environment sets [`retention_days`](authoring.md#how-long-runs-are-kep
 - **When.** After the run's record is closed, so it is not in the run's duration, and before the closing line. A run that was cancelled or stopped early does not prune.
 - **How much.** At most 1,000 rows in a transaction, oldest first, and for at most 60 seconds: the next run goes on from there. So the first runs after the setting is added to an old environment may each take a minute longer. An info line says how many rows went.
 - **A failure to prune is a warning** and changes neither the outcome nor the exit code; the next run tries again. Pruning waits at most 5 seconds for a lock, whatever `lock_wait_seconds` says, and gives way in a deadlock. When a newer engine has migrated the state schema meanwhile it stops, because that engine may keep rows this one does not know of.
-- **One run at a time prunes in a database,** whatever its project. A run that ends while another is at it does not prune, and says nothing of it: a later run will.
+- **One run at a time prunes in a database,** whatever its project. A run that ends while another is at it does not prune, and says so in an info line: a later run will. If one project's runs say it every time, move them to end at another time than the others'.
 - **A cancel while it prunes** stops it within about 5 seconds. The run was already over: its outcome stays, and the exit code is the signal's.
 
 ## Upgrading scoot
@@ -247,7 +247,7 @@ What happens when a run and a migration by a newer engine do meet:
 
 - **A run that finds the state schema newer stops.** The pipeline run fails with `state_schema_newer` and its target is as it was; no later pipeline is started, and the exit code is 2. Run it again on the new engine: with a run key, what had already succeeded is skipped.
 - **A migration waits for `lock_wait_seconds`** for an apply, or for anyone else using scoot's records. Then the run that would migrate stops with `state_unwritable` and nothing changed; run it again.
-- **A pipeline run waits as long for a migration**, and then fails with `lock_timeout` and a message that names the migration. The run goes on, unless the migration also keeps it from recording the failure: it then stops with `state_unwritable`. Outside an apply a run waits at least 5 seconds for scoot's records, however short the setting.
+- **A pipeline run waits as long for a migration**, and then fails with `lock_timeout` and a message that names the migration. The run goes on, unless the migration also keeps it from recording the failure: it then stops with `state_unwritable`. For anything of scoot's records but their version, a run outside an apply waits at least 5 seconds, however short the setting.
 - **A run that starts while another run migrates** waits for it for one minute.
 
 ## Scoot's records
