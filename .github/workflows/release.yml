@@ -2,9 +2,9 @@ name: Release
 
 # A version tag push (v1.2.3) checks the changed drivers in third_party/,
 # builds and tests the image, the Linux binary inside it and the Windows
-# binary, all from the tagged commit, and only then publishes: the image to
-# GHCR, tagged 1.2.3 and nothing else, then the GitHub release with both
-# archives and their SHA256SUMS.
+# binary, all from the tagged commit, upgrades from the last release to that
+# image, and only then publishes: the image to GHCR, tagged 1.2.3 and nothing
+# else, then the GitHub release with both archives and their SHA256SUMS.
 #
 # Run by hand (workflow_dispatch) on a branch, it is a rehearsal: everything
 # up to the archives, under the version given, and nothing is published. The
@@ -63,6 +63,13 @@ jobs:
         run: make test
       - name: Build the image and test it
         run: make test-image VERSION="${RELEASE_TAG#v}"
+      # The published release before this one loads targets, and then this
+      # image runs the same project against the same database. A failure ends
+      # this job, and the jobs that pack and publish wait for it.
+      - name: Upgrade from the last release
+        run: make test-upgrade VERSION="${RELEASE_TAG#v}"
+        env:
+          GH_TOKEN: ${{ github.token }} # to list the releases
       - name: Keep the tested image
         run: docker save "scoot:${RELEASE_TAG#v}" | gzip >"$RUNNER_TEMP/image.tar.gz"
       - uses: actions/upload-artifact@v7

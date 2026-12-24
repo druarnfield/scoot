@@ -44,7 +44,7 @@ GOLANGCI_LINT_PLATFORM := $(shell go env GOOS)_$(shell go env GOARCH)
 GOLANGCI_LINT_ARCHIVE   = golangci-lint-$(GOLANGCI_LINT_VERSION)-$(subst _,-,$(GOLANGCI_LINT_PLATFORM))
 GOLANGCI_LINT           = $(CURDIR)/.cache/bin/golangci-lint-$(GOLANGCI_LINT_VERSION)
 
-.PHONY: check lint lint-workflows lint-shell test-lint test-databases third-party schemas licences test databases databases-fixtures databases-down database-codepage database-codepage-stop test-integration test-crash test-race test-one test-one-codepage test-one-usage save-records test-oracle-floor test-mssql-write-floor measure-run-record image test-image test-ssas test-ssas-large test-ssas-dropped test-ssas-parity bench-ssas bench-ssas-compare bench-ssas-profile
+.PHONY: check lint lint-workflows lint-shell test-lint test-databases third-party schemas licences test databases databases-fixtures databases-down database-codepage database-codepage-stop test-integration test-crash test-race test-one test-one-codepage test-one-usage save-records test-oracle-floor test-mssql-write-floor measure-run-record image test-image test-upgrade test-ssas test-ssas-large test-ssas-dropped test-ssas-parity bench-ssas bench-ssas-compare bench-ssas-profile
 
 # The build tag that puts the crash-safety tests' stage points into scoot.
 # Nothing that is released is built with it.
@@ -269,6 +269,10 @@ image:
 ## test-image: build the image and run the tests that drive it, against the test databases
 test-image: image databases
 	$(DATABASE_ENV) SCOOT_IMAGE="$(IMAGE):$(TAG)" SCOOT_IMAGE_VERSION="$(VERSION)" go test -count=1 -run '^TestImage' ./cmd/scoot/
+
+## test-upgrade: an image that is there, upgrading what the last published release loaded, against the test databases; needs gh logged in: make test-upgrade VERSION=1.2.3
+test-upgrade: databases
+	$(DATABASE_ENV) SCOOT_IMAGE="$(IMAGE):$(TAG)" go test -count=1 -v -run '^TestUpgradeFromTheLastRelease$$' ./cmd/scoot/
 
 # The tests against real SSAS on the Azure test VM, from the dev machine and
 # by hand: no CI job runs them. Read docs/agents/ssas-vm.md first. The script

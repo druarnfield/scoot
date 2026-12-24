@@ -118,10 +118,4 @@ SELECT (SELECT COUNT_BIG(*) FROM _scoot.runs) AS runs, (SELECT COUNT_BIG(*) FROM
 
 ## For the release notes
 
-The first release with migration 2 says this in its notes:
-
-> **The first run after this upgrade builds indexes on scoot's records.** In an environment with a few thousand recorded runs that takes about a second. Measured on a development machine: 8 seconds with 500,000 recorded pipeline runs and 32 seconds with 1,500,000. By those figures it passes one minute at about 2,700,000. A slower server takes longer.
->
-> Runs that start in the same database meanwhile, those of other projects included, wait for it for at most one minute and then fail; run them again. So pick a quiet time for the first run, and let it finish before others start. If the first run fails or is stopped while it builds them, nothing has changed and the next run starts again.
->
-> To see how large your record is: `SELECT COUNT_BIG(*) FROM _scoot.pipeline_runs`.
+The first release with migration 2 says in its notes that its first run builds indexes and how long that may take. The text is in [Releasing scoot](releasing.md#what-the-release-notes-say-of-a-migration), with the figures above: change them there too.

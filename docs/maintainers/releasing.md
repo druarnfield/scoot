@@ -46,23 +46,23 @@ It is semver, and the git tag is it with a `v` in front.
 
 1. Pick the version, by the rules above.
 2. Run the hand-run dev-server suite (spec, "Testing Decisions"). CI does not run it. No pipeline has been run from the Windows binary against the dev servers, and the operations guide says its Oracle read is untested on Windows: if a Windows machine that reaches them turns up, run one pipeline from Oracle and one from SQL Server there before the tag, and change that sentence.
-3. If the workflow or the build has changed since the last release, make a rehearsal first ([below](#a-rehearsal)).
-4. Tag the commit on `main` and push the tag:
+3. **Close the migration**, if this is the first release to hold one: [its checksum is recorded](#closing-a-migration) before the tag, and [the text for its release notes](#what-the-release-notes-say-of-a-migration) is ready.
+4. If the workflow or the build has changed since the last release, or a migration is new in this one, make a rehearsal first ([below](#a-rehearsal)).
+5. Tag the commit on `main` and push the tag:
 
    ```sh
    git tag v1.2.3
    git push origin v1.2.3
    ```
 
-5. The `Release` workflow (`.github/workflows/release.yml`) then runs four jobs:
-   - **Linux binary and image**: the rebuild check of `third_party/` (`make third-party`, the pull request's **Changed drivers**), the checks, the Go tests that need no database, the image build and the image tests. Those take the binary out of the image as the archive does and start it on CentOS Stream 9 and Ubuntu 22.04.
+6. The `Release` workflow (`.github/workflows/release.yml`) then runs four jobs:
+   - **Linux binary and image**: the rebuild check of `third_party/` (`make third-party`, the pull request's **Changed drivers**), the checks, the Go tests that need no database, the image build and the image tests. Those take the binary out of the image as the archive does and start it on CentOS Stream 9 and Ubuntu 22.04. Last comes [the upgrade test](#the-upgrade-test).
    - **Windows binary**: the pull request's Windows job, with the version stamped in: the build, the Go tests that need no database, and whole pipelines through that `scoot.exe`.
    - **Archives**: both archives, from the tested image and the tested `scoot.exe`.
    - **Publish**, only when the other three have passed: it pushes the image, then makes the GitHub release as a draft, uploads both archives and `SHA256SUMS`, and makes it visible.
 
-6. Once it is published, save its records ([below](#saving-a-releases-records)), before another migration is written.
-
-   When the release is the first to hold a migration that builds an index, add to its notes what the next run will do and how long it may take. The text for migration 2 is in [The run record's indexes](run-record-indexes.md#for-the-release-notes).
+7. Once it is published, and it is the first release to hold a migration, add [the text about it](#what-the-release-notes-say-of-a-migration) to its notes at once.
+8. Save its records ([below](#saving-a-releases-records)), before another migration is written.
 
 A release is complete only when the image and both archives are there. Look at the first one made by a changed workflow: the notes open with the GCC of `scoot.exe`.
 
@@ -81,7 +81,53 @@ A server that cannot reach GHCR takes the image by `docker save` on a machine th
 
 ### A rehearsal
 
-Run the `Release` workflow by hand on a branch (`gh workflow run release.yml --ref <branch>`). It builds and tests everything and packs both archives, under the version `0.0.0-rehearsal` or the one you give, and leaves them as the run's `archives` artifact. The job that publishes is skipped: it runs only for a pushed tag, and it alone has the rights to write.
+Run the `Release` workflow by hand on a branch (`gh workflow run release.yml --ref <branch>`). It builds and tests everything and packs both archives, under the version `0.0.0-rehearsal` or the one you give, and leaves them as the run's `archives` artifact. The job that publishes is skipped: it runs only for a pushed tag, and it alone has the rights to write. The upgrade test is part of a rehearsal: when it fails, the job **Linux binary and image** fails and **Archives** is skipped, and in a release **Publish** with it.
+
+### The upgrade test
+
+Before anything is published, the scoot last released loads targets and then the new image runs the same project against the same database, each by `docker run` as a user runs it, with the project's `engine` key changed between the two. It is `TestUpgradeFromTheLastRelease` (`cmd/scoot/upgrade_image_test.go`), and it checks that:
+
+- a used run key still skips, and no row is loaded twice or missed under full, append and group replace;
+- nothing asks for a full refresh;
+- `status` shows the released engine's runs;
+- where the release holds a migration, the older engine then refuses the state schema, names both versions and changes nothing.
+
+**A failure stops the release:** it fails the job that **Archives** and **Publish** wait for. `TestAFailedUpgradeTestStopsTheRelease` (`internal/release_workflow_test.go`) holds the workflow to that on every pull request.
+
+**It finds the last release by itself,** and no release needs an edit to it. It takes from GitHub the highest version published below the new one, or the highest of all for a rehearsal's `0.0.0`, and pulls that version's image from GHCR. Drafts and versions with a suffix, such as `1.2.0-rc1`, are passed over. It has a pipeline for each strategy: when a release brings a new one, add its pipeline once that release is out, since the older engine must know it too.
+
+To run it by hand, with Docker and `gh` logged in, on an image that is there:
+
+```sh
+make image test-upgrade VERSION=1.2.3-try
+```
+
+`make test-upgrade` alone builds nothing: `IMAGE` and `TAG` name another image. It needs an image with a version, not a `dev` build, which compares no `engine` key.
+
+### Closing a migration
+
+A migration stays open, and is added to, until the last ticket of its release is done. Then add its checksum to `releasedMigrations` in `internal/state/released_test.go`, as an empty string at first: the test then fails and prints it. Take the note that it is still open off it in `internal/state/migrate.go`. From then on `TestAReleasedMigrationIsNeverEdited` fails the build for any edit of it, and a later change is a new migration.
+
+### What the release notes say of a migration
+
+The first release to hold a migration says in its notes, beneath the lines the workflow wrote:
+
+- **that nothing may run during the upgrade,** in any project of the same database;
+- **that there is no going back** to the older engine;
+- **when it builds an index:** that it does, how long that may take at what size, how to see the size, and what other runs do meanwhile ([how it is measured](run-record-indexes.md#how-long-the-migration-takes));
+- **which targets are stopped,** in the one case the [compatibility contract](changing-the-records.md#the-compatibility-contract) allows that.
+
+For migration 2, first in the release after v0.1.0:
+
+> ## Upgrading from v0.1.0
+>
+> The first `scoot run` with this version changes the tables in which scoot keeps its records (`_scoot`), once in each environment. Every pipeline then loads on from where it was: nothing needs a full refresh, and run keys and past runs are kept.
+>
+> - **Run nothing during the upgrade.** Let every run in the environment's database end first, those of other projects included, and start no other until the first run with this version has ended. v0.1.0 does not notice that its tables change while it runs, and its run can fail.
+> - **There is no going back.** After that first run v0.1.0 refuses the environment. Projects whose environments use the same database share these tables, so upgrade them together.
+> - **The first run builds indexes on scoot's records, so pick a quiet time for it.** In an environment with a few thousand recorded runs that takes about a second. Measured on a development machine: 8 seconds with 500,000 recorded pipeline runs and 32 seconds with 1,500,000. By those figures it passes one minute at about 2,700,000. A slower server takes longer. To see how large your record is: `SELECT COUNT_BIG(*) FROM _scoot.pipeline_runs`.
+> - **Runs that start in the same database meanwhile** wait for it for at most one minute and then fail; run them again. If the first run fails or is stopped while it builds the indexes, nothing has changed and the next run starts again.
+> - **`plan` and `status` refuse until that first run is done,** and say that the next run will migrate the state schema.
 
 ## Saving a release's records
 
@@ -99,7 +145,7 @@ To save the records of 1.2.3, once it is published:
 1. **Copy the project of the last release** to `internal/testdb/testdata/records/1.2.3/project/` and set its `engine` key to 1.2.3.
 2. **Extend it if the release records something new**: a strategy, say. Add the pipeline to the copy and its steps to `saveScenario` in `internal/testdb/records_save_test.go`, which says what the runs are. An older release's records do not have the addition, so the test must ask for it only where it is there.
 3. **Run `make save-records RELEASE=1.2.3`** on Linux, with Docker and `gh` logged in. It downloads the published Linux archive, checks it against the release's `SHA256SUMS`, runs its scoot through the scenario in a database it makes and drops on the test SQL Server, and writes `records.sql` and the checksums. It fails, and writes nothing, if a run does not end as the scenario says, if the database holds something the script cannot (it names it), or if the script does not make the same database again.
-4. **Add the checksum of each migration the release is the first to hold** to `releasedMigrations` in `internal/state/released_test.go`, as an empty string at first: the test then fails and prints it. That closes the migration, so take the note that it is still open off it in `internal/state/migrate.go`.
+4. **Check that `releasedMigrations` holds every migration of the release**, in `internal/state/released_test.go`: it was [closed](#closing-a-migration) before the tag.
 5. **Read `records.sql`** for anything that is not made up, run `make test-one RUN='^TestARunGoesOnFrom' PKG=./internal/engine/local`, and commit.
 
 **A saved file and a released migration are never edited.** `TestSavedRecordsAreAsTheyWereSaved` and `TestAReleasedMigrationIsNeverEdited` compare them with their checksums and need no database. A fault found in an old release's records stays in them: later engines must read what was really written.

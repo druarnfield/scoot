@@ -86,7 +86,7 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 		{"docs/maintainers/changing-the-records.md", map[string][]string{
 			"the promise":             {"with the project unchanged except its `engine` key", "never stops to ask for a full refresh because of the upgrade", "v0.1.0"},
 			"what a migration may do": {"| Allowed | Forbidden |", "nullable or has a default", "Edit a released migration", "outside `_scoot`"},
-			"an open migration":       {"no build of `main` runs against a real environment"},
+			"an open migration":       {"open until its checksum is recorded", "no build of `main` runs against a real environment"},
 			"what a format covers":    {"fields, encoding and meaning", "collation"},
 			"the definition history":  {"### Format 1", "`source_type`", "left out for a heap", "more detail, no change", "The third is the rule"},
 			"names stored as values":  {"never renamed", "`group_replace`", "`succeeded`", "`a query`"},
@@ -96,7 +96,7 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 			"every index":       {"`ix_scoot_runs_run_key`", "`ix_scoot_runs_started_at`", "`ix_scoot_runs_running`", "`ix_scoot_pipeline_runs_running`", "`ix_scoot_pipeline_runs_pipeline`"},
 			"measuring again":   {"make measure-run-record RUNS="},
 			"the one minute":    {"It passes one minute at about"},
-			"the release notes": {"## For the release notes", "builds indexes", "pick a quiet time for the first run"},
+			"the release notes": {"## For the release notes", "builds indexes"},
 		}},
 		{"README.md", map[string][]string{
 			"image or binary": {"container **image**", "**binary**", "Linux or Windows", "installing the binary or loading the image", "this machine or container can run the project"},
@@ -116,6 +116,8 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 			"moving Go":       {"GO_VERSION", "GO_SHA256"},
 			"a rehearsal":     {"rehearsal"},
 			"saved records":   {"make save-records RELEASE=", "releasedMigrations", "never edited"},
+			"upgrade test":    {"### The upgrade test", "make image test-upgrade VERSION=", "A failure stops the release", "It finds the last release by itself"},
+			"migration notes": {"Run nothing during the upgrade", "There is no going back", "builds indexes on scoot's records", "pick a quiet time", "It passes one minute at about"},
 			"licences":        {"`NOTICE`", "Apache License 2.0", "contributed under that upstream's licence"},
 		}},
 	}

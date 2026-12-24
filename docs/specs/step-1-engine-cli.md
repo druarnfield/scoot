@@ -895,7 +895,7 @@ A good test here checks what a user or a caller can observe: the rows in a targe
 - Primary keys, nonclustered indexes, columnstore.
 - Preserving a `datetimeoffset` offset; counting bytes for `varchar` in a multi-byte code page; a NULL, clamp or policy for out-of-range dates.
 - A statement timeout, a retry inside scoot, `--fail-fast`, a concurrency flag, parallel Oracle reads. *(For an SSAS source only, #123 adds a time limit, the retry of a chunk and `chunk_connections`.)*
-- `unlock`, `repair` and `clean` commands; pruning history.
+- `unlock`, `repair` and `clean` commands; pruning history. *(Superseded in part: a run prunes where the environment sets a retention period, #277.)*
 - Image signing, an SBOM, platforms other than `linux/amd64`.
 - Server access control for developers; whether dev runs share the production host; open source or internal.
 
