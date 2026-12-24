@@ -530,6 +530,7 @@ An entry is what the target has once a pipeline run that succeeded has committed
 
 - Run and migration both take the version row before anything else they change, so whichever is second waits and neither deadlocks. Without `HOLDLOCK` a migration could commit under an apply where `READ_COMMITTED_SNAPSHOT` is on.
 - The pipeline run fails with `state_schema_newer`, naming both versions, and the run stops there with the engine error of the same name, exit 2. Later pipelines are not started.
+- Between the two checks a pipeline run reads the run key again, the target's record and the last entry of the definition history, each for at most `lock_wait_seconds`, or 5 seconds when that is longer. A migration may have come after the first check, or, where `READ_COMMITTED_SNAPSHOT` is on, that check may not have seen it. The first two then fail the pipeline run as `lock_timeout`, as a check does; the third is a warning.
 - What is written outside the control transaction (a pipeline run's start, failure, interruption or skip, and the run's close) is not checked. Each such statement waits for a lock for `lock_wait_seconds`, or 5 seconds when that is longer, and then the state schema counts as unwritable.
 
 **Pruning (#277).** Where the environment sets `retention_days`, a run that succeeded or failed prunes as its last act, before the closing line. A cancelled run and one that stopped early do not. No other command prunes.
@@ -717,7 +718,7 @@ The engine error has `code`, `message` and `problems`; a problem is `{path, line
 | `empty_extract` | An empty extract under full or a full refresh, without `allow_empty` |
 | `check_failed` | The check before writing found a violation |
 | `load_failed` | A slice of the load failed |
-| `lock_timeout` | The apply waited longer than `lock_wait_seconds`, or a version check did, for a migration (section 10) |
+| `lock_timeout` | The apply waited longer than `lock_wait_seconds`; or a version check or a read of scoot's records before the apply waited too long, as for a migration (section 10) |
 | `apply_failed` | Any other failure inside the control transaction |
 | `outcome_unknown` | The commit returned an error and the row could not be re-read |
 | `state_schema_newer` | A newer engine migrated the state schema while the run was going (section 10). The run stops |

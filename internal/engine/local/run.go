@@ -297,11 +297,12 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 		var succeeded func(context.Context) (*plan.EarlierSuccess, error)
 		if req.RunKey != "" {
 			succeeded = func(ctx context.Context) (*plan.EarlierSuccess, error) {
-				found, err := succeededUnder(ctx, st.records(), prep, req.RunKey)
-				if e, ok := found[pipeline.Name]; ok {
-					return &e, err
+				found, err := state.SucceededUnder(ctx, st.records(), p.File.Name, envName, req.RunKey)
+				e, ok := found[pipeline.Name]
+				if err != nil || !ok {
+					return nil, err
 				}
-				return nil, err
+				return &plan.EarlierSuccess{RunKey: req.RunKey, RunID: e.RunID, At: e.At}, nil
 			}
 		}
 		pr, applied := pipelinerun.Run(ctx, pipelinerun.Request{

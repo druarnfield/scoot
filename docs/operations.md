@@ -247,7 +247,7 @@ What happens when a run and a migration by a newer engine do meet:
 
 - **A run that finds the state schema newer stops.** The pipeline run fails with `state_schema_newer` and its target is as it was; no later pipeline is started, and the exit code is 2. Run it again on the new engine: with a run key, what had already succeeded is skipped.
 - **A migration waits for `lock_wait_seconds`** for an apply, or for anyone else using scoot's records. Then the run that would migrate stops with `state_unwritable` and nothing changed; run it again.
-- **A pipeline run waits as long for a migration**, and then fails with `lock_timeout` and a message that names the migration. The run goes on, unless the migration also keeps it from recording the failure: it then stops with `state_unwritable`. Outside an apply a run waits at least 5 seconds for scoot's records, however short the setting.
+- **A pipeline run waits as long for a migration**, and then fails with `lock_timeout` and a message that names the migration. The run goes on, unless the migration also keeps it from recording the failure: it then stops with `state_unwritable`. For anything of scoot's records but their version, a run outside an apply waits at least 5 seconds, however short the setting.
 - **A run that starts while another run migrates** waits for it for one minute.
 
 ## Scoot's records
