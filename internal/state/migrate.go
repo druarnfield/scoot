@@ -72,6 +72,22 @@ var migrations = [][]string{
 	CONSTRAINT pk_scoot_targets PRIMARY KEY NONCLUSTERED (project, target)
 )`,
 	},
+	// 2: PROTOTYPE (#262), after #250's draft: low and high for its one bound.
+	{
+		`CREATE TABLE _scoot.check_results (
+	run_id nchar(36) NOT NULL,
+	pipeline nvarchar(64) NOT NULL,
+	ordinal smallint NOT NULL,
+	check_kind nvarchar(40) NOT NULL,
+	columns nvarchar(max) NULL,
+	on_failure nvarchar(10) NOT NULL,
+	outcome nvarchar(10) NOT NULL,
+	measured bigint NULL,
+	bound_low bigint NULL,
+	bound_high bigint NULL,
+	CONSTRAINT pk_scoot_check_results PRIMARY KEY (run_id, pipeline, ordinal)
+)`,
+	},
 }
 
 // Version is the state schema version this engine reads and writes.

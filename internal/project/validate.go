@@ -251,6 +251,7 @@ func (l *loader) validatePipeline(pipeline *Pipeline) {
 		c.add(file.At("depends_on"), "depends_on: reserved for a later version; it must be absent or empty")
 	}
 	c.overrides(file)
+	c.declaredChecks(file)
 	if file.Has("target") {
 		if _, fault := parseTarget(file.Target); fault != "" {
 			c.add(file.At("target"), "target: %s", fault)

@@ -233,6 +233,16 @@ test-crash: databases
 test-one: test-one-usage databases
 	$(DATABASE_ENV) go test -count=1 -run '$(value RUN)' $(PKG)
 
+## prototype-checks: PROTOTYPE (#262), throwaway: run every declared check scenario and write its transcript
+prototype-checks:
+	rm -f prototypes/declared-checks/transcript/*.md
+	$(DATABASE_ENV) SCOOT_PROTOTYPE_OUT=$(CURDIR)/prototypes/declared-checks/transcript \
+	  go test -count=1 -parallel 6 -run '^TestPrototypeChecks$$' ./internal/engine/local
+
+## prototype-checks-cost: PROTOTYPE (#262), throwaway: time the checks over 5,000,000 rows
+prototype-checks-cost:
+	$(DATABASE_ENV) SCOOT_PROTOTYPE_OUT=1 go test -count=1 -v -run '^TestPrototypeCheckCost$$' ./internal/engine/local
+
 ## test-oracle-floor: the Oracle read floor, scoot's read beside the oracle_scanner extension's on three tables (docs/maintainers/benchmarks.md); ROWS is the fact table's rows, 5000000 for the spec's sizes: make test-oracle-floor ROWS=500000
 ROWS ?= 5000000
 test-oracle-floor: databases

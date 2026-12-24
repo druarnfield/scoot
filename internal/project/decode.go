@@ -248,6 +248,20 @@ func (d *decoder) decodeValue(n *yaml.Node, out reflect.Value, key string, field
 			d.add(at(n), "%s: expected a list, found %s", key, describe(n))
 			return false
 		}
+		if elem := out.Type().Elem(); elem.Kind() == reflect.Pointer {
+			// A list of mappings.
+			ok, items := true, reflect.MakeSlice(out.Type(), 0, len(n.Content))
+			for _, item := range n.Content {
+				entry := reflect.New(elem.Elem())
+				if d.decodeStruct(item, entry.Elem(), at(item), key+": ") {
+					items = reflect.Append(items, entry)
+				} else {
+					ok = false
+				}
+			}
+			out.Set(items)
+			return ok
+		}
 		ok := true
 		items := reflect.MakeSlice(out.Type(), 0, len(n.Content))
 		for i, item := range n.Content {

@@ -47,6 +47,8 @@ type Event struct {
 	Error *PipelineError `json:"error"`
 	// Counts is filled by run_finished: the same counts as the result.
 	Counts *RunCounts `json:"counts"`
+	// Checks is filled by pipeline_finished: the declared checks.
+	Checks []CheckResult `json:"checks"`
 	// Message is the event in words. Its wording is not a contract.
 	Message string `json:"message"`
 }

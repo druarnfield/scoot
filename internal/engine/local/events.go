@@ -150,7 +150,22 @@ func pipelineFinished(runID string, pr engine.PipelineResult, applied pipelineru
 		ev.Rows = pr.RowsInserted
 		ev.Message = fmt.Sprintf("succeeded: created %s with %s in %s", pr.Target, numtext.Count(*pr.RowsInserted, "row"), duration(ms))
 	}
+	// PROTOTYPE (#262)
+	ev.Checks = pr.Checks
+	if warned := warnedChecks(pr.Checks); warned > 0 && pr.Error == nil {
+		ev.Message += "; warned by " + numtext.Count(warned, "declared check")
+	}
 	return ev
+}
+
+// warnedChecks counts the declared checks that failed and only warn.
+func warnedChecks(checks []engine.CheckResult) (n int) {
+	for _, c := range checks {
+		if c.Outcome == engine.CheckFailed && c.OnFailure == project.OnFailureWarn {
+			n++
+		}
+	}
+	return n
 }
 
 // recap is a failed pipeline said again, just before the closing line.

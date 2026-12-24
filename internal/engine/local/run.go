@@ -311,7 +311,10 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 			Recorded: func(ctx context.Context, wait time.Duration) (string, error) {
 				return st.recorded(ctx, runID, pipeline.Name, wait)
 			},
-			Succeeded:   succeeded,
+			Succeeded: succeeded,
+			PastRows: func(ctx context.Context) ([]int64, error) {
+				return state.PastRows(ctx, st.instance, p.File.Name, envName, target.String(), pipeline.File.Strategy)
+			},
 			Refused:     refused,
 			StagePoints: e.opts.StagePoints,
 		})
@@ -338,7 +341,10 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 			// recorded by a statement of its own.
 			rec := live()
 			err := st.write(rec, func(instance *mssql.Server) error {
-				return state.Fail(rec, instance, runID, pipeline.Name, stages, *pr.Error)
+				if err := state.Fail(rec, instance, runID, pipeline.Name, stages, *pr.Error); err != nil {
+					return err
+				}
+				return state.RecordChecks(rec, instance, runID, pipeline.Name, pr.Checks)
 			}, "could not record the failure of %s in %s.pipeline_runs", pipeline.Name, state.Schema)
 			switch {
 			case err == nil:

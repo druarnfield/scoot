@@ -76,11 +76,16 @@ func (e *Engine) Status(ctx context.Context, req engine.StatusRequest) (result e
 		// --select and --exclude filter the run's pipelines too; a
 		// pipeline no longer in the project is shown unless they are given.
 		filtered := len(req.Select) > 0 || len(req.Exclude) > 0
+		checks, err := state.Checks(ctx, instance, []string{run.RunID})
+		if err != nil {
+			return engine.StatusResult{}, unreadable(prep.envName, err, "the check results could not be read")
+		}
 		for _, rec := range recorded {
 			if filtered && !slices.ContainsFunc(prep.pipelines, func(p *project.Pipeline) bool { return p.Name == rec.Pipeline }) {
 				continue
 			}
 			result.Pipelines = append(result.Pipelines, pipelineStatus(rec.Pipeline, rec.Target, &rec))
+			result.Pipelines[len(result.Pipelines)-1].Checks = checks[[2]string{rec.RunID, rec.Pipeline}]
 		}
 		return result, nil
 	}
@@ -91,12 +96,23 @@ func (e *Engine) Status(ctx context.Context, req engine.StatusRequest) (result e
 			return engine.StatusResult{}, unreadable(prep.envName, err, "the pipeline runs could not be read")
 		}
 	}
+	var runIDs []string
+	for _, rec := range latest {
+		runIDs = append(runIDs, rec.RunID)
+	}
+	checks, err := state.Checks(ctx, instance, runIDs)
+	if err != nil {
+		return engine.StatusResult{}, unreadable(prep.envName, err, "the check results could not be read")
+	}
 	for _, pipeline := range prep.pipelines {
 		var rec *state.Recorded
 		if found, ok := latest[pipeline.Name]; ok {
 			rec = &found
 		}
 		result.Pipelines = append(result.Pipelines, pipelineStatus(pipeline.Name, targetOf(pipeline, prep.settings.Database).String(), rec))
+		if rec != nil {
+			result.Pipelines[len(result.Pipelines)-1].Checks = checks[[2]string{rec.RunID, rec.Pipeline}]
+		}
 	}
 	return result, nil
 }

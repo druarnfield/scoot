@@ -23,6 +23,64 @@
       "default": false,
       "type": "boolean"
     },
+    "checks": {
+      "items": {
+        "additionalProperties": false,
+        "oneOf": [
+          {
+            "required": [
+              "min_rows"
+            ]
+          },
+          {
+            "required": [
+              "unique"
+            ]
+          },
+          {
+            "required": [
+              "not_null"
+            ]
+          },
+          {
+            "required": [
+              "usual_rows"
+            ]
+          }
+        ],
+        "properties": {
+          "min_rows": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "not_null": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "on_failure": {
+            "enum": [
+              "stop",
+              "warn"
+            ],
+            "type": "string"
+          },
+          "unique": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "usual_rows": {
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "type": "array"
+    },
     "chunks": {
       "additionalProperties": false,
       "dependentRequired": {

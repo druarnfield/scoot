@@ -70,6 +70,8 @@ var enums = map[string][]string{
 	"SQLServerSource.Encrypt": EncryptValues,
 	"SQLServerSource.TLSMin":  TLSVersions,
 
+	"DeclaredCheck.OnFailure": {OnFailureStop, OnFailureWarn},
+
 	"PipelineFile.Language": {LanguageDAX, LanguageMDX},
 	"Chunks.Type":           {ChunkText, ChunkInteger, ChunkDate},
 	"PipelineFile.Strategy": {StrategyFull, StrategyAppend, StrategyGroupReplace},
@@ -201,6 +203,12 @@ func (g *schemaGen) typ(t reflect.Type, f reflect.StructField, refOnly bool) map
 			return map[string]any{"type": "array", "minItems": 1, "items": map[string]any{
 				"oneOf": []any{map[string]any{"type": "string"}, map[string]any{"type": "integer"}},
 			}}
+		}
+		if t.Elem() == reflect.TypeFor[*DeclaredCheck]() {
+			item := g.object(t.Elem().Elem(), "")
+			delete(item, "title")
+			item["oneOf"] = oneKeyOf(checkKeys...)
+			return map[string]any{"type": "array", "items": item}
 		}
 		out := map[string]any{"type": "array", "items": g.str(f)}
 		if f.Name == "DependsOn" {

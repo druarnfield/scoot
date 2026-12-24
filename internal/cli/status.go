@@ -126,6 +126,18 @@ func statusText(result engine.StatusResult) string {
 		if why := statusError(p); why != "" {
 			b.WriteString("    " + why + "\n")
 		}
+		// PROTOTYPE (#262): plain status shows the declared checks that
+		// warned, one that stopped the run being in the error above; --run
+		// shows every one.
+		for _, c := range p.Checks {
+			if c.Outcome == engine.CheckFailed && c.OnFailure == "warn" || result.Run != nil {
+				word := strings.ReplaceAll(string(c.Outcome), "_", " ")
+				if c.Outcome == engine.CheckFailed {
+					word = map[bool]string{true: "stopped the run", false: "warned"}[c.OnFailure == "stop"]
+				}
+				fmt.Fprintf(&b, "    check %s: %s: %s\n", c.Name(), word, c.Words())
+			}
+		}
 	}
 	return b.String()
 }

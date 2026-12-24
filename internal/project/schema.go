@@ -184,8 +184,34 @@ type PipelineFile struct {
 	Rename map[string]string `yaml:"rename"`
 	// TimeLimitMinutes overrides the source's.
 	TimeLimitMinutes int `yaml:"time_limit_minutes" minimum:"1"`
+	// Checks are the declared checks. PROTOTYPE (#262).
+	Checks []*DeclaredCheck `yaml:"checks"`
 	// DependsOn is reserved: absent or empty.
 	DependsOn []string `yaml:"depends_on"`
+}
+
+// The values of a declared check's `on_failure`.
+const (
+	OnFailureStop = "stop"
+	OnFailureWarn = "warn"
+)
+
+// DeclaredCheck is one entry of a pipeline's `checks`: exactly one of the
+// first four keys. PROTOTYPE (#262).
+type DeclaredCheck struct {
+	Fields `yaml:"-"`
+
+	// MinRows is the fewest rows the extract may have.
+	MinRows int `yaml:"min_rows" minimum:"1"`
+	// Unique are columns no two rows of the extract may agree on.
+	Unique []string `yaml:"unique"`
+	// NotNull are columns that may hold no NULL.
+	NotNull []string `yaml:"not_null"`
+	// UsualRows is how far, in percent, the extract's row count may be from
+	// that of past runs. It only ever warns.
+	UsualRows int `yaml:"usual_rows" minimum:"1"`
+	// OnFailure defaults to stop.
+	OnFailure string `yaml:"on_failure"`
 }
 
 // The types of a listed chunk value.

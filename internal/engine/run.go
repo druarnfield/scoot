@@ -62,6 +62,9 @@ type PipelineResult struct {
 	CheckMS   *int64 `json:"check_ms"`
 	LoadMS    *int64 `json:"load_ms"`
 	ApplyMS   *int64 `json:"apply_ms"`
+	// Checks are the declared checks, in the order declared; nil when the run
+	// did not get as far as making them.
+	Checks []CheckResult `json:"checks"`
 }
 
 // Outcome is how a run or a pipeline run ended, from a closed set. A run is
@@ -120,6 +123,7 @@ const (
 	BlockInvalidChunkValues               PipelineErrorCode = "invalid_chunk_values"
 	BlockInvalidClusteredIndex            PipelineErrorCode = "invalid_clustered_index"
 	BlockInvalidGroupBy                   PipelineErrorCode = "invalid_group_by"
+	BlockInvalidCheck                     PipelineErrorCode = "invalid_check"
 	BlockMissingDatabase                  PipelineErrorCode = "missing_database"
 	BlockMissingSchema                    PipelineErrorCode = "missing_schema"
 )
@@ -130,6 +134,7 @@ const (
 	FailExtractFailed  PipelineErrorCode = "extract_failed"
 	FailEmptyExtract   PipelineErrorCode = "empty_extract"
 	FailCheckFailed    PipelineErrorCode = "check_failed"
+	FailDeclaredCheck  PipelineErrorCode = "declared_check_failed"
 	FailLoadFailed     PipelineErrorCode = "load_failed"
 	FailLockTimeout    PipelineErrorCode = "lock_timeout"
 	FailApplyFailed    PipelineErrorCode = "apply_failed"

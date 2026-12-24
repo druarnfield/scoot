@@ -83,6 +83,8 @@ type Input struct {
 	// them; nil when it declares none.
 	GroupBy        []string
 	ClusteredIndex []string
+	// CheckColumns are the columns the declared checks name. PROTOTYPE (#262).
+	CheckColumns []string
 	// Overrides are the pipeline's column overrides, in name order.
 	Overrides []definition.Override
 	// Rename is the target column name of a server column, by the server's
@@ -234,6 +236,18 @@ func Decide(in Input) Decision {
 	// Grouping columns are matched against the definition as overridden:
 	// an override can make a column a max type, or stop it being one.
 	d := invalidGroupBy(in, def)
+	if d.Block == nil {
+		var missing []string
+		for _, name := range in.CheckColumns {
+			if def.Find(name) < 0 && !slices.Contains(missing, name) {
+				missing = append(missing, name)
+			}
+		}
+		if missing != nil {
+			d = blocked(engine.BlockInvalidCheck, "the checks of %s cannot be made: %s not in the extract of %s; name columns of the extract",
+				in.Pipeline, list(missing, "is", "are"), in.Source.Object)
+		}
+	}
 	// The key likewise: it is refused on a first run as on any other.
 	var key []string
 	if d.Block == nil {

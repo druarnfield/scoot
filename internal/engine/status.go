@@ -64,6 +64,8 @@ type PipelineStatus struct {
 	GroupsReplaced *int64 `json:"groups_replaced"`
 	// Error is the failure of a failed pipeline run; nil otherwise.
 	Error *PipelineError `json:"error"`
+	// Checks are the declared checks that pipeline run made.
+	Checks []CheckResult `json:"checks"`
 	// LastSuccessAt is when the pipeline last succeeded in the environment;
 	// nil when it never has, and always nil under RunID.
 	LastSuccessAt *string `json:"last_success_at"`

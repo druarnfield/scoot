@@ -68,6 +68,9 @@ type Request struct {
 	// that loaded the pipeline under the same key has committed by then,
 	// or cannot start.
 	Succeeded func(ctx context.Context) (*plan.EarlierSuccess, error)
+	// PastRows reads the rows extracted by the target's past runs, for the
+	// usual_rows check. PROTOTYPE (#262).
+	PastRows func(ctx context.Context) ([]int64, error)
 	// Refused, when set, is shared by the pipeline runs of one run: a
 	// source that refused the login to one of them is not connected to
 	// again, and the pipeline run fails with the error the first one had.
@@ -345,8 +348,21 @@ func (r *run) stages(ctx context.Context) *failure {
 	// Each column with a declared type is converted to it on the way. A
 	// violation fails the pipeline run here, before anything is sent.
 	started = time.Now()
-	if f := r.check(ctx, stage, def, facts.Input.Target); f != nil {
-		return f
+	own := r.check(ctx, stage, def, facts.Input.Target)
+	if own != nil && ctx.Err() != nil {
+		return own
+	}
+	// PROTOTYPE (#262): the declared checks are made even when scoot's own
+	// failed, so one run tells everything that is wrong. Scoot's code wins.
+	declared := r.declaredChecks(ctx, stage, def, rows)
+	switch {
+	case own != nil && declared != nil:
+		own.msg += "; also, " + declared.msg
+		return own
+	case own != nil:
+		return own
+	case declared != nil:
+		return declared
 	}
 	r.result.CheckMS = r.finished(engine.StageCheck, started, rows)
 
@@ -438,6 +454,9 @@ func (r *run) stages(ctx context.Context) *failure {
 			Project: r.Project, Target: target.Key(), Pipeline: r.Pipeline.Name,
 			Strategy: r.Pipeline.File.Strategy, GroupBy: groupBy,
 		}, r.RunID)
+	}
+	if err == nil {
+		err = state.RecordChecks(ctx, control, r.RunID, r.Pipeline.Name, r.result.Checks)
 	}
 	if err == nil {
 		err = r.reached(ctx, beforeCommit, control)

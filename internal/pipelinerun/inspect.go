@@ -120,6 +120,9 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 			Unreachable: s.Unreachable,
 		},
 	}}
+	for _, c := range file.Checks {
+		facts.Input.CheckColumns = append(append(facts.Input.CheckColumns, c.Unique...), c.NotNull...)
+	}
 	if file.Strategy == project.StrategyGroupReplace {
 		facts.Input.GroupBy = file.GroupBy
 	}
