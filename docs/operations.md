@@ -181,9 +181,22 @@ The JSON of plain `status` has the same fields for each pipeline's latest pipeli
 
 Set the project's `engine` key to the new version and use that release's image or binary. The first `scoot run` then migrates the `_scoot` state schema, whole or not at all, and loads on from what the older engine recorded: an upgrade never asks for a full refresh, from any release since v0.1.0.
 
-- **Do not upgrade while a run is in progress.** Let every run in the environment's database end first, those of other projects included. Scoot v0.1.0 checks the state schema's version only when a run starts, so a migration can change the tables under it: the pipeline run it is in can still finish, and it cannot start or skip another.
+- **Do not upgrade while a run is in progress.** Let every run in the environment's database end first, those of other projects included. Scoot v0.1.0 checks the state schema's version only when a run starts, so a migration can change the tables under it: the pipeline run it is in can still finish, and it cannot start or skip another. A later engine protects itself, as below, but its run then stops.
 - **There is no way back.** An older engine refuses a newer state schema and names both versions. Projects whose environments use the same database share its state schema, so upgrade them together.
 - **The first run on a new engine may not be previewed.** Where the state schema is older than the engine, `plan` and `status` refuse and say that the next run will migrate it.
+
+What happens when a run and a migration by a newer engine do meet:
+
+| When | What scoot does |
+|---|---|
+| A run starts | It migrates an older state schema and refuses a newer one (`state_schema_newer`). It leaves a current one alone, so runs of one engine never wait for each other's applies |
+| A pipeline run has just taken its target's lock | It reads the version again, before it reads the source. A migration may still come and finish during the extract and the load |
+| A pipeline run begins its apply, before it touches the target | It reads the version once more and holds it to the commit, also when no row moves: a migration that comes now waits for the apply |
+
+- **A run that finds the state schema newer stops.** The pipeline run fails with `state_schema_newer` and its target is as it was; no later pipeline is started, and the exit code is 2. Run it again on the new engine: with a run key, what had already succeeded is skipped.
+- **A migration waits for `lock_wait_seconds`** for an apply, or for anyone else using scoot's records. Then the run that would migrate stops with `state_unwritable` and nothing changed; run it again.
+- **A pipeline run waits as long for a migration**, and then fails with `lock_timeout` and a message that names the migration. The run goes on, unless the migration also keeps it from recording the failure: it then stops with `state_unwritable`. Outside an apply a run waits at least 5 seconds for scoot's records, however short the setting.
+- **A run that starts while another run migrates** waits for it for one minute.
 
 ## Scoot's records
 

@@ -498,7 +498,18 @@ A renamed pipeline keeps its target: the row is found by target and `pipeline` i
 4. On failure, the control transaction rolls back and a separate statement marks the row `failed` with the error. A pipeline that could not take its lock is `failed`, not `skipped`.
 5. The `runs` row is closed at the end. A run is `failed` when any pipeline run failed and `succeeded` otherwise, including when every pipeline was skipped.
 
-**Creating and migrating.** `run` creates `_scoot` when it is missing and applies missing migrations in order, in one transaction under an application lock, at its start. `plan`, `status` and `doctor` never write. A schema newer than the engine: `run`, `plan` and `status` refuse, naming both versions; `doctor` fails its `state_schema` check, naming both, reads none of scoot's records and goes on with its other checks. A schema older: `plan` and `status` refuse and say the next `run` will migrate it.
+**Creating and migrating.** `run` creates `_scoot` when it is missing and applies missing migrations in order, in one transaction under an application lock, at its start. A schema that is current is only read. Before a migration changes any table it takes the version row exclusively, waiting at most `lock_wait_seconds` for that and for every lock after it; then the run stops as `state_unwritable`, nothing changed. `plan`, `status` and `doctor` never write. A schema newer than the engine: `run`, `plan` and `status` refuse, naming both versions; `doctor` fails its `state_schema` check, naming both, reads none of scoot's records and goes on with its other checks. A schema older: `plan` and `status` refuse and say the next `run` will migrate it.
+
+**The version checks (#269).** A newer engine may migrate the schema while a run is going, so each pipeline run checks the version twice more. Both checks wait for a migration for at most `lock_wait_seconds`, and then the pipeline run fails as `lock_timeout`, its message naming the migration.
+
+| When | How | If the schema is newer |
+|---|---|---|
+| Just after taking the target's lock | An ordinary read outside the control transaction: no lock on the version is held through the extract, so a migration can commit meanwhile | The pipeline run ends before it reads its source |
+| At the start of apply, before the target is touched, also when no row moves | Inside the control transaction, with `HOLDLOCK`, held to the commit: a migration waits for the apply | The control transaction rolls back; the target is unchanged and the load table dropped |
+
+- Run and migration both take the version row before anything else they change, so whichever is second waits and neither deadlocks. Without `HOLDLOCK` a migration could commit under an apply where `READ_COMMITTED_SNAPSHOT` is on.
+- The pipeline run fails with `state_schema_newer`, naming both versions, and the run stops there with the engine error of the same name, exit 2. Later pipelines are not started.
+- What is written outside the control transaction (a pipeline run's start, failure, interruption or skip, and the run's close) is not checked. Each such statement waits for a lock for `lock_wait_seconds`, or 5 seconds when that is longer, and then the state schema counts as unwritable.
 
 **A missing state schema.** The schema is missing when there is no `_scoot.schema_version` table; an empty `_scoot` schema created ahead of time counts as missing. `run` creates the schema only when it is absent, then migrates from zero. A `_scoot` schema holding other tables but no `schema_version` gets no special handling: the first migration fails with the SQL Server error. `plan` and `status` treat a missing schema as holding no records and say in their header that it does not exist and the first `run` creates it:
 
@@ -613,7 +624,7 @@ An empty `environment` means the project's default; the CLI folds `--environment
 |---|---|---|
 | A pipeline run failed; a plan has blocked pipelines; a doctor check failed; `Validate` found problems | The result, nil error | 1 |
 | The cases named by the error codes below | The engine error | 2 |
-| A run stopped early because the state schema became unwritable | The run result so far and an engine error | 2 |
+| A run stopped early because the state schema became unwritable, or a newer engine migrated it (#269) | The run result so far and an engine error | 2 |
 | A run was cancelled | Run result with outcome `interrupted`, nil error | 130 or 143, chosen by the CLI |
 
 The engine error has `code`, `message` and `problems`; a problem is `{path, line, column, message}` and only `invalid_project` fills the list.
@@ -668,9 +679,10 @@ The engine error has `code`, `message` and `problems`; a problem is `{path, line
 | `empty_extract` | An empty extract under full or a full refresh, without `allow_empty` |
 | `check_failed` | The check before writing found a violation |
 | `load_failed` | A slice of the load failed |
-| `lock_timeout` | The apply waited longer than `lock_wait_seconds` |
+| `lock_timeout` | The apply waited longer than `lock_wait_seconds`, or a version check did, for a migration (section 10) |
 | `apply_failed` | Any other failure inside the control transaction |
 | `outcome_unknown` | The commit returned an error and the row could not be re-read |
+| `state_schema_newer` | A newer engine migrated the state schema while the run was going (section 10). The run stops |
 
 **Status result.**
 

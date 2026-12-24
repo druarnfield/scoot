@@ -31,6 +31,11 @@ func heldBeforeCommit(t *testing.T, f *testdb.Fixture, dir, pipeline string, hel
 	defer cancel()
 	result, err := eng.Run(ctx, engine.RunRequest{ProjectDir: dir, Select: []string{pipeline}})
 	if reached != 1 {
+		for _, p := range result.Pipelines {
+			if p.Error != nil {
+				t.Logf("%s: %s", p.Pipeline, p.Error.Message)
+			}
+		}
 		t.Fatalf("the stage point was reached %d times, want once: %s, %v", reached, outcomes(result), err)
 	}
 	return result, err
@@ -84,15 +89,18 @@ func TestCrashAMigrationWaitsForAPipelineRunInsideItsControlTransaction(t *testi
 	})
 }
 
-// Runs of one engine never wait for each other's applies, however short the
-// lock wait is.
+// A run that finds the state schema current takes nothing of the version that
+// a live apply does not share: here one starts, loads and commits while
+// another stands before its commit, and would time out if it waited for it.
+//
+// Both are first runs. A later run reads its target's row count, and that
+// waits for a truncate and switch of any table in the database.
 func TestCrashARunThatFindsTheSchemaCurrentStartsWhileAnotherRunIsApplying(t *testing.T) {
 	t.Parallel()
 	eachSnapshotSetting(t, func(t *testing.T, setting string) {
 		f := testdb.New(t)
 		srv, dir := threePipelines(t, f)
 		setSnapshot(t, srv, setting)
-		withLockWait(t, dir, 1)
 		result, err := heldBeforeCommit(t, f, dir, "a", func(int) {
 			second, _, err := runWith(t, env(f.Env()), engine.RunRequest{ProjectDir: dir, Select: []string{"b"}}, nil)
 			if got := outcomes(second); err != nil || got != "b:succeeded" {

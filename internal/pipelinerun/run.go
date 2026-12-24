@@ -272,7 +272,7 @@ func (r *run) stages(ctx context.Context) *failure {
 	// What the run would do, decided as plan decides it: from the same
 	// facts, by the same function.
 	facts, err := Inspect(ctx, Subject{
-		Environment: r.Environment, Project: r.Project, StateSchemaExists: true,
+		Environment: r.Environment, Records: state.WithLockWait(r.Environment, r.LockWait), Project: r.Project, StateSchemaExists: true,
 		Pipeline: r.Pipeline, Source: r.Source, Connection: conn, Unreachable: unreachable,
 		Target: target, CreateSchemas: r.CreateSchemas, FullRefresh: r.FullRefresh,
 		Succeeded: succeeded, Progress: progress,

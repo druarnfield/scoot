@@ -34,7 +34,9 @@ A migration is a fixed list of T-SQL statements. `run` alone applies the missing
 - **A column added later is empty for old rows.** It means "not recorded": never show it as a zero or a guess.
 - **A run record column is in practice permanent,** and so is its meaning, because `status` shows it.
 - **Name every constraint and index.** A name SQL Server makes up differs in every database.
-- **Other runs wait for a migration for one minute at most,** and then fail. An index on a large run record may take that long to build, so the release notes say when a migration builds one.
+- **The version row comes first.** `Migrate` takes it exclusively before the first statement of a migration, and a pipeline run holds it from the start of its apply to the commit. Whatever else changes scoot's records in a transaction calls `state.HoldVersion` as its first statement; taken in another order the two deadlock.
+- **A migration waits for each lock for the environment's `lock_wait_seconds`,** and then the run that migrates stops with nothing changed.
+- **Other runs wait for a migration for one minute at most** when they start, and for `lock_wait_seconds` in a pipeline run, and then fail. An index on a large run record may take that long to build, so the release notes say when a migration builds one.
 
 **A released migration is closed; the one after it is open until its own release.** Changes go into the open one, and a new one is started only when every one before it is released. Until the open one is released, **no build of `main` runs against a real environment**: a state schema already at its version would never gain what is added to it afterwards.
 
@@ -54,6 +56,7 @@ These run on every pull request:
 |---|---|
 | `TestARunGoesOnFromTheRecordsOfEveryRelease` | Every strategy loads on from what each release really left |
 | `TestAMigratedStateSchemaIsTheSameAsANewOne` | A migrated environment and a new one end the same |
+| `TestAMigrationWaitsFromTheCheckAtApplyToTheCommit`, `TestARunThatMigratesWaitsForALiveApplyAndBothSucceed` | A migration and an apply wait for each other, without a deadlock |
 | `TestAMigrationThatFailsPartWayLeavesTheRecordsAsTheyWere` | All or nothing |
 | `TestAReleasedMigrationIsNeverEdited` | The checksum of each released migration |
 
