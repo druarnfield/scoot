@@ -18,7 +18,7 @@ import (
 // It is read on a connection of its own, before the target is changed: a
 // statement that fails in the control transaction ends that transaction.
 func (r *run) lastDefinition(ctx context.Context) *definition.HistoryEntry {
-	entries, err := state.ReadDefinitionHistory(ctx, r.Environment, r.Project, r.Target.Key(), 1)
+	entries, err := state.ReadDefinitionHistory(ctx, state.WithLockWait(r.Environment, r.LockWait), r.Project, r.Target.Key(), 1)
 	if err == nil && len(entries) == 0 {
 		return nil
 	}
