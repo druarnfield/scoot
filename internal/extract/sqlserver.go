@@ -8,6 +8,7 @@ import (
 	"github.com/druarnfield/scoot/internal/project"
 	"github.com/druarnfield/scoot/internal/source"
 	"github.com/druarnfield/scoot/internal/sqlserver"
+	"github.com/druarnfield/scoot/internal/sqltext"
 )
 
 // connectSQLServer connects to a SQL Server source. The extract of a query
@@ -28,5 +29,5 @@ func connectSQLServer(ctx context.Context, db *duck.DB, src *project.Source, loo
 	return &cataloguedSource[source.SQLServerObject]{src: server, parse: source.ParseSQLServerObject, missing: func(err error) bool {
 		var missing *sqlserver.ErrNoSuchObject
 		return errors.As(err, &missing)
-	}, note: sqlserver.Config(cfg).NotFullyEncrypted, after: source.SQLServerAfter, from: source.SQLServerFrom, wrap: source.SQLServerWrap}, nil
+	}, note: sqlserver.Config(cfg).NotFullyEncrypted, after: source.SQLServerAfter, from: source.SQLServerFrom, wrap: source.SQLServerWrap, quote: sqltext.Bracket}, nil
 }

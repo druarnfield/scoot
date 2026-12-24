@@ -250,6 +250,17 @@ prototype-merge:
 prototype-merge-speed:
 	$(DATABASE_ENV) SCOOT_PROTOTYPE_SPEED=1 go test -count=1 -v -tags $(STAGE_POINTS_TAG) -run '^TestPrototypeMergeSpeed$$' ./internal/engine/local
 
+## prototype-sweep: PROTOTYPE (#257), throwaway: run every sweep scenario and write its transcript
+prototype-sweep:
+	mkdir -p prototypes/key-sweep/transcript
+	rm -f prototypes/key-sweep/transcript/*.md
+	$(DATABASE_ENV) SCOOT_PROTOTYPE_OUT=$(CURDIR)/prototypes/key-sweep/transcript \
+	  go test -count=1 -parallel 8 -tags $(STAGE_POINTS_TAG) -run '^TestPrototypeSweep$$' ./internal/engine/local
+
+## prototype-sweep-speed: PROTOTYPE (#257), throwaway: a sweep timed beside an ordinary merge and a read of everything
+prototype-sweep-speed:
+	$(DATABASE_ENV) SCOOT_PROTOTYPE_SPEED=1 go test -count=1 -v -tags $(STAGE_POINTS_TAG) -run '^TestPrototypeSweepSpeed$$' ./internal/engine/local
+
 ## test-oracle-floor: the Oracle read floor, scoot's read beside the oracle_scanner extension's on three tables (docs/maintainers/benchmarks.md); ROWS is the fact table's rows, 5000000 for the spec's sizes: make test-oracle-floor ROWS=500000
 ROWS ?= 5000000
 test-oracle-floor: databases

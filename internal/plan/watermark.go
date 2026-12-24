@@ -24,6 +24,8 @@ type Watermark struct {
 	// less the overlap. nil when the extract is read whole. PROTOTYPE (#258).
 	From    *string
 	Overlap string
+	// Sweep says every row's key and watermark are compared first. PROTOTYPE (#257).
+	Sweep bool
 }
 
 // watermarkColumn finds the declared column among the source's.
@@ -66,6 +68,16 @@ func watermarkGuard(in Input, w *Watermark) *Block {
 
 // decideWatermark adds the watermark to a decision that would run.
 func decideWatermark(in Input, _ definition.Definition, d Decision) Decision {
+	if in.Sweep && d.Block == nil && d.Skip == nil && (in.Strategy != project.StrategyMerge || in.Watermark == "" || in.FullRefresh) { // PROTOTYPE (#257)
+		why := "is " + in.Strategy
+		switch {
+		case in.FullRefresh:
+			why = "is asked for a full refresh, which reads every row already"
+		case in.Strategy == project.StrategyMerge:
+			why = "declares no watermark, so every run reads every row already"
+		}
+		return Decision{Block: blocked(engine.BlockSweep, "a sweep is for a merge with a watermark, and %s %s", in.Pipeline, why).Block, Changes: d.Changes}
+	}
 	if in.Watermark == "" || d.Block != nil || d.Skip != nil {
 		return d
 	}
@@ -87,6 +99,7 @@ func decideWatermark(in Input, _ definition.Definition, d Decision) Decision {
 	if block != nil {
 		return Decision{Block: block, Changes: d.Changes}
 	}
+	w.Sweep = in.Sweep && w.From != nil // with no start, every row is read already
 	d.Watermark = w
 	return d
 }

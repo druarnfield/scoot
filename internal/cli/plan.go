@@ -19,11 +19,12 @@ func (a App) planCommand(ctx context.Context, args []string) (int, error) {
 	projectDir, environment, format := ".", "", formatText
 	selectors, excludes := []string{}, []string{}
 	var key runKey
+	var sweep bool
 	var fullRefresh bool
 	var log logOptions
 	err := log.add(key.add(flags{
 		"--project-dir": &projectDir, "--environment": &environment, "-e": &environment, "--format": &format,
-		"--select": &selectors, "--exclude": &excludes, "--full-refresh": &fullRefresh,
+		"--select": &selectors, "--exclude": &excludes, "--full-refresh": &fullRefresh, "--sweep": &sweep,
 	})).parse("plan", args)
 	if err == nil {
 		err = key.check()
@@ -45,7 +46,7 @@ func (a App) planCommand(ctx context.Context, args []string) (int, error) {
 
 	result, err := a.Engine(opts).Plan(ctx, engine.PlanRequest{
 		ProjectDir: projectDir, Environment: environment, Select: selectors, Exclude: excludes,
-		FullRefresh: fullRefresh, RunKey: string(key),
+		FullRefresh: fullRefresh, Sweep: sweep, RunKey: string(key),
 	})
 	if err != nil {
 		return 0, err
@@ -205,6 +206,9 @@ func planNotes(p engine.PipelinePlan) string {
 		} else {
 			notes = append(notes, "reads every row, then keeps a watermark on "+w.Column)
 		}
+	}
+	if w := p.Watermark; w != nil && w.Sweep != nil { // PROTOTYPE (#257)
+		notes = append(notes, "sweeps: compares the key and "+w.Column+" of every row, and reads those below that are missing or differ")
 	}
 	if p.Strategy == "merge" && p.Watermark == nil && p.Action != nil {
 		notes = append(notes, "reads every row")

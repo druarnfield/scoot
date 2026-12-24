@@ -43,7 +43,13 @@ type Query struct {
 	// Watermark says the read may be told to start past a watermark
 	// (SourceQuery.After). PROTOTYPE (#252).
 	Watermark bool
+	// Only, when set, are the only columns read. PROTOTYPE (#257).
+	Only []string
 }
+
+// Range is a range of a watermark column, both ends included.
+// PROTOTYPE (#257).
+type Range struct{ Low, High string }
 
 // Chunks says where the chunk values of a chunked read come from: Values,
 // each of the type named, or the values statement that returns them.
@@ -204,6 +210,17 @@ func (q *SourceQuery) After(column source.Column, value string, itself bool) err
 		return errors.New("this kind of source takes no watermark")
 	}
 	d.after(column, value, itself)
+	return nil
+}
+
+// Ranges has Extract read the rows at or past from, and those in any range.
+// PROTOTYPE (#257).
+func (q *SourceQuery) Ranges(column source.Column, from string, ranges []Range) error {
+	d, ok := q.opened.(*described)
+	if !ok {
+		return errors.New("this kind of source takes no watermark")
+	}
+	d.ranges(column, from, ranges)
 	return nil
 }
 

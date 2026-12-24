@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/druarnfield/scoot/internal/duck"
 	"github.com/druarnfield/scoot/internal/engine"
@@ -76,9 +78,10 @@ func unresolved(problems []engine.Problem) error {
 // columns came from metadata, and stage sends the one statement of the
 // extract.
 type described struct {
-	from  []source.Column
-	stage func(ctx context.Context, duckTable string) (int64, error)
-	after func(column source.Column, value string, itself bool)
+	from   []source.Column
+	stage  func(ctx context.Context, duckTable string) (int64, error)
+	after  func(column source.Column, value string, itself bool)
+	ranges func(column source.Column, from string, ranges []Range) // PROTOTYPE (#257)
 }
 
 func (d *described) columns() []source.Column { return d.from }
@@ -115,6 +118,7 @@ type cataloguedSource[O any] struct {
 	after func(column source.Column, value string) string
 	from  func(column source.Column, value string) string // PROTOTYPE (#258)
 	wrap  func(sql string) string
+	quote func(name string) string // PROTOTYPE (#257)
 }
 
 // open reads the columns and holds nothing on the source. A query is
@@ -127,15 +131,33 @@ func (s *cataloguedSource[O]) open(ctx context.Context, q Query, _ Options) (ope
 		}
 		s.src.Filter(s.after(column, value))
 	}
+	// PROTOTYPE (#257). The high end is "not past it": After knows how a value
+	// that was cut down when it was read is stepped over.
+	ranges := func(column source.Column, from string, ranges []Range) {
+		where := s.from(column, from)
+		column.Nullable = false
+		bare := func(clause string) string { return strings.TrimPrefix(clause, " WHERE ") }
+		for _, r := range ranges {
+			where += " OR (" + bare(s.from(column, r.Low)) + " AND NOT (" + bare(s.after(column, r.High)) + "))"
+		}
+		s.src.Filter(where)
+	}
 	if q.Object == "" {
 		if q.Watermark {
 			q.Statement = s.wrap(q.Statement)
+		}
+		if q.Only != nil {
+			names := make([]string, len(q.Only))
+			for i, name := range q.Only {
+				names[i] = s.quote(name)
+			}
+			q.Statement = strings.Replace(q.Statement, "SELECT *", "SELECT "+strings.Join(names, ", "), 1)
 		}
 		columns, err := s.src.QueryColumns(ctx, q.Statement)
 		if err != nil {
 			return nil, err
 		}
-		return &described{from: columns, after: after, stage: func(ctx context.Context, duckTable string) (int64, error) {
+		return &described{from: columns, after: after, ranges: ranges, stage: func(ctx context.Context, duckTable string) (int64, error) {
 			return s.src.StageQuery(ctx, duckTable, q.Statement, columns)
 		}}, nil
 	}
@@ -150,7 +172,10 @@ func (s *cataloguedSource[O]) open(ctx context.Context, q Query, _ Options) (ope
 	case err != nil:
 		return nil, err
 	}
-	return &described{from: columns, after: after, stage: func(ctx context.Context, duckTable string) (int64, error) {
+	if q.Only != nil { // PROTOTYPE (#257)
+		columns = slices.DeleteFunc(slices.Clone(columns), func(c source.Column) bool { return !slices.Contains(q.Only, c.Name) })
+	}
+	return &described{from: columns, after: after, ranges: ranges, stage: func(ctx context.Context, duckTable string) (int64, error) {
 		return s.src.Stage(ctx, duckTable, object, columns)
 	}}, nil
 }

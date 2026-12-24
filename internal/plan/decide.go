@@ -105,6 +105,7 @@ type Input struct {
 	// FullRefresh says the run is a full refresh: each target's rows are
 	// discarded and the current extract loaded, whatever the strategy.
 	FullRefresh bool
+	Sweep       bool // PROTOTYPE (#257)
 	// CreateSchemas is the environment's create_schemas.
 	CreateSchemas bool
 	Source        Source

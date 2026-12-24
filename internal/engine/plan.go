@@ -10,6 +10,7 @@ type PlanRequest struct {
 	Select      []string `json:"select"`
 	Exclude     []string `json:"exclude"`
 	FullRefresh bool     `json:"full_refresh"`
+	Sweep       bool     `json:"sweep"` // PROTOTYPE (#257)
 	// RunKey is empty when none was given.
 	RunKey string `json:"run_key"`
 }

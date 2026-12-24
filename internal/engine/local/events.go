@@ -163,6 +163,12 @@ func pipelineFinished(runID string, pr engine.PipelineResult, applied pipelineru
 			to = *w.To
 		}
 		ev.Message += "; the watermark on " + w.Column + " is " + to
+		if s := w.Sweep; s != nil { // PROTOTYPE (#257)
+			ev.Message += fmt.Sprintf("; the sweep compared %s in %s: %d missing, %d different, read again in %s", numtext.Count(s.Compared, "row"), duration(s.TookMS), s.Missing, s.Changed, numtext.Count(int64(s.Ranges), "range"))
+		}
+		if w.Late > 0 {
+			ev.Message += fmt.Sprintf("; %s arrived below the watermark, the furthest by %s", numtext.Count(w.Late, "row"), w.LatestBy)
+		}
 		if w.Always > 0 { // PROTOTYPE (#258)
 			ev.Message += fmt.Sprintf("; %s with no %s, or one in the future, will be read again on every run", numtext.Count(w.Always, "row"), w.Column)
 		}

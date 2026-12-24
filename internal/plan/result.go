@@ -105,6 +105,9 @@ func Entry(in Input, d Decision) engine.PipelinePlan {
 	entry.Warnings = append(entry.Warnings, d.Warnings...)
 	if w := d.Watermark; w != nil {
 		entry.Watermark = &engine.Watermark{Column: w.Column.Name, After: w.After, From: w.From, Overlap: w.Overlap}
+		if w.Sweep { // PROTOTYPE (#257)
+			entry.Watermark.Sweep = &engine.Sweep{}
+		}
 	}
 	if d.FirstRun && d.Definition != nil {
 		entry.Definition = []engine.DefinitionColumn{}

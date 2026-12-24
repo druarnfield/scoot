@@ -9,6 +9,7 @@ type RunRequest struct {
 	Select      []string `json:"select"`
 	Exclude     []string `json:"exclude"`
 	FullRefresh bool     `json:"full_refresh"`
+	Sweep       bool     `json:"sweep"` // PROTOTYPE (#257)
 	// RunKey is empty when none was given.
 	RunKey string `json:"run_key"`
 }
@@ -80,6 +81,23 @@ type Watermark struct {
 	From    *string `json:"from,omitempty"`
 	Overlap string  `json:"overlap,omitempty"`
 	Always  int64   `json:"always,omitempty"`
+	// Late is how many rows arrived below the watermark since the last run,
+	// and LatestBy how far below it the furthest was. Sweep is what a sweep
+	// found, and in a plan says there will be one. PROTOTYPE (#257).
+	Late     int64  `json:"late,omitempty"`
+	LatestBy string `json:"latest_by,omitempty"`
+	Sweep    *Sweep `json:"sweep,omitempty"`
+}
+
+// Sweep is what a sweep found. PROTOTYPE (#257).
+type Sweep struct {
+	Compared int64 `json:"compared"`
+	Missing  int64 `json:"missing"`
+	Changed  int64 `json:"changed"`
+	// Gone is the target's rows whose key the source no longer has.
+	Gone   int64 `json:"gone"`
+	Ranges int   `json:"ranges"`
+	TookMS int64 `json:"took_ms"`
 }
 
 // Outcome is how a run or a pipeline run ended, from a closed set. A run is
@@ -147,6 +165,8 @@ const (
 	BlockWatermarkUnusable PipelineErrorCode = "watermark_unusable"
 	// PROTOTYPE (#258).
 	BlockInvalidKey PipelineErrorCode = "invalid_key"
+	// BlockSweep: PROTOTYPE (#257).
+	BlockSweep      PipelineErrorCode = "sweep_not_possible"
 	BlockKeyChanged PipelineErrorCode = "key_changed"
 )
 

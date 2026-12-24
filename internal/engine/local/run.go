@@ -304,7 +304,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 		pr, applied := pipelinerun.Run(ctx, pipelinerun.Request{
 			DB: db, Environment: st.instance, Project: p.File.Name, RunID: runID,
 			Pipeline: pipeline, Source: p.Source(pipeline.File.Source), LookupEnv: lookup,
-			Target: target, CreateSchemas: settings.CreateSchemas, FullRefresh: req.FullRefresh,
+			Target: target, CreateSchemas: settings.CreateSchemas, FullRefresh: req.FullRefresh, Sweep: req.Sweep,
 			LoadConnections: settings.LoadConnections,
 			LockWait:        time.Duration(settings.LockWaitSeconds) * time.Second,
 			Name:            fmt.Sprintf("p%d", i), Emit: c.emit, ProgressEvery: e.progressEvery,

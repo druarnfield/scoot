@@ -69,6 +69,7 @@ type Subject struct {
 	CreateSchemas bool
 	// FullRefresh says the run is a full refresh.
 	FullRefresh bool
+	Sweep       bool // PROTOTYPE (#257)
 	// ColumnsOnly says no row will be read. The source query is then closed
 	// once its columns are read, and there is no Extract.
 	ColumnsOnly bool
@@ -91,6 +92,8 @@ type Facts struct {
 	Extract func(ctx context.Context, duckTable string) (int64, error)
 	// After has Extract read only what is past a watermark. PROTOTYPE (#252).
 	After func(column source.Column, value string, itself bool) error
+	// Ranges has it read rows below From as well. PROTOTYPE (#257).
+	Ranges func(column source.Column, from string, ranges []extract.Range) error
 }
 
 // reads is what a pipeline asks its source for, as its watermark records it.
@@ -128,7 +131,7 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 	facts := Facts{Input: plan.Input{
 		Pipeline: s.Pipeline.Name, Strategy: file.Strategy, ClusteredIndex: file.ClusteredIndex,
 		Overrides: overrides(file), Rename: file.Rename, CreateSchemas: s.CreateSchemas,
-		Protected: file.Protected, FullRefresh: s.FullRefresh,
+		Protected: file.Protected, FullRefresh: s.FullRefresh, Sweep: s.Sweep,
 		Watermark: file.Watermark, Reads: reads(s.Pipeline), Key: file.Key, Overlap: file.Overlap,
 		Source: plan.Source{
 			Name: s.Source.Name, Type: s.Source.Type, Object: read(s.Pipeline), Query: file.Table == "",
@@ -247,7 +250,7 @@ func (f *Facts) readSource(ctx context.Context, s Subject) {
 		query.Close()
 		return
 	}
-	f.Extract, f.After = query.Extract, query.After
+	f.Extract, f.After, f.Ranges = query.Extract, query.After, query.Ranges
 }
 
 // queryOf is the pipeline's source query, with everything of the pipeline a

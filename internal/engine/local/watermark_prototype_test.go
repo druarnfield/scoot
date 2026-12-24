@@ -37,6 +37,7 @@ type demo struct {
 	out   strings.Builder
 	point engine.StagePoint // the next run dies here
 	key   string
+	sweep bool // the next run sweeps (#257)
 }
 
 func newDemo(t *testing.T, title string) *demo {
@@ -84,7 +85,8 @@ func (d *demo) vars() map[string]string {
 // target and the load state. It returns the one pipeline's result.
 func (d *demo) run(fullRefresh ...bool) engine.PipelineResult {
 	d.t.Helper()
-	sink, req := &events{}, engine.RunRequest{ProjectDir: writeProject(d.t, d.files), FullRefresh: len(fullRefresh) > 0, RunKey: d.key}
+	sink, req := &events{}, engine.RunRequest{ProjectDir: writeProject(d.t, d.files), FullRefresh: len(fullRefresh) > 0, RunKey: d.key, Sweep: d.sweep}
+	d.sweep = false
 	opts := engine.Options{LookupEnv: env(d.vars()), Sink: sink, MinLevel: engine.LevelInfo}
 	if point := d.point; point != "" {
 		d.point = ""
@@ -104,6 +106,9 @@ func (d *demo) run(fullRefresh ...bool) engine.PipelineResult {
 	flags := ""
 	if req.FullRefresh {
 		flags = " --full-refresh"
+	}
+	if req.Sweep {
+		flags += " --sweep"
 	}
 	if d.key != "" {
 		flags += " --run-key " + d.key

@@ -72,6 +72,9 @@ const usage = `Usage:
                      extract, whatever the pipeline's strategy; a protected
                      pipeline is skipped. plan --full-refresh shows the rows
                      that would be discarded
+  --sweep            compare the key and watermark of every row of the source
+                     with the target, and read again those that are missing or
+                     differ, however old; merge with a watermark only
   --run-key KEY      skip every pipeline that already succeeded in an earlier
                      run of this project and environment under the same key,
                      so that a retry redoes only what did not succeed. Free

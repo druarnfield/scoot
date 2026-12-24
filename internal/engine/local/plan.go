@@ -105,7 +105,7 @@ func (e *Engine) Plan(ctx context.Context, req engine.PlanRequest) (result engin
 		facts, err := pipelinerun.Inspect(ctx, pipelinerun.Subject{
 			Environment: instance, Project: prep.project.File.Name, StateSchemaExists: stateExists,
 			Pipeline: pipeline, Source: src, Connection: source.conn, Unreachable: source.unreachable,
-			Target: target, CreateSchemas: prep.settings.CreateSchemas, FullRefresh: req.FullRefresh,
+			Target: target, CreateSchemas: prep.settings.CreateSchemas, FullRefresh: req.FullRefresh, Sweep: req.Sweep,
 			ColumnsOnly: true,
 		})
 		if err != nil {

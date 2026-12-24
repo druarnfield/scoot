@@ -42,6 +42,7 @@ type Request struct {
 	// FullRefresh says the run is a full refresh: the target's rows are
 	// discarded and the current extract loaded, whatever the strategy.
 	FullRefresh bool
+	Sweep       bool // PROTOTYPE (#257)
 	// CreateSchemas, LoadConnections and LockWait are the environment's
 	// settings. LockWait is how long the control transaction waits for a
 	// lock a reader holds before the pipeline run fails.
@@ -100,6 +101,7 @@ type run struct {
 	Request
 	result  engine.PipelineResult
 	applied Applied
+	swept   *engine.Sweep // PROTOTYPE (#257)
 	// loadMade says the load table may exist: it was created, or its
 	// creation was sent, and it has been neither dropped nor moved since.
 	loadMade bool
@@ -268,7 +270,7 @@ func (r *run) stages(ctx context.Context) *failure {
 	facts, err := Inspect(ctx, Subject{
 		Environment: r.Environment, Project: r.Project, StateSchemaExists: true,
 		Pipeline: r.Pipeline, Source: r.Source, Connection: conn, Unreachable: unreachable,
-		Target: target, CreateSchemas: r.CreateSchemas, FullRefresh: r.FullRefresh,
+		Target: target, CreateSchemas: r.CreateSchemas, FullRefresh: r.FullRefresh, Sweep: r.Sweep,
 		Succeeded: succeeded, Progress: progress,
 	})
 	if err != nil {
@@ -316,7 +318,18 @@ func (r *run) stages(ctx context.Context) *failure {
 	for _, w := range decision.Warnings {
 		r.warn("%s", w.Message)
 	}
-	if w := decision.Watermark; w != nil && w.After != nil { // PROTOTYPE (#252)
+	live := definition.Definition{Columns: facts.Input.Target.Columns}
+	var swept *sweep
+	if w := decision.Watermark; w != nil && w.Sweep { // PROTOTYPE (#257)
+		var f *failure
+		defer r.dropSweep(ctx, load)
+		if swept, f = r.sweep(ctx, w, def, live, facts.Input.Target, load); f != nil {
+			return f
+		}
+		if err := facts.Ranges(w.Column, *w.From, swept.ranges); err != nil {
+			return failWith(engine.FailExtractFailed, err, "could not read what the sweep found")
+		}
+	} else if w != nil && w.After != nil { // PROTOTYPE (#252)
 		from := w.After
 		if w.From != nil { // PROTOTYPE (#258)
 			from = w.From
@@ -383,7 +396,6 @@ func (r *run) stages(ctx context.Context) *failure {
 	// Rows inserted into a target that exists are moved by column name, so
 	// the load table takes the target's spelling of each name it has.
 	loadDef, extractNames := def, def.Names()
-	live := definition.Definition{Columns: facts.Input.Target.Columns}
 	switch swap {
 	case engine.ActionTruncateAndSwitch:
 		loadDef, extractNames = definition.InOrderOf(live, def)
@@ -409,6 +421,13 @@ func (r *run) stages(ctx context.Context) *failure {
 		if f == nil && key != nil { // PROTOTYPE (#258)
 			var older int64
 			if older, f = r.oneRowPerKey(ctx, load, loadDef.Spelled(key)); f != nil {
+				r.dropLoadTable(ctx, load)
+			}
+			inserted -= older
+		}
+		if w := decision.Watermark; f == nil && w != nil && w.From != nil { // PROTOTYPE (#257)
+			var older int64
+			if older, f = r.late(ctx, w, swept, load, loadDef, loadDef.Spelled(key)); f != nil {
 				r.dropLoadTable(ctx, load)
 			}
 			inserted -= older

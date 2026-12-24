@@ -8,6 +8,7 @@ import (
 	"github.com/druarnfield/scoot/internal/oracle"
 	"github.com/druarnfield/scoot/internal/project"
 	"github.com/druarnfield/scoot/internal/source"
+	"github.com/druarnfield/scoot/internal/sqltext"
 )
 
 // connectOracle connects to an Oracle source. The DuckDB type of each result
@@ -30,5 +31,5 @@ func connectOracle(ctx context.Context, db *duck.DB, src *project.Source, lookup
 	return &cataloguedSource[source.OracleObject]{src: database, parse: source.ParseOracleObject, missing: func(err error) bool {
 		var missing *oracle.ErrNoSuchObject
 		return errors.As(err, &missing)
-	}, note: database.NotFullyEncrypted, after: source.OracleAfter, from: source.OracleFrom, wrap: source.OracleWrap}, nil
+	}, note: database.NotFullyEncrypted, after: source.OracleAfter, from: source.OracleFrom, wrap: source.OracleWrap, quote: sqltext.DuckName}, nil
 }
