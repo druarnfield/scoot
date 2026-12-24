@@ -399,11 +399,12 @@ func stageCells(t *testing.T, tg *target, db *sql.DB) *cells {
 	return c
 }
 
-// land sends every cell of a run by load and returns what became of each.
+// land sends every cell of a run by load and returns what became of each, and
+// the error of each load that was refused.
 // The values the check lets through go as one copy; if that fails, and for
 // the values the check rejects, a copy a value, so that what becomes of each
 // is known.
-func (c *cells) land(t *testing.T, r *stagedRun, load func(query string, rows int64) error) []string {
+func (c *cells) land(t *testing.T, r *stagedRun, load func(query string, rows int64) error) ([]string, map[int]error) {
 	t.Helper()
 	query := func(ids ...int) string {
 		list := make([]string, len(ids))
@@ -458,7 +459,7 @@ func (c *cells) land(t *testing.T, r *stagedRun, load func(query string, rows in
 			out[id] = refused
 		}
 	}
-	return out
+	return out, failed
 }
 
 // each runs do for every run, several at a time: a copy is mostly waiting for
@@ -484,7 +485,7 @@ func (c *cells) each(do func(r *stagedRun)) {
 }
 
 // landByEncoder is what becomes of every cell of a run sent by the encoder.
-func (c *cells) landByEncoder(t *testing.T, r *stagedRun) []string {
+func (c *cells) landByEncoder(t *testing.T, r *stagedRun) ([]string, map[int]error) {
 	t.Helper()
 	return c.land(t, r, func(query string, _ int64) error {
 		return c.tg.copyRows(c.db, c.tg.table(r.stage()), []string{"id", "v"}, query)
@@ -523,7 +524,7 @@ func TestEveryCellLandsAsTheExtensionsOrIsRefused(t *testing.T) {
 				if !slices.Equal(want.Check, r.Check) {
 					t.Errorf("%s: the check before writing rejects\n%q, and when the cells were recorded it rejected\n%q", r.name(), r.Check, want.Check)
 				}
-				got := c.landByEncoder(t, r)
+				got, failed := c.landByEncoder(t, r)
 				for id, sent := range r.Sent {
 					cellCount.Add(1)
 					wants := want.Extension[id]
@@ -531,7 +532,7 @@ func TestEveryCellLandsAsTheExtensionsOrIsRefused(t *testing.T) {
 						wants = refused
 					}
 					if got[id] != wants {
-						t.Errorf("%s: %s lands as %s, want %s (the extension: %s)", r.name(), sent, got[id], wants, want.Extension[id])
+						t.Errorf("%s: %s lands as %s, want %s (the extension: %s); its load's error: %v", r.name(), sent, got[id], wants, want.Extension[id], failed[id])
 					}
 					if r.Check[id] == "" {
 						continue
