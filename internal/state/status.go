@@ -124,17 +124,26 @@ func notRecorded(rec Recorded) []string {
 // the environment, by pipeline name, with when each last succeeded there.
 // It writes nothing, and it tests each running row's run lock: a row whose
 // run is dead reads as interrupted.
+//
+// Which pipeline runs those are is found first, from the index by pipeline
+// alone, and only then are their rows read. Going to the table for a row while
+// holding the index's would deadlock with the pipeline run that is recording
+// its outcome there.
 func Latest(ctx context.Context, r mssql.Executor, project, environment string) (map[string]Recorded, error) {
+	of := fmt.Sprintf("r.project = %s AND r.environment = %s", lit(project), lit(environment))
 	rows, err := r.Query(ctx, fmt.Sprintf(`WITH ours AS (
-	SELECT pr.*, ROW_NUMBER() OVER (PARTITION BY pr.pipeline ORDER BY pr.started_at DESC, pr.run_id DESC) AS latest
+	SELECT pr.pipeline, MAX(pr.started_at) AS started_at, MAX(CASE WHEN pr.outcome = %[2]s THEN pr.finished_at END) AS succeeded_at
 	FROM _scoot.pipeline_runs AS pr JOIN _scoot.runs AS r ON r.run_id = pr.run_id
-	WHERE r.project = %[1]s AND r.environment = %[2]s
-), succeeded AS (
-	SELECT pipeline, MAX(finished_at) AS at FROM ours WHERE outcome = %[3]s GROUP BY pipeline
+	WHERE %[1]s GROUP BY pr.pipeline
+), latest AS (
+	SELECT ours.pipeline, ours.succeeded_at, (
+		SELECT MAX(pr.run_id) FROM _scoot.pipeline_runs AS pr JOIN _scoot.runs AS r ON r.run_id = pr.run_id
+		WHERE pr.pipeline = ours.pipeline AND pr.started_at = ours.started_at AND %[1]s) AS run_id
+	FROM ours
 )
-SELECT %[4]s, s.at
-FROM ours AS pr JOIN _scoot.runs AS r ON r.run_id = pr.run_id LEFT JOIN succeeded AS s ON s.pipeline = pr.pipeline
-WHERE pr.latest = 1`, lit(project), lit(environment), lit(string(engine.OutcomeSucceeded)), recordedColumns))
+SELECT %[3]s, latest.succeeded_at
+FROM latest JOIN _scoot.pipeline_runs AS pr ON pr.run_id = latest.run_id AND pr.pipeline = latest.pipeline JOIN _scoot.runs AS r ON r.run_id = pr.run_id`,
+		of, lit(string(engine.OutcomeSucceeded)), recordedColumns))
 	if err != nil {
 		return nil, err
 	}

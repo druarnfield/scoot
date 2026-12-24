@@ -102,6 +102,26 @@ var migrations = [][]string{
 	recorded_at datetime2(3) NOT NULL,
 	CONSTRAINT pk_scoot_definition_history PRIMARY KEY NONCLUSTERED (project, target, entry)
 )`,
+		// The indexes of the run record, each with the queries it serves.
+		// What each gains and costs was measured:
+		// docs/maintainers/run-record-indexes.md. They are built on one
+		// processor: in parallel, a server short of memory failed to build
+		// the last one on a large run record.
+		//
+		// The run key's check: SucceededUnder.
+		`CREATE INDEX ix_scoot_runs_run_key ON _scoot.runs (project, environment, run_key) WITH (MAXDOP = 1)`,
+		// status --runs: RecentRuns.
+		`CREATE INDEX ix_scoot_runs_started_at ON _scoot.runs (project, environment, started_at) WITH (MAXDOP = 1)`,
+		// The marking of dead runs, at the start of every run:
+		// MarkDeadRunsInterrupted. Each holds only the rows still running, so
+		// a run's start does not slow down as the record grows.
+		`CREATE INDEX ix_scoot_runs_running ON _scoot.runs (project, environment) WHERE outcome = N'running' WITH (MAXDOP = 1)`,
+		`CREATE INDEX ix_scoot_pipeline_runs_running ON _scoot.pipeline_runs (run_id, pipeline) WHERE outcome = N'running' WITH (MAXDOP = 1)`,
+		// status and status --history: Latest and ReadHistory. They find
+		// their pipeline runs in the index alone, which is what the two
+		// included columns are for. FindPrunable reads it too, and gains
+		// little.
+		`CREATE INDEX ix_scoot_pipeline_runs_pipeline ON _scoot.pipeline_runs (pipeline, started_at) INCLUDE (outcome, finished_at) WITH (MAXDOP = 1)`,
 	},
 }
 

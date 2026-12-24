@@ -12,6 +12,7 @@ There are three kinds of test (the step 1 spec, Testing Decisions), and one comm
 | `make test-lint` | That those two lints fail on a workflow with an undefined step output and on a script with an unquoted variable in a test | Nothing |
 | `make test-one RUN='<pattern>' PKG=./internal/<package>` | The tests of one package whose names match the pattern, against the test databases | Docker |
 | `make bench-ssas` | The SSAS benchmarks, which no test run includes: [Benchmarks](benchmarks.md) | Nothing |
+| `make measure-run-record` | What the run record's queries and its migration take on a large run record, which no test run includes: [The run record's indexes](run-record-indexes.md) | Docker |
 | `make test-image` | The built image's commands as a subprocess, `run` included, against the test databases; the Linux binary a release publishes, taken from the image, started on CentOS Stream 9 and Ubuntu 22.04; and the publishing scripts against a throwaway registry | Docker |
 | `make test-ssas`, `make test-ssas-large`, `make test-ssas-dropped`, `make test-ssas-parity` | The live SSAS suite, the cases only the SSAS test VM can run and the parity harness ([below](#the-ssas-test-vms-targets)) | The VM, from the dev machine; Docker for the last two |
 

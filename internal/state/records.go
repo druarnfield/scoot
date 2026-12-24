@@ -166,15 +166,16 @@ type Earlier struct {
 // SucceededUnder reads which pipelines have already succeeded in a run of
 // the project and environment under the run key, by pipeline name: for each
 // the earliest such pipeline run. The key is compared exactly, whatever the
-// database's collation: case, accents and trailing spaces all count. It
-// writes nothing.
+// database's collation: case, accents and trailing spaces all count. It is
+// also compared by the collation, which is what lets SQL Server look it up in
+// the index. It writes nothing.
 func SucceededUnder(ctx context.Context, r mssql.Executor, project, environment, runKey string) (map[string]Earlier, error) {
 	rows, err := r.Query(ctx, fmt.Sprintf(`SELECT pr.pipeline, pr.run_id, pr.finished_at
 FROM _scoot.pipeline_runs AS pr JOIN _scoot.runs AS r ON r.run_id = pr.run_id
 WHERE r.project = %[1]s AND r.environment = %[2]s AND pr.outcome = %[4]s
-	AND r.run_key = %[3]s COLLATE Latin1_General_100_BIN2 AND DATALENGTH(r.run_key) = DATALENGTH(%[3]s)
+	AND %[3]s
 ORDER BY pr.finished_at DESC, pr.run_id DESC`,
-		lit(project), lit(environment), lit(runKey), lit(string(engine.OutcomeSucceeded))))
+		lit(project), lit(environment), exactly("r.run_key", runKey), lit(string(engine.OutcomeSucceeded))))
 	if err != nil {
 		return nil, err
 	}

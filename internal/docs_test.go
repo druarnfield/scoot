@@ -62,7 +62,7 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 			"what Windows proves":    {"one SQL Server pipeline", "Oracle read is untested on Windows"},
 			"the engine's version":   {"the engine's version exactly", "where that version's release is"},
 			"recovery":               {"run it again"},
-			"upgrading":              {"Do not upgrade while a run is in progress", "checks the state schema's version only when a run starts", "no way back", "holds it to the commit", "names the migration", "no later pipeline is started"},
+			"upgrading":              {"Do not upgrade while a run is in progress", "checks the state schema's version only when a run starts", "no way back", "holds it to the commit", "names the migration", "builds indexes on scoot's records", "pick a quiet time", "no later pipeline is started"},
 			"scoot's records":        {"only while scoot is the target's only writer", "tolerated, not supported"},
 			"total rows":             {"documents as approximate", "can only hint"},
 			"definition history":     {"where the record begins", "An empty extract", "cannot be read"},
@@ -91,6 +91,12 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 			"the definition history":  {"### Format 1", "`source_type`", "left out for a heap", "more detail, no change", "The third is the rule"},
 			"names stored as values":  {"never renamed", "`group_replace`", "`succeeded`", "`a query`"},
 			"the declaration's hash":  {"the method never changes", "`pipeline_file`", "`query_file`", "`values_statement_file`", "one byte order mark", "each CR LF becomes LF"},
+		}},
+		{"docs/maintainers/run-record-indexes.md", map[string][]string{
+			"every index":       {"`ix_scoot_runs_run_key`", "`ix_scoot_runs_started_at`", "`ix_scoot_runs_running`", "`ix_scoot_pipeline_runs_running`", "`ix_scoot_pipeline_runs_pipeline`"},
+			"measuring again":   {"make measure-run-record RUNS="},
+			"the one minute":    {"It passes one minute at about"},
+			"the release notes": {"## For the release notes", "builds indexes", "pick a quiet time for the first run"},
 		}},
 		{"README.md", map[string][]string{
 			"image or binary": {"container **image**", "**binary**", "Linux or Windows", "installing the binary or loading the image", "this machine or container can run the project"},

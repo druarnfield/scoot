@@ -34,10 +34,12 @@ A migration is a fixed list of T-SQL statements. `run` alone applies the missing
 - **A column added later is empty for old rows.** It means "not recorded": never show it as a zero or a guess. Give the column a line in `notRecorded` (`internal/state/status.go`), which says when the value applies: that is how `status` tells "not recorded" from "does not apply".
 - **A run record column is in practice permanent,** and so is its meaning, because `status` shows it.
 - **Name every constraint and index.** A name SQL Server makes up differs in every database.
+- **An index is chosen by measurement** and serves a query by name: [The run record's indexes](run-record-indexes.md).
+- **Build an index with `MAXDOP = 1`.** In parallel, a server short of memory failed to build one on a large run record, after minutes in which it answered nobody.
 - **The version row comes first.** `Migrate` takes it exclusively before the first statement of a migration, and a pipeline run holds it from the start of its apply to the commit. Whatever else changes scoot's records in a transaction calls `state.HoldVersion` as its first statement; taken in another order the two deadlock.
 - **A new kind of row that must always stay** also goes into what pruning keeps (`FindPrunable` in `internal/state/prune.go`). An older engine that is still running stops pruning when it sees the newer schema version, which is one more reason for rule 1.
 - **A migration waits for each lock for the environment's `lock_wait_seconds`,** and then the run that migrates stops with nothing changed.
-- **Other runs wait for a migration for one minute at most** when they start, and for `lock_wait_seconds` in a pipeline run, and then fail. An index on a large run record may take that long to build, so the release notes say when a migration builds one.
+- **Other runs wait for a migration for one minute at most** when they start, and for `lock_wait_seconds` in a pipeline run, and then fail. An index on a large run record may take that long to build: [how long, and at what size](run-record-indexes.md#how-long-the-migration-takes). So the release notes say when a migration builds one.
 
 **A released migration is closed; the one after it is open until its own release.** Changes go into the open one, and a new one is started only when every one before it is released. Until the open one is released, **no build of `main` runs against a real environment**: a state schema already at its version would never gain what is added to it afterwards.
 
@@ -154,6 +156,7 @@ These run on every pull request:
 |---|---|
 | `TestARunGoesOnFromTheRecordsOfEveryRelease` | Every strategy loads on from what each release really left |
 | `TestAMigratedStateSchemaIsTheSameAsANewOne` | A migrated environment and a new one end the same |
+| `TestEachIndexOfTheRunRecordServesAQuery` | Each index has a query that reads it |
 | `TestAMigrationWaitsFromTheCheckAtApplyToTheCommit`, `TestARunThatMigratesWaitsForALiveApplyAndBothSucceed` | A migration and an apply wait for each other, without a deadlock |
 | `TestPruningStopsWhenTheStateSchemaHasMoved` | An older engine prunes nothing once a newer one has migrated |
 | `TestAMigrationThatFailsPartWayLeavesTheRecordsAsTheyWere` | All or nothing |

@@ -267,7 +267,7 @@ func dump(t *testing.T, d *OwnDatabase) string {
 	}
 	for _, row := range query(`SELECT CONCAT(type_desc COLLATE DATABASE_DEFAULT, ' ', OBJECT_SCHEMA_NAME(object_id), '.', name) FROM sys.objects WHERE is_ms_shipped = 0 AND type NOT IN ('U', 'PK', 'UQ')
 UNION ALL SELECT CONCAT('IDENTITY OR COMPUTED COLUMN ', OBJECT_NAME(object_id), '.', name) FROM sys.columns WHERE (is_identity = 1 OR is_computed = 1) AND OBJECTPROPERTY(object_id, 'IsUserTable') = 1
-UNION ALL SELECT CONCAT(type_desc COLLATE DATABASE_DEFAULT, ' INDEX ', OBJECT_NAME(object_id), '.', name) FROM sys.indexes WHERE (type > 2 OR has_filter = 1) AND OBJECTPROPERTY(object_id, 'IsUserTable') = 1`) {
+UNION ALL SELECT CONCAT(type_desc COLLATE DATABASE_DEFAULT, ' INDEX ', OBJECT_NAME(object_id), '.', name) FROM sys.indexes WHERE type > 2 AND OBJECTPROPERTY(object_id, 'IsUserTable') = 1`) {
 		t.Fatalf("the script cannot hold a %s: teach dump to write it", mssql.String(row[0]))
 	}
 
@@ -302,7 +302,7 @@ FROM sys.columns c WHERE c.object_id = %d ORDER BY c.column_id`, id)) {
 		}
 
 		var indexes []string
-		for _, i := range query(fmt.Sprintf("SELECT index_id, name, type_desc, is_unique, is_primary_key, is_unique_constraint FROM sys.indexes WHERE object_id = %d AND type > 0 ORDER BY index_id", id)) {
+		for _, i := range query(fmt.Sprintf("SELECT index_id, name, type_desc, is_unique, is_primary_key, is_unique_constraint, filter_definition FROM sys.indexes WHERE object_id = %d AND type > 0 ORDER BY index_id", id)) {
 			var keys, included []string
 			for _, c := range query(fmt.Sprintf(`SELECT c.name, ic.is_descending_key, ic.is_included_column FROM sys.index_columns ic
 JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
@@ -329,6 +329,9 @@ WHERE ic.object_id = %d AND ic.index_id = %d ORDER BY ic.key_ordinal, ic.index_c
 				}
 				if len(included) > 0 {
 					on += " INCLUDE (" + strings.Join(included, ", ") + ")"
+				}
+				if !mssql.Null(i[6]) {
+					on += " WHERE " + mssql.String(i[6])
 				}
 				indexes = append(indexes, "CREATE "+kind+" INDEX "+index+" ON "+name+" "+on)
 			}

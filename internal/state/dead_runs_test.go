@@ -126,15 +126,25 @@ VALUES (N'%s', N'a', N'db.s.a', N'full', SYSUTCDATETIME(), N'running')`, id))
 		t.Fatal(err)
 	}
 	defer control.Rollback()
-	exec(control, "UPDATE _scoot.pipeline_runs SET outcome = N'succeeded' WHERE run_id = N'"+liveRun+"'")
-
 	within, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	marked, err := state.MarkDeadRunsInterrupted(within, scoot, "p", "e")
-	if err != nil {
-		t.Fatalf("marking dead runs waited for the live run's row: %v", err)
-	}
-	if marked != (state.MarkedInterrupted{Runs: 1, PipelineRuns: 1}) {
-		t.Errorf("marked %+v, want the dead run's run and pipeline run", marked)
+	for _, c := range []struct {
+		holds, update string
+		want          state.MarkedInterrupted
+	}{
+		// The update takes the row of the table before those of its indexes.
+		// Marking that waited here, with an index's row in hand, would be in
+		// a deadlock with the update's next step.
+		{"the table's row alone", "UPDATE _scoot.pipeline_runs SET extract_ms = 1", state.MarkedInterrupted{Runs: 1, PipelineRuns: 1}},
+		{"the row and its indexes' rows", "UPDATE _scoot.pipeline_runs SET outcome = N'succeeded'", state.MarkedInterrupted{}},
+	} {
+		exec(control, c.update+" WHERE run_id = N'"+liveRun+"'")
+		marked, err := state.MarkDeadRunsInterrupted(within, scoot, "p", "e")
+		if err != nil {
+			t.Fatalf("holding %s: marking dead runs waited for the live run: %v", c.holds, err)
+		}
+		if marked != c.want {
+			t.Errorf("holding %s: marked %+v, want %+v", c.holds, marked, c.want)
+		}
 	}
 }
