@@ -13,18 +13,19 @@ import (
 )
 
 // statusCommand is `scoot status`: each selected pipeline's latest outcome,
-// error and last success, or one run's pipelines, read from the state
-// schema. Its result goes to stdout, as text or as one JSON document; it
-// exits 0 whatever outcomes it shows, and 2 with stdout empty when they
-// could not be read.
+// error and last success, one run's pipelines, or the recent runs, read from
+// the state schema. Its result goes to stdout, as text or as one JSON
+// document; it exits 0 whatever outcomes it shows, and 2 with stdout empty
+// when they could not be read.
 func (a App) statusCommand(ctx context.Context, args []string) (int, error) {
 	projectDir, environment, format, runID := ".", "", formatText, "\x00"
 	selectors, excludes := []string{}, []string{}
 	var log logOptions
-	err := log.add(flags{
+	var list statusList
+	err := log.add(list.add(flags{
 		"--project-dir": &projectDir, "--environment": &environment, "-e": &environment, "--format": &format,
 		"--select": &selectors, "--exclude": &excludes, "--run": &runID,
-	}).parse("status", args)
+	})).parse("status", args)
 	if err == nil {
 		err = a.applyLog(log)
 	}
@@ -40,6 +41,10 @@ func (a App) statusCommand(ctx context.Context, args []string) (int, error) {
 	case "":
 		return 0, usageError("--run takes a run id, found an empty one")
 	}
+	limit, err := list.check(runID, selectors, excludes)
+	if err != nil {
+		return 0, err
+	}
 	opts := a.engineOptions()
 	if environment == "" {
 		environment, _ = opts.LookupEnv(EnvEnvironment)
@@ -47,19 +52,23 @@ func (a App) statusCommand(ctx context.Context, args []string) (int, error) {
 
 	result, err := a.Engine(opts).Status(ctx, engine.StatusRequest{
 		ProjectDir: projectDir, Environment: environment, Select: selectors, Exclude: excludes, RunID: runID,
+		Runs: list.runs, Limit: limit,
 	})
 	if err != nil {
 		return 0, err
 	}
 
 	var out string
-	if format == formatJSON {
+	switch {
+	case format == formatJSON:
 		doc, err := json.Marshal(result)
 		if err != nil {
 			return 0, err
 		}
 		out = string(doc) + "\n"
-	} else {
+	case list.runs:
+		out = statusRunsText(result)
+	default:
 		out = statusText(result)
 	}
 	if _, err := io.WriteString(a.Stdout, out); err != nil {
@@ -73,11 +82,7 @@ func (a App) statusCommand(ctx context.Context, args []string) (int, error) {
 // interrupted one. Times are UTC. It adds no fact to the result.
 func statusText(result engine.StatusResult) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "scoot status   project %s   environment %s   %s\n", result.Project, result.Environment,
-		numtext.Count(len(result.Pipelines), "pipeline"))
-	if !result.StateSchemaExists {
-		b.WriteString("The state schema _scoot does not exist: no pipeline has run in this environment, and the first run creates it.\n")
-	}
+	b.WriteString(statusHeader(result, numtext.Count(len(result.Pipelines), "pipeline")))
 	if run := result.Run; run != nil {
 		fmt.Fprintf(&b, "Run %s   %s   started %s", run.RunID, run.Outcome, clock(&run.StartedAt))
 		if run.FinishedAt != nil {
@@ -128,6 +133,16 @@ func statusText(result engine.StatusResult) string {
 		}
 	}
 	return b.String()
+}
+
+// statusHeader is the first line of every status, with what its view counts,
+// and a line beneath when there is no state schema.
+func statusHeader(result engine.StatusResult, count string) string {
+	header := fmt.Sprintf("scoot status   project %s   environment %s   %s\n", result.Project, result.Environment, count)
+	if !result.StateSchemaExists {
+		header += "The state schema _scoot does not exist: no pipeline has run in this environment, and the first run creates it.\n"
+	}
+	return header
 }
 
 func statusOutcome(p engine.PipelineStatus) string {

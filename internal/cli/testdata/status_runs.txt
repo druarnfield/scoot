@@ -1,0 +1,7 @@
+scoot status   project sales   environment prod   4 runs
+
+RUN                                   OUTCOME      RUN KEY                                 STARTED (UTC)        DURATION
+0190a2b4-0000-7000-8000-000000000004  running      "scheduled__2024-03-05T09:00:00+00:00"  2024-03-05 09:15:00  -
+0190a2b4-0000-7000-8000-000000000003  failed       "2024-03-05"                            2024-03-05 02:00:00  1 h 02 m 06 s
+0190a2b4-0000-7000-8000-000000000002  interrupted  -                                       2024-03-04 02:00:00  -
+0190a2b4-0000-7000-8000-000000000001  succeeded    "a key\nof two lines"                   2024-03-03 02:00:00  1 m 23 s

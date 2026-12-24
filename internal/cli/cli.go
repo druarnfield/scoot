@@ -41,9 +41,12 @@ const usage = `Usage:
   scoot status [--project-dir DIR] [--environment NAME] [--format text|json]
                [--select SELECTOR...] [--exclude SELECTOR...] [--run RUN_ID]
                [LOG FLAGS]
+  scoot status --runs [--limit N] [--project-dir DIR] [--environment NAME]
+               [--format text|json] [LOG FLAGS]
                      show each pipeline's latest outcome, error and last
                      success from the state schema, or with --run that run's
-                     pipelines. Nothing is written
+                     pipelines, or with --runs the recent runs. Nothing is
+                     written
   scoot validate [--project-dir DIR] [--format text|json] [LOG FLAGS]
                      check the project's files without connecting to anything
   scoot doctor [--project-dir DIR] [--environment NAME] [--format text|json]
@@ -80,6 +83,10 @@ const usage = `Usage:
                      and each schedule its own, such as Airflow's run id
   --run RUN_ID       show one run: its outcome, run key and selectors, and its
                      pipeline runs
+  --runs             list the project's recent runs in the environment, newest
+                     first: id, outcome, run key, start and duration. It does
+                     not go with --run, --select or --exclude
+  --limit N          how many runs --runs lists; the default is 20
   --format json      print the command's result as one JSON document
   --log-format text|json
                      the form of the log lines on stderr; the default is

@@ -601,7 +601,7 @@ A pipeline blocked by `source_unreachable` or `source_metadata_failed` shows its
 | Request | Fields |
 |---|---|
 | Run, Plan | `project_dir`, `environment`, `select`, `exclude`, `full_refresh`, `run_key` |
-| Status | `project_dir`, `environment`, `select`, `exclude`, `run_id` |
+| Status | `project_dir`, `environment`, `select`, `exclude`, `run_id`, and, added by #274, `runs`, `limit` |
 | Doctor | `project_dir`, `environment` |
 | Validate | `project_dir` |
 
@@ -678,6 +678,7 @@ The engine error has `code`, `message` and `problems`; a problem is `{path, line
 - `run` is `null`, or under `--run` the header: `run_id`, `outcome`, `run_key`, `select`, `exclude`, `started_at`, `finished_at`.
 - Per pipeline: `pipeline`, `target`, `outcome` (`null` for never run), `run_id`, `started_at`, `duration_ms`, the four change-summary numbers, `error`, `last_success_at`.
 - An `outcome` here, of the run or of a pipeline, is one of the four a run records or `running`: started, not finished, and its run lock still held. Only `Status` returns `running`. A `running` row whose run lock is free is shown `interrupted`.
+- `runs`, added by #274, is the list `--runs` asks for, newest first, and `[]` when it was not asked for; under `--runs` `pipelines` is `[]`. Per run: `run_id`, `outcome`, `run_key`, `started_at`, `duration_ms`.
 - `Status` reads the state schema alone: it needs the environment's variables and the `mssql` extension, and neither a source's variables nor the extension that reads its kind of source. *(Superseded: it needs no extension, #224.)*
 
 **Doctor result.** `checks`, each `{check, subject, ok, message}`; `warnings`, each `{code, subject, message, statement}`; `summary` `{checks, failed, warnings}`. `statement` is `null` except where section 14 says otherwise.
@@ -746,6 +747,8 @@ A **check** is something this container needs in order to run and that can be te
 - A panic is caught at the top, logged as one `ERROR` line saying "internal error", and exits 2.
 
 **`status`.** One row per selected pipeline in name order, times in UTC: pipeline, outcome, started, duration, rows in, last success. A failed or interrupted row is followed by an indented line with its error. A pipeline that has never run is listed as such. `--run <id>` shows the same for that run's pipelines under a header with the run's outcome, run key and selectors, without the last-success column. No paging.
+
+**`status --runs`,** added by #274, lists the project's recent runs in the environment instead of any pipeline: 20, unless `--limit` says otherwise.
 
 **`doctor` and `validate` text.** `doctor`: one line per check, status word first, then one line per warning, then a closing count. `validate`: one `path:line: message` line per problem, then a count of problems and files, or a line saying the project is valid.
 

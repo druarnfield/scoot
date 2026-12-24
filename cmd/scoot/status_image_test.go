@@ -71,3 +71,56 @@ func TestImageStatus(t *testing.T) {
 		t.Errorf("status --run of an unknown run: exit %d, stdout %q, stderr %s", unknown.code, unknown.stdout, unknown.stderr)
 	}
 }
+
+// The list of recent runs, newest first, as text and as JSON, up to a limit.
+// It exits 0 whatever outcomes it shows, and 2 with nothing on stdout for a
+// flag that does not go with it.
+func TestImageStatusRuns(t *testing.T) {
+	img := image(t)
+	t.Parallel()
+	f := testdb.New(t)
+	f.Exec("CREATE TABLE " + f.Table("src") + " (id int NOT NULL)")
+	f.Exec("INSERT INTO " + f.Table("src") + " VALUES (1)")
+	dir := imageProject(t, f, map[string]string{
+		"a_loads":  "source: src\ntable: " + f.Table("src") + "\ntarget: " + f.Table("loaded") + "\nstrategy: full\n",
+		"b_breaks": "source: src\ntable: " + f.Table("no_such_table") + "\ntarget: " + f.Table("broken") + "\nstrategy: full\n",
+	})
+	runID := func(r result, outcome string) string {
+		t.Helper()
+		id := regexp.MustCompile(`run ([0-9a-f-]{36}) ` + outcome).FindStringSubmatch(r.stderr)
+		if id == nil {
+			t.Fatalf("no closing line of a run that %s:\n%s", outcome, r.stderr)
+		}
+		return id[1]
+	}
+	older := runID(scootRun(t, img, dir, f.Env(), "--select", "a_loads", "--run-key", "2024-03-05"), "succeeded")
+	newer := runID(scootRun(t, img, dir, f.Env(), "--select", "b_breaks"), "failed")
+
+	text := scootCommand(t, img, dir, f.Env(), "status", "--runs")
+	if text.code != 0 {
+		t.Fatalf("status --runs: exit %d, want 0 whatever the outcomes:\n%s%s", text.code, text.stdout, text.stderr)
+	}
+	first, second := strings.Index(text.stdout, newer+"  failed"), strings.Index(text.stdout, older+"  succeeded")
+	if first < 0 || second < first || !strings.Contains(text.stdout, `"2024-03-05"`) || strings.Contains(text.stdout, "a_loads") {
+		t.Errorf("status --runs does not list the failed run, then the one before it with its run key:\n%s", text.stdout)
+	}
+
+	doc := scootCommand(t, img, dir, f.Env(), "status", "--runs", "--limit", "1", "--format", "json")
+	var result struct {
+		Runs []struct {
+			RunID   string `json:"run_id"`
+			Outcome string
+		}
+	}
+	if err := json.Unmarshal([]byte(doc.stdout), &result); doc.code != 0 || err != nil {
+		t.Fatalf("status --runs --format json: exit %d, %v:\n%s%s", doc.code, err, doc.stdout, doc.stderr)
+	}
+	if len(result.Runs) != 1 || result.Runs[0].RunID != newer || result.Runs[0].Outcome != "failed" {
+		t.Errorf("status --runs --limit 1 --format json, want run %s alone:\n%s", newer, doc.stdout)
+	}
+
+	refused := scootCommand(t, img, dir, f.Env(), "status", "--runs", "--select", "a_loads")
+	if refused.code != 2 || refused.stdout != "" || !strings.Contains(refused.stderr, "--select does not go with --runs") {
+		t.Errorf("status --runs --select: exit %d, stdout %q, stderr %s", refused.code, refused.stdout, refused.stderr)
+	}
+}
