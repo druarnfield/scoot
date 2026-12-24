@@ -16,11 +16,11 @@ const Schema = "_scoot"
 // to the next. What a statement here may and may not do is in
 // docs/maintainers/changing-the-records.md: read it before adding one.
 //
-// A released entry is never edited: a change is a new entry. An entry no
-// release holds yet is still open, and changes are added to it. Until it is
-// released, no build that holds it may run against a real environment: a
-// state schema already at its version would never gain what is added
-// afterwards.
+// An entry whose checksum is recorded (released_test.go) is closed and never
+// edited: a change is a new entry. That is done before the first release that
+// holds it. Until then an entry is open, and changes are added to it; and no
+// build that holds it may run against a real environment, since a state
+// schema already at its version would never gain what is added afterwards.
 var migrations = [][]string{
 	// 1: the four tables.
 	{
@@ -79,7 +79,7 @@ var migrations = [][]string{
 	CONSTRAINT pk_scoot_targets PRIMARY KEY NONCLUSTERED (project, target)
 )`,
 	},
-	// 2: the records foundation (issue 265). Not released yet, so still open.
+	// 2: the records foundation (issue 265).
 	{
 		// The pipeline run's run holds the project.
 		`ALTER TABLE _scoot.pipeline_runs DROP COLUMN project`,
