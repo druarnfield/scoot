@@ -155,8 +155,8 @@ func TestEveryJSONDocumentKeepsEveryFieldName(t *testing.T) {
 		{"a column of an entry", engine.DefinitionEntryColumn{}, []string{"column", "type", "nullable", "source_type"}},
 		{"a change an entry shows", engine.DefinitionEntryChange{}, []string{"change", "column", "from", "to"}},
 		{"a side of such a change", engine.DefinitionEntrySide{}, []string{"type", "nullable", "source_type", "clustered_index"}},
-		{"the failure of a history", engine.HistoryFailure{}, []string{"last_success", "first_failure", "declaration_changed", "not_recorded"}},
-		{"a pipeline run a history points to", engine.HistoryPoint{}, []string{"run_id", "started_at"}},
+		{"the failure of a history", engine.FailingSince{}, []string{"last_success", "first_failure", "declaration_changed", "not_recorded"}},
+		{"a pipeline run a history points to", engine.PipelineRunRef{}, []string{"run_id", "started_at"}},
 		{"the run of a status", engine.StatusRun{}, []string{
 			"run_id", "outcome", "run_key", "select", "exclude", "started_at", "finished_at",
 			"engine_version", "full_refresh", "invoked_by",

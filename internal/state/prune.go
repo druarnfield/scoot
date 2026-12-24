@@ -69,7 +69,7 @@ type Pruned struct {
 // NULL when there is no such pipeline run. Only one recorded as failed is a
 // failure. The order is that of the start.
 //
-// ReadHistory compares the two, and pruning keeps them: they must be the
+// ReadPipelineRuns compares the two, and pruning keeps them: they must be the
 // same pipeline runs, so both read them from here.
 func placedPipelineRuns(where string) string {
 	return fmt.Sprintf(`ordered AS (

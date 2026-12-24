@@ -41,9 +41,9 @@ func oneHistory() engine.StatusResult {
 		Project: "sales", Environment: "prod", StateSchemaExists: true, Pipelines: []engine.PipelineStatus{}, Runs: []engine.ListedRun{},
 		History: &engine.PipelineHistory{
 			Pipeline: "fact_orders", Target: "dw.sales.fact_orders", InProject: true,
-			Failure: &engine.HistoryFailure{
-				LastSuccess:        &engine.HistoryPoint{RunID: *success.RunID, StartedAt: *success.StartedAt},
-				FirstFailure:       engine.HistoryPoint{RunID: *first.RunID, StartedAt: *first.StartedAt},
+			Failure: &engine.FailingSince{
+				LastSuccess:        &engine.PipelineRunRef{RunID: *success.RunID, StartedAt: *success.StartedAt},
+				FirstFailure:       engine.PipelineRunRef{RunID: *first.RunID, StartedAt: *first.StartedAt},
 				DeclarationChanged: ptr(true), NotRecorded: []string{},
 			},
 			DefinitionHistory: definitionEntries(),

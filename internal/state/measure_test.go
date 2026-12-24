@@ -137,7 +137,7 @@ func TestMeasureTheRunRecordsQueries(t *testing.T) {
 			return err
 		}},
 		{name: "status --history", turn: func() error {
-			_, err := state.ReadHistory(ctx, scoot, grownProject, grownEnvironment, grownPipeline, engine.DefaultStatusLimit)
+			_, err := state.ReadPipelineRuns(ctx, scoot, grownProject, grownEnvironment, grownPipeline, engine.DefaultStatusLimit)
 			return err
 		}},
 		{name: "finding what to prune", turn: func() error {

@@ -70,7 +70,7 @@ func (e *Engine) Status(ctx context.Context, req engine.StatusRequest) (result e
 	}
 
 	if req.History != "" {
-		if result.History, err = history(ctx, instance, prep, stateExists, req.History, req.Limit); err != nil {
+		if result.History, err = onePipeline(ctx, instance, prep, stateExists, req.History, req.Limit); err != nil {
 			return engine.StatusResult{}, err
 		}
 		return result, nil

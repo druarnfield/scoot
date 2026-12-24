@@ -58,8 +58,8 @@ func statusHistoryText(result engine.StatusResult) string {
 
 // failureText is the last success, the first failure after it, and whether
 // the declaration changed between them.
-func failureText(f engine.HistoryFailure) string {
-	point := func(p engine.HistoryPoint) string { return clock(&p.StartedAt) + "   run " + p.RunID + "\n" }
+func failureText(f engine.FailingSince) string {
+	point := func(p engine.PipelineRunRef) string { return clock(&p.StartedAt) + "   run " + p.RunID + "\n" }
 	if f.LastSuccess == nil {
 		return "First failure   " + point(f.FirstFailure) + "No success of this pipeline is recorded.\n"
 	}

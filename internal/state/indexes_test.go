@@ -143,7 +143,7 @@ WHERE i.object_id IN (OBJECT_ID(N'_scoot.runs'), OBJECT_ID(N'_scoot.pipeline_run
 			return err
 		}},
 		{"status --history", []string{"ix_scoot_pipeline_runs_pipeline"}, func() error {
-			_, err := state.ReadHistory(ctx, scoot, grownProject, grownEnvironment, grownPipeline, 20)
+			_, err := state.ReadPipelineRuns(ctx, scoot, grownProject, grownEnvironment, grownPipeline, 20)
 			return err
 		}},
 		{"finding what to prune", []string{"ix_scoot_pipeline_runs_pipeline"}, func() error {
@@ -192,7 +192,7 @@ func TestReadingTheRunRecordNeverDeadlocksWithAPipelineRunThatRecordsItsOutcome(
 			return err
 		}},
 		{"status --history", func(ctx context.Context) error {
-			_, err := state.ReadHistory(ctx, scoot, grownProject, grownEnvironment, grownPipeline, 20)
+			_, err := state.ReadPipelineRuns(ctx, scoot, grownProject, grownEnvironment, grownPipeline, 20)
 			return err
 		}},
 		{"the run key's check", func(ctx context.Context) error {

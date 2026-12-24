@@ -11,11 +11,11 @@ import (
 	"github.com/druarnfield/scoot/internal/state"
 )
 
-// history is Status's view of one pipeline: its newest pipeline runs in the
+// onePipeline is Status's view of one pipeline: its newest pipeline runs in the
 // environment, at most limit of them or the default number when limit is
 // zero, and the definition history of its target. The pipeline is one of the
 // project's, or one that has left it and still has records.
-func history(ctx context.Context, instance *mssql.Server, prep *prepared, stateExists bool, name string, limit int) (*engine.PipelineHistory, error) {
+func onePipeline(ctx context.Context, instance *mssql.Server, prep *prepared, stateExists bool, name string, limit int) (*engine.PipelineHistory, error) {
 	if limit == 0 {
 		limit = engine.DefaultStatusLimit
 	}
@@ -25,14 +25,14 @@ func history(ctx context.Context, instance *mssql.Server, prep *prepared, stateE
 		h.Target = targetOf(prep.project.Pipelines[i], prep.settings.Database).String()
 	}
 
-	var recorded state.History
+	var recorded state.PipelineRuns
 	if stateExists {
 		var err error
-		if recorded, err = state.ReadHistory(ctx, instance, prep.project.File.Name, prep.envName, name, limit); err != nil {
+		if recorded, err = state.ReadPipelineRuns(ctx, instance, prep.project.File.Name, prep.envName, name, limit); err != nil {
 			return nil, unreadable(prep.envName, err, "the pipeline runs of %s could not be read", name)
 		}
 	}
-	if len(recorded.PipelineRuns) == 0 && !h.InProject {
+	if len(recorded.Newest) == 0 && !h.InProject {
 		why := ""
 		if !stateExists {
 			why = fmt.Sprintf(": there is no state schema %s, which the first run creates", state.Schema)
@@ -40,8 +40,8 @@ func history(ctx context.Context, instance *mssql.Server, prep *prepared, stateE
 		return nil, engine.Errorf(engine.CodeUnknownPipeline, "there is no pipeline %q: the project %s has no file for it, and the environment %s has no record of it%s",
 			name, prep.project.File.Name, prep.envName, why)
 	}
-	if len(recorded.PipelineRuns) > 0 {
-		h.Target = recorded.PipelineRuns[0].Target
+	if len(recorded.Newest) > 0 {
+		h.Target = recorded.Newest[0].Target
 	}
 	if stateExists {
 		// The history is the target's: a renamed pipeline that has not run yet
@@ -52,7 +52,7 @@ func history(ctx context.Context, instance *mssql.Server, prep *prepared, stateE
 		}
 		h.DefinitionHistory = definitionHistory(entries)
 	}
-	for _, rec := range recorded.PipelineRuns {
+	for _, rec := range recorded.Newest {
 		h.PipelineRuns = append(h.PipelineRuns, pipelineStatus(rec.Pipeline, rec.Target, &rec))
 	}
 	if recorded.FirstFailure != nil {
@@ -63,11 +63,11 @@ func history(ctx context.Context, instance *mssql.Server, prep *prepared, stateE
 
 // failureOf is the first failure after the last success, which is nil when
 // none is recorded, and whether the declaration changed between them.
-func failureOf(success, failure *state.Recorded) *engine.HistoryFailure {
-	of := func(rec *state.Recorded) engine.HistoryPoint {
-		return engine.HistoryPoint{RunID: rec.RunID, StartedAt: rfc3339(rec.StartedAt)}
+func failureOf(success, failure *state.Recorded) *engine.FailingSince {
+	of := func(rec *state.Recorded) engine.PipelineRunRef {
+		return engine.PipelineRunRef{RunID: rec.RunID, StartedAt: rfc3339(rec.StartedAt)}
 	}
-	f := &engine.HistoryFailure{FirstFailure: of(failure), NotRecorded: []string{}}
+	f := &engine.FailingSince{FirstFailure: of(failure), NotRecorded: []string{}}
 	if success == nil {
 		return f
 	}

@@ -64,7 +64,7 @@ type PipelineHistory struct {
 	InProject bool `json:"in_project"`
 	// Failure is where the pipeline began to fail; nil when it has not failed
 	// since it last succeeded.
-	Failure *HistoryFailure `json:"failure"`
+	Failure *FailingSince `json:"failure"`
 	// DefinitionHistory is the definition history of Target, newest first:
 	// every entry, whatever the request's Limit. It is empty until a pipeline
 	// run into the target has recorded one.
@@ -74,13 +74,13 @@ type PipelineHistory struct {
 	PipelineRuns []PipelineStatus `json:"pipeline_runs"`
 }
 
-// HistoryFailure is the first failed pipeline run after a pipeline's last
+// FailingSince is the first failed pipeline run after a pipeline's last
 // success, whatever the limit hides. An interrupted pipeline run is not a
 // failed one.
-type HistoryFailure struct {
+type FailingSince struct {
 	// LastSuccess is nil when no pipeline run that succeeded is recorded.
-	LastSuccess  *HistoryPoint `json:"last_success"`
-	FirstFailure HistoryPoint  `json:"first_failure"`
+	LastSuccess  *PipelineRunRef `json:"last_success"`
+	FirstFailure PipelineRunRef  `json:"first_failure"`
 	// DeclarationChanged says whether the fingerprint of the declaration
 	// differs between the two; nil when there is no last success, and where
 	// NotRecorded names it.
@@ -90,9 +90,9 @@ type HistoryFailure struct {
 	NotRecorded []string `json:"not_recorded"`
 }
 
-// HistoryPoint is one pipeline run a history points to. Its time is UTC, RFC
+// PipelineRunRef is one pipeline run a history points to. Its time is UTC, RFC
 // 3339.
-type HistoryPoint struct {
+type PipelineRunRef struct {
 	RunID     string `json:"run_id"`
 	StartedAt string `json:"started_at"`
 }

@@ -117,7 +117,7 @@ var migrations = [][]string{
 		// a run's start does not slow down as the record grows.
 		`CREATE INDEX ix_scoot_runs_running ON _scoot.runs (project, environment) WHERE outcome = N'running' WITH (MAXDOP = 1)`,
 		`CREATE INDEX ix_scoot_pipeline_runs_running ON _scoot.pipeline_runs (run_id, pipeline) WHERE outcome = N'running' WITH (MAXDOP = 1)`,
-		// status and status --history: Latest and ReadHistory. They find
+		// status and status --history: Latest and ReadPipelineRuns. They find
 		// their pipeline runs in the index alone, which is what the two
 		// included columns are for. FindPrunable reads it too, and gains
 		// little.
