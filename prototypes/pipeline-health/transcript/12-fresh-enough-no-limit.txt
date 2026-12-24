@@ -1,0 +1,3 @@
+$ scoot status -check-fresh -select dim_customer,dim_product
+ERROR --check-fresh: no limit is declared for dim_product; declare freshness.within, leave them out with --exclude, or give --fresh-within
+exit 2

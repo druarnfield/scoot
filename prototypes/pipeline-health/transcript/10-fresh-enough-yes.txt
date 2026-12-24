@@ -1,0 +1,15 @@
+$ scoot status -check-fresh -select dim_customer,fact_visits,events_web
+scoot status   project sales   environment prod   3 pipelines, 2 to look at
+Fresh enough: yes
+
+To look at (2)
+PIPELINE      OUTCOME    STARTED (UTC)        DURATION  ROWS IN  LAST SUCCESS (UTC)
+events_web    running    2026-12-24 06:15:01  -         -        2026-12-24 05:18:29
+    running for 1 h 44 m 59 s; it usually takes 3 m 14 s to 4 m 47 s
+fact_visits   succeeded  2026-12-24 02:54:43  1 m 30 s  69,695   2026-12-24 02:56:14
+    the target definition changed on 23 Dec 02:12: added referrer_kind nvarchar(40) NULL; widened landing_page nvarchar(200) to nvarchar(400)
+
+Nothing to report (1)
+PIPELINE      OUTCOME    STARTED (UTC)        DURATION  ROWS IN  LAST SUCCESS (UTC)
+dim_customer  succeeded  2026-12-24 02:00:01  37.1 s    49,740   2026-12-24 02:00:38
+exit 0

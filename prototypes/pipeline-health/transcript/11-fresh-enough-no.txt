@@ -1,0 +1,20 @@
+$ scoot status -check-fresh -select dim_customer,fact_orders,fact_payments,fact_shipments
+scoot status   project sales   environment prod   4 pipelines, 3 to look at
+Fresh enough: no: fact_orders, fact_payments, fact_shipments
+
+To look at (3)
+PIPELINE        OUTCOME    STARTED (UTC)        DURATION  ROWS IN  LAST SUCCESS (UTC)
+fact_orders     failed     2026-12-24 02:53:01  5.5 s     -        2026-12-21 02:13:08
+    extract_failed: the source refused the query: ORA-00904: "CHANNEL_CD": invalid identifier
+    3 failures in a row since 22 Dec 02:08; the declaration changed just before the first
+    the newest ordered_at is 2026-12-21 01:53:00, 3.3 days ago; the limit is 26 h
+fact_payments   succeeded  2026-12-24 02:53:06  2.1 s     0        2026-12-24 02:53:08
+    the newest paid_at is 2026-12-20 20:57:00, 3.3 days ago; the limit is 26 h
+    read 0 rows; it usually reads 6,616 to 22,828
+fact_shipments  succeeded  2026-12-24 02:53:08  1 m 05 s  225,200  2026-12-24 02:54:13
+    the newest delivered_on is 9999-12-31, which is in the future: it cannot say how fresh the data is
+
+Nothing to report (1)
+PIPELINE        OUTCOME    STARTED (UTC)        DURATION  ROWS IN  LAST SUCCESS (UTC)
+dim_customer    succeeded  2026-12-24 02:00:01  37.1 s    49,740   2026-12-24 02:00:38
+exit 1

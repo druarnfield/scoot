@@ -1,0 +1,15 @@
+$ scoot status -runs
+scoot status --runs   project sales   environment prod   the latest 10
+
+RUN                                   OUTCOME    STARTED (UTC)        DURATION   PIPELINES       SELECTED     RUN KEY
+01a2a6b0-46a0-7000-8000-00000000007a  running    2026-12-24 06:15:00  -          0 ok            events_web   hourly__2026-12-24T06
+01a2a679-5820-7000-8000-000000000079  succeeded  2026-12-24 05:15:00  3 m 30 s   1 ok            events_web   hourly__2026-12-24T05
+01a2a642-69a0-7000-8000-000000000078  succeeded  2026-12-24 04:15:00  4 m 07 s   1 ok            events_web   hourly__2026-12-24T04
+01a2a60b-7b20-7000-8000-000000000077  succeeded  2026-12-24 03:15:00  3 m 20 s   1 ok            events_web   hourly__2026-12-24T03
+01a2a5d4-8ca0-7000-8000-000000000076  succeeded  2026-12-24 02:15:00  3 m 50 s   1 ok            events_web   hourly__2026-12-24T02
+01a2a5c6-d100-7000-8000-00000000002d  failed     2026-12-24 02:00:00  56 m 15 s  7 ok, 2 failed  tag:nightly  nightly__2026-12-24
+01a2a59d-9e20-7000-8000-000000000075  succeeded  2026-12-24 01:15:00  4 m 19 s   1 ok            events_web   hourly__2026-12-24T01
+01a2a566-afa0-7000-8000-000000000074  succeeded  2026-12-24 00:15:00  3 m 53 s   1 ok            events_web   hourly__2026-12-24T00
+01a2a52f-c120-7000-8000-000000000073  succeeded  2026-12-23 23:15:00  4 m 45 s   1 ok            events_web   hourly__2026-12-23T23
+01a2a4f8-d2a0-7000-8000-000000000072  succeeded  2026-12-23 22:15:00  3 m 23 s   1 ok            events_web   hourly__2026-12-23T22
+exit 0

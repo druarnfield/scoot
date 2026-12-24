@@ -1,0 +1,20 @@
+$ scoot status -layout b
+scoot status   project sales   environment prod   13 pipelines, 10 to look at
+
+PIPELINE        OUTCOME    STARTED (UTC)        DURATION   ROWS IN  LAST SUCCESS (UTC)   HEALTH
+dim_customer    succeeded  2026-12-24 02:00:01  37.1 s     49,740   2026-12-24 02:00:38  ok
+dim_product     succeeded  2026-12-24 02:00:38  13.0 s     3,102    2026-12-24 02:00:51  rows_low
+dim_store       succeeded  2026-12-20 02:00:57  2.9 s      412      2026-12-20 02:01:00  stale, overdue
+events_web      running    2026-12-24 06:15:01  -          -        2026-12-24 05:18:29  running_long
+fact_budget     succeeded  2026-12-02 09:20:01  8.7 s      3,658    2026-12-02 09:20:09  ok
+fact_invoices   succeeded  2026-12-24 02:00:51  52 m 10 s  311,227  2026-12-24 02:53:01  slow
+fact_orders     failed     2026-12-24 02:53:01  5.5 s      -        2026-12-21 02:13:08  failing x3, stale
+    extract_failed: the source refused the query: ORA-00904: "CHANNEL_CD": invalid identifier
+fact_payments   succeeded  2026-12-24 02:53:06  2.1 s      0        2026-12-24 02:53:08  stale, rows_low
+fact_returns    never run  -                    -          -        -                    never_run
+fact_shipments  succeeded  2026-12-24 02:53:08  1 m 05 s   225,200  2026-12-24 02:54:13  freshness_unknown
+fact_stock      failed     2026-12-24 02:54:13  29.5 s     -        2026-12-19 02:17:03  failing x5
+    check_failed: column qty_on_hand: 14 rows hold a value outside decimal(9,2)
+fact_visits     succeeded  2026-12-24 02:54:43  1 m 30 s   69,695   2026-12-24 02:56:14  definition_changed
+ref_regions     succeeded  2026-12-24 02:56:14  1.2 s      42       2026-12-24 02:56:15  ok
+exit 0

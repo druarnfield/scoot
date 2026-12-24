@@ -321,3 +321,8 @@ bench-ssas-profile:
 	  go tool pprof -top -nodecount 25 -ignore '/xmlatest\.' "$$out.test" "$$out.cpu"; \
 	  echo "profiles: $$out.cpu and $$out.heap (go tool pprof -http : -ignore '/xmlatest\.' $$out.test $$out.cpu)"; \
 	done
+
+## prototype-health: PROTOTYPE (#261), throwaway: write every view of pipeline health, and the page drawn from the JSON
+.PHONY: prototype-health
+prototype-health:
+	prototypes/pipeline-health/transcripts.sh

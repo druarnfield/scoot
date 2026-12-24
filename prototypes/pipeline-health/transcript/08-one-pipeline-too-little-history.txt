@@ -1,0 +1,15 @@
+$ scoot status -pipeline ref_regions
+scoot status --pipeline ref_regions   project sales   environment prod
+Target dw.ref.regions   last success 2026-12-24 02:56:15
+
+Health
+  freshness  last loaded 5.1 h ago; no freshness column is declared; no limit
+  duration   1.2 s; too little history to say what is usual (2 of the 5 earlier successes it takes)
+  rows read  42; too little history to say what is usual (2 of the 5 earlier successes it takes)
+
+Pipeline runs, the latest 3
+STARTED (UTC)        OUTCOME    DURATION  ROWS READ  NEWEST DATA  ENGINE  RUN                                   NOTE
+2026-12-24 02:56:14  succeeded  1.2 s     42         -            0.4.0   01a2a5c6-d100-7000-8000-00000000002d
+2026-12-23 02:13:53  succeeded  1.1 s     42         -            0.4.0   01a2a0a0-7500-7000-8000-00000000002c
+2026-12-22 02:12:05  succeeded  1.1 s     42         -            0.4.0   01a29b7a-1900-7000-8000-00000000002b
+exit 0

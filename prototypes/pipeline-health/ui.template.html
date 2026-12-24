@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Pipeline health prototype</title>
+<meta name="claude:search" content="A rough prototype of a data pipeline health page. It lists pipelines with what needs a look, charts one pipeline's duration and rows read over time against the usual range, lists recent runs, and shows three layouts of a command's text output. All data is made up.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#16181b);--ink:light-dark(#16181b,#eceef0);--dim:light-dark(#5a6068,#a2a9b1);--line:light-dark(#dcdfe3,#33383e);--mark:light-dark(#1f5fbf,#7db0f5);--band:light-dark(#e3ebf7,#24344b);--bad:light-dark(#b3261e,#ff9a90);--sel:light-dark(#eef2f8,#20262e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+header,main{max-width:1240px;margin:auto;padding:16px}
+h1{font-size:32px;line-height:1.1;margin:0 0 4px}h2{font-size:21px;margin:0 0 6px}h3{font-size:16px;margin:22px 0 4px}
+p{margin:4px 0}.dim{color:var(--dim)}small,.small{font-size:14px}
+nav{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+button{font:inherit;color:inherit;background:none;border:1px solid var(--line);border-radius:6px;padding:9px 14px;min-height:44px;cursor:pointer}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+:focus-visible{outline:2px solid var(--mark);outline-offset:2px}
+.two{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:28px}
+@media(max-width:800px){.two{grid-template-columns:minmax(0,1fr)}}
+.p{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:10px}
+.p[aria-pressed=true]{background:var(--sel);color:var(--ink)}
+.p b{margin-right:8px}.bad{color:var(--bad)}
+pre,.scroll{overflow-x:auto}pre{font:13px/1.45 ui-monospace,monospace;border:1px solid var(--line);padding:12px;border-radius:6px}
+table{border-collapse:collapse;font-size:14px;width:100%}td,th{text-align:left;padding:5px 12px 5px 0;border-bottom:1px solid var(--line);white-space:nowrap}
+svg{display:block;width:100%;height:150px}svg text{fill:var(--dim);font-size:13px}
+#tip{position:fixed;pointer-events:none;background:var(--ink);color:var(--bg);padding:4px 8px;border-radius:4px;font-size:13px;display:none}
+</style></head><body>
+<header><h1>Pipeline health</h1><p class="dim">Prototype over made-up history. Everything here is drawn from the three <code>status --format json</code> documents and nothing else.</p>
+<nav id="tabs"></nav></header>
+<main id="main"></main><div id="tip"></div>
+<script>
+{
+const D=/*DATA*/null,T=/*TEXT*/null;
+const E=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),$=q=>document.querySelector(q);
+const when=s=>s?s.slice(0,16).replace('T',' '):'-',num=n=>n==null?'-':n.toLocaleString('en');
+const dur=ms=>ms==null?'-':ms<6e4?(ms/1e3).toFixed(1)+' s':ms<36e5?Math.floor(ms/6e4)+' m '+String(Math.floor(ms/1e3)%60).padStart(2,'0')+' s':Math.floor(ms/36e5)+' h '+Math.floor(ms/6e4)%60+' m';
+let tab='Pipelines',one='fact_invoices',lay='c';
+const outcome=o=>o?`<span class="${o=='failed'||o=='interrupted'?'bad':''}">${E(o)}</span>`:'never run';
+const chart=(id,runs,key,usual,show)=>{
+  const s=$(id),W=s.clientWidth,H=150,rs=[...runs].reverse(),v=rs.map(r=>r[key]);
+  const top=Math.max(1,usual?.high??0,...v.map(x=>x??0))*1.08,y=x=>H-22-(H-40)*x/top,w=(W-4)/rs.length;
+  let o='';
+  if(usual)o+=`<rect x="0" width="${W}" y="${y(usual.high)}" height="${Math.max(2,y(usual.low)-y(usual.high))}" fill="var(--band)"/>`;
+  rs.forEach((r,i)=>{const x=i*w+1,b=Math.max(1,Math.min(w-2,20)),t=`${when(r.started_at)}: ${r.outcome}, ${show(r[key])}`;
+    o+=r.outcome=='failed'?`<text x="${x+b/2}" y="${H-24}" text-anchor="middle" style="fill:var(--bad)">×</text>`:r[key]!=null?`<rect x="${x}" width="${b}" y="${Math.min(y(r[key]),H-24)}" height="${Math.max(2,H-22-y(r[key]))}" rx="2" fill="var(--mark)"/>`:'';
+    o+=`<rect x="${i*w}" width="${w}" y="0" height="${H}" fill="transparent" data-t="${E(t)}"/>`});
+  o+=`<text x="0" y="${H-4}">${E(when(rs[0]?.started_at).slice(0,10))}</text><text x="${W}" y="${H-4}" text-anchor="end">${E(when(rs.at(-1)?.started_at).slice(0,10))}</text>`;
+  s.innerHTML=o};
+const said=(c,show)=>c.verdict=='too_little_history'?`${show(c.actual)}. Too little history to say what is usual.`:c.verdict=='not_compared'?'Not compared: the latest pipeline run did not succeed.':`${show(c.actual)}. Usually ${show(c.usual.low)} to ${show(c.usual.high)}.`;
+const detail=()=>{
+  const d=D.pipelines[one],p=d.pipeline,h=p.health,f=h.freshness;
+  $('#one').innerHTML=`<h2>${E(p.pipeline)}</h2><p class="dim">${E(p.target)}, ${outcome(p.outcome)}, last success ${when(p.last_success_at)}</p>
+  ${p.error?`<p class="bad">${E(p.error.code)}: ${E(p.error.message)}</p>`:''}${h.findings.map(x=>`<p>${E(x.message)}</p>`).join('')}
+  <p class="dim">Freshness: ${E(f.verdict.replace('_',' '))}${f.age_seconds!=null?`, ${(f.age_seconds/3600).toFixed(1)} h old by ${E(f.column??'last success')}`:''}${f.limit_seconds?`, limit ${f.limit_seconds/3600} h`:''}</p>
+  ${d.runs.length?`<h3>Duration</h3><p class="dim small">${E(said(h.duration_ms,dur))} The band is the usual range, × a failure.</p><svg id="c1"></svg><h3>Rows read</h3><p class="dim small">${E(said(h.rows_extracted,num))}</p><svg id="c2"></svg>`:''}
+  ${d.load_state.map(l=>`<h3>Load state</h3><p>${E(l.kind)}: ${E(l.column)} = ${E(l.value)}</p>`).join('')}
+  ${d.definition_history.length?`<h3>Target definition</h3>${[...d.definition_history].reverse().map(e=>`<p>${when(e.at)}: ${E(e.changes.join('; '))}</p>`).join('')}`:''}
+  ${d.runs.length?`<h3>Pipeline runs</h3><div class="scroll"><table><tr><th>Started (UTC)<th>Outcome<th>Duration<th>Rows read<th>Newest data</tr>${d.runs.slice(0,10).map(r=>`<tr><td>${when(r.started_at)}<td>${outcome(r.outcome)}<td>${dur(r.duration_ms)}<td>${num(r.rows_extracted)}<td>${E(r.fresh_at??'-')}</tr>`).join('')}</table></div>`:''}`;
+  if(d.runs.length){chart('#c1',d.runs,'duration_ms',h.duration_ms.usual,dur);chart('#c2',d.runs,'rows_extracted',h.rows_extracted.usual,num)}
+  document.querySelectorAll('.p').forEach(b=>b.setAttribute('aria-pressed',b.dataset.p==one))};
+const draw=()=>{
+  $('#tabs').innerHTML=['Pipelines','Runs','Text output'].map(t=>`<button data-tab="${t}" aria-pressed="${t==tab}">${t}</button>`).join('');
+  const m=$('#main');
+  if(tab=='Pipelines'){
+    const item=p=>`<button class="p" data-p="${E(p.pipeline)}"><b>${E(p.pipeline)}</b>${outcome(p.outcome)}${p.health.findings.map(f=>`<br><small class="dim">${E(f.message)}</small>`).join('')}</button>`;
+    const look=D.status.pipelines.filter(p=>p.health.findings.length),ok=D.status.pipelines.filter(p=>!p.health.findings.length);
+    m.innerHTML=`<div class="two"><div><h2>To look at (${look.length})</h2>${look.map(item).join('')}<h2 style="margin-top:24px">Nothing to report (${ok.length})</h2>${ok.map(item).join('')}</div><section id="one"></section></div>`;detail()}
+  else if(tab=='Runs')m.innerHTML=`<div class="scroll"><table><tr><th>Started (UTC)<th>Outcome<th>Duration<th>Pipelines<th>Selected<th>Run key</tr>${D.runs.runs.map(r=>`<tr><td>${when(r.started_at)}<td>${outcome(r.outcome)}<td>${dur(r.duration_ms)}<td>${r.pipelines_succeeded} ok${r.pipelines_failed?`, ${r.pipelines_failed} failed`:''}<td>${E(r.select.join(' '))}<td>${E(r.run_key??'-')}</tr>`).join('')}</table></div>`;
+  else m.innerHTML=`<nav>${[['c','C: what needs a look first'],['a','A: notes under each row'],['b','B: a health column']].map(([k,t])=>`<button data-l="${k}" aria-pressed="${k==lay}">${t}</button>`).join('')}</nav><pre tabindex="0">${E(T[lay])}</pre>`};
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.tab){tab=b.dataset.tab;draw()}else if(b.dataset.l){lay=b.dataset.l;draw()}else if(b.dataset.p){one=b.dataset.p;detail();if(innerWidth<800)$('#one').scrollIntoView()}});
+document.addEventListener('mousemove',e=>{const t=e.target.dataset?.t,b=$('#tip');b.style.display=t?'block':'none';if(t){b.textContent=t;b.style.left=Math.min(e.clientX+12,innerWidth-260)+'px';b.style.top=e.clientY-34+'px'}});
+addEventListener('resize',()=>tab=='Pipelines'&&detail());draw();
+}
+</script></body></html>

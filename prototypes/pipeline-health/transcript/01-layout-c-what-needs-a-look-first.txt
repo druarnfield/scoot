@@ -1,0 +1,36 @@
+$ scoot status -layout c
+scoot status   project sales   environment prod   13 pipelines, 10 to look at
+
+To look at (10)
+PIPELINE        OUTCOME    STARTED (UTC)        DURATION   ROWS IN  LAST SUCCESS (UTC)
+dim_product     succeeded  2026-12-24 02:00:38  13.0 s     3,102    2026-12-24 02:00:51
+    read 3,102 rows; it usually reads 12,418 to 12,486
+dim_store       succeeded  2026-12-20 02:00:57  2.9 s      412      2026-12-20 02:01:00
+    last loaded 4.2 days ago; the limit is 26 h
+    not run for 4.2 days; it usually runs at least every 24 h
+events_web      running    2026-12-24 06:15:01  -          -        2026-12-24 05:18:29
+    running for 1 h 44 m 59 s; it usually takes 3 m 14 s to 4 m 47 s
+fact_invoices   succeeded  2026-12-24 02:00:51  52 m 10 s  311,227  2026-12-24 02:53:01
+    took 52 m 10 s; it usually takes 7 m 56 s to 10 m 03 s; extract took 48 m 30 s, usually 4 m 21 s to 5 m 32 s
+fact_orders     failed     2026-12-24 02:53:01  5.5 s      -        2026-12-21 02:13:08
+    extract_failed: the source refused the query: ORA-00904: "CHANNEL_CD": invalid identifier
+    3 failures in a row since 22 Dec 02:08; the declaration changed just before the first
+    the newest ordered_at is 2026-12-21 01:53:00, 3.3 days ago; the limit is 26 h
+fact_payments   succeeded  2026-12-24 02:53:06  2.1 s      0        2026-12-24 02:53:08
+    the newest paid_at is 2026-12-20 20:57:00, 3.3 days ago; the limit is 26 h
+    read 0 rows; it usually reads 6,616 to 22,828
+fact_returns    never run  -                    -          -        -
+fact_shipments  succeeded  2026-12-24 02:53:08  1 m 05 s   225,200  2026-12-24 02:54:13
+    the newest delivered_on is 9999-12-31, which is in the future: it cannot say how fresh the data is
+fact_stock      failed     2026-12-24 02:54:13  29.5 s     -        2026-12-19 02:17:03
+    check_failed: column qty_on_hand: 14 rows hold a value outside decimal(9,2)
+    5 failures in a row since 20 Dec 02:14; the declaration had not changed, but the engine went from 0.3.0 to 0.4.0
+fact_visits     succeeded  2026-12-24 02:54:43  1 m 30 s   69,695   2026-12-24 02:56:14
+    the target definition changed on 23 Dec 02:12: added referrer_kind nvarchar(40) NULL; widened landing_page nvarchar(200) to nvarchar(400)
+
+Nothing to report (3)
+PIPELINE        OUTCOME    STARTED (UTC)        DURATION   ROWS IN  LAST SUCCESS (UTC)
+dim_customer    succeeded  2026-12-24 02:00:01  37.1 s     49,740   2026-12-24 02:00:38
+fact_budget     succeeded  2026-12-02 09:20:01  8.7 s      3,658    2026-12-02 09:20:09
+ref_regions     succeeded  2026-12-24 02:56:14  1.2 s      42       2026-12-24 02:56:15
+exit 0

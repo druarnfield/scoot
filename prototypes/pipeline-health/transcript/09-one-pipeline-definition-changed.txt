@@ -1,0 +1,29 @@
+$ scoot status -pipeline fact_visits
+scoot status --pipeline fact_visits   project sales   environment prod
+Target dw.web.fact_visits   last success 2026-12-24 02:56:14
+
+To look at
+    the target definition changed on 23 Dec 02:12: added referrer_kind nvarchar(40) NULL; widened landing_page nvarchar(200) to nvarchar(400)
+
+Health
+  freshness  newest visit_date 2026-12-23 (read as UTC), 8 h old; limit 26 h from the declaration: fresh
+  duration   1 m 30 s; usually 1 m 26 s to 1 m 44 s, over the last 35 successes: usual
+  rows read  69,695; usually 20,595 to 70,218, over the last 35 successes: usual
+
+Target definition
+  2026-12-23 02:12:10   added referrer_kind nvarchar(40) NULL; widened landing_page nvarchar(200) to nvarchar(400)
+  2026-11-10 08:00:00   first recorded: 11 columns
+
+Pipeline runs, the latest 10
+STARTED (UTC)        OUTCOME    DURATION  ROWS READ  NEWEST DATA  ENGINE  RUN                                   NOTE
+2026-12-24 02:54:43  succeeded  1 m 30 s  69,695     2026-12-23   0.4.0   01a2a5c6-d100-7000-8000-00000000002d
+2026-12-23 02:12:10  succeeded  1 m 43 s  65,029     2026-12-22   0.4.0   01a2a0a0-7500-7000-8000-00000000002c  definition changed
+2026-12-22 02:10:25  succeeded  1 m 39 s  62,818     2026-12-21   0.4.0   01a29b7a-1900-7000-8000-00000000002b
+2026-12-21 02:16:05  succeeded  1 m 27 s  23,446     2026-12-20   0.4.0   01a29653-bd00-7000-8000-00000000002a
+2026-12-20 02:15:11  succeeded  1 m 31 s  24,184     2026-12-19   0.4.0   01a2912d-6100-7000-8000-000000000029
+2026-12-19 02:17:03  succeeded  1 m 40 s  66,340     2026-12-18   0.3.0   01a28c07-0500-7000-8000-000000000028
+2026-12-18 02:16:19  succeeded  1 m 32 s  64,944     2026-12-17   0.3.0   01a286e0-a900-7000-8000-000000000027
+2026-12-17 02:18:28  succeeded  1 m 37 s  66,675     2026-12-16   0.3.0   01a281ba-4d00-7000-8000-000000000026
+2026-12-16 02:18:11  succeeded  1 m 34 s  61,885     2026-12-15   0.3.0   01a27c93-f100-7000-8000-000000000025
+2026-12-15 02:17:01  succeeded  1 m 38 s  65,021     2026-12-14   0.3.0   01a2776d-9500-7000-8000-000000000024
+exit 0

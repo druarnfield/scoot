@@ -1,0 +1,183 @@
+{
+  "project": "sales",
+  "environment": "prod",
+  "pipeline": {
+    "pipeline": "fact_orders",
+    "target": "dw.sales.fact_orders",
+    "outcome": "failed",
+    "run_id": "01a2a5c6-d100-7000-8000-00000000002d",
+    "started_at": "2026-12-24T02:53:01.152Z",
+    "duration_ms": 5454,
+    "rows_extracted": null,
+    "rows_inserted": null,
+    "rows_deleted": null,
+    "groups_replaced": null,
+    "error": {
+      "code": "extract_failed",
+      "message": "the source refused the query: ORA-00904: \"CHANNEL_CD\": invalid identifier",
+      "sql_error_number": null
+    },
+    "last_success_at": "2026-12-21T02:13:08.390Z",
+    "health": {
+      "findings": [
+        {
+          "code": "failing",
+          "message": "3 failures in a row since 22 Dec 02:08; the declaration changed just before the first"
+        },
+        {
+          "code": "stale",
+          "message": "the newest ordered_at is 2026-12-21 01:53:00, 3.3 days ago; the limit is 26 h"
+        }
+      ],
+      "failures": {
+        "in_a_row": 3,
+        "interrupted": 0,
+        "first_run_id": "01a29b7a-1900-7000-8000-00000000002b",
+        "first_started_at": "2026-12-22T02:08:49.392Z",
+        "first_error": {
+          "code": "extract_failed",
+          "message": "the source refused the query: ORA-00904: \"CHANNEL_CD\": invalid identifier",
+          "sql_error_number": null
+        },
+        "same_error_code": true,
+        "declaration_changed": true,
+        "engine_version_before": "0.4.0",
+        "engine_version_after": "0.4.0"
+      },
+      "freshness": {
+        "verdict": "stale",
+        "measured_by": "data",
+        "column": "ordered_at",
+        "newest_value": "2026-12-21 01:53:00",
+        "time_zone": "UTC",
+        "newest_at": "2026-12-21T01:53:00.000Z",
+        "age_seconds": 281220,
+        "limit_seconds": 93600,
+        "limit_from": "declaration"
+      },
+      "duration_ms": {
+        "verdict": "not_compared",
+        "actual": null,
+        "usual": null,
+        "runs_needed": 5
+      },
+      "stages_ms": [],
+      "rows_extracted": {
+        "verdict": "not_compared",
+        "actual": null,
+        "usual": null,
+        "runs_needed": 5
+      },
+      "overdue": null,
+      "definition_changed": null
+    }
+  },
+  "load_state": [
+    {
+      "kind": "watermark",
+      "column": "ordered_at",
+      "value": "2026-12-21 01:53:00",
+      "written_by_run": "01a29653-bd00-7000-8000-00000000002a",
+      "written_at": "2026-12-21T02:13:08Z"
+    }
+  ],
+  "definition_history": [
+    {
+      "at": "2026-11-10T08:00:00.000Z",
+      "run_id": null,
+      "changes": [
+        "first recorded: 17 columns"
+      ]
+    }
+  ],
+  "runs": [
+    {
+      "run_id": "01a2a5c6-d100-7000-8000-00000000002d",
+      "outcome": "failed",
+      "started_at": "2026-12-24T02:53:01.152Z",
+      "duration_ms": 5454,
+      "stages_ms": {
+        "apply": null,
+        "check": null,
+        "extract": 5454,
+        "load": null
+      },
+      "rows_extracted": null,
+      "rows_inserted": null,
+      "fresh_at": null,
+      "read_from": null,
+      "read_to": null,
+      "engine_version": "0.4.0",
+      "declaration_changed": false,
+      "definition_change": null,
+      "error_code": "extract_failed",
+      "error_message": "the source refused the query: ORA-00904: \"CHANNEL_CD\": invalid identifier"
+    },
+    {
+      "run_id": "01a2a0a0-7500-7000-8000-00000000002c",
+      "outcome": "failed",
+      "started_at": "2026-12-23T02:10:25.668Z",
+      "duration_ms": 4862,
+      "stages_ms": {
+        "apply": null,
+        "check": null,
+        "extract": 4862,
+        "load": null
+      },
+      "rows_extracted": null,
+      "rows_inserted": null,
+      "fresh_at": null,
+      "read_from": null,
+      "read_to": null,
+      "engine_version": "0.4.0",
+      "declaration_changed": false,
+      "definition_change": null,
+      "error_code": "extract_failed",
+      "error_message": "the source refused the query: ORA-00904: \"CHANNEL_CD\": invalid identifier"
+    },
+    {
+      "run_id": "01a29b7a-1900-7000-8000-00000000002b",
+      "outcome": "failed",
+      "started_at": "2026-12-22T02:08:49.392Z",
+      "duration_ms": 5466,
+      "stages_ms": {
+        "apply": null,
+        "check": null,
+        "extract": 5466,
+        "load": null
+      },
+      "rows_extracted": null,
+      "rows_inserted": null,
+      "fresh_at": null,
+      "read_from": null,
+      "read_to": null,
+      "engine_version": "0.4.0",
+      "declaration_changed": true,
+      "definition_change": null,
+      "error_code": "extract_failed",
+      "error_message": "the source refused the query: ORA-00904: \"CHANNEL_CD\": invalid identifier"
+    },
+    {
+      "run_id": "01a29653-bd00-7000-8000-00000000002a",
+      "outcome": "succeeded",
+      "started_at": "2026-12-21T02:09:50.364Z",
+      "duration_ms": 198026,
+      "stages_ms": {
+        "apply": 19802,
+        "check": 3960,
+        "extract": 108914,
+        "load": 65348
+      },
+      "rows_extracted": 32181,
+      "rows_inserted": 32181,
+      "fresh_at": "2026-12-21 01:53:00",
+      "read_from": "2026-12-20 01:53:00",
+      "read_to": "2026-12-21 01:53:00",
+      "engine_version": "0.4.0",
+      "declaration_changed": false,
+      "definition_change": null,
+      "error_code": null,
+      "error_message": null
+    }
+  ]
+}

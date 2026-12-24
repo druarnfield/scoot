@@ -1,0 +1,1171 @@
+{
+  "project": "sales",
+  "environment": "prod",
+  "state_schema_exists": true,
+  "read_at": "2026-12-24T08:00:00.000Z",
+  "run": null,
+  "fresh_check": null,
+  "pipelines": [
+    {
+      "pipeline": "dim_customer",
+      "target": "dw.sales.dim_customer",
+      "outcome": "succeeded",
+      "run_id": "01a2a5c6-d100-7000-8000-00000000002d",
+      "started_at": "2026-12-24T02:00:01.000Z",
+      "duration_ms": 37132,
+      "rows_extracted": 49740,
+      "rows_inserted": 49740,
+      "rows_deleted": 0,
+      "groups_replaced": null,
+      "error": null,
+      "last_success_at": "2026-12-24T02:00:38.132Z",
+      "health": {
+        "findings": [],
+        "failures": null,
+        "freshness": {
+          "verdict": "fresh",
+          "measured_by": "last_success",
+          "column": null,
+          "newest_value": null,
+          "time_zone": null,
+          "newest_at": "2026-12-24T02:00:38.132Z",
+          "age_seconds": 21561,
+          "limit_seconds": 93600,
+          "limit_from": "declaration"
+        },
+        "duration_ms": {
+          "verdict": "usual",
+          "actual": 37132,
+          "usual": {
+            "runs": 35,
+            "low": 37251,
+            "high": 44979
+          },
+          "runs_needed": 5
+        },
+        "stages_ms": [
+          {
+            "stage": "extract",
+            "verdict": "usual",
+            "actual": 20422,
+            "usual": {
+              "runs": 35,
+              "low": 20488,
+              "high": 24738
+            },
+            "runs_needed": 5
+          },
+          {
+            "stage": "check",
+            "verdict": "usual",
+            "actual": 742,
+            "usual": {
+              "runs": 35,
+              "low": 745,
+              "high": 899
+            },
+            "runs_needed": 5
+          },
+          {
+            "stage": "load",
+            "verdict": "usual",
+            "actual": 12253,
+            "usual": {
+              "runs": 35,
+              "low": 12292,
+              "high": 14843
+            },
+            "runs_needed": 5
+          },
+          {
+            "stage": "apply",
+            "verdict": "usual",
+            "actual": 3713,
+            "usual": {
+              "runs": 35,
+              "low": 3725,
+              "high": 4497
+            },
+            "runs_needed": 5
+          }
+        ],
+        "rows_extracted": {
+          "verdict": "usual",
+          "actual": 49740,
+          "usual": {
+            "runs": 35,
+            "low": 48515,
+            "high": 49705
+          },
+          "runs_needed": 5
+        },
+        "overdue": null,
+        "definition_changed": null
+      }
+    },
+    {
+      "pipeline": "dim_product",
+      "target": "dw.sales.dim_product",
+      "outcome": "succeeded",
+      "run_id": "01a2a5c6-d100-7000-8000-00000000002d",
+      "started_at": "2026-12-24T02:00:38.132Z",
+      "duration_ms": 13020,
+      "rows_extracted": 3102,
+      "rows_inserted": 3102,
+      "rows_deleted": 0,
+      "groups_replaced": null,
+      "error": null,
+      "last_success_at": "2026-12-24T02:00:51.152Z",
+      "health": {
+        "findings": [
+          {
+            "code": "rows_low",
+            "message": "read 3,102 rows; it usually reads 12,418 to 12,486"
+          }
+        ],
+        "failures": null,
+        "freshness": {
+          "verdict": "no_limit",
+          "measured_by": "last_success",
+          "column": null,
+          "newest_value": null,
+          "time_zone": null,
+          "newest_at": "2026-12-24T02:00:51.152Z",
+          "age_seconds": 21548,
+          "limit_seconds": null,
+          "limit_from": null
+        },
+        "duration_ms": {
+          "verdict": "usual",
+          "actual": 13020,
+          "usual": {
+            "runs": 35,
+            "low": 12697,
+            "high": 15392
+          },
+          "runs_needed": 5
+        },
+        "stages_ms": [
+          {
+            "stage": "extract",
+            "verdict": "usual",
+            "actual": 7161,
+            "usual": {
+              "runs": 35,
+              "low": 6983,
+              "high": 8465
+            },
+            "runs_needed": 5
+          },
+          {
+            "stage": "check",
+            "verdict": "usual",
+            "actual": 260,
+            "usual": {
+              "runs": 35,
+              "low": 253,
+              "high": 307
+            },
+            "runs_needed": 5
+          },
+          {
+            "stage": "load",
+            "verdict": "usual",
+            "actual": 4296,
+            "usual": {
+              "runs": 35,
+              "low": 4190,
+              "high": 5079
+            },
+            "runs_needed": 5
+          },
+          {
+            "stage": "apply",
+            "verdict": "usual",
+            "actual": 1302,
+            "usual": {
+              "runs": 35,
+              "low": 1269,
+              "high": 1539
+            },
+            "runs_needed": 5
+          }
+        ],
+        "rows_extracted": {
+          "verdict": "low",
+          "actual": 3102,
+          "usual": {
+            "runs": 35,
+            "low": 12418,
+            "high": 12486
+          },
+          "runs_needed": 5
+        },
+        "overdue": null,
+        "definition_changed": null
+      }
+    },
+    {
+      "pipeline": "dim_store",
+      "target": "dw.sales.dim_store",
+      "outcome": "succeeded",
+      "run_id": "01a2912d-6100-7000-8000-000000000029",
+      "started_at": "2026-12-20T02:00:57.466Z",
+      "duration_ms": 2886,
+      "rows_extracted": 412,
+      "rows_inserted": 412,
+      "rows_deleted": 0,
+      "groups_replaced": null,
+      "error": null,
+      "last_success_at": "2026-12-20T02:01:00.352Z",
+      "health": {
+        "findings": [
+          {
+            "code": "stale",
+            "message": "last loaded 4.2 days ago; the limit is 26 h"
+          },
+          {
+            "code": "overdue",
+            "message": "not run for 4.2 days; it usually runs at least every 24 h"
+          }
+        ],
+        "failures": null,
+        "freshness": {
+          "verdict": "stale",
+          "measured_by": "last_success",
+          "column": null,
+          "newest_value": null,
+          "time_zone": null,
+          "newest_at": "2026-12-20T02:01:00.352Z",
+          "age_seconds": 367139,
+          "limit_seconds": 93600,
+          "limit_from": "declaration"
+        },
+        "duration_ms": {
+          "verdict": "usual",
+          "actual": 2886,
+          "usual": {
+            "runs": 35,
+            "low": 2713,
+            "high": 3292
+          },
+          "runs_needed": 5
+        },
+        "stages_ms": [
+          {
+            "stage": "extract",
+            "verdict": "usual",
+            "actual": 1587,
+            "usual": {
+              "runs": 35,
+              "low": 1492,
+              "high": 1810
+            },
+            "runs_needed": 5
+          },
+          {
+            "stage": "check",
+            "verdict": "usual",
+            "actual": 57,
+            "usual": {
+              "runs": 35,
+              "low": 54,
+              "high": 65
+            },
+            "runs_needed": 5
+          },
+          {
+            "stage": "load",
+            "verdict": "usual",
+            "actual": 952,
+            "usual": {
+              "runs": 35,
+              "low": 895,
+              "high": 1086
+            },
+            "runs_needed": 5
+          },
+          {
+            "stage": "apply",
+            "verdict": "usual",
+            "actual": 288,
+            "usual": {
+              "runs": 35,
+              "low": 271,
+              "high": 329
+            },
+            "runs_needed": 5
+          }
+        ],
+        "rows_extracted": {
+          "verdict": "usual",
+          "actual": 412,
+          "usual": {
+            "runs": 35,
+            "low": 412,
+            "high": 412
+          },
+          "runs_needed": 5
+        },
+        "overdue": {
+          "since_last_start_seconds": 367142,
+          "usual_longest_seconds": 86406
+        },
+        "definition_changed": null
+      }
+    },
+    {
+      "pipeline": "events_web",
+      "target": "dw.web.events",
+      "outcome": "running",
+      "run_id": "01a2a6b0-46a0-7000-8000-00000000007a",
+      "started_at": "2026-12-24T06:15:01.000Z",
+      "duration_ms": null,
+      "rows_extracted": null,
+      "rows_inserted": null,
+      "rows_deleted": null,
+      "groups_replaced": null,
+      "error": null,
+      "last_success_at": "2026-12-24T05:18:29.793Z",
+      "health": {
+        "findings": [
+          {
+            "code": "running_long",
+            "message": "running for 1 h 44 m 59 s; it usually takes 3 m 14 s to 4 m 47 s"
+          }
+        ],
+        "failures": null,
+        "freshness": {
+          "verdict": "fresh",
+          "measured_by": "data",
+          "column": "occurred_at",
+          "newest_value": "2026-12-24 05:14:20",
+          "time_zone": "UTC",
+          "newest_at": "2026-12-24T05:14:20.000Z",
+          "age_seconds": 9940,
+          "limit_seconds": 10800,
+          "limit_from": "declaration"
+        },
+        "duration_ms": {
+          "verdict": "high",
+          "actual": 6299000,
+          "usual": {
+            "runs": 35,
+            "low": 194379,
+            "high": 287898
+          },
+          "runs_needed": 5
+        },
+        "stages_ms": [],
+        "rows_extracted": {
+          "verdict": "not_compared",
+          "actual": null,
+          "usual": null,
+          "runs_needed": 5
+        },
+        "overdue": null,
+        "definition_changed": null
+      }
+    },
+    {
+      "pipeline": "fact_budget",
+      "target": "dw.finance.fact_budget",
+      "outcome": "succeeded",
+      "run_id": "01a2360d-be00-7000-8000-000000000033",
+      "started_at": "2026-12-02T09:20:01.000Z",
+      "duration_ms": 8720,
+      "rows_extracted": 3658,
+      "rows_inserted": 3658,
+      "rows_deleted": 0,
+      "groups_replaced": null,
+      "error": null,
+      "last_success_at": "2026-12-02T09:20:09.720Z",
+      "health": {
+        "findings": [],
+        "failures": null,
+        "freshness": {
+          "verdict": "no_limit",
+          "measured_by": "last_success",
+          "column": null,
+          "newest_value": null,
+          "time_zone": null,
+          "newest_at": "2026-12-02T09:20:09.720Z",
+          "age_seconds": 1895990,
+          "limit_seconds": null,
+          "limit_from": null
+        },
+        "duration_ms": {
+          "verdict": "usual",
+          "actual": 8720,
+          "usual": {
+            "runs": 5,
+            "low": 7922,
+            "high": 8725
+          },
+          "runs_needed": 5
+        },
+        "stages_ms": [
+          {
+            "stage": "extract",
+            "verdict": "usual",
+            "actual": 4796,
+            "usual": {
+              "runs": 5,
+              "low": 4357,
+              "high": 4799
+            },
+            "runs_needed": 5
+          },
+          {
+            "stage": "check",
+            "verdict": "usual",
+            "actual": 174,
+            "usual": {
+              "runs": 5,
+              "low": 158,
+              "high": 174
+            },
+            "runs_needed": 5
+          },
+          {
+            "stage": "load",
+            "verdict": "usual",
+            "actual": 2877,
+            "usual": {
+              "runs": 5,
+              "low": 2614,
+              "high": 2879
+            },
+            "runs_needed": 5
+          },
+          {
+            "stage": "apply",
+            "verdict": "usual",
+            "actual": 872,
+            "usual": {
+              "runs": 5,
+              "low": 792,
+              "high": 872
+            },
+            "runs_needed": 5
+          }
+        ],
+        "rows_extracted": {
+          "verdict": "usual",
+          "actual": 3658,
+          "usual": {
+            "runs": 5,
+            "low": 3536,
+            "high": 3621
+          },
+          "runs_needed": 5
+        },
+        "overdue": null,
+        "definition_changed": null
+      }
+    },
+    {
+      "pipeline": "fact_invoices",
+      "target": "dw.finance.fact_invoices",
+      "outcome": "succeeded",
+      "run_id": "01a2a5c6-d100-7000-8000-00000000002d",
+      "started_at": "2026-12-24T02:00:51.152Z",
+      "duration_ms": 3130000,
+      "rows_extracted": 311227,
+      "rows_inserted": 311227,
+      "rows_deleted": 0,
+      "groups_replaced": null,
+      "error": null,
+      "last_success_at": "2026-12-24T02:53:01.152Z",
+      "health": {
+        "findings": [
+          {
+            "code": "slow",
+            "message": "took 52 m 10 s; it usually takes 7 m 56 s to 10 m 03 s; extract took 48 m 30 s, usually 4 m 21 s to 5 m 32 s"
+          }
+        ],
+        "failures": null,
+        "freshness": {
+          "verdict": "fresh",
+          "measured_by": "data",
+          "column": "invoice_date",
+          "newest_value": "2026-12-23",
+          "time_zone": "UTC",
+          "newest_at": "2026-12-24T00:00:00.000Z",
+          "age_seconds": 28800,
+          "limit_seconds": 93600,
+          "limit_from": "declaration"
+        },
+        "duration_ms": {
+          "verdict": "high",
+          "actual": 3130000,
+          "usual": {
+            "runs": 35,
+            "low": 476150,
+            "high": 603644
+          },
+          "runs_needed": 5
+        },
+        "stages_ms": [
+          {
+            "stage": "extract",
+            "verdict": "high",
+            "actual": 2910900,
+            "usual": {
+              "runs": 35,
+              "low": 261882,
+              "high": 332004
+            },
+            "runs_needed": 5
+          },
+          {
+            "stage": "check",
+            "verdict": "usual",
+            "actual": 9390,
+            "usual": {
+              "runs": 35,
+              "low": 9523,
+              "high": 12072
+            },
+            "runs_needed": 5
+          },
+          {
+            "stage": "load",
+            "verdict": "usual",
+            "actual": 156500,
+            "usual": {
+              "runs": 35,
+              "low": 157129,
+              "high": 199202
+            },
+            "runs_needed": 5
+          },
+          {
+            "stage": "apply",
+            "verdict": "usual",
+            "actual": 53210,
+            "usual": {
+              "runs": 35,
+              "low": 47615,
+              "high": 60364
+            },
+            "runs_needed": 5
+          }
+        ],
+        "rows_extracted": {
+          "verdict": "usual",
+          "actual": 311227,
+          "usual": {
+            "runs": 35,
+            "low": 291572,
+            "high": 327251
+          },
+          "runs_needed": 5
+        },
+        "overdue": null,
+        "definition_changed": null
+      }
+    },
+    {
+      "pipeline": "fact_orders",
+      "target": "dw.sales.fact_orders",
+      "outcome": "failed",
+      "run_id": "01a2a5c6-d100-7000-8000-00000000002d",
+      "started_at": "2026-12-24T02:53:01.152Z",
+      "duration_ms": 5454,
+      "rows_extracted": null,
+      "rows_inserted": null,
+      "rows_deleted": null,
+      "groups_replaced": null,
+      "error": {
+        "code": "extract_failed",
+        "message": "the source refused the query: ORA-00904: \"CHANNEL_CD\": invalid identifier",
+        "sql_error_number": null
+      },
+      "last_success_at": "2026-12-21T02:13:08.390Z",
+      "health": {
+        "findings": [
+          {
+            "code": "failing",
+            "message": "3 failures in a row since 22 Dec 02:08; the declaration changed just before the first"
+          },
+          {
+            "code": "stale",
+            "message": "the newest ordered_at is 2026-12-21 01:53:00, 3.3 days ago; the limit is 26 h"
+          }
+        ],
+        "failures": {
+          "in_a_row": 3,
+          "interrupted": 0,
+          "first_run_id": "01a29b7a-1900-7000-8000-00000000002b",
+          "first_started_at": "2026-12-22T02:08:49.392Z",
+          "first_error": {
+            "code": "extract_failed",
+            "message": "the source refused the query: ORA-00904: \"CHANNEL_CD\": invalid identifier",
+            "sql_error_number": null
+          },
+          "same_error_code": true,
+          "declaration_changed": true,
+          "engine_version_before": "0.4.0",
+          "engine_version_after": "0.4.0"
+        },
+        "freshness": {
+          "verdict": "stale",
+          "measured_by": "data",
+          "column": "ordered_at",
+          "newest_value": "2026-12-21 01:53:00",
+          "time_zone": "UTC",
+          "newest_at": "2026-12-21T01:53:00.000Z",
+          "age_seconds": 281220,
+          "limit_seconds": 93600,
+          "limit_from": "declaration"
+        },
+        "duration_ms": {
+          "verdict": "not_compared",
+          "actual": null,
+          "usual": null,
+          "runs_needed": 5
+        },
+        "stages_ms": [],
+        "rows_extracted": {
+          "verdict": "not_compared",
+          "actual": null,
+          "usual": null,
+          "runs_needed": 5
+        },
+        "overdue": null,
+        "definition_changed": null
+      }
+    },
+    {
+      "pipeline": "fact_payments",
+      "target": "dw.finance.fact_payments",
+      "outcome": "succeeded",
+      "run_id": "01a2a5c6-d100-7000-8000-00000000002d",
+      "started_at": "2026-12-24T02:53:06.606Z",
+      "duration_ms": 2100,
+      "rows_extracted": 0,
+      "rows_inserted": 0,
+      "rows_deleted": 0,
+      "groups_replaced": null,
+      "error": null,
+      "last_success_at": "2026-12-24T02:53:08.706Z",
+      "health": {
+        "findings": [
+          {
+            "code": "stale",
+            "message": "the newest paid_at is 2026-12-20 20:57:00, 3.3 days ago; the limit is 26 h"
+          },
+          {
+            "code": "rows_low",
+            "message": "read 0 rows; it usually reads 6,616 to 22,828"
+          }
+        ],
+        "failures": null,
+        "freshness": {
+          "verdict": "stale",
+          "measured_by": "data",
+          "column": "paid_at",
+          "newest_value": "2026-12-20 20:57:00",
+          "time_zone": "America/New_York",
+          "newest_at": "2026-12-21T01:57:00.000Z",
+          "age_seconds": 280980,
+          "limit_seconds": 93600,
+          "limit_from": "declaration"
+        },
+        "duration_ms": {
+          "verdict": "low",
+          "actual": 2100,
+          "usual": {
+            "runs": 35,
+            "low": 67587,
+            "high": 82356
+          },
+          "runs_needed": 5
+        },
+        "stages_ms": [
+          {
+            "stage": "extract",
+            "verdict": "low",
+            "actual": 1155,
+            "usual": {
+              "runs": 35,
+              "low": 37173,
+              "high": 45296
+            },
+            "runs_needed": 5
+          },
+          {
+            "stage": "check",
+            "verdict": "low",
+            "actual": 42,
+            "usual": {
+              "runs": 35,
+              "low": 1351,
+              "high": 1647
+            },
+            "runs_needed": 5
+          },
+          {
+            "stage": "load",
+            "verdict": "low",
+            "actual": 693,
+            "usual": {
+              "runs": 35,
+              "low": 22303,
+              "high": 27177
+            },
+            "runs_needed": 5
+          },
+          {
+            "stage": "apply",
+            "verdict": "low",
+            "actual": 210,
+            "usual": {
+              "runs": 35,
+              "low": 6758,
+              "high": 8235
+            },
+            "runs_needed": 5
+          }
+        ],
+        "rows_extracted": {
+          "verdict": "low",
+          "actual": 0,
+          "usual": {
+            "runs": 35,
+            "low": 6616,
+            "high": 22828
+          },
+          "runs_needed": 5
+        },
+        "overdue": null,
+        "definition_changed": null
+      }
+    },
+    {
+      "pipeline": "fact_returns",
+      "target": "dw.sales.fact_returns",
+      "outcome": null,
+      "run_id": null,
+      "started_at": null,
+      "duration_ms": null,
+      "rows_extracted": null,
+      "rows_inserted": null,
+      "rows_deleted": null,
+      "groups_replaced": null,
+      "error": null,
+      "last_success_at": null,
+      "health": {
+        "findings": [
+          {
+            "code": "never_run",
+            "message": "never run in this environment"
+          }
+        ],
+        "failures": null,
+        "freshness": {
+          "verdict": "unknown",
+          "measured_by": "last_success",
+          "column": null,
+          "newest_value": null,
+          "time_zone": null,
+          "newest_at": null,
+          "age_seconds": null,
+          "limit_seconds": null,
+          "limit_from": null
+        },
+        "duration_ms": {
+          "verdict": "not_compared",
+          "actual": null,
+          "usual": null,
+          "runs_needed": 5
+        },
+        "stages_ms": [],
+        "rows_extracted": {
+          "verdict": "not_compared",
+          "actual": null,
+          "usual": null,
+          "runs_needed": 5
+        },
+        "overdue": null,
+        "definition_changed": null
+      }
+    },
+    {
+      "pipeline": "fact_shipments",
+      "target": "dw.sales.fact_shipments",
+      "outcome": "succeeded",
+      "run_id": "01a2a5c6-d100-7000-8000-00000000002d",
+      "started_at": "2026-12-24T02:53:08.706Z",
+      "duration_ms": 65207,
+      "rows_extracted": 225200,
+      "rows_inserted": 225200,
+      "rows_deleted": 0,
+      "groups_replaced": null,
+      "error": null,
+      "last_success_at": "2026-12-24T02:54:13.913Z",
+      "health": {
+        "findings": [
+          {
+            "code": "freshness_unknown",
+            "message": "the newest delivered_on is 9999-12-31, which is in the future: it cannot say how fresh the data is"
+          }
+        ],
+        "failures": null,
+        "freshness": {
+          "verdict": "unknown",
+          "measured_by": "data",
+          "column": "delivered_on",
+          "newest_value": "9999-12-31",
+          "time_zone": "UTC",
+          "newest_at": null,
+          "age_seconds": null,
+          "limit_seconds": 172800,
+          "limit_from": "declaration"
+        },
+        "duration_ms": {
+          "verdict": "usual",
+          "actual": 65207,
+          "usual": {
+            "runs": 35,
+            "low": 60515,
+            "high": 72406
+          },
+          "runs_needed": 5
+        },
+        "stages_ms": [
+          {
+            "stage": "extract",
+            "verdict": "usual",
+            "actual": 35863,
+            "usual": {
+              "runs": 35,
+              "low": 33283,
+              "high": 39823
+            },
+            "runs_needed": 5
+          },
+          {
+            "stage": "check",
+            "verdict": "usual",
+            "actual": 1304,
+            "usual": {
+              "runs": 35,
+              "low": 1210,
+              "high": 1448
+            },
+            "runs_needed": 5
+          },
+          {
+            "stage": "load",
+            "verdict": "usual",
+            "actual": 21518,
+            "usual": {
+              "runs": 35,
+              "low": 19970,
+              "high": 23894
+            },
+            "runs_needed": 5
+          },
+          {
+            "stage": "apply",
+            "verdict": "usual",
+            "actual": 6520,
+            "usual": {
+              "runs": 35,
+              "low": 6051,
+              "high": 7240
+            },
+            "runs_needed": 5
+          }
+        ],
+        "rows_extracted": {
+          "verdict": "usual",
+          "actual": 225200,
+          "usual": {
+            "runs": 35,
+            "low": 197200,
+            "high": 224400
+          },
+          "runs_needed": 5
+        },
+        "overdue": null,
+        "definition_changed": null
+      }
+    },
+    {
+      "pipeline": "fact_stock",
+      "target": "dw.sales.fact_stock",
+      "outcome": "failed",
+      "run_id": "01a2a5c6-d100-7000-8000-00000000002d",
+      "started_at": "2026-12-24T02:54:13.913Z",
+      "duration_ms": 29542,
+      "rows_extracted": null,
+      "rows_inserted": null,
+      "rows_deleted": null,
+      "groups_replaced": null,
+      "error": {
+        "code": "check_failed",
+        "message": "column qty_on_hand: 14 rows hold a value outside decimal(9,2)",
+        "sql_error_number": null
+      },
+      "last_success_at": "2026-12-19T02:17:03.223Z",
+      "health": {
+        "findings": [
+          {
+            "code": "failing",
+            "message": "5 failures in a row since 20 Dec 02:14; the declaration had not changed, but the engine went from 0.3.0 to 0.4.0"
+          }
+        ],
+        "failures": {
+          "in_a_row": 5,
+          "interrupted": 0,
+          "first_run_id": "01a2912d-6100-7000-8000-000000000029",
+          "first_started_at": "2026-12-20T02:14:42.558Z",
+          "first_error": {
+            "code": "check_failed",
+            "message": "column qty_on_hand: 14 rows hold a value outside decimal(9,2)",
+            "sql_error_number": null
+          },
+          "same_error_code": true,
+          "declaration_changed": false,
+          "engine_version_before": "0.3.0",
+          "engine_version_after": "0.4.0"
+        },
+        "freshness": {
+          "verdict": "no_limit",
+          "measured_by": "last_success",
+          "column": null,
+          "newest_value": null,
+          "time_zone": null,
+          "newest_at": "2026-12-19T02:17:03.223Z",
+          "age_seconds": 452576,
+          "limit_seconds": null,
+          "limit_from": null
+        },
+        "duration_ms": {
+          "verdict": "not_compared",
+          "actual": null,
+          "usual": null,
+          "runs_needed": 5
+        },
+        "stages_ms": [],
+        "rows_extracted": {
+          "verdict": "not_compared",
+          "actual": null,
+          "usual": null,
+          "runs_needed": 5
+        },
+        "overdue": null,
+        "definition_changed": null
+      }
+    },
+    {
+      "pipeline": "fact_visits",
+      "target": "dw.web.fact_visits",
+      "outcome": "succeeded",
+      "run_id": "01a2a5c6-d100-7000-8000-00000000002d",
+      "started_at": "2026-12-24T02:54:43.455Z",
+      "duration_ms": 90894,
+      "rows_extracted": 69695,
+      "rows_inserted": 69695,
+      "rows_deleted": 0,
+      "groups_replaced": null,
+      "error": null,
+      "last_success_at": "2026-12-24T02:56:14.349Z",
+      "health": {
+        "findings": [
+          {
+            "code": "definition_changed",
+            "message": "the target definition changed on 23 Dec 02:12: added referrer_kind nvarchar(40) NULL; widened landing_page nvarchar(200) to nvarchar(400)"
+          }
+        ],
+        "failures": null,
+        "freshness": {
+          "verdict": "fresh",
+          "measured_by": "data",
+          "column": "visit_date",
+          "newest_value": "2026-12-23",
+          "time_zone": "UTC",
+          "newest_at": "2026-12-24T00:00:00.000Z",
+          "age_seconds": 28800,
+          "limit_seconds": 93600,
+          "limit_from": "declaration"
+        },
+        "duration_ms": {
+          "verdict": "usual",
+          "actual": 90894,
+          "usual": {
+            "runs": 35,
+            "low": 86385,
+            "high": 104093
+          },
+          "runs_needed": 5
+        },
+        "stages_ms": [
+          {
+            "stage": "extract",
+            "verdict": "usual",
+            "actual": 49991,
+            "usual": {
+              "runs": 35,
+              "low": 47511,
+              "high": 57251
+            },
+            "runs_needed": 5
+          },
+          {
+            "stage": "check",
+            "verdict": "usual",
+            "actual": 1817,
+            "usual": {
+              "runs": 35,
+              "low": 1727,
+              "high": 2081
+            },
+            "runs_needed": 5
+          },
+          {
+            "stage": "load",
+            "verdict": "usual",
+            "actual": 29995,
+            "usual": {
+              "runs": 35,
+              "low": 28507,
+              "high": 34350
+            },
+            "runs_needed": 5
+          },
+          {
+            "stage": "apply",
+            "verdict": "usual",
+            "actual": 9089,
+            "usual": {
+              "runs": 35,
+              "low": 8638,
+              "high": 10409
+            },
+            "runs_needed": 5
+          }
+        ],
+        "rows_extracted": {
+          "verdict": "usual",
+          "actual": 69695,
+          "usual": {
+            "runs": 35,
+            "low": 20595,
+            "high": 70218
+          },
+          "runs_needed": 5
+        },
+        "overdue": null,
+        "definition_changed": {
+          "at": "2026-12-23T02:12:10.687Z",
+          "run_id": "01a2a0a0-7500-7000-8000-00000000002c",
+          "changes": [
+            "added referrer_kind nvarchar(40) NULL",
+            "widened landing_page nvarchar(200) to nvarchar(400)"
+          ]
+        }
+      }
+    },
+    {
+      "pipeline": "ref_regions",
+      "target": "dw.ref.regions",
+      "outcome": "succeeded",
+      "run_id": "01a2a5c6-d100-7000-8000-00000000002d",
+      "started_at": "2026-12-24T02:56:14.349Z",
+      "duration_ms": 1193,
+      "rows_extracted": 42,
+      "rows_inserted": 42,
+      "rows_deleted": 0,
+      "groups_replaced": null,
+      "error": null,
+      "last_success_at": "2026-12-24T02:56:15.542Z",
+      "health": {
+        "findings": [],
+        "failures": null,
+        "freshness": {
+          "verdict": "no_limit",
+          "measured_by": "last_success",
+          "column": null,
+          "newest_value": null,
+          "time_zone": null,
+          "newest_at": "2026-12-24T02:56:15.542Z",
+          "age_seconds": 18224,
+          "limit_seconds": null,
+          "limit_from": null
+        },
+        "duration_ms": {
+          "verdict": "too_little_history",
+          "actual": 1193,
+          "usual": {
+            "runs": 2,
+            "low": 1073,
+            "high": 1088
+          },
+          "runs_needed": 5
+        },
+        "stages_ms": [
+          {
+            "stage": "extract",
+            "verdict": "too_little_history",
+            "actual": 656,
+            "usual": {
+              "runs": 2,
+              "low": 590,
+              "high": 598
+            },
+            "runs_needed": 5
+          },
+          {
+            "stage": "check",
+            "verdict": "too_little_history",
+            "actual": 23,
+            "usual": {
+              "runs": 2,
+              "low": 21,
+              "high": 21
+            },
+            "runs_needed": 5
+          },
+          {
+            "stage": "load",
+            "verdict": "too_little_history",
+            "actual": 393,
+            "usual": {
+              "runs": 2,
+              "low": 354,
+              "high": 359
+            },
+            "runs_needed": 5
+          },
+          {
+            "stage": "apply",
+            "verdict": "too_little_history",
+            "actual": 119,
+            "usual": {
+              "runs": 2,
+              "low": 107,
+              "high": 108
+            },
+            "runs_needed": 5
+          }
+        ],
+        "rows_extracted": {
+          "verdict": "too_little_history",
+          "actual": 42,
+          "usual": {
+            "runs": 2,
+            "low": 42,
+            "high": 42
+          },
+          "runs_needed": 5
+        },
+        "overdue": null,
+        "definition_changed": null
+      }
+    }
+  ]
+}
