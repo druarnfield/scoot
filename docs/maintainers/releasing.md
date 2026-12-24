@@ -62,6 +62,8 @@ It is semver, and the git tag is it with a `v` in front.
 
 6. Once it is published, save its records ([below](#saving-a-releases-records)), before another migration is written.
 
+   When the release is the first to hold a migration that builds an index, add to its notes what the next run will do and how long it may take. The text for migration 2 is in [The run record's indexes](run-record-indexes.md#for-the-release-notes).
+
 A release is complete only when the image and both archives are there. Look at the first one made by a changed workflow: the notes open with the GCC of `scoot.exe`.
 
 **Nothing is published twice.** If a run fails half way, run it again ("Re-run failed jobs", or all of them): it adds what is missing and replaces nothing.

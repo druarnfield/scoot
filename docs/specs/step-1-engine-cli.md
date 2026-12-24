@@ -486,6 +486,8 @@ The declaration's fingerprint and the source's three columns were added by #272.
 | `rows_deleted` | Rows the target held before, from table metadata | 0 | Rows removed from replaced groups |
 | `groups_replaced` | NULL | NULL | Groups present in the extract |
 
+**Indexes (#278).** Beside their primary keys, `runs` has three indexes and `pipeline_runs` two, chosen by measuring the queries scoot sends: for the run key's check, the marking of dead runs, plain `status`, `status --runs` and `status --history`. What each serves and costs: [The run record's indexes](../maintainers/run-record-indexes.md).
+
 **`targets`**: one row per managed target. This row is what makes a target managed and what the strategy-or-grouping guard reads.
 
 | Column | Holds |
