@@ -327,8 +327,8 @@ func rowsOf(t *testing.T, f *testdb.Fixture, runID string) string {
 }
 
 func TestARunMarksTheRowsOfDeadRunsInterruptedBeforeItStarts(t *testing.T) {
-	// Not parallel: a sweep passes over a row that another session holds
-	// locked and leaves it to the next one, and the clean-up of every other
+	// Not parallel: marking dead runs passes over a row that another session
+	// holds locked and leaves it to the next run, and the clean-up of every other
 	// test, a DELETE by project in the same state schema, locks each row it
 	// reads.
 	f := testdb.New(t)
@@ -380,7 +380,7 @@ func TestARunMarksTheRowsOfDeadRunsInterruptedBeforeItStarts(t *testing.T) {
 			t.Errorf("run %s:\n got %s\nwant %s", id, got, want)
 		}
 	}
-	// The log says what was swept.
+	// The log says what was marked.
 	var said bool
 	for _, ev := range sink.list {
 		if ev.Event == engine.EventLog && ev.Level == engine.LevelWarn && strings.Contains(ev.Message, "1 earlier run and 2 pipeline runs") {
@@ -391,7 +391,7 @@ func TestARunMarksTheRowsOfDeadRunsInterruptedBeforeItStarts(t *testing.T) {
 		t.Errorf("no warning says what was marked interrupted: %v", sink.kinds())
 	}
 
-	// Once the live run's process is gone its rows are swept too.
+	// Once the live run's process is gone its rows are marked too.
 	holder.Rollback()
 	if _, _, err := runIn(t, f, dir); err != nil {
 		t.Fatal(err)

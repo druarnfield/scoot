@@ -287,7 +287,7 @@ func TestExeStopsCleanlyOnCtrlCAndExits130(t *testing.T) {
 }
 
 // Task Manager ends a process with TerminateProcess, and so does Go's Kill.
-func TestExeKilledIsADeadRunTheNextRunSweeps(t *testing.T) {
+func TestExeKilledIsADeadRunTheNextRunMarksInterrupted(t *testing.T) {
 	path := exe(t)
 	l := startLoading(t, func(dir string, vars map[string]string) *exec.Cmd {
 		cmd := exec.Command(path, "run")
@@ -303,7 +303,7 @@ func TestExeKilledIsADeadRunTheNextRunSweeps(t *testing.T) {
 	}
 	next := l.nextRunIsWhole(t)
 	if !strings.Contains(next.stderr, "marked 1 earlier run and 1 pipeline run as interrupted") {
-		t.Errorf("the next run does not say it swept the dead run:\n%s", next.stderr)
+		t.Errorf("the next run does not say it marked the dead run:\n%s", next.stderr)
 	}
 }
 

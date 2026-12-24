@@ -163,7 +163,7 @@ func TestImageInterruption(t *testing.T) {
 		}
 	})
 
-	t.Run("a killed run holds no lock, and the next run sweeps its rows and removes its load table", func(t *testing.T) {
+	t.Run("a killed run holds no lock, and the next run marks its rows interrupted and removes its load table", func(t *testing.T) {
 		t.Parallel()
 		f := testdb.New(t)
 		dir := growingSource(t, f)
@@ -192,7 +192,7 @@ func TestImageInterruption(t *testing.T) {
 			t.Fatalf("the next run: exit %d\n%s", next.code, next.stderr)
 		}
 		if !strings.Contains(next.stderr, "marked 1 earlier run and 1 pipeline run as interrupted") {
-			t.Errorf("the next run does not say it swept the dead run:\n%s", next.stderr)
+			t.Errorf("the next run does not say it marked the dead run:\n%s", next.stderr)
 		}
 		rows := f.Query("SELECT r.outcome AS run_outcome, pr.outcome AS pipeline_outcome FROM _scoot.runs r JOIN _scoot.pipeline_runs pr ON pr.run_id = r.run_id WHERE r.run_id = N'" + killed + "'")
 		if len(rows) != 1 || mssql.String(rows[0][0]) != "interrupted" || mssql.String(rows[0][1]) != "interrupted" {
