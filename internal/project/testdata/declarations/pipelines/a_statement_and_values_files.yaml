@@ -1,0 +1,6 @@
+source: sales_cube
+query_file: sales_by_month.dax
+chunks:
+  query_file: months.dax
+target: stg.sales
+strategy: full

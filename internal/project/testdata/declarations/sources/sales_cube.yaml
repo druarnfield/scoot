@@ -1,0 +1,5 @@
+type: ssas
+host: {env: CUBE_HOST}
+database: Sales
+user: {env: CUBE_USER}
+password: {env: CUBE_PASSWORD}

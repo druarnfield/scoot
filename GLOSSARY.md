@@ -96,6 +96,10 @@ _Avoid_: Reconcile, resync, backfill; "reread" for this (a reread compares nothi
 A hash and row count that stand for all the rows of one group, or of a whole target under full, by which a pipeline run tells whether they have changed since they were last loaded. It is load state.
 _Avoid_: Checksum, signature (a signature proves who sent a message), row hash (a fingerprint covers a group)
 
+**Fingerprint of the declaration**:
+A hash of the text of a pipeline's files, which each pipeline run records, by which to tell whether the declaration changed between two of them. It only informs, and is not load state.
+_Avoid_: "Fingerprint" alone (a fingerprint covers a target's rows)
+
 ### Target tables
 
 **Target definition**:

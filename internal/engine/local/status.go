@@ -115,7 +115,7 @@ func (e *Engine) Status(ctx context.Context, req engine.StatusRequest) (result e
 // never run when there is none.
 func pipelineStatus(pipeline, target string, rec *state.Recorded) engine.PipelineStatus {
 	if rec == nil {
-		return engine.PipelineStatus{Pipeline: pipeline, Target: target, RecordedValues: engine.RecordedValues{GroupBy: []string{}}}
+		return engine.PipelineStatus{Pipeline: pipeline, Target: target, RecordedValues: engine.RecordedValues{GroupBy: []string{}, NotRecorded: []string{}}}
 	}
 	outcome := engine.Outcome(rec.Outcome)
 	runID, started := rec.RunID, rfc3339(rec.StartedAt)

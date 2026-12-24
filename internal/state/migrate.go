@@ -83,6 +83,13 @@ var migrations = [][]string{
 	{
 		// The pipeline run's run holds the project.
 		`ALTER TABLE _scoot.pipeline_runs DROP COLUMN project`,
+		// What a pipeline declares as its source object may be of any
+		// length, and recording it must not fail a run.
+		`ALTER TABLE _scoot.pipeline_runs ADD
+	declaration_fingerprint nchar(64) NULL,
+	source nvarchar(128) NULL,
+	source_kind nvarchar(20) NULL,
+	source_object nvarchar(max) NULL`,
 	},
 }
 

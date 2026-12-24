@@ -112,6 +112,13 @@ func checkShown(t *testing.T, got engine.PipelineStatus, want savedPipelineRun) 
 			t.Errorf("%s in run %s: %s = %v, want %v", want.pipeline, want.run, name, pair.got, pair.want)
 		}
 	}
+	// What engines before the second version of the state schema never
+	// recorded is said to be so, and is no empty value.
+	if got.DeclarationFingerprint != nil || got.Source != nil || got.SourceKind != nil || got.SourceObject != nil ||
+		!slices.Equal(got.NotRecorded, []string{"declaration_fingerprint", "source", "source_kind", "source_object"}) {
+		t.Errorf("%s in run %s: fingerprint of the declaration %s, source %s, not recorded %q; want none, and each named as not recorded",
+			want.pipeline, want.run, text(got.DeclarationFingerprint), text(got.Source), got.NotRecorded)
+	}
 	switch {
 	case (got.Error != nil) != (want.errorCode != ""):
 		t.Errorf("%s in run %s: error %+v, want %q", want.pipeline, want.run, got.Error, want.errorCode)

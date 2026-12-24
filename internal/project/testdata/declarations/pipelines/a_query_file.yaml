@@ -1,0 +1,4 @@
+source: shop
+query_file: finance/returns.sql
+target: stg.returns
+strategy: full

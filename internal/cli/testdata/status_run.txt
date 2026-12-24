@@ -6,16 +6,24 @@ Engine version 1.4.0   no full refresh   invoked by etl@loader-1
 PIPELINE      OUTCOME      STARTED (UTC)        DURATION       ROWS IN
 dim_customer  failed       2024-03-05 02:00:01  1 m 23 s       -
     load_failed: a slice of the load failed: [2628] String or binary data would be truncated.
+    source: crm (oracle), CRM.CUSTOMER
     strategy: full
     stages: extract 1 m 20 s, check 12 ms
+    fingerprint of the declaration: f7746f1c294c1cbcf0f54a6de854fccde3f184dd69a867180c9c28e6f7b81eca
 fact_orders   succeeded    2024-03-05 02:00:01  1 h 02 m 05 s  1,234,567
+    source: erp (sqlserver), a query
     strategy: group_replace by Order Month, region
     stages: extract 1 h 00 m 00 s, check 950 ms, load 2 m 02 s, apply 1.5 s
     rows discarded: no
     definition change: added column channel nvarchar(20); added the clustered index on Order Month
+    fingerprint of the declaration: c4825d6e3935327574af794ebe8bece8f678bde8f957cd402dd57464307ca0a8
 fact_stock    interrupted  2024-03-04 02:00:00  -              -
     interrupted: its run ended before it recorded another outcome
+    source: not recorded
     strategy: append
+    fingerprint of the declaration: not recorded
 ref_regions   skipped      2024-03-05 02:00:01  0 ms           -
     skip reason: already succeeded in an earlier run under the run key "2024-03-05"
+    source: crm (oracle), REF.REGIONS
     strategy: full
+    fingerprint of the declaration: 15b6b1036cc63842aabe6de056b4807291826f557381ac772ecd98428a52651c
