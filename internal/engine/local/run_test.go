@@ -248,7 +248,7 @@ func TestTheFirstRunOfAFullPipelineCreatesAndLoadsItsTarget(t *testing.T) {
 			t.Errorf("finished_at is %s in the row and %s in the result", got, result.FinishedAt)
 		}
 
-		rows = f.Query(`SELECT project, target, strategy, group_by, discarded, started_at, finished_at, outcome, skip_reason,
+		rows = f.Query(`SELECT run_id, target, strategy, group_by, discarded, started_at, finished_at, outcome, skip_reason,
 				extract_ms, check_ms, load_ms, apply_ms, rows_extracted, rows_inserted, rows_deleted, groups_replaced,
 				definition_change, error_code, error_number, error_message
 			FROM _scoot.pipeline_runs WHERE run_id = N'` + result.RunID + `' AND pipeline = N'orders'`)
@@ -256,7 +256,7 @@ func TestTheFirstRunOfAFullPipelineCreatesAndLoadsItsTarget(t *testing.T) {
 			t.Fatalf("%d pipeline_runs rows", len(rows))
 		}
 		p := rows[0]
-		if mssql.String(p[0]) != f.Project || mssql.String(p[1]) != target || mssql.String(p[2]) != "full" || !mssql.Null(p[3]) ||
+		if mssql.String(p[0]) != result.RunID || mssql.String(p[1]) != target || mssql.String(p[2]) != "full" || !mssql.Null(p[3]) ||
 			mssql.Bool(p[4]) || mssql.Null(p[5]) || mssql.Null(p[6]) || mssql.String(p[7]) != "succeeded" || !mssql.Null(p[8]) {
 			t.Errorf("pipeline_runs row: %v", p)
 		}
