@@ -31,7 +31,7 @@ import (
 // where they do not (READ_COMMITTED_SNAPSHOT) it sees the version from
 // before that migration.
 func CheckVersion(ctx context.Context, r mssql.Executor, wait time.Duration) error {
-	return checkVersion(ctx, r, "", wait)
+	return migrating(checkVersion(ctx, r, "", wait), wait)
 }
 
 // HoldVersion is CheckVersion inside a transaction, and keeps the version as
@@ -43,13 +43,22 @@ func CheckVersion(ctx context.Context, r mssql.Executor, wait time.Duration) err
 // HOLDLOCK is what holds the version, and what makes the read take a lock at
 // all in a database with READ_COMMITTED_SNAPSHOT on.
 func HoldVersion(ctx context.Context, tx *mssql.Tx, wait time.Duration) error {
-	return checkVersion(ctx, tx, " WITH (HOLDLOCK)", wait)
+	return migrating(checkVersion(ctx, tx, holding, wait), wait)
+}
+
+// holding is the hint of a read that keeps what it read as it is until its
+// transaction ends.
+const holding = " WITH (HOLDLOCK)"
+
+// migrating words a version check that waited too long.
+func migrating(err error, wait time.Duration) error {
+	return timedOut(err, "a run of another engine was migrating the state schema and was not done", lockWaited(wait))
 }
 
 func checkVersion(ctx context.Context, r mssql.Executor, hint string, wait time.Duration) error {
 	rows, err := r.Query(ctx, limited(wait, "SELECT MAX(version) AS version FROM _scoot.schema_version"+hint))
 	if err != nil {
-		return timedOut(err, "a run of another engine was migrating the state schema and was not done", wait)
+		return err
 	}
 	var version int64
 	if len(rows) == 1 {
@@ -75,12 +84,19 @@ const recordsWait = 5 * time.Second
 // returns waits at most lockWait for a lock, or recordsWait when that is
 // longer, and its error then says what it waited for.
 func WithLockWait(r mssql.Executor, lockWait time.Duration) mssql.Executor {
-	return bounded{r: r, wait: max(lockWait, recordsWait)}
+	b := bounded{r: r, wait: lockWait, waited: lockWaited(lockWait)}
+	if lockWait < recordsWait {
+		b.wait = recordsWait
+		b.waited = fmt.Sprintf("the %s scoot waits at the least (the environment's lock_wait_seconds is %d)", seconds(recordsWait), int64(lockWait/time.Second))
+	}
+	return b
 }
 
 type bounded struct {
 	r    mssql.Executor
 	wait time.Duration
+	// waited is that wait as a message says it.
+	waited string
 }
 
 func (b bounded) Exec(ctx context.Context, tsql string) (int64, error) {
@@ -94,7 +110,7 @@ func (b bounded) Query(ctx context.Context, tsql string) ([][]any, error) {
 }
 
 func (b bounded) timedOut(err error) error {
-	return timedOut(err, "another session, such as a run that was migrating the state schema, held scoot's records and was not done", b.wait)
+	return timedOut(err, "another session, such as a run that was migrating the state schema, held scoot's records and was not done", b.waited)
 }
 
 // limited is a statement that waits at most wait for a lock. It is run by an
@@ -106,13 +122,22 @@ func limited(wait time.Duration, tsql string) string {
 }
 
 // timedOut words a statement that waited too long for a lock by what it
-// waited for. Any other error is returned as it is.
-func timedOut(err error, what string, wait time.Duration) error {
+// waited for and for how long. Any other error, and none, is returned as it
+// is.
+func timedOut(err error, what, waited string) error {
 	if !mssql.LockTimedOut(err) {
 		return err
 	}
 	return &mssql.Error{
 		Number: mssql.LockTimeoutNumber, Cause: err,
-		Text: fmt.Sprintf("%s after the %s scoot waits (from the environment's lock_wait_seconds): %v", what, numtext.Count(int64(wait/time.Second), "second"), err),
+		Text: fmt.Sprintf("%s after %s: %v", what, waited, err),
 	}
 }
+
+// lockWaited is a wait of the environment's lock_wait_seconds as a message
+// says it.
+func lockWaited(wait time.Duration) string {
+	return fmt.Sprintf("the %s scoot waits (the environment's lock_wait_seconds)", seconds(wait))
+}
+
+func seconds(d time.Duration) string { return numtext.Count(int64(d/time.Second), "second") }

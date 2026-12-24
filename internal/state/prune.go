@@ -8,7 +8,6 @@ import (
 
 	"github.com/druarnfield/scoot/internal/engine"
 	"github.com/druarnfield/scoot/internal/mssql"
-	"github.com/druarnfield/scoot/internal/numtext"
 )
 
 // Pruning deletes the rows of the run record that are older than an
@@ -105,12 +104,12 @@ func exactly(column, text string) string {
 // It checks the version first, and holds no lock when it returns. The caller
 // holds the prune lock.
 func FindPrunable(ctx context.Context, r mssql.Executor, project, environment string, days int) (batches []PruneBatch, more bool, err error) {
-	if err := CheckVersion(ctx, r, pruneWait); err != nil {
+	if err := checkVersion(ctx, r, "", pruneWait); err != nil {
 		return nil, false, pruneError(err)
 	}
 	// One pass over the two tables: joined to either again, the plan read
 	// them once for each row.
-	rows, err := WithLockWait(r, pruneWait).Query(ctx, fmt.Sprintf(`SET DEADLOCK_PRIORITY LOW;
+	rows, err := r.Query(ctx, limited(pruneWait, fmt.Sprintf(`SET DEADLOCK_PRIORITY LOW;
 WITH %s
 SELECT TOP (%d) run_id, pipeline
 FROM placed
@@ -118,7 +117,7 @@ WHERE run_outcome <> %[3]s AND run_started_at < DATEADD(day, -%[4]d, SYSUTCDATET
 	AND (pipeline IS NULL OR outcome <> %[3]s AND place <> 1 AND place <> COALESCE(success, 0) AND place <> COALESCE(failure, 0))
 ORDER BY run_started_at, run_id, pipeline`,
 		placedPipelineRuns(exactly("r.project", project)+" AND "+exactly("r.environment", environment)),
-		pruneFound, lit(OutcomeRunning), min(days, maxRetentionDays)))
+		pruneFound, lit(OutcomeRunning), min(days, maxRetentionDays))))
 	if err != nil {
 		return nil, false, pruneError(err)
 	}
@@ -151,7 +150,8 @@ ORDER BY run_started_at, run_id, pipeline`,
 // state_schema_newer says a newer engine has migrated the state schema:
 // nothing is deleted then, and nothing more may be.
 func Prune(ctx context.Context, tx *mssql.Tx, b PruneBatch) (pruned Pruned, err error) {
-	if err := HoldVersion(ctx, tx, pruneWait); err != nil {
+	// HoldVersion, but for how a wait is worded.
+	if err := checkVersion(ctx, tx, holding, pruneWait); err != nil {
 		return Pruned{}, pruneError(err)
 	}
 	// In a deadlock with another run it is pruning that gives way.
@@ -191,6 +191,6 @@ func pruneError(err error) error {
 	}
 	return &mssql.Error{
 		Number: mssql.LockTimeoutNumber, Cause: err,
-		Text: fmt.Sprintf("another session held scoot's records for over %s", numtext.Count(int64(pruneWait/time.Second), "second")),
+		Text: fmt.Sprintf("another session held scoot's records for over %s: %v", seconds(pruneWait), err),
 	}
 }

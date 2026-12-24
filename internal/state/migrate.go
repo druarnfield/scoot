@@ -194,7 +194,7 @@ func Migrate(ctx context.Context, tx *mssql.Tx, lockWait time.Duration) error {
 	}
 	version, exists, err := ReadVersion(ctx, tx)
 	if err != nil {
-		return timedOut(err, "another session was changing the state schema and was not done", lockWait)
+		return timedOut(err, "another session was changing the state schema and was not done", lockWaited(lockWait))
 	}
 	if version > Version {
 		return Newer(version)
@@ -206,13 +206,13 @@ func Migrate(ctx context.Context, tx *mssql.Tx, lockWait time.Duration) error {
 		// The version read above still stands: only a migration changes it,
 		// and this one holds the migration lock.
 		if _, err := tx.Query(ctx, "SELECT version FROM _scoot.schema_version WITH (TABLOCKX, HOLDLOCK)"); err != nil {
-			return timedOut(err, "another run was changing its target and was not done", lockWait)
+			return timedOut(err, "another run was changing its target and was not done", lockWaited(lockWait))
 		}
 	}
 	for _, step := range migrations[version:] {
 		for _, stmt := range step {
 			if _, err := tx.Exec(ctx, stmt); err != nil {
-				return timedOut(err, "another session was using scoot's records and was not done", lockWait)
+				return timedOut(err, "another session was using scoot's records and was not done", lockWaited(lockWait))
 			}
 		}
 	}

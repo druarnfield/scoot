@@ -68,8 +68,19 @@ func TestNoStatementOnARecordAMigrationHasAlteredWaitsForItsEnd(t *testing.T) {
 			t.Errorf("%s: %v, want a lock timeout", name, err)
 			continue
 		}
-		if name != "RecordedOutcome" && !strings.Contains(err.Error(), "migrating the state schema") {
-			t.Errorf("%s does not say what it waited for: %v", name, err)
+		if name == "RecordedOutcome" {
+			continue
+		}
+		// Outside the version checks the least it waits is 5 seconds, which
+		// is not what the environment says.
+		says := []string{"migrating the state schema", "after the 1 second scoot waits (the environment's lock_wait_seconds)"}
+		if name == "a read" || name == "a write" {
+			says[1] = "after the 5 seconds scoot waits at the least (the environment's lock_wait_seconds is 1)"
+		}
+		for _, want := range says {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("%s does not say %q: %v", name, want, err)
+			}
 		}
 	}
 }
