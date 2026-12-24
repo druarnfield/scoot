@@ -675,8 +675,8 @@ The engine error has `code`, `message` and `problems`; a problem is `{path, line
 **Status result.**
 
 - `project`, `environment`, `state_schema_exists`, `run`, `pipelines`.
-- `run` is `null`, or under `--run` the header: `run_id`, `outcome`, `run_key`, `select`, `exclude`, `started_at`, `finished_at`.
-- Per pipeline: `pipeline`, `target`, `outcome` (`null` for never run), `run_id`, `started_at`, `duration_ms`, the four change-summary numbers, `error`, `last_success_at`.
+- `run` is `null`, or under `--run` the header: `run_id`, `outcome`, `run_key`, `select`, `exclude`, `started_at`, `finished_at`, `engine_version`, `full_refresh`, `invoked_by`.
+- Per pipeline: `pipeline`, `target`, `outcome` (`null` for never run), `run_id`, `started_at`, `duration_ms`, the four change-summary numbers, `error`, `last_success_at`, `strategy`, `group_by` (`[]` where there is none), `discarded`, the four stage durations, `skip_reason`, `definition_change`. Each is as section 10 has it, and `null` where it does not apply.
 - An `outcome` here, of the run or of a pipeline, is one of the four a run records or `running`: started, not finished, and its run lock still held. Only `Status` returns `running`. A `running` row whose run lock is free is shown `interrupted`.
 - `Status` reads the state schema alone: it needs the environment's variables and the `mssql` extension, and neither a source's variables nor the extension that reads its kind of source. *(Superseded: it needs no extension, #224.)*
 
@@ -745,7 +745,7 @@ A **check** is something this container needs in order to run and that can be te
 - When more than one applies, the highest wins: a signal over 2 over 1.
 - A panic is caught at the top, logged as one `ERROR` line saying "internal error", and exits 2.
 
-**`status`.** One row per selected pipeline in name order, times in UTC: pipeline, outcome, started, duration, rows in, last success. A failed or interrupted row is followed by an indented line with its error. A pipeline that has never run is listed as such. `--run <id>` shows the same for that run's pipelines under a header with the run's outcome, run key and selectors, without the last-success column. No paging.
+**`status`.** One row per selected pipeline in name order, times in UTC: pipeline, outcome, started, duration, rows in, last success. A failed or interrupted row is followed by an indented line with its error. A pipeline that has never run is listed as such. `--run <id>` shows the same for that run's pipelines under a header with the run's outcome, run key, selectors, engine version, full refresh and `invoked_by`, without the last-success column, and beneath each pipeline run the other values it recorded: skip reason, strategy and grouping, stage durations, whether rows were discarded, and the definition change. No paging.
 
 **`doctor` and `validate` text.** `doctor`: one line per check, status word first, then one line per warning, then a closing count. `validate`: one `path:line: message` line per problem, then a count of problems and files, or a line saying the project is valid.
 

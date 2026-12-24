@@ -29,6 +29,7 @@ type Recorded struct {
 	// LastSuccessAt is when the pipeline last succeeded in the environment;
 	// only Latest fills it.
 	LastSuccessAt *time.Time
+	engine.RecordedValues
 }
 
 // RecordedRun is a run's row, read for status.
@@ -42,6 +43,11 @@ type RecordedRun struct {
 	Excludes   []string
 	StartedAt  time.Time
 	FinishedAt *time.Time
+	// EngineVersion is the engine that made the run.
+	EngineVersion string
+	FullRefresh   bool
+	// InvokedBy is the SQL Server login and the client host name.
+	InvokedBy string
 }
 
 // outcome is a row's outcome as status shows it: running rows of a dead run,
@@ -54,9 +60,11 @@ func outcome(column string) string {
 // recordedColumns are the columns read for a Recorded, pr being the pipeline
 // run and r its run.
 var recordedColumns = "pr.run_id, pr.pipeline, pr.target, " + outcome("pr.outcome") +
-	", pr.started_at, pr.finished_at, pr.rows_extracted, pr.rows_inserted, pr.rows_deleted, pr.groups_replaced, pr.error_number, pr.error_message, pr.error_code"
+	", pr.started_at, pr.finished_at, pr.rows_extracted, pr.rows_inserted, pr.rows_deleted, pr.groups_replaced, pr.error_number, pr.error_message, pr.error_code" +
+	", pr.strategy, pr.group_by, pr.discarded, pr.extract_ms, pr.check_ms, pr.load_ms, pr.apply_ms, pr.skip_reason, pr.definition_change"
 
-func readRecorded(row []any) Recorded {
+// readRecorded reads a row that starts with recordedColumns.
+func readRecorded(row []any) (Recorded, error) {
 	rec := Recorded{
 		RunID: strings.TrimSpace(mssql.String(row[0])), Pipeline: mssql.String(row[1]), Target: mssql.String(row[2]),
 		Outcome: mssql.String(row[3]), StartedAt: mssql.Time(row[4]), FinishedAt: optionalTime(row[5]),
@@ -69,7 +77,16 @@ func readRecorded(row []any) Recorded {
 			rec.Error.SQLErrorNumber = &n
 		}
 	}
-	return rec
+	groupBy, err := list(row[14])
+	if err != nil {
+		return Recorded{}, fmt.Errorf("%s.pipeline_runs holds a group_by that is not a JSON list for %s in run %s: %w", Schema, rec.Pipeline, rec.RunID, err)
+	}
+	rec.RecordedValues = engine.RecordedValues{
+		Strategy: optionalString(row[13]), GroupBy: groupBy, Discarded: optionalBool(row[15]),
+		ExtractMS: optionalInt(row[16]), CheckMS: optionalInt(row[17]), LoadMS: optionalInt(row[18]), ApplyMS: optionalInt(row[19]),
+		SkipReason: optionalString(row[20]), DefinitionChange: optionalString(row[21]),
+	}
+	return rec, nil
 }
 
 // Latest reads the latest pipeline run of each pipeline of the project in
@@ -92,8 +109,11 @@ WHERE pr.latest = 1`, lit(project), lit(environment), lit(string(engine.OutcomeS
 	}
 	found := map[string]Recorded{}
 	for _, row := range rows {
-		rec := readRecorded(row)
-		rec.LastSuccessAt = optionalTime(row[13])
+		rec, err := readRecorded(row)
+		if err != nil {
+			return nil, err
+		}
+		rec.LastSuccessAt = optionalTime(row[len(row)-1])
 		found[rec.Pipeline] = rec
 	}
 	return found, nil
@@ -105,7 +125,7 @@ WHERE pr.latest = 1`, lit(project), lit(environment), lit(string(engine.OutcomeS
 // pipeline runs, read as interrupted.
 func ReadRun(ctx context.Context, r mssql.Executor, project, environment, runID string) (*RecordedRun, []Recorded, error) {
 	of := fmt.Sprintf("r.run_id = %s AND r.project = %s AND r.environment = %s", lit(runID), lit(project), lit(environment))
-	rows, err := r.Query(ctx, fmt.Sprintf("SELECT r.run_id, %s, r.run_key, r.selectors, r.excludes, r.started_at, r.finished_at FROM _scoot.runs AS r WHERE %s",
+	rows, err := r.Query(ctx, fmt.Sprintf("SELECT r.run_id, %s, r.run_key, r.selectors, r.excludes, r.started_at, r.finished_at, r.engine_version, r.full_refresh, r.invoked_by FROM _scoot.runs AS r WHERE %s",
 		outcome("r.outcome"), of))
 	if err != nil || len(rows) == 0 {
 		return nil, nil, err
@@ -114,10 +134,8 @@ func ReadRun(ctx context.Context, r mssql.Executor, project, environment, runID 
 	run := &RecordedRun{
 		RunID: strings.TrimSpace(mssql.String(row[0])), Outcome: mssql.String(row[1]),
 		StartedAt: mssql.Time(row[5]), FinishedAt: optionalTime(row[6]),
-	}
-	if !mssql.Null(row[2]) {
-		key := mssql.String(row[2])
-		run.RunKey = &key
+		RunKey:        optionalString(row[2]),
+		EngineVersion: mssql.String(row[7]), FullRefresh: mssql.Bool(row[8]), InvokedBy: mssql.String(row[9]),
 	}
 	if run.Selectors, err = list(row[3]); err == nil {
 		run.Excludes, err = list(row[4])
@@ -134,7 +152,11 @@ WHERE %s ORDER BY pr.pipeline`, recordedColumns, of))
 	}
 	var pipelines []Recorded
 	for _, row := range rows {
-		pipelines = append(pipelines, readRecorded(row))
+		rec, err := readRecorded(row)
+		if err != nil {
+			return nil, nil, err
+		}
+		pipelines = append(pipelines, rec)
 	}
 	return run, pipelines, nil
 }
@@ -159,6 +181,22 @@ func optionalTime(v any) *time.Time {
 	}
 	t := mssql.Time(v)
 	return &t
+}
+
+func optionalString(v any) *string {
+	if mssql.Null(v) {
+		return nil
+	}
+	s := mssql.String(v)
+	return &s
+}
+
+func optionalBool(v any) *bool {
+	if mssql.Null(v) {
+		return nil
+	}
+	b := mssql.Bool(v)
+	return &b
 }
 
 func optionalInt(v any) *int64 {

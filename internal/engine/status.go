@@ -41,6 +41,11 @@ type StatusRun struct {
 	Exclude    []string `json:"exclude"`
 	StartedAt  string   `json:"started_at"`
 	FinishedAt *string  `json:"finished_at"`
+	// EngineVersion is the engine that made the run.
+	EngineVersion string `json:"engine_version"`
+	FullRefresh   bool   `json:"full_refresh"`
+	// InvokedBy is the SQL Server login and the client host name.
+	InvokedBy string `json:"invoked_by"`
 }
 
 // PipelineStatus is one pipeline's latest pipeline run, or its run in the
@@ -67,6 +72,32 @@ type PipelineStatus struct {
 	// LastSuccessAt is when the pipeline last succeeded in the environment;
 	// nil when it never has, and always nil under RunID.
 	LastSuccessAt *string `json:"last_success_at"`
+	RecordedValues
+}
+
+// RecordedValues are what a pipeline run recorded besides its outcome, error
+// and change summary. Its fields are fields of the document that holds it. A
+// value is nil where it does not apply, as every one is for a pipeline that
+// has never run.
+type RecordedValues struct {
+	// Strategy is as the pipeline declared it for the pipeline run.
+	Strategy *string `json:"strategy"`
+	// GroupBy is the grouping columns, in the extract's spelling where the
+	// pipeline run read its source; empty when the strategy has none.
+	GroupBy []string `json:"group_by"`
+	// Discarded says whether the rows the target held were discarded, by a
+	// full run or a full refresh; nil unless the pipeline run succeeded.
+	Discarded *bool `json:"discarded"`
+	// One duration per stage; nil for a stage that did not finish.
+	ExtractMS *int64 `json:"extract_ms"`
+	CheckMS   *int64 `json:"check_ms"`
+	LoadMS    *int64 `json:"load_ms"`
+	ApplyMS   *int64 `json:"apply_ms"`
+	// SkipReason is why a skipped pipeline run was skipped.
+	SkipReason *string `json:"skip_reason"`
+	// DefinitionChange is a short text of the definition change the pipeline
+	// run made; nil when it made none.
+	DefinitionChange *string `json:"definition_change"`
 }
 
 // OutcomeRunning is the outcome status shows for a run or pipeline run that

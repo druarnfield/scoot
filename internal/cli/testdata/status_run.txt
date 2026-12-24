@@ -1,9 +1,21 @@
-scoot status   project sales   environment prod   3 pipelines
+scoot status   project sales   environment prod   4 pipelines
 Run 0190a2b4-0000-7000-8000-000000000002   failed   started 2024-03-05 02:00:00   finished 2024-03-05 03:02:07
 Run key "2024-03-05"   selected tag:sales ref_regions   excluded fact_returns
+Engine version 1.4.0   no full refresh   invoked by etl@loader-1
 
-PIPELINE      OUTCOME    STARTED (UTC)        DURATION       ROWS IN
-dim_customer  failed     2024-03-05 02:00:01  1 m 23 s       -
+PIPELINE      OUTCOME      STARTED (UTC)        DURATION       ROWS IN
+dim_customer  failed       2024-03-05 02:00:01  1 m 23 s       -
     load_failed: a slice of the load failed: [2628] String or binary data would be truncated.
-fact_orders   succeeded  2024-03-05 02:00:01  1 h 02 m 05 s  1,234,567
-ref_regions   skipped    2024-03-05 02:00:01  0 ms           -
+    strategy: full
+    stages: extract 1 m 20 s, check 12 ms
+fact_orders   succeeded    2024-03-05 02:00:01  1 h 02 m 05 s  1,234,567
+    strategy: group_replace by Order Month, region
+    stages: extract 1 h 00 m 00 s, check 950 ms, load 2 m 02 s, apply 1.5 s
+    rows discarded: no
+    definition change: added column channel nvarchar(20); added the clustered index on Order Month
+fact_stock    interrupted  2024-03-04 02:00:00  -              -
+    interrupted: its run ended before it recorded another outcome
+    strategy: append
+ref_regions   skipped      2024-03-05 02:00:01  0 ms           -
+    skip reason: already succeeded in an earlier run under the run key "2024-03-05"
+    strategy: full

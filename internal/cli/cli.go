@@ -78,8 +78,9 @@ const usage = `Usage:
                      text up to 200 characters, compared exactly; a key never
                      expires. Give a retry the key of the attempt before it
                      and each schedule its own, such as Airflow's run id
-  --run RUN_ID       show one run: its outcome, run key and selectors, and its
-                     pipeline runs
+  --run RUN_ID       show one run: its outcome, run key and selectors, its
+                     engine version, whether it was a full refresh and who
+                     invoked it, and what each of its pipeline runs recorded
   --format json      print the command's result as one JSON document
   --log-format text|json
                      the form of the log lines on stderr; the default is

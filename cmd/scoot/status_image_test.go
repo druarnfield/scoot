@@ -65,6 +65,11 @@ func TestImageStatus(t *testing.T) {
 		strings.Contains(one.stdout, "c_waits ") || strings.Contains(one.stdout, "LAST SUCCESS") {
 		t.Errorf("status --run: exit %d:\n%s%s", one.code, one.stdout, one.stderr)
 	}
+	for _, want := range []string{"\nEngine version ", "   no full refresh   invoked by ", "    strategy: full\n", "    stages: extract ", "    rows discarded: no\n"} {
+		if !strings.Contains(one.stdout, want) {
+			t.Errorf("status --run has no %q:\n%s", want, one.stdout)
+		}
+	}
 
 	unknown := scootCommand(t, img, dir, f.Env(), "status", "--run", "00000000-0000-7000-8000-000000000000", "--format", "json")
 	if unknown.code != 2 || unknown.stdout != "" || !strings.Contains(unknown.stderr, "there is no run") {
