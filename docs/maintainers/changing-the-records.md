@@ -41,7 +41,7 @@ A migration is a fixed list of T-SQL statements. `run` alone applies the missing
 - **A migration waits for each lock for the environment's `lock_wait_seconds`,** and then the run that migrates stops with nothing changed.
 - **Other runs wait for a migration for one minute at most** when they start, and for `lock_wait_seconds` in a pipeline run, and then fail. An index on a large run record may take that long to build: [how long, and at what size](run-record-indexes.md#how-long-the-migration-takes). So the release notes say when a migration builds one.
 
-**A released migration is closed; the one after it is open until its own release.** Changes go into the open one, and a new one is started only when every one before it is released. Until the open one is released, **no build of `main` runs against a real environment**: a state schema already at its version would never gain what is added to it afterwards.
+**A migration is open until its checksum is recorded,** which is done [before the first release that holds it](releasing.md#closing-a-migration). Changes go into the open one, and a new one is started only when every one before it is closed. Until the open one is closed, **no build of `main` runs against a real environment**: a state schema already at its version would never gain what is added to it afterwards.
 
 ## The fingerprint of the declaration
 
@@ -160,9 +160,11 @@ These run on every pull request:
 | `TestAMigrationWaitsFromTheCheckAtApplyToTheCommit`, `TestARunThatMigratesWaitsForALiveApplyAndBothSucceed` | A migration and an apply wait for each other, without a deadlock |
 | `TestPruningStopsWhenTheStateSchemaHasMoved` | An older engine prunes nothing once a newer one has migrated |
 | `TestAMigrationThatFailsPartWayLeavesTheRecordsAsTheyWere` | All or nothing |
-| `TestAReleasedMigrationIsNeverEdited` | The checksum of each released migration |
+| `TestAReleasedMigrationIsNeverEdited` | The checksum of each closed migration |
 | `TestTheFingerprintsOfTheSavedDeclarationsNeverChange` | The method of the fingerprint of the declaration |
 | `TestEveryFormatOfTheDefinitionHistoryIsStillRead` | A saved document for every format, and the values it gives |
 | `TestAnEntryIsWrittenInTheFormatOfTheSavedDocuments` | What scoot writes under the current number |
 
-How a release's records are saved, and its migrations closed: [Saving a release's records](releasing.md#saving-a-releases-records).
+Before each release, a rehearsal included, [the upgrade test](releasing.md#the-upgrade-test) runs the last published engine and then the new image against one database, and a failure stops the release.
+
+How a migration is closed: [Closing a migration](releasing.md#closing-a-migration). How a release's records are saved: [Saving a release's records](releasing.md#saving-a-releases-records).
