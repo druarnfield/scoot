@@ -59,7 +59,7 @@ with DAG("finance_dw_full_refresh", schedule="0 3 * * 0", start_date=datetime(20
 - **Retries with `--run-key` set to the Airflow run id.** `retries` reruns the task; the run key makes the rerun skip every pipeline that already succeeded. The key must be the same across one task's attempts and differ between schedules. A constant key skips every pipeline after its first success.
 - **A separate full-refresh schedule.** The periodic `--full-refresh` is another DAG (or schedule) with its own run key. Protected pipelines are skipped by it. A query that scopes itself to recent periods and a full refresh do not mix: see [authoring](authoring.md).
 - **Staged ordering** is two tasks with different `--select`s, in the order you set.
-- **Stopping.** Airflow stops the container with SIGTERM, then SIGKILL after 10 seconds. Scoot's stop takes about 5 seconds, so it records `interrupted` first; the next run's sweep covers any it did not.
+- **Stopping.** Airflow stops the container with SIGTERM, then SIGKILL after 10 seconds. Scoot's stop takes about 5 seconds, so it records `interrupted` first; the next run marks interrupted any it did not.
 - **The task log.** With `--log-format json` each log line is itself JSON, which the Airflow UI may show as one long string. The default text form is for people; parse neither text nor the UI, use the exit code.
 
 ## A developer on the server

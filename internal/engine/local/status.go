@@ -14,7 +14,7 @@ import (
 // Status reads each selected pipeline's latest pipeline run from the state
 // schema, with when it last succeeded, or the pipeline runs of one run. It
 // never writes: a running row whose run lock is free is shown interrupted,
-// as the next run's sweep will mark it, and left as it is. A missing state
+// as the next run will mark it, and left as it is. A missing state
 // schema holds no records.
 func (e *Engine) Status(ctx context.Context, req engine.StatusRequest) (result engine.StatusResult, err error) {
 	// Nothing leaves the engine with a password in it.

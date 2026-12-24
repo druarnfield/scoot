@@ -28,7 +28,7 @@ Pull request CI (`.github/workflows/pull-request.yml`) runs `make check`, `make 
   - The version it was stamped with, and DuckDB's default memory limit as about 78% of the installed memory.
   - `doctor`, `plan` and two runs of an append pipeline from SQL Server to SQL Server, with the default temp directory.
   - Ctrl+C during a load: a clean stop within the bound, exit code 130, and a next run that is whole. Ctrl+C goes to every process of a console, so the test gives the run a console of its own.
-  - A process ended as Task Manager ends one: a dead run, which the next run sweeps.
+  - A process ended as Task Manager ends one: a dead run, which the next run marks interrupted.
   - A refused connection's message.
   - A private CA in the Windows certificate store, and through `SSL_CERT_FILE` and `SSL_CERT_DIR`, which Go reads on Windows from 1.27 on.
   - A pipeline under `encrypt: strict` (TDS 8) with `certificate`, on the environment and the source, with every connection of the run TDS 8 on the server's side; and the driver scoot carries, connecting so on its own.
@@ -130,7 +130,7 @@ At each point, for full, append and group replace, a test:
 - kills the control connection from the server (`KILL` of the session id the point reports);
 - sends `SIGKILL` or `SIGTERM` to a real `scoot run`. The test builds `cmd/scoot` with the tag; that binary stands still at the point named by `SCOOT_STAGE_POINT` and writes its run id to the file named by `SCOOT_STAGE_POINT_REACHED`, so the signal finds it exactly there.
 
-Each then runs again under the same run key and checks the sweep, the state rows, the load table and that no row was loaded twice. An error returned at `after_commit` stands for a `COMMIT` that landed and still answered with an error: scoot reads the pipeline run's row again and believes it.
+Each then runs again under the same run key and checks what it marked interrupted, the state rows, the load table and that no row was loaded twice. An error returned at `after_commit` stands for a `COMMIT` that landed and still answered with an error: scoot reads the pipeline run's row again and believes it.
 
 ## The preemption signal
 

@@ -24,7 +24,7 @@ import (
 // recordLimit bounds the state writes of a run that was cancelled. With the
 // time a cancelled pipeline run takes to stop, it keeps Run's return within
 // about 5 seconds of the cancellation; whatever is not recorded by then stays
-// running for the next run's sweep.
+// running for the next run to mark interrupted.
 const recordLimit = 1500 * time.Millisecond
 
 // Run runs the selected pipelines against one environment, one at a time in
@@ -120,7 +120,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 	// early is how the run ends when it cannot start: with the error, or,
 	// when that came of the run being cancelled, as an interrupted run that
 	// started no pipeline. Its record, if one was written, is left for the
-	// next run's sweep.
+	// next run to mark interrupted.
 	early := func(err error) (engine.RunResult, error) {
 		if ctx.Err() == nil {
 			return engine.RunResult{}, err
@@ -158,9 +158,9 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 		return early(err)
 	}
 
-	// The sweep: a row still running whose run lock is free belongs to a
-	// run that died before recording its outcome.
-	swept, err := state.Sweep(ctx, instance, p.File.Name, envName)
+	// A row still running whose run lock is free belongs to a run that died
+	// before recording its outcome: it is marked interrupted.
+	marked, err := state.MarkDeadRunsInterrupted(ctx, instance, p.File.Name, envName)
 	if err != nil {
 		return early(unwritable(err, "could not mark the dead runs of %s in %s as interrupted", p.File.Name, envName))
 	}
@@ -200,11 +200,11 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 		Event: engine.EventRunStarted, Level: engine.LevelInfo, RunID: &runID,
 		Message: fmt.Sprintf("run %s started: project %s, environment %s, %s", runID, p.File.Name, envName, numtext.Count(len(pipelines), "pipeline")),
 	})
-	if swept.Runs > 0 || swept.PipelineRuns > 0 {
+	if marked.Runs > 0 || marked.PipelineRuns > 0 {
 		c.emit(engine.Event{
 			Event: engine.EventLog, Level: engine.LevelWarn, RunID: &runID,
 			Message: fmt.Sprintf("marked %s and %s as interrupted: their process ended without recording an outcome",
-				numtext.Count(swept.Runs, "earlier run"), numtext.Count(swept.PipelineRuns, "pipeline run")),
+				numtext.Count(marked.Runs, "earlier run"), numtext.Count(marked.PipelineRuns, "pipeline run")),
 		})
 	}
 
