@@ -65,7 +65,7 @@ func TestImageStatus(t *testing.T) {
 		strings.Contains(one.stdout, "c_waits ") || strings.Contains(one.stdout, "LAST SUCCESS") {
 		t.Errorf("status --run: exit %d:\n%s%s", one.code, one.stdout, one.stderr)
 	}
-	for _, want := range []string{"\nEngine version ", "   no full refresh   invoked by ", "    strategy: full\n", "    stages: extract ", "    rows discarded: no\n",
+	for _, want := range []string{"\nEngine version ", "   no full refresh   invoked by ", "    strategy: full\n", "    stages: extract ", "    rows discarded: no\n", "    total rows: 2\n",
 		"    source: src (sqlserver), " + f.Table("no_such_table") + "\n", "    fingerprint of the declaration: "} {
 		if !strings.Contains(one.stdout, want) {
 			t.Errorf("status --run has no %q:\n%s", want, one.stdout)

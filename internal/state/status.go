@@ -62,7 +62,7 @@ func outcome(column string) string {
 var recordedColumns = "pr.run_id, pr.pipeline, pr.target, " + outcome("pr.outcome") +
 	", pr.started_at, pr.finished_at, pr.rows_extracted, pr.rows_inserted, pr.rows_deleted, pr.groups_replaced, pr.error_number, pr.error_message, pr.error_code" +
 	", pr.strategy, pr.group_by, pr.discarded, pr.extract_ms, pr.check_ms, pr.load_ms, pr.apply_ms, pr.skip_reason, pr.definition_change" +
-	", pr.declaration_fingerprint, pr.source, pr.source_kind, pr.source_object"
+	", pr.declaration_fingerprint, pr.source, pr.source_kind, pr.source_object, pr.total_rows"
 
 // readRecorded reads a row that starts with recordedColumns.
 func readRecorded(row []any) (Recorded, error) {
@@ -88,6 +88,7 @@ func readRecorded(row []any) (Recorded, error) {
 		SkipReason: optionalString(row[20]), DefinitionChange: optionalString(row[21]),
 		DeclarationFingerprint: optionalString(row[22]),
 		Source:                 optionalString(row[23]), SourceKind: optionalString(row[24]), SourceObject: optionalString(row[25]),
+		TotalRows: optionalInt(row[26]),
 	}
 	rec.NotRecorded = notRecorded(rec)
 	return rec, nil
@@ -110,6 +111,7 @@ func notRecorded(rec Recorded) []string {
 		{"source", rec.Source == nil, true},
 		{"source_kind", rec.SourceKind == nil, true},
 		{"source_object", rec.SourceObject == nil, true},
+		{"total_rows", rec.TotalRows == nil, rec.Outcome == string(engine.OutcomeSucceeded)},
 	} {
 		if value.applies && value.empty {
 			fields = append(fields, value.field)

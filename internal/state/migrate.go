@@ -89,7 +89,8 @@ var migrations = [][]string{
 	declaration_fingerprint nchar(64) NULL,
 	source nvarchar(128) NULL,
 	source_kind nvarchar(20) NULL,
-	source_object nvarchar(max) NULL`,
+	source_object nvarchar(max) NULL,
+	total_rows bigint NULL`,
 	},
 }
 

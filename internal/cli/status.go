@@ -224,6 +224,11 @@ func recordedLines(v engine.RecordedValues) []string {
 		}
 		add("rows discarded", discarded)
 	}
+	if v.TotalRows != nil {
+		add("total rows", numtext.Grouped(*v.TotalRows))
+	} else {
+		notRecorded("total rows", "total_rows")
+	}
 	if v.DefinitionChange != nil {
 		add("definition change", *v.DefinitionChange)
 	}

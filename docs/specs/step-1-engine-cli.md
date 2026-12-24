@@ -470,8 +470,11 @@ A `_scoot` schema in the environment's default database. Every run and every man
 | `error_code`, `error_number`, `error_message` | The pipeline error's code from the closed set, the SQL Server number when there is one, and the first error's text. All NULL unless the pipeline run failed or was interrupted |
 | `declaration_fingerprint` | The fingerprint of the declaration: a SHA-256 of the text of the pipeline file and of the query files it names, by a [method that never changes](../maintainers/changing-the-records.md#the-fingerprint-of-the-declaration) |
 | `source`, `source_kind`, `source_object` | The source's name; `oracle`, `sqlserver` or `ssas`; and the source object as declared, or `a query` |
+| `total_rows` | How many rows the target held after the pipeline run; NULL unless it succeeded |
 
-The last four were added by #272. Every pipeline run records them when its row is inserted, a skipped one too, and they are NULL only for a pipeline run made by v0.1.0: "not recorded".
+The declaration's fingerprint and the source's three columns were added by #272. Every pipeline run records them when its row is inserted, a skipped one too, and they are NULL only for a pipeline run made by v0.1.0: "not recorded".
+
+`total_rows` was added by #273. It is written in the control transaction and worked out, not read there: reading table metadata after the transaction's own DDL deadlocks with other pipelines. For Full, a first run and a full refresh it is the rows inserted. For Append and Group replace it is the rows before, less the rows deleted, plus the rows inserted, and so after an empty extract the rows before. "Rows before" is the count read from table metadata once the target's lock is held. SQL Server documents it as approximate, so the total can only hint that a table was changed by hand, and it is never put below the rows inserted. NULL for a pipeline run that succeeded means "not recorded".
 
 **Change summary.**
 
@@ -680,7 +683,7 @@ The engine error has `code`, `message` and `problems`; a problem is `{path, line
 
 - `project`, `environment`, `state_schema_exists`, `run`, `pipelines`.
 - `run` is `null`, or under `--run` the header: `run_id`, `outcome`, `run_key`, `select`, `exclude`, `started_at`, `finished_at`, `engine_version`, `full_refresh`, `invoked_by`.
-- Per pipeline: `pipeline`, `target`, `outcome` (`null` for never run), `run_id`, `started_at`, `duration_ms`, the four change-summary numbers, `error`, `last_success_at`, `strategy`, `group_by` (`[]` where there is none), `discarded`, the four stage durations, `skip_reason`, `definition_change`, `declaration_fingerprint`, `source`, `source_kind`, `source_object`. Each is as section 10 has it, and `null` where it does not apply.
+- Per pipeline: `pipeline`, `target`, `outcome` (`null` for never run), `run_id`, `started_at`, `duration_ms`, the four change-summary numbers, `error`, `last_success_at`, `strategy`, `group_by` (`[]` where there is none), `discarded`, the four stage durations, `skip_reason`, `definition_change`, `declaration_fingerprint`, `source`, `source_kind`, `source_object`, `total_rows`. Each is as section 10 has it, and `null` where it does not apply.
 - `not_recorded`, per pipeline, names the fields that are `null` because the engine that made the pipeline run was too old to record them; `[]` when there are none, and for a pipeline that has never run.
 - An `outcome` here, of the run or of a pipeline, is one of the four a run records or `running`: started, not finished, and its run lock still held. Only `Status` returns `running`. A `running` row whose run lock is free is shown `interrupted`.
 - `runs`, added by #274, is the list `--runs` asks for, newest first, and `[]` when it was not asked for; under `--runs` `pipelines` is `[]`. Per run: `run_id`, `outcome`, `run_key`, `started_at`, `duration_ms`.

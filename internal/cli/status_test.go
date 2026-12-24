@@ -103,7 +103,7 @@ func oneRun() engine.StatusResult {
 		ExtractMS: ptr(int64(3_600_000)), CheckMS: ptr(int64(950)), LoadMS: ptr(int64(122_000)), ApplyMS: ptr(int64(1_500)),
 		DefinitionChange:       ptr("added column channel nvarchar(20); added the clustered index on Order Month"),
 		DeclarationFingerprint: ptr("c4825d6e3935327574af794ebe8bece8f678bde8f957cd402dd57464307ca0a8"),
-		Source:                 ptr("erp"), SourceKind: ptr("sqlserver"), SourceObject: ptr("a query"), NotRecorded: []string{},
+		Source:                 ptr("erp"), SourceKind: ptr("sqlserver"), SourceObject: ptr("a query"), TotalRows: ptr(int64(98_765_432)), NotRecorded: []string{},
 	}
 	h.Pipelines[2].RecordedValues = engine.RecordedValues{
 		Strategy: ptr("append"), GroupBy: []string{}, NotRecorded: []string{"declaration_fingerprint", "source", "source_kind", "source_object"},
@@ -163,7 +163,7 @@ func TestPlainStatusTextShowsNoneOfTheOtherRecordedValues(t *testing.T) {
 	h := oneRun()
 	h.Run = nil
 	r := statusCommand(statusEngine{result: h}, nil)
-	for _, text := range []string{"strategy", "stages", "discarded", "definition change", "skip reason", "fingerprint", "source", "not recorded"} {
+	for _, text := range []string{"strategy", "stages", "discarded", "definition change", "skip reason", "fingerprint", "source", "total rows", "not recorded"} {
 		if strings.Contains(r.stdout, text) {
 			t.Errorf("plain status shows %q:\n%s", text, r.stdout)
 		}
@@ -174,8 +174,14 @@ func TestPlainStatusTextShowsNoneOfTheOtherRecordedValues(t *testing.T) {
 // says so.
 func TestStatusTextOfOneRunTellsNotRecordedFromDoesNotApply(t *testing.T) {
 	h := oneRun()
-	h.Pipelines = h.Pipelines[2:3]
+	// A pipeline run that succeeded says its total rows were not recorded.
+	h.Pipelines[1].TotalRows, h.Pipelines[1].NotRecorded = nil, []string{"total_rows"}
 	r := statusCommand(statusEngine{result: h}, nil, "--run", h.Run.RunID)
+	if n := strings.Count(r.stdout, "\n    total rows: "); n != 1 || !strings.Contains(r.stdout, "\n    total rows: not recorded\n") {
+		t.Errorf("%d lines of total rows, want one, not recorded:\n%s", n, r.stdout)
+	}
+	h.Pipelines = h.Pipelines[2:3]
+	r = statusCommand(statusEngine{result: h}, nil, "--run", h.Run.RunID)
 	for _, line := range []string{"\n    source: not recorded\n", "\n    fingerprint of the declaration: not recorded\n"} {
 		if !strings.Contains(r.stdout, line) {
 			t.Errorf("no line %q in:\n%s", line, r.stdout)
@@ -219,7 +225,7 @@ func TestStatusJSONIsTheResultMarshalled(t *testing.T) {
 	for _, key := range []string{"pipeline", "target", "outcome", "run_id", "started_at", "duration_ms", "rows_extracted",
 		"rows_inserted", "rows_deleted", "groups_replaced", "error", "last_success_at",
 		"strategy", "group_by", "discarded", "extract_ms", "check_ms", "load_ms", "apply_ms", "skip_reason", "definition_change",
-		"declaration_fingerprint", "source", "source_kind", "source_object", "not_recorded"} {
+		"declaration_fingerprint", "source", "source_kind", "source_object", "total_rows", "not_recorded"} {
 		if _, ok := first[key]; !ok {
 			t.Errorf("no %s in a pipeline: %v", key, first)
 		}
