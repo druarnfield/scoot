@@ -12,7 +12,7 @@ import (
 )
 
 // Status reads each selected pipeline's latest pipeline run from the state
-// schema, with when it last succeeded, or the pipeline runs of one run. It
+// schema, with its last success, or one run's, or lists the recent runs. It
 // never writes: a running row whose run lock is free is shown interrupted,
 // as the next run will mark it, and left as it is. A missing state
 // schema holds no records.
@@ -51,7 +51,16 @@ func (e *Engine) Status(ctx context.Context, req engine.StatusRequest) (result e
 	projectName := prep.project.File.Name
 	result = engine.StatusResult{
 		Project: projectName, Environment: prep.envName, StateSchemaExists: stateExists,
-		Pipelines: []engine.PipelineStatus{},
+		Pipelines: []engine.PipelineStatus{}, Runs: []engine.ListedRun{},
+	}
+
+	if req.Runs {
+		if stateExists {
+			if result.Runs, err = recentRuns(ctx, instance, projectName, prep.envName, req.Limit); err != nil {
+				return engine.StatusResult{}, err
+			}
+		}
+		return result, nil
 	}
 
 	if req.RunID != "" {

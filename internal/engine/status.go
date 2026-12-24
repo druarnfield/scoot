@@ -12,7 +12,19 @@ type StatusRequest struct {
 	// RunID, when not empty, shows that run's pipelines instead of each
 	// pipeline's latest run.
 	RunID string `json:"run_id"`
+	// Runs asks for the project's recent runs in the environment, newest
+	// first, instead of any pipeline's. It is a view of its own: Select,
+	// Exclude and RunID do not apply to it, and the command line refuses
+	// them with it.
+	Runs bool `json:"runs"`
+	// Limit is the most entries Runs lists; zero means
+	// DefaultStatusLimit. It applies to no other view.
+	Limit int `json:"limit"`
 }
+
+// DefaultStatusLimit is how many entries a list of Status has at most when
+// its request sets no Limit.
+const DefaultStatusLimit = 20
 
 // StatusResult is what the state schema says about the project's pipelines.
 // It is the `status --format json` document. Nothing was written to read it.
@@ -26,7 +38,23 @@ type StatusResult struct {
 	Run *StatusRun `json:"run"`
 	// Pipelines has one entry per pipeline shown, in name order: each
 	// selected pipeline's latest pipeline run, or under RunID that run's.
+	// It is empty under Runs, which shows no pipeline.
 	Pipelines []PipelineStatus `json:"pipelines"`
+	// Runs is the recent runs asked for with Runs, newest first; empty when
+	// they were not asked for.
+	Runs []ListedRun `json:"runs"`
+}
+
+// ListedRun is one run in the list of recent runs. Times are UTC, RFC 3339.
+type ListedRun struct {
+	RunID string `json:"run_id"`
+	// Outcome is running while the run is alive; a run whose process has
+	// gone without recording another outcome is interrupted.
+	Outcome   Outcome `json:"outcome"`
+	RunKey    *string `json:"run_key"`
+	StartedAt string  `json:"started_at"`
+	// DurationMS is nil until the run is recorded as finished.
+	DurationMS *int64 `json:"duration_ms"`
 }
 
 // StatusRun is the header of the run asked for. Times are UTC, RFC 3339.
