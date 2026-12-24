@@ -51,6 +51,8 @@ type Environment struct {
 	LockWaitSeconds int `yaml:"lock_wait_seconds" default:"60"`
 	// LoadConnections defaults to 8.
 	LoadConnections int `yaml:"load_connections" default:"8"`
+	// RetentionDays is the retention period. Unset keeps everything.
+	RetentionDays int `yaml:"retention_days" minimum:"7"`
 }
 
 // The values of a source file's `type`.

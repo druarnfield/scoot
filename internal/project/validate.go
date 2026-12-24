@@ -83,8 +83,15 @@ func (l *loader) validateProjectFile() {
 		if env.Has("lock_wait_seconds") && env.LockWaitSeconds < 0 {
 			c.add(env.At("lock_wait_seconds"), "lock_wait_seconds: 0 or more is needed, found %d", env.LockWaitSeconds)
 		}
+		if env.Has("retention_days") && env.RetentionDays < minRetentionDays {
+			c.add(env.At("retention_days"), "retention_days: at least %d is needed, found %d; leave the key out to keep every run", minRetentionDays, env.RetentionDays)
+		}
 	}
 }
+
+// minRetentionDays is the shortest retention period. Pruning forgets run
+// keys, and a retry that comes after its key is gone loads again.
+const minRetentionDays = 7
 
 func (l *loader) validateSource(source *Source) {
 	c := check{l, source.Path}

@@ -128,10 +128,12 @@ environments:
     create_schemas: true              # optional, default true
     lock_wait_seconds: 60             # optional, default 60
     load_connections: 8               # optional, default 8
+    retention_days: 90                # optional, at least 7; unset keeps every run
 ```
 
 - `default_environment` is required and must name an entry, even when there is one.
 - The environment is chosen by `--environment` (`-e`), else `SCOOT_ENVIRONMENT`, else `default_environment`.
+- `retention_days` was added by #277: the environment's retention period, a whole number, at least 7. Unset keeps everything (section 10).
 - SQL logins only. No Windows authentication or Kerberos.
 - `engine` must equal the running engine's version exactly, patch included. On a mismatch every command except `validate` and `doctor` refuses to run, naming both versions; those two report it as a failed check. A build with no stamped version reports `dev` and skips the check with a warning (`dev_build` in `doctor`).
 
@@ -439,7 +441,7 @@ A pipeline run has four stages, always in this order: **extract** (read the sour
 
 ### 10. State schema
 
-A `_scoot` schema in the environment's default database. Every run and every managed target carries the project's name, so two projects can share a database. Each environment has its own. Five tables; there is no lock table. All times are UTC from SQL Server's clock. No history is pruned. What an engine upgrade promises of these records, and what a migration may do to them: [Changing scoot's records](../maintainers/changing-the-records.md).
+A `_scoot` schema in the environment's default database. Every run and every managed target carries the project's name, so two projects can share a database. Each environment has its own. Five tables; there is no lock table. All times are UTC from SQL Server's clock. The run record is pruned only where the environment sets a retention period (below). What an engine upgrade promises of these records, and what a migration may do to them: [Changing scoot's records](../maintainers/changing-the-records.md).
 
 **`runs`**: one row per `scoot run`.
 
@@ -528,6 +530,22 @@ An entry is what the target has once a pipeline run that succeeded has committed
 - The pipeline run fails with `state_schema_newer`, naming both versions, and the run stops there with the engine error of the same name, exit 2. Later pipelines are not started.
 - What is written outside the control transaction (a pipeline run's start, failure, interruption or skip, and the run's close) is not checked. Each such statement waits for a lock for `lock_wait_seconds`, or 5 seconds when that is longer, and then the state schema counts as unwritable.
 
+**Pruning (#277).** Where the environment sets `retention_days`, a run that succeeded or failed prunes as its last act, before the closing line. A cancelled run and one that stopped early do not. No other command prunes.
+
+It deletes rows of `runs` and `pipeline_runs` alone, of the run's own project and environment, compared exactly, whose run started longer ago than the period. These always stay, whatever their age, each pipeline judged by itself, also one that has left the project:
+
+1. its latest pipeline run;
+2. its latest success;
+3. its first failure after that success, or its first failure of all where none succeeded: the same row `status --history` names. Only a `failed` pipeline run counts;
+4. anything still `running`; a run still `running` is left whole;
+5. the `runs` rows these belong to. So a run may be left with some of its pipeline runs.
+
+- **In batches of at most 1,000 rows,** both tables counted, oldest first. The rows are found first, with no lock held, and deleted by primary key, each batch in its own transaction. Its first statement is the version check of an apply, with `HOLDLOCK`: a newer engine may keep kinds of row this one does not know, so pruning stops when the schema has moved.
+- **It holds nobody up.** It waits for a lock at most 5 seconds, whatever `lock_wait_seconds` says, because a migration would wait behind it and every apply behind the migration. It is the one to give way in a deadlock. One run at a time prunes in a database, under the lock `scoot:prune`; another that comes to it meanwhile, of any project, leaves its pruning to a later run.
+- **It is outside the run's recorded duration,** and stops after 60 seconds, leaving the rest to the next run.
+- **A failure is a warning,** and changes neither the outcome nor the exit code. A cancel leaves the outcome alone too: the run is already recorded.
+- **It forgets run keys** (section 11). `targets` and `definition_history` are never touched, and may name a run that is no longer recorded.
+
 **A missing state schema.** The schema is missing when there is no `_scoot.schema_version` table; an empty `_scoot` schema created ahead of time counts as missing. `run` creates the schema only when it is absent, then migrates from zero. A `_scoot` schema holding other tables but no `schema_version` gets no special handling: the first migration fails with the SQL Server error. `plan` and `status` treat a missing schema as holding no records and say in their header that it does not exist and the first `run` creates it:
 
 - `plan`: each pipeline is a first run, or blocked as `target_not_managed` when its table exists. `--run-key` skips nothing. The exit code follows the usual rule.
@@ -550,7 +568,7 @@ An entry is what the target has once a pipeline run that succeeded has committed
 - **The next run marks dead runs interrupted.** At the start of every `scoot run`, scoot marks as `interrupted` every `running` row of the same project and environment whose run lock is free. It is safe to run twice at once. `status` never writes; it tests the run lock and shows such rows as interrupted.
 - **SIGTERM and SIGINT.** Scoot cancels what is in flight and rolls back the control transaction, drops the load table on a best-effort basis, records the current pipeline run and the run as `interrupted`, starts no further pipelines and writes no rows for them, and exits within about 5 seconds. A second signal exits at once. Whatever is not recorded in time stays `running` until the next run marks it. Measured (#85): the `mssql` extension cannot interrupt a statement while SQL Server is sending nothing, as when it waits for a lock or works towards the first row of a slow query; a cancelled `WAITFOR` returned only when it ended. So scoot waits half a second for a cancelled statement and then goes on without it: the statement, and a control transaction it belongs to, end when the server answers or when the process exits, whichever is first. The best-effort drop of the load table sets its own `LOCK_TIMEOUT` for the same reason. Marking dead runs reads past rows another session holds locked, so it never waits for a live run's control transaction. *(Superseded: what it measured of the `mssql` extension; a cancel stops a waiting statement through the driver, ADR 0014.)*
 - **A connection lost during the commit.** When `COMMIT` returns an error, scoot re-reads the pipeline run's row on a fresh connection. `succeeded`: the commit landed. Still `running`: it did not, and scoot marks it `failed`. The re-read fails too: the row stays `running` and the pipeline run is reported failed with "outcome unknown, check `status`".
-- **The run key (ADR 0005).** `scoot run --run-key <string>` is optional: free text up to 200 characters, compared exactly, never expiring. A pipeline that already succeeded in an earlier run with the same project, environment and run key is skipped; failed, interrupted and never-started pipelines run. Flags and selectors are ignored in the match. Each skip is a `pipeline_runs` row with outcome `skipped` and a reason naming the earlier run id and when it succeeded. A run in which every pipeline is skipped this way succeeds. Without a run key every selected pipeline runs every time, and "a retry re-runs only what failed" holds only when a run key is given.
+- **The run key (ADR 0005).** `scoot run --run-key <string>` is optional: free text up to 200 characters, compared exactly. It lasts as long as the rows of the runs that carried it: for ever, unless the environment sets a retention period, after which a retry loads an `append` pipeline again and scoot cannot detect it (#277). A pipeline that already succeeded in an earlier run with the same project, environment and run key is skipped; failed, interrupted and never-started pipelines run. Flags and selectors are ignored in the match. Each skip is a `pipeline_runs` row with outcome `skipped` and a reason naming the earlier run id and when it succeeded. A run in which every pipeline is skipped this way succeeds. Without a run key every selected pipeline runs every time, and "a retry re-runs only what failed" holds only when a run key is given.
 
 **Not established:** the run lock was held for about 10 minutes over loopback only. A hold of hours, a real network, a client host that vanishes, and a server restart or failover are not run; they are a soak test before first production use (Testing Decisions). The design assumes SQL Server's TCP Keep Alive is on (default 30 seconds), which keeps firewall and NAT state alive on an idle connection; the operations docs say how to verify it. A dropped connection is already handled: the run stops cleanly at its next pipeline and a run-key retry redoes what is left.
 

@@ -35,6 +35,7 @@ A migration is a fixed list of T-SQL statements. `run` alone applies the missing
 - **A run record column is in practice permanent,** and so is its meaning, because `status` shows it.
 - **Name every constraint and index.** A name SQL Server makes up differs in every database.
 - **The version row comes first.** `Migrate` takes it exclusively before the first statement of a migration, and a pipeline run holds it from the start of its apply to the commit. Whatever else changes scoot's records in a transaction calls `state.HoldVersion` as its first statement; taken in another order the two deadlock.
+- **A new kind of row that must always stay** also goes into what pruning keeps (`FindPrunable` in `internal/state/prune.go`). An older engine that is still running stops pruning when it sees the newer schema version, which is one more reason for rule 1.
 - **A migration waits for each lock for the environment's `lock_wait_seconds`,** and then the run that migrates stops with nothing changed.
 - **Other runs wait for a migration for one minute at most** when they start, and for `lock_wait_seconds` in a pipeline run, and then fail. An index on a large run record may take that long to build, so the release notes say when a migration builds one.
 
@@ -154,6 +155,7 @@ These run on every pull request:
 | `TestARunGoesOnFromTheRecordsOfEveryRelease` | Every strategy loads on from what each release really left |
 | `TestAMigratedStateSchemaIsTheSameAsANewOne` | A migrated environment and a new one end the same |
 | `TestAMigrationWaitsFromTheCheckAtApplyToTheCommit`, `TestARunThatMigratesWaitsForALiveApplyAndBothSucceed` | A migration and an apply wait for each other, without a deadlock |
+| `TestPruningStopsWhenTheStateSchemaHasMoved` | An older engine prunes nothing once a newer one has migrated |
 | `TestAMigrationThatFailsPartWayLeavesTheRecordsAsTheyWere` | All or nothing |
 | `TestAReleasedMigrationIsNeverEdited` | The checksum of each released migration |
 | `TestTheFingerprintsOfTheSavedDeclarationsNeverChange` | The method of the fingerprint of the declaration |

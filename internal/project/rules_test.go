@@ -147,6 +147,36 @@ func TestConnectionValuesAreInRange(t *testing.T) {
 		"sources/oracle_prod.yaml:4: service_name: must not be empty")
 }
 
+// Pruning is off unless it is asked for, and no period is so short that a
+// retry within the week would load an append pipeline twice.
+func TestARetentionPeriodIsAWholeNumberOfAtLeastSevenDays(t *testing.T) {
+	with := func(written string) files {
+		return validProject().replace(t, projectPath, "load_connections: 8\n", "load_connections: 8\n    retention_days: "+written+"\n")
+	}
+	for written, want := range map[string]string{
+		"6":           "at least 7 is needed, found 6",
+		"0":           "at least 7 is needed, found 0",
+		"-30":         "at least 7 is needed, found -30",
+		"7.5":         "expected a whole number",
+		"30d":         "expected a whole number",
+		`"30"`:        "expected a whole number",
+		"":            "expected a whole number",
+		"{env: DAYS}": "expected a whole number, found a mapping",
+	} {
+		wantProblems(t, load(t, with(written)), projectPath+":16: retention_days: "+want)
+	}
+	for written, want := range map[string]int{"7": 7, "400": 400} {
+		_, dev, _ := loadValid(t, with(written)).Environment("dev")
+		if got, _ := dev.Resolve(lookup(nil)); got.RetentionDays != want {
+			t.Errorf("retention_days: %s resolves to %d", written, got.RetentionDays)
+		}
+	}
+	_, prod, _ := loadValid(t, with("30")).Environment("prod")
+	if got, _ := prod.Resolve(lookup(nil)); got.RetentionDays != 0 {
+		t.Errorf("without the setting the retention period is %d days, want 0, which keeps everything", got.RetentionDays)
+	}
+}
+
 func TestASourcesTypeDecidesItsKeys(t *testing.T) {
 	f := validProject().replace(t, "sources/oracle_prod.yaml", "service_name: FINPRD", "database: FINPRD")
 	wantProblems(t, load(t, f),
