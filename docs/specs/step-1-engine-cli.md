@@ -544,7 +544,7 @@ It deletes rows of `runs` and `pipeline_runs` alone, of the run's own project an
 5. the `runs` rows these belong to. So a run may be left with some of its pipeline runs.
 
 - **In batches of at most 1,000 rows,** both tables counted, oldest first. The rows are found first, with no lock held, and deleted by primary key, each batch in its own transaction. Its first statement is the version check of an apply, with `HOLDLOCK`: a newer engine may keep kinds of row this one does not know, so pruning stops when the schema has moved.
-- **It holds nobody up.** It waits for a lock at most 5 seconds, whatever `lock_wait_seconds` says, because a migration would wait behind it and every apply behind the migration. It is the one to give way in a deadlock. One run at a time prunes in a database, under the lock `scoot:prune`; another that comes to it meanwhile, of any project, leaves its pruning to a later run.
+- **It holds nobody up.** It waits for a lock at most 5 seconds, whatever `lock_wait_seconds` says, because a migration would wait behind it and every apply behind the migration. It is the one to give way in a deadlock. One run at a time prunes in a database, under the lock `scoot:prune`; another that comes to it meanwhile, of any project, leaves its pruning to a later run and says so in an info line.
 - **It is outside the run's recorded duration,** and stops after 60 seconds, leaving the rest to the next run.
 - **A failure is a warning,** and changes neither the outcome nor the exit code. A cancel leaves the outcome alone too: the run is already recorded.
 - **It forgets run keys** (section 11). `targets` and `definition_history` are never touched, and may name a run that is no longer recorded.

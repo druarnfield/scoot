@@ -2,6 +2,7 @@ package local
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -13,6 +14,9 @@ import (
 // pruneLimit is how long a run may prune. What is left waits for the next
 // run.
 const pruneLimit = 60 * time.Second
+
+// errPruning says another run holds the prune lock.
+var errPruning = errors.New("another run is pruning")
 
 // prune deletes what the run record holds of the project in the environment
 // from before the retention period, and gives the line that says how it went,
@@ -33,6 +37,8 @@ func (e *Engine) prune(ctx context.Context, st *stateWriter, project, environmen
 	switch {
 	case err == nil:
 		return engine.LevelInfo, did
+	case errors.Is(err, errPruning):
+		return engine.LevelInfo, "this run did not prune, because another run was pruning in the same database: a later run will"
 	case ctx.Err() != nil:
 		why = "pruning stopped because the run was cancelled"
 	case limited.Err() != nil:
@@ -51,8 +57,8 @@ func (e *Engine) prune(ctx context.Context, st *stateWriter, project, environmen
 }
 
 // pruneRunRecord prunes until nothing is left to prune, and counts what it
-// deleted, also when it returns an error. It leaves the pruning to another
-// run that is at it, or to the next one.
+// deleted, also when it returns an error: errPruning when another run is at
+// it, and it then prunes nothing.
 func pruneRunRecord(ctx context.Context, st *stateWriter, project, environment string, days int) (total state.Pruned, err error) {
 	// The lock is held in a transaction that does nothing else.
 	alone, err := st.instance.Begin(ctx)
@@ -60,8 +66,12 @@ func pruneRunRecord(ctx context.Context, st *stateWriter, project, environment s
 		return total, err
 	}
 	defer alone.Rollback()
-	if granted, err := alone.Lock(ctx, state.PruneLock, 0); err != nil || !granted {
+	granted, err := alone.Lock(ctx, state.PruneLock, 0)
+	if err != nil {
 		return total, err
+	}
+	if !granted {
+		return total, errPruning
 	}
 	for {
 		batches, more, err := state.FindPrunable(ctx, st.instance, project, environment, days)

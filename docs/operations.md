@@ -225,7 +225,7 @@ Where the environment sets [`retention_days`](authoring.md#how-long-runs-are-kep
 - **When.** After the run's record is closed, so it is not in the run's duration, and before the closing line. A run that was cancelled or stopped early does not prune.
 - **How much.** At most 1,000 rows in a transaction, oldest first, and for at most 60 seconds: the next run goes on from there. So the first runs after the setting is added to an old environment may each take a minute longer. An info line says how many rows went.
 - **A failure to prune is a warning** and changes neither the outcome nor the exit code; the next run tries again. Pruning waits at most 5 seconds for a lock, whatever `lock_wait_seconds` says, and gives way in a deadlock. When a newer engine has migrated the state schema meanwhile it stops, because that engine may keep rows this one does not know of.
-- **One run at a time prunes in a database,** whatever its project. A run that ends while another is at it does not prune, and says nothing of it: a later run will.
+- **One run at a time prunes in a database,** whatever its project. A run that ends while another is at it does not prune, and says so in an info line: a later run will. If one project's runs say it every time, move them to end at another time than the others'.
 - **A cancel while it prunes** stops it within about 5 seconds. The run was already over: its outcome stays, and the exit code is the signal's.
 
 ## Upgrading scoot
