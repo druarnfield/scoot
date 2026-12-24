@@ -24,7 +24,7 @@ import (
 // A pipeline `p` has run once; its source then changes, and its second run
 // dies at a stage point. Each test checks what the dead run left, then runs
 // the same command again under the same run key and checks what that run
-// swept and that the target ends correct, no row loaded twice.
+// marks interrupted and that the target ends correct, no row loaded twice.
 //
 // They need a build with the tag scoot_stagepoints: `make test-crash`.
 
@@ -83,9 +83,9 @@ type left struct {
 	pipelineRun, run string
 	// loadTable says a load table is left.
 	loadTable bool
-	// swept is what the next run says it marked interrupted; empty when it
+	// marked is what the next run says it marked interrupted; empty when it
 	// should mark nothing.
-	swept string
+	marked string
 	// retry is the pipeline's outcome in the next run under the same key.
 	retry engine.Outcome
 }
@@ -115,7 +115,7 @@ WHERE r.project = N'` + f.Project + `' ORDER BY r.run_id DESC`)
 }
 
 // checkLeft checks what the dead run left against want, then runs again
-// under the same run key and checks the sweep and the end state.
+// under the same run key and checks what it marked and the end state.
 func checkLeft(t *testing.T, f *testdb.Fixture, dir, strategy string, want left) {
 	t.Helper()
 	// The target.
@@ -136,22 +136,22 @@ func checkLeft(t *testing.T, f *testdb.Fixture, dir, strategy string, want left)
 		t.Errorf("a load table is left: %v, want %v", got, want.loadTable)
 	}
 
-	// The next run, under the same run key: its sweep, and the retry.
+	// The next run, under the same run key: what it marks, and the retry.
 	next, sink, err := keyed(t, f, dir, crashKey)
 	if err != nil {
 		t.Fatalf("the next run: %v", err)
 	}
-	var swept string
+	var marked string
 	for _, ev := range sink.list {
 		if ev.Event == engine.EventLog && ev.Level == engine.LevelWarn && strings.HasPrefix(ev.Message, "marked ") {
-			swept = ev.Message
+			marked = ev.Message
 		}
 	}
 	switch {
-	case want.swept == "" && swept != "":
-		t.Errorf("the next run swept: %s; want nothing swept", swept)
-	case want.swept != "" && !strings.HasPrefix(swept, "marked "+want.swept+" as interrupted"):
-		t.Errorf("the next run swept %q, want %q", swept, want.swept)
+	case want.marked == "" && marked != "":
+		t.Errorf("the next run says: %s; want nothing marked", marked)
+	case want.marked != "" && !strings.HasPrefix(marked, "marked "+want.marked+" as interrupted"):
+		t.Errorf("the next run says %q, want %q", marked, want.marked)
 	}
 	if len(next.Pipelines) != 1 || next.Pipelines[0].Outcome == nil || *next.Pipelines[0].Outcome != want.retry {
 		t.Errorf("the retry: %s, want p:%s", outcomes(next), want.retry)
@@ -170,7 +170,7 @@ func checkLeft(t *testing.T, f *testdb.Fixture, dir, strategy string, want left)
 		t.Errorf("the dead run's rows after the next run: %v, want %s and %s", rows, wantRun, wantPipelineRun)
 	}
 	if n := mssql.Int(one(t, f, `SELECT (SELECT COUNT(*) FROM _scoot.runs WHERE project = N'`+f.Project+`' AND outcome = N'running')
-	+ (SELECT COUNT(*) FROM _scoot.pipeline_runs WHERE project = N'`+f.Project+`' AND outcome = N'running')`)); n != 0 {
+	+ (SELECT COUNT(*) FROM _scoot.pipeline_runs pr JOIN _scoot.runs r ON r.run_id = pr.run_id WHERE r.project = N'`+f.Project+`' AND pr.outcome = N'running')`)); n != 0 {
 		t.Errorf("%d rows of the project are still running after the next run", n)
 	}
 	// The target is correct: the second run's change, exactly once.
@@ -372,14 +372,14 @@ func TestCrashACommitErrorWhoseRowCannotBeReadAgainIsOutcomeUnknown(t *testing.T
 	// The next run marks the row its dead run left, and loads.
 	next, sink, err := keyed(t, f, dir, crashKey)
 	succeeded(t, next, err)
-	var swept string
+	var marked string
 	for _, ev := range sink.list {
 		if ev.Event == engine.EventLog && strings.HasPrefix(ev.Message, "marked ") {
-			swept = ev.Message
+			marked = ev.Message
 		}
 	}
-	if !strings.HasPrefix(swept, "marked 0 earlier runs and 1 pipeline run as interrupted") {
-		t.Errorf("the next run swept %q", swept)
+	if !strings.HasPrefix(marked, "marked 0 earlier runs and 1 pipeline run as interrupted") {
+		t.Errorf("the next run says %q", marked)
 	}
 	if got := mssql.String(value(t, srv, "SELECT outcome FROM _scoot.pipeline_runs WHERE run_id = N'"+result.RunID+"'")); got != "interrupted" {
 		t.Errorf("after the next run the pipeline run is recorded as %s, want interrupted", got)
@@ -503,13 +503,13 @@ func TestCrashTheProcessSignalledAtAStagePoint(t *testing.T) {
 			if ws, ok := r.state.Sys().(syscall.WaitStatus); !ok || !ws.Signaled() || ws.Signal() != syscall.SIGKILL {
 				t.Errorf("the process ended as %s, want killed", r.state)
 			}
-			want := left{pipelineRun: "running", run: "running", swept: "1 earlier run and 1 pipeline run", retry: engine.OutcomeSucceeded}
+			want := left{pipelineRun: "running", run: "running", marked: "1 earlier run and 1 pipeline run", retry: engine.OutcomeSucceeded}
 			switch point {
 			case engine.StagePointAfterLoad, engine.StagePointBeforeCommit:
 				want.loadTable = true
 			case engine.StagePointAfterCommit:
 				want = committed("running")
-				want.swept = "1 earlier run and 0 pipeline runs"
+				want.marked = "1 earlier run and 0 pipeline runs"
 			}
 			checkLeft(t, f, dir, strategy, want)
 		})
@@ -533,4 +533,32 @@ func TestCrashTheProcessSignalledAtAStagePoint(t *testing.T) {
 			checkLeft(t, f, dir, strategy, want)
 		})
 	})
+}
+
+// An entry of the definition history commits with the change it records, or
+// not at all: an error just before the commit leaves none, and the retry
+// writes it.
+func TestCrashAnEntryOfTheDefinitionHistoryCommitsWithItsChange(t *testing.T) {
+	for _, strategy := range crashStrategies {
+		t.Run(strategy, func(t *testing.T) {
+			t.Parallel()
+			f, dir := crashProject(t, strategy)
+			f.Exec("ALTER TABLE " + f.Table("src") + " ADD channel int NULL")
+			result, _, err := runAt(t, f, dir, func(_ context.Context, at engine.StagePointReached) error {
+				if at.Point == engine.StagePointBeforeCommit {
+					return fmt.Errorf("injected at %s", at.Point)
+				}
+				return nil
+			})
+			failedPipeline(t, result, err, engine.FailApplyFailed)
+			if entries := entriesOf(t, f, dir, "p"); len(entries) != 1 {
+				t.Errorf("the pipeline run that rolled back left an entry: %s", asJSON(t, entries))
+			}
+			retry, _, err := keyed(t, f, dir, crashKey)
+			succeeded(t, retry, err)
+			if entries := entriesOf(t, f, dir, "p"); len(entries) != 2 || entryChanges(entries[0]) != "column_added channel: - > int from int" {
+				t.Errorf("after the retry the entries are %s, want a second for the added column", asJSON(t, entries))
+			}
+		})
+	}
 }

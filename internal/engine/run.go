@@ -134,6 +134,10 @@ const (
 	FailLockTimeout    PipelineErrorCode = "lock_timeout"
 	FailApplyFailed    PipelineErrorCode = "apply_failed"
 	FailOutcomeUnknown PipelineErrorCode = "outcome_unknown"
+	// FailStateSchemaNewer is a state schema a newer engine migrated while
+	// the run was going. It ends the run, with the engine error of the same
+	// name.
+	FailStateSchemaNewer PipelineErrorCode = "state_schema_newer"
 )
 
 // Action is what a run does to a target, from a closed set.

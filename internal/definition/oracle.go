@@ -32,7 +32,7 @@ func FromOracleTable(columns []source.Column) (Definition, error) {
 			refused = append(refused, RefusedColumn{Column: c.Name, Type: c.Type})
 			continue
 		}
-		def.Columns = append(def.Columns, Column{Name: c.Name, Type: typ, Nullable: true, OracleDate: oracleTableDate(c)})
+		def.Columns = append(def.Columns, Column{Name: c.Name, Type: typ, Nullable: true, OracleDate: oracleTableDate(c), SourceType: oracleTypeText(c)})
 		if c.Type == "NUMBER" && c.Unconstrained {
 			name := c.Name
 			def.Warnings = append(def.Warnings, engine.Warning{
@@ -85,6 +85,27 @@ func oracleType(c source.Column) (string, bool) {
 		return fmt.Sprintf("datetime2(%d)", min(digits, 6)), true
 	}
 	return "", false
+}
+
+// oracleTypeText writes an Oracle table column's own type as Oracle does: a
+// string's length is in characters however it was declared, and a NUMBER that
+// has a precision always has its scale.
+func oracleTypeText(c source.Column) string {
+	switch c.Type {
+	case "VARCHAR2", "NVARCHAR2", "CHAR", "NCHAR", "RAW":
+		return fmt.Sprintf("%s(%d)", c.Type, c.Length)
+	case "NUMBER":
+		switch {
+		case c.Unconstrained:
+			return "NUMBER"
+		case c.Precision == 0:
+			return fmt.Sprintf("NUMBER(*,%d)", c.Scale)
+		}
+		return fmt.Sprintf("NUMBER(%d,%d)", c.Precision, c.Scale)
+	case "FLOAT":
+		return fmt.Sprintf("FLOAT(%d)", c.Precision)
+	}
+	return c.Type
 }
 
 // oracleNumber is the target type of a NUMBER.

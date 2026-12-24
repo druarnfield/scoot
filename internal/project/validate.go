@@ -83,8 +83,15 @@ func (l *loader) validateProjectFile() {
 		if env.Has("lock_wait_seconds") && env.LockWaitSeconds < 0 {
 			c.add(env.At("lock_wait_seconds"), "lock_wait_seconds: 0 or more is needed, found %d", env.LockWaitSeconds)
 		}
+		if env.Has("retention_days") && env.RetentionDays < minRetentionDays {
+			c.add(env.At("retention_days"), "retention_days: at least %d is needed, found %d; leave the key out to keep every run", minRetentionDays, env.RetentionDays)
+		}
 	}
 }
+
+// minRetentionDays is the shortest retention period. Pruning forgets run
+// keys, and a retry that comes after its key is gone loads again.
+const minRetentionDays = 7
 
 func (l *loader) validateSource(source *Source) {
 	c := check{l, source.Path}
@@ -302,6 +309,10 @@ func keyList(keys []string) string {
 	return strings.Join(keys[:len(keys)-1], ", ") + " and " + keys[len(keys)-1]
 }
 
+// byteOrderMark is what some editors put at the start of a UTF-8 file. It is
+// no part of the file's text.
+const byteOrderMark = "\uFEFF"
+
 // queryFile checks that the query_file written under key is a file under the
 // queries directory with one of the extensions, and returns its content,
 // which is the query exactly as an inline one is. Only a byte order mark is
@@ -328,7 +339,7 @@ func (c check) queryFile(pos Pos, key, written string, extensions []string) stri
 			return ""
 		}
 		content, err := os.ReadFile(name)
-		sql := strings.TrimPrefix(string(content), "\uFEFF")
+		sql := strings.TrimPrefix(string(content), byteOrderMark)
 		switch {
 		case err != nil:
 			c.add(pos, "%s: cannot read %s: %s", key, inQueries, errText(err))

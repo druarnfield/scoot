@@ -13,7 +13,14 @@ import (
 const Schema = "_scoot"
 
 // migrations are the statements that take the state schema from each version
-// to the next. A released entry is never edited: a change is a new entry.
+// to the next. What a statement here may and may not do is in
+// docs/maintainers/changing-the-records.md: read it before adding one.
+//
+// An entry whose checksum is recorded (released_test.go) is closed and never
+// edited: a change is a new entry. That is done before the first release that
+// holds it. Until then an entry is open, and changes are added to it; and no
+// build that holds it may run against a real environment, since a state
+// schema already at its version would never gain what is added afterwards.
 var migrations = [][]string{
 	// 1: the four tables.
 	{
@@ -72,6 +79,50 @@ var migrations = [][]string{
 	CONSTRAINT pk_scoot_targets PRIMARY KEY NONCLUSTERED (project, target)
 )`,
 	},
+	// 2: the records foundation (issue 265).
+	{
+		// The pipeline run's run holds the project.
+		`ALTER TABLE _scoot.pipeline_runs DROP COLUMN project`,
+		// What a pipeline declares as its source object may be of any
+		// length, and recording it must not fail a run.
+		`ALTER TABLE _scoot.pipeline_runs ADD
+	declaration_fingerprint nchar(64) NULL,
+	source nvarchar(128) NULL,
+	source_kind nvarchar(20) NULL,
+	source_object nvarchar(max) NULL,
+	total_rows bigint NULL`,
+		// What a document holds is a format's (internal/definition/history.go).
+		`CREATE TABLE _scoot.definition_history (
+	project nvarchar(128) NOT NULL,
+	target nvarchar(400) NOT NULL,
+	entry int NOT NULL,
+	format int NOT NULL,
+	document nvarchar(max) NOT NULL,
+	run_id nchar(36) NOT NULL,
+	recorded_at datetime2(3) NOT NULL,
+	CONSTRAINT pk_scoot_definition_history PRIMARY KEY NONCLUSTERED (project, target, entry)
+)`,
+		// The indexes of the run record, each with the queries it serves.
+		// What each gains and costs was measured:
+		// docs/maintainers/run-record-indexes.md. They are built on one
+		// processor: in parallel, a server short of memory failed to build
+		// the last one on a large run record.
+		//
+		// The run key's check: SucceededUnder.
+		`CREATE INDEX ix_scoot_runs_run_key ON _scoot.runs (project, environment, run_key) WITH (MAXDOP = 1)`,
+		// status --runs: RecentRuns.
+		`CREATE INDEX ix_scoot_runs_started_at ON _scoot.runs (project, environment, started_at) WITH (MAXDOP = 1)`,
+		// The marking of dead runs, at the start of every run:
+		// MarkDeadRunsInterrupted. Each holds only the rows still running, so
+		// a run's start does not slow down as the record grows.
+		`CREATE INDEX ix_scoot_runs_running ON _scoot.runs (project, environment) WHERE outcome = N'running' WITH (MAXDOP = 1)`,
+		`CREATE INDEX ix_scoot_pipeline_runs_running ON _scoot.pipeline_runs (run_id, pipeline) WHERE outcome = N'running' WITH (MAXDOP = 1)`,
+		// status and status --history: Latest and ReadPipelineRuns. They find
+		// their pipeline runs in the index alone, which is what the two
+		// included columns are for. FindPrunable reads it too, and gains
+		// little.
+		`CREATE INDEX ix_scoot_pipeline_runs_pipeline ON _scoot.pipeline_runs (pipeline, started_at) INCLUDE (outcome, finished_at) WITH (MAXDOP = 1)`,
+	},
 }
 
 // Version is the state schema version this engine reads and writes.
@@ -80,7 +131,8 @@ var Version = int64(len(migrations))
 // migrateLock serialises migrations of one database's state schema.
 const migrateLock = "scoot:migrate"
 
-// migrateWait is how long a run waits for another run's migration.
+// migrateWait is how long a run that starts waits for another run's
+// migration.
 const migrateWait = time.Minute
 
 // ReadVersion reads the state schema's version, and whether the schema
@@ -123,7 +175,13 @@ func Older(version int64) *engine.Error {
 // engine error state_schema_newer.
 //
 // The schema is missing when there is no _scoot.schema_version table.
-func Migrate(ctx context.Context, tx *mssql.Tx) error {
+//
+// A schema that is current is only read, so a run that starts never waits
+// for another's apply. Before anything is changed the version row is taken
+// exclusively: that waits for every pipeline run in its apply, which holds
+// the version (HoldVersion), and makes the next one wait. No lock is waited
+// for longer than lockWait, but for the migration lock.
+func Migrate(ctx context.Context, tx *mssql.Tx, lockWait time.Duration) error {
 	granted, err := tx.Lock(ctx, migrateLock, migrateWait)
 	if err != nil {
 		return err
@@ -131,9 +189,12 @@ func Migrate(ctx context.Context, tx *mssql.Tx) error {
 	if !granted {
 		return &mssql.Error{Text: fmt.Sprintf("another run held the state schema's migration lock for over %s", migrateWait)}
 	}
-	version, _, err := ReadVersion(ctx, tx)
-	if err != nil {
+	if err := tx.SetLockTimeout(ctx, lockWait); err != nil {
 		return err
+	}
+	version, exists, err := ReadVersion(ctx, tx)
+	if err != nil {
+		return timedOut(err, "another session was changing the state schema and was not done", lockWaited(lockWait))
 	}
 	if version > Version {
 		return Newer(version)
@@ -141,10 +202,17 @@ func Migrate(ctx context.Context, tx *mssql.Tx) error {
 	if version == Version {
 		return nil
 	}
+	if exists {
+		// The version read above still stands: only a migration changes it,
+		// and this one holds the migration lock.
+		if _, err := tx.Query(ctx, "SELECT version FROM _scoot.schema_version WITH (TABLOCKX, HOLDLOCK)"); err != nil {
+			return timedOut(err, "another run was changing its target and was not done", lockWaited(lockWait))
+		}
+	}
 	for _, step := range migrations[version:] {
 		for _, stmt := range step {
 			if _, err := tx.Exec(ctx, stmt); err != nil {
-				return err
+				return timedOut(err, "another session was using scoot's records and was not done", lockWaited(lockWait))
 			}
 		}
 	}

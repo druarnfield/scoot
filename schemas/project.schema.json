@@ -117,6 +117,10 @@
             "$ref": "#/$defs/value_int",
             "default": 1433
           },
+          "retention_days": {
+            "minimum": 7,
+            "type": "integer"
+          },
           "server_certificate": {
             "oneOf": [
               {

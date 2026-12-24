@@ -1,0 +1,8 @@
+# Orders by day. Größe is a column of the source.
+source: shop
+query: |
+  SELECT order_id, placed_on, [Größe]
+  FROM dbo.orders
+target: stg.orders
+strategy: group_replace
+group_by: [placed_on]

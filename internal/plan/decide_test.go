@@ -85,8 +85,8 @@ func TestDecideDerivesAnSSASPipelineFromItsDeclaredTypes(t *testing.T) {
 		t.Fatalf("got %+v (block %+v), want a definition", got, got.Block)
 	}
 	want := []definition.Column{
-		{Name: "Month", Type: "bigint", Nullable: true}, {Name: "Region", Type: "nvarchar(4000)", Nullable: true},
-		{Name: "Amount", Type: "decimal(19,4)", Nullable: true},
+		{Name: "Month", Type: "bigint", Nullable: true, SourceType: "xsd:long"}, {Name: "Region", Type: "nvarchar(4000)", Nullable: true, SourceType: "xsd:string"},
+		{Name: "Amount", Type: "decimal(19,4)", Nullable: true, SourceType: "xsd:decimal"},
 	}
 	if !reflect.DeepEqual(got.Definition.Columns, want) {
 		t.Errorf("definition:\n got %+v\nwant %+v", got.Definition.Columns, want)
@@ -240,9 +240,9 @@ func TestDecideDerivesTheDefinitionInTheExtractsOrder(t *testing.T) {
 		Target: plan.Target{Name: "dw.stg.orders", DatabaseExists: true, SchemaExists: true},
 	})
 	want := &definition.Definition{Columns: []definition.Column{
-		{Name: "Order Id", Type: "bigint", Nullable: true},
-		{Name: "amount", Type: "decimal(18,4)", Nullable: true},
-		{Name: "note", Type: "nvarchar(max)", Nullable: true},
+		{Name: "Order Id", Type: "bigint", Nullable: true, SourceType: "bigint"},
+		{Name: "amount", Type: "decimal(18,4)", Nullable: true, SourceType: "decimal(18,4)"},
+		{Name: "note", Type: "nvarchar(max)", Nullable: true, SourceType: "nvarchar(max)"},
 	}}
 	if got.Block != nil || !reflect.DeepEqual(got.Definition, want) {
 		t.Errorf("got block %+v, definition %+v; want %+v", got.Block, got.Definition, want)
@@ -275,7 +275,7 @@ func TestDecideComparesTheDerivedDefinitionWithTheLiveTable(t *testing.T) {
 	changed := plan.Decide(input("full", "Latin1_General_CI_AS", "Greek_CI_AS"))
 	want := []definition.Change{{Change: engine.ChangeTypeChanged, Column: "code",
 		From: &definition.Column{Name: "code", Type: "varchar(8) COLLATE Greek_CI_AS", Nullable: true},
-		To:   &definition.Column{Name: "code", Type: "varchar(8) COLLATE Latin1_General_CI_AS", Nullable: true}}}
+		To:   &definition.Column{Name: "code", Type: "varchar(8) COLLATE Latin1_General_CI_AS", Nullable: true, SourceType: "varchar(8)"}}}
 	if changed.Block != nil || changed.Action != engine.ActionReplaceTable || !reflect.DeepEqual(changed.Changes, want) {
 		t.Errorf("a changed collation: action %s, block %+v, changes %+v", changed.Action, changed.Block, changed.Changes)
 	}
@@ -354,7 +354,7 @@ func TestDecideALaterRunThatChangesTheTargetInPlace(t *testing.T) {
 				t.Errorf("%s: changes %v", strategy, codes)
 			}
 			c := got.Changes[0]
-			if c.From != nil || c.To == nil || *c.To != (definition.Column{Name: "placed_at", Type: "datetime2(3)", Nullable: true}) {
+			if c.From != nil || c.To == nil || *c.To != (definition.Column{Name: "placed_at", Type: "datetime2(3)", Nullable: true, SourceType: "datetime2(3)"}) {
 				t.Errorf("%s: the change is from %+v to %+v", strategy, c.From, c.To)
 			}
 		}

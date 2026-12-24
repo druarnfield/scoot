@@ -1,0 +1,9 @@
+name: saved_declarations
+engine: 0.0.0
+default_environment: dev
+environments:
+  dev:
+    host: {env: DECLARATIONS_HOST}
+    database: analytics_dev
+    user: {env: DECLARATIONS_USER}
+    password: {env: DECLARATIONS_PASSWORD}

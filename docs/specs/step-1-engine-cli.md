@@ -128,10 +128,12 @@ environments:
     create_schemas: true              # optional, default true
     lock_wait_seconds: 60             # optional, default 60
     load_connections: 8               # optional, default 8
+    retention_days: 90                # optional, at least 7; unset keeps every run
 ```
 
 - `default_environment` is required and must name an entry, even when there is one.
 - The environment is chosen by `--environment` (`-e`), else `SCOOT_ENVIRONMENT`, else `default_environment`.
+- `retention_days` was added by #277: the environment's retention period, a whole number, at least 7. Unset keeps everything (section 10).
 - SQL logins only. No Windows authentication or Kerberos.
 - `engine` must equal the running engine's version exactly, patch included. On a mismatch every command except `validate` and `doctor` refuses to run, naming both versions; those two report it as a failed check. A build with no stamped version reports `dev` and skips the check with a warning (`dev_build` in `doctor`).
 
@@ -439,7 +441,7 @@ A pipeline run has four stages, always in this order: **extract** (read the sour
 
 ### 10. State schema
 
-A `_scoot` schema in the environment's default database. Every row carries the project's name, so two projects can share a database. Each environment has its own. Exactly four tables; there is no lock table. All times are UTC from SQL Server's clock. No history is pruned.
+A `_scoot` schema in the environment's default database. Every run and every managed target carries the project's name, so two projects can share a database. Each environment has its own. Five tables; there is no lock table. All times are UTC from SQL Server's clock. The run record is pruned only where the environment sets a retention period (below). What an engine upgrade promises of these records, and what a migration may do to them: [Changing scoot's records](../maintainers/changing-the-records.md).
 
 **`runs`**: one row per `scoot run`.
 
@@ -458,7 +460,7 @@ A `_scoot` schema in the environment's default database. Every row carries the p
 | Column | Holds |
 |---|---|
 | `run_id`, `pipeline` | Primary key |
-| `project`, `target` | The target as a three-part name |
+| `target` | The target as a three-part name. The project is the run's |
 | `strategy`, `group_by` | As declared for this run, grouping columns in the extract's spelling. A pipeline run that is skipped, or that fails or is interrupted before its source's metadata is read, has no extract to take the spelling from and records the file's |
 | `discarded` | Whether the target's rows were discarded (full, or a full refresh) |
 | `started_at`, `finished_at` | |
@@ -468,6 +470,13 @@ A `_scoot` schema in the environment's default database. Every row carries the p
 | `rows_extracted`, `rows_inserted`, `rows_deleted`, `groups_replaced` | The change summary |
 | `definition_change` | A short text of what was applied; NULL when nothing changed |
 | `error_code`, `error_number`, `error_message` | The pipeline error's code from the closed set, the SQL Server number when there is one, and the first error's text. All NULL unless the pipeline run failed or was interrupted |
+| `declaration_fingerprint` | The fingerprint of the declaration: a SHA-256 of the text of the pipeline file and of the query files it names, by a [method that never changes](../maintainers/changing-the-records.md#the-fingerprint-of-the-declaration) |
+| `source`, `source_kind`, `source_object` | The source's name; `oracle`, `sqlserver` or `ssas`; and the source object as declared, or `a query` |
+| `total_rows` | How many rows the target held after the pipeline run; NULL unless it succeeded |
+
+The fingerprint of the declaration and the source's three columns were added by #272. Every pipeline run records them when its row is inserted, a skipped one too, and they are NULL only for a pipeline run made by v0.1.0: "not recorded".
+
+`total_rows` was added by #273. It is written in the control transaction and worked out, not read there: reading table metadata after the transaction's own DDL deadlocks with other pipelines. For Full, a first run and a full refresh it is the rows inserted. For Append and Group replace it is the rows before, less the rows deleted, plus the rows inserted, and so after an empty extract the rows before. "Rows before" is the count read from table metadata once the target's lock is held. SQL Server documents it as approximate, so the total can only hint that a table was changed by hand, and it is never put below the rows inserted. NULL for a pipeline run that succeeded means "not recorded".
 
 **Change summary.**
 
@@ -476,6 +485,8 @@ A `_scoot` schema in the environment's default database. Every row carries the p
 | `rows_extracted`, `rows_inserted` | Extract size | Extract size | Extract size |
 | `rows_deleted` | Rows the target held before, from table metadata | 0 | Rows removed from replaced groups |
 | `groups_replaced` | NULL | NULL | Groups present in the extract |
+
+**Indexes (#278).** Beside their primary keys, `runs` has three indexes and `pipeline_runs` two, chosen by measuring the queries scoot sends: for the run key's check, the marking of dead runs, plain `status`, `status --runs` and `status --history`. What each serves and costs: [The run record's indexes](../maintainers/run-record-indexes.md).
 
 **`targets`**: one row per managed target. This row is what makes a target managed and what the strategy-or-grouping guard reads.
 
@@ -486,7 +497,17 @@ A `_scoot` schema in the environment's default database. Every row carries the p
 | `strategy`, `group_by` | From its last successful pipeline run |
 | `created_run_id`, `last_success_run_id`, `created_at`, `last_success_at` | |
 
-A renamed pipeline keeps its target: the row is found by target and `pipeline` is updated. A pipeline deleted from the project leaves its row and its table. The target definition is not stored.
+A renamed pipeline keeps its target: the row is found by target and `pipeline` is updated. A pipeline deleted from the project leaves its row and its table.
+
+**`definition_history`**, added by #276: how each managed target's definition changed.
+
+| Column | Holds |
+|---|---|
+| `project`, `target`, `entry` | Primary key; the three-part name, lower-cased, and the entry's number, from 1 |
+| `format`, `document` | The target definition and each column's source type, as a document of a numbered format: [the exact form](../maintainers/changing-the-records.md#the-definition-history) |
+| `run_id`, `recorded_at` | The run that wrote it, which may no longer be recorded, and when |
+
+An entry is what the target has once a pipeline run that succeeded has committed, and is written only when it differs from the last one. A changed source type is a difference; another column order, another case of a name and another spelling of a type are not. After an empty extract that leaves a definition change waiting, the change is not in it. An existing target's first entry is written at its next successful pipeline run, and is where the record begins, not a change. Entries are never rewritten, and a renamed pipeline, a full refresh and a target dropped by hand leave them. The history only informs: `plan` and `run` compare with the live table. A last entry that cannot be read is a warning, and a new one is written.
 
 **`schema_version`**: one integer.
 
@@ -494,17 +515,46 @@ A renamed pipeline keeps its target: the row is found by target and `pipeline` i
 
 1. The `runs` row is inserted at the start, `running`.
 2. Each `pipeline_runs` row is inserted, `running`, when that pipeline starts, outside the control transaction.
-3. On success, the final update to `pipeline_runs` and the `targets` row are written inside the control transaction with the change to the target.
+3. On success, the final update to `pipeline_runs`, the `targets` row and, where the definition differs, the `definition_history` entry are written inside the control transaction with the change to the target.
 4. On failure, the control transaction rolls back and a separate statement marks the row `failed` with the error. A pipeline that could not take its lock is `failed`, not `skipped`.
 5. The `runs` row is closed at the end. A run is `failed` when any pipeline run failed and `succeeded` otherwise, including when every pipeline was skipped.
 
-**Creating and migrating.** `run` creates `_scoot` when it is missing and applies missing migrations in order, in one transaction under an application lock, at its start. `plan`, `status` and `doctor` never write. A schema newer than the engine: every command refuses, naming both versions. A schema older: `plan` and `status` refuse and say the next `run` will migrate it.
+**Creating and migrating.** `run` creates `_scoot` when it is missing and applies missing migrations in order, in one transaction under an application lock, at its start. A schema that is current is only read. Before a migration changes any table it takes the version row exclusively, waiting at most `lock_wait_seconds` for that and for every lock after it; then the run stops as `state_unwritable`, nothing changed. `plan`, `status` and `doctor` never write. A schema newer than the engine: `run`, `plan` and `status` refuse, naming both versions; `doctor` fails its `state_schema` check, naming both, reads none of scoot's records and goes on with its other checks. A schema older: `plan` and `status` refuse and say the next `run` will migrate it.
+
+**The version checks (#269).** A newer engine may migrate the schema while a run is going, so each pipeline run checks the version twice more. Both checks wait for a migration for at most `lock_wait_seconds`, and then the pipeline run fails as `lock_timeout`, its message naming the migration.
+
+| When | How | If the schema is newer |
+|---|---|---|
+| Just after taking the target's lock | An ordinary read outside the control transaction: no lock on the version is held through the extract, so a migration can commit meanwhile | The pipeline run ends before it reads its source |
+| At the start of apply, before the target is touched, also when no row moves | Inside the control transaction, with `HOLDLOCK`, held to the commit: a migration waits for the apply | The control transaction rolls back; the target is unchanged and the load table dropped |
+
+- Run and migration both take the version row before anything else they change, so whichever is second waits and neither deadlocks. Without `HOLDLOCK` a migration could commit under an apply where `READ_COMMITTED_SNAPSHOT` is on.
+- The pipeline run fails with `state_schema_newer`, naming both versions, and the run stops there with the engine error of the same name, exit 2. Later pipelines are not started.
+- Between the two checks a pipeline run reads the run key again, the target's record and the last entry of the definition history, each for at most `lock_wait_seconds`, or 5 seconds when that is longer. A migration may have come after the first check, or, where `READ_COMMITTED_SNAPSHOT` is on, that check may not have seen it. The first two then fail the pipeline run as `lock_timeout`, as a check does; the third is a warning.
+- What is written outside the control transaction (a pipeline run's start, failure, interruption or skip, and the run's close) is not checked. Each such statement waits for a lock for `lock_wait_seconds`, or 5 seconds when that is longer, and then the state schema counts as unwritable.
+
+**Pruning (#277).** Where the environment sets `retention_days`, a run that succeeded or failed prunes as its last act, before the closing line. A cancelled run and one that stopped early do not. No other command prunes.
+
+It deletes rows of `runs` and `pipeline_runs` alone, of the run's own project and environment, compared exactly, whose run started longer ago than the period. These always stay, whatever their age, each pipeline judged by itself, also one that has left the project:
+
+1. its latest pipeline run;
+2. its latest success;
+3. its first failure after that success, or its first failure of all where none succeeded: the same row `status --history` names. Only a `failed` pipeline run counts;
+4. anything still `running`; a run still `running` is left whole;
+5. the `runs` rows these belong to. So a run may be left with some of its pipeline runs.
+
+- **In batches of at most 1,000 rows,** both tables counted, oldest first. The rows are found first, with no lock held, and deleted by primary key, each batch in its own transaction. Its first statement is the version check of an apply, with `HOLDLOCK`: a newer engine may keep kinds of row this one does not know, so pruning stops when the schema has moved.
+- **It holds nobody up.** It waits for a lock at most 5 seconds, whatever `lock_wait_seconds` says, because a migration would wait behind it and every apply behind the migration. It is the one to give way in a deadlock. One run at a time prunes in a database, under the lock `scoot:prune`; another that comes to it meanwhile, of any project, leaves its pruning to a later run and says so in an info line.
+- **It is outside the run's recorded duration,** and stops after 60 seconds, leaving the rest to the next run.
+- **A failure is a warning,** and changes neither the outcome nor the exit code. A cancel leaves the outcome alone too: the run is already recorded.
+- **It forgets run keys** (section 11). `targets` and `definition_history` are never touched, and may name a run that is no longer recorded.
 
 **A missing state schema.** The schema is missing when there is no `_scoot.schema_version` table; an empty `_scoot` schema created ahead of time counts as missing. `run` creates the schema only when it is absent, then migrates from zero. A `_scoot` schema holding other tables but no `schema_version` gets no special handling: the first migration fails with the SQL Server error. `plan` and `status` treat a missing schema as holding no records and say in their header that it does not exist and the first `run` creates it:
 
 - `plan`: each pipeline is a first run, or blocked as `target_not_managed` when its table exists. `--run-key` skips nothing. The exit code follows the usual rule.
 - `status`: every selected pipeline is listed as never run, exit 0.
 - `status --run <id>`: fails with `unknown_run`, exit 2, the message adding that there is no state schema.
+- `status --history <pipeline>`: a pipeline of the project has never run, exit 0. Any other name fails with `unknown_pipeline`, exit 2, the message adding that there is no state schema.
 
 ### 11. Failure, interruption and retries
 
@@ -518,10 +568,10 @@ A renamed pipeline keeps its target: the row is found by target and `pipeline` i
 | After the commit | Changed; the pipeline run is `succeeded` | Only the `runs` row is `running` | Nothing |
 
 - **Interrupted** is the outcome of a run or pipeline run whose process ended before recording another. A `running` row whose run lock is free belongs to a dead run; nothing is judged by elapsed time. The test is `APPLOCK_TEST` with the `Session` owner form.
-- **The sweep.** At the start of every `scoot run`, scoot marks as `interrupted` every `running` row of the same project and environment whose run lock is free. It is safe to run twice at once. `status` never writes; it tests the run lock and shows such rows as interrupted.
-- **SIGTERM and SIGINT.** Scoot cancels what is in flight and rolls back the control transaction, drops the load table on a best-effort basis, records the current pipeline run and the run as `interrupted`, starts no further pipelines and writes no rows for them, and exits within about 5 seconds. A second signal exits at once. Whatever is not recorded in time stays `running` for the sweep. Measured (#85): the `mssql` extension cannot interrupt a statement while SQL Server is sending nothing, as when it waits for a lock or works towards the first row of a slow query; a cancelled `WAITFOR` returned only when it ended. So scoot waits half a second for a cancelled statement and then goes on without it: the statement, and a control transaction it belongs to, end when the server answers or when the process exits, whichever is first. The best-effort drop of the load table sets its own `LOCK_TIMEOUT` for the same reason. The sweep reads past rows another session holds locked, so it never waits for a live run's control transaction. *(Superseded: what it measured of the `mssql` extension; a cancel stops a waiting statement through the driver, ADR 0014.)*
+- **The next run marks dead runs interrupted.** At the start of every `scoot run`, scoot marks as `interrupted` every `running` row of the same project and environment whose run lock is free. It is safe to run twice at once. `status` never writes; it tests the run lock and shows such rows as interrupted.
+- **SIGTERM and SIGINT.** Scoot cancels what is in flight and rolls back the control transaction, drops the load table on a best-effort basis, records the current pipeline run and the run as `interrupted`, starts no further pipelines and writes no rows for them, and exits within about 5 seconds. A second signal exits at once. Whatever is not recorded in time stays `running` until the next run marks it. Measured (#85): the `mssql` extension cannot interrupt a statement while SQL Server is sending nothing, as when it waits for a lock or works towards the first row of a slow query; a cancelled `WAITFOR` returned only when it ended. So scoot waits half a second for a cancelled statement and then goes on without it: the statement, and a control transaction it belongs to, end when the server answers or when the process exits, whichever is first. The best-effort drop of the load table sets its own `LOCK_TIMEOUT` for the same reason. Marking dead runs reads past rows another session holds locked, so it never waits for a live run's control transaction. *(Superseded: what it measured of the `mssql` extension; a cancel stops a waiting statement through the driver, ADR 0014.)*
 - **A connection lost during the commit.** When `COMMIT` returns an error, scoot re-reads the pipeline run's row on a fresh connection. `succeeded`: the commit landed. Still `running`: it did not, and scoot marks it `failed`. The re-read fails too: the row stays `running` and the pipeline run is reported failed with "outcome unknown, check `status`".
-- **The run key (ADR 0005).** `scoot run --run-key <string>` is optional: free text up to 200 characters, compared exactly, never expiring. A pipeline that already succeeded in an earlier run with the same project, environment and run key is skipped; failed, interrupted and never-started pipelines run. Flags and selectors are ignored in the match. Each skip is a `pipeline_runs` row with outcome `skipped` and a reason naming the earlier run id and when it succeeded. A run in which every pipeline is skipped this way succeeds. Without a run key every selected pipeline runs every time, and "a retry re-runs only what failed" holds only when a run key is given.
+- **The run key (ADR 0005).** `scoot run --run-key <string>` is optional: free text up to 200 characters, compared exactly. It lasts as long as the rows of the runs that carried it: for ever, unless the environment sets a retention period, after which a retry loads an `append` pipeline again and scoot cannot detect it (#277). A pipeline that already succeeded in an earlier run with the same project, environment and run key is skipped; failed, interrupted and never-started pipelines run. Flags and selectors are ignored in the match. Each skip is a `pipeline_runs` row with outcome `skipped` and a reason naming the earlier run id and when it succeeded. A run in which every pipeline is skipped this way succeeds. Without a run key every selected pipeline runs every time, and "a retry re-runs only what failed" holds only when a run key is given.
 
 **Not established:** the run lock was held for about 10 minutes over loopback only. A hold of hours, a real network, a client host that vanishes, and a server restart or failover are not run; they are a soak test before first production use (Testing Decisions). The design assumes SQL Server's TCP Keep Alive is on (default 30 seconds), which keeps firewall and NAT state alive on an idle connection; the operations docs say how to verify it. A dropped connection is already handled: the run stops cleanly at its next pipeline and a run-key retry redoes what is left.
 
@@ -601,7 +651,7 @@ A pipeline blocked by `source_unreachable` or `source_metadata_failed` shows its
 | Request | Fields |
 |---|---|
 | Run, Plan | `project_dir`, `environment`, `select`, `exclude`, `full_refresh`, `run_key` |
-| Status | `project_dir`, `environment`, `select`, `exclude`, `run_id` |
+| Status | `project_dir`, `environment`, `select`, `exclude`, `run_id`, and, added by #274, `runs`, `limit`, and by #275, `history` |
 | Doctor | `project_dir`, `environment` |
 | Validate | `project_dir` |
 
@@ -613,12 +663,12 @@ An empty `environment` means the project's default; the CLI folds `--environment
 |---|---|---|
 | A pipeline run failed; a plan has blocked pipelines; a doctor check failed; `Validate` found problems | The result, nil error | 1 |
 | The cases named by the error codes below | The engine error | 2 |
-| A run stopped early because the state schema became unwritable | The run result so far and an engine error | 2 |
+| A run stopped early because the state schema became unwritable, or a newer engine migrated it (#269) | The run result so far and an engine error | 2 |
 | A run was cancelled | Run result with outcome `interrupted`, nil error | 130 or 143, chosen by the CLI |
 
 The engine error has `code`, `message` and `problems`; a problem is `{path, line, column, message}` and only `invalid_project` fills the list.
 
-**Engine error codes:** `invalid_project`, `no_project`, `unknown_environment`, `selector_matches_nothing`, `empty_selection`, `engine_version_mismatch`, `extension_unavailable`, `missing_env_var`, `environment_unreachable`, `state_schema_newer`, `state_schema_older`, `state_unwritable`, `unknown_run`, `internal`. Usage errors never reach the engine. *(Superseded: `extension_unavailable` is removed, ADR 0007, "Engine result types are the JSON contract".)*
+**Engine error codes:** `invalid_project`, `no_project`, `unknown_environment`, `selector_matches_nothing`, `empty_selection`, `engine_version_mismatch`, `extension_unavailable`, `missing_env_var`, `environment_unreachable`, `state_schema_newer`, `state_schema_older`, `state_unwritable`, `unknown_run`, `unknown_pipeline` (added by #275), `internal`. Usage errors never reach the engine. *(Superseded: `extension_unavailable` is removed, ADR 0007, "Engine result types are the JSON contract".)*
 
 **Cancellation.** Cancelling the context is the only way to stop a run. `Run` then rolls back the control transaction, records the pipeline run and the run as `interrupted`, and returns within about 5 seconds. Cancelling any other operation returns the context's error and no result, whatever the cancelled statement or connection said. The engine knows nothing about signals. The CLI gives a signalled command 15 seconds to stop, then logs a warning and exits with the signal's code; a second signal ends it at once.
 
@@ -668,16 +718,20 @@ The engine error has `code`, `message` and `problems`; a problem is `{path, line
 | `empty_extract` | An empty extract under full or a full refresh, without `allow_empty` |
 | `check_failed` | The check before writing found a violation |
 | `load_failed` | A slice of the load failed |
-| `lock_timeout` | The apply waited longer than `lock_wait_seconds` |
+| `lock_timeout` | The apply waited longer than `lock_wait_seconds`; or a version check or a read of scoot's records before the apply waited too long, as for a migration (section 10) |
 | `apply_failed` | Any other failure inside the control transaction |
 | `outcome_unknown` | The commit returned an error and the row could not be re-read |
+| `state_schema_newer` | A newer engine migrated the state schema while the run was going (section 10). The run stops |
 
 **Status result.**
 
 - `project`, `environment`, `state_schema_exists`, `run`, `pipelines`.
-- `run` is `null`, or under `--run` the header: `run_id`, `outcome`, `run_key`, `select`, `exclude`, `started_at`, `finished_at`.
-- Per pipeline: `pipeline`, `target`, `outcome` (`null` for never run), `run_id`, `started_at`, `duration_ms`, the four change-summary numbers, `error`, `last_success_at`.
+- `run` is `null`, or under `--run` the header: `run_id`, `outcome`, `run_key`, `select`, `exclude`, `started_at`, `finished_at`, `engine_version`, `full_refresh`, `invoked_by`.
+- Per pipeline: `pipeline`, `target`, `outcome` (`null` for never run), `run_id`, `started_at`, `duration_ms`, the four change-summary numbers, `error`, `last_success_at`, `strategy`, `group_by` (`[]` where there is none), `discarded`, the four stage durations, `skip_reason`, `definition_change`, `declaration_fingerprint`, `source`, `source_kind`, `source_object`, `total_rows`. Each is as section 10 has it, and `null` where it does not apply.
+- `not_recorded`, per pipeline, names the fields that are `null` because the engine that made the pipeline run was too old to record them; `[]` when there are none, and for a pipeline that has never run.
 - An `outcome` here, of the run or of a pipeline, is one of the four a run records or `running`: started, not finished, and its run lock still held. Only `Status` returns `running`. A `running` row whose run lock is free is shown `interrupted`.
+- `runs`, added by #274, is the list `--runs` asks for, newest first, and `[]` when it was not asked for; under `--runs` `pipelines` is `[]`. Per run: `run_id`, `outcome`, `run_key`, `started_at`, `duration_ms`.
+- `history`, added by #275, is the pipeline `--history` asks for, and `null` when it was not asked for; under `--history` `pipelines` and `runs` are `[]`. It has `pipeline`, `target`, `in_project`, `failure`, `definition_history` and `pipeline_runs`, whose entries are those of `pipelines`, newest first, with `last_success_at` `null`. `failure` is `null` when the pipeline has not failed since it last succeeded, and otherwise has `last_success` (`null` when none is recorded) and `first_failure`, each `{run_id, started_at}`, `declaration_changed`, and `not_recorded`, which names `declaration_changed` when one of the two has no fingerprint of the declaration. `definition_history`, added by #276, is every entry of `target`, newest first, whatever `--limit` says, and `[]` when there is none. Each has `entry`, `run_id`, `recorded_at`, `columns` of `{column, type, nullable, source_type}`, `clustered_index` (`null` for a heap), `compared_with`, the number of the entry before, and `changes`. A change is `{change, column, from, to}` as in `definition_changes`, each side having `source_type` too, and `change` can also be `source_type_changed`. `compared_with` is `null` and `changes` is `[]` where there is nothing to compare: for the first entry, for one that cannot be read, whose `unreadable` says why and is otherwise `null`, and for the one after it. The stored document is never in it.
 - `Status` reads the state schema alone: it needs the environment's variables and the `mssql` extension, and neither a source's variables nor the extension that reads its kind of source. *(Superseded: it needs no extension, #224.)*
 
 **Doctor result.** `checks`, each `{check, subject, ok, message}`; `warnings`, each `{code, subject, message, statement}`; `summary` `{checks, failed, warnings}`. `statement` is `null` except where section 14 says otherwise.
@@ -699,7 +753,7 @@ A **check** is something this container needs in order to run and that can be te
 | `memory_limit` | The engine | Always. Reports the DuckDB memory limit in effect | Yes |
 | `env_var_set` | The variable's name | Each variable the project's sources and the chosen environment refer to is set. Names only, never values | No |
 | `environment_connects` | The environment | The environment's instance connects | No |
-| `state_schema` | The environment | The state schema is missing (by the definition in section 10; the message says the first run creates it), older than the engine (the next run migrates it) or current (the message gives its version). Fails only when it is newer than the engine | No |
+| `state_schema` | The environment | The state schema is missing (by the definition in section 10; the message says the first run creates it), older than the engine (the next run migrates it) or current (the message gives its version). Fails when it is newer than the engine, naming both versions, or when its version cannot be read. Under a newer schema `doctor` reads none of scoot's records and makes its other checks, and the `target_without_pipeline` warning is left out | No |
 | `database_exists` | The database | Once for each distinct database the environment's default or any pipeline's target names: the database exists. Scoot never creates one. A pass reports the recovery model (`exists; recovery model SIMPLE`) | No |
 | `create_schema_right` | The environment | Only where `create_schemas` is true, or `_scoot` is missing: the login may create a schema | No |
 | `source_connects` | The source | Every source in the project connects and answers a trivial query | No |
@@ -745,7 +799,11 @@ A **check** is something this container needs in order to run and that can be te
 - When more than one applies, the highest wins: a signal over 2 over 1.
 - A panic is caught at the top, logged as one `ERROR` line saying "internal error", and exits 2.
 
-**`status`.** One row per selected pipeline in name order, times in UTC: pipeline, outcome, started, duration, rows in, last success. A failed or interrupted row is followed by an indented line with its error. A pipeline that has never run is listed as such. `--run <id>` shows the same for that run's pipelines under a header with the run's outcome, run key and selectors, without the last-success column. No paging.
+**`status`.** One row per selected pipeline in name order, times in UTC: pipeline, outcome, started, duration, rows in, last success. A failed or interrupted row is followed by an indented line with its error. A pipeline that has never run is listed as such. `--run <id>` shows the same for that run's pipelines under a header with the run's outcome, run key, selectors, engine version, full refresh and `invoked_by`, without the last-success column, and beneath each pipeline run the other values it recorded: skip reason, source, strategy and grouping, stage durations, whether rows were discarded, the total rows, the definition change, and the fingerprint of the declaration. The source, the total rows and the fingerprint of the declaration read "not recorded" for a pipeline run of an engine too old to record them. No paging.
+
+**`status --runs`,** added by #274, lists the project's recent runs in the environment instead of any pipeline: 20, unless `--limit` says otherwise.
+
+**`status --history <pipeline>`,** added by #275, shows one pipeline's pipeline runs in the environment, newest first, each with what `--run` shows of it: 20, unless `--limit` says otherwise. After a failure it says, whatever the limit hides, whether the declaration changed between the last success and the first failure after it, or that the fingerprint of the declaration was not recorded. Since #276 it shows how the target's definition changed: every entry of its definition history, newest first, whatever the limit. A pipeline that has left the project is shown from its records; a name with neither a file nor records is `unknown_pipeline`, exit 2.
 
 **`doctor` and `validate` text.** `doctor`: one line per check, status word first, then one line per warning, then a closing count. `validate`: one `path:line: message` line per problem, then a count of problems and files, or a line saying the project is valid.
 
@@ -773,7 +831,7 @@ One Go module at the repository root. Everything except the command's `main` is 
 |---|---|---|
 | `cli` | Flags, signals, the log line writer, text and JSON rendering, the exit code | Through the local engine |
 | `engine` | The contract: the interface, requests, results, events, the error, the code sets, the version | No |
-| `engine/local` | The implementation. Everything across pipelines: selection, ordering, carrying on past a failure, the sweep, events, redaction, panic recovery | Yes |
+| `engine/local` | The implementation. Everything across pipelines: selection, ordering, carrying on past a failure, marking dead runs interrupted, events, redaction, panic recovery | Yes |
 | `project` | File schema, YAML loading, strict validation, environments and variable references, selectors, JSON Schema generation | No |
 | `source` | The neutral description of a source column, and the generated SELECT text for each source kind | No |
 | `definition` | Type mapping, column overrides, the target definition, definition changes, DDL rendering | No |
@@ -781,7 +839,7 @@ One Go module at the repository root. Everything except the command's `main` is 
 | `duck` | Opens the in-memory DuckDB, sets the temp directory, loads the extensions, checks their versions *(Superseded: it loads no extension, #224.)* | Yes |
 | `mssql` | The only caller of `mssql_exec`, `mssql_scan` and the bulk write. The control transaction, the six rules, the SQL error type. Reads source and target metadata *(Superseded: it is the only importer of go-mssqldb and calls no extension function, ADR 0014.)* | Yes |
 | `oracle` | The only caller of `oracle_query`. Reads source metadata *(Superseded: it is the only importer of go-ora in the product and calls no extension function, ADR 0015.)* | Yes |
-| `state` | The `_scoot` tables, migrations, the sweep, the target and run locks. Built on `mssql`; handed a control transaction, never opens a connection | Yes |
+| `state` | The `_scoot` tables, migrations, marking dead runs interrupted, the target and run locks. Built on `mssql`; handed a control transaction, never opens a connection | Yes |
 | `pipelinerun` | The four stages of one pipeline run. The three apply paths are one internal interface with three implementations | Yes |
 | `sqltext`, `numtext` | Two leaves: the quoting of a name or a value written into a statement, and a number or a count written as text | No |
 
@@ -811,7 +869,7 @@ A good test here checks what a user or a caller can observe: the rows in a targe
 
 | Seam | What it runs | Covers |
 |---|---|---|
-| **The engine interface** (the main seam) | `go test` drives the engine in-process with real DuckDB, the real extensions (installed by the same build-time install the image uses, cached) and real databases *(Superseded: the tests install and load no extension, #224.)* | Every strategy end to end, the write path and swap, state rows, locks, the sweep, run keys, crash safety. The type cell matrix and the Oracle early-date cases as regression tests |
+| **The engine interface** (the main seam) | `go test` drives the engine in-process with real DuckDB, the real extensions (installed by the same build-time install the image uses, cached) and real databases *(Superseded: the tests install and load no extension, #224.)* | Every strategy end to end, the write path and swap, state rows, locks, marking dead runs interrupted, run keys, crash safety. The type cell matrix and the Oracle early-date cases as regression tests |
 | **The image's CLI** | The built image's commands as a subprocess *(Superseded: there is no extension load or missing-extension start-up, #224.)* | `plan`, `run`, `status`, `doctor`, `validate`; the offline extension load; exit codes; one log stream; the SIGTERM path; start-up with a missing or wrong-version extension |
 | **The pure modules** | Go only, no DuckDB | Parsing and validation of every file kind; selectors; planning against a fake catalog; DDL and statement text; load-table naming and hashing; the type mapping table; the length, NULL and date checks. `plan` text and JSON and generated DDL are golden-file tests |
 
@@ -819,9 +877,9 @@ A good test here checks what a user or a caller can observe: the rows in a targe
 - **Databases.** Containers only in CI and locally, started by one compose file used in both: SQL Server 2019 as target and source, SQL Server 2017 as a source only, and Oracle XE 21c, the closest free match to production's 19c. A test main checks they are reachable. Not testcontainers-go. SQL Server 2016 has no Linux image.
 - **Isolation.** Each integration test creates its own uniquely named project, which gives it its own state rows, and its own randomly named target schema. Tests run in parallel against shared containers and drop what they created.
 - **Data.** Small test-owned SQL fixtures, written out row by row. Generated rows (seeded, deterministic) only for volume tests and the 100,000-row slice boundary.
-- **Crash safety.** The engine has named stage points that exist only under a test build tag: after staging, after the load-table fill, inside the control transaction before the commit, and after the commit. At each a test can return an injected error, `SIGKILL` the CLI subprocess, send SIGTERM, or kill the control connection from the server. Each case checks the target, the state rows, the next run's sweep, and the leftover load table against "What a dead run leaves", with a run-key retry test on top.
+- **Crash safety.** The engine has named stage points that exist only under a test build tag: after staging, after the load-table fill, inside the control transaction before the commit, and after the commit. At each a test can return an injected error, `SIGKILL` the CLI subprocess, send SIGTERM, or kill the control connection from the server. Each case checks the target, the state rows, what the next run marks interrupted, and the leftover load table against "What a dead run leaves", with a run-key retry test on top.
 - **What runs when.** Every pull request: all three seams against the containers with small data, within 15 minutes, and an image build that is not pushed. On demand or on a schedule, never blocking a merge: volume tests. By hand: the dev-server suite. No automatic retry of a failed test.
-- **The hand-run dev-server suite** points the same integration tests at the dev SQL Server and dev Oracle 19c through environment variables, in a `scoot_test` schema. It runs before a release and after any DuckDB or extension upgrade. It also holds: the run-lock soak test, once before first production use (hold the lock for several hours from another host, idle between statements, then kill the client host and restart the server; the next run's sweep must mark the rows `interrupted` and a running process must stop cleanly at its next pipeline); connecting to the 2016 and 2017 instances over TLS 1.2; and the items marked not run above that only a real server can settle. *(Superseded: there is no extension to upgrade, #224.)*
+- **The hand-run dev-server suite** points the same integration tests at the dev SQL Server and dev Oracle 19c through environment variables, in a `scoot_test` schema. It runs before a release and after any DuckDB or extension upgrade. It also holds: the run-lock soak test, once before first production use (hold the lock for several hours from another host, idle between statements, then kill the client host and restart the server; the next run must mark the rows `interrupted` and a running process must stop cleanly at its next pipeline); connecting to the 2016 and 2017 instances over TLS 1.2; and the items marked not run above that only a real server can settle. *(Superseded: there is no extension to upgrade, #224.)*
 - **Prior art.** No scoot code or tests exist yet. The spikes on their branches (`type-round-trip`, `generated-query-round-trip`, `oracle-early-dates`, `code-page-fit`, `mssql-control-plane`, `parallel-writes`, `join-group-replace`, `tls-ca-bundle`) hold the probe tables, the cell-by-cell comparison scripts and the relabel macros that the regression tests are built from. The plan prototype on its branch holds the layout the golden files start from.
 
 ## Out of Scope
@@ -838,7 +896,7 @@ A good test here checks what a user or a caller can observe: the rows in a targe
 - Primary keys, nonclustered indexes, columnstore.
 - Preserving a `datetimeoffset` offset; counting bytes for `varchar` in a multi-byte code page; a NULL, clamp or policy for out-of-range dates.
 - A statement timeout, a retry inside scoot, `--fail-fast`, a concurrency flag, parallel Oracle reads. *(For an SSAS source only, #123 adds a time limit, the retry of a chunk and `chunk_connections`.)*
-- `unlock`, `repair` and `clean` commands; pruning history.
+- `unlock`, `repair` and `clean` commands; pruning history. *(Superseded in part: a run prunes where the environment sets a retention period, #277.)*
 - Image signing, an SBOM, platforms other than `linux/amd64`.
 - Server access control for developers; whether dev runs share the production host; open source or internal.
 

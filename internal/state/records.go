@@ -83,23 +83,47 @@ func runTime(ctx context.Context, r mssql.Executor, column, runID string) (time.
 type PipelineRun struct {
 	RunID    string
 	Pipeline string
-	Project  string
 	// Target is the target as one three-part name.
 	Target   string
 	Strategy string
 	// GroupBy is the grouping columns, in the extract's spelling; nil when
 	// the strategy has none.
 	GroupBy []string
+	Declaration
+}
+
+// Declaration is what a pipeline run records of the pipeline it was made
+// from. All of it is known before the source is reached, so every pipeline
+// run records it, whatever becomes of it.
+type Declaration struct {
+	// Fingerprint is the fingerprint of the declaration.
+	Fingerprint string
+	// Source and SourceKind are the source's name and source kind.
+	Source, SourceKind string
+	// SourceObject is the source object as declared, or SourceObjectQuery.
+	SourceObject string
+}
+
+// SourceObjectQuery is recorded in the place of a source object for a
+// pipeline that reads a query: scoot does not parse one to find its tables.
+const SourceObjectQuery = "a query"
+
+// declarationColumns are the columns of a Declaration, and values what goes
+// in them.
+const declarationColumns = "declaration_fingerprint, source, source_kind, source_object"
+
+func (d Declaration) values() string {
+	return fmt.Sprintf("%s, %s, %s, %s", nullable(d.Fingerprint), nullable(d.Source), nullable(d.SourceKind), nullable(d.SourceObject))
 }
 
 // StartPipelineRun inserts the pipeline run's row, running. A row the
 // pipeline run already has is left as it is, as StartRun leaves the run's.
 func StartPipelineRun(ctx context.Context, r mssql.Executor, p PipelineRun) error {
-	_, err := r.Exec(ctx, fmt.Sprintf(`INSERT INTO _scoot.pipeline_runs (run_id, pipeline, project, target, strategy, group_by, started_at, outcome)
-SELECT %s, %s, %s, %s, %s, %s, SYSUTCDATETIME(), %s
+	_, err := r.Exec(ctx, fmt.Sprintf(`INSERT INTO _scoot.pipeline_runs (run_id, pipeline, target, strategy, group_by, started_at, outcome, `+declarationColumns+`)
+SELECT %s, %s, %s, %s, %s, SYSUTCDATETIME(), %s, %s
 WHERE NOT EXISTS (%s)`,
-		lit(p.RunID), lit(p.Pipeline), lit(p.Project), lit(p.Target), lit(p.Strategy), groupBy(p.GroupBy), lit(OutcomeRunning),
-		pipelineRunRow(p)))
+		lit(p.RunID), lit(p.Pipeline), lit(p.Target), lit(p.Strategy), groupBy(p.GroupBy), lit(OutcomeRunning),
+		p.values(), pipelineRunRow(p)))
 	return err
 }
 
@@ -114,11 +138,11 @@ func pipelineRunRow(p PipelineRun) string {
 // SkipPipelineRun inserts the row of a pipeline the run skipped: it started
 // and finished at once, and the reason says why.
 func SkipPipelineRun(ctx context.Context, r mssql.Executor, p PipelineRun, reason string) error {
-	_, err := r.Exec(ctx, fmt.Sprintf(`INSERT INTO _scoot.pipeline_runs (run_id, pipeline, project, target, strategy, group_by, started_at, finished_at, outcome, skip_reason)
-SELECT %s, %s, %s, %s, %s, %s, now.at, now.at, %s, %s FROM (SELECT SYSUTCDATETIME() AS at) AS now
+	_, err := r.Exec(ctx, fmt.Sprintf(`INSERT INTO _scoot.pipeline_runs (run_id, pipeline, target, strategy, group_by, started_at, finished_at, outcome, skip_reason, `+declarationColumns+`)
+SELECT %s, %s, %s, %s, %s, now.at, now.at, %s, %s, %s FROM (SELECT SYSUTCDATETIME() AS at) AS now
 WHERE NOT EXISTS (%s)`,
-		lit(p.RunID), lit(p.Pipeline), lit(p.Project), lit(p.Target), lit(p.Strategy), groupBy(p.GroupBy),
-		lit(string(engine.OutcomeSkipped)), lit(reason), pipelineRunRow(p)))
+		lit(p.RunID), lit(p.Pipeline), lit(p.Target), lit(p.Strategy), groupBy(p.GroupBy),
+		lit(string(engine.OutcomeSkipped)), lit(reason), p.values(), pipelineRunRow(p)))
 	return err
 }
 
@@ -142,15 +166,16 @@ type Earlier struct {
 // SucceededUnder reads which pipelines have already succeeded in a run of
 // the project and environment under the run key, by pipeline name: for each
 // the earliest such pipeline run. The key is compared exactly, whatever the
-// database's collation: case, accents and trailing spaces all count. It
-// writes nothing.
+// database's collation: case, accents and trailing spaces all count. It is
+// also compared by the collation, which is what lets SQL Server look it up in
+// the index. It writes nothing.
 func SucceededUnder(ctx context.Context, r mssql.Executor, project, environment, runKey string) (map[string]Earlier, error) {
 	rows, err := r.Query(ctx, fmt.Sprintf(`SELECT pr.pipeline, pr.run_id, pr.finished_at
 FROM _scoot.pipeline_runs AS pr JOIN _scoot.runs AS r ON r.run_id = pr.run_id
 WHERE r.project = %[1]s AND r.environment = %[2]s AND pr.outcome = %[4]s
-	AND r.run_key = %[3]s COLLATE Latin1_General_100_BIN2 AND DATALENGTH(r.run_key) = DATALENGTH(%[3]s)
+	AND %[3]s
 ORDER BY pr.finished_at DESC, pr.run_id DESC`,
-		lit(project), lit(environment), lit(runKey), lit(string(engine.OutcomeSucceeded))))
+		lit(project), lit(environment), exactly("r.run_key", runKey), lit(string(engine.OutcomeSucceeded))))
 	if err != nil {
 		return nil, err
 	}
@@ -181,6 +206,9 @@ type Success struct {
 	// The change summary.
 	RowsExtracted, RowsInserted, RowsDeleted int64
 	GroupsReplaced                           *int64
+	// TotalRows is how many rows the target holds after the change; nil when
+	// it could not be worked out.
+	TotalRows *int64
 	// GroupBy is the grouping columns in the extract's spelling, which was
 	// not known when the row was inserted; nil when the strategy has none.
 	GroupBy []string
@@ -193,10 +221,10 @@ type Success struct {
 // transaction, so it commits with the change to the target or not at all.
 func Succeed(ctx context.Context, r mssql.Executor, runID, pipeline string, s Success) error {
 	_, err := r.Exec(ctx, fmt.Sprintf(`UPDATE _scoot.pipeline_runs SET outcome = %s, finished_at = SYSUTCDATETIME(), discarded = %s, %s,
-	rows_extracted = %d, rows_inserted = %d, rows_deleted = %d, groups_replaced = %s, group_by = %s, definition_change = %s
+	rows_extracted = %d, rows_inserted = %d, rows_deleted = %d, groups_replaced = %s, total_rows = %s, group_by = %s, definition_change = %s
 WHERE run_id = %s AND pipeline = %s`,
 		lit(string(engine.OutcomeSucceeded)), bit(s.Discarded), s.Stages.sets(),
-		s.RowsExtracted, s.RowsInserted, s.RowsDeleted, number(s.GroupsReplaced), groupBy(s.GroupBy), nullable(s.DefinitionChange),
+		s.RowsExtracted, s.RowsInserted, s.RowsDeleted, number(s.GroupsReplaced), number(s.TotalRows), groupBy(s.GroupBy), nullable(s.DefinitionChange),
 		lit(runID), lit(pipeline)))
 	return err
 }
@@ -320,9 +348,9 @@ func groupBy(columns []string) string {
 // database's snapshot setting, so it never sees the row as it was before a
 // commit still in doubt.
 func RecordedOutcome(ctx context.Context, r mssql.Executor, runID, pipeline string, wait time.Duration) (string, error) {
-	rows, err := r.Query(ctx, fmt.Sprintf(
-		"SET LOCK_TIMEOUT %d; SELECT outcome FROM _scoot.pipeline_runs WITH (READCOMMITTEDLOCK) WHERE run_id = %s AND pipeline = %s",
-		wait.Milliseconds(), lit(runID), lit(pipeline)))
+	rows, err := r.Query(ctx, limited(wait, fmt.Sprintf(
+		"SELECT outcome FROM _scoot.pipeline_runs WITH (READCOMMITTEDLOCK) WHERE run_id = %s AND pipeline = %s",
+		lit(runID), lit(pipeline))))
 	if err != nil {
 		return "", err
 	}

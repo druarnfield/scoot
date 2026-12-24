@@ -21,3 +21,11 @@ func NewProgress(opts engine.Options, every time.Duration) *Engine {
 	e.progressEvery = every
 	return e
 }
+
+// NewPruneFor is an engine whose runs prune for at most the given time
+// instead of 60 seconds.
+func NewPruneFor(opts engine.Options, limit time.Duration) *Engine {
+	e := New(opts)
+	e.pruneFor = limit
+	return e
+}

@@ -1,0 +1,5 @@
+type: oracle
+host: {env: FINANCE_HOST}
+service_name: FINTEST
+user: {env: FINANCE_USER}
+password: {env: FINANCE_PASSWORD}

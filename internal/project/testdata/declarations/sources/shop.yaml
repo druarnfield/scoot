@@ -1,0 +1,5 @@
+type: sqlserver
+host: {env: SHOP_HOST}
+database: shop
+user: {env: SHOP_USER}
+password: {env: SHOP_PASSWORD}

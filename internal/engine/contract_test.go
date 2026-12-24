@@ -25,7 +25,7 @@ var codeSets = map[string][]string{
 	"ErrorCode": {
 		"invalid_project", "no_project", "unknown_environment", "selector_matches_nothing", "empty_selection",
 		"engine_version_mismatch", "missing_env_var", "environment_unreachable",
-		"state_schema_newer", "state_schema_older", "state_unwritable", "unknown_run", "internal",
+		"state_schema_newer", "state_schema_older", "state_unwritable", "unknown_run", "unknown_pipeline", "internal",
 	},
 	"PipelineErrorCode": {
 		// The block codes.
@@ -36,7 +36,7 @@ var codeSets = map[string][]string{
 		"invalid_clustered_index", "invalid_group_by", "missing_database", "missing_schema",
 		// The codes of a failure while running.
 		"target_lock_held", "extract_failed", "empty_extract", "check_failed", "load_failed",
-		"lock_timeout", "apply_failed", "outcome_unknown",
+		"lock_timeout", "apply_failed", "outcome_unknown", "state_schema_newer",
 	},
 	"SkipCode": {"protected", "run_key"},
 	"Action":   {"truncate_and_switch", "replace_table", "create_table", "insert", "replace_groups", "discard_and_reload"},
@@ -44,7 +44,7 @@ var codeSets = map[string][]string{
 	"Outcome":              {"succeeded", "failed", "skipped", "interrupted", "running"},
 	"PlanOutcome":          {"would_run", "skipped", "blocked"},
 	"WarningCode":          {"unknown_string_length", "unconstrained_number", "undeclared_type"},
-	"DefinitionChangeCode": {"column_added", "column_removed", "type_changed", "nullability_changed", "clustered_index_changed"},
+	"DefinitionChangeCode": {"column_added", "column_removed", "type_changed", "nullability_changed", "clustered_index_changed", "source_type_changed"},
 	"EventKind":            {"run_started", "pipeline_started", "stage_finished", "stage_progress", "pipeline_finished", "run_finished", "log", "chunk_finished", "attempt_retried"},
 	"Stage":                {"extract", "check", "load", "apply"},
 	"Level":                {"debug", "info", "warn", "error"},
@@ -146,13 +146,27 @@ func TestEveryJSONDocumentKeepsEveryFieldName(t *testing.T) {
 		{"a side of a definition change", engine.DefinitionSide{}, []string{"type", "nullable", "clustered_index"}},
 		{"a warning", engine.Warning{}, []string{"code", "column", "message"}},
 		{"a block", engine.Block{}, []string{"code", "message"}},
-		{"the status result", engine.StatusResult{}, []string{"project", "environment", "state_schema_exists", "run", "pipelines"}},
+		{"the status result", engine.StatusResult{}, []string{"project", "environment", "state_schema_exists", "run", "pipelines", "runs", "history"}},
+		{"a run in the list of recent runs", engine.ListedRun{}, []string{"run_id", "outcome", "run_key", "started_at", "duration_ms"}},
+		{"the history of a status", engine.PipelineHistory{}, []string{"pipeline", "target", "in_project", "failure", "definition_history", "pipeline_runs"}},
+		{"an entry of a definition history", engine.DefinitionEntry{}, []string{
+			"entry", "run_id", "recorded_at", "unreadable", "columns", "clustered_index", "compared_with", "changes",
+		}},
+		{"a column of an entry", engine.DefinitionEntryColumn{}, []string{"column", "type", "nullable", "source_type"}},
+		{"a change an entry shows", engine.DefinitionEntryChange{}, []string{"change", "column", "from", "to"}},
+		{"a side of such a change", engine.DefinitionEntrySide{}, []string{"type", "nullable", "source_type", "clustered_index"}},
+		{"the failure of a history", engine.FailingSince{}, []string{"last_success", "first_failure", "declaration_changed", "not_recorded"}},
+		{"a pipeline run a history points to", engine.PipelineRunRef{}, []string{"run_id", "started_at"}},
 		{"the run of a status", engine.StatusRun{}, []string{
 			"run_id", "outcome", "run_key", "select", "exclude", "started_at", "finished_at",
+			"engine_version", "full_refresh", "invoked_by",
 		}},
 		{"a pipeline's part of a status", engine.PipelineStatus{}, []string{
 			"pipeline", "target", "outcome", "run_id", "started_at", "duration_ms", "rows_extracted", "rows_inserted",
 			"rows_deleted", "groups_replaced", "error", "last_success_at",
+			"strategy", "group_by", "discarded", "extract_ms", "check_ms", "load_ms", "apply_ms",
+			"skip_reason", "definition_change",
+			"declaration_fingerprint", "source", "source_kind", "source_object", "total_rows", "not_recorded",
 		}},
 		{"a problem", engine.Problem{}, []string{"path", "line", "column", "message"}},
 		{"the engine error", engine.Error{}, []string{"code", "message", "problems"}},

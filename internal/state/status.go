@@ -29,6 +29,7 @@ type Recorded struct {
 	// LastSuccessAt is when the pipeline last succeeded in the environment;
 	// only Latest fills it.
 	LastSuccessAt *time.Time
+	engine.RecordedValues
 }
 
 // RecordedRun is a run's row, read for status.
@@ -42,6 +43,11 @@ type RecordedRun struct {
 	Excludes   []string
 	StartedAt  time.Time
 	FinishedAt *time.Time
+	// EngineVersion is the engine that made the run.
+	EngineVersion string
+	FullRefresh   bool
+	// InvokedBy is the SQL Server login and the client host name.
+	InvokedBy string
 }
 
 // outcome is a row's outcome as status shows it: running rows of a dead run,
@@ -54,9 +60,12 @@ func outcome(column string) string {
 // recordedColumns are the columns read for a Recorded, pr being the pipeline
 // run and r its run.
 var recordedColumns = "pr.run_id, pr.pipeline, pr.target, " + outcome("pr.outcome") +
-	", pr.started_at, pr.finished_at, pr.rows_extracted, pr.rows_inserted, pr.rows_deleted, pr.groups_replaced, pr.error_number, pr.error_message, pr.error_code"
+	", pr.started_at, pr.finished_at, pr.rows_extracted, pr.rows_inserted, pr.rows_deleted, pr.groups_replaced, pr.error_number, pr.error_message, pr.error_code" +
+	", pr.strategy, pr.group_by, pr.discarded, pr.extract_ms, pr.check_ms, pr.load_ms, pr.apply_ms, pr.skip_reason, pr.definition_change" +
+	", pr.declaration_fingerprint, pr.source, pr.source_kind, pr.source_object, pr.total_rows"
 
-func readRecorded(row []any) Recorded {
+// readRecorded reads a row that starts with recordedColumns.
+func readRecorded(row []any) (Recorded, error) {
 	rec := Recorded{
 		RunID: strings.TrimSpace(mssql.String(row[0])), Pipeline: mssql.String(row[1]), Target: mssql.String(row[2]),
 		Outcome: mssql.String(row[3]), StartedAt: mssql.Time(row[4]), FinishedAt: optionalTime(row[5]),
@@ -69,31 +78,82 @@ func readRecorded(row []any) Recorded {
 			rec.Error.SQLErrorNumber = &n
 		}
 	}
-	return rec
+	groupBy, err := list(row[14])
+	if err != nil {
+		return Recorded{}, fmt.Errorf("%s.pipeline_runs holds a group_by that is not a JSON list for %s in run %s: %w", Schema, rec.Pipeline, rec.RunID, err)
+	}
+	rec.RecordedValues = engine.RecordedValues{
+		Strategy: optionalString(row[13]), GroupBy: groupBy, Discarded: optionalBool(row[15]),
+		ExtractMS: optionalInt(row[16]), CheckMS: optionalInt(row[17]), LoadMS: optionalInt(row[18]), ApplyMS: optionalInt(row[19]),
+		SkipReason: optionalString(row[20]), DefinitionChange: optionalString(row[21]),
+		DeclarationFingerprint: optionalString(row[22]),
+		Source:                 optionalString(row[23]), SourceKind: optionalString(row[24]), SourceObject: optionalString(row[25]),
+		TotalRows: optionalInt(row[26]),
+	}
+	rec.NotRecorded = notRecorded(rec)
+	return rec, nil
+}
+
+// notRecorded names the fields of a pipeline run that are empty because the
+// engine that made it was too old to record them. The columns a migration
+// adds are empty for every earlier row, so each value recorded since the
+// first migration has an entry here. It says when the value applies, which
+// is when today's engine always records it: empty is then "not recorded", and
+// otherwise "does not apply".
+func notRecorded(rec Recorded) []string {
+	fields := []string{}
+	for _, value := range []struct {
+		field   string
+		empty   bool
+		applies bool
+	}{
+		{"declaration_fingerprint", rec.DeclarationFingerprint == nil, true},
+		{"source", rec.Source == nil, true},
+		{"source_kind", rec.SourceKind == nil, true},
+		{"source_object", rec.SourceObject == nil, true},
+		{"total_rows", rec.TotalRows == nil, rec.Outcome == string(engine.OutcomeSucceeded)},
+	} {
+		if value.applies && value.empty {
+			fields = append(fields, value.field)
+		}
+	}
+	return fields
 }
 
 // Latest reads the latest pipeline run of each pipeline of the project in
 // the environment, by pipeline name, with when each last succeeded there.
 // It writes nothing, and it tests each running row's run lock: a row whose
 // run is dead reads as interrupted.
+//
+// Which pipeline runs those are is found first, from the index by pipeline
+// alone, and only then are their rows read. Going to the table for a row while
+// holding the index's would deadlock with the pipeline run that is recording
+// its outcome there.
 func Latest(ctx context.Context, r mssql.Executor, project, environment string) (map[string]Recorded, error) {
+	of := fmt.Sprintf("r.project = %s AND r.environment = %s", lit(project), lit(environment))
 	rows, err := r.Query(ctx, fmt.Sprintf(`WITH ours AS (
-	SELECT pr.*, ROW_NUMBER() OVER (PARTITION BY pr.pipeline ORDER BY pr.started_at DESC, pr.run_id DESC) AS latest
+	SELECT pr.pipeline, MAX(pr.started_at) AS started_at, MAX(CASE WHEN pr.outcome = %[2]s THEN pr.finished_at END) AS succeeded_at
 	FROM _scoot.pipeline_runs AS pr JOIN _scoot.runs AS r ON r.run_id = pr.run_id
-	WHERE r.project = %[1]s AND r.environment = %[2]s
-), succeeded AS (
-	SELECT pipeline, MAX(finished_at) AS at FROM ours WHERE outcome = %[3]s GROUP BY pipeline
+	WHERE %[1]s GROUP BY pr.pipeline
+), latest AS (
+	SELECT ours.pipeline, ours.succeeded_at, (
+		SELECT MAX(pr.run_id) FROM _scoot.pipeline_runs AS pr JOIN _scoot.runs AS r ON r.run_id = pr.run_id
+		WHERE pr.pipeline = ours.pipeline AND pr.started_at = ours.started_at AND %[1]s) AS run_id
+	FROM ours
 )
-SELECT %[4]s, s.at
-FROM ours AS pr JOIN _scoot.runs AS r ON r.run_id = pr.run_id LEFT JOIN succeeded AS s ON s.pipeline = pr.pipeline
-WHERE pr.latest = 1`, lit(project), lit(environment), lit(string(engine.OutcomeSucceeded)), recordedColumns))
+SELECT %[3]s, latest.succeeded_at
+FROM latest JOIN _scoot.pipeline_runs AS pr ON pr.run_id = latest.run_id AND pr.pipeline = latest.pipeline JOIN _scoot.runs AS r ON r.run_id = pr.run_id`,
+		of, lit(string(engine.OutcomeSucceeded)), recordedColumns))
 	if err != nil {
 		return nil, err
 	}
 	found := map[string]Recorded{}
 	for _, row := range rows {
-		rec := readRecorded(row)
-		rec.LastSuccessAt = optionalTime(row[13])
+		rec, err := readRecorded(row)
+		if err != nil {
+			return nil, err
+		}
+		rec.LastSuccessAt = optionalTime(row[len(row)-1])
 		found[rec.Pipeline] = rec
 	}
 	return found, nil
@@ -105,7 +165,7 @@ WHERE pr.latest = 1`, lit(project), lit(environment), lit(string(engine.OutcomeS
 // pipeline runs, read as interrupted.
 func ReadRun(ctx context.Context, r mssql.Executor, project, environment, runID string) (*RecordedRun, []Recorded, error) {
 	of := fmt.Sprintf("r.run_id = %s AND r.project = %s AND r.environment = %s", lit(runID), lit(project), lit(environment))
-	rows, err := r.Query(ctx, fmt.Sprintf("SELECT r.run_id, %s, r.run_key, r.selectors, r.excludes, r.started_at, r.finished_at FROM _scoot.runs AS r WHERE %s",
+	rows, err := r.Query(ctx, fmt.Sprintf("SELECT r.run_id, %s, r.run_key, r.selectors, r.excludes, r.started_at, r.finished_at, r.engine_version, r.full_refresh, r.invoked_by FROM _scoot.runs AS r WHERE %s",
 		outcome("r.outcome"), of))
 	if err != nil || len(rows) == 0 {
 		return nil, nil, err
@@ -114,10 +174,8 @@ func ReadRun(ctx context.Context, r mssql.Executor, project, environment, runID 
 	run := &RecordedRun{
 		RunID: strings.TrimSpace(mssql.String(row[0])), Outcome: mssql.String(row[1]),
 		StartedAt: mssql.Time(row[5]), FinishedAt: optionalTime(row[6]),
-	}
-	if !mssql.Null(row[2]) {
-		key := mssql.String(row[2])
-		run.RunKey = &key
+		RunKey:        optionalString(row[2]),
+		EngineVersion: mssql.String(row[7]), FullRefresh: mssql.Bool(row[8]), InvokedBy: mssql.String(row[9]),
 	}
 	if run.Selectors, err = list(row[3]); err == nil {
 		run.Excludes, err = list(row[4])
@@ -134,7 +192,11 @@ WHERE %s ORDER BY pr.pipeline`, recordedColumns, of))
 	}
 	var pipelines []Recorded
 	for _, row := range rows {
-		pipelines = append(pipelines, readRecorded(row))
+		rec, err := readRecorded(row)
+		if err != nil {
+			return nil, nil, err
+		}
+		pipelines = append(pipelines, rec)
 	}
 	return run, pipelines, nil
 }
@@ -159,6 +221,22 @@ func optionalTime(v any) *time.Time {
 	}
 	t := mssql.Time(v)
 	return &t
+}
+
+func optionalString(v any) *string {
+	if mssql.Null(v) {
+		return nil
+	}
+	s := mssql.String(v)
+	return &s
+}
+
+func optionalBool(v any) *bool {
+	if mssql.Null(v) {
+		return nil
+	}
+	b := mssql.Bool(v)
+	return &b
 }
 
 func optionalInt(v any) *int64 {

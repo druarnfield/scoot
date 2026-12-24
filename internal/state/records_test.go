@@ -45,8 +45,8 @@ func TestTheRowInsertingStateWritesCanBeTriedAgainAfterTheyLanded(t *testing.T) 
 		t.Errorf("%d rows in _scoot.runs, want 1", n)
 	}
 
-	started := state.PipelineRun{RunID: run.ID, Pipeline: "a", Project: "p", Target: "db.dbo.a", Strategy: "full"}
-	skipped := state.PipelineRun{RunID: run.ID, Pipeline: "b", Project: "p", Target: "db.dbo.b", Strategy: "full"}
+	started := state.PipelineRun{RunID: run.ID, Pipeline: "a", Target: "db.dbo.a", Strategy: "full"}
+	skipped := state.PipelineRun{RunID: run.ID, Pipeline: "b", Target: "db.dbo.b", Strategy: "full"}
 	for range 2 {
 		if err := state.StartPipelineRun(ctx, srv.Server(), started); err != nil {
 			t.Fatalf("the pipeline run's row: %v", err)
@@ -87,7 +87,7 @@ func TestAFailureOrASkipNeverOverwritesARecordedOutcome(t *testing.T) {
 	}
 	failure := engine.PipelineError{Code: engine.FailLoadFailed, Message: "a slice failed"}
 	for _, pipeline := range []string{"done", "live", "passed"} {
-		if err := state.StartPipelineRun(ctx, srv.Server(), state.PipelineRun{RunID: run.ID, Pipeline: pipeline, Project: "p", Target: "db.dbo." + pipeline, Strategy: "full"}); err != nil {
+		if err := state.StartPipelineRun(ctx, srv.Server(), state.PipelineRun{RunID: run.ID, Pipeline: pipeline, Target: "db.dbo." + pipeline, Strategy: "full"}); err != nil {
 			t.Fatal(err)
 		}
 	}

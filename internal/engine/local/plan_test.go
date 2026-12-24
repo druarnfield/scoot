@@ -50,11 +50,9 @@ func blockedBy(t *testing.T, result engine.PlanResult, pipeline string, code eng
 // stateRows counts the project's rows in the state schema.
 func stateRows(t *testing.T, f *testdb.Fixture) int64 {
 	t.Helper()
-	var n int64
-	for _, table := range []string{"runs", "pipeline_runs", "targets"} {
-		n += mssql.Int(one(t, f, "SELECT COUNT(*) FROM _scoot."+table+" WHERE project = N'"+f.Project+"'"))
-	}
-	return n
+	ofProject := " WHERE project = N'" + f.Project + "'"
+	return mssql.Int(one(t, f, "SELECT (SELECT COUNT(*) FROM _scoot.runs"+ofProject+") + (SELECT COUNT(*) FROM _scoot.targets"+ofProject+
+		") + (SELECT COUNT(*) FROM _scoot.pipeline_runs WHERE run_id IN (SELECT run_id FROM _scoot.runs"+ofProject+"))"))
 }
 
 // A first run is planned from the source's column metadata alone: the view
@@ -307,7 +305,7 @@ func migrated(t *testing.T, srv *testdb.OwnDatabase, version int) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	if err := state.Migrate(ctx, tx); err != nil {
+	if err := state.Migrate(ctx, tx, time.Minute); err != nil {
 		t.Fatal(err)
 	}
 	if err := tx.Commit(ctx); err != nil {

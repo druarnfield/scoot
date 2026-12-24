@@ -96,6 +96,10 @@ _Avoid_: Reconcile, resync, backfill; "reread" for this (a reread compares nothi
 A hash and row count that stand for all the rows of one group, or of a whole target under full, by which a pipeline run tells whether they have changed since they were last loaded. It is load state.
 _Avoid_: Checksum, signature (a signature proves who sent a message), row hash (a fingerprint covers a group)
 
+**Fingerprint of the declaration**:
+A hash of the text of a pipeline's files, which each pipeline run records, by which to tell whether the declaration changed between two of them. It only informs, and is not load state.
+_Avoid_: "Fingerprint" alone (a fingerprint covers a target's rows)
+
 ### Target tables
 
 **Target definition**:
@@ -145,7 +149,7 @@ The outcome of a run or pipeline run whose process ended before it recorded any 
 _Avoid_: Crashed, killed, stale, abandoned
 
 **Run key**:
-A label the caller gives a run to mark it as an attempt at one piece of work. A pipeline that has succeeded under a run key is skipped by later runs carrying the same key.
+A label the caller gives a run to mark it as an attempt at one piece of work. A pipeline that has succeeded under a run key is skipped by later runs carrying the same key, for as long as the earlier run is recorded.
 _Avoid_: Idempotency key, batch id, resume token; "run id" (scoot's own identifier for one run)
 
 **Tag**:
@@ -180,12 +184,20 @@ _Avoid_: Metadata (what a source or SQL Server says about its own tables), state
 What scoot keeps in an environment about each run and pipeline run: what was asked, what happened and how it ended. It is an account of the past; only the run key's skip lets it change what a later run loads.
 _Avoid_: History, log (the log is what a run prints as it goes), audit trail
 
+**Retention period**:
+How long an environment keeps its run record, in days from a run's start; without one it is kept for ever. A run ends by pruning what is older, except what always stays, such as each pipeline's latest success. A run key is forgotten with the runs that carried it.
+_Avoid_: Expiry, time to live, archive
+
 **Target record**:
 What scoot keeps in an environment about each managed target itself: that scoot created it, and its target definitions over time. How its rows were loaded is load state.
 _Avoid_: Catalogue, schema history
 
+**Definition history**:
+The part of the target record that keeps how a managed target's definition changed: an entry for each definition it has had, with the source type each column came from and the run that recorded it. It belongs to the target and not to a pipeline, and only informs: a definition change is a difference from the live table, never from the last entry. Two entries may differ in a source type alone, which is no definition change.
+_Avoid_: Schema history, change log
+
 **Compatibility contract**:
-The promise that an engine upgrade leaves scoot's records usable: with the project unchanged, the next run of every pipeline loads correctly from what any older engine recorded, and the upgrade never forces a full refresh. It does not promise that an older engine can use what a newer one recorded.
+The promise that an engine upgrade leaves scoot's records usable: with the project unchanged except its `engine` key, the next run of every pipeline loads correctly from what any older engine recorded, and the upgrade never forces a full refresh. It does not promise that an older engine can use what a newer one recorded.
 _Avoid_: "Contract" alone (the JSON documents are a contract too), backwards compatibility, migration guarantee
 
 ### Releasing

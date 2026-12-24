@@ -29,7 +29,7 @@ func FromOracleQuery(columns []source.Column) (Definition, error) {
 			refused = append(refused, RefusedColumn{Column: c.Name, Type: c.Type})
 			continue
 		}
-		def.Columns = append(def.Columns, Column{Name: c.Name, Type: typ, Nullable: true, OracleDate: oracleQueryDate(c.Type)})
+		def.Columns = append(def.Columns, Column{Name: c.Name, Type: typ, Nullable: true, OracleDate: oracleQueryDate(c.Type), SourceType: c.Type})
 		name := c.Name
 		switch {
 		case c.Type == "VARCHAR":

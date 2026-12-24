@@ -281,7 +281,7 @@ func stateSchema(t *testing.T, f *testdb.Fixture) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	if err := state.Migrate(ctx, tx); err != nil {
+	if err := state.Migrate(ctx, tx, time.Minute); err != nil {
 		t.Fatal(err)
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -298,8 +298,8 @@ func recordedRun(t *testing.T, f *testdb.Fixture, project, environment, outcome 
 	f.Exec(fmt.Sprintf(`INSERT INTO _scoot.runs (run_id, project, environment, engine_version, selectors, excludes, full_refresh, invoked_by, started_at, outcome)
 VALUES (N'%s', N'%s', N'%s', N'dev', N'[]', N'[]', 0, N'test', DATEADD(day, -3, SYSUTCDATETIME()), N'%s')`, id, project, environment, outcome))
 	for i, po := range pipelineOutcomes {
-		f.Exec(fmt.Sprintf(`INSERT INTO _scoot.pipeline_runs (run_id, pipeline, project, target, strategy, started_at, outcome)
-VALUES (N'%s', N'p%d', N'%s', N'db.s.t%d', N'full', DATEADD(day, -3, SYSUTCDATETIME()), N'%s')`, id, i, project, i, po))
+		f.Exec(fmt.Sprintf(`INSERT INTO _scoot.pipeline_runs (run_id, pipeline, target, strategy, started_at, outcome)
+VALUES (N'%s', N'p%d', N'db.s.t%d', N'full', DATEADD(day, -3, SYSUTCDATETIME()), N'%s')`, id, i, i, po))
 	}
 	return id
 }
@@ -327,8 +327,8 @@ func rowsOf(t *testing.T, f *testdb.Fixture, runID string) string {
 }
 
 func TestARunMarksTheRowsOfDeadRunsInterruptedBeforeItStarts(t *testing.T) {
-	// Not parallel: a sweep passes over a row that another session holds
-	// locked and leaves it to the next one, and the clean-up of every other
+	// Not parallel: marking dead runs passes over a row that another session
+	// holds locked and leaves it to the next run, and the clean-up of every other
 	// test, a DELETE by project in the same state schema, locks each row it
 	// reads.
 	f := testdb.New(t)
@@ -337,7 +337,7 @@ func TestARunMarksTheRowsOfDeadRunsInterruptedBeforeItStarts(t *testing.T) {
 	ctx := context.Background()
 	other := f.Project + "_other"
 	t.Cleanup(func() {
-		f.Exec("DELETE FROM _scoot.pipeline_runs WHERE project = N'" + other + "'")
+		f.Exec("DELETE FROM _scoot.pipeline_runs WHERE run_id IN (SELECT run_id FROM _scoot.runs WHERE project = N'" + other + "')")
 		f.Exec("DELETE FROM _scoot.runs WHERE project = N'" + other + "'")
 	})
 
@@ -380,7 +380,7 @@ func TestARunMarksTheRowsOfDeadRunsInterruptedBeforeItStarts(t *testing.T) {
 			t.Errorf("run %s:\n got %s\nwant %s", id, got, want)
 		}
 	}
-	// The log says what was swept.
+	// The log says what was marked.
 	var said bool
 	for _, ev := range sink.list {
 		if ev.Event == engine.EventLog && ev.Level == engine.LevelWarn && strings.Contains(ev.Message, "1 earlier run and 2 pipeline runs") {
@@ -391,7 +391,7 @@ func TestARunMarksTheRowsOfDeadRunsInterruptedBeforeItStarts(t *testing.T) {
 		t.Errorf("no warning says what was marked interrupted: %v", sink.kinds())
 	}
 
-	// Once the live run's process is gone its rows are swept too.
+	// Once the live run's process is gone its rows are marked too.
 	holder.Rollback()
 	if _, _, err := runIn(t, f, dir); err != nil {
 		t.Fatal(err)

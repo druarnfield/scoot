@@ -1,0 +1,5 @@
+# append: the source holds only the latest batch.
+source: shop
+table: shop.payments
+target: mart.payments
+strategy: append

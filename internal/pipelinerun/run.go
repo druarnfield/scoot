@@ -66,7 +66,7 @@ type Request struct {
 	// run key by now, in this run's project and environment; nil when the
 	// run has no key. It is called once the target's lock is held: a run
 	// that loaded the pipeline under the same key has committed by then,
-	// or cannot start.
+	// or cannot start. Its error is the one the statement gave.
 	Succeeded func(ctx context.Context) (*plan.EarlierSuccess, error)
 	// Refused, when set, is shared by the pipeline runs of one run: a
 	// source that refused the login to one of them is not connected to
@@ -217,6 +217,12 @@ func (r *run) stages(ctx context.Context) *failure {
 	if err := control.SetLockTimeout(ctx, r.LockWait); err != nil {
 		return failWith(engine.FailApplyFailed, err, "could not set the lock wait of the control transaction")
 	}
+	// A state schema that has moved ends the pipeline run before it reads
+	// anything. This read is not the control transaction's: a lock taken
+	// there would hold a migration up for the whole extract.
+	if err := state.CheckVersion(ctx, r.Environment, r.LockWait); err != nil {
+		return r.versionFailure(err)
+	}
 
 	// The run key is read again now the lock is held. The run read it when
 	// it started, and another run under the same key may have loaded this
@@ -224,7 +230,7 @@ func (r *run) stages(ctx context.Context) *failure {
 	var succeeded *plan.EarlierSuccess
 	if r.Succeeded != nil {
 		if succeeded, err = r.Succeeded(ctx); err != nil {
-			return failWith(engine.FailApplyFailed, err, "could not read whether %s has already succeeded under the run key", r.Pipeline.Name)
+			return r.recordsFailure(err, "could not read whether %s has already succeeded under the run key", r.Pipeline.Name)
 		}
 	}
 
@@ -266,13 +272,13 @@ func (r *run) stages(ctx context.Context) *failure {
 	// What the run would do, decided as plan decides it: from the same
 	// facts, by the same function.
 	facts, err := Inspect(ctx, Subject{
-		Environment: r.Environment, Project: r.Project, StateSchemaExists: true,
+		Environment: r.Environment, Records: state.WithLockWait(r.Environment, r.LockWait), Project: r.Project, StateSchemaExists: true,
 		Pipeline: r.Pipeline, Source: r.Source, Connection: conn, Unreachable: unreachable,
 		Target: target, CreateSchemas: r.CreateSchemas, FullRefresh: r.FullRefresh,
 		Succeeded: succeeded, Progress: progress,
 	})
 	if err != nil {
-		return failWith(engine.FailApplyFailed, err, "could not read what is at %s", target)
+		return r.recordsFailure(err, "could not read what is at %s", target)
 	}
 	decision := plan.Decide(facts.Input)
 	if decision.Block != nil {
@@ -397,6 +403,8 @@ func (r *run) stages(ctx context.Context) *failure {
 	}
 	r.result.LoadMS = r.finished(engine.StageLoad, started, rows)
 
+	recorded := r.lastDefinition(ctx)
+
 	// Apply: the target is changed, and the pipeline run's final update and
 	// the target's row are written, in one commit. Until it, a reader of
 	// the target sees the rows it held before.
@@ -404,6 +412,11 @@ func (r *run) stages(ctx context.Context) *failure {
 	r.applied = Applied{Action: decision.Action, Unchanged: !moves}
 	stop = r.progress(engine.StageApply, started, nil)
 	defer stop()
+	// First of all, and also when no row moves, since the records are
+	// written then too: from here to the commit no migration can start.
+	if err := state.HoldVersion(ctx, control, r.LockWait); err != nil {
+		return r.versionFailure(err)
+	}
 	// The change summary: a group replace pipeline counts its groups, on a
 	// first run and with an empty extract too.
 	var change changed
@@ -431,6 +444,7 @@ func (r *run) stages(ctx context.Context) *failure {
 		Discarded:     discards,
 		Stages:        state.Stages{ExtractMS: r.result.ExtractMS, CheckMS: r.result.CheckMS, LoadMS: r.result.LoadMS, ApplyMS: &applyMS},
 		RowsExtracted: rows, RowsInserted: rows, RowsDeleted: change.deleted, GroupsReplaced: change.groups, GroupBy: groupBy,
+		TotalRows:        totalRows(swap, facts.Input.Target.Rows, change.deleted, rows),
 		DefinitionChange: r.applied.DefinitionChange,
 	})
 	if err == nil {
@@ -438,6 +452,9 @@ func (r *run) stages(ctx context.Context) *failure {
 			Project: r.Project, Target: target.Key(), Pipeline: r.Pipeline.Name,
 			Strategy: r.Pipeline.File.Strategy, GroupBy: groupBy,
 		}, r.RunID)
+	}
+	if err == nil {
+		err = r.recordDefinition(ctx, control, recorded, definitionAfter(facts.Input.Target, decision, swap, loadDef, moves))
 	}
 	if err == nil {
 		err = r.reached(ctx, beforeCommit, control)
@@ -533,19 +550,60 @@ type changed struct {
 	groups *int64
 }
 
+// totalRows is how many rows the target holds after the change: those just
+// loaded where they are all it holds, and otherwise those it held before,
+// less the deleted and plus the inserted. It is worked out because reading
+// table metadata in the control transaction, after its own DDL, deadlocks
+// with other pipeline runs.
+//
+// before was read once the target's lock was held, and SQL Server gives it as
+// approximate: it may be fewer than the rows deleted, and the target holds at
+// least the rows inserted. It is nil when it was not read, and so is the total
+// then.
+func totalRows(how engine.Action, before *int64, deleted, inserted int64) *int64 {
+	if how != engine.ActionInsert && how != engine.ActionReplaceGroups {
+		return &inserted
+	}
+	if before == nil {
+		return nil
+	}
+	total := max(*before-deleted, 0) + inserted
+	return &total
+}
+
 // applyFailure is a failure inside the control transaction: lock_timeout
 // when a statement waited longer than the lock wait for a lock another
 // session holds, apply_failed for anything else.
 func (r *run) applyFailure(err error, format string, args ...any) *failure {
-	var sqlErr *mssql.Error
-	// A lock timeout is looked for among all the errors of the reply.
-	if errors.As(err, &sqlErr) && sqlErr.Has(mssql.LockTimeoutNumber) {
+	if mssql.LockTimedOut(err) {
 		what := fmt.Sprintf(format, args...)
 		return failWith(engine.FailLockTimeout, err,
 			"%s: another session held a lock for longer than the %s scoot waits (the environment's lock_wait_seconds), and scoot never kills a reader",
 			what, seconds(r.LockWait))
 	}
 	return failWith(engine.FailApplyFailed, err, format, args...)
+}
+
+// versionFailure is a check of the state schema's version that did not pass.
+// Neither check is made after the target was touched.
+func (r *run) versionFailure(err error) *failure {
+	var engErr *engine.Error
+	if errors.As(err, &engErr) && engErr.Code == engine.CodeStateSchemaNewer {
+		return fail(engine.FailStateSchemaNewer, "%s: nothing was changed in %s, run a newer engine", engErr.Message, r.Target)
+	}
+	return r.recordsFailure(err, "could not check the state schema's version")
+}
+
+// recordsFailure is a read of scoot's records that failed before the target
+// was touched, and the words say what could not be read: lock_timeout when it
+// waited too long for whoever holds them, as a migration does, apply_failed
+// for anything else. The error itself says who that may be, and for how long.
+func (r *run) recordsFailure(err error, format string, args ...any) *failure {
+	code := engine.FailApplyFailed
+	if mssql.LockTimedOut(err) {
+		code = engine.FailLockTimeout
+	}
+	return failWith(code, err, "%s, and nothing was changed in %s", fmt.Sprintf(format, args...), r.Target)
 }
 
 func seconds(d time.Duration) string {

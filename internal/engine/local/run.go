@@ -24,7 +24,7 @@ import (
 // recordLimit bounds the state writes of a run that was cancelled. With the
 // time a cancelled pipeline run takes to stop, it keeps Run's return within
 // about 5 seconds of the cancellation; whatever is not recorded by then stays
-// running for the next run's sweep.
+// running for the next run to mark interrupted.
 const recordLimit = 1500 * time.Millisecond
 
 // Run runs the selected pipelines against one environment, one at a time in
@@ -120,7 +120,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 	// early is how the run ends when it cannot start: with the error, or,
 	// when that came of the run being cancelled, as an interrupted run that
 	// started no pipeline. Its record, if one was written, is left for the
-	// next run's sweep.
+	// next run to mark interrupted.
 	early := func(err error) (engine.RunResult, error) {
 		if ctx.Err() == nil {
 			return engine.RunResult{}, err
@@ -151,16 +151,17 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 		}
 		closeAll()
 	}()
-	st := &stateWriter{instance: instance, config: instanceConfig(prep.settings)}
+	lockWait := time.Duration(settings.LockWaitSeconds) * time.Second
+	st := &stateWriter{instance: instance, config: instanceConfig(prep.settings), lockWait: lockWait}
 	tidy = append(tidy, st.close)
 
-	if err := migrate(ctx, instance); err != nil {
+	if err := migrate(ctx, instance, lockWait); err != nil {
 		return early(err)
 	}
 
-	// The sweep: a row still running whose run lock is free belongs to a
-	// run that died before recording its outcome.
-	swept, err := state.Sweep(ctx, instance, p.File.Name, envName)
+	// A row still running whose run lock is free belongs to a run that died
+	// before recording its outcome: it is marked interrupted.
+	marked, err := state.MarkDeadRunsInterrupted(ctx, st.records(), p.File.Name, envName)
 	if err != nil {
 		return early(unwritable(err, "could not mark the dead runs of %s in %s as interrupted", p.File.Name, envName))
 	}
@@ -178,7 +179,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 
 	// What already succeeded under the run key is read once, before the run
 	// records anything of its own.
-	earlier, err := succeededUnder(ctx, instance, prep, req.RunKey)
+	earlier, err := succeededUnder(ctx, st.records(), prep, req.RunKey)
 	if err != nil {
 		return early(err)
 	}
@@ -188,7 +189,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 		Selectors: req.Select, Excludes: req.Exclude, FullRefresh: req.FullRefresh, RunKey: req.RunKey,
 	}
 	var startedAt time.Time
-	err = st.write(ctx, func(instance *mssql.Server) (err error) {
+	err = st.write(ctx, func(instance mssql.Executor) (err error) {
 		startedAt, err = state.StartRun(ctx, instance, run)
 		return err
 	}, "could not record the run in %s.runs", state.Schema)
@@ -200,11 +201,11 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 		Event: engine.EventRunStarted, Level: engine.LevelInfo, RunID: &runID,
 		Message: fmt.Sprintf("run %s started: project %s, environment %s, %s", runID, p.File.Name, envName, numtext.Count(len(pipelines), "pipeline")),
 	})
-	if swept.Runs > 0 || swept.PipelineRuns > 0 {
+	if marked.Runs > 0 || marked.PipelineRuns > 0 {
 		c.emit(engine.Event{
 			Event: engine.EventLog, Level: engine.LevelWarn, RunID: &runID,
 			Message: fmt.Sprintf("marked %s and %s as interrupted: their process ended without recording an outcome",
-				numtext.Count(swept.Runs, "earlier run"), numtext.Count(swept.PipelineRuns, "pipeline run")),
+				numtext.Count(marked.Runs, "earlier run"), numtext.Count(marked.PipelineRuns, "pipeline run")),
 		})
 	}
 
@@ -249,16 +250,18 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 			break
 		}
 		target := targetOf(pipeline, settings.Database)
+		row := state.PipelineRun{
+			RunID: runID, Pipeline: pipeline.Name, Target: target.String(),
+			Strategy: pipeline.File.Strategy, GroupBy: declaredGroupBy(pipeline),
+			Declaration: declarationOf(p, pipeline),
+		}
 		if skip := skipped(prep, pipeline, earlier); skip != nil {
 			// The reason goes into the state row: redacted first.
 			pr := engine.Redact(c.redactor(), result.Pipelines[i])
 			outcome := engine.OutcomeSkipped
 			pr.Outcome, pr.Skip = &outcome, engine.Redact(c.redactor(), skip)
-			err := st.write(ctx, func(instance *mssql.Server) error {
-				return state.SkipPipelineRun(ctx, instance, state.PipelineRun{
-					RunID: runID, Pipeline: pipeline.Name, Project: p.File.Name, Target: target.String(),
-					Strategy: pipeline.File.Strategy, GroupBy: declaredGroupBy(pipeline),
-				}, pr.Skip.Message)
+			err := st.write(ctx, func(instance mssql.Executor) error {
+				return state.SkipPipelineRun(ctx, instance, row, pr.Skip.Message)
 			}, "could not record the skipped pipeline run of %s in %s.pipeline_runs", pipeline.Name, state.Schema)
 			if err != nil {
 				if ctx.Err() == nil {
@@ -270,11 +273,8 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 			c.emit(pipelineFinished(runID, pr, pipelinerun.Applied{}, 0))
 			continue
 		}
-		err := st.write(ctx, func(instance *mssql.Server) error {
-			return state.StartPipelineRun(ctx, instance, state.PipelineRun{
-				RunID: runID, Pipeline: pipeline.Name, Project: p.File.Name, Target: target.String(),
-				Strategy: pipeline.File.Strategy, GroupBy: declaredGroupBy(pipeline),
-			})
+		err := st.write(ctx, func(instance mssql.Executor) error {
+			return state.StartPipelineRun(ctx, instance, row)
 		}, "could not record the pipeline run of %s in %s.pipeline_runs", pipeline.Name, state.Schema)
 		if err != nil {
 			if ctx.Err() == nil {
@@ -294,11 +294,12 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 		var succeeded func(context.Context) (*plan.EarlierSuccess, error)
 		if req.RunKey != "" {
 			succeeded = func(ctx context.Context) (*plan.EarlierSuccess, error) {
-				found, err := succeededUnder(ctx, st.instance, prep, req.RunKey)
-				if e, ok := found[pipeline.Name]; ok {
-					return &e, err
+				found, err := state.SucceededUnder(ctx, st.records(), p.File.Name, envName, req.RunKey)
+				e, ok := found[pipeline.Name]
+				if err != nil || !ok {
+					return nil, err
 				}
-				return nil, err
+				return &plan.EarlierSuccess{RunKey: req.RunKey, RunID: e.RunID, At: e.At}, nil
 			}
 		}
 		pr, applied := pipelinerun.Run(ctx, pipelinerun.Request{
@@ -306,7 +307,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 			Pipeline: pipeline, Source: p.Source(pipeline.File.Source), LookupEnv: lookup,
 			Target: target, CreateSchemas: settings.CreateSchemas, FullRefresh: req.FullRefresh,
 			LoadConnections: settings.LoadConnections,
-			LockWait:        time.Duration(settings.LockWaitSeconds) * time.Second,
+			LockWait:        lockWait,
 			Name:            fmt.Sprintf("p%d", i), Emit: c.emit, ProgressEvery: e.progressEvery,
 			Recorded: func(ctx context.Context, wait time.Duration) (string, error) {
 				return st.recorded(ctx, runID, pipeline.Name, wait)
@@ -323,7 +324,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 			// The control transaction has rolled back; the pipeline run is
 			// marked by a statement of its own, in the time there is.
 			rec := live()
-			err := st.write(rec, func(instance *mssql.Server) error {
+			err := st.write(rec, func(instance mssql.Executor) error {
 				return state.Interrupt(rec, instance, runID, pipeline.Name, stages)
 			}, "could not record %s as interrupted in %s.pipeline_runs", pipeline.Name, state.Schema)
 			if err != nil {
@@ -337,7 +338,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 			// The control transaction has rolled back; the failure is
 			// recorded by a statement of its own.
 			rec := live()
-			err := st.write(rec, func(instance *mssql.Server) error {
+			err := st.write(rec, func(instance mssql.Executor) error {
 				return state.Fail(rec, instance, runID, pipeline.Name, stages, *pr.Error)
 			}, "could not record the failure of %s in %s.pipeline_runs", pipeline.Name, state.Schema)
 			switch {
@@ -351,7 +352,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 			// Skipped once its target had been looked at: the row that
 			// says it started now says why it went no further.
 			rec := live()
-			err := st.write(rec, func(instance *mssql.Server) error {
+			err := st.write(rec, func(instance mssql.Executor) error {
 				return state.Skip(rec, instance, runID, pipeline.Name, pr.Skip.Message)
 			}, "could not record the skipped pipeline run of %s in %s.pipeline_runs", pipeline.Name, state.Schema)
 			switch {
@@ -361,6 +362,11 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 			default:
 				stopped = err
 			}
+		}
+		// Every later pipeline would fail the same way, whether or not this
+		// failure could be recorded.
+		if pr.Error != nil && pr.Error.Code == engine.FailStateSchemaNewer && ctx.Err() == nil {
+			stopped = engine.Errorf(engine.CodeStateSchemaNewer, "the run stopped at %s: %s", pipeline.Name, pr.Error.Message)
 		}
 		result.Pipelines[i] = pr
 		c.emit(pipelineFinished(runID, pr, applied, time.Since(started)))
@@ -387,11 +393,12 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 	var finishedAt time.Time
 	rec := live()
 	if stopped != nil {
-		// The state schema is already known to be unwritable: one try, on
-		// the connection scoot has, in case it was one table that failed.
-		finishedAt, err = state.FinishRun(rec, st.instance, runID, outcome)
+		// The state schema is already known to be unwritable, or newer than
+		// this engine: one try, on the connection scoot has, in case it is
+		// another table that failed or changed.
+		finishedAt, err = state.FinishRun(rec, st.records(), runID, outcome)
 	} else {
-		err = st.write(rec, func(instance *mssql.Server) (err error) {
+		err = st.write(rec, func(instance mssql.Executor) (err error) {
 			finishedAt, err = state.FinishRun(rec, instance, runID, outcome)
 			return err
 		}, "could not close the run's record in %s.runs", state.Schema)
@@ -408,6 +415,15 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 		// SQL Server could not say when: this process's clock says how
 		// long the run took.
 		finishedAt = startedAt.Add(time.Since(began))
+	}
+
+	// The run's record is closed and says how long it took. Pruning is no
+	// part of that, and nothing that becomes of it changes the outcome.
+	if stopped == nil && ctx.Err() == nil && settings.RetentionDays > 0 {
+		level, message := e.prune(ctx, st, p.File.Name, envName, settings.RetentionDays)
+		if message != "" {
+			c.emit(engine.Event{Event: engine.EventLog, Level: level, RunID: &runID, Message: message})
+		}
 	}
 
 	// A run that stopped early says why before its last lines; the caller
@@ -475,36 +491,42 @@ func skipInput(prep *prepared, pipeline *project.Pipeline, e plan.EarlierSuccess
 }
 
 // stateWriter writes the run's records to the state schema. A write that
-// fails is tried once more on a fresh connection to the environment; when
-// that fails too the state schema is unwritable and the run stops.
+// fails is tried once more on a fresh connection to the environment, unless
+// it waited too long for a lock. When it cannot be made the state schema is
+// unwritable and the run stops.
 type stateWriter struct {
 	config mssql.Config
 	// instance is the connection in use: the first one, or the latest
 	// reconnect. Pipeline runs use it too.
 	instance *mssql.Server
+	// lockWait is the environment's lock wait.
+	lockWait time.Duration
 	// replaced are the connections before it. They stay open until the run
 	// is over: the first one holds the run lock.
 	replaced []*mssql.Server
 }
 
 // write runs one state write. The words say what could not be written.
-func (w *stateWriter) write(ctx context.Context, do func(*mssql.Server) error, format string, args ...any) error {
-	first := do(w.instance)
+func (w *stateWriter) write(ctx context.Context, do func(mssql.Executor) error, format string, args ...any) error {
+	first := do(w.records())
 	if first == nil {
 		return nil
 	}
-	if ctx.Err() != nil {
+	// A fresh connection would only wait for the same lock again.
+	if ctx.Err() != nil || mssql.LockTimedOut(first) {
 		return unwritable(first, format, args...)
 	}
-	fresh, err := w.reconnect(ctx)
-	if err != nil {
+	if _, err := w.reconnect(ctx); err != nil {
 		return unwritable(first, format+", and reconnecting to the environment failed (%v)", append(args, err)...)
 	}
-	if err := do(fresh); err != nil {
+	if err := do(w.records()); err != nil {
 		return unwritable(err, format+", on a fresh connection either", args...)
 	}
 	return nil
 }
+
+// records is the connection in use, for a statement on scoot's records.
+func (w *stateWriter) records() mssql.Executor { return state.WithLockWait(w.instance, w.lockWait) }
 
 // recorded reads a pipeline run's recorded outcome on a fresh connection to
 // the environment: the one it was written on may be the one that failed.
@@ -563,6 +585,11 @@ const (
 // no others. From the moment the project is read, c redacts the values of
 // its password variables.
 func (e *Engine) prepare(c *call, projectDir, environment string, selectors, excludes []string, sources bool) (*prepared, error) {
+	return e.prepareWith(c, projectDir, environment, func(p *project.Project) ([]*project.Pipeline, error) { return p.Select(selectors, excludes) }, sources)
+}
+
+// prepareWith is prepare with a selection of the operation's own.
+func (e *Engine) prepareWith(c *call, projectDir, environment string, selection func(*project.Project) ([]*project.Pipeline, error), sources bool) (*prepared, error) {
 	loaded, err := project.Load(projectDir)
 	if err != nil {
 		return nil, err
@@ -580,7 +607,7 @@ func (e *Engine) prepare(c *call, projectDir, environment string, selectors, exc
 	if err != nil {
 		return nil, err
 	}
-	pipelines, err := p.Select(selectors, excludes)
+	pipelines, err := selection(p)
 	if err != nil {
 		return nil, err
 	}
@@ -642,19 +669,20 @@ func instanceConfig(s project.ResolvedEnvironment) mssql.Config {
 	}
 }
 
-// migrate creates or migrates the state schema, in one transaction.
-func migrate(ctx context.Context, instance *mssql.Server) error {
+// migrate creates or migrates the state schema, in one transaction that
+// waits at most lockWait for a lock.
+func migrate(ctx context.Context, instance *mssql.Server, lockWait time.Duration) error {
 	tx, err := instance.Begin(ctx)
 	if err != nil {
 		return unwritable(err, "could not open a transaction to migrate the state schema")
 	}
 	defer tx.Rollback()
-	if err := state.Migrate(ctx, tx); err != nil {
+	if err := state.Migrate(ctx, tx, lockWait); err != nil {
 		var engErr *engine.Error
 		if errors.As(err, &engErr) {
 			return err
 		}
-		return unwritable(err, "could not create or migrate the state schema")
+		return unwritable(err, "could not create or migrate the state schema, and nothing was changed")
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return unwritable(err, "could not commit the state schema's migration")
@@ -712,6 +740,20 @@ func declaredGroupBy(pipeline *project.Pipeline) []string {
 		return nil
 	}
 	return append([]string{}, pipeline.File.GroupBy...)
+}
+
+// declarationOf is what a pipeline run records of its pipeline: the
+// fingerprint of its declaration and the source it reads.
+func declarationOf(p *project.Project, pipeline *project.Pipeline) state.Declaration {
+	d := state.Declaration{
+		Fingerprint: pipeline.DeclarationFingerprint(),
+		Source:      pipeline.File.Source, SourceKind: p.Source(pipeline.File.Source).Type,
+		SourceObject: pipeline.File.Table,
+	}
+	if d.SourceObject == "" {
+		d.SourceObject = state.SourceObjectQuery
+	}
+	return d
 }
 
 // newRunID makes a version 7 UUID: 48 bits of Unix milliseconds, then

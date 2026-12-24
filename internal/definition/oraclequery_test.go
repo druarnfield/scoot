@@ -37,7 +37,7 @@ func TestAnOracleQueryMapsByItsDuckDBTypesAlone(t *testing.T) {
 			t.Errorf("%s: %v", c.duckType, err)
 			continue
 		}
-		want := []definition.Column{{Name: "C", Type: c.want, Nullable: true, OracleDate: def.Columns[0].OracleDate}}
+		want := []definition.Column{{Name: "C", Type: c.want, Nullable: true, OracleDate: def.Columns[0].OracleDate, SourceType: c.duckType}}
 		if !reflect.DeepEqual(def.Columns, want) {
 			t.Errorf("%s: got %+v, want %+v", c.duckType, def.Columns, want)
 		}

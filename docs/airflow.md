@@ -56,10 +56,10 @@ with DAG("finance_dw_full_refresh", schedule="0 3 * * 0", start_date=datetime(20
 - **Environment from Connections.** Put `SCOOT_ENVIRONMENT` and every variable the environment and sources refer to in `environment`, and fill them from Airflow Connections with templates. Do not write passwords into the DAG file.
 - **Name every password variable with `PASSWORD` in it.** Airflow then redacts it in Rendered Templates. Scoot also replaces the values of its `password` variables with `***` in everything it prints.
 - **Treat every non-zero exit code as failed.** Do not set `skip_on_exit_code`. Exit 1 means a pipeline run failed or a plan was blocked; exit 2 means scoot could not do its job; both must fail the task, which is the DockerOperator's default.
-- **Retries with `--run-key` set to the Airflow run id.** `retries` reruns the task; the run key makes the rerun skip every pipeline that already succeeded. The key must be the same across one task's attempts and differ between schedules. A constant key skips every pipeline after its first success.
+- **Retries with `--run-key` set to the Airflow run id.** `retries` reruns the task; the run key makes the rerun skip every pipeline that already succeeded. The key must be the same across one task's attempts and differ between schedules. A constant key skips every pipeline after its first success. Where the environment sets [`retention_days`](authoring.md#how-long-runs-are-kept), do not retry or clear a task older than that: its key is forgotten, and an `append` pipeline loads again.
 - **A separate full-refresh schedule.** The periodic `--full-refresh` is another DAG (or schedule) with its own run key. Protected pipelines are skipped by it. A query that scopes itself to recent periods and a full refresh do not mix: see [authoring](authoring.md).
 - **Staged ordering** is two tasks with different `--select`s, in the order you set.
-- **Stopping.** Airflow stops the container with SIGTERM, then SIGKILL after 10 seconds. Scoot's stop takes about 5 seconds, so it records `interrupted` first; the next run's sweep covers any it did not.
+- **Stopping.** Airflow stops the container with SIGTERM, then SIGKILL after 10 seconds. Scoot's stop takes about 5 seconds, so it records `interrupted` first; the next run marks interrupted any it did not.
 - **The task log.** With `--log-format json` each log line is itself JSON, which the Airflow UI may show as one long string. The default text form is for people; parse neither text nor the UI, use the exit code.
 
 ## A developer on the server

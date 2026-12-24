@@ -12,7 +12,7 @@ import (
 	"github.com/druarnfield/scoot/internal/testdb"
 )
 
-func TestSweepsAtTheSameTimeAreSafe(t *testing.T) {
+func TestMarkingDeadRunsAtTheSameTimeIsSafe(t *testing.T) {
 	t.Parallel()
 	srv := testdb.NewDatabase(t)
 	scoot := srv.Server()
@@ -33,8 +33,8 @@ func TestSweepsAtTheSameTimeAreSafe(t *testing.T) {
 		exec(fmt.Sprintf(`INSERT INTO _scoot.runs (run_id, project, environment, engine_version, selectors, excludes, full_refresh, invoked_by, started_at, outcome)
 VALUES (N'%s', N'p', N'e', N'dev', N'[]', N'[]', 0, N'test', SYSUTCDATETIME(), N'running')`, id(i)))
 		for _, pipeline := range []string{"a", "b"} {
-			exec(fmt.Sprintf(`INSERT INTO _scoot.pipeline_runs (run_id, pipeline, project, target, strategy, started_at, outcome)
-VALUES (N'%s', N'%s', N'p', N'db.s.%s', N'full', SYSUTCDATETIME(), N'running')`, id(i), pipeline, pipeline))
+			exec(fmt.Sprintf(`INSERT INTO _scoot.pipeline_runs (run_id, pipeline, target, strategy, started_at, outcome)
+VALUES (N'%s', N'%s', N'db.s.%s', N'full', SYSUTCDATETIME(), N'running')`, id(i), pipeline, pipeline))
 		}
 	}
 	live, err := srv.Begin(ctx)
@@ -46,31 +46,31 @@ VALUES (N'%s', N'%s', N'p', N'db.s.%s', N'full', SYSUTCDATETIME(), N'running')`,
 		t.Fatalf("take the live run's lock: %t, %v", granted, err)
 	}
 
-	const sweeps = 8
+	const markers = 8
 	var (
 		wg    sync.WaitGroup
 		mu    sync.Mutex
-		total state.Swept
+		total state.MarkedInterrupted
 	)
-	for range sweeps {
+	for range markers {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			swept, err := state.Sweep(ctx, scoot, "p", "e")
+			marked, err := state.MarkDeadRunsInterrupted(ctx, scoot, "p", "e")
 			if err != nil {
-				t.Errorf("a sweep failed beside another: %v", err)
+				t.Errorf("marking failed beside another marking: %v", err)
 			}
 			mu.Lock()
-			total.Runs += swept.Runs
-			total.PipelineRuns += swept.PipelineRuns
+			total.Runs += marked.Runs
+			total.PipelineRuns += marked.PipelineRuns
 			mu.Unlock()
 		}()
 	}
 	wg.Wait()
 
-	// Every dead row was marked once, by whichever sweep reached it.
-	if total != (state.Swept{Runs: deadRuns, PipelineRuns: 2 * deadRuns}) {
-		t.Errorf("the sweeps marked %+v between them, want %d runs and %d pipeline runs", total, deadRuns, 2*deadRuns)
+	// Every dead row was marked once, by whichever call reached it.
+	if total != (state.MarkedInterrupted{Runs: deadRuns, PipelineRuns: 2 * deadRuns}) {
+		t.Errorf("the calls marked %+v between them, want %d runs and %d pipeline runs", total, deadRuns, 2*deadRuns)
 	}
 	count := func(table, outcome string) int64 {
 		rows, err := srv.Query(ctx, fmt.Sprintf("SELECT COUNT(*) FROM _scoot.%s WHERE outcome = N'%s' AND (finished_at IS NOT NULL OR outcome = N'running')", table, outcome))
@@ -88,9 +88,9 @@ VALUES (N'%s', N'%s', N'p', N'db.s.%s', N'full', SYSUTCDATETIME(), N'running')`,
 }
 
 // A live run writes its pipeline run's final update inside its control
-// transaction, and holds that row until it commits. The sweep of another
-// run does not wait for it.
-func TestSweepDoesNotWaitForARowALiveRunIsWriting(t *testing.T) {
+// transaction, and holds that row until it commits. Marking dead runs, as
+// another run does, does not wait for it.
+func TestMarkingDeadRunsDoesNotWaitForARowALiveRunIsWriting(t *testing.T) {
 	t.Parallel()
 	srv := testdb.NewDatabase(t)
 	scoot := srv.Server()
@@ -108,8 +108,8 @@ func TestSweepDoesNotWaitForARowALiveRunIsWriting(t *testing.T) {
 	for _, id := range []string{liveRun, deadRun} {
 		exec(srv, fmt.Sprintf(`INSERT INTO _scoot.runs (run_id, project, environment, engine_version, selectors, excludes, full_refresh, invoked_by, started_at, outcome)
 VALUES (N'%s', N'p', N'e', N'dev', N'[]', N'[]', 0, N'test', SYSUTCDATETIME(), N'running')`, id))
-		exec(srv, fmt.Sprintf(`INSERT INTO _scoot.pipeline_runs (run_id, pipeline, project, target, strategy, started_at, outcome)
-VALUES (N'%s', N'a', N'p', N'db.s.a', N'full', SYSUTCDATETIME(), N'running')`, id))
+		exec(srv, fmt.Sprintf(`INSERT INTO _scoot.pipeline_runs (run_id, pipeline, target, strategy, started_at, outcome)
+VALUES (N'%s', N'a', N'db.s.a', N'full', SYSUTCDATETIME(), N'running')`, id))
 	}
 	// The live run: it holds its lock, and its control transaction has
 	// written the pipeline run's row and not yet committed.
@@ -126,15 +126,25 @@ VALUES (N'%s', N'a', N'p', N'db.s.a', N'full', SYSUTCDATETIME(), N'running')`, i
 		t.Fatal(err)
 	}
 	defer control.Rollback()
-	exec(control, "UPDATE _scoot.pipeline_runs SET outcome = N'succeeded' WHERE run_id = N'"+liveRun+"'")
-
 	within, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	swept, err := state.Sweep(within, scoot, "p", "e")
-	if err != nil {
-		t.Fatalf("the sweep waited for the live run's row: %v", err)
-	}
-	if swept != (state.Swept{Runs: 1, PipelineRuns: 1}) {
-		t.Errorf("swept %+v, want the dead run's run and pipeline run", swept)
+	for _, c := range []struct {
+		holds, update string
+		want          state.MarkedInterrupted
+	}{
+		// The update takes the row of the table before those of its indexes.
+		// Marking that waited here, with an index's row in hand, would be in
+		// a deadlock with the update's next step.
+		{"the table's row alone", "UPDATE _scoot.pipeline_runs SET extract_ms = 1", state.MarkedInterrupted{Runs: 1, PipelineRuns: 1}},
+		{"the row and its indexes' rows", "UPDATE _scoot.pipeline_runs SET outcome = N'succeeded'", state.MarkedInterrupted{}},
+	} {
+		exec(control, c.update+" WHERE run_id = N'"+liveRun+"'")
+		marked, err := state.MarkDeadRunsInterrupted(within, scoot, "p", "e")
+		if err != nil {
+			t.Fatalf("holding %s: marking dead runs waited for the live run: %v", c.holds, err)
+		}
+		if marked != c.want {
+			t.Errorf("holding %s: marked %+v, want %+v", c.holds, marked, c.want)
+		}
 	}
 }

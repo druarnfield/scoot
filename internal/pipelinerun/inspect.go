@@ -50,6 +50,8 @@ func (l *RefusedLogins) remember(source, text string) {
 type Subject struct {
 	// Environment reads the instance the target is on.
 	Environment mssql.Executor
+	// Records reads scoot's records there; nil means Environment does.
+	Records mssql.Executor
 	// Project is the project's name.
 	Project string
 	// StateSchemaExists is false when the environment has no state schema:
@@ -142,7 +144,11 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 		Collation: there.Collation, CodePage: there.CodePage,
 	}
 	if s.StateSchemaExists {
-		recorded, err := state.ReadTarget(ctx, s.Environment, s.Project, s.Target.Key())
+		records := s.Records
+		if records == nil {
+			records = s.Environment
+		}
+		recorded, err := state.ReadTarget(ctx, records, s.Project, s.Target.Key())
 		if err != nil {
 			return Facts{}, err
 		}

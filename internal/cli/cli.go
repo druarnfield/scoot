@@ -41,9 +41,15 @@ const usage = `Usage:
   scoot status [--project-dir DIR] [--environment NAME] [--format text|json]
                [--select SELECTOR...] [--exclude SELECTOR...] [--run RUN_ID]
                [LOG FLAGS]
+  scoot status --runs [--limit N] [--project-dir DIR] [--environment NAME]
+               [--format text|json] [LOG FLAGS]
+  scoot status --history PIPELINE [--limit N] [--project-dir DIR]
+               [--environment NAME] [--format text|json] [LOG FLAGS]
                      show each pipeline's latest outcome, error and last
                      success from the state schema, or with --run that run's
-                     pipelines. Nothing is written
+                     pipelines, or with --runs the recent runs, or with
+                     --history one pipeline's pipeline runs and its target's
+                     definition history. Nothing is written
   scoot validate [--project-dir DIR] [--format text|json] [LOG FLAGS]
                      check the project's files without connecting to anything
   scoot doctor [--project-dir DIR] [--environment NAME] [--format text|json]
@@ -75,11 +81,26 @@ const usage = `Usage:
   --run-key KEY      skip every pipeline that already succeeded in an earlier
                      run of this project and environment under the same key,
                      so that a retry redoes only what did not succeed. Free
-                     text up to 200 characters, compared exactly; a key never
-                     expires. Give a retry the key of the attempt before it
-                     and each schedule its own, such as Airflow's run id
-  --run RUN_ID       show one run: its outcome, run key and selectors, and its
-                     pipeline runs
+                     text up to 200 characters, compared exactly; a key lasts
+                     as long as its run is recorded, which is for ever unless
+                     the environment sets retention_days. Give a retry the key
+                     of the attempt before it and each schedule its own, such
+                     as Airflow's run id
+  --run RUN_ID       show one run: its outcome, run key and selectors, its
+                     engine version, whether it was a full refresh and who
+                     invoked it, and what each of its pipeline runs recorded
+  --runs             list the project's recent runs in the environment, newest
+                     first: id, outcome, run key, start and duration. It does
+                     not go with --run, --select or --exclude
+  --history PIPELINE show one pipeline's pipeline runs, newest first, each as
+                     --run shows it, and after a failure whether the
+                     declaration changed between the last success and the
+                     first failure after it. Before them, how its target's
+                     definition changed. A pipeline deleted from the project
+                     is shown from its records. It does not go with
+                     --runs, --run, --select or --exclude
+  --limit N          how many runs --runs lists, or pipeline runs --history
+                     shows; the default is 20
   --format json      print the command's result as one JSON document
   --log-format text|json
                      the form of the log lines on stderr; the default is

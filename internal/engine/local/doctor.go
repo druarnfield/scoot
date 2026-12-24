@@ -277,23 +277,24 @@ func (d *doctor) environment() {
 		fmt.Sprintf("connected to %s:%d as %s, database %s", settings.Host, settings.Port, settings.User, settings.Database),
 		config.NotFullyEncrypted()))
 
-	stateExists, stateKnown := d.stateSchema(instance)
+	stateMissing, stateReadable := d.stateSchema(instance)
 	existing := d.databases(instance, settings)
 	// The right to create a schema is needed for a target's schema, or for
 	// the state schema the first run creates.
-	if settings.CreateSchemas || stateKnown && !stateExists {
+	if settings.CreateSchemas || stateMissing {
 		d.createSchemaRight(instance, settings, existing)
 	}
 	d.orphanLoadTables(instance, settings, existing)
-	if stateExists {
+	if stateReadable {
 		d.targetsWithoutPipeline(instance, settings)
 	}
 }
 
-// stateSchema checks the state schema: it fails only when it is newer than
-// the engine. It returns whether the schema exists, and whether that could
-// be read at all.
-func (d *doctor) stateSchema(instance *mssql.Server) (exists, known bool) {
+// stateSchema checks the state schema: it fails when it is newer than the
+// engine, or its version cannot be read. It returns whether the schema is
+// known to be missing, and whether it is there for this engine to read
+// scoot's records from, which a newer one is not.
+func (d *doctor) stateSchema(instance *mssql.Server) (missing, readable bool) {
 	version, exists, err := state.ReadVersion(d.ctx, instance)
 	switch {
 	case err != nil:
@@ -301,14 +302,16 @@ func (d *doctor) stateSchema(instance *mssql.Server) (exists, known bool) {
 		return false, false
 	case !exists:
 		d.check(engine.CheckStateSchema, d.envName, true, "missing; the first run creates it")
+		return true, false
 	case version > state.Version:
 		d.check(engine.CheckStateSchema, d.envName, false, "%s", state.Newer(version).Message)
+		return false, false
 	case version < state.Version:
 		d.check(engine.CheckStateSchema, d.envName, true, "at version %d, older than this engine's version %d; the next run migrates it", version, state.Version)
 	default:
 		d.check(engine.CheckStateSchema, d.envName, true, "current, at version %d", version)
 	}
-	return exists, true
+	return false, true
 }
 
 // targets is every pipeline's target, selected or not, with the

@@ -148,15 +148,111 @@ A run holds one connection (its run lock) for its whole length, and each pipelin
 
 Scoot retries nothing itself, apart from an SSAS source's chunks (see [SSAS sources](#ssas-sources)). After a failed or interrupted run, find out what happened and run it again.
 
-- **`scoot status`** shows each pipeline's last outcome and, for a failed or interrupted one, its error. Beside the four outcomes a run records (`succeeded`, `failed`, `skipped`, `interrupted`) it shows `running` for a run, or a pipeline run, that has started and not finished while its process is still alive; only `status` shows it. It needs the environment's variables, and neither a source's variables nor a connection to one. `--run <id>` shows that run's pipelines under a header with its outcome. It takes `--select` and `--exclude` to filter, never writes, and shows a run whose process died as interrupted. It exits 0 whatever outcomes it shows, and 2 (with nothing on stdout) when it cannot read them. Before any run in an environment it says the `_scoot` state schema does not exist yet.
+- **`scoot status`** shows each pipeline's last outcome and, for a failed or interrupted one, its error. Beside the four outcomes a run records (`succeeded`, `failed`, `skipped`, `interrupted`) it shows `running` for a run, or a pipeline run, that has started and not finished while its process is still alive; only `status` shows it. It needs the environment's variables, and neither a source's variables nor a connection to one. `--run <id>` shows one run instead (see [What one run recorded](#what-one-run-recorded)). It takes `--select` and `--exclude` to filter, never writes, and shows a run whose process died as interrupted. It exits 0 whatever outcomes it shows, and 2 (with nothing on stdout) when it cannot read them. Before any run in an environment it says the `_scoot` state schema does not exist yet.
+- **`scoot status --runs`** lists the project's recent runs in the environment, newest first, each with its id, outcome, run key, start (UTC) and duration: use it to find last night's run, then `scoot status --run <id>` to see its pipelines. It shows the newest 20, and `--limit <n>` another number. A run still going shows as `running` and one whose process died as `interrupted`, both without a duration; once a later run has recorded the dead one as `interrupted`, its duration runs to that moment and not to when the process died. With `--format json` the list is the `runs` field of the same document, where `pipelines` is then `[]`; in every other view `runs` is `[]`. `--run`, `--select` and `--exclude` do not go with `--runs`, nor `--limit` with any view but this and `--history`: each is a usage error. Like the rest of `status` it writes nothing and exits 0 whatever outcomes it shows.
+- **`scoot status --history <pipeline>`** shows one pipeline's pipeline runs, newest first: use it to see when it began to fail or to slow down, and whether its declaration changed just before (see [One pipeline's history](#one-pipelines-history)).
 - A dead run leaves the target as it was, because the target changes only in one transaction that SQL Server rolls back: an interrupted pipeline run left its target untouched. The one exception is a run that died after the commit: that pipeline run is `succeeded` and only the run itself is `running`.
 - There are no stale locks: SQL Server frees them when the connection goes. At the start of every `scoot run`, scoot marks as `interrupted` every run of the same project and environment that is still `running` with its lock free. Nothing is judged by elapsed time, and you never clear anything by hand.
 - A pipeline run that finds its target's lock held fails at once (`target_lock_held`) and the run carries on. Run it again when the other run is done.
-- **`--run-key <string>`** makes a retry redo only what did not succeed: a pipeline that already succeeded under the same project, environment and run key is skipped, and failed, interrupted and never-started pipelines run. Use one key per piece of work, the same across its attempts and different between schedules. A constant key skips every pipeline after its first success. Without a run key every selected pipeline runs every time.
+- **`--run-key <string>`** makes a retry redo only what did not succeed: a pipeline that already succeeded under the same project, environment and run key is skipped, and failed, interrupted and never-started pipelines run. Use one key per piece of work, the same across its attempts and different between schedules. A constant key skips every pipeline after its first success. Where the environment sets a retention period, a key is forgotten with the runs that carried it: a later retry loads an `append` pipeline again, and scoot cannot detect it (see [Pruning old runs](#pruning-old-runs)). Without a run key every selected pipeline runs every time.
 - When a commit's outcome cannot be read back, the pipeline run fails as `outcome_unknown`: check `status` before running it again.
 - A `full` or `--full-refresh` run that fails leaves the old rows in place for readers. A leftover `scoot_load_<table>` table is dropped by the next pipeline run of its target; `doctor` lists those that no pipeline owns, with the `DROP TABLE` statement, and never drops one.
 - SIGTERM and SIGINT stop scoot within about 5 seconds: it rolls back, records `interrupted`, starts nothing else, and exits 143 or 130. If it has not stopped 15 seconds after the signal it logs a warning and exits with the signal's code anyway; a second signal ends it at once. A run ended that way may be left `running` in the state schema, and the next run records it as `interrupted`.
 - On Windows Ctrl+C stops a run in the same way, and it exits 130. Exit code 143 is Linux only: Windows has no SIGTERM to send. A process ended from Task Manager has no chance to stop: it is a dead run, which leaves its target as it was, and the next run records it as `interrupted`.
+
+### What one run recorded
+
+`scoot status --run <id>` shows one run and its pipeline runs. The run's id is in the first and last lines of its log.
+
+The header gives the run's outcome, start and finish, its run key and selectors, the engine version that made it, whether it was a full refresh, and who invoked it: the SQL Server login and the host scoot ran on, as `login@host` (in a container, the container's host name).
+
+Each pipeline run has its row and, when it failed or was interrupted, its error. Beneath are the values it recorded, each only where it applies:
+
+| Line | JSON field | Shown for |
+|---|---|---|
+| `skip reason` | `skip_reason` | A skipped pipeline run |
+| `source` | `source`, `source_kind`, `source_object` | Every pipeline run: the source's name, its source kind, and the source object as the pipeline declares it. For a pipeline that reads a query it is `a query`: scoot does not look inside one for its tables |
+| `strategy` | `strategy`, `group_by` | Every pipeline run. Under group replace the grouping columns follow it |
+| `stages` | `extract_ms`, `check_ms`, `load_ms`, `apply_ms` | Each stage that finished. A failed pipeline run shows the stages before the one it failed in; one whose process died shows none |
+| `rows discarded` | `discarded` | A pipeline run that succeeded: `yes` when a later full run or a full refresh discarded what the target held. A first run, an append and a group replace discard nothing |
+| `total rows` | `total_rows` | A pipeline run that succeeded: how many rows its target held afterwards. See below |
+| `definition change` | `definition_change` | A pipeline run that changed its target's definition |
+| `fingerprint of the declaration` | `declaration_fingerprint` | Every pipeline run. See below |
+
+**Did the declaration change?** Compare the fingerprint of the declaration of two pipeline runs, say the first that failed and the last that succeeded. It is a hash of the text of the pipeline file, of its query file and of its values statement's query file. The same fingerprint of the declaration means the same declaration: look at the source or the data instead. An edited comment changes it. A Windows and a Linux checkout, another value of an environment variable, and an engine upgrade do not. Nor does an edit to the source's file or the project file.
+
+**How far to trust the total rows.** Scoot works them out: the rows the target held before, less those the pipeline run deleted, plus those it inserted. For a full pipeline, a first run and a full refresh they are the rows inserted. The rows before come from SQL Server's own table metadata, a count it documents as approximate, read before the extract. So a total that does not follow from the one before it can only hint that something other than scoot changed the table: count the rows to be sure.
+
+**"Not recorded"** is what the source, the total rows and the fingerprint of the declaration show for a pipeline run made by an engine too old to record them, v0.1.0. In JSON such a field is `null` and its name is in the pipeline run's `not_recorded` list, which is `[]` otherwise.
+
+The JSON of plain `status` has the same fields for each pipeline's latest pipeline run; its text does not show them. In JSON a value that does not apply is `null` and is not in `not_recorded`, and `group_by` is `[]` where there is no grouping.
+
+### One pipeline's history
+
+`scoot status --history <pipeline>` shows the pipeline runs of one pipeline of the project in the environment, newest first. Each has its start, outcome, duration, rows in and run id, and beneath them what `--run` shows of it (see [What one run recorded](#what-one-run-recorded)). A pipeline run that loaded another target than the newest one did has a line `target` too. It shows the newest 20, and `--limit <n>` another number.
+
+**Where it began to fail.** When the pipeline has failed since it last succeeded, the lines above the list name its last success and the first failure after it, even where `--limit` leaves them out of the list, and say whether the declaration changed between the two. That is where to look first:
+
+| It says | Look first at |
+|---|---|
+| The declaration changed | The pull request that changed the pipeline's files. An edited comment counts as a change |
+| The declaration did not change | The source and its data, then the error itself |
+| It is not known: the fingerprint of the declaration was not recorded | Either. An older engine, v0.1.0, made one of the two or both. Nothing is said to be unchanged |
+| No success of this pipeline is recorded | The error. There is nothing to compare with |
+
+Only a pipeline run that `failed` counts as a failure here: an `interrupted` one is in the list and is not where the pipeline is said to have begun to fail.
+
+**How the target's definition changed** is the list `Target definition`, newest first: when each definition was recorded, by which run, and what changed since the one before. A line is an added, removed or changed column, a changed clustered index, or a changed source type, which can change while the target's own type stays the same.
+
+- **The oldest entry is where the record begins,** and is no change. For a target made by v0.1.0 that is its first successful pipeline run on a newer engine.
+- **All of it is shown,** whatever `--limit` says, and nothing prunes it. An entry may name a run that is no longer recorded.
+- **It is the target's, not the pipeline's.** A renamed pipeline, a full refresh and a target dropped by hand leave it. A pipeline given another target shows that target's.
+- **An entry is what the target had after the run.** An empty extract under append or group replace leaves a definition change waiting, and the change is recorded by the run that makes it.
+- **It only informs.** `plan` and `run` compare with the table itself. A last entry that cannot be read, because it was edited by hand, is a warning in the log: the run goes on and records a new entry, which is not shown as a change.
+
+**A pipeline that has left the project** is shown from its records, and the text says so. A name that has neither a file in the project nor a record in the environment is the error `unknown_pipeline`, with exit code 2. After a pipeline is renamed, each name has its own pipeline runs, and both show the definitions of the one target.
+
+With `--format json` the view is the `history` object of the same document, where `pipelines` and `runs` are then `[]`; in every other view `history` is `null`. Its `pipeline_runs` have the fields of a pipeline in plain `status`, with `last_success_at` always `null`. Its `failure` is `null` when the pipeline has not failed since it last succeeded. In it `declaration_changed` is `true` or `false`, or `null` where it cannot be told: `not_recorded` then names it when an older engine is why.
+
+Its `definition_history` has every column of each definition, where the text has only what changed: `columns`, each with its `type`, `nullable` and `source_type`, and `clustered_index`, `null` for a heap. `changes` is what changed since the entry that `compared_with` numbers. That is `null`, and `changes` is `[]`, for the first entry, for one that cannot be read, which says why in `unreadable`, and for the one after it.
+
+`--runs`, `--run`, `--select` and `--exclude` do not go with `--history`: each is a usage error. It writes nothing and exits 0 whatever outcomes it shows, and a pipeline run whose process died shows as `interrupted`.
+
+## Pruning old runs
+
+Where the environment sets [`retention_days`](authoring.md#how-long-runs-are-kept), `scoot run` ends by pruning the project's older runs in that environment. That page says what always stays and what pruning forgets.
+
+- **When.** After the run's record is closed, so it is not in the run's duration, and before the closing line. A run that was cancelled or stopped early does not prune.
+- **How much.** At most 1,000 rows in a transaction, oldest first, and for at most 60 seconds: the next run goes on from there. So the first runs after the setting is added to an old environment may each take a minute longer. An info line says how many rows went.
+- **A failure to prune is a warning** and changes neither the outcome nor the exit code; the next run tries again. Pruning waits at most 5 seconds for a lock, whatever `lock_wait_seconds` says, and gives way in a deadlock. When a newer engine has migrated the state schema meanwhile it stops, because that engine may keep rows this one does not know of.
+- **One run at a time prunes in a database,** whatever its project. A run that ends while another is at it does not prune, and says so in an info line: a later run will. If one project's runs say it every time, move them to end at another time than the others'.
+- **A cancel while it prunes** stops it within about 5 seconds. The run was already over: its outcome stays, and the exit code is the signal's.
+
+## Upgrading scoot
+
+Set the project's `engine` key to the new version and use that release's image or binary. The first `scoot run` then migrates the `_scoot` state schema, whole or not at all, and loads on from what the older engine recorded: an upgrade never asks for a full refresh, from any release since v0.1.0.
+
+- **Do not upgrade while a run is in progress.** Let every run in the environment's database end first, those of other projects included. Scoot v0.1.0 checks the state schema's version only when a run starts, so a migration can change the tables under it: the pipeline run it is in can still finish, and it cannot start or skip another. A later engine protects itself, as below, but its run then stops.
+- **There is no way back.** An older engine refuses a newer state schema and names both versions. Projects whose environments use the same database share its state schema, so upgrade them together.
+- **The first run after an upgrade from v0.1.0 builds indexes on scoot's records, so pick a quiet time for it.** With a few thousand recorded runs that takes about a second. On a development machine it took 8 seconds with 500,000 recorded pipeline runs and 32 seconds with 1,500,000, which puts one minute at about 2,700,000; a slower server takes longer. Other runs in the same database wait for it for at most one minute and then fail; run them again. `SELECT COUNT_BIG(*) FROM _scoot.pipeline_runs` says how large your record is. If that first run fails or is stopped meanwhile, nothing has changed and the next one starts again.
+- **The first run on a new engine may not be previewed.** Where the state schema is older than the engine, `plan` and `status` refuse and say that the next run will migrate it.
+
+What happens when a run and a migration by a newer engine do meet:
+
+| When | What scoot does |
+|---|---|
+| A run starts | It migrates an older state schema and refuses a newer one (`state_schema_newer`). It leaves a current one alone, so runs of one engine never wait for each other's applies |
+| A pipeline run has just taken its target's lock | It reads the version again, before it reads the source. A migration may still come and finish during the extract and the load |
+| A pipeline run begins its apply, before it touches the target | It reads the version once more and holds it to the commit, also when no row moves: a migration that comes now waits for the apply |
+
+- **A run that finds the state schema newer stops.** The pipeline run fails with `state_schema_newer` and its target is as it was; no later pipeline is started, and the exit code is 2. Run it again on the new engine: with a run key, what had already succeeded is skipped.
+- **A migration waits for `lock_wait_seconds`** for an apply, or for anyone else using scoot's records. Then the run that would migrate stops with `state_unwritable` and nothing changed; run it again.
+- **A pipeline run waits as long for a migration**, and then fails with `lock_timeout` and a message that names the migration. The run goes on, unless the migration also keeps it from recording the failure: it then stops with `state_unwritable`. For anything of scoot's records but their version, a run outside an apply waits at least 5 seconds, however short the setting.
+- **A run that starts while another run migrates** waits for it for one minute.
+
+## Scoot's records
+
+What scoot keeps in `_scoot` is true only while scoot is the target's only writer. It does not see rows that something else adds, changes or deletes there. Changing the records themselves by hand, in SQL, is tolerated, not supported: scoot does not check for it, and the next run acts on what it finds.
 
 ## Oracle sources
 

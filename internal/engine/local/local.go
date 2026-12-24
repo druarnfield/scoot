@@ -22,11 +22,13 @@ type Engine struct {
 	// progressEvery is how often a running stage reports its progress;
 	// zero means every 60 seconds.
 	progressEvery time.Duration
+	// pruneFor is how long a run may prune.
+	pruneFor time.Duration
 }
 
 // New returns an engine. It connects to nothing and loads nothing.
 func New(opts engine.Options) *Engine {
-	return &Engine{opts: opts, version: engine.Version()}
+	return &Engine{opts: opts, version: engine.Version(), pruneFor: pruneLimit}
 }
 
 // Versions is the version function behind `scoot --version`. It starts up as

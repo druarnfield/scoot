@@ -509,6 +509,71 @@ func TestDoctorPassesAMissingOrOlderStateSchemaAndFailsANewerOne(t *testing.T) {
 	}
 }
 
+// A newer engine may have changed what any record means, so doctor reads none
+// of them: it says the schema is newer and still makes its other checks.
+func TestDoctorReadsNoRecordsFromANewerStateSchema(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	source(f, "src")
+	pipeline := func(target string) string {
+		return "source: src\ntable: " + f.Table("src") + "\ntarget: dbo." + target + "\nstrategy: full\n"
+	}
+	srv, dir := ownDatabase(t, f, map[string]string{"kept": pipeline("kept"), "retired": pipeline("retired")})
+	if result, _, err := runIn(t, f, dir); err != nil || result.Outcome != engine.OutcomeSucceeded {
+		t.Fatalf("the run: %+v, %v", result, err)
+	}
+	if err := os.Remove(filepath.Join(dir, "pipelines", "retired.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	vars := doctorVars(t, f)
+	exec := func(tsql string) {
+		t.Helper()
+		if _, err := srv.Exec(context.Background(), tsql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	examine := func() engine.DoctorResult {
+		t.Helper()
+		result, err := doctor(t, vars, engine.DoctorRequest{ProjectDir: dir})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+
+	current := examine()
+	if got := warningsOf(current, engine.DoctorTargetWithoutPipeline); len(got) != 1 {
+		t.Fatalf("at this engine's version: target_without_pipeline warnings = %+v; want one", got)
+	}
+
+	// The records can still be read here, and are not.
+	exec(fmt.Sprintf("UPDATE _scoot.schema_version SET version = %d", state.Version+1))
+	if got := warningsOf(examine(), engine.DoctorTargetWithoutPipeline); len(got) != 0 {
+		t.Errorf("newer: target_without_pipeline warnings = %+v; want none", got)
+	}
+
+	// Nor can this engine's statements read these.
+	exec("EXEC sp_rename N'_scoot.targets.pipeline', N'writer', N'COLUMN'")
+	newer := examine()
+	c := check(t, newer, engine.CheckStateSchema, "test")
+	for _, version := range []int64{state.Version + 1, state.Version} {
+		if c.OK || !strings.Contains(c.Message, fmt.Sprintf("version %d", version)) {
+			t.Errorf("newer: %+v; want a failure naming version %d", c, version)
+		}
+	}
+	// Every other check is made, and passes as it did.
+	want := checksOf(current)
+	for i := range want {
+		want[i] = strings.Replace(want[i], "state_schema test ok", "state_schema test FAILED", 1)
+	}
+	if got := checksOf(newer); strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("checks:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if newer.Summary.Failed != 1 || len(warningsOf(newer, engine.DoctorTargetWithoutPipeline)) != 0 {
+		t.Errorf("summary = %+v, warnings = %+v; want one failure and no warning read from the records", newer.Summary, newer.Warnings)
+	}
+}
+
 func TestDoctorChecksEachDatabaseATargetNamesOnce(t *testing.T) {
 	t.Parallel()
 	f := testdb.New(t)

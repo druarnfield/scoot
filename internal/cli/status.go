@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
@@ -13,18 +14,19 @@ import (
 )
 
 // statusCommand is `scoot status`: each selected pipeline's latest outcome,
-// error and last success, or one run's pipelines, read from the state
-// schema. Its result goes to stdout, as text or as one JSON document; it
-// exits 0 whatever outcomes it shows, and 2 with stdout empty when they
-// could not be read.
+// error and last success, one run's pipelines, the recent runs or one
+// pipeline's history, read from the state schema. Its result goes to stdout,
+// as text or as one JSON document; it exits 0 whatever outcomes it shows, and
+// 2 with stdout empty when they could not be read.
 func (a App) statusCommand(ctx context.Context, args []string) (int, error) {
 	projectDir, environment, format, runID := ".", "", formatText, "\x00"
 	selectors, excludes := []string{}, []string{}
 	var log logOptions
-	err := log.add(flags{
+	var list statusList
+	err := log.add(list.add(flags{
 		"--project-dir": &projectDir, "--environment": &environment, "-e": &environment, "--format": &format,
 		"--select": &selectors, "--exclude": &excludes, "--run": &runID,
-	}).parse("status", args)
+	})).parse("status", args)
 	if err == nil {
 		err = a.applyLog(log)
 	}
@@ -40,6 +42,10 @@ func (a App) statusCommand(ctx context.Context, args []string) (int, error) {
 	case "":
 		return 0, usageError("--run takes a run id, found an empty one")
 	}
+	limit, err := list.check(runID, selectors, excludes)
+	if err != nil {
+		return 0, err
+	}
 	opts := a.engineOptions()
 	if environment == "" {
 		environment, _ = opts.LookupEnv(EnvEnvironment)
@@ -47,19 +53,25 @@ func (a App) statusCommand(ctx context.Context, args []string) (int, error) {
 
 	result, err := a.Engine(opts).Status(ctx, engine.StatusRequest{
 		ProjectDir: projectDir, Environment: environment, Select: selectors, Exclude: excludes, RunID: runID,
+		Runs: list.runs, History: list.history, Limit: limit,
 	})
 	if err != nil {
 		return 0, err
 	}
 
 	var out string
-	if format == formatJSON {
+	switch {
+	case format == formatJSON:
 		doc, err := json.Marshal(result)
 		if err != nil {
 			return 0, err
 		}
 		out = string(doc) + "\n"
-	} else {
+	case list.runs:
+		out = statusRunsText(result)
+	case result.History != nil:
+		out = statusHistoryText(result)
+	default:
 		out = statusText(result)
 	}
 	if _, err := io.WriteString(a.Stdout, out); err != nil {
@@ -70,14 +82,11 @@ func (a App) statusCommand(ctx context.Context, args []string) (int, error) {
 
 // statusText is the text form of a Status result: a header, then one row per
 // pipeline with its error on an indented line beneath a failed or
-// interrupted one. Times are UTC. It adds no fact to the result.
+// interrupted one, and for one run the other values each pipeline run
+// recorded beneath that. Times are UTC. It adds no fact to the result.
 func statusText(result engine.StatusResult) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "scoot status   project %s   environment %s   %s\n", result.Project, result.Environment,
-		numtext.Count(len(result.Pipelines), "pipeline"))
-	if !result.StateSchemaExists {
-		b.WriteString("The state schema _scoot does not exist: no pipeline has run in this environment, and the first run creates it.\n")
-	}
+	b.WriteString(statusHeader(result, numtext.Count(len(result.Pipelines), "pipeline")))
 	if run := result.Run; run != nil {
 		fmt.Fprintf(&b, "Run %s   %s   started %s", run.RunID, run.Outcome, clock(&run.StartedAt))
 		if run.FinishedAt != nil {
@@ -98,6 +107,11 @@ func statusText(result engine.StatusResult) string {
 			fmt.Fprintf(&b, "   excluded %s", strings.Join(run.Exclude, " "))
 		}
 		b.WriteString("\n")
+		refresh := "no full refresh"
+		if run.FullRefresh {
+			refresh = "full refresh"
+		}
+		fmt.Fprintf(&b, "Engine version %s   %s   invoked by %s\n", run.EngineVersion, refresh, run.InvokedBy)
 	}
 	b.WriteString("\n")
 
@@ -107,13 +121,8 @@ func statusText(result engine.StatusResult) string {
 	}
 	rows := [][]string{header}
 	for _, p := range result.Pipelines {
-		row := []string{p.Pipeline, statusOutcome(p), clock(p.StartedAt), "-", "-"}
-		if p.DurationMS != nil {
-			row[3] = elapsed(*p.DurationMS)
-		}
-		if p.RowsInserted != nil {
-			row[4] = numtext.Grouped(*p.RowsInserted)
-		}
+		took, in := tookAndRowsIn(p)
+		row := []string{p.Pipeline, statusOutcome(p), clock(p.StartedAt), took, in}
 		if result.Run == nil {
 			row = append(row, clock(p.LastSuccessAt))
 		}
@@ -123,11 +132,38 @@ func statusText(result engine.StatusResult) string {
 	b.WriteString(lines[0])
 	for i, p := range result.Pipelines {
 		b.WriteString(lines[i+1])
-		if why := statusError(p); why != "" {
-			b.WriteString("    " + why + "\n")
+		beneath := beneathPipelineRun(p)
+		if result.Run == nil {
+			beneath = statusError(p)
+		}
+		for _, line := range beneath {
+			b.WriteString("    " + line + "\n")
 		}
 	}
 	return b.String()
+}
+
+// statusHeader is the first line of every status, with what its view counts,
+// and a line beneath when there is no state schema.
+func statusHeader(result engine.StatusResult, count string) string {
+	header := fmt.Sprintf("scoot status   project %s   environment %s   %s\n", result.Project, result.Environment, count)
+	if !result.StateSchemaExists {
+		header += "The state schema _scoot does not exist: no pipeline has run in this environment, and the first run creates it.\n"
+	}
+	return header
+}
+
+// tookAndRowsIn are a pipeline run's duration and rows in as a table shows
+// them; - for what there is none of.
+func tookAndRowsIn(p engine.PipelineStatus) (took, in string) {
+	took, in = "-", "-"
+	if p.DurationMS != nil {
+		took = elapsed(*p.DurationMS)
+	}
+	if p.RowsInserted != nil {
+		in = numtext.Grouped(*p.RowsInserted)
+	}
+	return took, in
 }
 
 func statusOutcome(p engine.PipelineStatus) string {
@@ -137,15 +173,87 @@ func statusOutcome(p engine.PipelineStatus) string {
 	return string(*p.Outcome)
 }
 
-// statusError is the line beneath a failed or interrupted pipeline run.
-func statusError(p engine.PipelineStatus) string {
+// beneathPipelineRun are the lines beneath a pipeline run where all it
+// recorded is shown: its error, then its other values.
+func beneathPipelineRun(p engine.PipelineStatus) []string {
+	return append(statusError(p), recordedLines(p.RecordedValues)...)
+}
+
+// statusError is the line beneath a failed or interrupted pipeline run; none
+// beneath any other.
+func statusError(p engine.PipelineStatus) []string {
 	switch {
 	case p.Error != nil:
-		return fmt.Sprintf("%s: %s", p.Error.Code, oneLine(p.Error.Message))
+		return []string{fmt.Sprintf("%s: %s", p.Error.Code, oneLine(p.Error.Message))}
 	case p.Outcome != nil && *p.Outcome == engine.OutcomeInterrupted:
-		return "interrupted: its run ended before it recorded another outcome"
+		return []string{"interrupted: its run ended before it recorded another outcome"}
 	}
-	return ""
+	return nil
+}
+
+// recordedLines are the other values a pipeline run recorded, one line for
+// each that applies to it: "name: value". One that applies and that its
+// engine was too old to record is "name: not recorded".
+func recordedLines(v engine.RecordedValues) []string {
+	var lines []string
+	add := func(name, value string) { lines = append(lines, name+": "+oneLine(value)) }
+	// notRecorded adds the line of a value the pipeline run's engine was too
+	// old to record. field is its field in the JSON document.
+	notRecorded := func(name, field string) {
+		if slices.Contains(v.NotRecorded, field) {
+			add(name, "not recorded")
+		}
+	}
+	if v.SkipReason != nil {
+		add("skip reason", *v.SkipReason)
+	}
+	if v.Source != nil && v.SourceKind != nil && v.SourceObject != nil {
+		add("source", fmt.Sprintf("%s (%s), %s", *v.Source, *v.SourceKind, *v.SourceObject))
+	} else {
+		notRecorded("source", "source")
+	}
+	if v.Strategy != nil {
+		strategy := *v.Strategy
+		if len(v.GroupBy) > 0 {
+			strategy += " by " + strings.Join(v.GroupBy, ", ")
+		}
+		add("strategy", strategy)
+	}
+	var stages []string
+	for _, stage := range []struct {
+		name engine.Stage
+		ms   *int64
+	}{
+		{engine.StageExtract, v.ExtractMS}, {engine.StageCheck, v.CheckMS}, {engine.StageLoad, v.LoadMS}, {engine.StageApply, v.ApplyMS},
+	} {
+		if stage.ms != nil {
+			stages = append(stages, string(stage.name)+" "+elapsed(*stage.ms))
+		}
+	}
+	if len(stages) > 0 {
+		add("stages", strings.Join(stages, ", "))
+	}
+	if v.Discarded != nil {
+		discarded := "no"
+		if *v.Discarded {
+			discarded = "yes"
+		}
+		add("rows discarded", discarded)
+	}
+	if v.TotalRows != nil {
+		add("total rows", numtext.Grouped(*v.TotalRows))
+	} else {
+		notRecorded("total rows", "total_rows")
+	}
+	if v.DefinitionChange != nil {
+		add("definition change", *v.DefinitionChange)
+	}
+	if v.DeclarationFingerprint != nil {
+		add("fingerprint of the declaration", *v.DeclarationFingerprint)
+	} else {
+		notRecorded("fingerprint of the declaration", "declaration_fingerprint")
+	}
+	return lines
 }
 
 // clock is an RFC 3339 time as the status table shows it, to the second;

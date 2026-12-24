@@ -1,0 +1,8 @@
+scoot status   project sales   environment prod   0 pipeline runs
+Pipeline fact_orders   target dw.sales.fact_orders
+It has never run in this environment.
+
+Target definition, newest first
+RECORDED (UTC)       RUN
+2024-02-01 02:00:09  0190a2b4-0000-7000-8000-000000000101
+    the record begins here, with 3 columns and no clustered index

@@ -2,6 +2,7 @@ package local_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -142,8 +143,8 @@ func TestStatusShowsEachPipelinesLatestOutcomeErrorAndLastSuccess(t *testing.T) 
 // pipelineRun writes a pipeline run's row of a recorded run, started an hour
 // ago, with no stage finished.
 func pipelineRun(f *testdb.Fixture, runID, pipeline, outcome string) {
-	f.Exec(fmt.Sprintf(`INSERT INTO _scoot.pipeline_runs (run_id, pipeline, project, target, strategy, started_at, outcome)
-VALUES (N'%s', N'%s', N'%s', N'db.s.%s', N'full', DATEADD(hour, -1, SYSUTCDATETIME()), N'%s')`, runID, pipeline, f.Project, pipeline, outcome))
+	f.Exec(fmt.Sprintf(`INSERT INTO _scoot.pipeline_runs (run_id, pipeline, target, strategy, started_at, outcome)
+VALUES (N'%s', N'%s', N'db.s.%s', N'full', DATEADD(hour, -1, SYSUTCDATETIME()), N'%s')`, runID, pipeline, pipeline, outcome))
 }
 
 func TestStatusShowsARunningRowWhoseRunLockIsFreeAsInterruptedAndWritesNothing(t *testing.T) {
@@ -185,6 +186,10 @@ func TestStatusShowsARunningRowWhoseRunLockIsFreeAsInterruptedAndWritesNothing(t
 	}
 	if byRun.Run == nil || byRun.Run.Outcome != engine.OutcomeInterrupted || len(byRun.Pipelines) != 1 || *byRun.Pipelines[0].Outcome != engine.OutcomeInterrupted {
 		t.Errorf("status --run of the dead run: %+v", byRun)
+	}
+	// What its row does hold is shown, and nothing is made up for the rest.
+	if got := recordedOf(byRun.Pipelines[0]); got != `full [] discarded null, finished:` {
+		t.Errorf("the dead run's pipeline run recorded %s", got)
 	}
 
 	// status never writes: both runs are still recorded as running.
@@ -251,6 +256,146 @@ func TestStatusOfOneRunShowsItsPipelinesUnderItsHeader(t *testing.T) {
 	})
 	_, err = statusOf(t, f, engine.StatusRequest{ProjectDir: other, Environment: "other", RunID: run.RunID})
 	_ = engineError(t, err, engine.CodeUnknownRun)
+}
+
+// text is an optional text as a test compares it: null when there is none.
+func text(s *string) string {
+	if s == nil {
+		return "null"
+	}
+	return *s
+}
+
+// recordedOf is what a pipeline run recorded besides its outcome, on one
+// line: the strategy and its grouping, whether rows were discarded, and the
+// stages that finished.
+func recordedOf(p engine.PipelineStatus) string {
+	discarded := "null"
+	if p.Discarded != nil {
+		discarded = fmt.Sprint(*p.Discarded)
+	}
+	out := fmt.Sprintf("%s %q discarded %s, finished:", text(p.Strategy), p.GroupBy, discarded)
+	for _, stage := range []struct {
+		name string
+		ms   *int64
+	}{{"extract", p.ExtractMS}, {"check", p.CheckMS}, {"load", p.LoadMS}, {"apply", p.ApplyMS}} {
+		if stage.ms != nil {
+			out += " " + stage.name
+		}
+	}
+	return out
+}
+
+// status --run shows what the run and each pipeline run recorded, and plain
+// status carries the same values of each pipeline's latest pipeline run.
+func TestStatusCarriesEveryValueARunRecorded(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	src := f.Table("src")
+	f.Exec("CREATE TABLE " + src + " (id int NOT NULL, region nvarchar(8) NULL)")
+	f.Exec("INSERT INTO " + src + " VALUES (1, N'north'), (2, N'south')")
+	dir := projectOf(t, f, map[string]string{
+		"a_full":    fullPipeline(f, "src", "a_full"),
+		"b_grouped": groupReplacePipeline(f, "src", "b_grouped", "REGION"),
+		"c_narrow":  fullPipeline(f, "src", "c_narrow") + "columns:\n  region: {type: nvarchar(2)}\n",
+		"d_history": appendPipeline(f, "src", "d_history") + "protected: true\n",
+		"e_never":   fullPipeline(f, "src", "e_never"),
+	})
+	ran := func(req engine.RunRequest) engine.RunResult {
+		t.Helper()
+		req.ProjectDir, req.Exclude = dir, []string{"e_never"}
+		run, _, err := runWith(t, env(f.Env()), req, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return run
+	}
+	status := func(runID string) engine.StatusResult {
+		t.Helper()
+		result, err := statusOf(t, f, engine.StatusRequest{ProjectDir: dir, RunID: runID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	want := func(result engine.StatusResult, want map[string]string) {
+		t.Helper()
+		for pipeline, values := range want {
+			if got := recordedOf(shown(t, result, pipeline)); got != values {
+				t.Errorf("%s recorded %s, want %s", pipeline, got, values)
+			}
+		}
+	}
+
+	first := ran(engine.RunRequest{})
+	if got := outcomes(first); got != "a_full:succeeded b_grouped:succeeded c_narrow:check_failed d_history:succeeded" {
+		t.Fatalf("the first run: %s", got)
+	}
+	byRun := status(first.RunID)
+	invokedBy := mssql.String(one(t, f, "SELECT invoked_by FROM _scoot.runs WHERE run_id = N'"+first.RunID+"'"))
+	if run := byRun.Run; run.EngineVersion != engine.Version() || run.FullRefresh || run.InvokedBy != invokedBy || !strings.Contains(invokedBy, "@") {
+		t.Errorf("the first run's header: %+v, want engine %s, no full refresh, invoked by %s", run, engine.Version(), invokedBy)
+	}
+	want(byRun, map[string]string{
+		"a_full":    `full [] discarded false, finished: extract check load apply`,
+		"b_grouped": `group_replace ["region"] discarded false, finished: extract check load apply`,
+		"c_narrow":  `full [] discarded null, finished: extract`,
+		"d_history": `append [] discarded false, finished: extract check load apply`,
+	})
+	for i, p := range byRun.Pipelines {
+		if p.DefinitionChange != nil || p.SkipReason != nil {
+			t.Errorf("%s: definition change %s, skip reason %s; want neither", p.Pipeline, text(p.DefinitionChange), text(p.SkipReason))
+		}
+		// The durations are the run's own.
+		r := first.Pipelines[i]
+		if got, ran := []*int64{p.ExtractMS, p.CheckMS, p.LoadMS, p.ApplyMS}, []*int64{r.ExtractMS, r.CheckMS, r.LoadMS, r.ApplyMS}; !reflect.DeepEqual(got, ran) {
+			t.Errorf("%s: the stage times are not those the run returned", p.Pipeline)
+		}
+	}
+
+	// The source gains a column, and the next run is a full refresh, which
+	// skips the protected pipeline.
+	f.Exec("ALTER TABLE " + src + " ADD note nvarchar(20) NULL")
+	second := ran(engine.RunRequest{FullRefresh: true})
+	if got := outcomes(second); got != "a_full:succeeded b_grouped:succeeded c_narrow:check_failed d_history:skipped" {
+		t.Fatalf("the second run: %s", got)
+	}
+	byRun = status(second.RunID)
+	if !byRun.Run.FullRefresh {
+		t.Error("the second run's header does not say it was a full refresh")
+	}
+	latest := status("")
+	for _, result := range []engine.StatusResult{byRun, latest} {
+		want(result, map[string]string{
+			"a_full":    `full [] discarded true, finished: extract check load apply`,
+			"b_grouped": `group_replace ["region"] discarded true, finished: extract check load apply`,
+			"c_narrow":  `full [] discarded null, finished: extract`,
+			"d_history": `append [] discarded null, finished:`,
+		})
+		if got := text(shown(t, result, "b_grouped").DefinitionChange); got != "added column note nvarchar(20)" {
+			t.Errorf("b_grouped's definition change: %s", got)
+		}
+		if got := text(shown(t, result, "d_history").SkipReason); got != second.Pipelines[3].Skip.Message {
+			t.Errorf("d_history's skip reason: %s, want %s", got, second.Pipelines[3].Skip.Message)
+		}
+	}
+
+	// A pipeline that has never run recorded nothing, and its list is empty
+	// and not null.
+	want(latest, map[string]string{"e_never": `null [] discarded null, finished:`})
+	doc, err := json.Marshal(latest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, list := range []string{"group_by", "not_recorded"} {
+		if strings.Contains(string(doc), `"`+list+`":null`) || !strings.Contains(string(doc), `"`+list+`":[]`) {
+			t.Errorf("a %s is null: %s", list, doc)
+		}
+	}
+	// It still says when each pipeline last succeeded.
+	if last := parsed(t, shown(t, latest, "d_history").LastSuccessAt); last.After(parsed(t, &first.FinishedAt)) {
+		t.Errorf("d_history last succeeded at %s, after the first run", last)
+	}
 }
 
 func TestStatusListsEveryPipelineAsNeverRunWithNoStateSchema(t *testing.T) {

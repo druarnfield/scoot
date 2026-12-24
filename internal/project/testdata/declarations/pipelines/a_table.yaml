@@ -1,0 +1,4 @@
+source: finance
+table: FIN.ACTIVITY
+target: stg.activity
+strategy: append
