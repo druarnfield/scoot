@@ -115,19 +115,19 @@ func (s scootAt) command(d *OwnDatabase, args ...string) (*exec.Cmd, *bytes.Buff
 // small shop's project, of which the second goes wrong. Every name in it is
 // made up.
 //
-//  1. Every pipeline loads the first batch.
-//  2. The second batch, under a run key: refunds fails, since its source is
-//     missing, and shipments is left out.
+//  1. Every pipeline loads the first night's rows.
+//  2. The second night's rows, under a run key: refunds fails, since its
+//     source is missing, and shipments is left out.
 //  3. A retry under the same key: payments is skipped and refunds fails again.
 //  4. shipments, terminated once its load table is filled: interrupted.
 //  5. shipments again, under the run key, killed at the same point: the run
 //     stays running, with its load table.
 //
-// The sources hold only their latest batch, so a target loaded again from
-// nothing would lack the first.
+// The sources hold only their latest night's rows, so a target loaded again
+// from nothing would lack the first's.
 //
 // TestARunGoesOnFromTheRecordsOfEveryRelease (internal/engine/local) loads
-// the third batch and knows these rows. A later release may add to the
+// a third night's rows and knows these. A later release may add to the
 // scenario; what that test checks of every release stays.
 func saveScenario(t *testing.T, d *OwnDatabase, scoot scootAt) {
 	const key = "nightly-2026-12-02"

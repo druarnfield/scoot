@@ -264,7 +264,8 @@ func (u *upgrade) showsTheRun(want savedRun) {
 	}
 }
 
-// nextNight puts the third batch in the sources, which let go of the second.
+// nextNight puts the third night's rows in the sources, which let go of the
+// second's.
 func (u *upgrade) nextNight() {
 	u.t.Helper()
 	for _, tsql := range []string{
@@ -321,7 +322,7 @@ func TestARunGoesOnFromTheRecordsOfEveryRelease(t *testing.T) {
 			}
 
 			// The retry under the saved key: what succeeded is skipped, and
-			// the failed and the killed pipeline load the batch they missed.
+			// the failed and the killed pipeline load the rows they missed.
 			retry := u.run("customers:skipped payments:skipped refunds:succeeded shipments:succeeded stock_levels:skipped", engine.RunRequest{RunKey: savedKey})
 			u.holds("payments", "1:10.50 2:20.00 3:30.25 4:40.00")
 			u.holds("refunds", "1:damaged 2:late 3:wrong item")

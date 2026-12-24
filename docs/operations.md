@@ -179,7 +179,7 @@ Each pipeline run has its row and, when it failed or was interrupted, its error.
 | `definition change` | `definition_change` | A pipeline run that changed its target's definition |
 | `fingerprint of the declaration` | `declaration_fingerprint` | Every pipeline run. See below |
 
-**Did the declaration change?** Compare the fingerprint of the declaration of two pipeline runs, say the first that failed and the last that succeeded. It is a hash of the text of the pipeline file, of its query file and of its values statement's query file. The same fingerprint means the same declaration: look at the source or the data instead. An edited comment changes it. A Windows and a Linux checkout, another value of an environment variable, and an engine upgrade do not. Nor does an edit to the source's file or the project file.
+**Did the declaration change?** Compare the fingerprint of the declaration of two pipeline runs, say the first that failed and the last that succeeded. It is a hash of the text of the pipeline file, of its query file and of its values statement's query file. The same fingerprint of the declaration means the same declaration: look at the source or the data instead. An edited comment changes it. A Windows and a Linux checkout, another value of an environment variable, and an engine upgrade do not. Nor does an edit to the source's file or the project file.
 
 **How far to trust the total rows.** Scoot works them out: the rows the target held before, less those the pipeline run deleted, plus those it inserted. For a full pipeline, a first run and a full refresh they are the rows inserted. The rows before come from SQL Server's own table metadata, a count it documents as approximate, read before the extract. So a total that does not follow from the one before it can only hint that something other than scoot changed the table: count the rows to be sure.
 
@@ -197,7 +197,7 @@ The JSON of plain `status` has the same fields for each pipeline's latest pipeli
 |---|---|
 | The declaration changed | The pull request that changed the pipeline's files. An edited comment counts as a change |
 | The declaration did not change | The source and its data, then the error itself |
-| It is not known: the fingerprint was not recorded | Either. An older engine, v0.1.0, made one of the two or both. Nothing is said to be unchanged |
+| It is not known: the fingerprint of the declaration was not recorded | Either. An older engine, v0.1.0, made one of the two or both. Nothing is said to be unchanged |
 | No success of this pipeline is recorded | The error. There is nothing to compare with |
 
 Only a pipeline run that `failed` counts as a failure here: an `interrupted` one is in the list and is not where the pipeline is said to have begun to fail.

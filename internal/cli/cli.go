@@ -81,9 +81,11 @@ const usage = `Usage:
   --run-key KEY      skip every pipeline that already succeeded in an earlier
                      run of this project and environment under the same key,
                      so that a retry redoes only what did not succeed. Free
-                     text up to 200 characters, compared exactly; a key never
-                     expires. Give a retry the key of the attempt before it
-                     and each schedule its own, such as Airflow's run id
+                     text up to 200 characters, compared exactly; a key lasts
+                     as long as its run is recorded, which is for ever unless
+                     the environment sets retention_days. Give a retry the key
+                     of the attempt before it and each schedule its own, such
+                     as Airflow's run id
   --run RUN_ID       show one run: its outcome, run key and selectors, its
                      engine version, whether it was a full refresh and who
                      invoked it, and what each of its pipeline runs recorded
