@@ -112,6 +112,10 @@
       "maxItems": 0,
       "type": "array"
     },
+    "fingerprints": {
+      "default": false,
+      "type": "boolean"
+    },
     "group_by": {
       "items": {
         "type": "string"

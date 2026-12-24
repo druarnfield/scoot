@@ -123,6 +123,16 @@ func statusText(result engine.StatusResult) string {
 	b.WriteString(lines[0])
 	for i, p := range result.Pipelines {
 		b.WriteString(lines[i+1])
+		if p.RowsUnchanged != nil && p.Error == nil { // PROTOTYPE (#260)
+			what := "the table was unchanged and not written"
+			if *p.RowsUnchanged == 0 {
+				what = "the table had changed and was written whole"
+			}
+			if p.GroupsReplaced != nil && p.GroupsUnchanged != nil {
+				what = fmt.Sprintf("replaced %s, left %s unchanged (%s)", numtext.Count(*p.GroupsReplaced, "group"), numtext.Grouped(*p.GroupsUnchanged), numtext.Count(*p.RowsUnchanged, "row"))
+			}
+			b.WriteString("    " + what + "\n")
+		}
 		if why := statusError(p); why != "" {
 			b.WriteString("    " + why + "\n")
 		}

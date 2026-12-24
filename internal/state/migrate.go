@@ -74,6 +74,8 @@ var migrations = [][]string{
 	},
 	// 2: load state. PROTOTYPE (#252).
 	loadStateTable,
+	// 3: fingerprints. PROTOTYPE (#260).
+	fingerprintsTable,
 }
 
 // Version is the state schema version this engine reads and writes.

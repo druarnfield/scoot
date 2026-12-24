@@ -50,7 +50,7 @@ func newDemo(t *testing.T, title string) *demo {
 			text = strings.ReplaceAll(text, d.o.Name(""), "")
 		}
 		if dir := os.Getenv("SCOOT_PROTOTYPE_OUT"); dir != "" {
-			if err := os.WriteFile(filepath.Join(dir, strings.TrimPrefix(t.Name(), "TestPrototypeWatermark/")+".md"), []byte(text), 0o644); err != nil {
+			if err := os.WriteFile(filepath.Join(dir, t.Name()[strings.Index(t.Name(), "/")+1:]+".md"), []byte(text), 0o644); err != nil {
 				t.Error(err)
 			}
 		}

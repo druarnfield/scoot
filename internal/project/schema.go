@@ -174,7 +174,9 @@ type PipelineFile struct {
 	GroupBy  []string `yaml:"group_by"`
 	// Watermark is the extract column an append pipeline reads past.
 	// PROTOTYPE (#252).
-	Watermark      string                     `yaml:"watermark"`
+	Watermark string `yaml:"watermark"`
+	// Fingerprints has a run write only the groups that changed. PROTOTYPE (#260).
+	Fingerprints   bool                       `yaml:"fingerprints" default:"false"`
 	Tags           []string                   `yaml:"tags" pattern:"^[a-z][a-z0-9_]*$" maxLength:"64"`
 	Protected      bool                       `yaml:"protected" default:"false"`
 	AllowEmpty     bool                       `yaml:"allow_empty" default:"false"`

@@ -199,6 +199,19 @@ func planNotes(p engine.PipelinePlan) string {
 			notes = append(notes, "reads every row, then keeps a watermark on "+w.Column)
 		}
 	}
+	if f := p.Fingerprints; f != nil { // PROTOTYPE (#260)
+		grouped := p.Strategy == "group_replace"
+		switch {
+		case f.Why != "":
+			notes = append(notes, "writes everything it reads: "+f.Why)
+		case f.All:
+			notes = append(notes, "writes everything and records fingerprints")
+		case grouped:
+			notes = append(notes, "writes only groups that differ from the "+numtext.Count(f.Recorded, "fingerprint")+" recorded")
+		default:
+			notes = append(notes, "writes only if the extract differs from the last one loaded")
+		}
+	}
 	if p.GrantsLost {
 		notes = append(notes, "grants lost")
 	}

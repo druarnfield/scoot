@@ -24,6 +24,7 @@ type Recorded struct {
 	FinishedAt *time.Time
 	// The change summary.
 	RowsExtracted, RowsInserted, RowsDeleted, GroupsReplaced *int64
+	GroupsUnchanged, RowsUnchanged                           *int64 // PROTOTYPE (#260)
 	// Error is the failure of a failed pipeline run; nil otherwise.
 	Error *engine.PipelineError
 	// LastSuccessAt is when the pipeline last succeeded in the environment;
@@ -54,7 +55,7 @@ func outcome(column string) string {
 // recordedColumns are the columns read for a Recorded, pr being the pipeline
 // run and r its run.
 var recordedColumns = "pr.run_id, pr.pipeline, pr.target, " + outcome("pr.outcome") +
-	", pr.started_at, pr.finished_at, pr.rows_extracted, pr.rows_inserted, pr.rows_deleted, pr.groups_replaced, pr.error_number, pr.error_message, pr.error_code"
+	", pr.started_at, pr.finished_at, pr.rows_extracted, pr.rows_inserted, pr.rows_deleted, pr.groups_replaced, pr.error_number, pr.error_message, pr.error_code, pr.groups_unchanged, pr.rows_unchanged"
 
 func readRecorded(row []any) Recorded {
 	rec := Recorded{
@@ -62,6 +63,7 @@ func readRecorded(row []any) Recorded {
 		Outcome: mssql.String(row[3]), StartedAt: mssql.Time(row[4]), FinishedAt: optionalTime(row[5]),
 		RowsExtracted: optionalInt(row[6]), RowsInserted: optionalInt(row[7]), RowsDeleted: optionalInt(row[8]), GroupsReplaced: optionalInt(row[9]),
 	}
+	rec.GroupsUnchanged, rec.RowsUnchanged = optionalInt(row[13]), optionalInt(row[14])
 	if rec.Outcome == string(engine.OutcomeFailed) {
 		rec.Error = &engine.PipelineError{Code: engine.PipelineErrorCode(mssql.String(row[12])), Message: mssql.String(row[11])}
 		if !mssql.Null(row[10]) {
@@ -93,7 +95,7 @@ WHERE pr.latest = 1`, lit(project), lit(environment), lit(string(engine.OutcomeS
 	found := map[string]Recorded{}
 	for _, row := range rows {
 		rec := readRecorded(row)
-		rec.LastSuccessAt = optionalTime(row[13])
+		rec.LastSuccessAt = optionalTime(row[15])
 		found[rec.Pipeline] = rec
 	}
 	return found, nil

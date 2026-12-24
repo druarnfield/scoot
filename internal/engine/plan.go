@@ -78,7 +78,8 @@ type PipelinePlan struct {
 	Block             *Block             `json:"block"`
 	Skip              *Skip              `json:"skip"`
 	// Watermark is what the next extract is read past. PROTOTYPE (#252).
-	Watermark *Watermark `json:"watermark,omitempty"`
+	Watermark    *Watermark           `json:"watermark,omitempty"`
+	Fingerprints *PlannedFingerprints `json:"fingerprints,omitempty"` // PROTOTYPE (#260)
 }
 
 // PlanOutcome is what a plan says of a pipeline, from a closed set.
@@ -145,6 +146,7 @@ const (
 	// server does not declare, lands as float.
 	WarnUndeclaredType WarningCode = "undeclared_type"
 	// WarnWatermarkSourceChanged: PROTOTYPE (#252).
+	WarnFingerprintsUnusable   WarningCode = "fingerprints_unusable" // PROTOTYPE (#260)
 	WarnWatermarkSourceChanged WarningCode = "watermark_source_changed"
 )
 

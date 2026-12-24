@@ -62,6 +62,9 @@ type PipelineStatus struct {
 	RowsInserted   *int64 `json:"rows_inserted"`
 	RowsDeleted    *int64 `json:"rows_deleted"`
 	GroupsReplaced *int64 `json:"groups_replaced"`
+	// PROTOTYPE (#260).
+	GroupsUnchanged *int64 `json:"groups_unchanged,omitempty"`
+	RowsUnchanged   *int64 `json:"rows_unchanged,omitempty"`
 	// Error is the failure of a failed pipeline run; nil otherwise.
 	Error *PipelineError `json:"error"`
 	// LastSuccessAt is when the pipeline last succeeded in the environment;

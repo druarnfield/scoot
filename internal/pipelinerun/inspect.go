@@ -129,7 +129,7 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 		Pipeline: s.Pipeline.Name, Strategy: file.Strategy, ClusteredIndex: file.ClusteredIndex,
 		Overrides: overrides(file), Rename: file.Rename, CreateSchemas: s.CreateSchemas,
 		Protected: file.Protected, FullRefresh: s.FullRefresh,
-		Watermark: file.Watermark, Reads: reads(s.Pipeline),
+		Watermark: file.Watermark, Reads: reads(s.Pipeline), Fingerprints: file.Fingerprints,
 		Source: plan.Source{
 			Name: s.Source.Name, Type: s.Source.Type, Object: read(s.Pipeline), Query: file.Table == "",
 			Unreachable: s.Unreachable,
@@ -170,6 +170,9 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 			// PROTOTYPE (#252).
 			if t.TableExists {
 				if t.Watermark, t.WatermarkProblem, err = state.ReadWatermark(ctx, s.Environment, s.Project, s.Target.Key()); err != nil {
+					return Facts{}, err
+				}
+				if t.Fingerprints, t.FingerprintsProblem, err = state.ReadFingerprints(ctx, s.Environment, s.Project, s.Target.Key()); err != nil {
 					return Facts{}, err
 				}
 			}

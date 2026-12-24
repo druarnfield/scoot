@@ -12,6 +12,7 @@ import (
 	"github.com/druarnfield/scoot/internal/numtext"
 	"github.com/druarnfield/scoot/internal/project"
 	"github.com/druarnfield/scoot/internal/source"
+	"github.com/druarnfield/scoot/internal/state"
 )
 
 // Source is what is known of what a pipeline reads: its columns, or why
@@ -66,8 +67,10 @@ type Target struct {
 	GroupBy  []string
 	// Watermark is the target's recorded watermark, nil when it has none, and
 	// WatermarkProblem why it cannot be used. PROTOTYPE (#252).
-	Watermark        *recordedWatermark
-	WatermarkProblem string
+	Watermark           *recordedWatermark
+	WatermarkProblem    string
+	Fingerprints        *state.Fingerprints // PROTOTYPE (#260)
+	FingerprintsProblem string
 	// Collation is the default collation of the target's database, which a
 	// column override's char or varchar takes, and CodePage that
 	// collation's code page; empty and zero when the database does not
@@ -89,8 +92,9 @@ type Input struct {
 	ClusteredIndex []string
 	// Watermark is the declared watermark column, and Reads what the source
 	// is asked for: a table's name, or a query's hash. PROTOTYPE (#252).
-	Watermark string
-	Reads     string
+	Watermark    string
+	Reads        string
+	Fingerprints bool // PROTOTYPE (#260)
 	// Overrides are the pipeline's column overrides, in name order.
 	Overrides []definition.Override
 	// Rename is the target column name of a server column, by the server's
@@ -157,9 +161,10 @@ type Decision struct {
 	GrantsLost bool
 	// Watermark is the watermark the run keeps, and Warnings what is worth a
 	// look about it. PROTOTYPE (#252).
-	Watermark *Watermark
-	Warnings  []engine.Warning
-	Block     *Block
+	Watermark    *Watermark
+	Fingerprints *engine.PlannedFingerprints // PROTOTYPE (#260)
+	Warnings     []engine.Warning
+	Block        *Block
 	// Skip is set when the run skips the pipeline: its target is left as it
 	// is.
 	Skip *Skip
@@ -257,7 +262,7 @@ func Decide(in Input) Decision {
 		}
 	}
 	if d.Block == nil {
-		d = decideWatermark(in, def, decideTarget(in, def, key))
+		d = decideFingerprints(in, def, decideWatermark(in, def, decideTarget(in, def, key)))
 		d.ClusteredIndex = key
 	}
 	d.Definition = &def

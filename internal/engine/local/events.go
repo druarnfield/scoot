@@ -157,6 +157,19 @@ func pipelineFinished(runID string, pr engine.PipelineResult, applied pipelineru
 		}
 		ev.Message += "; the watermark on " + w.Column + " is " + to
 	}
+	if f := pr.Fingerprints; f != nil && pr.Error == nil && pr.RowsInserted != nil { // PROTOTYPE (#260)
+		switch {
+		case pr.GroupsReplaced == nil && f.Unchanged == 1:
+			ev.Message = fmt.Sprintf("succeeded: the extract is the one last loaded (%s), %s is unchanged in %s", numtext.Count(f.RowsUnchanged, "row"), pr.Target, duration(ms))
+		case pr.GroupsReplaced != nil && f.Groups > 0 && f.Unchanged == f.Groups && applied.Unchanged:
+			ev.Message = fmt.Sprintf("succeeded: none of %s changed, %s is unchanged in %s", numtext.Count(f.Groups, "group"), pr.Target, duration(ms))
+		case f.Unchanged > 0:
+			ev.Message += fmt.Sprintf("; left %s unchanged (%s)", numtext.Count(f.Unchanged, "group"), numtext.Count(f.RowsUnchanged, "row"))
+		}
+		if f.Vanished > 0 {
+			ev.Message += fmt.Sprintf("; %s the source no longer has stayed as they were", numtext.Count(f.Vanished, "group"))
+		}
+	}
 	return ev
 }
 

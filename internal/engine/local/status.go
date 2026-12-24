@@ -112,6 +112,7 @@ func pipelineStatus(pipeline, target string, rec *state.Recorded) engine.Pipelin
 	s := engine.PipelineStatus{
 		Pipeline: pipeline, Target: rec.Target, Outcome: &outcome, RunID: &runID, StartedAt: &started,
 		RowsExtracted: rec.RowsExtracted, RowsInserted: rec.RowsInserted, RowsDeleted: rec.RowsDeleted, GroupsReplaced: rec.GroupsReplaced,
+		GroupsUnchanged: rec.GroupsUnchanged, RowsUnchanged: rec.RowsUnchanged,
 		Error: rec.Error, LastSuccessAt: optionalRFC3339(rec.LastSuccessAt),
 	}
 	if rec.FinishedAt != nil {

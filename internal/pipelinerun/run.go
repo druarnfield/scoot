@@ -361,6 +361,20 @@ func (r *run) stages(ctx context.Context) *failure {
 	if f := r.check(ctx, stage, def, facts.Input.Target); f != nil {
 		return f
 	}
+	// PROTOTYPE (#260): of the checked extract, so of what the target would
+	// hold. writes is how many of its rows are written.
+	fp, err := r.fingerprint(ctx, stage, def, decision, facts.Input.Target)
+	defer fp.drop(ctx, r)
+	if err != nil {
+		return fail(engine.FailCheckFailed, "the fingerprints could not be made: %v", err)
+	}
+	writes, reads := rows, sqltext.DuckName(stage)
+	if fp != nil {
+		r.result.Fingerprints = fp.result
+		if writes -= fp.result.RowsUnchanged; fp.result.Unchanged > 0 {
+			reads = fp.of(stage, false)
+		}
+	}
 	r.result.CheckMS = r.finished(engine.StageCheck, started, rows)
 
 	// An empty extract under append or group replace leaves a managed target
@@ -368,6 +382,14 @@ func (r *run) stages(ctx context.Context) *failure {
 	// makes the load table, which becomes the empty target.
 	// A full pipeline allowed an empty extract empties its target.
 	moves := rows > 0 || (decision.Action != engine.ActionInsert && decision.Action != engine.ActionReplaceGroups)
+	if fp != nil && !fp.all { // PROTOTYPE (#260)
+		if swap == engine.ActionTruncateAndSwitch {
+			moves = fp.result.Unchanged == 0
+		} else {
+			// With no group to write a definition change is made all the same.
+			moves = writes > 0 || (rows > 0 && len(decision.Changes) > 0)
+		}
+	}
 	// What the load table holds and which extract column fills each of its
 	// columns. A whole-table switch needs the load table laid out as the
 	// target is: the target's column order and its spelling of each name.
@@ -395,7 +417,7 @@ func (r *run) stages(ctx context.Context) *failure {
 	if moves {
 		var loaded atomic.Int64
 		stop = r.progress(engine.StageLoad, started, &loaded)
-		f := r.load(duck.CountRows(ctx, &loaded), load, loadDef, extractNames, stage, rows, decision.CreatesSchema)
+		f := r.load(duck.CountRows(ctx, &loaded), load, loadDef, extractNames, reads, writes, decision.CreatesSchema)
 		if f == nil {
 			f = r.buildIndex(ctx, load, loadKey)
 		}
@@ -408,7 +430,11 @@ func (r *run) stages(ctx context.Context) *failure {
 			return fail(engine.FailLoadFailed, "%v", err)
 		}
 	}
-	r.result.LoadMS = r.finished(engine.StageLoad, started, rows)
+	if err := fp.wait(ctx, r); err != nil { // PROTOTYPE (#260)
+		r.dropLoadTable(ctx, load)
+		return failWith(engine.FailLoadFailed, err, "could not load the new fingerprints of %s", target)
+	}
+	r.result.LoadMS = r.finished(engine.StageLoad, started, writes)
 
 	// Apply: the target is changed, and the pipeline run's final update and
 	// the target's row are written, in one commit. Until it, a reader of
@@ -424,8 +450,50 @@ func (r *run) stages(ctx context.Context) *failure {
 	if groupBy != nil {
 		change.groups = new(int64)
 	}
+	// PROTOTYPE (#260): the fingerprints first, so that they add nothing to
+	// the time the target itself is held.
+	change0, held := func() error { return nil }, time.Now()
+	if fp != nil {
+		change0 = func() error {
+			defer func(at time.Time) { fp.result.RecordMS += time.Since(at).Milliseconds() }(time.Now())
+			if _, err := control.Exec(ctx, "SAVE TRANSACTION scoot_apply"); err != nil || fp.groupBy == nil {
+				return err
+			}
+			return state.ApplyFingerprints(ctx, control, fp.id, fp.whole())
+		}
+	}
+	if err := change0(); err != nil {
+		control.Rollback()
+		r.dropLoadTable(ctx, load)
+		return r.applyFailure(err, "could not record the fingerprints of %s", target)
+	}
 	if moves {
-		if err := r.apply(ctx, control, decision, swap, facts.Input.Target.ClusteredIndex, load, loadDef, loadDef.Spelled(groupBy), &change); err != nil {
+		held = time.Now()
+		apply := func() error {
+			return r.apply(ctx, control, decision, swap, facts.Input.Target.ClusteredIndex, load, loadDef, loadDef.Spelled(groupBy), &change)
+		}
+		if fp != nil && !fp.all && decision.Action == engine.ActionReplaceGroups {
+			change.expected = &fp.held
+		}
+		err := apply()
+		if errors.Is(err, errOtherRows) {
+			// The unchanged groups may have lost rows by that delete, or
+			// somebody wrote to the target: undo it and write every group.
+			r.warn("%s writes every group after all: the target held %d rows of the groups that changed, and scoot had loaded %d", r.Pipeline.Name, change.deleted, fp.held)
+			if _, err = control.Exec(ctx, "ROLLBACK TRANSACTION scoot_apply"); err == nil {
+				if f := r.fill(ctx, load, loadDef, extractNames, fp.of(stage, true), rows-writes); f != nil {
+					return f
+				}
+				writes, fp.all, change.expected = rows, true, nil
+				fp.result.Unchanged, fp.result.RowsUnchanged, fp.result.Vanished = 0, 0, 0
+				if err = fp.wait(ctx, r); err == nil {
+					if err = change0(); err == nil {
+						err = apply()
+					}
+				}
+			}
+		}
+		if err != nil {
 			control.Rollback()
 			r.dropLoadTable(ctx, load)
 			return r.applyFailure(err, "could not change %s", target)
@@ -436,14 +504,22 @@ func (r *run) stages(ctx context.Context) *failure {
 	// replaced group's rows are deleted, which the summary counts. A later
 	// full run and a full refresh discard what the target held, counted
 	// from table metadata before the run.
-	discards := swap == engine.ActionTruncateAndSwitch || swap == engine.ActionReplaceTable
+	discards := moves && (swap == engine.ActionTruncateAndSwitch || swap == engine.ActionReplaceTable)
+	var groupsUnchanged, rowsUnchanged *int64 // PROTOTYPE (#260)
+	if fp != nil {
+		rowsUnchanged = &fp.result.RowsUnchanged
+		if groupBy != nil {
+			groupsUnchanged = &fp.result.Unchanged
+		}
+	}
 	if discards && facts.Input.Target.Rows != nil {
 		change.deleted = *facts.Input.Target.Rows
 	}
 	err = state.Succeed(ctx, control, r.RunID, r.Pipeline.Name, state.Success{
-		Discarded:     discards,
-		Stages:        state.Stages{ExtractMS: r.result.ExtractMS, CheckMS: r.result.CheckMS, LoadMS: r.result.LoadMS, ApplyMS: &applyMS},
-		RowsExtracted: rows, RowsInserted: rows, RowsDeleted: change.deleted, GroupsReplaced: change.groups, GroupBy: groupBy,
+		Discarded:       discards,
+		Stages:          state.Stages{ExtractMS: r.result.ExtractMS, CheckMS: r.result.CheckMS, LoadMS: r.result.LoadMS, ApplyMS: &applyMS},
+		GroupsUnchanged: groupsUnchanged, RowsUnchanged: rowsUnchanged,
+		RowsExtracted: rows, RowsInserted: writes, RowsDeleted: change.deleted, GroupsReplaced: change.groups, GroupBy: groupBy,
 		DefinitionChange: r.applied.DefinitionChange,
 	})
 	if err == nil {
@@ -455,6 +531,19 @@ func (r *run) stages(ctx context.Context) *failure {
 	if err == nil {
 		// Whatever the strategy: only what this run vouches for remains.
 		err = state.ReplaceLoadState(ctx, control, r.Project, target.Key(), r.Pipeline.Name, r.RunID, keeps)
+	}
+	if err == nil { // PROTOTYPE (#260)
+		holds := writes
+		if n := facts.Input.Target.Rows; n != nil && !discards {
+			holds += *n - change.deleted
+			if !moves {
+				holds = *n
+			}
+		}
+		var doc *state.Fingerprints
+		if doc, err = fp.record(ctx, r, holds); err == nil {
+			err = state.ReplaceFingerprints(ctx, control, r.Project, target.Key(), r.Pipeline.Name, r.RunID, doc)
+		}
 	}
 	if err == nil {
 		err = r.reached(ctx, beforeCommit, control)
@@ -489,11 +578,14 @@ func (r *run) stages(ctx context.Context) *failure {
 		return r.applyFailure(err, "could not record the pipeline run with the change to %s", target)
 	}
 	stop()
+	if moves {
+		r.result.HeldMS = time.Since(held).Milliseconds()
+	}
 	r.loadMade = false
 	// The change summary is the result's once it is committed.
-	r.result.RowsInserted, r.result.RowsDeleted, r.result.GroupsReplaced = &rows, &change.deleted, change.groups
+	r.result.RowsInserted, r.result.RowsDeleted, r.result.GroupsReplaced = &writes, &change.deleted, change.groups
 	r.result.ApplyMS = &applyMS
-	r.emit(engine.StageApply, applyMS, rows)
+	r.emit(engine.StageApply, applyMS, writes)
 	return nil
 }
 
@@ -548,6 +640,9 @@ type changed struct {
 	// groups is the groups present in the extract; nil unless the strategy
 	// is group replace.
 	groups *int64
+	// expected is how many rows the replaced groups should have held; nil
+	// when nobody knows. PROTOTYPE (#260).
+	expected *int64
 }
 
 // applyFailure is a failure inside the control transaction: lock_timeout
@@ -656,6 +751,9 @@ func (r *run) apply(ctx context.Context, control *mssql.Tx, decision plan.Decisi
 			return err
 		}
 		change.deleted = deleted
+		if change.expected != nil && deleted != *change.expected {
+			return errOtherRows
+		}
 	}
 	// Every row of the load table is added to the target, which sorts them
 	// into its own index. The load table goes in the same commit.
@@ -706,14 +804,18 @@ func (r *run) load(ctx context.Context, load definition.Table, def definition.De
 	if _, err := r.Environment.Exec(ctx, definition.CreateTable(load, def)); err != nil {
 		return failWith(engine.FailLoadFailed, err, "could not create the load table %s", load)
 	}
+	return r.fill(ctx, load, def, extractNames, stage, rows)
+}
 
+// fill loads the extract, or the part of it from says, into the load table.
+func (r *run) fill(ctx context.Context, load definition.Table, def definition.Definition, extractNames []string, from string, rows int64) *failure {
 	quoted := make([]string, len(extractNames))
 	for i, name := range extractNames {
 		quoted[i] = sqltext.DuckName(name)
 	}
 	_, err := r.Environment.Load(ctx, r.DB, mssql.Load{
 		Database: load.Database, Schema: load.Schema, Table: load.Name, Columns: def.Names(),
-		Query: fmt.Sprintf("SELECT %s FROM %s", strings.Join(quoted, ", "), sqltext.DuckName(stage)),
+		Query: fmt.Sprintf("SELECT %s FROM %s", strings.Join(quoted, ", "), from),
 		Rows:  rows, Connections: r.LoadConnections,
 	})
 	if err != nil {

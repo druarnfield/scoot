@@ -373,6 +373,9 @@ func (c check) strategy(file *PipelineFile) {
 	case file.Has("watermark") && strings.TrimSpace(file.Watermark) == "":
 		c.add(file.At("watermark"), "watermark: a column name must not be empty")
 	}
+	if file.Strategy == StrategyAppend && file.seen["fingerprints"] { // PROTOTYPE (#260)
+		c.add(file.At("fingerprints"), "fingerprints: strategy %s takes no fingerprints: it never replaces what it loaded", StrategyAppend)
+	}
 	if file.Strategy != StrategyFull && file.seen["allow_empty"] {
 		c.add(file.At("allow_empty"), "allow_empty: only strategy %s takes allow_empty", StrategyFull)
 	}

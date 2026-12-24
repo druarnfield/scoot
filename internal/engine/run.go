@@ -63,7 +63,33 @@ type PipelineResult struct {
 	LoadMS    *int64 `json:"load_ms"`
 	ApplyMS   *int64 `json:"apply_ms"`
 	// Watermark is the watermark the pipeline run kept. PROTOTYPE (#252).
-	Watermark *Watermark `json:"watermark,omitempty"`
+	Watermark    *Watermark    `json:"watermark,omitempty"`
+	Fingerprints *Fingerprints `json:"fingerprints,omitempty"` // PROTOTYPE (#260)
+	// HeldMS is from the first change to the target to the commit.
+	HeldMS int64 `json:"held_ms,omitempty"`
+}
+
+// Fingerprints is what a run made of its groups. PROTOTYPE (#260). The
+// durations are the prototype's measurements.
+type Fingerprints struct {
+	Groups        int64 `json:"groups"`
+	Unchanged     int64 `json:"unchanged"`
+	RowsUnchanged int64 `json:"rows_unchanged"`
+	// Vanished are groups recorded and not in the extract, left alone.
+	Vanished  int64 `json:"vanished"`
+	HashMS    int64 `json:"hash_ms"`
+	ReadMS    int64 `json:"read_ms"`
+	CompareMS int64 `json:"compare_ms"`
+	WaitMS    int64 `json:"wait_ms"`
+	RecordMS  int64 `json:"record_ms"`
+}
+
+// PlannedFingerprints is what a plan can say of them: the extract is not
+// read, so never which groups changed. PROTOTYPE (#260).
+type PlannedFingerprints struct {
+	Recorded int64  `json:"recorded"`
+	All      bool   `json:"all"`
+	Why      string `json:"why,omitempty"`
 }
 
 // Watermark is where an extract began and where the next one does.
