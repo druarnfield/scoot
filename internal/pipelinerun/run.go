@@ -217,6 +217,12 @@ func (r *run) stages(ctx context.Context) *failure {
 	if err := control.SetLockTimeout(ctx, r.LockWait); err != nil {
 		return failWith(engine.FailApplyFailed, err, "could not set the lock wait of the control transaction")
 	}
+	// A state schema that has moved ends the pipeline run before it reads
+	// anything. This read is not the control transaction's: a lock taken
+	// there would hold a migration up for the whole extract.
+	if err := state.CheckVersion(ctx, r.Environment, r.LockWait); err != nil {
+		return r.versionFailure(err)
+	}
 
 	// The run key is read again now the lock is held. The run read it when
 	// it started, and another run under the same key may have loaded this
@@ -266,7 +272,7 @@ func (r *run) stages(ctx context.Context) *failure {
 	// What the run would do, decided as plan decides it: from the same
 	// facts, by the same function.
 	facts, err := Inspect(ctx, Subject{
-		Environment: r.Environment, Project: r.Project, StateSchemaExists: true,
+		Environment: r.Environment, Records: state.WithLockWait(r.Environment, r.LockWait), Project: r.Project, StateSchemaExists: true,
 		Pipeline: r.Pipeline, Source: r.Source, Connection: conn, Unreachable: unreachable,
 		Target: target, CreateSchemas: r.CreateSchemas, FullRefresh: r.FullRefresh,
 		Succeeded: succeeded, Progress: progress,
@@ -406,6 +412,11 @@ func (r *run) stages(ctx context.Context) *failure {
 	r.applied = Applied{Action: decision.Action, Unchanged: !moves}
 	stop = r.progress(engine.StageApply, started, nil)
 	defer stop()
+	// First of all, and also when no row moves, since the records are
+	// written then too: from here to the commit no migration can start.
+	if err := state.HoldVersion(ctx, control, r.LockWait); err != nil {
+		return r.versionFailure(err)
+	}
 	// The change summary: a group replace pipeline counts its groups, on a
 	// first run and with an empty extract too.
 	var change changed
@@ -573,6 +584,22 @@ func (r *run) applyFailure(err error, format string, args ...any) *failure {
 			what, seconds(r.LockWait))
 	}
 	return failWith(engine.FailApplyFailed, err, format, args...)
+}
+
+// versionFailure is a check of the state schema's version that did not pass.
+// Neither check is made after the target was touched.
+func (r *run) versionFailure(err error) *failure {
+	var (
+		engErr *engine.Error
+		sqlErr *mssql.Error
+	)
+	switch {
+	case errors.As(err, &engErr) && engErr.Code == engine.CodeStateSchemaNewer:
+		return fail(engine.FailStateSchemaNewer, "%s: nothing was changed in %s, run a newer engine", engErr.Message, r.Target)
+	case errors.As(err, &sqlErr) && sqlErr.Has(mssql.LockTimeoutNumber):
+		return failWith(engine.FailLockTimeout, err, "nothing was changed in %s", r.Target)
+	}
+	return failWith(engine.FailApplyFailed, err, "could not check the state schema's version, and nothing was changed in %s", r.Target)
 }
 
 func seconds(d time.Duration) string {

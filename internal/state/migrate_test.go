@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/druarnfield/scoot/internal/engine"
 	"github.com/druarnfield/scoot/internal/mssql"
@@ -22,7 +23,7 @@ func migrate(t *testing.T, srv *testdb.OwnDatabase) error {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	if err := state.Migrate(ctx, tx); err != nil {
+	if err := state.Migrate(ctx, tx, time.Minute); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

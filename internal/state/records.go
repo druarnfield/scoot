@@ -347,9 +347,9 @@ func groupBy(columns []string) string {
 // database's snapshot setting, so it never sees the row as it was before a
 // commit still in doubt.
 func RecordedOutcome(ctx context.Context, r mssql.Executor, runID, pipeline string, wait time.Duration) (string, error) {
-	rows, err := r.Query(ctx, fmt.Sprintf(
-		"SET LOCK_TIMEOUT %d; SELECT outcome FROM _scoot.pipeline_runs WITH (READCOMMITTEDLOCK) WHERE run_id = %s AND pipeline = %s",
-		wait.Milliseconds(), lit(runID), lit(pipeline)))
+	rows, err := r.Query(ctx, limited(wait, fmt.Sprintf(
+		"SELECT outcome FROM _scoot.pipeline_runs WITH (READCOMMITTEDLOCK) WHERE run_id = %s AND pipeline = %s",
+		lit(runID), lit(pipeline))))
 	if err != nil {
 		return "", err
 	}

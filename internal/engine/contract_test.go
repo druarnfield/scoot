@@ -36,7 +36,7 @@ var codeSets = map[string][]string{
 		"invalid_clustered_index", "invalid_group_by", "missing_database", "missing_schema",
 		// The codes of a failure while running.
 		"target_lock_held", "extract_failed", "empty_extract", "check_failed", "load_failed",
-		"lock_timeout", "apply_failed", "outcome_unknown",
+		"lock_timeout", "apply_failed", "outcome_unknown", "state_schema_newer",
 	},
 	"SkipCode": {"protected", "run_key"},
 	"Action":   {"truncate_and_switch", "replace_table", "create_table", "insert", "replace_groups", "discard_and_reload"},
