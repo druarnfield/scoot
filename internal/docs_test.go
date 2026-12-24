@@ -63,6 +63,7 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 			"recovery":               {"run it again"},
 			"upgrading":              {"Do not upgrade while a run is in progress", "checks the state schema's version only when a run starts", "no way back"},
 			"scoot's records":        {"only while scoot is the target's only writer", "tolerated, not supported"},
+			"total rows":             {"documents as approximate", "can only hint"},
 			"not recorded":           {"`not_recorded`", "too old to record them"},
 			"stable contracts":       {"exit codes", "--format json", "do not parse"},
 		}},

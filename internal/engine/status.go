@@ -136,6 +136,10 @@ type RecordedValues struct {
 	Source       *string `json:"source"`
 	SourceKind   *string `json:"source_kind"`
 	SourceObject *string `json:"source_object"`
+	// TotalRows is how many rows the target held after the pipeline run,
+	// worked out from a count that SQL Server gives as approximate; nil unless
+	// the pipeline run succeeded.
+	TotalRows *int64 `json:"total_rows"`
 	// NotRecorded names the fields above that are nil because the engine that
 	// made the pipeline run was too old to record them, and not because they
 	// do not apply.

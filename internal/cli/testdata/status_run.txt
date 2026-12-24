@@ -15,6 +15,7 @@ fact_orders   succeeded    2024-03-05 02:00:01  1 h 02 m 05 s  1,234,567
     strategy: group_replace by Order Month, region
     stages: extract 1 h 00 m 00 s, check 950 ms, load 2 m 02 s, apply 1.5 s
     rows discarded: no
+    total rows: 98,765,432
     definition change: added column channel nvarchar(20); added the clustered index on Order Month
     fingerprint of the declaration: c4825d6e3935327574af794ebe8bece8f678bde8f957cd402dd57464307ca0a8
 fact_stock    interrupted  2024-03-04 02:00:00  -              -

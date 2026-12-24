@@ -157,7 +157,7 @@ func TestEveryJSONDocumentKeepsEveryFieldName(t *testing.T) {
 			"rows_deleted", "groups_replaced", "error", "last_success_at",
 			"strategy", "group_by", "discarded", "extract_ms", "check_ms", "load_ms", "apply_ms",
 			"skip_reason", "definition_change",
-			"declaration_fingerprint", "source", "source_kind", "source_object", "not_recorded",
+			"declaration_fingerprint", "source", "source_kind", "source_object", "total_rows", "not_recorded",
 		}},
 		{"a problem", engine.Problem{}, []string{"path", "line", "column", "message"}},
 		{"the engine error", engine.Error{}, []string{"code", "message", "problems"}},

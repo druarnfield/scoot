@@ -113,11 +113,16 @@ func checkShown(t *testing.T, got engine.PipelineStatus, want savedPipelineRun) 
 		}
 	}
 	// What engines before the second version of the state schema never
-	// recorded is said to be so, and is no empty value.
-	if got.DeclarationFingerprint != nil || got.Source != nil || got.SourceKind != nil || got.SourceObject != nil ||
-		!slices.Equal(got.NotRecorded, []string{"declaration_fingerprint", "source", "source_kind", "source_object"}) {
-		t.Errorf("%s in run %s: fingerprint of the declaration %s, source %s, not recorded %q; want none, and each named as not recorded",
-			want.pipeline, want.run, text(got.DeclarationFingerprint), text(got.Source), got.NotRecorded)
+	// recorded is said to be so, and is no empty value. Total rows are named
+	// only where the pipeline run succeeded, as they apply to no other.
+	notRecorded := []string{"declaration_fingerprint", "source", "source_kind", "source_object"}
+	if want.outcome == "succeeded" {
+		notRecorded = append(notRecorded, "total_rows")
+	}
+	if got.DeclarationFingerprint != nil || got.Source != nil || got.SourceKind != nil || got.SourceObject != nil || got.TotalRows != nil ||
+		!slices.Equal(got.NotRecorded, notRecorded) {
+		t.Errorf("%s in run %s, %s: fingerprint of the declaration %s, source %s, total rows %s, not recorded %q; want none, and not recorded %q",
+			want.pipeline, want.run, outcome, text(got.DeclarationFingerprint), text(got.Source), number(got.TotalRows), got.NotRecorded, notRecorded)
 	}
 	switch {
 	case (got.Error != nil) != (want.errorCode != ""):

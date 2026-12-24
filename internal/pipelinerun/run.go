@@ -431,6 +431,7 @@ func (r *run) stages(ctx context.Context) *failure {
 		Discarded:     discards,
 		Stages:        state.Stages{ExtractMS: r.result.ExtractMS, CheckMS: r.result.CheckMS, LoadMS: r.result.LoadMS, ApplyMS: &applyMS},
 		RowsExtracted: rows, RowsInserted: rows, RowsDeleted: change.deleted, GroupsReplaced: change.groups, GroupBy: groupBy,
+		TotalRows:        totalRows(swap, facts.Input.Target.Rows, change.deleted, rows),
 		DefinitionChange: r.applied.DefinitionChange,
 	})
 	if err == nil {
@@ -531,6 +532,27 @@ type changed struct {
 	// groups is the groups present in the extract; nil unless the strategy
 	// is group replace.
 	groups *int64
+}
+
+// totalRows is how many rows the target holds after the change: those just
+// loaded where they are all it holds, and otherwise those it held before,
+// less the deleted and plus the inserted. It is worked out because reading
+// table metadata in the control transaction, after its own DDL, deadlocks
+// with other pipeline runs.
+//
+// before was read once the target's lock was held, and SQL Server gives it as
+// approximate: it may be fewer than the rows deleted, and the target holds at
+// least the rows inserted. It is nil when it was not read, and so is the total
+// then.
+func totalRows(how engine.Action, before *int64, deleted, inserted int64) *int64 {
+	if how != engine.ActionInsert && how != engine.ActionReplaceGroups {
+		return &inserted
+	}
+	if before == nil {
+		return nil
+	}
+	total := max(*before-deleted, 0) + inserted
+	return &total
 }
 
 // applyFailure is a failure inside the control transaction: lock_timeout
