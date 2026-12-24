@@ -2,6 +2,7 @@ package cli_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -45,8 +46,56 @@ func oneHistory() engine.StatusResult {
 				FirstFailure:       engine.HistoryPoint{RunID: *first.RunID, StartedAt: *first.StartedAt},
 				DeclarationChanged: ptr(true), NotRecorded: []string{},
 			},
-			PipelineRuns: []engine.PipelineStatus{latest, dead, first, success, old},
+			DefinitionHistory: definitionEntries(),
+			PipelineRuns:      []engine.PipelineStatus{latest, dead, first, success, old},
 		},
+	}
+}
+
+// definitionEntries is a definition history with every kind of change, and an
+// entry that cannot be read between two that can.
+func definitionEntries() []engine.DefinitionEntry {
+	side := func(typ string, nullable bool, sourceType *string) *engine.DefinitionEntrySide {
+		return &engine.DefinitionEntrySide{Type: &typ, Nullable: &nullable, SourceType: sourceType}
+	}
+	index := func(key ...string) *engine.DefinitionEntrySide {
+		return &engine.DefinitionEntrySide{ClusteredIndex: key}
+	}
+	of := func(entry int64, at string, compared bool, index []string, changes ...engine.DefinitionEntryChange) engine.DefinitionEntry {
+		e := engine.DefinitionEntry{
+			Entry: entry, RunID: fmt.Sprintf("0190a2b4-0000-7000-8000-0000000001%02d", entry), RecordedAt: at, ClusteredIndex: index,
+			Columns: []engine.DefinitionEntryColumn{
+				{Column: "id", Type: "bigint", SourceType: ptr("NUMBER(10,0)")},
+				{Column: "code", Type: "varchar(20) COLLATE Latin1_General_CI_AS", Nullable: true, SourceType: ptr("VARCHAR2(20)")},
+				{Column: "margin", Type: "float", Nullable: true},
+			},
+			Changes: append([]engine.DefinitionEntryChange{}, changes...),
+		}
+		if compared {
+			e.ComparedWith = ptr(entry - 1)
+		}
+		return e
+	}
+	unreadable := of(3, "2024-02-03T02:00:09.000Z", false, nil)
+	unreadable.Columns, unreadable.Unreadable = []engine.DefinitionEntryColumn{}, ptr("its document has no columns")
+	return []engine.DefinitionEntry{
+		of(7, "2024-02-07T02:00:09.000Z", true, nil),
+		of(6, "2024-02-06T02:00:09.000Z", true, nil,
+			engine.DefinitionEntryChange{Change: engine.ChangeSourceTypeChanged, Column: ptr("code"), From: side("nvarchar(20)", true, ptr("VARCHAR2(20)")), To: side("nvarchar(20)", true, ptr("NVARCHAR2(20)"))},
+			engine.DefinitionEntryChange{Change: engine.ChangeSourceTypeChanged, Column: ptr("margin"), From: side("float", true, nil), To: side("float", true, ptr("xsd:double"))},
+			engine.DefinitionEntryChange{Change: engine.ChangeClusteredIndexChanged, From: index("code", "id")},
+		),
+		of(5, "2024-02-05T02:00:09.000Z", true, []string{"code", "id"},
+			engine.DefinitionEntryChange{Change: engine.ChangeTypeChanged, Column: ptr("id"), From: side("int", false, ptr("NUMBER(9,0)")), To: side("bigint", false, ptr("NUMBER(10,0)"))},
+			engine.DefinitionEntryChange{Change: engine.ChangeNullabilityChanged, Column: ptr("code"), From: side("nvarchar(20)", false, ptr("VARCHAR2(20)")), To: side("nvarchar(20)", true, ptr("VARCHAR2(20)"))},
+			engine.DefinitionEntryChange{Change: engine.ChangeColumnAdded, Column: ptr("margin"), To: side("float", true, nil)},
+			engine.DefinitionEntryChange{Change: engine.ChangeColumnRemoved, Column: ptr("note"), From: side("nvarchar(max)", true, ptr("CLOB"))},
+			engine.DefinitionEntryChange{Change: engine.ChangeClusteredIndexChanged, From: index("id"), To: index("code", "id")},
+		),
+		of(4, "2024-02-04T02:00:09.000Z", false, []string{"id"}),
+		unreadable,
+		of(2, "2024-02-02T02:00:09.000Z", true, []string{"id"}, engine.DefinitionEntryChange{Change: engine.ChangeClusteredIndexChanged, To: index("id")}),
+		of(1, "2024-02-01T02:00:09.000Z", false, nil),
 	}
 }
 
@@ -67,7 +116,7 @@ func TestStatusHistoryTextShowsTheRecordedValuesAsStatusOfARunDoes(t *testing.T)
 	run := oneRun()
 	shown := statusCommand(statusEngine{result: run}, nil, "--run", run.Run.RunID).stdout
 	h := oneHistory()
-	h.History.PipelineRuns, h.History.Failure = run.Pipelines, nil
+	h.History.PipelineRuns, h.History.Failure, h.History.DefinitionHistory = run.Pipelines, nil, nil
 	for i := range run.Pipelines {
 		run.Pipelines[i].Target = h.History.Target
 	}
@@ -95,7 +144,7 @@ func TestStatusHistoryTextSaysWhatIsKnownOfTheDeclaration(t *testing.T) {
 		{"status_history_not_in_project.txt", func(h *engine.PipelineHistory) { h.InProject, h.Failure = false, nil }},
 	} {
 		h := oneHistory()
-		h.History.PipelineRuns = h.History.PipelineRuns[:1]
+		h.History.PipelineRuns, h.History.DefinitionHistory = h.History.PipelineRuns[:1], []engine.DefinitionEntry{}
 		c.change(h.History)
 		r := statusCommand(statusEngine{result: h}, nil, "--history", "fact_orders")
 		if r.code != 0 || r.stderr != "" {
@@ -107,9 +156,13 @@ func TestStatusHistoryTextSaysWhatIsKnownOfTheDeclaration(t *testing.T) {
 
 func TestStatusHistoryTextOfAPipelineThatHasNeverRunSaysSo(t *testing.T) {
 	h := oneHistory()
-	h.History.PipelineRuns, h.History.Failure = []engine.PipelineStatus{}, nil
+	entries := h.History.DefinitionHistory
+	h.History.PipelineRuns, h.History.Failure, h.History.DefinitionHistory = []engine.PipelineStatus{}, nil, []engine.DefinitionEntry{}
 	goldenText(t, "status_history_never_run.txt", statusCommand(statusEngine{result: h}, nil, "--history", "fact_orders").stdout)
-	h.StateSchemaExists = false
+	// Renamed, it finds what its target had under the old name.
+	h.History.DefinitionHistory = entries[len(entries)-1:]
+	goldenText(t, "status_history_renamed.txt", statusCommand(statusEngine{result: h}, nil, "--history", "fact_orders").stdout)
+	h.StateSchemaExists, h.History.DefinitionHistory = false, []engine.DefinitionEntry{}
 	goldenText(t, "status_history_no_state_schema.txt", statusCommand(statusEngine{result: h}, nil, "--history", "fact_orders").stdout)
 }
 
@@ -124,6 +177,7 @@ func TestStatusHistoryJSONIsTheStatusDocumentWithTheHistory(t *testing.T) {
 			Pipeline     string
 			Failure      map[string]any
 			PipelineRuns []map[string]any `json:"pipeline_runs"`
+			Definitions  []map[string]any `json:"definition_history"`
 		}
 	}
 	if err := json.Unmarshal([]byte(r.stdout), &doc); err != nil {
@@ -142,6 +196,20 @@ func TestStatusHistoryJSONIsTheStatusDocumentWithTheHistory(t *testing.T) {
 	}
 	if p := doc.History.PipelineRuns[4]; p["declaration_fingerprint"] != nil || len(p["not_recorded"].([]any)) != 4 || p["strategy"] != "append" {
 		t.Errorf("the oldest pipeline run is %v, want its recorded values", p)
+	}
+	entry := map[string]any{
+		"entry": 2.0, "run_id": "0190a2b4-0000-7000-8000-000000000102", "recorded_at": "2024-02-02T02:00:09.000Z", "unreadable": nil,
+		"columns": []any{
+			map[string]any{"column": "id", "type": "bigint", "nullable": false, "source_type": "NUMBER(10,0)"},
+			map[string]any{"column": "code", "type": "varchar(20) COLLATE Latin1_General_CI_AS", "nullable": true, "source_type": "VARCHAR2(20)"},
+			map[string]any{"column": "margin", "type": "float", "nullable": true, "source_type": nil},
+		},
+		"clustered_index": []any{"id"}, "compared_with": 1.0,
+		"changes": []any{map[string]any{"change": "clustered_index_changed", "column": nil, "from": nil,
+			"to": map[string]any{"type": nil, "nullable": nil, "source_type": nil, "clustered_index": []any{"id"}}}},
+	}
+	if len(doc.History.Definitions) != 7 || !reflect.DeepEqual(doc.History.Definitions[5], entry) {
+		t.Errorf("the definition history is %v, want its second entry to be %v", doc.History.Definitions, entry)
 	}
 
 	// Not asked for, it is null.

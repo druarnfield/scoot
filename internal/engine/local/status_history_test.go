@@ -315,7 +315,7 @@ func TestStatusHistoryOfAPipelineThatHasNeverRunIsEmpty(t *testing.T) {
 
 	for srv, dir := range map[*testdb.OwnDatabase]string{missing: missingDir, empty: emptyDir} {
 		h := historyOf(t, f, dir, "one", 0)
-		if want := `{"pipeline":"one","target":"` + srv.Database() + `.dbo.one","in_project":true,"failure":null,"pipeline_runs":[]}`; asJSON(t, h) != want {
+		if want := `{"pipeline":"one","target":"` + srv.Database() + `.dbo.one","in_project":true,"failure":null,"definition_history":[],"pipeline_runs":[]}`; asJSON(t, h) != want {
 			t.Errorf("the history is %s, want %s", asJSON(t, h), want)
 		}
 	}

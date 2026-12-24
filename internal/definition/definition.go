@@ -46,6 +46,13 @@ type Column struct {
 	// OracleDate says the column holds Oracle dates and how the staged
 	// extract holds them; empty for any other column.
 	OracleDate OracleDate
+	// SourceType is the source type the column came from, as the source
+	// writes it: sqlServerTypeText of a SQL Server column, oracleTypeText of
+	// an Oracle table's, the DuckDB type of an Oracle query's and the XML
+	// Schema type of an SSAS statement's. It is empty where the source
+	// declares none and for a live table's column. The definition history
+	// records it, so its spelling is part of HistoryFormat.
+	SourceType string
 }
 
 // Definition is a target definition: the columns in the extract's order.
@@ -106,7 +113,7 @@ func FromSQLServerTable(columns []source.Column) (Definition, error) {
 			refused = append(refused, RefusedColumn{Column: c.Name, Type: sqlServerTypeText(c)})
 			continue
 		}
-		def.Columns = append(def.Columns, Column{Name: c.Name, Type: typ, Nullable: true})
+		def.Columns = append(def.Columns, Column{Name: c.Name, Type: typ, Nullable: true, SourceType: sqlServerTypeText(c)})
 	}
 	if refused != nil {
 		return Definition{}, &RefusedTypes{Columns: refused}

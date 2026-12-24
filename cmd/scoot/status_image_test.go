@@ -2,6 +2,7 @@ package main_test
 
 import (
 	"encoding/json"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -155,7 +156,8 @@ func TestImageStatusHistory(t *testing.T) {
 	if text.code != 0 {
 		t.Fatalf("status --history: exit %d, want 0 whatever the outcomes:\n%s%s", text.code, text.stdout, text.stderr)
 	}
-	for _, want := range []string{"   2 pipeline runs\n", "\nThe declaration changed between the two.\n", "    source_metadata_failed: ", "    stages: extract "} {
+	for _, want := range []string{"   2 pipeline runs\n", "\nThe declaration changed between the two.\n", "    source_metadata_failed: ", "    stages: extract ",
+		"    the record begins here, with 1 column and no clustered index\n"} {
 		if !strings.Contains(text.stdout, want) {
 			t.Errorf("status --history has no %q:\n%s", want, text.stdout)
 		}
@@ -170,7 +172,10 @@ func TestImageStatusHistory(t *testing.T) {
 			Failure struct {
 				DeclarationChanged *bool `json:"declaration_changed"`
 			}
-			PipelineRuns []struct{ Outcome string } `json:"pipeline_runs"`
+			PipelineRuns      []struct{ Outcome string } `json:"pipeline_runs"`
+			DefinitionHistory []struct {
+				Columns []map[string]any
+			} `json:"definition_history"`
 		}
 	}
 	if err := json.Unmarshal([]byte(doc.stdout), &result); doc.code != 0 || err != nil {
@@ -178,6 +183,11 @@ func TestImageStatusHistory(t *testing.T) {
 	}
 	if h := result.History; len(h.PipelineRuns) != 1 || h.PipelineRuns[0].Outcome != "failed" || h.Failure.DeclarationChanged == nil || !*h.Failure.DeclarationChanged {
 		t.Errorf("status --history --limit 1 --format json, want the failure alone and the declaration changed:\n%s", doc.stdout)
+	}
+
+	id := map[string]any{"column": "id", "type": "int", "nullable": true, "source_type": "int"}
+	if h := result.History.DefinitionHistory; len(h) != 1 || !reflect.DeepEqual(h[0].Columns, []map[string]any{id}) {
+		t.Errorf("status --history --format json, want one definition of the target with the column id:\n%s", doc.stdout)
 	}
 
 	for says, args := range map[string][]string{

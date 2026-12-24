@@ -69,11 +69,79 @@ This is for files with no byte order mark. The saved declarations in `internal/p
 
 ## What a format covers
 
-A record too varied for typed columns is a document with a format number. No table holds one yet.
+A record too varied for typed columns is a document with a format number. One table holds them so far: [the definition history](#the-definition-history).
 
 - **A format covers fields, encoding and meaning.** Encoding includes type, precision, time zone or none, and collation.
 - **A change to any of them is a new number,** with a conversion from the one before. An engine that only spells a type differently needs one too, or every target would seem to change.
 - **Every released format stays readable, for ever.** Conversion happens on read; a migration never rewrites a document.
+
+## The definition history
+
+`_scoot.definition_history` keeps how each managed target's definition changed: an entry is what the target had after a successful pipeline run, written in that run's control transaction when it differs from the entry before. It only informs: `plan` and `run` compare with the live table and never decide anything from it. An entry is never pruned and never rewritten.
+
+An entry's columns are the project and the target, which is the three-part name lower-cased; its number, from 1; its format; its document; and the run that wrote it, with the time.
+
+### Format 1
+
+A document is one JSON object. The order of its keys and the white space mean nothing.
+
+| Key | Holds |
+|---|---|
+| `columns` | A list, never empty, in the target's column order |
+| `clustered_index` | The names of the key columns, in key order. **Left out for a heap.** An empty list is a clustered index with no key, a columnstore, which scoot never builds and can only find |
+
+Each column is an object:
+
+| Key | Holds |
+|---|---|
+| `name` | The column's name, as the target spells it |
+| `type` | The type as SQL Server's metadata gives it, in lower case with no space and with no collation: `decimal(18,4)`, `nvarchar(max)`, `datetime2(6)`, `float` |
+| `nullable` | `true` or `false` |
+| `collation` | For a `char` or `varchar` column alone, its collation, also where that is the database's default. **Left out for every other type** |
+| `source_type` | The type of the source's column. **Left out where the source declares none**, as for an MDX measure |
+
+No other key may be there. `source_type` is written by where the column came from:
+
+| Source | `source_type` |
+|---|---|
+| A SQL Server table or query | The type as `type` is written, without its collation: `text`, `datetime2(7)`, `timestamp` |
+| An Oracle table | The dictionary's `DATA_TYPE`. A string and a `RAW` have their length, `VARCHAR2(20)`, a string's always in characters. `NUMBER(10,0)` always has its scale, `NUMBER(*,0)` is one with a scale alone, and `NUMBER` has neither. `FLOAT(126)` has its binary precision |
+| An Oracle query | The DuckDB type scoot reads the column as: `DECIMAL(9,2)`, `VARCHAR` |
+| An SSAS statement | The XML Schema type its result declares: `xsd:long` |
+
+An example, which has white space only to be read here:
+
+```json
+{
+  "columns": [
+    {"name": "month", "type": "date", "nullable": false, "source_type": "DATE"},
+    {"name": "code", "type": "varchar(20)", "nullable": true, "collation": "Latin1_General_CI_AS", "source_type": "VARCHAR2(20)"}
+  ],
+  "clustered_index": ["month"]
+}
+```
+
+### What is a difference
+
+Two entries of format 1 are compared by their values and never as text. A difference is an added or a removed column, another type, collation or nullability, another source type, or another clustered index: other key columns, or the same in another order.
+
+None of these is: another column order, another case of a name, or a type spelled another way (`decimal` and `decimal(18, 0)`). A source type too is compared without its case and white space.
+
+An entry with none before it, or whose last one cannot be read, has nothing to be compared with. It is written, and `status` does not show it as a change.
+
+### How a later format is compared
+
+A new format says more than the one before. Its first comparison is with an entry of an older format, which says nothing of what is new:
+
+| Compare | When nothing has changed | When the new detail changes later |
+|---|---|---|
+| The text | Shows a change that never happened | Shown |
+| What the old entry holds, and write nothing when it is equal | Right | **Missed** |
+| **What the old entry holds. When it is equal and the format is newer, write one entry marked "more detail, no change"** | Right: the entry is not shown as a change | Shown |
+
+**The third is the rule.** Scoot has only format 1, so nothing writes a marked entry yet; the first later format does, and says how it is marked.
+
+A later format also needs a new schema version (rule 1), its own section here, a case in `ReadHistoryEntry` (`internal/definition/history.go`) beside those of the older ones, and a saved document in `internal/definition/testdata/definition_history`, written by hand from its section. Once a release has written a format, neither its section nor its saved documents are edited.
 
 ## What holds this
 
@@ -86,5 +154,7 @@ These run on every pull request:
 | `TestAMigrationThatFailsPartWayLeavesTheRecordsAsTheyWere` | All or nothing |
 | `TestAReleasedMigrationIsNeverEdited` | The checksum of each released migration |
 | `TestTheFingerprintsOfTheSavedDeclarationsNeverChange` | The method of the fingerprint of the declaration |
+| `TestEveryFormatOfTheDefinitionHistoryIsStillRead` | A saved document for every format, and the values it gives |
+| `TestAnEntryIsWrittenInTheFormatOfTheSavedDocuments` | What scoot writes under the current number |
 
 How a release's records are saved, and its migrations closed: [Saving a release's records](releasing.md#saving-a-releases-records).

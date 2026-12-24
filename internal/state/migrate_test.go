@@ -59,6 +59,7 @@ var stateTables = map[string][]string{
 		"project", "target", "pipeline", "strategy", "group_by", "created_run_id", "last_success_run_id",
 		"created_at", "last_success_at",
 	},
+	"definition_history": {"project", "target", "entry", "format", "document", "run_id", "recorded_at"},
 }
 
 func TestMigrateCreatesTheStateSchemaWhenItIsMissing(t *testing.T) {
@@ -75,8 +76,8 @@ func TestMigrateCreatesTheStateSchemaWhenItIsMissing(t *testing.T) {
 		}
 	}
 	rows, err := srv.Query(ctx, "SELECT COUNT(*) FROM sys.tables WHERE schema_id = SCHEMA_ID(N'_scoot')")
-	if err != nil || mssql.Int(rows[0][0]) != 4 {
-		t.Errorf("tables in _scoot: %v, %v; want exactly 4", rows, err)
+	if err != nil || mssql.Int(rows[0][0]) != int64(len(stateTables)) {
+		t.Errorf("tables in _scoot: %v, %v; want exactly %d", rows, err, len(stateTables))
 	}
 	rows, err = srv.Query(ctx, "SELECT version FROM _scoot.schema_version")
 	if err != nil || len(rows) != 1 || mssql.Int(rows[0][0]) != state.Version {

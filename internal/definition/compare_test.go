@@ -38,16 +38,16 @@ func TestAChangedCollationOnACodePageStringIsATypeChange(t *testing.T) {
 			source.Column{Name: "name", Type: "varchar", Length: 20, Collation: "Latin1_General_CI_AS"},
 			source.Column{Name: "body", Type: "text", Collation: "Latin1_General_CI_AS"},
 		))
-	side := func(name, typ string) *definition.Column {
-		return &definition.Column{Name: name, Type: typ, Nullable: true}
+	side := func(name, typ, sourceType string) *definition.Column {
+		return &definition.Column{Name: name, Type: typ, Nullable: true, SourceType: sourceType}
 	}
 	want := []definition.Change{
 		{Change: engine.ChangeTypeChanged, Column: "code",
-			From: side("code", "char(3) COLLATE Greek_CI_AS"), To: side("code", "char(3) COLLATE Latin1_General_CI_AS")},
+			From: side("code", "char(3) COLLATE Greek_CI_AS", ""), To: side("code", "char(3) COLLATE Latin1_General_CI_AS", "char(3)")},
 		{Change: engine.ChangeTypeChanged, Column: "name",
-			From: side("name", "varchar(20) COLLATE Greek_CI_AS"), To: side("name", "varchar(20) COLLATE Latin1_General_CI_AS")},
+			From: side("name", "varchar(20) COLLATE Greek_CI_AS", ""), To: side("name", "varchar(20) COLLATE Latin1_General_CI_AS", "varchar(20)")},
 		{Change: engine.ChangeTypeChanged, Column: "body",
-			From: side("body", "varchar(max) COLLATE Greek_CI_AS"), To: side("body", "varchar(max) COLLATE Latin1_General_CI_AS")},
+			From: side("body", "varchar(max) COLLATE Greek_CI_AS", ""), To: side("body", "varchar(max) COLLATE Latin1_General_CI_AS", "text")},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("changes:\n got %s\nwant %s", show(got), show(want))
@@ -101,15 +101,15 @@ func TestTheDerivedDefinitionIsComparedWithTheLiveTableColumnByColumn(t *testing
 	want := []definition.Change{
 		{Change: engine.ChangeTypeChanged, Column: "Amount",
 			From: &definition.Column{Name: "amount", Type: "decimal(18,2)", Nullable: true},
-			To:   &definition.Column{Name: "Amount", Type: "decimal(18,4)", Nullable: true}},
+			To:   &definition.Column{Name: "Amount", Type: "decimal(18,4)", Nullable: true, SourceType: "decimal(18,4)"}},
 		{Change: engine.ChangeNullabilityChanged, Column: "kept",
 			From: &definition.Column{Name: "kept", Type: "bit", Nullable: false},
-			To:   &definition.Column{Name: "kept", Type: "bit", Nullable: true}},
+			To:   &definition.Column{Name: "kept", Type: "bit", Nullable: true, SourceType: "bit"}},
 		{Change: engine.ChangeColumnAdded, Column: "added",
-			To: &definition.Column{Name: "added", Type: "uniqueidentifier", Nullable: true}},
+			To: &definition.Column{Name: "added", Type: "uniqueidentifier", Nullable: true, SourceType: "uniqueidentifier"}},
 		{Change: engine.ChangeTypeChanged, Column: "v",
 			From: &definition.Column{Name: "v", Type: "varbinary(8)", Nullable: true},
-			To:   &definition.Column{Name: "v", Type: "binary(8)", Nullable: true}},
+			To:   &definition.Column{Name: "v", Type: "binary(8)", Nullable: true, SourceType: "timestamp"}},
 		{Change: engine.ChangeColumnRemoved, Column: "gone",
 			From: &definition.Column{Name: "gone", Type: "date", Nullable: true}},
 	}

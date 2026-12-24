@@ -123,6 +123,10 @@ const (
 	ChangeTypeChanged           DefinitionChangeCode = "type_changed"
 	ChangeNullabilityChanged    DefinitionChangeCode = "nullability_changed"
 	ChangeClusteredIndexChanged DefinitionChangeCode = "clustered_index_changed"
+	// ChangeSourceTypeChanged: the column's source type changed and its target
+	// definition did not. Only a pipeline's definition history has it: it is
+	// no change to the target, so a plan never does.
+	ChangeSourceTypeChanged DefinitionChangeCode = "source_type_changed"
 )
 
 // Warning is something in a plan to review that stops nothing. Column is nil

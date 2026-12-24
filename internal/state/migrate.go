@@ -91,6 +91,17 @@ var migrations = [][]string{
 	source_kind nvarchar(20) NULL,
 	source_object nvarchar(max) NULL,
 	total_rows bigint NULL`,
+		// What a document holds is a format's (internal/definition/history.go).
+		`CREATE TABLE _scoot.definition_history (
+	project nvarchar(128) NOT NULL,
+	target nvarchar(400) NOT NULL,
+	entry int NOT NULL,
+	format int NOT NULL,
+	document nvarchar(max) NOT NULL,
+	run_id nchar(36) NOT NULL,
+	recorded_at datetime2(3) NOT NULL,
+	CONSTRAINT pk_scoot_definition_history PRIMARY KEY NONCLUSTERED (project, target, entry)
+)`,
 	},
 }
 

@@ -30,17 +30,17 @@ func TestASQLServerTableGivesItsOwnTypesAllNullableInOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []definition.Column{
-		{Name: "id", Type: "int", Nullable: true},
-		{Name: "tiny", Type: "tinyint", Nullable: true},
-		{Name: "small", Type: "smallint", Nullable: true},
-		{Name: "big", Type: "bigint", Nullable: true},
-		{Name: "Name", Type: "nvarchar(40)", Nullable: true},
-		{Name: "notes", Type: "nvarchar(max)", Nullable: true},
-		{Name: "amount", Type: "decimal(18,4)", Nullable: true},
-		{Name: "ratio", Type: "numeric(9,0)", Nullable: true},
-		{Name: "at", Type: "datetime2(6)", Nullable: true},
-		{Name: "on_the_second", Type: "datetime2(0)", Nullable: true},
-		{Name: "flag", Type: "bit", Nullable: true},
+		{Name: "id", Type: "int", Nullable: true, SourceType: "int"},
+		{Name: "tiny", Type: "tinyint", Nullable: true, SourceType: "tinyint"},
+		{Name: "small", Type: "smallint", Nullable: true, SourceType: "smallint"},
+		{Name: "big", Type: "bigint", Nullable: true, SourceType: "bigint"},
+		{Name: "Name", Type: "nvarchar(40)", Nullable: true, SourceType: "nvarchar(40)"},
+		{Name: "notes", Type: "nvarchar(max)", Nullable: true, SourceType: "nvarchar(max)"},
+		{Name: "amount", Type: "decimal(18,4)", Nullable: true, SourceType: "decimal(18,4)"},
+		{Name: "ratio", Type: "numeric(9,0)", Nullable: true, SourceType: "numeric(9,0)"},
+		{Name: "at", Type: "datetime2(6)", Nullable: true, SourceType: "datetime2(6)"},
+		{Name: "on_the_second", Type: "datetime2(0)", Nullable: true, SourceType: "datetime2(0)"},
+		{Name: "flag", Type: "bit", Nullable: true, SourceType: "bit"},
 	}
 	if len(got.Columns) != len(want) {
 		t.Fatalf("%d columns, want %d", len(got.Columns), len(want))

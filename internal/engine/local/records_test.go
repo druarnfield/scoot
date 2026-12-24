@@ -322,7 +322,7 @@ func TestARunGoesOnFromTheRecordsOfEveryRelease(t *testing.T) {
 
 			// The retry under the saved key: what succeeded is skipped, and
 			// the failed and the killed pipeline load the batch they missed.
-			u.run("customers:skipped payments:skipped refunds:succeeded shipments:succeeded stock_levels:skipped", engine.RunRequest{RunKey: savedKey})
+			retry := u.run("customers:skipped payments:skipped refunds:succeeded shipments:succeeded stock_levels:skipped", engine.RunRequest{RunKey: savedKey})
 			u.holds("payments", "1:10.50 2:20.00 3:30.25 4:40.00")
 			u.holds("refunds", "1:damaged 2:late 3:wrong item")
 			u.holds("shipments", "1:north 2:south 3:north 4:east")
@@ -331,7 +331,7 @@ func TestARunGoesOnFromTheRecordsOfEveryRelease(t *testing.T) {
 			// longer hold what the released engine loaded, so a target loaded
 			// from nothing would lack it.
 			u.nextNight()
-			u.run("customers:succeeded payments:succeeded refunds:succeeded shipments:succeeded stock_levels:succeeded", engine.RunRequest{RunKey: "nightly-2026-12-03"})
+			night := u.run("customers:succeeded payments:succeeded refunds:succeeded shipments:succeeded stock_levels:succeeded", engine.RunRequest{RunKey: "nightly-2026-12-03"})
 			u.holds("customers", "1:NZ:Waikato 3:AU:Tasmania 4:NZ:Otago")
 			u.holds("payments", "1:10.50 2:20.00 3:30.25 4:40.00 5:50.75")
 			u.holds("refunds", "1:damaged 2:late 3:wrong item 4:late")
@@ -339,6 +339,15 @@ func TestARunGoesOnFromTheRecordsOfEveryRelease(t *testing.T) {
 			// The days the source has let go of are still there, and
 			// 2026-12-02 is replaced: the released engine loaded 5 lamps.
 			u.holds("stock_levels", "2026-11-30:lamp:9 2026-12-01:desk:4 2026-12-01:lamp:7 2026-12-02:lamp:6 2026-12-03:desk:1 2026-12-03:lamp:5")
+
+			// Each target's definition history begins at its first success
+			// under this engine.
+			for _, pipeline := range []string{"refunds", "shipments"} {
+				u.showsWhereTheRecordBegins(pipeline, retry.RunID)
+			}
+			for _, pipeline := range []string{"customers", "payments", "stock_levels"} {
+				u.showsWhereTheRecordBegins(pipeline, night.RunID)
+			}
 
 			// Nor would the run after it ask for anything.
 			plan, err := u.eng.Plan(ctx, engine.PlanRequest{ProjectDir: r.ProjectDir})

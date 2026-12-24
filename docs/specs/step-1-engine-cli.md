@@ -439,7 +439,7 @@ A pipeline run has four stages, always in this order: **extract** (read the sour
 
 ### 10. State schema
 
-A `_scoot` schema in the environment's default database. Every run and every managed target carries the project's name, so two projects can share a database. Each environment has its own. Exactly four tables; there is no lock table. All times are UTC from SQL Server's clock. No history is pruned. What an engine upgrade promises of these records, and what a migration may do to them: [Changing scoot's records](../maintainers/changing-the-records.md).
+A `_scoot` schema in the environment's default database. Every run and every managed target carries the project's name, so two projects can share a database. Each environment has its own. Five tables; there is no lock table. All times are UTC from SQL Server's clock. No history is pruned. What an engine upgrade promises of these records, and what a migration may do to them: [Changing scoot's records](../maintainers/changing-the-records.md).
 
 **`runs`**: one row per `scoot run`.
 
@@ -493,7 +493,17 @@ The declaration's fingerprint and the source's three columns were added by #272.
 | `strategy`, `group_by` | From its last successful pipeline run |
 | `created_run_id`, `last_success_run_id`, `created_at`, `last_success_at` | |
 
-A renamed pipeline keeps its target: the row is found by target and `pipeline` is updated. A pipeline deleted from the project leaves its row and its table. The target definition is not stored.
+A renamed pipeline keeps its target: the row is found by target and `pipeline` is updated. A pipeline deleted from the project leaves its row and its table.
+
+**`definition_history`**, added by #276: how each managed target's definition changed.
+
+| Column | Holds |
+|---|---|
+| `project`, `target`, `entry` | Primary key; the three-part name, lower-cased, and the entry's number, from 1 |
+| `format`, `document` | The target definition and each column's source type, as a document of a numbered format: [the exact form](../maintainers/changing-the-records.md#the-definition-history) |
+| `run_id`, `recorded_at` | The run that wrote it, which may no longer be recorded, and when |
+
+An entry is what the target has once a pipeline run that succeeded has committed, and is written only when it differs from the last one. A changed source type is a difference; another column order, another case of a name and another spelling of a type are not. After an empty extract that leaves a definition change waiting, the change is not in it. An existing target's first entry is written at its next successful pipeline run, and is where the record begins, not a change. Entries are never rewritten, and a renamed pipeline, a full refresh and a target dropped by hand leave them. The history only informs: `plan` and `run` compare with the live table. A last entry that cannot be read is a warning, and a new one is written.
 
 **`schema_version`**: one integer.
 
@@ -501,7 +511,7 @@ A renamed pipeline keeps its target: the row is found by target and `pipeline` i
 
 1. The `runs` row is inserted at the start, `running`.
 2. Each `pipeline_runs` row is inserted, `running`, when that pipeline starts, outside the control transaction.
-3. On success, the final update to `pipeline_runs` and the `targets` row are written inside the control transaction with the change to the target.
+3. On success, the final update to `pipeline_runs`, the `targets` row and, where the definition differs, the `definition_history` entry are written inside the control transaction with the change to the target.
 4. On failure, the control transaction rolls back and a separate statement marks the row `failed` with the error. A pipeline that could not take its lock is `failed`, not `skipped`.
 5. The `runs` row is closed at the end. A run is `failed` when any pipeline run failed and `succeeded` otherwise, including when every pipeline was skipped.
 
@@ -688,7 +698,7 @@ The engine error has `code`, `message` and `problems`; a problem is `{path, line
 - `not_recorded`, per pipeline, names the fields that are `null` because the engine that made the pipeline run was too old to record them; `[]` when there are none, and for a pipeline that has never run.
 - An `outcome` here, of the run or of a pipeline, is one of the four a run records or `running`: started, not finished, and its run lock still held. Only `Status` returns `running`. A `running` row whose run lock is free is shown `interrupted`.
 - `runs`, added by #274, is the list `--runs` asks for, newest first, and `[]` when it was not asked for; under `--runs` `pipelines` is `[]`. Per run: `run_id`, `outcome`, `run_key`, `started_at`, `duration_ms`.
-- `history`, added by #275, is the pipeline `--history` asks for, and `null` when it was not asked for; under `--history` `pipelines` and `runs` are `[]`. It has `pipeline`, `target`, `in_project`, `failure` and `pipeline_runs`, whose entries are those of `pipelines`, newest first, with `last_success_at` `null`. `failure` is `null` when the pipeline has not failed since it last succeeded, and otherwise has `last_success` (`null` when none is recorded) and `first_failure`, each `{run_id, started_at}`, `declaration_changed`, and `not_recorded`, which names `declaration_changed` when one of the two has no fingerprint of the declaration.
+- `history`, added by #275, is the pipeline `--history` asks for, and `null` when it was not asked for; under `--history` `pipelines` and `runs` are `[]`. It has `pipeline`, `target`, `in_project`, `failure`, `definition_history` and `pipeline_runs`, whose entries are those of `pipelines`, newest first, with `last_success_at` `null`. `failure` is `null` when the pipeline has not failed since it last succeeded, and otherwise has `last_success` (`null` when none is recorded) and `first_failure`, each `{run_id, started_at}`, `declaration_changed`, and `not_recorded`, which names `declaration_changed` when one of the two has no fingerprint of the declaration. `definition_history`, added by #276, is every entry of `target`, newest first, whatever `--limit` says, and `[]` when there is none. Each has `entry`, `run_id`, `recorded_at`, `columns` of `{column, type, nullable, source_type}`, `clustered_index` (`null` for a heap), `compared_with`, the number of the entry before, and `changes`. A change is `{change, column, from, to}` as in `definition_changes`, each side having `source_type` too, and `change` can also be `source_type_changed`. `compared_with` is `null` and `changes` is `[]` where there is nothing to compare: for the first entry, for one that cannot be read, whose `unreadable` says why and is otherwise `null`, and for the one after it. The stored document is never in it.
 - `Status` reads the state schema alone: it needs the environment's variables and the `mssql` extension, and neither a source's variables nor the extension that reads its kind of source. *(Superseded: it needs no extension, #224.)*
 
 **Doctor result.** `checks`, each `{check, subject, ok, message}`; `warnings`, each `{code, subject, message, statement}`; `summary` `{checks, failed, warnings}`. `statement` is `null` except where section 14 says otherwise.
@@ -760,7 +770,7 @@ A **check** is something this container needs in order to run and that can be te
 
 **`status --runs`,** added by #274, lists the project's recent runs in the environment instead of any pipeline: 20, unless `--limit` says otherwise.
 
-**`status --history <pipeline>`,** added by #275, shows one pipeline's pipeline runs in the environment, newest first, each with what `--run` shows of it: 20, unless `--limit` says otherwise. After a failure it says, whatever the limit hides, whether the declaration changed between the last success and the first failure after it, or that the fingerprint was not recorded. A pipeline that has left the project is shown from its records; a name with neither a file nor records is `unknown_pipeline`, exit 2.
+**`status --history <pipeline>`,** added by #275, shows one pipeline's pipeline runs in the environment, newest first, each with what `--run` shows of it: 20, unless `--limit` says otherwise. After a failure it says, whatever the limit hides, whether the declaration changed between the last success and the first failure after it, or that the fingerprint was not recorded. Since #276 it shows how the target's definition changed: every entry of its definition history, newest first, whatever the limit. A pipeline that has left the project is shown from its records; a name with neither a file nor records is `unknown_pipeline`, exit 2.
 
 **`doctor` and `validate` text.** `doctor`: one line per check, status word first, then one line per warning, then a closing count. `validate`: one `path:line: message` line per problem, then a count of problems and files, or a line saying the project is valid.
 

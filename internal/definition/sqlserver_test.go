@@ -77,7 +77,7 @@ func TestEverySQLServerTypeLandsAsTheSpecSays(t *testing.T) {
 			t.Errorf("%s: %v", c.source.Type, err)
 			continue
 		}
-		if got := def.Columns[0]; got != (definition.Column{Name: "col", Type: c.target, Nullable: true}) {
+		if got := def.Columns[0]; got != (definition.Column{Name: "col", Type: c.target, Nullable: true, SourceType: got.SourceType}) {
 			t.Errorf("%+v lands as %+v, want the nullable type %s", c.source, got, c.target)
 		}
 	}
