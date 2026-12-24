@@ -512,6 +512,7 @@ A renamed pipeline keeps its target: the row is found by target and `pipeline` i
 - `plan`: each pipeline is a first run, or blocked as `target_not_managed` when its table exists. `--run-key` skips nothing. The exit code follows the usual rule.
 - `status`: every selected pipeline is listed as never run, exit 0.
 - `status --run <id>`: fails with `unknown_run`, exit 2, the message adding that there is no state schema.
+- `status --history <pipeline>`: a pipeline of the project has never run, exit 0. Any other name fails with `unknown_pipeline`, exit 2, the message adding that there is no state schema.
 
 ### 11. Failure, interruption and retries
 
@@ -608,7 +609,7 @@ A pipeline blocked by `source_unreachable` or `source_metadata_failed` shows its
 | Request | Fields |
 |---|---|
 | Run, Plan | `project_dir`, `environment`, `select`, `exclude`, `full_refresh`, `run_key` |
-| Status | `project_dir`, `environment`, `select`, `exclude`, `run_id`, and, added by #274, `runs`, `limit` |
+| Status | `project_dir`, `environment`, `select`, `exclude`, `run_id`, and, added by #274, `runs`, `limit`, and by #275, `history` |
 | Doctor | `project_dir`, `environment` |
 | Validate | `project_dir` |
 
@@ -625,7 +626,7 @@ An empty `environment` means the project's default; the CLI folds `--environment
 
 The engine error has `code`, `message` and `problems`; a problem is `{path, line, column, message}` and only `invalid_project` fills the list.
 
-**Engine error codes:** `invalid_project`, `no_project`, `unknown_environment`, `selector_matches_nothing`, `empty_selection`, `engine_version_mismatch`, `extension_unavailable`, `missing_env_var`, `environment_unreachable`, `state_schema_newer`, `state_schema_older`, `state_unwritable`, `unknown_run`, `internal`. Usage errors never reach the engine. *(Superseded: `extension_unavailable` is removed, ADR 0007, "Engine result types are the JSON contract".)*
+**Engine error codes:** `invalid_project`, `no_project`, `unknown_environment`, `selector_matches_nothing`, `empty_selection`, `engine_version_mismatch`, `extension_unavailable`, `missing_env_var`, `environment_unreachable`, `state_schema_newer`, `state_schema_older`, `state_unwritable`, `unknown_run`, `unknown_pipeline` (added by #275), `internal`. Usage errors never reach the engine. *(Superseded: `extension_unavailable` is removed, ADR 0007, "Engine result types are the JSON contract".)*
 
 **Cancellation.** Cancelling the context is the only way to stop a run. `Run` then rolls back the control transaction, records the pipeline run and the run as `interrupted`, and returns within about 5 seconds. Cancelling any other operation returns the context's error and no result, whatever the cancelled statement or connection said. The engine knows nothing about signals. The CLI gives a signalled command 15 seconds to stop, then logs a warning and exits with the signal's code; a second signal ends it at once.
 
@@ -687,6 +688,7 @@ The engine error has `code`, `message` and `problems`; a problem is `{path, line
 - `not_recorded`, per pipeline, names the fields that are `null` because the engine that made the pipeline run was too old to record them; `[]` when there are none, and for a pipeline that has never run.
 - An `outcome` here, of the run or of a pipeline, is one of the four a run records or `running`: started, not finished, and its run lock still held. Only `Status` returns `running`. A `running` row whose run lock is free is shown `interrupted`.
 - `runs`, added by #274, is the list `--runs` asks for, newest first, and `[]` when it was not asked for; under `--runs` `pipelines` is `[]`. Per run: `run_id`, `outcome`, `run_key`, `started_at`, `duration_ms`.
+- `history`, added by #275, is the pipeline `--history` asks for, and `null` when it was not asked for; under `--history` `pipelines` and `runs` are `[]`. It has `pipeline`, `target`, `in_project`, `failure` and `pipeline_runs`, whose entries are those of `pipelines`, newest first, with `last_success_at` `null`. `failure` is `null` when the pipeline has not failed since it last succeeded, and otherwise has `last_success` (`null` when none is recorded) and `first_failure`, each `{run_id, started_at}`, `declaration_changed`, and `not_recorded`, which names `declaration_changed` when one of the two has no fingerprint of the declaration.
 - `Status` reads the state schema alone: it needs the environment's variables and the `mssql` extension, and neither a source's variables nor the extension that reads its kind of source. *(Superseded: it needs no extension, #224.)*
 
 **Doctor result.** `checks`, each `{check, subject, ok, message}`; `warnings`, each `{code, subject, message, statement}`; `summary` `{checks, failed, warnings}`. `statement` is `null` except where section 14 says otherwise.
@@ -757,6 +759,8 @@ A **check** is something this container needs in order to run and that can be te
 **`status`.** One row per selected pipeline in name order, times in UTC: pipeline, outcome, started, duration, rows in, last success. A failed or interrupted row is followed by an indented line with its error. A pipeline that has never run is listed as such. `--run <id>` shows the same for that run's pipelines under a header with the run's outcome, run key, selectors, engine version, full refresh and `invoked_by`, without the last-success column, and beneath each pipeline run the other values it recorded: skip reason, source, strategy and grouping, stage durations, whether rows were discarded, the definition change, and the fingerprint of the declaration. The source and the fingerprint read "not recorded" for a pipeline run of an engine too old to record them. No paging.
 
 **`status --runs`,** added by #274, lists the project's recent runs in the environment instead of any pipeline: 20, unless `--limit` says otherwise.
+
+**`status --history <pipeline>`,** added by #275, shows one pipeline's pipeline runs in the environment, newest first, each with what `--run` shows of it: 20, unless `--limit` says otherwise. After a failure it says, whatever the limit hides, whether the declaration changed between the last success and the first failure after it, or that the fingerprint was not recorded. A pipeline that has left the project is shown from its records; a name with neither a file nor records is `unknown_pipeline`, exit 2.
 
 **`doctor` and `validate` text.** `doctor`: one line per check, status word first, then one line per warning, then a closing count. `validate`: one `path:line: message` line per problem, then a count of problems and files, or a line saying the project is valid.
 

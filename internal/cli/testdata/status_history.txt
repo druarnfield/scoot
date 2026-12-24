@@ -1,0 +1,36 @@
+scoot status   project sales   environment prod   5 pipeline runs
+Pipeline fact_orders   target dw.sales.fact_orders
+
+Last success             2024-03-04 02:00:01   run 0190a2b4-0000-7000-8000-000000000002
+First failure after it   2024-03-05 02:00:01   run 0190a2b4-0000-7000-8000-000000000003
+The declaration changed between the two.
+
+Pipeline runs, newest first
+STARTED (UTC)        OUTCOME      DURATION  ROWS IN  RUN
+2024-03-06 02:00:01  failed       4.9 s     -        0190a2b4-0000-7000-8000-000000000005
+    extract_failed: the source refused the query: ORA-00904: "CHANNEL_CD": invalid identifier
+    source: erp (oracle), ERP.ORDERS
+    strategy: append
+    fingerprint of the declaration: c4825d6e3935327574af794ebe8bece8f678bde8f957cd402dd57464307ca0a8
+2024-03-05 14:00:01  interrupted  -         -        0190a2b4-0000-7000-8000-000000000004
+    interrupted: its run ended before it recorded another outcome
+    source: erp (oracle), ERP.ORDERS
+    strategy: append
+    fingerprint of the declaration: c4825d6e3935327574af794ebe8bece8f678bde8f957cd402dd57464307ca0a8
+2024-03-05 02:00:01  failed       5.5 s     -        0190a2b4-0000-7000-8000-000000000003
+    extract_failed: the source refused the query: ORA-00904: "CHANNEL_CD": invalid identifier
+    source: erp (oracle), ERP.ORDERS
+    strategy: append
+    fingerprint of the declaration: c4825d6e3935327574af794ebe8bece8f678bde8f957cd402dd57464307ca0a8
+2024-03-04 02:00:01  succeeded    3 m 18 s  32,181   0190a2b4-0000-7000-8000-000000000002
+    source: erp (oracle), ERP.ORDERS
+    strategy: append
+    stages: extract 3 m 00 s, check 12 ms, load 17.0 s, apply 900 ms
+    rows discarded: no
+    fingerprint of the declaration: 15b6b1036cc63842aabe6de056b4807291826f557381ac772ecd98428a52651c
+2024-03-03 02:00:01  succeeded    3 m 08 s  31,923   0190a2b4-0000-7000-8000-000000000001
+    target: dw.sales.orders
+    source: not recorded
+    strategy: append
+    rows discarded: no
+    fingerprint of the declaration: not recorded

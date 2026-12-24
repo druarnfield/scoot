@@ -12,10 +12,10 @@ import (
 )
 
 // Status reads each selected pipeline's latest pipeline run from the state
-// schema, with its last success, or one run's, or lists the recent runs. It
-// never writes: a running row whose run lock is free is shown interrupted,
-// as the next run will mark it, and left as it is. A missing state
-// schema holds no records.
+// schema, with its last success, or one run's, or lists the recent runs, or
+// shows one pipeline's history. It never writes: a running row whose run lock
+// is free is shown interrupted, as the next run will mark it, and left as it
+// is. A missing state schema holds no records.
 func (e *Engine) Status(ctx context.Context, req engine.StatusRequest) (result engine.StatusResult, err error) {
 	// Nothing leaves the engine with a password in it.
 	c := e.newCall()
@@ -28,7 +28,13 @@ func (e *Engine) Status(ctx context.Context, req engine.StatusRequest) (result e
 	if err := ctx.Err(); err != nil {
 		return engine.StatusResult{}, err
 	}
-	prep, err := e.prepare(c, req.ProjectDir, req.Environment, req.Select, req.Exclude, withoutSources)
+	prep, err := e.prepareWith(c, req.ProjectDir, req.Environment, func(p *project.Project) ([]*project.Pipeline, error) {
+		if req.History != "" {
+			// The pipeline may have left the project, and been its last.
+			return p.Pipelines, nil
+		}
+		return p.Select(req.Select, req.Exclude)
+	}, withoutSources)
 	if err != nil {
 		return engine.StatusResult{}, err
 	}
@@ -59,6 +65,13 @@ func (e *Engine) Status(ctx context.Context, req engine.StatusRequest) (result e
 			if result.Runs, err = recentRuns(ctx, instance, projectName, prep.envName, req.Limit); err != nil {
 				return engine.StatusResult{}, err
 			}
+		}
+		return result, nil
+	}
+
+	if req.History != "" {
+		if result.History, err = history(ctx, instance, prep, stateExists, req.History, req.Limit); err != nil {
+			return engine.StatusResult{}, err
 		}
 		return result, nil
 	}

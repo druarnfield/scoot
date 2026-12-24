@@ -149,7 +149,8 @@ A run holds one connection (its run lock) for its whole length, and each pipelin
 Scoot retries nothing itself, apart from an SSAS source's chunks (see [SSAS sources](#ssas-sources)). After a failed or interrupted run, find out what happened and run it again.
 
 - **`scoot status`** shows each pipeline's last outcome and, for a failed or interrupted one, its error. Beside the four outcomes a run records (`succeeded`, `failed`, `skipped`, `interrupted`) it shows `running` for a run, or a pipeline run, that has started and not finished while its process is still alive; only `status` shows it. It needs the environment's variables, and neither a source's variables nor a connection to one. `--run <id>` shows one run instead (see [What one run recorded](#what-one-run-recorded)). It takes `--select` and `--exclude` to filter, never writes, and shows a run whose process died as interrupted. It exits 0 whatever outcomes it shows, and 2 (with nothing on stdout) when it cannot read them. Before any run in an environment it says the `_scoot` state schema does not exist yet.
-- **`scoot status --runs`** lists the project's recent runs in the environment, newest first, each with its id, outcome, run key, start (UTC) and duration: use it to find last night's run, then `scoot status --run <id>` to see its pipelines. It shows the newest 20, and `--limit <n>` another number. A run still going shows as `running` and one whose process died as `interrupted`, both without a duration; once a later run has recorded the dead one as `interrupted`, its duration runs to that moment and not to when the process died. With `--format json` the list is the `runs` field of the same document, where `pipelines` is then `[]`; in every other view `runs` is `[]`. `--run`, `--select` and `--exclude` do not go with `--runs`, nor `--limit` with any other view: each is a usage error. Like the rest of `status` it writes nothing and exits 0 whatever outcomes it shows.
+- **`scoot status --runs`** lists the project's recent runs in the environment, newest first, each with its id, outcome, run key, start (UTC) and duration: use it to find last night's run, then `scoot status --run <id>` to see its pipelines. It shows the newest 20, and `--limit <n>` another number. A run still going shows as `running` and one whose process died as `interrupted`, both without a duration; once a later run has recorded the dead one as `interrupted`, its duration runs to that moment and not to when the process died. With `--format json` the list is the `runs` field of the same document, where `pipelines` is then `[]`; in every other view `runs` is `[]`. `--run`, `--select` and `--exclude` do not go with `--runs`, nor `--limit` with any view but this and `--history`: each is a usage error. Like the rest of `status` it writes nothing and exits 0 whatever outcomes it shows.
+- **`scoot status --history <pipeline>`** shows one pipeline's pipeline runs, newest first: use it to see when it began to fail or to slow down, and whether its declaration changed just before (see [One pipeline's history](#one-pipelines-history)).
 - A dead run leaves the target as it was, because the target changes only in one transaction that SQL Server rolls back: an interrupted pipeline run left its target untouched. The one exception is a run that died after the commit: that pipeline run is `succeeded` and only the run itself is `running`.
 - There are no stale locks: SQL Server frees them when the connection goes. At the start of every `scoot run`, scoot marks as `interrupted` every run of the same project and environment that is still `running` with its lock free. Nothing is judged by elapsed time, and you never clear anything by hand.
 - A pipeline run that finds its target's lock held fails at once (`target_lock_held`) and the run carries on. Run it again when the other run is done.
@@ -185,6 +186,27 @@ Each pipeline run has its row and, when it failed or was interrupted, its error.
 **"Not recorded"** is what the source, the total rows and the fingerprint of the declaration show for a pipeline run made by an engine too old to record them, v0.1.0. In JSON such a field is `null` and its name is in the pipeline run's `not_recorded` list, which is `[]` otherwise.
 
 The JSON of plain `status` has the same fields for each pipeline's latest pipeline run; its text does not show them. In JSON a value that does not apply is `null` and is not in `not_recorded`, and `group_by` is `[]` where there is no grouping.
+
+### One pipeline's history
+
+`scoot status --history <pipeline>` shows the pipeline runs of one pipeline of the project in the environment, newest first. Each has its start, outcome, duration, rows in and run id, and beneath them what `--run` shows of it (see [What one run recorded](#what-one-run-recorded)). A pipeline run that loaded another target than the newest one did has a line `target` too. It shows the newest 20, and `--limit <n>` another number.
+
+**Where it began to fail.** When the pipeline has failed since it last succeeded, the lines above the list name its last success and the first failure after it, even where `--limit` leaves them out of the list, and say whether the declaration changed between the two. That is where to look first:
+
+| It says | Look first at |
+|---|---|
+| The declaration changed | The pull request that changed the pipeline's files. An edited comment counts as a change |
+| The declaration did not change | The source and its data, then the error itself |
+| It is not known: the fingerprint was not recorded | Either. An older engine, v0.1.0, made one of the two or both. Nothing is said to be unchanged |
+| No success of this pipeline is recorded | The error. There is nothing to compare with |
+
+Only a pipeline run that `failed` counts as a failure here: an `interrupted` one is in the list and is not where the pipeline is said to have begun to fail.
+
+**A pipeline that has left the project** is shown from its records, and the text says so. A name that has neither a file in the project nor a record in the environment is the error `unknown_pipeline`, with exit code 2. After a pipeline is renamed, each name has its own history.
+
+With `--format json` the view is the `history` object of the same document, where `pipelines` and `runs` are then `[]`; in every other view `history` is `null`. Its `pipeline_runs` have the fields of a pipeline in plain `status`, with `last_success_at` always `null`. Its `failure` is `null` when the pipeline has not failed since it last succeeded. In it `declaration_changed` is `true` or `false`, or `null` where it cannot be told: `not_recorded` then names it when an older engine is why.
+
+`--runs`, `--run`, `--select` and `--exclude` do not go with `--history`: each is a usage error. It writes nothing and exits 0 whatever outcomes it shows, and a pipeline run whose process died shows as `interrupted`.
 
 ## Upgrading scoot
 

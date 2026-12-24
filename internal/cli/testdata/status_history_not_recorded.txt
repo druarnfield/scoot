@@ -1,0 +1,14 @@
+scoot status   project sales   environment prod   1 pipeline run
+Pipeline fact_orders   target dw.sales.fact_orders
+
+Last success             2024-03-04 02:00:01   run 0190a2b4-0000-7000-8000-000000000002
+First failure after it   2024-03-05 02:00:01   run 0190a2b4-0000-7000-8000-000000000003
+Whether the declaration changed between the two is not known: the fingerprint of the declaration was not recorded, because an older engine made one of them or both.
+
+Pipeline runs, newest first
+STARTED (UTC)        OUTCOME  DURATION  ROWS IN  RUN
+2024-03-06 02:00:01  failed   4.9 s     -        0190a2b4-0000-7000-8000-000000000005
+    extract_failed: the source refused the query: ORA-00904: "CHANNEL_CD": invalid identifier
+    source: erp (oracle), ERP.ORDERS
+    strategy: append
+    fingerprint of the declaration: c4825d6e3935327574af794ebe8bece8f678bde8f957cd402dd57464307ca0a8

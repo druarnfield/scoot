@@ -25,7 +25,7 @@ var codeSets = map[string][]string{
 	"ErrorCode": {
 		"invalid_project", "no_project", "unknown_environment", "selector_matches_nothing", "empty_selection",
 		"engine_version_mismatch", "missing_env_var", "environment_unreachable",
-		"state_schema_newer", "state_schema_older", "state_unwritable", "unknown_run", "internal",
+		"state_schema_newer", "state_schema_older", "state_unwritable", "unknown_run", "unknown_pipeline", "internal",
 	},
 	"PipelineErrorCode": {
 		// The block codes.
@@ -146,8 +146,11 @@ func TestEveryJSONDocumentKeepsEveryFieldName(t *testing.T) {
 		{"a side of a definition change", engine.DefinitionSide{}, []string{"type", "nullable", "clustered_index"}},
 		{"a warning", engine.Warning{}, []string{"code", "column", "message"}},
 		{"a block", engine.Block{}, []string{"code", "message"}},
-		{"the status result", engine.StatusResult{}, []string{"project", "environment", "state_schema_exists", "run", "pipelines", "runs"}},
+		{"the status result", engine.StatusResult{}, []string{"project", "environment", "state_schema_exists", "run", "pipelines", "runs", "history"}},
 		{"a run in the list of recent runs", engine.ListedRun{}, []string{"run_id", "outcome", "run_key", "started_at", "duration_ms"}},
+		{"the history of a status", engine.PipelineHistory{}, []string{"pipeline", "target", "in_project", "failure", "pipeline_runs"}},
+		{"the failure of a history", engine.HistoryFailure{}, []string{"last_success", "first_failure", "declaration_changed", "not_recorded"}},
+		{"a pipeline run a history points to", engine.HistoryPoint{}, []string{"run_id", "started_at"}},
 		{"the run of a status", engine.StatusRun{}, []string{
 			"run_id", "outcome", "run_key", "select", "exclude", "started_at", "finished_at",
 			"engine_version", "full_refresh", "invoked_by",

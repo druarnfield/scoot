@@ -130,3 +130,63 @@ func TestImageStatusRuns(t *testing.T) {
 		t.Errorf("status --runs --select: exit %d, stdout %q, stderr %s", refused.code, refused.stdout, refused.stderr)
 	}
 }
+
+// One pipeline's history as text and as JSON, over a success and the failure
+// that a changed declaration brought. It exits 0 whatever outcomes it shows,
+// and 2 with nothing on stdout for a flag that does not go with it and for a
+// pipeline nobody knows.
+func TestImageStatusHistory(t *testing.T) {
+	img := image(t)
+	t.Parallel()
+	f := testdb.New(t)
+	f.Exec("CREATE TABLE " + f.Table("src") + " (id int NOT NULL)")
+	f.Exec("INSERT INTO " + f.Table("src") + " VALUES (1)")
+	target := "\ntarget: " + f.Table("loaded") + "\nstrategy: full\n"
+	works := imageProject(t, f, map[string]string{"a_loads": "source: src\ntable: " + f.Table("src") + target})
+	dir := imageProject(t, f, map[string]string{"a_loads": "source: src\ntable: " + f.Table("no_such_table") + target})
+	if run := scootRun(t, img, works, f.Env()); run.code != 0 {
+		t.Fatalf("the first run: exit %d:\n%s", run.code, run.stderr)
+	}
+	if run := scootRun(t, img, dir, f.Env()); run.code != 1 {
+		t.Fatalf("the second run: exit %d, want 1 for the failed pipeline:\n%s", run.code, run.stderr)
+	}
+
+	text := scootCommand(t, img, dir, f.Env(), "status", "--history", "a_loads")
+	if text.code != 0 {
+		t.Fatalf("status --history: exit %d, want 0 whatever the outcomes:\n%s%s", text.code, text.stdout, text.stderr)
+	}
+	for _, want := range []string{"   2 pipeline runs\n", "\nThe declaration changed between the two.\n", "    source_metadata_failed: ", "    stages: extract "} {
+		if !strings.Contains(text.stdout, want) {
+			t.Errorf("status --history has no %q:\n%s", want, text.stdout)
+		}
+	}
+	if failed, succeeded := strings.Index(text.stdout, "  failed "), strings.Index(text.stdout, "  succeeded "); failed < 0 || succeeded < failed {
+		t.Errorf("status --history does not list the failure, then the success before it:\n%s", text.stdout)
+	}
+
+	doc := scootCommand(t, img, dir, f.Env(), "status", "--history", "a_loads", "--limit", "1", "--format", "json")
+	var result struct {
+		History struct {
+			Failure struct {
+				DeclarationChanged *bool `json:"declaration_changed"`
+			}
+			PipelineRuns []struct{ Outcome string } `json:"pipeline_runs"`
+		}
+	}
+	if err := json.Unmarshal([]byte(doc.stdout), &result); doc.code != 0 || err != nil {
+		t.Fatalf("status --history --format json: exit %d, %v:\n%s%s", doc.code, err, doc.stdout, doc.stderr)
+	}
+	if h := result.History; len(h.PipelineRuns) != 1 || h.PipelineRuns[0].Outcome != "failed" || h.Failure.DeclarationChanged == nil || !*h.Failure.DeclarationChanged {
+		t.Errorf("status --history --limit 1 --format json, want the failure alone and the declaration changed:\n%s", doc.stdout)
+	}
+
+	for says, args := range map[string][]string{
+		"--select does not go with --history": {"--history", "a_loads", "--select", "a_loads"},
+		`there is no pipeline "b_gone"`:       {"--history", "b_gone"},
+	} {
+		refused := scootCommand(t, img, dir, f.Env(), "status", args...)
+		if refused.code != 2 || refused.stdout != "" || !strings.Contains(refused.stderr, says) {
+			t.Errorf("status %v: exit %d, stdout %q, stderr %s; want exit 2 and %s", args, refused.code, refused.stdout, refused.stderr, says)
+		}
+	}
+}

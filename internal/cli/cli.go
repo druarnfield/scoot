@@ -43,9 +43,12 @@ const usage = `Usage:
                [LOG FLAGS]
   scoot status --runs [--limit N] [--project-dir DIR] [--environment NAME]
                [--format text|json] [LOG FLAGS]
+  scoot status --history PIPELINE [--limit N] [--project-dir DIR]
+               [--environment NAME] [--format text|json] [LOG FLAGS]
                      show each pipeline's latest outcome, error and last
                      success from the state schema, or with --run that run's
-                     pipelines, or with --runs the recent runs. Nothing is
+                     pipelines, or with --runs the recent runs, or with
+                     --history one pipeline's pipeline runs. Nothing is
                      written
   scoot validate [--project-dir DIR] [--format text|json] [LOG FLAGS]
                      check the project's files without connecting to anything
@@ -87,7 +90,14 @@ const usage = `Usage:
   --runs             list the project's recent runs in the environment, newest
                      first: id, outcome, run key, start and duration. It does
                      not go with --run, --select or --exclude
-  --limit N          how many runs --runs lists; the default is 20
+  --history PIPELINE show one pipeline's pipeline runs, newest first, each as
+                     --run shows it, and after a failure whether the
+                     declaration changed between the last success and the
+                     first failure after it. A pipeline deleted from the
+                     project is shown from its records. It does not go with
+                     --runs, --run, --select or --exclude
+  --limit N          how many runs --runs lists, or pipeline runs --history
+                     shows; the default is 20
   --format json      print the command's result as one JSON document
   --log-format text|json
                      the form of the log lines on stderr; the default is

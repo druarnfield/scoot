@@ -1,0 +1,3 @@
+scoot status   project sales   environment prod   0 pipeline runs
+The state schema _scoot does not exist: no pipeline has run in this environment, and the first run creates it.
+Pipeline fact_orders   target dw.sales.fact_orders

@@ -565,6 +565,11 @@ const (
 // no others. From the moment the project is read, c redacts the values of
 // its password variables.
 func (e *Engine) prepare(c *call, projectDir, environment string, selectors, excludes []string, sources bool) (*prepared, error) {
+	return e.prepareWith(c, projectDir, environment, func(p *project.Project) ([]*project.Pipeline, error) { return p.Select(selectors, excludes) }, sources)
+}
+
+// prepareWith is prepare with a selection of the operation's own.
+func (e *Engine) prepareWith(c *call, projectDir, environment string, selection func(*project.Project) ([]*project.Pipeline, error), sources bool) (*prepared, error) {
 	loaded, err := project.Load(projectDir)
 	if err != nil {
 		return nil, err
@@ -582,7 +587,7 @@ func (e *Engine) prepare(c *call, projectDir, environment string, selectors, exc
 	if err != nil {
 		return nil, err
 	}
-	pipelines, err := p.Select(selectors, excludes)
+	pipelines, err := selection(p)
 	if err != nil {
 		return nil, err
 	}

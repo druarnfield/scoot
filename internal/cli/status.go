@@ -14,10 +14,10 @@ import (
 )
 
 // statusCommand is `scoot status`: each selected pipeline's latest outcome,
-// error and last success, one run's pipelines, or the recent runs, read from
-// the state schema. Its result goes to stdout, as text or as one JSON
-// document; it exits 0 whatever outcomes it shows, and 2 with stdout empty
-// when they could not be read.
+// error and last success, one run's pipelines, the recent runs or one
+// pipeline's history, read from the state schema. Its result goes to stdout,
+// as text or as one JSON document; it exits 0 whatever outcomes it shows, and
+// 2 with stdout empty when they could not be read.
 func (a App) statusCommand(ctx context.Context, args []string) (int, error) {
 	projectDir, environment, format, runID := ".", "", formatText, "\x00"
 	selectors, excludes := []string{}, []string{}
@@ -53,7 +53,7 @@ func (a App) statusCommand(ctx context.Context, args []string) (int, error) {
 
 	result, err := a.Engine(opts).Status(ctx, engine.StatusRequest{
 		ProjectDir: projectDir, Environment: environment, Select: selectors, Exclude: excludes, RunID: runID,
-		Runs: list.runs, Limit: limit,
+		Runs: list.runs, History: list.history, Limit: limit,
 	})
 	if err != nil {
 		return 0, err
@@ -69,6 +69,8 @@ func (a App) statusCommand(ctx context.Context, args []string) (int, error) {
 		out = string(doc) + "\n"
 	case list.runs:
 		out = statusRunsText(result)
+	case result.History != nil:
+		out = statusHistoryText(result)
 	default:
 		out = statusText(result)
 	}
@@ -119,13 +121,8 @@ func statusText(result engine.StatusResult) string {
 	}
 	rows := [][]string{header}
 	for _, p := range result.Pipelines {
-		row := []string{p.Pipeline, statusOutcome(p), clock(p.StartedAt), "-", "-"}
-		if p.DurationMS != nil {
-			row[3] = elapsed(*p.DurationMS)
-		}
-		if p.RowsInserted != nil {
-			row[4] = numtext.Grouped(*p.RowsInserted)
-		}
+		took, in := tookAndRowsIn(p)
+		row := []string{p.Pipeline, statusOutcome(p), clock(p.StartedAt), took, in}
 		if result.Run == nil {
 			row = append(row, clock(p.LastSuccessAt))
 		}
@@ -135,13 +132,12 @@ func statusText(result engine.StatusResult) string {
 	b.WriteString(lines[0])
 	for i, p := range result.Pipelines {
 		b.WriteString(lines[i+1])
-		if why := statusError(p); why != "" {
-			b.WriteString("    " + why + "\n")
+		beneath := beneathPipelineRun(p)
+		if result.Run == nil {
+			beneath = statusError(p)
 		}
-		if result.Run != nil {
-			for _, line := range recordedLines(p.RecordedValues) {
-				b.WriteString("    " + line + "\n")
-			}
+		for _, line := range beneath {
+			b.WriteString("    " + line + "\n")
 		}
 	}
 	return b.String()
@@ -157,6 +153,19 @@ func statusHeader(result engine.StatusResult, count string) string {
 	return header
 }
 
+// tookAndRowsIn are a pipeline run's duration and rows in as a table shows
+// them; - for what there is none of.
+func tookAndRowsIn(p engine.PipelineStatus) (took, in string) {
+	took, in = "-", "-"
+	if p.DurationMS != nil {
+		took = elapsed(*p.DurationMS)
+	}
+	if p.RowsInserted != nil {
+		in = numtext.Grouped(*p.RowsInserted)
+	}
+	return took, in
+}
+
 func statusOutcome(p engine.PipelineStatus) string {
 	if p.Outcome == nil {
 		return "never run"
@@ -164,15 +173,22 @@ func statusOutcome(p engine.PipelineStatus) string {
 	return string(*p.Outcome)
 }
 
-// statusError is the line beneath a failed or interrupted pipeline run.
-func statusError(p engine.PipelineStatus) string {
+// beneathPipelineRun are the lines beneath a pipeline run where all it
+// recorded is shown: its error, then its other values.
+func beneathPipelineRun(p engine.PipelineStatus) []string {
+	return append(statusError(p), recordedLines(p.RecordedValues)...)
+}
+
+// statusError is the line beneath a failed or interrupted pipeline run; none
+// beneath any other.
+func statusError(p engine.PipelineStatus) []string {
 	switch {
 	case p.Error != nil:
-		return fmt.Sprintf("%s: %s", p.Error.Code, oneLine(p.Error.Message))
+		return []string{fmt.Sprintf("%s: %s", p.Error.Code, oneLine(p.Error.Message))}
 	case p.Outcome != nil && *p.Outcome == engine.OutcomeInterrupted:
-		return "interrupted: its run ended before it recorded another outcome"
+		return []string{"interrupted: its run ended before it recorded another outcome"}
 	}
-	return ""
+	return nil
 }
 
 // recordedLines are the other values a pipeline run recorded, one line for

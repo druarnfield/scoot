@@ -40,6 +40,8 @@ var ordinaryWords = map[string]string{
 	"build": "an unstamped build of the engine: dev_build is the code of doctor's warning for one",
 	// Avoided for Full.
 	"reload": "discard_and_reload is an action in plan's JSON contract",
+	// Avoided for Run record.
+	"history": "one pipeline's history, a view of status: the contract's history field and the --history flag, as issues 265 and 275 name them",
 	// Avoided for Definition change.
 	"migration": "a change of the state schema from one version to the next, as the spec and ADRs call it",
 }
