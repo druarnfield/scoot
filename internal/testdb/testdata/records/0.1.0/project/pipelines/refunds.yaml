@@ -1,0 +1,5 @@
+# append, and the pipeline that failed.
+source: shop
+table: shop.refunds
+target: mart.refunds
+strategy: append

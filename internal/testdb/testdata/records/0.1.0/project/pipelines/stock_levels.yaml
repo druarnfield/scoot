@@ -1,0 +1,6 @@
+# group replace: the source holds only the last two days.
+source: shop
+query_file: stock_levels.sql
+target: mart.stock_levels
+strategy: group_replace
+group_by: [stock_date]
