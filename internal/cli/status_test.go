@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/druarnfield/scoot/internal/cli"
@@ -76,6 +77,36 @@ func history() engine.StatusResult {
 	}
 }
 
+// oneRun is a status of one run, whose pipeline runs recorded all there is to
+// record: failed after two stages, succeeded, interrupted by a dead process
+// and skipped.
+func oneRun() engine.StatusResult {
+	h := history()
+	h.Run = &engine.StatusRun{
+		RunID: "0190a2b4-0000-7000-8000-000000000002", Outcome: engine.OutcomeFailed, RunKey: ptr("2024-03-05"),
+		Select: []string{"tag:sales", "ref_regions"}, Exclude: []string{"fact_returns"},
+		StartedAt: "2024-03-05T02:00:00.500Z", FinishedAt: ptr("2024-03-05T03:02:07.000Z"),
+		EngineVersion: "1.4.0", InvokedBy: "etl@loader-1",
+	}
+	h.Pipelines = []engine.PipelineStatus{h.Pipelines[0], h.Pipelines[1], h.Pipelines[3], h.Pipelines[5]}
+	for i := range h.Pipelines {
+		h.Pipelines[i].LastSuccessAt = nil
+	}
+	h.Pipelines[0].RecordedValues = engine.RecordedValues{
+		Strategy: ptr("full"), GroupBy: []string{}, ExtractMS: ptr(int64(80_000)), CheckMS: ptr(int64(12)),
+	}
+	h.Pipelines[1].RecordedValues = engine.RecordedValues{
+		Strategy: ptr("group_replace"), GroupBy: []string{"Order Month", "region"}, Discarded: ptr(false),
+		ExtractMS: ptr(int64(3_600_000)), CheckMS: ptr(int64(950)), LoadMS: ptr(int64(122_000)), ApplyMS: ptr(int64(1_500)),
+		DefinitionChange: ptr("added column channel nvarchar(20); added the clustered index on Order Month"),
+	}
+	h.Pipelines[2].RecordedValues = engine.RecordedValues{Strategy: ptr("append"), GroupBy: []string{}}
+	h.Pipelines[3].RecordedValues = engine.RecordedValues{
+		Strategy: ptr("full"), GroupBy: []string{}, SkipReason: ptr("already succeeded in an earlier run\nunder the run key \"2024-03-05\""),
+	}
+	return h
+}
+
 func TestStatusTextShowsOneRowPerPipelineWithTheErrorBeneath(t *testing.T) {
 	r := statusCommand(statusEngine{result: history()}, nil)
 	if r.code != 0 || r.stderr != "" {
@@ -96,16 +127,7 @@ func TestStatusTextWithNoStateSchemaSaysSoInTheHeader(t *testing.T) {
 }
 
 func TestStatusTextOfOneRunHasTheRunsHeaderAndNoLastSuccess(t *testing.T) {
-	h := history()
-	h.Run = &engine.StatusRun{
-		RunID: "0190a2b4-0000-7000-8000-000000000002", Outcome: engine.OutcomeFailed, RunKey: ptr("2024-03-05"),
-		Select: []string{"tag:sales", "ref_regions"}, Exclude: []string{"fact_returns"},
-		StartedAt: "2024-03-05T02:00:00.500Z", FinishedAt: ptr("2024-03-05T03:02:07.000Z"),
-	}
-	h.Pipelines = []engine.PipelineStatus{h.Pipelines[0], h.Pipelines[1], h.Pipelines[5]}
-	for i := range h.Pipelines {
-		h.Pipelines[i].LastSuccessAt = nil
-	}
+	h := oneRun()
 	var req engine.StatusRequest
 	r := statusCommand(statusEngine{result: h, request: &req}, nil, "--run", h.Run.RunID)
 	if r.code != 0 || r.stderr != "" {
@@ -115,6 +137,28 @@ func TestStatusTextOfOneRunHasTheRunsHeaderAndNoLastSuccess(t *testing.T) {
 		t.Errorf("run_id %q, want %q", req.RunID, h.Run.RunID)
 	}
 	goldenText(t, "status_run.txt", r.stdout)
+}
+
+func TestStatusTextOfARunThatWasAFullRefreshSaysSo(t *testing.T) {
+	h := oneRun()
+	h.Run.FullRefresh = true
+	r := statusCommand(statusEngine{result: h}, nil, "--run", h.Run.RunID)
+	if want := "\nEngine version 1.4.0   full refresh   invoked by etl@loader-1\n"; !strings.Contains(r.stdout, want) {
+		t.Errorf("no line %q in:\n%s", want, r.stdout)
+	}
+}
+
+// Plain status shows what it always has: what a pipeline run recorded
+// besides is in its JSON and under --run.
+func TestPlainStatusTextShowsNoneOfTheOtherRecordedValues(t *testing.T) {
+	h := oneRun()
+	h.Run = nil
+	r := statusCommand(statusEngine{result: h}, nil)
+	for _, text := range []string{"strategy", "stages", "discarded", "definition change", "skip reason"} {
+		if strings.Contains(r.stdout, text) {
+			t.Errorf("plain status shows %q:\n%s", text, r.stdout)
+		}
+	}
 }
 
 func TestStatusPassesItsFlagsToTheEngine(t *testing.T) {
@@ -146,7 +190,8 @@ func TestStatusJSONIsTheResultMarshalled(t *testing.T) {
 	}
 	first := doc["pipelines"].([]any)[0].(map[string]any)
 	for _, key := range []string{"pipeline", "target", "outcome", "run_id", "started_at", "duration_ms", "rows_extracted",
-		"rows_inserted", "rows_deleted", "groups_replaced", "error", "last_success_at"} {
+		"rows_inserted", "rows_deleted", "groups_replaced", "error", "last_success_at",
+		"strategy", "group_by", "discarded", "extract_ms", "check_ms", "load_ms", "apply_ms", "skip_reason", "definition_change"} {
 		if _, ok := first[key]; !ok {
 			t.Errorf("no %s in a pipeline: %v", key, first)
 		}

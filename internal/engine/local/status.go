@@ -72,6 +72,7 @@ func (e *Engine) Status(ctx context.Context, req engine.StatusRequest) (result e
 			RunID: run.RunID, Outcome: engine.Outcome(run.Outcome), RunKey: run.RunKey,
 			Select: run.Selectors, Exclude: run.Excludes,
 			StartedAt: rfc3339(run.StartedAt), FinishedAt: optionalRFC3339(run.FinishedAt),
+			EngineVersion: run.EngineVersion, FullRefresh: run.FullRefresh, InvokedBy: run.InvokedBy,
 		}
 		// --select and --exclude filter the run's pipelines too; a
 		// pipeline no longer in the project is shown unless they are given.
@@ -105,7 +106,7 @@ func (e *Engine) Status(ctx context.Context, req engine.StatusRequest) (result e
 // never run when there is none.
 func pipelineStatus(pipeline, target string, rec *state.Recorded) engine.PipelineStatus {
 	if rec == nil {
-		return engine.PipelineStatus{Pipeline: pipeline, Target: target}
+		return engine.PipelineStatus{Pipeline: pipeline, Target: target, RecordedValues: engine.RecordedValues{GroupBy: []string{}}}
 	}
 	outcome := engine.Outcome(rec.Outcome)
 	runID, started := rec.RunID, rfc3339(rec.StartedAt)
@@ -113,6 +114,7 @@ func pipelineStatus(pipeline, target string, rec *state.Recorded) engine.Pipelin
 		Pipeline: pipeline, Target: rec.Target, Outcome: &outcome, RunID: &runID, StartedAt: &started,
 		RowsExtracted: rec.RowsExtracted, RowsInserted: rec.RowsInserted, RowsDeleted: rec.RowsDeleted, GroupsReplaced: rec.GroupsReplaced,
 		Error: rec.Error, LastSuccessAt: optionalRFC3339(rec.LastSuccessAt),
+		RecordedValues: rec.RecordedValues,
 	}
 	if rec.FinishedAt != nil {
 		ms := rec.FinishedAt.Sub(rec.StartedAt).Milliseconds()

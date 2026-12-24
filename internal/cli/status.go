@@ -70,7 +70,8 @@ func (a App) statusCommand(ctx context.Context, args []string) (int, error) {
 
 // statusText is the text form of a Status result: a header, then one row per
 // pipeline with its error on an indented line beneath a failed or
-// interrupted one. Times are UTC. It adds no fact to the result.
+// interrupted one, and for one run the other values each pipeline run
+// recorded beneath that. Times are UTC. It adds no fact to the result.
 func statusText(result engine.StatusResult) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "scoot status   project %s   environment %s   %s\n", result.Project, result.Environment,
@@ -98,6 +99,11 @@ func statusText(result engine.StatusResult) string {
 			fmt.Fprintf(&b, "   excluded %s", strings.Join(run.Exclude, " "))
 		}
 		b.WriteString("\n")
+		refresh := "no full refresh"
+		if run.FullRefresh {
+			refresh = "full refresh"
+		}
+		fmt.Fprintf(&b, "Engine version %s   %s   invoked by %s\n", run.EngineVersion, refresh, run.InvokedBy)
 	}
 	b.WriteString("\n")
 
@@ -126,6 +132,11 @@ func statusText(result engine.StatusResult) string {
 		if why := statusError(p); why != "" {
 			b.WriteString("    " + why + "\n")
 		}
+		if result.Run != nil {
+			for _, line := range recordedLines(p.RecordedValues) {
+				b.WriteString("    " + line + "\n")
+			}
+		}
 	}
 	return b.String()
 }
@@ -146,6 +157,48 @@ func statusError(p engine.PipelineStatus) string {
 		return "interrupted: its run ended before it recorded another outcome"
 	}
 	return ""
+}
+
+// recordedLines are the other values a pipeline run recorded, one line for
+// each that applies to it: "name: value".
+func recordedLines(v engine.RecordedValues) []string {
+	var lines []string
+	add := func(name, value string) { lines = append(lines, name+": "+oneLine(value)) }
+	if v.SkipReason != nil {
+		add("skip reason", *v.SkipReason)
+	}
+	if v.Strategy != nil {
+		strategy := *v.Strategy
+		if len(v.GroupBy) > 0 {
+			strategy += " by " + strings.Join(v.GroupBy, ", ")
+		}
+		add("strategy", strategy)
+	}
+	var stages []string
+	for _, stage := range []struct {
+		name engine.Stage
+		ms   *int64
+	}{
+		{engine.StageExtract, v.ExtractMS}, {engine.StageCheck, v.CheckMS}, {engine.StageLoad, v.LoadMS}, {engine.StageApply, v.ApplyMS},
+	} {
+		if stage.ms != nil {
+			stages = append(stages, string(stage.name)+" "+elapsed(*stage.ms))
+		}
+	}
+	if len(stages) > 0 {
+		add("stages", strings.Join(stages, ", "))
+	}
+	if v.Discarded != nil {
+		discarded := "no"
+		if *v.Discarded {
+			discarded = "yes"
+		}
+		add("rows discarded", discarded)
+	}
+	if v.DefinitionChange != nil {
+		add("definition change", *v.DefinitionChange)
+	}
+	return lines
 }
 
 // clock is an RFC 3339 time as the status table shows it, to the second;
