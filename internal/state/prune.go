@@ -2,7 +2,6 @@ package state
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -187,8 +186,7 @@ WHERE NOT EXISTS (SELECT 1 FROM _scoot.pipeline_runs AS pr WITH (FORCESEEK) WHER
 // pruneError words a lock wait that ended: how long it was is not from the
 // environment's setting, as it is elsewhere.
 func pruneError(err error) error {
-	var sqlErr *mssql.Error
-	if !errors.As(err, &sqlErr) || !sqlErr.Has(mssql.LockTimeoutNumber) {
+	if !mssql.LockTimedOut(err) {
 		return err
 	}
 	return &mssql.Error{

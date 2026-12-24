@@ -2,7 +2,6 @@ package state
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"time"
 
@@ -109,8 +108,7 @@ func limited(wait time.Duration, tsql string) string {
 // timedOut words a statement that waited too long for a lock by what it
 // waited for. Any other error is returned as it is.
 func timedOut(err error, what string, wait time.Duration) error {
-	var sqlErr *mssql.Error
-	if !errors.As(err, &sqlErr) || !sqlErr.Has(mssql.LockTimeoutNumber) {
+	if !mssql.LockTimedOut(err) {
 		return err
 	}
 	return &mssql.Error{

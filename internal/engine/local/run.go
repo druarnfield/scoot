@@ -516,8 +516,7 @@ func (w *stateWriter) write(ctx context.Context, do func(mssql.Executor) error, 
 		return nil
 	}
 	// A fresh connection would only wait for the same lock again.
-	var sqlErr *mssql.Error
-	if ctx.Err() != nil || errors.As(first, &sqlErr) && sqlErr.Has(mssql.LockTimeoutNumber) {
+	if ctx.Err() != nil || mssql.LockTimedOut(first) {
 		return unwritable(first, format, args...)
 	}
 	if _, err := w.reconnect(ctx); err != nil {

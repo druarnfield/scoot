@@ -575,9 +575,7 @@ func totalRows(how engine.Action, before *int64, deleted, inserted int64) *int64
 // when a statement waited longer than the lock wait for a lock another
 // session holds, apply_failed for anything else.
 func (r *run) applyFailure(err error, format string, args ...any) *failure {
-	var sqlErr *mssql.Error
-	// A lock timeout is looked for among all the errors of the reply.
-	if errors.As(err, &sqlErr) && sqlErr.Has(mssql.LockTimeoutNumber) {
+	if mssql.LockTimedOut(err) {
 		what := fmt.Sprintf(format, args...)
 		return failWith(engine.FailLockTimeout, err,
 			"%s: another session held a lock for longer than the %s scoot waits (the environment's lock_wait_seconds), and scoot never kills a reader",
@@ -602,8 +600,7 @@ func (r *run) versionFailure(err error) *failure {
 // for anything else. The error itself says who that may be, and for how long.
 func (r *run) recordsFailure(err error, format string, args ...any) *failure {
 	code := engine.FailApplyFailed
-	var sqlErr *mssql.Error
-	if errors.As(err, &sqlErr) && sqlErr.Has(mssql.LockTimeoutNumber) {
+	if mssql.LockTimedOut(err) {
 		code = engine.FailLockTimeout
 	}
 	return failWith(code, err, "%s, and nothing was changed in %s", fmt.Sprintf(format, args...), r.Target)

@@ -2,7 +2,6 @@ package state_test
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -65,8 +64,7 @@ func TestNoStatementOnARecordAMigrationHasAlteredWaitsForItsEnd(t *testing.T) {
 			t.Errorf("%s waited for the migration to end", name)
 		}
 		cancel()
-		var sqlErr *mssql.Error
-		if !errors.As(err, &sqlErr) || !sqlErr.Has(mssql.LockTimeoutNumber) {
+		if !mssql.LockTimedOut(err) {
 			t.Errorf("%s: %v, want a lock timeout", name, err)
 			continue
 		}
