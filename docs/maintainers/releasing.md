@@ -60,6 +60,8 @@ It is semver, and the git tag is it with a `v` in front.
    - **Archives**: both archives, from the tested image and the tested `scoot.exe`.
    - **Publish**, only when the other three have passed: it pushes the image, then makes the GitHub release as a draft, uploads both archives and `SHA256SUMS`, and makes it visible.
 
+6. Once it is published, save its records ([below](#saving-a-releases-records)), before another migration is written.
+
 A release is complete only when the image and both archives are there. Look at the first one made by a changed workflow: the notes open with the GCC of `scoot.exe`.
 
 **Nothing is published twice.** If a run fails half way, run it again ("Re-run failed jobs", or all of them): it adds what is missing and replaces nothing.
@@ -78,6 +80,27 @@ A server that cannot reach GHCR takes the image by `docker save` on a machine th
 ### A rehearsal
 
 Run the `Release` workflow by hand on a branch (`gh workflow run release.yml --ref <branch>`). It builds and tests everything and packs both archives, under the version `0.0.0-rehearsal` or the one you give, and leaves them as the run's `archives` artifact. The job that publishes is skipped: it runs only for a pushed tag, and it alone has the rights to write.
+
+## Saving a release's records
+
+Every later engine must load on from what a released one left in the state schema. So the repo holds, for each release, a database that its own published scoot left, and `TestARunGoesOnFromTheRecordsOfEveryRelease` (`internal/engine/local/records_test.go`) restores each, runs every strategy over it with today's engine and reads it with `status`. It runs on every pull request.
+
+`internal/testdb/testdata/records/` has a directory for each release, and `SHA256SUMS`, the checksum of every file in them:
+
+| Path | What it is |
+|---|---|
+| `<version>/project/` | The small project the release ran, whose names are all made up |
+| `<version>/records.sql` | The database it left, as a T-SQL script: the state schema, the targets and the sources, each table with its keys, indexes and rows. `$(database)` stands for the database's name. The login and host name of whoever ran it are replaced by made-up ones |
+
+To save the records of 1.2.3, once it is published:
+
+1. **Copy the project of the last release** to `internal/testdb/testdata/records/1.2.3/project/` and set its `engine` key to 1.2.3.
+2. **Extend it if the release records something new**: a strategy, say. Add the pipeline to the copy and its steps to `saveScenario` in `internal/testdb/records_save_test.go`, which says what the runs are. An older release's records do not have the addition, so the test must ask for it only where it is there.
+3. **Run `make save-records RELEASE=1.2.3`** on Linux, with Docker and `gh` logged in. It downloads the published Linux archive, checks it against the release's `SHA256SUMS`, runs its scoot through the scenario in a database it makes and drops on the test SQL Server, and writes `records.sql` and the checksums. It fails, and writes nothing, if a run does not end as the scenario says, if the database holds something the script cannot (it names it), or if the script does not make the same database again.
+4. **Add the checksum of each migration the release is the first to hold** to `releasedMigrations` in `internal/state/released_test.go`, as an empty string at first: the test then fails and prints it.
+5. **Read `records.sql`** for anything that is not made up, run `make test-one RUN='^TestARunGoesOnFrom' PKG=./internal/engine/local`, and commit.
+
+**A saved file and a released migration are never edited.** `TestSavedRecordsAreAsTheyWereSaved` and `TestAReleasedMigrationIsNeverEdited` compare them with their checksums and need no database. A fault found in an old release's records stays in them: later engines must read what was really written.
 
 ## Rebuilding a released version
 

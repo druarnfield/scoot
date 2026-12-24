@@ -44,7 +44,7 @@ GOLANGCI_LINT_PLATFORM := $(shell go env GOOS)_$(shell go env GOARCH)
 GOLANGCI_LINT_ARCHIVE   = golangci-lint-$(GOLANGCI_LINT_VERSION)-$(subst _,-,$(GOLANGCI_LINT_PLATFORM))
 GOLANGCI_LINT           = $(CURDIR)/.cache/bin/golangci-lint-$(GOLANGCI_LINT_VERSION)
 
-.PHONY: check lint lint-workflows lint-shell test-lint test-databases third-party schemas licences test databases databases-fixtures databases-down database-codepage database-codepage-stop test-integration test-crash test-race test-one test-one-codepage test-one-usage test-oracle-floor test-mssql-write-floor image test-image test-ssas test-ssas-large test-ssas-dropped test-ssas-parity bench-ssas bench-ssas-compare bench-ssas-profile
+.PHONY: check lint lint-workflows lint-shell test-lint test-databases third-party schemas licences test databases databases-fixtures databases-down database-codepage database-codepage-stop test-integration test-crash test-race test-one test-one-codepage test-one-usage save-records test-oracle-floor test-mssql-write-floor image test-image test-ssas test-ssas-large test-ssas-dropped test-ssas-parity bench-ssas bench-ssas-compare bench-ssas-profile
 
 # The build tag that puts the crash-safety tests' stage points into scoot.
 # Nothing that is released is built with it.
@@ -245,6 +245,12 @@ test-mssql-write-floor: databases
 ## test-one-codepage: as test-one, with the Oracle tests reading the opt-in Oracle whose character set is not UTF-8
 test-one-codepage: test-one-usage databases database-codepage
 	$(DATABASE_ENV) SCOOT_TEST_ORACLE_PORT=$(SCOOT_TEST_ORACLE_CODEPAGE_PORT) SCOOT_TEST_ORACLE_SERVICE=FREEPDB1 SCOOT_TEST_ORACLE_TCPS_PORT= go test -count=1 -run '$(value RUN)' $(PKG)
+
+## save-records: save the records of a published release, made by its own scoot (docs/maintainers/releasing.md): make save-records RELEASE=1.2.3
+save-records:
+	@test -n "$(RELEASE)" || { echo "usage: make save-records RELEASE=<version>"; exit 2; }
+	$(MAKE) databases
+	$(DATABASE_ENV) scripts/save-records.sh '$(RELEASE)'
 
 test-one-usage:
 	@test -n '$(value RUN)' && test -n "$(PKG)" \

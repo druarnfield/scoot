@@ -87,6 +87,7 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 			"version rules":   {"is a **minor** release", "is a **patch** release"},
 			"moving Go":       {"GO_VERSION", "GO_SHA256"},
 			"a rehearsal":     {"rehearsal"},
+			"saved records":   {"make save-records RELEASE=", "releasedMigrations", "never edited"},
 			"licences":        {"`NOTICE`", "Apache License 2.0", "contributed under that upstream's licence"},
 		}},
 	}

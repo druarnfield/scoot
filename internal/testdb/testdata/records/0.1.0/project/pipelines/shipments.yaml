@@ -1,0 +1,6 @@
+# append, and the pipeline whose runs were interrupted and killed.
+source: shop
+table: shop.shipments
+target: mart.shipments
+strategy: append
+clustered_index: [shipment_id]

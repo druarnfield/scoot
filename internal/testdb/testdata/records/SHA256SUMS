@@ -1,0 +1,9 @@
+e1c07cd7a9fbf867fb4da1fd23a1f1b7ddc6b32f8b9c9a924e38c32402a24c65  0.1.0/project/pipelines/customers.yaml
+37f1724f065f6fec65a358bda1caa2c996ac6de9356b1ddeb4914e3268f615fa  0.1.0/project/pipelines/payments.yaml
+8c66207d1d9f4a0b46a374963381fd41bb6ff1065fcb5abf4eabc5ee0168a75f  0.1.0/project/pipelines/refunds.yaml
+73de21af753b8a83a05a6322e95187854ca6944ab5bc8d97fc17d5c20a0a36db  0.1.0/project/pipelines/shipments.yaml
+e5ac223ac2bedee39e5cd5100da3d3b35efaa7148f44e77d2c325c6680d1d0de  0.1.0/project/pipelines/stock_levels.yaml
+9685f4b2d003c30eef242c4d6a25e0c220fbfef5eb6fb8f1d0dea8a75886fce1  0.1.0/project/queries/stock_levels.sql
+b85b68a85f0f7400a2760ad742c66a243232b14256cf19ec5df03be2197be4f2  0.1.0/project/scoot_project.yaml
+e00638931bb7db99b2ba81dbedb0e175c046820d0e51fdbe66a95fb011cbe365  0.1.0/project/sources/shop.yaml
+45a189807cf78dff57901ccae358c4f10f9f0202f8ecba56ffaf594b3f3c96b1  0.1.0/records.sql
