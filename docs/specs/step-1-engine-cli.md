@@ -498,7 +498,7 @@ A renamed pipeline keeps its target: the row is found by target and `pipeline` i
 4. On failure, the control transaction rolls back and a separate statement marks the row `failed` with the error. A pipeline that could not take its lock is `failed`, not `skipped`.
 5. The `runs` row is closed at the end. A run is `failed` when any pipeline run failed and `succeeded` otherwise, including when every pipeline was skipped.
 
-**Creating and migrating.** `run` creates `_scoot` when it is missing and applies missing migrations in order, in one transaction under an application lock, at its start. `plan`, `status` and `doctor` never write. A schema newer than the engine: every command refuses, naming both versions. A schema older: `plan` and `status` refuse and say the next `run` will migrate it.
+**Creating and migrating.** `run` creates `_scoot` when it is missing and applies missing migrations in order, in one transaction under an application lock, at its start. `plan`, `status` and `doctor` never write. A schema newer than the engine: `run`, `plan` and `status` refuse, naming both versions; `doctor` fails its `state_schema` check, naming both, reads none of scoot's records and goes on with its other checks. A schema older: `plan` and `status` refuse and say the next `run` will migrate it.
 
 **A missing state schema.** The schema is missing when there is no `_scoot.schema_version` table; an empty `_scoot` schema created ahead of time counts as missing. `run` creates the schema only when it is absent, then migrates from zero. A `_scoot` schema holding other tables but no `schema_version` gets no special handling: the first migration fails with the SQL Server error. `plan` and `status` treat a missing schema as holding no records and say in their header that it does not exist and the first `run` creates it:
 
@@ -699,7 +699,7 @@ A **check** is something this container needs in order to run and that can be te
 | `memory_limit` | The engine | Always. Reports the DuckDB memory limit in effect | Yes |
 | `env_var_set` | The variable's name | Each variable the project's sources and the chosen environment refer to is set. Names only, never values | No |
 | `environment_connects` | The environment | The environment's instance connects | No |
-| `state_schema` | The environment | The state schema is missing (by the definition in section 10; the message says the first run creates it), older than the engine (the next run migrates it) or current (the message gives its version). Fails only when it is newer than the engine | No |
+| `state_schema` | The environment | The state schema is missing (by the definition in section 10; the message says the first run creates it), older than the engine (the next run migrates it) or current (the message gives its version). Fails when it is newer than the engine, naming both versions, or when its version cannot be read. Under a newer schema `doctor` reads none of scoot's records and makes its other checks, and the `target_without_pipeline` warning is left out | No |
 | `database_exists` | The database | Once for each distinct database the environment's default or any pipeline's target names: the database exists. Scoot never creates one. A pass reports the recovery model (`exists; recovery model SIMPLE`) | No |
 | `create_schema_right` | The environment | Only where `create_schemas` is true, or `_scoot` is missing: the login may create a schema | No |
 | `source_connects` | The source | Every source in the project connects and answers a trivial query | No |
