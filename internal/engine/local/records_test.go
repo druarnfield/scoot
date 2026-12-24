@@ -1,0 +1,343 @@
+package local_test
+
+import (
+	"context"
+	"encoding/json"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/druarnfield/scoot/internal/engine"
+	"github.com/druarnfield/scoot/internal/engine/local"
+	"github.com/druarnfield/scoot/internal/mssql"
+	"github.com/druarnfield/scoot/internal/testdb"
+)
+
+// savedKey is the run key the saved records hold: customers, payments and
+// stock_levels succeeded under it, refunds did not.
+const savedKey = "nightly-2026-12-02"
+
+// savedRun is a run of the saved records as it was before today's engine saw
+// it, read from the tables themselves.
+type savedRun struct {
+	id, outcome string
+	key         *string
+	selectors   []string
+	excludes    []string
+	started     time.Time
+	pipelines   []savedPipelineRun
+}
+
+type savedPipelineRun struct {
+	run, pipeline, target, outcome string
+	started                        time.Time
+	finished                       *time.Time
+	extracted, inserted            any
+	errorCode, errorMessage        string
+}
+
+// saved reads every run of the saved records, oldest first. It names only
+// columns no migration may take away.
+func saved(t *testing.T, r *testdb.SavedRecords) []savedRun {
+	t.Helper()
+	ctx := context.Background()
+	rows, err := r.Query(ctx, "SELECT run_id, outcome, run_key, selectors, excludes, started_at FROM _scoot.runs ORDER BY started_at")
+	if err != nil {
+		t.Fatal(err)
+	}
+	list := func(v any) []string {
+		out := []string{}
+		if err := json.Unmarshal([]byte(mssql.String(v)), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	var runs []savedRun
+	for _, row := range rows {
+		run := savedRun{id: mssql.String(row[0]), outcome: mssql.String(row[1]), selectors: list(row[3]), excludes: list(row[4]), started: mssql.Time(row[5])}
+		if !mssql.Null(row[2]) {
+			key := mssql.String(row[2])
+			run.key = &key
+		}
+		of, err := r.Query(ctx, `SELECT pipeline, target, outcome, started_at, finished_at, rows_extracted, rows_inserted, error_code, error_message
+FROM _scoot.pipeline_runs WHERE run_id = N'`+run.id+`' ORDER BY pipeline`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range of {
+			p := savedPipelineRun{
+				run: run.id, pipeline: mssql.String(row[0]), target: mssql.String(row[1]), outcome: mssql.String(row[2]),
+				started: mssql.Time(row[3]), extracted: row[5], inserted: row[6],
+			}
+			if !mssql.Null(row[4]) {
+				at := mssql.Time(row[4])
+				p.finished = &at
+			}
+			if !mssql.Null(row[7]) {
+				p.errorCode, p.errorMessage = mssql.String(row[7]), mssql.String(row[8])
+			}
+			run.pipelines = append(run.pipelines, p)
+		}
+		runs = append(runs, run)
+	}
+	return runs
+}
+
+// checkShown checks a status's entry against the saved pipeline run: what was
+// left running shows as interrupted, and the rest as it was recorded.
+func checkShown(t *testing.T, got engine.PipelineStatus, want savedPipelineRun) {
+	t.Helper()
+	outcome := want.outcome
+	if outcome == "running" {
+		outcome = "interrupted"
+	}
+	if got.Pipeline != want.pipeline || got.Target != want.target || got.RunID == nil || *got.RunID != want.run ||
+		got.Outcome == nil || string(*got.Outcome) != outcome {
+		t.Errorf("status shows %+v, want the saved %s of %s in run %s", got, outcome, want.pipeline, want.run)
+		return
+	}
+	if !parsed(t, got.StartedAt).Equal(want.started) {
+		t.Errorf("%s in run %s: started at %s, want %s", want.pipeline, want.run, *got.StartedAt, want.started)
+	}
+	if want.finished != nil && (got.DurationMS == nil || *got.DurationMS != want.finished.Sub(want.started).Milliseconds()) {
+		t.Errorf("%s in run %s: duration %v, want from %s to %s", want.pipeline, want.run, got.DurationMS, want.started, want.finished)
+	}
+	for name, pair := range map[string]struct {
+		got  *int64
+		want any
+	}{"rows_extracted": {got.RowsExtracted, want.extracted}, "rows_inserted": {got.RowsInserted, want.inserted}} {
+		if (pair.got == nil) != mssql.Null(pair.want) || (pair.got != nil && *pair.got != mssql.Int(pair.want)) {
+			t.Errorf("%s in run %s: %s = %v, want %v", want.pipeline, want.run, name, pair.got, pair.want)
+		}
+	}
+	switch {
+	case (got.Error != nil) != (want.errorCode != ""):
+		t.Errorf("%s in run %s: error %+v, want %q", want.pipeline, want.run, got.Error, want.errorCode)
+	case got.Error != nil && (string(got.Error.Code) != want.errorCode || got.Error.Message != want.errorMessage):
+		t.Errorf("%s in run %s: error %+v, want %s: %s", want.pipeline, want.run, got.Error, want.errorCode, want.errorMessage)
+	}
+}
+
+// upgrade is today's engine over the saved records of a release.
+type upgrade struct {
+	t   *testing.T
+	ctx context.Context
+	r   *testdb.SavedRecords
+	eng engine.Engine
+	// before is the saved runs, as they were when they were restored.
+	before []savedRun
+}
+
+// run runs the saved project and checks each pipeline's outcome.
+func (u *upgrade) run(want string, req engine.RunRequest) engine.RunResult {
+	u.t.Helper()
+	req.ProjectDir = u.r.ProjectDir
+	result, err := u.eng.Run(u.ctx, req)
+	if err != nil {
+		u.t.Fatal(err)
+	}
+	if got := outcomes(result); got != want {
+		for _, p := range result.Pipelines {
+			if p.Error != nil {
+				u.t.Logf("%s: %s", p.Pipeline, p.Error.Message)
+			}
+		}
+		u.t.Fatalf("the run: %s, want %s", got, want)
+	}
+	return result
+}
+
+func (u *upgrade) status(runID string) engine.StatusResult {
+	u.t.Helper()
+	result, err := u.eng.Status(u.ctx, engine.StatusRequest{ProjectDir: u.r.ProjectDir, RunID: runID})
+	if err != nil {
+		u.t.Fatal(err)
+	}
+	return result
+}
+
+// savedRows is how holds writes a row of each target.
+var savedRows = map[string]string{
+	"customers":    "CONCAT(customer_id, ':', country, ':', region COLLATE DATABASE_DEFAULT)",
+	"payments":     "CONCAT(payment_id, ':', amount)",
+	"refunds":      "CONCAT(refund_id, ':', reason)",
+	"shipments":    "CONCAT(shipment_id, ':', carrier)",
+	"stock_levels": "CONCAT(CONVERT(char(10), stock_date, 23), ':', item, ':', on_hand)",
+}
+
+// holds checks every row of a target, in order: a row loaded twice shows
+// twice.
+func (u *upgrade) holds(target, want string) {
+	u.t.Helper()
+	found, err := u.r.Query(u.ctx, "SELECT "+savedRows[target]+" AS r FROM mart."+target+" ORDER BY 1")
+	if err != nil {
+		u.t.Fatal(err)
+	}
+	var list []string
+	for _, row := range found {
+		list = append(list, mssql.String(row[0]))
+	}
+	if got := strings.Join(list, " "); got != want {
+		u.t.Errorf("mart.%s holds %q, want %q", target, got, want)
+	}
+}
+
+// holdsWhatThisIsAbout fails when the saved records lack an outcome, or a run
+// a killed process left.
+func (u *upgrade) holdsWhatThisIsAbout() {
+	u.t.Helper()
+	var found []string
+	for _, run := range u.before {
+		for _, p := range run.pipelines {
+			found = append(found, p.outcome)
+		}
+	}
+	for _, outcome := range []string{"succeeded", "failed", "skipped", "interrupted", "running"} {
+		if !slices.Contains(found, outcome) {
+			u.t.Fatalf("the saved records hold no pipeline run that is %s: %v", outcome, found)
+		}
+	}
+	if last := u.before[len(u.before)-1]; last.outcome != "running" {
+		u.t.Fatalf("the last saved run is %s, want one left running", last.outcome)
+	}
+}
+
+// showsTheLatest checks a pipeline's entry in plain status against its latest
+// saved run and its latest saved success.
+func (u *upgrade) showsTheLatest(status engine.StatusResult, pipeline string) {
+	u.t.Helper()
+	var latest savedPipelineRun
+	var success *time.Time
+	for _, run := range u.before {
+		for _, p := range run.pipelines {
+			if p.pipeline != pipeline {
+				continue
+			}
+			latest = p
+			if p.outcome == "succeeded" {
+				success = p.finished
+			}
+		}
+	}
+	got := shown(u.t, status, pipeline)
+	checkShown(u.t, got, latest)
+	if success == nil || !parsed(u.t, got.LastSuccessAt).Equal(*success) {
+		u.t.Errorf("%s last succeeded at %v, want %v", pipeline, got.LastSuccessAt, success)
+	}
+}
+
+// showsTheRun checks status --run of a saved run against it.
+func (u *upgrade) showsTheRun(want savedRun) {
+	u.t.Helper()
+	got := u.status(want.id)
+	outcome := want.outcome
+	if outcome == "running" {
+		outcome = "interrupted"
+	}
+	h := got.Run
+	if h == nil {
+		u.t.Fatalf("status --run %s shows no run", want.id)
+	}
+	if h.RunID != want.id || string(h.Outcome) != outcome || !reflect.DeepEqual(h.RunKey, want.key) ||
+		!slices.Equal(h.Select, want.selectors) || !slices.Equal(h.Exclude, want.excludes) || !parsed(u.t, &h.StartedAt).Equal(want.started) {
+		u.t.Errorf("status --run shows %+v, want %+v with the outcome %s", h, want, outcome)
+	}
+	if len(got.Pipelines) != len(want.pipelines) {
+		u.t.Fatalf("status --run %s shows %d pipelines, want %d", want.id, len(got.Pipelines), len(want.pipelines))
+	}
+	for i, p := range want.pipelines {
+		checkShown(u.t, got.Pipelines[i], p)
+	}
+}
+
+// nextNight puts the third batch in the sources, which let go of the second.
+func (u *upgrade) nextNight() {
+	u.t.Helper()
+	for _, tsql := range []string{
+		"DELETE FROM shop.customers WHERE customer_id = 2",
+		"INSERT INTO shop.customers (customer_id, name, country, region) VALUES (4, N'Marama Reid', N'NZ', 'Otago')",
+		"DELETE FROM shop.payments; INSERT INTO shop.payments VALUES (5, 50.75, '2026-12-03T08:15:00')",
+		"DELETE FROM shop.refunds; INSERT INTO shop.refunds VALUES (4, N'late')",
+		"DELETE FROM shop.shipments; INSERT INTO shop.shipments VALUES (5, N'west')",
+		"DELETE FROM shop.stock_levels; INSERT INTO shop.stock_levels VALUES ('2026-12-02', N'lamp', 6), ('2026-12-03', N'lamp', 5), ('2026-12-03', N'desk', 1)",
+	} {
+		if _, err := u.r.Exec(u.ctx, tsql); err != nil {
+			u.t.Fatalf("%s: %v", tsql, err)
+		}
+	}
+}
+
+// The compatibility contract (spec #265, section 2): over the records and
+// targets a released engine left, with its project as it was, every strategy
+// goes on where that engine stopped. Nothing asks for a full refresh, no row
+// is loaded twice or missed, the run key still skips and status still shows
+// the old runs.
+//
+// It reaches the engine through its interface alone and starts with a run, so
+// that a state schema the engine migrates needs no change here. The records
+// are made by TestSaveRecords (docs/maintainers/releasing.md, "Saving a
+// release's records").
+func TestARunGoesOnFromTheRecordsOfEveryRelease(t *testing.T) {
+	t.Parallel()
+	for _, release := range testdb.SavedReleases() {
+		t.Run(release, func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+			defer cancel()
+			r := testdb.RestoreRecords(t, release)
+			u := &upgrade{t: t, ctx: ctx, r: r, eng: local.New(engine.Options{LookupEnv: env(r.Env())}), before: saved(t, r)}
+			u.holdsWhatThisIsAbout()
+
+			// A pipeline that succeeded under the saved key is skipped under
+			// it. This is the first run, the one that migrates.
+			skipped := u.run("payments:skipped", engine.RunRequest{RunKey: savedKey, Select: []string{"payments"}})
+			if skip := skipped.Pipelines[0].Skip; skip == nil || skip.Code != engine.SkipRunKey {
+				t.Errorf("payments was skipped for %+v, want the run key", skip)
+			}
+			u.holds("payments", "1:10.50 2:20.00 3:30.25 4:40.00")
+
+			// Status shows the saved runs: plain, each other pipeline's
+			// latest; and with --run every one, the dead one interrupted.
+			status := u.status("")
+			for _, pipeline := range []string{"customers", "refunds", "shipments", "stock_levels"} {
+				u.showsTheLatest(status, pipeline)
+			}
+			for _, run := range u.before {
+				u.showsTheRun(run)
+			}
+
+			// The retry under the saved key: what succeeded is skipped, and
+			// the failed and the killed pipeline load the batch they missed.
+			u.run("customers:skipped payments:skipped refunds:succeeded shipments:succeeded stock_levels:skipped", engine.RunRequest{RunKey: savedKey})
+			u.holds("payments", "1:10.50 2:20.00 3:30.25 4:40.00")
+			u.holds("refunds", "1:damaged 2:late 3:wrong item")
+			u.holds("shipments", "1:north 2:south 3:north 4:east")
+
+			// The next night, every strategy with new rows. The sources no
+			// longer hold what the released engine loaded, so a target loaded
+			// from nothing would lack it.
+			u.nextNight()
+			u.run("customers:succeeded payments:succeeded refunds:succeeded shipments:succeeded stock_levels:succeeded", engine.RunRequest{RunKey: "nightly-2026-12-03"})
+			u.holds("customers", "1:NZ:Waikato 3:AU:Tasmania 4:NZ:Otago")
+			u.holds("payments", "1:10.50 2:20.00 3:30.25 4:40.00 5:50.75")
+			u.holds("refunds", "1:damaged 2:late 3:wrong item 4:late")
+			u.holds("shipments", "1:north 2:south 3:north 4:east 5:west")
+			// The days the source has let go of are still there, and
+			// 2026-12-02 is replaced: the released engine loaded 5 lamps.
+			u.holds("stock_levels", "2026-11-30:lamp:9 2026-12-01:desk:4 2026-12-01:lamp:7 2026-12-02:lamp:6 2026-12-03:desk:1 2026-12-03:lamp:5")
+
+			// Nor would the run after it ask for anything.
+			plan, err := u.eng.Plan(ctx, engine.PlanRequest{ProjectDir: r.ProjectDir})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, p := range plan.Pipelines {
+				if p.Outcome != engine.PlanWouldRun || p.FirstRun || len(p.DefinitionChanges) != 0 {
+					t.Errorf("plan of %s: %+v", p.Pipeline, p)
+				}
+			}
+		})
+	}
+}

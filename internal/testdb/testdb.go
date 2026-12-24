@@ -426,7 +426,9 @@ func (f *Fixture) drop() {
 
 // Env is the variables a test project's files refer to: where SQL Server
 // 2019 is, and where SQL Server 2017 is when there is one.
-func (f *Fixture) Env() map[string]string {
+func (f *Fixture) Env() map[string]string { return serverEnv() }
+
+func serverEnv() map[string]string {
 	cfg, _ := MSSQL(Database())
 	vars := map[string]string{
 		EnvMSSQLHost:     cfg.Host,
