@@ -84,6 +84,10 @@ _Avoid_: Cursor, bookmark, high-water mark, checkpoint
 The most recent periods that a pipeline run reads again in case the source has changed them, counted back from the newest period loaded.
 _Avoid_: Lookback, overlap, date range
 
+**Reread**:
+A pipeline run that is asked to read again rows that earlier runs have read, discarding nothing from the target. Only merge and group replace allow it.
+_Avoid_: Refresh (a full refresh discards the target's rows), backfill, reset, replay
+
 **Fingerprint**:
 A hash and row count that stand for all the rows of one group, by which a pipeline run tells whether the group has changed since it was last loaded. It is load state.
 _Avoid_: Checksum, signature (a signature proves who sent a message), row hash (a fingerprint covers a group)
