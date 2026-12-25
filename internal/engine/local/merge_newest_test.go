@@ -168,6 +168,161 @@ func TestANULLWatermarkFailsUnderNewestAndLoadsUnderFail(t *testing.T) {
 	}
 }
 
+// A row dated more than a day ahead of scoot's clock would be the newest of its
+// key on every run, so it fails the pipeline run under newest before anything
+// is sent, on a first run, a later one and a full refresh, whether its key has
+// other rows or not. A row less than a day ahead loads, and so does a far one
+// under fail (#286, section 3, rule 3).
+func TestADateFarAheadFailsUnderNewestAndLoadsUnderFail(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	const far = "(N'a1', N'v9', '2062-01-01'), (N'b1', N'v9', '2062-01-02'), (N'c1', N'v9', '2062-01-03'), (N'd1', N'v9', '2062-01-04'), (N'e1', N'v9', '2062-01-05'), (N'f1', N'v9', '2062-01-06'), (N'g1', N'v9', '2062-01-06')"
+	versions(f, "(N'a1', N'v1', '2026-01-01'), "+far)
+	dir := projectOf(t, f, map[string]string{"dst": newestPipeline(f, "changed_at")})
+	fails := func(when string, result engine.RunResult, err error) {
+		t.Helper()
+		p := failedPipeline(t, result, err, engine.FailCheckFailed)
+		says(t, p.Error.Message, "changed_at", "7 rows hold a date more than a day ahead of scoot's clock", "newest", "nothing was written",
+			"2062-01-01 00:00:00, 2062-01-02 00:00:00, 2062-01-03 00:00:00, 2062-01-04 00:00:00, 2062-01-05 00:00:00, …")
+		if strings.Contains(p.Error.Message, "2062-01-06") {
+			t.Errorf("%s: the message shows more than five dates: %s", when, p.Error.Message)
+		}
+		if p.CheckMS != nil || p.LoadMS != nil || p.ApplyMS != nil || p.RowsInserted != nil {
+			t.Errorf("%s: the pipeline run got further than its check: %+v", when, p)
+		}
+		if exists(t, f, "scoot_load_dst") {
+			t.Errorf("%s: the load table is there", when)
+		}
+	}
+	result, _, err := runIn(t, f, dir)
+	fails("a first run", result, err)
+	if exists(t, f, "dst") {
+		t.Error("the failed first run made the target")
+	}
+
+	f.Exec("DELETE FROM " + f.Table("src") + " WHERE note = N'v9'")
+	first, _, err := runIn(t, f, dir)
+	succeeded(t, first, err)
+	before := loadStateOf(f, "dst")
+	addVersions(f, far)
+	unchanged := func(when string) {
+		t.Helper()
+		if got := notes(f); got != "a1=v1" {
+			t.Errorf("%s: the target holds %s, want it as it was, a1=v1", when, got)
+		}
+		if got := loadStateOf(f, "dst"); strings.Join(got, "\n") != strings.Join(before, "\n") {
+			t.Errorf("%s: the load state is %q, want it as it was, %q", when, got, before)
+		}
+	}
+	result, _, err = runIn(t, f, dir)
+	fails("a later run", result, err)
+	unchanged("a later run")
+	result, _, err = refresh(t, f, dir)
+	fails("a full refresh", result, err)
+	unchanged("a full refresh")
+
+	// A row with no value and one dated far ahead are both said.
+	f.Exec("DELETE FROM " + f.Table("src") + " WHERE note = N'v9' AND code <> N'a1'")
+	addVersions(f, "(N'h1', N'v1', NULL)")
+	result, _, err = runIn(t, f, dir)
+	p := failedPipeline(t, result, err, engine.FailCheckFailed)
+	says(t, p.Error.Message, "1 row holds NULL", "1 row holds a date more than a day ahead", "2062-01-01 00:00:00")
+	unchanged("with a NULL beside it")
+
+	// Less than a day ahead is an ordinary date.
+	f.Exec("DELETE FROM " + f.Table("src") + " WHERE note = N'v9' OR changed_at IS NULL")
+	f.Exec("INSERT INTO " + f.Table("src") + " VALUES (N'a1', N'v2', DATEADD(hour, 23, SYSUTCDATETIME()))")
+	near, _, err := runIn(t, f, dir)
+	succeeded(t, near, err)
+	if got := notes(f); got != "a1=v2" {
+		t.Errorf("the target holds %s, want a1=v2", got)
+	}
+
+	// An hour past the limit is not, and without newest it loads as before.
+	f.Exec("INSERT INTO " + f.Table("src") + " VALUES (N'i1', N'v1', DATEADD(hour, 25, SYSUTCDATETIME()))")
+	result, _, err = runIn(t, f, dir)
+	p = failedPipeline(t, result, err, engine.FailCheckFailed)
+	says(t, p.Error.Message, "1 row holds a date more than a day ahead")
+	plain := projectOf(t, f, map[string]string{"dst": strings.Replace(newestPipeline(f, "changed_at"), "duplicate_keys: newest\n", "", 1)})
+	f.Exec("DELETE FROM " + f.Table("src") + " WHERE note = N'v1' AND code = N'a1'")
+	loaded, sink, err := runIn(t, f, plain)
+	succeeded(t, loaded, err)
+	if got := notes(f); got != "a1=v2 i1=v1" {
+		t.Errorf("the target holds %s, want a1=v2 i1=v1", got)
+	}
+	says(t, closing(t, sink), "will be read again on every run: 1 dated more than a day ahead")
+}
+
+// A number has no limit: one far above the others is the newest of its key.
+func TestANumberFarAboveTheOthersIsLoadedUnderNewest(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	f.Exec("CREATE TABLE " + f.Table("src") + " (code nvarchar(10) NOT NULL, note nvarchar(5) NOT NULL, mark bigint NOT NULL)")
+	f.Exec("INSERT INTO " + f.Table("src") + " VALUES (N'a1', N'v1', 1), (N'a1', N'v2', 999999999999999999)")
+	result, _, err := runIn(t, f, projectOf(t, f, map[string]string{"dst": newestPipeline(f, "mark")}))
+	succeeded(t, result, err)
+	if got := notes(f); got != "a1=v2" {
+		t.Errorf("the target holds %s, want a1=v2", got)
+	}
+}
+
+// The limit is of the source's value, before an override rounds it to a time
+// under the limit or makes it text.
+func TestADateFarAheadFailsUnderNewestWhateverAnOverrideMakesOfIt(t *testing.T) {
+	t.Parallel()
+	for _, override := range []string{"date", "varchar(30)"} {
+		t.Run(override, func(t *testing.T) {
+			t.Parallel()
+			f := testdb.New(t)
+			// Just past the limit, which as a date is midnight and may be
+			// under it.
+			versions(f, "(N'a1', N'v1', '2026-01-01')")
+			f.Exec("INSERT INTO " + f.Table("src") + " VALUES (N'b1', N'v1', DATEADD(minute, 24 * 60 + 30, SYSUTCDATETIME()))")
+			dir := projectOf(t, f, map[string]string{"dst": newestPipeline(f, "changed_at") + "columns:\n  changed_at:\n    type: " + override + "\n"})
+			result, _, err := runIn(t, f, dir)
+			p := failedPipeline(t, result, err, engine.FailCheckFailed)
+			says(t, p.Error.Message, "1 row holds a date more than a day ahead")
+			if exists(t, f, "dst") {
+				t.Error("the failed first run made the target")
+			}
+		})
+	}
+}
+
+// The same from Oracle, by a date and a timestamp of nine digits, which is
+// staged as the text Oracle prints, also under an override that rounds it.
+func TestADateFarAheadFromOracleFailsUnderNewest(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	o := testdb.NewOracle(t)
+	pipelines := map[string]string{}
+	for name, c := range map[string]struct{ typ, columns string }{
+		"by_date":    {"DATE", ""},
+		"by_time":    {"TIMESTAMP(9)", ""},
+		"by_rounded": {"TIMESTAMP(9)", "columns:\n  mark:\n    type: date\n"},
+	} {
+		table := o.CreateTable("SRC_"+strings.ToUpper(name), "CODE NUMBER(9) NOT NULL, NOTE VARCHAR2(5) NOT NULL, MARK "+c.typ)
+		o.Exec("INSERT INTO " + table + " VALUES (1, 'v1', DATE '2026-01-01')")
+		o.Exec("INSERT INTO " + table + " VALUES (2, 'v1', DATE '2062-01-01')")
+		pipelines[name] = "source: ora\ntable: " + table + "\ntarget: " + f.Table(name) + "\nstrategy: merge\nkey: [code]\nwatermark: mark\nduplicate_keys: newest\n" + c.columns
+	}
+	dir, vars := oracleProject(t, f, o, pipelines)
+	result, err := oracleRun(t, vars, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range result.Pipelines {
+		if p.Error == nil || p.Error.Code != engine.FailCheckFailed {
+			t.Errorf("%s: %+v, want a failed check", p.Pipeline, p.Error)
+			continue
+		}
+		says(t, p.Error.Message, "1 row holds a date more than a day ahead", "2062-01-01")
+		if exists(t, f, p.Pipeline) {
+			t.Errorf("%s: the failed first run made the target", p.Pipeline)
+		}
+	}
+}
+
 // What is newest is decided by the source's value, as the watermark is: an
 // override of the column can round two values to one, or to a type of another
 // order. The target has the declared columns and no other, however the load

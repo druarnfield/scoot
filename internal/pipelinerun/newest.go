@@ -8,6 +8,7 @@ import (
 	"github.com/druarnfield/scoot/internal/engine"
 	"github.com/druarnfield/scoot/internal/plan"
 	"github.com/druarnfield/scoot/internal/project"
+	"github.com/druarnfield/scoot/internal/source"
 	"github.com/druarnfield/scoot/internal/sqltext"
 )
 
@@ -20,23 +21,53 @@ type newestRow struct {
 	// each row's place in the order of the watermark's values; empty where the
 	// load table's watermark column has that order itself.
 	rank string
+	// ahead is the rows of the extract dated more than a day ahead, which
+	// fail the check: nil when there are none.
+	ahead *definition.Violation
 }
 
 // newestBy settles that for one staged extract. It is called before the check
 // converts the extract: a column override can round two values of the watermark
 // to one, or give the column a type of another order, text for one. The rows
 // of such a column are ranked by the source's value, in a column of their own.
+//
+// A row dated far ahead would be the newest of its key on every run, and the
+// real changes to the key would be left out. Those rows are counted here, by
+// the source's value too, for the check to report.
 func (r *run) newestBy(ctx context.Context, stage string, def definition.Definition, w *plan.Watermark) (*newestRow, error) {
 	if w == nil || r.Pipeline.File.DuplicateKeys != project.DuplicatesNewest {
 		return nil, nil
 	}
 	n := &newestRow{column: w.Column.Name}
-	if at := def.Find(n.column); at < 0 || def.Columns[at].Declared == nil {
+	at := def.Find(n.column)
+	if at < 0 {
+		return n, nil
+	}
+	declared := def.Columns[at].Declared != nil
+	if !declared && w.Family != source.FamilyDatetime {
 		return n, nil
 	}
 	value, err := stagedValue(ctx, r.DB, stage, w.Column, w.Family)
 	if err != nil {
 		return nil, err
+	}
+	if w.Family == source.FamilyDatetime {
+		c := def.Columns[at]
+		found, err := offended(ctx, r.DB, stage, []definition.Check{{
+			Column: c.Name, Type: c.Written(), Kind: definition.CheckWatermarkAhead,
+			Offends: pastLimit(value, r.aheadLimit()),
+			// As the source gave it; a sign or a space leads Oracle's text.
+			Shows: "ltrim(CAST(" + sqltext.DuckName(w.Column.Name) + " AS VARCHAR))",
+		}})
+		if err != nil {
+			return nil, err
+		}
+		if len(found) > 0 {
+			n.ahead = &found[0]
+		}
+	}
+	if !declared {
+		return n, nil
 	}
 	n.rank = "scoot_rank"
 	for def.Find(n.rank) >= 0 {
@@ -61,6 +92,14 @@ func (n *newestRow) watermark() string {
 		return ""
 	}
 	return n.column
+}
+
+// farAhead is what the check is to report of rows dated far ahead.
+func (n *newestRow) farAhead() []definition.Violation {
+	if n == nil || n.ahead == nil {
+		return nil
+	}
+	return []definition.Violation{*n.ahead}
 }
 
 // ranked is the load table's definition, and the extract column that fills

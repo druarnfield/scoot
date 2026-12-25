@@ -13,8 +13,25 @@ import (
 
 // aheadAllowed is how far ahead of scoot's clock, in UTC, a date can be and
 // still be the watermark: a day, so that a source that keeps local time needs
-// no time zone. A date further ahead would hide every row before it.
+// no time zone. A date further ahead would hide every row before it. Nor does
+// a merge that keeps the newest row of each key take such a row.
 const aheadAllowed = 24 * time.Hour
+
+// aheadLimit is the latest date that is not too far ahead, the same for the
+// whole pipeline run: the rows the watermark passes over and the rows such a
+// merge refuses are then the same ones.
+func (r *run) aheadLimit() time.Time {
+	if r.limit.IsZero() {
+		r.limit = time.Now().UTC().Add(aheadAllowed)
+	}
+	return r.limit
+}
+
+// pastLimit is the DuckDB predicate for a date past the limit, of the value
+// stagedValue gives.
+func pastLimit(value string, limit time.Time) string {
+	return value + " > TIMESTAMP " + sqltext.String(limit.Format(source.WatermarkTime))
+}
 
 // takeWatermark is the watermark this pipeline run records: the greatest
 // value among the rows it extracted, never the source's own greatest and
@@ -32,7 +49,7 @@ func (r *run) takeWatermark(ctx context.Context, stage string, from *plan.Waterm
 		Column: from.Column.Name, Family: from.Family, SourceType: from.SourceType,
 		Source: r.Source.Name, Reads: from.Reads,
 	}
-	greatest, withoutValue, ahead, err := greatestValue(ctx, r.DB, stage, from.Column, from.Family, time.Now().UTC().Add(aheadAllowed))
+	greatest, withoutValue, ahead, err := greatestValue(ctx, r.DB, stage, from.Column, from.Family, r.aheadLimit())
 	if err != nil {
 		return nil, err
 	}
@@ -59,9 +76,9 @@ func greatestValue(ctx context.Context, db stagedDB, stage string, column source
 	usable, past, written := "true", "false", "CAST(%s AS VARCHAR)"
 	switch family {
 	case source.FamilyDatetime:
-		at := "TIMESTAMP " + sqltext.String(limit.Format(source.WatermarkTime))
 		// A date before the year 1 is no target's, and fails the check.
-		usable, past = "v >= TIMESTAMP '0001-01-01' AND v <= "+at, "v > "+at
+		past = pastLimit("v", limit)
+		usable = "v >= TIMESTAMP '0001-01-01' AND NOT " + past
 		written = "strftime(%s, '%%Y-%%m-%%d %%H:%%M:%%S.%%f')"
 	case source.FamilyRowversion:
 		written = "hex(%s)"
