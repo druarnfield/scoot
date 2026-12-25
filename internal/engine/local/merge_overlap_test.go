@@ -27,6 +27,9 @@ type overlappedType struct {
 	first, missed          string
 	// from is where the second read starts, as plan and run say it.
 	from string
+	// late is how late the rows of the second run are: how many, and how far
+	// below the watermark the furthest is.
+	late string
 	// all is set for an overlap that reaches past the least value of the
 	// type: nothing is missed, and missed is that least value.
 	all bool
@@ -64,6 +67,9 @@ func overlapOfEachType(t *testing.T, f *testdb.Fixture, types []overlappedType, 
 		if *w.ReadsFrom != c.from || w.Reason != engine.ReadFromRecord || *w.Overlap != c.overlap {
 			t.Errorf("%s less %s: the run says %s, with the overlap %s; want it to read from %s", c.typ, c.overlap, startOf(w.PlanWatermark), *w.Overlap, c.from)
 		}
+		if got := late(w.LateRows, w.FurthestLate); got != c.late {
+			t.Errorf("%s less %s: late rows %s, want %s", c.typ, c.overlap, got, c.late)
+		}
 		want := "1a 2a"
 		if c.all {
 			want = "1a 2a 3a"
@@ -78,29 +84,29 @@ func TestAnOverlapCatchesLateRowsOnEverySQLServerType(t *testing.T) {
 	t.Parallel()
 	f := testdb.New(t)
 	types := []overlappedType{
-		{typ: "tinyint", overlap: "5", greatest: "17", first: "12", missed: "11", from: "12"},
-		{typ: "tinyint", overlap: "100", greatest: "7", first: "1", missed: "0", from: "0", all: true},
-		{typ: "smallint", overlap: "5", greatest: "-7", first: "-12", missed: "-13", from: "-12"},
-		{typ: "int", overlap: "100", greatest: "50", first: "-50", missed: "-51", from: "-50"},
-		{typ: "int", overlap: "100", greatest: "-2147483600", first: "-2147483640", missed: "-2147483648", from: "-2147483648", all: true},
-		{typ: "bigint", overlap: "999999", greatest: "9223372036854775807", first: "9223372036853775808", missed: "9223372036853775807", from: "9223372036853775808"},
-		{typ: "decimal(38,10)", overlap: "8", greatest: "1234567890123456789012345678.0000000001", first: "1234567890123456789012345670.0000000001",
+		{typ: "tinyint", overlap: "5", greatest: "17", late: "1 by 5", first: "12", missed: "11", from: "12"},
+		{typ: "tinyint", overlap: "100", greatest: "7", late: "2 by 7", first: "1", missed: "0", from: "0", all: true},
+		{typ: "smallint", overlap: "5", greatest: "-7", late: "1 by 5", first: "-12", missed: "-13", from: "-12"},
+		{typ: "int", overlap: "100", greatest: "50", late: "1 by 100", first: "-50", missed: "-51", from: "-50"},
+		{typ: "int", overlap: "100", greatest: "-2147483600", late: "2 by 48", first: "-2147483640", missed: "-2147483648", from: "-2147483648", all: true},
+		{typ: "bigint", overlap: "999999", greatest: "9223372036854775807", late: "1 by 999999", first: "9223372036853775808", missed: "9223372036853775807", from: "9223372036853775808"},
+		{typ: "decimal(38,10)", overlap: "8", greatest: "1234567890123456789012345678.0000000001", late: "1 by 8", first: "1234567890123456789012345670.0000000001",
 			missed: "1234567890123456789012345670.0000000000", from: "1234567890123456789012345670.0000000001"},
-		{typ: "numeric(5,2)", overlap: "2", greatest: "-1.51", first: "-3.51", missed: "-3.52", from: "-3.51"},
-		{typ: "numeric(5,2)", overlap: "999999", greatest: "1", first: "0", missed: "-999.99", from: "-999.99", all: true},
-		{typ: "money", overlap: "1", greatest: "0.25", first: "-0.75", missed: "-0.7501", from: "-0.7500"},
-		{typ: "smallmoney", overlap: "1", greatest: "1.2345", first: "0.2345", missed: "0.2344", from: "0.2345"},
-		{typ: "date", overlap: "2 days", greatest: "'2026-12-20'", first: "'2026-12-18'", missed: "'2026-12-17'", from: "2026-12-18 00:00:00.000000"},
+		{typ: "numeric(5,2)", overlap: "2", greatest: "-1.51", late: "1 by 2", first: "-3.51", missed: "-3.52", from: "-3.51"},
+		{typ: "numeric(5,2)", overlap: "999999", greatest: "1", late: "2 by 1000.99", first: "0", missed: "-999.99", from: "-999.99", all: true},
+		{typ: "money", overlap: "1", greatest: "0.25", late: "1 by 1", first: "-0.75", missed: "-0.7501", from: "-0.7500"},
+		{typ: "smallmoney", overlap: "1", greatest: "1.2345", late: "1 by 1", first: "0.2345", missed: "0.2344", from: "0.2345"},
+		{typ: "date", overlap: "2 days", greatest: "'2026-12-20'", late: "1 by 172800", first: "'2026-12-18'", missed: "'2026-12-17'", from: "2026-12-18 00:00:00.000000"},
 		// Part of a day takes in the whole of it.
-		{typ: "date", overlap: "2 hours", greatest: "'2026-12-20'", first: "'2026-12-19'", missed: "'2026-12-18'", from: "2026-12-19 00:00:00.000000"},
-		{typ: "date", overlap: "999999 days", greatest: "'2026-12-20'", first: "'0001-01-02'", missed: "'0001-01-01'", from: "0001-01-01 00:00:00.000000", all: true},
-		{typ: "smalldatetime", overlap: "90 minutes", greatest: "'2026-12-20T10:00:00'", first: "'2026-12-20T08:30:00'", missed: "'2026-12-20T08:29:00'", from: "2026-12-20 08:30:00.000000"},
-		{typ: "smalldatetime", overlap: "999999 days", greatest: "'2026-12-20T10:00:00'", first: "'1900-01-02'", missed: "'1900-01-01'", from: "1900-01-01 00:00:00.000000", all: true},
-		{typ: "datetime", overlap: "2 hours", greatest: "'2026-12-20T10:00:00.007'", first: "'2026-12-20T08:00:00.007'", missed: "'2026-12-20T08:00:00.003'", from: "2026-12-20 08:00:00.006666"},
-		{typ: "datetime", overlap: "999999 days", greatest: "'2026-12-20T10:00:00'", first: "'1753-01-02'", missed: "'1753-01-01'", from: "1753-01-01 00:00:00.000000", all: true},
-		{typ: "datetime2(0)", overlap: "1 day", greatest: "'2026-03-01T10:00:00'", first: "'2026-02-28T10:00:00'", missed: "'2026-02-28T09:59:59'", from: "2026-02-28 10:00:00.000000"},
-		{typ: "datetime2(6)", overlap: "2 hours", greatest: "'2026-12-20T10:00:00.123456'", first: "'2026-12-20T08:00:00.123456'", missed: "'2026-12-20T08:00:00.123455'", from: "2026-12-20 08:00:00.123456"},
-		{typ: "datetime2(7)", overlap: "2 hours", greatest: "'2026-12-20T10:00:00.1234567'", first: "'2026-12-20T08:00:00.1234560'", missed: "'2026-12-20T08:00:00.1234559'", from: "2026-12-20 08:00:00.123456"},
+		{typ: "date", overlap: "2 hours", greatest: "'2026-12-20'", late: "1 by 86400", first: "'2026-12-19'", missed: "'2026-12-18'", from: "2026-12-19 00:00:00.000000"},
+		{typ: "date", overlap: "999999 days", greatest: "'2026-12-20'", late: "2 by 63933321600", first: "'0001-01-02'", missed: "'0001-01-01'", from: "0001-01-01 00:00:00.000000", all: true},
+		{typ: "smalldatetime", overlap: "90 minutes", greatest: "'2026-12-20T10:00:00'", late: "1 by 5400", first: "'2026-12-20T08:30:00'", missed: "'2026-12-20T08:29:00'", from: "2026-12-20 08:30:00.000000"},
+		{typ: "smalldatetime", overlap: "999999 days", greatest: "'2026-12-20T10:00:00'", late: "2 by 4006749600", first: "'1900-01-02'", missed: "'1900-01-01'", from: "1900-01-01 00:00:00.000000", all: true},
+		{typ: "datetime", overlap: "2 hours", greatest: "'2026-12-20T10:00:00.007'", late: "1 by 7200", first: "'2026-12-20T08:00:00.007'", missed: "'2026-12-20T08:00:00.003'", from: "2026-12-20 08:00:00.006666"},
+		{typ: "datetime", overlap: "999999 days", greatest: "'2026-12-20T10:00:00'", late: "2 by 8645565600", first: "'1753-01-02'", missed: "'1753-01-01'", from: "1753-01-01 00:00:00.000000", all: true},
+		{typ: "datetime2(0)", overlap: "1 day", greatest: "'2026-03-01T10:00:00'", late: "1 by 86400", first: "'2026-02-28T10:00:00'", missed: "'2026-02-28T09:59:59'", from: "2026-02-28 10:00:00.000000"},
+		{typ: "datetime2(6)", overlap: "2 hours", greatest: "'2026-12-20T10:00:00.123456'", late: "1 by 7200", first: "'2026-12-20T08:00:00.123456'", missed: "'2026-12-20T08:00:00.123455'", from: "2026-12-20 08:00:00.123456"},
+		{typ: "datetime2(7)", overlap: "2 hours", greatest: "'2026-12-20T10:00:00.1234567'", late: "1 by 7200", first: "'2026-12-20T08:00:00.1234560'", missed: "'2026-12-20T08:00:00.1234559'", from: "2026-12-20 08:00:00.123456"},
 	}
 	pipelines := map[string]string{}
 	table := func(i int) string { return fmt.Sprintf("src_%02d", i) }
@@ -128,18 +134,18 @@ func TestAnOverlapCatchesLateRowsOnEveryOracleType(t *testing.T) {
 	o := testdb.NewOracle(t)
 	at := func(text string) string { return "TO_TIMESTAMP('" + text + "', 'YYYY-MM-DD HH24:MI:SS.FF9')" }
 	types := []overlappedType{
-		{typ: "NUMBER(10)", overlap: "100", greatest: "50", first: "-50", missed: "-51", from: "-50"},
-		{typ: "NUMBER(10,2)", overlap: "2", greatest: "-1.51", first: "-3.51", missed: "-3.52", from: "-3.51"},
-		{typ: "NUMBER(10,-2)", overlap: "100", greatest: "1200", first: "1100", missed: "1000", from: "1100"},
-		{typ: "NUMBER(38)", overlap: "5", greatest: "-99999999999999999999999999999999999997", first: "-99999999999999999999999999999999999998",
+		{typ: "NUMBER(10)", overlap: "100", greatest: "50", late: "1 by 100", first: "-50", missed: "-51", from: "-50"},
+		{typ: "NUMBER(10,2)", overlap: "2", greatest: "-1.51", late: "1 by 2", first: "-3.51", missed: "-3.52", from: "-3.51"},
+		{typ: "NUMBER(10,-2)", overlap: "100", greatest: "1200", late: "1 by 100", first: "1100", missed: "1000", from: "1100"},
+		{typ: "NUMBER(38)", overlap: "5", greatest: "-99999999999999999999999999999999999997", late: "2 by 2", first: "-99999999999999999999999999999999999998",
 			missed: "-99999999999999999999999999999999999999", from: "-99999999999999999999999999999999999999", all: true},
 		// Rounded up as it is read: a row half of the last place below the
 		// start is inside the overlap all the same.
-		{typ: "NUMBER", overlap: "1", greatest: "2.00000000006", first: "1.00000000006", missed: "1.00000000004", from: "1.0000000001"},
-		{typ: "DATE", overlap: "2 hours", greatest: at("2026-12-20 01:00:00.0"), first: at("2026-12-19 23:00:00.0"), missed: at("2026-12-19 22:59:59.0"), from: "2026-12-19 23:00:00.000000"},
-		{typ: "DATE", overlap: "999999 days", greatest: at("2026-12-20 01:00:00.0"), first: at("0001-01-02 00:00:00.0"), missed: at("0001-01-01 00:00:00.0"), from: "0001-01-01 00:00:00.000000", all: true},
-		{typ: "TIMESTAMP(6)", overlap: "3 days", greatest: at("2026-12-20 10:00:00.123456"), first: at("2026-12-17 10:00:00.123456"), missed: at("2026-12-17 10:00:00.123455"), from: "2026-12-17 10:00:00.123456"},
-		{typ: "TIMESTAMP(9)", overlap: "30 minutes", greatest: at("2026-12-20 10:00:00.123456789"), first: at("2026-12-20 09:30:00.123456000"), missed: at("2026-12-20 09:30:00.123455999"), from: "2026-12-20 09:30:00.123456"},
+		{typ: "NUMBER", overlap: "1", greatest: "2.00000000006", late: "1 by 1", first: "1.00000000006", missed: "1.00000000004", from: "1.0000000001"},
+		{typ: "DATE", overlap: "2 hours", greatest: at("2026-12-20 01:00:00.0"), late: "1 by 7200", first: at("2026-12-19 23:00:00.0"), missed: at("2026-12-19 22:59:59.0"), from: "2026-12-19 23:00:00.000000"},
+		{typ: "DATE", overlap: "999999 days", greatest: at("2026-12-20 01:00:00.0"), late: "2 by 63933325200", first: at("0001-01-02 00:00:00.0"), missed: at("0001-01-01 00:00:00.0"), from: "0001-01-01 00:00:00.000000", all: true},
+		{typ: "TIMESTAMP(6)", overlap: "3 days", greatest: at("2026-12-20 10:00:00.123456"), late: "1 by 259200", first: at("2026-12-17 10:00:00.123456"), missed: at("2026-12-17 10:00:00.123455"), from: "2026-12-17 10:00:00.123456"},
+		{typ: "TIMESTAMP(9)", overlap: "30 minutes", greatest: at("2026-12-20 10:00:00.123456789"), late: "1 by 1800", first: at("2026-12-20 09:30:00.123456000"), missed: at("2026-12-20 09:30:00.123455999"), from: "2026-12-20 09:30:00.123456"},
 	}
 	pipelines := map[string]string{}
 	var tables []string
@@ -204,7 +210,7 @@ func TestAnOracleRowCommittedAfterTheExtractIsLoadedInsideTheOverlap(t *testing.
 }
 
 // The overlap may be added, widened, narrowed and taken out between runs:
-// nothing stops, nothing warns, nothing of it is recorded, and widening it
+// nothing stops, nothing warns of the change, nothing of it is recorded, and widening it
 // for one run loads the rows that were later than it.
 func TestTheOverlapMayChangeBetweenRuns(t *testing.T) {
 	t.Parallel()
@@ -232,7 +238,7 @@ func TestTheOverlapMayChangeBetweenRuns(t *testing.T) {
 			t.Errorf("overlap %q: the run says %+v, want %s", overlap, w, from)
 		}
 		for _, ev := range sink.list {
-			if ev.Level == engine.LevelWarn {
+			if ev.Level == engine.LevelWarn && !strings.Contains(ev.Message, "below the watermark") {
 				t.Errorf("overlap %q: a warning: %s", overlap, ev.Message)
 			}
 		}

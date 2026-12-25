@@ -3,6 +3,7 @@
 package numtext
 
 import (
+	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
@@ -50,4 +51,27 @@ func Watermark(value string) string {
 		return m[1] + m[2]
 	}
 	return m[1]
+}
+
+// Behind is how far below a watermark a row was, as a message shows it. That
+// is in seconds where the watermark's value is a date and time, and reads as
+// a time: 20h0m, 5m, 0.003s. Part of a second is left out from a minute on.
+// Otherwise it is the number it is.
+func Behind(by float64, watermark string) string {
+	written := strconv.FormatFloat(by, 'f', -1, 64)
+	if !moment.MatchString(watermark) {
+		return written
+	}
+	if by < 60 {
+		return written + "s"
+	}
+	whole := int64(by)
+	text := fmt.Sprintf("%dm", whole/60%60)
+	if hours := whole / 3600; hours > 0 {
+		text = fmt.Sprintf("%dh%s", hours, text)
+	}
+	if seconds := whole % 60; seconds > 0 {
+		text += fmt.Sprintf("%ds", seconds)
+	}
+	return text
 }

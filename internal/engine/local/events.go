@@ -171,11 +171,15 @@ func pipelineFinished(runID string, pr engine.PipelineResult, applied pipelineru
 }
 
 // watermarkText is what a pipeline run that succeeded says of its watermark:
-// what it recorded, and the rows every run will read again.
+// what it recorded, how late its rows were, and the rows every run will read
+// again.
 func watermarkText(w engine.RunWatermark) string {
 	text := "no row has given a watermark on " + w.Column + " yet"
 	if w.Value != nil {
 		text = "the watermark on " + w.Column + " is " + numtext.Watermark(*w.Value)
+	}
+	if n, by := w.LateRows, w.FurthestLate; n != nil && by != nil && w.Recorded != nil {
+		text += fmt.Sprintf("; %s arrived below the watermark, the furthest by %s", numtext.Count(*n, "row"), numtext.Behind(*by, *w.Recorded))
 	}
 	var again []string
 	var rows int64

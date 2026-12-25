@@ -150,6 +150,12 @@ var migrations = [][]string{
 	read_from nvarchar(max) NULL,
 	read_to nvarchar(max) NULL,
 	read_reason nvarchar(40) NULL`,
+		// How late its rows were: how many arrived below the recorded
+		// watermark, and how far below it the furthest was, in seconds for a
+		// date and as the difference for a number. They too only inform.
+		`ALTER TABLE _scoot.pipeline_runs ADD
+	late_rows bigint NULL,
+	furthest_late float NULL`,
 	},
 }
 

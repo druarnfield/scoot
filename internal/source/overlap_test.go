@@ -1,6 +1,7 @@
 package source_test
 
 import (
+	"math/big"
 	"testing"
 
 	"github.com/druarnfield/scoot/internal/source"
@@ -121,5 +122,53 @@ func TestAValueLessAnOverlap(t *testing.T) {
 	// None takes nothing off.
 	if got := source.SQLServerLess(source.Column{Type: "timestamp"}, "00000000000007D1", source.Overlap{}); got != "00000000000007D1" {
 		t.Errorf("a rowversion less no overlap is %s", got)
+	}
+}
+
+// How far a value is below the watermark is exact, also for numbers no float
+// holds and for more years than a time.Duration does.
+func TestHowFarAValueIsBelowTheWatermark(t *testing.T) {
+	for _, c := range []struct {
+		family           source.Family
+		watermark, value string
+		want             string
+	}{
+		{source.FamilyDatetime, "2026-12-20 10:00:00.000000", "2026-12-19 14:00:00.000000", "72000"},
+		{source.FamilyDatetime, "2026-03-01 00:00:00.000001", "2026-02-28 23:59:59.999999", "1/500000"},
+		{source.FamilyDatetime, "9999-12-31 00:00:00.000000", "0001-01-01 00:00:00.000000", "315537811200"},
+		{source.FamilyNumber, "-7", "-12", "5"},
+		{source.FamilyNumber, "12345678901234567890123456789012345678", "12345678901234567890123456789012345677", "1"},
+		{source.FamilyNumber, "0.2500", "-0.7500", "1"},
+		{source.FamilyNumber, "1.10", "0.9", "1/5"},
+	} {
+		if got := source.Behind(c.family, c.watermark, c.value).RatString(); got != c.want {
+			t.Errorf("%s below %s: %s, want %s", c.value, c.watermark, got, c.want)
+		}
+	}
+}
+
+// Three quarters of the overlap is still far enough from its end, and the
+// least past it is not.
+func TestADistanceNearsTheEndOfTheOverlapPastThreeQuartersOfIt(t *testing.T) {
+	for _, c := range []struct{ overlap, at, past string }{
+		{"100", "75", "75.0000000001"},
+		{"1", "0.75", "0.7501"},
+		{"3", "2.25", "3"},
+		{"4 minutes", "180", "180.000001"},
+		{"2 hours", "5400", "5401"},
+		{"1 day", "64800", "64801"},
+		{"999999 days", "64799935200", "64799935201"},
+	} {
+		overlap := overlap(t, c.overlap)
+		by := func(text string) *big.Rat {
+			r, _ := new(big.Rat).SetString(text)
+			return r
+		}
+		if overlap.NearsEnd(by(c.at)) {
+			t.Errorf("%s of an overlap of %s is near its end", c.at, c.overlap)
+		}
+		if !overlap.NearsEnd(by(c.past)) {
+			t.Errorf("%s of an overlap of %s is not near its end", c.past, c.overlap)
+		}
 	}
 }

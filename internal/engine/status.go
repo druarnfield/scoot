@@ -289,6 +289,11 @@ type RecordedValues struct {
 	ReadFrom   *string     `json:"read_from"`
 	ReadTo     *string     `json:"read_to"`
 	ReadReason *ReadReason `json:"read_reason"`
+	// LateRows and FurthestLate say how late the rows of a merge were, as in a
+	// RunWatermark. FurthestLate is in seconds where ReadFrom is a date and
+	// time.
+	LateRows     *int64   `json:"late_rows"`
+	FurthestLate *float64 `json:"furthest_late"`
 	// NotRecorded names the fields above that are nil because the engine that
 	// made the pipeline run was too old to record them, and not because they
 	// do not apply.

@@ -34,3 +34,33 @@ func TestAWatermarkIsShownWithoutTheZerosThatSayNothing(t *testing.T) {
 		}
 	}
 }
+
+// How late a row was reads as a time where the watermark is a date and time,
+// and as the number it is otherwise.
+func TestHowFarBelowAWatermark(t *testing.T) {
+	const moment = "2026-12-20 10:00:00.000000"
+	for _, c := range []struct {
+		by        float64
+		watermark string
+		want      string
+	}{
+		{72000, moment, "20h0m"},
+		{5400, moment, "1h30m"},
+		{3601, moment, "1h0m1s"},
+		{180000.25, moment, "50h0m"},
+		{86399935200, moment, "23999982h0m"},
+		{300, moment, "5m"},
+		{330.5, moment, "5m30s"},
+		{60, moment, "1m"},
+		{30, moment, "30s"},
+		{10, moment, "10s"},
+		{0.003, moment, "0.003s"},
+		{72000, "1090", "72000"},
+		{0.0001, "-3.50", "0.0001"},
+		{999999.25, "3", "999999.25"},
+	} {
+		if got := numtext.Behind(c.by, c.watermark); got != c.want {
+			t.Errorf("%v below %s: %s, want %s", c.by, c.watermark, got, c.want)
+		}
+	}
+}
