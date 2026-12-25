@@ -11,7 +11,7 @@ import (
 // Header is what a plan says of the run it previews.
 type Header struct {
 	Project, Environment string
-	FullRefresh          bool
+	FullRefresh, Reread  bool
 	// RunKey is empty when none was given.
 	RunKey string
 	// StateSchemaExists is false when the environment has no state schema.
@@ -22,7 +22,7 @@ type Header struct {
 // given: each one decided by Decide.
 func Result(h Header, inputs []Input) engine.PlanResult {
 	result := engine.PlanResult{
-		Project: h.Project, Environment: h.Environment, FullRefresh: h.FullRefresh,
+		Project: h.Project, Environment: h.Environment, FullRefresh: h.FullRefresh, Reread: h.Reread,
 		StateSchemaExists: h.StateSchemaExists, Pipelines: []engine.PipelinePlan{},
 	}
 	if h.RunKey != "" {

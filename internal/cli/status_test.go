@@ -148,12 +148,17 @@ func TestStatusTextOfOneRunHasTheRunsHeaderAndNoLastSuccess(t *testing.T) {
 	goldenText(t, "status_run.txt", r.stdout)
 }
 
-func TestStatusTextOfARunThatWasAFullRefreshSaysSo(t *testing.T) {
-	h := oneRun()
-	h.Run.FullRefresh = true
-	r := statusCommand(statusEngine{result: h}, nil, "--run", h.Run.RunID)
-	if want := "\nEngine version 1.4.0   full refresh   invoked by etl@loader-1\n"; !strings.Contains(r.stdout, want) {
-		t.Errorf("no line %q in:\n%s", want, r.stdout)
+func TestStatusTextOfARunThatWasAFullRefreshOrARereadSaysSo(t *testing.T) {
+	for refresh, change := range map[string]func(*engine.StatusRun){
+		"full refresh": func(run *engine.StatusRun) { run.FullRefresh = true },
+		"reread":       func(run *engine.StatusRun) { run.Reread = true },
+	} {
+		h := oneRun()
+		change(h.Run)
+		r := statusCommand(statusEngine{result: h}, nil, "--run", h.Run.RunID)
+		if want := "\nEngine version 1.4.0   " + refresh + "   invoked by etl@loader-1\n"; !strings.Contains(r.stdout, want) {
+			t.Errorf("no line %q in:\n%s", want, r.stdout)
+		}
 	}
 }
 

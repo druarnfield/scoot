@@ -47,6 +47,8 @@ type RecordedRun struct {
 	// EngineVersion is the engine that made the run.
 	EngineVersion string
 	FullRefresh   bool
+	// Reread says that the run was asked for a reread.
+	Reread bool
 	// InvokedBy is the SQL Server login and the client host name.
 	InvokedBy string
 }
@@ -179,7 +181,7 @@ FROM latest JOIN _scoot.pipeline_runs AS pr ON pr.run_id = latest.run_id AND pr.
 // pipeline runs, read as interrupted.
 func ReadRun(ctx context.Context, r mssql.Executor, project, environment, runID string) (*RecordedRun, []Recorded, error) {
 	of := fmt.Sprintf("r.run_id = %s AND r.project = %s AND r.environment = %s", lit(runID), lit(project), lit(environment))
-	rows, err := r.Query(ctx, fmt.Sprintf("SELECT r.run_id, %s, r.run_key, r.selectors, r.excludes, r.started_at, r.finished_at, r.engine_version, r.full_refresh, r.invoked_by FROM _scoot.runs AS r WHERE %s",
+	rows, err := r.Query(ctx, fmt.Sprintf("SELECT r.run_id, %s, r.run_key, r.selectors, r.excludes, r.started_at, r.finished_at, r.engine_version, r.full_refresh, r.invoked_by, r.reread FROM _scoot.runs AS r WHERE %s",
 		outcome("r.outcome"), of))
 	if err != nil || len(rows) == 0 {
 		return nil, nil, err
@@ -190,6 +192,7 @@ func ReadRun(ctx context.Context, r mssql.Executor, project, environment, runID 
 		StartedAt: mssql.Time(row[5]), FinishedAt: optionalTime(row[6]),
 		RunKey:        optionalString(row[2]),
 		EngineVersion: mssql.String(row[7]), FullRefresh: mssql.Bool(row[8]), InvokedBy: mssql.String(row[9]),
+		Reread: mssql.Bool(row[10]),
 	}
 	if run.Selectors, err = list(row[3]); err == nil {
 		run.Excludes, err = list(row[4])

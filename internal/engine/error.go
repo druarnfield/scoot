@@ -45,5 +45,8 @@ const (
 	CodeStateUnwritable        ErrorCode = "state_unwritable"
 	CodeUnknownRun             ErrorCode = "unknown_run"
 	CodeUnknownPipeline        ErrorCode = "unknown_pipeline"
-	CodeInternal               ErrorCode = "internal"
+	// CodeRereadRefused is a reread that is refused as a whole, before the run
+	// starts: beside a full refresh, or with an append pipeline selected.
+	CodeRereadRefused ErrorCode = "reread_refused"
+	CodeInternal      ErrorCode = "internal"
 )

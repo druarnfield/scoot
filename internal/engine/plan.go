@@ -10,6 +10,10 @@ type PlanRequest struct {
 	Select      []string `json:"select"`
 	Exclude     []string `json:"exclude"`
 	FullRefresh bool     `json:"full_refresh"`
+	// Reread asks for every row to be read again and none to be discarded. It
+	// is refused, with reread_refused, with FullRefresh and when an append
+	// pipeline is selected.
+	Reread bool `json:"reread"`
 	// RunKey is empty when none was given.
 	RunKey string `json:"run_key"`
 }
@@ -21,6 +25,7 @@ type PlanResult struct {
 	Project     string  `json:"project"`
 	Environment string  `json:"environment"`
 	FullRefresh bool    `json:"full_refresh"`
+	Reread      bool    `json:"reread"`
 	RunKey      *string `json:"run_key"`
 	// StateSchemaExists is false when the environment has no state schema
 	// yet: the first run creates it, and until then no target is managed.
@@ -93,7 +98,7 @@ type PlanWatermark struct {
 	// Column is the watermark column, as the source spells it.
 	Column string `json:"column"`
 	// Recorded is the value recorded for the target; nil when there is none
-	// of this column, and under a full refresh.
+	// of this column, and under a full refresh or a reread, which pass over it.
 	Recorded *string `json:"recorded"`
 	// Overlap is how far below the recorded value the read starts, as the
 	// pipeline declares it: "2 hours", or "100" for a number. Nil when it
@@ -116,6 +121,10 @@ const (
 	// ReadFullRefresh: the target's rows are discarded, and its watermark
 	// with them.
 	ReadFullRefresh ReadReason = "full_refresh"
+	// ReadReread: a reread was asked for, and the recorded watermark, or a
+	// damaged one, was passed over. A reread that would have read every row
+	// anyway has the reason it would have had.
+	ReadReread ReadReason = "reread"
 	// ReadWatermarkMissing: none is recorded, for instance because it was
 	// just declared.
 	ReadWatermarkMissing ReadReason = "watermark_missing"

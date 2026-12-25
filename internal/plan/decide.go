@@ -116,6 +116,10 @@ type Input struct {
 	// FullRefresh says the run is a full refresh: each target's rows are
 	// discarded and the current extract loaded, whatever the strategy.
 	FullRefresh bool
+	// Reread says the run is a reread: a merge passes over its recorded
+	// watermark and reads every row, and damaged load state stops nothing
+	// that a second read of the rows clears. RefuseReread has let it through.
+	Reread bool
 	// CreateSchemas is the environment's create_schemas.
 	CreateSchemas bool
 	Source        Source
@@ -172,6 +176,13 @@ type Decision struct {
 	// Watermark is where the read starts; nil when the pipeline declares no
 	// watermark, and when it is blocked or skipped.
 	Watermark *Watermark
+	// Reread is what the run says of a reread: what is read for it, or that it
+	// has no effect, and why. It is empty for any other run, and for a pipeline
+	// that is blocked or skipped.
+	Reread string
+	// readsAll is why a merge would read every row past its watermark without
+	// being asked to.
+	readsAll string
 	// Warnings are what the run would do that is worth a look, beyond the
 	// definition's own warnings.
 	Warnings []engine.Warning
@@ -284,6 +295,7 @@ func Decide(in Input) Decision {
 	if d.Block == nil {
 		d = decideTarget(in, def, key)
 		d.startAt(in, watermark)
+		d.reread(in)
 		d.ClusteredIndex = key
 	}
 	d.Definition = &def
@@ -439,11 +451,10 @@ func later(in Input, def definition.Definition, key []string, discard bool) Deci
 			return Decision{Action: engine.ActionDiscardAndReload, Changes: changes, GrantsLost: len(changes) > 0}
 		}
 		d := inPlace(in, changes, how.action, how.words)
-		if d.Block == nil && in.Target.LoadStateDamage != "" {
+		if d.Block == nil && in.Target.LoadStateDamage != "" && !passesOverDamage(in) {
 			// Said last: a full refresh, which clears every block before
 			// this one, clears the damage with it.
-			return blocked(engine.BlockLoadStateDamaged, "the load state recorded for %s is damaged: %s; %s",
-				in.Target.Name, in.Target.LoadStateDamage, fullRefresh(in))
+			return blocked(engine.BlockLoadStateDamaged, "%s; %s", damaged(in), repair(in))
 		}
 		return d
 	}
@@ -478,10 +489,6 @@ func fullRefresh(in Input) string {
 	}
 	return run
 }
-
-// FullRefresh is the same way out, for a pipeline run that is stopped after
-// Decide let it go on.
-func FullRefresh(in Input) string { return fullRefresh(in) }
 
 // guard stops a pipeline whose strategy, grouping columns or merge key differ
 // from those of its target's last successful pipeline run: the rows the target

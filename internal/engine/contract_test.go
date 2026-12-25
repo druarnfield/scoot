@@ -25,7 +25,7 @@ var codeSets = map[string][]string{
 	"ErrorCode": {
 		"invalid_project", "no_project", "unknown_environment", "selector_matches_nothing", "empty_selection",
 		"engine_version_mismatch", "missing_env_var", "environment_unreachable",
-		"state_schema_newer", "state_schema_older", "state_unwritable", "unknown_run", "unknown_pipeline", "internal",
+		"state_schema_newer", "state_schema_older", "state_unwritable", "unknown_run", "unknown_pipeline", "reread_refused", "internal",
 	},
 	"PipelineErrorCode": {
 		// The block codes.
@@ -45,7 +45,7 @@ var codeSets = map[string][]string{
 	"Outcome":              {"succeeded", "failed", "skipped", "interrupted", "running"},
 	"PlanOutcome":          {"would_run", "skipped", "blocked"},
 	"WarningCode":          {"unknown_string_length", "unconstrained_number", "undeclared_type", "reads_every_row", "source_changed"},
-	"ReadReason":           {"record", "first_run", "full_refresh", "watermark_missing", "watermark_changed", "column_added", "no_value_recorded", "no_watermark"},
+	"ReadReason":           {"record", "first_run", "full_refresh", "watermark_missing", "watermark_changed", "column_added", "no_value_recorded", "no_watermark", "reread"},
 	"DefinitionChangeCode": {"column_added", "column_removed", "type_changed", "nullability_changed", "clustered_index_changed", "source_type_changed"},
 	"EventKind":            {"run_started", "pipeline_started", "stage_finished", "stage_progress", "pipeline_finished", "run_finished", "log", "chunk_finished", "attempt_retried"},
 	"Stage":                {"extract", "check", "load", "apply"},
@@ -135,7 +135,7 @@ func TestEveryJSONDocumentKeepsEveryFieldName(t *testing.T) {
 	}{
 		{"the validate result", engine.ValidateResult{}, []string{"valid", "files", "env_vars", "problems"}},
 		{"the plan result", engine.PlanResult{}, []string{
-			"project", "environment", "full_refresh", "run_key", "state_schema_exists", "summary", "pipelines",
+			"project", "environment", "full_refresh", "reread", "run_key", "state_schema_exists", "summary", "pipelines",
 		}},
 		{"the plan summary", engine.PlanSummary{}, []string{"selected", "would_run", "blocked", "skipped", "warnings"}},
 		{"a pipeline's part of a plan", engine.PipelinePlan{}, []string{
@@ -165,7 +165,7 @@ func TestEveryJSONDocumentKeepsEveryFieldName(t *testing.T) {
 		{"a pipeline run a history points to", engine.PipelineRunRef{}, []string{"run_id", "started_at"}},
 		{"the run of a status", engine.StatusRun{}, []string{
 			"run_id", "outcome", "run_key", "select", "exclude", "started_at", "finished_at",
-			"engine_version", "full_refresh", "invoked_by",
+			"engine_version", "full_refresh", "reread", "invoked_by",
 		}},
 		{"a pipeline's part of a status", engine.PipelineStatus{}, []string{
 			"pipeline", "target", "outcome", "run_id", "started_at", "duration_ms", "rows_extracted", "rows_inserted",
@@ -178,7 +178,7 @@ func TestEveryJSONDocumentKeepsEveryFieldName(t *testing.T) {
 		{"a problem", engine.Problem{}, []string{"path", "line", "column", "message"}},
 		{"the engine error", engine.Error{}, []string{"code", "message", "problems"}},
 		{"the run result", engine.RunResult{}, []string{
-			"run_id", "project", "environment", "run_key", "full_refresh", "outcome",
+			"run_id", "project", "environment", "run_key", "full_refresh", "reread", "outcome",
 			"started_at", "finished_at", "duration_ms", "counts", "pipelines",
 		}},
 		{"the run counts", engine.RunCounts{}, []string{"succeeded", "failed", "skipped", "interrupted", "not_started"}},

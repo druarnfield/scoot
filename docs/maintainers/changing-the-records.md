@@ -156,7 +156,7 @@ A later format also needs a new schema version (rule 1), its own section here, a
 - **It is read under the target's lock and written only in the control transaction,** after the version is held, in the commit that changes the target. `plan` reads it without the lock.
 - **After a success only what that run vouches for remains, whatever the strategy.** Every successful pipeline run deletes the target's rows here and writes back what it knows. A run that does not succeed changes nothing.
 - **It is never pruned.**
-- **A record that cannot be read stops every strategy but `full`:** a kind or a format the engine does not know, or a document that is not of its format. `ReadLoadState` (`internal/state/load_state.go`) reads every kind, whatever the pipeline declares, so a new kind is added there.
+- **A record that cannot be read stops every strategy but `full`:** a kind or a format the engine does not know, or a document that is not of its format. `ReadLoadState` (`internal/state/load_state.go`) reads every kind, whatever the pipeline declares, so a new kind is added there. A reread passes over a damaged record, but under append, and replaces it.
 
 There is one kind so far, `watermark`.
 

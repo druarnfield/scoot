@@ -215,7 +215,7 @@ func TestDecideAMergeWhoseSourceOrQueryChangedReadsOnWithAWarning(t *testing.T) 
 			if len(got.Warnings) != 1 || got.Warnings[0].Code != engine.WarnSourceChanged || got.Warnings[0].Column != nil {
 				t.Fatalf("warnings: %+v", got.Warnings)
 			}
-			for _, says := range append(c.says, "reads on from the watermark", "is not loaded until it changes") {
+			for _, says := range append(c.says, "reads on from the watermark", "is not loaded until it changes", "--reread") {
 				if !strings.Contains(got.Warnings[0].Message, says) {
 					t.Errorf("the warning does not say %q: %s", says, got.Warnings[0].Message)
 				}
@@ -424,13 +424,19 @@ func TestDecideOnDamagedLoadState(t *testing.T) {
 			t.Errorf("%s: block %+v, want one: %t", strategy, got.Block, stops)
 		}
 		if stops && got.Block != nil {
-			for _, says := range []string{"dw.stg.orders", damage, "--full-refresh", "5 rows"} {
+			// The way out discards nothing, but under append, which a reread
+			// would load twice.
+			wayOut := []string{"--reread", "discards nothing"}
+			if strategy == "append" {
+				wayOut = []string{"--full-refresh", "5 rows"}
+			}
+			for _, says := range append(wayOut, "dw.stg.orders", damage) {
 				if got.Block.Code != engine.BlockLoadStateDamaged || !strings.Contains(got.Block.Message, says) {
 					t.Errorf("%s: %+v; want load_state_damaged and %q", strategy, got.Block, says)
 				}
 			}
 			protected := decide(strategy, func(in *plan.Input) { in.Protected = true })
-			if protected.Block == nil || !strings.Contains(protected.Block.Message, "take protected out") {
+			if protected.Block == nil || strings.Contains(protected.Block.Message, "take protected out") != (strategy == "append") {
 				t.Errorf("%s, protected: %+v", strategy, protected.Block)
 			}
 		}

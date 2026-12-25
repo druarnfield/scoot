@@ -131,18 +131,29 @@ func TestAnAddedColumnIsFilledForRowsBelowTheWatermark(t *testing.T) {
 
 // Load state this engine cannot read stops every strategy that builds on the
 // rows the target holds, in plan and in run, with the target and the record as
-// they were. A full refresh clears it. A full pipeline goes on and clears it.
+// they were. A reread repairs it, on a protected pipeline too, but for an
+// append, which only a full refresh clears; a full refresh clears any. A full
+// pipeline goes on and clears it.
 func TestDamagedLoadStateStopsAllButAFullPipeline(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
 		pipeline func(f *testdb.Fixture) string
-		goesOn   bool
+		// repair is the run that clears the damage, and wayOut what the error
+		// says of it; empty where the run goes on.
+		repair func(*testing.T, *testdb.Fixture, string) (engine.RunResult, *events, error)
+		wayOut string
 	}{
-		"merge past a watermark": {func(f *testdb.Fixture) string { return watermarkPipeline(f, "src", "dst", "changed_at") }, false},
-		"merge":                  {func(f *testdb.Fixture) string { return mergePipeline(f, "src", "dst", "id") }, false},
-		"group replace":          {func(f *testdb.Fixture) string { return groupReplacePipeline(f, "src", "dst", "id") }, false},
-		"append":                 {func(f *testdb.Fixture) string { return appendPipeline(f, "src", "dst") }, false},
-		"full":                   {func(f *testdb.Fixture) string { return fullPipeline(f, "src", "dst") }, true},
+		"merge past a watermark": {func(f *testdb.Fixture) string { return watermarkPipeline(f, "src", "dst", "changed_at") }, reread, "--reread"},
+		"merge past a watermark, protected": {func(f *testdb.Fixture) string {
+			return watermarkPipeline(f, "src", "dst", "changed_at") + "protected: true\n"
+		}, reread, "--reread"},
+		"merge past a watermark, by a full refresh": {func(f *testdb.Fixture) string { return watermarkPipeline(f, "src", "dst", "changed_at") }, refresh, "--reread"},
+		"merge": {func(f *testdb.Fixture) string { return mergePipeline(f, "src", "dst", "id") }, reread, "--reread"},
+		"group replace, protected": {func(f *testdb.Fixture) string {
+			return groupReplacePipeline(f, "src", "dst", "id") + "protected: true\n"
+		}, reread, "--reread"},
+		"append": {func(f *testdb.Fixture) string { return appendPipeline(f, "src", "dst") }, refresh, "--full-refresh"},
+		"full":   {func(f *testdb.Fixture) string { return fullPipeline(f, "src", "dst") }, runIn, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -167,7 +178,7 @@ SELECT project, target, N'%s', %s, N'%s', N'dst', N'%s', SYSUTCDATETIME() FROM _
 					t.Fatalf("the damaged load state is %q", before)
 				}
 				f.Exec("UPDATE " + f.Table("src") + " SET note = N'b'")
-				if !c.goesOn {
+				if c.wayOut != "" {
 					plan, err := planIn(t, f, dir)
 					if err != nil {
 						t.Fatal(err)
@@ -178,7 +189,7 @@ SELECT project, target, N'%s', %s, N'%s', N'dst', N'%s', SYSUTCDATETIME() FROM _
 					if block == nil || block.Message != p.Error.Message {
 						t.Errorf("run and plan say different things:\n run: %s\nplan: %+v", p.Error.Message, block)
 					}
-					says(t, p.Error.Message, damage.says, "is damaged", "--full-refresh", "2 rows")
+					says(t, p.Error.Message, damage.says, "is damaged", c.wayOut)
 					if got := idsIn(f, "dst"); got != "1a 2a" {
 						t.Errorf("%s: the target holds %s, want it as it was", damage.says, got)
 					}
@@ -186,11 +197,7 @@ SELECT project, target, N'%s', %s, N'%s', N'dst', N'%s', SYSUTCDATETIME() FROM _
 						t.Errorf("%s: the load state is %q, want it as it was, %q", damage.says, got, before)
 					}
 				}
-				run := refresh
-				if c.goesOn {
-					run = runIn
-				}
-				result, _, err := run(t, f, dir)
+				result, _, err := c.repair(t, f, dir)
 				succeeded(t, result, err)
 				if got := idsIn(f, "dst"); got != "1b 2b" {
 					t.Errorf("%s: the target holds %s, want 1b 2b", damage.says, got)

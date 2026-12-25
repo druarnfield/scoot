@@ -1,0 +1,10 @@
+scoot plan   project sales_dw   environment prod   4 pipelines selected   --reread
+Metadata only: no source rows were read.
+
+  PIPELINE    STRATEGY  TARGET             ACTION               DEFINITION  NOTES
+  customers   full      dw.stg.customers   truncate and switch  unchanged
+  orders      merge     dw.stg.orders      merge                unchanged   one row for each id; reads every row, then keeps a watermark on Changed_At
+  plain       merge     dw.stg.plain       merge                unchanged   one row for each id; reads every row
+  unrecorded  merge     dw.stg.unrecorded  merge                unchanged   one row for each id; reads every row, then keeps a watermark on Changed_At
+
+Plan: 4 would run, 0 blocked, 0 skipped, 0 warnings.

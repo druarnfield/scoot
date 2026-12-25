@@ -19,11 +19,11 @@ func (a App) planCommand(ctx context.Context, args []string) (int, error) {
 	projectDir, environment, format := ".", "", formatText
 	selectors, excludes := []string{}, []string{}
 	var key runKey
-	var fullRefresh bool
+	var fullRefresh, reread bool
 	var log logOptions
 	err := log.add(key.add(flags{
 		"--project-dir": &projectDir, "--environment": &environment, "-e": &environment, "--format": &format,
-		"--select": &selectors, "--exclude": &excludes, "--full-refresh": &fullRefresh,
+		"--select": &selectors, "--exclude": &excludes, "--full-refresh": &fullRefresh, "--reread": &reread,
 	})).parse("plan", args)
 	if err == nil {
 		err = key.check()
@@ -45,7 +45,7 @@ func (a App) planCommand(ctx context.Context, args []string) (int, error) {
 
 	result, err := a.Engine(opts).Plan(ctx, engine.PlanRequest{
 		ProjectDir: projectDir, Environment: environment, Select: selectors, Exclude: excludes,
-		FullRefresh: fullRefresh, RunKey: string(key),
+		FullRefresh: fullRefresh, Reread: reread, RunKey: string(key),
 	})
 	if err != nil {
 		return 0, err
@@ -94,6 +94,9 @@ func planText(result engine.PlanResult) string {
 		numtext.Count(result.Summary.Selected, "pipeline"))
 	if result.FullRefresh {
 		b.WriteString("   --full-refresh")
+	}
+	if result.Reread {
+		b.WriteString("   --reread")
 	}
 	if result.RunKey != nil {
 		fmt.Fprintf(&b, "   run key %q", *result.RunKey)

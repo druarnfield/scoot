@@ -150,6 +150,9 @@ var migrations = [][]string{
 	read_from nvarchar(max) NULL,
 	read_to nvarchar(max) NULL,
 	read_reason nvarchar(40) NULL`,
+		// Whether a reread was asked for. No engine before this column could
+		// reread, so for their runs "no" is what happened and not a guess.
+		`ALTER TABLE _scoot.runs ADD reread bit NOT NULL CONSTRAINT df_scoot_runs_reread DEFAULT 0`,
 	},
 }
 

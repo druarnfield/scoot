@@ -37,6 +37,7 @@ type Run struct {
 	Selectors     []string
 	Excludes      []string
 	FullRefresh   bool
+	Reread        bool
 	// RunKey is empty when none was given.
 	RunKey string
 }
@@ -46,11 +47,11 @@ type Run struct {
 // lost reply finds the first try's row and reads its time.
 func StartRun(ctx context.Context, r mssql.Executor, run Run) (time.Time, error) {
 	_, err := r.Exec(ctx, fmt.Sprintf(`INSERT INTO _scoot.runs
-	(run_id, project, environment, engine_version, selectors, excludes, full_refresh, run_key, invoked_by, started_at, outcome)
-SELECT %[1]s, %s, %s, %s, %s, %s, %s, %s, SUSER_SNAME() + N'@' + HOST_NAME(), SYSUTCDATETIME(), %s
+	(run_id, project, environment, engine_version, selectors, excludes, full_refresh, reread, run_key, invoked_by, started_at, outcome)
+SELECT %[1]s, %s, %s, %s, %s, %s, %s, %s, %s, SUSER_SNAME() + N'@' + HOST_NAME(), SYSUTCDATETIME(), %s
 WHERE NOT EXISTS (SELECT 1 FROM _scoot.runs WITH (UPDLOCK, HOLDLOCK) WHERE run_id = %[1]s)`,
 		lit(run.ID), lit(run.Project), lit(run.Environment), lit(run.EngineVersion),
-		lit(jsonList(run.Selectors)), lit(jsonList(run.Excludes)), bit(run.FullRefresh), nullable(run.RunKey), lit(OutcomeRunning)))
+		lit(jsonList(run.Selectors)), lit(jsonList(run.Excludes)), bit(run.FullRefresh), bit(run.Reread), nullable(run.RunKey), lit(OutcomeRunning)))
 	if err != nil {
 		return time.Time{}, err
 	}

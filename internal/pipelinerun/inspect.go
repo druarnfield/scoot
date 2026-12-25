@@ -67,8 +67,9 @@ type Subject struct {
 	Target definition.Table
 	// CreateSchemas is the environment's create_schemas.
 	CreateSchemas bool
-	// FullRefresh says the run is a full refresh.
-	FullRefresh bool
+	// FullRefresh says the run is a full refresh, and Reread that it is a
+	// reread.
+	FullRefresh, Reread bool
 	// ColumnsOnly says no row will be read. The source query is then closed
 	// once its columns are read, and there is no Extract.
 	ColumnsOnly bool
@@ -119,7 +120,7 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 	facts := Facts{Input: plan.Input{
 		Pipeline: s.Pipeline.Name, Strategy: file.Strategy, ClusteredIndex: file.ClusteredIndex,
 		Overrides: overrides(file), Rename: file.Rename, CreateSchemas: s.CreateSchemas,
-		Protected: file.Protected, FullRefresh: s.FullRefresh,
+		Protected: file.Protected, FullRefresh: s.FullRefresh, Reread: s.Reread,
 		Source: plan.Source{
 			Name: s.Source.Name, Type: s.Source.Type, Object: read(s.Pipeline), Query: file.Table == "",
 			Unreachable: s.Unreachable,

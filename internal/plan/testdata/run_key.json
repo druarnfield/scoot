@@ -2,6 +2,7 @@
   "project": "finance_dw",
   "environment": "prod",
   "full_refresh": false,
+  "reread": false,
   "run_key": "scheduled__2026-12-18T02:00:00+00:00",
   "state_schema_exists": true,
   "summary": {

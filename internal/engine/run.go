@@ -9,6 +9,8 @@ type RunRequest struct {
 	Select      []string `json:"select"`
 	Exclude     []string `json:"exclude"`
 	FullRefresh bool     `json:"full_refresh"`
+	// Reread is as in a PlanRequest.
+	Reread bool `json:"reread"`
 	// RunKey is empty when none was given.
 	RunKey string `json:"run_key"`
 }
@@ -20,6 +22,7 @@ type RunResult struct {
 	Environment string  `json:"environment"`
 	RunKey      *string `json:"run_key"`
 	FullRefresh bool    `json:"full_refresh"`
+	Reread      bool    `json:"reread"`
 	// Outcome is succeeded, failed or interrupted. A run is failed when any
 	// pipeline run failed.
 	Outcome    Outcome   `json:"outcome"`
