@@ -179,10 +179,17 @@ Each of these fails the pipeline run with the target untouched, on a first run t
 - **A NULL in a key column.** It is found before any row is sent.
 - **One key on two rows of the extract.** Scoot never picks one of them for you. It is found on the server, because the target decides which keys are equal: `a1` and `A1` are one key in a database whose collation ignores case, and so are two that differ only by spaces at the end. The error shows up to five of the keys.
 
+**A key that is equal only by the target's collation stops the run too.** The target holds a row with the key `a1`, and the extract brings `A1`. In a database whose collation ignores case these are one key, so the merge would replace the first row by the second, although they may be two different rows. Scoot changes nothing instead, and the error shows up to five of the keys, each beside the one it would replace.
+
+- **Any difference counts:** case, accents, width, and spaces at the end, which SQL Server ignores under every collation. The two values are compared exactly as the target's column stores them. For the same reason a `varbinary` key that differs only by zero bytes at the end stops the run, and so does a `float` or `real` key that is zero with another sign.
+- **Where the source holds both keys,** they are two rows. Tell them apart in the query, or add a column to the key that does.
+- **Where the source only writes the key in another way now,** for instance because it began to pad its codes with spaces, run with `--full-refresh`. That discards the target's rows and loads the current extract. A `protected` pipeline is skipped under it, so take the protection out first.
+- **Where the target's collation tells the keys apart,** they are two rows in the target, and nothing stops. A `table` pipeline carries the collation of a `char` or `varchar` source column to the target; every other text column has the database's default.
+
 What a merge does not do:
 
 - **A row deleted at the source stays** in the target, and so **the old row of a key changed at the source stays** beside the new one. Only a full refresh takes them out, and it also takes out every row the source no longer has.
-- **One key on two rows in two different extracts is not seen:** the later row wins, and nothing says so. A key that does not really identify one row at the source loses rows in this way.
+- **The same key on two rows in two different extracts is not seen:** the later row wins, and nothing says so. A key that does not really identify one row at the source loses rows in this way.
 - **A key column that arrives coarser than it is at the source** can make one key of two. An override does that (`datetime2(0)` over a time with fractions of a second), and so can the read itself (a `TIMESTAMP(9)` is cut to microseconds). In one extract the run fails; in two, the later row wins.
 
 ### Full refresh

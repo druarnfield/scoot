@@ -407,6 +407,9 @@ func (r *run) stages(ctx context.Context) *failure {
 		if f == nil && len(key) > 0 {
 			f = r.oneRowForEachKey(ctx, load, loadDef, loadDef.Spelled(key))
 		}
+		if f == nil && decision.Action == engine.ActionMerge {
+			f = r.noUnlikeKey(ctx, control, load, loadDef, loadDef.Spelled(key), plan.FullRefresh(facts.Input))
+		}
 		if f == nil {
 			f = r.buildIndex(ctx, load, loadKey)
 		}
@@ -815,6 +818,34 @@ func (r *run) oneRowForEachKey(ctx context.Context, load definition.Table, def d
 		}
 	}
 	return fail(engine.FailCheckFailed, "%s", definition.KeysRepeated(r.Target.String(), def, key, mssql.Int(rows[0][0]), repeated))
+}
+
+// noUnlikeKey fails a merge that would replace a row of the target whose key
+// only compares as equal to the extract's, as a1 and A1 may: they may be two
+// rows, and one would be lost. The target is read in the control transaction,
+// under the target's lock and the lock wait, and is not touched. wayOut is
+// what the message says clears it.
+func (r *run) noUnlikeKey(ctx context.Context, control *mssql.Tx, load definition.Table, def definition.Definition, key []string, wayOut string) *failure {
+	query := definition.UnlikeKeys(r.Target, load, def, key, shownValues)
+	if query == "" {
+		return nil
+	}
+	rows, err := control.Query(ctx, query)
+	if err != nil {
+		return r.applyFailure(err, "could not compare the keys of the extract with those %s holds", r.Target)
+	}
+	if len(rows) == 0 {
+		return nil
+	}
+	unlike := make([]definition.UnlikeKey, len(rows))
+	for i, row := range rows {
+		values := make([]string, len(row)-1)
+		for j, value := range row[1:] {
+			values[j] = mssql.String(value)
+		}
+		unlike[i] = definition.UnlikeKey{Loaded: values[:len(key)], Held: values[len(key):]}
+	}
+	return fail(engine.FailCheckFailed, "%s", definition.KeysUnlike(r.Target.String(), def, key, mssql.Int(rows[0][0]), unlike, wayOut))
 }
 
 // buildIndex builds the clustered index on the filled load table, on a
