@@ -483,10 +483,19 @@ A `_scoot` schema in the environment's default database. Every run and every man
 | `declaration_fingerprint` | The fingerprint of the declaration: a SHA-256 of the text of the pipeline file and of the query files it names, by a [method that never changes](../maintainers/changing-the-records.md#the-fingerprint-of-the-declaration) |
 | `source`, `source_kind`, `source_object` | The source's name; `oracle`, `sqlserver` or `ssas`; and the source object as declared, or `a query` |
 | `total_rows` | How many rows the target held after the pipeline run; NULL unless it succeeded |
+| `read_from`, `read_to`, `read_reason` | Added by #286 (state schema version 3). What a merge read: the value it started from, the watermark it recorded and why. NULL for every other strategy. See below |
 
 The fingerprint of the declaration and the source's three columns were added by #272. Every pipeline run records them when its row is inserted, a skipped one too, and they are NULL only for a pipeline run made by v0.1.0: "not recorded".
 
 `total_rows` was added by #273. It is written in the control transaction and worked out, not read there: reading table metadata after the transaction's own DDL deadlocks with other pipelines. For Full, a first run and a full refresh it is the rows inserted. For Append, Group replace and Merge it is the rows before, less the rows deleted, plus the rows inserted, and so after an empty extract the rows before. "Rows before" is the count read from table metadata once the target's lock is held. SQL Server documents it as approximate, so the total can only hint that a table was changed by hand, and it is never put below the rows inserted. NULL for a pipeline run that succeeded means "not recorded".
+
+`read_from`, `read_to` and `read_reason` were added by #295, and apply under merge only. A value is written as the watermark's [format 1](../maintainers/changing-the-records.md#the-watermark-format-1) writes it.
+
+- **`read_from`** is the value the read started from, itself included, whatever was taken off the watermark to get it. NULL when every row was read.
+- **`read_reason`** is why: `record`, from the recorded watermark; or everything, for `first_run`, `full_refresh`, `watermark_missing`, `watermark_changed`, `no_value_recorded` (no row so far had a value that could be the watermark) or `no_watermark` (the pipeline declares none). A merge that declares no watermark says `no_watermark` on a first run and a full refresh too. A later engine may add a reason.
+- **`read_to`** is the watermark the pipeline run recorded. NULL unless it succeeded, and when there is no watermark or none with a value.
+
+`read_from` and `read_reason` are written once what the run reads is decided, before a row is read, so a pipeline run that then fails or is interrupted keeps them. One that is skipped, or that ends before that, has neither. `read_to` is written in the control transaction. No run reads any of the three back.
 
 **Change summary.**
 
@@ -760,7 +769,7 @@ The engine error has `code`, `message` and `problems`; a problem is `{path, line
 
 - `project`, `environment`, `state_schema_exists`, `run`, `pipelines`.
 - `run` is `null`, or under `--run` the header: `run_id`, `outcome`, `run_key`, `select`, `exclude`, `started_at`, `finished_at`, `engine_version`, `full_refresh`, `invoked_by`.
-- Per pipeline: `pipeline`, `target`, `outcome` (`null` for never run), `run_id`, `started_at`, `duration_ms`, the four change-summary numbers, `error`, `last_success_at`, `strategy`, `group_by` (`[]` where there is none), `discarded`, the four stage durations, `skip_reason`, `definition_change`, `declaration_fingerprint`, `source`, `source_kind`, `source_object`, `total_rows`. Each is as section 10 has it, and `null` where it does not apply.
+- Per pipeline: `pipeline`, `target`, `outcome` (`null` for never run), `run_id`, `started_at`, `duration_ms`, the four change-summary numbers, `error`, `last_success_at`, `strategy`, `group_by` (`[]` where there is none), `discarded`, the four stage durations, `skip_reason`, `definition_change`, `declaration_fingerprint`, `source`, `source_kind`, `source_object`, `total_rows`, `read_from`, `read_to`, `read_reason`. Each is as section 10 has it, and `null` where it does not apply.
 - `not_recorded`, per pipeline, names the fields that are `null` because the engine that made the pipeline run was too old to record them; `[]` when there are none, and for a pipeline that has never run.
 - An `outcome` here, of the run or of a pipeline, is one of the four a run records or `running`: started, not finished, and its run lock still held. Only `Status` returns `running`. A `running` row whose run lock is free is shown `interrupted`.
 - `runs`, added by #274, is the list `--runs` asks for, newest first, and `[]` when it was not asked for; under `--runs` `pipelines` is `[]`. Per run: `run_id`, `outcome`, `run_key`, `started_at`, `duration_ms`.
@@ -832,7 +841,7 @@ A **check** is something this container needs in order to run and that can be te
 - When more than one applies, the highest wins: a signal over 2 over 1.
 - A panic is caught at the top, logged as one `ERROR` line saying "internal error", and exits 2.
 
-**`status`.** One row per selected pipeline in name order, times in UTC: pipeline, outcome, started, duration, rows in, last success. A failed or interrupted row is followed by an indented line with its error. A pipeline that has never run is listed as such. `--run <id>` shows the same for that run's pipelines under a header with the run's outcome, run key, selectors, engine version, full refresh and `invoked_by`, without the last-success column, and beneath each pipeline run the other values it recorded: skip reason, source, strategy and grouping, stage durations, whether rows were discarded, the total rows, the definition change, and the fingerprint of the declaration. The source, the total rows and the fingerprint of the declaration read "not recorded" for a pipeline run of an engine too old to record them. No paging.
+**`status`.** One row per selected pipeline in name order, times in UTC: pipeline, outcome, started, duration, rows in, last success. A failed or interrupted row is followed by an indented line with its error. A pipeline that has never run is listed as such. `--run <id>` shows the same for that run's pipelines under a header with the run's outcome, run key, selectors, engine version, full refresh and `invoked_by`, without the last-success column, and beneath each pipeline run the other values it recorded: skip reason, source, strategy and grouping, stage durations, whether rows were discarded, the total rows, what a merge read (where it started, the reason, and the watermark recorded), the definition change, and the fingerprint of the declaration. The source, the total rows and the fingerprint of the declaration read "not recorded" for a pipeline run of an engine too old to record them. No paging.
 
 **`status --runs`,** added by #274, lists the project's recent runs in the environment instead of any pipeline: 20, unless `--limit` says otherwise.
 

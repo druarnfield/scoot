@@ -121,6 +121,9 @@ const (
 	// ReadNoValueRecorded: no row extracted so far had a value that could be
 	// the watermark.
 	ReadNoValueRecorded ReadReason = "no_value_recorded"
+	// ReadNoWatermark: the merge declares no watermark. No plan or run result
+	// says it, since neither has a watermark then; a pipeline run records it.
+	ReadNoWatermark ReadReason = "no_watermark"
 )
 
 // PlanOutcome is what a plan says of a pipeline, from a closed set.

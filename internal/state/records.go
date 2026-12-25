@@ -187,6 +187,17 @@ ORDER BY pr.finished_at DESC, pr.run_id DESC`,
 	return found, nil
 }
 
+// Read records where the read of a merge's pipeline run starts, nil when
+// every row is read, and why. It is a statement of its own, sent once that is
+// decided and before a row is read, so that a pipeline run keeps both however
+// it ends.
+func Read(ctx context.Context, r mssql.Executor, runID, pipeline string, from *string, reason engine.ReadReason) error {
+	_, err := r.Exec(ctx, fmt.Sprintf(`UPDATE _scoot.pipeline_runs SET read_from = %s, read_reason = %s
+WHERE run_id = %s AND pipeline = %s AND outcome = %s`,
+		optional(from), lit(string(reason)), lit(runID), lit(pipeline), lit(OutcomeRunning)))
+	return err
+}
+
 // Stages are the durations of a pipeline run's stages, in milliseconds; nil
 // for a stage that did not finish.
 type Stages struct {
@@ -209,6 +220,9 @@ type Success struct {
 	// TotalRows is how many rows the target holds after the change; nil when
 	// it could not be worked out.
 	TotalRows *int64
+	// ReadTo is the watermark the pipeline run records; nil when it records
+	// none, or one with no value.
+	ReadTo *string
 	// GroupBy is the grouping columns in the extract's spelling, which was
 	// not known when the row was inserted; nil when the strategy has none.
 	GroupBy []string
@@ -221,10 +235,10 @@ type Success struct {
 // transaction, so it commits with the change to the target or not at all.
 func Succeed(ctx context.Context, r mssql.Executor, runID, pipeline string, s Success) error {
 	_, err := r.Exec(ctx, fmt.Sprintf(`UPDATE _scoot.pipeline_runs SET outcome = %s, finished_at = SYSUTCDATETIME(), discarded = %s, %s,
-	rows_extracted = %d, rows_inserted = %d, rows_deleted = %d, groups_replaced = %s, total_rows = %s, group_by = %s, definition_change = %s
+	rows_extracted = %d, rows_inserted = %d, rows_deleted = %d, groups_replaced = %s, total_rows = %s, group_by = %s, definition_change = %s, read_to = %s
 WHERE run_id = %s AND pipeline = %s`,
 		lit(string(engine.OutcomeSucceeded)), bit(s.Discarded), s.Stages.sets(),
-		s.RowsExtracted, s.RowsInserted, s.RowsDeleted, number(s.GroupsReplaced), number(s.TotalRows), columnList(s.GroupBy), nullable(s.DefinitionChange),
+		s.RowsExtracted, s.RowsInserted, s.RowsDeleted, number(s.GroupsReplaced), number(s.TotalRows), columnList(s.GroupBy), nullable(s.DefinitionChange), optional(s.ReadTo),
 		lit(runID), lit(pipeline)))
 	return err
 }
@@ -317,6 +331,14 @@ func nullable(s string) string {
 		return "NULL"
 	}
 	return lit(s)
+}
+
+// optional writes a string that may be missing.
+func optional(s *string) string {
+	if s == nil {
+		return "NULL"
+	}
+	return lit(*s)
 }
 
 func bit(b bool) string {

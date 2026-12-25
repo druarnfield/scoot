@@ -9,6 +9,7 @@ import (
 
 	"github.com/druarnfield/scoot/internal/engine"
 	"github.com/druarnfield/scoot/internal/mssql"
+	"github.com/druarnfield/scoot/internal/project"
 )
 
 // Recorded is a pipeline run as the state schema holds it, read for status.
@@ -62,7 +63,8 @@ func outcome(column string) string {
 var recordedColumns = "pr.run_id, pr.pipeline, pr.target, " + outcome("pr.outcome") +
 	", pr.started_at, pr.finished_at, pr.rows_extracted, pr.rows_inserted, pr.rows_deleted, pr.groups_replaced, pr.error_number, pr.error_message, pr.error_code" +
 	", pr.strategy, pr.group_by, pr.discarded, pr.extract_ms, pr.check_ms, pr.load_ms, pr.apply_ms, pr.skip_reason, pr.definition_change" +
-	", pr.declaration_fingerprint, pr.source, pr.source_kind, pr.source_object, pr.total_rows"
+	", pr.declaration_fingerprint, pr.source, pr.source_kind, pr.source_object, pr.total_rows" +
+	", pr.read_from, pr.read_to, pr.read_reason"
 
 // readRecorded reads a row that starts with recordedColumns.
 func readRecorded(row []any) (Recorded, error) {
@@ -89,6 +91,10 @@ func readRecorded(row []any) (Recorded, error) {
 		DeclarationFingerprint: optionalString(row[22]),
 		Source:                 optionalString(row[23]), SourceKind: optionalString(row[24]), SourceObject: optionalString(row[25]),
 		TotalRows: optionalInt(row[26]),
+		ReadFrom:  optionalString(row[27]), ReadTo: optionalString(row[28]),
+	}
+	if reason := optionalString(row[29]); reason != nil {
+		rec.ReadReason = (*engine.ReadReason)(reason)
 	}
 	rec.NotRecorded = notRecorded(rec)
 	return rec, nil
@@ -102,6 +108,11 @@ func readRecorded(row []any) (Recorded, error) {
 // otherwise "does not apply".
 func notRecorded(rec Recorded) []string {
 	fields := []string{}
+	// A merge that succeeded has decided what it reads; one that did not may
+	// have ended before. One that went on from its watermark has a value at
+	// each end. No engine before these columns could merge.
+	merged := rec.Outcome == string(engine.OutcomeSucceeded) && rec.Strategy != nil && *rec.Strategy == project.StrategyMerge
+	fromRecord := rec.ReadReason != nil && *rec.ReadReason == engine.ReadFromRecord
 	for _, value := range []struct {
 		field   string
 		empty   bool
@@ -112,6 +123,9 @@ func notRecorded(rec Recorded) []string {
 		{"source_kind", rec.SourceKind == nil, true},
 		{"source_object", rec.SourceObject == nil, true},
 		{"total_rows", rec.TotalRows == nil, rec.Outcome == string(engine.OutcomeSucceeded)},
+		{"read_from", rec.ReadFrom == nil, fromRecord},
+		{"read_to", rec.ReadTo == nil, fromRecord && rec.Outcome == string(engine.OutcomeSucceeded)},
+		{"read_reason", rec.ReadReason == nil, merged},
 	} {
 		if value.applies && value.empty {
 			fields = append(fields, value.field)

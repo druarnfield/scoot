@@ -337,6 +337,17 @@ func (r *run) stages(ctx context.Context) *failure {
 	for _, w := range decision.Warnings {
 		r.warn("%s", w.Message)
 	}
+	// Recorded before a row is read, so that it stays however this ends.
+	if r.Pipeline.File.Strategy == project.StrategyMerge {
+		var from *string
+		reason := engine.ReadNoWatermark
+		if w := decision.Watermark; w != nil {
+			from, reason = w.From, w.Reason
+		}
+		if err := state.Read(ctx, state.WithLockWait(r.Environment, r.LockWait), r.RunID, r.Pipeline.Name, from, reason); err != nil {
+			return r.recordsFailure(err, "could not record what %s reads", r.Pipeline.Name)
+		}
+	}
 	if w := decision.Watermark; w != nil {
 		r.result.Watermark = &engine.RunWatermark{PlanWatermark: *w.Result()}
 		if w.From != nil {
@@ -481,12 +492,17 @@ func (r *run) stages(ctx context.Context) *failure {
 	if discards && facts.Input.Target.Rows != nil {
 		change.deleted = *facts.Input.Target.Rows
 	}
+	var readTo *string
+	if watermark != nil {
+		readTo = watermark.Value
+	}
 	err = state.Succeed(ctx, control, r.RunID, r.Pipeline.Name, state.Success{
 		Discarded:     discards,
 		Stages:        state.Stages{ExtractMS: r.result.ExtractMS, CheckMS: r.result.CheckMS, LoadMS: r.result.LoadMS, ApplyMS: &applyMS},
 		RowsExtracted: rows, RowsInserted: change.inserted, RowsDeleted: change.deleted, GroupsReplaced: change.groups, GroupBy: groupBy,
 		TotalRows:        totalRows(swap, facts.Input.Target.Rows, change.deleted, change.inserted),
 		DefinitionChange: r.applied.DefinitionChange,
+		ReadTo:           readTo,
 	})
 	if err == nil {
 		managed := state.Target{
