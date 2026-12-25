@@ -81,7 +81,7 @@ The strategy under which each row of the extract replaces the target's row with 
 _Avoid_: Upsert, sync; "merge" for adding rows without a key (that is append)
 
 **Watermark**:
-The greatest value of one declared column among the rows loaded so far, from which the next extract reads on. It is load state.
+The greatest value of one declared column among the rows of the last extract that had one, from which the next extract reads on, that value included. It can go down, and a date more than a day ahead is never it. It is load state.
 _Avoid_: Cursor, bookmark, high-water mark, checkpoint
 
 **Window**:
