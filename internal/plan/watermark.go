@@ -57,7 +57,8 @@ func (w *Watermark) Start() *source.Start {
 		return nil
 	}
 	start := &source.Start{Column: w.Column, Value: *w.From}
-	if !strings.EqualFold(w.Record.SourceType, w.SourceType) {
+	// A value that was given is one of the type the column has now.
+	if w.Reason == engine.ReadFromRecord && !strings.EqualFold(w.Record.SourceType, w.SourceType) {
 		start.ReadAs = w.Record.SourceType
 	}
 	return start
@@ -128,7 +129,8 @@ func (w *Watermark) less(in Input, value string) *string {
 // it is decided that it runs. A read of every row that nobody asked for is a
 // surprise worth a warning, and no more: reading a row again loads nothing
 // twice, so it stops nothing. A reread is asked for: it says why in
-// Decision.Reread instead, and passes over the record.
+// Decision.Reread instead, and passes over the record. One from a value is
+// blocked where every row would be read.
 func (d *Decision) startAt(in Input, w *Watermark) {
 	if w == nil || d.Block != nil || d.Skip != nil {
 		return
@@ -161,13 +163,20 @@ func (d *Decision) startAt(in Input, w *Watermark) {
 		why = fmt.Sprintf("%s new to %s, and a row it holds gets a value there only by being read again", list(d.adds(), "is", "are"), t.Name)
 	case was.Value == nil:
 		w.Reason, w.Record = engine.ReadNoValueRecorded, was
-		if in.Reread {
+		if in.Reread || in.RereadFrom != "" {
 			why = fmt.Sprintf("the watermark recorded for %s has no value", t.Name)
 		}
 	case in.Reread:
 		w.Reason = engine.ReadReread
 	default:
 		w.Reason, w.Record, w.From = engine.ReadFromRecord, was, w.less(in, *was.Value)
+	}
+	if in.RereadFrom != "" {
+		if d.rereadFrom(in, w, why); d.Block != nil {
+			return
+		}
+	}
+	if w.From != nil {
 		d.warnOfAChangedSource(in, w)
 	}
 	if in.Reread {
@@ -218,8 +227,12 @@ func (d *Decision) warnOfAChangedSource(in Input, w *Watermark) {
 		}
 		changed = fmt.Sprintf("what %s reads was %s when the watermark of %s was recorded, and is now %s", in.Pipeline, before, in.Target.Name, now)
 	}
+	reads := "reads on from the watermark"
+	if w.Reason == engine.ReadReread {
+		reads = "reads from " + numtext.Watermark(*w.From) + " on"
+	}
 	d.Warnings = append(d.Warnings, engine.Warning{Code: engine.WarnSourceChanged, Message: changed +
-		": this run reads on from the watermark, and a row the change brings in below it is not loaded until it changes; run with --reread to read every row again"})
+		": this run " + reads + ", and a row the change brings in below it is not loaded until it changes; run with --reread to read every row again"})
 }
 
 // adds are the names of the columns the run would add to the target.

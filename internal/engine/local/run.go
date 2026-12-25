@@ -65,7 +65,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 	if err != nil {
 		return engine.RunResult{}, err
 	}
-	if err := refuseReread(req.Reread, req.FullRefresh, prep); err != nil {
+	if err := refuseReread(engine.PlanRequest(req), prep); err != nil {
 		return engine.RunResult{}, err
 	}
 	// Every statement of the run is a debug event.
@@ -77,11 +77,14 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 	p, envName, settings, pipelines, lookup := prep.project, prep.envName, prep.settings, prep.pipelines, prep.lookup
 
 	result = engine.RunResult{
-		RunID: runID, Project: p.File.Name, Environment: envName, FullRefresh: req.FullRefresh, Reread: req.Reread,
+		RunID: runID, Project: p.File.Name, Environment: envName, FullRefresh: req.FullRefresh, Reread: req.Reread || req.RereadFrom != "",
 		Pipelines: []engine.PipelineResult{},
 	}
 	if req.RunKey != "" {
 		result.RunKey = &req.RunKey
+	}
+	if req.RereadFrom != "" {
+		result.RereadFrom = &req.RereadFrom
 	}
 	for _, pipeline := range pipelines {
 		result.Pipelines = append(result.Pipelines, engine.PipelineResult{
@@ -190,7 +193,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 
 	run := state.Run{
 		ID: runID, Project: p.File.Name, Environment: envName, EngineVersion: e.version,
-		Selectors: req.Select, Excludes: req.Exclude, FullRefresh: req.FullRefresh, Reread: req.Reread, RunKey: req.RunKey,
+		Selectors: req.Select, Excludes: req.Exclude, FullRefresh: req.FullRefresh, Reread: result.Reread, RunKey: req.RunKey,
 	}
 	var startedAt time.Time
 	err = st.write(ctx, func(instance mssql.Executor) (err error) {
@@ -309,7 +312,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 		pr, applied := pipelinerun.Run(ctx, pipelinerun.Request{
 			DB: db, Environment: st.instance, Project: p.File.Name, RunID: runID,
 			Pipeline: pipeline, Source: p.Source(pipeline.File.Source), LookupEnv: lookup,
-			Target: target, CreateSchemas: settings.CreateSchemas, FullRefresh: req.FullRefresh, Reread: req.Reread,
+			Target: target, CreateSchemas: settings.CreateSchemas, FullRefresh: req.FullRefresh, Reread: req.Reread, RereadFrom: req.RereadFrom,
 			LoadConnections: settings.LoadConnections,
 			LockWait:        lockWait,
 			Name:            fmt.Sprintf("p%d", i), Emit: c.emit, ProgressEvery: e.progressEvery,
@@ -451,11 +454,14 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 
 // refuseReread refuses a reread as a whole, before anything is connected to
 // and before a run is recorded; it returns nil for what may start.
-func refuseReread(reread, fullRefresh bool, prep *prepared) error {
-	if !reread {
-		return nil
+func refuseReread(req engine.PlanRequest, prep *prepared) error {
+	switch {
+	case req.RereadFrom != "":
+		return plan.RefuseRereadFrom(req.Reread, req.FullRefresh, prep.pipelines)
+	case req.Reread:
+		return plan.RefuseReread(req.FullRefresh, prep.pipelines)
 	}
-	return plan.RefuseReread(fullRefresh, prep.pipelines)
+	return nil
 }
 
 // succeededUnder reads the pipelines that already succeeded under the run

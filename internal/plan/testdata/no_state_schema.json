@@ -3,6 +3,7 @@
   "environment": "dev",
   "full_refresh": true,
   "reread": false,
+  "reread_from": null,
   "run_key": "nightly 2026-12-18",
   "state_schema_exists": false,
   "summary": {

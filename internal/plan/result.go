@@ -12,6 +12,8 @@ import (
 type Header struct {
 	Project, Environment string
 	FullRefresh, Reread  bool
+	// RereadFrom is the value a reread starts from; empty when none was given.
+	RereadFrom string
 	// RunKey is empty when none was given.
 	RunKey string
 	// StateSchemaExists is false when the environment has no state schema.
@@ -22,11 +24,14 @@ type Header struct {
 // given: each one decided by Decide.
 func Result(h Header, inputs []Input) engine.PlanResult {
 	result := engine.PlanResult{
-		Project: h.Project, Environment: h.Environment, FullRefresh: h.FullRefresh, Reread: h.Reread,
+		Project: h.Project, Environment: h.Environment, FullRefresh: h.FullRefresh, Reread: h.Reread || h.RereadFrom != "",
 		StateSchemaExists: h.StateSchemaExists, Pipelines: []engine.PipelinePlan{},
 	}
 	if h.RunKey != "" {
 		result.RunKey = &h.RunKey
+	}
+	if h.RereadFrom != "" {
+		result.RereadFrom = &h.RereadFrom
 	}
 	for _, in := range inputs {
 		entry := Entry(in, Decide(in))

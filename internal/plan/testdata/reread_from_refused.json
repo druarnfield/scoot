@@ -1,0 +1,45 @@
+{
+  "project": "sales_dw",
+  "environment": "prod",
+  "full_refresh": false,
+  "reread": true,
+  "reread_from": "2026-12-21",
+  "run_key": null,
+  "state_schema_exists": true,
+  "summary": {
+    "selected": 1,
+    "would_run": 0,
+    "blocked": 1,
+    "skipped": 0,
+    "warnings": 0
+  },
+  "pipelines": [
+    {
+      "pipeline": "orders",
+      "source": "erp",
+      "source_type": "sqlserver",
+      "target": "dw.stg.orders",
+      "strategy": "merge",
+      "group_by": [],
+      "key": [
+        "id"
+      ],
+      "clustered_index": null,
+      "outcome": "blocked",
+      "action": null,
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": 91000,
+      "definition": null,
+      "definition_changes": [],
+      "warnings": [],
+      "block": {
+        "code": "reread_refused",
+        "message": "--reread-from 2026-12-21 was refused: 2026-12-21 00:00 is past 2026-12-20 08:00, where a run starts without the option (the watermark 2026-12-20 10:00 less 2 hours), and the rows between would be skipped; give 2026-12-20 08:00 or a value before it"
+      },
+      "skip": null,
+      "watermark": null
+    }
+  ]
+}

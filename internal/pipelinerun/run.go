@@ -45,6 +45,10 @@ type Request struct {
 	// Reread says the run is a reread: every row is read again, whatever is
 	// recorded, and none is discarded.
 	Reread bool
+	// RereadFrom is the value a reread starts from, as it was given; empty when
+	// none was. Such a run is no Reread: it has not read every key of the
+	// source.
+	RereadFrom string
 	// CreateSchemas, LoadConnections and LockWait are the environment's
 	// settings. LockWait is how long the control transaction waits for a
 	// lock a reader holds before the pipeline run fails.
@@ -288,7 +292,7 @@ func (r *run) stages(ctx context.Context) *failure {
 	facts, err := Inspect(ctx, Subject{
 		Environment: r.Environment, Records: state.WithLockWait(r.Environment, r.LockWait), Project: r.Project, StateSchemaExists: true,
 		Pipeline: r.Pipeline, Source: r.Source, Connection: conn, Unreachable: unreachable,
-		Target: target, CreateSchemas: r.CreateSchemas, FullRefresh: r.FullRefresh, Reread: r.Reread,
+		Target: target, CreateSchemas: r.CreateSchemas, FullRefresh: r.FullRefresh, Reread: r.Reread, RereadFrom: r.RereadFrom,
 		Succeeded: succeeded, Progress: progress,
 	})
 	if err != nil {

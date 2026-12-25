@@ -7,6 +7,20 @@ import (
 	"github.com/druarnfield/scoot/internal/engine"
 )
 
+// requested is what run and plan ask of the engine for the same arguments.
+func requested(t *testing.T, args []string) (ran engine.RunRequest, planned engine.PlanRequest) {
+	t.Helper()
+	eng := succeededRun()
+	eng.request = &ran
+	if r := runCommand(eng, nil, append([]string{"run"}, args...)...); r.code != 0 {
+		t.Fatalf("run %v: exit %d: %s", args, r.code, r.stderr)
+	}
+	if r := planCommand(planEngine{result: firstRun(), request: &planned}, nil, args...); r.code != 0 {
+		t.Fatalf("plan %v: exit %d: %s", args, r.code, r.stderr)
+	}
+	return ran, planned
+}
+
 // --reread takes no value and reaches the engine from run and from plan alike,
 // so a plan previews the matching run.
 func TestRereadReachesTheEngineFromRunAndPlan(t *testing.T) {
@@ -14,16 +28,7 @@ func TestRereadReachesTheEngineFromRunAndPlan(t *testing.T) {
 		args []string
 		want bool
 	}{{[]string{"-e", "dev"}, false}, {[]string{"--reread"}, true}, {[]string{"--select", "a", "b", "--reread", "--run-key", "k"}, true}} {
-		var ran engine.RunRequest
-		eng := succeededRun()
-		eng.request = &ran
-		if r := runCommand(eng, nil, append([]string{"run"}, c.args...)...); r.code != 0 {
-			t.Fatalf("run %v: exit %d: %s", c.args, r.code, r.stderr)
-		}
-		var planned engine.PlanRequest
-		if r := planCommand(planEngine{result: firstRun(), request: &planned}, nil, c.args...); r.code != 0 {
-			t.Fatalf("plan %v: exit %d: %s", c.args, r.code, r.stderr)
-		}
+		ran, planned := requested(t, c.args)
 		if ran.Reread != c.want || planned.Reread != c.want || ran.FullRefresh || planned.FullRefresh {
 			t.Errorf("%v: run got %+v, plan got %+v, want reread %t", c.args, ran, planned, c.want)
 		}
@@ -33,7 +38,7 @@ func TestRereadReachesTheEngineFromRunAndPlan(t *testing.T) {
 			t.Errorf("--reread=yes: exit %d, stderr %q", r.code, r.stderr)
 		}
 	}
-	if r := run(nil, "--help"); strings.Count(r.stdout, "[--full-refresh | --reread]") != 2 || !strings.Contains(r.stdout, "\n  --reread ") {
+	if r := run(nil, "--help"); strings.Count(r.stdout, "[--full-refresh | --reread | --reread-from VALUE]") != 2 || !strings.Contains(r.stdout, "\n  --reread ") {
 		t.Errorf("the help does not list --reread for run and plan:\n%s", r.stdout)
 	}
 }

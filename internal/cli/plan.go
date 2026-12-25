@@ -16,14 +16,14 @@ import (
 // out from metadata. Its result goes to stdout, as text or as one JSON
 // document; when the engine could not plan, stdout stays empty.
 func (a App) planCommand(ctx context.Context, args []string) (int, error) {
-	projectDir, environment, format := ".", "", formatText
+	projectDir, environment, rereadFrom, format := ".", "", "", formatText
 	selectors, excludes := []string{}, []string{}
 	var key runKey
 	var fullRefresh, reread bool
 	var log logOptions
 	err := log.add(key.add(flags{
 		"--project-dir": &projectDir, "--environment": &environment, "-e": &environment, "--format": &format,
-		"--select": &selectors, "--exclude": &excludes, "--full-refresh": &fullRefresh, "--reread": &reread,
+		"--select": &selectors, "--exclude": &excludes, "--full-refresh": &fullRefresh, "--reread": &reread, "--reread-from": &rereadFrom,
 	})).parse("plan", args)
 	if err == nil {
 		err = key.check()
@@ -45,7 +45,7 @@ func (a App) planCommand(ctx context.Context, args []string) (int, error) {
 
 	result, err := a.Engine(opts).Plan(ctx, engine.PlanRequest{
 		ProjectDir: projectDir, Environment: environment, Select: selectors, Exclude: excludes,
-		FullRefresh: fullRefresh, Reread: reread, RunKey: string(key),
+		FullRefresh: fullRefresh, Reread: reread, RereadFrom: rereadFrom, RunKey: string(key),
 	})
 	if err != nil {
 		return 0, err
@@ -95,7 +95,10 @@ func planText(result engine.PlanResult) string {
 	if result.FullRefresh {
 		b.WriteString("   --full-refresh")
 	}
-	if result.Reread {
+	switch {
+	case result.RereadFrom != nil:
+		b.WriteString("   --reread-from " + oneLine(*result.RereadFrom))
+	case result.Reread:
 		b.WriteString("   --reread")
 	}
 	if result.RunKey != nil {
@@ -219,7 +222,12 @@ func planReads(w *engine.PlanWatermark) string {
 		return "reads every row, then keeps a watermark on " + w.Column
 	}
 	reads := "reads " + w.Column + " from " + numtext.Watermark(*w.ReadsFrom) + " on"
-	if w.Overlap != nil && w.Recorded != nil {
+	switch {
+	case w.Recorded == nil:
+	case w.Reason == engine.ReadReread:
+		// From the value that was given: no overlap was taken off it.
+		reads += " (a reread; the watermark is " + numtext.Watermark(*w.Recorded) + ")"
+	case w.Overlap != nil:
 		reads += " (the watermark " + numtext.Watermark(*w.Recorded) + " less " + *w.Overlap + ")"
 	}
 	return reads

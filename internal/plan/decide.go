@@ -120,6 +120,10 @@ type Input struct {
 	// watermark and reads every row, and damaged load state stops nothing
 	// that a second read of the rows clears. RefuseReread has let it through.
 	Reread bool
+	// RereadFrom is the value a reread starts from, as it was given; empty when
+	// none was. Such a run is not a Reread: it does not see every row, so it
+	// clears nothing that needs that. RefuseRereadFrom has let it through.
+	RereadFrom string
 	// CreateSchemas is the environment's create_schemas.
 	CreateSchemas bool
 	Source        Source

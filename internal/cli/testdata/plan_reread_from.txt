@@ -1,0 +1,7 @@
+scoot plan   project sales_dw   environment prod   1 pipeline selected   --reread-from 2026-12-13
+Metadata only: no source rows were read.
+
+  PIPELINE  STRATEGY  TARGET         ACTION  DEFINITION  NOTES
+  orders    merge     dw.stg.orders  merge   unchanged   one row for each id; reads Changed_At from 2026-12-13 00:00 on (a reread; the watermark is 2026-12-20 10:00)
+
+Plan: 1 would run, 0 blocked, 0 skipped, 0 warnings.

@@ -79,8 +79,9 @@ type catalog struct {
 	collations map[string]collation
 	// fullRefresh says the planned run is a full refresh.
 	fullRefresh bool
-	// reread says it is a reread.
-	reread bool
+	// reread says it is a reread, and rereadFrom the value it is one from.
+	reread     bool
+	rereadFrom string
 }
 
 // collation is a database's default collation and its code page.
@@ -115,7 +116,7 @@ func (c catalog) input(p pipeline) plan.Input {
 	in := plan.Input{
 		Pipeline: p.name, Strategy: p.strategy, GroupBy: p.groupBy, Key: p.key, Watermark: p.watermark, ClusteredIndex: p.clusteredIndex,
 		Overrides: p.overrides, CreateSchemas: c.createSchemas,
-		Protected: p.protected, FullRefresh: c.fullRefresh, Reread: c.reread,
+		Protected: p.protected, FullRefresh: c.fullRefresh, Reread: c.reread, RereadFrom: c.rereadFrom,
 		Source: plan.Source{Name: p.source, Type: c.types[p.source], Object: p.object, Query: p.query},
 	}
 	in.Overlap, _ = source.ParseOverlap(p.overlap)
@@ -644,7 +645,7 @@ func TestEveryPlanFieldIsAlwaysPresentAndNoListIsNull(t *testing.T) {
 			t.Errorf("%s has %d fields, want the %d of the spec's section 13", where, len(got), len(names))
 		}
 	}
-	want("the result", top, "project", "environment", "full_refresh", "reread", "run_key", "state_schema_exists", "summary", "pipelines")
+	want("the result", top, "project", "environment", "full_refresh", "reread", "reread_from", "run_key", "state_schema_exists", "summary", "pipelines")
 	want("summary", keys(top["summary"]), "selected", "would_run", "blocked", "skipped", "warnings")
 	var pipelines []json.RawMessage
 	if err := json.Unmarshal(top["pipelines"], &pipelines); err != nil || len(pipelines) != 1 {

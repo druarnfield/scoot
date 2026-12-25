@@ -34,7 +34,7 @@ var codeSets = map[string][]string{
 		"multi_byte_code_page_override", "override_column_missing", "invalid_column_names",
 		"column_name_collision", "rename_column_missing", "invalid_chunk_values",
 		"invalid_clustered_index", "invalid_group_by", "missing_database", "missing_schema",
-		"invalid_key", "key_changed", "invalid_watermark", "load_state_damaged",
+		"invalid_key", "key_changed", "invalid_watermark", "load_state_damaged", "reread_refused",
 		// The codes of a failure while running.
 		"target_lock_held", "extract_failed", "empty_extract", "check_failed", "load_failed",
 		"lock_timeout", "apply_failed", "outcome_unknown", "state_schema_newer",
@@ -135,7 +135,7 @@ func TestEveryJSONDocumentKeepsEveryFieldName(t *testing.T) {
 	}{
 		{"the validate result", engine.ValidateResult{}, []string{"valid", "files", "env_vars", "problems"}},
 		{"the plan result", engine.PlanResult{}, []string{
-			"project", "environment", "full_refresh", "reread", "run_key", "state_schema_exists", "summary", "pipelines",
+			"project", "environment", "full_refresh", "reread", "reread_from", "run_key", "state_schema_exists", "summary", "pipelines",
 		}},
 		{"the plan summary", engine.PlanSummary{}, []string{"selected", "would_run", "blocked", "skipped", "warnings"}},
 		{"a pipeline's part of a plan", engine.PipelinePlan{}, []string{
@@ -181,7 +181,7 @@ func TestEveryJSONDocumentKeepsEveryFieldName(t *testing.T) {
 		{"a problem", engine.Problem{}, []string{"path", "line", "column", "message"}},
 		{"the engine error", engine.Error{}, []string{"code", "message", "problems"}},
 		{"the run result", engine.RunResult{}, []string{
-			"run_id", "project", "environment", "run_key", "full_refresh", "reread", "outcome",
+			"run_id", "project", "environment", "run_key", "full_refresh", "reread", "reread_from", "outcome",
 			"started_at", "finished_at", "duration_ms", "counts", "pipelines",
 		}},
 		{"the run counts", engine.RunCounts{}, []string{"succeeded", "failed", "skipped", "interrupted", "not_started"}},

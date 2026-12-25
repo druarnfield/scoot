@@ -9,8 +9,9 @@ type RunRequest struct {
 	Select      []string `json:"select"`
 	Exclude     []string `json:"exclude"`
 	FullRefresh bool     `json:"full_refresh"`
-	// Reread is as in a PlanRequest.
-	Reread bool `json:"reread"`
+	// Reread and RereadFrom are as in a PlanRequest.
+	Reread     bool   `json:"reread"`
+	RereadFrom string `json:"reread_from"`
 	// RunKey is empty when none was given.
 	RunKey string `json:"run_key"`
 }
@@ -22,7 +23,9 @@ type RunResult struct {
 	Environment string  `json:"environment"`
 	RunKey      *string `json:"run_key"`
 	FullRefresh bool    `json:"full_refresh"`
-	Reread      bool    `json:"reread"`
+	// Reread and RereadFrom are as in a PlanResult.
+	Reread     bool    `json:"reread"`
+	RereadFrom *string `json:"reread_from"`
 	// Outcome is succeeded, failed or interrupted. A run is failed when any
 	// pipeline run failed.
 	Outcome    Outcome   `json:"outcome"`
@@ -167,6 +170,10 @@ const (
 	// BlockLoadStateDamaged is load state of a kind or in a format this
 	// engine does not know, or a document it cannot read.
 	BlockLoadStateDamaged PipelineErrorCode = "load_state_damaged"
+	// BlockRereadRefused is a reread from a value that would leave rows
+	// unread without saying so, or whose value the watermark column cannot
+	// hold.
+	BlockRereadRefused PipelineErrorCode = "reread_refused"
 )
 
 // The codes of a failure while running.
