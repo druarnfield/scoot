@@ -266,6 +266,7 @@ A SQL Server `query` / `query_file` result with a `char`, `varchar` or `text` co
 | `NUMBER(p,s)` otherwise | `decimal(p,s)`; a scale Oracle allows and `decimal` does not (over p, or over 38) is held to what `decimal` can state. **Not run** against a live Oracle |
 | `NUMBER(*,s)`, `INTEGER` | `decimal(38,s)` |
 | `NUMBER(p,s)` with s < 0 | `bigint` when p − s ≤ 18, else `decimal(p − s, 0)` |
+| A `NUMBER` with s < 0 that can need more than 38 digits: p − s > 38, p being 38 where none is declared (`NUMBER(38,-5)`, `NUMBER(*,-2)`) | Refused (`refused_type`) before a row is read, under every strategy, unless a column override declares the column's type. No decimal holds it, and its values are staged as text: under a `decimal(38,0)` override the check before writing fails by name on one that does not fit, and `nvarchar` takes any. A `query` reads such a column as text, as the query table below has it |
 | `NUMBER` with no precision | `decimal(38,10)`, with a warning in `plan` |
 | `FLOAT`, `FLOAT(p)`, any p | `float` |
 | `BINARY_FLOAT`, `BINARY_DOUBLE` | `real`, `float` |

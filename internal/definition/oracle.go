@@ -2,6 +2,7 @@ package definition
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/druarnfield/scoot/internal/engine"
 	"github.com/druarnfield/scoot/internal/source"
@@ -32,7 +33,7 @@ func FromOracleTable(columns []source.Column) (Definition, error) {
 			refused = append(refused, RefusedColumn{Column: c.Name, Type: c.Type})
 			continue
 		}
-		def.Columns = append(def.Columns, Column{Name: c.Name, Type: typ, Nullable: true, OracleDate: oracleTableDate(c), SourceType: oracleTypeText(c)})
+		def.Columns = append(def.Columns, Column{Name: c.Name, Type: typ, Nullable: true, OracleDate: oracleTableDate(c), SourceType: oracleTypeText(c), TooWide: oracleTooWide(c)})
 		if c.Type == "NUMBER" && c.Unconstrained {
 			name := c.Name
 			def.Warnings = append(def.Warnings, engine.Warning{
@@ -134,6 +135,44 @@ func oracleNumber(c source.Column) string {
 	// past 38 places; SQL Server allows neither.
 	s = min(s, maxDecimalDigits)
 	return fmt.Sprintf("decimal(%d,%d)", max(p, s), s)
+}
+
+// oracleTooWide is the digits a NUMBER can need when no decimal has as many:
+// a negative scale adds that many zeros to the precision, which is 38 where
+// the column declares none. Zero for any other column.
+func oracleTooWide(c source.Column) int {
+	if c.Type != "NUMBER" || c.Unconstrained || c.Scale >= 0 {
+		return 0
+	}
+	p := c.Precision
+	if p == 0 {
+		p = maxDecimalDigits
+	}
+	if digits := p - c.Scale; digits > maxDecimalDigits {
+		return digits
+	}
+	return 0
+}
+
+// CheckWidth refuses every Oracle NUMBER that can need more digits than a
+// decimal has and whose type no column override declares. Its values are
+// staged as text, which only a declared type is converted from, so it is
+// asked of the definition as overridden.
+func (d Definition) CheckWidth() error {
+	var columns []string
+	widest := 0
+	for _, c := range d.Columns {
+		if c.TooWide > 0 && c.Declared == nil {
+			columns = append(columns, fmt.Sprintf("column %s is %s, a number of up to %d digits", c.Name, c.SourceType, c.TooWide))
+			widest = max(widest, c.TooWide)
+		}
+	}
+	if columns == nil {
+		return nil
+	}
+	// The one more character is the minus sign.
+	return fmt.Errorf("a NUMBER scoot derives no type for: %s; no decimal has more than %d digits: declare its type under the pipeline's columns: decimal(%d,0) where every value has at most %d digits, nvarchar(%d) to take any",
+		strings.Join(columns, "; "), maxDecimalDigits, maxDecimalDigits, maxDecimalDigits, widest+1)
 }
 
 // oracleTableDate is how the staged extract of a table holds a column's

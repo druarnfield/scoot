@@ -264,7 +264,7 @@ func Decide(in Input) Decision {
 			"%s has column names no target can take: %v; name the columns apart, or shorten them, in a query", src.Object, err)
 	}
 
-	// A refused type stays refused whatever an override declares for it.
+	// A type refused above stays refused whatever an override declares for it.
 	def, err = def.Override(in.Overrides)
 	var missing *definition.MissingOverrideColumns
 	switch {
@@ -274,6 +274,10 @@ func Decide(in Input) Decision {
 			strings.Join(missing.Columns, ", "), src.Object)
 	case err != nil:
 		return blocked(engine.BlockOverrideColumnMissing, "the pipeline's columns cannot be applied to the extract of %s: %v", src.Object, err)
+	}
+	// The one refusal an override lifts, so it is asked after them.
+	if err := def.CheckWidth(); err != nil {
+		return blocked(engine.BlockRefusedType, "%s has %v", src.Object, err)
 	}
 	def.DefaultCollation = in.Target.Collation
 

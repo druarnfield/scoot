@@ -90,7 +90,7 @@ func TestAnOracleTableMapsByTheSpecsTable(t *testing.T) {
 			t.Errorf("%s: %v", c.declared, err)
 			continue
 		}
-		want := []definition.Column{{Name: "C", Type: c.want, Nullable: true, OracleDate: got.Columns[0].OracleDate, SourceType: got.Columns[0].SourceType}}
+		want := []definition.Column{{Name: "C", Type: c.want, Nullable: true, OracleDate: got.Columns[0].OracleDate, SourceType: got.Columns[0].SourceType, TooWide: got.Columns[0].TooWide}}
 		if !reflect.DeepEqual(got.Columns, want) {
 			t.Errorf("%s: got %+v, want %s", c.declared, got.Columns, c.want)
 		}

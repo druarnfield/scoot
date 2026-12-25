@@ -57,6 +57,10 @@ type Column struct {
 	// type never states it; empty for any other column. Compare does not look
 	// at it.
 	Collation string
+	// TooWide is how many digits an Oracle table's NUMBER can need when that
+	// is more than any decimal has; zero for every other column.
+	// Definition.CheckWidth refuses the column unless its type is declared.
+	TooWide int
 }
 
 // Definition is a target definition: the columns in the extract's order.
