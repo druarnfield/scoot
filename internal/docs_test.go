@@ -35,6 +35,8 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 			"what merge leaves":     {"`key`", "a row deleted at the source stays", "the old row of a key changed at the source stays", "in two different extracts", "coarser", "the later row wins"},
 			"column overrides":      {"columns:", "nullable"},
 			"the clustered index":   {"clustered_index", "heap"},
+			"when to merge":         {"#### When merge is worth it, and which indexes to have", "about 1% of the rows or less", "locked", "](maintainers/merge-on-a-large-target.md)"},
+			"indexes for a merge":   {"Never start it with another column for the merge's sake", "one row in a thousand", "`(changed_at, 0)`"},
 			"the retention period":  {"`retention_days`", "at least 7", "pruning forgets run keys", "scoot cannot detect it", "first failure after that success", "also for a pipeline you have deleted"},
 			"selectors and tags":    {"--select", "--exclude", "tag:"},
 			"full refresh warning":  {"self-scoping", "--full-refresh", "recent"},
@@ -98,6 +100,12 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 			"measuring again":   {"make measure-run-record RUNS="},
 			"the one minute":    {"It passes one minute at about"},
 			"the release notes": {"## For the release notes", "builds indexes"},
+		}},
+		{"docs/maintainers/merge-on-a-large-target.md", map[string][]string{
+			"measuring again":      {"make measure-merge ROWS=10000000 ROUNDS=3 MEASURE=", "SCOOT_TEST_MSSQL_MEMORY_MB=16384", "COMPOSE_PROJECT_NAME"},
+			"each target":          {"Heap", "Index on the key", "Index on the date, then the key"},
+			"each source":          {"### SQL Server", "### Oracle", "nullable", "NOT NULL"},
+			"what was not covered": {"## What was not measured"},
 		}},
 		{"README.md", map[string][]string{
 			"image or binary": {"container **image**", "**binary**", "Linux or Windows", "installing the binary or loading the image", "this machine or container can run the project"},

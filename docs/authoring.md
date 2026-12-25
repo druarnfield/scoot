@@ -175,7 +175,7 @@ strategy: merge
 key: [order_id, line]
 ```
 
-The **key** is the columns that identify one row. Each is a column of the extract, matched ignoring case, and does not land as a `max` type. Without a [watermark](#read-on-from-a-watermark) a merge reads all that the source or the query returns, so it suits a source that keeps only its recent rows, or a query that limits itself. It works for a `table`, a `query` and a `query_file` of every source kind.
+The **key** is the columns that identify one row. Each is a column of the extract, matched ignoring case, and does not land as a `max` type. Without a [watermark](#read-on-from-a-watermark) a merge reads all that the source or the query returns, so it suits a source that keeps only its recent rows, or a query that limits itself. It works for a `table`, a `query` and a `query_file` of every source kind. [When it is worth it over `full`, and which indexes to have](#when-merge-is-worth-it-and-which-indexes-to-have).
 
 Each of these fails the pipeline run with the target untouched, on a first run too:
 
@@ -213,7 +213,7 @@ The **watermark** is the greatest value of one column among the rows a run extra
 | A date, or a date and time | `date`, `smalldatetime`, `datetime`, `datetime2` | `DATE`, `TIMESTAMP` |
 | A row version | `rowversion` | |
 
-`plan` and `run` refuse any other type: a string, a float, a time of day, a date with a time zone. In the result of an Oracle query, a `NUMBER` of more than 38 digits counts as a string. An index on the column at the source is what makes the read cheap.
+`plan` and `run` refuse any other type: a string, a float, a time of day, a date with a time zone. In the result of an Oracle query, a `NUMBER` of more than 38 digits counts as a string. An index on the column at the source helps [only where a run reads few of the rows](#when-merge-is-worth-it-and-which-indexes-to-have).
 
 - **Rows that are read on every run:** those with a NULL in the column, and those dated more than a day ahead. No watermark is ever past them, so one date typed as 2062 hides nothing. The run's closing line says how many there are, so that you can correct them at the source. Under [`duplicate_keys: newest`](#keep-the-newest-row-of-a-key) either one fails the run instead.
 - **A column override does not change the watermark.** It is the source's value, taken before the override rounds it.
@@ -300,6 +300,35 @@ For a source that keeps every version of a row. Where one extract holds a key mo
 - **The run extracts more rows than it inserts.** The change summary has both counts, and the closing line says how many rows were left out.
 - **A date more than a day ahead fails the run too,** by scoot's clock in UTC, the same limit as above. Such a row would be the newest of its key on every run, and the real changes to that key would be left out. The run fails, with the target untouched, until the row is corrected at the source, so **one such row stops the pipeline**. The error says how many rows there are and shows up to five of their dates. A number or a `rowversion` has no such limit, and under `fail` the row is loaded.
 
+#### When merge is worth it, and which indexes to have
+
+This rests on one target of ten million rows, about 1.5 GB, on one machine that also did other work. Take it as a guide and time your own. [All the figures, and what was not measured](maintainers/merge-on-a-large-target.md).
+
+| Rows changed | Merge, the whole run | Merge, the target locked | `full`, the whole run | `full`, the target locked |
+|---|---|---|---|---|
+| 0.1% | 3 to 5 seconds | 1 to 3 seconds | 44 to 65 seconds | Under 0.1 seconds |
+| 1% | 7 to 34 seconds | 5 to 25 seconds | The same | The same |
+| 10% | 49 to 102 seconds | 37 to 76 seconds | The same | The same |
+
+Each range is of the middle times on three targets, with changes all over the table: a heap, a clustered index on the key, and one that starts with a date.
+
+- **Use merge with a watermark where a run changes about 1% of the rows or less.** It was quicker there than `full` on every target.
+- **At 10%, use `full`** unless the source no longer has every row. Merge gained no time that could be told from the spread, and `full` also takes out the rows deleted at the source. Between 1% and 10%, time both.
+- **Merge keeps readers out for longer.** It locks the whole target while it replaces rows, and `full` only while it swaps the table. Where readers cannot wait some seconds, run it when they are away, or use `full`.
+- **Use a key of whole numbers if the row has one.** Scoot must look for [keys that are equal only by the collation](#merge-by-key) where the key is text. At 10%, with an index on the key, that was nearly half of a run of 104 seconds. At 1% and less it took a second or two.
+
+**At the target,** declare `clustered_index` on the key, or none:
+
+- **An index on the key** let SQL Server go straight to the changed rows at 0.1%. At 1% and 10% it read the whole target, as it does without an index, and neither was surely quicker.
+- **Never start it with another column for the merge's sake.** The merge cannot find its rows by it, and took 34 seconds at 1% where the others took 7 and 11. Declare such an index only where the queries on the target need it.
+- **A target without one grew** by a tenth over twelve merges that replaced rows and added none. A full refresh makes it anew.
+
+**At the source,** an index on the watermark column is used only where a run reads few rows:
+
+- **At one row in a thousand** SQL Server and Oracle both used it. On Oracle the read took 0.4 seconds with it and 1.4 without. On SQL Server it was no sure gain where the changed rows lay all over the table.
+- **At 1% and 10%** both read the whole table all the same, except Oracle where the rows read were the last ones added. So ask for an index only if the extract is what takes the time.
+- **On Oracle, a column that can be NULL needs one more thing.** Scoot also asks for the rows with a NULL, and an index on that column alone does not hold them, so it was never used. An index on `(changed_at, 0)` was. On SQL Server a plain index serves both.
+
 ### Full refresh
 
 `--full-refresh` discards each selected target's rows and loads the current extract, whatever the strategy. It changes nothing for a `full` pipeline and nothing for a first run. A `protected: true` pipeline is skipped under it. An empty extract fails under it as under full.
@@ -336,7 +365,7 @@ An overridden `char` or `varchar` takes the target database's default collation,
 
 ### The clustered index
 
-Nothing is inferred from the source: **a target is a heap unless the pipeline declares `clustered_index`**. It is an ordered list of extract columns, ascending, non-unique, rowstore. There are no primary keys, nonclustered indexes or columnstore. It is refused when a listed column is missing from the extract, is a `max` type, or the key would exceed 900 bytes. Under `full` the index is built on the load table before the swap; under append, group replace and merge the rows are inserted into the existing index. An index added to a managed target by hand does not survive a rebuild.
+Nothing is inferred from the source: **a target is a heap unless the pipeline declares `clustered_index`**. It is an ordered list of extract columns, ascending, non-unique, rowstore. There are no primary keys, nonclustered indexes or columnstore. It is refused when a listed column is missing from the extract, is a `max` type, or the key would exceed 900 bytes. Under `full` the index is built on the load table before the swap; under append, group replace and merge the rows are inserted into the existing index. An index added to a managed target by hand does not survive a rebuild. [Which one suits a merge](#when-merge-is-worth-it-and-which-indexes-to-have).
 
 ## Selectors and tags
 
