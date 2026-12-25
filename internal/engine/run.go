@@ -47,6 +47,9 @@ type PipelineResult struct {
 	// Target is the target as one three-part name.
 	Target   string `json:"target"`
 	Strategy string `json:"strategy"`
+	// Key is a merge pipeline's key, in the extract's spelling where the
+	// pipeline run read its source; empty under any other strategy.
+	Key []string `json:"key"`
 	// Outcome is succeeded, failed, skipped or interrupted; nil for a
 	// pipeline that was never started.
 	Outcome *Outcome       `json:"outcome"`
@@ -122,6 +125,11 @@ const (
 	BlockInvalidGroupBy                   PipelineErrorCode = "invalid_group_by"
 	BlockMissingDatabase                  PipelineErrorCode = "missing_database"
 	BlockMissingSchema                    PipelineErrorCode = "missing_schema"
+	// BlockInvalidKey is a merge key that names a column rows cannot be
+	// matched by, and BlockKeyChanged one that differs from the key the
+	// target's rows were matched by.
+	BlockInvalidKey PipelineErrorCode = "invalid_key"
+	BlockKeyChanged PipelineErrorCode = "key_changed"
 )
 
 // The codes of a failure while running.
@@ -150,4 +158,17 @@ const (
 	ActionInsert            Action = "insert"
 	ActionReplaceGroups     Action = "replace_groups"
 	ActionDiscardAndReload  Action = "discard_and_reload"
+	ActionMerge             Action = "merge"
 )
+
+// InPlace says the action changes a target that exists and keeps it: the
+// rows of the load table are inserted into the table that is there, beside
+// the rows that stay. An added column and a changed clustered index are then
+// applied to that table, and an empty extract leaves it exactly as it is.
+// Under every other action the load table becomes all the target holds.
+//
+// This is the one place that says so: an action added to the closed set is
+// added here too, or it is taken for a swap.
+func (a Action) InPlace() bool {
+	return a == ActionInsert || a == ActionReplaceGroups || a == ActionMerge
+}

@@ -143,6 +143,16 @@ func pipelineFinished(runID string, pr engine.PipelineResult, applied pipelineru
 		if applied.DefinitionChange != "" {
 			ev.Message += "; " + applied.DefinitionChange
 		}
+	case applied.Action == engine.ActionMerge:
+		// A target row that someone else gave a key already there is deleted
+		// with it, so more rows may go than come.
+		ev.Rows = pr.RowsInserted
+		ev.Message = fmt.Sprintf("succeeded: merged %s into %s: replaced %s, added %s in %s",
+			numtext.Count(*pr.RowsInserted, "row"), pr.Target, numtext.Count(*pr.RowsDeleted, "row"),
+			numtext.Grouped(max(*pr.RowsInserted-*pr.RowsDeleted, 0)), duration(ms))
+		if applied.DefinitionChange != "" {
+			ev.Message += "; " + applied.DefinitionChange
+		}
 	case *pr.RowsInserted == 0:
 		ev.Rows = pr.RowsInserted
 		ev.Message = fmt.Sprintf("succeeded: created %s empty in %s", pr.Target, duration(ms))

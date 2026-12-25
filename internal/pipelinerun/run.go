@@ -167,6 +167,7 @@ func Run(ctx context.Context, req Request) (engine.PipelineResult, Applied) {
 		Pipeline: req.Pipeline.Name,
 		Target:   req.Target.String(),
 		Strategy: req.Pipeline.File.Strategy,
+		Key:      append([]string{}, req.Pipeline.File.Key...),
 	}}
 	// A statement of this pipeline run says so.
 	if req.Emit != nil {
@@ -299,7 +300,11 @@ func (r *run) stages(ctx context.Context) *failure {
 		return nil
 	}
 	def := *decision.Definition
-	// A full refresh of an append or group replace pipeline takes the swap
+	// The key in the extract's spelling, from here on; empty unless the
+	// pipeline is a merge.
+	key := def.Spelled(r.result.Key)
+	r.result.Key = key
+	// A full refresh of a pipeline of any other strategy takes the swap
 	// a full pipeline takes: the table is replaced when its definition
 	// changed, which is when the grants on it are lost, and kept otherwise.
 	swap := decision.Action
@@ -359,16 +364,16 @@ func (r *run) stages(ctx context.Context) *failure {
 	// Each column with a declared type is converted to it on the way. A
 	// violation fails the pipeline run here, before anything is sent.
 	started = time.Now()
-	if f := r.check(ctx, stage, def, facts.Input.Target); f != nil {
+	if f := r.check(ctx, stage, def, key, facts.Input.Target); f != nil {
 		return f
 	}
 	r.result.CheckMS = r.finished(engine.StageCheck, started, rows)
 
-	// An empty extract under append or group replace leaves a managed target
-	// exactly as it is: there is no load table and nothing to move. A first run always
-	// makes the load table, which becomes the empty target.
+	// An empty extract leaves a managed target that is changed in place
+	// exactly as it is: there is no load table and nothing to move. A first
+	// run always makes the load table, which becomes the empty target.
 	// A full pipeline allowed an empty extract empties its target.
-	moves := rows > 0 || (decision.Action != engine.ActionInsert && decision.Action != engine.ActionReplaceGroups)
+	moves := rows > 0 || !decision.Action.InPlace()
 	// What the load table holds and which extract column fills each of its
 	// columns. A whole-table switch needs the load table laid out as the
 	// target is: the target's column order and its spelling of each name.
@@ -376,10 +381,10 @@ func (r *run) stages(ctx context.Context) *failure {
 	// the load table takes the target's spelling of each name it has.
 	loadDef, extractNames := def, def.Names()
 	live := definition.Definition{Columns: facts.Input.Target.Columns}
-	switch swap {
-	case engine.ActionTruncateAndSwitch:
+	switch {
+	case swap == engine.ActionTruncateAndSwitch:
 		loadDef, extractNames = definition.InOrderOf(live, def)
-	case engine.ActionInsert, engine.ActionReplaceGroups:
+	case swap.InPlace():
 		loadDef = definition.SpelledAs(live, def)
 	}
 	// A load table that becomes the target, or is switched into it, is
@@ -387,16 +392,21 @@ func (r *run) stages(ctx context.Context) *failure {
 	// are inserted into the target stays a heap: the insert sorts them into
 	// the target's index.
 	var loadKey []string
-	if decision.Action != engine.ActionInsert && decision.Action != engine.ActionReplaceGroups {
+	if !decision.Action.InPlace() {
 		loadKey = loadDef.Spelled(decision.ClusteredIndex)
 	}
 
-	// Load: fill the load table, a bare heap, over several connections.
+	// Load: fill the load table, a bare heap, over several connections. It
+	// then holds a row for each row extracted.
+	loadedRows := rows
 	started = time.Now()
 	if moves {
 		var loaded atomic.Int64
 		stop = r.progress(engine.StageLoad, started, &loaded)
 		f := r.load(duck.CountRows(ctx, &loaded), load, loadDef, extractNames, stage, rows, decision.CreatesSchema)
+		if f == nil && len(key) > 0 {
+			f = r.oneRowForEachKey(ctx, load, loadDef, loadDef.Spelled(key))
+		}
 		if f == nil {
 			f = r.buildIndex(ctx, load, loadKey)
 		}
@@ -426,13 +436,14 @@ func (r *run) stages(ctx context.Context) *failure {
 	}
 	// The change summary: a group replace pipeline counts its groups, on a
 	// first run and with an empty extract too.
-	var change changed
+	// The rows inserted are those of the load table.
+	change := changed{inserted: loadedRows}
 	groupBy := r.groupBy(def)
 	if groupBy != nil {
 		change.groups = new(int64)
 	}
 	if moves {
-		if err := r.apply(ctx, control, decision, swap, facts.Input.Target.ClusteredIndex, load, loadDef, loadDef.Spelled(groupBy), &change); err != nil {
+		if err := r.apply(ctx, control, decision, swap, facts.Input.Target.ClusteredIndex, load, loadDef, loadDef.Spelled(groupBy), loadDef.Spelled(key), &change); err != nil {
 			control.Rollback()
 			return r.applyFailure(err, "could not change %s", target)
 		}
@@ -449,15 +460,19 @@ func (r *run) stages(ctx context.Context) *failure {
 	err = state.Succeed(ctx, control, r.RunID, r.Pipeline.Name, state.Success{
 		Discarded:     discards,
 		Stages:        state.Stages{ExtractMS: r.result.ExtractMS, CheckMS: r.result.CheckMS, LoadMS: r.result.LoadMS, ApplyMS: &applyMS},
-		RowsExtracted: rows, RowsInserted: rows, RowsDeleted: change.deleted, GroupsReplaced: change.groups, GroupBy: groupBy,
-		TotalRows:        totalRows(swap, facts.Input.Target.Rows, change.deleted, rows),
+		RowsExtracted: rows, RowsInserted: change.inserted, RowsDeleted: change.deleted, GroupsReplaced: change.groups, GroupBy: groupBy,
+		TotalRows:        totalRows(swap, facts.Input.Target.Rows, change.deleted, change.inserted),
 		DefinitionChange: r.applied.DefinitionChange,
 	})
 	if err == nil {
-		err = state.RecordTarget(ctx, control, state.Target{
+		managed := state.Target{
 			Project: r.Project, Target: target.Key(), Pipeline: r.Pipeline.Name,
 			Strategy: r.Pipeline.File.Strategy, GroupBy: groupBy,
-		}, r.RunID)
+		}
+		if len(key) > 0 {
+			managed.Key = key
+		}
+		err = state.RecordTarget(ctx, control, managed, r.RunID)
 	}
 	if err == nil {
 		err = r.recordDefinition(ctx, control, recorded, definitionAfter(facts.Input.Target, decision, swap, loadDef, moves))
@@ -496,9 +511,9 @@ func (r *run) stages(ctx context.Context) *failure {
 	// load table in the commit.
 	r.loadMade = moves && swap == engine.ActionTruncateAndSwitch
 	// The change summary is the result's once it is committed.
-	r.result.RowsInserted, r.result.RowsDeleted, r.result.GroupsReplaced = &rows, &change.deleted, change.groups
+	r.result.RowsInserted, r.result.RowsDeleted, r.result.GroupsReplaced = &change.inserted, &change.deleted, change.groups
 	r.result.ApplyMS = &applyMS
-	r.emit(engine.StageApply, applyMS, rows)
+	r.emit(engine.StageApply, applyMS, change.inserted)
 	return nil
 }
 
@@ -544,10 +559,13 @@ func (r *run) resolve(ctx context.Context, commitErr error) *failure {
 	}
 }
 
-// changed is what apply counted of the change it made, beyond the rows it
-// inserted.
+// changed is what a pipeline run changed in its target, counted.
 type changed struct {
-	// deleted is the rows removed from replaced groups.
+	// inserted is the rows of the load table, which are the rows the target
+	// gained. It is not the rows extracted, which is what the source gave.
+	inserted int64
+	// deleted is the rows removed: those of replaced groups or replaced by
+	// their key, and all the target held where the run discarded them.
 	deleted int64
 	// groups is the groups present in the extract; nil unless the strategy
 	// is group replace.
@@ -565,7 +583,7 @@ type changed struct {
 // least the rows inserted. It is nil when it was not read, and so is the total
 // then.
 func totalRows(how engine.Action, before *int64, deleted, inserted int64) *int64 {
-	if how != engine.ActionInsert && how != engine.ActionReplaceGroups {
+	if !how.InPlace() {
 		return &inserted
 	}
 	if before == nil {
@@ -622,9 +640,9 @@ func seconds(d time.Duration) string {
 //
 // how is the way the load table reaches the target: the decision's action,
 // or for a full refresh the swap of full it takes. live is the target's
-// clustered index as it is. def is the load table's definition and groupBy
-// the grouping columns as it spells them.
-func (r *run) apply(ctx context.Context, control *mssql.Tx, decision plan.Decision, how engine.Action, live *definition.Index, load definition.Table, def definition.Definition, groupBy []string, change *changed) error {
+// clustered index as it is. def is the load table's definition, and groupBy
+// and key are the grouping columns and the merge key as it spells them.
+func (r *run) apply(ctx context.Context, control *mssql.Tx, decision plan.Decision, how engine.Action, live *definition.Index, load definition.Table, def definition.Definition, groupBy, key []string, change *changed) error {
 	target := r.Target
 	if groupBy != nil {
 		// The groups present in the extract, counted where they are matched:
@@ -697,8 +715,16 @@ func (r *run) apply(ctx context.Context, control *mssql.Tx, decision plan.Decisi
 	r.applied.DefinitionChange = strings.Join(applied, "; ")
 	// Group replace: the target's rows of every group present in the load
 	// table go first, in the commit that brings their replacements.
-	if decision.Action == engine.ActionReplaceGroups {
-		deleted, err := control.Exec(ctx, definition.DeleteGroups(target, load, groupBy))
+	// Merge: so do the rows whose key the load table holds.
+	var gone string
+	switch decision.Action {
+	case engine.ActionReplaceGroups:
+		gone = definition.DeleteGroups(target, load, groupBy)
+	case engine.ActionMerge:
+		gone = definition.DeleteKeys(target, load, key)
+	}
+	if gone != "" {
+		deleted, err := control.Exec(ctx, gone)
 		if err != nil {
 			return err
 		}
@@ -717,7 +743,7 @@ func (r *run) apply(ctx context.Context, control *mssql.Tx, decision plan.Decisi
 // staged; the only thing asked of the server is what the target database's
 // default code page holds, once, when an overridden char or varchar column
 // is to be tested against it.
-func (r *run) check(ctx context.Context, stage string, def definition.Definition, target plan.Target) *failure {
+func (r *run) check(ctx context.Context, stage string, def definition.Definition, key []string, target plan.Target) *failure {
 	var page *definition.CodePage
 	if def.NeedsCodePage() {
 		holds, err := r.Environment.CodePage(ctx, target.Collation)
@@ -728,7 +754,7 @@ func (r *run) check(ctx context.Context, stage string, def definition.Definition
 		}
 		page = &definition.CodePage{Number: target.CodePage, Database: r.Target.Database, Collation: target.Collation, Holds: holds}
 	}
-	violations, err := Check(ctx, r.DB, stage, def, page)
+	violations, err := Check(ctx, r.DB, stage, def, key, page)
 	if err != nil {
 		return fail(engine.FailCheckFailed, "the check before writing could not be made: %v", err)
 	}
@@ -767,6 +793,28 @@ func (r *run) load(ctx context.Context, load definition.Table, def definition.De
 		return failWith(engine.FailLoadFailed, err, "the load into %s failed", load)
 	}
 	return nil
+}
+
+// oneRowForEachKey fails a merge whose load table has one key on more than
+// one row. The server is asked, and not DuckDB, because only the server
+// compares as the target's collation does: a1 and A1 may be one key there.
+// Run drops the load table once the control transaction has ended.
+func (r *run) oneRowForEachKey(ctx context.Context, load definition.Table, def definition.Definition, key []string) *failure {
+	rows, err := r.Environment.Query(ctx, definition.RepeatedKeys(load, def, key, shownValues))
+	if err != nil {
+		return failWith(engine.FailLoadFailed, err, "could not test the load table %s for one key on more than one row", load)
+	}
+	if len(rows) == 0 {
+		return nil
+	}
+	repeated := make([]definition.RepeatedKey, len(rows))
+	for i, row := range rows {
+		repeated[i].Rows = mssql.Int(row[1])
+		for _, value := range row[2:] {
+			repeated[i].Values = append(repeated[i].Values, mssql.String(value))
+		}
+	}
+	return fail(engine.FailCheckFailed, "%s", definition.KeysRepeated(r.Target.String(), def, key, mssql.Int(rows[0][0]), repeated))
 }
 
 // buildIndex builds the clustered index on the filled load table, on a

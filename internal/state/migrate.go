@@ -123,6 +123,14 @@ var migrations = [][]string{
 		// little.
 		`CREATE INDEX ix_scoot_pipeline_runs_pipeline ON _scoot.pipeline_runs (pipeline, started_at) INCLUDE (outcome, finished_at) WITH (MAXDOP = 1)`,
 	},
+	// 3: merge past a watermark (issue 286). Open: it is closed when the
+	// last ticket of that spec that changes the records is done.
+	{
+		// The key of the last successful pipeline run, when it was a merge:
+		// a JSON list, as group_by is. KEY is a word of T-SQL's, so the
+		// column is not called by the pipeline file's name for it.
+		`ALTER TABLE _scoot.targets ADD merge_key nvarchar(max) NULL`,
+	},
 }
 
 // Version is the state schema version this engine reads and writes.

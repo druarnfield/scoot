@@ -155,6 +155,12 @@ func TestTheStatementsThatChangeATargetInPlace(t *testing.T) {
 		"SELECT COUNT_BIG(*) FROM (SELECT DISTINCT [Month Start], [odd ]] name] FROM [dw].[log].[scoot_load_events]) AS k"; got != want {
 		t.Errorf("CountGroups:\n got %s\nwant %s", got, want)
 	}
+	// Merge: the delete matches a key by equality, under a table lock.
+	if got, want := definition.DeleteKeys(target, load, groupBy),
+		"DELETE t FROM [dw].[log].[events] AS t WITH (TABLOCK) WHERE EXISTS (SELECT 1 FROM [dw].[log].[scoot_load_events] AS k"+
+			" WHERE k.[Month Start] = t.[Month Start] AND k.[odd ]] name] = t.[odd ]] name])"; got != want {
+		t.Errorf("DeleteKeys:\n got %s\nwant %s", got, want)
+	}
 }
 
 // Only the max types are max: float and real, which a grouping column may

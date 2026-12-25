@@ -153,7 +153,7 @@ func TestAFullRefreshClearsADefinitionChangeByReplacingTheTable(t *testing.T) {
 	}
 }
 
-// A changed strategy or changed grouping columns stop every run but a full
+// A changed strategy, changed grouping columns or a changed key stop every run but a full
 // refresh, which records the new ones.
 func TestAFullRefreshClearsAChangedStrategyAndChangedGroupingColumns(t *testing.T) {
 	t.Parallel()
@@ -170,6 +170,10 @@ func TestAFullRefreshClearsAChangedStrategyAndChangedGroupingColumns(t *testing.
 			engine.BlockStrategyChanged, "append", "null", "1 1 3 null", engine.ActionDiscardAndReload},
 		{"append to full", "strategy: append\n", "strategy: full\n",
 			engine.BlockStrategyChanged, "full", "null", "1 1 3 null", engine.ActionTruncateAndSwitch},
+		{"append to merge", "strategy: append\n", "strategy: merge\nkey: [period]\n",
+			engine.BlockStrategyChanged, "merge", "null", "1 1 3 null", engine.ActionDiscardAndReload},
+		{"another key", "strategy: merge\nkey: [amount]\n", "strategy: merge\nkey: [REGION, period]\n",
+			engine.BlockKeyChanged, "merge", "null", "1 1 3 null", engine.ActionDiscardAndReload},
 		{"another grouping column", "strategy: group_replace\ngroup_by: [period]\n", "strategy: group_replace\ngroup_by: [REGION, period]\n",
 			engine.BlockGroupByChanged, "group_replace", `["region","period"]`, "1 1 3 1", engine.ActionDiscardAndReload},
 	}
@@ -383,8 +387,8 @@ func TestAFullRefreshSkipsAProtectedPipeline(t *testing.T) {
 	}
 }
 
-// A protected pipeline that a changed strategy, changed grouping columns or
-// a definition change stops stays failed under a full refresh: only taking
+// A protected pipeline that a changed strategy, changed grouping columns, a
+// changed key or a definition change stops stays failed under a full refresh: only taking
 // the protection off lets one clear it.
 func TestAProtectedPipelineBlockedByAChangeStaysFailedUnderAFullRefresh(t *testing.T) {
 	t.Parallel()
@@ -395,6 +399,7 @@ func TestAProtectedPipelineBlockedByAChangeStaysFailedUnderAFullRefresh(t *testi
 	}{
 		{"a changed strategy", "strategy: full\n", "strategy: append\n", "", engine.BlockStrategyChanged},
 		{"changed grouping columns", "strategy: group_replace\ngroup_by: [period]\n", "strategy: group_replace\ngroup_by: [region]\n", "", engine.BlockGroupByChanged},
+		{"a changed key", "strategy: merge\nkey: [period]\n", "strategy: merge\nkey: [period, region]\n", "", engine.BlockKeyChanged},
 		{"a definition change", "strategy: append\n", "strategy: append\n", "ALTER COLUMN amount bigint NOT NULL", engine.BlockDefinitionChangeNeedsFullRefresh},
 	}
 	for _, c := range cases {

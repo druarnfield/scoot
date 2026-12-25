@@ -125,6 +125,9 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 	if file.Strategy == project.StrategyGroupReplace {
 		facts.Input.GroupBy = file.GroupBy
 	}
+	if file.Strategy == project.StrategyMerge {
+		facts.Input.Key = file.Key
+	}
 	if s.Succeeded != nil {
 		facts.Input.Succeeded = s.Succeeded
 		facts.Input.Target.Name = s.Target.String()
@@ -154,9 +157,9 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 		}
 		if recorded != nil {
 			// The record is what makes the target managed, and what the
-			// guard on a changed strategy or grouping columns reads.
+			// guard on a changed strategy, grouping columns or key reads.
 			t := &facts.Input.Target
-			t.Managed, t.Strategy, t.GroupBy = true, recorded.Strategy, recorded.GroupBy
+			t.Managed, t.Strategy, t.GroupBy, t.Key = true, recorded.Strategy, recorded.GroupBy, recorded.Key
 		}
 	}
 	if facts.Input.Target.TableExists && facts.Input.Target.Managed {

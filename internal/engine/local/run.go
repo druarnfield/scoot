@@ -83,6 +83,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 	for _, pipeline := range pipelines {
 		result.Pipelines = append(result.Pipelines, engine.PipelineResult{
 			Pipeline: pipeline.Name, Target: targetOf(pipeline, settings.Database).String(), Strategy: pipeline.File.Strategy,
+			Key: append([]string{}, pipeline.File.Key...),
 		})
 	}
 	// finish counts the pipelines, words the closing line and emits it.

@@ -28,9 +28,9 @@ func staged(t *testing.T, query string) *sql.DB {
 
 // found is what a check found, one violation a line: the column, the kind
 // of test, the offending rows and the values shown.
-func found(t *testing.T, db *sql.DB, def definition.Definition, page *definition.CodePage) []string {
+func found(t *testing.T, db *sql.DB, def definition.Definition, page *definition.CodePage, key ...string) []string {
 	t.Helper()
-	violations, err := Check(context.Background(), db, "stage", def, page)
+	violations, err := Check(context.Background(), db, "stage", def, key, page)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,6 +90,31 @@ func TestANULLInANonNullableColumnIsAViolation(t *testing.T) {
 		{Name: "id", Type: "int", Nullable: false, Overridden: true}, column("name", "nvarchar(5)"),
 	}}
 	same(t, found(t, db, def, nil), []string{"id null 2: "})
+}
+
+// A NULL in a column of a merge key is a violation in a column that takes
+// NULLs elsewhere (#286, section 3). One that takes none is reported once,
+// as under any strategy, and so is an Oracle date the column cannot hold,
+// which is no NULL.
+func TestANULLInAKeyColumnIsAViolation(t *testing.T) {
+	db := staged(t, `SELECT * FROM (VALUES
+		(1, 'a', 1, TIMESTAMP '2020-01-01 00:00:00', NULL, 'x'),
+		(NULL, 'b', NULL, NULL, '0100-02-29 00:00:00', 'y'),
+		(NULL, NULL, 3, NULL, NULL, NULL)) t(id, name, line, seen, "seen__PRINTED", number)`)
+	def := definition.Definition{Columns: []definition.Column{
+		column("id", "int"), column("name", "nvarchar(5)"),
+		{Name: "line", Type: "int", Nullable: false, Overridden: true},
+		oracleDate("seen", "datetime2(0)", definition.OracleDay), override(t, "number", "int"),
+	}}
+	same(t, found(t, db, def, nil, "line", "id", "seen", "number"), []string{
+		"id key_null 2: ",
+		"line null 1: ",
+		"seen oracle_date 1: 0100-02-29 00:00:00",
+		"seen key_null 1: ",
+		"number conversion 2: x|y",
+		"number key_null 1: ",
+	})
+	same(t, found(t, db, definition.Definition{Columns: def.Columns[:2]}, nil), nil)
 }
 
 // Each date and time type has its own range; the first and last values a

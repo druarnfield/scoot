@@ -52,7 +52,7 @@ func TestCrashAMigrationWaitsForAPipelineRunInsideItsControlTransaction(t *testi
 		f.Exec("INSERT INTO " + f.Table("src") + " VALUES (1, N'a'), (2, N'b')")
 		srv, dir := ownDatabase(t, f, strategyPipelines(f))
 		setSnapshot(t, srv, setting)
-		if first, _, err := runWith(t, env(f.Env()), engine.RunRequest{ProjectDir: dir}, nil); err != nil || first.Counts.Succeeded != 3 {
+		if first, _, err := runWith(t, env(f.Env()), engine.RunRequest{ProjectDir: dir}, nil); err != nil || first.Counts.Succeeded != len(strategies) {
 			t.Fatalf("the first run: %s, %v", outcomes(first), err)
 		}
 		for _, extract := range []struct{ name, change string }{
@@ -60,7 +60,7 @@ func TestCrashAMigrationWaitsForAPipelineRunInsideItsControlTransaction(t *testi
 			{"empty", "DELETE FROM " + f.Table("src")},
 		} {
 			f.Exec(extract.change)
-			for _, strategy := range crashStrategies {
+			for _, strategy := range strategies {
 				if extract.name == "empty" && strategy == "full" {
 					continue // It fails as an empty extract first.
 				}

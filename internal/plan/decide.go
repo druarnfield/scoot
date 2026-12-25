@@ -64,6 +64,8 @@ type Target struct {
 	// target is managed.
 	Strategy string
 	GroupBy  []string
+	// Key is the merge key of that pipeline run; nil unless it was a merge.
+	Key []string
 	// Collation is the default collation of the target's database, which a
 	// column override's char or varchar takes, and CodePage that
 	// collation's code page; empty and zero when the database does not
@@ -83,6 +85,9 @@ type Input struct {
 	// them; nil when it declares none.
 	GroupBy        []string
 	ClusteredIndex []string
+	// Key is a merge pipeline's key as it declares it: the columns that
+	// identify one row. Nil under any other strategy.
+	Key []string
 	// Overrides are the pipeline's column overrides, in name order.
 	Overrides []definition.Override
 	// Rename is the target column name of a server column, by the server's
@@ -234,7 +239,10 @@ func Decide(in Input) Decision {
 	// Grouping columns are matched against the definition as overridden:
 	// an override can make a column a max type, or stop it being one.
 	d := invalidGroupBy(in, def)
-	// The key likewise: it is refused on a first run as on any other.
+	if d.Block == nil {
+		d = invalidKey(in, def)
+	}
+	// The clustered index likewise: it is refused on a first run as on any other.
 	var key []string
 	if d.Block == nil {
 		key, err = definition.ClusteredIndex(def, in.ClusteredIndex)
@@ -274,8 +282,34 @@ func invalidGroupBy(in Input, def definition.Definition) Decision {
 	if in.Strategy != project.StrategyGroupReplace {
 		return Decision{}
 	}
+	problems := unmatchable(in, def, in.GroupBy, "a grouping column")
+	if problems == "" {
+		return Decision{}
+	}
+	return blocked(engine.BlockInvalidGroupBy,
+		"the group_by of %s cannot be used: %s; name columns of the extract that are not max types", in.Pipeline, problems)
+}
+
+// invalidKey blocks a merge pipeline whose key rows cannot be matched by, for
+// the same two reasons, on a first run as on any other.
+func invalidKey(in Input, def definition.Definition) Decision {
+	if in.Strategy != project.StrategyMerge {
+		return Decision{}
+	}
+	problems := unmatchable(in, def, in.Key, "a key column")
+	if problems == "" {
+		return Decision{}
+	}
+	return blocked(engine.BlockInvalidKey,
+		"the key of %s cannot be used: %s; name columns of the extract that are not max types", in.Pipeline, problems)
+}
+
+// unmatchable says which of the declared columns SQL Server cannot match rows
+// by: one that is not in the extract, and one that lands as a max type. Each
+// was to be a what. It is empty when every column can be used.
+func unmatchable(in Input, def definition.Definition, declared []string, what string) string {
 	var missing, maxTyped []string
-	for _, written := range in.GroupBy {
+	for _, written := range declared {
 		at := def.Find(written)
 		switch {
 		case at < 0:
@@ -289,13 +323,9 @@ func invalidGroupBy(in Input, def definition.Definition) Decision {
 		problems = append(problems, fmt.Sprintf("%s not in the extract of %s", list(missing, "is", "are"), in.Source.Object))
 	}
 	if maxTyped != nil {
-		problems = append(problems, fmt.Sprintf("%s a max type, which cannot be a grouping column", list(maxTyped, "lands as", "land as")))
+		problems = append(problems, fmt.Sprintf("%s a max type, which cannot be %s", list(maxTyped, "lands as", "land as"), what))
 	}
-	if problems == nil {
-		return Decision{}
-	}
-	return blocked(engine.BlockInvalidGroupBy,
-		"the group_by of %s cannot be used: %s; name columns of the extract that are not max types", in.Pipeline, strings.Join(problems, "; "))
+	return strings.Join(problems, "; ")
 }
 
 // list is one or more columns and the verb that agrees with them.
@@ -372,17 +402,13 @@ func later(in Input, def definition.Definition, key []string, discard bool) Deci
 	// last change, and a full refresh never switches into a table whose
 	// index differs.
 	changes := changes(in, def, key)
-	switch in.Strategy {
-	case project.StrategyAppend, project.StrategyGroupReplace:
+	if how, changesInPlace := inPlaceStrategies[in.Strategy]; changesInPlace {
 		if discard {
 			// The same swap as full: the table keeps its identity when its
 			// definition is unchanged, and is replaced when it changed.
 			return Decision{Action: engine.ActionDiscardAndReload, Changes: changes, GrantsLost: len(changes) > 0}
 		}
-		if in.Strategy == project.StrategyAppend {
-			return inPlace(in, changes, engine.ActionInsert)
-		}
-		return inPlace(in, changes, engine.ActionReplaceGroups)
+		return inPlace(in, changes, how.action, how.words)
 	}
 	// A full pipeline applies any definition change by replacing the table,
 	// a change to the clustered index included.
@@ -415,10 +441,10 @@ func fullRefresh(in Input) string {
 	return run
 }
 
-// guard stops a pipeline whose strategy or grouping columns differ from
-// those of its target's last successful pipeline run: the rows the target
+// guard stops a pipeline whose strategy, grouping columns or merge key differ
+// from those of its target's last successful pipeline run: the rows the target
 // holds were loaded under another rule, and only --full-refresh replaces
-// them. Grouping columns are compared as sets, ignoring case and order.
+// them. The columns are compared as sets, ignoring case and order.
 func guard(in Input) Decision {
 	t := in.Target
 	switch {
@@ -430,6 +456,10 @@ func guard(in Input) Decision {
 		return blocked(engine.BlockGroupByChanged,
 			"the grouping columns of %s are %s, and the last successful pipeline run into %s grouped by %s; %s",
 			in.Pipeline, strings.Join(in.GroupBy, ", "), t.Name, strings.Join(t.GroupBy, ", "), fullRefresh(in))
+	case in.Strategy == project.StrategyMerge && !sameSet(in.Key, t.Key):
+		return blocked(engine.BlockKeyChanged,
+			"the key of %s is %s, and the rows of %s were matched by %s; %s",
+			in.Pipeline, strings.Join(in.Key, ", "), t.Name, strings.Join(t.Key, ", "), fullRefresh(in))
 	}
 	return Decision{}
 }
@@ -467,12 +497,24 @@ func changes(in Input, def definition.Definition, key []string) []definition.Cha
 	return changes
 }
 
+// inPlaceStrategies are the strategies that change their target in place on a
+// later run: the action each takes, and what a message calls a pipeline of
+// it. A strategy that is not here replaces every row.
+var inPlaceStrategies = map[string]struct {
+	action engine.Action
+	words  string
+}{
+	project.StrategyAppend:       {engine.ActionInsert, "an append pipeline"},
+	project.StrategyGroupReplace: {engine.ActionReplaceGroups, "a group replace pipeline"},
+	project.StrategyMerge:        {engine.ActionMerge, "a merge pipeline"},
+}
+
 // inPlace decides a later run of a strategy that changes its target in
-// place: append and group replace. A column the extract gained is added to
+// place, by its action and what a message calls it. A column the extract gained is added to
 // the table, nullable, and a changed clustered index is rebuilt; any other
 // definition change, a new column declared NOT NULL included, needs the
 // table replaced, which only --full-refresh does.
-func inPlace(in Input, changes []definition.Change, action engine.Action) Decision {
+func inPlace(in Input, changes []definition.Change, action engine.Action, words string) Decision {
 	var needs []string
 	for _, c := range changes {
 		switch c.Change {
@@ -492,14 +534,9 @@ func inPlace(in Input, changes []definition.Change, action engine.Action) Decisi
 	}
 	d := blocked(engine.BlockDefinitionChangeNeedsFullRefresh,
 		"the definition of %s changed in a way %s cannot apply in place: %s; %s",
-		in.Target.Name, strategyWords[in.Strategy], strings.Join(needs, "; "), fullRefresh(in))
+		in.Target.Name, words, strings.Join(needs, "; "), fullRefresh(in))
 	d.Changes = changes
 	return d
-}
-
-var strategyWords = map[string]string{
-	project.StrategyAppend:       "an append pipeline",
-	project.StrategyGroupReplace: "a group replace pipeline",
 }
 
 func blocked(code engine.PipelineErrorCode, format string, args ...any) Decision {

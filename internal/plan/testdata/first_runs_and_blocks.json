@@ -19,6 +19,7 @@
       "target": "archive.dbo.notes",
       "strategy": "append",
       "group_by": [],
+      "key": [],
       "clustered_index": null,
       "outcome": "blocked",
       "action": null,
@@ -42,6 +43,7 @@
       "target": "dw.dim.account",
       "strategy": "full",
       "group_by": [],
+      "key": [],
       "clustered_index": null,
       "outcome": "would_run",
       "action": "create_table",
@@ -85,6 +87,7 @@
       "group_by": [
         "Year"
       ],
+      "key": [],
       "clustered_index": [
         "Year",
         "Account Id"
@@ -129,6 +132,7 @@
       "target": "dw.dbo.customers",
       "strategy": "full",
       "group_by": [],
+      "key": [],
       "clustered_index": null,
       "outcome": "blocked",
       "action": null,
@@ -152,6 +156,7 @@
       "target": "dw.ref.geo",
       "strategy": "full",
       "group_by": [],
+      "key": [],
       "clustered_index": null,
       "outcome": "blocked",
       "action": null,
@@ -175,6 +180,7 @@
       "target": "dw.stg.orders",
       "strategy": "full",
       "group_by": [],
+      "key": [],
       "clustered_index": null,
       "outcome": "blocked",
       "action": null,
@@ -198,6 +204,7 @@
       "target": "dw.stg.people",
       "strategy": "append",
       "group_by": [],
+      "key": [],
       "clustered_index": null,
       "outcome": "blocked",
       "action": null,
@@ -221,6 +228,7 @@
       "target": "dw.stg.prices",
       "strategy": "full",
       "group_by": [],
+      "key": [],
       "clustered_index": null,
       "outcome": "blocked",
       "action": null,

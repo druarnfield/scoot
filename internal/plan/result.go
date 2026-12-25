@@ -51,6 +51,7 @@ func Entry(in Input, d Decision) engine.PipelinePlan {
 		Pipeline: in.Pipeline, Source: in.Source.Name, SourceType: cmp.Or(in.Source.Type, project.SourceSQLServer),
 		Target: in.Target.Name, Strategy: in.Strategy,
 		GroupBy:           spelled(in.GroupBy, d.Definition),
+		Key:               spelled(in.Key, d.Definition),
 		Outcome:           engine.PlanWouldRun,
 		FirstRun:          d.FirstRun,
 		CreatesSchema:     d.CreatesSchema,
@@ -59,6 +60,9 @@ func Entry(in Input, d Decision) engine.PipelinePlan {
 	}
 	if entry.GroupBy == nil {
 		entry.GroupBy = []string{}
+	}
+	if entry.Key == nil {
+		entry.Key = []string{}
 	}
 	if len(in.ClusteredIndex) > 0 {
 		entry.ClusteredIndex = spelled(in.ClusteredIndex, d.Definition)

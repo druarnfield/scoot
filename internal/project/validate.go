@@ -359,24 +359,30 @@ func (c check) strategy(file *PipelineFile) {
 	if !file.Has("strategy") {
 		return
 	}
-	switch file.Strategy {
-	case StrategyFull, StrategyAppend, StrategyGroupReplace:
-	default:
-		c.add(file.At("strategy"), "strategy: %q is not a strategy; it is %s, %s or %s", file.Strategy, StrategyFull, StrategyAppend, StrategyGroupReplace)
+	if !slices.Contains(strategies, file.Strategy) {
+		last := len(strategies) - 1
+		c.add(file.At("strategy"), "strategy: %q is not a strategy; it is %s or %s", file.Strategy, strings.Join(strategies[:last], ", "), strategies[last])
 		return
 	}
-	switch groupReplace := file.Strategy == StrategyGroupReplace; {
-	case groupReplace && !file.seen["group_by"]:
-		c.add(file.At("strategy"), "strategy: %s needs group_by, the list of grouping columns", StrategyGroupReplace)
-	case !groupReplace && file.seen["group_by"]:
-		c.add(file.At("group_by"), "group_by: only strategy %s takes group_by", StrategyGroupReplace)
-	case groupReplace && file.Has("group_by") && len(file.GroupBy) == 0:
-		c.add(file.At("group_by"), "group_by: at least one grouping column is needed")
-	default:
-		c.columnList(file, "group_by", file.GroupBy)
-	}
+	c.strategyColumns(file, StrategyGroupReplace, "group_by", "grouping column", file.GroupBy)
+	c.strategyColumns(file, StrategyMerge, "key", "key column", file.Key)
 	if file.Strategy != StrategyFull && file.seen["allow_empty"] {
 		c.add(file.At("allow_empty"), "allow_empty: only strategy %s takes allow_empty", StrategyFull)
+	}
+}
+
+// strategyColumns checks the list of columns that one strategy needs and no
+// other takes: written under key, each a what.
+func (c check) strategyColumns(file *PipelineFile, strategy, key, what string, columns []string) {
+	switch takes := file.Strategy == strategy; {
+	case takes && !file.seen[key]:
+		c.add(file.At("strategy"), "strategy: %s needs %s, the list of %ss", strategy, key, what)
+	case !takes && file.seen[key]:
+		c.add(file.At(key), "%s: only strategy %s takes %s", key, strategy, key)
+	case takes && file.Has(key) && len(columns) == 0:
+		c.add(file.At(key), "%s: at least one %s is needed", key, what)
+	default:
+		c.columnList(file, key, columns)
 	}
 }
 

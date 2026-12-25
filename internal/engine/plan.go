@@ -53,6 +53,9 @@ type PipelinePlan struct {
 	// GroupBy is the grouping columns, in the extract's spelling where the
 	// extract's columns are known; empty when the strategy has none.
 	GroupBy []string `json:"group_by"`
+	// Key is a merge pipeline's key, the columns that identify one row,
+	// spelled as GroupBy is; empty under any other strategy.
+	Key []string `json:"key"`
 	// ClusteredIndex is the declared key columns in key order; nil for a
 	// heap.
 	ClusteredIndex []string    `json:"clustered_index"`

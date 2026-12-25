@@ -23,6 +23,7 @@
         "note",
         "cost centre"
       ],
+      "key": [],
       "clustered_index": null,
       "outcome": "blocked",
       "action": null,
@@ -48,6 +49,7 @@
       "group_by": [
         "Month Start"
       ],
+      "key": [],
       "clustered_index": null,
       "outcome": "blocked",
       "action": null,
@@ -73,6 +75,7 @@
       "group_by": [
         "note"
       ],
+      "key": [],
       "clustered_index": null,
       "outcome": "blocked",
       "action": null,
@@ -99,6 +102,7 @@
         "Month Start",
         "Region"
       ],
+      "key": [],
       "clustered_index": null,
       "outcome": "blocked",
       "action": null,
@@ -125,6 +129,7 @@
         "Region",
         "Month Start"
       ],
+      "key": [],
       "clustered_index": null,
       "outcome": "would_run",
       "action": "replace_groups",
@@ -147,6 +152,7 @@
       "group_by": [
         "Month Start"
       ],
+      "key": [],
       "clustered_index": null,
       "outcome": "would_run",
       "action": "replace_groups",

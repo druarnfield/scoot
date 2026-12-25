@@ -133,8 +133,9 @@ wallet: /certs/oracle-wallet
 | `source` | Required; must match a file in `sources/` |
 | `table`, `query`, `query_file` | Exactly one. `table` is the source object; `query` is inline SQL; `query_file` is a path under `queries/` ending `.sql` |
 | `target` | Required: `schema.table`, or `database.schema.table` used as written in every environment. A two-part name uses the environment's default database |
-| `strategy` | Required, no default: `full`, `append` or `group_replace` |
+| `strategy` | Required, no default: `full`, `append`, `group_replace` or `merge` |
 | `group_by` | Required for group replace, an error otherwise |
+| `key` | Required for merge, an error otherwise: the list of columns that identify one row |
 | `tags` | Optional list |
 | `protected` | Optional, default false |
 | `allow_empty` | Optional, default false; full only |
@@ -154,14 +155,35 @@ Each strategy is all or nothing per pipeline run.
 | `full` | The target is exactly the extract | Fails, target untouched, unless `allow_empty: true` |
 | `append` | Every extracted row is added; no de-duplication | Succeeds; nothing changes |
 | `group_replace` | Each group in the extract replaces that group's rows; absent groups are left alone | Succeeds; nothing changes |
+| `merge` | Each row of the extract replaces the target's row with the same key, or is added if there is none; the target's other rows are left alone | Succeeds; nothing changes |
 
 A **group** is the rows sharing one combination of values in `group_by`; a NULL is a value like any other and matches itself.
 
-**A load that must be safe to re-run uses group replace.** A second successful append of the same extract loads the rows twice, and scoot does not detect it.
+**A load that must be safe to re-run uses group replace or merge.** A second successful append of the same extract loads the rows twice, and scoot does not detect it.
 
 ### Group by float and real
 
 `float` and `real` grouping columns are allowed and matched **exactly as stored**: two values that print alike but differ in the last bit are different groups. A grouping column that is missing from the extract, or lands as `varchar(max)`, `nvarchar(max)` or `varbinary(max)`, is refused, with the column named.
+
+### Merge by key
+
+```yaml
+strategy: merge
+key: [order_id, line]
+```
+
+The **key** is the columns that identify one row. Each is a column of the extract, matched ignoring case, and does not land as a `max` type. A merge reads all that the source or the query returns, so it suits a source that keeps only its recent rows, or a query that limits itself. It works for a `table`, a `query` and a `query_file` of every source kind.
+
+Each of these fails the pipeline run with the target untouched, on a first run too:
+
+- **A NULL in a key column.** It is found before any row is sent.
+- **One key on two rows of the extract.** Scoot never picks one of them for you. It is found on the server, because the target decides which keys are equal: `a1` and `A1` are one key in a database whose collation ignores case, and so are two that differ only by spaces at the end. The error shows up to five of the keys.
+
+What a merge does not do:
+
+- **A row deleted at the source stays** in the target, and so **the old row of a key changed at the source stays** beside the new one. Only a full refresh takes them out, and it also takes out every row the source no longer has.
+- **One key on two rows in two different extracts is not seen:** the later row wins, and nothing says so. A key that does not really identify one row at the source loses rows in this way.
+- **A key column that arrives coarser than it is at the source** can make one key of two. An override does that (`datetime2(0)` over a time with fractions of a second), and so can the read itself (a `TIMESTAMP(9)` is cut to microseconds). In one extract the run fails; in two, the later row wins.
 
 ### Full refresh
 
@@ -172,13 +194,13 @@ A **group** is the rows sharing one combination of values in `group_by`; a NULL 
 ### First runs, guards and definition changes
 
 - A first run creates the target and loads the extract, under every strategy. From then on the target is a **managed target**. Scoot writes only to managed targets, and fails a pipeline run that finds an existing table it did not create; it cannot adopt one.
-- A pipeline run fails and asks for `--full-refresh` when its strategy or grouping columns differ from its last successful pipeline run. Grouping columns are compared as sets, ignoring case and order.
-- When the pipeline now derives a different **target definition**, `plan` shows each change. Under `full` it is applied by replacing the table. Under append and group replace an added column is added as nullable at the end (existing rows hold NULL); a removed column, or a changed type, length, precision, nullability or `char`/`varchar` collation, fails and asks for `--full-refresh`. A changed clustered index is rebuilt in place.
+- A pipeline run fails and asks for `--full-refresh` when its strategy, grouping columns or key differ from its last successful pipeline run. Grouping columns and keys are compared as sets, ignoring case and order. The message for a changed key names both: the rows the target holds were matched by the old one.
+- When the pipeline now derives a different **target definition**, `plan` shows each change. Under `full` it is applied by replacing the table. Under append, group replace and merge an added column is added as nullable at the end (existing rows hold NULL); a removed column, or a changed type, length, precision, nullability or `char`/`varchar` collation, fails and asks for `--full-refresh`. A changed clustered index is rebuilt in place.
 - Scoot never creates a database. It creates a missing schema when the environment's `create_schemas` is true.
 
 ## What the target looks like
 
-Target columns take the extract's names and order exactly, and every column is nullable unless an override says otherwise: `NOT NULL` is never copied from the source. Two extract columns that differ only by case, or a name over 128 characters, is an error. A column named in `columns`, `group_by` or `clustered_index` matches the extract's column ignoring case.
+Target columns take the extract's names and order exactly, and every column is nullable unless an override says otherwise: `NOT NULL` is never copied from the source. Two extract columns that differ only by case, or a name over 128 characters, is an error. A column named in `columns`, `group_by`, `key` or `clustered_index` matches the extract's column ignoring case.
 
 ### Column overrides
 
@@ -194,7 +216,7 @@ An overridden `char` or `varchar` takes the target database's default collation,
 
 ### The clustered index
 
-Nothing is inferred from the source: **a target is a heap unless the pipeline declares `clustered_index`**. It is an ordered list of extract columns, ascending, non-unique, rowstore. There are no primary keys, nonclustered indexes or columnstore. It is refused when a listed column is missing from the extract, is a `max` type, or the key would exceed 900 bytes. Under `full` the index is built on the load table before the swap; under append and group replace the rows are inserted into the existing index. An index added to a managed target by hand does not survive a rebuild.
+Nothing is inferred from the source: **a target is a heap unless the pipeline declares `clustered_index`**. It is an ordered list of extract columns, ascending, non-unique, rowstore. There are no primary keys, nonclustered indexes or columnstore. It is refused when a listed column is missing from the extract, is a `max` type, or the key would exceed 900 bytes. Under `full` the index is built on the load table before the swap; under append, group replace and merge the rows are inserted into the existing index. An index added to a managed target by hand does not survive a rebuild.
 
 ## Selectors and tags
 
@@ -264,7 +286,7 @@ Oracle labels days before 1582-10-15 with the Julian calendar; DuckDB and SQL Se
 
 ## SSAS
 
-An SSAS source reads a DAX or MDX statement from SQL Server Analysis Services, Tabular or Multidimensional, over the native TCP binding with NTLM login. Strategies are `full`, `append` and `group_replace`, and chunking works under all three. It was tested against SSAS 2022 only.
+An SSAS source reads a DAX or MDX statement from SQL Server Analysis Services, Tabular or Multidimensional, over the native TCP binding with NTLM login. Every strategy works, chunked or not. It was tested against SSAS 2022 only.
 
 ```yaml
 # sources/sales_cube.yaml

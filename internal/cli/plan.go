@@ -79,6 +79,7 @@ var actionText = map[engine.Action]string{
 	engine.ActionInsert:            "insert",
 	engine.ActionReplaceGroups:     "replace groups",
 	engine.ActionDiscardAndReload:  "DISCARD AND RELOAD",
+	engine.ActionMerge:             "merge",
 }
 
 // sourceTypeSSAS is the source_type of a pipeline that reads an SSAS source.
@@ -186,6 +187,11 @@ func planNotes(p engine.PipelinePlan) string {
 	if p.Skip != nil {
 		notes = append(notes, spaced(string(p.Skip.Code)))
 	}
+	// What a merge would do that its action does not say. Only a merge
+	// pipeline has a key.
+	if len(p.Key) > 0 && p.Outcome == engine.PlanWouldRun {
+		notes = append(notes, "one row for each "+strings.Join(p.Key, ", "), "reads every row")
+	}
 	if p.CreatesSchema {
 		notes = append(notes, "creates schema")
 	}
@@ -227,6 +233,9 @@ func planDetails(b *strings.Builder, p engine.PipelinePlan) {
 	if len(p.GroupBy) > 0 {
 		fmt.Fprintf(b, "    grouped by %s\n", strings.Join(p.GroupBy, ", "))
 	}
+	if len(p.Key) > 0 {
+		fmt.Fprintf(b, "    one row for each %s\n", strings.Join(p.Key, ", "))
+	}
 	if p.FirstRun && len(p.ClusteredIndex) > 0 {
 		fmt.Fprintf(b, "    clustered index on %s\n", strings.Join(p.ClusteredIndex, ", "))
 	}
@@ -256,9 +265,9 @@ func planDetails(b *strings.Builder, p engine.PipelinePlan) {
 		}
 	}
 	writeTable(b, rows)
-	// Append and group replace touch nothing of a managed target when the
-	// extract is empty, a change to its definition included.
-	if p.Action != nil && (*p.Action == engine.ActionInsert || *p.Action == engine.ActionReplaceGroups) && len(p.DefinitionChanges) > 0 {
+	// An action that changes the target in place touches nothing of it when
+	// the extract is empty, a change to its definition included.
+	if p.Action != nil && p.Action.InPlace() && len(p.DefinitionChanges) > 0 {
 		b.WriteString("    made by a run that extracts rows: an empty extract leaves the target as it is, and the change waits\n")
 	}
 	for _, w := range unplaced {
@@ -286,8 +295,7 @@ func planLost(p engine.PipelinePlan) string {
 // planChanges is one row per definition change: + for an added column, -
 // for a removed one, ~ for a changed one with its old and new types.
 func planChanges(p engine.PipelinePlan) [][]string {
-	// Append and group replace add a column to the table that is there.
-	inPlace := p.Action != nil && (*p.Action == engine.ActionInsert || *p.Action == engine.ActionReplaceGroups)
+	inPlace := p.Action != nil && p.Action.InPlace()
 	written := func(side *engine.DefinitionSide) string {
 		if side == nil || side.Type == nil {
 			return "-"

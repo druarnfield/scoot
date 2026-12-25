@@ -118,6 +118,12 @@
       },
       "type": "array"
     },
+    "key": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
     "language": {
       "enum": [
         "dax",
@@ -152,7 +158,8 @@
       "enum": [
         "full",
         "append",
-        "group_replace"
+        "group_replace",
+        "merge"
       ],
       "type": "string"
     },

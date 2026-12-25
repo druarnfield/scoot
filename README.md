@@ -1,6 +1,6 @@
 # Scoot
 
-Scoot loads data from source systems into tables on a SQL Server target. A **project** of YAML files declares **sources** and **pipelines**; each pipeline reads one **extract** from a source and loads it into one **target** table under a **strategy**: full, append or group replace. Scoot runs as a container **image**, or as a native program on Linux or Windows (a **binary**), one run at a time, and is called by Airflow or by hand. It does no scheduling of its own.
+Scoot loads data from source systems into tables on a SQL Server target. A **project** of YAML files declares **sources** and **pipelines**; each pipeline reads one **extract** from a source and loads it into one **target** table under a **strategy**: full, append, group replace or merge. Scoot runs as a container **image**, or as a native program on Linux or Windows (a **binary**), one run at a time, and is called by Airflow or by hand. It does no scheduling of its own.
 
 The words used here (project, source, source kind, source query, driver, pipeline, target, environment, extract, strategy, run, run key, full refresh, release, image, binary) mean what [GLOSSARY.md](GLOSSARY.md) says.
 

@@ -55,7 +55,7 @@ func (r *run) recordDefinition(ctx context.Context, control *mssql.Tx, last *def
 // empty and the target is left as it is: a definition change that waits for
 // rows is then no part of it. The source types are always those just read.
 func definitionAfter(before plan.Target, decision plan.Decision, how engine.Action, loaded definition.Definition, moves bool) definition.HistoryEntry {
-	if how != engine.ActionInsert && how != engine.ActionReplaceGroups {
+	if !how.InPlace() {
 		// The load table became the target, or one just like it.
 		return definition.ForHistory(loaded, loaded.Spelled(decision.ClusteredIndex))
 	}

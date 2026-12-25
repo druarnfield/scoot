@@ -270,15 +270,16 @@ func TestAFullPipelineAppliesAChangedOrRemovedIndexByReplacingTheTable(t *testin
 	}
 }
 
-// Section 9 "Apply": under append and group replace the load table stays a
+// Section 9 "Apply": under append, group replace and merge the load table stays a
 // heap and the insert sorts into the target's index. A first run is the
 // same under every strategy: the load table becomes the target, index and
 // all.
-func TestAppendAndGroupReplaceInsertIntoTheTargetsIndex(t *testing.T) {
+func TestAppendGroupReplaceAndMergeInsertIntoTheTargetsIndex(t *testing.T) {
 	t.Parallel()
 	for strategy, pipeline := range map[string]func(f *testdb.Fixture) string{
 		"append":        func(f *testdb.Fixture) string { return appendPipeline(f, "src", "dst") },
 		"group_replace": func(f *testdb.Fixture) string { return groupReplacePipeline(f, "src", "dst", "Month_Start") },
+		"merge":         func(f *testdb.Fixture) string { return mergePipeline(f, "src", "dst", "month_start", "Region") },
 	} {
 		t.Run(strategy, func(t *testing.T) {
 			t.Parallel()
@@ -321,7 +322,7 @@ func TestAppendAndGroupReplaceInsertIntoTheTargetsIndex(t *testing.T) {
 				t.Errorf("after the second run the target's index is %s, want %s", got, want)
 			}
 			wantRows := int64(6)
-			if strategy == "group_replace" {
+			if strategy != "append" {
 				wantRows = 3
 			}
 			if n := rowsIn(t, f, "dst"); n != wantRows {
@@ -334,15 +335,16 @@ func TestAppendAndGroupReplaceInsertIntoTheTargetsIndex(t *testing.T) {
 	}
 }
 
-// Section 5 "Definition changes" and section 9: under append and group
-// replace a changed or removed index is applied in place, by rebuilding the
+// Section 5 "Definition changes" and section 9: under append, group replace
+// and merge a changed or removed index is applied in place, by rebuilding the
 // index just before the move, protected pipelines included. The table and
 // its rows stay.
-func TestAppendAndGroupReplaceRebuildAChangedIndexInPlace(t *testing.T) {
+func TestAppendGroupReplaceAndMergeRebuildAChangedIndexInPlace(t *testing.T) {
 	t.Parallel()
 	for strategy, pipeline := range map[string]func(f *testdb.Fixture) string{
 		"append":        func(f *testdb.Fixture) string { return appendPipeline(f, "src", "dst") },
 		"group_replace": func(f *testdb.Fixture) string { return groupReplacePipeline(f, "src", "dst", "Month_Start") },
+		"merge":         func(f *testdb.Fixture) string { return mergePipeline(f, "src", "dst", "month_start", "Region") },
 	} {
 		t.Run(strategy, func(t *testing.T) {
 			t.Parallel()
@@ -357,10 +359,9 @@ func TestAppendAndGroupReplaceRebuildAChangedIndexInPlace(t *testing.T) {
 				t.Fatalf("with no declared index the target is %s", got)
 			}
 			id := objectID(t, f, "dst")
-			action := engine.ActionInsert
-			if strategy == "group_replace" {
-				action = engine.ActionReplaceGroups
-			}
+			action := map[string]engine.Action{
+				"append": engine.ActionInsert, "group_replace": engine.ActionReplaceGroups, "merge": engine.ActionMerge,
+			}[strategy]
 
 			steps := []struct {
 				key     []string
@@ -420,9 +421,9 @@ func TestAppendAndGroupReplaceRebuildAChangedIndexInPlace(t *testing.T) {
 				}
 			}
 			// Nothing was discarded: every append added the three rows; a
-			// group replace holds the extract's.
+			// group replace and a merge hold the extract's.
 			wantRows := int64(12)
-			if strategy == "group_replace" {
+			if strategy != "append" {
 				wantRows = 3
 			}
 			if n := rowsIn(t, f, "dst"); n != wantRows {

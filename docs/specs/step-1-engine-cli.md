@@ -78,7 +78,7 @@ Scoot step 1: an engine and its commands, released as one image, that loads Orac
 
 - Step 1 ships exactly: `plan`, `run`, `status`, `doctor`, `validate`, and `scoot --version`. Not `init`, `airflow generate`, `ui`, `serve`, `fmt`, `unlock`, `repair` or `clean`.
 - Sources: Oracle and SQL Server. Target: one SQL Server instance per environment.
-- Strategies: full, append, group replace.
+- Strategies: full, append, group replace. *(Merge added by #286.)*
 - Production: the target is SQL Server 2019 (CU32). SQL Server 2016 and 2017 instances exist only as sources. Oracle sources are 19c Enterprise (19.30, 19.32). Airflow is 3.1.7 with docker provider 4.5.2.
 - Built on DuckDB v2.0.1 through `duckdb-go/v2` v2.20001.0, with the `mssql` extension v0.3.0 and `oracle_scanner` 0.9.1. *(Superseded: scoot loads neither extension, ADRs 0014 and 0015.)*
 - **Not run:** no spike ran against Oracle 19c (they ran against Oracle 26ai Free), nor against SQL Server 2016 or 2017 as a source.
@@ -173,8 +173,9 @@ columns:
 | `source` | Required. Must match a file in `sources/` |
 | `table`, `query`, `query_file` | Exactly one. `table` is a source object; `query` is inline SQL; `query_file` is a path relative to `queries/`, ending `.sql`, that must exist |
 | `target` | Required. `schema.table` or `database.schema.table`. A two-part name uses the environment's default database. A three-part name is used as written in every environment |
-| `strategy` | Required, no default: `full`, `append` or `group_replace` |
+| `strategy` | Required, no default: `full`, `append` or `group_replace`, and, added by #286, `merge` |
 | `group_by` | List of grouping columns. Required for group replace, an error otherwise. An empty list, or the same column twice ignoring case, is a `validate` problem |
+| `key` | Added by #286. List of key columns. Required for merge, an error otherwise. An empty list, or the same column twice ignoring case, is a `validate` problem |
 | `tags` | Optional list |
 | `protected` | Optional, default false. Any strategy |
 | `allow_empty` | Optional, default false. An error on anything but full |
@@ -208,13 +209,15 @@ Each is all or nothing per pipeline run.
 | Full | The target is exactly the extract | Fails with the target untouched, unless `allow_empty: true` |
 | Append | Every extracted row is added. No de-duplication | Succeeds; nothing changes (a first run creates the empty target) |
 | Group replace | Each group present in the extract replaces that group's rows. Absent groups are left alone | Succeeds; nothing changes (a first run creates the empty target) |
+| Merge (#286) | Each row of the extract replaces the target's row with the same key, or is added if there is none. Rows absent from the extract are left alone | Succeeds; nothing changes (a first run creates the empty target) |
 
-- A second successful append of the same extract loads the rows twice and scoot does not detect it. A load that must be safe to re-run uses group replace.
+- A second successful append of the same extract loads the rows twice and scoot does not detect it. A load that must be safe to re-run uses group replace, or merge.
+- **The key of a merge** (added by #286) names one row. A NULL in a key column fails the pipeline run in the check stage, before anything is sent. Two rows of one extract with one key fail it after the load and before the target is touched: the server is asked, in the load table, because only it compares as the target's collation does. Both hold on a first run too. Rows deleted at the source stay in the target, and so does the old row of a key that was changed there.
 - **Full refresh** (`--full-refresh`) means the same for every strategy: discard the target's rows and load the current extract. On a full pipeline the flag changes nothing. An empty extract under it fails under the same rule as full. A query that scopes itself to recent periods leaves only those periods after a full refresh; the authoring docs warn that the two do not mix.
 - A **protected pipeline** is skipped under `--full-refresh`. A first run is not affected.
 - A first run is the same under every strategy: scoot creates the target and loads the extract. `--full-refresh` has no effect on a first run, because there is nothing to discard.
-- A first run with an empty extract under append or group replace succeeds and creates the empty target, which is a managed target from then on. Under full it fails as any empty extract does, unless `allow_empty: true`, and creates nothing.
-- **Guards.** A pipeline run fails before touching a target that exists and is not a managed target; there is no way to adopt a table. A pipeline run fails and asks for `--full-refresh` when its strategy or grouping columns differ from those of its last successful pipeline run. Grouping columns are compared as sets, ignoring case and order, so re-ordering or re-casing `group_by` is no change. A protected pipeline in that state stays failed until the protection is removed.
+- A first run with an empty extract under append, group replace or merge succeeds and creates the empty target, which is a managed target from then on. Under full it fails as any empty extract does, unless `allow_empty: true`, and creates nothing.
+- **Guards.** A pipeline run fails before touching a target that exists and is not a managed target; there is no way to adopt a table. A pipeline run fails and asks for `--full-refresh` when its strategy, grouping columns or merge key differ from those of its last successful pipeline run. Both lists are compared as sets, ignoring case and order, so re-ordering or re-casing `group_by` or `key` is no change. A protected pipeline in that state stays failed until the protection is removed.
 
 ### 5. Target definition
 
@@ -296,7 +299,7 @@ A SQL Server `query` / `query_file` result with a `char`, `varchar` or `text` co
 - `type` is a SQL Server type written as in T-SQL, from a fixed list of the types scoot can write. `nullable` is a boolean. Either or both.
 - `datetimeoffset`, `datetime2(7)` and `datetime2` with no precision are not on the list; `validate` says to use `datetime2(6)`. `time(7)` is allowed.
 - A column named in `columns` that the extract lacks is an error. `columns` does not rename.
-- A column named in `columns`, `group_by` or `clustered_index` matches an extract column ignoring case. Everything scoot records or shows (`_scoot`, `plan`, DDL) uses the extract's spelling, not the file's.
+- A column named in `columns`, `group_by`, `key` or `clustered_index` matches an extract column ignoring case. Everything scoot records or shows (`_scoot`, `plan`, DDL) uses the extract's spelling, not the file's.
 - Scoot converts the extract to the declared type in DuckDB. A narrower scale or precision rounds.
 - An overridden `char` or `varchar` column takes the target database's default collation. Where that database's default code page is multi-byte (932, 936, 949, 950 or 65001), any `char` or `varchar` override, `varchar(max)` included, is refused in `plan` and `run`, and the message says to declare `nchar` / `nvarchar`. A column carrying its source's collation is not an override and is unaffected. Production's default collation is single-byte.
 - An override cannot state a collation. An author who needs a column in a particular collation leaves it un-overridden on a `table` pipeline, where it carries the source's.
@@ -311,11 +314,13 @@ A SQL Server `query` / `query_file` result with a `char`, `varchar` or `text` co
 
 **Grouping columns.** A `group_by` list is refused when a listed column is missing from the extract or lands as a `max` type (`varchar(max)`, `nvarchar(max)`, `varbinary(max)`), on a first run as on any other; the message names the column. No other type is refused. `float` and `real` are allowed and matched exactly as stored, which the authoring docs say. A nullable grouping column is allowed: a NULL matches itself. **Not run:** a `max` column through the group match.
 
+**Key columns** (added by #286) are held to the same rule: a `key` that names a column the extract lacks, or one that lands as a `max` type, is refused.
+
 **Ownership.** Scoot never creates a database. It creates a missing schema when the environment's `create_schemas` is true; when false, a missing schema fails the pipeline run.
 
 **Definition changes.** The derived definition is compared with the live table's metadata on SQL Server, not with a record. Columns match by name ignoring case; column order never counts.
 
-| Change | Full | Append, group replace |
+| Change | Full | Append, group replace, merge |
 |---|---|---|
 | Column added | Applied: the table is replaced | Added as nullable with `ALTER TABLE`, at the end; existing rows hold NULL. A new column an override declares `nullable: false` cannot be added that way: it fails and asks for `--full-refresh` |
 | Column removed | Applied | Fails before touching the target; asks for `--full-refresh` |
@@ -410,9 +415,9 @@ A pipeline run has four stages, always in this order: **extract** (read the sour
 - Every slice goes by the extension's bulk path, whatever its size. The extension sends an insert of `mssql_insert_bcp_threshold` rows or fewer (1,000 by default) as `INSERT` statements with the values written as text instead, and on SQL Server 2019 that path was measured to land a subnormal `float` as 0, to drop the sign of a `float` or `real` −0, and to drop a backslash that ends a line inside a string; the bulk path lands all three exactly. Scoot sets the threshold to 1, its lowest value, once and globally. One row is still not over the threshold, so a slice of one row is written twice and one of the two copies deleted, in the load table, before the control transaction sees it. *(Superseded: there is no extension, threshold or second path, ADR 0014.)*
 - A bulk path error carries no SQL Server error number, so a failed load's `sql_error_number` is `null`. *(Superseded: `sql_error_number` is filled from a SQL Server error, ADR 0018.)*
 - When a slice fails, scoot cancels the others, drops the load table on a best-effort basis and fails the pipeline run.
-- **When it is dropped (#281).** Append and group replace drop it in the control transaction, after the move. A first run and a definition change rename it. After a swap by `TRUNCATE` and `SWITCH` it is empty, and scoot drops it just after the commit. The first `TRUNCATE` in a database since the database started can leave its transaction a shared lock that every `DROP TABLE` in the database needs to itself, so a transaction that truncates and then drops can deadlock with any other drop there. No control transaction does both.
+- **When it is dropped (#281).** Append, group replace and merge drop it in the control transaction, after the move. A first run and a definition change rename it. After a swap by `TRUNCATE` and `SWITCH` it is empty, and scoot drops it just after the commit. The first `TRUNCATE` in a database since the database started can leave its transaction a shared lock that every `DROP TABLE` in the database needs to itself, so a transaction that truncates and then drops can deadlock with any other drop there. No control transaction does both.
 - A drop after the control transaction, after such a swap or after a failure, takes the target's lock again first, so it never drops the load table of another run of the target. It is best effort: when it fails, or another run holds the lock, the pipeline run's outcome stands, scoot warns, and the next run of the pipeline that loads drops the table.
-- An empty extract under append or group replace on a managed target creates no load table and touches nothing: a pending added column or clustered index change is not made, and waits for a run that extracts rows. `plan`, which reads no rows, says so beside such a change. A first run always creates the load table, even with no rows, and takes the first-run apply below; the change summary is zeros (`groups_replaced` 0 under group replace), `discarded` is false, and the pipeline's closing log line says the target was created empty.
+- An empty extract under append, group replace or merge on a managed target creates no load table and touches nothing: a pending added column or clustered index change is not made, and waits for a run that extracts rows. `plan`, which reads no rows, says so beside such a change. A first run always creates the load table, even with no rows, and takes the first-run apply below; the change summary is zeros (`groups_replaced` 0 under group replace), `discarded` is false, and the pipeline's closing log line says the target was created empty.
 
 **Apply.**
 
@@ -420,16 +425,17 @@ A pipeline run has four stages, always in this order: **extract** (read the sour
 |---|---|
 | Full, target definition unchanged | `TRUNCATE` the target, then whole-table `SWITCH` from the load table, which is dropped after the commit. The table keeps its identity, so grants on it and views over it survive |
 | A first run; full with a definition change; a full refresh with a definition change | Drop the target and rename the load table. Grants made directly on the table are lost; schema-level grants survive |
-| A full refresh of an append or group replace pipeline, definition unchanged | The same swap as full |
+| A full refresh of an append, group replace or merge pipeline, definition unchanged | The same swap as full |
 | Append | `INSERT INTO target WITH (TABLOCK) SELECT` from the load table |
 | Group replace | Delete the target rows of every group present in the load table, matched with `INTERSECT` and under `TABLOCK`, then the same insert |
+| Merge (#286) | Delete the target rows whose key is in the load table, matched by equality and under `TABLOCK`, then the same insert |
 
-- Full builds the declared clustered index on the load table after it is filled and before the swap, on a worker connection outside the control transaction. Under append and group replace the load table stays a heap and the insert sorts into the target's index.
-- Under append and group replace, an added column and a changed or removed clustered index are applied inside the control transaction just before the move.
-- Append and group replace write each row twice. That is the accepted cost of one commit for target and state (ADR 0004).
+- Full builds the declared clustered index on the load table after it is filled and before the swap, on a worker connection outside the control transaction. Under append, group replace and merge the load table stays a heap and the insert sorts into the target's index.
+- Under append, group replace and merge, an added column and a changed or removed clustered index are applied inside the control transaction just before the move.
+- Append, group replace and merge write each row twice. That is the accepted cost of one commit for target and state (ADR 0004).
 - After every control-transaction commit scoot calls `mssql_invalidate_cache()`. *(Superseded: there is no catalog cache to invalidate, ADR 0014.)*
 
-**Readers.** They never see a half-loaded target. Under full they see the old rows until the swap. Under append and group replace they wait for the whole move. Scoot never kills a reader: it sets `LOCK_TIMEOUT` in the control transaction to the environment's `lock_wait_seconds`, and a blocked swap or move fails the pipeline run with a lock-timeout error. Measured on SQL Server 2019 (#83): `SET LOCK_TIMEOUT` sent through `mssql_exec` holds for the rest of the control transaction and is gone when the connection goes back to the extension's pool; the blocked statement fails with error 1222, which the extension's error text carries, and the reader's transaction is untouched. *(Superseded: `mssql_exec` and the extension's pool and error text are gone; `LOCK_TIMEOUT` and error 1222 stand, ADR 0014.)*
+**Readers.** They never see a half-loaded target. Under full they see the old rows until the swap. Under append, group replace and merge they wait for the whole move. Scoot never kills a reader: it sets `LOCK_TIMEOUT` in the control transaction to the environment's `lock_wait_seconds`, and a blocked swap or move fails the pipeline run with a lock-timeout error. Measured on SQL Server 2019 (#83): `SET LOCK_TIMEOUT` sent through `mssql_exec` holds for the rest of the control transaction and is gone when the connection goes back to the extension's pool; the blocked statement fails with error 1222, which the extension's error text carries, and the reader's transaction is untouched. *(Superseded: `mssql_exec` and the extension's pool and error text are gone; `LOCK_TIMEOUT` and error 1222 stand, ADR 0014.)*
 
 **Timeouts.** Scoot sets `mssql_query_timeout` to 0 (no limit) once, globally, and has no statement-timeout setting for Oracle and SQL Server. *(An SSAS source has `time_limit_minutes`, #123.)* The lock wait and Airflow's task timeout are the bounds. A bulk round trip has a fixed 30 second limit scoot cannot change, and a bulk insert blocked by a lock is bounded by nothing, which is harmless because bulk inserts only go into a load table. *(Superseded: there is no `mssql_query_timeout` and no fixed bulk timeout of the extension's, ADR 0014.)*
 
@@ -478,25 +484,29 @@ A `_scoot` schema in the environment's default database. Every run and every man
 
 The fingerprint of the declaration and the source's three columns were added by #272. Every pipeline run records them when its row is inserted, a skipped one too, and they are NULL only for a pipeline run made by v0.1.0: "not recorded".
 
-`total_rows` was added by #273. It is written in the control transaction and worked out, not read there: reading table metadata after the transaction's own DDL deadlocks with other pipelines. For Full, a first run and a full refresh it is the rows inserted. For Append and Group replace it is the rows before, less the rows deleted, plus the rows inserted, and so after an empty extract the rows before. "Rows before" is the count read from table metadata once the target's lock is held. SQL Server documents it as approximate, so the total can only hint that a table was changed by hand, and it is never put below the rows inserted. NULL for a pipeline run that succeeded means "not recorded".
+`total_rows` was added by #273. It is written in the control transaction and worked out, not read there: reading table metadata after the transaction's own DDL deadlocks with other pipelines. For Full, a first run and a full refresh it is the rows inserted. For Append, Group replace and Merge it is the rows before, less the rows deleted, plus the rows inserted, and so after an empty extract the rows before. "Rows before" is the count read from table metadata once the target's lock is held. SQL Server documents it as approximate, so the total can only hint that a table was changed by hand, and it is never put below the rows inserted. NULL for a pipeline run that succeeded means "not recorded".
 
 **Change summary.**
 
-| Column | Full | Append | Group replace |
-|---|---|---|---|
-| `rows_extracted`, `rows_inserted` | Extract size | Extract size | Extract size |
-| `rows_deleted` | Rows the target held before, from table metadata | 0 | Rows removed from replaced groups |
-| `groups_replaced` | NULL | NULL | Groups present in the extract |
+| Column | Full | Append | Group replace | Merge (#286) |
+|---|---|---|---|---|
+| `rows_extracted` | Extract size | Extract size | Extract size | Extract size |
+| `rows_inserted` | Rows of the load table | Rows of the load table | Rows of the load table | Rows of the load table |
+| `rows_deleted` | Rows the target held before, from table metadata | 0 | Rows removed from replaced groups | Rows replaced: those whose key the load table holds |
+| `groups_replaced` | NULL | NULL | Groups present in the extract | NULL |
+
+The load table holds every row extracted. The two counts are kept apart since #287, so that a strategy may leave rows out of it. For a merge the closing log line says `replaced N rows, added M`: the rows deleted, and the rows inserted less those.
 
 **Indexes (#278).** Beside their primary keys, `runs` has three indexes and `pipeline_runs` two, chosen by measuring the queries scoot sends: for the run key's check, the marking of dead runs, plain `status`, `status --runs` and `status --history`. What each serves and costs: [The run record's indexes](../maintainers/run-record-indexes.md).
 
-**`targets`**: one row per managed target. This row is what makes a target managed and what the strategy-or-grouping guard reads.
+**`targets`**: one row per managed target. This row is what makes a target managed and what the guard on the strategy, the grouping columns and the key reads.
 
 | Column | Holds |
 |---|---|
 | `project`, `target` | Primary key; the three-part name, lower-cased |
 | `pipeline` | The pipeline that owns it now |
 | `strategy`, `group_by` | From its last successful pipeline run |
+| `merge_key` | Added by #287 (state schema version 3). The merge key of that pipeline run, a JSON list in the extract's spelling; NULL unless it was a merge |
 | `created_run_id`, `last_success_run_id`, `created_at`, `last_success_at` | |
 
 A renamed pipeline keeps its target: the row is found by target and `pipeline` is updated. A pipeline deleted from the project leaves its row and its table.
@@ -599,7 +609,10 @@ It deletes rows of `runs` and `pipeline_runs` alone, of the run's own project an
 | `create_table` | `CREATE TABLE` | A first run, any strategy |
 | `insert` | `insert` | Append |
 | `replace_groups` | `replace groups` | Group replace |
-| `discard_and_reload` | `DISCARD AND RELOAD` | Append or group replace under `--full-refresh` |
+| `merge` | `merge` | Merge (added by #286) |
+| `discard_and_reload` | `DISCARD AND RELOAD` | Append, group replace or merge under `--full-refresh` |
+
+For a merge that would run, the notes say what one row is and that every row is read: `one row for each order_id; reads every row`.
 
 The text table shows `SKIPPED` or `BLOCKED` in the action column from the outcome.
 
@@ -616,7 +629,8 @@ The text table shows `SKIPPED` or `BLOCKED` in the action column from the outcom
 | `target_not_managed` | The target exists and scoot has no record of creating it |
 | `strategy_changed` | The strategy differs from the last successful pipeline run |
 | `group_by_changed` | The grouping columns differ, as sets ignoring case and order, from the last successful pipeline run |
-| `definition_change_needs_full_refresh` | Under append or group replace: a column removed, or a type, length, precision or nullability changed |
+| `key_changed` | Added by #286. The merge key differs, compared the same way, from the last successful pipeline run. The message names both |
+| `definition_change_needs_full_refresh` | Under append, group replace or merge: a column removed, or a type, length, precision or nullability changed |
 | `source_unreachable` | The pipeline's source could not be connected to |
 | `column_name_collision`, `rename_column_missing`, `invalid_chunk_values` | SSAS only, added by #123: two server column names shorten to one (names both); a `rename` key matches no column; a values statement returned none, a duplicate or a NULL |
 | `source_metadata_failed` | The source connected but its metadata could not be read: a source object that does not exist or cannot be seen, a query the source rejects, a missing privilege. Carries the source's error text |
@@ -627,6 +641,7 @@ The text table shows `SKIPPED` or `BLOCKED` in the action column from the outcom
 | `invalid_column_names` | Two extract columns differing only by case, or a name over 128 characters |
 | `invalid_clustered_index` | A listed column is missing, is a `max` type, or the key exceeds 900 bytes |
 | `invalid_group_by` | A grouping column is missing from the extract or is a `max` type |
+| `invalid_key` | Added by #286. A column of the merge key is missing from the extract or is a `max` type |
 | `missing_database` | The target's database does not exist |
 | `missing_schema` | The target's schema does not exist and `create_schemas` is false |
 
@@ -685,7 +700,8 @@ The engine error has `code`, `message` and `problems`; a problem is `{path, line
 
 - Top level: `project`, `environment`, `full_refresh`, `run_key`, `state_schema_exists`, `summary`, `pipelines`.
 - `summary`: `selected`, `would_run`, `blocked`, `skipped`, `warnings`.
-- Per pipeline: `pipeline`, `source`, `source_type`, `target`, `strategy`, `group_by`, `clustered_index`, `outcome`, `action`, `first_run`, `grants_lost`, `creates_schema`, `target_rows`, `definition`, `definition_changes`, `warnings`, `block`, `skip`.
+- Per pipeline: `pipeline`, `source`, `source_type`, `target`, `strategy`, `group_by`, `key`, `clustered_index`, `outcome`, `action`, `first_run`, `grants_lost`, `creates_schema`, `target_rows`, `definition`, `definition_changes`, `warnings`, `block`, `skip`.
+- `key`, added by #286 here and in the run result, is a merge pipeline's key in the extract's spelling, and `[]` under any other strategy.
 - `clustered_index` is the declared key columns in key order, or `null` for a heap. It is always filled, not only on a first run, and is not part of `definition`.
 - `definition` is filled on a first run and `null` otherwise; `definition_changes` is `[]` on a first run.
 - A `definition` entry is `{column, type, nullable}`, one per column in the extract's order. `type` is the type as the DDL writes it, a carried collation included. A column's warnings are in `warnings` and not repeated here.
@@ -706,7 +722,7 @@ The engine error has `code`, `message` and `problems`; a problem is `{path, line
 - `run_id`, `project`, `environment`, `run_key`, `full_refresh`, `outcome`, `started_at`, `finished_at`, `duration_ms`, `counts`, `pipelines`.
 - Run `outcome`: `succeeded`, `failed`, `interrupted`.
 - `counts`: `succeeded`, `failed`, `skipped`, `interrupted`, `not_started`.
-- `pipelines` has one entry per selected pipeline, including those never started (outcome `null`): `pipeline`, `target`, `strategy`, `outcome`, `skip`, `error`, `rows_extracted`, `rows_inserted`, `rows_deleted`, `groups_replaced`, `extract_ms`, `check_ms`, `load_ms`, `apply_ms`.
+- `pipelines` has one entry per selected pipeline, including those never started (outcome `null`): `pipeline`, `target`, `strategy`, `key`, `outcome`, `skip`, `error`, `rows_extracted`, `rows_inserted`, `rows_deleted`, `groups_replaced`, `extract_ms`, `check_ms`, `load_ms`, `apply_ms`.
 - Pipeline `outcome`: `succeeded`, `failed`, `skipped`, `interrupted`.
 - A pipeline `error` is `null` or `{code, message, sql_error_number}`.
 
@@ -718,7 +734,7 @@ The engine error has `code`, `message` and `problems`; a problem is `{path, line
 | `target_lock_held` | Another run holds the target's lock |
 | `extract_failed` | The source read failed while reading rows |
 | `empty_extract` | An empty extract under full or a full refresh, without `allow_empty` |
-| `check_failed` | The check before writing found a violation |
+| `check_failed` | The check before writing found a violation; or, under merge (#286), the extract has one key on more than one row, which is found once the load table is filled |
 | `load_failed` | A slice of the load failed |
 | `lock_timeout` | The apply waited longer than `lock_wait_seconds`; or a version check or a read of scoot's records before the apply waited too long, as for a migration (section 10) |
 | `apply_failed` | Any other failure inside the control transaction |

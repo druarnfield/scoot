@@ -31,7 +31,8 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 	}{
 		{"docs/authoring.md", map[string][]string{
 			"the three file kinds":  {"scoot_project.yaml", "sources/", "pipelines/"},
-			"strategies":            {"full", "append", "group_replace"},
+			"strategies":            {"full", "append", "group_replace", "`merge`"},
+			"what merge leaves":     {"`key`", "a row deleted at the source stays", "the old row of a key changed at the source stays", "in two different extracts", "coarser", "the later row wins"},
 			"column overrides":      {"columns:", "nullable"},
 			"the clustered index":   {"clustered_index", "heap"},
 			"the retention period":  {"`retention_days`", "at least 7", "pruning forgets run keys", "scoot cannot detect it", "first failure after that success", "also for a pipeline you have deleted"},
@@ -89,7 +90,7 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 			"an open migration":       {"open until its checksum is recorded", "no build of `main` runs against a real environment"},
 			"what a format covers":    {"fields, encoding and meaning", "collation"},
 			"the definition history":  {"### Format 1", "`source_type`", "left out for a heap", "more detail, no change", "The third is the rule"},
-			"names stored as values":  {"never renamed", "`group_replace`", "`succeeded`", "`a query`"},
+			"names stored as values":  {"never renamed", "`group_replace`", "`merge`", "`succeeded`", "`a query`"},
 			"the declaration's hash":  {"the method never changes", "`pipeline_file`", "`query_file`", "`values_statement_file`", "one byte order mark", "each CR LF becomes LF"},
 		}},
 		{"docs/maintainers/run-record-indexes.md", map[string][]string{

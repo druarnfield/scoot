@@ -32,7 +32,8 @@ import (
 const crashKey = "scheduled__2026-12-18T02:00:00+00:00"
 
 // What the target holds, as held prints it. The first run loads rows 1 and 2;
-// the source then holds rows 3 and 4, in the groups b and c.
+// the source then holds rows 3 and 4, in the groups b and c. The group is the
+// key of a merge too, so that row 3 takes the place of row 2.
 const untouched = "1a 2b"
 
 // changed is what the second run leaves when it succeeds, once.
@@ -40,9 +41,8 @@ var changed = map[string]string{
 	"full":          "3b 4c",
 	"append":        "1a 2b 3b 4c",
 	"group_replace": "1a 3b 4c",
+	"merge":         "1a 3b 4c",
 }
-
-var crashStrategies = []string{"full", "append", "group_replace"}
 
 // crashProject makes the pipeline `p` of a strategy, runs it once, and
 // changes its source.
@@ -51,10 +51,7 @@ func crashProject(t *testing.T, strategy string) (*testdb.Fixture, string) {
 	f := testdb.New(t)
 	f.Exec("CREATE TABLE " + f.Table("src") + " (id int NOT NULL, grp nvarchar(8) NOT NULL)")
 	f.Exec("INSERT INTO " + f.Table("src") + " VALUES (1, N'a'), (2, N'b')")
-	text := fmt.Sprintf("source: src\ntable: %s\ntarget: %s\nstrategy: %s\n", f.Table("src"), f.Table("dst"), strategy)
-	if strategy == "group_replace" {
-		text += "group_by: [grp]\n"
-	}
+	text := fmt.Sprintf("source: src\ntable: %s\ntarget: %s\nstrategy: %s\n", f.Table("src"), f.Table("dst"), strategy) + strategyKeys[strategy]
 	dir := projectOf(t, f, map[string]string{"p": text})
 	first, _, err := runIn(t, f, dir)
 	succeeded(t, first, err)
@@ -207,7 +204,7 @@ func runAt(t *testing.T, f *testdb.Fixture, dir string, reached func(context.Con
 
 // each runs a test for every strategy at every stage point, in parallel.
 func each(t *testing.T, test func(t *testing.T, strategy string, point engine.StagePoint)) {
-	for _, strategy := range crashStrategies {
+	for _, strategy := range strategies {
 		for _, point := range engine.StagePointList {
 			t.Run(strategy+"/"+string(point), func(t *testing.T) {
 				t.Parallel()
@@ -551,7 +548,7 @@ func TestCrashTheProcessSignalledAtAStagePoint(t *testing.T) {
 // not at all: an error just before the commit leaves none, and the retry
 // writes it.
 func TestCrashAnEntryOfTheDefinitionHistoryCommitsWithItsChange(t *testing.T) {
-	for _, strategy := range crashStrategies {
+	for _, strategy := range strategies {
 		t.Run(strategy, func(t *testing.T) {
 			t.Parallel()
 			f, dir := crashProject(t, strategy)

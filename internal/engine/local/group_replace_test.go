@@ -239,6 +239,8 @@ func TestAChangedStrategyOrGroupingColumnsStopsThePipeline(t *testing.T) {
 		{"full to group replace", "strategy: full\n", "strategy: group_replace\ngroup_by: [period]\n", engine.BlockStrategyChanged},
 		{"group replace to full", "strategy: group_replace\ngroup_by: [period]\n", "strategy: full\n", engine.BlockStrategyChanged},
 		{"another grouping column", "strategy: group_replace\ngroup_by: [period]\n", "strategy: group_replace\ngroup_by: [period, region]\n", engine.BlockGroupByChanged},
+		{"group replace to merge", "strategy: group_replace\ngroup_by: [period]\n", "strategy: merge\nkey: [amount]\n", engine.BlockStrategyChanged},
+		{"merge to full", "strategy: merge\nkey: [amount]\n", "strategy: full\n", engine.BlockStrategyChanged},
 		{"re-ordered and re-cased", "strategy: group_replace\ngroup_by: [period, region]\n", "strategy: group_replace\ngroup_by: [REGION, Period]\n", ""},
 	}
 	for _, c := range cases {

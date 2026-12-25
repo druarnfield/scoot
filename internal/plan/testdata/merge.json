@@ -1,0 +1,198 @@
+{
+  "project": "sales_dw",
+  "environment": "prod",
+  "full_refresh": false,
+  "run_key": null,
+  "state_schema_exists": true,
+  "summary": {
+    "selected": 6,
+    "would_run": 3,
+    "blocked": 3,
+    "skipped": 0,
+    "warnings": 0
+  },
+  "pipelines": [
+    {
+      "pipeline": "fresh",
+      "source": "erp",
+      "source_type": "sqlserver",
+      "target": "dw.stg.fresh",
+      "strategy": "merge",
+      "group_by": [],
+      "key": [
+        "Order_Id",
+        "line"
+      ],
+      "clustered_index": null,
+      "outcome": "would_run",
+      "action": "create_table",
+      "first_run": true,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": null,
+      "definition": [
+        {
+          "column": "Order_Id",
+          "type": "int",
+          "nullable": true
+        },
+        {
+          "column": "line",
+          "type": "smallint",
+          "nullable": true
+        },
+        {
+          "column": "status",
+          "type": "nvarchar(10)",
+          "nullable": true
+        },
+        {
+          "column": "Note",
+          "type": "nvarchar(max)",
+          "nullable": true
+        }
+      ],
+      "definition_changes": [],
+      "warnings": [],
+      "block": null,
+      "skip": null
+    },
+    {
+      "pipeline": "kept",
+      "source": "erp",
+      "source_type": "sqlserver",
+      "target": "dw.stg.kept",
+      "strategy": "merge",
+      "group_by": [],
+      "key": [
+        "line"
+      ],
+      "clustered_index": null,
+      "outcome": "blocked",
+      "action": null,
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": 300,
+      "definition": null,
+      "definition_changes": [],
+      "warnings": [],
+      "block": {
+        "code": "key_changed",
+        "message": "the key of kept is line, and the rows of dw.stg.kept were matched by Order_Id; kept is protected, and a full refresh skips a protected pipeline: take protected out of the pipeline, then run with --full-refresh to replace the table, which discards the 300 rows it holds and loads the current extract"
+      },
+      "skip": null
+    },
+    {
+      "pipeline": "lines",
+      "source": "erp",
+      "source_type": "sqlserver",
+      "target": "dw.stg.lines",
+      "strategy": "merge",
+      "group_by": [],
+      "key": [
+        "line",
+        "Order_Id"
+      ],
+      "clustered_index": null,
+      "outcome": "would_run",
+      "action": "merge",
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": 4810220,
+      "definition": null,
+      "definition_changes": [],
+      "warnings": [],
+      "block": null,
+      "skip": null
+    },
+    {
+      "pipeline": "moved",
+      "source": "erp",
+      "source_type": "sqlserver",
+      "target": "dw.stg.moved",
+      "strategy": "merge",
+      "group_by": [],
+      "key": [
+        "Order_Id"
+      ],
+      "clustered_index": null,
+      "outcome": "blocked",
+      "action": null,
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": 1250,
+      "definition": null,
+      "definition_changes": [],
+      "warnings": [],
+      "block": {
+        "code": "strategy_changed",
+        "message": "the strategy of moved is merge, and the last successful pipeline run into dw.stg.moved was append; run with --full-refresh to replace the table, which discards the 1,250 rows it holds and loads the current extract"
+      },
+      "skip": null
+    },
+    {
+      "pipeline": "notes",
+      "source": "erp",
+      "source_type": "sqlserver",
+      "target": "dw.stg.notes",
+      "strategy": "merge",
+      "group_by": [],
+      "key": [
+        "Note",
+        "region"
+      ],
+      "clustered_index": null,
+      "outcome": "blocked",
+      "action": null,
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": null,
+      "definition": null,
+      "definition_changes": [],
+      "warnings": [],
+      "block": {
+        "code": "invalid_key",
+        "message": "the key of notes cannot be used: column region is not in the extract of dbo.lines; column Note (nvarchar(max)) lands as a max type, which cannot be a key column; name columns of the extract that are not max types"
+      },
+      "skip": null
+    },
+    {
+      "pipeline": "orders",
+      "source": "erp",
+      "source_type": "sqlserver",
+      "target": "dw.stg.orders",
+      "strategy": "merge",
+      "group_by": [],
+      "key": [
+        "Order_Id"
+      ],
+      "clustered_index": null,
+      "outcome": "would_run",
+      "action": "merge",
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": 91000,
+      "definition": null,
+      "definition_changes": [
+        {
+          "change": "column_added",
+          "column": "channel",
+          "from": null,
+          "to": {
+            "type": "nvarchar(40)",
+            "nullable": true,
+            "clustered_index": null
+          }
+        }
+      ],
+      "warnings": [],
+      "block": null,
+      "skip": null
+    }
+  ]
+}
