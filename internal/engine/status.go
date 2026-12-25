@@ -69,9 +69,43 @@ type PipelineHistory struct {
 	// every entry, whatever the request's Limit. It is empty until a pipeline
 	// run into the target has recorded one.
 	DefinitionHistory []DefinitionEntry `json:"definition_history"`
+	// LoadState is what is recorded about how the rows of Target were loaded;
+	// nil when nothing is: no merge key, no watermark and no damaged record.
+	LoadState *LoadState `json:"load_state"`
 	// PipelineRuns are its pipeline runs, newest first, up to the request's
 	// Limit; empty when it has never run. LastSuccessAt is nil in each.
 	PipelineRuns []PipelineStatus `json:"pipeline_runs"`
+}
+
+// LoadState is what is recorded about how a target's rows were loaded. It is
+// true only while scoot is the target's only writer.
+type LoadState struct {
+	// Key is the merge key of the last successful pipeline run into the
+	// target; empty when that was no merge.
+	Key []string `json:"key"`
+	// Watermark is nil when none is recorded, when the record is damaged and
+	// while it is being written.
+	Watermark *RecordedWatermark `json:"watermark"`
+	// Damaged is why the record cannot be read; nil when it can.
+	Damaged *string `json:"damaged"`
+	// BeingWritten is true when a run held the record and had not committed it,
+	// so that it was not read: Key is then empty, and Watermark and Damaged
+	// nil. A database with READ_COMMITTED_SNAPSHOT on gives what was recorded
+	// before that run instead.
+	BeingWritten bool `json:"being_written"`
+}
+
+// RecordedWatermark is the watermark recorded for a target.
+type RecordedWatermark struct {
+	// Column is the watermark column, as the source spells it.
+	Column string `json:"column"`
+	// Value is written as in a PlanWatermark; nil when a merge has found no
+	// value to record yet.
+	Value *string `json:"value"`
+	// RunID is the run that wrote the record, which may no longer be in the
+	// run record. WrittenAt is UTC, RFC 3339.
+	RunID     string `json:"run_id"`
+	WrittenAt string `json:"written_at"`
 }
 
 // FailingSince is the first failed pipeline run after a pipeline's last

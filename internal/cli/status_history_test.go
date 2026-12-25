@@ -47,8 +47,62 @@ func oneHistory() engine.StatusResult {
 				DeclarationChanged: ptr(true), NotRecorded: []string{},
 			},
 			DefinitionHistory: definitionEntries(),
+			LoadState:         recordedLoad(),
 			PipelineRuns:      []engine.PipelineStatus{latest, dead, first, success, old},
 		},
+	}
+}
+
+// recordedLoad is the load state of a merge with a watermark.
+func recordedLoad() *engine.LoadState {
+	return &engine.LoadState{Key: []string{"order_id", "line_no"}, Watermark: &engine.RecordedWatermark{
+		Column: "changed_at", Value: ptr("2024-03-03 23:58:12.500000"),
+		RunID: "0190a2b4-0000-7000-8000-000000000002", WrittenAt: "2024-03-04T02:03:19.000Z"}}
+}
+
+func TestStatusHistoryTextShowsEachStateOfTheLoadRecord(t *testing.T) {
+	for _, c := range []struct {
+		golden string
+		change func(*engine.LoadState)
+	}{
+		{"status_history_load_no_watermark.txt", func(s *engine.LoadState) { s.Watermark = nil }},
+		{"status_history_load_no_value.txt", func(s *engine.LoadState) { s.Watermark.Value = nil }},
+		{"status_history_load_damaged.txt", func(s *engine.LoadState) {
+			s.Watermark, s.Damaged = nil, ptr("its watermark cannot be read: it is in format 9")
+		}},
+		{"status_history_load_damaged_no_key.txt", func(s *engine.LoadState) {
+			s.Key, s.Watermark, s.Damaged = []string{}, nil, ptr(`it has a record of the kind "another", which this engine does not know`)
+		}},
+		{"status_history_load_being_written.txt", func(s *engine.LoadState) { *s = engine.LoadState{Key: []string{}, BeingWritten: true} }},
+	} {
+		h := oneHistory()
+		h.History.PipelineRuns, h.History.DefinitionHistory, h.History.Failure = h.History.PipelineRuns[:1], []engine.DefinitionEntry{}, nil
+		c.change(h.History.LoadState)
+		r := statusCommand(statusEngine{result: h}, nil, "--history", "fact_orders")
+		if r.code != 0 || r.stderr != "" {
+			t.Errorf("%s: exit %d, stderr %q", c.golden, r.code, r.stderr)
+		}
+		goldenText(t, c.golden, r.stdout)
+	}
+}
+
+func TestStatusHistoryJSONHasTheLoadStateAsTypedFields(t *testing.T) {
+	r := statusCommand(statusEngine{result: oneHistory()}, nil, "--history", "fact_orders", "--format", "json")
+	var doc struct {
+		History struct {
+			LoadState map[string]any `json:"load_state"`
+		}
+	}
+	if err := json.Unmarshal([]byte(r.stdout), &doc); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{
+		"key": []any{"order_id", "line_no"}, "damaged": nil, "being_written": false,
+		"watermark": map[string]any{"column": "changed_at", "value": "2024-03-03 23:58:12.500000",
+			"run_id": "0190a2b4-0000-7000-8000-000000000002", "written_at": "2024-03-04T02:03:19.000Z"},
+	}
+	if !reflect.DeepEqual(doc.History.LoadState, want) {
+		t.Errorf("the load state is %v, want %v", doc.History.LoadState, want)
 	}
 }
 
@@ -116,7 +170,7 @@ func TestStatusHistoryTextShowsTheRecordedValuesAsStatusOfARunDoes(t *testing.T)
 	run := oneRun()
 	shown := statusCommand(statusEngine{result: run}, nil, "--run", run.Run.RunID).stdout
 	h := oneHistory()
-	h.History.PipelineRuns, h.History.Failure, h.History.DefinitionHistory = run.Pipelines, nil, nil
+	h.History.PipelineRuns, h.History.Failure, h.History.DefinitionHistory, h.History.LoadState = run.Pipelines, nil, nil, nil
 	for i := range run.Pipelines {
 		run.Pipelines[i].Target = h.History.Target
 	}
@@ -145,6 +199,7 @@ func TestStatusHistoryTextSaysWhatIsKnownOfTheDeclaration(t *testing.T) {
 	} {
 		h := oneHistory()
 		h.History.PipelineRuns, h.History.DefinitionHistory = h.History.PipelineRuns[:1], []engine.DefinitionEntry{}
+		h.History.LoadState = nil
 		c.change(h.History)
 		r := statusCommand(statusEngine{result: h}, nil, "--history", "fact_orders")
 		if r.code != 0 || r.stderr != "" {
@@ -158,11 +213,12 @@ func TestStatusHistoryTextOfAPipelineThatHasNeverRunSaysSo(t *testing.T) {
 	h := oneHistory()
 	entries := h.History.DefinitionHistory
 	h.History.PipelineRuns, h.History.Failure, h.History.DefinitionHistory = []engine.PipelineStatus{}, nil, []engine.DefinitionEntry{}
+	h.History.LoadState = nil
 	goldenText(t, "status_history_never_run.txt", statusCommand(statusEngine{result: h}, nil, "--history", "fact_orders").stdout)
 	// Renamed, it finds what its target had under the old name.
-	h.History.DefinitionHistory = entries[len(entries)-1:]
+	h.History.DefinitionHistory, h.History.LoadState = entries[len(entries)-1:], recordedLoad()
 	goldenText(t, "status_history_renamed.txt", statusCommand(statusEngine{result: h}, nil, "--history", "fact_orders").stdout)
-	h.StateSchemaExists, h.History.DefinitionHistory = false, []engine.DefinitionEntry{}
+	h.StateSchemaExists, h.History.DefinitionHistory, h.History.LoadState = false, []engine.DefinitionEntry{}, nil
 	goldenText(t, "status_history_no_state_schema.txt", statusCommand(statusEngine{result: h}, nil, "--history", "fact_orders").stdout)
 }
 

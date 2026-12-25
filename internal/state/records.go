@@ -291,7 +291,13 @@ IF @@ROWCOUNT = 0
 // ReadTarget reads a managed target's row, or nil when the target is not a
 // managed target.
 func ReadTarget(ctx context.Context, r mssql.Executor, project, target string) (*Target, error) {
-	rows, err := r.Query(ctx, fmt.Sprintf("SELECT pipeline, strategy, group_by, merge_key FROM _scoot.targets WHERE project = %s AND target = %s",
+	return readTarget(ctx, r, project, target, "")
+}
+
+// readTarget is ReadTarget with a table hint.
+func readTarget(ctx context.Context, r mssql.Executor, project, target, hint string) (*Target, error) {
+	rows, err := r.Query(ctx, fmt.Sprintf("SELECT pipeline, strategy, group_by, merge_key FROM _scoot.targets%s WHERE project = %s AND target = %s",
+		hint,
 		lit(project), lit(strings.ToLower(target))))
 	if err != nil || len(rows) == 0 {
 		return nil, err

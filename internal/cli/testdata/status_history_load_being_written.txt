@@ -1,0 +1,15 @@
+scoot status   project sales   environment prod   1 pipeline run
+Pipeline fact_orders   target dw.sales.fact_orders
+
+Load state of the target
+    a run is writing it now: ask again when that run has ended
+
+No definition of the target is recorded yet: the next successful pipeline run into it records the first.
+
+Pipeline runs, newest first
+STARTED (UTC)        OUTCOME  DURATION  ROWS IN  RUN
+2024-03-06 02:00:01  failed   4.9 s     -        0190a2b4-0000-7000-8000-000000000005
+    extract_failed: the source refused the query: ORA-00904: "CHANNEL_CD": invalid identifier
+    source: erp (oracle), ERP.ORDERS
+    strategy: append
+    fingerprint of the declaration: c4825d6e3935327574af794ebe8bece8f678bde8f957cd402dd57464307ca0a8

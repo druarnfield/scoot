@@ -11,9 +11,9 @@ import (
 
 // statusHistoryText is the text form of a Status result with one pipeline's
 // history: the header, where the pipeline began to fail if it is failing,
-// then its target's definition history and one row per pipeline run, each
-// newest first, with beneath a pipeline run what status --run shows of it.
-// Times are UTC.
+// then its target's load state, its definition history and one row per
+// pipeline run, both newest first, with beneath a pipeline run what status
+// --run shows of it. Times are UTC.
 func statusHistoryText(result engine.StatusResult) string {
 	h := result.History
 	var b strings.Builder
@@ -29,12 +29,18 @@ func statusHistoryText(result engine.StatusResult) string {
 		if result.StateSchemaExists {
 			b.WriteString("It has never run in this environment.\n")
 		}
+		if h.LoadState != nil {
+			b.WriteString("\n" + loadStateText(*h.LoadState))
+		}
 		if len(h.DefinitionHistory) > 0 {
 			b.WriteString("\n" + definitionHistoryText(h.DefinitionHistory))
 		}
 		return b.String()
 	}
 
+	if h.LoadState != nil {
+		b.WriteString("\n" + loadStateText(*h.LoadState))
+	}
 	b.WriteString("\n" + definitionHistoryText(h.DefinitionHistory))
 	b.WriteString("\nPipeline runs, newest first\n")
 	rows := [][]string{{"STARTED (UTC)", "OUTCOME", "DURATION", "ROWS IN", "RUN"}}
@@ -71,6 +77,31 @@ func failureText(f engine.FailingSince) string {
 		declaration = "The declaration changed between the two."
 	}
 	return "Last success             " + point(*f.LastSuccess) + "First failure after it   " + point(f.FirstFailure) + declaration + "\n"
+}
+
+// loadStateText is what is recorded of how the target's rows were loaded. A
+// watermark is written as beneath the pipeline run that recorded it.
+func loadStateText(s engine.LoadState) string {
+	var lines []string
+	if len(s.Key) > 0 {
+		lines = append(lines, "key: "+keyText(s.Key))
+	}
+	switch w := s.Watermark; {
+	case s.BeingWritten:
+		lines = append(lines, "a run is writing it now: ask again when that run has ended")
+	case s.Damaged != nil:
+		lines = append(lines, "damaged: "+*s.Damaged)
+	case w == nil:
+		lines = append(lines, "no watermark is recorded")
+	default:
+		value := "no value yet"
+		if w.Value != nil {
+			value = *w.Value
+		}
+		lines = append(lines, "watermark column: "+w.Column, "watermark: "+value,
+			"written "+clock(&w.WrittenAt)+" by run "+w.RunID)
+	}
+	return "Load state of the target\n    " + strings.Join(lines, "\n    ") + "\n"
 }
 
 // definitionHistoryText is one row per entry of the target's definition

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/druarnfield/scoot/internal/mssql"
 	"github.com/druarnfield/scoot/internal/source"
@@ -20,10 +21,64 @@ const kindWatermark = "watermark"
 // record of a kind it does not know, as well as a known one in a format it
 // does not know or whose document is not of its format. It writes nothing.
 func ReadLoadState(ctx context.Context, r mssql.Executor, project, target string) (w *source.Watermark, damage string, err error) {
-	rows, err := r.Query(ctx, "SELECT kind, format, document FROM "+loadStateOf(project, target)+" ORDER BY kind")
-	if err != nil {
-		return nil, "", err
+	read, err := readLoadState(ctx, r, loadStateOf(project, target))
+	if err != nil || read.Watermark == nil {
+		return nil, read.Damage, err
 	}
+	return &read.Watermark.Watermark, "", nil
+}
+
+// Loaded is what is recorded about how a target's rows were loaded.
+type Loaded struct {
+	// Key is the merge key; nil when the last successful pipeline run into the
+	// target was no merge, or there is none.
+	Key []string
+	// Watermark is nil when none is recorded and when the record is damaged.
+	Watermark *RecordedWatermark
+	// Damage says which record cannot be read and why; empty when all can.
+	Damage string
+	// Held is true when a transaction holds one of the records and has not
+	// committed it. Nothing else is then filled.
+	Held bool
+}
+
+// RecordedWatermark is a target's watermark with what wrote it.
+type RecordedWatermark struct {
+	source.Watermark
+	RunID string
+	// WrittenAt is by SQL Server's clock, in UTC.
+	WrittenAt time.Time
+}
+
+// ReadLoaded reads what is recorded about how a target's rows were loaded,
+// for status, which waits for no run: a record that another transaction holds
+// is not waited for, and Held says so. Where reads take no locks
+// (READ_COMMITTED_SNAPSHOT) it reads what that transaction found. It writes
+// nothing.
+func ReadLoaded(ctx context.Context, r mssql.Executor, project, target string) (Loaded, error) {
+	read, err := readLoadState(ctx, r, loadStateOf(project, target, "NOWAIT"))
+	var recorded *Target
+	if err == nil {
+		recorded, err = readTarget(ctx, r, project, target, " WITH (FORCESEEK, NOWAIT)")
+	}
+	if mssql.LockTimedOut(err) {
+		return Loaded{Held: true}, nil
+	}
+	if err != nil {
+		return Loaded{}, err
+	}
+	if recorded != nil {
+		read.Key = recorded.Key
+	}
+	return read, nil
+}
+
+func readLoadState(ctx context.Context, r mssql.Executor, from string) (Loaded, error) {
+	rows, err := r.Query(ctx, "SELECT kind, format, document, run_id, written_at FROM "+from+" ORDER BY kind")
+	if err != nil {
+		return Loaded{}, err
+	}
+	var out Loaded
 	var damaged []string
 	for _, row := range rows {
 		kind := mssql.String(row[0])
@@ -36,12 +91,12 @@ func ReadLoadState(ctx context.Context, r mssql.Executor, project, target string
 			damaged = append(damaged, "its watermark cannot be read: "+unreadable.Error())
 			continue
 		}
-		w = &read
+		out.Watermark = &RecordedWatermark{Watermark: read, RunID: strings.TrimSpace(mssql.String(row[3])), WrittenAt: mssql.Time(row[4])}
 	}
 	if damaged != nil {
-		return nil, strings.Join(damaged, "; "), nil
+		return Loaded{Damage: strings.Join(damaged, "; ")}, nil
 	}
-	return w, "", nil
+	return out, nil
 }
 
 // ReplaceLoadState leaves a target with only the load state a successful
@@ -69,7 +124,9 @@ VALUES (%s, %s, %s, %d, %s, %s, %s, SYSUTCDATETIME())`,
 }
 
 // loadStateOf is the FROM and WHERE of a target's load state, always found
-// through the key, for the reason definitionHistoryOf gives.
-func loadStateOf(project, target string) string {
-	return fmt.Sprintf("_scoot.load_state WITH (FORCESEEK) WHERE project = %s AND target = %s", lit(project), lit(strings.ToLower(target)))
+// through the key, for the reason definitionHistoryOf gives. More hints go
+// with that one.
+func loadStateOf(project, target string, hints ...string) string {
+	return fmt.Sprintf("_scoot.load_state WITH (%s) WHERE project = %s AND target = %s",
+		strings.Join(append([]string{"FORCESEEK"}, hints...), ", "), lit(project), lit(strings.ToLower(target)))
 }
