@@ -1,6 +1,7 @@
 package local_test
 
 import (
+	"context"
 	"fmt"
 	"reflect"
 	"strings"
@@ -172,6 +173,167 @@ func TestAKeyThatDoesNotNameOneRowFailsThePipelineRun(t *testing.T) {
 				t.Errorf("after the failed full refresh the target holds %d rows, want 3", n)
 			}
 		})
+	}
+}
+
+// mergeOf makes a source and a merge pipeline whose key is the given columns,
+// written as a table writes them. The source's rows are set by the function
+// it returns; each has the key's values and then an amount.
+func mergeOf(t *testing.T, f *testdb.Fixture, columns string, key ...string) (dir string, source func(rows string)) {
+	t.Helper()
+	f.Exec("CREATE TABLE " + f.Table("src") + " (" + columns + ", amount int NOT NULL)")
+	return projectOf(t, f, map[string]string{"dst": mergePipeline(f, "src", "dst", key...)}), func(rows string) {
+		f.Exec("DELETE FROM " + f.Table("src") + "; INSERT INTO " + f.Table("src") + " VALUES " + rows)
+	}
+}
+
+// amounts is every amount a target holds, in order.
+func amounts(f *testdb.Fixture) string {
+	var out []string
+	for _, r := range f.Query("SELECT CAST(amount AS nvarchar(10)) FROM " + f.Table("dst") + " ORDER BY amount") {
+		out = append(out, mssql.String(r[0]))
+	}
+	return strings.Join(out, " ")
+}
+
+// A key that is not the value the target holds and only compares as equal to
+// it stops the merge before the target is touched: whatever the difference,
+// one of two rows would be lost. The same value is replaced as ever, and two
+// keys the target tells apart are two rows (#286, section 3, rule 4).
+func TestAKeyEqualOnlyAsTheTargetComparesStopsTheMerge(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		// column is the type of the key column, and held and arrives its
+		// value in the first extract and in the second.
+		column, held, arrives string
+		// says is the two keys as the error shows them; empty where the
+		// second extract's row is another row.
+		says []string
+	}{
+		"case":                      {"varchar(10) COLLATE Latin1_General_CI_AS", "'a1'", "'A1'", []string{"code 'A1'", "code 'a1'"}},
+		"case, in nvarchar":         {"nvarchar(10)", "N'a1'", "N'A1'", []string{"code 'A1'", "code 'a1'"}},
+		"case, in char":             {"char(4) COLLATE Latin1_General_CI_AS", "'a1'", "'A1'", []string{"code 'A1  '", "code 'a1  '"}},
+		"an accent":                 {"varchar(10) COLLATE Latin1_General_CI_AI", "'cafe'", "'caf' + CHAR(233)", []string{"code 'café'", "code 'cafe'"}},
+		"width":                     {"varchar(10) COLLATE Japanese_CI_AS", "N'ア'", "N'ｱ'", []string{"code 'ｱ'", "code 'ア'"}},
+		"a space more":              {"varchar(10) COLLATE Latin1_General_CI_AS", "'a1'", "'a1 '", []string{"code 'a1 '", "code 'a1'"}},
+		"a space less, in binary":   {"varchar(10) COLLATE Latin1_General_BIN2", "'a1 '", "'a1'", []string{"code 'a1'", "code 'a1 '"}},
+		"zero bytes at the end":     {"varbinary(4)", "0x01", "0x0100", []string{"code 0x0100", "code 0x01"}},
+		"a negative zero":           {"float", "0e0", "-1e0 * 0e0", []string{"code -0.0", "code 0.0"}},
+		"case, to a case-sensitive": {"varchar(10) COLLATE Latin1_General_CS_AS", "'a1'", "'A1'", nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := testdb.New(t)
+			dir, source := mergeOf(t, f, "code "+c.column+" NOT NULL", "code")
+			source("(" + c.held + ", 1)")
+			first, _, err := runIn(t, f, dir)
+			succeeded(t, first, err)
+			source("(" + c.held + ", 2)")
+			same, _, err := runIn(t, f, dir)
+			if got := summary(succeeded(t, same, err)); got != "1 1 1 null" {
+				t.Errorf("the same key again: change summary %s, want 1 1 1 null", got)
+			}
+
+			source("(" + c.arrives + ", 3)")
+			result, sink, err := runIn(t, f, dir)
+			if c.says == nil {
+				if got := summary(succeeded(t, result, err)); got != "1 1 0 null" || amounts(f) != "2 3" {
+					t.Errorf("a key the target tells apart: change summary %s and amounts %s, want 1 1 0 null and 2 3", got, amounts(f))
+				}
+				return
+			}
+			p := failedPipeline(t, result, err, engine.FailCheckFailed)
+			says(t, p.Error.Message, append(c.says, "1 key", "--full-refresh", "nothing was changed")...)
+			if p.CheckMS == nil || p.LoadMS != nil || p.ApplyMS != nil || p.RowsInserted != nil {
+				t.Errorf("the pipeline run got further, or less far, than it should: %+v", p)
+			}
+			if got := amounts(f); got != "2" {
+				t.Errorf("the target holds the amounts %s, want the 2 it held", got)
+			}
+			if exists(t, f, "scoot_load_dst") {
+				t.Error("the load table is still there")
+			}
+			for _, ev := range sink.list {
+				if ev.Level == engine.LevelWarn {
+					t.Errorf("a warning: %s", ev.Message)
+				}
+			}
+			// The way out the error names.
+			again, _, err := refresh(t, f, dir)
+			succeeded(t, again, err)
+			if got := amounts(f); got != "3" {
+				t.Errorf("after the full refresh the target holds the amounts %s, want 3", got)
+			}
+		})
+	}
+}
+
+// One column of a key that differs is enough, the error shows five of the
+// keys at most, each with the one it would replace, and one such key stops
+// the rows beside it too.
+func TestTheErrorForAKeyOnlyEqualToTheTargetsShowsFiveOfThem(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	dir, source := mergeOf(t, f, "line int NOT NULL, code varchar(10) COLLATE Latin1_General_CI_AS NOT NULL, day date NOT NULL", "code", "line", "day")
+	source("(1, 'a', '2026-12-03', 1), (2, 'a', '2026-12-03', 2), (3, 'a', '2026-12-03', 3), (4, 'a', '2026-12-03', 4), (5, 'a', '2026-12-03', 5), (6, 'a', '2026-12-03', 6), (7, 'a', '2026-12-03', 7)")
+	first, _, err := runIn(t, f, dir)
+	succeeded(t, first, err)
+
+	// One key: another row's is the same value, and one is new.
+	source("(1, 'a', '2026-12-03', 11), (2, 'A', '2026-12-03', 12), (2, 'A', '2026-12-04', 13)")
+	result, _, err := runIn(t, f, dir)
+	message := failedPipeline(t, result, err, engine.FailCheckFailed).Error.Message
+	says(t, message, "1 key ", "code 'A', line 2, day 2026-12-03 would replace code 'a', line 2, day 2026-12-03")
+	if strings.Contains(message, "line 1") || strings.Contains(message, "2026-12-04") || strings.Contains(message, "…") {
+		t.Errorf("the message shows a key that is fine: %s", message)
+	}
+
+	source("(1, 'A', '2026-12-03', 11), (2, 'A', '2026-12-03', 12), (3, 'A', '2026-12-03', 13), (4, 'A', '2026-12-03', 14), (5, 'A', '2026-12-03', 15), (6, 'A', '2026-12-03', 16), (7, 'a', '2026-12-03', 17)")
+	result, _, err = runIn(t, f, dir)
+	message = failedPipeline(t, result, err, engine.FailCheckFailed).Error.Message
+	says(t, message, "6 keys ", "…")
+	for line := 1; line <= 7; line++ {
+		if shown := fmt.Sprintf("code 'A', line %d, day 2026-12-03 would replace", line); strings.Contains(message, shown) != (line <= 5) {
+			t.Errorf("the message should show the lines 1 to 5 and no other, and for %d does not: %s", line, message)
+		}
+	}
+	if got := amounts(f); got != "1 2 3 4 5 6 7" {
+		t.Errorf("the target holds the amounts %s, want those it held", got)
+	}
+
+	// A full refresh skips a protected pipeline, so the error says what has
+	// to go first.
+	writePipeline(t, dir, "dst", mergePipeline(f, "src", "dst", "code", "line", "day")+"protected: true\n")
+	result, _, err = runIn(t, f, dir)
+	says(t, failedPipeline(t, result, err, engine.FailCheckFailed).Error.Message, "dst is protected", "take protected out", "--full-refresh")
+}
+
+// The target is read for its keys under the lock wait: a pipeline run does not
+// wait for ever for a session that is changing the target.
+func TestAMergeWaitsForTheTargetsKeysNoLongerThanTheLockWait(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	sales(f, "(1, N'north', 10)")
+	dir := projectOf(t, f, map[string]string{"dst": mergePipeline(f, "src", "dst", "period", "region")}, "lock_wait_seconds: 1")
+	first, _, err := runIn(t, f, dir)
+	succeeded(t, first, err)
+	ctx := context.Background()
+	other, err := f.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Rollback()
+	result, _, err := runWith(t, env(f.Env()), engine.RunRequest{ProjectDir: dir}, func(ev engine.Event) {
+		if is(ev, engine.EventStageFinished, "dst") && *ev.Stage == engine.StageCheck {
+			if _, err := other.Exec(ctx, "UPDATE "+f.Table("dst")+" WITH (TABLOCKX) SET amount = 11"); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	p := failedPipeline(t, result, err, engine.FailLockTimeout)
+	says(t, p.Error.Message, "could not compare the keys", "lock_wait_seconds")
+	if p.LoadMS != nil || p.ApplyMS != nil {
+		t.Errorf("the pipeline run got further than it should: %+v", p)
 	}
 }
 

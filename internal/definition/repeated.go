@@ -21,18 +21,28 @@ type RepeatedKey struct {
 // columns, as it spells them. A row of the result is one such key, at most
 // most of them: how many there are in all, the rows this one has, and the
 // value of each key column as text.
+//
+// Its plan is not kept. A first run renames its load table to the target, and
+// a kept plan still means that table: the next run's query would wait for a
+// lock on the target, held by whoever is changing it, before it looked the
+// name up again.
 func RepeatedKeys(table Table, def Definition, key []string, most int) string {
+	return fmt.Sprintf("SELECT TOP (%d) COUNT_BIG(*) OVER (), COUNT_BIG(*), %s FROM %s AS l GROUP BY %[4]s HAVING COUNT_BIG(*) > 1 ORDER BY %[4]s OPTION (RECOMPILE)",
+		most, asText("l", def, key), table.Quoted(), qualified("l", key))
+}
+
+// asText is the value of each key column of the table called alias, as text,
+// for a SELECT list.
+func asText(alias string, def Definition, key []string) string {
 	values := make([]string, len(key))
 	for i, name := range key {
-		column := "l." + sqltext.Bracket(name)
 		style := ""
 		if at := def.Find(name); at >= 0 {
 			style = textStyle(def.Columns[at].Type)
 		}
-		values[i] = "CONVERT(nvarchar(4000), " + column + style + ")"
+		values[i] = "CONVERT(nvarchar(4000), " + alias + "." + sqltext.Bracket(name) + style + ")"
 	}
-	return fmt.Sprintf("SELECT TOP (%d) COUNT_BIG(*) OVER (), COUNT_BIG(*), %s FROM %s AS l GROUP BY %[4]s HAVING COUNT_BIG(*) > 1 ORDER BY %[4]s",
-		most, strings.Join(values, ", "), table.Quoted(), qualified("l", key))
+	return strings.Join(values, ", ")
 }
 
 // textStyle is the style that CONVERT prints a type in without loss, with the
@@ -56,22 +66,27 @@ func textStyle(typ string) string {
 func KeysRepeated(target string, def Definition, key []string, total int64, keys []RepeatedKey) string {
 	shown := make([]string, len(keys))
 	for i, k := range keys {
-		values := make([]string, len(key))
-		for j, name := range key {
-			quoted := false
-			if at := def.Find(name); at >= 0 {
-				switch readType(def.Columns[at].Type).name {
-				case "char", "varchar", "nchar", "nvarchar":
-					quoted = true
-				}
-			}
-			values[j] = name + " " + show(k.Values[j], quoted)
-		}
-		shown[i] = strings.Join(values, ", ") + " (" + numtext.Count(k.Rows, "row") + ")"
+		shown[i] = showKey(def, key, k.Values) + " (" + numtext.Count(k.Rows, "row") + ")"
 	}
 	if total > int64(len(keys)) {
 		shown = append(shown, "…")
 	}
 	return fmt.Sprintf("the extract has %s on more than one row, and nothing was changed in %s: %s; a merge loads one row for each key, and two keys are one where they are equal as the target compares them: keep one row of each in the query, or name a key that tells them apart",
 		numtext.Count(total, "key"), target, strings.Join(shown, "; "))
+}
+
+// showKey is one key as a message shows it: each column's name and value.
+func showKey(def Definition, key, values []string) string {
+	shown := make([]string, len(key))
+	for i, name := range key {
+		quoted := false
+		if at := def.Find(name); at >= 0 {
+			switch readType(def.Columns[at].Type).name {
+			case "char", "varchar", "nchar", "nvarchar":
+				quoted = true
+			}
+		}
+		shown[i] = name + " " + show(values[i], quoted)
+	}
+	return strings.Join(shown, ", ")
 }

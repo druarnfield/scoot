@@ -441,6 +441,10 @@ func fullRefresh(in Input) string {
 	return run
 }
 
+// FullRefresh is the same way out, for a pipeline run that is stopped after
+// Decide let it go on.
+func FullRefresh(in Input) string { return fullRefresh(in) }
+
 // guard stops a pipeline whose strategy, grouping columns or merge key differ
 // from those of its target's last successful pipeline run: the rows the target
 // holds were loaded under another rule, and only --full-refresh replaces

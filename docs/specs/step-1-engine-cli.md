@@ -212,7 +212,7 @@ Each is all or nothing per pipeline run.
 | Merge (#286) | Each row of the extract replaces the target's row with the same key, or is added if there is none. Rows absent from the extract are left alone | Succeeds; nothing changes (a first run creates the empty target) |
 
 - A second successful append of the same extract loads the rows twice and scoot does not detect it. A load that must be safe to re-run uses group replace, or merge.
-- **The key of a merge** (added by #286) names one row. A NULL in a key column fails the pipeline run in the check stage, before anything is sent. Two rows of one extract with one key fail it after the load and before the target is touched: the server is asked, in the load table, because only it compares as the target's collation does. Both hold on a first run too. Rows deleted at the source stay in the target, and so does the old row of a key that was changed there.
+- **The key of a merge** (added by #286) names one row. A NULL in a key column fails the pipeline run in the check stage, before anything is sent. Two rows of one extract with one key fail it after the load and before the target is touched: the server is asked, in the load table, because only it compares as the target's collation does. Both hold on a first run too. A row of the extract that would replace a row of the target whose key only compares as equal, and is not the same value as the target's column stores it (case, accents, width, spaces at the end), also fails it after the load and before the target is touched (#288). The error shows up to five of the keys and names `--full-refresh`. Rows deleted at the source stay in the target, and so does the old row of a key that was changed there.
 - **Full refresh** (`--full-refresh`) means the same for every strategy: discard the target's rows and load the current extract. On a full pipeline the flag changes nothing. An empty extract under it fails under the same rule as full. A query that scopes itself to recent periods leaves only those periods after a full refresh; the authoring docs warn that the two do not mix.
 - A **protected pipeline** is skipped under `--full-refresh`. A first run is not affected.
 - A first run is the same under every strategy: scoot creates the target and loads the extract. `--full-refresh` has no effect on a first run, because there is nothing to discard.
@@ -734,9 +734,9 @@ The engine error has `code`, `message` and `problems`; a problem is `{path, line
 | `target_lock_held` | Another run holds the target's lock |
 | `extract_failed` | The source read failed while reading rows |
 | `empty_extract` | An empty extract under full or a full refresh, without `allow_empty` |
-| `check_failed` | The check before writing found a violation; or, under merge (#286), the extract has one key on more than one row, which is found once the load table is filled |
+| `check_failed` | The check before writing found a violation; or, under merge (#286), the extract has one key on more than one row, or a key that is equal to one the target holds only as the target compares them; both are found once the load table is filled |
 | `load_failed` | A slice of the load failed |
-| `lock_timeout` | The apply waited longer than `lock_wait_seconds`; or a version check or a read of scoot's records before the apply waited too long, as for a migration (section 10) |
+| `lock_timeout` | The apply, or the comparison of a merge's keys with the target's before it (#288), waited longer than `lock_wait_seconds`; or a version check or a read of scoot's records before the apply waited too long, as for a migration (section 10) |
 | `apply_failed` | Any other failure inside the control transaction |
 | `outcome_unknown` | The commit returned an error and the row could not be re-read |
 | `state_schema_newer` | A newer engine migrated the state schema while the run was going (section 10). The run stops |
