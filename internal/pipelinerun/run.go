@@ -113,8 +113,15 @@ type run struct {
 // is left, the next run of the pipeline drops.
 const interruptedDropLimit = 1500 * time.Millisecond
 
-// failedDropLimit bounds the same drop after a failure.
+// failedDropLimit bounds the same drop when nothing was cancelled.
 const failedDropLimit = 30 * time.Second
+
+// How long that drop waits for the target's lock: long enough for SQL Server
+// to end a control transaction whose connection was lost.
+const (
+	interruptedDropLockWait = 500 * time.Millisecond
+	failedDropLockWait      = 5 * time.Second
+)
 
 // failure is why a pipeline run failed.
 type failure struct {
@@ -170,10 +177,11 @@ func Run(ctx context.Context, req Request) (engine.PipelineResult, Applied) {
 		})
 	}
 	outcome := engine.OutcomeSucceeded
-	if f := r.stages(ctx); f != nil {
-		// The control transaction has rolled back. Whatever is left of the
-		// load table goes now.
-		r.dropLoadTable(ctx, definition.LoadTable(req.Target))
+	f := r.stages(ctx)
+	// The control transaction has ended. Whatever is left of the load table
+	// goes now.
+	r.dropLoadTable(ctx, definition.LoadTable(req.Target))
+	if f != nil {
 		outcome = engine.OutcomeFailed
 		r.applied = Applied{}
 		if ctx.Err() != nil && f.code != engine.FailOutcomeUnknown {
@@ -397,7 +405,6 @@ func (r *run) stages(ctx context.Context) *failure {
 			return f
 		}
 		if err := r.reached(ctx, afterLoad, control); err != nil {
-			r.dropLoadTable(ctx, load)
 			return fail(engine.FailLoadFailed, "%v", err)
 		}
 	}
@@ -427,7 +434,6 @@ func (r *run) stages(ctx context.Context) *failure {
 	if moves {
 		if err := r.apply(ctx, control, decision, swap, facts.Input.Target.ClusteredIndex, load, loadDef, loadDef.Spelled(groupBy), &change); err != nil {
 			control.Rollback()
-			r.dropLoadTable(ctx, load)
 			return r.applyFailure(err, "could not change %s", target)
 		}
 	}
@@ -475,7 +481,7 @@ func (r *run) stages(ctx context.Context) *failure {
 		// change to the target or not at all, says which.
 		var sent *mssql.CommitError
 		if errors.As(err, &sent) {
-			if f := r.resolve(ctx, sent.Err, load); f != nil {
+			if f := r.resolve(ctx, sent.Err); f != nil {
 				return f
 			}
 			err = nil
@@ -483,13 +489,12 @@ func (r *run) stages(ctx context.Context) *failure {
 	}
 	if err != nil {
 		control.Rollback()
-		if moves {
-			r.dropLoadTable(ctx, load)
-		}
 		return r.applyFailure(err, "could not record the pipeline run with the change to %s", target)
 	}
 	stop()
-	r.loadMade = false
+	// Every way but the swap by TRUNCATE and SWITCH dropped or renamed the
+	// load table in the commit.
+	r.loadMade = moves && swap == engine.ActionTruncateAndSwitch
 	// The change summary is the result's once it is committed.
 	r.result.RowsInserted, r.result.RowsDeleted, r.result.GroupsReplaced = &rows, &change.deleted, change.groups
 	r.result.ApplyMS = &applyMS
@@ -511,7 +516,7 @@ const (
 // means it did not, and the pipeline run fails as any failed apply does.
 // When the row cannot be read the outcome is unknown: nothing is dropped
 // and the caller writes nothing, so the row stays as it is.
-func (r *run) resolve(ctx context.Context, commitErr error, load definition.Table) *failure {
+func (r *run) resolve(ctx context.Context, commitErr error) *failure {
 	read, wait := ctx, rereadWait
 	if ctx.Err() != nil {
 		var cancel context.CancelFunc
@@ -535,7 +540,6 @@ func (r *run) resolve(ctx context.Context, commitErr error, load definition.Tabl
 		r.warn("the commit of the change to %s returned an error, and the pipeline run's row says it landed: %v", r.Target, commitErr)
 		return nil
 	default:
-		r.dropLoadTable(ctx, load)
 		return r.applyFailure(commitErr, "the commit of the change to %s did not land", r.Target)
 	}
 }
@@ -642,8 +646,10 @@ func (r *run) apply(ctx context.Context, control *mssql.Tx, decision plan.Decisi
 	case engine.ActionTruncateAndSwitch:
 		// The definition unchanged: the table keeps its identity, and
 		// so its grants and the views over it. The emptied load table goes
-		// in the same commit.
-		swap = []string{definition.TruncateTable(target), definition.SwitchTable(load, target), definition.DropTable(load)}
+		// after the commit: TRUNCATE can leave this transaction a shared
+		// lock that every DROP TABLE in the database wants to itself, so a
+		// drop here deadlocks with another run's (#281).
+		swap = []string{definition.TruncateTable(target), definition.SwitchTable(load, target)}
 	case engine.ActionReplaceTable:
 		// A definition change: the load table replaces the table.
 		swap = []string{definition.DropTable(target), definition.RenameTable(load, target.Name)}
@@ -758,7 +764,6 @@ func (r *run) load(ctx context.Context, load definition.Table, def definition.De
 		Rows:  rows, Connections: r.LoadConnections,
 	})
 	if err != nil {
-		r.dropLoadTable(ctx, load)
 		return failWith(engine.FailLoadFailed, err, "the load into %s failed", load)
 	}
 	return nil
@@ -773,33 +778,65 @@ func (r *run) buildIndex(ctx context.Context, load definition.Table, key []strin
 		return nil
 	}
 	if _, err := r.Environment.Exec(ctx, definition.CreateClusteredIndex(load, key)); err != nil {
-		r.dropLoadTable(ctx, load)
 		return failWith(engine.FailLoadFailed, err, "could not build the clustered index on the load table %s", load)
 	}
 	return nil
 }
 
-// dropLoadTable drops the load table, if there may be one, on a best-effort
-// basis: a failure is a warning, and the next run of the pipeline drops the
-// leftover. It runs whatever became of the pipeline run's context, for a
-// shorter time when that was cancelled.
+// dropLoadTable drops the load table, if there may be one, once the control
+// transaction has ended: what a failed pipeline run left, or the table a swap
+// by SWITCH emptied. It is best effort: a failure is a warning, and the next
+// run of the pipeline drops the leftover. It runs whatever became of the
+// pipeline run's context, for a shorter time when that was cancelled.
+//
+// The target's lock went with the control transaction and is taken again for
+// the drop. Whoever holds it by now is another run of the target, and the
+// load table's name is that run's.
 func (r *run) dropLoadTable(ctx context.Context, load definition.Table) {
 	if !r.loadMade {
 		return
 	}
 	r.loadMade = false
-	limit := failedDropLimit
+	limit, lockWait := failedDropLimit, failedDropLockWait
 	if ctx.Err() != nil {
-		limit = interruptedDropLimit
+		limit, lockWait = interruptedDropLimit, interruptedDropLockWait
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), limit)
 	defer cancel()
-	// The drop waits for whoever holds the table. SQL Server gives the wait
-	// up itself, a little before the limit stops the statement.
-	drop := fmt.Sprintf("SET LOCK_TIMEOUT %d; %s", (limit - 500*time.Millisecond).Milliseconds(), definition.DropTable(load))
-	if _, err := r.Environment.Exec(ctx, drop); err != nil {
-		r.warn("the load table %s could not be dropped; the next run of the pipeline drops it: %v", load, err)
+	dropWait := limit - 500*time.Millisecond
+	granted, err := r.dropLocked(ctx, load, lockWait, dropWait)
+	if err != nil && ctx.Err() == nil && !mssql.LockTimedOut(err) {
+		// Once more, as for a write of the records: the pool's connection may
+		// have died unseen. After a wait for a lock it would only wait again.
+		granted, err = r.dropLocked(ctx, load, lockWait, dropWait)
 	}
+	switch {
+	case err != nil:
+		r.warn("the load table %s could not be dropped; the next run of the pipeline drops it: %v", load, err)
+	case !granted:
+		r.warn("the load table %s was not dropped, because another run holds the lock on %s; the next run of the pipeline drops it", load, r.Target)
+	}
+}
+
+// dropLocked drops the load table in a transaction that holds the target's
+// lock, and reports whether the lock was granted within lockWait. The drop
+// waits up to dropWait for whoever holds the table.
+func (r *run) dropLocked(ctx context.Context, load definition.Table, lockWait, dropWait time.Duration) (granted bool, err error) {
+	tx, err := r.Environment.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	if granted, err = tx.Lock(ctx, state.TargetLock(r.Target.Key()), lockWait); err != nil || !granted {
+		return false, err
+	}
+	if err := tx.SetLockTimeout(ctx, dropWait); err != nil {
+		return true, err
+	}
+	if _, err := tx.Exec(ctx, definition.DropTable(load)); err != nil {
+		return true, err
+	}
+	return true, tx.Commit(ctx)
 }
 
 // groupBy is the pipeline's grouping columns in the extract's spelling, or
