@@ -1,6 +1,7 @@
 package project_test
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -140,7 +141,7 @@ func TestStrategyAndOptionRules(t *testing.T) {
 		},
 		"a watermark on a query": {
 			"source: erp\nquery: SELECT 1 AS id\ntarget: stg.orders\nstrategy: merge\nkey: [id]\nwatermark: id\n",
-			[]string{":6: watermark: only a pipeline that reads a table can have one, not yet one that reads a query"},
+			nil,
 		},
 		"a key under full": {
 			minimal + "key: [order_id]\n",
@@ -304,6 +305,41 @@ func TestColumnOverrides(t *testing.T) {
 			}
 			wantProblems(t, load(t, orders(minimal+"columns:\n"+tc.columns)), want...)
 		})
+	}
+}
+
+// What a watermark's record holds of a query is the SHA-256 of its text, which
+// a byte order mark and the line endings do not change and anything else does.
+// The sums were worked out with sha256sum, and not by scoot.
+func TestTheSHA256OfAQueryIsThatOfItsTextWhateverItsLineEndings(t *testing.T) {
+	const (
+		sql    = "SELECT id, changed_at\nFROM dbo.orders -- all\n"
+		sum    = "8fd3dc007b7c1995c5cd9afbf57911fef87be50a4e747d7fe4386435a10b3ecb"
+		edited = "d955cd8586e19508020194c2e81f791a15f231bc8400f2d2c194649c5926f978"
+	)
+	sumOf := func(f files) string {
+		t.Helper()
+		loaded := load(t, f)
+		wantProblems(t, loaded)
+		for _, p := range loaded.Project.Pipelines {
+			if p.Name == "orders" {
+				return p.QuerySHA256()
+			}
+		}
+		t.Fatal("no pipeline orders")
+		return ""
+	}
+	fromFile := orders("source: erp\nquery_file: orders.sql\ntarget: stg.orders\nstrategy: full\n")
+	for content, want := range map[string]string{
+		sql: sum, strings.ReplaceAll(sql, "\n", "\r\n"): sum, "\uFEFF" + sql: sum, strings.Replace(sql, "all", "each", 1): edited,
+	} {
+		if got := sumOf(fromFile.with(files{"queries/orders.sql": content})); got != want {
+			t.Errorf("%q gives %s, want %s", content, got, want)
+		}
+	}
+	inline := orders("source: erp\nquery: |\n  SELECT id, changed_at\n  FROM dbo.orders -- all\ntarget: stg.orders\nstrategy: full\n")
+	if got := sumOf(inline); got != sum {
+		t.Errorf("the same text inline gives %s, want %s", got, sum)
 	}
 }
 

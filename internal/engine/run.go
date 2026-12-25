@@ -149,7 +149,8 @@ const (
 	BlockInvalidKey PipelineErrorCode = "invalid_key"
 	BlockKeyChanged PipelineErrorCode = "key_changed"
 	// BlockInvalidWatermark is a watermark column that is missing from the
-	// extract or of a type that cannot carry one.
+	// extract or of a type that cannot carry one, or a query that the source
+	// does not take as the source of a SELECT, where it cannot be limited.
 	BlockInvalidWatermark PipelineErrorCode = "invalid_watermark"
 )
 

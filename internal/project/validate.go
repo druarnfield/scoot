@@ -386,8 +386,6 @@ func (c check) watermark(file *PipelineFile, ssas bool) {
 		c.add(at, "watermark: only strategy %s takes watermark", StrategyMerge)
 	case file.Has("watermark") && strings.TrimSpace(file.Watermark) == "":
 		c.add(at, "watermark: must not be empty")
-	case file.seen["query"] || file.seen["query_file"]:
-		c.add(at, "watermark: only a pipeline that reads a table can have one, not yet one that reads a query")
 	}
 }
 

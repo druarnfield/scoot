@@ -195,6 +195,10 @@ const (
 	// WarnReadsEveryRow: a merge with a watermark reads every row, because
 	// the recorded watermark is missing or not of the declared column.
 	WarnReadsEveryRow WarningCode = "reads_every_row"
+	// WarnSourceChanged: a merge reads on from a watermark that was recorded
+	// from another source, table or query, so the rows the change brings in
+	// below it are not read.
+	WarnSourceChanged WarningCode = "source_changed"
 )
 
 // Block says why a pipeline cannot run. Its code is one of the block codes.

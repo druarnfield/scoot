@@ -164,6 +164,13 @@ func OracleQuery(sql string, columns []Column) string {
 	if !slices.ContainsFunc(columns, func(c Column) bool { return oracleWrapped(c.Type) }) {
 		return sql
 	}
+	return OracleQueryFrom(sql, columns, nil)
+}
+
+// OracleQueryFrom is the statement sent to read a query's extract past a
+// watermark: the query is the source of the SELECT of OracleQuery whatever its
+// result has, with the filter outside it. start is nil when every row is read.
+func OracleQueryFrom(sql string, columns []Column, start *Start) string {
 	plain := make([]Column, len(columns))
 	for i, c := range columns {
 		// Only those are read through an expression here: every other
@@ -173,7 +180,7 @@ func OracleQuery(sql string, columns []Column) string {
 			plain[i].Type = c.Type
 		}
 	}
-	return "SELECT " + oracleSelectList(plain) + " FROM (\n" + sql + "\n)"
+	return "SELECT " + oracleSelectList(plain) + " FROM (\n" + sql + "\n)" + oracleStart(start)
 }
 
 func oracleSelectList(columns []Column) string {

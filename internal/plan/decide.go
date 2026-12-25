@@ -34,9 +34,15 @@ type Source struct {
 	// returned cannot be its chunk values; empty when it can, and for a
 	// pipeline with no values statement.
 	InvalidChunkValues string
-	// Query says the pipeline reads a query its author wrote, which is sent
-	// as written; false for a table, which scoot writes the SELECT of.
+	// Unwrappable is why the source does not take the pipeline's query as the
+	// source of a SELECT, which it is sent as when the pipeline declares a
+	// watermark; empty when it does, and with no watermark.
+	Unwrappable string
+	// Query says the pipeline reads a query its author wrote; false for a
+	// table, which scoot writes the SELECT of.
 	Query bool
+	// QuerySHA256 is the SHA-256 of that query's text; empty for a table.
+	QuerySHA256 string
 	// Columns are the extract's columns, in the extract's order.
 	Columns []source.Column
 }
@@ -196,6 +202,8 @@ func Decide(in Input) Decision {
 	case src.InvalidChunkValues != "":
 		return blocked(engine.BlockInvalidChunkValues,
 			"the chunk values of %s could not be taken from its values statement on the source %s: %s", src.Object, src.Name, src.InvalidChunkValues)
+	case src.Unwrappable != "":
+		return blocked(engine.BlockInvalidWatermark, "the watermark of %s cannot be used with %s: %s", in.Pipeline, src.Object, src.Unwrappable)
 	}
 	if src.Type == project.SourceSSAS {
 		// The server's names are met here alone: from here on a column has

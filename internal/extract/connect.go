@@ -88,14 +88,14 @@ func (d *described) extract(ctx context.Context, duckTable string) (int64, error
 
 func (d *described) close() (reusable bool) { return true }
 
-// describedTable is a described source query whose SELECT scoot generates, so
-// it can be told where to start.
-type describedTable struct {
+// describedSelect is a described source query whose SELECT scoot generates, a
+// table's or the one around a query, so it can be told where to start.
+type describedSelect struct {
 	described
 	start *source.Start
 }
 
-func (d *describedTable) startAt(start source.Start) { d.start = &start }
+func (d *describedSelect) startAt(start source.Start) { d.start = &start }
 
 // catalogued is a source whose columns come from its metadata, for a source
 // object of type O and for a query alike, and whose extract is then one
@@ -104,7 +104,12 @@ type catalogued[O any] interface {
 	TableColumns(ctx context.Context, object O) ([]source.Column, error)
 	QueryColumns(ctx context.Context, statement string) ([]source.Column, error)
 	Stage(ctx context.Context, duckTable string, object O, columns []source.Column, start *source.Start) (int64, error)
+	// StageQuery sends the query as written, and StageQueryFrom as the source of
+	// a SELECT, from the start when one is given. CheckQueryFrom says why the
+	// source does not take the query so; empty when it does.
 	StageQuery(ctx context.Context, duckTable, statement string, columns []source.Column) (int64, error)
+	StageQueryFrom(ctx context.Context, duckTable, statement string, columns []source.Column, start *source.Start) (int64, error)
+	CheckQueryFrom(ctx context.Context, statement string, columns []source.Column) (problem string, err error)
 	Close()
 }
 
@@ -126,6 +131,9 @@ func (s *cataloguedSource[O]) open(ctx context.Context, q Query, _ Options) (ope
 		if err != nil {
 			return nil, err
 		}
+		if q.Startable {
+			return s.openStartable(ctx, q.Statement, columns)
+		}
 		return &described{from: columns, stage: func(ctx context.Context, duckTable string) (int64, error) {
 			return s.src.StageQuery(ctx, duckTable, q.Statement, columns)
 		}}, nil
@@ -141,11 +149,28 @@ func (s *cataloguedSource[O]) open(ctx context.Context, q Query, _ Options) (ope
 	case err != nil:
 		return nil, err
 	}
-	table := &describedTable{described: described{from: columns}}
+	table := &describedSelect{described: described{from: columns}}
 	table.stage = func(ctx context.Context, duckTable string) (int64, error) {
 		return s.src.Stage(ctx, duckTable, object, columns, table.start)
 	}
 	return table, nil
+}
+
+// openStartable opens a query that can be told where to start. It is refused
+// here, on the first run as on any other, when it cannot be the source of a
+// SELECT.
+func (s *cataloguedSource[O]) openStartable(ctx context.Context, statement string, columns []source.Column) (opened, error) {
+	switch problem, err := s.src.CheckQueryFrom(ctx, statement, columns); {
+	case err != nil:
+		return nil, err
+	case problem != "":
+		return nil, &UnwrappableQueryError{problem: problem}
+	}
+	query := &describedSelect{described: described{from: columns}}
+	query.stage = func(ctx context.Context, duckTable string) (int64, error) {
+		return s.src.StageQueryFrom(ctx, duckTable, statement, columns, query.start)
+	}
+	return query, nil
 }
 
 // check has nothing left to ask: connecting asked a trivial query.
