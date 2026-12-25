@@ -94,16 +94,17 @@ func besideASwap(t *testing.T, strategy, before string) (srv *testdb.OwnDatabase
 }
 
 // waits waits until a session of the database, running a statement like the
-// pattern, waits for a lock.
+// pattern, waits for a lock. None that does is an error: the runs did not
+// meet, and the test proves nothing.
 func waits(t *testing.T, srv *testdb.OwnDatabase, pattern string) {
 	t.Helper()
-	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+	for deadline := time.Now().Add(45 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
 		if mssql.Int(value(t, srv, `SELECT COUNT(*) FROM sys.dm_exec_requests r CROSS APPLY sys.dm_exec_sql_text(r.sql_handle) q
 WHERE r.database_id = DB_ID() AND r.wait_type LIKE 'LCK%' AND r.session_id <> @@SPID AND q.text LIKE '`+pattern+`'`)) > 0 {
 			return
 		}
 	}
-	t.Logf("no session waits for a lock at %s", pattern)
+	t.Errorf("no session waits for a lock at %s", pattern)
 }
 
 // noLoadTables checks that neither run left its load table.
