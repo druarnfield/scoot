@@ -43,8 +43,20 @@ func measured(t *testing.T) (rows, rounds int) {
 	return rows, rounds
 }
 
-// changes are the parts of the rows a run reads, in thousandths.
-var changes = []int{1, 10, 100}
+// shares are the parts of the rows a run reads, in thousandths: those of these
+// that SCOOT_MEASURE_MERGE_CHANGED names as percentages, or all of them.
+func shares(t *testing.T, all ...int) []int {
+	t.Helper()
+	asked := strings.Fields(os.Getenv("SCOOT_MEASURE_MERGE_CHANGED"))
+	if len(asked) == 0 {
+		return all
+	}
+	chosen := slices.DeleteFunc(slices.Clone(all), func(part int) bool { return !slices.Contains(asked, strings.TrimSuffix(percent(part), "%")) })
+	if len(chosen) == 0 {
+		t.Fatalf("SCOOT_MEASURE_MERGE_CHANGED is %q, and none of it is measured here", asked)
+	}
+	return chosen
+}
 
 func percent(thousandths int) string {
 	return strconv.FormatFloat(float64(thousandths)/10, 'f', -1, 64) + "%"
@@ -461,7 +473,7 @@ func (b *bench) merges(name string, c mergeCase, layout layout, rounds int, figu
 	statements := []struct{ name, pattern string }{
 		{"delete", "DELETE t FROM%"}, {"keys only alike", "%AS l INNER JOIN%"}, {"late rows", "%CONVERT(nvarchar(60), MIN(%"},
 	}
-	plans := map[string][]string{}
+	plans, changes := map[string][]string{}, shares(t, 1, 10, 100)
 	for round := range rounds + 1 {
 		for _, changed := range changes {
 			read, req := b.rows/1000*changed, engine.RunRequest{}
@@ -537,15 +549,17 @@ func TestMeasureMergeBesideFull(t *testing.T) {
 	b := newBench(t, rows)
 	figures := table{columns: []string{"extract", "check", "load", "build index", "apply", "locked", "whole run"}}
 	for i, layout := range layouts("order_id") {
-		name := fmt.Sprintf("orders_full_%d", i)
-		dir := b.project(name, "strategy: full\n"+layout.index)
-		b.first(dir)
-		var turns []turn
-		for range rounds {
-			turns = append(turns, b.run(engine.RunRequest{ProjectDir: dir}, rows, rows))
-		}
-		figures.add(t, "full, "+layout.name, turns)
-		b.dropTarget(name)
+		t.Run(layout.name, func(t *testing.T) {
+			b, name := b.on(t), fmt.Sprintf("orders_full_%d", i)
+			defer b.dropTarget(name)
+			dir := b.project(name, "strategy: full\n"+layout.index)
+			b.first(dir)
+			var turns []turn
+			for range rounds {
+				turns = append(turns, b.run(engine.RunRequest{ProjectDir: dir}, rows, rows))
+			}
+			figures.add(t, "full, "+layout.name, turns)
+		})
 	}
 	figures.log(t, fmt.Sprintf("full, %d rows, %d rounds", rows, rounds))
 }
@@ -571,7 +585,7 @@ func (b *bench) newest(key string, rounds int, figures *table) {
 	dir := b.project(name, "strategy: merge\nkey: ["+key+"]\nwatermark: changed_at\nduplicate_keys: newest\n")
 	defer b.dropTarget(name)
 	b.first(dir)
-	each := append(slices.Clone(changes), 1000)
+	each := shares(t, 1, 10, 100, 1000)
 	turns := map[int][]turn{}
 	for round := range rounds + 1 {
 		for _, changed := range each {
@@ -642,7 +656,7 @@ func reads(t *testing.T, src *project.Source, object string, rows, rounds int, c
 			if columns != "" {
 				index(columns)
 			}
-			for _, changed := range changes {
+			for _, changed := range shares(t, 1, 10, 100) {
 				var took []time.Duration
 				var how []string
 				for round := range rounds + 1 {
@@ -749,9 +763,11 @@ func TestMeasureMergeReadOfAnOracleSource(t *testing.T) {
 		}
 		o.Admin("CREATE INDEX " + name + " ON " + object + " (" + columns + ")")
 	}, func() { o.Admin("ALTER SYSTEM FLUSH BUFFER_CACHE") }, func(column string) string {
+		// A run first asks for the columns alone, WHERE 1 = 0, around the same
+		// text.
 		steps := o.Query(fmt.Sprintf(`SELECT OPERATION || ' ' || OPTIONS || ' ' || OBJECT_NAME FROM V$SQL_PLAN
 			WHERE (SQL_ID, CHILD_NUMBER) IN (SELECT SQL_ID, CHILD_NUMBER FROM (SELECT SQL_ID, CHILD_NUMBER FROM V$SQL
-				WHERE SQL_FULLTEXT LIKE '%%%s%%WHERE "%s" >=%%' AND SQL_TEXT NOT LIKE '%%V$SQL%%' ORDER BY LAST_ACTIVE_TIME DESC) WHERE ROWNUM = 1) ORDER BY ID`, o.Name("ORDERS"), column))
+				WHERE SQL_FULLTEXT LIKE '%%%s%%WHERE "%s" >=%%' AND SQL_TEXT NOT LIKE '%%V$SQL%%' AND SQL_TEXT NOT LIKE '%%WHERE 1 = 0' ORDER BY LAST_ACTIVE_TIME DESC) WHERE ROWNUM = 1) ORDER BY ID`, o.Name("ORDERS"), column))
 		var how []string
 		for _, step := range steps {
 			how = append(how, strings.Join(strings.Fields(regexp.MustCompile(`T_[0-9A-F]{10}_`).ReplaceAllString(fmt.Sprint(step[0]), "")), " "))

@@ -248,12 +248,13 @@ MEASURE ?= Queries|Migration
 measure-run-record: databases
 	$(DATABASE_ENV) SCOOT_MEASURE_RUNS=$(RUNS) go test -count=1 -v -timeout 60m -run '^TestMeasureThe.*($(MEASURE))' ./internal/state
 
-## measure-merge: what a merge takes on a large target, beside full, and what an index at the source is worth (docs/maintainers/merge-on-a-large-target.md); ROWS is the rows of the target, ROUNDS how often each case is timed and MEASURE one of IntoATarget, BesideFull, KeepingTheNewest, ReadOfASQLServerSource and ReadOfAnOracleSource: make measure-merge ROWS=10000000 ROUNDS=5 MEASURE=IntoATarget
+## measure-merge: what a merge takes on a large target, beside full, and what an index at the source is worth (docs/maintainers/merge-on-a-large-target.md); ROWS is the rows of the target, ROUNDS how often each case is timed, CHANGED the percentages of the rows that a merge reads, of 0.1, 1, 10 and 100, by default all, and MEASURE one of IntoATarget, BesideFull, KeepingTheNewest, ReadOfASQLServerSource and ReadOfAnOracleSource: make measure-merge ROWS=10000000 ROUNDS=5 MEASURE=IntoATarget
 ROUNDS ?= 1
+CHANGED ?=
 measure-merge: ROWS = 100000
 measure-merge: MEASURE = IntoATarget/plain,_scattered
 measure-merge: databases
-	$(DATABASE_ENV) SCOOT_MEASURE_MERGE_ROWS=$(ROWS) SCOOT_MEASURE_MERGE_ROUNDS=$(ROUNDS) go test -count=1 -v -timeout 12h -run '^TestMeasureMerge.*$(MEASURE)' ./internal/engine/local
+	$(DATABASE_ENV) SCOOT_MEASURE_MERGE_ROWS=$(ROWS) SCOOT_MEASURE_MERGE_ROUNDS=$(ROUNDS) SCOOT_MEASURE_MERGE_CHANGED='$(CHANGED)' go test -count=1 -v -timeout 12h -run '^TestMeasureMerge.*$(MEASURE)' ./internal/engine/local
 
 ## test-one-codepage: as test-one, with the Oracle tests reading the opt-in Oracle whose character set is not UTF-8
 test-one-codepage: test-one-usage databases database-codepage
