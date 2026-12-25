@@ -354,7 +354,8 @@ func (tb *table) log(t *testing.T, title string) {
 func showplan(pattern string) string {
 	return `WITH XMLNAMESPACES (DEFAULT 'http://schemas.microsoft.com/sqlserver/2004/07/showplan')
 SELECT CONCAT(r.value('@PhysicalOp', 'nvarchar(60)'), N' ' + r.value('(*/Object/@Table)[1]', 'nvarchar(200)'), N' ' + r.value('(*/Object/@Index)[1]', 'nvarchar(200)'),
-	CASE WHEN r.value('(IndexScan/@Lookup)[1]', 'nvarchar(5)') IN (N'1', N'true') THEN N' (lookup)' END)
+	CASE WHEN r.value('(IndexScan/@Lookup)[1]', 'nvarchar(5)') IN (N'1', N'true') THEN N' (lookup)' END,
+	CASE WHEN r.value('@Parallel', 'nvarchar(5)') IN (N'1', N'true') AND r.value('@PhysicalOp', 'nvarchar(60)') LIKE N'%Scan' THEN N' (parallel)' END)
 FROM sys.dm_exec_cached_plans AS c CROSS APPLY sys.dm_exec_sql_text(c.plan_handle) AS x CROSS APPLY sys.dm_exec_query_plan(c.plan_handle) AS p
 CROSS APPLY p.query_plan.nodes('//RelOp') AS n (r) CROSS APPLY sys.dm_exec_plan_attributes(c.plan_handle) AS a
 WHERE a.attribute = N'dbid' AND a.value = DB_ID() AND c.cacheobjtype = N'Compiled Plan' AND x.text LIKE ` + sqltext.NString(pattern) + ` AND x.text NOT LIKE N'%dm_exec%'
@@ -377,6 +378,25 @@ func planKept(t *testing.T, d *testdb.OwnDatabase, pattern string) string {
 		return "no plan was kept"
 	}
 	return strings.Join(steps, " < ")
+}
+
+// eachPlan is the plans of the counted rounds on one line: the one they all
+// had, or each with the number of rounds that had it.
+func eachPlan(rounds []string) string {
+	var different []string
+	had := map[string]int{}
+	for _, plan := range rounds {
+		if had[plan]++; had[plan] == 1 {
+			different = append(different, plan)
+		}
+	}
+	if len(different) == 1 {
+		return different[0]
+	}
+	for i, plan := range different {
+		different[i] = fmt.Sprintf("in %d of %d rounds %s", had[plan], len(rounds), plan)
+	}
+	return strings.Join(different, "; ")
 }
 
 // layout is a way a target is laid out: a heap, a clustered index on the key,
@@ -438,6 +458,10 @@ func (b *bench) merges(name string, c mergeCase, layout layout, rounds int, figu
 	t.Logf("the first run took %s; the target is %s", b.first(b.project(name, pipeline)), b.size(name))
 	defer b.dropTarget(name)
 	turns := map[int][]turn{}
+	statements := []struct{ name, pattern string }{
+		{"delete", "DELETE t FROM%"}, {"keys only alike", "%AS l INNER JOIN%"}, {"late rows", "%CONVERT(nvarchar(60), MIN(%"},
+	}
+	plans := map[string][]string{}
 	for round := range rounds + 1 {
 		for _, changed := range changes {
 			read, req := b.rows/1000*changed, engine.RunRequest{}
@@ -452,15 +476,14 @@ func (b *bench) merges(name string, c mergeCase, layout layout, rounds int, figu
 			of := b.run(req, read, read)
 			// The first round makes the target's statistics, and is not
 			// counted.
-			if round > 0 {
-				turns[changed] = append(turns[changed], of)
+			if round == 0 {
 				continue
 			}
-			for _, statement := range []struct{ name, pattern string }{
-				{"delete", "DELETE t FROM%"}, {"keys only alike", "%AS l INNER JOIN%"}, {"late rows", "%CONVERT(nvarchar(60), MIN(%"},
-			} {
+			turns[changed] = append(turns[changed], of)
+			for _, statement := range statements {
 				if _, sent := of.took[statement.name]; sent {
-					t.Logf("%s, %s: %s", percent(changed), statement.name, planKept(t, b.dst, statement.pattern))
+					which := percent(changed) + ", " + statement.name
+					plans[which] = append(plans[which], planKept(t, b.dst, statement.pattern))
 				}
 			}
 		}
@@ -468,6 +491,11 @@ func (b *bench) merges(name string, c mergeCase, layout layout, rounds int, figu
 	t.Logf("after %d merges the target is %s", (rounds+1)*len(changes), b.size(name))
 	for _, changed := range changes {
 		figures.add(t, c.name+", "+layout.name+", "+percent(changed), turns[changed])
+		for _, statement := range statements {
+			if which := percent(changed) + ", " + statement.name; len(plans[which]) > 0 {
+				t.Logf("%s: %s", which, eachPlan(plans[which]))
+			}
+		}
 	}
 }
 
@@ -530,29 +558,36 @@ func TestMeasureMergeKeepingTheNewest(t *testing.T) {
 	b := newBench(t, rows)
 	figures := table{columns: []string{"extract", "load", "key in two ways", "older versions", "one row a key", "keys only alike", "locked", "whole run"}}
 	for _, key := range []string{"version_id", "version_code"} {
-		name := "orders_by_" + key
-		pipeline := "strategy: merge\nkey: [" + key + "]\nwatermark: changed_at\nduplicate_keys: newest\n"
-		dir := b.project(name, pipeline)
-		b.first(dir)
-		turns := map[int][]turn{}
-		for round := range rounds + 1 {
-			for _, changed := range append(slices.Clone(changes), 1000) {
-				read := rows / 1000 * changed
-				req := engine.RunRequest{ProjectDir: dir, RereadFrom: from(rows, changed).Format("2006-01-02 15:04:05")}
-				if changed == 1000 {
-					req = engine.RunRequest{ProjectDir: dir, FullRefresh: true}
-				}
-				if of := b.run(req, read, read/2); round > 0 {
-					turns[changed] = append(turns[changed], of)
-				}
-			}
-		}
-		for _, changed := range append(slices.Clone(changes), 1000) {
-			figures.add(t, key+", "+percent(changed), turns[changed])
-		}
-		b.dropTarget(name)
+		t.Run(key, func(t *testing.T) { b.on(t).newest(key, rounds, &figures) })
 	}
 	figures.log(t, fmt.Sprintf("newest, %d rows, two for each key, %d rounds", rows, rounds))
+}
+
+// newest measures the merges of one key, and the full refresh, which has every
+// version of every key to tell apart.
+func (b *bench) newest(key string, rounds int, figures *table) {
+	t := b.t
+	name := "orders_by_" + key
+	dir := b.project(name, "strategy: merge\nkey: ["+key+"]\nwatermark: changed_at\nduplicate_keys: newest\n")
+	defer b.dropTarget(name)
+	b.first(dir)
+	each := append(slices.Clone(changes), 1000)
+	turns := map[int][]turn{}
+	for round := range rounds + 1 {
+		for _, changed := range each {
+			read := b.rows / 1000 * changed
+			req := engine.RunRequest{ProjectDir: dir, RereadFrom: from(b.rows, changed).Format("2006-01-02 15:04:05")}
+			if changed == 1000 {
+				req = engine.RunRequest{ProjectDir: dir, FullRefresh: true}
+			}
+			if of := b.run(req, read, read/2); round > 0 {
+				turns[changed] = append(turns[changed], of)
+			}
+		}
+	}
+	for _, changed := range each {
+		figures.add(t, key+", "+percent(changed), turns[changed])
+	}
 }
 
 // readCase is one watermark column of the source, and the indexes it is tried
@@ -609,7 +644,7 @@ func reads(t *testing.T, src *project.Source, object string, rows, rounds int, c
 			}
 			for _, changed := range changes {
 				var took []time.Duration
-				how := ""
+				var how []string
 				for round := range rounds + 1 {
 					ready()
 					d, n := read(t, src, object, c.column, from(rows, changed))
@@ -618,17 +653,18 @@ func reads(t *testing.T, src *project.Source, object string, rows, rounds int, c
 					if want := int64(rows / 1000 * changed); n < want || n > want+int64(rows/100_000) {
 						t.Fatalf("%s: %s: read %d rows, want %d", c.column, percent(changed), n, want)
 					}
+					// The first round makes the source's statistics, and is not
+					// counted.
 					if round > 0 {
-						took = append(took, d)
-						continue
+						took, how = append(took, d), append(how, plan(c.column))
+						t.Logf("%s, %s: %.2fs", c.name, percent(changed), d.Seconds())
 					}
-					how = plan(c.column)
 				}
 				on := "none"
 				if columns != "" {
 					on = "(" + columns + ")"
 				}
-				line := fmt.Sprintf("| %s | %s | %s | %s | %s |", c.name, on, percent(changed), spread(took), how)
+				line := fmt.Sprintf("| %s | %s | %s | %s | %s |", c.name, on, percent(changed), spread(took), eachPlan(how))
 				t.Log(line)
 				lines += line + "\n"
 			}
