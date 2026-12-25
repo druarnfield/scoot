@@ -160,6 +160,10 @@ func pipelineFinished(runID string, pr engine.PipelineResult, applied pipelineru
 		ev.Rows = pr.RowsInserted
 		ev.Message = fmt.Sprintf("succeeded: created %s with %s in %s", pr.Target, numtext.Count(*pr.RowsInserted, "row"), duration(ms))
 	}
+	if pr.RowsExtracted != nil && pr.RowsInserted != nil && *pr.RowsExtracted > *pr.RowsInserted {
+		// Only a merge that keeps the newest row of a key inserts fewer.
+		ev.Message += fmt.Sprintf("; left out %s of a key that has a newer one", numtext.Count(*pr.RowsExtracted-*pr.RowsInserted, "row"))
+	}
 	if pr.Watermark != nil && pr.Outcome != nil && *pr.Outcome == engine.OutcomeSucceeded {
 		ev.Message += "; " + watermarkText(*pr.Watermark)
 	}

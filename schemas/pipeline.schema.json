@@ -112,6 +112,14 @@
       "maxItems": 0,
       "type": "array"
     },
+    "duplicate_keys": {
+      "default": "fail",
+      "enum": [
+        "fail",
+        "newest"
+      ],
+      "type": "string"
+    },
     "group_by": {
       "items": {
         "type": "string"

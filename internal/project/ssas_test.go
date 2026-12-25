@@ -171,6 +171,9 @@ func TestAnSSASPipelineTakesNoWatermark(t *testing.T) {
 	}
 	wantProblems(t, load(t, merge("watermark: Month\n")), salesPath+":6"+why)
 	wantProblems(t, load(t, merge("")))
+	// The newest row is the one with the greatest watermark.
+	wantProblems(t, load(t, merge("duplicate_keys: newest\n")), salesPath+":6: duplicate_keys: newest needs a watermark, and an ssas source takes none")
+	wantProblems(t, load(t, merge("duplicate_keys: fail\n")))
 }
 
 func TestTheLanguageOfAnSSASPipeline(t *testing.T) {

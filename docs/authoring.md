@@ -137,6 +137,7 @@ wallet: /certs/oracle-wallet
 | `group_by` | Required for group replace, an error otherwise |
 | `key` | Required for merge, an error otherwise: the list of columns that identify one row |
 | `watermark` | Optional, merge only: the column each extract reads on from. Not on an `ssas` source, and so far only with a `table` |
+| `duplicate_keys` | Optional, merge only: `fail`, the default, or `newest`, which needs `watermark`. [What to do with two rows of one key](#keep-the-newest-row-of-a-key) |
 | `tags` | Optional list |
 | `protected` | Optional, default false |
 | `allow_empty` | Optional, default false; full only |
@@ -178,7 +179,7 @@ The **key** is the columns that identify one row. Each is a column of the extrac
 Each of these fails the pipeline run with the target untouched, on a first run too:
 
 - **A NULL in a key column.** It is found before any row is sent.
-- **One key on two rows of the extract.** Scoot never picks one of them for you. It is found on the server, because the target decides which keys are equal: `a1` and `A1` are one key in a database whose collation ignores case, and so are two that differ only by spaces at the end. The error shows up to five of the keys.
+- **One key on two rows of the extract.** Scoot never picks one of them for you, unless you ask for [the newest](#keep-the-newest-row-of-a-key). It is found on the server, because the target decides which keys are equal: `a1` and `A1` are one key in a database whose collation ignores case, and so are two that differ only by spaces at the end. The error shows up to five of the keys.
 
 **A key that is equal only by the target's collation stops the run too.** The target holds a row with the key `a1`, and the extract brings `A1`. In a database whose collation ignores case these are one key, so the merge would replace the first row by the second, although they may be two different rows. Scoot changes nothing instead, and the error shows up to five of the keys, each beside the one it would replace.
 
@@ -223,6 +224,24 @@ What a watermark loses in silence:
 - **A change that does not move the column.** Scoot never sees it.
 - **With a `rowversion`, any row that commits late.** SQL Server gives the value when the row is written and not when it is committed, so a row committed after a later one was read is behind the watermark.
 - **With a number, every row below one that is far too large.** A date far ahead is passed over; a number cannot be told from a good one. A single row numbered 999999999 becomes the watermark and hides every later row below it. The closing line and `plan` show the value. To repair it, correct the row at the source and then have every row read again: take `watermark` out of the pipeline for one run, which discards nothing, and put it back.
+
+#### Keep the newest row of a key
+
+```yaml
+strategy: merge
+key: [order_id, line]
+watermark: changed_at
+duplicate_keys: newest
+```
+
+For a source that keeps every version of a row. Where one extract holds a key more than once, the row with the greatest watermark is loaded and the older ones are left out. `duplicate_keys: fail` is the default. You can change from one to the other at any time, with no full refresh.
+
+- **A tie fails the run,** with the target untouched: two rows of a key that share the greatest value. Scoot does not pick one, because the result would depend on the order of the rows. A tie between older versions does not matter.
+- **A NULL in the watermark column fails the run too,** before any row is sent, and the error says how many rows have one. Such a row has no age, and it is read on every run: read alone, it would replace a newer row. Under `fail` it is loaded.
+- **The target decides which keys are equal,** as it does without `newest`: where its collation ignores case, `a1` and `A1` are versions of one row.
+- **The source's value counts,** and not an override of the column. A read cuts a date and time to microseconds, so two versions closer than that tie.
+- **The run extracts more rows than it inserts.** The change summary has both counts, and the closing line says how many rows were left out.
+- **A row dated far ahead is the newest of its key** until you correct it at the source. The later versions of that key are left out meanwhile, and only the closing line's counts hint at it.
 
 ### Full refresh
 

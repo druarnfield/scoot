@@ -177,6 +177,7 @@ columns:
 | `group_by` | List of grouping columns. Required for group replace, an error otherwise. An empty list, or the same column twice ignoring case, is a `validate` problem |
 | `key` | Added by #286. List of key columns. Required for merge, an error otherwise. An empty list, or the same column twice ignoring case, is a `validate` problem |
 | `watermark` | Added by #286. One column, optional under merge and an error under any other strategy and on an SSAS source, where the message says why. Until a later ticket of #286 it is an error beside `query` and `query_file` too |
+| `duplicate_keys` | Added by #292. `fail`, the default, or `newest`, which needs `watermark`. Optional under merge and an error under any other strategy |
 | `tags` | Optional list |
 | `protected` | Optional, default false. Any strategy |
 | `allow_empty` | Optional, default false. An error on anything but full |
@@ -215,6 +216,7 @@ Each is all or nothing per pipeline run.
 - A second successful append of the same extract loads the rows twice and scoot does not detect it. A load that must be safe to re-run uses group replace, or merge.
 - **The key of a merge** (added by #286) names one row. A NULL in a key column fails the pipeline run in the check stage, before anything is sent. Two rows of one extract with one key fail it after the load and before the target is touched: the server is asked, in the load table, because only it compares as the target's collation does. Both hold on a first run too. A row of the extract that would replace a row of the target whose key only compares as equal, and is not the same value as the target's column stores it (case, accents, width, spaces at the end), also fails it after the load and before the target is touched (#288). The error shows up to five of the keys and names `--full-refresh`. Rows deleted at the source stay in the target, and so does the old row of a key that was changed there.
 - **The watermark of a merge** (added by #286) is the greatest value of the declared column among the rows a run extracted, before an override can round it. The next extract reads from it on, itself included, with the rows that have a NULL there. A NULL is never the watermark, nor is a date more than one day ahead of scoot's clock in UTC, so those rows are read on every run, which says how many there are. An extract with no usable value keeps the value there was. A first run, a full refresh, and a target with no watermark recorded, or one of another column or type family, read every row; the last two are a warning. The types: a whole or exact number, a date, a date and time without a time zone, and SQL Server's `rowversion`.
+- **`duplicate_keys: newest`** (added by #292) keeps, of the rows of one extract with one key, the one with the greatest watermark. The older ones are deleted from the load table on the server, before the test for one row for each key, so rows that tie for the greatest still fail the pipeline run, and the error says it is a tie. A NULL in the watermark column fails it in the check stage. The source's value decides: where a column override declares the watermark column's type, each row's place in the order of the values is ranked in the staged extract before the conversion, loaded in a column of its own and dropped from the load table again.
 - **Full refresh** (`--full-refresh`) means the same for every strategy: discard the target's rows and load the current extract. On a full pipeline the flag changes nothing. An empty extract under it fails under the same rule as full. A query that scopes itself to recent periods leaves only those periods after a full refresh; the authoring docs warn that the two do not mix.
 - A **protected pipeline** is skipped under `--full-refresh`. A first run is not affected.
 - A first run is the same under every strategy: scoot creates the target and loads the extract. `--full-refresh` has no effect on a first run, because there is nothing to discard.
@@ -497,7 +499,7 @@ The fingerprint of the declaration and the source's three columns were added by 
 | `rows_deleted` | Rows the target held before, from table metadata | 0 | Rows removed from replaced groups | Rows replaced: those whose key the load table holds |
 | `groups_replaced` | NULL | NULL | Groups present in the extract | NULL |
 
-The load table holds every row extracted. The two counts are kept apart since #287, so that a strategy may leave rows out of it. For a merge the closing log line says `replaced N rows, added M`: the rows deleted, and the rows inserted less those.
+The load table holds every row extracted, less the older versions that `duplicate_keys: newest` leaves out (#292): then `rows_inserted` is below `rows_extracted`, and the closing log line says by how many. For a merge the closing log line says `replaced N rows, added M`: the rows deleted, and the rows inserted less those.
 
 **Indexes (#278).** Beside their primary keys, `runs` has three indexes and `pipeline_runs` two, chosen by measuring the queries scoot sends: for the run key's check, the marking of dead runs, plain `status`, `status --runs` and `status --history`. What each serves and costs: [The run record's indexes](../maintainers/run-record-indexes.md).
 
@@ -749,7 +751,7 @@ The engine error has `code`, `message` and `problems`; a problem is `{path, line
 | `target_lock_held` | Another run holds the target's lock |
 | `extract_failed` | The source read failed while reading rows |
 | `empty_extract` | An empty extract under full or a full refresh, without `allow_empty` |
-| `check_failed` | The check before writing found a violation; or, under merge (#286), the extract has one key on more than one row, or a key that is equal to one the target holds only as the target compares them; both are found once the load table is filled |
+| `check_failed` | The check before writing found a violation; or, under merge (#286), the extract has one key on more than one row, a tie for the newest row under `duplicate_keys: newest` included (#292), or a key that is equal to one the target holds only as the target compares them; both are found once the load table is filled |
 | `load_failed` | A slice of the load failed |
 | `lock_timeout` | The apply, or the comparison of a merge's keys with the target's before it (#288), waited longer than `lock_wait_seconds`; or a version check or a read of scoot's records before the apply waited too long, as for a migration (section 10) |
 | `apply_failed` | Any other failure inside the control transaction |

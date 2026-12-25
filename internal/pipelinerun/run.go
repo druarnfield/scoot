@@ -380,12 +380,17 @@ func (r *run) stages(ctx context.Context) *failure {
 	if err != nil {
 		return fail(engine.FailExtractFailed, "the watermark could not be taken from the extract: %v", err)
 	}
+	// So is what tells the newest row of a key.
+	newest, err := r.newestBy(ctx, stage, def, decision.Watermark)
+	if err != nil {
+		return fail(engine.FailExtractFailed, "the rows of the extract could not be put in the order of their watermark: %v", err)
+	}
 
 	// Check: the staged extract against the target definition, in DuckDB.
 	// Each column with a declared type is converted to it on the way. A
 	// violation fails the pipeline run here, before anything is sent.
 	started = time.Now()
-	if f := r.check(ctx, stage, def, key, facts.Input.Target); f != nil {
+	if f := r.check(ctx, stage, def, key, newest.watermark(), facts.Input.Target); f != nil {
 		return f
 	}
 	r.result.CheckMS = r.finished(engine.StageCheck, started, rows)
@@ -418,15 +423,22 @@ func (r *run) stages(ctx context.Context) *failure {
 	}
 
 	// Load: fill the load table, a bare heap, over several connections. It
-	// then holds a row for each row extracted.
+	// then holds a row for each row extracted, less the older versions a merge
+	// was asked to leave out.
 	loadedRows := rows
 	started = time.Now()
 	if moves {
 		var loaded atomic.Int64
 		stop = r.progress(engine.StageLoad, started, &loaded)
-		f := r.load(duck.CountRows(ctx, &loaded), load, loadDef, extractNames, stage, rows, decision.CreatesSchema)
+		filled, from := newest.ranked(loadDef, extractNames)
+		f := r.load(duck.CountRows(ctx, &loaded), load, filled, from, stage, rows, decision.CreatesSchema)
+		if f == nil && newest != nil {
+			var older int64
+			older, f = r.keepNewest(ctx, load, filled, filled.Spelled(key), newest)
+			loadedRows -= older
+		}
 		if f == nil && len(key) > 0 {
-			f = r.oneRowForEachKey(ctx, load, loadDef, loadDef.Spelled(key))
+			f = r.oneRowForEachKey(ctx, load, loadDef, loadDef.Spelled(key), newest.watermark())
 		}
 		if f == nil && decision.Action == engine.ActionMerge {
 			f = r.noUnlikeKey(ctx, control, load, loadDef, loadDef.Spelled(key), plan.FullRefresh(facts.Input))
@@ -773,7 +785,7 @@ func (r *run) apply(ctx context.Context, control *mssql.Tx, decision plan.Decisi
 // staged; the only thing asked of the server is what the target database's
 // default code page holds, once, when an overridden char or varchar column
 // is to be tested against it.
-func (r *run) check(ctx context.Context, stage string, def definition.Definition, key []string, target plan.Target) *failure {
+func (r *run) check(ctx context.Context, stage string, def definition.Definition, key []string, newestBy string, target plan.Target) *failure {
 	var page *definition.CodePage
 	if def.NeedsCodePage() {
 		holds, err := r.Environment.CodePage(ctx, target.Collation)
@@ -784,7 +796,7 @@ func (r *run) check(ctx context.Context, stage string, def definition.Definition
 		}
 		page = &definition.CodePage{Number: target.CodePage, Database: r.Target.Database, Collation: target.Collation, Holds: holds}
 	}
-	violations, err := Check(ctx, r.DB, stage, def, key, page)
+	violations, err := Check(ctx, r.DB, stage, def, key, newestBy, page)
 	if err != nil {
 		return fail(engine.FailCheckFailed, "the check before writing could not be made: %v", err)
 	}
@@ -829,7 +841,10 @@ func (r *run) load(ctx context.Context, load definition.Table, def definition.De
 // one row. The server is asked, and not DuckDB, because only the server
 // compares as the target's collation does: a1 and A1 may be one key there.
 // Run drops the load table once the control transaction has ended.
-func (r *run) oneRowForEachKey(ctx context.Context, load definition.Table, def definition.Definition, key []string) *failure {
+//
+// newestBy is the watermark column when only the newest row of each key is
+// left, and empty otherwise: what is left of one key is then a tie.
+func (r *run) oneRowForEachKey(ctx context.Context, load definition.Table, def definition.Definition, key []string, newestBy string) *failure {
 	rows, err := r.Environment.Query(ctx, definition.RepeatedKeys(load, def, key, shownValues))
 	if err != nil {
 		return failWith(engine.FailLoadFailed, err, "could not test the load table %s for one key on more than one row", load)
@@ -843,6 +858,9 @@ func (r *run) oneRowForEachKey(ctx context.Context, load definition.Table, def d
 		for _, value := range row[2:] {
 			repeated[i].Values = append(repeated[i].Values, mssql.String(value))
 		}
+	}
+	if newestBy != "" {
+		return fail(engine.FailCheckFailed, "%s", definition.KeysTied(r.Target.String(), def, key, newestBy, mssql.Int(rows[0][0]), repeated))
 	}
 	return fail(engine.FailCheckFailed, "%s", definition.KeysRepeated(r.Target.String(), def, key, mssql.Int(rows[0][0]), repeated))
 }

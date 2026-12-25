@@ -155,6 +155,14 @@ const (
 // strategies are all of them, in the order a message lists them.
 var strategies = []string{StrategyFull, StrategyAppend, StrategyGroupReplace, StrategyMerge}
 
+// The values of a merge pipeline's `duplicate_keys`: what two rows of one
+// extract with the same key do. DuplicatesFail, the default, fails the
+// pipeline run; DuplicatesNewest keeps the row with the greatest watermark.
+const (
+	DuplicatesFail   = "fail"
+	DuplicatesNewest = "newest"
+)
+
 // The values of a pipeline's `language`: what the statement sent to an SSAS
 // source is written in. A query file's extension is its language's name.
 const (
@@ -183,7 +191,10 @@ type PipelineFile struct {
 	Key []string `yaml:"key"`
 	// Watermark is the column a merge pipeline reads on from: each extract
 	// starts at the greatest value the one before it found there.
-	Watermark      string                     `yaml:"watermark"`
+	Watermark string `yaml:"watermark"`
+	// DuplicateKeys is what a merge does with two rows of one extract that
+	// have the same key.
+	DuplicateKeys  string                     `yaml:"duplicate_keys" default:"\"fail\""`
 	Tags           []string                   `yaml:"tags" pattern:"^[a-z][a-z0-9_]*$" maxLength:"64"`
 	Protected      bool                       `yaml:"protected" default:"false"`
 	AllowEmpty     bool                       `yaml:"allow_empty" default:"false"`

@@ -20,6 +20,10 @@ const (
 	// CheckKeyNull is a NULL in a column of a merge key that takes NULLs
 	// everywhere else.
 	CheckKeyNull CheckKind = "key_null"
+	// CheckWatermarkNull is a NULL in the watermark column of a merge that
+	// keeps the newest row of each key: such a row is never the newest, and
+	// read again alone it would replace one that is.
+	CheckWatermarkNull CheckKind = "watermark_null"
 	// CheckLength is a value longer than a bounded string or binary column.
 	CheckLength CheckKind = "length"
 	// CheckRange is a date or time outside the range of its target type, a
@@ -261,6 +265,18 @@ func (d Definition) KeyNulls(key []string) []Check {
 	return out
 }
 
+// WatermarkNulls is the test of the staged extract for a NULL in the watermark
+// column, for a merge that keeps the newest row of each key. There is none
+// where Checks tests for it already, because the column takes no NULL at all.
+func (d Definition) WatermarkNulls(watermark string) []Check {
+	at := d.Find(watermark)
+	if at < 0 || !d.Columns[at].Nullable {
+		return nil
+	}
+	c := d.Columns[at]
+	return []Check{{Column: c.Name, Type: c.Written(), Kind: CheckWatermarkNull, Offends: d.null(c)}}
+}
+
 // null is the DuckDB predicate for a NULL of the source's in a column.
 func (d Definition) null(c Column) string {
 	null := sqltext.DuckName(c.Name) + " IS NULL"
@@ -305,6 +321,8 @@ func CheckFailed(target string, violations []Violation) string {
 			s = fmt.Sprintf("column %s is %s, and %s NULL", c.Column, c.Type, rows)
 		case CheckKeyNull:
 			s = fmt.Sprintf("column %s is part of the key, and %s NULL", c.Column, rows)
+		case CheckWatermarkNull:
+			s = fmt.Sprintf("column %s is the watermark, by which duplicate_keys: newest tells the newest row of a key, and %s NULL", c.Column, rows)
 		case CheckLength:
 			s = fmt.Sprintf("column %s is %s, which holds %s, and %s a longer value", c.Column, c.Type, c.Bound, rows)
 		case CheckRange:
