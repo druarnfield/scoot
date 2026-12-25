@@ -1,11 +1,14 @@
 package source
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"math/big"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -71,6 +74,9 @@ func OracleQueryWatermark(c Column) Family {
 type Start struct {
 	Column Column
 	Value  string
+	// ReadAs is the type the value was read as, as a Watermark's SourceType,
+	// when that is not the type the column has now; empty when it is.
+	ReadAs string
 }
 
 // WatermarkTime is how the value of a date and time is written, as a layout
@@ -92,13 +98,38 @@ func startWhere(quoted, atOrPast string, nullable bool) string {
 //
 // The value is compared in the column's own type. Every read cuts a value
 // down and never up (a seventh digit, a datetime's 300ths of a second), so
-// what is read starts at the row the value came from, or just before it.
+// what is read starts at the row the value came from, or just before it. One
+// read as another type is cut down to the column's first.
 func sqlServerStart(s *Start) string {
 	if s == nil {
 		return ""
 	}
-	c, value := s.Column, sqltext.NString(s.Value)
+	c, at := s.Column, s.Value
 	typ := strings.ToLower(c.Type)
+	if s.ReadAs != "" {
+		switch typ {
+		case "tinyint", "smallint", "int", "bigint":
+			at = cutNumber(s, 0)
+		case "money", "smallmoney":
+			at = cutNumber(s, 4)
+		case "decimal", "numeric":
+			at = cutNumber(s, c.Scale)
+		case "datetime2":
+			at = cutTime(at, c.Scale)
+			if s.ReadAs == "datetime" {
+				// Its 300ths become whole thousandths below compatibility
+				// level 130.
+				at = cutTime(at, 3)
+			}
+		case "datetime":
+			// Every hundredth of a second is a value of its own, and not every
+			// thousandth.
+			at = cutTime(at, 2)
+		case "smalldatetime":
+			at = at[:len("2006-01-02 15:04")] + ":00.000000"
+		}
+	}
+	value := sqltext.NString(at)
 	switch typ {
 	case "decimal", "numeric":
 		value = fmt.Sprintf("CAST(%s AS %s(%d,%d))", value, typ, c.Precision, c.Scale)
@@ -108,9 +139,9 @@ func sqlServerStart(s *Start) string {
 		// Neither can be read from six decimals.
 		value = fmt.Sprintf("CAST(CAST(%s AS datetime2(6)) AS %s)", value, typ)
 	case "date":
-		value = "CAST(" + sqltext.NString(s.Value[:len("2006-01-02")]) + " AS date)"
+		value = "CAST(" + sqltext.NString(at[:len("2006-01-02")]) + " AS date)"
 	case "timestamp", "rowversion":
-		value = "0x" + s.Value
+		value = "0x" + at
 	default:
 		value = "CAST(" + value + " AS " + typ + ")"
 	}
@@ -124,21 +155,146 @@ func oracleStart(s *Start) string {
 	}
 	c, value := s.Column, s.Value
 	switch {
-	case c.Type == "NUMBER" && c.Unconstrained:
-		// The two reads that round, which can be up: to the 10 places an
-		// unconstrained NUMBER is staged with, and to the 38 a decimal can
-		// have. Half of the last place is given back, so that no row between
-		// the rounded value and the one it came from is missed.
-		value += " - 5E-11"
-	case c.Type == "NUMBER" && c.Scale > 38:
-		value += " - 5E-39"
+	case c.Type == "NUMBER" && s.ReadAs != "" && !c.Unconstrained:
+		value = cutNumber(s, c.Scale)
 	case c.Type == "NUMBER":
+		if given := givenBack(s); given != "" {
+			value += " - " + given
+		}
 	case c.Type == "DATE":
 		value = "TO_DATE(" + sqltext.String(value[:len("2006-01-02 15:04:05")]) + ", 'YYYY-MM-DD HH24:MI:SS')"
 	default:
+		if s.ReadAs != "" {
+			// A type that does not say its digits is cut to the second.
+			digits, _, _ := OracleTimestamp(c.Type)
+			value = cutTime(value, digits)
+		}
 		value = "TO_TIMESTAMP(" + sqltext.String(value) + ", 'YYYY-MM-DD HH24:MI:SS.FF6')"
 	}
 	return startWhere(oracleQuote(c.Name), value, c.Nullable)
+}
+
+// oracleNumber is an Oracle NUMBER as a watermark's type writes it, with its
+// scale when it has one.
+var oracleNumber = regexp.MustCompile(`^NUMBER(?:\((?:\*|[0-9]+),(-?[0-9]{1,3})\))?$`)
+
+// givenBack is what a start is put below the value, so that no row between it
+// and the one it came from is missed; empty for most types. Two reads round,
+// which can be up, and half of their last place is given back: an Oracle
+// NUMBER with no precision, which is staged with 10 places, and one with more
+// than the 38 places a decimal can have. It goes by the type the value was
+// read as.
+func givenBack(s *Start) string {
+	unconstrained, scale := s.Column.Unconstrained, s.Column.Scale
+	if s.ReadAs != "" {
+		parts := oracleNumber.FindStringSubmatch(s.ReadAs)
+		// The second is what a query's column is read as.
+		unconstrained = parts != nil && parts[1] == "" || s.ReadAs == "DECIMAL(38,10)"
+		scale = 0
+		if parts != nil {
+			scale, _ = strconv.Atoi(parts[1])
+		}
+	}
+	switch {
+	case unconstrained:
+		return "5E-11"
+	case scale > 38:
+		return "5E-39"
+	}
+	return ""
+}
+
+// cutNumber is a start's value cut down to a scale: the greatest number of the
+// scale that is not above it. What the source's conversion made of a value at
+// or past it, cut or rounded, is not below that.
+func cutNumber(s *Start, scale int) string {
+	scale = min(scale, 38)
+	v, ok := new(big.Rat).SetString(s.Value)
+	if !ok {
+		return s.Value
+	}
+	cut := func(v *big.Rat) string {
+		power := powerOfTen(scale)
+		scaled := new(big.Rat).Mul(v, power)
+		// Div rounds down for a divisor above zero.
+		whole := new(big.Int).Div(scaled.Num(), scaled.Denom())
+		return new(big.Rat).Quo(new(big.Rat).SetInt(whole), power).FloatString(max(scale, 0))
+	}
+	if given := givenBack(s); given != "" {
+		less, _ := new(big.Rat).SetString(given)
+		if lower := cut(new(big.Rat).Sub(v, less)); HoldsWatermark(s.Column, lower) {
+			return lower
+		}
+		// The value is the least the column can hold.
+	}
+	return cut(v)
+}
+
+// cutTime is a date and time, written as WatermarkTime, cut down to its first
+// digits after the second.
+func cutTime(value string, digits int) string {
+	if digits >= 6 {
+		return value
+	}
+	return value[:len(value)-6+digits] + strings.Repeat("0", 6-digits)
+}
+
+func powerOfTen(n int) *big.Rat {
+	power := new(big.Rat).SetInt(new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(max(n, -n))), nil))
+	if n < 0 {
+		power.Inv(power)
+	}
+	return power
+}
+
+// HoldsWatermark says a column's type can hold a watermark's value, which it
+// always can unless the column had a wider type when the value was read. A
+// value that would have to be rounded at the very end of the type's range
+// counts as one it cannot hold.
+func HoldsWatermark(c Column, value string) bool {
+	switch strings.ToLower(c.Type) {
+	case "tinyint":
+		return inRange(value, 0, "0", "255")
+	case "smallint":
+		return inRange(value, 0, "32768", "32767")
+	case "int":
+		return inRange(value, 0, "2147483648", "2147483647")
+	case "bigint":
+		return inRange(value, 0, "9223372036854775808", "9223372036854775807")
+	case "smallmoney":
+		return inRange(value, 4, "2147483648", "2147483647")
+	case "money":
+		return inRange(value, 4, "9223372036854775808", "9223372036854775807")
+	case "decimal", "numeric", "number":
+		if c.Unconstrained {
+			return true
+		}
+		// A NUMBER(*,s) has 38 digits.
+		greatest := strings.Repeat("9", cmp.Or(c.Precision, 38))
+		return inRange(value, c.Scale, greatest, greatest)
+	case "smalldatetime":
+		return value >= "1900-01-01" && value < "2079-06-06 23:59"
+	case "datetime":
+		return value >= "1753-01-01"
+	}
+	return true
+}
+
+// inRange says a number, rounded away from zero to a scale, has at most the
+// digits given, without its point: least is those of the lowest value, and
+// greatest those of the highest.
+func inRange(value string, scale int, least, greatest string) bool {
+	v, ok := new(big.Rat).SetString(value)
+	if !ok {
+		return false
+	}
+	limit, _ := new(big.Int).SetString(greatest, 10)
+	if v.Sign() < 0 {
+		limit.SetString(least, 10)
+	}
+	// Rounded away from zero it is past the limit exactly when it is past it
+	// unrounded, since the limit is whole.
+	return v.Abs(v).Mul(v, powerOfTen(scale)).Cmp(new(big.Rat).SetInt(limit)) <= 0
 }
 
 // WatermarkFormat is the format scoot writes a watermark in. The exact form

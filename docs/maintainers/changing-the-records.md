@@ -156,6 +156,7 @@ A later format also needs a new schema version (rule 1), its own section here, a
 - **It is read under the target's lock and written only in the control transaction,** after the version is held, in the commit that changes the target. `plan` reads it without the lock.
 - **After a success only what that run vouches for remains, whatever the strategy.** Every successful pipeline run deletes the target's rows here and writes back what it knows. A run that does not succeed changes nothing.
 - **It is never pruned.**
+- **A record that cannot be read stops every strategy but `full`:** a kind or a format the engine does not know, or a document that is not of its format. `ReadLoadState` (`internal/state/load_state.go`) reads every kind, whatever the pipeline declares, so a new kind is added there.
 
 There is one kind so far, `watermark`.
 
@@ -172,7 +173,7 @@ A document is one JSON object. The order of its keys and the white space mean no
 | `source` | The source's name in the project |
 | `reads` | What was read: the source object as the pipeline declares it, or for a query the SHA-256 of its text, as 64 lower-case hexadecimal characters |
 
-The value is that of the source's column as it was read, before any column override. How it is written depends on the family:
+The value is that of the source's column as it was read, before any column override. `source_type` is used to read it back: when the column has another type of the same family by then, the value is cut down to what that type can hold, and it goes by the recorded type whether the value was itself rounded up as it was read. The read never starts above the value. A `source_type` scoot does not know is no damage. How it is written depends on the family:
 
 | Family | Written | Example |
 |---|---|---|

@@ -49,9 +49,9 @@ func TestATargetsLoadStateIsItsOwnAndIsReplacedAsAWhole(t *testing.T) {
 	}
 	reads := func(r mssql.Executor, project, target string, want *source.Watermark) {
 		t.Helper()
-		got, problem, err := state.ReadWatermark(ctx, r, project, target)
-		if err != nil || problem != "" || !reflect.DeepEqual(got, want) {
-			t.Errorf("the watermark of %s in %s: %+v, %q, %v; want %+v", target, project, got, problem, err, want)
+		got, damage, err := state.ReadLoadState(ctx, r, project, target)
+		if err != nil || damage != "" || !reflect.DeepEqual(got, want) {
+			t.Errorf("the watermark of %s in %s: %+v, %q, %v; want %+v", target, project, got, damage, err, want)
 		}
 	}
 	first, second := begin(), begin()
@@ -76,13 +76,27 @@ func TestATargetsLoadStateIsItsOwnAndIsReplacedAsAWhole(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	exec("UPDATE _scoot.load_state SET format = 9 WHERE project = N'q'")
-	if w, problem, err := state.ReadWatermark(ctx, server, "q", "dw.dbo.a"); w != nil || err != nil || !strings.Contains(problem, "format 9") {
-		t.Errorf("a record in an unknown format: %+v, %q, %v", w, problem, err)
+	damaged := func(project string, says ...string) {
+		t.Helper()
+		w, damage, err := state.ReadLoadState(ctx, server, project, "dw.dbo.a")
+		if w != nil || err != nil {
+			t.Errorf("damaged load state: %+v, %v; want no watermark", w, err)
+		}
+		for _, text := range says {
+			if !strings.Contains(damage, text) {
+				t.Errorf("the damage does not say %q: %q", text, damage)
+			}
+		}
 	}
-	exec("INSERT INTO _scoot.load_state SELECT project, target, N'another', format, document, pipeline, run_id, written_at FROM _scoot.load_state WHERE project = N'p' AND target = N'dw.dbo.a'")
+	exec("UPDATE _scoot.load_state SET format = 9 WHERE project = N'q'")
+	damaged("q", "watermark", "format 9")
+	// A kind this engine does not know is damage, a good watermark beside it
+	// or not.
+	exec("INSERT INTO _scoot.load_state SELECT project, target, N'another', format, document, pipeline, run_id, written_at FROM _scoot.load_state WHERE target = N'dw.dbo.a'")
+	damaged("p", `"another"`)
+	damaged("q", `"another"`, "format 9")
 	replace(server, "p", "dw.dbo.a", nil)
-	rows, err := srv.Query(ctx, "SELECT CONCAT(project, N' ', target, N' ', kind, N' ', pipeline, N' ', run_id) FROM _scoot.load_state ORDER BY project")
+	rows, err := srv.Query(ctx, "SELECT CONCAT(project, N' ', target, N' ', kind, N' ', pipeline, N' ', run_id) FROM _scoot.load_state ORDER BY project, kind")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +104,7 @@ func TestATargetsLoadStateIsItsOwnAndIsReplacedAsAWhole(t *testing.T) {
 	for _, row := range rows {
 		got = append(got, mssql.String(row[0]))
 	}
-	if want := []string{"p dw.dbo.b watermark orders " + run, "q dw.dbo.a watermark orders " + run}; !reflect.DeepEqual(got, want) {
+	if want := []string{"p dw.dbo.b watermark orders " + run, "q dw.dbo.a another orders " + run, "q dw.dbo.a watermark orders " + run}; !reflect.DeepEqual(got, want) {
 		t.Errorf("the load state left is %q, want %q", got, want)
 	}
 }

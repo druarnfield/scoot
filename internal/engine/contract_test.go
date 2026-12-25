@@ -34,7 +34,7 @@ var codeSets = map[string][]string{
 		"multi_byte_code_page_override", "override_column_missing", "invalid_column_names",
 		"column_name_collision", "rename_column_missing", "invalid_chunk_values",
 		"invalid_clustered_index", "invalid_group_by", "missing_database", "missing_schema",
-		"invalid_key", "key_changed", "invalid_watermark",
+		"invalid_key", "key_changed", "invalid_watermark", "load_state_damaged",
 		// The codes of a failure while running.
 		"target_lock_held", "extract_failed", "empty_extract", "check_failed", "load_failed",
 		"lock_timeout", "apply_failed", "outcome_unknown", "state_schema_newer",
@@ -45,7 +45,7 @@ var codeSets = map[string][]string{
 	"Outcome":              {"succeeded", "failed", "skipped", "interrupted", "running"},
 	"PlanOutcome":          {"would_run", "skipped", "blocked"},
 	"WarningCode":          {"unknown_string_length", "unconstrained_number", "undeclared_type", "reads_every_row", "source_changed"},
-	"ReadReason":           {"record", "first_run", "full_refresh", "watermark_missing", "watermark_changed", "no_value_recorded", "no_watermark"},
+	"ReadReason":           {"record", "first_run", "full_refresh", "watermark_missing", "watermark_changed", "column_added", "no_value_recorded", "no_watermark"},
 	"DefinitionChangeCode": {"column_added", "column_removed", "type_changed", "nullability_changed", "clustered_index_changed", "source_type_changed"},
 	"EventKind":            {"run_started", "pipeline_started", "stage_finished", "stage_progress", "pipeline_finished", "run_finished", "log", "chunk_finished", "attempt_retried"},
 	"Stage":                {"extract", "check", "load", "apply"},

@@ -51,13 +51,22 @@ func read(d plan.Decision) string {
 // and 7): at the recorded value, itself included, and otherwise at the first
 // row. A read of every row that nobody asked for is a warning.
 func TestDecideWhereAMergeStartsToRead(t *testing.T) {
-	target := func(w *source.Watermark, problem string) plan.Target {
+	target := func(w *source.Watermark, damage string) plan.Target {
 		held := lastRun("merge", managed(5, changesLive...))
-		held.Key, held.Watermark, held.WatermarkProblem = []string{"id"}, w, problem
+		held.Key, held.Watermark, held.LoadStateDamage = []string{"id"}, w, damage
 		return held
 	}
 	number := recorded("changed_at", ptr("5"))
 	number.Family = source.FamilyNumber
+	typed := func(sourceType string, value *string) *source.Watermark {
+		w := recorded("changed_at", value)
+		w.SourceType = sourceType
+		return w
+	}
+	// widened gives the extract two columns the target lacks.
+	widened := func(in *plan.Input) {
+		in.Source = extract(append(changes[:len(changes):len(changes)], source.Column{Name: "region", Type: "int"}, source.Column{Name: "branch", Type: "int"})...)
+	}
 	for name, c := range map[string]struct {
 		target plan.Target
 		change func(*plan.Input)
@@ -73,12 +82,33 @@ func TestDecideWhereAMergeStartsToRead(t *testing.T) {
 			"Changed_At datetime2(3) from everything, no_value_recorded", nil},
 		"no record": {target(nil, ""), nil,
 			"Changed_At datetime2(3) from everything, watermark_missing", []string{"no watermark is recorded for dw.stg.orders", "reads every row of dbo.orders once", "on Changed_At"}},
-		"a record that cannot be read": {target(nil, "it is in format 9"), nil,
-			"Changed_At datetime2(3) from everything, watermark_missing", []string{"cannot be read: it is in format 9", "reads every row"}},
+		"a damaged record": {target(nil, "its watermark cannot be read: it is in format 9"), nil,
+			"blocked load_state_damaged", nil},
+		"a damaged record under a full refresh": {target(nil, "its watermark cannot be read: it is in format 9"), func(in *plan.Input) { in.FullRefresh = true },
+			"Changed_At datetime2(3) from everything, full_refresh", nil},
 		"a record of another column": {target(recorded("change_no", ptr(ten)), ""), nil,
 			"Changed_At datetime2(3) from everything, watermark_changed", []string{"is of change_no (datetime)", "declares Changed_At (datetime)", "reads every row"}},
 		"a record of another family": {target(number, ""), nil,
 			"Changed_At datetime2(3) from everything, watermark_changed", []string{"is of changed_at (number)", "declares Changed_At (datetime)"}},
+		"a type changed within its family": {target(typed("datetime", ptr(ten)), ""), nil,
+			"Changed_At datetime2(3) from " + ten + ", record", nil},
+		"a value the column's type cannot hold now": {target(typed("datetime2(3)", ptr("1601-05-06 00:00:00.000000")), ""), func(in *plan.Input) {
+			in.Source = extract(append([]source.Column{{Name: "id", Type: "int"}, {Name: "Changed_At", Type: "datetime"}}, changes[2:]...)...)
+			in.Overrides = []definition.Override{{Column: "changed_at", Type: "datetime2(3)"}}
+		},
+			"Changed_At datetime from everything, watermark_changed", []string{"1601-05-06", "datetime2(3)", "Changed_At is datetime now and cannot hold it", "reads every row"}},
+		"added columns": {target(recorded("Changed_At", ptr(ten)), ""), widened,
+			"Changed_At datetime2(3) from everything, column_added", []string{"columns region, branch are new to dw.stg.orders", "reads every row of dbo.orders once", "on Changed_At"}},
+		"added columns and a record with no value": {target(recorded("Changed_At", nil), ""), widened,
+			"Changed_At datetime2(3) from everything, column_added", []string{"columns region, branch are new"}},
+		"added columns and a record of another column": {target(recorded("change_no", ptr(ten)), ""), widened,
+			"Changed_At datetime2(3) from everything, watermark_changed", []string{"is of change_no"}},
+		"added columns and no watermark": {target(recorded("Changed_At", ptr(ten)), ""), func(in *plan.Input) { widened(in); in.Watermark = "" },
+			"no watermark", nil},
+		"added columns under a full refresh": {target(recorded("Changed_At", ptr(ten)), ""), func(in *plan.Input) { widened(in); in.FullRefresh = true },
+			"Changed_At datetime2(3) from everything, full_refresh", nil},
+		"another column, protected": {target(recorded("change_no", ptr(ten)), ""), func(in *plan.Input) { in.Protected = true },
+			"Changed_At datetime2(3) from everything, watermark_changed", []string{"is of change_no"}},
 		"a full refresh": {target(recorded("Changed_At", ptr(ten)), ""), func(in *plan.Input) { in.FullRefresh = true },
 			"Changed_At datetime2(3) from everything, full_refresh", nil},
 		"no watermark declared": {target(recorded("Changed_At", ptr(ten)), ""), func(in *plan.Input) { in.Watermark = "" },
@@ -250,4 +280,62 @@ func TestPlanOfMergesPastAWatermark(t *testing.T) {
 		p("plain", ""), p("text", "status"), p("unrecorded", "changed_at"),
 	))
 	golden(t, "merge_watermark.json", document(t, result))
+}
+
+// Load state that is damaged stops every strategy that builds on the rows the
+// target holds, whatever the pipeline declares (#286, section 10, rule 8). It
+// does not stop one that replaces every row: full, a full refresh and a first
+// run. A change that only a full refresh clears is said first, since that
+// clears the damage too.
+func TestDecideOnDamagedLoadState(t *testing.T) {
+	const damage = "its watermark cannot be read: it is in format 9"
+	strategies := map[string]func(*plan.Input){
+		"merge":         func(in *plan.Input) { in.Key, in.Target.Key = []string{"id"}, []string{"id"} },
+		"group_replace": func(in *plan.Input) { in.GroupBy, in.Target.GroupBy = []string{"id"}, []string{"id"} },
+		"append":        func(*plan.Input) {},
+		"full":          func(*plan.Input) {},
+	}
+	decide := func(strategy string, change func(*plan.Input)) plan.Decision {
+		target := lastRun(strategy, managed(5, changesLive...))
+		target.LoadStateDamage = damage
+		in := plan.Input{Pipeline: "orders", Strategy: strategy, Source: extract(changes...), Target: target}
+		strategies[strategy](&in)
+		if change != nil {
+			change(&in)
+		}
+		return plan.Decide(in)
+	}
+	for strategy := range strategies {
+		stops := strategy != "full"
+		got := decide(strategy, nil)
+		if (got.Block != nil) != stops {
+			t.Errorf("%s: block %+v, want one: %t", strategy, got.Block, stops)
+		}
+		if stops && got.Block != nil {
+			for _, says := range []string{"dw.stg.orders", damage, "--full-refresh", "5 rows"} {
+				if got.Block.Code != engine.BlockLoadStateDamaged || !strings.Contains(got.Block.Message, says) {
+					t.Errorf("%s: %+v; want load_state_damaged and %q", strategy, got.Block, says)
+				}
+			}
+			protected := decide(strategy, func(in *plan.Input) { in.Protected = true })
+			if protected.Block == nil || !strings.Contains(protected.Block.Message, "take protected out") {
+				t.Errorf("%s, protected: %+v", strategy, protected.Block)
+			}
+		}
+		if got := decide(strategy, func(in *plan.Input) { in.FullRefresh = true }); got.Block != nil || got.Skip != nil {
+			t.Errorf("%s: a full refresh: %+v, %+v", strategy, got.Block, got.Skip)
+		}
+		if got := decide(strategy, func(in *plan.Input) { in.Target.TableExists = false }); !got.FirstRun {
+			t.Errorf("%s: with the table gone: %+v (block %+v), want a first run", strategy, got, got.Block)
+		}
+	}
+	for want, change := range map[engine.PipelineErrorCode]func(*plan.Input){
+		engine.BlockStrategyChanged:                  func(in *plan.Input) { in.Target.Strategy = "append" },
+		engine.BlockKeyChanged:                       func(in *plan.Input) { in.Target.Key = []string{"status"} },
+		engine.BlockDefinitionChangeNeedsFullRefresh: func(in *plan.Input) { in.Source = extract(changes[:3]...) },
+	} {
+		if got := decide("merge", change); got.Block == nil || got.Block.Code != want {
+			t.Errorf("with damage beside it: %+v, want %s", got.Block, want)
+		}
+	}
 }

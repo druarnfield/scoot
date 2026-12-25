@@ -193,8 +193,9 @@ Each pipeline run has its row and, when it failed or was interrupted, its error.
 | `record` | From the recorded watermark |
 | `first_run` | Every row: the run created the target |
 | `full_refresh` | Every row: the target's rows were discarded |
-| `watermark_missing` | Every row: no watermark was recorded that could be read |
-| `watermark_changed` | Every row: the one recorded was of another column or type family |
+| `watermark_missing` | Every row: no watermark was recorded |
+| `watermark_changed` | Every row: the one recorded was of another column or type family, or a value the column's type can no longer hold |
+| `column_added` | Every row: the run added a column to the target, and old rows get its value only by being read again |
 | `no_value_recorded` | Every row: no row until then had a value that could be the watermark |
 | `no_watermark` | Every row: the pipeline declares no watermark |
 
@@ -270,6 +271,13 @@ What happens when a run and a migration by a newer engine do meet:
 ## Scoot's records
 
 What scoot keeps in `_scoot` is true only while scoot is the target's only writer. It does not see rows that something else adds, changes or deletes there. Changing the records themselves by hand, in SQL, is tolerated, not supported: scoot does not check for it, and the next run acts on what it finds.
+
+**A record that cannot be read stops the pipeline.** `load_state` holds what the next run goes on from, such as a merge's watermark. When it has a record of a kind or in a format this engine does not know, or one whose text is damaged, `plan` and `run` say `load_state_damaged`, with which record and why, and nothing is changed:
+
+| Strategy | What happens | The way out |
+|---|---|---|
+| `merge`, `group_replace`, `append` | The pipeline run fails | `--full-refresh`, which discards the target's rows and loads the current extract. A `protected` pipeline is skipped under it, so take the protection out first |
+| `full` | It goes on, since it replaces every row, and clears the record | |
 
 ## Oracle sources
 

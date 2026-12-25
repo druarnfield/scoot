@@ -152,6 +152,9 @@ const (
 	// extract or of a type that cannot carry one, or a query that the source
 	// does not take as the source of a SELECT, where it cannot be limited.
 	BlockInvalidWatermark PipelineErrorCode = "invalid_watermark"
+	// BlockLoadStateDamaged is load state of a kind or in a format this
+	// engine does not know, or a document it cannot read.
+	BlockLoadStateDamaged PipelineErrorCode = "load_state_damaged"
 )
 
 // The codes of a failure while running.

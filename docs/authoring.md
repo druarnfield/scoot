@@ -215,7 +215,9 @@ The **watermark** is the greatest value of one column among the rows a run extra
 - **Rows that are read on every run:** those with a NULL in the column, and those dated more than a day ahead. No watermark is ever past them, so one date typed as 2062 hides nothing. The run's closing line says how many there are, so that you can correct them at the source.
 - **A column override does not change the watermark.** It is the source's value, taken before the override rounds it.
 - **It belongs to the target.** A renamed pipeline goes on from it, and a new target starts from nothing. Only a run that succeeds moves it. A full refresh reads every row and writes it anew.
-- **When none is recorded, or the one recorded is of another column,** the run warns, reads every row once and records one. `plan` says so first.
+- **You can add, move or drop it at any time.** When none is recorded, or the one recorded is of another column, the run warns, reads every row once and records one. `plan` says so first. A merge that no longer declares it reads every row on every run.
+- **A new column in the extract is filled for old rows too.** The run that adds it to the target warns and reads every row once. Rows the source no longer has keep NULL there.
+- **The column may change type at the source** within the same line of the table above, from `datetime` to `datetime2` for instance, and the next run reads on. The target's own column must not change with it: pin its type under `columns`. If the new type is too narrow for the recorded value, the run warns and reads every row once.
 - **When the source, the table or the query is another than the watermark was recorded from,** the run warns once and reads on from the watermark. A row the change brings in below it, for instance because a query's `WHERE` was widened, is not loaded until it changes at the source. Any edit to a query counts, a comment included; other line endings do not.
 - **An `ssas` source takes none.** Scoot would have to add a filter to the statement, and it never rewrites one. To read only recent periods there, use `group_replace` with `chunks`.
 
@@ -272,7 +274,8 @@ For a source that keeps every version of a row. Where one extract holds a key mo
 
 - A first run creates the target and loads the extract, under every strategy. From then on the target is a **managed target**. Scoot writes only to managed targets, and fails a pipeline run that finds an existing table it did not create; it cannot adopt one.
 - A pipeline run fails and asks for `--full-refresh` when its strategy, grouping columns or key differ from its last successful pipeline run. Grouping columns and keys are compared as sets, ignoring case and order. The message for a changed key names both: the rows the target holds were matched by the old one.
-- When the pipeline now derives a different **target definition**, `plan` shows each change. Under `full` it is applied by replacing the table. Under append, group replace and merge an added column is added as nullable at the end (existing rows hold NULL); a removed column, or a changed type, length, precision, nullability or `char`/`varchar` collation, fails and asks for `--full-refresh`. A changed clustered index is rebuilt in place.
+- An append, group replace or merge pipeline run also fails when scoot's record of how the target was loaded [cannot be read](operations.md#scoots-records).
+- When the pipeline now derives a different **target definition**, `plan` shows each change. Under `full` it is applied by replacing the table. Under append, group replace and merge an added column is added as nullable at the end (existing rows hold NULL until they are loaded again, which a merge does at once for every row the source still has); a removed column, or a changed type, length, precision, nullability or `char`/`varchar` collation, fails and asks for `--full-refresh`. A changed clustered index is rebuilt in place.
 - Scoot never creates a database. It creates a missing schema when the environment's `create_schemas` is true.
 
 ## What the target looks like

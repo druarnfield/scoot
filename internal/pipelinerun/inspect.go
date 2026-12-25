@@ -166,10 +166,10 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 			// guard on a changed strategy, grouping columns or key reads.
 			t := &facts.Input.Target
 			t.Managed, t.Strategy, t.GroupBy, t.Key = true, recorded.Strategy, recorded.GroupBy, recorded.Key
-			if facts.Input.Watermark != "" {
-				if t.Watermark, t.WatermarkProblem, err = state.ReadWatermark(ctx, records, s.Project, s.Target.Key()); err != nil {
-					return Facts{}, err
-				}
+			// Read whatever the pipeline declares: damage stops one that has
+			// no watermark too.
+			if t.Watermark, t.LoadStateDamage, err = state.ReadLoadState(ctx, records, s.Project, s.Target.Key()); err != nil {
+				return Facts{}, err
 			}
 		}
 	}

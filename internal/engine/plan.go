@@ -93,7 +93,7 @@ type PlanWatermark struct {
 	// Column is the watermark column, as the source spells it.
 	Column string `json:"column"`
 	// Recorded is the value recorded for the target; nil when there is none
-	// this read can use.
+	// of this column, and under a full refresh.
 	Recorded *string `json:"recorded"`
 	// ReadsFrom is the value the read starts from, itself included; nil when
 	// every row is read.
@@ -112,12 +112,15 @@ const (
 	// ReadFullRefresh: the target's rows are discarded, and its watermark
 	// with them.
 	ReadFullRefresh ReadReason = "full_refresh"
-	// ReadWatermarkMissing: none is recorded that can be read, for instance
-	// because it was just declared.
+	// ReadWatermarkMissing: none is recorded, for instance because it was
+	// just declared.
 	ReadWatermarkMissing ReadReason = "watermark_missing"
-	// ReadWatermarkChanged: the one recorded is of another column, or of
-	// another type family.
+	// ReadWatermarkChanged: the one recorded is of another column, of another
+	// type family, or a value the column's type can no longer hold.
 	ReadWatermarkChanged ReadReason = "watermark_changed"
+	// ReadColumnAdded: the extract has a column the target lacks, and the rows
+	// below the watermark are read so that they get its value too.
+	ReadColumnAdded ReadReason = "column_added"
 	// ReadNoValueRecorded: no row extracted so far had a value that could be
 	// the watermark.
 	ReadNoValueRecorded ReadReason = "no_value_recorded"
@@ -196,7 +199,8 @@ const (
 	// server does not declare, lands as float.
 	WarnUndeclaredType WarningCode = "undeclared_type"
 	// WarnReadsEveryRow: a merge with a watermark reads every row, because
-	// the recorded watermark is missing or not of the declared column.
+	// the recorded watermark is missing or not of the declared column, or
+	// because a column is added.
 	WarnReadsEveryRow WarningCode = "reads_every_row"
 	// WarnSourceChanged: a merge reads on from a watermark that was recorded
 	// from another source, table or query, so the rows the change brings in
