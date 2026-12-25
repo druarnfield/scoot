@@ -137,6 +137,7 @@ wallet: /certs/oracle-wallet
 | `group_by` | Required for group replace, an error otherwise |
 | `key` | Required for merge, an error otherwise: the list of columns that identify one row |
 | `watermark` | Optional, merge only: the column each extract reads on from. Not on an `ssas` source |
+| `overlap` | Optional, needs `watermark`: how far below the watermark each extract starts. `2 hours`, or a plain number such as `100` where the watermark is a number. [Catch late rows](#catch-late-rows-with-an-overlap) |
 | `duplicate_keys` | Optional, merge only: `fail`, the default, or `newest`, which needs `watermark`. [What to do with two rows of one key](#keep-the-newest-row-of-a-key) |
 | `tags` | Optional list |
 | `protected` | Optional, default false |
@@ -240,11 +241,36 @@ It does so on every run, the first included, so that a query that cannot be sent
 
 #### What a watermark loses in silence
 
-
-- **A late row.** One that appears at the source with a value below the watermark is never read, for instance because its transaction was long open.
+- **A late row.** One that appears at the source with a value below the watermark is never read, for instance because its transaction was long open. An [overlap](#catch-late-rows-with-an-overlap) catches those that are not later than it.
 - **A change that does not move the column.** Scoot never sees it.
-- **With a `rowversion`, any row that commits late.** SQL Server gives the value when the row is written and not when it is committed, so a row committed after a later one was read is behind the watermark.
+- **With a `rowversion`, any row that commits late.** SQL Server gives the value when the row is written and not when it is committed, so a row committed after a later one was read is behind the watermark. A `rowversion` takes no overlap.
 - **With a number, every row below one that is far too large.** A date far ahead is passed over; a number cannot be told from a good one. A single row numbered 999999999 becomes the watermark and hides every later row below it. The closing line and `plan` show the value. To repair it, correct the row at the source and then have every row read again: take `watermark` out of the pipeline for one run, which discards nothing, and put it back.
+
+#### Catch late rows with an overlap
+
+```yaml
+strategy: merge
+key: [order_id, line]
+watermark: changed_at
+overlap: 2 hours
+```
+
+A **late row** arrives with a value below the watermark: a transaction that was open while a run read the source commits a row stamped an hour ago. With an **overlap** each extract starts that far below the watermark, so the next run finds the row. The rest of the overlap is read again, which loads nothing twice.
+
+| The watermark | The overlap | Example |
+|---|---|---|
+| A date, or a date and time | A whole number of minutes, hours or days | `90 minutes`, `2 hours`, `1 day` |
+| A number | A whole number alone | `1000` |
+| A `rowversion` | None can be given | |
+
+The number is from 1 to 999,999. `validate` checks how it is written; `plan` and `run` check that it fits the column, and refuse one that does not.
+
+- **It counts back from the watermark, not from now,** and in the watermark's own unit: `100` is 100 values and not 100 rows.
+- **On a `date` column of SQL Server** the read starts at the beginning of a day: with `2 hours` it takes in the whole day before.
+- **`plan` says how the start was worked out:** `reads changed_at from 2026-12-20 08:00 on (the watermark 2026-12-20 10:00 less 2 hours)`.
+- **You can change it at any time.** It is not recorded, so to add, widen, narrow or remove it stops nothing and warns of nothing. Widening it for one run is a cheap repair when you know that rows came later than it.
+
+**A row later than the overlap is lost in silence.** Neither the next run nor a later one reads it, unless you widen the overlap or the row changes again, and nothing says so. Give an overlap longer than the longest transaction that writes to the source, with room to spare: the price is only the rows read again. A change that does not move the watermark column is not caught by any overlap.
 
 #### Keep the newest row of a key
 

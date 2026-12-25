@@ -761,6 +761,27 @@ func (o *OracleFixture) Exec(sql string) {
 	o.run(sql)
 }
 
+// ExecOpen runs an INSERT, UPDATE, DELETE or MERGE in a transaction of its own
+// and leaves that open, as a slow writer does. The function returned commits
+// it; one that is still open when the test ends is rolled back.
+func (o *OracleFixture) ExecOpen(sql string) (commit func()) {
+	o.t.Helper()
+	tx, err := o.db.BeginTx(context.Background(), nil)
+	if err != nil {
+		o.t.Fatalf("begin a transaction: %v", err)
+	}
+	o.t.Cleanup(func() { _ = tx.Rollback() })
+	if _, err := tx.ExecContext(context.Background(), sql); err != nil {
+		o.t.Fatalf("%s\n%v", sql, err)
+	}
+	return func() {
+		o.t.Helper()
+		if err := tx.Commit(); err != nil {
+			o.t.Fatalf("commit: %s\n%v", sql, err)
+		}
+	}
+}
+
 func (o *OracleFixture) run(sql string) {
 	o.t.Helper()
 	if _, err := o.db.ExecContext(context.Background(), sql); err != nil {

@@ -139,6 +139,19 @@
       ],
       "type": "string"
     },
+    "overlap": {
+      "oneOf": [
+        {
+          "maximum": 999999,
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "pattern": "^[1-9][0-9]{0,5}( (minute|hour|day)s?)?$",
+          "type": "string"
+        }
+      ]
+    },
     "protected": {
       "default": false,
       "type": "boolean"

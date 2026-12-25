@@ -194,7 +194,10 @@ type PipelineFile struct {
 	Watermark string `yaml:"watermark"`
 	// DuplicateKeys is what a merge does with two rows of one extract that
 	// have the same key.
-	DuplicateKeys  string                     `yaml:"duplicate_keys" default:"\"fail\""`
+	DuplicateKeys string `yaml:"duplicate_keys" default:"\"fail\""`
+	// Overlap is how far below the watermark each extract starts, as
+	// source.ParseOverlap reads it: 2 hours, or 100 for a number.
+	Overlap        string                     `yaml:"overlap"`
 	Tags           []string                   `yaml:"tags" pattern:"^[a-z][a-z0-9_]*$" maxLength:"64"`
 	Protected      bool                       `yaml:"protected" default:"false"`
 	AllowEmpty     bool                       `yaml:"allow_empty" default:"false"`

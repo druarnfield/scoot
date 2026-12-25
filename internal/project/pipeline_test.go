@@ -175,6 +175,70 @@ func TestStrategyAndOptionRules(t *testing.T) {
 			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: group_replace\ngroup_by: [region]\nduplicate_keys: newest\n",
 			[]string{":6: duplicate_keys: only strategy merge takes duplicate_keys"},
 		},
+		"an overlap of a time": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: [order_id]\nwatermark: changed_at\noverlap: 2 hours\n",
+			nil,
+		},
+		"an overlap of a number": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: [order_id]\nwatermark: changed_at\noverlap: 100\n",
+			nil,
+		},
+		"the longest overlap": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: [order_id]\nwatermark: changed_at\noverlap: 999999 days\n",
+			nil,
+		},
+		"an overlap without a watermark": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: [order_id]\noverlap: 2 hours\n",
+			[]string{":6: overlap: needs watermark"},
+		},
+		"an overlap of zero": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: [order_id]\nwatermark: changed_at\noverlap: 0\n",
+			[]string{`:7: overlap: "0" is not an overlap…minutes, hours or days…from 1 to 999,999`},
+		},
+		"an overlap of zero hours": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: [order_id]\nwatermark: changed_at\noverlap: 0 hours\n",
+			[]string{`:7: overlap: "0 hours" is not an overlap…minutes, hours or days…from 1 to 999,999`},
+		},
+		"an overlap below zero": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: [order_id]\nwatermark: changed_at\noverlap: -5\n",
+			[]string{`:7: overlap: "-5" is not an overlap…minutes, hours or days…from 1 to 999,999`},
+		},
+		"an overlap of a fraction": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: [order_id]\nwatermark: changed_at\noverlap: 1.5 hours\n",
+			[]string{`:7: overlap: "1.5 hours" is not an overlap…minutes, hours or days…from 1 to 999,999`},
+		},
+		"an overlap of a fraction alone": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: [order_id]\nwatermark: changed_at\noverlap: 0.5\n",
+			[]string{`:7: overlap: "0.5" is not an overlap…minutes, hours or days…from 1 to 999,999`},
+		},
+		"an overlap of an unknown unit": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: [order_id]\nwatermark: changed_at\noverlap: 2 weeks\n",
+			[]string{`:7: overlap: "2 weeks" is not an overlap…minutes, hours or days…from 1 to 999,999`},
+		},
+		"an overlap over the limit": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: [order_id]\nwatermark: changed_at\noverlap: 1000000\n",
+			[]string{`:7: overlap: "1000000" is not an overlap…minutes, hours or days…from 1 to 999,999`},
+		},
+		"an overlap of days over the limit": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: [order_id]\nwatermark: changed_at\noverlap: 1000000 days\n",
+			[]string{`:7: overlap: "1000000 days" is not an overlap…minutes, hours or days…from 1 to 999,999`},
+		},
+		"an overlap left empty": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: [order_id]\nwatermark: changed_at\noverlap: \"\"\n",
+			[]string{`:7: overlap: "" is not an overlap…minutes, hours or days…from 1 to 999,999`},
+		},
+		"an overlap that is a list": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: [order_id]\nwatermark: changed_at\noverlap: [2 hours]\n",
+			[]string{":7: overlap: expected a string, found"},
+		},
+		"an overlap under full": {
+			minimal + "overlap: 2 hours\n",
+			[]string{":5: overlap: only strategy merge takes overlap"},
+		},
+		"an overlap under append": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: append\noverlap: 100\n",
+			[]string{":5: overlap: only strategy merge takes overlap"},
+		},
 		"a key under full": {
 			minimal + "key: [order_id]\n",
 			[]string{":5: key: only strategy merge takes key"},

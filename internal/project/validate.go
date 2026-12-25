@@ -16,6 +16,7 @@ import (
 
 	"github.com/druarnfield/scoot/internal/definition"
 	"github.com/druarnfield/scoot/internal/engine"
+	"github.com/druarnfield/scoot/internal/source"
 )
 
 // validate checks everything the decoder cannot see from one key's type.
@@ -369,6 +370,7 @@ func (c check) strategy(file *PipelineFile, ssas bool) {
 	c.strategyColumns(file, StrategyMerge, "key", "key column", file.Key)
 	c.watermark(file, ssas)
 	c.duplicateKeys(file, ssas)
+	c.overlap(file, ssas)
 	if file.Strategy != StrategyFull && file.seen["allow_empty"] {
 		c.add(file.At("allow_empty"), "allow_empty: only strategy %s takes allow_empty", StrategyFull)
 	}
@@ -408,6 +410,26 @@ func (c check) duplicateKeys(file *PipelineFile, ssas bool) {
 		c.add(at, "duplicate_keys: %s needs a watermark, and an ssas source takes none", DuplicatesNewest)
 	case newest && !file.seen["watermark"]:
 		c.add(at, "duplicate_keys: %s needs watermark: the newest row of a key is the one with the greatest watermark", DuplicatesNewest)
+	}
+}
+
+// overlap checks the form of an overlap, and that there is a watermark for it
+// to count back from. Whether it fits the watermark's type is known only once
+// the source is asked.
+func (c check) overlap(file *PipelineFile, ssas bool) {
+	if !file.seen["overlap"] {
+		return
+	}
+	at := file.At("overlap")
+	switch _, ok := source.ParseOverlap(file.Overlap); {
+	case file.Strategy != StrategyMerge:
+		c.add(at, "overlap: only strategy %s takes overlap", StrategyMerge)
+	case ssas:
+		c.add(at, "overlap: needs a watermark, and an ssas source takes none")
+	case !file.seen["watermark"]:
+		c.add(at, "overlap: needs watermark, the column it counts back from")
+	case file.Has("overlap") && !ok:
+		c.add(at, "overlap: %q is not an overlap: write a whole number of minutes, hours or days, such as 2 hours, or a whole number alone where the watermark is a number, each from 1 to 999,999", file.Overlap)
 	}
 }
 

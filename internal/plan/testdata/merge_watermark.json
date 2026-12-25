@@ -5,9 +5,9 @@
   "run_key": null,
   "state_schema_exists": true,
   "summary": {
-    "selected": 7,
-    "would_run": 6,
-    "blocked": 1,
+    "selected": 10,
+    "would_run": 8,
+    "blocked": 2,
     "skipped": 0,
     "warnings": 1
   },
@@ -37,6 +37,7 @@
       "watermark": {
         "column": "Changed_At",
         "recorded": null,
+        "overlap": null,
         "reads_from": null,
         "reason": "no_value_recorded"
       }
@@ -87,9 +88,97 @@
       "watermark": {
         "column": "Changed_At",
         "recorded": null,
+        "overlap": null,
         "reads_from": null,
         "reason": "first_run"
       }
+    },
+    {
+      "pipeline": "late",
+      "source": "erp",
+      "source_type": "sqlserver",
+      "target": "dw.stg.late",
+      "strategy": "merge",
+      "group_by": [],
+      "key": [
+        "id"
+      ],
+      "clustered_index": null,
+      "outcome": "would_run",
+      "action": "merge",
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": 91000,
+      "definition": null,
+      "definition_changes": [],
+      "warnings": [],
+      "block": null,
+      "skip": null,
+      "watermark": {
+        "column": "Changed_At",
+        "recorded": "2026-12-20 10:00:00.000000",
+        "overlap": "2 hours",
+        "reads_from": "2026-12-20 08:00:00.000000",
+        "reason": "record"
+      }
+    },
+    {
+      "pipeline": "late_numbers",
+      "source": "erp",
+      "source_type": "sqlserver",
+      "target": "dw.stg.late_numbers",
+      "strategy": "merge",
+      "group_by": [],
+      "key": [
+        "id"
+      ],
+      "clustered_index": null,
+      "outcome": "would_run",
+      "action": "merge",
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": 91000,
+      "definition": null,
+      "definition_changes": [],
+      "warnings": [],
+      "block": null,
+      "skip": null,
+      "watermark": {
+        "column": "change_no",
+        "recorded": "1204000",
+        "overlap": "1000",
+        "reads_from": "1203000",
+        "reason": "record"
+      }
+    },
+    {
+      "pipeline": "misfit",
+      "source": "erp",
+      "source_type": "sqlserver",
+      "target": "dw.stg.misfit",
+      "strategy": "merge",
+      "group_by": [],
+      "key": [
+        "id"
+      ],
+      "clustered_index": null,
+      "outcome": "blocked",
+      "action": null,
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": null,
+      "definition": null,
+      "definition_changes": [],
+      "warnings": [],
+      "block": {
+        "code": "invalid_watermark",
+        "message": "the overlap of misfit cannot be used: it is 2 hours, and the watermark column change_no is bigint; give a whole number alone, such as 100"
+      },
+      "skip": null,
+      "watermark": null
     },
     {
       "pipeline": "numbers",
@@ -116,6 +205,7 @@
       "watermark": {
         "column": "change_no",
         "recorded": "1204000",
+        "overlap": null,
         "reads_from": "1204000",
         "reason": "record"
       }
@@ -145,6 +235,7 @@
       "watermark": {
         "column": "Changed_At",
         "recorded": "2026-12-20 10:05:30.120000",
+        "overlap": null,
         "reads_from": "2026-12-20 10:05:30.120000",
         "reason": "record"
       }
@@ -231,6 +322,7 @@
       "watermark": {
         "column": "Changed_At",
         "recorded": null,
+        "overlap": null,
         "reads_from": null,
         "reason": "watermark_missing"
       }

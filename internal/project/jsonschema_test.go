@@ -140,6 +140,15 @@ func TestSchemasExpressEnumerations(t *testing.T) {
 	wantInvalid(t, "pipeline", "source: s\ntable: A.B\ntarget: a.b\nstrategy: merge\nkey: [order_id]\nwatermark: [changed_at]\n", "watermark")
 	wantValid(t, "pipeline", "source: s\ntable: A.B\ntarget: a.b\nstrategy: merge\nkey: [order_id]\nwatermark: changed_at\nduplicate_keys: newest\n")
 	wantInvalid(t, "pipeline", "source: s\ntable: A.B\ntarget: a.b\nstrategy: merge\nkey: [order_id]\nduplicate_keys: oldest\n", "duplicate_keys")
+	overlap := func(written string) string {
+		return "source: s\ntable: A.B\ntarget: a.b\nstrategy: merge\nkey: [order_id]\nwatermark: changed_at\noverlap: " + written + "\n"
+	}
+	for _, written := range []string{"2 hours", "1 day", "90 minutes", "1", "100", "999999", "999999 days"} {
+		wantValid(t, "pipeline", overlap(written))
+	}
+	for _, written := range []string{"0", "-5", "1.5", "1000000", "0 hours", "1.5 hours", "2 weeks", "1000000 days", "[2 hours]"} {
+		wantInvalid(t, "pipeline", overlap(written), "overlap")
+	}
 	wantInvalid(t, "pipeline", "source: s\ntable: A.B\ntarget: a.b\nstrategy: full\ndepends_on: [x]\n", "depends_on")
 	wantInvalid(t, "pipeline", "source: Bad-Name\ntable: A.B\ntarget: a.b\nstrategy: full\n", "source")
 }
@@ -273,6 +282,9 @@ func (v *validator) validate(schema map[string]any, value any, path string) {
 	case int:
 		if m, ok := schema["minimum"].(float64); ok && float64(x) < m {
 			v.fail(path, "less than %v", m)
+		}
+		if m, ok := schema["maximum"].(float64); ok && float64(x) > m {
+			v.fail(path, "more than %v", m)
 		}
 	case string:
 		if m, ok := schema["minLength"].(float64); ok && float64(len([]rune(x))) < m {

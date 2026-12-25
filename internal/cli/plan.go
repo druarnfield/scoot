@@ -215,7 +215,11 @@ func planReads(w *engine.PlanWatermark) string {
 	case w.ReadsFrom == nil:
 		return "reads every row, then keeps a watermark on " + w.Column
 	}
-	return "reads " + w.Column + " from " + numtext.Watermark(*w.ReadsFrom) + " on"
+	reads := "reads " + w.Column + " from " + numtext.Watermark(*w.ReadsFrom) + " on"
+	if w.Overlap != nil && w.Recorded != nil {
+		reads += " (the watermark " + numtext.Watermark(*w.Recorded) + " less " + *w.Overlap + ")"
+	}
+	return reads
 }
 
 // planDetails writes what there is to review of one marked pipeline.

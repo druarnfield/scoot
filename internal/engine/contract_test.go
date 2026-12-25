@@ -143,9 +143,9 @@ func TestEveryJSONDocumentKeepsEveryFieldName(t *testing.T) {
 			"first_run", "grants_lost", "creates_schema", "target_rows", "definition", "definition_changes",
 			"warnings", "block", "skip", "watermark",
 		}},
-		{"the watermark of a plan", engine.PlanWatermark{}, []string{"column", "recorded", "reads_from", "reason"}},
+		{"the watermark of a plan", engine.PlanWatermark{}, []string{"column", "recorded", "overlap", "reads_from", "reason"}},
 		{"the watermark of a pipeline run", engine.RunWatermark{}, []string{
-			"column", "recorded", "reads_from", "reason", "value", "rows_without_value", "rows_ahead",
+			"column", "recorded", "overlap", "reads_from", "reason", "value", "rows_without_value", "rows_ahead",
 		}},
 		{"a definition column", engine.DefinitionColumn{}, []string{"column", "type", "nullable"}},
 		{"a definition change", engine.DefinitionChange{}, []string{"change", "column", "from", "to"}},

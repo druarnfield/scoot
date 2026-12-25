@@ -133,6 +133,8 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 	}
 	if file.Strategy == project.StrategyMerge {
 		facts.Input.Key, facts.Input.Watermark = file.Key, file.Watermark
+		// Validate read it, so it is an overlap or there is none.
+		facts.Input.Overlap, _ = source.ParseOverlap(file.Overlap)
 	}
 	if s.Succeeded != nil {
 		facts.Input.Succeeded = s.Succeeded
