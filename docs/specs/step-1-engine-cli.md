@@ -410,13 +410,15 @@ A pipeline run has four stages, always in this order: **extract** (read the sour
 - Every slice goes by the extension's bulk path, whatever its size. The extension sends an insert of `mssql_insert_bcp_threshold` rows or fewer (1,000 by default) as `INSERT` statements with the values written as text instead, and on SQL Server 2019 that path was measured to land a subnormal `float` as 0, to drop the sign of a `float` or `real` −0, and to drop a backslash that ends a line inside a string; the bulk path lands all three exactly. Scoot sets the threshold to 1, its lowest value, once and globally. One row is still not over the threshold, so a slice of one row is written twice and one of the two copies deleted, in the load table, before the control transaction sees it. *(Superseded: there is no extension, threshold or second path, ADR 0014.)*
 - A bulk path error carries no SQL Server error number, so a failed load's `sql_error_number` is `null`. *(Superseded: `sql_error_number` is filled from a SQL Server error, ADR 0018.)*
 - When a slice fails, scoot cancels the others, drops the load table on a best-effort basis and fails the pipeline run.
+- **When it is dropped (#281).** Append and group replace drop it in the control transaction, after the move. A first run and a definition change rename it. After a swap by `TRUNCATE` and `SWITCH` it is empty, and scoot drops it just after the commit. The first `TRUNCATE` in a database since the database started can leave its transaction a shared lock that every `DROP TABLE` in the database needs to itself, so a transaction that truncates and then drops can deadlock with any other drop there. No control transaction does both.
+- A drop after the control transaction, after such a swap or after a failure, takes the target's lock again first, so it never drops the load table of another run of the target. It is best effort: when it fails, or another run holds the lock, the pipeline run's outcome stands, scoot warns, and the next run of the pipeline that loads drops the table.
 - An empty extract under append or group replace on a managed target creates no load table and touches nothing: a pending added column or clustered index change is not made, and waits for a run that extracts rows. `plan`, which reads no rows, says so beside such a change. A first run always creates the load table, even with no rows, and takes the first-run apply below; the change summary is zeros (`groups_replaced` 0 under group replace), `discarded` is false, and the pipeline's closing log line says the target was created empty.
 
 **Apply.**
 
 | Case | Inside the control transaction |
 |---|---|
-| Full, target definition unchanged | `TRUNCATE` the target, then whole-table `SWITCH` from the load table. The table keeps its identity, so grants on it and views over it survive |
+| Full, target definition unchanged | `TRUNCATE` the target, then whole-table `SWITCH` from the load table, which is dropped after the commit. The table keeps its identity, so grants on it and views over it survive |
 | A first run; full with a definition change; a full refresh with a definition change | Drop the target and rename the load table. Grants made directly on the table are lost; schema-level grants survive |
 | A full refresh of an append or group replace pipeline, definition unchanged | The same swap as full |
 | Append | `INSERT INTO target WITH (TABLOCK) SELECT` from the load table |
@@ -565,7 +567,7 @@ It deletes rows of `runs` and `pipeline_runs` alone, of the run's own project an
 | Extract, check | Untouched | `runs` and `pipeline_runs` rows `running` | Nothing |
 | Load | Untouched | The same | One load table |
 | Apply, before the commit | Untouched; SQL Server rolls back | The same | The load table |
-| After the commit | Changed; the pipeline run is `succeeded` | Only the `runs` row is `running` | Nothing |
+| After the commit | Changed; the pipeline run is `succeeded` | Only the `runs` row is `running` | Nothing; where the target was swapped by `TRUNCATE` and `SWITCH`, the emptied load table (#281) |
 
 - **Interrupted** is the outcome of a run or pipeline run whose process ended before recording another. A `running` row whose run lock is free belongs to a dead run; nothing is judged by elapsed time. The test is `APPLOCK_TEST` with the `Session` owner form.
 - **The next run marks dead runs interrupted.** At the start of every `scoot run`, scoot marks as `interrupted` every `running` row of the same project and environment whose run lock is free. It is safe to run twice at once. `status` never writes; it tests the run lock and shows such rows as interrupted.

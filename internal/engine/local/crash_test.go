@@ -81,7 +81,8 @@ type left struct {
 	changed bool
 	// pipelineRun and run are the recorded outcomes.
 	pipelineRun, run string
-	// loadTable says a load table is left.
+	// loadTable says a load table is left. A retry that loads drops it, and
+	// one the run key skips leaves it to the next run that loads.
 	loadTable bool
 	// marked is what the next run says it marked interrupted; empty when it
 	// should mark nothing.
@@ -177,8 +178,15 @@ func checkLeft(t *testing.T, f *testdb.Fixture, dir, strategy string, want left)
 	if got := crashTarget(f); got != changed[strategy] {
 		t.Errorf("after the retry the target holds %q, want %q", got, changed[strategy])
 	}
+	if want.loadTable && want.retry == engine.OutcomeSkipped {
+		if n := mssql.Int(one(t, f, "SELECT COUNT(*) FROM "+f.Table("scoot_load_dst"))); n != 0 {
+			t.Errorf("the load table left after a commit holds %d rows, want none", n)
+		}
+		later, _, err := runIn(t, f, dir)
+		succeeded(t, later, err)
+	}
 	if exists(t, f, "scoot_load_dst") {
-		t.Error("a load table is left after the retry")
+		t.Error("a load table is left after the next run that loads")
 	}
 }
 
@@ -485,7 +493,8 @@ func signalAt(t *testing.T, bin string, f *testdb.Fixture, dir string, point eng
 // "What a dead run leaves" says: the target untouched and both rows running
 // until the commit, with the load table once it was filled; after the
 // commit the target changed, the pipeline run succeeded and only the run's
-// row running. The next run marks the running rows interrupted.
+// row running, with an empty load table under full. The next run marks the
+// running rows interrupted.
 //
 // SIGTERM at the same points stops the run cleanly: before the commit the
 // control transaction rolls back, the load table is dropped and both rows
@@ -510,6 +519,9 @@ func TestCrashTheProcessSignalledAtAStagePoint(t *testing.T) {
 			case engine.StagePointAfterCommit:
 				want = committed("running")
 				want.marked = "1 earlier run and 0 pipeline runs"
+				// The swap of full drops its emptied load table after the
+				// commit; the others drop theirs in it.
+				want.loadTable = strategy == "full"
 			}
 			checkLeft(t, f, dir, strategy, want)
 		})
