@@ -18,11 +18,11 @@ type Overlap struct {
 	unit string
 }
 
-// OverlapPattern is how an overlap is written: a whole number from 1 to
+// OverlapSyntax is how an overlap is written: a whole number from 1 to
 // 999,999, alone or followed by its unit.
-const OverlapPattern = `^[1-9][0-9]{0,5}( (minute|hour|day)s?)?$`
+const OverlapSyntax = `^[1-9][0-9]{0,5}( (minute|hour|day)s?)?$`
 
-var overlapForm = regexp.MustCompile(OverlapPattern)
+var overlapForm = regexp.MustCompile(OverlapSyntax)
 
 // ParseOverlap reads an overlap as a pipeline file writes it. False says it
 // is not written as one is.

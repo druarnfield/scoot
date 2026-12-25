@@ -94,7 +94,7 @@ _Avoid_: Straggler, out-of-order row
 
 **Window**:
 The most recent periods that a pipeline run reads again in case the source has changed them, counted back from the newest period loaded.
-_Avoid_: Lookback, overlap, date range
+_Avoid_: Lookback, date range; "overlap" for this (an overlap counts back from a watermark, and is a merge's)
 
 **Reread**:
 A pipeline run that is asked to read again rows that earlier runs have read, discarding nothing from the target. Append does not allow it.

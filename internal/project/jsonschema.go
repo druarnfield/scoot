@@ -185,7 +185,7 @@ func (g *schemaGen) typ(t reflect.Type, f reflect.StructField, refOnly bool) map
 			// Kept as written, so that of a number may be given plain.
 			return map[string]any{"oneOf": []any{
 				map[string]any{"type": "integer", "minimum": 1, "maximum": 999999},
-				map[string]any{"type": "string", "pattern": source.OverlapPattern},
+				map[string]any{"type": "string", "pattern": source.OverlapSyntax},
 			}}
 		}
 		return g.str(f)
