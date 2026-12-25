@@ -35,6 +35,7 @@ var codeSets = map[string][]string{
 		"column_name_collision", "rename_column_missing", "invalid_chunk_values",
 		"invalid_clustered_index", "invalid_group_by", "missing_database", "missing_schema",
 		"invalid_key", "key_changed", "invalid_watermark", "load_state_damaged", "reread_refused",
+		"collation_changed",
 		// The codes of a failure while running.
 		"target_lock_held", "extract_failed", "empty_extract", "check_failed", "load_failed",
 		"lock_timeout", "apply_failed", "outcome_unknown", "state_schema_newer",

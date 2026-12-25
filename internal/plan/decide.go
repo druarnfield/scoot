@@ -12,6 +12,7 @@ import (
 	"github.com/druarnfield/scoot/internal/numtext"
 	"github.com/druarnfield/scoot/internal/project"
 	"github.com/druarnfield/scoot/internal/source"
+	"github.com/druarnfield/scoot/internal/sqltext"
 )
 
 // Source is what is known of what a pipeline reads: its columns, or why
@@ -451,13 +452,24 @@ func later(in Input, def definition.Definition, key []string, discard bool) Deci
 	if how, changesInPlace := inPlaceStrategies[in.Strategy]; changesInPlace {
 		if discard {
 			// The same swap as full: the table keeps its identity when its
-			// definition is unchanged, and is replaced when it changed.
+			// definition is unchanged, and is replaced when it changed. Kept,
+			// it is switched into, which takes one collation on both sides.
+			if len(changes) == 0 {
+				if d := collationChanged(in); d.Block != nil {
+					return d
+				}
+			}
 			return Decision{Action: engine.ActionDiscardAndReload, Changes: changes, GrantsLost: len(changes) > 0}
 		}
 		d := inPlace(in, changes, how.action, how.words)
+		if d.Block == nil {
+			if c := collationChanged(in); c.Block != nil {
+				return c
+			}
+		}
 		if d.Block == nil && in.Target.LoadStateDamage != "" && !passesOverDamage(in) {
 			// Said last: a full refresh, which clears every block before
-			// this one, clears the damage with it.
+			// this one but a changed collation, clears the damage with it.
 			return blocked(engine.BlockLoadStateDamaged, "%s; %s", damaged(in), repair(in))
 		}
 		return d
@@ -469,6 +481,56 @@ func later(in Input, def definition.Definition, key []string, discard bool) Deci
 		return Decision{Action: engine.ActionReplaceTable, Changes: changes, GrantsLost: true}
 	}
 	return Decision{Action: engine.ActionTruncateAndSwitch}
+}
+
+// collationChanged blocks a pipeline that matches the extract's rows with the
+// target's by an nchar or nvarchar column whose collation in the target is not
+// the default of its database, which the load table's column has: SQL Server
+// does not compare the two. It is only for a run that keeps the table; one
+// that replaces it makes the column anew. A char or varchar column's
+// collation is part of the definition, and never comes here changed.
+func collationChanged(in Input) Decision {
+	by, one, many := in.Key, "a key column", "key columns"
+	if in.Strategy == project.StrategyGroupReplace {
+		by, one, many = in.GroupBy, "a grouping column", "grouping columns"
+	}
+	t := in.Target
+	live := definition.Definition{Columns: t.Columns}
+	var names, has, alter []string
+	indexed := false
+	for _, written := range by {
+		at := live.Find(written)
+		if at < 0 {
+			continue
+		}
+		c := live.Columns[at]
+		if c.Collation == "" || t.Collation == "" || strings.EqualFold(c.Collation, t.Collation) {
+			continue
+		}
+		names, has = append(names, c.Name), append(has, c.Name+" has "+c.Collation)
+		null := "NOT NULL"
+		if c.Nullable {
+			null = "NULL"
+		}
+		alter = append(alter, fmt.Sprintf("ALTER COLUMN %s %s COLLATE %s %s", sqltext.Bracket(c.Name), c.Type, t.Collation, null))
+		if t.ClusteredIndex != nil && slices.ContainsFunc(t.ClusteredIndex.Columns, func(name string) bool { return strings.EqualFold(name, c.Name) }) {
+			indexed = true
+		}
+	}
+	if names == nil {
+		return Decision{}
+	}
+	what := "column " + names[0] + ", " + one
+	if len(names) > 1 {
+		what = "columns " + strings.Join(names, ", ") + ", " + many
+	}
+	first := ""
+	if indexed {
+		first = fmt.Sprintf("drop its clustered index %s, which the next run builds again as the pipeline declares it, and then ", t.ClusteredIndex.Name)
+	}
+	return blocked(engine.BlockCollationChanged,
+		"the rows of %s cannot be matched by %s: %s there, and the extract is loaded with the default collation of the database, %s, and SQL Server does not compare the two; give the table that collation again: %salter it with %s",
+		t.Name, what, strings.Join(has, " and "), t.Collation, first, strings.Join(alter, ", and in a statement of its own "))
 }
 
 // held is the rows a target holds, in words: the count when it is known.

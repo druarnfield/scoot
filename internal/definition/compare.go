@@ -101,18 +101,21 @@ func AddColumn(table Table, c Column) string {
 // Server's metadata gives them: each type as T-SQL writes it, and its own
 // nullability. A char or varchar column's type includes its effective
 // collation, because the collation fixes which characters the column can
-// hold. An nchar or nvarchar column's does not: scoot never writes a
-// collation on one, and its collation is never compared. A type scoot never
-// writes is given by name, so it differs from every type scoot would write.
+// hold. An nchar or nvarchar column's does not, because scoot never writes a
+// collation on one: it is the column's Collation, which is no part of the
+// definition. A type scoot never writes is given by name, so it differs from
+// every type scoot would write.
 func OfLiveTable(columns []source.Column) Definition {
 	var def Definition
 	for _, c := range columns {
-		typ := sqlServerTypeText(c)
+		column := Column{Name: c.Name, Type: sqlServerTypeText(c), Nullable: c.Nullable}
 		switch strings.ToLower(c.Type) {
 		case "char", "varchar":
-			typ = collated(typ, c.Collation)
+			column.Type = collated(column.Type, c.Collation)
+		case "nchar", "nvarchar":
+			column.Collation = c.Collation
 		}
-		def.Columns = append(def.Columns, Column{Name: c.Name, Type: typ, Nullable: c.Nullable})
+		def.Columns = append(def.Columns, column)
 	}
 	return def
 }

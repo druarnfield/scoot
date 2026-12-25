@@ -191,6 +191,8 @@ Each of these fails the pipeline run with the target untouched, on a first run t
 - **No other run replaces such a key,** not even one that reads every row for a reason of its own, such as a new column.
 - **Where the target's collation tells the keys apart,** they are two rows in the target, and nothing stops. A `table` pipeline carries the collation of a `char` or `varchar` source column to the target; every other text column has the database's default.
 
+**Leave the collation of a key or grouping column as scoot made it.** SQL Server does not compare two columns with different collations. If an `nchar` or `nvarchar` key column of the target, or a grouping column of `group_replace`, no longer has the default collation of its database, `plan` and `run` stop with `collation_changed` before a row is read. The message gives the `ALTER COLUMN` that puts it right, and names the clustered index if you must drop that first; the next run builds it again. `--full-refresh` is no way out here, because it normally keeps the table.
+
 What a merge does not do:
 
 - **A row deleted at the source stays** in the target, and so **the old row of a key changed at the source stays** beside the new one. Only a full refresh takes them out, and it also takes out every row the source no longer has.
