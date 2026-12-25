@@ -228,11 +228,30 @@ Only a pipeline run that `failed` counts as a failure here: an `interrupted` one
 - **An entry is what the target had after the run.** An empty extract under append, group replace or merge leaves a definition change waiting, and the change is recorded by the run that makes it.
 - **It only informs.** `plan` and `run` compare with the table itself. A last entry that cannot be read, because it was edited by hand, is a warning in the log: the run goes on and records a new entry, which is not shown as a change.
 
+**How the target's rows were loaded** is the block `Load state of the target`: what is recorded that the next run goes on from.
+
+| Line | What it says |
+|---|---|
+| `key` | The merge key of the last successful pipeline run into the target |
+| `watermark column`, `watermark` | The column a merge reads past, and the recorded value: the next run reads from it, less any overlap. `plan` says from where |
+| `watermark: no value yet` | A merge has found no value to record, so the next run reads every row |
+| `written` | When the record was written, and by which run. That run may have been pruned from the run record |
+| `no watermark is recorded` | A merge with a key and no watermark recorded |
+| `damaged` | The record cannot be read, and why. See [Scoot's records](#scoots-records) for what it stops and the way out. `status` still exits 0 and shows everything else |
+| `a run is writing it now` | A run holds the record and has not committed it. `status` does not wait for it: ask again |
+
+- **There is no block where nothing is recorded:** a target loaded by another strategy with no damaged record, or one no pipeline run has loaded yet.
+- **It is the target's,** as the target definition is: a renamed pipeline shows it, and a pipeline given another target shows that one's from its first pipeline run into it. Until then the view still names the old target.
+- **It is true only while scoot is the target's only writer.** Changing it by hand is tolerated, not supported: see [Scoot's records](#scoots-records).
+- **Plain `status` does not show it,** and nor do `--runs` and `--run`.
+
 **A pipeline that has left the project** is shown from its records, and the text says so. A name that has neither a file in the project nor a record in the environment is the error `unknown_pipeline`, with exit code 2. After a pipeline is renamed, each name has its own pipeline runs, and both show the definitions of the one target.
 
 With `--format json` the view is the `history` object of the same document, where `pipelines` and `runs` are then `[]`; in every other view `history` is `null`. Its `pipeline_runs` have the fields of a pipeline in plain `status`, with `last_success_at` always `null`. Its `failure` is `null` when the pipeline has not failed since it last succeeded. In it `declaration_changed` is `true` or `false`, or `null` where it cannot be told: `not_recorded` then names it when an older engine is why.
 
 Its `definition_history` has every column of each definition, where the text has only what changed: `columns`, each with its `type`, `nullable` and `source_type`, and `clustered_index`, `null` for a heap. `changes` is what changed since the entry that `compared_with` numbers. That is `null`, and `changes` is `[]`, for the first entry, for one that cannot be read, which says why in `unreadable`, and for the one after it.
+
+Its `load_state` is `null` where the text has no block, and otherwise has `key` (`[]` for none), `watermark`, `damaged` and `being_written`. `watermark` is `null` or has `column`, `value` (`null` for no value yet), `run_id` and `written_at`; `damaged` is `null` or says why. The stored document is never in it. In a database with `READ_COMMITTED_SNAPSHOT` on, a record that a run holds is shown as it was before that run, and `being_written` is `false`.
 
 `--runs`, `--run`, `--select` and `--exclude` do not go with `--history`: each is a usage error. It writes nothing and exits 0 whatever outcomes it shows, and a pipeline run whose process died shows as `interrupted`.
 

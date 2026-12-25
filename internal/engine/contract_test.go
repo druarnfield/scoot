@@ -154,7 +154,9 @@ func TestEveryJSONDocumentKeepsEveryFieldName(t *testing.T) {
 		{"a block", engine.Block{}, []string{"code", "message"}},
 		{"the status result", engine.StatusResult{}, []string{"project", "environment", "state_schema_exists", "run", "pipelines", "runs", "history"}},
 		{"a run in the list of recent runs", engine.ListedRun{}, []string{"run_id", "outcome", "run_key", "started_at", "duration_ms"}},
-		{"the history of a status", engine.PipelineHistory{}, []string{"pipeline", "target", "in_project", "failure", "definition_history", "pipeline_runs"}},
+		{"the history of a status", engine.PipelineHistory{}, []string{"pipeline", "target", "in_project", "failure", "definition_history", "load_state", "pipeline_runs"}},
+		{"the load state of a history", engine.LoadState{}, []string{"key", "watermark", "damaged", "being_written"}},
+		{"a recorded watermark", engine.RecordedWatermark{}, []string{"column", "value", "run_id", "written_at"}},
 		{"an entry of a definition history", engine.DefinitionEntry{}, []string{
 			"entry", "run_id", "recorded_at", "unreadable", "columns", "clustered_index", "compared_with", "changes",
 		}},

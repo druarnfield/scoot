@@ -2,6 +2,12 @@ scoot status   project sales   environment prod   0 pipeline runs
 Pipeline fact_orders   target dw.sales.fact_orders
 It has never run in this environment.
 
+Load state of the target
+    key: order_id, line_no
+    watermark column: changed_at
+    watermark: 2024-03-03 23:58:12.500000
+    written 2024-03-04 02:03:19 by run 0190a2b4-0000-7000-8000-000000000002
+
 Target definition, newest first
 RECORDED (UTC)       RUN
 2024-02-01 02:00:09  0190a2b4-0000-7000-8000-000000000101
