@@ -17,6 +17,7 @@ import (
 	"github.com/druarnfield/scoot/internal/numtext"
 	"github.com/druarnfield/scoot/internal/plan"
 	"github.com/druarnfield/scoot/internal/project"
+	"github.com/druarnfield/scoot/internal/source"
 	"github.com/druarnfield/scoot/internal/sqltext"
 	"github.com/druarnfield/scoot/internal/state"
 )
@@ -331,6 +332,19 @@ func (r *run) stages(ctx context.Context) *failure {
 		// Best effort: the stage table goes with the DuckDB if this fails.
 		_, _ = r.DB.ExecContext(context.WithoutCancel(ctx), "DROP TABLE IF EXISTS "+sqltext.DuckName(stage))
 	}()
+	// Where a merge starts to read, and a warning when that is not where the
+	// author would expect it.
+	for _, w := range decision.Warnings {
+		r.warn("%s", w.Message)
+	}
+	if w := decision.Watermark; w != nil {
+		r.result.Watermark = &engine.RunWatermark{PlanWatermark: *w.Result()}
+		if w.From != nil {
+			if err := facts.StartAt(source.Start{Column: w.Column, Value: *w.From}); err != nil {
+				return failWith(engine.FailExtractFailed, err, "the read of %s could not be started at the watermark", facts.Input.Source.Object)
+			}
+		}
+	}
 	started := time.Now()
 	var extracted atomic.Int64
 	stop := r.progress(engine.StageExtract, started, &extracted)
@@ -358,6 +372,13 @@ func (r *run) stages(ctx context.Context) *failure {
 		return fail(engine.FailEmptyExtract,
 			"the extract is empty, and the full refresh of %s would discard %s of %s and load nothing: a full refresh fails on an empty extract as a full pipeline does",
 			r.Pipeline.Name, held, target)
+	}
+
+	// The watermark is taken from the extract as it was read: the check
+	// converts each column with a declared type, which can round it.
+	watermark, err := r.takeWatermark(ctx, stage, decision.Watermark)
+	if err != nil {
+		return fail(engine.FailExtractFailed, "the watermark could not be taken from the extract: %v", err)
 	}
 
 	// Check: the staged extract against the target definition, in DuckDB.
@@ -475,6 +496,9 @@ func (r *run) stages(ctx context.Context) *failure {
 		err = state.RecordTarget(ctx, control, managed, r.RunID)
 	}
 	if err == nil {
+		err = state.ReplaceLoadState(ctx, control, r.Project, target.Key(), r.Pipeline.Name, r.RunID, watermark)
+	}
+	if err == nil {
 		err = r.recordDefinition(ctx, control, recorded, definitionAfter(facts.Input.Target, decision, swap, loadDef, moves))
 	}
 	if err == nil {
@@ -513,6 +537,9 @@ func (r *run) stages(ctx context.Context) *failure {
 	// The change summary is the result's once it is committed.
 	r.result.RowsInserted, r.result.RowsDeleted, r.result.GroupsReplaced = &change.inserted, &change.deleted, change.groups
 	r.result.ApplyMS = &applyMS
+	if watermark != nil {
+		r.result.Watermark.Value = watermark.Value
+	}
 	r.emit(engine.StageApply, applyMS, change.inserted)
 	return nil
 }

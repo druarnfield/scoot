@@ -180,7 +180,10 @@ type PipelineFile struct {
 	Strategy string   `yaml:"strategy" scoot:"required"`
 	GroupBy  []string `yaml:"group_by"`
 	// Key is a merge pipeline's: the columns that identify one row.
-	Key            []string                   `yaml:"key"`
+	Key []string `yaml:"key"`
+	// Watermark is the column a merge pipeline reads on from: each extract
+	// starts at the greatest value the one before it found there.
+	Watermark      string                     `yaml:"watermark"`
 	Tags           []string                   `yaml:"tags" pattern:"^[a-z][a-z0-9_]*$" maxLength:"64"`
 	Protected      bool                       `yaml:"protected" default:"false"`
 	AllowEmpty     bool                       `yaml:"allow_empty" default:"false"`

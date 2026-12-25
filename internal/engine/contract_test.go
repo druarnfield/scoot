@@ -34,7 +34,7 @@ var codeSets = map[string][]string{
 		"multi_byte_code_page_override", "override_column_missing", "invalid_column_names",
 		"column_name_collision", "rename_column_missing", "invalid_chunk_values",
 		"invalid_clustered_index", "invalid_group_by", "missing_database", "missing_schema",
-		"invalid_key", "key_changed",
+		"invalid_key", "key_changed", "invalid_watermark",
 		// The codes of a failure while running.
 		"target_lock_held", "extract_failed", "empty_extract", "check_failed", "load_failed",
 		"lock_timeout", "apply_failed", "outcome_unknown", "state_schema_newer",
@@ -44,7 +44,8 @@ var codeSets = map[string][]string{
 	// running is what status shows of a run that has not finished.
 	"Outcome":              {"succeeded", "failed", "skipped", "interrupted", "running"},
 	"PlanOutcome":          {"would_run", "skipped", "blocked"},
-	"WarningCode":          {"unknown_string_length", "unconstrained_number", "undeclared_type"},
+	"WarningCode":          {"unknown_string_length", "unconstrained_number", "undeclared_type", "reads_every_row"},
+	"ReadReason":           {"record", "first_run", "full_refresh", "watermark_missing", "watermark_changed", "no_value_recorded"},
 	"DefinitionChangeCode": {"column_added", "column_removed", "type_changed", "nullability_changed", "clustered_index_changed", "source_type_changed"},
 	"EventKind":            {"run_started", "pipeline_started", "stage_finished", "stage_progress", "pipeline_finished", "run_finished", "log", "chunk_finished", "attempt_retried"},
 	"Stage":                {"extract", "check", "load", "apply"},
@@ -140,7 +141,11 @@ func TestEveryJSONDocumentKeepsEveryFieldName(t *testing.T) {
 		{"a pipeline's part of a plan", engine.PipelinePlan{}, []string{
 			"pipeline", "source", "source_type", "target", "strategy", "group_by", "key", "clustered_index", "outcome", "action",
 			"first_run", "grants_lost", "creates_schema", "target_rows", "definition", "definition_changes",
-			"warnings", "block", "skip",
+			"warnings", "block", "skip", "watermark",
+		}},
+		{"the watermark of a plan", engine.PlanWatermark{}, []string{"column", "recorded", "reads_from", "reason"}},
+		{"the watermark of a pipeline run", engine.RunWatermark{}, []string{
+			"column", "recorded", "reads_from", "reason", "value", "rows_without_value", "rows_ahead",
 		}},
 		{"a definition column", engine.DefinitionColumn{}, []string{"column", "type", "nullable"}},
 		{"a definition change", engine.DefinitionChange{}, []string{"change", "column", "from", "to"}},
@@ -178,7 +183,7 @@ func TestEveryJSONDocumentKeepsEveryFieldName(t *testing.T) {
 		{"the run counts", engine.RunCounts{}, []string{"succeeded", "failed", "skipped", "interrupted", "not_started"}},
 		{"a pipeline's part of a run", engine.PipelineResult{}, []string{
 			"pipeline", "target", "strategy", "key", "outcome", "skip", "error", "rows_extracted", "rows_inserted",
-			"rows_deleted", "groups_replaced", "extract_ms", "check_ms", "load_ms", "apply_ms",
+			"rows_deleted", "groups_replaced", "extract_ms", "check_ms", "load_ms", "apply_ms", "watermark",
 		}},
 		{"a pipeline error", engine.PipelineError{}, []string{"code", "message", "sql_error_number"}},
 		{"a skip", engine.Skip{}, []string{"code", "message"}},

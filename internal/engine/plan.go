@@ -80,7 +80,48 @@ type PipelinePlan struct {
 	Warnings          []Warning          `json:"warnings"`
 	Block             *Block             `json:"block"`
 	Skip              *Skip              `json:"skip"`
+	// Watermark is where a merge pipeline with a watermark would start to
+	// read; nil when it declares none, and when the pipeline is skipped or
+	// blocked.
+	Watermark *PlanWatermark `json:"watermark"`
 }
+
+// PlanWatermark is where the read of a pipeline with a watermark starts, and
+// why. A value is a string: a number in full, a date and time with six
+// decimals, a rowversion in hexadecimal.
+type PlanWatermark struct {
+	// Column is the watermark column, as the source spells it.
+	Column string `json:"column"`
+	// Recorded is the value recorded for the target; nil when there is none
+	// this read can use.
+	Recorded *string `json:"recorded"`
+	// ReadsFrom is the value the read starts from, itself included; nil when
+	// every row is read.
+	ReadsFrom *string    `json:"reads_from"`
+	Reason    ReadReason `json:"reason"`
+}
+
+// ReadReason is why a read starts where it does, from a closed set.
+type ReadReason string
+
+const (
+	// ReadFromRecord: from the recorded watermark. After every other reason
+	// every row is read.
+	ReadFromRecord ReadReason = "record"
+	ReadFirstRun   ReadReason = "first_run"
+	// ReadFullRefresh: the target's rows are discarded, and its watermark
+	// with them.
+	ReadFullRefresh ReadReason = "full_refresh"
+	// ReadWatermarkMissing: none is recorded that can be read, for instance
+	// because it was just declared.
+	ReadWatermarkMissing ReadReason = "watermark_missing"
+	// ReadWatermarkChanged: the one recorded is of another column, or of
+	// another type family.
+	ReadWatermarkChanged ReadReason = "watermark_changed"
+	// ReadNoValueRecorded: no row extracted so far had a value that could be
+	// the watermark.
+	ReadNoValueRecorded ReadReason = "no_value_recorded"
+)
 
 // PlanOutcome is what a plan says of a pipeline, from a closed set.
 type PlanOutcome string
@@ -151,6 +192,9 @@ const (
 	// WarnUndeclaredType: an SSAS column, an MDX measure, whose type the
 	// server does not declare, lands as float.
 	WarnUndeclaredType WarningCode = "undeclared_type"
+	// WarnReadsEveryRow: a merge with a watermark reads every row, because
+	// the recorded watermark is missing or not of the declared column.
+	WarnReadsEveryRow WarningCode = "reads_every_row"
 )
 
 // Block says why a pipeline cannot run. Its code is one of the block codes.

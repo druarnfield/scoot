@@ -128,13 +128,13 @@ func (o SQLServerObject) Database() string {
 // SQLServerSelect is the SELECT scoot generates to read a SQL Server table's
 // extract: every column named, in order, in SQL Server's own SQL. A char,
 // varchar or text column is cast to Unicode on the source; every other
-// column is read as it is.
-func SQLServerSelect(object SQLServerObject, columns []Column) string {
+// column is read as it is. start, when set, is where the read starts.
+func SQLServerSelect(object SQLServerObject, columns []Column, start *Start) string {
 	exprs := make([]string, len(columns))
 	for i, c := range columns {
 		exprs[i] = sqlServerRead(c)
 	}
-	return "SELECT " + strings.Join(exprs, ", ") + " FROM " + object.Quoted()
+	return "SELECT " + strings.Join(exprs, ", ") + " FROM " + object.Quoted() + sqlServerStart(start)
 }
 
 // unicodeMax is the longest nchar or nvarchar with a declared length.

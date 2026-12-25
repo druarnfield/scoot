@@ -136,6 +136,8 @@ func TestSchemasExpressEnumerations(t *testing.T) {
 	wantValid(t, "pipeline", "source: s\ntable: A.B\ntarget: a.b\nstrategy: append\n")
 	wantValid(t, "pipeline", "source: s\ntable: A.B\ntarget: a.b\nstrategy: merge\nkey: [order_id, line]\n")
 	wantInvalid(t, "pipeline", "source: s\ntable: A.B\ntarget: a.b\nstrategy: merge\nkey: order_id\n", "key")
+	wantValid(t, "pipeline", "source: s\ntable: A.B\ntarget: a.b\nstrategy: merge\nkey: [order_id]\nwatermark: changed_at\n")
+	wantInvalid(t, "pipeline", "source: s\ntable: A.B\ntarget: a.b\nstrategy: merge\nkey: [order_id]\nwatermark: [changed_at]\n", "watermark")
 	wantInvalid(t, "pipeline", "source: s\ntable: A.B\ntarget: a.b\nstrategy: full\ndepends_on: [x]\n", "depends_on")
 	wantInvalid(t, "pipeline", "source: Bad-Name\ntable: A.B\ntarget: a.b\nstrategy: full\n", "source")
 }

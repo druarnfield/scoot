@@ -1,0 +1,8 @@
+{
+  "column": "changed_at",
+  "family": "datetime",
+  "source_type": "DATE",
+  "value": null,
+  "source": "warehouse",
+  "reads": "ORDERS"
+}

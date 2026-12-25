@@ -18,3 +18,19 @@ func TestANumberIsGroupedInThreesAndCountedWithItsNoun(t *testing.T) {
 		}
 	}
 }
+
+func TestAWatermarkIsShownWithoutTheZerosThatSayNothing(t *testing.T) {
+	for value, want := range map[string]string{
+		"2026-12-20 10:00:00.000000": "2026-12-20 10:00",
+		"2026-12-20 00:00:00.000000": "2026-12-20 00:00",
+		"2026-12-20 10:00:30.000000": "2026-12-20 10:00:30",
+		"2026-12-20 10:00:00.120000": "2026-12-20 10:00:00.12",
+		"1204000":                    "1204000",
+		"-12.500":                    "-12.500",
+		"00000000000007D1":           "00000000000007D1",
+	} {
+		if got := numtext.Watermark(value); got != want {
+			t.Errorf("Watermark(%s) = %s, want %s", value, got, want)
+		}
+	}
+}

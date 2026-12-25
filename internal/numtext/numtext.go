@@ -3,6 +3,7 @@
 package numtext
 
 import (
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -30,4 +31,23 @@ func Count[N ~int | ~int64](n N, noun string) string {
 		return "1 " + noun
 	}
 	return Grouped(n) + " " + noun + "s"
+}
+
+var moment = regexp.MustCompile(`^(\d{4}-\d\d-\d\d \d\d:\d\d)(:\d\d)\.(\d{6})$`)
+
+// Watermark is a watermark's value as a message shows it: a date and time
+// without the seconds and decimals that are zero, and a number or a rowversion
+// as it is.
+func Watermark(value string) string {
+	m := moment.FindStringSubmatch(value)
+	if m == nil {
+		return value
+	}
+	switch decimals := strings.TrimRight(m[3], "0"); {
+	case decimals != "":
+		return m[1] + m[2] + "." + decimals
+	case m[2] != ":00":
+		return m[1] + m[2]
+	}
+	return m[1]
 }

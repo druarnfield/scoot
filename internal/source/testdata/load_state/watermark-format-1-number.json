@@ -1,0 +1,8 @@
+{
+  "column": "Change_No",
+  "family": "number",
+  "source_type": "NUMBER(18,2)",
+  "value": "-1204000.50",
+  "source": "warehouse",
+  "reads": "SALES.ORDER_LINES"
+}

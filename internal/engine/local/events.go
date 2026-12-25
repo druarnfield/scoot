@@ -160,7 +160,33 @@ func pipelineFinished(runID string, pr engine.PipelineResult, applied pipelineru
 		ev.Rows = pr.RowsInserted
 		ev.Message = fmt.Sprintf("succeeded: created %s with %s in %s", pr.Target, numtext.Count(*pr.RowsInserted, "row"), duration(ms))
 	}
+	if pr.Watermark != nil && pr.Outcome != nil && *pr.Outcome == engine.OutcomeSucceeded {
+		ev.Message += "; " + watermarkText(*pr.Watermark)
+	}
 	return ev
+}
+
+// watermarkText is what a pipeline run that succeeded says of its watermark:
+// what it recorded, and the rows every run will read again.
+func watermarkText(w engine.RunWatermark) string {
+	text := "no row has given a watermark on " + w.Column + " yet"
+	if w.Value != nil {
+		text = "the watermark on " + w.Column + " is " + numtext.Watermark(*w.Value)
+	}
+	var again []string
+	var rows int64
+	if n := w.RowsWithoutValue; n != nil && *n > 0 {
+		rows += *n
+		again = append(again, numtext.Grouped(*n)+" with no value there")
+	}
+	if n := w.RowsAhead; n != nil && *n > 0 {
+		rows += *n
+		again = append(again, numtext.Grouped(*n)+" dated more than a day ahead")
+	}
+	if rows > 0 {
+		text += fmt.Sprintf("; %s will be read again on every run: %s", numtext.Count(rows, "row"), strings.Join(again, ", "))
+	}
+	return text
 }
 
 // recap is a failed pipeline said again, just before the closing line.

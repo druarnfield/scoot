@@ -103,6 +103,8 @@ func Entry(in Input, d Decision) engine.PipelinePlan {
 	if d.Definition != nil {
 		entry.Warnings = append(entry.Warnings, d.Definition.Warnings...)
 	}
+	entry.Warnings = append(entry.Warnings, d.Warnings...)
+	entry.Watermark = d.Watermark.Result()
 	if d.FirstRun && d.Definition != nil {
 		entry.Definition = []engine.DefinitionColumn{}
 		for _, c := range d.Definition.Columns {

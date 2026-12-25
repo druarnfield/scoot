@@ -130,6 +130,19 @@ var migrations = [][]string{
 		// a JSON list, as group_by is. KEY is a word of T-SQL's, so the
 		// column is not called by the pipeline file's name for it.
 		`ALTER TABLE _scoot.targets ADD merge_key nvarchar(max) NULL`,
+		// How each target's rows were loaded, a row for each kind. What a
+		// document holds is a format's (internal/source/watermark.go).
+		`CREATE TABLE _scoot.load_state (
+	project nvarchar(128) NOT NULL,
+	target nvarchar(400) NOT NULL,
+	kind nvarchar(40) NOT NULL,
+	format int NOT NULL,
+	document nvarchar(max) NOT NULL,
+	pipeline nvarchar(64) NOT NULL,
+	run_id nchar(36) NOT NULL,
+	written_at datetime2(3) NOT NULL,
+	CONSTRAINT pk_scoot_load_state PRIMARY KEY NONCLUSTERED (project, target, kind)
+)`,
 	},
 }
 

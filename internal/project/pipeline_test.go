@@ -118,6 +118,30 @@ func TestStrategyAndOptionRules(t *testing.T) {
 			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: [\"\"]\n",
 			[]string{":5: key: a column name must not be empty"},
 		},
+		"merge with a watermark": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: [order_id]\nwatermark: changed_at\n",
+			nil,
+		},
+		"an empty watermark": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: [order_id]\nwatermark: \" \"\n",
+			[]string{":6: watermark: must not be empty"},
+		},
+		"a watermark under full": {
+			minimal + "watermark: changed_at\n",
+			[]string{":5: watermark: only strategy merge takes watermark"},
+		},
+		"a watermark under append": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: append\nwatermark: changed_at\n",
+			[]string{":5: watermark: only strategy merge takes watermark"},
+		},
+		"a watermark under group replace": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: group_replace\ngroup_by: [region]\nwatermark: changed_at\n",
+			[]string{":6: watermark: only strategy merge takes watermark"},
+		},
+		"a watermark on a query": {
+			"source: erp\nquery: SELECT 1 AS id\ntarget: stg.orders\nstrategy: merge\nkey: [id]\nwatermark: id\n",
+			[]string{":6: watermark: only a pipeline that reads a table can have one, not yet one that reads a query"},
+		},
 		"a key under full": {
 			minimal + "key: [order_id]\n",
 			[]string{":5: key: only strategy merge takes key"},

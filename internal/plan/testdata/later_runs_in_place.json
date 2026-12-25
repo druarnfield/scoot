@@ -31,7 +31,8 @@
       "definition_changes": [],
       "warnings": [],
       "block": null,
-      "skip": null
+      "skip": null,
+      "watermark": null
     },
     {
       "pipeline": "log_notes",
@@ -73,7 +74,8 @@
       ],
       "warnings": [],
       "block": null,
-      "skip": null
+      "skip": null,
+      "watermark": null
     },
     {
       "pipeline": "log_payments",
@@ -146,7 +148,8 @@
         "code": "definition_change_needs_full_refresh",
         "message": "the definition of dw.log.payments changed in a way an append pipeline cannot apply in place: column id changed from int NOT NULL to bigint; column amount changed from decimal(18,2) to decimal(18,4); column method (nvarchar(10)) was removed from the extract; run with --full-refresh to replace the table, which discards the 52,310 rows it holds and loads the current extract"
       },
-      "skip": null
+      "skip": null,
+      "watermark": null
     }
   ]
 }

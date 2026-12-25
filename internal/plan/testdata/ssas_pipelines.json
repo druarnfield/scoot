@@ -52,7 +52,8 @@
         }
       ],
       "block": null,
-      "skip": null
+      "skip": null,
+      "watermark": null
     },
     {
       "pipeline": "photos",
@@ -76,7 +77,8 @@
         "code": "refused_type",
         "message": "the query has a type scoot cannot carry to a target: column Photo is xsd:base64Binary; cast or drop the column in a query"
       },
-      "skip": null
+      "skip": null,
+      "watermark": null
     },
     {
       "pipeline": "sales",
@@ -144,7 +146,8 @@
         }
       ],
       "block": null,
-      "skip": null
+      "skip": null,
+      "watermark": null
     },
     {
       "pipeline": "sales_old",
@@ -168,7 +171,8 @@
         "code": "source_metadata_failed",
         "message": "the columns of the query could not be read from the source gone: xmla: the server refused the statement: 0xC1180001 Either the user, 'CORP\\reader', does not have access to the 'Sales' database, or the database does not exist."
       },
-      "skip": null
+      "skip": null,
+      "watermark": null
     },
     {
       "pipeline": "sales_shut",
@@ -192,7 +196,8 @@
         "code": "source_unreachable",
         "message": "the source shut could not be connected to: xmla: connect to ssas.corp:2383: connection refused; check its connection values and that it is up"
       },
-      "skip": null
+      "skip": null,
+      "watermark": null
     }
   ]
 }

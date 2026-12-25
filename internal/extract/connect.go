@@ -88,13 +88,22 @@ func (d *described) extract(ctx context.Context, duckTable string) (int64, error
 
 func (d *described) close() (reusable bool) { return true }
 
+// describedTable is a described source query whose SELECT scoot generates, so
+// it can be told where to start.
+type describedTable struct {
+	described
+	start *source.Start
+}
+
+func (d *describedTable) startAt(start source.Start) { d.start = &start }
+
 // catalogued is a source whose columns come from its metadata, for a source
 // object of type O and for a query alike, and whose extract is then one
 // statement: an Oracle or a SQL Server source.
 type catalogued[O any] interface {
 	TableColumns(ctx context.Context, object O) ([]source.Column, error)
 	QueryColumns(ctx context.Context, statement string) ([]source.Column, error)
-	Stage(ctx context.Context, duckTable string, object O, columns []source.Column) (int64, error)
+	Stage(ctx context.Context, duckTable string, object O, columns []source.Column, start *source.Start) (int64, error)
 	StageQuery(ctx context.Context, duckTable, statement string, columns []source.Column) (int64, error)
 	Close()
 }
@@ -132,9 +141,11 @@ func (s *cataloguedSource[O]) open(ctx context.Context, q Query, _ Options) (ope
 	case err != nil:
 		return nil, err
 	}
-	return &described{from: columns, stage: func(ctx context.Context, duckTable string) (int64, error) {
-		return s.src.Stage(ctx, duckTable, object, columns)
-	}}, nil
+	table := &describedTable{described: described{from: columns}}
+	table.stage = func(ctx context.Context, duckTable string) (int64, error) {
+		return s.src.Stage(ctx, duckTable, object, columns, table.start)
+	}
+	return table, nil
 }
 
 // check has nothing left to ask: connecting asked a trivial query.

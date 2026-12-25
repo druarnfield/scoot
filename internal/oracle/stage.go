@@ -21,12 +21,13 @@ import (
 )
 
 // Stage reads a table's rows into a new DuckDB table through the generated
-// SELECT, as one stream and one statement, and returns how many it read.
+// SELECT, as one stream and one statement, from the start when one is given,
+// and returns how many it read.
 // Each column is staged in the form its target type takes, but for a
 // timestamp of seven to nine digits, staged as the text Oracle printed.
 // Beside each column of dates is its companion (source.OracleCompanion).
 // The rows so far are counted into the context's counter (duck.CountRows).
-func (d *Database) Stage(ctx context.Context, duckTable string, object source.OracleObject, columns []source.Column) (int64, error) {
+func (d *Database) Stage(ctx context.Context, duckTable string, object source.OracleObject, columns []source.Column, start *source.Start) (int64, error) {
 	reads := make([]read, len(columns))
 	for i, flag := range source.OracleEmptyFlags(columns) {
 		c := columns[i]
@@ -40,7 +41,7 @@ func (d *Database) Stage(ctx context.Context, duckTable string, object source.Or
 			utc: timestamp && local && digits <= 6,
 		}
 	}
-	return d.stage(ctx, duckTable, source.OracleSelect(object, columns), reads, nil)
+	return d.stage(ctx, duckTable, source.OracleSelect(object, columns, start), reads, nil)
 }
 
 // read is one column of an extract, and what in the statement's result it

@@ -132,9 +132,10 @@ func oracleReadExpression(c Column) string {
 
 // OracleSelect is the SELECT scoot generates to read an Oracle table's
 // extract: every column named, in order, in Oracle's own SQL, and beside
-// each LOB its hidden column (OracleEmptyFlags).
-func OracleSelect(object OracleObject, columns []Column) string {
-	return "SELECT " + oracleSelectList(columns) + " FROM " + object.Quoted()
+// each LOB its hidden column (OracleEmptyFlags). start, when set, is where
+// the read starts.
+func OracleSelect(object OracleObject, columns []Column, start *Start) string {
+	return "SELECT " + oracleSelectList(columns) + " FROM " + object.Quoted() + oracleStart(start)
 }
 
 // OracleLocalTimestamp is the name go-ora reports for a TIMESTAMP WITH
