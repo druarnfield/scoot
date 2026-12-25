@@ -10,7 +10,8 @@
 //
 // An opened source query may be told to start at a value of one of its
 // columns before it is extracted, where the kind can add a filter to what it
-// sends: an SSAS source cannot.
+// sends: an SSAS source cannot. A statement has to be opened as Startable for
+// it, since it is then sent in another way.
 //
 // Two things are left room for and not built. A preview is the same read
 // with a row limit, one more field of Options. Browsing what a source holds
@@ -33,6 +34,12 @@ type Query struct {
 	// Exactly one of Object and Statement is set.
 	Object    string
 	Statement string
+	// Startable says the statement can be told where to start: an Oracle or a
+	// SQL Server source then sends it as the source of a SELECT, whether or not
+	// it is told, and opening one that cannot be sent so is an
+	// UnwrappableQueryError. Otherwise it is sent as written. A source object
+	// can always be told.
+	Startable bool
 
 	// Language is the statement's language, for a kind that has several.
 	Language string
@@ -120,6 +127,13 @@ type InvalidChunkValuesError struct{ err error }
 
 func (e *InvalidChunkValuesError) Error() string { return e.err.Error() }
 func (e *InvalidChunkValuesError) Unwrap() error { return e.err }
+
+// UnwrappableQueryError is why a source does not take a query opened as
+// Startable as the source of a SELECT, with what to do about it. The query
+// itself has no error: the pipeline is at fault.
+type UnwrappableQueryError struct{ problem string }
+
+func (e *UnwrappableQueryError) Error() string { return e.problem }
 
 // connected is a connected source of one kind: what each kind implements.
 type connected interface {
@@ -211,7 +225,7 @@ func (q *SourceQuery) Columns() []source.Column { return q.opened.columns() }
 func (q *SourceQuery) StartAt(start source.Start) error {
 	query, ok := q.opened.(startable)
 	if !ok {
-		return errors.New("this source query cannot be told where to start: only the read of a table can")
+		return errors.New("this source query cannot be told where to start: only the read of a table, or of a query opened to be, can")
 	}
 	query.startAt(start)
 	return nil

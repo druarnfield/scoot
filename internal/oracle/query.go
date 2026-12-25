@@ -114,6 +114,40 @@ func (d *Database) describe(ctx context.Context, sql string) ([]resultColumn, er
 // takes, given the columns QueryColumns described. The rows so far are
 // counted into the context's counter (duck.CountRows).
 func (d *Database) StageQuery(ctx context.Context, duckTable, sql string, columns []source.Column) (int64, error) {
+	return d.stageQuery(ctx, duckTable, sql, func(named []source.Column) string { return source.OracleQuery(sql, named) })
+}
+
+// CheckQueryFrom says why Oracle does not take a query as the source of a
+// SELECT: never, since QueryColumns has already sent it as one.
+func (d *Database) CheckQueryFrom(context.Context, string, []source.Column) (problem string, err error) {
+	return "", nil
+}
+
+// StageQueryFrom is StageQuery for a query read past a watermark: it is the
+// source of a SELECT of scoot's whatever its result has, from the start when
+// one is given (source.OracleQueryFrom).
+func (d *Database) StageQueryFrom(ctx context.Context, duckTable, sql string, columns []source.Column, start *source.Start) (int64, error) {
+	return d.stageQuery(ctx, duckTable, sql, func(named []source.Column) string {
+		if start == nil {
+			return source.OracleQueryFrom(sql, named, nil)
+		}
+		// The filter is written for the type the column has in Oracle: beside a
+		// DATE, a timestamp would keep Oracle from the column's index. A NUMBER
+		// staged as an unconstrained one is rounded as one is.
+		from := *start
+		from.Column.Unconstrained = strings.EqualFold(start.Column.Type, definition.UnconstrainedNumber)
+		for _, c := range named {
+			if c.Name == start.Column.Name {
+				from.Column.Type = c.Type
+			}
+		}
+		return source.OracleQueryFrom(sql, named, &from)
+	})
+}
+
+// stageQuery reads a query's rows through the statement made for it from its
+// result's columns, each Type the name go-ora reports.
+func (d *Database) stageQuery(ctx context.Context, duckTable, sql string, statementOf func(named []source.Column) string) (int64, error) {
 	d.mu.Lock()
 	described := d.described.columns
 	if d.described.sql != sql {
@@ -132,7 +166,7 @@ func (d *Database) StageQuery(ctx context.Context, duckTable, sql string, column
 	for i, c := range described {
 		named[i] = source.Column{Name: c.Name, Type: c.TypeName}
 	}
-	statement := source.OracleQuery(sql, named)
+	statement := statementOf(named)
 	reads := make([]read, len(named))
 	for i, flag := range source.OracleEmptyFlags(named) {
 		reads[i] = read{

@@ -137,6 +137,19 @@ func SQLServerSelect(object SQLServerObject, columns []Column, start *Start) str
 	return "SELECT " + strings.Join(exprs, ", ") + " FROM " + object.Quoted() + sqlServerStart(start)
 }
 
+// SQLServerQueryFrom is the statement sent to read a query's extract past a
+// watermark: a SELECT of every one of the result's columns with the author's
+// query as its source, and the filter outside it (ADR 0016). start is nil when
+// every row is read, and the query is the source of a SELECT all the same. The
+// line breaks keep a trailing -- comment of the query to itself.
+func SQLServerQueryFrom(sql string, columns []Column, start *Start) string {
+	names := make([]string, len(columns))
+	for i, c := range columns {
+		names[i] = sqltext.Bracket(c.Name)
+	}
+	return "SELECT " + strings.Join(names, ", ") + " FROM (\n" + sql + "\n) AS [scoot_query]" + sqlServerStart(start)
+}
+
 // unicodeMax is the longest nchar or nvarchar with a declared length.
 const unicodeMax = 4000
 

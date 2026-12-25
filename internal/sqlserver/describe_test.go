@@ -130,3 +130,45 @@ func TestQueryColumnsGivesTheSourcesErrorForAQueryItRejects(t *testing.T) {
 		t.Errorf("an unnamed column gave %v", err)
 	}
 }
+
+// SQL Server takes no WITH, no outer ORDER BY and nothing but one SELECT as
+// the source of a SELECT, which a query read past a watermark is. Each is
+// refused with what to do; an ORDER BY that says which rows there are, and a
+// comment at the end, are no hindrance.
+func TestAQueryThatCannotBeTheSourceOfASelectIsRefusedWithWhatToDo(t *testing.T) {
+	t.Parallel()
+	testdb.New(t)
+	src := connected(t)
+	const with, orderBy = "write the WITH as a subquery", "take the ORDER BY out"
+	for query, want := range map[string]string{
+		"WITH a AS (SELECT 1 AS id) SELECT id FROM a":              with,
+		"-- all\n;WITH a AS (SELECT 1 AS id) SELECT id FROM a":     with,
+		"WITH a AS (SELECT 1 AS id) SELECT id FROM a ORDER BY id":  with,
+		"SELECT 1 AS id ORDER BY id":                               orderBy,
+		"SELECT 1 AS id ORDER BY id;":                              orderBy,
+		"SELECT 1 AS id;":                                          "Incorrect syntax near ';'",
+		"SELECT 1 AS id OPTION (MAXDOP 1)":                         "no semicolon at its end",
+		"SET NOCOUNT ON; SELECT 1 AS id":                           "must be one SELECT",
+		"SELECT TOP 5 object_id AS id FROM sys.objects ORDER BY 1": "",
+		"SELECT 1 AS [a ] b] -- newest last":                       "",
+	} {
+		query = strings.ReplaceAll(query, "[a ] b]", "[a ]] b]")
+		columns, err := src.QueryColumns(context.Background(), query)
+		if err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+		problem, err := src.CheckQueryFrom(context.Background(), query, columns)
+		if err != nil {
+			t.Errorf("%s: %v", query, err)
+		}
+		if (problem == "") != (want == "") || !strings.Contains(problem, want) || strings.Contains(problem, "\n") {
+			t.Errorf("%s: refused with %q, want it to say %q", query, problem, want)
+		}
+	}
+	// Anything but a refusal of the statement is an error and no verdict on it.
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	if problem, err := src.CheckQueryFrom(cancelled, "SELECT 1 AS id", []source.Column{{Name: "id", Type: "int"}}); problem != "" || !errors.Is(err, context.Canceled) {
+		t.Errorf("a cancelled check gives %q, %v", problem, err)
+	}
+}

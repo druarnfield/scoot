@@ -136,7 +136,7 @@ wallet: /certs/oracle-wallet
 | `strategy` | Required, no default: `full`, `append`, `group_replace` or `merge` |
 | `group_by` | Required for group replace, an error otherwise |
 | `key` | Required for merge, an error otherwise: the list of columns that identify one row |
-| `watermark` | Optional, merge only: the column each extract reads on from. Not on an `ssas` source, and so far only with a `table` |
+| `watermark` | Optional, merge only: the column each extract reads on from. Not on an `ssas` source |
 | `duplicate_keys` | Optional, merge only: `fail`, the default, or `newest`, which needs `watermark`. [What to do with two rows of one key](#keep-the-newest-row-of-a-key) |
 | `tags` | Optional list |
 | `protected` | Optional, default false |
@@ -146,7 +146,7 @@ wallet: /certs/oracle-wallet
 
 Each part of a target name is a letter or underscore followed by letters, digits and underscores. A table name starting `scoot_load_` is refused, and no two pipelines may share a target, ignoring case, in any environment.
 
-A `query` is sent to the source exactly as written, with one exception on Oracle: a query whose result has a `CLOB`, `NCLOB`, `BLOB`, `ROWID`, `UROWID`, `JSON` or `TIMESTAMP WITH LOCAL TIME ZONE` column is sent wrapped in a `SELECT` of scoot's, which adds a hidden column for each LOB so scoot can tell NULL from empty, and reads a local-time-zone column at UTC, through `SYS_EXTRACT_UTC`. Every other query is still sent as written. A `table` is read through a `SELECT` scoot generates that names every column.
+A `query` is sent to the source exactly as written, with two exceptions. A query whose pipeline declares a [watermark](#a-query-past-a-watermark) is sent wrapped in a `SELECT` of scoot's. So is, on Oracle, a query whose result has a `CLOB`, `NCLOB`, `BLOB`, `ROWID`, `UROWID`, `JSON` or `TIMESTAMP WITH LOCAL TIME ZONE` column: that `SELECT` adds a hidden column for each LOB so scoot can tell NULL from empty, and reads a local-time-zone column at UTC, through `SYS_EXTRACT_UTC`. Every other query is still sent as written. A `table` is read through a `SELECT` scoot generates that names every column.
 
 ## Strategies
 
@@ -210,15 +210,34 @@ The **watermark** is the greatest value of one column among the rows a run extra
 | A date, or a date and time | `date`, `smalldatetime`, `datetime`, `datetime2` | `DATE`, `TIMESTAMP` |
 | A row version | `rowversion` | |
 
-`plan` and `run` refuse any other type: a string, a float, a time of day, a date with a time zone. An index on the column at the source is what makes the read cheap.
+`plan` and `run` refuse any other type: a string, a float, a time of day, a date with a time zone. In the result of an Oracle query, a `NUMBER` of more than 38 digits counts as a string. An index on the column at the source is what makes the read cheap.
 
 - **Rows that are read on every run:** those with a NULL in the column, and those dated more than a day ahead. No watermark is ever past them, so one date typed as 2062 hides nothing. The run's closing line says how many there are, so that you can correct them at the source.
 - **A column override does not change the watermark.** It is the source's value, taken before the override rounds it.
 - **It belongs to the target.** A renamed pipeline goes on from it, and a new target starts from nothing. Only a run that succeeds moves it. A full refresh reads every row and writes it anew.
 - **When none is recorded, or the one recorded is of another column,** the run warns, reads every row once and records one. `plan` says so first.
+- **When the source, the table or the query is another than the watermark was recorded from,** the run warns once and reads on from the watermark. A row the change brings in below it, for instance because a query's `WHERE` was widened, is not loaded until it changes at the source. Any edit to a query counts, a comment included; other line endings do not.
 - **An `ssas` source takes none.** Scoot would have to add a filter to the statement, and it never rewrites one. To read only recent periods there, use `group_replace` with `chunks`.
 
-What a watermark loses in silence:
+#### A query past a watermark
+
+Scoot limits a `query` or `query_file` by sending it inside a `SELECT` of its own, with the filter outside:
+
+```sql
+SELECT [order_id], [line], [changed_at] FROM (
+<your query>
+) AS [scoot_query] WHERE [changed_at] >= ...
+```
+
+It does so on every run, the first included, so that a query that cannot be sent this way is refused at once, by `plan` too.
+
+- **On SQL Server the query must be one plain `SELECT`.** Write a `WITH` as a subquery, or put it in a view. Take out an `ORDER BY` at the end, which means nothing to the target; one that belongs to a `TOP` or an `OFFSET` can stay. An `OPTION`, a semicolon at the end and a second statement are refused too.
+- **On Oracle** a `WITH` and an `ORDER BY` are fine.
+- **A limit inside the query comes first.** A query with a `TOP` or a `FETCH FIRST` picks its rows and only then are those below the watermark left out.
+- **The watermark column has to be in the query's result,** under the name `watermark` gives.
+
+#### What a watermark loses in silence
+
 
 - **A late row.** One that appears at the source with a value below the watermark is never read, for instance because its transaction was long open.
 - **A change that does not move the column.** Scoot never sees it.

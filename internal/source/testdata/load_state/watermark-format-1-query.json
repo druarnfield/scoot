@@ -1,0 +1,8 @@
+{
+  "column": "changed_at",
+  "family": "datetime",
+  "source_type": "TIMESTAMP",
+  "value": "2026-12-20 10:00:00.000000",
+  "source": "warehouse",
+  "reads": "ced4bd047a573ee9009f622e112fcf5425e2cff92757ebb23fbdb6c14d76a56d"
+}

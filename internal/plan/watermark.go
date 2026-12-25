@@ -2,6 +2,7 @@ package plan
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/druarnfield/scoot/internal/definition"
@@ -17,6 +18,8 @@ type Watermark struct {
 	Column     source.Column
 	Family     source.Family
 	SourceType string
+	// Reads is what the pipeline reads, as a watermark records it.
+	Reads string
 	// Record is the recorded watermark the run goes on from; nil when there is
 	// none for this column, and under a full refresh.
 	Record *source.Watermark
@@ -52,11 +55,13 @@ func watermarkColumn(in Input, src Source, def definition.Definition) (*Watermar
 			"the watermark of %s cannot be used: column %s is not in the extract of %s", in.Pipeline, in.Watermark, src.Object)
 	}
 	// A definition has the extract's columns, in the extract's order.
-	w := &Watermark{Column: src.Columns[at], SourceType: def.Columns[at].SourceType}
-	switch src.Type {
-	case project.SourceOracle:
+	w := &Watermark{Column: src.Columns[at], SourceType: def.Columns[at].SourceType, Reads: src.reads()}
+	switch {
+	case src.Type == project.SourceOracle && src.Query:
+		w.Family = source.OracleQueryWatermark(w.Column)
+	case src.Type == project.SourceOracle:
 		w.Family = source.OracleWatermark(w.Column)
-	case project.SourceSSAS:
+	case src.Type == project.SourceSSAS:
 		// Refused by validate: no statement can be given a filter.
 	default:
 		w.Family = source.SQLServerWatermark(w.Column)
@@ -98,10 +103,51 @@ func (d *Decision) startAt(in Input, w *Watermark) {
 		w.Reason, w.Record = engine.ReadNoValueRecorded, was
 	default:
 		w.Reason, w.Record, w.From = engine.ReadFromRecord, was, was.Value
+		d.warnOfAChangedSource(in, w)
 	}
 	if why != "" {
 		d.Warnings = append(d.Warnings, engine.Warning{Code: engine.WarnReadsEveryRow, Message: fmt.Sprintf(
 			"%s: this run reads every row of %s once and records a watermark on %s; a row it reads again replaces itself",
 			why, in.Source.Object, w.Column.Name)})
 	}
+}
+
+// reads is what the pipeline reads of the source, as a watermark records it:
+// the table as declared, or the SHA-256 of the query.
+func (s Source) reads() string {
+	if s.Query {
+		return s.QuerySHA256
+	}
+	return s.Object
+}
+
+// querySHA256 is how a watermark records a query, which no table is named as.
+var querySHA256 = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// warnOfAChangedSource warns when a read goes on from a watermark that was
+// recorded from another source, table or query. The read is the usual one: a
+// row the change brings in above the watermark is read, and one below it is
+// not, which nothing else would say.
+func (d *Decision) warnOfAChangedSource(in Input, w *Watermark) {
+	was, src := w.Record, in.Source
+	if was.Source == src.Name && was.Reads == w.Reads {
+		return
+	}
+	wasQuery := querySHA256.MatchString(was.Reads)
+	var changed string
+	if src.Query && wasQuery && was.Source == src.Name {
+		changed = fmt.Sprintf("%s is not the text the watermark of %s was recorded from (an edited comment counts)", src.Object, in.Target.Name)
+	} else {
+		before, now := was.Reads, src.Object
+		if wasQuery {
+			before = "a query"
+		}
+		if was.Source != src.Name {
+			before += " of the source " + was.Source
+			now += " of the source " + src.Name
+		}
+		changed = fmt.Sprintf("what %s reads was %s when the watermark of %s was recorded, and is now %s", in.Pipeline, before, in.Target.Name, now)
+	}
+	d.Warnings = append(d.Warnings, engine.Warning{Code: engine.WarnSourceChanged, Message: changed +
+		": this run reads on from the watermark, and a row the change brings in below it is not loaded until it changes"})
 }

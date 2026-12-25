@@ -326,7 +326,7 @@ func (r *run) stages(ctx context.Context) *failure {
 	}
 
 	// Extract: the source's rows are read into DuckDB as one stream, through
-	// the generated SELECT or the author's query as written.
+	// the generated SELECT or the author's query, as written or inside one.
 	stage := "stage_" + r.Name
 	defer func() {
 		// Best effort: the stage table goes with the DuckDB if this fails.

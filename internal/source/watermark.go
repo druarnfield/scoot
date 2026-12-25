@@ -53,8 +53,21 @@ func OracleWatermark(c Column) Family {
 	return ""
 }
 
-// Start says where the read of a table starts: at a value of one of its
-// columns, that value included. The value is a Watermark's.
+// OracleQueryWatermark is the same for a column of an Oracle query, whose Type
+// is the DuckDB type it is read as. A VARCHAR is none, whatever it was in
+// Oracle: a FLOAT and a timestamp with a time zone are read as one too.
+func OracleQueryWatermark(c Column) Family {
+	switch {
+	case c.Type == "BIGINT", strings.HasPrefix(c.Type, "DECIMAL("):
+		return FamilyNumber
+	case c.Type == "TIMESTAMP":
+		return FamilyDatetime
+	}
+	return ""
+}
+
+// Start says where the read of a table or a query starts: at a value of one of
+// its columns, that value included. The value is a Watermark's.
 type Start struct {
 	Column Column
 	Value  string
@@ -146,7 +159,7 @@ type Watermark struct {
 	// hexadecimal.
 	Value *string
 	// Source is the source's name, and Reads what was read of it: the table
-	// as the pipeline declares it.
+	// as the pipeline declares it, or the SHA-256 of the query's text.
 	Source, Reads string
 }
 

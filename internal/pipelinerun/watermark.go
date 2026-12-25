@@ -30,7 +30,7 @@ func (r *run) takeWatermark(ctx context.Context, stage string, from *plan.Waterm
 	}
 	keeps := &source.Watermark{
 		Column: from.Column.Name, Family: from.Family, SourceType: from.SourceType,
-		Source: r.Source.Name, Reads: r.Pipeline.File.Table,
+		Source: r.Source.Name, Reads: from.Reads,
 	}
 	greatest, withoutValue, ahead, err := greatestValue(ctx, r.DB, stage, from.Column, from.Family, time.Now().UTC().Add(aheadAllowed))
 	if err != nil {

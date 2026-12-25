@@ -33,6 +33,11 @@ func TestWhichColumnsCanCarryAWatermark(t *testing.T) {
 			"TIMESTAMP(6) WITH LOCAL TIME ZONE": none, "TIMESTAMP(6) WITH TIME ZONE": none,
 			"VARCHAR2": none, "CHAR": none, "FLOAT": none, "BINARY_FLOAT": none, "BINARY_DOUBLE": none, "RAW": none, "BOOLEAN": none,
 		}},
+		// A query's columns are described by the DuckDB types they are read as.
+		"an Oracle query": {source.OracleQueryWatermark, map[string]source.Family{
+			"BIGINT": source.FamilyNumber, "DECIMAL(9,2)": source.FamilyNumber, "DECIMAL(38,10)": source.FamilyNumber, "TIMESTAMP": source.FamilyDatetime,
+			"TIMESTAMP WITH TIME ZONE": none, "VARCHAR": none, "JSON": none, "FLOAT": none, "DOUBLE": none, "BLOB": none, "BOOLEAN": none, "INTERVAL": none,
+		}},
 	} {
 		for typ, want := range c.types {
 			if got := c.family(source.Column{Name: "c", Type: typ}); got != want {
@@ -98,6 +103,36 @@ func TestTheFilterOfEachTypeStartsAtTheValue(t *testing.T) {
 	}
 }
 
+// A query that is read past a watermark is the source of a SELECT of every one
+// of its columns, with the filter outside it (ADR 0016), and with no filter
+// when every row is read. The line breaks keep a trailing comment of the query
+// to itself.
+func TestAQueryReadPastAWatermarkIsTheSourceOfASelect(t *testing.T) {
+	const query = "SELECT * FROM t -- newest last"
+	columns := []source.Column{{Name: "id", Type: "int"}, {Name: "a ] b", Type: "varchar", Length: 5, Collation: "Latin1_General_100_CI_AS_SC_UTF8"}, {Name: "n", Type: "bigint", Nullable: true}}
+	const mssql = "SELECT [id], [a ]] b], [n] FROM (\n" + query + "\n) AS [scoot_query]"
+	if got := source.SQLServerQueryFrom(query, columns, nil); got != mssql {
+		t.Errorf("SQL Server, every row:\n got %s\nwant %s", got, mssql)
+	}
+	if got, want := source.SQLServerQueryFrom(query, columns, &source.Start{Column: columns[2], Value: "5"}), mssql+" WHERE [n] >= CAST(N'5' AS bigint) OR [n] IS NULL"; got != want {
+		t.Errorf("SQL Server, from a value:\n got %s\nwant %s", got, want)
+	}
+
+	columns = []source.Column{{Name: "ID", Type: "NUMBER"}, {Name: "Body", Type: "CLOB"}, {Name: "TL", Type: "TIMESTAMP WITH LOCAL TIME ZONE"}, {Name: "D", Type: "DATE", Nullable: true}}
+	const ora = `SELECT "ID", "Body", NVL2("Body", 0, 1) AS "SCOOT_EMPTY_2", SYS_EXTRACT_UTC("TL") AS "TL", "D" FROM (` + "\n" + query + "\n)"
+	if got := source.OracleQueryFrom(query, columns, nil); got != ora {
+		t.Errorf("Oracle, every row:\n got %s\nwant %s", got, ora)
+	}
+	if got, want := source.OracleQueryFrom(query, columns, &source.Start{Column: columns[3], Value: "2026-12-20 10:00:00.000000"}),
+		ora+` WHERE "D" >= TO_DATE('2026-12-20 10:00:00', 'YYYY-MM-DD HH24:MI:SS') OR "D" IS NULL`; got != want {
+		t.Errorf("Oracle, from a value:\n got %s\nwant %s", got, want)
+	}
+	// Where a query with no watermark would be sent as written, this is not.
+	if got, want := source.OracleQueryFrom(query, columns[:1], nil), `SELECT "ID" FROM (`+"\n"+query+"\n)"; got != want {
+		t.Errorf("Oracle, plain columns:\n got %s\nwant %s", got, want)
+	}
+}
+
 func text(s string) *string { return &s }
 
 // savedWatermarks are the watermarks the documents in testdata/load_state
@@ -124,6 +159,10 @@ var savedWatermarks = map[int]map[string]source.Watermark{
 		},
 		"watermark-format-1-no-value.json": {
 			Column: "changed_at", Family: source.FamilyDatetime, SourceType: "DATE", Source: "warehouse", Reads: "ORDERS",
+		},
+		"watermark-format-1-query.json": {
+			Column: "changed_at", Family: source.FamilyDatetime, SourceType: "TIMESTAMP", Value: text("2026-12-20 10:00:00.000000"),
+			Source: "warehouse", Reads: "ced4bd047a573ee9009f622e112fcf5425e2cff92757ebb23fbdb6c14d76a56d",
 		},
 	},
 }

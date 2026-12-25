@@ -125,6 +125,9 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 			Unreachable: s.Unreachable,
 		},
 	}}
+	if facts.Input.Source.Query {
+		facts.Input.Source.QuerySHA256 = s.Pipeline.QuerySHA256()
+	}
 	if file.Strategy == project.StrategyGroupReplace {
 		facts.Input.GroupBy = file.GroupBy
 	}
@@ -229,9 +232,13 @@ func (f *Facts) readSource(ctx context.Context, s Subject) {
 		TimeLimit: s.Pipeline.OwnTimeLimit(), Once: s.ColumnsOnly, Progress: s.Progress,
 	})
 	var invalid *extract.InvalidChunkValuesError
+	var unwrappable *extract.UnwrappableQueryError
 	switch {
 	case errors.As(err, &invalid):
 		f.Input.Source.InvalidChunkValues = invalid.Error()
+		return
+	case errors.As(err, &unwrappable):
+		f.Input.Source.Unwrappable = unwrappable.Error()
 		return
 	case err != nil:
 		f.Input.Source.MetadataError = err.Error()
@@ -250,7 +257,10 @@ func (f *Facts) readSource(ctx context.Context, s Subject) {
 func queryOf(p *project.Pipeline) extract.Query {
 	q := extract.Query{
 		Object: p.File.Table, Statement: p.SQL, Language: p.Language,
-		Rename: p.File.Rename, Overrides: overrides(p.File),
+		// On every run, the first included: a query that cannot be told where to
+		// start is refused at once and not on the second run.
+		Startable: p.File.Table == "" && p.File.Watermark != "",
+		Rename:    p.File.Rename, Overrides: overrides(p.File),
 	}
 	if chunks := p.File.Chunks; chunks != nil {
 		q.Chunks = &extract.Chunks{Type: chunks.Type, Values: chunks.Values, Statement: p.ValuesStatement}

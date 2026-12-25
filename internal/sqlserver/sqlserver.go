@@ -68,6 +68,18 @@ func (s *Source) Stage(ctx context.Context, duckTable string, object source.SQLS
 	return s.session.Stage(ctx, duckTable, source.SQLServerSelect(object, columns, start), nil)
 }
 
+// CheckQueryFrom says why SQL Server does not take a query as the source of a
+// SELECT, which StageQueryFrom sends it as (the function CheckQueryFrom).
+func (s *Source) CheckQueryFrom(ctx context.Context, tsql string, columns []source.Column) (problem string, err error) {
+	return CheckQueryFrom(ctx, s.session, tsql, columns)
+}
+
+// StageQueryFrom is StageQuery for a query read past a watermark: it is the
+// source of a SELECT of scoot's, from the start when one is given.
+func (s *Source) StageQueryFrom(ctx context.Context, duckTable, tsql string, columns []source.Column, start *source.Start) (int64, error) {
+	return s.StageQuery(ctx, duckTable, source.SQLServerQueryFrom(tsql, columns, start), columns)
+}
+
 // StageQuery is Stage for a query its author wrote, which is sent as written.
 // columns is the query as QueryColumns described it: the read must be told
 // which of them is a char, since a char in a _UTF8 collation arrives as an
