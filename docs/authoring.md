@@ -186,7 +186,9 @@ Each of these fails the pipeline run with the target untouched, on a first run t
 
 - **Any difference counts:** case, accents, width, and spaces at the end, which SQL Server ignores under every collation. The two values are compared exactly as the target's column stores them. For the same reason a `varbinary` key that differs only by zero bytes at the end stops the run, and so does a `float` or `real` key that is zero with another sign.
 - **Where the source holds both keys,** they are two rows. Tell them apart in the query, or add a column to the key that does.
-- **Where the source only writes the key in another way now,** for instance because it began to pad its codes with spaces, run with `--full-refresh`. That discards the target's rows and loads the current extract. A `protected` pipeline is skipped under it, so take the protection out first.
+- **Where the source only writes the key in another way now,** for instance because it began to pad its codes with spaces, run once with [`--reread`](operations.md#reading-every-row-again). It reads every row of the source, so if the source holds both keys the run fails on them. If it does not fail, the row the target holds is replaced, with a warning that shows up to five such keys. It works on a `protected` pipeline and on a merge with no watermark.
+- **The risk of that reread:** a source that has purged `a1` and now holds another row `A1` looks the same as one that writes `a1` in another way. Then `a1` is lost. The same holds for a query that leaves `a1` out. Look at the keys the error shows before you run it.
+- **No other run replaces such a key,** not even one that reads every row for a reason of its own, such as a new column.
 - **Where the target's collation tells the keys apart,** they are two rows in the target, and nothing stops. A `table` pipeline carries the collation of a `char` or `varchar` source column to the target; every other text column has the database's default.
 
 What a merge does not do:
@@ -215,11 +217,11 @@ The **watermark** is the greatest value of one column among the rows a run extra
 
 - **Rows that are read on every run:** those with a NULL in the column, and those dated more than a day ahead. No watermark is ever past them, so one date typed as 2062 hides nothing. The run's closing line says how many there are, so that you can correct them at the source. Under [`duplicate_keys: newest`](#keep-the-newest-row-of-a-key) either one fails the run instead.
 - **A column override does not change the watermark.** It is the source's value, taken before the override rounds it.
-- **It belongs to the target.** A renamed pipeline goes on from it, and a new target starts from nothing. Only a run that succeeds moves it. A full refresh reads every row and writes it anew.
+- **It belongs to the target.** A renamed pipeline goes on from it, and a new target starts from nothing. Only a run that succeeds moves it. A full refresh and a [reread](operations.md#reading-every-row-again) read every row and write it anew.
 - **You can add, move or drop it at any time.** When none is recorded, or the one recorded is of another column, the run warns, reads every row once and records one. `plan` says so first. A merge that no longer declares it reads every row on every run.
 - **A new column in the extract is filled for old rows too.** The run that adds it to the target warns and reads every row once. Rows the source no longer has keep NULL there.
 - **The column may change type at the source** within the same line of the table above, from `datetime` to `datetime2` for instance, and the next run reads on. The target's own column must not change with it: pin its type under `columns`. If the new type is too narrow for the recorded value, the run warns and reads every row once.
-- **When the source, the table or the query is another than the watermark was recorded from,** the run warns once and reads on from the watermark. A row the change brings in below it, for instance because a query's `WHERE` was widened, is not loaded until it changes at the source. Any edit to a query counts, a comment included; other line endings do not.
+- **When the source, the table or the query is another than the watermark was recorded from,** the run warns once and reads on from the watermark. A row the change brings in below it, for instance because a query's `WHERE` was widened, is not loaded until it changes at the source, or until you run once with [`--reread`](operations.md#reading-every-row-again). Any edit to a query counts, a comment included; other line endings do not.
 - **An `ssas` source takes none.** Scoot would have to add a filter to the statement, and it never rewrites one. To read only recent periods there, use `group_replace` with `chunks`.
 
 #### A query past a watermark
@@ -244,7 +246,7 @@ It does so on every run, the first included, so that a query that cannot be sent
 - **A late row.** One that appears at the source with a value below the watermark is never read, for instance because its transaction was long open. An [overlap](#catch-late-rows-with-an-overlap) catches those that are not later than it.
 - **A change that does not move the column.** Scoot never sees it.
 - **With a `rowversion`, any row that commits late.** SQL Server gives the value when the row is written and not when it is committed, so a row committed after a later one was read is behind the watermark. A `rowversion` takes no overlap.
-- **With a number, every row below one that is far too large.** A date far ahead is passed over; a number cannot be told from a good one. A single row numbered 999999999 becomes the watermark and hides every later row below it. The closing line and `plan` show the value. To repair it, correct the row at the source and then have every row read again: take `watermark` out of the pipeline for one run, which discards nothing, and put it back.
+- **With a number, every row below one that is far too large.** A date far ahead is passed over; a number cannot be told from a good one. A single row numbered 999999999 becomes the watermark and hides every later row below it. The closing line and `plan` show the value. To repair it, correct the row at the source and then run once with `--reread`.
 
 #### Catch late rows with an overlap
 
@@ -277,7 +279,7 @@ The number is from 1 to 999,999. `validate` checks how it is written; `plan` and
 - **With no overlap nothing is counted,** because nothing below the watermark is read. Nor is it by a run that reads every row.
 - **An override that rounds the watermark column hides some late changes.** The furthest is measured from the source's value, but whether the target holds a row already is told by its rounded one. A changed row whose old and new values round to the same is not counted. It is loaded all the same.
 
-**A row later than the overlap is lost in silence.** Neither the next run nor a later one reads it, unless you widen the overlap or the row changes again, and nothing says so. Give an overlap longer than the longest transaction that writes to the source, with room to spare: the price is only the rows read again. A change that does not move the watermark column is not caught by any overlap.
+**A row later than the overlap is lost in silence.** Neither the next run nor a later one reads it, unless you widen the overlap or the row changes again, and nothing says so. Give an overlap longer than the longest transaction that writes to the source, with room to spare: the price is only the rows read again. A change that does not move the watermark column is not caught by any overlap. A run with [`--reread`](operations.md#reading-every-row-again) loads the rows that were missed.
 
 #### Keep the newest row of a key
 
@@ -302,6 +304,10 @@ For a source that keeps every version of a row. Where one extract holds a key mo
 `--full-refresh` discards each selected target's rows and loads the current extract, whatever the strategy. It changes nothing for a `full` pipeline and nothing for a first run. A `protected: true` pipeline is skipped under it. An empty extract fails under it as under full.
 
 **A self-scoping query and a full refresh do not mix.** A query that reads only recent periods (`WHERE load_date >= SYSDATE - 7`) leaves only those periods in the target after a full refresh, because the rows it discards are not read again. Give a query that must survive a full refresh the whole history, or mark its pipeline `protected`.
+
+### Reread
+
+`--reread` reads every row again and discards nothing. Under merge it passes over the recorded watermark, which is how to load rows that a watermark missed. Under `full` and `group_replace` every run reads every row already, and it changes nothing there. A run that selects an `append` pipeline is refused as a whole, because its rows would be loaded twice, and so is `--reread` with `--full-refresh`. A `protected: true` pipeline is reread like any other. [When to use it, and what to know](operations.md#reading-every-row-again).
 
 ### First runs, guards and definition changes
 

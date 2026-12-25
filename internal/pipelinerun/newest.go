@@ -112,16 +112,21 @@ func (n *newestRow) ranked(def definition.Definition, extractNames []string) (de
 	return def, append(append([]string{}, extractNames...), n.rank)
 }
 
+// by is the column of the load table whose greatest value is the newest row.
+// def is that table's definition, with the rank where there is one.
+func (n *newestRow) by(def definition.Definition) string {
+	if n.rank != "" {
+		return n.rank
+	}
+	return def.Spelled([]string{n.column})[0]
+}
+
 // keepNewest leaves in the filled load table the newest row of each key, and
 // every row that ties for it, and returns how many it deleted. The server is
 // asked, because only it compares keys as the target does. The rank then goes:
 // the load table may become the target.
 func (r *run) keepNewest(ctx context.Context, load definition.Table, def definition.Definition, key []string, n *newestRow) (int64, *failure) {
-	by := def.Spelled([]string{n.column})[0]
-	if n.rank != "" {
-		by = n.rank
-	}
-	older, err := r.Environment.Exec(ctx, definition.KeepNewest(load, key, by))
+	older, err := r.Environment.Exec(ctx, definition.KeepNewest(load, key, n.by(def)))
 	if err == nil && n.rank != "" {
 		_, err = r.Environment.Exec(ctx, definition.DropColumn(load, n.rank))
 	}

@@ -156,6 +156,9 @@ var migrations = [][]string{
 		`ALTER TABLE _scoot.pipeline_runs ADD
 	late_rows bigint NULL,
 	furthest_late float NULL`,
+		// Whether a reread was asked for. No engine before this column could
+		// reread, so for their runs "no" is what happened and not a guess.
+		`ALTER TABLE _scoot.runs ADD reread bit NOT NULL CONSTRAINT df_scoot_runs_reread DEFAULT 0`,
 	},
 }
 

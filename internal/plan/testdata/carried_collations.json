@@ -2,6 +2,7 @@
   "project": "people_dw",
   "environment": "prod",
   "full_refresh": false,
+  "reread": false,
   "run_key": null,
   "state_schema_exists": true,
   "summary": {

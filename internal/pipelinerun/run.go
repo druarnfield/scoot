@@ -42,6 +42,9 @@ type Request struct {
 	// FullRefresh says the run is a full refresh: the target's rows are
 	// discarded and the current extract loaded, whatever the strategy.
 	FullRefresh bool
+	// Reread says the run is a reread: every row is read again, whatever is
+	// recorded, and none is discarded.
+	Reread bool
 	// CreateSchemas, LoadConnections and LockWait are the environment's
 	// settings. LockWait is how long the control transaction waits for a
 	// lock a reader holds before the pipeline run fails.
@@ -285,7 +288,7 @@ func (r *run) stages(ctx context.Context) *failure {
 	facts, err := Inspect(ctx, Subject{
 		Environment: r.Environment, Records: state.WithLockWait(r.Environment, r.LockWait), Project: r.Project, StateSchemaExists: true,
 		Pipeline: r.Pipeline, Source: r.Source, Connection: conn, Unreachable: unreachable,
-		Target: target, CreateSchemas: r.CreateSchemas, FullRefresh: r.FullRefresh,
+		Target: target, CreateSchemas: r.CreateSchemas, FullRefresh: r.FullRefresh, Reread: r.Reread,
 		Succeeded: succeeded, Progress: progress,
 	})
 	if err != nil {
@@ -337,6 +340,9 @@ func (r *run) stages(ctx context.Context) *failure {
 	// author would expect it.
 	for _, w := range decision.Warnings {
 		r.warn("%s", w.Message)
+	}
+	if decision.Reread != "" {
+		r.say(engine.LevelInfo, "%s", decision.Reread)
 	}
 	// Recorded before a row is read, so that it stays however this ends.
 	if r.Pipeline.File.Strategy == project.StrategyMerge {
@@ -450,6 +456,9 @@ func (r *run) stages(ctx context.Context) *failure {
 		filled, from := newest.ranked(loadDef, extractNames)
 		filled, from = late.loaded(filled, from)
 		f := r.load(duck.CountRows(ctx, &loaded), load, filled, from, stage, rows, decision.CreatesSchema)
+		if f == nil && newest != nil && r.Reread && decision.Action == engine.ActionMerge {
+			f = r.noKeyInTwoWays(ctx, control, load, filled, filled.Spelled(key), newest)
+		}
 		if f == nil && newest != nil {
 			var older int64
 			older, f = r.keepNewest(ctx, load, filled, filled.Spelled(key), newest)
@@ -459,7 +468,7 @@ func (r *run) stages(ctx context.Context) *failure {
 			f = r.oneRowForEachKey(ctx, load, loadDef, loadDef.Spelled(key), newest.watermark())
 		}
 		if f == nil && decision.Action == engine.ActionMerge {
-			f = r.noUnlikeKey(ctx, control, load, loadDef, loadDef.Spelled(key), plan.FullRefresh(facts.Input))
+			f = r.noUnlikeKey(ctx, control, load, loadDef, loadDef.Spelled(key))
 		}
 		if f == nil {
 			f = r.countLate(ctx, control, load, loadDef, loadDef.Spelled(key), late)
@@ -897,19 +906,48 @@ func (r *run) oneRowForEachKey(ctx context.Context, load definition.Table, def d
 // noUnlikeKey fails a merge that would replace a row of the target whose key
 // only compares as equal to the extract's, as a1 and A1 may: they may be two
 // rows, and one would be lost. The target is read in the control transaction,
-// under the target's lock and the lock wait, and is not touched. wayOut is
-// what the message says clears it.
-func (r *run) noUnlikeKey(ctx context.Context, control *mssql.Tx, load definition.Table, def definition.Definition, key []string, wayOut string) *failure {
-	query := definition.UnlikeKeys(r.Target, load, def, key, shownValues)
-	if query == "" {
+// under the target's lock and the lock wait, and is not touched.
+//
+// A reread was asked for by someone and has read every key of the source, so
+// it may replace such a row, and says which. That the source holds both keys
+// was ruled out before: by oneRowForEachKey, and where only the newest row of
+// a key was kept by noKeyInTwoWays.
+func (r *run) noUnlikeKey(ctx context.Context, control *mssql.Tx, load definition.Table, def definition.Definition, key []string) *failure {
+	total, unlike, f := r.unlikeKeys(ctx, control, definition.UnlikeKeys(r.Target, load, def, key, shownValues), key)
+	switch {
+	case f != nil || total == 0:
+		return f
+	case r.Reread:
+		r.warn("%s", definition.KeysReplaced(r.Target.String(), def, key, total, unlike))
 		return nil
+	}
+	return fail(engine.FailCheckFailed, "%s", definition.KeysUnlike(r.Target.String(), def, key, total, unlike))
+}
+
+// noKeyInTwoWays fails a reread that keeps the newest row of each key, where
+// that row would replace one of the target whose key only compares as equal
+// and the extract holds the key in another way too. It is asked before the
+// older rows go: after that nothing shows that the source holds both.
+func (r *run) noKeyInTwoWays(ctx context.Context, control *mssql.Tx, load definition.Table, def definition.Definition, key []string, newest *newestRow) *failure {
+	total, unlike, f := r.unlikeKeys(ctx, control, definition.UnlikeKeysInTwoWays(r.Target, load, def, key, newest.by(def), shownValues), key)
+	if f != nil || total == 0 {
+		return f
+	}
+	return fail(engine.FailCheckFailed, "%s", definition.KeysUnlikeInTwoWays(r.Target.String(), def, key, total, unlike))
+}
+
+// unlikeKeys runs a query of keys that only compare as equal, and returns how
+// many there are and those it shows. An empty query finds none.
+func (r *run) unlikeKeys(ctx context.Context, control *mssql.Tx, query string, key []string) (int64, []definition.UnlikeKey, *failure) {
+	if query == "" {
+		return 0, nil, nil
 	}
 	rows, err := control.Query(ctx, query)
 	if err != nil {
-		return r.applyFailure(err, "could not compare the keys of the extract with those %s holds", r.Target)
+		return 0, nil, r.applyFailure(err, "could not compare the keys of the extract with those %s holds", r.Target)
 	}
 	if len(rows) == 0 {
-		return nil
+		return 0, nil, nil
 	}
 	unlike := make([]definition.UnlikeKey, len(rows))
 	for i, row := range rows {
@@ -919,7 +957,7 @@ func (r *run) noUnlikeKey(ctx context.Context, control *mssql.Tx, load definitio
 		}
 		unlike[i] = definition.UnlikeKey{Loaded: values[:len(key)], Held: values[len(key):]}
 	}
-	return fail(engine.FailCheckFailed, "%s", definition.KeysUnlike(r.Target.String(), def, key, mssql.Int(rows[0][0]), unlike, wayOut))
+	return mssql.Int(rows[0][0]), unlike, nil
 }
 
 // buildIndex builds the clustered index on the filled load table, on a
@@ -1094,12 +1132,15 @@ func (r *run) retried(retry extract.Retry) {
 	})
 }
 
-func (r *run) warn(format string, args ...any) {
+func (r *run) warn(format string, args ...any) { r.say(engine.LevelWarn, format, args...) }
+
+// say sends one log line of the pipeline run.
+func (r *run) say(level engine.Level, format string, args ...any) {
 	if r.Emit == nil {
 		return
 	}
 	r.Emit(engine.Event{
-		Event: engine.EventLog, Level: engine.LevelWarn,
+		Event: engine.EventLog, Level: level,
 		RunID: &r.RunID, Pipeline: &r.Pipeline.Name, Message: fmt.Sprintf(format, args...),
 	})
 }

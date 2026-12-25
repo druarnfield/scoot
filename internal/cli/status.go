@@ -107,9 +107,13 @@ func statusText(result engine.StatusResult) string {
 			fmt.Fprintf(&b, "   excluded %s", strings.Join(run.Exclude, " "))
 		}
 		b.WriteString("\n")
+		// A run is never both.
 		refresh := "no full refresh"
-		if run.FullRefresh {
+		switch {
+		case run.FullRefresh:
 			refresh = "full refresh"
+		case run.Reread:
+			refresh = "reread"
 		}
 		fmt.Fprintf(&b, "Engine version %s   %s   invoked by %s\n", run.EngineVersion, refresh, run.InvokedBy)
 	}

@@ -160,11 +160,38 @@ Scoot retries nothing itself, apart from an SSAS source's chunks (see [SSAS sour
 - SIGTERM and SIGINT stop scoot within about 5 seconds: it rolls back, records `interrupted`, starts nothing else, and exits 143 or 130. If it has not stopped 15 seconds after the signal it logs a warning and exits with the signal's code anyway; a second signal ends it at once. A run ended that way may be left `running` in the state schema, and the next run records it as `interrupted`.
 - On Windows Ctrl+C stops a run in the same way, and it exits 130. Exit code 143 is Linux only: Windows has no SIGTERM to send. A process ended from Task Manager has no chance to stop: it is a dead run, which leaves its target as it was, and the next run records it as `interrupted`.
 
+### Reading every row again
+
+`scoot run --reread` reads every row of each selected pipeline again and discards nothing. A merge passes over its recorded watermark, replaces each row by its key and records a new watermark in the commit that changes the target. Rows the source has purged stay. Select the pipelines you mean, and look first:
+
+```sh
+scoot plan --reread --select orders
+scoot run --reread --select orders
+```
+
+**When to use it:**
+
+- **Rows were missed** below the watermark: they came later than the overlap, a query was widened, or [a number far too large](authoring.md#what-a-watermark-loses-in-silence) became the watermark. Correct such a number at the source first.
+- **A record cannot be read,** under merge and group replace: `load_state_damaged`. See [scoot's records](#scoots-records).
+- **A merge stopped on a key that the source writes in another way now,** `A1` for the `a1` the target holds. [Read the risk first](authoring.md#merge-by-key): if the source has purged `a1` and `A1` is another row, `a1` is lost.
+
+**What to know:**
+
+- **If it fails or is cancelled,** the target and the old watermark are as they were, and the next ordinary run goes on from there.
+- **An `append` pipeline is refused,** because its rows would be loaded twice. If one is selected nothing is run, no run is recorded and the exit code is 2 (`reread_refused`): leave it out with `--exclude`. So is `--reread` together with `--full-refresh`. `plan` refuses the same.
+- **A `protected` pipeline is reread** like any other, since nothing is discarded.
+- **It has no effect where every run reads every row already:** under `full` and `group_replace`, on a merge with no watermark declared or recorded, and on a first run. The log says so for each. Two things it does all the same: it gets a group replace past a damaged record, and it lets a merge with no watermark replace a key the source writes in another way now.
+- **It does not clear a changed key,** strategy or definition: those need `--full-refresh`.
+- **Under a run key it skips what already succeeded** under that key, as any run does. Give a reread a key of its own, or none.
+- **A query that limits itself** is read again only as far as it goes.
+
+`status --run` says that a run was a reread, and for each pipeline run why its read started where it did.
+
 ### What one run recorded
 
 `scoot status --run <id>` shows one run and its pipeline runs. The run's id is in the first and last lines of its log.
 
-The header gives the run's outcome, start and finish, its run key and selectors, the engine version that made it, whether it was a full refresh, and who invoked it: the SQL Server login and the host scoot ran on, as `login@host` (in a container, the container's host name).
+The header gives the run's outcome, start and finish, its run key and selectors, the engine version that made it, whether it was a full refresh or a [reread](#reading-every-row-again), and who invoked it: the SQL Server login and the host scoot ran on, as `login@host` (in a container, the container's host name).
 
 Each pipeline run has its row and, when it failed or was interrupted, its error. Beneath are the values it recorded, each only where it applies:
 
@@ -194,13 +221,14 @@ Each pipeline run has its row and, when it failed or was interrupted, its error.
 | `record` | From the recorded watermark |
 | `first_run` | Every row: the run created the target |
 | `full_refresh` | Every row: the target's rows were discarded |
+| `reread` | Every row: the run was asked for a reread, and passed over the recorded watermark or a damaged one |
 | `watermark_missing` | Every row: no watermark was recorded |
 | `watermark_changed` | Every row: the one recorded was of another column or type family, or a value the column's type can no longer hold |
 | `column_added` | Every row: the run added a column to the target, and old rows get its value only by being read again |
 | `no_value_recorded` | Every row: no row until then had a value that could be the watermark |
 | `no_watermark` | Every row: the pipeline declares no watermark |
 
-A later engine may add a reason. These values only inform: changing them changes nothing about what a run reads.
+A run that was asked for a reread and would have read every row without it keeps the reason it would have had. A later engine may add a reason. These values only inform: changing them changes nothing about what a run reads.
 
 **Is the overlap long enough?** Compare it with the late rows of the past weeks, in `scoot status --history <pipeline>`. `late rows: 2, the furthest by 20h0m` means that two new or changed rows had a value below the recorded watermark; an overlap under 20 hours would have missed at least one of them. `late rows: 0` means that none was late. No line, and `null` in JSON, means that they were not counted: the run read every row, had no overlap or did not succeed. A run warns when the furthest was over three quarters of the overlap. In JSON `furthest_late` is in seconds where `read_from` is a date and time, and otherwise the difference of the two numbers; it is `null` where no row was late.
 
@@ -298,7 +326,8 @@ What scoot keeps in `_scoot` is true only while scoot is the target's only write
 
 | Strategy | What happens | The way out |
 |---|---|---|
-| `merge`, `group_replace`, `append` | The pipeline run fails | `--full-refresh`, which discards the target's rows and loads the current extract. A `protected` pipeline is skipped under it, so take the protection out first |
+| `merge`, `group_replace` | The pipeline run fails | [`--reread`](#reading-every-row-again), which passes over the record, reads every row, discards nothing and records anew. It works on a `protected` pipeline too |
+| `append` | The pipeline run fails | `--full-refresh`, which discards the target's rows and loads the current extract. A `protected` pipeline is skipped under it, so take the protection out first |
 | `full` | It goes on, since it replaces every row, and clears the record | |
 
 ## Oracle sources

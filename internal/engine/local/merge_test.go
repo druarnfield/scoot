@@ -243,7 +243,7 @@ func TestAKeyEqualOnlyAsTheTargetComparesStopsTheMerge(t *testing.T) {
 				return
 			}
 			p := failedPipeline(t, result, err, engine.FailCheckFailed)
-			says(t, p.Error.Message, append(c.says, "1 key", "--full-refresh", "nothing was changed")...)
+			says(t, p.Error.Message, append(c.says, "1 key", "--reread", "nothing was changed")...)
 			if p.CheckMS == nil || p.LoadMS != nil || p.ApplyMS != nil || p.RowsInserted != nil {
 				t.Errorf("the pipeline run got further, or less far, than it should: %+v", p)
 			}
@@ -259,10 +259,10 @@ func TestAKeyEqualOnlyAsTheTargetComparesStopsTheMerge(t *testing.T) {
 				}
 			}
 			// The way out the error names.
-			again, _, err := refresh(t, f, dir)
+			again, _, err := reread(t, f, dir)
 			succeeded(t, again, err)
 			if got := amounts(f); got != "3" {
-				t.Errorf("after the full refresh the target holds the amounts %s, want 3", got)
+				t.Errorf("after the reread the target holds the amounts %s, want 3", got)
 			}
 		})
 	}
@@ -300,12 +300,6 @@ func TestTheErrorForAKeyOnlyEqualToTheTargetsShowsFiveOfThem(t *testing.T) {
 	if got := amounts(f); got != "1 2 3 4 5 6 7" {
 		t.Errorf("the target holds the amounts %s, want those it held", got)
 	}
-
-	// A full refresh skips a protected pipeline, so the error says what has
-	// to go first.
-	writePipeline(t, dir, "dst", mergePipeline(f, "src", "dst", "code", "line", "day")+"protected: true\n")
-	result, _, err = runIn(t, f, dir)
-	says(t, failedPipeline(t, result, err, engine.FailCheckFailed).Error.Message, "dst is protected", "take protected out", "--full-refresh")
 }
 
 // The target is read for its keys under the lock wait: a pipeline run does not

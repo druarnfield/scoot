@@ -98,7 +98,7 @@ func (e *Engine) Status(ctx context.Context, req engine.StatusRequest) (result e
 			RunID: run.RunID, Outcome: engine.Outcome(run.Outcome), RunKey: run.RunKey,
 			Select: run.Selectors, Exclude: run.Excludes,
 			StartedAt: rfc3339(run.StartedAt), FinishedAt: optionalRFC3339(run.FinishedAt),
-			EngineVersion: run.EngineVersion, FullRefresh: run.FullRefresh, InvokedBy: run.InvokedBy,
+			EngineVersion: run.EngineVersion, FullRefresh: run.FullRefresh, Reread: run.Reread, InvokedBy: run.InvokedBy,
 		}
 		// --select and --exclude filter the run's pipelines too; a
 		// pipeline no longer in the project is shown unless they are given.

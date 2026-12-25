@@ -48,7 +48,7 @@ var stateTables = map[string][]string{
 	"schema_version": {"version"},
 	"runs": {
 		"run_id", "project", "environment", "engine_version", "selectors", "excludes", "full_refresh", "run_key",
-		"invoked_by", "started_at", "finished_at", "outcome",
+		"invoked_by", "started_at", "finished_at", "outcome", "reread",
 	},
 	"pipeline_runs": {
 		"run_id", "pipeline", "target", "strategy", "group_by", "discarded", "started_at", "finished_at",

@@ -22,7 +22,8 @@ type Watermark struct {
 	// Reads is what the pipeline reads, as a watermark records it.
 	Reads string
 	// Record is the recorded watermark, which stays if no row read has a value;
-	// nil when there is none for this column, and under a full refresh.
+	// nil when there is none for this column, and under a full refresh or a
+	// reread, which pass over it.
 	Record *source.Watermark
 	// Overlap is how far below the recorded value the read starts, as the
 	// pipeline declares it; the zero Overlap is none.
@@ -126,7 +127,8 @@ func (w *Watermark) less(in Input, value string) *string {
 // startAt decides where the read of a pipeline with a watermark starts, once
 // it is decided that it runs. A read of every row that nobody asked for is a
 // surprise worth a warning, and no more: reading a row again loads nothing
-// twice, so it stops nothing.
+// twice, so it stops nothing. A reread is asked for: it says why in
+// Decision.Reread instead, and passes over the record.
 func (d *Decision) startAt(in Input, w *Watermark) {
 	if w == nil || d.Block != nil || d.Skip != nil {
 		return
@@ -139,6 +141,8 @@ func (d *Decision) startAt(in Input, w *Watermark) {
 		w.Reason = engine.ReadFirstRun
 	case d.Action == engine.ActionDiscardAndReload:
 		w.Reason = engine.ReadFullRefresh
+	case in.Reread && t.LoadStateDamage != "":
+		w.Reason = engine.ReadReread
 	case was == nil:
 		w.Reason = engine.ReadWatermarkMissing
 		why = fmt.Sprintf("no watermark is recorded for %s", t.Name)
@@ -157,9 +161,19 @@ func (d *Decision) startAt(in Input, w *Watermark) {
 		why = fmt.Sprintf("%s new to %s, and a row it holds gets a value there only by being read again", list(d.adds(), "is", "are"), t.Name)
 	case was.Value == nil:
 		w.Reason, w.Record = engine.ReadNoValueRecorded, was
+		if in.Reread {
+			why = fmt.Sprintf("the watermark recorded for %s has no value", t.Name)
+		}
+	case in.Reread:
+		w.Reason = engine.ReadReread
 	default:
 		w.Reason, w.Record, w.From = engine.ReadFromRecord, was, w.less(in, *was.Value)
 		d.warnOfAChangedSource(in, w)
+	}
+	if in.Reread {
+		w.Record = nil
+		d.readsAll = why
+		return
 	}
 	if why != "" {
 		d.Warnings = append(d.Warnings, engine.Warning{Code: engine.WarnReadsEveryRow, Message: fmt.Sprintf(
@@ -205,7 +219,7 @@ func (d *Decision) warnOfAChangedSource(in Input, w *Watermark) {
 		changed = fmt.Sprintf("what %s reads was %s when the watermark of %s was recorded, and is now %s", in.Pipeline, before, in.Target.Name, now)
 	}
 	d.Warnings = append(d.Warnings, engine.Warning{Code: engine.WarnSourceChanged, Message: changed +
-		": this run reads on from the watermark, and a row the change brings in below it is not loaded until it changes"})
+		": this run reads on from the watermark, and a row the change brings in below it is not loaded until it changes; run with --reread to read every row again"})
 }
 
 // adds are the names of the columns the run would add to the target.

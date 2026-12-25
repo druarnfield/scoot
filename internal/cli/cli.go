@@ -30,12 +30,12 @@ const (
 const usage = `Usage:
   scoot run [--project-dir DIR] [--environment NAME]
             [--select SELECTOR...] [--exclude SELECTOR...] [--run-key KEY]
-            [--full-refresh] [LOG FLAGS]
+            [--full-refresh | --reread] [LOG FLAGS]
                      run the selected pipelines against one environment, one
                      at a time; a failed pipeline run does not stop the rest
   scoot plan [--project-dir DIR] [--environment NAME] [--format text|json]
              [--select SELECTOR...] [--exclude SELECTOR...] [--run-key KEY]
-             [--full-refresh] [LOG FLAGS]
+             [--full-refresh | --reread] [LOG FLAGS]
                      show what a run would do to each target, reading
                      metadata only: no source row is read, nothing is written
   scoot status [--project-dir DIR] [--environment NAME] [--format text|json]
@@ -78,6 +78,12 @@ const usage = `Usage:
                      extract, whatever the pipeline's strategy; a protected
                      pipeline is skipped. plan --full-refresh shows the rows
                      that would be discarded
+  --reread           read every row again and discard none: a merge passes
+                     over its recorded watermark, or a damaged one, replaces
+                     each row by its key and records a new watermark. It has
+                     no effect where every run reads every row, which the log
+                     says. Refused, with nothing run, when an append pipeline
+                     is selected. plan --reread previews it
   --run-key KEY      skip every pipeline that already succeeded in an earlier
                      run of this project and environment under the same key,
                      so that a retry redoes only what did not succeed. Free
@@ -87,8 +93,9 @@ const usage = `Usage:
                      of the attempt before it and each schedule its own, such
                      as Airflow's run id
   --run RUN_ID       show one run: its outcome, run key and selectors, its
-                     engine version, whether it was a full refresh and who
-                     invoked it, and what each of its pipeline runs recorded
+                     engine version, whether it was a full refresh or a
+                     reread, who invoked it, and what each of its pipeline
+                     runs recorded
   --runs             list the project's recent runs in the environment, newest
                      first: id, outcome, run key, start and duration. It does
                      not go with --run, --select or --exclude
