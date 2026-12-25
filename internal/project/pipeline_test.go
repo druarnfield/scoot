@@ -71,8 +71,8 @@ func TestStrategyAndOptionRules(t *testing.T) {
 			[]string{`:1: missing required key "strategy"`},
 		},
 		"an unknown strategy": {
-			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\n",
-			[]string{`:4: strategy: "merge" is not a strategy…full, append or group_replace`},
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: upsert\n",
+			[]string{`:4: strategy: "upsert" is not a strategy…full, append, group_replace or merge`},
 		},
 		"group replace without group_by": {
 			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: group_replace\n",
@@ -97,6 +97,46 @@ func TestStrategyAndOptionRules(t *testing.T) {
 		"an empty grouping column": {
 			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: group_replace\ngroup_by: [\"\"]\n",
 			[]string{`:5: group_by: a column name must not be empty`},
+		},
+		"merge with a key of two columns": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: [order_id, Line]\nclustered_index: [order_id]\ntags: [daily]\nprotected: true\n",
+			nil,
+		},
+		"merge without a key": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\n",
+			[]string{":4: strategy: merge needs key"},
+		},
+		"an empty key": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: []\n",
+			[]string{":5: key: at least one key column is needed"},
+		},
+		"a key column twice ignoring case": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: [order_id, line, ORDER_ID]\n",
+			[]string{`:5: key: "ORDER_ID" is listed twice`},
+		},
+		"an empty key column": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: [\"\"]\n",
+			[]string{":5: key: a column name must not be empty"},
+		},
+		"a key under full": {
+			minimal + "key: [order_id]\n",
+			[]string{":5: key: only strategy merge takes key"},
+		},
+		"a key under append": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: append\nkey: [order_id]\n",
+			[]string{":5: key: only strategy merge takes key"},
+		},
+		"a key under group replace": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: group_replace\ngroup_by: [region]\nkey: [order_id]\n",
+			[]string{":6: key: only strategy merge takes key"},
+		},
+		"group_by under merge": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: [order_id]\ngroup_by: [region]\n",
+			[]string{":6: group_by: only strategy group_replace takes group_by"},
+		},
+		"allow_empty under merge": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: [order_id]\nallow_empty: true\n",
+			[]string{":6: allow_empty: only strategy full takes allow_empty"},
 		},
 		"allow_empty under append": {
 			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: append\nallow_empty: true\n",

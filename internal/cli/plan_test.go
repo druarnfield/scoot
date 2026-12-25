@@ -421,8 +421,39 @@ func TestPlanTextOfGroupReplacePipelines(t *testing.T) {
 	}
 }
 
+// Merge pipelines: what one row is and that every row is read, on every line
+// that would run, and the blocks of the strategy.
+func TestPlanTextOfMergePipelines(t *testing.T) {
+	r := planCommand(planEngine{result: planned(t, "merge")}, nil)
+	if r.code != 1 || r.stderr != "" {
+		t.Errorf("exit %d, stderr %q; want exit 1 for a blocked pipeline and no stderr", r.code, r.stderr)
+	}
+	goldenText(t, "plan_merge.txt", r.stdout)
+	for name, says := range map[string]string{
+		"  lines ":  "one row for each line, Order_Id; reads every row",
+		"! fresh ":  "one row for each Order_Id, line; reads every row",
+		"! orders ": "one row for each Order_Id; reads every row",
+		"x kept ":   "key changed",
+		"x notes ":  "invalid key",
+	} {
+		found := false
+		for _, line := range strings.Split(r.stdout, "\n") {
+			found = found || strings.HasPrefix(line, name) && strings.HasSuffix(line, says)
+		}
+		if !found {
+			t.Errorf("no line of%q ends in %q:\n%s", name, says, r.stdout)
+		}
+	}
+	// A pipeline of another strategy says neither.
+	for _, other := range []string{"group_replace", "later_runs_in_place"} {
+		if out := planCommand(planEngine{result: planned(t, other)}, nil).stdout; strings.Contains(out, "every row") || strings.Contains(out, "one row for each") {
+			t.Errorf("the plan of %s speaks of a merge:\n%s", other, out)
+		}
+	}
+}
+
 func TestPlanFormatJSONIsTheResultMarshalled(t *testing.T) {
-	for _, name := range []string{"first_runs_and_blocks", "no_state_schema", "later_runs_in_place", "group_replace"} {
+	for _, name := range []string{"first_runs_and_blocks", "no_state_schema", "later_runs_in_place", "group_replace", "merge"} {
 		want := planned(t, name)
 		r := planCommand(planEngine{result: want}, nil, "--format", "json")
 		if wantCode := 1; r.code != wantCode || r.stderr != "" {

@@ -34,12 +34,13 @@ var codeSets = map[string][]string{
 		"multi_byte_code_page_override", "override_column_missing", "invalid_column_names",
 		"column_name_collision", "rename_column_missing", "invalid_chunk_values",
 		"invalid_clustered_index", "invalid_group_by", "missing_database", "missing_schema",
+		"invalid_key", "key_changed",
 		// The codes of a failure while running.
 		"target_lock_held", "extract_failed", "empty_extract", "check_failed", "load_failed",
 		"lock_timeout", "apply_failed", "outcome_unknown", "state_schema_newer",
 	},
 	"SkipCode": {"protected", "run_key"},
-	"Action":   {"truncate_and_switch", "replace_table", "create_table", "insert", "replace_groups", "discard_and_reload"},
+	"Action":   {"truncate_and_switch", "replace_table", "create_table", "insert", "replace_groups", "discard_and_reload", "merge"},
 	// running is what status shows of a run that has not finished.
 	"Outcome":              {"succeeded", "failed", "skipped", "interrupted", "running"},
 	"PlanOutcome":          {"would_run", "skipped", "blocked"},
@@ -137,7 +138,7 @@ func TestEveryJSONDocumentKeepsEveryFieldName(t *testing.T) {
 		}},
 		{"the plan summary", engine.PlanSummary{}, []string{"selected", "would_run", "blocked", "skipped", "warnings"}},
 		{"a pipeline's part of a plan", engine.PipelinePlan{}, []string{
-			"pipeline", "source", "source_type", "target", "strategy", "group_by", "clustered_index", "outcome", "action",
+			"pipeline", "source", "source_type", "target", "strategy", "group_by", "key", "clustered_index", "outcome", "action",
 			"first_run", "grants_lost", "creates_schema", "target_rows", "definition", "definition_changes",
 			"warnings", "block", "skip",
 		}},
@@ -176,7 +177,7 @@ func TestEveryJSONDocumentKeepsEveryFieldName(t *testing.T) {
 		}},
 		{"the run counts", engine.RunCounts{}, []string{"succeeded", "failed", "skipped", "interrupted", "not_started"}},
 		{"a pipeline's part of a run", engine.PipelineResult{}, []string{
-			"pipeline", "target", "strategy", "outcome", "skip", "error", "rows_extracted", "rows_inserted",
+			"pipeline", "target", "strategy", "key", "outcome", "skip", "error", "rows_extracted", "rows_inserted",
 			"rows_deleted", "groups_replaced", "extract_ms", "check_ms", "load_ms", "apply_ms",
 		}},
 		{"a pipeline error", engine.PipelineError{}, []string{"code", "message", "sql_error_number"}},

@@ -79,6 +79,7 @@ var actionText = map[engine.Action]string{
 	engine.ActionInsert:            "insert",
 	engine.ActionReplaceGroups:     "replace groups",
 	engine.ActionDiscardAndReload:  "DISCARD AND RELOAD",
+	engine.ActionMerge:             "merge",
 }
 
 // sourceTypeSSAS is the source_type of a pipeline that reads an SSAS source.
@@ -186,6 +187,11 @@ func planNotes(p engine.PipelinePlan) string {
 	if p.Skip != nil {
 		notes = append(notes, spaced(string(p.Skip.Code)))
 	}
+	// What a merge would do that its action does not say. Only a merge
+	// pipeline has a key.
+	if len(p.Key) > 0 && p.Outcome == engine.PlanWouldRun {
+		notes = append(notes, "one row for each "+strings.Join(p.Key, ", "), "reads every row")
+	}
 	if p.CreatesSchema {
 		notes = append(notes, "creates schema")
 	}
@@ -226,6 +232,9 @@ func planDetails(b *strings.Builder, p engine.PipelinePlan) {
 	}
 	if len(p.GroupBy) > 0 {
 		fmt.Fprintf(b, "    grouped by %s\n", strings.Join(p.GroupBy, ", "))
+	}
+	if len(p.Key) > 0 {
+		fmt.Fprintf(b, "    one row for each %s\n", strings.Join(p.Key, ", "))
 	}
 	if p.FirstRun && len(p.ClusteredIndex) > 0 {
 		fmt.Fprintf(b, "    clustered index on %s\n", strings.Join(p.ClusteredIndex, ", "))

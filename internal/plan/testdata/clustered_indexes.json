@@ -19,6 +19,7 @@
       "target": "dw.mart.created",
       "strategy": "full",
       "group_by": [],
+      "key": [],
       "clustered_index": [
         "MONTH_START",
         "Region"
@@ -63,6 +64,7 @@
       "target": "dw.mart.kept",
       "strategy": "full",
       "group_by": [],
+      "key": [],
       "clustered_index": [
         "MONTH_START",
         "Region"
@@ -86,6 +88,7 @@
       "target": "dw.mart.rekeyed",
       "strategy": "full",
       "group_by": [],
+      "key": [],
       "clustered_index": [
         "Region",
         "MONTH_START"
@@ -129,6 +132,7 @@
       "target": "dw.mart.appended",
       "strategy": "append",
       "group_by": [],
+      "key": [],
       "clustered_index": [
         "MONTH_START"
       ],
@@ -166,6 +170,7 @@
       "group_by": [
         "MONTH_START"
       ],
+      "key": [],
       "clustered_index": null,
       "outcome": "would_run",
       "action": "replace_groups",
@@ -199,6 +204,7 @@
       "target": "dw.mart.grown",
       "strategy": "append",
       "group_by": [],
+      "key": [],
       "clustered_index": [
         "Region"
       ],
@@ -250,6 +256,7 @@
       "target": "dw.mart.refused",
       "strategy": "full",
       "group_by": [],
+      "key": [],
       "clustered_index": [
         "note",
         "month"

@@ -19,6 +19,7 @@
       "target": "dw.stg.budget",
       "strategy": "full",
       "group_by": [],
+      "key": [],
       "clustered_index": null,
       "outcome": "would_run",
       "action": "replace_table",
@@ -60,6 +61,7 @@
       "target": "dw.stg.photos",
       "strategy": "full",
       "group_by": [],
+      "key": [],
       "clustered_index": null,
       "outcome": "blocked",
       "action": null,
@@ -85,6 +87,7 @@
       "group_by": [
         "Month"
       ],
+      "key": [],
       "clustered_index": [
         "Month",
         "Product Code"
@@ -150,6 +153,7 @@
       "target": "dw.stg.sales_old",
       "strategy": "full",
       "group_by": [],
+      "key": [],
       "clustered_index": null,
       "outcome": "blocked",
       "action": null,
@@ -173,6 +177,7 @@
       "target": "dw.stg.sales_shut",
       "strategy": "full",
       "group_by": [],
+      "key": [],
       "clustered_index": null,
       "outcome": "blocked",
       "action": null,
