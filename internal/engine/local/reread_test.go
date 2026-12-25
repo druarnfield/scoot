@@ -3,7 +3,6 @@ package local_test
 import (
 	"context"
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 
@@ -369,22 +368,5 @@ func TestAReadOfEveryRowThatWasNotAskedForStillStopsOnAKeyWrittenAnotherWay(t *t
 	says(t, p.Error.Message, "code 'A1' would replace code 'a1'")
 	if p.Watermark == nil || p.Watermark.Reason != engine.ReadColumnAdded || notes(f) != "a1=v1 b1=v1" {
 		t.Errorf("read for %+v, and the target holds %s", p.Watermark, notes(f))
-	}
-}
-
-// Under newest, a key the source has held in two ways stops a reread only
-// where the target would lose one: not when the target's row is replaced by
-// its own key.
-func TestARereadUnderNewestGoesOnWhereTheTargetsKeyIsTheNewestOne(t *testing.T) {
-	t.Parallel()
-	f := testdb.New(t)
-	versions(f, "(N'A1', N'v1', '2026-01-01'), (N'a1', N'v2', '2026-01-02')")
-	dir := projectOf(t, f, map[string]string{"dst": newestPipeline(f, "changed_at")})
-	for i, run := range []func(*testing.T, *testdb.Fixture, string) (engine.RunResult, *events, error){runIn, reread} {
-		result, sink, err := run(t, f, dir)
-		succeeded(t, result, err)
-		if warned := strings.Join(warningsIn(sink), "\n"); notes(f) != "a1=v2" || warned != "" {
-			t.Errorf("run %d: the target holds %s, and warned %q", i+1, notes(f), warned)
-		}
 	}
 }

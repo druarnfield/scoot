@@ -20,5 +20,9 @@ func TestOnlyAKeyWhoseValuesCanBeEqualAndUnlikeIsAskedAbout(t *testing.T) {
 		if got := definition.UnlikeKeys(target, definition.LoadTable(target), def, []string{"id", "part"}, 5) != ""; got != want {
 			t.Errorf("a key of int and %s is asked about: %v, want %v", typ, got, want)
 		}
+		// Nor does a merge that keeps the newest row ask its load table.
+		if got := definition.KeysInTwoWays(definition.LoadTable(target), def, []string{"id", "part"}, 5) != ""; got != want {
+			t.Errorf("a key of int and %s is asked about within the extract: %v, want %v", typ, got, want)
+		}
 	}
 }

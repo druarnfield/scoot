@@ -173,7 +173,7 @@ scoot run --reread --select orders
 
 - **Rows were missed** below the watermark: they came later than the overlap, a query was widened, or [a number far too large](authoring.md#what-a-watermark-loses-in-silence) became the watermark. Correct such a number at the source first.
 - **A record cannot be read,** under merge and group replace: `load_state_damaged`. See [scoot's records](#scoots-records).
-- **A merge stopped on a key that the source writes in another way now,** `A1` for the `a1` the target holds. [Read the risk first](authoring.md#merge-by-key): if the source has purged `a1` and `A1` is another row, `a1` is lost.
+- **A merge stopped on a key that the source writes in another way now,** `A1` for the `a1` the target holds. [Read the risk first](authoring.md#merge-by-key): if the source has purged `a1` and `A1` is another row, `a1` is lost. A reread is no way out where one extract holds both `a1` and `A1`: under [`duplicate_keys: newest`](authoring.md#keep-the-newest-row-of-a-key) every run that reads both fails, and the query has to write the key in one way or the key needs one more column.
 
 **What to know:**
 
