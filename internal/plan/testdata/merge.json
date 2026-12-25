@@ -55,7 +55,8 @@
       "definition_changes": [],
       "warnings": [],
       "block": null,
-      "skip": null
+      "skip": null,
+      "watermark": null
     },
     {
       "pipeline": "kept",
@@ -81,7 +82,8 @@
         "code": "key_changed",
         "message": "the key of kept is line, and the rows of dw.stg.kept were matched by Order_Id; kept is protected, and a full refresh skips a protected pipeline: take protected out of the pipeline, then run with --full-refresh to replace the table, which discards the 300 rows it holds and loads the current extract"
       },
-      "skip": null
+      "skip": null,
+      "watermark": null
     },
     {
       "pipeline": "lines",
@@ -105,7 +107,8 @@
       "definition_changes": [],
       "warnings": [],
       "block": null,
-      "skip": null
+      "skip": null,
+      "watermark": null
     },
     {
       "pipeline": "moved",
@@ -131,7 +134,8 @@
         "code": "strategy_changed",
         "message": "the strategy of moved is merge, and the last successful pipeline run into dw.stg.moved was append; run with --full-refresh to replace the table, which discards the 1,250 rows it holds and loads the current extract"
       },
-      "skip": null
+      "skip": null,
+      "watermark": null
     },
     {
       "pipeline": "notes",
@@ -158,7 +162,8 @@
         "code": "invalid_key",
         "message": "the key of notes cannot be used: column region is not in the extract of dbo.lines; column Note (nvarchar(max)) lands as a max type, which cannot be a key column; name columns of the extract that are not max types"
       },
-      "skip": null
+      "skip": null,
+      "watermark": null
     },
     {
       "pipeline": "orders",
@@ -192,7 +197,8 @@
       ],
       "warnings": [],
       "block": null,
-      "skip": null
+      "skip": null,
+      "watermark": null
     }
   ]
 }

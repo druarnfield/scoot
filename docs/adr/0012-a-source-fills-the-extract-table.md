@@ -17,6 +17,16 @@ The order comes from SSAS, the kind with least freedom. Its columns are known on
 - A preview of rows is the same read with a row limit, landing in a DuckDB table. Listing what a source holds is a separate capability a kind may lack. Neither is built.
 - The interface names a DuckDB table, so it cannot live in a package that must stay free of DuckDB.
 
+## Amendment: a source query may be told where to start
+
+*Added 25 December 2026 (#286, #289).*
+
+A merge past a watermark reads only the rows from a recorded value on. So between opening a source query and extracting from it, the engine may tell it to start at a value of one of its columns, that value included. The order stays: the columns have to be known first, because the value is compared in the column's own type. Still no rows cross the interface, and the filter is written by the kind, in the source's own SQL, into the SELECT that ADR 0016 has scoot generate.
+
+A kind that cannot limit a read does not offer it. SSAS cannot: scoot sends a DAX or MDX statement as its author wrote it and never adds to it (ADR 0011), so `validate` refuses a watermark there before anything connects.
+
+The alternative was to give the value with the source query when it is opened. It was turned down because the value is decided from the columns: whether the declared column is there, and what its type is.
+
 ## Amendment: which driver errors are the failures named in common
 
 *Added 22 December 2026. Decided with the owner.*

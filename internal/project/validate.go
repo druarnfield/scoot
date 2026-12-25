@@ -246,7 +246,7 @@ func (l *loader) validatePipeline(pipeline *Pipeline) {
 	case typ != "":
 		c.ssasOnly(file)
 	}
-	c.strategy(file)
+	c.strategy(file, ssas)
 
 	for i, tag := range file.Tags {
 		if file.Has("tags") && !validName(tag) {
@@ -354,8 +354,9 @@ func (c check) queryFile(pos Pos, key, written string, extensions []string) stri
 	return ""
 }
 
-// strategy checks the strategy and the options that go with one.
-func (c check) strategy(file *PipelineFile) {
+// strategy checks the strategy and the options that go with one. ssas says
+// the pipeline reads an SSAS source.
+func (c check) strategy(file *PipelineFile, ssas bool) {
 	if !file.Has("strategy") {
 		return
 	}
@@ -366,8 +367,27 @@ func (c check) strategy(file *PipelineFile) {
 	}
 	c.strategyColumns(file, StrategyGroupReplace, "group_by", "grouping column", file.GroupBy)
 	c.strategyColumns(file, StrategyMerge, "key", "key column", file.Key)
+	c.watermark(file, ssas)
 	if file.Strategy != StrategyFull && file.seen["allow_empty"] {
 		c.add(file.At("allow_empty"), "allow_empty: only strategy %s takes allow_empty", StrategyFull)
+	}
+}
+
+// watermark checks what can be known of a watermark without connecting.
+func (c check) watermark(file *PipelineFile, ssas bool) {
+	if !file.seen["watermark"] {
+		return
+	}
+	at := file.At("watermark")
+	switch {
+	case ssas:
+		c.add(at, "watermark: an ssas source takes no watermark: scoot would have to add a filter to the statement, and it never rewrites a DAX or MDX statement; to read only some periods, use strategy %s with chunks", StrategyGroupReplace)
+	case file.Strategy != StrategyMerge:
+		c.add(at, "watermark: only strategy %s takes watermark", StrategyMerge)
+	case file.Has("watermark") && strings.TrimSpace(file.Watermark) == "":
+		c.add(at, "watermark: must not be empty")
+	case file.seen["query"] || file.seen["query_file"]:
+		c.add(at, "watermark: only a pipeline that reads a table can have one, not yet one that reads a query")
 	}
 }
 

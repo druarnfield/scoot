@@ -8,6 +8,10 @@
 // close it. A plan is open, read the columns, close. Cancel is the context
 // alone.
 //
+// An opened source query may be told to start at a value of one of its
+// columns before it is extracted, where the kind can add a filter to what it
+// sends: an SSAS source cannot.
+//
 // Two things are left room for and not built. A preview is the same read
 // with a row limit, one more field of Options. Browsing what a source holds
 // is a capability a kind may lack.
@@ -139,6 +143,14 @@ type opened interface {
 	close() (reusable bool)
 }
 
+// startable is an opened source query that can be told where to start. A kind
+// that cannot limit a read does not implement it.
+type startable interface {
+	// startAt has extract read only the rows at or past the start, and those
+	// with no value there.
+	startAt(source.Start)
+}
+
 // Connection is one connection to a source, for one pipeline run: it is
 // opened fresh, carries one extract and is never pooled. It is not safe for
 // concurrent use.
@@ -191,6 +203,19 @@ type SourceQuery struct {
 
 // Columns are the extract's columns, in its order, as the source gives them.
 func (q *SourceQuery) Columns() []source.Column { return q.opened.columns() }
+
+// StartAt has Extract read only the rows whose value in one column is at or
+// past the start's, and the rows with no value there. The column is one of
+// Columns. It is an error for a source query that cannot be told where to
+// start.
+func (q *SourceQuery) StartAt(start source.Start) error {
+	query, ok := q.opened.(startable)
+	if !ok {
+		return errors.New("this source query cannot be told where to start: only the read of a table can")
+	}
+	query.startAt(start)
+	return nil
+}
 
 // Extract reads the rows into a new DuckDB table and returns how many it
 // read. The rows so far are counted into the context's counter

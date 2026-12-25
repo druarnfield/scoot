@@ -65,6 +65,24 @@ type PipelineResult struct {
 	CheckMS   *int64 `json:"check_ms"`
 	LoadMS    *int64 `json:"load_ms"`
 	ApplyMS   *int64 `json:"apply_ms"`
+	// Watermark is where the read of a merge pipeline with a watermark
+	// started and what the pipeline run recorded; nil when it declares none,
+	// and when the pipeline run did not get as far as deciding it.
+	Watermark *RunWatermark `json:"watermark"`
+}
+
+// RunWatermark is the watermark of one pipeline run: where its read started,
+// as a plan says it, and what it found.
+type RunWatermark struct {
+	PlanWatermark
+	// Value is the watermark the pipeline run recorded; nil unless it
+	// succeeded, and when there is none yet.
+	Value *string `json:"value"`
+	// The rows no watermark is ever past, which every run therefore reads
+	// again: those with a NULL in the column, and those dated more than a day
+	// ahead. Nil until the extract finished.
+	RowsWithoutValue *int64 `json:"rows_without_value"`
+	RowsAhead        *int64 `json:"rows_ahead"`
 }
 
 // Outcome is how a run or a pipeline run ended, from a closed set. A run is
@@ -130,6 +148,9 @@ const (
 	// target's rows were matched by.
 	BlockInvalidKey PipelineErrorCode = "invalid_key"
 	BlockKeyChanged PipelineErrorCode = "key_changed"
+	// BlockInvalidWatermark is a watermark column that is missing from the
+	// extract or of a type that cannot carry one.
+	BlockInvalidWatermark PipelineErrorCode = "invalid_watermark"
 )
 
 // The codes of a failure while running.

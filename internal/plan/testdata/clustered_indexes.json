@@ -55,7 +55,8 @@
       "definition_changes": [],
       "warnings": [],
       "block": null,
-      "skip": null
+      "skip": null,
+      "watermark": null
     },
     {
       "pipeline": "kept",
@@ -79,7 +80,8 @@
       "definition_changes": [],
       "warnings": [],
       "block": null,
-      "skip": null
+      "skip": null,
+      "watermark": null
     },
     {
       "pipeline": "rekeyed",
@@ -123,7 +125,8 @@
       ],
       "warnings": [],
       "block": null,
-      "skip": null
+      "skip": null,
+      "watermark": null
     },
     {
       "pipeline": "appended",
@@ -159,7 +162,8 @@
       ],
       "warnings": [],
       "block": null,
-      "skip": null
+      "skip": null,
+      "watermark": null
     },
     {
       "pipeline": "heaped",
@@ -195,7 +199,8 @@
       ],
       "warnings": [],
       "block": null,
-      "skip": null
+      "skip": null,
+      "watermark": null
     },
     {
       "pipeline": "grown",
@@ -247,7 +252,8 @@
       ],
       "warnings": [],
       "block": null,
-      "skip": null
+      "skip": null,
+      "watermark": null
     },
     {
       "pipeline": "refused",
@@ -274,7 +280,8 @@
         "code": "invalid_clustered_index",
         "message": "the clustered_index of refused cannot be built: column month is not in the extract; column note (nvarchar(max)) lands as a max type, which cannot be a key column; name columns of the extract that are not max types, whose sizes together are at most 900 bytes"
       },
-      "skip": null
+      "skip": null,
+      "watermark": null
     }
   ]
 }

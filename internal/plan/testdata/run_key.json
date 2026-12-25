@@ -52,7 +52,8 @@
       "definition_changes": [],
       "warnings": [],
       "block": null,
-      "skip": null
+      "skip": null,
+      "watermark": null
     },
     {
       "pipeline": "fact_activity",
@@ -81,7 +82,8 @@
       "skip": {
         "code": "run_key",
         "message": "already succeeded in run 0193d2a4-7c1e-7b2a-9f3e-5a6b7c8d9e0f at 2026-12-18T02:04:09Z under the run key \"scheduled__2026-12-18T02:00:00+00:00\""
-      }
+      },
+      "watermark": null
     },
     {
       "pipeline": "log_notes",
@@ -102,7 +104,8 @@
       "definition_changes": [],
       "warnings": [],
       "block": null,
-      "skip": null
+      "skip": null,
+      "watermark": null
     },
     {
       "pipeline": "stg_orders",
@@ -126,7 +129,8 @@
       "skip": {
         "code": "run_key",
         "message": "already succeeded in run 0193d2a4-7c1e-7b2a-9f3e-5a6b7c8d9e0f at 2026-12-18T01:11:53Z under the run key \"scheduled__2026-12-18T02:00:00+00:00\""
-      }
+      },
+      "watermark": null
     }
   ]
 }

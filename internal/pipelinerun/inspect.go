@@ -89,6 +89,9 @@ type Facts struct {
 	// how many it read; nil when the source's metadata could not be read,
 	// and under ColumnsOnly.
 	Extract func(ctx context.Context, duckTable string) (int64, error)
+	// StartAt has Extract read only from a value of one column on; nil when
+	// Extract is.
+	StartAt func(source.Start) error
 }
 
 // read is what a pipeline reads, as a message names it.
@@ -126,7 +129,7 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 		facts.Input.GroupBy = file.GroupBy
 	}
 	if file.Strategy == project.StrategyMerge {
-		facts.Input.Key = file.Key
+		facts.Input.Key, facts.Input.Watermark = file.Key, file.Watermark
 	}
 	if s.Succeeded != nil {
 		facts.Input.Succeeded = s.Succeeded
@@ -160,6 +163,11 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 			// guard on a changed strategy, grouping columns or key reads.
 			t := &facts.Input.Target
 			t.Managed, t.Strategy, t.GroupBy, t.Key = true, recorded.Strategy, recorded.GroupBy, recorded.Key
+			if facts.Input.Watermark != "" {
+				if t.Watermark, t.WatermarkProblem, err = state.ReadWatermark(ctx, records, s.Project, s.Target.Key()); err != nil {
+					return Facts{}, err
+				}
+			}
 		}
 	}
 	if facts.Input.Target.TableExists && facts.Input.Target.Managed {
@@ -234,7 +242,7 @@ func (f *Facts) readSource(ctx context.Context, s Subject) {
 		query.Close()
 		return
 	}
-	f.Extract = query.Extract
+	f.Extract, f.StartAt = query.Extract, query.StartAt
 }
 
 // queryOf is the pipeline's source query, with everything of the pipeline a

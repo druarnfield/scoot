@@ -61,6 +61,7 @@ var stateTables = map[string][]string{
 		"created_at", "last_success_at", "merge_key",
 	},
 	"definition_history": {"project", "target", "entry", "format", "document", "run_id", "recorded_at"},
+	"load_state":         {"project", "target", "kind", "format", "document", "pipeline", "run_id", "written_at"},
 }
 
 func TestMigrateCreatesTheStateSchemaWhenItIsMissing(t *testing.T) {

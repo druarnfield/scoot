@@ -52,7 +52,8 @@
       "definition_changes": [],
       "warnings": [],
       "block": null,
-      "skip": null
+      "skip": null,
+      "watermark": null
     },
     {
       "pipeline": "fact_activity",
@@ -76,7 +77,8 @@
         "code": "missing_schema",
         "message": "the schema of dw.fact.activity does not exist and the environment's create_schemas is false: create the schema, or set create_schemas to true"
       },
-      "skip": null
+      "skip": null,
+      "watermark": null
     },
     {
       "pipeline": "legacy_customers",
@@ -100,7 +102,8 @@
         "code": "target_not_managed",
         "message": "dw.dbo.customers exists and scoot has no record of creating it; scoot writes only to targets it created: drop or rename the table, or give the pipeline another target"
       },
-      "skip": null
+      "skip": null,
+      "watermark": null
     }
   ]
 }

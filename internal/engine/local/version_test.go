@@ -98,7 +98,7 @@ var strategies = []string{"full", "append", "group_replace", "merge"}
 
 // strategyKeys is what the file of a pipeline of a strategy declares beside
 // it, for a source with the columns id and grp.
-var strategyKeys = map[string]string{"group_replace": "group_by: [grp]\n", "merge": "key: [grp]\n"}
+var strategyKeys = map[string]string{"group_replace": "group_by: [grp]\n", "merge": "key: [grp]\nwatermark: id\n"}
 
 // strategyPipelines is one pipeline of each strategy into dbo, each named
 // for its strategy.

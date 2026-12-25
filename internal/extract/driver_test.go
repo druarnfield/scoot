@@ -9,6 +9,7 @@ import (
 
 	"github.com/druarnfield/scoot/internal/extract"
 	"github.com/druarnfield/scoot/internal/project"
+	"github.com/druarnfield/scoot/internal/source"
 	"github.com/druarnfield/scoot/internal/testdb"
 )
 
@@ -60,6 +61,27 @@ func aSourceReadThroughADriver(t *testing.T, src, wrong *project.Source, table, 
 		if !conn.Spent() {
 			t.Errorf("%s: the connection offers itself for another extract", name)
 		}
+	}
+
+	// The read of a table can be told where to start, and a query as written
+	// cannot.
+	conn = connect()
+	opened, err := conn.Open(ctx, extract.Query{Object: table}, extract.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := opened.StartAt(source.Start{Column: opened.Columns()[0], Value: "2"}); err != nil {
+		t.Fatal(err)
+	}
+	if rows, err := opened.Extract(ctx, "from_two"); err != nil || rows != 2 {
+		t.Errorf("from 2 on: extracted %d rows, %v, want 2", rows, err)
+	}
+	conn = connect()
+	if opened, err = conn.Open(ctx, extract.Query{Statement: query}, extract.Options{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := opened.StartAt(source.Start{Column: opened.Columns()[0], Value: "2"}); err == nil {
+		t.Error("a query as written was told where to start")
 	}
 
 	conn = connect()

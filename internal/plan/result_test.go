@@ -61,6 +61,8 @@ type catalog struct {
 	groupBy  map[string][]string
 	// key maps a managed target, lower-cased, to the merge key of that run.
 	key map[string][]string
+	// watermark maps a managed target, lower-cased, to its recorded watermark.
+	watermark map[string]*source.Watermark
 	// live maps a managed target's table, lower-cased, to its columns, and
 	// rows to its row count.
 	live map[string][]definition.Column
@@ -92,6 +94,7 @@ type pipeline struct {
 	query                   bool
 	groupBy, clusteredIndex []string
 	key                     []string
+	watermark               string
 	overrides               []definition.Override
 	protected               bool
 }
@@ -108,7 +111,7 @@ func has(list []string, name string) bool {
 // input reads the catalog as the engine reads the real things.
 func (c catalog) input(p pipeline) plan.Input {
 	in := plan.Input{
-		Pipeline: p.name, Strategy: p.strategy, GroupBy: p.groupBy, Key: p.key, ClusteredIndex: p.clusteredIndex,
+		Pipeline: p.name, Strategy: p.strategy, GroupBy: p.groupBy, Key: p.key, Watermark: p.watermark, ClusteredIndex: p.clusteredIndex,
 		Overrides: p.overrides, CreateSchemas: c.createSchemas,
 		Protected: p.protected, FullRefresh: c.fullRefresh,
 		Source: plan.Source{Name: p.source, Type: c.types[p.source], Object: p.object, Query: p.query},
@@ -139,6 +142,7 @@ func (c catalog) input(p pipeline) plan.Input {
 	if in.Target.Managed {
 		in.Target.Strategy, in.Target.GroupBy = p.strategy, c.groupBy[strings.ToLower(p.target)]
 		in.Target.Key = c.key[strings.ToLower(p.target)]
+		in.Target.Watermark = c.watermark[strings.ToLower(p.target)]
 		if recorded, found := c.strategy[strings.ToLower(p.target)]; found {
 			in.Target.Strategy = recorded
 		}
@@ -645,7 +649,7 @@ func TestEveryPlanFieldIsAlwaysPresentAndNoListIsNull(t *testing.T) {
 	}
 	entry := keys(pipelines[0])
 	want("a pipeline", entry, "pipeline", "source", "source_type", "target", "strategy", "group_by", "key", "clustered_index", "outcome", "action",
-		"first_run", "grants_lost", "creates_schema", "target_rows", "definition", "definition_changes", "warnings", "block", "skip")
+		"first_run", "grants_lost", "creates_schema", "target_rows", "definition", "definition_changes", "warnings", "block", "skip", "watermark")
 	for _, list := range []string{"group_by", "key", "definition_changes", "warnings"} {
 		if string(entry[list]) != "[]" {
 			t.Errorf("%s is %s, want []", list, entry[list])

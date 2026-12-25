@@ -476,7 +476,7 @@ func TestRoundTripOfEveryMappedType(t *testing.T) {
 			t.Fatal(err)
 		}
 		// As a table pipeline reads it: through the generated SELECT.
-		s.compare(source.SQLServerSelect(object, columns), mapped, rows, true)
+		s.compare(source.SQLServerSelect(object, columns, nil), mapped, rows, true)
 	})
 }
 
@@ -489,7 +489,7 @@ func TestRoundTripOfColumnsThatAreNeverNull(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		s.compare(source.SQLServerSelect(object, columns), neverNull, rows, false)
+		s.compare(source.SQLServerSelect(object, columns, nil), neverNull, rows, false)
 	})
 }
 

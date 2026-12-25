@@ -36,6 +36,22 @@ const crashKey = "scheduled__2026-12-18T02:00:00+00:00"
 // key of a merge too, so that row 3 takes the place of row 2.
 const untouched = "1a 2b"
 
+// The merge has the id as its watermark: 2 after the first run, and 4 once
+// the second has succeeded. No other strategy has one.
+func checkWatermark(t *testing.T, f *testdb.Fixture, strategy string, changed bool) {
+	t.Helper()
+	want := "no record"
+	if strategy == "merge" {
+		want = "2"
+		if changed {
+			want = "4"
+		}
+	}
+	if got := watermarkOf(t, f, "dst"); got != want {
+		t.Errorf("the watermark recorded is %s, want %s", got, want)
+	}
+}
+
 // changed is what the second run leaves when it succeeds, once.
 var changed = map[string]string{
 	"full":          "3b 4c",
@@ -124,6 +140,7 @@ func checkLeft(t *testing.T, f *testdb.Fixture, dir, strategy string, want left)
 	if got := crashTarget(f); got != wantTarget {
 		t.Errorf("the target holds %q, want %q", got, wantTarget)
 	}
+	checkWatermark(t, f, strategy, want.changed)
 	// The state rows.
 	dead, run, pipelineRun := lastRecorded(t, f)
 	if run != want.run || pipelineRun != want.pipelineRun {
@@ -175,6 +192,7 @@ func checkLeft(t *testing.T, f *testdb.Fixture, dir, strategy string, want left)
 	if got := crashTarget(f); got != changed[strategy] {
 		t.Errorf("after the retry the target holds %q, want %q", got, changed[strategy])
 	}
+	checkWatermark(t, f, strategy, true)
 	if want.loadTable && want.retry == engine.OutcomeSkipped {
 		if n := mssql.Int(one(t, f, "SELECT COUNT(*) FROM "+f.Table("scoot_load_dst"))); n != 0 {
 			t.Errorf("the load table left after a commit holds %d rows, want none", n)

@@ -190,7 +190,7 @@ func planNotes(p engine.PipelinePlan) string {
 	// What a merge would do that its action does not say. Only a merge
 	// pipeline has a key.
 	if len(p.Key) > 0 && p.Outcome == engine.PlanWouldRun {
-		notes = append(notes, "one row for each "+strings.Join(p.Key, ", "), "reads every row")
+		notes = append(notes, "one row for each "+strings.Join(p.Key, ", "), planReads(p.Watermark))
 	}
 	if p.CreatesSchema {
 		notes = append(notes, "creates schema")
@@ -205,6 +205,17 @@ func planNotes(p engine.PipelinePlan) string {
 		notes = append(notes, numtext.Count(len(p.Warnings), "warning"))
 	}
 	return strings.Join(notes, "; ")
+}
+
+// planReads says what the read of a merge covers.
+func planReads(w *engine.PlanWatermark) string {
+	switch {
+	case w == nil:
+		return "reads every row"
+	case w.ReadsFrom == nil:
+		return "reads every row, then keeps a watermark on " + w.Column
+	}
+	return "reads " + w.Column + " from " + numtext.Watermark(*w.ReadsFrom) + " on"
 }
 
 // planDetails writes what there is to review of one marked pipeline.

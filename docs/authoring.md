@@ -136,6 +136,7 @@ wallet: /certs/oracle-wallet
 | `strategy` | Required, no default: `full`, `append`, `group_replace` or `merge` |
 | `group_by` | Required for group replace, an error otherwise |
 | `key` | Required for merge, an error otherwise: the list of columns that identify one row |
+| `watermark` | Optional, merge only: the column each extract reads on from. Not on an `ssas` source, and so far only with a `table` |
 | `tags` | Optional list |
 | `protected` | Optional, default false |
 | `allow_empty` | Optional, default false; full only |
@@ -172,7 +173,7 @@ strategy: merge
 key: [order_id, line]
 ```
 
-The **key** is the columns that identify one row. Each is a column of the extract, matched ignoring case, and does not land as a `max` type. A merge reads all that the source or the query returns, so it suits a source that keeps only its recent rows, or a query that limits itself. It works for a `table`, a `query` and a `query_file` of every source kind.
+The **key** is the columns that identify one row. Each is a column of the extract, matched ignoring case, and does not land as a `max` type. Without a [watermark](#read-on-from-a-watermark) a merge reads all that the source or the query returns, so it suits a source that keeps only its recent rows, or a query that limits itself. It works for a `table`, a `query` and a `query_file` of every source kind.
 
 Each of these fails the pipeline run with the target untouched, on a first run too:
 
@@ -191,6 +192,37 @@ What a merge does not do:
 - **A row deleted at the source stays** in the target, and so **the old row of a key changed at the source stays** beside the new one. Only a full refresh takes them out, and it also takes out every row the source no longer has.
 - **The same key on two rows in two different extracts is not seen:** the later row wins, and nothing says so. A key that does not really identify one row at the source loses rows in this way.
 - **A key column that arrives coarser than it is at the source** can make one key of two. An override does that (`datetime2(0)` over a time with fractions of a second), and so can the read itself (a `TIMESTAMP(9)` is cut to microseconds). In one extract the run fails; in two, the later row wins.
+
+#### Read on from a watermark
+
+```yaml
+strategy: merge
+key: [order_id, line]
+watermark: changed_at
+```
+
+The **watermark** is the greatest value of one column among the rows a run extracted. Name a column that rises whenever a row changes. The first run reads every row and records the value; each later run reads the rows from that value on, itself included, so nearly every run reads at least one row again. That loads nothing twice, because the row has a key.
+
+| The column | SQL Server | Oracle |
+|---|---|---|
+| A number | `tinyint` to `bigint`, `decimal`, `numeric`, `money`, `smallmoney` | `NUMBER` |
+| A date, or a date and time | `date`, `smalldatetime`, `datetime`, `datetime2` | `DATE`, `TIMESTAMP` |
+| A row version | `rowversion` | |
+
+`plan` and `run` refuse any other type: a string, a float, a time of day, a date with a time zone. An index on the column at the source is what makes the read cheap.
+
+- **Rows that are read on every run:** those with a NULL in the column, and those dated more than a day ahead. No watermark is ever past them, so one date typed as 2062 hides nothing. The run's closing line says how many there are, so that you can correct them at the source.
+- **A column override does not change the watermark.** It is the source's value, taken before the override rounds it.
+- **It belongs to the target.** A renamed pipeline goes on from it, and a new target starts from nothing. Only a run that succeeds moves it. A full refresh reads every row and writes it anew.
+- **When none is recorded, or the one recorded is of another column,** the run warns, reads every row once and records one. `plan` says so first.
+- **An `ssas` source takes none.** Scoot would have to add a filter to the statement, and it never rewrites one. To read only recent periods there, use `group_replace` with `chunks`.
+
+What a watermark loses in silence:
+
+- **A late row.** One that appears at the source with a value below the watermark is never read, for instance because its transaction was long open.
+- **A change that does not move the column.** Scoot never sees it.
+- **With a `rowversion`, any row that commits late.** SQL Server gives the value when the row is written and not when it is committed, so a row committed after a later one was read is behind the watermark.
+- **With a number, every row below one that is far too large.** A date far ahead is passed over; a number cannot be told from a good one. A single row numbered 999999999 becomes the watermark and hides every later row below it. The closing line and `plan` show the value. To repair it, correct the row at the source and then have every row read again: take `watermark` out of the pipeline for one run, which discards nothing, and put it back.
 
 ### Full refresh
 

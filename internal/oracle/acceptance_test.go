@@ -115,7 +115,7 @@ func TestNoOracleErrorTextHoldsAPasswordAStatementOrACellValue(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = d.Stage(ctx, "wide", object, columns)
+		_, err = d.Stage(ctx, "wide", object, columns, nil)
 		holdsNone(t, err, "98765432109876543210987654321098765", "9876543210", "HIDDEN")
 		if err != nil && !strings.Contains(err.Error(), "WIDE") {
 			t.Errorf("the error does not name the column: %v", err)

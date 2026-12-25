@@ -152,7 +152,7 @@ func TestOracleReadFloor(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		statement := source.OracleSelect(object, columns)
+		statement := source.OracleSelect(object, columns, nil)
 
 		var extension, scoot []time.Duration
 		var ratios []float64
@@ -164,7 +164,7 @@ func TestOracleReadFloor(t *testing.T) {
 			extension = append(extension, time.Since(started))
 
 			started = time.Now()
-			staged, err := d.Stage(ctx, fmt.Sprintf("floor_%s_%d", strings.ToLower(table.name), round), object, columns)
+			staged, err := d.Stage(ctx, fmt.Sprintf("floor_%s_%d", strings.ToLower(table.name), round), object, columns, nil)
 			if err != nil {
 				t.Fatalf("%s: scoot's read: %v", table.name, err)
 			}

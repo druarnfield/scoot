@@ -133,7 +133,7 @@ At each point, for full, append, group replace and merge, a test:
 - kills the control connection from the server (`KILL` of the session id the point reports);
 - sends `SIGKILL` or `SIGTERM` to a real `scoot run`. The test builds `cmd/scoot` with the tag; that binary stands still at the point named by `SCOOT_STAGE_POINT` and writes its run id to the file named by `SCOOT_STAGE_POINT_REACHED`, so the signal finds it exactly there.
 
-Each then runs again under the same run key and checks what it marked interrupted, the state rows, the load table and that no row was loaded twice. An error returned at `after_commit` stands for a `COMMIT` that landed and still answered with an error: scoot reads the pipeline run's row again and believes it.
+Each then runs again under the same run key and checks what it marked interrupted, the state rows, the load table, that no row was loaded twice, and that the target and a merge's watermark are both old or both new. An error returned at `after_commit` stands for a `COMMIT` that landed and still answered with an error: scoot reads the pipeline run's row again and believes it.
 
 ## The preemption signal
 

@@ -44,7 +44,7 @@ func TestTheGeneratedSelectNamesEveryColumnInOrder(t *testing.T) {
 		{Name: "id", Type: "int"},
 		{Name: "Order Date", Type: "datetime2"},
 		{Name: "odd]name", Type: "bit"},
-	})
+	}, nil)
 	want := "SELECT [id], [Order Date], [odd]]name] FROM [dbo].[orders]"
 	if got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
@@ -85,7 +85,7 @@ func TestTheGeneratedSelectCastsEveryCodePageStringToUnicode(t *testing.T) {
 		{source.Column{Name: "b", Type: "varbinary", Length: -1}, "[b]"},
 	}
 	for _, c := range cases {
-		got := source.SQLServerSelect(object, []source.Column{c.column})
+		got := source.SQLServerSelect(object, []source.Column{c.column}, nil)
 		if want := "SELECT " + c.read + " FROM [dbo].[orders]"; got != want {
 			t.Errorf("%s(%d):\n got %s\nwant %s", c.column.Type, c.column.Length, got, want)
 		}

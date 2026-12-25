@@ -181,6 +181,9 @@
     "time_limit_minutes": {
       "minimum": 1,
       "type": "integer"
+    },
+    "watermark": {
+      "type": "string"
     }
   },
   "required": [

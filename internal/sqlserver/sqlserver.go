@@ -60,12 +60,12 @@ func (s *Source) QueryColumns(ctx context.Context, tsql string) ([]source.Column
 }
 
 // Stage reads a table's rows into a new DuckDB table through the generated
-// SELECT, and returns how many it read. The rows so far are counted into the
-// context's counter (duck.CountRows).
-func (s *Source) Stage(ctx context.Context, duckTable string, object source.SQLServerObject, columns []source.Column) (int64, error) {
+// SELECT, from the start when one is given, and returns how many it read. The
+// rows so far are counted into the context's counter (duck.CountRows).
+func (s *Source) Stage(ctx context.Context, duckTable string, object source.SQLServerObject, columns []source.Column, start *source.Start) (int64, error) {
 	// The generated SELECT reads a char as an nvarchar of its own, which
 	// nothing fills with spaces.
-	return s.session.Stage(ctx, duckTable, source.SQLServerSelect(object, columns), nil)
+	return s.session.Stage(ctx, duckTable, source.SQLServerSelect(object, columns, start), nil)
 }
 
 // StageQuery is Stage for a query its author wrote, which is sent as written.

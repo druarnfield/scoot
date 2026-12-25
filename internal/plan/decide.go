@@ -66,6 +66,11 @@ type Target struct {
 	GroupBy  []string
 	// Key is the merge key of that pipeline run; nil unless it was a merge.
 	Key []string
+	// Watermark is the target's recorded watermark, nil when it has none.
+	// WatermarkProblem is why one that is recorded cannot be read; Watermark
+	// is then nil.
+	Watermark        *source.Watermark
+	WatermarkProblem string
 	// Collation is the default collation of the target's database, which a
 	// column override's char or varchar takes, and CodePage that
 	// collation's code page; empty and zero when the database does not
@@ -88,6 +93,9 @@ type Input struct {
 	// Key is a merge pipeline's key as it declares it: the columns that
 	// identify one row. Nil under any other strategy.
 	Key []string
+	// Watermark is the column a merge pipeline reads on from, as it declares
+	// it; empty when it declares none.
+	Watermark string
 	// Overrides are the pipeline's column overrides, in name order.
 	Overrides []definition.Override
 	// Rename is the target column name of a server column, by the server's
@@ -152,7 +160,13 @@ type Decision struct {
 	// GrantsLost says the run would replace a table that exists, losing the
 	// grants made directly on it.
 	GrantsLost bool
-	Block      *Block
+	// Watermark is where the read starts; nil when the pipeline declares no
+	// watermark, and when it is blocked or skipped.
+	Watermark *Watermark
+	// Warnings are what the run would do that is worth a look, beyond the
+	// definition's own warnings.
+	Warnings []engine.Warning
+	Block    *Block
 	// Skip is set when the run skips the pipeline: its target is left as it
 	// is.
 	Skip *Skip
@@ -242,6 +256,10 @@ func Decide(in Input) Decision {
 	if d.Block == nil {
 		d = invalidKey(in, def)
 	}
+	var watermark *Watermark
+	if d.Block == nil {
+		watermark, d = watermarkColumn(in, src, def)
+	}
 	// The clustered index likewise: it is refused on a first run as on any other.
 	var key []string
 	if d.Block == nil {
@@ -254,6 +272,7 @@ func Decide(in Input) Decision {
 	}
 	if d.Block == nil {
 		d = decideTarget(in, def, key)
+		d.startAt(in, watermark)
 		d.ClusteredIndex = key
 	}
 	d.Definition = &def
