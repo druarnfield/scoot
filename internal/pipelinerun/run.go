@@ -793,16 +793,15 @@ func (r *run) load(ctx context.Context, load definition.Table, def definition.De
 // oneRowForEachKey fails a merge whose load table has one key on more than
 // one row. The server is asked, and not DuckDB, because only the server
 // compares as the target's collation does: a1 and A1 may be one key there.
+// Run drops the load table once the control transaction has ended.
 func (r *run) oneRowForEachKey(ctx context.Context, load definition.Table, def definition.Definition, key []string) *failure {
 	rows, err := r.Environment.Query(ctx, definition.RepeatedKeys(load, def, key, shownValues))
 	if err != nil {
-		r.dropLoadTable(ctx, load)
 		return failWith(engine.FailLoadFailed, err, "could not test the load table %s for one key on more than one row", load)
 	}
 	if len(rows) == 0 {
 		return nil
 	}
-	r.dropLoadTable(ctx, load)
 	repeated := make([]definition.RepeatedKey, len(rows))
 	for i, row := range rows {
 		repeated[i].Rows = mssql.Int(row[1])

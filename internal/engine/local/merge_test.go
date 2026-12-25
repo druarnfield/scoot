@@ -130,9 +130,17 @@ func TestAKeyThatDoesNotNameOneRowFailsThePipelineRun(t *testing.T) {
 			dir := projectOf(t, f, map[string]string{"dst": mergePipeline(f, "src", "dst", "code", "line")})
 			fails := func(when string) {
 				t.Helper()
-				result, _, err := runIn(t, f, dir)
+				result, sink, err := runIn(t, f, dir)
 				p := failedPipeline(t, result, err, engine.FailCheckFailed)
 				says(t, p.Error.Message, c.says...)
+				// The load table is dropped once, when the control transaction
+				// has let go of the target's lock: a drop that could not be
+				// made is a warning.
+				for _, ev := range sink.list {
+					if ev.Level == engine.LevelWarn {
+						t.Errorf("%s: a warning: %s", when, ev.Message)
+					}
+				}
 				if (p.CheckMS != nil) != c.sent || p.LoadMS != nil || p.ApplyMS != nil || p.RowsInserted != nil {
 					t.Errorf("%s: the pipeline run got further, or less far, than it should: %+v", when, p)
 				}
