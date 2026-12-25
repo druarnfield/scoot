@@ -254,6 +254,13 @@ What happens when a run and a migration by a newer engine do meet:
 
 What scoot keeps in `_scoot` is true only while scoot is the target's only writer. It does not see rows that something else adds, changes or deletes there. Changing the records themselves by hand, in SQL, is tolerated, not supported: scoot does not check for it, and the next run acts on what it finds.
 
+**A record that cannot be read stops the pipeline.** `load_state` holds what the next run goes on from, such as a merge's watermark. When it has a record of a kind or in a format this engine does not know, or one whose text is damaged, `plan` and `run` say `load_state_damaged`, with which record and why, and nothing is changed:
+
+| Strategy | What happens | The way out |
+|---|---|---|
+| `merge`, `group_replace`, `append` | The pipeline run fails | `--full-refresh`, which discards the target's rows and loads the current extract. A `protected` pipeline is skipped under it, so take the protection out first |
+| `full` | It goes on, since it replaces every row, and clears the record | |
+
 ## Oracle sources
 
 Scoot reads Oracle through a Go driver built into the binary.
