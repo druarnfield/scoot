@@ -151,6 +151,9 @@ const (
 	// BlockInvalidWatermark is a watermark column that is missing from the
 	// extract or of a type that cannot carry one.
 	BlockInvalidWatermark PipelineErrorCode = "invalid_watermark"
+	// BlockLoadStateDamaged is load state of a kind or in a format this
+	// engine does not know, or a document it cannot read.
+	BlockLoadStateDamaged PipelineErrorCode = "load_state_damaged"
 )
 
 // The codes of a failure while running.

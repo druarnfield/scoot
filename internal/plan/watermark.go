@@ -6,6 +6,7 @@ import (
 
 	"github.com/druarnfield/scoot/internal/definition"
 	"github.com/druarnfield/scoot/internal/engine"
+	"github.com/druarnfield/scoot/internal/numtext"
 	"github.com/druarnfield/scoot/internal/project"
 	"github.com/druarnfield/scoot/internal/source"
 )
@@ -17,8 +18,8 @@ type Watermark struct {
 	Column     source.Column
 	Family     source.Family
 	SourceType string
-	// Record is the recorded watermark the run goes on from; nil when there is
-	// none for this column, and under a full refresh.
+	// Record is the recorded watermark, which stays if no row read has a value;
+	// nil when there is none for this column, and under a full refresh.
 	Record *source.Watermark
 	// From is the value the read starts from, itself included; nil when every
 	// row is read.
@@ -36,6 +37,19 @@ func (w *Watermark) Result() *engine.PlanWatermark {
 		out.Recorded = w.Record.Value
 	}
 	return out
+}
+
+// Start is where the read starts, for the source query; nil when every row is
+// read.
+func (w *Watermark) Start() *source.Start {
+	if w.From == nil {
+		return nil
+	}
+	start := &source.Start{Column: w.Column, Value: *w.From}
+	if !strings.EqualFold(w.Record.SourceType, w.SourceType) {
+		start.ReadAs = w.Record.SourceType
+	}
+	return start
 }
 
 // watermarkColumn finds the column a merge pipeline declares as its
@@ -70,9 +84,9 @@ func watermarkColumn(in Input, src Source, def definition.Definition) (*Watermar
 }
 
 // startAt decides where the read of a pipeline with a watermark starts, once
-// it is decided that it runs. Only a recorded watermark that is not of the
-// declared column, or is not there, is a surprise worth a warning: reading a
-// row again loads nothing twice, so it stops nothing.
+// it is decided that it runs. A read of every row that nobody asked for is a
+// surprise worth a warning, and no more: reading a row again loads nothing
+// twice, so it stops nothing.
 func (d *Decision) startAt(in Input, w *Watermark) {
 	if w == nil || d.Block != nil || d.Skip != nil {
 		return
@@ -85,15 +99,22 @@ func (d *Decision) startAt(in Input, w *Watermark) {
 		w.Reason = engine.ReadFirstRun
 	case d.Action == engine.ActionDiscardAndReload:
 		w.Reason = engine.ReadFullRefresh
-	case t.WatermarkProblem != "":
-		w.Reason = engine.ReadWatermarkMissing
-		why = fmt.Sprintf("the watermark recorded for %s cannot be read: %s", t.Name, t.WatermarkProblem)
 	case was == nil:
 		w.Reason = engine.ReadWatermarkMissing
 		why = fmt.Sprintf("no watermark is recorded for %s", t.Name)
 	case !strings.EqualFold(was.Column, w.Column.Name) || was.Family != w.Family:
 		w.Reason = engine.ReadWatermarkChanged
 		why = fmt.Sprintf("the watermark recorded for %s is of %s (%s), and the pipeline declares %s (%s)", t.Name, was.Column, was.Family, w.Column.Name, w.Family)
+	case was.Value != nil && !strings.EqualFold(was.SourceType, w.SourceType) && !source.HoldsWatermark(w.Column, *was.Value):
+		// The source's type became narrower. A filter made from the value
+		// would be an error on every run.
+		w.Reason = engine.ReadWatermarkChanged
+		why = fmt.Sprintf("the watermark recorded for %s is %s, read as %s, and %s is %s now and cannot hold it",
+			t.Name, numtext.Watermark(*was.Value), was.SourceType, w.Column.Name, w.SourceType)
+	case d.adds() != nil:
+		// From the record on, the rows below it would keep NULL there.
+		w.Reason, w.Record = engine.ReadColumnAdded, was
+		why = fmt.Sprintf("%s new to %s, and a row it holds gets a value there only by being read again", list(d.adds(), "is", "are"), t.Name)
 	case was.Value == nil:
 		w.Reason, w.Record = engine.ReadNoValueRecorded, was
 	default:
@@ -104,4 +125,15 @@ func (d *Decision) startAt(in Input, w *Watermark) {
 			"%s: this run reads every row of %s once and records a watermark on %s; a row it reads again replaces itself",
 			why, in.Source.Object, w.Column.Name)})
 	}
+}
+
+// adds are the names of the columns the run would add to the target.
+func (d *Decision) adds() []string {
+	var names []string
+	for _, c := range d.Changes {
+		if c.Change == engine.ChangeColumnAdded {
+			names = append(names, c.Column)
+		}
+	}
+	return names
 }

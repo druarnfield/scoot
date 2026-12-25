@@ -17,7 +17,6 @@ import (
 	"github.com/druarnfield/scoot/internal/numtext"
 	"github.com/druarnfield/scoot/internal/plan"
 	"github.com/druarnfield/scoot/internal/project"
-	"github.com/druarnfield/scoot/internal/source"
 	"github.com/druarnfield/scoot/internal/sqltext"
 	"github.com/druarnfield/scoot/internal/state"
 )
@@ -339,8 +338,8 @@ func (r *run) stages(ctx context.Context) *failure {
 	}
 	if w := decision.Watermark; w != nil {
 		r.result.Watermark = &engine.RunWatermark{PlanWatermark: *w.Result()}
-		if w.From != nil {
-			if err := facts.StartAt(source.Start{Column: w.Column, Value: *w.From}); err != nil {
+		if start := w.Start(); start != nil {
+			if err := facts.StartAt(*start); err != nil {
 				return failWith(engine.FailExtractFailed, err, "the read of %s could not be started at the watermark", facts.Input.Source.Object)
 			}
 		}

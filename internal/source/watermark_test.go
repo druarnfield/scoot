@@ -98,6 +98,119 @@ func TestTheFilterOfEachTypeStartsAtTheValue(t *testing.T) {
 	}
 }
 
+// A value read as another type than the column has now is cut down to what the
+// column can hold, by the type it was read as, and is never put up: whether the
+// source's own values were cut or rounded on their way, none that was at or
+// past the recorded one is missed.
+func TestAValueReadAsAnotherTypeStartsTheReadAtOrBelowIt(t *testing.T) {
+	const at = "2026-12-20 10:42:58.129456"
+	object, err := source.ParseSQLServerObject("dbo.orders")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		column     source.Column
+		was, value string
+		start      string
+	}{
+		{source.Column{Type: "bigint"}, "int", "7", "CAST(N'7' AS bigint)"},
+		{source.Column{Type: "int"}, "decimal(4,2)", "10.50", "CAST(N'10' AS int)"},
+		{source.Column{Type: "int"}, "decimal(9,2)", "-1.51", "CAST(N'-2' AS int)"},
+		{source.Column{Type: "decimal", Precision: 19, Scale: 1}, "money", "1.2999", "CAST(N'1.2' AS decimal(19,1))"},
+		{source.Column{Type: "smallmoney"}, "decimal(9,5)", "1.23459", "CAST(N'1.2345' AS smallmoney)"},
+		{source.Column{Type: "decimal", Precision: 19, Scale: 4}, "int", "-3", "CAST(N'-3.0000' AS decimal(19,4))"},
+		// Some compatibility levels make .0030000 of this datetime.
+		{source.Column{Type: "datetime2", Scale: 7}, "datetime", "2026-12-20 10:42:58.003333", "CAST(N'2026-12-20 10:42:58.003000' AS datetime2(7))"},
+		{source.Column{Type: "datetime2", Scale: 1}, "datetime", at, "CAST(N'2026-12-20 10:42:58.100000' AS datetime2(1))"},
+		{source.Column{Type: "datetime2", Scale: 7}, "datetime2(3)", at, "CAST(N'" + at + "' AS datetime2(7))"},
+		// A datetime holds every hundredth of a second, and not every
+		// thousandth.
+		{source.Column{Type: "datetime"}, "datetime2(7)", at, "CAST(CAST(N'2026-12-20 10:42:58.120000' AS datetime2(6)) AS datetime)"},
+		{source.Column{Type: "smalldatetime"}, "datetime", at, "CAST(CAST(N'2026-12-20 10:42:00.000000' AS datetime2(6)) AS smalldatetime)"},
+		{source.Column{Type: "date"}, "datetime2(3)", at, "CAST(N'2026-12-20' AS date)"},
+		// Oracle's types, as a table and as a query has them: the first two may
+		// have been rounded up to ten places.
+		{source.Column{Type: "int"}, "NUMBER", "2.0000000000", "CAST(N'1' AS int)"},
+		{source.Column{Type: "int"}, "DECIMAL(38,10)", "2.0000000000", "CAST(N'1' AS int)"},
+		{source.Column{Type: "tinyint"}, "NUMBER", "0.0000000000", "CAST(N'0' AS tinyint)"},
+		{source.Column{Type: "int"}, "NUMBER(18,2)", "7.25", "CAST(N'7' AS int)"},
+		{source.Column{Type: "datetime2", Scale: 3}, "TIMESTAMP(6)", at, "CAST(N'2026-12-20 10:42:58.129000' AS datetime2(3))"},
+		{source.Column{Type: "int"}, "int) OR (1=1", "7", "CAST(N'7' AS int)"},
+	} {
+		c.column.Name = "c"
+		got := source.SQLServerSelect(object, []source.Column{c.column}, &source.Start{Column: c.column, Value: c.value, ReadAs: c.was})
+		if want := "SELECT [c] FROM [dbo].[orders] WHERE [c] >= " + c.start; got != want {
+			t.Errorf("SQL Server, %s to %s:\n got %s\nwant %s", c.was, c.column.Type, got, want)
+		}
+	}
+	ora, err := source.ParseOracleObject("sales.orders")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		column     source.Column
+		was, value string
+		start      string
+	}{
+		{source.Column{Type: "NUMBER", Precision: 10}, "NUMBER(10,2)", "1.51", "1"},
+		{source.Column{Type: "NUMBER", Precision: 10}, "DECIMAL(10,2)", "-1.49", "-2"},
+		{source.Column{Type: "NUMBER", Precision: 10, Scale: -2}, "NUMBER(10,0)", "1299", "1200"},
+		{source.Column{Type: "NUMBER", Scale: 3}, "NUMBER(10,2)", "1.49", "1.490"},
+		// What was rounded when it was read is given back first, whatever the
+		// column is now; what was not is left alone.
+		{source.Column{Type: "NUMBER", Precision: 20, Scale: 3}, "NUMBER", "2.0005000000", "2.000"},
+		{source.Column{Type: "NUMBER", Precision: 4, Scale: 1}, "NUMBER(5,40)", "0", "-0.1"},
+		{source.Column{Type: "NUMBER", Unconstrained: true}, "NUMBER(10,2)", "1.49", "1.49"},
+		{source.Column{Type: "NUMBER", Unconstrained: true}, "DECIMAL(38,10)", "1.4900000000", "1.4900000000 - 5E-11"},
+		{source.Column{Type: "DATE"}, "TIMESTAMP(6)", at, "TO_DATE('2026-12-20 10:42:58', 'YYYY-MM-DD HH24:MI:SS')"},
+		{source.Column{Type: "TIMESTAMP(2)"}, "TIMESTAMP(6)", at, "TO_TIMESTAMP('2026-12-20 10:42:58.120000', 'YYYY-MM-DD HH24:MI:SS.FF6')"},
+		{source.Column{Type: "TIMESTAMP(9)"}, "DATE", at, "TO_TIMESTAMP('" + at + "', 'YYYY-MM-DD HH24:MI:SS.FF6')"},
+	} {
+		c.column.Name = "C"
+		got := source.OracleSelect(ora, []source.Column{c.column}, &source.Start{Column: c.column, Value: c.value, ReadAs: c.was})
+		// How the column is read is not this test's.
+		if _, start, _ := strings.Cut(got, " WHERE "); start != `"C" >= `+c.start {
+			t.Errorf("Oracle, %s to %s:\n got %s\nwant %s", c.was, c.column.Type, start, c.start)
+		}
+	}
+}
+
+// A value recorded from a wider type may be one the column's type cannot hold
+// now: a filter made from it would be an error on every run.
+func TestWhetherAColumnsTypeCanHoldAValue(t *testing.T) {
+	const ten = "2026-12-20 10:00:00.000000"
+	for _, c := range []struct {
+		column     source.Column
+		fits, over []string
+	}{
+		{source.Column{Type: "tinyint"}, []string{"0", "255", "254.2"}, []string{"256", "255.2", "-1"}},
+		{source.Column{Type: "smallint"}, []string{"32767", "-32768"}, []string{"32768", "-32769"}},
+		{source.Column{Type: "int"}, []string{"2147483647", "-2147483648"}, []string{"2147483648", "-2147483649"}},
+		{source.Column{Type: "bigint"}, []string{"9223372036854775807", "-9223372036854775808"}, []string{"9223372036854775808"}},
+		{source.Column{Type: "smallmoney"}, []string{"214748.3647", "-214748.3648"}, []string{"214748.3648"}},
+		{source.Column{Type: "money"}, []string{"922337203685477.5807"}, []string{"922337203685477.5808"}},
+		{source.Column{Type: "decimal", Precision: 4, Scale: 2}, []string{"99.99", "-99.99", "99.981"}, []string{"100", "-100", "99.996"}},
+		{source.Column{Type: "NUMBER", Precision: 3}, []string{"999"}, []string{"1000", "999.9"}},
+		{source.Column{Type: "NUMBER", Precision: 3, Scale: -2}, []string{"99900"}, []string{"100000"}},
+		{source.Column{Type: "NUMBER", Scale: 10}, []string{"9999999999999999999999999999.5"}, []string{"10000000000000000000000000000"}},
+		{source.Column{Type: "NUMBER", Unconstrained: true}, []string{"99999999999999999999999999999999999999"}, nil},
+		{source.Column{Type: "smalldatetime"}, []string{ten, "1900-01-01 00:00:00.000000"}, []string{"1899-12-31 23:59:59.000000", "2079-06-07 00:00:00.000000"}},
+		{source.Column{Type: "datetime"}, []string{ten, "1753-01-01 00:00:00.000000"}, []string{"1752-12-31 00:00:00.000000"}},
+		{source.Column{Type: "datetime2", Scale: 3}, []string{ten, "0001-01-01 00:00:00.000000"}, nil},
+		{source.Column{Type: "date"}, []string{ten}, nil},
+		{source.Column{Type: "DATE"}, []string{ten}, nil},
+		{source.Column{Type: "timestamp"}, []string{"00000000000007D1"}, nil},
+	} {
+		for want, values := range map[bool][]string{true: c.fits, false: c.over} {
+			for _, value := range values {
+				if got := source.HoldsWatermark(c.column, value); got != want {
+					t.Errorf("%s(%d,%d) holds %s: %t, want %t", c.column.Type, c.column.Precision, c.column.Scale, value, got, want)
+				}
+			}
+		}
+	}
+}
+
 func text(s string) *string { return &s }
 
 // savedWatermarks are the watermarks the documents in testdata/load_state

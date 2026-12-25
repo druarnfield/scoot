@@ -14,19 +14,34 @@ import (
 // are columns of _scoot.targets.
 const kindWatermark = "watermark"
 
-// ReadWatermark reads a target's recorded watermark, nil when it has none. A
-// record that cannot be read is no error of the environment: problem says
-// why, and the watermark is nil. It writes nothing.
-func ReadWatermark(ctx context.Context, r mssql.Executor, project, target string) (w *source.Watermark, problem string, err error) {
-	rows, err := r.Query(ctx, fmt.Sprintf("SELECT format, document FROM %s AND kind = %s", loadStateOf(project, target), lit(kindWatermark)))
-	if err != nil || len(rows) == 0 {
+// ReadLoadState reads the load state a target has: its recorded watermark, nil
+// when it has none. A record this engine cannot read is no error of the
+// environment: damage says which and why, and the watermark is nil. That is a
+// record of a kind it does not know, as well as a known one in a format it
+// does not know or whose document is not of its format. It writes nothing.
+func ReadLoadState(ctx context.Context, r mssql.Executor, project, target string) (w *source.Watermark, damage string, err error) {
+	rows, err := r.Query(ctx, "SELECT kind, format, document FROM "+loadStateOf(project, target)+" ORDER BY kind")
+	if err != nil {
 		return nil, "", err
 	}
-	read, unreadable := source.ReadWatermark(mssql.Int(rows[0][0]), mssql.String(rows[0][1]))
-	if unreadable != nil {
-		return nil, unreadable.Error(), nil
+	var damaged []string
+	for _, row := range rows {
+		kind := mssql.String(row[0])
+		if kind != kindWatermark {
+			damaged = append(damaged, fmt.Sprintf("it has a record of the kind %q, which this engine does not know", kind))
+			continue
+		}
+		read, unreadable := source.ReadWatermark(mssql.Int(row[1]), mssql.String(row[2]))
+		if unreadable != nil {
+			damaged = append(damaged, "its watermark cannot be read: "+unreadable.Error())
+			continue
+		}
+		w = &read
 	}
-	return &read, "", nil
+	if damaged != nil {
+		return nil, strings.Join(damaged, "; "), nil
+	}
+	return w, "", nil
 }
 
 // ReplaceLoadState leaves a target with only the load state a successful

@@ -67,10 +67,10 @@ type Target struct {
 	// Key is the merge key of that pipeline run; nil unless it was a merge.
 	Key []string
 	// Watermark is the target's recorded watermark, nil when it has none.
-	// WatermarkProblem is why one that is recorded cannot be read; Watermark
-	// is then nil.
-	Watermark        *source.Watermark
-	WatermarkProblem string
+	// LoadStateDamage is what of the target's load state this engine cannot
+	// read, and why, whatever its kind; Watermark is then nil.
+	Watermark       *source.Watermark
+	LoadStateDamage string
 	// Collation is the default collation of the target's database, which a
 	// column override's char or varchar takes, and CodePage that
 	// collation's code page; empty and zero when the database does not
@@ -427,10 +427,18 @@ func later(in Input, def definition.Definition, key []string, discard bool) Deci
 			// definition is unchanged, and is replaced when it changed.
 			return Decision{Action: engine.ActionDiscardAndReload, Changes: changes, GrantsLost: len(changes) > 0}
 		}
-		return inPlace(in, changes, how.action, how.words)
+		d := inPlace(in, changes, how.action, how.words)
+		if d.Block == nil && in.Target.LoadStateDamage != "" {
+			// Said last: a full refresh, which clears every block before
+			// this one, clears the damage with it.
+			return blocked(engine.BlockLoadStateDamaged, "the load state recorded for %s is damaged: %s; %s",
+				in.Target.Name, in.Target.LoadStateDamage, fullRefresh(in))
+		}
+		return d
 	}
 	// A full pipeline applies any definition change by replacing the table,
-	// a change to the clustered index included.
+	// a change to the clustered index included. It replaces every row, so
+	// damaged load state stops nothing here, and its success clears it.
 	if len(changes) > 0 {
 		return Decision{Action: engine.ActionReplaceTable, Changes: changes, GrantsLost: true}
 	}
