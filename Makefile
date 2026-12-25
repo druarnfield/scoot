@@ -288,7 +288,7 @@ test-ssas:
 test-ssas-large:
 	$(SSAS_VM) go test -count=1 -v -timeout 0 -run '^TestVM' ./internal/ssas
 
-## test-ssas-dropped: a run from the SSAS test VM into the test SQL Server whose socket is cut, and which recovers
+## test-ssas-dropped: runs from the SSAS test VM into the test SQL Server: one whose socket is cut, and which recovers, and merges that load and load again
 test-ssas-dropped: databases
 	@$(DATABASE_ENV) $(SSAS_VM) go test -count=1 -v -timeout 30m -run '^TestVM' ./internal/engine/local
 
