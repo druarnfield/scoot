@@ -29,32 +29,59 @@ type UnlikeKey struct {
 // It is empty for a key whose columns hold no two values that are equal and
 // not the same: there is nothing to ask.
 func UnlikeKeys(target, load Table, def Definition, key []string, most int) string {
-	return unlikeKeys(target, load, def, key, most, "")
-}
-
-// UnlikeKeysInTwoWays is the same query of a load table that still holds
-// every version of a row, before KeepNewest leaves the newest by the column
-// by. It finds the keys that the newest row would replace in that way and that
-// the load table holds in another way too: one more row of the extract
-// compares as equal and is not the same value. Nothing says then that the two
-// are one row.
-func UnlikeKeysInTwoWays(target, load Table, def Definition, key []string, by string, most int) string {
-	equal, unlike := alike(def, key, "l", "o")
-	newer, _ := alike(def, key, "l", "n")
-	return unlikeKeys(target, load, def, key, most, fmt.Sprintf(
-		" AND EXISTS (SELECT 1 FROM %[1]s AS o WHERE %[2]s AND (%[3]s)) AND NOT EXISTS (SELECT 1 FROM %[1]s AS n WHERE %[4]s AND n.%[5]s > l.%[5]s)",
-		load.Quoted(), equal, unlike, newer, sqltext.Bracket(by)))
-}
-
-// unlikeKeys is the query of both, with what else has to be true of a row l of
-// the load table.
-func unlikeKeys(target, load Table, def Definition, key []string, most int, and string) string {
 	equal, unlike := alike(def, key, "l", "t")
 	if unlike == "" {
 		return ""
 	}
-	return fmt.Sprintf("SELECT TOP (%d) COUNT_BIG(*) OVER (), %s, %s FROM %s AS l INNER JOIN %s AS t ON %s WHERE (%s)%s ORDER BY %s",
-		most, asText("l", def, key), asText("t", def, key), load.Quoted(), target.Quoted(), equal, unlike, and, qualified("l", key))
+	return fmt.Sprintf("SELECT TOP (%d) COUNT_BIG(*) OVER (), %s, %s FROM %s AS l INNER JOIN %s AS t ON %s WHERE (%s) ORDER BY %s",
+		most, asText("l", def, key), asText("t", def, key), load.Quoted(), target.Quoted(), equal, unlike, qualified("l", key))
+}
+
+// TwoWays is a merge key that a load table holds in two ways, which are equal
+// as the target compares them and are not the same value.
+type TwoWays struct {
+	// One and Other are the key columns' values as text, in the key's order.
+	One, Other []string
+}
+
+// KeysInTwoWays is the query that finds the keys a load table holds in more
+// than one way, where only the newest row of each key is to be kept: the older
+// way would be dropped as an older version, and may be another row. It is
+// asked before KeepNewest, while the table holds every version. def and key
+// are as in UnlikeKeys. A row of the result is one such key, at most most of
+// them: how many there are in all, the value of each key column as text in one
+// way, and then the same in a second.
+//
+// It is empty for a key whose columns hold no two values that are equal and
+// not the same: there is nothing to ask. One scan of the load table answers
+// it, and its plan is not kept, as in RepeatedKeys.
+func KeysInTwoWays(load Table, def Definition, key []string, most int) string {
+	// The values as they are stored: a row of forms is one way of one key.
+	var stored []string
+	for _, name := range key {
+		if at := def.Find(name); at >= 0 && equalButUnlike(def.Columns[at].Type) {
+			column := "l." + sqltext.Bracket(name)
+			stored = append(stored, "DATALENGTH("+column+")", "CONVERT(varbinary(8000), "+column+")")
+		}
+	}
+	if len(stored) == 0 {
+		return ""
+	}
+	forms := make([]string, len(key))
+	one, other := make([]string, len(key)), make([]string, len(key))
+	for i := range key {
+		forms[i] = fmt.Sprintf("l.%s AS k%d, MIN(%s) AS t%[2]d", sqltext.Bracket(key[i]), i, textOf("l", def, key[i]))
+		one[i] = fmt.Sprintf("MIN(CASE WHEN f.way = 1 THEN f.t%d END)", i)
+		other[i] = fmt.Sprintf("MIN(CASE WHEN f.way = 2 THEN f.t%d END)", i)
+	}
+	keys := make([]string, len(key))
+	for i := range key {
+		keys[i] = fmt.Sprintf("f.k%d", i)
+	}
+	return fmt.Sprintf("WITH f AS (SELECT %s, ROW_NUMBER() OVER (PARTITION BY %s ORDER BY %s) AS way FROM %s AS l GROUP BY %[2]s, %[3]s) "+
+		"SELECT TOP (%[5]d) COUNT_BIG(*) OVER (), %[6]s, %[7]s FROM f GROUP BY %[8]s HAVING MAX(f.way) > 1 ORDER BY %[8]s OPTION (RECOMPILE)",
+		strings.Join(forms, ", "), qualified("l", key), strings.Join(stored, ", "), load.Quoted(),
+		most, strings.Join(one, ", "), strings.Join(other, ", "), strings.Join(keys, ", "))
 }
 
 // alike is the condition that two rows, by their tables' aliases, have keys
@@ -94,12 +121,19 @@ func KeysUnlike(target string, def Definition, key []string, total int64, keys [
 		numtext.Count(total, "key"), target, showUnlike(def, key, total, keys, "would replace"))
 }
 
-// KeysUnlikeInTwoWays is the message of a reread that would replace such rows
-// by the newest row of a key, where the extract holds the key in another way
-// too.
-func KeysUnlikeInTwoWays(target string, def Definition, key []string, total int64, keys []UnlikeKey) string {
-	return fmt.Sprintf("the extract has %s written in more than one way, which %s compares as equal, and nothing was changed: %s; a reread replaces a row by a key written in another way only where the source writes it in one way, because the two may be different rows and one would be lost: tell them apart in the query or with one more key column, or have the query write the key in one way",
-		numtext.Count(total, "key"), target, showUnlike(def, key, total, keys, "would replace"))
+// KeysWrittenInTwoWays is the message of a merge that keeps the newest row of
+// each key, whose extract holds a key in two ways. keys are some of the total
+// such keys.
+func KeysWrittenInTwoWays(target string, def Definition, key []string, total int64, keys []TwoWays) string {
+	shown := make([]string, len(keys))
+	for i, k := range keys {
+		shown[i] = showKey(def, key, k.One) + " and " + showKey(def, key, k.Other)
+	}
+	if total > int64(len(keys)) {
+		shown = append(shown, "…")
+	}
+	return fmt.Sprintf("the extract has %s written in more than one way, which %s compares as equal, and nothing was changed: %s; duplicate_keys: newest keeps the newest row of a key that is written in one way only, because two ways may be two rows and one would be lost: write the key in one way in the query, or tell the rows apart with one more key column",
+		numtext.Count(total, "key"), target, strings.Join(shown, "; "))
 }
 
 // KeysReplaced is what a reread says of the rows of the target it replaces by

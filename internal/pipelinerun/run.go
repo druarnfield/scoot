@@ -456,8 +456,8 @@ func (r *run) stages(ctx context.Context) *failure {
 		filled, from := newest.ranked(loadDef, extractNames)
 		filled, from = late.loaded(filled, from)
 		f := r.load(duck.CountRows(ctx, &loaded), load, filled, from, stage, rows, decision.CreatesSchema)
-		if f == nil && newest != nil && r.Reread && decision.Action == engine.ActionMerge {
-			f = r.noKeyInTwoWays(ctx, control, load, filled, filled.Spelled(key), newest)
+		if f == nil && newest != nil {
+			f = r.oneWayForEachKey(ctx, load, filled, filled.Spelled(key))
 		}
 		if f == nil && newest != nil {
 			var older int64
@@ -911,7 +911,7 @@ func (r *run) oneRowForEachKey(ctx context.Context, load definition.Table, def d
 // A reread was asked for by someone and has read every key of the source, so
 // it may replace such a row, and says which. That the source holds both keys
 // was ruled out before: by oneRowForEachKey, and where only the newest row of
-// a key was kept by noKeyInTwoWays.
+// a key was kept by oneWayForEachKey.
 func (r *run) noUnlikeKey(ctx context.Context, control *mssql.Tx, load definition.Table, def definition.Definition, key []string) *failure {
 	total, unlike, f := r.unlikeKeys(ctx, control, definition.UnlikeKeys(r.Target, load, def, key, shownValues), key)
 	switch {
@@ -924,16 +924,28 @@ func (r *run) noUnlikeKey(ctx context.Context, control *mssql.Tx, load definitio
 	return fail(engine.FailCheckFailed, "%s", definition.KeysUnlike(r.Target.String(), def, key, total, unlike))
 }
 
-// noKeyInTwoWays fails a reread that keeps the newest row of each key, where
-// that row would replace one of the target whose key only compares as equal
-// and the extract holds the key in another way too. It is asked before the
-// older rows go: after that nothing shows that the source holds both.
-func (r *run) noKeyInTwoWays(ctx context.Context, control *mssql.Tx, load definition.Table, def definition.Definition, key []string, newest *newestRow) *failure {
-	total, unlike, f := r.unlikeKeys(ctx, control, definition.UnlikeKeysInTwoWays(r.Target, load, def, key, newest.by(def), shownValues), key)
-	if f != nil || total == 0 {
-		return f
+// oneWayForEachKey fails a merge that keeps the newest row of each key, whose
+// load table has one key in two ways that only compare as equal: they may be
+// two rows, and the older would be dropped. It is asked before keepNewest,
+// after which nothing shows that the source holds both.
+func (r *run) oneWayForEachKey(ctx context.Context, load definition.Table, def definition.Definition, key []string) *failure {
+	query := definition.KeysInTwoWays(load, def, key, shownValues)
+	if query == "" {
+		return nil
 	}
-	return fail(engine.FailCheckFailed, "%s", definition.KeysUnlikeInTwoWays(r.Target.String(), def, key, total, unlike))
+	rows, err := r.Environment.Query(ctx, query)
+	if err != nil {
+		return failWith(engine.FailLoadFailed, err, "could not test the load table %s for one key written in two ways", load)
+	}
+	if len(rows) == 0 {
+		return nil
+	}
+	keys := make([]definition.TwoWays, len(rows))
+	for i, row := range rows {
+		values := texts(row[1:])
+		keys[i] = definition.TwoWays{One: values[:len(key)], Other: values[len(key):]}
+	}
+	return fail(engine.FailCheckFailed, "%s", definition.KeysWrittenInTwoWays(r.Target.String(), def, key, mssql.Int(rows[0][0]), keys))
 }
 
 // unlikeKeys runs a query of keys that only compare as equal, and returns how
@@ -951,13 +963,19 @@ func (r *run) unlikeKeys(ctx context.Context, control *mssql.Tx, query string, k
 	}
 	unlike := make([]definition.UnlikeKey, len(rows))
 	for i, row := range rows {
-		values := make([]string, len(row)-1)
-		for j, value := range row[1:] {
-			values[j] = mssql.String(value)
-		}
+		values := texts(row[1:])
 		unlike[i] = definition.UnlikeKey{Loaded: values[:len(key)], Held: values[len(key):]}
 	}
 	return mssql.Int(rows[0][0]), unlike, nil
+}
+
+// texts is the values of a row of a result as text.
+func texts(row []any) []string {
+	values := make([]string, len(row))
+	for i, value := range row {
+		values[i] = mssql.String(value)
+	}
+	return values
 }
 
 // buildIndex builds the clustered index on the filled load table, on a

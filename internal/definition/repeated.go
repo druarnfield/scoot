@@ -47,13 +47,18 @@ func KeepNewest(load Table, key []string, by string) string {
 func asText(alias string, def Definition, key []string) string {
 	values := make([]string, len(key))
 	for i, name := range key {
-		style := ""
-		if at := def.Find(name); at >= 0 {
-			style = textStyle(def.Columns[at].Type)
-		}
-		values[i] = "CONVERT(nvarchar(4000), " + alias + "." + sqltext.Bracket(name) + style + ")"
+		values[i] = textOf(alias, def, name)
 	}
 	return strings.Join(values, ", ")
+}
+
+// textOf is one of the columns of asText.
+func textOf(alias string, def Definition, name string) string {
+	style := ""
+	if at := def.Find(name); at >= 0 {
+		style = textStyle(def.Columns[at].Type)
+	}
+	return "CONVERT(nvarchar(4000), " + alias + "." + sqltext.Bracket(name) + style + ")"
 }
 
 // textStyle is the style that CONVERT prints a type in without loss, with the

@@ -30,20 +30,19 @@ func addVersions(f *testdb.Fixture, rows string) {
 // notes is every row a target holds, as its code and its note, in order.
 func notes(f *testdb.Fixture) string {
 	var out []string
-	for _, r := range f.Query("SELECT CONCAT(code, N'=', note) AS r FROM " + f.Table("dst") + " ORDER BY code, note") {
+	for _, r := range f.Query("SELECT CONCAT(code COLLATE DATABASE_DEFAULT, N'=', note) AS r FROM " + f.Table("dst") + " ORDER BY code, note") {
 		out = append(out, mssql.String(r[0]))
 	}
 	return strings.Join(out, " ")
 }
 
 // Of the versions of a row that one extract holds, the one with the greatest
-// watermark is loaded, on a first run and on a later one. Which keys are one
-// is the target's to say. The rows left out are extracted and not inserted
-// (#286, section 3, rule 3).
+// watermark is loaded, on a first run and on a later one. The rows left out are
+// extracted and not inserted (#286, section 3, rule 3).
 func TestTheNewestRowOfEachKeyIsLoadedWhereThePipelineAsksForIt(t *testing.T) {
 	t.Parallel()
 	f := testdb.New(t)
-	versions(f, "(N'a1', N'v2', '2026-01-02'), (N'a1', N'v3', '2026-01-03'), (N'a1', N'v1', '2026-01-01'), (N'b1', N'v2', '2026-01-02T00:00:00.001'), (N'B1', N'v1', '2026-01-02'), (N'c1', N'v1', '2020-01-01')")
+	versions(f, "(N'a1', N'v2', '2026-01-02'), (N'a1', N'v3', '2026-01-03'), (N'a1', N'v1', '2026-01-01'), (N'b1', N'v2', '2026-01-02T00:00:00.001'), (N'b1', N'v1', '2026-01-02'), (N'c1', N'v1', '2020-01-01')")
 	dir := projectOf(t, f, map[string]string{"dst": newestPipeline(f, "CHANGED_AT")})
 	first, sink, err := runIn(t, f, dir)
 	if got := summary(succeeded(t, first, err)); got != "6 3 0 null" {
@@ -94,7 +93,7 @@ func TestTheNewestRowOfEachKeyIsLoadedWhereThePipelineAsksForIt(t *testing.T) {
 func TestATieForTheNewestRowOfAKeyFails(t *testing.T) {
 	t.Parallel()
 	f := testdb.New(t)
-	const tied = "(N'a1', N'v1', '2026-01-01'), (N'a1', N'v2', '2026-01-02'), (N'A1', N'v3', '2026-01-02'), (N'b1', N'v1', '2026-01-01'), (N'b1', N'v2', '2026-01-02')"
+	const tied = "(N'a1', N'v1', '2026-01-01'), (N'a1', N'v2', '2026-01-02'), (N'a1', N'v3', '2026-01-02'), (N'b1', N'v1', '2026-01-01'), (N'b1', N'v2', '2026-01-02')"
 	versions(f, tied)
 	dir := projectOf(t, f, map[string]string{"dst": newestPipeline(f, "changed_at")})
 	fails := func(when string) {
