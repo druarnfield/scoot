@@ -552,13 +552,13 @@ func TestMeasureMergeBesideFull(t *testing.T) {
 	figures := table{columns: []string{"extract", "check", "load", "build index", "apply", "locked", "whole run"}}
 	for i, layout := range layouts("order_id") {
 		t.Run(layout.name, func(t *testing.T) {
-			b, name := b.on(t), fmt.Sprintf("orders_full_%d", i)
-			defer b.dropTarget(name)
-			dir := b.project(name, "strategy: full\n"+layout.index)
-			b.first(dir)
+			on, name := b.on(t), fmt.Sprintf("orders_full_%d", i)
+			defer on.dropTarget(name)
+			dir := on.project(name, "strategy: full\n"+layout.index)
+			on.first(dir)
 			var turns []turn
 			for range max(rounds, 1) {
-				turns = append(turns, b.run(engine.RunRequest{ProjectDir: dir}, rows, rows))
+				turns = append(turns, on.run(engine.RunRequest{ProjectDir: dir}, rows, rows))
 			}
 			figures.add(t, "full, "+layout.name, turns)
 		})
