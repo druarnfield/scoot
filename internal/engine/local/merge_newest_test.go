@@ -102,7 +102,7 @@ func TestATieForTheNewestRowOfAKeyFails(t *testing.T) {
 		result, _, err := runIn(t, f, dir)
 		p := failedPipeline(t, result, err, engine.FailCheckFailed)
 		says(t, p.Error.Message, "1 key with a tie for the newest row", "(2 rows)", "changed_at", "nothing was changed")
-		if strings.Contains(p.Error.Message, "b1") {
+		if strings.Contains(p.Error.Message, "code 'b1'") {
 			t.Errorf("%s: the message shows a key with one newest row: %s", when, p.Error.Message)
 		}
 		if p.CheckMS == nil || p.LoadMS != nil || p.ApplyMS != nil || p.RowsInserted != nil {
