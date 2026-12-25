@@ -94,7 +94,7 @@ Before anything is published, the scoot last released loads targets and then the
 
 **A failure stops the release:** it fails the job that **Archives** and **Publish** wait for. `TestAFailedUpgradeTestStopsTheRelease` (`internal/release_workflow_test.go`) holds the workflow to that on every pull request.
 
-**It finds the last release by itself,** and no release needs an edit to it. It takes from GitHub the highest version published below the new one, or the highest of all for a rehearsal's `0.0.0`, and pulls that version's image from GHCR. Drafts and versions with a suffix, such as `1.2.0-rc1`, are passed over. It has a pipeline for each strategy: when a release brings a new one, add its pipeline once that release is out, since the older engine must know it too.
+**It finds the last release by itself,** and no release needs an edit to it. It takes from GitHub the highest version published below the new one, or the highest of all for a rehearsal's `0.0.0`, and pulls that version's image from GHCR. Drafts and versions with a suffix, such as `1.2.0-rc1`, are passed over. It has a pipeline for each strategy: when a release brings a new one, add its pipeline once that release is out, since the older engine must know it too. **Merge is owed:** v0.1.0 has none, so its pipeline, with a watermark, joins this test and the [saved records](#saving-a-releases-records) after the first release that holds it.
 
 To run it by hand, with Docker and `gh` logged in, on an image that is there:
 
@@ -127,6 +127,23 @@ For migration 2, first in the release after v0.1.0:
 > - **There is no going back.** After that first run v0.1.0 refuses the environment. Projects whose environments use the same database share these tables, so upgrade them together.
 > - **The first run builds indexes on scoot's records, so pick a quiet time for it.** In an environment with a few thousand recorded runs that takes about a second. Measured on a development machine: 8 seconds with 500,000 recorded pipeline runs and 32 seconds with 1,500,000. By those figures it passes one minute at about 2,700,000. A slower server takes longer. To see how large your record is: `SELECT COUNT_BIG(*) FROM _scoot.pipeline_runs`.
 > - **Runs that start in the same database meanwhile** wait for it for at most one minute and then fail; run them again. If the first run fails or is stopped while it builds the indexes, nothing has changed and the next run starts again.
+> - **`plan` and `status` refuse until that first run is done,** and say that the next run will migrate the state schema.
+
+For migration 3, first in the release that brings merge. It builds no index and stops no target. Its one step that can depend on the size of the record is the column it adds to `runs`: Enterprise edition adds it at once, and [other editions write it into every row](https://learn.microsoft.com/en-us/sql/t-sql/statements/alter-table-transact-sql), of which there is one for each run. That was not measured.
+
+**When one release is the first to hold both,** an environment goes through migrations 2 and 3 in one first run. Use the text for migration 2, whose figures are those of its indexes, and add this:
+
+> - **The same run makes room for the new `merge` strategy:** a table for what the next run goes on from, and columns for a merge's key, what it read and how late its rows were. Existing pipelines load as before, and nothing in a project has to change but its `engine` key. `status` shows the runs made before as it did.
+
+**When a release with migration 2 is out already,** use this, with that version in place of `<version>`:
+
+> ## Upgrading from <version>
+>
+> The first `scoot run` with this version changes the tables in which scoot keeps its records (`_scoot`), once in each environment, to make room for the new `merge` strategy. Every pipeline then loads on from where it was: nothing needs a full refresh, run keys and past runs are kept, and nothing in a project has to change but its `engine` key.
+>
+> - **Run nothing during the upgrade.** Let every run in the environment's database end first, those of other projects included, and start no other until the first run with this version has ended. A run of the older version that is overtaken stops with its target as it was.
+> - **There is no going back.** After that first run the older version refuses the environment. Projects whose environments use the same database share these tables, so upgrade them together.
+> - **It builds no index on scoot's records.** Coming from v0.1.0 it does: see the notes of <version>.
 > - **`plan` and `status` refuse until that first run is done,** and say that the next run will migrate the state schema.
 
 ## Saving a release's records

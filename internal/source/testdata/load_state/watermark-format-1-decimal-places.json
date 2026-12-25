@@ -1,0 +1,8 @@
+{
+  "value": "0.50000",
+  "family": "number",
+  "column": "share",
+  "source_type": "decimal(5,5)",
+  "reads": "dbo.orders",
+  "source": "erp"
+}

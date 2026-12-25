@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/druarnfield/scoot/internal/plan"
@@ -97,9 +98,26 @@ func greatestValue(ctx context.Context, db stagedDB, stage string, column source
 		}
 	}
 	if found.Valid {
+		if family == source.FamilyNumber {
+			found.String = withLeadingZero(found.String)
+		}
 		greatest = &found.String
 	}
 	return greatest, withoutValue, ahead, rows.Err()
+}
+
+// withLeadingZero is a number as DuckDB writes it, with the 0 before the point
+// that it leaves out for a decimal whose digits are all decimal places: .50000
+// from a decimal(5,5). A watermark's format has a digit there.
+func withLeadingZero(number string) string {
+	digits, negative := strings.CutPrefix(number, "-")
+	if !strings.HasPrefix(digits, ".") {
+		return number
+	}
+	if negative {
+		return "-0" + digits
+	}
+	return "0" + digits
 }
 
 // stagedValue is the DuckDB expression of a watermark column's value in a

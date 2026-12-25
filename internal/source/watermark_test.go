@@ -262,6 +262,10 @@ var savedWatermarks = map[int]map[string]source.Watermark{
 			Column: "Change_No", Family: source.FamilyNumber, SourceType: "NUMBER(18,2)", Value: text("-1204000.50"),
 			Source: "warehouse", Reads: "SALES.ORDER_LINES",
 		},
+		"watermark-format-1-decimal-places.json": {
+			Column: "share", Family: source.FamilyNumber, SourceType: "decimal(5,5)", Value: text("0.50000"),
+			Source: "erp", Reads: "dbo.orders",
+		},
 		"watermark-format-1-datetime.json": {
 			Column: "changed_at", Family: source.FamilyDatetime, SourceType: "datetime2(3)", Value: text("2026-12-20 10:00:00.123000"),
 			Source: "erp", Reads: "dbo.orders",

@@ -16,7 +16,7 @@ One principle sits under the rules below: a new engine compares only what the ol
 ## Rules for every change
 
 1. **The schema version is the only gate.** Every new kind of record and every new format raises it, even when no table changes.
-2. **Names stored as values are fixed.** The strategies (`full`, `append`, `group_replace`, `merge`) and the outcomes (`running`, `succeeded`, `failed`, `skipped`, `interrupted`) are never renamed: rows already written hold them. Nor are the source kinds (`oracle`, `sqlserver`, `ssas`) and `a query`, which stands in the place of a source object.
+2. **Names stored as values are fixed.** The strategies (`full`, `append`, `group_replace`, `merge`) and the outcomes (`running`, `succeeded`, `failed`, `skipped`, `interrupted`) are never renamed: rows already written hold them. Nor are the source kinds (`oracle`, `sqlserver`, `ssas`) and `a query`, which stands in the place of a source object; the kind of load state, `watermark`; and the reasons a merge's read started where it did (`record`, `first_run`, `full_refresh`, `reread`, `watermark_missing`, `watermark_changed`, `column_added`, `no_value_recorded`, `no_watermark`). A new one may be added.
 3. **An unchanged project never looks changed** because a new engine derives a setting differently.
 4. **There is no list of work an upgrade leaves pending.** A record is usable as it is, or a migration or a conversion on read makes it so.
 
@@ -169,15 +169,17 @@ A document is one JSON object. The order of its keys and the white space mean no
 | `column` | The column's name, as the source spells it |
 | `family` | The type family: `number`, `datetime` or `rowversion` |
 | `source_type` | The type of the source's column when the value was read, written as [the definition history](#format-1) writes a source type |
-| `value` | The value, a string as below; `null` when no row so far had one that could be the watermark |
+| `value` | The value, a string as below; `null` when none is recorded, because no row had one that could be the watermark |
 | `source` | The source's name in the project |
 | `reads` | What was read: the source object as the pipeline declares it, or for a query the SHA-256 of its text, as 64 lower-case hexadecimal characters |
+
+**The value is the greatest among the rows of the last extract that had one,** and the next read starts at it, itself included, less the overlap the pipeline then declares. A NULL is never the value, nor is a date more than a day ahead of scoot's clock in UTC. A run that finds no value keeps the recorded `value` and its `source_type`, and writes the other keys as they are for that run. One that passed over the record, as a full refresh, a reread of every row and a run with another watermark column do, writes `null` then.
 
 The value is that of the source's column as it was read, before any column override. `source_type` is used to read it back: when the column has another type of the same family by then, the value is cut down to what that type can hold, and it goes by the recorded type whether the value was itself rounded up as it was read. The read never starts above the value. A `source_type` scoot does not know is no damage. How it is written depends on the family:
 
 | Family | Written | Example |
 |---|---|---|
-| `number` | In full, in decimal digits: a `-` when it is negative, then the digits, then a point and as many places as the read gives the column. No exponent and no thousands separator | `-1204000.50` |
+| `number` | In full, in decimal digits: a `-` when it is negative, then the digits, at least one, then a point and as many places as the read gives the column, and neither where it gives none. No exponent and no thousands separator | `-1204000.50`, `0.50000` from a `decimal(5,5)`, `42` |
 | `datetime` | `YYYY-MM-DD HH:MM:SS.ffffff`: always a time, always six decimals and never a time zone. What the source has past the sixth decimal is cut off, not rounded | `2026-12-20 10:00:00.123000` |
 | `rowversion` | Its eight bytes as sixteen hexadecimal digits in upper case, with nothing before them | `00000000000A07D1` |
 
@@ -217,6 +219,8 @@ These run on every pull request:
 | `TestEveryFormatOfTheDefinitionHistoryIsStillRead` | A saved document for every format, and the values it gives |
 | `TestAnEntryIsWrittenInTheFormatOfTheSavedDocuments` | What scoot writes under the current number |
 | `TestEveryFormatOfTheWatermarkIsStillRead`, `TestAWatermarkIsWrittenInTheFormatOfTheSavedDocuments` | The same two, for the watermark and each of its families |
+| `TestAMergeFromSQLServerRecordsItsWatermarkInFormat1`, `TestAMergeFromOracleRecordsItsWatermarkInFormat1` | What a merge really leaves in `load_state`, whole, for each family, a query and no value |
+| `TestAMergeLoadsInAnEnvironmentOfEveryRelease` | A merge, and the load state it needs, in an environment a release has filled |
 
 Before each release, a rehearsal included, [the upgrade test](releasing.md#the-upgrade-test) runs the last published engine and then the new image against one database, and a failure stops the release.
 
