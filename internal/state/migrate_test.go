@@ -55,6 +55,7 @@ var stateTables = map[string][]string{
 		"outcome", "skip_reason", "extract_ms", "check_ms", "load_ms", "apply_ms", "rows_extracted", "rows_inserted",
 		"rows_deleted", "groups_replaced", "definition_change", "error_code", "error_number", "error_message",
 		"declaration_fingerprint", "source", "source_kind", "source_object", "total_rows",
+		"read_from", "read_to", "read_reason",
 	},
 	"targets": {
 		"project", "target", "pipeline", "strategy", "group_by", "created_run_id", "last_success_run_id",

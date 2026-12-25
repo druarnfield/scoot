@@ -175,6 +175,9 @@ Each pipeline run has its row and, when it failed or was interrupted, its error.
 | `strategy` | `strategy`, `group_by` | Every pipeline run. Under group replace the grouping columns follow it |
 | `stages` | `extract_ms`, `check_ms`, `load_ms`, `apply_ms` | Each stage that finished. A failed pipeline run shows the stages before the one it failed in; one whose process died shows none |
 | `rows discarded` | `discarded` | A pipeline run that succeeded: `yes` when a later full run or a full refresh discarded what the target held. A first run, an append, a group replace and a merge discard nothing |
+| `read from` | `read_from` | A merge that got as far as its read: the value it started from, or `every row`, which is `null` in JSON |
+| `reason for the read` | `read_reason` | The same. See below |
+| `watermark recorded` | `read_to` | A merge with a watermark that succeeded and has a value: what the next run starts from |
 | `total rows` | `total_rows` | A pipeline run that succeeded: how many rows its target held afterwards. See below |
 | `definition change` | `definition_change` | A pipeline run that changed its target's definition |
 | `fingerprint of the declaration` | `declaration_fingerprint` | Every pipeline run. See below |
@@ -182,6 +185,20 @@ Each pipeline run has its row and, when it failed or was interrupted, its error.
 **Did the declaration change?** Compare the fingerprint of the declaration of two pipeline runs, say the first that failed and the last that succeeded. It is a hash of the text of the pipeline file, of its query file and of its values statement's query file. The same fingerprint of the declaration means the same declaration: look at the source or the data instead. An edited comment changes it. A Windows and a Linux checkout, another value of an environment variable, and an engine upgrade do not. Nor does an edit to the source's file or the project file.
 
 **How far to trust the total rows.** Scoot works them out: the rows the target held before, less those the pipeline run deleted, plus those it inserted. For a full pipeline, a first run and a full refresh they are the rows inserted. The rows before come from SQL Server's own table metadata, a count it documents as approximate, read before the extract. So a total that does not follow from the one before it can only hint that something other than scoot changed the table: count the rows to be sure.
+
+**Why is a row missing?** Under merge, look at what each past run read. A run that failed or was interrupted has where it started and why, and no watermark recorded, so the next run started where it did. A skipped one read nothing. The reasons:
+
+| Reason | The read |
+|---|---|
+| `record` | From the recorded watermark |
+| `first_run` | Every row: the run created the target |
+| `full_refresh` | Every row: the target's rows were discarded |
+| `watermark_missing` | Every row: no watermark was recorded that could be read |
+| `watermark_changed` | Every row: the one recorded was of another column or type family |
+| `no_value_recorded` | Every row: no row until then had a value that could be the watermark |
+| `no_watermark` | Every row: the pipeline declares no watermark |
+
+A later engine may add a reason. These values only inform: changing them changes nothing about what a run reads.
 
 **"Not recorded"** is what the source, the total rows and the fingerprint of the declaration show for a pipeline run made by an engine too old to record them, v0.1.0. In JSON such a field is `null` and its name is in the pipeline run's `not_recorded` list, which is `[]` otherwise.
 

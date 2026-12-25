@@ -240,6 +240,25 @@ func recordedLines(v engine.RecordedValues) []string {
 		}
 		add("rows discarded", discarded)
 	}
+	// The read of a merge. With no value to start from, every row was read.
+	switch {
+	case v.ReadFrom != nil:
+		add("read from", *v.ReadFrom)
+	case slices.Contains(v.NotRecorded, "read_from"):
+		add("read from", "not recorded")
+	case v.ReadReason != nil:
+		add("read from", "every row")
+	}
+	if v.ReadReason != nil {
+		add("reason for the read", string(*v.ReadReason))
+	} else {
+		notRecorded("reason for the read", "read_reason")
+	}
+	if v.ReadTo != nil {
+		add("watermark recorded", *v.ReadTo)
+	} else {
+		notRecorded("watermark recorded", "read_to")
+	}
 	if v.TotalRows != nil {
 		add("total rows", numtext.Grouped(*v.TotalRows))
 	} else {

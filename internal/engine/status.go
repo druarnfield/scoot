@@ -246,6 +246,15 @@ type RecordedValues struct {
 	// worked out from a count that SQL Server gives as approximate; nil unless
 	// the pipeline run succeeded.
 	TotalRows *int64 `json:"total_rows"`
+	// ReadFrom, ReadTo and ReadReason say what a merge read: the value it
+	// started from, itself included, the watermark the pipeline run recorded,
+	// and why it started there. Only the reason is there for every merge that
+	// got as far as its read: ReadFrom is nil when every row was read, and
+	// ReadTo unless the pipeline run succeeded with a watermark value. A value
+	// is written as in a PlanWatermark.
+	ReadFrom   *string     `json:"read_from"`
+	ReadTo     *string     `json:"read_to"`
+	ReadReason *ReadReason `json:"read_reason"`
 	// NotRecorded names the fields above that are nil because the engine that
 	// made the pipeline run was too old to record them, and not because they
 	// do not apply.

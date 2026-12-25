@@ -163,7 +163,7 @@ func TestPlainStatusTextShowsNoneOfTheOtherRecordedValues(t *testing.T) {
 	h := oneRun()
 	h.Run = nil
 	r := statusCommand(statusEngine{result: h}, nil)
-	for _, text := range []string{"strategy", "stages", "discarded", "definition change", "skip reason", "fingerprint", "source", "total rows", "not recorded"} {
+	for _, text := range []string{"strategy", "stages", "discarded", "definition change", "skip reason", "fingerprint", "source", "total rows", "not recorded", "read", "watermark"} {
 		if strings.Contains(r.stdout, text) {
 			t.Errorf("plain status shows %q:\n%s", text, r.stdout)
 		}
@@ -192,6 +192,30 @@ func TestStatusTextOfOneRunTellsNotRecordedFromDoesNotApply(t *testing.T) {
 	if strings.Contains(r.stdout, "not recorded") || strings.Contains(r.stdout, "source") {
 		t.Errorf("a value that does not apply is shown:\n%s", r.stdout)
 	}
+}
+
+// What a merge read is where it started, the watermark it recorded and why,
+// whatever the reason says.
+func TestStatusTextShowsWhereTheReadOfAMergeStartedAndEndedAndWhy(t *testing.T) {
+	h := oneRun()
+	p := &h.Pipelines[1]
+	shows := func(from, to, reason *string, notRecorded []string, want string) {
+		t.Helper()
+		p.ReadFrom, p.ReadTo, p.ReadReason, p.NotRecorded = from, to, (*engine.ReadReason)(reason), notRecorded
+		r := statusCommand(statusEngine{result: h}, nil, "--run", h.Run.RunID)
+		if want = "\n" + want + "    total rows: "; !strings.Contains(r.stdout, want) {
+			t.Errorf("no lines %q in:\n%s", want, r.stdout)
+		}
+	}
+	shows(ptr("1041"), ptr("1090"), ptr("record"), nil,
+		"    rows discarded: no\n    read from: 1041\n    reason for the read: record\n    watermark recorded: 1090\n")
+	shows(nil, ptr("1090"), ptr("a_reason_of_a_later_engine"), nil,
+		"    read from: every row\n    reason for the read: a_reason_of_a_later_engine\n    watermark recorded: 1090\n")
+	shows(nil, nil, ptr("no_watermark"), nil, "    read from: every row\n    reason for the read: no_watermark\n")
+	shows(nil, nil, nil, []string{"read_reason"}, "    reason for the read: not recorded\n")
+	shows(nil, nil, ptr("record"), []string{"read_from", "read_to"},
+		"    read from: not recorded\n    reason for the read: record\n    watermark recorded: not recorded\n")
+	shows(nil, nil, nil, nil, "    rows discarded: no\n")
 }
 
 func TestStatusPassesItsFlagsToTheEngine(t *testing.T) {
@@ -225,7 +249,8 @@ func TestStatusJSONIsTheResultMarshalled(t *testing.T) {
 	for _, key := range []string{"pipeline", "target", "outcome", "run_id", "started_at", "duration_ms", "rows_extracted",
 		"rows_inserted", "rows_deleted", "groups_replaced", "error", "last_success_at",
 		"strategy", "group_by", "discarded", "extract_ms", "check_ms", "load_ms", "apply_ms", "skip_reason", "definition_change",
-		"declaration_fingerprint", "source", "source_kind", "source_object", "total_rows", "not_recorded"} {
+		"declaration_fingerprint", "source", "source_kind", "source_object", "total_rows",
+		"read_from", "read_to", "read_reason", "not_recorded"} {
 		if _, ok := first[key]; !ok {
 			t.Errorf("no %s in a pipeline: %v", key, first)
 		}

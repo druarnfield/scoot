@@ -143,6 +143,13 @@ var migrations = [][]string{
 	written_at datetime2(3) NOT NULL,
 	CONSTRAINT pk_scoot_load_state PRIMARY KEY NONCLUSTERED (project, target, kind)
 )`,
+		// What a merge's pipeline run read: the value it started from, the
+		// watermark it recorded and why it started there. They only inform:
+		// no run reads them back. A value is as long as a watermark's.
+		`ALTER TABLE _scoot.pipeline_runs ADD
+	read_from nvarchar(max) NULL,
+	read_to nvarchar(max) NULL,
+	read_reason nvarchar(40) NULL`,
 	},
 }
 
