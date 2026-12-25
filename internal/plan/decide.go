@@ -96,6 +96,9 @@ type Input struct {
 	// Watermark is the column a merge pipeline reads on from, as it declares
 	// it; empty when it declares none.
 	Watermark string
+	// Overlap is how far below the recorded watermark the read starts, as the
+	// pipeline declares it; the zero Overlap is none.
+	Overlap source.Overlap
 	// Overrides are the pipeline's column overrides, in name order.
 	Overrides []definition.Override
 	// Rename is the target column name of a server column, by the server's

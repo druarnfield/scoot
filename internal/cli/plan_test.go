@@ -462,13 +462,15 @@ func TestPlanTextOfMergesPastAWatermark(t *testing.T) {
 	}
 	goldenText(t, "plan_merge_watermark.txt", r.stdout)
 	for name, says := range map[string]string{
-		"  empty ":      "one row for each id; reads every row, then keeps a watermark on Changed_At",
-		"! fresh ":      "one row for each id; reads every row, then keeps a watermark on Changed_At",
-		"  numbers ":    "one row for each id; reads change_no from 1204000 on",
-		"  orders ":     "one row for each id; reads Changed_At from 2026-12-20 10:05:30.12 on",
-		"  plain ":      "one row for each id; reads every row",
-		"x text ":       "invalid watermark",
-		"! unrecorded ": "one row for each id; reads every row, then keeps a watermark on Changed_At; 1 warning",
+		"  empty ":       "one row for each id; reads every row, then keeps a watermark on Changed_At",
+		"! fresh ":       "one row for each id; reads every row, then keeps a watermark on Changed_At",
+		"  late ":        "one row for each id; reads Changed_At from 2026-12-20 08:00 on (the watermark 2026-12-20 10:00 less 2 hours)",
+		"  late_numbers": "one row for each id; reads change_no from 1203000 on (the watermark 1204000 less 1000)",
+		"  numbers ":     "one row for each id; reads change_no from 1204000 on",
+		"  orders ":      "one row for each id; reads Changed_At from 2026-12-20 10:05:30.12 on",
+		"  plain ":       "one row for each id; reads every row",
+		"x text ":        "invalid watermark",
+		"! unrecorded ":  "one row for each id; reads every row, then keeps a watermark on Changed_At; 1 warning",
 	} {
 		found := false
 		for _, line := range strings.Split(r.stdout, "\n") {

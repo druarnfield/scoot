@@ -95,8 +95,12 @@ type PlanWatermark struct {
 	// Recorded is the value recorded for the target; nil when there is none
 	// this read can use.
 	Recorded *string `json:"recorded"`
-	// ReadsFrom is the value the read starts from, itself included; nil when
-	// every row is read.
+	// Overlap is how far below the recorded value the read starts, as the
+	// pipeline declares it: "2 hours", or "100" for a number. Nil when it
+	// declares none.
+	Overlap *string `json:"overlap"`
+	// ReadsFrom is the value the read starts from, itself included and the
+	// overlap already taken off; nil when every row is read.
 	ReadsFrom *string    `json:"reads_from"`
 	Reason    ReadReason `json:"reason"`
 }

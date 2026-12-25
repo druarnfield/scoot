@@ -183,7 +183,10 @@ type PipelineFile struct {
 	Key []string `yaml:"key"`
 	// Watermark is the column a merge pipeline reads on from: each extract
 	// starts at the greatest value the one before it found there.
-	Watermark      string                     `yaml:"watermark"`
+	Watermark string `yaml:"watermark"`
+	// Overlap is how far below the watermark each extract starts, as
+	// source.ParseOverlap reads it: 2 hours, or 100 for a number.
+	Overlap        string                     `yaml:"overlap"`
 	Tags           []string                   `yaml:"tags" pattern:"^[a-z][a-z0-9_]*$" maxLength:"64"`
 	Protected      bool                       `yaml:"protected" default:"false"`
 	AllowEmpty     bool                       `yaml:"allow_empty" default:"false"`

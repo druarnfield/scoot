@@ -94,7 +94,7 @@ type pipeline struct {
 	query                   bool
 	groupBy, clusteredIndex []string
 	key                     []string
-	watermark               string
+	watermark, overlap      string
 	overrides               []definition.Override
 	protected               bool
 }
@@ -116,6 +116,7 @@ func (c catalog) input(p pipeline) plan.Input {
 		Protected: p.protected, FullRefresh: c.fullRefresh,
 		Source: plan.Source{Name: p.source, Type: c.types[p.source], Object: p.object, Query: p.query},
 	}
+	in.Overlap, _ = source.ParseOverlap(p.overlap)
 	// A pipeline that already succeeded under the run key is not looked at.
 	if e, found := c.succeeded[p.name]; found {
 		in.Succeeded = &e

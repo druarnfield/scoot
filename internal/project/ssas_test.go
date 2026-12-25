@@ -171,6 +171,8 @@ func TestAnSSASPipelineTakesNoWatermark(t *testing.T) {
 	}
 	wantProblems(t, load(t, merge("watermark: Month\n")), salesPath+":6"+why)
 	wantProblems(t, load(t, merge("")))
+	// An overlap counts back from the watermark.
+	wantProblems(t, load(t, merge("overlap: 2 hours\n")), salesPath+":6: overlap: needs a watermark, and an ssas source takes none")
 }
 
 func TestTheLanguageOfAnSSASPipeline(t *testing.T) {

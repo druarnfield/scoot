@@ -1,14 +1,17 @@
-scoot plan   project sales_dw   environment prod   7 pipelines selected
+scoot plan   project sales_dw   environment prod   10 pipelines selected
 Metadata only: no source rows were read.
 
-  PIPELINE    STRATEGY  TARGET             ACTION        DEFINITION  NOTES
-  empty       merge     dw.stg.empty       merge         unchanged   one row for each id; reads every row, then keeps a watermark on Changed_At
-! fresh       merge     dw.stg.fresh       CREATE TABLE  new         one row for each id; reads every row, then keeps a watermark on Changed_At
-  numbers     merge     dw.stg.numbers     merge         unchanged   one row for each id; reads change_no from 1204000 on
-  orders      merge     dw.stg.orders      merge         unchanged   one row for each id; reads Changed_At from 2026-12-20 10:05:30.12 on
-  plain       merge     dw.stg.plain       merge         unchanged   one row for each id; reads every row
-x text        merge     dw.stg.text        BLOCKED       -           invalid watermark
-! unrecorded  merge     dw.stg.unrecorded  merge         unchanged   one row for each id; reads every row, then keeps a watermark on Changed_At; 1 warning
+  PIPELINE      STRATEGY  TARGET               ACTION        DEFINITION  NOTES
+  empty         merge     dw.stg.empty         merge         unchanged   one row for each id; reads every row, then keeps a watermark on Changed_At
+! fresh         merge     dw.stg.fresh         CREATE TABLE  new         one row for each id; reads every row, then keeps a watermark on Changed_At
+  late          merge     dw.stg.late          merge         unchanged   one row for each id; reads Changed_At from 2026-12-20 08:00 on (the watermark 2026-12-20 10:00 less 2 hours)
+  late_numbers  merge     dw.stg.late_numbers  merge         unchanged   one row for each id; reads change_no from 1203000 on (the watermark 1204000 less 1000)
+x misfit        merge     dw.stg.misfit        BLOCKED       -           invalid watermark
+  numbers       merge     dw.stg.numbers       merge         unchanged   one row for each id; reads change_no from 1204000 on
+  orders        merge     dw.stg.orders        merge         unchanged   one row for each id; reads Changed_At from 2026-12-20 10:05:30.12 on
+  plain         merge     dw.stg.plain         merge         unchanged   one row for each id; reads every row
+x text          merge     dw.stg.text          BLOCKED       -           invalid watermark
+! unrecorded    merge     dw.stg.unrecorded    merge         unchanged   one row for each id; reads every row, then keeps a watermark on Changed_At; 1 warning
 
 Details (only pipelines marked ! or x)
 
@@ -19,6 +22,9 @@ Details (only pipelines marked ! or x)
     + change_no   bigint
     + status      nvarchar(10)
 
+x misfit   invalid_watermark: the overlap of misfit cannot be used: it is 2 hours, and the watermark column change_no is bigint; give a whole number alone, such as 100
+    one row for each id
+
 x text   invalid_watermark: the watermark of text cannot be used: column status is nvarchar(10); name a column that holds a whole or exact number, a date, a date and time without a time zone, or a rowversion
     one row for each id
 
@@ -26,4 +32,4 @@ x text   invalid_watermark: the watermark of text cannot be used: column status 
     one row for each id
     warning: no watermark is recorded for dw.stg.unrecorded: this run reads every row of dbo.orders once and records a watermark on Changed_At; a row it reads again replaces itself
 
-Plan: 6 would run, 1 blocked, 0 skipped, 1 warning.
+Plan: 8 would run, 2 blocked, 0 skipped, 1 warning.

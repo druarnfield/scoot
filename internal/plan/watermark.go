@@ -20,6 +20,9 @@ type Watermark struct {
 	// Record is the recorded watermark the run goes on from; nil when there is
 	// none for this column, and under a full refresh.
 	Record *source.Watermark
+	// Overlap is how far below the recorded value the read starts, as the
+	// pipeline declares it; the zero Overlap is none.
+	Overlap source.Overlap
 	// From is the value the read starts from, itself included; nil when every
 	// row is read.
 	From   *string
@@ -34,6 +37,10 @@ func (w *Watermark) Result() *engine.PlanWatermark {
 	out := &engine.PlanWatermark{Column: w.Column.Name, ReadsFrom: w.From, Reason: w.Reason}
 	if w.Record != nil {
 		out.Recorded = w.Record.Value
+	}
+	if w.Overlap != (source.Overlap{}) {
+		overlap := w.Overlap.String()
+		out.Overlap = &overlap
 	}
 	return out
 }
@@ -66,7 +73,35 @@ func watermarkColumn(in Input, src Source, def definition.Definition) (*Watermar
 			"the watermark of %s cannot be used: column %s is %s; name a column that holds a whole or exact number, a date, a date and time without a time zone, or a rowversion",
 			in.Pipeline, w.Column.Name, w.SourceType)
 	}
-	return w, Decision{}
+	w.Overlap = in.Overlap
+	return w, misfitOverlap(in, w)
+}
+
+// misfitOverlap blocks a pipeline whose overlap cannot be taken off its
+// watermark, on a first run as on any other.
+func misfitOverlap(in Input, w *Watermark) Decision {
+	if w.Overlap == (source.Overlap{}) || w.Overlap.Fits(w.Family) {
+		return Decision{}
+	}
+	fits := "give a whole number of minutes, hours or days, such as 2 hours"
+	switch w.Family {
+	case source.FamilyNumber:
+		fits = "give a whole number alone, such as 100"
+	case source.FamilyRowversion:
+		fits = "a rowversion takes no overlap, so take overlap out"
+	}
+	return blocked(engine.BlockInvalidWatermark, "the overlap of %s cannot be used: it is %s, and the watermark column %s is %s; %s",
+		in.Pipeline, w.Overlap, w.Column.Name, w.SourceType, fits)
+}
+
+// less is a recorded value less the overlap.
+func (w *Watermark) less(in Input, value string) *string {
+	below := source.SQLServerLess
+	if in.Source.Type == project.SourceOracle {
+		below = source.OracleLess
+	}
+	from := below(w.Column, value, w.Overlap)
+	return &from
 }
 
 // startAt decides where the read of a pipeline with a watermark starts, once
@@ -97,7 +132,7 @@ func (d *Decision) startAt(in Input, w *Watermark) {
 	case was.Value == nil:
 		w.Reason, w.Record = engine.ReadNoValueRecorded, was
 	default:
-		w.Reason, w.Record, w.From = engine.ReadFromRecord, was, was.Value
+		w.Reason, w.Record, w.From = engine.ReadFromRecord, was, w.less(in, *was.Value)
 	}
 	if why != "" {
 		d.Warnings = append(d.Warnings, engine.Warning{Code: engine.WarnReadsEveryRow, Message: fmt.Sprintf(
