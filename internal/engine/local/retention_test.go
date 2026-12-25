@@ -506,7 +506,7 @@ func TestARunCancelledWhileItPrunesReturnsInTimeAndKeepsItsOutcome(t *testing.T)
 					t.Errorf("Run returned %s after it was cancelled, want within %s", took, stopBound)
 				}
 			default:
-				t.Fatalf("the run was never cancelled: %s, %v", outcomes(result), err)
+				t.Fatalf("the run was never cancelled: %s, %v", reasons(result), err)
 			}
 			// It was over and recorded before it was cancelled.
 			o.ended(result, &sink.events, err, engine.OutcomeSucceeded)
