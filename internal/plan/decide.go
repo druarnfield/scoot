@@ -46,6 +46,10 @@ type Source struct {
 	QuerySHA256 string
 	// Columns are the extract's columns, in the extract's order.
 	Columns []source.Column
+	// LacksRowAxis says Columns lacks those of the row axis of an MDX
+	// statement, every chunk of which is empty: the server names them only
+	// beside a row, and there is no target to take them from.
+	LacksRowAxis bool
 }
 
 // Target is what is known of a pipeline's target before a run touches it.
@@ -200,6 +204,20 @@ type Decision struct {
 // Decide turns what is known of a pipeline, its source and its target into
 // the action a run takes, or the block that stops it.
 func Decide(in Input) Decision {
+	d := decide(in)
+	if d.Block != nil && in.Source.LacksRowAxis {
+		switch d.Block.Code {
+		case engine.BlockInvalidGroupBy, engine.BlockInvalidKey, engine.BlockOverrideColumnMissing,
+			engine.BlockRenameColumnMissing:
+			// The column may well be there: what is missing is a row.
+			d.Block.Message = "every chunk of " + in.Source.Object + " is empty, and an MDX result with no row lacks the columns of its row axis, " +
+				"so the target cannot be created yet: run it with a chunk value that has rows. Until then " + d.Block.Message
+		}
+	}
+	return d
+}
+
+func decide(in Input) Decision {
 	// A pipeline that already succeeded under the run key is skipped before
 	// anything of it is read: a retry redoes only what did not succeed.
 	if e := in.Succeeded; e != nil {

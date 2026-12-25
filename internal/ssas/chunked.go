@@ -42,6 +42,9 @@ type Chunked struct {
 	// as written and has no chunk value, so no error and no retry names
 	// one, and Finished is not told of it.
 	Whole bool
+	// MDX says the statements are MDX, whose schema block with no row lacks
+	// the columns of the row axis (empty.go).
+	MDX bool
 	// Once says a failed attempt at the first chunk value's schema block is
 	// not tried again: `plan` reads it once.
 	Once bool
@@ -52,8 +55,12 @@ type Chunked struct {
 	// its statement took. It may be called from several goroutines.
 	Finished func(value ChunkValue, rows int64, took time.Duration)
 
-	// first counts the attempts at the first chunk, from Begin on.
-	first *tries
+	// at is the chunk whose schema block fixes the extract table's columns,
+	// and first counts the attempts at it, from Begin on. empties are the
+	// chunks before it, which Begin found to have no row.
+	at      int
+	first   *tries
+	empties []emptyChunk
 }
 
 // ChunkError is why an extract failed, and the chunk value it failed on.
@@ -84,23 +91,64 @@ func (c *Chunked) tries(chunk Chunk) *tries {
 
 // Begin sends the first chunk value's statement and returns once its schema
 // block is read: it is the one whose columns the extract table has, and the
-// one `plan` reads the columns of. An attempt that fails is tried again as
-// any attempt at a chunk is, unless Once, and the attempts it took to open
-// the connection count with it.
+// one `plan` reads the columns of. An MDX chunk with no row does not say all
+// of its columns: it is passed over for the next one, up to the last, and
+// LacksRowAxis then says so of the statement returned. An attempt that fails is tried again as any attempt at a chunk is, unless
+// Once, and the attempts it took to open the connection count with it.
 func (c *Chunked) Begin(ctx context.Context, conn *Connection) (*Statement, error) {
-	first := c.Chunks[0]
-	c.first = c.tries(first)
-	c.first.failed = conn.failed
-	st, err := conn.Query(ctx, first.Statement, c.TimeLimit)
-	for err != nil && !c.Once && c.first.again(ctx, err) {
-		if err = conn.Reopen(ctx); err == nil {
-			st, err = conn.Query(ctx, first.Statement, c.TimeLimit)
+	for i, chunk := range c.Chunks {
+		c.at, c.first = i, c.tries(chunk)
+		if i == 0 {
+			c.first.failed = conn.failed
+		}
+		st, err := c.begin(ctx, conn, chunk)
+		for err != nil && !c.Once && c.first.again(ctx, err) {
+			if err = conn.Reopen(ctx); err == nil {
+				st, err = c.begin(ctx, conn, chunk)
+			}
+		}
+		if err != nil {
+			return nil, c.failure(chunk, c.first.spent(err))
+		}
+		if !st.empty || i == len(c.Chunks)-1 {
+			if err := c.passedOver(st); err != nil {
+				return nil, err
+			}
+			return st, nil
+		}
+		c.empties = append(c.empties, emptyChunk{chunk: chunk, columns: st.rows.Columns(), took: time.Since(st.sent)})
+		st.Close()
+	}
+	return nil, errors.New("ssas: an extract of no chunks")
+}
+
+// begin is one attempt at the schema block of a chunk, and at finding that an
+// MDX chunk has no row.
+func (c *Chunked) begin(ctx context.Context, conn *Connection, chunk Chunk) (*Statement, error) {
+	st, err := conn.Query(ctx, chunk.Statement, c.TimeLimit)
+	if err != nil {
+		return nil, err
+	}
+	if c.MDX && !c.Whole && !hasRowAxis(st.rows.Columns()) {
+		if st.empty, err = st.noRow(); err != nil {
+			st.Close()
+			return nil, err
 		}
 	}
-	if err != nil {
-		return nil, c.failure(first, c.first.spent(err))
-	}
 	return st, nil
+}
+
+// table is what every chunk must agree with, given the statement Begin
+// returned and how its columns are staged.
+func (c *Chunked) table(first *Statement, how Staging) *extractTable {
+	t := &extractTable{columns: first.schema(), how: how, first: c.Chunks[c.at].Value, fixes: "the first chunk value"}
+	switch {
+	case first.empty && c.at > 0:
+		t.fixes = "the last chunk value"
+	case c.at > 0:
+		t.fixes = "the first chunk value with a row"
+	}
+	return t
 }
 
 // Stage reads every chunk into a new DuckDB table and returns how many rows
@@ -118,9 +166,12 @@ func (c *Chunked) Begin(ctx context.Context, conn *Connection) (*Statement, erro
 // value; the table is then whatever the chunks that finished left in it,
 // and is the caller's to drop.
 func (c *Chunked) Stage(ctx context.Context, first *Statement, db *duck.DB, duckTable string, how Staging) (int64, error) {
-	table := &extractTable{columns: first.rows.Columns(), how: how, first: c.Chunks[0].Value}
+	table, chunk := c.table(first, how), c.Chunks[c.at]
 	if c.first == nil {
-		c.first = c.tries(c.Chunks[0])
+		c.first = c.tries(chunk)
+	}
+	for _, e := range c.empties {
+		c.finished(e.chunk.Value, 0, e.took)
 	}
 	sent := first.sent
 	rows, err := first.stage(ctx, db, duckTable, how, nil, true)
@@ -128,12 +179,12 @@ func (c *Chunked) Stage(ctx context.Context, first *Statement, db *duck.DB, duck
 		// Read again, the first chunk still creates the table, and its
 		// columns must be the ones the table was decided to have.
 		sent = time.Now()
-		rows, err = c.read(ctx, first.conn, true, c.Chunks[0], db, duckTable, table, true)
+		rows, err = c.read(ctx, first.conn, true, chunk, db, duckTable, table, true)
 	}
 	if err != nil {
-		return 0, c.failure(c.Chunks[0], c.first.spent(err))
+		return 0, c.failure(chunk, c.first.spent(err))
 	}
-	c.finished(c.Chunks[0].Value, rows, sent)
+	c.finished(chunk.Value, rows, time.Since(sent))
 
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
@@ -145,13 +196,14 @@ func (c *Chunked) Stage(ctx context.Context, first *Statement, db *duck.DB, duck
 		readers sync.WaitGroup
 	)
 	total.Store(rows)
+	next.Store(int64(c.at))
 	fail := func(chunk Chunk, err error) {
 		once.Do(func() {
 			failure = c.failure(chunk, err)
 			cancel(errors.New("another chunk failed"))
 		})
 	}
-	for reader := range min(max(c.Connections, 1), len(c.Chunks)-1) {
+	for reader := range min(max(c.Connections, 1), len(c.Chunks)-1-c.at) {
 		conn := first.conn
 		if reader > 0 {
 			conn = nil // opened when there is a chunk for it
@@ -181,7 +233,7 @@ func (c *Chunked) Stage(ctx context.Context, first *Statement, db *duck.DB, duck
 					if err == nil {
 						sent := time.Now()
 						if n, err = c.read(ctx, conn, fresh, chunk, db, duckTable, table, false); err == nil {
-							c.finished(chunk.Value, n, sent)
+							c.finished(chunk.Value, n, time.Since(sent))
 							total.Add(n)
 							break
 						}
@@ -219,11 +271,21 @@ func (c *Chunked) read(ctx context.Context, conn *Connection, fresh bool, chunk 
 	if err != nil {
 		return 0, err
 	}
+	if c.MDX && !create && !table.has(st.rows.Columns()) {
+		empty, err := st.noRow()
+		if err != nil || empty {
+			st.Close()
+			if err == nil {
+				err = table.takesEmpty(st.rows.Columns())
+			}
+			return 0, err
+		}
+	}
 	return st.stage(ctx, db, duckTable, table.how, table, create)
 }
 
-func (c *Chunked) finished(value ChunkValue, rows int64, sent time.Time) {
+func (c *Chunked) finished(value ChunkValue, rows int64, took time.Duration) {
 	if c.Finished != nil && !c.Whole {
-		c.Finished(value, rows, time.Since(sent))
+		c.Finished(value, rows, took)
 	}
 }

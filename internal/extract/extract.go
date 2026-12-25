@@ -165,6 +165,14 @@ type startable interface {
 	startAt(source.Start)
 }
 
+// rowAxisLacking is an opened source query that may lack columns: those of the
+// row axis of an MDX statement of which every chunk is empty. Only an SSAS
+// source has one.
+type rowAxisLacking interface {
+	lacksRowAxis() bool
+	addRowAxis(names []string)
+}
+
 // Connection is one connection to a source, for one pipeline run: it is
 // opened fresh, carries one extract and is never pooled. It is not safe for
 // concurrent use.
@@ -217,6 +225,22 @@ type SourceQuery struct {
 
 // Columns are the extract's columns, in its order, as the source gives them.
 func (q *SourceQuery) Columns() []source.Column { return q.opened.columns() }
+
+// LacksRowAxis reports whether Columns lacks those of the row axis of an MDX
+// statement: every chunk of it is empty, and the server names them only beside
+// a row. The extract is then empty.
+func (q *SourceQuery) LacksRowAxis() bool {
+	query, ok := q.opened.(rowAxisLacking)
+	return ok && query.lacksRowAxis()
+}
+
+// AddRowAxis gives a source query that lacks them those columns, by the
+// source's names for them: Columns and the extract table then have them first.
+func (q *SourceQuery) AddRowAxis(names []string) {
+	if query, ok := q.opened.(rowAxisLacking); ok {
+		query.addRowAxis(names)
+	}
+}
 
 // StartAt has Extract read only the rows whose value in one column is at or
 // past the start's, and the rows with no value there. The column is one of
