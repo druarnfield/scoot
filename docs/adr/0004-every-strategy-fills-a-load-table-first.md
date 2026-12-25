@@ -12,3 +12,15 @@ The alternative for append was to bulk-insert straight into the target, which wr
 - A failed load leaves only a load table, which is dropped. The target is untouched until the control transaction commits.
 - Table names starting `scoot_load_` are reserved in every schema scoot loads into.
 - Minimal logging depends on the recovery model. Under `FULL` recovery the moves are fully logged, and scoot has no second path for it.
+
+## Amendment: full drops its emptied load table after the commit
+
+*Added 25 December 2026, decided with the owner (#281).*
+
+Under full with the target definition unchanged, and under a full refresh that keeps the table, the load table is empty once it is switched into the target. It was dropped in the control transaction and is now dropped just after the commit. Append and group replace still drop theirs in the commit, and the target still changes only in the control transaction.
+
+The first `TRUNCATE` in a database since the database started takes a shared lock on metadata of SQL Server's own (`ALL_AUDIT_SPECIFICATIONS_AND_ACTIONS`) and keeps it to the end of its transaction. Every `DROP TABLE` in the database needs that lock to itself. So a transaction that truncated and then dropped could deadlock with any other drop in the database, and SQL Server ended one pipeline run or left one load table behind. Measured on SQL Server 2019: of 14 kinds of statement, only `TRUNCATE` took the lock.
+
+- A run killed between the commit and the drop leaves an empty load table, which the next run that loads drops.
+- The target's lock ends with the control transaction, so a drop after it takes the lock again, and leaves the table when another run has it. The drop after a failed run does the same: before, it could drop the next run's load table.
+- Turned down: truncating the new load table first, so that the lock is not taken later, which rests on behaviour SQL Server does not document; trying the apply again after error 1205, which needs the lock and every decision taken again; and one drop at a time in a database, under which one run waiting for a reader holds up all the others.
