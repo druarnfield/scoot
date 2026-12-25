@@ -38,8 +38,11 @@ func mdxChunked(srv *xmlatest.Server, n int) *ssas.Chunked {
 // rows as after it, and each chunk's statement is sent once.
 func TestAnEmptyMDXChunkIsAFinishedChunkOfNoRows(t *testing.T) {
 	srv := xmlatest.Start(t, xmlatest.Options{})
+	// Each statement takes longer than a tick of a coarse clock, as Windows
+	// has one, so that the time told is not zero.
+	const each = 40 * time.Millisecond
 	for i, regions := range [][]string{nil, nil, {"north", "south"}, nil, {"east"}} {
-		srv.Reply(chunkOf(i), regionsSold(regions...))
+		srv.ReplyAfter(chunkOf(i), regionsSold(regions...), each)
 	}
 	c := mdxChunked(srv, 5)
 	var mu sync.Mutex
@@ -48,8 +51,8 @@ func TestAnEmptyMDXChunkIsAFinishedChunkOfNoRows(t *testing.T) {
 		mu.Lock()
 		defer mu.Unlock()
 		finished[value.String()] = rows
-		if took <= 0 {
-			t.Errorf("chunk %s took %s", value, took)
+		if took < each/2 {
+			t.Errorf("chunk %s took %s, want about %s", value, took, each)
 		}
 	}
 	db, n, err := read(t, srv, c)
