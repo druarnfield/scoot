@@ -288,3 +288,43 @@ func TestAChangedSourceTableOrQueryWarnsOnceAndReadsOn(t *testing.T) {
 		}
 	}
 }
+
+// pinnedQuery is pinned for a query of a table. The query stays as it is when
+// the type of the table's column changes, so it warns of nothing.
+func pinnedQuery(source, table, target, pin string) string {
+	return "source: " + source + "\nquery: |\n  SELECT s.id, s.mark\n  FROM " + table + " s -- newest last\ntarget: " + target +
+		"\nstrategy: merge\nkey: [id]\nwatermark: mark\ncolumns:\n  mark:\n    type: " + pin + "\n"
+}
+
+// A query whose watermark column changes type within its family loses no row
+// and does not stop, as a table does not: a number recorded as 10.50 whose
+// column is now a whole number among them.
+func TestAMergeOfAQueryReadsOnWhenASQLServerWatermarkChangesType(t *testing.T) {
+	t.Parallel()
+	const day, number = "datetime2(6)", "decimal(38,10)"
+	cases := []changedType{
+		{"decimal(9,2)", "int", "1", "10.50", number},
+		{"decimal(9,2)", "int", "-20", "-1.51", number},
+		{"money", "int", "1", "10.4999", "decimal(38,4)"},
+		{"datetime", "datetime2(7)", "'2026-12-01'", "'2026-12-20T10:00:00.003'", day},
+		{"datetime2(7)", "datetime", "'2026-12-01'", "'2026-12-20T10:00:00.0049999'", day},
+		{"datetime2(3)", "date", "'2026-12-01'", "'2026-12-20T10:00:00.600'", day},
+	}
+	readsOnAfterASQLServerTypeChange(t, cases, pinnedQuery)
+}
+
+func TestAMergeOfAQueryReadsOnWhenAnOracleWatermarkChangesType(t *testing.T) {
+	t.Parallel()
+	const day, number = "datetime2(6)", "decimal(38,10)"
+	at := func(text string) string { return "TO_TIMESTAMP('" + text + "', 'YYYY-MM-DD HH24:MI:SS.FF9')" }
+	early := at("2026-12-01 00:00:00.0")
+	cases := []changedType{
+		{"NUMBER(10,2)", "NUMBER(10)", "1", "10.50", number},
+		{"NUMBER(10,2)", "NUMBER(10)", "-20", "-1.51", number},
+		{"NUMBER", "NUMBER(20,3)", "1", "2.00049999996", number},
+		{"DATE", "TIMESTAMP(6)", early, at("2026-12-20 10:00:00.0"), day},
+		{"TIMESTAMP(6)", "DATE", early, at("2026-12-20 10:00:00.6"), day},
+		{"TIMESTAMP(9)", "TIMESTAMP(6)", early, at("2026-12-20 10:00:00.123456789"), day},
+	}
+	readsOnAfterAnOracleTypeChange(t, cases, pinnedQuery)
+}

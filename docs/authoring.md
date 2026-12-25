@@ -213,7 +213,7 @@ The **watermark** is the greatest value of one column among the rows a run extra
 
 `plan` and `run` refuse any other type: a string, a float, a time of day, a date with a time zone. In the result of an Oracle query, a `NUMBER` of more than 38 digits counts as a string. An index on the column at the source is what makes the read cheap.
 
-- **Rows that are read on every run:** those with a NULL in the column, and those dated more than a day ahead. No watermark is ever past them, so one date typed as 2062 hides nothing. The run's closing line says how many there are, so that you can correct them at the source.
+- **Rows that are read on every run:** those with a NULL in the column, and those dated more than a day ahead. No watermark is ever past them, so one date typed as 2062 hides nothing. The run's closing line says how many there are, so that you can correct them at the source. Under [`duplicate_keys: newest`](#keep-the-newest-row-of-a-key) either one fails the run instead.
 - **A column override does not change the watermark.** It is the source's value, taken before the override rounds it.
 - **It belongs to the target.** A renamed pipeline goes on from it, and a new target starts from nothing. Only a run that succeeds moves it. A full refresh reads every row and writes it anew.
 - **You can add, move or drop it at any time.** When none is recorded, or the one recorded is of another column, the run warns, reads every row once and records one. `plan` says so first. A merge that no longer declares it reads every row on every run.
@@ -288,7 +288,7 @@ For a source that keeps every version of a row. Where one extract holds a key mo
 - **The target decides which keys are equal,** as it does without `newest`: where its collation ignores case, `a1` and `A1` are versions of one row.
 - **The source's value counts,** and not an override of the column. A read cuts a date and time to microseconds, so two versions closer than that tie.
 - **The run extracts more rows than it inserts.** The change summary has both counts, and the closing line says how many rows were left out.
-- **A row dated far ahead is the newest of its key** until you correct it at the source. The later versions of that key are left out meanwhile, and only the closing line's counts hint at it.
+- **A date more than a day ahead fails the run too,** by scoot's clock in UTC, the same limit as above. Such a row would be the newest of its key on every run, and the real changes to that key would be left out. The run fails, with the target untouched, until the row is corrected at the source, so **one such row stops the pipeline**. The error says how many rows there are and shows up to five of their dates. A number or a `rowversion` has no such limit, and under `fail` the row is loaded.
 
 ### Full refresh
 

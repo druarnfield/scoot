@@ -24,6 +24,10 @@ const (
 	// keeps the newest row of each key: such a row is never the newest, and
 	// read again alone it would replace one that is.
 	CheckWatermarkNull CheckKind = "watermark_null"
+	// CheckWatermarkAhead is a date more than a day ahead of scoot's clock in
+	// the watermark column of such a merge: the row would be the newest of its
+	// key on every run.
+	CheckWatermarkAhead CheckKind = "watermark_ahead"
 	// CheckLength is a value longer than a bounded string or binary column.
 	CheckLength CheckKind = "length"
 	// CheckRange is a date or time outside the range of its target type, a
@@ -323,6 +327,8 @@ func CheckFailed(target string, violations []Violation) string {
 			s = fmt.Sprintf("column %s is part of the key, and %s NULL", c.Column, rows)
 		case CheckWatermarkNull:
 			s = fmt.Sprintf("column %s is the watermark, by which duplicate_keys: newest tells the newest row of a key, and %s NULL", c.Column, rows)
+		case CheckWatermarkAhead:
+			s = fmt.Sprintf("column %s is the watermark, by which duplicate_keys: newest tells the newest row of a key, and %s a date more than a day ahead of scoot's clock, in UTC", c.Column, rows)
 		case CheckLength:
 			s = fmt.Sprintf("column %s is %s, which holds %s, and %s a longer value", c.Column, c.Type, c.Bound, rows)
 		case CheckRange:

@@ -106,6 +106,8 @@ type run struct {
 	// points is what the crash-safety tests' build keeps between stage
 	// points; nothing in a released build.
 	points stagePointState //nolint:unused // read only in a build with the stage points
+	// limit is what aheadLimit gives, once it has been asked.
+	limit time.Time
 }
 
 // interruptedDropLimit bounds the best-effort drop of the load table of a
@@ -400,7 +402,7 @@ func (r *run) stages(ctx context.Context) *failure {
 	// Each column with a declared type is converted to it on the way. A
 	// violation fails the pipeline run here, before anything is sent.
 	started = time.Now()
-	if f := r.check(ctx, stage, def, key, newest.watermark(), facts.Input.Target); f != nil {
+	if f := r.check(ctx, stage, def, key, newest, facts.Input.Target); f != nil {
 		return f
 	}
 	r.result.CheckMS = r.finished(engine.StageCheck, started, rows)
@@ -800,7 +802,7 @@ func (r *run) apply(ctx context.Context, control *mssql.Tx, decision plan.Decisi
 // staged; the only thing asked of the server is what the target database's
 // default code page holds, once, when an overridden char or varchar column
 // is to be tested against it.
-func (r *run) check(ctx context.Context, stage string, def definition.Definition, key []string, newestBy string, target plan.Target) *failure {
+func (r *run) check(ctx context.Context, stage string, def definition.Definition, key []string, newest *newestRow, target plan.Target) *failure {
 	var page *definition.CodePage
 	if def.NeedsCodePage() {
 		holds, err := r.Environment.CodePage(ctx, target.Collation)
@@ -811,7 +813,7 @@ func (r *run) check(ctx context.Context, stage string, def definition.Definition
 		}
 		page = &definition.CodePage{Number: target.CodePage, Database: r.Target.Database, Collation: target.Collation, Holds: holds}
 	}
-	violations, err := Check(ctx, r.DB, stage, def, key, newestBy, page)
+	violations, err := Check(ctx, r.DB, stage, def, key, newest.watermark(), page, newest.farAhead()...)
 	if err != nil {
 		return fail(engine.FailCheckFailed, "the check before writing could not be made: %v", err)
 	}

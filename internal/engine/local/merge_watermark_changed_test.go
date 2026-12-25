@@ -291,6 +291,18 @@ func TestAMergeReadsOnWhenASQLServerWatermarkChangesTypeWithinItsFamily(t *testi
 		{"money", "int", "1", "10.4999", money},
 		{"smallmoney", "decimal(9,1)", "1", "10.2499", money},
 	}
+	readsOnAfterASQLServerTypeChange(t, cases, pinned)
+}
+
+// pipelineOf writes the pipeline that merges a table past its column mark,
+// with mark's type in the target declared.
+type pipelineOf func(source, table, target, pin string) string
+
+// readsOnAfterASQLServerTypeChange makes a table of SQL Server for each case,
+// merges it by the pipeline given, and changes mark's type.
+func readsOnAfterASQLServerTypeChange(t *testing.T, cases []changedType, pipeline pipelineOf) {
+	t.Helper()
+	const day = "datetime2(6)"
 	f := testdb.New(t)
 	table := func(i int) string { return f.Table(fmt.Sprintf("src_%02d", i)) }
 	pipelines := map[string]string{}
@@ -298,7 +310,7 @@ func TestAMergeReadsOnWhenASQLServerWatermarkChangesTypeWithinItsFamily(t *testi
 		f.Exec("CREATE TABLE " + table(i) + " (id int NOT NULL, mark " + c.was + " NOT NULL)")
 		f.Exec(fmt.Sprintf("INSERT INTO %s VALUES (1, %s), (2, %s)", table(i), c.below, c.greatest))
 		name := fmt.Sprintf("dst_%02d", i)
-		pipelines[name] = pinned("src", table(i), f.Table(name), c.pin)
+		pipelines[name] = pipeline("src", table(i), f.Table(name), c.pin)
 	}
 	dir := projectOf(t, f, pipelines)
 	readsOnAfterATypeChange(t, f, cases,
@@ -377,6 +389,14 @@ func TestAMergeReadsOnWhenAnOracleWatermarkChangesTypeWithinItsFamily(t *testing
 		{"TIMESTAMP(6)", "DATE", early, at("2026-12-20 10:00:00.6"), day},
 		{"TIMESTAMP(9)", "TIMESTAMP(6)", early, at("2026-12-20 10:00:00.123456789"), day},
 	}
+	readsOnAfterAnOracleTypeChange(t, cases, pinned)
+}
+
+// readsOnAfterAnOracleTypeChange is readsOnAfterASQLServerTypeChange for
+// tables of Oracle.
+func readsOnAfterAnOracleTypeChange(t *testing.T, cases []changedType, pipeline pipelineOf) {
+	t.Helper()
+	const day = "datetime2(6)"
 	f := testdb.New(t)
 	o := testdb.NewOracle(t)
 	pipelines := map[string]string{}
@@ -387,7 +407,7 @@ func TestAMergeReadsOnWhenAnOracleWatermarkChangesTypeWithinItsFamily(t *testing
 		o.Exec(fmt.Sprintf("INSERT INTO %s VALUES (1, %s)", table, c.below))
 		o.Exec(fmt.Sprintf("INSERT INTO %s VALUES (2, %s)", table, c.greatest))
 		name := fmt.Sprintf("dst_%02d", i)
-		pipelines[name] = pinned("ora", table, f.Table(name), c.pin)
+		pipelines[name] = pipeline("ora", table, f.Table(name), c.pin)
 	}
 	dir, vars := oracleProject(t, f, o, pipelines)
 	readsOnAfterATypeChange(t, f, cases,
