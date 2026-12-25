@@ -270,6 +270,13 @@ The number is from 1 to 999,999. `validate` checks how it is written; `plan` and
 - **`plan` says how the start was worked out:** `reads changed_at from 2026-12-20 08:00 on (the watermark 2026-12-20 10:00 less 2 hours)`.
 - **You can change it at any time.** It is not recorded, so to add, widen, narrow or remove it stops nothing and warns of nothing. Widening it for one run is a cheap repair when you know that rows came later than it.
 
+**Each run says how late its rows were.** Its closing line has it, when there were any: `2 rows arrived below the watermark, the furthest by 20h0m`. Set the overlap from that. `scoot status --history <pipeline>` shows both for each past run.
+
+- **Late is a new or changed row below the recorded watermark.** A row that the overlap merely reads again is not: the target holds it already, with the same key and the same watermark value.
+- **A warning comes when the furthest was over three quarters of the overlap.** Rows later still may have been missed, so give a wider overlap.
+- **With no overlap nothing is counted,** because nothing below the watermark is read. Nor is it by a run that reads every row.
+- **An override that rounds the watermark column hides some late changes.** The furthest is measured from the source's value, but whether the target holds a row already is told by its rounded one. A changed row whose old and new values round to the same is not counted. It is loaded all the same.
+
 **A row later than the overlap is lost in silence.** Neither the next run nor a later one reads it, unless you widen the overlap or the row changes again, and nothing says so. Give an overlap longer than the longest transaction that writes to the source, with room to spare: the price is only the rows read again. A change that does not move the watermark column is not caught by any overlap.
 
 #### Keep the newest row of a key

@@ -89,7 +89,7 @@ How far below the watermark a merge's extract starts, in the watermark's own uni
 _Avoid_: Lookback, grace period; "window" (that is group replace's, and counts periods)
 
 **Late row**:
-A row that appears at the source with a watermark value below the one already recorded. One later than the overlap is not read.
+A row that appears at the source, new or changed, with a watermark value below the one already recorded. One later than the overlap is not read, and one that the overlap merely reads again is not late.
 _Avoid_: Straggler, out-of-order row
 
 **Window**:

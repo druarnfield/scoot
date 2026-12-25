@@ -220,6 +220,7 @@ Each is all or nothing per pipeline run.
 - **A query past a watermark** (added by #290) is not sent as written. It is the source of a SELECT of every one of its columns, with the filter outside it, on every run of a pipeline that declares a watermark, the first included (ADR 0016). SQL Server does not take a `WITH` or an outer `ORDER BY` there, so `plan` and `run` refuse such a query and say what to do.
 - **A changed source, table or query** (added by #290) does not stop a merge past a watermark. The run warns once and reads on from the watermark, so a row the change brings in below it is not loaded until it changes. A query is compared by the SHA-256 of its text, for which one byte order mark at the start and the kind of line endings count for nothing and an edited comment counts.
 - **The overlap** (added by #293) starts each extract that far below the recorded watermark, so that a row committed late, but inside it, is read. It counts back from the watermark and not from now, in the watermark's own unit: minutes, hours or days for a date, a plain number for a number, and none for a `rowversion`. The start is never below the least value the column's type can hold, and on a SQL Server `date` it is the start of a day. The overlap is not recorded, so a change to it stops nothing and warns of nothing. A row later than it is lost in silence.
+- **How late rows were** (added by #294). A pipeline run that starts an overlap below the recorded watermark counts the rows that arrived below it and says how far below the furthest was, on its closing line: `2 rows arrived below the watermark, the furthest by 20h0m`. It warns when the furthest was over three quarters of the overlap, since rows later still may have been missed. The distance is that of the source's value: it is taken from the staged extract before a column override can round it, and loaded in a column of its own that never reaches the target. Section 10 says what counts as late and what is recorded.
 - **`duplicate_keys: newest`** (added by #292) keeps, of the rows of one extract with one key, the one with the greatest watermark. The older ones are deleted from the load table on the server, before the test for one row for each key, so rows that tie for the greatest still fail the pipeline run, and the error says it is a tie. A NULL in the watermark column fails it in the check stage. The source's value decides: where a column override declares the watermark column's type, each row's place in the order of the values is ranked in the staged extract before the conversion, loaded in a column of its own and dropped from the load table again.
 - **Full refresh** (`--full-refresh`) means the same for every strategy: discard the target's rows and load the current extract. On a full pipeline the flag changes nothing. An empty extract under it fails under the same rule as full. A query that scopes itself to recent periods leaves only those periods after a full refresh; the authoring docs warn that the two do not mix.
 - A **protected pipeline** is skipped under `--full-refresh`. A first run is not affected.
@@ -490,6 +491,7 @@ A `_scoot` schema in the environment's default database. Every run and every man
 | `source`, `source_kind`, `source_object` | The source's name; `oracle`, `sqlserver` or `ssas`; and the source object as declared, or `a query` |
 | `total_rows` | How many rows the target held after the pipeline run; NULL unless it succeeded |
 | `read_from`, `read_to`, `read_reason` | Added by #286 (state schema version 3). What a merge read: the value it started from, the watermark it recorded and why. NULL for every other strategy. See below |
+| `late_rows`, `furthest_late` | Added by #286 (state schema version 3). How many rows of a merge arrived below the recorded watermark, and how far below it the furthest was. NULL where they were not counted. See below |
 
 The fingerprint of the declaration and the source's three columns were added by #272. Every pipeline run records them when its row is inserted, a skipped one too, and they are NULL only for a pipeline run made by v0.1.0: "not recorded".
 
@@ -502,6 +504,16 @@ The fingerprint of the declaration and the source's three columns were added by 
 - **`read_to`** is the watermark the pipeline run recorded. NULL unless it succeeded, and when there is no watermark or none with a value.
 
 `read_from` and `read_reason` are written once what the run reads is decided, before a row is read, so a pipeline run that then fails or is interrupted keeps them. One that is skipped, or that ends before that, has neither. `read_to` is written in the control transaction. No run reads any of the three back.
+
+`late_rows` and `furthest_late` were added by #294.
+
+- **A late row** is a row of the load table whose value, as the source has it, is below the recorded watermark, and that the target does not hold with the same key and the same value of the watermark column. A row the overlap merely read again is not late. Where a column override rounds the watermark column, the target's rounded value is the one compared, so a changed row whose old and new values round to the same is not counted.
+- **When.** On the server, once the load table is filled and its keys are tested, and before the apply. Under `duplicate_keys: newest` that is after the older versions are dropped.
+- **Which pipeline runs count them:** one that started from the recorded watermark (`read_reason` is `record`), with an overlap. With none, nothing below the watermark is read. A rowversion takes no overlap, so it has no late rows.
+- **`late_rows`** (`bigint`) is 0 where none was late, an empty extract included, and NULL where they were not counted.
+- **`furthest_late`** (`float`) is in seconds for a date and time, and the difference for a number. NULL where `late_rows` is 0 or NULL.
+
+Both are written in the control transaction, so only for a pipeline run that succeeded, and no run reads them back.
 
 **Change summary.**
 
@@ -755,7 +767,7 @@ The engine error has `code`, `message` and `problems`; a problem is `{path, line
 - Run `outcome`: `succeeded`, `failed`, `interrupted`.
 - `counts`: `succeeded`, `failed`, `skipped`, `interrupted`, `not_started`.
 - `pipelines` has one entry per selected pipeline, including those never started (outcome `null`): `pipeline`, `target`, `strategy`, `key`, `outcome`, `skip`, `error`, `rows_extracted`, `rows_inserted`, `rows_deleted`, `groups_replaced`, `extract_ms`, `check_ms`, `load_ms`, `apply_ms`, `watermark`.
-- `watermark` has the fields it has in a plan, and `value`, what the pipeline run recorded; `rows_without_value` and `rows_ahead`, the rows every run reads again, for a NULL and for a date more than a day ahead. `value` is `null` unless the pipeline run succeeded.
+- `watermark` has the fields it has in a plan, and `value`, what the pipeline run recorded; `rows_without_value` and `rows_ahead`, the rows every run reads again, for a NULL and for a date more than a day ahead; and, added by #294, `late_rows` and `furthest_late`, as section 10 has them. `value` and the last two are `null` unless the pipeline run succeeded.
 - Pipeline `outcome`: `succeeded`, `failed`, `skipped`, `interrupted`.
 - A pipeline `error` is `null` or `{code, message, sql_error_number}`.
 
@@ -778,7 +790,7 @@ The engine error has `code`, `message` and `problems`; a problem is `{path, line
 
 - `project`, `environment`, `state_schema_exists`, `run`, `pipelines`.
 - `run` is `null`, or under `--run` the header: `run_id`, `outcome`, `run_key`, `select`, `exclude`, `started_at`, `finished_at`, `engine_version`, `full_refresh`, `invoked_by`.
-- Per pipeline: `pipeline`, `target`, `outcome` (`null` for never run), `run_id`, `started_at`, `duration_ms`, the four change-summary numbers, `error`, `last_success_at`, `strategy`, `group_by` (`[]` where there is none), `discarded`, the four stage durations, `skip_reason`, `definition_change`, `declaration_fingerprint`, `source`, `source_kind`, `source_object`, `total_rows`, `read_from`, `read_to`, `read_reason`. Each is as section 10 has it, and `null` where it does not apply.
+- Per pipeline: `pipeline`, `target`, `outcome` (`null` for never run), `run_id`, `started_at`, `duration_ms`, the four change-summary numbers, `error`, `last_success_at`, `strategy`, `group_by` (`[]` where there is none), `discarded`, the four stage durations, `skip_reason`, `definition_change`, `declaration_fingerprint`, `source`, `source_kind`, `source_object`, `total_rows`, `read_from`, `read_to`, `read_reason`, `late_rows`, `furthest_late`. Each is as section 10 has it, and `null` where it does not apply.
 - `not_recorded`, per pipeline, names the fields that are `null` because the engine that made the pipeline run was too old to record them; `[]` when there are none, and for a pipeline that has never run.
 - An `outcome` here, of the run or of a pipeline, is one of the four a run records or `running`: started, not finished, and its run lock still held. Only `Status` returns `running`. A `running` row whose run lock is free is shown `interrupted`.
 - `runs`, added by #274, is the list `--runs` asks for, newest first, and `[]` when it was not asked for; under `--runs` `pipelines` is `[]`. Per run: `run_id`, `outcome`, `run_key`, `started_at`, `duration_ms`.
@@ -850,7 +862,7 @@ A **check** is something this container needs in order to run and that can be te
 - When more than one applies, the highest wins: a signal over 2 over 1.
 - A panic is caught at the top, logged as one `ERROR` line saying "internal error", and exits 2.
 
-**`status`.** One row per selected pipeline in name order, times in UTC: pipeline, outcome, started, duration, rows in, last success. A failed or interrupted row is followed by an indented line with its error. A pipeline that has never run is listed as such. `--run <id>` shows the same for that run's pipelines under a header with the run's outcome, run key, selectors, engine version, full refresh and `invoked_by`, without the last-success column, and beneath each pipeline run the other values it recorded: skip reason, source, strategy and grouping, stage durations, whether rows were discarded, the total rows, what a merge read (where it started, the reason, and the watermark recorded), the definition change, and the fingerprint of the declaration. The source, the total rows and the fingerprint of the declaration read "not recorded" for a pipeline run of an engine too old to record them. No paging.
+**`status`.** One row per selected pipeline in name order, times in UTC: pipeline, outcome, started, duration, rows in, last success. A failed or interrupted row is followed by an indented line with its error. A pipeline that has never run is listed as such. `--run <id>` shows the same for that run's pipelines under a header with the run's outcome, run key, selectors, engine version, full refresh and `invoked_by`, without the last-success column, and beneath each pipeline run the other values it recorded: skip reason, source, strategy and grouping, stage durations, whether rows were discarded, the total rows, what a merge read (where it started, the reason, and the watermark recorded), how late its rows were, the definition change, and the fingerprint of the declaration. The source, the total rows and the fingerprint of the declaration read "not recorded" for a pipeline run of an engine too old to record them. No paging.
 
 **`status --runs`,** added by #274, lists the project's recent runs in the environment instead of any pipeline: 20, unless `--limit` says otherwise.
 

@@ -259,6 +259,13 @@ func recordedLines(v engine.RecordedValues) []string {
 	} else {
 		notRecorded("watermark recorded", "read_to")
 	}
+	if v.LateRows != nil {
+		late := numtext.Grouped(*v.LateRows)
+		if v.FurthestLate != nil && v.ReadFrom != nil {
+			late += ", the furthest by " + numtext.Behind(*v.FurthestLate, *v.ReadFrom)
+		}
+		add("late rows", late)
+	}
 	if v.TotalRows != nil {
 		add("total rows", numtext.Grouped(*v.TotalRows))
 	} else {

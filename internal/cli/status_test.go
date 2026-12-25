@@ -163,7 +163,7 @@ func TestPlainStatusTextShowsNoneOfTheOtherRecordedValues(t *testing.T) {
 	h := oneRun()
 	h.Run = nil
 	r := statusCommand(statusEngine{result: h}, nil)
-	for _, text := range []string{"strategy", "stages", "discarded", "definition change", "skip reason", "fingerprint", "source", "total rows", "not recorded", "read", "watermark"} {
+	for _, text := range []string{"strategy", "stages", "discarded", "definition change", "skip reason", "fingerprint", "source", "total rows", "not recorded", "read", "watermark", "late"} {
 		if strings.Contains(r.stdout, text) {
 			t.Errorf("plain status shows %q:\n%s", text, r.stdout)
 		}
@@ -218,6 +218,34 @@ func TestStatusTextShowsWhereTheReadOfAMergeStartedAndEndedAndWhy(t *testing.T) 
 	shows(nil, nil, nil, nil, "    rows discarded: no\n")
 }
 
+// How late the rows of a merge were follows what it read. None is a count of
+// zero, and rows that were not counted are not mentioned.
+func TestStatusTextShowsHowLateTheRowsOfAMergeWere(t *testing.T) {
+	h := oneRun()
+	p := &h.Pipelines[1]
+	p.ReadReason = (*engine.ReadReason)(ptr("record"))
+	for _, c := range []struct {
+		from     string
+		rows     int64
+		furthest *float64
+		want     string
+	}{
+		{"2026-12-20 08:00:00.000000", 1204, ptr(72000.0), "late rows: 1,204, the furthest by 20h0m"},
+		{"1041", 2, ptr(72000.5), "late rows: 2, the furthest by 72000.5"},
+		{"1041", 0, nil, "late rows: 0"},
+	} {
+		p.ReadFrom, p.ReadTo, p.LateRows, p.FurthestLate = &c.from, ptr("1090"), &c.rows, c.furthest
+		r := statusCommand(statusEngine{result: h}, nil, "--run", h.Run.RunID)
+		if want := "\n    watermark recorded: 1090\n    " + c.want + "\n    total rows: "; !strings.Contains(r.stdout, want) {
+			t.Errorf("no lines %q in:\n%s", want, r.stdout)
+		}
+	}
+	p.LateRows = nil
+	if r := statusCommand(statusEngine{result: h}, nil, "--run", h.Run.RunID); strings.Contains(r.stdout, "late rows") {
+		t.Errorf("late rows that were not counted are shown:\n%s", r.stdout)
+	}
+}
+
 func TestStatusPassesItsFlagsToTheEngine(t *testing.T) {
 	var req engine.StatusRequest
 	r := statusCommand(statusEngine{result: history(), request: &req}, map[string]string{cli.EnvEnvironment: "prod"},
@@ -250,7 +278,7 @@ func TestStatusJSONIsTheResultMarshalled(t *testing.T) {
 		"rows_inserted", "rows_deleted", "groups_replaced", "error", "last_success_at",
 		"strategy", "group_by", "discarded", "extract_ms", "check_ms", "load_ms", "apply_ms", "skip_reason", "definition_change",
 		"declaration_fingerprint", "source", "source_kind", "source_object", "total_rows",
-		"read_from", "read_to", "read_reason", "not_recorded"} {
+		"read_from", "read_to", "read_reason", "late_rows", "furthest_late", "not_recorded"} {
 		if _, ok := first[key]; !ok {
 			t.Errorf("no %s in a pipeline: %v", key, first)
 		}

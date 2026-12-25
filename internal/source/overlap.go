@@ -111,10 +111,7 @@ func year(n int) time.Time { return time.Date(n, time.January, 1, 0, 0, 0, 0, ti
 // timeLess is a date and time less an overlap, and least where that is
 // earlier. The value was checked when the watermark was read.
 func timeLess(value string, o Overlap, least time.Time) time.Time {
-	at, err := time.Parse(WatermarkTime, value)
-	if err != nil {
-		panic(fmt.Sprintf("source: %q is not the value of a watermark: %v", value, err))
-	}
+	at := parseTime(value)
 	switch o.unit {
 	case "minute":
 		at = at.Add(-time.Duration(o.count) * time.Minute)
@@ -130,6 +127,14 @@ func timeLess(value string, o Overlap, least time.Time) time.Time {
 	return at
 }
 
+func parseTime(value string) time.Time {
+	at, err := time.Parse(WatermarkTime, value)
+	if err != nil {
+		panic(fmt.Sprintf("source: %q is not the value of a watermark: %v", value, err))
+	}
+	return at
+}
+
 // numberLess is a number less an overlap, exactly, and least where that is
 // lower; a nil least is no limit.
 func numberLess(value string, o Overlap, least *number) string {
@@ -139,6 +144,25 @@ func numberLess(value string, o Overlap, least *number) string {
 		n = *least
 	}
 	return n.value.FloatString(n.decimals)
+}
+
+// Behind is how far a value is below a watermark, exactly: in seconds for two
+// dates and times, and otherwise the difference of two numbers. Both are
+// written as a Watermark's value is, and a rowversion has no such distance.
+func Behind(f Family, watermark, value string) *big.Rat {
+	if f != FamilyDatetime {
+		return new(big.Rat).Sub(parseNumber(watermark).value, parseNumber(value).value)
+	}
+	// Two dates can be further apart than a time.Duration can hold.
+	at, from := parseTime(watermark), parseTime(value)
+	return big.NewRat((at.Unix()-from.Unix())*1e6+int64(at.Nanosecond()-from.Nanosecond())/1e3, 1e6)
+}
+
+// NearsEnd says a row this far below the watermark, as Behind has it, came
+// close to the end of the overlap: it is further than three quarters of it.
+func (o Overlap) NearsEnd(behind *big.Rat) bool {
+	end := int64(o.count) * map[string]int64{"": 1, "minute": 60, "hour": 3600, "day": 86400}[o.unit]
+	return behind.Cmp(big.NewRat(3*end, 4)) > 0
 }
 
 // number is an exact number and the decimals it is written with.

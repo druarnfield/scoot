@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -223,6 +224,11 @@ type Success struct {
 	// ReadTo is the watermark the pipeline run records; nil when it records
 	// none, or one with no value.
 	ReadTo *string
+	// LateRows is how many rows arrived below the recorded watermark, nil when
+	// they were not counted, and FurthestLate how far below it the furthest
+	// was, nil when there was none.
+	LateRows     *int64
+	FurthestLate *float64
 	// GroupBy is the grouping columns in the extract's spelling, which was
 	// not known when the row was inserted; nil when the strategy has none.
 	GroupBy []string
@@ -235,10 +241,12 @@ type Success struct {
 // transaction, so it commits with the change to the target or not at all.
 func Succeed(ctx context.Context, r mssql.Executor, runID, pipeline string, s Success) error {
 	_, err := r.Exec(ctx, fmt.Sprintf(`UPDATE _scoot.pipeline_runs SET outcome = %s, finished_at = SYSUTCDATETIME(), discarded = %s, %s,
-	rows_extracted = %d, rows_inserted = %d, rows_deleted = %d, groups_replaced = %s, total_rows = %s, group_by = %s, definition_change = %s, read_to = %s
+	rows_extracted = %d, rows_inserted = %d, rows_deleted = %d, groups_replaced = %s, total_rows = %s, group_by = %s, definition_change = %s, read_to = %s,
+	late_rows = %s, furthest_late = %s
 WHERE run_id = %s AND pipeline = %s`,
 		lit(string(engine.OutcomeSucceeded)), bit(s.Discarded), s.Stages.sets(),
 		s.RowsExtracted, s.RowsInserted, s.RowsDeleted, number(s.GroupsReplaced), number(s.TotalRows), columnList(s.GroupBy), nullable(s.DefinitionChange), optional(s.ReadTo),
+		number(s.LateRows), float(s.FurthestLate),
 		lit(runID), lit(pipeline)))
 	return err
 }
@@ -353,6 +361,15 @@ func number(n *int64) string {
 		return "NULL"
 	}
 	return fmt.Sprint(*n)
+}
+
+// float writes a float so that SQL Server reads the same one: with an
+// exponent, without which it would be an exact number first.
+func float(v *float64) string {
+	if v == nil {
+		return "NULL"
+	}
+	return strconv.FormatFloat(*v, 'e', -1, 64)
 }
 
 // jsonList writes a list as a JSON array; an empty one is [].

@@ -395,6 +395,11 @@ func (r *run) stages(ctx context.Context) *failure {
 	if err != nil {
 		return fail(engine.FailExtractFailed, "the rows of the extract could not be put in the order of their watermark: %v", err)
 	}
+	// And so is which rows are below the recorded watermark.
+	late, err := r.rowsBelow(ctx, stage, def, decision.Watermark)
+	if err != nil {
+		return fail(engine.FailExtractFailed, "the rows of the extract could not be compared with the recorded watermark: %v", err)
+	}
 
 	// Check: the staged extract against the target definition, in DuckDB.
 	// Each column with a declared type is converted to it on the way. A
@@ -441,6 +446,7 @@ func (r *run) stages(ctx context.Context) *failure {
 		var loaded atomic.Int64
 		stop = r.progress(engine.StageLoad, started, &loaded)
 		filled, from := newest.ranked(loadDef, extractNames)
+		filled, from = late.loaded(filled, from)
 		f := r.load(duck.CountRows(ctx, &loaded), load, filled, from, stage, rows, decision.CreatesSchema)
 		if f == nil && newest != nil {
 			var older int64
@@ -452,6 +458,9 @@ func (r *run) stages(ctx context.Context) *failure {
 		}
 		if f == nil && decision.Action == engine.ActionMerge {
 			f = r.noUnlikeKey(ctx, control, load, loadDef, loadDef.Spelled(key), plan.FullRefresh(facts.Input))
+		}
+		if f == nil {
+			f = r.countLate(ctx, control, load, loadDef, loadDef.Spelled(key), late)
 		}
 		if f == nil {
 			f = r.buildIndex(ctx, load, loadKey)
@@ -507,13 +516,14 @@ func (r *run) stages(ctx context.Context) *failure {
 	if watermark != nil {
 		readTo = watermark.Value
 	}
+	lateCount, furthestLate := late.recorded()
 	err = state.Succeed(ctx, control, r.RunID, r.Pipeline.Name, state.Success{
 		Discarded:     discards,
 		Stages:        state.Stages{ExtractMS: r.result.ExtractMS, CheckMS: r.result.CheckMS, LoadMS: r.result.LoadMS, ApplyMS: &applyMS},
 		RowsExtracted: rows, RowsInserted: change.inserted, RowsDeleted: change.deleted, GroupsReplaced: change.groups, GroupBy: groupBy,
 		TotalRows:        totalRows(swap, facts.Input.Target.Rows, change.deleted, change.inserted),
 		DefinitionChange: r.applied.DefinitionChange,
-		ReadTo:           readTo,
+		ReadTo:           readTo, LateRows: lateCount, FurthestLate: furthestLate,
 	})
 	if err == nil {
 		managed := state.Target{
@@ -569,7 +579,9 @@ func (r *run) stages(ctx context.Context) *failure {
 	r.result.ApplyMS = &applyMS
 	if watermark != nil {
 		r.result.Watermark.Value = watermark.Value
+		r.result.Watermark.LateRows, r.result.Watermark.FurthestLate = lateCount, furthestLate
 	}
+	r.warnOfLateRows(late)
 	r.emit(engine.StageApply, applyMS, change.inserted)
 	return nil
 }

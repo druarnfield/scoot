@@ -178,6 +178,7 @@ Each pipeline run has its row and, when it failed or was interrupted, its error.
 | `read from` | `read_from` | A merge that got as far as its read: the value it started from, or `every row`, which is `null` in JSON |
 | `reason for the read` | `read_reason` | The same. See below |
 | `watermark recorded` | `read_to` | A merge with a watermark that succeeded and has a value: what the next run starts from |
+| `late rows` | `late_rows`, `furthest_late` | A merge that started an overlap below the recorded watermark and succeeded: how many rows arrived below the watermark, and how far below it the furthest was. See below |
 | `total rows` | `total_rows` | A pipeline run that succeeded: how many rows its target held afterwards. See below |
 | `definition change` | `definition_change` | A pipeline run that changed its target's definition |
 | `fingerprint of the declaration` | `declaration_fingerprint` | Every pipeline run. See below |
@@ -200,6 +201,8 @@ Each pipeline run has its row and, when it failed or was interrupted, its error.
 | `no_watermark` | Every row: the pipeline declares no watermark |
 
 A later engine may add a reason. These values only inform: changing them changes nothing about what a run reads.
+
+**Is the overlap long enough?** Compare it with the late rows of the past weeks, in `scoot status --history <pipeline>`. `late rows: 2, the furthest by 20h0m` means that two new or changed rows had a value below the recorded watermark; an overlap under 20 hours would have missed at least one of them. `late rows: 0` means that none was late. No line, and `null` in JSON, means that they were not counted: the run read every row, had no overlap or did not succeed. A run warns when the furthest was over three quarters of the overlap. In JSON `furthest_late` is in seconds where `read_from` is a date and time, and otherwise the difference of the two numbers; it is `null` where no row was late.
 
 **"Not recorded"** is what the source, the total rows and the fingerprint of the declaration show for a pipeline run made by an engine too old to record them, v0.1.0. In JSON such a field is `null` and its name is in the pipeline run's `not_recorded` list, which is `[]` otherwise.
 
