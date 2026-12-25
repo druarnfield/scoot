@@ -84,6 +84,14 @@ _Avoid_: Upsert, sync; "merge" for adding rows without a key (that is append)
 The greatest value of one declared column among the rows of the last extract that had one, from which the next extract reads on, that value included. It can go down, and a date more than a day ahead is never it. It is load state.
 _Avoid_: Cursor, bookmark, high-water mark, checkpoint
 
+**Overlap**:
+How far below the watermark a merge's extract starts, in the watermark's own unit, so that a late row inside it is still read. It counts back from the watermark and not from now. It is declared, and is not load state.
+_Avoid_: Lookback, grace period; "window" (that is group replace's, and counts periods)
+
+**Late row**:
+A row that appears at the source with a watermark value below the one already recorded. One later than the overlap is not read.
+_Avoid_: Straggler, out-of-order row
+
 **Window**:
 The most recent periods that a pipeline run reads again in case the source has changed them, counted back from the newest period loaded.
 _Avoid_: Lookback, overlap, date range
