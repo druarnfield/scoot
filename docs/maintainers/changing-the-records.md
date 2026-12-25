@@ -170,7 +170,7 @@ A document is one JSON object. The order of its keys and the white space mean no
 | `source_type` | The type of the source's column when the value was read, written as [the definition history](#format-1) writes a source type |
 | `value` | The value, a string as below; `null` when no row so far had one that could be the watermark |
 | `source` | The source's name in the project |
-| `reads` | What was read: the source object as the pipeline declares it |
+| `reads` | What was read: the source object as the pipeline declares it, or for a query the SHA-256 of its text, as 64 lower-case hexadecimal characters |
 
 The value is that of the source's column as it was read, before any column override. How it is written depends on the family:
 
@@ -181,6 +181,8 @@ The value is that of the source's column as it was read, before any column overr
 | `rowversion` | Its eight bytes as sixteen hexadecimal digits in upper case, with nothing before them | `00000000000A07D1` |
 
 **A value can be a little more than the one it came from in one case.** An Oracle `NUMBER` with no precision is read to 10 decimal places, and one with a scale over 38 to 38 places, and both are rounded. The filter made from the value allows for half of the last place.
+
+**The text of a query** is that of `query` or of the file `query_file` names, treated as for [the fingerprint of the declaration](#the-fingerprint-of-the-declaration): one byte order mark at the start is taken off and each CR LF becomes LF. Nothing is written before it, so `sed 's/\r$//' queries/orders.sql | sha256sum` gives the same for a file with no byte order mark. The method never changes: another one would make every query look edited.
 
 An example:
 
@@ -195,7 +197,7 @@ An example:
 }
 ```
 
-A later format also needs a new schema version (rule 1), its own section here, a case in `ReadWatermark` (`internal/source/watermark.go`) beside those of the older ones, and saved documents in `internal/source/testdata/load_state`: one for each family and one with no value, written by hand from its section. Once a release has written a format, neither its section nor its saved documents are edited.
+A later format also needs a new schema version (rule 1), its own section here, a case in `ReadWatermark` (`internal/source/watermark.go`) beside those of the older ones, and saved documents in `internal/source/testdata/load_state`: one for each family, one with no value and one of a query, written by hand from its section. Once a release has written a format, neither its section nor its saved documents are edited.
 
 ## What holds this
 

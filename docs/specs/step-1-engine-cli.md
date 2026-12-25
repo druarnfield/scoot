@@ -176,7 +176,7 @@ columns:
 | `strategy` | Required, no default: `full`, `append` or `group_replace`, and, added by #286, `merge` |
 | `group_by` | List of grouping columns. Required for group replace, an error otherwise. An empty list, or the same column twice ignoring case, is a `validate` problem |
 | `key` | Added by #286. List of key columns. Required for merge, an error otherwise. An empty list, or the same column twice ignoring case, is a `validate` problem |
-| `watermark` | Added by #286. One column, optional under merge and an error under any other strategy and on an SSAS source, where the message says why. Until a later ticket of #286 it is an error beside `query` and `query_file` too |
+| `watermark` | Added by #286. One column, optional under merge and an error under any other strategy and on an SSAS source, where the message says why. |
 | `tags` | Optional list |
 | `protected` | Optional, default false. Any strategy |
 | `allow_empty` | Optional, default false. An error on anything but full |
@@ -214,7 +214,9 @@ Each is all or nothing per pipeline run.
 
 - A second successful append of the same extract loads the rows twice and scoot does not detect it. A load that must be safe to re-run uses group replace, or merge.
 - **The key of a merge** (added by #286) names one row. A NULL in a key column fails the pipeline run in the check stage, before anything is sent. Two rows of one extract with one key fail it after the load and before the target is touched: the server is asked, in the load table, because only it compares as the target's collation does. Both hold on a first run too. A row of the extract that would replace a row of the target whose key only compares as equal, and is not the same value as the target's column stores it (case, accents, width, spaces at the end), also fails it after the load and before the target is touched (#288). The error shows up to five of the keys and names `--full-refresh`. Rows deleted at the source stay in the target, and so does the old row of a key that was changed there.
-- **The watermark of a merge** (added by #286) is the greatest value of the declared column among the rows a run extracted, before an override can round it. The next extract reads from it on, itself included, with the rows that have a NULL there. A NULL is never the watermark, nor is a date more than one day ahead of scoot's clock in UTC, so those rows are read on every run, which says how many there are. An extract with no usable value keeps the value there was. A first run, a full refresh, and a target with no watermark recorded, or one of another column or type family, read every row; the last two are a warning. The types: a whole or exact number, a date, a date and time without a time zone, and SQL Server's `rowversion`.
+- **The watermark of a merge** (added by #286) is the greatest value of the declared column among the rows a run extracted, before an override can round it. The next extract reads from it on, itself included, with the rows that have a NULL there. A NULL is never the watermark, nor is a date more than one day ahead of scoot's clock in UTC, so those rows are read on every run, which says how many there are. An extract with no usable value keeps the value there was. A first run, a full refresh, and a target with no watermark recorded, or one of another column or type family, read every row; the last two are a warning. The types: a whole or exact number, a date, a date and time without a time zone, and SQL Server's `rowversion`. In an Oracle query's result the type is told by the DuckDB type: `BIGINT`, `DECIMAL` or `TIMESTAMP`.
+- **A query past a watermark** (added by #290) is not sent as written. It is the source of a SELECT of every one of its columns, with the filter outside it, on every run of a pipeline that declares a watermark, the first included (ADR 0016). SQL Server does not take a `WITH` or an outer `ORDER BY` there, so `plan` and `run` refuse such a query and say what to do.
+- **A changed source, table or query** (added by #290) does not stop a merge past a watermark. The run warns once and reads on from the watermark, so a row the change brings in below it is not loaded until it changes. A query is compared by the SHA-256 of its text, for which one byte order mark at the start and the kind of line endings count for nothing and an edited comment counts.
 - **Full refresh** (`--full-refresh`) means the same for every strategy: discard the target's rows and load the current extract. On a full pipeline the flag changes nothing. An empty extract under it fails under the same rule as full. A query that scopes itself to recent periods leaves only those periods after a full refresh; the authoring docs warn that the two do not mix.
 - A **protected pipeline** is skipped under `--full-refresh`. A first run is not affected.
 - A first run is the same under every strategy: scoot creates the target and loads the extract. `--full-refresh` has no effect on a first run, because there is nothing to discard.
@@ -339,7 +341,7 @@ There is no shortcut for harmless widenings.
 
 ### 6. Reading the extract
 
-Every extract is read through a query, never the attached catalog (ADR 0008). A `table` pipeline's extract is a SELECT scoot generates in the source's own SQL, naming every column, sent through `oracle_query` or `mssql_scan`. A `query` / `query_file` pipeline's SQL is sent as written and never rewritten or wrapped. Every extract is one stream and one statement. *(Superseded: `oracle_query` and `mssql_scan` are gone; the generated SELECT and the query as written are sent through the Go drivers, ADRs 0015 and 0016.)*
+Every extract is read through a query, never the attached catalog (ADR 0008). A `table` pipeline's extract is a SELECT scoot generates in the source's own SQL, naming every column, sent through `oracle_query` or `mssql_scan`. A `query` / `query_file` pipeline's SQL is sent as written and never rewritten or wrapped. *(Superseded in part by ADR 0016: a query is wrapped when its pipeline declares a watermark, #290, and on Oracle when its result has a LOB, a row id, a `JSON` or a local time zone column.)* Every extract is one stream and one statement. *(Superseded: `oracle_query` and `mssql_scan` are gone; the generated SELECT and the query as written are sent through the Go drivers, ADRs 0015 and 0016.)*
 
 Read expressions in the generated SELECT; every other column is the quoted column as it is:
 
@@ -630,7 +632,7 @@ The text table shows `SKIPPED` or `BLOCKED` in the action column from the outcom
 
 **Plan `outcome`:** `would_run`, `skipped`, `blocked`.
 
-**Warning codes:** `unknown_string_length` (a string mapped to `nvarchar(4000)`), `undeclared_type` (an SSAS MDX measure with no declared type read as `float`; added by #123), `unconstrained_number` (an Oracle `NUMBER` with no precision mapped to `decimal(38,10)`; in an Oracle query result, every `DECIMAL(38,10)` column without an override). Each names its column. `reads_every_row`, added by #289, names none: a merge with a watermark will read every row, because no watermark is recorded or it is of another column. `run` logs it as a warning.
+**Warning codes:** `unknown_string_length` (a string mapped to `nvarchar(4000)`), `undeclared_type` (an SSAS MDX measure with no declared type read as `float`; added by #123), `unconstrained_number` (an Oracle `NUMBER` with no precision mapped to `decimal(38,10)`; in an Oracle query result, every `DECIMAL(38,10)` column without an override). Each names its column. `reads_every_row`, added by #289, names none: a merge with a watermark will read every row, because no watermark is recorded or it is of another column. `source_changed`, added by #290, names none either: a merge reads on from a watermark recorded from another source, table or query. `run` logs both as warnings.
 
 **Skip codes** (plan and run): `protected` (a protected pipeline under `--full-refresh`), `run_key` (already succeeded under this run key).
 
@@ -654,7 +656,7 @@ The text table shows `SKIPPED` or `BLOCKED` in the action column from the outcom
 | `invalid_clustered_index` | A listed column is missing, is a `max` type, or the key exceeds 900 bytes |
 | `invalid_group_by` | A grouping column is missing from the extract or is a `max` type |
 | `invalid_key` | Added by #286. A column of the merge key is missing from the extract or is a `max` type |
-| `invalid_watermark` | Added by #286. The watermark column is missing from the extract, or its type cannot carry one |
+| `invalid_watermark` | Added by #286. The watermark column is missing from the extract, or its type cannot carry one, or SQL Server does not take the pipeline's query as the source of a SELECT |
 | `missing_database` | The target's database does not exist |
 | `missing_schema` | The target's schema does not exist and `create_schemas` is false |
 

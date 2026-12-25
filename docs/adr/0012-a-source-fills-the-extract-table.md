@@ -21,7 +21,7 @@ The order comes from SSAS, the kind with least freedom. Its columns are known on
 
 *Added 25 December 2026 (#286, #289).*
 
-A merge past a watermark reads only the rows from a recorded value on. So between opening a source query and extracting from it, the engine may tell it to start at a value of one of its columns, that value included. The order stays: the columns have to be known first, because the value is compared in the column's own type. Still no rows cross the interface, and the filter is written by the kind, in the source's own SQL, into the SELECT that ADR 0016 has scoot generate.
+A merge past a watermark reads only the rows from a recorded value on. So between opening a source query and extracting from it, the engine may tell it to start at a value of one of its columns, that value included. The order stays: the columns have to be known first, because the value is compared in the column's own type. Still no rows cross the interface, and the filter is written by the kind, in the source's own SQL, into the SELECT that ADR 0016 has scoot generate. A query has such a SELECT only when it was opened to be told where to start, which the engine asks for whenever a watermark is declared (#290).
 
 A kind that cannot limit a read does not offer it. SSAS cannot: scoot sends a DAX or MDX statement as its author wrote it and never adds to it (ADR 0011), so `validate` refuses a watermark there before anything connects.
 
