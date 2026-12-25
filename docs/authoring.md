@@ -279,7 +279,7 @@ The number is from 1 to 999,999. `validate` checks how it is written; `plan` and
 - **With no overlap nothing is counted,** because nothing below the watermark is read. Nor is it by a run that reads every row.
 - **An override that rounds the watermark column hides some late changes.** The furthest is measured from the source's value, but whether the target holds a row already is told by its rounded one. A changed row whose old and new values round to the same is not counted. It is loaded all the same.
 
-**A row later than the overlap is lost in silence.** Neither the next run nor a later one reads it, unless you widen the overlap or the row changes again, and nothing says so. Give an overlap longer than the longest transaction that writes to the source, with room to spare: the price is only the rows read again. A change that does not move the watermark column is not caught by any overlap. A run with [`--reread`](operations.md#reading-every-row-again) loads the rows that were missed.
+**A row later than the overlap is lost in silence.** Neither the next run nor a later one reads it, unless you widen the overlap or the row changes again, and nothing says so. Give an overlap longer than the longest transaction that writes to the source, with room to spare: the price is only the rows read again. A change that does not move the watermark column is not caught by any overlap. A run with [`--reread`](operations.md#reading-every-row-again) loads the rows that were missed, and one with [`--reread-from`](operations.md#reading-again-from-a-value) those from a value on.
 
 #### Keep the newest row of a key
 
@@ -308,7 +308,7 @@ For a source that keeps every version of a row. Where one extract holds a key mo
 
 ### Reread
 
-`--reread` reads every row again and discards nothing. Under merge it passes over the recorded watermark, which is how to load rows that a watermark missed. Under `full` and `group_replace` every run reads every row already, and it changes nothing there. A run that selects an `append` pipeline is refused as a whole, because its rows would be loaded twice, and so is `--reread` with `--full-refresh`. A `protected: true` pipeline is reread like any other. [When to use it, and what to know](operations.md#reading-every-row-again).
+`--reread` reads every row again and discards nothing. Under merge it passes over the recorded watermark, which is how to load rows that a watermark missed. Under `full` and `group_replace` every run reads every row already, and it changes nothing there. A run that selects an `append` pipeline is refused as a whole, because its rows would be loaded twice, and so is `--reread` with `--full-refresh`. A `protected: true` pipeline is reread like any other. Under a merge with a watermark, [`--reread-from <value>`](operations.md#reading-again-from-a-value) reads again only from that value on, for one pipeline. [When to use it, and what to know](operations.md#reading-every-row-again).
 
 ### First runs, guards and definition changes
 

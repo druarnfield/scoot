@@ -70,6 +70,8 @@ type Subject struct {
 	// FullRefresh says the run is a full refresh, and Reread that it is a
 	// reread.
 	FullRefresh, Reread bool
+	// RereadFrom is the value a reread starts from; empty when none was given.
+	RereadFrom string
 	// ColumnsOnly says no row will be read. The source query is then closed
 	// once its columns are read, and there is no Extract.
 	ColumnsOnly bool
@@ -120,7 +122,7 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 	facts := Facts{Input: plan.Input{
 		Pipeline: s.Pipeline.Name, Strategy: file.Strategy, ClusteredIndex: file.ClusteredIndex,
 		Overrides: overrides(file), Rename: file.Rename, CreateSchemas: s.CreateSchemas,
-		Protected: file.Protected, FullRefresh: s.FullRefresh, Reread: s.Reread,
+		Protected: file.Protected, FullRefresh: s.FullRefresh, Reread: s.Reread, RereadFrom: s.RereadFrom,
 		Source: plan.Source{
 			Name: s.Source.Name, Type: s.Source.Type, Object: read(s.Pipeline), Query: file.Table == "",
 			Unreachable: s.Unreachable,

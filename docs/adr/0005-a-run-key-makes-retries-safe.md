@@ -7,7 +7,7 @@ Two alternatives were turned down. Always running everything selected is simples
 ## Consequences
 
 - Without a run key every selected pipeline runs every time, and a retry after a partial failure can load append pipelines twice. Scoot does not detect it.
-- The match is on project, environment, run key and pipeline name only. Flags and selectors are ignored, so adding `--full-refresh` or `--reread` to a retry does not re-run a pipeline that already succeeded under the key. To run it again the caller changes the key or leaves it off.
+- The match is on project, environment, run key and pipeline name only. Flags and selectors are ignored, so adding `--full-refresh`, `--reread` or `--reread-from` to a retry does not re-run a pipeline that already succeeded under the key. To run it again the caller changes the key or leaves it off.
 - A key lasts as long as its rows. Without a retention period that is for ever. Where the environment sets one, the rows of a run older than it are pruned, and its key is forgotten with them: a retry that comes later loads an append pipeline a second time, and scoot cannot detect it. The shortest period is 7 days for that reason. *(Until #277 a key never expired.)*
 - A constant key in a DAG skips every pipeline after its first success. Each skip is recorded as a skipped pipeline run naming the earlier run, and the run's closing line counts them, so the mistake is visible.
 - A run in which every pipeline is skipped for this reason succeeds.

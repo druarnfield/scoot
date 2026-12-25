@@ -187,6 +187,31 @@ scoot run --reread --select orders
 
 `status --run` says that a run was a reread, and for each pipeline run why its read started where it did.
 
+#### Reading again from a value
+
+When you know how far back the damage goes, give the value to read from, and the years before it are left alone. Say a merge on `changed_at` missed rows in the week from 13 December 2026:
+
+```sh
+scoot plan --reread-from 2026-12-13 --select orders
+scoot run --reread-from 2026-12-13 --select orders
+```
+
+The run reads the rows from that value on, itself included, and those with no value there, and merges them. It records the greatest value it read, and the next ordinary run goes on from it. Rows below the value are not read and stay as they are. `status --run` shows a reread and the value it started from.
+
+- **Write the value as `plan` and `status` show a watermark:** `"2026-12-13 08:30"` (in quotes, for the space), `1200`, or a rowversion's 16 hexadecimal digits. A date alone is its midnight. The value must be one the column can hold: `1200.5` is refused for a whole number, and the error shows the form expected.
+- **No overlap is taken off.** The value is used as it is.
+- **It takes one pipeline,** a merge that declares a `watermark`. For any other selection, and beside `--full-refresh` or `--reread`, nothing is run, no run is recorded and the exit code is 2 (`reread_refused`).
+- **If no row is found from the value on,** the recorded watermark stays. To repair a number that was far too large, use a plain `--reread`.
+
+Some refusals show only once the target is looked at. `plan` then shows the pipeline as blocked and `run` fails it, both with exit code 1, and nothing is read or changed:
+
+| When | Do this |
+|---|---|
+| The value is past where the run would have started, the overlap taken off: the rows between would be skipped (`reread_refused`) | Give the value the error names, or one before it |
+| The run would read every row anyway: a first run, no watermark or no value recorded, another watermark column or type family, an added column (`reread_refused`) | Run without the option. A partial read would record a new watermark and hide that older rows were never read |
+| The record is damaged (`load_state_damaged`) | Run a plain `--reread` |
+| The source writes a key in another way than the target holds it (`check_failed`, once the rows are read) | [Read the risk](authoring.md#merge-by-key), then run a plain `--reread`: only that sees every key |
+
 ### What one run recorded
 
 `scoot status --run <id>` shows one run and its pipeline runs. The run's id is in the first and last lines of its log.
@@ -221,7 +246,7 @@ Each pipeline run has its row and, when it failed or was interrupted, its error.
 | `record` | From the recorded watermark |
 | `first_run` | Every row: the run created the target |
 | `full_refresh` | Every row: the target's rows were discarded |
-| `reread` | Every row: the run was asked for a reread, and passed over the recorded watermark or a damaged one |
+| `reread` | From the value `--reread-from` was given. With no value, every row: the run was asked for a reread, and passed over the recorded watermark or a damaged one |
 | `watermark_missing` | Every row: no watermark was recorded |
 | `watermark_changed` | Every row: the one recorded was of another column or type family, or a value the column's type can no longer hold |
 | `column_added` | Every row: the run added a column to the target, and old rows get its value only by being read again |

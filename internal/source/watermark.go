@@ -104,31 +104,8 @@ func sqlServerStart(s *Start) string {
 	if s == nil {
 		return ""
 	}
-	c, at := s.Column, s.Value
+	c, at := s.Column, SQLServerCut(*s)
 	typ := strings.ToLower(c.Type)
-	if s.ReadAs != "" {
-		switch typ {
-		case "tinyint", "smallint", "int", "bigint":
-			at = cutNumber(s, 0)
-		case "money", "smallmoney":
-			at = cutNumber(s, 4)
-		case "decimal", "numeric":
-			at = cutNumber(s, c.Scale)
-		case "datetime2":
-			at = cutTime(at, c.Scale)
-			if s.ReadAs == "datetime" {
-				// Its 300ths become whole thousandths below compatibility
-				// level 130.
-				at = cutTime(at, 3)
-			}
-		case "datetime":
-			// Every hundredth of a second is a value of its own, and not every
-			// thousandth.
-			at = cutTime(at, 2)
-		case "smalldatetime":
-			at = at[:len("2006-01-02 15:04")] + ":00.000000"
-		}
-	}
 	value := sqltext.NString(at)
 	switch typ {
 	case "decimal", "numeric":
@@ -148,15 +125,49 @@ func sqlServerStart(s *Start) string {
 	return startWhere(sqltext.Bracket(c.Name), value, c.Nullable)
 }
 
-// oracleStart is the same in Oracle's SQL.
+// SQLServerCut is the value a start in SQL Server compares with: the start's
+// own, unless it was read as another type than the column has now. It is then
+// cut down to what the column can hold.
+func SQLServerCut(s Start) string {
+	at := s.Value
+	if s.ReadAs == "" {
+		return at
+	}
+	switch strings.ToLower(s.Column.Type) {
+	case "tinyint", "smallint", "int", "bigint":
+		return cutNumber(&s, 0)
+	case "money", "smallmoney":
+		return cutNumber(&s, 4)
+	case "decimal", "numeric":
+		return cutNumber(&s, s.Column.Scale)
+	case "datetime2":
+		at = cutTime(at, s.Column.Scale)
+		if s.ReadAs == "datetime" {
+			// Its 300ths become whole thousandths below compatibility
+			// level 130.
+			at = cutTime(at, 3)
+		}
+	case "datetime":
+		// Every hundredth of a second is a value of its own, and not every
+		// thousandth.
+		at = cutTime(at, 2)
+	case "smalldatetime":
+		at = at[:len("2006-01-02 15:04")] + ":00.000000"
+	case "date":
+		at = at[:len("2006-01-02")] + " 00:00:00.000000"
+	}
+	return at
+}
+
+// oracleStart is the same as sqlServerStart in Oracle's SQL.
 func oracleStart(s *Start) string {
 	if s == nil {
 		return ""
 	}
-	c, value := s.Column, s.Value
+	c, value := s.Column, OracleCut(*s)
 	switch {
 	case c.Type == "NUMBER" && s.ReadAs != "" && !c.Unconstrained:
-		value = cutNumber(s, c.Scale)
+		// What was rounded when it was read is given back in the cut.
 	case c.Type == "NUMBER":
 		if given := givenBack(s); given != "" {
 			value += " - " + given
@@ -164,15 +175,31 @@ func oracleStart(s *Start) string {
 	case c.Type == "DATE":
 		value = "TO_DATE(" + sqltext.String(value[:len("2006-01-02 15:04:05")]) + ", 'YYYY-MM-DD HH24:MI:SS')"
 	default:
-		if s.ReadAs != "" {
-			// A type that does not say its digits is cut to the second.
-			digits, _, _ := OracleTimestamp(c.Type)
-			value = cutTime(value, digits)
-		}
 		value = "TO_TIMESTAMP(" + sqltext.String(value) + ", 'YYYY-MM-DD HH24:MI:SS.FF6')"
 	}
 	return startWhere(oracleQuote(c.Name), value, c.Nullable)
 }
+
+// OracleCut is SQLServerCut for a column of Oracle, by the type it has there or
+// the one a query's column is read as.
+func OracleCut(s Start) string {
+	c := s.Column
+	switch {
+	case c.Type == "DATE":
+		return cutTime(s.Value, 0)
+	case s.ReadAs == "" || c.Unconstrained || strings.EqualFold(c.Type, unconstrainedRead):
+		return s.Value
+	case OracleWatermark(c) == FamilyNumber || OracleQueryWatermark(c) == FamilyNumber:
+		return cutNumber(&s, c.Scale)
+	}
+	// A type that does not say its digits is cut to the second.
+	digits, _, _ := OracleTimestamp(c.Type)
+	return cutTime(s.Value, digits)
+}
+
+// unconstrainedRead is what an Oracle query's NUMBER with no precision is read
+// as.
+const unconstrainedRead = "DECIMAL(38,10)"
 
 // oracleNumber is an Oracle NUMBER as a watermark's type writes it, with its
 // scale when it has one.
@@ -188,8 +215,7 @@ func givenBack(s *Start) string {
 	unconstrained, scale := s.Column.Unconstrained, s.Column.Scale
 	if s.ReadAs != "" {
 		parts := oracleNumber.FindStringSubmatch(s.ReadAs)
-		// The second is what a query's column is read as.
-		unconstrained = parts != nil && parts[1] == "" || s.ReadAs == "DECIMAL(38,10)"
+		unconstrained = parts != nil && parts[1] == "" || s.ReadAs == unconstrainedRead
 		scale = 0
 		if parts != nil {
 			scale, _ = strconv.Atoi(parts[1])

@@ -1,0 +1,48 @@
+{
+  "project": "sales_dw",
+  "environment": "prod",
+  "full_refresh": false,
+  "reread": true,
+  "reread_from": "2026-12-13",
+  "run_key": null,
+  "state_schema_exists": true,
+  "summary": {
+    "selected": 1,
+    "would_run": 1,
+    "blocked": 0,
+    "skipped": 0,
+    "warnings": 0
+  },
+  "pipelines": [
+    {
+      "pipeline": "orders",
+      "source": "erp",
+      "source_type": "sqlserver",
+      "target": "dw.stg.orders",
+      "strategy": "merge",
+      "group_by": [],
+      "key": [
+        "id"
+      ],
+      "clustered_index": null,
+      "outcome": "would_run",
+      "action": "merge",
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": 91000,
+      "definition": null,
+      "definition_changes": [],
+      "warnings": [],
+      "block": null,
+      "skip": null,
+      "watermark": {
+        "column": "Changed_At",
+        "recorded": "2026-12-20 10:00:00.000000",
+        "overlap": "2 hours",
+        "reads_from": "2026-12-13 00:00:00.000000",
+        "reason": "reread"
+      }
+    }
+  ]
+}

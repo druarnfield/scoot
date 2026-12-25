@@ -3,6 +3,7 @@
   "environment": "prod",
   "full_refresh": false,
   "reread": true,
+  "reread_from": null,
   "run_key": null,
   "state_schema_exists": true,
   "summary": {

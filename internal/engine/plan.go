@@ -14,6 +14,12 @@ type PlanRequest struct {
 	// is refused, with reread_refused, with FullRefresh and when an append
 	// pipeline is selected.
 	Reread bool `json:"reread"`
+	// RereadFrom asks for a reread that starts at a value of the watermark
+	// column, itself included, and discards nothing. It is written as a
+	// message shows a watermark, and is empty when none was given. It takes one
+	// selected pipeline, a merge with a watermark, and is refused, with
+	// reread_refused, for any other selection and with FullRefresh or Reread.
+	RereadFrom string `json:"reread_from"`
 	// RunKey is empty when none was given.
 	RunKey string `json:"run_key"`
 }
@@ -22,11 +28,14 @@ type PlanRequest struct {
 // is the `plan --format json` document. No source row was read to make it,
 // but for those of an SSAS pipeline's values statement.
 type PlanResult struct {
-	Project     string  `json:"project"`
-	Environment string  `json:"environment"`
-	FullRefresh bool    `json:"full_refresh"`
-	Reread      bool    `json:"reread"`
-	RunKey      *string `json:"run_key"`
+	Project     string `json:"project"`
+	Environment string `json:"environment"`
+	FullRefresh bool   `json:"full_refresh"`
+	// Reread says that a reread was asked for, of every row or from a value,
+	// and RereadFrom is that value as it was given; nil when there is none.
+	Reread     bool    `json:"reread"`
+	RereadFrom *string `json:"reread_from"`
+	RunKey     *string `json:"run_key"`
 	// StateSchemaExists is false when the environment has no state schema
 	// yet: the first run creates it, and until then no target is managed.
 	StateSchemaExists bool        `json:"state_schema_exists"`
@@ -98,14 +107,16 @@ type PlanWatermark struct {
 	// Column is the watermark column, as the source spells it.
 	Column string `json:"column"`
 	// Recorded is the value recorded for the target; nil when there is none
-	// of this column, and under a full refresh or a reread, which pass over it.
+	// of this column, and under a full refresh or a reread of every row, which
+	// pass over it.
 	Recorded *string `json:"recorded"`
 	// Overlap is how far below the recorded value the read starts, as the
 	// pipeline declares it: "2 hours", or "100" for a number. Nil when it
 	// declares none.
 	Overlap *string `json:"overlap"`
 	// ReadsFrom is the value the read starts from, itself included and the
-	// overlap already taken off; nil when every row is read.
+	// overlap already taken off; nil when every row is read. Under a reread
+	// from a value it is that value, with no overlap taken off.
 	ReadsFrom *string    `json:"reads_from"`
 	Reason    ReadReason `json:"reason"`
 }
@@ -121,8 +132,9 @@ const (
 	// ReadFullRefresh: the target's rows are discarded, and its watermark
 	// with them.
 	ReadFullRefresh ReadReason = "full_refresh"
-	// ReadReread: a reread was asked for, and the recorded watermark, or a
-	// damaged one, was passed over. A reread that would have read every row
+	// ReadReread: a reread was asked for. It reads from the value it was given,
+	// or every row where it was given none and passed over the recorded
+	// watermark or a damaged one. A reread that would have read every row
 	// anyway has the reason it would have had.
 	ReadReread ReadReason = "reread"
 	// ReadWatermarkMissing: none is recorded, for instance because it was

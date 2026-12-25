@@ -224,6 +224,7 @@ Each is all or nothing per pipeline run.
 - **`duplicate_keys: newest`** (added by #292) keeps, of the rows of one extract with one key, the one with the greatest watermark. The older ones are deleted from the load table on the server, before the test for one row for each key, so rows that tie for the greatest still fail the pipeline run, and the error says it is a tie. A NULL in the watermark column fails it in the check stage, and so does a date more than one day ahead of scoot's clock in UTC (added by #304), the limit that keeps such a date from being the watermark: the row would be the newest of its key on every run. It goes by the source's value, before an override rounds or converts it, and a number or a rowversion has no such limit. Two keys of one extract that the target compares as equal and that are not the same value, as its columns store them, are never versions of one row (added by #305): the pipeline run fails after the load and before any older version is deleted, on every read, a reread included, and the error shows up to five of the keys, each in both ways. The source's value decides: where a column override declares the watermark column's type, each row's place in the order of the values is ranked in the staged extract before the conversion, loaded in a column of its own and dropped from the load table again.
 - **Full refresh** (`--full-refresh`) means the same for every strategy: discard the target's rows and load the current extract. On a full pipeline the flag changes nothing. An empty extract under it fails under the same rule as full. A query that scopes itself to recent periods leaves only those periods after a full refresh; the authoring docs warn that the two do not mix.
 - **Reread** (`--reread`, added by #297) reads every row again and discards nothing. A merge passes over its recorded watermark, or a damaged record, and writes a new one in its ordinary commit; a run that does not succeed leaves the old one. The run is refused as a whole, before it starts and with nothing recorded, when an append pipeline is selected, naming each, and together with `--full-refresh`. It works on a protected pipeline. On a full pipeline, a group replace and a merge that would read every row without it, it changes nothing of what is read, and the log says so. It clears two stops: damaged load state, under merge and group replace; and a merge key equal only by the target's collation, on a merge with no watermark too. There the target's row is replaced, with a warning that shows up to five keys. A source that holds both keys fails the run as a repeated key, and under `duplicate_keys: newest` as a key written in two ways (#305), which a run that is no reread does too. A read of every row that nobody asked for clears neither.
+- **Reread from a value** (`--reread-from <value>`, added by #298) reads the rows of one merge from that value of its watermark column on, itself included, with those that have a NULL there, and is otherwise an ordinary merge: it discards nothing, and its commit records the greatest value it read, or keeps the record where no row had one. The value is written as `plan` shows a watermark, a date alone being its midnight, is used with no overlap taken off, and has to be one the column's type can hold; it is never rounded. The run is refused as a whole, with nothing recorded, for more or fewer than one selected pipeline, for a pipeline that is no merge or declares no watermark, and together with `--full-refresh` or `--reread`. `plan` blocks the pipeline and `run` fails it, as `reread_refused` and before a row is read, where the value does not fit the column, where it is past the value the run would have started from, since the rows between would be skipped, and where the run would read every row, since that would be hidden. It clears neither of the two stops a plain reread clears: a damaged record blocks it, and a key equal only by the target's collation fails it.
 - A **protected pipeline** is skipped under `--full-refresh`. A first run is not affected.
 - A first run is the same under every strategy: scoot creates the target and loads the extract. `--full-refresh` has no effect on a first run, because there is nothing to discard.
 - A first run with an empty extract under append, group replace or merge succeeds and creates the empty target, which is a managed target from then on. Under full it fails as any empty extract does, unless `allow_empty: true`, and creates nothing.
@@ -503,7 +504,7 @@ The fingerprint of the declaration and the source's three columns were added by 
 `read_from`, `read_to` and `read_reason` were added by #295, and apply under merge only. A value is written as the watermark's [format 1](../maintainers/changing-the-records.md#the-watermark-format-1) writes it.
 
 - **`read_from`** is the value the read started from, itself included, whatever was taken off the watermark to get it. NULL when every row was read.
-- **`read_reason`** is why: `record`, from the recorded watermark; or everything, for `first_run`, `full_refresh`, `reread` (added by #297: the run was asked for one, and would have gone on from the record or stopped at a damaged one), `watermark_missing`, `watermark_changed`, `column_added`, `no_value_recorded` (no row so far had a value that could be the watermark) or `no_watermark` (the pipeline declares none). A merge that declares no watermark says `no_watermark` on a first run and a full refresh too. A later engine may add a reason.
+- **`read_reason`** is why: `record`, from the recorded watermark; or everything, for `first_run`, `full_refresh`, `reread` (added by #297: the run was asked for one, and would have gone on from the record or stopped at a damaged one; since #298 it is also the reason of a reread from a value, whose `read_from` is that value), `watermark_missing`, `watermark_changed`, `column_added`, `no_value_recorded` (no row so far had a value that could be the watermark) or `no_watermark` (the pipeline declares none). A merge that declares no watermark says `no_watermark` on a first run and a full refresh too. A later engine may add a reason.
 - **`read_to`** is the watermark the pipeline run recorded. NULL unless it succeeded, and when there is no watermark or none with a value.
 
 `read_from` and `read_reason` are written once what the run reads is decided, before a row is read, so a pipeline run that then fails or is interrupted keeps them. One that is skipped, or that ends before that, has neither. `read_to` is written in the control transaction. No run reads any of the three back.
@@ -563,7 +564,7 @@ An entry is what the target has once a pipeline run that succeeded has committed
 
 A run reads it under the target's lock. A pipeline run that succeeds leaves only what it vouches for, whatever its strategy: a merge with a watermark writes that, and any other removes what is there. A pipeline run that does not succeed leaves it as it was.
 
-A record of a kind or in a format the engine does not know, or with a document it cannot read, is damaged (#291). It blocks a merge, a group replace and an append as `load_state_damaged`, whatever the pipeline declares. A full pipeline, a full refresh and a first run go on, since no row stays, and clear it. So does a reread of a merge or a group replace (#297).
+A record of a kind or in a format the engine does not know, or with a document it cannot read, is damaged (#291). It blocks a merge, a group replace and an append as `load_state_damaged`, whatever the pipeline declares. A full pipeline, a full refresh and a first run go on, since no row stays, and clear it. So does a reread of a merge or a group replace (#297), but not one from a value (#298).
 
 **`schema_version`**: one integer.
 
@@ -635,7 +636,7 @@ It deletes rows of `runs` and `pipeline_runs` alone, of the run's own project an
 
 - Reads metadata only: the source's column metadata, the live target table, the target database's default collation, and `_scoot.targets`. It reads no source row of the pipeline's own statement (for an SSAS source it sends the statement, reads its schema block and stops, and a values statement is read to its end; #123), so it shows no extract counts and does not run the check. The one row count shown is the target's current count, from table metadata.
 - Needs a connection to the environment, and tries every selected pipeline's source once. A source that cannot be reached blocks its pipelines and the rest are planned as normal. Never writes. A CI job running it needs read-only credentials for both, including `_scoot`.
-- Takes `--full-refresh`, `--reread` (#297) and `--run-key` and previews that run, with the same refusals.
+- Takes `--full-refresh`, `--reread` (#297), `--reread-from` (#298) and `--run-key` and previews that run, with the same refusals.
 - `Run` uses the same decision function `Plan` does; nothing else decides an action or a block.
 
 **Text layout** (not a contract): a header (project, environment, pipelines selected, a line saying no source rows were read); a table with one line per selected pipeline in name order (mark, pipeline, strategy, target, action, definition, notes); a details section holding only marked pipelines; a one-line summary.
@@ -688,6 +689,7 @@ The text table shows `SKIPPED` or `BLOCKED` in the action column from the outcom
 | `invalid_key` | Added by #286. A column of the merge key is missing from the extract or is a `max` type |
 | `invalid_watermark` | Added by #286. The watermark column is missing from the extract, or its type cannot carry one, or SQL Server does not take the pipeline's query as the source of a SELECT; or, added by #293, the overlap does not fit its type |
 | `load_state_damaged` | Added by #291. Under append, group replace or merge: the target's load state has a record the engine cannot read. The message says which and why |
+| `reread_refused` | Added by #298. Under `--reread-from`: the value does not fit the watermark column, is past where the run would have started, or the run would read every row anyway. The message says what to do instead. What can be refused before the run starts is the engine error of the same name |
 | `missing_database` | The target's database does not exist |
 | `missing_schema` | The target's schema does not exist and `create_schemas` is false |
 
@@ -713,7 +715,7 @@ A pipeline blocked by `source_unreachable` or `source_metadata_failed` shows its
 
 | Request | Fields |
 |---|---|
-| Run, Plan | `project_dir`, `environment`, `select`, `exclude`, `full_refresh`, `run_key`, and, added by #297, `reread` |
+| Run, Plan | `project_dir`, `environment`, `select`, `exclude`, `full_refresh`, `run_key`, `reread` (added by #297) and `reread_from` (added by #298, empty when none is given) |
 | Status | `project_dir`, `environment`, `select`, `exclude`, `run_id`, and, added by #274, `runs`, `limit`, and by #275, `history` |
 | Doctor | `project_dir`, `environment` |
 | Validate | `project_dir` |
@@ -744,11 +746,11 @@ The engine error has `code`, `message` and `problems`; a problem is `{path, line
 
 **Plan result.**
 
-- Top level: `project`, `environment`, `full_refresh`, `reread` (added by #297), `run_key`, `state_schema_exists`, `summary`, `pipelines`.
+- Top level: `project`, `environment`, `full_refresh`, `reread` (added by #297), `reread_from` (added by #298: the value as given, or `null`; `reread` is then true too), `run_key`, `state_schema_exists`, `summary`, `pipelines`.
 - `summary`: `selected`, `would_run`, `blocked`, `skipped`, `warnings`.
 - Per pipeline: `pipeline`, `source`, `source_type`, `target`, `strategy`, `group_by`, `key`, `clustered_index`, `outcome`, `action`, `first_run`, `grants_lost`, `creates_schema`, `target_rows`, `definition`, `definition_changes`, `warnings`, `block`, `skip`, `watermark`.
 - `key`, added by #286 here and in the run result, is a merge pipeline's key in the extract's spelling, and `[]` under any other strategy.
-- `watermark`, added by #289 here and in the run result, is `null` for a pipeline that declares none or is blocked or skipped. Else it is `{column, recorded, overlap, reads_from, reason}`: the value recorded for this column, `null` under a full refresh and a reread; the overlap as text (`2 hours`, `100`), added by #293 and `null` when none is declared; the value the read starts from, the overlap already taken off, `null` when every row is read; and why: `record`, `first_run`, `full_refresh`, `reread`, `watermark_missing`, `watermark_changed`, `column_added` or `no_value_recorded`. A value is a string, a number in full, a date and time with six decimals, a rowversion in hexadecimal.
+- `watermark`, added by #289 here and in the run result, is `null` for a pipeline that declares none or is blocked or skipped. Else it is `{column, recorded, overlap, reads_from, reason}`: the value recorded for this column, `null` under a full refresh and a reread of every row; the overlap as text (`2 hours`, `100`), added by #293 and `null` when none is declared; the value the read starts from, the overlap already taken off, or the value a reread was given (#298), `null` when every row is read; and why: `record`, `first_run`, `full_refresh`, `reread`, `watermark_missing`, `watermark_changed`, `column_added` or `no_value_recorded`. A value is a string, a number in full, a date and time with six decimals, a rowversion in hexadecimal.
 - `clustered_index` is the declared key columns in key order, or `null` for a heap. It is always filled, not only on a first run, and is not part of `definition`.
 - `definition` is filled on a first run and `null` otherwise; `definition_changes` is `[]` on a first run.
 - A `definition` entry is `{column, type, nullable}`, one per column in the extract's order. `type` is the type as the DDL writes it, a carried collation included. A column's warnings are in `warnings` and not repeated here.
@@ -766,7 +768,7 @@ The engine error has `code`, `message` and `problems`; a problem is `{path, line
 
 **Run result.**
 
-- `run_id`, `project`, `environment`, `run_key`, `full_refresh`, `reread` (added by #297), `outcome`, `started_at`, `finished_at`, `duration_ms`, `counts`, `pipelines`.
+- `run_id`, `project`, `environment`, `run_key`, `full_refresh`, `reread` (added by #297), `reread_from` (added by #298), `outcome`, `started_at`, `finished_at`, `duration_ms`, `counts`, `pipelines`.
 - Run `outcome`: `succeeded`, `failed`, `interrupted`.
 - `counts`: `succeeded`, `failed`, `skipped`, `interrupted`, `not_started`.
 - `pipelines` has one entry per selected pipeline, including those never started (outcome `null`): `pipeline`, `target`, `strategy`, `key`, `outcome`, `skip`, `error`, `rows_extracted`, `rows_inserted`, `rows_deleted`, `groups_replaced`, `extract_ms`, `check_ms`, `load_ms`, `apply_ms`, `watermark`.
@@ -846,7 +848,7 @@ A **check** is something this container needs in order to run and that can be te
 
 **JSON line** (a contract): an event with `time` added (UTC, RFC 3339 with milliseconds) and the message as `msg`. Every line has `time`, `level`, `msg`, `run_id`, `event`; lines about a pipeline add `pipeline` and, where they apply, `stage`, `rows`, `duration_ms`, `outcome`, `error`. `signal_received` is one more `event` value, written by the CLI itself.
 
-**What a pipeline run logs.** One line when each stage finishes, with rows and duration. During a stage longer than 60 seconds, one progress line every 60 seconds with rows so far. One outcome line per pipeline, with the reason when it is skipped. A reread (#297) has one more line per pipeline before its extract: what is read for it, or that it has no effect there and why.
+**What a pipeline run logs.** One line when each stage finishes, with rows and duration. During a stage longer than 60 seconds, one progress line every 60 seconds with rows so far. One outcome line per pipeline, with the reason when it is skipped. A reread (#297) has one more line per pipeline before its extract: what is read for it, or that it has no effect there and why. So has one from a value (#298).
 
 **What `run` prints at the end.** Each failed pipeline recapped on one line with its error, then the closing line, which is always the very last line: the run id, the outcome word (`succeeded`, `failed` or `interrupted`), the duration, and the counts (succeeded, failed, skipped, interrupted, not started), omitting zero counts other than succeeded. On a signal: a `WARN` line saying which signal was received, then the closing line with `interrupted`.
 

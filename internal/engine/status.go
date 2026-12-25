@@ -212,7 +212,8 @@ type StatusRun struct {
 	// EngineVersion is the engine that made the run.
 	EngineVersion string `json:"engine_version"`
 	FullRefresh   bool   `json:"full_refresh"`
-	// Reread says that the run was asked for a reread. What that changed is
+	// Reread says that the run was asked for a reread, of every row or from a
+	// value, which is then its pipeline run's ReadFrom. What that changed is
 	// each pipeline run's ReadReason: a reread that had no effect on one is not
 	// its reason.
 	Reread bool `json:"reread"`
