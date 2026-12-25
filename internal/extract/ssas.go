@@ -174,6 +174,7 @@ func (s *ssasSource) chunked(q Query, o Options, values []ssas.ChunkValue, limit
 		Connections: s.cfg.ChunkConnections,
 		TimeLimit:   limit,
 		Open:        func(ctx context.Context) (*ssas.Connection, error) { return ssas.Open(ctx, ssasConfig(s.cfg, s.trace)) },
+		MDX:         q.Language == project.LanguageMDX,
 		Once:        o.Once,
 		Retried:     retriedHook(o.Progress),
 	}
@@ -212,6 +213,9 @@ type ssasQuery struct {
 }
 
 func (q *ssasQuery) columns() []source.Column { return q.statement.Columns() }
+
+func (q *ssasQuery) lacksRowAxis() bool        { return q.statement.LacksRowAxis() }
+func (q *ssasQuery) addRowAxis(names []string) { q.statement.AddRowAxis(names) }
 
 // extract stages the columns under their target column names, by the function
 // a decision names them with: names it refuses have blocked the pipeline. A

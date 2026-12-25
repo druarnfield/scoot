@@ -497,6 +497,12 @@ Both date forms were tried against SSAS 2022, in both server modes, and each sel
 
 The first chunk value's schema block fixes the extract table's columns, and `plan` reads the same chunk's. A later chunk may declare another type for a column only if it holds no value in it (SSAS types an all-blank column `xsd:long`); any other disagreement fails the extract, naming the column and both types. A first chunk that is blank in a column types it `bigint`, and a later chunk with values in it fails: override the column, or start with a chunk value that has data. A retry of the pipeline run reads every chunk again.
 
+**A chunk with no row is an empty chunk**, such as a month with no sales, and the other chunks load. In DAX its schema block has every column. In MDX it lacks the columns of the row axis, in both server modes, so:
+
+- An MDX chunk with no row does not fix the extract table's columns. The first chunk value with a row does, in `plan` as in a run, and the chunks before it are read first, one after another.
+- When every MDX chunk is empty, the extract is empty, and each strategy treats it as in the table under [Strategies](#strategies). The columns of the row axis are taken from the target. On a first run there is none to take them from: `group_replace` and `merge` are refused until a chunk has a row, and so is a `columns` or `rename` entry for such a column. `append`, and `full` with `allow_empty: true`, create the target with the measures alone, and the next run with rows brings the other columns.
+- Write `NON EMPTY` on the row axis only. On the column axis it leaves out a measure with no value in the chunk, so that an empty chunk has no column at all, and the pipeline run fails, naming the chunk value.
+
 ### Column names and `rename`
 
 Names come from the server's and are shortened by a fixed rule: `[alias]` becomes `alias`, `Table[Column]` becomes `Column`, `[Measures].[Name]` becomes `Name`, `[Dim].[Hier].[Level].[MEMBER_CAPTION]` becomes `Level`, `[Dim].[Hier].[Level].[OTHER_PROPERTY]` becomes `Level OTHER_PROPERTY`, and anything else keeps the server's name. The short name is the one `columns`, `group_by` and `clustered_index` use. Two columns that shorten to the same name block the plan with `column_name_collision`, naming both: a DAX author aliases, an MDX author uses `rename`. A `rename` key that matches no column blocks with `rename_column_missing`.

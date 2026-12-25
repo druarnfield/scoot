@@ -634,7 +634,7 @@ It deletes rows of `runs` and `pipeline_runs` alone, of the run's own project an
 
 ### 12. `plan`
 
-- Reads metadata only: the source's column metadata, the live target table, the target database's default collation, and `_scoot.targets`. It reads no source row of the pipeline's own statement (for an SSAS source it sends the statement, reads its schema block and stops, and a values statement is read to its end; #123), so it shows no extract counts and does not run the check. The one row count shown is the target's current count, from table metadata.
+- Reads metadata only: the source's column metadata, the live target table, the target database's default collation, and `_scoot.targets`. It reads no source row of the pipeline's own statement (for an SSAS source it sends the statement, reads its schema block and stops, and a values statement is read to its end; #123; an MDX chunk with no row is passed over for the next chunk value, #306), so it shows no extract counts and does not run the check. The one row count shown is the target's current count, from table metadata.
 - Needs a connection to the environment, and tries every selected pipeline's source once. A source that cannot be reached blocks its pipelines and the rest are planned as normal. Never writes. A CI job running it needs read-only credentials for both, including `_scoot`.
 - Takes `--full-refresh`, `--reread` (#297), `--reread-from` (#298) and `--run-key` and previews that run, with the same refusals.
 - `Run` uses the same decision function `Plan` does; nothing else decides an action or a block.

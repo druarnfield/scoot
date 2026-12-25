@@ -191,7 +191,7 @@ Read `docs/agents/ssas-vm.md` first. These run from the dev machine, by hand, an
 |---|---|---|
 | `make test-ssas` | The live suite, and the client's VM cases: the instance lookup and the NTLM login from another machine, and how long a slow MDX statement takes to reach its schema block | 2 minutes 20 seconds |
 | `make test-ssas-large` | A cross join over Adventure Works of 2,415,920 rows, over 3 GB on the wire, read into DuckDB: its row count, and a live Go heap that stays flat | 12 minutes |
-| `make test-ssas-dropped` | Whole runs into the test SQL Server: a chunked one whose socket is cut after 1 MB, and which recovers; and merges from both servers, chunked and not, that load part of the rows, then all of them, then all again | 3 minutes |
+| `make test-ssas-dropped` | Whole runs into the test SQL Server: a chunked one whose socket is cut after 1 MB, and which recovers; and merges from both servers, chunked and not, that load part of the rows, then all of them, then all again; and MDX chunks with no row, from both servers | 3 minutes |
 | `make test-ssas-parity` | The parity harness (`_parity/README.md`): each query of the fixed set through the fork and through scoot, compared. `PARITY=-timed` runs the timed query in place of the set. It is the one target that gives its command the file's own `SSAS_*` variables (`ssas-vm.sh --file-variables`), which the harness reads | Not timed through the target |
 
 - Each goes through `scripts/ssas-vm.sh`, which maps `~/ssas/connection.env` to the variables above and replaces the VM's address, account and password in whatever is printed. Do not run the cases without it and keep the output.

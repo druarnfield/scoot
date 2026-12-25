@@ -6,6 +6,7 @@ import (
 	"maps"
 	"path"
 	"slices"
+	"strings"
 
 	"github.com/druarnfield/scoot/internal/definition"
 	"github.com/druarnfield/scoot/internal/extract"
@@ -95,6 +96,8 @@ type Facts struct {
 	// StartAt has Extract read only from a value of one column on; nil when
 	// Extract is.
 	StartAt func(source.Start) error
+	// query is the source query, once its columns are read.
+	query *extract.SourceQuery
 }
 
 // read is what a pipeline reads, as a message names it.
@@ -183,6 +186,9 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 			return Facts{}, err
 		}
 	}
+	if facts.query != nil && facts.query.LacksRowAxis() {
+		facts.addRowAxis()
+	}
 	return facts, nil
 }
 
@@ -249,12 +255,55 @@ func (f *Facts) readSource(ctx context.Context, s Subject) {
 		f.Input.Source.MetadataError = err.Error()
 		return
 	}
-	f.Input.Source.Columns = query.Columns()
+	f.query, f.Input.Source.Columns = query, query.Columns()
 	if s.ColumnsOnly {
 		query.Close()
 		return
 	}
 	f.Extract, f.StartAt = query.Extract, query.StartAt
+}
+
+// addRowAxis gives an MDX extract whose chunks are all empty the columns of its
+// row axis, which no chunk said, from the target: an empty extract is then no
+// change of the target's definition. They are the target's string columns the
+// extract lacks, and those whose type a column override declares, since a
+// column of a row axis is always a string. With no managed target nothing
+// says them.
+func (f *Facts) addRowAxis() {
+	in := &f.Input
+	if in.Target.Columns == nil {
+		in.Source.LacksRowAxis = true
+		return
+	}
+	// A rename key the extract has no column for is the server's name of one
+	// of them.
+	server, rename, lacked := source.Names(in.Source.Columns), map[string]string{}, map[string]string{}
+	for from, to := range in.Rename {
+		if slices.Contains(server, from) {
+			rename[from] = to
+		} else {
+			lacked[strings.ToLower(to)] = from
+		}
+	}
+	names, err := definition.NameSSASColumns(server, rename)
+	if err != nil {
+		return // the decision says what is wrong with them
+	}
+	var axis []string
+	for _, column := range in.Target.Columns {
+		same := func(name string) bool { return strings.EqualFold(name, column.Name) }
+		overridden := slices.ContainsFunc(in.Overrides, func(o definition.Override) bool { return o.Type != "" && same(o.Column) })
+		if slices.ContainsFunc(names, same) || !overridden && column.Type != definition.UnknownLengthString {
+			continue
+		}
+		name, renamed := lacked[strings.ToLower(column.Name)]
+		if !renamed {
+			name = column.Name
+		}
+		axis = append(axis, name)
+	}
+	f.query.AddRowAxis(axis)
+	in.Source.Columns = f.query.Columns()
 }
 
 // queryOf is the pipeline's source query, with everything of the pipeline a

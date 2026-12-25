@@ -46,15 +46,14 @@ func TestVMAMergeLoadsAndReloadsTheRightRows(t *testing.T) {
 		part:   "%s && 'Internet Sales'[Sales Order Line Number] <= 2",
 		chunks: "chunks: {type: integer, values: [0, 1, 2]}\n",
 	}
-	// By the product's category, but for the components, of which none is sold
-	// on the internet: an MDX statement with no row lacks the columns of its
-	// rows, and scoot refuses it as a chunk of another shape.
+	// By the product's category, the components first, of which none is sold on
+	// the internet: that chunk is empty (#306).
 	cube := source{
 		mode: xmlatest.Multidimensional, language: "mdx", key: "[subcategory, date]", statement: vmMDX,
 		whole:  "[Product].[Subcategory].[Subcategory].MEMBERS",
 		part:   "SUBSET(NONEMPTY(%s, [Measures].[Internet Order Quantity]), 1)",
 		chunk:  "EXISTS([Product].[Subcategory].[Subcategory].MEMBERS, [Product].[Category].&[<<chunk>>])",
-		chunks: "chunks: {type: integer, values: [1, 3, 4]}\n",
+		chunks: "chunks: {type: integer, values: [2, 1, 3, 4]}\n",
 	}
 	for _, s := range []source{tabular, cube} {
 		for _, chunked := range []bool{false, true} {
@@ -100,6 +99,76 @@ func TestVMAMergeLoadsAndReloadsTheRightRows(t *testing.T) {
 				t.Logf("%d rows, and then %d", loaded, rows)
 			})
 		}
+	}
+}
+
+// An MDX chunk with no row from real SSAS servers of both modes (#306), by the
+// product's category, of which the components have no internet sales. Empty
+// first and in the middle, the other chunks load; when every chunk is empty a
+// merge changes nothing and a full pipeline fails. With NON EMPTY on the column
+// axis too the chunk has no column and is refused, and what the error says to
+// do is what the other statements here do. `make test-ssas-dropped` runs it.
+func TestVMAnMDXChunkWithNoRowIsAnEmptyChunk(t *testing.T) {
+	// The columns, %s, may be given NON EMPTY.
+	const (
+		tabular = `SELECT %s {[Measures].[Internet Total Units]} ON COLUMNS, NON EMPTY` +
+			` EXISTS([Product].[Product Subcategory Name].[Product Subcategory Name].MEMBERS, [Product].[Product Category Name].&[<<chunk:raw>>])` +
+			` * [Date].[Calendar Year].[Calendar Year].MEMBERS ON ROWS FROM [Adventure Works Internet Sales Model]`
+		cube = `SELECT %s {[Measures].[Internet Order Quantity]} ON COLUMNS, NON EMPTY` +
+			` EXISTS([Product].[Subcategory].[Subcategory].MEMBERS, [Product].[Category].&[<<chunk>>])` +
+			` * [Date].[Calendar Year].[Calendar Year].MEMBERS ON ROWS FROM [Adventure Works]`
+	)
+	for _, s := range []struct {
+		mode                 xmlatest.ServerKind
+		statement, key       string
+		sold, first, between string // chunk values, the last two with an empty chunk
+		none                 string
+	}{
+		{xmlatest.Tabular, tabular, "[product subcategory name, calendar year]", "text, values: [Bikes, Clothing]",
+			"text, values: [Components, Bikes, Clothing]", "text, values: [Bikes, Components, Clothing]", "text, values: [Components]"},
+		{xmlatest.Multidimensional, cube, "[subcategory, calendar year]", "integer, values: [1, 3]",
+			"integer, values: [2, 1, 3]", "integer, values: [1, 2, 3]", "integer, values: [2]"},
+	} {
+		t.Run(string(s.mode), func(t *testing.T) {
+			c := &cubeOnVM{cube: cubeOn(t, xmlatest.OnVM(t, s.mode)), language: "mdx"}
+			rowsOnly, both := fmt.Sprintf(s.statement, ""), fmt.Sprintf(s.statement, "NON EMPTY")
+			chunks := func(values string) string { return "chunks: {type: " + values + "}\n" }
+			merge := "strategy: merge\nkey: " + s.key + "\n"
+
+			c.pipeline(t, "whole", rowsOnly, chunks(s.sold)+"strategy: full\n")
+			for _, values := range []string{s.first, s.between} {
+				c.pipeline(t, "sales", rowsOnly, chunks(values)+merge)
+				result, err := c.run(t)
+				if err != nil || outcomes(result) != "sales:succeeded whole:succeeded" {
+					t.Fatalf("%v, %s", err, reasons(result))
+				}
+				if rows := *result.Pipelines[1].RowsInserted; rows == 0 {
+					t.Error("the chunks with rows have none")
+				} else {
+					c.holdTheSame(t, rows)
+				}
+			}
+
+			c.pipeline(t, "sales", rowsOnly, chunks(s.none)+merge)
+			c.pipeline(t, "whole", rowsOnly, chunks(s.none)+"strategy: full\n")
+			result, err := c.run(t)
+			if err != nil || outcomes(result) != "sales:succeeded whole:empty_extract" {
+				t.Fatalf("%v, %s", err, reasons(result))
+			}
+			if got := summary(result.Pipelines[0]); got != "0 0 0 null" {
+				t.Errorf("the merge's change summary is %s, want nothing changed", got)
+			}
+
+			c.pipeline(t, "sales", both, chunks(s.between)+merge)
+			c.pipeline(t, "whole", both, chunks(s.first)+"strategy: full\n")
+			result, err = c.run(t)
+			if err != nil || outcomes(result) != "sales:extract_failed whole:source_metadata_failed" {
+				t.Fatalf("%v, %s", err, reasons(result))
+			}
+			for _, p := range result.Pipelines {
+				says(t, p.Error.Message, "returned no row", "NON EMPTY on the column axis", "take it off")
+			}
+		})
 	}
 }
 

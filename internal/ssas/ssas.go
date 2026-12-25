@@ -138,6 +138,10 @@ type Statement struct {
 	rows    *xmla.Rows
 	columns []source.Column
 	staged  bool
+	// empty says every chunk of an MDX extract has no row, this one's
+	// among them, and axis the columns given it for its row axis.
+	empty bool
+	axis  []xmla.Column
 	// ctx is the statement's own context, from the moment it was sent
 	// until it is closed. It carries the time limit, and the XMLA client
 	// closes the socket when it ends. stop ends it with a cause.

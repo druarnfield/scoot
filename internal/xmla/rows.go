@@ -40,6 +40,9 @@ type Rows struct {
 	// report is what Exception and Messages elements among the rows said.
 	report report
 
+	// ahead is the tag More read, which next takes in place of reading one.
+	ahead *aheadTag
+
 	n    int // rows read
 	done bool
 	err  error
@@ -91,6 +94,30 @@ func (r *Rows) Next() bool {
 	return false
 }
 
+// aheadTag is what nextElement returned to More. The name is valid because
+// nothing is read between More and Next.
+type aheadTag struct {
+	form int
+	name []byte
+	err  error
+}
+
+// More reports whether another row follows, and reads none of it. It is false
+// when the rows have ended or failed: Next then says so, and Err which.
+func (r *Rows) More() bool {
+	if r.done || r.c.closed {
+		return false
+	}
+	if r.ahead == nil {
+		form, name, _, err := r.nextElement(false)
+		r.ahead = &aheadTag{form: form, name: name, err: err}
+	}
+	return r.ahead.err == nil && isRow(r.ahead.form, r.ahead.name)
+}
+
+// isRow says whether a tag among the rows begins one.
+func isRow(form int, name []byte) bool { return form != tagEnd && string(name) == "row" }
+
 // Row is the row Next read, one value for each column. It is valid until the
 // next call of Next.
 func (r *Rows) Row() []Value { return r.row }
@@ -124,11 +151,20 @@ const (
 
 // next reads one row into r.row, or the document's end.
 func (r *Rows) next() (bool, error) {
-	form, name, _, err := r.nextElement(false)
+	var (
+		form int
+		name []byte
+		err  error
+	)
+	if r.ahead != nil {
+		form, name, err, r.ahead = r.ahead.form, r.ahead.name, r.ahead.err, nil
+	} else {
+		form, name, _, err = r.nextElement(false)
+	}
 	if err != nil {
 		return false, err
 	}
-	if form == tagEnd || string(name) != "row" {
+	if !isRow(form, name) {
 		return false, r.finish(form, name)
 	}
 	r.n++
