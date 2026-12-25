@@ -37,11 +37,15 @@ func measured(t *testing.T) (rows, rounds int) {
 		t.Skip("a measurement: set SCOOT_MEASURE_MERGE_ROWS to the rows of the target, 10000000 for the figures in the docs, and SCOOT_MEASURE_MERGE_ROUNDS")
 	}
 	// A thousandth of the rows has to be a whole number of minutes.
-	if rows%10_000 != 0 || rounds < 1 {
-		t.Fatalf("%d rows and %d rounds: the rows must be a multiple of 10000, and the rounds at least 1", rows, rounds)
+	if rows%10_000 != 0 || rounds < 0 {
+		t.Fatalf("%d rows and %d rounds: the rows must be a multiple of 10000, and the rounds 0 or more", rows, rounds)
 	}
 	return rows, rounds
 }
+
+// counted reports whether a round is one of the figures. The first makes the
+// tables' statistics and is not, unless it is the only one asked for.
+func counted(round, rounds int) bool { return round > 0 || rounds == 0 }
 
 // shares are the parts of the rows a run reads, in thousandths: those of these
 // that SCOOT_MEASURE_MERGE_CHANGED names as percentages, or all of them.
@@ -437,9 +441,9 @@ func TestMeasureMergeIntoATarget(t *testing.T) {
 	figures := table{columns: []string{"extract", "check", "load", "one row a key", "keys only alike", "late rows", "apply", "delete", "insert", "locked", "whole run"}}
 	number := 0
 	for _, c := range []mergeCase{
+		{"tested, scattered", "order_code", "changed_at"},
 		{"plain, scattered", "order_id", "changed_at"},
 		{"plain, newest keys", "order_id", "created_at"},
-		{"tested, scattered", "order_code", "changed_at"},
 		{"tested, newest keys", "order_code", "created_at"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -486,9 +490,7 @@ func (b *bench) merges(name string, c mergeCase, layout layout, rounds int, figu
 				read++
 			}
 			of := b.run(req, read, read)
-			// The first round makes the target's statistics, and is not
-			// counted.
-			if round == 0 {
+			if !counted(round, rounds) {
 				continue
 			}
 			turns[changed] = append(turns[changed], of)
@@ -555,7 +557,7 @@ func TestMeasureMergeBesideFull(t *testing.T) {
 			dir := b.project(name, "strategy: full\n"+layout.index)
 			b.first(dir)
 			var turns []turn
-			for range rounds {
+			for range max(rounds, 1) {
 				turns = append(turns, b.run(engine.RunRequest{ProjectDir: dir}, rows, rows))
 			}
 			figures.add(t, "full, "+layout.name, turns)
@@ -584,8 +586,14 @@ func (b *bench) newest(key string, rounds int, figures *table) {
 	name := "orders_by_" + key
 	dir := b.project(name, "strategy: merge\nkey: ["+key+"]\nwatermark: changed_at\nduplicate_keys: newest\n")
 	defer b.dropTarget(name)
-	b.first(dir)
 	each := shares(t, 1, 10, 100, 1000)
+	if each[0] == 1000 {
+		// A full refresh needs only a target that is there, and to keep the
+		// newest once more to make it would take as long again.
+		b.first(b.project(name, "strategy: full\n"))
+	} else {
+		b.first(dir)
+	}
 	turns := map[int][]turn{}
 	for round := range rounds + 1 {
 		for _, changed := range each {
@@ -594,7 +602,7 @@ func (b *bench) newest(key string, rounds int, figures *table) {
 			if changed == 1000 {
 				req = engine.RunRequest{ProjectDir: dir, FullRefresh: true}
 			}
-			if of := b.run(req, read, read/2); round > 0 {
+			if of := b.run(req, read, read/2); counted(round, rounds) {
 				turns[changed] = append(turns[changed], of)
 			}
 		}
@@ -667,9 +675,7 @@ func reads(t *testing.T, src *project.Source, object string, rows, rounds int, c
 					if want := int64(rows / 1000 * changed); n < want || n > want+int64(rows/100_000) {
 						t.Fatalf("%s: %s: read %d rows, want %d", c.column, percent(changed), n, want)
 					}
-					// The first round makes the source's statistics, and is not
-					// counted.
-					if round > 0 {
+					if counted(round, rounds) {
 						took, how = append(took, d), append(how, plan(c.column))
 						t.Logf("%s, %s: %.2fs", c.name, percent(changed), d.Seconds())
 					}

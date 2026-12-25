@@ -248,7 +248,7 @@ MEASURE ?= Queries|Migration
 measure-run-record: databases
 	$(DATABASE_ENV) SCOOT_MEASURE_RUNS=$(RUNS) go test -count=1 -v -timeout 60m -run '^TestMeasureThe.*($(MEASURE))' ./internal/state
 
-## measure-merge: what a merge takes on a large target, beside full, and what an index at the source is worth (docs/maintainers/merge-on-a-large-target.md); ROWS is the rows of the target, ROUNDS how often each case is timed, CHANGED the percentages of the rows that a merge reads, of 0.1, 1, 10 and 100, by default all, and MEASURE one of IntoATarget, BesideFull, KeepingTheNewest, ReadOfASQLServerSource and ReadOfAnOracleSource: make measure-merge ROWS=10000000 ROUNDS=5 MEASURE=IntoATarget
+## measure-merge: what a merge takes on a large target, beside full, and what an index at the source is worth (docs/maintainers/merge-on-a-large-target.md); ROWS is the rows of the target, ROUNDS how often each case is timed after a first time that is not counted, 0 for that first time alone, CHANGED the percentages of the rows that a merge reads, of 0.1, 1, 10 and 100, by default all, and MEASURE one of IntoATarget, BesideFull, KeepingTheNewest, ReadOfASQLServerSource and ReadOfAnOracleSource: make measure-merge ROWS=10000000 ROUNDS=5 MEASURE=IntoATarget
 ROUNDS ?= 1
 CHANGED ?=
 measure-merge: ROWS = 100000
