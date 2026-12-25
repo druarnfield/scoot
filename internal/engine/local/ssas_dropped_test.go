@@ -7,14 +7,10 @@ package local_test
 
 import (
 	"context"
-	"path/filepath"
-	"strconv"
 	"testing"
 
-	"github.com/druarnfield/scoot/internal/engine"
 	"github.com/druarnfield/scoot/internal/mssql"
 	"github.com/druarnfield/scoot/internal/ssas"
-	"github.com/druarnfield/scoot/internal/testdb"
 	"github.com/druarnfield/scoot/internal/xmla/xmlatest"
 )
 
@@ -56,16 +52,7 @@ func TestARunRecoversWhenItsSocketIsCut(t *testing.T) {
 // of the product's id, and each chunk is several MB.
 func TestVMARunRecoversWhenItsSocketIsCut(t *testing.T) {
 	srv := xmlatest.OnVM(t, xmlatest.Tabular)
-	c := &cube{f: testdb.New(t)}
-	c.dir = writeProject(t, map[string]string{
-		"scoot_project.yaml": c.f.ProjectFile(),
-		"sources/cube.yaml": "type: ssas\nhost: {env: CUBE_HOST}\nport: {env: CUBE_PORT}\ndatabase: {env: CUBE_DATABASE}\n" +
-			"user: {env: CUBE_USER}\npassword: {env: CUBE_PASSWORD}\n",
-	})
-	c.vars = c.f.Env()
-	c.vars["CUBE_HOST"], c.vars["CUBE_PORT"], c.vars["CUBE_DATABASE"] = srv.Host, strconv.Itoa(srv.Port), srv.Database
-	c.vars["CUBE_USER"], c.vars["CUBE_PASSWORD"] = srv.Account(), srv.Password
-	c.vars[engine.EnvTempDir] = filepath.Join(t.TempDir(), "spill")
+	c := cubeOn(t, srv)
 	c.pipeline(t, "sales", `EVALUATE SELECTCOLUMNS(FILTER('Internet Sales', MOD('Internet Sales'[Product Id], 3) = <<chunk>>),`+
 		` "Order Line", 'Internet Sales'[Sales Order Number] & "/" & 'Internet Sales'[Sales Order Line Number],`+
 		` "Product", RELATED('Product'[Product Name]), "Description", RELATED('Product'[Description]),`+
