@@ -53,6 +53,10 @@ type Column struct {
 	// declares none and for a live table's column. The definition history
 	// records it, so its spelling is part of HistoryFormat.
 	SourceType string
+	// Collation is that of an nchar or nvarchar column of a live table, whose
+	// type never states it; empty for any other column. Compare does not look
+	// at it.
+	Collation string
 }
 
 // Definition is a target definition: the columns in the extract's order.
