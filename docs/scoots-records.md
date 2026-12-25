@@ -2,7 +2,7 @@
 
 Written 24 December 2026, at the end of the exploration mapped in [#245](https://github.com/druarnfield/scoot/issues/245). It gathers what 17 tickets and eight prototypes settled.
 
-**This is not a spec, and nothing in it is built.** Scoot today is `main` at `850cff0`, whose state schema is that of v0.1.0. A later spec or ADR overrides this document. Names of options, commands, fields, codes and tables are the prototypes' placeholders. Terms are those of [`GLOSSARY.md`](../GLOSSARY.md).
+**This is not a spec, and nothing in it was built when it was written.** "Scoot today" is `main` at `850cff0`, whose state schema is that of v0.1.0. *(Built since: the records foundation, #265, and merge past a watermark, #286, which are the first two rows of section 6. How they work is in the step 1 spec and [Changing scoot's records](maintainers/changing-the-records.md).)* A later spec or ADR overrides this document. Names of options, commands, fields, codes and tables are the prototypes' placeholders. Terms are those of [`GLOSSARY.md`](../GLOSSARY.md).
 
 Where a ticket was later amended, this gives the rule as it now stands, once. Three kinds of claim are kept apart:
 
@@ -61,7 +61,7 @@ Keyed by project, target and kind ([#248][248]). The strategy and grouping exist
 
 - **Damaged** means a kind or format the engine does not know, or a document it cannot read. It stops the run under every kind.
 - **The ways out** of a stop: `run --reread` under merge, group replace and `full` with fingerprints; `watermark set` under `append`; `--full-refresh` anywhere but on a protected pipeline, which it skips. An `append` pipeline that removed its `watermark:` has only the last, and so does a changed merge key.
-- **A watermark's source type** may change within its family. The value is read back through the recorded type.
+- **A watermark's source type** may change within its family. The value is read back through the recorded type. *(Superseded by #291: it is cut down to what the column's type can hold now, so that the read never starts above it.)*
 - **A target whose row count is not what scoot left** has every group written, with a warning, where fingerprints are declared.
 
 From [#248][248], [#250][250], [#251][251], [#252][252], [#258][258], [#259][259] and [#260][260]. That `--reread` works on `full` with fingerprints was settled in [#263][263]; without it a protected `full` pipeline with a damaged record had no way out.

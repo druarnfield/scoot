@@ -127,6 +127,7 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 			"saved records":   {"make save-records RELEASE=", "releasedMigrations", "never edited"},
 			"upgrade test":    {"### The upgrade test", "make image test-upgrade VERSION=", "A failure stops the release", "It finds the last release by itself"},
 			"migration notes": {"Run nothing during the upgrade", "There is no going back", "builds indexes on scoot's records", "pick a quiet time", "It passes one minute at about"},
+			"merge's notes":   {"For migration 3, first in the release that brings merge", "builds no index and stops no target", "**Merge is owed:**"},
 			"licences":        {"`NOTICE`", "Apache License 2.0", "contributed under that upstream's licence"},
 		}},
 	}

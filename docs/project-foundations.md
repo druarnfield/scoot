@@ -240,8 +240,10 @@ Not change data capture. Four ways to load, chosen per pipeline:
 |---|---|---|
 | Full | Nothing | Reload everything |
 | Append | Nothing | Add new rows |
-| Watermark | A unique key and an `updated_at` column | Take rows changed since the last run and merge by key |
+| Merge | A key. For a watermark, a column that rises with every change, such as `updated_at` | Replace or add rows by key. With a **watermark**, which is an option of merge and not a strategy of its own, take only the rows changed since the last run |
 | Window | A grain column such as `month_start` | Take anything new, plus the previous N periods in case something changed. Aimed at statewide measures and snapshots, which get restated |
+
+*(As built, December 2026: the strategies are full, append, group replace and merge. Merge was listed here as "Watermark" until #286. The window is not built, and is to be an option of group replace.)*
 
 **Group fingerprints.** Any pipeline may name a set of columns to group by. Each distinct combination of values is a group and gets one hash covering all of its rows.
 
@@ -339,7 +341,7 @@ A pipeline declares a load strategy, not a list of steps. The engine always does
 
 Target tables are created by scoot with proper types. Section 3.2 is why: letting DuckDB create them gives `nvarchar(max)` heaps.
 
-**One write path.** Window loads, fingerprint loads and full refresh all reduce to "replace a set of groups", with full refresh being every group. Watermark loads merge by key. That is two write paths to build and test, not five.
+**One write path.** Window loads, fingerprint loads and full refresh all reduce to "replace a set of groups", with full refresh being every group. Merge replaces by key, with a watermark or without. That is two write paths to build and test, not five.
 
 ### 5.5 Fingerprints in detail
 
@@ -350,7 +352,7 @@ Target tables are created by scoot with proper types. Section 3.2 is why: lettin
 - **Replace by join.** Load the changed group keys into a small table and delete with a join to it, not with a `WHERE` clause that grows with the number of groups.
 - **Null-safe matching.** A NULL in a grouping column is a real group and must match itself next run.
 - **Commit data and fingerprints together** so they cannot disagree.
-- **Granularity is the tuning knob.** Finer groups rewrite less per change but cost more to store and compare. They work best when aligned with the target's clustered index. A grouping that approaches one row per group is a key, and the watermark strategy fits better.
+- **Granularity is the tuning knob.** Finer groups rewrite less per change but cost more to store and compare. They work best when aligned with the target's clustered index. A grouping that approaches one row per group is a key, and merge fits better.
 - **It composes with the window.** The window decides what is extracted; fingerprints decide what is written.
 - Groups that vanish from the source are left alone and reported in the run summary.
 

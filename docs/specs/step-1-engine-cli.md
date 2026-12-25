@@ -11,7 +11,7 @@ A small data team feeds a SQL Server warehouse from Oracle and other SQL Server 
 Scoot step 1: an engine and its commands, released as one image, that loads Oracle and SQL Server sources into tables on one SQL Server instance.
 
 - A git-tracked **project** of YAML files declares **sources**, **environments** and **pipelines**. Adding a load is adding a file, never editing a DAG.
-- Each **pipeline** names one source object or query, one **target**, and one **strategy**: **full**, **append** or **group replace**.
+- Each **pipeline** names one source object or query, one **target**, and one **strategy**: **full**, **append** or **group replace**. *(**Merge** added by #286.)*
 - Scoot derives the **target definition** from the source, creates the target, and writes only to targets it created.
 - `scoot plan` shows what a run would do to each target without reading a source row. `scoot run` does it. `scoot status` reads the history. `scoot validate` checks a project offline. `scoot doctor` reports whether this container can reach what the project needs.
 - Every pipeline run is all or nothing. The target changes in one transaction together with scoot's record of the run, so a failed, killed or interrupted run leaves the target as it was.
@@ -503,7 +503,7 @@ The fingerprint of the declaration and the source's three columns were added by 
 
 `read_from`, `read_to` and `read_reason` were added by #295, and apply under merge only. A value is written as the watermark's [format 1](../maintainers/changing-the-records.md#the-watermark-format-1) writes it.
 
-- **`read_from`** is the value the read started from, itself included, whatever was taken off the watermark to get it. NULL when every row was read.
+- **`read_from`** is the value the read started from, itself included, whatever was taken off the watermark to get it. NULL when every row was read. Where a value was rounded as it was read, or the column has changed type since, the filter sent begins a little below it, so that no row is missed; that is not recorded.
 - **`read_reason`** is why: `record`, from the recorded watermark; or everything, for `first_run`, `full_refresh`, `reread` (added by #297: the run was asked for one, and would have gone on from the record or stopped at a damaged one; since #298 it is also the reason of a reread from a value, whose `read_from` is that value), `watermark_missing`, `watermark_changed`, `column_added`, `no_value_recorded` (no row so far had a value that could be the watermark) or `no_watermark` (the pipeline declares none). A merge that declares no watermark says `no_watermark` on a first run and a full refresh too. A later engine may add a reason.
 - **`read_to`** is the watermark the pipeline run recorded. NULL unless it succeeded, and when there is no watermark or none with a value.
 
@@ -952,7 +952,7 @@ A good test here checks what a user or a caller can observe: the rows in a targe
 
 ## Out of Scope
 
-- Build-order steps 2 to 6: watermark, window and fingerprints; file sources; SSAS; the UI; the Windows client.
+- Build-order steps 2 to 6: watermark *(added by #286, under merge)*, window and fingerprints; file sources; SSAS; the UI; the Windows client.
 - `scoot serve --stdio`, `scoot ui`, and the engine interface as a wire protocol.
 - Dependencies between pipelines. `depends_on` is reserved only.
 - Any command that writes project files, a canonical file layout, and `scoot fmt`.

@@ -19,7 +19,7 @@ Merge, the fourth strategy, was added later (#286). It is a delete and an insert
 
 *Added 25 December 2026, decided with the owner (#281).*
 
-Under full with the target definition unchanged, and under a full refresh that keeps the table, the load table is empty once it is switched into the target. It was dropped in the control transaction and is now dropped just after the commit. Append and group replace still drop theirs in the commit, and the target still changes only in the control transaction.
+Under full with the target definition unchanged, and under a full refresh that keeps the table, the load table is empty once it is switched into the target. It was dropped in the control transaction and is now dropped just after the commit. Append and group replace still drop theirs in the commit, as merge does, and the target still changes only in the control transaction.
 
 The first `TRUNCATE` in a database since the database started takes a shared lock on metadata of SQL Server's own (`ALL_AUDIT_SPECIFICATIONS_AND_ACTIONS`) and keeps it to the end of its transaction. Every `DROP TABLE` in the database needs that lock to itself. So a transaction that truncated and then dropped could deadlock with any other drop in the database, and SQL Server ended one pipeline run or left one load table behind. Measured on SQL Server 2019: of 14 kinds of statement, only `TRUNCATE` took the lock.
 
