@@ -173,6 +173,19 @@ func CountGroups(table Table, groupBy []string) string {
 	return "SELECT COUNT_BIG(*) FROM (" + groups(table, groupBy) + ") AS k"
 }
 
+// DeleteKeys is the statement that deletes from a target the rows whose key
+// is in another table with the same key columns, under a table lock. No key
+// holds a NULL there, so plain equality matches it, as the target's own
+// collation compares.
+func DeleteKeys(target, from Table, key []string) string {
+	same := make([]string, len(key))
+	for i, name := range key {
+		same[i] = "k." + sqltext.Bracket(name) + " = t." + sqltext.Bracket(name)
+	}
+	return "DELETE t FROM " + target.Quoted() + " AS t WITH (TABLOCK) WHERE EXISTS (SELECT 1 FROM " + from.Quoted() + " AS k WHERE " +
+		strings.Join(same, " AND ") + ")"
+}
+
 func groups(table Table, groupBy []string) string {
 	names := make([]string, len(groupBy))
 	for i, name := range groupBy {

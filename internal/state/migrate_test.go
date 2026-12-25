@@ -58,7 +58,7 @@ var stateTables = map[string][]string{
 	},
 	"targets": {
 		"project", "target", "pipeline", "strategy", "group_by", "created_run_id", "last_success_run_id",
-		"created_at", "last_success_at",
+		"created_at", "last_success_at", "merge_key",
 	},
 	"definition_history": {"project", "target", "entry", "format", "document", "run_id", "recorded_at"},
 }
