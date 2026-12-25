@@ -174,7 +174,7 @@ Each pipeline run has its row and, when it failed or was interrupted, its error.
 | `source` | `source`, `source_kind`, `source_object` | Every pipeline run: the source's name, its source kind, and the source object as the pipeline declares it. For a pipeline that reads a query it is `a query`: scoot does not look inside one for its tables |
 | `strategy` | `strategy`, `group_by` | Every pipeline run. Under group replace the grouping columns follow it |
 | `stages` | `extract_ms`, `check_ms`, `load_ms`, `apply_ms` | Each stage that finished. A failed pipeline run shows the stages before the one it failed in; one whose process died shows none |
-| `rows discarded` | `discarded` | A pipeline run that succeeded: `yes` when a later full run or a full refresh discarded what the target held. A first run, an append and a group replace discard nothing |
+| `rows discarded` | `discarded` | A pipeline run that succeeded: `yes` when a later full run or a full refresh discarded what the target held. A first run, an append, a group replace and a merge discard nothing |
 | `total rows` | `total_rows` | A pipeline run that succeeded: how many rows its target held afterwards. See below |
 | `definition change` | `definition_change` | A pipeline run that changed its target's definition |
 | `fingerprint of the declaration` | `declaration_fingerprint` | Every pipeline run. See below |
@@ -207,7 +207,7 @@ Only a pipeline run that `failed` counts as a failure here: an `interrupted` one
 - **The oldest entry is where the record begins,** and is no change. For a target made by v0.1.0 that is its first successful pipeline run on a newer engine.
 - **All of it is shown,** whatever `--limit` says, and nothing prunes it. An entry may name a run that is no longer recorded.
 - **It is the target's, not the pipeline's.** A renamed pipeline, a full refresh and a target dropped by hand leave it. A pipeline given another target shows that target's.
-- **An entry is what the target had after the run.** An empty extract under append or group replace leaves a definition change waiting, and the change is recorded by the run that makes it.
+- **An entry is what the target had after the run.** An empty extract under append, group replace or merge leaves a definition change waiting, and the change is recorded by the run that makes it.
 - **It only informs.** `plan` and `run` compare with the table itself. A last entry that cannot be read, because it was edited by hand, is a warning in the log: the run goes on and records a new entry, which is not shown as a change.
 
 **A pipeline that has left the project** is shown from its records, and the text says so. A name that has neither a file in the project nor a record in the environment is the error `unknown_pipeline`, with exit code 2. After a pipeline is renamed, each name has its own pipeline runs, and both show the definitions of the one target.

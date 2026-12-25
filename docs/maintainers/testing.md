@@ -127,7 +127,7 @@ The crash-safety tests (`internal/engine/local/crash_test.go`, every test named 
 
 The four stage points are `after_staging`, `after_load`, `before_commit` (inside the control transaction) and `after_commit`. They exist only in a build made with the Go build tag `scoot_stagepoints`. Without the tag `engine.Options.StagePoints` is an empty struct and reaching a point does nothing, and neither the image nor any release is built with it. So `go test ./...` does not compile these tests; `make test-crash` and `make test-integration` run them with the tag, and `make check` vets the code both ways.
 
-At each point, for full, append and group replace, a test:
+At each point, for full, append, group replace and merge, a test:
 
 - returns an error from the point (in-process, through `engine.Options.StagePoints.Reached`);
 - kills the control connection from the server (`KILL` of the session id the point reports);

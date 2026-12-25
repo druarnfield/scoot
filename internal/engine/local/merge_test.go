@@ -50,9 +50,7 @@ func TestAMergeRunReplacesTheRowsOfItsKeysAndAddsTheOthers(t *testing.T) {
 	if !reflect.DeepEqual(p.Key, []string{"region", "period"}) {
 		t.Errorf("the result's key = %q, want the extract's spelling", p.Key)
 	}
-	if msg := closing(t, sink); !strings.Contains(msg, "created "+testdb.Database()+"."+f.Table("dst")+" with 4 rows") {
-		t.Errorf("the first run's closing line: %s", msg)
-	}
+	says(t, closing(t, sink), "created "+testdb.Database()+"."+f.Table("dst")+" with 4 rows")
 	if got := keyRecorded(t, f); got != `merge ["region","period"] null` {
 		t.Errorf("the target's row holds %s", got)
 	}
@@ -88,12 +86,7 @@ func TestAMergeRunReplacesTheRowsOfItsKeysAndAddsTheOthers(t *testing.T) {
 	if exists(t, f, "scoot_load_dst") {
 		t.Error("the load table is still there")
 	}
-	msg := closing(t, sink)
-	for _, text := range []string{"replaced 3 rows, added 2", testdb.Database() + "." + f.Table("dst")} {
-		if !strings.Contains(msg, text) {
-			t.Errorf("the closing line does not say %q: %s", text, msg)
-		}
-	}
+	says(t, closing(t, sink), "replaced 3 rows, added 2", testdb.Database()+"."+f.Table("dst"))
 
 	// The same extract again replaces every row by itself.
 	third, sink, err := runIn(t, f, dir)
@@ -103,9 +96,7 @@ func TestAMergeRunReplacesTheRowsOfItsKeysAndAddsTheOthers(t *testing.T) {
 	if got := held(f, "dst"); !reflect.DeepEqual(got, want) {
 		t.Errorf("after the re-run the target holds\n %q, want\n %q", got, want)
 	}
-	if msg := closing(t, sink); !strings.Contains(msg, "replaced 5 rows, added 0") {
-		t.Errorf("the re-run's closing line: %s", msg)
-	}
+	says(t, closing(t, sink), "replaced 5 rows, added 0")
 }
 
 // A key that does not name one row of the extract fails the pipeline run
@@ -141,11 +132,7 @@ func TestAKeyThatDoesNotNameOneRowFailsThePipelineRun(t *testing.T) {
 				t.Helper()
 				result, _, err := runIn(t, f, dir)
 				p := failedPipeline(t, result, err, engine.FailCheckFailed)
-				for _, says := range c.says {
-					if !strings.Contains(p.Error.Message, says) {
-						t.Errorf("%s: the message does not say %q: %s", when, says, p.Error.Message)
-					}
-				}
+				says(t, p.Error.Message, c.says...)
 				if (p.CheckMS != nil) != c.sent || p.LoadMS != nil || p.ApplyMS != nil || p.RowsInserted != nil {
 					t.Errorf("%s: the pipeline run got further, or less far, than it should: %+v", when, p)
 				}
@@ -191,16 +178,12 @@ func TestTheKeysOnMoreThanOneRowAreShownByTheirTypes(t *testing.T) {
 	result, _, err := runIn(t, f, dir)
 	p := failedPipeline(t, result, err, engine.FailCheckFailed)
 	for n := 1; n <= 7; n++ {
-		says := fmt.Sprintf("n %d, at 2026-12-03 08:15:00.123, hash 0x01FF, price 1.2345, ratio 5.0000000000000000e-001", n)
-		if strings.Contains(p.Error.Message, says) != (n <= 5) {
-			t.Errorf("the message should show the keys 1 to 5 and no other, and for %q does not: %s", says, p.Error.Message)
+		key := fmt.Sprintf("n %d, at 2026-12-03 08:15:00.123, hash 0x01FF, price 1.2345, ratio 5.0000000000000000e-001", n)
+		if strings.Contains(p.Error.Message, key) != (n <= 5) {
+			t.Errorf("the message should show the keys 1 to 5 and no other, and for %q does not: %s", key, p.Error.Message)
 		}
 	}
-	for _, says := range []string{"7 keys on more than one row", "…"} {
-		if !strings.Contains(p.Error.Message, says) {
-			t.Errorf("the message does not say %q: %s", says, p.Error.Message)
-		}
-	}
+	says(t, p.Error.Message, "7 keys on more than one row", "…")
 }
 
 // A merge from an Oracle table and from an Oracle query: the rows whose keys
@@ -257,11 +240,11 @@ func TestAKeyColumnThatIsMissingOrAMaxTypeIsRefused(t *testing.T) {
 	t.Parallel()
 	f := testdb.New(t)
 	f.Exec("CREATE TABLE " + f.Table("src") + " (period int NOT NULL, body nvarchar(max) NULL)")
-	for name, says := range map[string]string{"body": "body (nvarchar(max))", "month": "column month is not in the extract"} {
+	for name, reason := range map[string]string{"body": "body (nvarchar(max))", "month": "column month is not in the extract"} {
 		dir := projectOf(t, f, map[string]string{"dst": mergePipeline(f, "src", "dst", "period", name)})
 		plan, run := blockedAndFailed(t, f, dir, "dst", engine.BlockInvalidKey)
-		if run != plan || !strings.Contains(run, says) {
-			t.Errorf("a key with %s: run says %q and plan %q, want both to say %q", name, run, plan, says)
+		if run != plan || !strings.Contains(run, reason) {
+			t.Errorf("a key with %s: run says %q and plan %q, want both to say %q", name, run, plan, reason)
 		}
 		if exists(t, f, "dst") || exists(t, f, "scoot_load_dst") {
 			t.Error("a blocked pipeline made a table")
@@ -310,19 +293,13 @@ func TestAChangedKeyStopsThePipelineUntilAFullRefresh(t *testing.T) {
 
 	dir := with("Period")
 	run := stopped(t, f, dir, engine.BlockKeyChanged)
-	for _, says := range []string{"the key of dst is Period,", "matched by region, period;", "--full-refresh", "2 rows"} {
-		if !strings.Contains(run, says) {
-			t.Errorf("the message does not say %q: %s", says, run)
-		}
-	}
+	says(t, run, "the key of dst is Period,", "matched by region, period;", "--full-refresh", "2 rows")
 	if got := held(f, "dst"); !reflect.DeepEqual(got, []string{"1 north 10", "2 north 20"}) {
 		t.Errorf("the target changed: %q", got)
 	}
 	result, sink, err := refresh(t, f, dir)
 	succeeded(t, result, err)
-	if msg := closing(t, sink); !strings.Contains(msg, "discarded the 2 rows") {
-		t.Errorf("the full refresh's closing line: %s", msg)
-	}
+	says(t, closing(t, sink), "discarded the 2 rows")
 	if got := keyRecorded(t, f); got != `merge ["period"] null` {
 		t.Errorf("after the full refresh the target's row holds %s", got)
 	}
@@ -341,9 +318,7 @@ func TestMergeKeepsTheRulesOfAppend(t *testing.T) {
 	if got := summary(succeeded(t, first, err)); got != "0 0 0 null" || !exists(t, f, "dst") {
 		t.Errorf("an empty first run: change summary %s, want zeros and an empty target", got)
 	}
-	if msg := closing(t, sink); !strings.Contains(msg, "created "+testdb.Database()+"."+f.Table("dst")+" empty") {
-		t.Errorf("an empty first run's closing line: %s", msg)
-	}
+	says(t, closing(t, sink), "created "+testdb.Database()+"."+f.Table("dst")+" empty")
 	restate(f, "(1, N'north', 10), (2, N'north', 20)")
 	second, _, err := runIn(t, f, dir)
 	succeeded(t, second, err)
@@ -359,9 +334,7 @@ func TestMergeKeepsTheRulesOfAppend(t *testing.T) {
 	if got := held(f, "dst"); !reflect.DeepEqual(got, []string{"1 north 10", "2 north 20"}) || len(columnsOf(t, f, "dst")) != 3 {
 		t.Errorf("an empty extract changed the target: %q, %q", got, columnsOf(t, f, "dst"))
 	}
-	if msg := closing(t, sink); !strings.Contains(msg, "the extract is empty") || !strings.Contains(msg, "unchanged") {
-		t.Errorf("an empty extract's closing line: %s", msg)
-	}
+	says(t, closing(t, sink), "the extract is empty", "unchanged")
 	if got := mssql.String(one(t, f, "SELECT last_success_run_id FROM _scoot.targets WHERE project = N'"+f.Project+"'")); got != empty.RunID {
 		t.Errorf("the target's last success is %s, want the run with the empty extract, %s", got, empty.RunID)
 	}
@@ -383,16 +356,9 @@ func TestMergeKeepsTheRulesOfAppend(t *testing.T) {
 	if objectID(t, f, "dst") != before {
 		t.Error("the target was replaced")
 	}
-	msg := closing(t, sink)
-	for _, says := range []string{"replaced 1 row, added 1", "added column booked_by nvarchar(20)"} {
-		if !strings.Contains(msg, says) {
-			t.Errorf("the closing line does not say %q: %s", says, msg)
-		}
-	}
+	says(t, closing(t, sink), "replaced 1 row, added 1", "added column booked_by nvarchar(20)")
 
 	// Any other change of the definition needs a full refresh.
 	f.Exec("ALTER TABLE " + f.Table("src") + " ALTER COLUMN region nvarchar(30) NULL")
-	if run := stopped(t, f, dir, engine.BlockDefinitionChangeNeedsFullRefresh); !strings.Contains(run, "--full-refresh") {
-		t.Errorf("a changed type: %s", run)
-	}
+	says(t, stopped(t, f, dir, engine.BlockDefinitionChangeNeedsFullRefresh), "--full-refresh")
 }

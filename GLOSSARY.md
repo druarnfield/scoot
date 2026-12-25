@@ -72,6 +72,10 @@ _Avoid_: Partition, slice, chunk (a chunk is a part of the read)
 The strategy under which every group present in the extract replaces that group's rows in the target. Groups absent from the extract are left alone.
 _Avoid_: Partition overwrite, delete-insert, replace-every-group as a description of full
 
+**Key**:
+The columns a merge pipeline declares to identify one row. The target compares two keys, so its collation decides whether they are equal.
+_Avoid_: Primary key, unique key (scoot makes neither); "key" alone for the columns of a clustered index
+
 **Merge**:
 The strategy under which each row of the extract replaces the target's row with the same key, or is added if there is none. Rows absent from the extract are left alone.
 _Avoid_: Upsert, sync; "merge" for adding rows without a key (that is append)
