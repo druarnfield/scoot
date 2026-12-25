@@ -53,6 +53,10 @@ type Column struct {
 	// declares none and for a live table's column. The definition history
 	// records it, so its spelling is part of HistoryFormat.
 	SourceType string
+	// TooWide is how many digits an Oracle table's NUMBER can need when that
+	// is more than any decimal has; zero for every other column.
+	// Definition.CheckWidth refuses the column unless its type is declared.
+	TooWide int
 }
 
 // Definition is a target definition: the columns in the extract's order.
