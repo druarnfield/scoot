@@ -73,6 +73,8 @@ var enums = map[string][]string{
 	"PipelineFile.Language": {LanguageDAX, LanguageMDX},
 	"Chunks.Type":           {ChunkText, ChunkInteger, ChunkDate},
 	"PipelineFile.Strategy": strategies,
+
+	"PipelineFile.DuplicateKeys": {DuplicatesFail, DuplicatesNewest},
 }
 
 // oneKeyOf is the rule that exactly one of some keys is given.

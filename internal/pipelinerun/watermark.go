@@ -52,26 +52,13 @@ func (r *run) takeWatermark(ctx context.Context, stage string, from *plan.Waterm
 // has one; with how many rows have a NULL there, and how many a date past the
 // limit. Only a date and time has a limit.
 func greatestValue(ctx context.Context, db stagedDB, stage string, column source.Column, family source.Family, limit time.Time) (greatest *string, withoutValue, ahead int64, err error) {
-	name := sqltext.DuckName(column.Name)
-	asText, err := stagedAsText(ctx, db, stage, column.Name)
+	value, err := stagedValue(ctx, db, stage, column, family)
 	if err != nil {
 		return nil, 0, 0, err
 	}
-	value, usable, past, written := name, "true", "false", "CAST(%s AS VARCHAR)"
+	usable, past, written := "true", "false", "CAST(%s AS VARCHAR)"
 	switch family {
-	case source.FamilyNumber:
-		if asText {
-			// A NUMBER whose digits no decimal is wide enough for.
-			value = fmt.Sprintf("TRY_CAST(%s AS DECIMAL(38,%d))", name, min(max(column.Scale, 0), 38))
-		}
 	case source.FamilyDatetime:
-		value = "CAST(" + name + " AS TIMESTAMP)"
-		if asText {
-			// A timestamp of seven to nine digits is the text Oracle printed,
-			// a space or a sign first. It is cut to microseconds, as every
-			// other date already is.
-			value = fmt.Sprintf("TRY_CAST(left(ltrim(%s), %d) AS TIMESTAMP)", name, len(source.WatermarkTime))
-		}
 		at := "TIMESTAMP " + sqltext.String(limit.Format(source.WatermarkTime))
 		// A date before the year 1 is no target's, and fails the check.
 		usable, past = "v >= TIMESTAMP '0001-01-01' AND v <= "+at, "v > "+at
@@ -81,7 +68,7 @@ func greatestValue(ctx context.Context, db stagedDB, stage string, column source
 	}
 	rows, err := queryStaged(ctx, db, fmt.Sprintf(
 		"SELECT %s, count(*) FILTER (WHERE missing), count(*) FILTER (WHERE %s) FROM (SELECT %s AS v, %s IS NULL AS missing FROM %s)",
-		fmt.Sprintf(written, "max(v) FILTER (WHERE "+usable+")"), past, value, name, sqltext.DuckName(stage)))
+		fmt.Sprintf(written, "max(v) FILTER (WHERE "+usable+")"), past, value, sqltext.DuckName(column.Name), sqltext.DuckName(stage)))
 	if err != nil {
 		return nil, 0, 0, err
 	}
@@ -96,6 +83,29 @@ func greatestValue(ctx context.Context, db stagedDB, stage string, column source
 		greatest = &found.String
 	}
 	return greatest, withoutValue, ahead, rows.Err()
+}
+
+// stagedValue is the DuckDB expression of a watermark column's value in a
+// staged extract, before the check converts anything: of a type whose order is
+// the watermark's.
+func stagedValue(ctx context.Context, db stagedDB, stage string, column source.Column, family source.Family) (string, error) {
+	name := sqltext.DuckName(column.Name)
+	asText, err := stagedAsText(ctx, db, stage, column.Name)
+	switch {
+	case err != nil:
+		return "", err
+	case family == source.FamilyNumber && asText:
+		// A NUMBER whose digits no decimal is wide enough for.
+		return fmt.Sprintf("TRY_CAST(%s AS DECIMAL(38,%d))", name, min(max(column.Scale, 0), 38)), nil
+	case family == source.FamilyDatetime && asText:
+		// A timestamp of seven to nine digits is the text Oracle printed, a
+		// space or a sign first. It is cut to microseconds, as every other
+		// date already is.
+		return fmt.Sprintf("TRY_CAST(left(ltrim(%s), %d) AS TIMESTAMP)", name, len(source.WatermarkTime)), nil
+	case family == source.FamilyDatetime:
+		return "CAST(" + name + " AS TIMESTAMP)", nil
+	}
+	return name, nil
 }
 
 // stagedAsText says a column of a staged extract is held as text.

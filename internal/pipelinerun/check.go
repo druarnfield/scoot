@@ -30,10 +30,12 @@ const shownValues = 5
 // column holding an Oracle date with no Gregorian label, or a value that
 // does not convert, is left as it was staged, and only its NULLs are tested
 // further. key is the columns of a merge key, none of which may be NULL, and
-// is empty under any other strategy. page is what the target
+// is empty under any other strategy. newestBy is the watermark column of a
+// merge that keeps the newest row of each key, in which no NULL may be, and is
+// empty otherwise. page is what the target
 // database's default code page holds; it may be nil when the definition
 // needs none. Nothing is sent anywhere.
-func Check(ctx context.Context, db stagedDB, stage string, def definition.Definition, key []string, page *definition.CodePage) ([]definition.Violation, error) {
+func Check(ctx context.Context, db stagedDB, stage string, def definition.Definition, key []string, newestBy string, page *definition.CodePage) ([]definition.Violation, error) {
 	// Oracle's dates first: every later test is of the date Oracle prints.
 	dates := def.OracleDates()
 	tests := make([]definition.Check, len(dates))
@@ -84,10 +86,16 @@ func Check(ctx context.Context, db stagedDB, stage string, def definition.Defini
 		}
 	}
 	// Then everything else, in one pass over the converted extract.
+	nulls := append(def.KeyNulls(key), def.WatermarkNulls(newestBy)...)
 	var checks []definition.Check
-	for _, c := range append(def.Checks(page), def.KeyNulls(key)...) {
-		if c.Kind == definition.CheckNull || c.Kind == definition.CheckKeyNull || !unconverted[c.Column] {
+	for _, c := range append(def.Checks(page), nulls...) {
+		switch c.Kind {
+		case definition.CheckNull, definition.CheckKeyNull, definition.CheckWatermarkNull:
 			checks = append(checks, c)
+		default:
+			if !unconverted[c.Column] {
+				checks = append(checks, c)
+			}
 		}
 	}
 	rest, err := offended(ctx, db, stage, checks)

@@ -142,6 +142,38 @@ func TestStrategyAndOptionRules(t *testing.T) {
 			"source: erp\nquery: SELECT 1 AS id\ntarget: stg.orders\nstrategy: merge\nkey: [id]\nwatermark: id\n",
 			[]string{":6: watermark: only a pipeline that reads a table can have one, not yet one that reads a query"},
 		},
+		"duplicate_keys: newest with a watermark": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: [order_id]\nwatermark: changed_at\nduplicate_keys: newest\n",
+			nil,
+		},
+		"duplicate_keys: fail, which is the default": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: [order_id]\nduplicate_keys: fail\n",
+			nil,
+		},
+		"duplicate_keys: newest without a watermark": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: [order_id]\nduplicate_keys: newest\n",
+			[]string{":6: duplicate_keys: newest needs watermark"},
+		},
+		"duplicate_keys of another value": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: [order_id]\nwatermark: changed_at\nduplicate_keys: oldest\n",
+			[]string{`:7: duplicate_keys: "oldest" is neither fail nor newest`},
+		},
+		"duplicate_keys left empty": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: [order_id]\nduplicate_keys: \"\"\n",
+			[]string{`:6: duplicate_keys: "" is neither fail nor newest`},
+		},
+		"duplicate_keys under full": {
+			minimal + "duplicate_keys: fail\n",
+			[]string{":5: duplicate_keys: only strategy merge takes duplicate_keys"},
+		},
+		"duplicate_keys under append": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: append\nduplicate_keys: newest\n",
+			[]string{":5: duplicate_keys: only strategy merge takes duplicate_keys"},
+		},
+		"duplicate_keys under group replace": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: group_replace\ngroup_by: [region]\nduplicate_keys: newest\n",
+			[]string{":6: duplicate_keys: only strategy merge takes duplicate_keys"},
+		},
 		"a key under full": {
 			minimal + "key: [order_id]\n",
 			[]string{":5: key: only strategy merge takes key"},

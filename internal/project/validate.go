@@ -368,6 +368,7 @@ func (c check) strategy(file *PipelineFile, ssas bool) {
 	c.strategyColumns(file, StrategyGroupReplace, "group_by", "grouping column", file.GroupBy)
 	c.strategyColumns(file, StrategyMerge, "key", "key column", file.Key)
 	c.watermark(file, ssas)
+	c.duplicateKeys(file, ssas)
 	if file.Strategy != StrategyFull && file.seen["allow_empty"] {
 		c.add(file.At("allow_empty"), "allow_empty: only strategy %s takes allow_empty", StrategyFull)
 	}
@@ -388,6 +389,27 @@ func (c check) watermark(file *PipelineFile, ssas bool) {
 		c.add(at, "watermark: must not be empty")
 	case file.seen["query"] || file.seen["query_file"]:
 		c.add(at, "watermark: only a pipeline that reads a table can have one, not yet one that reads a query")
+	}
+}
+
+// duplicateKeys checks what a merge does with rows of one key. The newest of
+// them is the one with the greatest watermark, so it needs one.
+func (c check) duplicateKeys(file *PipelineFile, ssas bool) {
+	if !file.seen["duplicate_keys"] {
+		return
+	}
+	at := file.At("duplicate_keys")
+	switch newest := file.DuplicateKeys == DuplicatesNewest; {
+	case file.Strategy != StrategyMerge:
+		c.add(at, "duplicate_keys: only strategy %s takes duplicate_keys", StrategyMerge)
+	case !file.Has("duplicate_keys"):
+		// It could not be read, which is reported.
+	case !newest && file.DuplicateKeys != DuplicatesFail:
+		c.add(at, "duplicate_keys: %q is neither %s nor %s", file.DuplicateKeys, DuplicatesFail, DuplicatesNewest)
+	case newest && ssas:
+		c.add(at, "duplicate_keys: %s needs a watermark, and an ssas source takes none", DuplicatesNewest)
+	case newest && !file.seen["watermark"]:
+		c.add(at, "duplicate_keys: %s needs watermark: the newest row of a key is the one with the greatest watermark", DuplicatesNewest)
 	}
 }
 

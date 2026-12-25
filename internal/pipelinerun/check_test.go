@@ -30,7 +30,7 @@ func staged(t *testing.T, query string) *sql.DB {
 // of test, the offending rows and the values shown.
 func found(t *testing.T, db *sql.DB, def definition.Definition, page *definition.CodePage, key ...string) []string {
 	t.Helper()
-	violations, err := Check(context.Background(), db, "stage", def, key, page)
+	violations, err := Check(context.Background(), db, "stage", def, key, "", page)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,6 +115,34 @@ func TestANULLInAKeyColumnIsAViolation(t *testing.T) {
 		"number key_null 1: ",
 	})
 	same(t, found(t, db, definition.Definition{Columns: def.Columns[:2]}, nil), nil)
+}
+
+// A merge that keeps the newest row of a key takes no NULL in its watermark
+// column. A column that takes none is reported once, and a date the column
+// cannot hold is no NULL.
+func TestANULLInTheWatermarkOfAMergeThatKeepsTheNewestIsAViolation(t *testing.T) {
+	db := staged(t, `SELECT * FROM (VALUES
+		(1, 1, TIMESTAMP '2020-01-01 00:00:00', NULL),
+		(NULL, NULL, NULL, NULL),
+		(3, NULL, NULL, '0100-02-29 00:00:00')) t(id, line, seen, "seen__PRINTED")`)
+	def := definition.Definition{Columns: []definition.Column{
+		column("id", "int"), {Name: "line", Type: "int", Nullable: false, Overridden: true}, oracleDate("seen", "datetime2(0)", definition.OracleDay),
+	}}
+	for newestBy, want := range map[string][]string{
+		"ID":   {"id watermark_null 1", "line null 2", "seen oracle_date 1"},
+		"line": {"line null 2", "seen oracle_date 1"},
+		"seen": {"line null 2", "seen oracle_date 1", "seen watermark_null 1"},
+	} {
+		violations, err := Check(context.Background(), db, "stage", def, nil, newestBy, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, v := range violations {
+			got = append(got, fmt.Sprintf("%s %s %d", v.Check.Column, v.Check.Kind, v.Rows))
+		}
+		same(t, got, want)
+	}
 }
 
 // Each date and time type has its own range; the first and last values a

@@ -135,6 +135,11 @@ func CreateTable(table Table, def Definition) string {
 	return "CREATE TABLE " + table.Quoted() + " (" + strings.Join(cols, ", ") + ")"
 }
 
+// DropColumn is the statement that drops a column of a table.
+func DropColumn(table Table, column string) string {
+	return "ALTER TABLE " + table.Quoted() + " DROP COLUMN " + sqltext.Bracket(column)
+}
+
 // DropTable is the statement that drops a table if it is there.
 func DropTable(table Table) string { return "DROP TABLE IF EXISTS " + table.Quoted() }
 
