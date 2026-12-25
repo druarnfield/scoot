@@ -372,17 +372,13 @@ func later(in Input, def definition.Definition, key []string, discard bool) Deci
 	// last change, and a full refresh never switches into a table whose
 	// index differs.
 	changes := changes(in, def, key)
-	switch in.Strategy {
-	case project.StrategyAppend, project.StrategyGroupReplace:
+	if how, changesInPlace := inPlaceStrategies[in.Strategy]; changesInPlace {
 		if discard {
 			// The same swap as full: the table keeps its identity when its
 			// definition is unchanged, and is replaced when it changed.
 			return Decision{Action: engine.ActionDiscardAndReload, Changes: changes, GrantsLost: len(changes) > 0}
 		}
-		if in.Strategy == project.StrategyAppend {
-			return inPlace(in, changes, engine.ActionInsert)
-		}
-		return inPlace(in, changes, engine.ActionReplaceGroups)
+		return inPlace(in, changes, how.action, how.words)
 	}
 	// A full pipeline applies any definition change by replacing the table,
 	// a change to the clustered index included.
@@ -467,12 +463,23 @@ func changes(in Input, def definition.Definition, key []string) []definition.Cha
 	return changes
 }
 
+// inPlaceStrategies are the strategies that change their target in place on a
+// later run: the action each takes, and what a message calls a pipeline of
+// it. A strategy that is not here replaces every row.
+var inPlaceStrategies = map[string]struct {
+	action engine.Action
+	words  string
+}{
+	project.StrategyAppend:       {engine.ActionInsert, "an append pipeline"},
+	project.StrategyGroupReplace: {engine.ActionReplaceGroups, "a group replace pipeline"},
+}
+
 // inPlace decides a later run of a strategy that changes its target in
-// place: append and group replace. A column the extract gained is added to
+// place, by its action and what a message calls it. A column the extract gained is added to
 // the table, nullable, and a changed clustered index is rebuilt; any other
 // definition change, a new column declared NOT NULL included, needs the
 // table replaced, which only --full-refresh does.
-func inPlace(in Input, changes []definition.Change, action engine.Action) Decision {
+func inPlace(in Input, changes []definition.Change, action engine.Action, words string) Decision {
 	var needs []string
 	for _, c := range changes {
 		switch c.Change {
@@ -492,14 +499,9 @@ func inPlace(in Input, changes []definition.Change, action engine.Action) Decisi
 	}
 	d := blocked(engine.BlockDefinitionChangeNeedsFullRefresh,
 		"the definition of %s changed in a way %s cannot apply in place: %s; %s",
-		in.Target.Name, strategyWords[in.Strategy], strings.Join(needs, "; "), fullRefresh(in))
+		in.Target.Name, words, strings.Join(needs, "; "), fullRefresh(in))
 	d.Changes = changes
 	return d
-}
-
-var strategyWords = map[string]string{
-	project.StrategyAppend:       "an append pipeline",
-	project.StrategyGroupReplace: "a group replace pipeline",
 }
 
 func blocked(code engine.PipelineErrorCode, format string, args ...any) Decision {

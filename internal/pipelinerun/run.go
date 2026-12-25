@@ -291,7 +291,7 @@ func (r *run) stages(ctx context.Context) *failure {
 		return nil
 	}
 	def := *decision.Definition
-	// A full refresh of an append or group replace pipeline takes the swap
+	// A full refresh of a pipeline of any other strategy takes the swap
 	// a full pipeline takes: the table is replaced when its definition
 	// changed, which is when the grants on it are lost, and kept otherwise.
 	swap := decision.Action
@@ -356,11 +356,11 @@ func (r *run) stages(ctx context.Context) *failure {
 	}
 	r.result.CheckMS = r.finished(engine.StageCheck, started, rows)
 
-	// An empty extract under append or group replace leaves a managed target
-	// exactly as it is: there is no load table and nothing to move. A first run always
-	// makes the load table, which becomes the empty target.
+	// An empty extract leaves a managed target that is changed in place
+	// exactly as it is: there is no load table and nothing to move. A first
+	// run always makes the load table, which becomes the empty target.
 	// A full pipeline allowed an empty extract empties its target.
-	moves := rows > 0 || (decision.Action != engine.ActionInsert && decision.Action != engine.ActionReplaceGroups)
+	moves := rows > 0 || !decision.Action.InPlace()
 	// What the load table holds and which extract column fills each of its
 	// columns. A whole-table switch needs the load table laid out as the
 	// target is: the target's column order and its spelling of each name.
@@ -368,10 +368,10 @@ func (r *run) stages(ctx context.Context) *failure {
 	// the load table takes the target's spelling of each name it has.
 	loadDef, extractNames := def, def.Names()
 	live := definition.Definition{Columns: facts.Input.Target.Columns}
-	switch swap {
-	case engine.ActionTruncateAndSwitch:
+	switch {
+	case swap == engine.ActionTruncateAndSwitch:
 		loadDef, extractNames = definition.InOrderOf(live, def)
-	case engine.ActionInsert, engine.ActionReplaceGroups:
+	case swap.InPlace():
 		loadDef = definition.SpelledAs(live, def)
 	}
 	// A load table that becomes the target, or is switched into it, is
@@ -379,7 +379,7 @@ func (r *run) stages(ctx context.Context) *failure {
 	// are inserted into the target stays a heap: the insert sorts them into
 	// the target's index.
 	var loadKey []string
-	if decision.Action != engine.ActionInsert && decision.Action != engine.ActionReplaceGroups {
+	if !decision.Action.InPlace() {
 		loadKey = loadDef.Spelled(decision.ClusteredIndex)
 	}
 
@@ -561,7 +561,7 @@ type changed struct {
 // least the rows inserted. It is nil when it was not read, and so is the total
 // then.
 func totalRows(how engine.Action, before *int64, deleted, inserted int64) *int64 {
-	if how != engine.ActionInsert && how != engine.ActionReplaceGroups {
+	if !how.InPlace() {
 		return &inserted
 	}
 	if before == nil {

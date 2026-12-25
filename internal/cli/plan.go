@@ -256,9 +256,9 @@ func planDetails(b *strings.Builder, p engine.PipelinePlan) {
 		}
 	}
 	writeTable(b, rows)
-	// Append and group replace touch nothing of a managed target when the
-	// extract is empty, a change to its definition included.
-	if p.Action != nil && (*p.Action == engine.ActionInsert || *p.Action == engine.ActionReplaceGroups) && len(p.DefinitionChanges) > 0 {
+	// An action that changes the target in place touches nothing of it when
+	// the extract is empty, a change to its definition included.
+	if p.Action != nil && p.Action.InPlace() && len(p.DefinitionChanges) > 0 {
 		b.WriteString("    made by a run that extracts rows: an empty extract leaves the target as it is, and the change waits\n")
 	}
 	for _, w := range unplaced {
@@ -286,8 +286,7 @@ func planLost(p engine.PipelinePlan) string {
 // planChanges is one row per definition change: + for an added column, -
 // for a removed one, ~ for a changed one with its old and new types.
 func planChanges(p engine.PipelinePlan) [][]string {
-	// Append and group replace add a column to the table that is there.
-	inPlace := p.Action != nil && (*p.Action == engine.ActionInsert || *p.Action == engine.ActionReplaceGroups)
+	inPlace := p.Action != nil && p.Action.InPlace()
 	written := func(side *engine.DefinitionSide) string {
 		if side == nil || side.Type == nil {
 			return "-"
