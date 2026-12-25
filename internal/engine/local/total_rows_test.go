@@ -91,6 +91,20 @@ func TestTheTotalRowsRecordedAreTheRowsTheTargetHolds(t *testing.T) {
 			{name: "a group that shrinks", rows: "(1, N'north', 12)", want: 3},
 			{name: "a full refresh", rows: two, fullRefresh: true, want: 2},
 		}},
+		{"merge", func(f *testdb.Fixture) string { return mergePipeline(f, "src", "dst", "period", "region") }, []step{
+			{name: "a first run", rows: three, want: 3},
+			{name: "two new rows", rows: two, want: 5},
+			{name: "an empty extract", want: 5},
+			{name: "every row replaced by itself", rows: two, want: 5},
+			// One row is replaced and one is new.
+			{name: "an added column", rows: "(1, N'south', 12), (4, N'west', 40)", change: wider, want: 6},
+			{name: "a full refresh", rows: three, fullRefresh: true, want: 3},
+			{name: "a run after it", rows: "(2, N'north', 22)", want: 3},
+		}},
+		{"merge with an empty first run", func(f *testdb.Fixture) string { return mergePipeline(f, "src", "dst", "period", "region") }, []step{
+			{name: "a first run", want: 0},
+			{name: "rows", rows: three, want: 3},
+		}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

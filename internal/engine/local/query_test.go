@@ -84,6 +84,7 @@ func TestAJoinWithRenamesAndCastsLoadsUnderEachStrategy(t *testing.T) {
 		"pipelines/whole.yaml":         queryPipeline(f, bookingsQuery(f), "whole", "strategy: full\n"),
 		"pipelines/added.yaml":         "source: src\nquery_file: finance/bookings.sql\ntarget: " + f.Table("added") + "\nstrategy: append\n",
 		"pipelines/grouped.yaml":       queryPipeline(f, bookingsQuery(f), "grouped", "strategy: group_replace\ngroup_by: [region]\n"),
+		"pipelines/merged.yaml":        "source: src\nquery_file: finance/bookings.sql\ntarget: " + f.Table("merged") + "\nstrategy: merge\nkey: [order id]\n",
 		"queries/finance/bookings.sql": bookingsQuery(f),
 	}
 	dir := writeProject(t, files)
@@ -92,7 +93,7 @@ func TestAJoinWithRenamesAndCastsLoadsUnderEachStrategy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"whole", "added", "grouped"} {
+	for _, name := range []string{"whole", "added", "grouped", "merged"} {
 		p := planned(t, plan, name)
 		if p.Outcome != engine.PlanWouldRun || !p.FirstRun || !reflect.DeepEqual(p.Definition, bookingsDefinition) {
 			t.Errorf("plan of %s: outcome %s, block %+v, definition %+v", name, p.Outcome, p.Block, p.Definition)
@@ -109,7 +110,7 @@ func TestAJoinWithRenamesAndCastsLoadsUnderEachStrategy(t *testing.T) {
 	if result.Outcome != engine.OutcomeSucceeded {
 		t.Fatalf("the first run %s: %s", result.Outcome, outcomes(result))
 	}
-	for _, name := range []string{"whole", "added", "grouped"} {
+	for _, name := range []string{"whole", "added", "grouped", "merged"} {
 		if got := booked(f, name); !reflect.DeepEqual(got, bookingsRows) {
 			t.Errorf("%s after the first run:\n got %q\nwant %q", name, got, bookingsRows)
 		}
@@ -133,7 +134,7 @@ func TestAJoinWithRenamesAndCastsLoadsUnderEachStrategy(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, action := range map[string]engine.Action{
-		"whole": engine.ActionTruncateAndSwitch, "added": engine.ActionInsert, "grouped": engine.ActionReplaceGroups,
+		"whole": engine.ActionTruncateAndSwitch, "added": engine.ActionInsert, "grouped": engine.ActionReplaceGroups, "merged": engine.ActionMerge,
 	} {
 		p := planned(t, plan, name)
 		if p.Action == nil || *p.Action != action || len(p.DefinitionChanges) != 0 {
@@ -157,6 +158,8 @@ func TestAJoinWithRenamesAndCastsLoadsUnderEachStrategy(t *testing.T) {
 		"added": {bookingsRows[0], now[0], bookingsRows[1], bookingsRows[2], now[1]},
 		// Group replace: GR is replaced, FR arrives, and UK, absent from the extract, is left alone.
 		"grouped": {now[0], bookingsRows[2], now[1]},
+		// Merge: order 10 is replaced, 30 is added, and 11 and 20, deleted at the source, stay.
+		"merged": {now[0], bookingsRows[1], bookingsRows[2], now[1]},
 	} {
 		if got := booked(f, name); !reflect.DeepEqual(got, want) {
 			t.Errorf("%s after the later run:\n got %q\nwant %q", name, got, want)

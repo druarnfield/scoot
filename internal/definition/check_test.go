@@ -233,6 +233,21 @@ func TestOneFailureReportsEveryOffendingColumn(t *testing.T) {
 	}
 }
 
+// The message for a NULL in a merge key says that the column is of the key:
+// its type alone takes NULLs.
+func TestANULLInAKeyColumnIsReportedAsOne(t *testing.T) {
+	def := definition.Definition{Columns: []definition.Column{carried("id", "bigint"), carried("line", "int"), carried("note", "nvarchar(5)")}}
+	nulls := def.KeyNulls([]string{"line", "id"})
+	if len(nulls) != 2 || nulls[0].Column != "id" || nulls[1].Column != "line" || nulls[0].Kind != definition.CheckKeyNull {
+		t.Fatalf("the tests of the key: %+v", nulls)
+	}
+	want := "the extract does not fit warehouse.dbo.people, and nothing was written: " +
+		"column id is part of the key, and 2 rows hold NULL; column line is part of the key, and 1 row holds NULL; handle the values in the query"
+	if got := definition.CheckFailed("warehouse.dbo.people", []definition.Violation{{Check: nulls[0], Rows: 2}, {Check: nulls[1], Rows: 1}}); got != want {
+		t.Errorf("the message:\n got %s\nwant %s", got, want)
+	}
+}
+
 // An Oracle date with no date in the calendar SQL Server uses is reported
 // with its column, its target type, the rows and the values as Oracle
 // prints them. A column the decoder staged is tested by its companion

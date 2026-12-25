@@ -356,7 +356,7 @@ func (r *run) stages(ctx context.Context) *failure {
 	// Each column with a declared type is converted to it on the way. A
 	// violation fails the pipeline run here, before anything is sent.
 	started = time.Now()
-	if f := r.check(ctx, stage, def, facts.Input.Target); f != nil {
+	if f := r.check(ctx, stage, def, key, facts.Input.Target); f != nil {
 		return f
 	}
 	r.result.CheckMS = r.finished(engine.StageCheck, started, rows)
@@ -396,6 +396,9 @@ func (r *run) stages(ctx context.Context) *failure {
 		var loaded atomic.Int64
 		stop = r.progress(engine.StageLoad, started, &loaded)
 		f := r.load(duck.CountRows(ctx, &loaded), load, loadDef, extractNames, stage, rows, decision.CreatesSchema)
+		if f == nil && len(key) > 0 {
+			f = r.oneRowForEachKey(ctx, load, loadDef, loadDef.Spelled(key))
+		}
 		if f == nil {
 			f = r.buildIndex(ctx, load, loadKey)
 		}
@@ -734,7 +737,7 @@ func (r *run) apply(ctx context.Context, control *mssql.Tx, decision plan.Decisi
 // staged; the only thing asked of the server is what the target database's
 // default code page holds, once, when an overridden char or varchar column
 // is to be tested against it.
-func (r *run) check(ctx context.Context, stage string, def definition.Definition, target plan.Target) *failure {
+func (r *run) check(ctx context.Context, stage string, def definition.Definition, key []string, target plan.Target) *failure {
 	var page *definition.CodePage
 	if def.NeedsCodePage() {
 		holds, err := r.Environment.CodePage(ctx, target.Collation)
@@ -745,7 +748,7 @@ func (r *run) check(ctx context.Context, stage string, def definition.Definition
 		}
 		page = &definition.CodePage{Number: target.CodePage, Database: r.Target.Database, Collation: target.Collation, Holds: holds}
 	}
-	violations, err := Check(ctx, r.DB, stage, def, page)
+	violations, err := Check(ctx, r.DB, stage, def, key, page)
 	if err != nil {
 		return fail(engine.FailCheckFailed, "the check before writing could not be made: %v", err)
 	}
@@ -785,6 +788,29 @@ func (r *run) load(ctx context.Context, load definition.Table, def definition.De
 		return failWith(engine.FailLoadFailed, err, "the load into %s failed", load)
 	}
 	return nil
+}
+
+// oneRowForEachKey fails a merge whose load table has one key on more than
+// one row. The server is asked, and not DuckDB, because only the server
+// compares as the target's collation does: a1 and A1 may be one key there.
+func (r *run) oneRowForEachKey(ctx context.Context, load definition.Table, def definition.Definition, key []string) *failure {
+	rows, err := r.Environment.Query(ctx, definition.RepeatedKeys(load, def, key, shownValues))
+	if err != nil {
+		r.dropLoadTable(ctx, load)
+		return failWith(engine.FailLoadFailed, err, "could not test the load table %s for one key on more than one row", load)
+	}
+	if len(rows) == 0 {
+		return nil
+	}
+	r.dropLoadTable(ctx, load)
+	repeated := make([]definition.RepeatedKey, len(rows))
+	for i, row := range rows {
+		repeated[i].Rows = mssql.Int(row[1])
+		for _, value := range row[2:] {
+			repeated[i].Values = append(repeated[i].Values, mssql.String(value))
+		}
+	}
+	return fail(engine.FailCheckFailed, "%s", definition.KeysRepeated(r.Target.String(), def, key, mssql.Int(rows[0][0]), repeated))
 }
 
 // buildIndex builds the clustered index on the filled load table, on a
