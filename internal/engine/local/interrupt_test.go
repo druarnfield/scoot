@@ -71,7 +71,14 @@ func runCancelling(t *testing.T, vars func(string) (string, bool), req engine.Ru
 	var eng engine.Engine = local.NewProgress(engine.Options{LookupEnv: vars, Sink: sink, MinLevel: engine.LevelInfo}, 10*time.Millisecond)
 	result, err := eng.Run(ctx, req)
 	if at.IsZero() {
-		t.Fatalf("the run was never cancelled: %s", outcomes(result))
+		// What the run said on the way may be why it never got there.
+		var said []string
+		for _, ev := range sink.list {
+			if ev.Level == engine.LevelWarn || ev.Level == engine.LevelError {
+				said = append(said, "  "+ev.Message)
+			}
+		}
+		t.Fatalf("the run was never cancelled: %s, %v; it said:\n%s", reasons(result), err, strings.Join(said, "\n"))
 	}
 	took := time.Since(at)
 	return cancelled{result, &sink.events, err, took, append(after, fmt.Sprintf("  +%s Run returned", took.Round(time.Millisecond)))}
@@ -538,7 +545,7 @@ func TestACancelledFullRefreshOrApplyLeavesTheTargetAsItWas(t *testing.T) {
 		}
 		run.inTime(t)
 		if got := outcomes(run.result); got != "dst:interrupted" || run.result.Outcome != engine.OutcomeInterrupted {
-			t.Errorf("outcome %s, pipelines %s; want interrupted", run.result.Outcome, got)
+			t.Errorf("outcome %s, pipelines %s; want interrupted", run.result.Outcome, reasons(run.result))
 		}
 		if n := mssql.Int(one(t, f, "SELECT COUNT(*) FROM "+f.Table("dst"))); n != 400_000 {
 			t.Errorf("the target holds %d rows, want the 400000 it held", n)
