@@ -3,12 +3,18 @@
 #
 # Environment:
 #   SCOOT_REPO          the main checkout (default: git rev-parse --show-toplevel)
-#   AGENT_STATE         state directory: reports/, queue/, results/, logs (required)
+#   AGENT_STATE         state directory: reports/, results/, logs/ (required)
+#   LEDGER_FILE         the flake ledger (default $AGENT_STATE/flake-ledger.md)
 #   INTEGRATION_BRANCH  the branch tickets are cut from and merged into (required where used)
 
 repo=${SCOOT_REPO:-$(git rev-parse --show-toplevel)}
 : "${AGENT_STATE:?set AGENT_STATE to the state directory}"
-mkdir -p "$AGENT_STATE"/{reports,queue,results,logs}
+mkdir -p "$AGENT_STATE"/{reports,results,logs}
+# shellcheck disable=SC2034  # used by the scripts that source this
+ledger=${LEDGER_FILE:-$AGENT_STATE/flake-ledger.md}
+# The workflow of a full run: a branch has others, such as Dependabot's.
+# shellcheck disable=SC2034  # as above
+workflow="Pull request"
 
 # agent_status NAME: print the agent's Herdr status (working, idle, ...).
 agent_status() {
@@ -29,6 +35,16 @@ prompt_agent() {
   done
   echo "warning: $name is '$st', not working, after three Enter presses" >&2
   return 1
+}
+
+# save_failure RUN PREFIX: keep a failed run's log and its databases' logs
+# under results/, and print the tests that failed.
+save_failure() {
+  local id=$1 to="$AGENT_STATE/results/$2-$1"
+  gh run view "$id" --log-failed >"$to.log" 2>/dev/null || true
+  gh run download "$id" --dir "$to-databases" --pattern 'databases-logs-*' >/dev/null 2>&1 || true
+  echo "FAILED run $id; log: $to.log; the databases' logs, if kept: $to-databases/"
+  grep -E -- '--- FAIL|^FAIL|panic:' "$to.log" | head -30 || true
 }
 
 # report_file TICKET: where the implementer writes its report.

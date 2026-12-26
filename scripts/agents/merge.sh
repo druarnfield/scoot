@@ -4,8 +4,7 @@
 # Merge ticket/TICKET-* into the integration worktree, then build and vet.
 #   - refuses to run when the integration worktree is dirty
 #   - on conflict: aborts the merge and lists the conflicting files (exit 1)
-#   - after a clean merge: go build and go vet; on success removes the
-#     ticket's Herdr workspace
+#   - after a clean merge: go build and go vet
 # Conflicts are resolved by a merger agent in the integration worktree, not here.
 #
 # Environment: AGENT_STATE and INTEG_WORKTREE (path of the worktree with the
@@ -36,5 +35,3 @@ if ! { go build ./... && go vet ./...; } >>"$out" 2>&1; then
   exit 1
 fi
 echo "MERGED $br at $(git rev-parse --short HEAD)"
-ws=$(herdr agent list | jq -r --arg a "t$n" '.result.agents[] | select(.name==$a) | .workspace_id')
-if [ -n "$ws" ]; then herdr worktree remove --workspace "$ws" >/dev/null || true; fi

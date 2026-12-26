@@ -40,7 +40,21 @@ func measured(t *testing.T) (rows, rounds int) {
 	if rows%10_000 != 0 || rounds < 0 {
 		t.Fatalf("%d rows and %d rounds: the rows must be a multiple of 10000, and the rounds 0 or more", rows, rounds)
 	}
+	roomFor(t, rows)
 	return rows, rounds
+}
+
+// roomFor stops a measurement that would time the disk and not the merge: the
+// server must have eight times the table's size in memory, which is 12 GB for
+// ten million rows. A run of hours once went to a server of 3 GB.
+func roomFor(t *testing.T, rows int) {
+	t.Helper()
+	const rowBytes, times = 170, 8
+	has := testdb.New(t).Query("SELECT CONVERT(bigint, physical_memory_kb) / 1024 FROM sys.dm_os_sys_info")[0][0].(int64)
+	if needs := int64(rows) * rowBytes * times >> 20; has < needs {
+		t.Fatalf("SQL Server has %d MB of memory, and %d rows need %d MB to be measured: "+
+			"SCOOT_TEST_MSSQL_MEMORY_MB=16384 make measure-merge DATABASE_SET=2 ROWS=%[2]d gives it a server of its own with 16 GB", has, rows, needs)
+	}
 }
 
 // counted reports whether a round is one of the figures. The first makes the

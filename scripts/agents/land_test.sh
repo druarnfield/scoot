@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for land.sh against a throwaway repository, a bare origin and stub
+# Tests for land.sh and integration.sh against a throwaway repository, a bare origin and stub
 # gh / herdr commands. Run: scripts/agents/land_test.sh
 # Each check is given the status of the command or condition just before it,
 # on purpose: the $? that SC2319 and SC2181 flag is what the check reads.
@@ -19,7 +19,11 @@ setup() {
 #!/usr/bin/env bash
 echo "gh $*" >>"$FAKE_LOG"
 case "$1 $2" in
-  "run list") echo "${FAKE_RUN_ID-4242}" ;;
+  "run list") case "$*" in
+      *"--status failure"*) [ "${FAKE_GH_DOWN:-}" != 1 ] || exit 1; printf '%s' "${FAKE_FAILED_RUNS:-}" ;;
+      *"--status success"*) echo "${FAKE_PASSED_RUN-4242}" ;;
+      *) echo "${FAKE_RUN_ID-4242}" ;;
+    esac ;;
   "run watch") [ "${FAKE_RUN_RESULT:-pass}" = pass ] ;;
   "run view") printf 'ok\n--- FAIL: TestBroken (0.01s)\nFAIL\tscoot/x\n' ;;
   "issue close") : ;;
@@ -32,7 +36,7 @@ H
   chmod +x "$T/bin/gh" "$T/bin/herdr"
   export FAKE_LOG="$T/log" PATH="$T/bin:$PATH" AGENT_STATE="$T/state" \
     INTEGRATION_BRANCH=feat/int LAND_POLL=0
-  unset FAKE_RUN_RESULT FAKE_RUN_ID
+  unset FAKE_RUN_RESULT FAKE_RUN_ID FAKE_PASSED_RUN FAKE_FAILED_RUNS FAKE_GH_DOWN LEDGER_FILE
   : >"$FAKE_LOG"
   git init -q --bare "$T/origin.git"
   git init -q -b feat/int "$T/main"
@@ -130,5 +134,51 @@ git -C "$T/integ" checkout -q -b other
 out=$("$here/land.sh" 7 2>&1); rc=$?
 [ $rc -ne 0 ]; check "integration worktree on another branch: stops" $?
 grep -q 'issue close' "$FAKE_LOG"; [ $? -ne 0 ]; check "other branch: not closed" $?
+
+# 6. Same tree, but the ticket's head has no run that passed: it is run.
+setup
+commit_on "$T/tk" f
+out=$(FAKE_PASSED_RUN="" "$here/land.sh" 7 2>&1); rc=$?
+check "untested head: lands after a run" $rc
+grep -q 'run watch 4242' "$FAKE_LOG"; check "untested head: a run is waited for" $?
+
+# 7. A failed run of the integration branch stops the landing until the
+# ledger has it.
+setup
+commit_on "$T/tk" f
+before=$(pushed feat/int)
+out=$(FAKE_FAILED_RUNS=9001 "$here/land.sh" 7 2>&1); rc=$?
+[ $rc -ne 0 ]; check "unseen failed run: stops" $?
+grep -q 'TestBroken' <<<"$out"; check "unseen failed run: its failed tests are printed" $?
+[ "$(git -C "$T/integ" rev-parse HEAD)" = "$before" ]; check "unseen failed run: nothing merged" $?
+grep -q 'issue close' "$FAKE_LOG"; [ $? -ne 0 ]; check "unseen failed run: not closed" $?
+echo '| TestBroken | why | run 90011 |' >"$AGENT_STATE/flake-ledger.md"
+FAKE_FAILED_RUNS=9001 "$here/integration.sh" >/dev/null 2>&1; [ $? -ne 0 ]; check "another run's id in the ledger does not count" $?
+echo '| TestBroken | why | run 9001 |' >>"$AGENT_STATE/flake-ledger.md"
+out=$(FAKE_FAILED_RUNS=9001 "$here/land.sh" 7 2>&1); rc=$?
+check "failed run in the ledger: lands" $rc
+FAKE_GH_DOWN=1 "$here/integration.sh" >/dev/null 2>&1; [ $? -ne 0 ]; check "a gh that fails is not a branch with no failed run" $?
+
+# 8. Two tickets at once: one run, both closed, each with its own report.
+setup
+git -C "$T/main" worktree add -q -b ticket/8-y "$T/tk8" feat/int
+commit_on "$T/tk" f; commit_on "$T/tk8" h
+printf 'DONE #8\n\n## Owner decisions\n- the owner chose C\n\n## Built\nMore.\n' >"$AGENT_STATE/reports/8.md"
+out=$("$here/land.sh" 7 8 2>&1); rc=$?
+check "two tickets: exits 0" $rc
+[ "$(grep -c 'run watch' "$FAKE_LOG")" = 1 ]; check "two tickets: one run" $?
+grep -q 'issue close 7' "$FAKE_LOG" && grep -q 'issue close 8' "$FAKE_LOG"; check "two tickets: both closed" $?
+grep -q 'the owner chose C' "$FAKE_LOG"; check "comment has Owner decisions" $?
+[ -e "$T/integ/h" ] && [ "$(pushed feat/int)" = "$(git -C "$T/integ" rev-parse HEAD)" ]; check "two tickets: both pushed" $?
+
+# 9. One landing at a time: the second waits until the first lets go.
+setup
+commit_on "$T/tk" f
+( exec 9>"$AGENT_STATE/land.lock"; flock 9; sleep 2; touch "$T/first-done" ) &
+sleep 0.5
+out=$("$here/land.sh" 7 2>&1); rc=$?
+check "second landing goes on afterwards" $rc
+grep -q 'waiting for the landing before this one' <<<"$out" && [ -e "$T/first-done" ]; check "second landing waited" $?
+wait
 
 echo; if [ "$fails" -eq 0 ]; then echo "all passed"; else echo "$fails failed"; exit 1; fi

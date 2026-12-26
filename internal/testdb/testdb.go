@@ -12,7 +12,6 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"database/sql/driver"
-	"encoding/hex"
 	"encoding/pem"
 	"fmt"
 	"os"
@@ -95,12 +94,21 @@ const leftoverAge = 3 * time.Hour
 // checkout or any other, has the name.
 var database = DatabasePrefix + randomID()
 
+// idLetters are the letters of randomID. They have no digit and no vowel: a
+// name is in the messages the tests read, and one of hexadecimal digits once
+// had a test's key, b1, in it.
+const idLetters = "bcdfghjklmnpqrst"
+
+// randomID is ten of idLetters: what makes a name in the tests nobody else's.
 func randomID() string {
-	var b [5]byte
-	if _, err := rand.Read(b[:]); err != nil {
+	b := make([]byte, 10)
+	if _, err := rand.Read(b); err != nil {
 		panic(err)
 	}
-	return hex.EncodeToString(b[:])
+	for i := range b {
+		b[i] = idLetters[int(b[i])%len(idLetters)]
+	}
+	return string(b)
 }
 
 // Database is the database the tests of this binary work in, on SQL Server
@@ -570,7 +578,7 @@ trust_server_certificate: true
 const OracleSchema = "SCOOT_TEST"
 
 // oraclePrefix starts the name of everything a test makes on Oracle; ten
-// hexadecimal digits of the test's own and an underscore follow it.
+// letters of the test's own (randomID) and an underscore follow it.
 const oraclePrefix = "T_"
 
 // dropOracleObjects drops the tables, views and types of the tests' schema
@@ -590,8 +598,8 @@ func dropOracleObjects(ctx context.Context, db *sql.DB, prefix string, olderThan
 		object("FUNCTION", ""),
 		object("TABLE", " CASCADE CONSTRAINTS PURGE"),
 		object("TYPE", " FORCE"),
-		fmt.Sprintf(`SELECT 'USER "' || USERNAME || '" CASCADE' FROM ALL_USERS WHERE REGEXP_LIKE(USERNAME, '^%s[0-9A-F]{10}_') AND `,
-			oraclePrefix) + fmt.Sprintf(named, "USERNAME"),
+		fmt.Sprintf(`SELECT 'USER "' || USERNAME || '" CASCADE' FROM ALL_USERS WHERE REGEXP_LIKE(USERNAME, '^%s[%s]{10}_') AND `,
+			oraclePrefix, strings.ToUpper(idLetters)) + fmt.Sprintf(named, "USERNAME"),
 	} {
 		rows, err := oracleQuery(ctx, db, query)
 		if err != nil {

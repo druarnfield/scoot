@@ -102,7 +102,7 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 			"the release notes": {"## For the release notes", "builds indexes"},
 		}},
 		{"docs/maintainers/merge-on-a-large-target.md", map[string][]string{
-			"measuring again":      {"make measure-merge ROWS=10000000 ROUNDS=3 MEASURE=", "SCOOT_TEST_MSSQL_MEMORY_MB=16384", "COMPOSE_PROJECT_NAME"},
+			"measuring again":      {"make measure-merge DATABASE_SET=2 ROWS=10000000 ROUNDS=3 MEASURE=", "SCOOT_TEST_MSSQL_MEMORY_MB=16384"},
 			"each target":          {"Heap", "Index on the key", "Index on the date, then the key"},
 			"each source":          {"### SQL Server", "### Oracle", "nullable", "NOT NULL"},
 			"what was not covered": {"## What was not measured"},
@@ -226,7 +226,7 @@ func TestDocsCoverTheSSASSource(t *testing.T) {
 			"CI jobs":          {"SSAS paths", "SSAS live", "Race detector"},
 			"windows job":      {"Windows build and tests", "windows-2025", "scoot.exe", ".gitattributes", "not pinned"},
 			"windows pipeline": {"scripts/windows-runner/setup.ps1", "SCOOT_EXE", "one SQL Server pipeline", "tested on Linux only", "A pipeline under `encrypt: strict`"},
-			"required check":   {"required status checks", "Owed by the owner", "touched.sh"},
+			"required check":   {"required status checks", "touched.sh"},
 			"VM targets":       {"make test-ssas-parity", "--file-variables", "every address it resolves to"},
 			"check 8":          {"has run only against the fake"},
 			"yardsticks":       {"only the Oracle read floor installs it, at test time and on purpose"},

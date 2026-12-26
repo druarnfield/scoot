@@ -25,7 +25,7 @@ services:
       MSSQL_PID: Developer
       MSSQL_SA_PASSWORD: ${SCOOT_TEST_DB_PASSWORD:-Scoot-test-0nly}
       # More only for a measurement that says so, and on a set of its own:
-      # another value recreates the container, for every worktree that uses it.
+      # another value means another container (DATABASE_SET in the Makefile).
       MSSQL_MEMORY_LIMIT_MB: "${SCOOT_TEST_MSSQL_MEMORY_MB:-3072}"
     ports:
       - "127.0.0.1:${SCOOT_TEST_MSSQL_PORT:-11433}:1433"
