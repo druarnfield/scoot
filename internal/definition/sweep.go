@@ -31,6 +31,12 @@ func IsKeyTable(name string) bool { return strings.HasSuffix(name, keyTableSuffi
 // so each is compared as the target compares it. below, whose type is
 // belowType, holds the watermark as the source has it, which the target's
 // column may have rounded.
+//
+// The server may not join them row by row. It can expect next to nothing to be
+// found where much is, and then looked up each row that was: on a heap that is
+// a scan of the target for each, whose pages grow with the square of the rows.
+// Half a million rows of which 1% were different took it 24.5 million pages
+// and 91 seconds (#330). A hash or a merge join reads the target twice.
 func MissingOrDifferent(target, keys Table, key []string, watermark, below, belowType string) string {
 	held := same("t", "k", key)
 	end := func(of string) string {
@@ -38,7 +44,7 @@ func MissingOrDifferent(target, keys Table, key []string, watermark, below, belo
 	}
 	return fmt.Sprintf("SELECT COUNT_BIG(*), COALESCE(SUM(v.missing), 0), %s, %s FROM (SELECT k.%s AS below, "+
 		"CASE WHEN EXISTS (SELECT 1 FROM %[4]s AS t WHERE %[5]s) THEN CAST(0 AS bigint) ELSE CAST(1 AS bigint) END AS missing "+
-		"FROM %[6]s AS k WHERE k.%[3]s IS NOT NULL AND NOT EXISTS (SELECT 1 FROM %[4]s AS t WHERE %[5]s AND %[7]s)) AS v",
+		"FROM %[6]s AS k WHERE k.%[3]s IS NOT NULL AND NOT EXISTS (SELECT 1 FROM %[4]s AS t WHERE %[5]s AND %[7]s)) AS v OPTION (HASH JOIN, MERGE JOIN)",
 		end("MIN"), end("MAX"), sqltext.Bracket(below), target.Quoted(), held, keys.Quoted(), same("t", "k", []string{watermark}))
 }
 

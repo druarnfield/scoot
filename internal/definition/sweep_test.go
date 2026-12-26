@@ -67,7 +67,7 @@ func TestTheStatementsOfASweep(t *testing.T) {
 		want := "SELECT COUNT_BIG(*), COALESCE(SUM(v.missing), 0), " + strings.Replace(text, "%s", "MIN", 1) + ", " + strings.Replace(text, "%s", "MAX", 1) +
 			" FROM (SELECT k.[scoot_swept] AS below, CASE WHEN EXISTS (SELECT 1 FROM [dw].[stg].[orders] AS t WHERE " + held + ") THEN CAST(0 AS bigint) ELSE CAST(1 AS bigint) END AS missing" +
 			" FROM [dw].[stg].[scoot_load_orders$keys] AS k WHERE k.[scoot_swept] IS NOT NULL" +
-			" AND NOT EXISTS (SELECT 1 FROM [dw].[stg].[orders] AS t WHERE " + held + " AND t.[Changed At] = k.[Changed At])) AS v"
+			" AND NOT EXISTS (SELECT 1 FROM [dw].[stg].[orders] AS t WHERE " + held + " AND t.[Changed At] = k.[Changed At])) AS v OPTION (HASH JOIN, MERGE JOIN)"
 		if got := definition.MissingOrDifferent(target, keys, key, "Changed At", "scoot_swept", typ); got != want {
 			t.Errorf("MissingOrDifferent, %s:\n got %s\nwant %s", typ, got, want)
 		}
