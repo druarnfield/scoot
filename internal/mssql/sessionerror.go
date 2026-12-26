@@ -13,6 +13,7 @@ import (
 
 	mssqldb "github.com/microsoft/go-mssqldb"
 
+	"github.com/druarnfield/scoot/internal/duck"
 	"github.com/druarnfield/scoot/internal/mssql/encoder"
 	"github.com/druarnfield/scoot/internal/numtext"
 )
@@ -100,7 +101,9 @@ func failed(ctx context.Context, cfg Config, err error, at doing) error {
 	case at == connecting:
 		return &Error{Text: fmt.Sprintf("could not connect to %s: %v", where, err), Cause: err}
 	case lost(err):
-		return &Error{Text: fmt.Sprintf("the connection to %s was lost", where), Cause: err}
+		text := fmt.Sprintf("the connection to %s was lost", where)
+		duck.TraceLost(ctx, text, err.Error())
+		return &Error{Text: text, Cause: err}
 	}
 	return &Error{Text: err.Error(), Cause: err}
 }

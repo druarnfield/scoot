@@ -44,3 +44,11 @@ The alternative was to relay each driver's own text, as scoot relayed the extens
 - **Why.** The quoted value is what whoever mends the pipeline needs, and taking it out would mean matching a server's message on text for two error numbers, which this ADR keeps to a minimum.
 - **The consequence.** A run's error text, and so its log and the row in the state schema, can hold part of a cell value when the server put it there. `docs/operations.md` says so. Scoot's own refusals, a decoder's or the encoder's, still name the column and the kind of fault and never the value.
 - **`godebug x509negativeserial=1` stays in `go.mod`,** decided the same day: a SQL Server 2017 whose self-made certificate has a negative serial number is reached as it was through the extension.
+
+## Amendment: the driver's reason for a lost connection goes to the debug log
+
+*Added 26 December 2026, decided with the owner (#312).*
+
+- **A connection lost under a statement is still worded by scoot, without the driver's reason,** for the reasons above. The reason is now written to the debug log, in a line that ends `the driver's reason:` and the driver's text. Before, it was kept nowhere, and a load that lost its connection once could not be explained.
+- **Oracle and SQL Server alike,** the control transaction's keep-alive included. An SSAS source's error already gives it.
+- **At `debug` only,** where the SQL statements are too. Passwords are redacted there as everywhere.

@@ -398,7 +398,7 @@ What to expect:
 - **A refused login** is SQL Server's error 18456. It is remembered for the run: scoot does not try that source's login again for another pipeline, so a wrong password is one bad login. Every other failure to connect says "could not connect", a database that cannot be opened and a locked or expired login (18486, 18487, 18488, not tested) included, and is tried again for each pipeline. Nothing is retried within a pipeline run.
 - **A column scoot cannot read** (a `sql_variant`, a CLR type such as `geography`, or a `char`, `varchar` or `text` column of a query in a collation that is not `_UTF8`) is refused by `plan` and `run` by its name before a row is read, as before.
 - **Cancel.** A cancelled run returns promptly, whether SQL Server was still working on the statement or sending rows: the driver tells the server to stop.
-- **A lost connection** fails the extract, saying how many rows had arrived.
+- **A lost connection** fails the extract, saying how many rows had arrived. A connection to the environment that is lost fails the load or the apply. The message does not say why the connection went: run with `--log-level debug`, and the log has the driver's own reason, for Oracle too.
 - **Speed.** An extract is one statement on one connection, read in one stream. The build is held to 1.25 times the time the `mssql` extension took on the same table, measured on a CI runner. That is what the build is held to, not a promise for your tables.
 
 Tested: SQL Server 2019 and 2017, in CI. Not tested: a locked or expired login, a table the account has no privilege on, and a server whose messages are not in English.
