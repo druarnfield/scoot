@@ -529,7 +529,7 @@ Both are written in the control transaction, so only for a pipeline run that suc
 
 The six `sweep_` columns were added by #329, for #321.
 
-- **`sweep_compared`** (`bigint`) is the rows of the source whose key and watermark column were read: every row the source query returns.
+- **`sweep_compared`** (`bigint`) is the rows of the source whose key and watermark column were read: every row the source query returns, and under `duplicate_keys: newest` the newest of each key, since the older versions are not compared (#326).
 - **`sweep_missing`** and **`sweep_different`** (`bigint`) are the rows below the start of the ordinary read whose key the target lacked, and those it held with another value in the watermark column.
 - **`sweep_not_at_source`** (`bigint`) is the target's rows whose key no row of the source had.
 - **`sweep_ranges`** (`int`) is how many ranges of the watermark column were read again; 0 where nothing was missing or different.

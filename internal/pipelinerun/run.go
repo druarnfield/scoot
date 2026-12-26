@@ -50,7 +50,7 @@ type Request struct {
 	// none was. Such a run is no Reread: it has not read every key of the
 	// source.
 	RereadFrom string
-	// Sweep says a sweep was asked for: a merge that reads a table on from a
+	// Sweep says a sweep was asked for: a merge that reads on from a
 	// recorded watermark first compares the key and the watermark column of
 	// every source row with its target.
 	Sweep bool

@@ -89,7 +89,8 @@ type PipelineResult struct {
 // RunSweep is what the sweep of one pipeline run compared and found.
 type RunSweep struct {
 	// Compared is the rows of the source whose key and watermark column were
-	// read: every row the source query returns.
+	// read: every row the source query returns, or the newest of each key
+	// where the merge keeps that one.
 	Compared int64 `json:"compared"`
 	// Missing is the rows below the start of the ordinary read whose key the
 	// target does not hold, and Different those whose key it holds with
