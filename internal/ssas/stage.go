@@ -152,8 +152,7 @@ type extractTable struct {
 	columns []xmla.Column
 	how     Staging
 	// first is that chunk value, and fixes what a message calls it: the first
-	// chunk value, or the first with a row when MDX chunks before it had none,
-	// or the last when none has.
+	// chunk value, or the first with a row when MDX chunks before it had none.
 	first ChunkValue
 	fixes string
 }

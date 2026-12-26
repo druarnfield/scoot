@@ -58,6 +58,17 @@ func ForHistory(def Definition, key []string) HistoryEntry {
 	return entry
 }
 
+// KeepSourceTypes gives the columns of these names the source type an earlier
+// entry has for them: they were taken from the target, and no source said a
+// type for them this time.
+func (e HistoryEntry) KeepSourceTypes(from HistoryEntry, names []string) {
+	for _, name := range names {
+		if was, now := from.column(name), e.column(name); was != nil && now != nil {
+			now.SourceType = was.SourceType
+		}
+	}
+}
+
 // historyDocument1 is a document of format 1. A key that may be left out is
 // left out when there is nothing to say. A pointer tells a missing key from
 // an empty value.

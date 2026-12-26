@@ -210,12 +210,18 @@ type ssasQuery struct {
 	query     Query
 	chunked   *ssas.Chunked
 	statement *ssas.Statement
+	// added are the columns the statement was given, the first it has.
+	added []definition.Column
 }
 
 func (q *ssasQuery) columns() []source.Column { return q.statement.Columns() }
 
-func (q *ssasQuery) lacksRowAxis() bool        { return q.statement.LacksRowAxis() }
-func (q *ssasQuery) addRowAxis(names []string) { q.statement.AddRowAxis(names) }
+func (q *ssasQuery) noRow() bool { return q.statement.NoRow() }
+
+func (q *ssasQuery) addColumns(columns []definition.Column) {
+	q.added = columns
+	q.statement.AddColumns(definition.Definition{Columns: columns}.Names())
+}
 
 // extract stages the columns under their target column names, by the function
 // a decision names them with: names it refuses have blocked the pipeline. A
@@ -232,8 +238,30 @@ func (q *ssasQuery) extract(ctx context.Context, duckTable string) (int64, error
 	if !q.chunked.Whole {
 		how.Conversions = conversions(names, q.query.Overrides)
 	}
+	if q.added != nil {
+		how.Conversions = q.asTarget(names, how.Conversions)
+	}
 	rows, err := q.chunked.Stage(ctx, q.statement, q.source.db, duckTable, how)
 	return rows, ssasFailure(err)
+}
+
+// asTarget is the conversions with one for each added column, a string with no
+// value, to the target's type for it: the extract table then has the types the
+// target's definition is checked and loaded by. A column whose type an override
+// declares is converted to that instead, here or in the check stage.
+func (q *ssasQuery) asTarget(names []string, conversions []*ssas.Conversion) []*ssas.Conversion {
+	out := make([]*ssas.Conversion, len(names))
+	copy(out, conversions)
+	for i, c := range q.added {
+		if _, overridden := overrideType(names[i], q.query.Overrides); overridden {
+			continue
+		}
+		// One that does not parse states a collation, and stays a string.
+		if t, err := definition.ParseWritableType(c.Type); err == nil {
+			out[i] = &ssas.Conversion{Type: t.String(), DuckDB: t.DuckDB()}
+		}
+	}
+	return out
 }
 
 // close closes the connection: the server started on the rows as soon as it

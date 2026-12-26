@@ -3,6 +3,7 @@ package local_test
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -102,19 +103,20 @@ func TestVMAMergeLoadsAndReloadsTheRightRows(t *testing.T) {
 	}
 }
 
-// An MDX chunk with no row from real SSAS servers of both modes (#306), by the
-// product's category, of which the components have no internet sales. Empty
-// first and in the middle, the other chunks load; when every chunk is empty a
-// merge changes nothing and a full pipeline fails. With NON EMPTY on the column
-// axis too the chunk has no column and is refused, and what the error says to
-// do is what the other statements here do. `make test-ssas-dropped` runs it.
-func TestVMAnMDXChunkWithNoRowIsAnEmptyChunk(t *testing.T) {
-	// The columns, %s, may be given NON EMPTY.
+// An MDX statement with no row from real SSAS servers of both modes (#306, #308,
+// #309), by the product's category, of which the components have no internet
+// sales, with NON EMPTY on the row axis, on both and on the column axis alone.
+// A chunk with no row, first and in the middle, is empty and the others load.
+// When every chunk is, or the whole statement has no row, a merge changes
+// nothing, a full pipeline fails, and one that allows an empty extract empties
+// its target, whose definition stays. `make test-ssas-dropped` runs it.
+func TestVMAnMDXStatementWithNoRowIsEmpty(t *testing.T) {
+	// The columns and the rows may each be given NON EMPTY.
 	const (
-		tabular = `SELECT %s {[Measures].[Internet Total Units]} ON COLUMNS, NON EMPTY` +
+		tabular = `SELECT %s {[Measures].[Internet Total Units]} ON COLUMNS, %s` +
 			` EXISTS([Product].[Product Subcategory Name].[Product Subcategory Name].MEMBERS, [Product].[Product Category Name].&[<<chunk:raw>>])` +
 			` * [Date].[Calendar Year].[Calendar Year].MEMBERS ON ROWS FROM [Adventure Works Internet Sales Model]`
-		cube = `SELECT %s {[Measures].[Internet Order Quantity]} ON COLUMNS, NON EMPTY` +
+		cube = `SELECT %s {[Measures].[Internet Order Quantity]} ON COLUMNS, %s` +
 			` EXISTS([Product].[Subcategory].[Subcategory].MEMBERS, [Product].[Category].&[<<chunk>>])` +
 			` * [Date].[Calendar Year].[Calendar Year].MEMBERS ON ROWS FROM [Adventure Works]`
 	)
@@ -123,52 +125,63 @@ func TestVMAnMDXChunkWithNoRowIsAnEmptyChunk(t *testing.T) {
 		statement, key       string
 		sold, first, between string // chunk values, the last two with an empty chunk
 		none                 string
+		value                string // the empty chunk's, for the statement read whole
 	}{
 		{xmlatest.Tabular, tabular, "[product subcategory name, calendar year]", "text, values: [Bikes, Clothing]",
-			"text, values: [Components, Bikes, Clothing]", "text, values: [Bikes, Components, Clothing]", "text, values: [Components]"},
+			"text, values: [Components, Bikes, Clothing]", "text, values: [Bikes, Components, Clothing]", "text, values: [Components]", "Components"},
 		{xmlatest.Multidimensional, cube, "[subcategory, calendar year]", "integer, values: [1, 3]",
-			"integer, values: [2, 1, 3]", "integer, values: [1, 2, 3]", "integer, values: [2]"},
+			"integer, values: [2, 1, 3]", "integer, values: [1, 2, 3]", "integer, values: [2]", "2"},
 	} {
-		t.Run(string(s.mode), func(t *testing.T) {
-			c := &cubeOnVM{cube: cubeOn(t, xmlatest.OnVM(t, s.mode)), language: "mdx"}
-			rowsOnly, both := fmt.Sprintf(s.statement, ""), fmt.Sprintf(s.statement, "NON EMPTY")
-			chunks := func(values string) string { return "chunks: {type: " + values + "}\n" }
-			merge := "strategy: merge\nkey: " + s.key + "\n"
+		for name, on := range map[string][2]string{"on rows": {"", "NON EMPTY"}, "on both": {"NON EMPTY", "NON EMPTY"}, "on columns": {"NON EMPTY", ""}} {
+			t.Run(fmt.Sprintf("%s, NON EMPTY %s", s.mode, name), func(t *testing.T) {
+				c := &cubeOnVM{cube: cubeOn(t, xmlatest.OnVM(t, s.mode)), language: "mdx"}
+				statement := fmt.Sprintf(s.statement, on[0], on[1])
+				chunks := func(values string) string { return "chunks: {type: " + values + "}\n" }
+				merge := "strategy: merge\nkey: " + s.key + "\n"
 
-			c.pipeline(t, "whole", rowsOnly, chunks(s.sold)+"strategy: full\n")
-			for _, values := range []string{s.first, s.between} {
-				c.pipeline(t, "sales", rowsOnly, chunks(values)+merge)
+				c.pipeline(t, "whole", statement, chunks(s.sold)+"strategy: full\n")
+				for _, values := range []string{s.first, s.between} {
+					c.pipeline(t, "sales", statement, chunks(values)+merge)
+					result, err := c.run(t)
+					if err != nil || outcomes(result) != "sales:succeeded whole:succeeded" {
+						t.Fatalf("%v, %s", err, reasons(result))
+					}
+					if rows := *result.Pipelines[1].RowsInserted; rows == 0 {
+						t.Error("the chunks with rows have none")
+					} else {
+						c.holdTheSame(t, rows)
+					}
+				}
+
+				// Every chunk empty, and then the same statement with no chunks.
+				definition := targetColumns(t, c.f, "sales")
+				unsold := strings.NewReplacer("<<chunk:raw>>", s.value, "<<chunk>>", s.value).Replace(statement)
+				for _, read := range [][2]string{{statement, chunks(s.none)}, {unsold, ""}} {
+					c.pipeline(t, "sales", read[0], read[1]+merge)
+					c.pipeline(t, "whole", read[0], read[1]+"strategy: full\n")
+					result, err := c.run(t)
+					if err != nil || outcomes(result) != "sales:succeeded whole:empty_extract" {
+						t.Fatalf("%v, %s", err, reasons(result))
+					}
+					if got := summary(result.Pipelines[0]); got != "0 0 0 null" {
+						t.Errorf("the merge's change summary is %s, want nothing changed", got)
+					}
+				}
+				c.pipeline(t, "whole", unsold, "strategy: full\nallow_empty: true\n")
 				result, err := c.run(t)
 				if err != nil || outcomes(result) != "sales:succeeded whole:succeeded" {
 					t.Fatalf("%v, %s", err, reasons(result))
 				}
-				if rows := *result.Pipelines[1].RowsInserted; rows == 0 {
-					t.Error("the chunks with rows have none")
-				} else {
-					c.holdTheSame(t, rows)
+				if rows := c.f.Query("SELECT COUNT(*) FROM " + c.f.Table("whole"))[0][0]; mssql.Int(rows) != 0 {
+					t.Errorf("the emptied target holds %v rows", rows)
 				}
-			}
-
-			c.pipeline(t, "sales", rowsOnly, chunks(s.none)+merge)
-			c.pipeline(t, "whole", rowsOnly, chunks(s.none)+"strategy: full\n")
-			result, err := c.run(t)
-			if err != nil || outcomes(result) != "sales:succeeded whole:empty_extract" {
-				t.Fatalf("%v, %s", err, reasons(result))
-			}
-			if got := summary(result.Pipelines[0]); got != "0 0 0 null" {
-				t.Errorf("the merge's change summary is %s, want nothing changed", got)
-			}
-
-			c.pipeline(t, "sales", both, chunks(s.between)+merge)
-			c.pipeline(t, "whole", both, chunks(s.first)+"strategy: full\n")
-			result, err = c.run(t)
-			if err != nil || outcomes(result) != "sales:extract_failed whole:source_metadata_failed" {
-				t.Fatalf("%v, %s", err, reasons(result))
-			}
-			for _, p := range result.Pipelines {
-				says(t, p.Error.Message, "returned no row", "NON EMPTY on the column axis", "take it off")
-			}
-		})
+				for _, table := range []string{"sales", "whole"} {
+					if got := targetColumns(t, c.f, table); !slices.Equal(got, definition) {
+						t.Errorf("the columns of %s are %q, and were %q", table, got, definition)
+					}
+				}
+			})
+		}
 	}
 }
 

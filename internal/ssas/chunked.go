@@ -43,7 +43,7 @@ type Chunked struct {
 	// one, and Finished is not told of it.
 	Whole bool
 	// MDX says the statements are MDX, whose schema block with no row lacks
-	// the columns of the row axis (empty.go).
+	// the columns of an axis, or of both (empty.go).
 	MDX bool
 	// Once says a failed attempt at the first chunk value's schema block is
 	// not tried again: `plan` reads it once.
@@ -93,8 +93,9 @@ func (c *Chunked) tries(chunk Chunk) *tries {
 // block is read: it is the one whose columns the extract table has, and the
 // one `plan` reads the columns of. An MDX chunk with no row does not say all
 // of its columns: it is passed over for the next one, up to the last, and
-// LacksRowAxis then says so of the statement returned. An attempt that fails is tried again as any attempt at a chunk is, unless
-// Once, and the attempts it took to open the connection count with it.
+// NoRow then says so of the statement returned. An attempt that fails is tried
+// again as any attempt at a chunk is, unless Once, and the attempts it took to
+// open the connection count with it.
 func (c *Chunked) Begin(ctx context.Context, conn *Connection) (*Statement, error) {
 	for i, chunk := range c.Chunks {
 		c.at, c.first = i, c.tries(chunk)
@@ -129,7 +130,7 @@ func (c *Chunked) begin(ctx context.Context, conn *Connection, chunk Chunk) (*St
 	if err != nil {
 		return nil, err
 	}
-	if c.MDX && !c.Whole && !hasRowAxis(st.rows.Columns()) {
+	if c.MDX && lacksAxis(st.rows.Columns()) {
 		if st.empty, err = st.noRow(); err != nil {
 			st.Close()
 			return nil, err
@@ -142,10 +143,7 @@ func (c *Chunked) begin(ctx context.Context, conn *Connection, chunk Chunk) (*St
 // returned and how its columns are staged.
 func (c *Chunked) table(first *Statement, how Staging) *extractTable {
 	t := &extractTable{columns: first.schema(), how: how, first: c.Chunks[c.at].Value, fixes: "the first chunk value"}
-	switch {
-	case first.empty && c.at > 0:
-		t.fixes = "the last chunk value"
-	case c.at > 0:
+	if c.at > 0 {
 		t.fixes = "the first chunk value with a row"
 	}
 	return t
