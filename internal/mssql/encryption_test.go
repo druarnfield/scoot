@@ -220,13 +220,17 @@ func TestARefusedHandshakeIsToldByTheSettingInForce(t *testing.T) {
 			[]string{"encrypt is disable", "set encrypt to mandatory"}, append(noAdviceOnCertificates, "tls_min", "strict")},
 		"no key, to the same server": {mssql.Config{Host: "127.0.0.1", Port: forcing, User: "u", Password: "pw-of-nobody"},
 			nil, append(noAdviceOnCertificates, "tls_min", "strict", "encrypt is")},
+		// The stand-in hangs up on the TLS hello, as SQL Server 2019 does on
+		// one whose lowest version is above its own. The real server is not
+		// asked: on Linux each such refusal can end a session of anyone's, a
+		// load included, up to half a minute later (#282).
+		"tls_min above the server's": {mssql.Config{Host: "127.0.0.1", Port: forcing, User: "u", Password: "pw-of-nobody", TLSMin: "1.3"},
+			[]string{"tls_min is 1.3"}, append(noAdviceOnCertificates, "encrypt is")},
 	})
 	if _, have := testdb.MSSQL(""); !have {
 		t.Skip("the rest needs SQL Server 2019")
 	}
 	refused(t, map[string]refusal{
-		"tls_min above the server's": {environment(t, func(c *mssql.Config) { c.TLSMin = "1.3" }),
-			[]string{"tls_min is 1.3"}, append(noAdviceOnCertificates, "encrypt is")},
 		"strict, to a server without it": {environment(t, func(c *mssql.Config) { c.TrustServerCertificate, c.Encrypt = false, "strict" }),
 			[]string{"encrypt is strict", "SQL Server 2022"}, append(noAdviceOnCertificates, "tls_min")},
 	})
