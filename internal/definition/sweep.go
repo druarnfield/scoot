@@ -21,25 +21,44 @@ func KeyTable(target Table) Table { return beside(target, keyTableSuffix) }
 // IsKeyTable says a table's name is a key table's.
 func IsKeyTable(name string) bool { return strings.HasSuffix(name, keyTableSuffix) }
 
-// MissingOrDifferent is the query of what a sweep found: the rows of a key
-// table with a value in the column below whose key the target does not hold,
-// which are missing, or holds with another value of the watermark column or
-// none, which are different. Its one row is how many such rows there are, how
-// many of them are missing, and the lowest and the highest value of below
-// among them as text, NULL when there are none. key and watermark are columns
-// of both tables, as they spell them: the key table's types are the target's,
-// so each is compared as the target compares it. below, whose type is
-// belowType, holds the watermark as the source has it, which the target's
-// column may have rounded.
-func MissingOrDifferent(target, keys Table, key []string, watermark, below, belowType string) string {
+// Found is the query of what a sweep found, as the ranges of the watermark
+// column to read again, at most `most` of them, a row for each from the lowest
+// on: its two ends as text, how many rows in it were found, and how many of
+// those are missing. A row of a key table with a value in the column below is
+// found when the target does not hold its key, which is missing, or holds it
+// with another value of the watermark column or none, which is different.
+// There is no row where nothing was found.
+//
+// A range is read whole, so the rows between two found rows that are not
+// found themselves are read for nothing. Two found values with no such row
+// between them are in one range. Where that leaves more ranges than most,
+// the gaps with the most such rows stay apart and the others are joined, so
+// that the fewest rows are read. A gap is measured in rows of the key table,
+// and not by how far apart its ends are.
+//
+// key and watermark are columns of both tables, as they spell them: the key
+// table's types are the target's, so each is compared as the target compares
+// it. below, whose type is belowType, holds the watermark as the source has
+// it, which the target's column may have rounded.
+func Found(target, keys Table, key []string, watermark, below, belowType string, most int) string {
 	held := same("t", "k", key)
 	end := func(of string) string {
-		return fmt.Sprintf("CONVERT(nvarchar(60), %s(v.below)%s)", of, writtenStyle(belowType))
+		return fmt.Sprintf("CONVERT(nvarchar(60), %s(r.below)%s)", of, writtenStyle(belowType))
 	}
-	return fmt.Sprintf("SELECT COUNT_BIG(*), COALESCE(SUM(v.missing), 0), %s, %s FROM (SELECT k.%s AS below, "+
-		"CASE WHEN EXISTS (SELECT 1 FROM %[4]s AS t WHERE %[5]s) THEN CAST(0 AS bigint) ELSE CAST(1 AS bigint) END AS missing "+
-		"FROM %[6]s AS k WHERE k.%[3]s IS NOT NULL AND NOT EXISTS (SELECT 1 FROM %[4]s AS t WHERE %[5]s AND %[7]s)) AS v",
-		end("MIN"), end("MAX"), sqltext.Bracket(below), target.Quoted(), held, keys.Quoted(), same("t", "k", []string{watermark}))
+	return fmt.Sprintf("WITH k AS (SELECT k.%[1]s AS below, "+
+		"CASE WHEN EXISTS (SELECT 1 FROM %[2]s AS t WHERE %[3]s AND %[4]s) THEN CAST(0 AS bigint) ELSE CAST(1 AS bigint) END AS found, "+
+		"CASE WHEN EXISTS (SELECT 1 FROM %[2]s AS t WHERE %[3]s) THEN CAST(0 AS bigint) ELSE CAST(1 AS bigint) END AS missing "+
+		"FROM %[5]s AS k WHERE k.%[1]s IS NOT NULL), "+
+		// Each value of below: the rows found at it, and the rows there are.
+		"v AS (SELECT below, SUM(found) AS found, SUM(missing) AS missing, COUNT_BIG(*) AS n FROM k GROUP BY below), "+
+		// The rows so far at values where nothing was found.
+		"c AS (SELECT below, found, missing, SUM(CASE WHEN found = 0 THEN n ELSE 0 END) OVER (ORDER BY below ROWS UNBOUNDED PRECEDING) AS held FROM v), "+
+		// The gap below each found value: the rows between it and the found value before.
+		"f AS (SELECT below, found, missing, held - LAG(held) OVER (ORDER BY below) AS gap FROM c WHERE found > 0), "+
+		"g AS (SELECT below, found, missing, gap, ROW_NUMBER() OVER (ORDER BY gap DESC, below) AS widest FROM f), "+
+		"r AS (SELECT below, found, missing, SUM(CASE WHEN gap IS NULL OR (gap > 0 AND widest < %[6]d) THEN 1 ELSE 0 END) OVER (ORDER BY below ROWS UNBOUNDED PRECEDING) AS part FROM g) "+
+		"SELECT %[7]s, %[8]s, SUM(r.found), SUM(r.missing) FROM r GROUP BY r.part ORDER BY MIN(r.below)",
+		sqltext.Bracket(below), target.Quoted(), held, same("t", "k", []string{watermark}), keys.Quoted(), most, end("MIN"), end("MAX"))
 }
 
 // DeleteHeld is the statement that deletes from a load table the rows with a

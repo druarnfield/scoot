@@ -456,9 +456,42 @@ func TestARangeIsReadBesidesTheRowsFromTheStart(t *testing.T) {
 			t.Errorf("Oracle %s:\n got %s\nwant it to end %s", c.column.Type, got, want)
 		}
 	}
+	// After the column changed type within its family the start, which was
+	// read as the old type, is cut down to the new one. The ends of a range
+	// were read from the column as it is now, and are written as its type has
+	// them.
+	changed := source.Column{Name: "c", Type: "datetime"}
+	got := source.SQLServerSelect(object, []source.Column{changed}, &source.Start{Column: changed, Value: start[:20] + "123456", ReadAs: "datetime2(7)", Also: []source.Range{{Low: low, High: high}}})
+	if want := "SELECT [c] FROM [dbo].[orders] WHERE [c] >= CAST(CAST(N'" + start[:20] + "120000' AS datetime2(6)) AS datetime) OR ([c] >= CAST(CAST(N'" + low + "' AS datetime2(6)) AS datetime) AND [c] <= CAST(CAST(N'" + high + "' AS datetime2(6)) AS datetime))"; got != want {
+		t.Errorf("SQL Server, a datetime that was a datetime2(7):\n got %s\nwant %s", got, want)
+	}
+	whole := source.Column{Name: "c", Type: "int"}
+	got = source.SQLServerSelect(object, []source.Column{whole}, &source.Start{Column: whole, Value: "10.99", ReadAs: "decimal(9,2)", Also: []source.Range{{Low: "-20", High: "1"}}})
+	if want := "SELECT [c] FROM [dbo].[orders] WHERE [c] >= CAST(N'10' AS int) OR ([c] >= CAST(N'-20' AS int) AND [c] <= CAST(N'1' AS int))"; got != want {
+		t.Errorf("SQL Server, an int that was a decimal:\n got %s\nwant %s", got, want)
+	}
+	// An Oracle NUMBER that has no precision now is rounded as it is read,
+	// whatever it was when the start was recorded: each end gives that back.
+	rounded := source.Column{Name: "C", Type: "NUMBER", Unconstrained: true}
+	got = source.OracleSelect(ora, []source.Column{rounded}, &source.Start{Column: rounded, Value: "10.49", ReadAs: "NUMBER(10,2)", Also: []source.Range{{Low: "-20.99", High: "1.51"}}})
+	if want := ` WHERE "C" >= 10.49 OR ("C" >= -20.99 - 5E-11 AND "C" <= 1.51 + 5E-11)`; !strings.HasSuffix(got, want) {
+		t.Errorf("Oracle, a NUMBER that was a NUMBER(10,2):\n got %s\nwant it to end %s", got, want)
+	}
+	// And one with three places now, whose start was rounded as it was read,
+	// is not: its ends are the column's own values.
+	places := source.Column{Name: "C", Type: "NUMBER", Precision: 20, Scale: 3}
+	got = source.OracleSelect(ora, []source.Column{places}, &source.Start{Column: places, Value: "2.0005000000", ReadAs: "NUMBER", Also: []source.Range{{Low: "1.000", High: "1.999"}}})
+	if want := ` WHERE "C" >= 2.000 OR ("C" >= 1.000 AND "C" <= 1.999)`; !strings.HasSuffix(got, want) {
+		t.Errorf("Oracle, a NUMBER(20,3) that was a NUMBER:\n got %s\nwant it to end %s", got, want)
+	}
+	stamp := source.Column{Name: "C", Type: "TIMESTAMP(9)"}
+	got = source.OracleSelect(ora, []source.Column{stamp}, &source.Start{Column: stamp, Value: start, ReadAs: "TIMESTAMP(6)", Also: []source.Range{{Low: low, High: high}}})
+	if want := ` WHERE "C" >= ` + timestamp(start) + ` OR ("C" >= ` + timestamp(low) + ` AND "C" <= TO_TIMESTAMP('` + high + `999', 'YYYY-MM-DD HH24:MI:SS.FF9'))`; !strings.HasSuffix(got, want) {
+		t.Errorf("Oracle, a TIMESTAMP(9) that was a TIMESTAMP(6):\n got %s\nwant it to end %s", got, want)
+	}
 	// Two ranges are two more alternatives.
 	id := source.Column{Name: "c", Type: "int"}
-	got := source.SQLServerSelect(object, []source.Column{id}, &source.Start{Column: id, Value: "100", Also: []source.Range{{Low: "1", High: "2"}, {Low: "7", High: "7"}}})
+	got = source.SQLServerSelect(object, []source.Column{id}, &source.Start{Column: id, Value: "100", Also: []source.Range{{Low: "1", High: "2"}, {Low: "7", High: "7"}}})
 	if want := "SELECT [c] FROM [dbo].[orders] WHERE [c] >= CAST(N'100' AS int) OR ([c] >= CAST(N'1' AS int) AND [c] <= CAST(N'2' AS int)) OR ([c] >= CAST(N'7' AS int) AND [c] <= CAST(N'7' AS int))"; got != want {
 		t.Errorf("two ranges:\n got %s\nwant %s", got, want)
 	}

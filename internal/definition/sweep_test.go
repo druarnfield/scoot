@@ -53,23 +53,30 @@ func TestTheKeyTableIsNamedForItsTarget(t *testing.T) {
 // The comparison of a sweep is made on the server, where a key and a
 // watermark value are compared as the target compares them. Only a row with a
 // value in the column below is compared: that column holds the watermark as
-// the source has it, of a row below the start of the ordinary read.
+// the source has it, of a row below the start of the ordinary read. What was
+// found comes back as ranges of that column, no more than the number given.
 func TestTheStatementsOfASweep(t *testing.T) {
 	target := definition.Table{Database: "dw", Schema: "stg", Name: "orders"}
 	keys, load := definition.KeyTable(target), definition.LoadTable(target)
 	key := []string{"Region", "odd ] id"}
 	const held = "t.[Region] = k.[Region] AND t.[odd ]] id] = k.[odd ]] id]"
 	for typ, text := range map[string]string{
-		"datetime2(6)":  "CONVERT(nvarchar(60), %s(v.below), 121)",
-		"decimal(38,2)": "CONVERT(nvarchar(60), %s(v.below))",
-		"binary(8)":     "CONVERT(nvarchar(60), %s(v.below), 2)",
+		"datetime2(6)":  "CONVERT(nvarchar(60), %s(r.below), 121)",
+		"decimal(38,2)": "CONVERT(nvarchar(60), %s(r.below))",
+		"binary(8)":     "CONVERT(nvarchar(60), %s(r.below), 2)",
 	} {
-		want := "SELECT COUNT_BIG(*), COALESCE(SUM(v.missing), 0), " + strings.Replace(text, "%s", "MIN", 1) + ", " + strings.Replace(text, "%s", "MAX", 1) +
-			" FROM (SELECT k.[scoot_swept] AS below, CASE WHEN EXISTS (SELECT 1 FROM [dw].[stg].[orders] AS t WHERE " + held + ") THEN CAST(0 AS bigint) ELSE CAST(1 AS bigint) END AS missing" +
-			" FROM [dw].[stg].[scoot_load_orders$keys] AS k WHERE k.[scoot_swept] IS NOT NULL" +
-			" AND NOT EXISTS (SELECT 1 FROM [dw].[stg].[orders] AS t WHERE " + held + " AND t.[Changed At] = k.[Changed At])) AS v"
-		if got := definition.MissingOrDifferent(target, keys, key, "Changed At", "scoot_swept", typ); got != want {
-			t.Errorf("MissingOrDifferent, %s:\n got %s\nwant %s", typ, got, want)
+		want := "WITH k AS (SELECT k.[scoot_swept] AS below," +
+			" CASE WHEN EXISTS (SELECT 1 FROM [dw].[stg].[orders] AS t WHERE " + held + " AND t.[Changed At] = k.[Changed At]) THEN CAST(0 AS bigint) ELSE CAST(1 AS bigint) END AS found," +
+			" CASE WHEN EXISTS (SELECT 1 FROM [dw].[stg].[orders] AS t WHERE " + held + ") THEN CAST(0 AS bigint) ELSE CAST(1 AS bigint) END AS missing" +
+			" FROM [dw].[stg].[scoot_load_orders$keys] AS k WHERE k.[scoot_swept] IS NOT NULL)," +
+			" v AS (SELECT below, SUM(found) AS found, SUM(missing) AS missing, COUNT_BIG(*) AS n FROM k GROUP BY below)," +
+			" c AS (SELECT below, found, missing, SUM(CASE WHEN found = 0 THEN n ELSE 0 END) OVER (ORDER BY below ROWS UNBOUNDED PRECEDING) AS held FROM v)," +
+			" f AS (SELECT below, found, missing, held - LAG(held) OVER (ORDER BY below) AS gap FROM c WHERE found > 0)," +
+			" g AS (SELECT below, found, missing, gap, ROW_NUMBER() OVER (ORDER BY gap DESC, below) AS widest FROM f)," +
+			" r AS (SELECT below, found, missing, SUM(CASE WHEN gap IS NULL OR (gap > 0 AND widest < 200) THEN 1 ELSE 0 END) OVER (ORDER BY below ROWS UNBOUNDED PRECEDING) AS part FROM g)" +
+			" SELECT " + strings.Replace(text, "%s", "MIN", 1) + ", " + strings.Replace(text, "%s", "MAX", 1) + ", SUM(r.found), SUM(r.missing) FROM r GROUP BY r.part ORDER BY MIN(r.below)"
+		if got := definition.Found(target, keys, key, "Changed At", "scoot_swept", typ, 200); got != want {
+			t.Errorf("Found, %s:\n got %s\nwant %s", typ, got, want)
 		}
 	}
 	// What a range read again that is neither missing nor different goes from

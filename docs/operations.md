@@ -227,7 +227,7 @@ scoot run --sweep --select orders
 reads changed_at from 2026-12-19 09:00 on (the watermark 2026-12-20 09:00 less 1 day); sweeps: compares the key and changed_at of every row, and reads those below that are missing or differ
 ```
 
-The run says at the start of the pipeline run that it sweeps, then what it found and which range of the watermark column it reads as well, and on its closing line:
+The run says at the start of the pipeline run that it sweeps, then what it found and which ranges of the watermark column it reads as well, and on its closing line:
 
 ```
 the sweep compared 150,000 rows in 476 ms: 1 missing, 1 different, read again in 1 range
@@ -247,7 +247,7 @@ What to know:
 - **It can fail where the ordinary runs succeed,** with `check_failed` and the target and the watermark as they were: a NULL in the key of an old row, or one key on two rows that no extract ever held together. The error says so. The key does not name one row: [correct it](authoring.md#merge-by-key), and until then run without `--sweep`.
 - **What it found is merged as any extract is.** A row whose key only compares as equal to the target's still stops the run and names `--reread`.
 - **The watermark it records** is the one an ordinary run would record, and the next ordinary run goes on from it.
-- **What was found is read again as one range of the watermark column,** from the lowest value found to the highest. Two rows found far apart make the run read every row between them; the rows the target already holds are then left out before the merge, and the closing line counts them.
+- **What was found is read again in up to 200 ranges of the watermark column.** Rows found far apart are read in a range each, and the rows between them are not read. Where rows are found in more than 200 places, the places with the fewest rows between them are joined and those rows read too; the rows the target already holds are then left out before the merge, and the closing line counts them. Rows missing evenly all over a large table make the run read most of it.
 - **The run result has the numbers:** for each pipeline run `sweep`, with `compared`, `missing`, `different`, `ranges` and `ms`, absent where nothing was compared. They are not in scoot's records yet, so `status` does not show them.
 
 ### What one run recorded
