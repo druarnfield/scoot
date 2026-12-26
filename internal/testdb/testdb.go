@@ -419,6 +419,7 @@ func (f *Fixture) drop() {
 		{"pipeline_runs", "run_id IN (SELECT run_id FROM _scoot.runs WHERE project = " + project + ")"},
 		{"targets", "project = " + project},
 		{"definition_history", "project = " + project},
+		{"load_state", "project = " + project},
 		{"runs", "project = " + project},
 	} {
 		stmts = append(stmts, fmt.Sprintf("IF OBJECT_ID(N'_scoot.%s') IS NOT NULL DELETE FROM _scoot.%s WHERE %s", rows.table, rows.table, rows.where))
@@ -758,6 +759,27 @@ func (o *OracleFixture) Dropping(object string) { o.made = append(o.made, object
 func (o *OracleFixture) Exec(sql string) {
 	o.t.Helper()
 	o.run(sql)
+}
+
+// ExecOpen runs an INSERT, UPDATE, DELETE or MERGE in a transaction of its own
+// and leaves that open, as a slow writer does. The function returned commits
+// it; one that is still open when the test ends is rolled back.
+func (o *OracleFixture) ExecOpen(sql string) (commit func()) {
+	o.t.Helper()
+	tx, err := o.db.BeginTx(context.Background(), nil)
+	if err != nil {
+		o.t.Fatalf("begin a transaction: %v", err)
+	}
+	o.t.Cleanup(func() { _ = tx.Rollback() })
+	if _, err := tx.ExecContext(context.Background(), sql); err != nil {
+		o.t.Fatalf("%s\n%v", sql, err)
+	}
+	return func() {
+		o.t.Helper()
+		if err := tx.Commit(); err != nil {
+			o.t.Fatalf("commit: %s\n%v", sql, err)
+		}
+	}
 }
 
 func (o *OracleFixture) run(sql string) {

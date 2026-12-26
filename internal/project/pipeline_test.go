@@ -1,6 +1,7 @@
 package project_test
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -71,8 +72,8 @@ func TestStrategyAndOptionRules(t *testing.T) {
 			[]string{`:1: missing required key "strategy"`},
 		},
 		"an unknown strategy": {
-			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\n",
-			[]string{`:4: strategy: "merge" is not a strategy…full, append or group_replace`},
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: upsert\n",
+			[]string{`:4: strategy: "upsert" is not a strategy…full, append, group_replace or merge`},
 		},
 		"group replace without group_by": {
 			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: group_replace\n",
@@ -97,6 +98,166 @@ func TestStrategyAndOptionRules(t *testing.T) {
 		"an empty grouping column": {
 			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: group_replace\ngroup_by: [\"\"]\n",
 			[]string{`:5: group_by: a column name must not be empty`},
+		},
+		"merge with a key of two columns": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: [order_id, Line]\nclustered_index: [order_id]\ntags: [daily]\nprotected: true\n",
+			nil,
+		},
+		"merge without a key": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\n",
+			[]string{":4: strategy: merge needs key"},
+		},
+		"an empty key": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: []\n",
+			[]string{":5: key: at least one key column is needed"},
+		},
+		"a key column twice ignoring case": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: [order_id, line, ORDER_ID]\n",
+			[]string{`:5: key: "ORDER_ID" is listed twice`},
+		},
+		"an empty key column": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: [\"\"]\n",
+			[]string{":5: key: a column name must not be empty"},
+		},
+		"merge with a watermark": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: [order_id]\nwatermark: changed_at\n",
+			nil,
+		},
+		"an empty watermark": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: [order_id]\nwatermark: \" \"\n",
+			[]string{":6: watermark: must not be empty"},
+		},
+		"a watermark under full": {
+			minimal + "watermark: changed_at\n",
+			[]string{":5: watermark: only strategy merge takes watermark"},
+		},
+		"a watermark under append": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: append\nwatermark: changed_at\n",
+			[]string{":5: watermark: only strategy merge takes watermark"},
+		},
+		"a watermark under group replace": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: group_replace\ngroup_by: [region]\nwatermark: changed_at\n",
+			[]string{":6: watermark: only strategy merge takes watermark"},
+		},
+		"a watermark on a query": {
+			"source: erp\nquery: SELECT 1 AS id\ntarget: stg.orders\nstrategy: merge\nkey: [id]\nwatermark: id\n",
+			nil,
+		},
+		"duplicate_keys: newest with a watermark": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: [order_id]\nwatermark: changed_at\nduplicate_keys: newest\n",
+			nil,
+		},
+		"duplicate_keys: fail, which is the default": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: [order_id]\nduplicate_keys: fail\n",
+			nil,
+		},
+		"duplicate_keys: newest without a watermark": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: [order_id]\nduplicate_keys: newest\n",
+			[]string{":6: duplicate_keys: newest needs watermark"},
+		},
+		"duplicate_keys of another value": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: [order_id]\nwatermark: changed_at\nduplicate_keys: oldest\n",
+			[]string{`:7: duplicate_keys: "oldest" is neither fail nor newest`},
+		},
+		"duplicate_keys left empty": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: [order_id]\nduplicate_keys: \"\"\n",
+			[]string{`:6: duplicate_keys: "" is neither fail nor newest`},
+		},
+		"duplicate_keys under full": {
+			minimal + "duplicate_keys: fail\n",
+			[]string{":5: duplicate_keys: only strategy merge takes duplicate_keys"},
+		},
+		"duplicate_keys under append": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: append\nduplicate_keys: newest\n",
+			[]string{":5: duplicate_keys: only strategy merge takes duplicate_keys"},
+		},
+		"duplicate_keys under group replace": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: group_replace\ngroup_by: [region]\nduplicate_keys: newest\n",
+			[]string{":6: duplicate_keys: only strategy merge takes duplicate_keys"},
+		},
+		"an overlap of a time": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: [order_id]\nwatermark: changed_at\noverlap: 2 hours\n",
+			nil,
+		},
+		"an overlap of a number": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: [order_id]\nwatermark: changed_at\noverlap: 100\n",
+			nil,
+		},
+		"the longest overlap": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: [order_id]\nwatermark: changed_at\noverlap: 999999 days\n",
+			nil,
+		},
+		"an overlap without a watermark": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: [order_id]\noverlap: 2 hours\n",
+			[]string{":6: overlap: needs watermark"},
+		},
+		"an overlap of zero": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: [order_id]\nwatermark: changed_at\noverlap: 0\n",
+			[]string{`:7: overlap: "0" is not an overlap…minutes, hours or days…from 1 to 999,999`},
+		},
+		"an overlap of zero hours": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: [order_id]\nwatermark: changed_at\noverlap: 0 hours\n",
+			[]string{`:7: overlap: "0 hours" is not an overlap…minutes, hours or days…from 1 to 999,999`},
+		},
+		"an overlap below zero": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: [order_id]\nwatermark: changed_at\noverlap: -5\n",
+			[]string{`:7: overlap: "-5" is not an overlap…minutes, hours or days…from 1 to 999,999`},
+		},
+		"an overlap of a fraction": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: [order_id]\nwatermark: changed_at\noverlap: 1.5 hours\n",
+			[]string{`:7: overlap: "1.5 hours" is not an overlap…minutes, hours or days…from 1 to 999,999`},
+		},
+		"an overlap of a fraction alone": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: [order_id]\nwatermark: changed_at\noverlap: 0.5\n",
+			[]string{`:7: overlap: "0.5" is not an overlap…minutes, hours or days…from 1 to 999,999`},
+		},
+		"an overlap of an unknown unit": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: [order_id]\nwatermark: changed_at\noverlap: 2 weeks\n",
+			[]string{`:7: overlap: "2 weeks" is not an overlap…minutes, hours or days…from 1 to 999,999`},
+		},
+		"an overlap over the limit": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: [order_id]\nwatermark: changed_at\noverlap: 1000000\n",
+			[]string{`:7: overlap: "1000000" is not an overlap…minutes, hours or days…from 1 to 999,999`},
+		},
+		"an overlap of days over the limit": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: [order_id]\nwatermark: changed_at\noverlap: 1000000 days\n",
+			[]string{`:7: overlap: "1000000 days" is not an overlap…minutes, hours or days…from 1 to 999,999`},
+		},
+		"an overlap left empty": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: [order_id]\nwatermark: changed_at\noverlap: \"\"\n",
+			[]string{`:7: overlap: "" is not an overlap…minutes, hours or days…from 1 to 999,999`},
+		},
+		"an overlap that is a list": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: [order_id]\nwatermark: changed_at\noverlap: [2 hours]\n",
+			[]string{":7: overlap: expected a string, found"},
+		},
+		"an overlap under full": {
+			minimal + "overlap: 2 hours\n",
+			[]string{":5: overlap: only strategy merge takes overlap"},
+		},
+		"an overlap under append": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: append\noverlap: 100\n",
+			[]string{":5: overlap: only strategy merge takes overlap"},
+		},
+		"a key under full": {
+			minimal + "key: [order_id]\n",
+			[]string{":5: key: only strategy merge takes key"},
+		},
+		"a key under append": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: append\nkey: [order_id]\n",
+			[]string{":5: key: only strategy merge takes key"},
+		},
+		"a key under group replace": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: group_replace\ngroup_by: [region]\nkey: [order_id]\n",
+			[]string{":6: key: only strategy merge takes key"},
+		},
+		"group_by under merge": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: [order_id]\ngroup_by: [region]\n",
+			[]string{":6: group_by: only strategy group_replace takes group_by"},
+		},
+		"allow_empty under merge": {
+			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: merge\nkey: [order_id]\nallow_empty: true\n",
+			[]string{":6: allow_empty: only strategy full takes allow_empty"},
 		},
 		"allow_empty under append": {
 			"source: erp\ntable: t\ntarget: stg.orders\nstrategy: append\nallow_empty: true\n",
@@ -240,6 +401,41 @@ func TestColumnOverrides(t *testing.T) {
 			}
 			wantProblems(t, load(t, orders(minimal+"columns:\n"+tc.columns)), want...)
 		})
+	}
+}
+
+// What a watermark's record holds of a query is the SHA-256 of its text, which
+// a byte order mark and the line endings do not change and anything else does.
+// The sums were worked out with sha256sum, and not by scoot.
+func TestTheSHA256OfAQueryIsThatOfItsTextWhateverItsLineEndings(t *testing.T) {
+	const (
+		sql    = "SELECT id, changed_at\nFROM dbo.orders -- all\n"
+		sum    = "8fd3dc007b7c1995c5cd9afbf57911fef87be50a4e747d7fe4386435a10b3ecb"
+		edited = "d955cd8586e19508020194c2e81f791a15f231bc8400f2d2c194649c5926f978"
+	)
+	sumOf := func(f files) string {
+		t.Helper()
+		loaded := load(t, f)
+		wantProblems(t, loaded)
+		for _, p := range loaded.Project.Pipelines {
+			if p.Name == "orders" {
+				return p.QuerySHA256()
+			}
+		}
+		t.Fatal("no pipeline orders")
+		return ""
+	}
+	fromFile := orders("source: erp\nquery_file: orders.sql\ntarget: stg.orders\nstrategy: full\n")
+	for content, want := range map[string]string{
+		sql: sum, strings.ReplaceAll(sql, "\n", "\r\n"): sum, "\uFEFF" + sql: sum, strings.Replace(sql, "all", "each", 1): edited,
+	} {
+		if got := sumOf(fromFile.with(files{"queries/orders.sql": content})); got != want {
+			t.Errorf("%q gives %s, want %s", content, got, want)
+		}
+	}
+	inline := orders("source: erp\nquery: |\n  SELECT id, changed_at\n  FROM dbo.orders -- all\ntarget: stg.orders\nstrategy: full\n")
+	if got := sumOf(inline); got != sum {
+		t.Errorf("the same text inline gives %s, want %s", got, sum)
 	}
 }
 

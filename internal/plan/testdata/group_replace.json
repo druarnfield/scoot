@@ -2,6 +2,8 @@
   "project": "finance_dw",
   "environment": "prod",
   "full_refresh": false,
+  "reread": false,
+  "reread_from": null,
   "run_key": null,
   "state_schema_exists": true,
   "summary": {
@@ -23,6 +25,7 @@
         "note",
         "cost centre"
       ],
+      "key": [],
       "clustered_index": null,
       "outcome": "blocked",
       "action": null,
@@ -37,7 +40,8 @@
         "code": "invalid_group_by",
         "message": "the group_by of fact_costs cannot be used: column cost centre is not in the extract of dbo.sales; column note (nvarchar(max)) lands as a max type, which cannot be a grouping column; name columns of the extract that are not max types"
       },
-      "skip": null
+      "skip": null,
+      "watermark": null
     },
     {
       "pipeline": "fact_orders",
@@ -48,6 +52,7 @@
       "group_by": [
         "Month Start"
       ],
+      "key": [],
       "clustered_index": null,
       "outcome": "blocked",
       "action": null,
@@ -62,7 +67,8 @@
         "code": "strategy_changed",
         "message": "the strategy of fact_orders is group_replace, and the last successful pipeline run into dw.fact.orders was append; run with --full-refresh to replace the table, which discards the 1,250 rows it holds and loads the current extract"
       },
-      "skip": null
+      "skip": null,
+      "watermark": null
     },
     {
       "pipeline": "fact_plans",
@@ -73,6 +79,7 @@
       "group_by": [
         "note"
       ],
+      "key": [],
       "clustered_index": null,
       "outcome": "blocked",
       "action": null,
@@ -87,7 +94,8 @@
         "code": "invalid_group_by",
         "message": "the group_by of fact_plans cannot be used: column note (nvarchar(max)) lands as a max type, which cannot be a grouping column; name columns of the extract that are not max types"
       },
-      "skip": null
+      "skip": null,
+      "watermark": null
     },
     {
       "pipeline": "fact_returns",
@@ -99,6 +107,7 @@
         "Month Start",
         "Region"
       ],
+      "key": [],
       "clustered_index": null,
       "outcome": "blocked",
       "action": null,
@@ -113,7 +122,8 @@
         "code": "group_by_changed",
         "message": "the grouping columns of fact_returns are Month Start, region, and the last successful pipeline run into dw.fact.returns grouped by Month Start; run with --full-refresh to replace the table, which discards the 1 row it holds and loads the current extract"
       },
-      "skip": null
+      "skip": null,
+      "watermark": null
     },
     {
       "pipeline": "fact_sales",
@@ -125,6 +135,7 @@
         "Region",
         "Month Start"
       ],
+      "key": [],
       "clustered_index": null,
       "outcome": "would_run",
       "action": "replace_groups",
@@ -136,7 +147,8 @@
       "definition_changes": [],
       "warnings": [],
       "block": null,
-      "skip": null
+      "skip": null,
+      "watermark": null
     },
     {
       "pipeline": "fact_stock",
@@ -147,6 +159,7 @@
       "group_by": [
         "Month Start"
       ],
+      "key": [],
       "clustered_index": null,
       "outcome": "would_run",
       "action": "replace_groups",
@@ -169,7 +182,8 @@
       ],
       "warnings": [],
       "block": null,
-      "skip": null
+      "skip": null,
+      "watermark": null
     }
   ]
 }

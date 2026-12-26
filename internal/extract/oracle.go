@@ -13,7 +13,8 @@ import (
 // connectOracle connects to an Oracle source. The DuckDB type of each result
 // column of a query, from what the driver reports of it, is all the metadata
 // a query has. Its extract is the query as written, or as the source of a
-// SELECT when its result has a LOB, a row id or a JSON column (ADR 0016).
+// SELECT when its result has a LOB, a row id or a JSON column, or when it was
+// opened to be told where to start (ADR 0016).
 func connectOracle(ctx context.Context, db *duck.DB, src *project.Source, lookup project.Lookup) (connected, error) {
 	cfg, problems := src.Oracle.ResolveAt(src.Path, lookup)
 	if err := unresolved(problems); err != nil {

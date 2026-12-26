@@ -143,6 +143,16 @@ func pipelineFinished(runID string, pr engine.PipelineResult, applied pipelineru
 		if applied.DefinitionChange != "" {
 			ev.Message += "; " + applied.DefinitionChange
 		}
+	case applied.Action == engine.ActionMerge:
+		// A target row that someone else gave a key already there is deleted
+		// with it, so more rows may go than come.
+		ev.Rows = pr.RowsInserted
+		ev.Message = fmt.Sprintf("succeeded: merged %s into %s: replaced %s, added %s in %s",
+			numtext.Count(*pr.RowsInserted, "row"), pr.Target, numtext.Count(*pr.RowsDeleted, "row"),
+			numtext.Grouped(max(*pr.RowsInserted-*pr.RowsDeleted, 0)), duration(ms))
+		if applied.DefinitionChange != "" {
+			ev.Message += "; " + applied.DefinitionChange
+		}
 	case *pr.RowsInserted == 0:
 		ev.Rows = pr.RowsInserted
 		ev.Message = fmt.Sprintf("succeeded: created %s empty in %s", pr.Target, duration(ms))
@@ -150,7 +160,41 @@ func pipelineFinished(runID string, pr engine.PipelineResult, applied pipelineru
 		ev.Rows = pr.RowsInserted
 		ev.Message = fmt.Sprintf("succeeded: created %s with %s in %s", pr.Target, numtext.Count(*pr.RowsInserted, "row"), duration(ms))
 	}
+	if pr.RowsExtracted != nil && pr.RowsInserted != nil && *pr.RowsExtracted > *pr.RowsInserted {
+		// Only a merge that keeps the newest row of a key inserts fewer.
+		ev.Message += fmt.Sprintf("; left out %s of a key that has a newer one", numtext.Count(*pr.RowsExtracted-*pr.RowsInserted, "row"))
+	}
+	if pr.Watermark != nil && pr.Outcome != nil && *pr.Outcome == engine.OutcomeSucceeded {
+		ev.Message += "; " + watermarkText(*pr.Watermark)
+	}
 	return ev
+}
+
+// watermarkText is what a pipeline run that succeeded says of its watermark:
+// what it recorded, how late its rows were, and the rows every run will read
+// again.
+func watermarkText(w engine.RunWatermark) string {
+	text := "no row has given a watermark on " + w.Column + " yet"
+	if w.Value != nil {
+		text = "the watermark on " + w.Column + " is " + numtext.Watermark(*w.Value)
+	}
+	if n, by := w.LateRows, w.FurthestLate; n != nil && by != nil && w.Recorded != nil {
+		text += fmt.Sprintf("; %s arrived below the watermark, the furthest by %s", numtext.Count(*n, "row"), numtext.Behind(*by, *w.Recorded))
+	}
+	var again []string
+	var rows int64
+	if n := w.RowsWithoutValue; n != nil && *n > 0 {
+		rows += *n
+		again = append(again, numtext.Grouped(*n)+" with no value there")
+	}
+	if n := w.RowsAhead; n != nil && *n > 0 {
+		rows += *n
+		again = append(again, numtext.Grouped(*n)+" dated more than a day ahead")
+	}
+	if rows > 0 {
+		text += fmt.Sprintf("; %s will be read again on every run: %s", numtext.Count(rows, "row"), strings.Join(again, ", "))
+	}
+	return text
 }
 
 // recap is a failed pipeline said again, just before the closing line.

@@ -7,7 +7,7 @@ They are kept because a pipeline's target definition and loaded values must be t
 ## What is still scoot's rule
 
 - A `table` pipeline is read through a SELECT that scoot generates in the source's own SQL, naming every column. It is sent by the kind's driver, where it was sent through `oracle_query` or `mssql_scan`.
-- A `query` or `query_file` pipeline's SQL is sent as written, with the one exception for Oracle below.
+- A `query` or `query_file` pipeline's SQL is sent as written, with two exceptions: some Oracle queries, and a query read past a watermark. Both are below.
 - Every extract is one statement in one stream. Oracle therefore reads it consistently without flashback grants.
 - Filters scoot needs later (watermark, window) are written into the generated SQL by scoot.
 
@@ -56,6 +56,19 @@ The alternatives for the empty LOB and the NULL `ROWID` were to tell them apart 
 - **An empty LOB loads as empty and a NULL row id as NULL through the wrap.** Both are run, on XE 21.
 - **A `TIMESTAMP WITH LOCAL TIME ZONE` selected as it is was run through the sink under a database time zone that names a region, and was wrong.** The server sends the value on the database's own clock, so the value decoded as it came was out by the region's offset. It was run by hand on an XE 21 whose pluggable database was set to a region; the test databases keep an offset, where it was right. The fallback this ADR named is therefore in: a query whose result has such a column is wrapped too, and the wrap reads the column through `SYS_EXTRACT_UTC(col)`, as a `table` pipeline's SELECT does. It is not a hidden column beside the author's: the expression takes the column's place under its name. The column still lands at +00:00, cut to microseconds, and the twelve dates still fail the check.
 - **The two refusals keep the codes they had.** An `XMLTYPE` selected as it is blocks `plan` and fails `run` with `source_metadata_failed`, naming the column. An `INTERVAL` of either kind is `refused_type`, under the name `INTERVAL`.
+
+## Amendment: a query read past a watermark is wrapped
+
+*Added 25 December 2026 (#286, #290). Decided with the owner.*
+
+**A `query` or `query_file` whose pipeline declares a `watermark` is sent as the source of a SELECT of every one of its columns, with the filter outside it.** Scoot cannot limit a query's read to the rows past a watermark in any other way without the author's help. A query with no watermark is still sent as written, but for the Oracle wrap above.
+
+- **It is wrapped on every run,** the first one and a full refresh included, where there is no filter. A query that cannot be wrapped is therefore refused at once, by `plan` too, and not on its second run.
+- **Oracle takes any query it could describe,** a `WITH` and an `ORDER BY` included. For a query it already wraps, the filter is added to the same SELECT.
+- **SQL Server does not take a `WITH`, an outer `ORDER BY`, an `OPTION`, a semicolon at the end or more than one statement** as the source of a SELECT. Scoot describes the query as written first, so an error of the query's own is reported as it always was, and then the wrapped one. If only that fails, the pipeline is refused with what to do.
+- **The columns are still those of the query as written.** The wrap reads each by its name, with no cast, so what lands is the same with a watermark and without one.
+
+Two alternatives were turned down. A mark in the query for where the filter goes would let every query keep its form, but a filter in the wrong place misses rows in silence; it can still be added. Taking the `ORDER BY` or the semicolon out of the author's text would need scoot to parse T-SQL.
 
 ## Consequences
 

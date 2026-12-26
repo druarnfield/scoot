@@ -2,6 +2,8 @@
   "project": "shop_dw",
   "environment": "prod",
   "full_refresh": false,
+  "reread": false,
+  "reread_from": null,
   "run_key": null,
   "state_schema_exists": true,
   "summary": {
@@ -19,6 +21,7 @@
       "target": "dw.shop.products",
       "strategy": "append",
       "group_by": [],
+      "key": [],
       "clustered_index": null,
       "outcome": "would_run",
       "action": "insert",
@@ -30,7 +33,8 @@
       "definition_changes": [],
       "warnings": [],
       "block": null,
-      "skip": null
+      "skip": null,
+      "watermark": null
     },
     {
       "pipeline": "products_jp",
@@ -39,6 +43,7 @@
       "target": "jp.shop.products",
       "strategy": "full",
       "group_by": [],
+      "key": [],
       "clustered_index": null,
       "outcome": "blocked",
       "action": null,
@@ -53,7 +58,8 @@
         "code": "multi_byte_code_page_override",
         "message": "the database of jp.shop.products has the default collation Japanese_CI_AS, whose code page 932 is multi-byte, and a column override declares char or varchar there: SKU (char(12)); declare nchar or nvarchar instead"
       },
-      "skip": null
+      "skip": null,
+      "watermark": null
     },
     {
       "pipeline": "products_new",
@@ -62,6 +68,7 @@
       "target": "dw.shop.products_new",
       "strategy": "full",
       "group_by": [],
+      "key": [],
       "clustered_index": null,
       "outcome": "would_run",
       "action": "create_table",
@@ -99,7 +106,8 @@
       "definition_changes": [],
       "warnings": [],
       "block": null,
-      "skip": null
+      "skip": null,
+      "watermark": null
     },
     {
       "pipeline": "products_old",
@@ -108,6 +116,7 @@
       "target": "dw.shop.products_old",
       "strategy": "full",
       "group_by": [],
+      "key": [],
       "clustered_index": null,
       "outcome": "would_run",
       "action": "replace_table",
@@ -162,7 +171,8 @@
       ],
       "warnings": [],
       "block": null,
-      "skip": null
+      "skip": null,
+      "watermark": null
     },
     {
       "pipeline": "products_typo",
@@ -171,6 +181,7 @@
       "target": "dw.shop.products_typo",
       "strategy": "full",
       "group_by": [],
+      "key": [],
       "clustered_index": null,
       "outcome": "blocked",
       "action": null,
@@ -185,7 +196,8 @@
         "code": "override_column_missing",
         "message": "the pipeline's columns names cost, which the extract of dbo.products lacks, and columns does not rename: name each column as the extract does, or take its entry out"
       },
-      "skip": null
+      "skip": null,
+      "watermark": null
     }
   ]
 }

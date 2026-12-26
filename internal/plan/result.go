@@ -11,7 +11,9 @@ import (
 // Header is what a plan says of the run it previews.
 type Header struct {
 	Project, Environment string
-	FullRefresh          bool
+	FullRefresh, Reread  bool
+	// RereadFrom is the value a reread starts from; empty when none was given.
+	RereadFrom string
 	// RunKey is empty when none was given.
 	RunKey string
 	// StateSchemaExists is false when the environment has no state schema.
@@ -22,11 +24,14 @@ type Header struct {
 // given: each one decided by Decide.
 func Result(h Header, inputs []Input) engine.PlanResult {
 	result := engine.PlanResult{
-		Project: h.Project, Environment: h.Environment, FullRefresh: h.FullRefresh,
+		Project: h.Project, Environment: h.Environment, FullRefresh: h.FullRefresh, Reread: h.Reread || h.RereadFrom != "",
 		StateSchemaExists: h.StateSchemaExists, Pipelines: []engine.PipelinePlan{},
 	}
 	if h.RunKey != "" {
 		result.RunKey = &h.RunKey
+	}
+	if h.RereadFrom != "" {
+		result.RereadFrom = &h.RereadFrom
 	}
 	for _, in := range inputs {
 		entry := Entry(in, Decide(in))
@@ -51,6 +56,7 @@ func Entry(in Input, d Decision) engine.PipelinePlan {
 		Pipeline: in.Pipeline, Source: in.Source.Name, SourceType: cmp.Or(in.Source.Type, project.SourceSQLServer),
 		Target: in.Target.Name, Strategy: in.Strategy,
 		GroupBy:           spelled(in.GroupBy, d.Definition),
+		Key:               spelled(in.Key, d.Definition),
 		Outcome:           engine.PlanWouldRun,
 		FirstRun:          d.FirstRun,
 		CreatesSchema:     d.CreatesSchema,
@@ -59,6 +65,9 @@ func Entry(in Input, d Decision) engine.PipelinePlan {
 	}
 	if entry.GroupBy == nil {
 		entry.GroupBy = []string{}
+	}
+	if entry.Key == nil {
+		entry.Key = []string{}
 	}
 	if len(in.ClusteredIndex) > 0 {
 		entry.ClusteredIndex = spelled(in.ClusteredIndex, d.Definition)
@@ -99,6 +108,8 @@ func Entry(in Input, d Decision) engine.PipelinePlan {
 	if d.Definition != nil {
 		entry.Warnings = append(entry.Warnings, d.Definition.Warnings...)
 	}
+	entry.Warnings = append(entry.Warnings, d.Warnings...)
+	entry.Watermark = d.Watermark.Result()
 	if d.FirstRun && d.Definition != nil {
 		entry.Definition = []engine.DefinitionColumn{}
 		for _, c := range d.Definition.Columns {

@@ -5,6 +5,12 @@ Last success             2024-03-04 02:00:01   run 0190a2b4-0000-7000-8000-00000
 First failure after it   2024-03-05 02:00:01   run 0190a2b4-0000-7000-8000-000000000003
 The declaration changed between the two.
 
+Load state of the target
+    key: order_id, line_no
+    watermark column: changed_at
+    watermark: 2024-03-03 23:58:12.500000
+    written 2024-03-04 02:03:19 by run 0190a2b4-0000-7000-8000-000000000002
+
 Target definition, newest first
 RECORDED (UTC)       RUN
 2024-02-07 02:00:09  0190a2b4-0000-7000-8000-000000000107

@@ -11,7 +11,8 @@ import (
 )
 
 // connectSQLServer connects to a SQL Server source. The extract of a query
-// is the query exactly as written.
+// is the query exactly as written, or as the source of a SELECT when it was
+// opened to be told where to start (ADR 0016).
 func connectSQLServer(ctx context.Context, db *duck.DB, src *project.Source, lookup project.Lookup) (connected, error) {
 	cfg, problems := src.SQLServer.ResolveAt(src.Path, lookup)
 	if err := unresolved(problems); err != nil {

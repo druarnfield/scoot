@@ -1,6 +1,6 @@
 # Scoot
 
-Scoot loads data from source systems into tables on a SQL Server target. A **project** of YAML files declares **sources** and **pipelines**; each pipeline reads one **extract** from a source and loads it into one **target** table under a **strategy**: full, append or group replace. Scoot runs as a container **image**, or as a native program on Linux or Windows (a **binary**), one run at a time, and is called by Airflow or by hand. It does no scheduling of its own.
+Scoot loads data from source systems into tables on a SQL Server target. A **project** of YAML files declares **sources** and **pipelines**; each pipeline reads one **extract** from a source and loads it into one **target** table under a **strategy**: full, append, group replace or merge. Scoot runs as a container **image**, or as a native program on Linux or Windows (a **binary**), one run at a time, and is called by Airflow or by hand. It does no scheduling of its own.
 
 The words used here (project, source, source kind, source query, driver, pipeline, target, environment, extract, strategy, run, run key, full refresh, release, image, binary) mean what [GLOSSARY.md](GLOSSARY.md) says.
 
@@ -11,7 +11,7 @@ The words used here (project, source, source kind, source query, driver, pipelin
 | Writing pipelines | [Authoring](docs/authoring.md): the three file kinds, strategies, column overrides, the clustered index, selectors and tags, and what to cast in a query |
 | Running scoot on a server | [Operations](docs/operations.md): connecting with TLS, working data, installing the binary or loading the image, recovering from a failed run, and what you may rely on |
 | Calling scoot from Airflow | [Airflow](docs/airflow.md): one thin example DAG |
-| Changing scoot | [The step 1 spec](docs/specs/step-1-engine-cli.md), the [decision records](docs/adr/), and [how to test](docs/maintainers/testing.md), [benchmark](docs/maintainers/benchmarks.md), [change scoot's records](docs/maintainers/changing-the-records.md), [index the run record](docs/maintainers/run-record-indexes.md) and [release](docs/maintainers/releasing.md), which also says how [the changed drivers](docs/maintainers/releasing.md#the-changed-drivers) are held |
+| Changing scoot | [The step 1 spec](docs/specs/step-1-engine-cli.md), the [decision records](docs/adr/), and [how to test](docs/maintainers/testing.md), [benchmark](docs/maintainers/benchmarks.md), [change scoot's records](docs/maintainers/changing-the-records.md), [index the run record](docs/maintainers/run-record-indexes.md), [measure a merge](docs/maintainers/merge-on-a-large-target.md) and [release](docs/maintainers/releasing.md), which also says how [the changed drivers](docs/maintainers/releasing.md#the-changed-drivers) are held |
 
 ## A project
 

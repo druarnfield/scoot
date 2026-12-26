@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -37,6 +38,7 @@ type Run struct {
 	Selectors     []string
 	Excludes      []string
 	FullRefresh   bool
+	Reread        bool
 	// RunKey is empty when none was given.
 	RunKey string
 }
@@ -46,11 +48,11 @@ type Run struct {
 // lost reply finds the first try's row and reads its time.
 func StartRun(ctx context.Context, r mssql.Executor, run Run) (time.Time, error) {
 	_, err := r.Exec(ctx, fmt.Sprintf(`INSERT INTO _scoot.runs
-	(run_id, project, environment, engine_version, selectors, excludes, full_refresh, run_key, invoked_by, started_at, outcome)
-SELECT %[1]s, %s, %s, %s, %s, %s, %s, %s, SUSER_SNAME() + N'@' + HOST_NAME(), SYSUTCDATETIME(), %s
+	(run_id, project, environment, engine_version, selectors, excludes, full_refresh, reread, run_key, invoked_by, started_at, outcome)
+SELECT %[1]s, %s, %s, %s, %s, %s, %s, %s, %s, SUSER_SNAME() + N'@' + HOST_NAME(), SYSUTCDATETIME(), %s
 WHERE NOT EXISTS (SELECT 1 FROM _scoot.runs WITH (UPDLOCK, HOLDLOCK) WHERE run_id = %[1]s)`,
 		lit(run.ID), lit(run.Project), lit(run.Environment), lit(run.EngineVersion),
-		lit(jsonList(run.Selectors)), lit(jsonList(run.Excludes)), bit(run.FullRefresh), nullable(run.RunKey), lit(OutcomeRunning)))
+		lit(jsonList(run.Selectors)), lit(jsonList(run.Excludes)), bit(run.FullRefresh), bit(run.Reread), nullable(run.RunKey), lit(OutcomeRunning)))
 	if err != nil {
 		return time.Time{}, err
 	}
@@ -122,7 +124,7 @@ func StartPipelineRun(ctx context.Context, r mssql.Executor, p PipelineRun) erro
 	_, err := r.Exec(ctx, fmt.Sprintf(`INSERT INTO _scoot.pipeline_runs (run_id, pipeline, target, strategy, group_by, started_at, outcome, `+declarationColumns+`)
 SELECT %s, %s, %s, %s, %s, SYSUTCDATETIME(), %s, %s
 WHERE NOT EXISTS (%s)`,
-		lit(p.RunID), lit(p.Pipeline), lit(p.Target), lit(p.Strategy), groupBy(p.GroupBy), lit(OutcomeRunning),
+		lit(p.RunID), lit(p.Pipeline), lit(p.Target), lit(p.Strategy), columnList(p.GroupBy), lit(OutcomeRunning),
 		p.values(), pipelineRunRow(p)))
 	return err
 }
@@ -141,7 +143,7 @@ func SkipPipelineRun(ctx context.Context, r mssql.Executor, p PipelineRun, reaso
 	_, err := r.Exec(ctx, fmt.Sprintf(`INSERT INTO _scoot.pipeline_runs (run_id, pipeline, target, strategy, group_by, started_at, finished_at, outcome, skip_reason, `+declarationColumns+`)
 SELECT %s, %s, %s, %s, %s, now.at, now.at, %s, %s, %s FROM (SELECT SYSUTCDATETIME() AS at) AS now
 WHERE NOT EXISTS (%s)`,
-		lit(p.RunID), lit(p.Pipeline), lit(p.Target), lit(p.Strategy), groupBy(p.GroupBy),
+		lit(p.RunID), lit(p.Pipeline), lit(p.Target), lit(p.Strategy), columnList(p.GroupBy),
 		lit(string(engine.OutcomeSkipped)), lit(reason), p.values(), pipelineRunRow(p)))
 	return err
 }
@@ -187,6 +189,17 @@ ORDER BY pr.finished_at DESC, pr.run_id DESC`,
 	return found, nil
 }
 
+// Read records where the read of a merge's pipeline run starts, nil when
+// every row is read, and why. It is a statement of its own, sent once that is
+// decided and before a row is read, so that a pipeline run keeps both however
+// it ends.
+func Read(ctx context.Context, r mssql.Executor, runID, pipeline string, from *string, reason engine.ReadReason) error {
+	_, err := r.Exec(ctx, fmt.Sprintf(`UPDATE _scoot.pipeline_runs SET read_from = %s, read_reason = %s
+WHERE run_id = %s AND pipeline = %s AND outcome = %s`,
+		optional(from), lit(string(reason)), lit(runID), lit(pipeline), lit(OutcomeRunning)))
+	return err
+}
+
 // Stages are the durations of a pipeline run's stages, in milliseconds; nil
 // for a stage that did not finish.
 type Stages struct {
@@ -209,6 +222,14 @@ type Success struct {
 	// TotalRows is how many rows the target holds after the change; nil when
 	// it could not be worked out.
 	TotalRows *int64
+	// ReadTo is the watermark the pipeline run records; nil when it records
+	// none, or one with no value.
+	ReadTo *string
+	// LateRows is how many rows arrived below the recorded watermark, nil when
+	// they were not counted, and FurthestLate how far below it the furthest
+	// was, nil when there was none.
+	LateRows     *int64
+	FurthestLate *float64
 	// GroupBy is the grouping columns in the extract's spelling, which was
 	// not known when the row was inserted; nil when the strategy has none.
 	GroupBy []string
@@ -221,10 +242,12 @@ type Success struct {
 // transaction, so it commits with the change to the target or not at all.
 func Succeed(ctx context.Context, r mssql.Executor, runID, pipeline string, s Success) error {
 	_, err := r.Exec(ctx, fmt.Sprintf(`UPDATE _scoot.pipeline_runs SET outcome = %s, finished_at = SYSUTCDATETIME(), discarded = %s, %s,
-	rows_extracted = %d, rows_inserted = %d, rows_deleted = %d, groups_replaced = %s, total_rows = %s, group_by = %s, definition_change = %s
+	rows_extracted = %d, rows_inserted = %d, rows_deleted = %d, groups_replaced = %s, total_rows = %s, group_by = %s, definition_change = %s, read_to = %s,
+	late_rows = %s, furthest_late = %s
 WHERE run_id = %s AND pipeline = %s`,
 		lit(string(engine.OutcomeSucceeded)), bit(s.Discarded), s.Stages.sets(),
-		s.RowsExtracted, s.RowsInserted, s.RowsDeleted, number(s.GroupsReplaced), number(s.TotalRows), groupBy(s.GroupBy), nullable(s.DefinitionChange),
+		s.RowsExtracted, s.RowsInserted, s.RowsDeleted, number(s.GroupsReplaced), number(s.TotalRows), columnList(s.GroupBy), nullable(s.DefinitionChange), optional(s.ReadTo),
+		number(s.LateRows), float(s.FurthestLate),
 		lit(runID), lit(pipeline)))
 	return err
 }
@@ -255,26 +278,35 @@ type Target struct {
 	// Strategy and GroupBy are those of its last successful pipeline run.
 	Strategy string
 	GroupBy  []string
+	// Key is the merge key of that pipeline run, in the extract's spelling;
+	// nil unless it was a merge.
+	Key []string
 }
 
 // RecordTarget writes a managed target's row after a successful pipeline
 // run: it inserts the row on a first run and updates it on a later one. It
 // is run inside the control transaction.
 func RecordTarget(ctx context.Context, r mssql.Executor, t Target, runID string) error {
-	_, err := r.Exec(ctx, fmt.Sprintf(`UPDATE _scoot.targets SET pipeline = %[3]s, strategy = %[4]s, group_by = %[5]s,
+	_, err := r.Exec(ctx, fmt.Sprintf(`UPDATE _scoot.targets SET pipeline = %[3]s, strategy = %[4]s, group_by = %[5]s, merge_key = %[7]s,
 	last_success_run_id = %[6]s, last_success_at = SYSUTCDATETIME()
 WHERE project = %[1]s AND target = %[2]s;
 IF @@ROWCOUNT = 0
-	INSERT INTO _scoot.targets (project, target, pipeline, strategy, group_by, created_run_id, last_success_run_id, created_at, last_success_at)
-	VALUES (%[1]s, %[2]s, %[3]s, %[4]s, %[5]s, %[6]s, %[6]s, SYSUTCDATETIME(), SYSUTCDATETIME())`,
-		lit(t.Project), lit(strings.ToLower(t.Target)), lit(t.Pipeline), lit(t.Strategy), groupBy(t.GroupBy), lit(runID)))
+	INSERT INTO _scoot.targets (project, target, pipeline, strategy, group_by, merge_key, created_run_id, last_success_run_id, created_at, last_success_at)
+	VALUES (%[1]s, %[2]s, %[3]s, %[4]s, %[5]s, %[7]s, %[6]s, %[6]s, SYSUTCDATETIME(), SYSUTCDATETIME())`,
+		lit(t.Project), lit(strings.ToLower(t.Target)), lit(t.Pipeline), lit(t.Strategy), columnList(t.GroupBy), lit(runID), columnList(t.Key)))
 	return err
 }
 
 // ReadTarget reads a managed target's row, or nil when the target is not a
 // managed target.
 func ReadTarget(ctx context.Context, r mssql.Executor, project, target string) (*Target, error) {
-	rows, err := r.Query(ctx, fmt.Sprintf("SELECT pipeline, strategy, group_by FROM _scoot.targets WHERE project = %s AND target = %s",
+	return readTarget(ctx, r, project, target, "")
+}
+
+// readTarget is ReadTarget with a table hint.
+func readTarget(ctx context.Context, r mssql.Executor, project, target, hint string) (*Target, error) {
+	rows, err := r.Query(ctx, fmt.Sprintf("SELECT pipeline, strategy, group_by, merge_key FROM _scoot.targets%s WHERE project = %s AND target = %s",
+		hint,
 		lit(project), lit(strings.ToLower(target))))
 	if err != nil || len(rows) == 0 {
 		return nil, err
@@ -283,6 +315,11 @@ func ReadTarget(ctx context.Context, r mssql.Executor, project, target string) (
 	if !mssql.Null(rows[0][2]) {
 		if err := json.Unmarshal([]byte(mssql.String(rows[0][2])), &t.GroupBy); err != nil {
 			return nil, fmt.Errorf("%s.targets holds a group_by that is not a JSON list for %s: %w", Schema, target, err)
+		}
+	}
+	if !mssql.Null(rows[0][3]) {
+		if err := json.Unmarshal([]byte(mssql.String(rows[0][3])), &t.Key); err != nil {
+			return nil, fmt.Errorf("%s.targets holds a merge_key that is not a JSON list for %s: %w", Schema, target, err)
 		}
 	}
 	return t, nil
@@ -311,6 +348,14 @@ func nullable(s string) string {
 	return lit(s)
 }
 
+// optional writes a string that may be missing.
+func optional(s *string) string {
+	if s == nil {
+		return "NULL"
+	}
+	return lit(*s)
+}
+
 func bit(b bool) string {
 	if b {
 		return "1"
@@ -325,6 +370,15 @@ func number(n *int64) string {
 	return fmt.Sprint(*n)
 }
 
+// float writes a float so that SQL Server reads the same one: with an
+// exponent, without which it would be an exact number first.
+func float(v *float64) string {
+	if v == nil {
+		return "NULL"
+	}
+	return strconv.FormatFloat(*v, 'e', -1, 64)
+}
+
 // jsonList writes a list as a JSON array; an empty one is [].
 func jsonList(list []string) string {
 	if list == nil {
@@ -334,7 +388,7 @@ func jsonList(list []string) string {
 	return string(text)
 }
 
-func groupBy(columns []string) string {
+func columnList(columns []string) string {
 	if columns == nil {
 		return "NULL"
 	}

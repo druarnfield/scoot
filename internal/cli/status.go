@@ -107,9 +107,13 @@ func statusText(result engine.StatusResult) string {
 			fmt.Fprintf(&b, "   excluded %s", strings.Join(run.Exclude, " "))
 		}
 		b.WriteString("\n")
+		// A run is never both.
 		refresh := "no full refresh"
-		if run.FullRefresh {
+		switch {
+		case run.FullRefresh:
 			refresh = "full refresh"
+		case run.Reread:
+			refresh = "reread"
 		}
 		fmt.Fprintf(&b, "Engine version %s   %s   invoked by %s\n", run.EngineVersion, refresh, run.InvokedBy)
 	}
@@ -239,6 +243,32 @@ func recordedLines(v engine.RecordedValues) []string {
 			discarded = "yes"
 		}
 		add("rows discarded", discarded)
+	}
+	// The read of a merge. With no value to start from, every row was read.
+	switch {
+	case v.ReadFrom != nil:
+		add("read from", *v.ReadFrom)
+	case slices.Contains(v.NotRecorded, "read_from"):
+		add("read from", "not recorded")
+	case v.ReadReason != nil:
+		add("read from", "every row")
+	}
+	if v.ReadReason != nil {
+		add("reason for the read", string(*v.ReadReason))
+	} else {
+		notRecorded("reason for the read", "read_reason")
+	}
+	if v.ReadTo != nil {
+		add("watermark recorded", *v.ReadTo)
+	} else {
+		notRecorded("watermark recorded", "read_to")
+	}
+	if v.LateRows != nil {
+		late := numtext.Grouped(*v.LateRows)
+		if v.FurthestLate != nil && v.ReadFrom != nil {
+			late += ", the furthest by " + numtext.Behind(*v.FurthestLate, *v.ReadFrom)
+		}
+		add("late rows", late)
 	}
 	if v.TotalRows != nil {
 		add("total rows", numtext.Grouped(*v.TotalRows))

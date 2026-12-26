@@ -8,6 +8,11 @@
 // close it. A plan is open, read the columns, close. Cancel is the context
 // alone.
 //
+// An opened source query may be told to start at a value of one of its
+// columns before it is extracted, where the kind can add a filter to what it
+// sends: an SSAS source cannot. A statement has to be opened as Startable for
+// it, since it is then sent in another way.
+//
 // Two things are left room for and not built. A preview is the same read
 // with a row limit, one more field of Options. Browsing what a source holds
 // is a capability a kind may lack.
@@ -29,6 +34,12 @@ type Query struct {
 	// Exactly one of Object and Statement is set.
 	Object    string
 	Statement string
+	// Startable says the statement can be told where to start: an Oracle or a
+	// SQL Server source then sends it as the source of a SELECT, whether or not
+	// it is told, and opening one that cannot be sent so is an
+	// UnwrappableQueryError. Otherwise it is sent as written. A source object
+	// can always be told.
+	Startable bool
 
 	// Language is the statement's language, for a kind that has several.
 	Language string
@@ -117,6 +128,13 @@ type InvalidChunkValuesError struct{ err error }
 func (e *InvalidChunkValuesError) Error() string { return e.err.Error() }
 func (e *InvalidChunkValuesError) Unwrap() error { return e.err }
 
+// UnwrappableQueryError is why a source does not take a query opened as
+// Startable as the source of a SELECT, with what to do about it. The query
+// itself has no error: the pipeline is at fault.
+type UnwrappableQueryError struct{ problem string }
+
+func (e *UnwrappableQueryError) Error() string { return e.problem }
+
 // connected is a connected source of one kind: what each kind implements.
 type connected interface {
 	// open opens a source query and returns once its columns are known.
@@ -137,6 +155,21 @@ type opened interface {
 	// close gives the query up unread, and reports whether the connection
 	// can carry another.
 	close() (reusable bool)
+}
+
+// startable is an opened source query that can be told where to start. A kind
+// that cannot limit a read does not implement it.
+type startable interface {
+	// startAt has extract read only the rows at or past the start, and those
+	// with no value there.
+	startAt(source.Start)
+}
+
+// columnsLacking is an opened source query that may have no row and then lack
+// columns, as an MDX statement does. Only an SSAS source has one.
+type columnsLacking interface {
+	noRow() bool
+	addColumns([]definition.Column)
 }
 
 // Connection is one connection to a source, for one pipeline run: it is
@@ -191,6 +224,36 @@ type SourceQuery struct {
 
 // Columns are the extract's columns, in its order, as the source gives them.
 func (q *SourceQuery) Columns() []source.Column { return q.opened.columns() }
+
+// NoRow reports whether the query is an MDX statement with no row, in any of
+// its chunks: the server names the columns of an axis only when it has a
+// member, so Columns lacks some or all of them. The extract is then empty.
+func (q *SourceQuery) NoRow() bool {
+	query, ok := q.opened.(columnsLacking)
+	return ok && query.noRow()
+}
+
+// AddColumns gives a source query with no row columns it lacks, each by the
+// source's name for it and with the type the target has: Columns and the
+// extract table then have them first.
+func (q *SourceQuery) AddColumns(columns []definition.Column) {
+	if query, ok := q.opened.(columnsLacking); ok {
+		query.addColumns(columns)
+	}
+}
+
+// StartAt has Extract read only the rows whose value in one column is at or
+// past the start's, and the rows with no value there. The column is one of
+// Columns. It is an error for a source query that cannot be told where to
+// start.
+func (q *SourceQuery) StartAt(start source.Start) error {
+	query, ok := q.opened.(startable)
+	if !ok {
+		return errors.New("this source query cannot be told where to start: only the read of a table, or of a query opened to be, can")
+	}
+	query.startAt(start)
+	return nil
+}
 
 // Extract reads the rows into a new DuckDB table and returns how many it
 // read. The rows so far are counted into the context's counter

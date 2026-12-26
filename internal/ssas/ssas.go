@@ -138,6 +138,10 @@ type Statement struct {
 	rows    *xmla.Rows
 	columns []source.Column
 	staged  bool
+	// empty says an MDX extract has no row, in this chunk or any other, and
+	// given is then its columns, those no schema block said among them.
+	empty bool
+	given []xmla.Column
 	// ctx is the statement's own context, from the moment it was sent
 	// until it is closed. It carries the time limit, and the XMLA client
 	// closes the socket when it ends. stop ends it with a cause.
@@ -173,12 +177,18 @@ func (c *Connection) Query(ctx context.Context, statement string, limit time.Dur
 		st.stop(nil)
 		return nil, err
 	}
-	st.rows, st.columns = rows, make([]source.Column, len(rows.Columns()))
-	for i, col := range rows.Columns() {
-		st.columns[i] = source.Column{Name: col.Name, Type: col.XSDType, Nullable: true}
-	}
+	st.rows, st.columns = rows, sourceColumns(rows.Columns())
 	c.statement = st
 	return st, nil
+}
+
+// sourceColumns are a statement's columns as a source gives them.
+func sourceColumns(columns []xmla.Column) []source.Column {
+	out := make([]source.Column, len(columns))
+	for i, col := range columns {
+		out[i] = source.Column{Name: col.Name, Type: col.XSDType, Nullable: true}
+	}
+	return out
 }
 
 // fixedStatement is what Check sends: it reads nothing of the database and

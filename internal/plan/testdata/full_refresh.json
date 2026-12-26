@@ -2,6 +2,8 @@
   "project": "finance_dw",
   "environment": "prod",
   "full_refresh": true,
+  "reread": false,
+  "reread_from": null,
   "run_key": null,
   "state_schema_exists": true,
   "summary": {
@@ -19,6 +21,7 @@
       "target": "dw.dim.account",
       "strategy": "full",
       "group_by": [],
+      "key": [],
       "clustered_index": null,
       "outcome": "would_run",
       "action": "truncate_and_switch",
@@ -30,7 +33,8 @@
       "definition_changes": [],
       "warnings": [],
       "block": null,
-      "skip": null
+      "skip": null,
+      "watermark": null
     },
     {
       "pipeline": "fact_activity",
@@ -42,6 +46,7 @@
         "Year",
         "Account Id"
       ],
+      "key": [],
       "clustered_index": null,
       "outcome": "would_run",
       "action": "discard_and_reload",
@@ -78,7 +83,8 @@
       ],
       "warnings": [],
       "block": null,
-      "skip": null
+      "skip": null,
+      "watermark": null
     },
     {
       "pipeline": "fact_ledger",
@@ -87,6 +93,7 @@
       "target": "dw.fact.ledger",
       "strategy": "append",
       "group_by": [],
+      "key": [],
       "clustered_index": null,
       "outcome": "would_run",
       "action": "discard_and_reload",
@@ -98,7 +105,8 @@
       "definition_changes": [],
       "warnings": [],
       "block": null,
-      "skip": null
+      "skip": null,
+      "watermark": null
     },
     {
       "pipeline": "hist_account",
@@ -107,6 +115,7 @@
       "target": "dw.hist.account",
       "strategy": "append",
       "group_by": [],
+      "key": [],
       "clustered_index": null,
       "outcome": "skipped",
       "action": null,
@@ -121,7 +130,8 @@
       "skip": {
         "code": "protected",
         "message": "hist_account is protected, and a full refresh would discard the 96,771,405 rows of dw.hist.account; take protected out of the pipeline to let a full refresh replace them"
-      }
+      },
+      "watermark": null
     },
     {
       "pipeline": "hist_customers",
@@ -130,6 +140,7 @@
       "target": "dw.hist.customers",
       "strategy": "append",
       "group_by": [],
+      "key": [],
       "clustered_index": null,
       "outcome": "blocked",
       "action": null,
@@ -144,7 +155,8 @@
         "code": "strategy_changed",
         "message": "the strategy of hist_customers is append, and the last successful pipeline run into dw.hist.customers was full; hist_customers is protected, and a full refresh skips a protected pipeline: take protected out of the pipeline, then run with --full-refresh to replace the table, which discards the 310 rows it holds and loads the current extract"
       },
-      "skip": null
+      "skip": null,
+      "watermark": null
     },
     {
       "pipeline": "hist_notes",
@@ -153,6 +165,7 @@
       "target": "dw.hist.notes",
       "strategy": "full",
       "group_by": [],
+      "key": [],
       "clustered_index": null,
       "outcome": "skipped",
       "action": null,
@@ -167,7 +180,8 @@
       "skip": {
         "code": "protected",
         "message": "hist_notes is protected, and a full refresh would discard the 7 rows of dw.hist.notes; take protected out of the pipeline to let a full refresh replace them"
-      }
+      },
+      "watermark": null
     },
     {
       "pipeline": "new_notes",
@@ -176,6 +190,7 @@
       "target": "dw.dim.notes",
       "strategy": "append",
       "group_by": [],
+      "key": [],
       "clustered_index": null,
       "outcome": "would_run",
       "action": "create_table",
@@ -198,7 +213,8 @@
       "definition_changes": [],
       "warnings": [],
       "block": null,
-      "skip": null
+      "skip": null,
+      "watermark": null
     }
   ]
 }

@@ -16,6 +16,7 @@ import (
 
 	"github.com/druarnfield/scoot/internal/definition"
 	"github.com/druarnfield/scoot/internal/engine"
+	"github.com/druarnfield/scoot/internal/source"
 )
 
 // validate checks everything the decoder cannot see from one key's type.
@@ -246,7 +247,7 @@ func (l *loader) validatePipeline(pipeline *Pipeline) {
 	case typ != "":
 		c.ssasOnly(file)
 	}
-	c.strategy(file)
+	c.strategy(file, ssas)
 
 	for i, tag := range file.Tags {
 		if file.Has("tags") && !validName(tag) {
@@ -354,29 +355,96 @@ func (c check) queryFile(pos Pos, key, written string, extensions []string) stri
 	return ""
 }
 
-// strategy checks the strategy and the options that go with one.
-func (c check) strategy(file *PipelineFile) {
+// strategy checks the strategy and the options that go with one. ssas says
+// the pipeline reads an SSAS source.
+func (c check) strategy(file *PipelineFile, ssas bool) {
 	if !file.Has("strategy") {
 		return
 	}
-	switch file.Strategy {
-	case StrategyFull, StrategyAppend, StrategyGroupReplace:
-	default:
-		c.add(file.At("strategy"), "strategy: %q is not a strategy; it is %s, %s or %s", file.Strategy, StrategyFull, StrategyAppend, StrategyGroupReplace)
+	if !slices.Contains(strategies, file.Strategy) {
+		last := len(strategies) - 1
+		c.add(file.At("strategy"), "strategy: %q is not a strategy; it is %s or %s", file.Strategy, strings.Join(strategies[:last], ", "), strategies[last])
 		return
 	}
-	switch groupReplace := file.Strategy == StrategyGroupReplace; {
-	case groupReplace && !file.seen["group_by"]:
-		c.add(file.At("strategy"), "strategy: %s needs group_by, the list of grouping columns", StrategyGroupReplace)
-	case !groupReplace && file.seen["group_by"]:
-		c.add(file.At("group_by"), "group_by: only strategy %s takes group_by", StrategyGroupReplace)
-	case groupReplace && file.Has("group_by") && len(file.GroupBy) == 0:
-		c.add(file.At("group_by"), "group_by: at least one grouping column is needed")
-	default:
-		c.columnList(file, "group_by", file.GroupBy)
-	}
+	c.strategyColumns(file, StrategyGroupReplace, "group_by", "grouping column", file.GroupBy)
+	c.strategyColumns(file, StrategyMerge, "key", "key column", file.Key)
+	c.watermark(file, ssas)
+	c.duplicateKeys(file, ssas)
+	c.overlap(file, ssas)
 	if file.Strategy != StrategyFull && file.seen["allow_empty"] {
 		c.add(file.At("allow_empty"), "allow_empty: only strategy %s takes allow_empty", StrategyFull)
+	}
+}
+
+// watermark checks what can be known of a watermark without connecting.
+func (c check) watermark(file *PipelineFile, ssas bool) {
+	if !file.seen["watermark"] {
+		return
+	}
+	at := file.At("watermark")
+	switch {
+	case ssas:
+		c.add(at, "watermark: an ssas source takes no watermark: scoot would have to add a filter to the statement, and it never rewrites a DAX or MDX statement; to read only some periods, use strategy %s with chunks", StrategyGroupReplace)
+	case file.Strategy != StrategyMerge:
+		c.add(at, "watermark: only strategy %s takes watermark", StrategyMerge)
+	case file.Has("watermark") && strings.TrimSpace(file.Watermark) == "":
+		c.add(at, "watermark: must not be empty")
+	}
+}
+
+// duplicateKeys checks what a merge does with rows of one key. The newest of
+// them is the one with the greatest watermark, so it needs one.
+func (c check) duplicateKeys(file *PipelineFile, ssas bool) {
+	if !file.seen["duplicate_keys"] {
+		return
+	}
+	at := file.At("duplicate_keys")
+	switch newest := file.DuplicateKeys == DuplicatesNewest; {
+	case file.Strategy != StrategyMerge:
+		c.add(at, "duplicate_keys: only strategy %s takes duplicate_keys", StrategyMerge)
+	case !file.Has("duplicate_keys"):
+		// It could not be read, which is reported.
+	case !newest && file.DuplicateKeys != DuplicatesFail:
+		c.add(at, "duplicate_keys: %q is neither %s nor %s", file.DuplicateKeys, DuplicatesFail, DuplicatesNewest)
+	case newest && ssas:
+		c.add(at, "duplicate_keys: %s needs a watermark, and an ssas source takes none", DuplicatesNewest)
+	case newest && !file.seen["watermark"]:
+		c.add(at, "duplicate_keys: %s needs watermark: the newest row of a key is the one with the greatest watermark", DuplicatesNewest)
+	}
+}
+
+// overlap checks the form of an overlap, and that there is a watermark for it
+// to count back from. Whether it fits the watermark's type is known only once
+// the source is asked.
+func (c check) overlap(file *PipelineFile, ssas bool) {
+	if !file.seen["overlap"] {
+		return
+	}
+	at := file.At("overlap")
+	switch _, ok := source.ParseOverlap(file.Overlap); {
+	case file.Strategy != StrategyMerge:
+		c.add(at, "overlap: only strategy %s takes overlap", StrategyMerge)
+	case ssas:
+		c.add(at, "overlap: needs a watermark, and an ssas source takes none")
+	case !file.seen["watermark"]:
+		c.add(at, "overlap: needs watermark, the column it counts back from")
+	case file.Has("overlap") && !ok:
+		c.add(at, "overlap: %q is not an overlap: write a whole number of minutes, hours or days, such as 2 hours, or a whole number alone where the watermark is a number, each from 1 to 999,999", file.Overlap)
+	}
+}
+
+// strategyColumns checks the list of columns that one strategy needs and no
+// other takes: written under key, each a what.
+func (c check) strategyColumns(file *PipelineFile, strategy, key, what string, columns []string) {
+	switch takes := file.Strategy == strategy; {
+	case takes && !file.seen[key]:
+		c.add(file.At("strategy"), "strategy: %s needs %s, the list of %ss", strategy, key, what)
+	case !takes && file.seen[key]:
+		c.add(file.At(key), "%s: only strategy %s takes %s", key, strategy, key)
+	case takes && file.Has(key) && len(columns) == 0:
+		c.add(file.At(key), "%s: at least one %s is needed", key, what)
+	default:
+		c.columnList(file, key, columns)
 	}
 }
 

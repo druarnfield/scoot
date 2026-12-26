@@ -128,13 +128,26 @@ func (o SQLServerObject) Database() string {
 // SQLServerSelect is the SELECT scoot generates to read a SQL Server table's
 // extract: every column named, in order, in SQL Server's own SQL. A char,
 // varchar or text column is cast to Unicode on the source; every other
-// column is read as it is.
-func SQLServerSelect(object SQLServerObject, columns []Column) string {
+// column is read as it is. start, when set, is where the read starts.
+func SQLServerSelect(object SQLServerObject, columns []Column, start *Start) string {
 	exprs := make([]string, len(columns))
 	for i, c := range columns {
 		exprs[i] = sqlServerRead(c)
 	}
-	return "SELECT " + strings.Join(exprs, ", ") + " FROM " + object.Quoted()
+	return "SELECT " + strings.Join(exprs, ", ") + " FROM " + object.Quoted() + sqlServerStart(start)
+}
+
+// SQLServerQueryFrom is the statement sent to read a query's extract past a
+// watermark: a SELECT of every one of the result's columns with the author's
+// query as its source, and the filter outside it (ADR 0016). start is nil when
+// every row is read, and the query is the source of a SELECT all the same. The
+// line breaks keep a trailing -- comment of the query to itself.
+func SQLServerQueryFrom(sql string, columns []Column, start *Start) string {
+	names := make([]string, len(columns))
+	for i, c := range columns {
+		names[i] = sqltext.Bracket(c.Name)
+	}
+	return "SELECT " + strings.Join(names, ", ") + " FROM (\n" + sql + "\n) AS [scoot_query]" + sqlServerStart(start)
 }
 
 // unicodeMax is the longest nchar or nvarchar with a declared length.

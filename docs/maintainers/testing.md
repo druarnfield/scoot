@@ -13,6 +13,7 @@ There are three kinds of test (the step 1 spec, Testing Decisions), and one comm
 | `make test-one RUN='<pattern>' PKG=./internal/<package>` | The tests of one package whose names match the pattern, against the test databases | Docker |
 | `make bench-ssas` | The SSAS benchmarks, which no test run includes: [Benchmarks](benchmarks.md) | Nothing |
 | `make measure-run-record` | What the run record's queries and its migration take on a large run record, which no test run includes: [The run record's indexes](run-record-indexes.md) | Docker |
+| `make measure-merge` | What a merge takes on a large target beside `full`, and what an index at the source is worth, which no test run includes: [Merge on a large target](merge-on-a-large-target.md) | Docker, and for the published figures a SQL Server of 16 GB |
 | `make test-image` | The built image's commands as a subprocess, `run` included, against the test databases; the Linux binary a release publishes, taken from the image, started on CentOS Stream 9 and Ubuntu 22.04; and the publishing scripts against a throwaway registry | Docker |
 | `make test-upgrade VERSION=<version>` | An image that is there, upgrading what the last published release loaded; the release workflow runs it: [The upgrade test](releasing.md#the-upgrade-test) | Docker, and `gh` logged in |
 | `make test-ssas`, `make test-ssas-large`, `make test-ssas-dropped`, `make test-ssas-parity` | The live SSAS suite, the cases only the SSAS test VM can run and the parity harness ([below](#the-ssas-test-vms-targets)) | The VM, from the dev machine; Docker for the last two |
@@ -127,13 +128,13 @@ The crash-safety tests (`internal/engine/local/crash_test.go`, every test named 
 
 The four stage points are `after_staging`, `after_load`, `before_commit` (inside the control transaction) and `after_commit`. They exist only in a build made with the Go build tag `scoot_stagepoints`. Without the tag `engine.Options.StagePoints` is an empty struct and reaching a point does nothing, and neither the image nor any release is built with it. So `go test ./...` does not compile these tests; `make test-crash` and `make test-integration` run them with the tag, and `make check` vets the code both ways.
 
-At each point, for full, append and group replace, a test:
+At each point, for full, append, group replace and merge, a test:
 
 - returns an error from the point (in-process, through `engine.Options.StagePoints.Reached`);
 - kills the control connection from the server (`KILL` of the session id the point reports);
 - sends `SIGKILL` or `SIGTERM` to a real `scoot run`. The test builds `cmd/scoot` with the tag; that binary stands still at the point named by `SCOOT_STAGE_POINT` and writes its run id to the file named by `SCOOT_STAGE_POINT_REACHED`, so the signal finds it exactly there.
 
-Each then runs again under the same run key and checks what it marked interrupted, the state rows, the load table and that no row was loaded twice. An error returned at `after_commit` stands for a `COMMIT` that landed and still answered with an error: scoot reads the pipeline run's row again and believes it.
+Each then runs again under the same run key and checks what it marked interrupted, the state rows, the load table, that no row was loaded twice, and that the target and a merge's watermark are both old or both new. An error returned at `after_commit` stands for a `COMMIT` that landed and still answered with an error: scoot reads the pipeline run's row again and believes it.
 
 ## The preemption signal
 
@@ -190,7 +191,7 @@ Read `docs/agents/ssas-vm.md` first. These run from the dev machine, by hand, an
 |---|---|---|
 | `make test-ssas` | The live suite, and the client's VM cases: the instance lookup and the NTLM login from another machine, and how long a slow MDX statement takes to reach its schema block | 2 minutes 20 seconds |
 | `make test-ssas-large` | A cross join over Adventure Works of 2,415,920 rows, over 3 GB on the wire, read into DuckDB: its row count, and a live Go heap that stays flat | 12 minutes |
-| `make test-ssas-dropped` | A chunked run into the test SQL Server whose socket is cut after 1 MB, and which recovers | Half a minute |
+| `make test-ssas-dropped` | Whole runs into the test SQL Server: a chunked one whose socket is cut after 1 MB, and which recovers; and merges from both servers, chunked and not, that load part of the rows, then all of them, then all again; and MDX statements with no row, in chunks and whole, from both servers | 4 minutes |
 | `make test-ssas-parity` | The parity harness (`_parity/README.md`): each query of the fixed set through the fork and through scoot, compared. `PARITY=-timed` runs the timed query in place of the set. It is the one target that gives its command the file's own `SSAS_*` variables (`ssas-vm.sh --file-variables`), which the harness reads | Not timed through the target |
 
 - Each goes through `scripts/ssas-vm.sh`, which maps `~/ssas/connection.env` to the variables above and replaces the VM's address, account and password in whatever is printed. Do not run the cases without it and keep the output.

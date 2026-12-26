@@ -2,6 +2,8 @@
   "project": "finance_dw",
   "environment": "prod",
   "full_refresh": false,
+  "reread": false,
+  "reread_from": null,
   "run_key": null,
   "state_schema_exists": true,
   "summary": {
@@ -19,6 +21,7 @@
       "target": "dw.mart.created",
       "strategy": "full",
       "group_by": [],
+      "key": [],
       "clustered_index": [
         "MONTH_START",
         "Region"
@@ -54,7 +57,8 @@
       "definition_changes": [],
       "warnings": [],
       "block": null,
-      "skip": null
+      "skip": null,
+      "watermark": null
     },
     {
       "pipeline": "kept",
@@ -63,6 +67,7 @@
       "target": "dw.mart.kept",
       "strategy": "full",
       "group_by": [],
+      "key": [],
       "clustered_index": [
         "MONTH_START",
         "Region"
@@ -77,7 +82,8 @@
       "definition_changes": [],
       "warnings": [],
       "block": null,
-      "skip": null
+      "skip": null,
+      "watermark": null
     },
     {
       "pipeline": "rekeyed",
@@ -86,6 +92,7 @@
       "target": "dw.mart.rekeyed",
       "strategy": "full",
       "group_by": [],
+      "key": [],
       "clustered_index": [
         "Region",
         "MONTH_START"
@@ -120,7 +127,8 @@
       ],
       "warnings": [],
       "block": null,
-      "skip": null
+      "skip": null,
+      "watermark": null
     },
     {
       "pipeline": "appended",
@@ -129,6 +137,7 @@
       "target": "dw.mart.appended",
       "strategy": "append",
       "group_by": [],
+      "key": [],
       "clustered_index": [
         "MONTH_START"
       ],
@@ -155,7 +164,8 @@
       ],
       "warnings": [],
       "block": null,
-      "skip": null
+      "skip": null,
+      "watermark": null
     },
     {
       "pipeline": "heaped",
@@ -166,6 +176,7 @@
       "group_by": [
         "MONTH_START"
       ],
+      "key": [],
       "clustered_index": null,
       "outcome": "would_run",
       "action": "replace_groups",
@@ -190,7 +201,8 @@
       ],
       "warnings": [],
       "block": null,
-      "skip": null
+      "skip": null,
+      "watermark": null
     },
     {
       "pipeline": "grown",
@@ -199,6 +211,7 @@
       "target": "dw.mart.grown",
       "strategy": "append",
       "group_by": [],
+      "key": [],
       "clustered_index": [
         "Region"
       ],
@@ -241,7 +254,8 @@
       ],
       "warnings": [],
       "block": null,
-      "skip": null
+      "skip": null,
+      "watermark": null
     },
     {
       "pipeline": "refused",
@@ -250,6 +264,7 @@
       "target": "dw.mart.refused",
       "strategy": "full",
       "group_by": [],
+      "key": [],
       "clustered_index": [
         "note",
         "month"
@@ -267,7 +282,8 @@
         "code": "invalid_clustered_index",
         "message": "the clustered_index of refused cannot be built: column month is not in the extract; column note (nvarchar(max)) lands as a max type, which cannot be a key column; name columns of the extract that are not max types, whose sizes together are at most 900 bytes"
       },
-      "skip": null
+      "skip": null,
+      "watermark": null
     }
   ]
 }

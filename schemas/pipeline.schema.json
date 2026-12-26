@@ -112,7 +112,21 @@
       "maxItems": 0,
       "type": "array"
     },
+    "duplicate_keys": {
+      "default": "fail",
+      "enum": [
+        "fail",
+        "newest"
+      ],
+      "type": "string"
+    },
     "group_by": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "key": {
       "items": {
         "type": "string"
       },
@@ -124,6 +138,19 @@
         "mdx"
       ],
       "type": "string"
+    },
+    "overlap": {
+      "oneOf": [
+        {
+          "maximum": 999999,
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "pattern": "^[1-9][0-9]{0,5}( (minute|hour|day)s?)?$",
+          "type": "string"
+        }
+      ]
     },
     "protected": {
       "default": false,
@@ -152,7 +179,8 @@
       "enum": [
         "full",
         "append",
-        "group_replace"
+        "group_replace",
+        "merge"
       ],
       "type": "string"
     },
@@ -174,6 +202,9 @@
     "time_limit_minutes": {
       "minimum": 1,
       "type": "integer"
+    },
+    "watermark": {
+      "type": "string"
     }
   },
   "required": [

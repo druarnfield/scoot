@@ -50,6 +50,19 @@ func TestAServerNameShortensByTheFixedRule(t *testing.T) {
 	}
 }
 
+// A target column's name comes back as itself through the rule, whatever is in
+// it.
+func TestAServerNameIsFoundForAnyColumnName(t *testing.T) {
+	for _, target := range []string{"Amount", "Sales [net]", "Sales[net]", "[net]", "a]b", "[a]]b]", "[Measures].[Amount]", "[A].[B].[C].[MEMBER_CAPTION]"} {
+		if got := definition.ShortSSASName(definition.ServerSSASName(target)); got != target {
+			t.Errorf("%q comes back as %q, by the server's name %q", target, got, definition.ServerSSASName(target))
+		}
+	}
+	if got := definition.ServerSSASName("Amount"); got != "Amount" {
+		t.Errorf("a name the rule keeps is given as %q", got)
+	}
+}
+
 // A renamed column takes the name rename gives it, as written; every other
 // takes its short name, in the server's order.
 func TestRenameMapsAServerNameToATargetName(t *testing.T) {

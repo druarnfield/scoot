@@ -63,3 +63,14 @@ func ElementName(field string) string {
 func escapeText(s string) string {
 	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;").Replace(s)
 }
+
+// MDXRowset is Rowset for an MDX statement with a row axis, as SSAS answers
+// it, Tabular and Multidimensional alike: with no member on the row axis, and
+// so no row, the schema block leaves out the columns of that axis and keeps
+// those of the column axis, the measures.
+func MDXRowset(rowAxis, columnAxis []Field, rows ...string) string {
+	if len(rows) == 0 {
+		return Rowset(columnAxis)
+	}
+	return Rowset(append(append([]Field{}, rowAxis...), columnAxis...), rows...)
+}

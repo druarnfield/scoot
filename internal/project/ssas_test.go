@@ -160,6 +160,24 @@ func TestAnSSASPipelineGivesExactlyOneStatement(t *testing.T) {
 	})), `pipelines/orders.yaml:2: query_file: must end in .sql, found "sales.dax"`)
 }
 
+// Scoot adds no filter to a statement, so no strategy takes a watermark here,
+// and the problem says why and what to use instead (#286, section 4). A merge
+// without one is allowed.
+func TestAnSSASPipelineTakesNoWatermark(t *testing.T) {
+	const why = ": watermark: an ssas source takes no watermark…never rewrites a DAX or MDX statement…group_replace with chunks"
+	wantSales(t, "query_file: sales.dax\nwatermark: Month\n", ":5"+why)
+	merge := func(keys string) files {
+		return sales("").with(files{salesPath: "source: sales_cube\ntarget: stg.sales\nstrategy: merge\nkey: [Month]\nquery_file: sales.dax\n" + keys})
+	}
+	wantProblems(t, load(t, merge("watermark: Month\n")), salesPath+":6"+why)
+	wantProblems(t, load(t, merge("")))
+	// The newest row is the one with the greatest watermark.
+	wantProblems(t, load(t, merge("duplicate_keys: newest\n")), salesPath+":6: duplicate_keys: newest needs a watermark, and an ssas source takes none")
+	wantProblems(t, load(t, merge("duplicate_keys: fail\n")))
+	// An overlap counts back from the watermark.
+	wantProblems(t, load(t, merge("overlap: 2 hours\n")), salesPath+":6: overlap: needs a watermark, and an ssas source takes none")
+}
+
 func TestTheLanguageOfAnSSASPipeline(t *testing.T) {
 	for name, tc := range map[string]struct {
 		keys     string

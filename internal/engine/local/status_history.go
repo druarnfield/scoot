@@ -12,9 +12,9 @@ import (
 )
 
 // onePipeline is Status's view of one pipeline: its newest pipeline runs in the
-// environment, at most limit of them, and the definition history of its
-// target. The pipeline is one of the project's, or one that has left it and
-// still has records.
+// environment, at most limit of them, and the definition history and load
+// state of its target. The pipeline is one of the project's, or one that has
+// left it and still has records.
 func onePipeline(ctx context.Context, instance *mssql.Server, prep *prepared, stateExists bool, name string, limit int) (*engine.PipelineHistory, error) {
 	h := &engine.PipelineHistory{Pipeline: name, PipelineRuns: []engine.PipelineStatus{}, DefinitionHistory: []engine.DefinitionEntry{}}
 	if i := slices.IndexFunc(prep.project.Pipelines, func(p *project.Pipeline) bool { return p.Name == name }); i >= 0 {
@@ -48,6 +48,12 @@ func onePipeline(ctx context.Context, instance *mssql.Server, prep *prepared, st
 			return nil, unreadable(prep.envName, err, "the definition history of %s could not be read", h.Target)
 		}
 		h.DefinitionHistory = definitionHistory(entries)
+
+		loaded, err := state.ReadLoaded(ctx, instance, prep.project.File.Name, h.Target)
+		if err != nil {
+			return nil, unreadable(prep.envName, err, "the load state of %s could not be read", h.Target)
+		}
+		h.LoadState = loadState(loaded)
 	}
 	for _, rec := range recorded.Newest {
 		h.PipelineRuns = append(h.PipelineRuns, pipelineStatus(rec.Pipeline, rec.Target, &rec))
@@ -56,6 +62,21 @@ func onePipeline(ctx context.Context, instance *mssql.Server, prep *prepared, st
 		h.Failure = failureOf(recorded.LastSuccess, recorded.FirstFailure)
 	}
 	return h, nil
+}
+
+// loadState is the load state as status shows it: nil when nothing is recorded.
+func loadState(l state.Loaded) *engine.LoadState {
+	if len(l.Key) == 0 && l.Watermark == nil && l.Damage == "" && !l.Held {
+		return nil
+	}
+	s := &engine.LoadState{Key: append([]string{}, l.Key...), BeingWritten: l.Held}
+	if w := l.Watermark; w != nil {
+		s.Watermark = &engine.RecordedWatermark{Column: w.Column, Value: w.Value, RunID: w.RunID, WrittenAt: rfc3339(w.WrittenAt)}
+	}
+	if l.Damage != "" {
+		s.Damaged = &l.Damage
+	}
+	return s
 }
 
 // failureOf is the first failure after the last success, which is nil when

@@ -2,6 +2,8 @@
   "project": "finance_dw",
   "environment": "prod",
   "full_refresh": false,
+  "reread": false,
+  "reread_from": null,
   "run_key": null,
   "state_schema_exists": true,
   "summary": {
@@ -19,6 +21,7 @@
       "target": "dw.dim.account",
       "strategy": "full",
       "group_by": [],
+      "key": [],
       "clustered_index": null,
       "outcome": "would_run",
       "action": "truncate_and_switch",
@@ -30,7 +33,8 @@
       "definition_changes": [],
       "warnings": [],
       "block": null,
-      "skip": null
+      "skip": null,
+      "watermark": null
     },
     {
       "pipeline": "empty_customers",
@@ -39,6 +43,7 @@
       "target": "dw.dbo.customers",
       "strategy": "full",
       "group_by": [],
+      "key": [],
       "clustered_index": null,
       "outcome": "would_run",
       "action": "truncate_and_switch",
@@ -50,7 +55,8 @@
       "definition_changes": [],
       "warnings": [],
       "block": null,
-      "skip": null
+      "skip": null,
+      "watermark": null
     },
     {
       "pipeline": "fact_activity",
@@ -59,6 +65,7 @@
       "target": "dw.fact.activity",
       "strategy": "full",
       "group_by": [],
+      "key": [],
       "clustered_index": null,
       "outcome": "would_run",
       "action": "replace_table",
@@ -133,7 +140,8 @@
       ],
       "warnings": [],
       "block": null,
-      "skip": null
+      "skip": null,
+      "watermark": null
     }
   ]
 }

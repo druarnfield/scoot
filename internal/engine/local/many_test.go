@@ -89,6 +89,18 @@ func outcomes(result engine.RunResult) string {
 	return strings.Join(out, " ")
 }
 
+// reasons is outcomes with the message of each pipeline that failed, for a
+// test that did not expect one to.
+func reasons(result engine.RunResult) string {
+	out := outcomes(result)
+	for _, p := range result.Pipelines {
+		if p.Error != nil {
+			out += fmt.Sprintf("\n%s failed: %s: %s", p.Pipeline, p.Error.Code, p.Error.Message)
+		}
+	}
+	return out
+}
+
 func TestPlanAndRunMakeTheSameSelection(t *testing.T) {
 	t.Parallel()
 	f := testdb.New(t)

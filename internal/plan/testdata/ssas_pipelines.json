@@ -2,6 +2,8 @@
   "project": "finance_dw",
   "environment": "prod",
   "full_refresh": false,
+  "reread": false,
+  "reread_from": null,
   "run_key": null,
   "state_schema_exists": true,
   "summary": {
@@ -19,6 +21,7 @@
       "target": "dw.stg.budget",
       "strategy": "full",
       "group_by": [],
+      "key": [],
       "clustered_index": null,
       "outcome": "would_run",
       "action": "replace_table",
@@ -51,7 +54,8 @@
         }
       ],
       "block": null,
-      "skip": null
+      "skip": null,
+      "watermark": null
     },
     {
       "pipeline": "photos",
@@ -60,6 +64,7 @@
       "target": "dw.stg.photos",
       "strategy": "full",
       "group_by": [],
+      "key": [],
       "clustered_index": null,
       "outcome": "blocked",
       "action": null,
@@ -74,7 +79,8 @@
         "code": "refused_type",
         "message": "the query has a type scoot cannot carry to a target: column Photo is xsd:base64Binary; cast or drop the column in a query"
       },
-      "skip": null
+      "skip": null,
+      "watermark": null
     },
     {
       "pipeline": "sales",
@@ -85,6 +91,7 @@
       "group_by": [
         "Month"
       ],
+      "key": [],
       "clustered_index": [
         "Month",
         "Product Code"
@@ -141,7 +148,8 @@
         }
       ],
       "block": null,
-      "skip": null
+      "skip": null,
+      "watermark": null
     },
     {
       "pipeline": "sales_old",
@@ -150,6 +158,7 @@
       "target": "dw.stg.sales_old",
       "strategy": "full",
       "group_by": [],
+      "key": [],
       "clustered_index": null,
       "outcome": "blocked",
       "action": null,
@@ -164,7 +173,8 @@
         "code": "source_metadata_failed",
         "message": "the columns of the query could not be read from the source gone: xmla: the server refused the statement: 0xC1180001 Either the user, 'CORP\\reader', does not have access to the 'Sales' database, or the database does not exist."
       },
-      "skip": null
+      "skip": null,
+      "watermark": null
     },
     {
       "pipeline": "sales_shut",
@@ -173,6 +183,7 @@
       "target": "dw.stg.sales_shut",
       "strategy": "full",
       "group_by": [],
+      "key": [],
       "clustered_index": null,
       "outcome": "blocked",
       "action": null,
@@ -187,7 +198,8 @@
         "code": "source_unreachable",
         "message": "the source shut could not be connected to: xmla: connect to ssas.corp:2383: connection refused; check its connection values and that it is up"
       },
-      "skip": null
+      "skip": null,
+      "watermark": null
     }
   ]
 }

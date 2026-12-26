@@ -93,16 +93,19 @@ func setSnapshot(t *testing.T, srv *testdb.OwnDatabase, setting string) {
 // the source rows (1, a) and (2, b).
 const firstRows = "1a 2b"
 
+// strategies is every strategy, in the order the tests run them.
+var strategies = []string{"full", "append", "group_replace", "merge"}
+
+// strategyKeys is what the file of a pipeline of a strategy declares beside
+// it, for a source with the columns id and grp.
+var strategyKeys = map[string]string{"group_replace": "group_by: [grp]\n", "merge": "key: [grp]\nwatermark: id\n"}
+
 // strategyPipelines is one pipeline of each strategy into dbo, each named
 // for its strategy.
 func strategyPipelines(f *testdb.Fixture) map[string]string {
 	pipelines := map[string]string{}
-	for _, strategy := range []string{"full", "append", "group_replace"} {
-		text := fmt.Sprintf("source: src\ntable: %s\ntarget: dbo.%s_dst\nstrategy: %s\n", f.Table("src"), strategy, strategy)
-		if strategy == "group_replace" {
-			text += "group_by: [grp]\n"
-		}
-		pipelines[strategy] = text
+	for _, strategy := range strategies {
+		pipelines[strategy] = fmt.Sprintf("source: src\ntable: %s\ntarget: dbo.%s_dst\nstrategy: %s\n", f.Table("src"), strategy, strategy) + strategyKeys[strategy]
 	}
 	return pipelines
 }
@@ -169,7 +172,7 @@ func TestAPipelineRunOvertakenByAMigrationLeavesItsTargetUntouched(t *testing.T)
 		f.Exec("INSERT INTO " + f.Table("src") + " VALUES (1, N'a'), (2, N'b')")
 		srv, dir := ownDatabase(t, f, strategyPipelines(f))
 		setSnapshot(t, srv, setting)
-		if first, _, err := runWith(t, env(f.Env()), engine.RunRequest{ProjectDir: dir}, nil); err != nil || first.Counts.Succeeded != 3 {
+		if first, _, err := runWith(t, env(f.Env()), engine.RunRequest{ProjectDir: dir}, nil); err != nil || first.Counts.Succeeded != len(strategies) {
 			t.Fatalf("the first run: %s, %v", outcomes(first), err)
 		}
 
@@ -178,7 +181,7 @@ func TestAPipelineRunOvertakenByAMigrationLeavesItsTargetUntouched(t *testing.T)
 			{"empty", "DELETE FROM " + f.Table("src")},
 		} {
 			f.Exec(extract.change)
-			for _, strategy := range []string{"full", "append", "group_replace"} {
+			for _, strategy := range strategies {
 				if extract.name == "empty" && strategy == "full" {
 					continue // It fails as an empty extract first.
 				}
@@ -274,10 +277,10 @@ func TestAMigrationWaitsFromTheCheckAtApplyToTheCommit(t *testing.T) {
 		f.Exec("INSERT INTO " + f.Table("src") + " VALUES (1, N'a'), (2, N'b')")
 		srv, dir := ownDatabase(t, f, strategyPipelines(f))
 		setSnapshot(t, srv, setting)
-		if first, _, err := runWith(t, env(f.Env()), engine.RunRequest{ProjectDir: dir}, nil); err != nil || first.Counts.Succeeded != 3 {
+		if first, _, err := runWith(t, env(f.Env()), engine.RunRequest{ProjectDir: dir}, nil); err != nil || first.Counts.Succeeded != len(strategies) {
 			t.Fatalf("the first run: %s, %v", outcomes(first), err)
 		}
-		for strategy, want := range map[string]string{"full": "1a 2b", "append": "1a 1a 2b 2b", "group_replace": "1a 2b"} {
+		for strategy, want := range map[string]string{"full": "1a 2b", "append": "1a 1a 2b 2b", "group_replace": "1a 2b", "merge": "1a 2b"} {
 			t.Run(strategy, func(t *testing.T) {
 				ctx := context.Background()
 				migrated := make(chan error, 1)

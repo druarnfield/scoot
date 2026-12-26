@@ -9,6 +9,7 @@ import (
 
 	"github.com/druarnfield/scoot/internal/extract"
 	"github.com/druarnfield/scoot/internal/project"
+	"github.com/druarnfield/scoot/internal/source"
 	"github.com/druarnfield/scoot/internal/testdb"
 )
 
@@ -60,6 +61,41 @@ func aSourceReadThroughADriver(t *testing.T, src, wrong *project.Source, table, 
 		if !conn.Spent() {
 			t.Errorf("%s: the connection offers itself for another extract", name)
 		}
+	}
+
+	// The read of a table can be told where to start, and so can that of a query
+	// opened to be. A comment at the query's end is no hindrance, and one not
+	// told where to start reads every row.
+	commented := query + " -- newest last"
+	for name, c := range map[string]struct {
+		query extract.Query
+		from  string
+		want  int64
+	}{
+		"table_from_two": {extract.Query{Object: table}, "2", 2},
+		"query_from_two": {extract.Query{Statement: commented, Startable: true}, "2", 2},
+		"query_whole":    {extract.Query{Statement: commented, Startable: true}, "", 3},
+	} {
+		opened, err := connect().Open(ctx, c.query, extract.Options{})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if c.from != "" {
+			if err := opened.StartAt(source.Start{Column: opened.Columns()[0], Value: c.from}); err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+		}
+		if rows, err := opened.Extract(ctx, name); err != nil || rows != c.want {
+			t.Errorf("%s: extracted %d rows, %v, want %d", name, rows, err, c.want)
+		}
+	}
+	// A query sent as written cannot.
+	opened, err := connect().Open(ctx, extract.Query{Statement: query}, extract.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := opened.StartAt(source.Start{Column: opened.Columns()[0], Value: "2"}); err == nil {
+		t.Error("a query as written was told where to start")
 	}
 
 	conn = connect()
@@ -114,6 +150,27 @@ func TestASQLServerSourceBehindTheInterface(t *testing.T) {
 	cfg, _ := testdb.MSSQL(testdb.Database())
 	aSourceReadThroughADriver(t, declared(cfg.Password), declared("not the password"),
 		f.Table("src"), f.Table("no_such_table"), "SELECT id FROM "+f.Table("src"))
+
+	// A query that cannot be told where to start is refused when it is opened to
+	// be. Sent as written, the same query is no trouble.
+	conn, err := extract.Connect(context.Background(), duckDB(t), declared(cfg.Password), noVariables, extract.ConnectOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(conn.Close)
+	var unwrappable *extract.UnwrappableQueryError
+	ordered := extract.Query{Statement: "SELECT id FROM " + f.Table("src") + " ORDER BY id", Startable: true}
+	if _, err := conn.Open(context.Background(), ordered, extract.Options{}); !errors.As(err, &unwrappable) {
+		t.Errorf("a query with an outer ORDER BY gave %v, want an UnwrappableQueryError", err)
+	}
+	ordered.Startable = false
+	if conn, err = extract.Connect(context.Background(), duckDB(t), declared(cfg.Password), noVariables, extract.ConnectOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(conn.Close)
+	if _, err := conn.Open(context.Background(), ordered, extract.Options{}); err != nil {
+		t.Errorf("the same query, sent as written: %v", err)
+	}
 }
 
 func TestAnOracleSourceBehindTheInterface(t *testing.T) {

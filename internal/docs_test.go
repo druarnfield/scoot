@@ -31,9 +31,12 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 	}{
 		{"docs/authoring.md", map[string][]string{
 			"the three file kinds":  {"scoot_project.yaml", "sources/", "pipelines/"},
-			"strategies":            {"full", "append", "group_replace"},
+			"strategies":            {"full", "append", "group_replace", "`merge`"},
+			"what merge leaves":     {"`key`", "a row deleted at the source stays", "the old row of a key changed at the source stays", "in two different extracts", "coarser", "the later row wins"},
 			"column overrides":      {"columns:", "nullable"},
 			"the clustered index":   {"clustered_index", "heap"},
+			"when to merge":         {"#### When merge is worth it, and which indexes to have", "about 1% of the rows or less", "locked", "](maintainers/merge-on-a-large-target.md)"},
+			"indexes for a merge":   {"Never start it with another column for the merge's sake", "one row in a thousand", "`(changed_at, 0)`"},
 			"the retention period":  {"`retention_days`", "at least 7", "pruning forgets run keys", "scoot cannot detect it", "first failure after that success", "also for a pipeline you have deleted"},
 			"selectors and tags":    {"--select", "--exclude", "tag:"},
 			"full refresh warning":  {"self-scoping", "--full-refresh", "recent"},
@@ -89,7 +92,7 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 			"an open migration":       {"open until its checksum is recorded", "no build of `main` runs against a real environment"},
 			"what a format covers":    {"fields, encoding and meaning", "collation"},
 			"the definition history":  {"### Format 1", "`source_type`", "left out for a heap", "more detail, no change", "The third is the rule"},
-			"names stored as values":  {"never renamed", "`group_replace`", "`succeeded`", "`a query`"},
+			"names stored as values":  {"never renamed", "`group_replace`", "`merge`", "`succeeded`", "`a query`"},
 			"the declaration's hash":  {"the method never changes", "`pipeline_file`", "`query_file`", "`values_statement_file`", "one byte order mark", "each CR LF becomes LF"},
 		}},
 		{"docs/maintainers/run-record-indexes.md", map[string][]string{
@@ -97,6 +100,12 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 			"measuring again":   {"make measure-run-record RUNS="},
 			"the one minute":    {"It passes one minute at about"},
 			"the release notes": {"## For the release notes", "builds indexes"},
+		}},
+		{"docs/maintainers/merge-on-a-large-target.md", map[string][]string{
+			"measuring again":      {"make measure-merge ROWS=10000000 ROUNDS=3 MEASURE=", "SCOOT_TEST_MSSQL_MEMORY_MB=16384", "COMPOSE_PROJECT_NAME"},
+			"each target":          {"Heap", "Index on the key", "Index on the date, then the key"},
+			"each source":          {"### SQL Server", "### Oracle", "nullable", "NOT NULL"},
+			"what was not covered": {"## What was not measured"},
 		}},
 		{"README.md", map[string][]string{
 			"image or binary": {"container **image**", "**binary**", "Linux or Windows", "installing the binary or loading the image", "this machine or container can run the project"},
@@ -118,6 +127,7 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 			"saved records":   {"make save-records RELEASE=", "releasedMigrations", "never edited"},
 			"upgrade test":    {"### The upgrade test", "make image test-upgrade VERSION=", "A failure stops the release", "It finds the last release by itself"},
 			"migration notes": {"Run nothing during the upgrade", "There is no going back", "builds indexes on scoot's records", "pick a quiet time", "It passes one minute at about"},
+			"merge's notes":   {"For migration 3, first in the release that brings merge", "builds no index and stops no target", "**Merge is owed:**"},
 			"licences":        {"`NOTICE`", "Apache License 2.0", "contributed under that upstream's licence"},
 		}},
 	}
@@ -192,6 +202,8 @@ func TestDocsCoverTheSSASSource(t *testing.T) {
 			"no row order":               {"promises no row order"},
 			"guard is no substitute":     {"no substitute for a read-only account", "administrator"},
 			"first chunk fixes columns":  {"first chunk value", "bigint", "invalid_chunk_values"},
+			"an empty MDX chunk":         {"A chunk with no row is an empty chunk", "The first chunk value with a row does", "the same for every chunk value"},
+			"an MDX result with no row":  {"which keeps its definition", "no target is made", "`NON EMPTY` on the row axis is safe"},
 			"raw placeholder":            {"only inside a member key"},
 			"date forms tried":           {"each selected its one date"},
 			"undeclared overrides":       {"as the server printed it", "Date cells only"},

@@ -9,6 +9,9 @@ type RunRequest struct {
 	Select      []string `json:"select"`
 	Exclude     []string `json:"exclude"`
 	FullRefresh bool     `json:"full_refresh"`
+	// Reread and RereadFrom are as in a PlanRequest.
+	Reread     bool   `json:"reread"`
+	RereadFrom string `json:"reread_from"`
 	// RunKey is empty when none was given.
 	RunKey string `json:"run_key"`
 }
@@ -20,6 +23,9 @@ type RunResult struct {
 	Environment string  `json:"environment"`
 	RunKey      *string `json:"run_key"`
 	FullRefresh bool    `json:"full_refresh"`
+	// Reread and RereadFrom are as in a PlanResult.
+	Reread     bool    `json:"reread"`
+	RereadFrom *string `json:"reread_from"`
 	// Outcome is succeeded, failed or interrupted. A run is failed when any
 	// pipeline run failed.
 	Outcome    Outcome   `json:"outcome"`
@@ -47,6 +53,9 @@ type PipelineResult struct {
 	// Target is the target as one three-part name.
 	Target   string `json:"target"`
 	Strategy string `json:"strategy"`
+	// Key is a merge pipeline's key, in the extract's spelling where the
+	// pipeline run read its source; empty under any other strategy.
+	Key []string `json:"key"`
 	// Outcome is succeeded, failed, skipped or interrupted; nil for a
 	// pipeline that was never started.
 	Outcome *Outcome       `json:"outcome"`
@@ -62,6 +71,33 @@ type PipelineResult struct {
 	CheckMS   *int64 `json:"check_ms"`
 	LoadMS    *int64 `json:"load_ms"`
 	ApplyMS   *int64 `json:"apply_ms"`
+	// Watermark is where the read of a merge pipeline with a watermark
+	// started and what the pipeline run recorded; nil when it declares none,
+	// and when the pipeline run did not get as far as deciding it.
+	Watermark *RunWatermark `json:"watermark"`
+}
+
+// RunWatermark is the watermark of one pipeline run: where its read started,
+// as a plan says it, and what it found.
+type RunWatermark struct {
+	PlanWatermark
+	// Value is the watermark the pipeline run recorded; nil unless it
+	// succeeded, and when there is none yet.
+	Value *string `json:"value"`
+	// The rows no watermark is ever past, which every run therefore reads
+	// again: those with a NULL in the column, and those dated more than a day
+	// ahead. Nil until the extract finished.
+	RowsWithoutValue *int64 `json:"rows_without_value"`
+	RowsAhead        *int64 `json:"rows_ahead"`
+	// LateRows is how many rows arrived with a value below the recorded
+	// watermark, and FurthestLate how far below it the furthest was: seconds
+	// for a date and time, and the difference for a number. Rows the overlap
+	// merely read again are not late. LateRows is nil when they were not
+	// counted: unless the read started an overlap below the recorded
+	// watermark, and the pipeline run succeeded. FurthestLate is nil too when
+	// there was none.
+	LateRows     *int64   `json:"late_rows"`
+	FurthestLate *float64 `json:"furthest_late"`
 }
 
 // Outcome is how a run or a pipeline run ended, from a closed set. A run is
@@ -122,6 +158,26 @@ const (
 	BlockInvalidGroupBy                   PipelineErrorCode = "invalid_group_by"
 	BlockMissingDatabase                  PipelineErrorCode = "missing_database"
 	BlockMissingSchema                    PipelineErrorCode = "missing_schema"
+	// BlockInvalidKey is a merge key that names a column rows cannot be
+	// matched by, and BlockKeyChanged one that differs from the key the
+	// target's rows were matched by.
+	BlockInvalidKey PipelineErrorCode = "invalid_key"
+	BlockKeyChanged PipelineErrorCode = "key_changed"
+	// BlockCollationChanged is a column whose collation in the target is not
+	// the one the load table's has: a key or grouping column, so the two
+	// cannot be compared, or any column of a table the run switches into.
+	BlockCollationChanged PipelineErrorCode = "collation_changed"
+	// BlockInvalidWatermark is a watermark column that is missing from the
+	// extract or of a type that cannot carry one, or a query that the source
+	// does not take as the source of a SELECT, where it cannot be limited.
+	BlockInvalidWatermark PipelineErrorCode = "invalid_watermark"
+	// BlockLoadStateDamaged is load state of a kind or in a format this
+	// engine does not know, or a document it cannot read.
+	BlockLoadStateDamaged PipelineErrorCode = "load_state_damaged"
+	// BlockRereadRefused is a reread from a value that would leave rows
+	// unread without saying so, or whose value the watermark column cannot
+	// hold.
+	BlockRereadRefused PipelineErrorCode = "reread_refused"
 )
 
 // The codes of a failure while running.
@@ -150,4 +206,17 @@ const (
 	ActionInsert            Action = "insert"
 	ActionReplaceGroups     Action = "replace_groups"
 	ActionDiscardAndReload  Action = "discard_and_reload"
+	ActionMerge             Action = "merge"
 )
+
+// InPlace says the action changes a target that exists and keeps it: the
+// rows of the load table are inserted into the table that is there, beside
+// the rows that stay. An added column and a changed clustered index are then
+// applied to that table, and an empty extract leaves it exactly as it is.
+// Under every other action the load table becomes all the target holds.
+//
+// This is the one place that says so: an action added to the closed set is
+// added here too, or it is taken for a swap.
+func (a Action) InPlace() bool {
+	return a == ActionInsert || a == ActionReplaceGroups || a == ActionMerge
+}

@@ -2,6 +2,8 @@
   "project": "finance_dw",
   "environment": "dev",
   "full_refresh": true,
+  "reread": false,
+  "reread_from": null,
   "run_key": "nightly 2026-12-18",
   "state_schema_exists": false,
   "summary": {
@@ -19,6 +21,7 @@
       "target": "dw.dim.account",
       "strategy": "full",
       "group_by": [],
+      "key": [],
       "clustered_index": null,
       "outcome": "would_run",
       "action": "create_table",
@@ -51,7 +54,8 @@
       "definition_changes": [],
       "warnings": [],
       "block": null,
-      "skip": null
+      "skip": null,
+      "watermark": null
     },
     {
       "pipeline": "fact_activity",
@@ -60,6 +64,7 @@
       "target": "dw.fact.activity",
       "strategy": "append",
       "group_by": [],
+      "key": [],
       "clustered_index": null,
       "outcome": "blocked",
       "action": null,
@@ -74,7 +79,8 @@
         "code": "missing_schema",
         "message": "the schema of dw.fact.activity does not exist and the environment's create_schemas is false: create the schema, or set create_schemas to true"
       },
-      "skip": null
+      "skip": null,
+      "watermark": null
     },
     {
       "pipeline": "legacy_customers",
@@ -83,6 +89,7 @@
       "target": "dw.dbo.customers",
       "strategy": "full",
       "group_by": [],
+      "key": [],
       "clustered_index": null,
       "outcome": "blocked",
       "action": null,
@@ -97,7 +104,8 @@
         "code": "target_not_managed",
         "message": "dw.dbo.customers exists and scoot has no record of creating it; scoot writes only to targets it created: drop or rename the table, or give the pipeline another target"
       },
-      "skip": null
+      "skip": null,
+      "watermark": null
     }
   ]
 }

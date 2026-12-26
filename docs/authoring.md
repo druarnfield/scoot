@@ -133,8 +133,12 @@ wallet: /certs/oracle-wallet
 | `source` | Required; must match a file in `sources/` |
 | `table`, `query`, `query_file` | Exactly one. `table` is the source object; `query` is inline SQL; `query_file` is a path under `queries/` ending `.sql` |
 | `target` | Required: `schema.table`, or `database.schema.table` used as written in every environment. A two-part name uses the environment's default database |
-| `strategy` | Required, no default: `full`, `append` or `group_replace` |
+| `strategy` | Required, no default: `full`, `append`, `group_replace` or `merge` |
 | `group_by` | Required for group replace, an error otherwise |
+| `key` | Required for merge, an error otherwise: the list of columns that identify one row |
+| `watermark` | Optional, merge only: the column each extract reads on from. Not on an `ssas` source |
+| `overlap` | Optional, needs `watermark`: how far below the watermark each extract starts. `2 hours`, or a plain number such as `100` where the watermark is a number. [Catch late rows](#catch-late-rows-with-an-overlap) |
+| `duplicate_keys` | Optional, merge only: `fail`, the default, or `newest`, which needs `watermark`. [What to do with two rows of one key](#keep-the-newest-row-of-a-key) |
 | `tags` | Optional list |
 | `protected` | Optional, default false |
 | `allow_empty` | Optional, default false; full only |
@@ -143,7 +147,7 @@ wallet: /certs/oracle-wallet
 
 Each part of a target name is a letter or underscore followed by letters, digits and underscores. A table name starting `scoot_load_` is refused, and no two pipelines may share a target, ignoring case, in any environment.
 
-A `query` is sent to the source exactly as written, with one exception on Oracle: a query whose result has a `CLOB`, `NCLOB`, `BLOB`, `ROWID`, `UROWID`, `JSON` or `TIMESTAMP WITH LOCAL TIME ZONE` column is sent wrapped in a `SELECT` of scoot's, which adds a hidden column for each LOB so scoot can tell NULL from empty, and reads a local-time-zone column at UTC, through `SYS_EXTRACT_UTC`. Every other query is still sent as written. A `table` is read through a `SELECT` scoot generates that names every column.
+A `query` is sent to the source exactly as written, with two exceptions. A query whose pipeline declares a [watermark](#a-query-past-a-watermark) is sent wrapped in a `SELECT` of scoot's. So is, on Oracle, a query whose result has a `CLOB`, `NCLOB`, `BLOB`, `ROWID`, `UROWID`, `JSON` or `TIMESTAMP WITH LOCAL TIME ZONE` column: that `SELECT` adds a hidden column for each LOB so scoot can tell NULL from empty, and reads a local-time-zone column at UTC, through `SYS_EXTRACT_UTC`. Every other query is still sent as written. A `table` is read through a `SELECT` scoot generates that names every column.
 
 ## Strategies
 
@@ -154,14 +158,178 @@ Each strategy is all or nothing per pipeline run.
 | `full` | The target is exactly the extract | Fails, target untouched, unless `allow_empty: true` |
 | `append` | Every extracted row is added; no de-duplication | Succeeds; nothing changes |
 | `group_replace` | Each group in the extract replaces that group's rows; absent groups are left alone | Succeeds; nothing changes |
+| `merge` | Each row of the extract replaces the target's row with the same key, or is added if there is none; the target's other rows are left alone | Succeeds; nothing changes |
 
 A **group** is the rows sharing one combination of values in `group_by`; a NULL is a value like any other and matches itself.
 
-**A load that must be safe to re-run uses group replace.** A second successful append of the same extract loads the rows twice, and scoot does not detect it.
+**A load that must be safe to re-run uses group replace or merge.** A second successful append of the same extract loads the rows twice, and scoot does not detect it.
 
 ### Group by float and real
 
 `float` and `real` grouping columns are allowed and matched **exactly as stored**: two values that print alike but differ in the last bit are different groups. A grouping column that is missing from the extract, or lands as `varchar(max)`, `nvarchar(max)` or `varbinary(max)`, is refused, with the column named.
+
+### Merge by key
+
+```yaml
+strategy: merge
+key: [order_id, line]
+```
+
+The **key** is the columns that identify one row. Each is a column of the extract, matched ignoring case, and does not land as a `max` type. Without a [watermark](#read-on-from-a-watermark) a merge reads all that the source or the query returns, so it suits a source that keeps only its recent rows, or a query that limits itself. It works for a `table`, a `query` and a `query_file` of every source kind. [When it is worth it over `full`, and which indexes to have](#when-merge-is-worth-it-and-which-indexes-to-have).
+
+Each of these fails the pipeline run with the target untouched, on a first run too:
+
+- **A NULL in a key column.** It is found before any row is sent.
+- **One key on two rows of the extract.** Scoot never picks one of them for you, unless you ask for [the newest](#keep-the-newest-row-of-a-key). It is found on the server, because the target decides which keys are equal: `a1` and `A1` are one key in a database whose collation ignores case, and so are two that differ only by spaces at the end. The error shows up to five of the keys.
+
+**A key that is equal only by the target's collation stops the run too.** The target holds a row with the key `a1`, and the extract brings `A1`. In a database whose collation ignores case these are one key, so the merge would replace the first row by the second, although they may be two different rows. Scoot changes nothing instead, and the error shows up to five of the keys, each beside the one it would replace.
+
+- **Any difference counts:** case, accents, width, and spaces at the end, which SQL Server ignores under every collation. The two values are compared exactly as the target's column stores them. For the same reason a `varbinary` key that differs only by zero bytes at the end stops the run, and so does a `float` or `real` key that is zero with another sign.
+- **Where the source holds both keys,** they are two rows. Tell them apart in the query, or add a column to the key that does.
+- **Where the source only writes the key in another way now,** for instance because it began to pad its codes with spaces, run once with [`--reread`](operations.md#reading-every-row-again). It reads every row of the source, so if the source holds both keys the run fails on them. If it does not fail, the row the target holds is replaced, with a warning that shows up to five such keys. It works on a `protected` pipeline and on a merge with no watermark.
+- **The risk of that reread:** a source that has purged `a1` and now holds another row `A1` looks the same as one that writes `a1` in another way. Then `a1` is lost. The same holds for a query that leaves `a1` out. Look at the keys the error shows before you run it.
+- **No other run replaces such a key,** not even one that reads every row for a reason of its own, such as a new column.
+- **Where the target's collation tells the keys apart,** they are two rows in the target, and nothing stops. A `table` pipeline carries the collation of a `char` or `varchar` source column to the target; every other text column has the database's default.
+
+**Leave the collation of a key or grouping column as scoot made it.** SQL Server does not compare two columns with different collations. If an `nchar` or `nvarchar` key column of the target, or a grouping column of `group_replace`, no longer has the default collation of its database, `plan` and `run` stop with `collation_changed` before a row is read. The message [says how to put it right](#a-collation-changed-by-hand). `--full-refresh` is no way out here, because it normally keeps the table.
+
+What a merge does not do:
+
+- **A row deleted at the source stays** in the target, and so **the old row of a key changed at the source stays** beside the new one. Only a full refresh takes them out, and it also takes out every row the source no longer has.
+- **The same key on two rows in two different extracts is not seen:** the later row wins, and nothing says so. A key that does not really identify one row at the source loses rows in this way.
+- **A key column that arrives coarser than it is at the source** can make one key of two. An override does that (`datetime2(0)` over a time with fractions of a second), and so can the read itself (a `TIMESTAMP(9)` is cut to microseconds). In one extract the run fails; in two, the later row wins.
+
+#### Read on from a watermark
+
+```yaml
+strategy: merge
+key: [order_id, line]
+watermark: changed_at
+```
+
+The **watermark** is the greatest value of one column among the rows a run extracted. Name a column that rises whenever a row changes. The first run reads every row and records the value; each later run reads the rows from that value on, itself included, so nearly every run reads at least one row again. That loads nothing twice, because the row has a key.
+
+| The column | SQL Server | Oracle |
+|---|---|---|
+| A number | `tinyint` to `bigint`, `decimal`, `numeric`, `money`, `smallmoney` | `NUMBER` |
+| A date, or a date and time | `date`, `smalldatetime`, `datetime`, `datetime2` | `DATE`, `TIMESTAMP` |
+| A row version | `rowversion` | |
+
+`plan` and `run` refuse any other type: a string, a float, a time of day, a date with a time zone. In the result of an Oracle query, a `NUMBER` of more than 38 digits counts as a string. An index on the column at the source helps [only where a run reads few of the rows](#when-merge-is-worth-it-and-which-indexes-to-have).
+
+- **Rows that are read on every run:** those with a NULL in the column, and those dated more than a day ahead. No watermark is ever past them, so one date typed as 2062 hides nothing. The run's closing line says how many there are, so that you can correct them at the source. Under [`duplicate_keys: newest`](#keep-the-newest-row-of-a-key) either one fails the run instead.
+- **A column override does not change the watermark.** It is the source's value, taken before the override rounds it.
+- **It belongs to the target.** A renamed pipeline goes on from it, and a new target starts from nothing. Only a run that succeeds moves it. A full refresh and a [reread](operations.md#reading-every-row-again) read every row and write it anew.
+- **You can add, move or drop it at any time.** When none is recorded, or the one recorded is of another column, the run warns, reads every row once and records one. `plan` says so first. A merge that no longer declares it reads every row on every run.
+- **A new column in the extract is filled for old rows too.** The run that adds it to the target warns and reads every row once. Rows the source no longer has keep NULL there.
+- **The column may change type at the source** within the same line of the table above, from `datetime` to `datetime2` for instance, and the next run reads on. The target's own column must not change with it: pin its type under `columns`. If the new type is too narrow for the recorded value, the run warns and reads every row once.
+- **When the source, the table or the query is another than the watermark was recorded from,** the run warns once and reads on from the watermark. A row the change brings in below it, for instance because a query's `WHERE` was widened, is not loaded until it changes at the source, or until you run once with [`--reread`](operations.md#reading-every-row-again). Any edit to a query counts, a comment included; other line endings do not.
+- **An `ssas` source takes none.** Scoot would have to add a filter to the statement, and it never rewrites one. To read only recent periods there, use `group_replace` with `chunks`.
+
+#### A query past a watermark
+
+Scoot limits a `query` or `query_file` by sending it inside a `SELECT` of its own, with the filter outside:
+
+```sql
+SELECT [order_id], [line], [changed_at] FROM (
+<your query>
+) AS [scoot_query] WHERE [changed_at] >= ...
+```
+
+It does so on every run, the first included, so that a query that cannot be sent this way is refused at once, by `plan` too.
+
+- **On SQL Server the query must be one plain `SELECT`.** Write a `WITH` as a subquery, or put it in a view. Take out an `ORDER BY` at the end, which means nothing to the target; one that belongs to a `TOP` or an `OFFSET` can stay. An `OPTION`, a semicolon at the end and a second statement are refused too.
+- **On Oracle** a `WITH` and an `ORDER BY` are fine.
+- **A limit inside the query comes first.** A query with a `TOP` or a `FETCH FIRST` picks its rows and only then are those below the watermark left out.
+- **The watermark column has to be in the query's result,** under the name `watermark` gives.
+
+#### What a watermark loses in silence
+
+- **A late row.** One that appears at the source with a value below the watermark is never read, for instance because its transaction was long open. An [overlap](#catch-late-rows-with-an-overlap) catches those that are not later than it.
+- **A change that does not move the column.** Scoot never sees it.
+- **With a `rowversion`, any row that commits late.** SQL Server gives the value when the row is written and not when it is committed, so a row committed after a later one was read is behind the watermark. A `rowversion` takes no overlap.
+- **With a number, every row below one that is far too large.** A date far ahead is passed over; a number cannot be told from a good one. A single row numbered 999999999 becomes the watermark and hides every later row below it. The closing line and `plan` show the value. To repair it, correct the row at the source and then run once with `--reread`.
+
+#### Catch late rows with an overlap
+
+```yaml
+strategy: merge
+key: [order_id, line]
+watermark: changed_at
+overlap: 2 hours
+```
+
+A **late row** arrives with a value below the watermark: a transaction that was open while a run read the source commits a row stamped an hour ago. With an **overlap** each extract starts that far below the watermark, so the next run finds the row. The rest of the overlap is read again, which loads nothing twice.
+
+| The watermark | The overlap | Example |
+|---|---|---|
+| A date, or a date and time | A whole number of minutes, hours or days | `90 minutes`, `2 hours`, `1 day` |
+| A number | A whole number alone | `1000` |
+| A `rowversion` | None can be given | |
+
+The number is from 1 to 999,999. `validate` checks how it is written; `plan` and `run` check that it fits the column, and refuse one that does not.
+
+- **It counts back from the watermark, not from now,** and in the watermark's own unit: `100` is 100 values and not 100 rows.
+- **On a `date` column of SQL Server** the read starts at the beginning of a day: with `2 hours` it takes in the whole day before.
+- **`plan` says how the start was worked out:** `reads changed_at from 2026-12-20 08:00 on (the watermark 2026-12-20 10:00 less 2 hours)`.
+- **You can change it at any time.** It is not recorded, so to add, widen, narrow or remove it stops nothing and warns of nothing. Widening it for one run is a cheap repair when you know that rows came later than it.
+
+**Each run says how late its rows were.** Its closing line has it, when there were any: `2 rows arrived below the watermark, the furthest by 20h0m`. Set the overlap from that. `scoot status --history <pipeline>` shows both for each past run.
+
+- **Late is a new or changed row below the recorded watermark.** A row that the overlap merely reads again is not: the target holds it already, with the same key and the same watermark value.
+- **A warning comes when the furthest was over three quarters of the overlap.** Rows later still may have been missed, so give a wider overlap.
+- **With no overlap nothing is counted,** because nothing below the watermark is read. Nor is it by a run that reads every row.
+- **An override that rounds the watermark column hides some late changes.** The furthest is measured from the source's value, but whether the target holds a row already is told by its rounded one. A changed row whose old and new values round to the same is not counted. It is loaded all the same.
+
+**A row later than the overlap is lost in silence.** Neither the next run nor a later one reads it, unless you widen the overlap or the row changes again, and nothing says so. Give an overlap longer than the longest transaction that writes to the source, with room to spare: the price is only the rows read again. A change that does not move the watermark column is not caught by any overlap. A run with [`--reread`](operations.md#reading-every-row-again) loads the rows that were missed, and one with [`--reread-from`](operations.md#reading-again-from-a-value) those from a value on.
+
+#### Keep the newest row of a key
+
+```yaml
+strategy: merge
+key: [order_id, line]
+watermark: changed_at
+duplicate_keys: newest
+```
+
+For a source that keeps every version of a row. Where one extract holds a key more than once, the row with the greatest watermark is loaded and the older ones are left out. `duplicate_keys: fail` is the default. You can change from one to the other at any time, with no full refresh.
+
+- **A tie fails the run,** with the target untouched: two rows of a key that share the greatest value. Scoot does not pick one, because the result would depend on the order of the rows. A tie between older versions does not matter.
+- **A NULL in the watermark column fails the run too,** before any row is sent, and the error says how many rows have one. Such a row has no age, and it is read on every run: read alone, it would replace a newer row. Under `fail` it is loaded.
+- **A key written in two ways fails the run too,** with the target untouched: one extract holds `a1` and `A1`, and the target's collation calls them equal. Scoot does not take them for versions of one row, because they may be two rows and the older one would be lost. It is [the rule above](#merge-by-key) within one extract, so any difference counts, and it holds whichever of the two is newer and whichever the target holds, on a first run, a full refresh and a reread as on any other. The error shows up to five of the keys, each in both ways. Where the target's collation tells them apart, they are two keys and nothing stops.
+- **A source whose history holds a key in two ways,** for instance because its codes were once typed in lower case, needs a query that writes it in one, such as `UPPER(order_code) AS order_code`. Where they really are two rows, add a column to the key that tells them apart. A plain `--reread` is no way out: it reads both again.
+- **The source's value counts,** and not an override of the column. A read cuts a date and time to microseconds, so two versions closer than that tie.
+- **The run extracts more rows than it inserts.** The change summary has both counts, and the closing line says how many rows were left out.
+- **A date more than a day ahead fails the run too,** by scoot's clock in UTC, the same limit as above. Such a row would be the newest of its key on every run, and the real changes to that key would be left out. The run fails, with the target untouched, until the row is corrected at the source, so **one such row stops the pipeline**. The error says how many rows there are and shows up to five of their dates. A number or a `rowversion` has no such limit, and under `fail` the row is loaded.
+
+#### When merge is worth it, and which indexes to have
+
+This rests on one target of ten million rows, about 1.5 GB, on one machine that also did other work. Take it as a guide and time your own. [All the figures, and what was not measured](maintainers/merge-on-a-large-target.md).
+
+| Rows changed | Merge, the whole run | Merge, the target locked | `full`, the whole run | `full`, the target locked |
+|---|---|---|---|---|
+| 0.1% | 3 to 5 seconds | 1 to 3 seconds | 44 to 65 seconds | Under 0.1 seconds |
+| 1% | 7 to 34 seconds | 5 to 25 seconds | The same | The same |
+| 10% | 49 to 102 seconds | 37 to 76 seconds | The same | The same |
+
+Each range is of the middle times on three targets, with changes all over the table: a heap, a clustered index on the key, and one that starts with a date.
+
+- **Use merge with a watermark where a run changes about 1% of the rows or less.** It was quicker there than `full` on every target.
+- **At 10%, use `full`** unless the source no longer has every row. Merge gained no time that could be told from the spread, and `full` also takes out the rows deleted at the source. Between 1% and 10%, time both.
+- **Merge keeps readers out for longer.** It locks the whole target while it replaces rows, and `full` only while it swaps the table. Where readers cannot wait some seconds, run it when they are away, or use `full`.
+- **Use a key of whole numbers if the row has one.** Scoot must look for [keys that are equal only by the collation](#merge-by-key) where the key is text. At 10%, with an index on the key, that was nearly half of a run of 104 seconds. At 1% and less it took a second or two.
+
+**At the target,** declare `clustered_index` on the key, or none:
+
+- **An index on the key** let SQL Server go straight to the changed rows at 0.1%. At 1% and 10% it read the whole target, as it does without an index, and neither was surely quicker.
+- **Never start it with another column for the merge's sake.** The merge cannot find its rows by it, and took 34 seconds at 1% where the others took 7 and 11. Declare such an index only where the queries on the target need it.
+- **A target without one grew** by a tenth over twelve merges that replaced rows and added none. A full refresh makes it anew.
+
+**At the source,** an index on the watermark column is used only where a run reads few rows:
+
+- **At one row in a thousand** SQL Server and Oracle both used it. On Oracle the read took 0.4 seconds with it and 1.4 without. On SQL Server it was no sure gain where the changed rows lay all over the table.
+- **At 1% and 10%** both read the whole table all the same, except Oracle where the rows read were the last ones added. So ask for an index only if the extract is what takes the time.
+- **On Oracle, a column that can be NULL needs one more thing.** Scoot also asks for the rows with a NULL, and an index on that column alone does not hold them, so it was never used. An index on `(changed_at, 0)` was. On SQL Server a plain index serves both.
 
 ### Full refresh
 
@@ -169,16 +337,42 @@ A **group** is the rows sharing one combination of values in `group_by`; a NULL 
 
 **A self-scoping query and a full refresh do not mix.** A query that reads only recent periods (`WHERE load_date >= SYSDATE - 7`) leaves only those periods in the target after a full refresh, because the rows it discards are not read again. Give a query that must survive a full refresh the whole history, or mark its pipeline `protected`.
 
+### Reread
+
+`--reread` reads every row again and discards nothing. Under merge it passes over the recorded watermark, which is how to load rows that a watermark missed. Under `full` and `group_replace` every run reads every row already, and it changes nothing there. A run that selects an `append` pipeline is refused as a whole, because its rows would be loaded twice, and so is `--reread` with `--full-refresh`. A `protected: true` pipeline is reread like any other. Under a merge with a watermark, [`--reread-from <value>`](operations.md#reading-again-from-a-value) reads again only from that value on, for one pipeline. [When to use it, and what to know](operations.md#reading-every-row-again).
+
 ### First runs, guards and definition changes
 
 - A first run creates the target and loads the extract, under every strategy. From then on the target is a **managed target**. Scoot writes only to managed targets, and fails a pipeline run that finds an existing table it did not create; it cannot adopt one.
-- A pipeline run fails and asks for `--full-refresh` when its strategy or grouping columns differ from its last successful pipeline run. Grouping columns are compared as sets, ignoring case and order.
-- When the pipeline now derives a different **target definition**, `plan` shows each change. Under `full` it is applied by replacing the table. Under append and group replace an added column is added as nullable at the end (existing rows hold NULL); a removed column, or a changed type, length, precision, nullability or `char`/`varchar` collation, fails and asks for `--full-refresh`. A changed clustered index is rebuilt in place.
+- A pipeline run fails and asks for `--full-refresh` when its strategy, grouping columns or key differ from its last successful pipeline run. Grouping columns and keys are compared as sets, ignoring case and order. The message for a changed key names both: the rows the target holds were matched by the old one.
+- An append, group replace or merge pipeline run also fails when scoot's record of how the target was loaded [cannot be read](operations.md#scoots-records).
+- When the pipeline now derives a different **target definition**, `plan` shows each change. Under `full` it is applied by replacing the table. Under append, group replace and merge an added column is added as nullable at the end (existing rows hold NULL until they are loaded again, which a merge does at once for every row the source still has); a removed column, or a changed type, length, precision, nullability or `char`/`varchar` collation, fails and asks for `--full-refresh`. A changed clustered index is rebuilt in place.
 - Scoot never creates a database. It creates a missing schema when the environment's `create_schemas` is true.
+
+### A collation changed by hand
+
+Scoot makes every `nchar` and `nvarchar` column of a target with the default collation of its database. A `full` run, and a `--full-refresh` of any other pipeline, keeps the table and switches the new rows into it, and SQL Server takes one collation on both sides of a switch. If any such column of the target has another collation, `plan` and `run` stop with `collation_changed` before a row is read. An ordinary run of `append`, `group_replace` or `merge` stops only for a [key or grouping column](#merge-by-key).
+
+- **The way out** is the `ALTER COLUMN` that the message gives. Scoot does not replace the table to put it right, because the grants made on the table would be lost.
+- **If the column is in the clustered index,** drop that index first. For a `full` run or a full refresh, create it again before you run: without it the table has another definition and is replaced. An ordinary run of the others builds it again.
+- **A run that replaces the table** for another change does not stop, and makes the column anew.
+- **Where the database's own default was changed,** every text column made before the change differs. The message names five, counts the rest and writes one statement. This query, run in the target's database with your table's name, writes one for each:
+
+  ```sql
+  SELECT 'ALTER TABLE ' + QUOTENAME(SCHEMA_NAME(t.schema_id)) + '.' + QUOTENAME(t.name)
+       + ' ALTER COLUMN ' + QUOTENAME(c.name) + ' ' + TYPE_NAME(c.system_type_id)
+       + '(' + CASE c.max_length WHEN -1 THEN 'max' ELSE CAST(c.max_length / 2 AS varchar(4)) END + ')'
+       + ' COLLATE ' + CAST(DATABASEPROPERTYEX(DB_NAME(), 'Collation') AS varchar(128))
+       + CASE c.is_nullable WHEN 1 THEN ' NULL;' ELSE ' NOT NULL;' END
+  FROM sys.columns c JOIN sys.tables t ON t.object_id = c.object_id
+  WHERE t.object_id = OBJECT_ID('stg.orders')
+    AND TYPE_NAME(c.system_type_id) IN ('nchar', 'nvarchar')
+    AND c.collation_name <> CAST(DATABASEPROPERTYEX(DB_NAME(), 'Collation') AS varchar(128));
+  ```
 
 ## What the target looks like
 
-Target columns take the extract's names and order exactly, and every column is nullable unless an override says otherwise: `NOT NULL` is never copied from the source. Two extract columns that differ only by case, or a name over 128 characters, is an error. A column named in `columns`, `group_by` or `clustered_index` matches the extract's column ignoring case.
+Target columns take the extract's names and order exactly, and every column is nullable unless an override says otherwise: `NOT NULL` is never copied from the source. Two extract columns that differ only by case, or a name over 128 characters, is an error. A column named in `columns`, `group_by`, `key` or `clustered_index` matches the extract's column ignoring case.
 
 ### Column overrides
 
@@ -194,7 +388,7 @@ An overridden `char` or `varchar` takes the target database's default collation,
 
 ### The clustered index
 
-Nothing is inferred from the source: **a target is a heap unless the pipeline declares `clustered_index`**. It is an ordered list of extract columns, ascending, non-unique, rowstore. There are no primary keys, nonclustered indexes or columnstore. It is refused when a listed column is missing from the extract, is a `max` type, or the key would exceed 900 bytes. Under `full` the index is built on the load table before the swap; under append and group replace the rows are inserted into the existing index. An index added to a managed target by hand does not survive a rebuild.
+Nothing is inferred from the source: **a target is a heap unless the pipeline declares `clustered_index`**. It is an ordered list of extract columns, ascending, non-unique, rowstore. There are no primary keys, nonclustered indexes or columnstore. It is refused when a listed column is missing from the extract, is a `max` type, or the key would exceed 900 bytes. Under `full` the index is built on the load table before the swap; under append, group replace and merge the rows are inserted into the existing index. An index added to a managed target by hand does not survive a rebuild. [Which one suits a merge](#when-merge-is-worth-it-and-which-indexes-to-have).
 
 ## Selectors and tags
 
@@ -247,6 +441,7 @@ Other behaviour to know:
 
 - A string with no known length lands as `nvarchar(4000)` and `plan` warns (`unknown_string_length`). Declare the length with an override to silence it.
 - An Oracle `NUMBER` without precision, and every `SUM`, `COUNT` or arithmetic result in a query, is `decimal(38,10)` with the warning `unconstrained_number`. Past 10 decimal places a value rounds half up, and a value with 29 or more integer digits fails the read, with an error that names the column and not the value. Override the column to silence the warning.
+- A `table` pipeline cannot derive a type for a `NUMBER` that can need more than 38 digits, one with a negative scale such as `NUMBER(38,-5)` or `NUMBER(*,-2)`: no decimal holds it, so `plan` and `run` refuse the column (`refused_type`) before reading a row. Declare its type under `columns`: `decimal(38,0)` where every value has at most 38 digits (a run fails, naming the column, on one that has more), or `nvarchar(n)`, with the n the message gives, to take any. In a `query` such a column is read as text and lands as `nvarchar(4000)`, like any other string.
 - A `CHAR(n BYTE)` holding multi-byte text gains trailing spaces up to n characters.
 - Scoot checks the extract before it writes anything: string and binary lengths (`nvarchar` counted in UTF-16 code units), NULLs in `nullable: false` columns, every conversion, every date against its target type's range, every `money` and `smallmoney` against its type's range, and every character of an overridden `char`/`varchar` against the code page. A violation fails the pipeline run with the target untouched. Loss of precision is not a violation. The check fails before any row is sent to the target and names the column, the bound it breaks, how many rows break it and some of their values; SQL Server's own refusal of such a value, such as error 2628, names less and comes during the load.
 
@@ -264,7 +459,7 @@ Oracle labels days before 1582-10-15 with the Julian calendar; DuckDB and SQL Se
 
 ## SSAS
 
-An SSAS source reads a DAX or MDX statement from SQL Server Analysis Services, Tabular or Multidimensional, over the native TCP binding with NTLM login. Strategies are `full`, `append` and `group_replace`, and chunking works under all three. It was tested against SSAS 2022 only.
+An SSAS source reads a DAX or MDX statement from SQL Server Analysis Services, Tabular or Multidimensional, over the native TCP binding with NTLM login. Every strategy works, chunked or not. It was tested against SSAS 2022 only.
 
 ```yaml
 # sources/sales_cube.yaml
@@ -326,6 +521,8 @@ Both date forms were tried against SSAS 2022, in both server modes, and each sel
 
 The first chunk value's schema block fixes the extract table's columns, and `plan` reads the same chunk's. A later chunk may declare another type for a column only if it holds no value in it (SSAS types an all-blank column `xsd:long`); any other disagreement fails the extract, naming the column and both types. A first chunk that is blank in a column types it `bigint`, and a later chunk with values in it fails: override the column, or start with a chunk value that has data. A retry of the pipeline run reads every chunk again.
 
+**A chunk with no row is an empty chunk**, such as a month with no sales, and the other chunks load. In DAX its schema block has every column. In MDX it lacks columns ([An MDX statement with no row](#an-mdx-statement-with-no-row)), so an MDX chunk with no row does not fix the extract table's columns. The first chunk value with a row does, in `plan` as in a run, and the chunks before it are read first, one after another. An MDX chunk with no row that has only some of the other chunks' measures, or others, fails the extract, naming the chunk value: write the axes so that their columns are the same for every chunk value.
+
 ### Column names and `rename`
 
 Names come from the server's and are shortened by a fixed rule: `[alias]` becomes `alias`, `Table[Column]` becomes `Column`, `[Measures].[Name]` becomes `Name`, `[Dim].[Hier].[Level].[MEMBER_CAPTION]` becomes `Level`, `[Dim].[Hier].[Level].[OTHER_PROPERTY]` becomes `Level OTHER_PROPERTY`, and anything else keeps the server's name. The short name is the one `columns`, `group_by` and `clustered_index` use. Two columns that shorten to the same name block the plan with `column_name_collision`, naming both: a DAX author aliases, an MDX author uses `rename`. A `rename` key that matches no column blocks with `rename_column_missing`.
@@ -362,6 +559,14 @@ Where an overridden declared column is converted depends on `chunks`, and so doe
 ### What an MDX author meets
 
 Member columns and member properties are always `xsd:string`, whatever the key's type. A user hierarchy on rows gives one caption column per level; upper-level rows leave deeper columns null, and the All member's row has no caption. With no row axis the result is one row of measures. On Multidimensional, an MDX cell that raises an error reads as null, with nothing in the response to say so. On Tabular the same cell fails the statement. A DAX statement against a Multidimensional database works and is typed. One refusal was met there, on the Adventure Works sample: `CALCULATETABLE` with a filter on `'Date'[Date.Value]` is refused with `0xC13A009C`, because the attribute has a composite key, while `FILTER('Date', ...)` on the same column works.
+
+### An MDX statement with no row
+
+Analysis Services names the columns of an axis only when it has a member. An MDX result with no row therefore lacks the columns of its row axis, those of its column axis, or both, by where the statement has `NON EMPTY`. Tried in both server modes.
+
+- An MDX statement with no row, or every chunk of which has none, is an empty extract, and each strategy treats it as in the table under [Strategies](#strategies). The columns it lacks are taken from the target, which keeps its definition: `full` with `allow_empty: true` empties the target and keeps every column of it. A column taken out of the statement goes with the next extract that has a row.
+- On a first run there is no target to take columns from. `group_replace` and `merge` are refused until there is a row, and so is a `columns` or `rename` entry for a column the result lacks. `append`, and `full` with `allow_empty: true`, create the target with the columns there are, and the next run with rows brings the others. When the result has no column at all, no target is made, and the pipeline is blocked with `source_metadata_failed`.
+- `NON EMPTY` on the row axis is safe. On the column axis it is safe with one measure. With several it leaves out a measure that has no value in the whole result, though others have: such a chunk has rows and other columns than the rest, and fails the extract, and without `chunks` the measure is gone from the target's definition. Leave it off the column axis there.
 
 ### Row order
 

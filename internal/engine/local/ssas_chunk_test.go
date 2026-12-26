@@ -474,3 +474,63 @@ func TestAnUndeclaredMeasureIsReadTheSameWayInEveryChunk(t *testing.T) {
 		})
 	}
 }
+
+// A merge loads the same target from a chunked statement as from one sent
+// whole, over two runs. Its key is held to one row over all the chunks
+// together, and a blank in it fails the run (#286, section 1).
+func TestAMergeLoadsFromAnSSASSourceChunkedAndNot(t *testing.T) {
+	t.Parallel()
+	const strategy = "strategy: merge\nkey: [region, MONTH]\n"
+	whole, chunked := newCube(t, strategy), newChunkedCube(t, "1, 2, 3", strategy)
+	serve := func(rows ...[]string) {
+		whole.serve(cubeMonths, rows...)
+		for _, value := range []string{"1", "2", "3"} {
+			var of [][]string
+			for _, r := range rows {
+				if r[0] == value {
+					of = append(of, r)
+				}
+			}
+			chunked.month(value, cubeMonths, of...)
+		}
+	}
+	for name, c := range map[string]*cube{"whole": whole, "chunked": chunked} {
+		if p := planned(t, func() engine.PlanResult {
+			serve([]string{"1", "north", "10.5"}, []string{"1", "south", "20"}, []string{"2", "north", "30"})
+			return c.plan(t)
+		}(), "sales"); !slices.Equal(p.Key, []string{"Region", "Month"}) || p.Outcome != engine.PlanWouldRun {
+			t.Errorf("%s: the plan's key is %q (block %+v)", name, p.Key, p.Block)
+		}
+		result, err := c.run(t)
+		if got := summary(succeeded(t, result, err)); got != "3 3 0 null" {
+			t.Errorf("%s: the first run's change summary is %s, want 3 3 0 null", name, got)
+		}
+	}
+	serve([]string{"2", "north", "31"}, []string{"2", "south", "41"}, []string{"3", "east", "50.0001"})
+	want := []string{"1|north|10.5000", "1|south|20.0000", "2|north|31.0000", "2|south|41.0000", "3|east|50.0001"}
+	for name, c := range map[string]*cube{"whole": whole, "chunked": chunked} {
+		result, err := c.run(t)
+		if got := summary(succeeded(t, result, err)); got != "3 3 1 null" {
+			t.Errorf("%s: the second run's change summary is %s, want 3 3 1 null", name, got)
+		}
+		if got := c.landed("Month", "Region", "Amount"); !slices.Equal(got, want) {
+			t.Errorf("%s: the target's rows:\n got %q\nwant %q", name, got, want)
+		}
+	}
+	// Each chunk's statement answers with its own month and one of month 3.
+	chunked.month("1", cubeMonths, []string{"1", "north", "1"}, []string{"3", "east", "2"})
+	chunked.month("2", cubeMonths, []string{"2", "", "3"})
+	chunked.month("3", cubeMonths, []string{"3", "east", "4"})
+	result, err := chunked.run(t)
+	if p := failedPipeline(t, result, err, engine.FailCheckFailed); !strings.Contains(p.Error.Message, "column Region is part of the key, and 1 row holds NULL") {
+		t.Errorf("a blank in the key: %s", p.Error.Message)
+	}
+	chunked.month("2", cubeMonths)
+	result, err = chunked.run(t)
+	if p := failedPipeline(t, result, err, engine.FailCheckFailed); !strings.Contains(p.Error.Message, "Region 'east', Month 3 (2 rows)") {
+		t.Errorf("one key in two chunks: %s", p.Error.Message)
+	}
+	if got := chunked.landed("Month", "Region", "Amount"); !slices.Equal(got, want) {
+		t.Errorf("after two failed runs the target's rows are\n %q, want\n %q", got, want)
+	}
+}

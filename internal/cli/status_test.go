@@ -148,12 +148,17 @@ func TestStatusTextOfOneRunHasTheRunsHeaderAndNoLastSuccess(t *testing.T) {
 	goldenText(t, "status_run.txt", r.stdout)
 }
 
-func TestStatusTextOfARunThatWasAFullRefreshSaysSo(t *testing.T) {
-	h := oneRun()
-	h.Run.FullRefresh = true
-	r := statusCommand(statusEngine{result: h}, nil, "--run", h.Run.RunID)
-	if want := "\nEngine version 1.4.0   full refresh   invoked by etl@loader-1\n"; !strings.Contains(r.stdout, want) {
-		t.Errorf("no line %q in:\n%s", want, r.stdout)
+func TestStatusTextOfARunThatWasAFullRefreshOrARereadSaysSo(t *testing.T) {
+	for refresh, change := range map[string]func(*engine.StatusRun){
+		"full refresh": func(run *engine.StatusRun) { run.FullRefresh = true },
+		"reread":       func(run *engine.StatusRun) { run.Reread = true },
+	} {
+		h := oneRun()
+		change(h.Run)
+		r := statusCommand(statusEngine{result: h}, nil, "--run", h.Run.RunID)
+		if want := "\nEngine version 1.4.0   " + refresh + "   invoked by etl@loader-1\n"; !strings.Contains(r.stdout, want) {
+			t.Errorf("no line %q in:\n%s", want, r.stdout)
+		}
 	}
 }
 
@@ -163,7 +168,7 @@ func TestPlainStatusTextShowsNoneOfTheOtherRecordedValues(t *testing.T) {
 	h := oneRun()
 	h.Run = nil
 	r := statusCommand(statusEngine{result: h}, nil)
-	for _, text := range []string{"strategy", "stages", "discarded", "definition change", "skip reason", "fingerprint", "source", "total rows", "not recorded"} {
+	for _, text := range []string{"strategy", "stages", "discarded", "definition change", "skip reason", "fingerprint", "source", "total rows", "not recorded", "read", "watermark", "late"} {
 		if strings.Contains(r.stdout, text) {
 			t.Errorf("plain status shows %q:\n%s", text, r.stdout)
 		}
@@ -191,6 +196,58 @@ func TestStatusTextOfOneRunTellsNotRecordedFromDoesNotApply(t *testing.T) {
 	r = statusCommand(statusEngine{result: h}, nil, "--run", h.Run.RunID)
 	if strings.Contains(r.stdout, "not recorded") || strings.Contains(r.stdout, "source") {
 		t.Errorf("a value that does not apply is shown:\n%s", r.stdout)
+	}
+}
+
+// What a merge read is where it started, the watermark it recorded and why,
+// whatever the reason says.
+func TestStatusTextShowsWhereTheReadOfAMergeStartedAndEndedAndWhy(t *testing.T) {
+	h := oneRun()
+	p := &h.Pipelines[1]
+	shows := func(from, to, reason *string, notRecorded []string, want string) {
+		t.Helper()
+		p.ReadFrom, p.ReadTo, p.ReadReason, p.NotRecorded = from, to, (*engine.ReadReason)(reason), notRecorded
+		r := statusCommand(statusEngine{result: h}, nil, "--run", h.Run.RunID)
+		if want = "\n" + want + "    total rows: "; !strings.Contains(r.stdout, want) {
+			t.Errorf("no lines %q in:\n%s", want, r.stdout)
+		}
+	}
+	shows(ptr("1041"), ptr("1090"), ptr("record"), nil,
+		"    rows discarded: no\n    read from: 1041\n    reason for the read: record\n    watermark recorded: 1090\n")
+	shows(nil, ptr("1090"), ptr("a_reason_of_a_later_engine"), nil,
+		"    read from: every row\n    reason for the read: a_reason_of_a_later_engine\n    watermark recorded: 1090\n")
+	shows(nil, nil, ptr("no_watermark"), nil, "    read from: every row\n    reason for the read: no_watermark\n")
+	shows(nil, nil, nil, []string{"read_reason"}, "    reason for the read: not recorded\n")
+	shows(nil, nil, ptr("record"), []string{"read_from", "read_to"},
+		"    read from: not recorded\n    reason for the read: record\n    watermark recorded: not recorded\n")
+	shows(nil, nil, nil, nil, "    rows discarded: no\n")
+}
+
+// How late the rows of a merge were follows what it read. None is a count of
+// zero, and rows that were not counted are not mentioned.
+func TestStatusTextShowsHowLateTheRowsOfAMergeWere(t *testing.T) {
+	h := oneRun()
+	p := &h.Pipelines[1]
+	p.ReadReason = (*engine.ReadReason)(ptr("record"))
+	for _, c := range []struct {
+		from     string
+		rows     int64
+		furthest *float64
+		want     string
+	}{
+		{"2026-12-20 08:00:00.000000", 1204, ptr(72000.0), "late rows: 1,204, the furthest by 20h0m"},
+		{"1041", 2, ptr(72000.5), "late rows: 2, the furthest by 72000.5"},
+		{"1041", 0, nil, "late rows: 0"},
+	} {
+		p.ReadFrom, p.ReadTo, p.LateRows, p.FurthestLate = &c.from, ptr("1090"), &c.rows, c.furthest
+		r := statusCommand(statusEngine{result: h}, nil, "--run", h.Run.RunID)
+		if want := "\n    watermark recorded: 1090\n    " + c.want + "\n    total rows: "; !strings.Contains(r.stdout, want) {
+			t.Errorf("no lines %q in:\n%s", want, r.stdout)
+		}
+	}
+	p.LateRows = nil
+	if r := statusCommand(statusEngine{result: h}, nil, "--run", h.Run.RunID); strings.Contains(r.stdout, "late rows") {
+		t.Errorf("late rows that were not counted are shown:\n%s", r.stdout)
 	}
 }
 
@@ -225,7 +282,8 @@ func TestStatusJSONIsTheResultMarshalled(t *testing.T) {
 	for _, key := range []string{"pipeline", "target", "outcome", "run_id", "started_at", "duration_ms", "rows_extracted",
 		"rows_inserted", "rows_deleted", "groups_replaced", "error", "last_success_at",
 		"strategy", "group_by", "discarded", "extract_ms", "check_ms", "load_ms", "apply_ms", "skip_reason", "definition_change",
-		"declaration_fingerprint", "source", "source_kind", "source_object", "total_rows", "not_recorded"} {
+		"declaration_fingerprint", "source", "source_kind", "source_object", "total_rows",
+		"read_from", "read_to", "read_reason", "late_rows", "furthest_late", "not_recorded"} {
 		if _, ok := first[key]; !ok {
 			t.Errorf("no %s in a pipeline: %v", key, first)
 		}

@@ -36,6 +36,12 @@ func Int(v any) int64 {
 	return 0
 }
 
+// Float reads a float column.
+func Float(v any) float64 {
+	f, _ := v.(float64)
+	return f
+}
+
 // String reads a string column.
 func String(v any) string {
 	switch v := v.(type) {

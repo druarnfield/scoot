@@ -16,14 +16,14 @@ import (
 // out from metadata. Its result goes to stdout, as text or as one JSON
 // document; when the engine could not plan, stdout stays empty.
 func (a App) planCommand(ctx context.Context, args []string) (int, error) {
-	projectDir, environment, format := ".", "", formatText
+	projectDir, environment, rereadFrom, format := ".", "", "", formatText
 	selectors, excludes := []string{}, []string{}
 	var key runKey
-	var fullRefresh bool
+	var fullRefresh, reread bool
 	var log logOptions
 	err := log.add(key.add(flags{
 		"--project-dir": &projectDir, "--environment": &environment, "-e": &environment, "--format": &format,
-		"--select": &selectors, "--exclude": &excludes, "--full-refresh": &fullRefresh,
+		"--select": &selectors, "--exclude": &excludes, "--full-refresh": &fullRefresh, "--reread": &reread, "--reread-from": &rereadFrom,
 	})).parse("plan", args)
 	if err == nil {
 		err = key.check()
@@ -45,7 +45,7 @@ func (a App) planCommand(ctx context.Context, args []string) (int, error) {
 
 	result, err := a.Engine(opts).Plan(ctx, engine.PlanRequest{
 		ProjectDir: projectDir, Environment: environment, Select: selectors, Exclude: excludes,
-		FullRefresh: fullRefresh, RunKey: string(key),
+		FullRefresh: fullRefresh, Reread: reread, RereadFrom: rereadFrom, RunKey: string(key),
 	})
 	if err != nil {
 		return 0, err
@@ -79,6 +79,7 @@ var actionText = map[engine.Action]string{
 	engine.ActionInsert:            "insert",
 	engine.ActionReplaceGroups:     "replace groups",
 	engine.ActionDiscardAndReload:  "DISCARD AND RELOAD",
+	engine.ActionMerge:             "merge",
 }
 
 // sourceTypeSSAS is the source_type of a pipeline that reads an SSAS source.
@@ -93,6 +94,12 @@ func planText(result engine.PlanResult) string {
 		numtext.Count(result.Summary.Selected, "pipeline"))
 	if result.FullRefresh {
 		b.WriteString("   --full-refresh")
+	}
+	switch {
+	case result.RereadFrom != nil:
+		b.WriteString("   --reread-from " + oneLine(*result.RereadFrom))
+	case result.Reread:
+		b.WriteString("   --reread")
 	}
 	if result.RunKey != nil {
 		fmt.Fprintf(&b, "   run key %q", *result.RunKey)
@@ -186,6 +193,11 @@ func planNotes(p engine.PipelinePlan) string {
 	if p.Skip != nil {
 		notes = append(notes, spaced(string(p.Skip.Code)))
 	}
+	// What a merge would do that its action does not say. Only a merge
+	// pipeline has a key.
+	if len(p.Key) > 0 && p.Outcome == engine.PlanWouldRun {
+		notes = append(notes, "one row for each "+strings.Join(p.Key, ", "), planReads(p.Watermark))
+	}
 	if p.CreatesSchema {
 		notes = append(notes, "creates schema")
 	}
@@ -199,6 +211,26 @@ func planNotes(p engine.PipelinePlan) string {
 		notes = append(notes, numtext.Count(len(p.Warnings), "warning"))
 	}
 	return strings.Join(notes, "; ")
+}
+
+// planReads says what the read of a merge covers.
+func planReads(w *engine.PlanWatermark) string {
+	switch {
+	case w == nil:
+		return "reads every row"
+	case w.ReadsFrom == nil:
+		return "reads every row, then keeps a watermark on " + w.Column
+	}
+	reads := "reads " + w.Column + " from " + numtext.Watermark(*w.ReadsFrom) + " on"
+	switch {
+	case w.Recorded == nil:
+	case w.Reason == engine.ReadReread:
+		// From the value that was given: no overlap was taken off it.
+		reads += " (a reread; the watermark is " + numtext.Watermark(*w.Recorded) + ")"
+	case w.Overlap != nil:
+		reads += " (the watermark " + numtext.Watermark(*w.Recorded) + " less " + *w.Overlap + ")"
+	}
+	return reads
 }
 
 // planDetails writes what there is to review of one marked pipeline.
@@ -226,6 +258,9 @@ func planDetails(b *strings.Builder, p engine.PipelinePlan) {
 	}
 	if len(p.GroupBy) > 0 {
 		fmt.Fprintf(b, "    grouped by %s\n", strings.Join(p.GroupBy, ", "))
+	}
+	if len(p.Key) > 0 {
+		fmt.Fprintf(b, "    one row for each %s\n", strings.Join(p.Key, ", "))
 	}
 	if p.FirstRun && len(p.ClusteredIndex) > 0 {
 		fmt.Fprintf(b, "    clustered index on %s\n", strings.Join(p.ClusteredIndex, ", "))
@@ -256,9 +291,9 @@ func planDetails(b *strings.Builder, p engine.PipelinePlan) {
 		}
 	}
 	writeTable(b, rows)
-	// Append and group replace touch nothing of a managed target when the
-	// extract is empty, a change to its definition included.
-	if p.Action != nil && (*p.Action == engine.ActionInsert || *p.Action == engine.ActionReplaceGroups) && len(p.DefinitionChanges) > 0 {
+	// An action that changes the target in place touches nothing of it when
+	// the extract is empty, a change to its definition included.
+	if p.Action != nil && p.Action.InPlace() && len(p.DefinitionChanges) > 0 {
 		b.WriteString("    made by a run that extracts rows: an empty extract leaves the target as it is, and the change waits\n")
 	}
 	for _, w := range unplaced {
@@ -286,8 +321,7 @@ func planLost(p engine.PipelinePlan) string {
 // planChanges is one row per definition change: + for an added column, -
 // for a removed one, ~ for a changed one with its old and new types.
 func planChanges(p engine.PipelinePlan) [][]string {
-	// Append and group replace add a column to the table that is there.
-	inPlace := p.Action != nil && (*p.Action == engine.ActionInsert || *p.Action == engine.ActionReplaceGroups)
+	inPlace := p.Action != nil && p.Action.InPlace()
 	written := func(side *engine.DefinitionSide) string {
 		if side == nil || side.Type == nil {
 			return "-"

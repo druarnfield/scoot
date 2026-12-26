@@ -1,0 +1,8 @@
+{
+  "column": "row_ver",
+  "family": "rowversion",
+  "source_type": "timestamp",
+  "value": "00000000000A07D1",
+  "source": "erp",
+  "reads": "[Sales Data].dbo.[Région \"x\"]"
+}

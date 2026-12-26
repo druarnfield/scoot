@@ -6,6 +6,7 @@ import (
 	"maps"
 	"path"
 	"slices"
+	"strings"
 
 	"github.com/druarnfield/scoot/internal/definition"
 	"github.com/druarnfield/scoot/internal/extract"
@@ -67,8 +68,11 @@ type Subject struct {
 	Target definition.Table
 	// CreateSchemas is the environment's create_schemas.
 	CreateSchemas bool
-	// FullRefresh says the run is a full refresh.
-	FullRefresh bool
+	// FullRefresh says the run is a full refresh, and Reread that it is a
+	// reread.
+	FullRefresh, Reread bool
+	// RereadFrom is the value a reread starts from; empty when none was given.
+	RereadFrom string
 	// ColumnsOnly says no row will be read. The source query is then closed
 	// once its columns are read, and there is no Extract.
 	ColumnsOnly bool
@@ -89,6 +93,11 @@ type Facts struct {
 	// how many it read; nil when the source's metadata could not be read,
 	// and under ColumnsOnly.
 	Extract func(ctx context.Context, duckTable string) (int64, error)
+	// StartAt has Extract read only from a value of one column on; nil when
+	// Extract is.
+	StartAt func(source.Start) error
+	// query is the source query, once its columns are read.
+	query *extract.SourceQuery
 }
 
 // read is what a pipeline reads, as a message names it.
@@ -116,14 +125,22 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 	facts := Facts{Input: plan.Input{
 		Pipeline: s.Pipeline.Name, Strategy: file.Strategy, ClusteredIndex: file.ClusteredIndex,
 		Overrides: overrides(file), Rename: file.Rename, CreateSchemas: s.CreateSchemas,
-		Protected: file.Protected, FullRefresh: s.FullRefresh,
+		Protected: file.Protected, FullRefresh: s.FullRefresh, Reread: s.Reread, RereadFrom: s.RereadFrom,
 		Source: plan.Source{
-			Name: s.Source.Name, Type: s.Source.Type, Object: read(s.Pipeline), Query: file.Table == "",
+			Name: s.Source.Name, Type: s.Source.Type, Object: read(s.Pipeline), Query: file.Table == "", Chunked: file.Chunks != nil,
 			Unreachable: s.Unreachable,
 		},
 	}}
+	if facts.Input.Source.Query {
+		facts.Input.Source.QuerySHA256 = s.Pipeline.QuerySHA256()
+	}
 	if file.Strategy == project.StrategyGroupReplace {
 		facts.Input.GroupBy = file.GroupBy
+	}
+	if file.Strategy == project.StrategyMerge {
+		facts.Input.Key, facts.Input.Watermark = file.Key, file.Watermark
+		// Validate read it, so it is an overlap or there is none.
+		facts.Input.Overlap, _ = source.ParseOverlap(file.Overlap)
 	}
 	if s.Succeeded != nil {
 		facts.Input.Succeeded = s.Succeeded
@@ -154,15 +171,23 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 		}
 		if recorded != nil {
 			// The record is what makes the target managed, and what the
-			// guard on a changed strategy or grouping columns reads.
+			// guard on a changed strategy, grouping columns or key reads.
 			t := &facts.Input.Target
-			t.Managed, t.Strategy, t.GroupBy = true, recorded.Strategy, recorded.GroupBy
+			t.Managed, t.Strategy, t.GroupBy, t.Key = true, recorded.Strategy, recorded.GroupBy, recorded.Key
+			// Read whatever the pipeline declares: damage stops one that has
+			// no watermark too.
+			if t.Watermark, t.LoadStateDamage, err = state.ReadLoadState(ctx, records, s.Project, s.Target.Key()); err != nil {
+				return Facts{}, err
+			}
 		}
 	}
 	if facts.Input.Target.TableExists && facts.Input.Target.Managed {
 		if err := facts.readTarget(ctx, s); err != nil {
 			return Facts{}, err
 		}
+	}
+	if facts.query != nil && facts.query.NoRow() {
+		facts.takeColumns()
 	}
 	return facts, nil
 }
@@ -218,20 +243,74 @@ func (f *Facts) readSource(ctx context.Context, s Subject) {
 		TimeLimit: s.Pipeline.OwnTimeLimit(), Once: s.ColumnsOnly, Progress: s.Progress,
 	})
 	var invalid *extract.InvalidChunkValuesError
+	var unwrappable *extract.UnwrappableQueryError
 	switch {
 	case errors.As(err, &invalid):
 		f.Input.Source.InvalidChunkValues = invalid.Error()
+		return
+	case errors.As(err, &unwrappable):
+		f.Input.Source.Unwrappable = unwrappable.Error()
 		return
 	case err != nil:
 		f.Input.Source.MetadataError = err.Error()
 		return
 	}
-	f.Input.Source.Columns = query.Columns()
+	f.query, f.Input.Source.Columns = query, query.Columns()
 	if s.ColumnsOnly {
 		query.Close()
 		return
 	}
-	f.Extract = query.Extract
+	f.Extract, f.StartAt = query.Extract, query.StartAt
+}
+
+// takeColumns gives an MDX extract with no row the columns it lacks, which no
+// schema block said, from the target: an empty extract is then no change of the
+// target's definition. They are all the target's columns the extract lacks,
+// for nothing tells one that went with its axis from one the author has taken
+// out of the statement: the next extract with a row does. With no managed
+// target there is nothing to take them from.
+func (f *Facts) takeColumns() {
+	in := &f.Input
+	in.Source.NoRow = true
+	// A rename key the extract has no column for is the server's name of one
+	// of them.
+	server, rename, lacked := source.Names(in.Source.Columns), map[string]string{}, map[string]string{}
+	for from, to := range in.Rename {
+		if slices.Contains(server, from) {
+			rename[from] = to
+		} else {
+			lacked[strings.ToLower(to)] = from
+		}
+	}
+	names, err := definition.NameSSASColumns(server, rename)
+	if err != nil {
+		return // the decision says what is wrong with them
+	}
+	var taken []definition.Column
+	for _, column := range in.Target.Columns {
+		if slices.ContainsFunc(names, func(name string) bool { return strings.EqualFold(name, column.Name) }) {
+			continue
+		}
+		name, renamed := lacked[strings.ToLower(column.Name)]
+		if !renamed {
+			name = definition.ServerSSASName(column.Name)
+		}
+		column.Name = name
+		taken = append(taken, column)
+	}
+	if taken == nil {
+		return
+	}
+	f.query.AddColumns(taken)
+	in.Source.Columns, in.Source.FromTarget = slices.Clone(f.query.Columns()), len(taken)
+	for i, column := range taken {
+		// A measure, by its type there. One whose type an override declares may
+		// pass for a column of the row axis: only the record of the target's
+		// definition knows better.
+		if !strings.Contains(column.Type, "char") {
+			in.Source.Columns[i].Type = ""
+		}
+	}
 }
 
 // queryOf is the pipeline's source query, with everything of the pipeline a
@@ -239,7 +318,10 @@ func (f *Facts) readSource(ctx context.Context, s Subject) {
 func queryOf(p *project.Pipeline) extract.Query {
 	q := extract.Query{
 		Object: p.File.Table, Statement: p.SQL, Language: p.Language,
-		Rename: p.File.Rename, Overrides: overrides(p.File),
+		// On every run, the first included: a query that cannot be told where to
+		// start is refused at once and not on the second run.
+		Startable: p.File.Table == "" && p.File.Watermark != "",
+		Rename:    p.File.Rename, Overrides: overrides(p.File),
 	}
 	if chunks := p.File.Chunks; chunks != nil {
 		q.Chunks = &extract.Chunks{Type: chunks.Type, Values: chunks.Values, Statement: p.ValuesStatement}

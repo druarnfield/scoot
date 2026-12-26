@@ -486,6 +486,53 @@ func TestAnEmptyResultLeavesTheConnectionUsable(t *testing.T) {
 	wantRows(t, readAll(t, rows), [][]xmla.Value{{integer(1)}})
 }
 
+// More looks for the first row's tag and reads no row: every row is still
+// there for Next, and what ended the rows is still Next's and Err's to tell.
+func TestMoreSaysWhetherARowFollowsAndReadsNone(t *testing.T) {
+	late := xmlatest.Exception(xmlatest.Error{Code: 0xC13A0162, Description: "boom"})
+	for name, tc := range map[string]struct {
+		document string
+		more     bool
+		rows     int
+		fails    bool
+	}{
+		"rows":                      {threeRows(), true, 3, false},
+		"no row":                    {xmlatest.Rowset(idField), false, 0, false},
+		"no row and a late error":   {xmlatest.AfterRows(xmlatest.Rowset(idField), late), false, 0, true},
+		"a reply that is cut short": {schemaBlock(t, threeRows()), false, 0, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rows := mustQuery(t, tc.document)
+			for range 2 {
+				if got := rows.More(); got != tc.more {
+					t.Errorf("More is %t, want %t", got, tc.more)
+				}
+			}
+			n := 0
+			for rows.Next() {
+				n++
+			}
+			if n != tc.rows || (rows.Err() != nil) != tc.fails {
+				t.Errorf("read %d rows and %v, want %d and an error: %t", n, rows.Err(), tc.rows, tc.fails)
+			}
+			if rows.More() {
+				t.Error("More is true after the last row")
+			}
+		})
+	}
+}
+
+// schemaBlock is a rowset's document up to the end of its schema block.
+func schemaBlock(t *testing.T, document string) string {
+	t.Helper()
+	const end = "</xsd:schema>"
+	head, _, found := strings.Cut(document, end)
+	if !found {
+		t.Fatal("the document has no schema block")
+	}
+	return head + end
+}
+
 func TestQueryWhileRowsAreOpenIsAnError(t *testing.T) {
 	srv := xmlatest.Start(t, xmlatest.Options{})
 	srv.Reply("EVALUATE 't'", fixture(t, "tabular-dax-table.xml"))

@@ -59,6 +59,10 @@ type catalog struct {
 	// groupBy maps it to that run's grouping columns.
 	strategy map[string]string
 	groupBy  map[string][]string
+	// key maps a managed target, lower-cased, to the merge key of that run.
+	key map[string][]string
+	// watermark maps a managed target, lower-cased, to its recorded watermark.
+	watermark map[string]*source.Watermark
 	// live maps a managed target's table, lower-cased, to its columns, and
 	// rows to its row count.
 	live map[string][]definition.Column
@@ -75,6 +79,9 @@ type catalog struct {
 	collations map[string]collation
 	// fullRefresh says the planned run is a full refresh.
 	fullRefresh bool
+	// reread says it is a reread, and rereadFrom the value it is one from.
+	reread     bool
+	rereadFrom string
 }
 
 // collation is a database's default collation and its code page.
@@ -89,6 +96,8 @@ type pipeline struct {
 	// query says the pipeline reads a query its author wrote.
 	query                   bool
 	groupBy, clusteredIndex []string
+	key                     []string
+	watermark, overlap      string
 	overrides               []definition.Override
 	protected               bool
 }
@@ -105,11 +114,12 @@ func has(list []string, name string) bool {
 // input reads the catalog as the engine reads the real things.
 func (c catalog) input(p pipeline) plan.Input {
 	in := plan.Input{
-		Pipeline: p.name, Strategy: p.strategy, GroupBy: p.groupBy, ClusteredIndex: p.clusteredIndex,
+		Pipeline: p.name, Strategy: p.strategy, GroupBy: p.groupBy, Key: p.key, Watermark: p.watermark, ClusteredIndex: p.clusteredIndex,
 		Overrides: p.overrides, CreateSchemas: c.createSchemas,
-		Protected: p.protected, FullRefresh: c.fullRefresh,
+		Protected: p.protected, FullRefresh: c.fullRefresh, Reread: c.reread, RereadFrom: c.rereadFrom,
 		Source: plan.Source{Name: p.source, Type: c.types[p.source], Object: p.object, Query: p.query},
 	}
+	in.Overlap, _ = source.ParseOverlap(p.overlap)
 	// A pipeline that already succeeded under the run key is not looked at.
 	if e, found := c.succeeded[p.name]; found {
 		in.Succeeded = &e
@@ -135,6 +145,8 @@ func (c catalog) input(p pipeline) plan.Input {
 	}
 	if in.Target.Managed {
 		in.Target.Strategy, in.Target.GroupBy = p.strategy, c.groupBy[strings.ToLower(p.target)]
+		in.Target.Key = c.key[strings.ToLower(p.target)]
+		in.Target.Watermark = c.watermark[strings.ToLower(p.target)]
 		if recorded, found := c.strategy[strings.ToLower(p.target)]; found {
 			in.Target.Strategy = recorded
 		}
@@ -633,16 +645,16 @@ func TestEveryPlanFieldIsAlwaysPresentAndNoListIsNull(t *testing.T) {
 			t.Errorf("%s has %d fields, want the %d of the spec's section 13", where, len(got), len(names))
 		}
 	}
-	want("the result", top, "project", "environment", "full_refresh", "run_key", "state_schema_exists", "summary", "pipelines")
+	want("the result", top, "project", "environment", "full_refresh", "reread", "reread_from", "run_key", "state_schema_exists", "summary", "pipelines")
 	want("summary", keys(top["summary"]), "selected", "would_run", "blocked", "skipped", "warnings")
 	var pipelines []json.RawMessage
 	if err := json.Unmarshal(top["pipelines"], &pipelines); err != nil || len(pipelines) != 1 {
 		t.Fatalf("pipelines: %s, %v", top["pipelines"], err)
 	}
 	entry := keys(pipelines[0])
-	want("a pipeline", entry, "pipeline", "source", "source_type", "target", "strategy", "group_by", "clustered_index", "outcome", "action",
-		"first_run", "grants_lost", "creates_schema", "target_rows", "definition", "definition_changes", "warnings", "block", "skip")
-	for _, list := range []string{"group_by", "definition_changes", "warnings"} {
+	want("a pipeline", entry, "pipeline", "source", "source_type", "target", "strategy", "group_by", "key", "clustered_index", "outcome", "action",
+		"first_run", "grants_lost", "creates_schema", "target_rows", "definition", "definition_changes", "warnings", "block", "skip", "watermark")
+	for _, list := range []string{"group_by", "key", "definition_changes", "warnings"} {
 		if string(entry[list]) != "[]" {
 			t.Errorf("%s is %s, want []", list, entry[list])
 		}

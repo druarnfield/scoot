@@ -421,8 +421,69 @@ func TestPlanTextOfGroupReplacePipelines(t *testing.T) {
 	}
 }
 
+// Merge pipelines: what one row is and that every row is read, on every line
+// that would run, and the blocks of the strategy.
+func TestPlanTextOfMergePipelines(t *testing.T) {
+	r := planCommand(planEngine{result: planned(t, "merge")}, nil)
+	if r.code != 1 || r.stderr != "" {
+		t.Errorf("exit %d, stderr %q; want exit 1 for a blocked pipeline and no stderr", r.code, r.stderr)
+	}
+	goldenText(t, "plan_merge.txt", r.stdout)
+	for name, says := range map[string]string{
+		"  lines ":  "one row for each line, Order_Id; reads every row",
+		"! fresh ":  "one row for each Order_Id, line; reads every row",
+		"! orders ": "one row for each Order_Id; reads every row",
+		"x kept ":   "key changed",
+		"x notes ":  "invalid key",
+	} {
+		found := false
+		for _, line := range strings.Split(r.stdout, "\n") {
+			found = found || strings.HasPrefix(line, name) && strings.HasSuffix(line, says)
+		}
+		if !found {
+			t.Errorf("no line of%q ends in %q:\n%s", name, says, r.stdout)
+		}
+	}
+	// A pipeline of another strategy says neither.
+	for _, other := range []string{"group_replace", "later_runs_in_place"} {
+		if out := planCommand(planEngine{result: planned(t, other)}, nil).stdout; strings.Contains(out, "every row") || strings.Contains(out, "one row for each") {
+			t.Errorf("the plan of %s speaks of a merge:\n%s", other, out)
+		}
+	}
+}
+
+// A merge past a watermark says where it starts to read, a read of every row
+// that nobody asked for is a warning, and a value is shown without the zeros
+// that say nothing.
+func TestPlanTextOfMergesPastAWatermark(t *testing.T) {
+	r := planCommand(planEngine{result: planned(t, "merge_watermark")}, nil)
+	if r.code != 1 || r.stderr != "" {
+		t.Errorf("exit %d, stderr %q; want exit 1 for a blocked pipeline and no stderr", r.code, r.stderr)
+	}
+	goldenText(t, "plan_merge_watermark.txt", r.stdout)
+	for name, says := range map[string]string{
+		"  empty ":       "one row for each id; reads every row, then keeps a watermark on Changed_At",
+		"! fresh ":       "one row for each id; reads every row, then keeps a watermark on Changed_At",
+		"  late ":        "one row for each id; reads Changed_At from 2026-12-20 08:00 on (the watermark 2026-12-20 10:00 less 2 hours)",
+		"  late_numbers": "one row for each id; reads change_no from 1203000 on (the watermark 1204000 less 1000)",
+		"  numbers ":     "one row for each id; reads change_no from 1204000 on",
+		"  orders ":      "one row for each id; reads Changed_At from 2026-12-20 10:05:30.12 on",
+		"  plain ":       "one row for each id; reads every row",
+		"x text ":        "invalid watermark",
+		"! unrecorded ":  "one row for each id; reads every row, then keeps a watermark on Changed_At; 1 warning",
+	} {
+		found := false
+		for _, line := range strings.Split(r.stdout, "\n") {
+			found = found || strings.HasPrefix(line, name) && strings.HasSuffix(line, says)
+		}
+		if !found {
+			t.Errorf("no line of%q ends in %q:\n%s", name, says, r.stdout)
+		}
+	}
+}
+
 func TestPlanFormatJSONIsTheResultMarshalled(t *testing.T) {
-	for _, name := range []string{"first_runs_and_blocks", "no_state_schema", "later_runs_in_place", "group_replace"} {
+	for _, name := range []string{"first_runs_and_blocks", "no_state_schema", "later_runs_in_place", "group_replace", "merge", "merge_watermark"} {
 		want := planned(t, name)
 		r := planCommand(planEngine{result: want}, nil, "--format", "json")
 		if wantCode := 1; r.code != wantCode || r.stderr != "" {

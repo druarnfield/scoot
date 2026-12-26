@@ -1,0 +1,124 @@
+{
+  "project": "sales_dw",
+  "environment": "prod",
+  "full_refresh": false,
+  "reread": true,
+  "reread_from": null,
+  "run_key": null,
+  "state_schema_exists": true,
+  "summary": {
+    "selected": 4,
+    "would_run": 4,
+    "blocked": 0,
+    "skipped": 0,
+    "warnings": 0
+  },
+  "pipelines": [
+    {
+      "pipeline": "customers",
+      "source": "erp",
+      "source_type": "sqlserver",
+      "target": "dw.stg.customers",
+      "strategy": "full",
+      "group_by": [],
+      "key": [],
+      "clustered_index": null,
+      "outcome": "would_run",
+      "action": "truncate_and_switch",
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": 91000,
+      "definition": null,
+      "definition_changes": [],
+      "warnings": [],
+      "block": null,
+      "skip": null,
+      "watermark": null
+    },
+    {
+      "pipeline": "orders",
+      "source": "erp",
+      "source_type": "sqlserver",
+      "target": "dw.stg.orders",
+      "strategy": "merge",
+      "group_by": [],
+      "key": [
+        "id"
+      ],
+      "clustered_index": null,
+      "outcome": "would_run",
+      "action": "merge",
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": 91000,
+      "definition": null,
+      "definition_changes": [],
+      "warnings": [],
+      "block": null,
+      "skip": null,
+      "watermark": {
+        "column": "Changed_At",
+        "recorded": null,
+        "overlap": "2 hours",
+        "reads_from": null,
+        "reason": "reread"
+      }
+    },
+    {
+      "pipeline": "plain",
+      "source": "erp",
+      "source_type": "sqlserver",
+      "target": "dw.stg.plain",
+      "strategy": "merge",
+      "group_by": [],
+      "key": [
+        "id"
+      ],
+      "clustered_index": null,
+      "outcome": "would_run",
+      "action": "merge",
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": 91000,
+      "definition": null,
+      "definition_changes": [],
+      "warnings": [],
+      "block": null,
+      "skip": null,
+      "watermark": null
+    },
+    {
+      "pipeline": "unrecorded",
+      "source": "erp",
+      "source_type": "sqlserver",
+      "target": "dw.stg.unrecorded",
+      "strategy": "merge",
+      "group_by": [],
+      "key": [
+        "id"
+      ],
+      "clustered_index": null,
+      "outcome": "would_run",
+      "action": "merge",
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": 91000,
+      "definition": null,
+      "definition_changes": [],
+      "warnings": [],
+      "block": null,
+      "skip": null,
+      "watermark": {
+        "column": "Changed_At",
+        "recorded": null,
+        "overlap": null,
+        "reads_from": null,
+        "reason": "watermark_missing"
+      }
+    }
+  ]
+}

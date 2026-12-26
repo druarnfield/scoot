@@ -45,3 +45,14 @@ func (p *Pipeline) DeclarationFingerprint() string {
 	}
 	return hex.EncodeToString(hash.Sum(nil))
 }
+
+// QuerySHA256 is the SHA-256 of the text of the pipeline's query, as 64
+// lower-case hexadecimal characters: what the record of a watermark holds of
+// the query it was read with. The text is treated as DeclarationFingerprint
+// treats it, so one byte order mark and the line endings count for nothing and
+// an edited comment does. Recorded watermarks hold what it returned, so the
+// method never changes either.
+func (p *Pipeline) QuerySHA256() string {
+	sum := sha256.Sum256([]byte(strings.ReplaceAll(p.SQL, "\r\n", "\n")))
+	return hex.EncodeToString(sum[:])
+}

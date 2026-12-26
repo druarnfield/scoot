@@ -10,6 +10,16 @@ type PlanRequest struct {
 	Select      []string `json:"select"`
 	Exclude     []string `json:"exclude"`
 	FullRefresh bool     `json:"full_refresh"`
+	// Reread asks for every row to be read again and none to be discarded. It
+	// is refused, with reread_refused, with FullRefresh and when an append
+	// pipeline is selected.
+	Reread bool `json:"reread"`
+	// RereadFrom asks for a reread that starts at a value of the watermark
+	// column, itself included, and discards nothing. It is written as a
+	// message shows a watermark, and is empty when none was given. It takes one
+	// selected pipeline, a merge with a watermark, and is refused, with
+	// reread_refused, for any other selection and with FullRefresh or Reread.
+	RereadFrom string `json:"reread_from"`
 	// RunKey is empty when none was given.
 	RunKey string `json:"run_key"`
 }
@@ -18,10 +28,14 @@ type PlanRequest struct {
 // is the `plan --format json` document. No source row was read to make it,
 // but for those of an SSAS pipeline's values statement.
 type PlanResult struct {
-	Project     string  `json:"project"`
-	Environment string  `json:"environment"`
-	FullRefresh bool    `json:"full_refresh"`
-	RunKey      *string `json:"run_key"`
+	Project     string `json:"project"`
+	Environment string `json:"environment"`
+	FullRefresh bool   `json:"full_refresh"`
+	// Reread says that a reread was asked for, of every row or from a value,
+	// and RereadFrom is that value as it was given; nil when there is none.
+	Reread     bool    `json:"reread"`
+	RereadFrom *string `json:"reread_from"`
+	RunKey     *string `json:"run_key"`
 	// StateSchemaExists is false when the environment has no state schema
 	// yet: the first run creates it, and until then no target is managed.
 	StateSchemaExists bool        `json:"state_schema_exists"`
@@ -53,6 +67,9 @@ type PipelinePlan struct {
 	// GroupBy is the grouping columns, in the extract's spelling where the
 	// extract's columns are known; empty when the strategy has none.
 	GroupBy []string `json:"group_by"`
+	// Key is a merge pipeline's key, the columns that identify one row,
+	// spelled as GroupBy is; empty under any other strategy.
+	Key []string `json:"key"`
 	// ClusteredIndex is the declared key columns in key order; nil for a
 	// heap.
 	ClusteredIndex []string    `json:"clustered_index"`
@@ -77,7 +94,65 @@ type PipelinePlan struct {
 	Warnings          []Warning          `json:"warnings"`
 	Block             *Block             `json:"block"`
 	Skip              *Skip              `json:"skip"`
+	// Watermark is where a merge pipeline with a watermark would start to
+	// read; nil when it declares none, and when the pipeline is skipped or
+	// blocked.
+	Watermark *PlanWatermark `json:"watermark"`
 }
+
+// PlanWatermark is where the read of a pipeline with a watermark starts, and
+// why. A value is a string: a number in full, a date and time with six
+// decimals, a rowversion in hexadecimal.
+type PlanWatermark struct {
+	// Column is the watermark column, as the source spells it.
+	Column string `json:"column"`
+	// Recorded is the value recorded for the target; nil when there is none
+	// of this column, and under a full refresh or a reread of every row, which
+	// pass over it.
+	Recorded *string `json:"recorded"`
+	// Overlap is how far below the recorded value the read starts, as the
+	// pipeline declares it: "2 hours", or "100" for a number. Nil when it
+	// declares none.
+	Overlap *string `json:"overlap"`
+	// ReadsFrom is the value the read starts from, itself included and the
+	// overlap already taken off; nil when every row is read. Under a reread
+	// from a value it is that value, with no overlap taken off.
+	ReadsFrom *string    `json:"reads_from"`
+	Reason    ReadReason `json:"reason"`
+}
+
+// ReadReason is why a read starts where it does, from a closed set.
+type ReadReason string
+
+const (
+	// ReadFromRecord: from the recorded watermark. After every other reason
+	// every row is read.
+	ReadFromRecord ReadReason = "record"
+	ReadFirstRun   ReadReason = "first_run"
+	// ReadFullRefresh: the target's rows are discarded, and its watermark
+	// with them.
+	ReadFullRefresh ReadReason = "full_refresh"
+	// ReadReread: a reread was asked for. It reads from the value it was given,
+	// or every row where it was given none and passed over the recorded
+	// watermark or a damaged one. A reread that would have read every row
+	// anyway has the reason it would have had.
+	ReadReread ReadReason = "reread"
+	// ReadWatermarkMissing: none is recorded, for instance because it was
+	// just declared.
+	ReadWatermarkMissing ReadReason = "watermark_missing"
+	// ReadWatermarkChanged: the one recorded is of another column, of another
+	// type family, or a value the column's type can no longer hold.
+	ReadWatermarkChanged ReadReason = "watermark_changed"
+	// ReadColumnAdded: the extract has a column the target lacks, and the rows
+	// below the watermark are read so that they get its value too.
+	ReadColumnAdded ReadReason = "column_added"
+	// ReadNoValueRecorded: no row extracted so far had a value that could be
+	// the watermark.
+	ReadNoValueRecorded ReadReason = "no_value_recorded"
+	// ReadNoWatermark: the merge declares no watermark. No plan or run result
+	// says it, since neither has a watermark then; a pipeline run records it.
+	ReadNoWatermark ReadReason = "no_watermark"
+)
 
 // PlanOutcome is what a plan says of a pipeline, from a closed set.
 type PlanOutcome string
@@ -148,6 +223,14 @@ const (
 	// WarnUndeclaredType: an SSAS column, an MDX measure, whose type the
 	// server does not declare, lands as float.
 	WarnUndeclaredType WarningCode = "undeclared_type"
+	// WarnReadsEveryRow: a merge with a watermark reads every row, because
+	// the recorded watermark is missing or not of the declared column, or
+	// because a column is added.
+	WarnReadsEveryRow WarningCode = "reads_every_row"
+	// WarnSourceChanged: a merge reads on from a watermark that was recorded
+	// from another source, table or query, so the rows the change brings in
+	// below it are not read.
+	WarnSourceChanged WarningCode = "source_changed"
 )
 
 // Block says why a pipeline cannot run. Its code is one of the block codes.

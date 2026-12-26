@@ -9,6 +9,7 @@ import (
 
 	"github.com/druarnfield/scoot/internal/engine"
 	"github.com/druarnfield/scoot/internal/mssql"
+	"github.com/druarnfield/scoot/internal/project"
 )
 
 // Recorded is a pipeline run as the state schema holds it, read for status.
@@ -46,6 +47,8 @@ type RecordedRun struct {
 	// EngineVersion is the engine that made the run.
 	EngineVersion string
 	FullRefresh   bool
+	// Reread says that the run was asked for a reread.
+	Reread bool
 	// InvokedBy is the SQL Server login and the client host name.
 	InvokedBy string
 }
@@ -62,7 +65,8 @@ func outcome(column string) string {
 var recordedColumns = "pr.run_id, pr.pipeline, pr.target, " + outcome("pr.outcome") +
 	", pr.started_at, pr.finished_at, pr.rows_extracted, pr.rows_inserted, pr.rows_deleted, pr.groups_replaced, pr.error_number, pr.error_message, pr.error_code" +
 	", pr.strategy, pr.group_by, pr.discarded, pr.extract_ms, pr.check_ms, pr.load_ms, pr.apply_ms, pr.skip_reason, pr.definition_change" +
-	", pr.declaration_fingerprint, pr.source, pr.source_kind, pr.source_object, pr.total_rows"
+	", pr.declaration_fingerprint, pr.source, pr.source_kind, pr.source_object, pr.total_rows" +
+	", pr.read_from, pr.read_to, pr.read_reason, pr.late_rows, pr.furthest_late"
 
 // readRecorded reads a row that starts with recordedColumns.
 func readRecorded(row []any) (Recorded, error) {
@@ -89,6 +93,11 @@ func readRecorded(row []any) (Recorded, error) {
 		DeclarationFingerprint: optionalString(row[22]),
 		Source:                 optionalString(row[23]), SourceKind: optionalString(row[24]), SourceObject: optionalString(row[25]),
 		TotalRows: optionalInt(row[26]),
+		ReadFrom:  optionalString(row[27]), ReadTo: optionalString(row[28]),
+		LateRows: optionalInt(row[30]), FurthestLate: optionalFloat(row[31]),
+	}
+	if reason := optionalString(row[29]); reason != nil {
+		rec.ReadReason = (*engine.ReadReason)(reason)
 	}
 	rec.NotRecorded = notRecorded(rec)
 	return rec, nil
@@ -102,6 +111,13 @@ func readRecorded(row []any) (Recorded, error) {
 // otherwise "does not apply".
 func notRecorded(rec Recorded) []string {
 	fields := []string{}
+	// A merge that succeeded has decided what it reads; one that did not may
+	// have ended before. One that went on from its watermark has a value at
+	// each end. No engine before these columns could merge. The late rows have
+	// no entry: they apply to a read from below the watermark, and the record
+	// does not say whether there was an overlap.
+	merged := rec.Outcome == string(engine.OutcomeSucceeded) && rec.Strategy != nil && *rec.Strategy == project.StrategyMerge
+	fromRecord := rec.ReadReason != nil && *rec.ReadReason == engine.ReadFromRecord
 	for _, value := range []struct {
 		field   string
 		empty   bool
@@ -112,6 +128,9 @@ func notRecorded(rec Recorded) []string {
 		{"source_kind", rec.SourceKind == nil, true},
 		{"source_object", rec.SourceObject == nil, true},
 		{"total_rows", rec.TotalRows == nil, rec.Outcome == string(engine.OutcomeSucceeded)},
+		{"read_from", rec.ReadFrom == nil, fromRecord},
+		{"read_to", rec.ReadTo == nil, fromRecord && rec.Outcome == string(engine.OutcomeSucceeded)},
+		{"read_reason", rec.ReadReason == nil, merged},
 	} {
 		if value.applies && value.empty {
 			fields = append(fields, value.field)
@@ -165,7 +184,7 @@ FROM latest JOIN _scoot.pipeline_runs AS pr ON pr.run_id = latest.run_id AND pr.
 // pipeline runs, read as interrupted.
 func ReadRun(ctx context.Context, r mssql.Executor, project, environment, runID string) (*RecordedRun, []Recorded, error) {
 	of := fmt.Sprintf("r.run_id = %s AND r.project = %s AND r.environment = %s", lit(runID), lit(project), lit(environment))
-	rows, err := r.Query(ctx, fmt.Sprintf("SELECT r.run_id, %s, r.run_key, r.selectors, r.excludes, r.started_at, r.finished_at, r.engine_version, r.full_refresh, r.invoked_by FROM _scoot.runs AS r WHERE %s",
+	rows, err := r.Query(ctx, fmt.Sprintf("SELECT r.run_id, %s, r.run_key, r.selectors, r.excludes, r.started_at, r.finished_at, r.engine_version, r.full_refresh, r.invoked_by, r.reread FROM _scoot.runs AS r WHERE %s",
 		outcome("r.outcome"), of))
 	if err != nil || len(rows) == 0 {
 		return nil, nil, err
@@ -176,6 +195,7 @@ func ReadRun(ctx context.Context, r mssql.Executor, project, environment, runID 
 		StartedAt: mssql.Time(row[5]), FinishedAt: optionalTime(row[6]),
 		RunKey:        optionalString(row[2]),
 		EngineVersion: mssql.String(row[7]), FullRefresh: mssql.Bool(row[8]), InvokedBy: mssql.String(row[9]),
+		Reread: mssql.Bool(row[10]),
 	}
 	if run.Selectors, err = list(row[3]); err == nil {
 		run.Excludes, err = list(row[4])
@@ -237,6 +257,14 @@ func optionalBool(v any) *bool {
 	}
 	b := mssql.Bool(v)
 	return &b
+}
+
+func optionalFloat(v any) *float64 {
+	if mssql.Null(v) {
+		return nil
+	}
+	n := mssql.Float(v)
+	return &n
 }
 
 func optionalInt(v any) *int64 {

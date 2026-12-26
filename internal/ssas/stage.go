@@ -151,8 +151,10 @@ type extractTable struct {
 	// fixed the table's, and how says how they were staged.
 	columns []xmla.Column
 	how     Staging
-	// first is the first chunk value.
+	// first is that chunk value, and fixes what a message calls it: the first
+	// chunk value, or the first with a row when MDX chunks before it had none.
 	first ChunkValue
+	fixes string
 }
 
 // declared is a column's declared type as a message names it.
@@ -176,14 +178,14 @@ func declared(col xmla.Column) string {
 func (t *extractTable) agree(columns []xmla.Column) (kinds []xmla.Kind, disagree []error, err error) {
 	for i, col := range columns {
 		if i >= len(t.columns) {
-			return nil, nil, fmt.Errorf("the chunk's statement returned the column %s, which the first chunk value's, %s, did not: the first chunk value fixes the extract table's columns", col.Name, t.first)
+			return nil, nil, fmt.Errorf("the chunk's statement returned the column %s, which that of %s, %s, did not: %[2]s fixes the extract table's columns", col.Name, t.fixes, t.first)
 		}
 		if at := t.columns[i]; col.Name != at.Name {
-			return nil, nil, fmt.Errorf("column %d of the chunk's statement is %s, and of the first chunk value's, %s, it is %s: the first chunk value fixes the extract table's columns", i+1, col.Name, t.first, at.Name)
+			return nil, nil, fmt.Errorf("column %d of the chunk's statement is %s, and in that of %s, %s, it is %s: %[3]s fixes the extract table's columns", i+1, col.Name, t.fixes, t.first, at.Name)
 		}
 	}
 	if len(columns) < len(t.columns) {
-		return nil, nil, fmt.Errorf("the chunk's statement returned no column %s, which the first chunk value's, %s, did: the first chunk value fixes the extract table's columns", t.columns[len(columns)].Name, t.first)
+		return nil, nil, fmt.Errorf("the chunk's statement returned no column %s, which that of %s, %s, did: %[2]s fixes the extract table's columns", t.columns[len(columns)].Name, t.fixes, t.first)
 	}
 	kinds, disagree = make([]xmla.Kind, len(columns)), make([]error, len(columns))
 	for i, col := range columns {
@@ -193,10 +195,10 @@ func (t *extractTable) agree(columns []xmla.Column) (kinds []xmla.Kind, disagree
 			continue
 		}
 		kinds[i] = at.Type
-		disagree[i] = fmt.Errorf("column %s is %s in the chunk and %s in the extract table, whose columns the first chunk value, %s, fixed. "+
+		disagree[i] = fmt.Errorf("column %s is %s in the chunk and %s in the extract table, whose columns %s, %s, fixed. "+
 			"A chunk may declare another type only for a column it holds no value in, and the server types a column with no value xsd:long: "+
 			"declare the column's type under the pipeline's columns, or put first a chunk value that has data in it",
-			t.how.Names[i], declared(col), declared(at), t.first)
+			t.how.Names[i], declared(col), declared(at), t.fixes, t.first)
 	}
 	return kinds, disagree, nil
 }
@@ -235,7 +237,7 @@ type attempt struct {
 // attempt is the state of one staging of the statement's rows, its columns
 // staged as how says, into a new table or into the one that is there.
 func (s *Statement) attempt(ctx context.Context, how Staging, into *extractTable) (*attempt, error) {
-	columns := s.rows.Columns()
+	columns := s.schema()
 	kinds := make([]xmla.Kind, len(columns))
 	for i, col := range columns {
 		kinds[i] = col.Type

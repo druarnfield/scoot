@@ -48,19 +48,21 @@ var stateTables = map[string][]string{
 	"schema_version": {"version"},
 	"runs": {
 		"run_id", "project", "environment", "engine_version", "selectors", "excludes", "full_refresh", "run_key",
-		"invoked_by", "started_at", "finished_at", "outcome",
+		"invoked_by", "started_at", "finished_at", "outcome", "reread",
 	},
 	"pipeline_runs": {
 		"run_id", "pipeline", "target", "strategy", "group_by", "discarded", "started_at", "finished_at",
 		"outcome", "skip_reason", "extract_ms", "check_ms", "load_ms", "apply_ms", "rows_extracted", "rows_inserted",
 		"rows_deleted", "groups_replaced", "definition_change", "error_code", "error_number", "error_message",
 		"declaration_fingerprint", "source", "source_kind", "source_object", "total_rows",
+		"read_from", "read_to", "read_reason", "late_rows", "furthest_late",
 	},
 	"targets": {
 		"project", "target", "pipeline", "strategy", "group_by", "created_run_id", "last_success_run_id",
-		"created_at", "last_success_at",
+		"created_at", "last_success_at", "merge_key",
 	},
 	"definition_history": {"project", "target", "entry", "format", "document", "run_id", "recorded_at"},
+	"load_state":         {"project", "target", "kind", "format", "document", "pipeline", "run_id", "written_at"},
 }
 
 func TestMigrateCreatesTheStateSchemaWhenItIsMissing(t *testing.T) {

@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/druarnfield/scoot/internal/source"
 )
 
 // SchemaKinds are the file kinds that have a published JSON Schema, each
@@ -72,7 +74,9 @@ var enums = map[string][]string{
 
 	"PipelineFile.Language": {LanguageDAX, LanguageMDX},
 	"Chunks.Type":           {ChunkText, ChunkInteger, ChunkDate},
-	"PipelineFile.Strategy": {StrategyFull, StrategyAppend, StrategyGroupReplace},
+	"PipelineFile.Strategy": strategies,
+
+	"PipelineFile.DuplicateKeys": {DuplicatesFail, DuplicatesNewest},
 }
 
 // oneKeyOf is the rule that exactly one of some keys is given.
@@ -177,6 +181,13 @@ func (g *schemaGen) typ(t reflect.Type, f reflect.StructField, refOnly bool) map
 	}
 	switch t.Kind() {
 	case reflect.String:
+		if f.Name == "Overlap" {
+			// Kept as written, so that of a number may be given plain.
+			return map[string]any{"oneOf": []any{
+				map[string]any{"type": "integer", "minimum": 1, "maximum": 999999},
+				map[string]any{"type": "string", "pattern": source.OverlapSyntax},
+			}}
+		}
 		return g.str(f)
 	case reflect.Bool:
 		return map[string]any{"type": "boolean"}

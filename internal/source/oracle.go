@@ -132,9 +132,10 @@ func oracleReadExpression(c Column) string {
 
 // OracleSelect is the SELECT scoot generates to read an Oracle table's
 // extract: every column named, in order, in Oracle's own SQL, and beside
-// each LOB its hidden column (OracleEmptyFlags).
-func OracleSelect(object OracleObject, columns []Column) string {
-	return "SELECT " + oracleSelectList(columns) + " FROM " + object.Quoted()
+// each LOB its hidden column (OracleEmptyFlags). start, when set, is where
+// the read starts.
+func OracleSelect(object OracleObject, columns []Column, start *Start) string {
+	return "SELECT " + oracleSelectList(columns) + " FROM " + object.Quoted() + oracleStart(start)
 }
 
 // OracleLocalTimestamp is the name go-ora reports for a TIMESTAMP WITH
@@ -163,6 +164,13 @@ func OracleQuery(sql string, columns []Column) string {
 	if !slices.ContainsFunc(columns, func(c Column) bool { return oracleWrapped(c.Type) }) {
 		return sql
 	}
+	return OracleQueryFrom(sql, columns, nil)
+}
+
+// OracleQueryFrom is the statement sent to read a query's extract past a
+// watermark: the query is the source of the SELECT of OracleQuery whatever its
+// result has, with the filter outside it. start is nil when every row is read.
+func OracleQueryFrom(sql string, columns []Column, start *Start) string {
 	plain := make([]Column, len(columns))
 	for i, c := range columns {
 		// Only those are read through an expression here: every other
@@ -172,7 +180,7 @@ func OracleQuery(sql string, columns []Column) string {
 			plain[i].Type = c.Type
 		}
 	}
-	return "SELECT " + oracleSelectList(plain) + " FROM (\n" + sql + "\n)"
+	return "SELECT " + oracleSelectList(plain) + " FROM (\n" + sql + "\n)" + oracleStart(start)
 }
 
 func oracleSelectList(columns []Column) string {

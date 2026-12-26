@@ -124,6 +124,10 @@ func TestClosingAnUnreadSourceQueryGivesUpAnSSASConnection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Nor can it be told where to start: nothing is added to a statement.
+	if err := query.StartAt(source.Start{Column: query.Columns()[0], Value: "1"}); err == nil {
+		t.Error("an SSAS source query was told where to start")
+	}
 	query.Close()
 	srv.AwaitDisconnect(t)
 	if !conn.Spent() {

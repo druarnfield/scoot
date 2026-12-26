@@ -523,7 +523,7 @@ func TestAFailureInsideTheControlTransactionLeavesAnAppendTargetAsItWas(t *testi
 // Columns match by name ignoring case, so a source that re-cases a column
 // changes nothing. In a case-sensitive target database the statements that
 // move the rows must then name each target column as the target spells it.
-func TestARecasedColumnMovesIntoACaseSensitiveTargetUnderAppendAndGroupReplace(t *testing.T) {
+func TestARecasedColumnMovesIntoACaseSensitiveTargetThatIsChangedInPlace(t *testing.T) {
 	t.Parallel()
 	f := testdb.New(t)
 	database := collated(t, f, "Latin1_General_CS_AS")
@@ -533,6 +533,7 @@ func TestARecasedColumnMovesIntoACaseSensitiveTargetUnderAppendAndGroupReplace(t
 	dir := projectIn(t, f, database, map[string]string{
 		"appended": fmt.Sprintf("source: src\ntable: %s\ntarget: dbo.appended\nstrategy: append\n", f.Table("sales_src")),
 		"grouped":  fmt.Sprintf("source: src\ntable: %s\ntarget: dbo.grouped\nstrategy: group_replace\ngroup_by: [region]\nclustered_index: [region]\n", f.Table("sales_src")),
+		"merged":   fmt.Sprintf("source: src\ntable: %s\ntarget: dbo.merged\nstrategy: merge\nkey: [ID, region]\nclustered_index: [id]\n", f.Table("sales_src")),
 	})
 	result, _, err := runIn(t, f, dir)
 	everySucceeded(t, result, err)
@@ -547,8 +548,13 @@ func TestARecasedColumnMovesIntoACaseSensitiveTargetUnderAppendAndGroupReplace(t
 	if n := mssql.Int(one(t, f, "SELECT COUNT(*) FROM "+in+"appended")); n != 4 {
 		t.Errorf("the append target holds %d rows, want 4", n)
 	}
-	if got := mssql.Int(one(t, f, "SELECT SUM(Amount) FROM "+in+"grouped WHERE Extra = 1")); got != 32 {
-		t.Errorf("the group replace target's amounts sum to %d, want the replaced groups' 32", got)
+	for _, replaced := range []string{"grouped", "merged"} {
+		if got := mssql.Int(one(t, f, "SELECT SUM(Amount) FROM "+in+replaced+" WHERE Extra = 1")); got != 32 {
+			t.Errorf("the amounts of %s sum to %d, want the replaced rows' 32", replaced, got)
+		}
+		if n := mssql.Int(one(t, f, "SELECT COUNT(*) FROM "+in+replaced)); n != 2 {
+			t.Errorf("%s holds %d rows, want 2", replaced, n)
+		}
 	}
 	// The target keeps its own spelling of the columns it had.
 	var names []string

@@ -143,11 +143,24 @@ type SSASSource struct {
 	TimeLimitMinutes int `yaml:"time_limit_minutes" default:"30" minimum:"1"`
 }
 
-// The values of a pipeline's `strategy`.
+// The values of a pipeline's `strategy`. scoot's records hold them, so none
+// is ever renamed (docs/maintainers/changing-the-records.md).
 const (
 	StrategyFull         = "full"
 	StrategyAppend       = "append"
 	StrategyGroupReplace = "group_replace"
+	StrategyMerge        = "merge"
+)
+
+// strategies are all of them, in the order a message lists them.
+var strategies = []string{StrategyFull, StrategyAppend, StrategyGroupReplace, StrategyMerge}
+
+// The values of a merge pipeline's `duplicate_keys`: what two rows of one
+// extract with the same key do. DuplicatesFail, the default, fails the
+// pipeline run; DuplicatesNewest keeps the row with the greatest watermark.
+const (
+	DuplicatesFail   = "fail"
+	DuplicatesNewest = "newest"
 )
 
 // The values of a pipeline's `language`: what the statement sent to an SSAS
@@ -171,9 +184,20 @@ type PipelineFile struct {
 	// Language is the language of an SSAS pipeline's statement, dax or mdx.
 	Language string `yaml:"language"`
 	// Target is schema.table or database.schema.table, as written.
-	Target         string                     `yaml:"target" scoot:"required" pattern:"^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*){1,2}$"`
-	Strategy       string                     `yaml:"strategy" scoot:"required"`
-	GroupBy        []string                   `yaml:"group_by"`
+	Target   string   `yaml:"target" scoot:"required" pattern:"^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*){1,2}$"`
+	Strategy string   `yaml:"strategy" scoot:"required"`
+	GroupBy  []string `yaml:"group_by"`
+	// Key is a merge pipeline's: the columns that identify one row.
+	Key []string `yaml:"key"`
+	// Watermark is the column a merge pipeline reads on from: each extract
+	// starts at the greatest value the one before it found there.
+	Watermark string `yaml:"watermark"`
+	// DuplicateKeys is what a merge does with two rows of one extract that
+	// have the same key.
+	DuplicateKeys string `yaml:"duplicate_keys" default:"\"fail\""`
+	// Overlap is how far below the watermark each extract starts, as
+	// source.ParseOverlap reads it: 2 hours, or 100 for a number.
+	Overlap        string                     `yaml:"overlap"`
 	Tags           []string                   `yaml:"tags" pattern:"^[a-z][a-z0-9_]*$" maxLength:"64"`
 	Protected      bool                       `yaml:"protected" default:"false"`
 	AllowEmpty     bool                       `yaml:"allow_empty" default:"false"`

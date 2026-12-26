@@ -123,6 +123,42 @@ var migrations = [][]string{
 		// little.
 		`CREATE INDEX ix_scoot_pipeline_runs_pipeline ON _scoot.pipeline_runs (pipeline, started_at) INCLUDE (outcome, finished_at) WITH (MAXDOP = 1)`,
 	},
+	// 3: merge past a watermark (issue 286).
+	{
+		// The key of the last successful pipeline run, when it was a merge:
+		// a JSON list, as group_by is. KEY is a word of T-SQL's, so the
+		// column is not called by the pipeline file's name for it.
+		`ALTER TABLE _scoot.targets ADD merge_key nvarchar(max) NULL`,
+		// How each target's rows were loaded, a row for each kind. What a
+		// document holds is a format's (internal/source/watermark.go).
+		`CREATE TABLE _scoot.load_state (
+	project nvarchar(128) NOT NULL,
+	target nvarchar(400) NOT NULL,
+	kind nvarchar(40) NOT NULL,
+	format int NOT NULL,
+	document nvarchar(max) NOT NULL,
+	pipeline nvarchar(64) NOT NULL,
+	run_id nchar(36) NOT NULL,
+	written_at datetime2(3) NOT NULL,
+	CONSTRAINT pk_scoot_load_state PRIMARY KEY NONCLUSTERED (project, target, kind)
+)`,
+		// What a merge's pipeline run read: the value it started from, the
+		// watermark it recorded and why it started there. They only inform:
+		// no run reads them back. A value is as long as a watermark's.
+		`ALTER TABLE _scoot.pipeline_runs ADD
+	read_from nvarchar(max) NULL,
+	read_to nvarchar(max) NULL,
+	read_reason nvarchar(40) NULL`,
+		// How late its rows were: how many arrived below the recorded
+		// watermark, and how far below it the furthest was, in seconds for a
+		// date and as the difference for a number. They too only inform.
+		`ALTER TABLE _scoot.pipeline_runs ADD
+	late_rows bigint NULL,
+	furthest_late float NULL`,
+		// Whether a reread was asked for. No engine before this column could
+		// reread, so for their runs "no" is what happened and not a guess.
+		`ALTER TABLE _scoot.runs ADD reread bit NOT NULL CONSTRAINT df_scoot_runs_reread DEFAULT 0`,
+	},
 }
 
 // Version is the state schema version this engine reads and writes.

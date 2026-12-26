@@ -53,6 +53,14 @@ type Column struct {
 	// declares none and for a live table's column. The definition history
 	// records it, so its spelling is part of HistoryFormat.
 	SourceType string
+	// Collation is that of an nchar or nvarchar column of a live table, whose
+	// type never states it; empty for any other column. Compare does not look
+	// at it.
+	Collation string
+	// TooWide is how many digits an Oracle table's NUMBER can need when that
+	// is more than any decimal has; zero for every other column.
+	// Definition.CheckWidth refuses the column unless its type is declared.
+	TooWide int
 }
 
 // Definition is a target definition: the columns in the extract's order.
@@ -135,6 +143,11 @@ func CreateTable(table Table, def Definition) string {
 	return "CREATE TABLE " + table.Quoted() + " (" + strings.Join(cols, ", ") + ")"
 }
 
+// DropColumn is the statement that drops a column of a table.
+func DropColumn(table Table, column string) string {
+	return "ALTER TABLE " + table.Quoted() + " DROP COLUMN " + sqltext.Bracket(column)
+}
+
 // DropTable is the statement that drops a table if it is there.
 func DropTable(table Table) string { return "DROP TABLE IF EXISTS " + table.Quoted() }
 
@@ -171,6 +184,19 @@ func DeleteGroups(target, from Table, groupBy []string) string {
 // distinct values of its grouping columns, a NULL being a value.
 func CountGroups(table Table, groupBy []string) string {
 	return "SELECT COUNT_BIG(*) FROM (" + groups(table, groupBy) + ") AS k"
+}
+
+// DeleteKeys is the statement that deletes from a target the rows whose key
+// is in another table with the same key columns, under a table lock. No key
+// holds a NULL there, so plain equality matches it, as the target's own
+// collation compares.
+func DeleteKeys(target, from Table, key []string) string {
+	same := make([]string, len(key))
+	for i, name := range key {
+		same[i] = "k." + sqltext.Bracket(name) + " = t." + sqltext.Bracket(name)
+	}
+	return "DELETE t FROM " + target.Quoted() + " AS t WITH (TABLOCK) WHERE EXISTS (SELECT 1 FROM " + from.Quoted() + " AS k WHERE " +
+		strings.Join(same, " AND ") + ")"
 }
 
 func groups(table Table, groupBy []string) string {

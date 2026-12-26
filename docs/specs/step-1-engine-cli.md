@@ -11,7 +11,7 @@ A small data team feeds a SQL Server warehouse from Oracle and other SQL Server 
 Scoot step 1: an engine and its commands, released as one image, that loads Oracle and SQL Server sources into tables on one SQL Server instance.
 
 - A git-tracked **project** of YAML files declares **sources**, **environments** and **pipelines**. Adding a load is adding a file, never editing a DAG.
-- Each **pipeline** names one source object or query, one **target**, and one **strategy**: **full**, **append** or **group replace**.
+- Each **pipeline** names one source object or query, one **target**, and one **strategy**: **full**, **append** or **group replace**. *(**Merge** added by #286.)*
 - Scoot derives the **target definition** from the source, creates the target, and writes only to targets it created.
 - `scoot plan` shows what a run would do to each target without reading a source row. `scoot run` does it. `scoot status` reads the history. `scoot validate` checks a project offline. `scoot doctor` reports whether this container can reach what the project needs.
 - Every pipeline run is all or nothing. The target changes in one transaction together with scoot's record of the run, so a failed, killed or interrupted run leaves the target as it was.
@@ -78,7 +78,7 @@ Scoot step 1: an engine and its commands, released as one image, that loads Orac
 
 - Step 1 ships exactly: `plan`, `run`, `status`, `doctor`, `validate`, and `scoot --version`. Not `init`, `airflow generate`, `ui`, `serve`, `fmt`, `unlock`, `repair` or `clean`.
 - Sources: Oracle and SQL Server. Target: one SQL Server instance per environment.
-- Strategies: full, append, group replace.
+- Strategies: full, append, group replace. *(Merge added by #286.)*
 - Production: the target is SQL Server 2019 (CU32). SQL Server 2016 and 2017 instances exist only as sources. Oracle sources are 19c Enterprise (19.30, 19.32). Airflow is 3.1.7 with docker provider 4.5.2.
 - Built on DuckDB v2.0.1 through `duckdb-go/v2` v2.20001.0, with the `mssql` extension v0.3.0 and `oracle_scanner` 0.9.1. *(Superseded: scoot loads neither extension, ADRs 0014 and 0015.)*
 - **Not run:** no spike ran against Oracle 19c (they ran against Oracle 26ai Free), nor against SQL Server 2016 or 2017 as a source.
@@ -173,8 +173,12 @@ columns:
 | `source` | Required. Must match a file in `sources/` |
 | `table`, `query`, `query_file` | Exactly one. `table` is a source object; `query` is inline SQL; `query_file` is a path relative to `queries/`, ending `.sql`, that must exist |
 | `target` | Required. `schema.table` or `database.schema.table`. A two-part name uses the environment's default database. A three-part name is used as written in every environment |
-| `strategy` | Required, no default: `full`, `append` or `group_replace` |
+| `strategy` | Required, no default: `full`, `append` or `group_replace`, and, added by #286, `merge` |
 | `group_by` | List of grouping columns. Required for group replace, an error otherwise. An empty list, or the same column twice ignoring case, is a `validate` problem |
+| `key` | Added by #286. List of key columns. Required for merge, an error otherwise. An empty list, or the same column twice ignoring case, is a `validate` problem |
+| `watermark` | Added by #286. One column, optional under merge and an error under any other strategy and on an SSAS source, where the message says why. |
+| `overlap` | Added by #293. Optional, and needs `watermark`. A whole number of minutes, hours or days (`2 hours`), or a whole number alone, each from 1 to 999,999. An error under any other strategy and on an SSAS source |
+| `duplicate_keys` | Added by #292. `fail`, the default, or `newest`, which needs `watermark`. Optional under merge and an error under any other strategy |
 | `tags` | Optional list |
 | `protected` | Optional, default false. Any strategy |
 | `allow_empty` | Optional, default false. An error on anything but full |
@@ -208,13 +212,23 @@ Each is all or nothing per pipeline run.
 | Full | The target is exactly the extract | Fails with the target untouched, unless `allow_empty: true` |
 | Append | Every extracted row is added. No de-duplication | Succeeds; nothing changes (a first run creates the empty target) |
 | Group replace | Each group present in the extract replaces that group's rows. Absent groups are left alone | Succeeds; nothing changes (a first run creates the empty target) |
+| Merge (#286) | Each row of the extract replaces the target's row with the same key, or is added if there is none. Rows absent from the extract are left alone | Succeeds; nothing changes (a first run creates the empty target) |
 
-- A second successful append of the same extract loads the rows twice and scoot does not detect it. A load that must be safe to re-run uses group replace.
+- A second successful append of the same extract loads the rows twice and scoot does not detect it. A load that must be safe to re-run uses group replace, or merge.
+- **The key of a merge** (added by #286) names one row. A NULL in a key column fails the pipeline run in the check stage, before anything is sent. Two rows of one extract with one key fail it after the load and before the target is touched: the server is asked, in the load table, because only it compares as the target's collation does. Both hold on a first run too. A row of the extract that would replace a row of the target whose key only compares as equal, and is not the same value as the target's column stores it (case, accents, width, spaces at the end), also fails it after the load and before the target is touched (#288). The error shows up to five of the keys and names `--reread`, its way out (#297). Rows deleted at the source stay in the target, and so does the old row of a key that was changed there.
+- **The watermark of a merge** (added by #286) is the greatest value of the declared column among the rows a run extracted, before an override can round it. The next extract reads from it on, itself included, with the rows that have a NULL there. A NULL is never the watermark, nor is a date more than one day ahead of scoot's clock in UTC, so those rows are read on every run, which says how many there are (under `duplicate_keys: newest` they fail the run instead). An extract with no usable value keeps the value there was, but under a reread, which records none. A first run, a full refresh, and a target with no watermark recorded, or one of another column or type family, read every row; the last two are a warning. So does a run that adds a column to the target, with a warning, so that old rows get its value (#291). A column that changed type within its family is read on from, at or just below the recorded value: the source type it was recorded from says how far the source's own conversion can have moved a row down, and the start is never above the value. Only a value that the new type cannot hold makes the run read every row, with a warning. A merge that no longer declares its watermark reads every row on every run, and its record is removed without a warning. The types: a whole or exact number, a date, a date and time without a time zone, and SQL Server's `rowversion`. In an Oracle query's result the type is told by the DuckDB type: `BIGINT`, `DECIMAL` or `TIMESTAMP`.
+- **A query past a watermark** (added by #290) is not sent as written. It is the source of a SELECT of every one of its columns, with the filter outside it, on every run of a pipeline that declares a watermark, the first included (ADR 0016). SQL Server does not take a `WITH` or an outer `ORDER BY` there, so `plan` and `run` refuse such a query and say what to do.
+- **A changed source, table or query** (added by #290) does not stop a merge past a watermark. The run warns once and reads on from the watermark, so a row the change brings in below it is not loaded until it changes. A query is compared by the SHA-256 of its text, for which one byte order mark at the start and the kind of line endings count for nothing and an edited comment counts.
+- **The overlap** (added by #293) starts each extract that far below the recorded watermark, so that a row committed late, but inside it, is read. It counts back from the watermark and not from now, in the watermark's own unit: minutes, hours or days for a date, a plain number for a number, and none for a `rowversion`. The start is never below the least value the column's type can hold, and on a SQL Server `date` it is the start of a day. The overlap is not recorded, so a change to it stops nothing and warns of nothing. A row later than it is lost in silence.
+- **How late rows were** (added by #294). A pipeline run that starts an overlap below the recorded watermark counts the rows that arrived below it and says how far below the furthest was, on its closing line: `2 rows arrived below the watermark, the furthest by 20h0m`. It warns when the furthest was over three quarters of the overlap, since rows later still may have been missed. The distance is that of the source's value: it is taken from the staged extract before a column override can round it, and loaded in a column of its own that never reaches the target. Section 10 says what counts as late and what is recorded.
+- **`duplicate_keys: newest`** (added by #292) keeps, of the rows of one extract with one key, the one with the greatest watermark. The older ones are deleted from the load table on the server, before the test for one row for each key, so rows that tie for the greatest still fail the pipeline run, and the error says it is a tie. A NULL in the watermark column fails it in the check stage, and so does a date more than one day ahead of scoot's clock in UTC (added by #304), the limit that keeps such a date from being the watermark: the row would be the newest of its key on every run. It goes by the source's value, before an override rounds or converts it, and a number or a rowversion has no such limit. Two keys of one extract that the target compares as equal and that are not the same value, as its columns store them, are never versions of one row (added by #305): the pipeline run fails after the load and before any older version is deleted, on every read, a reread included, and the error shows up to five of the keys, each in both ways. The source's value decides: where a column override declares the watermark column's type, each row's place in the order of the values is ranked in the staged extract before the conversion, loaded in a column of its own and dropped from the load table again.
 - **Full refresh** (`--full-refresh`) means the same for every strategy: discard the target's rows and load the current extract. On a full pipeline the flag changes nothing. An empty extract under it fails under the same rule as full. A query that scopes itself to recent periods leaves only those periods after a full refresh; the authoring docs warn that the two do not mix.
+- **Reread** (`--reread`, added by #297) reads every row again and discards nothing. A merge passes over its recorded watermark, or a damaged record, and writes a new one in its ordinary commit; a run that does not succeed leaves the old one. The run is refused as a whole, before it starts and with nothing recorded, when an append pipeline is selected, naming each, and together with `--full-refresh`. It works on a protected pipeline. On a full pipeline, a group replace and a merge that would read every row without it, it changes nothing of what is read, and the log says so. It clears two stops: damaged load state, under merge and group replace; and a merge key equal only by the target's collation, on a merge with no watermark too. There the target's row is replaced, with a warning that shows up to five keys. A source that holds both keys fails the run as a repeated key, and under `duplicate_keys: newest` as a key written in two ways (#305), which a run that is no reread does too. A read of every row that nobody asked for clears neither.
+- **Reread from a value** (`--reread-from <value>`, added by #298) reads the rows of one merge from that value of its watermark column on, itself included, with those that have a NULL there, and is otherwise an ordinary merge: it discards nothing, and its commit records the greatest value it read, or keeps the record where no row had one. The value is written as `plan` shows a watermark, a date alone being its midnight, is used with no overlap taken off, and has to be one the column's type can hold; it is never rounded. The run is refused as a whole, with nothing recorded, for more or fewer than one selected pipeline, for a pipeline that is no merge or declares no watermark, and together with `--full-refresh` or `--reread`. `plan` blocks the pipeline and `run` fails it, as `reread_refused` and before a row is read, where the value does not fit the column, where it is past the value the run would have started from, since the rows between would be skipped, and where the run would read every row, since that would be hidden. It clears neither of the two stops a plain reread clears: a damaged record blocks it, and a key equal only by the target's collation fails it.
 - A **protected pipeline** is skipped under `--full-refresh`. A first run is not affected.
 - A first run is the same under every strategy: scoot creates the target and loads the extract. `--full-refresh` has no effect on a first run, because there is nothing to discard.
-- A first run with an empty extract under append or group replace succeeds and creates the empty target, which is a managed target from then on. Under full it fails as any empty extract does, unless `allow_empty: true`, and creates nothing.
-- **Guards.** A pipeline run fails before touching a target that exists and is not a managed target; there is no way to adopt a table. A pipeline run fails and asks for `--full-refresh` when its strategy or grouping columns differ from those of its last successful pipeline run. Grouping columns are compared as sets, ignoring case and order, so re-ordering or re-casing `group_by` is no change. A protected pipeline in that state stays failed until the protection is removed.
+- A first run with an empty extract under append, group replace or merge succeeds and creates the empty target, which is a managed target from then on. Under full it fails as any empty extract does, unless `allow_empty: true`, and creates nothing.
+- **Guards.** A pipeline run fails before touching a target that exists and is not a managed target; there is no way to adopt a table. A pipeline run fails and asks for `--full-refresh` when its strategy, grouping columns or merge key differ from those of its last successful pipeline run. Both lists are compared as sets, ignoring case and order, so re-ordering or re-casing `group_by` or `key` is no change. A protected pipeline in that state stays failed until the protection is removed.
 
 ### 5. Target definition
 
@@ -252,6 +266,7 @@ A SQL Server `query` / `query_file` result with a `char`, `varchar` or `text` co
 | `NUMBER(p,s)` otherwise | `decimal(p,s)`; a scale Oracle allows and `decimal` does not (over p, or over 38) is held to what `decimal` can state. **Not run** against a live Oracle |
 | `NUMBER(*,s)`, `INTEGER` | `decimal(38,s)` |
 | `NUMBER(p,s)` with s < 0 | `bigint` when p − s ≤ 18, else `decimal(p − s, 0)` |
+| A `NUMBER` with s < 0 that can need more than 38 digits: p − s > 38, p being 38 where none is declared (`NUMBER(38,-5)`, `NUMBER(*,-2)`) | Refused (`refused_type`) before a row is read, under every strategy, unless a column override declares the column's type. No decimal holds it, and its values are staged as text: under a `decimal(38,0)` override the check before writing fails by name on one that does not fit, and `nvarchar` takes any. A `query` reads such a column as text, as the query table below has it |
 | `NUMBER` with no precision | `decimal(38,10)`, with a warning in `plan` |
 | `FLOAT`, `FLOAT(p)`, any p | `float` |
 | `BINARY_FLOAT`, `BINARY_DOUBLE` | `real`, `float` |
@@ -296,7 +311,7 @@ A SQL Server `query` / `query_file` result with a `char`, `varchar` or `text` co
 - `type` is a SQL Server type written as in T-SQL, from a fixed list of the types scoot can write. `nullable` is a boolean. Either or both.
 - `datetimeoffset`, `datetime2(7)` and `datetime2` with no precision are not on the list; `validate` says to use `datetime2(6)`. `time(7)` is allowed.
 - A column named in `columns` that the extract lacks is an error. `columns` does not rename.
-- A column named in `columns`, `group_by` or `clustered_index` matches an extract column ignoring case. Everything scoot records or shows (`_scoot`, `plan`, DDL) uses the extract's spelling, not the file's.
+- A column named in `columns`, `group_by`, `key` or `clustered_index` matches an extract column ignoring case. Everything scoot records or shows (`_scoot`, `plan`, DDL) uses the extract's spelling, not the file's.
 - Scoot converts the extract to the declared type in DuckDB. A narrower scale or precision rounds.
 - An overridden `char` or `varchar` column takes the target database's default collation. Where that database's default code page is multi-byte (932, 936, 949, 950 or 65001), any `char` or `varchar` override, `varchar(max)` included, is refused in `plan` and `run`, and the message says to declare `nchar` / `nvarchar`. A column carrying its source's collation is not an override and is unaffected. Production's default collation is single-byte.
 - An override cannot state a collation. An author who needs a column in a particular collation leaves it un-overridden on a `table` pipeline, where it carries the source's.
@@ -311,11 +326,13 @@ A SQL Server `query` / `query_file` result with a `char`, `varchar` or `text` co
 
 **Grouping columns.** A `group_by` list is refused when a listed column is missing from the extract or lands as a `max` type (`varchar(max)`, `nvarchar(max)`, `varbinary(max)`), on a first run as on any other; the message names the column. No other type is refused. `float` and `real` are allowed and matched exactly as stored, which the authoring docs say. A nullable grouping column is allowed: a NULL matches itself. **Not run:** a `max` column through the group match.
 
+**Key columns** (added by #286) are held to the same rule: a `key` that names a column the extract lacks, or one that lands as a `max` type, is refused.
+
 **Ownership.** Scoot never creates a database. It creates a missing schema when the environment's `create_schemas` is true; when false, a missing schema fails the pipeline run.
 
 **Definition changes.** The derived definition is compared with the live table's metadata on SQL Server, not with a record. Columns match by name ignoring case; column order never counts.
 
-| Change | Full | Append, group replace |
+| Change | Full | Append, group replace, merge |
 |---|---|---|
 | Column added | Applied: the table is replaced | Added as nullable with `ALTER TABLE`, at the end; existing rows hold NULL. A new column an override declares `nullable: false` cannot be added that way: it fails and asks for `--full-refresh` |
 | Column removed | Applied | Fails before touching the target; asks for `--full-refresh` |
@@ -324,7 +341,9 @@ A SQL Server `query` / `query_file` result with a `char`, `varchar` or `text` co
 
 There is no shortcut for harmless widenings.
 
-**Collation.** The collation of a `char` or `varchar` column is part of the target definition, because it fixes the code page and so which characters the column can hold. The collation of an `nchar` or `nvarchar` column is not compared: scoot never writes a `COLLATE` clause on one, and a collation changed by hand alters only sorting and comparison.
+**Collation.** The collation of a `char` or `varchar` column is part of the target definition, because it fixes the code page and so which characters the column can hold. The collation of an `nchar` or `nvarchar` column is not part of it: scoot never writes a `COLLATE` clause on one, so the column has the default collation of the target's database, and its load table's column too. *(Corrected by #303: this said that a collation changed by hand alters only sorting and comparison.)* A key column of a merge or a grouping column of group replace whose collation is no longer that default cannot be compared with the load table's (SQL Server error 468). `plan` and `run` then block the pipeline as `collation_changed` before a row is read. The message names each column, both collations and the `ALTER COLUMN` that puts it right. On any other column nothing stops an ordinary later run of append, group replace or merge.
+
+*(Added by #310.)* A run that switches its rows into the table it keeps, which is a later run of full and a full refresh of any other strategy, is blocked as `collation_changed` when any `nchar` or `nvarchar` column has another collation than that default: `SWITCH` takes one collation on both sides (error 4945). The table is not replaced to put it right, because the grants made on it would be lost. A run that replaces it for another change goes on, and makes the column anew. Where the column is in the clustered index, the message says to drop the index first and, for a run that switches, to create it again, because a table without it has another definition and is replaced. A message names at most five columns, and counts the rest: once the database's default was changed, every text column made before differs.
 
 - What is compared is the live column's effective collation against the one scoot would now write: the source column's where it is carried, the target database's default for a column override. A carried collation equal to the database default is no change.
 - A difference is a type change, in the row above; there is no separate class and no `ALTER COLUMN … COLLATE` in place. It arises when the source column's collation changes, when an override replaces a carried collation or is removed, and when the database's default changes under an overridden column.
@@ -332,7 +351,7 @@ There is no shortcut for harmless widenings.
 
 ### 6. Reading the extract
 
-Every extract is read through a query, never the attached catalog (ADR 0008). A `table` pipeline's extract is a SELECT scoot generates in the source's own SQL, naming every column, sent through `oracle_query` or `mssql_scan`. A `query` / `query_file` pipeline's SQL is sent as written and never rewritten or wrapped. Every extract is one stream and one statement. *(Superseded: `oracle_query` and `mssql_scan` are gone; the generated SELECT and the query as written are sent through the Go drivers, ADRs 0015 and 0016.)*
+Every extract is read through a query, never the attached catalog (ADR 0008). A `table` pipeline's extract is a SELECT scoot generates in the source's own SQL, naming every column, sent through `oracle_query` or `mssql_scan`. A `query` / `query_file` pipeline's SQL is sent as written and never rewritten or wrapped. *(Superseded in part by ADR 0016: a query is wrapped when its pipeline declares a watermark, #290, and on Oracle when its result has a LOB, a row id, a `JSON` or a local time zone column.)* Every extract is one stream and one statement. *(Superseded: `oracle_query` and `mssql_scan` are gone; the generated SELECT and the query as written are sent through the Go drivers, ADRs 0015 and 0016.)*
 
 Read expressions in the generated SELECT; every other column is the quoted column as it is:
 
@@ -371,6 +390,7 @@ After the extract is staged in DuckDB and before anything is sent to SQL Server,
 |---|---|
 | Length of every bounded string and binary column | `nchar` / `nvarchar` are counted in UTF-16 code units (DuckDB's `length` counts code points). An overridden `varchar(n)` is counted in characters, which is exact because such an override exists only in a single-byte code page |
 | NULLs in every non-nullable column | |
+| Under merge, NULLs in every key column (#286); under `duplicate_keys: newest`, NULLs in the watermark column (#292) and dates there more than one day ahead of scoot's clock (#304) | The dates are tested before any conversion, on the source's value |
 | Every conversion to a declared type | |
 | Every `float` and `real` column for a value that is not finite | NaN, Infinity and −Infinity, which SQL Server cannot hold; DuckDB and Oracle's `BINARY_FLOAT` / `BINARY_DOUBLE` can. The violation names the column |
 | Every date and time column against the range of its target type | An Oracle BC date; the twelve Oracle dates with no Gregorian label (29 February of 100, 200, 300, 500, 600, 700, 900, 1000, 1100, 1300, 1400, 1500); anything before 1753-01-01 into `datetime`; anything outside 1900-01-01 to 2079-06-06 into `smalldatetime` |
@@ -410,9 +430,9 @@ A pipeline run has four stages, always in this order: **extract** (read the sour
 - Every slice goes by the extension's bulk path, whatever its size. The extension sends an insert of `mssql_insert_bcp_threshold` rows or fewer (1,000 by default) as `INSERT` statements with the values written as text instead, and on SQL Server 2019 that path was measured to land a subnormal `float` as 0, to drop the sign of a `float` or `real` −0, and to drop a backslash that ends a line inside a string; the bulk path lands all three exactly. Scoot sets the threshold to 1, its lowest value, once and globally. One row is still not over the threshold, so a slice of one row is written twice and one of the two copies deleted, in the load table, before the control transaction sees it. *(Superseded: there is no extension, threshold or second path, ADR 0014.)*
 - A bulk path error carries no SQL Server error number, so a failed load's `sql_error_number` is `null`. *(Superseded: `sql_error_number` is filled from a SQL Server error, ADR 0018.)*
 - When a slice fails, scoot cancels the others, drops the load table on a best-effort basis and fails the pipeline run.
-- **When it is dropped (#281).** Append and group replace drop it in the control transaction, after the move. A first run and a definition change rename it. After a swap by `TRUNCATE` and `SWITCH` it is empty, and scoot drops it just after the commit. The first `TRUNCATE` in a database since the database started can leave its transaction a shared lock that every `DROP TABLE` in the database needs to itself, so a transaction that truncates and then drops can deadlock with any other drop there. No control transaction does both.
+- **When it is dropped (#281).** Append, group replace and merge drop it in the control transaction, after the move. A first run and a definition change rename it. After a swap by `TRUNCATE` and `SWITCH` it is empty, and scoot drops it just after the commit. The first `TRUNCATE` in a database since the database started can leave its transaction a shared lock that every `DROP TABLE` in the database needs to itself, so a transaction that truncates and then drops can deadlock with any other drop there. No control transaction does both.
 - A drop after the control transaction, after such a swap or after a failure, takes the target's lock again first, so it never drops the load table of another run of the target. It is best effort: when it fails, or another run holds the lock, the pipeline run's outcome stands, scoot warns, and the next run of the pipeline that loads drops the table.
-- An empty extract under append or group replace on a managed target creates no load table and touches nothing: a pending added column or clustered index change is not made, and waits for a run that extracts rows. `plan`, which reads no rows, says so beside such a change. A first run always creates the load table, even with no rows, and takes the first-run apply below; the change summary is zeros (`groups_replaced` 0 under group replace), `discarded` is false, and the pipeline's closing log line says the target was created empty.
+- An empty extract under append, group replace or merge on a managed target creates no load table and touches nothing: a pending added column or clustered index change is not made, and waits for a run that extracts rows. `plan`, which reads no rows, says so beside such a change. A first run always creates the load table, even with no rows, and takes the first-run apply below; the change summary is zeros (`groups_replaced` 0 under group replace), `discarded` is false, and the pipeline's closing log line says the target was created empty.
 
 **Apply.**
 
@@ -420,16 +440,17 @@ A pipeline run has four stages, always in this order: **extract** (read the sour
 |---|---|
 | Full, target definition unchanged | `TRUNCATE` the target, then whole-table `SWITCH` from the load table, which is dropped after the commit. The table keeps its identity, so grants on it and views over it survive |
 | A first run; full with a definition change; a full refresh with a definition change | Drop the target and rename the load table. Grants made directly on the table are lost; schema-level grants survive |
-| A full refresh of an append or group replace pipeline, definition unchanged | The same swap as full |
+| A full refresh of an append, group replace or merge pipeline, definition unchanged | The same swap as full |
 | Append | `INSERT INTO target WITH (TABLOCK) SELECT` from the load table |
 | Group replace | Delete the target rows of every group present in the load table, matched with `INTERSECT` and under `TABLOCK`, then the same insert |
+| Merge (#286) | Delete the target rows whose key is in the load table, matched by equality and under `TABLOCK`, then the same insert |
 
-- Full builds the declared clustered index on the load table after it is filled and before the swap, on a worker connection outside the control transaction. Under append and group replace the load table stays a heap and the insert sorts into the target's index.
-- Under append and group replace, an added column and a changed or removed clustered index are applied inside the control transaction just before the move.
-- Append and group replace write each row twice. That is the accepted cost of one commit for target and state (ADR 0004).
+- Full builds the declared clustered index on the load table after it is filled and before the swap, on a worker connection outside the control transaction. Under append, group replace and merge the load table stays a heap and the insert sorts into the target's index.
+- Under append, group replace and merge, an added column and a changed or removed clustered index are applied inside the control transaction just before the move.
+- Append, group replace and merge write each row twice. That is the accepted cost of one commit for target and state (ADR 0004).
 - After every control-transaction commit scoot calls `mssql_invalidate_cache()`. *(Superseded: there is no catalog cache to invalidate, ADR 0014.)*
 
-**Readers.** They never see a half-loaded target. Under full they see the old rows until the swap. Under append and group replace they wait for the whole move. Scoot never kills a reader: it sets `LOCK_TIMEOUT` in the control transaction to the environment's `lock_wait_seconds`, and a blocked swap or move fails the pipeline run with a lock-timeout error. Measured on SQL Server 2019 (#83): `SET LOCK_TIMEOUT` sent through `mssql_exec` holds for the rest of the control transaction and is gone when the connection goes back to the extension's pool; the blocked statement fails with error 1222, which the extension's error text carries, and the reader's transaction is untouched. *(Superseded: `mssql_exec` and the extension's pool and error text are gone; `LOCK_TIMEOUT` and error 1222 stand, ADR 0014.)*
+**Readers.** They never see a half-loaded target. Under full they see the old rows until the swap. Under append, group replace and merge they wait for the whole move. Scoot never kills a reader: it sets `LOCK_TIMEOUT` in the control transaction to the environment's `lock_wait_seconds`, and a blocked swap or move fails the pipeline run with a lock-timeout error. Measured on SQL Server 2019 (#83): `SET LOCK_TIMEOUT` sent through `mssql_exec` holds for the rest of the control transaction and is gone when the connection goes back to the extension's pool; the blocked statement fails with error 1222, which the extension's error text carries, and the reader's transaction is untouched. *(Superseded: `mssql_exec` and the extension's pool and error text are gone; `LOCK_TIMEOUT` and error 1222 stand, ADR 0014.)*
 
 **Timeouts.** Scoot sets `mssql_query_timeout` to 0 (no limit) once, globally, and has no statement-timeout setting for Oracle and SQL Server. *(An SSAS source has `time_limit_minutes`, #123.)* The lock wait and Airflow's task timeout are the bounds. A bulk round trip has a fixed 30 second limit scoot cannot change, and a bulk insert blocked by a lock is bounded by nothing, which is harmless because bulk inserts only go into a load table. *(Superseded: there is no `mssql_query_timeout` and no fixed bulk timeout of the extension's, ADR 0014.)*
 
@@ -443,7 +464,7 @@ A pipeline run has four stages, always in this order: **extract** (read the sour
 
 ### 10. State schema
 
-A `_scoot` schema in the environment's default database. Every run and every managed target carries the project's name, so two projects can share a database. Each environment has its own. Five tables; there is no lock table. All times are UTC from SQL Server's clock. The run record is pruned only where the environment sets a retention period (below). What an engine upgrade promises of these records, and what a migration may do to them: [Changing scoot's records](../maintainers/changing-the-records.md).
+A `_scoot` schema in the environment's default database. Every run and every managed target carries the project's name, so two projects can share a database. Each environment has its own. Six tables, the last added by #289; there is no lock table. All times are UTC from SQL Server's clock. The run record is pruned only where the environment sets a retention period (below). What an engine upgrade promises of these records, and what a migration may do to them: [Changing scoot's records](../maintainers/changing-the-records.md).
 
 **`runs`**: one row per `scoot run`.
 
@@ -453,6 +474,7 @@ A `_scoot` schema in the environment's default database. Every run and every man
 | `project`, `environment`, `engine_version` | |
 | `selectors`, `excludes` | As given, as JSON arrays |
 | `full_refresh`, `run_key` | |
+| `reread` | Added by #297 (state schema version 3). Whether a reread was asked for; 0 for every run of an engine before it, none of which could reread |
 | `invoked_by` | The SQL Server login and the client host name |
 | `started_at`, `finished_at` | |
 | `outcome` | `running`, `succeeded`, `failed`, `interrupted` |
@@ -475,28 +497,52 @@ A `_scoot` schema in the environment's default database. Every run and every man
 | `declaration_fingerprint` | The fingerprint of the declaration: a SHA-256 of the text of the pipeline file and of the query files it names, by a [method that never changes](../maintainers/changing-the-records.md#the-fingerprint-of-the-declaration) |
 | `source`, `source_kind`, `source_object` | The source's name; `oracle`, `sqlserver` or `ssas`; and the source object as declared, or `a query` |
 | `total_rows` | How many rows the target held after the pipeline run; NULL unless it succeeded |
+| `read_from`, `read_to`, `read_reason` | Added by #286 (state schema version 3). What a merge read: the value it started from, the watermark it recorded and why. NULL for every other strategy. See below |
+| `late_rows`, `furthest_late` | Added by #286 (state schema version 3). How many rows of a merge arrived below the recorded watermark, and how far below it the furthest was. NULL where they were not counted. See below |
 
 The fingerprint of the declaration and the source's three columns were added by #272. Every pipeline run records them when its row is inserted, a skipped one too, and they are NULL only for a pipeline run made by v0.1.0: "not recorded".
 
-`total_rows` was added by #273. It is written in the control transaction and worked out, not read there: reading table metadata after the transaction's own DDL deadlocks with other pipelines. For Full, a first run and a full refresh it is the rows inserted. For Append and Group replace it is the rows before, less the rows deleted, plus the rows inserted, and so after an empty extract the rows before. "Rows before" is the count read from table metadata once the target's lock is held. SQL Server documents it as approximate, so the total can only hint that a table was changed by hand, and it is never put below the rows inserted. NULL for a pipeline run that succeeded means "not recorded".
+`total_rows` was added by #273. It is written in the control transaction and worked out, not read there: reading table metadata after the transaction's own DDL deadlocks with other pipelines. For Full, a first run and a full refresh it is the rows inserted. For Append, Group replace and Merge it is the rows before, less the rows deleted, plus the rows inserted, and so after an empty extract the rows before. "Rows before" is the count read from table metadata once the target's lock is held. SQL Server documents it as approximate, so the total can only hint that a table was changed by hand, and it is never put below the rows inserted. NULL for a pipeline run that succeeded means "not recorded".
+
+`read_from`, `read_to` and `read_reason` were added by #295, and apply under merge only. A value is written as the watermark's [format 1](../maintainers/changing-the-records.md#the-watermark-format-1) writes it.
+
+- **`read_from`** is the value the read started from, itself included, whatever was taken off the watermark to get it. NULL when every row was read. Where a value was rounded as it was read, or the column has changed type since, the filter sent begins a little below it, so that no row is missed; that is not recorded.
+- **`read_reason`** is why: `record`, from the recorded watermark; or everything, for `first_run`, `full_refresh`, `reread` (added by #297: the run was asked for one, and would have gone on from the record or stopped at a damaged one; since #298 it is also the reason of a reread from a value, whose `read_from` is that value), `watermark_missing`, `watermark_changed`, `column_added`, `no_value_recorded` (no row so far had a value that could be the watermark) or `no_watermark` (the pipeline declares none). A merge that declares no watermark says `no_watermark` on a first run and a full refresh too. A later engine may add a reason.
+- **`read_to`** is the watermark the pipeline run recorded. NULL unless it succeeded, and when there is no watermark or none with a value.
+
+`read_from` and `read_reason` are written once what the run reads is decided, before a row is read, so a pipeline run that then fails or is interrupted keeps them. One that is skipped, or that ends before that, has neither. `read_to` is written in the control transaction. No run reads any of the three back.
+
+`late_rows` and `furthest_late` were added by #294.
+
+- **A late row** is a row of the load table whose value, as the source has it, is below the recorded watermark, and that the target does not hold with the same key and the same value of the watermark column. A row the overlap merely read again is not late. Where a column override rounds the watermark column, the target's rounded value is the one compared, so a changed row whose old and new values round to the same is not counted.
+- **When.** On the server, once the load table is filled and its keys are tested, and before the apply. Under `duplicate_keys: newest` that is after the older versions are dropped.
+- **Which pipeline runs count them:** one that started from the recorded watermark (`read_reason` is `record`), with an overlap. With none, nothing below the watermark is read. A rowversion takes no overlap, so it has no late rows.
+- **`late_rows`** (`bigint`) is 0 where none was late, an empty extract included, and NULL where they were not counted.
+- **`furthest_late`** (`float`) is in seconds for a date and time, and the difference for a number. NULL where `late_rows` is 0 or NULL.
+
+Both are written in the control transaction, so only for a pipeline run that succeeded, and no run reads them back.
 
 **Change summary.**
 
-| Column | Full | Append | Group replace |
-|---|---|---|---|
-| `rows_extracted`, `rows_inserted` | Extract size | Extract size | Extract size |
-| `rows_deleted` | Rows the target held before, from table metadata | 0 | Rows removed from replaced groups |
-| `groups_replaced` | NULL | NULL | Groups present in the extract |
+| Column | Full | Append | Group replace | Merge (#286) |
+|---|---|---|---|---|
+| `rows_extracted` | Extract size | Extract size | Extract size | Extract size |
+| `rows_inserted` | Rows of the load table | Rows of the load table | Rows of the load table | Rows of the load table |
+| `rows_deleted` | Rows the target held before, from table metadata | 0 | Rows removed from replaced groups | Rows replaced: those whose key the load table holds |
+| `groups_replaced` | NULL | NULL | Groups present in the extract | NULL |
+
+The load table holds every row extracted, less the older versions that `duplicate_keys: newest` leaves out (#292): then `rows_inserted` is below `rows_extracted`, and the closing log line says by how many. For a merge the closing log line says `replaced N rows, added M`: the rows deleted, and the rows inserted less those.
 
 **Indexes (#278).** Beside their primary keys, `runs` has three indexes and `pipeline_runs` two, chosen by measuring the queries scoot sends: for the run key's check, the marking of dead runs, plain `status`, `status --runs` and `status --history`. What each serves and costs: [The run record's indexes](../maintainers/run-record-indexes.md).
 
-**`targets`**: one row per managed target. This row is what makes a target managed and what the strategy-or-grouping guard reads.
+**`targets`**: one row per managed target. This row is what makes a target managed and what the guard on the strategy, the grouping columns and the key reads.
 
 | Column | Holds |
 |---|---|
 | `project`, `target` | Primary key; the three-part name, lower-cased |
 | `pipeline` | The pipeline that owns it now |
 | `strategy`, `group_by` | From its last successful pipeline run |
+| `merge_key` | Added by #287 (state schema version 3). The merge key of that pipeline run, a JSON list in the extract's spelling; NULL unless it was a merge |
 | `created_run_id`, `last_success_run_id`, `created_at`, `last_success_at` | |
 
 A renamed pipeline keeps its target: the row is found by target and `pipeline` is updated. A pipeline deleted from the project leaves its row and its table.
@@ -511,13 +557,25 @@ A renamed pipeline keeps its target: the row is found by target and `pipeline` i
 
 An entry is what the target has once a pipeline run that succeeded has committed, and is written only when it differs from the last one. A changed source type is a difference; another column order, another case of a name and another spelling of a type are not. After an empty extract that leaves a definition change waiting, the change is not in it. An existing target's first entry is written at its next successful pipeline run, and is where the record begins, not a change. Entries are never rewritten, and a renamed pipeline, a full refresh and a target dropped by hand leave them. The history only informs: `plan` and `run` compare with the live table. A last entry that cannot be read is a warning, and a new one is written.
 
+**`load_state`**, added by #289 (state schema version 3): how each target's rows were loaded, where the next run needs more than `targets` says.
+
+| Column | Holds |
+|---|---|
+| `project`, `target`, `kind` | Primary key; the three-part name, lower-cased, and the kind of record: `watermark` |
+| `format`, `document` | The record, as a document of a numbered format: [the exact form](../maintainers/changing-the-records.md#the-load-state) |
+| `pipeline`, `run_id`, `written_at` | What wrote it, which may no longer be recorded, and when |
+
+A run reads it under the target's lock. A pipeline run that succeeds leaves only what it vouches for, whatever its strategy: a merge with a watermark writes that, and any other removes what is there. A pipeline run that does not succeed leaves it as it was.
+
+A record of a kind or in a format the engine does not know, or with a document it cannot read, is damaged (#291). It blocks a merge, a group replace and an append as `load_state_damaged`, whatever the pipeline declares. A full pipeline, a full refresh and a first run go on, since no row stays, and clear it. So does a reread of a merge or a group replace (#297), but not one from a value (#298).
+
 **`schema_version`**: one integer.
 
 **When rows are written.**
 
 1. The `runs` row is inserted at the start, `running`.
 2. Each `pipeline_runs` row is inserted, `running`, when that pipeline starts, outside the control transaction.
-3. On success, the final update to `pipeline_runs`, the `targets` row and, where the definition differs, the `definition_history` entry are written inside the control transaction with the change to the target.
+3. On success, the final update to `pipeline_runs`, the `targets` row, the `load_state` rows and, where the definition differs, the `definition_history` entry are written inside the control transaction with the change to the target.
 4. On failure, the control transaction rolls back and a separate statement marks the row `failed` with the error. A pipeline that could not take its lock is `failed`, not `skipped`.
 5. The `runs` row is closed at the end. A run is `failed` when any pipeline run failed and `succeeded` otherwise, including when every pipeline was skipped.
 
@@ -579,9 +637,9 @@ It deletes rows of `runs` and `pipeline_runs` alone, of the run's own project an
 
 ### 12. `plan`
 
-- Reads metadata only: the source's column metadata, the live target table, the target database's default collation, and `_scoot.targets`. It reads no source row of the pipeline's own statement (for an SSAS source it sends the statement, reads its schema block and stops, and a values statement is read to its end; #123), so it shows no extract counts and does not run the check. The one row count shown is the target's current count, from table metadata.
+- Reads metadata only: the source's column metadata, the live target table, the target database's default collation, and `_scoot.targets`. It reads no source row of the pipeline's own statement (for an SSAS source it sends the statement, reads its schema block and stops, and a values statement is read to its end; #123; an MDX chunk with no row is passed over for the next chunk value, #306, and the columns an MDX statement with no row lacks are taken from the target, #308), so it shows no extract counts and does not run the check. The one row count shown is the target's current count, from table metadata.
 - Needs a connection to the environment, and tries every selected pipeline's source once. A source that cannot be reached blocks its pipelines and the rest are planned as normal. Never writes. A CI job running it needs read-only credentials for both, including `_scoot`.
-- Takes `--full-refresh` and `--run-key` and previews that run.
+- Takes `--full-refresh`, `--reread` (#297), `--reread-from` (#298) and `--run-key` and previews that run, with the same refusals.
 - `Run` uses the same decision function `Plan` does; nothing else decides an action or a block.
 
 **Text layout** (not a contract): a header (project, environment, pipelines selected, a line saying no source rows were read); a table with one line per selected pipeline in name order (mark, pipeline, strategy, target, action, definition, notes); a details section holding only marked pipelines; a one-line summary.
@@ -599,13 +657,16 @@ It deletes rows of `runs` and `pipeline_runs` alone, of the run's own project an
 | `create_table` | `CREATE TABLE` | A first run, any strategy |
 | `insert` | `insert` | Append |
 | `replace_groups` | `replace groups` | Group replace |
-| `discard_and_reload` | `DISCARD AND RELOAD` | Append or group replace under `--full-refresh` |
+| `merge` | `merge` | Merge (added by #286) |
+| `discard_and_reload` | `DISCARD AND RELOAD` | Append, group replace or merge under `--full-refresh` |
+
+For a merge that would run, the notes say what one row is and what is read: `one row for each order_id; reads every row`. With a watermark (#289) that is `reads changed_at from 2026-12-20 10:00 on`, or `reads every row, then keeps a watermark on changed_at`. A date and time is shown without the seconds and decimals that are zero. With an overlap (#293) it says how the start was worked out: `reads changed_at from 2026-12-20 08:00 on (the watermark 2026-12-20 10:00 less 2 hours)`.
 
 The text table shows `SKIPPED` or `BLOCKED` in the action column from the outcome.
 
 **Plan `outcome`:** `would_run`, `skipped`, `blocked`.
 
-**Warning codes:** `unknown_string_length` (a string mapped to `nvarchar(4000)`), `undeclared_type` (an SSAS MDX measure with no declared type read as `float`; added by #123), `unconstrained_number` (an Oracle `NUMBER` with no precision mapped to `decimal(38,10)`; in an Oracle query result, every `DECIMAL(38,10)` column without an override). Each names its column.
+**Warning codes:** `unknown_string_length` (a string mapped to `nvarchar(4000)`), `undeclared_type` (an SSAS MDX measure with no declared type read as `float`; added by #123), `unconstrained_number` (an Oracle `NUMBER` with no precision mapped to `decimal(38,10)`; in an Oracle query result, every `DECIMAL(38,10)` column without an override). Each names its column. `reads_every_row`, added by #289, names none: a merge with a watermark will read every row, because no watermark is recorded, or it is of another column or a value the column's type can no longer hold, or because the run adds a column. `source_changed`, added by #290, names none either: a merge reads on from a watermark recorded from another source, table or query. `run` logs both as warnings.
 
 **Skip codes** (plan and run): `protected` (a protected pipeline under `--full-refresh`), `run_key` (already succeeded under this run key).
 
@@ -616,10 +677,11 @@ The text table shows `SKIPPED` or `BLOCKED` in the action column from the outcom
 | `target_not_managed` | The target exists and scoot has no record of creating it |
 | `strategy_changed` | The strategy differs from the last successful pipeline run |
 | `group_by_changed` | The grouping columns differ, as sets ignoring case and order, from the last successful pipeline run |
-| `definition_change_needs_full_refresh` | Under append or group replace: a column removed, or a type, length, precision or nullability changed |
+| `key_changed` | Added by #286. The merge key differs, compared the same way, from the last successful pipeline run. The message names both |
+| `definition_change_needs_full_refresh` | Under append, group replace or merge: a column removed, or a type, length, precision or nullability changed |
 | `source_unreachable` | The pipeline's source could not be connected to |
 | `column_name_collision`, `rename_column_missing`, `invalid_chunk_values` | SSAS only, added by #123: two server column names shorten to one (names both); a `rename` key matches no column; a values statement returned none, a duplicate or a NULL |
-| `source_metadata_failed` | The source connected but its metadata could not be read: a source object that does not exist or cannot be seen, a query the source rejects, a missing privilege. Carries the source's error text |
+| `source_metadata_failed` | The source connected but its metadata could not be read: a source object that does not exist or cannot be seen, a query the source rejects, a missing privilege. Carries the source's error text. Also an MDX statement with no row and no column, when there is no target to take the columns from (#309) |
 | `refused_type` | A source type on a refused list, `datetimeoffset` included; in an Oracle query result, a DuckDB type not in the mapping table |
 | `code_page_string_in_query` | A SQL Server query result with a non-`_UTF8` `char`, `varchar` or `text` column |
 | `multi_byte_code_page_override` | A `char` / `varchar` override where the target database's default code page is multi-byte |
@@ -627,6 +689,11 @@ The text table shows `SKIPPED` or `BLOCKED` in the action column from the outcom
 | `invalid_column_names` | Two extract columns differing only by case, or a name over 128 characters |
 | `invalid_clustered_index` | A listed column is missing, is a `max` type, or the key exceeds 900 bytes |
 | `invalid_group_by` | A grouping column is missing from the extract or is a `max` type |
+| `invalid_key` | Added by #286. A column of the merge key is missing from the extract or is a `max` type |
+| `invalid_watermark` | Added by #286. The watermark column is missing from the extract, or its type cannot carry one, or SQL Server does not take the pipeline's query as the source of a SELECT; or, added by #293, the overlap does not fit its type |
+| `load_state_damaged` | Added by #291. Under append, group replace or merge: the target's load state has a record the engine cannot read. The message says which and why |
+| `collation_changed` | Added by #303. Under group replace or merge: a grouping or key column that is `nchar` or `nvarchar` has another collation in the target than the default of its database. Added by #310: under full, and under a full refresh that keeps the table, any `nchar` or `nvarchar` column has. The message names both and says how to put it right |
+| `reread_refused` | Added by #298. Under `--reread-from`: the value does not fit the watermark column, is past where the run would have started, or the run would read every row anyway. The message says what to do instead. What can be refused before the run starts is the engine error of the same name |
 | `missing_database` | The target's database does not exist |
 | `missing_schema` | The target's schema does not exist and `create_schemas` is false |
 
@@ -652,7 +719,7 @@ A pipeline blocked by `source_unreachable` or `source_metadata_failed` shows its
 
 | Request | Fields |
 |---|---|
-| Run, Plan | `project_dir`, `environment`, `select`, `exclude`, `full_refresh`, `run_key` |
+| Run, Plan | `project_dir`, `environment`, `select`, `exclude`, `full_refresh`, `run_key`, `reread` (added by #297) and `reread_from` (added by #298, empty when none is given) |
 | Status | `project_dir`, `environment`, `select`, `exclude`, `run_id`, and, added by #274, `runs`, `limit`, and by #275, `history` |
 | Doctor | `project_dir`, `environment` |
 | Validate | `project_dir` |
@@ -670,7 +737,7 @@ An empty `environment` means the project's default; the CLI folds `--environment
 
 The engine error has `code`, `message` and `problems`; a problem is `{path, line, column, message}` and only `invalid_project` fills the list.
 
-**Engine error codes:** `invalid_project`, `no_project`, `unknown_environment`, `selector_matches_nothing`, `empty_selection`, `engine_version_mismatch`, `extension_unavailable`, `missing_env_var`, `environment_unreachable`, `state_schema_newer`, `state_schema_older`, `state_unwritable`, `unknown_run`, `unknown_pipeline` (added by #275), `internal`. Usage errors never reach the engine. *(Superseded: `extension_unavailable` is removed, ADR 0007, "Engine result types are the JSON contract".)*
+**Engine error codes:** `invalid_project`, `no_project`, `unknown_environment`, `selector_matches_nothing`, `empty_selection`, `engine_version_mismatch`, `extension_unavailable`, `missing_env_var`, `environment_unreachable`, `state_schema_newer`, `state_schema_older`, `state_unwritable`, `unknown_run`, `unknown_pipeline` (added by #275), `reread_refused` (added by #297), `internal`. Usage errors never reach the engine. *(Superseded: `extension_unavailable` is removed, ADR 0007, "Engine result types are the JSON contract".)*
 
 **Cancellation.** Cancelling the context is the only way to stop a run. `Run` then rolls back the control transaction, records the pipeline run and the run as `interrupted`, and returns within about 5 seconds. Cancelling any other operation returns the context's error and no result, whatever the cancelled statement or connection said. The engine knows nothing about signals. The CLI gives a signalled command 15 seconds to stop, then logs a warning and exits with the signal's code; a second signal ends it at once.
 
@@ -683,9 +750,11 @@ The engine error has `code`, `message` and `problems`; a problem is `{path, line
 
 **Plan result.**
 
-- Top level: `project`, `environment`, `full_refresh`, `run_key`, `state_schema_exists`, `summary`, `pipelines`.
+- Top level: `project`, `environment`, `full_refresh`, `reread` (added by #297), `reread_from` (added by #298: the value as given, or `null`; `reread` is then true too), `run_key`, `state_schema_exists`, `summary`, `pipelines`.
 - `summary`: `selected`, `would_run`, `blocked`, `skipped`, `warnings`.
-- Per pipeline: `pipeline`, `source`, `source_type`, `target`, `strategy`, `group_by`, `clustered_index`, `outcome`, `action`, `first_run`, `grants_lost`, `creates_schema`, `target_rows`, `definition`, `definition_changes`, `warnings`, `block`, `skip`.
+- Per pipeline: `pipeline`, `source`, `source_type`, `target`, `strategy`, `group_by`, `key`, `clustered_index`, `outcome`, `action`, `first_run`, `grants_lost`, `creates_schema`, `target_rows`, `definition`, `definition_changes`, `warnings`, `block`, `skip`, `watermark`.
+- `key`, added by #286 here and in the run result, is a merge pipeline's key in the extract's spelling, and `[]` under any other strategy.
+- `watermark`, added by #289 here and in the run result, is `null` for a pipeline that declares none or is blocked or skipped. Else it is `{column, recorded, overlap, reads_from, reason}`: the value recorded for this column, `null` under a full refresh and a reread of every row; the overlap as text (`2 hours`, `100`), added by #293 and `null` when none is declared; the value the read starts from, the overlap already taken off, or the value a reread was given (#298), `null` when every row is read; and why: `record`, `first_run`, `full_refresh`, `reread`, `watermark_missing`, `watermark_changed`, `column_added` or `no_value_recorded`. A value is a string, a number in full, a date and time with six decimals, a rowversion in hexadecimal.
 - `clustered_index` is the declared key columns in key order, or `null` for a heap. It is always filled, not only on a first run, and is not part of `definition`.
 - `definition` is filled on a first run and `null` otherwise; `definition_changes` is `[]` on a first run.
 - A `definition` entry is `{column, type, nullable}`, one per column in the extract's order. `type` is the type as the DDL writes it, a carried collation included. A column's warnings are in `warnings` and not repeated here.
@@ -703,10 +772,11 @@ The engine error has `code`, `message` and `problems`; a problem is `{path, line
 
 **Run result.**
 
-- `run_id`, `project`, `environment`, `run_key`, `full_refresh`, `outcome`, `started_at`, `finished_at`, `duration_ms`, `counts`, `pipelines`.
+- `run_id`, `project`, `environment`, `run_key`, `full_refresh`, `reread` (added by #297), `reread_from` (added by #298), `outcome`, `started_at`, `finished_at`, `duration_ms`, `counts`, `pipelines`.
 - Run `outcome`: `succeeded`, `failed`, `interrupted`.
 - `counts`: `succeeded`, `failed`, `skipped`, `interrupted`, `not_started`.
-- `pipelines` has one entry per selected pipeline, including those never started (outcome `null`): `pipeline`, `target`, `strategy`, `outcome`, `skip`, `error`, `rows_extracted`, `rows_inserted`, `rows_deleted`, `groups_replaced`, `extract_ms`, `check_ms`, `load_ms`, `apply_ms`.
+- `pipelines` has one entry per selected pipeline, including those never started (outcome `null`): `pipeline`, `target`, `strategy`, `key`, `outcome`, `skip`, `error`, `rows_extracted`, `rows_inserted`, `rows_deleted`, `groups_replaced`, `extract_ms`, `check_ms`, `load_ms`, `apply_ms`, `watermark`.
+- `watermark` has the fields it has in a plan, and `value`, what the pipeline run recorded; `rows_without_value` and `rows_ahead`, the rows every run reads again, for a NULL and for a date more than a day ahead; and, added by #294, `late_rows` and `furthest_late`, as section 10 has them. `value` and the last two are `null` unless the pipeline run succeeded.
 - Pipeline `outcome`: `succeeded`, `failed`, `skipped`, `interrupted`.
 - A pipeline `error` is `null` or `{code, message, sql_error_number}`.
 
@@ -718,9 +788,9 @@ The engine error has `code`, `message` and `problems`; a problem is `{path, line
 | `target_lock_held` | Another run holds the target's lock |
 | `extract_failed` | The source read failed while reading rows |
 | `empty_extract` | An empty extract under full or a full refresh, without `allow_empty` |
-| `check_failed` | The check before writing found a violation |
+| `check_failed` | The check before writing found a violation; or, under merge (#286), the extract has one key on more than one row, a tie for the newest row under `duplicate_keys: newest` included (#292), a key that is equal to one the target holds only as the target compares them, or, under `duplicate_keys: newest`, two such keys in the extract (#305); all are found once the load table is filled |
 | `load_failed` | A slice of the load failed |
-| `lock_timeout` | The apply waited longer than `lock_wait_seconds`; or a version check or a read of scoot's records before the apply waited too long, as for a migration (section 10) |
+| `lock_timeout` | The apply, or the comparison of a merge's keys with the target's before it (#288), waited longer than `lock_wait_seconds`; or a version check or a read of scoot's records before the apply waited too long, as for a migration (section 10) |
 | `apply_failed` | Any other failure inside the control transaction |
 | `outcome_unknown` | The commit returned an error and the row could not be re-read |
 | `state_schema_newer` | A newer engine migrated the state schema while the run was going (section 10). The run stops |
@@ -728,12 +798,12 @@ The engine error has `code`, `message` and `problems`; a problem is `{path, line
 **Status result.**
 
 - `project`, `environment`, `state_schema_exists`, `run`, `pipelines`.
-- `run` is `null`, or under `--run` the header: `run_id`, `outcome`, `run_key`, `select`, `exclude`, `started_at`, `finished_at`, `engine_version`, `full_refresh`, `invoked_by`.
-- Per pipeline: `pipeline`, `target`, `outcome` (`null` for never run), `run_id`, `started_at`, `duration_ms`, the four change-summary numbers, `error`, `last_success_at`, `strategy`, `group_by` (`[]` where there is none), `discarded`, the four stage durations, `skip_reason`, `definition_change`, `declaration_fingerprint`, `source`, `source_kind`, `source_object`, `total_rows`. Each is as section 10 has it, and `null` where it does not apply.
+- `run` is `null`, or under `--run` the header: `run_id`, `outcome`, `run_key`, `select`, `exclude`, `started_at`, `finished_at`, `engine_version`, `full_refresh`, `reread` (added by #297), `invoked_by`.
+- Per pipeline: `pipeline`, `target`, `outcome` (`null` for never run), `run_id`, `started_at`, `duration_ms`, the four change-summary numbers, `error`, `last_success_at`, `strategy`, `group_by` (`[]` where there is none), `discarded`, the four stage durations, `skip_reason`, `definition_change`, `declaration_fingerprint`, `source`, `source_kind`, `source_object`, `total_rows`, `read_from`, `read_to`, `read_reason`, `late_rows`, `furthest_late`. Each is as section 10 has it, and `null` where it does not apply.
 - `not_recorded`, per pipeline, names the fields that are `null` because the engine that made the pipeline run was too old to record them; `[]` when there are none, and for a pipeline that has never run.
 - An `outcome` here, of the run or of a pipeline, is one of the four a run records or `running`: started, not finished, and its run lock still held. Only `Status` returns `running`. A `running` row whose run lock is free is shown `interrupted`.
 - `runs`, added by #274, is the list `--runs` asks for, newest first, and `[]` when it was not asked for; under `--runs` `pipelines` is `[]`. Per run: `run_id`, `outcome`, `run_key`, `started_at`, `duration_ms`.
-- `history`, added by #275, is the pipeline `--history` asks for, and `null` when it was not asked for; under `--history` `pipelines` and `runs` are `[]`. It has `pipeline`, `target`, `in_project`, `failure`, `definition_history` and `pipeline_runs`, whose entries are those of `pipelines`, newest first, with `last_success_at` `null`. `failure` is `null` when the pipeline has not failed since it last succeeded, and otherwise has `last_success` (`null` when none is recorded) and `first_failure`, each `{run_id, started_at}`, `declaration_changed`, and `not_recorded`, which names `declaration_changed` when one of the two has no fingerprint of the declaration. `definition_history`, added by #276, is every entry of `target`, newest first, whatever `--limit` says, and `[]` when there is none. Each has `entry`, `run_id`, `recorded_at`, `columns` of `{column, type, nullable, source_type}`, `clustered_index` (`null` for a heap), `compared_with`, the number of the entry before, and `changes`. A change is `{change, column, from, to}` as in `definition_changes`, each side having `source_type` too, and `change` can also be `source_type_changed`. `compared_with` is `null` and `changes` is `[]` where there is nothing to compare: for the first entry, for one that cannot be read, whose `unreadable` says why and is otherwise `null`, and for the one after it. The stored document is never in it.
+- `history`, added by #275, is the pipeline `--history` asks for, and `null` when it was not asked for; under `--history` `pipelines` and `runs` are `[]`. It has `pipeline`, `target`, `in_project`, `failure`, `definition_history`, `load_state` and `pipeline_runs`, whose entries are those of `pipelines`, newest first, with `last_success_at` `null`. `failure` is `null` when the pipeline has not failed since it last succeeded, and otherwise has `last_success` (`null` when none is recorded) and `first_failure`, each `{run_id, started_at}`, `declaration_changed`, and `not_recorded`, which names `declaration_changed` when one of the two has no fingerprint of the declaration. `definition_history`, added by #276, is every entry of `target`, newest first, whatever `--limit` says, and `[]` when there is none. Each has `entry`, `run_id`, `recorded_at`, `columns` of `{column, type, nullable, source_type}`, `clustered_index` (`null` for a heap), `compared_with`, the number of the entry before, and `changes`. A change is `{change, column, from, to}` as in `definition_changes`, each side having `source_type` too, and `change` can also be `source_type_changed`. `compared_with` is `null` and `changes` is `[]` where there is nothing to compare: for the first entry, for one that cannot be read, whose `unreadable` says why and is otherwise `null`, and for the one after it. The stored document is never in it. `load_state`, added by #296, is what is recorded about how `target`'s rows were loaded, and `null` when there is no merge key, no watermark and no damaged record: `key` (`[]` for none), `watermark`, which is `null` or `{column, value, run_id, written_at}`, `value` being `null` when none has been found yet, `damaged`, `null` or why the record cannot be read, and `being_written`. Its stored document is never in it either.
 - `Status` reads the state schema alone: it needs the environment's variables and the `mssql` extension, and neither a source's variables nor the extension that reads its kind of source. *(Superseded: it needs no extension, #224.)*
 
 **Doctor result.** `checks`, each `{check, subject, ok, message}`; `warnings`, each `{code, subject, message, statement}`; `summary` `{checks, failed, warnings}`. `statement` is `null` except where section 14 says otherwise.
@@ -782,7 +852,7 @@ A **check** is something this container needs in order to run and that can be te
 
 **JSON line** (a contract): an event with `time` added (UTC, RFC 3339 with milliseconds) and the message as `msg`. Every line has `time`, `level`, `msg`, `run_id`, `event`; lines about a pipeline add `pipeline` and, where they apply, `stage`, `rows`, `duration_ms`, `outcome`, `error`. `signal_received` is one more `event` value, written by the CLI itself.
 
-**What a pipeline run logs.** One line when each stage finishes, with rows and duration. During a stage longer than 60 seconds, one progress line every 60 seconds with rows so far. One outcome line per pipeline, with the reason when it is skipped.
+**What a pipeline run logs.** One line when each stage finishes, with rows and duration. During a stage longer than 60 seconds, one progress line every 60 seconds with rows so far. One outcome line per pipeline, with the reason when it is skipped. A reread (#297) has one more line per pipeline before its extract: what is read for it, or that it has no effect there and why. So has one from a value (#298).
 
 **What `run` prints at the end.** Each failed pipeline recapped on one line with its error, then the closing line, which is always the very last line: the run id, the outcome word (`succeeded`, `failed` or `interrupted`), the duration, and the counts (succeeded, failed, skipped, interrupted, not started), omitting zero counts other than succeeded. On a signal: a `WARN` line saying which signal was received, then the closing line with `interrupted`.
 
@@ -801,11 +871,11 @@ A **check** is something this container needs in order to run and that can be te
 - When more than one applies, the highest wins: a signal over 2 over 1.
 - A panic is caught at the top, logged as one `ERROR` line saying "internal error", and exits 2.
 
-**`status`.** One row per selected pipeline in name order, times in UTC: pipeline, outcome, started, duration, rows in, last success. A failed or interrupted row is followed by an indented line with its error. A pipeline that has never run is listed as such. `--run <id>` shows the same for that run's pipelines under a header with the run's outcome, run key, selectors, engine version, full refresh and `invoked_by`, without the last-success column, and beneath each pipeline run the other values it recorded: skip reason, source, strategy and grouping, stage durations, whether rows were discarded, the total rows, the definition change, and the fingerprint of the declaration. The source, the total rows and the fingerprint of the declaration read "not recorded" for a pipeline run of an engine too old to record them. No paging.
+**`status`.** One row per selected pipeline in name order, times in UTC: pipeline, outcome, started, duration, rows in, last success. A failed or interrupted row is followed by an indented line with its error. A pipeline that has never run is listed as such. `--run <id>` shows the same for that run's pipelines under a header with the run's outcome, run key, selectors, engine version, full refresh or reread, and `invoked_by`, without the last-success column, and beneath each pipeline run the other values it recorded: skip reason, source, strategy and grouping, stage durations, whether rows were discarded, the total rows, what a merge read (where it started, the reason, and the watermark recorded), how late its rows were, the definition change, and the fingerprint of the declaration. The source, the total rows and the fingerprint of the declaration read "not recorded" for a pipeline run of an engine too old to record them. No paging.
 
 **`status --runs`,** added by #274, lists the project's recent runs in the environment instead of any pipeline: 20, unless `--limit` says otherwise.
 
-**`status --history <pipeline>`,** added by #275, shows one pipeline's pipeline runs in the environment, newest first, each with what `--run` shows of it: 20, unless `--limit` says otherwise. After a failure it says, whatever the limit hides, whether the declaration changed between the last success and the first failure after it, or that the fingerprint of the declaration was not recorded. Since #276 it shows how the target's definition changed: every entry of its definition history, newest first, whatever the limit. A pipeline that has left the project is shown from its records; a name with neither a file nor records is `unknown_pipeline`, exit 2.
+**`status --history <pipeline>`,** added by #275, shows one pipeline's pipeline runs in the environment, newest first, each with what `--run` shows of it: 20, unless `--limit` says otherwise. After a failure it says, whatever the limit hides, whether the declaration changed between the last success and the first failure after it, or that the fingerprint of the declaration was not recorded. Since #276 it shows how the target's definition changed: every entry of its definition history, newest first, whatever the limit. A pipeline that has left the project is shown from its records; a name with neither a file nor records is `unknown_pipeline`, exit 2. Since #296 it shows the load state of the same target: the merge key, and the watermark's column and value with the run that wrote it and when. A damaged record is shown as damaged, with why, and `status` exits 0. A record that a run holds and has not committed is not waited for: it is shown as being written, or, with `READ_COMMITTED_SNAPSHOT` on, as it was before. Plain `status`, `--runs` and `--run` do not show load state.
 
 **`doctor` and `validate` text.** `doctor`: one line per check, status word first, then one line per warning, then a closing count. `validate`: one `path:line: message` line per problem, then a count of problems and files, or a line saying the project is valid.
 
@@ -886,7 +956,7 @@ A good test here checks what a user or a caller can observe: the rows in a targe
 
 ## Out of Scope
 
-- Build-order steps 2 to 6: watermark, window and fingerprints; file sources; SSAS; the UI; the Windows client.
+- Build-order steps 2 to 6: watermark *(added by #286, under merge)*, window and fingerprints; file sources; SSAS; the UI; the Windows client.
 - `scoot serve --stdio`, `scoot ui`, and the engine interface as a wire protocol.
 - Dependencies between pipelines. `depends_on` is reserved only.
 - Any command that writes project files, a canonical file layout, and `scoot fmt`.

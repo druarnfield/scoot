@@ -36,6 +36,9 @@ func (e *Engine) Plan(ctx context.Context, req engine.PlanRequest) (result engin
 	if err != nil {
 		return engine.PlanResult{}, err
 	}
+	if err := refuseReread(req, prep); err != nil {
+		return engine.PlanResult{}, err
+	}
 	db, instance, err := e.connect(ctx, prep)
 	if err != nil {
 		return engine.PlanResult{}, err
@@ -105,7 +108,7 @@ func (e *Engine) Plan(ctx context.Context, req engine.PlanRequest) (result engin
 		facts, err := pipelinerun.Inspect(ctx, pipelinerun.Subject{
 			Environment: instance, Project: prep.project.File.Name, StateSchemaExists: stateExists,
 			Pipeline: pipeline, Source: src, Connection: source.conn, Unreachable: source.unreachable,
-			Target: target, CreateSchemas: prep.settings.CreateSchemas, FullRefresh: req.FullRefresh,
+			Target: target, CreateSchemas: prep.settings.CreateSchemas, FullRefresh: req.FullRefresh, Reread: req.Reread, RereadFrom: req.RereadFrom,
 			ColumnsOnly: true,
 		})
 		if err != nil {
@@ -119,7 +122,7 @@ func (e *Engine) Plan(ctx context.Context, req engine.PlanRequest) (result engin
 
 	return plan.Result(plan.Header{
 		Project: prep.project.File.Name, Environment: prep.envName,
-		FullRefresh: req.FullRefresh, RunKey: req.RunKey, StateSchemaExists: stateExists,
+		FullRefresh: req.FullRefresh, Reread: req.Reread, RereadFrom: req.RereadFrom, RunKey: req.RunKey, StateSchemaExists: stateExists,
 	}, inputs), nil
 }
 

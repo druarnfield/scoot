@@ -1,0 +1,35 @@
+scoot plan   project sales_dw   environment prod   6 pipelines selected
+Metadata only: no source rows were read.
+
+  PIPELINE  STRATEGY  TARGET         ACTION        DEFINITION  NOTES
+! fresh     merge     dw.stg.fresh   CREATE TABLE  new         one row for each Order_Id, line; reads every row
+x kept      merge     dw.stg.kept    BLOCKED       -           key changed
+  lines     merge     dw.stg.lines   merge         unchanged   one row for each line, Order_Id; reads every row
+x moved     merge     dw.stg.moved   BLOCKED       -           strategy changed
+x notes     merge     dw.stg.notes   BLOCKED       -           invalid key
+! orders    merge     dw.stg.orders  merge         1 change    one row for each Order_Id; reads every row
+
+Details (only pipelines marked ! or x)
+
+! fresh   first run: creates the table dw.stg.fresh
+    one row for each Order_Id, line
+    + Order_Id  int
+    + line      smallint
+    + status    nvarchar(10)
+    + Note      nvarchar(max)
+
+x kept   key_changed: the key of kept is line, and the rows of dw.stg.kept were matched by Order_Id; kept is protected, and a full refresh skips a protected pipeline: take protected out of the pipeline, then run with --full-refresh to replace the table, which discards the 300 rows it holds and loads the current extract
+    one row for each line
+
+x moved   strategy_changed: the strategy of moved is merge, and the last successful pipeline run into dw.stg.moved was append; run with --full-refresh to replace the table, which discards the 1,250 rows it holds and loads the current extract
+    one row for each Order_Id
+
+x notes   invalid_key: the key of notes cannot be used: column region is not in the extract of dbo.lines; column Note (nvarchar(max)) lands as a max type, which cannot be a key column; name columns of the extract that are not max types
+    one row for each Note, region
+
+! orders   1 change in the definition of dw.stg.orders
+    one row for each Order_Id
+    + channel  nvarchar(40)  added in place: existing rows hold NULL
+    made by a run that extracts rows: an empty extract leaves the target as it is, and the change waits
+
+Plan: 3 would run, 3 blocked, 0 skipped, 0 warnings.

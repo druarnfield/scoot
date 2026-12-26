@@ -256,6 +256,10 @@ func (u *upgrade) showsTheRun(want savedRun) {
 		!slices.Equal(h.Select, want.selectors) || !slices.Equal(h.Exclude, want.excludes) || !parsed(u.t, &h.StartedAt).Equal(want.started) {
 		u.t.Errorf("status --run shows %+v, want %+v with the outcome %s", h, want, outcome)
 	}
+	// No release saved so far could reread.
+	if h.Reread {
+		u.t.Errorf("status --run %s says that a reread was asked for", want.id)
+	}
 	if len(got.Pipelines) != len(want.pipelines) {
 		u.t.Fatalf("status --run %s shows %d pipelines, want %d", want.id, len(got.Pipelines), len(want.pipelines))
 	}
@@ -364,6 +368,67 @@ func TestARunGoesOnFromTheRecordsOfEveryRelease(t *testing.T) {
 	}
 }
 
+// A merge loads into an environment that a released engine has filled and this
+// one migrated: its watermark goes into the table the migration made, beside
+// the rows that were there, and the next run reads on from it. The saved
+// targets are loaded by no merge, and show no load state.
+func TestAMergeLoadsInAnEnvironmentOfEveryRelease(t *testing.T) {
+	t.Parallel()
+	for _, release := range testdb.SavedReleases() {
+		t.Run(release, func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+			defer cancel()
+			r := testdb.RestoreRecords(t, release)
+			u := &upgrade{t: t, ctx: ctx, r: r, eng: local.New(engine.Options{LookupEnv: env(r.Env())})}
+			exec := func(tsql string) {
+				t.Helper()
+				if _, err := r.Exec(ctx, tsql); err != nil {
+					t.Fatalf("%s: %v", tsql, err)
+				}
+			}
+			exec("CREATE TABLE shop.returns (return_id int NOT NULL, note nvarchar(10) NOT NULL, changed_at datetime2(3) NOT NULL)")
+			exec("INSERT INTO shop.returns VALUES (1, N'new', '2026-12-01'), (2, N'new', '2026-12-02')")
+			writePipeline(t, r.ProjectDir, "returns", "source: shop\ntable: shop.returns\ntarget: mart.returns\nstrategy: merge\nkey: [return_id]\nwatermark: changed_at\n")
+			loadState := func(pipeline string) *engine.LoadState {
+				t.Helper()
+				status, err := u.eng.Status(ctx, engine.StatusRequest{ProjectDir: r.ProjectDir, History: pipeline})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return status.History.LoadState
+			}
+
+			// The first run migrates.
+			first := u.run("payments:succeeded returns:succeeded", engine.RunRequest{Select: []string{"payments", "returns"}})
+			exec("UPDATE shop.returns SET note = N'old' WHERE return_id = 1; UPDATE shop.returns SET note = N'paid', changed_at = '2026-12-03' WHERE return_id = 2")
+			exec("INSERT INTO shop.returns VALUES (3, N'new', '2026-12-04')")
+			second := u.run("returns:succeeded", engine.RunRequest{Select: []string{"returns"}})
+			w := second.Pipelines[0].Watermark
+			if w == nil || w.Reason != engine.ReadFromRecord || text(w.ReadsFrom) != "2026-12-02 00:00:00.000000" {
+				t.Errorf("the second run read %+v, want on from the watermark of the first", w)
+			}
+			// Row 1 changed below the watermark, which no run then reads.
+			held, err := r.Query(ctx, "SELECT STRING_AGG(CONCAT(return_id, ':', note), ' ') WITHIN GROUP (ORDER BY return_id) AS r FROM mart.returns")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := mssql.String(held[0][0]); got != "1:new 2:paid 3:new" {
+				t.Errorf("mart.returns holds %q, want 1:new 2:paid 3:new", got)
+			}
+			s := loadState("returns")
+			if s == nil || !slices.Equal(s.Key, []string{"return_id"}) || s.Watermark == nil || text(s.Watermark.Value) != "2026-12-04 00:00:00.000000" || s.Watermark.RunID != second.RunID {
+				t.Errorf("the load state of returns after the runs %s and %s: %+v", first.RunID, second.RunID, s)
+			}
+			for _, pipeline := range []string{"payments", "customers"} {
+				if s := loadState(pipeline); s != nil {
+					t.Errorf("the load state of %s: %+v, want none", pipeline, s)
+				}
+			}
+		})
+	}
+}
+
 // savedState is every row of every table of the state schema, each as its
 // columns' names and values.
 func savedState(t *testing.T, r *testdb.SavedRecords) []string {
@@ -426,8 +491,8 @@ func TestAMigrationThatFailsPartWayLeavesTheRecordsAsTheyWere(t *testing.T) {
 	if got := outcomes(result); got != "customers:succeeded" {
 		t.Errorf("the run that migrates: %s", got)
 	}
-	if got := stateVersion(t, r); got != 2 {
-		t.Errorf("the state schema is at version %d, want 2", got)
+	if got := stateVersion(t, r); got != 3 {
+		t.Errorf("the state schema is at version %d, want 3", got)
 	}
 }
 
@@ -442,7 +507,7 @@ func TestPlanAndStatusRefuseTheRecordsOfAnOlderRelease(t *testing.T) {
 	_, statusErr := eng.Status(ctx, engine.StatusRequest{ProjectDir: r.ProjectDir})
 	for command, err := range map[string]error{"plan": planErr, "status": statusErr} {
 		engErr := engineError(t, err, engine.CodeStateSchemaOlder)
-		for _, says := range []string{"version 1", "version 2", "the next run will migrate it"} {
+		for _, says := range []string{"version 1", "version 3", "the next run will migrate it"} {
 			if !strings.Contains(engErr.Message, says) {
 				t.Errorf("%s does not say %q: %s", command, says, engErr.Message)
 			}

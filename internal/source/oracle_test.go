@@ -64,7 +64,7 @@ func TestTheOracleSelectUsesTheReadExpressions(t *testing.T) {
 		{Name: "URID", Type: "UROWID"},
 		{Name: "JS", Type: "JSON"},
 		{Name: "SCOOT_EMPTY_15", Type: "NUMBER"},
-	})
+	}, nil)
 	want := `SELECT "ID", "Mixed Case", "BOOKED", "T6", ` +
 		`TO_CHAR("T7", 'SYYYY-MM-DD HH24:MI:SS.FF9') AS "T7", ` +
 		`TO_CHAR("T9", 'SYYYY-MM-DD HH24:MI:SS.FF9') AS "T9", ` +

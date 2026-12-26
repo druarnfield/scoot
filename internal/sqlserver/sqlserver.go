@@ -60,12 +60,24 @@ func (s *Source) QueryColumns(ctx context.Context, tsql string) ([]source.Column
 }
 
 // Stage reads a table's rows into a new DuckDB table through the generated
-// SELECT, and returns how many it read. The rows so far are counted into the
-// context's counter (duck.CountRows).
-func (s *Source) Stage(ctx context.Context, duckTable string, object source.SQLServerObject, columns []source.Column) (int64, error) {
+// SELECT, from the start when one is given, and returns how many it read. The
+// rows so far are counted into the context's counter (duck.CountRows).
+func (s *Source) Stage(ctx context.Context, duckTable string, object source.SQLServerObject, columns []source.Column, start *source.Start) (int64, error) {
 	// The generated SELECT reads a char as an nvarchar of its own, which
 	// nothing fills with spaces.
-	return s.session.Stage(ctx, duckTable, source.SQLServerSelect(object, columns), nil)
+	return s.session.Stage(ctx, duckTable, source.SQLServerSelect(object, columns, start), nil)
+}
+
+// CheckQueryFrom says why SQL Server does not take a query as the source of a
+// SELECT, which StageQueryFrom sends it as (the function CheckQueryFrom).
+func (s *Source) CheckQueryFrom(ctx context.Context, tsql string, columns []source.Column) (problem string, err error) {
+	return CheckQueryFrom(ctx, s.session, tsql, columns)
+}
+
+// StageQueryFrom is StageQuery for a query read past a watermark: it is the
+// source of a SELECT of scoot's, from the start when one is given.
+func (s *Source) StageQueryFrom(ctx context.Context, duckTable, tsql string, columns []source.Column, start *source.Start) (int64, error) {
+	return s.StageQuery(ctx, duckTable, source.SQLServerQueryFrom(tsql, columns, start), columns)
 }
 
 // StageQuery is Stage for a query its author wrote, which is sent as written.

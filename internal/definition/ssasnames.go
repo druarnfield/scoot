@@ -40,6 +40,16 @@ func ShortSSASName(server string) string {
 	return server
 }
 
+// ServerSSASName is a server's column name whose target column name is this one
+// with no rename: the name itself, or the measure of that name when the rule
+// would shorten it.
+func ServerSSASName(target string) string {
+	if ShortSSASName(target) == target {
+		return target
+	}
+	return "[Measures].[" + strings.ReplaceAll(target, "]", "]]") + "]"
+}
+
 // bracketed splits "[a].[b]" into its parts, in each of which a doubled
 // closing bracket stands for one. It reports false for text that is not
 // wholly such parts, or has an empty one.

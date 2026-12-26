@@ -69,9 +69,43 @@ type PipelineHistory struct {
 	// every entry, whatever the request's Limit. It is empty until a pipeline
 	// run into the target has recorded one.
 	DefinitionHistory []DefinitionEntry `json:"definition_history"`
+	// LoadState is what is recorded about how the rows of Target were loaded;
+	// nil when nothing is: no merge key, no watermark and no damaged record.
+	LoadState *LoadState `json:"load_state"`
 	// PipelineRuns are its pipeline runs, newest first, up to the request's
 	// Limit; empty when it has never run. LastSuccessAt is nil in each.
 	PipelineRuns []PipelineStatus `json:"pipeline_runs"`
+}
+
+// LoadState is what is recorded about how a target's rows were loaded. It is
+// true only while scoot is the target's only writer.
+type LoadState struct {
+	// Key is the merge key of the last successful pipeline run into the
+	// target; empty when that was no merge.
+	Key []string `json:"key"`
+	// Watermark is nil when none is recorded, when the record is damaged and
+	// while it is being written.
+	Watermark *RecordedWatermark `json:"watermark"`
+	// Damaged is why the record cannot be read; nil when it can.
+	Damaged *string `json:"damaged"`
+	// BeingWritten is true when a run held the record and had not committed it,
+	// so that it was not read: Key is then empty, and Watermark and Damaged
+	// nil. A database with READ_COMMITTED_SNAPSHOT on gives what was recorded
+	// before that run instead.
+	BeingWritten bool `json:"being_written"`
+}
+
+// RecordedWatermark is the watermark recorded for a target.
+type RecordedWatermark struct {
+	// Column is the watermark column, as the source spells it.
+	Column string `json:"column"`
+	// Value is written as in a PlanWatermark; nil when a merge has found no
+	// value to record yet.
+	Value *string `json:"value"`
+	// RunID is the run that wrote the record, which may no longer be in the
+	// run record. WrittenAt is UTC, RFC 3339.
+	RunID     string `json:"run_id"`
+	WrittenAt string `json:"written_at"`
 }
 
 // FailingSince is the first failed pipeline run after a pipeline's last
@@ -178,6 +212,11 @@ type StatusRun struct {
 	// EngineVersion is the engine that made the run.
 	EngineVersion string `json:"engine_version"`
 	FullRefresh   bool   `json:"full_refresh"`
+	// Reread says that the run was asked for a reread, of every row or from a
+	// value, which is then its pipeline run's ReadFrom. What that changed is
+	// each pipeline run's ReadReason: a reread that had no effect on one is not
+	// its reason.
+	Reread bool `json:"reread"`
 	// InvokedBy is the SQL Server login and the client host name.
 	InvokedBy string `json:"invoked_by"`
 }
@@ -246,6 +285,20 @@ type RecordedValues struct {
 	// worked out from a count that SQL Server gives as approximate; nil unless
 	// the pipeline run succeeded.
 	TotalRows *int64 `json:"total_rows"`
+	// ReadFrom, ReadTo and ReadReason say what a merge read: the value it
+	// started from, itself included, the watermark the pipeline run recorded,
+	// and why it started there. Only the reason is there for every merge that
+	// got as far as its read: ReadFrom is nil when every row was read, and
+	// ReadTo unless the pipeline run succeeded with a watermark value. A value
+	// is written as in a PlanWatermark.
+	ReadFrom   *string     `json:"read_from"`
+	ReadTo     *string     `json:"read_to"`
+	ReadReason *ReadReason `json:"read_reason"`
+	// LateRows and FurthestLate say how late the rows of a merge were, as in a
+	// RunWatermark. FurthestLate is in seconds where ReadFrom is a date and
+	// time.
+	LateRows     *int64   `json:"late_rows"`
+	FurthestLate *float64 `json:"furthest_late"`
 	// NotRecorded names the fields above that are nil because the engine that
 	// made the pipeline run was too old to record them, and not because they
 	// do not apply.

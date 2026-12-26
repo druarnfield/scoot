@@ -1,13 +1,15 @@
 # Every strategy fills a load table, then changes the target in the control transaction
 
-A pipeline run never bulk-loads its target directly. Whatever the strategy, it first fills a load table, a bare heap in the target's own schema, over several connections. Only then does it touch the target, and everything that touches the target happens inside the pipeline run's control transaction, together with the state writes: full swaps the load table in, append inserts from it, and group replace deletes the groups present in it and then inserts. A changed clustered index and an added column are applied in that transaction too.
+A pipeline run never bulk-loads its target directly. Whatever the strategy, it first fills a load table, a bare heap in the target's own schema, over several connections. Only then does it touch the target, and everything that touches the target happens inside the pipeline run's control transaction, together with the state writes: full swaps the load table in, append inserts from it, group replace deletes the groups present in it and then inserts, and merge deletes the rows whose key is in it and then inserts. A changed clustered index and an added column are applied in that transaction too.
 
-The alternative for append was to bulk-insert straight into the target, which writes each row once. But that insert runs on a worker connection outside the control transaction, so the rows and scoot's record of them cannot commit together, and a several-connection load that fails partway leaves the target part loaded. The parallel-writes spike (`spikes/parallel-writes/`) also showed that only a bare heap loads in parallel, so a direct load into a target with a clustered index gains nothing. Loading a load table first costs a second write of every row under append and group replace, and buys one commit for the target and the state, a target that readers never see half loaded, and one load mechanism for all three strategies.
+The alternative for append was to bulk-insert straight into the target, which writes each row once. But that insert runs on a worker connection outside the control transaction, so the rows and scoot's record of them cannot commit together, and a several-connection load that fails partway leaves the target part loaded. The parallel-writes spike (`spikes/parallel-writes/`) also showed that only a bare heap loads in parallel, so a direct load into a target with a clustered index gains nothing. Loading a load table first costs a second write of every row under append, group replace and merge, and buys one commit for the target and the state, a target that readers never see half loaded, and one load mechanism for all four strategies.
+
+Merge, the fourth strategy, was added later (#286). It is a delete and an insert, not `MERGE` or `UPDATE`: that is the shape group replace has already, and it was run on real pipelines before it was chosen. The load table is also where one key on two rows is found, because only the server compares as the target's collation does. That test comes after the load and before the target is touched.
 
 ## Consequences
 
-- Append and group replace write each row twice. The spike measured about 385,000 rows a second end to end for load-then-insert.
-- The insert and delete take a table lock so that they are minimally logged, so readers of the target wait for the length of the move under append and group replace. Under full they wait only for the swap.
+- Append, group replace and merge write each row twice. The spike measured about 385,000 rows a second end to end for load-then-insert.
+- The insert and delete take a table lock so that they are minimally logged, so readers of the target wait for the length of the move under append, group replace and merge. Under full they wait only for the swap.
 - Full swaps by `TRUNCATE` plus whole-table `SWITCH` when the target definition is unchanged, which keeps the table's identity and the grants made on it. On a first run or a definition change it drops the target and renames the load table, and grants made directly on the table are lost.
 - A failed load leaves only a load table, which is dropped. The target is untouched until the control transaction commits.
 - Table names starting `scoot_load_` are reserved in every schema scoot loads into.
@@ -17,7 +19,7 @@ The alternative for append was to bulk-insert straight into the target, which wr
 
 *Added 25 December 2026, decided with the owner (#281).*
 
-Under full with the target definition unchanged, and under a full refresh that keeps the table, the load table is empty once it is switched into the target. It was dropped in the control transaction and is now dropped just after the commit. Append and group replace still drop theirs in the commit, and the target still changes only in the control transaction.
+Under full with the target definition unchanged, and under a full refresh that keeps the table, the load table is empty once it is switched into the target. It was dropped in the control transaction and is now dropped just after the commit. Append and group replace still drop theirs in the commit, as merge does, and the target still changes only in the control transaction.
 
 The first `TRUNCATE` in a database since the database started takes a shared lock on metadata of SQL Server's own (`ALL_AUDIT_SPECIFICATIONS_AND_ACTIONS`) and keeps it to the end of its transaction. Every `DROP TABLE` in the database needs that lock to itself. So a transaction that truncated and then dropped could deadlock with any other drop in the database, and SQL Server ended one pipeline run or left one load table behind. Measured on SQL Server 2019: of 14 kinds of statement, only `TRUNCATE` took the lock.
 

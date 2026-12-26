@@ -1,0 +1,132 @@
+package state
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/druarnfield/scoot/internal/mssql"
+	"github.com/druarnfield/scoot/internal/source"
+)
+
+// The kinds of load state held as documents in _scoot.load_state. The
+// strategy, the grouping columns and the merge key are load state too, and
+// are columns of _scoot.targets.
+const kindWatermark = "watermark"
+
+// ReadLoadState reads the load state a target has: its recorded watermark, nil
+// when it has none. A record this engine cannot read is no error of the
+// environment: damage says which and why, and the watermark is nil. That is a
+// record of a kind it does not know, as well as a known one in a format it
+// does not know or whose document is not of its format. It writes nothing.
+func ReadLoadState(ctx context.Context, r mssql.Executor, project, target string) (w *source.Watermark, damage string, err error) {
+	read, err := readLoadState(ctx, r, loadStateOf(project, target))
+	if err != nil || read.Watermark == nil {
+		return nil, read.Damage, err
+	}
+	return &read.Watermark.Watermark, "", nil
+}
+
+// Loaded is what is recorded about how a target's rows were loaded.
+type Loaded struct {
+	// Key is the merge key; nil when the last successful pipeline run into the
+	// target was no merge, or there is none.
+	Key []string
+	// Watermark is nil when none is recorded and when the record is damaged.
+	Watermark *RecordedWatermark
+	// Damage says which record cannot be read and why; empty when all can.
+	Damage string
+	// Held is true when a transaction holds one of the records and has not
+	// committed it. Nothing else is then filled.
+	Held bool
+}
+
+// RecordedWatermark is a target's watermark with what wrote it.
+type RecordedWatermark struct {
+	source.Watermark
+	RunID string
+	// WrittenAt is by SQL Server's clock, in UTC.
+	WrittenAt time.Time
+}
+
+// ReadLoaded reads what is recorded about how a target's rows were loaded,
+// for status, which waits for no run: a record that another transaction holds
+// is not waited for, and Held says so. Where reads take no locks
+// (READ_COMMITTED_SNAPSHOT) it reads what that transaction found. It writes
+// nothing.
+func ReadLoaded(ctx context.Context, r mssql.Executor, project, target string) (Loaded, error) {
+	read, err := readLoadState(ctx, r, loadStateOf(project, target, "NOWAIT"))
+	var recorded *Target
+	if err == nil {
+		recorded, err = readTarget(ctx, r, project, target, " WITH (FORCESEEK, NOWAIT)")
+	}
+	if mssql.LockTimedOut(err) {
+		return Loaded{Held: true}, nil
+	}
+	if err != nil {
+		return Loaded{}, err
+	}
+	if recorded != nil {
+		read.Key = recorded.Key
+	}
+	return read, nil
+}
+
+func readLoadState(ctx context.Context, r mssql.Executor, from string) (Loaded, error) {
+	rows, err := r.Query(ctx, "SELECT kind, format, document, run_id, written_at FROM "+from+" ORDER BY kind")
+	if err != nil {
+		return Loaded{}, err
+	}
+	var out Loaded
+	var damaged []string
+	for _, row := range rows {
+		kind := mssql.String(row[0])
+		if kind != kindWatermark {
+			damaged = append(damaged, fmt.Sprintf("it has a record of the kind %q, which this engine does not know", kind))
+			continue
+		}
+		read, unreadable := source.ReadWatermark(mssql.Int(row[1]), mssql.String(row[2]))
+		if unreadable != nil {
+			damaged = append(damaged, "its watermark cannot be read: "+unreadable.Error())
+			continue
+		}
+		out.Watermark = &RecordedWatermark{Watermark: read, RunID: strings.TrimSpace(mssql.String(row[3])), WrittenAt: mssql.Time(row[4])}
+	}
+	if damaged != nil {
+		return Loaded{Damage: strings.Join(damaged, "; ")}, nil
+	}
+	return out, nil
+}
+
+// ReplaceLoadState leaves a target with only the load state a successful
+// pipeline run vouches for: the watermark, or none when it is nil. Whatever
+// else is recorded for the target goes, whatever its kind. It is run inside
+// the control transaction, under the target's lock and after HoldVersion.
+func ReplaceLoadState(ctx context.Context, r mssql.Executor, project, target, pipeline, runID string, w *source.Watermark) error {
+	// A DELETE takes no FORCESEEK: the key's index is named, which is then
+	// sought in.
+	if _, err := r.Exec(ctx, fmt.Sprintf("DELETE s FROM _scoot.load_state AS s WITH (INDEX (pk_scoot_load_state)) WHERE s.project = %s AND s.target = %s",
+		lit(project), lit(strings.ToLower(target)))); err != nil {
+		return err
+	}
+	if w == nil {
+		return nil
+	}
+	document, err := w.Document()
+	if err != nil {
+		return err
+	}
+	_, err = r.Exec(ctx, fmt.Sprintf(`INSERT INTO _scoot.load_state (project, target, kind, format, document, pipeline, run_id, written_at)
+VALUES (%s, %s, %s, %d, %s, %s, %s, SYSUTCDATETIME())`,
+		lit(project), lit(strings.ToLower(target)), lit(kindWatermark), source.WatermarkFormat, lit(document), lit(pipeline), lit(runID)))
+	return err
+}
+
+// loadStateOf is the FROM and WHERE of a target's load state, always found
+// through the key, for the reason definitionHistoryOf gives. More hints go
+// with that one.
+func loadStateOf(project, target string, hints ...string) string {
+	return fmt.Sprintf("_scoot.load_state WITH (%s) WHERE project = %s AND target = %s",
+		strings.Join(append([]string{"FORCESEEK"}, hints...), ", "), lit(project), lit(strings.ToLower(target)))
+}

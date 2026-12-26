@@ -12,6 +12,7 @@ import (
 	"github.com/druarnfield/scoot/internal/numtext"
 	"github.com/druarnfield/scoot/internal/project"
 	"github.com/druarnfield/scoot/internal/source"
+	"github.com/druarnfield/scoot/internal/sqltext"
 )
 
 // Source is what is known of what a pipeline reads: its columns, or why
@@ -34,11 +35,26 @@ type Source struct {
 	// returned cannot be its chunk values; empty when it can, and for a
 	// pipeline with no values statement.
 	InvalidChunkValues string
-	// Query says the pipeline reads a query its author wrote, which is sent
-	// as written; false for a table, which scoot writes the SELECT of.
+	// Unwrappable is why the source does not take the pipeline's query as the
+	// source of a SELECT, which it is sent as when the pipeline declares a
+	// watermark; empty when it does, and with no watermark.
+	Unwrappable string
+	// Query says the pipeline reads a query its author wrote; false for a
+	// table, which scoot writes the SELECT of.
 	Query bool
+	// QuerySHA256 is the SHA-256 of that query's text; empty for a table.
+	QuerySHA256 string
 	// Columns are the extract's columns, in the extract's order.
 	Columns []source.Column
+	// Chunked says the pipeline reads its query in chunks.
+	Chunked bool
+	// NoRow says the query is an MDX statement with no row, in any of its
+	// chunks. The server names the columns of an axis only when it has a
+	// member, so the first FromTarget of Columns are the target's, which the
+	// extract lacks. With no target to take them from there are none of those,
+	// and Columns lacks some or all of the statement's.
+	NoRow      bool
+	FromTarget int
 }
 
 // Target is what is known of a pipeline's target before a run touches it.
@@ -64,6 +80,13 @@ type Target struct {
 	// target is managed.
 	Strategy string
 	GroupBy  []string
+	// Key is the merge key of that pipeline run; nil unless it was a merge.
+	Key []string
+	// Watermark is the target's recorded watermark, nil when it has none.
+	// LoadStateDamage is what of the target's load state this engine cannot
+	// read, and why, whatever its kind; Watermark is then nil.
+	Watermark       *source.Watermark
+	LoadStateDamage string
 	// Collation is the default collation of the target's database, which a
 	// column override's char or varchar takes, and CodePage that
 	// collation's code page; empty and zero when the database does not
@@ -83,6 +106,15 @@ type Input struct {
 	// them; nil when it declares none.
 	GroupBy        []string
 	ClusteredIndex []string
+	// Key is a merge pipeline's key as it declares it: the columns that
+	// identify one row. Nil under any other strategy.
+	Key []string
+	// Watermark is the column a merge pipeline reads on from, as it declares
+	// it; empty when it declares none.
+	Watermark string
+	// Overlap is how far below the recorded watermark the read starts, as the
+	// pipeline declares it; the zero Overlap is none.
+	Overlap source.Overlap
 	// Overrides are the pipeline's column overrides, in name order.
 	Overrides []definition.Override
 	// Rename is the target column name of a server column, by the server's
@@ -94,6 +126,14 @@ type Input struct {
 	// FullRefresh says the run is a full refresh: each target's rows are
 	// discarded and the current extract loaded, whatever the strategy.
 	FullRefresh bool
+	// Reread says the run is a reread: a merge passes over its recorded
+	// watermark and reads every row, and damaged load state stops nothing
+	// that a second read of the rows clears. RefuseReread has let it through.
+	Reread bool
+	// RereadFrom is the value a reread starts from, as it was given; empty when
+	// none was. Such a run is not a Reread: it does not see every row, so it
+	// clears nothing that needs that. RefuseRereadFrom has let it through.
+	RereadFrom string
 	// CreateSchemas is the environment's create_schemas.
 	CreateSchemas bool
 	Source        Source
@@ -147,7 +187,20 @@ type Decision struct {
 	// GrantsLost says the run would replace a table that exists, losing the
 	// grants made directly on it.
 	GrantsLost bool
-	Block      *Block
+	// Watermark is where the read starts; nil when the pipeline declares no
+	// watermark, and when it is blocked or skipped.
+	Watermark *Watermark
+	// Reread is what the run says of a reread: what is read for it, or that it
+	// has no effect, and why. It is empty for any other run, and for a pipeline
+	// that is blocked or skipped.
+	Reread string
+	// readsAll is why a merge would read every row past its watermark without
+	// being asked to.
+	readsAll string
+	// Warnings are what the run would do that is worth a look, beyond the
+	// definition's own warnings.
+	Warnings []engine.Warning
+	Block    *Block
 	// Skip is set when the run skips the pipeline: its target is left as it
 	// is.
 	Skip *Skip
@@ -156,6 +209,50 @@ type Decision struct {
 // Decide turns what is known of a pipeline, its source and its target into
 // the action a run takes, or the block that stops it.
 func Decide(in Input) Decision {
+	d := decide(in)
+	if d.Block != nil && in.Source.NoRow {
+		switch d.Block.Code {
+		case engine.BlockInvalidGroupBy, engine.BlockInvalidKey, engine.BlockOverrideColumnMissing,
+			engine.BlockRenameColumnMissing:
+			// The column may well be there: what is missing is a row.
+			is, run := noRow(in.Source)
+			d.Block.Message = is + ", and an MDX result with no row does not name all of its columns: " + run + ". Until then " + d.Block.Message
+		}
+	}
+	return d
+}
+
+// noRow says of an MDX query that it has no row, and what to do about it.
+func noRow(src Source) (is, run string) {
+	if src.Chunked {
+		return "every chunk of " + src.Object + " is empty", "run it with a chunk value that has rows"
+	}
+	return src.Object + " returned no row", "run it once its statement returns a row"
+}
+
+// noColumn blocks a pipeline that nothing names a column of: its MDX statement
+// has no row and no column, and there is no target to take them from.
+func noColumn(in Input) Decision {
+	if !in.Source.NoRow || len(in.Source.Columns) > 0 {
+		return Decision{}
+	}
+	is, run := noRow(in.Source)
+	return blocked(engine.BlockSourceMetadataFailed,
+		"%s, and the server named no column of it: scoot has no target %s to take the columns from, and cannot create one with no column; %s", is, in.Target.Name, run)
+}
+
+// takeFromTarget makes each column of the definition that was taken from the
+// target what it is there, unless a rename that is new names it otherwise.
+func takeFromTarget(in Input, def definition.Definition) {
+	live := definition.Definition{Columns: in.Target.Columns}
+	for i := range in.Source.FromTarget {
+		if at := live.Find(def.Columns[i].Name); at >= 0 {
+			def.Columns[i].Type, def.Columns[i].Nullable = live.Columns[at].Type, live.Columns[at].Nullable
+		}
+	}
+}
+
+func decide(in Input) Decision {
 	// A pipeline that already succeeded under the run key is skipped before
 	// anything of it is read: a retry redoes only what did not succeed.
 	if e := in.Succeeded; e != nil {
@@ -177,6 +274,8 @@ func Decide(in Input) Decision {
 	case src.InvalidChunkValues != "":
 		return blocked(engine.BlockInvalidChunkValues,
 			"the chunk values of %s could not be taken from its values statement on the source %s: %s", src.Object, src.Name, src.InvalidChunkValues)
+	case src.Unwrappable != "":
+		return blocked(engine.BlockInvalidWatermark, "the watermark of %s cannot be used with %s: %s", in.Pipeline, src.Object, src.Unwrappable)
 	}
 	if src.Type == project.SourceSSAS {
 		// The server's names are met here alone: from here on a column has
@@ -189,6 +288,9 @@ func Decide(in Input) Decision {
 		for i, name := range names {
 			src.Columns[i].Name = name
 		}
+	}
+	if d := noColumn(in); d.Block != nil {
+		return d
 	}
 	derive := definition.FromSQLServerTable
 	switch {
@@ -205,6 +307,7 @@ func Decide(in Input) Decision {
 	if err != nil {
 		return blocked(engine.BlockRefusedType, "%s has %v", src.Object, err)
 	}
+	takeFromTarget(in, def)
 	// A SQL Server query's code-page strings cannot be cast on the source.
 	// The check is of SQL Server types and collations: it is never made of
 	// an Oracle query or an SSAS statement.
@@ -218,7 +321,7 @@ func Decide(in Input) Decision {
 			"%s has column names no target can take: %v; name the columns apart, or shorten them, in a query", src.Object, err)
 	}
 
-	// A refused type stays refused whatever an override declares for it.
+	// A type refused above stays refused whatever an override declares for it.
 	def, err = def.Override(in.Overrides)
 	var missing *definition.MissingOverrideColumns
 	switch {
@@ -229,12 +332,23 @@ func Decide(in Input) Decision {
 	case err != nil:
 		return blocked(engine.BlockOverrideColumnMissing, "the pipeline's columns cannot be applied to the extract of %s: %v", src.Object, err)
 	}
+	// The one refusal an override lifts, so it is asked after them.
+	if err := def.CheckWidth(); err != nil {
+		return blocked(engine.BlockRefusedType, "%s has %v", src.Object, err)
+	}
 	def.DefaultCollation = in.Target.Collation
 
 	// Grouping columns are matched against the definition as overridden:
 	// an override can make a column a max type, or stop it being one.
 	d := invalidGroupBy(in, def)
-	// The key likewise: it is refused on a first run as on any other.
+	if d.Block == nil {
+		d = invalidKey(in, def)
+	}
+	var watermark *Watermark
+	if d.Block == nil {
+		watermark, d = watermarkColumn(in, src, def)
+	}
+	// The clustered index likewise: it is refused on a first run as on any other.
 	var key []string
 	if d.Block == nil {
 		key, err = definition.ClusteredIndex(def, in.ClusteredIndex)
@@ -246,6 +360,8 @@ func Decide(in Input) Decision {
 	}
 	if d.Block == nil {
 		d = decideTarget(in, def, key)
+		d.startAt(in, watermark)
+		d.reread(in)
 		d.ClusteredIndex = key
 	}
 	d.Definition = &def
@@ -274,8 +390,34 @@ func invalidGroupBy(in Input, def definition.Definition) Decision {
 	if in.Strategy != project.StrategyGroupReplace {
 		return Decision{}
 	}
+	problems := unmatchable(in, def, in.GroupBy, "a grouping column")
+	if problems == "" {
+		return Decision{}
+	}
+	return blocked(engine.BlockInvalidGroupBy,
+		"the group_by of %s cannot be used: %s; name columns of the extract that are not max types", in.Pipeline, problems)
+}
+
+// invalidKey blocks a merge pipeline whose key rows cannot be matched by, for
+// the same two reasons, on a first run as on any other.
+func invalidKey(in Input, def definition.Definition) Decision {
+	if in.Strategy != project.StrategyMerge {
+		return Decision{}
+	}
+	problems := unmatchable(in, def, in.Key, "a key column")
+	if problems == "" {
+		return Decision{}
+	}
+	return blocked(engine.BlockInvalidKey,
+		"the key of %s cannot be used: %s; name columns of the extract that are not max types", in.Pipeline, problems)
+}
+
+// unmatchable says which of the declared columns SQL Server cannot match rows
+// by: one that is not in the extract, and one that lands as a max type. Each
+// was to be a what. It is empty when every column can be used.
+func unmatchable(in Input, def definition.Definition, declared []string, what string) string {
 	var missing, maxTyped []string
-	for _, written := range in.GroupBy {
+	for _, written := range declared {
 		at := def.Find(written)
 		switch {
 		case at < 0:
@@ -289,13 +431,9 @@ func invalidGroupBy(in Input, def definition.Definition) Decision {
 		problems = append(problems, fmt.Sprintf("%s not in the extract of %s", list(missing, "is", "are"), in.Source.Object))
 	}
 	if maxTyped != nil {
-		problems = append(problems, fmt.Sprintf("%s a max type, which cannot be a grouping column", list(maxTyped, "lands as", "land as")))
+		problems = append(problems, fmt.Sprintf("%s a max type, which cannot be %s", list(maxTyped, "lands as", "land as"), what))
 	}
-	if problems == nil {
-		return Decision{}
-	}
-	return blocked(engine.BlockInvalidGroupBy,
-		"the group_by of %s cannot be used: %s; name columns of the extract that are not max types", in.Pipeline, strings.Join(problems, "; "))
+	return strings.Join(problems, "; ")
 }
 
 // list is one or more columns and the verb that agrees with them.
@@ -372,24 +510,140 @@ func later(in Input, def definition.Definition, key []string, discard bool) Deci
 	// last change, and a full refresh never switches into a table whose
 	// index differs.
 	changes := changes(in, def, key)
-	switch in.Strategy {
-	case project.StrategyAppend, project.StrategyGroupReplace:
+	if how, changesInPlace := inPlaceStrategies[in.Strategy]; changesInPlace {
 		if discard {
 			// The same swap as full: the table keeps its identity when its
-			// definition is unchanged, and is replaced when it changed.
+			// definition is unchanged, and is replaced when it changed. Kept,
+			// it is switched into, which takes one collation on both sides.
+			if len(changes) == 0 {
+				if d := collationChanged(in, true); d.Block != nil {
+					return d
+				}
+			}
 			return Decision{Action: engine.ActionDiscardAndReload, Changes: changes, GrantsLost: len(changes) > 0}
 		}
-		if in.Strategy == project.StrategyAppend {
-			return inPlace(in, changes, engine.ActionInsert)
+		d := inPlace(in, changes, how.action, how.words)
+		if d.Block == nil {
+			if c := collationChanged(in, false); c.Block != nil {
+				return c
+			}
 		}
-		return inPlace(in, changes, engine.ActionReplaceGroups)
+		if d.Block == nil && in.Target.LoadStateDamage != "" && !passesOverDamage(in) {
+			// Said last: a full refresh, which clears every block before
+			// this one but a changed collation, clears the damage with it.
+			return blocked(engine.BlockLoadStateDamaged, "%s; %s", damaged(in), repair(in))
+		}
+		return d
 	}
 	// A full pipeline applies any definition change by replacing the table,
-	// a change to the clustered index included.
+	// a change to the clustered index included. It replaces every row, so
+	// damaged load state stops nothing here, and its success clears it.
 	if len(changes) > 0 {
 		return Decision{Action: engine.ActionReplaceTable, Changes: changes, GrantsLost: true}
 	}
+	if d := collationChanged(in, true); d.Block != nil {
+		return d
+	}
 	return Decision{Action: engine.ActionTruncateAndSwitch}
+}
+
+// shownColumns is how many columns a message names before it counts the rest.
+const shownColumns = 5
+
+// collationChanged blocks a run that keeps a table with an nchar or nvarchar
+// column whose collation is not the default of its database, which the load
+// table's column has, where the run needs the two alike. A run that switches
+// its rows into the table needs that of every column. Any other needs it of
+// the columns it matches the extract's rows with the target's by, because SQL
+// Server does not compare the two. A run that replaces the table makes the
+// column anew, and is not asked. A char or varchar column's collation is part
+// of the definition, and never comes here changed.
+func collationChanged(in Input, switches bool) Decision {
+	t := in.Target
+	columns := t.Columns
+	if !switches {
+		by := in.Key
+		if in.Strategy == project.StrategyGroupReplace {
+			by = in.GroupBy
+		}
+		live := definition.Definition{Columns: t.Columns}
+		columns = nil
+		for _, written := range by {
+			if at := live.Find(written); at >= 0 {
+				columns = append(columns, live.Columns[at])
+			}
+		}
+	}
+	var changed []definition.Column
+	indexed, oneCollation := false, true
+	for _, c := range columns {
+		if c.Collation == "" || t.Collation == "" || strings.EqualFold(c.Collation, t.Collation) {
+			continue
+		}
+		changed = append(changed, c)
+		oneCollation = oneCollation && strings.EqualFold(c.Collation, changed[0].Collation)
+		if t.ClusteredIndex != nil && slices.ContainsFunc(t.ClusteredIndex.Columns, func(name string) bool { return strings.EqualFold(name, c.Name) }) {
+			indexed = true
+		}
+	}
+	if changed == nil {
+		return Decision{}
+	}
+	shown := changed[:min(len(changed), shownColumns)]
+	more := len(changed) - len(shown)
+	var names, has, alter []string
+	for _, c := range shown {
+		names, has = append(names, c.Name), append(has, c.Name+" has "+c.Collation)
+		null := "NOT NULL"
+		if c.Nullable {
+			null = "NULL"
+		}
+		alter = append(alter, fmt.Sprintf("ALTER COLUMN %s %s COLLATE %s %s", sqltext.Bracket(c.Name), c.Type, t.Collation, null))
+	}
+	what, collations := "column "+names[0], strings.Join(has, ", ")
+	if len(changed) > 1 {
+		what = "columns " + strings.Join(names, ", ")
+		if oneCollation {
+			collations = "all have " + changed[0].Collation
+		}
+	}
+	do := strings.Join(alter, ", ")
+	switch {
+	case more > 0:
+		// One statement shows how; every one of them would bury the rest.
+		what += fmt.Sprintf(" and %d more", more)
+		do = fmt.Sprintf("%s, and the other %d in the same way, each with its own type and nullability", alter[0], len(changed)-1)
+	case len(alter) > 1:
+		do += ", each in a statement of its own"
+	}
+	problem, reason := "the extract cannot be switched into "+t.Name+" because of "+what, "a switch takes one collation on both sides"
+	if !switches {
+		one, many := "a key column", "key columns"
+		if in.Strategy == project.StrategyGroupReplace {
+			one, many = "a grouping column", "grouping columns"
+		}
+		if len(changed) > 1 {
+			one = many
+		}
+		problem, reason = "the rows of "+t.Name+" cannot be matched by "+what+", "+one, "SQL Server does not compare the two"
+	}
+	first, last := "", ""
+	switch index := t.ClusteredIndex; {
+	case indexed && switches:
+		// Without its index the table differs from its definition, and the
+		// run would replace it.
+		key := make([]string, len(index.Columns))
+		for i, name := range index.Columns {
+			key[i] = sqltext.Bracket(name)
+		}
+		first = fmt.Sprintf("drop its clustered index %s, and then ", index.Name)
+		last = fmt.Sprintf("; then create the clustered index again on (%s), or the run replaces the table and the grants made on it are lost", strings.Join(key, ", "))
+	case indexed:
+		first = fmt.Sprintf("drop its clustered index %s, which the next run builds again as the pipeline declares it, and then ", index.Name)
+	}
+	return blocked(engine.BlockCollationChanged,
+		"%s: %s there, and the extract is loaded with the default collation of the database, %s, and %s; give the table that collation again: %salter it with %s%s",
+		problem, collations, t.Collation, reason, first, do, last)
 }
 
 // held is the rows a target holds, in words: the count when it is known.
@@ -415,10 +669,10 @@ func fullRefresh(in Input) string {
 	return run
 }
 
-// guard stops a pipeline whose strategy or grouping columns differ from
-// those of its target's last successful pipeline run: the rows the target
+// guard stops a pipeline whose strategy, grouping columns or merge key differ
+// from those of its target's last successful pipeline run: the rows the target
 // holds were loaded under another rule, and only --full-refresh replaces
-// them. Grouping columns are compared as sets, ignoring case and order.
+// them. The columns are compared as sets, ignoring case and order.
 func guard(in Input) Decision {
 	t := in.Target
 	switch {
@@ -430,6 +684,10 @@ func guard(in Input) Decision {
 		return blocked(engine.BlockGroupByChanged,
 			"the grouping columns of %s are %s, and the last successful pipeline run into %s grouped by %s; %s",
 			in.Pipeline, strings.Join(in.GroupBy, ", "), t.Name, strings.Join(t.GroupBy, ", "), fullRefresh(in))
+	case in.Strategy == project.StrategyMerge && !sameSet(in.Key, t.Key):
+		return blocked(engine.BlockKeyChanged,
+			"the key of %s is %s, and the rows of %s were matched by %s; %s",
+			in.Pipeline, strings.Join(in.Key, ", "), t.Name, strings.Join(t.Key, ", "), fullRefresh(in))
 	}
 	return Decision{}
 }
@@ -467,12 +725,24 @@ func changes(in Input, def definition.Definition, key []string) []definition.Cha
 	return changes
 }
 
+// inPlaceStrategies are the strategies that change their target in place on a
+// later run: the action each takes, and what a message calls a pipeline of
+// it. A strategy that is not here replaces every row.
+var inPlaceStrategies = map[string]struct {
+	action engine.Action
+	words  string
+}{
+	project.StrategyAppend:       {engine.ActionInsert, "an append pipeline"},
+	project.StrategyGroupReplace: {engine.ActionReplaceGroups, "a group replace pipeline"},
+	project.StrategyMerge:        {engine.ActionMerge, "a merge pipeline"},
+}
+
 // inPlace decides a later run of a strategy that changes its target in
-// place: append and group replace. A column the extract gained is added to
+// place, by its action and what a message calls it. A column the extract gained is added to
 // the table, nullable, and a changed clustered index is rebuilt; any other
 // definition change, a new column declared NOT NULL included, needs the
 // table replaced, which only --full-refresh does.
-func inPlace(in Input, changes []definition.Change, action engine.Action) Decision {
+func inPlace(in Input, changes []definition.Change, action engine.Action, words string) Decision {
 	var needs []string
 	for _, c := range changes {
 		switch c.Change {
@@ -492,14 +762,9 @@ func inPlace(in Input, changes []definition.Change, action engine.Action) Decisi
 	}
 	d := blocked(engine.BlockDefinitionChangeNeedsFullRefresh,
 		"the definition of %s changed in a way %s cannot apply in place: %s; %s",
-		in.Target.Name, strategyWords[in.Strategy], strings.Join(needs, "; "), fullRefresh(in))
+		in.Target.Name, words, strings.Join(needs, "; "), fullRefresh(in))
 	d.Changes = changes
 	return d
-}
-
-var strategyWords = map[string]string{
-	project.StrategyAppend:       "an append pipeline",
-	project.StrategyGroupReplace: "a group replace pipeline",
 }
 
 func blocked(code engine.PipelineErrorCode, format string, args ...any) Decision {
