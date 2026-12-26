@@ -215,8 +215,8 @@ func oracleStart(s *Start) string {
 // above it. high says the value is the high end of a range: a timestamp there
 // takes in the digits past the sixth, which a read cuts off.
 func oracleValue(c Column, value, given string, high bool) string {
-	switch {
-	case c.Type == "NUMBER":
+	switch c.Type {
+	case "NUMBER":
 		switch {
 		case given == "":
 		case high:
@@ -225,7 +225,7 @@ func oracleValue(c Column, value, given string, high bool) string {
 			value += " - " + given
 		}
 		return value
-	case c.Type == "DATE":
+	case "DATE":
 		return "TO_DATE(" + sqltext.String(value[:len("2006-01-02 15:04:05")]) + ", 'YYYY-MM-DD HH24:MI:SS')"
 	}
 	if digits, _, ok := OracleTimestamp(c.Type); high && (!ok || digits > 6) {

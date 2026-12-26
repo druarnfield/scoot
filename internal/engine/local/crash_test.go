@@ -162,14 +162,7 @@ func checkLeft(t *testing.T, f *testdb.Fixture, dir, strategy string, want left)
 	if run != want.run || pipelineRun != want.pipelineRun {
 		t.Errorf("the run is recorded as %s and its pipeline run as %s, want %s and %s", run, pipelineRun, want.run, want.pipelineRun)
 	}
-	// The leftover load table.
-	if got := exists(t, f, "scoot_load_dst"); got != want.loadTable {
-		t.Errorf("a load table is left: %v, want %v", got, want.loadTable)
-	}
-
-	if got := exists(t, f, "scoot_load_dst$keys"); got != want.keyTable {
-		t.Errorf("a key table is left: %v, want %v", got, want.keyTable)
-	}
+	checkTablesLeft(t, f, want)
 
 	// The next run, under the same run key: what it marks, and the retry.
 	next, sink, err := keyed(t, f, dir, crashKey, sweeping(strategy))
@@ -213,6 +206,24 @@ func checkLeft(t *testing.T, f *testdb.Fixture, dir, strategy string, want left)
 		t.Errorf("after the retry the target holds %q, want %q", got, changed[strategy])
 	}
 	checkWatermark(t, f, strategy, true)
+	checkTablesGone(t, f, dir, want)
+}
+
+// checkTablesLeft checks which tables the dead run left beside the target.
+func checkTablesLeft(t *testing.T, f *testdb.Fixture, want left) {
+	t.Helper()
+	if got := exists(t, f, "scoot_load_dst"); got != want.loadTable {
+		t.Errorf("a load table is left: %v, want %v", got, want.loadTable)
+	}
+	if got := exists(t, f, "scoot_load_dst$keys"); got != want.keyTable {
+		t.Errorf("a key table is left: %v, want %v", got, want.keyTable)
+	}
+}
+
+// checkTablesGone checks that the next run that loads leaves no table beside
+// the target. A retry that was skipped loaded nothing, so one more run does.
+func checkTablesGone(t *testing.T, f *testdb.Fixture, dir string, want left) {
+	t.Helper()
 	if want.loadTable && want.retry == engine.OutcomeSkipped {
 		if n := mssql.Int(one(t, f, "SELECT COUNT(*) FROM "+f.Table("scoot_load_dst"))); n != 0 {
 			t.Errorf("the load table left after a commit holds %d rows, want none", n)
