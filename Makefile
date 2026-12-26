@@ -56,7 +56,7 @@ GOLANGCI_LINT_PLATFORM := $(shell go env GOOS)_$(shell go env GOARCH)
 GOLANGCI_LINT_ARCHIVE   = golangci-lint-$(GOLANGCI_LINT_VERSION)-$(subst _,-,$(GOLANGCI_LINT_PLATFORM))
 GOLANGCI_LINT           = $(CURDIR)/.cache/bin/golangci-lint-$(GOLANGCI_LINT_VERSION)
 
-.PHONY: check lint lint-workflows lint-shell test-lint test-databases test-agents third-party schemas licences test databases databases-fixtures databases-guard databases-logs databases-down database-codepage database-codepage-stop test-integration test-crash test-race test-one test-one-codepage test-one-usage save-records test-oracle-floor test-mssql-write-floor measure-run-record measure-merge measure-sweep image test-image test-upgrade test-ssas test-ssas-large test-ssas-dropped test-ssas-parity bench-ssas bench-ssas-compare bench-ssas-profile
+.PHONY: check lint lint-workflows lint-shell test-lint test-databases test-agents third-party schemas licences test databases databases-fixtures databases-guard databases-logs databases-down database-codepage database-codepage-stop test-integration test-crash test-race test-one test-one-codepage test-one-usage save-records test-oracle-floor test-mssql-write-floor measure-run-record measure-merge measure-sweep measure-sweep-large image test-image test-upgrade test-ssas test-ssas-large test-ssas-dropped test-ssas-parity bench-ssas bench-ssas-compare bench-ssas-profile
 
 # The build tag that puts the crash-safety tests' stage points into scoot.
 # Nothing that is released is built with it.
@@ -275,24 +275,52 @@ MEASURE ?= Queries|Migration
 measure-run-record: databases
 	$(DATABASE_ENV) SCOOT_MEASURE_RUNS=$(RUNS) go test -count=1 -v -timeout 60m -run '^TestMeasureThe.*($(MEASURE))' ./internal/state
 
-## measure-merge: what a merge takes on a large target, beside full, and what an index at the source is worth (docs/maintainers/merge-on-a-large-target.md); ROWS is the rows of the target, ROUNDS how often each case is timed after a first time that is not counted, 0 for that first time alone, CHANGED the percentages of the rows that a merge reads, of 0.1, 1, 10 and 100, by default all, and MEASURE one of IntoATarget, BesideFull, KeepingTheNewest, ReadOfASQLServerSource, ReadOfAnOracleSource and UnderASweep: make measure-merge ROWS=10000000 ROUNDS=5 MEASURE=IntoATarget. The published figures need SCOOT_TEST_MSSQL_MEMORY_MB=16384 and DATABASE_SET=2, a set of databases of its own
+## measure-merge: what a merge takes on a large target, beside full, and what an index at the source is worth (docs/maintainers/merge-on-a-large-target.md); ROWS is the rows of the target, ROUNDS how often each case is timed after a first time that is not counted, 0 for that first time alone, CHANGED the percentages of the rows that a merge reads, of 0.1, 1, 10 and 100, by default all, and MEASURE one of IntoATarget, BesideFull, KeepingTheNewest, ReadOfASQLServerSource, ReadOfAnOracleSource, UnderASweep, RereadBesideASweep, SourceOfASweepOnSQLServer, SourceOfASweepOnOracle, KeyTableOfASweep and LogOfASweep, and CASES a regular expression for the cases of UnderASweep by name: make measure-merge ROWS=10000000 ROUNDS=5 MEASURE=IntoATarget. The published figures need SCOOT_TEST_MSSQL_MEMORY_MB=16384 and DATABASE_SET=2, a set of databases of its own
 ROUNDS ?= 1
 CHANGED ?=
+CASES ?=
 # How long one measurement may go on before it stops by itself.
 MEASURE_LIMIT ?= 12h
 measure-merge: ROWS = 100000
 measure-merge: MEASURE = IntoATarget/plain,_scattered
 measure-merge: databases
-	$(DATABASE_ENV) SCOOT_MEASURE_MERGE_ROWS=$(ROWS) SCOOT_MEASURE_MERGE_ROUNDS=$(ROUNDS) SCOOT_MEASURE_MERGE_CHANGED='$(CHANGED)' go test -count=1 -v -timeout $(MEASURE_LIMIT) -run '^TestMeasureMerge.*$(MEASURE)' ./internal/engine/local
+	$(DATABASE_ENV) SCOOT_MEASURE_MERGE_ROWS=$(ROWS) SCOOT_MEASURE_MERGE_ROUNDS=$(ROUNDS) SCOOT_MEASURE_MERGE_CHANGED='$(CHANGED)' SCOOT_MEASURE_SWEEP_CASES='$(CASES)' go test -count=1 -v -timeout $(MEASURE_LIMIT) -run '^TestMeasureMerge.*$(MEASURE)' ./internal/engine/local
 
 ## measure-sweep: the small trial of a sweep: what each part of it takes as the table grows, three rounds at each of the sizes ROWS, each size and kind of key a measurement of its own that stops by itself after 30 minutes (docs/maintainers/merge-on-a-large-target.md): SCOOT_TEST_MSSQL_MEMORY_MB=16384 make measure-sweep DATABASE_SET=2
 measure-sweep: ROWS = 150000 500000 1000000
 measure-sweep: ROUNDS = 3
 measure-sweep: MEASURE_LIMIT = 30m
+measure-sweep: CASES = ^(an ordinary run|nothing missing|1% missing together|1% changed together|1% missing scattered)$$
 measure-sweep: databases
 	@set -e; for rows in $(ROWS); do for key in order_id order_code; do \
-	  $(MAKE) --no-print-directory measure-merge ROWS=$$rows ROUNDS=$(ROUNDS) MEASURE_LIMIT=$(MEASURE_LIMIT) MEASURE="UnderASweep/$$key"; \
+	  $(MAKE) --no-print-directory measure-merge ROWS=$$rows ROUNDS=$(ROUNDS) MEASURE_LIMIT=$(MEASURE_LIMIT) CASES='$(CASES)' MEASURE="UnderASweep/$$key/(heap|index_on_the_key$$)"; \
 	done; done
+
+## measure-sweep-large: a sweep of ten million rows, part by part: every target and amount missing, rereads and `full` beside it, what it asks of a SQL Server and an Oracle source, its key table and its log (docs/maintainers/merge-on-a-large-target.md). It takes hours, and stops by itself after LARGE_MINUTES; SHORT=1 is the two targets furthest apart and the cases that decide most: SCOOT_TEST_MSSQL_MEMORY_MB=16384 make measure-sweep-large DATABASE_SET=2
+SHORT ?=
+measure-sweep-large: ROWS = 10000000
+measure-sweep-large: ROUNDS = 3
+ifeq ($(SHORT),)
+LARGE_MINUTES ?= 720
+measure-sweep-large: CASES =
+LARGE_PARTS ?= UnderASweep/order_id UnderASweep/order_code SourceOfASweepOnSQLServer SourceOfASweepOnOracle KeyTableOfASweep LogOfASweep BesideFull RereadBesideASweep
+else
+LARGE_MINUTES ?= 150
+measure-sweep-large: CASES = ^(an ordinary run|nothing missing|1% missing together|1% missing scattered|1% missing together, a merge of the same rows)$$
+LARGE_PARTS ?= UnderASweep/order_id/heap UnderASweep/order_code/index_on_the_key$$
+endif
+# A part that fails or runs out of time leaves the others to run, while there
+# is time, and the whole fails at its end.
+measure-sweep-large: databases
+	@end=$$(( $$(date +%s) + $(LARGE_MINUTES) * 60 )); failed=; \
+	for part in $(foreach part,$(LARGE_PARTS),'$(part)'); do \
+	  left=$$(( (end - $$(date +%s)) / 60 )); \
+	  if [ $$left -lt 10 ]; then failed="$$failed $$part (no time left)"; continue; fi; \
+	  echo "$$(date '+%F %T'): $$part, with $$left minutes left"; \
+	  $(MAKE) --no-print-directory measure-merge ROWS=$(ROWS) ROUNDS=$(ROUNDS) MEASURE_LIMIT=$${left}m CASES='$(CASES)' MEASURE="$$part" || failed="$$failed $$part"; \
+	done; \
+	echo "$$(date '+%F %T'): ended"; \
+	[ -z "$$failed" ] || { echo "not measured whole:$$failed"; exit 1; }
 
 ## test-one-codepage: as test-one, with the Oracle tests reading the opt-in Oracle whose character set is not UTF-8
 test-one-codepage: test-one-usage databases database-codepage

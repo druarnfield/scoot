@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -270,7 +269,7 @@ var parts = append(slices.Clone(sweepParts), []part{
 	{"delete", "DELETE t FROM"},
 	{"insert", ") SELECT [order_id]"},
 	{"truncate", "TRUNCATE TABLE"},
-	{"read", "[version_code] FROM %[orders]"},
+	{"read", "[version_code] FROM %[orders"},
 }...)
 
 // sweepParts are the parts only a sweep has: the read of every key, the fill
@@ -299,18 +298,14 @@ type turn struct {
 	swept *engine.RunSweep
 	// waited is what the server's sessions waited for longest.
 	waited string
+	// began is when each part began, as the server tells the time.
+	began map[string]int64
+	// space is what the run took of the target's database.
+	space space
 }
 
-// inTime is a context for one run: an hour at most, and less where the whole
-// measurement ends before that, so that it stops by itself, says which run it
-// stopped in and drops its databases.
-func (b *bench) inTime() (context.Context, context.CancelFunc) {
-	limit := time.Hour
-	if end, limited := b.t.Deadline(); limited {
-		limit = min(limit, time.Until(end)-time.Minute)
-	}
-	return context.WithTimeout(context.Background(), limit)
-}
+// inTime is a context for one run.
+func (b *bench) inTime() (context.Context, context.CancelFunc) { return inTime(b.t) }
 
 // run makes one run with nothing of either database in memory, checks that it
 // did what the case is to measure, and takes its times.
@@ -319,10 +314,12 @@ func (b *bench) run(req engine.RunRequest, rows, inserted int) turn {
 	cold(b.t, b.src, b.dst)
 	b.listen(true)
 	waited := b.waits()
+	seen := b.watch(req)
 	var eng engine.Engine = local.New(engine.Options{LookupEnv: env(b.f.Env())})
 	ctx, cancel := b.inTime()
 	defer cancel()
 	result, err := eng.Run(ctx, req)
+	samples := seen()
 	everySucceeded(b.t, result, err)
 	p := result.Pipelines[0]
 	if *p.RowsExtracted != int64(rows) || *p.RowsInserted != int64(inserted) {
@@ -333,6 +330,7 @@ func (b *bench) run(req engine.RunRequest, rows, inserted int) turn {
 		"extract": ms(p.ExtractMS), "check": ms(p.CheckMS), "load": ms(p.LoadMS), "apply": ms(p.ApplyMS), "whole run": time.Duration(result.DurationMS) * time.Millisecond,
 	}}
 	b.server(&of)
+	of.space = spaceOf(samples, of)
 	b.t.Logf("%s read %d rows: %s in all, the target locked for %s", p.Pipeline, rows, of.took["whole run"], of.took["locked"].Round(time.Millisecond))
 	return of
 }
@@ -392,6 +390,7 @@ FROM @heard.nodes('RingBufferTarget/event') AS n (e) ORDER BY 2`)
 	if freed == 0 {
 		return false
 	}
+	of.began = began
 	took["locked"] = time.Duration(freed-locked) * time.Microsecond
 	maps.Copy(of.took, took)
 	maps.Copy(of.pages, pages)
@@ -713,10 +712,35 @@ type readCase struct {
 	indexes []string
 }
 
-// read times one extract from a value on into a DuckDB table of its own.
-func read(t *testing.T, src *project.Source, object, column string, at time.Time) (time.Duration, int64) {
+// reading is one extract: what is read, from what value of which column on, and
+// for a sweep the only columns, or the ranges read as well.
+type reading struct {
+	query  extract.Query
+	column string
+	at     time.Time
+	only   []string
+	also   []sourcepkg.Range
+}
+
+// inTime is a context for one step of a measurement: an hour at most, and less
+// where the whole measurement ends before that, so that it stops by itself,
+// says which step it stopped in and drops its databases. The time left for that
+// is a minute, and one more for each 2.5 million rows: what a stopped merge
+// changed has to be undone first.
+func inTime(t *testing.T) (context.Context, context.CancelFunc) {
+	limit := time.Hour
+	if end, limited := t.Deadline(); limited {
+		rows, _ := strconv.Atoi(os.Getenv("SCOOT_MEASURE_MERGE_ROWS"))
+		limit = min(limit, time.Until(end)-time.Minute-time.Duration(rows)*time.Minute/2_500_000)
+	}
+	return context.WithTimeout(context.Background(), limit)
+}
+
+// read times one extract into a DuckDB table of its own.
+func read(t *testing.T, src *project.Source, r reading) (time.Duration, int64) {
 	t.Helper()
-	ctx := context.Background()
+	ctx, cancel := inTime(t)
+	defer cancel()
 	db, err := duck.Open(ctx, duck.Options{TempDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
@@ -727,16 +751,17 @@ func read(t *testing.T, src *project.Source, object, column string, at time.Time
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	query, err := conn.Open(ctx, extract.Query{Object: object}, extract.Options{Once: true})
+	query, err := conn.Open(ctx, r.query, extract.Options{Once: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range query.Columns() {
-		if strings.EqualFold(c.Name, column) {
-			if err := query.StartAt(sourcepkg.Start{Column: c, Value: at.Format(sourcepkg.WatermarkTime)}); err != nil {
-				t.Fatal(err)
-			}
-		}
+	if len(r.only) > 0 {
+		err = query.ReadOnly(r.only)
+	} else {
+		err = startAt(query, r)
+	}
+	if err != nil {
+		t.Fatal(err)
 	}
 	began := time.Now()
 	rows, err := query.Extract(ctx, "stage")
@@ -744,6 +769,22 @@ func read(t *testing.T, src *project.Source, object, column string, at time.Time
 		t.Fatal(err)
 	}
 	return time.Since(began), rows
+}
+
+// startAt has a query read from the value on, and the ranges.
+func startAt(query *extract.SourceQuery, r reading) error {
+	for _, c := range query.Columns() {
+		if !strings.EqualFold(c.Name, r.column) {
+			continue
+		}
+		if err := query.StartAt(sourcepkg.Start{Column: c, Value: r.at.Format(sourcepkg.WatermarkTime)}); err != nil {
+			return err
+		}
+	}
+	if len(r.also) == 0 {
+		return nil
+	}
+	return query.AlsoRead(r.also)
 }
 
 // reads measures the extract of each case, index by index. index makes the
@@ -762,7 +803,7 @@ func reads(t *testing.T, src *project.Source, object string, rows, rounds int, c
 				var how []string
 				for round := range rounds + 1 {
 					ready()
-					d, n := read(t, src, object, c.column, from(rows, changed))
+					d, n := read(t, src, reading{query: extract.Query{Object: object}, column: c.column, at: from(rows, changed)})
 					// A few rows have no value in the nullable column, and are
 					// read whatever the start is.
 					if want := int64(rows / 1000 * changed); n < want || n > want+int64(rows/100_000) {
@@ -793,6 +834,14 @@ func given[T string | int | bool](v T) project.Value[T] {
 	return project.Value[T]{Literal: v, Pos: project.Pos{Line: 1}}
 }
 
+// sqlServerOrders is a source that reads the orders of a SQL Server database.
+func sqlServerOrders(d *testdb.OwnDatabase) *project.Source {
+	cfg, _ := testdb.MSSQL(d.Database())
+	return &project.Source{Name: "src", Type: project.SourceSQLServer, SQLServer: &project.SQLServerSource{
+		Host: given(cfg.Host), Port: given(cfg.Port), Database: given(cfg.Database), User: given(cfg.User), Password: given(cfg.Password), TrustServerCertificate: given(true),
+	}}
+}
+
 // TestMeasureMergeReadOfASQLServerSource measures what an index on the
 // watermark is worth at a SQL Server source, and says how the server read.
 func TestMeasureMergeReadOfASQLServerSource(t *testing.T) {
@@ -800,34 +849,20 @@ func TestMeasureMergeReadOfASQLServerSource(t *testing.T) {
 	d := testdb.NewDatabase(t)
 	roomy(t, d, rows)
 	orders(t, d, rows)
-	cfg, _ := testdb.MSSQL(d.Database())
-	src := &project.Source{Name: "src", Type: project.SourceSQLServer, SQLServer: &project.SQLServerSource{
-		Host: given(cfg.Host), Port: given(cfg.Port), Database: given(cfg.Database), User: given(cfg.User), Password: given(cfg.Password), TrustServerCertificate: given(true),
-	}}
-	reads(t, src, "dbo.orders", rows, rounds, []readCase{
+	reads(t, sqlServerOrders(d), "dbo.orders", rows, rounds, []readCase{
 		{"changed_at", "NOT NULL, scattered", []string{"", "changed_at"}},
 		{"changed_or_null", "nullable, scattered", []string{"", "changed_or_null"}},
 		{"created_at", "NOT NULL, newest keys", []string{"created_at"}},
-	}, func(columns string) {
-		statement := "DROP INDEX ix_measured ON dbo.orders"
-		if columns != "" {
-			statement = "CREATE INDEX ix_measured ON dbo.orders (" + columns + ")"
-		}
-		if _, err := d.Exec(context.Background(), statement); err != nil {
-			t.Fatal(err)
-		}
-	}, func() { cold(t, d) }, func(column string) string {
+	}, indexSQLServer(t, d), func() { cold(t, d) }, func(column string) string {
 		return planKept(t, d, "%WHERE [[]"+column+"]%>=%")
 	})
 }
 
-// TestMeasureMergeReadOfAnOracleSource is the same for an Oracle source. An
-// index of one column holds no entry for a NULL there, so the nullable column
-// is tried with a second index, on it and a constant, that does.
-func TestMeasureMergeReadOfAnOracleSource(t *testing.T) {
-	rows, rounds := measured(t)
-	o := testdb.NewOracle(t)
-	object := o.CreateTable("ORDERS", `ORDER_ID NUMBER(18) NOT NULL, ORDER_CODE VARCHAR2(20) NOT NULL, CUSTOMER_ID NUMBER(9) NOT NULL,
+// oracleOrders makes the orders in Oracle, with their primary key and
+// statistics, and a source that reads them.
+func oracleOrders(t *testing.T, o *testdb.OracleFixture, rows int) (object string, src *project.Source) {
+	t.Helper()
+	object = o.CreateTable("ORDERS", `ORDER_ID NUMBER(18) NOT NULL, ORDER_CODE VARCHAR2(20) NOT NULL, CUSTOMER_ID NUMBER(9) NOT NULL,
 		ORDER_DATE DATE NOT NULL, STATUS VARCHAR2(10) NOT NULL, QUANTITY NUMBER(9) NOT NULL, AMOUNT NUMBER(18,4) NOT NULL, DISCOUNT NUMBER(9,4) NOT NULL,
 		NOTE VARCHAR2(60) NOT NULL, CREATED_AT DATE NOT NULL, CHANGED_AT DATE NOT NULL, CHANGED_OR_NULL DATE,
 		VERSION_ID NUMBER(18) NOT NULL, VERSION_CODE VARCHAR2(20) NOT NULL`)
@@ -847,30 +882,23 @@ func TestMeasureMergeReadOfAnOracleSource(t *testing.T) {
 	o.Admin(fmt.Sprintf("ALTER TABLE %s ADD CONSTRAINT %s PRIMARY KEY (ORDER_ID)", object, o.Name("PK")))
 	o.Admin(fmt.Sprintf("BEGIN DBMS_STATS.GATHER_TABLE_STATS('%s', '%s'); END;", testdb.OracleSchema, o.Name("ORDERS")))
 	cfg, _ := testdb.Oracle()
-	src := &project.Source{Name: "ora", Type: project.SourceOracle, Oracle: &project.OracleSource{
+	return object, &project.Source{Name: "ora", Type: project.SourceOracle, Oracle: &project.OracleSource{
 		Host: given(cfg.Host), Port: given(cfg.Port), ServiceName: given(cfg.ServiceName), User: given(cfg.User), Password: given(cfg.Password),
 	}}
-	name := testdb.OracleSchema + "." + o.Name("IX")
+}
+
+// TestMeasureMergeReadOfAnOracleSource is the same for an Oracle source. An
+// index of one column holds no entry for a NULL there, so the nullable column
+// is tried with a second index, on it and a constant, that does.
+func TestMeasureMergeReadOfAnOracleSource(t *testing.T) {
+	rows, rounds := measured(t)
+	o := testdb.NewOracle(t)
+	object, src := oracleOrders(t, o, rows)
 	reads(t, src, object, rows, rounds, []readCase{
 		{"CHANGED_AT", "NOT NULL, scattered", []string{"", "CHANGED_AT"}},
 		{"CHANGED_OR_NULL", "nullable, scattered", []string{"", "CHANGED_OR_NULL", "CHANGED_OR_NULL, 0"}},
 		{"CREATED_AT", "NOT NULL, newest keys", []string{"CREATED_AT"}},
-	}, func(columns string) {
-		if columns == "" {
-			o.Admin("DROP INDEX " + name)
-			return
-		}
-		o.Admin("CREATE INDEX " + name + " ON " + object + " (" + columns + ")")
-	}, func() { o.Admin("ALTER SYSTEM FLUSH BUFFER_CACHE") }, func(column string) string {
-		// A run first asks for the columns alone, WHERE 1 = 0, around the same
-		// text.
-		steps := o.Query(fmt.Sprintf(`SELECT OPERATION || ' ' || OPTIONS || ' ' || OBJECT_NAME FROM V$SQL_PLAN
-			WHERE (SQL_ID, CHILD_NUMBER) IN (SELECT SQL_ID, CHILD_NUMBER FROM (SELECT SQL_ID, CHILD_NUMBER FROM V$SQL
-				WHERE SQL_FULLTEXT LIKE '%%%s%%WHERE "%s" >=%%' AND SQL_TEXT NOT LIKE '%%V$SQL%%' AND SQL_TEXT NOT LIKE '%%WHERE 1 = 0' ORDER BY LAST_ACTIVE_TIME DESC) WHERE ROWNUM = 1) ORDER BY ID`, o.Name("ORDERS"), column))
-		var how []string
-		for _, step := range steps {
-			how = append(how, strings.Join(strings.Fields(regexp.MustCompile(`T_[0-9A-F]{10}_`).ReplaceAllString(fmt.Sprint(step[0]), "")), " "))
-		}
-		return strings.Join(how, " < ")
+	}, indexOracle(o, object), func() { o.Admin("ALTER SYSTEM FLUSH BUFFER_CACHE") }, func(column string) string {
+		return planKeptByOracle(o, `%`+o.Name("ORDERS")+`%WHERE "`+column+`" >=%`)
 	})
 }
