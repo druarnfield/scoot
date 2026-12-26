@@ -214,6 +214,10 @@ func (r *run) sweep(ctx context.Context, control *mssql.Tx, facts *Facts, w *pla
 	}
 	result := &engine.RunSweep{Compared: rows, Missing: mssql.Int(found[0][1])}
 	result.Different = mssql.Int(found[0][0]) - result.Missing
+	var f *failure
+	if result.NotAtSource, f = r.countNotAtSource(ctx, control, keys, held.Spelled(key)); f != nil {
+		return nil, f
+	}
 	if mssql.Int(found[0][0]) > 0 {
 		// One range, from the lowest value found to the highest.
 		s.ranges = []source.Range{{Low: written(w.Family, mssql.String(found[0][2])), High: written(w.Family, mssql.String(found[0][3]))}}
@@ -231,7 +235,21 @@ func (r *run) sweep(ctx context.Context, control *mssql.Tx, facts *Facts, w *pla
 		r.say(engine.LevelInfo, "the sweep compared %s of %s with %s: %s missing, %s different; the read takes in %s from %s to %s as well",
 			numtext.Count(rows, "row"), read, r.Target, numtext.Grouped(result.Missing), numtext.Grouped(result.Different), w.Column.Name, s.ranges[0].Low, s.ranges[0].High)
 	}
+	if n := result.NotAtSource; n > 0 {
+		r.warn("%s", definition.RowsNotAtSource(r.Target.String(), n))
+	}
 	return s, nil
+}
+
+// countNotAtSource counts the rows of the target whose key the filled key
+// table does not hold, in the control transaction as the comparison is. The
+// count only informs: nothing reads it back and no row is removed for it.
+func (r *run) countNotAtSource(ctx context.Context, control *mssql.Tx, keys definition.Table, key []string) (int64, *failure) {
+	rows, err := control.Query(ctx, definition.NotAtSource(r.Target, keys, key))
+	if err != nil {
+		return 0, r.applyFailure(err, "could not count the rows of %s whose key the source no longer has", r.Target)
+	}
+	return mssql.Int(rows[0][0]), nil
 }
 
 // written is a value the server printed, as a watermark's value is written.

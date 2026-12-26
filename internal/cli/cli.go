@@ -101,9 +101,10 @@ const usage = `Usage:
                      read again the rows below that read that are missing or
                      differ: what arrived later than the overlap reaches. It
                      does not see a change that does not move the watermark
-                     column. It has no effect on any other pipeline, nor on a
-                     run that reads every row anyway, which plan and the log
-                     say. plan --sweep previews it
+                     column. Rows the source no longer has are counted in a
+                     warning, and stay. It has no effect on any other pipeline,
+                     nor on a run that reads every row anyway, which plan and
+                     the log say. plan --sweep previews it
   --run-key KEY      skip every pipeline that already succeeded in an earlier
                      run of this project and environment under the same key,
                      so that a retry redoes only what did not succeed. Free

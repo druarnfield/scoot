@@ -233,6 +233,14 @@ The run says at the start of the pipeline run that it sweeps, then what it found
 the sweep compared 150,000 rows in 476 ms: 1 missing, 1 different, read again in 1 range
 ```
 
+Where the target holds rows whose key the source no longer has, it also says so, as a warning:
+
+```
+dw.stg.orders holds 2 rows whose key the source no longer has: they were deleted or purged there, or their key was changed; they stay
+```
+
+[What that warning proves, and what it does not](#rows-the-source-no-longer-has).
+
 When to run one:
 
 - **On a schedule of its own,** such as weekly, beside the ordinary runs: it catches the row that arrived later than the overlap, which nothing else reports.
@@ -248,7 +256,27 @@ What to know:
 - **What it found is merged as any extract is.** A row whose key only compares as equal to the target's still stops the run and names `--reread`.
 - **The watermark it records** is the one an ordinary run would record, and the next ordinary run goes on from it.
 - **What was found is read again as one range of the watermark column,** from the lowest value found to the highest. Two rows found far apart make the run read every row between them; the rows the target already holds are then left out before the merge, and the closing line counts them.
-- **The run result has the numbers:** for each pipeline run `sweep`, with `compared`, `missing`, `different`, `ranges` and `ms`, absent where nothing was compared. They are not in scoot's records yet, so `status` does not show them.
+- **The run result has the numbers:** for each pipeline run `sweep`, with `compared`, `missing`, `different`, `not_at_source`, `ranges` and `ms`, absent where nothing was compared. They are not in scoot's records yet, so `status` does not show them.
+
+#### Rows the source no longer has
+
+A sweep reads the key of every source row, so it can also count the target's rows whose key is not among them, whatever their watermark value. Keys are compared as the target compares them: one that the source now writes in another case is not counted where the target's collation ignores case. The rows are counted and kept. After a sweep the target holds the source's rows and those counted, unless the source changed while the run was reading it.
+
+**The warning does not prove that a row was deleted.** Each of these looks the same to a sweep:
+
+- The row was deleted at the source.
+- The source purged it, as one that keeps only recent years does. The target may be the only place that still has it.
+- Its key was changed at the source. The row is loaded under its new key, and the old one stays beside it.
+- The source table was emptied, restored or replaced, or the pipeline now names another one.
+- Someone else wrote the row to the target.
+
+What to do about it:
+
+- **Nothing, where the source purges its history.** The count then grows with every purge.
+- **Look at the source where the count jumps,** before anything else: a table that is half empty by mistake shows here first.
+- **Run a [full refresh](authoring.md#full-refresh) where the rows must go.** Nothing else removes them: no sweep, no reread and no ordinary run does. It discards every row the source no longer has, purged ones too, and they cannot be read again.
+
+The warning changes neither the run's outcome nor its exit code, and nothing acts on the count. A pipeline that the sweep did not compare has no count.
 
 ### What one run recorded
 

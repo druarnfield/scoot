@@ -1,5 +1,7 @@
 sweeps: compares the key and changed_at of every row of dbo.orders with dw.stg.orders, and reads again those below the start of the read that are missing or differ
 --sweep has no effect on orders: this is the first run into dw.stg.orders, which reads every row
+dw.stg.orders holds 1,200 rows whose key the source no longer has: they were deleted or purged there, or their key was changed; they stay
+dw.stg.orders holds 1 row whose key the source no longer has: it was deleted or purged there, or its key was changed; it stays
 succeeded: merged 1,002 rows into dw.stg.orders: replaced 1,001 rows, added 1 in 4.2 s; left out 198 rows the target already holds; the sweep compared 150,000 rows in 476 ms: 1 missing, 1 different, read again in 1 range; the watermark on changed_at is 2026-12-21 09:00
 succeeded: merged 1,000 rows into dw.stg.orders: replaced 1,000 rows, added 0 in 4.2 s; the sweep compared 150,000 rows in 1 m 01 s: nothing is missing or different; the watermark on changed_at is 2026-12-21 09:00
 succeeded: merged 1,000 rows into dw.stg.orders: replaced 1,000 rows, added 0 in 4.2 s; the watermark on changed_at is 2026-12-21 09:00
