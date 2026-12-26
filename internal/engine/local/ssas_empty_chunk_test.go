@@ -1,7 +1,8 @@
 package local_test
 
-// An MDX statement that gives no row, as a chunk (#306) or whole (#308):
-// Analysis Services then leaves the columns of an axis out of the schema block.
+// An MDX statement that gives no row, as a chunk (#306, #309) or whole (#308):
+// Analysis Services then leaves the columns of an axis, or of both, out of the
+// schema block.
 
 import (
 	"fmt"
@@ -50,6 +51,7 @@ func (c *cube) sold(value string, regions ...string) {
 // EMPTY, as both server modes give them.
 var noRow = map[string]string{
 	"on rows":    xmlatest.MDXRowset(salesRows, salesMeasures),
+	"on both":    xmlatest.Rowset(nil),
 	"on columns": xmlatest.Rowset(salesRows), // members, and no value for any
 }
 
@@ -81,7 +83,7 @@ func TestAnMDXChunkWithNoRowIsAnEmptyChunk(t *testing.T) {
 		"the first and others": {[]string{"1", "3"}, []string{"north|month 2|2", "north|month 4|4"}},
 	} {
 		for nonEmpty := range noRow {
-			if name != "the first" && name != "several, first" {
+			if nonEmpty != "on both" && name != "the first" && name != "several, first" {
 				continue // the reader's tests have the rest
 			}
 			t.Run(name+", NON EMPTY "+nonEmpty, func(t *testing.T) {
@@ -173,7 +175,7 @@ func TestAnMDXChunkOfOtherColumnsIsRefused(t *testing.T) {
 // empty extract. Into a target that is there, append, group replace and merge
 // change nothing, and full fails, or empties the target when it allows that:
 // the target keeps its definition, though the schema block said only a part of
-// it. The next run with rows loads.
+// it or nothing. The next run with rows loads.
 func TestAnMDXExtractWithNoRowIsAnEmptyExtract(t *testing.T) {
 	t.Parallel()
 	const pinned = "rename: {\"[Region].[Region].[Region].[MEMBER_CAPTION]\": Area}\ncolumns: {Month: {type: nvarchar(20)}, Quantity: {type: int}}\n"
@@ -192,7 +194,7 @@ func TestAnMDXExtractWithNoRowIsAnEmptyExtract(t *testing.T) {
 		for nonEmpty := range noRow {
 			for _, chunked := range []bool{false, true} {
 				// Every strategy whole and in chunks, and one with every form.
-				if !tc.empties && !(nonEmpty == "on rows" && !chunked || nonEmpty == "on columns" && chunked) {
+				if !tc.empties && !(nonEmpty == "on rows" && !chunked || nonEmpty == "on both" && chunked) {
 					continue
 				}
 				t.Run(fmt.Sprintf("%s, NON EMPTY %s, chunked %t", name, nonEmpty, chunked), func(t *testing.T) {
@@ -244,7 +246,8 @@ func TestAnMDXExtractWithNoRowIsAnEmptyExtract(t *testing.T) {
 // On a first run nothing says the columns of the axis that is gone. Append
 // creates the empty target with the columns there are, and the next run with
 // rows adds the others. A strategy that needs one of them is refused, and the
-// error says that there was no row. The next run with rows loads.
+// error says that there was no row. With no column at all no target is made,
+// under any strategy. The next run with rows loads.
 func TestAFirstRunOfAnMDXPipelineWithNoRow(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
@@ -258,9 +261,10 @@ func TestAFirstRunOfAnMDXPipelineWithNoRow(t *testing.T) {
 		"full":                {"strategy: full\n", engine.FailEmptyExtract},
 		"full, empty allowed": {"strategy: full\nallow_empty: true\n", ""},
 	} {
-		for _, nonEmpty := range []string{"on rows"} {
+		for _, nonEmpty := range []string{"on rows", "on both"} {
 			for _, chunked := range []bool{false, true} {
-				if chunked && name != "append" && name != "merge" {
+				// With no column it is refused before the strategy is looked at.
+				if (nonEmpty == "on both" || chunked) && name != "append" && name != "merge" {
 					continue
 				}
 				t.Run(fmt.Sprintf("%s, NON EMPTY %s, chunked %t", name, nonEmpty, chunked), func(t *testing.T) {
@@ -276,6 +280,9 @@ func TestAFirstRunOfAnMDXPipelineWithNoRow(t *testing.T) {
 					c.unsold("1", nonEmpty)
 					c.unsold("2", nonEmpty)
 					code := tc.code
+					if nonEmpty == "on both" {
+						code = engine.BlockSourceMetadataFailed
+					}
 					if code != engine.FailEmptyExtract && code != "" {
 						says(t, blockedBy(t, c.plan(t), "sales", code).Block.Message, noRows, wayOut)
 					}
@@ -286,6 +293,9 @@ func TestAFirstRunOfAnMDXPipelineWithNoRow(t *testing.T) {
 						message := failedPipeline(t, result, err, code).Error.Message
 						if code != engine.FailEmptyExtract {
 							says(t, message, noRows, wayOut)
+						}
+						if nonEmpty == "on both" {
+							says(t, message, "no column", "no target")
 						}
 						if exists(t, c.f, "sales") {
 							t.Error("the target was created")
@@ -302,5 +312,43 @@ func TestAFirstRunOfAnMDXPipelineWithNoRow(t *testing.T) {
 				})
 			}
 		}
+	}
+}
+
+// With no column said, everything the target has stays, though the pipeline no
+// longer declares it, and nothing is a change in the definition history, which
+// records the type the source declared for each column. Two of the names would
+// be shortened if a server had given them.
+func TestAnMDXExtractWithNoRowAndNoColumnKeepsTheDefinitionWhole(t *testing.T) {
+	t.Parallel()
+	const (
+		full     = "strategy: full\nallow_empty: true\n"
+		declared = full + "rename: {\"[Measures].[Quantity]\": \"Sold[net]\", \"[Month].[Month].[Month].[MEMBER_CAPTION]\": \"In[month]\"}\n" +
+			"columns: {Region: {type: nvarchar(20), nullable: false}, \"In[month]\": {nullable: false}, \"Sold[net]\": {type: nvarchar(4000)}}\n"
+	)
+	for name, then := range map[string]string{"as declared": declared, "no longer declared": full} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			c := newCube(t, "")
+			c.mdxWhole(t, declared)
+			c.sold("2", "north")
+			result, err := c.run(t)
+			succeeded(t, result, err)
+			want := []string{"Region nvarchar(20) NOT NULL", "In[month] nvarchar(4000) NOT NULL", "Sold[net] nvarchar(4000) NULL"}
+
+			c.mdxWhole(t, then)
+			c.unsold("2", "on both")
+			if p := planned(t, c.plan(t), "sales"); p.Block != nil || len(p.DefinitionChanges) != 0 {
+				t.Errorf("plan shows block %+v and changes %+v, want none", p.Block, p.DefinitionChanges)
+			}
+			result, err = c.run(t)
+			succeeded(t, result, err)
+			if got := targetColumns(t, c.f, "sales"); !slices.Equal(got, want) {
+				t.Errorf("the target's columns are %q, want %q", got, want)
+			}
+			if entries := entriesOf(t, c.f, c.dir, "sales"); len(entries) != 1 {
+				t.Errorf("the definition history has %d entries, want the first alone; the last shows %s", len(entries), entryChanges(entries[0]))
+			}
+		})
 	}
 }

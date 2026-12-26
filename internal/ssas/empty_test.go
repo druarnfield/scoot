@@ -143,14 +143,15 @@ func TestEmptyMDXChunksOfDifferentColumnsAreRefused(t *testing.T) {
 // With every chunk empty and an axis gone from each, the extract has the
 // columns that any chunk said, those of the row axis first.
 func TestEmptyMDXChunksThatLackDifferentAxesAreOneEmptyExtract(t *testing.T) {
-	rowAxis := xmlatest.Rowset(regionAxis)
+	none, rowAxis := xmlatest.Rowset(nil), xmlatest.Rowset(regionAxis)
 	for name, tc := range map[string]struct {
 		replies []string
 		want    string
 	}{
-		"both, the row axis's said last":  {[]string{regionsSold(), rowAxis}, "[Region].[Region].[Region].[MEMBER_CAPTION], [Measures].[Quantity]"},
-		"both, the row axis's said first": {[]string{rowAxis, regionsSold()}, "[Region].[Region].[Region].[MEMBER_CAPTION], [Measures].[Quantity]"},
-		"one":                             {[]string{rowAxis, rowAxis}, "[Region].[Region].[Region].[MEMBER_CAPTION]"},
+		"both, the row axis's said last":  {[]string{regionsSold(), none, rowAxis}, "[Region].[Region].[Region].[MEMBER_CAPTION], [Measures].[Quantity]"},
+		"both, the row axis's said first": {[]string{rowAxis, regionsSold(), none}, "[Region].[Region].[Region].[MEMBER_CAPTION], [Measures].[Quantity]"},
+		"one":                             {[]string{rowAxis, none}, "[Region].[Region].[Region].[MEMBER_CAPTION]"},
+		"none":                            {[]string{none, none}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			srv := xmlatest.Start(t, xmlatest.Options{})

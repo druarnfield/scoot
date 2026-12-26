@@ -103,9 +103,9 @@ func TestVMAMergeLoadsAndReloadsTheRightRows(t *testing.T) {
 	}
 }
 
-// An MDX statement with no row from real SSAS servers of both modes (#306,
-// #308), by the product's category, of which the components have no internet
-// sales, with NON EMPTY on the row axis or on the column axis.
+// An MDX statement with no row from real SSAS servers of both modes (#306, #308,
+// #309), by the product's category, of which the components have no internet
+// sales, with NON EMPTY on the row axis, on both and on the column axis alone.
 // A chunk with no row, first and in the middle, is empty and the others load.
 // When every chunk is, or the whole statement has no row, a merge changes
 // nothing, a full pipeline fails, and one that allows an empty extract empties
@@ -132,7 +132,7 @@ func TestVMAnMDXStatementWithNoRowIsEmpty(t *testing.T) {
 		{xmlatest.Multidimensional, cube, "[subcategory, calendar year]", "integer, values: [1, 3]",
 			"integer, values: [2, 1, 3]", "integer, values: [1, 2, 3]", "integer, values: [2]", "2"},
 	} {
-		for name, on := range map[string][2]string{"on rows": {"", "NON EMPTY"}, "on columns": {"NON EMPTY", ""}} {
+		for name, on := range map[string][2]string{"on rows": {"", "NON EMPTY"}, "on both": {"NON EMPTY", "NON EMPTY"}, "on columns": {"NON EMPTY", ""}} {
 			t.Run(fmt.Sprintf("%s, NON EMPTY %s", s.mode, name), func(t *testing.T) {
 				c := &cubeOnVM{cube: cubeOn(t, xmlatest.OnVM(t, s.mode)), language: "mdx"}
 				statement := fmt.Sprintf(s.statement, on[0], on[1])

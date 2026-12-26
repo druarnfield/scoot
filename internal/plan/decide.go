@@ -52,7 +52,7 @@ type Source struct {
 	// chunks. The server names the columns of an axis only when it has a
 	// member, so the first FromTarget of Columns are the target's, which the
 	// extract lacks. With no target to take them from there are none of those,
-	// and Columns lacks some of the statement's.
+	// and Columns lacks some or all of the statement's.
 	NoRow      bool
 	FromTarget int
 }
@@ -230,6 +230,17 @@ func noRow(src Source) (is, run string) {
 	return src.Object + " returned no row", "run it once its statement returns a row"
 }
 
+// noColumn blocks a pipeline that nothing names a column of: its MDX statement
+// has no row and no column, and there is no target to take them from.
+func noColumn(in Input) Decision {
+	if !in.Source.NoRow || len(in.Source.Columns) > 0 {
+		return Decision{}
+	}
+	is, run := noRow(in.Source)
+	return blocked(engine.BlockSourceMetadataFailed,
+		"%s, and the server named no column of it: scoot has no target %s to take the columns from, and cannot create one with no column; %s", is, in.Target.Name, run)
+}
+
 // takeFromTarget makes each column of the definition that was taken from the
 // target what it is there, unless a rename that is new names it otherwise.
 func takeFromTarget(in Input, def definition.Definition) {
@@ -277,6 +288,9 @@ func decide(in Input) Decision {
 		for i, name := range names {
 			src.Columns[i].Name = name
 		}
+	}
+	if d := noColumn(in); d.Block != nil {
+		return d
 	}
 	derive := definition.FromSQLServerTable
 	switch {

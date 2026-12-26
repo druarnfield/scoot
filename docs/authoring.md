@@ -541,11 +541,11 @@ Member columns and member properties are always `xsd:string`, whatever the key's
 
 ### An MDX statement with no row
 
-Analysis Services names the columns of an axis only when it has a member. An MDX result with no row therefore lacks the columns of its row axis or those of its column axis, by where the statement has `NON EMPTY`. Tried in both server modes.
+Analysis Services names the columns of an axis only when it has a member. An MDX result with no row therefore lacks the columns of its row axis, those of its column axis, or both, by where the statement has `NON EMPTY`. Tried in both server modes.
 
 - An MDX statement with no row, or every chunk of which has none, is an empty extract, and each strategy treats it as in the table under [Strategies](#strategies). The columns it lacks are taken from the target, which keeps its definition: `full` with `allow_empty: true` empties the target and keeps every column of it. A column taken out of the statement goes with the next extract that has a row.
-- On a first run there is no target to take columns from. `group_replace` and `merge` are refused until there is a row, and so is a `columns` or `rename` entry for a column the result lacks. `append`, and `full` with `allow_empty: true`, create the target with the columns there are, and the next run with rows brings the others.
-- `NON EMPTY` on the row axis is safe. On both axes a result with no row has no column at all, and the pipeline run fails: take it off the column axis. On the column axis alone it is safe with one measure. With several it leaves out a measure that has no value in the whole result, though others have: such a chunk has rows and other columns than the rest, and fails the extract, and without `chunks` the measure is gone from the target's definition. Leave it off the column axis there.
+- On a first run there is no target to take columns from. `group_replace` and `merge` are refused until there is a row, and so is a `columns` or `rename` entry for a column the result lacks. `append`, and `full` with `allow_empty: true`, create the target with the columns there are, and the next run with rows brings the others. When the result has no column at all, no target is made, and the pipeline is blocked with `source_metadata_failed`.
+- `NON EMPTY` on the row axis is safe. On the column axis it is safe with one measure. With several it leaves out a measure that has no value in the whole result, though others have: such a chunk has rows and other columns than the rest, and fails the extract, and without `chunks` the measure is gone from the target's definition. Leave it off the column axis there.
 
 ### Row order
 

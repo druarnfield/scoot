@@ -203,7 +203,7 @@ func TestDocsCoverTheSSASSource(t *testing.T) {
 			"guard is no substitute":     {"no substitute for a read-only account", "administrator"},
 			"first chunk fixes columns":  {"first chunk value", "bigint", "invalid_chunk_values"},
 			"an empty MDX chunk":         {"A chunk with no row is an empty chunk", "The first chunk value with a row does", "the same for every chunk value"},
-			"an MDX result with no row":  {"which keeps its definition", "`NON EMPTY` on the row axis is safe"},
+			"an MDX result with no row":  {"which keeps its definition", "no target is made", "`NON EMPTY` on the row axis is safe"},
 			"raw placeholder":            {"only inside a member key"},
 			"date forms tried":           {"each selected its one date"},
 			"undeclared overrides":       {"as the server printed it", "Date cells only"},

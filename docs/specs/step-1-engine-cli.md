@@ -679,7 +679,7 @@ The text table shows `SKIPPED` or `BLOCKED` in the action column from the outcom
 | `definition_change_needs_full_refresh` | Under append, group replace or merge: a column removed, or a type, length, precision or nullability changed |
 | `source_unreachable` | The pipeline's source could not be connected to |
 | `column_name_collision`, `rename_column_missing`, `invalid_chunk_values` | SSAS only, added by #123: two server column names shorten to one (names both); a `rename` key matches no column; a values statement returned none, a duplicate or a NULL |
-| `source_metadata_failed` | The source connected but its metadata could not be read: a source object that does not exist or cannot be seen, a query the source rejects, a missing privilege. Carries the source's error text. |
+| `source_metadata_failed` | The source connected but its metadata could not be read: a source object that does not exist or cannot be seen, a query the source rejects, a missing privilege. Carries the source's error text. Also an MDX statement with no row and no column, when there is no target to take the columns from (#309) |
 | `refused_type` | A source type on a refused list, `datetimeoffset` included; in an Oracle query result, a DuckDB type not in the mapping table |
 | `code_page_string_in_query` | A SQL Server query result with a non-`_UTF8` `char`, `varchar` or `text` column |
 | `multi_byte_code_page_override` | A `char` / `varchar` override where the target database's default code page is multi-byte |
