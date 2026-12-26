@@ -42,26 +42,20 @@ func TestMeasureMergeKeyTableOfASweep(t *testing.T) {
 	defer func() {
 		t.Logf("the statements on a key table of %d rows, 1%% changed together, %d rounds, in seconds:\n| Key, target and key table | Hint | Index built | One row for each key | Comparison and ranges | Rows not at source | Together |\n|---|---|---|---|---|---|---|\n%s", rows, rounds, lines)
 	}()
-	for _, key := range []string{"order_id", "order_code"} {
-		for _, layout := range layouts(key)[:2] {
-			t.Run(key+", "+layout.name, func(t *testing.T) {
-				k := &keyTables{t: t, d: d, rows: rows, key: key}
-				k.make(layout.index != "")
-				defer k.drop()
-				// A hash join alone, the hint tried for #307, is not among
-				// them: SQL Server has no plan for the comparison with it
-				// and refuses the statement (error 8622).
-				for _, c := range []keyTableCase{
-					{"no index", false, asBuilt}, {"no index", false, ""},
-					{"index on the key", true, asBuilt}, {"index on the key", true, ""},
-				} {
-					line := k.measure(c, rounds)
-					line = fmt.Sprintf("| %s, %s, %s | %s", key, layout.name, c.name, line)
-					t.Log(line)
-					lines += line + "\n"
-				}
-			})
-		}
+	for _, on := range furthestApart() {
+		t.Run(on.key+", "+on.layout.name, func(t *testing.T) {
+			k := &keyTables{t: t, d: d, rows: rows, key: on.key}
+			k.make(on.layout.index != "")
+			defer k.drop()
+			// A hash join alone, the hint tried for #307, is not among them:
+			// SQL Server has no plan for the comparison with it and refuses
+			// the statement (error 8622).
+			for _, c := range []keyTableCase{{"no index", false, asBuilt}, {"no index", false, ""}, {"index on the key", true, asBuilt}} {
+				line := fmt.Sprintf("| %s, %s, %s | %s", on.key, on.layout.name, c.name, k.measure(c, rounds))
+				t.Log(line)
+				lines += line + "\n"
+			}
+		})
 	}
 }
 

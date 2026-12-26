@@ -171,6 +171,18 @@ func TestMeasureMergeUnderASweep(t *testing.T) {
 	}
 }
 
+// keyAndLayout is a kind of target.
+type keyAndLayout struct {
+	key    string
+	layout layout
+}
+
+// furthestApart are the two targets that differ most: a heap with a key of
+// whole numbers, and an index on a key of text.
+func furthestApart() []keyAndLayout {
+	return []keyAndLayout{{"order_id", layouts("order_id")[0]}, {"order_code", layouts("order_code")[1]}}
+}
+
 // TestMeasureMergeRereadBesideASweep times the other way to load what a sweep
 // finds, a reread, on the two targets furthest apart. It has a test of its own
 // because one takes many times as long as a sweep.
@@ -180,10 +192,7 @@ func TestMeasureMergeRereadBesideASweep(t *testing.T) {
 	b.keepsPlans()
 	figures := table{columns: []string{"read", "load", "keys only alike", "delete", "insert", "locked", "whole run"}}
 	defer figures.log(t, fmt.Sprintf("rereads of %d rows, %d rounds", rows, rounds))
-	for _, on := range []struct {
-		key    string
-		layout layout
-	}{{"order_id", layouts("order_id")[0]}, {"order_code", layouts("order_code")[1]}} {
+	for _, on := range furthestApart() {
 		t.Run(on.key, func(t *testing.T) {
 			t.Run(on.layout.name, func(t *testing.T) {
 				b.on(t).sweeps("reread_by_"+on.key, on.key, on.layout, rereadCases(rows), rounds, &figures)

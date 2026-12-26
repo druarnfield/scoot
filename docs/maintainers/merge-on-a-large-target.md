@@ -25,8 +25,9 @@ That is all of it, and takes hours. Without variables, `make measure-merge` trie
 | `ROWS` | 100,000 | Rows of the source and the target, a multiple of 10,000 |
 | `ROUNDS` | 1 | How often each case is counted, after a first time that is not. 0 counts that first time alone |
 | `CHANGED` | all | The percentages to measure, of `0.1 1 10`, and `100` for the newest version of each key |
-| `MEASURE` | `IntoATarget/plain,_scattered` | A `go test -run` pattern: `IntoATarget`, `BesideFull`, `KeepingTheNewest`, `ReadOfASQLServerSource`, `ReadOfAnOracleSource`, `UnderASweep`, or a case within one, such as `IntoATarget/tested,_scattered/index_on_the_key` |
-| `MEASURE_LIMIT` | 12h | How long it may go on. A minute before the end the run under way is cancelled, and the measurement drops its databases and fails |
+| `MEASURE` | `IntoATarget/plain,_scattered` | A `go test -run` pattern: `IntoATarget`, `BesideFull`, `KeepingTheNewest`, `ReadOfASQLServerSource`, `ReadOfAnOracleSource`, [those of a sweep](#measuring-a-sweep), or a case within one, such as `IntoATarget/tested,_scattered/index_on_the_key` |
+| `CASES` | all | For `UnderASweep`, a regular expression that a case's name must match, such as `scattered` |
+| `MEASURE_LIMIT` | 12h | How long it may go on. A minute before the end, and 4 more for ten million rows, the run under way is cancelled, and the measurement drops its databases and fails |
 
 - **The memory needs a set of test databases of its own,** which `DATABASE_SET=2` is. Give both on every `make` call: without the memory, `make` stops, because it would put the server back to 3 GB.
 - **It stops on a server that is too small:** one with less memory than eight times the table. Such a server times its disk.
@@ -283,6 +284,29 @@ Before it was mended, SQL Server expected the comparison to find nothing and joi
 In a second round at 150,000 rows the comparison took 1.12 seconds with the same plan, probably because the rows the first had loaded again stood where the scans met them sooner.
 
 The pages grow with the square of the rows: at ten million they would be 400 times those of 500,000. **It may be what made the prototype's run on 500,000 rows slow;** that was not tried. The comparison now ends in `OPTION (HASH JOIN, MERGE JOIN)`, which leaves SQL Server any plan but that one. The price is a second scan of the target where a target with an index on the key was sought: 11,803 pages in place of 7,246 at 150,000 rows with a key of text.
+
+## Measuring a sweep
+
+```sh
+SCOOT_TEST_MSSQL_MEMORY_MB=16384 make measure-sweep-large DATABASE_SET=2
+```
+
+That is all of it, at ten million rows and three rounds, one part after the other. `SHORT=1` is the two targets furthest apart, a heap with a key of whole numbers and an index on a key of text, with the cases that decide most. It stops by itself after `LARGE_MINUTES`, 1440 for all of it and 180 for the short one, and no single run goes on for more than an hour. A part that fails leaves the others to run, and the command then fails at its end and names it. What a stopped part had measured is printed.
+
+| Part | What it measures |
+|---|---|
+| `UnderASweep` | Whole runs on six targets: a heap, an index on the key and one that starts with the date, each with a key of whole numbers and of text. The cases are below |
+| `RereadBesideASweep` | The rows of the two cases of 1% missing, loaded by a reread in place of a sweep, on the two targets furthest apart |
+| `BesideFull` | `full` on three targets |
+| `SourceOfASweepOnSQLServer`, `SourceOfASweepOnOracle` | The read of every key, and the ordinary read with ranges beside it, 1, 200, and 1,000 on SQL Server or 50 on Oracle: without an index, with one on the watermark, and with one that holds the key as well; from the table, from a query of it, and from a query with a filter on a column that no index holds |
+| `KeyTableOfASweep` | Scoot's own statements on a key table, as they are, without their hint, and with a clustered index on the key table, which scoot does not make, on the two targets furthest apart |
+| `LogOfASweep` | One sweep of each key into a database in `FULL` recovery, for what the key table writes to the log |
+
+`LARGE_PARTS` names the parts to run, and `ROWS` and `ROUNDS` are as for `make measure-merge`, which runs one part by itself with `MEASURE`.
+
+**The cases of `UnderASweep`.** An ordinary run; nothing missing; 0.1% and 1% missing together, and 1% changed together; 0.1% and 1% missing scattered; 200 rows missing in 200 places; a target with 1% more rows, whose keys the source does not have; and an ordinary merge of the rows that the sweep of 1% loads, together and scattered, which reads a view of only those.
+
+The key table's size and what is written to the log are read from the target's database ten times a second during each run.
 
 ## What was not measured
 

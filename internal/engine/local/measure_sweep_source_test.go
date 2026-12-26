@@ -61,11 +61,12 @@ func keyReads() []asked {
 
 // rangedReads are the ordinary read by itself and with ranges: as many rows in
 // one range as in many, to tell what the number of ranges costs from what the
-// rows do.
-func rangedReads(rows int) []asked {
+// rows do. other is a number of ranges besides the 200 a sweep has at most. A range holds two rows at least: of one with both ends alike Oracle
+// makes a single comparison, which cost it a fraction of a range's two.
+func rangedReads(rows, other int) []asked {
 	of := []asked{{name: "the last 0.1%"}}
-	for _, r := range []struct{ thousandths, ranges int }{{1, 1}, {10, 1}, {1, 200}, {10, 200}, {1, 1000}} {
-		per := max(1, rows/1000*r.thousandths/r.ranges)
+	for _, r := range []struct{ thousandths, ranges int }{{1, 1}, {10, 1}, {1, 200}, {10, 200}, {1, other}} {
+		per := max(2, rows/1000*r.thousandths/r.ranges)
 		of = append(of, asked{name: "and " + percent(r.thousandths) + " in " + numtext.Count(int64(r.ranges), "range"), ranges: r.ranges, per: per})
 	}
 	return of
@@ -82,6 +83,8 @@ type sweptSource struct {
 	index             func(columns string)
 	ready             func()
 	plan              func(a asked) string
+	// other is the number of ranges to try besides 200.
+	other int
 }
 
 // TestMeasureMergeSourceOfASweepOnSQLServer asks a SQL Server source.
@@ -91,7 +94,7 @@ func TestMeasureMergeSourceOfASweepOnSQLServer(t *testing.T) {
 	roomy(t, d, rows)
 	orders(t, d, rows)
 	sweptReads(t, rows, rounds, sweptSource{
-		project: sqlServerOrders(d), table: "dbo.orders",
+		project: sqlServerOrders(d), table: "dbo.orders", other: 1000,
 		// A query must cast a code-page string itself.
 		passing:  sqlServerOrdersQuery,
 		filtered: sqlServerOrdersQuery + " WHERE o.quantity > 0",
@@ -116,13 +119,23 @@ func TestMeasureMergeSourceOfASweepOnOracle(t *testing.T) {
 	object, src := oracleOrders(t, o, rows)
 	query := "SELECT o.* FROM " + object + " o"
 	sweptReads(t, rows, rounds, sweptSource{
+		// Fewer than 200, not more: 1,000 took it a minute at 300,000 rows,
+		// and without an index that time grows with the rows.
+		other:   50,
 		project: src, table: object, passing: query, filtered: query + " WHERE o.QUANTITY > 0",
-		index: indexOracle(o, object), ready: func() { o.Admin("ALTER SYSTEM FLUSH BUFFER_CACHE") },
+		index: indexOracle(o, object), ready: func() {
+			o.Admin("ALTER SYSTEM FLUSH BUFFER_CACHE")
+			// The ranges of each sweep are others, so Oracle has never seen
+			// its statement before.
+			o.Admin("ALTER SYSTEM FLUSH SHARED_POOL")
+		},
 		plan: func(a asked) string {
+			pattern := `%` + o.Name("ORDERS") + `%WHERE "CHANGED_AT" >=%`
 			if len(a.only) > 0 {
-				return planKeptByOracle(o, `SELECT "`+a.only[0]+`", "CHANGED_AT" FROM%`+o.Name("ORDERS")+`%`)
+				pattern = `SELECT "` + a.only[0] + `", "CHANGED_AT" FROM%` + o.Name("ORDERS") + `%`
 			}
-			return planKeptByOracle(o, `%`+o.Name("ORDERS")+`%WHERE "CHANGED_AT" >=%`)
+			t.Logf("%s: %s", a.name, spentByOracle(o, pattern))
+			return planKeptByOracle(o, pattern)
 		},
 	})
 }
@@ -137,14 +150,15 @@ func sweptReads(t *testing.T, rows, rounds int, src sweptSource) {
 	}()
 	table, passing, filtered := extract.Query{Object: src.table}, extract.Query{Statement: src.passing, Startable: true}, extract.Query{Statement: src.filtered, Startable: true}
 	names := map[string]string{src.table: "the table", src.passing: "a query of the table", src.filtered: "a query with a filter"}
-	keys, ranged := keyReads(), rangedReads(rows)
+	keys, ranged := keyReads(), rangedReads(rows, src.other)
 	for _, with := range []struct {
 		index string
 		reads []asked
 		from  []extract.Query
 	}{
 		{"", append(slices.Clone(keys), ranged...), []extract.Query{table}},
-		{"CHANGED_AT", append(slices.Clone(keys), ranged...), []extract.Query{table, passing, filtered}},
+		{"CHANGED_AT", append(slices.Clone(keys), ranged...), []extract.Query{table, passing}},
+		{"CHANGED_AT", keys, []extract.Query{filtered}},
 		{"CHANGED_AT, ORDER_ID", keys[:1], []extract.Query{table, passing, filtered}},
 		{"CHANGED_AT, ORDER_CODE", append(slices.Clone(keys[1:]), ranged...), []extract.Query{table}},
 		{"CHANGED_AT, ORDER_CODE", keys[1:], []extract.Query{passing, filtered}},
@@ -224,6 +238,17 @@ func planKeptByOracle(o *testdb.OracleFixture, pattern string) string {
 	return folded(how)
 }
 
+// spentByOracle is what the last statement LIKE the pattern took of Oracle's
+// time in all, and how much of it went on making its plan.
+func spentByOracle(o *testdb.OracleFixture, pattern string) string {
+	rows := o.Query(fmt.Sprintf(`SELECT 'Oracle spent ' || TO_CHAR(ELAPSED_TIME / 1e6, 'FM99990.00') || ' s, of them ' || TO_CHAR(AVG_HARD_PARSE_TIME / 1e6, 'FM99990.00') || ' s to make the plan'
+		FROM (SELECT ELAPSED_TIME, AVG_HARD_PARSE_TIME FROM V$SQLSTATS WHERE SQL_FULLTEXT LIKE '%s' AND SQL_TEXT NOT LIKE '%%V$SQL%%' AND SQL_FULLTEXT NOT LIKE '%%WHERE 1 = 0' ORDER BY LAST_ACTIVE_TIME DESC) WHERE ROWNUM = 1`, pattern))
+	if len(rows) == 0 {
+		return "Oracle kept nothing of the statement"
+	}
+	return fmt.Sprint(rows[0][0])
+}
+
 // folded is a plan's steps on one line, a step that comes again counted where
 // it came first.
 func folded(steps []string) string {
@@ -256,7 +281,7 @@ func TestAPlanSaysOnceWhatItDoesManyTimes(t *testing.T) {
 func TestTheRangesOfAMeasuredReadLieApart(t *testing.T) {
 	t.Parallel()
 	const rows = 10_000
-	for _, a := range rangedReads(rows) {
+	for _, a := range rangedReads(rows, 1000) {
 		last := ""
 		for i, r := range a.also(rows) {
 			if r.Low <= last || r.High < r.Low {

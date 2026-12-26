@@ -293,7 +293,7 @@ measure-sweep: MEASURE_LIMIT = 30m
 measure-sweep: CASES = ^(an ordinary run|nothing missing|1% missing together|1% changed together|1% missing scattered)$$
 measure-sweep: databases
 	@set -e; for rows in $(ROWS); do for key in order_id order_code; do \
-	  $(MAKE) --no-print-directory measure-merge ROWS=$$rows ROUNDS=$(ROUNDS) MEASURE_LIMIT=$(MEASURE_LIMIT) CASES='$(CASES)' MEASURE="UnderASweep/$$key/(heap|index_on_the_key$$)"; \
+	  $(MAKE) --no-print-directory measure-merge ROWS=$$rows ROUNDS=$(ROUNDS) MEASURE_LIMIT=$(MEASURE_LIMIT) CASES='$(CASES)' MEASURE="UnderASweep/$$key/(heap|index_on_the_key)"; \
 	done; done
 
 ## measure-sweep-large: a sweep of ten million rows, part by part: every target and amount missing, rereads and `full` beside it, what it asks of a SQL Server and an Oracle source, its key table and its log (docs/maintainers/merge-on-a-large-target.md). It takes hours, and stops by itself after LARGE_MINUTES; SHORT=1 is the two targets furthest apart and the cases that decide most: SCOOT_TEST_MSSQL_MEMORY_MB=16384 make measure-sweep-large DATABASE_SET=2
@@ -301,13 +301,15 @@ SHORT ?=
 measure-sweep-large: ROWS = 10000000
 measure-sweep-large: ROUNDS = 3
 ifeq ($(SHORT),)
-LARGE_MINUTES ?= 720
+LARGE_MINUTES ?= 1440
 measure-sweep-large: CASES =
-LARGE_PARTS ?= UnderASweep/order_id UnderASweep/order_code SourceOfASweepOnSQLServer SourceOfASweepOnOracle KeyTableOfASweep LogOfASweep BesideFull RereadBesideASweep
+# The two targets furthest apart come first, and the longest parts last.
+LARGE_PARTS ?= UnderASweep/order_id/heap UnderASweep/order_code/index_on_the_key SourceOfASweepOnSQLServer SourceOfASweepOnOracle KeyTableOfASweep LogOfASweep BesideFull \
+  UnderASweep/order_id/index UnderASweep/order_code/(heap|index_on_the_date) RereadBesideASweep
 else
-LARGE_MINUTES ?= 150
+LARGE_MINUTES ?= 180
 measure-sweep-large: CASES = ^(an ordinary run|nothing missing|1% missing together|1% missing scattered|1% missing together, a merge of the same rows)$$
-LARGE_PARTS ?= UnderASweep/order_id/heap UnderASweep/order_code/index_on_the_key$$
+LARGE_PARTS ?= UnderASweep/order_id/heap UnderASweep/order_code/index_on_the_key
 endif
 # A part that fails or runs out of time leaves the others to run, while there
 # is time, and the whole fails at its end.
