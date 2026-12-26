@@ -894,3 +894,40 @@ func TestASweepDropsNoRowAtTheStartThatAnOverrideRoundsBelowIt(t *testing.T) {
 		t.Errorf("the change summary is %s, want 2 2 1 null", got)
 	}
 }
+
+// A sweep reads the target a few times over however many rows it finds. The
+// server once chose to scan a heap for each row that was different, since it
+// expected none (#330). What is found is the same, also where the target holds
+// a key on two rows that a hand put there: a row the target holds with its
+// watermark value is not different.
+func TestASweepDoesNotReadAHeapOnceForEachRowItFinds(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	src, dst := f.Table("src"), f.Table("dst")
+	changedRows(f, "(20000, N'a', '2026-02-01T00:00:00')")
+	f.Exec("INSERT INTO " + src + " SELECT TOP (19999) n, N'a', DATEADD(minute, n, '2026-01-01') FROM (SELECT ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS n FROM sys.all_objects a CROSS JOIN sys.all_objects b) AS v")
+	dir := projectOf(t, f, map[string]string{"dst": watermarkPipeline(f, "src", "dst", "changed_at")})
+	first, _, err := runIn(t, f, dir)
+	succeeded(t, first, err)
+
+	// 400 rows that are different, 30 that are missing, and one the target
+	// holds twice, once as the source has it.
+	f.Exec("UPDATE " + dst + " SET changed_at = DATEADD(second, -1, changed_at) WHERE id BETWEEN 5001 AND 5400; " +
+		"DELETE " + dst + " WHERE id BETWEEN 6001 AND 6030; " +
+		"INSERT INTO " + dst + " SELECT id, N'b', DATEADD(second, -1, changed_at) FROM " + src + " WHERE id = 7000")
+	result, _, err := sweep(t, f, dir)
+	p := succeeded(t, result, err)
+	if got := found(p); got != "20000 compared, 30 missing, 400 different, 1 ranges" {
+		t.Errorf("the sweep found: %s", got)
+	}
+
+	cost := f.Query("SELECT s.last_logical_reads, (SELECT SUM(used_page_count) FROM sys.dm_db_partition_stats WHERE object_id = OBJECT_ID(N'" + dst + "')) " +
+		"FROM sys.dm_exec_query_stats AS s CROSS APPLY sys.dm_exec_sql_text(s.sql_handle) AS x " +
+		"WHERE x.text LIKE N'SELECT COUNT[_]BIG(*), COALESCE(SUM(v.missing)%" + f.Schema + "%'")
+	if len(cost) != 1 {
+		t.Fatalf("the server tells of %d comparisons, want 1", len(cost))
+	}
+	if read, pages := mssql.Int(cost[0][0]), mssql.Int(cost[0][1]); read > 20*pages {
+		t.Errorf("the comparison read %d pages of a target of %d: it read the target once for each row it found", read, pages)
+	}
+}

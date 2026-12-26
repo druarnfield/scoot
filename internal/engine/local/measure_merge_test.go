@@ -214,7 +214,7 @@ func (b *bench) listen(on bool) {
 	b.t.Helper()
 	statement := fmt.Sprintf("IF EXISTS (SELECT 1 FROM sys.server_event_sessions WHERE name = %s) DROP EVENT SESSION %s ON SERVER", sqltext.NString(b.session), sqltext.Bracket(b.session))
 	if on {
-		only := fmt.Sprintf(" (ACTION (sqlserver.session_id) WHERE sqlserver.database_name = %s AND sqlserver.client_app_name <> N'scoot testdb')", sqltext.NString(b.dst.Database()))
+		only := fmt.Sprintf(" (ACTION (sqlserver.session_id) WHERE (sqlserver.database_name = %s OR sqlserver.database_name = %s) AND sqlserver.client_app_name <> N'scoot testdb')", sqltext.NString(b.dst.Database()), sqltext.NString(b.src.Database()))
 		statement += fmt.Sprintf("; CREATE EVENT SESSION %s ON SERVER ADD EVENT sqlserver.sql_batch_completed%s, ADD EVENT sqlserver.commit_tran_completed%[2]s ADD TARGET package0.ring_buffer WITH (MAX_DISPATCH_LATENCY = 1 SECONDS, EVENT_RETENTION_MODE = NO_EVENT_LOSS); ALTER EVENT SESSION %[1]s ON SERVER STATE = START",
 			sqltext.Bracket(b.session), only)
 	}
@@ -234,9 +234,33 @@ func (b *bench) project(name, pipeline string) string {
 	})
 }
 
-// The parts of a pipeline run that are one statement on the target's server,
-// each with what tells it.
-var parts = []struct{ name, text string }{
+// part is a part of a pipeline run that is one statement on the server, or one
+// for each connection of a load.
+type part struct {
+	name string
+	// text tells the statement: what it holds, with a % for what may stand
+	// between.
+	text string
+}
+
+// is reports whether a statement is the part's.
+func (p part) is(statement string) bool {
+	for _, piece := range strings.Split(p.text, "%") {
+		at := strings.Index(statement, piece)
+		if at < 0 {
+			return false
+		}
+		statement = statement[at+len(piece):]
+	}
+	return true
+}
+
+// pattern is the same for LIKE.
+func (p part) pattern() string { return "%" + strings.ReplaceAll(p.text, "[", "[[]") + "%" }
+
+// The parts, of which a statement is the first that fits: those of a sweep's
+// key table come before those of the load table.
+var parts = append(slices.Clone(sweepParts), []part{
 	{"key in two ways", "WITH f AS (SELECT"},
 	{"older versions", "DELETE v FROM"},
 	{"one row a key", "HAVING COUNT_BIG(*) > 1"},
@@ -246,12 +270,41 @@ var parts = []struct{ name, text string }{
 	{"delete", "DELETE t FROM"},
 	{"insert", ") SELECT [order_id]"},
 	{"truncate", "TRUNCATE TABLE"},
+	{"read", "[version_code] FROM %[orders]"},
+}...)
+
+// sweepParts are the parts only a sweep has: the read of every key, the fill
+// of the key table, its test for one row for each key, the comparison with the
+// target, and the delete of what a range brought in that the target holds.
+var sweepParts = []part{
+	{"key read", "[order_%], [changed_at] FROM %[orders]"},
+	{"key fill", "INSERT BULK %$keys]"},
+	{"one source row a key", "$keys] AS l GROUP BY % HAVING COUNT_BIG(*) > 1"},
+	{"comparison", "SUM(v.missing)%$keys] AS k"},
+	{"drop what is held", "DELETE l FROM"},
 }
 
-// turn is one timed run: each part's time, and the pages it read.
+// turn is one timed run: each part's time, the pages it read, and the time all
+// its threads were on a processor, which a busy machine changes little.
 type turn struct {
 	took  map[string]time.Duration
 	pages map[string]int64
+	cpu   map[string]time.Duration
+	// swept is what a sweep compared and found.
+	swept *engine.RunSweep
+	// waited is what the server's sessions waited for longest.
+	waited string
+}
+
+// inTime is a context for one run: an hour at most, and less where the whole
+// measurement ends before that, so that it stops by itself, says which run it
+// stopped in and drops its databases.
+func (b *bench) inTime() (context.Context, context.CancelFunc) {
+	limit := time.Hour
+	if end, limited := b.t.Deadline(); limited {
+		limit = min(limit, time.Until(end)-time.Minute)
+	}
+	return context.WithTimeout(context.Background(), limit)
 }
 
 // run makes one run with nothing of either database in memory, checks that it
@@ -260,8 +313,9 @@ func (b *bench) run(req engine.RunRequest, rows, inserted int) turn {
 	b.t.Helper()
 	cold(b.t, b.src, b.dst)
 	b.listen(true)
+	waited := b.waits()
 	var eng engine.Engine = local.New(engine.Options{LookupEnv: env(b.f.Env())})
-	ctx, cancel := context.WithTimeout(context.Background(), time.Hour)
+	ctx, cancel := b.inTime()
 	defer cancel()
 	result, err := eng.Run(ctx, req)
 	everySucceeded(b.t, result, err)
@@ -270,7 +324,7 @@ func (b *bench) run(req engine.RunRequest, rows, inserted int) turn {
 		b.t.Fatalf("%s read %d rows and inserted %d, want %d and %d", p.Pipeline, *p.RowsExtracted, *p.RowsInserted, rows, inserted)
 	}
 	ms := func(n *int64) time.Duration { return time.Duration(*n) * time.Millisecond }
-	of := turn{pages: map[string]int64{}, took: map[string]time.Duration{
+	of := turn{swept: p.Sweep, waited: waitedMost(waited, b.waits()), pages: map[string]int64{}, cpu: map[string]time.Duration{}, took: map[string]time.Duration{
 		"extract": ms(p.ExtractMS), "check": ms(p.CheckMS), "load": ms(p.LoadMS), "apply": ms(p.ApplyMS), "whole run": time.Duration(result.DurationMS) * time.Millisecond,
 	}}
 	b.server(&of)
@@ -299,9 +353,10 @@ func (b *bench) told(of *turn) bool {
 	JOIN sys.dm_xe_sessions AS s ON s.address = t.event_session_address WHERE s.name = ` + sqltext.NString(b.session) + `);
 SELECT e.value('@name', 'nvarchar(60)'), DATEDIFF_BIG(microsecond, '2026-01-01', e.value('@timestamp', 'datetime2(6)')),
 	e.value('(action[@name="session_id"]/value)[1]', 'bigint'), ISNULL(e.value('(data[@name="duration"]/value)[1]', 'bigint'), 0),
-	ISNULL(e.value('(data[@name="logical_reads"]/value)[1]', 'bigint'), 0), ISNULL(e.value('(data[@name="batch_text"]/value)[1]', 'nvarchar(max)'), N'')
+	ISNULL(e.value('(data[@name="logical_reads"]/value)[1]', 'bigint'), 0), ISNULL(e.value('(data[@name="batch_text"]/value)[1]', 'nvarchar(max)'), N''),
+	ISNULL(e.value('(data[@name="cpu_time"]/value)[1]', 'bigint'), 0)
 FROM @heard.nodes('RingBufferTarget/event') AS n (e) ORDER BY 2`)
-	took, pages := map[string]time.Duration{}, map[string]int64{}
+	took, pages, cpu, began := map[string]time.Duration{}, map[string]int64{}, map[string]time.Duration{}, map[string]int64{}
 	var session, locked, freed int64
 	for _, ev := range events {
 		at, by, lasted, text := mssql.Int(ev[1]), mssql.Int(ev[2]), mssql.Int(ev[3]), mssql.String(ev[5])
@@ -312,11 +367,17 @@ FROM @heard.nodes('RingBufferTarget/event') AS n (e) ORDER BY 2`)
 			continue
 		}
 		for _, part := range parts {
-			if !strings.Contains(text, part.text) {
+			if !part.is(text) {
 				continue
 			}
-			took[part.name] += time.Duration(lasted) * time.Microsecond
+			// A load's connections work side by side: the part lasts from the
+			// first one's start to the last one's end.
+			if first, more := began[part.name]; !more || at-lasted < first {
+				began[part.name] = at - lasted
+			}
+			took[part.name] = max(took[part.name], time.Duration(at-began[part.name])*time.Microsecond)
 			pages[part.name] += mssql.Int(ev[4])
+			cpu[part.name] += time.Duration(mssql.Int(ev[6])) * time.Microsecond
 			if part.name == "delete" || part.name == "truncate" {
 				session, locked = by, at-lasted
 			}
@@ -329,6 +390,7 @@ FROM @heard.nodes('RingBufferTarget/event') AS n (e) ORDER BY 2`)
 	took["locked"] = time.Duration(freed-locked) * time.Microsecond
 	maps.Copy(of.took, took)
 	maps.Copy(of.pages, pages)
+	maps.Copy(of.cpu, cpu)
 	return true
 }
 
@@ -352,12 +414,15 @@ type table struct {
 
 func (tb *table) add(t *testing.T, name string, turns []turn) {
 	t.Helper()
-	line, pages := "| "+name, ""
+	line, pages, cpu := "| "+name, "", ""
 	for _, column := range tb.columns {
-		var took []time.Duration
+		var took, busy []time.Duration
 		for _, one := range turns {
 			if d, sent := one.took[column]; sent {
 				took = append(took, d)
+			}
+			if d, sent := one.cpu[column]; sent {
+				busy = append(busy, d)
 			}
 		}
 		if len(took) == 0 {
@@ -367,10 +432,11 @@ func (tb *table) add(t *testing.T, name string, turns []turn) {
 		line += " | " + spread(took)
 		if n, sent := turns[len(turns)-1].pages[column]; sent {
 			pages += fmt.Sprintf("; %s %d", column, n)
+			cpu += fmt.Sprintf("; %s %s", column, spread(busy))
 		}
 	}
 	tb.lines = append(tb.lines, line+" |")
-	t.Logf("%s |\n    pages%s", line, strings.TrimPrefix(pages, ";"))
+	t.Logf("%s |\n    pages%s\n    processor%s", line, strings.TrimPrefix(pages, ";"), strings.TrimPrefix(cpu, ";"))
 }
 
 func (tb *table) log(t *testing.T, title string) {
@@ -378,19 +444,27 @@ func (tb *table) log(t *testing.T, title string) {
 	t.Logf("%s, in seconds:\n| | %s |\n|%s\n%s", title, strings.Join(tb.columns, " | "), strings.Repeat("---|", len(tb.columns)+1), strings.Join(tb.lines, "\n"))
 }
 
+// planStep is the arguments of CONCAT that word one step r of a plan, and
+// planSteps the end of a query that has it list the steps that read a table or
+// join two, outermost first.
+const (
+	planStep = `r.value('@PhysicalOp', 'nvarchar(60)'), N' ' + r.value('(*/Object/@Table)[1]', 'nvarchar(200)'), N' ' + r.value('(*/Object/@Index)[1]', 'nvarchar(200)'),
+	CASE WHEN r.value('(IndexScan/@Lookup)[1]', 'nvarchar(5)') IN (N'1', N'true') THEN N' (lookup)' END,
+	CASE WHEN r.value('@Parallel', 'nvarchar(5)') IN (N'1', N'true') AND r.value('@PhysicalOp', 'nvarchar(60)') LIKE N'%Scan' THEN N' (parallel)' END`
+	planSteps = `r.value('@PhysicalOp', 'nvarchar(60)') IN (N'Table Scan', N'Index Scan', N'Index Seek', N'Clustered Index Scan', N'Clustered Index Seek', N'RID Lookup', N'Hash Match', N'Nested Loops', N'Merge Join', N'Adaptive Join')
+ORDER BY r.value('@NodeId', 'int')`
+)
+
 // showplan is the query that lists how a plan kept in the server's cache reads
 // its tables and joins them, outermost first, for the statements whose text is
 // LIKE the pattern.
 func showplan(pattern string) string {
 	return `WITH XMLNAMESPACES (DEFAULT 'http://schemas.microsoft.com/sqlserver/2004/07/showplan')
-SELECT CONCAT(r.value('@PhysicalOp', 'nvarchar(60)'), N' ' + r.value('(*/Object/@Table)[1]', 'nvarchar(200)'), N' ' + r.value('(*/Object/@Index)[1]', 'nvarchar(200)'),
-	CASE WHEN r.value('(IndexScan/@Lookup)[1]', 'nvarchar(5)') IN (N'1', N'true') THEN N' (lookup)' END,
-	CASE WHEN r.value('@Parallel', 'nvarchar(5)') IN (N'1', N'true') AND r.value('@PhysicalOp', 'nvarchar(60)') LIKE N'%Scan' THEN N' (parallel)' END)
+SELECT CONCAT(` + planStep + `)
 FROM sys.dm_exec_cached_plans AS c CROSS APPLY sys.dm_exec_sql_text(c.plan_handle) AS x CROSS APPLY sys.dm_exec_query_plan(c.plan_handle) AS p
 CROSS APPLY p.query_plan.nodes('//RelOp') AS n (r) CROSS APPLY sys.dm_exec_plan_attributes(c.plan_handle) AS a
 WHERE a.attribute = N'dbid' AND a.value = DB_ID() AND c.cacheobjtype = N'Compiled Plan' AND x.text LIKE ` + sqltext.NString(pattern) + ` AND x.text NOT LIKE N'%dm_exec%'
-	AND r.value('@PhysicalOp', 'nvarchar(60)') IN (N'Table Scan', N'Index Scan', N'Index Seek', N'Clustered Index Scan', N'Clustered Index Seek', N'RID Lookup', N'Hash Match', N'Nested Loops', N'Merge Join', N'Adaptive Join')
-ORDER BY r.value('@NodeId', 'int')`
+	AND ` + planSteps
 }
 
 // planKept is showplan's answer on one line, the databases' names left out.
@@ -531,7 +605,7 @@ func (b *bench) merges(name string, c mergeCase, layout layout, rounds int, figu
 func (b *bench) first(dir string) time.Duration {
 	b.t.Helper()
 	var eng engine.Engine = local.New(engine.Options{LookupEnv: env(b.f.Env())})
-	ctx, cancel := context.WithTimeout(context.Background(), time.Hour)
+	ctx, cancel := b.inTime()
 	defer cancel()
 	result, err := eng.Run(ctx, engine.RunRequest{ProjectDir: dir})
 	everySucceeded(b.t, result, err)
