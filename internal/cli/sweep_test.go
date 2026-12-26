@@ -63,10 +63,9 @@ func TestPlanTextOfASweep(t *testing.T) {
 		"9 pipelines selected   --sweep\n",
 		"reads Changed_At from 2026-12-19 10:00 on (the watermark 2026-12-20 10:00 less 1 day); sweeps: compares the key and Changed_At of every row, and reads those below that are missing or differ",
 		"reads Changed_At from 2026-12-20 10:00 on; sweeps: compares the key and Changed_At of every row, and reads those below that are missing or differ",
-		"\n--sweep has no effect on 7 pipelines, which run as on any run\n",
+		"\n--sweep has no effect on 6 pipelines, which run as on any run\n",
 		"  customers   customers is a full pipeline, and each of its runs reads every row\n",
 		"  first       this is the first run into dw.stg.first, which reads every row\n",
-		"  versions    versions declares duplicate_keys: newest, and a sweep does not compare such a pipeline",
 		"9 would run, 0 blocked, 0 skipped",
 	} {
 		if !strings.Contains(r.stdout, want) {

@@ -105,6 +105,9 @@ type Applied struct {
 	// DefinitionChange is a short text of the definition change applied;
 	// empty when there was none.
 	DefinitionChange string
+	// Newest says the merge kept the newest row of each key, and left the
+	// older versions out.
+	Newest bool
 }
 
 // run is one pipeline run in flight.
@@ -475,12 +478,18 @@ func (r *run) stages(ctx context.Context) *failure {
 			held, f = swept.dropHeld(ctx, r, load, filled, filled.Spelled(key))
 			loadedRows -= held
 		}
+		if f == nil {
+			// And what is older than the source's newest row of its key.
+			var older int64
+			older, f = swept.dropOlder(ctx, r, load, filled.Spelled(key))
+			loadedRows -= older
+		}
 		if f == nil && newest != nil {
-			f = r.oneWayForEachKey(ctx, load, filled, filled.Spelled(key))
+			f = r.oneWayForEachKey(ctx, filling{table: load, called: "the load table", def: filled}, filled.Spelled(key), r.twoWaysInExtract)
 		}
 		if f == nil && newest != nil {
 			var older int64
-			older, f = r.keepNewest(ctx, load, filled, filled.Spelled(key), newest)
+			older, f = r.keepNewest(ctx, filling{table: load, called: "the load table", def: filled}, filled.Spelled(key), newest)
 			loadedRows -= older
 		}
 		if f == nil && len(key) > 0 {
@@ -511,7 +520,7 @@ func (r *run) stages(ctx context.Context) *failure {
 	// the target's row are written, in one commit. Until it, a reader of
 	// the target sees the rows it held before.
 	started = time.Now()
-	r.applied = Applied{Action: decision.Action, Unchanged: !moves}
+	r.applied = Applied{Action: decision.Action, Unchanged: !moves, Newest: newest != nil}
 	stop = r.progress(engine.StageApply, started, nil)
 	defer stop()
 	// First of all, and also when no row moves, since the records are
@@ -999,18 +1008,27 @@ func (r *run) noUnlikeKey(ctx context.Context, control *mssql.Tx, load definitio
 	return fail(engine.FailCheckFailed, "%s", definition.KeysUnlike(r.Target.String(), def, key, total, unlike))
 }
 
-// oneWayForEachKey fails a merge that keeps the newest row of each key, whose
-// load table has one key in two ways that only compare as equal: they may be
-// two rows, and the older would be dropped. It is asked before keepNewest,
-// after which nothing shows that the source holds both.
-func (r *run) oneWayForEachKey(ctx context.Context, load definition.Table, def definition.Definition, key []string) *failure {
-	query := definition.KeysInTwoWays(load, def, key, shownValues)
+// twoWays words the failure of a table that holds one key in two ways: keys
+// are some of the total such keys.
+type twoWays func(def definition.Definition, key []string, total int64, keys []definition.TwoWays) string
+
+// twoWaysInExtract is that for the load table, whose rows are the extract's.
+func (r *run) twoWaysInExtract(def definition.Definition, key []string, total int64, keys []definition.TwoWays) string {
+	return definition.KeysWrittenInTwoWays(r.Target.String(), def, key, total, keys)
+}
+
+// oneWayForEachKey fails a merge that keeps the newest row of each key, of
+// which a filled table has one key in two ways that only compare as equal:
+// they may be two rows, and the older would be dropped. It is asked before
+// keepNewest, after which nothing shows that the source holds both.
+func (r *run) oneWayForEachKey(ctx context.Context, in filling, key []string, says twoWays) *failure {
+	query := definition.KeysInTwoWays(in.table, in.def, key, shownValues)
 	if query == "" {
 		return nil
 	}
 	rows, err := r.Environment.Query(ctx, query)
 	if err != nil {
-		return failWith(engine.FailLoadFailed, err, "could not test the load table %s for one key written in two ways", load)
+		return failWith(engine.FailLoadFailed, err, "could not test %s %s for one key written in two ways", in.called, in.table)
 	}
 	if len(rows) == 0 {
 		return nil
@@ -1020,7 +1038,7 @@ func (r *run) oneWayForEachKey(ctx context.Context, load definition.Table, def d
 		values := texts(row[1:])
 		keys[i] = definition.TwoWays{One: values[:len(key)], Other: values[len(key):]}
 	}
-	return fail(engine.FailCheckFailed, "%s", definition.KeysWrittenInTwoWays(r.Target.String(), def, key, mssql.Int(rows[0][0]), keys))
+	return fail(engine.FailCheckFailed, "%s", says(in.def, key, mssql.Int(rows[0][0]), keys))
 }
 
 // unlikeKeys runs a query of keys that only compare as equal, and returns how

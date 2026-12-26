@@ -50,6 +50,8 @@ func TestDecideASweepOfAMergeWithAWatermark(t *testing.T) {
 			in.Key, in.Target.Key = []string{"id", "changed_at"}, []string{"id", "changed_at"}
 		},
 			"Changed_At datetime2(3) from 2026-12-20 10:00:00.000000, record", "compares"},
+		"the newest row of each key": {held(recorded("Changed_At", ptr(ten))), func(in *plan.Input) { in.Newest = true },
+			"Changed_At datetime2(3) from 2026-12-20 10:00:00.000000, record", "compares"},
 		"a first run": {first, nil,
 			"Changed_At datetime2(3) from everything, first_run", "this is the first run into dw.stg.orders, which reads every row"},
 		"no record": {held(nil), nil,
@@ -68,8 +70,6 @@ func TestDecideASweepOfAMergeWithAWatermark(t *testing.T) {
 			in.Source.Query, in.Source.Object, in.Source.QuerySHA256, in.Target.Watermark.Reads = true, "the query", "abc", "abc"
 		},
 			"Changed_At datetime2(3) from 2026-12-20 10:00:00.000000, record", "orders reads the query, and a sweep compares only a pipeline that reads a table"},
-		"the newest row of each key": {held(recorded("Changed_At", ptr(ten))), func(in *plan.Input) { in.Newest = true },
-			"Changed_At datetime2(3) from 2026-12-20 10:00:00.000000, record", "orders declares duplicate_keys: newest"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			change := func(sweep bool) func(in *plan.Input) {
