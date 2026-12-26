@@ -17,6 +17,31 @@ import (
 	"testing"
 )
 
+// A test that logs in to its binary's database takes its settings from
+// testdb.Target, which makes the database. The settings alone, with the
+// database's name put into them, name one that may not be there yet: such a
+// test passes only when another has asked for a fixture before it (#315).
+func TestNoTestNamesItsDatabaseWithoutMakingIt(t *testing.T) {
+	files := 0
+	err := filepath.WalkDir(".", func(file string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(file, "_test.go") || file == "imports_test.go" {
+			return err
+		}
+		files++
+		text, err := os.ReadFile(file)
+		if strings.Contains(string(text), "testdb.MSSQL(testdb.Database())") {
+			t.Errorf("internal/%s: use testdb.Target(t) for the settings of the test's own database", filepath.ToSlash(file))
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if files == 0 {
+		t.Error("no test file was read")
+	}
+}
+
 const (
 	modulePath = "github.com/druarnfield/scoot"
 	driverPath = "github.com/duckdb/"

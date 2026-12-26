@@ -6,6 +6,7 @@ import (
 	"database/sql/driver"
 	"encoding/binary"
 	"fmt"
+	"io"
 	"math"
 	"reflect"
 	"strconv"
@@ -360,7 +361,17 @@ func (b *Bulk) getMetadata(ctx context.Context) (err error) {
 		}
 	}
 
-	return rows.Close()
+	// The reply is read to its end. Closing the rows before that cancels the
+	// statement, and the copy then waits for the server to confirm a cancel
+	// nobody asked for: a confirmation that does not come in time fails it.
+	for none := make([]driver.Value, len(b.metadata)); err == nil; {
+		err = rows.Next(none)
+	}
+	closeErr := rows.Close()
+	if err != io.EOF {
+		return err
+	}
+	return closeErr
 }
 
 func (b *Bulk) makeParam(val DataValue, col columnStruct) (res param, err error) {

@@ -23,7 +23,7 @@ func connected(t *testing.T) *sqlserver.Source {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	cfg, _ := testdb.MSSQL(testdb.Database())
+	cfg := testdb.Target(t)
 	src, err := sqlserver.Connect(context.Background(), db, cfg)
 	if err != nil {
 		t.Fatal(err)

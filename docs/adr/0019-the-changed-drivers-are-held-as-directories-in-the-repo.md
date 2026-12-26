@@ -66,6 +66,16 @@ This is cheap to leave. The patch files apply to a real fork as commits, and mov
 - **What it could do to a run.** Measured on the load of #224: of about 1,000 connections closed by loads cancelled as their copies started, the reader was still running at `Close` for 130, and for 115 of those still just after the socket was closed. No run's rows or state could be harmed by it. The old reader writes to the buffer only inside a read of its socket, which scoot has closed by then, and the new connection reads into the buffer only after the server has answered its first packet. What can happen is the reverse: the old reader parses bytes the new connection received. It belongs to a connection that is closed, nobody takes its tokens, and a panic in it is recovered there.
 - **Run.** The rebuild check passes from the proxy's module and the four patches. `TestAConnectionMadeAfterACancelledLoadSharesNoBufferWithIt` (`internal/mssql`) failed under the race detector 3 times of 3 without the patch, with the two reports of Actions run 51200113768, and passed 5 times of 5 with it.
 
+## Amendment: go-mssqldb carries a fifth change, a third fix of upstream's own code
+
+*Added 26 December 2026, from two failures of the test suite (#312, #314). The list was closed at four. The pull request that brings this change puts it to the owner by name; merging it is the acceptance.*
+
+- **A bulk copy reads the query for its table's columns to its end.** Before a copy the driver asks for the table's columns, and `getMetadata` closed that query's rows as soon as it had them. `Rows.Close` cancels first, so when the last token of the reply had not been read yet, the driver sent the server a cancel nobody had asked for, and waited up to five seconds for the server to confirm it. Without the confirmation the copy fails, and the load says that the connection to the SQL Server was lost. Patch 0005 reads the reply to its end, which has no rows, and then closes. It edits `bulkcopy.go`.
+- **Measured** on SQL Server 2019 before the change: 110 of 12,800 copies sent the cancel, and the server confirmed each within 17 ms. So a load was at risk only when the server, or the machine scoot runs on, stood still for seconds at that moment.
+- **What it explains.** #314 for certain: the tests' TDS 8 server confirms no cancel, and 34 of 1,200 copies to it failed. #312 only perhaps: a confirmation made to come too late gives its message word for word, but what happened in that run was not recorded.
+- **Scoot's own code could not mend it:** the query is inside `StartEncoded`, and its columns are the driver's own.
+- **Run.** The rebuild check passes from the proxy's module and the five patches. `TestABulkCopyCancelsNothingToLearnItsColumns` (`internal/mssql`) failed 5 times of 5 without the patch and passed 200 of 200 with it, under the race detector.
+
 ## Amendment: scoot's own code is Apache 2.0, and the copies stay under upstream's licences
 
 *Added 23 December 2026, decided by the owner that day (#235).*

@@ -269,10 +269,7 @@ func TestAConnectionMadeAfterACancelledLoadSharesNoBufferWithIt(t *testing.T) {
 	t.Parallel()
 	f := testdb.New(t)
 	f.Exec("CREATE TABLE " + f.Table("dst") + " (id bigint NOT NULL, name nvarchar(40) NULL)")
-	cfg, ok := testdb.MSSQL(testdb.Database())
-	if !ok {
-		t.Skip("no SQL Server to test against")
-	}
+	cfg := testdb.Target(t)
 	// An instance of its own, whose pool starts empty.
 	s, err := mssql.Connect(context.Background(), cfg)
 	if err != nil {

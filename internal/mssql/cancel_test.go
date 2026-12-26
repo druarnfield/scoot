@@ -97,7 +97,7 @@ func TestACancelledStatementTheServerIsSilentOnReturnsWithoutIt(t *testing.T) {
 func TestAnIdleTransactionKeepsItsConnectionInUse(t *testing.T) {
 	t.Parallel()
 	f := testdb.New(t)
-	cfg, _ := testdb.MSSQL(testdb.Database())
+	cfg := testdb.Target(t)
 	ctx := context.Background()
 	srv, err := mssql.Connect(ctx, cfg)
 	if err != nil {

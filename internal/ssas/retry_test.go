@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -263,8 +264,18 @@ func TestAFailureNoRetryCuresFailsTheChunkAtOnce(t *testing.T) {
 // password is one bad login for each connection opened, not three.
 func TestARefusedLoginIsNotRetried(t *testing.T) {
 	srv := xmlatest.Start(t, xmlatest.Options{})
-	for i := range 3 {
-		srv.Reply(chunkOf(i), rowsFrom(i, 1))
+	srv.Reply(chunkOf(0), rowsFrom(0, 1))
+	// The other chunks are answered once a login has been refused. The second
+	// connection is opened only when there is a chunk for it, and the first
+	// could otherwise read both before it had a turn.
+	for i := 1; i < 3; i++ {
+		srv.Stream(chunkOf(i), func(w io.Writer) error {
+			for end := time.Now().Add(30 * time.Second); srv.Stats().Refusals == 0 && time.Now().Before(end); {
+				time.Sleep(time.Millisecond)
+			}
+			_, err := io.WriteString(w, rowsFrom(i, 1))
+			return err
+		})
 	}
 	c := chunked(srv, 3)
 	c.Connections = 2

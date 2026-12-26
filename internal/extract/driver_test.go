@@ -141,13 +141,13 @@ func TestASQLServerSourceBehindTheInterface(t *testing.T) {
 	f.Exec("CREATE TABLE " + f.Table("src") + " (id int NOT NULL)")
 	f.Exec("INSERT INTO " + f.Table("src") + " VALUES (1), (2), (3)")
 	declared := func(password string) *project.Source {
-		cfg, _ := testdb.MSSQL(testdb.Database())
+		cfg := testdb.Target(t)
 		return &project.Source{Name: "erp", Type: project.SourceSQLServer, SQLServer: &project.SQLServerSource{
 			Host: literal(cfg.Host), Port: literal(cfg.Port), Database: literal(cfg.Database), User: literal(cfg.User),
 			Password: literal(password), TrustServerCertificate: project.Value[bool]{Literal: true, Pos: project.Pos{Line: 1}},
 		}}
 	}
-	cfg, _ := testdb.MSSQL(testdb.Database())
+	cfg := testdb.Target(t)
 	aSourceReadThroughADriver(t, declared(cfg.Password), declared("not the password"),
 		f.Table("src"), f.Table("no_such_table"), "SELECT id FROM "+f.Table("src"))
 
@@ -193,10 +193,7 @@ func TestAnOracleSourceBehindTheInterface(t *testing.T) {
 // and leaves no extract table and a connection of no further use.
 func TestACancelledSQLServerExtractReturnsPromptly(t *testing.T) {
 	t.Parallel()
-	// The fixture makes the test database, on the first test to ask for
-	// it: without it, this test may log in to one not yet made.
-	testdb.New(t)
-	cfg, _ := testdb.MSSQL(testdb.Database())
+	cfg := testdb.Target(t)
 	src := &project.Source{Name: "erp", Type: project.SourceSQLServer, SQLServer: &project.SQLServerSource{
 		Host: literal(cfg.Host), Port: literal(cfg.Port), Database: literal(cfg.Database), User: literal(cfg.User),
 		Password: literal(cfg.Password), TrustServerCertificate: project.Value[bool]{Literal: true, Pos: project.Pos{Line: 1}},

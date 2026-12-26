@@ -86,7 +86,13 @@ func tds8Server(t *testing.T) (msdsn.Config, <-chan tds8Message) {
 				return
 			}
 			sent <- message
-			if err := writeTDS(conn, result); err != nil {
+			// The DONE comes in a packet of its own and a moment later, as the
+			// network may bring it: who does not wait for it is found out.
+			if err := writeTDSPacket(conn, result[:len(result)-len(done)], false); err != nil {
+				return
+			}
+			time.Sleep(20 * time.Millisecond)
+			if err := writeTDS(conn, done); err != nil {
 				return
 			}
 		}
@@ -122,8 +128,14 @@ func readTDS(r io.Reader) (tds8Message, error) {
 }
 
 // writeTDS sends a reply in one packet.
-func writeTDS(w io.Writer, data []byte) error {
-	header := []byte{tdsReply, 1, 0, 0, 0, 0, 1, 0}
+func writeTDS(w io.Writer, data []byte) error { return writeTDSPacket(w, data, true) }
+
+// writeTDSPacket sends one packet of a reply, its last or not.
+func writeTDSPacket(w io.Writer, data []byte, last bool) error {
+	header := []byte{tdsReply, 0, 0, 0, 0, 0, 1, 0}
+	if last {
+		header[1] = 1
+	}
 	binary.BigEndian.PutUint16(header[2:], uint16(len(header)+len(data)))
 	_, err := w.Write(append(header, data...))
 	return err
@@ -144,6 +156,40 @@ func next(t *testing.T, sent <-chan tds8Message, kind byte) []byte {
 		case <-time.After(10 * time.Second):
 			t.Fatalf("no message of type %d in 10 seconds", kind)
 		}
+	}
+}
+
+// A bulk copy first asks for its table's columns, and reads that reply to its
+// end. The driver used to close it early, which cancels the statement, and to
+// fail the copy when the server's word on the cancel did not come in time:
+// a load then said that the connection was lost (#312, #314). This server
+// confirms no cancel, so a copy that sends one fails here.
+func TestABulkCopyCancelsNothingToLearnItsColumns(t *testing.T) {
+	t.Parallel()
+	settings, sent := tds8Server(t)
+	db := sql.OpenDB(mssqldb.NewConnectorConfig(settings))
+	defer db.Close()
+	conn, err := db.Conn(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := bulk(conn, "t", []string{"id"}, mssqldb.BulkOptions{}, nil, []byte{0xd1, 42, 0, 0, 0}); err != nil {
+		t.Error(err)
+	}
+	conn.Close()
+	db.Close()
+	const attention = 6
+	copies := 0
+	for message := range sent {
+		switch message.kind {
+		case attention:
+			t.Error("the copy cancelled a statement")
+		case tdsBulkLoad:
+			copies++
+		}
+	}
+	if copies != 1 && !t.Failed() {
+		t.Errorf("the server was sent %d bulk copies, want 1", copies)
 	}
 }
 

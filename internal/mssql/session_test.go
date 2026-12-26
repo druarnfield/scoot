@@ -32,10 +32,7 @@ func session(t *testing.T, change ...func(*mssql.Config)) (*mssql.Session, *duck
 // none is named.
 func openSession(t *testing.T, db *duck.DB, change ...func(*mssql.Config)) (*mssql.Session, error) {
 	t.Helper()
-	cfg, have := testdb.MSSQL(testdb.Database())
-	if !have {
-		t.Skipf("needs SQL Server 2019: set %s, or run `make test-integration`", testdb.EnvMSSQLPassword)
-	}
+	cfg := testdb.Target(t)
 	for _, c := range change {
 		c(&cfg)
 	}
@@ -282,7 +279,7 @@ func TestNoSessionErrorTextHoldsAPasswordAStatementOrACellValue(t *testing.T) {
 		if err == nil {
 			t.Fatal("no error")
 		}
-		cfg, _ := testdb.MSSQL(testdb.Database())
+		cfg := testdb.Target(t)
 		for _, text := range append(hidden, cfg.Password, "SELECT", "select ") {
 			if text != "" && strings.Contains(err.Error(), text) {
 				t.Errorf("the error holds %q: %v", text, err)
