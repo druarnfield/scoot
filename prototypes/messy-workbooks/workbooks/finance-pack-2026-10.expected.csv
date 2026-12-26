@@ -1,0 +1,11 @@
+section,code,account,october_actual,october_budget,october_variance,october_variance_pct,ytd_actual,ytd_budget,ytd_variance,ytd_variance_pct
+Revenue,4000,Wholesale,1284.615,1250,34.615,0.0277,12410.2,12500,-89.8,-0.0072
+Revenue,4010,Retail counters,312.48,340,-27.52,-0.0809,3207.75,3400,-192.25,-0.0565
+Revenue,4090,Carriage recharged *,41.07,0,41.07,,388.9,0,388.9,
+Cost of sales,5000,Goods for resale,-802.33,-790,-12.33,-0.0156,-7911.04,-7900,-11.04,-0.0014
+Cost of sales,5010,Freight inwards,-96.5,-88,-8.5,-0.0966,-915.625,-880,-35.625,-0.0405
+Cost of sales,5050,Stock written off,0,-5,5,1,-61.2,-50,-11.2,-0.224
+Overheads,6000,Wages and salaries,-318.904,-325,6.096,0.0188,-3190.41,-3250,59.59,0.0183
+Overheads,6100,"Rent, rates and service charge",-74.25,-74.25,0,0,-742.5,-742.5,0,0
+Overheads,6200,Vehicle leases,-38.115,-36,-2.115,-0.0588,-371.8,-360,-11.8,-0.0328
+Overheads,6900,Bad debts **,12.75,0,12.75,,-4.1,-20,15.9,0.795

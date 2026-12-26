@@ -1,0 +1,10 @@
+depot,team,emp_no,name,week_1_mon,week_1_tue,week_1_wed,week_1_thu,week_1_fri,week_1_sat,week_1_sun,week_2_mon,week_2_tue,week_2_wed,week_2_thu,week_2_fri,week_2_sat,week_2_sun,hours,notes
+Kelso Street,Inbound,00417,A. Trevanion,E,E,E,E,E,,,L,L,L,L,L,,,76,
+Kelso Street,Inbound,00422,R. Oduya,L,L,RDO,L,L,L,,E,E,RDO,E,E,E,,76,"Forklift licence expires
+14 November"
+Kelso Street,Inbound,00980,M. Castellan,AL,AL,AL,AL,AL,,,E,E,E,E,E,,,76,
+Kelso Street,Outbound,01033,J. Whitlock,N,N,N,N,,,,N,N,N,N,,,,80,Nights only
+Kelso Street,Outbound,01150,S. Farrugia,,,E,E,E,E,E,,,E,E,E,E,E,76,
+Tarn Road,Inbound,00388,P. Lindqvist,E,E,E,E,E,,,E,E,E,E,E,,,76,
+Tarn Road,Inbound,00731,K. Abernethy,L,L,L,L,L,,,,,,,,,,38,Leaves 8 November
+Tarn Road,Outbound,01207,D. Moreau,,L,L,L,L,L,,,L,L,L,L,L,,76.5,

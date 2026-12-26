@@ -1,0 +1,3 @@
+Two cells do not fit once every date, number and null word is declared:
+Export!B5: 31/11/2026 is not a date.
+Export!F8: forty is not a number.
