@@ -42,6 +42,25 @@ func MissingOrDifferent(target, keys Table, key []string, watermark, below, belo
 		end("MIN"), end("MAX"), sqltext.Bracket(below), target.Quoted(), held, keys.Quoted(), same("t", "k", []string{watermark}))
 }
 
+// NotAtSource is the query of how many rows of the target have a key the key
+// table does not hold: the rows the source no longer has, whatever their
+// watermark value. key is as in MissingOrDifferent, and compared as there.
+func NotAtSource(target, keys Table, key []string) string {
+	return fmt.Sprintf("SELECT COUNT_BIG(*) FROM %s AS t WHERE NOT EXISTS (SELECT 1 FROM %s AS k WHERE %s)",
+		target.Quoted(), keys.Quoted(), same("t", "k", key))
+}
+
+// RowsNotAtSource is what a sweep says of the rows of the target, one or more,
+// whose key the source no longer has. A source that purges looks the same as
+// one that deletes, so it does not say which it was.
+func RowsNotAtSource(target string, rows int64) string {
+	why := "they were deleted or purged there, or their key was changed; they stay"
+	if rows == 1 {
+		why = "it was deleted or purged there, or its key was changed; it stays"
+	}
+	return fmt.Sprintf("%s holds %s whose key the source no longer has: %s", target, numtext.Count(rows, "row"), why)
+}
+
 // DeleteHeld is the statement that deletes from a load table the rows with a
 // value in the column below that the target holds with the same key and the
 // same value of its watermark column: what a sweep read again and found

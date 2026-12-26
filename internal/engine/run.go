@@ -96,6 +96,11 @@ type RunSweep struct {
 	// another value in the watermark column, or none.
 	Missing   int64 `json:"missing"`
 	Different int64 `json:"different"`
+	// NotAtSource is the rows of the target whose key no row of the source has,
+	// as the target compares keys and whatever their watermark value: they were
+	// deleted or purged at the source, or their key was changed there. They
+	// stay, and nothing acts on the count.
+	NotAtSource int64 `json:"not_at_source"`
 	// Ranges is how many ranges of the watermark column were read again to
 	// bring those rows in; 0 when none was missing or different.
 	Ranges int `json:"ranges"`

@@ -72,6 +72,11 @@ func TestTheStatementsOfASweep(t *testing.T) {
 			t.Errorf("MissingOrDifferent, %s:\n got %s\nwant %s", typ, got, want)
 		}
 	}
+	// The target's rows whose key the key table does not hold, whatever their
+	// watermark.
+	if got, want := definition.NotAtSource(target, keys, key), "SELECT COUNT_BIG(*) FROM [dw].[stg].[orders] AS t WHERE NOT EXISTS (SELECT 1 FROM [dw].[stg].[scoot_load_orders$keys] AS k WHERE "+held+")"; got != want {
+		t.Errorf("NotAtSource:\n got %s\nwant %s", got, want)
+	}
 	// What a range read again that is neither missing nor different goes from
 	// the load table before the merge.
 	want := "DELETE l FROM [dw].[stg].[scoot_load_orders] AS l WITH (TABLOCK) WHERE l.[scoot_swept] IS NOT NULL" +

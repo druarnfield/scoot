@@ -191,7 +191,7 @@ func TestEveryJSONDocumentKeepsEveryFieldName(t *testing.T) {
 			"pipeline", "target", "strategy", "key", "outcome", "skip", "error", "rows_extracted", "rows_inserted",
 			"rows_deleted", "groups_replaced", "extract_ms", "check_ms", "load_ms", "apply_ms", "watermark", "sweep",
 		}},
-		{"the sweep of a pipeline run", engine.RunSweep{}, []string{"compared", "missing", "different", "ranges", "ms"}},
+		{"the sweep of a pipeline run", engine.RunSweep{}, []string{"compared", "missing", "different", "not_at_source", "ranges", "ms"}},
 		{"a pipeline error", engine.PipelineError{}, []string{"code", "message", "sql_error_number"}},
 		{"a skip", engine.Skip{}, []string{"code", "message"}},
 		{"the doctor result", engine.DoctorResult{}, []string{"checks", "warnings", "summary"}},

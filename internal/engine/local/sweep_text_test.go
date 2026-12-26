@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/druarnfield/scoot/internal/definition"
 	"github.com/druarnfield/scoot/internal/engine"
 	"github.com/druarnfield/scoot/internal/pipelinerun"
 	"github.com/druarnfield/scoot/internal/plan"
@@ -17,8 +18,9 @@ import (
 var update = flag.Bool("update", false, "rewrite the golden files")
 
 // What a run says of a sweep, word for word: at the start of a pipeline run
-// that it sweeps, or that the sweep has no effect and why, and on the closing
-// line what the sweep found (#321, section 9).
+// that it sweeps, or that the sweep has no effect and why; as a warning how
+// many rows the source no longer has; and on the closing line what the sweep
+// found (#321, section 9).
 func TestTheTextOfARunWithASweep(t *testing.T) {
 	n := func(v int64) *int64 { return &v }
 	text := func(v string) *string { return &v }
@@ -41,6 +43,8 @@ func TestTheTextOfARunWithASweep(t *testing.T) {
 	lines := []string{
 		(&plan.Sweep{Compares: true}).Says(in, watermark),
 		(&plan.Sweep{NoEffect: "this is the first run into dw.stg.orders, which reads every row"}).Says(in, watermark),
+		definition.RowsNotAtSource("dw.stg.orders", 1200),
+		definition.RowsNotAtSource("dw.stg.orders", 1),
 		closing(merged(1200, 1002, 1001, &engine.RunSweep{Compared: 150000, Missing: 1, Different: 1, Ranges: 1, MS: 476})),
 		closing(merged(1000, 1000, 1000, &engine.RunSweep{Compared: 150000, MS: 61500})),
 		closing(merged(1000, 1000, 1000, nil)),
