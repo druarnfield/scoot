@@ -303,7 +303,7 @@ The number is from 1 to 999,999. `validate` checks how it is written; `plan` and
 - **The watermark afterwards is the one an ordinary run would record.** It is taken from the ordinary read, never from the key read or a range.
 - **The key read goes through a second connection to the source,** and its rows are written to a table beside the load table, in the target's database, for the length of the pipeline run: the key and watermark columns of the whole source, once.
 
-It has no effect on anything else, and nothing is refused because of it. `plan --sweep` and the run's log say which pipelines are compared, and of each other one that the sweep has no effect and why:
+It has no effect on any other pipeline, and none is refused or blocked because of it. `plan --sweep` and the run's log say which pipelines are compared, and of each other one that the sweep has no effect and why:
 
 | The pipeline | Why the sweep has no effect |
 |---|---|
@@ -313,7 +313,7 @@ It has no effect on anything else, and nothing is refused because of it. `plan -
 | A merge with `duplicate_keys: newest` | Not compared yet |
 | A merge on a run that reads every row anyway: a first run, no watermark recorded, another watermark column, an added column | There is nothing below the read to compare |
 
-Beside `--full-refresh`, `--reread` or `--reread-from` it has no effect either, and the run is that one.
+A run with `--sweep` beside `--full-refresh`, `--reread` or `--reread-from` is [refused as a whole](operations.md#finding-what-a-merge-missed), with nothing run: give one of them. A `protected: true` pipeline is swept like any other, because a sweep discards nothing.
 
 #### Keep the newest row of a key
 

@@ -137,7 +137,7 @@ type Input struct {
 	// Sweep says a sweep was asked for: a merge that reads a table on from a
 	// recorded watermark first compares the key and the watermark column of
 	// every source row with its target. It changes no other part of a
-	// decision, and blocks nothing.
+	// decision, and blocks nothing. RefuseSweep has let it through.
 	Sweep bool
 	// Newest says a merge pipeline declares duplicate_keys: newest.
 	Newest bool

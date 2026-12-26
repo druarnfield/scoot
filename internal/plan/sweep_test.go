@@ -1,6 +1,7 @@
 package plan_test
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -69,12 +70,6 @@ func TestDecideASweepOfAMergeWithAWatermark(t *testing.T) {
 			"Changed_At datetime2(3) from 2026-12-20 10:00:00.000000, record", "orders reads the query, and a sweep compares only a pipeline that reads a table"},
 		"the newest row of each key": {held(recorded("Changed_At", ptr(ten))), func(in *plan.Input) { in.Newest = true },
 			"Changed_At datetime2(3) from 2026-12-20 10:00:00.000000, record", "orders declares duplicate_keys: newest"},
-		"a full refresh as well": {held(recorded("Changed_At", ptr(ten))), func(in *plan.Input) { in.FullRefresh = true },
-			"Changed_At datetime2(3) from everything, full_refresh", "a full refresh was asked for too"},
-		"a reread as well": {held(recorded("Changed_At", ptr(ten))), func(in *plan.Input) { in.Reread = true },
-			"Changed_At datetime2(3) from everything, reread", "a reread was asked for too, which reads every row"},
-		"a reread from a value as well": {held(recorded("Changed_At", ptr(ten))), func(in *plan.Input) { in.RereadFrom = "2026-12-13" },
-			"Changed_At datetime2(3) from 2026-12-13 00:00:00.000000, reread", "a reread from a value was asked for too"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			change := func(sweep bool) func(in *plan.Input) {
@@ -142,6 +137,35 @@ func TestDecideASweepOfWhatCannotBeSwept(t *testing.T) {
 		if without := plan.Decide(in); without.Action != got.Action || without.Sweep != nil {
 			t.Errorf("%s: with the sweep %s; without it %s, and of a sweep: %s", name, got.Action, without.Action, swept(without))
 		}
+	}
+}
+
+// A sweep is refused beside each option that contradicts it, and the error
+// says to give one of them. By itself it is refused nothing (#321, section 2).
+func TestASweepIsRefusedBesideAFullRefreshAndAReread(t *testing.T) {
+	for name, c := range map[string]struct {
+		fullRefresh, reread bool
+		rereadFrom          string
+		says                []string
+	}{
+		"a full refresh":        {true, false, "", []string{"--sweep and --full-refresh do not go together", "a sweep discards nothing", "give one of them"}},
+		"a reread":              {false, true, "", []string{"--sweep and --reread do not go together", "reads every row", "give one of them"}},
+		"a reread from a value": {false, false, "2026-12-13", []string{"--sweep and --reread-from do not go together", "give one of them"}},
+	} {
+		err := plan.RefuseSweep(c.fullRefresh, c.reread, c.rereadFrom)
+		var refused *engine.Error
+		if !errors.As(err, &refused) || refused.Code != engine.CodeSweepRefused {
+			t.Errorf("beside %s: %v, want %s", name, err, engine.CodeSweepRefused)
+			continue
+		}
+		for _, says := range c.says {
+			if !strings.Contains(refused.Message, says) {
+				t.Errorf("beside %s the error is %q, want it to say %q", name, refused.Message, says)
+			}
+		}
+	}
+	if err := plan.RefuseSweep(false, false, ""); err != nil {
+		t.Errorf("a sweep by itself: %v", err)
 	}
 }
 

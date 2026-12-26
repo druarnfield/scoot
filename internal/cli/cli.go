@@ -30,13 +30,13 @@ const (
 const usage = `Usage:
   scoot run [--project-dir DIR] [--environment NAME]
             [--select SELECTOR...] [--exclude SELECTOR...] [--run-key KEY]
-            [--full-refresh | --reread | --reread-from VALUE] [--sweep]
+            [--full-refresh | --reread | --reread-from VALUE | --sweep]
             [LOG FLAGS]
                      run the selected pipelines against one environment, one
                      at a time; a failed pipeline run does not stop the rest
   scoot plan [--project-dir DIR] [--environment NAME] [--format text|json]
              [--select SELECTOR...] [--exclude SELECTOR...] [--run-key KEY]
-             [--full-refresh | --reread | --reread-from VALUE] [--sweep]
+             [--full-refresh | --reread | --reread-from VALUE | --sweep]
              [LOG FLAGS]
                      show what a run would do to each target, reading
                      metadata only: no source row is read, nothing is written
@@ -104,7 +104,8 @@ const usage = `Usage:
                      column. Rows the source no longer has are counted in a
                      warning, and stay. It has no effect on any other pipeline,
                      nor on a run that reads every row anyway, which plan and
-                     the log say. plan --sweep previews it
+                     the log say. Refused, with nothing run, beside --full-refresh,
+                     --reread or --reread-from. plan --sweep previews it
   --run-key KEY      skip every pipeline that already succeeded in an earlier
                      run of this project and environment under the same key,
                      so that a retry redoes only what did not succeed. Free
