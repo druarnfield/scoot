@@ -99,7 +99,7 @@ func (s *Server) Begin(ctx context.Context) (*Tx, error) {
 		tx.finish()
 		return nil, err
 	}
-	go tx.keepAlive()
+	go tx.keepAlive(context.WithoutCancel(ctx))
 	return tx, nil
 }
 
@@ -146,7 +146,9 @@ func ended(ctx context.Context, socket *socket, wait time.Duration, do func() er
 	return errUnanswered
 }
 
-func (tx *Tx) keepAlive() {
+// keepAlive runs until the transaction ends. begun is the context it was
+// begun under, for its trace, and is never cancelled.
+func (tx *Tx) keepAlive(begun context.Context) {
 	every, wait := tx.s.keepAliveEvery, tx.s.keepAliveWait
 	tick := time.NewTicker(every)
 	defer tick.Stop()
@@ -168,7 +170,7 @@ func (tx *Tx) keepAlive() {
 				}
 				// ran records a failure in the transaction; the next
 				// statement reports it.
-				_ = tx.ran(context.Background(), err)
+				_ = tx.ran(begun, err)
 				cancel()
 			}
 			tx.mu.Unlock()

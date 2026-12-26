@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -195,4 +196,31 @@ func TestACancelledReadTheServerNeverAnswersReturnsAndTheConnectionCloses(t *tes
 	case <-time.After(5 * time.Second):
 		t.Fatal("Close had not returned 5 seconds after the read did")
 	}
+}
+
+// The error of a lost connection is scoot's and does not give the driver's
+// reason; the trace, which a run writes to its debug log, does.
+func TestALostConnectionsReasonGoesToTheTrace(t *testing.T) {
+	t.Parallel()
+	testdb.NewOracle(t) // skips without the Oracle test database
+	cfg, _ := testdb.Oracle()
+	through := newRelay(t, cfg)
+	d, err := connect(t, func(c *oracle.Config) { c.Host, c.Port = "127.0.0.1", through.port() })
+	if err != nil {
+		t.Fatal(err)
+	}
+	var traced []string
+	ctx := duck.WithTrace(context.Background(), func(line string) { traced = append(traced, line) })
+	through.close()
+	_, err = d.Query(ctx, "SELECT 1 AS N FROM DUAL")
+	var e *oracle.Error
+	if !errors.As(err, &e) || !strings.HasSuffix(e.Text, " was lost") {
+		t.Fatalf("the error is %v, want that the connection was lost and no more", err)
+	}
+	for _, line := range traced {
+		if _, why, found := strings.Cut(line, " was lost; the driver's reason: "); found && why != "" {
+			return
+		}
+	}
+	t.Errorf("the trace gives no reason: %q", traced)
 }

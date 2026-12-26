@@ -12,6 +12,8 @@ import (
 	"syscall"
 
 	"github.com/sijms/go-ora/v3/network"
+
+	"github.com/druarnfield/scoot/internal/duck"
 )
 
 // Error is the error for anything that failed on an Oracle connection,
@@ -92,7 +94,9 @@ func (d *Database) failed(ctx context.Context, err error, at doing) error {
 	case at == connecting:
 		return &Error{Text: fmt.Sprintf("could not connect to the Oracle server at %s: %s", d.address(), withoutPosition(err.Error())), Cause: err}
 	case lost(err):
-		return &Error{Text: fmt.Sprintf("the connection to the Oracle server at %s was lost", d.address()), Cause: err}
+		text := fmt.Sprintf("the connection to the Oracle server at %s was lost", d.address())
+		duck.TraceLost(ctx, text, err.Error())
+		return &Error{Text: text, Cause: err}
 	}
 	return &Error{Text: withoutPosition(err.Error()), Cause: err}
 }
