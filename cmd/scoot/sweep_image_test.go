@@ -1,9 +1,12 @@
 package main_test
 
 import (
+	"encoding/json"
+	"regexp"
 	"strings"
 	"testing"
 
+	"github.com/druarnfield/scoot/internal/engine"
 	"github.com/druarnfield/scoot/internal/mssql"
 	"github.com/druarnfield/scoot/internal/testdb"
 )
@@ -39,5 +42,28 @@ func TestImageSweepCountsARowTheSourceNoLongerHasAndExits0(t *testing.T) {
 	}
 	if got := mssql.String(f.Query("SELECT STRING_AGG(id, N' ') WITHIN GROUP (ORDER BY id) FROM " + f.Table("orders"))[0][0]); got != "1 2 3" {
 		t.Errorf("the target holds %s, want 1 2 3", got)
+	}
+
+	// The run record has what the log said, as text and as JSON.
+	run := regexp.MustCompile(`run ([0-9a-f-]{36}) succeeded`).FindStringSubmatch(r.stderr)
+	if run == nil {
+		t.Fatalf("no closing line:\n%s", r.stderr)
+	}
+	status := scootCommand(t, img, dir, f.Env(), "status", "--run", run[1])
+	if status.code != 0 || !strings.Contains(status.stdout, "   sweep   invoked by ") ||
+		!regexp.MustCompile(`\n    sweep: compared 2 rows in [0-9.]+ m?s: nothing is missing or different\n    rows the source no longer has: 1\n`).MatchString(status.stdout) {
+		t.Errorf("status --run: exit %d\n%s%s", status.code, status.stdout, status.stderr)
+	}
+	history := scootCommand(t, img, dir, f.Env(), "status", "--history", "orders", "--format", "json")
+	var doc engine.StatusResult
+	if err := json.Unmarshal([]byte(history.stdout), &doc); err != nil || doc.History == nil || len(doc.History.PipelineRuns) != 2 {
+		t.Fatalf("status --history: exit %d, %v\n%s%s", history.code, err, history.stdout, history.stderr)
+	}
+	swept, first := doc.History.PipelineRuns[0].Sweep, doc.History.PipelineRuns[1].Sweep
+	if swept == nil || swept.Compared != 2 || swept.Missing != 0 || swept.Different != 0 || swept.NotAtSource != 1 || swept.Ranges != 0 {
+		t.Errorf("the history shows the sweep as %+v, want 2 compared and 1 the source no longer has", swept)
+	}
+	if first != nil {
+		t.Errorf("the history shows a sweep in the run that was none: %+v", first)
 	}
 }
