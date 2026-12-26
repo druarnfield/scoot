@@ -187,13 +187,14 @@ func TestConnectFailsWhenTheInstanceCannotBeConnectedToAndSaysWhy(t *testing.T) 
 // source's session.
 func TestConnectingToAServerThatSaysNothingStopsWhenCancelled(t *testing.T) {
 	t.Parallel()
+	db := openDuck(t) // before any clock starts: it can take seconds
 	for name, connect := range map[string]func(context.Context, mssql.Config) error{
 		"an environment": func(ctx context.Context, cfg mssql.Config) error {
 			_, err := mssql.Connect(ctx, cfg)
 			return err
 		},
 		"a source": func(ctx context.Context, cfg mssql.Config) error {
-			_, err := mssql.OpenSession(ctx, openDuck(t), cfg)
+			_, err := mssql.OpenSession(ctx, db, cfg)
 			return err
 		},
 	} {
@@ -213,12 +214,13 @@ func TestConnectingToAServerThatSaysNothingStopsWhenCancelled(t *testing.T) {
 					defer conn.Close()
 				}
 			}()
+			cfg := environment(t, func(c *mssql.Config) {
+				c.Host, c.Port = "127.0.0.1", silent.Addr().(*net.TCPAddr).Port
+			})
 			ctx, cancel := context.WithCancel(context.Background())
 			var cancelled time.Time
 			time.AfterFunc(300*time.Millisecond, func() { cancelled = time.Now(); cancel() })
-			err = connect(ctx, environment(t, func(c *mssql.Config) {
-				c.Host, c.Port = "127.0.0.1", silent.Addr().(*net.TCPAddr).Port
-			}))
+			err = connect(ctx, cfg)
 			if cancelled.IsZero() {
 				t.Fatalf("connecting returned before it was cancelled: %v", err)
 			}

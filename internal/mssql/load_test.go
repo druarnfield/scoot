@@ -221,6 +221,9 @@ func TestACancelledLoadStopsPromptlyAndLandsNothing(t *testing.T) {
 			t.Parallel()
 			f := testdb.New(t)
 			f.Exec("CREATE TABLE " + f.Table("dst") + " (id bigint NOT NULL, name nvarchar(40) NULL)")
+			// Before the clock starts: on a busy machine opening DuckDB takes
+			// seconds, and no cancel cuts it short.
+			srv, db := f.Server(), openDuck(t)
 			var sent atomic.Int64
 			ctx, cancel := context.WithCancel(duck.CountRows(context.Background(), &sent))
 			defer cancel()
@@ -235,7 +238,9 @@ func TestACancelledLoadStopsPromptlyAndLandsNothing(t *testing.T) {
 				cancelled.Store(&at)
 				cancel()
 			}()
-			_, err := loadInto(ctx, t, f, "dst", []string{"id", "name"}, c.query, c.rows, 4)
+			_, err := srv.Load(ctx, db, mssql.Load{
+				Database: testdb.Database(), Schema: f.Schema, Table: "dst", Columns: []string{"id", "name"}, Query: c.query, Rows: c.rows, Connections: 4,
+			})
 			at := cancelled.Load()
 			if at == nil {
 				t.Fatalf("the load returned before it was cancelled: %v", err)
