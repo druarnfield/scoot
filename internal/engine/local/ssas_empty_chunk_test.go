@@ -1,7 +1,7 @@
 package local_test
 
-// An MDX chunk whose statement gives no row (#306): Analysis Services then
-// leaves the columns of the row axis out of the schema block.
+// An MDX statement that gives no row, as a chunk (#306) or whole (#308):
+// Analysis Services then leaves the columns of an axis out of the schema block.
 
 import (
 	"fmt"
@@ -46,6 +46,24 @@ func (c *cube) sold(value string, regions ...string) {
 	c.srv.Reply(salesOf(value), xmlatest.MDXRowset(salesRows, salesMeasures, rows...))
 }
 
+// noRow are the answers of an MDX statement with no row, by where it has NON
+// EMPTY, as both server modes give them.
+var noRow = map[string]string{
+	"on rows":    xmlatest.MDXRowset(salesRows, salesMeasures),
+	"on columns": xmlatest.Rowset(salesRows), // members, and no value for any
+}
+
+// unsold makes the fake answer one chunk value's MDX statement with no row, the
+// statement having NON EMPTY there.
+func (c *cube) unsold(value, nonEmpty string) { c.srv.Reply(salesOf(value), noRow[nonEmpty]) }
+
+// mdxWhole makes the pipeline `sales` one MDX statement with no chunks, that of
+// the chunk value 2.
+func (c *cube) mdxWhole(t *testing.T, rest string) {
+	t.Helper()
+	writePipeline(t, c.dir, "sales", fmt.Sprintf("source: cube\nlanguage: mdx\nquery: %q\ntarget: %s\n%s", salesOf("2"), c.f.Table("sales"), rest))
+}
+
 func salesOf(value string) string { return strings.ReplaceAll(salesMDX, "<<chunk>>", value) }
 
 // An MDX chunk with no row is an empty chunk wherever it stands, and the
@@ -62,53 +80,63 @@ func TestAnMDXChunkWithNoRowIsAnEmptyChunk(t *testing.T) {
 		"several, first":       {[]string{"1", "2", "3"}, []string{"north|month 4|4"}},
 		"the first and others": {[]string{"1", "3"}, []string{"north|month 2|2", "north|month 4|4"}},
 	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			c := newCube(t, "")
-			c.mdxChunks(t, "1, 2, 3, 4", "strategy: full\n")
-			for _, value := range []string{"1", "2", "3", "4"} {
-				if slices.Contains(tc.empty, value) {
-					c.sold(value)
-				} else {
-					c.sold(value, "north")
+		for nonEmpty := range noRow {
+			if name != "the first" && name != "several, first" {
+				continue // the reader's tests have the rest
+			}
+			t.Run(name+", NON EMPTY "+nonEmpty, func(t *testing.T) {
+				t.Parallel()
+				c := newCube(t, "")
+				c.mdxChunks(t, "1, 2, 3, 4", "strategy: full\n")
+				for _, value := range []string{"1", "2", "3", "4"} {
+					if slices.Contains(tc.empty, value) {
+						c.unsold(value, nonEmpty)
+					} else {
+						c.sold(value, "north")
+					}
 				}
-			}
-			want := []string{"Region nvarchar(4000) NULL", "Month nvarchar(4000) NULL", "Quantity float NULL"}
-			if got := written(planned(t, c.plan(t), "sales").Definition); !slices.Equal(got, want) {
-				t.Errorf("plan shows %q, want %q", got, want)
-			}
-			result, err := c.run(t)
-			rows := int64(len(tc.want))
-			counts(t, succeeded(t, result, err), rows, rows, 0)
-			if got := targetColumns(t, c.f, "sales"); !slices.Equal(got, want) {
-				t.Errorf("run made %q, want %q", got, want)
-			}
-			if got := c.landed("Region", "Month", "Quantity"); !slices.Equal(got, tc.want) {
-				t.Errorf("the target's rows: got %q, want %q", got, tc.want)
-			}
-		})
+				want := []string{"Region nvarchar(4000) NULL", "Month nvarchar(4000) NULL", "Quantity float NULL"}
+				if got := written(planned(t, c.plan(t), "sales").Definition); !slices.Equal(got, want) {
+					t.Errorf("plan shows %q, want %q", got, want)
+				}
+				result, err := c.run(t)
+				rows := int64(len(tc.want))
+				counts(t, succeeded(t, result, err), rows, rows, 0)
+				if got := targetColumns(t, c.f, "sales"); !slices.Equal(got, want) {
+					t.Errorf("run made %q, want %q", got, want)
+				}
+				if got := c.landed("Region", "Month", "Quantity"); !slices.Equal(got, tc.want) {
+					t.Errorf("the target's rows: got %q, want %q", got, tc.want)
+				}
+			})
+		}
 	}
 }
 
 // A chunk that has rows and other columns than the rest is refused, and so is
-// one with no row whose columns are not the others' less the row axis: NON
-// EMPTY on the column axis leaves the measures out too. The error names the
-// chunk value, says that the chunk has no row, and says what to change.
+// one with no row that has only some of the measures. The error names the chunk
+// value, says that the chunk has no row, and says what to change.
 func TestAnMDXChunkOfOtherColumnsIsRefused(t *testing.T) {
 	t.Parallel()
+	amount := xmlatest.Field{Name: "[Measures].[Amount]"}
 	withRow := cubeRowset(salesMeasures, []string{"5"})
-	noColumn, otherColumn := xmlatest.Rowset(nil), xmlatest.Rowset([]xmlatest.Field{{Name: "[Measures].[Amount]"}})
-	nonEmpty := []string{"returned no row", "[Measures].[Quantity]", "NON EMPTY on the column axis", "take it off"}
+	some, other := xmlatest.Rowset(salesMeasures), xmlatest.Rowset([]xmlatest.Field{amount})
+	number := func(field xmlatest.Field) string {
+		return fmt.Sprintf(`<%s xsi:type="xsd:int">5</%[1]s>`, xmlatest.ElementName(field.Name))
+	}
+	both := xmlatest.MDXRowset(salesRows, []xmlatest.Field{salesMeasures[0], amount}, number(salesMeasures[0])+number(amount))
+	noRow := []string{"returned no row", "[Measures].[Quantity]", "[Measures].[Amount]", "the same for every chunk value"}
 	for name, tc := range map[string]struct {
 		refused, reply string
 		passed         string // a chunk with no row before the one with rows
+		sold           string // what the others answer, if not a row of one measure
 		says           []string
 	}{
-		"rows and no row axis":              {"2", withRow, "", []string{"chunk value 2", "column 1 of the chunk's statement is [Measures].[Quantity]", "the first chunk value, 1,"}},
-		"rows and no row axis, after empty": {"3", withRow, "1", []string{"chunk value 3", "column 1 of the chunk's statement is [Measures].[Quantity]", "the first chunk value with a row, 2,"}},
-		"no row and no column":              {"2", noColumn, "", append([]string{"chunk value 2", "none"}, nonEmpty...)},
-		"no row and no column, the first":   {"1", noColumn, "", append([]string{"chunk value 1", "none", "with a row, 2,"}, nonEmpty...)},
-		"no row and another column":         {"3", otherColumn, "", append([]string{"chunk value 3", "[Measures].[Amount]"}, nonEmpty...)},
+		"rows and no row axis":              {"2", withRow, "", "", []string{"chunk value 2", "column 1 of the chunk's statement is [Measures].[Quantity]", "the first chunk value, 1,"}},
+		"rows and no row axis, after empty": {"3", withRow, "1", "", []string{"chunk value 3", "column 1 of the chunk's statement is [Measures].[Quantity]", "the first chunk value with a row, 2,"}},
+		"no row and some measures":          {"2", some, "", both, append([]string{"chunk value 2"}, noRow...)},
+		"no row and some measures, first":   {"1", some, "", both, append([]string{"chunk value 1"}, noRow...)},
+		"no row and another measure":        {"3", other, "", "", append([]string{"chunk value 3"}, noRow...)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -121,7 +149,9 @@ func TestAnMDXChunkOfOtherColumnsIsRefused(t *testing.T) {
 				case tc.passed:
 					c.sold(value)
 				default:
-					c.sold(value, "north")
+					if c.sold(value, "north"); tc.sold != "" {
+						c.srv.Reply(salesOf(value), tc.sold)
+					}
 				}
 			}
 			code := engine.FailExtractFailed
@@ -139,69 +169,83 @@ func TestAnMDXChunkOfOtherColumnsIsRefused(t *testing.T) {
 	}
 }
 
-// Every chunk empty is an empty extract. Into a target that is there, append,
-// group replace and merge change nothing, and full fails, or empties the
-// target when it allows that: the target keeps its definition, though no
-// chunk said the columns of the row axis. The next run with rows loads.
-func TestAnMDXExtractWhoseChunksAreAllEmptyIsAnEmptyExtract(t *testing.T) {
+// An MDX statement with no row, whole or in every one of its chunks, is an
+// empty extract. Into a target that is there, append, group replace and merge
+// change nothing, and full fails, or empties the target when it allows that:
+// the target keeps its definition, though the schema block said only a part of
+// it. The next run with rows loads.
+func TestAnMDXExtractWithNoRowIsAnEmptyExtract(t *testing.T) {
 	t.Parallel()
 	const pinned = "rename: {\"[Region].[Region].[Region].[MEMBER_CAPTION]\": Area}\ncolumns: {Month: {type: nvarchar(20)}, Quantity: {type: int}}\n"
-	held := []string{"north|month 1|1", "north|month 2|2"}
 	for name, tc := range map[string]struct {
 		rest    string
 		fails   bool
 		summary string
-		want    []string
+		empties bool
 	}{
-		"append":              {"strategy: append\n", false, "0 0 0 null", held},
-		"group replace":       {"strategy: group_replace\ngroup_by: [Month]\n", false, "0 0 0 0", held},
-		"merge":               {"strategy: merge\nkey: [Area, Month]\nclustered_index: [Month]\n", false, "0 0 0 null", held},
-		"full":                {"strategy: full\n", true, "", held},
-		"full, empty allowed": {"strategy: full\nallow_empty: true\n", false, "0 0 2 null", []string{}},
+		"append":              {"strategy: append\n", false, "0 0 0 null", false},
+		"group replace":       {"strategy: group_replace\ngroup_by: [Month]\n", false, "0 0 0 0", false},
+		"merge":               {"strategy: merge\nkey: [Area, Month]\nclustered_index: [Month]\n", false, "0 0 0 null", false},
+		"full":                {"strategy: full\n", true, "", false},
+		"full, empty allowed": {"strategy: full\nallow_empty: true\n", false, "0 0 1 null", true},
 	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			c := newCube(t, "")
-			c.mdxChunks(t, "1, 2", tc.rest+pinned)
-			c.sold("1", "north")
-			c.sold("2", "north")
-			result, err := c.run(t)
-			succeeded(t, result, err)
-			definition := targetColumns(t, c.f, "sales")
+		for nonEmpty := range noRow {
+			for _, chunked := range []bool{false, true} {
+				// Every strategy whole and in chunks, and one with every form.
+				if !tc.empties && !(nonEmpty == "on rows" && !chunked || nonEmpty == "on columns" && chunked) {
+					continue
+				}
+				t.Run(fmt.Sprintf("%s, NON EMPTY %s, chunked %t", name, nonEmpty, chunked), func(t *testing.T) {
+					t.Parallel()
+					c := newCube(t, "")
+					if chunked {
+						c.mdxChunks(t, "1, 2", tc.rest+pinned)
+					} else {
+						c.mdxWhole(t, tc.rest+pinned)
+					}
+					c.unsold("1", nonEmpty)
+					c.sold("2", "north")
+					result, err := c.run(t)
+					succeeded(t, result, err)
+					definition, held := targetColumns(t, c.f, "sales"), []string{"north|month 2|2"}
+					if tc.empties {
+						held = []string{}
+					}
 
-			c.sold("1")
-			c.sold("2")
-			p := planned(t, c.plan(t), "sales")
-			if p.Block != nil || p.FirstRun || len(p.DefinitionChanges) != 0 {
-				t.Errorf("plan shows block %+v, a first run %t and changes %+v, want none of them", p.Block, p.FirstRun, p.DefinitionChanges)
-			}
-			result, err = c.run(t)
-			if tc.fails {
-				failedPipeline(t, result, err, engine.FailEmptyExtract)
-			} else if got := summary(succeeded(t, result, err)); got != tc.summary {
-				t.Errorf("the change summary is %s, want %s", got, tc.summary)
-			}
-			if got := c.landed("Area", "Month", "Quantity"); !slices.Equal(got, tc.want) {
-				t.Errorf("the target's rows: got %q, want %q", got, tc.want)
-			}
-			if got := targetColumns(t, c.f, "sales"); !slices.Equal(got, definition) {
-				t.Errorf("the target's columns are %q, and were %q", got, definition)
-			}
+					c.unsold("2", nonEmpty)
+					p := planned(t, c.plan(t), "sales")
+					if p.Block != nil || p.FirstRun || len(p.DefinitionChanges) != 0 {
+						t.Errorf("plan shows block %+v, a first run %t and changes %+v, want none of them", p.Block, p.FirstRun, p.DefinitionChanges)
+					}
+					result, err = c.run(t)
+					if tc.fails {
+						failedPipeline(t, result, err, engine.FailEmptyExtract)
+					} else if got := summary(succeeded(t, result, err)); got != tc.summary {
+						t.Errorf("the change summary is %s, want %s", got, tc.summary)
+					}
+					if got := c.landed("Area", "Month", "Quantity"); !slices.Equal(got, held) {
+						t.Errorf("the target's rows: got %q, want %q", got, held)
+					}
+					if got := targetColumns(t, c.f, "sales"); !slices.Equal(got, definition) {
+						t.Errorf("the target's columns are %q, and were %q", got, definition)
+					}
 
-			c.sold("2", "south")
-			result, err = c.run(t)
-			if p := succeeded(t, result, err); *p.RowsInserted != 1 {
-				t.Errorf("the next run inserted %d rows, want 1", *p.RowsInserted)
+					c.sold("2", "south")
+					result, err = c.run(t)
+					if p := succeeded(t, result, err); *p.RowsInserted != 1 {
+						t.Errorf("the next run inserted %d rows, want 1", *p.RowsInserted)
+					}
+				})
 			}
-		})
+		}
 	}
 }
 
-// On a first run nothing says the columns of the row axis. Append creates the
-// empty target with the columns there are, as it does today, and the next run
-// with rows adds the others. A strategy that needs one of them is refused, and
-// the error says that every chunk is empty; the next run with rows loads.
-func TestAFirstRunOfAnMDXPipelineWhoseChunksAreAllEmpty(t *testing.T) {
+// On a first run nothing says the columns of the axis that is gone. Append
+// creates the empty target with the columns there are, and the next run with
+// rows adds the others. A strategy that needs one of them is refused, and the
+// error says that there was no row. The next run with rows loads.
+func TestAFirstRunOfAnMDXPipelineWithNoRow(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
 		rest string
@@ -214,30 +258,49 @@ func TestAFirstRunOfAnMDXPipelineWhoseChunksAreAllEmpty(t *testing.T) {
 		"full":                {"strategy: full\n", engine.FailEmptyExtract},
 		"full, empty allowed": {"strategy: full\nallow_empty: true\n", ""},
 	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			c := newCube(t, "")
-			c.mdxChunks(t, "1, 2", tc.rest)
-			c.sold("1")
-			c.sold("2")
-			result, err := c.run(t)
-			if tc.code == "" {
-				counts(t, succeeded(t, result, err), 0, 0, 0)
-			} else {
-				message := failedPipeline(t, result, err, tc.code).Error.Message
-				if tc.code != engine.FailEmptyExtract {
-					says(t, message, "every chunk of the query is empty", "row axis", "a chunk value that has rows")
+		for _, nonEmpty := range []string{"on rows"} {
+			for _, chunked := range []bool{false, true} {
+				if chunked && name != "append" && name != "merge" {
+					continue
 				}
-				if exists(t, c.f, "sales") {
-					t.Error("the target was created")
-				}
+				t.Run(fmt.Sprintf("%s, NON EMPTY %s, chunked %t", name, nonEmpty, chunked), func(t *testing.T) {
+					t.Parallel()
+					c := newCube(t, "")
+					noRows, wayOut := "the query returned no row", "once its statement returns a row"
+					if chunked {
+						c.mdxChunks(t, "1, 2", tc.rest)
+						noRows, wayOut = "every chunk of the query is empty", "a chunk value that has rows"
+					} else {
+						c.mdxWhole(t, tc.rest)
+					}
+					c.unsold("1", nonEmpty)
+					c.unsold("2", nonEmpty)
+					code := tc.code
+					if code != engine.FailEmptyExtract && code != "" {
+						says(t, blockedBy(t, c.plan(t), "sales", code).Block.Message, noRows, wayOut)
+					}
+					result, err := c.run(t)
+					if code == "" {
+						counts(t, succeeded(t, result, err), 0, 0, 0)
+					} else {
+						message := failedPipeline(t, result, err, code).Error.Message
+						if code != engine.FailEmptyExtract {
+							says(t, message, noRows, wayOut)
+						}
+						if exists(t, c.f, "sales") {
+							t.Error("the target was created")
+						}
+					}
+					c.sold("2", "south")
+					result, err = c.run(t)
+					p := succeeded(t, result, err)
+					p.GroupsReplaced = nil
+					counts(t, p, 1, 1, 0)
+					if got, want := c.landed("Region", "Month", "Quantity"), []string{"south|month 2|2"}; !slices.Equal(got, want) {
+						t.Errorf("the target's rows: got %q, want %q", got, want)
+					}
+				})
 			}
-			c.sold("2", "south")
-			result, err = c.run(t)
-			counts(t, func() engine.PipelineResult { p := succeeded(t, result, err); p.GroupsReplaced = nil; return p }(), 1, 1, 0)
-			if got, want := c.landed("Region", "Month", "Quantity"), []string{"south|month 2|2"}; !slices.Equal(got, want) {
-				t.Errorf("the target's rows: got %q, want %q", got, want)
-			}
-		})
+		}
 	}
 }

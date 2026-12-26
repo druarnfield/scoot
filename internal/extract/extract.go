@@ -165,12 +165,11 @@ type startable interface {
 	startAt(source.Start)
 }
 
-// rowAxisLacking is an opened source query that may lack columns: those of the
-// row axis of an MDX statement of which every chunk is empty. Only an SSAS
-// source has one.
-type rowAxisLacking interface {
-	lacksRowAxis() bool
-	addRowAxis(names []string)
+// columnsLacking is an opened source query that may have no row and then lack
+// columns, as an MDX statement does. Only an SSAS source has one.
+type columnsLacking interface {
+	noRow() bool
+	addColumns([]definition.Column)
 }
 
 // Connection is one connection to a source, for one pipeline run: it is
@@ -226,19 +225,20 @@ type SourceQuery struct {
 // Columns are the extract's columns, in its order, as the source gives them.
 func (q *SourceQuery) Columns() []source.Column { return q.opened.columns() }
 
-// LacksRowAxis reports whether Columns lacks those of the row axis of an MDX
-// statement: every chunk of it is empty, and the server names them only beside
-// a row. The extract is then empty.
-func (q *SourceQuery) LacksRowAxis() bool {
-	query, ok := q.opened.(rowAxisLacking)
-	return ok && query.lacksRowAxis()
+// NoRow reports whether the query is an MDX statement with no row, in any of
+// its chunks: the server names the columns of an axis only when it has a
+// member, so Columns lacks some or all of them. The extract is then empty.
+func (q *SourceQuery) NoRow() bool {
+	query, ok := q.opened.(columnsLacking)
+	return ok && query.noRow()
 }
 
-// AddRowAxis gives a source query that lacks them those columns, by the
-// source's names for them: Columns and the extract table then have them first.
-func (q *SourceQuery) AddRowAxis(names []string) {
-	if query, ok := q.opened.(rowAxisLacking); ok {
-		query.addRowAxis(names)
+// AddColumns gives a source query with no row columns it lacks, each by the
+// source's name for it and with the type the target has: Columns and the
+// extract table then have them first.
+func (q *SourceQuery) AddColumns(columns []definition.Column) {
+	if query, ok := q.opened.(columnsLacking); ok {
+		query.addColumns(columns)
 	}
 }
 

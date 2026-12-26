@@ -46,10 +46,15 @@ type Source struct {
 	QuerySHA256 string
 	// Columns are the extract's columns, in the extract's order.
 	Columns []source.Column
-	// LacksRowAxis says Columns lacks those of the row axis of an MDX
-	// statement, every chunk of which is empty: the server names them only
-	// beside a row, and there is no target to take them from.
-	LacksRowAxis bool
+	// Chunked says the pipeline reads its query in chunks.
+	Chunked bool
+	// NoRow says the query is an MDX statement with no row, in any of its
+	// chunks. The server names the columns of an axis only when it has a
+	// member, so the first FromTarget of Columns are the target's, which the
+	// extract lacks. With no target to take them from there are none of those,
+	// and Columns lacks some of the statement's.
+	NoRow      bool
+	FromTarget int
 }
 
 // Target is what is known of a pipeline's target before a run touches it.
@@ -205,16 +210,35 @@ type Decision struct {
 // the action a run takes, or the block that stops it.
 func Decide(in Input) Decision {
 	d := decide(in)
-	if d.Block != nil && in.Source.LacksRowAxis {
+	if d.Block != nil && in.Source.NoRow {
 		switch d.Block.Code {
 		case engine.BlockInvalidGroupBy, engine.BlockInvalidKey, engine.BlockOverrideColumnMissing,
 			engine.BlockRenameColumnMissing:
 			// The column may well be there: what is missing is a row.
-			d.Block.Message = "every chunk of " + in.Source.Object + " is empty, and an MDX result with no row lacks the columns of its row axis, " +
-				"so the target cannot be created yet: run it with a chunk value that has rows. Until then " + d.Block.Message
+			is, run := noRow(in.Source)
+			d.Block.Message = is + ", and an MDX result with no row does not name all of its columns: " + run + ". Until then " + d.Block.Message
 		}
 	}
 	return d
+}
+
+// noRow says of an MDX query that it has no row, and what to do about it.
+func noRow(src Source) (is, run string) {
+	if src.Chunked {
+		return "every chunk of " + src.Object + " is empty", "run it with a chunk value that has rows"
+	}
+	return src.Object + " returned no row", "run it once its statement returns a row"
+}
+
+// takeFromTarget makes each column of the definition that was taken from the
+// target what it is there, unless a rename that is new names it otherwise.
+func takeFromTarget(in Input, def definition.Definition) {
+	live := definition.Definition{Columns: in.Target.Columns}
+	for i := range in.Source.FromTarget {
+		if at := live.Find(def.Columns[i].Name); at >= 0 {
+			def.Columns[i].Type, def.Columns[i].Nullable = live.Columns[at].Type, live.Columns[at].Nullable
+		}
+	}
 }
 
 func decide(in Input) Decision {
@@ -269,6 +293,7 @@ func decide(in Input) Decision {
 	if err != nil {
 		return blocked(engine.BlockRefusedType, "%s has %v", src.Object, err)
 	}
+	takeFromTarget(in, def)
 	// A SQL Server query's code-page strings cannot be cast on the source.
 	// The check is of SQL Server types and collations: it is never made of
 	// an Oracle query or an SSAS statement.

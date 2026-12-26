@@ -500,11 +500,7 @@ Both date forms were tried against SSAS 2022, in both server modes, and each sel
 
 The first chunk value's schema block fixes the extract table's columns, and `plan` reads the same chunk's. A later chunk may declare another type for a column only if it holds no value in it (SSAS types an all-blank column `xsd:long`); any other disagreement fails the extract, naming the column and both types. A first chunk that is blank in a column types it `bigint`, and a later chunk with values in it fails: override the column, or start with a chunk value that has data. A retry of the pipeline run reads every chunk again.
 
-**A chunk with no row is an empty chunk**, such as a month with no sales, and the other chunks load. In DAX its schema block has every column. In MDX it lacks the columns of the row axis, in both server modes, so:
-
-- An MDX chunk with no row does not fix the extract table's columns. The first chunk value with a row does, in `plan` as in a run, and the chunks before it are read first, one after another.
-- When every MDX chunk is empty, the extract is empty, and each strategy treats it as in the table under [Strategies](#strategies). The columns of the row axis are taken from the target. On a first run there is none to take them from: `group_replace` and `merge` are refused until a chunk has a row, and so is a `columns` or `rename` entry for such a column. `append`, and `full` with `allow_empty: true`, create the target with the measures alone, and the next run with rows brings the other columns.
-- Write `NON EMPTY` on the row axis only. On the column axis it leaves out a measure with no value in the chunk, so that an empty chunk has no column at all, and the pipeline run fails, naming the chunk value.
+**A chunk with no row is an empty chunk**, such as a month with no sales, and the other chunks load. In DAX its schema block has every column. In MDX it lacks columns ([An MDX statement with no row](#an-mdx-statement-with-no-row)), so an MDX chunk with no row does not fix the extract table's columns. The first chunk value with a row does, in `plan` as in a run, and the chunks before it are read first, one after another. An MDX chunk with no row that has only some of the other chunks' measures, or others, fails the extract, naming the chunk value: write the axes so that their columns are the same for every chunk value.
 
 ### Column names and `rename`
 
@@ -542,6 +538,14 @@ Where an overridden declared column is converted depends on `chunks`, and so doe
 ### What an MDX author meets
 
 Member columns and member properties are always `xsd:string`, whatever the key's type. A user hierarchy on rows gives one caption column per level; upper-level rows leave deeper columns null, and the All member's row has no caption. With no row axis the result is one row of measures. On Multidimensional, an MDX cell that raises an error reads as null, with nothing in the response to say so. On Tabular the same cell fails the statement. A DAX statement against a Multidimensional database works and is typed. One refusal was met there, on the Adventure Works sample: `CALCULATETABLE` with a filter on `'Date'[Date.Value]` is refused with `0xC13A009C`, because the attribute has a composite key, while `FILTER('Date', ...)` on the same column works.
+
+### An MDX statement with no row
+
+Analysis Services names the columns of an axis only when it has a member. An MDX result with no row therefore lacks the columns of its row axis or those of its column axis, by where the statement has `NON EMPTY`. Tried in both server modes.
+
+- An MDX statement with no row, or every chunk of which has none, is an empty extract, and each strategy treats it as in the table under [Strategies](#strategies). The columns it lacks are taken from the target, which keeps its definition: `full` with `allow_empty: true` empties the target and keeps every column of it. A column taken out of the statement goes with the next extract that has a row.
+- On a first run there is no target to take columns from. `group_replace` and `merge` are refused until there is a row, and so is a `columns` or `rename` entry for a column the result lacks. `append`, and `full` with `allow_empty: true`, create the target with the columns there are, and the next run with rows brings the others.
+- `NON EMPTY` on the row axis is safe. On both axes a result with no row has no column at all, and the pipeline run fails: take it off the column axis. On the column axis alone it is safe with one measure. With several it leaves out a measure that has no value in the whole result, though others have: such a chunk has rows and other columns than the rest, and fails the extract, and without `chunks` the measure is gone from the target's definition. Leave it off the column axis there.
 
 ### Row order
 

@@ -635,7 +635,7 @@ It deletes rows of `runs` and `pipeline_runs` alone, of the run's own project an
 
 ### 12. `plan`
 
-- Reads metadata only: the source's column metadata, the live target table, the target database's default collation, and `_scoot.targets`. It reads no source row of the pipeline's own statement (for an SSAS source it sends the statement, reads its schema block and stops, and a values statement is read to its end; #123; an MDX chunk with no row is passed over for the next chunk value, #306), so it shows no extract counts and does not run the check. The one row count shown is the target's current count, from table metadata.
+- Reads metadata only: the source's column metadata, the live target table, the target database's default collation, and `_scoot.targets`. It reads no source row of the pipeline's own statement (for an SSAS source it sends the statement, reads its schema block and stops, and a values statement is read to its end; #123; an MDX chunk with no row is passed over for the next chunk value, #306, and the columns an MDX statement with no row lacks are taken from the target, #308), so it shows no extract counts and does not run the check. The one row count shown is the target's current count, from table metadata.
 - Needs a connection to the environment, and tries every selected pipeline's source once. A source that cannot be reached blocks its pipelines and the rest are planned as normal. Never writes. A CI job running it needs read-only credentials for both, including `_scoot`.
 - Takes `--full-refresh`, `--reread` (#297), `--reread-from` (#298) and `--run-key` and previews that run, with the same refusals.
 - `Run` uses the same decision function `Plan` does; nothing else decides an action or a block.
@@ -679,7 +679,7 @@ The text table shows `SKIPPED` or `BLOCKED` in the action column from the outcom
 | `definition_change_needs_full_refresh` | Under append, group replace or merge: a column removed, or a type, length, precision or nullability changed |
 | `source_unreachable` | The pipeline's source could not be connected to |
 | `column_name_collision`, `rename_column_missing`, `invalid_chunk_values` | SSAS only, added by #123: two server column names shorten to one (names both); a `rename` key matches no column; a values statement returned none, a duplicate or a NULL |
-| `source_metadata_failed` | The source connected but its metadata could not be read: a source object that does not exist or cannot be seen, a query the source rejects, a missing privilege. Carries the source's error text |
+| `source_metadata_failed` | The source connected but its metadata could not be read: a source object that does not exist or cannot be seen, a query the source rejects, a missing privilege. Carries the source's error text. |
 | `refused_type` | A source type on a refused list, `datetimeoffset` included; in an Oracle query result, a DuckDB type not in the mapping table |
 | `code_page_string_in_query` | A SQL Server query result with a non-`_UTF8` `char`, `varchar` or `text` column |
 | `multi_byte_code_page_override` | A `char` / `varchar` override where the target database's default code page is multi-byte |

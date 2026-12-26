@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/druarnfield/scoot/internal/source"
 	"github.com/druarnfield/scoot/internal/ssas"
 	"github.com/druarnfield/scoot/internal/xmla/xmlatest"
 )
@@ -128,21 +129,47 @@ func TestADAXChunkWithNoRowThatLacksAColumnIsRefused(t *testing.T) {
 	}
 }
 
-// With every chunk empty, one that has other columns than the last is refused,
-// and the error does not call the last one a chunk with a row.
+// With every chunk empty, one that has other columns than another is refused.
 func TestEmptyMDXChunksOfDifferentColumnsAreRefused(t *testing.T) {
 	srv := xmlatest.Start(t, xmlatest.Options{})
-	srv.Reply(chunkOf(0), xmlatest.Rowset(nil))
+	srv.Reply(chunkOf(0), xmlatest.Rowset([]xmlatest.Field{{Name: "[Measures].[Amount]"}}))
 	srv.Reply(chunkOf(1), regionsSold())
 	_, _, err := read(t, srv, mdxChunked(srv, 2))
-	if err == nil || !strings.Contains(err.Error(), "chunk value 0: ") || !strings.Contains(err.Error(), "in that of the last chunk value, 1, they are [Measures].[Quantity]") {
-		t.Errorf("the error is %v, want chunk value 0's, compared with the last", err)
+	if err == nil || !strings.Contains(err.Error(), "chunk value 0: ") || !strings.Contains(err.Error(), "they are [Measures].[Amount], and the others' are [Measures].[Quantity]") {
+		t.Errorf("the error is %v, want chunk value 0's, compared with the others", err)
 	}
+}
 
-	srv.Reply(chunkOf(1), xmlatest.Rowset(nil))
-	c := mdxChunked(srv, 1)
-	c.Chunks[0].Statement = chunkOf(1)
-	if _, _, err = read(t, srv, c); err == nil || !strings.Contains(err.Error(), "no row and no column. NON EMPTY on the column axis") {
-		t.Errorf("the error is %v, want that the chunk has no column", err)
+// With every chunk empty and an axis gone from each, the extract has the
+// columns that any chunk said, those of the row axis first.
+func TestEmptyMDXChunksThatLackDifferentAxesAreOneEmptyExtract(t *testing.T) {
+	rowAxis := xmlatest.Rowset(regionAxis)
+	for name, tc := range map[string]struct {
+		replies []string
+		want    string
+	}{
+		"both, the row axis's said last":  {[]string{regionsSold(), rowAxis}, "[Region].[Region].[Region].[MEMBER_CAPTION], [Measures].[Quantity]"},
+		"both, the row axis's said first": {[]string{rowAxis, regionsSold()}, "[Region].[Region].[Region].[MEMBER_CAPTION], [Measures].[Quantity]"},
+		"one":                             {[]string{rowAxis, rowAxis}, "[Region].[Region].[Region].[MEMBER_CAPTION]"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := xmlatest.Start(t, xmlatest.Options{})
+			for i, reply := range tc.replies {
+				srv.Reply(chunkOf(i), reply)
+			}
+			c := mdxChunked(srv, len(tc.replies))
+			conn, err := c.Open(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.Close()
+			st, err := c.Begin(t.Context(), conn)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Join(source.Names(st.Columns()), ", "); got != tc.want || !st.NoRow() {
+				t.Errorf("the columns are %q, no row %t; want %q and no row", got, st.NoRow(), tc.want)
+			}
+		})
 	}
 }

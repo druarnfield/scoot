@@ -554,7 +554,11 @@ func (r *run) stages(ctx context.Context) *failure {
 		err = state.ReplaceLoadState(ctx, control, r.Project, target.Key(), r.Pipeline.Name, r.RunID, watermark)
 	}
 	if err == nil {
-		err = r.recordDefinition(ctx, control, recorded, definitionAfter(facts.Input.Target, decision, swap, loadDef, moves))
+		now := definitionAfter(facts.Input.Target, decision, swap, loadDef, moves)
+		if recorded != nil {
+			now.KeepSourceTypes(*recorded, def.Names()[:facts.Input.Source.FromTarget])
+		}
+		err = r.recordDefinition(ctx, control, recorded, now)
 	}
 	if err == nil {
 		err = r.reached(ctx, beforeCommit, control)

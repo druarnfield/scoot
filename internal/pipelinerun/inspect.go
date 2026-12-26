@@ -127,7 +127,7 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 		Overrides: overrides(file), Rename: file.Rename, CreateSchemas: s.CreateSchemas,
 		Protected: file.Protected, FullRefresh: s.FullRefresh, Reread: s.Reread, RereadFrom: s.RereadFrom,
 		Source: plan.Source{
-			Name: s.Source.Name, Type: s.Source.Type, Object: read(s.Pipeline), Query: file.Table == "",
+			Name: s.Source.Name, Type: s.Source.Type, Object: read(s.Pipeline), Query: file.Table == "", Chunked: file.Chunks != nil,
 			Unreachable: s.Unreachable,
 		},
 	}}
@@ -186,8 +186,8 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 			return Facts{}, err
 		}
 	}
-	if facts.query != nil && facts.query.LacksRowAxis() {
-		facts.addRowAxis()
+	if facts.query != nil && facts.query.NoRow() {
+		facts.takeColumns()
 	}
 	return facts, nil
 }
@@ -263,18 +263,15 @@ func (f *Facts) readSource(ctx context.Context, s Subject) {
 	f.Extract, f.StartAt = query.Extract, query.StartAt
 }
 
-// addRowAxis gives an MDX extract whose chunks are all empty the columns of its
-// row axis, which no chunk said, from the target: an empty extract is then no
-// change of the target's definition. They are the target's string columns the
-// extract lacks, and those whose type a column override declares, since a
-// column of a row axis is always a string. With no managed target nothing
-// says them.
-func (f *Facts) addRowAxis() {
+// takeColumns gives an MDX extract with no row the columns it lacks, which no
+// schema block said, from the target: an empty extract is then no change of the
+// target's definition. They are all the target's columns the extract lacks,
+// for nothing tells one that went with its axis from one the author has taken
+// out of the statement: the next extract with a row does. With no managed
+// target there is nothing to take them from.
+func (f *Facts) takeColumns() {
 	in := &f.Input
-	if in.Target.Columns == nil {
-		in.Source.LacksRowAxis = true
-		return
-	}
+	in.Source.NoRow = true
 	// A rename key the extract has no column for is the server's name of one
 	// of them.
 	server, rename, lacked := source.Names(in.Source.Columns), map[string]string{}, map[string]string{}
@@ -289,21 +286,31 @@ func (f *Facts) addRowAxis() {
 	if err != nil {
 		return // the decision says what is wrong with them
 	}
-	var axis []string
+	var taken []definition.Column
 	for _, column := range in.Target.Columns {
-		same := func(name string) bool { return strings.EqualFold(name, column.Name) }
-		overridden := slices.ContainsFunc(in.Overrides, func(o definition.Override) bool { return o.Type != "" && same(o.Column) })
-		if slices.ContainsFunc(names, same) || !overridden && column.Type != definition.UnknownLengthString {
+		if slices.ContainsFunc(names, func(name string) bool { return strings.EqualFold(name, column.Name) }) {
 			continue
 		}
 		name, renamed := lacked[strings.ToLower(column.Name)]
 		if !renamed {
-			name = column.Name
+			name = definition.ServerSSASName(column.Name)
 		}
-		axis = append(axis, name)
+		column.Name = name
+		taken = append(taken, column)
 	}
-	f.query.AddRowAxis(axis)
-	in.Source.Columns = f.query.Columns()
+	if taken == nil {
+		return
+	}
+	f.query.AddColumns(taken)
+	in.Source.Columns, in.Source.FromTarget = slices.Clone(f.query.Columns()), len(taken)
+	for i, column := range taken {
+		// A measure, by its type there. One whose type an override declares may
+		// pass for a column of the row axis: only the record of the target's
+		// definition knows better.
+		if !strings.Contains(column.Type, "char") {
+			in.Source.Columns[i].Type = ""
+		}
+	}
 }
 
 // queryOf is the pipeline's source query, with everything of the pipeline a
