@@ -171,7 +171,7 @@ scoot run --reread --select orders
 
 **When to use it:**
 
-- **Rows were missed** below the watermark: they came later than the overlap, a query was widened, or [a number far too large](authoring.md#what-a-watermark-loses-in-silence) became the watermark. Correct such a number at the source first.
+- **Rows were missed** below the watermark: they came later than the overlap, a query was widened, or [a number far too large](authoring.md#what-a-watermark-loses-in-silence) became the watermark. Correct such a number at the source first. For rows that came late, [`--sweep`](#finding-what-a-merge-missed) finds and loads them without reading every row.
 - **A record cannot be read,** under merge and group replace: `load_state_damaged`. See [scoot's records](#scoots-records).
 - **A merge stopped on a key that the source writes in another way now,** `A1` for the `a1` the target holds. [Read the risk first](authoring.md#merge-by-key): if the source has purged `a1` and `A1` is another row, `a1` is lost. A reread is no way out where one extract holds both `a1` and `A1`: under [`duplicate_keys: newest`](authoring.md#keep-the-newest-row-of-a-key) every run that reads both fails, and the query has to write the key in one way or the key needs one more column.
 
@@ -255,6 +255,7 @@ What to know:
 - **It can fail where the ordinary runs succeed,** with `check_failed` and the target and the watermark as they were: a NULL in the key of an old row, or one key on two rows that no extract ever held together. The error says so. The key does not name one row: [correct it](authoring.md#merge-by-key), and until then run without `--sweep`.
 - **What it found is merged as any extract is.** A row whose key only compares as equal to the target's still stops the run and names `--reread`.
 - **The watermark it records** is the one an ordinary run would record, and the next ordinary run goes on from it.
+- **The rows it loads from below the recorded watermark count as late rows,** with an overlap or with none: how many, and how far below the furthest was, on the closing line and in `status`. A row the target had lost counts too. It gives no warning of them, because the advice of that warning is to sweep.
 - **What was found is read again in up to 200 ranges of the watermark column.** Rows found far apart are read in a range each, and the rows between them are not read. Where rows are found in more than 200 places, the places with the fewest rows between them are joined and those rows read too; the rows the target already holds are then left out before the merge, and the closing line counts them. Rows missing evenly all over a large table make the run read most of it.
 - **The run result has the numbers:** for each pipeline run `sweep`, with `compared`, `missing`, `different`, `not_at_source`, `ranges` and `ms`, absent where nothing was compared. They are not in scoot's records yet, so `status` does not show them.
 
@@ -296,7 +297,7 @@ Each pipeline run has its row and, when it failed or was interrupted, its error.
 | `read from` | `read_from` | A merge that got as far as its read: the value it started from, or `every row`, which is `null` in JSON |
 | `reason for the read` | `read_reason` | The same. See below |
 | `watermark recorded` | `read_to` | A merge with a watermark that succeeded and has a value: what the next run starts from |
-| `late rows` | `late_rows`, `furthest_late` | A merge that started an overlap below the recorded watermark and succeeded: how many rows arrived below the watermark, and how far below it the furthest was. See below |
+| `late rows` | `late_rows`, `furthest_late` | A merge that started an overlap below the recorded watermark, or swept, and succeeded: how many rows arrived below the watermark, and how far below it the furthest was. See below |
 | `total rows` | `total_rows` | A pipeline run that succeeded: how many rows its target held afterwards. See below |
 | `definition change` | `definition_change` | A pipeline run that changed its target's definition |
 | `fingerprint of the declaration` | `declaration_fingerprint` | Every pipeline run. See below |
@@ -321,7 +322,7 @@ Each pipeline run has its row and, when it failed or was interrupted, its error.
 
 A run that was asked for a reread and would have read every row without it keeps the reason it would have had. A later engine may add a reason. These values only inform: changing them changes nothing about what a run reads.
 
-**Is the overlap long enough?** Compare it with the late rows of the past weeks, in `scoot status --history <pipeline>`. `late rows: 2, the furthest by 20h0m` means that two new or changed rows had a value below the recorded watermark; an overlap under 20 hours would have missed at least one of them. `late rows: 0` means that none was late. No line, and `null` in JSON, means that they were not counted: the run read every row, had no overlap or did not succeed. A run warns when the furthest was over three quarters of the overlap. In JSON `furthest_late` is in seconds where `read_from` is a date and time, and otherwise the difference of the two numbers; it is `null` where no row was late.
+**Is the overlap long enough?** Compare it with the late rows of the past weeks, in `scoot status --history <pipeline>`. `late rows: 2, the furthest by 20h0m` means that two new or changed rows had a value below the recorded watermark; an overlap under 20 hours would have missed at least one of them. `late rows: 0` means that none was late. No line, and `null` in JSON, means that they were not counted: the run read every row, had no overlap and did not sweep, or did not succeed. A run with [`--sweep`](#finding-what-a-merge-missed) counts every one it loads, with or without an overlap, so its furthest can be far more than the overlap: that is what the overlap missed. An ordinary run warns when the furthest was over three quarters of the overlap, and names `--sweep`: others may have been later still. In JSON `furthest_late` is in seconds where `read_from` is a date and time, and otherwise the difference of the two numbers; it is `null` where no row was late, and for a `rowversion`, whose values tell no distance.
 
 **"Not recorded"** is what the source, the total rows and the fingerprint of the declaration show for a pipeline run made by an engine too old to record them, v0.1.0. In JSON such a field is `null` and its name is in the pipeline run's `not_recorded` list, which is `[]` otherwise.
 

@@ -238,6 +238,8 @@ func TestStatusTextShowsHowLateTheRowsOfAMergeWere(t *testing.T) {
 		{"2026-12-20 08:00:00.000000", 1204, ptr(72000.0), "late rows: 1,204, the furthest by 20h0m"},
 		{"1041", 2, ptr(72000.5), "late rows: 2, the furthest by 72000.5"},
 		{"1041", 0, nil, "late rows: 0"},
+		// A rowversion under a sweep has no furthest.
+		{"00000000000007D1", 2, nil, "late rows: 2"},
 	} {
 		p.ReadFrom, p.ReadTo, p.LateRows, p.FurthestLate = &c.from, ptr("1090"), &c.rows, c.furthest
 		r := statusCommand(statusEngine{result: h}, nil, "--run", h.Run.RunID)

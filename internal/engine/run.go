@@ -123,11 +123,11 @@ type RunWatermark struct {
 	RowsAhead        *int64 `json:"rows_ahead"`
 	// LateRows is how many rows arrived with a value below the recorded
 	// watermark, and FurthestLate how far below it the furthest was: seconds
-	// for a date and time, and the difference for a number. Rows the overlap
-	// merely read again are not late. LateRows is nil when they were not
-	// counted: unless the read started an overlap below the recorded
-	// watermark, and the pipeline run succeeded. FurthestLate is nil too when
-	// there was none.
+	// for a date and time, and the difference for a number. Rows merely read
+	// again are not late. LateRows is nil when they were not counted: unless
+	// the read started an overlap below the recorded watermark, or a sweep
+	// compared the pipeline, and the pipeline run succeeded. FurthestLate is
+	// nil too when there was none, and for a rowversion.
 	LateRows     *int64   `json:"late_rows"`
 	FurthestLate *float64 `json:"furthest_late"`
 }
