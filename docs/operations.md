@@ -212,6 +212,44 @@ Some refusals show only once the target is looked at. `plan` then shows the pipe
 | The record is damaged (`load_state_damaged`) | Run a plain `--reread` |
 | The source writes a key in another way than the target holds it (`check_failed`, once the rows are read) | [Read the risk](authoring.md#merge-by-key), then run a plain `--reread`: only that sees every key |
 
+### Finding what a merge missed
+
+`scoot run --sweep` finds the rows a merge past a watermark has missed, without reading every row. For each selected merge that declares a `watermark` and reads a `table`, the run reads the key columns and the watermark column of every source row, compares them with the target on the target's instance, and reads again, with its ordinary read, the rows below that read that are missing or different. [What it finds, and what it cannot see](authoring.md#find-what-the-overlap-missed-with-a-sweep). Look first:
+
+```sh
+scoot plan --sweep --select orders
+scoot run --sweep --select orders
+```
+
+`plan --sweep` reads no source row, so it says which pipelines will be compared and not what a sweep would find:
+
+```
+reads changed_at from 2026-12-19 09:00 on (the watermark 2026-12-20 09:00 less 1 day); sweeps: compares the key and changed_at of every row, and reads those below that are missing or differ
+```
+
+The run says at the start of the pipeline run that it sweeps, then what it found and which range of the watermark column it reads as well, and on its closing line:
+
+```
+the sweep compared 150,000 rows in 476 ms: 1 missing, 1 different, read again in 1 range
+```
+
+When to run one:
+
+- **On a schedule of its own,** such as weekly, beside the ordinary runs: it catches the row that arrived later than the overlap, which nothing else reports.
+- **After a source was restored or corrected in place,** when rows changed far below the watermark and you do not want to read the whole table again.
+- **Not for a change that leaves the watermark column where it was.** A sweep compares the key and the watermark column and nothing else. Use [`--reread`](#reading-every-row-again) for that.
+
+What to know:
+
+- **Every other selected pipeline runs as on any run.** Nothing is refused or blocked because of `--sweep`. `plan` and the log say of each pipeline the sweep has no effect on that it has none, and why: a `full`, `append` or `group_replace` pipeline, a merge with no watermark, which every merge of an SSAS source is, a merge that reads a query, one with `duplicate_keys: newest`, and a run that reads every row anyway, such as a first run. Beside `--full-refresh`, `--reread` or `--reread-from` it has no effect either.
+- **It costs the source** a read of the key and watermark columns of every row, on a second connection. Where an index holds those columns the source need not touch the table.
+- **It costs the target's instance** a table of those columns beside the load table, `scoot_load_<target table>$keys`, written and logged in the target's database and dropped when the pipeline run ends. What a killed run leaves of it, the pipeline's next run drops, and `doctor` lists one that no pipeline owns.
+- **It can fail where the ordinary runs succeed,** with `check_failed` and the target and the watermark as they were: a NULL in the key of an old row, or one key on two rows that no extract ever held together. The error says so. The key does not name one row: [correct it](authoring.md#merge-by-key), and until then run without `--sweep`.
+- **What it found is merged as any extract is.** A row whose key only compares as equal to the target's still stops the run and names `--reread`.
+- **The watermark it records** is the one an ordinary run would record, and the next ordinary run goes on from it.
+- **What was found is read again as one range of the watermark column,** from the lowest value found to the highest. Two rows found far apart make the run read every row between them; the rows the target already holds are then left out before the merge, and the closing line counts them.
+- **The run result has the numbers:** for each pipeline run `sweep`, with `compared`, `missing`, `different`, `ranges` and `ms`, absent where nothing was compared. They are not in scoot's records yet, so `status` does not show them.
+
 ### What one run recorded
 
 `scoot status --run <id>` shows one run and its pipeline runs. The run's id is in the first and last lines of its log.
@@ -461,7 +499,7 @@ Passwords: before any line is written, on both streams, every occurrence of the 
 
 ## The checks before a first run
 
-`scoot doctor` is read-only and runs every check it can, even after one fails: the engine and DuckDB versions, the CA bundle, the temp directory, the memory limit, every referenced variable, the environment's connection, the state schema, each database, the right to create schemas, and every source. A warning (an orphan load table, a target whose pipeline is gone) never changes its exit code. `plan` needs read-only credentials for the environment, including the `_scoot` schema, and for each source.
+`scoot doctor` is read-only and runs every check it can, even after one fails: the engine and DuckDB versions, the CA bundle, the temp directory, the memory limit, every referenced variable, the environment's connection, the state schema, each database, the right to create schemas, and every source. A warning (an orphan load table or key table, a target whose pipeline is gone) never changes its exit code. `plan` needs read-only credentials for the environment, including the `_scoot` schema, and for each source.
 
 Every driver is compiled into scoot, so `doctor` always tries the environment and every source whose variables are set.
 
