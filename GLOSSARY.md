@@ -62,11 +62,11 @@ _Avoid_: Location, file system, "bucket" or "folder" for the source (either may 
 
 **Root**:
 The folder or bucket, or folder in a bucket, that a file source reads under. Pipelines name data files relative to it and never outside it.
-_Avoid_: Base path, prefix, home directory
+_Avoid_: Base path, prefix (a load table's name has a prefix), home directory
 
 **Data file**:
 One file in a file source, whatever its kind and format.
-_Avoid_: Source file (the project file that declares a source), "file" alone where a project's own files could be meant, object (an S3 object is a data file; a source object is a table or view), blob, document
+_Avoid_: Source file (the project file that declares a source), "file" alone where a project's own files could be meant, object (an S3 object is a data file; a source object is a table or view), blob, document (a document is what a piece of load state is kept as)
 
 **Format**:
 What a data file holds its rows as: CSV, Parquet or Excel. A pipeline that reads a file source declares exactly one. Compression, such as gzip, is not a format.
@@ -98,11 +98,11 @@ _Avoid_: Spreadsheet, Excel file
 
 **Sheet**:
 One named grid of cells in a workbook.
-_Avoid_: Worksheet, tab, page
+_Avoid_: Worksheet, tab, page (a code page is a character set)
 
 **Range**:
 A rectangle of cells on a sheet, given by its address. A named range is one that the workbook itself names. A range says where to look, not what is a row of data.
-_Avoid_: Region, area; "block" (a plan is blocked)
+_Avoid_: Region (a time zone may be named by a region), area, block (a plan is blocked)
 
 **Excel table**:
 A range that the workbook itself marks as a table and names.
@@ -110,7 +110,7 @@ _Avoid_: "Table" alone (a table is in a database), list object
 
 **Sheet table**:
 The table a pipeline reads off a sheet: its header rows and the rows of data under them, without the titles above, the footers below or the total rows between. A sheet may hold several, and one need not be an Excel table or a named range.
-_Avoid_: "Table" alone, block, region, "range" for it (a range may take in rows the sheet table leaves out)
+_Avoid_: "Table" alone, block (a plan is blocked), region (a time zone may be named by a region), "range" for it (a range may take in rows the sheet table leaves out)
 
 ### Strategies
 
