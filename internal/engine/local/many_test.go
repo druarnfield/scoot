@@ -563,7 +563,7 @@ func TestAStateSchemaThatCannotBeWrittenStopsTheRunWithTheResultSoFar(t *testing
 		}
 	})
 	engErr := engineError(t, err, engine.CodeStateUnwritable)
-	if !strings.Contains(engErr.Message, "pipeline_runs") || !strings.Contains(engErr.Message, "b") {
+	if !strings.Contains(engErr.Message, "the pipeline run of b in _scoot.pipeline_runs") {
 		t.Errorf("the message does not say what could not be written: %s", engErr.Message)
 	}
 
