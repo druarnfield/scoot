@@ -214,7 +214,7 @@ Some refusals show only once the target is looked at. `plan` then shows the pipe
 
 ### Finding what a merge missed
 
-`scoot run --sweep` finds the rows a merge past a watermark has missed, without reading every row. For each selected merge that declares a `watermark` and reads a `table`, the run reads the key columns and the watermark column of every source row, compares them with the target on the target's instance, and reads again, with its ordinary read, the rows below that read that are missing or different. [What it finds, and what it cannot see](authoring.md#find-what-the-overlap-missed-with-a-sweep). Look first:
+`scoot run --sweep` finds the rows a merge past a watermark has missed, without reading every row. For each selected merge that declares a `watermark`, of a table or of a query, the run reads the key columns and the watermark column of every source row, compares them with the target on the target's instance, and reads again, with its ordinary read, the rows below that read that are missing or different. [What it finds, and what it cannot see](authoring.md#find-what-the-overlap-missed-with-a-sweep). Look first:
 
 ```sh
 scoot plan --sweep --select orders
@@ -249,13 +249,14 @@ When to run one:
 
 What to know:
 
-- **Every other selected pipeline runs as on any run.** No pipeline is refused or blocked because of `--sweep`. `plan` and the log say of each pipeline the sweep has no effect on that it has none, and why: a `full`, `append` or `group_replace` pipeline, a merge with no watermark, which every merge of an SSAS source is, a merge that reads a query, and a run that reads every row anyway, such as a first run.
+- **Every other selected pipeline runs as on any run.** No pipeline is refused or blocked because of `--sweep`. `plan` and the log say of each pipeline the sweep has no effect on that it has none, and why: a `full`, `append` or `group_replace` pipeline, a merge with no watermark, which every merge of an SSAS source is, and a run that reads every row anyway, such as a first run.
 - **It is refused beside `--full-refresh`, `--reread` and `--reread-from`,** whatever is selected: nothing is run, no run is recorded and the exit code is 2 (`sweep_refused`). `plan` refuses the same. A full refresh discards rows and a sweep discards none; a reread reads the rows again without comparing them first. Give one of them.
 - **It can take the place of that night's run.** A sweep does all that an ordinary run does, for every selected pipeline, and then more. Give `--sweep` to the usual selection and leave out the ordinary run.
 - **Under a run key it skips what already succeeded** under that key, as any run does. So under the key of that night's run, once that has succeeded, it sweeps nothing. Give a sweep a key of its own ([in Airflow](airflow.md#notes)), and then select only merges: every other selected pipeline runs again too, and an `append` pipeline would load its rows a second time.
 - **A `protected` pipeline is swept** like any other, since nothing is discarded.
 - **A damaged record stops it** as it stops an ordinary run (`load_state_damaged`), with the target as it was. A sweep passes over nothing: run once with [`--reread`](#reading-every-row-again), which reads every row, so nothing is left for a sweep to load.
-- **It costs the source** a read of the key and watermark columns of every row, on a second connection. Where an index holds those columns the source need not touch the table.
+- **It costs the source** a read of the key and watermark columns of every row, on a second connection. Where an index holds those columns the source need not touch the table. For a query, the source may still do all the work of the query, once for the key read and once for the extract.
+- **After a query was changed,** the warning of a changed query says that the sweep looks for the rows the change brings in below the watermark. It loads them, and the next run does not warn. A change to what the query computes in another column still needs a [`--reread`](#reading-every-row-again).
 - **It costs the target's instance** a table of those columns beside the load table, `scoot_load_<target table>$keys`, written and logged in the target's database and dropped when the pipeline run ends. What a killed run leaves of it, the pipeline's next run drops, and `doctor` lists one that no pipeline owns.
 - **It can fail where the ordinary runs succeed,** with `check_failed` and the target and the watermark as they were: a NULL in the key of an old row, or one key on two rows that no extract ever held together. The error says so. The key does not name one row: [correct it](authoring.md#merge-by-key), and until then run without `--sweep`.
 - **What it found is merged as any extract is.** A row whose key only compares as equal to the target's still stops the run and names `--reread`.
@@ -274,6 +275,7 @@ A sweep reads the key of every source row, so it can also count the target's row
 - The source purged it, as one that keeps only recent years does. The target may be the only place that still has it.
 - Its key was changed at the source. The row is loaded under its new key, and the old one stays beside it.
 - The source table was emptied, restored or replaced, or the pipeline now names another one.
+- The pipeline's query was narrowed. Every row it now leaves out is counted: the count is of what the query returns now.
 - Someone else wrote the row to the target.
 
 What to do about it:

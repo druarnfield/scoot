@@ -13,9 +13,10 @@
 // sends: an SSAS source cannot. A statement has to be opened as Startable for
 // it, since it is then sent in another way.
 //
-// The read of a source object, whose SELECT scoot generates, may also be told
-// to read only some of its columns, and ranges of the start's column besides
-// the rows from the start. An SSAS source offers neither.
+// A source query whose SELECT scoot generates, the read of a source object or
+// of a statement opened as Startable, may also be told to read only some of
+// its columns, and ranges of the start's column besides the rows from the
+// start. An SSAS source offers neither.
 //
 // Two things are left room for and not built. A preview is the same read
 // with a row limit, one more field of Options. Browsing what a source holds
@@ -171,8 +172,8 @@ type startable interface {
 
 // narrowable is an opened source query that can be told to read only some of
 // its columns, and ranged one that can be told to read ranges of a column as
-// well as the rows from a start. A kind whose SELECT scoot does not generate
-// implements neither.
+// well as the rows from a start. A source query whose SELECT scoot does not
+// generate implements neither.
 type narrowable interface {
 	// readOnly has columns and extract give only the columns named, in the
 	// source query's order. The error is of a name it has no column for.
@@ -282,7 +283,7 @@ func (q *SourceQuery) StartAt(start source.Start) error {
 func (q *SourceQuery) ReadOnly(columns []string) error {
 	query, ok := q.opened.(narrowable)
 	if !ok {
-		return errors.New("this source query cannot be told to read some of its columns only: only the read of a table can")
+		return errors.New("this source query cannot be told to read some of its columns only: only the read of a table, or of a query opened to be told where to start, can")
 	}
 	return query.readOnly(columns)
 }
@@ -293,7 +294,7 @@ func (q *SourceQuery) ReadOnly(columns []string) error {
 func (q *SourceQuery) AlsoRead(ranges []source.Range) error {
 	query, ok := q.opened.(ranged)
 	if !ok {
-		return errors.New("this source query cannot be told to read ranges of a column: only the read of a table can")
+		return errors.New("this source query cannot be told to read ranges of a column: only the read of a table, or of a query opened to be told where to start, can")
 	}
 	return query.alsoRead(ranges)
 }

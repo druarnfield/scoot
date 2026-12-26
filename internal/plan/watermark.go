@@ -235,8 +235,22 @@ func (d *Decision) warnOfAChangedSource(in Input, w *Watermark) {
 	if w.Reason == engine.ReadReread {
 		reads = "reads from " + numtext.Watermark(*w.From) + " on"
 	}
-	d.Warnings = append(d.Warnings, engine.Warning{Code: engine.WarnSourceChanged, Message: changed +
-		": this run " + reads + ", and a row the change brings in below it is not loaded until it changes; run with --reread to read every row again"})
+	d.sourceChanged = changed + ": this run " + reads
+	d.Warnings = append(d.Warnings, engine.Warning{Code: engine.WarnSourceChanged, Message: d.sourceChanged +
+		", and a row the change brings in below it is not loaded until it changes; run with --reread to read every row again"})
+}
+
+// sweepLooksBelow rewords that warning for a run whose sweep compares: the
+// rows the change brings in below the watermark are looked for, so only a
+// change the comparison cannot see is left to a reread (#321, section 7).
+func (d *Decision) sweepLooksBelow() {
+	for i, w := range d.Warnings {
+		if w.Code == engine.WarnSourceChanged && d.sourceChanged != "" {
+			d.Warnings[i].Message = fmt.Sprintf("%s, and the sweep looks for the rows the change brings in below it and reads them; "+
+				"a row the target holds already, with the same key and %s, is not read again: only a reread loads a change to what another of its columns holds, so run with --reread if the change is one",
+				d.sourceChanged, d.Watermark.Column.Name)
+		}
+	}
 }
 
 // adds are the names of the columns the run would add to the target.

@@ -223,7 +223,7 @@ The **watermark** is the greatest value of one column among the rows a run extra
 - **You can add, move or drop it at any time.** When none is recorded, or the one recorded is of another column, the run warns, reads every row once and records one. `plan` says so first. A merge that no longer declares it reads every row on every run.
 - **A new column in the extract is filled for old rows too.** The run that adds it to the target warns and reads every row once. Rows the source no longer has keep NULL there.
 - **The column may change type at the source** within the same line of the table above, from `datetime` to `datetime2` for instance, and the next run reads on. The target's own column must not change with it: pin its type under `columns`. If the new type is too narrow for the recorded value, the run warns and reads every row once.
-- **When the source, the table or the query is another than the watermark was recorded from,** the run warns once and reads on from the watermark. A row the change brings in below it, for instance because a query's `WHERE` was widened, is not loaded until it changes at the source, or until you run once with [`--reread`](operations.md#reading-every-row-again). Any edit to a query counts, a comment included; other line endings do not.
+- **When the source, the table or the query is another than the watermark was recorded from,** the run warns once and reads on from the watermark. A row the change brings in below it, for instance because a query's `WHERE` was widened, is not loaded until it changes at the source, or until you run once with [`--reread`](operations.md#reading-every-row-again) or with [`--sweep`](#find-what-the-overlap-missed-with-a-sweep), which looks for such rows and whose warning says so. Any edit to a query counts, a comment included; other line endings do not.
 - **An `ssas` source takes none.** Scoot would have to add a filter to the statement, and it never rewrites one. To read only recent periods there, use `group_replace` with `chunks`.
 
 #### A query past a watermark
@@ -286,7 +286,7 @@ The number is from 1 to 999,999. `validate` checks how it is written; `plan` and
 
 #### Find what the overlap missed with a sweep
 
-`scoot run --sweep` is an option of the command line, with no key in any file. For a merge that declares a `watermark` and reads a `table`, the run first reads the key columns and the watermark column of every source row, and compares them with the target. Then it reads again the rows below the start of its ordinary read that the comparison found, with the ordinary read, in one statement.
+`scoot run --sweep` is an option of the command line, with no key in any file. For a merge that declares a `watermark`, whether it reads a `table`, a `query` or a `query_file`, the run first reads the key columns and the watermark column of every source row, and compares them with the target. Then it reads again the rows below the start of its ordinary read that the comparison found, with the ordinary read, in one statement.
 
 | A source row is | When |
 |---|---|
@@ -302,6 +302,8 @@ The number is from 1 to 999,999. `validate` checks how it is written; `plan` and
 - **Values are compared in the target's types.** Under a column override that rounds the key or the watermark column, both sides are rounded alike, and a sweep of an unchanged source finds nothing.
 - **A sweep can fail where the ordinary runs succeed.** It reads the key of every row, and the ordinary runs test only the rows they read. A NULL in the key of an old row, one key on two rows that were never in one extract, or two such keys that only the target's collation calls equal each fail it with `check_failed`, with the target and the watermark as they were. The error says that the runs before may never have seen the rows. The key was never one row for each key: correct the source, or name a key that is.
 - **The watermark afterwards is the one an ordinary run would record.** It is taken from the ordinary read, never from the key read or a range.
+- **For a query, the source may do all the work of the query for the key read.** The key read is a SELECT of the key columns and the watermark column with your query as its source, which is how a query with a watermark is always sent: nothing of its text is rewritten, and the columns are read by the names the query gives them, renamed or computed. A source that can answer it from an index does; one that has to join, group or sort to return any row does that once for the key read and again for the extract. A query the source does not take as the source of a SELECT is refused before a sweep as [before any run](#a-query-past-a-watermark), in the same words.
+- **After a query is changed, a sweep repairs some of it.** The comparison is with what the query returns now. The rows a widened query brings in below the watermark are missing from the target, so the sweep finds and loads them, and the warning of a changed query says that the sweep looks for them. The rows a narrowed query now leaves out are counted as rows the source no longer has, and stay. **A change to what the query computes in any other column is not repaired:** every row has the key and the watermark value the target holds, so nothing is found. Only [`--reread`](operations.md#reading-every-row-again) loads that. The watermark's record says afterwards what was read, as after any run, so the warning is given once.
 - **The key read goes through a second connection to the source,** and its rows are written to a table beside the load table, in the target's database, for the length of the pipeline run: the key and watermark columns of the whole source, once.
 
 It has no effect on any other pipeline, and none is refused or blocked because of it. `plan --sweep` and the run's log say which pipelines are compared, and of each other one that the sweep has no effect and why:
@@ -310,7 +312,6 @@ It has no effect on any other pipeline, and none is refused or blocked because o
 |---|---|
 | `full`, `append`, `group_replace` | A full pipeline reads every row on every run, and the other two have no key and no watermark to compare rows by |
 | A merge with no `watermark`, and so every merge of an SSAS source | Each of its runs reads every row already |
-| A merge that reads a `query` or a `query_file` | Not compared yet |
 | A merge on a run that reads every row anyway: a first run, no watermark recorded, another watermark column, an added column | There is nothing below the read to compare |
 
 A run with `--sweep` beside `--full-refresh`, `--reread` or `--reread-from` is [refused as a whole](operations.md#finding-what-a-merge-missed), with nothing run: give one of them. A `protected: true` pipeline is swept like any other, because a sweep discards nothing.
@@ -384,7 +385,7 @@ Each range is of the middle times on three targets, with changes all over the ta
 
 ### Sweep
 
-`--sweep` has a merge that reads a table past a watermark compare the key and the watermark column of every source row with its target first, and read again what is missing or different below its ordinary read. It is how to find rows that arrived later than the overlap, without reading every row. It has no effect on any other pipeline. [What it finds, and what it cannot see](#find-what-the-overlap-missed-with-a-sweep); [when to run one](operations.md#finding-what-a-merge-missed).
+`--sweep` has a merge that reads a table or a query past a watermark compare the key and the watermark column of every source row with its target first, and read again what is missing or different below its ordinary read. It is how to find rows that arrived later than the overlap, without reading every row. It has no effect on any other pipeline. [What it finds, and what it cannot see](#find-what-the-overlap-missed-with-a-sweep); [when to run one](operations.md#finding-what-a-merge-missed).
 
 ### First runs, guards and definition changes
 
