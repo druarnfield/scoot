@@ -170,7 +170,7 @@ func TestEveryJSONDocumentKeepsEveryFieldName(t *testing.T) {
 		{"a pipeline run a history points to", engine.PipelineRunRef{}, []string{"run_id", "started_at"}},
 		{"the run of a status", engine.StatusRun{}, []string{
 			"run_id", "outcome", "run_key", "select", "exclude", "started_at", "finished_at",
-			"engine_version", "full_refresh", "reread", "invoked_by",
+			"engine_version", "full_refresh", "reread", "sweep", "invoked_by",
 		}},
 		{"a pipeline's part of a status", engine.PipelineStatus{}, []string{
 			"pipeline", "target", "outcome", "run_id", "started_at", "duration_ms", "rows_extracted", "rows_inserted",
@@ -178,7 +178,7 @@ func TestEveryJSONDocumentKeepsEveryFieldName(t *testing.T) {
 			"strategy", "group_by", "discarded", "extract_ms", "check_ms", "load_ms", "apply_ms",
 			"skip_reason", "definition_change",
 			"declaration_fingerprint", "source", "source_kind", "source_object", "total_rows",
-			"read_from", "read_to", "read_reason", "late_rows", "furthest_late", "not_recorded",
+			"read_from", "read_to", "read_reason", "late_rows", "furthest_late", "sweep", "not_recorded",
 		}},
 		{"a problem", engine.Problem{}, []string{"path", "line", "column", "message"}},
 		{"the engine error", engine.Error{}, []string{"code", "message", "problems"}},

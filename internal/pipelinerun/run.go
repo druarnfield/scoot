@@ -566,6 +566,7 @@ func (r *run) stages(ctx context.Context) *failure {
 		TotalRows:        totalRows(swap, facts.Input.Target.Rows, change.deleted, change.inserted),
 		DefinitionChange: r.applied.DefinitionChange,
 		ReadTo:           readTo, LateRows: lateCount, FurthestLate: furthestLate,
+		Sweep: r.result.Sweep,
 	})
 	if err == nil {
 		managed := state.Target{

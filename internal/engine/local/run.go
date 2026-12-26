@@ -193,7 +193,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 
 	run := state.Run{
 		ID: runID, Project: p.File.Name, Environment: envName, EngineVersion: e.version,
-		Selectors: req.Select, Excludes: req.Exclude, FullRefresh: req.FullRefresh, Reread: result.Reread, RunKey: req.RunKey,
+		Selectors: req.Select, Excludes: req.Exclude, FullRefresh: req.FullRefresh, Reread: result.Reread, Sweep: req.Sweep, RunKey: req.RunKey,
 	}
 	var startedAt time.Time
 	err = st.write(ctx, func(instance mssql.Executor) (err error) {

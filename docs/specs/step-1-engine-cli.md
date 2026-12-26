@@ -478,6 +478,7 @@ A `_scoot` schema in the environment's default database. Every run and every man
 | `selectors`, `excludes` | As given, as JSON arrays |
 | `full_refresh`, `run_key` | |
 | `reread` | Added by #297 (state schema version 3). Whether a reread was asked for; 0 for every run of an engine before it, none of which could reread |
+| `sweep` | Added by #321 (state schema version 4). Whether a sweep was asked for; 0 for every run of an engine before it, none of which could sweep |
 | `invoked_by` | The SQL Server login and the client host name |
 | `started_at`, `finished_at` | |
 | `outcome` | `running`, `succeeded`, `failed`, `interrupted` |
@@ -502,6 +503,7 @@ A `_scoot` schema in the environment's default database. Every run and every man
 | `total_rows` | How many rows the target held after the pipeline run; NULL unless it succeeded |
 | `read_from`, `read_to`, `read_reason` | Added by #286 (state schema version 3). What a merge read: the value it started from, the watermark it recorded and why. NULL for every other strategy. See below |
 | `late_rows`, `furthest_late` | Added by #286 (state schema version 3). How many rows of a merge arrived below the recorded watermark, and how far below it the furthest was. NULL where they were not counted. See below |
+| `sweep_compared`, `sweep_missing`, `sweep_different`, `sweep_not_at_source`, `sweep_ranges`, `sweep_ms` | Added by #321 (state schema version 4). What the pipeline run's sweep compared and found. All NULL where no comparison was made. See below |
 
 The fingerprint of the declaration and the source's three columns were added by #272. Every pipeline run records them when its row is inserted, a skipped one too, and they are NULL only for a pipeline run made by v0.1.0: "not recorded".
 
@@ -524,6 +526,16 @@ The fingerprint of the declaration and the source's three columns were added by 
 - **`furthest_late`** (`float`) is in seconds for a date and time, and the difference for a number. NULL where `late_rows` is 0 or NULL, and for a rowversion.
 
 Both are written in the control transaction, so only for a pipeline run that succeeded, and no run reads them back.
+
+The six `sweep_` columns were added by #329, for #321.
+
+- **`sweep_compared`** (`bigint`) is the rows of the source whose key and watermark column were read: every row the source query returns.
+- **`sweep_missing`** and **`sweep_different`** (`bigint`) are the rows below the start of the ordinary read whose key the target lacked, and those it held with another value in the watermark column.
+- **`sweep_not_at_source`** (`bigint`) is the target's rows whose key no row of the source had.
+- **`sweep_ranges`** (`int`) is how many ranges of the watermark column were read again; 0 where nothing was missing or different.
+- **`sweep_ms`** (`bigint`) is how long the key read and the comparison took. It is part of `extract_ms`: a sweep adds no stage.
+- **All six are written or none.** They are written in the control transaction, so only for a pipeline run that succeeded, and only where a comparison was made. NULL means that none was, or that the pipeline run did not succeed: a run that was no sweep, a pipeline the sweep had no effect on, and a sweep that failed, which has what it found in its log only. NULL never means "not recorded": no engine that could sweep left them out.
+- **No range and no key is recorded,** and no column holds text from a cell. No run reads any of them back, so losing or pruning them changes nothing a run loads.
 
 **Change summary.**
 
@@ -804,8 +816,8 @@ The engine error has `code`, `message` and `problems`; a problem is `{path, line
 **Status result.**
 
 - `project`, `environment`, `state_schema_exists`, `run`, `pipelines`.
-- `run` is `null`, or under `--run` the header: `run_id`, `outcome`, `run_key`, `select`, `exclude`, `started_at`, `finished_at`, `engine_version`, `full_refresh`, `reread` (added by #297), `invoked_by`.
-- Per pipeline: `pipeline`, `target`, `outcome` (`null` for never run), `run_id`, `started_at`, `duration_ms`, the four change-summary numbers, `error`, `last_success_at`, `strategy`, `group_by` (`[]` where there is none), `discarded`, the four stage durations, `skip_reason`, `definition_change`, `declaration_fingerprint`, `source`, `source_kind`, `source_object`, `total_rows`, `read_from`, `read_to`, `read_reason`, `late_rows`, `furthest_late`. Each is as section 10 has it, and `null` where it does not apply.
+- `run` is `null`, or under `--run` the header: `run_id`, `outcome`, `run_key`, `select`, `exclude`, `started_at`, `finished_at`, `engine_version`, `full_refresh`, `reread` (added by #297), `sweep` (added by #329), `invoked_by`.
+- Per pipeline: `pipeline`, `target`, `outcome` (`null` for never run), `run_id`, `started_at`, `duration_ms`, the four change-summary numbers, `error`, `last_success_at`, `strategy`, `group_by` (`[]` where there is none), `discarded`, the four stage durations, `skip_reason`, `definition_change`, `declaration_fingerprint`, `source`, `source_kind`, `source_object`, `total_rows`, `read_from`, `read_to`, `read_reason`, `late_rows`, `furthest_late`. Each is as section 10 has it, and `null` where it does not apply. Added by #329: `sweep`, which is `null` where no comparison is recorded and otherwise `{compared, missing, different, not_at_source, ranges, ms}`, the six `sweep_` columns of section 10 as a run result writes them. `not_recorded` never names it.
 - `not_recorded`, per pipeline, names the fields that are `null` because the engine that made the pipeline run was too old to record them; `[]` when there are none, and for a pipeline that has never run.
 - An `outcome` here, of the run or of a pipeline, is one of the four a run records or `running`: started, not finished, and its run lock still held. Only `Status` returns `running`. A `running` row whose run lock is free is shown `interrupted`.
 - `runs`, added by #274, is the list `--runs` asks for, newest first, and `[]` when it was not asked for; under `--runs` `pipelines` is `[]`. Per run: `run_id`, `outcome`, `run_key`, `started_at`, `duration_ms`.

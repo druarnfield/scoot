@@ -159,6 +159,26 @@ var migrations = [][]string{
 		// reread, so for their runs "no" is what happened and not a guess.
 		`ALTER TABLE _scoot.runs ADD reread bit NOT NULL CONSTRAINT df_scoot_runs_reread DEFAULT 0`,
 	},
+	// 4: sweep (issue 321). It is open: see above.
+	{
+		// Whether a sweep was asked for. No engine before this column could
+		// sweep, so for their runs "no" is what happened and not a guess.
+		`ALTER TABLE _scoot.runs ADD sweep bit NOT NULL CONSTRAINT df_scoot_runs_sweep DEFAULT 0`,
+		// What the sweep of a pipeline run compared and found: the rows of the
+		// source it compared, those the target lacked or held with another
+		// value in the watermark column, the target's rows whose key the
+		// source no longer has, the ranges it read again, and how long the key
+		// read and the comparison took, which is part of extract_ms too. All
+		// are empty where no comparison was made, and they only inform: no run
+		// reads them back. No range and no key is kept.
+		`ALTER TABLE _scoot.pipeline_runs ADD
+	sweep_compared bigint NULL,
+	sweep_missing bigint NULL,
+	sweep_different bigint NULL,
+	sweep_not_at_source bigint NULL,
+	sweep_ranges int NULL,
+	sweep_ms bigint NULL`,
+	},
 }
 
 // Version is the state schema version this engine reads and writes.

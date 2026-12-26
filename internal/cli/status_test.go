@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -148,10 +149,11 @@ func TestStatusTextOfOneRunHasTheRunsHeaderAndNoLastSuccess(t *testing.T) {
 	goldenText(t, "status_run.txt", r.stdout)
 }
 
-func TestStatusTextOfARunThatWasAFullRefreshOrARereadSaysSo(t *testing.T) {
+func TestStatusTextOfARunThatWasAFullRefreshARereadOrASweepSaysSo(t *testing.T) {
 	for refresh, change := range map[string]func(*engine.StatusRun){
 		"full refresh": func(run *engine.StatusRun) { run.FullRefresh = true },
 		"reread":       func(run *engine.StatusRun) { run.Reread = true },
+		"sweep":        func(run *engine.StatusRun) { run.Sweep = true },
 	} {
 		h := oneRun()
 		change(h.Run)
@@ -165,10 +167,10 @@ func TestStatusTextOfARunThatWasAFullRefreshOrARereadSaysSo(t *testing.T) {
 // Plain status shows what it always has: what a pipeline run recorded
 // besides is in its JSON and under --run.
 func TestPlainStatusTextShowsNoneOfTheOtherRecordedValues(t *testing.T) {
-	h := oneRun()
+	h := sweptRun()
 	h.Run = nil
 	r := statusCommand(statusEngine{result: h}, nil)
-	for _, text := range []string{"strategy", "stages", "discarded", "definition change", "skip reason", "fingerprint", "source", "total rows", "not recorded", "read", "watermark", "late"} {
+	for _, text := range []string{"strategy", "stages", "discarded", "definition change", "skip reason", "fingerprint", "source", "total rows", "not recorded", "read", "watermark", "late", "sweep", "no longer has"} {
 		if strings.Contains(r.stdout, text) {
 			t.Errorf("plain status shows %q:\n%s", text, r.stdout)
 		}
@@ -253,6 +255,87 @@ func TestStatusTextShowsHowLateTheRowsOfAMergeWere(t *testing.T) {
 	}
 }
 
+// sweptRun is oneRun as a sweep: its pipeline run that succeeded is a merge
+// that was compared, and the others have nothing of a sweep.
+func sweptRun() engine.StatusResult {
+	h := oneRun()
+	h.Run.Sweep = true
+	p := &h.Pipelines[1]
+	p.Strategy, p.GroupBy, p.SourceObject, p.DefinitionChange = ptr("merge"), []string{}, ptr("dbo.orders"), nil
+	p.ReadFrom, p.ReadTo, p.ReadReason = ptr("2024-03-03 02:00:00.000000"), ptr("2024-03-05 01:58:12.500000"), (*engine.ReadReason)(ptr("record"))
+	p.LateRows, p.FurthestLate = ptr(int64(2)), ptr(72000.0)
+	p.Sweep = &engine.RunSweep{Compared: 150_000, Missing: 1, Different: 1, NotAtSource: 2, Ranges: 1, MS: 476}
+	return h
+}
+
+// A run that was a sweep says so, and beneath each pipeline run that was
+// compared is what its sweep compared and found, as the closing line of its
+// log said it, and the rows the source no longer has. The others have no
+// such line.
+func TestStatusTextOfASweepShowsWhatItComparedAndFound(t *testing.T) {
+	h := sweptRun()
+	r := statusCommand(statusEngine{result: h}, nil, "--run", h.Run.RunID)
+	if r.code != 0 || r.stderr != "" {
+		t.Errorf("exit %d, stderr %q", r.code, r.stderr)
+	}
+	goldenText(t, "status_run_sweep.txt", r.stdout)
+}
+
+func TestStatusTextSaysWhatASweepFoundAsTheLogDoes(t *testing.T) {
+	h := sweptRun()
+	p := &h.Pipelines[1]
+	for _, c := range []struct {
+		sweep engine.RunSweep
+		want  string
+	}{
+		{engine.RunSweep{Compared: 1, MS: 61_000}, "sweep: compared 1 row in 1 m 01 s: nothing is missing or different\n    rows the source no longer has: 0"},
+		{engine.RunSweep{Compared: 2_000_000, Missing: 1_200, Different: 0, NotAtSource: 1, Ranges: 200, MS: 1_500},
+			"sweep: compared 2,000,000 rows in 1.5 s: 1,200 missing, 0 different, read again in 200 ranges\n    rows the source no longer has: 1"},
+		{engine.RunSweep{Compared: 0}, "sweep: compared 0 rows in 0 ms: nothing is missing or different\n    rows the source no longer has: 0"},
+	} {
+		p.Sweep = &c.sweep
+		r := statusCommand(statusEngine{result: h}, nil, "--run", h.Run.RunID)
+		if want := "\n    late rows: 2, the furthest by 20h0m\n    " + c.want + "\n    total rows: "; !strings.Contains(r.stdout, want) {
+			t.Errorf("no lines %q in:\n%s", want, r.stdout)
+		}
+	}
+	p.Sweep = nil
+	if r := statusCommand(statusEngine{result: h}, nil, "--run", h.Run.RunID); strings.Contains(r.stdout, "sweep:") || strings.Contains(r.stdout, "no longer has") {
+		t.Errorf("a sweep that compared nothing is shown:\n%s", r.stdout)
+	}
+}
+
+// The JSON has whether the run was a sweep, and for each pipeline run what
+// was compared and found, or null where no comparison was made, which
+// not_recorded does not name.
+func TestStatusJSONOfASweepHasTypedFieldsAndNullWhereNoComparisonWasMade(t *testing.T) {
+	h := sweptRun()
+	r := statusCommand(statusEngine{result: h}, nil, "--run", h.Run.RunID, "--format", "json")
+	var doc struct {
+		Run struct {
+			Sweep *bool `json:"sweep"`
+		} `json:"run"`
+		Pipelines []struct {
+			Sweep       json.RawMessage `json:"sweep"`
+			NotRecorded []string        `json:"not_recorded"`
+		} `json:"pipelines"`
+	}
+	if err := json.Unmarshal([]byte(r.stdout), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.Run.Sweep == nil || !*doc.Run.Sweep {
+		t.Errorf("the run's sweep is %v, want true: %s", doc.Run.Sweep, r.stdout)
+	}
+	if got, want := string(doc.Pipelines[1].Sweep), `{"compared":150000,"missing":1,"different":1,"not_at_source":2,"ranges":1,"ms":476}`; got != want {
+		t.Errorf("the sweep of the compared pipeline run is %s, want %s", got, want)
+	}
+	for _, i := range []int{0, 2, 3} {
+		if got := string(doc.Pipelines[i].Sweep); got != "null" || slices.Contains(doc.Pipelines[i].NotRecorded, "sweep") {
+			t.Errorf("pipeline run %d: sweep %s, not recorded %v; want null and not named", i, got, doc.Pipelines[i].NotRecorded)
+		}
+	}
+}
+
 func TestStatusPassesItsFlagsToTheEngine(t *testing.T) {
 	var req engine.StatusRequest
 	r := statusCommand(statusEngine{result: history(), request: &req}, map[string]string{cli.EnvEnvironment: "prod"},
@@ -285,7 +368,7 @@ func TestStatusJSONIsTheResultMarshalled(t *testing.T) {
 		"rows_inserted", "rows_deleted", "groups_replaced", "error", "last_success_at",
 		"strategy", "group_by", "discarded", "extract_ms", "check_ms", "load_ms", "apply_ms", "skip_reason", "definition_change",
 		"declaration_fingerprint", "source", "source_kind", "source_object", "total_rows",
-		"read_from", "read_to", "read_reason", "late_rows", "furthest_late", "not_recorded"} {
+		"read_from", "read_to", "read_reason", "late_rows", "furthest_late", "sweep", "not_recorded"} {
 		if _, ok := first[key]; !ok {
 			t.Errorf("no %s in a pipeline: %v", key, first)
 		}
