@@ -14,7 +14,7 @@ For the contributor who changes how a merge works, or the advice about it. It sa
 ## Measuring
 
 ```sh
-SCOOT_TEST_MSSQL_MEMORY_MB=16384 make measure-merge ROWS=10000000 ROUNDS=3 MEASURE=
+SCOOT_TEST_MSSQL_MEMORY_MB=16384 make measure-merge DATABASE_SET=2 ROWS=10000000 ROUNDS=3 MEASURE=
 ```
 
 That is all of it, and takes hours. Without variables, `make measure-merge` tries the harness on 100,000 rows in about a minute. The tests are in `internal/engine/local/measure_merge_test.go` and skip themselves in every other test run.
@@ -27,7 +27,8 @@ That is all of it, and takes hours. Without variables, `make measure-merge` trie
 | `CHANGED` | all | The percentages to measure, of `0.1 1 10`, and `100` for the newest version of each key |
 | `MEASURE` | `IntoATarget/plain,_scattered` | A `go test -run` pattern: `IntoATarget`, `BesideFull`, `KeepingTheNewest`, `ReadOfASQLServerSource`, `ReadOfAnOracleSource`, or a case within one, such as `IntoATarget/tested,_scattered/index_on_the_key` |
 
-- **The memory needs a set of test databases of its own.** Another value recreates the SQL Server container, under every worktree that uses it. Set `COMPOSE_PROJECT_NAME` and every `SCOOT_TEST_*_PORT` variable of `compose.yaml` together for a second set. Give the memory on every `make` call: a call without it puts the server back to 3 GB.
+- **The memory needs a set of test databases of its own,** which `DATABASE_SET=2` is. Give both on every `make` call: without the memory, `make` stops, because it would put the server back to 3 GB.
+- **It stops on a server that is too small:** one with less memory than eight times the table. Such a server times its disk.
 - **Have the machine to yourself.** Do not run two parts at once. The measurement makes and drops its own databases, and needs about 20 GB of disk for them. A run that is killed leaves them behind.
 
 ### How it is measured
