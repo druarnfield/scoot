@@ -1,0 +1,240 @@
+# file	application	cells	excelize	own-xml	own-tok
+openpyxl/openpyxl_packaging_tests_data_bug137.xlsx	Microsoft Excel	5	same	error: sheet XML ends near row 0 before </sheetData>	error: sheet XML ends near row 0 before </sheetData>
+openpyxl/openpyxl_packaging_tests_data_sample.xlsm	Microsoft Excel	0	same	same	error: sheet XML ends near row 0 before </sheetData>
+openpyxl/openpyxl_reader_tests_data_bug137.xlsx	Microsoft Excel	5	same	error: sheet XML ends near row 0 before </sheetData>	error: sheet XML ends near row 0 before </sheetData>
+openpyxl/openpyxl_reader_tests_data_contains_chartsheets.xlsx	Microsoft Excel	40	same	error: sheet XML ends near row 0 before </sheetData>	error: sheet XML ends near row 0 before </sheetData>
+openpyxl/openpyxl_reader_tests_data_legacy_drawing.xlsm	Microsoft Excel	1	same	same	error: sheet XML ends near row 2 before </sheetData>
+openpyxl/openpyxl_reader_tests_data_null_file.xlsx	?	?	error: zip: not a valid zip file	not run	not run
+openpyxl/openpyxl_reader_tests_data_sample_with_images.xlsx	Microsoft Macintosh Excel	0	same	same	error: sheet XML ends near row 0 before </sheetData>
+openpyxl/openpyxl_reader_tests_data_sample_with_unsupported_image_format.xlsx	Microsoft Macintosh Excel	0	same	same	error: sheet XML ends near row 0 before </sheetData>
+openpyxl/openpyxl_reader_tests_data_workbook_security.xlsx	Microsoft Macintosh Excel	0	same	same	error: sheet XML ends near row 0 before </sheetData>
+openpyxl/openpyxl_tests_data_genuine_empty.xlsx	Microsoft Excel	0	same	same	error: sheet XML ends near row 0 before </sheetData>
+openpyxl/openpyxl_tests_data_reader_bigfoot.xlsx	did not finish in 50 s
+openpyxl/openpyxl_tests_data_reader_nonstandard_workbook_name.xlsx	Microsoft Excel	0	same	error: no part xl/workbook.xml	error: no part xl/workbook.xml
+openpyxl/openpyxl_workbook_external_link_tests_data_book1.xlsx	Microsoft Excel	8	same	same	error: sheet XML ends near row 0 before </sheetData>
+openpyxl/openpyxl_workbook_external_link_tests_data_book2.xlsx	Microsoft Excel	10	same	same	error: sheet XML ends near row 0 before </sheetData>
+openpyxl/openpyxl_writer_tests_data_empty.xlsm	Microsoft Excel	0	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/poifs-60320-protected.xlsx	?	?	error: zip: not a valid zip file	not run	not run
+poi/poifs-protect.xlsx	?	?	error: zip: not a valid zip file	not run	not run
+poi/poifs-protected_sha512.xlsx	?	?	error: zip: not a valid zip file	not run	not run
+calamine/tests/any_sheets.xlsx	Microsoft Excel	7	same	error: sheet XML ends near row 0 before </sheetData>	error: sheet XML ends near row 0 before </sheetData>
+calamine/tests/backward_slash_part_name.xlsx	Microsoft Excel	30	same	30 x missing; error: no part xl/workbook.xml	30 x missing; error: no part xl/workbook.xml
+calamine/tests/case_insensitive_part_name.xlsx	Microsoft Excel	1	same	1 x missing; error: row 1 column 1: bad shared string index "0"	1 x missing; error: row 1 column 1: bad shared string index "0"
+calamine/tests/cell_cdata.xlsx	?	6	same	same	4 x missing; error: sheet XML near row 2: end of data inside a tag
+calamine/tests/chart_sheet_range.xlsx	Microsoft Macintosh Excel	10	same	error: sheet XML ends near row 0 before </sheetData>	error: sheet XML ends near row 0 before </sheetData>
+calamine/tests/empty_s_attribute.xlsx	Microsoft Macintosh Excel	10	10 x missing	same	same
+calamine/tests/empty_shared_string.xlsx	Microsoft Excel	1	same	1 x empty text given for a blank	1 x empty text given for a blank
+calamine/tests/empty_sheet.xlsx	?	0	same	same	error: sheet XML ends near row 0 before </sheetData>
+calamine/tests/errors.xlsx	Microsoft Excel	7	same	same	error: sheet XML ends near row 0 before </sheetData>
+calamine/tests/formula_range_without_column_component.xlsx	Microsoft Excel	42	same	3 x empty text given for a blank	3 x empty text given for a blank
+calamine/tests/has_x000D_.xlsx	Microsoft Excel	1	same	1 x _xHHHH_ left as written	1 x other value
+calamine/tests/has_x000D_inline.xlsx	Microsoft Excel	1	same	1 x _xHHHH_ left as written	1 x _xHHHH_ left as written
+calamine/tests/has_x000D_str.xlsx	Microsoft Excel	1	1 x _xHHHH_ left as written	1 x _xHHHH_ left as written	1 x _xHHHH_ left as written
+calamine/tests/inlineStr_cdata.xlsx	?	4	same	same	4 x missing; error: sheet XML near row 1: end of data inside a tag
+calamine/tests/inlineStr_with_value.xlsx	Microsoft Excel	14	same	1 x other value	1 x other value
+calamine/tests/invalid_relationship_errors.xlsx	?	?	error: XML syntax error on line 1: expected attribute name in element	not run	not run
+calamine/tests/minimal_package.xlsx	?	6986	same	6986 x missing; error: no part xl/workbook.xml	6986 x missing; error: no part xl/workbook.xml
+calamine/tests/oversized_sparse_range.xlsx	?	2	same	2 x missing; error: no part xl/workbook.xml	2 x missing; error: no part xl/workbook.xml
+calamine/tests/password_protected.xlsx	?	?	error: zip: not a valid zip file	not run	not run
+calamine/tests/picture.xlsx	Microsoft Excel	0	same	same	error: sheet XML ends near row 0 before </sheetData>
+calamine/tests/pivot_cache_definition_xml_error.xlsx	?	0	same	same	error: sheet XML ends near row 0 before </sheetData>
+calamine/tests/renamed_workbook_part.xlsx	?	2	same	2 x missing; error: no part xl/workbook.xml	2 x missing; error: no part xl/workbook.xml
+calamine/tests/rich_text_shared_strings.xlsx	Microsoft Excel	4	same	same	error: sheet XML ends near row 0 before </sheetData>
+calamine/tests/richtext-after-plain.xlsx	Microsoft Excel	8	same	same	error: sheet XML ends near row 0 before </sheetData>
+calamine/tests/richtext-namespaced.xlsx	Microsoft Excel	2	same	same	2 x line ending; error: sheet XML ends near row 0 before </sheetData>
+calamine/tests/shared_formula_large_index.xlsx	?	4	2 x missing	same	same
+calamine/tests/sheet_names_order.xlsx	LibreOffice/6.3.0.4$MacOSX_X86_64 LibreOffice_project/057fc023c990d676a43019934386b85b21a9ee99	0	same	same	error: sheet XML ends near row 0 before </sheetData>
+calamine/tests/single_row_sheet.xlsm	Microsoft Excel	2	same	same	error: sheet XML ends near row 0 before </sheetData>
+calamine/tests/strict_iso_paths.xlsx	Microsoft Excel	1368	same	1368 x missing; error: no sheet "ml_out"	1368 x missing; error: no sheet "ml_out"
+calamine/tests/string_bom.xlsx	Microsoft Macintosh Excel	12	same	1 x _xHHHH_ left as written	1 x _xHHHH_ left as written
+calamine/tests/vba.xlsm	Microsoft Excel	0	same	same	error: sheet XML ends near row 0 before </sheetData>
+calamine/tests/vba_shift_jis.xlsm	Microsoft Excel	0	same	same	error: sheet XML ends near row 0 before </sheetData>
+calamine/tests/xlsx_v_whitespace.xlsx	?	6	same	5 x missing; error: row 1 column 2: bad shared string index "2 "	5 x missing; error: row 1 column 2: bad shared string index "2 "
+calamine/tests/zip_local_header_mismatch_vba.xlsm	Microsoft Excel	0	same	same	error: sheet XML ends near row 0 before </sheetData>
+excelize/test/BadWorkbook.xlsx	Microsoft Excel	?	same	not run	not run
+excelize/test/encryptAES.xlsx	?	?	error: zip: not a valid zip file	not run	not run
+excelize/test/encryptSHA1.xlsx	?	?	error: zip: not a valid zip file	not run	not run
+excelize/test/encryptSHA512.xlsx	?	?	error: zip: not a valid zip file	not run	not run
+poi/45430.xlsx	Microsoft Excel	0	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/45431.xlsm	Microsoft Excel	0	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/46536.xlsx	Microsoft Excel	15	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/47026.xlsm	Microsoft Excel	2	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/47089.xlsm	Microsoft Excel	0	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/47090.xlsx	Microsoft Excel	0	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/47504.xlsx	Microsoft Macintosh Excel	0	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/47668.xlsx	Microsoft Excel	0	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/47737.xlsx	?	31	same	27 x empty text given for a blank	27 x empty text given for a blank
+poi/47813.xlsx	Microsoft Macintosh Excel	2164	same	error: sheet XML ends near row 0 before </sheetData>	error: sheet XML ends near row 0 before </sheetData>
+poi/47862.xlsx	Microsoft Excel	5	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/47889.xlsx	?	13	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/48539.xlsx	Microsoft Excel	107	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/48779.xlsx	Microsoft Excel	0	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/48923.xlsx	Microsoft Excel	5	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/49273.xlsx	Microsoft Excel	53	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/49609.xlsx	?	7566	same	7566 x missing; error: no part xl/workbook.xml	7566 x missing; error: no part xl/workbook.xml
+poi/49783.xlsx	Microsoft Excel	3	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/49872.xlsx	Microsoft Excel	12	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/49928.xlsx	Microsoft Excel	1	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/49966.xlsx	Microsoft Excel	5	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/50096.xlsx	Microsoft Excel	600	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/50784-font_theme_colours.xlsx	Microsoft Excel	2	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/50795.xlsx	Microsoft Excel	2	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/50846-border_colours.xlsx	Microsoft Excel	2	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/50867_with_table.xlsx	Microsoft Excel	9	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/51222.xlsx	Microsoft Excel	7	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/51470.xlsx	Microsoft Excel	0	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/51519.xlsx	Microsoft Excel	72	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/51585.xlsx	Microsoft Excel	0	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/51626.xlsx	Microsoft Excel	27	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/51626_contact.xlsx	Microsoft Excel	25	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/51998.xlsx	Microsoft Excel	6	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/52716.xlsx	Microsoft Excel	219	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/53101.xlsx	Microsoft Excel	262	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/53105.xlsx	Microsoft Excel	16385	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/53282.xlsx	Microsoft Excel	8	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/53282b.xlsx	Microsoft Excel	2	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/53568.xlsx	Microsoft Excel	0	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/53734.xlsx	Microsoft Excel	1	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/54084 - Greek - beyond BMP.xlsx	Microsoft Excel	1	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/54288-ref.xlsx	Microsoft Excel	1331	same	15 x empty text given for a blank	15 x empty text given for a blank
+poi/54288.xlsx	?	1331	same	15 x empty text given for a blank	15 x empty text given for a blank
+poi/54764-2.xlsx	?	?	error: XML syntax error on line 19: invalid character entity &lol9;	error: shared strings: XML syntax error on line 19: invalid character entity &lol9;	error: shared strings: end of data inside a tag
+poi/54764.xlsx	?	?	error: XML syntax error on line 19: invalid character entity &lol9;	error: shared strings: XML syntax error on line 19: invalid character entity &lol9;	error: shared strings: end of data inside a tag
+poi/55640.xlsx	LibreOffice/3.5$Linux_X86_64 LibreOffice_project/350m1$Build-2	4	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/55745.xlsx	Microsoft Excel	9	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/55850.xlsx	Microsoft Excel	5	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/55864.xlsx	Microsoft Excel	4	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/55923.xlsx	Microsoft Excel	4	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/55924.xlsx	Microsoft Excel	1	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/55926.xlsx	Microsoft Excel	4	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/55927.xlsx	Microsoft Excel	2	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/56017.xlsx	Microsoft Excel	0	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/56169.xlsx	Microsoft Excel	4	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/56420.xlsx	Microsoft Excel	7	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/56502.xlsx	Microsoft Excel	4	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/56511.xlsx	Microsoft Excel	4	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/56514.xlsx	Microsoft Excel	0	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/56557.xlsx	Microsoft Excel	0	same	error: sheet XML ends near row 0 before </sheetData>	error: sheet XML ends near row 0 before </sheetData>
+poi/56574.xlsx	Microsoft Excel	69	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/56688_1.xlsx	Microsoft Excel	1	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/56688_2.xlsx	Microsoft Excel	2	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/56688_3.xlsx	Microsoft Excel	2	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/56688_4.xlsx	Microsoft Excel	3	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/56730.xlsx	Microsoft Excel	2	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/56957.xlsx	Microsoft Excel	1	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/57181.xlsm	Microsoft Excel	10998	same	1456 x empty text given for a blank; error: sheet XML ends near row 0 before </sheetData>	1456 x empty text given for a blank; error: sheet XML ends near row 0 before </sheetData>
+poi/57196.xlsx	Microsoft Excel	62	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/57236.xlsx	Microsoft Excel	3	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/57482-OnlyNumeric.xlsx	Microsoft Excel	11	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/57523.xlsx	Microsoft Excel	1226	same	same	2 x line ending
+poi/57535.xlsx	Microsoft Excel	25	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/57798.xlsx	Microsoft Excel	4	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/57826.xlsx	Microsoft Excel	0	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/57890.xlsx	Microsoft Excel	4	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/57914.xlsx	Microsoft Excel	6	same	6 x missing; error: no sheet "test_excel_2013"	6 x missing; error: no sheet "test_excel_2013"
+poi/58106.xlsx	Microsoft Excel	91	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/58616.xlsx	?	?	error: zip: not a valid zip file	not run	not run
+poi/58731.xlsx	Microsoft Excel	16	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/59106.xlsx	Microsoft Excel	11	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/59388.xlsx	Microsoft Excel	2	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/59736.xlsx	Microsoft Excel	3	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/60255_extra_drawingparts.xlsx	Microsoft Excel	10	same	error: sheet XML ends near row 0 before </sheetData>	error: sheet XML ends near row 0 before </sheetData>
+poi/60289.xlsx	Microsoft Access	4	same	1 x _xHHHH_ left as written	1 x other value
+poi/60509.xlsx	Microsoft Excel	17	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/60512.xlsm	Microsoft Excel	459	same	103 x empty text given for a blank	103 x empty text given for a blank
+poi/60825.xlsx	Microsoft Excel	0	error: sheet Module does not exist	error: no sheet "Module"	error: no sheet "Module"; error: sheet XML ends near row 0 before </sheetData>
+poi/61063.xlsx	Microsoft Excel	5	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/61869.xlsx	Microsoft Excel	9	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/62629_target.xlsm	Microsoft Excel	0	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/65016.xlsx	?	68048	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/AmpersandHeader.xlsx	Microsoft Excel	0	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/Booleans.xlsx	Microsoft Excel	8	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/BrNotClosed.xlsx	Microsoft Excel	0	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/ConditionalFormattingSamples.xlsx	Microsoft Excel	1723	same	same	9 x line ending
+poi/CustomXMLMapping-singleattributenamespace.xlsx	Microsoft Excel	7	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/CustomXMLMappings-complex-type.xlsx	Microsoft Excel	69	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/CustomXMLMappings.xlsx	Microsoft Excel	16	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/CustomXmlMappings-inverse-order.xlsx	Microsoft Excel	16	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/ExcelWithAttachments.xlsm	Microsoft Excel	6	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/ForShifting.xlsx	Microsoft Excel	51	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/FormatKM.xlsx	Microsoft Excel	57	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/Formatting.xlsx	Microsoft Excel	22	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/FormulaEvalTestData_Copy.xlsx	Microsoft Excel	4141	same	17 x empty text given for a blank	17 x empty text given for a blank
+poi/HeaderFooterComplexFormats.xlsx	Microsoft Excel	0	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/HsGetVal.xlsx	Microsoft Excel	8	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/InlineStrings.xlsx	?	28	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/Intersection-52111-xssf.xlsx	Microsoft Excel	21	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/LIBRE_OFFICE-116306-0.xlsx	Microsoft Excel	657530	same	5393 x empty text given for a blank	5393 x empty text given for a blank; 620 x line ending
+poi/NewlineInFormulas.xlsx	Microsoft Excel	11	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/SampleSS.strict.xlsx	Microsoft Excel	15	same	15 x missing; error: no sheet "First Sheet"; error: no sheet "Sheet Number 2"; error: no sheet "Sheet3"	15 x missing; error: no sheet "First Sheet"; error: no sheet "Sheet Number 2"; error: no sheet "Sheet3"
+poi/SampleSS.xlsx	Microsoft Excel	15	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/SheetTabColors.xlsx	Microsoft Excel	0	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/ShrinkToFit.xlsx	?	1	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/SimpleMacro.xlsm	Microsoft Excel	1	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/SimpleMultiCell.xlsx	Microsoft Excel	15	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/SimpleScatterChart.xlsx	Microsoft Excel	6	same	error: sheet XML ends near row 0 before </sheetData>	error: sheet XML ends near row 0 before </sheetData>
+poi/SimpleStrict.xlsx	Microsoft Excel	19	same	19 x missing; error: no sheet "Sheet Number 2"; error: no sheet "Sheet1"	19 x missing; error: no sheet "Sheet Number 2"; error: no sheet "Sheet1"
+poi/SimpleWithComments.xlsx	Microsoft Excel	6	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/VLookupFullColumn.xlsx	Microsoft Excel	623	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/WithChart.xlsx	Microsoft Excel	12	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/WithChartSheet.xlsx	Microsoft Excel	267	same	error: sheet XML ends near row 0 before </sheetData>	error: sheet XML ends near row 0 before </sheetData>
+poi/WithConditionalFormatting.xlsx	Microsoft Excel	17	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/WithDrawing.xlsx	Microsoft Excel	0	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/WithEmbeded.xlsx	Microsoft Excel	3	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/WithMoreVariousData.xlsx	Microsoft Excel	25	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/WithTable.xlsx	Microsoft Excel	4	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/WithTextBox.xlsx	Microsoft Excel	0	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/WithTextBox2.xlsx	Microsoft Excel	0	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/WithThreeCharts.xlsx	Microsoft Excel	24	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/WithTwoCharts.xlsx	Microsoft Excel	24	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/WithVariousData.xlsx	Microsoft Excel	21	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/XSSFSheet.copyRows.xlsx	Microsoft Excel	90	same	same	2 x line ending
+poi/bug54803.xlsx	?	1	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/bug60858.xlsx	Apache POI	38	same	13 x empty text given for a blank	13 x empty text given for a blank
+poi/bug63189.xlsx	Microsoft Excel	1	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/bug64512_embed.xlsx	Microsoft Excel	0	same	same	error: sheet XML ends near row 4 before </sheetData>
+poi/bug69769.xlsx	Microsoft Excel Online	4	same	1 x missing; error: row 2 column 2: bad shared string index "2 "	1 x missing; error: row 2 column 2: bad shared string index "2 "
+poi/chart_sheet.xlsx	Microsoft Excel	10	same	error: sheet XML ends near row 0 before </sheetData>	error: sheet XML ends near row 0 before </sheetData>
+poi/clone_sheet.xlsx	Microsoft Excel	222	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/clusterfuzz-testcase-minimized-POIFuzzer-5040805309710336.xlsx	?	?	error: zip: not a valid zip file	not run	not run
+poi/clusterfuzz-testcase-minimized-POIXSSFFuzzer-4828727001088000.xlsx	?	?	error: zip: not a valid zip file	not run	not run
+poi/clusterfuzz-testcase-minimized-POIXSSFFuzzer-5089447305609216.xlsx	?	?	error: zip: not a valid zip file	not run	not run
+poi/clusterfuzz-testcase-minimized-POIXSSFFuzzer-5185049589579776.xlsx	?	?	error: zip: not a valid zip file	not run	not run
+poi/clusterfuzz-testcase-minimized-POIXSSFFuzzer-5265527465181184.xlsx	?	?	same	error: sheet XML ends near row 0 before </sheetData>	error: sheet XML ends near row 0 before </sheetData>
+poi/clusterfuzz-testcase-minimized-POIXSSFFuzzer-5937385319563264.xlsx	Microsoft Excel	1956	error: row number exceeds maximum limit	error: sheet XML near row 23: zip: checksum error	error: sheet XML near row 23: zip: checksum error
+poi/clusterfuzz-testcase-minimized-POIXSSFFuzzer-6123461607817216.xlsx	?	?	error: zip: not a valid zip file	not run	not run
+poi/clusterfuzz-testcase-minimized-POIXSSFFuzzer-6419366255919104.xlsx	?	?	error: zip: not a valid zip file	not run	not run
+poi/clusterfuzz-testcase-minimized-POIXSSFFuzzer-6448258963341312.xlsx	?	?	error: zip: not a valid zip file	not run	not run
+poi/clusterfuzz-testcase-minimized-XLSX2CSVFuzzer-5025401116950528.xlsx	?	?	error: zip: not a valid zip file	not run	not run
+poi/clusterfuzz-testcase-minimized-XLSX2CSVFuzzer-5542865479270400.xlsx	?	?	error: zip: not a valid zip file	not run	not run
+poi/clusterfuzz-testcase-minimized-XLSX2CSVFuzzer-5636439151607808.xlsx	?	?	error: zip: not a valid zip file	not run	not run
+poi/clusterfuzz-testcase-minimized-XLSX2CSVFuzzer-6504225896792064.xlsx	?	?	error: zip: not a valid zip file	not run	not run
+poi/clusterfuzz-testcase-minimized-XLSX2CSVFuzzer-6594557414080512.xlsx	?	?	error: zip: not a valid zip file	not run	not run
+poi/comments.xlsx	Microsoft Excel	4	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/conditional_formatting_with_formula_on_second_sheet.xlsx	Microsoft Excel	2	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/crash-274d6342e4842d61be0fb48eaadad6208ae767ae.xlsx	?	?	error: zip: not a valid zip file	not run	not run
+poi/crash-9bf3cd4bd6f50a8a9339d363c2c7af14b536865c.xlsx	?	?	error: unsupported workbook file format	not run	not run
+poi/dataValidationTableRange.xlsx	Microsoft Excel	6579	same	same	1 x line ending
+poi/decimal-format.xlsx	Microsoft Excel	2	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/deep-data.xlsx	?	?	error: zip: not a valid zip file	not run	not run
+poi/duplicate-filename.xlsx	Microsoft Excel Online	1	same	1 x other value	1 x other value
+poi/invalid_cell_reference.xlsx	Apache POI	2	2 x missing; error: cannot convert cell "B" to coordinates: invalid cell name "B"	same	same
+poi/no_drawing_patriarch.xlsx	Microsoft Excel	66935	same	same	2 x line ending
+poi/npe.xlsx	LibreOffice/25.2.7.2$Linux_X86_64 LibreOffice_project/520$Build-2	0	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/picture.xlsx	ODF             Converter	20	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/poc-shared-strings.xlsx	did not finish in 50 s
+poi/poc-xmlbomb-empty.xlsx	?	?	error: XML syntax error on line 11: invalid character entity &a5;	error: shared strings: XML syntax error on line 11: invalid character entity &a5;	error: shared strings: end of data inside a tag
+poi/poc-xmlbomb.xlsx	?	?	error: XML syntax error on line 11: invalid character entity &a5;	error: shared strings: XML syntax error on line 11: invalid character entity &a5;	error: shared strings: end of data inside a tag
+poi/protected_passtika.xlsx	?	?	error: zip: not a valid zip file	not run	not run
+poi/reordered_sheets.xlsx	Microsoft Excel	2	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/sample-beta.xlsx	Microsoft Excel	0	error: expected element <calcChain> in name space http://schemas.openxmlformats.org/spreadsheetml; error: sheet Sheet1 does not exist; error: sheet Sheet2 does not exist; error: sheet Sheet3 does not exist	error: row 1 column 1: bad shared string index "0"	error: row 1 column 1: bad shared string index "0"; error: sheet XML ends near row 0 before </sheetData>
+poi/sample.strict.xlsx	Microsoft Excel	29	same	29 x missing; error: no sheet "Sheet1"; error: no sheet "Sheet3"; error: no sheet "rich test"	29 x missing; error: no sheet "Sheet1"; error: no sheet "Sheet3"; error: no sheet "rich test"
+poi/sample.xlsx	Microsoft Excel	29	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/sheetProtection_allLocked.xlsx	Microsoft Excel	0	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/styles.xlsx	ODF             Converter	21	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/testSharedFormulasSetBlank.xlsx	Microsoft Excel	10	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/workbookProtection-workbook_password_user_range-2010.xlsx	Microsoft Excel	1	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/workbookProtection_workbook_revision_protected.xlsx	Microsoft Excel	0	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/xlmmacro.xlsm	Microsoft Excel	0	same	same	error: sheet XML ends near row 0 before </sheetData>
+poi/xlsx-corrupted.xlsx	?	?	error: EOF	not run	not run
+poi/xssf-enum.xltx.xlsx	Microsoft Excel	44	44 x missing; error: the sheet name length exceeds the 31 characters limit	same	1 x line ending
