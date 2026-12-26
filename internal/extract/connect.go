@@ -89,11 +89,21 @@ func (d *described) extract(ctx context.Context, duckTable string) (int64, error
 func (d *described) close() (reusable bool) { return true }
 
 // describedSelect is a described source query whose SELECT scoot generates, a
-// table's or the one around a query, so it can be told where to start.
+// table's or the one around a query, so it can be told where to start. send
+// sends that SELECT, of the columns it is given.
 type describedSelect struct {
-	described
+	from  []source.Column
+	send  func(ctx context.Context, duckTable string, columns []source.Column, start *source.Start) (int64, error)
 	start *source.Start
 }
+
+func (d *describedSelect) columns() []source.Column { return d.from }
+
+func (d *describedSelect) extract(ctx context.Context, duckTable string) (int64, error) {
+	return d.send(ctx, duckTable, d.from, d.start)
+}
+
+func (d *describedSelect) close() (reusable bool) { return true }
 
 func (d *describedSelect) startAt(start source.Start) { d.start = &start }
 
@@ -149,11 +159,9 @@ func (s *cataloguedSource[O]) open(ctx context.Context, q Query, _ Options) (ope
 	case err != nil:
 		return nil, err
 	}
-	table := &describedSelect{described: described{from: columns}}
-	table.stage = func(ctx context.Context, duckTable string) (int64, error) {
-		return s.src.Stage(ctx, duckTable, object, columns, table.start)
-	}
-	return table, nil
+	return &describedSelect{from: columns, send: func(ctx context.Context, duckTable string, columns []source.Column, start *source.Start) (int64, error) {
+		return s.src.Stage(ctx, duckTable, object, columns, start)
+	}}, nil
 }
 
 // openStartable opens a query that can be told where to start. It is refused
@@ -166,11 +174,9 @@ func (s *cataloguedSource[O]) openStartable(ctx context.Context, statement strin
 	case problem != "":
 		return nil, &UnwrappableQueryError{problem: problem}
 	}
-	query := &describedSelect{described: described{from: columns}}
-	query.stage = func(ctx context.Context, duckTable string) (int64, error) {
-		return s.src.StageQueryFrom(ctx, duckTable, statement, columns, query.start)
-	}
-	return query, nil
+	return &describedSelect{from: columns, send: func(ctx context.Context, duckTable string, columns []source.Column, start *source.Start) (int64, error) {
+		return s.src.StageQueryFrom(ctx, duckTable, statement, columns, start)
+	}}, nil
 }
 
 // check has nothing left to ask: connecting asked a trivial query.
