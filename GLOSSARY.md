@@ -88,6 +88,10 @@ _Avoid_: Candidate, "new file" (a matching file may have been loaded already)
 The data files one pipeline run reads for its extract: the matching files, less any it leaves because they are already loaded. It can be empty though files match.
 _Avoid_: Batch, "the files" for either the matching files or the file set
 
+**Fetched copy**:
+The copy of a remote data file that scoot makes on the machine the run is on, for one pipeline run or plan to read. A `local` data file is read where it is and has none.
+_Avoid_: Download, cache (it is never reused), staging file
+
 **Workbook**:
 A data file in the Excel format. It holds one or more sheets.
 _Avoid_: Spreadsheet, Excel file
