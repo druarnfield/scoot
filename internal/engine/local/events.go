@@ -204,8 +204,12 @@ func watermarkText(w engine.RunWatermark) string {
 	if w.Value != nil {
 		text = "the watermark on " + w.Column + " is " + numtext.Watermark(*w.Value)
 	}
-	if n, by := w.LateRows, w.FurthestLate; n != nil && by != nil && w.Recorded != nil {
-		text += fmt.Sprintf("; %s arrived below the watermark, the furthest by %s", numtext.Count(*n, "row"), numtext.Behind(*by, *w.Recorded))
+	if n := w.LateRows; n != nil && *n > 0 {
+		text += fmt.Sprintf("; %s arrived below the watermark", numtext.Count(*n, "row"))
+		// A rowversion has no furthest.
+		if by := w.FurthestLate; by != nil && w.Recorded != nil {
+			text += ", the furthest by " + numtext.Behind(*by, *w.Recorded)
+		}
 	}
 	var again []string
 	var rows int64

@@ -409,7 +409,7 @@ func (r *run) stages(ctx context.Context) *failure {
 		return fail(engine.FailExtractFailed, "the rows of the extract could not be put in the order of their watermark: %v", err)
 	}
 	// And so is which rows are below the recorded watermark.
-	late, err := r.rowsBelow(ctx, stage, def, decision.Watermark)
+	late, err := r.rowsBelow(ctx, stage, def, decision.Watermark, swept != nil)
 	if err != nil {
 		return fail(engine.FailExtractFailed, "the rows of the extract could not be compared with the recorded watermark: %v", err)
 	}

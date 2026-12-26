@@ -296,7 +296,7 @@ type RecordedValues struct {
 	ReadReason *ReadReason `json:"read_reason"`
 	// LateRows and FurthestLate say how late the rows of a merge were, as in a
 	// RunWatermark. FurthestLate is in seconds where ReadFrom is a date and
-	// time.
+	// time, and nil for a rowversion.
 	LateRows     *int64   `json:"late_rows"`
 	FurthestLate *float64 `json:"furthest_late"`
 	// NotRecorded names the fields above that are nil because the engine that

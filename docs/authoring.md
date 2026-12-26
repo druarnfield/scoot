@@ -245,9 +245,9 @@ It does so on every run, the first included, so that a query that cannot be sent
 
 #### What a watermark loses in silence
 
-- **A late row.** One that appears at the source with a value below the watermark is never read, for instance because its transaction was long open. An [overlap](#catch-late-rows-with-an-overlap) catches those that are not later than it.
+- **A late row.** One that appears at the source with a value below the watermark is not read by an ordinary run, for instance because its transaction was long open. An [overlap](#catch-late-rows-with-an-overlap) catches those that are not later than it, and a [sweep](#find-what-the-overlap-missed-with-a-sweep) the others.
 - **A change that does not move the column.** Scoot never sees it.
-- **With a `rowversion`, any row that commits late.** SQL Server gives the value when the row is written and not when it is committed, so a row committed after a later one was read is behind the watermark. A `rowversion` takes no overlap.
+- **With a `rowversion`, any row that commits late.** SQL Server gives the value when the row is written and not when it is committed, so a row committed after a later one was read is behind the watermark. A `rowversion` takes no overlap, but a [sweep](#find-what-the-overlap-missed-with-a-sweep) finds such a row.
 - **With a number, every row below one that is far too large.** A date far ahead is passed over; a number cannot be told from a good one. A single row numbered 999999999 becomes the watermark and hides every later row below it. The closing line and `plan` show the value. To repair it, correct the row at the source and then run once with `--reread`.
 
 #### Catch late rows with an overlap
@@ -277,11 +277,12 @@ The number is from 1 to 999,999. `validate` checks how it is written; `plan` and
 **Each run says how late its rows were.** Its closing line has it, when there were any: `2 rows arrived below the watermark, the furthest by 20h0m`. Set the overlap from that. `scoot status --history <pipeline>` shows both for each past run.
 
 - **Late is a new or changed row below the recorded watermark.** A row that the overlap merely reads again is not: the target holds it already, with the same key and the same watermark value.
-- **A warning comes when the furthest was over three quarters of the overlap.** Rows later still may have been missed, so give a wider overlap.
-- **With no overlap nothing is counted,** because nothing below the watermark is read. Nor is it by a run that reads every row.
+- **A warning comes when the furthest was over three quarters of the overlap.** Others may have been later still, so run once with [`--sweep`](#find-what-the-overlap-missed-with-a-sweep), which looks for them, and give a wider overlap.
+- **A sweep counts every late row it loads,** with an overlap or with none, however far below the watermark it was. A row the target had lost counts too, and so does one that a changed source brought in. A sweep gives no such warning, since it has looked already.
+- **With no overlap an ordinary run counts nothing,** because it reads nothing below the watermark. Nor does a run that reads every row.
 - **An override that rounds the watermark column hides some late changes.** The furthest is measured from the source's value, but whether the target holds a row already is told by its rounded one. A changed row whose old and new values round to the same is not counted. It is loaded all the same.
 
-**A row later than the overlap is lost in silence.** Neither the next run nor a later one reads it, unless you widen the overlap or the row changes again, and nothing says so. Give an overlap longer than the longest transaction that writes to the source, with room to spare: the price is only the rows read again. A change that does not move the watermark column is not caught by any overlap. A run with [`--reread`](operations.md#reading-every-row-again) loads the rows that were missed, and one with [`--reread-from`](operations.md#reading-again-from-a-value) those from a value on. A run with [`--sweep`](#find-what-the-overlap-missed-with-a-sweep) finds them without reading every row.
+**A row later than the overlap is lost in silence, until a sweep.** No ordinary run reads it, unless you widen the overlap or the row changes again, and nothing says so. A run with [`--sweep`](#find-what-the-overlap-missed-with-a-sweep) finds and loads it without reading every row, so run one on a schedule, such as weekly, and after an outage at the source. Give an overlap longer than the longest transaction that writes to the source, with room to spare: the price is only the rows read again. A change that does not move the watermark column is not caught by any overlap. A run with [`--reread`](operations.md#reading-every-row-again) loads the rows that were missed, and one with [`--reread-from`](operations.md#reading-again-from-a-value) those from a value on.
 
 #### Find what the overlap missed with a sweep
 
