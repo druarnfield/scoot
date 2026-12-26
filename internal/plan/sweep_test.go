@@ -66,7 +66,7 @@ func TestDecideASweepOfAMergeWithAWatermark(t *testing.T) {
 		"a query": {held(recorded("Changed_At", ptr(ten))), func(in *plan.Input) {
 			in.Source.Query, in.Source.Object, in.Source.QuerySHA256, in.Target.Watermark.Reads = true, "the query", "abc", "abc"
 		},
-			"Changed_At datetime2(3) from 2026-12-20 10:00:00.000000, record", "orders reads the query, and a sweep compares only a pipeline that reads a table"},
+			"Changed_At datetime2(3) from 2026-12-20 10:00:00.000000, record", "compares"},
 		"the newest row of each key": {held(recorded("Changed_At", ptr(ten))), func(in *plan.Input) { in.Newest = true },
 			"Changed_At datetime2(3) from 2026-12-20 10:00:00.000000, record", "orders declares duplicate_keys: newest"},
 		"a full refresh as well": {held(recorded("Changed_At", ptr(ten))), func(in *plan.Input) { in.FullRefresh = true },
@@ -102,6 +102,51 @@ func TestDecideASweepOfAMergeWithAWatermark(t *testing.T) {
 					got.Action, read(got), len(got.Warnings), without.Action, read(without), len(without.Warnings))
 			}
 		})
+	}
+}
+
+// A read that goes on from a watermark recorded from another table or query
+// warns that the rows the change brings in below it are not loaded. Under a
+// sweep that compares they are looked for, and the warning says that instead,
+// and that a change to another column still needs a reread (#321, section 7).
+func TestASweepLooksForTheRowsAChangedSourceBringsIn(t *testing.T) {
+	held := func() plan.Target {
+		target := lastRun("merge", managed(5, changesLive...))
+		target.Key, target.Watermark = []string{"id"}, recorded("Changed_At", ptr(ten))
+		target.Watermark.Source, target.Watermark.Reads = "erp", strings.Repeat("a", 64)
+		return target
+	}
+	edited := func(in *plan.Input) {
+		in.Source, in.Watermark = extract(changes...), "changed_at"
+		in.Source.Object, in.Source.Query, in.Source.QuerySHA256 = "the query file queries/orders.sql", true, strings.Repeat("b", 64)
+	}
+	warning := func(change func(*plan.Input)) string {
+		t.Helper()
+		got := decideMerge(held(), func(in *plan.Input) { edited(in); change(in) }, "id")
+		if len(got.Warnings) != 1 || got.Warnings[0].Code != engine.WarnSourceChanged {
+			t.Fatalf("warnings: %+v (block %+v)", got.Warnings, got.Block)
+		}
+		return got.Warnings[0].Message
+	}
+	const text, notLoaded, looks = "the query file queries/orders.sql is not the text", "is not loaded until it changes", "the sweep looks for the rows the change brings in below it"
+	for name, c := range map[string]struct {
+		change func(*plan.Input)
+		says   []string
+		not    string
+	}{
+		"no sweep":                      {func(*plan.Input) {}, []string{text, notLoaded, "--reread"}, looks},
+		"a sweep":                       {func(in *plan.Input) { in.Sweep = true }, []string{text, "reads on from the watermark", looks, "Changed_At", "only a reread loads", "--reread"}, notLoaded},
+		"a sweep that compares nothing": {func(in *plan.Input) { in.Sweep, in.RereadFrom = true, "2026-12-13" }, []string{text, notLoaded}, looks},
+	} {
+		got := warning(c.change)
+		for _, says := range c.says {
+			if !strings.Contains(got, says) {
+				t.Errorf("%s: the warning does not say %q: %s", name, says, got)
+			}
+		}
+		if strings.Contains(got, c.not) {
+			t.Errorf("%s: the warning says %q: %s", name, c.not, got)
+		}
 	}
 }
 

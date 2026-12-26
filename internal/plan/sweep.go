@@ -41,8 +41,8 @@ func (s *Sweep) Says(in Input, w *Watermark) string {
 
 // sweep fills Decision.Sweep once it is decided what the run does. What can
 // be swept is a merge that declares a watermark, which the project's files
-// say; this engine compares one that reads a table and keeps every row of a
-// key. A run of such a pipeline that reads every row anyway has nothing to
+// say, whether it reads a table or a query; this engine compares one that
+// keeps every row of a key. A run of such a pipeline that reads every row anyway has nothing to
 // compare. Nothing is refused or blocked because of a sweep: where it has no
 // effect the pipeline runs as on any run.
 func (d *Decision) sweep(in Input) {
@@ -62,8 +62,6 @@ func (d *Decision) sweep(in Input) {
 		noEffect("%s reads an SSAS source, where no pipeline can declare a watermark, and each of its runs reads every row", in.Pipeline)
 	case w == nil:
 		noEffect("%s declares no watermark, and each of its runs reads every row", in.Pipeline)
-	case in.Source.Query:
-		noEffect("%s reads %s, and a sweep compares only a pipeline that reads a table", in.Pipeline, in.Source.Object)
 	case in.Newest:
 		noEffect("%s declares duplicate_keys: newest, and a sweep does not compare such a pipeline: a range it reads again could bring back an older version of a row", in.Pipeline)
 	case d.FirstRun:
@@ -78,5 +76,6 @@ func (d *Decision) sweep(in Input) {
 		noEffect("%s, so this run reads every row", d.readsAll)
 	default:
 		d.Sweep = &Sweep{Compares: true}
+		d.sweepLooksBelow()
 	}
 }

@@ -91,8 +91,9 @@ func (d *described) extract(ctx context.Context, duckTable string) (int64, error
 func (d *described) close() (reusable bool) { return true }
 
 // describedSelect is a described source query whose SELECT scoot generates, a
-// table's or the one around a query, so it can be told where to start. send
-// sends that SELECT, of the columns it is given.
+// table's or the one around a query, so it can be told where to start, to
+// name fewer columns and to read ranges of one. send sends that SELECT, of
+// the columns it is given.
 type describedSelect struct {
 	from  []source.Column
 	send  func(ctx context.Context, duckTable string, columns []source.Column, start *source.Start) (int64, error)
@@ -109,13 +110,7 @@ func (d *describedSelect) close() (reusable bool) { return true }
 
 func (d *describedSelect) startAt(start source.Start) { d.start = &start }
 
-// describedTable is the describedSelect of a source object: the SELECT is
-// all scoot's, so it can name fewer columns and read ranges of one.
-type describedTable struct {
-	describedSelect
-}
-
-func (d *describedTable) readOnly(names []string) error {
+func (d *describedSelect) readOnly(names []string) error {
 	var only []source.Column
 	for _, name := range names {
 		if !slices.ContainsFunc(d.from, func(c source.Column) bool { return strings.EqualFold(c.Name, name) }) {
@@ -131,7 +126,7 @@ func (d *describedTable) readOnly(names []string) error {
 	return nil
 }
 
-func (d *describedTable) alsoRead(ranges []source.Range) error {
+func (d *describedSelect) alsoRead(ranges []source.Range) error {
 	if d.start == nil {
 		return errors.New("the source query starts nowhere, so it reads every row: there is no range to read as well")
 	}
@@ -147,7 +142,8 @@ type catalogued[O any] interface {
 	QueryColumns(ctx context.Context, statement string) ([]source.Column, error)
 	Stage(ctx context.Context, duckTable string, object O, columns []source.Column, start *source.Start) (int64, error)
 	// StageQuery sends the query as written, and StageQueryFrom as the source of
-	// a SELECT, from the start when one is given. CheckQueryFrom says why the
+	// a SELECT of the columns given, which may be some of the query's, from the
+	// start when one is given. CheckQueryFrom says why the
 	// source does not take the query so; empty when it does.
 	StageQuery(ctx context.Context, duckTable, statement string, columns []source.Column) (int64, error)
 	StageQueryFrom(ctx context.Context, duckTable, statement string, columns []source.Column, start *source.Start) (int64, error)
@@ -191,9 +187,9 @@ func (s *cataloguedSource[O]) open(ctx context.Context, q Query, _ Options) (ope
 	case err != nil:
 		return nil, err
 	}
-	return &describedTable{describedSelect{from: columns, send: func(ctx context.Context, duckTable string, columns []source.Column, start *source.Start) (int64, error) {
+	return &describedSelect{from: columns, send: func(ctx context.Context, duckTable string, columns []source.Column, start *source.Start) (int64, error) {
 		return s.src.Stage(ctx, duckTable, object, columns, start)
-	}}}, nil
+	}}, nil
 }
 
 // openStartable opens a query that can be told where to start. It is refused

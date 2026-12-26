@@ -97,7 +97,8 @@ const usage = `Usage:
                      plan --reread-from previews it
   --sweep            compare the key and the watermark column of every source row
                      with the target before the read, for each selected merge
-                     that reads a table from its recorded watermark on, and
+                     that reads a table or a query from its recorded watermark
+                     on, and
                      read again the rows below that read that are missing or
                      differ: what arrived later than the overlap reaches. It
                      does not see a change that does not move the watermark

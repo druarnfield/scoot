@@ -194,32 +194,56 @@ func aRowTheTargetLacksOfEachType(t *testing.T, f *testdb.Fixture, types []swept
 	})
 }
 
+// sqlServerSweptTypes are the types a watermark can be of in SQL Server.
+var sqlServerSweptTypes = []sweptType{
+	{"tinyint", "1", "7"},
+	{"smallint", "-9", "-7"},
+	{"int", "5", "10"},
+	{"bigint", "5", "9223372036854775806"},
+	{"decimal(38,10)", "2", "1234567890123456789012345678.0000000001"},
+	{"numeric(9,2)", "-20", "-1.51"},
+	{"decimal(5,5)", "-0.5", "0.5"},
+	{"money", "1.0001", "922337203685477.5806"},
+	{"smallmoney", "1", "1.2345"},
+	{"date", "'2026-12-01'", "'2026-12-20'"},
+	{"smalldatetime", "'2026-12-01T00:01:00'", "'2026-12-20T10:00:00'"},
+	// A datetime counts in 300ths of a second: .003 is .0033333.
+	{"datetime", "'2026-12-01T10:00:00.003'", "'2026-12-20T10:00:00.007'"},
+	{"datetime2(0)", "'2026-12-01'", "'2026-12-20T10:00:00'"},
+	{"datetime2(3)", "'2026-12-01T10:00:00.123'", "'2026-12-20T10:00:00.123'"},
+	{"datetime2(6)", "'2026-12-01T10:00:00.123456'", "'2026-12-20T10:00:00.123456'"},
+	// The read cuts the seventh digit, and the range takes it in.
+	{"datetime2(7)", "'2026-12-01T10:00:00.1234567'", "'2026-12-20T10:00:00.1234567'"},
+}
+
+// oracleSweptTypes are the types a watermark can be of in Oracle.
+func oracleSweptTypes() []sweptType {
+	at := func(text string) string { return "TO_TIMESTAMP('" + text + "', 'YYYY-MM-DD HH24:MI:SS.FF9')" }
+	return []sweptType{
+		{"NUMBER(10)", "5", "10"},
+		{"NUMBER(38)", "5", "99999999999999999999999999999999999998"},
+		{"NUMBER(10,2)", "-20", "-1.51"},
+		{"NUMBER(10,-2)", "100", "1200"},
+		{"NUMBER(*,3)", "1", "2.125"},
+		{"NUMBER(5,5)", "-0.75", "-0.5"},
+		// Read to ten places, rounded up or down to them.
+		{"NUMBER", "1.00000000006", "2.00000000006"},
+		{"NUMBER", "1.00000000004", "2.00000000004"},
+		{"DATE", at("2026-12-01 00:00:07.0"), at("2026-12-20 10:00:00.0")},
+		{"TIMESTAMP(0)", at("2026-12-01 00:00:07.0"), at("2026-12-20 10:00:00.0")},
+		{"TIMESTAMP(3)", at("2026-12-01 00:00:00.123"), at("2026-12-20 10:00:00.123")},
+		{"TIMESTAMP(6)", at("2026-12-01 00:00:00.123456"), at("2026-12-20 10:00:00.123456")},
+		{"TIMESTAMP(9)", at("2026-12-01 00:00:00.123456789"), at("2026-12-20 10:00:00.123456789")},
+	}
+}
+
 // Every type a watermark can be of in SQL Server is swept: the comparison
 // tells what is below the start of the read, and the range is written in the
 // column's own type (#321, section 3; the types are those of #286, section 4).
 func TestASweepFindsARowTheTargetLacksOnEverySQLServerType(t *testing.T) {
 	t.Parallel()
 	f := testdb.New(t)
-	types := []sweptType{
-		{"tinyint", "1", "7"},
-		{"smallint", "-9", "-7"},
-		{"int", "5", "10"},
-		{"bigint", "5", "9223372036854775806"},
-		{"decimal(38,10)", "2", "1234567890123456789012345678.0000000001"},
-		{"numeric(9,2)", "-20", "-1.51"},
-		{"decimal(5,5)", "-0.5", "0.5"},
-		{"money", "1.0001", "922337203685477.5806"},
-		{"smallmoney", "1", "1.2345"},
-		{"date", "'2026-12-01'", "'2026-12-20'"},
-		{"smalldatetime", "'2026-12-01T00:01:00'", "'2026-12-20T10:00:00'"},
-		// A datetime counts in 300ths of a second: .003 is .0033333.
-		{"datetime", "'2026-12-01T10:00:00.003'", "'2026-12-20T10:00:00.007'"},
-		{"datetime2(0)", "'2026-12-01'", "'2026-12-20T10:00:00'"},
-		{"datetime2(3)", "'2026-12-01T10:00:00.123'", "'2026-12-20T10:00:00.123'"},
-		{"datetime2(6)", "'2026-12-01T10:00:00.123456'", "'2026-12-20T10:00:00.123456'"},
-		// The read cuts the seventh digit, and the range takes it in.
-		{"datetime2(7)", "'2026-12-01T10:00:00.1234567'", "'2026-12-20T10:00:00.1234567'"},
-	}
+	types := sqlServerSweptTypes
 	pipelines := map[string]string{}
 	for i, c := range types {
 		table := fmt.Sprintf("src_%02d", i)
@@ -243,23 +267,7 @@ func TestASweepFindsARowTheTargetLacksOnEveryOracleType(t *testing.T) {
 	t.Parallel()
 	f := testdb.New(t)
 	o := testdb.NewOracle(t)
-	at := func(text string) string { return "TO_TIMESTAMP('" + text + "', 'YYYY-MM-DD HH24:MI:SS.FF9')" }
-	types := []sweptType{
-		{"NUMBER(10)", "5", "10"},
-		{"NUMBER(38)", "5", "99999999999999999999999999999999999998"},
-		{"NUMBER(10,2)", "-20", "-1.51"},
-		{"NUMBER(10,-2)", "100", "1200"},
-		{"NUMBER(*,3)", "1", "2.125"},
-		{"NUMBER(5,5)", "-0.75", "-0.5"},
-		// Read to ten places, rounded up or down to them.
-		{"NUMBER", "1.00000000006", "2.00000000006"},
-		{"NUMBER", "1.00000000004", "2.00000000004"},
-		{"DATE", at("2026-12-01 00:00:07.0"), at("2026-12-20 10:00:00.0")},
-		{"TIMESTAMP(0)", at("2026-12-01 00:00:07.0"), at("2026-12-20 10:00:00.0")},
-		{"TIMESTAMP(3)", at("2026-12-01 00:00:00.123"), at("2026-12-20 10:00:00.123")},
-		{"TIMESTAMP(6)", at("2026-12-01 00:00:00.123456"), at("2026-12-20 10:00:00.123456")},
-		{"TIMESTAMP(9)", at("2026-12-01 00:00:00.123456789"), at("2026-12-20 10:00:00.123456789")},
-	}
+	types := oracleSweptTypes()
 	pipelines := map[string]string{}
 	for i, c := range types {
 		table := o.CreateTable(fmt.Sprintf("SRC_%02d", i), "ID NUMBER(9) NOT NULL, NOTE VARCHAR2(5) NOT NULL, MARK "+c.typ+" NOT NULL")
@@ -602,7 +610,6 @@ func TestASweepHasNoEffectWhereThereIsNothingToCompare(t *testing.T) {
 		"t_append":     "t_append is an append pipeline, which has no key and no watermark to compare its rows by",
 		"t_groups":     "t_groups is a group replace pipeline, which has no key and no watermark to compare its rows by",
 		"t_plain":      "t_plain declares no watermark, and each of its runs reads every row",
-		"t_query":      "t_query reads the query, and a sweep compares only a pipeline that reads a table",
 		"t_newest":     "t_newest declares duplicate_keys: newest, and a sweep does not compare such a pipeline",
 		"t_unrecorded": "no watermark is recorded for ",
 		"t_moved":      "is of changed_at (datetime), and the pipeline declares seq (number), so this run reads every row",
