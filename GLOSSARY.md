@@ -90,7 +90,7 @@ _Avoid_: Batch, "the files" for either the matching files or the file set
 
 **Fetched copy**:
 The copy of a remote data file that scoot makes on the machine the run is on, for one pipeline run or plan to read. A `local` data file is read where it is and has none.
-_Avoid_: Download, cache (it is never reused), staging file
+_Avoid_: Download (a build tool downloads a Go module), cache (it is never reused), staging file
 
 **Workbook**:
 A data file in the Excel format. It holds one or more sheets.
