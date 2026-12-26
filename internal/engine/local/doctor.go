@@ -8,6 +8,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/druarnfield/scoot/internal/definition"
 	"github.com/druarnfield/scoot/internal/duck"
@@ -277,16 +278,19 @@ func (d *doctor) environment() {
 		fmt.Sprintf("connected to %s:%d as %s, database %s", settings.Host, settings.Port, settings.User, settings.Database),
 		config.NotFullyEncrypted()))
 
-	stateMissing, stateReadable := d.stateSchema(instance)
-	existing := d.databases(instance, settings)
+	// Each read waits for another session no longer than a run would.
+	lockWait := time.Duration(settings.LockWaitSeconds) * time.Second
+	records, metadata := state.WithLockWait(instance, lockWait), state.WithMetadataWait(instance, lockWait)
+	stateMissing, stateReadable := d.stateSchema(records)
+	existing := d.databases(metadata, settings)
 	// The right to create a schema is needed for a target's schema, or for
 	// the state schema the first run creates.
 	if settings.CreateSchemas || stateMissing {
-		d.createSchemaRight(instance, settings, existing)
+		d.createSchemaRight(metadata, settings, existing)
 	}
-	d.orphanLoadTables(instance, settings, existing)
+	d.orphanLoadTables(metadata, settings, existing)
 	if stateReadable {
-		d.targetsWithoutPipeline(instance, settings)
+		d.targetsWithoutPipeline(records, settings)
 	}
 }
 
@@ -294,8 +298,8 @@ func (d *doctor) environment() {
 // engine, or its version cannot be read. It returns whether the schema is
 // known to be missing, and whether it is there for this engine to read
 // scoot's records from, which a newer one is not.
-func (d *doctor) stateSchema(instance *mssql.Server) (missing, readable bool) {
-	version, exists, err := state.ReadVersion(d.ctx, instance)
+func (d *doctor) stateSchema(records mssql.Executor) (missing, readable bool) {
+	version, exists, err := state.ReadVersion(d.ctx, records)
 	switch {
 	case err != nil:
 		d.check(engine.CheckStateSchema, d.envName, false, "the state schema's version could not be read: %v", err)
@@ -326,7 +330,7 @@ func (d *doctor) targets(settings project.ResolvedEnvironment) []definition.Tabl
 
 // databases checks, once each, the environment's default database and every
 // database a pipeline's target names, and returns the ones that exist.
-func (d *doctor) databases(instance *mssql.Server, settings project.ResolvedEnvironment) (existing []string) {
+func (d *doctor) databases(metadata mssql.Executor, settings project.ResolvedEnvironment) (existing []string) {
 	names := []string{settings.Database}
 	for _, target := range d.targets(settings) {
 		if !slices.ContainsFunc(names, func(n string) bool { return strings.EqualFold(n, target.Database) }) {
@@ -335,7 +339,7 @@ func (d *doctor) databases(instance *mssql.Server, settings project.ResolvedEnvi
 	}
 	slices.Sort(names[1:])
 	for _, name := range names {
-		rows, err := instance.Query(d.ctx, "SELECT recovery_model_desc FROM sys.databases WHERE name = "+sqltext.NString(name))
+		rows, err := metadata.Query(d.ctx, "SELECT recovery_model_desc FROM sys.databases WHERE name = "+sqltext.NString(name))
 		switch {
 		case err != nil:
 			d.check(engine.CheckDatabaseExists, name, false, "whether it exists could not be read: %v", err)
@@ -352,13 +356,13 @@ func (d *doctor) databases(instance *mssql.Server, settings project.ResolvedEnvi
 // createSchemaRight checks that the login may create a schema: in the
 // default database, and with create_schemas in every database a target
 // names.
-func (d *doctor) createSchemaRight(instance *mssql.Server, settings project.ResolvedEnvironment, existing []string) {
+func (d *doctor) createSchemaRight(metadata mssql.Executor, settings project.ResolvedEnvironment, existing []string) {
 	var lacking []string
 	for _, name := range existing {
 		if !settings.CreateSchemas && !strings.EqualFold(name, settings.Database) {
 			continue
 		}
-		rows, err := instance.Query(d.ctx, fmt.Sprintf("SELECT HAS_PERMS_BY_NAME(%s, 'DATABASE', 'CREATE SCHEMA') AS allowed", sqltext.NString(name)))
+		rows, err := metadata.Query(d.ctx, fmt.Sprintf("SELECT HAS_PERMS_BY_NAME(%s, 'DATABASE', 'CREATE SCHEMA') AS allowed", sqltext.NString(name)))
 		if err != nil {
 			d.check(engine.CheckCreateSchemaRight, d.envName, false, "the login's rights in %s could not be read: %v", name, err)
 			return
@@ -378,13 +382,13 @@ func (d *doctor) createSchemaRight(instance *mssql.Server, settings project.Reso
 
 // orphanLoadTables lists the load tables no pipeline of the project owns,
 // each with the statement that drops it. Scoot drops nothing itself.
-func (d *doctor) orphanLoadTables(instance *mssql.Server, settings project.ResolvedEnvironment, existing []string) {
+func (d *doctor) orphanLoadTables(metadata mssql.Executor, settings project.ResolvedEnvironment, existing []string) {
 	owned := map[string]bool{}
 	for _, target := range d.targets(settings) {
 		owned[definition.LoadTable(target).Key()] = true
 	}
 	for _, database := range existing {
-		rows, err := instance.Query(d.ctx, fmt.Sprintf(
+		rows, err := metadata.Query(d.ctx, fmt.Sprintf(
 			`SELECT s.name AS schema_name, t.name AS table_name FROM %[1]s.sys.tables AS t JOIN %[1]s.sys.schemas AS s ON s.schema_id = t.schema_id WHERE t.name LIKE N'scoot[_]load[_]%%' ORDER BY s.name, t.name`,
 			sqltext.Bracket(database)))
 		if err != nil {
@@ -405,12 +409,12 @@ func (d *doctor) orphanLoadTables(instance *mssql.Server, settings project.Resol
 
 // targetsWithoutPipeline lists the managed targets of the project that no
 // pipeline writes to any more.
-func (d *doctor) targetsWithoutPipeline(instance *mssql.Server, settings project.ResolvedEnvironment) {
+func (d *doctor) targetsWithoutPipeline(records mssql.Executor, settings project.ResolvedEnvironment) {
 	written := map[string]bool{}
 	for _, target := range d.targets(settings) {
 		written[target.Key()] = true
 	}
-	managed, err := state.Targets(d.ctx, instance, d.project.File.Name)
+	managed, err := state.Targets(d.ctx, records, d.project.File.Name)
 	if err != nil {
 		return
 	}

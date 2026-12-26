@@ -78,13 +78,27 @@ func checkVersion(ctx context.Context, r mssql.Executor, hint string, wait time.
 // that waits for no reader of a target should not fail over that.
 const recordsWait = 5 * time.Second
 
-// WithLockWait bounds what a run reads and writes of scoot's records outside
-// a control transaction. No version check covers it, so it can meet a
-// migration that already has the table: each statement sent through what it
-// returns waits at most lockWait for a lock, or recordsWait when that is
-// longer, and its error then says what it waited for.
+// WithLockWait bounds what is read and written of scoot's records outside a
+// control transaction, by a run and by plan, status and doctor. No version
+// check covers it, so it can meet a migration that already has the table:
+// each statement sent through what it returns waits at most lockWait for a
+// lock, or recordsWait when that is longer, and its error then says what it
+// waited for.
 func WithLockWait(r mssql.Executor, lockWait time.Duration) mssql.Executor {
-	b := bounded{r: r, wait: lockWait, waited: lockWaited(lockWait)}
+	return waiting(r, lockWait, "another session, such as a run that was migrating the state schema, held scoot's records and was not done")
+}
+
+// WithMetadataWait is WithLockWait for what is read of the environment's own
+// metadata: whether a target exists, its columns, its index and how many rows
+// it has. SQL Server keeps that in tables of its own, which a session that
+// changes any table of the database, as another run's swap does, holds until
+// it is done.
+func WithMetadataWait(r mssql.Executor, lockWait time.Duration) mssql.Executor {
+	return waiting(r, lockWait, "another session, such as a run that was changing its target, held the database's metadata and was not done")
+}
+
+func waiting(r mssql.Executor, lockWait time.Duration, held string) mssql.Executor {
+	b := bounded{r: r, wait: lockWait, held: held, waited: lockWaited(lockWait)}
 	if lockWait < recordsWait {
 		b.wait = recordsWait
 		b.waited = fmt.Sprintf("the %s scoot waits at the least (the environment's lock_wait_seconds is %d)", seconds(recordsWait), int64(lockWait/time.Second))
@@ -95,7 +109,9 @@ func WithLockWait(r mssql.Executor, lockWait time.Duration) mssql.Executor {
 type bounded struct {
 	r    mssql.Executor
 	wait time.Duration
-	// waited is that wait as a message says it.
+	// held is who may have had the lock, as a message says it.
+	held string
+	// waited is that wait, as the message says it.
 	waited string
 }
 
@@ -110,7 +126,7 @@ func (b bounded) Query(ctx context.Context, tsql string) ([][]any, error) {
 }
 
 func (b bounded) timedOut(err error) error {
-	return timedOut(err, "another session, such as a run that was migrating the state schema, held scoot's records and was not done", b.waited)
+	return timedOut(err, b.held, b.waited)
 }
 
 // limited is a statement that waits at most wait for a lock. It is run by an

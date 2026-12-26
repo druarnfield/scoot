@@ -46,9 +46,10 @@ func (e *Engine) Plan(ctx context.Context, req engine.PlanRequest) (result engin
 	defer db.Close()
 	defer instance.Close()
 
+	records := state.WithLockWait(instance, prep.lockWait())
 	// A missing state schema holds no records; plan never creates or
 	// migrates one.
-	version, stateExists, err := state.ReadVersion(ctx, instance)
+	version, stateExists, err := state.ReadVersion(ctx, records)
 	switch {
 	case err != nil:
 		return engine.PlanResult{}, unreadable(prep.envName, err, "the state schema's version could not be read")
@@ -61,7 +62,7 @@ func (e *Engine) Plan(ctx context.Context, req engine.PlanRequest) (result engin
 	// A missing state schema holds no earlier run: a run key skips nothing.
 	var earlier map[string]plan.EarlierSuccess
 	if stateExists {
-		if earlier, err = succeededUnder(ctx, instance, prep, req.RunKey); err != nil {
+		if earlier, err = succeededUnder(ctx, records, prep, req.RunKey); err != nil {
 			return engine.PlanResult{}, err
 		}
 	}
@@ -106,7 +107,7 @@ func (e *Engine) Plan(ctx context.Context, req engine.PlanRequest) (result engin
 		}
 		target := targetOf(pipeline, prep.settings.Database)
 		facts, err := pipelinerun.Inspect(ctx, pipelinerun.Subject{
-			Environment: instance, Project: prep.project.File.Name, StateSchemaExists: stateExists,
+			Environment: instance, LockWait: prep.lockWait(), Project: prep.project.File.Name, StateSchemaExists: stateExists,
 			Pipeline: pipeline, Source: src, Connection: source.conn, Unreachable: source.unreachable,
 			Target: target, CreateSchemas: prep.settings.CreateSchemas, FullRefresh: req.FullRefresh, Reread: req.Reread, RereadFrom: req.RereadFrom,
 			ColumnsOnly: true,

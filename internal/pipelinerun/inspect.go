@@ -7,6 +7,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/druarnfield/scoot/internal/definition"
 	"github.com/druarnfield/scoot/internal/extract"
@@ -49,10 +50,12 @@ func (l *RefusedLogins) remember(source, text string) {
 // Subject is one pipeline and where to read what a decision about it is
 // made from.
 type Subject struct {
-	// Environment reads the instance the target is on.
+	// Environment reads the instance the target is on, and scoot's records
+	// there.
 	Environment mssql.Executor
-	// Records reads scoot's records there; nil means Environment does.
-	Records mssql.Executor
+	// LockWait is the environment's lock wait: how long a read waits for
+	// another session, or a few seconds when that is longer.
+	LockWait time.Duration
 	// Project is the project's name.
 	Project string
 	// StateSchemaExists is false when the environment has no state schema:
@@ -152,7 +155,8 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 		facts.readSource(ctx, s)
 	}
 
-	there, err := mssql.ReadTarget(ctx, s.Environment, s.Target.Database, s.Target.Schema, s.Target.Name)
+	metadata := state.WithMetadataWait(s.Environment, s.LockWait)
+	there, err := mssql.ReadTarget(ctx, metadata, s.Target.Database, s.Target.Schema, s.Target.Name)
 	if err != nil {
 		return Facts{}, err
 	}
@@ -161,10 +165,7 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 		Collation: there.Collation, CodePage: there.CodePage,
 	}
 	if s.StateSchemaExists {
-		records := s.Records
-		if records == nil {
-			records = s.Environment
-		}
+		records := state.WithLockWait(s.Environment, s.LockWait)
 		recorded, err := state.ReadTarget(ctx, records, s.Project, s.Target.Key())
 		if err != nil {
 			return Facts{}, err
@@ -182,7 +183,7 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 		}
 	}
 	if facts.Input.Target.TableExists && facts.Input.Target.Managed {
-		if err := facts.readTarget(ctx, s); err != nil {
+		if err := facts.readTarget(ctx, metadata, s.Target); err != nil {
 			return Facts{}, err
 		}
 	}
@@ -213,20 +214,20 @@ func overrides(file project.PipelineFile) []definition.Override {
 
 // readTarget reads a managed target's live definition, its clustered index
 // and its row count, all from metadata.
-func (f *Facts) readTarget(ctx context.Context, s Subject) error {
-	object, err := source.ParseSQLServerObject(s.Target.Quoted())
+func (f *Facts) readTarget(ctx context.Context, metadata mssql.Executor, target definition.Table) error {
+	object, err := source.ParseSQLServerObject(target.Quoted())
 	if err != nil {
 		return err
 	}
-	columns, err := mssql.Columns(ctx, s.Environment, object)
+	columns, err := mssql.Columns(ctx, metadata, object)
 	if err != nil {
 		return err
 	}
-	rows, err := mssql.TableRows(ctx, s.Environment, s.Target.Database, s.Target.Schema, s.Target.Name)
+	rows, err := mssql.TableRows(ctx, metadata, target.Database, target.Schema, target.Name)
 	if err != nil {
 		return err
 	}
-	index, err := mssql.ClusteredIndex(ctx, s.Environment, s.Target.Database, s.Target.Schema, s.Target.Name)
+	index, err := mssql.ClusteredIndex(ctx, metadata, target.Database, target.Schema, target.Name)
 	if err != nil {
 		return err
 	}
