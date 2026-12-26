@@ -35,8 +35,7 @@ func withKeys(t *testing.T, text string, keys ...string) string {
 // test of internal/mssql.
 func TestALoadUnderEachSQLServerEncryptionSetting(t *testing.T) {
 	t.Parallel()
-	testdb.New(t) // makes the database
-	cfg, _ := testdb.MSSQL(testdb.Database())
+	cfg := testdb.Target(t)
 	presented := testdb.PresentedCertificate(t, cfg)
 	const trust = "trust_server_certificate: true"
 	for name, c := range map[string]struct {
@@ -126,7 +125,7 @@ func TestDoctorSaysHowASQLServerConnectionIsNotFullyEncrypted(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		cfg, _ := testdb.MSSQL(testdb.Database())
+		cfg := testdb.Target(t)
 		connected := fmt.Sprintf("connected to %s:%d as %s, database %s", cfg.Host, cfg.Port, cfg.User, cfg.Database)
 		if got := check(t, result, engine.CheckEnvironmentConnects, "test"); !got.OK || got.Message != connected+c.note {
 			t.Errorf("%s: environment_connects: ok %t\n got %s\nwant %s", name, got.OK, got.Message, connected+c.note)

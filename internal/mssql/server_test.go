@@ -144,10 +144,7 @@ func TestALockIsHeldUntilItsTransactionEnds(t *testing.T) {
 // named.
 func environment(t *testing.T, change ...func(*mssql.Config)) mssql.Config {
 	t.Helper()
-	cfg, have := testdb.MSSQL(testdb.Database())
-	if !have {
-		t.Skipf("needs SQL Server 2019: set %s, or run `make test-integration`", testdb.EnvMSSQLPassword)
-	}
+	cfg := testdb.Target(t)
 	for _, c := range change {
 		c(&cfg)
 	}

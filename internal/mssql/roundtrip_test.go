@@ -278,7 +278,7 @@ func both(t *testing.T, run func(t *testing.T, s *instance)) {
 			t.Parallel()
 			f := testdb.New(t)
 			s := &instance{t: t, schema: f.Schema, exec: f.Exec, query: f.Query}
-			cfg, _ := testdb.MSSQL(testdb.Database())
+			cfg := testdb.Target(t)
 			if name == "SQL Server 2017" {
 				old := f.SQLServer2017()
 				s.exec, s.query, s.conn = old.Exec, old.Query, old.Conn()
@@ -498,7 +498,7 @@ func TestRoundTripOfColumnsThatAreNeverNull(t *testing.T) {
 func TestRoundTripOfAQuerysUTF8Strings(t *testing.T) {
 	t.Parallel()
 	f := testdb.New(t)
-	cfg, _ := testdb.MSSQL(testdb.Database())
+	cfg := testdb.Target(t)
 	s := &instance{t: t, schema: f.Schema, exec: f.Exec, query: f.Query, conn: f.Conn()}
 	s.db, s.cfg = openDuck(t), cfg
 	object, rows := s.build("utf8", utf8Strings, true)

@@ -131,6 +131,29 @@ func MSSQL(database string) (mssql.Config, bool) {
 	}, os.Getenv(EnvMSSQLPassword) != ""
 }
 
+// Target is the SQL Server 2019 instance opening in this binary's database,
+// which it makes when no test has asked for it yet. A test that logs in to the
+// database itself takes its settings here: with MSSQL(Database()) alone there
+// may be no such database, and the server refuses it with error 4063. The test
+// is skipped when no SQL Server 2019 is named.
+func Target(t testing.TB) mssql.Config {
+	t.Helper()
+	if _, have := MSSQL(""); !have {
+		t.Skipf("needs the test databases: set %s, or run `make test-integration`", EnvMSSQLPassword)
+	}
+	if !underMain.Load() {
+		t.Fatal(noMain)
+	}
+	if _, err := shared.get(); err != nil {
+		t.Fatalf("connect to the test database: %v", err)
+	}
+	cfg, _ := MSSQL(Database())
+	return cfg
+}
+
+// noMain is what a test is told in a package that would leave its database.
+const noMain = "this package has no test main that calls testdb.Main, so nothing would drop its database: add\n\tfunc TestMain(m *testing.M) { os.Exit(testdb.Main(m)) }"
+
 // MSSQL2017 is the SQL Server 2017 instance and whether the variables name
 // one.
 func MSSQL2017(database string) (mssql.Config, bool) {
@@ -367,7 +390,7 @@ func New(t *testing.T) *Fixture {
 		t.Skipf("needs the test databases: set %s, or run `make test-integration`", EnvMSSQLPassword)
 	}
 	if !underMain.Load() {
-		t.Fatal("this package has no test main that calls testdb.Main, so nothing would drop its database: add\n\tfunc TestMain(m *testing.M) { os.Exit(testdb.Main(m)) }")
+		t.Fatal(noMain)
 	}
 	db, err := shared.get()
 	if err != nil {

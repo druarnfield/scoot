@@ -167,7 +167,7 @@ func TestSQLServerWriteFloor(t *testing.T) {
 	const rounds, floor = 3, 1.25
 	ctx := context.Background()
 	f := testdb.New(t)
-	cfg, _ := testdb.MSSQL(testdb.Database())
+	cfg := testdb.Target(t)
 
 	// The extension's side: its own DuckDB, set up as scoot set it up.
 	before, version := testdb.Yardstick(t, "mssql")
