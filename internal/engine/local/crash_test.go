@@ -36,12 +36,17 @@ const crashKey = "scheduled__2026-12-18T02:00:00+00:00"
 // key of a merge too, so that row 3 takes the place of row 2.
 const untouched = "1a 2b"
 
+// The merge run with a sweep (swept) is a row of the matrix of its own,
+// beside the strategies. Its source also holds a row below the watermark that
+// the target lacks, which only the sweep finds and a range reads. A sweep has
+// no stage point of its own: its key table is there from the first one on.
+
 // The merge has the id as its watermark: 2 after the first run, and 4 once
 // the second has succeeded. No other strategy has one.
 func checkWatermark(t *testing.T, f *testdb.Fixture, strategy string, changed bool) {
 	t.Helper()
 	want := "no record"
-	if strategy == "merge" {
+	if strategy == "merge" || strategy == swept {
 		want = "2"
 		if changed {
 			want = "4"
@@ -58,6 +63,7 @@ var changed = map[string]string{
 	"append":        "1a 2b 3b 4c",
 	"group_replace": "1a 3b 4c",
 	"merge":         "1a 3b 4c",
+	swept:           "0d 1a 3b 4c",
 }
 
 // crashProject makes the pipeline `p` of a strategy, runs it once, and
@@ -67,12 +73,19 @@ func crashProject(t *testing.T, strategy string) (*testdb.Fixture, string) {
 	f := testdb.New(t)
 	f.Exec("CREATE TABLE " + f.Table("src") + " (id int NOT NULL, grp nvarchar(8) NOT NULL)")
 	f.Exec("INSERT INTO " + f.Table("src") + " VALUES (1, N'a'), (2, N'b')")
-	text := fmt.Sprintf("source: src\ntable: %s\ntarget: %s\nstrategy: %s\n", f.Table("src"), f.Table("dst"), strategy) + strategyKeys[strategy]
+	declared := strategy
+	if strategy == swept {
+		declared = "merge"
+	}
+	text := fmt.Sprintf("source: src\ntable: %s\ntarget: %s\nstrategy: %s\n", f.Table("src"), f.Table("dst"), declared) + strategyKeys[declared]
 	dir := projectOf(t, f, map[string]string{"p": text})
 	first, _, err := runIn(t, f, dir)
 	succeeded(t, first, err)
 	f.Exec("DELETE FROM " + f.Table("src"))
 	f.Exec("INSERT INTO " + f.Table("src") + " VALUES (3, N'b'), (4, N'c')")
+	if strategy == swept {
+		f.Exec("INSERT INTO " + f.Table("src") + " VALUES (0, N'd')")
+	}
 	return f, dir
 }
 
@@ -97,6 +110,9 @@ type left struct {
 	// loadTable says a load table is left. A retry that loads drops it, and
 	// one the run key skips leaves it to the next run that loads.
 	loadTable bool
+	// keyTable says the key table of a sweep is left, which goes as a load
+	// table does.
+	keyTable bool
 	// marked is what the next run says it marked interrupted; empty when it
 	// should mark nothing.
 	marked string
@@ -151,8 +167,12 @@ func checkLeft(t *testing.T, f *testdb.Fixture, dir, strategy string, want left)
 		t.Errorf("a load table is left: %v, want %v", got, want.loadTable)
 	}
 
+	if got := exists(t, f, "scoot_load_dst$keys"); got != want.keyTable {
+		t.Errorf("a key table is left: %v, want %v", got, want.keyTable)
+	}
+
 	// The next run, under the same run key: what it marks, and the retry.
-	next, sink, err := keyed(t, f, dir, crashKey)
+	next, sink, err := keyed(t, f, dir, crashKey, sweeping(strategy))
 	if err != nil {
 		t.Fatalf("the next run: %v", err)
 	}
@@ -197,17 +217,19 @@ func checkLeft(t *testing.T, f *testdb.Fixture, dir, strategy string, want left)
 		if n := mssql.Int(one(t, f, "SELECT COUNT(*) FROM "+f.Table("scoot_load_dst"))); n != 0 {
 			t.Errorf("the load table left after a commit holds %d rows, want none", n)
 		}
+	}
+	if (want.loadTable || want.keyTable) && want.retry == engine.OutcomeSkipped {
 		later, _, err := runIn(t, f, dir)
 		succeeded(t, later, err)
 	}
-	if exists(t, f, "scoot_load_dst") {
-		t.Error("a load table is left after the next run that loads")
+	if exists(t, f, "scoot_load_dst") || exists(t, f, "scoot_load_dst$keys") {
+		t.Error("a load table or a key table is left after the next run that loads")
 	}
 }
 
 // runAt runs the project under the crash run key with a hook at the stage
 // points.
-func runAt(t *testing.T, f *testdb.Fixture, dir string, reached func(context.Context, engine.StagePointReached) error) (engine.RunResult, *events, error) {
+func runAt(t *testing.T, f *testdb.Fixture, dir string, reached func(context.Context, engine.StagePointReached) error, more ...func(*engine.RunRequest)) (engine.RunResult, *events, error) {
 	t.Helper()
 	sink := &events{}
 	var eng engine.Engine = local.New(engine.Options{
@@ -216,13 +238,18 @@ func runAt(t *testing.T, f *testdb.Fixture, dir string, reached func(context.Con
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
-	result, err := eng.Run(ctx, engine.RunRequest{ProjectDir: dir, RunKey: crashKey})
+	req := engine.RunRequest{ProjectDir: dir, RunKey: crashKey}
+	for _, change := range more {
+		change(&req)
+	}
+	result, err := eng.Run(ctx, req)
 	return result, sink, err
 }
 
-// each runs a test for every strategy at every stage point, in parallel.
+// each runs a test for every strategy, and for the merge under a sweep, at
+// every stage point, in parallel.
 func each(t *testing.T, test func(t *testing.T, strategy string, point engine.StagePoint)) {
-	for _, strategy := range strategies {
+	for _, strategy := range strategyRuns {
 		for _, point := range engine.StagePointList {
 			t.Run(strategy+"/"+string(point), func(t *testing.T) {
 				t.Parallel()
@@ -253,14 +280,16 @@ func TestCrashAnErrorAtAStagePoint(t *testing.T) {
 				t.Errorf("the stage point says %+v", at)
 			}
 			return fmt.Errorf("injected at %s", at.Point)
-		})
+		}, sweeping(strategy))
 		if reached != 1 {
 			t.Fatalf("the stage point was reached %d times, want once", reached)
 		}
 		if point == engine.StagePointAfterCommit {
 			// The commit landed; its row says so, and scoot believes the row.
 			p := succeeded(t, result, err)
-			if p.RowsInserted == nil || *p.RowsInserted != 2 {
+			// The sweep's range brings the row below the watermark as well.
+			inserted := map[bool]int64{false: 2, true: 3}[strategy == swept]
+			if p.RowsInserted == nil || *p.RowsInserted != inserted {
 				t.Errorf("the change summary: %s", summary(p))
 			}
 			checkLeft(t, f, dir, strategy, committed("succeeded"))
@@ -321,7 +350,7 @@ func TestCrashTheControlConnectionKilledAtAStagePoint(t *testing.T) {
 				killed = killer.kill()
 			}
 			return nil
-		})
+		}, sweeping(strategy))
 		if point == engine.StagePointAfterCommit {
 			// The connection was released at the commit; it may already be
 			// gone.
@@ -412,6 +441,15 @@ func TestCrashACommitErrorWhoseRowCannotBeReadAgainIsOutcomeUnknown(t *testing.T
 	}
 }
 
+// sweepOption is the option of the command that makes the run a sweep, where
+// the row of the matrix is the sweep's.
+func sweepOption(strategy string) []string {
+	if strategy == swept {
+		return []string{"--sweep"}
+	}
+	return nil
+}
+
 // scootBinary builds the scoot command with the stage points in it.
 func scootBinary(t *testing.T) string {
 	t.Helper()
@@ -434,10 +472,10 @@ type signalled struct {
 // signalAt starts `scoot run` under the crash run key as a process of its
 // own, waits until it stands at the stage point, sends it the signal and
 // waits for it to end.
-func signalAt(t *testing.T, bin string, f *testdb.Fixture, dir string, point engine.StagePoint, signal syscall.Signal) signalled {
+func signalAt(t *testing.T, bin string, f *testdb.Fixture, dir string, point engine.StagePoint, signal syscall.Signal, options ...string) signalled {
 	t.Helper()
 	reached := filepath.Join(t.TempDir(), "reached")
-	cmd := exec.Command(bin, "run", "--project-dir", dir, "--run-key", crashKey)
+	cmd := exec.Command(bin, append([]string{"run", "--project-dir", dir, "--run-key", crashKey}, options...)...)
 	// Only the fixture's variables and the stage point reach the process.
 	for _, kv := range os.Environ() {
 		if !strings.HasPrefix(kv, "SCOOT_") {
@@ -523,7 +561,7 @@ func TestCrashTheProcessSignalledAtAStagePoint(t *testing.T) {
 	t.Run("SIGKILL", func(t *testing.T) {
 		each(t, func(t *testing.T, strategy string, point engine.StagePoint) {
 			f, dir := crashProject(t, strategy)
-			r := signalAt(t, bin, f, dir, point, syscall.SIGKILL)
+			r := signalAt(t, bin, f, dir, point, syscall.SIGKILL, sweepOption(strategy)...)
 			if ws, ok := r.state.Sys().(syscall.WaitStatus); !ok || !ws.Signaled() || ws.Signal() != syscall.SIGKILL {
 				t.Errorf("the process ended as %s, want killed", r.state)
 			}
@@ -538,6 +576,9 @@ func TestCrashTheProcessSignalledAtAStagePoint(t *testing.T) {
 				// commit; the others drop theirs in it.
 				want.loadTable = strategy == "full"
 			}
+			// The key table of a sweep is there from the first stage point
+			// on, and is dropped only once the commit is over.
+			want.keyTable = strategy == swept
 			checkLeft(t, f, dir, strategy, want)
 		})
 	})
@@ -545,7 +586,7 @@ func TestCrashTheProcessSignalledAtAStagePoint(t *testing.T) {
 	t.Run("SIGTERM", func(t *testing.T) {
 		each(t, func(t *testing.T, strategy string, point engine.StagePoint) {
 			f, dir := crashProject(t, strategy)
-			r := signalAt(t, bin, f, dir, point, syscall.SIGTERM)
+			r := signalAt(t, bin, f, dir, point, syscall.SIGTERM, sweepOption(strategy)...)
 			if r.state.ExitCode() != 143 {
 				t.Errorf("exit %d, want 143:\n%s", r.state.ExitCode(), r.stderr)
 			}

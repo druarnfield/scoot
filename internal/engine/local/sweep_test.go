@@ -1,12 +1,16 @@
 package local_test
 
 import (
+	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
-	"github.com/druarnfield/scoot/internal/mssql"
 	"github.com/druarnfield/scoot/internal/engine"
+	"github.com/druarnfield/scoot/internal/engine/local"
+	"github.com/druarnfield/scoot/internal/mssql"
 	"github.com/druarnfield/scoot/internal/testdb"
 )
 
@@ -534,15 +538,15 @@ func TestTheWatermarkAfterASweepIsAnOrdinaryRuns(t *testing.T) {
 		rows = append(rows, fmt.Sprintf("(%d, N'a', '2026-01-%02dT10:00:00')", day, day))
 	}
 	changedRows(f, strings.Join(rows, ", "))
-	swept := projectOf(t, f, map[string]string{"dst": overlapPipeline(f, "src", "dst", "changed_at", "1 day")})
+	withSweep := projectOf(t, f, map[string]string{"dst": overlapPipeline(f, "src", "dst", "changed_at", "1 day")})
 	plain := projectOf(t, f, map[string]string{"other": overlapPipeline(f, "src", "other", "changed_at", "1 day")})
-	for _, dir := range []string{swept, plain} {
+	for _, dir := range []string{withSweep, plain} {
 		first, _, err := runIn(t, f, dir)
 		succeeded(t, first, err)
 	}
 	// The newest row goes, inside the overlap, and a row arrives far below.
 	f.Exec("DELETE FROM " + f.Table("src") + " WHERE id = 10; INSERT INTO " + f.Table("src") + " VALUES (11, N'a', '2026-01-02T12:00:00')")
-	result, _, err := sweep(t, f, swept)
+	result, _, err := sweep(t, f, withSweep)
 	p := succeeded(t, result, err)
 	ordinary, _, err := runIn(t, f, plain)
 	succeeded(t, ordinary, err)
@@ -554,5 +558,188 @@ func TestTheWatermarkAfterASweepIsAnOrdinaryRuns(t *testing.T) {
 	}
 	if kinds := loadStateOf(f, "dst"); len(kinds) != 1 {
 		t.Errorf("the sweep left load state of %d kinds, want the watermark alone: %q", len(kinds), kinds)
+	}
+}
+
+// A sweep has no effect on a pipeline it cannot compare, nor on a run that
+// reads every row anyway: each loads as on any run, nothing is refused or
+// blocked, and plan and the log say that the sweep has no effect and why, in
+// the same words (#321, sections 2, 7 and 11).
+func TestASweepHasNoEffectWhereThereIsNothingToCompare(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	for _, table := range []string{"src", "src_wide"} {
+		f.Exec("CREATE TABLE " + f.Table(table) + " (id int NOT NULL, note nvarchar(5) NOT NULL, changed_at datetime2(3) NULL, seq int NOT NULL)")
+		f.Exec("INSERT INTO " + f.Table(table) + " VALUES (1, N'a', '2026-01-01T10:00:00', 1), (2, N'a', '2026-01-10T10:00:00', 2)")
+	}
+	query := "SELECT s.id, s.note, s.changed_at, s.seq FROM " + f.Table("src") + " AS s"
+	pipelines := map[string]string{
+		"t_full":       fullPipeline(f, "src", "t_full"),
+		"t_append":     appendPipeline(f, "src", "t_append"),
+		"t_groups":     groupReplacePipeline(f, "src", "t_groups", "note"),
+		"t_plain":      mergePipeline(f, "src", "t_plain", "id"),
+		"t_query":      queryPipeline(f, query, "t_query", "strategy: merge\nkey: [id]\nwatermark: changed_at\n"),
+		"t_newest":     watermarkPipeline(f, "src", "t_newest", "changed_at") + "duplicate_keys: newest\n",
+		"t_swept":      watermarkPipeline(f, "src", "t_swept", "changed_at"),
+		"t_unrecorded": mergePipeline(f, "src", "t_unrecorded", "id"),
+		"t_moved":      watermarkPipeline(f, "src", "t_moved", "changed_at"),
+		"t_wider":      watermarkPipeline(f, "src_wide", "t_wider", "changed_at"),
+	}
+	first, _, err := runIn(t, f, projectOf(t, f, pipelines))
+	everySucceeded(t, first, err)
+
+	// What makes a run read every row: a first run, a watermark that is
+	// declared now and was not, one moved to another column, and a new column.
+	pipelines["t_fresh"] = watermarkPipeline(f, "src", "t_fresh", "changed_at")
+	pipelines["t_unrecorded"] = watermarkPipeline(f, "src", "t_unrecorded", "changed_at")
+	pipelines["t_moved"] = watermarkPipeline(f, "src", "t_moved", "seq")
+	f.Exec("ALTER TABLE " + f.Table("src_wide") + " ADD region int NULL")
+	dir := projectOf(t, f, pipelines)
+	why := map[string]string{
+		"t_full":       "t_full is a full pipeline, and each of its runs reads every row",
+		"t_append":     "t_append is an append pipeline, which has no key and no watermark to compare its rows by",
+		"t_groups":     "t_groups is a group replace pipeline, which has no key and no watermark to compare its rows by",
+		"t_plain":      "t_plain declares no watermark, and each of its runs reads every row",
+		"t_query":      "t_query reads the query, and a sweep compares only a pipeline that reads a table",
+		"t_newest":     "t_newest declares duplicate_keys: newest, and a sweep does not compare such a pipeline",
+		"t_unrecorded": "no watermark is recorded for ",
+		"t_moved":      "is of changed_at (datetime), and the pipeline declares seq (number), so this run reads every row",
+		"t_wider":      "column region is new to ",
+		"t_fresh":      "this is the first run into ",
+	}
+
+	plan, err := planOf(t, f, engine.PlanRequest{ProjectDir: dir, Sweep: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !plan.Sweep || plan.Summary.Blocked != 0 || plan.Summary.WouldRun != len(pipelines) {
+		t.Errorf("the plan: sweep %t, summary %+v; want every pipeline to run", plan.Sweep, plan.Summary)
+	}
+	said := map[string]string{}
+	for _, p := range plan.Pipelines {
+		switch says, none := why[p.Pipeline]; {
+		case p.Sweep == nil:
+			t.Errorf("%s: the plan says nothing of the sweep", p.Pipeline)
+		case !none:
+			if !p.Sweep.Compares || p.Sweep.NoEffect != nil {
+				t.Errorf("%s: the plan says %+v, want that it is compared", p.Pipeline, p.Sweep)
+			}
+		case p.Sweep.Compares || p.Sweep.NoEffect == nil || !strings.Contains(*p.Sweep.NoEffect, says):
+			t.Errorf("%s: the plan says %+v, want no effect: %s", p.Pipeline, p.Sweep, says)
+		default:
+			said[p.Pipeline] = *p.Sweep.NoEffect
+		}
+	}
+	if without, err := planOf(t, f, engine.PlanRequest{ProjectDir: dir}); err != nil || without.Sweep || planned(t, without, "t_swept").Sweep != nil {
+		t.Errorf("a plan with no sweep speaks of one: %+v, %v", planned(t, without, "t_swept").Sweep, err)
+	}
+
+	result, sink, err := sweep(t, f, dir)
+	everySucceeded(t, result, err)
+	for _, p := range result.Pipelines {
+		lines := saidOfSweep(sink, p.Pipeline)
+		if _, none := why[p.Pipeline]; !none {
+			if p.Sweep == nil || len(lines) == 0 || !strings.HasPrefix(lines[0], "sweeps: compares the key and changed_at of every row of ") {
+				t.Errorf("%s: compared %s, and the log says %q", p.Pipeline, found(p), lines)
+			}
+			continue
+		}
+		if p.Sweep != nil {
+			t.Errorf("%s: the run compared: %s", p.Pipeline, found(p))
+		}
+		if want := "--sweep has no effect on " + p.Pipeline + ": " + said[p.Pipeline]; len(lines) != 1 || lines[0] != want {
+			t.Errorf("%s: the log says %q, want %q", p.Pipeline, lines, want)
+		}
+		// As on any run: both rows of the source, and twice in the append's
+		// target.
+		want := int64(2)
+		if p.Pipeline == "t_append" {
+			want = 4
+		}
+		if got := rowsIn(t, f, p.Pipeline); got != want {
+			t.Errorf("%s: the target holds %d rows, want %d", p.Pipeline, got, want)
+		}
+	}
+}
+
+// Nor on a merge of an SSAS source, which can declare no watermark: it loads
+// as on any run, from the fake server.
+func TestASweepHasNoEffectOnAMergeOfAnSSASSource(t *testing.T) {
+	t.Parallel()
+	c := newCube(t, "strategy: merge\nkey: [region, MONTH]\n")
+	c.serve(cubeMonths, []string{"1", "north", "10.5"}, []string{"2", "north", "30"})
+	first, err := c.run(t)
+	succeeded(t, first, err)
+	c.serve(cubeMonths, []string{"2", "north", "31"}, []string{"3", "east", "50.0001"})
+
+	const why = "sales reads an SSAS source, where no pipeline can declare a watermark, and each of its runs reads every row"
+	var eng engine.Engine = local.New(engine.Options{LookupEnv: env(c.vars)})
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	plan, err := eng.Plan(ctx, engine.PlanRequest{ProjectDir: c.dir, Sweep: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := planned(t, plan, "sales"); p.Outcome != engine.PlanWouldRun || p.Sweep == nil || p.Sweep.Compares || p.Sweep.NoEffect == nil || *p.Sweep.NoEffect != why {
+		t.Errorf("the plan says %+v of the sweep (block %+v), want no effect: %s", p.Sweep, p.Block, why)
+	}
+
+	result, sink, err := sweepWith(t, c.vars, c.dir)
+	p := succeeded(t, result, err)
+	if p.Sweep != nil || summary(p) != "2 2 1 null" {
+		t.Errorf("the run compared %s and its change summary is %s; want none and 2 2 1 null", found(p), summary(p))
+	}
+	if lines := saidOfSweep(sink, "sales"); len(lines) != 1 || lines[0] != "--sweep has no effect on sales: "+why {
+		t.Errorf("the log says %q", lines)
+	}
+	if got, want := c.landed("Month", "Region", "Amount"), []string{"1|north|10.5000", "2|north|31.0000", "3|east|50.0001"}; !slices.Equal(got, want) {
+		t.Errorf("the target's rows:\n got %q\nwant %q", got, want)
+	}
+}
+
+// A new row and a changed one, days below the overlap, are found and loaded
+// from an Oracle table as from a SQL Server one, none twice, and a second
+// sweep finds nothing.
+func TestASweepLoadsARowAndAChangeFromAnOracleTable(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	o := testdb.NewOracle(t)
+	table := o.CreateTable("SRC", "ID NUMBER(9) NOT NULL, NOTE VARCHAR2(5) NOT NULL, CHANGED_AT TIMESTAMP(3) NOT NULL")
+	at := func(day int, time string) string {
+		return fmt.Sprintf("TO_TIMESTAMP('2026-01-%02d %s', 'YYYY-MM-DD HH24:MI:SS')", day, time)
+	}
+	for day := 1; day <= 10; day++ {
+		o.Exec(fmt.Sprintf("INSERT INTO %s VALUES (%d, 'a', %s)", table, day, at(day, "10:00:00")))
+	}
+	dir, vars := oracleProject(t, f, o, map[string]string{
+		"dst": "source: ora\ntable: " + table + "\ntarget: " + f.Table("dst") + "\nstrategy: merge\nkey: [id]\nwatermark: changed_at\noverlap: 1 day\n"})
+	first, err := oracleRun(t, vars, dir)
+	succeeded(t, first, err)
+	o.Exec(fmt.Sprintf("INSERT INTO %s VALUES (11, 'a', %s)", table, at(5, "12:00:00")))
+	o.Exec(fmt.Sprintf("UPDATE %s SET NOTE = 'b', CHANGED_AT = %s WHERE ID = 3", table, at(3, "18:00:00")))
+	ordinary, err := oracleRun(t, vars, dir)
+	succeeded(t, ordinary, err)
+	if got := idsIn(f, "dst"); got != "1a 2a 3a 4a 5a 6a 7a 8a 9a 10a" {
+		t.Fatalf("an ordinary run loaded what is below its overlap: the target holds %s", got)
+	}
+
+	result, sink, err := sweepWith(t, vars, dir)
+	p := succeeded(t, result, err)
+	if got := idsIn(f, "dst"); got != "1a 2a 3b 4a 5a 6a 7a 8a 9a 10a 11a" {
+		t.Errorf("after the sweep the target holds %s", got)
+	}
+	if got := found(p); got != "11 compared, 1 missing, 1 different, 1 ranges" {
+		t.Errorf("the sweep found: %s", got)
+	}
+	if got := summary(p); got != "6 4 3 null" {
+		t.Errorf("the change summary is %s, want 6 4 3 null", got)
+	}
+	if got := watermarkOf(t, f, "dst"); got != "2026-01-10 10:00:00.000000" {
+		t.Errorf("the watermark after the sweep is %s", got)
+	}
+	says(t, closing(t, sink), "the sweep compared 11 rows in ", ": 1 missing, 1 different, read again in 1 range", "left out 2 rows the target already holds")
+	again, _, err := sweepWith(t, vars, dir)
+	if got := found(succeeded(t, again, err)); got != "11 compared, 0 missing, 0 different, 0 ranges" {
+		t.Errorf("a second sweep found: %s", got)
 	}
 }
