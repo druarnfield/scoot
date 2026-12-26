@@ -163,9 +163,9 @@ const (
 	// target's rows were matched by.
 	BlockInvalidKey PipelineErrorCode = "invalid_key"
 	BlockKeyChanged PipelineErrorCode = "key_changed"
-	// BlockCollationChanged is a key or grouping column whose collation in
-	// the target is not the one the load table's has, so the two cannot be
-	// compared.
+	// BlockCollationChanged is a column whose collation in the target is not
+	// the one the load table's has: a key or grouping column, so the two
+	// cannot be compared, or any column of a table the run switches into.
 	BlockCollationChanged PipelineErrorCode = "collation_changed"
 	// BlockInvalidWatermark is a watermark column that is missing from the
 	// extract or of a type that cannot carry one, or a query that the source

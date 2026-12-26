@@ -477,7 +477,7 @@ func later(in Input, def definition.Definition, key []string, discard bool) Deci
 			// definition is unchanged, and is replaced when it changed. Kept,
 			// it is switched into, which takes one collation on both sides.
 			if len(changes) == 0 {
-				if d := collationChanged(in); d.Block != nil {
+				if d := collationChanged(in, true); d.Block != nil {
 					return d
 				}
 			}
@@ -485,7 +485,7 @@ func later(in Input, def definition.Definition, key []string, discard bool) Deci
 		}
 		d := inPlace(in, changes, how.action, how.words)
 		if d.Block == nil {
-			if c := collationChanged(in); c.Block != nil {
+			if c := collationChanged(in, false); c.Block != nil {
 				return c
 			}
 		}
@@ -502,57 +502,109 @@ func later(in Input, def definition.Definition, key []string, discard bool) Deci
 	if len(changes) > 0 {
 		return Decision{Action: engine.ActionReplaceTable, Changes: changes, GrantsLost: true}
 	}
+	if d := collationChanged(in, true); d.Block != nil {
+		return d
+	}
 	return Decision{Action: engine.ActionTruncateAndSwitch}
 }
 
-// collationChanged blocks a pipeline that matches the extract's rows with the
-// target's by an nchar or nvarchar column whose collation in the target is not
-// the default of its database, which the load table's column has: SQL Server
-// does not compare the two. It is only for a run that keeps the table; one
-// that replaces it makes the column anew. A char or varchar column's
-// collation is part of the definition, and never comes here changed.
-func collationChanged(in Input) Decision {
-	by, one, many := in.Key, "a key column", "key columns"
-	if in.Strategy == project.StrategyGroupReplace {
-		by, one, many = in.GroupBy, "a grouping column", "grouping columns"
-	}
+// shownColumns is how many columns a message names before it counts the rest.
+const shownColumns = 5
+
+// collationChanged blocks a run that keeps a table with an nchar or nvarchar
+// column whose collation is not the default of its database, which the load
+// table's column has, where the run needs the two alike. A run that switches
+// its rows into the table needs that of every column. Any other needs it of
+// the columns it matches the extract's rows with the target's by, because SQL
+// Server does not compare the two. A run that replaces the table makes the
+// column anew, and is not asked. A char or varchar column's collation is part
+// of the definition, and never comes here changed.
+func collationChanged(in Input, switches bool) Decision {
 	t := in.Target
-	live := definition.Definition{Columns: t.Columns}
-	var names, has, alter []string
-	indexed := false
-	for _, written := range by {
-		at := live.Find(written)
-		if at < 0 {
-			continue
+	columns := t.Columns
+	if !switches {
+		by := in.Key
+		if in.Strategy == project.StrategyGroupReplace {
+			by = in.GroupBy
 		}
-		c := live.Columns[at]
+		live := definition.Definition{Columns: t.Columns}
+		columns = nil
+		for _, written := range by {
+			if at := live.Find(written); at >= 0 {
+				columns = append(columns, live.Columns[at])
+			}
+		}
+	}
+	var changed []definition.Column
+	indexed, oneCollation := false, true
+	for _, c := range columns {
 		if c.Collation == "" || t.Collation == "" || strings.EqualFold(c.Collation, t.Collation) {
 			continue
 		}
+		changed = append(changed, c)
+		oneCollation = oneCollation && strings.EqualFold(c.Collation, changed[0].Collation)
+		if t.ClusteredIndex != nil && slices.ContainsFunc(t.ClusteredIndex.Columns, func(name string) bool { return strings.EqualFold(name, c.Name) }) {
+			indexed = true
+		}
+	}
+	if changed == nil {
+		return Decision{}
+	}
+	shown := changed[:min(len(changed), shownColumns)]
+	more := len(changed) - len(shown)
+	var names, has, alter []string
+	for _, c := range shown {
 		names, has = append(names, c.Name), append(has, c.Name+" has "+c.Collation)
 		null := "NOT NULL"
 		if c.Nullable {
 			null = "NULL"
 		}
 		alter = append(alter, fmt.Sprintf("ALTER COLUMN %s %s COLLATE %s %s", sqltext.Bracket(c.Name), c.Type, t.Collation, null))
-		if t.ClusteredIndex != nil && slices.ContainsFunc(t.ClusteredIndex.Columns, func(name string) bool { return strings.EqualFold(name, c.Name) }) {
-			indexed = true
+	}
+	what, collations := "column "+names[0], strings.Join(has, ", ")
+	if len(changed) > 1 {
+		what = "columns " + strings.Join(names, ", ")
+		if oneCollation {
+			collations = "all have " + changed[0].Collation
 		}
 	}
-	if names == nil {
-		return Decision{}
+	do := strings.Join(alter, ", ")
+	switch {
+	case more > 0:
+		// One statement shows how; every one of them would bury the rest.
+		what += fmt.Sprintf(" and %d more", more)
+		do = fmt.Sprintf("%s, and the other %d in the same way, each with its own type and nullability", alter[0], len(changed)-1)
+	case len(alter) > 1:
+		do += ", each in a statement of its own"
 	}
-	what := "column " + names[0] + ", " + one
-	if len(names) > 1 {
-		what = "columns " + strings.Join(names, ", ") + ", " + many
+	problem, reason := "the extract cannot be switched into "+t.Name+" because of "+what, "a switch takes one collation on both sides"
+	if !switches {
+		one, many := "a key column", "key columns"
+		if in.Strategy == project.StrategyGroupReplace {
+			one, many = "a grouping column", "grouping columns"
+		}
+		if len(changed) > 1 {
+			one = many
+		}
+		problem, reason = "the rows of "+t.Name+" cannot be matched by "+what+", "+one, "SQL Server does not compare the two"
 	}
-	first := ""
-	if indexed {
-		first = fmt.Sprintf("drop its clustered index %s, which the next run builds again as the pipeline declares it, and then ", t.ClusteredIndex.Name)
+	first, last := "", ""
+	switch index := t.ClusteredIndex; {
+	case indexed && switches:
+		// Without its index the table differs from its definition, and the
+		// run would replace it.
+		key := make([]string, len(index.Columns))
+		for i, name := range index.Columns {
+			key[i] = sqltext.Bracket(name)
+		}
+		first = fmt.Sprintf("drop its clustered index %s, and then ", index.Name)
+		last = fmt.Sprintf("; then create the clustered index again on (%s), or the run replaces the table and the grants made on it are lost", strings.Join(key, ", "))
+	case indexed:
+		first = fmt.Sprintf("drop its clustered index %s, which the next run builds again as the pipeline declares it, and then ", index.Name)
 	}
 	return blocked(engine.BlockCollationChanged,
-		"the rows of %s cannot be matched by %s: %s there, and the extract is loaded with the default collation of the database, %s, and SQL Server does not compare the two; give the table that collation again: %salter it with %s",
-		t.Name, what, strings.Join(has, " and "), t.Collation, first, strings.Join(alter, ", and in a statement of its own "))
+		"%s: %s there, and the extract is loaded with the default collation of the database, %s, and %s; give the table that collation again: %salter it with %s%s",
+		problem, collations, t.Collation, reason, first, do, last)
 }
 
 // held is the rows a target holds, in words: the count when it is known.

@@ -191,7 +191,7 @@ Each of these fails the pipeline run with the target untouched, on a first run t
 - **No other run replaces such a key,** not even one that reads every row for a reason of its own, such as a new column.
 - **Where the target's collation tells the keys apart,** they are two rows in the target, and nothing stops. A `table` pipeline carries the collation of a `char` or `varchar` source column to the target; every other text column has the database's default.
 
-**Leave the collation of a key or grouping column as scoot made it.** SQL Server does not compare two columns with different collations. If an `nchar` or `nvarchar` key column of the target, or a grouping column of `group_replace`, no longer has the default collation of its database, `plan` and `run` stop with `collation_changed` before a row is read. The message gives the `ALTER COLUMN` that puts it right, and names the clustered index if you must drop that first; the next run builds it again. `--full-refresh` is no way out here, because it normally keeps the table.
+**Leave the collation of a key or grouping column as scoot made it.** SQL Server does not compare two columns with different collations. If an `nchar` or `nvarchar` key column of the target, or a grouping column of `group_replace`, no longer has the default collation of its database, `plan` and `run` stop with `collation_changed` before a row is read. The message [says how to put it right](#a-collation-changed-by-hand). `--full-refresh` is no way out here, because it normally keeps the table.
 
 What a merge does not do:
 
@@ -348,6 +348,27 @@ Each range is of the middle times on three targets, with changes all over the ta
 - An append, group replace or merge pipeline run also fails when scoot's record of how the target was loaded [cannot be read](operations.md#scoots-records).
 - When the pipeline now derives a different **target definition**, `plan` shows each change. Under `full` it is applied by replacing the table. Under append, group replace and merge an added column is added as nullable at the end (existing rows hold NULL until they are loaded again, which a merge does at once for every row the source still has); a removed column, or a changed type, length, precision, nullability or `char`/`varchar` collation, fails and asks for `--full-refresh`. A changed clustered index is rebuilt in place.
 - Scoot never creates a database. It creates a missing schema when the environment's `create_schemas` is true.
+
+### A collation changed by hand
+
+Scoot makes every `nchar` and `nvarchar` column of a target with the default collation of its database. A `full` run, and a `--full-refresh` of any other pipeline, keeps the table and switches the new rows into it, and SQL Server takes one collation on both sides of a switch. If any such column of the target has another collation, `plan` and `run` stop with `collation_changed` before a row is read. An ordinary run of `append`, `group_replace` or `merge` stops only for a [key or grouping column](#merge-by-key).
+
+- **The way out** is the `ALTER COLUMN` that the message gives. Scoot does not replace the table to put it right, because the grants made on the table would be lost.
+- **If the column is in the clustered index,** drop that index first. For a `full` run or a full refresh, create it again before you run: without it the table has another definition and is replaced. An ordinary run of the others builds it again.
+- **A run that replaces the table** for another change does not stop, and makes the column anew.
+- **Where the database's own default was changed,** every text column made before the change differs. The message names five, counts the rest and writes one statement. This query, run in the target's database with your table's name, writes one for each:
+
+  ```sql
+  SELECT 'ALTER TABLE ' + QUOTENAME(SCHEMA_NAME(t.schema_id)) + '.' + QUOTENAME(t.name)
+       + ' ALTER COLUMN ' + QUOTENAME(c.name) + ' ' + TYPE_NAME(c.system_type_id)
+       + '(' + CASE c.max_length WHEN -1 THEN 'max' ELSE CAST(c.max_length / 2 AS varchar(4)) END + ')'
+       + ' COLLATE ' + CAST(DATABASEPROPERTYEX(DB_NAME(), 'Collation') AS varchar(128))
+       + CASE c.is_nullable WHEN 1 THEN ' NULL;' ELSE ' NOT NULL;' END
+  FROM sys.columns c JOIN sys.tables t ON t.object_id = c.object_id
+  WHERE t.object_id = OBJECT_ID('stg.orders')
+    AND TYPE_NAME(c.system_type_id) IN ('nchar', 'nvarchar')
+    AND c.collation_name <> CAST(DATABASEPROPERTYEX(DB_NAME(), 'Collation') AS varchar(128));
+  ```
 
 ## What the target looks like
 
