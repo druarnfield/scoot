@@ -84,7 +84,7 @@ func (b *bench) sweeps(name, key string, layout layout, rounds int, figures *tab
 	dir := b.project(name, fmt.Sprintf("strategy: merge\nkey: [%s]\nwatermark: changed_at\noverlap: %d minutes\n%s", key, b.rows/10_000, layout.index))
 	t.Logf("the first run took %s; the target is %s", b.first(dir), b.size(name))
 	defer b.dropTarget(name)
-	turns, plans := map[string][]turn{}, map[string]map[string][]string{}
+	turns, plans, most := map[string][]turn{}, map[string]map[string][]string{}, map[string]taken{}
 	for round := range rounds + 1 {
 		for i, c := range cases {
 			// One sweep makes the target's statistics, for the rounds that
@@ -108,7 +108,10 @@ func (b *bench) sweeps(name, key string, layout layout, rounds int, figures *tab
 			}
 			for _, part := range parts {
 				if _, sent := of.took[part.name]; sent {
-					plans[c.name][part.name] = append(plans[c.name][part.name], b.planUsed(part))
+					plan, took := b.planUsed(part)
+					plans[c.name][part.name] = append(plans[c.name][part.name], plan)
+					had := most[c.name+part.name]
+					most[c.name+part.name] = taken{max(had.memory, took.memory), max(had.tempdb, took.tempdb)}
 				}
 			}
 			t.Logf("%s: the server waited for %s; the machine's load was %s", c.name, of.waited, machineLoad())
@@ -117,7 +120,8 @@ func (b *bench) sweeps(name, key string, layout layout, rounds int, figures *tab
 	for _, c := range cases {
 		figures.add(t, key+", "+layout.name+", "+c.name, turns[c.name])
 		for _, part := range slices.Sorted(maps.Keys(plans[c.name])) {
-			t.Logf("%s, %s: %s", c.name, part, eachPlan(plans[c.name][part]))
+			took := most[c.name+part]
+			t.Logf("%s, %s: %s; at most %d MB of memory and %d MB of tempdb", c.name, part, eachPlan(plans[c.name][part]), took.memory, took.tempdb)
 		}
 	}
 }
@@ -188,9 +192,11 @@ func (b *bench) forgetPlans() {
 	}
 }
 
-// planUsed is the plan the last run had for a part, and the memory and the
-// space in tempdb it took.
-func (b *bench) planUsed(p part) string {
+// taken is the memory and the space in tempdb a statement took, in MB.
+type taken struct{ memory, tempdb int64 }
+
+// planUsed is the plan the last run had for a part, and what it took.
+func (b *bench) planUsed(p part) (string, taken) {
 	b.t.Helper()
 	for _, d := range []*testdb.OwnDatabase{b.dst, b.src} {
 		rows, err := d.Query(context.Background(), `WITH XMLNAMESPACES (DEFAULT 'http://schemas.microsoft.com/sqlserver/2004/07/showplan'),
@@ -208,10 +214,10 @@ FROM used AS u CROSS APPLY u.query_plan.nodes('//RelOp') AS n (r) WHERE `+planSt
 			for i, row := range rows {
 				steps[i] = strings.Join(strings.Fields(mssql.String(row[0])), " ")
 			}
-			return fmt.Sprintf("%s (%d threads, %d MB of memory, %d MB of tempdb)", strings.Join(steps, " < "), mssql.Int(rows[0][3]), mssql.Int(rows[0][1]), mssql.Int(rows[0][2]))
+			return fmt.Sprintf("%s (%d threads)", strings.Join(steps, " < "), mssql.Int(rows[0][3])), taken{mssql.Int(rows[0][1]), mssql.Int(rows[0][2])}
 		}
 	}
-	return "no plan was kept"
+	return "no plan was kept", taken{}
 }
 
 // waits is how long the server's sessions have waited in all, by what for,
