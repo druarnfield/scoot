@@ -20,6 +20,10 @@ There are three kinds of test (the step 1 spec, Testing Decisions), and one comm
 
 Pull request CI (`.github/workflows/pull-request.yml`) runs `make check`, `make test-integration` and `make test-image` in one job, `Tests and image build`, `make test-race` in a second beside it, `Race detector`, and `make third-party`, the rebuild check of the changed drivers, in a third, `Changed drivers` ([The changed drivers](releasing.md#the-changed-drivers)). Another, `Windows build and tests`, builds `scoot.exe` on Windows, runs the Go tests that need no database there and then a whole pipeline through it ([below](#the-windows-job)). Three more are for SSAS: `SSAS paths` works out whether the change touches the SSAS code, `SSAS live` runs the live suite on a Windows runner when it does, and `SSAS` reports the result under one name ([below](#the-ssas-check-on-a-pull-request)).
 
+The required status checks of `main`, without which a pull request does not merge, are five: `Tests and image build`, `Race detector`, `Changed drivers`, `Windows build and tests` and `SSAS`. The list is in the repository's settings (Branches, the rule for `main`), not in a workflow: a job that is renamed must be renamed there too, or every pull request waits for the old name.
+
+When `Tests and image build` or `Race detector` fails, the run keeps the logs of its databases as an artifact, `databases-logs-tests` or `databases-logs-race`: SQL Server's own log, whether a container ran out of memory or was restarted, and the machine's memory. Read them before you call a lost connection or a refused login the test's fault: `gh run download <id> --pattern 'databases-logs-*'`.
+
 ## The Windows job
 
 `Windows build and tests` runs on `windows-2025` on every pull request and every push to a ticket or integration branch. Its steps are `.github/actions/windows`, which the release workflow runs too, with the version stamped in, so the `scoot.exe` a release publishes is built and tested as a pull request's is. With the Go version the `Dockerfile` names, `CGO_ENABLED=1` and the MinGW-w64 GCC already on the runner image, it builds `scoot.exe` (`scripts/build-windows.sh`), runs `go vet` (with and without the stage points) and `go test ./...` with no database, and prints the GCC version. Then it installs a SQL Server 2022 engine on the runner and runs the built `scoot.exe` against it.
@@ -37,7 +41,6 @@ Pull request CI (`.github/workflows/pull-request.yml`) runs `make check`, `make 
   - A pipeline under `encrypt: strict` (TDS 8) with `certificate`, on the environment and the source, with every connection of the run TDS 8 on the server's side; and the driver scoot carries, connecting so on its own.
 - **What this proves.** Windows is proven by one SQL Server pipeline. Oracle, SQL Server 2019 and 2017, crash safety and the race detector are tested on Linux only.
 - **Line endings.** `.gitattributes` checks every text file out with LF, so the tests that compare committed text (golden files, the JSON schemas) pass on Windows.
-- **Owed by the owner, once:** add `Windows build and tests` to the required status checks of `main`. Until it is done a broken Windows build does not block a merge.
 
 ## The race detector
 
@@ -96,18 +99,24 @@ Through environment variables, read by `internal/testdb`. `make test-integration
 | `SCOOT_TEST_ORACLE_TCPS_PORT` | | The same Oracle's TCPS port on `localhost`. Unset means it has none, and the TCPS tests skip. `make test-one-codepage` leaves it unset |
 | `SCOOT_TEST_REQUIRE_DATABASES` | | `1` makes all three databases required: a missing one fails the run instead of skipping tests |
 
+### A second set of databases
+
+`make databases` starts one set of containers for the whole machine, and every worktree uses it. Add `DATABASE_SET=2` (up to 9) to any target that starts databases to use another set beside it, with containers, data and ports of its own: `make test-one DATABASE_SET=2 RUN=… PKG=…`. Give it on every call, and remove the set with `make databases-down DATABASE_SET=2` when you are done.
+
+`make databases` stops when it would recreate a container that is already there, which it would for a changed port, memory or password or an edit of `compose.yaml`: that takes the databases away from whoever is using them. When nobody is, `make databases RECREATE=1` goes ahead.
+
 Never put a real server's password in a file in the repository. Export it from wherever you keep it.
 
 ## Each test binary has a database of its own
 
-Go compiles each package's tests into one test binary. On SQL Server 2019 and 2017 each binary works in a database only it has, named `scoot_testrun_` and ten random hexadecimal digits (`testdb.Database()`), so its `_scoot` state schema is its own too. Two packages, two worktrees or two branches with different state schemas can run against the same servers at once and never see each other.
+Go compiles each package's tests into one test binary. On SQL Server 2019 and 2017 each binary works in a database only it has, named `scoot_testrun_` and ten random letters (`testdb.Database()`), so its `_scoot` state schema is its own too. Two packages, two worktrees or two branches with different state schemas can run against the same servers at once and never see each other.
 
 - The harness creates the database the first time a test of the binary asks for a fixture, on each server the binary uses, and drops it when the binary exits: after the tests pass or fail, and on `SIGINT` or `SIGTERM` (Ctrl-C). Any database a test made beside it (`testdb.NewDatabase`, or a name that starts with `testdb.Database()`) goes with it.
 - A binary that dies without the chance to clean up (a panic, a test timeout, `SIGKILL`) leaves its databases. Every binary's start-up sweeps them: it drops each database whose name starts with `scoot_testrun_` and that is more than three hours old.
 - The prefix `scoot_testrun_` belongs to the harness on any server the variables point at. Never give a database you want to keep a name that starts with it.
 - Tests of one binary still run in parallel and share its database, each with its own project name and schema (below).
 
-Oracle is a source only: scoot keeps no state there, so there is nothing whose shape one checkout can change under another. Every binary shares the schema `SCOOT_TEST`, which the harness creates once and keeps, and each test's objects there have a prefix of their own. The first Oracle fixture of a binary sweeps what killed runs left: tables, views and types in `SCOOT_TEST` named `T_…` and users named `T_`, ten hexadecimal digits and `_…`, that are more than three hours old.
+Oracle is a source only: scoot keeps no state there, so there is nothing whose shape one checkout can change under another. Every binary shares the schema `SCOOT_TEST`, which the harness creates once and keeps, and each test's objects there have a prefix of their own. The first Oracle fixture of a binary sweeps what killed runs left: tables, views and types in `SCOOT_TEST` named `T_…` and users named `T_`, ten letters and `_…`, that are more than three hours old.
 
 ## Writing an integration test
 
@@ -179,7 +188,6 @@ go test -count=1 -v -run '^Test(Shared|Live)' ./internal/xmla
 
 `SSAS` is the one job to require for SSAS. `SSAS live` cannot be required: when the change does not touch the SSAS code it is skipped, GitHub never reports its jobs, and a required check that is not reported stays pending. `SSAS` has the same name either way. It fails when the live suite ran and failed or the paths could not be worked out, and is skipped by its own condition otherwise, which GitHub reports as passed.
 
-- **Owed by the owner, once:** add `SSAS` to the required status checks of `main` (the repository's Settings, Branches, the rule for `main`, "Require status checks to pass"). No workflow can do this. Until it is done a failing live suite does not block a merge.
 - **Not yet seen:** that a pull request which leaves the SSAS code alone shows `SSAS` as passed and can be merged with the check required. Look at the first such pull request after the check is required; if `SSAS` shows as pending there, the job's condition is wrong and the requirement must come off until it is fixed.
 - `scripts/ssas-runner/touched.sh` decides whether a change touches the SSAS code, and it runs from the pull request's own checkout. A pull request that edits it can therefore make it answer `false` and skip the live suite. The edit shows in the diff, and a change to that script is itself an SSAS path: review one with that in mind.
 

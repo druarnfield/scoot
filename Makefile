@@ -12,22 +12,34 @@ TAG   ?= $(VERSION)
 # The test databases of compose.yaml: where they listen and their throwaway
 # password. `make test-integration` hands these to the tests; point the
 # SCOOT_TEST_* variables at other servers to run the same tests there.
+#
+# DATABASE_SET picks a set of containers. Set 1 is the default and is shared
+# by every worktree of the machine. Any other, 2 to 9, is a compose project of
+# its own on its own ports, for a run that must not share: 2 listens on 12433
+# where 1 listens on 11433. Give it on every call: make test-one DATABASE_SET=2.
+DATABASE_SET ?= 1
+ifeq ($(filter $(DATABASE_SET),1 2 3 4 5 6 7 8 9),)
+$(error DATABASE_SET is "$(DATABASE_SET)": it must be a number from 1 to 9)
+endif
+ifneq ($(DATABASE_SET),1)
+export COMPOSE_PROJECT_NAME = scoot-test-$(DATABASE_SET)
+endif
 SCOOT_TEST_DB_PASSWORD    ?= Scoot-test-0nly
-SCOOT_TEST_MSSQL_PORT     ?= 11433
-SCOOT_TEST_MSSQL2017_PORT ?= 11434
-SCOOT_TEST_ORACLE_PORT    ?= 11521
-SCOOT_TEST_ORACLE_CODEPAGE_PORT ?= 11522
-SCOOT_TEST_ORACLE_TCPS_PORT ?= 11524
+SCOOT_TEST_MSSQL_PORT     ?= 1$(DATABASE_SET)433
+SCOOT_TEST_MSSQL2017_PORT ?= 1$(DATABASE_SET)434
+SCOOT_TEST_ORACLE_PORT    ?= 1$(DATABASE_SET)521
+SCOOT_TEST_ORACLE_CODEPAGE_PORT ?= 1$(DATABASE_SET)522
+SCOOT_TEST_ORACLE_TCPS_PORT ?= 1$(DATABASE_SET)524
 # Where the services find the fixtures they mount: one directory outside every
 # worktree, so that compose sees the same services from each. Empty means
 # compose.yaml's default, ~/.cache/scoot-test.
 SCOOT_TEST_FIXTURES ?=
-COMPOSE = SCOOT_TEST_DB_PASSWORD='$(SCOOT_TEST_DB_PASSWORD)' SCOOT_TEST_MSSQL_PORT=$(SCOOT_TEST_MSSQL_PORT) \
+COMPOSE_ENV = SCOOT_TEST_DB_PASSWORD='$(SCOOT_TEST_DB_PASSWORD)' SCOOT_TEST_MSSQL_PORT=$(SCOOT_TEST_MSSQL_PORT) \
   SCOOT_TEST_MSSQL2017_PORT=$(SCOOT_TEST_MSSQL2017_PORT) SCOOT_TEST_ORACLE_PORT=$(SCOOT_TEST_ORACLE_PORT) \
   SCOOT_TEST_ORACLE_CODEPAGE_PORT=$(SCOOT_TEST_ORACLE_CODEPAGE_PORT) \
   SCOOT_TEST_ORACLE_TCPS_PORT=$(SCOOT_TEST_ORACLE_TCPS_PORT) \
-  $(if $(SCOOT_TEST_FIXTURES),SCOOT_TEST_FIXTURES='$(SCOOT_TEST_FIXTURES)') \
-  docker compose -f compose.yaml
+  $(if $(SCOOT_TEST_FIXTURES),SCOOT_TEST_FIXTURES='$(SCOOT_TEST_FIXTURES)')
+COMPOSE = $(COMPOSE_ENV) docker compose -f compose.yaml
 
 # The lint `make check` runs: golangci-lint at exactly this version, with the
 # checks of .golangci.yml. `make check` downloads the release once, verifies it
@@ -44,7 +56,7 @@ GOLANGCI_LINT_PLATFORM := $(shell go env GOOS)_$(shell go env GOARCH)
 GOLANGCI_LINT_ARCHIVE   = golangci-lint-$(GOLANGCI_LINT_VERSION)-$(subst _,-,$(GOLANGCI_LINT_PLATFORM))
 GOLANGCI_LINT           = $(CURDIR)/.cache/bin/golangci-lint-$(GOLANGCI_LINT_VERSION)
 
-.PHONY: check lint lint-workflows lint-shell test-lint test-databases third-party schemas licences test databases databases-fixtures databases-down database-codepage database-codepage-stop test-integration test-crash test-race test-one test-one-codepage test-one-usage save-records test-oracle-floor test-mssql-write-floor measure-run-record measure-merge image test-image test-upgrade test-ssas test-ssas-large test-ssas-dropped test-ssas-parity bench-ssas bench-ssas-compare bench-ssas-profile
+.PHONY: check lint lint-workflows lint-shell test-lint test-databases test-agents third-party schemas licences test databases databases-fixtures databases-guard databases-logs databases-down database-codepage database-codepage-stop test-integration test-crash test-race test-one test-one-codepage test-one-usage save-records test-oracle-floor test-mssql-write-floor measure-run-record measure-merge image test-image test-upgrade test-ssas test-ssas-large test-ssas-dropped test-ssas-parity bench-ssas bench-ssas-compare bench-ssas-profile
 
 # The build tag that puts the crash-safety tests' stage points into scoot.
 # Nothing that is released is built with it.
@@ -174,17 +186,30 @@ licences:
 test:
 	go test ./...
 
-## databases: start the test databases and wait until each answers
-databases: databases-fixtures
+## databases: start the test databases and wait until each answers; DATABASE_SET=2 to 9 starts a set of its own, beside the shared one
+databases: databases-fixtures databases-guard
 	$(COMPOSE) up --detach --wait --wait-timeout 300
 
 ## databases-fixtures: put the fixtures the test databases mount in SCOOT_TEST_FIXTURES, outside the tree
 databases-fixtures:
 	scripts/databases-fixtures.sh $(if $(SCOOT_TEST_FIXTURES),'$(SCOOT_TEST_FIXTURES)')
 
+# Refuses when that would recreate a container that is there; RECREATE=1 allows it.
+databases-guard:
+	@$(COMPOSE_ENV) RECREATE=$(RECREATE) scripts/databases-guard.sh docker compose -f compose.yaml
+
+## databases-logs: save the test databases' logs, and whether one ran out of memory, in LOGS
+LOGS ?= .cache/databases-logs
+databases-logs:
+	@$(COMPOSE_ENV) scripts/databases-logs.sh '$(LOGS)' docker compose -f compose.yaml
+
 ## test-databases: the services of compose.yaml are the same from every worktree
 test-databases:
 	scripts/databases_test.sh
+
+## test-agents: the scripts that land agents' tickets, against a throwaway repository
+test-agents:
+	scripts/agents/land_test.sh
 
 ## databases-down: stop the test databases and delete their data
 databases-down:
@@ -248,7 +273,7 @@ MEASURE ?= Queries|Migration
 measure-run-record: databases
 	$(DATABASE_ENV) SCOOT_MEASURE_RUNS=$(RUNS) go test -count=1 -v -timeout 60m -run '^TestMeasureThe.*($(MEASURE))' ./internal/state
 
-## measure-merge: what a merge takes on a large target, beside full, and what an index at the source is worth (docs/maintainers/merge-on-a-large-target.md); ROWS is the rows of the target, ROUNDS how often each case is timed after a first time that is not counted, 0 for that first time alone, CHANGED the percentages of the rows that a merge reads, of 0.1, 1, 10 and 100, by default all, and MEASURE one of IntoATarget, BesideFull, KeepingTheNewest, ReadOfASQLServerSource and ReadOfAnOracleSource: make measure-merge ROWS=10000000 ROUNDS=5 MEASURE=IntoATarget. The published figures need SCOOT_TEST_MSSQL_MEMORY_MB=16384, on a set of databases of its own
+## measure-merge: what a merge takes on a large target, beside full, and what an index at the source is worth (docs/maintainers/merge-on-a-large-target.md); ROWS is the rows of the target, ROUNDS how often each case is timed after a first time that is not counted, 0 for that first time alone, CHANGED the percentages of the rows that a merge reads, of 0.1, 1, 10 and 100, by default all, and MEASURE one of IntoATarget, BesideFull, KeepingTheNewest, ReadOfASQLServerSource and ReadOfAnOracleSource: make measure-merge ROWS=10000000 ROUNDS=5 MEASURE=IntoATarget. The published figures need SCOOT_TEST_MSSQL_MEMORY_MB=16384 and DATABASE_SET=2, a set of databases of its own
 ROUNDS ?= 1
 CHANGED ?=
 measure-merge: ROWS = 100000

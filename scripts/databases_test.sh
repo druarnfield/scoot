@@ -3,8 +3,9 @@
 # two copies of the tree at the same commit give compose the same
 # configuration hash for each service, which is what it compares to decide
 # whether to recreate a container, and every file a service mounts is one
-# `make databases-fixtures` put in place. Needs docker compose, jq and make;
-# starts no container. Run: scripts/databases_test.sh
+# `make databases-fixtures` put in place; and that `make databases` refuses to
+# recreate a container that is there. Needs docker compose, jq and make; starts
+# no container. Run: scripts/databases_test.sh
 # Each check is given the status of the command or condition just before it,
 # on purpose: the $? that SC2319 and SC2181 flag is what the check reads.
 # shellcheck disable=SC2319,SC2181
@@ -89,6 +90,36 @@ while read -r source; do
   case $source in "$T/elsewhere/"*) [ -e "$source" ] || moved=1 ;; *) moved=1 ;; esac
 done <"$T/moved"
 check "SCOOT_TEST_FIXTURES moves the directory" "$moved"
+
+# The guard, with a docker whose `ps` lists what the test says is there.
+real=$(command -v docker)
+mkdir -p "$T/bin"
+cat >"$T/bin/docker" <<D
+#!/usr/bin/env bash
+if [ "\$1" = ps ]; then echo "\$*" >>"$T/ps"; cat "$T/there"; else exec "$real" "\$@"; fi
+D
+chmod +x "$T/bin/docker"
+guard() { # guard VAR=VALUE...: make databases-guard in a tree, as a caller would
+  env -u SCOOT_TEST_FIXTURES -u XDG_CACHE_HOME -u COMPOSE_PROJECT_NAME HOME="$T/home" PATH="$T/bin:$PATH" \
+    make -s -C "$T/a" databases-guard "$@" >"$T/guard" 2>&1
+}
+: >"$T/there"
+guard; check "guard: nothing there passes" $?
+cp "$T/hash-a" "$T/there"
+guard; check "guard: the same containers pass" $?
+SCOOT_TEST_MSSQL_MEMORY_MB=16384 guard; [ $? -ne 0 ] && grep -q 'mssql2019' "$T/guard"
+check "guard: another memory is refused, and the service named" $?
+guard SCOOT_TEST_MSSQL_PORT=12433; [ $? -ne 0 ]
+check "guard: another port is refused" $?
+SCOOT_TEST_MSSQL_MEMORY_MB=16384 guard RECREATE=1
+check "guard: RECREATE=1 lets it" $?
+: >"$T/ps"; : >"$T/there"
+guard DATABASE_SET=2 && grep -q 'compose.project=scoot-test-2 ' "$T/ps"
+check "guard: DATABASE_SET=2 looks at a project of its own" $?
+make -s -C "$T/a" databases-guard DATABASE_SET=12 >/dev/null 2>&1; [ $? -ne 0 ]
+check "DATABASE_SET is 1 to 9" $?
+grep -q 'SCOOT_TEST_MSSQL_PORT=12433 SCOOT_TEST_MSSQL2017_PORT=12434 SCOOT_TEST_ORACLE_PORT=12521' <<<"$(make -n -C "$T/a" databases DATABASE_SET=2 2>/dev/null)"
+check "DATABASE_SET=2 has ports of its own" $?
 
 [ "$ran" -gt 0 ] || { echo "no check ran"; exit 1; }
 [ "$fails" -eq 0 ] && echo pass
