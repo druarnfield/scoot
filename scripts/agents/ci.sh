@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # ci.sh TICKET
 #
-# Push the ticket branch, find the GitHub Actions run for the pushed commit,
-# wait for it, and message the agent the result. On failure the failed-step
-# log is saved to $AGENT_STATE/results/<n>-ci-<run id>.log and its path is
-# sent to the agent. The run tests the committed head; uncommitted paths in
-# the worktree are reported, not tested.
+# The full run of a ticket, once its agent has reported: push the branch, find
+# the GitHub Actions run for the pushed commit and wait for it. On failure the
+# log is saved to $AGENT_STATE/results/<n>-ci-<run id>.log and the agent is
+# sent its path. A pass is only printed. The run tests the committed head;
+# uncommitted paths in the worktree are reported, not tested.
 #
 # Environment: AGENT_STATE (required), SCOOT_REPO, SSH_AUTH_SOCK if pushes
 # go over SSH.
@@ -24,28 +24,25 @@ sha=$(git rev-parse HEAD)
 dirty=$(git status --porcelain | wc -l)
 
 if ! git push origin "$br" >/dev/null 2>&1; then
-  say "pushing $br failed; your full run did not start. Carry on and request again later."
-  exit 1
+  echo "pushing $br failed; no full run started" >&2; exit 1
 fi
 
 id=""
 for _ in $(seq 1 20); do
   sleep 6
-  id=$(gh run list --branch "$br" --commit "$sha" --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+  id=$(gh run list --branch "$br" --commit "$sha" --workflow "$workflow" --limit 1 --json databaseId --jq '.[0].databaseId // empty')
   [ -n "$id" ] && break
 done
-[ -n "$id" ] || { say "no GitHub Actions run appeared for $br at ${sha:0:7}. Request again."; exit 1; }
+[ -n "$id" ] || { echo "no GitHub Actions run appeared for $br at ${sha:0:7}" >&2; exit 1; }
 
-log="$AGENT_STATE/results/$n-ci-$id.log"
+[ "$dirty" -eq 0 ] || echo "$dirty uncommitted paths in $wt were NOT tested"
 if gh run watch "$id" --exit-status --interval 20 >/dev/null 2>&1; then
-  res=PASS
-else
-  res=FAIL
-  gh run view "$id" --log-failed >"$log" 2>/dev/null || true
+  echo "PASS $n run $id"
+  exit 0
 fi
-
-msg="full run $res on GitHub Actions (run $id) at your committed head ${sha:0:7}."
-[ "$dirty" -eq 0 ] || msg="$msg $dirty uncommitted paths in your worktree were NOT tested."
-[ "$res" = PASS ] || msg="$msg Failed-step log: $log (or: gh run view $id --log-failed). Treat every failure as real: fix it, commit, and request another run."
-say "$msg"
-echo "$res $n run $id"
+found=$(save_failure "$id" "$n-ci")
+echo "$found"
+say "the full run of your branch at ${sha:0:7} failed on GitHub Actions. $found
+Treat every failure as real: fix it, commit, bring your report up to date and say so. The next full run is started for you."
+echo "FAIL $n run $id"
+exit 1

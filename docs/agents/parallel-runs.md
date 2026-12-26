@@ -1,6 +1,6 @@
 # Running many implementer agents at once
 
-Read this before launching, or working as, one of several agents that each build a ticket in their own worktree. Helper scripts: `scripts/agents/README.md`; `scripts/agents/land.sh <n>` merges, verifies the merged state, pushes and closes a ticket, stopping at the first failure.
+Read this before launching, or working as, one of several agents that each build a ticket in their own worktree. Helper scripts: `scripts/agents/README.md`; `scripts/agents/land.sh <n>...` merges one ticket or several, verifies the merged state, pushes and closes them, stopping at the first failure.
 
 ## Roles
 
@@ -9,16 +9,16 @@ Read this before launching, or working as, one of several agents that each build
 
 ## Tests
 
-- Locally, run only the tests you are working on: `make test-one RUN=<names> PKG=<package>`.
-- The full run is made on GitHub Actions: format and vet, the whole Go suite against all three databases, the image build and the image tests, the same suite under the race detector, the rebuild check of `third_party/` (`Changed drivers`), and on Windows the build of `scoot.exe`, the Go tests that need no database and one pipeline through it. The orchestrator pushes the ticket branch (the workflow runs on pushes to `ticket/**` and `feat/**` and on pull requests) and reads the result:
-  `gh run list --branch <branch>`, then `gh run watch <id> --exit-status` or `gh run view <id> --log-failed`. It takes about 4 minutes.
+- Locally, run only the tests you are working on: `make test-one RUN=<names> PKG=<package>`. Two agents to a set of databases: give the others `DATABASE_SET=2`, on every call.
+- The orchestrator starts every full run, once the implementer has reported, and sends the failures back. It is made on GitHub Actions: format and vet, the whole Go suite against all three databases, the image build and the image tests, the same suite under the race detector, the rebuild check of `third_party/` (`Changed drivers`), and on Windows the build of `scoot.exe`, the Go tests that need no database and one pipeline through it. The workflow runs on pushes to `ticket/**` and `feat/**` and on pull requests. `scripts/agents/ci.sh <n>` pushes a ticket branch and reads its result. It takes about 10 minutes.
 - Full suites side by side on one machine against shared databases produced false failures and hid a real one.
 - The run tests the committed head, so commit first. Image tests belong to that run and are not run locally.
-- A full run reports against a clean machine with its own databases: treat every failure it reports as real.
+- A full run reports against a clean machine with its own databases: treat every failure it reports as real. When the database could be the cause, read its logs, which a failed run keeps (`docs/maintainers/testing.md`).
+- **Read the integration branch's own runs too.** Every landing runs there again, and in the run of spec #286 three of those failed while the ticket branches passed, and nobody saw it for a day. `land.sh` stops at a failed run that is not in the flake ledger. Before the pull request, `scripts/agents/integration.sh --wait` must pass.
 
 ## The flake ledger
 
-A test that fails and then passes on a re-run is recorded. Append one line to the ledger file the orchestrator names: test name, exact error text, commit, date. The same error text three times is a bug to investigate, not load. An entry still undiagnosed when the run ends is filed as an issue with its ledger lines: the ledger lives in the run's cache and is lost.
+A test that fails and then passes on a re-run is recorded. Append one line to the ledger file the orchestrator names: test name, exact error text, commit, Actions run id, date. The same error text three times is a bug to investigate, not load. An entry still undiagnosed when the run ends is filed as an issue with its ledger lines: the ledger lives in the run's cache and is lost.
 
 Eight agents each re-ran `Failed to receive TDS packet` and moved on. It was the `mssql` extension failing on an interrupted `poll()`, fixed by ADR 0009. The extension and the fix are both gone.
 
@@ -29,10 +29,20 @@ An implementer ends by writing its report to the file the orchestrator names:
 1. First line `DONE #<n>` or `BLOCKED #<n>`.
 2. `Owner decisions`, when the ticket or its spec names a call as the owner's: those calls only, here and not in `Calls made`.
 3. What was built.
-4. How it was verified, with the Actions run id.
+4. How it was verified.
 5. A section headed `Calls made`: every decision taken where the spec was silent or contradicted itself.
 
-The orchestrator puts each owner decision to the owner as the report arrives, not in a batch at the end. It posts `Calls made` as the closing comment on the ticket, so the decisions are findable from the issue.
+The orchestrator puts each owner decision to the owner as the report arrives, not in a batch at the end. `land.sh` posts `Owner decisions` and `Calls made` as the closing comment on the ticket, so the decisions are findable from the issue.
+
+## Long measurements
+
+A measurement that will take more than 30 minutes goes to the owner before it starts, with three things from a small trial of it:
+
+- how long the whole of it will take, and what the shortest version is that still answers the question;
+- what the time is spent on. For SQL Server that is its waits and its memory: a server short of memory times its disk;
+- when it stops by itself.
+
+One in the run of spec #286 went on for most of a night on a server of 3 GB, and its figures were thrown away.
 
 ## Verdict scripts
 
@@ -40,8 +50,8 @@ A script that prints a verdict (`pass`) fails when no case ran: all groups skipp
 
 ## Shared resources
 
-- The compose test databases serve every worktree: leave them running.
-- A ticket that edits `compose.yaml` says so at the top of its report, and the orchestrator merges it when no agent is mid-run: the first `make databases` after it recreates the changed services under everyone.
+- The compose test databases serve every worktree: leave them running. `make databases` stops rather than recreate one. For other ports or more memory use a set of your own (`DATABASE_SET`); `RECREATE=1` on the shared set is the orchestrator's.
+- A ticket that edits `compose.yaml` says so at the top of its report, and the orchestrator merges it when no agent is mid-run, then recreates the shared set once.
 - Docker is shared: prune nothing.
 
 ## Models

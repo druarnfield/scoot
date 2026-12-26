@@ -1,23 +1,24 @@
 #!/usr/bin/env bash
-# launch.sh TICKET SLUG [MODEL]
+# launch.sh TICKET SLUG [MODEL] [EXTRA]
 #
 # Create a Herdr worktree on branch ticket/TICKET-SLUG cut from
 # $INTEGRATION_BRANCH, start a Claude agent named t<TICKET> in its pane, and
-# send it the implementer prompt (prompt-implementer.md, placeholders filled).
+# send it the implementer prompt (prompt-implementer.md, placeholders filled),
+# with EXTRA added at its end: what only this ticket needs to know, such as
+# which tickets run beside it and which test databases are its own.
 #
 # Environment: AGENT_STATE and INTEGRATION_BRANCH (required), SCOOT_REPO,
-# LEDGER_FILE (default $AGENT_STATE/flake-ledger.txt).
+# LEDGER_FILE.
 # Needs a Herdr session (HERDR_ENV=1), jq and herdr on PATH.
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=lib.sh
 . "$here/lib.sh"
 : "${INTEGRATION_BRANCH:?set INTEGRATION_BRANCH}"
-[ $# -ge 2 ] || { sed -n '2,10p' "$0"; exit 2; }
-n=$1 slug=$2 model=${3:-}
+[ $# -ge 2 ] || { sed -n '2,14p' "$0"; exit 2; }
+n=$1 slug=$2 model=${3:-} extra=${4:-}
 branch="ticket/$n-$slug" name="t$n"
 log="$AGENT_STATE/logs/launch-$n.json"
-ledger=${LEDGER_FILE:-$AGENT_STATE/flake-ledger.txt}
 
 herdr worktree create --cwd "$repo" --branch "$branch" --base "$INTEGRATION_BRANCH" \
   --label "#$n $slug" --no-focus >"$log"
@@ -32,8 +33,11 @@ prompt=$(sed \
   -e "s|{{BRANCH}}|$branch|g" \
   -e "s|{{INTEGRATION_BRANCH}}|$INTEGRATION_BRANCH|g" \
   -e "s|{{REPORT_FILE}}|$(report_file "$n")|g" \
-  -e "s|{{QUEUE_FILE}}|$AGENT_STATE/queue/$n|g" \
+  -e "s|{{BRIEF_FILE}}|$AGENT_STATE/brief.md|g" \
   -e "s|{{LEDGER_FILE}}|$ledger|g" \
   "$here/prompt-implementer.md")
+[ -z "$extra" ] || prompt="$prompt
+
+For this ticket: $extra"
 prompt_agent "$name" "$prompt"
 echo "ticket $n pane $pane status $(agent_status "$name")"
