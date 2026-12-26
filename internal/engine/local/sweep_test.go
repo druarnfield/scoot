@@ -106,18 +106,18 @@ func TestASweepLoadsARowAndAChangeThatArrivedDaysBelowTheOverlap(t *testing.T) {
 	if got := idsIn(f, "dst"); got != "1a 2a 3b 4a 5a 6a 7a 8a 9a 10a 11a" {
 		t.Errorf("after the sweep the target holds %s", got)
 	}
-	if got := found(p); got != "11 compared, 1 missing, 1 different, 1 ranges" {
+	if got := found(p); got != "11 compared, 1 missing, 1 different, 2 ranges" {
 		t.Errorf("the sweep found: %s", got)
 	}
-	// The range from row 3 to row 11 holds rows 3, 4, 5 and 11, and the
-	// ordinary read rows 9 and 10. Rows 4 and 5 are what the target holds.
-	if got := summary(p); got != "6 4 3 null" {
-		t.Errorf("the change summary is %s, want 6 4 3 null", got)
+	// A range for row 3 and one for row 11, and the ordinary read's rows 9
+	// and 10. Rows 4 and 5, between the two, are not read.
+	if got := summary(p); got != "4 4 3 null" {
+		t.Errorf("the change summary is %s, want 4 4 3 null", got)
 	}
 	if got := watermarkOf(t, f, "dst"); got != "2026-01-10 10:00:00.000000" {
 		t.Errorf("the watermark after the sweep is %s", got)
 	}
-	says(t, closing(t, sink), "the sweep compared 11 rows in ", ": 1 missing, 1 different, read again in 1 range")
+	says(t, closing(t, sink), "the sweep compared 11 rows in ", ": 1 missing, 1 different, read again in 2 ranges")
 	if exists(t, f, "scoot_load_dst") || exists(t, f, "scoot_load_dst$keys") {
 		t.Error("a table is left beside the target")
 	}
@@ -322,22 +322,24 @@ func TestASweepFindsAWatermarkThatMovedBackAndNotAChangeThatLeftItWhereItWas(t *
 	dir := tenDays(t, f)
 	src := f.Table("src")
 	f.Exec("UPDATE " + src + " SET note = N'b', changed_at = '2026-01-01T09:00:00' WHERE id = 4")
-	f.Exec("UPDATE " + src + " SET note = N'b', changed_at = '2026-01-07T12:00:00' WHERE id = 7")
-	// Between the two, and its watermark is where it was.
+	// Back to the very value row 5 has.
+	f.Exec("UPDATE " + src + " SET note = N'b', changed_at = '2026-01-05T10:00:00' WHERE id = 7")
+	// Its watermark is where it was, and the range that reads row 7 reads it.
 	f.Exec("UPDATE " + src + " SET note = N'c' WHERE id = 5")
 
 	result, _, err := sweep(t, f, dir)
 	p := succeeded(t, result, err)
-	if got := found(p); got != "10 compared, 0 missing, 2 different, 1 ranges" {
+	if got := found(p); got != "10 compared, 0 missing, 2 different, 2 ranges" {
 		t.Errorf("the sweep found: %s", got)
 	}
 	// The loss: row 5 is c at the source, and the target keeps a.
 	if got := idsIn(f, "dst"); got != "1a 2a 3a 4b 5a 6a 7b 8a 9a 10a" {
 		t.Errorf("after the sweep the target holds %s, want row 5 as it was and rows 4 and 7 changed", got)
 	}
-	// The range holds rows 1 to 7, and the ordinary read rows 9 and 10.
-	if got := summary(p); got != "9 4 4 null" {
-		t.Errorf("the change summary is %s, want 9 4 4 null", got)
+	// A range holds row 4 and another rows 5 and 7, and the ordinary read
+	// rows 9 and 10. Row 5 is read and left out.
+	if got := summary(p); got != "5 4 4 null" {
+		t.Errorf("the change summary is %s, want 5 4 4 null", got)
 	}
 }
 
@@ -728,16 +730,16 @@ func TestASweepLoadsARowAndAChangeFromAnOracleTable(t *testing.T) {
 	if got := idsIn(f, "dst"); got != "1a 2a 3b 4a 5a 6a 7a 8a 9a 10a 11a" {
 		t.Errorf("after the sweep the target holds %s", got)
 	}
-	if got := found(p); got != "11 compared, 1 missing, 1 different, 1 ranges" {
+	if got := found(p); got != "11 compared, 1 missing, 1 different, 2 ranges" {
 		t.Errorf("the sweep found: %s", got)
 	}
-	if got := summary(p); got != "6 4 3 null" {
-		t.Errorf("the change summary is %s, want 6 4 3 null", got)
+	if got := summary(p); got != "4 4 3 null" {
+		t.Errorf("the change summary is %s, want 4 4 3 null", got)
 	}
 	if got := watermarkOf(t, f, "dst"); got != "2026-01-10 10:00:00.000000" {
 		t.Errorf("the watermark after the sweep is %s", got)
 	}
-	says(t, closing(t, sink), "the sweep compared 11 rows in ", ": 1 missing, 1 different, read again in 1 range", "left out 2 rows the target already holds")
+	says(t, closing(t, sink), "the sweep compared 11 rows in ", ": 1 missing, 1 different, read again in 2 ranges")
 	again, _, err := sweepWith(t, vars, dir)
 	if got := found(succeeded(t, again, err)); got != "11 compared, 0 missing, 0 different, 0 ranges" {
 		t.Errorf("a second sweep found: %s", got)

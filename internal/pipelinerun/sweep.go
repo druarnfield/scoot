@@ -20,6 +20,12 @@ import (
 	"github.com/druarnfield/scoot/internal/sqltext"
 )
 
+// mostRanges is the most ranges of the watermark column a sweep has the
+// extract read again in its one statement. Where more places hold what was
+// found, ranges are joined (#321, section 3). It is the prototype's number,
+// and the measurement of #321, section 10 may change it.
+const mostRanges = 200
+
 // swept is the comparison of a sweep, once it is made: what it marks the rows
 // of an extract by, and what it found. It is nil for a pipeline run that
 // compares nothing.
@@ -123,8 +129,9 @@ func (r *run) closeSource(ctx context.Context, conn *extract.Connection) {
 // sweep compares the key and the watermark column of every source row with
 // the target, before the ordinary read, and has that read take in the ranges
 // of the watermark column that hold what is missing or different (#321,
-// section 3). The key read goes through a second connection, since one
-// carries one extract. Its rows are converted and tested as the check does an
+// section 3): at most mostRanges of them, joined where there are more so that
+// the fewest rows are read. The key read goes through a second connection,
+// since one carries one extract. Its rows are converted and tested as the check does an
 // extract, and sent to the key table, beside the load table, which is held to
 // the rules a load table is: no NULL in a key, one row for each key as the
 // target compares keys. The comparison is the server's, in the control
@@ -208,32 +215,42 @@ func (r *run) sweep(ctx context.Context, control *mssql.Tx, facts *Facts, w *pla
 
 	// The comparison, under the target's lock and the lock wait.
 	watermark := held.Spelled([]string{w.Column.Name})[0]
-	found, err := control.Query(ctx, definition.MissingOrDifferent(r.Target, keys, held.Spelled(key), watermark, s.below, typ))
+	found, err := control.Query(ctx, definition.Found(r.Target, keys, held.Spelled(key), watermark, s.below, typ, mostRanges))
 	if err != nil {
 		return nil, r.applyFailure(err, "could not compare the keys of %s with those %s holds", read, r.Target)
 	}
-	result := &engine.RunSweep{Compared: rows, Missing: mssql.Int(found[0][1])}
-	result.Different = mssql.Int(found[0][0]) - result.Missing
+	result := &engine.RunSweep{Compared: rows}
+	for _, part := range found {
+		s.ranges = append(s.ranges, source.Range{Low: written(w.Family, mssql.String(part[0])), High: written(w.Family, mssql.String(part[1]))})
+		result.Missing += mssql.Int(part[3])
+		result.Different += mssql.Int(part[2]) - mssql.Int(part[3])
+	}
 	var f *failure
 	if result.NotAtSource, f = r.countNotAtSource(ctx, control, keys, held.Spelled(key)); f != nil {
 		return nil, f
 	}
-	if mssql.Int(found[0][0]) > 0 {
-		// One range, from the lowest value found to the highest.
-		s.ranges = []source.Range{{Low: written(w.Family, mssql.String(found[0][2])), High: written(w.Family, mssql.String(found[0][3]))}}
+	if len(s.ranges) > 0 {
 		if err := facts.AlsoRead(s.ranges); err != nil {
-			return nil, failWith(engine.FailExtractFailed, err, "the read of %s could not be given the range the sweep found", read)
+			return nil, failWith(engine.FailExtractFailed, err, "the read of %s could not be given the ranges the sweep found", read)
 		}
 	}
 	stop()
 	result.Ranges, result.MS = len(s.ranges), time.Since(started).Milliseconds()
 	r.result.Sweep = result
-	switch {
-	case len(s.ranges) == 0:
-		r.say(engine.LevelInfo, "the sweep compared %s of %s with %s and found nothing missing or different", numtext.Count(rows, "row"), read, r.Target)
+	compared := fmt.Sprintf("the sweep compared %s of %s with %s", numtext.Count(rows, "row"), read, r.Target)
+	foundRows := fmt.Sprintf("%s missing, %s different", numtext.Grouped(result.Missing), numtext.Grouped(result.Different))
+	lowest, highest := source.Range{}, source.Range{}
+	if len(s.ranges) > 0 {
+		lowest, highest = s.ranges[0], s.ranges[len(s.ranges)-1]
+	}
+	switch len(s.ranges) {
+	case 0:
+		r.say(engine.LevelInfo, "%s and found nothing missing or different", compared)
+	case 1:
+		r.say(engine.LevelInfo, "%s: %s; the read takes in %s from %s to %s as well", compared, foundRows, w.Column.Name, lowest.Low, lowest.High)
 	default:
-		r.say(engine.LevelInfo, "the sweep compared %s of %s with %s: %s missing, %s different; the read takes in %s from %s to %s as well",
-			numtext.Count(rows, "row"), read, r.Target, numtext.Grouped(result.Missing), numtext.Grouped(result.Different), w.Column.Name, s.ranges[0].Low, s.ranges[0].High)
+		r.say(engine.LevelInfo, "%s: %s; the read takes in %s of %s as well, the lowest from %s and the highest to %s",
+			compared, foundRows, numtext.Count(int64(len(s.ranges)), "range"), w.Column.Name, lowest.Low, highest.High)
 	}
 	if n := result.NotAtSource; n > 0 {
 		r.warn("%s", definition.RowsNotAtSource(r.Target.String(), n))
