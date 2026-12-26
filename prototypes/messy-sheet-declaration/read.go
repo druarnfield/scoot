@@ -78,7 +78,7 @@ func ruleName(h string) string {
 	return h
 }
 
-func (c column) fromSheet() bool { return c.HeadingIn == "" && c.RightOf == "" && c.Cell == "" }
+func (c column) fromSheet() bool { return c.HeadingIn == "" && c.RightOf == "" }
 func (c column) matches(h string) bool {
 	if h == "" {
 		return false
@@ -169,7 +169,28 @@ func read(p *pipeline, file string) ([]*result, error) {
 				return nil, err
 			}
 		}
-		out = append(out, readSheet(p, g))
+		r := readSheet(p, g)
+		var rows []string
+		for _, l := range r.lines {
+			if v, _ := f.GetRowVisible(s, l.row); l.what == "read" && !v {
+				rows = append(rows, strconv.Itoa(l.row))
+			}
+		}
+		if len(rows) > 0 {
+			r.notes = append(r.notes, fmt.Sprintf("Hidden in Excel, and read all the same: rows %s", strings.Join(rows, ", ")))
+		}
+		var cols []string
+		for _, pl := range r.places {
+			if pl.col > 0 {
+				if v, _ := f.GetColVisible(s, letter(pl.col)); !v {
+					cols = append(cols, pl.Name)
+				}
+			}
+		}
+		if len(cols) > 0 {
+			r.notes = append(r.notes, "Hidden in Excel, and read all the same: column "+strings.Join(cols, ", "))
+		}
+		out = append(out, r)
 	}
 	return out, nil
 }
@@ -207,7 +228,10 @@ func sheetsOf(f *excelize.File, e excel) (sheets []string, bounds string, err er
 		return list, bounds, nil
 	}
 	for _, s := range list {
-		if slices.ContainsFunc(want, func(w string) bool { return like(w, s) }) {
+		seen, _ := f.GetSheetVisible(s)
+		if slices.ContainsFunc(want, func(w string) bool {
+			return squash(w) == squash(s) || seen && like(w, s) // a pattern passes over a hidden sheet
+		}) {
 			sheets = append(sheets, s)
 		}
 	}
@@ -238,9 +262,6 @@ func readSheet(p *pipeline, g *grid) *result {
 	}
 	last := min(g.r2, len(g.shown))
 	for r := g.r1; r <= last; r++ {
-		if e.HeaderRow > 0 && r != e.HeaderRow {
-			continue
-		}
 		hs, n := g.headers(r, e.HeaderRows), 0
 		for _, c := range p.Columns {
 			if need(c) {
@@ -282,9 +303,6 @@ func readSheet(p *pipeline, g *grid) *result {
 		switch {
 		case c.HeadingIn != "":
 			pl.from = "the heading above, in " + c.HeadingIn
-		case c.Cell != "":
-			cc, rr, _ := excelize.CellNameToCoordinates(c.Cell)
-			pl.fixed, pl.from = g.show(rr, cc), "cell "+c.Cell
 		case c.RightOf != "":
 			for r := 1; r < best && pl.from == ""; r++ {
 				for i := g.c1; r <= len(g.shown) && i <= len(g.shown[r-1]); i++ {
@@ -352,14 +370,7 @@ func readSheet(p *pipeline, g *grid) *result {
 		if taken[i] {
 			continue
 		}
-		if e.OtherColumns == "load" {
-			res.places = append(res.places, place{column: column{Name: ruleName(hs[i]), Type: "text"}, col: i, header: hs[i], from: letter(i) + "  " + hs[i]})
-		} else {
-			res.unread = append(res.unread, fmt.Sprintf("%s %q", letter(i), hs[i]))
-		}
-	}
-	if e.OtherColumns == "load" {
-		slices.SortStableFunc(res.places, func(a, b place) int { return a.col - b.col })
+		res.unread = append(res.unread, fmt.Sprintf("%s %q", letter(i), hs[i]))
 	}
 	if len(res.problems) > 0 {
 		return res
@@ -377,7 +388,7 @@ func (g *grid) walk(p *pipeline, res *result) {
 	for i, pl := range res.places {
 		index[pl.Name] = i
 	}
-	for _, n := range slices.Concat(e.KeepRowsWith, e.EveryRowHas) {
+	for _, n := range e.EveryRowHas {
 		if _, ok := index[n]; !ok {
 			fail("%s is not one of the columns", n)
 			return
@@ -436,6 +447,13 @@ rows:
 			}
 			break
 		}
+		if len(cols) == 0 && e.EndsAtBlank && len(res.rows) > 0 {
+			add(r, "end", "the table ends at the first blank row", nil)
+			if last > r {
+				add(r+1, "below", fmt.Sprintf("rows %d to %d are below the end", r+1, last), nil)
+			}
+			break
+		}
 		if len(cols) == 0 {
 			why := ""
 			for c := g.c1; r <= len(g.shown) && c <= min(g.c2, len(g.shown[r-1])); c++ {
@@ -479,16 +497,12 @@ rows:
 				continue rows
 			}
 		}
-		if m := missing(e.KeepRowsWith, r); m != "" {
-			add(r, "dropped", "no "+m, cells)
-			continue
-		}
 		if m := missing(e.EveryRowHas, r); m != "" {
 			add(r, "FAILS", "no "+m, cells)
 			fail("row %d has no %s: %s. If it is not a row of data, add it to drop_rows", r, m, clip(strings.Join(cells, " | "), 60))
 			continue
 		}
-		for _, n := range slices.Concat(e.KeepRowsWith, e.EveryRowHas) {
+		for _, n := range e.EveryRowHas {
 			if squash(cell(n, r)) == squash(res.places[index[n]].header) {
 				add(r, "FAILS", "part of the header again", cells)
 				fail("row %d repeats the header, but not the same one as row %d", r, res.headerRow)

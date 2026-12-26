@@ -2,7 +2,8 @@ source: sales_share
 files: price-list-*.xlsx
 excel:
   excel_table: PriceList
-  keep_rows_with: [description]
+  every_row_has: [description]
+  drop_rows: [Items]
 columns:
   sku: text
   description: text

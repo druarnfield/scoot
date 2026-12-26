@@ -2,7 +2,8 @@ source: finance_share
 files: department-budgets-*.xlsm
 excel:
   sheets: Budget - *
-  keep_rows_with: [item]
+  every_row_has: [item]
+  drop_rows: [TOTAL]
   null_words: [n/a, tbc, "-"]
 columns:
   department: {right_of: "Department:"}

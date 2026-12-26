@@ -2,7 +2,8 @@ source: shop_share
 files: order-export-*.xlsx
 excel:
   sheet: Export
-  keep_rows_with: [order_no]
+  every_row_has: [order_no]
+  ends_at_blank_row: true
   null_words: ["-", "NULL", "#N/A", "#REF!", "#VALUE!"]
 columns:
   order_no: text

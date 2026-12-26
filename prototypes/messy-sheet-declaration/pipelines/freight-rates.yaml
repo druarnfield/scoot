@@ -2,6 +2,7 @@ source: sales_share
 files: price-list-*.xlsx
 excel:
   named_range: FreightRates
+  every_row_has: [zone, rate]
 columns:
   zone: text
   up_to_kg: number

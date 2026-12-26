@@ -2,6 +2,7 @@ source: ops_share
 files: operations-dashboard-*.xlsx
 excel:
   range: B:E
+  every_row_has: [depot, orders]
   ends_at: All depots
 columns:
   depot: text

@@ -41,14 +41,11 @@ func gallery() {
 	type entry struct{ name, title string }
 	list := []entry{
 		{"finance-pack", "Finance pack: titles above, a header three rows deep, section headings, totals, footnotes"},
-		{"finance-pack-strict", "Finance pack again, with every dropped row declared"},
 		{"depot-roster", "Depot roster: merged cells to fill down, two header rows, the header repeated"},
 		{"department-budgets", "Department budgets: a sheet each, numbers as text, cells above the table"},
 		{"order-export", "Order export: mixed types, errors, two columns of one name, columns with none. One file loads and one fails"},
 		{"regional-sales", "Regional sales: three months that drift, and a fourth that has lost a column"},
-		{"regional-sales-strict", "Regional sales again, with every dropped row declared"},
 		{"stock-count", "Stock count: aisle headings, headers repeated, and the files that are not workbooks"},
-		{"stock-count-strict", "Stock count again, with every dropped row declared"},
 		{"depots", "Dashboard, first table of three on one sheet"},
 		{"incidents", "Dashboard, second table"},
 		{"carriers", "Dashboard, third table: a block for each region"},
@@ -79,19 +76,14 @@ func gallery() {
 	}
 	b.WriteString("## The other preview: the table alone\n\n`go run . preview finance-pack -table`\n\n")
 	block("finance-pack", true)
-	b.WriteString("## What the two rules for rows do when a file changes\n\n")
+	b.WriteString("## What happens when a file changes\n\n")
 	for _, c := range [][2]string{
 		{"no-customer-number", "A real sale arrives with no customer number"},
 		{"grand-total", "The total row is now called Grand total"},
 		{"new-column", "A new column, Discount, appears"},
 	} {
-		for _, n := range []string{"regional-sales", "regional-sales-strict"} {
-			if c[0] == "new-column" && n == "regional-sales-strict" {
-				continue
-			}
-			fmt.Fprintf(&b, "### %s: `%s`\n\n", c[1], n)
-			block(n, false, "extra/sales-"+c[0]+".xlsx")
-		}
+		fmt.Fprintf(&b, "### %s\n\n", c[1])
+		block("regional-sales", false, "extra/sales-"+c[0]+".xlsx")
 	}
 	os.WriteFile("GALLERY.md", b.Bytes(), 0o644)
 }

@@ -57,6 +57,9 @@ func (r *result) print(w io.Writer, table bool) {
 	if len(r.unread) > 0 {
 		p("  Not read: %s", strings.Join(r.unread, ", "))
 	}
+	for _, n := range r.notes {
+		p("  %s.", strings.TrimSuffix(n, "."))
+	}
 	p("")
 	if table {
 		r.table(w)

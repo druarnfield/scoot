@@ -2,7 +2,9 @@ source: ops_share
 files: "*stock-count-*.xlsx"
 excel:
   sheet: Count
-  keep_rows_with: [bin, item]
+  every_row_has: [bin, item]
+  drop_rows: [Total]
+  ends_at: Grand total
 columns:
   aisle: {heading_in: bin, like: Aisle *}
   bin: text

@@ -4,101 +4,23 @@ Written by `go run . gallery`. The settings and what they mean are in the README
 
 | Declaration | Lines under `excel:` | Columns listed |
 |---|---|---|
-| [finance-pack](#finance-pack) | 4 | 11 |
-| [finance-pack-strict](#finance-pack-strict) | 6 | 11 |
-| [depot-roster](#depot-roster) | 3 | 4 |
-| [department-budgets](#department-budgets) | 3 | 17 |
-| [order-export](#order-export) | 3 | 11 |
-| [regional-sales](#regional-sales) | 2 | 8 |
-| [regional-sales-strict](#regional-sales-strict) | 3 | 8 |
-| [stock-count](#stock-count) | 2 | 6 |
-| [stock-count-strict](#stock-count-strict) | 4 | 6 |
-| [depots](#depots) | 2 | 4 |
-| [incidents](#incidents) | 1 | 4 |
-| [carriers](#carriers) | 1 | 4 |
-| [price-list](#price-list) | 2 | 4 |
-| [freight-rates](#freight-rates) | 1 | 3 |
-| [payroll](#payroll) | 2 | 6 |
-| [rebates](#rebates) | 1 | 4 |
+| [finance-pack](#finance-pack) | 6 | 11 |
+| [depot-roster](#depot-roster) | 4 | 20 |
+| [department-budgets](#department-budgets) | 4 | 17 |
+| [order-export](#order-export) | 4 | 11 |
+| [regional-sales](#regional-sales) | 3 | 8 |
+| [stock-count](#stock-count) | 4 | 6 |
+| [depots](#depots) | 3 | 4 |
+| [incidents](#incidents) | 2 | 4 |
+| [carriers](#carriers) | 2 | 4 |
+| [price-list](#price-list) | 3 | 4 |
+| [freight-rates](#freight-rates) | 2 | 3 |
+| [payroll](#payroll) | 3 | 6 |
+| [rebates](#rebates) | 2 | 4 |
 
 ## finance-pack
 
 Finance pack: titles above, a header three rows deep, section headings, totals, footnotes.
-
-```yaml
-source: finance_share
-files: finance-pack-*.xlsx
-excel:
-  sheet: P&L
-  header_rows: 3
-  keep_rows_with: [code, account]
-  null_words: ["#DIV/0!"]
-columns:
-  section: {heading_in: code}
-  code: text
-  account: text
-  october_actual: {type: number, header: "* 20?? / Actual / £000"}
-  october_budget: {type: number, header: "* 20?? / Budget / £000"}
-  october_variance: {type: number, header: "* 20?? / Variance / £000"}
-  october_variance_pct: {type: number, header: "* 20?? / Variance / %"}
-  ytd_actual: {type: number, header: Year to date / Actual / £000}
-  ytd_budget: {type: number, header: Year to date / Budget / £000}
-  ytd_variance: {type: number, header: Year to date / Variance / £000}
-  ytd_variance_pct: {type: number, header: Year to date / Variance / %}
-target: stg.finance_pack
-strategy: full
-```
-
-```
-finance-pack-2026-10.xlsx, sheet "P&L"
-  10 rows read. The header is on rows 6 to 8.
-
-  COLUMNS
-  section               text      the heading above, in code                    Revenue
-  code                  text      B Code                                        4000
-  account               text      C Account                                     Wholesale
-  october_actual        number    D October 2026 / Actual / £000                1284.615
-  october_budget        number    E October 2026 / Budget / £000                1250
-  october_variance      number    F October 2026 / Variance / £000              34.615
-  october_variance_pct  number    G October 2026 / Variance / %                 0.0277
-  ytd_actual            number    I Year to date / Actual / £000                12410.2
-  ytd_budget            number    J Year to date / Budget / £000                12500
-  ytd_variance          number    K Year to date / Variance / £000              -89.8
-  ytd_variance_pct      number    L Year to date / Variance / %                 -0.0072
-
-     6  header
-     9  heading   Revenue
-    10  read      Revenue | 4000 | Wholesale | 1284.615 | 1250 | 34.615 | 0.0277 | 12410.2 | 12500 | -89.8 | -0.0072
-    11  read      Revenue | 4010 | Retail counters | 312.48 | 340 | -27.52 | -0.0809 | 3207.75 | 3400 | -192.25 | -0.…
-    12  read      Revenue | 4090 | Carriage recharged * | 41.07 | 0 | 41.07 | | 388.9 | 0 | 388.9 |
-    13  dropped   no code: Total revenue | 1,638 | 1,590 | 48 | 3.0% | 16,007 | 15,900 | 107 | 0.7%
-    14  blank
-    15  heading   Cost of sales
-    16  read      Cost of sales | 5000 | Goods for resale | -802.33 | -790 | -12.33 | -0.0156 | -7911.04 | -7900 | -1…
-    17  read      Cost of sales | 5010 | Freight inwards | -96.5 | -88 | -8.5 | -0.0966 | -915.625 | -880 | -35.625 |…
-    18  read      Cost of sales | 5050 | Stock written off | 0 | -5 | 5 | 1 | -61.2 | -50 | -11.2 | -0.224
-    19  dropped   no code: Total cost of sales | (899) | (883) | (16) | (1.8%) | (8,888) | (8,830) | (58) | (0.7%)
-    20  blank
-    21  dropped   no code: Gross profit | 739 | 707 | 32 | 4.6% | 7,119 | 7,070 | 49 | 0.7%
-    22  blank
-    23  heading   Overheads
-    24  read      Overheads | 6000 | Wages and salaries | -318.904 | -325 | 6.096 | 0.0188 | -3190.41 | -3250 | 59.59…
-    25  read      Overheads | 6100 | Rent, rates and ser… | -74.25 | -74.25 | 0 | 0 | -742.5 | -742.5 | 0 | 0
-    26  read      Overheads | 6200 | Vehicle leases | -38.115 | -36 | -2.115 | -0.0588 | -371.8 | -360 | -11.8 | -0.0…
-    27  read      Overheads | 6900 | Bad debts ** | 12.75 | 0 | 12.75 | | -4.1 | -20 | 15.9 | 0.795
-    28  dropped   no code: Total overheads | (419) | (435) | 17 | 3.8% | (4,309) | (4,373) | 64 | 1.5%
-    29  blank
-    30  dropped   no code: Operating profit | 321 | 272 | 49 | 18.1% | 2,810 | 2,698 | 113 | 4.2%
-    31  blank
-    32  dropped   a heading with no rows under it: * Restated from September. See note 4.
-    33  dropped   a heading with no rows under it: ** A credit in October: a balance written off in 2025 was paid.
-    34  blank
-    35  dropped   a heading with no rows under it: Source: general ledger, run 11/11/2026 17:42. Unaudited.
-```
-
-## finance-pack-strict
-
-Finance pack again, with every dropped row declared.
 
 ```yaml
 source: finance_share
@@ -179,13 +101,29 @@ files: depot-roster-*.xlsx
 excel:
   sheet: Roster
   header_rows: 2
-  keep_rows_with: [emp_no]
-  other_columns: load
+  every_row_has: [emp_no]
+  drop_rows: [On shift]
 columns:
   depot: {fill_down: true}
   team: {fill_down: true}
   emp_no: text
+  name: text
+  week_1_mon: text
+  week_1_tue: text
+  week_1_wed: text
+  week_1_thu: text
+  week_1_fri: text
+  week_1_sat: text
+  week_1_sun: text
+  week_2_mon: text
+  week_2_tue: text
+  week_2_wed: text
+  week_2_thu: text
+  week_2_fri: text
+  week_2_sat: text
+  week_2_sun: text
   hours: hours
+  notes: text
 target: stg.depot_roster
 strategy: full
 ```
@@ -215,20 +153,21 @@ depot-roster-2026-11.xlsx, sheet "Roster"
   week_2_sun  text      R Week 2 / Sun                                E
   hours       hours     S Hours                                       76
   notes       text      T Notes                                       Forklift licence expires 14…
+  Hidden in Excel, and read all the same: column emp_no.
 
      4  header
      6  read      Kelso Street | Inbound | 00417 | A. Trevanion | E | E | E | E | E | | | L | L | L | L | L | | | 76 |
      7  read      Kelso Street | Inbound | 00422 | R. Oduya | L | L | RDO | L | L | L | | E | E | RDO | E | E | E | |…
      8  read      Kelso Street | Inbound | 00980 | M. Castellan | AL | AL | AL | AL | AL | | | E | E | E | E | E | | …
    ...            2 more rows read
-    11  dropped   no emp_no: On shift | 3 | 3 | 3 | 4 | 3 | 2 | 1 | 4 | 4 | 4 | 5 | 4 | 2 | 1
+    11  dropped   "On shift": On shift | 3 | 3 | 3 | 4 | 3 | 2 | 1 | 4 | 4 | 4 | 5 | 4 | 2 | 1
     12  blank     to row 13
     14  header    repeated
     15  header    repeated
     16  read      Tarn Road | Inbound | 00388 | P. Lindqvist | E | E | E | E | E | | | E | E | E | E | E | | | 76 |
     17  read      Tarn Road | Inbound | 00731 | K. Abernethy | L | L | L | L | L | | | | | | | | | | 38 | Leaves 8 No…
     18  read      Tarn Road | Outbound | 01207 | D. Moreau | | L | L | L | L | L | | | L | L | L | L | L | | 76.5 |
-    19  dropped   no emp_no: On shift | 2 | 3 | 3 | 3 | 3 | 1 | 0 | 1 | 2 | 2 | 2 | 2 | 1 | 0
+    19  dropped   "On shift": On shift | 2 | 3 | 3 | 3 | 3 | 1 | 0 | 1 | 2 | 2 | 2 | 2 | 1 | 0
 ```
 
 ## department-budgets
@@ -240,7 +179,8 @@ source: finance_share
 files: department-budgets-*.xlsm
 excel:
   sheets: Budget - *
-  keep_rows_with: [item]
+  every_row_has: [item]
+  drop_rows: [TOTAL]
   null_words: [n/a, tbc, "-"]
 columns:
   department: {right_of: "Department:"}
@@ -294,7 +234,7 @@ department-budgets-2027.xlsm, sheet "Budget - Warehouse"
      8  read      Warehouse | CC-210 | Equipment | Racking repairs | | 350.25 | 350.25 | 350.25 | 350.25 | 350.25 | 9…
      9  read      Warehouse | CC-210 | Equipment | Shrink wrap and pal… | A. Trevanion | 1100 | 1100 | 1100 | 1100 | …
     10  blank     to row 17 nothing in the columns read, but P10 is "0"
-    18  dropped   no item: TOTAL
+    18  dropped   "TOTAL": TOTAL
 
 department-budgets-2027.xlsm, sheet "Budget - Transport"
   3 rows read. The header is on row 6.
@@ -324,7 +264,7 @@ department-budgets-2027.xlsm, sheet "Budget - Transport"
      8  read      Transport | CC-340 | Equipment | Tyres | D. Moreau | | 610 | 610 | 610 | 610 | 610 | 610 | 610 | 61…
      9  read      Transport | CC-340 | Equipment | Tail lift inspection | D. Moreau | | | | 1840 | | | | | | 1840 | |
     10  blank     to row 18 nothing in the columns read, but P10 is "0"
-    19  dropped   no item: TOTAL
+    19  dropped   "TOTAL": TOTAL
 
 department-budgets-2027.xlsm, sheet "Budget - IT "
   3 rows read. The header is on row 5.
@@ -354,7 +294,7 @@ department-budgets-2027.xlsm, sheet "Budget - IT "
      7  read      IT | CC-905 | Other | Licences | K. Abernethy | 2015 | 2015 | 2015 | 2015 | 2015 | 2015 | 2015 | 20…
      8  read      IT | CC-905 | Other | Credit from old sup… | K. Abernethy | -3250 | | | | | | | | | | |
      9  blank     to row 17 nothing in the columns read, but P9 is "0"
-    18  dropped   no item: TOTAL
+    18  dropped   "TOTAL": TOTAL
 ```
 
 ## order-export
@@ -366,7 +306,8 @@ source: shop_share
 files: order-export-*.xlsx
 excel:
   sheet: Export
-  keep_rows_with: [order_no]
+  every_row_has: [order_no]
+  ends_at_blank_row: true
   null_words: ["-", "NULL", "#N/A", "#REF!", "#VALUE!"]
 columns:
   order_no: text
@@ -404,6 +345,7 @@ order-export-bad-cells.xlsx, sheet "Export"
   paid        yes_no    J Paid                                        true
   ean         text      K EAN                                         9312350001234
   region      text      L (no header)                                 South
+  Hidden in Excel, and read all the same: rows 3, 10.
 
      1  header
      2  read      0010441 | 2026-11-02 | 2026-11-03 09:15:00 | Bramble Hardware | 12 | 4.5 | 54 | 54 | true | 9312350…
@@ -416,8 +358,8 @@ order-export-bad-cells.xlsx, sheet "Export"
      9  read      0010448 | 2026-11-05 | 2026-11-06 11:20:00 | Tidewater Chandlery | 1 | 310 | -310 | -310 | true | |…
     10  read      0010449 | 2026-11-05 | | Quill & Sons | | 18.99 | | | | 9312350004518 | North
     11  read      0010450 | 2026-11-06 | 2026-11-09 07:55:00 | Fennimore Café | 15 | 12 | 180 | 155.7 | true | 931235…
-    12  blank     to row 13
-    14  dropped   no order_no: #REF!
+    12  end       the table ends at the first blank row
+    13  below     rows 13 to 14 are below the end
 
 order-export-touched.xlsx, sheet "Export"
   10 rows read. The header is on row 1.
@@ -434,108 +376,20 @@ order-export-touched.xlsx, sheet "Export"
   paid        yes_no    J Paid                                        true
   ean         text      K EAN                                         9312350001234
   region      text      L (no header)                                 South
+  Hidden in Excel, and read all the same: rows 3, 5, 10.
 
      1  header
      2  read      0010441 | 2026-11-02 | 2026-11-03 09:15:00 | Bramble Hardware | 12 | 4.5 | 54 | 54 | true | 9312350…
      3  read      0010442 | 2026-11-02 | 2026-11-03 09:40:00 | Quill & Sons | 3 | 18.99 | 56.97 | 56.97 | true | 9312…
      4  read      0010443 | 2026-11-03 | 2026-11-04 14:05:00 | Oakhaven Stores | 20 | 1.25 | 25 | 25 | true | 9312350…
    ...            7 more rows read
-    12  blank     to row 13
-    14  dropped   no order_no: #REF!
+    12  end       the table ends at the first blank row
+    13  below     rows 13 to 14 are below the end
 ```
 
 ## regional-sales
 
 Regional sales: three months that drift, and a fourth that has lost a column.
-
-```yaml
-source: sales_share
-files: regional-sales-2026-*.xlsx
-excel:
-  sheet: [Sales, Sales ???-??]
-  keep_rows_with: [customer_no]
-columns:
-  region: text
-  customer_no: {header: [Cust No, Customer Number]}
-  customer: text
-  product: text
-  channel: {optional: true}
-  units: number
-  net_sales: {type: number, header: [Net Sales, Net Sales (£)]}
-  invoice_date: date
-target: stg.regional_sales
-strategy: append
-```
-
-```
-regional-sales-2026-09.xlsx, sheet "Sales"
-  8 rows read. The header is on row 4.
-
-  COLUMNS
-  region        text      A Region                                      North
-  customer_no   text      B Cust No                                     C0114
-  customer      text      C Customer                                    Quill & Sons
-  product       text      D Product                                     Twine, 500 m
-  channel       text      not in this file, loaded as null              
-  units         number    E Units                                       40
-  net_sales     number    F Net Sales                                   212
-  invoice_date  date      G Invoice Date                                2026-09-03
-
-     4  header
-     5  read      North | C0114 | Quill & Sons | Twine, 500 m | | 40 | 212 | 2026-09-03
-     6  read      North | C0114 | Quill & Sons | Hessian sack | | 120 | 354 | 2026-09-09
-     7  read      North | C0190 | Larkfield Mills | Twine, 500 m | | 15 | 79.5 | 2026-09-14
-   ...            5 more rows read
-    13  dropped   no customer_no: Total | 3,330.28
-
-regional-sales-2026-10.xlsx, sheet "Sales"
-  8 rows read. The header is on row 5.
-
-  COLUMNS
-  region        text      A Region                                      North
-  customer_no   text      B Cust No                                     C0114
-  customer      text      C Customer                                    Quill & Sons
-  product       text      D Product                                     Twine, 500 m
-  channel       text      E Channel                                     Counter
-  units         number    F Units                                       40
-  net_sales     number    G Net Sales                                   212
-  invoice_date  date      H Invoice Date                                2026-10-03
-
-     5  header
-     6  read      North | C0114 | Quill & Sons | Twine, 500 m | Counter | 40 | 212 | 2026-10-03
-     7  read      North | C0114 | Quill & Sons | Hessian sack | Online | 121 | 356.95 | 2026-10-09
-     8  read      North | C0190 | Larkfield Mills | Twine, 500 m | Counter | 17 | 90.1 | 2026-10-14
-   ...            5 more rows read
-    14  dropped   no customer_no: Total | 3,418.26
-
-regional-sales-2026-11.xlsx, sheet "Sales Nov-26"
-  8 rows read. The header is on row 5.
-
-  COLUMNS
-  region        text      B Region                                      North
-  customer_no   text      C Customer Number                             C0114
-  customer      text      D Customer                                    Quill & Sons
-  product       text      F Product                                     Twine, 500 m
-  channel       text      E Channel                                     Counter
-  units         number    H Units                                       40
-  net_sales     number    G Net Sales (£)                               212
-  invoice_date  date      A Invoice Date                                2026-11-03
-
-     5  header
-     6  read      North | C0114 | Quill & Sons | Twine, 500 m | Counter | 40 | 212 | 2026-11-03
-     7  read      North | C0114 | Quill & Sons | Hessian sack | Online | 122 | 359.9 | 2026-11-09
-     8  read      North | C0190 | Larkfield Mills | Twine, 500 m | Counter | 19 | 100.7 | 2026-11-14
-   ...            5 more rows read
-    14  dropped   no customer_no: 3,506.24 | Total
-
-regional-sales-2026-12.xlsx, sheet "Sales Dec-26"
-  FAILS, and nothing is loaded:
-  - units: no column is headed "units". The nearest header is on row 5, with 6 of 7 columns found. Every header there is another column's.
-```
-
-## regional-sales-strict
-
-Regional sales again, with every dropped row declared.
 
 ```yaml
 source: sales_share
@@ -632,75 +486,6 @@ source: ops_share
 files: "*stock-count-*.xlsx"
 excel:
   sheet: Count
-  keep_rows_with: [bin, item]
-columns:
-  aisle: {heading_in: bin, like: Aisle *}
-  bin: text
-  item: text
-  counted: number
-  system: number
-  difference: number
-target: stg.stock_count
-strategy: full
-```
-
-```
-stock-count-2026-10.xlsx, sheet "Count"
-  7 rows read. The header is on row 4.
-
-  COLUMNS
-  aisle       text      the heading above, in bin                     Aisle 01 - Ambient
-  bin         text      B Bin                                         01-A-1
-  item        text      C Item                                        Twine, 500 m
-  counted     number    D Counted                                     118
-  system      number    E System                                      120
-  difference  number    F Difference                                  -2
-
-     3  heading   Aisle 01 - Ambient
-     4  header
-     5  read      Aisle 01 - Ambient | 01-A-1 | Twine, 500 m | 118 | 120 | -2
-     6  read      Aisle 01 - Ambient | 01-A-2 | Hessian sack | 940 | 940 | 0
-     7  read      Aisle 01 - Ambient | 01-B-1 | Tea towel, linen | 0 | 6 | -6
-     8  dropped   no bin: Total | 1058 | 1066
-     9  blank
-    10  heading   Aisle 02 - Hardware
-    11  header    repeated
-    12  read      Aisle 02 - Hardware | 02-A-1 | Galvanised pail | 77 | 75 | 2
-    13  read      Aisle 02 - Hardware | 02-A-2 | Total Clean degreas… | 31 | 31 | 0
-    14  read      Aisle 02 - Hardware | 02-C-4 | Rope, 12 mm | | 14 |
-    15  dropped   no bin: Total | 108 | 120
-    16  blank
-    17  heading   Aisle 03 - Returns
-    18  header    repeated
-    19  read      Aisle 03 - Returns | 03-A-1 | Hessian sack | 12 | 0 | 12
-    20  dropped   no bin: Total | 12 | 0
-    21  blank
-    22  dropped   no item: Grand total | 1178 | 1186
-    23  blank
-    24  dropped   no item: Counted by: _______…
-
-stock-count-empty.xlsx
-  FAILS  the file is empty. It may still be being written.
-
-stock-count-really-html.xlsx
-  FAILS  this is a web page saved under the name of a workbook. Open it in Excel and save it as .xlsx.
-
-stock-count-truncated.xlsx
-  FAILS  the workbook is not whole: its end is missing. It may still be being copied.
-
-~$stock-count-2026-10.xlsx
-  passed over: the lock file Excel keeps while the workbook is open.
-```
-
-## stock-count-strict
-
-Stock count again, with every dropped row declared.
-
-```yaml
-source: ops_share
-files: "*stock-count-*.xlsx"
-excel:
-  sheet: Count
   every_row_has: [bin, item]
   drop_rows: [Total]
   ends_at: Grand total
@@ -771,6 +556,7 @@ source: ops_share
 files: operations-dashboard-*.xlsx
 excel:
   range: B:E
+  every_row_has: [depot, orders]
   ends_at: All depots
 columns:
   depot: text
@@ -808,6 +594,7 @@ source: ops_share
 files: operations-dashboard-*.xlsx
 excel:
   range: G:J
+  every_row_has: [ref]
 columns:
   ref: text
   raised: date
@@ -844,6 +631,7 @@ source: ops_share
 files: operations-dashboard-*.xlsx
 excel:
   range: B:D
+  every_row_has: [parcels]
 columns:
   region: {heading_in: carrier}
   carrier: text
@@ -888,7 +676,8 @@ source: sales_share
 files: price-list-*.xlsx
 excel:
   excel_table: PriceList
-  keep_rows_with: [description]
+  every_row_has: [description]
+  drop_rows: [Items]
 columns:
   sku: text
   description: text
@@ -913,7 +702,7 @@ price-list-1904.xlsx, sheet "Price list"
      5  read      HS-001 | Hessian sack | 2.95 | 2026-07-01
      6  read      GP-010 | Galvanised pail | 12.49 | 2026-09-14
    ...            2 more rows read
-     9  dropped   no description: Items | 5
+     9  dropped   "Items": Items | 5
 ```
 
 ## freight-rates
@@ -925,6 +714,7 @@ source: sales_share
 files: price-list-*.xlsx
 excel:
   named_range: FreightRates
+  every_row_has: [zone, rate]
 columns:
   zone: text
   up_to_kg: number
@@ -958,7 +748,8 @@ source: payroll_share
 files: payroll-*.xlsx
 excel:
   password: {env: PAYROLL_PASSWORD}
-  keep_rows_with: [name]
+  every_row_has: [name]
+  drop_rows: [Total]
 columns:
   emp_no: text
   name: text
@@ -987,7 +778,7 @@ payroll-2026-10-protected-agile.xlsx, sheet "Payroll"
      5  read      00422 | R. Oduya | 2026-10-30 | 3480 | 811.95 | 2668.05
      6  read      00980 | M. Castellan | 2026-10-30 | 2755.1 | 588.02 | 2167.08
    ...            2 more rows read
-     9  dropped   no name: Total | 16568.16 | 3856.88 | 12711.28
+     9  dropped   "Total": Total | 16568.16 | 3856.88 | 12711.28
 
 payroll-2026-10-protected.xlsx, sheet "Payroll"
   5 rows read. The header is on row 3.
@@ -1005,7 +796,7 @@ payroll-2026-10-protected.xlsx, sheet "Payroll"
      5  read      00422 | R. Oduya | 2026-10-30 | 3480 | 811.95 | 2668.05
      6  read      00980 | M. Castellan | 2026-10-30 | 2755.1 | 588.02 | 2167.08
    ...            2 more rows read
-     9  dropped   no name: Total | 16568.16 | 3856.88 | 12711.28
+     9  dropped   "Total": Total | 16568.16 | 3856.88 | 12711.28
 ```
 
 ## rebates
@@ -1017,6 +808,7 @@ source: finance_share
 files: rebates-*.xlsx
 excel:
   sheet: Rebates
+  every_row_has: [customer]
 columns:
   customer: text
   sales: number
@@ -1079,42 +871,16 @@ finance-pack-2026-10.xlsx, sheet "P&L"
 
   ROWS NOT READ
   heading                           rows 9, 15, 23                     Revenue
-  no code                           rows 13, 19, 21, 28, 30            Total revenue | 1,638 | 1,590 | 48 | 3.0% | 1…
-  blank                             rows 14, 20, 22, 29, 31, 34
-  a heading with no rows under it   rows 32, 33, 35                    * Restated from September. See note 4.
+  "Total *"                         rows 13, 19, 28                    Total revenue | 1,638 | 1,590 | 48 | 3.0% | 1…
+  blank                             rows 14, 20, 22, 29
+  "Gross profit"                    rows 21                            Gross profit | 739 | 707 | 32 | 4.6% | 7,119 …
+  the table ends at "Operating profit"  rows 30                            Operating profit | 321 | 272 | 49 | 18.1% | 2…
+  below                             rows 31
 ```
 
-## What the two rules for rows do when a file changes
+## What happens when a file changes
 
-### A real sale arrives with no customer number: `regional-sales`
-
-```
-sales-no-customer-number.xlsx, sheet "Sales"
-  7 rows read. The header is on row 5.
-
-  COLUMNS
-  region        text      A Region                                      North
-  customer_no   text      B Cust No                                     C0114
-  customer      text      C Customer                                    Quill & Sons
-  product       text      D Product                                     Twine, 500 m
-  channel       text      E Channel                                     Counter
-  units         number    F Units                                       40
-  net_sales     number    G Net Sales                                   212
-  invoice_date  date      H Invoice Date                                2026-10-03
-
-     5  header
-     6  read      North | C0114 | Quill & Sons | Twine, 500 m | Counter | 40 | 212 | 2026-10-03
-     7  read      North | C0114 | Quill & Sons | Hessian sack | Online | 121 | 356.95 | 2026-10-09
-     8  read      North | C0190 | Larkfield Mills | Twine, 500 m | Counter | 17 | 90.1 | 2026-10-14
-     9  dropped   no customer_no: South | Bramble Hardware | Galvanised pail | Phone | 24 | 299.76 | 4-Oct-26
-    10  read      South | C0022 | Bramble Hardware | Hessian sack | Phone | 61 | 179.95 | 2026-10-17
-    11  read      East | C0301 | Pemberley Garden Ce… | Galvanised pail | Online | 50 | 624.5 | 2026-10-21
-    12  read      East | C0318 | Fennimore Café | Tea towel, linen | Online | 200 | 1190 | 2026-10-22
-    13  read      West | C0407 | Tidewater Chandlery | Rope, 12 mm | Counter | 10 | 465 | 2026-10-27
-    14  dropped   no customer_no: Total | 3,418.26
-```
-
-### A real sale arrives with no customer number: `regional-sales-strict`
+### A real sale arrives with no customer number
 
 ```
 sales-no-customer-number.xlsx, sheet "Sales"
@@ -1145,31 +911,7 @@ sales-no-customer-number.xlsx, sheet "Sales"
     14  dropped   "Total": Total | 3,418.26
 ```
 
-### The total row is now called Grand total: `regional-sales`
-
-```
-sales-grand-total.xlsx, sheet "Sales"
-  8 rows read. The header is on row 5.
-
-  COLUMNS
-  region        text      A Region                                      North
-  customer_no   text      B Cust No                                     C0114
-  customer      text      C Customer                                    Quill & Sons
-  product       text      D Product                                     Twine, 500 m
-  channel       text      E Channel                                     Counter
-  units         number    F Units                                       40
-  net_sales     number    G Net Sales                                   212
-  invoice_date  date      H Invoice Date                                2026-10-03
-
-     5  header
-     6  read      North | C0114 | Quill & Sons | Twine, 500 m | Counter | 40 | 212 | 2026-10-03
-     7  read      North | C0114 | Quill & Sons | Hessian sack | Online | 121 | 356.95 | 2026-10-09
-     8  read      North | C0190 | Larkfield Mills | Twine, 500 m | Counter | 17 | 90.1 | 2026-10-14
-   ...            5 more rows read
-    14  dropped   no customer_no: Grand total | 3,418.26
-```
-
-### The total row is now called Grand total: `regional-sales-strict`
+### The total row is now called Grand total
 
 ```
 sales-grand-total.xlsx, sheet "Sales"
@@ -1196,7 +938,7 @@ sales-grand-total.xlsx, sheet "Sales"
     14  FAILS     no customer_no: Grand total | 3,418.26
 ```
 
-### A new column, Discount, appears: `regional-sales`
+### A new column, Discount, appears
 
 ```
 sales-new-column.xlsx, sheet "Sales"
@@ -1218,6 +960,6 @@ sales-new-column.xlsx, sheet "Sales"
      7  read      North | C0114 | Quill & Sons | Hessian sack | Online | 121 | 356.95 | 2026-10-09
      8  read      North | C0190 | Larkfield Mills | Twine, 500 m | Counter | 17 | 90.1 | 2026-10-14
    ...            5 more rows read
-    14  dropped   no customer_no: Total | 3,418.26
+    14  dropped   "Total": Total | 3,418.26
 ```
 

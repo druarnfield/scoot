@@ -3,7 +3,9 @@ files: finance-pack-*.xlsx
 excel:
   sheet: P&L
   header_rows: 3
-  keep_rows_with: [code, account]
+  every_row_has: [code, account]
+  drop_rows: [Total *, Gross profit]
+  ends_at: Operating profit
   null_words: ["#DIV/0!"]
 columns:
   section: {heading_in: code}

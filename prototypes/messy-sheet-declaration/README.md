@@ -15,21 +15,21 @@ go run . extra && go run . gallery       # makes the changed files, writes GALLE
 
 ## The idea
 
+This is the form the owner settled on. The first commit on this branch (`82bbf8e`) also has what was turned down: `keep_rows_with`, which dropped a row silently, `header_row`, `cell` and `other_columns`.
+
 The `columns` list is the table: each line is a column of the target and says where it comes from. The header is wherever a row (or `header_rows` of them) holds every column listed, so no row number is written and a header that moves down is still found. `excel:` says only which sheet, and which rows count.
 
 | Under `excel:` | |
 |---|---|
 | `sheet` | The one sheet to read, by name or pattern; a list gives other names it may have. Two matches fail |
-| `sheets` | Every sheet that matches |
+| `sheets` | Every sheet that matches. A pattern passes over a hidden sheet, here and in `sheet` |
 | `excel_table`, `named_range`, `range` | Where to look |
 | `header_rows` | How many rows deep the header is; joined top to bottom with ` / ` |
-| `header_row` | Pins the header to a row (no workbook needed it) |
-| `keep_rows_with` | Only rows with these columns filled are data; others are dropped |
-| `every_row_has` | A row without these **fails**, unless `drop_rows` names it |
+| `every_row_has` | Must be given. A row without these columns filled **fails**, unless a rule below drops it |
 | `drop_rows` | Texts: a row with such a cell is dropped |
 | `ends_at` | A text: its row and all below are not read. Not finding it fails |
+| `ends_at_blank_row: true` | The first blank row ends the table |
 | `null_words` | Texts read as null, Excel's errors included |
-| `other_columns: load` | Also load headed columns not listed, as text |
 | `password` | `{env: NAME}` |
 
 | On a column | |
@@ -40,12 +40,12 @@ The `columns` list is the table: each line is a column of the target and says wh
 | `optional` | May be missing, and is then null |
 | `fill_down` | A blank takes the value above |
 | `heading_in`, `like` | The section heading above: a row where only that column is filled |
-| `right_of`, `cell` | A cell above the table |
+| `right_of` | The value beside a label above the table |
 | `formats` | How dates typed as text are written, in Excel's words |
 
 Texts take Excel's own wildcards: `*`, `?`, and `~` before either.
 
-Rules nothing declares: a row that repeats the header is dropped; text is trimmed, and read as shown (10442 shown as 0010442 keeps its noughts); a number is read as stored; an Excel error fails unless it is a null word.
+Rules nothing declares: hidden rows and columns are read, and the preview says so; a row that repeats the header is dropped; text is trimmed, and read as shown (10442 shown as 0010442 keeps its noughts); a number is read as stored; an Excel error fails unless it is a null word.
 
 ## Not in it
 

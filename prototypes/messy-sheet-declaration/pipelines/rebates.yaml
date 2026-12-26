@@ -2,6 +2,7 @@ source: finance_share
 files: rebates-*.xlsx
 excel:
   sheet: Rebates
+  every_row_has: [customer]
 columns:
   customer: text
   sales: number

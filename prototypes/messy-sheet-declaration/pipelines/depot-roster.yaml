@@ -3,12 +3,28 @@ files: depot-roster-*.xlsx
 excel:
   sheet: Roster
   header_rows: 2
-  keep_rows_with: [emp_no]
-  other_columns: load
+  every_row_has: [emp_no]
+  drop_rows: [On shift]
 columns:
   depot: {fill_down: true}
   team: {fill_down: true}
   emp_no: text
+  name: text
+  week_1_mon: text
+  week_1_tue: text
+  week_1_wed: text
+  week_1_thu: text
+  week_1_fri: text
+  week_1_sat: text
+  week_1_sun: text
+  week_2_mon: text
+  week_2_tue: text
+  week_2_wed: text
+  week_2_thu: text
+  week_2_fri: text
+  week_2_sat: text
+  week_2_sun: text
   hours: hours
+  notes: text
 target: stg.depot_roster
 strategy: full

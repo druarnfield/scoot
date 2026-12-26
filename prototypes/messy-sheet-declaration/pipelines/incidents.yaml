@@ -2,6 +2,7 @@ source: ops_share
 files: operations-dashboard-*.xlsx
 excel:
   range: G:J
+  every_row_has: [ref]
 columns:
   ref: text
   raised: date

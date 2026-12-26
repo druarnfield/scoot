@@ -2,7 +2,8 @@ source: sales_share
 files: regional-sales-2026-*.xlsx
 excel:
   sheet: [Sales, Sales ???-??]
-  keep_rows_with: [customer_no]
+  every_row_has: [customer_no]
+  drop_rows: [Total]
 columns:
   region: text
   customer_no: {header: [Cust No, Customer Number]}

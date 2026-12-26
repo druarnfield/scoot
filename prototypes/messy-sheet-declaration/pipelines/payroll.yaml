@@ -2,7 +2,8 @@ source: payroll_share
 files: payroll-*.xlsx
 excel:
   password: {env: PAYROLL_PASSWORD}
-  keep_rows_with: [name]
+  every_row_has: [name]
+  drop_rows: [Total]
 columns:
   emp_no: text
   name: text
