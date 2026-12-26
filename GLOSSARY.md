@@ -89,7 +89,7 @@ How far below the watermark a merge's extract starts, in the watermark's own uni
 _Avoid_: Lookback, grace period; "window" (that is group replace's, and counts periods)
 
 **Late row**:
-A row that appears at the source, new or changed, with a watermark value below the one already recorded. One later than the overlap is not read, and one that the overlap merely reads again is not late.
+A row that appears at the source, new or changed, with a watermark value below the one already recorded. One later than the overlap is read only by a sweep, and one that is merely read again is not late.
 _Avoid_: Straggler, out-of-order row
 
 **Window**:
@@ -121,6 +121,10 @@ _Avoid_: Schema (a schema is the SQL Server namespace a target sits in), DDL, ta
 **Load table**:
 The table a pipeline run fills on the SQL Server instance before it changes its target. It exists only for the length of that pipeline run.
 _Avoid_: Staging table (the extract is held in an extract table before it is sent), temp table, shadow table
+
+**Key table**:
+The table a sweep fills beside the load table with the key columns and the watermark column of every source row, to compare them with the target. It exists only for the length of that pipeline run.
+_Avoid_: Sweep table, shadow table
 
 **Extract table**:
 The DuckDB table that holds a pipeline run's extract from the extract stage until the load stage has sent it.

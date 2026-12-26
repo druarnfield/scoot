@@ -76,6 +76,8 @@ type Subject struct {
 	FullRefresh, Reread bool
 	// RereadFrom is the value a reread starts from; empty when none was given.
 	RereadFrom string
+	// Sweep says a sweep was asked for.
+	Sweep bool
 	// ColumnsOnly says no row will be read. The source query is then closed
 	// once its columns are read, and there is no Extract.
 	ColumnsOnly bool
@@ -99,6 +101,9 @@ type Facts struct {
 	// StartAt has Extract read only from a value of one column on; nil when
 	// Extract is.
 	StartAt func(source.Start) error
+	// AlsoRead has Extract read ranges of that column as well, once StartAt
+	// was called; nil when Extract is.
+	AlsoRead func([]source.Range) error
 	// query is the source query, once its columns are read.
 	query *extract.SourceQuery
 }
@@ -129,6 +134,7 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 		Pipeline: s.Pipeline.Name, Strategy: file.Strategy, ClusteredIndex: file.ClusteredIndex,
 		Overrides: overrides(file), Rename: file.Rename, CreateSchemas: s.CreateSchemas,
 		Protected: file.Protected, FullRefresh: s.FullRefresh, Reread: s.Reread, RereadFrom: s.RereadFrom,
+		Sweep: s.Sweep, Newest: file.Strategy == project.StrategyMerge && file.DuplicateKeys == project.DuplicatesNewest,
 		Source: plan.Source{
 			Name: s.Source.Name, Type: s.Source.Type, Object: read(s.Pipeline), Query: file.Table == "", Chunked: file.Chunks != nil,
 			Unreachable: s.Unreachable,
@@ -261,7 +267,7 @@ func (f *Facts) readSource(ctx context.Context, s Subject) {
 		query.Close()
 		return
 	}
-	f.Extract, f.StartAt = query.Extract, query.StartAt
+	f.Extract, f.StartAt, f.AlsoRead = query.Extract, query.StartAt, query.AlsoRead
 }
 
 // takeColumns gives an MDX extract with no row the columns it lacks, which no

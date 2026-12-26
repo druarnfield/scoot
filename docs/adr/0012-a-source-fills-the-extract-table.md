@@ -32,3 +32,20 @@ The alternative was to give the value with the source query when it is opened. I
 *Added 22 December 2026. Decided with the owner.*
 
 The interface names four failures the engine acts on: could not connect, the login was refused, there is no such source object, and the read reached its time limit. Which errors of go-ora and go-mssqldb are each, how they are worded, and that Oracle and SQL Server sources remember a refused login for the run from their cutovers, are in ADR 0018. Only an SSAS source sets a time limit, so neither driver has an error for the fourth.
+
+## Amendment: the read of a table may name fewer columns, and read ranges besides a start
+
+*Added 26 December 2026 (#321, #322).*
+
+A sweep (`run --sweep`) reads the key columns and the watermark column of every row of a table or a query before the ordinary read, and then has the ordinary read take in the ranges of the watermark column that hold what the target lacks. So between opening a source query and extracting from it, the engine may ask two more things of it:
+
+- **To read only the columns it names.** The columns the source query returns are then those, in the source's order.
+- **To read ranges of the start's column as well,** once it has been told where to start. Each range has both ends included. The extract is still one statement: the rows from the start on, the rows with no value in the column, and the rows inside any range.
+
+Both are written by the kind, in the source's own SQL, into the SELECT scoot generates for a table or around a query (ADR 0016). The ends of a range are values scoot read, and a read can cut a value down or round it. So the kind writes the low end as it writes a start, never above the row it came from, and the high end never below: a `datetime2(7)` and an Oracle timestamp of more than six digits take in the digits the read cut off, and an Oracle `NUMBER` with no precision takes in what the read rounded away. Still no rows cross the interface.
+
+- **Every source query whose SELECT scoot generates offers them:** the read of a table, and that of a query opened to be told where to start, which is the source of a SELECT of scoot's (added by #323). A query sent as written offers neither, as it offers no start.
+- **An SSAS source offers neither,** for the reason it offers no start: scoot never adds to a DAX or MDX statement. No pipeline of an SSAS source can declare a watermark, so there is nothing a sweep would compare there, and it has no effect on one.
+- **The key read goes through a second connection,** opened as the first is: one connection carries one extract.
+
+The alternative was to fetch the rows that were found by a list of their keys. The owner turned it down (#321, section 3): a list of keys has to be written in each source's SQL for every key type, meets limits such as Oracle's 1,000 values in a list, and is compared by the source's collation and not the target's.

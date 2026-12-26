@@ -32,6 +32,7 @@ A migration is a fixed list of T-SQL statements. `run` alone applies the missing
 | Drop a column whose value is held elsewhere for every old row, or that nothing reads | Edit a released migration |
 
 - **A column added later is empty for old rows.** It means "not recorded": never show it as a zero or a guess. Give the column a line in `notRecorded` (`internal/state/status.go`), which says when the value applies: that is how `status` tells "not recorded" from "does not apply".
+- **A column that no older engine could have filled needs no line there,** and says why in a comment: what a sweep found is empty only where no comparison was made, or where the pipeline run did not succeed.
 - **A run record column is in practice permanent,** and so is its meaning, because `status` shows it.
 - **Name every constraint and index.** A name SQL Server makes up differs in every database.
 - **An index is chosen by measurement** and serves a query by name: [The run record's indexes](run-record-indexes.md).
@@ -42,6 +43,17 @@ A migration is a fixed list of T-SQL statements. `run` alone applies the missing
 - **Other runs wait for a migration for one minute at most** when they start, and for `lock_wait_seconds` in a pipeline run, and then fail. `plan`, `status` and `doctor` wait for `lock_wait_seconds`, at least 5 seconds. An index on a large run record may take that long to build: [how long, and at what size](run-record-indexes.md#how-long-the-migration-takes). So the release notes say when a migration builds one.
 
 **A migration is open until its checksum is recorded,** which is done [before the first release that holds it](releasing.md#closing-a-migration). Changes go into the open one, and a new one is started only when every one before it is closed. Until the open one is closed, **no build of `main` runs against a real environment**: a state schema already at its version would never gain what is added to it afterwards.
+
+## The migrations so far
+
+| | Brings | State |
+|---|---|---|
+| 1 | The four tables of v0.1.0 | Closed |
+| 2 | The records foundation (#265): what a pipeline run declares and reads, the definition history, the run record's indexes | Closed |
+| 3 | Merge past a watermark (#286): the load state, a merge's key, what it read and how late its rows were, whether a reread was asked for | Closed |
+| 4 | Sweep (#321): whether a sweep was asked for, on `runs`, and on `pipeline_runs` the rows compared, missing, different and no longer at the source, the number of ranges, and how long the key read and the comparison took | **Open**, until the last ticket of #321 |
+
+**Migration 4 adds columns only:** one with a default, six that are nullable. It builds no index, adds no kind and no format, and adds no name stored as a value. Its values only inform, so no run reads one back. While it is open, a change to scoot's records joins it, and the rule above holds: no build of `main` runs against a real environment.
 
 ## The fingerprint of the declaration
 

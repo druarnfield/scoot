@@ -4,6 +4,7 @@
   "full_refresh": true,
   "reread": false,
   "reread_from": null,
+  "sweep": false,
   "run_key": "nightly 2026-12-18",
   "state_schema_exists": false,
   "summary": {
@@ -55,7 +56,8 @@
       "warnings": [],
       "block": null,
       "skip": null,
-      "watermark": null
+      "watermark": null,
+      "sweep": null
     },
     {
       "pipeline": "fact_activity",
@@ -80,7 +82,8 @@
         "message": "the schema of dw.fact.activity does not exist and the environment's create_schemas is false: create the schema, or set create_schemas to true"
       },
       "skip": null,
-      "watermark": null
+      "watermark": null,
+      "sweep": null
     },
     {
       "pipeline": "legacy_customers",
@@ -105,7 +108,8 @@
         "message": "dw.dbo.customers exists and scoot has no record of creating it; scoot writes only to targets it created: drop or rename the table, or give the pipeline another target"
       },
       "skip": null,
-      "watermark": null
+      "watermark": null,
+      "sweep": null
     }
   ]
 }

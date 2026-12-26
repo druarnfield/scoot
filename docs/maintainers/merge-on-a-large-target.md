@@ -1,6 +1,6 @@
 # Merge on a large target
 
-For the contributor who changes how a merge works, or the advice about it. It says what a merge into ten million rows takes beside `full`, what the indexes at the target and at the source are worth, and how to measure again. [The authoring guide's advice](../authoring.md#when-merge-is-worth-it-and-which-indexes-to-have) rests on these figures: change them together (#299).
+For the contributor who changes how a merge works, or the advice about it. It says what a merge into ten million rows takes beside `full`, what the indexes at the target and at the source are worth, and how to measure again. [A sweep](#a-sweep-as-the-table-grows) has been measured up to a million rows only. [The authoring guide's advice](../authoring.md#when-merge-is-worth-it-and-which-indexes-to-have) rests on these figures: change them together (#299).
 
 ## What the figures say
 
@@ -25,7 +25,8 @@ That is all of it, and takes hours. Without variables, `make measure-merge` trie
 | `ROWS` | 100,000 | Rows of the source and the target, a multiple of 10,000 |
 | `ROUNDS` | 1 | How often each case is counted, after a first time that is not. 0 counts that first time alone |
 | `CHANGED` | all | The percentages to measure, of `0.1 1 10`, and `100` for the newest version of each key |
-| `MEASURE` | `IntoATarget/plain,_scattered` | A `go test -run` pattern: `IntoATarget`, `BesideFull`, `KeepingTheNewest`, `ReadOfASQLServerSource`, `ReadOfAnOracleSource`, or a case within one, such as `IntoATarget/tested,_scattered/index_on_the_key` |
+| `MEASURE` | `IntoATarget/plain,_scattered` | A `go test -run` pattern: `IntoATarget`, `BesideFull`, `KeepingTheNewest`, `ReadOfASQLServerSource`, `ReadOfAnOracleSource`, `UnderASweep`, or a case within one, such as `IntoATarget/tested,_scattered/index_on_the_key` |
+| `MEASURE_LIMIT` | 12h | How long it may go on. A minute before the end the run under way is cancelled, and the measurement drops its databases and fails |
 
 - **The memory needs a set of test databases of its own,** which `DATABASE_SET=2` is. Give both on every `make` call: without the memory, `make` stops, because it would put the server back to 3 GB.
 - **It stops on a server that is too small:** one with less memory than eight times the table. Such a server times its disk.
@@ -167,8 +168,125 @@ The same target on SQL Server 2019 held to 3 GB, of which it gave itself 2 GB, f
 
 The heap was quicker here at 10% than with 16 GB, which more memory cannot explain. It shows how far the machine alone moves these times.
 
+## A sweep as the table grows
+
+A small trial, up to a million rows, to find what a sweep costs before anything large is measured (#330). `make measure-sweep` repeats it:
+
+```sh
+SCOOT_TEST_MSSQL_MEMORY_MB=16384 make measure-sweep DATABASE_SET=2
+```
+
+It measures 150,000, 500,000 and 1,000,000 rows, each with a key of whole numbers and with a key of text: six measurements, one after the other, which took 8 to 15 minutes each and 67 in all. Each stops by itself after 30. `ROWS="150000 500000"` and `ROUNDS=1` make it shorter. One size and one target by itself is `make measure-merge MEASURE=UnderASweep/order_code/index_on_the_key ROWS=1000000`.
+
+**The trial's figures below were measured on commit `9be383a`, before the comparison also chose the ranges to read again (#324) and before the rows the source no longer has were counted (#325):** the command now measures the sweep as it is, with both, so its figures will differ from these.
+
+### What the trial says
+
+- **A sweep that finds nothing takes a time that grows no faster than the rows,** up to a million. There it took 5 to 9 seconds, and the whole run 6 to 11, where an ordinary run took 1 to 2.5. For 6.7 times the rows the comparison read 4.1 to 4.5 times the pages.
+- **One statement did not, and is mended.** The comparison of the key table with the target could read a heap once for each row it found ([below](#the-comparison-that-read-a-heap-for-each-row)).
+- **The comparison is the largest part of a sweep in most cases,** and the test for one row for each key the next. The read and the fill of the key table took under 2 seconds together at a million rows in most.
+- **Scattered rows cost most, and not in the sweep.** The one range takes in nearly the whole table, and the delete of the rows the target already holds then took 13 to 16 of the 32 to 39 seconds. It reads a little over a page for each row it deletes.
+- **The target was locked for 0.5 to 0.9 seconds with 1% found together,** and 0.7 to 2.3 with 1% scattered.
+
+### How the trial was made
+
+- **The orders, the harness and the server are those of the merge.** The ordinary read takes in the last 0.1% of the rows, by an overlap. The sweep reads one range.
+- **Each case first changes the target:** 1% of the rows deleted, next to each other by the watermark as after an outage, or evenly over the table; or 1% next to each other given an older watermark, as before a change. The sweep loads them again.
+- **Three rounds,** after one sweep that is not counted and makes the target's statistics. The figures are the middle one, with the least and the most, in seconds. "The rest" is DuckDB's check and scoot itself.
+- **The machine was busy.** Other tests ran on it: its load average was 8 to 68, with 23 in the middle, on 16 processors. It was busiest at 150,000 rows, which is why some times there are longer than at 500,000. **Go by the pages and the processor time for how a part grows,** and compare two times only where they are far apart.
+
+### Nothing missing
+
+| Key and target | Rows | Key read | Key table filled | One row for each key | Comparison | The rest | The sweep | Locked | Whole run |
+|---|---|---|---|---|---|---|---|---|---|
+| Whole numbers, heap | 150,000 | 0.619 (0.113 to 0.709) | 1.29 (0.36 to 3.41) | 0.97 (0.58 to 1.90) | 2.46 (1.26 to 5.57) | 1.14 (0.38 to 1.51) | 6.85 (2.69 to 12.73) | 0.320 (0.199 to 0.340) | 8.93 (4.80 to 21.07) |
+| Whole numbers, heap | 500,000 | 0.276 (0.231 to 0.373) | 0.450 (0.320 to 0.459) | 0.75 (0.62 to 1.65) | 1.81 (1.31 to 2.57) | 0.235 (0.168 to 0.461) | 3.55 (2.75 to 5.37) | 0.295 (0.142 to 0.526) | 4.72 (3.65 to 6.72) |
+| Whole numbers, heap | 1,000,000 | 0.756 (0.488 to 0.765) | 1.17 (0.50 to 1.80) | 2.31 (1.25 to 4.80) | 4.69 (2.25 to 5.05) | 0.294 (0.205 to 0.616) | 7.42 (6.84 to 12.70) | 0.435 (0.217 to 0.706) | 9.08 (8.94 to 19.34) |
+| Whole numbers, index | 150,000 | 0.101 (0.098 to 0.254) | 0.397 (0.163 to 0.534) | 0.94 (0.51 to 2.14) | 4.53 (0.76 to 5.42) | 0.826 (0.130 to 0.986) | 7.98 (1.67 to 8.15) | 0.074 (0.049 to 0.693) | 12.54 (2.33 to 12.79) |
+| Whole numbers, index | 500,000 | 0.291 (0.265 to 0.305) | 0.304 (0.284 to 0.416) | 0.863 (0.604 to 0.972) | 1.52 (1.50 to 2.72) | 0.466 (0.278 to 0.590) | 3.65 (3.28 to 4.45) | 0.088 (0.076 to 0.246) | 4.85 (4.32 to 5.25) |
+| Whole numbers, index | 1,000,000 | 0.528 (0.521 to 0.744) | 0.79 (0.36 to 1.50) | 1.63 (1.18 to 1.84) | 1.54 (1.38 to 1.80) | 0.474 (0.191 to 0.966) | 4.57 (4.25 to 6.63) | 0.086 (0.084 to 0.130) | 5.63 (5.32 to 7.82) |
+| Text, heap | 150,000 | 0.160 (0.136 to 0.196) | 0.23 (0.22 to 1.79) | 0.68 (0.64 to 2.41) | 3.35 (1.72 to 4.98) | 0.346 (0.195 to 0.533) | 4.74 (2.95 to 9.91) | 0.223 (0.149 to 0.279) | 6.09 (4.40 to 15.79) |
+| Text, heap | 500,000 | 0.480 (0.418 to 0.697) | 0.742 (0.476 to 0.784) | 1.74 (0.80 to 5.62) | 2.41 (1.45 to 7.04) | 0.344 (0.286 to 0.435) | 5.09 (4.74 to 13.90) | 0.389 (0.257 to 0.998) | 8.63 (6.26 to 15.85) |
+| Text, heap | 1,000,000 | 0.931 (0.909 to 0.982) | 0.683 (0.510 to 0.847) | 2.34 (1.91 to 3.93) | 3.86 (1.40 to 8.21) | 0.258 (0.173 to 0.397) | 9.40 (5.81 to 12.14) | 0.276 (0.251 to 0.396) | 10.93 (7.41 to 14.81) |
+| Text, index | 150,000 | 0.163 (0.135 to 0.180) | 0.246 (0.196 to 0.275) | 0.87 (0.77 to 1.68) | 1.91 (1.80 to 3.41) | 0.170 (0.150 to 0.172) | 4.08 (3.26 to 4.79) | 0.079 (0.052 to 0.101) | 4.64 (4.10 to 5.85) |
+| Text, index | 500,000 | 1.33 (0.72 to 1.54) | 1.14 (0.76 to 1.38) | 1.61 (1.42 to 2.68) | 5.42 (4.78 to 9.08) | 0.470 (0.382 to 0.740) | 9.97 (9.36 to 14.14) | 0.100 (0.070 to 0.134) | 12.33 (11.66 to 17.83) |
+| Text, index | 1,000,000 | 0.96 (0.90 to 1.15) | 0.59 (0.56 to 1.25) | 1.25 (1.23 to 2.06) | 2.70 (1.39 to 7.09) | 0.304 (0.260 to 0.629) | 5.73 (4.66 to 11.93) | 0.120 (0.086 to 0.189) | 6.61 (5.55 to 13.60) |
+
+The whole of an ordinary run on the same targets:
+
+| Key and target | 150,000 | 500,000 | 1,000,000 |
+|---|---|---|---|
+| Whole numbers, heap | 1.36 (1.15 to 3.19) | 1.65 (1.62 to 3.25) | 2.42 (1.28 to 2.89) |
+| Whole numbers, index | 1.59 (0.74 to 3.12) | 1.42 (1.11 to 1.50) | 1.14 (0.91 to 1.87) |
+| Text, heap | 0.93 (0.89 to 2.75) | 5.49 (1.62 to 7.57) | 2.46 (2.12 to 2.47) |
+| Text, index | 0.834 (0.775 to 0.991) | 2.55 (2.25 to 4.82) | 1.70 (1.24 to 1.96) |
+
+The pages of 8 KB each part read in the last round, and the seconds all threads of the comparison were on a processor:
+
+| Key and target | Rows | Key read | Key table filled | One row for each key | Comparison | Comparison, processor |
+|---|---|---|---|---|---|---|
+| Whole numbers, heap | 150,000 | 456 | 1,088 | 1,876 | 10,432 | 2.13 (2.02 to 2.77) |
+| Whole numbers, heap | 500,000 | 1,372 | 3,389 | 3,156 | 24,367 | 4.82 (4.09 to 5.66) |
+| Whole numbers, heap | 1,000,000 | 2,672 | 6,531 | 5,167 | 46,459 | 8.27 (4.77 to 8.56) |
+| Whole numbers, index | 150,000 | 456 | 1,086 | 1,875 | 10,661 | 3.02 (1.79 to 3.24) |
+| Whole numbers, index | 500,000 | 1,372 | 3,385 | 3,171 | 25,029 | 4.44 (4.00 to 5.46) |
+| Whole numbers, index | 1,000,000 | 2,672 | 6,445 | 5,181 | 46,193 | 5.85 (4.94 to 6.15) |
+| Text, heap | 150,000 | 2,995 | 1,344 | 3,581 | 11,546 | 6.53 (4.13 to 6.63) |
+| Text, heap | 500,000 | 9,860 | 4,401 | 3,938 | 25,147 | 7.21 (5.40 to 10.55) |
+| Text, heap | 1,000,000 | 19,666 | 8,812 | 6,690 | 47,978 | 8.28 (7.28 to 9.65) |
+| Text, index | 150,000 | 2,995 | 1,340 | 4,395 | 11,803 | 3.93 (3.72 to 5.42) |
+| Text, index | 500,000 | 9,860 | 4,398 | 3,947 | 25,873 | 5.57 (5.47 to 6.19) |
+| Text, index | 1,000,000 | 19,666 | 8,727 | 6,753 | 48,113 | 7.81 (7.67 to 10.66) |
+
+### 1% missing or changed, of a million rows
+
+| Key and target | Found | The sweep | Comparison | Read | Load | of it the delete of what is held | Locked | Whole run |
+|---|---|---|---|---|---|---|---|---|
+| Whole numbers, heap | 1% missing together | 6.74 (4.08 to 6.90) | 2.46 (1.80 to 3.10) | 0.417 (0.299 to 0.616) | 1.10 (0.80 to 2.43) | 0.435 (0.347 to 0.846) | 0.54 (0.28 to 1.65) | 9.76 (5.89 to 12.92) |
+| Whole numbers, heap | 1% changed together | 8.15 (5.78 to 17.57) | 4.92 (1.76 to 10.03) | 0.297 (0.159 to 0.826) | 0.86 (0.78 to 3.18) | 0.37 (0.28 to 1.84) | 0.593 (0.312 to 0.838) | 11.95 (7.93 to 25.16) |
+| Whole numbers, heap | 1% missing scattered | 5.24 (3.18 to 5.76) | 2.11 (1.33 to 2.63) | 4.47 (2.84 to 8.46) | 20.51 (18.31 to 25.91) | 13.05 (11.72 to 17.43) | 1.54 (1.34 to 2.41) | 33.22 (27.72 to 42.94) |
+| Whole numbers, index | 1% missing together | 9.44 (2.93 to 12.70) | 6.06 (1.29 to 6.26) | 0.284 (0.268 to 0.698) | 1.12 (0.84 to 1.51) | 0.367 (0.333 to 0.702) | 0.79 (0.47 to 1.16) | 12.70 (4.93 to 16.35) |
+| Whole numbers, index | 1% changed together | 5.29 (3.00 to 15.97) | 1.69 (1.00 to 8.43) | 0.310 (0.229 to 0.989) | 0.79 (0.48 to 1.39) | 0.328 (0.204 to 0.663) | 0.660 (0.414 to 0.674) | 7.50 (4.50 to 20.54) |
+| Whole numbers, index | 1% missing scattered | 5.56 (4.12 to 8.07) | 2.62 (1.79 to 2.75) | 3.32 (3.24 to 4.58) | 23.10 (14.16 to 31.49) | 16.35 (10.30 to 24.11) | 0.746 (0.691 to 0.800) | 34.57 (23.00 to 46.36) |
+| Text, heap | 1% missing together | 18.68 (5.48 to 22.92) | 6.90 (2.31 to 16.94) | 0.210 (0.113 to 0.440) | 2.80 (1.08 to 4.76) | 0.949 (0.351 to 0.986) | 0.47 (0.34 to 1.46) | 23.19 (7.52 to 30.42) |
+| Text, heap | 1% changed together | 9.09 (6.92 to 10.10) | 3.99 (3.47 to 7.80) | 0.131 (0.118 to 0.152) | 1.57 (1.19 to 2.27) | 0.570 (0.400 to 0.584) | 0.551 (0.373 to 0.957) | 12.19 (10.18 to 12.55) |
+| Text, heap | 1% missing scattered | 8.75 (7.70 to 36.98) | 5.91 (2.64 to 30.68) | 3.21 (2.87 to 7.04) | 18.04 (14.99 to 43.00) | 13.63 (11.20 to 35.40) | 2.26 (1.59 to 2.42) | 31.85 (29.19 to 90.80) |
+| Text, index | 1% missing together | 5.69 (5.01 to 6.96) | 2.39 (1.77 to 3.30) | 0.108 (0.076 to 0.124) | 1.26 (1.18 to 1.66) | 0.369 (0.350 to 0.656) | 0.702 (0.556 to 0.990) | 8.41 (7.75 to 9.81) |
+| Text, index | 1% changed together | 6.53 (4.58 to 17.12) | 2.66 (1.64 to 5.86) | 0.114 (0.071 to 0.154) | 1.83 (1.25 to 3.38) | 0.517 (0.341 to 0.667) | 0.86 (0.69 to 1.57) | 9.36 (7.69 to 22.81) |
+| Text, index | 1% missing scattered | 12.38 (6.12 to 17.11) | 5.22 (3.37 to 5.28) | 3.94 (3.35 to 4.38) | 17.00 (15.66 to 26.62) | 12.75 (11.47 to 18.66) | 1.14 (0.95 to 1.16) | 39.20 (33.11 to 40.03) |
+
+### The plans
+
+The same in every round:
+
+| Part | How SQL Server read |
+|---|---|
+| Key read, whole numbers | A scan of the source's index on the watermark, which holds the clustered key as well |
+| Key read, text | A scan of the source's table |
+| One row for each key | A scan of the key table into a hash, on one thread at 150,000 rows and in parallel from 500,000 |
+| Comparison | A hash join and a merge join: two scans of the target, on 16 threads, whatever the target's index |
+| Delete of what is held | A hash join with one scan of the target, on 16 threads at every size when scattered |
+| Keys only alike, text | A hash join on a heap. With an index on the key a seek for each row when the run read only the ordinary 0.1%, and a merge join with one scan of the target otherwise |
+| The read of the range | A scan of the source's table |
+
+**Threads waited for each other and for memory to be handed out, not for the disk:** `CXPACKET`, `CXCONSUMER`, `LATCH_EX` and `RESERVED_MEMORY_ALLOCATION_EXT` lead the server's waits. At a million rows the comparison took 254 to 358 MB of memory, against 81 to 87 at 150,000, and the test for one row for each key up to 277. Nothing was written to tempdb.
+
+### The comparison that read a heap for each row
+
+Before it was mended, SQL Server expected the comparison to find nothing and joined what it did find row by row. On a heap that is a scan of the target for each row found. It chose so where the key table and the target had as many rows, as when rows are changed and none is missing. A key of whole numbers, 1% changed together, one round:
+
+| Rows | Found | Comparison, pages | Comparison, seconds | Whole run, seconds |
+|---|---|---|---|---|
+| 150,000 | 1,500 | 2,214,952 | 27.20 | 33.11 |
+| 500,000 | 5,000 | 24,502,695 | 91.14 | 95.15 |
+
+In a second round at 150,000 rows the comparison took 1.12 seconds with the same plan, probably because the rows the first had loaded again stood where the scans met them sooner.
+
+The pages grow with the square of the rows: at ten million they would be 400 times those of 500,000. **It may be what made the prototype's run on 500,000 rows slow;** that was not tried. The comparison now ends in `OPTION (HASH JOIN, MERGE JOIN)`, which leaves SQL Server any plan but that one. The price is a second scan of the target where a target with an index on the key was sought: 11,803 pages in place of 7,246 at 150,000 rows with a key of text.
+
 ## What was not measured
 
+- **A sweep of more than a million rows,** of an Oracle source, of a query, on an index that starts with another column, or with more than one range.
 - **A target larger than the server's memory.** This one is about 1.5 GB, so it fits.
 - **Between 1% and 10% changed,** where merge and `full` meet.
 - **The two tests on a heap and on an index that starts with the date,** with 16 GB.

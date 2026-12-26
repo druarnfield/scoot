@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -49,6 +50,10 @@ type Request struct {
 	// none was. Such a run is no Reread: it has not read every key of the
 	// source.
 	RereadFrom string
+	// Sweep says a sweep was asked for: a merge that reads on from a
+	// recorded watermark first compares the key and the watermark column of
+	// every source row with its target.
+	Sweep bool
 	// CreateSchemas, LoadConnections and LockWait are the environment's
 	// settings. LockWait is how long the control transaction waits for a
 	// lock a reader holds before the pipeline run fails.
@@ -100,6 +105,9 @@ type Applied struct {
 	// DefinitionChange is a short text of the definition change applied;
 	// empty when there was none.
 	DefinitionChange string
+	// Newest says the merge kept the newest row of each key, and left the
+	// older versions out.
+	Newest bool
 }
 
 // run is one pipeline run in flight.
@@ -107,9 +115,10 @@ type run struct {
 	Request
 	result  engine.PipelineResult
 	applied Applied
-	// loadMade says the load table may exist: it was created, or its
-	// creation was sent, and it has been neither dropped nor moved since.
-	loadMade bool
+	// made are the tables of the pipeline run that may exist beside its
+	// target: each was created, or its creation was sent, and it has been
+	// neither dropped nor moved since.
+	made []definition.Table
 	// points is what the crash-safety tests' build keeps between stage
 	// points; nothing in a released build.
 	points stagePointState //nolint:unused // read only in a build with the stage points
@@ -188,9 +197,9 @@ func Run(ctx context.Context, req Request) (engine.PipelineResult, Applied) {
 	}
 	outcome := engine.OutcomeSucceeded
 	f := r.stages(ctx)
-	// The control transaction has ended. Whatever is left of the load table
-	// goes now.
-	r.dropLoadTable(ctx, definition.LoadTable(req.Target))
+	// The control transaction has ended. Whatever is left of the tables the
+	// pipeline run made goes now.
+	r.dropMade(ctx)
 	if f != nil {
 		outcome = engine.OutcomeFailed
 		r.applied = Applied{}
@@ -261,31 +270,10 @@ func (r *run) stages(ctx context.Context) *failure {
 		unreachable string
 	)
 	progress := extract.Progress{ChunkFinished: r.chunkFinished, Retried: r.retried}
-	if refusal, refused := r.Refused.of(r.Source.Name); refused && succeeded == nil {
-		// The answer was no, earlier in this run: asking again is another
-		// bad login.
-		unreachable = refusal
-	} else if succeeded == nil {
-		conn, err = extract.Connect(ctx, r.DB, r.Source, r.LookupEnv, extract.ConnectOptions{Retry: true, Progress: progress, Warn: r.warn})
-		if err != nil {
-			unreachable = err.Error()
-			if errors.Is(err, extract.ErrLoginRefused) {
-				r.Refused.remember(r.Source.Name, unreachable)
-			}
-		}
+	if succeeded == nil {
+		conn, unreachable = r.connectSource(ctx, progress)
 	}
-	defer func() {
-		// A cancelled pipeline run does not wait for its source to detach.
-		if ctx.Err() != nil {
-			release := r.DB.Hold()
-			go func() {
-				defer release()
-				conn.Close()
-			}()
-			return
-		}
-		conn.Close()
-	}()
+	defer func() { r.closeSource(ctx, conn) }()
 
 	// What the run would do, decided as plan decides it: from the same
 	// facts, by the same function.
@@ -293,7 +281,7 @@ func (r *run) stages(ctx context.Context) *failure {
 		Environment: r.Environment, LockWait: r.LockWait, Project: r.Project, StateSchemaExists: true,
 		Pipeline: r.Pipeline, Source: r.Source, Connection: conn, Unreachable: unreachable,
 		Target: target, CreateSchemas: r.CreateSchemas, FullRefresh: r.FullRefresh, Reread: r.Reread, RereadFrom: r.RereadFrom,
-		Succeeded: succeeded, Progress: progress,
+		Sweep: r.Sweep, Succeeded: succeeded, Progress: progress,
 	})
 	if err != nil {
 		return r.recordsFailure(err, "could not read what is at %s", target)
@@ -325,11 +313,15 @@ func (r *run) stages(ctx context.Context) *failure {
 	}
 
 	// Whatever holds the load table's name is a leftover: the lock covers
-	// it.
+	// it. So is a key table, which a sweep that was killed left.
 	load := definition.LoadTable(target)
 	if facts.Input.Target.SchemaExists {
 		if _, err := r.Environment.Exec(ctx, definition.DropTable(load)); err != nil {
 			return failWith(engine.FailLoadFailed, err, "could not drop the leftover load table %s", load)
+		}
+		keys := definition.KeyTable(target)
+		if _, err := r.Environment.Exec(ctx, definition.DropTable(keys)); err != nil {
+			return failWith(engine.FailLoadFailed, err, "could not drop the leftover key table %s", keys)
 		}
 	}
 
@@ -347,6 +339,9 @@ func (r *run) stages(ctx context.Context) *failure {
 	}
 	if decision.Reread != "" {
 		r.say(engine.LevelInfo, "%s", decision.Reread)
+	}
+	if decision.Sweep != nil {
+		r.say(engine.LevelInfo, "%s", decision.Sweep.Says(facts.Input, decision.Watermark))
 	}
 	// Recorded before a row is read, so that it stays however this ends.
 	if r.Pipeline.File.Strategy == project.StrategyMerge {
@@ -367,7 +362,16 @@ func (r *run) stages(ctx context.Context) *failure {
 			}
 		}
 	}
+	// A sweep compares every key first, and the read takes in what it found.
+	// Its time is the extract's.
 	started := time.Now()
+	var swept *swept
+	if decision.Sweep != nil && decision.Sweep.Compares {
+		var f *failure
+		if swept, f = r.sweep(ctx, control, &facts, decision.Watermark, def, key, progress); f != nil {
+			return f
+		}
+	}
 	var extracted atomic.Int64
 	stop := r.progress(engine.StageExtract, started, &extracted)
 	rows, err := facts.Extract(duck.CountRows(ctx, &extracted), stage)
@@ -408,16 +412,23 @@ func (r *run) stages(ctx context.Context) *failure {
 		return fail(engine.FailExtractFailed, "the rows of the extract could not be put in the order of their watermark: %v", err)
 	}
 	// And so is which rows are below the recorded watermark.
-	late, err := r.rowsBelow(ctx, stage, def, decision.Watermark)
+	late, err := r.rowsBelow(ctx, stage, def, decision.Watermark, swept != nil)
 	if err != nil {
 		return fail(engine.FailExtractFailed, "the rows of the extract could not be compared with the recorded watermark: %v", err)
+	}
+	// And which a range of a sweep brought in from below the start of the read.
+	if err := swept.mark(ctx, r, stage); err != nil {
+		return fail(engine.FailExtractFailed, "the rows of the extract could not be compared with the start of the read: %v", err)
 	}
 
 	// Check: the staged extract against the target definition, in DuckDB.
 	// Each column with a declared type is converted to it on the way. A
 	// violation fails the pipeline run here, before anything is sent.
 	started = time.Now()
-	if f := r.check(ctx, stage, def, key, newest, facts.Input.Target); f != nil {
+	doesNotFit := func(violations []definition.Violation) string {
+		return definition.CheckFailed(r.Target.String(), violations)
+	}
+	if f := r.check(ctx, stage, def, key, newest, facts.Input.Target, doesNotFit); f != nil {
 		return f
 	}
 	r.result.CheckMS = r.finished(engine.StageCheck, started, rows)
@@ -459,17 +470,30 @@ func (r *run) stages(ctx context.Context) *failure {
 		stop = r.progress(engine.StageLoad, started, &loaded)
 		filled, from := newest.ranked(loadDef, extractNames)
 		filled, from = late.loaded(filled, from)
-		f := r.load(duck.CountRows(ctx, &loaded), load, filled, from, stage, rows, decision.CreatesSchema)
+		filled, from = swept.loaded(filled, from)
+		f := r.load(duck.CountRows(ctx, &loaded), filling{table: load, called: "the load table", def: filled, from: from}, stage, rows, decision.CreatesSchema)
+		if f == nil {
+			// What a range brought in that the target already holds goes first.
+			var held int64
+			held, f = swept.dropHeld(ctx, r, load, filled, filled.Spelled(key))
+			loadedRows -= held
+		}
+		if f == nil {
+			// And what is older than the source's newest row of its key.
+			var older int64
+			older, f = swept.dropOlder(ctx, r, load, filled.Spelled(key))
+			loadedRows -= older
+		}
 		if f == nil && newest != nil {
-			f = r.oneWayForEachKey(ctx, load, filled, filled.Spelled(key))
+			f = r.oneWayForEachKey(ctx, filling{table: load, called: "the load table", def: filled}, filled.Spelled(key), r.twoWaysInExtract)
 		}
 		if f == nil && newest != nil {
 			var older int64
-			older, f = r.keepNewest(ctx, load, filled, filled.Spelled(key), newest)
+			older, f = r.keepNewest(ctx, filling{table: load, called: "the load table", def: filled}, filled.Spelled(key), newest)
 			loadedRows -= older
 		}
 		if f == nil && len(key) > 0 {
-			f = r.oneRowForEachKey(ctx, load, loadDef, loadDef.Spelled(key), newest.watermark())
+			f = r.oneRowForEachKey(ctx, filling{table: load, called: "the load table", def: loadDef}, loadDef.Spelled(key), r.repeatedInExtract(newest.watermark()))
 		}
 		if f == nil && decision.Action == engine.ActionMerge {
 			f = r.noUnlikeKey(ctx, control, load, loadDef, loadDef.Spelled(key))
@@ -496,7 +520,7 @@ func (r *run) stages(ctx context.Context) *failure {
 	// the target's row are written, in one commit. Until it, a reader of
 	// the target sees the rows it held before.
 	started = time.Now()
-	r.applied = Applied{Action: decision.Action, Unchanged: !moves}
+	r.applied = Applied{Action: decision.Action, Unchanged: !moves, Newest: newest != nil}
 	stop = r.progress(engine.StageApply, started, nil)
 	defer stop()
 	// First of all, and also when no row moves, since the records are
@@ -542,6 +566,7 @@ func (r *run) stages(ctx context.Context) *failure {
 		TotalRows:        totalRows(swap, facts.Input.Target.Rows, change.deleted, change.inserted),
 		DefinitionChange: r.applied.DefinitionChange,
 		ReadTo:           readTo, LateRows: lateCount, FurthestLate: furthestLate,
+		Sweep: r.result.Sweep,
 	})
 	if err == nil {
 		managed := state.Target{
@@ -595,7 +620,9 @@ func (r *run) stages(ctx context.Context) *failure {
 	stop()
 	// Every way but the swap by TRUNCATE and SWITCH dropped or renamed the
 	// load table in the commit.
-	r.loadMade = moves && swap == engine.ActionTruncateAndSwitch
+	if !moves || swap != engine.ActionTruncateAndSwitch {
+		r.gone(load)
+	}
 	// The change summary is the result's once it is committed.
 	r.result.RowsInserted, r.result.RowsDeleted, r.result.GroupsReplaced = &change.inserted, &change.deleted, change.groups
 	r.result.ApplyMS = &applyMS
@@ -638,7 +665,7 @@ func (r *run) resolve(ctx context.Context, commitErr error) *failure {
 	case err != nil:
 		// Whatever is left of the load table, the next run of the pipeline
 		// drops: a drop now would wait behind a transaction still in doubt.
-		r.loadMade = false
+		r.made = nil
 		return fail(engine.FailOutcomeUnknown,
 			"the commit of the change to %s returned an error (%v) and the pipeline run's row could not be read again (%v): outcome unknown, check `status`",
 			r.Target, commitErr, err)
@@ -852,7 +879,9 @@ func (r *run) apply(ctx context.Context, control *mssql.Tx, decision plan.Decisi
 // staged; the only thing asked of the server is what the target database's
 // default code page holds, once, when an overridden char or varchar column
 // is to be tested against it.
-func (r *run) check(ctx context.Context, stage string, def definition.Definition, key []string, newest *newestRow, target plan.Target) *failure {
+//
+// says words what the rows offend.
+func (r *run) check(ctx context.Context, stage string, def definition.Definition, key []string, newest *newestRow, target plan.Target, says func([]definition.Violation) string) *failure {
 	var page *definition.CodePage
 	if def.NeedsCodePage() {
 		holds, err := r.Environment.CodePage(ctx, target.Collation)
@@ -868,68 +897,95 @@ func (r *run) check(ctx context.Context, stage string, def definition.Definition
 		return fail(engine.FailCheckFailed, "the check before writing could not be made: %v", err)
 	}
 	if len(violations) > 0 {
-		return fail(engine.FailCheckFailed, "%s", definition.CheckFailed(r.Target.String(), violations))
+		return fail(engine.FailCheckFailed, "%s", says(violations))
 	}
 	return nil
 }
 
-// load creates the load table and fills it, each of its columns from the
-// extract column named for it: one scan of the staged extract, written over
-// the load's connections, each one atomic bulk copy (mssql.Server.Load). A
-// load that fails or is cancelled leaves only the load table, which is
-// dropped.
-func (r *run) load(ctx context.Context, load definition.Table, def definition.Definition, extractNames []string, stage string, rows int64, createSchema bool) *failure {
+// filling is a table a pipeline run fills beside its target, on the target's
+// instance: the load table, or another of the same sort.
+type filling struct {
+	table definition.Table
+	// called is what a message calls it: the load table.
+	called string
+	// def is its definition, and from the column of the staged table that
+	// fills each of its columns.
+	def  definition.Definition
+	from []string
+}
+
+// load creates such a table and fills it, each of its columns from the staged
+// column named for it: one scan of the staged table, written over the load's
+// connections, each one atomic bulk copy (mssql.Server.Load). A load that
+// fails or is cancelled leaves only the table, which is dropped.
+func (r *run) load(ctx context.Context, to filling, stage string, rows int64, createSchema bool) *failure {
+	table := to.table
 	if createSchema {
-		if _, err := r.Environment.Exec(ctx, definition.CreateSchema(load.Database, load.Schema)); err != nil {
-			return failWith(engine.FailLoadFailed, err, "could not create the schema %s.%s", load.Database, load.Schema)
+		if _, err := r.Environment.Exec(ctx, definition.CreateSchema(table.Database, table.Schema)); err != nil {
+			return failWith(engine.FailLoadFailed, err, "could not create the schema %s.%s", table.Database, table.Schema)
 		}
 	}
-	r.loadMade = true
-	if _, err := r.Environment.Exec(ctx, definition.CreateTable(load, def)); err != nil {
-		return failWith(engine.FailLoadFailed, err, "could not create the load table %s", load)
+	r.made = append(r.made, table)
+	if _, err := r.Environment.Exec(ctx, definition.CreateTable(table, to.def)); err != nil {
+		return failWith(engine.FailLoadFailed, err, "could not create %s %s", to.called, table)
 	}
 
-	quoted := make([]string, len(extractNames))
-	for i, name := range extractNames {
+	quoted := make([]string, len(to.from))
+	for i, name := range to.from {
 		quoted[i] = sqltext.DuckName(name)
 	}
 	_, err := r.Environment.Load(ctx, r.DB, mssql.Load{
-		Database: load.Database, Schema: load.Schema, Table: load.Name, Columns: def.Names(),
+		Database: table.Database, Schema: table.Schema, Table: table.Name, Columns: to.def.Names(),
 		Query: fmt.Sprintf("SELECT %s FROM %s", strings.Join(quoted, ", "), sqltext.DuckName(stage)),
 		Rows:  rows, Connections: r.LoadConnections,
 	})
 	if err != nil {
-		return failWith(engine.FailLoadFailed, err, "the load into %s failed", load)
+		return failWith(engine.FailLoadFailed, err, "the load into %s failed", table)
 	}
 	return nil
 }
 
-// oneRowForEachKey fails a merge whose load table has one key on more than
-// one row. The server is asked, and not DuckDB, because only the server
-// compares as the target's collation does: a1 and A1 may be one key there.
-// Run drops the load table once the control transaction has ended.
-//
+// gone says a table the pipeline run made is no longer there to drop.
+func (r *run) gone(table definition.Table) {
+	r.made = slices.DeleteFunc(r.made, func(made definition.Table) bool { return made == table })
+}
+
+// repeated words the failure of a table that has one key on more than one
+// row: keys are some of the total such keys.
+type repeated func(def definition.Definition, key []string, total int64, keys []definition.RepeatedKey) string
+
+// repeatedInExtract is that for the load table, whose rows are the extract's.
 // newestBy is the watermark column when only the newest row of each key is
 // left, and empty otherwise: what is left of one key is then a tie.
-func (r *run) oneRowForEachKey(ctx context.Context, load definition.Table, def definition.Definition, key []string, newestBy string) *failure {
-	rows, err := r.Environment.Query(ctx, definition.RepeatedKeys(load, def, key, shownValues))
+func (r *run) repeatedInExtract(newestBy string) repeated {
+	return func(def definition.Definition, key []string, total int64, keys []definition.RepeatedKey) string {
+		if newestBy != "" {
+			return definition.KeysTied(r.Target.String(), def, key, newestBy, total, keys)
+		}
+		return definition.KeysRepeated(r.Target.String(), def, key, total, keys)
+	}
+}
+
+// oneRowForEachKey fails a merge of which a filled table has one key on more
+// than one row. The server is asked, and not DuckDB, because only the server
+// compares as the target's collation does: a1 and A1 may be one key there.
+// Run drops the table once the control transaction has ended.
+func (r *run) oneRowForEachKey(ctx context.Context, in filling, key []string, says repeated) *failure {
+	rows, err := r.Environment.Query(ctx, definition.RepeatedKeys(in.table, in.def, key, shownValues))
 	if err != nil {
-		return failWith(engine.FailLoadFailed, err, "could not test the load table %s for one key on more than one row", load)
+		return failWith(engine.FailLoadFailed, err, "could not test %s %s for one key on more than one row", in.called, in.table)
 	}
 	if len(rows) == 0 {
 		return nil
 	}
-	repeated := make([]definition.RepeatedKey, len(rows))
+	found := make([]definition.RepeatedKey, len(rows))
 	for i, row := range rows {
-		repeated[i].Rows = mssql.Int(row[1])
+		found[i].Rows = mssql.Int(row[1])
 		for _, value := range row[2:] {
-			repeated[i].Values = append(repeated[i].Values, mssql.String(value))
+			found[i].Values = append(found[i].Values, mssql.String(value))
 		}
 	}
-	if newestBy != "" {
-		return fail(engine.FailCheckFailed, "%s", definition.KeysTied(r.Target.String(), def, key, newestBy, mssql.Int(rows[0][0]), repeated))
-	}
-	return fail(engine.FailCheckFailed, "%s", definition.KeysRepeated(r.Target.String(), def, key, mssql.Int(rows[0][0]), repeated))
+	return fail(engine.FailCheckFailed, "%s", says(in.def, key, mssql.Int(rows[0][0]), found))
 }
 
 // noUnlikeKey fails a merge that would replace a row of the target whose key
@@ -953,18 +1009,27 @@ func (r *run) noUnlikeKey(ctx context.Context, control *mssql.Tx, load definitio
 	return fail(engine.FailCheckFailed, "%s", definition.KeysUnlike(r.Target.String(), def, key, total, unlike))
 }
 
-// oneWayForEachKey fails a merge that keeps the newest row of each key, whose
-// load table has one key in two ways that only compare as equal: they may be
-// two rows, and the older would be dropped. It is asked before keepNewest,
-// after which nothing shows that the source holds both.
-func (r *run) oneWayForEachKey(ctx context.Context, load definition.Table, def definition.Definition, key []string) *failure {
-	query := definition.KeysInTwoWays(load, def, key, shownValues)
+// twoWays words the failure of a table that holds one key in two ways: keys
+// are some of the total such keys.
+type twoWays func(def definition.Definition, key []string, total int64, keys []definition.TwoWays) string
+
+// twoWaysInExtract is that for the load table, whose rows are the extract's.
+func (r *run) twoWaysInExtract(def definition.Definition, key []string, total int64, keys []definition.TwoWays) string {
+	return definition.KeysWrittenInTwoWays(r.Target.String(), def, key, total, keys)
+}
+
+// oneWayForEachKey fails a merge that keeps the newest row of each key, of
+// which a filled table has one key in two ways that only compare as equal:
+// they may be two rows, and the older would be dropped. It is asked before
+// keepNewest, after which nothing shows that the source holds both.
+func (r *run) oneWayForEachKey(ctx context.Context, in filling, key []string, says twoWays) *failure {
+	query := definition.KeysInTwoWays(in.table, in.def, key, shownValues)
 	if query == "" {
 		return nil
 	}
 	rows, err := r.Environment.Query(ctx, query)
 	if err != nil {
-		return failWith(engine.FailLoadFailed, err, "could not test the load table %s for one key written in two ways", load)
+		return failWith(engine.FailLoadFailed, err, "could not test %s %s for one key written in two ways", in.called, in.table)
 	}
 	if len(rows) == 0 {
 		return nil
@@ -974,7 +1039,7 @@ func (r *run) oneWayForEachKey(ctx context.Context, load definition.Table, def d
 		values := texts(row[1:])
 		keys[i] = definition.TwoWays{One: values[:len(key)], Other: values[len(key):]}
 	}
-	return fail(engine.FailCheckFailed, "%s", definition.KeysWrittenInTwoWays(r.Target.String(), def, key, mssql.Int(rows[0][0]), keys))
+	return fail(engine.FailCheckFailed, "%s", says(in.def, key, mssql.Int(rows[0][0]), keys))
 }
 
 // unlikeKeys runs a query of keys that only compare as equal, and returns how
@@ -1021,20 +1086,22 @@ func (r *run) buildIndex(ctx context.Context, load definition.Table, key []strin
 	return nil
 }
 
-// dropLoadTable drops the load table, if there may be one, once the control
-// transaction has ended: what a failed pipeline run left, or the table a swap
-// by SWITCH emptied. It is best effort: a failure is a warning, and the next
-// run of the pipeline drops the leftover. It runs whatever became of the
-// pipeline run's context, for a shorter time when that was cancelled.
+// dropMade drops the tables the pipeline run made that may still be there,
+// once the control transaction has ended: what a failed pipeline run left, or
+// the load table a swap by SWITCH emptied. It is best effort: a failure is a
+// warning, and the next run of the pipeline drops the leftover. It runs
+// whatever became of the pipeline run's context, for a shorter time when that
+// was cancelled.
 //
 // The target's lock went with the control transaction and is taken again for
 // the drop. Whoever holds it by now is another run of the target, and the
-// load table's name is that run's.
-func (r *run) dropLoadTable(ctx context.Context, load definition.Table) {
-	if !r.loadMade {
+// tables' names are that run's.
+func (r *run) dropMade(ctx context.Context) {
+	if len(r.made) == 0 {
 		return
 	}
-	r.loadMade = false
+	made := r.made
+	r.made = nil
 	limit, lockWait := failedDropLimit, failedDropLockWait
 	if ctx.Err() != nil {
 		limit, lockWait = interruptedDropLimit, interruptedDropLockWait
@@ -1042,24 +1109,30 @@ func (r *run) dropLoadTable(ctx context.Context, load definition.Table) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), limit)
 	defer cancel()
 	dropWait := limit - 500*time.Millisecond
-	granted, err := r.dropLocked(ctx, load, lockWait, dropWait)
+	granted, err := r.dropLocked(ctx, made, lockWait, dropWait)
 	if err != nil && ctx.Err() == nil && !mssql.LockTimedOut(err) {
 		// Once more, as for a write of the records: the pool's connection may
 		// have died unseen. After a wait for a lock it would only wait again.
-		granted, err = r.dropLocked(ctx, load, lockWait, dropWait)
+		granted, err = r.dropLocked(ctx, made, lockWait, dropWait)
 	}
-	switch {
-	case err != nil:
-		r.warn("the load table %s could not be dropped; the next run of the pipeline drops it: %v", load, err)
-	case !granted:
-		r.warn("the load table %s was not dropped, because another run holds the lock on %s; the next run of the pipeline drops it", load, r.Target)
+	for _, table := range made {
+		called := "the load table"
+		if table != definition.LoadTable(r.Target) {
+			called = "the key table"
+		}
+		switch {
+		case err != nil:
+			r.warn("%s %s could not be dropped; the next run of the pipeline drops it: %v", called, table, err)
+		case !granted:
+			r.warn("%s %s was not dropped, because another run holds the lock on %s; the next run of the pipeline drops it", called, table, r.Target)
+		}
 	}
 }
 
-// dropLocked drops the load table in a transaction that holds the target's
-// lock, and reports whether the lock was granted within lockWait. The drop
-// waits up to dropWait for whoever holds the table.
-func (r *run) dropLocked(ctx context.Context, load definition.Table, lockWait, dropWait time.Duration) (granted bool, err error) {
+// dropLocked drops tables in a transaction that holds the target's lock, and
+// reports whether the lock was granted within lockWait. The drop waits up to
+// dropWait for whoever holds a table.
+func (r *run) dropLocked(ctx context.Context, tables []definition.Table, lockWait, dropWait time.Duration) (granted bool, err error) {
 	tx, err := r.Environment.Begin(ctx)
 	if err != nil {
 		return false, err
@@ -1071,8 +1144,10 @@ func (r *run) dropLocked(ctx context.Context, load definition.Table, lockWait, d
 	if err := tx.SetLockTimeout(ctx, dropWait); err != nil {
 		return true, err
 	}
-	if _, err := tx.Exec(ctx, definition.DropTable(load)); err != nil {
-		return true, err
+	for _, table := range tables {
+		if _, err := tx.Exec(ctx, definition.DropTable(table)); err != nil {
+			return true, err
+		}
 	}
 	return true, tx.Commit(ctx)
 }

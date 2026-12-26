@@ -48,7 +48,7 @@ var stateTables = map[string][]string{
 	"schema_version": {"version"},
 	"runs": {
 		"run_id", "project", "environment", "engine_version", "selectors", "excludes", "full_refresh", "run_key",
-		"invoked_by", "started_at", "finished_at", "outcome", "reread",
+		"invoked_by", "started_at", "finished_at", "outcome", "reread", "sweep",
 	},
 	"pipeline_runs": {
 		"run_id", "pipeline", "target", "strategy", "group_by", "discarded", "started_at", "finished_at",
@@ -56,6 +56,7 @@ var stateTables = map[string][]string{
 		"rows_deleted", "groups_replaced", "definition_change", "error_code", "error_number", "error_message",
 		"declaration_fingerprint", "source", "source_kind", "source_object", "total_rows",
 		"read_from", "read_to", "read_reason", "late_rows", "furthest_late",
+		"sweep_compared", "sweep_missing", "sweep_different", "sweep_not_at_source", "sweep_ranges", "sweep_ms",
 	},
 	"targets": {
 		"project", "target", "pipeline", "strategy", "group_by", "created_run_id", "last_success_run_id",

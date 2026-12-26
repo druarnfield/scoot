@@ -171,7 +171,7 @@ scoot run --reread --select orders
 
 **When to use it:**
 
-- **Rows were missed** below the watermark: they came later than the overlap, a query was widened, or [a number far too large](authoring.md#what-a-watermark-loses-in-silence) became the watermark. Correct such a number at the source first.
+- **Rows were missed** below the watermark: they came later than the overlap, a query was widened, or [a number far too large](authoring.md#what-a-watermark-loses-in-silence) became the watermark. Correct such a number at the source first. For rows that came late, [`--sweep`](#finding-what-a-merge-missed) finds and loads them without reading every row.
 - **A record cannot be read,** under merge and group replace: `load_state_damaged`. See [scoot's records](#scoots-records).
 - **A merge stopped on a key that the source writes in another way now,** `A1` for the `a1` the target holds. [Read the risk first](authoring.md#merge-by-key): if the source has purged `a1` and `A1` is another row, `a1` is lost. A reread is no way out where one extract holds both `a1` and `A1`: under [`duplicate_keys: newest`](authoring.md#keep-the-newest-row-of-a-key) every run that reads both fails, and the query has to write the key in one way or the key needs one more column.
 
@@ -212,11 +212,85 @@ Some refusals show only once the target is looked at. `plan` then shows the pipe
 | The record is damaged (`load_state_damaged`) | Run a plain `--reread` |
 | The source writes a key in another way than the target holds it (`check_failed`, once the rows are read) | [Read the risk](authoring.md#merge-by-key), then run a plain `--reread`: only that sees every key |
 
+### Finding what a merge missed
+
+`scoot run --sweep` finds the rows a merge past a watermark has missed, without reading every row. For each selected merge that declares a `watermark`, of a table or of a query, the run reads the key columns and the watermark column of every source row, compares them with the target on the target's instance, and reads again, with its ordinary read, the rows below that read that are missing or different. [What it finds, and what it cannot see](authoring.md#find-what-the-overlap-missed-with-a-sweep). Look first:
+
+```sh
+scoot plan --sweep --select orders
+scoot run --sweep --select orders
+```
+
+`plan --sweep` reads no source row, so it says which pipelines will be compared and not what a sweep would find:
+
+```
+reads changed_at from 2026-12-19 09:00 on (the watermark 2026-12-20 09:00 less 1 day); sweeps: compares the key and changed_at of every row, and reads those below that are missing or differ
+```
+
+The run says at the start of the pipeline run that it sweeps, then what it found and which ranges of the watermark column it reads as well, and on its closing line:
+
+```
+the sweep compared 150,000 rows in 476 ms: 1 missing, 1 different, read again in 1 range
+```
+
+Where the target holds rows whose key the source no longer has, it also says so, as a warning:
+
+```
+dw.stg.orders holds 2 rows whose key the source no longer has: they were deleted or purged there, or their key was changed; they stay
+```
+
+[What that warning proves, and what it does not](#rows-the-source-no-longer-has).
+
+When to run one:
+
+- **On a schedule of its own,** such as weekly, beside the ordinary runs: it catches the row that arrived later than the overlap, which nothing else reports.
+- **After a source was restored or corrected in place,** when rows changed far below the watermark and you do not want to read the whole table again.
+- **Not for a change that leaves the watermark column where it was.** A sweep compares the key and the watermark column and nothing else. Use [`--reread`](#reading-every-row-again) for that.
+
+What to know:
+
+- **Every other selected pipeline runs as on any run.** No pipeline is refused or blocked because of `--sweep`. `plan` and the log say of each pipeline the sweep has no effect on that it has none, and why: a `full`, `append` or `group_replace` pipeline, a merge with no watermark, which every merge of an SSAS source is, and a run that reads every row anyway, such as a first run.
+- **It is refused beside `--full-refresh`, `--reread` and `--reread-from`,** whatever is selected: nothing is run, no run is recorded and the exit code is 2 (`sweep_refused`). `plan` refuses the same. A full refresh discards rows and a sweep discards none; a reread reads the rows again without comparing them first. Give one of them.
+- **It can take the place of that night's run.** A sweep does all that an ordinary run does, for every selected pipeline, and then more. Give `--sweep` to the usual selection and leave out the ordinary run.
+- **Under a run key it skips what already succeeded** under that key, as any run does. So under the key of that night's run, once that has succeeded, it sweeps nothing. Give a sweep a key of its own ([in Airflow](airflow.md#notes)), and then select only merges: every other selected pipeline runs again too, and an `append` pipeline would load its rows a second time.
+- **A `protected` pipeline is swept** like any other, since nothing is discarded.
+- **A damaged record stops it** as it stops an ordinary run (`load_state_damaged`), with the target as it was. A sweep passes over nothing: run once with [`--reread`](#reading-every-row-again), which reads every row, so nothing is left for a sweep to load.
+- **It costs the source** a read of the key and watermark columns of every row, on a second connection. Where an index holds those columns the source need not touch the table. For a query, the source may still do all the work of the query, once for the key read and once for the extract.
+- **After a query was changed,** the warning of a changed query says that the sweep looks for the rows the change brings in below the watermark. It loads them, and the next run does not warn. A change to what the query computes in another column still needs a [`--reread`](#reading-every-row-again).
+- **It costs the target's instance** a table of those columns beside the load table, `scoot_load_<target table>$keys`, written and logged in the target's database and dropped when the pipeline run ends. What a killed run leaves of it, the pipeline's next run drops, and `doctor` lists one that no pipeline owns.
+- **It can fail where the ordinary runs succeed,** with `check_failed` and the target and the watermark as they were: a NULL in the key of an old row, or one key on two rows that no extract ever held together. The error says so. The key does not name one row: [correct it](authoring.md#merge-by-key), and until then run without `--sweep`.
+- **What it found is merged as any extract is.** A row whose key only compares as equal to the target's still stops the run and names `--reread`.
+- **The watermark it records** is the one an ordinary run would record, and the next ordinary run goes on from it.
+- **The rows it loads from below the recorded watermark count as late rows,** with an overlap or with none: how many, and how far below the furthest was, on the closing line and in `status`. A row the target had lost counts too. It gives no warning of them, because the advice of that warning is to sweep.
+- **What was found is read again in up to 200 ranges of the watermark column.** Rows found far apart are read in a range each, and the rows between them are not read. Where rows are found in more than 200 places, the places with the fewest rows between them are joined and those rows read too; the rows the target already holds are then left out before the merge, and the closing line counts them. Rows missing evenly all over a large table make the run read most of it.
+- **The run result has the numbers:** for each pipeline run `sweep`, with `compared`, `missing`, `different`, `not_at_source`, `ranges` and `ms`, absent where nothing was compared. A pipeline run that succeeded records them, and [`status --run` and `status --history` show them](#what-one-run-recorded).
+
+#### Rows the source no longer has
+
+A sweep reads the key of every source row, so it can also count the target's rows whose key is not among them, whatever their watermark value. Keys are compared as the target compares them: one that the source now writes in another case is not counted where the target's collation ignores case. The rows are counted and kept. After a sweep the target holds the source's rows and those counted, unless the source changed while the run was reading it.
+
+**The warning does not prove that a row was deleted.** Each of these looks the same to a sweep:
+
+- The row was deleted at the source.
+- The source purged it, as one that keeps only recent years does. The target may be the only place that still has it.
+- Its key was changed at the source. The row is loaded under its new key, and the old one stays beside it.
+- The source table was emptied, restored or replaced, or the pipeline now names another one.
+- The pipeline's query was narrowed. Every row it now leaves out is counted: the count is of what the query returns now.
+- Someone else wrote the row to the target.
+
+What to do about it:
+
+- **Nothing, where the source purges its history.** The count then grows with every purge.
+- **Look at the source where the count jumps,** before anything else: a table that is half empty by mistake shows here first.
+- **Run a [full refresh](authoring.md#full-refresh) where the rows must go.** Nothing else removes them: no sweep, no reread and no ordinary run does. It discards every row the source no longer has, purged ones too, and they cannot be read again.
+
+The warning changes neither the run's outcome nor its exit code, and nothing acts on the count. A pipeline that the sweep did not compare has no count.
+
 ### What one run recorded
 
 `scoot status --run <id>` shows one run and its pipeline runs. The run's id is in the first and last lines of its log.
 
-The header gives the run's outcome, start and finish, its run key and selectors, the engine version that made it, whether it was a full refresh or a [reread](#reading-every-row-again), and who invoked it: the SQL Server login and the host scoot ran on, as `login@host` (in a container, the container's host name).
+The header gives the run's outcome, start and finish, its run key and selectors, the engine version that made it, whether it was a full refresh, a [reread](#reading-every-row-again) or a [sweep](#finding-what-a-merge-missed), and who invoked it: the SQL Server login and the host scoot ran on, as `login@host` (in a container, the container's host name).
 
 Each pipeline run has its row and, when it failed or was interrupted, its error. Beneath are the values it recorded, each only where it applies:
 
@@ -230,7 +304,8 @@ Each pipeline run has its row and, when it failed or was interrupted, its error.
 | `read from` | `read_from` | A merge that got as far as its read: the value it started from, or `every row`, which is `null` in JSON |
 | `reason for the read` | `read_reason` | The same. See below |
 | `watermark recorded` | `read_to` | A merge with a watermark that succeeded and has a value: what the next run starts from |
-| `late rows` | `late_rows`, `furthest_late` | A merge that started an overlap below the recorded watermark and succeeded: how many rows arrived below the watermark, and how far below it the furthest was. See below |
+| `late rows` | `late_rows`, `furthest_late` | A merge that started an overlap below the recorded watermark, or swept, and succeeded: how many rows arrived below the watermark, and how far below it the furthest was. See below |
+| `sweep`, `rows the source no longer has` | `sweep` | A pipeline run of a sweep that compared its source with its target and succeeded: what it compared and found. See below |
 | `total rows` | `total_rows` | A pipeline run that succeeded: how many rows its target held afterwards. See below |
 | `definition change` | `definition_change` | A pipeline run that changed its target's definition |
 | `fingerprint of the declaration` | `declaration_fingerprint` | Every pipeline run. See below |
@@ -255,7 +330,16 @@ Each pipeline run has its row and, when it failed or was interrupted, its error.
 
 A run that was asked for a reread and would have read every row without it keeps the reason it would have had. A later engine may add a reason. These values only inform: changing them changes nothing about what a run reads.
 
-**Is the overlap long enough?** Compare it with the late rows of the past weeks, in `scoot status --history <pipeline>`. `late rows: 2, the furthest by 20h0m` means that two new or changed rows had a value below the recorded watermark; an overlap under 20 hours would have missed at least one of them. `late rows: 0` means that none was late. No line, and `null` in JSON, means that they were not counted: the run read every row, had no overlap or did not succeed. A run warns when the furthest was over three quarters of the overlap. In JSON `furthest_late` is in seconds where `read_from` is a date and time, and otherwise the difference of the two numbers; it is `null` where no row was late.
+**Is the overlap long enough?** Compare it with the late rows of the past weeks, in `scoot status --history <pipeline>`. `late rows: 2, the furthest by 20h0m` means that two new or changed rows had a value below the recorded watermark; an overlap under 20 hours would have missed at least one of them. `late rows: 0` means that none was late. No line, and `null` in JSON, means that they were not counted: the run read every row, had no overlap and did not sweep, or did not succeed. A run with [`--sweep`](#finding-what-a-merge-missed) counts every one it loads, with or without an overlap, so its furthest can be far more than the overlap: that is what the overlap missed. An ordinary run warns when the furthest was over three quarters of the overlap, and names `--sweep`: others may have been later still. In JSON `furthest_late` is in seconds where `read_from` is a date and time, and otherwise the difference of the two numbers; it is `null` where no row was late, and for a `rowversion`, whose values tell no distance.
+
+**What did a sweep find?** A pipeline run that a sweep compared has two lines, which say what the closing line of its log and its warning said:
+
+```
+sweep: compared 150,000 rows in 476 ms: 1 missing, 1 different, read again in 1 range
+rows the source no longer has: 2
+```
+
+In JSON that is `sweep`, with `compared`, `missing`, `different`, `not_at_source`, `ranges` and `ms`, as in the run result. The time is that of the key read and the comparison, and is part of the extract stage's. Under `duplicate_keys: newest` the rows compared are one for each key, the newest. No line, and `null` in JSON, means that nothing is recorded of a comparison: the run was no sweep, the sweep had [no effect on the pipeline](#finding-what-a-merge-missed), or the pipeline run did not succeed, and then what it found is in its log only. Whether the run was a sweep is in the header, and in JSON the run's `sweep`, which is `false` for every run made before a sweep could be asked for. Neither is ever "not recorded". No range and no key is kept, and these values only inform: `scoot status --history <pipeline>` shows the same for each pipeline run, so what the sweeps of the past weeks found can be read there.
 
 **"Not recorded"** is what the source, the total rows and the fingerprint of the declaration show for a pipeline run made by an engine too old to record them, v0.1.0. In JSON such a field is `null` and its name is in the pipeline run's `not_recorded` list, which is `[]` otherwise.
 
@@ -461,7 +545,7 @@ Passwords: before any line is written, on both streams, every occurrence of the 
 
 ## The checks before a first run
 
-`scoot doctor` is read-only and runs every check it can, even after one fails: the engine and DuckDB versions, the CA bundle, the temp directory, the memory limit, every referenced variable, the environment's connection, the state schema, each database, the right to create schemas, and every source. A warning (an orphan load table, a target whose pipeline is gone) never changes its exit code. `plan` needs read-only credentials for the environment, including the `_scoot` schema, and for each source.
+`scoot doctor` is read-only and runs every check it can, even after one fails: the engine and DuckDB versions, the CA bundle, the temp directory, the memory limit, every referenced variable, the environment's connection, the state schema, each database, the right to create schemas, and every source. A warning (an orphan load table or key table, a target whose pipeline is gone) never changes its exit code. `plan` needs read-only credentials for the environment, including the `_scoot` schema, and for each source.
 
 Every driver is compiled into scoot, so `doctor` always tries the environment and every source whose variables are set.
 

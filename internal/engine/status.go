@@ -217,6 +217,11 @@ type StatusRun struct {
 	// each pipeline run's ReadReason: a reread that had no effect on one is not
 	// its reason.
 	Reread bool `json:"reread"`
+	// Sweep says that the run was asked for a sweep. What that found is each
+	// pipeline run's Sweep, which is nil where the sweep had no effect. A run
+	// made before a sweep could be asked for has false here, which is what
+	// happened.
+	Sweep bool `json:"sweep"`
 	// InvokedBy is the SQL Server login and the client host name.
 	InvokedBy string `json:"invoked_by"`
 }
@@ -296,9 +301,16 @@ type RecordedValues struct {
 	ReadReason *ReadReason `json:"read_reason"`
 	// LateRows and FurthestLate say how late the rows of a merge were, as in a
 	// RunWatermark. FurthestLate is in seconds where ReadFrom is a date and
-	// time.
+	// time, and nil for a rowversion.
 	LateRows     *int64   `json:"late_rows"`
 	FurthestLate *float64 `json:"furthest_late"`
+	// Sweep is what the pipeline run's sweep compared and found, as in a
+	// PipelineResult. It is nil where no comparison was made: the run was no
+	// sweep, or the sweep had no effect on the pipeline. It is nil too unless
+	// the pipeline run succeeded: one that did not has what it found in its log
+	// only. NotRecorded never names it: no engine that could sweep left it
+	// out.
+	Sweep *RunSweep `json:"sweep"`
 	// NotRecorded names the fields above that are nil because the engine that
 	// made the pipeline run was too old to record them, and not because they
 	// do not apply.

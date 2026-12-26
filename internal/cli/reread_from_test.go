@@ -27,7 +27,7 @@ func TestRereadFromReachesTheEngineFromRunAndPlan(t *testing.T) {
 			}
 		}
 	}
-	if r := run(nil, "--help"); strings.Count(r.stdout, "[--full-refresh | --reread | --reread-from VALUE]") != 2 || !strings.Contains(r.stdout, "\n  --reread-from VALUE") {
+	if r := run(nil, "--help"); strings.Count(r.stdout, "[--full-refresh | --reread | --reread-from VALUE | --sweep]") != 2 || !strings.Contains(r.stdout, "\n  --reread-from VALUE") {
 		t.Errorf("the help does not list --reread-from for run and plan:\n%s", r.stdout)
 	}
 }

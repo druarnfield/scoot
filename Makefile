@@ -56,7 +56,7 @@ GOLANGCI_LINT_PLATFORM := $(shell go env GOOS)_$(shell go env GOARCH)
 GOLANGCI_LINT_ARCHIVE   = golangci-lint-$(GOLANGCI_LINT_VERSION)-$(subst _,-,$(GOLANGCI_LINT_PLATFORM))
 GOLANGCI_LINT           = $(CURDIR)/.cache/bin/golangci-lint-$(GOLANGCI_LINT_VERSION)
 
-.PHONY: check lint lint-workflows lint-shell test-lint test-databases test-agents third-party schemas licences test databases databases-fixtures databases-guard databases-logs databases-down database-codepage database-codepage-stop test-integration test-crash test-race test-one test-one-codepage test-one-usage save-records test-oracle-floor test-mssql-write-floor measure-run-record measure-merge image test-image test-upgrade test-ssas test-ssas-large test-ssas-dropped test-ssas-parity bench-ssas bench-ssas-compare bench-ssas-profile
+.PHONY: check lint lint-workflows lint-shell test-lint test-databases test-agents third-party schemas licences test databases databases-fixtures databases-guard databases-logs databases-down database-codepage database-codepage-stop test-integration test-crash test-race test-one test-one-codepage test-one-usage save-records test-oracle-floor test-mssql-write-floor measure-run-record measure-merge measure-sweep image test-image test-upgrade test-ssas test-ssas-large test-ssas-dropped test-ssas-parity bench-ssas bench-ssas-compare bench-ssas-profile
 
 # The build tag that puts the crash-safety tests' stage points into scoot.
 # Nothing that is released is built with it.
@@ -275,13 +275,24 @@ MEASURE ?= Queries|Migration
 measure-run-record: databases
 	$(DATABASE_ENV) SCOOT_MEASURE_RUNS=$(RUNS) go test -count=1 -v -timeout 60m -run '^TestMeasureThe.*($(MEASURE))' ./internal/state
 
-## measure-merge: what a merge takes on a large target, beside full, and what an index at the source is worth (docs/maintainers/merge-on-a-large-target.md); ROWS is the rows of the target, ROUNDS how often each case is timed after a first time that is not counted, 0 for that first time alone, CHANGED the percentages of the rows that a merge reads, of 0.1, 1, 10 and 100, by default all, and MEASURE one of IntoATarget, BesideFull, KeepingTheNewest, ReadOfASQLServerSource and ReadOfAnOracleSource: make measure-merge ROWS=10000000 ROUNDS=5 MEASURE=IntoATarget. The published figures need SCOOT_TEST_MSSQL_MEMORY_MB=16384 and DATABASE_SET=2, a set of databases of its own
+## measure-merge: what a merge takes on a large target, beside full, and what an index at the source is worth (docs/maintainers/merge-on-a-large-target.md); ROWS is the rows of the target, ROUNDS how often each case is timed after a first time that is not counted, 0 for that first time alone, CHANGED the percentages of the rows that a merge reads, of 0.1, 1, 10 and 100, by default all, and MEASURE one of IntoATarget, BesideFull, KeepingTheNewest, ReadOfASQLServerSource, ReadOfAnOracleSource and UnderASweep: make measure-merge ROWS=10000000 ROUNDS=5 MEASURE=IntoATarget. The published figures need SCOOT_TEST_MSSQL_MEMORY_MB=16384 and DATABASE_SET=2, a set of databases of its own
 ROUNDS ?= 1
 CHANGED ?=
+# How long one measurement may go on before it stops by itself.
+MEASURE_LIMIT ?= 12h
 measure-merge: ROWS = 100000
 measure-merge: MEASURE = IntoATarget/plain,_scattered
 measure-merge: databases
-	$(DATABASE_ENV) SCOOT_MEASURE_MERGE_ROWS=$(ROWS) SCOOT_MEASURE_MERGE_ROUNDS=$(ROUNDS) SCOOT_MEASURE_MERGE_CHANGED='$(CHANGED)' go test -count=1 -v -timeout 12h -run '^TestMeasureMerge.*$(MEASURE)' ./internal/engine/local
+	$(DATABASE_ENV) SCOOT_MEASURE_MERGE_ROWS=$(ROWS) SCOOT_MEASURE_MERGE_ROUNDS=$(ROUNDS) SCOOT_MEASURE_MERGE_CHANGED='$(CHANGED)' go test -count=1 -v -timeout $(MEASURE_LIMIT) -run '^TestMeasureMerge.*$(MEASURE)' ./internal/engine/local
+
+## measure-sweep: the small trial of a sweep: what each part of it takes as the table grows, three rounds at each of the sizes ROWS, each size and kind of key a measurement of its own that stops by itself after 30 minutes (docs/maintainers/merge-on-a-large-target.md): SCOOT_TEST_MSSQL_MEMORY_MB=16384 make measure-sweep DATABASE_SET=2
+measure-sweep: ROWS = 150000 500000 1000000
+measure-sweep: ROUNDS = 3
+measure-sweep: MEASURE_LIMIT = 30m
+measure-sweep: databases
+	@set -e; for rows in $(ROWS); do for key in order_id order_code; do \
+	  $(MAKE) --no-print-directory measure-merge ROWS=$$rows ROUNDS=$(ROUNDS) MEASURE_LIMIT=$(MEASURE_LIMIT) MEASURE="UnderASweep/$$key"; \
+	done; done
 
 ## test-one-codepage: as test-one, with the Oracle tests reading the opt-in Oracle whose character set is not UTF-8
 test-one-codepage: test-one-usage databases database-codepage
