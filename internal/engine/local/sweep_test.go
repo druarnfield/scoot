@@ -743,3 +743,117 @@ func TestASweepLoadsARowAndAChangeFromAnOracleTable(t *testing.T) {
 		t.Errorf("a second sweep found: %s", got)
 	}
 }
+
+// A sweep that is cancelled once its key table is filled and compared leaves
+// the target and the watermark as they were, and no table beside the target:
+// the next run finds nothing in its way.
+func TestACancelledSweepLeavesTheTargetAsItWasAndNothingBesideIt(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	dir := tenDays(t, f)
+	f.Exec("INSERT INTO " + f.Table("src") + " VALUES (11, N'a', '2026-01-05T12:00:00')")
+	before := loadStateOf(f, "dst")
+
+	compared := false
+	run := runCancelling(t, env(f.Env()), engine.RunRequest{ProjectDir: dir, Sweep: true}, func(ev engine.Event, cancel func()) {
+		// The comparison is made, and the key table is there.
+		if is(ev, engine.EventLog, "dst") && strings.HasPrefix(ev.Message, "the sweep compared 11 rows") {
+			if !exists(t, f, "scoot_load_dst$keys") {
+				t.Error("there is no key table once the comparison is made")
+			}
+			compared = true
+			cancel()
+		}
+	})
+	if run.err != nil {
+		t.Fatalf("a cancelled run returned an error: %v", run.err)
+	}
+	if !compared {
+		t.Fatal("the run was not cancelled: the test proves nothing")
+	}
+	if got := outcomes(run.result); got != "dst:interrupted" {
+		t.Errorf("pipelines: %s, want dst:interrupted", got)
+	}
+	if got := idsIn(f, "dst"); got != "1a 2a 3a 4a 5a 6a 7a 8a 9a 10a" {
+		t.Errorf("the target holds %s, want it as it was", got)
+	}
+	if got := loadStateOf(f, "dst"); strings.Join(got, "\n") != strings.Join(before, "\n") {
+		t.Errorf("the load state is %q, want it as it was, %q", got, before)
+	}
+	if exists(t, f, "scoot_load_dst") || exists(t, f, "scoot_load_dst$keys") {
+		t.Error("a table is left beside the target")
+	}
+	for _, warned := range warningsIn(run.sink) {
+		if strings.Contains(warned, "could not be dropped") || strings.Contains(warned, "was not dropped") {
+			t.Errorf("a warning: %s", warned)
+		}
+	}
+
+	next, _, err := sweep(t, f, dir)
+	if got := found(succeeded(t, next, err)); got != "11 compared, 1 missing, 0 different, 1 ranges" {
+		t.Errorf("the next sweep found: %s", got)
+	}
+	if got := idsIn(f, "dst"); got != "1a 2a 3a 4a 5a 6a 7a 8a 9a 10a 11a" {
+		t.Errorf("after the next sweep the target holds %s", got)
+	}
+}
+
+// A key table that a killed sweep left is dropped by the pipeline's next run,
+// swept or not, as a load table is: whatever holds its name is a leftover.
+func TestTheNextRunDropsAKeyTableThatAKilledSweepLeft(t *testing.T) {
+	t.Parallel()
+	for name, run := range map[string]func(*testing.T, *testdb.Fixture, string) (engine.RunResult, *events, error){
+		"an ordinary run": runIn,
+		"a sweep": func(t *testing.T, f *testdb.Fixture, dir string) (engine.RunResult, *events, error) {
+			return sweep(t, f, dir)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := testdb.New(t)
+			dir := tenDays(t, f)
+			f.Exec("CREATE TABLE [" + f.Schema + "].[scoot_load_dst$keys] (other int NOT NULL)")
+			f.Exec("INSERT INTO [" + f.Schema + "].[scoot_load_dst$keys] VALUES (1)")
+			result, _, err := run(t, f, dir)
+			succeeded(t, result, err)
+			if exists(t, f, "scoot_load_dst$keys") {
+				t.Error("the key table is still there")
+			}
+		})
+	}
+}
+
+// The key table of one target is never the load table of another: a target
+// named for another's keys is swept beside it in one run, each compared with
+// its own source (#321, section 6).
+func TestTheKeyTableOfATargetIsNoOtherTargetsLoadTable(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	for table, rows := range map[string]string{
+		"src":      "(1, N'a', '2026-01-01T10:00:00'), (2, N'a', '2026-01-10T10:00:00')",
+		"src_keys": "(1, N'k', '2026-01-01T10:00:00'), (2, N'k', '2026-01-02T10:00:00'), (3, N'k', '2026-01-10T10:00:00')",
+	} {
+		f.Exec("CREATE TABLE " + f.Table(table) + " (id int NOT NULL, note nvarchar(5) NOT NULL, changed_at datetime2(3) NULL)")
+		f.Exec("INSERT INTO " + f.Table(table) + " VALUES " + rows)
+	}
+	dir := projectOf(t, f, map[string]string{
+		"dst":       watermarkPipeline(f, "src", "dst", "changed_at"),
+		"dst_keys":  watermarkPipeline(f, "src_keys", "dst_keys", "changed_at"),
+		"dst__keys": watermarkPipeline(f, "src_keys", "dst__keys", "changed_at"),
+	})
+	first, _, err := runIn(t, f, dir)
+	everySucceeded(t, first, err)
+	for _, target := range []string{"dst", "dst_keys", "dst__keys"} {
+		f.Exec("DELETE FROM " + f.Table(target) + " WHERE id = 1")
+	}
+	result, _, err := sweep(t, f, dir)
+	everySucceeded(t, result, err)
+	for target, want := range map[string]string{"dst": "2 compared, 1 missing, 0 different, 1 ranges", "dst_keys": "3 compared, 1 missing, 0 different, 1 ranges", "dst__keys": "3 compared, 1 missing, 0 different, 1 ranges"} {
+		if got := found(partOf(t, result, target)); got != want {
+			t.Errorf("%s: the sweep found: %s, want %s", target, got, want)
+		}
+	}
+	if got := idsIn(f, "dst") + " and " + idsIn(f, "dst_keys"); got != "1a 2a and 1k 2k 3k" {
+		t.Errorf("the targets hold %s, want 1a 2a and 1k 2k 3k", got)
+	}
+}
