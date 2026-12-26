@@ -41,6 +41,9 @@ type swept struct {
 	// typ is the type of below in the load table, once the staged extract of
 	// a run that read a range has the column.
 	typ string
+	// newest is the key table of a merge that keeps the newest row of each
+	// key, which then holds that row alone; nil for any other merge.
+	newest *definition.Table
 }
 
 // belowStart is how the value of a watermark column that is below the start
@@ -179,12 +182,6 @@ func (r *run) sweep(ctx context.Context, control *mssql.Tx, facts *Facts, w *pla
 		return nil, failWith(engine.FailExtractFailed, err, "the sweep's read of the key and %s of every row of %s from the source %s failed", w.Column.Name, read, r.Source.Name)
 	}
 
-	// Which rows are below the start is told from the source's own value,
-	// before the check converts it.
-	typ, err := r.markBelow(ctx, stage, w, s.below)
-	if err != nil {
-		return nil, fail(engine.FailExtractFailed, "the rows of the sweep's read of %s could not be compared with the start of the read: %v", read, err)
-	}
 	// The key table has the columns that were read, as the target has them.
 	narrow := definition.Definition{DefaultCollation: def.DefaultCollation}
 	for _, c := range def.Columns {
@@ -192,10 +189,21 @@ func (r *run) sweep(ctx context.Context, control *mssql.Tx, facts *Facts, w *pla
 			narrow.Columns = append(narrow.Columns, c)
 		}
 	}
+	// Which rows are below the start is told from the source's own value,
+	// before the check converts it. So is which row of a key is the newest,
+	// under duplicate_keys: newest, as for an extract.
+	newest, err := r.newestBy(ctx, stage, narrow, w)
+	if err != nil {
+		return nil, fail(engine.FailExtractFailed, "the rows of the sweep's read of %s could not be put in the order of their watermark: %v", read, err)
+	}
+	typ, err := r.markBelow(ctx, stage, w, s.below)
+	if err != nil {
+		return nil, fail(engine.FailExtractFailed, "the rows of the sweep's read of %s could not be compared with the start of the read: %v", read, err)
+	}
 	says := func(violations []definition.Violation) string {
 		return definition.SweepCheckFailed(r.Target.String(), read, violations)
 	}
-	if f := r.check(ctx, stage, narrow, key, nil, facts.Input.Target, says); f != nil {
+	if f := r.check(ctx, stage, narrow, key, newest, facts.Input.Target, says); f != nil {
 		return nil, f
 	}
 	keys := definition.KeyTable(r.Target)
@@ -203,10 +211,23 @@ func (r *run) sweep(ctx context.Context, control *mssql.Tx, facts *Facts, w *pla
 	filled := held
 	filled.Columns = append(append([]definition.Column{}, held.Columns...), definition.Column{Name: s.below, Type: typ, Nullable: true})
 	to := filling{table: keys, called: "the key table", def: filled, from: append(narrow.Names(), s.below)}
+	to.def, to.from = newest.ranked(to.def, to.from)
 	if f := r.load(duck.CountRows(ctx, new(atomic.Int64)), to, stage, rows, false); f != nil {
 		return nil, f
 	}
+	compared := rows
+	if newest != nil {
+		older, f := r.newestOfEachKey(ctx, to, held.Spelled(key), newest, read)
+		if f != nil {
+			return nil, f
+		}
+		compared -= older
+		s.newest = &keys
+	}
 	repeatedAtSource := func(def definition.Definition, key []string, total int64, found []definition.RepeatedKey) string {
+		if newest != nil {
+			return definition.KeysTiedAtSource(r.Target.String(), read, def, key, newest.watermark(), total, found)
+		}
 		return definition.KeysRepeatedAtSource(r.Target.String(), read, def, key, total, found)
 	}
 	if f := r.oneRowForEachKey(ctx, filling{table: keys, called: "the key table", def: held}, held.Spelled(key), repeatedAtSource); f != nil {
@@ -219,7 +240,7 @@ func (r *run) sweep(ctx context.Context, control *mssql.Tx, facts *Facts, w *pla
 	if err != nil {
 		return nil, r.applyFailure(err, "could not compare the keys of %s with those %s holds", read, r.Target)
 	}
-	result := &engine.RunSweep{Compared: rows}
+	result := &engine.RunSweep{Compared: compared}
 	for _, part := range found {
 		s.ranges = append(s.ranges, source.Range{Low: written(w.Family, mssql.String(part[0])), High: written(w.Family, mssql.String(part[1]))})
 		result.Missing += mssql.Int(part[3])
@@ -237,7 +258,10 @@ func (r *run) sweep(ctx context.Context, control *mssql.Tx, facts *Facts, w *pla
 	stop()
 	result.Ranges, result.MS = len(s.ranges), time.Since(started).Milliseconds()
 	r.result.Sweep = result
-	compared := fmt.Sprintf("the sweep compared %s of %s with %s", numtext.Count(rows, "row"), read, r.Target)
+	said := fmt.Sprintf("the sweep compared %s of %s with %s", numtext.Count(compared, "row"), read, r.Target)
+	if older := rows - compared; older > 0 {
+		said = fmt.Sprintf("the sweep compared %s of %s, the newest of each key, with %s", numtext.Count(compared, "row"), read, r.Target)
+	}
 	foundRows := fmt.Sprintf("%s missing, %s different", numtext.Grouped(result.Missing), numtext.Grouped(result.Different))
 	lowest, highest := source.Range{}, source.Range{}
 	if len(s.ranges) > 0 {
@@ -245,17 +269,32 @@ func (r *run) sweep(ctx context.Context, control *mssql.Tx, facts *Facts, w *pla
 	}
 	switch len(s.ranges) {
 	case 0:
-		r.say(engine.LevelInfo, "%s and found nothing missing or different", compared)
+		r.say(engine.LevelInfo, "%s and found nothing missing or different", said)
 	case 1:
-		r.say(engine.LevelInfo, "%s: %s; the read takes in %s from %s to %s as well", compared, foundRows, w.Column.Name, lowest.Low, lowest.High)
+		r.say(engine.LevelInfo, "%s: %s; the read takes in %s from %s to %s as well", said, foundRows, w.Column.Name, lowest.Low, lowest.High)
 	default:
 		r.say(engine.LevelInfo, "%s: %s; the read takes in %s of %s as well, the lowest from %s and the highest to %s",
-			compared, foundRows, numtext.Count(int64(len(s.ranges)), "range"), w.Column.Name, lowest.Low, highest.High)
+			said, foundRows, numtext.Count(int64(len(s.ranges)), "range"), w.Column.Name, lowest.Low, highest.High)
 	}
 	if n := result.NotAtSource; n > 0 {
 		r.warn("%s", definition.RowsNotAtSource(r.Target.String(), n))
 	}
 	return s, nil
+}
+
+// newestOfEachKey leaves in the filled key table of a merge that keeps the
+// newest row of each key that row alone, by merge's rules for a load table,
+// and returns how many older versions went. One key written in two ways fails
+// first, while the table holds both. Rows that tie for the newest all stay,
+// and fail the test for one row for each key that follows.
+func (r *run) newestOfEachKey(ctx context.Context, keys filling, key []string, newest *newestRow, read string) (int64, *failure) {
+	twoWays := func(def definition.Definition, key []string, total int64, found []definition.TwoWays) string {
+		return definition.KeysWrittenInTwoWaysAtSource(r.Target.String(), read, def, key, total, found)
+	}
+	if f := r.oneWayForEachKey(ctx, keys, key, twoWays); f != nil {
+		return 0, f
+	}
+	return r.keepNewest(ctx, keys, key, newest)
 }
 
 // countNotAtSource counts the rows of the target whose key the filled key
@@ -329,6 +368,23 @@ func (s *swept) dropHeld(ctx context.Context, r *run, load definition.Table, def
 	}()
 	if err != nil {
 		return 0, failWith(engine.FailLoadFailed, err, "could not drop from the load table %s the rows %s already holds", load, r.Target)
+	}
+	return dropped, nil
+}
+
+// dropOlder deletes from the filled load table what a range brought in of the
+// older versions of a key, under duplicate_keys: newest: each row below the
+// start of the ordinary read that is older than the newest row the source has
+// of its key, as the key table holds it. Merged, it would replace a newer row
+// of the target, or be taken for the newest where the range holds no other.
+// It returns how many rows went.
+func (s *swept) dropOlder(ctx context.Context, r *run, load definition.Table, key []string) (int64, *failure) {
+	if s == nil || s.typ == "" || s.newest == nil {
+		return 0, nil
+	}
+	dropped, err := r.Environment.Exec(ctx, definition.DeleteOlder(load, *s.newest, key, s.below))
+	if err != nil {
+		return 0, failWith(engine.FailLoadFailed, err, "could not drop from the load table %s the rows older than the newest of their key", load)
 	}
 	return dropped, nil
 }

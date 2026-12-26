@@ -603,7 +603,6 @@ func TestASweepHasNoEffectWhereThereIsNothingToCompare(t *testing.T) {
 		"t_groups":     "t_groups is a group replace pipeline, which has no key and no watermark to compare its rows by",
 		"t_plain":      "t_plain declares no watermark, and each of its runs reads every row",
 		"t_query":      "t_query reads the query, and a sweep compares only a pipeline that reads a table",
-		"t_newest":     "t_newest declares duplicate_keys: newest, and a sweep does not compare such a pipeline",
 		"t_unrecorded": "no watermark is recorded for ",
 		"t_moved":      "is of changed_at (datetime), and the pipeline declares seq (number), so this run reads every row",
 		"t_wider":      "column region is new to ",

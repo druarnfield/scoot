@@ -310,7 +310,6 @@ It has no effect on anything else, and nothing is refused because of it. `plan -
 | `full`, `append`, `group_replace` | A full pipeline reads every row on every run, and the other two have no key and no watermark to compare rows by |
 | A merge with no `watermark`, and so every merge of an SSAS source | Each of its runs reads every row already |
 | A merge that reads a `query` or a `query_file` | Not compared yet |
-| A merge with `duplicate_keys: newest` | Not compared yet |
 | A merge on a run that reads every row anyway: a first run, no watermark recorded, another watermark column, an added column | There is nothing below the read to compare |
 
 Beside `--full-refresh`, `--reread` or `--reread-from` it has no effect either, and the run is that one.
@@ -333,6 +332,15 @@ For a source that keeps every version of a row. Where one extract holds a key mo
 - **The source's value counts,** and not an override of the column. A read cuts a date and time to microseconds, so two versions closer than that tie.
 - **The run extracts more rows than it inserts.** The change summary has both counts, and the closing line says how many rows were left out.
 - **A date more than a day ahead fails the run too,** by scoot's clock in UTC, the same limit as above. Such a row would be the newest of its key on every run, and the real changes to that key would be left out. The run fails, with the target untouched, until the row is corrected at the source, so **one such row stops the pipeline**. The error says how many rows there are and shows up to five of their dates. A number or a `rowversion` has no such limit, and under `fail` the row is loaded.
+
+**Under a [sweep](#find-what-the-overlap-missed-with-a-sweep)** the rules are the same, held for every version the source has and not for one extract:
+
+- **Only the newest row of each key is compared with the target.** An older version at the source is no difference, so a sweep of a source that keeps every version finds nothing where the target holds the newest of each. The closing line counts the rows compared, which is one for each key.
+- **No older version is loaded.** A range that is read again may hold an old version of a key whose newest row lies outside it. That version is left out before the merge, so it never replaces the newer row the target holds. The closing line counts it with the rows left out because the target already holds them.
+- **The newest is told by the source's value** there too: under an override that rounds two versions to one value, the later one is still the newest, and no tie.
+- **A sweep can fail where every ordinary run succeeds,** because it sees all the versions at once. Two rows that tie for the newest of a key, both older than any ordinary run reads again, fail it, and so does a key that the source's history holds in two ways, `a1` years ago and `A1` since. Each fails with `check_failed`, with the target and the watermark as they were, and the error says that the runs before may never have seen the rows together. The next ordinary run loads on. The way out is the one above: tell the rows apart in the query or with one more key column, or write the key in one way.
+- **A NULL or a date far ahead in the watermark column fails a sweep as it fails any run.** Every run reads such a row, so the pipeline was failing already.
+- **Where the key holds the watermark column,** each version is a row of its own in the target, and a sweep finds a version the target lacks as it finds any missing row.
 
 #### When merge is worth it, and which indexes to have
 

@@ -99,12 +99,16 @@ func (c *call) recovered(err *error) {
 
 // leftOut says how many rows a pipeline run extracted and did not insert, and
 // why, or nothing where it inserted them all.
-func leftOut(pr engine.PipelineResult) string {
+func leftOut(pr engine.PipelineResult, newest bool) string {
 	if pr.RowsExtracted == nil || pr.RowsInserted == nil || *pr.RowsExtracted <= *pr.RowsInserted {
 		return ""
 	}
 	rows := numtext.Count(*pr.RowsExtracted-*pr.RowsInserted, "row")
-	if pr.Sweep != nil {
+	switch {
+	case pr.Sweep != nil && newest:
+		// And the older versions of a key, where the newest row is kept.
+		return fmt.Sprintf("; left out %s the target already holds or of a key that has a newer one", rows)
+	case pr.Sweep != nil:
 		// A range of a sweep brings in the rows between those it found.
 		return fmt.Sprintf("; left out %s the target already holds", rows)
 	}
@@ -175,7 +179,7 @@ func pipelineFinished(runID string, pr engine.PipelineResult, applied pipelineru
 		ev.Rows = pr.RowsInserted
 		ev.Message = fmt.Sprintf("succeeded: created %s with %s in %s", pr.Target, numtext.Count(*pr.RowsInserted, "row"), duration(ms))
 	}
-	ev.Message += leftOut(pr)
+	ev.Message += leftOut(pr, applied.Newest)
 	if pr.Sweep != nil && pr.Outcome != nil && *pr.Outcome == engine.OutcomeSucceeded {
 		ev.Message += "; " + sweepText(*pr.Sweep)
 	}

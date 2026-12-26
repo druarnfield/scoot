@@ -364,6 +364,16 @@ func offences(violations []Violation) []string {
 // the watermark column of everything a pipeline reads, which is read. An
 // ordinary run tests only the rows it reads, so it may never have met them.
 func SweepCheckFailed(target, read string, violations []Violation) string {
+	// A row with no watermark value, or one dated far ahead, is read by every
+	// run: under duplicate_keys: newest each fails an ordinary run as well.
+	everyRun := len(violations) > 0
+	for _, v := range violations {
+		everyRun = everyRun && (v.Check.Kind == CheckWatermarkNull || v.Check.Kind == CheckWatermarkAhead)
+	}
+	if everyRun {
+		return fmt.Sprintf("the keys of %s do not fit %s, and nothing was written: %s; every run reads such a row, so a run without a sweep fails on it as well: handle the values at the source",
+			read, target, strings.Join(offences(violations), "; "))
+	}
 	return fmt.Sprintf("the keys of %s do not fit %s, and nothing was written: %s; a sweep reads the key and the watermark column of every row, and an ordinary run tests only the rows it reads, so the runs before this one may never have seen these rows: handle the values at the source, or name a key that has one in every row",
 		read, target, strings.Join(offences(violations), "; "))
 }

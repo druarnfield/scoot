@@ -316,8 +316,8 @@
         "reason": "record"
       },
       "sweep": {
-        "compares": false,
-        "no_effect": "versions declares duplicate_keys: newest, and a sweep does not compare such a pipeline: a range it reads again could bring back an older version of a row"
+        "compares": true,
+        "no_effect": null
       }
     }
   ]

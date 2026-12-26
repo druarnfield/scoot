@@ -90,6 +90,21 @@ func DeleteHeld(target, load Table, key []string, watermark, below string) strin
 		load.Quoted(), sqltext.Bracket(below), target.Quoted(), same("t", "l", append(append([]string{}, key...), watermark)))
 }
 
+// DeleteOlder is the statement that deletes from a load table the rows with a
+// value in the column below that are older than the newest row the source has
+// of their key, which a key table that keeps the newest row of each key holds:
+// one whose value in below is greater, or that has none, being at or past the
+// start of the ordinary read. It is what a range brought in of the older
+// versions of a key, which may be merged over no newer row. Both columns hold
+// the watermark as the source has it, so an override that rounds two versions
+// to one value does not hide which is older. A row with no value in below is
+// never deleted, nor is the newest row itself.
+func DeleteOlder(load, keys Table, key []string, below string) string {
+	column := sqltext.Bracket(below)
+	return fmt.Sprintf("DELETE l FROM %s AS l WITH (TABLOCK) WHERE l.%[2]s IS NOT NULL AND EXISTS (SELECT 1 FROM %s AS k WHERE %s AND (k.%[2]s IS NULL OR k.%[2]s > l.%[2]s))",
+		load.Quoted(), column, keys.Quoted(), same("k", "l", key))
+}
+
 // same is the test that two tables' rows hold the same value in each of some
 // columns.
 func same(one, other string, columns []string) string {
@@ -117,4 +132,25 @@ func writtenStyle(typ string) string {
 func KeysRepeatedAtSource(target, read string, def Definition, key []string, total int64, keys []RepeatedKey) string {
 	return fmt.Sprintf("%s has %s on more than one row, and nothing was changed in %s: %s; a sweep reads the key of every row, and an ordinary run fails only when one extract holds both rows of a key, so the runs before this one may never have seen these together; a merge loads one row for each key, and two keys are one where they are equal as the target compares them: name a key that tells the rows apart",
 		read, numtext.Count(total, "key"), target, showRepeated(def, key, total, keys))
+}
+
+// neverSeenTogether is what the failure of a sweep under duplicate_keys:
+// newest says of rows that no extract of an ordinary run need have held
+// together.
+const neverSeenTogether = "a sweep reads the key and the watermark column of every row, and an ordinary run fails only when one extract holds both rows, so the runs before this one may never have seen these together"
+
+// KeysTiedAtSource is the message of a sweep of a merge that keeps the newest
+// row of each key, whose key table has a key with more than one: rows with the
+// same watermark, and no row above them. read is what the pipeline reads, and
+// keys are some of the total such keys, each with the rows that tie.
+func KeysTiedAtSource(target, read string, def Definition, key []string, watermark string, total int64, keys []RepeatedKey) string {
+	return fmt.Sprintf("%s has %s with a tie for the newest row, and nothing was changed in %s: %s; %s; duplicate_keys: newest keeps the row with the greatest %s, and these rows of a key share it, so none of them is the newest: keep one row of each key at the source, or name a key that tells them apart",
+		read, numtext.Count(total, "key"), target, showRepeated(def, key, total, keys), neverSeenTogether, watermark)
+}
+
+// KeysWrittenInTwoWaysAtSource is the message of such a sweep whose key table
+// holds a key in two ways. keys are some of the total such keys.
+func KeysWrittenInTwoWaysAtSource(target, read string, def Definition, key []string, total int64, keys []TwoWays) string {
+	return fmt.Sprintf("%s has %s written in more than one way, which %s compares as equal, and nothing was changed: %s; %s; duplicate_keys: newest keeps the newest row of a key that is written in one way only, because two ways may be two rows and one would be lost: write the key in one way at the source, or tell the rows apart with one more key column",
+		read, numtext.Count(total, "key"), target, showTwoWays(def, key, total, keys), neverSeenTogether)
 }
