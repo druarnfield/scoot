@@ -36,7 +36,7 @@ func (e *Engine) Plan(ctx context.Context, req engine.PlanRequest) (result engin
 	if err != nil {
 		return engine.PlanResult{}, err
 	}
-	if err := refuseReread(req, prep); err != nil {
+	if err := refuseOptions(req, prep); err != nil {
 		return engine.PlanResult{}, err
 	}
 	db, instance, err := e.connect(ctx, prep)

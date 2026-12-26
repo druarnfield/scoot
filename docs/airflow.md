@@ -47,6 +47,13 @@ with DAG("finance_dw", schedule="0 2 * * *", start_date=datetime(2026, 1, 1), ca
 # The periodic full refresh is its own schedule.
 with DAG("finance_dw_full_refresh", schedule="0 3 * * 0", start_date=datetime(2026, 1, 1), catchup=False):
     scoot("full_refresh", "--full-refresh", "--run-key", "{{ run_id }}")
+
+
+# A weekly sweep, which finds the rows a merge past a watermark has missed. As
+# a DAG of its own it has a run id of its own, and so a run key of its own. The
+# tag is on merges only: an append pipeline would load its rows again.
+with DAG("finance_dw_sweep", schedule="0 5 * * 6", start_date=datetime(2026, 1, 1), catchup=False):
+    scoot("sweep", "--sweep", "--select", "tag:merged", "--run-key", "{{ run_id }}")
 ```
 
 `command` is a list, and the image's entrypoint is `scoot`, so the list starts at the subcommand. Check the templated field names against the provider version you run (`environment` and `command` are templated in 4.5).
@@ -58,6 +65,7 @@ with DAG("finance_dw_full_refresh", schedule="0 3 * * 0", start_date=datetime(20
 - **Treat every non-zero exit code as failed.** Do not set `skip_on_exit_code`. Exit 1 means a pipeline run failed or a plan was blocked; exit 2 means scoot could not do its job; both must fail the task, which is the DockerOperator's default.
 - **Retries with `--run-key` set to the Airflow run id.** `retries` reruns the task; the run key makes the rerun skip every pipeline that already succeeded. The key must be the same across one task's attempts and differ between schedules. A constant key skips every pipeline after its first success. Where the environment sets [`retention_days`](authoring.md#how-long-runs-are-kept), do not retry or clear a task older than that: its key is forgotten, and an `append` pipeline loads again.
 - **A separate full-refresh schedule.** The periodic `--full-refresh` is another DAG (or schedule) with its own run key. Protected pipelines are skipped by it. A query that scopes itself to recent periods and a full refresh do not mix: see [authoring](authoring.md).
+- **A sweep as a task of its own.** [`--sweep`](operations.md#finding-what-a-merge-missed) finds the rows that arrived later than a merge's overlap reaches. Schedule it weekly, or trigger it after an outage at the source. **Give it a run key of its own:** under the key of a run that already succeeded, every pipeline is skipped and nothing is swept. In a DAG of its own `{{ run_id }}` is such a key. As a second task of the nightly DAG it shares the run id, so add to it: `"--run-key", "{{ run_id }}/sweep"`. **Select only merges for it:** every other selected pipeline runs as on any run, and under another key an `append` pipeline loads its rows a second time. A sweep also does all that an ordinary run does, so with the usual selection it can take the place of that night's load instead of following it. It is refused with exit code 2, which fails the task, beside `--full-refresh`, `--reread` or `--reread-from`.
 - **A reread by hand.** To [read every row again](operations.md#reading-every-row-again) with `--reread`, trigger a DAG of its own with no schedule, and select its pipelines: a selection with an `append` pipeline is refused with exit code 2, which fails the task. Give it its own run key, `{{ run_id }}` as elsewhere: under the key of a run that already succeeded, everything is skipped.
 - **Staged ordering** is two tasks with different `--select`s, in the order you set.
 - **Stopping.** Airflow stops the container with SIGTERM, then SIGKILL after 10 seconds. Scoot's stop takes about 5 seconds, so it records `interrupted` first; the next run marks interrupted any it did not.

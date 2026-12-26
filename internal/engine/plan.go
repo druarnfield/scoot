@@ -23,7 +23,8 @@ type PlanRequest struct {
 	// Sweep asks each selected merge with a watermark to compare the key and
 	// the watermark column of every source row with its target first, and to
 	// read again what is missing or different, however old. It has no effect
-	// on any other pipeline, which runs as on any run, and refuses nothing.
+	// on any other pipeline, which runs as on any run. It is refused, with
+	// sweep_refused, with FullRefresh, Reread or RereadFrom.
 	Sweep bool `json:"sweep"`
 	// RunKey is empty when none was given.
 	RunKey string `json:"run_key"`

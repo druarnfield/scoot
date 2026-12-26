@@ -3,6 +3,8 @@ package cli_test
 import (
 	"strings"
 	"testing"
+
+	"github.com/druarnfield/scoot/internal/engine"
 )
 
 // --sweep takes no value and reaches the engine from run and from plan alike,
@@ -24,13 +26,27 @@ func TestSweepReachesTheEngineFromRunAndPlan(t *testing.T) {
 		}
 	}
 	help := run(nil, "--help").stdout
-	if strings.Count(help, "[--full-refresh | --reread | --reread-from VALUE] [--sweep]") != 2 {
+	if strings.Count(help, "[--full-refresh | --reread | --reread-from VALUE | --sweep]") != 2 {
 		t.Errorf("the help does not list --sweep for run and plan:\n%s", help)
 	}
 	for _, says := range []string{"\n  --sweep ", "compare the key and the watermark column of every source row", "plan --sweep previews it",
-		"a change that does not move the watermark", "It has no effect"} {
+		"a change that does not move the watermark", "It has no effect",
+		"Refused, with nothing run, beside --full-refresh,"} {
 		if !strings.Contains(help, says) {
 			t.Errorf("the help of --sweep does not say %q:\n%s", says, help)
+		}
+	}
+}
+
+// A refused sweep exits 2 with its reason and no result.
+func TestARefusedSweepExitsTwo(t *testing.T) {
+	refused := engine.Errorf(engine.CodeSweepRefused, "--sweep and --reread do not go together")
+	for _, r := range []result{
+		runCommand(&runEngine{err: refused}, nil, "run", "--sweep", "--reread"),
+		planCommand(planEngine{err: refused}, nil, "--sweep", "--reread"),
+	} {
+		if r.code != 2 || r.stdout != "" || !strings.Contains(r.stderr, "sweep_refused: --sweep and --reread do not go together") {
+			t.Errorf("exit %d, stdout %q, stderr %q", r.code, r.stdout, r.stderr)
 		}
 	}
 }
