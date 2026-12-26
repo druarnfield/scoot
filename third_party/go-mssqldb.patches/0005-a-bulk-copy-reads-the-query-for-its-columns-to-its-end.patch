@@ -1,0 +1,43 @@
+A bulk copy reads the query for its table's columns to its end
+
+getMetadata closed the rows of its FMTONLY query as soon as it had the
+columns. Rows.Close cancels first, so when the reply's last token had not been
+read yet the driver sent an attention and waited up to five seconds, twice,
+for the server to confirm it. A confirmation that did not come in time failed
+the copy with a StreamError, which reads as a lost connection. Nobody had
+cancelled anything.
+
+getMetadata now reads the reply to its end, which has no rows, and then closes.
+bulkcopy.go is the only file edited.
+---
+diff --git a/bulkcopy.go b/bulkcopy.go
+index 5451931..024aa70 100644
+--- a/bulkcopy.go
++++ b/bulkcopy.go
+@@ -6,6 +6,7 @@ import (
+ 	"database/sql/driver"
+ 	"encoding/binary"
+ 	"fmt"
++	"io"
+ 	"math"
+ 	"reflect"
+ 	"strconv"
+@@ -360,7 +361,17 @@ func (b *Bulk) getMetadata(ctx context.Context) (err error) {
+ 		}
+ 	}
+ 
+-	return rows.Close()
++	// The reply is read to its end. Closing the rows before that cancels the
++	// statement, and the copy then waits for the server to confirm a cancel
++	// nobody asked for: a confirmation that does not come in time fails it.
++	for none := make([]driver.Value, len(b.metadata)); err == nil; {
++		err = rows.Next(none)
++	}
++	closeErr := rows.Close()
++	if err != io.EOF {
++		return err
++	}
++	return closeErr
+ }
+ 
+ func (b *Bulk) makeParam(val DataValue, col columnStruct) (res param, err error) {
