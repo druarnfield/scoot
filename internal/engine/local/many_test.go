@@ -519,6 +519,9 @@ func TestABlockedSwapFailsWithLockTimeoutAndKillsNoReader(t *testing.T) {
 	if !strings.Contains(p.Error.Message, "2 seconds") || !strings.Contains(p.Error.Message, "lock_wait_seconds") {
 		t.Errorf("the message does not say how long scoot waited, or the setting: %s", p.Error.Message)
 	}
+	if !strings.Contains(p.Error.Message, "could not create ") || strings.Contains(p.Error.Message, "reader") {
+		t.Errorf("a first run has no reader of its target to blame: %s", p.Error.Message)
+	}
 	if p.LoadMS == nil || p.ApplyMS != nil || p.RowsInserted != nil {
 		t.Errorf("a pipeline whose swap timed out: %+v", p)
 	}

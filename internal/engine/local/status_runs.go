@@ -10,8 +10,8 @@ import (
 
 // recentRuns is Status's list of the project's newest runs in the
 // environment, whose state schema exists: at most limit of them.
-func recentRuns(ctx context.Context, instance *mssql.Server, projectName, envName string, limit int) ([]engine.ListedRun, error) {
-	recorded, err := state.RecentRuns(ctx, instance, projectName, envName, limit)
+func recentRuns(ctx context.Context, records mssql.Executor, projectName, envName string, limit int) ([]engine.ListedRun, error) {
+	recorded, err := state.RecentRuns(ctx, records, projectName, envName, limit)
 	if err != nil {
 		return nil, unreadable(envName, err, "the runs could not be read")
 	}

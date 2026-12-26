@@ -45,7 +45,8 @@ func (e *Engine) Status(ctx context.Context, req engine.StatusRequest) (result e
 	defer db.Close()
 	defer instance.Close()
 
-	version, stateExists, err := state.ReadVersion(ctx, instance)
+	records := state.WithLockWait(instance, prep.lockWait())
+	version, stateExists, err := state.ReadVersion(ctx, records)
 	switch {
 	case err != nil:
 		return engine.StatusResult{}, unreadable(prep.envName, err, "the state schema's version could not be read")
@@ -66,7 +67,7 @@ func (e *Engine) Status(ctx context.Context, req engine.StatusRequest) (result e
 	}
 	if req.Runs {
 		if stateExists {
-			if result.Runs, err = recentRuns(ctx, instance, projectName, prep.envName, limit); err != nil {
+			if result.Runs, err = recentRuns(ctx, records, projectName, prep.envName, limit); err != nil {
 				return engine.StatusResult{}, err
 			}
 		}
@@ -74,7 +75,7 @@ func (e *Engine) Status(ctx context.Context, req engine.StatusRequest) (result e
 	}
 
 	if req.History != "" {
-		if result.History, err = onePipeline(ctx, instance, prep, stateExists, req.History, limit); err != nil {
+		if result.History, err = onePipeline(ctx, records, prep, stateExists, req.History, limit); err != nil {
 			return engine.StatusResult{}, err
 		}
 		return result, nil
@@ -87,7 +88,7 @@ func (e *Engine) Status(ctx context.Context, req engine.StatusRequest) (result e
 		if !stateExists {
 			return engine.StatusResult{}, unknown(fmt.Sprintf(": there is no state schema %s, which the first run creates", state.Schema))
 		}
-		run, recorded, err := state.ReadRun(ctx, instance, projectName, prep.envName, req.RunID)
+		run, recorded, err := state.ReadRun(ctx, records, projectName, prep.envName, req.RunID)
 		if err != nil {
 			return engine.StatusResult{}, unreadable(prep.envName, err, "the run %s could not be read", req.RunID)
 		}
@@ -114,7 +115,7 @@ func (e *Engine) Status(ctx context.Context, req engine.StatusRequest) (result e
 
 	var latest map[string]state.Recorded
 	if stateExists {
-		if latest, err = state.Latest(ctx, instance, projectName, prep.envName); err != nil {
+		if latest, err = state.Latest(ctx, records, projectName, prep.envName); err != nil {
 			return engine.StatusResult{}, unreadable(prep.envName, err, "the pipeline runs could not be read")
 		}
 	}

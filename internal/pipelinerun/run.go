@@ -290,7 +290,7 @@ func (r *run) stages(ctx context.Context) *failure {
 	// What the run would do, decided as plan decides it: from the same
 	// facts, by the same function.
 	facts, err := Inspect(ctx, Subject{
-		Environment: r.Environment, Records: state.WithLockWait(r.Environment, r.LockWait), Project: r.Project, StateSchemaExists: true,
+		Environment: r.Environment, LockWait: r.LockWait, Project: r.Project, StateSchemaExists: true,
 		Pipeline: r.Pipeline, Source: r.Source, Connection: conn, Unreachable: unreachable,
 		Target: target, CreateSchemas: r.CreateSchemas, FullRefresh: r.FullRefresh, Reread: r.Reread, RereadFrom: r.RereadFrom,
 		Succeeded: succeeded, Progress: progress,
@@ -515,6 +515,9 @@ func (r *run) stages(ctx context.Context) *failure {
 	if moves {
 		if err := r.apply(ctx, control, decision, swap, facts.Input.Target.ClusteredIndex, load, loadDef, loadDef.Spelled(groupBy), loadDef.Spelled(key), &change); err != nil {
 			control.Rollback()
+			if swap == engine.ActionCreateTable {
+				return r.createFailure(err)
+			}
 			return r.applyFailure(err, "could not change %s", target)
 		}
 	}
@@ -692,6 +695,24 @@ func (r *run) applyFailure(err error, format string, args ...any) *failure {
 			what, seconds(r.LockWait))
 	}
 	return failWith(engine.FailApplyFailed, err, format, args...)
+}
+
+// createFailure is applyFailure where the change was to make the target. Nobody
+// reads a table that is not there yet, so a wait that ran out was for something
+// else (#283): the load table, which gets the target's name; another run's
+// TRUNCATE and SWITCH, which sp_rename waits for whatever table of the database
+// they are on; or SQL Server itself, which compiles sp_rename once for each
+// database and for one session of the whole server at a time, so that first
+// runs in many databases queue there for about half a second each.
+func (r *run) createFailure(err error) *failure {
+	if mssql.LockTimedOut(err) {
+		return failWith(engine.FailLockTimeout, err,
+			"could not create %s: another session held a lock for longer than the %s scoot waits (the environment's lock_wait_seconds). "+
+				"For a new table that is a session using the load table, one changing any table of the database, as another run's swap does, "+
+				"or many first runs in other databases of the server, which SQL Server lets through one at a time. Run it again",
+			r.Target, seconds(r.LockWait))
+	}
+	return r.applyFailure(err, "could not change %s", r.Target)
 }
 
 // versionFailure is a check of the state schema's version that did not pass.

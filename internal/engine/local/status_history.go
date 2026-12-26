@@ -15,7 +15,7 @@ import (
 // environment, at most limit of them, and the definition history and load
 // state of its target. The pipeline is one of the project's, or one that has
 // left it and still has records.
-func onePipeline(ctx context.Context, instance *mssql.Server, prep *prepared, stateExists bool, name string, limit int) (*engine.PipelineHistory, error) {
+func onePipeline(ctx context.Context, records mssql.Executor, prep *prepared, stateExists bool, name string, limit int) (*engine.PipelineHistory, error) {
 	h := &engine.PipelineHistory{Pipeline: name, PipelineRuns: []engine.PipelineStatus{}, DefinitionHistory: []engine.DefinitionEntry{}}
 	if i := slices.IndexFunc(prep.project.Pipelines, func(p *project.Pipeline) bool { return p.Name == name }); i >= 0 {
 		h.InProject = true
@@ -25,7 +25,7 @@ func onePipeline(ctx context.Context, instance *mssql.Server, prep *prepared, st
 	var recorded state.PipelineRuns
 	if stateExists {
 		var err error
-		if recorded, err = state.ReadPipelineRuns(ctx, instance, prep.project.File.Name, prep.envName, name, limit); err != nil {
+		if recorded, err = state.ReadPipelineRuns(ctx, records, prep.project.File.Name, prep.envName, name, limit); err != nil {
 			return nil, unreadable(prep.envName, err, "the pipeline runs of %s could not be read", name)
 		}
 	}
@@ -43,13 +43,13 @@ func onePipeline(ctx context.Context, instance *mssql.Server, prep *prepared, st
 	if stateExists {
 		// The history is the target's: a renamed pipeline that has not run yet
 		// finds what it had under its old name.
-		entries, err := state.ReadDefinitionHistory(ctx, instance, prep.project.File.Name, h.Target, 0)
+		entries, err := state.ReadDefinitionHistory(ctx, records, prep.project.File.Name, h.Target, 0)
 		if err != nil {
 			return nil, unreadable(prep.envName, err, "the definition history of %s could not be read", h.Target)
 		}
 		h.DefinitionHistory = definitionHistory(entries)
 
-		loaded, err := state.ReadLoaded(ctx, instance, prep.project.File.Name, h.Target)
+		loaded, err := state.ReadLoaded(ctx, records, prep.project.File.Name, h.Target)
 		if err != nil {
 			return nil, unreadable(prep.envName, err, "the load state of %s could not be read", h.Target)
 		}

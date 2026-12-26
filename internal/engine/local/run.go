@@ -158,7 +158,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 		}
 		closeAll()
 	}()
-	lockWait := time.Duration(settings.LockWaitSeconds) * time.Second
+	lockWait := prep.lockWait()
 	st := &stateWriter{instance: instance, config: instanceConfig(prep.settings), lockWait: lockWait}
 	tidy = append(tidy, st.close)
 
@@ -589,6 +589,11 @@ type prepared struct {
 	// sources says the operation reads the selected pipelines' sources, as
 	// plan and run do and status does not.
 	sources bool
+}
+
+// lockWait is how long the environment has scoot wait for another session.
+func (p *prepared) lockWait() time.Duration {
+	return time.Duration(p.settings.LockWaitSeconds) * time.Second
 }
 
 // Whether an operation reads the selected pipelines' sources.
