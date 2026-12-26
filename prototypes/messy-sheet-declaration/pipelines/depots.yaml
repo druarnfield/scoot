@@ -1,0 +1,12 @@
+source: ops_share
+files: operations-dashboard-*.xlsx
+excel:
+  range: B:E
+  ends_at: All depots
+columns:
+  depot: text
+  orders: number
+  picked_on_time: number
+  late: number
+target: stg.depot_performance
+strategy: full

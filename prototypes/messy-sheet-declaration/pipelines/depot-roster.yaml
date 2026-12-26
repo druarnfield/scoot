@@ -1,0 +1,14 @@
+source: ops_share
+files: depot-roster-*.xlsx
+excel:
+  sheet: Roster
+  header_rows: 2
+  keep_rows_with: [emp_no]
+  other_columns: load
+columns:
+  depot: {fill_down: true}
+  team: {fill_down: true}
+  emp_no: text
+  hours: hours
+target: stg.depot_roster
+strategy: full

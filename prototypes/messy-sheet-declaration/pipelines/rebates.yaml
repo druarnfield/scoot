@@ -1,0 +1,11 @@
+source: finance_share
+files: rebates-*.xlsx
+excel:
+  sheet: Rebates
+columns:
+  customer: text
+  sales: number
+  rate: number
+  rebate: number
+target: stg.rebates
+strategy: full

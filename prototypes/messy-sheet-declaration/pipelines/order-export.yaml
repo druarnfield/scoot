@@ -1,0 +1,20 @@
+source: shop_share
+files: order-export-*.xlsx
+excel:
+  sheet: Export
+  keep_rows_with: [order_no]
+  null_words: ["-", "NULL", "#N/A", "#REF!", "#VALUE!"]
+columns:
+  order_no: text
+  order_date: {type: date, formats: [d/m/yyyy, yyyy-mm-dd, d mmm yyyy]}
+  despatched: {type: datetime, formats: yyyy-mm-dd hh:mm:ss, null_words: ["0"]}
+  customer: text
+  qty: number
+  unit_price: number
+  amount: {type: number, header: Amount, column: H}
+  amount_gbp: {type: number, header: Amount, column: I}
+  paid: yes_no
+  ean: text
+  region: {column: L}
+target: stg.orders
+strategy: full

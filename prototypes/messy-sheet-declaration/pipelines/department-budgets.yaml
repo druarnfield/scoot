@@ -1,0 +1,26 @@
+source: finance_share
+files: department-budgets-*.xlsm
+excel:
+  sheets: Budget - *
+  keep_rows_with: [item]
+  null_words: [n/a, tbc, "-"]
+columns:
+  department: {right_of: "Department:"}
+  cost_centre: {right_of: "Cost centre:"}
+  category: {fill_down: true}
+  item: text
+  owner: {header: Budget holder}
+  jan: number
+  feb: number
+  mar: number
+  apr: number
+  may: number
+  jun: number
+  jul: number
+  aug: number
+  sep: number
+  oct: number
+  nov: number
+  dec: number
+target: stg.department_budgets
+strategy: full

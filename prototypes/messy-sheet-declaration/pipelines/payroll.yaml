@@ -1,0 +1,14 @@
+source: payroll_share
+files: payroll-*.xlsx
+excel:
+  password: {env: PAYROLL_PASSWORD}
+  keep_rows_with: [name]
+columns:
+  emp_no: text
+  name: text
+  pay_date: date
+  gross: number
+  deductions: number
+  net: number
+target: stg.payroll
+strategy: full

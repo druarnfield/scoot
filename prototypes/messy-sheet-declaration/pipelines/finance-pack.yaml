@@ -1,0 +1,21 @@
+source: finance_share
+files: finance-pack-*.xlsx
+excel:
+  sheet: P&L
+  header_rows: 3
+  keep_rows_with: [code, account]
+  null_words: ["#DIV/0!"]
+columns:
+  section: {heading_in: code}
+  code: text
+  account: text
+  october_actual: {type: number, header: "* 20?? / Actual / £000"}
+  october_budget: {type: number, header: "* 20?? / Budget / £000"}
+  october_variance: {type: number, header: "* 20?? / Variance / £000"}
+  october_variance_pct: {type: number, header: "* 20?? / Variance / %"}
+  ytd_actual: {type: number, header: Year to date / Actual / £000}
+  ytd_budget: {type: number, header: Year to date / Budget / £000}
+  ytd_variance: {type: number, header: Year to date / Variance / £000}
+  ytd_variance_pct: {type: number, header: Year to date / Variance / %}
+target: stg.finance_pack
+strategy: full

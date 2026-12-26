@@ -1,0 +1,52 @@
+# PROTOTYPE: declaring a messy Excel read, and seeing what scoot would read (#347)
+
+Throwaway, for the owner to react to. A Go module of its own, so excelize stays out of scoot's `go.mod`. It reads the workbooks of `../messy-workbooks` (#340).
+
+**Start with [GALLERY.md](GALLERY.md)**: each workbook's declaration beside what its preview prints.
+
+```
+export PAYROLL_PASSWORD=Harbour-Lane-26
+go run . preview finance-pack            # the sheet in order, and what became of each row
+go run . preview finance-pack -table     # the other preview: the table, then the rows not read by reason
+go run . look 'finance-pack-*.xlsx'      # sheets and first rows, before anything is declared
+go run . check                           # every declaration against the table expected of it
+go run . extra && go run . gallery       # makes the changed files, writes GALLERY.md
+```
+
+## The idea
+
+The `columns` list is the table: each line is a column of the target and says where it comes from. The header is wherever a row (or `header_rows` of them) holds every column listed, so no row number is written and a header that moves down is still found. `excel:` says only which sheet, and which rows count.
+
+| Under `excel:` | |
+|---|---|
+| `sheet` | The one sheet to read, by name or pattern; a list gives other names it may have. Two matches fail |
+| `sheets` | Every sheet that matches |
+| `excel_table`, `named_range`, `range` | Where to look |
+| `header_rows` | How many rows deep the header is; joined top to bottom with ` / ` |
+| `header_row` | Pins the header to a row (no workbook needed it) |
+| `keep_rows_with` | Only rows with these columns filled are data; others are dropped |
+| `every_row_has` | A row without these **fails**, unless `drop_rows` names it |
+| `drop_rows` | Texts: a row with such a cell is dropped |
+| `ends_at` | A text: its row and all below are not read. Not finding it fails |
+| `null_words` | Texts read as null, Excel's errors included |
+| `other_columns: load` | Also load headed columns not listed, as text |
+| `password` | `{env: NAME}` |
+
+| On a column | |
+|---|---|
+| `name: type` | The header is the name: `order_no` finds `Order No`. Types here: text, number, date, datetime, yes_no, hours |
+| `header` | What it is headed, where that is not its name; a list for a header that changes |
+| `column` | A letter, for two columns of one name, or one with no name |
+| `optional` | May be missing, and is then null |
+| `fill_down` | A blank takes the value above |
+| `heading_in`, `like` | The section heading above: a row where only that column is filled |
+| `right_of`, `cell` | A cell above the table |
+| `formats` | How dates typed as text are written, in Excel's words |
+
+Texts take Excel's own wildcards: `*`, `?`, and `~` before either.
+
+Rules nothing declares: a row that repeats the header is dropped; text is trimmed, and read as shown (10442 shown as 0010442 keeps its noughts); a number is read as stored; an Excel error fails unless it is a null word.
+
+## Not in it
+
+The cells are held in memory, so the 400,000-row ledger was not tried. The rules look only up the sheet, so a streaming read could follow them, with two exceptions excelize makes slow: where an Excel table is, and which formulas have no saved value (scanned here from the XML).

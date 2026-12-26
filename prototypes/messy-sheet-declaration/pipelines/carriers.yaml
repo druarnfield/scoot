@@ -1,0 +1,11 @@
+source: ops_share
+files: operations-dashboard-*.xlsx
+excel:
+  range: B:D
+columns:
+  region: {heading_in: carrier}
+  carrier: text
+  parcels: number
+  cost: number
+target: stg.carrier_spend
+strategy: full

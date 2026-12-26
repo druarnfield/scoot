@@ -1,0 +1,17 @@
+source: sales_share
+files: regional-sales-2026-*.xlsx
+excel:
+  sheet: [Sales, Sales ???-??]
+  every_row_has: [customer_no]
+  drop_rows: [Total]
+columns:
+  region: text
+  customer_no: {header: [Cust No, Customer Number]}
+  customer: text
+  product: text
+  channel: {optional: true}
+  units: number
+  net_sales: {type: number, header: [Net Sales, Net Sales (£)]}
+  invoice_date: date
+target: stg.regional_sales
+strategy: append

@@ -1,0 +1,14 @@
+source: ops_share
+files: "*stock-count-*.xlsx"
+excel:
+  sheet: Count
+  keep_rows_with: [bin, item]
+columns:
+  aisle: {heading_in: bin, like: Aisle *}
+  bin: text
+  item: text
+  counted: number
+  system: number
+  difference: number
+target: stg.stock_count
+strategy: full

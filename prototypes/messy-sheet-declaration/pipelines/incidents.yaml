@@ -1,0 +1,11 @@
+source: ops_share
+files: operations-dashboard-*.xlsx
+excel:
+  range: G:J
+columns:
+  ref: text
+  raised: date
+  depot: text
+  what_happened: text
+target: stg.incidents
+strategy: full
