@@ -187,8 +187,10 @@ test:
 	go test ./...
 
 ## databases: start the test databases and wait until each answers; DATABASE_SET=2 to 9 starts a set of its own, beside the shared one
+# The first start of a set makes Oracle's database, which on a busy disk took
+# just over five minutes; a start after that takes seconds.
 databases: databases-fixtures databases-guard
-	$(COMPOSE) up --detach --wait --wait-timeout 300
+	$(COMPOSE) up --detach --wait --wait-timeout 600
 
 ## databases-fixtures: put the fixtures the test databases mount in SCOOT_TEST_FIXTURES, outside the tree
 databases-fixtures:
