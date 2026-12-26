@@ -178,6 +178,8 @@ SCOOT_TEST_MSSQL_MEMORY_MB=16384 make measure-sweep DATABASE_SET=2
 
 It measures 150,000, 500,000 and 1,000,000 rows, each with a key of whole numbers and with a key of text: six measurements, one after the other, which took 8 to 15 minutes each and 67 in all. Each stops by itself after 30. `ROWS="150000 500000"` and `ROUNDS=1` make it shorter. One size and one target by itself is `make measure-merge MEASURE=UnderASweep/order_code/index_on_the_key ROWS=1000000`.
 
+**The trial's figures below were measured on commit `9be383a`, before the comparison also chose the ranges to read again (#324) and before the rows the source no longer has were counted (#325):** the command now measures the sweep as it is, with both, so its figures will differ from these.
+
 ### What the trial says
 
 - **A sweep that finds nothing takes a time that grows no faster than the rows,** up to a million. There it took 5 to 9 seconds, and the whole run 6 to 11, where an ordinary run took 1 to 2.5. For 6.7 times the rows the comparison read 4.1 to 4.5 times the pages.

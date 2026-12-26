@@ -35,6 +35,30 @@ type sweepCase struct {
 	// changed has the target hold those rows with an older changed_at, where
 	// it otherwise lacks them.
 	changed bool
+	// apart is how many places lie from one of the rows to the next, where
+	// they are not next to each other.
+	apart int
+}
+
+// mostRanges is the most ranges a sweep reads again: mostRanges of
+// internal/pipelinerun/sweep.go.
+const mostRanges = 200
+
+// ranges is how many ranges a sweep reads again to find the case's rows, and
+// how many rows are in them. Rows next to each other are one range. Of rows
+// apart, each is a range of its own while there are ranges left: the gaps are
+// as wide as each other, so the lowest stay apart, and the last range takes in
+// every row from there to the last one to find.
+func (c sweepCase) ranges(toFind int) (ranges, rows int) {
+	switch {
+	case toFind == 0:
+		return 0, 0
+	case c.apart == 0:
+		return 1, c.last - c.first + 1
+	case toFind <= mostRanges:
+		return toFind, toFind
+	}
+	return mostRanges, mostRanges - 1 + c.last - (c.first + (mostRanges-1)*c.apart) + 1
 }
 
 // sweepCases are the cases for a number of rows. The ordinary read takes in
@@ -48,7 +72,7 @@ func sweepCases(rows int) []sweepCase {
 		{name: "nothing missing", sweeps: true},
 		{name: "1% missing together", sweeps: true, which: fmt.Sprintf("place >= %d AND place < %d", rows/2, rows/2+rows/100), first: rows / 2, last: rows/2 + rows/100 - 1},
 		{name: "1% changed together", sweeps: true, changed: true, which: fmt.Sprintf("place >= %d AND place < %d", rows/2, rows/2+rows/100), first: rows / 2, last: rows/2 + rows/100 - 1},
-		{name: "1% missing scattered", sweeps: true, which: fmt.Sprintf("place %% 100 = 50 AND place < %d", below), first: 50, last: scattered},
+		{name: "1% missing scattered", sweeps: true, which: fmt.Sprintf("place %% 100 = 50 AND place < %d", below), first: 50, last: scattered, apart: 100},
 	}
 }
 
@@ -61,7 +85,7 @@ func TestMeasureMergeUnderASweep(t *testing.T) {
 	for _, d := range []*testdb.OwnDatabase{b.src, b.dst} {
 		keepPlans(t, d)
 	}
-	figures := table{columns: []string{"sweep", "key read", "key fill", "one source row a key", "comparison", "the rest of the sweep", "read", "load", "drop what is held", "keys only alike", "locked", "whole run"}}
+	figures := table{columns: []string{"sweep", "key read", "key fill", "one source row a key", "comparison and ranges", "rows not at source", "the rest of the sweep", "read", "load", "drop what is held", "keys only alike", "locked", "whole run"}}
 	for i, key := range []string{"order_id", "order_code"} {
 		t.Run(key, func(t *testing.T) {
 			for j, layout := range layouts(key)[:2] {
@@ -92,10 +116,8 @@ func (b *bench) sweeps(name, key string, layout layout, rounds int, figures *tab
 			if !counted(round, rounds) && i != 1 {
 				continue
 			}
-			toFind, between := b.setBack(name, c), 0
-			if toFind > 0 {
-				between = c.last - c.first + 1
-			}
+			toFind := b.setBack(name, c)
+			_, between := c.ranges(toFind)
 			b.forgetPlans()
 			of := b.run(engine.RunRequest{ProjectDir: dir, Sweep: c.sweeps}, read+between, read+toFind)
 			b.compared(&of, c, toFind)
@@ -157,12 +179,14 @@ func (b *bench) compared(of *turn, c sweepCase, toFind int) {
 	if c.changed {
 		want.Missing, want.Different = 0, int64(toFind)
 	}
-	if s := of.swept; s == nil || s.Compared != want.Compared || s.Missing != want.Missing || s.Different != want.Different {
+	ranges, _ := c.ranges(toFind)
+	want.Ranges = ranges
+	if s := of.swept; s == nil || s.Compared != want.Compared || s.Missing != want.Missing || s.Different != want.Different || s.Ranges != want.Ranges || s.NotAtSource != 0 {
 		b.t.Fatalf("%s: the sweep found %+v, want %+v", c.name, s, want)
 	}
 	of.took["sweep"] = time.Duration(of.swept.MS) * time.Millisecond
 	rest := of.took["sweep"]
-	for _, name := range []string{"key read", "key fill", "one source row a key", "comparison"} {
+	for _, name := range []string{"key read", "key fill", "one source row a key", "comparison and ranges", "rows not at source"} {
 		took, told := of.took[name]
 		if !told {
 			b.t.Fatalf("%s: the server did not tell of the %s: the statement is not written as sweepParts has it", c.name, name)

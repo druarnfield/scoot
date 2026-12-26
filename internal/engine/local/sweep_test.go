@@ -897,7 +897,9 @@ func TestASweepDropsNoRowAtTheStartThatAnOverrideRoundsBelowIt(t *testing.T) {
 
 // A sweep reads the target a few times over however many rows it finds. The
 // server once chose to scan a heap for each row that was different, since it
-// expected none (#330). What is found is the same, also where the target holds
+// expected none (#330). That holds for both statements that join the key table
+// to the target: the one that finds the ranges and the count of the rows the
+// source no longer has. What is found is the same, also where the target holds
 // a key on two rows that a hand put there: a row the target holds with its
 // watermark value is not different.
 func TestASweepDoesNotReadAHeapOnceForEachRowItFinds(t *testing.T) {
@@ -910,24 +912,35 @@ func TestASweepDoesNotReadAHeapOnceForEachRowItFinds(t *testing.T) {
 	first, _, err := runIn(t, f, dir)
 	succeeded(t, first, err)
 
-	// 400 rows that are different, 30 that are missing, and one the target
-	// holds twice, once as the source has it.
+	// 400 rows that are different, 30 that are missing, one the target holds
+	// twice, once as the source has it, and 300 the source does not have.
 	f.Exec("UPDATE " + dst + " SET changed_at = DATEADD(second, -1, changed_at) WHERE id BETWEEN 5001 AND 5400; " +
 		"DELETE " + dst + " WHERE id BETWEEN 6001 AND 6030; " +
-		"INSERT INTO " + dst + " SELECT id, N'b', DATEADD(second, -1, changed_at) FROM " + src + " WHERE id = 7000")
+		"INSERT INTO " + dst + " SELECT id, N'b', DATEADD(second, -1, changed_at) FROM " + src + " WHERE id = 7000; " +
+		"INSERT INTO " + dst + " SELECT id + 30000, N'c', changed_at FROM " + src + " WHERE id BETWEEN 8001 AND 8300")
 	result, _, err := sweep(t, f, dir)
 	p := succeeded(t, result, err)
-	if got := found(p); got != "20000 compared, 30 missing, 400 different, 1 ranges" {
+	if got := found(p); got != "20000 compared, 30 missing, 400 different, 2 ranges" {
 		t.Errorf("the sweep found: %s", got)
 	}
-
-	cost := f.Query("SELECT s.last_logical_reads, (SELECT SUM(used_page_count) FROM sys.dm_db_partition_stats WHERE object_id = OBJECT_ID(N'" + dst + "')) " +
-		"FROM sys.dm_exec_query_stats AS s CROSS APPLY sys.dm_exec_sql_text(s.sql_handle) AS x " +
-		"WHERE x.text LIKE N'SELECT COUNT[_]BIG(*), COALESCE(SUM(v.missing)%" + f.Schema + "%'")
-	if len(cost) != 1 {
-		t.Fatalf("the server tells of %d comparisons, want 1", len(cost))
+	if got := notAtSource(t, p); got != 300 {
+		t.Errorf("the sweep counted %d rows the source no longer has, want 300", got)
 	}
-	if read, pages := mssql.Int(cost[0][0]), mssql.Int(cost[0][1]); read > 20*pages {
-		t.Errorf("the comparison read %d pages of a target of %d: it read the target once for each row it found", read, pages)
+
+	for what, text := range map[string]string{
+		"the comparison": "WITH k AS (SELECT k.%",
+		"the count of the rows the source no longer has": "SELECT COUNT[_]BIG(*) FROM % AS t WHERE NOT EXISTS (SELECT 1 FROM %$keys] AS k WHERE %",
+	} {
+		cost := f.Query("SELECT s.last_logical_reads, (SELECT SUM(used_page_count) FROM sys.dm_db_partition_stats WHERE object_id = OBJECT_ID(N'" + dst + "')) " +
+			"FROM sys.dm_exec_query_stats AS s CROSS APPLY sys.dm_exec_sql_text(s.sql_handle) AS x " +
+			"WHERE x.text LIKE N'" + text + "' AND x.text LIKE N'%" + f.Schema + "%' AND x.text NOT LIKE N'%dm_exec_query_stats%'")
+		if len(cost) != 1 {
+			t.Fatalf("the server tells of %d statements that are %s, want 1", len(cost), what)
+		}
+		if read, pages := mssql.Int(cost[0][0]), mssql.Int(cost[0][1]); read > 20*pages {
+			t.Errorf("%s read %d pages of a target of %d: it read the target once for each row it found", what, read, pages)
+		} else {
+			t.Logf("%s read %d pages of a target of %d", what, read, pages)
+		}
 	}
 }

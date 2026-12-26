@@ -21,6 +21,11 @@ func KeyTable(target Table) Table { return beside(target, keyTableSuffix) }
 // IsKeyTable says a table's name is a key table's.
 func IsKeyTable(name string) bool { return strings.HasSuffix(name, keyTableSuffix) }
 
+// neverRowByRow ends a query that joins a key table to its target: the server
+// may join them by hash or by merge, and not look one row up for each row of
+// the other, which on a table with no index is a scan of it for each (#330).
+const neverRowByRow = " OPTION (HASH JOIN, MERGE JOIN)"
+
 // Found is the query of what a sweep found, as the ranges of the watermark
 // column to read again, at most `most` of them, a row for each from the lowest
 // on: its two ends as text, how many rows in it were found, and how many of
@@ -40,6 +45,15 @@ func IsKeyTable(name string) bool { return strings.HasSuffix(name, keyTableSuffi
 // table's types are the target's, so each is compared as the target compares
 // it. below, whose type is belowType, holds the watermark as the source has
 // it, which the target's column may have rounded.
+//
+// The server may not join the key table to the target row by row. The query
+// this one replaced first left out the rows that were not found, and the
+// server, which expected next to none to be left, looked each of them up: on a
+// heap that is a scan of the target for each, whose pages grow with the square
+// of the rows. Half a million rows of which 1% were different took it 24.5
+// million pages and 91 seconds (#330). This one asks both questions of every
+// row, and the server has not been seen to join it so; the hint keeps it from
+// ever doing so. A hash or a merge join reads the target twice.
 func Found(target, keys Table, key []string, watermark, below, belowType string, most int) string {
 	held := same("t", "k", key)
 	end := func(of string) string {
@@ -57,15 +71,16 @@ func Found(target, keys Table, key []string, watermark, below, belowType string,
 		"f AS (SELECT below, found, missing, held - LAG(held) OVER (ORDER BY below) AS gap FROM c WHERE found > 0), "+
 		"g AS (SELECT below, found, missing, gap, ROW_NUMBER() OVER (ORDER BY gap DESC, below) AS widest FROM f), "+
 		"r AS (SELECT below, found, missing, SUM(CASE WHEN gap IS NULL OR (gap > 0 AND widest < %[6]d) THEN 1 ELSE 0 END) OVER (ORDER BY below ROWS UNBOUNDED PRECEDING) AS part FROM g) "+
-		"SELECT %[7]s, %[8]s, SUM(r.found), SUM(r.missing) FROM r GROUP BY r.part ORDER BY MIN(r.below)",
+		"SELECT %[7]s, %[8]s, SUM(r.found), SUM(r.missing) FROM r GROUP BY r.part ORDER BY MIN(r.below)"+neverRowByRow,
 		sqltext.Bracket(below), target.Quoted(), held, same("t", "k", []string{watermark}), keys.Quoted(), most, end("MIN"), end("MAX"))
 }
 
 // NotAtSource is the query of how many rows of the target have a key the key
 // table does not hold: the rows the source no longer has, whatever their
-// watermark value. key is as in Found, and compared as there.
+// watermark value. key is as in Found, and compared as there, and the two
+// tables are joined as there: never row by row.
 func NotAtSource(target, keys Table, key []string) string {
-	return fmt.Sprintf("SELECT COUNT_BIG(*) FROM %s AS t WHERE NOT EXISTS (SELECT 1 FROM %s AS k WHERE %s)",
+	return fmt.Sprintf("SELECT COUNT_BIG(*) FROM %s AS t WHERE NOT EXISTS (SELECT 1 FROM %s AS k WHERE %s)"+neverRowByRow,
 		target.Quoted(), keys.Quoted(), same("t", "k", key))
 }
 

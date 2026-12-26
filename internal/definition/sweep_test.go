@@ -74,14 +74,14 @@ func TestTheStatementsOfASweep(t *testing.T) {
 			" f AS (SELECT below, found, missing, held - LAG(held) OVER (ORDER BY below) AS gap FROM c WHERE found > 0)," +
 			" g AS (SELECT below, found, missing, gap, ROW_NUMBER() OVER (ORDER BY gap DESC, below) AS widest FROM f)," +
 			" r AS (SELECT below, found, missing, SUM(CASE WHEN gap IS NULL OR (gap > 0 AND widest < 200) THEN 1 ELSE 0 END) OVER (ORDER BY below ROWS UNBOUNDED PRECEDING) AS part FROM g)" +
-			" SELECT " + strings.Replace(text, "%s", "MIN", 1) + ", " + strings.Replace(text, "%s", "MAX", 1) + ", SUM(r.found), SUM(r.missing) FROM r GROUP BY r.part ORDER BY MIN(r.below)"
+			" SELECT " + strings.Replace(text, "%s", "MIN", 1) + ", " + strings.Replace(text, "%s", "MAX", 1) + ", SUM(r.found), SUM(r.missing) FROM r GROUP BY r.part ORDER BY MIN(r.below) OPTION (HASH JOIN, MERGE JOIN)"
 		if got := definition.Found(target, keys, key, "Changed At", "scoot_swept", typ, 200); got != want {
 			t.Errorf("Found, %s:\n got %s\nwant %s", typ, got, want)
 		}
 	}
 	// The target's rows whose key the key table does not hold, whatever their
 	// watermark.
-	if got, want := definition.NotAtSource(target, keys, key), "SELECT COUNT_BIG(*) FROM [dw].[stg].[orders] AS t WHERE NOT EXISTS (SELECT 1 FROM [dw].[stg].[scoot_load_orders$keys] AS k WHERE "+held+")"; got != want {
+	if got, want := definition.NotAtSource(target, keys, key), "SELECT COUNT_BIG(*) FROM [dw].[stg].[orders] AS t WHERE NOT EXISTS (SELECT 1 FROM [dw].[stg].[scoot_load_orders$keys] AS k WHERE "+held+") OPTION (HASH JOIN, MERGE JOIN)"; got != want {
 		t.Errorf("NotAtSource:\n got %s\nwant %s", got, want)
 	}
 	// What a range read again that is neither missing nor different goes from

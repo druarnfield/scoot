@@ -275,12 +275,17 @@ var parts = append(slices.Clone(sweepParts), []part{
 
 // sweepParts are the parts only a sweep has: the read of every key, the fill
 // of the key table, its test for one row for each key, the comparison with the
-// target, and the delete of what a range brought in that the target holds.
+// target, which also chooses the ranges to read again (definition.Found), the
+// count of the target's rows the source no longer has
+// (definition.NotAtSource), and the delete of what a range brought in that the
+// target holds. No case sweeps under duplicate_keys: newest, so the statements
+// only that has are not among them.
 var sweepParts = []part{
 	{"key read", "[order_%], [changed_at] FROM %[orders]"},
 	{"key fill", "INSERT BULK %$keys]"},
 	{"one source row a key", "$keys] AS l GROUP BY % HAVING COUNT_BIG(*) > 1"},
-	{"comparison", "SUM(v.missing)%$keys] AS k"},
+	{"comparison and ranges", "WITH k AS (SELECT k.%$keys] AS k%GROUP BY r.part"},
+	{"rows not at source", "SELECT COUNT_BIG(*) FROM % AS t WHERE NOT EXISTS (SELECT 1 FROM %$keys] AS k"},
 	{"drop what is held", "DELETE l FROM"},
 }
 
