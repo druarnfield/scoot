@@ -4,6 +4,7 @@
   "full_refresh": false,
   "reread": false,
   "reread_from": null,
+  "sweep": false,
   "run_key": null,
   "state_schema_exists": true,
   "summary": {
@@ -58,7 +59,8 @@
       "warnings": [],
       "block": null,
       "skip": null,
-      "watermark": null
+      "watermark": null,
+      "sweep": null
     },
     {
       "pipeline": "kept",
@@ -83,7 +85,8 @@
       "warnings": [],
       "block": null,
       "skip": null,
-      "watermark": null
+      "watermark": null,
+      "sweep": null
     },
     {
       "pipeline": "rekeyed",
@@ -128,7 +131,8 @@
       "warnings": [],
       "block": null,
       "skip": null,
-      "watermark": null
+      "watermark": null,
+      "sweep": null
     },
     {
       "pipeline": "appended",
@@ -165,7 +169,8 @@
       "warnings": [],
       "block": null,
       "skip": null,
-      "watermark": null
+      "watermark": null,
+      "sweep": null
     },
     {
       "pipeline": "heaped",
@@ -202,7 +207,8 @@
       "warnings": [],
       "block": null,
       "skip": null,
-      "watermark": null
+      "watermark": null,
+      "sweep": null
     },
     {
       "pipeline": "grown",
@@ -255,7 +261,8 @@
       "warnings": [],
       "block": null,
       "skip": null,
-      "watermark": null
+      "watermark": null,
+      "sweep": null
     },
     {
       "pipeline": "refused",
@@ -283,7 +290,8 @@
         "message": "the clustered_index of refused cannot be built: column month is not in the extract; column note (nvarchar(max)) lands as a max type, which cannot be a key column; name columns of the extract that are not max types, whose sizes together are at most 900 bytes"
       },
       "skip": null,
-      "watermark": null
+      "watermark": null,
+      "sweep": null
     }
   ]
 }

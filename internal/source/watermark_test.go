@@ -389,3 +389,77 @@ func TestAWatermarkThatIsNotOfItsFormatIsNotRead(t *testing.T) {
 		}
 	}
 }
+
+// A range of the column is read besides the rows from the start, both of its
+// ends included. The ends are values scoot read, and a read can cut a value
+// down or round it: the low end is written as a start is, never above the row
+// it came from, and the high end never below (#321, section 3).
+func TestARangeIsReadBesidesTheRowsFromTheStart(t *testing.T) {
+	const low, high, start = "2026-12-01 10:00:00.123456", "2026-12-03 09:00:00.654321", "2026-12-19 00:00:00.000000"
+	object, err := source.ParseSQLServerObject("dbo.orders")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ora, err := source.ParseOracleObject("sales.orders")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		column           source.Column
+		start, low, high string
+		where            string
+	}{
+		{source.Column{Type: "int"}, "100", "5", "9", "[c] >= CAST(N'100' AS int) OR ([c] >= CAST(N'5' AS int) AND [c] <= CAST(N'9' AS int))"},
+		{source.Column{Type: "decimal", Precision: 9, Scale: 2, Nullable: true}, "100.00", "5.25", "9.75",
+			"[c] >= CAST(N'100.00' AS decimal(9,2)) OR [c] IS NULL OR ([c] >= CAST(N'5.25' AS decimal(9,2)) AND [c] <= CAST(N'9.75' AS decimal(9,2)))"},
+		{source.Column{Type: "date"}, start, low, high, "[c] >= CAST(N'2026-12-19' AS date) OR ([c] >= CAST(N'2026-12-01' AS date) AND [c] <= CAST(N'2026-12-03' AS date))"},
+		{source.Column{Type: "datetime"}, start, low, high,
+			"[c] >= CAST(CAST(N'" + start + "' AS datetime2(6)) AS datetime) OR ([c] >= CAST(CAST(N'" + low + "' AS datetime2(6)) AS datetime) AND [c] <= CAST(CAST(N'" + high + "' AS datetime2(6)) AS datetime))"},
+		{source.Column{Type: "datetime2", Scale: 3}, start, low, high,
+			"[c] >= CAST(N'" + start + "' AS datetime2(3)) OR ([c] >= CAST(N'" + low + "' AS datetime2(3)) AND [c] <= CAST(N'" + high + "' AS datetime2(3)))"},
+		// A seventh digit is cut off as the value is read: the high end takes in
+		// every value that was cut down to it.
+		{source.Column{Type: "datetime2", Scale: 7}, start, low, high,
+			"[c] >= CAST(N'" + start + "' AS datetime2(7)) OR ([c] >= CAST(N'" + low + "' AS datetime2(7)) AND [c] <= CAST(N'" + high + "9' AS datetime2(7)))"},
+		{source.Column{Type: "rowversion"}, "00000000000007D1", "0000000000000011", "00000000000000FF",
+			"[c] >= 0x00000000000007D1 OR ([c] >= 0x0000000000000011 AND [c] <= 0x00000000000000FF)"},
+	} {
+		c.column.Name = "c"
+		from := &source.Start{Column: c.column, Value: c.start, Also: []source.Range{{Low: c.low, High: c.high}}}
+		got := source.SQLServerSelect(object, []source.Column{c.column}, from)
+		if want := "SELECT [c] FROM [dbo].[orders] WHERE " + c.where; got != want {
+			t.Errorf("SQL Server %s:\n got %s\nwant %s", c.column.Type, got, want)
+		}
+	}
+	date := func(at string) string { return "TO_DATE('" + at[:19] + "', 'YYYY-MM-DD HH24:MI:SS')" }
+	timestamp := func(at string) string { return "TO_TIMESTAMP('" + at + "', 'YYYY-MM-DD HH24:MI:SS.FF6')" }
+	for _, c := range []struct {
+		column           source.Column
+		start, low, high string
+		where            string
+	}{
+		{source.Column{Type: "NUMBER", Precision: 10, Nullable: true}, "100", "5", "9", `"C" >= 100 OR "C" IS NULL OR ("C" >= 5 AND "C" <= 9)`},
+		// Rounded as it is read, which can be up or down: half of the last
+		// place is given back at each end.
+		{source.Column{Type: "NUMBER", Unconstrained: true}, "100", "1.5", "2.5", `"C" >= 100 - 5E-11 OR ("C" >= 1.5 - 5E-11 AND "C" <= 2.5 + 5E-11)`},
+		{source.Column{Type: "NUMBER", Precision: 5, Scale: 40}, "1", "0", "0", `"C" >= 1 - 5E-39 OR ("C" >= 0 - 5E-39 AND "C" <= 0 + 5E-39)`},
+		{source.Column{Type: "DATE"}, start, low, high, `"C" >= ` + date(start) + ` OR ("C" >= ` + date(low) + ` AND "C" <= ` + date(high) + `)`},
+		{source.Column{Type: "TIMESTAMP(6)"}, start, low, high, `"C" >= ` + timestamp(start) + ` OR ("C" >= ` + timestamp(low) + ` AND "C" <= ` + timestamp(high) + `)`},
+		// Digits past the sixth are cut off as the value is read.
+		{source.Column{Type: "TIMESTAMP(9)"}, start, low, high,
+			`"C" >= ` + timestamp(start) + ` OR ("C" >= ` + timestamp(low) + ` AND "C" <= TO_TIMESTAMP('` + high + `999', 'YYYY-MM-DD HH24:MI:SS.FF9'))`},
+	} {
+		c.column.Name = "C"
+		from := &source.Start{Column: c.column, Value: c.start, Also: []source.Range{{Low: c.low, High: c.high}}}
+		got := source.OracleSelect(ora, []source.Column{c.column}, from)
+		if want := ` FROM "SALES"."ORDERS" WHERE ` + c.where; !strings.HasSuffix(got, want) {
+			t.Errorf("Oracle %s:\n got %s\nwant it to end %s", c.column.Type, got, want)
+		}
+	}
+	// Two ranges are two more alternatives.
+	id := source.Column{Name: "c", Type: "int"}
+	got := source.SQLServerSelect(object, []source.Column{id}, &source.Start{Column: id, Value: "100", Also: []source.Range{{Low: "1", High: "2"}, {Low: "7", High: "7"}}})
+	if want := "SELECT [c] FROM [dbo].[orders] WHERE [c] >= CAST(N'100' AS int) OR ([c] >= CAST(N'1' AS int) AND [c] <= CAST(N'2' AS int)) OR ([c] >= CAST(N'7' AS int) AND [c] <= CAST(N'7' AS int))"; got != want {
+		t.Errorf("two ranges:\n got %s\nwant %s", got, want)
+	}
+}

@@ -281,7 +281,37 @@ The number is from 1 to 999,999. `validate` checks how it is written; `plan` and
 - **With no overlap nothing is counted,** because nothing below the watermark is read. Nor is it by a run that reads every row.
 - **An override that rounds the watermark column hides some late changes.** The furthest is measured from the source's value, but whether the target holds a row already is told by its rounded one. A changed row whose old and new values round to the same is not counted. It is loaded all the same.
 
-**A row later than the overlap is lost in silence.** Neither the next run nor a later one reads it, unless you widen the overlap or the row changes again, and nothing says so. Give an overlap longer than the longest transaction that writes to the source, with room to spare: the price is only the rows read again. A change that does not move the watermark column is not caught by any overlap. A run with [`--reread`](operations.md#reading-every-row-again) loads the rows that were missed, and one with [`--reread-from`](operations.md#reading-again-from-a-value) those from a value on.
+**A row later than the overlap is lost in silence.** Neither the next run nor a later one reads it, unless you widen the overlap or the row changes again, and nothing says so. Give an overlap longer than the longest transaction that writes to the source, with room to spare: the price is only the rows read again. A change that does not move the watermark column is not caught by any overlap. A run with [`--reread`](operations.md#reading-every-row-again) loads the rows that were missed, and one with [`--reread-from`](operations.md#reading-again-from-a-value) those from a value on. A run with [`--sweep`](#find-what-the-overlap-missed-with-a-sweep) finds them without reading every row.
+
+#### Find what the overlap missed with a sweep
+
+`scoot run --sweep` is an option of the command line, with no key in any file. For a merge that declares a `watermark` and reads a `table`, the run first reads the key columns and the watermark column of every source row, and compares them with the target. Then it reads again the rows below the start of its ordinary read that the comparison found, with the ordinary read, in one statement.
+
+| A source row is | When |
+|---|---|
+| **Missing** | The target has no row with its key |
+| **Different** | The target's row with its key has another value in the watermark column, or none. A watermark that moved back counts too |
+| Not compared | Its watermark value is at or past the start of the ordinary read, or it has none. Every run reads those anyway |
+
+- **It finds what arrived later than the overlap reaches,** a new row as well as a changed one, without a read of every column of every row. The closing line says what it found: `the sweep compared 150,000 rows in 476 ms: 1 missing, 1 different, read again in 1 range`.
+- **It cannot see a change that does not move the watermark column.** Only the key and the watermark column are compared, so two rows that agree in both are taken for the same row, whatever their other columns hold. Such a change is not loaded, not even when its row is read again. **Have the source move the watermark column on every change of a row.** Where it does not, only [`--reread`](operations.md#reading-every-row-again) loads the change.
+- **What was found is read again in a range of the watermark column,** from the lowest value found to the highest, never by a list of keys. The rows between them that the target already holds are read too and then left out, which the closing line counts.
+- **Values are compared in the target's types.** Under a column override that rounds the key or the watermark column, both sides are rounded alike, and a sweep of an unchanged source finds nothing.
+- **A sweep can fail where the ordinary runs succeed.** It reads the key of every row, and the ordinary runs test only the rows they read. A NULL in the key of an old row, one key on two rows that were never in one extract, or two such keys that only the target's collation calls equal each fail it with `check_failed`, with the target and the watermark as they were. The error says that the runs before may never have seen the rows. The key was never one row for each key: correct the source, or name a key that is.
+- **The watermark afterwards is the one an ordinary run would record.** It is taken from the ordinary read, never from the key read or a range.
+- **The key read goes through a second connection to the source,** and its rows are written to a table beside the load table, in the target's database, for the length of the pipeline run: the key and watermark columns of the whole source, once.
+
+It has no effect on anything else, and nothing is refused because of it. `plan --sweep` and the run's log say which pipelines are compared, and of each other one that the sweep has no effect and why:
+
+| The pipeline | Why the sweep has no effect |
+|---|---|
+| `full`, `append`, `group_replace` | A full pipeline reads every row on every run, and the other two have no key and no watermark to compare rows by |
+| A merge with no `watermark`, and so every merge of an SSAS source | Each of its runs reads every row already |
+| A merge that reads a `query` or a `query_file` | Not compared yet |
+| A merge with `duplicate_keys: newest` | Not compared yet |
+| A merge on a run that reads every row anyway: a first run, no watermark recorded, another watermark column, an added column | There is nothing below the read to compare |
+
+Beside `--full-refresh`, `--reread` or `--reread-from` it has no effect either, and the run is that one.
 
 #### Keep the newest row of a key
 
@@ -340,6 +370,10 @@ Each range is of the middle times on three targets, with changes all over the ta
 ### Reread
 
 `--reread` reads every row again and discards nothing. Under merge it passes over the recorded watermark, which is how to load rows that a watermark missed. Under `full` and `group_replace` every run reads every row already, and it changes nothing there. A run that selects an `append` pipeline is refused as a whole, because its rows would be loaded twice, and so is `--reread` with `--full-refresh`. A `protected: true` pipeline is reread like any other. Under a merge with a watermark, [`--reread-from <value>`](operations.md#reading-again-from-a-value) reads again only from that value on, for one pipeline. [When to use it, and what to know](operations.md#reading-every-row-again).
+
+### Sweep
+
+`--sweep` has a merge that reads a table past a watermark compare the key and the watermark column of every source row with its target first, and read again what is missing or different below its ordinary read. It is how to find rows that arrived later than the overlap, without reading every row. It has no effect on any other pipeline. [What it finds, and what it cannot see](#find-what-the-overlap-missed-with-a-sweep); [when to run one](operations.md#finding-what-a-merge-missed).
 
 ### First runs, guards and definition changes
 
@@ -491,6 +525,8 @@ Use a read-only account that is not an SSAS administrator. The minimum grant is,
 ### The pipeline
 
 A pipeline on an SSAS source takes step 1's keys with these differences. `table` is an error: an SSAS source has no source objects. `query` or `query_file` (exactly one) is sent as written; a `query_file` ends `.dax` or `.mdx`. `language` is `dax` or `mdx`: with a `query_file` and no `language` it is the file's extension, with both they must agree, and with an inline `query` it is required. `rename` maps a server column name to a target name. `time_limit_minutes` overrides the source's.
+
+**A sweep has nothing to do on an SSAS source.** No pipeline there can declare a `watermark`, so each run reads all that its statement returns and no row is later than an overlap. Under `--sweep` such a pipeline runs as on any run, and `plan` and the log say that the sweep has no effect on it.
 
 ```yaml
 # pipelines/finance/fact_sales.yaml

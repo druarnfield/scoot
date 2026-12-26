@@ -122,6 +122,10 @@ _Avoid_: Schema (a schema is the SQL Server namespace a target sits in), DDL, ta
 The table a pipeline run fills on the SQL Server instance before it changes its target. It exists only for the length of that pipeline run.
 _Avoid_: Staging table (the extract is held in an extract table before it is sent), temp table, shadow table
 
+**Key table**:
+The table a sweep fills beside the load table with the key columns and the watermark column of every source row, to compare them with the target. It exists only for the length of that pipeline run.
+_Avoid_: Sweep table, shadow table
+
 **Extract table**:
 The DuckDB table that holds a pipeline run's extract from the extract stage until the load stage has sent it.
 _Avoid_: Stage table, staging table (a stage is a part of a pipeline run), staged extract

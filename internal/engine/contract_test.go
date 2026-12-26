@@ -136,14 +136,15 @@ func TestEveryJSONDocumentKeepsEveryFieldName(t *testing.T) {
 	}{
 		{"the validate result", engine.ValidateResult{}, []string{"valid", "files", "env_vars", "problems"}},
 		{"the plan result", engine.PlanResult{}, []string{
-			"project", "environment", "full_refresh", "reread", "reread_from", "run_key", "state_schema_exists", "summary", "pipelines",
+			"project", "environment", "full_refresh", "reread", "reread_from", "sweep", "run_key", "state_schema_exists", "summary", "pipelines",
 		}},
 		{"the plan summary", engine.PlanSummary{}, []string{"selected", "would_run", "blocked", "skipped", "warnings"}},
 		{"a pipeline's part of a plan", engine.PipelinePlan{}, []string{
 			"pipeline", "source", "source_type", "target", "strategy", "group_by", "key", "clustered_index", "outcome", "action",
 			"first_run", "grants_lost", "creates_schema", "target_rows", "definition", "definition_changes",
-			"warnings", "block", "skip", "watermark",
+			"warnings", "block", "skip", "watermark", "sweep",
 		}},
+		{"the sweep of a plan", engine.PlanSweep{}, []string{"compares", "no_effect"}},
 		{"the watermark of a plan", engine.PlanWatermark{}, []string{"column", "recorded", "overlap", "reads_from", "reason"}},
 		{"the watermark of a pipeline run", engine.RunWatermark{}, []string{
 			"column", "recorded", "overlap", "reads_from", "reason", "value", "rows_without_value", "rows_ahead",
@@ -182,14 +183,15 @@ func TestEveryJSONDocumentKeepsEveryFieldName(t *testing.T) {
 		{"a problem", engine.Problem{}, []string{"path", "line", "column", "message"}},
 		{"the engine error", engine.Error{}, []string{"code", "message", "problems"}},
 		{"the run result", engine.RunResult{}, []string{
-			"run_id", "project", "environment", "run_key", "full_refresh", "reread", "reread_from", "outcome",
+			"run_id", "project", "environment", "run_key", "full_refresh", "reread", "reread_from", "sweep", "outcome",
 			"started_at", "finished_at", "duration_ms", "counts", "pipelines",
 		}},
 		{"the run counts", engine.RunCounts{}, []string{"succeeded", "failed", "skipped", "interrupted", "not_started"}},
 		{"a pipeline's part of a run", engine.PipelineResult{}, []string{
 			"pipeline", "target", "strategy", "key", "outcome", "skip", "error", "rows_extracted", "rows_inserted",
-			"rows_deleted", "groups_replaced", "extract_ms", "check_ms", "load_ms", "apply_ms", "watermark",
+			"rows_deleted", "groups_replaced", "extract_ms", "check_ms", "load_ms", "apply_ms", "watermark", "sweep",
 		}},
+		{"the sweep of a pipeline run", engine.RunSweep{}, []string{"compared", "missing", "different", "ranges", "ms"}},
 		{"a pipeline error", engine.PipelineError{}, []string{"code", "message", "sql_error_number"}},
 		{"a skip", engine.Skip{}, []string{"code", "message"}},
 		{"the doctor result", engine.DoctorResult{}, []string{"checks", "warnings", "summary"}},

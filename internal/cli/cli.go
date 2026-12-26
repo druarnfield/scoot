@@ -30,13 +30,13 @@ const (
 const usage = `Usage:
   scoot run [--project-dir DIR] [--environment NAME]
             [--select SELECTOR...] [--exclude SELECTOR...] [--run-key KEY]
-            [--full-refresh | --reread | --reread-from VALUE]
+            [--full-refresh | --reread | --reread-from VALUE] [--sweep]
             [LOG FLAGS]
                      run the selected pipelines against one environment, one
                      at a time; a failed pipeline run does not stop the rest
   scoot plan [--project-dir DIR] [--environment NAME] [--format text|json]
              [--select SELECTOR...] [--exclude SELECTOR...] [--run-key KEY]
-             [--full-refresh | --reread | --reread-from VALUE]
+             [--full-refresh | --reread | --reread-from VALUE] [--sweep]
              [LOG FLAGS]
                      show what a run would do to each target, reading
                      metadata only: no source row is read, nothing is written
@@ -95,6 +95,15 @@ const usage = `Usage:
                      where rows would be skipped: a value past where the run
                      starts without it, or a run that would read every row.
                      plan --reread-from previews it
+  --sweep            compare the key and the watermark column of every source row
+                     with the target before the read, for each selected merge
+                     that reads a table from its recorded watermark on, and
+                     read again the rows below that read that are missing or
+                     differ: what arrived later than the overlap reaches. It
+                     does not see a change that does not move the watermark
+                     column. It has no effect on any other pipeline, nor on a
+                     run that reads every row anyway, which plan and the log
+                     say. plan --sweep previews it
   --run-key KEY      skip every pipeline that already succeeded in an earlier
                      run of this project and environment under the same key,
                      so that a retry redoes only what did not succeed. Free

@@ -4,6 +4,7 @@
   "full_refresh": false,
   "reread": false,
   "reread_from": null,
+  "sweep": false,
   "run_key": null,
   "state_schema_exists": true,
   "summary": {
@@ -34,7 +35,8 @@
       "warnings": [],
       "block": null,
       "skip": null,
-      "watermark": null
+      "watermark": null,
+      "sweep": null
     },
     {
       "pipeline": "products_jp",
@@ -59,7 +61,8 @@
         "message": "the database of jp.shop.products has the default collation Japanese_CI_AS, whose code page 932 is multi-byte, and a column override declares char or varchar there: SKU (char(12)); declare nchar or nvarchar instead"
       },
       "skip": null,
-      "watermark": null
+      "watermark": null,
+      "sweep": null
     },
     {
       "pipeline": "products_new",
@@ -107,7 +110,8 @@
       "warnings": [],
       "block": null,
       "skip": null,
-      "watermark": null
+      "watermark": null,
+      "sweep": null
     },
     {
       "pipeline": "products_old",
@@ -172,7 +176,8 @@
       "warnings": [],
       "block": null,
       "skip": null,
-      "watermark": null
+      "watermark": null,
+      "sweep": null
     },
     {
       "pipeline": "products_typo",
@@ -197,7 +202,8 @@
         "message": "the pipeline's columns names cost, which the extract of dbo.products lacks, and columns does not rename: name each column as the extract does, or take its entry out"
       },
       "skip": null,
-      "watermark": null
+      "watermark": null,
+      "sweep": null
     }
   ]
 }

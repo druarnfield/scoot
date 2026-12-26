@@ -68,6 +68,8 @@ $env:SCOOT_DEV_HOST = "sql01"   # and every other variable the project refers to
 
 Exit codes: 0 did its job and found nothing bad; 1 did its job and reports a problem (a failed pipeline run, a blocked plan); 2 could not do its job. SQL Server connections are encrypted by default, and an Oracle connection is as the server and the author's settings make it. Scoot writes only to targets it created, and retries nothing itself: recovery is running it again.
 
+`scoot run --sweep` has each merge that reads a table past a watermark compare the key and the watermark column of every source row with its target first, and read again what is missing or different: the rows that arrived later than its overlap reaches. `scoot plan --sweep` previews it. The [operations guide](docs/operations.md#finding-what-a-merge-missed) says when to run one.
+
 The project's [foundations document](docs/project-foundations.md) records where scoot came from and what was measured before it was built. [Scoot's records](docs/scoots-records.md) sets out what scoot is to record about its runs and targets, what that allows, and what is to be specified next.
 
 ## Licence

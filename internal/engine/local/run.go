@@ -78,7 +78,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 
 	result = engine.RunResult{
 		RunID: runID, Project: p.File.Name, Environment: envName, FullRefresh: req.FullRefresh, Reread: req.Reread || req.RereadFrom != "",
-		Pipelines: []engine.PipelineResult{},
+		Sweep: req.Sweep, Pipelines: []engine.PipelineResult{},
 	}
 	if req.RunKey != "" {
 		result.RunKey = &req.RunKey
@@ -313,9 +313,9 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 			DB: db, Environment: st.instance, Project: p.File.Name, RunID: runID,
 			Pipeline: pipeline, Source: p.Source(pipeline.File.Source), LookupEnv: lookup,
 			Target: target, CreateSchemas: settings.CreateSchemas, FullRefresh: req.FullRefresh, Reread: req.Reread, RereadFrom: req.RereadFrom,
-			LoadConnections: settings.LoadConnections,
-			LockWait:        lockWait,
-			Name:            fmt.Sprintf("p%d", i), Emit: c.emit, ProgressEvery: e.progressEvery,
+			Sweep: req.Sweep, LoadConnections: settings.LoadConnections,
+			LockWait: lockWait,
+			Name:     fmt.Sprintf("p%d", i), Emit: c.emit, ProgressEvery: e.progressEvery,
 			Recorded: func(ctx context.Context, wait time.Duration) (string, error) {
 				return st.recorded(ctx, runID, pipeline.Name, wait)
 			},

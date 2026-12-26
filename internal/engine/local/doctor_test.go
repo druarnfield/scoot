@@ -220,6 +220,10 @@ func TestDoctorListsOrphanLoadTablesAndTargetsWithoutAPipelineAndDropsNothing(t 
 	}
 	f.Exec("CREATE TABLE " + f.Table("scoot_load_kept") + " (id int)")
 	f.Exec("CREATE TABLE " + f.Table("scoot_load_long_gone") + " (id int)")
+	// And a sweep that was killed left the key table of each (#321, section 6).
+	keys := func(of string) string { return "[" + f.Schema + "].[scoot_load_" + of + "$keys]" }
+	f.Exec("CREATE TABLE " + keys("kept") + " (id int)")
+	f.Exec("CREATE TABLE " + keys("long_gone") + " (id int)")
 
 	result, err := doctor(t, doctorVars(t, f), engine.DoctorRequest{ProjectDir: dir})
 	if err != nil {
@@ -236,8 +240,14 @@ func TestDoctorListsOrphanLoadTablesAndTargetsWithoutAPipelineAndDropsNothing(t 
 		}
 	}
 	gone := testdb.Database() + "." + f.Schema + ".scoot_load_long_gone"
-	if len(orphans) != 1 || orphans[0].Subject != gone {
-		t.Fatalf("orphan_load_table warnings in this schema = %+v; want one, of %s", orphans, gone)
+	if len(orphans) != 2 || orphans[0].Subject != gone || orphans[1].Subject != gone+"$keys" {
+		t.Fatalf("orphan_load_table warnings in this schema = %+v; want two, of %s and its key table", orphans, gone)
+	}
+	if !strings.Contains(orphans[0].Message, "a load table no pipeline") || !strings.Contains(orphans[1].Message, "a key table, which a sweep fills, that no pipeline") {
+		t.Errorf("the warnings say %q and %q", orphans[0].Message, orphans[1].Message)
+	}
+	if want := fmt.Sprintf("DROP TABLE IF EXISTS [%s].[%s].[scoot_load_long_gone$keys]", testdb.Database(), f.Schema); orphans[1].Statement == nil || *orphans[1].Statement != want {
+		t.Errorf("statement = %v, want %q", orphans[1].Statement, want)
 	}
 	wantStatement := fmt.Sprintf("DROP TABLE IF EXISTS [%s].[%s].[scoot_load_long_gone]", testdb.Database(), f.Schema)
 	if orphans[0].Statement == nil || *orphans[0].Statement != wantStatement {
@@ -253,7 +263,7 @@ func TestDoctorListsOrphanLoadTablesAndTargetsWithoutAPipelineAndDropsNothing(t 
 		t.Errorf("summary = %+v; warnings fail nothing", result.Summary)
 	}
 	// Scoot drops nothing itself.
-	for _, table := range []string{"scoot_load_long_gone", "scoot_load_kept", "retired"} {
+	for _, table := range []string{"scoot_load_long_gone", "scoot_load_kept", "scoot_load_long_gone$keys", "scoot_load_kept$keys", "retired"} {
 		if !exists(t, f, table) {
 			t.Errorf("%s is gone after doctor", table)
 		}

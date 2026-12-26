@@ -97,6 +97,10 @@ func aSourceReadThroughADriver(t *testing.T, src, wrong *project.Source, table, 
 	if err := opened.StartAt(source.Start{Column: opened.Columns()[0], Value: "2"}); err == nil {
 		t.Error("a query as written was told where to start")
 	}
+	if opened.ReadOnly([]string{opened.Columns()[0].Name}) == nil {
+		t.Error("a query as written was told to read some columns only")
+	}
+	aTableReadInPart(ctx, t, connect(), table)
 
 	conn = connect()
 	if _, err = conn.Open(ctx, extract.Query{Object: missing}, extract.Options{}); !errors.Is(err, extract.ErrNoSuchObject) || !strings.Contains(err.Error(), "does not exist on the source") {
@@ -241,4 +245,34 @@ func TestACancelledSQLServerExtractReturnsPromptly(t *testing.T) {
 			}
 		})
 	}
+}
+
+// aTableReadInPart is the read of a table that is told to read some of its
+// columns only, and ranges of a column besides the rows from a start.
+func aTableReadInPart(ctx context.Context, t *testing.T, conn *extract.Connection, table string) {
+	t.Helper()
+	opened, err := conn.Open(ctx, extract.Query{Object: table}, extract.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := opened.Columns()[0]
+	if err := opened.ReadOnly([]string{"no_such_column"}); err == nil {
+		t.Error("the read of a table was told to read a column it does not have")
+	}
+	if err := opened.AlsoRead([]source.Range{{Low: "1", High: "1"}}); err == nil {
+		t.Error("the read of a table that starts nowhere was told to read a range as well")
+	}
+	if err := opened.ReadOnly([]string{id.Name}); err != nil || len(opened.Columns()) != 1 {
+		t.Fatalf("read only %s: %v, columns %+v", id.Name, err, opened.Columns())
+	}
+	if err := opened.StartAt(source.Start{Column: id, Value: "3"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := opened.AlsoRead([]source.Range{{Low: "1", High: "1"}}); err != nil {
+		t.Fatal(err)
+	}
+	if rows, err := opened.Extract(ctx, "table_from_three_and_one"); err != nil || rows != 2 {
+		t.Errorf("from 3 and the range 1 to 1: extracted %d rows, %v, want 2", rows, err)
+	}
+
 }

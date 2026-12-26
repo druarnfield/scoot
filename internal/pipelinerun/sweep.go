@@ -1,0 +1,299 @@
+package pipelinerun
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/druarnfield/scoot/internal/definition"
+	"github.com/druarnfield/scoot/internal/duck"
+	"github.com/druarnfield/scoot/internal/engine"
+	"github.com/druarnfield/scoot/internal/extract"
+	"github.com/druarnfield/scoot/internal/mssql"
+	"github.com/druarnfield/scoot/internal/numtext"
+	"github.com/druarnfield/scoot/internal/plan"
+	"github.com/druarnfield/scoot/internal/source"
+	"github.com/druarnfield/scoot/internal/sqltext"
+)
+
+// swept is the comparison of a sweep, once it is made: what it marks the rows
+// of an extract by, and what it found. It is nil for a pipeline run that
+// compares nothing.
+type swept struct {
+	from *plan.Watermark
+	// below is a column of the key table, and of the staged extract and the
+	// load table of a run that read a range. It holds the watermark column's
+	// value, as the source has it, of a row below the start of the ordinary
+	// read: a row with a value there is one the sweep compares.
+	below string
+	// ranges are the ranges of the watermark column that hold what was found.
+	ranges []source.Range
+	// typ is the type of below in the load table, once the staged extract of
+	// a run that read a range has the column.
+	typ string
+}
+
+// belowStart is how the value of a watermark column that is below the start
+// of the ordinary read is held: its type in DuckDB and in a table on the
+// target's instance, and the start as DuckDB reads it.
+type belowStart struct {
+	value, staged, typ, start string
+}
+
+// belowStart reads how a staged table holds the watermark column, before the
+// check converts anything: a column override can round the value.
+func (r *run) belowStart(ctx context.Context, stage string, w *plan.Watermark) (belowStart, error) {
+	value, err := stagedValue(ctx, r.DB, stage, w.Column, w.Family)
+	if err != nil {
+		return belowStart{}, err
+	}
+	b := belowStart{value: value, staged: "TIMESTAMP", typ: "datetime2(6)"}
+	switch w.Family {
+	case source.FamilyNumber:
+		scale, err := stagedScale(ctx, r.DB, stage, value)
+		if err != nil {
+			return belowStart{}, err
+		}
+		b.staged, b.typ = "DECIMAL(38,"+scale+")", "decimal(38,"+scale+")"
+	case source.FamilyRowversion:
+		b.staged, b.typ = "BLOB", "binary(8)"
+		b.start = "unhex(" + sqltext.String(*w.From) + ")"
+		return b, nil
+	}
+	// A start the present type cannot hold is no value: nothing is below it.
+	b.start = "TRY_CAST(" + sqltext.String(*w.From) + " AS " + b.staged + ")"
+	return b, nil
+}
+
+// markBelow gives a staged table the column below, with the watermark
+// column's value in each row where that is below the start of the ordinary
+// read, and returns the column's type on the target's instance.
+func (r *run) markBelow(ctx context.Context, stage string, w *plan.Watermark, below string) (string, error) {
+	b, err := r.belowStart(ctx, stage, w)
+	if err != nil {
+		return "", err
+	}
+	table, column := sqltext.DuckName(stage), sqltext.DuckName(below)
+	if _, err := execStaged(ctx, r.DB, fmt.Sprintf("ALTER TABLE %s ADD COLUMN %s %s", table, column, b.staged)); err != nil {
+		return "", err
+	}
+	if _, err := execStaged(ctx, r.DB, fmt.Sprintf("UPDATE %s SET %s = %s WHERE %[3]s < %s", table, column, b.value, b.start)); err != nil {
+		return "", err
+	}
+	return b.typ, nil
+}
+
+// connectSource connects to the pipeline's source as a run does: with the
+// retries, and not at all once the source has refused a login in this run.
+// unreachable is why there is no connection.
+func (r *run) connectSource(ctx context.Context, progress extract.Progress) (conn *extract.Connection, unreachable string) {
+	if refusal, refused := r.Refused.of(r.Source.Name); refused {
+		// The answer was no, earlier in this run: asking again is another
+		// bad login.
+		return nil, refusal
+	}
+	conn, err := extract.Connect(ctx, r.DB, r.Source, r.LookupEnv, extract.ConnectOptions{Retry: true, Progress: progress, Warn: r.warn})
+	if err != nil {
+		if errors.Is(err, extract.ErrLoginRefused) {
+			r.Refused.remember(r.Source.Name, err.Error())
+		}
+		return nil, err.Error()
+	}
+	return conn, ""
+}
+
+// closeSource closes a connection to the source. A cancelled pipeline run
+// does not wait for its source to detach.
+func (r *run) closeSource(ctx context.Context, conn *extract.Connection) {
+	if ctx.Err() != nil {
+		release := r.DB.Hold()
+		go func() {
+			defer release()
+			conn.Close()
+		}()
+		return
+	}
+	conn.Close()
+}
+
+// sweep compares the key and the watermark column of every source row with
+// the target, before the ordinary read, and has that read take in the ranges
+// of the watermark column that hold what is missing or different (#321,
+// section 3). The key read goes through a second connection, since one
+// carries one extract. Its rows are converted and tested as the check does an
+// extract, and sent to the key table, beside the load table, which is held to
+// the rules a load table is: no NULL in a key, one row for each key as the
+// target compares keys. The comparison is the server's, in the control
+// transaction: it reads the target and changes nothing. Run drops the key
+// table once the control transaction has ended.
+//
+// def is the target definition the run decided on and key the merge key in
+// its spelling. target is what Inspect read of the target.
+func (r *run) sweep(ctx context.Context, control *mssql.Tx, facts *Facts, w *plan.Watermark, def definition.Definition, key []string, progress extract.Progress) (*swept, *failure) {
+	started := time.Now()
+	read := facts.Input.Source.Object
+	s := &swept{from: w, below: "scoot_swept"}
+	for def.Find(s.below) >= 0 {
+		s.below += "_"
+	}
+
+	// The key read: the key columns and the watermark column, and no other.
+	conn, unreachable := r.connectSource(ctx, progress)
+	if conn == nil {
+		return nil, fail(engine.FailExtractFailed, "the sweep could not connect to the source %s a second time, for the read of every key: %s", r.Source.Name, unreachable)
+	}
+	defer r.closeSource(ctx, conn)
+	query, err := conn.Open(ctx, queryOf(r.Pipeline), extract.Options{TimeLimit: r.Pipeline.OwnTimeLimit(), Progress: progress})
+	if err != nil {
+		return nil, failWith(engine.FailExtractFailed, err, "the sweep could not open %s for the read of every key", read)
+	}
+	defer query.Close()
+	columns := append([]string{}, key...)
+	if !slices.ContainsFunc(key, func(name string) bool { return strings.EqualFold(name, w.Column.Name) }) {
+		columns = append(columns, w.Column.Name)
+	}
+	if err := query.ReadOnly(columns); err != nil {
+		return nil, failWith(engine.FailExtractFailed, err, "the sweep could not read only the key and %s of %s", w.Column.Name, read)
+	}
+	stage := "keys_" + r.Name
+	defer func() {
+		// Best effort: the table goes with the DuckDB if this fails.
+		_, _ = r.DB.ExecContext(context.WithoutCancel(ctx), "DROP TABLE IF EXISTS "+sqltext.DuckName(stage))
+	}()
+	var extracted atomic.Int64
+	stop := r.progress(engine.StageExtract, started, &extracted)
+	defer stop()
+	rows, err := query.Extract(duck.CountRows(ctx, &extracted), stage)
+	if err != nil {
+		return nil, failWith(engine.FailExtractFailed, err, "the sweep's read of the key and %s of every row of %s from the source %s failed", w.Column.Name, read, r.Source.Name)
+	}
+
+	// Which rows are below the start is told from the source's own value,
+	// before the check converts it.
+	typ, err := r.markBelow(ctx, stage, w, s.below)
+	if err != nil {
+		return nil, fail(engine.FailExtractFailed, "the rows of the sweep's read of %s could not be compared with the start of the read: %v", read, err)
+	}
+	// The key table has the columns that were read, as the target has them.
+	narrow := definition.Definition{DefaultCollation: def.DefaultCollation}
+	for _, c := range def.Columns {
+		if slices.ContainsFunc(columns, func(name string) bool { return strings.EqualFold(name, c.Name) }) {
+			narrow.Columns = append(narrow.Columns, c)
+		}
+	}
+	says := func(violations []definition.Violation) string {
+		return definition.SweepCheckFailed(r.Target.String(), read, violations)
+	}
+	if f := r.check(ctx, stage, narrow, key, nil, facts.Input.Target, says); f != nil {
+		return nil, f
+	}
+	keys := definition.KeyTable(r.Target)
+	held := definition.SpelledAs(definition.Definition{Columns: facts.Input.Target.Columns}, narrow)
+	filled := held
+	filled.Columns = append(append([]definition.Column{}, held.Columns...), definition.Column{Name: s.below, Type: typ, Nullable: true})
+	to := filling{table: keys, called: "the key table", def: filled, from: append(narrow.Names(), s.below)}
+	if f := r.load(duck.CountRows(ctx, new(atomic.Int64)), to, stage, rows, false); f != nil {
+		return nil, f
+	}
+	repeatedAtSource := func(def definition.Definition, key []string, total int64, found []definition.RepeatedKey) string {
+		return definition.KeysRepeatedAtSource(r.Target.String(), read, def, key, total, found)
+	}
+	if f := r.oneRowForEachKey(ctx, filling{table: keys, called: "the key table", def: held}, held.Spelled(key), repeatedAtSource); f != nil {
+		return nil, f
+	}
+
+	// The comparison, under the target's lock and the lock wait.
+	watermark := held.Spelled([]string{w.Column.Name})[0]
+	found, err := control.Query(ctx, definition.MissingOrDifferent(r.Target, keys, held.Spelled(key), watermark, s.below, typ))
+	if err != nil {
+		return nil, r.applyFailure(err, "could not compare the keys of %s with those %s holds", read, r.Target)
+	}
+	result := &engine.RunSweep{Compared: rows, Missing: mssql.Int(found[0][1])}
+	result.Different = mssql.Int(found[0][0]) - result.Missing
+	if mssql.Int(found[0][0]) > 0 {
+		// One range, from the lowest value found to the highest.
+		s.ranges = []source.Range{{Low: written(w.Family, mssql.String(found[0][2])), High: written(w.Family, mssql.String(found[0][3]))}}
+		if err := facts.AlsoRead(s.ranges); err != nil {
+			return nil, failWith(engine.FailExtractFailed, err, "the read of %s could not be given the range the sweep found", read)
+		}
+	}
+	stop()
+	result.Ranges, result.MS = len(s.ranges), time.Since(started).Milliseconds()
+	r.result.Sweep = result
+	switch {
+	case len(s.ranges) == 0:
+		r.say(engine.LevelInfo, "the sweep compared %s of %s with %s and found nothing missing or different", numtext.Count(rows, "row"), read, r.Target)
+	default:
+		r.say(engine.LevelInfo, "the sweep compared %s of %s with %s: %s missing, %s different; the read takes in %s from %s to %s as well",
+			numtext.Count(rows, "row"), read, r.Target, numtext.Grouped(result.Missing), numtext.Grouped(result.Different), w.Column.Name, s.ranges[0].Low, s.ranges[0].High)
+	}
+	return s, nil
+}
+
+// written is a value the server printed, as a watermark's value is written.
+func written(family source.Family, value string) string {
+	if family == source.FamilyNumber {
+		return withLeadingZero(value)
+	}
+	return value
+}
+
+// mark gives the staged extract of a run that read a range the column that
+// says which of its rows are below the start of the ordinary read. A run that
+// read no range has no such row. It is called before the check converts the
+// extract, as rowsBelow is: a column override can round a value at the start
+// to one below it.
+func (s *swept) mark(ctx context.Context, r *run, stage string) (err error) {
+	if s == nil || len(s.ranges) == 0 {
+		return nil
+	}
+	s.typ, err = r.markBelow(ctx, stage, s.from, s.below)
+	return err
+}
+
+// loaded is the load table's definition with that column, and the extract
+// column that fills each of its columns. The column stays in the load table,
+// which such a run never makes the target.
+func (s *swept) loaded(def definition.Definition, extractNames []string) (definition.Definition, []string) {
+	if s == nil || s.typ == "" {
+		return def, extractNames
+	}
+	def.Columns = append(append([]definition.Column{}, def.Columns...), definition.Column{Name: s.below, Type: s.typ, Nullable: true})
+	return def, append(append([]string{}, extractNames...), s.below)
+}
+
+// dropHeld deletes from the filled load table what a range brought in that
+// the target already holds: each row below the start of the ordinary read
+// whose key and watermark value the target has. A row at or past the start is
+// never dropped. It returns how many rows went. The target is only read, on a
+// connection of its own that waits for a lock as long as the control
+// transaction does.
+func (s *swept) dropHeld(ctx context.Context, r *run, load definition.Table, def definition.Definition, key []string) (int64, *failure) {
+	if s == nil || s.typ == "" {
+		return 0, nil
+	}
+	watermark := def.Spelled([]string{s.from.Column.Name})[0]
+	dropped, err := func() (int64, error) {
+		tx, err := r.Environment.Begin(ctx)
+		if err != nil {
+			return 0, err
+		}
+		defer tx.Rollback()
+		if err := tx.SetLockTimeout(ctx, r.LockWait); err != nil {
+			return 0, err
+		}
+		n, err := tx.Exec(ctx, definition.DeleteHeld(r.Target, load, key, watermark, s.below))
+		if err != nil {
+			return 0, err
+		}
+		return n, tx.Commit(ctx)
+	}()
+	if err != nil {
+		return 0, failWith(engine.FailLoadFailed, err, "could not drop from the load table %s the rows %s already holds", load, r.Target)
+	}
+	return dropped, nil
+}

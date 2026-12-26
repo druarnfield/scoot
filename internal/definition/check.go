@@ -312,6 +312,11 @@ const shownLength = 60
 // failed: every offending column with its target type, its bound or range,
 // the number of offending rows and the offending values given.
 func CheckFailed(target string, violations []Violation) string {
+	return fmt.Sprintf("the extract does not fit %s, and nothing was written: %s; handle the values in the query", target, strings.Join(offences(violations), "; "))
+}
+
+// offences is each violation as a message says it.
+func offences(violations []Violation) []string {
 	parts := make([]string, len(violations))
 	for i, v := range violations {
 		c := v.Check
@@ -352,7 +357,15 @@ func CheckFailed(target string, violations []Violation) string {
 		}
 		parts[i] = s
 	}
-	return fmt.Sprintf("the extract does not fit %s, and nothing was written: %s; handle the values in the query", target, strings.Join(parts, "; "))
+	return parts
+}
+
+// SweepCheckFailed is CheckFailed for the rows a sweep read of the key and
+// the watermark column of everything a pipeline reads, which is read. An
+// ordinary run tests only the rows it reads, so it may never have met them.
+func SweepCheckFailed(target, read string, violations []Violation) string {
+	return fmt.Sprintf("the keys of %s do not fit %s, and nothing was written: %s; a sweep reads the key and the watermark column of every row, and an ordinary run tests only the rows it reads, so the runs before this one may never have seen these rows: handle the values at the source, or name a key that has one in every row",
+		read, target, strings.Join(offences(violations), "; "))
 }
 
 // show is one offending value as a message shows it: text in quotes, and a

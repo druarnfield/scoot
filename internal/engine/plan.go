@@ -20,6 +20,11 @@ type PlanRequest struct {
 	// selected pipeline, a merge with a watermark, and is refused, with
 	// reread_refused, for any other selection and with FullRefresh or Reread.
 	RereadFrom string `json:"reread_from"`
+	// Sweep asks each selected merge with a watermark to compare the key and
+	// the watermark column of every source row with its target first, and to
+	// read again what is missing or different, however old. It has no effect
+	// on any other pipeline, which runs as on any run, and refuses nothing.
+	Sweep bool `json:"sweep"`
 	// RunKey is empty when none was given.
 	RunKey string `json:"run_key"`
 }
@@ -35,7 +40,10 @@ type PlanResult struct {
 	// and RereadFrom is that value as it was given; nil when there is none.
 	Reread     bool    `json:"reread"`
 	RereadFrom *string `json:"reread_from"`
-	RunKey     *string `json:"run_key"`
+	// Sweep says that a sweep was asked for. Each pipeline's Sweep says
+	// whether the run would compare anything of it.
+	Sweep  bool    `json:"sweep"`
+	RunKey *string `json:"run_key"`
 	// StateSchemaExists is false when the environment has no state schema
 	// yet: the first run creates it, and until then no target is managed.
 	StateSchemaExists bool        `json:"state_schema_exists"`
@@ -98,6 +106,20 @@ type PipelinePlan struct {
 	// read; nil when it declares none, and when the pipeline is skipped or
 	// blocked.
 	Watermark *PlanWatermark `json:"watermark"`
+	// Sweep is what a sweep that was asked for would do to the pipeline; nil
+	// when none was, and when the pipeline is skipped or blocked.
+	Sweep *PlanSweep `json:"sweep"`
+}
+
+// PlanSweep is what a sweep would do to one pipeline.
+type PlanSweep struct {
+	// Compares says the run would compare the key and the watermark column of
+	// every source row with the target, and read again those below the start
+	// of its ordinary read that are missing or different.
+	Compares bool `json:"compares"`
+	// NoEffect is why the sweep has no effect on the pipeline, which runs as on
+	// any run; nil when it compares.
+	NoEffect *string `json:"no_effect"`
 }
 
 // PlanWatermark is where the read of a pipeline with a watermark starts, and
