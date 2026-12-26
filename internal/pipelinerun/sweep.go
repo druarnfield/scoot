@@ -32,6 +32,9 @@ type swept struct {
 	below string
 	// ranges are the ranges of the watermark column that hold what was found.
 	ranges []source.Range
+	// typ is the type of below in the load table, once the staged extract of
+	// a run that read a range has the column.
+	typ string
 }
 
 // belowStart is how the value of a watermark column that is below the start
@@ -240,20 +243,27 @@ func written(family source.Family, value string) string {
 }
 
 // mark gives the staged extract of a run that read a range the column that
-// says which of its rows are below the start of the ordinary read, and
-// returns the load table's definition with it, and the extract column that
-// fills each of its columns. The column stays in the load table, which such a
-// run never makes the target. A run that read no range has no such row.
-func (s *swept) mark(ctx context.Context, r *run, stage string, def definition.Definition, extractNames []string) (definition.Definition, []string, error) {
+// says which of its rows are below the start of the ordinary read. A run that
+// read no range has no such row. It is called before the check converts the
+// extract, as rowsBelow is: a column override can round a value at the start
+// to one below it.
+func (s *swept) mark(ctx context.Context, r *run, stage string) (err error) {
 	if s == nil || len(s.ranges) == 0 {
-		return def, extractNames, nil
+		return nil
 	}
-	typ, err := r.markBelow(ctx, stage, s.from, s.below)
-	if err != nil {
-		return def, extractNames, err
+	s.typ, err = r.markBelow(ctx, stage, s.from, s.below)
+	return err
+}
+
+// loaded is the load table's definition with that column, and the extract
+// column that fills each of its columns. The column stays in the load table,
+// which such a run never makes the target.
+func (s *swept) loaded(def definition.Definition, extractNames []string) (definition.Definition, []string) {
+	if s == nil || s.typ == "" {
+		return def, extractNames
 	}
-	def.Columns = append(append([]definition.Column{}, def.Columns...), definition.Column{Name: s.below, Type: typ, Nullable: true})
-	return def, append(append([]string{}, extractNames...), s.below), nil
+	def.Columns = append(append([]definition.Column{}, def.Columns...), definition.Column{Name: s.below, Type: s.typ, Nullable: true})
+	return def, append(append([]string{}, extractNames...), s.below)
 }
 
 // dropHeld deletes from the filled load table what a range brought in that
@@ -263,7 +273,7 @@ func (s *swept) mark(ctx context.Context, r *run, stage string, def definition.D
 // connection of its own that waits for a lock as long as the control
 // transaction does.
 func (s *swept) dropHeld(ctx context.Context, r *run, load definition.Table, def definition.Definition, key []string) (int64, *failure) {
-	if s == nil || len(s.ranges) == 0 {
+	if s == nil || s.typ == "" {
 		return 0, nil
 	}
 	watermark := def.Spelled([]string{s.from.Column.Name})[0]

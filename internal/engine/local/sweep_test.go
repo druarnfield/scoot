@@ -857,3 +857,32 @@ func TestTheKeyTableOfATargetIsNoOtherTargetsLoadTable(t *testing.T) {
 		t.Errorf("the targets hold %s, want 1a 2a and 1k 2k 3k", got)
 	}
 }
+
+// A row at or past the start of the read is never dropped, whatever a column
+// override makes of its watermark value: which rows are below the start is
+// told by the source's own value. Here the override rounds the row at the
+// watermark to a value below it, and its change is loaded as on any run.
+func TestASweepDropsNoRowAtTheStartThatAnOverrideRoundsBelowIt(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	f.Exec("CREATE TABLE " + f.Table("src") + " (id int NOT NULL, note nvarchar(5) NOT NULL, changed_at datetime2(3) NOT NULL)")
+	f.Exec("INSERT INTO " + f.Table("src") + " VALUES (1, N'a', '2026-01-01T10:00:00'), (2, N'a', '2026-01-10T10:00:00.200')")
+	dir := projectOf(t, f, map[string]string{"dst": watermarkPipeline(f, "src", "dst", "changed_at") + "columns:\n  changed_at:\n    type: datetime2(0)\n"})
+	first, _, err := runIn(t, f, dir)
+	succeeded(t, first, err)
+	// A range is read, and the row at the watermark has changed.
+	f.Exec("DELETE FROM " + f.Table("dst") + " WHERE id = 1")
+	f.Exec("UPDATE " + f.Table("src") + " SET note = N'b' WHERE id = 2")
+
+	result, _, err := sweep(t, f, dir)
+	p := succeeded(t, result, err)
+	if got := found(p); got != "2 compared, 1 missing, 0 different, 1 ranges" {
+		t.Errorf("the sweep found: %s", got)
+	}
+	if got := idsIn(f, "dst"); got != "1a 2b" {
+		t.Errorf("after the sweep the target holds %s, want 1a 2b", got)
+	}
+	if got := summary(p); got != "2 2 1 null" {
+		t.Errorf("the change summary is %s, want 2 2 1 null", got)
+	}
+}

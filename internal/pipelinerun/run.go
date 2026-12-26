@@ -413,6 +413,10 @@ func (r *run) stages(ctx context.Context) *failure {
 	if err != nil {
 		return fail(engine.FailExtractFailed, "the rows of the extract could not be compared with the recorded watermark: %v", err)
 	}
+	// And which a range of a sweep brought in from below the start of the read.
+	if err := swept.mark(ctx, r, stage); err != nil {
+		return fail(engine.FailExtractFailed, "the rows of the extract could not be compared with the start of the read: %v", err)
+	}
 
 	// Check: the staged extract against the target definition, in DuckDB.
 	// Each column with a declared type is converted to it on the way. A
@@ -463,13 +467,8 @@ func (r *run) stages(ctx context.Context) *failure {
 		stop = r.progress(engine.StageLoad, started, &loaded)
 		filled, from := newest.ranked(loadDef, extractNames)
 		filled, from = late.loaded(filled, from)
-		var f *failure
-		if filled, from, err = swept.mark(ctx, r, stage, filled, from); err != nil {
-			f = fail(engine.FailLoadFailed, "the rows of the extract could not be compared with the start of the read: %v", err)
-		}
-		if f == nil {
-			f = r.load(duck.CountRows(ctx, &loaded), filling{table: load, called: "the load table", def: filled, from: from}, stage, rows, decision.CreatesSchema)
-		}
+		filled, from = swept.loaded(filled, from)
+		f := r.load(duck.CountRows(ctx, &loaded), filling{table: load, called: "the load table", def: filled, from: from}, stage, rows, decision.CreatesSchema)
 		if f == nil {
 			// What a range brought in that the target already holds goes first.
 			var held int64
