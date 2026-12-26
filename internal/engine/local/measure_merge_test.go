@@ -284,10 +284,12 @@ var sweepParts = []part{
 	{"drop what is held", "DELETE l FROM"},
 }
 
-// turn is one timed run: each part's time, and the pages it read.
+// turn is one timed run: each part's time, the pages it read, and the time all
+// its threads were on a processor, which a busy machine changes little.
 type turn struct {
 	took  map[string]time.Duration
 	pages map[string]int64
+	cpu   map[string]time.Duration
 	// swept is what a sweep compared and found.
 	swept *engine.RunSweep
 	// waited is what the server's sessions waited for longest.
@@ -322,7 +324,7 @@ func (b *bench) run(req engine.RunRequest, rows, inserted int) turn {
 		b.t.Fatalf("%s read %d rows and inserted %d, want %d and %d", p.Pipeline, *p.RowsExtracted, *p.RowsInserted, rows, inserted)
 	}
 	ms := func(n *int64) time.Duration { return time.Duration(*n) * time.Millisecond }
-	of := turn{swept: p.Sweep, waited: waitedMost(waited, b.waits()), pages: map[string]int64{}, took: map[string]time.Duration{
+	of := turn{swept: p.Sweep, waited: waitedMost(waited, b.waits()), pages: map[string]int64{}, cpu: map[string]time.Duration{}, took: map[string]time.Duration{
 		"extract": ms(p.ExtractMS), "check": ms(p.CheckMS), "load": ms(p.LoadMS), "apply": ms(p.ApplyMS), "whole run": time.Duration(result.DurationMS) * time.Millisecond,
 	}}
 	b.server(&of)
@@ -351,9 +353,10 @@ func (b *bench) told(of *turn) bool {
 	JOIN sys.dm_xe_sessions AS s ON s.address = t.event_session_address WHERE s.name = ` + sqltext.NString(b.session) + `);
 SELECT e.value('@name', 'nvarchar(60)'), DATEDIFF_BIG(microsecond, '2026-01-01', e.value('@timestamp', 'datetime2(6)')),
 	e.value('(action[@name="session_id"]/value)[1]', 'bigint'), ISNULL(e.value('(data[@name="duration"]/value)[1]', 'bigint'), 0),
-	ISNULL(e.value('(data[@name="logical_reads"]/value)[1]', 'bigint'), 0), ISNULL(e.value('(data[@name="batch_text"]/value)[1]', 'nvarchar(max)'), N'')
+	ISNULL(e.value('(data[@name="logical_reads"]/value)[1]', 'bigint'), 0), ISNULL(e.value('(data[@name="batch_text"]/value)[1]', 'nvarchar(max)'), N''),
+	ISNULL(e.value('(data[@name="cpu_time"]/value)[1]', 'bigint'), 0)
 FROM @heard.nodes('RingBufferTarget/event') AS n (e) ORDER BY 2`)
-	took, pages, began := map[string]time.Duration{}, map[string]int64{}, map[string]int64{}
+	took, pages, cpu, began := map[string]time.Duration{}, map[string]int64{}, map[string]time.Duration{}, map[string]int64{}
 	var session, locked, freed int64
 	for _, ev := range events {
 		at, by, lasted, text := mssql.Int(ev[1]), mssql.Int(ev[2]), mssql.Int(ev[3]), mssql.String(ev[5])
@@ -374,6 +377,7 @@ FROM @heard.nodes('RingBufferTarget/event') AS n (e) ORDER BY 2`)
 			}
 			took[part.name] = max(took[part.name], time.Duration(at-began[part.name])*time.Microsecond)
 			pages[part.name] += mssql.Int(ev[4])
+			cpu[part.name] += time.Duration(mssql.Int(ev[6])) * time.Microsecond
 			if part.name == "delete" || part.name == "truncate" {
 				session, locked = by, at-lasted
 			}
@@ -386,6 +390,7 @@ FROM @heard.nodes('RingBufferTarget/event') AS n (e) ORDER BY 2`)
 	took["locked"] = time.Duration(freed-locked) * time.Microsecond
 	maps.Copy(of.took, took)
 	maps.Copy(of.pages, pages)
+	maps.Copy(of.cpu, cpu)
 	return true
 }
 
@@ -409,12 +414,15 @@ type table struct {
 
 func (tb *table) add(t *testing.T, name string, turns []turn) {
 	t.Helper()
-	line, pages := "| "+name, ""
+	line, pages, cpu := "| "+name, "", ""
 	for _, column := range tb.columns {
-		var took []time.Duration
+		var took, busy []time.Duration
 		for _, one := range turns {
 			if d, sent := one.took[column]; sent {
 				took = append(took, d)
+			}
+			if d, sent := one.cpu[column]; sent {
+				busy = append(busy, d)
 			}
 		}
 		if len(took) == 0 {
@@ -424,10 +432,11 @@ func (tb *table) add(t *testing.T, name string, turns []turn) {
 		line += " | " + spread(took)
 		if n, sent := turns[len(turns)-1].pages[column]; sent {
 			pages += fmt.Sprintf("; %s %d", column, n)
+			cpu += fmt.Sprintf("; %s %s", column, spread(busy))
 		}
 	}
 	tb.lines = append(tb.lines, line+" |")
-	t.Logf("%s |\n    pages%s", line, strings.TrimPrefix(pages, ";"))
+	t.Logf("%s |\n    pages%s\n    processor%s", line, strings.TrimPrefix(pages, ";"), strings.TrimPrefix(cpu, ";"))
 }
 
 func (tb *table) log(t *testing.T, title string) {
