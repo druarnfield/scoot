@@ -4,6 +4,7 @@
   "full_refresh": false,
   "reread": true,
   "reread_from": "2026-12-21",
+  "sweep": false,
   "run_key": null,
   "state_schema_exists": true,
   "summary": {
@@ -39,7 +40,8 @@
         "message": "--reread-from 2026-12-21 was refused: 2026-12-21 00:00 is past 2026-12-20 08:00, where a run starts without the option (the watermark 2026-12-20 10:00 less 2 hours), and the rows between would be skipped; give 2026-12-20 08:00 or a value before it"
       },
       "skip": null,
-      "watermark": null
+      "watermark": null,
+      "sweep": null
     }
   ]
 }

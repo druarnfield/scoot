@@ -1,0 +1,324 @@
+{
+  "project": "sales_dw",
+  "environment": "prod",
+  "full_refresh": false,
+  "reread": false,
+  "reread_from": null,
+  "sweep": true,
+  "run_key": null,
+  "state_schema_exists": true,
+  "summary": {
+    "selected": 9,
+    "would_run": 9,
+    "blocked": 0,
+    "skipped": 0,
+    "warnings": 1
+  },
+  "pipelines": [
+    {
+      "pipeline": "customers",
+      "source": "erp",
+      "source_type": "sqlserver",
+      "target": "dw.stg.customers",
+      "strategy": "full",
+      "group_by": [],
+      "key": [],
+      "clustered_index": null,
+      "outcome": "would_run",
+      "action": "truncate_and_switch",
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": 91000,
+      "definition": null,
+      "definition_changes": [],
+      "warnings": [],
+      "block": null,
+      "skip": null,
+      "watermark": null,
+      "sweep": {
+        "compares": false,
+        "no_effect": "customers is a full pipeline, and each of its runs reads every row"
+      }
+    },
+    {
+      "pipeline": "events",
+      "source": "erp",
+      "source_type": "sqlserver",
+      "target": "dw.stg.events",
+      "strategy": "append",
+      "group_by": [],
+      "key": [],
+      "clustered_index": null,
+      "outcome": "would_run",
+      "action": "insert",
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": 91000,
+      "definition": null,
+      "definition_changes": [],
+      "warnings": [],
+      "block": null,
+      "skip": null,
+      "watermark": null,
+      "sweep": {
+        "compares": false,
+        "no_effect": "events is an append pipeline, which has no key and no watermark to compare its rows by"
+      }
+    },
+    {
+      "pipeline": "first",
+      "source": "erp",
+      "source_type": "sqlserver",
+      "target": "dw.stg.first",
+      "strategy": "merge",
+      "group_by": [],
+      "key": [
+        "id"
+      ],
+      "clustered_index": null,
+      "outcome": "would_run",
+      "action": "create_table",
+      "first_run": true,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": null,
+      "definition": [
+        {
+          "column": "id",
+          "type": "int",
+          "nullable": true
+        },
+        {
+          "column": "Changed_At",
+          "type": "datetime2(3)",
+          "nullable": true
+        },
+        {
+          "column": "change_no",
+          "type": "bigint",
+          "nullable": true
+        },
+        {
+          "column": "status",
+          "type": "nvarchar(10)",
+          "nullable": true
+        }
+      ],
+      "definition_changes": [],
+      "warnings": [],
+      "block": null,
+      "skip": null,
+      "watermark": {
+        "column": "Changed_At",
+        "recorded": null,
+        "overlap": null,
+        "reads_from": null,
+        "reason": "first_run"
+      },
+      "sweep": {
+        "compares": false,
+        "no_effect": "this is the first run into dw.stg.first, which reads every row"
+      }
+    },
+    {
+      "pipeline": "lines",
+      "source": "erp",
+      "source_type": "sqlserver",
+      "target": "dw.stg.lines",
+      "strategy": "merge",
+      "group_by": [],
+      "key": [
+        "id"
+      ],
+      "clustered_index": null,
+      "outcome": "would_run",
+      "action": "merge",
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": 91000,
+      "definition": null,
+      "definition_changes": [],
+      "warnings": [],
+      "block": null,
+      "skip": null,
+      "watermark": {
+        "column": "Changed_At",
+        "recorded": "2026-12-20 10:00:00.000000",
+        "overlap": null,
+        "reads_from": "2026-12-20 10:00:00.000000",
+        "reason": "record"
+      },
+      "sweep": {
+        "compares": true,
+        "no_effect": null
+      }
+    },
+    {
+      "pipeline": "orders",
+      "source": "erp",
+      "source_type": "sqlserver",
+      "target": "dw.stg.orders",
+      "strategy": "merge",
+      "group_by": [],
+      "key": [
+        "id"
+      ],
+      "clustered_index": null,
+      "outcome": "would_run",
+      "action": "merge",
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": 91000,
+      "definition": null,
+      "definition_changes": [],
+      "warnings": [],
+      "block": null,
+      "skip": null,
+      "watermark": {
+        "column": "Changed_At",
+        "recorded": "2026-12-20 10:00:00.000000",
+        "overlap": "1 day",
+        "reads_from": "2026-12-19 10:00:00.000000",
+        "reason": "record"
+      },
+      "sweep": {
+        "compares": true,
+        "no_effect": null
+      }
+    },
+    {
+      "pipeline": "plain",
+      "source": "erp",
+      "source_type": "sqlserver",
+      "target": "dw.stg.plain",
+      "strategy": "merge",
+      "group_by": [],
+      "key": [
+        "id"
+      ],
+      "clustered_index": null,
+      "outcome": "would_run",
+      "action": "merge",
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": 91000,
+      "definition": null,
+      "definition_changes": [],
+      "warnings": [],
+      "block": null,
+      "skip": null,
+      "watermark": null,
+      "sweep": {
+        "compares": false,
+        "no_effect": "plain declares no watermark, and each of its runs reads every row"
+      }
+    },
+    {
+      "pipeline": "totals",
+      "source": "erp",
+      "source_type": "sqlserver",
+      "target": "dw.stg.totals",
+      "strategy": "group_replace",
+      "group_by": [
+        "status"
+      ],
+      "key": [],
+      "clustered_index": null,
+      "outcome": "would_run",
+      "action": "replace_groups",
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": 91000,
+      "definition": null,
+      "definition_changes": [],
+      "warnings": [],
+      "block": null,
+      "skip": null,
+      "watermark": null,
+      "sweep": {
+        "compares": false,
+        "no_effect": "totals is a group replace pipeline, which has no key and no watermark to compare its rows by"
+      }
+    },
+    {
+      "pipeline": "unrecorded",
+      "source": "erp",
+      "source_type": "sqlserver",
+      "target": "dw.stg.unrecorded",
+      "strategy": "merge",
+      "group_by": [],
+      "key": [
+        "id"
+      ],
+      "clustered_index": null,
+      "outcome": "would_run",
+      "action": "merge",
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": 91000,
+      "definition": null,
+      "definition_changes": [],
+      "warnings": [
+        {
+          "code": "reads_every_row",
+          "column": null,
+          "message": "no watermark is recorded for dw.stg.unrecorded: this run reads every row of dbo.orders once and records a watermark on Changed_At; a row it reads again replaces itself"
+        }
+      ],
+      "block": null,
+      "skip": null,
+      "watermark": {
+        "column": "Changed_At",
+        "recorded": null,
+        "overlap": null,
+        "reads_from": null,
+        "reason": "watermark_missing"
+      },
+      "sweep": {
+        "compares": false,
+        "no_effect": "no watermark is recorded for dw.stg.unrecorded, so this run reads every row"
+      }
+    },
+    {
+      "pipeline": "versions",
+      "source": "erp",
+      "source_type": "sqlserver",
+      "target": "dw.stg.versions",
+      "strategy": "merge",
+      "group_by": [],
+      "key": [
+        "id"
+      ],
+      "clustered_index": null,
+      "outcome": "would_run",
+      "action": "merge",
+      "first_run": false,
+      "grants_lost": false,
+      "creates_schema": false,
+      "target_rows": 91000,
+      "definition": null,
+      "definition_changes": [],
+      "warnings": [],
+      "block": null,
+      "skip": null,
+      "watermark": {
+        "column": "Changed_At",
+        "recorded": "2026-12-20 10:00:00.000000",
+        "overlap": null,
+        "reads_from": "2026-12-20 10:00:00.000000",
+        "reason": "record"
+      },
+      "sweep": {
+        "compares": false,
+        "no_effect": "versions declares duplicate_keys: newest, and a sweep does not compare such a pipeline: a range it reads again could bring back an older version of a row"
+      }
+    }
+  ]
+}

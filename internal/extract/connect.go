@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/druarnfield/scoot/internal/duck"
 	"github.com/druarnfield/scoot/internal/engine"
@@ -107,6 +109,36 @@ func (d *describedSelect) close() (reusable bool) { return true }
 
 func (d *describedSelect) startAt(start source.Start) { d.start = &start }
 
+// describedTable is the describedSelect of a source object: the SELECT is
+// all scoot's, so it can name fewer columns and read ranges of one.
+type describedTable struct {
+	describedSelect
+}
+
+func (d *describedTable) readOnly(names []string) error {
+	var only []source.Column
+	for _, name := range names {
+		if !slices.ContainsFunc(d.from, func(c source.Column) bool { return strings.EqualFold(c.Name, name) }) {
+			return fmt.Errorf("the source query has no column %s", name)
+		}
+	}
+	for _, c := range d.from {
+		if slices.ContainsFunc(names, func(name string) bool { return strings.EqualFold(c.Name, name) }) {
+			only = append(only, c)
+		}
+	}
+	d.from = only
+	return nil
+}
+
+func (d *describedTable) alsoRead(ranges []source.Range) error {
+	if d.start == nil {
+		return errors.New("the source query starts nowhere, so it reads every row: there is no range to read as well")
+	}
+	d.start.Also = append(d.start.Also, ranges...)
+	return nil
+}
+
 // catalogued is a source whose columns come from its metadata, for a source
 // object of type O and for a query alike, and whose extract is then one
 // statement: an Oracle or a SQL Server source.
@@ -159,9 +191,9 @@ func (s *cataloguedSource[O]) open(ctx context.Context, q Query, _ Options) (ope
 	case err != nil:
 		return nil, err
 	}
-	return &describedSelect{from: columns, send: func(ctx context.Context, duckTable string, columns []source.Column, start *source.Start) (int64, error) {
+	return &describedTable{describedSelect{from: columns, send: func(ctx context.Context, duckTable string, columns []source.Column, start *source.Start) (int64, error) {
 		return s.src.Stage(ctx, duckTable, object, columns, start)
-	}}, nil
+	}}}, nil
 }
 
 // openStartable opens a query that can be told where to start. It is refused

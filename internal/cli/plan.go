@@ -19,11 +19,12 @@ func (a App) planCommand(ctx context.Context, args []string) (int, error) {
 	projectDir, environment, rereadFrom, format := ".", "", "", formatText
 	selectors, excludes := []string{}, []string{}
 	var key runKey
-	var fullRefresh, reread bool
+	var fullRefresh, reread, sweep bool
 	var log logOptions
 	err := log.add(key.add(flags{
 		"--project-dir": &projectDir, "--environment": &environment, "-e": &environment, "--format": &format,
 		"--select": &selectors, "--exclude": &excludes, "--full-refresh": &fullRefresh, "--reread": &reread, "--reread-from": &rereadFrom,
+		"--sweep": &sweep,
 	})).parse("plan", args)
 	if err == nil {
 		err = key.check()
@@ -45,7 +46,7 @@ func (a App) planCommand(ctx context.Context, args []string) (int, error) {
 
 	result, err := a.Engine(opts).Plan(ctx, engine.PlanRequest{
 		ProjectDir: projectDir, Environment: environment, Select: selectors, Exclude: excludes,
-		FullRefresh: fullRefresh, Reread: reread, RereadFrom: rereadFrom, RunKey: string(key),
+		FullRefresh: fullRefresh, Reread: reread, RereadFrom: rereadFrom, Sweep: sweep, RunKey: string(key),
 	})
 	if err != nil {
 		return 0, err
@@ -101,6 +102,9 @@ func planText(result engine.PlanResult) string {
 	case result.Reread:
 		b.WriteString("   --reread")
 	}
+	if result.Sweep {
+		b.WriteString("   --sweep")
+	}
 	if result.RunKey != nil {
 		fmt.Fprintf(&b, "   run key %q", *result.RunKey)
 	}
@@ -121,6 +125,8 @@ func planText(result engine.PlanResult) string {
 		rows = append(rows, []string{planMark(p), p.Pipeline, spaced(p.Strategy), p.Target, planAction(p), planDefinition(p), planNotes(p)})
 	}
 	writeTable(&b, rows)
+
+	planNoSweep(&b, result.Pipelines)
 
 	var marked []engine.PipelinePlan
 	for _, p := range result.Pipelines {
@@ -196,7 +202,11 @@ func planNotes(p engine.PipelinePlan) string {
 	// What a merge would do that its action does not say. Only a merge
 	// pipeline has a key.
 	if len(p.Key) > 0 && p.Outcome == engine.PlanWouldRun {
-		notes = append(notes, "one row for each "+strings.Join(p.Key, ", "), planReads(p.Watermark))
+		reads := planReads(p.Watermark)
+		if p.Sweep != nil && p.Sweep.Compares && p.Watermark != nil {
+			reads += "; sweeps: compares the key and " + p.Watermark.Column + " of every row, and reads those below that are missing or differ"
+		}
+		notes = append(notes, "one row for each "+strings.Join(p.Key, ", "), reads)
 	}
 	if p.CreatesSchema {
 		notes = append(notes, "creates schema")
@@ -211,6 +221,22 @@ func planNotes(p engine.PipelinePlan) string {
 		notes = append(notes, numtext.Count(len(p.Warnings), "warning"))
 	}
 	return strings.Join(notes, "; ")
+}
+
+// planNoSweep lists the pipelines a sweep that was asked for has no effect
+// on, each with why.
+func planNoSweep(b *strings.Builder, pipelines []engine.PipelinePlan) {
+	var rows [][]string
+	for _, p := range pipelines {
+		if p.Sweep != nil && !p.Sweep.Compares && p.Sweep.NoEffect != nil {
+			rows = append(rows, []string{" ", p.Pipeline, oneLine(*p.Sweep.NoEffect)})
+		}
+	}
+	if len(rows) == 0 {
+		return
+	}
+	fmt.Fprintf(b, "\n--sweep has no effect on %s, which %s as on any run\n", numtext.Count(len(rows), "pipeline"), map[bool]string{true: "runs", false: "run"}[len(rows) == 1])
+	writeTable(b, rows)
 }
 
 // planReads says what the read of a merge covers.

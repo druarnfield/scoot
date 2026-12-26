@@ -230,12 +230,16 @@ const maxName = 128
 // LoadTable is the load table of a target: in the target's own database and
 // schema, named scoot_load_<target table>. A target name too long for that
 // is cut, between characters, and ends in a hash of the whole name.
-func LoadTable(target Table) Table {
-	name := LoadTablePrefix + target.Name
+func LoadTable(target Table) Table { return beside(target, "") }
+
+// beside is a table of a pipeline run beside its target: the load table's
+// name and an ending.
+func beside(target Table, ending string) Table {
+	name := LoadTablePrefix + target.Name + ending
 	if units(name) > maxName {
 		sum := sha256.Sum256([]byte(strings.ToLower(target.Name)))
 		hash := hex.EncodeToString(sum[:8])
-		keep := maxName - len(LoadTablePrefix) - 1 - len(hash)
+		keep := maxName - len(LoadTablePrefix) - 1 - len(hash) - len(ending)
 		var kept []rune
 		for _, r := range target.Name {
 			if keep -= utf16.RuneLen(r); keep < 0 {
@@ -243,7 +247,7 @@ func LoadTable(target Table) Table {
 			}
 			kept = append(kept, r)
 		}
-		name = LoadTablePrefix + string(kept) + "_" + hash
+		name = LoadTablePrefix + string(kept) + "_" + hash + ending
 	}
 	return Table{Database: target.Database, Schema: target.Schema, Name: name}
 }

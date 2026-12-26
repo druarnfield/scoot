@@ -4,6 +4,7 @@
   "full_refresh": false,
   "reread": false,
   "reread_from": null,
+  "sweep": false,
   "run_key": "scheduled__2026-12-18T02:00:00+00:00",
   "state_schema_exists": true,
   "summary": {
@@ -55,7 +56,8 @@
       "warnings": [],
       "block": null,
       "skip": null,
-      "watermark": null
+      "watermark": null,
+      "sweep": null
     },
     {
       "pipeline": "fact_activity",
@@ -85,7 +87,8 @@
         "code": "run_key",
         "message": "already succeeded in run 0193d2a4-7c1e-7b2a-9f3e-5a6b7c8d9e0f at 2026-12-18T02:04:09Z under the run key \"scheduled__2026-12-18T02:00:00+00:00\""
       },
-      "watermark": null
+      "watermark": null,
+      "sweep": null
     },
     {
       "pipeline": "log_notes",
@@ -107,7 +110,8 @@
       "warnings": [],
       "block": null,
       "skip": null,
-      "watermark": null
+      "watermark": null,
+      "sweep": null
     },
     {
       "pipeline": "stg_orders",
@@ -132,7 +136,8 @@
         "code": "run_key",
         "message": "already succeeded in run 0193d2a4-7c1e-7b2a-9f3e-5a6b7c8d9e0f at 2026-12-18T01:11:53Z under the run key \"scheduled__2026-12-18T02:00:00+00:00\""
       },
-      "watermark": null
+      "watermark": null,
+      "sweep": null
     }
   ]
 }

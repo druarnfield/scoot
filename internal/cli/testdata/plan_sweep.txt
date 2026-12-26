@@ -1,0 +1,37 @@
+scoot plan   project sales_dw   environment prod   9 pipelines selected   --sweep
+Metadata only: no source rows were read.
+
+  PIPELINE    STRATEGY       TARGET             ACTION               DEFINITION  NOTES
+  customers   full           dw.stg.customers   truncate and switch  unchanged
+  events      append         dw.stg.events      insert               unchanged
+! first       merge          dw.stg.first       CREATE TABLE         new         one row for each id; reads every row, then keeps a watermark on Changed_At
+  lines       merge          dw.stg.lines       merge                unchanged   one row for each id; reads Changed_At from 2026-12-20 10:00 on; sweeps: compares the key and Changed_At of every row, and reads those below that are missing or differ
+  orders      merge          dw.stg.orders      merge                unchanged   one row for each id; reads Changed_At from 2026-12-19 10:00 on (the watermark 2026-12-20 10:00 less 1 day); sweeps: compares the key and Changed_At of every row, and reads those below that are missing or differ
+  plain       merge          dw.stg.plain       merge                unchanged   one row for each id; reads every row
+  totals      group replace  dw.stg.totals      replace groups       unchanged
+! unrecorded  merge          dw.stg.unrecorded  merge                unchanged   one row for each id; reads every row, then keeps a watermark on Changed_At; 1 warning
+  versions    merge          dw.stg.versions    merge                unchanged   one row for each id; reads Changed_At from 2026-12-20 10:00 on
+
+--sweep has no effect on 7 pipelines, which run as on any run
+  customers   customers is a full pipeline, and each of its runs reads every row
+  events      events is an append pipeline, which has no key and no watermark to compare its rows by
+  first       this is the first run into dw.stg.first, which reads every row
+  plain       plain declares no watermark, and each of its runs reads every row
+  totals      totals is a group replace pipeline, which has no key and no watermark to compare its rows by
+  unrecorded  no watermark is recorded for dw.stg.unrecorded, so this run reads every row
+  versions    versions declares duplicate_keys: newest, and a sweep does not compare such a pipeline: a range it reads again could bring back an older version of a row
+
+Details (only pipelines marked ! or x)
+
+! first   first run: creates the table dw.stg.first
+    one row for each id
+    + id          int
+    + Changed_At  datetime2(3)
+    + change_no   bigint
+    + status      nvarchar(10)
+
+! unrecorded
+    one row for each id
+    warning: no watermark is recorded for dw.stg.unrecorded: this run reads every row of dbo.orders once and records a watermark on Changed_At; a row it reads again replaces itself
+
+Plan: 9 would run, 0 blocked, 0 skipped, 1 warning.

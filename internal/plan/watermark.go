@@ -163,8 +163,10 @@ func (d *Decision) startAt(in Input, w *Watermark) {
 		why = fmt.Sprintf("%s new to %s, and a row it holds gets a value there only by being read again", list(d.adds(), "is", "are"), t.Name)
 	case was.Value == nil:
 		w.Reason, w.Record = engine.ReadNoValueRecorded, was
+		// No surprise, and so no warning: the run before read every row too.
+		d.readsAll = fmt.Sprintf("the watermark recorded for %s has no value", t.Name)
 		if in.Reread || in.RereadFrom != "" {
-			why = fmt.Sprintf("the watermark recorded for %s has no value", t.Name)
+			why = d.readsAll
 		}
 	case in.Reread:
 		w.Reason = engine.ReadReread
@@ -179,9 +181,11 @@ func (d *Decision) startAt(in Input, w *Watermark) {
 	if w.From != nil {
 		d.warnOfAChangedSource(in, w)
 	}
+	if why != "" {
+		d.readsAll = why
+	}
 	if in.Reread {
 		w.Record = nil
-		d.readsAll = why
 		return
 	}
 	if why != "" {

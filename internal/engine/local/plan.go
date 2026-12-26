@@ -110,7 +110,7 @@ func (e *Engine) Plan(ctx context.Context, req engine.PlanRequest) (result engin
 			Environment: instance, LockWait: prep.lockWait(), Project: prep.project.File.Name, StateSchemaExists: stateExists,
 			Pipeline: pipeline, Source: src, Connection: source.conn, Unreachable: source.unreachable,
 			Target: target, CreateSchemas: prep.settings.CreateSchemas, FullRefresh: req.FullRefresh, Reread: req.Reread, RereadFrom: req.RereadFrom,
-			ColumnsOnly: true,
+			Sweep: req.Sweep, ColumnsOnly: true,
 		})
 		if err != nil {
 			if ctxErr := ctx.Err(); ctxErr != nil {
@@ -123,7 +123,7 @@ func (e *Engine) Plan(ctx context.Context, req engine.PlanRequest) (result engin
 
 	return plan.Result(plan.Header{
 		Project: prep.project.File.Name, Environment: prep.envName,
-		FullRefresh: req.FullRefresh, Reread: req.Reread, RereadFrom: req.RereadFrom, RunKey: req.RunKey, StateSchemaExists: stateExists,
+		FullRefresh: req.FullRefresh, Reread: req.Reread, RereadFrom: req.RereadFrom, Sweep: req.Sweep, RunKey: req.RunKey, StateSchemaExists: stateExists,
 	}, inputs), nil
 }
 

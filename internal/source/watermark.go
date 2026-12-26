@@ -77,18 +77,32 @@ type Start struct {
 	// ReadAs is the type the value was read as, as a Watermark's SourceType,
 	// when that is not the type the column has now; empty when it is.
 	ReadAs string
+	// Also are ranges of the column that are read as well, besides the rows
+	// from the value on.
+	Also []Range
+}
+
+// Range is a range of a column's values, both ends included. Each end is a
+// value read from the column as its type is now, written as a Watermark's
+// value is.
+type Range struct {
+	Low, High string
 }
 
 // WatermarkTime is how the value of a date and time is written, as a layout
 // of package time: six decimals and no time zone.
 const WatermarkTime = "2006-01-02 15:04:05.000000"
 
-// startWhere is the WHERE clause of a start, given its comparison. A row
-// with no value there is always read: no watermark is ever past it.
-func startWhere(quoted, atOrPast string, nullable bool) string {
+// startWhere is the WHERE clause of a start, given its comparison and the two
+// ends of each of its ranges. A row with no value there is always read: no
+// watermark is ever past it.
+func startWhere(quoted, atOrPast string, nullable bool, also [][2]string) string {
 	where := " WHERE " + quoted + " >= " + atOrPast
 	if nullable {
 		where += " OR " + quoted + " IS NULL"
+	}
+	for _, ends := range also {
+		where += " OR (" + quoted + " >= " + ends[0] + " AND " + quoted + " <= " + ends[1] + ")"
 	}
 	return where
 }
@@ -99,30 +113,44 @@ func startWhere(quoted, atOrPast string, nullable bool) string {
 // The value is compared in the column's own type. Every read cuts a value
 // down and never up (a seventh digit, a datetime's 300ths of a second), so
 // what is read starts at the row the value came from, or just before it. One
-// read as another type is cut down to the column's first.
+// read as another type is cut down to the column's first. The high end of a
+// range takes in what a read cuts down to it.
 func sqlServerStart(s *Start) string {
 	if s == nil {
 		return ""
 	}
-	c, at := s.Column, SQLServerCut(*s)
+	c := s.Column
+	also := make([][2]string, len(s.Also))
+	for i, r := range s.Also {
+		high := r.High
+		if strings.EqualFold(c.Type, "datetime2") && c.Scale > 6 {
+			// Every seventh digit that was cut off.
+			high += "9"
+		}
+		also[i] = [2]string{sqlServerValue(c, r.Low), sqlServerValue(c, high)}
+	}
+	return startWhere(sqltext.Bracket(c.Name), sqlServerValue(c, SQLServerCut(*s)), c.Nullable, also)
+}
+
+// sqlServerValue is a value of a column, written as a Watermark's value is, in
+// SQL Server's SQL and in the column's own type.
+func sqlServerValue(c Column, at string) string {
 	typ := strings.ToLower(c.Type)
 	value := sqltext.NString(at)
 	switch typ {
 	case "decimal", "numeric":
-		value = fmt.Sprintf("CAST(%s AS %s(%d,%d))", value, typ, c.Precision, c.Scale)
+		return fmt.Sprintf("CAST(%s AS %s(%d,%d))", value, typ, c.Precision, c.Scale)
 	case "datetime2":
-		value = fmt.Sprintf("CAST(%s AS datetime2(%d))", value, c.Scale)
+		return fmt.Sprintf("CAST(%s AS datetime2(%d))", value, c.Scale)
 	case "datetime", "smalldatetime":
 		// Neither can be read from six decimals.
-		value = fmt.Sprintf("CAST(CAST(%s AS datetime2(6)) AS %s)", value, typ)
+		return fmt.Sprintf("CAST(CAST(%s AS datetime2(6)) AS %s)", value, typ)
 	case "date":
-		value = "CAST(" + sqltext.NString(at[:len("2006-01-02")]) + " AS date)"
+		return "CAST(" + sqltext.NString(at[:len("2006-01-02")]) + " AS date)"
 	case "timestamp", "rowversion":
-		value = "0x" + at
-	default:
-		value = "CAST(" + value + " AS " + typ + ")"
+		return "0x" + at
 	}
-	return startWhere(sqltext.Bracket(c.Name), value, c.Nullable)
+	return "CAST(" + value + " AS " + typ + ")"
 }
 
 // SQLServerCut is the value a start in SQL Server compares with: the start's
@@ -165,19 +193,45 @@ func oracleStart(s *Start) string {
 		return ""
 	}
 	c, value := s.Column, OracleCut(*s)
-	switch {
-	case c.Type == "NUMBER" && s.ReadAs != "" && !c.Unconstrained:
+	given := givenBack(s)
+	if c.Type == "NUMBER" && s.ReadAs != "" && !c.Unconstrained {
 		// What was rounded when it was read is given back in the cut.
+		value = oracleValue(c, value, "", false)
+	} else {
+		value = oracleValue(c, value, given, false)
+	}
+	// A range's ends were read from the column as it is now.
+	now := Start{Column: c}
+	also := make([][2]string, len(s.Also))
+	for i, r := range s.Also {
+		also[i] = [2]string{oracleValue(c, r.Low, givenBack(&now), false), oracleValue(c, r.High, givenBack(&now), true)}
+	}
+	return startWhere(oracleQuote(c.Name), value, c.Nullable, also)
+}
+
+// oracleValue is a value of a column, written as a Watermark's value is, in
+// Oracle's SQL. given is what a read of a NUMBER may have rounded away, which
+// the low end of what is read is put below the value by and the high end
+// above it. high says the value is the high end of a range: a timestamp there
+// takes in the digits past the sixth, which a read cuts off.
+func oracleValue(c Column, value, given string, high bool) string {
+	switch {
 	case c.Type == "NUMBER":
-		if given := givenBack(s); given != "" {
+		switch {
+		case given == "":
+		case high:
+			value += " + " + given
+		default:
 			value += " - " + given
 		}
+		return value
 	case c.Type == "DATE":
-		value = "TO_DATE(" + sqltext.String(value[:len("2006-01-02 15:04:05")]) + ", 'YYYY-MM-DD HH24:MI:SS')"
-	default:
-		value = "TO_TIMESTAMP(" + sqltext.String(value) + ", 'YYYY-MM-DD HH24:MI:SS.FF6')"
+		return "TO_DATE(" + sqltext.String(value[:len("2006-01-02 15:04:05")]) + ", 'YYYY-MM-DD HH24:MI:SS')"
 	}
-	return startWhere(oracleQuote(c.Name), value, c.Nullable)
+	if digits, _, ok := OracleTimestamp(c.Type); high && (!ok || digits > 6) {
+		return "TO_TIMESTAMP(" + sqltext.String(value+"999") + ", 'YYYY-MM-DD HH24:MI:SS.FF9')"
+	}
+	return "TO_TIMESTAMP(" + sqltext.String(value) + ", 'YYYY-MM-DD HH24:MI:SS.FF6')"
 }
 
 // OracleCut is SQLServerCut for a column of Oracle, by the type it has there or

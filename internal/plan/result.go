@@ -14,6 +14,8 @@ type Header struct {
 	FullRefresh, Reread  bool
 	// RereadFrom is the value a reread starts from; empty when none was given.
 	RereadFrom string
+	// Sweep says a sweep was asked for.
+	Sweep bool
 	// RunKey is empty when none was given.
 	RunKey string
 	// StateSchemaExists is false when the environment has no state schema.
@@ -25,7 +27,7 @@ type Header struct {
 func Result(h Header, inputs []Input) engine.PlanResult {
 	result := engine.PlanResult{
 		Project: h.Project, Environment: h.Environment, FullRefresh: h.FullRefresh, Reread: h.Reread || h.RereadFrom != "",
-		StateSchemaExists: h.StateSchemaExists, Pipelines: []engine.PipelinePlan{},
+		Sweep: h.Sweep, StateSchemaExists: h.StateSchemaExists, Pipelines: []engine.PipelinePlan{},
 	}
 	if h.RunKey != "" {
 		result.RunKey = &h.RunKey
@@ -110,6 +112,7 @@ func Entry(in Input, d Decision) engine.PipelinePlan {
 	}
 	entry.Warnings = append(entry.Warnings, d.Warnings...)
 	entry.Watermark = d.Watermark.Result()
+	entry.Sweep = d.Sweep.Result()
 	if d.FirstRun && d.Definition != nil {
 		entry.Definition = []engine.DefinitionColumn{}
 		for _, c := range d.Definition.Columns {

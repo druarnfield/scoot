@@ -50,6 +50,10 @@ type Request struct {
 	// none was. Such a run is no Reread: it has not read every key of the
 	// source.
 	RereadFrom string
+	// Sweep says a sweep was asked for: a merge that reads a table on from a
+	// recorded watermark first compares the key and the watermark column of
+	// every source row with its target.
+	Sweep bool
 	// CreateSchemas, LoadConnections and LockWait are the environment's
 	// settings. LockWait is how long the control transaction waits for a
 	// lock a reader holds before the pipeline run fails.
@@ -263,31 +267,10 @@ func (r *run) stages(ctx context.Context) *failure {
 		unreachable string
 	)
 	progress := extract.Progress{ChunkFinished: r.chunkFinished, Retried: r.retried}
-	if refusal, refused := r.Refused.of(r.Source.Name); refused && succeeded == nil {
-		// The answer was no, earlier in this run: asking again is another
-		// bad login.
-		unreachable = refusal
-	} else if succeeded == nil {
-		conn, err = extract.Connect(ctx, r.DB, r.Source, r.LookupEnv, extract.ConnectOptions{Retry: true, Progress: progress, Warn: r.warn})
-		if err != nil {
-			unreachable = err.Error()
-			if errors.Is(err, extract.ErrLoginRefused) {
-				r.Refused.remember(r.Source.Name, unreachable)
-			}
-		}
+	if succeeded == nil {
+		conn, unreachable = r.connectSource(ctx, progress)
 	}
-	defer func() {
-		// A cancelled pipeline run does not wait for its source to detach.
-		if ctx.Err() != nil {
-			release := r.DB.Hold()
-			go func() {
-				defer release()
-				conn.Close()
-			}()
-			return
-		}
-		conn.Close()
-	}()
+	defer func() { r.closeSource(ctx, conn) }()
 
 	// What the run would do, decided as plan decides it: from the same
 	// facts, by the same function.
@@ -295,7 +278,7 @@ func (r *run) stages(ctx context.Context) *failure {
 		Environment: r.Environment, LockWait: r.LockWait, Project: r.Project, StateSchemaExists: true,
 		Pipeline: r.Pipeline, Source: r.Source, Connection: conn, Unreachable: unreachable,
 		Target: target, CreateSchemas: r.CreateSchemas, FullRefresh: r.FullRefresh, Reread: r.Reread, RereadFrom: r.RereadFrom,
-		Succeeded: succeeded, Progress: progress,
+		Sweep: r.Sweep, Succeeded: succeeded, Progress: progress,
 	})
 	if err != nil {
 		return r.recordsFailure(err, "could not read what is at %s", target)
@@ -327,11 +310,15 @@ func (r *run) stages(ctx context.Context) *failure {
 	}
 
 	// Whatever holds the load table's name is a leftover: the lock covers
-	// it.
+	// it. So is a key table, which a sweep that was killed left.
 	load := definition.LoadTable(target)
 	if facts.Input.Target.SchemaExists {
 		if _, err := r.Environment.Exec(ctx, definition.DropTable(load)); err != nil {
 			return failWith(engine.FailLoadFailed, err, "could not drop the leftover load table %s", load)
+		}
+		keys := definition.KeyTable(target)
+		if _, err := r.Environment.Exec(ctx, definition.DropTable(keys)); err != nil {
+			return failWith(engine.FailLoadFailed, err, "could not drop the leftover key table %s", keys)
 		}
 	}
 
@@ -349,6 +336,9 @@ func (r *run) stages(ctx context.Context) *failure {
 	}
 	if decision.Reread != "" {
 		r.say(engine.LevelInfo, "%s", decision.Reread)
+	}
+	if decision.Sweep != nil {
+		r.say(engine.LevelInfo, "%s", decision.Sweep.Says(facts.Input, decision.Watermark))
 	}
 	// Recorded before a row is read, so that it stays however this ends.
 	if r.Pipeline.File.Strategy == project.StrategyMerge {
@@ -369,7 +359,16 @@ func (r *run) stages(ctx context.Context) *failure {
 			}
 		}
 	}
+	// A sweep compares every key first, and the read takes in what it found.
+	// Its time is the extract's.
 	started := time.Now()
+	var swept *swept
+	if decision.Sweep != nil && decision.Sweep.Compares {
+		var f *failure
+		if swept, f = r.sweep(ctx, control, &facts, decision.Watermark, def, key, progress); f != nil {
+			return f
+		}
+	}
 	var extracted atomic.Int64
 	stop := r.progress(engine.StageExtract, started, &extracted)
 	rows, err := facts.Extract(duck.CountRows(ctx, &extracted), stage)
@@ -419,7 +418,10 @@ func (r *run) stages(ctx context.Context) *failure {
 	// Each column with a declared type is converted to it on the way. A
 	// violation fails the pipeline run here, before anything is sent.
 	started = time.Now()
-	if f := r.check(ctx, stage, def, key, newest, facts.Input.Target); f != nil {
+	doesNotFit := func(violations []definition.Violation) string {
+		return definition.CheckFailed(r.Target.String(), violations)
+	}
+	if f := r.check(ctx, stage, def, key, newest, facts.Input.Target, doesNotFit); f != nil {
 		return f
 	}
 	r.result.CheckMS = r.finished(engine.StageCheck, started, rows)
@@ -461,7 +463,19 @@ func (r *run) stages(ctx context.Context) *failure {
 		stop = r.progress(engine.StageLoad, started, &loaded)
 		filled, from := newest.ranked(loadDef, extractNames)
 		filled, from = late.loaded(filled, from)
-		f := r.load(duck.CountRows(ctx, &loaded), filling{table: load, called: "the load table", def: filled, from: from}, stage, rows, decision.CreatesSchema)
+		var f *failure
+		if filled, from, err = swept.mark(ctx, r, stage, filled, from); err != nil {
+			f = fail(engine.FailLoadFailed, "the rows of the extract could not be compared with the start of the read: %v", err)
+		}
+		if f == nil {
+			f = r.load(duck.CountRows(ctx, &loaded), filling{table: load, called: "the load table", def: filled, from: from}, stage, rows, decision.CreatesSchema)
+		}
+		if f == nil {
+			// What a range brought in that the target already holds goes first.
+			var held int64
+			held, f = swept.dropHeld(ctx, r, load, filled, filled.Spelled(key))
+			loadedRows -= held
+		}
 		if f == nil && newest != nil {
 			f = r.oneWayForEachKey(ctx, load, filled, filled.Spelled(key))
 		}
@@ -856,7 +870,9 @@ func (r *run) apply(ctx context.Context, control *mssql.Tx, decision plan.Decisi
 // staged; the only thing asked of the server is what the target database's
 // default code page holds, once, when an overridden char or varchar column
 // is to be tested against it.
-func (r *run) check(ctx context.Context, stage string, def definition.Definition, key []string, newest *newestRow, target plan.Target) *failure {
+//
+// says words what the rows offend.
+func (r *run) check(ctx context.Context, stage string, def definition.Definition, key []string, newest *newestRow, target plan.Target, says func([]definition.Violation) string) *failure {
 	var page *definition.CodePage
 	if def.NeedsCodePage() {
 		holds, err := r.Environment.CodePage(ctx, target.Collation)
@@ -872,7 +888,7 @@ func (r *run) check(ctx context.Context, stage string, def definition.Definition
 		return fail(engine.FailCheckFailed, "the check before writing could not be made: %v", err)
 	}
 	if len(violations) > 0 {
-		return fail(engine.FailCheckFailed, "%s", definition.CheckFailed(r.Target.String(), violations))
+		return fail(engine.FailCheckFailed, "%s", says(violations))
 	}
 	return nil
 }
@@ -1084,7 +1100,7 @@ func (r *run) dropMade(ctx context.Context) {
 	for _, table := range made {
 		called := "the load table"
 		if table != definition.LoadTable(r.Target) {
-			called = "the table"
+			called = "the key table"
 		}
 		switch {
 		case err != nil:

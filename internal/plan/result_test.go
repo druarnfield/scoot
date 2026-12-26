@@ -82,6 +82,8 @@ type catalog struct {
 	// reread says it is a reread, and rereadFrom the value it is one from.
 	reread     bool
 	rereadFrom string
+	// sweep says a sweep was asked for.
+	sweep bool
 }
 
 // collation is a database's default collation and its code page.
@@ -100,6 +102,8 @@ type pipeline struct {
 	watermark, overlap      string
 	overrides               []definition.Override
 	protected               bool
+	// newest says the pipeline declares duplicate_keys: newest.
+	newest bool
 }
 
 func has(list []string, name string) bool {
@@ -116,7 +120,7 @@ func (c catalog) input(p pipeline) plan.Input {
 	in := plan.Input{
 		Pipeline: p.name, Strategy: p.strategy, GroupBy: p.groupBy, Key: p.key, Watermark: p.watermark, ClusteredIndex: p.clusteredIndex,
 		Overrides: p.overrides, CreateSchemas: c.createSchemas,
-		Protected: p.protected, FullRefresh: c.fullRefresh, Reread: c.reread, RereadFrom: c.rereadFrom,
+		Protected: p.protected, FullRefresh: c.fullRefresh, Reread: c.reread, RereadFrom: c.rereadFrom, Sweep: c.sweep, Newest: p.newest,
 		Source: plan.Source{Name: p.source, Type: c.types[p.source], Object: p.object, Query: p.query},
 	}
 	in.Overlap, _ = source.ParseOverlap(p.overlap)
@@ -645,7 +649,7 @@ func TestEveryPlanFieldIsAlwaysPresentAndNoListIsNull(t *testing.T) {
 			t.Errorf("%s has %d fields, want the %d of the spec's section 13", where, len(got), len(names))
 		}
 	}
-	want("the result", top, "project", "environment", "full_refresh", "reread", "reread_from", "run_key", "state_schema_exists", "summary", "pipelines")
+	want("the result", top, "project", "environment", "full_refresh", "reread", "reread_from", "sweep", "run_key", "state_schema_exists", "summary", "pipelines")
 	want("summary", keys(top["summary"]), "selected", "would_run", "blocked", "skipped", "warnings")
 	var pipelines []json.RawMessage
 	if err := json.Unmarshal(top["pipelines"], &pipelines); err != nil || len(pipelines) != 1 {
@@ -653,7 +657,7 @@ func TestEveryPlanFieldIsAlwaysPresentAndNoListIsNull(t *testing.T) {
 	}
 	entry := keys(pipelines[0])
 	want("a pipeline", entry, "pipeline", "source", "source_type", "target", "strategy", "group_by", "key", "clustered_index", "outcome", "action",
-		"first_run", "grants_lost", "creates_schema", "target_rows", "definition", "definition_changes", "warnings", "block", "skip", "watermark")
+		"first_run", "grants_lost", "creates_schema", "target_rows", "definition", "definition_changes", "warnings", "block", "skip", "watermark", "sweep")
 	for _, list := range []string{"group_by", "key", "definition_changes", "warnings"} {
 		if string(entry[list]) != "[]" {
 			t.Errorf("%s is %s, want []", list, entry[list])

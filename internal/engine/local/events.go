@@ -160,14 +160,33 @@ func pipelineFinished(runID string, pr engine.PipelineResult, applied pipelineru
 		ev.Rows = pr.RowsInserted
 		ev.Message = fmt.Sprintf("succeeded: created %s with %s in %s", pr.Target, numtext.Count(*pr.RowsInserted, "row"), duration(ms))
 	}
-	if pr.RowsExtracted != nil && pr.RowsInserted != nil && *pr.RowsExtracted > *pr.RowsInserted {
-		// Only a merge that keeps the newest row of a key inserts fewer.
+	switch fewer := pr.RowsExtracted != nil && pr.RowsInserted != nil && *pr.RowsExtracted > *pr.RowsInserted; {
+	case fewer && pr.Sweep != nil:
+		// A range of a sweep brings in the rows between those it found.
+		ev.Message += fmt.Sprintf("; left out %s the target already holds", numtext.Count(*pr.RowsExtracted-*pr.RowsInserted, "row"))
+	case fewer:
+		// Otherwise only a merge that keeps the newest row of a key inserts
+		// fewer.
 		ev.Message += fmt.Sprintf("; left out %s of a key that has a newer one", numtext.Count(*pr.RowsExtracted-*pr.RowsInserted, "row"))
+	}
+	if pr.Sweep != nil && pr.Outcome != nil && *pr.Outcome == engine.OutcomeSucceeded {
+		ev.Message += "; " + sweepText(*pr.Sweep)
 	}
 	if pr.Watermark != nil && pr.Outcome != nil && *pr.Outcome == engine.OutcomeSucceeded {
 		ev.Message += "; " + watermarkText(*pr.Watermark)
 	}
 	return ev
+}
+
+// sweepText is what a pipeline run that succeeded says of its sweep: the rows
+// it compared, how long the key read and the comparison took, and what it
+// found.
+func sweepText(s engine.RunSweep) string {
+	text := fmt.Sprintf("the sweep compared %s in %s: ", numtext.Count(s.Compared, "row"), duration(s.MS))
+	if s.Missing == 0 && s.Different == 0 {
+		return text + "nothing is missing or different"
+	}
+	return text + fmt.Sprintf("%s missing, %s different, read again in %s", numtext.Grouped(s.Missing), numtext.Grouped(s.Different), numtext.Count(s.Ranges, "range"))
 }
 
 // watermarkText is what a pipeline run that succeeded says of its watermark:

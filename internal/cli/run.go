@@ -18,11 +18,12 @@ func (a App) runCommand(ctx context.Context, args []string) (int, error) {
 	projectDir, environment, rereadFrom := ".", "", ""
 	selectors, excludes := []string{}, []string{}
 	var key runKey
-	var fullRefresh, reread bool
+	var fullRefresh, reread, sweep bool
 	var log logOptions
 	err := log.add(key.add(flags{
 		"--project-dir": &projectDir, "--environment": &environment, "-e": &environment,
 		"--select": &selectors, "--exclude": &excludes, "--full-refresh": &fullRefresh, "--reread": &reread, "--reread-from": &rereadFrom,
+		"--sweep": &sweep,
 	})).parse("run", args)
 	if err == nil {
 		err = key.check()
@@ -43,7 +44,7 @@ func (a App) runCommand(ctx context.Context, args []string) (int, error) {
 
 	result, err := a.Engine(opts).Run(ctx, engine.RunRequest{
 		ProjectDir: projectDir, Environment: environment, Select: selectors, Exclude: excludes,
-		FullRefresh: fullRefresh, Reread: reread, RereadFrom: rereadFrom, RunKey: string(key),
+		FullRefresh: fullRefresh, Reread: reread, RereadFrom: rereadFrom, Sweep: sweep, RunKey: string(key),
 	})
 	if err != nil {
 		// A run that was stopped early has already logged why, before its
