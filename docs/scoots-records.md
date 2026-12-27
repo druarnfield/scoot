@@ -2,7 +2,7 @@
 
 Written 24 December 2026, at the end of the exploration mapped in [#245](https://github.com/druarnfield/scoot/issues/245). It gathers what 17 tickets and eight prototypes settled.
 
-**This is not a spec, and nothing in it was built when it was written.** "Scoot today" is `main` at `850cff0`, whose state schema is that of v0.1.0. *(Built since: the records foundation, #265, and merge past a watermark, #286, which are the first two rows of section 6. How they work is in the step 1 spec and [Changing scoot's records](maintainers/changing-the-records.md).)* A later spec or ADR overrides this document. Names of options, commands, fields, codes and tables are the prototypes' placeholders. Terms are those of [`GLOSSARY.md`](../GLOSSARY.md).
+**This is not a spec, and nothing in it was built when it was written.** "Scoot today" is `main` at `850cff0`, whose state schema is that of v0.1.0. *(Built since: the records foundation, #265, merge past a watermark, #286, and sweep, #321, which are the first three rows of section 6. How they work is in the step 1 spec and [Changing scoot's records](maintainers/changing-the-records.md).)* A later spec or ADR overrides this document. Names of options, commands, fields, codes and tables are the prototypes' placeholders. Terms are those of [`GLOSSARY.md`](../GLOSSARY.md).
 
 Where a ticket was later amended, this gives the rule as it now stands, once. Three kinds of claim are kept apart:
 

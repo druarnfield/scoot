@@ -159,7 +159,7 @@ var migrations = [][]string{
 		// reread, so for their runs "no" is what happened and not a guess.
 		`ALTER TABLE _scoot.runs ADD reread bit NOT NULL CONSTRAINT df_scoot_runs_reread DEFAULT 0`,
 	},
-	// 4: sweep (issue 321). It is open: see above.
+	// 4: sweep (issue 321).
 	{
 		// Whether a sweep was asked for. No engine before this column could
 		// sweep, so for their runs "no" is what happened and not a guess.

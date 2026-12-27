@@ -101,7 +101,7 @@ A pipeline run that is asked to read again rows that earlier runs have read, dis
 _Avoid_: Refresh (a full refresh discards the target's rows), backfill, reset, replay
 
 **Sweep**:
-A pipeline run under merge that first compares the key and watermark of every source row with the target, and reads again those that are missing or differ, however old.
+A pipeline run under merge that first compares the key and watermark of every source row with the target, and reads again the ranges of the watermark that hold those that are missing or differ, however old.
 _Avoid_: Reconcile, resync, backfill; "reread" for this (a reread compares nothing first)
 
 **Fingerprint**:

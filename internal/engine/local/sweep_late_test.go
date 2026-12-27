@@ -78,6 +78,61 @@ func TestASweepOnARowversionCountsItsLateRowsAndHasNoFurthest(t *testing.T) {
 	}
 }
 
+// A rowversion is given when a row is written and not when it is committed, so
+// a row committed after a later one was read is below the watermark, and no
+// overlap can be declared for it: ordinary runs lose it. A sweep finds it
+// (#321, section 6). The source's database gives readers the last committed
+// version of a row, so that the run does not wait for the open transaction.
+func TestASweepFindsARowThatARowversionsCommitOrderLost(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	src := testdb.NewDatabase(t)
+	setSnapshot(t, src, "ON")
+	execute(t, src, "CREATE TABLE dbo.orders (id int NOT NULL, note nvarchar(5) NOT NULL, ver rowversion)")
+	execute(t, src, "INSERT INTO dbo.orders (id, note) VALUES (1, N'a')")
+	dir := writeProject(t, map[string]string{
+		"scoot_project.yaml": f.ProjectFile(),
+		"sources/src.yaml":   strings.Replace(f.SourceFile(), "database: "+testdb.Database(), "database: "+src.Database(), 1),
+		"pipelines/dst.yaml": "source: src\ntable: dbo.orders\ntarget: " + f.Table("dst") + "\nstrategy: merge\nkey: [id]\nwatermark: ver\n",
+	})
+	// Row 2 is written first and committed last.
+	open, err := src.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer open.Rollback()
+	if _, err := open.Exec(t.Context(), "INSERT INTO dbo.orders (id, note) VALUES (2, N'a')"); err != nil {
+		t.Fatal(err)
+	}
+	execute(t, src, "INSERT INTO dbo.orders (id, note) VALUES (3, N'a')")
+	first, _, err := runIn(t, f, dir)
+	succeeded(t, first, err)
+	recorded := watermarkOf(t, f, "dst")
+	if err := open.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	ordinary, _, err := runIn(t, f, dir)
+	succeeded(t, ordinary, err)
+	if got := idsIn(f, "dst"); got != "1a 3a" {
+		t.Fatalf("after an ordinary run the target holds %s, want 1a 3a: the row is not lost, and the test proves nothing", got)
+	}
+
+	result, _, err := sweep(t, f, dir)
+	p := succeeded(t, result, err)
+	if got := found(p); got != "3 compared, 1 missing, 0 different, 1 ranges" {
+		t.Errorf("the sweep found: %s", got)
+	}
+	if got := idsIn(f, "dst"); got != "1a 2a 3a" {
+		t.Errorf("after the sweep the target holds %s, want 1a 2a 3a", got)
+	}
+	if got := lateIn(t, f, dir, result, "dst"); got != "1 by null" {
+		t.Errorf("late rows %s, want 1 by null", got)
+	}
+	if got := watermarkOf(t, f, "dst"); got != recorded {
+		t.Errorf("the watermark after the sweep is %s, and was %s", got, recorded)
+	}
+}
+
 // How far below the furthest was is told by the source's value where an
 // override rounds the watermark column, under a sweep as on any run.
 func TestASweepTellsHowLateARowWasByTheSourcesValueUnderAnOverride(t *testing.T) {

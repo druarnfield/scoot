@@ -294,13 +294,11 @@ func bothEndsAreReadAfterATypeChange(t *testing.T, f *testdb.Fixture, cases []ty
 	})
 }
 
-// The rows at both ends of a range are read after a SQL Server watermark
-// column changed type within its family since the watermark was recorded
-// (#324; #291).
-func TestTheRowsAtBothEndsOfARangeAreReadAfterASQLServerTypeChange(t *testing.T) {
-	t.Parallel()
+// sqlServerRangeTypeChanges are the changes of a SQL Server watermark column's
+// type within its family that a range's ends are tried on.
+func sqlServerRangeTypeChanges() []typeChangedUnderARange {
 	const day, number = "datetime2(6)", "decimal(38,10)"
-	cases := []typeChangedUnderARange{
+	return []typeChangedUnderARange{
 		{"datetime2(7)", "datetime", "'2026-12-01T10:00:00.1234567'", "'2026-12-03T10:00:00.7654329'", "'2026-12-20T10:00:00.0049999'", day},
 		{"datetime", "datetime2(7)", "'2026-12-01T10:00:00.003'", "'2026-12-03T10:00:00.997'", "'2026-12-20T10:00:00.007'", day},
 		{"datetime", "smalldatetime", "'2026-12-01T00:00:29.997'", "'2026-12-03T23:58:30.000'", "'2026-12-20T10:00:29.997'", day},
@@ -310,6 +308,37 @@ func TestTheRowsAtBothEndsOfARangeAreReadAfterASQLServerTypeChange(t *testing.T)
 		{"decimal(9,2)", "int", "-20.99", "1.51", "10.99", number},
 		{"int", "decimal(9,2)", "-5", "5", "10", number},
 	}
+}
+
+// oracleRangeTypeChanges are those of an Oracle watermark column.
+func oracleRangeTypeChanges() []typeChangedUnderARange {
+	const day, number = "datetime2(6)", "decimal(38,10)"
+	at := func(text string) string { return "TO_TIMESTAMP('" + text + "', 'YYYY-MM-DD HH24:MI:SS.FF9')" }
+	return []typeChangedUnderARange{
+		{"TIMESTAMP(9)", "TIMESTAMP(6)", at("2026-12-01 00:00:00.123456001"), at("2026-12-03 00:00:00.765432999"), at("2026-12-20 10:00:00.123456789"), day},
+		{"TIMESTAMP(6)", "TIMESTAMP(9)", at("2026-12-01 00:00:00.123456"), at("2026-12-03 00:00:00.765432"), at("2026-12-20 10:00:00.123456"), day},
+		{"TIMESTAMP(6)", "DATE", at("2026-12-01 00:00:00.6"), at("2026-12-03 23:59:58.6"), at("2026-12-20 10:00:00.6"), day},
+		{"NUMBER(10,2)", "NUMBER", "-20.99", "1.51", "10.49", number},
+		{"NUMBER(10,2)", "NUMBER(10)", "-20.99", "1.51", "10.49", number},
+		// Rounded as they are read, to ten places, and then to three.
+		{"NUMBER", "NUMBER(20,3)", "1.00000000006", "1.99949999996", "2.00049999996", number},
+		{"NUMBER(20,3)", "NUMBER", "1.001", "1.999", "2.001", number},
+	}
+}
+
+// The rows at both ends of a range are read after a SQL Server watermark
+// column changed type within its family since the watermark was recorded
+// (#324; #291).
+func TestTheRowsAtBothEndsOfARangeAreReadAfterASQLServerTypeChange(t *testing.T) {
+	t.Parallel()
+	aSweepAfterASQLServerTypeChange(t, pinned)
+}
+
+// aSweepAfterASQLServerTypeChange makes a table of SQL Server for each change,
+// which the pipeline given merges, and checks both ends of the range.
+func aSweepAfterASQLServerTypeChange(t *testing.T, pipeline pipelineOf) {
+	t.Helper()
+	cases := sqlServerRangeTypeChanges()
 	f := testdb.New(t)
 	table := func(i int) string { return f.Table(fmt.Sprintf("src_%02d", i)) }
 	pipelines := map[string]string{}
@@ -317,7 +346,7 @@ func TestTheRowsAtBothEndsOfARangeAreReadAfterASQLServerTypeChange(t *testing.T)
 		f.Exec("CREATE TABLE " + table(i) + " (id int NOT NULL, mark " + c.was + " NOT NULL)")
 		f.Exec(fmt.Sprintf("INSERT INTO %s VALUES (1, %s), (2, %s), (3, %s)", table(i), c.low, c.high, c.greatest))
 		name := fmt.Sprintf("dst_%02d", i)
-		pipelines[name] = pinned("src", table(i), f.Table(name), c.pin)
+		pipelines[name] = pipeline("src", table(i), f.Table(name), c.pin)
 	}
 	dir := projectOf(t, f, pipelines)
 	bothEndsAreReadAfterATypeChange(t, f, cases,
@@ -335,18 +364,14 @@ func TestTheRowsAtBothEndsOfARangeAreReadAfterASQLServerTypeChange(t *testing.T)
 // rebuilt has it.
 func TestTheRowsAtBothEndsOfARangeAreReadAfterAnOracleTypeChange(t *testing.T) {
 	t.Parallel()
-	const day, number = "datetime2(6)", "decimal(38,10)"
-	at := func(text string) string { return "TO_TIMESTAMP('" + text + "', 'YYYY-MM-DD HH24:MI:SS.FF9')" }
-	cases := []typeChangedUnderARange{
-		{"TIMESTAMP(9)", "TIMESTAMP(6)", at("2026-12-01 00:00:00.123456001"), at("2026-12-03 00:00:00.765432999"), at("2026-12-20 10:00:00.123456789"), day},
-		{"TIMESTAMP(6)", "TIMESTAMP(9)", at("2026-12-01 00:00:00.123456"), at("2026-12-03 00:00:00.765432"), at("2026-12-20 10:00:00.123456"), day},
-		{"TIMESTAMP(6)", "DATE", at("2026-12-01 00:00:00.6"), at("2026-12-03 23:59:58.6"), at("2026-12-20 10:00:00.6"), day},
-		{"NUMBER(10,2)", "NUMBER", "-20.99", "1.51", "10.49", number},
-		{"NUMBER(10,2)", "NUMBER(10)", "-20.99", "1.51", "10.49", number},
-		// Rounded as they are read, to ten places, and then to three.
-		{"NUMBER", "NUMBER(20,3)", "1.00000000006", "1.99949999996", "2.00049999996", number},
-		{"NUMBER(20,3)", "NUMBER", "1.001", "1.999", "2.001", number},
-	}
+	aSweepAfterAnOracleTypeChange(t, pinned)
+}
+
+// aSweepAfterAnOracleTypeChange is aSweepAfterASQLServerTypeChange for tables
+// of Oracle.
+func aSweepAfterAnOracleTypeChange(t *testing.T, pipeline pipelineOf) {
+	t.Helper()
+	cases := oracleRangeTypeChanges()
 	f := testdb.New(t)
 	o := testdb.NewOracle(t)
 	pipelines := map[string]string{}
@@ -358,7 +383,7 @@ func TestTheRowsAtBothEndsOfARangeAreReadAfterAnOracleTypeChange(t *testing.T) {
 			o.Exec(fmt.Sprintf("INSERT INTO %s VALUES (%d, %s)", table, id+1, value))
 		}
 		name := fmt.Sprintf("dst_%02d", i)
-		pipelines[name] = pinned("ora", table, f.Table(name), c.pin)
+		pipelines[name] = pipeline("ora", table, f.Table(name), c.pin)
 	}
 	dir, vars := oracleProject(t, f, o, pipelines)
 	bothEndsAreReadAfterATypeChange(t, f, cases,

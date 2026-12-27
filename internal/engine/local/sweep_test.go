@@ -11,6 +11,7 @@ import (
 	"github.com/druarnfield/scoot/internal/engine"
 	"github.com/druarnfield/scoot/internal/engine/local"
 	"github.com/druarnfield/scoot/internal/mssql"
+	"github.com/druarnfield/scoot/internal/sqltext"
 	"github.com/druarnfield/scoot/internal/testdb"
 )
 
@@ -803,6 +804,73 @@ func TestACancelledSweepLeavesTheTargetAsItWasAndNothingBesideIt(t *testing.T) {
 	}
 	if got := idsIn(f, "dst"); got != "1a 2a 3a 4a 5a 6a 7a 8a 9a 10a 11a" {
 		t.Errorf("after the next sweep the target holds %s", got)
+	}
+}
+
+// The key read has a connection of its own. Where the source refuses its
+// login, the sweep fails with the target and the watermark as they were, and
+// no later pipeline of the run asks that source again: one more bad login
+// could lock the account (#321, section 3). The password changes once the
+// first connection is made.
+func TestASweepWhoseSecondLoginIsRefusedFailsAndTheRunAsksNoMore(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	changedRows(f, "(1, N'a', '2026-01-01T10:00:00'), (2, N'a', '2026-01-10T10:00:00')")
+	// A login of the test's own: the server's log is every test's.
+	login := "scoot_reader_" + f.Schema
+	password := "Pw-" + f.Schema + f.Project + "!9"
+	f.Exec(fmt.Sprintf("CREATE LOGIN %s WITH PASSWORD = %s, CHECK_POLICY = OFF", sqltext.Bracket(login), sqltext.NString(password)))
+	t.Cleanup(func() { f.Exec("DROP LOGIN " + sqltext.Bracket(login)) })
+	f.Exec(fmt.Sprintf("CREATE USER %[1]s FOR LOGIN %[1]s", sqltext.Bracket(login)))
+	t.Cleanup(func() { f.Exec("DROP USER " + sqltext.Bracket(login)) })
+	f.Exec(fmt.Sprintf("GRANT SELECT ON %s TO %s", f.Table("src"), sqltext.Bracket(login)))
+	vars := f.Env()
+	vars["READER"], vars["READER_PASSWORD"] = login, password
+	source := strings.NewReplacer(
+		"user: {env: "+testdb.EnvMSSQLUser+"}", "user: {env: READER}",
+		"password: {env: "+testdb.EnvMSSQLPassword+"}", "password: {env: READER_PASSWORD}").Replace(f.SourceFile())
+	files := map[string]string{"scoot_project.yaml": f.ProjectFile(), "sources/src.yaml": source}
+	for _, name := range []string{"a", "b"} {
+		files["pipelines/"+name+".yaml"] = watermarkPipeline(f, "src", name, "changed_at")
+	}
+	dir := writeProject(t, files)
+	first, _, err := runWith(t, env(vars), engine.RunRequest{ProjectDir: dir}, nil)
+	everySucceeded(t, first, err)
+	before := loadStateOf(f, "a")
+
+	changed := false
+	sink := &watched{on: func(ev engine.Event) {
+		// Said before the key read connects.
+		if !changed && is(ev, engine.EventLog, "a") && strings.HasPrefix(ev.Message, "sweeps: ") {
+			changed = true
+			f.Exec(fmt.Sprintf("ALTER LOGIN %s WITH PASSWORD = N'another-one-9431!'", sqltext.Bracket(login)))
+		}
+	}}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	result, err := local.New(engine.Options{LookupEnv: env(vars), Sink: sink, MinLevel: engine.LevelInfo}).Run(ctx, engine.RunRequest{ProjectDir: dir, Sweep: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !changed {
+		t.Fatal("the password was never changed: the test proves nothing")
+	}
+	a, b := partOf(t, result, "a"), partOf(t, result, "b")
+	if a.Error == nil || a.Error.Code != engine.FailExtractFailed {
+		t.Fatalf("a: %+v, want %s", a.Error, engine.FailExtractFailed)
+	}
+	says(t, a.Error.Message, "the sweep could not connect to the source src a second time", "refused the login")
+	if b.Error == nil || b.Error.Code != engine.BlockSourceUnreachable || !strings.Contains(b.Error.Message, "refused the login") {
+		t.Errorf("b: %+v, want %s with the answer a was given", b.Error, engine.BlockSourceUnreachable)
+	}
+	if logins := f.Query("EXEC sys.xp_readerrorlog 0, 1, N'Login failed', N'" + login + "'"); len(logins) != 1 {
+		t.Errorf("the server logged %d failed logins of %s, want 1", len(logins), login)
+	}
+	if a.Sweep != nil || idsIn(f, "a") != "1a 2a" || strings.Join(loadStateOf(f, "a"), "\n") != strings.Join(before, "\n") {
+		t.Errorf("a compared %s, holds %s, and its load state is %q; want none, 1a 2a and %q", found(a), idsIn(f, "a"), loadStateOf(f, "a"), before)
+	}
+	if exists(t, f, "scoot_load_a") || exists(t, f, "scoot_load_a$keys") {
+		t.Error("a table is left beside the target")
 	}
 }
 
