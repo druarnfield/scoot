@@ -85,8 +85,24 @@ A data file that a pipeline's file pattern picks at the moment a run looks. No m
 _Avoid_: Candidate, "new file" (a matching file may have been loaded already)
 
 **File set**:
-The data files one pipeline run reads for its extract: the matching files, less any it leaves because they are already loaded. It can be empty though files match.
+The data files one pipeline run reads for its extract: the matching files, less any it leaves because they are loaded files. It can be empty though files match.
 _Avoid_: Batch, "the files" for either the matching files or the file set
+
+**Loaded file**:
+A data file that load state records as loaded into the target, by its name under the root and its content. A pipeline run leaves it out of the file set, except where the run reads every matching file.
+_Avoid_: Processed file, seen file
+
+**Changed file**:
+A matching file with the name of a loaded file and other content. A new modified time alone does not make one.
+_Avoid_: Modified file, updated file, "new version" for it (a version is a release's)
+
+**Accepted file**:
+A loaded file that an operator recorded as loaded without scoot loading it.
+_Avoid_: Skipped file (a pipeline run is skipped), ignored file
+
+**Fetched copy**:
+The copy of a remote data file that scoot makes on the machine the run is on, for one pipeline run or plan to read. A `local` data file is read where it is and has none.
+_Avoid_: Download (a build tool downloads a Go module), cache (it is never reused), staging file
 
 **Workbook**:
 A data file in the Excel format. It holds one or more sheets.
