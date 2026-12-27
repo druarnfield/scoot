@@ -101,8 +101,8 @@ func TestAnSSASSourceResolves(t *testing.T) {
 	}
 
 	// What the engine redacts.
-	if got, want := p.PasswordEnvVars(), []string{"ERP_PASSWORD", "ORA_PASSWORD", "PLAIN_PASSWORD", "SCOOT_DEV_PASSWORD", "SCOOT_PROD_PASSWORD", "SSAS_PASSWORD"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("PasswordEnvVars = %v, want %v", got, want)
+	if got, want := p.SecretEnvVars(), []string{"ERP_PASSWORD", "ORA_PASSWORD", "PLAIN_PASSWORD", "SCOOT_DEV_PASSWORD", "SCOOT_PROD_PASSWORD", "SSAS_PASSWORD"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("SecretEnvVars = %v, want %v", got, want)
 	}
 }
 

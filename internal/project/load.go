@@ -74,6 +74,9 @@ type Pipeline struct {
 	// ValuesStatement is the statement that returns an SSAS pipeline's chunk
 	// values, as written; empty when they are listed or there are no chunks.
 	ValuesStatement string
+	// Secrets are the values of the secret keys the file declares, each a
+	// reference to a variable.
+	Secrets []Value[string]
 }
 
 // Loaded is what reading a project directory gives: the project as far as it
@@ -236,6 +239,7 @@ func (l *loader) pipelines() {
 		l.read(file, func(d *decoder, data []byte) {
 			pipeline.text = strings.TrimPrefix(string(data), byteOrderMark)
 			d.decodeFile(data, &pipeline.File)
+			pipeline.Secrets = pipeline.File.secrets()
 		})
 		if first, taken := byName[name]; taken {
 			l.add(file, top, "the pipeline name %q is already taken by %s; a pipeline's name is its file's base name, whatever directory it is in", name, first)

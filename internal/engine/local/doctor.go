@@ -238,12 +238,15 @@ func (d *doctor) memoryLimit() {
 	d.check(engine.CheckMemoryLimit, engine.SubjectEngine, true, "the DuckDB memory limit is %s (%s)", limit, source)
 }
 
-// envVars checks every variable the chosen environment and the project's
-// sources refer to, used by a pipeline or not. It gives names, never values.
+// envVars checks every variable the chosen environment, the project's
+// sources, used by a pipeline or not, and its pipelines refer to. It gives names, never values.
 func (d *doctor) envVars() {
 	names := d.env.EnvVars()
 	for _, src := range d.project.Sources {
 		names = append(names, src.EnvVars()...)
+	}
+	for _, pipeline := range d.project.Pipelines {
+		names = append(names, pipeline.EnvVars()...)
 	}
 	slices.Sort(names)
 	for _, name := range slices.Compact(names) {
@@ -484,10 +487,10 @@ func noted(message, note string) string {
 	return message + "; " + note
 }
 
-// shortPasswords warns of every password variable whose value is too short
+// shortPasswords warns of every secret's variable whose value is too short
 // to redact. It gives the name, never the value.
 func (d *doctor) shortPasswords() {
-	for _, name := range d.project.PasswordEnvVars() {
+	for _, name := range d.project.SecretEnvVars() {
 		if v, ok := d.lookup(name); ok && v != "" && len(v) < engine.MinRedactedLength {
 			d.warn(engine.DoctorShortPassword, name, nil,
 				"its value is shorter than %d characters, so it is not redacted from what scoot prints", engine.MinRedactedLength)

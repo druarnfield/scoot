@@ -393,24 +393,3 @@ func (p *Pipeline) OwnTimeLimit() time.Duration {
 func (s ResolvedSSASSource) TimeLimit() time.Duration {
 	return time.Duration(s.TimeLimitMinutes) * time.Minute
 }
-
-// PasswordEnvVars are the variables any password key of the project refers
-// to, in every environment and every source, sorted. Their values are what
-// the engine redacts.
-func (p *Project) PasswordEnvVars() []string {
-	var r refs
-	for _, e := range p.File.Environments {
-		ref(&r, e.Password)
-	}
-	for _, s := range p.Sources {
-		switch {
-		case s.SQLServer != nil:
-			ref(&r, s.SQLServer.Password)
-		case s.Oracle != nil:
-			ref(&r, s.Oracle.Password)
-		case s.SSAS != nil:
-			ref(&r, s.SSAS.Password)
-		}
-	}
-	return r.sorted()
-}
