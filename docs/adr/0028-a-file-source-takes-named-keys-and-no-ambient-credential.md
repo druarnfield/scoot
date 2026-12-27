@@ -24,19 +24,20 @@ Every address key is a literal or a reference: `host`, `port`, `user`, `root`, `
   - `host_key`: the server's public key as `ssh-keyscan` prints it (`ssh-ed25519 AAAA…`), a literal, or a list of them for a server that is changing keys;
   - `known_hosts`: the path of an OpenSSH `known_hosts` file;
   - `trust_host_key: true`, which skips the check.
-- When the host key does not match, the error gives the key the server presented, so an author can check it and copy it.
+- When the host key does not match, the error gives the key the server presented and its type, so an author can check it and copy it.
+- Scoot asks the server for the key types of the keys it was given, for `host_key` and `known_hosts` alike. Left to the library's own order, a server presented its RSA key and a correctly pinned ed25519 key was refused.
 
 **`ftp`**
 
 - `host`; `port` (default 21, or 990 under `encrypt: implicit`); `user`; `password`; `root`, required. An anonymous server is `user: anonymous` with any password.
-- `encrypt`: `explicit` (the default: `AUTH TLS` on the control connection, and the connection fails if the server has none), `implicit` (TLS from the first byte) or `disable` (plain FTP). Data connections are encrypted whenever the control connection is.
+- `encrypt`: `explicit` (the default: `AUTH TLS` on the control connection, and the connection fails if the server has none), `implicit` (TLS from the first byte) or `disable` (plain FTP). Data connections are encrypted whenever the control connection is. For that to hold against a server that demands the data connection reuse the control connection's TLS session, scoot always sets a TLS session cache and a server name (from `host_name_in_certificate`, else `host`), under `trust_server_certificate: true` too, and uses one TLS configuration for both connections.
 - Passive mode only.
 - No time zone key. A server without `MLSD` lists times to the minute in a zone it does not state. Finding loaded files is not harmed, since a listing that moves leads to a fetch and a hash (ADR 0021), but a pipeline that declares `settled_for` (ADR 0023) against such a server fails, saying why.
 
 **`s3`**
 
 - `bucket`, required; `root`, an optional folder in the bucket. The source's root is the bucket, or that folder in it.
-- `region`, required unless `endpoint` is set.
+- `region`, required always. An S3-compatible store may refuse a region it does not use, and scoot does not pick one for the author.
 - `endpoint`: the URL of an S3-compatible store. `https://` or `http://` says whether the connection is encrypted.
 - `path_style`: `true` or `false` (the default). It is never guessed from `endpoint`.
 - `access_key_id`, `secret_access_key` and, optionally, `session_token`. Nothing else is a credential.
@@ -49,10 +50,14 @@ Every address key is a literal or a reference: `host`, `port`, `user`, `root`, `
 - **The redactor has to be widened** before any of these kinds ships. Today it knows `password` keys only.
 - **Time limits and retries are not settings.** Reaching the host and logging in is given 30 seconds, as for SSAS. Retries and the minute without bytes are fixed by ADR 0020.
 - **`doctor` gains no check name.** `source_connects` connects, logs in and lists the root once, and fetches nothing; for `local` it checks that the root exists, is a folder and can be listed. A failure says which step failed: reaching the host, the host key or certificate, the login, or the root. On success the message names the setting in force when the connection is not fully checked (`trust_host_key: true`, `encrypt: disable`, `trust_server_certificate: true`, an `http://` endpoint), as information and not a warning. For `ftp` it says whether the server offers `MLSD`.
-- **The S3 library is `aws-sdk-go-v2`,** given static credentials only, on one condition: that it is shown to read from the S3-compatible store the tests use. Its default of asking a store for checksums on reads has not been tried against one. `minio-go` is easier to point at such a store, but its server project is archived and what becomes of the client was not established. With static keys alone, the choice changes nothing an author writes.
+- **The S3 library is `aws-sdk-go-v2`,** given static credentials only. The condition it was chosen on, that it is shown to read from the S3-compatible store the tests use, is met: it listed, read and checked ETags against four such stores. Scoot switches response checksum validation on (`WhenSupported`) itself, because that default is filled in by the SDK's configuration loader, which reads ambient credentials and which scoot therefore never calls; without it, bytes changed under a stored checksum were returned with no error. The SDK's warning on every read of a multipart object is kept out of the run log. `minio-go` is easier to point at such a store, but its server project is archived and what becomes of the client was not established. With static keys alone, the choice changes nothing an author writes.
 - **A new `type` needs every switch** that today falls through to SQL Server: the variables a source needs, the problems of resolving them, the redactor's list, `validate`, the connection, and the generated schema.
 - ADR 0017 says SSAS is reached "over HTTP or HTTPS as its URL says". An SSAS source has no URL and no TLS key; it is `host` and `port` over native TCP. That line is wrong and is not a precedent for `endpoint`.
 
 ## What is read and what is run
 
-Nothing here was run against an SFTP, FTP or S3 server. What each library allows was read in its source (`pkg/sftp` v1.13.13 on `x/crypto/ssh`, `jlaffaye/ftp` v0.2.4, `aws-sdk-go-v2` `service/s3` v1.119.3). How sources, secrets, redaction and `doctor` work today was read in scoot's code. Not established: FTPS against a server that demands the data connection reuse the control connection's TLS session; the AWS SDK against an S3-compatible store; a private key's text carried in an environment variable through Airflow.
+When this was decided nothing had been run against an SFTP, FTP or S3 server. What each library allows was read in its source (`pkg/sftp` v1.13.13 on `x/crypto/ssh`, `jlaffaye/ftp` v0.2.4, `aws-sdk-go-v2` `service/s3` v1.119.3). How sources, secrets, redaction and `doctor` work today was read in scoot's code.
+
+The three cases left untried were then run against servers in containers (issue #386; `docs/research/location-test-servers.md` on branch `research/location-test-servers`), and this record was amended on 27 December 2026 with what they showed: the host key types scoot asks for, the session cache and server name for FTPS, the checksum setting for S3, and `region` required always, since one store refused a region it does not use. Each works only with a setting scoot adds itself, and none changes a key an author writes but `region`.
+
+Not established: anything in GitHub Actions; real AWS S3; a private key's text carried in an environment variable through Airflow.
