@@ -1,0 +1,39 @@
+package fileread
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+// A scratch measurement, never committed: the scan alone.
+func TestScratchScan(t *testing.T) {
+	rows := os.Getenv("SCOOT_SCRATCH_ROWS")
+	if rows == "" {
+		t.Skip("scratch")
+	}
+	path := fmt.Sprintf("%s/orders_%s.csv", os.Getenv("SCOOT_SCRATCH_DIR"), rows)
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	load, _ := os.ReadFile("/proc/loadavg")
+	start := time.Now()
+	s, err := openScan(ctx, DataFile{Name: "orders.csv", Path: path, Size: info.Size()}, CSVKeys{}.filled())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.close()
+	header, _, err := s.first()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.rest(ctx, len(header)); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("#402 scan alone %.2fs: %d records, %d MiB (load %s)", time.Since(start).Seconds(), s.records, info.Size()>>20, strings.Fields(string(load))[0])
+}
