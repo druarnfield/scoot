@@ -112,6 +112,8 @@ type Facts struct {
 // read is what a pipeline reads, as a message names it.
 func read(p *project.Pipeline) string {
 	switch file := p.File; {
+	case p.ReadsFiles():
+		return "the data files " + file.Files
 	case file.QueryFile != "":
 		return "the query file " + path.Join(project.QueriesDir, file.QueryFile)
 	case p.ReadsQuery():
@@ -202,8 +204,13 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 }
 
 // overrides are a pipeline's column overrides, in name order: each with the
-// type, the nullability or both that its entry gives.
+// type, the nullability or both that its entry gives. A pipeline that reads
+// data files has none: its columns are its whole table, and the source query
+// is given them.
 func overrides(file project.PipelineFile) []definition.Override {
+	if file.Files != "" {
+		return nil
+	}
 	var out []definition.Override
 	for _, name := range slices.Sorted(maps.Keys(file.Columns)) {
 		entry := file.Columns[name]
@@ -265,6 +272,13 @@ func (f *Facts) readSource(ctx context.Context, s Subject) {
 		return
 	}
 	f.query, f.Input.Source.Columns = query, query.Columns()
+	if listing := query.Files(); listing != nil {
+		files := &plan.Files{Pattern: s.Pipeline.File.Files, Under: listing.Under, Listed: listing.Listed}
+		for _, file := range listing.FileSet {
+			files.FileSet = append(files.FileSet, file.Name)
+		}
+		f.Input.Source.Files = files
+	}
 	if s.ColumnsOnly {
 		query.Close()
 		return
@@ -325,6 +339,13 @@ func (f *Facts) takeColumns() {
 // queryOf is the pipeline's source query, with everything of the pipeline a
 // source may read it by.
 func queryOf(p *project.Pipeline) extract.Query {
+	if p.ReadsFiles() {
+		files := &extract.Files{Pattern: p.File.Files, Format: p.File.Format}
+		for _, c := range p.FileColumns() {
+			files.Columns = append(files.Columns, extract.FileColumn{Name: c.Name, Type: c.Type, Nullable: c.Nullable})
+		}
+		return extract.Query{Files: files}
+	}
 	q := extract.Query{
 		Object: p.File.Table, Statement: p.SQL, Language: p.Language,
 		// On every run, the first included: a query that cannot be told where to

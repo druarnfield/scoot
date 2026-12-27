@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	sharePath  = "sources/sales_share.yaml"
+	sharePath       = "sources/sales_share.yaml"
 	shareOrdersPath = "pipelines/orders.yaml"
 )
 

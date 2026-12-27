@@ -124,6 +124,9 @@ type run struct {
 	points stagePointState //nolint:unused // read only in a build with the stage points
 	// limit is what aheadLimit gives, once it has been asked.
 	limit time.Time
+	// files counts the data files read to their end. The extract counts
+	// them from a goroutine of its own.
+	files atomic.Int64
 }
 
 // interruptedDropLimit bounds the best-effort drop of the load table of a
@@ -269,7 +272,7 @@ func (r *run) stages(ctx context.Context) *failure {
 		conn        *extract.Connection
 		unreachable string
 	)
-	progress := extract.Progress{ChunkFinished: r.chunkFinished, Retried: r.retried}
+	progress := extract.Progress{ChunkFinished: r.chunkFinished, Retried: r.retried, FileFinished: r.fileFinished}
 	if succeeded == nil {
 		conn, unreachable = r.connectSource(ctx, progress)
 	}
@@ -285,6 +288,14 @@ func (r *run) stages(ctx context.Context) *failure {
 	})
 	if err != nil {
 		return r.recordsFailure(err, "could not read what is at %s", target)
+	}
+	// What the listing of a pipeline that reads data files found is recorded
+	// before it is decided on, so that it stays however this ends.
+	if files := facts.Input.Source.Files; files != nil {
+		counts := state.FileCounts{Listed: int64(files.Listed), Matched: int64(len(files.FileSet))}
+		if err := state.FilesListed(ctx, state.WithLockWait(r.Environment, r.LockWait), r.RunID, r.Pipeline.Name, counts); err != nil {
+			return r.recordsFailure(err, "could not record the data files %s lists", r.Pipeline.Name)
+		}
 	}
 	decision := plan.Decide(facts.Input)
 	if decision.Block != nil {
@@ -567,7 +578,7 @@ func (r *run) stages(ctx context.Context) *failure {
 		TotalRows:        totalRows(swap, facts.Input.Target.Rows, change.deleted, change.inserted),
 		DefinitionChange: r.applied.DefinitionChange,
 		ReadTo:           readTo, LateRows: lateCount, FurthestLate: furthestLate,
-		Sweep: r.result.Sweep,
+		Sweep: r.result.Sweep, Files: r.filesRead(),
 	})
 	if err == nil {
 		managed := state.Target{
@@ -1236,6 +1247,31 @@ func (r *run) chunkFinished(chunk extract.Chunk) {
 		RunID: &r.RunID, Pipeline: &r.Pipeline.Name, Rows: &chunk.Rows, DurationMS: &ms,
 		Message: fmt.Sprintf("chunk %s finished: %s in %.1f s", chunk.Value, numtext.Count(chunk.Rows, "row"), chunk.Took.Seconds()),
 	})
+}
+
+// fileFinished reports one data file that was read to its end: one log line
+// for each, with its name, its rows, its bytes and its seconds. It counts the
+// file as read.
+func (r *run) fileFinished(file extract.FileRead) {
+	r.files.Add(1)
+	if r.Emit == nil {
+		return
+	}
+	ms := file.Took.Milliseconds()
+	r.Emit(engine.Event{
+		Event: engine.EventFileFinished, Level: engine.LevelInfo,
+		RunID: &r.RunID, Pipeline: &r.Pipeline.Name, File: &file.Name, Rows: &file.Rows, Bytes: &file.Bytes, DurationMS: &ms,
+		Message: fmt.Sprintf("file %s finished: %s, %s in %.1f s", file.Name, numtext.Count(file.Rows, "row"), numtext.Count(file.Bytes, "byte"), file.Took.Seconds()),
+	})
+}
+
+// filesRead is what a pipeline that reads data files records of them when it
+// succeeds; nil for any other pipeline. No rule drops a row yet.
+func (r *run) filesRead() *state.FilesRead {
+	if !r.Pipeline.ReadsFiles() {
+		return nil
+	}
+	return &state.FilesRead{Read: r.files.Load()}
 }
 
 // retried reports a failed attempt at an extract, or at a chunk of it, that is

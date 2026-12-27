@@ -179,6 +179,23 @@ var migrations = [][]string{
 	sweep_ranges int NULL,
 	sweep_ms bigint NULL`,
 	},
+	// 5: file sources (issue 394). Open: the tickets of that spec add to it.
+	{
+		// What a pipeline run of a pipeline that reads data files records
+		// besides: its file pattern as declared, how many names its source
+		// listed, how many matched the pattern, how many the run read and how
+		// many matching files it left out, and the rows its declared rules
+		// dropped. All are empty for a pipeline of any other source, and no
+		// engine before these columns could read a data file. Such a pipeline
+		// records an empty source_object, which it has none of.
+		`ALTER TABLE _scoot.pipeline_runs ADD
+	file_pattern nvarchar(max) NULL,
+	files_listed bigint NULL,
+	files_matched bigint NULL,
+	files_read bigint NULL,
+	files_left_out bigint NULL,
+	rows_dropped bigint NULL`,
+	},
 }
 
 // Version is the state schema version this engine reads and writes.
