@@ -4,6 +4,8 @@ name: Pull request
 # A ticket's tests run on a machine and databases of their own, whether or not
 # it has a pull request yet. An integration branch (feat/**) gets the full run
 # on every merge into it, so what the tickets make together is tested too.
+# A change to documents alone gets the cheap checks and not the heavy jobs
+# (the job `What changed`), except on an integration branch.
 on:
   pull_request:
   push:
@@ -19,12 +21,40 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
-    name: Tests and image build
+  # Whether the change is to documents alone, for the heavy jobs below: each
+  # runs unless it is. The paths that count as a document are the list in
+  # scripts/documents-only.sh; anything else starts the full run. A heavy job
+  # is skipped by its own condition, not by a path filter on the workflow: a
+  # skipped job is reported as passed, where a workflow that never starts
+  # leaves its required checks pending.
+  changed:
+    name: What changed
     runs-on: ubuntu-24.04
-    # A cold runner pulls three database images, waits for Oracle to start and
-    # builds the image from nothing before any test runs.
-    timeout-minutes: 30
+    timeout-minutes: 5
+    outputs:
+      # An integration branch gets the full run at every landing, whatever
+      # the ticket touched: that is where a merge is verified.
+      full: ${{ startsWith(github.ref, 'refs/heads/feat/') || steps.paths.outputs.documents != 'true' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      # A push has no base branch: everything since main counts, as for the
+      # SSAS paths below.
+      - id: paths
+        env:
+          BASE: origin/${{ github.base_ref || 'main' }}
+        run: |
+          documents=$(scripts/documents-only.sh "$BASE")
+          echo "documents=$documents" | tee -a "$GITHUB_OUTPUT"
+
+  # The cheap checks, on every change, a change to documents alone included:
+  # nothing here needs a database, and the glossary test and the checks of the
+  # documents in ./internal are among the Go tests.
+  checks:
+    name: Checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -36,9 +66,32 @@ jobs:
       # machine. `make test-lint` shows the last two fail on what they are
       # there to catch; `make test-databases` that the compose services are
       # the same from every worktree; `make test-agents` tests the scripts
-      # that land agents' tickets.
+      # that land agents' tickets; `make test-documents-only` the script that
+      # says whether a change is to documents alone.
       - name: Format, vet and lint
-        run: make check test-lint test-databases test-agents
+        run: make check test-lint test-databases test-agents test-documents-only
+      # No database is started, so the tests that need one skip themselves.
+      - name: Go tests that need no database
+        run: make test
+
+  # The heavy jobs: this one, the changed drivers, the race detector and
+  # Windows. Each has the same condition. It runs when `What changed` did not
+  # succeed too: a job skipped because its need failed would be reported as
+  # passed. !cancelled() and not always(), so that a run a newer push
+  # cancelled starts nothing more.
+  test:
+    name: Tests and image build
+    needs: changed
+    if: ${{ !cancelled() && (needs.changed.result != 'success' || needs.changed.outputs.full == 'true') }}
+    runs-on: ubuntu-24.04
+    # A cold runner pulls three database images, waits for Oracle to start and
+    # builds the image from nothing before any test runs.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
       # The unit tests and the integration tests, against the containers of
       # compose.yaml: SQL Server 2019 and 2017 and Oracle XE. A database that
       # does not come up fails the job.
@@ -67,6 +120,8 @@ jobs:
   # cache is not restored, so every run downloads from the proxy.
   third-party:
     name: Changed drivers
+    needs: changed
+    if: ${{ !cancelled() && (needs.changed.result != 'success' || needs.changed.outputs.full == 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -82,6 +137,8 @@ jobs:
   # several times slower than the plain run and must not hold that one up.
   race:
     name: Race detector
+    needs: changed
+    if: ${{ !cancelled() && (needs.changed.result != 'success' || needs.changed.outputs.full == 'true') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -109,6 +166,8 @@ jobs:
   # the Linux jobs'.
   windows:
     name: Windows build and tests
+    needs: changed
+    if: ${{ !cancelled() && (needs.changed.result != 'success' || needs.changed.outputs.full == 'true') }}
     runs-on: windows-2025
     timeout-minutes: 40
     steps:
