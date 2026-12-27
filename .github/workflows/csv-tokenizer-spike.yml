@@ -8,6 +8,8 @@ name: CSV tokenizer spike
 on:
   push:
     branches: ["ticket/431-spike-go-csv-tokenizer"]
+    # A change to the spike's words measures nothing new.
+    paths-ignore: ["**.md"]
 
 permissions:
   contents: read

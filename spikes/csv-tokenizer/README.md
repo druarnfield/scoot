@@ -35,7 +35,9 @@ On a GitHub runner (`ubuntu-24.04`, 4 cores), run 52118674155, three rounds with
 | **The spike, chunks written directly, file order kept** | 2.06 s | 2.07 s | 2.01 s | **1.0** |
 | The spike, in no order, on DuckDB's threads | 3.20 s | 3.22 s | 3.05 s | 1.5 to 1.6 |
 
-The parts, same run:
+A second run, 52119773046, on a faster runner, agreed on every ratio: DuckDB 1.41 to 1.44 s, the read of #430 4.17 to 4.53 s (3.0 to 3.2), the read of #402 4.66 to 5.24 s (3.3 to 3.6), the spike 3.01 to 3.06 s (2.1), chunks written directly 1.50 to 1.60 s (1.1), in no order 2.28 to 2.40 s (1.6 to 1.7).
+
+The parts, first run:
 
 | Part | Time |
 |---|---|
