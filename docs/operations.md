@@ -564,7 +564,7 @@ A pipeline's error carries SQL Server's number in `sql_error_number` when SQL Se
 
 Output streams: stdout carries only a command's result; stderr carries the log and errors. `run` has no result document: everything it prints is a log line on stderr, ending with a closing line that names the run id and outcome. With `--format json`, exit 0 or 1 means the document is complete and exit 2 means stdout is empty.
 
-Passwords: before any line is written, on both streams, every occurrence of the value of a variable referenced by a `password` key is replaced with `***`, but only for values of 6 characters or more. `doctor` warns (`short_password`, naming the variable) when one is shorter.
+Secrets: before any line is written, on both streams, every occurrence of the value of a variable referenced by a secret key is replaced with `***`, but only for values of 6 characters or more. Today `password` is the only secret key. A value of many lines is replaced as its whole text and as each of its lines of 6 characters or more. `doctor` warns (`short_password`, naming the variable) when one is shorter.
 
 ## The checks before a first run
 
