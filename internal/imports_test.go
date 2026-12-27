@@ -360,6 +360,7 @@ func TestImportRules(t *testing.T) {
 // scoot's own the package may import. The first rule that applies decides.
 func checkImport(t *testing.T, pkg, imp string, may []string) {
 	t.Helper()
+	checkFTPImport(t, pkg, imp)
 	switch {
 	case strings.HasPrefix(imp, modulePath+"/"):
 		dep := strings.TrimPrefix(imp, modulePath+"/")
@@ -385,7 +386,13 @@ func checkImport(t *testing.T, pkg, imp string, may []string) {
 		t.Errorf("%s imports %s; only %v import go-mssqldb", pkg, imp, usesGoMSSQLDB)
 	case ofSFTP(imp) && !slices.Contains(usesSFTP, pkg):
 		t.Errorf("%s imports %s; only %v import the SFTP and SSH libraries", pkg, imp, usesSFTP)
-	case imp == ftpPath && !slices.Contains(usesFTP, pkg):
+	}
+}
+
+// checkFTPImport holds the FTP library to its one importer.
+func checkFTPImport(t *testing.T, pkg, imp string) {
+	t.Helper()
+	if imp == ftpPath && !slices.Contains(usesFTP, pkg) {
 		t.Errorf("%s imports %s; only %v import the FTP library", pkg, imp, usesFTP)
 	}
 }

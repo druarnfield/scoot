@@ -25,39 +25,21 @@ func connectFTP(ctx context.Context, db *duck.DB, src *project.Source, lookup pr
 		TrustServerCertificate: cfg.TrustServerCertificate, HostNameInCertificate: cfg.HostNameInCertificate,
 		Certificate: cfg.Certificate, TLSMin: cfg.TLSMin,
 	}
-	// dial is one connection: the first, and each new one a fetch asks for
-	// once its connection was lost. Only the first lists the root.
-	dial := func(ctx context.Context, check bool) (*ftpsource.Driver, error) {
-		driver, err := ftpsource.Connect(ctx, config)
-		if err == nil && check {
-			if err = driver.Check(ctx); err != nil {
-				_ = driver.Close()
-			}
-		}
-		var failed *ftpsource.Error
-		switch {
-		case err == nil:
-			return driver, nil
-		case ctx.Err() != nil:
-			return nil, context.Cause(ctx)
-		case errors.As(err, &failed):
-			err = fmt.Errorf("could not %s: %w", failed.Part, err)
-			if failed.Refused {
-				return nil, &failure{name: ErrLoginRefused, err: err}
-			}
-		}
-		return nil, err
-	}
-	driver, err := dial(ctx, true)
+	driver, err := ftpsource.Connect(ctx, config)
 	if err != nil {
-		return nil, err
+		return nil, ftpFailure(ctx, err)
+	}
+	if err := driver.Check(ctx); err != nil {
+		_ = driver.Close()
+		return nil, ftpFailure(ctx, err)
 	}
 	out := &fileSource{
 		db: db, driver: driver,
+		// A new connection, once the one before was lost, lists no root.
 		dial: func(ctx context.Context) (filesource.Driver, error) {
-			again, err := dial(ctx, false)
+			again, err := ftpsource.Connect(ctx, config)
 			if err != nil {
-				return nil, err // and not a nil driver in an interface
+				return nil, ftpFailure(ctx, err)
 			}
 			return again, nil
 		},
@@ -78,4 +60,21 @@ func connectFTP(ctx context.Context, db *duck.DB, src *project.Source, lookup pr
 	}
 	out.note = strings.Join(notes, "; ")
 	return out, nil
+}
+
+// ftpFailure is a failure to connect with the step it is of, and marked where
+// the server refused the login, which is then not asked again.
+func ftpFailure(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		return context.Cause(ctx)
+	}
+	var failed *ftpsource.Error
+	if !errors.As(err, &failed) {
+		return err
+	}
+	err = fmt.Errorf("could not %s: %w", failed.Part, err)
+	if failed.Refused {
+		return &failure{name: ErrLoginRefused, err: err}
+	}
+	return err
 }

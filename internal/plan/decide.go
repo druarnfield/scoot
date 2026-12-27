@@ -436,22 +436,21 @@ func (f *Files) Ageless() bool { return !f.SettledBy.IsZero() && f.AgeUnknown !=
 // whose listing does not say how old a file is: a file still being written
 // could not be told from a whole one, whichever way scoot guessed.
 func unknownAges(in Input) Decision {
-	files := in.Source.Files
-	if files == nil || !files.Ageless() {
-		return Decision{}
-	}
 	return blocked(engine.BlockSettlingTimeUnknown,
 		"the pipeline %s declares settled_for, and the age of a data file on the source %s cannot be told: %s; nothing is read: take settled_for out, and have each file uploaded under another name and renamed once it is whole",
-		in.Pipeline, in.Source.Name, files.AgeUnknown)
+		in.Pipeline, in.Source.Name, in.Source.Files.AgeUnknown)
 }
 
 // unclearFiles blocks a pipeline that reads data files for what its listing
-// alone shows: a name that fits the file pattern in more than one way, one
+// alone shows: ages it needs and cannot tell, a name that fits the file pattern in more than one way, one
 // whose name part does not fit its type, or no name that matches it.
-func unclearFiles(src Source) Decision {
+func unclearFiles(in Input) Decision {
+	src := in.Source
 	switch files := src.Files; {
 	case files == nil:
 		return Decision{}
+	case files.Ageless():
+		return unknownAges(in)
 	case files.Unclear != nil:
 		return ambiguousName(src.Name, *files)
 	case files.Misnamed > 0:
@@ -834,10 +833,7 @@ func decide(in Input) Decision {
 			src.Columns[i].Name = name
 		}
 	}
-	if d := unknownAges(in); d.Block != nil {
-		return d
-	}
-	if d := unclearFiles(src); d.Block != nil {
+	if d := unclearFiles(in); d.Block != nil {
 		return d
 	}
 	if d, stop := in.parquet(); stop {

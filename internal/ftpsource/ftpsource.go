@@ -305,55 +305,66 @@ func (t *transfer) Close() error {
 
 // connecting words a failure to connect, by how far it had come.
 func (d *Driver) connecting(ctx context.Context, err error) error {
-	address, command, reply := d.address, d.said.command, d.said.reply
-	cause := context.Cause(ctx)
-	var late *unanswered
-	switch {
-	case errors.As(cause, &late):
-		err = cause
-	case cause != nil:
-		return cause
+	command, reply := d.said.command, d.said.reply
+	// The library shakes hands as it sends the first command after AUTH, so a
+	// handshake that failed has that command as the last.
+	handshaking := d.tls != nil && !d.secured.Load() && (d.cfg.Encrypt == Implicit || command != "" && command != "AUTH")
+	greeting := !handshaking && (command == "" || command == "AUTH")
+	if cause := context.Cause(ctx); cause != nil {
+		var late *unanswered
+		if !errors.As(cause, &late) {
+			return cause
+		}
+		return d.tooLate(late, greeting, handshaking)
 	}
 	var unreachable *unreached
-	secured := d.tls == nil || d.secured.Load()
-	handshaking := !secured && (d.cfg.Encrypt == Implicit || command != "" && command != "AUTH")
-	refusal := err != nil && refused(err)
 	switch {
-	case late != nil && command == "" && reply == "" && d.cfg.Encrypt != Implicit:
-		return failed(PartReach, err, "%s; a server that expects TLS from the first byte says nothing before it: that is encrypt: implicit, most often on port 990", late)
-	case late != nil && (command == "" || command == "AUTH") && !handshaking:
-		return failed(PartReach, err, "%s", late)
-	case late != nil && handshaking:
-		return failed(PartEncrypt, err, "%s, while TLS was being turned on", late)
-	case late != nil:
-		return failed(PartLogin, err, "%s, while %s was logging in", late, d.cfg.User)
 	case errors.As(err, &unreachable):
-		return failed(PartReach, err, "could not reach %s: %s", address, unreachable)
+		return failed(PartReach, err, "could not reach %s: %s", d.address, unreachable)
 	case certificateRefused(err):
-		return failed(PartCertificate, err, "the certificate of %s was refused: %s", address, d.cfg.certificateReason(err))
-	case command == "AUTH" && refusal && !strings.HasPrefix(reply, "421"):
-		return failed(PartEncrypt, err, "%s refused AUTH TLS, and the source asks for explicit TLS: the server says %q; "+
-			"if it takes TLS from the first byte, give encrypt: implicit and its port; encrypt: disable sends the password and the data files unencrypted", address, reply)
+		return failed(PartCertificate, err, "the certificate of %s was refused: %s", d.address, d.cfg.certificateReason(err))
 	case handshaking:
-		return failed(PartEncrypt, err, "the TLS handshake with %s failed: %s%s", address, reason(err), d.cfg.handshakeAdvice(err))
-	case (command == "" || command == "AUTH") && reply != "":
-		return failed(PartReach, err, "%s takes no connection: the server says %q", address, reply)
-	case command == "" || command == "AUTH":
-		return failed(PartReach, err, "%s answered, and not as an FTP server: %s", address, d.answer(err))
-	case (command == "USER" || command == "PASS") && refusal && !d.said.loggedIn:
-		if strings.HasPrefix(reply, "4") && !strings.HasPrefix(reply, "430") {
-			// A no that is of now, and not of the password.
-			return failed(PartLogin, err, "%s takes no login of %s now: the server says %q", address, d.cfg.User, reply)
-		}
-		hint := ""
-		if d.cfg.Encrypt == Disable && asksForTLS(reply) {
-			hint = "; the source has encrypt: disable, and the server asks for an encrypted connection"
-		}
-		out := failed(PartLogin, err, "%s refused the login of %s with its password: the server says %q%s", address, d.cfg.User, reply, hint)
-		out.Refused = true
-		return out
+		return failed(PartEncrypt, err, "the TLS handshake with %s failed: %s%s", d.address, reason(err), d.cfg.handshakeAdvice(err))
+	case greeting && command == "AUTH" && refused(err) && !strings.HasPrefix(reply, "421"):
+		return failed(PartEncrypt, err, "%s refused AUTH TLS, and the source asks for explicit TLS: the server says %q; "+
+			"if it takes TLS from the first byte, give encrypt: implicit and its port; encrypt: disable sends the password and the data files unencrypted", d.address, reply)
+	case greeting && reply != "":
+		return failed(PartReach, err, "%s takes no connection: the server says %q", d.address, reply)
+	case greeting:
+		return failed(PartReach, err, "%s answered, and not as an FTP server: %s", d.address, d.answer(err))
+	case (command == "USER" || command == "PASS") && refused(err) && !d.said.loggedIn:
+		return d.loginRefused(err)
 	}
-	return failed(PartLogin, err, "the login of %s at %s did not finish: %s", d.cfg.User, address, d.answer(err))
+	return failed(PartLogin, err, "the login of %s at %s did not finish: %s", d.cfg.User, d.address, d.answer(err))
+}
+
+// tooLate words a connect that ran out of time, by what was being waited for.
+func (d *Driver) tooLate(late *unanswered, greeting, handshaking bool) *Error {
+	switch {
+	case handshaking:
+		return failed(PartEncrypt, late, "%s, while TLS was being turned on", late)
+	case greeting && d.said.command == "" && d.said.reply == "":
+		return failed(PartReach, late, "%s; a server that expects TLS from the first byte says nothing before it: that is encrypt: implicit, most often on port 990", late)
+	case greeting:
+		return failed(PartReach, late, "%s", late)
+	}
+	return failed(PartLogin, late, "%s, while %s was logging in", late, d.cfg.User)
+}
+
+// loginRefused words the server's no to a login. A reply that starts with 4,
+// but for 430, is of now and not of the password.
+func (d *Driver) loginRefused(err error) *Error {
+	reply := d.said.reply
+	if strings.HasPrefix(reply, "4") && !strings.HasPrefix(reply, "430") {
+		return failed(PartLogin, err, "%s takes no login of %s now: the server says %q", d.address, d.cfg.User, reply)
+	}
+	hint := ""
+	if d.cfg.Encrypt == Disable && asksForTLS(reply) {
+		hint = "; the source has encrypt: disable, and the server asks for an encrypted connection"
+	}
+	out := failed(PartLogin, err, "%s refused the login of %s with its password: the server says %q%s", d.address, d.cfg.User, reply, hint)
+	out.Refused = true
+	return out
 }
 
 // refused says an error is an answer of the server's, not a failure to get
