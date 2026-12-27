@@ -122,6 +122,10 @@ _Avoid_: Schema (a schema is the SQL Server namespace a target sits in), DDL, ta
 The table a pipeline run fills on the SQL Server instance before it changes its target. It exists only for the length of that pipeline run.
 _Avoid_: Staging table (the extract is held in an extract table before it is sent), temp table, shadow table
 
+**Key read**:
+The read a sweep makes first, of the key columns and the watermark column of every source row and of no other column. It fills the key table.
+_Avoid_: Key scan, pre-read
+
 **Key table**:
 The table a sweep fills beside the load table with the key columns and the watermark column of every source row, to compare them with the target. It exists only for the length of that pipeline run.
 _Avoid_: Sweep table, shadow table
