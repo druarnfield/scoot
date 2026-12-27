@@ -163,7 +163,7 @@ The rows that share one combination of values in a pipeline's grouping columns. 
 _Avoid_: Partition, slice, chunk (a chunk is a part of the read)
 
 **Group replace**:
-The strategy under which every group present in the extract replaces that group's rows in the target. Groups absent from the extract are left alone.
+The strategy under which every group present in the extract replaces that group's rows in the target. Groups absent from the extract are left alone, but for the group of a data file that gave no row, where the file's name alone says which group that is: its rows are deleted.
 _Avoid_: Partition overwrite, delete-insert, replace-every-group as a description of full
 
 **Key**:

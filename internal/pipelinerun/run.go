@@ -431,6 +431,7 @@ func (r *run) stages(ctx context.Context) *failure {
 			marks.stage, marks.rows, marks.read = stage, rows, filesRead
 		}
 		r.warnOfSameContent(facts.Input.Source.Files, decision.Files, filesRead)
+		r.warnOfEmptied(facts.Input, decision, filesRead)
 	}
 	if err := r.reached(ctx, afterStaging, control); err != nil {
 		return fail(engine.FailExtractFailed, "%v", err)
@@ -487,7 +488,8 @@ func (r *run) stages(ctx context.Context) *failure {
 	r.result.CheckMS = r.finished(engine.StageCheck, started, rows)
 
 	// An empty extract leaves a managed target that is changed in place
-	// exactly as it is: there is no load table and nothing to move. A first
+	// exactly as it is, but for the groups of data files that hold no row now
+	// (deleteEmptied): there is no load table and nothing to move. A first
 	// run always makes the load table, which becomes the empty target.
 	// A full pipeline allowed an empty extract empties its target.
 	moves := rows > 0 || !decision.Action.InPlace()
@@ -603,6 +605,13 @@ func (r *run) stages(ctx context.Context) *failure {
 	if groupBy != nil {
 		change.groups = new(int64)
 	}
+	// A file that gave no row brings no group to replace, so the groups its
+	// name gives are deleted here, whether or not any row moves.
+	emptied, err := r.deleteEmptied(ctx, control, facts, decision, loadDef.Spelled(groupBy), filesRead)
+	if err != nil {
+		control.Rollback()
+		return r.applyFailure(err, "could not delete from %s the rows of the data files that hold none now", target)
+	}
 	if moves {
 		if err := r.apply(ctx, control, decision, swap, facts.Input.Target.ClusteredIndex, load, loadDef, loadDef.Spelled(groupBy), loadDef.Spelled(key), &change); err != nil {
 			control.Rollback()
@@ -612,6 +621,8 @@ func (r *run) stages(ctx context.Context) *failure {
 			return r.applyFailure(err, "could not change %s", target)
 		}
 	}
+	change.deleted += emptied
+	r.applied.Unchanged = !moves && emptied == 0
 	applyMS := time.Since(started).Milliseconds()
 	// A first run, an append and a group replace discard nothing: a
 	// replaced group's rows are deleted, which the summary counts. A later

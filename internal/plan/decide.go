@@ -115,6 +115,11 @@ type Files struct {
 	// its name does not tell is not among them. Only its Name and Group are
 	// filled.
 	Gone []File
+	// Empty are the changed files that hold no row now, in the order of their
+	// names, where a plan looked: a group replace pipeline also groups by a
+	// column of the data. A run does not look before it reads, and knows once
+	// it has.
+	Empty []string
 	// Unhashed says why one of the files of FilesToHash could not be hashed;
 	// empty when each was, and when none was asked.
 	Unhashed string
@@ -696,6 +701,9 @@ func (in Input) files(d Decision) Decision {
 	d.Warnings = append(d.Warnings, in.listMissing(set)...)
 	d.Warnings = append(d.Warnings, set.goneWarning(in)...)
 	d.Warnings = append(d.Warnings, in.goneForGood(d)...)
+	if d.Action == engine.ActionReplaceGroups {
+		d.Warnings = append(d.Warnings, in.LoadedFilesEmpty(files.Empty)...)
+	}
 	if accepted := set.read(engine.FileAccepted); len(accepted) > 0 {
 		what := "reads every matching file"
 		if in.groupsReadAgain() != nil {

@@ -3,6 +3,7 @@ package plan
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/druarnfield/scoot/internal/engine"
 	"github.com/druarnfield/scoot/internal/numtext"
@@ -87,4 +88,51 @@ func (s *FileSet) goneWarning(in Input) []engine.Warning {
 	return []engine.Warning{{Code: engine.WarnLoadedFilesGone, Message: fmt.Sprintf(
 		"%s %s, and %s: %s; of the %s %s, those in a group this run replaces are deleted from %s and will not come back, and %s the list of loaded files",
 		files, in.Source.Files.Pattern, again, shown(s.Gone), numtext.Count(s.GoneRows, "row"), gave, in.Target.Name, records)}}
+}
+
+// GaveRows says a data file is a loaded file whose bytes, as they were
+// loaded, may have rows in the target: it gave some, or it was accepted, and
+// stands for rows scoot did not count.
+func (f *Files) GaveRows(name string) bool {
+	loaded, known := f.List[name]
+	return known && (loaded.Rows > 0 || loaded.Accepted)
+}
+
+// MayBeEmptied are the changed files a plan looks into for a row: of those a
+// group replace reads, the ones that were hashed and gave rows before. Under
+// a full refresh every row goes, so there is none. It is asked only of a
+// pipeline that groups by more than the file's name gives.
+func (in Input) MayBeEmptied() []string {
+	files := in.Source.Files
+	if files == nil || files.Unhashed != "" || in.Strategy != project.StrategyGroupReplace || in.replacesEveryRow() {
+		return nil
+	}
+	var names []string
+	for _, file := range in.FileSet().Read {
+		if file.Reason == engine.FileChanged && file.SHA256 != "" && files.GaveRows(file.Name) {
+			names = append(names, file.Name)
+		}
+	}
+	return names
+}
+
+// LoadedFilesEmpty is what plan and run say of loaded files that gave rows and
+// hold none now, where the pipeline groups by a column its files' names do
+// not give; nothing when there is none. A run replaces the groups its files
+// hold, and nothing says which groups those rows are in.
+func (in Input) LoadedFilesEmpty(names []string) []engine.Warning {
+	if len(names) == 0 {
+		return nil
+	}
+	files, its := "1 loaded file holds", "its"
+	if len(names) > 1 {
+		files, its = numtext.Count(len(names), "loaded file")+" hold", "their"
+	}
+	refresh := "--full-refresh takes them out"
+	if in.Protected {
+		refresh = "--full-refresh takes them out, once protected is taken out of the pipeline"
+	}
+	return []engine.Warning{{Code: engine.WarnLoadedFilesEmpty, Message: fmt.Sprintf(
+		"%s no row now: %s; %s groups by %s, and not every one of those comes from the file's name, so scoot cannot tell which groups the rows of %s old bytes are in: they may remain in %s, and %s",
+		files, shown(names), in.Pipeline, strings.Join(in.GroupBy, ", "), its, in.Target.Name, refresh)}}
 }

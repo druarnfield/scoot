@@ -563,6 +563,7 @@ A text column loads the number as shown from a cell that holds a number, and sco
 
 - **Grouping values from the file** are name parts of `files:` and a `file_name` column. Grouping by the file's name is the finest case: a corrected file replaces exactly its own rows.
 - **A file gone from the source leaves its group when the group is read again.** Its rows stay while nothing new arrives for the group. When something does, the group becomes the files that match now, the gone file's record is removed in the same commit, and `plan` and `run` warn first with the number of such files and of rows that will not come back (`loaded_files_gone`).
+- **A file that gives no row takes the rows of its old bytes out** where every grouping column comes from the file's name (the owner's decision after #407). A group replace deletes the groups of every file it reads, whether or not the file gave a row, in the commit that replaces the groups and records the files. The server compares the values the names give, as it does to tell which files share a group. Where any other column is in `group_by`, nothing says which groups an empty file had: its old rows stay, and `plan` and `run` warn with the files' names and `--full-refresh` (`loaded_files_empty`).
 - **An accepted file is read when its group is read again,** and under a reread or a full refresh. A broken one fails the pipeline run with the target untouched.
 - **A file merge may declare `watermark`,** a column of the data or a file column. It is only the age of a row: it limits nothing, and no value is recorded in load state. Under `duplicate_keys: newest` the greatest value wins within one extract, a tie fails, and a row is left out when the target's row of that key has a greater value; an equal value replaces it. **Not established:** whether merge as built compares with the target's row outside a sweep; this may be new work in the merge statement.
 - **Without `duplicate_keys: newest` the later read wins.** The closing line warns when a changed file was read again (`changed_file_read_again`).
@@ -591,12 +592,12 @@ The four stages stand. What is new sits in the extract stage:
 ### 17. `plan`
 
 - **Its promise for a file pipeline:** no row of a data file is read into a table, and nothing is written. A Parquet footer and a CSV header are metadata. The line "no source rows were read" gives way to one that says what was fetched and why: `3 data files (41 MB) were fetched: 2 to compare their columns, 1 to see whether it changed`. A `local` file hashed in place is counted there as read.
-- **It fetches only** the loaded files whose listing has moved, and the file set of a Parquet pipeline whose columns are not all listed with a type. It never opens a CSV file's rows or a workbook. So it cannot show a missing header, a missing sheet, or an encrypted or damaged workbook, and says so in one line that names `scoot preview`.
+- **It fetches only** the loaded files whose listing has moved, and the file set of a Parquet pipeline whose columns are not all listed with a type. It never opens a CSV file's rows or a workbook, with one exception: under a group replace that groups by more than the file's name gives, it looks for a first row in each changed file that gave rows before, whose bytes it has already read to hash them (section 15). So it cannot show a missing header, a missing sheet, or an encrypted or damaged workbook, and says so in one line that names `scoot preview`.
 - **Counts, always:** names listed, matched, passed over as hidden, still settling, left out as loaded, and in the file set; the file set split into new, changed, read again with its group, accepted, and read under a reread.
 - **Names.** The text shows the first ten of the file set and "and N more"; past ten it gives each name part's distinct values with counts. The JSON holds every file of the file set with its reason and its name part values. Matching files left out are counts in both.
 - **A pipeline with nothing to review keeps one row,** with a note such as `2 of 36 matching files: 1 new, 1 changed`.
 - **It blocks as a run would,** from the listing alone: no matching file without `no_files: ok`; a name that fits in more than one way; a name part whose text does not fit its type; a changed file under `append`; a missing list under `append`; Parquet files of one file set that differ; a Parquet type with no SQL Server type; and `settled_for` against an `ftp` server without `MLSD`.
-- **It warns** on: loaded files gone from a group that is read again or from a full refresh, with files and rows; accepted files that would be read; a new column, naming `--reread`; a moved kind, host or root; a changed way of reading; a missing list under `merge`; `unknown_string_length` for Parquet text and bytes; and `settled_for` on an `s3` source.
+- **It warns** on: loaded files gone from a group that is read again or from a full refresh, with files and rows; loaded files that hold no row now, where a group replace cannot take their old rows out; accepted files that would be read; a new column, naming `--reread`; a moved kind, host or root; a changed way of reading; a missing list under `merge`; `unknown_string_length` for Parquet text and bytes; and `settled_for` on an `s3` source.
 - **`--sweep`** is listed with the pipelines it has no effect on, as today, and names `--reread`.
 - **It does not look for loaded content under a new name,** and says so.
 - **Not established:** what a plan costs after a moved root, when it hashes every matching file.
@@ -707,6 +708,7 @@ Reused: `refused_type`, `load_state_damaged`, `source_unreachable`, and `extract
 | Code | When |
 |---|---|
 | `loaded_files_gone` | Loaded files no longer match, in a group read again or a full refresh; with files and rows |
+| `loaded_files_empty` | Loaded files that gave rows hold none now, under a group replace that groups by more than the file's name gives; their old rows may remain |
 | `accepted_files_read` | Accepted files would be read |
 | `loaded_files_lack_column` | A new column; the rows of loaded files stay NULL |
 | `root_moved` | The source's kind, host or root changed |
