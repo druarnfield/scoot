@@ -75,6 +75,7 @@ Its readers, in order: an operator through `status`; scoot itself, for the run k
 | **What `runs` and `pipeline_runs` hold today** | The run, as it goes | The run key's skip; marking dead runs interrupted; `status`, which starts to show the columns nothing reads today |
 | **Fingerprint of the declaration:** a hash of the pipeline file and any query file, as text | The pipeline run | `status`: did the declaration change between the last success and the first failure? |
 | **Source identity:** the source's name and kind, and the object, or "a query" | The pipeline run, once known | `status` |
+| **Data files,** where the pipeline reads them: the file pattern, the files listed, matched and left out, the files read and how many of those were changed or read again with their group, and the rows dropped ([file sources spec](specs/file-sources.md), section 23) | The pipeline run, as each is known | `status` |
 | **Data freshness:** the newest value of one declared column, exactly as found | The pipeline run, once measured | `status`, `status --check-fresh` |
 | **Target's total rows** after the run | A successful pipeline run | `status`; `plan` and `run` may compare it with the live table |
 | **Groups left unchanged,** where fingerprints are declared | The pipeline run | `status` |

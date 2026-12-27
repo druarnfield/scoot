@@ -52,11 +52,11 @@ A migration is a fixed list of T-SQL statements. `run` alone applies the missing
 | 2 | The records foundation (#265): what a pipeline run declares and reads, the definition history, the run record's indexes | Closed |
 | 3 | Merge past a watermark (#286): the load state, a merge's key, what it read and how late its rows were, whether a reread was asked for | Closed |
 | 4 | Sweep (#321): whether a sweep was asked for, on `runs`, and on `pipeline_runs` the rows compared, missing, different and no longer at the source, the number of ranges, and how long the key read and the comparison took | Closed |
-| 5 | File sources (#394): on `pipeline_runs` the file pattern, the files listed, matched, read and left out, and the rows dropped; the list of loaded files, `loaded_files`, and the load state kind `loaded_files` | Open |
+| 5 | File sources (#394): on `pipeline_runs` the file pattern, the files listed, matched, read and left out, those of the files read that were changed or read again with their group, and the rows dropped; the list of loaded files, `loaded_files`, and the load state kind `loaded_files` | Open |
 
 **Migration 5 is open** until its own checksum is recorded, so the changes the file sources work makes to scoot's records are added to it, and no build that holds it may run against a real environment.
 
-**Migration 5 adds six columns and a table so far, and lets `load_state.run_id` be NULL,** for a record that an operator wrote and no run did. The columns are nullable, all empty for a pipeline of any other source. The table is [the list of loaded files](#the-list-of-loaded-files). It adds two names stored as values: the source kind `local` and the load state kind `loaded_files`, with its format 1. A pipeline that reads data files records an empty `source_object`, never `a query` and never NULL, so that `status` can tell it from a row whose engine was too old to record one.
+**Migration 5 adds eight columns and a table so far, and lets `load_state.run_id` be NULL,** for a record that an operator wrote and no run did. The columns are nullable, all empty for a pipeline of any other source. The table is [the list of loaded files](#the-list-of-loaded-files). It adds two names stored as values: the source kind `local` and the load state kind `loaded_files`, with its format 1. A pipeline that reads data files records an empty `source_object`, never `a query` and never NULL, so that `status` can tell it from a row whose engine was too old to record one.
 
 **Migration 4 adds columns only:** one with a default, six that are nullable. It builds no index, adds no kind and no format, and adds no name stored as a value. Its values only inform, so no run reads one back.
 
