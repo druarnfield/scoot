@@ -195,6 +195,33 @@ var migrations = [][]string{
 	files_read bigint NULL,
 	files_left_out bigint NULL,
 	rows_dropped bigint NULL`,
+		// The list of loaded files: a row for each data file a target's rows
+		// came from (section 23, ADR 0021). It is load state, written in the
+		// commit that changes the target and never pruned. A file's name is
+		// compared exactly, case included, whatever the database's collation,
+		// and is read by name from SQL: it leads the key after the target.
+		// The key can be wider than an index takes (1,700 bytes): SQL Server
+		// warns of it here, and refuses only a row whose project, target and
+		// name together are. SQL Server compares two names that differ only
+		// in spaces at the end as equal, under any collation: the key takes
+		// one of them, and the second fails the run that reads it.
+		// modified_at is in UTC. etag is S3's alone.
+		`CREATE TABLE _scoot.loaded_files (
+	project nvarchar(128) NOT NULL,
+	target nvarchar(400) NOT NULL,
+	file_name nvarchar(450) COLLATE Latin1_General_100_BIN2 NOT NULL,
+	size_bytes bigint NOT NULL,
+	modified_at datetime2(7) NOT NULL,
+	etag nvarchar(400) NULL,
+	sha256 char(64) NOT NULL,
+	rows_loaded bigint NOT NULL,
+	loaded_at datetime2(3) NOT NULL,
+	run_id nchar(36) NOT NULL,
+	pipeline nvarchar(64) NOT NULL,
+	accepted bit NOT NULL CONSTRAINT df_scoot_loaded_files_accepted DEFAULT 0,
+	accepted_by nvarchar(300) NULL,
+	CONSTRAINT pk_scoot_loaded_files PRIMARY KEY NONCLUSTERED (project, target, file_name)
+)`,
 	},
 }
 

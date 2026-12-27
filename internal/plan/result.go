@@ -92,7 +92,7 @@ func Entry(in Input, d Decision) engine.PipelinePlan {
 		})
 	}
 	if d.Skip == nil {
-		entry.Files = in.Source.Files.result()
+		entry.Files = in.filesResult()
 	}
 	if d.Skip != nil {
 		entry.Outcome = engine.PlanSkipped
@@ -143,19 +143,24 @@ func spelled(declared []string, def *definition.Definition) []string {
 	return def.Spelled(declared)
 }
 
-// result is the listing as a plan's document holds it; nil when there was
-// none. Every matching file is in the file set: nothing leaves one out yet.
-func (f *Files) result() *engine.PlanFiles {
+// filesResult is the listing and the file set as a plan's document holds
+// them; nil when there was no listing. A matching file that is left out is
+// counted and not named.
+func (in Input) filesResult() *engine.PlanFiles {
+	f, set := in.Source.Files, in.FileSet()
 	if f == nil {
 		return nil
 	}
-	out := &engine.PlanFiles{Listed: int64(f.Listed), Matched: int64(f.Matched), Hidden: int64(f.Hidden), FileSet: []engine.PlanFile{}}
-	for _, file := range f.FileSet {
+	out := &engine.PlanFiles{
+		Listed: int64(f.Listed), Matched: int64(f.Matched), Hidden: int64(f.Hidden), Loaded: int64(set.Loaded),
+		Fetched: engine.PlanFetched{Files: int64(set.Hashed), Bytes: set.HashedBytes}, FileSet: []engine.PlanFile{},
+	}
+	for _, file := range set.Read {
 		parts := map[string]string{}
 		for i, name := range f.Parts {
 			parts[name] = file.NameParts[i]
 		}
-		out.FileSet = append(out.FileSet, engine.PlanFile{Name: file.Name, Reason: engine.FileNew, NameParts: parts})
+		out.FileSet = append(out.FileSet, engine.PlanFile{Name: file.Name, Reason: file.Reason, NameParts: parts})
 	}
 	return out
 }

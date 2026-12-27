@@ -26,7 +26,7 @@ func fileOrders() plan.Input {
 				{Name: "units", Type: "int", Nullable: true},
 				{Name: "net", Type: "decimal(18,2)"},
 			},
-			Files: &plan.Files{Pattern: "2026/orders.csv", Under: "2026/", Listed: 3, Matched: 1, FileSet: []plan.File{{Name: "2026/orders.csv"}}},
+			Files: &plan.Files{Pattern: "2026/orders.csv", Under: "2026/", Listed: 3, Matched: 1, Matching: []plan.File{{Name: "2026/orders.csv"}}},
 		},
 		Target: plan.Target{Name: "dw.stg.orders", DatabaseExists: true, SchemaExists: true},
 	}
@@ -107,7 +107,7 @@ func TestNoMatchingFileBlocksSayingHowManyNamesWereListedUnderWhat(t *testing.T)
 		{"", 2, "no data file matches 2026/orders.csv on the source share: 2 names were listed under its root, and none matches"},
 	} {
 		in := fileOrders()
-		in.Source.Files.Under, in.Source.Files.Listed, in.Source.Files.Matched, in.Source.Files.FileSet = c.under, c.listed, 0, nil
+		in.Source.Files.Under, in.Source.Files.Listed, in.Source.Files.Matched, in.Source.Files.Matching = c.under, c.listed, 0, nil
 		d := plan.Decide(in)
 		if d.Block == nil || d.Block.Code != engine.BlockNoMatchingFile || d.Block.Message != c.want {
 			t.Errorf("%d listed under %q: got %+v\nwant no_matching_file: %s", c.listed, c.under, d.Block, c.want)

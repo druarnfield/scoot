@@ -56,3 +56,27 @@ func (p *Pipeline) QuerySHA256() string {
 	sum := sha256.Sum256([]byte(strings.ReplaceAll(p.SQL, "\r\n", "\n")))
 	return hex.EncodeToString(sum[:])
 }
+
+// ReadingSHA256 is the hash of how a pipeline reads its data files (file
+// sources spec #394, section 14): the format and each column the pipeline
+// declares, with its type and whether it may be NULL. The record beside a
+// target's list of loaded files holds it, so that a later run can tell that
+// the loaded files were read another way. It is the SHA-256, as 64
+// lower-case hexadecimal characters, of one line for each, each ended by a
+// line feed: "format" and the format, then for each column, in the order
+// the pipeline lists them, "column", its name, its type as written and
+// "null" or "not null", with one tab between the parts. A key that changes
+// how a file is read is a further line here.
+func (p *Pipeline) ReadingSHA256() string {
+	var text strings.Builder
+	text.WriteString("format\t" + p.File.Format + "\n")
+	for _, c := range p.FileColumns() {
+		null := "not null"
+		if c.Nullable {
+			null = "null"
+		}
+		text.WriteString("column\t" + c.Name + "\t" + c.Type + "\t" + null + "\n")
+	}
+	sum := sha256.Sum256([]byte(text.String()))
+	return hex.EncodeToString(sum[:])
+}

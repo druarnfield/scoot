@@ -159,7 +159,7 @@ func TestStatusHistoryDoesNotWaitForARunThatHoldsTheRecord(t *testing.T) {
 		target := historyOf(t, f, dir, "marked", 0).Target
 		value := "100"
 		if err := state.ReplaceLoadState(ctx, tx, f.Project, target, "marked", "01890000-0000-7000-8000-000000000001",
-			&scootsource.Watermark{Column: "changed", Family: scootsource.FamilyNumber, SourceType: "int", Value: &value}); err != nil {
+			&scootsource.Watermark{Column: "changed", Family: scootsource.FamilyNumber, SourceType: "int", Value: &value}, nil); err != nil {
 			t.Fatal(err)
 		}
 		if err := state.RecordTarget(ctx, tx, state.Target{Project: f.Project, Target: target, Pipeline: "marked", Strategy: "merge", Key: []string{"id"}}, "01890000-0000-7000-8000-000000000001"); err != nil {

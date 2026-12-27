@@ -2,8 +2,13 @@ package extract
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -59,19 +64,32 @@ type Listing struct {
 	// the pattern and do not match: hidden from its wildcards, and left out
 	// by an exception.
 	Matched, Hidden, LeftOut int
-	// FileSet are the data files the extract reads, in the order of their
-	// names.
+	// FileSet are the matching files a name says one thing of, in the order
+	// of their names: the data files the extract reads, unless ReadFiles
+	// names fewer.
 	FileSet []ListedFile
+	// Address is where the files are.
+	Address Address
 	// Ambiguous is how many of the matching names fit the pattern in more
 	// than one way, which are not in the file set, and Unclear the first.
 	Ambiguous int
 	Unclear   *UnclearFile
 }
 
+// Address is where a file source's data files are: its kind and its address
+// down to the root. A local source has no host.
+type Address struct {
+	Kind, Host, Root string
+}
+
 // ListedFile is one data file of a file set, as its listing gave it.
 type ListedFile struct {
 	Name string
 	Size int64
+	// Modified is when it was last modified, and ETag an S3 object's; empty
+	// on any other kind.
+	Modified time.Time
+	ETag     string
 	// NameParts are the texts the pattern's name parts take, in its order.
 	NameParts []string
 }
@@ -93,9 +111,59 @@ type FileRead struct {
 	Took time.Duration
 }
 
+// HashedFile is one data file whose bytes scoot has read, and the listing
+// those bytes were read under: the file was as Size and Modified say from
+// before the first byte to after the last.
+type HashedFile struct {
+	Name     string
+	Size     int64
+	Modified time.Time
+	ETag     string
+	// SHA256 is that of its bytes: 64 hexadecimal characters in lower case.
+	SHA256 string
+	// Rows are the rows it gave the extract; zero for a file that was only
+	// hashed.
+	Rows int64
+}
+
 // listing is an opened source query over data files.
 type listing interface {
 	listed() Listing
+	readFiles(names []string) error
+	hash(ctx context.Context, name string) (HashedFile, error)
+	filesRead() []HashedFile
+}
+
+// ReadFiles has Extract read only the data files named, which are of the
+// listing's file set: the file set as it was decided. It is an error for any
+// other source query.
+func (q *SourceQuery) ReadFiles(names []string) error {
+	query, ok := q.opened.(listing)
+	if !ok {
+		return errors.New("this source query reads no data files")
+	}
+	return query.readFiles(names)
+}
+
+// HashFile reads one data file of the listing to take the SHA-256 of its
+// bytes, and no row of it: what tells a changed file from one whose listing
+// alone moved. A file that changes meanwhile is an error.
+func (q *SourceQuery) HashFile(ctx context.Context, name string) (HashedFile, error) {
+	query, ok := q.opened.(listing)
+	if !ok {
+		return HashedFile{}, errors.New("this source query reads no data files")
+	}
+	return query.hash(ctx, name)
+}
+
+// FilesRead are the data files Extract read, in the order it read them, once
+// it has returned without an error; nil for any other source query.
+func (q *SourceQuery) FilesRead() []HashedFile {
+	query, ok := q.opened.(listing)
+	if !ok {
+		return nil
+	}
+	return query.filesRead()
 }
 
 // Files is what a source query over data files found when it was opened; nil
@@ -129,15 +197,18 @@ func connectLocal(ctx context.Context, db *duck.DB, src *project.Source, lookup 
 	if err := local.Check(ctx); err != nil {
 		return nil, err
 	}
-	return &fileSource{db: db, driver: local, path: local.Path}, nil
+	return &fileSource{db: db, driver: local, path: local.Path, stat: local.Stat, address: Address{Kind: project.SourceLocal, Root: cfg.Root}}, nil
 }
 
 // fileSource is a connected file source of any kind. path is where a data
-// file's bytes are on this machine: where a local source's are.
+// file's bytes are on this machine: where a local source's are. stat is a
+// file's listing now, for a kind whose files are read where they are.
 type fileSource struct {
-	db     *duck.DB
-	driver filesource.Driver
-	path   func(name string) string
+	db      *duck.DB
+	driver  filesource.Driver
+	path    func(name string) string
+	stat    func(name string) (filesource.File, error)
+	address Address
 }
 
 // open lists the names the pattern can match and decides the file set: every
@@ -164,7 +235,8 @@ func (s *fileSource) open(ctx context.Context, q Query, o Options) (opened, erro
 		return nil, err
 	}
 	out := &listedFiles{source: s, query: *q.Files, progress: o.Progress, found: pick(files, pattern, except)}
-	out.found.Under = under
+	out.found.Under, out.found.Address = under, s.address
+	out.set = out.found.FileSet
 	for _, c := range q.Files.Columns {
 		out.declared = append(out.declared, source.Column{Name: c.Name, Type: c.Type, Nullable: c.Nullable})
 	}
@@ -196,7 +268,7 @@ func pick(files []filesource.File, pattern *filepattern.Pattern, except []*filep
 			}
 		default:
 			found.Matched++
-			found.FileSet = append(found.FileSet, ListedFile{Name: f.Name, Size: f.Size, NameParts: m.Values})
+			found.FileSet = append(found.FileSet, ListedFile{Name: f.Name, Size: f.Size, Modified: f.Modified, ETag: f.ETag, NameParts: m.Values})
 		}
 	}
 	return found
@@ -215,6 +287,10 @@ type listedFiles struct {
 	progress Progress
 	found    Listing
 	declared []source.Column
+	// set are the data files the extract reads, and was read those it has
+	// read, each with its hash and its rows.
+	set     []ListedFile
+	wasRead []HashedFile
 }
 
 // columns are the columns the pipeline declares, each one's Type the SQL
@@ -222,6 +298,23 @@ type listedFiles struct {
 func (l *listedFiles) columns() []source.Column { return l.declared }
 
 func (l *listedFiles) listed() Listing { return l.found }
+
+func (l *listedFiles) filesRead() []HashedFile { return l.wasRead }
+
+// readFiles narrows what the extract reads to the files named.
+func (l *listedFiles) readFiles(names []string) error {
+	var set []ListedFile
+	for _, f := range l.found.FileSet {
+		if slices.Contains(names, f.Name) {
+			set = append(set, f)
+		}
+	}
+	if len(set) != len(names) {
+		return fmt.Errorf("%d data files were to be read and the listing has %d of them", len(names), len(set))
+	}
+	l.set = set
+	return nil
+}
 
 func (l *listedFiles) close() (reusable bool) { return true }
 
@@ -232,7 +325,8 @@ const shownUnfit = 5
 // the order of their names. A value that does not fit fails the read only
 // once every file is read, so that one run reports them all.
 func (l *listedFiles) extract(ctx context.Context, duckTable string) (int64, error) {
-	set := l.found.FileSet
+	set := l.set
+	l.wasRead = nil
 	switch {
 	case len(set) == 0:
 		return 0, fmt.Errorf("no data file matches %s", l.query.Pattern)
@@ -273,8 +367,103 @@ func (l *listedFiles) extract(ctx context.Context, duckTable string) (int64, err
 }
 
 // read reads one data file into a new table, which has the columns the
-// pipeline declares.
+// pipeline declares. Its bytes are hashed first, in one more read, and it
+// must be as it was then when the reader is done (ADR 0020).
 func (l *listedFiles) read(ctx context.Context, f ListedFile, duckTable string) (int64, error) {
+	hashed, err := l.hashed(ctx, f.Name)
+	if err != nil {
+		return 0, err
+	}
+	rows, err := l.readRows(ctx, f, duckTable)
+	if ctx.Err() != nil {
+		return 0, err
+	}
+	// Asked first: what a file that was being written gave the reader is
+	// no finding about the file.
+	if moved := l.unmoved(hashed); moved != nil {
+		if err == nil {
+			// Best effort: the table goes with the DuckDB if this fails.
+			_, _ = l.source.db.ExecContext(context.WithoutCancel(ctx), "DROP TABLE IF EXISTS "+sqltext.DuckName(duckTable))
+		}
+		return 0, moved
+	}
+	if err != nil {
+		return 0, err
+	}
+	hashed.Rows = rows
+	l.wasRead = append(l.wasRead, hashed)
+	return rows, nil
+}
+
+// hash hashes one data file and reads no row of it.
+func (l *listedFiles) hash(ctx context.Context, name string) (HashedFile, error) {
+	hashed, err := l.hashed(ctx, name)
+	if err != nil {
+		return HashedFile{}, err
+	}
+	return hashed, l.unmoved(hashed)
+}
+
+// hashed takes a data file's listing and then the SHA-256 of its bytes.
+func (l *listedFiles) hashed(ctx context.Context, name string) (HashedFile, error) {
+	before, err := l.source.stat(name)
+	if err != nil {
+		return HashedFile{}, fmt.Errorf("the data file %w", err)
+	}
+	file, err := os.Open(l.source.path(name))
+	if err != nil {
+		return HashedFile{}, fmt.Errorf("the data file %s could not be opened: %w", name, pathless(err))
+	}
+	defer file.Close()
+	sum := sha256.New()
+	if _, err := io.Copy(sum, cancelled{ctx, file}); err != nil {
+		if ctx.Err() != nil {
+			return HashedFile{}, context.Cause(ctx)
+		}
+		return HashedFile{}, fmt.Errorf("the data file %s could not be read: %w", name, pathless(err))
+	}
+	return HashedFile{Name: name, Size: before.Size, Modified: before.Modified, ETag: before.ETag, SHA256: hex.EncodeToString(sum.Sum(nil))}, nil
+}
+
+// unmoved is nil when a data file's listing is still what it was when it was
+// hashed, and otherwise the failure of a file that changed while it was read.
+func (l *listedFiles) unmoved(hashed HashedFile) error {
+	after, err := l.source.stat(hashed.Name)
+	if err != nil {
+		return fmt.Errorf("the data file %s changed while it was read: %w", hashed.Name, err)
+	}
+	if after.Size == hashed.Size && after.Modified.Equal(hashed.Modified) && after.ETag == hashed.ETag {
+		return nil
+	}
+	const stamp = "2006-01-02 15:04:05.000000 UTC"
+	return fmt.Errorf("the data file %s changed while it was read: it was %s, modified at %s, before and %s, modified at %s, after; nothing of it is loaded: run again once it is whole",
+		hashed.Name, numtext.Count(hashed.Size, "byte"), hashed.Modified.UTC().Format(stamp), numtext.Count(after.Size, "byte"), after.Modified.UTC().Format(stamp))
+}
+
+// pathless is an error of the file system without the path it repeats.
+func pathless(err error) error {
+	var in *fs.PathError
+	if errors.As(err, &in) {
+		return in.Err
+	}
+	return err
+}
+
+// cancelled reads a file until its context is done.
+type cancelled struct {
+	ctx  context.Context
+	from io.Reader
+}
+
+func (c cancelled) Read(p []byte) (int, error) {
+	if err := c.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return c.from.Read(p)
+}
+
+// readRows has the format's reader read one data file into a new table.
+func (l *listedFiles) readRows(ctx context.Context, f ListedFile, duckTable string) (int64, error) {
 	read := fileread.Read{
 		Format: l.query.Format,
 		Files:  []fileread.DataFile{{Name: f.Name, Path: l.source.path(f.Name), Size: f.Size}},

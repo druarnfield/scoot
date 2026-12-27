@@ -163,6 +163,9 @@ type FileReason string
 const (
 	// FileNew is a matching file that is not a loaded file.
 	FileNew FileReason = "new"
+	// FileChanged is a loaded file whose bytes are no longer those that were
+	// loaded.
+	FileChanged FileReason = "changed"
 )
 
 // PlanSweep is what a sweep would do to one pipeline.
@@ -307,6 +310,10 @@ const (
 	// from another source, table or query, so the rows the change brings in
 	// below it are not read.
 	WarnSourceChanged WarningCode = "source_changed"
+	// WarnSameContentLoaded is a data file an append loaded under a new name
+	// whose content a loaded file already has. Only a run gives it: a plan
+	// does not look for loaded content under a new name.
+	WarnSameContentLoaded WarningCode = "same_content_loaded"
 )
 
 // Block says why a pipeline cannot run. Its code is one of the block codes.

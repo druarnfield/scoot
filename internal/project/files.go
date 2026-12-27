@@ -106,11 +106,15 @@ func (c check) noFiles(file *PipelineFile, source *Source) {
 	}
 }
 
-// fileStrategy checks the strategy of a pipeline that reads data files. The
-// others need the list of loaded files, which is not yet built.
+// fileStrategies are the strategies built for a pipeline that reads data
+// files: full reads every matching file, and append leaves the loaded files
+// out. merge and group_replace over a file set are not yet built.
+var fileStrategies = []string{StrategyFull, StrategyAppend}
+
+// fileStrategy checks the strategy of a pipeline that reads data files.
 func (c check) fileStrategy(file *PipelineFile) {
-	if file.Has("strategy") && slices.Contains(strategies, file.Strategy) && file.Strategy != StrategyFull {
-		c.add(file.At("strategy"), "strategy: %s is not yet built for a pipeline that reads data files: only %s is", file.Strategy, StrategyFull)
+	if file.Has("strategy") && slices.Contains(strategies, file.Strategy) && !slices.Contains(fileStrategies, file.Strategy) {
+		c.add(file.At("strategy"), "strategy: %s is not yet built for a pipeline that reads data files: only %s are", file.Strategy, keyList(fileStrategies))
 		return
 	}
 	c.strategy(file, false)

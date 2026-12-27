@@ -457,6 +457,7 @@ func (f *Fixture) drop() {
 		{"targets", "project = " + project},
 		{"definition_history", "project = " + project},
 		{"load_state", "project = " + project},
+		{"loaded_files", "project = " + project},
 		{"runs", "project = " + project},
 	} {
 		stmts = append(stmts, fmt.Sprintf("IF OBJECT_ID(N'_scoot.%s') IS NOT NULL DELETE FROM _scoot.%s WHERE %s", rows.table, rows.table, rows.where))

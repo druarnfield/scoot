@@ -76,19 +76,50 @@ type Files struct {
 	// them match. Hidden and LeftOut are those that fit the pattern and do
 	// not match: hidden from its wildcards, and left out by except.
 	Listed, Matched, Hidden, LeftOut int
-	// FileSet are the data files a run reads, in the order of their names.
-	FileSet []File
+	// Matching are the matching files a name says one thing of, in the order
+	// of their names. Which of them a run reads is the decision's: FileSet.
+	Matching []File
 	// Ambiguous is how many of the matching names fit the pattern in more
 	// than one way, and Unclear the first of them; nil when there is none.
 	Ambiguous int
 	Unclear   *UnclearFile
+	// List is the target's list of loaded files, by name; nil when the
+	// target has none, which is not a list with no file in it.
+	List map[string]LoadedFile
+	// Unhashed says why a loaded file whose listing moved could not be
+	// hashed; empty when each was, and when none was asked.
+	Unhashed string
 }
 
-// File is one data file of a file set.
+// File is one matching file, as its listing gave it.
 type File struct {
 	Name string
 	// NameParts are the texts the pattern's name parts take, in its order.
 	NameParts []string
+	// Size, Modified and ETag are its listing. ETag is an S3 object's.
+	Size     int64
+	Modified time.Time
+	ETag     string
+	// SHA256 is that of its bytes, where they were read to tell whether a
+	// loaded file changed; empty for a file that was not hashed.
+	SHA256 string
+}
+
+// LoadedFile is what a target's list of loaded files holds of one data file:
+// the listing when it was read, the SHA-256 of its bytes and its rows.
+type LoadedFile struct {
+	Size     int64
+	Modified time.Time
+	ETag     string
+	SHA256   string
+	Rows     int64
+}
+
+// moved says a matching file's listing is no longer the one recorded, so
+// that only its bytes say whether it changed (ADR 0021). The times are
+// compared as the list keeps them.
+func (l LoadedFile) moved(f File) bool {
+	return l.Size != f.Size || l.ETag != f.ETag || !source.ListingTime(l.Modified).Equal(source.ListingTime(f.Modified))
 }
 
 // UnclearFile is a data file whose name fits the file pattern in more than
@@ -237,6 +268,10 @@ type Decision struct {
 	// ReadsNothing says the file set is empty, and that this is no failure: a
 	// run succeeds, changes nothing and creates no target.
 	ReadsNothing bool
+	// Files is the file set of a pipeline that reads data files, and what
+	// becomes of its list of loaded files; nil for any other pipeline, and
+	// when the pipeline is blocked or skipped before its target is decided.
+	Files *FileSet
 	// FirstRun says the run would create the target.
 	FirstRun bool
 	// CreatesSchema says the run would create the target's schema.
@@ -359,15 +394,159 @@ func unclearFiles(src Source) Decision {
 	return Decision{}
 }
 
-// orNothing is the decision made from the target, unless the pipeline reads
-// data files and its file set is empty: there is then nothing to read, and
-// whatever the target is it stays. What blocks or skips every run of the
-// pipeline does so to this one too.
-func (s Source) orNothing(d Decision) Decision {
-	if s.Files == nil || len(s.Files.FileSet) > 0 || d.Block != nil || d.Skip != nil {
+// FileSet is which matching files a run reads, decided from the target's
+// list of loaded files and the strategy (file sources spec #394, sections 14
+// and 15).
+type FileSet struct {
+	// Read are the data files a run reads, in the order of their names, each
+	// with why.
+	Read []PlannedFile
+	// Loaded is how many matching files are left out as loaded files.
+	Loaded int
+	// Relisted are those of them whose listing has moved and whose bytes have
+	// not: a run records their listing as it is now, and loads nothing of
+	// them.
+	Relisted []File
+	// Hashed is how many matching files were read to tell whether they
+	// changed, and HashedBytes their sizes together.
+	Hashed      int
+	HashedBytes int64
+	// Replaces says a run's files become the whole list: every matching file
+	// is read, or the target has no list yet.
+	Replaces bool
+}
+
+// PlannedFile is one data file of a file set, and why a run reads it.
+type PlannedFile struct {
+	File
+	Reason engine.FileReason
+}
+
+// Names are the names of the data files a run reads.
+func (s *FileSet) Names() []string {
+	names := make([]string, len(s.Read))
+	for i, file := range s.Read {
+		names[i] = file.Name
+	}
+	return names
+}
+
+// changed are the names of the changed files of the set.
+func (s *FileSet) changed() []string {
+	var names []string
+	for _, file := range s.Read {
+		if file.Reason == engine.FileChanged {
+			names = append(names, file.Name)
+		}
+	}
+	return names
+}
+
+// readsEveryFile says a run of the pipeline reads every matching file,
+// whatever the list of loaded files holds: a full pipeline and a full
+// refresh, which replace every row of the target.
+func (in Input) readsEveryFile() bool {
+	return in.Strategy == project.StrategyFull || in.FullRefresh && !in.Protected
+}
+
+// FilesToHash are the matching files only their bytes decide: each is the
+// place in Source.Files.Matching of a file the list holds under a listing
+// that has moved. Whoever gathers the facts hashes them, and gives each its
+// SHA256. There is none where every matching file is read.
+func (in Input) FilesToHash() []int {
+	files := in.Source.Files
+	if files == nil || in.readsEveryFile() {
+		return nil
+	}
+	var places []int
+	for i, file := range files.Matching {
+		if loaded, known := files.List[file.Name]; known && loaded.moved(file) {
+			places = append(places, i)
+		}
+	}
+	return places
+}
+
+// FileSet decides the file set from the listing and the list of loaded files
+// alone; nil for a pipeline with no listing. Decide gives the same one,
+// unless something else blocks or skips the pipeline first.
+func (in Input) FileSet() *FileSet {
+	files := in.Source.Files
+	if files == nil {
+		return nil
+	}
+	every := in.readsEveryFile()
+	set := &FileSet{Replaces: every || files.List == nil}
+	for _, file := range files.Matching {
+		if file.SHA256 != "" {
+			set.Hashed++
+			set.HashedBytes += file.Size
+		}
+		loaded, known := files.List[file.Name]
+		switch {
+		case every || !known:
+			// Under a full pipeline every file is read as a new one is: the
+			// list says nothing of what a run does.
+			set.Read = append(set.Read, PlannedFile{File: file, Reason: engine.FileNew})
+		case !loaded.moved(file):
+			set.Loaded++
+		case file.SHA256 == loaded.SHA256:
+			set.Loaded++
+			set.Relisted = append(set.Relisted, file)
+		default:
+			set.Read = append(set.Read, PlannedFile{File: file, Reason: engine.FileChanged})
+		}
+	}
+	return set
+}
+
+// shownChanged is how many changed files a block names before it counts the
+// rest.
+const shownChanged = 10
+
+// files gives the decision made from the target its file set, where the
+// pipeline reads data files, and blocks for what the list of loaded files
+// shows: a loaded file that could not be hashed, a changed file under append
+// and a target with rows and no list. With an empty file set there is nothing
+// to read, and whatever the target is it stays. What blocks or skips every
+// run of the pipeline does so to this one too.
+func (in Input) files(d Decision) Decision {
+	set := in.FileSet()
+	if set == nil || d.Block != nil || d.Skip != nil {
 		return d
 	}
-	return Decision{ReadsNothing: true}
+	files, t := in.Source.Files, in.Target
+	switch changed := set.changed(); {
+	case files.Unhashed != "":
+		return blocked(engine.FailExtractFailed,
+			"a loaded file of %s whose listing has moved could not be read to see whether it changed: %s", in.Pipeline, files.Unhashed)
+	case len(changed) > 0 && in.Strategy == project.StrategyAppend:
+		named := strings.Join(changed[:min(len(changed), shownChanged)], ", ")
+		if more := len(changed) - shownChanged; more > 0 {
+			named += " and " + numtext.Grouped(more) + " more"
+		}
+		count, its := "1 loaded file", "its rows are"
+		if len(changed) > 1 {
+			count, its = numtext.Count(len(changed), "loaded file"), "their rows are"
+		}
+		return blocked(engine.BlockChangedFile,
+			"%s changed on the source %s since scoot loaded %s: %s; %s in the target and an append pipeline cannot take them back, so nothing is loaded: put back the bytes that were loaded, or run with --full-refresh to load %s again from the files that match now",
+			count, in.Source.Name, t.Name, named, its, t.Name)
+	case len(changed) > 0:
+		// No strategy but append is built for a file set that leaves loaded
+		// files out, and validate refuses the others by name.
+		return blocked(engine.BlockChangedFile, "%s of %s changed since they were loaded, and strategy: %s cannot read a changed file again yet",
+			numtext.Count(len(changed), "loaded file"), in.Pipeline, in.Strategy)
+	case files.List == nil && !in.readsEveryFile() && t.Managed && t.TableExists && (t.Rows == nil || *t.Rows > 0):
+		return blocked(engine.BlockLoadedFilesMissing,
+			"%s has %s and no list of loaded files, so scoot cannot tell which data files they came from, and every matching file would load again: run with --full-refresh to load it from the files that match now",
+			t.Name, held(t))
+	}
+	if len(set.Read) == 0 {
+		return Decision{ReadsNothing: true, Files: set}
+	}
+	d.Files = set
+	return d
 }
 
 // ambiguousName names the first data file whose name can be read in more than
@@ -542,7 +721,7 @@ func decide(in Input) Decision {
 		}
 	}
 	if d.Block == nil {
-		d = src.orNothing(decideTarget(in, def, key))
+		d = in.files(decideTarget(in, def, key))
 		d.startAt(in, watermark)
 		d.reread(in)
 		d.sweep(in)

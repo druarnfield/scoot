@@ -35,6 +35,9 @@ type Loaded struct {
 	Key []string
 	// Watermark is nil when none is recorded and when the record is damaged.
 	Watermark *RecordedWatermark
+	// Files is the record beside the list of loaded files; nil when the
+	// target has no list, and when the record is damaged.
+	Files *FilesSource
 	// Damage says which record cannot be read and why; empty when all can.
 	Damage string
 	// Held is true when a transaction holds one of the records and has not
@@ -55,6 +58,13 @@ type RecordedWatermark struct {
 // is not waited for, and Held says so. Where reads take no locks
 // (READ_COMMITTED_SNAPSHOT) it reads what that transaction found. It writes
 // nothing.
+// ReadAllLoadState reads every kind of load state a target has, as
+// ReadLoadState reads its watermark: a record this engine cannot read is
+// Damage, and nothing else is then filled. It writes nothing.
+func ReadAllLoadState(ctx context.Context, r mssql.Executor, project, target string) (Loaded, error) {
+	return readLoadState(ctx, r, loadStateOf(project, target))
+}
+
 func ReadLoaded(ctx context.Context, r mssql.Executor, project, target string) (Loaded, error) {
 	read, err := readLoadState(ctx, r, loadStateOf(project, target, "NOWAIT"))
 	var recorded *Target
@@ -82,6 +92,15 @@ func readLoadState(ctx context.Context, r mssql.Executor, from string) (Loaded, 
 	var damaged []string
 	for _, row := range rows {
 		kind := mssql.String(row[0])
+		if kind == kindLoadedFiles {
+			read, unreadable := ReadFilesSource(mssql.Int(row[1]), mssql.String(row[2]))
+			if unreadable != nil {
+				damaged = append(damaged, "the record of its loaded files cannot be read: "+unreadable.Error())
+				continue
+			}
+			out.Files = &read
+			continue
+		}
 		if kind != kindWatermark {
 			damaged = append(damaged, fmt.Sprintf("it has a record of the kind %q, which this engine does not know", kind))
 			continue
@@ -100,27 +119,40 @@ func readLoadState(ctx context.Context, r mssql.Executor, from string) (Loaded, 
 }
 
 // ReplaceLoadState leaves a target with only the load state a successful
-// pipeline run vouches for: the watermark, or none when it is nil. Whatever
+// pipeline run vouches for: the watermark, or none when it is nil, and the
+// record beside the list of loaded files, or none when it is nil. Whatever
 // else is recorded for the target goes, whatever its kind. It is run inside
 // the control transaction, under the target's lock and after HoldVersion.
-func ReplaceLoadState(ctx context.Context, r mssql.Executor, project, target, pipeline, runID string, w *source.Watermark) error {
+func ReplaceLoadState(ctx context.Context, r mssql.Executor, project, target, pipeline, runID string, w *source.Watermark, files *FilesSource) error {
 	// A DELETE takes no FORCESEEK: the key's index is named, which is then
 	// sought in.
 	if _, err := r.Exec(ctx, fmt.Sprintf("DELETE s FROM _scoot.load_state AS s WITH (INDEX (pk_scoot_load_state)) WHERE s.project = %s AND s.target = %s",
 		lit(project), lit(strings.ToLower(target)))); err != nil {
 		return err
 	}
-	if w == nil {
-		return nil
-	}
-	document, err := w.Document()
-	if err != nil {
+	write := func(kind string, format int, document string) error {
+		_, err := r.Exec(ctx, fmt.Sprintf(`INSERT INTO _scoot.load_state (project, target, kind, format, document, pipeline, run_id, written_at)
+VALUES (%s, %s, %s, %d, %s, %s, %s, SYSUTCDATETIME())`,
+			lit(project), lit(strings.ToLower(target)), lit(kind), format, lit(document), lit(pipeline), lit(runID)))
 		return err
 	}
-	_, err = r.Exec(ctx, fmt.Sprintf(`INSERT INTO _scoot.load_state (project, target, kind, format, document, pipeline, run_id, written_at)
-VALUES (%s, %s, %s, %d, %s, %s, %s, SYSUTCDATETIME())`,
-		lit(project), lit(strings.ToLower(target)), lit(kindWatermark), source.WatermarkFormat, lit(document), lit(pipeline), lit(runID)))
-	return err
+	if w != nil {
+		document, err := w.Document()
+		if err != nil {
+			return err
+		}
+		if err := write(kindWatermark, source.WatermarkFormat, document); err != nil {
+			return err
+		}
+	}
+	if files != nil {
+		document, err := files.Document()
+		if err != nil {
+			return err
+		}
+		return write(kindLoadedFiles, FilesSourceFormat, document)
+	}
+	return nil
 }
 
 // loadStateOf is the FROM and WHERE of a target's load state, always found
