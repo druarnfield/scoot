@@ -111,9 +111,12 @@ func (r Read) Into(ctx context.Context, db *duck.DB, duckTable string) (int64, e
 	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	reader := &csvReader{ctx: ctx, cancel: cancel, db: db, read: r, columns: converted}
-	defer reader.close()
-	return tablefunc.Run(ctx, db, tablefunc.Statement{Table: duckTable, Select: strings.Join(selected, ", ")}, into, reader)
+	converting, err := convertingOn(ctx, db)
+	if err != nil {
+		return 0, err
+	}
+	reader := &csvReader{ctx: ctx, cancel: cancel, db: db, read: r, columns: converted, converting: converting}
+	return tablefunc.RunFilled(ctx, db, tablefunc.Statement{Table: duckTable, Select: strings.Join(selected, ", ")}, into, reader)
 }
 
 // handed is the column of the table function a converted column is handed

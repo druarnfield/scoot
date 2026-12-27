@@ -84,6 +84,14 @@ func (db *DB) MemoryLimit(ctx context.Context) (string, error) {
 	return limit, err
 }
 
+// Threads is how many threads DuckDB runs a statement on: its own setting,
+// which is the machine's cores unless something lowered it.
+func (db *DB) Threads(ctx context.Context) (int, error) {
+	var threads int
+	err := db.QueryRowContext(ctx, "SELECT current_setting('threads')").Scan(&threads)
+	return threads, err
+}
+
 func firstLine(err error) string {
 	line, _, _ := strings.Cut(err.Error(), "\n")
 	return line
