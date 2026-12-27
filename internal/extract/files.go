@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/druarnfield/scoot/internal/definition"
@@ -13,7 +12,6 @@ import (
 	"github.com/druarnfield/scoot/internal/filepattern"
 	"github.com/druarnfield/scoot/internal/fileread"
 	"github.com/druarnfield/scoot/internal/filesource"
-	"github.com/druarnfield/scoot/internal/numtext"
 	"github.com/druarnfield/scoot/internal/project"
 	"github.com/druarnfield/scoot/internal/source"
 	"github.com/druarnfield/scoot/internal/sqltext"
@@ -38,13 +36,18 @@ type Files struct {
 	// Columns are the columns the pipeline declares. The extract has them in
 	// this order, and after them a column for each name part of the pattern.
 	Columns []FileColumn
+	// Block are the keys given once in the format's block for every column
+	// (ADR 0026).
+	Block fileread.Block
 }
 
 // FileColumn is one column a pipeline declares for its data files: its name,
-// its SQL Server type as the pipeline writes it, and whether it may be NULL.
+// its SQL Server type as the pipeline writes it, whether it may be NULL, and
+// its own keys of how its values are written.
 type FileColumn struct {
 	Name, Type string
 	Nullable   bool
+	Keys       fileread.Keys
 }
 
 // Listing is what opening a source query over data files found.
@@ -225,9 +228,6 @@ func (l *listedFiles) listed() Listing { return l.found }
 
 func (l *listedFiles) close() (reusable bool) { return true }
 
-// shownUnfit is how many data files a failure reports the values of.
-const shownUnfit = 5
-
 // extract reads the file set into the table, one data file after another in
 // the order of their names. A value that does not fit fails the read only
 // once every file is read, so that one run reports them all.
@@ -247,15 +247,20 @@ func (l *listedFiles) extract(ctx context.Context, duckTable string) (int64, err
 		_, _ = l.source.db.ExecContext(context.WithoutCancel(ctx), "DROP TABLE IF EXISTS "+sqltext.DuckName(table))
 	}
 	var rows int64
-	var unfit unfitFiles
+	// What does not fit is gathered over the whole file set, and only then
+	// fails the extract.
+	var unfit *fileread.MisfitError
 	for i, f := range set {
 		n, err := l.read(ctx, f, one)
 		var misfit *fileread.MisfitError
 		if errors.As(err, &misfit) {
-			unfit.add(misfit)
+			if unfit == nil {
+				unfit = &fileread.MisfitError{}
+			}
+			unfit.Add(misfit)
 			continue
 		}
-		if err == nil && unfit.files == 0 {
+		if err == nil && unfit == nil {
 			err = l.move(ctx, one, duckTable, f, i == 0)
 		}
 		drop(one)
@@ -265,9 +270,16 @@ func (l *listedFiles) extract(ctx context.Context, duckTable string) (int64, err
 		}
 		rows += n
 	}
-	if unfit.files > 0 {
+	if unfit != nil {
 		drop(duckTable)
-		return 0, unfit.of(len(set))
+		// Every file was read, those whose values all fitted too, and the
+		// columns are reported in the pipeline's order.
+		unfit.Files = len(set)
+		place := func(name string) int {
+			return slices.IndexFunc(l.query.Columns, func(c FileColumn) bool { return c.Name == name })
+		}
+		slices.SortStableFunc(unfit.Columns, func(a, b fileread.ColumnMisfits) int { return place(a.Name) - place(b.Name) })
+		return 0, unfit
 	}
 	return rows, nil
 }
@@ -278,9 +290,10 @@ func (l *listedFiles) read(ctx context.Context, f ListedFile, duckTable string) 
 	read := fileread.Read{
 		Format: l.query.Format,
 		Files:  []fileread.DataFile{{Name: f.Name, Path: l.source.path(f.Name), Size: f.Size}},
+		Block:  l.query.Block,
 	}
 	for _, c := range l.query.Columns {
-		read.Columns = append(read.Columns, fileread.Column{Name: c.Name, Type: c.Type, Nullable: c.Nullable})
+		read.Columns = append(read.Columns, fileread.Column{Name: c.Name, Type: c.Type, Nullable: c.Nullable, Keys: c.Keys})
 	}
 	if finished := l.progress.FileFinished; finished != nil {
 		read.FileFinished = func(f fileread.Finished) {
@@ -310,36 +323,4 @@ func (l *listedFiles) move(ctx context.Context, from, into string, f ListedFile,
 		return fmt.Errorf("the rows of the data file %s could not be added to the extract: %w", f.Name, err)
 	}
 	return nil
-}
-
-// unfitFiles gathers the values that did not fit, data file by data file.
-type unfitFiles struct {
-	files   int
-	values  int64
-	reports []string
-}
-
-func (u *unfitFiles) add(m *fileread.MisfitError) {
-	u.files++
-	u.values += m.Values
-	if len(u.reports) < shownUnfit {
-		u.reports = append(u.reports, m.Error())
-	}
-}
-
-// of is the failure of a file set of this many data files.
-func (u *unfitFiles) of(read int) error {
-	if read == 1 {
-		return errors.New(u.reports[0])
-	}
-	do := "do"
-	if u.values == 1 {
-		do = "does"
-	}
-	report := fmt.Sprintf("%s in %d of the %s read %s not fit. %s",
-		numtext.Count(u.values, "value"), u.files, numtext.Count(read, "data file"), do, strings.Join(u.reports, " "))
-	if more := u.files - len(u.reports); more > 0 {
-		report += fmt.Sprintf(" And so in %s.", numtext.Count(more, "more data file"))
-	}
-	return errors.New(report)
 }

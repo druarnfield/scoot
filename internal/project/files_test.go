@@ -157,10 +157,6 @@ func TestAPipelineThatReadsDataFiles(t *testing.T) {
 			replaced(t, shareOrders, "units: int", "units: {type: varbinary(max)}"),
 			[]string{":6: type: varbinary(max) is in no family of types a csv value is read as: binary and varbinary are refused"},
 		},
-		"uniqueidentifier": {
-			replaced(t, shareOrders, "units: int", "units: uniqueidentifier"),
-			[]string{":6: type: uniqueidentifier is not yet built for a csv column"},
-		},
 		"a path from the top": {
 			replaced(t, shareOrders, "2026/orders.csv", "/mnt/sales/orders.csv"),
 			[]string{`:2: files: "/mnt/sales/orders.csv" starts with /: a file's name is written from the source's root`},

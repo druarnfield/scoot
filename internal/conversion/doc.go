@@ -9,6 +9,8 @@
 //
 // It is pure: it imports neither DuckDB nor a driver, and reads no file.
 //
-// So far it takes what needs no key: text, plain numbers, ISO dates and
-// times, and the fixed words for yes and no.
+// It takes a value that arrives as text: with nothing declared, what can be
+// read one way, and with a column's keys or its format block's (Keys, Block)
+// what they say. A stored value of another kind, as a workbook's cell holds
+// one, gets an entry of its own beside Field.
 package conversion

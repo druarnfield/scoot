@@ -15,6 +15,12 @@ type Spec struct {
 	// Type is a SQL Server type as T-SQL writes it, from the fixed list of
 	// types scoot can write.
 	Type string
+	// NotNull says the column is declared nullable: false: a value that is
+	// NULL does not fit it.
+	NotNull bool
+	// Keys are the column's own, and Block the keys of its format's block.
+	Keys
+	Block Block
 }
 
 // Holds says how a Column holds its values, and so which of its methods
@@ -54,6 +60,7 @@ const (
 	famStamp
 	famTime
 	famBit
+	famUUID
 )
 
 // storage says which slice holds a column's values.
@@ -79,18 +86,6 @@ type Place struct {
 }
 
 func (p Place) String() string { return fmt.Sprintf("record %d", p.Record) }
-
-// Misfit is one value that did not fit its column's type.
-type Misfit struct {
-	// File is the data file's name, and Place where the value is in it.
-	File  string
-	Place Place
-	// Value is the value as the file holds it, cut at 60 characters.
-	Value string
-	// Reason says why it does not fit, as the rest of a sentence that
-	// starts with the value: "is not a number".
-	Reason string
-}
 
 // Column is the values of one declared column, a slot a row, and what did
 // not fit. A value that does not fit takes a NULL's slot. It is not safe for
@@ -127,6 +122,21 @@ type Column struct {
 	// fraction is the digits of a second a date and time type holds.
 	fraction int
 	scratch  [64]byte
+
+	// What the declaration's keys say. Each is read and never written once
+	// the column is made, so the copies Another makes share them.
+	notNull bool
+	// nulls are the null words, trimmed.
+	nulls [][]byte
+	// keys are the keys in force, the block's where the column gave none,
+	// and those its type does not take left out.
+	keys Keys
+	num  numberRules
+	// durUnit is the microseconds in a duration's unit; 0 for a column that
+	// is not one.
+	durUnit int64
+	formats []*format
+	yes, no [][]byte
 }
 
 // Int128 is a signed 128-bit integer, laid out as DuckDB's hugeint is.
@@ -142,9 +152,22 @@ func (v Int128) Big() *big.Int {
 }
 
 // NewColumn checks a declaration and makes its column. The error is of a
-// type a value that arrives as text cannot be read as.
+// type a value that arrives as text cannot be read as, or the first Problem
+// of its keys.
 func NewColumn(spec Spec) (*Column, error) {
-	t, err := definition.ParseWritableType(spec.Type)
+	c, err := typed(spec.Type)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.declare(spec); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+// typed is a column of a type, with no key declared.
+func typed(written string) (*Column, error) {
+	t, err := definition.ParseWritableType(written)
 	if err != nil {
 		return nil, err
 	}
@@ -185,6 +208,8 @@ func NewColumn(spec Spec) (*Column, error) {
 		if !t.Max {
 			c.length = t.Args[0]
 		}
+	case "uniqueidentifier":
+		c.fam, c.store = famUUID, inArena
 	default:
 		return nil, fmt.Errorf("%s is in no family of types a value that arrives as text is read as", t)
 	}
@@ -262,8 +287,14 @@ func (c *Column) NextBatch() {
 func (c *Column) From(file string) { c.file = file }
 
 // Misfits are how many values did not fit since NewColumn, and the first
-// Kept of them.
-func (c *Column) Misfits() (count int64, first []Misfit) { return c.failed, c.failures }
+// Kept of them, each with the key that would have made it fit where trying
+// one found it.
+func (c *Column) Misfits() (count int64, first []Misfit) {
+	for i := range c.failures {
+		c.failures[i].Key = c.key(&c.failures[i])
+	}
+	return c.failed, c.failures
+}
 
 // slot starts the next row and says whether it holds a value.
 func (c *Column) slot(valid uint64) {
@@ -312,18 +343,58 @@ func (c *Column) putBool(v bool) why {
 	return fits
 }
 
+// The entries. Each takes a value of one kind as its data file holds it and
+// appends one row: the value, a NULL, or a NULL that is counted as a value
+// that did not fit. None stops at a failure, and none keeps what it is given.
+//
+// Text is the one kind so far. A stored value of another kind (a number, a
+// date or a boolean of a workbook's cell) gets an entry of its own beside
+// Field, which works out its own reason and hands it to settle, and so
+// leaves the rules of text as they are.
+
 // Field appends one field of a CSV file that is there, a quoted empty one
-// included: its value, a NULL, or a value that does not fit, which is
-// counted. It never stops at a failure. raw is not kept.
+// included. Text lands as written, with its spaces.
 func (c *Column) Field(raw []byte, at Place) {
-	w := c.addField(raw)
-	if w == fits {
-		return
-	}
+	c.settle(c.addText(raw, true), text{raw: raw, spaced: true}, at)
+}
+
+// Absent appends a value that is not there, as an unquoted empty value of a
+// CSV file is not: a NULL, which a column declared nullable: false does not
+// take.
+func (c *Column) Absent(at Place) {
 	c.Null()
-	if w != isNull {
-		c.fail(raw, at, w)
+	if c.notNull {
+		c.fail(text{absent: true}, at, whyAbsent)
 	}
+}
+
+// text is a value that arrived as text, kept for as long as it takes to
+// report it.
+type text struct {
+	raw []byte
+	// spaced says the text lands with its spaces, as a CSV field does.
+	spaced bool
+	// absent says there was no value at all.
+	absent bool
+}
+
+// settle ends the row an entry began: w is what became of the value.
+func (c *Column) settle(w why, v text, at Place) {
+	switch w {
+	case fits:
+		return
+	case isNull, isNullWord:
+		c.Null()
+		if !c.notNull {
+			return
+		}
+		if w = whyEmpty; len(v.raw) > 0 && len(bytes.Trim(v.raw, spaces)) > 0 {
+			w = whyNullWord
+		}
+	default:
+		c.Null()
+	}
+	c.fail(v, at, w)
 }
 
 // space reports whether a character is white space as Unicode has it, the
@@ -344,14 +415,18 @@ func trimmed(raw []byte) []byte {
 // plain reports whether a byte is a character of its own that is no space.
 func plain(b byte) bool { return b > ' ' && b < 0x80 }
 
-// addField appends the field when it fits and nothing when it does not.
-// Text lands as written, spaces kept; a field of spaces only is empty text.
-// Any other type ignores the spaces around its value, and takes empty text
-// or spaces as no value.
-func (c *Column) addField(raw []byte) why {
+// addText appends a value that arrived as text when it fits and nothing when
+// it does not. A null word is matched before anything else. In a text column
+// it lands as written when spaced is set, and trimmed otherwise; text of
+// spaces only is empty text. Any other type ignores the spaces around its
+// value, and takes empty text or spaces as no value.
+func (c *Column) addText(raw []byte, spaced bool) why {
 	b := trimmed(raw)
+	if len(c.nulls) > 0 && matches(c.nulls, b) {
+		return isNullWord
+	}
 	if c.fam == famText {
-		if len(b) == 0 {
+		if len(b) == 0 || !spaced {
 			return c.landText(b)
 		}
 		return c.landText(raw)
@@ -362,33 +437,67 @@ func (c *Column) addField(raw []byte) why {
 	switch c.fam {
 	case famBit:
 		switch {
-		case matches(yesWords, b):
+		case matches(c.yes, b):
 			return c.putBool(true)
-		case matches(noWords, b):
+		case matches(c.no, b):
 			return c.putBool(false)
 		}
 		return whyNotYesNo
 	case famDate, famStamp, famTime:
-		var m moment
-		if w := parseISO(b, &m); w != fits {
+		return c.addMoment(b)
+	case famUUID:
+		return c.landUUID(b)
+	}
+	if c.durUnit != 0 {
+		us, neg, w := parseDuration(b)
+		if w != fits {
 			return w
 		}
-		return c.landMoment(&m)
+		return c.landDuration(us, neg)
 	}
 	var n num
-	if w := parseNumber(b, &n); w != fits {
+	if w := c.num.parse(b, &n); w != fits {
 		return w
 	}
-	switch c.fam {
-	case famInt:
-		return c.landInt(&n)
-	case famDecimal:
-		return c.landDecimal(&n)
-	}
-	return c.landFloat(&n)
+	return c.landNumber(&n)
 }
 
-// The words for yes and for no, whatever their case.
+func (c *Column) landNumber(n *num) why {
+	switch c.fam {
+	case famInt:
+		return c.landInt(n)
+	case famDecimal:
+		return c.landDecimal(n)
+	}
+	return c.landFloat(n)
+}
+
+// landUUID lands text in the form 8-4-4-4-12, in either case and without
+// braces, as written.
+func (c *Column) landUUID(b []byte) why {
+	if len(b) != 36 {
+		return whyNotUUID
+	}
+	for i, ch := range b {
+		switch i {
+		case 8, 13, 18, 23:
+			if ch != '-' {
+				return whyNotUUID
+			}
+		default:
+			if !(ch-'0' <= 9 || ch|0x20 >= 'a' && ch|0x20 <= 'f') {
+				return whyNotUUID
+			}
+		}
+	}
+	c.slot(1)
+	c.arena = append(c.arena, b...)
+	c.offsets = append(c.offsets, int64(len(c.arena)))
+	return fits
+}
+
+// The words for yes and for no where a column declares none, whatever their
+// case.
 var (
 	yesWords = [][]byte{[]byte("true"), []byte("yes"), []byte("y"), []byte("1")}
 	noWords  = [][]byte{[]byte("false"), []byte("no"), []byte("n"), []byte("0")}

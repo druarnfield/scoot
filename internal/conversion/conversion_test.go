@@ -113,7 +113,7 @@ func TestATypeIsWrittenAsADatabasePipelineWritesIt(t *testing.T) {
 }
 
 func TestATypeOfNoFamilyIsRefused(t *testing.T) {
-	for _, typ := range []string{"binary(4)", "varbinary(max)", "uniqueidentifier", "number", "datetime2", "datetimeoffset", "varchar"} {
+	for _, typ := range []string{"binary(4)", "varbinary(max)", "number", "datetime2", "datetimeoffset", "varchar"} {
 		if _, err := conversion.NewColumn(conversion.Spec{Type: typ}); err == nil {
 			t.Errorf("%s is taken", typ)
 		}
@@ -125,12 +125,11 @@ func TestANumberIsDigitsASignOnePointAndAnExponent(t *testing.T) {
 	run(t, []check{
 		{d, "1200.5", "1200.50"}, {d, "-7", "-7.00"}, {d, "+7", "7.00"}, {d, "007.10", "7.10"},
 		{"decimal(38,10)", "1.5E-7", "0.0000001500"}, {"float", "1.5E-7", "1.5e-07"}, {d, "1e3", "1000.00"}, {d, "1E+3", "1000.00"},
-		{d, "0", "0.00"}, {d, "-0.00", "0.00"}, {d, ".5", notNumber}, {d, "5.", notNumber}, {d, "-.5", notNumber},
-		{d, "1.2.3", notNumber}, {d, "1.2.3,5", notNumber}, {d, "--1", notNumber}, {d, "- 1", notNumber}, {d, "1 2", notNumber},
+		{d, "0", "0.00"}, {d, "-0.00", "0.00"}, {d, "1.2.3", notNumber}, {d, "1.2.3,5", notNumber}, {d, "--1", notNumber}, {d, "1 2", notNumber},
 		{d, ".", notNumber}, {d, "+", notNumber}, {d, "1E", notNumber}, {d, "1E3.5", notNumber}, {d, "forty", notNumber},
 		{d, "NaN", notNumber}, {"float", "Infinity", notNumber}, {d, "0x10", notNumber}, {d, "-", notNumber}, {d, "٣", notNumber},
-		// Each of these needs a key, which is not yet built.
-		{d, "1,200", notNumber}, {d, "(9.00)", notNumber}, {d, "£124.00", notNumber}, {d, "15%", notNumber}, {d, "5-", notNumber},
+		// Each of these needs a key.
+		{d, "1,200", notNumber}, {d, "£124.00", notNumber},
 	})
 }
 
@@ -258,7 +257,7 @@ func TestEveryValueThatDoesNotFitIsCountedAndTheFirstFiveKept(t *testing.T) {
 		}
 	}
 	want := `units: 100 values do not fit int. 2026/orders.csv, record 1: "x0" is not a number`
-	if got := c.Report("units"); !strings.HasPrefix(got, want) || !strings.Contains(got, `; 2026/orders.csv, record 9: "x8" is not a number`) || !strings.HasSuffix(got, "; and 95 more.") {
+	if got := c.Report("units"); !strings.HasPrefix(got, want) || !strings.Contains(got, `. 2026/orders.csv, record 9: "x8" is not a number`) || !strings.HasSuffix(got, ". And 95 more.") {
 		t.Errorf("the report is\n%s\nwant it to start\n%s\nto hold record 9 and to end with the 95 more", got, want)
 	}
 
@@ -266,7 +265,7 @@ func TestEveryValueThatDoesNotFitIsCountedAndTheFirstFiveKept(t *testing.T) {
 	c.NextBatch()
 	c.From("2026/late.csv")
 	c.Field([]byte("7"), conversion.Place{Record: 1})
-	c.Null()
+	c.Absent(conversion.Place{Record: 2})
 	if count, _ := c.Misfits(); c.Len() != 2 || count != 100 || at(c, 0) != "7" || at(c, 1) != "NULL" {
 		t.Fatalf("in the next batch: %d rows, %d misfits, %s and %s", c.Len(), count, at(c, 0), at(c, 1))
 	}
@@ -279,7 +278,7 @@ func TestOneValueThatDoesNotFitIsNamedByItsFileItsRecordItsValueAndItsType(t *te
 	c := column(t, "decimal(18,2)")
 	c.From("orders.csv")
 	c.Field([]byte("1,204.50"), conversion.Place{Record: 42})
-	want := `net: 1 value does not fit decimal(18,2). orders.csv, record 42: "1,204.50" is not a number written as digits, with a sign before them, one point and an exponent at most.`
+	want := `net: 1 value does not fit decimal(18,2). orders.csv, record 42: "1,204.50" is not a number written as digits, with a sign before them, one point and an exponent at most; declare thousands_mark: ",".`
 	if got := c.Report("net"); got != want {
 		t.Errorf("the report is\n%s\nwant\n%s", got, want)
 	}

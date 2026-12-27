@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/druarnfield/scoot/internal/conversion"
 	"github.com/druarnfield/scoot/internal/source"
 )
 
@@ -40,7 +41,7 @@ func Schema(kind string) ([]byte, error) {
 		// Exactly one way to say what is read, and a format with data files
 		// and with nothing else.
 		doc["oneOf"] = oneKeyOf(readKeys...)
-		doc["dependentRequired"] = map[string]any{"files": []any{"format"}, "format": []any{"files"}, "except": []any{"files"}, "no_files": []any{"files"}}
+		doc["dependentRequired"] = map[string]any{"files": []any{"format"}, "format": []any{"files"}, "except": []any{"files"}, "no_files": []any{"files"}, "csv": []any{"files"}}
 	default:
 		return nil, fmt.Errorf("project: no schema for file kind %q", kind)
 	}
@@ -96,6 +97,8 @@ var enums = map[string][]string{
 	"PipelineFile.Strategy": strategies,
 	"PipelineFile.Format":   formats,
 	"PipelineFile.NoFiles":  {NoFilesOK},
+
+	"ColumnOverride.Duration": {"hours", "minutes", "seconds", "days"},
 
 	"PipelineFile.DuplicateKeys": {DuplicatesFail, DuplicatesNewest},
 }
@@ -235,6 +238,9 @@ func (g *schemaGen) typ(t reflect.Type, f reflect.StructField, refOnly bool) map
 			}}
 		}
 		out := map[string]any{"type": "array", "items": g.str(f)}
+		if f.Name == "Negative" {
+			out["items"] = map[string]any{"type": "string", "enum": []any{conversion.Brackets, conversion.TrailingMinus}}
+		}
 		if f.Name == "DependsOn" {
 			out["maxItems"] = 0 // reserved: absent or empty
 		}
@@ -248,6 +254,8 @@ func (g *schemaGen) typ(t reflect.Type, f reflect.StructField, refOnly bool) map
 		delete(item, "title")
 		if elem == reflect.TypeFor[ColumnOverride]() {
 			item["minProperties"] = 1
+			// The words of a bit column are given together.
+			item["dependentRequired"] = map[string]any{"yes": []any{"no"}, "no": []any{"yes"}}
 			// A pipeline that reads data files may write an entry as its
 			// type alone.
 			item = map[string]any{"oneOf": []any{map[string]any{"type": "string", "minLength": 1}, item}}

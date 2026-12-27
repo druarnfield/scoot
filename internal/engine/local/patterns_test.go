@@ -127,7 +127,7 @@ func TestEveryValueOfTheFileSetThatDoesNotFitIsReported(t *testing.T) {
 	message := fileRunFailed(t, result, engine.FailExtractFailed)
 	// Each file's records are counted on their own.
 	for _, want := range []string{
-		"3 values in 2 of the 3 data files read do not fit",
+		"3 values of the 3 data files read do not fit the types their columns declare. units: 3 values do not fit int.",
 		`sales-1.csv, record 2: "two" is not a number`,
 		`sales-3.csv, record 1: "one" is not a number`, `sales-3.csv, record 3: "three" is not a number`,
 	} {

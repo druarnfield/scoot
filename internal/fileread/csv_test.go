@@ -250,7 +250,7 @@ func TestEveryValueThatDoesNotFitIsReportedAcrossEveryColumnAndNoTableIsLeft(t *
 		`order_no: 1 value does not fit nvarchar(5). 2026/orders.csv, record 4: "A4-is-too-long" is longer than 5 UTF-16 code units.`,
 		`units: 2 values do not fit int. 2026/orders.csv, record 2: "five" is not a number`,
 		// The record is counted, not the line: the value above it holds a line break.
-		`; 2026/orders.csv, record 3: "6\nor so" is not a number`,
+		`. 2026/orders.csv, record 3: "6\nor so" is not a number`,
 		`net: 1 value does not fit decimal(9,2). 2026/orders.csv, record 2: "1,204.50" is not a number`,
 		`ordered_on: 1 value does not fit date. 2026/orders.csv, record 3: "21/12/2026" is not ISO text`,
 	} {

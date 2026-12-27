@@ -124,7 +124,7 @@ var allowed = map[string][]string{
 
 	// The pure modules import each other and the contract, never an access
 	// module.
-	"internal/project":    in("engine", pure, "filepattern"),
+	"internal/project":    in("engine", pure, "filepattern", "conversion"),
 	"internal/source":     in("engine", pure),
 	"internal/definition": in("engine", pure),
 	"internal/plan":       in("engine", pure),

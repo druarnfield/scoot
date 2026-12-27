@@ -1,6 +1,7 @@
 package conversion
 
 import (
+	"bytes"
 	"math"
 	"math/bits"
 	"strconv"
@@ -99,36 +100,188 @@ func (n *num) push(d byte, sig int) {
 	}
 }
 
-// parseNumber reads a number from trimmed text: digits, a sign before them,
-// one point as the decimal mark with a digit on each side, and an exponent. Anything else needs a key
-// on the column. It fills n, which is zero.
-func parseNumber(b []byte, n *num) why {
-	if len(b) > 0 && (b[0] == '-' || b[0] == '+') {
-		n.neg, b = b[0] == '-', b[1:]
+// numberRules are what a number column takes from text.
+type numberRules struct {
+	decimal, thousands []byte
+	// spaced says the thousands mark is a space, which is also the no-break
+	// and the narrow no-break space.
+	spaced             bool
+	symbols            [][]byte
+	brackets, trailing bool
+	percent            bool
+	// keyed says some key is declared, so the plain rule is not the whole
+	// of what the column takes.
+	keyed bool
+}
+
+// symbol is the length of a declared symbol at the start of b, or at its end.
+func (r *numberRules) symbol(b []byte, atEnd bool) int {
+	for _, s := range r.symbols {
+		if atEnd && bytes.HasSuffix(b, s) || !atEnd && bytes.HasPrefix(b, s) {
+			return len(s)
+		}
 	}
-	sig, i, digits := 0, 0, 0
-	for ; i < len(b); i++ {
-		d := b[i] - '0'
-		if d > 9 {
+	return 0
+}
+
+// mark is the length of the thousands mark at the start of b, or 0.
+func (r *numberRules) mark(b []byte) int {
+	if r.spaced {
+		for _, m := range [...]string{" ", "\u00a0", "\u202f"} {
+			if len(b) >= len(m) && string(b[:len(m)]) == m {
+				return len(m)
+			}
+		}
+		return 0
+	}
+	if len(r.thousands) > 0 && bytes.HasPrefix(b, r.thousands) {
+		return len(r.thousands)
+	}
+	return 0
+}
+
+// pieces are what stands around a number's digits.
+type pieces struct {
+	open, closed, sign, minus, percent bool
+	// neg says the leading sign is a minus.
+	neg bool
+}
+
+// parse reads a number from trimmed text. Its pieces are a sign, brackets, a
+// symbol at either end, a percent sign and the digits; a space may stand
+// between any two pieces and never inside the digits. The digits are digits,
+// in groups of three where a thousands mark is declared, one decimal mark
+// and an exponent. It fills n, which is zero.
+//
+// A piece that needs a key is read whether or not the key is declared, so
+// the reason can say which piece it was.
+func (r *numberRules) parse(b []byte, n *num) why {
+	var p pieces
+	b = r.right(r.left(b, &p), &p)
+	sig, w := r.digits(b, n)
+	if w != fits {
+		return w
+	}
+	switch {
+	case p.open != p.closed:
+		return whyNotNumber
+	case p.open && !r.brackets:
+		return whyBrackets
+	case p.minus && !r.trailing:
+		return whyTrailing
+	case p.percent && !r.percent:
+		return whyPercent
+	case p.open && (p.sign || p.minus), p.sign && p.minus:
+		return whyTwoSigns
+	}
+	n.neg = p.neg || p.open || p.minus
+	if p.percent {
+		n.exp -= 2
+	}
+	if sig == 0 {
+		n.exp, n.neg = 0, false // there is no -0
+	}
+	return fits
+}
+
+// left takes the pieces before the digits, one of each at most and in any
+// order: a bracket, a sign and a declared symbol.
+func (r *numberRules) left(b []byte, p *pieces) []byte {
+	symbol := false
+	for len(b) > 0 {
+		switch ch := b[0]; {
+		case ch == '(' && !p.open:
+			p.open, b = true, b[1:]
+		case (ch == '-' || ch == '+') && !p.sign:
+			p.sign, p.neg, b = true, ch == '-', b[1:]
+		default:
+			k := 0
+			if !symbol && len(r.symbols) > 0 {
+				k = r.symbol(b, false)
+			}
+			if k == 0 {
+				return b
+			}
+			symbol, b = true, b[k:]
+		}
+		if len(b) > 0 && !plain(b[0]) {
+			b = bytes.TrimLeft(b, spaces)
+		}
+	}
+	return b
+}
+
+// right takes the pieces after the digits, one of each at most and in any
+// order: a bracket, a minus, a percent sign and a declared symbol.
+func (r *numberRules) right(b []byte, p *pieces) []byte {
+	symbol := false
+	for len(b) > 0 {
+		switch ch := b[len(b)-1]; {
+		case ch == ')' && !p.closed:
+			p.closed, b = true, b[:len(b)-1]
+		case ch == '-' && !p.minus:
+			p.minus, b = true, b[:len(b)-1]
+		case ch == '%' && !p.percent:
+			p.percent, b = true, b[:len(b)-1]
+		default:
+			k := 0
+			if !symbol && len(r.symbols) > 0 {
+				k = r.symbol(b, true)
+			}
+			if k == 0 {
+				return b
+			}
+			symbol, b = true, b[:len(b)-k]
+		}
+		if len(b) > 0 && !plain(b[len(b)-1]) {
+			b = bytes.TrimRight(b, spaces)
+		}
+	}
+	return b
+}
+
+// digits reads the whole of b as a number's digits: its whole part, grouped
+// or not, its fraction and its exponent. sig is how many significant digits
+// it has.
+func (r *numberRules) digits(b []byte, n *num) (sig int, w why) {
+	i, whole := 0, 0
+	group, marks := 0, false // the digits since the last thousands mark
+	for i < len(b) {
+		if d := b[i] - '0'; d <= 9 {
+			if sig > 0 || d != 0 {
+				n.push(d, sig)
+				sig++
+			}
+			whole++
+			group++
+			i++
+			continue
+		}
+		k := r.mark(b[i:])
+		if k == 0 {
 			break
 		}
-		digits++
-		if sig > 0 || d != 0 {
-			n.push(d, sig)
-			sig++
+		if whole == 0 {
+			return 0, whyNotNumber
 		}
+		// Grouped digits do not start with a 0.
+		if marks && group != 3 || !marks && (group > 3 || b[0] == '0') {
+			return 0, whyGroups
+		}
+		marks, group = true, 0
+		i += k
 	}
-	if digits == 0 {
-		return whyNotNumber
+	if marks && group != 3 {
+		return 0, whyGroups
 	}
-	if i < len(b) && b[i] == '.' {
-		digits = 0 // a point has a digit on each side of it
-		for i++; i < len(b); i++ {
+	fraction := 0
+	if i < len(b) && bytes.HasPrefix(b[i:], r.decimal) {
+		for i += len(r.decimal); i < len(b); i++ {
 			d := b[i] - '0'
 			if d > 9 {
 				break
 			}
-			digits++
+			fraction++
 			n.exp--
 			if sig > 0 || d != 0 {
 				n.push(d, sig)
@@ -136,20 +289,95 @@ func parseNumber(b []byte, n *num) why {
 			}
 		}
 	}
-	if digits == 0 {
-		return whyNotNumber
+	if whole+fraction == 0 {
+		return 0, whyNotNumber
 	}
 	if i < len(b) {
 		e, ok := exponent(b[i:])
 		if !ok {
-			return whyNotNumber
+			return 0, whyNotNumber
 		}
 		n.exp += int32(e)
 	}
-	if sig == 0 {
-		n.exp, n.neg = 0, false // there is no -0
+	return sig, fits
+}
+
+// parseDuration reads h:mm or h:mm:ss, with a leading minus and a fraction
+// of a second allowed, as microseconds.
+func parseDuration(b []byte) (us int64, neg bool, w why) {
+	if len(b) > 0 && b[0] == '-' {
+		neg, b = true, b[1:]
 	}
-	return fits
+	i, h := 0, int64(0)
+	for ; i < len(b) && b[i]-'0' <= 9; i++ {
+		if i == 9 {
+			return 0, false, whyRange
+		}
+		h = h*10 + int64(b[i]-'0')
+	}
+	rest := b[i:]
+	if i == 0 || len(rest) < 3 || rest[0] != ':' {
+		return 0, false, whyNotDuration
+	}
+	m, ok := two(rest[1:])
+	if !ok || m > 59 {
+		return 0, false, whyNotDuration
+	}
+	us = (h*3600 + int64(m)*60) * 1_000_000
+	if rest = rest[3:]; len(rest) > 0 {
+		s, ok := two(rest[min(1, len(rest)):])
+		if rest[0] != ':' || !ok || s > 59 {
+			return 0, false, whyNotDuration
+		}
+		us += int64(s) * 1_000_000
+		if rest = rest[3:]; len(rest) > 0 {
+			if rest[0] != '.' || len(rest) == 1 || len(rest) > 8 {
+				return 0, false, whyNotDuration
+			}
+			for _, ch := range rest[1:] {
+				if ch-'0' > 9 {
+					return 0, false, whyNotDuration
+				}
+			}
+			us += micros(rest[1:])
+		}
+	}
+	return us, neg && us != 0, fits
+}
+
+// landDuration lands microseconds in the column's unit: a whole number of
+// them in an integer, and the nearest the scale holds in a decimal.
+func (c *Column) landDuration(us int64, neg bool) why {
+	mag, unit := uint64(us), uint64(c.durUnit)
+	switch c.fam {
+	case famFloat:
+		f := float64(us) / float64(c.durUnit)
+		if neg {
+			f = -f
+		}
+		if c.typ.Name == "real" {
+			f = float64(float32(f))
+		}
+		return c.putFloat(f)
+	case famInt:
+		if mag%unit != 0 {
+			return whyNotWhole
+		}
+		return c.landInt(&num{lo: mag / unit, neg: neg})
+	}
+	u, ok := u128{0, mag}, true
+	for k := c.scale; k > 0 && ok; k -= 19 {
+		u, ok = u.times10(min(k, 19))
+	}
+	if !ok {
+		return whyRange
+	}
+	u, rem := u.div(unit)
+	if rem >= unit-rem {
+		lo, carry := bits.Add64(u.lo, 1, 0)
+		u = u128{u.hi + carry, lo}
+	}
+	return c.putUnits(u, neg)
 }
 
 // landInt lands a whole number.

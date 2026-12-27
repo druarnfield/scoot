@@ -79,14 +79,18 @@ func TestAFileSetIsReadToItsEndBeforeAValueThatDoesNotFitFailsIt(t *testing.T) {
 	if err == nil {
 		t.Fatal("the extract succeeded")
 	}
-	// The first five files are reported in full, and the rest counted.
-	for _, want := range []string{"7 values in 7 of the 8 data files read do not fit.", `1.csv, record 2: "many"`, `5.csv, record 2: "many"`, "And so in 2 more data files."} {
+	// The column is reported once for the whole file set: its count, and
+	// its first five values in the order of the files.
+	for _, want := range []string{
+		"7 values of the 8 data files read do not fit the types their columns declare. units: 7 values do not fit int. 1.csv, record 2: \"many\"",
+		`5.csv, record 2: "many"`, "And 2 more.",
+	} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the failure lacks %s: %v", want, err)
 		}
 	}
 	if strings.Contains(err.Error(), "6.csv") {
-		t.Errorf("the failure names more than five files: %v", err)
+		t.Errorf("the failure names more than the first five values: %v", err)
 	}
 	if got := strings.Join(read, " "); got != "0.csv 1.csv 2.csv 3.csv 4.csv 5.csv 6.csv 7.csv" {
 		t.Errorf("the files read are %s, want all eight in name order", got)

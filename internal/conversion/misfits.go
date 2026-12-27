@@ -27,13 +27,21 @@ func (c *Column) TakeMisfits() Misfits {
 	return taken
 }
 
+// Add adds the values that did not fit of rows that follow, in the file
+// set, every row whose misfits m already holds.
+func (m *Misfits) Add(next Misfits) {
+	m.Count += next.Count
+	if room := Kept - len(m.First); room > 0 {
+		m.First = append(m.First, next.First[:min(room, len(next.First))]...)
+	}
+}
+
 // AddMisfits adds values that did not fit, of rows that follow in the file
 // set every row whose misfits the column already holds. So a column given
 // each batch's misfits in the order of the batches reports the whole file
 // set as a column that converted every row itself would.
 func (c *Column) AddMisfits(m Misfits) {
-	c.failed += m.Count
-	if room := Kept - len(c.failures); room > 0 {
-		c.failures = append(c.failures, m.First[:min(room, len(m.First))]...)
-	}
+	held := Misfits{Count: c.failed, First: c.failures}
+	held.Add(m)
+	c.failed, c.failures = held.Count, held.First
 }

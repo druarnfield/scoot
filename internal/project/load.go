@@ -15,6 +15,7 @@ import (
 
 	"go.yaml.in/yaml/v4"
 
+	"github.com/druarnfield/scoot/internal/conversion"
 	"github.com/druarnfield/scoot/internal/engine"
 )
 
@@ -95,6 +96,8 @@ type FileColumn struct {
 	Type string
 	// Nullable is true unless the entry says nullable: false.
 	Nullable bool
+	// Keys are the entry's own keys of how its values are written.
+	Keys conversion.Keys
 }
 
 // FileColumns are the columns a pipeline that reads data files loads, which
@@ -106,9 +109,42 @@ func (p *Pipeline) FileColumns() []FileColumn {
 		if entry == nil {
 			continue // it could not be read, which is reported
 		}
-		out = append(out, FileColumn{Name: name, Type: entry.Type, Nullable: !entry.Has("nullable") || entry.Nullable})
+		out = append(out, FileColumn{Name: name, Type: entry.Type, Nullable: !entry.Has("nullable") || entry.Nullable, Keys: entry.conversionKeys()})
 	}
 	return out
+}
+
+// FileBlock are the conversion's keys the pipeline gives once for every
+// column, in its format's block.
+func (p *Pipeline) FileBlock() conversion.Block {
+	block := p.File.CSV
+	if block == nil {
+		return conversion.Block{}
+	}
+	return conversion.Block{
+		DecimalMark: block.DecimalMark, ThousandsMark: block.ThousandsMark,
+		Negative: given(&block.Fields, "negative", block.Negative), Symbols: given(&block.Fields, "symbols", block.Symbols),
+		Formats: given(&block.Fields, "formats", block.Formats), NullWords: given(&block.Fields, "null_words", block.NullWords),
+	}
+}
+
+// conversionKeys are the entry's own keys of the conversion.
+func (c *ColumnOverride) conversionKeys() conversion.Keys {
+	return conversion.Keys{
+		DecimalMark: c.DecimalMark, ThousandsMark: c.ThousandsMark,
+		Negative: given(&c.Fields, "negative", c.Negative), Symbols: given(&c.Fields, "symbols", c.Symbols),
+		Percent: c.Percent, Duration: c.Duration, Formats: given(&c.Fields, "formats", c.Formats),
+		Yes: given(&c.Fields, "yes", c.Yes), No: given(&c.Fields, "no", c.No),
+	}
+}
+
+// given is a list as the conversion takes one: nil when the file did not
+// give its key, and never nil when it did, an empty list included.
+func given(fields *Fields, key string, list []string) []string {
+	if !fields.seen[key] {
+		return nil
+	}
+	return append([]string{}, list...)
 }
 
 // Loaded is what reading a project directory gives: the project as far as it

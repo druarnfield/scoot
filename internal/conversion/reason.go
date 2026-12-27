@@ -13,10 +13,24 @@ type why uint8
 
 const (
 	fits why = iota
+	// isNull is text that holds no value, and isNullWord a null word.
 	isNull
+	isNullWord
 	whyNotNumber
 	whyNotWhole
 	whyRange
+	whyGroups
+	whyBrackets
+	whyTrailing
+	whyPercent
+	whyTwoSigns
+	whyNotDuration
+	whyTwoReadings
+	whyWrongWeekday
+	whyNotUUID
+	whyAbsent
+	whyEmpty
+	whyNullWord
 	whyNotDate
 	whyNoSuchDay
 	whyNoSuchTime
@@ -27,16 +41,31 @@ const (
 	whyTooLong
 )
 
+// notNullable ends the reason of a NULL in a column that takes none.
+const notNullable = "and the column is declared nullable: false"
+
 var reasons = [...]string{
-	whyNotNumber:  "is not a number written as digits, with a sign before them, one point and an exponent at most",
-	whyNotWhole:   "is not a whole number",
-	whyNotDate:    "is not ISO text, as 2026-12-27, 2026-12-27 14:05:00 and 14:05 are",
-	whyNoSuchDay:  "names a day that never was",
-	whyNoSuchTime: "names a time that never was",
-	whyOffset:     "has a time zone offset, which scoot does not take",
-	whyNoDate:     "has a time and no date",
-	whyDateInTime: "has a date, which a time column does not take",
-	whyNotYesNo:   "is not a yes or a no: true, false, yes, no, y, n, 1 or 0",
+	whyNotNumber:    "is not a number written as digits, with a sign before them, one point and an exponent at most",
+	whyNotWhole:     "is not a whole number",
+	whyGroups:       "has thousands marks that are not between groups of three digits",
+	whyBrackets:     "is in brackets",
+	whyTrailing:     "has its minus sign at the end",
+	whyPercent:      "has a percent sign",
+	whyTwoSigns:     "is marked negative twice",
+	whyNotDuration:  "is not a duration written as h:mm or h:mm:ss",
+	whyTwoReadings:  "can be read as two different dates or times, and the order of formats never decides",
+	whyWrongWeekday: "names a weekday that its date is not",
+	whyNotUUID:      "is not in the form 8-4-4-4-12, as 0f8fad5b-d9cb-469f-a165-70867728950e is, without braces",
+	whyAbsent:       "there is no value, " + notNullable,
+	whyEmpty:        "holds no value, " + notNullable,
+	whyNullWord:     "is a null word, " + notNullable,
+	whyNotDate:      "is not ISO text, as 2026-12-27, 2026-12-27 14:05:00 and 14:05 are",
+	whyNoSuchDay:    "names a day that never was",
+	whyNoSuchTime:   "names a time that never was",
+	whyOffset:       "has a time zone offset, which scoot does not take",
+	whyNoDate:       "has a time and no date",
+	whyDateInTime:   "has a date, which a time column does not take",
+	whyNotYesNo:     "is not a yes or a no: true, false, yes, no, y, n, 1 or 0",
 }
 
 func (c *Column) reason(w why) string {
@@ -48,7 +77,22 @@ func (c *Column) reason(w why) string {
 		}
 		return fmt.Sprintf("is longer than %d %s", c.length, unit)
 	case whyRange:
+		if c.durUnit != 0 && c.fam == famFloat {
+			return "is longer than a duration scoot reads"
+		}
 		return "is outside " + c.bounds()
+	case whyNotNumber:
+		if c.num.keyed {
+			return "is not a number as the keys of its column take one"
+		}
+	case whyNotDate:
+		if len(c.formats) > 0 {
+			return "is not ISO text and fits none of the formats declared"
+		}
+	case whyNotYesNo:
+		if c.keys.Yes != nil {
+			return "is not one of the words declared for yes and for no"
+		}
 	}
 	return reasons[w]
 }
@@ -83,42 +127,81 @@ func (c *Column) bounds() string {
 // shownLength is how much of a value that did not fit is kept.
 const shownLength = 60
 
-func (c *Column) fail(raw []byte, at Place, w why) {
+// Misfit is one value that did not fit its column's type.
+type Misfit struct {
+	// File is the data file's name, and Place where the value is in it.
+	File  string
+	Place Place
+	// Value is the value as the file holds it, cut at 60 characters. Absent
+	// says there was none at all.
+	Value  string
+	Absent bool
+	// Reason says why it does not fit, as the rest of a sentence that
+	// starts with the value: "is not a number".
+	Reason string
+	// Key is the key that would have made it fit, as a pipeline file writes
+	// it, found by trying it; empty where none was found. Where more than
+	// one would, they are joined with "or". Misfits and Report fill it.
+	Key string
+
+	// What trying a key needs: the whole value, how it lands, and why it
+	// did not fit. tried says Key is worked out.
+	raw    string
+	spaced bool
+	why    why
+	tried  bool
+}
+
+func (c *Column) fail(v text, at Place, w why) {
 	c.failed++
 	if len(c.failures) >= Kept {
 		return
 	}
-	s := strings.ToValidUTF8(string(raw), "\uFFFD")
+	s := strings.ToValidUTF8(string(v.raw), "\uFFFD")
 	if utf8.RuneCountInString(s) > shownLength {
 		s = string([]rune(s)[:shownLength]) + "..."
 	}
-	c.failures = append(c.failures, Misfit{File: c.file, Place: at, Value: s, Reason: c.reason(w)})
+	c.failures = append(c.failures, Misfit{
+		File: c.file, Place: at, Value: s, Absent: v.absent, Reason: c.reason(w),
+		raw: string(v.raw), spaced: v.spaced, why: w,
+	})
 }
 
 // Report says of a column, by the name its pipeline gives it, how many of
-// its values did not fit its type, and the first of them: each by its data
-// file and its place there, with the value and why. It is empty for a column
-// whose every value fitted.
+// its values did not fit its type, and the first of them. It is empty for a
+// column whose every value fitted.
 func (c *Column) Report(name string) string {
-	if c.failed == 0 {
+	count, first := c.Misfits()
+	return Report(name, c.Type(), Misfits{Count: count, First: first})
+}
+
+// Report says of a column of a declared type how many of its values did not
+// fit, and the first of them: each by its data file and its place there,
+// with the value, why, and the key that would have made it fit. It is empty
+// when there is none.
+func Report(name, typ string, m Misfits) string {
+	if m.Count == 0 {
 		return ""
 	}
 	var b strings.Builder
-	if c.failed == 1 {
-		fmt.Fprintf(&b, "%s: 1 value does not fit %s.", name, c.typ)
+	if m.Count == 1 {
+		fmt.Fprintf(&b, "%s: 1 value does not fit %s.", name, typ)
 	} else {
-		fmt.Fprintf(&b, "%s: %d values do not fit %s.", name, c.failed, c.typ)
+		fmt.Fprintf(&b, "%s: %d values do not fit %s.", name, m.Count, typ)
 	}
-	for i, m := range c.failures {
-		sep := " "
-		if i > 0 {
-			sep = "; "
+	for _, f := range m.First {
+		fmt.Fprintf(&b, " %s, %s: ", f.File, f.Place)
+		if !f.Absent {
+			b.WriteString(strconv.Quote(f.Value) + " ")
 		}
-		fmt.Fprintf(&b, "%s%s, %s: %s %s", sep, m.File, m.Place, strconv.Quote(m.Value), m.Reason)
+		b.WriteString(f.Reason)
+		if f.Key != "" {
+			b.WriteString("; declare " + f.Key)
+		}
+		b.WriteString(".")
 	}
-	if more := c.failed - int64(len(c.failures)); more > 0 {
-		fmt.Fprintf(&b, "; and %d more", more)
+	if more := m.Count - int64(len(m.First)); more > 0 {
+		fmt.Fprintf(&b, " And %d more.", more)
 	}
-	b.WriteString(".")
 	return b.String()
 }
