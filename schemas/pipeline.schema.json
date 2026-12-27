@@ -1,6 +1,14 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
+  "dependentRequired": {
+    "files": [
+      "format"
+    ],
+    "format": [
+      "files"
+    ]
+  },
   "oneOf": [
     {
       "required": [
@@ -15,6 +23,11 @@
     {
       "required": [
         "query_file"
+      ]
+    },
+    {
+      "required": [
+        "files"
       ]
     }
   ],
@@ -91,17 +104,25 @@
     },
     "columns": {
       "additionalProperties": {
-        "additionalProperties": false,
-        "minProperties": 1,
-        "properties": {
-          "nullable": {
-            "type": "boolean"
-          },
-          "type": {
+        "oneOf": [
+          {
+            "minLength": 1,
             "type": "string"
+          },
+          {
+            "additionalProperties": false,
+            "minProperties": 1,
+            "properties": {
+              "nullable": {
+                "type": "boolean"
+              },
+              "type": {
+                "type": "string"
+              }
+            },
+            "type": "object"
           }
-        },
-        "type": "object"
+        ]
       },
       "type": "object"
     },
@@ -117,6 +138,17 @@
       "enum": [
         "fail",
         "newest"
+      ],
+      "type": "string"
+    },
+    "files": {
+      "type": "string"
+    },
+    "format": {
+      "enum": [
+        "csv",
+        "parquet",
+        "excel"
       ],
       "type": "string"
     },

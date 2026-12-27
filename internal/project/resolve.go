@@ -2,6 +2,8 @@ package project
 
 import (
 	"fmt"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -237,6 +239,8 @@ func (s *Source) EnvVars() []string {
 		ref(&r, s.SSAS.Database)
 		ref(&r, s.SSAS.User)
 		ref(&r, s.SSAS.Password)
+	case SourceLocal:
+		ref(&r, s.Local.Root)
 	case "":
 		// It could not be read, which is reported.
 	default:
@@ -257,6 +261,8 @@ func (s *Source) ResolveProblems(lookup Lookup) []engine.Problem {
 		_, problems = s.Oracle.ResolveAt(s.Path, lookup)
 	case SourceSSAS:
 		_, problems = s.SSAS.ResolveAt(s.Path, lookup)
+	case SourceLocal:
+		_, problems = s.Local.ResolveAt(s.Path, lookup)
 	case "":
 		// It could not be read, which is reported.
 	default:
@@ -386,6 +392,34 @@ func (s *SSASSource) ResolveAt(path string, lookup Lookup) (ResolvedSSASSource, 
 	}
 	return out, r.problems
 }
+
+// ResolvedLocalSource is a local file source with its root read.
+type ResolvedLocalSource struct {
+	// Root is an absolute path.
+	Root string
+}
+
+// ResolveAt reads the source's values. The problems are reported against
+// the source file at path.
+func (s *LocalSource) ResolveAt(path string, lookup Lookup) (ResolvedLocalSource, []engine.Problem) {
+	r := &resolver{lookup: lookup, path: path}
+	out := ResolvedLocalSource{Root: resolve(r, "root", s.Root, "")}
+	if s.Root.IsRef() && !absolute(out.Root) {
+		r.add(s.Root.Pos, fmt.Sprintf("root: the variable %s does not hold an absolute path", s.Root.Env))
+	}
+	return out, r.problems
+}
+
+// absolute reports whether a root is an absolute path: one of the machine
+// scoot runs on, or one that starts with a slash, so that a project written
+// for a Linux container is valid on the Windows machine it is edited on.
+func absolute(root string) bool {
+	return filepath.IsAbs(root) || strings.HasPrefix(root, "/") || windowsAbsolute.MatchString(root)
+}
+
+// windowsAbsolute is a path from a drive's top, or a share by its UNC name,
+// which is valid on the Linux machine a Windows project is edited on.
+var windowsAbsolute = regexp.MustCompile(`^([A-Za-z]:[\\/]|\\\\[^\\]+\\[^\\]+)`)
 
 // OwnTimeLimit is the time limit the pipeline sets for one statement, its
 // time_limit_minutes, or zero when it sets none and its source's applies.

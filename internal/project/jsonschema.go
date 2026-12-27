@@ -37,8 +37,10 @@ func Schema(kind string) ([]byte, error) {
 		doc = map[string]any{"title": "A source file, sources/<name>.yaml", "oneOf": kinds}
 	case "pipeline":
 		doc = g.object(reflect.TypeFor[PipelineFile](), "A pipeline file, pipelines/**/<name>.yaml")
-		// Exactly one way to say what is read.
-		doc["oneOf"] = oneKeyOf("table", "query", "query_file")
+		// Exactly one way to say what is read, and a format with data files
+		// and with nothing else.
+		doc["oneOf"] = oneKeyOf(readKeys...)
+		doc["dependentRequired"] = map[string]any{"files": []any{"format"}, "format": []any{"files"}}
 	default:
 		return nil, fmt.Errorf("project: no schema for file kind %q", kind)
 	}
@@ -68,6 +70,8 @@ func (g *schemaGen) source(kind string) (map[string]any, error) {
 		// An instance's port is looked up, so a source never gives both.
 		out["not"] = map[string]any{"required": []any{"port", "instance"}}
 		return out, nil
+	case SourceLocal:
+		return g.object(reflect.TypeFor[LocalSource](), "A local file source"), nil
 	}
 	return nil, &UnnamedKindError{Switch: "the schema of a source file", Kind: kind}
 }
@@ -77,6 +81,7 @@ var enums = map[string][]string{
 	"OracleSource.Type":    {SourceOracle},
 	"SQLServerSource.Type": {SourceSQLServer},
 	"SSASSource.Type":      {SourceSSAS},
+	"LocalSource.Type":     {SourceLocal},
 
 	"OracleSource.NativeEncryption": NativeLevels,
 	"OracleSource.DataIntegrity":    NativeLevels,
@@ -89,6 +94,7 @@ var enums = map[string][]string{
 	"PipelineFile.Language": {LanguageDAX, LanguageMDX},
 	"Chunks.Type":           {ChunkText, ChunkInteger, ChunkDate},
 	"PipelineFile.Strategy": strategies,
+	"PipelineFile.Format":   formats,
 
 	"PipelineFile.DuplicateKeys": {DuplicatesFail, DuplicatesNewest},
 }
@@ -241,6 +247,9 @@ func (g *schemaGen) typ(t reflect.Type, f reflect.StructField, refOnly bool) map
 		delete(item, "title")
 		if elem == reflect.TypeFor[ColumnOverride]() {
 			item["minProperties"] = 1
+			// A pipeline that reads data files may write an entry as its
+			// type alone.
+			item = map[string]any{"oneOf": []any{map[string]any{"type": "string", "minLength": 1}, item}}
 		}
 		out := map[string]any{"type": "object", "additionalProperties": item}
 		if elem == reflect.TypeFor[Environment]() {

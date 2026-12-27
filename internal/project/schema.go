@@ -60,6 +60,9 @@ const (
 	SourceOracle    = "oracle"
 	SourceSQLServer = "sqlserver"
 	SourceSSAS      = "ssas"
+	// SourceLocal is a file source on the machine's own disk, a mounted
+	// share included.
+	SourceLocal = "local"
 )
 
 // OracleSource is a source file whose `type` is oracle.
@@ -143,6 +146,32 @@ type SSASSource struct {
 	TimeLimitMinutes int `yaml:"time_limit_minutes" default:"30" minimum:"1"`
 }
 
+// LocalSource is a source file whose `type` is local: a folder of data
+// files, which the operating system has mounted if it is a share.
+type LocalSource struct {
+	Fields `yaml:"-"`
+
+	Type string `yaml:"type" scoot:"required"`
+	// Root is the folder every file pattern of the source is written from.
+	// It is an absolute path.
+	Root Value[string] `yaml:"root" scoot:"required"`
+}
+
+// The values of a pipeline's `format`: how its data files are read.
+const (
+	FormatCSV     = "csv"
+	FormatParquet = "parquet"
+	FormatExcel   = "excel"
+)
+
+// formats are all of them, in the order a message lists them, and
+// builtFormats those this engine reads: a pipeline of any other is refused
+// by name until its format is built.
+var (
+	formats      = []string{FormatCSV, FormatParquet, FormatExcel}
+	builtFormats = []string{FormatCSV}
+)
+
 // The values of a pipeline's `strategy`. scoot's records hold them, so none
 // is ever renamed (docs/maintainers/changing-the-records.md).
 const (
@@ -175,12 +204,17 @@ type PipelineFile struct {
 	Fields `yaml:"-"`
 
 	Source string `yaml:"source" scoot:"required" pattern:"^[a-z][a-z0-9_]*$" maxLength:"64"`
-	// Exactly one of Table, Query and QueryFile is given. An SSAS source has
-	// no Table, and its QueryFile ends .dax or .mdx where another's ends
-	// .sql.
+	// Exactly one of Table, Query, QueryFile and Files is given. An SSAS
+	// source has no Table, and its QueryFile ends .dax or .mdx where
+	// another's ends .sql. A file source takes Files alone.
 	Table     string `yaml:"table"`
 	Query     string `yaml:"query"`
 	QueryFile string `yaml:"query_file" pattern:"\\.(sql|dax|mdx)$"`
+	// Files is the file pattern of a pipeline that reads data files, written
+	// from its source's root, and Format how they are read. The two are
+	// given together.
+	Files  string `yaml:"files"`
+	Format string `yaml:"format"`
 	// Language is the language of an SSAS pipeline's statement, dax or mdx.
 	Language string `yaml:"language"`
 	// Target is schema.table or database.schema.table, as written.
@@ -235,7 +269,8 @@ type Chunks struct {
 }
 
 // ColumnOverride is one entry of a pipeline's `columns`: a type, a
-// nullability, or both.
+// nullability, or both. On a pipeline that reads data files the entries are
+// every column it loads, and one may be written as its type alone.
 type ColumnOverride struct {
 	Fields `yaml:"-"`
 
@@ -243,6 +278,15 @@ type ColumnOverride struct {
 	// types scoot can write.
 	Type     string `yaml:"type"`
 	Nullable bool   `yaml:"nullable"`
+	// short says the entry was written as its type alone.
+	short bool
+}
+
+// decodeShort reads an entry written as its type alone, `units: int`, as the
+// mapping `{type: int}` at the same place.
+func (c *ColumnOverride) decodeShort(written string, name, value Pos) {
+	c.Fields = Fields{self: name, at: map[string]Pos{"type": value}, seen: map[string]bool{"type": true}, entries: map[string][]string{}}
+	c.Type, c.short = written, true
 }
 
 // Pos is a place in a file. The zero Pos is no place.

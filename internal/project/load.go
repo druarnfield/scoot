@@ -45,13 +45,13 @@ type Source struct {
 	Name string
 	// Path is relative to the project directory, with forward slashes.
 	Path string
-	// Type is oracle, sqlserver or ssas, and says which of those below is
-	// set. It is empty, and all are nil, when the file's type could not be
-	// read.
+	// Type is one of SourceKinds, and says which of those below is set. It
+	// is empty, and all are nil, when the file's type could not be read.
 	Type      string
 	Oracle    *OracleSource
 	SQLServer *SQLServerSource
 	SSAS      *SSASSource
+	Local     *LocalSource
 }
 
 // Pipeline is one file under pipelines/. Its name is the file's base name,
@@ -82,6 +82,34 @@ type Pipeline struct {
 // ReadsQuery reports whether the pipeline gives a query, inline or in a file.
 // One that gives no table does not read a query for that alone.
 func (p *Pipeline) ReadsQuery() bool { return p.SQL != "" }
+
+// ReadsFiles reports whether the pipeline reads data files: it gives a file
+// pattern and neither a table nor a query.
+func (p *Pipeline) ReadsFiles() bool { return p.File.Files != "" }
+
+// FileColumn is one column a pipeline that reads data files loads, as its
+// `columns` declares it.
+type FileColumn struct {
+	Name string
+	// Type is the declared type as the file writes it.
+	Type string
+	// Nullable is true unless the entry says nullable: false.
+	Nullable bool
+}
+
+// FileColumns are the columns a pipeline that reads data files loads, which
+// are its whole table, in the order the file lists them.
+func (p *Pipeline) FileColumns() []FileColumn {
+	var out []FileColumn
+	for _, name := range p.File.entries["columns"] {
+		entry := p.File.Columns[name]
+		if entry == nil {
+			continue // it could not be read, which is reported
+		}
+		out = append(out, FileColumn{Name: name, Type: entry.Type, Nullable: !entry.Has("nullable") || entry.Nullable})
+	}
+	return out
+}
 
 // Loaded is what reading a project directory gives: the project as far as it
 // could be read, and every problem found in it.
@@ -340,6 +368,11 @@ func decodeSource(d *decoder, data []byte, source *Source) {
 	case typ.Kind == yaml.ScalarNode && typ.Value == SourceSSAS:
 		source.Type, source.SSAS = SourceSSAS, &SSASSource{}
 		d.decodeStruct(root, reflect.ValueOf(source.SSAS).Elem(), top, "")
+	case typ.Kind == yaml.ScalarNode && typ.Value == SourceLocal:
+		source.Type, source.Local = SourceLocal, &LocalSource{}
+		d.decodeStruct(root, reflect.ValueOf(source.Local).Elem(), top, "")
+	case typ.Kind == yaml.ScalarNode && slices.Contains(unbuiltKinds, typ.Value):
+		d.add(at(typ), "type: %s is not yet built: of the file source types this engine reads only %s", typ.Value, keyList(FileSourceKinds))
 	default:
 		d.add(at(typ), "type: expected %s, found %s", types, describe(typ))
 	}
