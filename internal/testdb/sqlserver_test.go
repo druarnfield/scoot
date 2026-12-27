@@ -157,6 +157,40 @@ func TestAFixtureEmptiesItsSchemaAndLeavesItToTheDatabase(t *testing.T) {
 	}
 }
 
+// The clean-up of a test finds its tables without waiting for a session that
+// is changing another test's: with locks, that wait can be a deadlock, and the
+// clean-up is the one SQL Server ends (#361).
+func TestAFixturesCleanUpWaitsForNoOtherTestsTables(t *testing.T) {
+	t.Parallel()
+	d := NewDatabase(t)
+	ctx := context.Background()
+	for _, tsql := range []string{
+		"EXEC(N'CREATE SCHEMA ended')", "CREATE TABLE ended.made (id int)", "EXEC(N'CREATE VIEW ended.seen AS SELECT 1 AS x')",
+		"CREATE TABLE dbo.others (id int)",
+	} {
+		if _, err := d.Exec(ctx, tsql); err != nil {
+			t.Fatalf("%s: %v", tsql, err)
+		}
+	}
+	other, err := d.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Rollback()
+	if _, err := other.Exec(ctx, "ALTER TABLE dbo.others ADD more int NULL; EXEC sys.sp_rename N'dbo.others', N'renamed'"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Exec(ctx, "SET LOCK_TIMEOUT 5000; "+emptySchema("ended")); err != nil {
+		t.Fatalf("the clean-up beside a session changing another table: %v", err)
+	}
+	for _, name := range []string{"made", "seen"} {
+		rows, err := d.Query(ctx, "SELECT OBJECT_ID(N'ended."+name+"')")
+		if err != nil || rows[0][0] != nil {
+			t.Errorf("ended.%s is still there: %v, %v", name, rows, err)
+		}
+	}
+}
+
 // refusing is a raw row sink that takes no result: the driver closes the
 // socket under the connection, and still calls the connection good.
 type refusing struct{}
