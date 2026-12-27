@@ -321,7 +321,7 @@ Each pipeline run has its row and, when it failed or was interrupted, its error.
 |---|---|---|
 | `skip reason` | `skip_reason` | A skipped pipeline run |
 | `source` | `source`, `source_kind`, `source_object`, `file_pattern` | Every pipeline run: the source's name, its source kind, and the source object as the pipeline declares it. For a pipeline that reads a query it is `a query`: scoot does not look inside one for its tables. A pipeline that reads data files has no source object: `source_object` is empty, and the line ends with `files` and what the pipeline's `files` declares |
-| `files` | `files_listed`, `files_matched`, `files_read`, `files_left_out`, `rows_dropped` | A pipeline run that reads data files and got as far as listing them: how many matched, how many it read and how many it left out. `files_read` is there once the pipeline run succeeded. The JSON has also how many names the source listed |
+| `files` | `files_listed`, `files_matched`, `files_read`, `files_left_out`, `rows_dropped` | A pipeline run that reads data files and got as far as listing them: how many matched, how many it read and how many it left out, and after them the rows its rules dropped, when there are any: `files: 36 matched, 2 read, 34 left out; 14 rows dropped`. The files read are not counted apart as new and changed. `files_read` and `rows_dropped` are there once the pipeline run succeeded. The JSON has also how many names the source listed, and `rows_dropped` when it is 0 |
 | `strategy` | `strategy`, `group_by` | Every pipeline run. Under group replace the grouping columns follow it |
 | `stages` | `extract_ms`, `check_ms`, `load_ms`, `apply_ms` | Each stage that finished. A failed pipeline run shows the stages before the one it failed in; one whose process died shows none |
 | `rows discarded` | `discarded` | A pipeline run that succeeded: `yes` when a later full run or a full refresh discarded what the target held. A first run, an append, a group replace and a merge discard nothing |
@@ -408,6 +408,22 @@ Only a pipeline run that `failed` counts as a failure here: an `interrupted` one
 - **It is the target's,** as the target definition is: a renamed pipeline shows it, and a pipeline given another target shows that one's from its first pipeline run into it. Until then the view still names the old target.
 - **It is true only while scoot is the target's only writer.** Changing it by hand is tolerated, not supported: see [Scoot's records](#scoots-records).
 - **Plain `status` does not show it,** and nor do `--runs` and `--run`.
+- **A target with loaded files** has no watermark, and none is said to be missing: the block is there for a merge key or a damaged record.
+
+**Which data files the target's rows came from** is the block `Loaded files of the target`, for a target that has a [list of loaded files](#file-sources):
+
+```
+Loaded files of the target
+    36 loaded files, 1 of them accepted
+    newest loaded: 2026/sales-12.csv, 2026-12-02 02:00:09 by run 0190a2b4-0000-7000-8000-000000000002
+```
+
+| Line | What it says |
+|---|---|
+| The count | How many files the list holds, and how many of them an operator [accepted](#loaded-files-by-hand), which scoot did not load. `no loaded file` is a list with every file forgotten |
+| `newest loaded` | The file scoot loaded last, and by which run, which may have been pruned from the run record. Of files loaded at the same moment it is the last by name. An accepted file is never it, and there is no line when every file listed is accepted |
+
+There is no block for a target with no list, nor where the load state is damaged or a run is writing it, which the block `Load state of the target` then says. [`scoot files list`](#loaded-files-by-hand) shows every file.
 
 **A pipeline that has left the project** is shown from its records, and the text says so. A name that has neither a file in the project nor a record in the environment is the error `unknown_pipeline`, with exit code 2. After a pipeline is renamed, each name has its own pipeline runs, and both show the definitions of the one target.
 
@@ -416,6 +432,8 @@ With `--format json` the view is the `history` object of the same document, wher
 Its `definition_history` has every column of each definition, where the text has only what changed: `columns`, each with its `type`, `nullable` and `source_type`, and `clustered_index`, `null` for a heap. `changes` is what changed since the entry that `compared_with` numbers. That is `null`, and `changes` is `[]`, for the first entry, for one that cannot be read, which says why in `unreadable`, and for the one after it.
 
 Its `load_state` is `null` where the text has no block, and otherwise has `key` (`[]` for none), `watermark`, `damaged` and `being_written`. `watermark` is `null` or has `column`, `value` (`null` for no value yet), `run_id` and `written_at`; `damaged` is `null` or says why. The stored document is never in it. In a database with `READ_COMMITTED_SNAPSHOT` on, a record that a run holds is shown as it was before that run, and `being_written` is `false`.
+
+Its `loaded_files` is `null` where the text has no block for them, and otherwise has `files`, `accepted` and `newest`. `newest` is `null` or has `file_name`, `loaded_at` and `run_id` (`null` where the list names no run).
 
 `--runs`, `--run`, `--select` and `--exclude` do not go with `--history`: each is a usage error. It writes nothing and exits 0 whatever outcomes it shows, and a pipeline run whose process died shows as `interrupted`.
 

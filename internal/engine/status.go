@@ -72,6 +72,9 @@ type PipelineHistory struct {
 	// LoadState is what is recorded about how the rows of Target were loaded;
 	// nil when nothing is: no merge key, no watermark and no damaged record.
 	LoadState *LoadState `json:"load_state"`
+	// LoadedFiles sums up the list of loaded files of Target; nil when it has
+	// no list, and when the load state is damaged or being written.
+	LoadedFiles *LoadedFilesSummary `json:"loaded_files"`
 	// PipelineRuns are its pipeline runs, newest first, up to the request's
 	// Limit; empty when it has never run. LastSuccessAt is nil in each.
 	PipelineRuns []PipelineStatus `json:"pipeline_runs"`
@@ -93,6 +96,27 @@ type LoadState struct {
 	// nil. A database with READ_COMMITTED_SNAPSHOT on gives what was recorded
 	// before that run instead.
 	BeingWritten bool `json:"being_written"`
+}
+
+// LoadedFilesSummary is how many data files a target's rows came from, as its
+// list of loaded files holds them.
+type LoadedFilesSummary struct {
+	// Files is how many loaded files there are, and Accepted how many of them
+	// an operator accepted and scoot did not load.
+	Files    int64 `json:"files"`
+	Accepted int64 `json:"accepted"`
+	// Newest is the file scoot loaded last, the last by name of those loaded
+	// at the same moment; nil when it loaded none of those listed.
+	Newest *NewestLoadedFile `json:"newest"`
+}
+
+// NewestLoadedFile is one loaded file: its name under the root, when it was
+// loaded (UTC, RFC 3339) and by which run, which may no longer be in the run
+// record; nil when the list names none.
+type NewestLoadedFile struct {
+	FileName string  `json:"file_name"`
+	LoadedAt string  `json:"loaded_at"`
+	RunID    *string `json:"run_id"`
 }
 
 // RecordedWatermark is the watermark recorded for a target.

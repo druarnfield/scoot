@@ -134,6 +134,33 @@ FROM _scoot.loaded_files WITH (FORCESEEK) WHERE project = %s AND target = %s ORD
 	return out, nil
 }
 
+// LoadedSummary is how many rows a target's list of loaded files has, how
+// many of them are accepted, and of the others the one loaded last.
+type LoadedSummary struct {
+	Files, Accepted int64
+	// Newest is nil when every file listed is accepted, or none is listed.
+	// Its RunID is empty where the list names no run.
+	Newest *LoadedFile
+}
+
+// summarizeLoadedFiles sums up a target's list for ReadLoaded, in one
+// statement so that its counts and its newest file are of one moment. It
+// waits for no run.
+func summarizeLoadedFiles(ctx context.Context, r mssql.Executor, project, target string) (*LoadedSummary, error) {
+	rows, err := r.Query(ctx, fmt.Sprintf(`SELECT TOP (1) COUNT_BIG(*) OVER (), SUM(CONVERT(bigint, accepted)) OVER (), accepted, file_name, loaded_at, run_id
+FROM _scoot.loaded_files WITH (FORCESEEK, NOWAIT) WHERE project = %s AND target = %s
+ORDER BY accepted, loaded_at DESC, file_name DESC`, lit(project), lit(strings.ToLower(target))))
+	if err != nil || len(rows) == 0 {
+		return &LoadedSummary{}, err
+	}
+	row := rows[0]
+	s := &LoadedSummary{Files: mssql.Int(row[0]), Accepted: mssql.Int(row[1])}
+	if !mssql.Bool(row[2]) {
+		s.Newest = &LoadedFile{Name: mssql.String(row[3]), LoadedAt: mssql.Time(row[4]), RunID: strings.TrimSpace(mssql.String(row[5]))}
+	}
+	return s, nil
+}
+
 // FilesLoaded is what a successful pipeline run changes in a target's list
 // of loaded files, or an operator who forgets or accepts files.
 type FilesLoaded struct {
