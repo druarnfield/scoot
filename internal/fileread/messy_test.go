@@ -55,60 +55,127 @@ func maybe(c fileread.Column) fileread.Column {
 
 var none fileread.Keys
 
+// headedAs is a column found by a header that is not its name.
+func headedAs(c fileread.Column, header ...string) fileread.Column {
+	c.Header = header
+	return c
+}
+
+// inColumn is a column found by its letter, counted from 1.
+func inColumn(c fileread.Column, col int) fileread.Column {
+	c.Position = col
+	return c
+}
+
 func messyReads() []messy {
-	regional := func(sheet, customerNo, netSales string) (fileread.ExcelKeys, []fileread.Column) {
-		return fileread.ExcelKeys{Sheet: sheet, EveryRowHas: []string{customerNo}, DropRows: []string{"Total"}}, []fileread.Column{
-			col("region", "nvarchar(20)", none), col(customerNo, "nvarchar(10)", none), col("customer", "nvarchar(60)", none), col("product", "nvarchar(60)", none),
-			maybe(col("channel", "nvarchar(20)", none)), col("units", "int", none), col(netSales, "float", none), col("invoice_date", "date", none),
-		}
+	text := func(name string, width int) fileread.Column {
+		return col(name, "nvarchar("+strconv.Itoa(width)+")", none)
 	}
-	early, earlyCols := regional("Sales", "cust_no", "net_sales")
-	late, lateCols := regional("Sales ???-??", "customer_number", "net_sales_(£)")
+	number := func(name string) fileread.Column { return col(name, "float", none) }
+
+	// One declaration for the report that drifts from month to month.
+	regional := fileread.ExcelKeys{Sheet: "Sales*", EveryRowHas: []string{"customer_no"}, DropRows: []string{"Total"}}
+	regionalCols := []fileread.Column{
+		text("region", 20), headedAs(text("customer_no", 10), "Cust No", "Customer Number"), text("customer", 60), text("product", 60),
+		maybe(text("channel", 20)), col("units", "int", none), headedAs(number("net_sales"), "Net Sales", "Net Sales (£)"), col("invoice_date", "date", none),
+	}
+	sales := func(month string, dropped string) messy {
+		return messy{workbook: "regional-sales-2026-" + month + ".xlsx", expected: "regional-sales-2026-" + month + ".expected.csv",
+			keys: regional, cols: regionalCols, rows: 8, dropped: dropped}
+	}
 
 	export := fileread.ExcelKeys{Sheet: "Export", EveryRowHas: []string{"order_date", "customer"}, EndsAtBlankRow: true}
 	exportBlock := fileread.Block{NullWords: []string{"-", "NULL", "#N/A", "#REF!", "#VALUE!", "0"}}
+	typed := fileread.Keys{ThousandsMark: ",", Negative: []string{"brackets", "trailing_minus"}, Symbols: []string{"£"}}
 	exportCols := []fileread.Column{
 		col("order_date", "date", fileread.Keys{Formats: []string{"d/M/yyyy", "d MMM yyyy"}}),
-		col("despatched", "datetime2(0)", none), col("customer", "nvarchar(60)", none),
-		col("qty", "int", fileread.Keys{ThousandsMark: ","}), col("unit_price", "float", none), col("paid", "bit", none), col("ean", "bigint", none),
+		col("despatched", "datetime2(0)", none), text("customer", 60),
+		col("qty", "int", fileread.Keys{ThousandsMark: ","}), number("unit_price"),
+		// Two columns are headed Amount, and the last has no header at all.
+		inColumn(headedAs(col("amount", "float", typed), "Amount"), 8), inColumn(headedAs(number("amount_gbp"), "Amount"), 9),
+		col("paid", "bit", none), col("ean", "bigint", none), inColumn(text("region", 10), 12),
 	}
-	exportOf := []string{"order_date", "despatched", "customer", "qty", "unit_price", "paid", "ean"}
-	const exportLacks = "order_no is text over number cells shown with leading noughts (number as shown, E3); amount and amount_gbp share the header Amount, and region has no header (column:, #415)"
+	exportOf := []string{"order_date", "despatched", "customer", "qty", "unit_price", "amount", "amount_gbp", "paid", "ean", "region"}
+	const exportLacks = "order_no is text over number cells shown with leading noughts (the number as shown, E3, #417)"
 
 	invoices := fileread.ExcelKeys{EveryRowHas: []string{"invoice_no"}, EndsAtBlankRow: true}
 	invoiceBlock := fileread.Block{DecimalMark: ",", ThousandsMark: ".", NullWords: []string{"-"}}
 	invoiceCols := []fileread.Column{
-		col("invoice_no", "nvarchar(20)", none), col("supplier", "nvarchar(60)", none),
-		col("invoice_date", "date", fileread.Keys{Formats: []string{"d/M/yyyy", "M/d/yyyy"}}), col("net", "float", none), col("vat", "float", none),
+		text("invoice_no", 20), text("supplier", 60),
+		col("invoice_date", "date", fileread.Keys{Formats: []string{"d/M/yyyy", "M/d/yyyy"}}), number("net"), number("vat"),
 	}
 
-	stock := fileread.ExcelKeys{Sheet: "Count", EveryRowHas: []string{"bin", "item"}, DropRows: []string{"Total", "Aisle *"}, EndsAt: "Grand total"}
-	stockCols := []fileread.Column{col("bin", "nvarchar(10)", none), col("item", "nvarchar(60)", none), col("counted", "int", none), col("system", "int", none), col("difference", "int", none)}
+	stock := fileread.ExcelKeys{Sheet: "Count", EveryRowHas: []string{"bin", "item"}, DropRows: []string{"Total"}, EndsAt: "Grand total"}
+	aisle := text("aisle", 30)
+	aisle.HeadingIn, aisle.Like = "bin", "Aisle *"
+	stockCols := []fileread.Column{aisle, text("bin", 10), text("item", 60), col("counted", "int", none), col("system", "int", none), col("difference", "int", none)}
 	notAWorkbook := func(name string, fails ...string) messy {
 		return messy{workbook: name, keys: stock, cols: stockCols, fails: fails}
 	}
 
+	// A header over three rows, merged across and down, and a heading over
+	// each section.
+	section := text("section", 20)
+	section.HeadingIn = "code"
+	financeCols := []fileread.Column{section, text("code", 4), text("account", 40)}
+	for _, c := range [][2]string{
+		{"october_actual", "* 20?? / Actual / £000"}, {"october_budget", "* 20?? / Budget / £000"},
+		{"october_variance", "* 20?? / Variance / £000"}, {"october_variance_pct", "* 20?? / Variance / %"},
+		{"ytd_actual", "Year to date / Actual / £000"}, {"ytd_budget", "Year to date / Budget / £000"},
+		{"ytd_variance", "Year to date / Variance / £000"}, {"ytd_variance_pct", "Year to date / Variance / %"},
+	} {
+		financeCols = append(financeCols, headedAs(number(c[0]), c[1]))
+	}
+
+	// A header over two rows whose second is dates shown as weekdays, which
+	// are numbers: until a number is read as shown (E3) each day is told
+	// from the others of its week by its letter.
+	down := func(c fileread.Column) fileread.Column {
+		c.FillDown = true
+		return c
+	}
+	rosterCols := []fileread.Column{down(text("depot", 20)), down(text("team", 20)), text("emp_no", 10), text("name", 30)}
+	for week := 1; week <= 2; week++ {
+		for day, name := range []string{"mon", "tue", "wed", "thu", "fri", "sat", "sun"} {
+			rosterCols = append(rosterCols, inColumn(headedAs(text("week_"+strconv.Itoa(week)+"_"+name, 3), "Week "+strconv.Itoa(week)), 5+7*(week-1)+day))
+		}
+	}
+	rosterCols = append(rosterCols, col("hours", "float", fileread.Keys{Duration: "hours"}), text("notes", 60))
+
+	// A sheet for each department, with the department in a cell above the
+	// table and numbers typed as text.
+	beside := func(c fileread.Column, label string) fileread.Column {
+		c.RightOf = label
+		return c
+	}
+	budgetCols := []fileread.Column{
+		beside(text("department", 20), "Department:"), beside(text("cost_centre", 10), "Cost centre:"),
+		down(text("category", 20)), text("item", 40), headedAs(text("owner", 30), "Budget holder"),
+	}
+	for _, month := range []string{"jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"} {
+		budgetCols = append(budgetCols, number(month))
+	}
+
+	region := text("region", 10)
+	region.HeadingIn = "carrier"
+	const dashboard = "operations-dashboard-week-45"
+
 	return []messy{
-		{workbook: "regional-sales-2026-09.xlsx", expected: "regional-sales-2026-09.expected.csv", keys: early, cols: earlyCols,
-			rows: 8, dropped: "blank 0, repeated_header 0, drop_rows: Total 1"},
-		{workbook: "regional-sales-2026-10.xlsx", expected: "regional-sales-2026-10.expected.csv", keys: early, cols: earlyCols,
-			rows: 8, dropped: "blank 0, repeated_header 0, drop_rows: Total 1"},
-		{workbook: "regional-sales-2026-11.xlsx", expected: "regional-sales-2026-11.expected.csv", keys: late, cols: lateCols,
-			lacks: "its two renamed headers are read by columns named for them; one declaration for all three months waits on header: (#415)",
-			rows:  8, dropped: "blank 0, repeated_header 0, drop_rows: Total 1"},
-		{workbook: "regional-sales-2026-12.xlsx", keys: late, cols: lateCols,
+		sales("09", "blank 0, repeated_header 0, drop_rows: Total 1"),
+		sales("10", "blank 0, repeated_header 0, drop_rows: Total 1"),
+		sales("11", "blank 0, repeated_header 0, drop_rows: Total 1"),
+		{workbook: "regional-sales-2026-12.xlsx", keys: regional, cols: regionalCols,
 			fails: []string{`the data file regional-sales-2026-12.xlsx, sheet "Sales Dec-26", has no column units`, "the nearest row to one is row 5"}},
 
 		{workbook: "stock-count-2026-10.xlsx", expected: "stock-count-2026-10.expected.csv", keys: stock, cols: stockCols,
-			of: []string{"bin", "item", "counted", "system", "difference"}, lacks: "aisle is a heading over each block of rows (heading_in:, #415); here drop_rows drops the headings",
-			rows: 7, dropped: "blank 3, repeated_header 2, drop_rows: Total 3, drop_rows: Aisle * 2"},
+			rows: 7, dropped: "blank 3, repeated_header 2, heading 2, drop_rows: Total 3"},
 		notAWorkbook("stock-count-truncated.xlsx", "the data file stock-count-truncated.xlsx could not be read", "the file is cut short"),
 		notAWorkbook("stock-count-empty.xlsx", "the data file stock-count-empty.xlsx could not be read", "the file is empty"),
 		notAWorkbook("stock-count-really-html.xlsx", "the data file stock-count-really-html.xlsx could not be read", "a web page"),
 		notAWorkbook("~$stock-count-2026-10.xlsx", "the data file ~$stock-count-2026-10.xlsx could not be read", "it does not begin as a zip file does"),
 
 		{workbook: "rebates-never-calculated.xlsx", keys: fileread.ExcelKeys{EveryRowHas: []string{"customer"}},
-			cols: []fileread.Column{col("customer", "nvarchar(60)", none), col("sales", "float", none), col("rate", "float", none), col("rebate", "float", none)},
+			cols: []fileread.Column{text("customer", 60), number("sales"), number("rate"), number("rebate")},
 			fails: []string{
 				"2 values of the data file rebates-never-calculated.xlsx do not fit the types its columns declare",
 				`rebates-never-calculated.xlsx, sheet "Rebates", D2: the cell's formula has no saved value: open the workbook in Excel and save it`,
@@ -123,17 +190,19 @@ func messyReads() []messy {
 				`order-export-bad-cells.xlsx, sheet "Export", F8: "forty" is not a number`,
 			}},
 
+		// The Excel table has a totals row, which is a row like any other.
 		{workbook: "price-list-1904.xlsx", expected: "price-list-1904.price-list.expected.csv",
-			keys: fileread.ExcelKeys{Sheet: "Price list", EveryRowHas: []string{"sku", "description"}, DropRows: []string{"Items"}},
-			cols: []fileread.Column{col("sku", "nvarchar(10)", none), col("description", "nvarchar(60)", none), col("price", "float", none), col("effective_from", "date", none)},
+			keys: fileread.ExcelKeys{ExcelTable: "PriceList", EveryRowHas: []string{"sku", "description"}, DropRows: []string{"Items"}},
+			cols: []fileread.Column{text("sku", 10), text("description", 60), number("price"), col("effective_from", "date", none)},
 			rows: 5, dropped: "blank 0, repeated_header 0, drop_rows: Items 1"},
+		// The named range ends where the table does: nothing says where it ends.
 		{workbook: "price-list-1904.xlsx", expected: "price-list-1904.freight-rates.expected.csv",
-			keys: fileread.ExcelKeys{Sheet: "Rates", EveryRowHas: []string{"zone", "rate"}, EndsAt: "Zone C by quotation"},
-			cols: []fileread.Column{col("zone", "nvarchar(5)", none), col("up_to_kg", "int", none), col("rate", "float", none)},
+			keys: fileread.ExcelKeys{NamedRange: "FreightRates", EveryRowHas: []string{"zone", "rate"}},
+			cols: []fileread.Column{text("zone", 5), col("up_to_kg", "int", none), number("rate")},
 			rows: 4, dropped: "blank 0, repeated_header 0"},
 
 		{workbook: "payroll-2026-10-protected.xlsx", keys: fileread.ExcelKeys{EveryRowHas: []string{"emp_no"}},
-			cols:  []fileread.Column{col("emp_no", "nvarchar(10)", none)},
+			cols:  []fileread.Column{text("emp_no", 10)},
 			fails: []string{"the data file payroll-2026-10-protected.xlsx could not be read", "the workbook is encrypted, and scoot cannot yet open an encrypted workbook"}},
 
 		{workbook: "supplier-invoices-2026-11.xlsx", expected: "supplier-invoices-2026-11.expected.csv", keys: invoices, block: invoiceBlock, cols: invoiceCols,
@@ -143,17 +212,43 @@ func messyReads() []messy {
 				"1 value of the data file supplier-invoices-2026-12.xlsx do",
 				`supplier-invoices-2026-12.xlsx, sheet "Invoices", C6: "03/04/2026"`,
 			}},
+
+		{workbook: "finance-pack-2026-10.xlsx", expected: "finance-pack-2026-10.expected.csv",
+			keys:  fileread.ExcelKeys{Sheet: "P&L", HeaderRows: 3, EveryRowHas: []string{"code", "account"}, DropRows: []string{"Total *", "Gross profit"}, EndsAt: "Operating profit"},
+			block: fileread.Block{NullWords: []string{"#DIV/0!"}}, cols: financeCols,
+			rows: 10, dropped: "blank 4, repeated_header 0, heading 3, drop_rows: Total * 3, drop_rows: Gross profit 1"},
+
+		{workbook: "depot-roster-2026-11.xlsx", expected: "depot-roster-2026-11.expected.csv",
+			keys: fileread.ExcelKeys{Sheet: "Roster", HeaderRows: 2, EveryRowHas: []string{"emp_no"}, DropRows: []string{"On shift"}}, cols: rosterCols,
+			lacks: "nothing of its table: but its weekday columns are told apart by letter, since the header's second row is dates shown as weekdays (the number as shown, E3, #417)",
+			rows:  8, dropped: "blank 2, repeated_header 2, drop_rows: On shift 2"},
+
+		{workbook: "department-budgets-2027.xlsm", expected: "department-budgets-2027.expected.csv",
+			keys:  fileread.ExcelKeys{Sheets: "Budget - *", EveryRowHas: []string{"item"}, DropRows: []string{"TOTAL"}},
+			block: fileread.Block{ThousandsMark: ",", Negative: []string{"brackets"}, Symbols: []string{"£"}, NullWords: []string{"n/a", "tbc", "-"}}, cols: budgetCols,
+			rows: 10, dropped: "blank 26, repeated_header 0, drop_rows: TOTAL 3"},
+
+		// Several tables on one sheet: a read for each, by its own range.
+		{workbook: dashboard + ".xlsx", expected: dashboard + ".depots.expected.csv",
+			keys: fileread.ExcelKeys{Range: "B:E", EveryRowHas: []string{"depot", "orders"}, EndsAt: "All depots"},
+			cols: []fileread.Column{text("depot", 20), col("orders", "int", none), number("picked_on_time"), col("late", "int", none)},
+			rows: 3, dropped: "blank 0, repeated_header 0"},
+		{workbook: dashboard + ".xlsx", expected: dashboard + ".incidents.expected.csv",
+			keys: fileread.ExcelKeys{Range: "G:J", EveryRowHas: []string{"ref"}},
+			cols: []fileread.Column{text("ref", 10), col("raised", "date", none), text("depot", 20), text("what_happened", 60)},
+			rows: 6, dropped: "blank 0, repeated_header 0"},
+		{workbook: dashboard + ".xlsx", expected: dashboard + ".carriers.expected.csv",
+			keys: fileread.ExcelKeys{Range: "B:D", EveryRowHas: []string{"parcels"}},
+			cols: []fileread.Column{region, text("carrier", 20), col("parcels", "int", none), number("cost")},
+			rows: 6, dropped: "blank 2, repeated_header 2, heading 2"},
 	}
 }
 
-// messyWaits are the workbooks no plain key can declare, each with the key
-// of a later ticket it waits on.
-var messyWaits = map[string]string{
-	"finance-pack-2026-10.xlsx":         "a header over three rows and section headings (header_rows:, heading_in:, #415)",
-	"depot-roster-2026-11.xlsx":         "a header over two rows and values given once and blank below (header_rows:, fill_down:, #415)",
-	"department-budgets-2027.xlsm":      "a sheet per department, values in cells above the table and a category to fill down (sheets:, right_of:, fill_down:, #415)",
-	"operations-dashboard-week-45.xlsx": "several tables on one sheet (range:, #415)",
-}
+// messyWaits are the workbooks no key yet built can declare, each with the
+// key of a later ticket it waits on. None is left: the encrypted payroll
+// workbook is read above, and fails as it must until its password can be
+// declared (password:, E5, #419).
+var messyWaits = map[string]string{}
 
 func TestTheMessyWorkbooksGiveTheirExpectedTablesOrTheFailuresTheirNotesName(t *testing.T) {
 	db := duckDB(t)

@@ -88,7 +88,7 @@ func TestHowAColumnIsFoundIsChecked(t *testing.T) {
 		"a list of none":             {header, "  net: {type: int, header: []}\n", []string{`:7: header: at least one is needed`}},
 		"a header that is a mapping": {header, "  net: {type: int, header: {a: b}}\n", []string{`:7: header: expected a string or a list of them, found a mapping`}},
 		"a position from 0":          {header, "  net: {type: int, column: 0}\n", []string{`:7: column: 0 is not a position: the first column is 1`}},
-		"a letter":                   {header, "  net: {type: int, column: C}\n", []string{`:7: column: expected a whole number, found "C"`}},
+		"a letter":                   {header, "  net: {type: int, column: C}\n", []string{`:7: column: "C" is not a position: a column of a csv file is found by its number, and the first is 1`}},
 		"no header, by position":     {noHeader, "  net: {type: int, column: 3}\n  tax: {type: int, column: 4, optional: true}\n", nil},
 		"no header and no position": {
 			noHeader, "  net: int\n  tax: {type: int, column: 4}\n", []string{`:7: net: header_rows: 0 reads by position, so it needs column:, its place in the file from 1`},

@@ -42,7 +42,7 @@ func (c check) parquetColumns(pipeline *Pipeline) {
 		seen[folded] = true
 		switch {
 		case pipeline.isNamePart(name):
-			c.namePartEntry(name, entry)
+			c.namePartEntry(name, entry, "files")
 			continue
 		case entry.seen["from"]:
 			c.fromEntry(name, entry, file.Format)
@@ -72,6 +72,7 @@ func (c check) parquetEntry(entry *ColumnOverride) {
 			c.add(entry.At(key), "%[1]s: a column of a %[2]s file takes no %[1]s: its values have the type the file states, and type: converts them to another", key, FormatParquet)
 		}
 	}
+	c.workbookKeys(entry, FormatParquet)
 	if entry.Has("type") {
 		if _, err := definition.ParseWritableType(entry.Type); err != nil {
 			c.add(entry.At("type"), "type: %v", err)

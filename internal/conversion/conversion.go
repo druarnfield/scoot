@@ -331,6 +331,9 @@ func (c *Column) Misfits() (count int64, first []Misfit) {
 	return c.failed, c.failures
 }
 
+// Failed is how many values did not fit since NewColumn.
+func (c *Column) Failed() int64 { return c.failed }
+
 // slot starts the next row and says whether it holds a value.
 func (c *Column) slot(valid uint64) {
 	i := c.n & 63

@@ -1112,7 +1112,7 @@ columns:
 
 ### How a workbook is read
 
-`format: excel` reads one sheet table from each `.xlsx` or `.xlsm` workbook: a header row and the rows of data below it, wherever on the sheet they start. The `excel` block says which sheet, and which rows are data. A workbook is laid out for a person, so scoot takes nothing for a row of data unasked.
+`format: excel` reads a sheet table from each `.xlsx` or `.xlsm` workbook: a header and the rows of data below it, wherever on the sheet they start. The `excel` block says which sheet or sheets, where on them to look, how deep the header is, and which rows are data. A workbook is laid out for a person, so scoot takes nothing for a row of data unasked.
 
 ```yaml
 source: sales_share
@@ -1137,6 +1137,11 @@ strategy: append
 | Key of `excel` | Meaning |
 |---|---|
 | `sheet` | A sheet's name, or a pattern that exactly one sheet fits. Without it the workbook must hold exactly one sheet of cells, hidden ones counted |
+| `sheets` | A pattern: every sheet that fits it is read, each as a sheet table of the same columns, and their rows are one file's. It may hold name parts, as `Budget - {department}`. Not with `sheet` |
+| `excel_table` | The name of an Excel table (one made with Insert, Table): its cells are where scoot looks. The name is one in its whole workbook, so it says the sheet too, and `sheet` and `sheets` are not given with it |
+| `named_range` | A defined name of the workbook: the cells it refers to are where scoot looks. It must refer to one block of one sheet's cells |
+| `range` | Where on the sheet scoot looks: columns, as `B:J`, rows, as `4:20`, or cells, as `B4:J20`. At most one of `excel_table`, `named_range` and `range` is given |
+| `header_rows` | How many rows the header is: 1 unless given, up to 10. `0` says the sheet table has no header, and every column is found by `column:` |
 | `every_row_has` | Compulsory: a list of columns that every row of data holds. A row below the header with one of them blank fails the pipeline run, by its row number and the column, unless `drop_rows` drops it. An optional column cannot be listed |
 | `drop_rows` | A list of texts. A row with a cell that reads like one is dropped, whichever column the cell is in, listed or not |
 | `ends_at` | A text. The first row below the header with a cell that reads like it ends the table: that row and all below are not read. A sheet that never holds it fails the pipeline run |
@@ -1145,16 +1150,28 @@ strategy: append
 
 | Key of a column | Meaning |
 |---|---|
+| `header` | The column's header where it is not the column's name: a text, a pattern in Excel's wildcards, or a list of them for a header that changes from file to file |
+| `column` | The column's letter on the sheet, as Excel names it: `H`, `AB`. With `header`, or the column's name, both must hold, which tells two columns of one header apart. On a column whose header cell is empty, or under `header_rows: 0`, the letter alone finds it |
 | `optional: true` | A workbook whose header lacks the column still loads, and the column is NULL for its rows |
+| `fill_down: true` | A blank cell takes the value of the nearest row of data above it that has one, as a sheet that writes a group's name once is read |
+| `heading_in` | The column is no cell of its row: it is the heading above the row's block. A heading is a row whose only filled cell, among the listed columns, is in the column named here. With `like`, only a text that fits that pattern is a heading |
+| `right_of` | The column is no cell of its row: it is the first filled cell to the right of the cell that reads like this text, in a row above the header. Every row of the sheet takes it |
 | `serials: false` | On a date or a time: no stored number of the column is a date serial, so a number is read only as digits under `formats`, or fails |
 
 - **A text of `sheet`, `drop_rows` and `ends_at` is written in Excel's wildcards:** `*` is any run of characters, `?` is one, and `~` before either makes it that character. It must fit the whole of a cell's text or a sheet's name. Case does not count, nor the spaces around the text, and a run of spaces inside it is one space. So `Total` drops a row with a cell that reads `Total` and keeps an item called `Total Clean degreaser`, which `Total *` would drop.
 - **A sheet named exactly is read even when hidden.** A pattern passes over hidden sheets, chart sheets and macro sheets, and must fit exactly one of the rest: none or two fails the pipeline run, listing the workbook's sheets. Naming a chart sheet or a macro sheet fails as not a sheet a pipeline can read.
-- **The header is the first row that holds every listed column that is not optional,** each found by its header's name as [a CSV column is](#files). Rows above it, titles and notes, are passed over. Where no row holds them all, the pipeline run fails, naming the columns that are lost and the row nearest to a header. Only a cell of text can be a header.
+- **The header is the first row that holds every listed column that is not optional,** each found by its header's name as [a CSV column is](#files). Rows above it, titles and notes, are passed over. Where no row holds them all, the pipeline run fails, naming the columns that are lost and the row nearest to a header. Only a cell of text can be a header. Where every column is found by its letter alone no row can be told to be the header, and `validate` asks for a header on one of them or for `header_rows: 0`.
+- **A header over several rows is read as one text for each column,** its rows joined top to bottom with ` / ` between them: `Year to date / Actual / £000`. A merged cell counts for every column it covers, once, and an empty cell adds nothing, so a column whose header is one cell merged down three rows is found by that cell's text alone. Write the joined text in `header`, with wildcards for what changes: `"* 20?? / Actual / £000"`. The header is `header_rows` rows together that hold every listed column, and where rows just below would do as well the lowest such rows are taken, so a title that repeats the header's top row is not mistaken for it. Scoot reads the sheet's merged cells in a pass of its own before the rows, only when `header_rows` is above 1.
+- **`excel_table`, `named_range` and `range` narrow where scoot looks, and nothing else.** The header is still found, rows are still dropped by `drop_rows` and the table still ends by `ends_at`, inside those cells; a cell outside them is not there. An Excel table's totals row is a row like any other, so drop it by name. A `column:` letter is the sheet's own, not counted from the range's first column, and one outside the range fails. A named range that is local to a sheet is found when `sheet` names that sheet, or when the workbook holds one name of it.
+- **Several tables on one sheet load as several pipelines,** each with its own `range`, Excel table or named range, and its own target.
+- **Every workbook must satisfy the sheet rule on its own.** A workbook with no sheet that `sheets` fits fails the pipeline run by name, listing its sheets, as one does where `sheet` fits none or two. `sheets` passes over hidden sheets, chart sheets and macro sheets, and a sheet it fits must hold the table: each needs its header.
+- **A name part of `sheets` is a column,** declared as [a name part of `files`](#file-columns) is: `nvarchar(450)` unless its entry gives a `type`, a `format` for a date and `nullable`. It stands in the target after the name parts of `files`. It is a row's, not a file's, so it never decides which files a `group_replace` reads. One name is used in `files` or in `sheets`, not both, and `sheet` takes no name part. A sheet's name that fits the pattern two ways fails, naming both readings.
+- **A heading row is dropped unasked** and counted under `heading`. The heading above the first block may stand above the header. Rows take the heading nearest above them, and rows above the first heading take NULL. `fill_down` takes its value only from a row of data, never from a row that was dropped.
+- **A rule about a sheet's rows looks at their cells,** so `every_row_has` and `heading_in` name columns found in the row: no file column, no name part, and no column of `heading_in` or `right_of`. `validate` says which it was. A `right_of` label that no row above the header holds fails the pipeline run.
 - **Blank rows are dropped unasked, and so is the header where it is repeated,** as a sheet laid out for printing repeats it. A row is blank when every listed column is blank in it, and a cell is blank when it is not there or holds empty text or only spaces. A note beside the table does not make a blank row a row of data.
 - **A row can take the name of its sheet and its own row number on it,** as [file columns](#file-columns): an entry with `from: sheet_name` or `from: row_number`. A header of the sheet that is the name of a file column of the pipeline fails the pipeline run.
 - **A hidden row, a row a filter has hidden and a hidden column are loaded.** How a sheet is shown is not what it holds.
-- **The rows dropped are counted** on each file's log line, in all and for each rule: `blank`, `repeated_header` and `drop_rows: <text>` for each text. Rows above the header and below the table's end are not counted.
+- **The rows dropped are counted** on each file's log line, in all and for each rule: `blank`, `repeated_header`, `heading` where a column has `heading_in`, and `drop_rows: <text>` for each text. Rows above the header and below the table's end are not counted, and the counts of a workbook's sheets are added together.
 
 A cell holds a stored value of a kind, and scoot converts that, not what the cell shows:
 

@@ -9,6 +9,8 @@ import (
 	"bytes"
 	"encoding/xml"
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -20,6 +22,8 @@ type Book struct {
 	Date1904, Strict bool
 	sheets           []*Sheet
 	formats          []string
+	names            []string
+	tables           int
 }
 
 // Sheet is one sheet of a Book.
@@ -30,6 +34,10 @@ type Sheet struct {
 	chart bool
 	rows  []row
 	cols  []string
+	// merged are the refs of the sheet's merged cells, and tables its Excel
+	// tables, each a name and a ref.
+	merged []string
+	tables [][2]string
 }
 
 type row struct {
@@ -94,6 +102,39 @@ func (s *Sheet) HiddenRow(n int, cells ...any) *Sheet {
 // HideColumns hides the columns from first to last, counted from 1.
 func (s *Sheet) HideColumns(first, last int) *Sheet {
 	s.cols = append(s.cols, fmt.Sprintf(`<col min="%d" max="%d" hidden="1"/>`, first, last))
+	return s
+}
+
+// Merge merges the cells of a ref such as "B2:D2". It returns the sheet.
+func (s *Sheet) Merge(refs ...string) *Sheet {
+	s.merged = append(s.merged, refs...)
+	return s
+}
+
+// Table makes an Excel table of a ref, whose first row is its header. With
+// totals, its last row is its totals row.
+func (s *Sheet) Table(name, ref string, totals bool) *Sheet {
+	if totals {
+		ref += "+"
+	}
+	s.tables = append(s.tables, [2]string{name, ref})
+	return s
+}
+
+// Name defines a name of the workbook, which refers to what a workbook
+// writes: "Rates!$B$4:$D$8".
+func (b *Book) Name(name, refers string) *Book {
+	b.names = append(b.names, fmt.Sprintf(`<definedName name="%s">%s</definedName>`, escape(name), escape(refers)))
+	return b
+}
+
+// Name defines a name that is local to the sheet.
+func (s *Sheet) Name(name, refers string) *Sheet {
+	for i, other := range s.book.sheets {
+		if other == s {
+			s.book.names = append(s.book.names, fmt.Sprintf(`<definedName name="%s" localSheetId="%d">%s</definedName>`, escape(name), i, escape(refers)))
+		}
+	}
 	return s
 }
 
@@ -199,14 +240,15 @@ func (b *Book) Bytes() []byte {
 		fmt.Fprintf(&types, `<Override PartName="/xl/worksheets/sheet%d.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`, id)
 	}
 	// The sheets first: a cell's number format is given its style there.
-	sheetParts := map[string]string{}
+	sheetParts, extra := map[string]string{}, map[string]string{}
+	b.tables = 0
 	for i, s := range b.sheets {
 		if s.chart {
 			sheetParts[fmt.Sprintf("xl/chartsheets/sheet%d.xml", i+1)] = fmt.Sprintf(`<chartsheet xmlns="%s"><sheetViews><sheetView workbookViewId="0"/></sheetViews></chartsheet>`, ns)
 			continue
 		}
 		var x strings.Builder
-		fmt.Fprintf(&x, `<worksheet xmlns="%s">`, ns)
+		fmt.Fprintf(&x, `<worksheet xmlns="%s" xmlns:r="%s">`, ns, rel)
 		if len(s.cols) > 0 {
 			x.WriteString("<cols>" + strings.Join(s.cols, "") + "</cols>")
 		}
@@ -222,7 +264,35 @@ func (b *Book) Bytes() []byte {
 			}
 			x.WriteString("</row>")
 		}
-		x.WriteString("</sheetData></worksheet>")
+		x.WriteString("</sheetData>")
+		if len(s.merged) > 0 {
+			fmt.Fprintf(&x, `<mergeCells count="%d">`, len(s.merged))
+			for _, ref := range s.merged {
+				fmt.Fprintf(&x, `<mergeCell ref="%s"/>`, ref)
+			}
+			x.WriteString("</mergeCells>")
+		}
+		var tableRels strings.Builder
+		if len(s.tables) > 0 {
+			fmt.Fprintf(&x, `<tableParts count="%d">`, len(s.tables))
+			for n, table := range s.tables {
+				b.tables++
+				ref, totals := strings.CutSuffix(table[1], "+")
+				count := ""
+				if totals {
+					count = ` totalsRowCount="1"`
+				}
+				fmt.Fprintf(&x, `<tablePart r:id="rId%d"/>`, n+1)
+				fmt.Fprintf(&tableRels, `<Relationship Id="rId%d" Type="%s/table" Target="../tables/table%d.xml"/>`, n+1, rel, b.tables)
+				fmt.Fprintf(&types, `<Override PartName="/xl/tables/table%d.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml"/>`, b.tables)
+				extra[fmt.Sprintf("xl/tables/table%d.xml", b.tables)] = fmt.Sprintf(
+					`<table xmlns="%s" id="%d" name="%s" displayName="%s" ref="%s"%s><tableColumns count="1"><tableColumn id="1" name="a"/></tableColumns></table>`,
+					ns, b.tables, escape(table[0]), escape(table[0]), ref, count)
+			}
+			x.WriteString("</tableParts>")
+			extra[fmt.Sprintf("xl/worksheets/_rels/sheet%d.xml.rels", i+1)] = fmt.Sprintf(`<Relationships xmlns="%s">%s</Relationships>`, opcRel, tableRels.String())
+		}
+		x.WriteString("</worksheet>")
 		sheetParts[fmt.Sprintf("xl/worksheets/sheet%d.xml", i+1)] = x.String()
 	}
 	add("[Content_Types].xml", `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">`+
@@ -236,7 +306,11 @@ func (b *Book) Bytes() []byte {
 	if b.Date1904 {
 		date = `<workbookPr date1904="1"/>`
 	}
-	add("xl/workbook.xml", fmt.Sprintf(`<workbook xmlns="%s" xmlns:r="%s">%s<sheets>%s</sheets></workbook>`, ns, rel, date, sheets.String()))
+	names := ""
+	if len(b.names) > 0 {
+		names = "<definedNames>" + strings.Join(b.names, "") + "</definedNames>"
+	}
+	add("xl/workbook.xml", fmt.Sprintf(`<workbook xmlns="%s" xmlns:r="%s">%s<sheets>%s</sheets>%s</workbook>`, ns, rel, date, sheets.String(), names))
 	add("xl/_rels/workbook.xml.rels", fmt.Sprintf(`<Relationships xmlns="%s">%s<Relationship Id="rId%d" Type="%s/styles" Target="styles.xml"/></Relationships>`,
 		opcRel, rels.String(), len(b.sheets)+1, rel))
 	var formats, styles strings.Builder
@@ -253,6 +327,9 @@ func (b *Book) Bytes() []byte {
 				add(name, text)
 			}
 		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(extra)) {
+		add(name, extra[name])
 	}
 	var out bytes.Buffer
 	z := zip.NewWriter(&out)

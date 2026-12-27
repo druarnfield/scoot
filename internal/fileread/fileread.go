@@ -53,6 +53,17 @@ type Column struct {
 	// Optional says that a file may lack the column, which is then NULL.
 	Optional bool
 
+	// The keys of a workbook's column that does not come from one cell of
+	// its row (file sources spec #394, section 10). FillDown gives a blank
+	// cell the value above it. HeadingIn names the listed column a section
+	// heading stands in, alone on its row, and Like the pattern such a
+	// heading reads like; the heading is the column's value for every row
+	// under it. RightOf is a label above the table: the column's value is
+	// the cell beside it.
+	FillDown      bool
+	HeadingIn     string
+	Like, RightOf string
+
 	// AsWritten keeps each value of a CSV file as the file writes it, as
 	// text and with nothing converted: Type, Nullable and Keys then say
 	// nothing. A preview reads a file so.
@@ -250,7 +261,16 @@ func (r Read) into(ctx context.Context, db *duck.DB, duckTable string) (int64, e
 	defer cancel(nil)
 	var reader tablefunc.Filler
 	if r.Format == Excel {
-		reader = &excelReader{ctx: ctx, cancel: cancel, read: r, columns: converted}
+		parts := make([]*NamePart, len(r.RowColumns))
+		for i, c := range r.RowColumns {
+			if c.From != SheetPart {
+				continue
+			}
+			if parts[i], err = NewNamePart(c.Type, c.Format); err != nil {
+				return 0, fmt.Errorf("the name part %s: %w", c.Name, err)
+			}
+		}
+		reader = &excelReader{ctx: ctx, cancel: cancel, read: r, columns: converted, parts: parts}
 	} else {
 		converting, err := convertingOn(ctx, db)
 		if err != nil {

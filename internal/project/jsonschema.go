@@ -224,6 +224,12 @@ func (g *schemaGen) typ(t reflect.Type, f reflect.StructField, refOnly bool) map
 		lit, _ := t.FieldByName("Literal")
 		return map[string]any{"$ref": "#/$defs/" + g.value(lit.Type)}
 	}
+	if t == reflect.TypeFor[ColumnPlace]() {
+		return map[string]any{"oneOf": []any{
+			map[string]any{"type": "integer", "minimum": 1},
+			map[string]any{"type": "string", "pattern": "^[A-Za-z]{1,3}$"},
+		}}
+	}
 	if t == reflect.TypeFor[Texts]() {
 		one := map[string]any{"type": "string", "minLength": 1}
 		return map[string]any{"oneOf": []any{one, map[string]any{"type": "array", "minItems": 1, "items": one}}}
