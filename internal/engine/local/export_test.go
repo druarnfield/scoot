@@ -29,3 +29,11 @@ func NewPruneFor(opts engine.Options, limit time.Duration) *Engine {
 	e.pruneFor = limit
 	return e
 }
+
+// NewClock is an engine that takes the time a settling time is counted back
+// from off the clock given instead of the machine's.
+func NewClock(opts engine.Options, now func() time.Time) *Engine {
+	e := New(opts)
+	e.now = now
+	return e
+}

@@ -159,6 +159,7 @@ type listing interface {
 	markFiles(column string)
 	hash(ctx context.Context, name string) (HashedFile, error)
 	filesRead() []HashedFile
+	nameValues(name string) ([]string, bool)
 }
 
 // ReadFiles has Extract read only the data files named, which are of the
@@ -195,6 +196,20 @@ func (q *SourceQuery) HashFile(ctx context.Context, name string) (HashedFile, er
 		return HashedFile{}, errors.New("this source query reads no data files")
 	}
 	return query.hash(ctx, name)
+}
+
+// NameValues are what the pattern's name parts stand for in a data file's
+// name, in the pattern's order: a text as it is, a whole number without
+// leading zeros and a date as yyyy-MM-dd, so that two names of one value give
+// the same. The file need not be there. It is false for a name that the
+// pattern does not read in one way, or whose text does not fit its type, and
+// for any other source query.
+func (q *SourceQuery) NameValues(name string) ([]string, bool) {
+	query, ok := q.opened.(listing)
+	if !ok {
+		return nil, false
+	}
+	return query.nameValues(name)
 }
 
 // FilesRead are the data files Extract read, in the order it read them, once
@@ -285,7 +300,7 @@ func (s *fileSource) open(ctx context.Context, q Query, o Options) (opened, erro
 	if err != nil {
 		return nil, err
 	}
-	out := &listedFiles{source: s, query: *q.Files, parts: parts, progress: o.Progress, found: pick(files, pattern, parts, except)}
+	out := &listedFiles{source: s, query: *q.Files, pattern: pattern, parts: parts, progress: o.Progress, found: pick(files, pattern, parts, except)}
 	out.found.Under, out.found.Address = under, s.address
 	out.set = out.found.FileSet
 	for _, c := range q.Files.Columns {
@@ -350,6 +365,7 @@ func (s *fileSource) close() {
 type listedFiles struct {
 	source   *fileSource
 	query    Files
+	pattern  *filepattern.Pattern
 	parts    []namePart
 	progress Progress
 	found    Listing
@@ -378,6 +394,15 @@ func (l *listedFiles) listed() Listing { return l.found }
 func (l *listedFiles) filesRead() []HashedFile { return l.wasRead }
 
 func (l *listedFiles) markFiles(column string) { l.mark = column }
+
+func (l *listedFiles) nameValues(name string) ([]string, bool) {
+	m := l.pattern.Match(name)
+	if m.Fit != filepattern.Fits {
+		return nil, false
+	}
+	values, misfits := readNameParts(name, l.parts, m.Values)
+	return values, misfits == nil
+}
 
 // readFiles narrows what the extract reads to the files named.
 func (l *listedFiles) readFiles(names []string) error {

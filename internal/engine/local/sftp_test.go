@@ -506,3 +506,34 @@ func TestParquetFilesAreFetchedFromAnSFTPServerForTheirFootersAndTheirRows(t *te
 		t.Errorf("after the run these fetched copies are left: %v", left)
 	}
 }
+
+// A settling time is decided from the times the server lists (#411): a file
+// the server says was modified too lately is left, and not fetched.
+func TestASettlingTimeIsDecidedFromTheTimesAnSFTPServerLists(t *testing.T) {
+	t.Parallel()
+	r := newRemote(t, "in/orders-*.csv", "append")
+	writeIn(t, r.dir, map[string]string{
+		"pipelines/orders.yaml": "source: drop\nfiles: in/orders-*.csv\nformat: csv\nsettled_for: 1h\ntarget: " + r.f.Table("orders") + "\nstrategy: append\n" + ordersColumns,
+	})
+	r.put(t, "in/orders-1.csv", mondayOrders, monday)
+	r.put(t, "in/orders-2.csv", tuesdayOrders, tuesday)
+
+	// Half an hour after the second file was written.
+	result, evs := r.runAt(t, tuesday.Add(30*time.Minute), nil)
+	if p := loaded(t, result); *p.RowsInserted != 2 {
+		t.Errorf("the run inserted %d rows, want the 2 of the file that has settled", *p.RowsInserted)
+	}
+	if fetched := eventsOf(evs, engine.EventFilesFetched); len(fetched) != 1 || *fetched[0].Files != 1 || *fetched[0].Bytes != int64(len(mondayOrders)) {
+		t.Errorf("the fetch of the file set is %+v, want one event of the 1 file that has settled", fetched)
+	}
+	sameLines(t, "the list of loaded files is", r.list(t, result.RunID), []string{loadedLine("in/orders-1.csv", mondayOrders, 2, "this run")})
+
+	// Two hours after.
+	result, _ = r.runAt(t, tuesday.Add(2*time.Hour), nil)
+	if p := loaded(t, result); *p.RowsInserted != 1 {
+		t.Errorf("the later run inserted %d rows, want the 1 of the file that has settled since", *p.RowsInserted)
+	}
+	if got, want := r.orderNumbers(t), "A-0001 A-0002 A-0003"; got != want {
+		t.Errorf("the target holds %s, want %s", got, want)
+	}
+}

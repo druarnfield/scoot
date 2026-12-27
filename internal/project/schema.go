@@ -256,6 +256,9 @@ type PipelineFile struct {
 	// NoFiles is ok where no matching file is a success that changes
 	// nothing; without it, it is a failure.
 	NoFiles string `yaml:"no_files"`
+	// SettledFor is how long a data file must have gone unmodified before a
+	// run reads it, as SettledForSyntax writes it: 15m.
+	SettledFor string `yaml:"settled_for"`
 	// CSV is how the files of format csv are written.
 	CSV *CSV `yaml:"csv"`
 	// Language is the language of an SSAS pipeline's statement, dax or mdx.

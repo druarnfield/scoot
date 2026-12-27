@@ -76,6 +76,10 @@ type Files struct {
 	Parquet *ParquetFiles
 	// NoFilesOK says the pipeline declares no_files: ok.
 	NoFilesOK bool
+	// SettledBy is when a matching file must have been modified, or before,
+	// to be read: the run's clock less the settling time the pipeline
+	// declares. It is zero where the pipeline declares none.
+	SettledBy time.Time
 	// Under is the part of the root that was listed, as a name under it
 	// starts; empty for the root itself.
 	Under string
@@ -98,6 +102,11 @@ type Files struct {
 	// List is the target's list of loaded files, by name; nil when the
 	// target has none, which is not a list with no file in it.
 	List map[string]LoadedFile
+	// Gone are the loaded files that no longer match, each with its Group,
+	// where a group replace pipeline reads some group again; one whose group
+	// its name does not tell is not among them. Only its Name and Group are
+	// filled.
+	Gone []File
 	// Unhashed says why a loaded file whose listing moved could not be
 	// hashed; empty when each was, and when none was asked.
 	Unhashed string
@@ -115,6 +124,12 @@ type File struct {
 	// SHA256 is that of its bytes, where they were read to tell whether a
 	// loaded file changed; empty for a file that was not hashed.
 	SHA256 string
+	// Group is what the file's name says of a group replace pipeline's
+	// grouping columns, in a form that is the same for two files whose values
+	// SQL Server takes as equal, and for no others. It is empty for every file
+	// where no grouping column comes from the name, which makes them one
+	// group, and where GroupsFiles says nobody needs it.
+	Group string
 }
 
 // LoadedFile is what a target's list of loaded files holds of one data file:
@@ -430,9 +445,12 @@ type FileSet struct {
 	Read []PlannedFile
 	// Loaded is how many matching files are left out as loaded files.
 	Loaded int
-	// Relisted are those of them whose listing has moved and whose bytes have
-	// not: a run records their listing as it is now, and loads nothing of
-	// them.
+	// Settling is how many matching files are left out as still within their
+	// settling time.
+	Settling int
+	// Relisted are the loaded files left out whose listing has moved and
+	// whose bytes have not: a run records their listing as it is now, and
+	// loads nothing of them.
 	Relisted []File
 	// Compared is how many files of a Parquet file set had their footers
 	// read to compare their columns, and ComparedBytes their size.
@@ -445,6 +463,16 @@ type FileSet struct {
 	// Replaces says a run's files become the whole list: every matching file
 	// is read, or the target has no list yet.
 	Replaces bool
+	// Gone are the names of the loaded files that no longer match and whose
+	// group is read again, and GoneRows the rows they gave: a run takes them
+	// off the list in the commit that replaces the group.
+	Gone     []string
+	GoneRows int64
+	// Forgotten are the names of the loaded files still settling whose group
+	// is read again without them: a run takes them off the list as well, so
+	// that each is a new file once it settles. Its rows leave the target with
+	// the group, and the bytes that come may be the ones that were loaded.
+	Forgotten []string
 }
 
 // PlannedFile is one data file of a file set, and why a run reads it.
@@ -480,10 +508,18 @@ func (in Input) readsEveryFile() bool {
 	return in.Strategy == project.StrategyFull || in.FullRefresh && !in.Protected
 }
 
+// Settling says a matching file is still within the settling time: it was
+// modified after the last moment that lets a run read it. One dated ahead of
+// the run's clock is.
+func (f *Files) Settling(file File) bool {
+	return !f.SettledBy.IsZero() && file.Modified.After(f.SettledBy)
+}
+
 // FilesToHash are the matching files only their bytes decide: each is the
 // place in Source.Files.Matching of a file the list holds under a listing
 // that has moved. Whoever gathers the facts hashes them, and gives each its
-// SHA256. There is none where every matching file is read.
+// SHA256. There is none where every matching file is read, and one still
+// settling waits: its bytes may not all be there.
 func (in Input) FilesToHash() []int {
 	files := in.Source.Files
 	if files == nil || in.readsEveryFile() {
@@ -491,7 +527,7 @@ func (in Input) FilesToHash() []int {
 	}
 	var places []int
 	for i, file := range files.Matching {
-		if loaded, known := files.List[file.Name]; known && loaded.moved(file) {
+		if loaded, known := files.List[file.Name]; known && loaded.moved(file) && !files.Settling(file) {
 			places = append(places, i)
 		}
 	}
@@ -506,7 +542,7 @@ func (in Input) FileSet() *FileSet {
 	if files == nil {
 		return nil
 	}
-	every := in.readsEveryFile()
+	every, again := in.readsEveryFile(), in.groupsReadAgain()
 	set := &FileSet{Replaces: every || files.List == nil}
 	if p := files.Parquet; p != nil {
 		set.Compared, set.ComparedBytes = p.Compared, p.Bytes
@@ -518,6 +554,13 @@ func (in Input) FileSet() *FileSet {
 		}
 		loaded, known := files.List[file.Name]
 		switch {
+		case files.Settling(file) && (every || again[file.Group] || !known || loaded.moved(file)):
+			// One that is as it was loaded waits for nothing where no run
+			// would read it: it is a loaded file, below.
+			set.Settling++
+			if known && again[file.Group] {
+				set.Forgotten = append(set.Forgotten, file.Name)
+			}
 		case every && loaded.Accepted:
 			// Its acceptance ends with the run, which replaces the list.
 			set.Read = append(set.Read, PlannedFile{File: file, Reason: engine.FileAccepted})
@@ -525,6 +568,9 @@ func (in Input) FileSet() *FileSet {
 			// Under a full pipeline every file is read as a new one is: the
 			// list says nothing of what a run does.
 			set.Read = append(set.Read, PlannedFile{File: file, Reason: engine.FileNew})
+		case again[file.Group] && !loaded.changed(file):
+			// The group replaces its rows in the target, this file's too.
+			set.Read = append(set.Read, PlannedFile{File: file, Reason: againFor(loaded)})
 		case !loaded.moved(file):
 			set.Loaded++
 		case file.SHA256 == loaded.SHA256:
@@ -534,6 +580,7 @@ func (in Input) FileSet() *FileSet {
 			set.Read = append(set.Read, PlannedFile{File: file, Reason: engine.FileChanged})
 		}
 	}
+	set.leaveGroups(files, again)
 	return set
 }
 
@@ -576,11 +623,9 @@ func (in Input) files(d Decision) Decision {
 	case len(changed) > 0 && in.Strategy == project.StrategyMerge:
 		// A merge reads a changed file again whole: its rows replace those of
 		// their keys (ADR 0022).
-	case len(changed) > 0:
-		// No strategy but append is built for a file set that leaves loaded
-		// files out, and validate refuses the others by name.
-		return blocked(engine.BlockChangedFile, "%s of %s changed since they were loaded, and strategy: %s cannot read a changed file again yet",
-			numtext.Count(len(changed), "loaded file"), in.Pipeline, in.Strategy)
+	case in.Strategy == project.StrategyGroupReplace:
+		// A changed file is read again with its group, and with no list every
+		// matching file is new: either way each group is read whole.
 	case files.List == nil && !in.readsEveryFile() && t.Managed && t.TableExists && (t.Rows == nil || *t.Rows > 0):
 		return blocked(engine.BlockLoadedFilesMissing,
 			"%s has %s and no list of loaded files, so scoot cannot tell which data files they came from, and every matching file would load again: record those whose rows it holds with `scoot files accept %s --file NAME`, or run with --full-refresh to load it from the files that match now",
@@ -599,9 +644,14 @@ func (in Input) files(d Decision) Decision {
 			"%s read again whole: %s; the later read wins, so each of %s rows replaces the row %s holds of its key, a newer one too: declare a watermark and duplicate_keys: newest to keep the newest row of each key",
 			count, shown(changed), its, t.Name)})
 	}
+	d.Warnings = append(d.Warnings, set.goneWarning(in)...)
 	if accepted := set.read(engine.FileAccepted); len(accepted) > 0 {
+		what := "reads every matching file"
+		if in.groupsReadAgain() != nil {
+			what = "reads a group of files again"
+		}
 		d.Warnings = append(d.Warnings, engine.Warning{Code: engine.WarnAcceptedFilesRead, Message: fmt.Sprintf(
-			"a run that reads every matching file reads %s too, recorded as loaded by an operator without scoot loading it: %s; one that cannot be read fails the run with the target untouched, and after a success none is an accepted file any more",
+			"a run that "+what+" reads %s too, recorded as loaded by an operator without scoot loading it: %s; one that cannot be read fails the run with the target untouched, and after a success none is an accepted file any more",
 			numtext.Count(len(accepted), "accepted file"), shown(accepted))})
 	}
 	return d
