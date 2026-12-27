@@ -312,6 +312,291 @@
       ],
       "title": "A local file source",
       "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "oneOf": [
+            {
+              "required": [
+                "password"
+              ]
+            },
+            {
+              "required": [
+                "private_key"
+              ]
+            }
+          ]
+        },
+        {
+          "oneOf": [
+            {
+              "required": [
+                "host_key"
+              ]
+            },
+            {
+              "required": [
+                "known_hosts"
+              ]
+            },
+            {
+              "required": [
+                "trust_host_key"
+              ]
+            }
+          ]
+        }
+      ],
+      "dependentRequired": {
+        "private_key_passphrase": [
+          "private_key"
+        ]
+      },
+      "properties": {
+        "host": {
+          "$ref": "#/$defs/value_string"
+        },
+        "host_key": {
+          "oneOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "minItems": 1,
+              "type": "array"
+            }
+          ]
+        },
+        "known_hosts": {
+          "$ref": "#/$defs/value_string"
+        },
+        "password": {
+          "$ref": "#/$defs/envRef"
+        },
+        "port": {
+          "$ref": "#/$defs/value_int",
+          "default": 22
+        },
+        "private_key": {
+          "$ref": "#/$defs/envRef"
+        },
+        "private_key_passphrase": {
+          "$ref": "#/$defs/envRef"
+        },
+        "root": {
+          "$ref": "#/$defs/value_string"
+        },
+        "trust_host_key": {
+          "type": "boolean"
+        },
+        "type": {
+          "enum": [
+            "sftp"
+          ],
+          "type": "string"
+        },
+        "user": {
+          "$ref": "#/$defs/value_string"
+        }
+      },
+      "required": [
+        "type",
+        "host",
+        "user",
+        "root"
+      ],
+      "title": "An SFTP file source",
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "certificate": {
+          "oneOf": [
+            {
+              "pattern": "\\.([Pp][Ee][Mm]|[Dd][Ee][Rr])$",
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/envRef"
+            }
+          ]
+        },
+        "encrypt": {
+          "default": "explicit",
+          "oneOf": [
+            {
+              "enum": [
+                "explicit",
+                "implicit",
+                "disable"
+              ],
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/envRef"
+            }
+          ]
+        },
+        "host": {
+          "$ref": "#/$defs/value_string"
+        },
+        "host_name_in_certificate": {
+          "$ref": "#/$defs/value_string"
+        },
+        "password": {
+          "$ref": "#/$defs/envRef"
+        },
+        "port": {
+          "$ref": "#/$defs/value_int"
+        },
+        "root": {
+          "$ref": "#/$defs/value_string"
+        },
+        "tls_min": {
+          "oneOf": [
+            {
+              "enum": [
+                "1.0",
+                "1.1",
+                "1.2",
+                "1.3"
+              ],
+              "type": "string"
+            },
+            {
+              "enum": [
+                1.0,
+                1.1,
+                1.2,
+                1.3
+              ],
+              "type": "number"
+            },
+            {
+              "$ref": "#/$defs/envRef"
+            }
+          ]
+        },
+        "trust_server_certificate": {
+          "$ref": "#/$defs/value_bool",
+          "default": false
+        },
+        "type": {
+          "enum": [
+            "ftp"
+          ],
+          "type": "string"
+        },
+        "user": {
+          "$ref": "#/$defs/value_string"
+        }
+      },
+      "required": [
+        "type",
+        "host",
+        "user",
+        "password",
+        "root"
+      ],
+      "title": "An FTP file source",
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "access_key_id": {
+          "$ref": "#/$defs/value_string"
+        },
+        "bucket": {
+          "$ref": "#/$defs/value_string"
+        },
+        "certificate": {
+          "oneOf": [
+            {
+              "pattern": "\\.([Pp][Ee][Mm]|[Dd][Ee][Rr])$",
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/envRef"
+            }
+          ]
+        },
+        "endpoint": {
+          "$ref": "#/$defs/value_string"
+        },
+        "host_name_in_certificate": {
+          "$ref": "#/$defs/value_string"
+        },
+        "path_style": {
+          "default": false,
+          "type": "boolean"
+        },
+        "region": {
+          "$ref": "#/$defs/value_string"
+        },
+        "root": {
+          "$ref": "#/$defs/value_string"
+        },
+        "secret_access_key": {
+          "$ref": "#/$defs/envRef"
+        },
+        "session_token": {
+          "$ref": "#/$defs/envRef"
+        },
+        "tls_min": {
+          "oneOf": [
+            {
+              "enum": [
+                "1.0",
+                "1.1",
+                "1.2",
+                "1.3"
+              ],
+              "type": "string"
+            },
+            {
+              "enum": [
+                1.0,
+                1.1,
+                1.2,
+                1.3
+              ],
+              "type": "number"
+            },
+            {
+              "$ref": "#/$defs/envRef"
+            }
+          ]
+        },
+        "trust_server_certificate": {
+          "$ref": "#/$defs/value_bool",
+          "default": false
+        },
+        "type": {
+          "enum": [
+            "s3"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "bucket",
+        "region",
+        "access_key_id",
+        "secret_access_key"
+      ],
+      "title": "An S3 file source",
+      "type": "object"
     }
   ],
   "title": "A source file, sources/<name>.yaml"

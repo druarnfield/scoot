@@ -33,3 +33,27 @@ Turned down:
 - **Scoot does several things DuckDB will not.** It reads each CSV file's header in a first read of one row. It refuses a UTF-16 file that is big-endian with no byte-order mark, which DuckDB read as no rows. It converts from a filled table and not in the read, because a `TRY_CAST` over `read_csv` is pushed into the reader and fails the read.
 - **How a type is written, and what each takes from text, is not decided here.** It is the same for CSV as for an Excel cell of text.
 - Nothing here was run on a file written by Spark, pandas or pyarrow, or on Windows.
+
+## Amendment: scoot reads a CSV file with a tokenizer of its own
+
+*Added 28 December 2026, decided with the owner on the spike #431 and built as #432. Everything above about what an author declares and what a file may hold stands. What changes is who reads the file: DuckDB's `read_csv` is no longer called for a pipeline's rows.*
+
+The pinned DuckDB read eight kinds of bad file without an error (a zstd file cut short, a gzip file with a wrong checksum, big-endian UTF-16, a wrong byte in a column that is not loaded, and others). So #402 had scoot scan every CSV file in Go beside DuckDB's read, by the same keys. Scoot then owned a reader of the whole dialect and threw its values away, and every file was read twice. On a 4-core GitHub runner that read took 3.1 to 3.6 times DuckDB's own typed read of 3,000,000 rows by 20 columns. The spike's tokenizer, handed back through the table function of ADR 0015 as it is, took 2.0 to 2.1.
+
+**The scan and the tokenizer are one piece of code, and a file is read once.** The tokenizer walks every field of every record by the keys of the `csv` block, says which record is malformed, and keeps where each value is for the conversion of ADR 0026.
+
+- **A file is cut into ranges, and each is tokenized and converted on a goroutine of its own.** Whether a range starts inside a quoted value is not known until every range before it is read, so each range is followed from each state it may start in, all ranges at once, and the ranges are then gone through in order. A count of quotes would not do: a quote opens a quoted value only where a field starts.
+- **A file with no compression that is declared UTF-8 is cut where it lies.** A compressed file, and one in UTF-16 or Latin-1, is decompressed and decoded on one goroutine, and its text is cut the same way. Its read is held to the speed of that goroutine.
+- **A record's number is the records of every range before its own, plus its place in its range.** It no longer rests on the order DuckDB reads in, which ADR 0024 leaned on and a test held DuckDB to. The first malformed record, and the first five values of a column that do not fit, are the first in the file's order, whichever goroutine met one first.
+- **A record may hold 2,000,000 bytes,** its line break counted, as DuckDB's reader had it. The limit is scoot's own now. A quote that is never closed makes the rest of a file one record: it fails at the limit, and the rest is not read into memory.
+- **What counts as a record and as a value is still DuckDB's rule.** A test reads generated files with scoot and with `read_csv`, under every key, and whatever scoot reads DuckDB must read to the same values. One difference is known and kept: the pinned DuckDB passes over one space before an opening quote and no more, so that with two the quotes become characters of the value. Scoot passes over any number, before an opening quote and after a closing one.
+- **The rows still reach DuckDB through the table function of ADR 0015,** in the file's order, and the declared types are still cast from a filled table. That hand-back is one thread and is now what the read waits on. Writing DuckDB's chunks directly is #433.
+
+What went: the `read_csv` statement, the copy of a file in UTF-8 that was made for DuckDB to read, the check that scoot's count of records and DuckDB's agree, and the rewording of DuckDB's errors. Of the consequences above, scoot no longer reads a header "in a first read of one row" apart from the file's own read, and a record is named by scoot's own count and not beside a line number of DuckDB's.
+
+Turned down:
+
+- **Keeping DuckDB's reader with the scan beside it.** It reads every file twice, and its hand-over of the text is one thread.
+- **Counting quotes to find where a range starts.** DuckDB takes a quote in the middle of an unquoted value as a character (`5" nail`), so an odd count does not mean a value is open.
+- **Finding where the ranges start in a pass of its own before any is tokenized,** as the spike did. It reads the file's bytes a second time. Each range is read once: it is followed, and then tokenized, from the same memory.
+- **Following DuckDB on two spaces before a quote.** It reads as a quirk of its reader and not as a rule, and a quoted line break in such a value would then end a record.

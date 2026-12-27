@@ -91,6 +91,16 @@ type Progress struct {
 	Retried func(Retry)
 	// FileFinished is told of each data file read to its end.
 	FileFinished func(FileRead)
+	// FilesFetched is told once the file set of an extract was fetched from
+	// a source whose data files are not on this machine.
+	FilesFetched func(Fetched)
+}
+
+// Fetched is what an extract fetched before it read: how many data files,
+// their bytes together, and how long the fetch took.
+type Fetched struct {
+	Files, Bytes int64
+	Took         time.Duration
 }
 
 // Chunk is one finished chunk of a read.
@@ -107,6 +117,9 @@ type Retry struct {
 	// Chunk is the chunk value of the chunk the attempt was at; nil when
 	// the read is not chunked, and for a first connection to the source.
 	Chunk *string
+	// File is the data file the attempt was to fetch, by its name under the
+	// root; empty for any other attempt.
+	File string
 	// Attempt is the attempt that failed, counted from 1, and Of how many
 	// there can be.
 	Attempt, Of int

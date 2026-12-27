@@ -130,7 +130,7 @@ func (l *logger) Event(ev engine.Event) {
 	if l.json {
 		line, err := json.Marshal(jsonLine{
 			Time: now.Format("2006-01-02T15:04:05.000Z"), Level: ev.Level, Msg: ev.Message, RunID: ev.RunID, Event: ev.Event,
-			Pipeline: ev.Pipeline, Stage: ev.Stage, Rows: ev.Rows, DurationMS: ev.DurationMS, File: ev.File, Bytes: ev.Bytes,
+			Pipeline: ev.Pipeline, Stage: ev.Stage, Rows: ev.Rows, DurationMS: ev.DurationMS, File: ev.File, Bytes: ev.Bytes, Files: ev.Files,
 			RowsDropped: ev.RowsDropped, Dropped: ev.Dropped,
 			Outcome: ev.Outcome, Error: ev.Error, Counts: ev.Counts, Code: ev.Code,
 		})
@@ -209,6 +209,7 @@ type jsonLine struct {
 	DurationMS *int64           `json:"duration_ms,omitempty"`
 	File       *string          `json:"file,omitempty"`
 	Bytes      *int64           `json:"bytes,omitempty"`
+	Files      *int64           `json:"files,omitempty"`
 	// RowsDropped and Dropped are a file_finished line's: the rows the
 	// pipeline's rules dropped, in all and for each rule.
 	RowsDropped *int64                `json:"rows_dropped,omitempty"`

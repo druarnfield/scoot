@@ -61,9 +61,9 @@ type read struct {
 	rowid bool
 }
 
-// cancelWait is how long a cancelled read waits for the driver to hear of
-// it from the server before it returns without it. The connection is
-// closed either way.
+// cancelWait is how long a cancelled read, of rows or of metadata, waits for
+// the driver to hear of it from the server before it returns without it. The
+// connection is closed either way.
 const cancelWait = 2 * time.Second
 
 // stage sends the statement and lands its rows: go-ora hands each value's

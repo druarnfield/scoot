@@ -147,14 +147,3 @@ func TestAFileSourceWhoseRootIsGoneBlocksWithoutADatabasesAdvice(t *testing.T) {
 		t.Errorf("got %+v\nwant source_unreachable: %s", d.Block, want)
 	}
 }
-
-// Merge is not yet built for a file pipeline, and validate refuses it. Should
-// one come this far, its watermark is refused and never read as SQL Server's.
-func TestAFilePipelineTakesNoWatermarkYet(t *testing.T) {
-	in := fileOrders()
-	in.Strategy, in.Key, in.Watermark = project.StrategyMerge, []string{"order_no"}, "units"
-	d := plan.Decide(in)
-	if d.Block == nil || d.Block.Code != engine.BlockInvalidWatermark || !strings.Contains(d.Block.Message, "a pipeline that reads data files") {
-		t.Errorf("got %+v, want invalid_watermark that says a pipeline that reads data files takes none", d.Block)
-	}
-}

@@ -4,12 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"strconv"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -236,83 +233,11 @@ func TestAStatementThatWaitsPastTheLockWaitFailsWithALockTimeout(t *testing.T) {
 	}
 }
 
-// relay stands between scoot and SQL Server 2019 and passes every byte on,
-// until it is told to hold: then what either end sends goes no further, as
-// when something between them stops carrying the connection. Told to lag,
-// it passes each piece on that long after it came, as a busy machine or
-// network might.
-type relay struct {
-	listener net.Listener
-	holding  atomic.Bool
-	lag      atomic.Int64
-	mu       sync.Mutex
-	conns    []net.Conn
-}
-
-func newRelay(t *testing.T, to mssql.Config) *relay {
+// relayed is a relay in front of the environment's SQL Server.
+func relayed(t *testing.T) *testdb.Relay {
 	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	r := &relay{listener: listener}
-	t.Cleanup(r.close)
-	go func() {
-		for {
-			from, err := listener.Accept()
-			if err != nil {
-				return
-			}
-			server, err := net.Dial("tcp", net.JoinHostPort(to.Host, strconv.Itoa(to.Port)))
-			if err != nil {
-				from.Close()
-				continue
-			}
-			r.mu.Lock()
-			r.conns = append(r.conns, from, server)
-			r.mu.Unlock()
-			go r.pass(server, from)
-			go r.pass(from, server)
-		}
-	}()
-	return r
-}
-
-func (r *relay) pass(to, from net.Conn) {
-	buf := make([]byte, 32<<10)
-	for {
-		n, err := from.Read(buf)
-		if r.holding.Load() {
-			// Nothing is passed on and neither end is told.
-			if err != nil {
-				return
-			}
-			continue
-		}
-		if n > 0 {
-			time.Sleep(time.Duration(r.lag.Load()))
-			if _, err := to.Write(buf[:n]); err != nil {
-				return
-			}
-		}
-		if err != nil {
-			if errors.Is(err, io.EOF) {
-				_ = to.Close()
-			}
-			return
-		}
-	}
-}
-
-func (r *relay) port() int { return r.listener.Addr().(*net.TCPAddr).Port }
-
-func (r *relay) close() {
-	_ = r.listener.Close()
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	for _, c := range r.conns {
-		_ = c.Close()
-	}
+	to := environment(t)
+	return testdb.NewRelay(t, net.JoinHostPort(to.Host, strconv.Itoa(to.Port)))
 }
 
 // A Commit or a Rollback cannot be cancelled, and the server may never
@@ -325,10 +250,10 @@ func TestACommitOrRollbackTheServerDoesNotAnswerEndsWithTheConnectionClosed(t *t
 	bg := context.Background()
 	f.Exec("CREATE TABLE " + f.Table("unanswered") + " (id int NOT NULL)")
 
-	begin := func(t *testing.T, wait time.Duration) (*mssql.Tx, *relay, int64) {
+	begin := func(t *testing.T, wait time.Duration) (*mssql.Tx, *testdb.Relay, int64) {
 		t.Helper()
-		through := newRelay(t, environment(t))
-		srv, err := mssql.Connect(bg, environment(t, func(c *mssql.Config) { c.Port = through.port() }))
+		through := relayed(t)
+		srv, err := mssql.Connect(bg, environment(t, func(c *mssql.Config) { c.Port = through.Port() }))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -350,9 +275,9 @@ func TestACommitOrRollbackTheServerDoesNotAnswerEndsWithTheConnectionClosed(t *t
 	}
 	// The server finds the connection gone once the relay lets go of it,
 	// and rolls back what the session had open.
-	rolledBack := func(t *testing.T, through *relay, spid int64) {
+	rolledBack := func(t *testing.T, through *testdb.Relay, spid int64) {
 		t.Helper()
-		through.close()
+		through.Close()
 		deadline := time.Now().Add(30 * time.Second)
 		for {
 			if transactions, _ := held(f, spid); transactions == 0 {
@@ -370,7 +295,7 @@ func TestACommitOrRollbackTheServerDoesNotAnswerEndsWithTheConnectionClosed(t *t
 
 	t.Run("a Commit, after the time scoot waits", func(t *testing.T) {
 		tx, through, spid := begin(t, 700*time.Millisecond)
-		through.holding.Store(true)
+		through.Hold()
 		started := time.Now()
 		err := tx.Commit(bg)
 		if took := time.Since(started); took < 500*time.Millisecond || took > 5*time.Second {
@@ -385,7 +310,7 @@ func TestACommitOrRollbackTheServerDoesNotAnswerEndsWithTheConnectionClosed(t *t
 
 	t.Run("a Commit whose caller is cancelled", func(t *testing.T) {
 		tx, through, spid := begin(t, time.Minute)
-		through.holding.Store(true)
+		through.Hold()
 		ctx, cancel := context.WithCancel(bg)
 		time.AfterFunc(200*time.Millisecond, cancel)
 		started := time.Now()
@@ -402,7 +327,7 @@ func TestACommitOrRollbackTheServerDoesNotAnswerEndsWithTheConnectionClosed(t *t
 
 	t.Run("a Rollback", func(t *testing.T) {
 		tx, through, spid := begin(t, 700*time.Millisecond)
-		through.holding.Store(true)
+		through.Hold()
 		started := time.Now()
 		tx.Rollback()
 		if took := time.Since(started); took < 500*time.Millisecond || took > 5*time.Second {
@@ -418,8 +343,8 @@ func TestAKeepAliveAnsweredAfterItsIntervalKeepsTheTransaction(t *testing.T) {
 	t.Parallel()
 	f := testdb.New(t)
 	bg := context.Background()
-	through := newRelay(t, environment(t))
-	srv, err := mssql.Connect(bg, environment(t, func(c *mssql.Config) { c.Port = through.port() }))
+	through := relayed(t)
+	srv, err := mssql.Connect(bg, environment(t, func(c *mssql.Config) { c.Port = through.Port() }))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -432,7 +357,7 @@ func TestAKeepAliveAnsweredAfterItsIntervalKeepsTheTransaction(t *testing.T) {
 	t.Cleanup(tx.Rollback)
 	// Each way takes 300 ms: a keep-alive is answered well past its
 	// interval, and well within a minute.
-	through.lag.Store(int64(300 * time.Millisecond))
+	through.Lag(300 * time.Millisecond)
 	time.Sleep(1500 * time.Millisecond)
 	if _, err := tx.Exec(bg, "CREATE TABLE "+f.Table("after_slow_keep_alives")+" (id int)"); err != nil {
 		t.Errorf("a statement after slow keep-alives: %v", err)
@@ -449,8 +374,8 @@ func TestAKeepAliveTheServerDoesNotAnswerIsALostConnection(t *testing.T) {
 	t.Parallel()
 	testdb.New(t)
 	bg := context.Background()
-	through := newRelay(t, environment(t))
-	srv, err := mssql.Connect(bg, environment(t, func(c *mssql.Config) { c.Port = through.port() }))
+	through := relayed(t)
+	srv, err := mssql.Connect(bg, environment(t, func(c *mssql.Config) { c.Port = through.Port() }))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -463,7 +388,7 @@ func TestAKeepAliveTheServerDoesNotAnswerIsALostConnection(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(tx.Rollback)
-	through.holding.Store(true)
+	through.Hold()
 	// A keep-alive is sent, and waits on the silent server.
 	time.Sleep(400 * time.Millisecond)
 	_, err = tx.Exec(bg, "SELECT 1")
@@ -471,7 +396,7 @@ func TestAKeepAliveTheServerDoesNotAnswerIsALostConnection(t *testing.T) {
 	if !errors.As(err, &e) {
 		t.Fatalf("Exec returned %v (%T), want a *mssql.Error", err, err)
 	}
-	want := fmt.Sprintf("the connection to the SQL Server at %s:%d was lost", environment(t).Host, through.port())
+	want := fmt.Sprintf("the connection to the SQL Server at %s:%d was lost", environment(t).Host, through.Port())
 	want += ": it did not answer a keep-alive within 200ms"
 	if !strings.Contains(e.Text, want) || strings.Contains(e.Text, "deadline") {
 		t.Errorf("the error says %q, want one that says %q", e.Text, want)

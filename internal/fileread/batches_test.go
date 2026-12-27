@@ -1,7 +1,7 @@
 package fileread_test
 
-// A CSV file's rows cross from DuckDB to the conversion and back in batches,
-// and are converted on several cores (#430). Nothing an author can see
+// A CSV file's rows are converted on several cores and reach DuckDB in
+// batches (#430, #432). Nothing an author can see
 // changes: these hold the order of the rows, the record numbers and the
 // report of what did not fit on files of many batches. The files are
 // generated here.

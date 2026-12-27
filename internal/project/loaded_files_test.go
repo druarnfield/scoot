@@ -12,12 +12,11 @@ func TestAFilePipelineMayAppend(t *testing.T) {
 	appends := replaced(t, shareOrders, "strategy: full", "strategy: append")
 	wantProblems(t, load(t, share("type: local\nroot: /mnt/sales\n", appends)))
 
-	// The strategies that need more than the list are refused by name.
-	for _, strategy := range []string{"merge", "group_replace"} {
-		pipeline := replaced(t, shareOrders, "strategy: full", "strategy: "+strategy)
-		wantProblems(t, load(t, share("type: local\nroot: /mnt/sales\n", pipeline)),
-			shareOrdersPath+":9: strategy: "+strategy+" is not yet built for a pipeline that reads data files…only full and append")
-	}
+	// So may it merge, and replace groups.
+	merges := replaced(t, shareOrders, "strategy: full", "strategy: merge\nkey: [order_no]")
+	wantProblems(t, load(t, share("type: local\nroot: /mnt/sales\n", merges)))
+	groups := replaced(t, shareOrders, "strategy: full", "strategy: group_replace\ngroup_by: [order_no]")
+	wantProblems(t, load(t, share("type: local\nroot: /mnt/sales\n", groups)))
 }
 
 // The hash of how a pipeline reads its data files is worked out as its

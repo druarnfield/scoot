@@ -21,6 +21,10 @@ type Spec struct {
 	// Keys are the column's own, and Block the keys of its format's block.
 	Keys
 	Block Block
+	// AsWritten keeps the text of a text column to the byte, where text of
+	// spaces alone would land as empty text: the column of a reader that
+	// shows what the file holds.
+	AsWritten bool
 }
 
 // Holds says how a Column holds its values, and so which of its methods
@@ -146,7 +150,8 @@ type Column struct {
 
 	// What the declaration's keys say. Each is read and never written once
 	// the column is made, so the copies Another makes share them.
-	notNull bool
+	notNull   bool
+	asWritten bool
 	// nulls are the null words, trimmed.
 	nulls [][]byte
 	// keys are the keys in force, the block's where the column gave none,
@@ -163,6 +168,9 @@ type Column struct {
 
 	// date1904 is the date system of the workbook being read.
 	date1904 bool
+
+	// tries are what formatKey tries, made at the first misfit it words.
+	tries []formatTry
 }
 
 // Int128 is a signed 128-bit integer, laid out as DuckDB's hugeint is.
@@ -188,6 +196,7 @@ func NewColumn(spec Spec) (*Column, error) {
 	if err := c.declare(spec); err != nil {
 		return nil, err
 	}
+	c.asWritten = spec.AsWritten
 	return c, nil
 }
 
@@ -457,7 +466,7 @@ func (c *Column) addText(raw []byte, spaced bool) why {
 		return isNullWord
 	}
 	if c.fam == famText {
-		if len(b) == 0 || !spaced {
+		if len(b) == 0 && !c.asWritten || !spaced {
 			return c.landText(b)
 		}
 		return c.landText(raw)

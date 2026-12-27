@@ -67,6 +67,13 @@ const (
 	// SourceLocal is a file source on the machine's own disk, a mounted
 	// share included.
 	SourceLocal = "local"
+	// SourceSFTP is a file source on an SSH server, reached over SFTP.
+	SourceSFTP = "sftp"
+	// SourceFTP is a file source on an FTP server, over FTPS or plain FTP.
+	SourceFTP = "ftp"
+	// SourceS3 is a file source in a bucket of S3, or of a store that
+	// speaks its protocol.
+	SourceS3 = "s3"
 )
 
 // OracleSource is a source file whose `type` is oracle.
@@ -161,6 +168,96 @@ type LocalSource struct {
 	Root Value[string] `yaml:"root" scoot:"required"`
 }
 
+// SFTPSource is a source file whose `type` is sftp: a folder of data files
+// on an SSH server (ADR 0028). It logs in one way, with Password or with
+// PrivateKey, and checks the server's host key one way, by HostKey, by
+// KnownHosts or, under TrustHostKey, not at all.
+type SFTPSource struct {
+	Fields `yaml:"-"`
+
+	Type string        `yaml:"type" scoot:"required"`
+	Host Value[string] `yaml:"host" scoot:"required"`
+	// Port defaults to 22.
+	Port Value[int]    `yaml:"port" default:"22"`
+	User Value[string] `yaml:"user" scoot:"required"`
+	// Root is the folder on the server every file pattern of the source is
+	// written from.
+	Root     Value[string] `yaml:"root" scoot:"required"`
+	Password Value[string] `yaml:"password" scoot:"ref"`
+	// PrivateKey is the key's text, not the path of its file, and
+	// PrivateKeyPassphrase what it is encrypted under, when it is.
+	PrivateKey           Value[string] `yaml:"private_key" scoot:"ref"`
+	PrivateKeyPassphrase Value[string] `yaml:"private_key_passphrase" scoot:"ref"`
+	// HostKey is the server's public key as ssh-keyscan prints it, or a list
+	// of them for a server that is changing keys.
+	HostKey Texts `yaml:"host_key"`
+	// KnownHosts is the path of an OpenSSH known_hosts file.
+	KnownHosts Value[string] `yaml:"known_hosts"`
+	// TrustHostKey, when true, skips the check of the host key.
+	TrustHostKey bool `yaml:"trust_host_key"`
+}
+
+// FTPSource is a source file whose `type` is ftp: a folder of data files on an
+// FTP server (ADR 0028). Its data connections are encrypted whenever its
+// control connection is, and are always passive.
+type FTPSource struct {
+	Fields `yaml:"-"`
+
+	Type string        `yaml:"type" scoot:"required"`
+	Host Value[string] `yaml:"host" scoot:"required"`
+	// Port defaults to 21, or to 990 under encrypt: implicit, so it states no
+	// one default.
+	Port Value[int]    `yaml:"port"`
+	User Value[string] `yaml:"user" scoot:"required"`
+	// Password is an anonymous server's too, which takes any.
+	Password Value[string] `yaml:"password" scoot:"required,ref"`
+	// Root is the folder on the server every file pattern of the source is
+	// written from.
+	Root Value[string] `yaml:"root" scoot:"required"`
+	// Encrypt is one of FTPEncryptValues and defaults to explicit.
+	Encrypt Value[string] `yaml:"encrypt" default:"\"explicit\""`
+	// The four certificate keys, with ADR 0017's meanings. They need TLS.
+	TrustServerCertificate Value[bool]   `yaml:"trust_server_certificate" default:"false"`
+	HostNameInCertificate  Value[string] `yaml:"host_name_in_certificate"`
+	// Certificate is the path of a CA file.
+	Certificate Value[string] `yaml:"certificate" pattern:"\\.([Pp][Ee][Mm]|[Dd][Ee][Rr])$"`
+	// TLSMin is one of TLSVersions. Unset is Go's default, 1.2.
+	TLSMin Value[string] `yaml:"tls_min"`
+}
+
+// S3Source is a source file whose `type` is s3: a bucket, or a folder in
+// one, on S3 or on a store that speaks its protocol (ADR 0028). Its keys are
+// its only credential: nothing of the machine it runs on is read.
+type S3Source struct {
+	Fields `yaml:"-"`
+
+	Type   string        `yaml:"type" scoot:"required"`
+	Bucket Value[string] `yaml:"bucket" scoot:"required"`
+	// Root is a folder in the bucket, which every file pattern of the
+	// source is written from. Without it that is the bucket itself.
+	Root Value[string] `yaml:"root"`
+	// Region is always given: a store may refuse one it does not use.
+	Region Value[string] `yaml:"region" scoot:"required"`
+	// Endpoint is the URL of a store that is not S3 itself. Its scheme says
+	// whether the connection is encrypted.
+	Endpoint Value[string] `yaml:"endpoint"`
+	// PathStyle asks for the bucket in the URL's path and not in its host
+	// name. It defaults to false and is never guessed from Endpoint.
+	PathStyle bool `yaml:"path_style" default:"false"`
+	// AccessKeyID is treated as a user is: it may be printed.
+	AccessKeyID     Value[string] `yaml:"access_key_id" scoot:"required"`
+	SecretAccessKey Value[string] `yaml:"secret_access_key" scoot:"required,ref"`
+	SessionToken    Value[string] `yaml:"session_token" scoot:"ref"`
+	// The certificate keys, over HTTPS, with the meanings they have for a
+	// SQL Server (ADR 0017). TrustServerCertificate defaults to false.
+	TrustServerCertificate Value[bool]   `yaml:"trust_server_certificate" default:"false"`
+	HostNameInCertificate  Value[string] `yaml:"host_name_in_certificate"`
+	// Certificate is the path of a CA file, which replaces the system's.
+	Certificate Value[string] `yaml:"certificate" pattern:"\\.([Pp][Ee][Mm]|[Dd][Ee][Rr])$"`
+	// TLSMin is one of TLSVersions. Unset is Go's default, 1.2.
+	TLSMin Value[string] `yaml:"tls_min"`
+}
+
 // The values of a pipeline's `format`: how its data files are read.
 const (
 	FormatCSV     = "csv"
@@ -225,6 +322,9 @@ type PipelineFile struct {
 	// NoFiles is ok where no matching file is a success that changes
 	// nothing; without it, it is a failure.
 	NoFiles string `yaml:"no_files"`
+	// SettledFor is how long a data file must have gone unmodified before a
+	// run reads it, as SettledForSyntax writes it: 15m.
+	SettledFor string `yaml:"settled_for"`
 	// CSV is how the files of format csv are written.
 	CSV *CSV `yaml:"csv"`
 	// Excel is the block of a pipeline that reads a workbook's sheet table.

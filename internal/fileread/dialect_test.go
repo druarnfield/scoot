@@ -146,7 +146,7 @@ func TestACompressedFileIsReadByItsEnding(t *testing.T) {
 			same(t, got, want)
 		})
 	}
-	// Beside an encoding, a byte order DuckDB cannot read included.
+	// Beside an encoding, a byte order DuckDB's reader cannot read included.
 	for order, text := range map[string]string{"little": utf16Text(littleEndian, "\ufeff"+text), "big": utf16Text(bigEndian, "\ufeff"+text)} {
 		got, err := readOne(t, db, "orders.csv.gz", gzipped(t, text), fileread.CSVKeys{Encoding: "utf-16"}, listed...)
 		if err != nil {
@@ -170,7 +170,7 @@ func TestADamagedOrHalfWrittenCompressedFileFailsByName(t *testing.T) {
 		"gzip with a checksum that is wrong": {"orders.csv.gz", gz[:len(gz)-8] + "abcd" + gz[len(gz)-4:]},
 		"gzip with more after it":            {"orders.csv.gz", gz + "more"},
 		"no gzip at all":                     {"orders.csv.gz", "a,b\n1,2\n"},
-		// DuckDB reads these two as far as they go and says nothing.
+		// DuckDB's reader reads these two as far as they go and says nothing.
 		"zstd cut short":              {"orders.csv.zst", zst[:len(zst)-6]},
 		"a short zstd file cut short": {"orders.csv.zst", short[:len(short)-6]},
 		"no zstd at all":              {"orders.csv.zst", "a,b\n1,2\n"},

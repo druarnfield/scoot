@@ -82,6 +82,9 @@ type Subject struct {
 	// ColumnsOnly says no row will be read. The source query is then closed
 	// once its columns are read, and there is no Extract.
 	ColumnsOnly bool
+	// Now is the clock a settling time is counted back from: that of the
+	// machine the run is on, taken once for the whole run.
+	Now time.Time
 	// Progress is told how the extract goes, from when the source query is
 	// opened.
 	Progress extract.Progress
@@ -112,6 +115,10 @@ type Facts struct {
 	// FilesRead are the data files Extract read, each with its hash and its
 	// rows, once it has returned without an error; nil when ReadFiles is.
 	FilesRead func() []extract.HashedFile
+	// MarkFiles has Extract add a column of that name to the staged extract,
+	// the place of each row's data file among FilesRead; nil when ReadFiles
+	// is.
+	MarkFiles func(column string) error
 	// Address is where the data files are; nil when there was no listing.
 	Address *extract.Address
 	// query is the source query, once its columns are read.
@@ -214,7 +221,7 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 			if t.LoadStateDamage = loaded.Damage; loaded.Watermark != nil {
 				t.Watermark = &loaded.Watermark.Watermark
 			}
-			if err := facts.readLoadedFiles(ctx, records, s, loaded.Files != nil); err != nil {
+			if err := facts.readLoadedFiles(ctx, records, s, loaded.Files); err != nil {
 				return Facts{}, err
 			}
 		}
@@ -316,6 +323,9 @@ func (f *Facts) readSource(ctx context.Context, s Subject) {
 	f.query, f.Input.Source.Columns = query, query.Columns()
 	if listing := query.Files(); listing != nil {
 		f.Input.Source.Files, f.Address = filesOf(s.Pipeline, listing), &listing.Address
+		if settled := s.Pipeline.SettledFor(); settled > 0 {
+			f.Input.Source.Files.SettledBy = s.Now.Add(-settled)
+		}
 	}
 	switch {
 	case s.ColumnsOnly && f.Input.Source.Files != nil:
@@ -328,7 +338,7 @@ func (f *Facts) readSource(ctx context.Context, s Subject) {
 	}
 	f.Extract, f.StartAt, f.AlsoRead = query.Extract, query.StartAt, query.AlsoRead
 	if f.Input.Source.Files != nil {
-		f.ReadFiles, f.FilesRead = query.ReadFiles, query.FilesRead
+		f.ReadFiles, f.FilesRead, f.MarkFiles = query.ReadFiles, query.FilesRead, query.MarkFiles
 	}
 }
 
@@ -337,11 +347,14 @@ func (f *Facts) readSource(ctx context.Context, s Subject) {
 // matching file the list holds under a listing that has moved: only its hash
 // says whether it changed (file sources spec #394, section 16, step 2). No
 // row of a data file is read. A file that cannot be hashed is a fact.
-func (f *Facts) readLoadedFiles(ctx context.Context, records mssql.Executor, s Subject, recorded bool) error {
+// recorded is the record beside the list, nil when the target has none: where
+// the source is not the one it names, every matching file is hashed.
+func (f *Facts) readLoadedFiles(ctx context.Context, records mssql.Executor, s Subject, recorded *state.FilesSource) error {
 	files := f.Input.Source.Files
-	if files == nil || !recorded {
+	if files == nil || recorded == nil {
 		return nil
 	}
+	files.Recorded, files.Now = (*plan.FilesSource)(recorded), plan.FilesSource(*FilesSource(*f.Address, s.Pipeline))
 	list, err := state.ReadLoadedFiles(ctx, records, s.Project, s.Target.Key())
 	if err != nil {
 		return err
@@ -353,6 +366,9 @@ func (f *Facts) readLoadedFiles(ctx context.Context, records mssql.Executor, s S
 	for _, place := range f.Input.FilesToHash() {
 		file := &files.Matching[place]
 		hashed, err := f.query.HashFile(ctx, file.Name)
+		if err != nil && files.Settling(*file) && ctx.Err() == nil {
+			continue // it is being written, and waits as any file still settling does
+		}
 		if err != nil {
 			files.Unhashed = err.Error()
 			break
@@ -360,7 +376,7 @@ func (f *Facts) readLoadedFiles(ctx context.Context, records mssql.Executor, s S
 		// The listing the bytes were read under is the one to record.
 		file.Size, file.Modified, file.ETag, file.SHA256 = hashed.Size, hashed.Modified, hashed.ETag, hashed.SHA256
 	}
-	return nil
+	return f.groupFiles(ctx, s)
 }
 
 // compareFiles reads the footers of a Parquet file set and compares them,
@@ -374,7 +390,7 @@ func (f *Facts) compareFiles(ctx context.Context) {
 		return
 	}
 	files.Parquet = &plan.ParquetFiles{}
-	if files.Unclear != nil || files.Misnamed > 0 || files.Unhashed != "" {
+	if files.Ageless() || files.Unclear != nil || files.Misnamed > 0 || files.Unhashed != "" {
 		return // the decision stops at each, before it asks for a column
 	}
 	names := f.Input.FileSet().Names()
@@ -400,6 +416,7 @@ func filesOf(p *project.Pipeline, found *extract.Listing) *plan.Files {
 	files := &plan.Files{
 		Pattern: p.File.Files, Parts: found.Parts, From: len(p.FromColumns()), NoFilesOK: p.File.NoFiles == project.NoFilesOK, Under: found.Under, Format: p.File.Format,
 		Listed: found.Listed, Matched: found.Matched, Hidden: found.Hidden, LeftOut: found.LeftOut, Ambiguous: found.Ambiguous,
+		AgeUnknown: found.AgeUnknown,
 	}
 	for _, file := range found.FileSet {
 		files.Matching = append(files.Matching, plan.File{

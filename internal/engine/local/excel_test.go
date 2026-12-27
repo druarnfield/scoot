@@ -290,3 +290,34 @@ WHERE c.object_id = OBJECT_ID(N'` + f.Table("sales") + `') AND c.name IN (N'on_s
 		t.Errorf("the failure is\n  %s\nwant it to say\n  %s", message, want)
 	}
 }
+
+// A workbook is a data file to a merge as a CSV file is: a later month's
+// workbook updates the rows whose key it holds and inserts the rest.
+func TestWorkbooksOfAFileSetLoadUnderMerge(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	s := branchSales(t, f, "branch-sales-*.xlsx", "merge\nkey: [order_no]")
+	s.put(t, "branch-sales-11.xlsx", string(november().Bytes()))
+	loaded(t, first(s.run(t)))
+
+	december := workbooktest.New()
+	december.Sheet("Sales Dec-26").
+		Row(5, "Paid", "Channel", "Units", "Order No", "Order Date", "Net Sales").
+		Row(6, true, "Counter", 41, "S-0003", workbooktest.Formatted{Number: "46330", Format: "dd/mm/yyyy"}, 310.25).
+		Row(7, false, "Counter", 7, "S-0004", workbooktest.Formatted{Number: "46357", Format: "dd/mm/yyyy"}, 10).
+		Row(8, nil, nil, nil, "All shops")
+	s.put(t, "branch-sales-12.xlsx", string(december.Bytes()))
+	result, evs := s.run(t)
+	loaded(t, result)
+	for _, ev := range evs.list {
+		if ev.Event == engine.EventFileFinished && (ev.File == nil || *ev.File != "branch-sales-12.xlsx") {
+			t.Errorf("the second run read %v, want only the new workbook", ev.File)
+		}
+	}
+	sameLines(t, "the target holds", s.sales(t), []string{
+		"S-0001 | 2026-11-02 | NULL | 12 | 54.50 | 1",
+		"S-0002 | 2026-11-03 | NULL | 3 | 1204.50 | 1",
+		"S-0003 | 2026-11-04 | Counter | 41 | 310.25 | 1",
+		"S-0004 | 2026-12-01 | Counter | 7 | 10.00 | 0",
+	})
+}

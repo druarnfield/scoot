@@ -208,6 +208,19 @@ func (c *Column) fail(v text, at Place, w why) {
 	})
 }
 
+// String is the misfit in the words of a report, without its place: the
+// value, why it does not fit, and the key that would have made it.
+func (m Misfit) String() string {
+	said := m.Reason
+	if !m.Absent {
+		said = strconv.Quote(m.Value) + " " + said
+	}
+	if m.Key != "" {
+		said += "; declare " + m.Key
+	}
+	return said
+}
+
 // Report says of a column, by the name its pipeline gives it, how many of
 // its values did not fit its type, and the first of them. It is empty for a
 // column whose every value fitted.
@@ -231,15 +244,7 @@ func Report(name, typ string, m Misfits) string {
 		fmt.Fprintf(&b, "%s: %d values do not fit %s.", name, m.Count, typ)
 	}
 	for _, f := range m.First {
-		fmt.Fprintf(&b, " %s, %s: ", f.File, f.Place)
-		if !f.Absent {
-			b.WriteString(strconv.Quote(f.Value) + " ")
-		}
-		b.WriteString(f.Reason)
-		if f.Key != "" {
-			b.WriteString("; declare " + f.Key)
-		}
-		b.WriteString(".")
+		fmt.Fprintf(&b, " %s, %s: %s.", f.File, f.Place, f)
 	}
 	if more := m.Count - int64(len(m.First)); more > 0 {
 		fmt.Fprintf(&b, " And %d more.", more)

@@ -29,7 +29,7 @@ func TestPlanTextWordsItsPromiseForAFilePipeline(t *testing.T) {
 	header, _, _ := strings.Cut(r.stdout, "\n\n")
 	for _, want := range []string{
 		"Metadata only: no source rows were read, no row of a data file was read into a table, and nothing was written.\n",
-		"No data file was fetched or opened: a plan lists data files, so it cannot show a header that lacks a column or a value that does not fit.\n",
+		"No data file was fetched or opened: a plan lists data files, so it cannot show a header that lacks a column or a value that does not fit: scoot preview PIPELINE does.\n",
 	} {
 		if !strings.Contains(header+"\n", want) {
 			t.Errorf("the header does not say %q:\n%s", want, header)

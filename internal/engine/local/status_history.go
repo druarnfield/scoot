@@ -53,7 +53,7 @@ func onePipeline(ctx context.Context, records mssql.Executor, prep *prepared, st
 		if err != nil {
 			return nil, unreadable(prep.envName, err, "the load state of %s could not be read", h.Target)
 		}
-		h.LoadState = loadState(loaded)
+		h.LoadState, h.LoadedFiles = loadState(loaded), loadedFiles(loaded)
 	}
 	for _, rec := range recorded.Newest {
 		h.PipelineRuns = append(h.PipelineRuns, pipelineStatus(rec.Pipeline, rec.Target, &rec))
@@ -75,6 +75,22 @@ func loadState(l state.Loaded) *engine.LoadState {
 	}
 	if l.Damage != "" {
 		s.Damaged = &l.Damage
+	}
+	return s
+}
+
+// loadedFiles is the list of loaded files as status sums it up: nil when the
+// target has none, or it was not read.
+func loadedFiles(l state.Loaded) *engine.LoadedFilesSummary {
+	if l.List == nil {
+		return nil
+	}
+	s := &engine.LoadedFilesSummary{Files: l.List.Files, Accepted: l.List.Accepted}
+	if f := l.List.Newest; f != nil {
+		s.Newest = &engine.NewestLoadedFile{FileName: f.Name, LoadedAt: rfc3339(f.LoadedAt)}
+		if f.RunID != "" {
+			s.Newest.RunID = &f.RunID
+		}
 	}
 	return s
 }

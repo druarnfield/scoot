@@ -56,7 +56,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 	}
 
 	// The run id exists before scoot connects to anything.
-	began := time.Now()
+	began, now := time.Now(), e.now()
 	runID, err := newRunID(began)
 	if err != nil {
 		return engine.RunResult{}, err
@@ -322,6 +322,7 @@ func (e *Engine) Run(ctx context.Context, req engine.RunRequest) (result engine.
 			Succeeded:   succeeded,
 			Refused:     refused,
 			StagePoints: e.opts.StagePoints,
+			Now:         now,
 		})
 		// The failure's message goes into the state row: redacted first.
 		pr = engine.Redact(c.redactor(), pr)

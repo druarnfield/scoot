@@ -18,6 +18,9 @@ type moment struct {
 	days             int64 // since 1970-01-01
 	us               int64 // since midnight; a rounded one may be a whole day
 	hasDate, hasTime bool
+	// cut says a seventh digit of the second's fraction, which us does not
+	// hold, was not 0.
+	cut bool
 }
 
 // daysOf is a date as days since 1970-01-01. ok is false for a day that never
@@ -110,7 +113,8 @@ func isoTime(b []byte, m *moment) why {
 			if i == 1 || i > 8 {
 				return whyNotDate // no digit, or more than seven
 			}
-			us, rest = micros(rest[1:i]), rest[i:]
+			us, m.cut = micros(rest[1:i])
+			rest = rest[i:]
 		}
 	}
 	if len(rest) == 1 && rest[0] == 'Z' {
@@ -130,8 +134,8 @@ func isoTime(b []byte, m *moment) why {
 }
 
 // micros is a fraction's digits as microseconds, a seventh digit cut, as
-// every read of scoot's cuts one.
-func micros(b []byte) int64 {
+// every read of scoot's cuts one. cut says that digit was not 0.
+func micros(b []byte) (us int64, cut bool) {
 	v := int64(0)
 	for i := range 6 {
 		v *= 10
@@ -139,7 +143,7 @@ func micros(b []byte) int64 {
 			v += int64(b[i] - '0')
 		}
 	}
-	return v
+	return v, len(b) > 6 && b[6] != '0'
 }
 
 func (c *Column) landMoment(m *moment) why {
@@ -211,13 +215,18 @@ func roundTo(v, unit int64) int64 { return roundDown(v+unit/2, unit) }
 // every declared format. Each that reads it must land the same value: the
 // order of the list never decides.
 func (c *Column) addMoment(b []byte) why {
-	var m moment
-	w := parseISO(b, &m)
+	m, w := c.readMoment(b)
+	if w != fits {
+		return w
+	}
+	return c.landMoment(&m)
+}
+
+// readMoment reads trimmed text as the one date or time it says.
+func (c *Column) readMoment(b []byte) (m moment, w why) {
+	w = parseISO(b, &m)
 	if len(c.formats) == 0 {
-		if w != fits {
-			return w
-		}
-		return c.landMoment(&m)
+		return m, w
 	}
 	var found readings
 	if w == fits {
@@ -232,12 +241,12 @@ func (c *Column) addMoment(b []byte) why {
 		}
 	}
 	if found.n == 0 {
-		return w
+		return m, w
 	}
 	if found.ambiguous {
-		return whyTwoReadings
+		return m, whyTwoReadings
 	}
-	return c.landMoment(&found.first)
+	return found.first, fits
 }
 
 // readings gathers the ways one value was read. The part a column needs
@@ -457,6 +466,7 @@ var (
 type read struct {
 	y, mo, d, h, mi, s int
 	frac               int64
+	cut                bool
 	// pm is 12 after noon, 0 before it and -1 where the format has no tt;
 	// weekday is the weekday named, from Sunday as 0, or -1.
 	pm, weekday int
@@ -487,6 +497,7 @@ func (f *format) read(b []byte, m *moment) why {
 		return whyNoSuchTime
 	}
 	m.hasDate, m.hasTime, m.us = f.hasDate, f.hasTime, int64(got.h*3600+got.mi*60+got.s)*1_000_000+got.frac
+	m.cut = got.cut
 	if f.hasDate {
 		var ok bool
 		if m.days, ok = daysOf(got.y, got.mo, got.d); !ok {
@@ -564,7 +575,7 @@ func (p *part) take(b []byte, got *read) int {
 	case 's':
 		got.s = v
 	case 'f':
-		got.frac = micros(b[:used])
+		got.frac, got.cut = micros(b[:used])
 	}
 	return used
 }

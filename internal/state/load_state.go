@@ -38,6 +38,9 @@ type Loaded struct {
 	// Files is the record beside the list of loaded files; nil when the
 	// target has no list, and when the record is damaged.
 	Files *FilesSource
+	// List sums up the list of loaded files; only ReadLoaded fills it, where
+	// Files is there.
+	List *LoadedSummary
 	// Damage says which record cannot be read and why; empty when all can.
 	Damage string
 	// Held is true when a transaction holds one of the records and has not
@@ -70,6 +73,9 @@ func ReadLoaded(ctx context.Context, r mssql.Executor, project, target string) (
 	var recorded *Target
 	if err == nil {
 		recorded, err = readTarget(ctx, r, project, target, " WITH (FORCESEEK, NOWAIT)")
+	}
+	if err == nil && read.Files != nil {
+		read.List, err = summarizeLoadedFiles(ctx, r, project, target)
 	}
 	if mssql.LockTimedOut(err) {
 		return Loaded{Held: true}, nil
@@ -154,6 +160,17 @@ func StartLoadedFiles(ctx context.Context, r mssql.Executor, project, target, pi
 		return err
 	}
 	return writeLoadState(ctx, r, project, target, pipeline, runID, kindLoadedFiles, FilesSourceFormat, document)
+}
+
+// ReplaceFilesSource writes the record beside a target's list of loaded files
+// in place of the one that is there, and leaves the target's other load state
+// alone. It is run as RecordLoadedFiles is.
+func ReplaceFilesSource(ctx context.Context, r mssql.Executor, project, target, pipeline, runID string, files FilesSource) error {
+	if _, err := r.Exec(ctx, fmt.Sprintf("DELETE s FROM _scoot.load_state AS s WITH (INDEX (pk_scoot_load_state)) WHERE s.project = %s AND s.target = %s AND s.kind = %s",
+		lit(project), lit(strings.ToLower(target)), lit(kindLoadedFiles))); err != nil {
+		return err
+	}
+	return StartLoadedFiles(ctx, r, project, target, pipeline, runID, files)
 }
 
 func writeLoadState(ctx context.Context, r mssql.Executor, project, target, pipeline, runID, kind string, format int, document string) error {

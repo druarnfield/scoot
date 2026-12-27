@@ -62,15 +62,6 @@ func TestALocalSourceFile(t *testing.T) {
 	}
 }
 
-func TestAFileSourceTypeThatIsNotYetBuiltIsRefusedByName(t *testing.T) {
-	for _, typ := range []string{"sftp", "ftp", "s3"} {
-		t.Run(typ, func(t *testing.T) {
-			f := validProject().with(files{sharePath: "type: " + typ + "\nroot: /outbound\n"})
-			wantProblems(t, load(t, f), sharePath+":1: type: "+typ+" is not yet built…only local")
-		})
-	}
-}
-
 func TestALocalSourceNeedsOnlyItsRootsVariable(t *testing.T) {
 	loaded := load(t, share("type: local\nroot: {env: SALES_ROOT}\n", shareOrders))
 	wantProblems(t, loaded)
@@ -167,10 +158,6 @@ func TestAPipelineThatReadsDataFiles(t *testing.T) {
 		"no path": {
 			replaced(t, shareOrders, "2026/orders.csv", `""`),
 			[]string{":2: files: must not be empty"},
-		},
-		"another strategy": {
-			replaced(t, shareOrders, "strategy: full", "strategy: merge"),
-			[]string{":9: strategy: merge is not yet built for a pipeline that reads data files…only full and append"},
 		},
 		"chunks": {
 			shareOrders + "chunks: {type: text, values: [a]}\n",

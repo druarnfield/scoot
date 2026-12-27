@@ -75,6 +75,7 @@ Its readers, in order: an operator through `status`; scoot itself, for the run k
 | **What `runs` and `pipeline_runs` hold today** | The run, as it goes | The run key's skip; marking dead runs interrupted; `status`, which starts to show the columns nothing reads today |
 | **Fingerprint of the declaration:** a hash of the pipeline file and any query file, as text | The pipeline run | `status`: did the declaration change between the last success and the first failure? |
 | **Source identity:** the source's name and kind, and the object, or "a query" | The pipeline run, once known | `status` |
+| **Data files,** where the pipeline reads them: the file pattern, the files listed, matched and left out, the files read and how many of those were changed or read again with their group, and the rows dropped ([file sources spec](specs/file-sources.md), section 23) | The pipeline run, as each is known | `status` |
 | **Data freshness:** the newest value of one declared column, exactly as found | The pipeline run, once measured | `status`, `status --check-fresh` |
 | **Target's total rows** after the run | A successful pipeline run | `status`; `plan` and `run` may compare it with the live table |
 | **Groups left unchanged,** where fingerprints are declared | The pipeline run | `status` |
@@ -214,7 +215,7 @@ Writes only the groups whose hash or row count changed. Saves writing, not readi
 Shown over made-up history with no database ([#261][261]).
 
 - **Plain `status` puts what needs a look first,** with a line under a row for each finding. It still exits 0.
-- **"The usual"** is the range of the last 35 successes of the same kind. A figure is unusual when it is outside that by half again; a duration must also be over by a minute. An odd run is held aside until 5 are alike. Under 5 earlier successes there is too little history.
+- **"The usual"** is the range of the last 35 successes of the same kind. A figure is unusual when it is outside that by half again; a duration must also be over by a minute. An odd run is held aside until 5 are alike. Under 5 earlier successes there is too little history. The figures include the rows a file pipeline's rules dropped (`rows_dropped`, [file sources spec](specs/file-sources.md), section 20).
 - **`status --check-fresh`** exits 0 when every selected pipeline is fresh, 1 when one is not or cannot be told, and 2 when one has no limit. The limit is declared, and the caller may replace it. The freshness column has a time zone, UTC by default.
 - **`overdue`** reports a pipeline nobody runs any more.
 - `status` also gains a list of runs and one pipeline's history. The same JSON was enough to draw a rough dev UI.

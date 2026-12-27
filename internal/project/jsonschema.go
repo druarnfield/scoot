@@ -41,7 +41,7 @@ func Schema(kind string) ([]byte, error) {
 		// Exactly one way to say what is read, and a format with data files
 		// and with nothing else.
 		doc["oneOf"] = oneKeyOf(readKeys...)
-		doc["dependentRequired"] = map[string]any{"files": []any{"format"}, "format": []any{"files"}, "except": []any{"files"}, "no_files": []any{"files"}, "csv": []any{"files"}, "excel": []any{"files"}}
+		doc["dependentRequired"] = map[string]any{"files": []any{"format"}, "format": []any{"files"}, "except": []any{"files"}, "no_files": []any{"files"}, "settled_for": []any{"files"}, "csv": []any{"files"}, "excel": []any{"files"}}
 	default:
 		return nil, fmt.Errorf("project: no schema for file kind %q", kind)
 	}
@@ -73,6 +73,19 @@ func (g *schemaGen) source(kind string) (map[string]any, error) {
 		return out, nil
 	case SourceLocal:
 		return g.object(reflect.TypeFor[LocalSource](), "A local file source"), nil
+	case SourceSFTP:
+		out := g.object(reflect.TypeFor[SFTPSource](), "An SFTP file source")
+		// One login, and one way to check the server's host key.
+		out["allOf"] = []any{
+			map[string]any{"oneOf": oneKeyOf("password", "private_key")},
+			map[string]any{"oneOf": oneKeyOf("host_key", "known_hosts", "trust_host_key")},
+		}
+		out["dependentRequired"] = map[string]any{"private_key_passphrase": []any{"private_key"}}
+		return out, nil
+	case SourceFTP:
+		return g.object(reflect.TypeFor[FTPSource](), "An FTP file source"), nil
+	case SourceS3:
+		return g.object(reflect.TypeFor[S3Source](), "An S3 file source"), nil
 	}
 	return nil, &UnnamedKindError{Switch: "the schema of a source file", Kind: kind}
 }
@@ -83,6 +96,9 @@ var enums = map[string][]string{
 	"SQLServerSource.Type": {SourceSQLServer},
 	"SSASSource.Type":      {SourceSSAS},
 	"LocalSource.Type":     {SourceLocal},
+	"SFTPSource.Type":      {SourceSFTP},
+	"FTPSource.Type":       {SourceFTP},
+	"S3Source.Type":        {SourceS3},
 
 	"OracleSource.NativeEncryption": NativeLevels,
 	"OracleSource.DataIntegrity":    NativeLevels,
@@ -91,6 +107,9 @@ var enums = map[string][]string{
 	"Environment.TLSMin":      TLSVersions,
 	"SQLServerSource.Encrypt": EncryptValues,
 	"SQLServerSource.TLSMin":  TLSVersions,
+	"FTPSource.Encrypt":       FTPEncryptValues,
+	"FTPSource.TLSMin":        TLSVersions,
+	"S3Source.TLSMin":         TLSVersions,
 
 	"PipelineFile.Language": {LanguageDAX, LanguageMDX},
 	"Chunks.Type":           {ChunkText, ChunkInteger, ChunkDate},
@@ -218,7 +237,11 @@ func (g *schemaGen) typ(t reflect.Type, f reflect.StructField, refOnly bool) map
 				map[string]any{"type": "string", "pattern": source.OverlapSyntax},
 			}}
 		}
-		return g.str(f)
+		out := g.str(f)
+		if f.Name == "SettledFor" {
+			out["pattern"] = SettledForSyntax
+		}
+		return out
 	case reflect.Bool:
 		return map[string]any{"type": "boolean"}
 	case reflect.Int:

@@ -339,7 +339,8 @@ func parseDuration(b []byte) (us int64, neg bool, w why) {
 					return 0, false, whyNotDuration
 				}
 			}
-			us += micros(rest[1:])
+			fraction, _ := micros(rest[1:])
+			us += fraction
 		}
 	}
 	return us, neg && us != 0, fits

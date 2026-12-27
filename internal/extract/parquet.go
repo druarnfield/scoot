@@ -3,6 +3,7 @@ package extract
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/druarnfield/scoot/internal/fileread"
 	"github.com/druarnfield/scoot/internal/source"
@@ -104,7 +105,15 @@ func (l *listedFiles) comparesFiles() bool {
 }
 
 func (l *listedFiles) footer(ctx context.Context, name string) (FileFooter, error) {
-	read, err := fileread.ReadFooter(ctx, l.source.db, fileread.DataFile{Name: name, Path: l.source.path(name)})
+	file, err := l.ofTheListing(name)
+	if err != nil {
+		return FileFooter{}, err
+	}
+	place, err := l.placeOf(ctx, file)
+	if err != nil {
+		return FileFooter{}, err
+	}
+	read, err := fileread.ReadFooter(ctx, l.source.db, fileread.DataFile{Name: name, Path: place})
 	if err != nil {
 		return FileFooter{}, err
 	}
@@ -123,15 +132,25 @@ func (l *listedFiles) compare(ctx context.Context, names []string) (FilesCompare
 	var compared FilesCompared
 	var footers []fileread.Footer
 	_, fileColumns := l.query.ofTheReader(l.parts)
+	var named []ListedFile
 	for _, f := range l.found.FileSet {
-		named := false
-		for _, name := range names {
-			named = named || name == f.Name
+		if slices.Contains(names, f.Name) {
+			named = append(named, f)
 		}
-		if !named {
-			continue
+	}
+	if l.source.local == nil {
+		// Fetched together, so that one listing after them shows that none
+		// changed meanwhile.
+		if err := l.fetchThese(ctx, named); err != nil {
+			return FilesCompared{}, err
 		}
-		footer, err := fileread.ReadFooter(ctx, l.source.db, fileread.DataFile{Name: f.Name, Path: l.source.path(f.Name), Size: f.Size})
+	}
+	for _, f := range named {
+		place, err := l.placeOf(ctx, f)
+		if err != nil {
+			return FilesCompared{}, err
+		}
+		footer, err := fileread.ReadFooter(ctx, l.source.db, fileread.DataFile{Name: f.Name, Path: place, Size: f.Size})
 		if err != nil {
 			return FilesCompared{}, err
 		}

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -289,15 +290,22 @@ func (r Read) parquet(ctx context.Context, db *duck.DB, duckTable string) (rows 
 	unfit := &MisfitError{}
 	for _, file := range r.Files {
 		started := time.Now()
-		selected, checked, err := r.parquetColumns(ctx, conn, file)
+		footer, err := readFooter(ctx, conn, file)
 		if err != nil {
 			return 0, err
 		}
-		for _, c := range ofRows {
-			// DuckDB counts from 0.
-			selected = append(selected, "CAST(file_row_number + 1 AS BIGINT) AS "+sqltext.DuckName(c.Name))
+		selected, checked, err := r.parquetColumns(footer, file)
+		if err != nil {
+			return 0, err
 		}
-		misfits, err := parquetMisfits(ctx, conn, file, checked)
+		from, number := parquetRows(file), ""
+		if len(ofRows) > 0 {
+			from, number = footer.numbered(file)
+		}
+		for _, c := range ofRows {
+			selected = append(selected, number+" AS "+sqltext.DuckName(c.Name))
+		}
+		misfits, err := parquetMisfits(ctx, conn, file, footer, checked)
 		if err != nil {
 			return 0, err
 		}
@@ -308,7 +316,7 @@ func (r Read) parquet(ctx context.Context, db *duck.DB, duckTable string) (rows 
 		if !made {
 			does = "CREATE TABLE " + sqltext.DuckName(duckTable) + " AS"
 		}
-		statement := fmt.Sprintf("%s SELECT %s FROM read_parquet(%s, file_row_number = true)", does, strings.Join(selected, ", "), sqltext.String(file.Path))
+		statement := fmt.Sprintf("%s SELECT %s FROM %s", does, strings.Join(selected, ", "), from)
 		duck.Trace(ctx, statement)
 		result, err := conn.ExecContext(ctx, statement)
 		if err != nil {
@@ -330,6 +338,31 @@ func (r Read) parquet(ctx context.Context, db *duck.DB, duckTable string) (rows 
 	return rows, nil
 }
 
+// parquetRows is a Parquet file's rows, as a statement reads from them.
+func parquetRows(file DataFile) string {
+	return "read_parquet(" + sqltext.String(file.Path) + ")"
+}
+
+// numbered is a Parquet file's rows with the number of each: what a
+// statement reads from, and the expression that is the number, from 1.
+//
+// DuckDB counts the rows itself, in a column it names file_row_number, and
+// refuses to for a file that holds a column of that name. The rows of such a
+// file are counted as they come, which is the file's order.
+func (f Footer) numbered(file DataFile) (from, number string) {
+	has := func(name string) bool {
+		return slices.ContainsFunc(f.Columns, func(c FooterColumn) bool { return strings.EqualFold(c.Name, name) })
+	}
+	if !has("file_row_number") {
+		return "read_parquet(" + sqltext.String(file.Path) + ", file_row_number = true)", "CAST(file_row_number + 1 AS BIGINT)"
+	}
+	name := "scoot_row_number"
+	for has(name) {
+		name += "_"
+	}
+	return "(SELECT *, row_number() OVER () AS " + name + " FROM " + parquetRows(file) + ")", name
+}
+
 // checkedColumn is a column of a Parquet file whose values are converted to
 // a declared type that is not the file's own.
 type checkedColumn struct {
@@ -342,11 +375,7 @@ type checkedColumn struct {
 
 // parquetColumns is what the read selects from one file for each listed
 // column, and the columns whose conversion must be tested first.
-func (r Read) parquetColumns(ctx context.Context, db querier, file DataFile) (selected []string, checked []checkedColumn, err error) {
-	footer, err := readFooter(ctx, db, file)
-	if err != nil {
-		return nil, nil, err
-	}
+func (r Read) parquetColumns(footer Footer, file DataFile) (selected []string, checked []checkedColumn, err error) {
 	if err := footer.NoFileColumn(r.FileColumns); err != nil {
 		return nil, nil, err
 	}
@@ -405,7 +434,7 @@ func (r Read) parquetColumns(ctx context.Context, db querier, file DataFile) (se
 // declared for them, by column, each with the first of them as the
 // conversion keeps a value of text that does not fit. A value that converts
 // with less precision is not one.
-func parquetMisfits(ctx context.Context, db querier, file DataFile, checked []checkedColumn) (*MisfitError, error) {
+func parquetMisfits(ctx context.Context, db querier, file DataFile, footer Footer, checked []checkedColumn) (*MisfitError, error) {
 	unfit := &MisfitError{Files: 1, File: file.Name}
 	if len(checked) == 0 {
 		return unfit, nil
@@ -418,8 +447,7 @@ func parquetMisfits(ctx context.Context, db querier, file DataFile, checked []ch
 	for i, c := range checked {
 		counts[i] = "count(*) FILTER (WHERE " + fails(c) + ")"
 	}
-	from := "read_parquet(" + sqltext.String(file.Path) + ", file_row_number = true)"
-	statement := "SELECT " + strings.Join(counts, ", ") + " FROM " + from
+	statement := "SELECT " + strings.Join(counts, ", ") + " FROM " + parquetRows(file)
 	duck.Trace(ctx, statement)
 	failed, into := make([]int64, len(checked)), make([]any, len(checked))
 	for i := range failed {
@@ -428,13 +456,14 @@ func parquetMisfits(ctx context.Context, db querier, file DataFile, checked []ch
 	if err := db.QueryRowContext(ctx, statement).Scan(into...); err != nil {
 		return nil, unconvertible(ctx, file, checked, err)
 	}
+	from, number := footer.numbered(file)
 	for i, c := range checked {
 		if failed[i] == 0 {
 			continue
 		}
 		column := ColumnMisfits{Name: c.listed, Type: c.declared, Misfits: conversion.Misfits{Count: failed[i]}}
-		first := fmt.Sprintf("SELECT file_row_number + 1, CAST(%s AS VARCHAR) FROM %s WHERE %s ORDER BY file_row_number LIMIT %d",
-			sqltext.DuckName(c.inFile), from, fails(c), conversion.Kept)
+		first := fmt.Sprintf("SELECT %s, CAST(%s AS VARCHAR) FROM %s WHERE %s ORDER BY 1 LIMIT %d",
+			number, sqltext.DuckName(c.inFile), from, fails(c), conversion.Kept)
 		duck.Trace(ctx, first)
 		rows, err := db.QueryContext(ctx, first)
 		if err != nil {

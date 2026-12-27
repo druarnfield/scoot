@@ -59,7 +59,7 @@ These always stay, whatever their age, also for a pipeline you have deleted:
 
 ### A source file
 
-`type` is `oracle`, `sqlserver`, `ssas` (see [SSAS](#ssas) below) or `local`, a folder of data files (see [Files](#files) below); a source has one connection, the same in every environment.
+`type` is `oracle`, `sqlserver`, `ssas` (see [SSAS](#ssas) below), or `local`, `sftp`, `ftp` or `s3`, a place where data files live (see [Files](#files) below); a source has one connection, the same in every environment.
 
 ```yaml
 # sources/oracle_prod.yaml
@@ -445,7 +445,7 @@ Each range is from the least to the most of all rounds. Take both tables as a gu
 
 ### Reread
 
-`--reread` reads every row again and discards nothing. Under merge it passes over the recorded watermark, which is how to load rows that a watermark missed. Under `full` and `group_replace` every run reads every row already, and it changes nothing there. A run that selects an `append` pipeline is refused as a whole, because its rows would be loaded twice, and so is `--reread` with `--full-refresh`. A `protected: true` pipeline is reread like any other. Under a merge with a watermark, [`--reread-from <value>`](operations.md#reading-again-from-a-value) reads again only from that value on, for one pipeline. [When to use it, and what to know](operations.md#reading-every-row-again).
+`--reread` reads every row again and discards nothing. Under merge it passes over the recorded watermark, which is how to load rows that a watermark missed. Under `full` and `group_replace` every run of a table or a query reads every row already, and it changes nothing there. A `merge` or a `group_replace` over [data files](#files) reads every matching file under it, those already loaded too ([what to know](operations.md#reading-data-files-again)). A run that selects an `append` pipeline is refused as a whole, because its rows would be loaded twice, and so is `--reread` with `--full-refresh`. A `protected: true` pipeline is reread like any other. Under a merge with a watermark, [`--reread-from <value>`](operations.md#reading-again-from-a-value) reads again only from that value on, for one pipeline. [When to use it, and what to know](operations.md#reading-every-row-again).
 
 ### Sweep
 
@@ -686,7 +686,7 @@ The extract table promises no row order. An `ORDER BY` in a DAX or MDX statement
 
 ## Files
 
-A file source is a place where data files live, and a pipeline that reads one loads a file's rows as it would a table's. This much is built: a `local` source, the CSV or [Parquet](#parquet-files) files or the workbooks a pattern picks, under `full` or `append`. A `type` of `sftp`, `ftp` or `s3`, and `merge` or `group_replace` are each refused by `validate`, by name, as not yet built.
+A file source is a place where data files live, and a pipeline that reads one loads a file's rows as it would a table's. This much is built: a `local` source, an [`sftp` source](#an-sftp-source), an [`ftp` source](#an-ftp-source) and an [`s3` source](#an-s3-source), the CSV or [Parquet](#parquet-files) files or the workbooks a pattern picks, under any of the four [strategies](#strategies).
 
 ```yaml
 # sources/sales_share.yaml
@@ -715,6 +715,126 @@ columns:
 - **`columns` is every column the pipeline loads,** in the order the target has them. Each entry gives a type from [the list a column override takes](#column-overrides), as the type alone or as `{type: ..., nullable: false}`. A column is nullable unless it says otherwise. `binary` and `varbinary` are refused. An entry may also say how the column's values are written ([below](#how-a-columns-values-are-written)). [File columns](#file-columns), which come from a file's name or a row's place, stand after them.
 - **A column is found by its header's name,** so a file whose columns move still loads. A name matches its header whatever the case, with a space, a line break, `-` and `/` in either read as `_`: `order_no` finds `Order No` and `ORDER-NO`. A column of the file that is not listed is not loaded. A listed column the file lacks fails the pipeline run, naming the data file, and so does a listed name that two of the file's columns have. [Finding a column](#finding-a-column-in-a-csv-file) has the keys for a file these rules do not suit.
 
+### An sftp source
+
+```yaml
+# sources/supplier_drop.yaml
+type: sftp
+host: sftp.supplier.example
+user: {env: SUPPLIER_DROP_USER}
+root: /outgoing/orders
+private_key: {env: SUPPLIER_DROP_KEY}
+host_key: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMadeUpForTheGuideAndNoServersKeyAtAll00000
+```
+
+| Key | Values | Rule |
+|---|---|---|
+| `host` | a name or an address | Compulsory |
+| `port` | a number | Default 22 |
+| `user` | a login | Compulsory |
+| `root` | a folder on the server | Compulsory. The folder the files are under, as the server names it: `/outgoing/orders`, or a path from the login's own folder with no `/` first |
+| `password` | `{env: NAME}` | The login's password. A secret |
+| `private_key` | `{env: NAME}` | The text of a private key, in the OpenSSH or a PEM form, with its line breaks. Never a path. A secret |
+| `private_key_passphrase` | `{env: NAME}` | The passphrase of an encrypted `private_key`. A secret |
+| `host_key` | one line, or a list of them | The server's public key as `known_hosts` and `ssh-keyscan` write it without the host: its type, then the key. A list is for a server with several keys, or one whose key is about to change |
+| `known_hosts` | a path | A `known_hosts` file on scoot's machine that names the host |
+| `trust_host_key` | `true` | The server's key is not checked: anyone who can stand between scoot and the server can read the login and the files |
+
+- **One login.** `validate` refuses a source with both `password` and `private_key`, one with neither, and `private_key_passphrase` without `private_key`. Each of the three is a reference to a variable: a secret written in the file is refused.
+- **One check of the host key.** `validate` refuses a source with none of `host_key`, `known_hosts` and `trust_host_key: true`, and one with more than one of them. `trust_host_key: false` says nothing, and is refused where it stands alone.
+- **The variable holds the key itself,** every line of it. A key that reached the variable on one line, as some secret stores and `.env` files leave it, is refused at login with a message that says so, and so is an encrypted key with no `private_key_passphrase`.
+- **Scoot asks the server for a key of the types you gave,** so a server with an RSA key and an Ed25519 key presents the one `host_key` or `known_hosts` holds. When the key it presents is not one of them, the message shows the key it presented and its type; compare it with what the server's owner gives you before you write it into the source.
+- **Each data file is fetched whole before any is read,** to a copy on scoot's machine that is deleted when the extract ends: [File sources](operations.md#file-sources) says where and how much room it takes.
+- **A link on the server** to a file is listed as that file. A link to a folder is not followed.
+
+`scoot doctor` connects, logs in and lists the root without a run.
+
+### An ftp source
+
+```yaml
+# sources/carrier_ftp.yaml
+type: ftp
+host: ftp.carrier.example
+user: {env: CARRIER_FTP_USER}
+password: {env: CARRIER_FTP_PASSWORD}
+root: /outgoing/orders
+```
+
+| Key | Values | Rule |
+|---|---|---|
+| `host` | a name or an address | Compulsory |
+| `port` | a number | Default 21, or 990 under `encrypt: implicit` |
+| `user` | a login | Compulsory. A server that takes anyone is `user: anonymous`, with any password |
+| `password` | `{env: NAME}` | Compulsory. A secret |
+| `root` | a folder on the server | Compulsory. The folder the files are under, as the server names it: `/outgoing/orders`, or a path from the login's own folder with no `/` first |
+| `encrypt` | `explicit`, `implicit`, `disable` | Default `explicit`: scoot asks for TLS with `AUTH TLS`, and the connection fails if the server has none. `implicit` is TLS from the first byte. `disable` is plain FTP: anyone on the way can read the password and the files |
+| `trust_server_certificate` | `true`, `false` | Default `false`. `true` encrypts and does not check the certificate |
+| `host_name_in_certificate` | a host name | Checks the certificate against this name instead of `host` |
+| `certificate` | a path ending `.pem` or `.der` | A CA file to check the certificate against, in place of the machine's own CAs |
+| `tls_min` | `1.0`, `1.1`, `1.2`, `1.3` | The oldest version of TLS to take. Default 1.2 |
+
+- **The files are encrypted whenever the login is.** Under `explicit` and `implicit` alike each listing and each file comes over TLS, and each of those connections resumes the TLS session of the login, which some servers demand.
+- **The last four keys need TLS.** `validate` refuses each of them under `encrypt: disable`. It also refuses `certificate` or `host_name_in_certificate` beside `trust_server_certificate: true`, which checks the certificate against nothing.
+- **Passive mode only.** The server opens a port for each listing and each file, and scoot connects to it, on the address it reached the server at. A firewall must let scoot through to the server's passive ports as well as to `port`: where it does not, the login works, and listing the root fails with a message that names the port.
+- **A server without `MLSD` gives no time an age can be counted from.** `MLSD` is the listing whose times are to the second and in UTC. Without it scoot reads the older `LIST`, whose times are to the minute, or to the day once a file is about six months old, in a time zone the server does not state. Loading works all the same: a file whose listed time moves is fetched once and compared by its bytes. [`settled_for`](#a-file-still-being-written) does not: `plan` blocks the pipeline and a run fails with `settling_time_unknown`. `scoot doctor` says whether the server offers `MLSD`.
+- **Only files are listed.** A link is passed over, to a file or to a folder, because a listing does not say what it leads to: write the pattern for the file itself. A line of a listing that scoot cannot read fails the pipeline run and is shown in the message, since a data file may be behind it.
+- **A name that starts with `.` may not be listed at all.** Many servers leave such names out unless they are set up to give them.
+- **Each data file is fetched whole before any is read,** as from an `sftp` source: [File sources](operations.md#file-sources) says where and how much room it takes.
+
+`scoot doctor` connects, logs in and lists the root without a run.
+
+### An s3 source
+
+A bucket, or a folder in one, on S3 or on a store that speaks its protocol.
+
+```yaml
+# sources/archive.yaml
+type: s3
+bucket: example-archive
+root: exports/daily
+region: eu-west-2
+access_key_id: {env: ARCHIVE_KEY_ID}
+secret_access_key: {env: ARCHIVE_SECRET}
+```
+
+```yaml
+# sources/store.yaml: a store of your own, by its URL
+type: s3
+bucket: example-archive
+region: us-east-1
+endpoint: https://store.example:7070
+path_style: true
+access_key_id: {env: STORE_KEY_ID}
+secret_access_key: {env: STORE_SECRET}
+certificate: /etc/scoot/store-ca.pem
+```
+
+| Key | Values | Rule |
+|---|---|---|
+| `bucket` | a bucket's name | Compulsory. The name alone, with no folder |
+| `root` | a folder in the bucket | Optional: without it the root is the bucket. Written from the bucket, with no `/` first: `exports/daily` |
+| `region` | a region's name | Compulsory, always: scoot picks none. A store of your own has one too, often `us-east-1`, and may refuse another |
+| `endpoint` | a URL | The address of a store that is not S3 itself: `https://` or `http://`, the host and, where it has one, the port, and nothing after them. The scheme says whether the connection is encrypted |
+| `path_style` | `true`, `false` | Default `false`: the bucket is asked for at a host name of its own, `example-archive.store.example`, as S3 serves it. `true` asks for it in the URL's path, which most stores of your own need. Scoot never guesses it from `endpoint` |
+| `access_key_id` | a key's id | Compulsory. Treated as a `user` is: a literal or a reference, and it may be printed |
+| `secret_access_key` | `{env: NAME}` | Compulsory. A secret |
+| `session_token` | `{env: NAME}` | For a temporary key. A secret |
+| `trust_server_certificate` | `true`, `false` | Over HTTPS. `true` encrypts and checks no certificate |
+| `host_name_in_certificate` | a name | Over HTTPS. The name the certificate must hold, where it is not the endpoint's host |
+| `certificate` | a path ending `.pem` or `.der` | Over HTTPS. A CA file on scoot's machine, which replaces the system's CAs |
+| `tls_min` | `1.0`, `1.1`, `1.2`, `1.3` | Over HTTPS. The lowest TLS version taken. Default 1.2 |
+
+- **The keys in the source file are the only credential.** Scoot reads no AWS profile, no `AWS_…` variable, no single sign-on and no role of the machine it runs on, and no proxy from the environment. A source file with a wrong secret fails on a machine whose own profile would have worked.
+- **Each of the two secrets is a reference to a variable.** `validate` refuses one written in the file. It also refuses a source without `region`, an `endpoint` that is not such a URL, a `bucket` with a `/` in it and a `root` that starts with one.
+- **The four certificate keys mean what they mean for a SQL Server source** ([Encrypting a SQL Server connection](#encrypting-a-sql-server-connection)). `validate` refuses each of them under an `http://` endpoint, which has no certificate, and `trust_server_certificate: true` beside `host_name_in_certificate` or `certificate`. Without `endpoint` the connection is to S3 over HTTPS, and they apply.
+- **`path_style: false` against a store that wants `true` fails,** and the message says so: the store's name for the bucket does not resolve, its certificate does not hold that name, or it answers with something that is not the bucket's listing.
+- **A folder is only a part of a name.** A bucket has no folders, so a `root` that holds nothing and a `root` that was mistyped look the same: `doctor` passes on both, and a run finds no matching file. An object whose name ends in `/` stands for a folder and is no data file.
+- **Each data file is fetched whole before any is read,** as for an `sftp` source. The fetch asks the store for the object by the ETag its listing gave, so an object replaced between the listing and the fetch fails the pipeline run as a file that changed while it was fetched. The ETag is kept with the loaded file, and an object whose ETag differs from the one kept is fetched and hashed like one whose size or time differs.
+- **Scoot checks the bytes that arrive against the checksum the store holds** for the object, where it holds one of the whole object. An object uploaded in parts has none of its whole, and is not checked this way.
+- **[`settled_for`](#a-file-still-being-written) only delays the load.** A bucket lists an object once its upload is whole, so there is no half-written file to wait out. `plan` and the run warn (`settled_for_no_effect`).
+
+`scoot doctor` lists the root with the keys, without a run, and names the step that failed.
+
 ### Picking files by a pattern
 
 ```yaml
@@ -742,6 +862,26 @@ There is nothing else: no character classes, no list of alternatives and no regu
 - **No matching file fails the pipeline run** and blocks `plan` (`no_matching_file`): a mistyped pattern and a moved folder look the same as a quiet month. Where an empty folder is right, write `no_files: ok`, its one value. The pipeline run then succeeds, changes nothing and creates no target, whatever `allow_empty` says. A root or a folder that cannot be listed fails all the same.
 - **Files are read in the order of their names,** byte by byte, so a capital letter comes before a small one.
 - **`validate` refuses** a pattern that starts with `/`, ends in `/` or holds a folder `..`, two name parts of one name whatever the case, two name parts with nothing between them, `**` beside other characters, and a name part in `except`.
+
+### A file still being written
+
+A supplier's upload can stall half way, and a file that is half there looks like a whole one. `settled_for` has a run leave a file until nothing has written to it for that long:
+
+```yaml
+files: in/orders-*.csv
+format: csv
+settled_for: 15m
+```
+
+- **A matching file is left for a later run until it has gone unmodified for the settling time,** under every strategy. Its age is counted from its modified time to the clock of the machine the run is on, taken once as the run starts. So a file dated ahead of that clock is left as well, until the clock has passed its date by the settling time.
+- **It is written as whole numbers with their units,** `d`, `h`, `m` and `s`, the larger first: `90s`, `15m`, `1h30m`, `2d`. `validate` refuses anything else.
+- **Where every matching file is too young the pipeline run succeeds and changes nothing.** That is not "no matching file", so it needs no `no_files: ok`.
+- **A loaded file that is being written again is left too.** It is not compared with what was loaded, and stops no `append` pipeline, until it has settled.
+- **Under `full`, and in a full refresh, the target is without the rows of a file still settling** until a later run reads it, also where it held them before.
+- **Under `group_replace` a group is read without a file still settling, and again once it settles.** A file still settling is no reason to read its group. Where another file of the group is, the group becomes what its settled files hold: the rows of a loaded file that is being written again leave the target, and come back with the run that reads it.
+- **A file modified after the run listed it, and so not settled when it is read, fails the pipeline run** with the target untouched.
+- **Without `settled_for` a run reads whatever is there.** It notices a file that changes while it reads it, and not one whose upload has stalled. A supplier who uploads under another name and then renames the file needs no settling time.
+- **An [`ftp` source](#an-ftp-source) takes `settled_for` only where its server offers `MLSD`.** Any other server's listing does not say how old a file is, so `plan` blocks the pipeline and a run fails, with `settling_time_unknown`, before any file is fetched.
 
 ### File columns
 
@@ -773,7 +913,8 @@ columns:
 - **In the target** the data's columns come first, as listed, then the name parts in the pattern's order, and then the entries with `from`, as listed. Where an entry stands among the others changes nothing else. A file column may be NULL unless its entry says `nullable: false`.
 - **The name must not be that of a column of the data.** `validate` refuses it where the pipeline lists both, and a file with a header of that name, listed or not, fails the pipeline run. Give the file column another name.
 - **At least one column of the data is needed** beside them.
-- **`clustered_index` may name any file column.** Of the keys of the strategies not yet built for data files, `key` may too, `group_by` may name any but the row's number, and `watermark` only a name part that is a date or a whole number. `validate` refuses the rest.
+- **`clustered_index` may name any file column, and so may the `key` of a merge.** Of the file columns a `watermark` may name only a name part that is a date or a whole number. `group_by` may name any but the row's number, and a name part or the file's name there also [decides which files are read](#groups-of-files). `validate` refuses the rest.
+- **`key: [source_file, source_row]`,** the file's name and the row's number, is a key for files that have none of their own. A changed file then replaces its rows by position: its third row takes the place of the third row it had, whatever order it is in. **The rows it no longer has stay in the target:** a file that comes again two rows shorter leaves its last two rows there. Where a corrected file must replace exactly its own rows, [`group_replace` by the file's name](#groups-of-files) is the strategy.
 - **A file column added to an `append` pipeline later is NULL on the rows of loaded files,** and a changed pattern or `format` changes the value only for the files read from then on.
 
 ### Each file loads once
@@ -786,10 +927,64 @@ A folder that gains a file a day needs nothing declared: under `strategy: append
 - **A broken file need not stop the pipeline for ever.** `scoot files accept <pipeline> --file <name>` records it as loaded without loading it, and `scoot files forget` has a file loaded again. A run that reads every matching file reads an accepted one too. [Both, and what they leave in the target](operations.md#loaded-files-by-hand).
 - **A new name is a new file,** also when its bytes are those of a loaded file. It is loaded, and the run warns with both names (`same_content_loaded`), unless the file has no rows.
 - **A loaded file that is gone from the source changes nothing.** Its rows and its place in the list stay, so a file put back does not load twice.
-- **`full` reads every matching file on every run** and makes them the whole list. So does `--full-refresh` of an `append` pipeline: the target then holds the rows of the files that match now.
-- **A run with nothing new succeeds, changes nothing and creates no target.** Its closing line says that the matching files are loaded already. `no_files: ok` is only for the case where nothing matches at all.
+- **`full` reads every matching file on every run** and makes them the whole list. So does `--full-refresh` of an `append` or a `merge` pipeline: the target then holds the rows of the files that match now.
+- **A run with nothing new succeeds, changes nothing and creates no target.** Its closing line says that the matching files are loaded already, or how many are [still settling](#a-file-still-being-written). `no_files: ok` is only for the case where nothing matches at all.
+- **A new column does not read loaded files again.** It is added to the target, and their rows stay NULL there: `plan` and the run warn (`loaded_files_lack_column`). `--reread` fills them under `merge` and `group_replace`, and `--full-refresh` under `append`.
+- **Another `format`, block or `columns` counts for the files read from then on.** Loaded files keep the rows they were read with, and the next run warns once (`reading_changed`). Another `files` pattern, or another name for the source, changes nothing of what is loaded.
+- **The files may move.** After the source's kind, host or root changes the next run warns (`root_moved`) and hashes every matching file once: under the same names they are still loaded files. Under `append` a loaded file that has another name after the move stops the run (`loaded_file_renamed`). [What to do then](operations.md#file-sources).
+- **A full refresh loses the rows of files that are gone.** `plan` and the run warn first, with the files and their rows (`loaded_files_gone`).
 - **The list is never cut short.** It has no age limit and no size limit, and the retention period of the run record does not touch it.
 - **A file that changes while scoot reads it fails the pipeline run** with the target untouched: its size and modified time must be the same after the read as before the hash. Run again once the file is whole.
+
+### A merge over data files
+
+`strategy: merge` with a `key` reads the matching files that are not loaded files, as `append` does, and it reads a changed file again, whole. Each row replaces the target's row of its key, so a corrected file corrects its rows.
+
+```yaml
+source: sales_share
+files: 'in/customers-{day}.csv'
+format: csv
+target: stg.customers
+strategy: merge
+key: [customer_no]
+watermark: day
+duplicate_keys: newest
+columns:
+  customer_no: nvarchar(20)
+  name: nvarchar(200)
+  day: {type: date, format: yyyy-MM-dd}
+```
+
+- **A changed file is read again whole,** with the new files of the run. The closing line counts changed files apart from new ones. A row the file no longer has stays in the target: a merge deletes nothing but the rows it replaces.
+- **Without `duplicate_keys: newest` the later read wins.** A changed file read again, or an old file that arrives late, puts its values over newer ones. `plan` and the run warn when a changed file is read again (`changed_file_read_again`), and the closing line says so too. And one key on two rows of one run's files fails the run, as for any merge: the message names the files the rows came from.
+- **`watermark` says how old a row is, and nothing else.** It is a column of the data, or a name part that is a date or a whole number; it holds a whole or exact number, a date, or a date and time without a time zone. Loaded files already limit what is read, so it starts no read: no value of it is recorded, `status` shows none, `overlap` is refused, and `--sweep` has no effect.
+- **Under `duplicate_keys: newest` a row from a data file never replaces a newer one.** Of the rows of one key in a run's files the one with the greatest watermark is loaded; two that tie for it fail the run. A row is left out when the target's row of its key has a greater value, and a row with an equal value replaces it, so a corrected file still corrects its own rows. The closing line counts the rows left out, those the target has a newer row of apart from the others. A row with no watermark value, or a date more than a day ahead of scoot's clock, fails the check, as for any merge that keeps the newest row.
+- **Parquet files merge as CSV files do.** A watermark that is a column of a Parquet file needs no entry under `columns`: its type is the file's, and it must land as one of the types above.
+- **One customer in each of 36 monthly files is ordinary.** With the month in the file's name as the watermark, the files may arrive in any order and the target ends with the newest row of each customer.
+
+### Groups of files
+
+January comes as two files, the second a day after the first. A run that read only the second would replace January with half of itself. So under `strategy: group_replace` a pipeline run reads whole groups of files:
+
+```yaml
+files: sales-{month}_*.csv
+format: csv
+strategy: group_replace
+group_by: [month]
+columns:
+  month: {type: date, format: yyyy-MM}
+  order_no: nvarchar(20)
+  units: int
+```
+
+- **When one file of a group is new or changed, every matching file of that group is read again,** and the group's rows in the target are replaced. Loaded files of other groups are left out and not opened. A run with nothing new and nothing changed reads nothing.
+- **The grouping columns that come from the file's name say which group a file is in:** a name part of `files`, or an entry with `from: file_name`. The type counts, so under `int` the files of `7` and `007` are one group, and text is compared as the target's database compares it: where case does not count there, `North` and `north` are one group.
+- **With no such column in `group_by`, every matching file is one group.** All of them are read when one is new or changed. Scoot cannot know what a column of the data, a sheet's name or a row's number holds before it reads the file, so those never decide what is read. For a folder that keeps years of files, put the period in the pattern and group by it.
+- **Group by the file's name to have a corrected file replace its own rows and no others:** `source_file: {from: file_name}` and `group_by: [source_file]`.
+- **What is replaced is each group present in what was read,** as for [any group replace](#strategies). A file corrected to hold no row at all brings no group, so if no other file of its group has a row either, the rows of its old bytes stay. With a column of the data in `group_by` beside the file's name part, so do the rows of a value the files no longer hold. Group by columns from the file's name alone to have a group become exactly what its files hold.
+- **A loaded file gone from the source leaves its group when the group is read again.** Until then its rows stay. When another file of the group is new or changed, the group becomes the files that match now, and the gone file leaves the list of loaded files in the same commit. `plan` and the run warn first (`loaded_files_gone`), with the number of files and of the rows they gave. So a supplier's folder that is emptied after each delivery does not suit a group that arrives in parts.
+- **An accepted file is read when its group is read again,** because it may stand for rows the target holds. `plan` and the run warn first (`accepted_files_read`). One that still cannot be read fails the pipeline run with the target untouched.
+- **After a change of the file pattern,** a loaded file whose name the new pattern does not read is in no group scoot can tell when a name part is in `group_by`. Its record stays in the list and there is no warning, also when a file under the new pattern replaces its rows. [`scoot files forget`](operations.md#loaded-files-by-hand) takes it out.
 
 ### How a CSV file is read
 
@@ -861,7 +1056,7 @@ These are read:
 - lines that end in LF or in CRLF, and any line break, delimiter or doubled quote inside quotes;
 - blank lines, which are passed over and not counted as records. In a file of one column a line with no value is a blank line; write `""` for an empty text;
 - empty fields past the last header, which are passed over;
-- spaces around a quoted value, which are not part of it. Spaces in a value with no quotes are;
+- spaces around a quoted value, however many, which are not part of it. Spaces in a value with no quotes are;
 - a header and no rows, which is a good file of no rows. So is a file of no bytes under `header_rows: 0`.
 
 These fail the pipeline run with the target untouched. The error names the data file and, where the fault is in one, the record, counted from 1 below the header:
@@ -873,7 +1068,7 @@ These fail the pipeline run with the target untouched. The error names the data 
 - a UTF-16 file with the high byte of each character first (big-endian) and no byte-order mark. With the mark it is read;
 - a file of no bytes that should have a header, and one with fewer lines than `skip_rows`;
 - a compressed file that is damaged or cut short;
-- a record of more than 2,000,000 bytes.
+- a record of more than 2,000,000 bytes, its line break counted. A quote that is never closed makes the rest of the file one record, and fails so in a large file.
 
 No key drops, pads or sets aside such a record. A CSV file with no compression that was cut short at the end of a line cannot be told from a whole one.
 
@@ -994,6 +1189,45 @@ A value of a workbook is named by its data file, its sheet and its cell: `branch
 
 The error holds values from the file, so do not paste it into a tracker when the file's data is not yours to share.
 
+### Preview a CSV file
+
+`scoot preview <pipeline>` shows what scoot would read from a CSV file before you load anything. It reads the newest matching file, or the one `--file` names as scoot lists it under the root. It needs only the source: no environment is connected to, and nothing is written.
+
+```
+$ scoot preview orders
+Preview of orders: the csv file exports/orders-2026-11.csv on the source share.
+
+  COLUMN      IN THE FILE      POSITION  DECLARED      LANDS AS
+  order_no    Order No         1         nvarchar(20)  nvarchar(20)
+  net         Net              2         decimal(9,2)  decimal(9,2)
+  ordered_on  Ordered On       3         date          date
+  month       (from the file)  -         date          date          its name gives 2026-11-01
+  source_row  (from the file)  -         -             int           the record's number
+
+Not loaded, as the pipeline's columns leave it out: Comment (the 4th).
+
+Its 2 records, each value as the file has it and as it becomes:
+
+  record 1
+    order_no    "A-0001"               A-0001
+    net         "12.505"               12.51       rounded
+    ordered_on  "2026-11-02 14:05:00"  2026-11-02  its time was dropped
+
+  record 2
+    order_no    "A-0002"      A-0002
+    net         "1,204.50"    does not fit  "1,204.50" is not a number written as digits, with a sign before them, one point and an exponent at most; declare thousands_mark: ","
+    ordered_on  "2026-11-03"  2026-11-03
+
+A run would fail:
+  1 value of the data file exports/orders-2026-11.csv does not fit the types its columns declare. net: ...
+```
+
+- **The columns come first:** each one you list, with the header and the position it was found at, then the [file columns](#file-columns), marked `(from the file)`. A listed column the file lacks says so, and the columns not loaded are named under the table, so a renamed header is seen at once.
+- **Each value is shown as the file has it, in quotes, and as it becomes.** `-` is a value that is not there, and `NULL` what becomes of it. A value over 60 characters is cut; `--format json` has it whole.
+- **`rounded` marks a value with more digits than its type holds,** and `its time was dropped` a `date` whose text has a time other than midnight.
+- **A value that does not fit is worded as a run words it,** with the key to declare where one would have made it fit. A malformed record is reported as a run reports it, and no record is then shown.
+- **`--records 20` shows the first 20 records.** The whole file is still read, and what a run would fail on is still reported for all of it. Give it for a large file: without it every record is shown.
+
 ### Parquet files
 
 ```yaml
@@ -1044,18 +1278,18 @@ columns:
 - **`optional: true` lets a file lack the column,** which is then NULL for that file's rows. Without it a listed column a file lacks fails the pipeline run. An optional column listed with no type must be in at least one file of the run, or nothing says what type it is.
 - **[File columns](#file-columns) are declared as for any data file,** and stand after the file's own. A name part needs no `columns`. An entry with `from` needs it, and `columns` is then the whole table: list the columns of the data too, each by its name alone where its file's type will do. The row's number is the record's place in its file, from 1.
 - **`header`, `column` and the keys of how a value is written are refused:** they are for a file that states no types.
-- **A column is found by its name whatever the case.** Two columns of one file whose names differ only by case fail the pipeline run if the name would be loaded; leave it out of `columns` and it is in nobody's way.
+- **A column is found by its name whatever the case.** Any name may be loaded, `file_row_number` included. Two columns of one file whose names differ only by case fail the pipeline run if the name would be loaded; leave it out of `columns` and it is in nobody's way.
 - **The files of one run must agree.** Before any row is read scoot compares the footers of the run's files by column name. A column that some files lack, or whose type differs between two files, fails the pipeline run and blocks `plan` (`files_differ`), naming the column and two files. Scoot widens nothing: an `INT32` in one file and an `INT64` in the next differ. List the column as `optional` where files lack it, give it a `type` where the files state different ones, or leave it out of `columns`. A column with a `type` is not compared.
 - **A type with no SQL Server type is refused** by `plan` and `run` (`refused_type`), naming the column: a list, a struct, a map, an interval, a time adjusted to UTC, a decimal of more than 38 digits and any type not in the table. Giving it a `type` does not help. Write `columns` and leave it out. **A file with a BSON column cannot be read at all,** whatever `columns` lists, and the failure names the file.
 - **Text and bytes have no length in a Parquet file.** They land as `nvarchar(4000)` and `varbinary(8000)` with the warning `unknown_string_length`, and a longer value fails the check before writing. Declare a `type` to give the column its own length, or `nvarchar(max)`.
 - **A timestamp adjusted to UTC lands as `datetimeoffset` at `+00:00`.** Scoot reads the file with its DuckDB's time zone set to UTC, so the machine's zone changes nothing. Under a declared `datetime2` it lands as the UTC time. A timestamp not adjusted to UTC is a `datetime2` with the digits the file has.
 - **A nanosecond value finer than 100 ns fails the check before writing,** since `datetime2(7)` and `time(7)` hold no more. Declare a coarser `type` and it is rounded.
 - **`plan` reads the footers and no row.** When every listed column has a `type`, it reads no file at all, and then only a run meets a file that lacks a column. Otherwise it reads the footers of every file a run would read, and its header says how many files and bytes it read.
-- **`scoot preview <pipeline>` shows one file's columns and types beside what the pipeline declares:** the newest matching file, or the one `--file` names. With `--all-files` it compares the footers of every matching file. It needs only the source: no environment is connected to, and nothing is written.
+- **`scoot preview <pipeline>` shows one file's columns and types beside what the pipeline declares:** the newest matching file, or the one `--file` names. [File columns](#file-columns) are marked as from the file, with what its name gives them. With `--all-files` it compares the footers of every matching file. It needs only the source: no environment is connected to, and nothing is written.
 
 Not established: files written by Spark have not been loaded, and scoot has not been run on Windows against Parquet files. Files written by DuckDB, pyarrow and pandas have.
 
 ## Previewing and checking
 
-- `scoot validate`: files only. `scoot plan`: connects to the environment and each selected source, reads metadata only (no source row), and never writes. For an SSAS source the metadata is the schema block at the head of the statement's response, so `plan` sends the pipeline's statement, reads that block and closes the connection; it waits as long as the server takes to start answering. A clean plan of an SSAS pipeline does not prove the account may read the rows: a permission error can arrive after the schema block and is met only by a run, and the header of such a plan says so. When chunk values come from a values statement, `plan` runs that statement to its end to get the first chunk value: its rows are the only source rows `plan` reads, though its header still says no source rows were read. It shows each pipeline's action, definition changes, warnings, and any block with what to do. A column added in place, or a clustered index changed in place, under append or group replace is made by a run that extracts rows: an empty extract leaves the target as it is and the change waits. A pipeline is blocked in `plan` for the same reasons it would fail in `run`. For a pipeline that reads data files `plan` lists the files and opens none: it shows which file a run would read and blocks when none matches (`no_matching_file`), and it cannot show a header that lacks a column or a value that does not fit, which a run meets. Of [Parquet files](#parquet-files) it reads the footers, unless every column is listed with a type.
+- `scoot validate`: files only. `scoot plan`: connects to the environment and each selected source, reads metadata only (no source row), and never writes. For an SSAS source the metadata is the schema block at the head of the statement's response, so `plan` sends the pipeline's statement, reads that block and closes the connection; it waits as long as the server takes to start answering. A clean plan of an SSAS pipeline does not prove the account may read the rows: a permission error can arrive after the schema block and is met only by a run, and the header of such a plan says so. When chunk values come from a values statement, `plan` runs that statement to its end to get the first chunk value: its rows are the only source rows `plan` reads, though its header still says no source rows were read. It shows each pipeline's action, definition changes, warnings, and any block with what to do. A column added in place, or a clustered index changed in place, under append or group replace is made by a run that extracts rows: an empty extract leaves the target as it is and the change waits. A pipeline is blocked in `plan` for the same reasons it would fail in `run`. For a pipeline that reads data files `plan` lists the files and opens none: it shows which file a run would read and blocks when none matches (`no_matching_file`), and it cannot show a header that lacks a column or a value that does not fit: [`scoot preview`](#preview-a-csv-file) does, for one file. Of [Parquet files](#parquet-files) it reads the footers, unless every column is listed with a type.
 - `scoot run` validates first and uses the same decision function as `plan`, so what `plan` showed is what `run` decides.

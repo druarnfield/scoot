@@ -42,7 +42,8 @@ type Event struct {
 	Rows       *int64 `json:"rows"`
 	DurationMS *int64 `json:"duration_ms"`
 	// File is the data file a file_finished event is of, by its name under
-	// its source's root, and Bytes its size.
+	// its source's root, and Bytes its size. Of a files_fetched event Bytes
+	// is the size of the files it fetched together.
 	File  *string `json:"file"`
 	Bytes *int64  `json:"bytes"`
 	// RowsDropped is how many rows of the data file of a file_finished
@@ -50,6 +51,8 @@ type Event struct {
 	// rule, by the rule's name. Both are nil for any other event.
 	RowsDropped *int64           `json:"rows_dropped"`
 	Dropped     map[string]int64 `json:"dropped"`
+	// Files is how many data files a files_fetched event is of.
+	Files *int64 `json:"files"`
 	// Outcome is a pipeline run's or a run's outcome.
 	Outcome *Outcome `json:"outcome"`
 	// Error is why a pipeline run failed.
@@ -77,13 +80,18 @@ const (
 	// its rows and duration, and its chunk value in the message.
 	EventChunkFinished EventKind = "chunk_finished"
 	// EventAttemptRetried is one failed attempt at a chunk of an SSAS
-	// extract, or at an extract that is not chunked, that is tried again:
-	// a warning, with the chunk value and the attempt's cause in the
+	// extract, at an extract that is not chunked, or at the fetch of a data
+	// file whose connection was lost, that is tried again: a warning, with
+	// the chunk value or the file's name and the attempt's cause in the
 	// message.
 	EventAttemptRetried EventKind = "attempt_retried"
 	// EventFileFinished is one data file of a file set that was read to its
 	// end: its name, its rows, its bytes and its duration.
 	EventFileFinished EventKind = "file_finished"
+	// EventFilesFetched is the fetch of a file set from a source whose data
+	// files are not on scoot's machine, once it is whole: how many files,
+	// their bytes and its duration, which is part of the extract stage's.
+	EventFilesFetched EventKind = "files_fetched"
 )
 
 // Stage is one of the four stages of a pipeline run.
