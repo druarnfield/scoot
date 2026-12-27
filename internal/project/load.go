@@ -79,6 +79,10 @@ type Pipeline struct {
 	Secrets []Value[string]
 }
 
+// ReadsQuery reports whether the pipeline gives a query, inline or in a file.
+// One that gives no table does not read a query for that alone.
+func (p *Pipeline) ReadsQuery() bool { return p.SQL != "" }
+
 // Loaded is what reading a project directory gives: the project as far as it
 // could be read, and every problem found in it.
 type Loaded struct {
@@ -321,7 +325,8 @@ func decodeSource(d *decoder, data []byte, source *Source) {
 			break
 		}
 	}
-	const types = SourceOracle + ", " + SourceSQLServer + " or " + SourceSSAS
+	last := len(SourceKinds) - 1
+	types := strings.Join(SourceKinds[:last], ", ") + " or " + SourceKinds[last]
 	switch {
 	case typ == nil:
 		d.add(top, "missing required key \"type\": %s", types)

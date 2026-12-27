@@ -91,11 +91,7 @@ func (d *Decision) rereadFrom(in Input, w *Watermark, everything string) {
 		refuse("%s, so a run reads every row; one from a value on would record a new watermark and hide that the rows before it were never read; run without --reread-from", everything)
 		return
 	}
-	start := w.Start()
-	starts := source.SQLServerCut(*start)
-	if in.Source.Type == project.SourceOracle {
-		starts = source.OracleCut(*start)
-	}
+	starts := cut(in.Source, *w.Start())
 	shown := numtext.Watermark(starts)
 	value, fits := source.GivenValue(w.Column, w.Family, in.RereadFrom)
 	switch {
