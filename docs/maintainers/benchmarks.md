@@ -46,17 +46,18 @@ A workflow with only `workflow_dispatch` cannot be started until its file is on 
 
 ## The Oracle read floor
 
-Oracle is read through scoot's copy of go-ora and scoot's own decoders. The build is held to a floor (ADR 0015's amendment): each of three tables lands in no more than 1.25 times the time `oracle_query` of the `oracle_scanner` extension took to land it, on one stream, with `PREFETCH_ROWS` at 1,000.
+Oracle is read through scoot's copy of go-ora and scoot's own decoders. The build is held to a floor (ADR 0015's amendment): each of three tables lands in no more than 1.25 times the time `oracle_query` of the `oracle_scanner` extension took to land it, on one stream, with `PREFETCH_ROWS` at 25,000, as scoot sets it.
 
 - It is measured on a GitHub runner, not a development machine, by the workflow `Oracle read floor`, which is started by hand (`gh workflow run "Oracle read floor"`). No pull request runs it.
 - The measurement is `TestOracleReadFloor` in `internal/oracle`, run by `make test-oracle-floor`. It makes the spec's three tables in the Oracle XE of the test databases: a fact table of 5,000,000 rows and 10 columns, a wide table of 2,000,000 rows and 30 columns, and a table of dates of 2,000,000 rows and 9 columns. `ROWS` is the fact table's rows, for a quick run on a smaller size (`make test-oracle-floor ROWS=500000`); the other two tables have two rows for each five of it.
 - Each table is read five times by each side, turn about, into a DuckDB table, on one stream: the extension through `oracle_query`, installed from the community repository for the measurement alone, and scoot through its read of a table. Both send Oracle the SELECT scoot generates for the table.
 - A table's figure is the middle one of its five rounds' ratios, scoot's time over the extension's. The job's summary has a row for each table, and the job fails when any is over 1.25.
-- A move of go-ora, or a change to the decoders or the table function, is a reason to measure it again.
+- A move of go-ora, or a change to the decoders, the table function or the rows a fetch, is a reason to measure it again.
+- The rows a fetch were 1,000 until #388. What scoot's side takes at that and other numbers, near and far, is in [How many rows Oracle sends at a time](oracle-rows-a-fetch.md).
 - The extension is installed at test time, on purpose, through `testdb.Yardstick`, into a DuckDB of the test's own: it is the yardstick a newer go-ora is measured against. It stays until the extension can no longer be installed for scoot's DuckDB. Nothing in the product or the pull-request suite loads an extension.
 - When the extension can no longer be installed for scoot's DuckDB, the measurement goes and the floor is held by the figure last recorded.
 
-It was measured before the Oracle read cutover merged, and recorded on its ticket, #218 (Actions run 51084376927, two attempts on an `ubuntu-24.04` runner against `oracle_scanner` 0.9.1, scoot's time over the extension's, the middle of five rounds):
+It was measured before the Oracle read cutover merged, at 1,000 rows a fetch, and recorded on its ticket, #218 (Actions run 51084376927, two attempts on an `ubuntu-24.04` runner against `oracle_scanner` 0.9.1, scoot's time over the extension's, the middle of five rounds):
 
 | Table | Attempt 1 | Attempt 2 |
 |---|---|---|

@@ -31,6 +31,21 @@ func sparse(seed int, expression string) string {
 	return fmt.Sprintf("CASE WHEN ORA_HASH(I, 19, %d) = 0 THEN NULL ELSE %s END", 100+seed, expression)
 }
 
+// make makes the table with so many rows, and returns its name.
+func (table floorTable) make(o *testdb.OracleFixture, rows int) string {
+	name := o.CreateTable("FLOOR_"+table.name, table.columns)
+	// A million rows a statement, each committed, so no statement needs more
+	// undo or memory than XE has.
+	const step = 1000
+	for from := 0; from < rows; from += step * step {
+		o.Exec(fmt.Sprintf(`INSERT /*+ APPEND */ INTO %s SELECT %s
+			FROM (SELECT %d + (a.L - 1) * %d + b.L AS I FROM (SELECT LEVEL AS L FROM DUAL CONNECT BY LEVEL <= %d) a
+				CROSS JOIN (SELECT LEVEL AS L FROM DUAL CONNECT BY LEVEL <= %d) b)
+			WHERE I <= %d`, name, table.row, from, step, step, step, rows))
+	}
+	return name
+}
+
 // The three tables of the spec (#209, "The floors and how each is
 // measured"), in the shapes the read rate was first measured on.
 var floorTables = []floorTable{
@@ -89,7 +104,7 @@ var floorTables = []floorTable{
 // The Oracle read floor (Go drivers spec #209, "The floors and how each is
 // measured"): three tables, each read into a DuckDB table on one stream by
 // the oracle_scanner extension's oracle_query and by scoot's read of a
-// table, turn about and repeated, with PREFETCH_ROWS at 1,000 as scoot
+// table, turn about and repeated, with PREFETCH_ROWS at 25,000 as scoot
 // always has it. Both sides send Oracle the same SELECT, the one scoot
 // generates for the table. A table's figure is the middle one of its
 // rounds' ratios, scoot's time over the extension's, and on every table it
@@ -134,16 +149,7 @@ func TestOracleReadFloor(t *testing.T) {
 		if rows == 0 {
 			rows = 1
 		}
-		name := o.CreateTable("FLOOR_"+table.name, table.columns)
-		// A million rows a statement, each committed, so no statement needs
-		// more undo or memory than XE has.
-		const step = 1000
-		for from := 0; from < rows; from += step * step {
-			o.Exec(fmt.Sprintf(`INSERT /*+ APPEND */ INTO %s SELECT %s
-				FROM (SELECT %d + (a.L - 1) * %d + b.L AS I FROM (SELECT LEVEL AS L FROM DUAL CONNECT BY LEVEL <= %d) a
-					CROSS JOIN (SELECT LEVEL AS L FROM DUAL CONNECT BY LEVEL <= %d) b)
-				WHERE I <= %d`, name, table.row, from, step, step, step, rows))
-		}
+		name := table.make(o, rows)
 		object, err := source.ParseOracleObject(name)
 		if err != nil {
 			t.Fatal(err)
