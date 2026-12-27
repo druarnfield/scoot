@@ -77,16 +77,24 @@ What turns a data file of one format into rows. It goes with the format, not wit
 _Avoid_: Driver (a driver reaches the source), parser, "reader" alone
 
 **File pattern**:
-What a pipeline declares to pick data files, relative to the root. A plain path is a file pattern that picks one.
+What a pipeline declares to pick data files, relative to the root. A plain path is a file pattern that picks one. It may hold name parts.
 _Avoid_: Glob, wildcard, selector (a selector picks pipelines)
 
+**Name part**:
+A named piece of a file pattern, or of the pattern that picks sheets, whose matched text is a value for the rows read. One in a file pattern is known before the data file is fetched; one in a sheet's name is not.
+_Avoid_: Capture, group (a group is what group replace replaces), partition
+
 **Matching file**:
-A data file that a pipeline's file pattern picks at the moment a run looks. No matching file is not the same as an empty file set.
+A data file that a pipeline's file pattern picks at the moment a run looks, and that the pipeline does not name as an exception. No matching file is not the same as an empty file set.
 _Avoid_: Candidate, "new file" (a matching file may have been loaded already)
 
 **File set**:
-The data files one pipeline run reads for its extract: the matching files, less any it leaves because they are loaded files. It can be empty though files match.
+The data files one pipeline run reads for its extract: the matching files, less any it leaves because they are loaded files or are still within their settling time. It can be empty though files match.
 _Avoid_: Batch, "the files" for either the matching files or the file set
+
+**Settling time**:
+How long a data file must have gone unmodified before a pipeline run reads it, where the pipeline declares one. A matching file still within it is left for a later run.
+_Avoid_: Least age, minimum age, quiet period, delay
 
 **Loaded file**:
 A data file that load state records as loaded into the target, by its name under the root and its content. A pipeline run leaves it out of the file set, except where the run reads every matching file, or where group replace reads it again to keep its group whole.
