@@ -149,7 +149,8 @@ func read(p *project.Pipeline) string {
 // database, schema and table exist, the target's record in the state
 // schema, and a managed target's live columns and row count. It writes
 // nothing and reads no source row, but for those of an SSAS pipeline's
-// values statement, which it runs to its end. Plan and Run both decide from
+// values statement, which it runs to its end, and, for a plan, the first rows
+// of the data files findEmpty looks into. Plan and Run both decide from
 // what it returns. The error is of the environment: what could
 // not be read from the instance or the state schema.
 func Inspect(ctx context.Context, s Subject) (Facts, error) {
@@ -227,6 +228,11 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 		}
 	}
 	facts.compareFiles(ctx)
+	if facts.listed != nil {
+		if err := facts.findEmpty(ctx, s.Pipeline); err != nil {
+			return Facts{}, err
+		}
+	}
 	if facts.Input.Target.TableExists && facts.Input.Target.Managed {
 		if err := facts.readTarget(ctx, metadata, s.Target); err != nil {
 			return Facts{}, err

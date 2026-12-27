@@ -20,6 +20,7 @@ Turned down:
 ## Consequences
 
 - **A file gone from the source leaves its group when the group is read again.** Its rows stay while nothing new arrives for the group. When something does, the group becomes the files that match now, the gone file's record is removed in the same commit, and `plan` and `run` warn first with the number of such files and of rows that will not come back.
+- **A file that gives no row still names its group.** Where every grouping column comes from the file's name, a run deletes the groups of every file it reads, so a file corrected to hold only its header takes its old rows out. Where a column of the data is in `group_by` too, scoot cannot know which groups those rows are in: they stay, and `plan` and `run` warn. Added by the owner's decision, December 2026.
 - **An accepted file is read when its group is read again,** because it may stand for rows the target holds. A broken one fails the pipeline run with the target untouched, as under a reread.
 - **A column that comes from the file's name must be known before the file is fetched.** The sheet name and a row number are not, and do not limit what group replace reads.
 - **Without `duplicate_keys: newest` the later read wins,** as for any merge: a changed file read again can put old values back over newer ones. The closing line warns when a changed file was read.

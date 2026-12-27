@@ -341,6 +341,10 @@ const (
 	// read again without them or a full refresh loads the target anew, so
 	// rows they gave leave the target.
 	WarnLoadedFilesGone WarningCode = "loaded_files_gone"
+	// WarnLoadedFilesEmpty: loaded files that gave rows hold none now, and a
+	// group replace that groups by a column of the data cannot tell which
+	// groups those rows are in, so they may remain in the target.
+	WarnLoadedFilesEmpty WarningCode = "loaded_files_empty"
 	// WarnLoadedFilesMissing: the target has rows and no list of loaded
 	// files, so a merge or a group replace reads every matching file. Under
 	// append the same is a block.

@@ -175,6 +175,7 @@ type listing interface {
 	hash(ctx context.Context, name string) (HashedFile, error)
 	filesRead() []HashedFile
 	nameValues(name string) ([]string, bool)
+	holdsRow(ctx context.Context, name string) (bool, error)
 }
 
 // ReadFiles has Extract read only the data files named, which are of the
@@ -211,6 +212,18 @@ func (q *SourceQuery) HashFile(ctx context.Context, name string) (HashedFile, er
 		return HashedFile{}, errors.New("this source query reads no data files")
 	}
 	return query.hash(ctx, name)
+}
+
+// HoldsRow says whether a data file of the listing gives any row, as Extract
+// would read it, and keeps none. It reads no further than the file's first
+// rows. A file of a source that is not on this machine is fetched for it,
+// unless it was for its hash.
+func (q *SourceQuery) HoldsRow(ctx context.Context, name string) (bool, error) {
+	query, ok := q.opened.(listing)
+	if !ok {
+		return false, errors.New("this source query reads no data files")
+	}
+	return query.holdsRow(ctx, name)
 }
 
 // NameValues are what the pattern's name parts stand for in a data file's
@@ -643,6 +656,18 @@ func (l *listedFiles) readerOf(ctx context.Context, f ListedFile) (fileread.Read
 		}
 	}
 	return read, nil
+}
+
+func (l *listedFiles) holdsRow(ctx context.Context, name string) (bool, error) {
+	file, err := l.ofTheListing(name)
+	if err != nil {
+		return false, err
+	}
+	read, err := l.readerOf(ctx, file)
+	if err != nil {
+		return false, err
+	}
+	return read.HoldsRow(ctx, l.source.db)
 }
 
 // listedColumns are the columns of the data the pipeline lists, as the
