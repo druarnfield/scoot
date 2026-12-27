@@ -221,15 +221,15 @@ func SFTPFixture(name string) string {
 }
 
 // SFTPServer is where the SFTP container listens, and the password of its
-// user, drop. It skips the test when no variable names the server, and fails
-// it when the test databases are required.
+// user, drop. It skips the test when no variable names the server's port,
+// as for Oracle's TCPS port: the dev servers and the Windows runner have no
+// SFTP server, and require their databases all the same. `make` names the
+// port on every run against the containers of compose.yaml, where a server
+// that does not answer fails the test that asked for it.
 func SFTPServer(t testing.TB) (host string, port int, password string) {
 	t.Helper()
 	port = envInt(EnvSFTPPort, 0)
 	if port == 0 {
-		if required() {
-			t.Fatalf("%s is not set, and %s=1 requires the SFTP server", EnvSFTPPort, EnvRequire)
-		}
 		t.Skipf("%s is not set: no SFTP server to test against (make databases starts one)", EnvSFTPPort)
 	}
 	return env(EnvSFTPHost, "127.0.0.1"), port, env(EnvSFTPPassword, "Scoot-test-0nly")

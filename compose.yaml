@@ -5,7 +5,7 @@
 #   make databases-down     stop them and delete their data
 #
 # Each service publishes a port on loopback only. The defaults are away from
-# 1433 and 1521 so a developer's own servers can keep those; override a port
+# 1433, 1521 and 22 so a developer's own servers can keep those; override a port
 # with its SCOOT_TEST_*_PORT variable. The password is a throwaway for these
 # containers alone and guards nothing: they hold only what the tests create.
 #

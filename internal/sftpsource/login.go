@@ -128,7 +128,7 @@ func ParseHostKey(line string) (ssh.PublicKey, error) {
 			return key, nil
 		}
 	}
-	return nil, errors.New("it is not a public key as ssh-keyscan prints one, such as ssh-ed25519 AAAAC3...")
+	return nil, errors.New("it is not a public key as ssh-keyscan prints one, such as ssh-ed25519 followed by the key")
 }
 
 // hostKeyCheck builds the check of the one way the source declares.
