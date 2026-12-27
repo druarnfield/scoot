@@ -538,7 +538,7 @@ The parts of the runs above, in seconds. "Read" is the ordinary read with the ra
 SCOOT_TEST_MSSQL_MEMORY_MB=16384 make measure-sweep-large DATABASE_SET=2
 ```
 
-That is all of it, at ten million rows and three rounds, one part after the other. `SHORT=1` is the two targets furthest apart, a heap with a key of whole numbers and an index on a key of text, with the cases that decide most. It stops by itself after `LARGE_MINUTES`, 1440 for all of it and 180 for the short one, and no single run goes on for more than an hour. A part that fails leaves the others to run, and the command then fails at its end and names it. What a stopped part had measured is printed. On the machine above the short one took 62 minutes, and the seven parts from `UnderASweep` on the two targets to `BesideFull` took 4 hours.
+That is all of it, at ten million rows and three rounds, one part after the other. `SHORT=1` is the two targets furthest apart, a heap with a key of whole numbers and an index on a key of text, with the cases that decide most. It stops by itself after `LARGE_MINUTES`, 1440 for all of it and 180 for the short one, and no single run goes on for more than an hour. A part that fails leaves the others to run, and the command then fails at its end and names it. What a stopped part had measured is printed. While it runs, `.cache/measure-sweep-large.status` (`LARGE_STATUS`) holds one line: which part of how many is running, when it stops by itself and what has failed. On the machine above the short one took 62 minutes, and the seven parts from `UnderASweep` on the two targets to `BesideFull` took 4 hours.
 
 | Part | What it measures |
 |---|---|
@@ -584,7 +584,7 @@ make measure-sweep-dev-servers PARTS='oracle/.*' ROWS=10000000 WIDE_ROWS=5000000
 - **The rows:** narrow ones are the orders of the other measurements, about 170 bytes. Wide ones have four columns of 225 characters more, about 1,100 bytes in all. The target is a heap with a key of whole numbers, and the source has an index with the watermark and the key.
 - **The key read and the ranged read are timed where scoot runs,** from the start of the read to the arrival of its last row, so they hold what the network costs. The key read is told to the nearest 0.05 seconds. The parts on the target are timed by its server, as before.
 - **The bytes that cross the network** are those the kernel counts on scoot's connections, looked at ten times a second. What comes from a server leaves Azure and is billed.
-- **A log may be kept:** `scripts/on-dev-servers.sh` prints an address as `target`, `mssql` or `oracle`, and no password.
+- **A log may be kept:** `scripts/dev-servers-harness.sh` prints an address as `target`, `mssql` or `oracle`, and no password.
 
 ## What was not measured
 

@@ -22,7 +22,14 @@ Everything that identifies or unlocks the servers is in `~/dev-servers/` on the 
 - `~/dev-servers/connection.env`: for each server its address, port, administrator (`sa` or `system`) and password, as `SCOOT_DEV_TARGET_*`, `SCOOT_DEV_MSSQL_*` and `SCOOT_DEV_ORACLE_*`, and the SSH account as `SCOOT_DEV_SSH_USER`. Load it with `set -a; . ~/dev-servers/connection.env; set +a`.
 - `~/dev-servers/terraform.tfvars` and `~/dev-servers/terraform.tfstate`: the owner's. Do not read values out of them into anything else.
 
-Read these files to connect. Never copy a value from them anywhere. A scoot project that points at these servers takes each value as `{env: NAME}`, so the project itself can be kept.
+Read these files to connect. Never copy a value from them anywhere.
+
+Two scripts read the file themselves, so that no address or password is on a command line or in what they print:
+
+- **To run SQL on one server,** as when you make a table to measure with: `scripts/dev-servers-sql.sh target|mssql|oracle`, with the statements on standard input.
+- **To run the test harness against all three,** as a measurement does: `scripts/dev-servers-harness.sh COMMAND`. It sets the harness's variables for the command and hides the addresses and passwords in what that prints. `make measure-sweep-dev-servers` runs through it.
+
+A scoot project that points at these servers takes each value as `{env: NAME}`, so the project itself can be kept.
 
 Connecting from scoot:
 
@@ -85,7 +92,7 @@ If a password is exposed, tell the owner at once. Replacing it is theirs to do.
 
 ## Measuring
 
-- **A sweep across servers** has a command of its own, `make measure-sweep-dev-servers`, which reads `connection.env` itself and prints no address: [how to run it](../maintainers/merge-on-a-large-target.md#measuring-a-sweep-across-servers). `scripts/on-dev-servers.sh` points the test harness at the servers for any other command.
+- **A sweep across servers** has a command of its own, `make measure-sweep-dev-servers`, which reads `connection.env` itself and prints no address: [how to run it](../maintainers/merge-on-a-large-target.md#measuring-a-sweep-across-servers).
 - **The dev machine is shared.** Other sessions and the test databases run on it, and they can disturb a timing. Say in a result what else was running, and repeat a figure that decides something.
 - **Rows that leave Azure are billed**, about 0.12 USD a GB after the first 100 GB of a month. Reading a source from the dev machine counts. At ten million narrow rows it is cents; say so to the owner before a run that would move hundreds of GB.
 - **A long measurement** goes to the owner first, as `docs/agents/parallel-runs.md` says.

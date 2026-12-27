@@ -25,7 +25,12 @@ case "$1 $2" in
       *) echo "${FAKE_RUN_ID-4242}" ;;
     esac ;;
   "run watch") [ "${FAKE_RUN_RESULT:-pass}" = pass ] ;;
-  "run view") printf 'ok\n--- FAIL: TestBroken (0.01s)\nFAIL\tscoot/x\n' ;;
+  "run view") case "$*" in
+      *"--json conclusion"*) echo "${FAKE_CONCLUSION:-}" ;;
+      *"--json status"*) echo in_progress ;;
+      *) printf 'ok\n--- FAIL: TestBroken (0.01s)\nFAIL\tscoot/x\n' ;;
+    esac ;;
+  "run rerun") : ;;
   "issue close") : ;;
 esac
 GH
@@ -36,7 +41,7 @@ H
   chmod +x "$T/bin/gh" "$T/bin/herdr"
   export FAKE_LOG="$T/log" PATH="$T/bin:$PATH" AGENT_STATE="$T/state" \
     INTEGRATION_BRANCH=feat/int LAND_POLL=0
-  unset FAKE_RUN_RESULT FAKE_RUN_ID FAKE_PASSED_RUN FAKE_FAILED_RUNS FAKE_GH_DOWN LEDGER_FILE
+  unset FAKE_CONCLUSION FAKE_RUN_RESULT FAKE_RUN_ID FAKE_PASSED_RUN FAKE_FAILED_RUNS FAKE_GH_DOWN LEDGER_FILE
   : >"$FAKE_LOG"
   git init -q --bare "$T/origin.git"
   git init -q -b feat/int "$T/main"
@@ -180,5 +185,30 @@ out=$("$here/land.sh" 7 2>&1); rc=$?
 check "second landing goes on afterwards" $rc
 grep -q 'waiting for the landing before this one' <<<"$out" && [ -e "$T/first-done" ]; check "second landing waited" $?
 wait
+
+# 10. The merged state's run failed before. In the ledger: its failed jobs are
+# run again and the landing goes on. Not in the ledger: no second run.
+setup
+commit_on "$T/tk" f
+commit_on "$T/integ" g; git -C "$T/integ" push -q origin feat/int
+out=$(FAKE_CONCLUSION=failure FAKE_RUN_RESULT=fail "$here/land.sh" 7 2>&1); rc=$?
+[ $rc -ne 0 ]; check "failed before, not in the ledger: stops" $?
+grep -q 'run rerun' "$FAKE_LOG"; [ $? -ne 0 ]; check "failed before, not in the ledger: no second run" $?
+echo '| TestBroken | why | run 4242 |' >"$AGENT_STATE/flake-ledger.md"
+out=$(FAKE_CONCLUSION=failure "$here/land.sh" 7 2>&1); rc=$?
+check "failed before, in the ledger: lands" $rc
+grep -q 'run rerun 4242 --failed' "$FAKE_LOG"; check "failed before, in the ledger: its failed jobs are run again" $?
+grep -q 'issue close 7' "$FAKE_LOG"; check "failed before, in the ledger: ticket closed" $?
+
+# 11. Work launched under a name has no ticket: it lands, and nothing is closed.
+setup
+git -C "$T/main" worktree add -q -b ticket/fix-y "$T/tkfix" feat/int
+commit_on "$T/tkfix" h
+printf 'DONE #fix\n\n## Built\nA fix.\n' >"$AGENT_STATE/reports/fix.md"
+out=$("$here/land.sh" fix 2>&1); rc=$?
+check "a name for a ticket: lands" $rc
+[ "$(pushed feat/int)" = "$(git -C "$T/integ" rev-parse HEAD)" ]; check "a name for a ticket: integration branch pushed" $?
+grep -q 'issue close' "$FAKE_LOG"; [ $? -ne 0 ]; check "a name for a ticket: no ticket closed" $?
+grep -q 'LANDED #fix' <<<"$out"; check "a name for a ticket: says it landed" $?
 
 echo; if [ "$fails" -eq 0 ]; then echo "all passed"; else echo "$fails failed"; exit 1; fi

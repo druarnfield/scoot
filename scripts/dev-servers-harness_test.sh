@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Tests scripts/on-dev-servers.sh with made-up servers: the harness's variables
+# Tests scripts/dev-servers-harness.sh with made-up servers: the harness's variables
 # name them, nothing printed does, and the command's own end is the script's.
-# Needs no server. Run: scripts/on-dev-servers_test.sh
+# Needs no server. Run: scripts/dev-servers-harness_test.sh
 set -uo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 fails=0
@@ -26,7 +26,7 @@ SCOOT_DEV_ORACLE_SERVICE_NAME=FREEPDB1
 SCOOT_DEV_ORACLE_USER=system
 SCOOT_DEV_ORACLE_PASSWORD='h i'
 E
-run() { "$root/scripts/on-dev-servers.sh" "$T/connection.env" "$@"; }
+run() { DEV_SERVERS_ENV="$T/connection.env" "$root/scripts/dev-servers-harness.sh" "$@"; }
 
 # The values go to a file here, which is not printed: what is printed is changed.
 # shellcheck disable=SC2016 # the inner shell expands them
@@ -38,7 +38,7 @@ check "no value is printed, on either output" \
   "dial target:1433, mssql:1434 and oracle
 (hidden): (hidden) (hidden) (hidden)"
 run sh -c 'exit 7' >/dev/null; check "the command's exit code is the script's" $? 7
-"$root/scripts/on-dev-servers.sh" "$T/none.env" true >/dev/null 2>&1; check "a missing file is refused" $? 2
+DEV_SERVERS_ENV="$T/none.env" "$root/scripts/dev-servers-harness.sh" true >/dev/null 2>&1; check "a missing file is refused" $? 2
 sed -i '/ORACLE_PASSWORD/d' "$T/connection.env"
 run true >/dev/null 2>&1; check "a file without one of the values is refused" $? 2
 

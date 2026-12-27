@@ -7,14 +7,21 @@ Read this before launching, or working as, one of several agents that each build
 - **Orchestrator.** Owns the integration branch (`feat/...`) and everything that touches it: every merge, conflict resolution (by a merger agent working in an integration worktree), pushing, and closing tickets. It names the report file and the flake ledger for the run.
 - **Implementer.** Owns one ticket branch (`ticket/<n>-<slug>`) in one worktree and commits there. It finishes on that branch as cut and leaves the merge to the orchestrator: implementers who re-merged a moving integration tip cost hours. It does not push, open pull requests, edit issues, or touch another worktree.
 
+## How many at once, and what each owns
+
+- **Three or four implementers at a time.** More than that and the merges cost more than the waiting saved: the orchestrator reads every report, and each landing is a full run.
+- **Each ticket of a batch owns its files.** In the run of spec #321 four of the first eight tickets met in the same four files, two guides, one Go file and one image test, and each merge took a merger agent on the strongest model. Before a batch starts, the orchestrator tells each implementer, in `launch.sh`'s `extra`, which section of a shared guide is its own and that its tests go in a file of their own.
+- **Work without a ticket goes the same way.** The fixes after a review are launched with a name in place of the number, `launch.sh fix <slug> "" "<the task>"`, and landed with `land.sh fix`.
+
 ## Tests
 
 - Locally, run only the tests you are working on: `make test-one RUN=<names> PKG=<package>`. Two agents to a set of databases: give the others `DATABASE_SET=2`, on every call.
 - The orchestrator starts every full run, once the implementer has reported, and sends the failures back. It is made on GitHub Actions: format and vet, the whole Go suite against all three databases, the image build and the image tests, the same suite under the race detector, the rebuild check of `third_party/` (`Changed drivers`), and on Windows the build of `scoot.exe`, the Go tests that need no database and one pipeline through it. The workflow runs on pushes to `ticket/**` and `feat/**` and on pull requests. `scripts/agents/ci.sh <n>` pushes a ticket branch and reads its result. It takes about 10 minutes.
+- A branch that differs from `main` in documents alone (`docs/**`, `GLOSSARY.md`, `README.md`, `CLAUDE.md`, `CODING_STANDARDS.md`) gets the cheap checks only: format, vet, the lints and the Go tests that need no database, in under five minutes, with the heavy jobs skipped and the run a `success` all the same. A ticket cut from an integration branch that holds code is not such a branch, and a push to `feat/**` runs everything whatever the ticket touched (`docs/maintainers/testing.md`).
 - Full suites side by side on one machine against shared databases produced false failures and hid a real one.
 - The run tests the committed head, so commit first. Image tests belong to that run and are not run locally.
-- A full run reports against a clean machine with its own databases: treat every failure it reports as real. When the database could be the cause, read its logs, which a failed run keeps (`docs/maintainers/testing.md`).
-- **Read the integration branch's own runs too.** Every landing runs there again, and in the run of spec #286 three of those failed while the ticket branches passed, and nobody saw it for a day. `land.sh` stops at a failed run that is not in the flake ledger. Before the pull request, `scripts/agents/integration.sh --wait` must pass.
+- A full run reports against a clean machine with its own databases: treat every failure it reports as real. When the database could be the cause, read its logs, which a failed run keeps (`docs/maintainers/testing.md`). For a deadlock (error 1205) they hold SQL Server's own report of both sides: read it before the ledger line is written.
+- **Read the integration branch's own runs too.** Every landing runs there again, and in the run of spec #286 three of those failed while the ticket branches passed, and nobody saw it for a day. `land.sh` stops at a failed run that is not in the flake ledger. Once the failed run of a merged state is in the ledger, `land.sh` runs its failed jobs again by itself. Before the pull request, `scripts/agents/integration.sh --wait` must pass.
 
 ## The flake ledger
 
@@ -41,6 +48,8 @@ A measurement that will take more than 30 minutes goes to the owner before it st
 - how long the whole of it will take, and what the shortest version is that still answers the question;
 - what the time is spent on. For SQL Server that is its waits and its memory: a server short of memory times its disk;
 - when it stops by itself.
+
+While it runs, the orchestrator waits with `wait.sh <n> <seconds>`, with more seconds than the measurement's own end: the default of four hours ended in the middle of one in the run of spec #321. A measurement that takes hours writes a line of status to a file as it goes, as `make measure-sweep-large` does, so that asking how far it is costs one read.
 
 One in the run of spec #286 went on for most of a night on a server of 3 GB, and its figures were thrown away.
 

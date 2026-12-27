@@ -56,7 +56,7 @@ GOLANGCI_LINT_PLATFORM := $(shell go env GOOS)_$(shell go env GOARCH)
 GOLANGCI_LINT_ARCHIVE   = golangci-lint-$(GOLANGCI_LINT_VERSION)-$(subst _,-,$(GOLANGCI_LINT_PLATFORM))
 GOLANGCI_LINT           = $(CURDIR)/.cache/bin/golangci-lint-$(GOLANGCI_LINT_VERSION)
 
-.PHONY: check lint lint-workflows lint-shell test-lint test-databases test-agents test-dev-servers third-party schemas licences test databases databases-fixtures databases-guard databases-logs databases-down database-codepage database-codepage-stop test-integration test-crash test-race test-one test-one-codepage test-one-usage save-records test-oracle-floor test-mssql-write-floor measure-run-record measure-merge measure-sweep measure-sweep-large measure-sweep-far measure-sweep-dev-servers image test-image test-upgrade test-ssas test-ssas-large test-ssas-dropped test-ssas-parity bench-ssas bench-ssas-compare bench-ssas-profile
+.PHONY: check lint lint-workflows lint-shell test-lint test-databases test-agents test-documents-only test-dev-servers third-party schemas licences test databases databases-fixtures databases-guard databases-logs databases-down database-codepage database-codepage-stop test-integration test-crash test-race test-one test-one-codepage test-one-usage save-records test-oracle-floor test-mssql-write-floor measure-run-record measure-merge measure-sweep measure-sweep-large measure-sweep-far measure-sweep-dev-servers image test-image test-upgrade test-ssas test-ssas-large test-ssas-dropped test-ssas-parity bench-ssas bench-ssas-compare bench-ssas-profile
 
 # The build tag that puts the crash-safety tests' stage points into scoot.
 # Nothing that is released is built with it.
@@ -215,7 +215,11 @@ test-agents:
 
 ## test-dev-servers: the script that points the harness at the dev servers and keeps their addresses out of a log, with made-up servers
 test-dev-servers:
-	scripts/on-dev-servers_test.sh
+	scripts/dev-servers-harness_test.sh
+
+## test-documents-only: which changes the Pull request workflow takes for documents alone, against a throwaway repository
+test-documents-only:
+	scripts/documents-only_test.sh
 
 ## databases-down: stop the test databases and delete their data
 databases-down:
@@ -300,7 +304,7 @@ measure-sweep: databases
 	  $(MAKE) --no-print-directory measure-merge ROWS=$$rows ROUNDS=$(ROUNDS) MEASURE_LIMIT=$(MEASURE_LIMIT) CASES='$(CASES)' MEASURE="UnderASweep/$$key/(heap|index_on_the_key)"; \
 	done; done
 
-## measure-sweep-large: a sweep of ten million rows, part by part: every target and amount missing, rereads and `full` beside it, what it asks of a SQL Server and an Oracle source, its key table and its log (docs/maintainers/merge-on-a-large-target.md). It takes hours, and stops by itself after LARGE_MINUTES; SHORT=1 is the two targets furthest apart and the cases that decide most: SCOOT_TEST_MSSQL_MEMORY_MB=16384 make measure-sweep-large DATABASE_SET=2
+## measure-sweep-large: a sweep of ten million rows, part by part: every target and amount missing, rereads and `full` beside it, what it asks of a SQL Server and an Oracle source, its key table and its log (docs/maintainers/merge-on-a-large-target.md). It takes hours, stops by itself after LARGE_MINUTES and says how far it is in LARGE_STATUS; SHORT=1 is the two targets furthest apart and the cases that decide most: SCOOT_TEST_MSSQL_MEMORY_MB=16384 make measure-sweep-large DATABASE_SET=2
 SHORT ?=
 measure-sweep-large: ROWS = 10000000
 measure-sweep-large: ROUNDS = 3
@@ -317,15 +321,21 @@ LARGE_PARTS ?= UnderASweep/order_id/heap UnderASweep/order_code/index_on_the_key
 endif
 # A part that fails or runs out of time leaves the others to run, while there
 # is time, and the whole fails at its end.
+# One line that says how far it is, for whoever waits for it: read the file,
+# not the log.
+LARGE_STATUS ?= .cache/measure-sweep-large.status
 measure-sweep-large: databases
-	@end=$$(( $$(date +%s) + $(LARGE_MINUTES) * 60 )); failed=; \
+	@end=$$(( $$(date +%s) + $(LARGE_MINUTES) * 60 )); failed=; i=0; \
+	n=$(words $(LARGE_PARTS)); mkdir -p "$$(dirname '$(LARGE_STATUS)')"; \
 	for part in $(foreach part,$(LARGE_PARTS),'$(part)'); do \
-	  left=$$(( (end - $$(date +%s)) / 60 )); \
+	  i=$$((i+1)); left=$$(( (end - $$(date +%s)) / 60 )); \
 	  if [ $$left -lt 10 ]; then failed="$$failed $$part (no time left)"; continue; fi; \
 	  echo "$$(date '+%F %T'): $$part, with $$left minutes left"; \
+	  echo "$$(date '+%F %T'): part $$i of $$n, $$part, is running; it stops by itself in $$left minutes; not measured whole so far:$${failed:- none}" >'$(LARGE_STATUS)'; \
 	  $(MAKE) --no-print-directory measure-merge ROWS=$(ROWS) ROUNDS=$(ROUNDS) MEASURE_LIMIT=$${left}m CASES='$(CASES)' MEASURE="$$part" || failed="$$failed $$part"; \
 	done; \
 	echo "$$(date '+%F %T'): ended"; \
+	echo "$$(date '+%F %T'): ended after $$n parts; not measured whole:$${failed:- none}" >'$(LARGE_STATUS)'; \
 	[ -z "$$failed" ] || { echo "not measured whole:$$failed"; exit 1; }
 
 ## measure-sweep-far: a sweep whose source is on another server than its target, beside an ordinary run, a reread and `full`, from SQL Server and from Oracle, with narrow rows and wide ones: against the test databases, to try the harness (docs/maintainers/merge-on-a-large-target.md). PARTS is a `go test -run` pattern for the parts, such as mssql/wide, and CASES one for the cases
@@ -345,7 +355,7 @@ DEV_SERVERS_ENV ?= $(HOME)/dev-servers/connection.env
 measure-sweep-dev-servers: ROWS = 1000000
 measure-sweep-dev-servers: MEASURE_LIMIT = 30m
 measure-sweep-dev-servers:
-	@scripts/on-dev-servers.sh '$(DEV_SERVERS_ENV)' env $(FAR_TEST)
+	@DEV_SERVERS_ENV='$(DEV_SERVERS_ENV)' scripts/dev-servers-harness.sh env $(FAR_TEST)
 
 ## test-one-codepage: as test-one, with the Oracle tests reading the opt-in Oracle whose character set is not UTF-8
 test-one-codepage: test-one-usage databases database-codepage

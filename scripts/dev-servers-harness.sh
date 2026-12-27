@@ -1,14 +1,19 @@
 #!/usr/bin/env bash
-# Runs a command with the test harness's variables naming the dev servers on
-# Azure (docs/agents/dev-servers.md): the target as the harness's SQL Server
-# 2019, the SQL Server source as its 2017 and Oracle as its Oracle. In what the
-# command prints, an address reads as the server's name and a password as
-# (hidden), so that a log can be kept. Starts and stops no server.
-# Run: scripts/on-dev-servers.sh CONNECTION-ENV-FILE COMMAND [ARGUMENT...]
+# Runs a command, such as `go test`, with the test harness's variables naming
+# the dev servers (docs/agents/dev-servers.md): the target as the harness's SQL
+# Server 2019, the SQL Server source as its 2017 and Oracle as its Oracle. In
+# what the command prints, an address reads as the server's name and a password
+# as (hidden), so that a log can be kept. To run SQL on one of the servers, use
+# scripts/dev-servers-sql.sh.
+#
+#   scripts/dev-servers-harness.sh COMMAND [ARGUMENT...]
+#
+# It reads ~/dev-servers/connection.env itself, or the file DEV_SERVERS_ENV
+# names. The servers must be running: starting one needs the owner's yes.
 set -uo pipefail
-[ $# -ge 2 ] || { echo "usage: scripts/on-dev-servers.sh CONNECTION-ENV-FILE COMMAND [ARGUMENT...]" >&2; exit 2; }
-file=$1; shift
-[ -r "$file" ] || { echo "there is no $file: see docs/agents/dev-servers.md" >&2; exit 2; }
+[ $# -ge 1 ] || { sed -n '2,12p' "$0"; exit 2; }
+file=${DEV_SERVERS_ENV:-$HOME/dev-servers/connection.env}
+[ -r "$file" ] || { echo "no $file: the owner builds the servers and writes it" >&2; exit 2; }
 unset "${!SCOOT_DEV_@}" "${!SCOOT_TEST_@}"
 set -a
 # shellcheck disable=SC1090 # the file is the owner's, outside the repository
