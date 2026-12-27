@@ -1501,6 +1501,7 @@ func (r *run) filesRead() *state.FilesRead {
 	if files := r.applied.Files; files != nil {
 		read.Changed = int64(files.Changed)
 		read.GroupReadAgain = int64(files.GroupReadAgain + files.Accepted)
+		read.Reread = r.Reread && files.Reread+files.Accepted > 0
 	}
 	return read
 }

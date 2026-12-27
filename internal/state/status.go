@@ -71,7 +71,7 @@ var recordedColumns = "pr.run_id, pr.pipeline, pr.target, " + outcome("pr.outcom
 	", pr.read_from, pr.read_to, pr.read_reason, pr.late_rows, pr.furthest_late" +
 	", pr." + strings.Join(sweepColumns, ", pr.") +
 	", pr.file_pattern, pr.files_listed, pr.files_matched, pr.files_read, pr.files_left_out, pr.rows_dropped" +
-	", pr.files_changed, pr.files_group_read_again"
+	", pr.files_changed, pr.files_group_read_again, r.reread"
 
 // readRecorded reads a row that starts with recordedColumns.
 func readRecorded(row []any) (Recorded, error) {
@@ -109,7 +109,7 @@ func readRecorded(row []any) (Recorded, error) {
 	rec.FilesListed, rec.FilesMatched, rec.FilesRead = optionalInt(row[39]), optionalInt(row[40]), optionalInt(row[41])
 	rec.FilesLeftOut, rec.RowsDropped = optionalInt(row[42]), optionalInt(row[43])
 	rec.FilesChanged, rec.FilesGroupReadAgain = optionalInt(row[44]), optionalInt(row[45])
-	rec.NotRecorded = notRecorded(rec)
+	rec.NotRecorded = notRecorded(rec, mssql.Bool(row[46]))
 	return rec, nil
 }
 
@@ -137,7 +137,9 @@ func readSweep(row []any) *engine.RunSweep {
 // first migration has an entry here. It says when the value applies, which
 // is when today's engine always records it: empty is then "not recorded", and
 // otherwise "does not apply".
-func notRecorded(rec Recorded) []string {
+//
+// reread says the pipeline run's run was a reread.
+func notRecorded(rec Recorded, reread bool) []string {
 	fields := []string{}
 	// A merge that succeeded has decided what it reads; one that did not may
 	// have ended before. One that went on from its watermark has a value at
@@ -164,9 +166,10 @@ func notRecorded(rec Recorded) []string {
 		// each as far as the pipeline run gets.
 		{"file_pattern", rec.FilePattern == nil, rec.SourceKind != nil && project.IsFileSource(*rec.SourceKind)},
 		// Recorded with the files read, so empty beside them is a record made
-		// before the two columns.
-		{"files_changed", rec.FilesChanged == nil, rec.FilesRead != nil},
-		{"files_group_read_again", rec.FilesGroupReadAgain == nil, rec.FilesRead != nil},
+		// before the two columns. Unless a reread read loaded files: they are
+		// neither, and both are left empty (FilesRead.Reread).
+		{"files_changed", rec.FilesChanged == nil, rec.FilesRead != nil && !reread},
+		{"files_group_read_again", rec.FilesGroupReadAgain == nil, rec.FilesRead != nil && !reread},
 		{"total_rows", rec.TotalRows == nil, rec.Outcome == string(engine.OutcomeSucceeded)},
 		{"read_from", rec.ReadFrom == nil, fromRecord},
 		{"read_to", rec.ReadTo == nil, fromRecord && rec.Outcome == string(engine.OutcomeSucceeded)},

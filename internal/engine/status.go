@@ -323,7 +323,9 @@ type RecordedValues struct {
 	FilesRead    *int64  `json:"files_read"`
 	// FilesChanged and FilesGroupReadAgain are those of the files read that
 	// were not new: changed ones, and loaded files read again with their
-	// group, accepted ones among them. They are set where FilesRead is.
+	// group, accepted ones among them. They are set where FilesRead is, but
+	// for a pipeline run that read loaded files for a reread: those are
+	// neither, and are counted in FilesRead alone.
 	FilesChanged        *int64 `json:"files_changed"`
 	FilesGroupReadAgain *int64 `json:"files_group_read_again"`
 	FilesLeftOut        *int64 `json:"files_left_out"`

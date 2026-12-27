@@ -437,3 +437,35 @@ func TestAfterAMoveAFileStillSettlingThatCannotBeReadWaits(t *testing.T) {
 	theyAre(t, "the run once it settled warned of", codes(evs), "")
 	theyAre(t, "the target holds", s.salesHeld(), "A-1:1 B-1:2")
 }
+
+// status works out the new files of a run as those read less the changed
+// ones and those read with their group. Under a reread neither says what the
+// loaded files read were, so the counts are left empty, and that is no record
+// of an engine too old to count them.
+func TestStatusCallsNoFileOfARereadNewOrReadWithItsGroup(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	s := newDrop(t, f, "in/orders-*.csv", mergedByOrder)
+	s.put(t, "in/orders-1.csv", mondayOrders)
+	s.put(t, "in/orders-2.csv", tuesdayOrders)
+	// The first run of a target reads what is new, a reread or not.
+	result, _ := s.runsWith(t, engine.RunRequest{Reread: true})
+	theyAre(t, "a first run under --reread", s.readCounts(t, "orders", result.RunID), "2 read, 0 changed, 0 with their group, not recorded []")
+
+	result, _ = s.runsWith(t, engine.RunRequest{Reread: true})
+	theyAre(t, "a reread", s.readCounts(t, "orders", result.RunID), "2 read, nil changed, nil with their group, not recorded []")
+
+	// Nor is an accepted file, which the closing line counts as such.
+	s.put(t, "in/orders-3.csv", wednesdayOrders)
+	if _, err := s.accept(t, false, "in/orders-3.csv"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.forget(t, false, "in/orders-1.csv", "in/orders-2.csv"); err != nil {
+		t.Fatal(err)
+	}
+	result, evs := s.runsWith(t, engine.RunRequest{Reread: true})
+	theyAre(t, "a reread of new files and an accepted one", s.readCounts(t, "orders", result.RunID), "3 read, nil changed, nil with their group, not recorded []")
+	if got, want := closingLine(t, evs), "; 2 new data files, 1 accepted, 0 left out as loaded"; !strings.HasSuffix(got, want) {
+		t.Errorf("the closing line is %q, want it to end %q", got, want)
+	}
+}
