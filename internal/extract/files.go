@@ -88,6 +88,9 @@ type Listing struct {
 	FileSet []ListedFile
 	// Address is where the files are.
 	Address Address
+	// AgeUnknown is why the times of the listing do not say how old a file
+	// is, so that none can be held to a settling time; empty where they do.
+	AgeUnknown string
 	// Misnamed is how many of the matching names hold a name part whose text
 	// does not fit its type, and NameMisfits what does not in the first
 	// shownMisnamed of them. They are in the file set all the same.
@@ -273,6 +276,9 @@ type fileSource struct {
 	dial func(ctx context.Context) (filesource.Driver, error)
 	// note is what Check says of a connection that is not fully checked.
 	note string
+	// ageUnknown is why the times this source lists do not say how old a
+	// file is; empty where they do.
+	ageUnknown string
 	// copies are the fetched copies of the source query that is open.
 	copies fetchedCopies
 }
@@ -305,7 +311,7 @@ func (s *fileSource) open(ctx context.Context, q Query, o Options) (opened, erro
 		return nil, err
 	}
 	out := &listedFiles{source: s, query: *q.Files, pattern: pattern, parts: parts, progress: o.Progress, found: pick(files, pattern, parts, except)}
-	out.found.Under, out.found.Address = under, s.address
+	out.found.Under, out.found.Address, out.found.AgeUnknown = under, s.address, s.ageUnknown
 	out.set = out.found.FileSet
 	for _, c := range q.Files.Columns {
 		column := source.Column{Name: c.Name, Type: c.Type, Nullable: c.Nullable}

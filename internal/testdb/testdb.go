@@ -70,6 +70,17 @@ const (
 	EnvSFTPHost     = "SCOOT_TEST_SFTP_HOST"
 	EnvSFTPPort     = "SCOOT_TEST_SFTP_PORT"
 	EnvSFTPPassword = "SCOOT_TEST_SFTP_PASSWORD"
+
+	// The FTP servers: file sources, one for each value of encrypt. An unset
+	// port means that one is not there, and the tests that need it skip; the
+	// user of each is drop. The MLSD server is opt-in: another product, whose
+	// listings are MLSD's, where the other three have LIST alone.
+	EnvFTPHost         = "SCOOT_TEST_FTP_HOST"
+	EnvFTPPort         = "SCOOT_TEST_FTP_PORT"
+	EnvFTPImplicitPort = "SCOOT_TEST_FTP_IMPLICIT_PORT"
+	EnvFTPPlainPort    = "SCOOT_TEST_FTP_PLAIN_PORT"
+	EnvFTPMLSDPort     = "SCOOT_TEST_FTP_MLSD_PORT"
+	EnvFTPPassword     = "SCOOT_TEST_FTP_PASSWORD"
 )
 
 func env(name, fallback string) string {
@@ -233,6 +244,35 @@ func SFTPServer(t testing.TB) (host string, port int, password string) {
 		t.Skipf("%s is not set: no SFTP server to test against (make databases starts one)", EnvSFTPPort)
 	}
 	return env(EnvSFTPHost, "127.0.0.1"), port, env(EnvSFTPPassword, "Scoot-test-0nly")
+}
+
+// FTPServer is where one of the FTP containers listens, by the variable that
+// names its port, and the password of its user, drop. It skips the test when
+// the variable names none, as SFTPServer does and for the same reasons.
+func FTPServer(t testing.TB, portVariable string) (host string, port int, password string) {
+	t.Helper()
+	port = envInt(portVariable, 0)
+	if port == 0 {
+		t.Skipf("%s is not set: no FTP server to test against (docs/maintainers/testing.md says how one is started)", portVariable)
+	}
+	return env(EnvFTPHost, "127.0.0.1"), port, env(EnvFTPPassword, "Scoot-test-0nly")
+}
+
+// FTPFiles is the folder of this machine that every FTP container mounts as
+// files/ of its user's own folder: what a test writes here, the servers have.
+// It is under the directory `make databases` puts the fixtures in, by the
+// same variable and the same default.
+func FTPFiles(t testing.TB) string {
+	t.Helper()
+	fixtures := os.Getenv("SCOOT_TEST_FIXTURES")
+	if fixtures == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			t.Fatal(err)
+		}
+		fixtures = filepath.Join(home, ".cache", "scoot-test")
+	}
+	return filepath.Join(fixtures, "ftp", "files")
 }
 
 // PresentedCertificate writes the certificate an instance presents to a file

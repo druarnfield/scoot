@@ -82,6 +82,8 @@ func (g *schemaGen) source(kind string) (map[string]any, error) {
 		}
 		out["dependentRequired"] = map[string]any{"private_key_passphrase": []any{"private_key"}}
 		return out, nil
+	case SourceFTP:
+		return g.object(reflect.TypeFor[FTPSource](), "An FTP file source"), nil
 	}
 	return nil, &UnnamedKindError{Switch: "the schema of a source file", Kind: kind}
 }
@@ -93,6 +95,7 @@ var enums = map[string][]string{
 	"SSASSource.Type":      {SourceSSAS},
 	"LocalSource.Type":     {SourceLocal},
 	"SFTPSource.Type":      {SourceSFTP},
+	"FTPSource.Type":       {SourceFTP},
 
 	"OracleSource.NativeEncryption": NativeLevels,
 	"OracleSource.DataIntegrity":    NativeLevels,
@@ -101,6 +104,8 @@ var enums = map[string][]string{
 	"Environment.TLSMin":      TLSVersions,
 	"SQLServerSource.Encrypt": EncryptValues,
 	"SQLServerSource.TLSMin":  TLSVersions,
+	"FTPSource.Encrypt":       FTPEncryptValues,
+	"FTPSource.TLSMin":        TLSVersions,
 
 	"PipelineFile.Language": {LanguageDAX, LanguageMDX},
 	"Chunks.Type":           {ChunkText, ChunkInteger, ChunkDate},
