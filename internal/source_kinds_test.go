@@ -53,6 +53,9 @@ type kindSample struct {
 	keys string
 	// misread is a variable of keys that cannot hold a word.
 	misread string
+	// secrets are the variables of keys the redactor takes for secrets; none
+	// for a kind that is reached with no secret.
+	secrets []string
 	// reads are the keys of a pipeline file that say what it reads.
 	reads string
 	// query says that is a query, and column is a column of it.
@@ -80,6 +83,7 @@ var kindSamples = []kindSample{
 		kind:    project.SourceOracle,
 		keys:    "host: {env: SRC_HOST}\nport: {env: SRC_PORT}\nservice_name: {env: SRC_SERVICE}\nuser: {env: SRC_USER}\npassword: {env: SRC_PASSWORD}\n",
 		misread: "SRC_PORT",
+		secrets: []string{"SRC_PASSWORD"},
 		reads:   "table: SALES.ORDERS\n",
 		column:  source.Column{Name: "CHANGED_AT", Type: "DATE", Nullable: true}, landsAs: "datetime2(0)",
 		// An Oracle DATE holds a time to the second, which SQL Server's does not.
@@ -90,6 +94,7 @@ var kindSamples = []kindSample{
 		kind:    project.SourceSQLServer,
 		keys:    "host: {env: SRC_HOST}\nport: {env: SRC_PORT}\ndatabase: {env: SRC_DATABASE}\nuser: {env: SRC_USER}\npassword: {env: SRC_PASSWORD}\n",
 		misread: "SRC_PORT",
+		secrets: []string{"SRC_PASSWORD"},
 		reads:   "table: dbo.orders\n",
 		column:  source.Column{Name: "changed_on", Type: "date", Nullable: true}, landsAs: "date",
 		codePage: true,
@@ -100,6 +105,7 @@ var kindSamples = []kindSample{
 		kind:    project.SourceSSAS,
 		keys:    "host: {env: SRC_HOST}\nport: {env: SRC_PORT}\ndatabase: {env: SRC_DATABASE}\nuser: {env: SRC_USER}\npassword: {env: SRC_PASSWORD}\n",
 		misread: "SRC_PORT",
+		secrets: []string{"SRC_PASSWORD"},
 		reads:   "query: EVALUATE Sales\nlanguage: dax\n",
 		query:   true,
 		column:  source.Column{Name: "Sales[Units]", Type: "xsd:long", Nullable: true}, landsAs: "bigint",
@@ -272,7 +278,10 @@ func checkResolveProblems(t *testing.T, s kindSample) error {
 
 func checkSecrets(t *testing.T, s kindSample) error {
 	p := &project.Project{Sources: []*project.Source{s.source(t)}}
-	return same("the secrets", p.SecretEnvVars(), []string{"SRC_PASSWORD"})
+	if got := p.SecretEnvVars(); !slices.Equal(got, s.secrets) {
+		return fmt.Errorf("the secrets: got %v, want %v", got, s.secrets)
+	}
+	return nil
 }
 
 // checkConnection stops at the connection values, which are the first thing a
