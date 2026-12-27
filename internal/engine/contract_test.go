@@ -146,7 +146,7 @@ func TestEveryJSONDocumentKeepsEveryFieldName(t *testing.T) {
 			"warnings", "block", "skip", "watermark", "sweep", "files",
 		}},
 		{"the files of a plan", engine.PlanFiles{}, []string{"listed", "matched", "hidden", "settling", "loaded", "fetched", "file_set"}},
-		{"what a plan fetched", engine.PlanFetched{}, []string{"files", "bytes"}},
+		{"what a plan fetched", engine.PlanFetched{}, []string{"files", "bytes", "compared", "hashed"}},
 		{"a data file of a plan's file set", engine.PlanFile{}, []string{"name", "reason", "name_parts"}},
 		{"the sweep of a plan", engine.PlanSweep{}, []string{"compares", "no_effect"}},
 		{"the watermark of a plan", engine.PlanWatermark{}, []string{"column", "recorded", "overlap", "reads_from", "reason"}},

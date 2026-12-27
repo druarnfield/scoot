@@ -19,7 +19,7 @@ func appendPlan() engine.PlanResult {
 	p := &result.Pipelines[0]
 	p.Strategy = "append"
 	p.Files = &engine.PlanFiles{
-		Listed: 6, Matched: 5, Loaded: 3, Fetched: engine.PlanFetched{Files: 2, Bytes: 4096},
+		Listed: 6, Matched: 5, Loaded: 3, Fetched: engine.PlanFetched{Files: 2, Bytes: 4096, Hashed: 2},
 		FileSet: []engine.PlanFile{
 			{Name: "in/orders-1.csv", Reason: engine.FileChanged, NameParts: map[string]string{}},
 			{Name: "in/orders-5.csv", Reason: engine.FileNew, NameParts: map[string]string{}},
@@ -33,7 +33,7 @@ func TestPlanTextCountsTheLoadedFilesAndSaysWhatItReadAndWhy(t *testing.T) {
 	header, _, _ := strings.Cut(r.stdout, "\n\n")
 	for _, want := range []string{
 		"Metadata only: no source rows were read, no row of a data file was read into a table, and nothing was written.\n",
-		"2 data files (4,096 bytes) were read, to see whether they changed or to compare the columns of Parquet files: a plan reads no row and opens no other file, so it cannot show a header that lacks a column or a value that does not fit.\n",
+		"2 data files (4,096 bytes) were read: 2 to see whether they changed. A plan reads no row and opens no other file, so it cannot show a header that lacks a column or a value that does not fit.\n",
 		"A plan does not look for loaded content under a new name: a run of an append pipeline warns of it.\n",
 	} {
 		if !strings.Contains(header+"\n", want) {

@@ -118,7 +118,7 @@ func TestAnAppendLeavesLoadedFilesOutAndAChangedFileBlocksIt(t *testing.T) {
 	}
 	// The plan's document splits the file set all the same.
 	entry := plan.Entry(in, d)
-	if entry.Outcome != engine.PlanBlocked || entry.Files == nil || entry.Files.Loaded != 2 || entry.Files.Fetched != (engine.PlanFetched{Files: 2, Bytes: 533}) ||
+	if entry.Outcome != engine.PlanBlocked || entry.Files == nil || entry.Files.Loaded != 2 || entry.Files.Fetched != (engine.PlanFetched{Files: 2, Bytes: 533, Hashed: 2}) ||
 		len(entry.Files.FileSet) != 3 || entry.Files.FileSet[0].Reason != engine.FileChanged || entry.Files.FileSet[1].Reason != engine.FileNew {
 		t.Errorf("the entry's files: %+v", entry.Files)
 	}

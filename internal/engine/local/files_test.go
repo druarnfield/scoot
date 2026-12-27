@@ -298,7 +298,7 @@ func TestAPlanOfAFilePipelineListsItsFilesAndReadsNoRow(t *testing.T) {
 		t.Fatalf("the entry is %s\nwant one that would create the table from the local source share", doc)
 	}
 	files, _ := json.Marshal(entry.Files)
-	if want := `{"listed":3,"matched":1,"hidden":0,"settling":0,"loaded":0,"fetched":{"files":0,"bytes":0},` +
+	if want := `{"listed":3,"matched":1,"hidden":0,"settling":0,"loaded":0,"fetched":{"files":0,"bytes":0,"compared":0,"hashed":0},` +
 		`"file_set":[{"name":"2026/orders.csv","reason":"new","name_parts":{}}]}`; string(files) != want {
 		t.Errorf("files is\n  %s\nwant\n  %s", files, want)
 	}

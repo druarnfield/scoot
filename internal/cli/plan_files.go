@@ -61,28 +61,44 @@ func loadedFiles(files engine.PlanFiles) string {
 
 // planFilesRead is the line of a plan's header that says which data files it
 // read and why, and what it therefore cannot show. A local file hashed where
-// it is counts as read, and so does one whose footer was read. The plan's
-// document counts the files it fetched and not why each, so the line gives
-// both reasons.
+// it is counts as read, and so does one whose footer was read.
 func planFilesRead(pipelines []engine.PipelinePlan) string {
-	var read, size int64
+	var read, size, compared, hashed int64
 	appends := false
 	for _, p := range pipelines {
 		if p.Files != nil {
-			read, size = read+p.Files.Fetched.Files, size+p.Files.Fetched.Bytes
+			f := p.Files.Fetched
+			read, size, compared, hashed = read+f.Files, size+f.Bytes, compared+f.Compared, hashed+f.Hashed
 		}
 		appends = appends || readsFiles(p) && p.Strategy == strategyAppend
 	}
+	const cannot = "it cannot show a header that lacks a column or a value that does not fit.\n"
 	var said string
 	switch read {
 	case 0:
-		said = "No data file was fetched or opened: a plan lists data files, so it cannot show a header that lacks a column or a value that does not fit.\n"
+		said = "No data file was fetched or opened: a plan lists data files, so " + cannot
 	case 1:
-		said = fmt.Sprintf("1 data file (%s) was read, to see whether it changed or to compare the columns of Parquet files: a plan reads no row and opens no other file, so it cannot show a header that lacks a column or a value that does not fit.\n",
-			numtext.Count(size, "byte"))
+		var why []string
+		if compared > 0 {
+			why = append(why, "to compare its columns")
+		}
+		if hashed > 0 {
+			why = append(why, "to see whether it changed")
+		}
+		said = fmt.Sprintf("1 data file (%s) was read %s: a plan reads no row and opens no other file, so %s", numtext.Count(size, "byte"), strings.Join(why, " and "), cannot)
 	default:
-		said = fmt.Sprintf("%s (%s) were read, to see whether they changed or to compare the columns of Parquet files: a plan reads no row and opens no other file, so it cannot show a header that lacks a column or a value that does not fit.\n",
-			numtext.Count(read, "data file"), numtext.Count(size, "byte"))
+		var why []string
+		if compared > 0 {
+			why = append(why, numtext.Grouped(compared)+" to compare their columns")
+		}
+		switch {
+		case hashed == 1:
+			why = append(why, "1 to see whether it changed")
+		case hashed > 1:
+			why = append(why, numtext.Grouped(hashed)+" to see whether they changed")
+		}
+		said = fmt.Sprintf("%s (%s) were read: %s. A plan reads no row and opens no other file, so %s",
+			numtext.Count(read, "data file"), numtext.Count(size, "byte"), strings.Join(why, ", "), cannot)
 	}
 	if appends {
 		said += "A plan does not look for loaded content under a new name: a run of an append pipeline warns of it.\n"

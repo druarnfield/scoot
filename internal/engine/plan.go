@@ -141,10 +141,16 @@ type PlanFiles struct {
 	FileSet []PlanFile `json:"file_set"`
 }
 
-// PlanFetched counts the data files a plan fetched, or read in place.
+// PlanFetched counts the data files a plan fetched, or read in place, and
+// why. A file read for both reasons is in both counts and once in Files.
 type PlanFetched struct {
 	Files int64 `json:"files"`
 	Bytes int64 `json:"bytes"`
+	// Compared is how many files had their footers read to compare their
+	// columns, and Hashed how many loaded files were read to see whether
+	// their bytes changed.
+	Compared int64 `json:"compared"`
+	Hashed   int64 `json:"hashed"`
 }
 
 // PlanFile is one data file of a file set.

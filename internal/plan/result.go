@@ -153,7 +153,11 @@ func (in Input) filesResult() *engine.PlanFiles {
 	}
 	out := &engine.PlanFiles{
 		Listed: int64(f.Listed), Matched: int64(f.Matched), Hidden: int64(f.Hidden), Loaded: int64(set.Loaded),
-		Fetched: engine.PlanFetched{Files: int64(set.Hashed + set.Compared), Bytes: set.HashedBytes + set.ComparedBytes}, FileSet: []engine.PlanFile{},
+		Fetched: engine.PlanFetched{
+			Files: int64(set.Hashed + set.Compared), Bytes: set.HashedBytes + set.ComparedBytes,
+			Compared: int64(set.Compared), Hashed: int64(set.Hashed),
+		},
+		FileSet: []engine.PlanFile{},
 	}
 	for _, file := range set.Read {
 		if set.Compared > 0 && file.SHA256 != "" {

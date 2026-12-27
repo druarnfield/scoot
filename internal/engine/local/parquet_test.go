@@ -123,7 +123,7 @@ func TestParquetFilesLoadUnderTheTypesTheFilesState(t *testing.T) {
 
 	// The plan reads the footers of the whole file set, and says so.
 	entry := s.ordersPlan(t)
-	if want := fmt.Sprintf(`{"listed":2,"matched":2,"hidden":0,"settling":0,"loaded":0,"fetched":{"files":2,"bytes":%d},`+
+	if want := fmt.Sprintf(`{"listed":2,"matched":2,"hidden":0,"settling":0,"loaded":0,"fetched":{"files":2,"bytes":%d,"compared":2,"hashed":0},`+
 		`"file_set":[{"name":"in/orders-1.parquet","reason":"new","name_parts":{}},{"name":"in/orders-2.parquet","reason":"new","name_parts":{}}]}`, one+two); filesOf(t, entry) != want {
 		t.Errorf("the plan's files are\n  %s\nwant\n  %s", filesOf(t, entry), want)
 	}

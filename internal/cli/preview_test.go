@@ -117,3 +117,19 @@ func TestPreviewNeedsOnePipeline(t *testing.T) {
 		t.Errorf("exit %d, stdout %q, stderr %q", r.code, r.stdout, r.stderr)
 	}
 }
+
+// The plan's header says why each data file was read (file sources spec
+// #394, section 17).
+func TestThePlanSaysWhyItReadEachDataFile(t *testing.T) {
+	for want, fetched := range map[string]engine.PlanFetched{
+		"3 data files (4,096 bytes) were read: 2 to compare their columns, 1 to see whether it changed. A plan reads no row": {Files: 3, Bytes: 4096, Compared: 2, Hashed: 1},
+		"2 data files (4,096 bytes) were read: 2 to compare their columns. A plan reads no row":                              {Files: 2, Bytes: 4096, Compared: 2},
+		"1 data file (4,096 bytes) was read to compare its columns: a plan reads no row":                                     {Files: 1, Bytes: 4096, Compared: 1},
+		"1 data file (4,096 bytes) was read to compare its columns and to see whether it changed: a plan reads no row":       {Files: 1, Bytes: 4096, Compared: 1, Hashed: 1},
+	} {
+		result := engine.PlanResult{Pipelines: []engine.PipelinePlan{{Pipeline: "orders", Source: "share", Outcome: engine.PlanWouldRun, Files: &engine.PlanFiles{Fetched: fetched, FileSet: []engine.PlanFile{}}}}}
+		if r := runWith(planEngine{result: result}, "plan"); !strings.Contains(r.stdout, want) {
+			t.Errorf("the plan says\n%s\nwant it to hold\n  %s", r.stdout, want)
+		}
+	}
+}
