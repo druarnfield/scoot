@@ -99,12 +99,20 @@ func (c *call) recovered(err *error) {
 
 // leftOut says how many rows a pipeline run extracted and did not insert, and
 // why, or nothing where it inserted them all.
-func leftOut(pr engine.PipelineResult, newest bool) string {
+func leftOut(pr engine.PipelineResult, applied pipelinerun.Applied) string {
 	if pr.RowsExtracted == nil || pr.RowsInserted == nil || *pr.RowsExtracted <= *pr.RowsInserted {
 		return ""
 	}
+	newest := applied.Newest
 	rows := numtext.Count(*pr.RowsExtracted-*pr.RowsInserted, "row")
-	switch {
+	switch older := *pr.RowsExtracted - *pr.RowsInserted - applied.NewerInTarget; {
+	case applied.NewerInTarget > 0 && older > 0:
+		// A merge over data files: the older rows of a key within the
+		// extract, and apart from them the rows the target has a newer one of.
+		return fmt.Sprintf("; left out %s of a key that has a newer one, and %s whose key has a newer row in %s",
+			numtext.Count(older, "row"), numtext.Count(applied.NewerInTarget, "row"), pr.Target)
+	case applied.NewerInTarget > 0:
+		return fmt.Sprintf("; left out %s whose key has a newer row in %s", rows, pr.Target)
 	case pr.Sweep != nil && newest:
 		// And the older versions of a key, where the newest row is kept.
 		return fmt.Sprintf("; left out %s the target already holds or of a key that has a newer one", rows)
@@ -213,7 +221,7 @@ func pipelineFinished(runID string, pr engine.PipelineResult, applied pipelineru
 		ev.Rows = pr.RowsInserted
 		ev.Message = fmt.Sprintf("succeeded: created %s with %s in %s", pr.Target, numtext.Count(*pr.RowsInserted, "row"), duration(ms))
 	}
-	ev.Message += leftOut(pr, applied.Newest)
+	ev.Message += leftOut(pr, applied)
 	ev.Message += filesRead(applied)
 	if pr.Sweep != nil && pr.Outcome != nil && *pr.Outcome == engine.OutcomeSucceeded {
 		ev.Message += "; " + sweepText(*pr.Sweep)

@@ -112,6 +112,10 @@ type Applied struct {
 	// Newest says the merge kept the newest row of each key, and left the
 	// older versions out.
 	Newest bool
+	// NewerInTarget is how many of the rows left out those are of which the
+	// target holds a newer row of their key: only a merge over data files
+	// that keeps the newest row leaves any out for that.
+	NewerInTarget int64
 	// Files counts the data files read and left out; nil for a pipeline that
 	// reads none.
 	Files *FilesApplied
@@ -327,6 +331,15 @@ func (r *run) stages(ctx context.Context) *failure {
 	// pipeline is a merge.
 	key := def.Spelled(r.result.Key)
 	r.result.Key = key
+	// A merge over data files that fails on a repeated key names the files
+	// the rows came from, so the extract keeps which file each row is of.
+	var marks *fileMarks
+	if set := decision.Files; set != nil && len(key) > 0 {
+		var err error
+		if marks, err = facts.markFiles(def, len(set.Read), facts.Input.Newest); err != nil {
+			return fail(engine.FailExtractFailed, "the extract of %s could not be told to keep each row's data file: %v", r.Pipeline.Name, err)
+		}
+	}
 	// A full refresh of a pipeline of any other strategy takes the swap
 	// a full pipeline takes: the table is replaced when its definition
 	// changed, which is when the grants on it are lost, and kept otherwise.
@@ -409,6 +422,9 @@ func (r *run) stages(ctx context.Context) *failure {
 	var filesRead []extract.HashedFile
 	if decision.Files != nil {
 		filesRead = facts.FilesRead()
+		if marks != nil {
+			marks.stage, marks.rows, marks.read = stage, rows, filesRead
+		}
 		r.warnOfSameContent(facts.Input.Source.Files, decision.Files, filesRead)
 	}
 	if err := r.reached(ctx, afterStaging, control); err != nil {
@@ -443,7 +459,7 @@ func (r *run) stages(ctx context.Context) *failure {
 		return fail(engine.FailExtractFailed, "the watermark could not be taken from the extract: %v", err)
 	}
 	// So is what tells the newest row of a key.
-	newest, err := r.newestBy(ctx, stage, def, decision.Watermark)
+	newest, err := r.newestBy(ctx, stage, def, decision.NewestBy())
 	if err != nil {
 		return fail(engine.FailExtractFailed, "the rows of the extract could not be put in the order of their watermark: %v", err)
 	}
@@ -496,6 +512,9 @@ func (r *run) stages(ctx context.Context) *failure {
 	// then holds a row for each row extracted, less the older versions a merge
 	// was asked to leave out.
 	loadedRows := rows
+	// The rows a merge over data files left out because the target holds a
+	// newer row of their key.
+	var newerInTarget int64
 	started = time.Now()
 	if moves {
 		var loaded atomic.Int64
@@ -525,7 +544,18 @@ func (r *run) stages(ctx context.Context) *failure {
 			loadedRows -= older
 		}
 		if f == nil && len(key) > 0 {
-			f = r.oneRowForEachKey(ctx, filling{table: load, called: "the load table", def: loadDef}, loadDef.Spelled(key), r.repeatedInExtract(newest.watermark()))
+			says := r.repeatedInExtract(newest.watermark())
+			if marks != nil {
+				marks.def, marks.from = loadDef, extractNames
+				says = r.repeatedInFiles(ctx, marks)
+			}
+			f = r.oneRowForEachKey(ctx, filling{table: load, called: "the load table", def: loadDef}, loadDef.Spelled(key), says)
+		}
+		if f == nil && newest != nil && decision.AgedBy != nil && decision.Action == engine.ActionMerge {
+			// A merge over data files leaves out what the target has a newer
+			// row of, before the keys that are left are compared with its.
+			newerInTarget, f = r.dropOlderThanTarget(ctx, load, loadDef, loadDef.Spelled(key), newest)
+			loadedRows -= newerInTarget
 		}
 		if f == nil && decision.Action == engine.ActionMerge {
 			f = r.noUnlikeKey(ctx, control, load, loadDef, loadDef.Spelled(key))
@@ -552,7 +582,7 @@ func (r *run) stages(ctx context.Context) *failure {
 	// the target's row are written, in one commit. Until it, a reader of
 	// the target sees the rows it held before.
 	started = time.Now()
-	r.applied = Applied{Action: decision.Action, Unchanged: !moves, Newest: newest != nil, Files: filesApplied(facts.Input.Source.Files, decision.Files)}
+	r.applied = Applied{Action: decision.Action, Unchanged: !moves, Newest: newest != nil, NewerInTarget: newerInTarget, Files: filesApplied(facts.Input.Source.Files, decision.Files)}
 	stop = r.progress(engine.StageApply, started, nil)
 	defer stop()
 	// First of all, and also when no row moves, since the records are

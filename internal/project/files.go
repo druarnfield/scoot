@@ -108,15 +108,23 @@ func (c check) noFiles(file *PipelineFile, source *Source) {
 }
 
 // fileStrategies are the strategies built for a pipeline that reads data
-// files: full reads every matching file, and append leaves the loaded files
-// out. merge and group_replace over a file set are not yet built.
-var fileStrategies = []string{StrategyFull, StrategyAppend}
+// files: full reads every matching file, append leaves the loaded files out,
+// and merge reads a changed file again as well. group_replace over a file set
+// is not yet built.
+var fileStrategies = []string{StrategyFull, StrategyAppend, StrategyMerge}
 
 // fileStrategy checks the strategy of a pipeline that reads data files.
 func (c check) fileStrategy(file *PipelineFile) {
 	if file.Has("strategy") && slices.Contains(strategies, file.Strategy) && !slices.Contains(fileStrategies, file.Strategy) {
 		c.add(file.At("strategy"), "strategy: %s is not yet built for a pipeline that reads data files: only %s are", file.Strategy, keyList(fileStrategies))
 		return
+	}
+	if file.seen["overlap"] && file.Strategy == StrategyMerge {
+		// The other rules of an overlap would ask for what it cannot use.
+		c.add(file.At("overlap"), "overlap: a pipeline that reads data files takes no overlap: its watermark is only the age of a row and limits nothing, so there is nothing to count back from")
+		seen := file.seen["overlap"]
+		file.seen["overlap"] = false
+		defer func() { file.seen["overlap"] = seen }()
 	}
 	c.strategy(file, false)
 }

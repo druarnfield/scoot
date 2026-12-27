@@ -112,6 +112,10 @@ type Facts struct {
 	// FilesRead are the data files Extract read, each with its hash and its
 	// rows, once it has returned without an error; nil when ReadFiles is.
 	FilesRead func() []extract.HashedFile
+	// MarkFiles has Extract add a column of that name to the staged extract,
+	// the place of each row's data file among FilesRead; nil when ReadFiles
+	// is.
+	MarkFiles func(column string) error
 	// Address is where the data files are; nil when there was no listing.
 	Address *extract.Address
 	// query is the source query, once its columns are read.
@@ -313,7 +317,7 @@ func (f *Facts) readSource(ctx context.Context, s Subject) {
 	}
 	f.Extract, f.StartAt, f.AlsoRead = query.Extract, query.StartAt, query.AlsoRead
 	if f.Input.Source.Files != nil {
-		f.ReadFiles, f.FilesRead = query.ReadFiles, query.FilesRead
+		f.ReadFiles, f.FilesRead, f.MarkFiles = query.ReadFiles, query.FilesRead, query.MarkFiles
 	}
 }
 

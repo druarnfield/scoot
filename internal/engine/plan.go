@@ -320,6 +320,9 @@ const (
 	// WarnAcceptedFilesRead: accepted files are read, though an operator
 	// recorded them as loaded, because the run reads every matching file.
 	WarnAcceptedFilesRead WarningCode = "accepted_files_read"
+	// WarnChangedFileReadAgain: a merge that does not keep the newest row of
+	// each key reads a changed file again, and the later read wins.
+	WarnChangedFileReadAgain WarningCode = "changed_file_read_again"
 )
 
 // Block says why a pipeline cannot run. Its code is one of the block codes.
