@@ -70,11 +70,11 @@ func TestTheStatementsOfASweep(t *testing.T) {
 			" CASE WHEN EXISTS (SELECT 1 FROM [dw].[stg].[orders] AS t WHERE " + held + ") THEN CAST(0 AS bigint) ELSE CAST(1 AS bigint) END AS missing" +
 			" FROM [dw].[stg].[scoot_load_orders$keys] AS k WHERE k.[scoot_swept] IS NOT NULL)," +
 			" v AS (SELECT below, SUM(found) AS found, SUM(missing) AS missing, COUNT_BIG(*) AS n FROM k GROUP BY below)," +
-			" c AS (SELECT below, found, missing, SUM(CASE WHEN found = 0 THEN n ELSE 0 END) OVER (ORDER BY below ROWS UNBOUNDED PRECEDING) AS held FROM v)," +
-			" f AS (SELECT below, found, missing, held - LAG(held) OVER (ORDER BY below) AS gap FROM c WHERE found > 0)," +
-			" g AS (SELECT below, found, missing, gap, ROW_NUMBER() OVER (ORDER BY gap DESC, below) AS widest FROM f)," +
-			" r AS (SELECT below, found, missing, SUM(CASE WHEN gap IS NULL OR (gap > 0 AND widest < 200) THEN 1 ELSE 0 END) OVER (ORDER BY below ROWS UNBOUNDED PRECEDING) AS part FROM g)" +
-			" SELECT " + strings.Replace(text, "%s", "MIN", 1) + ", " + strings.Replace(text, "%s", "MAX", 1) + ", SUM(r.found), SUM(r.missing) FROM r GROUP BY r.part ORDER BY MIN(r.below) OPTION (HASH JOIN, MERGE JOIN)"
+			" c AS (SELECT below, found, missing, n, SUM(CASE WHEN found = 0 THEN n ELSE 0 END) OVER (ORDER BY below ROWS UNBOUNDED PRECEDING) AS held FROM v)," +
+			" f AS (SELECT below, found, missing, n, held, held - LAG(held) OVER (ORDER BY below) AS gap FROM c WHERE found > 0)," +
+			" g AS (SELECT below, found, missing, n, held, gap, ROW_NUMBER() OVER (ORDER BY gap DESC, below) AS widest FROM f)," +
+			" r AS (SELECT below, found, missing, n, held, SUM(CASE WHEN gap IS NULL OR (gap > 0 AND widest < 200) THEN 1 ELSE 0 END) OVER (ORDER BY below ROWS UNBOUNDED PRECEDING) AS part FROM g)" +
+			" SELECT " + strings.Replace(text, "%s", "MIN", 1) + ", " + strings.Replace(text, "%s", "MAX", 1) + ", SUM(r.found), SUM(r.missing), SUM(r.n) + MAX(r.held) - MIN(r.held) FROM r GROUP BY r.part ORDER BY MIN(r.below) OPTION (HASH JOIN, MERGE JOIN)"
 		if got := definition.Found(target, keys, key, "Changed At", "scoot_swept", typ, 200); got != want {
 			t.Errorf("Found, %s:\n got %s\nwant %s", typ, got, want)
 		}
@@ -103,5 +103,24 @@ func TestAKeyOnTwoRowsOfTheSourceIsSaidAsASweepFoundIt(t *testing.T) {
 		if !strings.Contains(got, says) {
 			t.Errorf("%q does not say %q", got, says)
 		}
+	}
+}
+
+// More than half of the rows compared is most of the source, and half is not.
+// The message says how much, names the full refresh and what it discards, and
+// does not send the author of a protected pipeline to an option that skips it
+// (#369).
+func TestASweepSaysThatMostOfTheSourceIsReadAgainFromOverHalfOn(t *testing.T) {
+	for _, silent := range [][2]int64{{0, 0}, {0, 1000}, {10, 1000}, {500, 1000}, {1, 2}} {
+		if got := definition.MostIsReadAgain("dbo.orders", silent[0], silent[1], false); got != "" {
+			t.Errorf("%d of %d rows: %q, want nothing", silent[0], silent[1], got)
+		}
+	}
+	const much = "the sweep reads most of the source again: 501 of the 1,000 rows of dbo.orders it compared; a full refresh (--full-refresh) would probably be quicker, "
+	if got, want := definition.MostIsReadAgain("dbo.orders", 501, 1000, false), much+"and discards the rows the source no longer has"; got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+	if got, want := definition.MostIsReadAgain("dbo.orders", 501, 1000, true), much+"but skips this pipeline, which is protected"; got != want {
+		t.Errorf("protected:\ngot  %s\nwant %s", got, want)
 	}
 }

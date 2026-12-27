@@ -241,10 +241,12 @@ func (r *run) sweep(ctx context.Context, control *mssql.Tx, facts *Facts, w *pla
 		return nil, r.applyFailure(err, "could not compare the keys of %s with those %s holds", read, r.Target)
 	}
 	result := &engine.RunSweep{Compared: compared}
+	var inRanges int64
 	for _, part := range found {
 		s.ranges = append(s.ranges, source.Range{Low: written(w.Family, mssql.String(part[0])), High: written(w.Family, mssql.String(part[1]))})
 		result.Missing += mssql.Int(part[3])
 		result.Different += mssql.Int(part[2]) - mssql.Int(part[3])
+		inRanges += mssql.Int(part[4])
 	}
 	var f *failure
 	if result.NotAtSource, f = r.countNotAtSource(ctx, control, keys, held.Spelled(key)); f != nil {
@@ -275,6 +277,9 @@ func (r *run) sweep(ctx context.Context, control *mssql.Tx, facts *Facts, w *pla
 	default:
 		r.say(engine.LevelInfo, "%s: %s; the read takes in %s of %s as well, the lowest from %s and the highest to %s",
 			said, foundRows, numtext.Count(int64(len(s.ranges)), "range"), w.Column.Name, lowest.Low, highest.High)
+	}
+	if most := definition.MostIsReadAgain(read, inRanges, compared, r.Pipeline.File.Protected); most != "" {
+		r.say(engine.LevelInfo, "%s", most)
 	}
 	if n := result.NotAtSource; n > 0 {
 		r.warn("%s", definition.RowsNotAtSource(r.Target.String(), n))
