@@ -69,6 +69,10 @@ type kindSample struct {
 	// watermark is what a watermark on the column does; nil for a kind that
 	// takes none.
 	watermark *watermarkSample
+	// agedBy is the family of a watermark on the column that is only the
+	// age of a row, which is all one is for a kind that reads data files
+	// (ADR 0022); empty for any other kind.
+	agedBy source.Family
 }
 
 type watermarkSample struct {
@@ -118,6 +122,7 @@ var kindSamples = []kindSample{
 		reads:   "files: orders.csv\nformat: csv\ncolumns:\n  changed_on: date\n",
 		// The column is the pipeline's own declaration of it.
 		column: source.Column{Name: "changed_on", Type: "date", Nullable: true}, landsAs: "date",
+		agedBy: source.FamilyDatetime,
 	},
 }
 
@@ -350,6 +355,16 @@ func (s kindSample) pastWatermark(first bool, change func(*plan.Input)) plan.Dec
 // checkFamily is of a first run: the family is asked for on every run.
 func checkFamily(_ *testing.T, s kindSample) error {
 	d := s.pastWatermark(true, nil)
+	if s.agedBy != "" {
+		// It starts no read, so the decision has no watermark.
+		if d.Block != nil {
+			return errors.New(d.Block.Message)
+		}
+		if d.Watermark != nil || d.AgedBy == nil {
+			return fmt.Errorf("the watermark is %+v and the rows are aged by %+v, want only the second", d.Watermark, d.AgedBy)
+		}
+		return same("the family of a row's age", d.AgedBy.Family, s.agedBy)
+	}
 	if s.watermark == nil {
 		return same("refused as a watermark", d.Block != nil && d.Block.Code == engine.BlockInvalidWatermark, true)
 	}

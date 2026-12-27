@@ -313,6 +313,10 @@ type Decision struct {
 	// Watermark is where the read starts; nil when the pipeline declares no
 	// watermark, and when it is blocked or skipped.
 	Watermark *Watermark
+	// AgedBy is the watermark of a merge over data files, which is only the
+	// age of a row (ADR 0022): it starts no read and no value of it is
+	// recorded, so it is never Watermark. Nil when the pipeline declares none.
+	AgedBy *Watermark
 	// Reread is what the run says of a reread: what is read for it, or that it
 	// has no effect, and why. It is empty for any other run, and for a pipeline
 	// that is blocked or skipped.
@@ -569,6 +573,9 @@ func (in Input) files(d Decision) Decision {
 		return blocked(engine.BlockChangedFile,
 			"%s changed on the source %s since scoot loaded %s: %s; %s in the target and an append pipeline cannot take them back, so nothing is loaded: put back the bytes that were loaded, or run with --full-refresh to load %s again from the files that match now",
 			count, in.Source.Name, t.Name, shown(changed), its, t.Name)
+	case len(changed) > 0 && in.Strategy == project.StrategyMerge:
+		// A merge reads a changed file again whole: its rows replace those of
+		// their keys (ADR 0022).
 	case len(changed) > 0:
 		// No strategy but append is built for a file set that leaves loaded
 		// files out, and validate refuses the others by name.
@@ -583,6 +590,15 @@ func (in Input) files(d Decision) Decision {
 		return Decision{ReadsNothing: true, Files: set}
 	}
 	d.Files = set
+	if changed := set.read(engine.FileChanged); len(changed) > 0 && in.Strategy == project.StrategyMerge && !in.Newest {
+		count, its := "1 changed file is", "its"
+		if len(changed) > 1 {
+			count, its = numtext.Count(len(changed), "changed file")+" are", "their"
+		}
+		d.Warnings = append(d.Warnings, engine.Warning{Code: engine.WarnChangedFileReadAgain, Message: fmt.Sprintf(
+			"%s read again whole: %s; the later read wins, so each of %s rows replaces the row %s holds of its key, a newer one too: declare a watermark and duplicate_keys: newest to keep the newest row of each key",
+			count, shown(changed), its, t.Name)})
+	}
 	if accepted := set.read(engine.FileAccepted); len(accepted) > 0 {
 		d.Warnings = append(d.Warnings, engine.Warning{Code: engine.WarnAcceptedFilesRead, Message: fmt.Sprintf(
 			"a run that reads every matching file reads %s too, recorded as loaded by an operator without scoot loading it: %s; one that cannot be read fails the run with the target untouched, and after a success none is an accepted file any more",
@@ -796,7 +812,11 @@ func decide(in Input) Decision {
 	}
 	if d.Block == nil {
 		d = in.files(decideTarget(in, def, key))
-		d.startAt(in, watermark)
+		if src.readsFiles() {
+			d.agedBy(watermark)
+		} else {
+			d.startAt(in, watermark)
+		}
 		d.reread(in)
 		d.sweep(in)
 		d.ClusteredIndex = key

@@ -159,6 +159,7 @@ type HashedFile struct {
 type listing interface {
 	listed() Listing
 	readFiles(names []string) error
+	markFiles(column string)
 	hash(ctx context.Context, name string) (HashedFile, error)
 	filesRead() []HashedFile
 }
@@ -172,6 +173,20 @@ func (q *SourceQuery) ReadFiles(names []string) error {
 		return errors.New("this source query reads no data files")
 	}
 	return query.readFiles(names)
+}
+
+// MarkFiles has Extract give the extract table one more column, an INTEGER
+// under the name given: the place of each row's data file among those the
+// extract reads, from 0, in the order FilesRead gives them. An extract of one
+// data file may leave the column out. It is an error for any other source
+// query.
+func (q *SourceQuery) MarkFiles(column string) error {
+	query, ok := q.opened.(listing)
+	if !ok {
+		return errors.New("this source query reads no data files")
+	}
+	query.markFiles(column)
+	return nil
 }
 
 // HashFile reads one data file of the listing to take the SHA-256 of its
@@ -339,6 +354,9 @@ type listedFiles struct {
 	// read, each with its hash and its rows.
 	set     []ListedFile
 	wasRead []HashedFile
+	// mark is the column that holds the place of each row's file in set;
+	// empty when the extract has none.
+	mark string
 }
 
 // columns are the columns of the data the pipeline declares, each one's Type
@@ -351,6 +369,8 @@ func (l *listedFiles) columns() []source.Column { return l.declared }
 func (l *listedFiles) listed() Listing { return l.found }
 
 func (l *listedFiles) filesRead() []HashedFile { return l.wasRead }
+
+func (l *listedFiles) markFiles(column string) { l.mark = column }
 
 // readFiles narrows what the extract reads to the files named.
 func (l *listedFiles) readFiles(names []string) error {
@@ -406,7 +426,7 @@ func (l *listedFiles) extract(ctx context.Context, duckTable string) (int64, err
 			continue
 		}
 		if err == nil && unfit == nil {
-			err = l.move(ctx, one, duckTable, f, i == 0)
+			err = l.move(ctx, one, duckTable, f, i)
 		}
 		drop(one)
 		if err != nil {
@@ -571,11 +591,15 @@ func (l *listedFiles) dataColumns() []string {
 }
 
 // move puts a data file's rows into the extract table, which the first file
-// makes, each with the file's columns in their place.
-func (l *listedFiles) move(ctx context.Context, from, into string, f ListedFile, first bool) error {
+// makes, each with the file's columns in their place. place is the file's
+// place among those the extract reads, which the marked column holds.
+func (l *listedFiles) move(ctx context.Context, from, into string, f ListedFile, place int) error {
 	selected := l.query.selected(l.dataColumns(), l.parts, f)
+	if l.mark != "" {
+		selected += fmt.Sprintf(", CAST(%d AS INTEGER) AS %s", place, sqltext.DuckName(l.mark))
+	}
 	does := "INSERT INTO " + sqltext.DuckName(into)
-	if first {
+	if place == 0 {
 		does = "CREATE TABLE " + sqltext.DuckName(into) + " AS"
 	}
 	statement := fmt.Sprintf("%s SELECT %s FROM %s", does, selected, sqltext.DuckName(from))

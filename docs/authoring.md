@@ -686,7 +686,7 @@ The extract table promises no row order. An `ORDER BY` in a DAX or MDX statement
 
 ## Files
 
-A file source is a place where data files live, and a pipeline that reads one loads a file's rows as it would a table's. This much is built: a `local` source, the CSV or [Parquet](#parquet-files) files a pattern picks, under `full` or `append`. A `type` of `sftp`, `ftp` or `s3`, a `format` of `excel`, and `merge` or `group_replace` are each refused by `validate`, by name, as not yet built.
+A file source is a place where data files live, and a pipeline that reads one loads a file's rows as it would a table's. This much is built: a `local` source, the CSV or [Parquet](#parquet-files) files a pattern picks, under `full`, `append` or `merge`. A `type` of `sftp`, `ftp` or `s3`, a `format` of `excel`, and `group_replace` are each refused by `validate`, by name, as not yet built.
 
 ```yaml
 # sources/sales_share.yaml
@@ -773,7 +773,8 @@ columns:
 - **In the target** the data's columns come first, as listed, then the name parts in the pattern's order, and then the entries with `from`, as listed. Where an entry stands among the others changes nothing else. A file column may be NULL unless its entry says `nullable: false`.
 - **The name must not be that of a column of the data.** `validate` refuses it where the pipeline lists both, and a file with a header of that name, listed or not, fails the pipeline run. Give the file column another name.
 - **At least one column of the data is needed** beside them.
-- **`clustered_index` may name any file column.** Of the keys of the strategies not yet built for data files, `key` may too, `group_by` may name any but the row's number, and `watermark` only a name part that is a date or a whole number. `validate` refuses the rest.
+- **`clustered_index` may name any file column, and so may the `key` of a merge.** Of the file columns a `watermark` may name only a name part that is a date or a whole number. `group_by`, of a strategy not yet built for data files, may name any but the row's number. `validate` refuses the rest.
+- **`key: [source_file, source_row]`,** the file's name and the row's number, is a key for files that have none of their own. A changed file then replaces its rows by position: its third row takes the place of the third row it had, whatever order it is in. **The rows it no longer has stay in the target:** a file that comes again two rows shorter leaves its last two rows there. Where a corrected file must replace exactly its own rows, `group_replace` by the file's name is the strategy, once it is built for data files.
 - **A file column added to an `append` pipeline later is NULL on the rows of loaded files,** and a changed pattern or `format` changes the value only for the files read from then on.
 
 ### Each file loads once
@@ -786,10 +787,36 @@ A folder that gains a file a day needs nothing declared: under `strategy: append
 - **A broken file need not stop the pipeline for ever.** `scoot files accept <pipeline> --file <name>` records it as loaded without loading it, and `scoot files forget` has a file loaded again. A run that reads every matching file reads an accepted one too. [Both, and what they leave in the target](operations.md#loaded-files-by-hand).
 - **A new name is a new file,** also when its bytes are those of a loaded file. It is loaded, and the run warns with both names (`same_content_loaded`), unless the file has no rows.
 - **A loaded file that is gone from the source changes nothing.** Its rows and its place in the list stay, so a file put back does not load twice.
-- **`full` reads every matching file on every run** and makes them the whole list. So does `--full-refresh` of an `append` pipeline: the target then holds the rows of the files that match now.
+- **`full` reads every matching file on every run** and makes them the whole list. So does `--full-refresh` of an `append` or a `merge` pipeline: the target then holds the rows of the files that match now.
 - **A run with nothing new succeeds, changes nothing and creates no target.** Its closing line says that the matching files are loaded already. `no_files: ok` is only for the case where nothing matches at all.
 - **The list is never cut short.** It has no age limit and no size limit, and the retention period of the run record does not touch it.
 - **A file that changes while scoot reads it fails the pipeline run** with the target untouched: its size and modified time must be the same after the read as before the hash. Run again once the file is whole.
+
+### A merge over data files
+
+`strategy: merge` with a `key` reads the matching files that are not loaded files, as `append` does, and it reads a changed file again, whole. Each row replaces the target's row of its key, so a corrected file corrects its rows.
+
+```yaml
+source: sales_share
+files: 'in/customers-{day}.csv'
+format: csv
+target: stg.customers
+strategy: merge
+key: [customer_no]
+watermark: day
+duplicate_keys: newest
+columns:
+  customer_no: nvarchar(20)
+  name: nvarchar(200)
+  day: {type: date, format: yyyy-MM-dd}
+```
+
+- **A changed file is read again whole,** with the new files of the run. The closing line counts changed files apart from new ones. A row the file no longer has stays in the target: a merge deletes nothing but the rows it replaces.
+- **Without `duplicate_keys: newest` the later read wins.** A changed file read again, or an old file that arrives late, puts its values over newer ones. `plan` and the run warn when a changed file is read again (`changed_file_read_again`), and the closing line says so too. And one key on two rows of one run's files fails the run, as for any merge: the message names the files the rows came from.
+- **`watermark` says how old a row is, and nothing else.** It is a column of the data, or a name part that is a date or a whole number; it holds a whole or exact number, a date, or a date and time without a time zone. Loaded files already limit what is read, so it starts no read: no value of it is recorded, `status` shows none, `overlap` is refused, and `--sweep` has no effect.
+- **Under `duplicate_keys: newest` a row from a data file never replaces a newer one.** Of the rows of one key in a run's files the one with the greatest watermark is loaded; two that tie for it fail the run. A row is left out when the target's row of its key has a greater value, and a row with an equal value replaces it, so a corrected file still corrects its own rows. The closing line counts the rows left out, those the target has a newer row of apart from the others. A row with no watermark value, or a date more than a day ahead of scoot's clock, fails the check, as for any merge that keeps the newest row.
+- **Parquet files merge as CSV files do.** A watermark that is a column of a Parquet file needs no entry under `columns`: its type is the file's, and it must land as one of the types above.
+- **One customer in each of 36 monthly files is ordinary.** With the month in the file's name as the watermark, the files may arrive in any order and the target ends with the newest row of each customer.
 
 ### How a CSV file is read
 

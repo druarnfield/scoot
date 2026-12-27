@@ -169,8 +169,8 @@ func TestAPipelineThatReadsDataFiles(t *testing.T) {
 			[]string{":2: files: must not be empty"},
 		},
 		"another strategy": {
-			replaced(t, shareOrders, "strategy: full", "strategy: merge"),
-			[]string{":9: strategy: merge is not yet built for a pipeline that reads data files…only full and append"},
+			replaced(t, shareOrders, "strategy: full", "strategy: group_replace"),
+			[]string{":9: strategy: group_replace is not yet built for a pipeline that reads data files…only full, append and merge"},
 		},
 		"chunks": {
 			shareOrders + "chunks: {type: text, values: [a]}\n",
