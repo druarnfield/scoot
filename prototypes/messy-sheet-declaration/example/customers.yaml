@@ -1,0 +1,11 @@
+source: sales_share
+files: customers.xlsx
+excel:
+  every_row_has: [customer_no]
+columns:
+  customer_no: text
+  name: text
+  joined: date
+  balance: number
+target: stg.customers
+strategy: full

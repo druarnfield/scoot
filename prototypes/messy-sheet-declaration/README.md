@@ -70,3 +70,5 @@ The cells are held in memory, so the 400,000-row ledger was not tried. The rules
 `example/branch-sales.yaml` is commented line by line, and reads the workbook beside it: `SALES_PASSWORD=Harbour-Lane-26 go run . preview example/branch-sales.yaml example/branch-sales-2026-10.xlsx`.
 
 Agreed and not built here: `header_rows: 0`, for a sheet with no header; `preview` choosing the newest matching file; the preview printed after a draft; what a run logs.
+
+`example/customers.yaml` is the simplest: a clean sheet, wherever its table starts.
