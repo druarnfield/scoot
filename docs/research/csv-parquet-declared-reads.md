@@ -183,7 +183,7 @@ All Run. The type is the one `DESCRIBE SELECT * FROM read_parquet(...)` and `par
 - **BSON:** `IO Error: Unsupported converted type (20)`, from `read_parquet` even for another column, and from `parquet_schema`. No file name.
 - **Nullability** shows in `parquet_schema` as `repetition_type`, REQUIRED or OPTIONAL. `DESCRIBE` says `YES` for every column, REQUIRED ones too. DuckDB's own `COPY` writes REQUIRED for any column with no NULL in it: the same nullable column was REQUIRED in one file and OPTIONAL in the next.
 - **Time zones.** The instant is kept (`epoch_us` was the same in every zone). It is **shown and cast in the session's zone**: noon UTC was `2026-07-01 22:00:00+10` as text here, and in `Pacific/Auckland` cast to TIMESTAMP or DATE as 2 July. `x AT TIME ZONE 'UTC'` gave noon in every zone.
-- **Scoot's DuckDB takes the machine's zone:** `Australia/Brisbane` here, and `Europe/Paris` with `TZ=Europe/Paris` set (Run). `duck.Open` sets no zone (Read, `internal/duck/duck.go`).
+- **Scoot's DuckDB takes the machine's zone:** the zone of the machine it ran on, and `Europe/Paris` with `TZ=Europe/Paris` set (Run). `duck.Open` sets no zone (Read, `internal/duck/duck.go`).
 
 ### 7. Several Parquet files in one read
 
