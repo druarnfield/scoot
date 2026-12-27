@@ -56,3 +56,23 @@ func TestDoctorSaysThatItCouldNotReadTheManagedTargets(t *testing.T) {
 		t.Errorf("summary = %+v; a warning fails nothing", result.Summary)
 	}
 }
+
+// Records that do not exist yet are not a failed read.
+func TestDoctorSaysNothingOfTheManagedTargetsBeforeAFirstRun(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	source(f, "src")
+	_, dir := ownDatabase(t, f, map[string]string{
+		"kept": "source: src\ntable: " + f.Table("src") + "\ntarget: dbo.kept\nstrategy: full\n",
+	})
+	result, err := doctor(t, doctorVars(t, f), engine.DoctorRequest{ProjectDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := check(t, result, engine.CheckStateSchema, "test"); !c.OK || !strings.Contains(c.Message, "missing") {
+		t.Fatalf("state_schema = %+v; want it missing", c)
+	}
+	if got := warningsOf(result, engine.DoctorTargetsUnread); len(got) != 0 {
+		t.Errorf("targets_unread warnings before a first run: %+v", got)
+	}
+}
