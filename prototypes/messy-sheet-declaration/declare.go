@@ -106,11 +106,15 @@ func load(path string) (*pipeline, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := &pipeline{Text: string(b), Name: strings.TrimSuffix(path[strings.LastIndex(path, "/")+1:], ".yaml")}
+	return parse(b, strings.TrimSuffix(path[strings.LastIndex(path, "/")+1:], ".yaml"))
+}
+
+func parse(b []byte, name string) (*pipeline, error) {
+	p := &pipeline{Text: string(b), Name: name}
 	d := yaml.NewDecoder(bytes.NewReader(b))
 	d.KnownFields(true)
 	if err := d.Decode(p); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return nil, fmt.Errorf("%s: %w", name, err)
 	}
 	if len(p.Excel.EveryRowHas) == 0 {
 		return nil, fmt.Errorf("%s: excel: needs every_row_has, the columns no row of data leaves blank. Without it a total row would load as data", p.Name)

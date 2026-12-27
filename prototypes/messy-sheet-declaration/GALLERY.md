@@ -963,3 +963,195 @@ sales-new-column.xlsx, sheet "Sales"
     14  dropped   "Total": Total | 3,418.26
 ```
 
+## Drafts: `go run . suggest`
+
+### suggest finance-pack-2026-10.xlsx
+
+```yaml
+# A draft from finance-pack-2026-10.xlsx, sheet "P&L". Check it with scoot preview.
+# Column H is empty. If there is a table on each side of it, give --range, such as B:G.
+source: 
+files: "finance-pack-*.xlsx"
+excel:
+  sheet: "P&L"
+  header_rows: 3
+  every_row_has: [code, account]  # filled on every row of this file: check it always will be
+  drop_rows: ["Total *", Gross profit, Operating profit]
+  null_words: ["#DIV/0!"]  # these load as null: check that is meant
+columns:
+  section: {heading_in: code}  # from headings such as "Revenue"
+  code: text
+  account: text
+  actual: {type: number, header: "* 20?? / Actual / £000"}  # * 20?? is October 2026 in this file
+  budget: {type: number, header: "* 20?? / Budget / £000"}  # * 20?? is October 2026 in this file
+  variance: {type: number, header: "* 20?? / Variance / £000"}  # * 20?? is October 2026 in this file
+  variance_pct: {type: number, header: "* 20?? / Variance / %"}  # * 20?? is October 2026 in this file
+  year_to_date_actual: {type: number, header: Year to date / Actual / £000}
+  year_to_date_budget: {type: number, header: Year to date / Budget / £000}
+  year_to_date_variance: {type: number, header: Year to date / Variance / £000}
+  year_to_date_variance_pct: {type: number, header: "Year to date / Variance / %"}
+target: 
+strategy: 
+```
+
+### suggest department-budgets-2027.xlsm
+
+```yaml
+# A draft from department-budgets-2027.xlsm, sheet "Budget - Warehouse". Check it with scoot preview.
+# 3 sheets have the same header and are read together: Budget - Warehouse, Budget - Transport, Budget - IT .
+# P "Total" is worked out from the other columns, and is left out.
+source: 
+files: "department-budgets-*.xlsm"
+excel:
+  sheets: "Budget - *"
+  every_row_has: [item]  # filled on every row of this file: check it always will be
+  ends_at: TOTAL
+  null_words: [n/a, tbc, "-"]  # these load as null: check that is meant
+columns:
+  department: {right_of: "Department:"}
+  cost_centre: {right_of: "Cost centre:"}
+  category: {fill_down: true}  # blanks take the value above: check that is meant
+  item: text
+  budget_holder: text
+  jan: number
+  feb: number
+  mar: number
+  apr: number
+  may: number
+  jun: number
+  jul: number
+  aug: number
+  sep: number
+  oct: number
+  nov: number
+  dec: number
+target: 
+strategy: 
+```
+
+### suggest order-export-touched.xlsx
+
+```yaml
+# A draft from order-export-touched.xlsx, sheet "Export". Check it with scoot preview.
+# Column E is empty. If there is a table on each side of it, give --range, such as A:D.
+# N has text in 2 rows and no header, and is left out.
+source: 
+files: order-export-touched.xlsx
+excel:
+  sheet: Export
+  every_row_has: [order_no]  # filled on every row of this file: check it always will be
+  ends_at_blank_row: true
+  null_words: ["-", "#VALUE!", "#REF!", "NULL", "#N/A"]  # these load as null: check that is meant
+columns:
+  order_no: text
+  order_date: {type: date, formats: [d/m/yyyy, yyyy-mm-dd, d mmm yyyy]}  # 03/11/2026 could be day first or month first: check
+  despatched: {type: datetime, formats: [yyyy-mm-dd hh:mm:ss], null_words: ["0"]}
+  customer: text
+  qty: number
+  unit_price: number
+  amount: {type: number, header: Amount, column: H}  # another column has this header: check which is which
+  amount_2: {type: number, header: Amount, column: I}  # another column has this header: check which is which
+  paid: yes_no
+  ean: text
+  column_l: {column: L}  # no header: give it a name
+target: 
+strategy: 
+```
+
+### suggest regional-sales-2026-11.xlsx
+
+```yaml
+# A draft from regional-sales-2026-11.xlsx, sheet "Sales Nov-26". Check it with scoot preview.
+source: 
+files: "regional-sales-*.xlsx"
+excel:
+  every_row_has: [region]  # filled on every row of this file: check it always will be
+  drop_rows: [Total]
+columns:
+  invoice_date: date
+  region: text
+  customer_number: text
+  customer: text
+  channel: text
+  product: text
+  net_sales: {type: number, header: Net Sales (£)}
+  units: number
+target: 
+strategy: 
+# Tried on regional-sales-2026-09.xlsx: customer_number: no column is headed "customer number". The nearest header is on row 4, with 5 of 8 columns found. Headers no column claims: B "Cust No", F "Net Sales"
+#     channel: no column is headed "channel". The nearest header is on row 4, with 5 of 8 columns found. Headers no column claims: B "Cust No", F "Net Sales"
+#     net_sales: no column is headed "Net Sales (£)". The nearest header is on row 4, with 5 of 8 columns found. Headers no column claims: B "Cust No", F "Net Sales"
+# Tried on regional-sales-2026-10.xlsx: customer_number: no column is headed "customer number". The nearest header is on row 5, with 6 of 8 columns found. Headers no column claims: B "Cust No", G "Net Sales"
+#     net_sales: no column is headed "Net Sales (£)". The nearest header is on row 5, with 6 of 8 columns found. Headers no column claims: B "Cust No", G "Net Sales"
+# Tried on regional-sales-2026-12.xlsx: units: no column is headed "units". The nearest header is on row 5, with 7 of 8 columns found. Every header there is another column's
+```
+
+### suggest operations-dashboard-week-45.xlsx --range B:E
+
+```yaml
+# A draft from operations-dashboard-week-45.xlsx, sheet "Week 45". Check it with scoot preview.
+# Another table seems to start on row 16. For that one, give --range B15:D28.
+source: 
+files: "operations-dashboard-*.xlsx"
+excel:
+  range: B:E
+  every_row_has: [picked_on_time]  # filled on every row of this file: check it always will be
+  ends_at: All depots
+columns:
+  depot: text
+  orders: number
+  picked_on_time: number
+  late: number
+target: 
+strategy: 
+```
+
+### suggest years-as-headers.xlsx --header 3
+
+```yaml
+# A draft from years-as-headers.xlsx, sheet "Sheet". Check it with scoot preview.
+source: 
+files: years-as-headers.xlsx
+excel:
+  every_row_has: [site]  # filled on every row of this file: check it always will be
+columns:
+  site: text
+  2024: number
+  2025: number
+  2026: number
+target: 
+strategy: 
+```
+
+### suggest sum-called-something-else.xlsx (wrong: the last row is a total)
+
+```yaml
+# A draft from sum-called-something-else.xlsx, sheet "Sheet". Check it with scoot preview.
+source: 
+files: sum-called-something-else.xlsx
+excel:
+  every_row_has: [shop]  # filled on every row of this file: check it always will be
+columns:
+  shop: text
+  takings: number
+target: 
+strategy: 
+```
+
+### suggest two-rows-a-record.xlsx (wrong: the notes are not headings)
+
+```yaml
+# A draft from two-rows-a-record.xlsx, sheet "Sheet". Check it with scoot preview.
+source: 
+files: two-rows-a-record.xlsx
+excel:
+  every_row_has: [order, value]  # filled on every row of this file: check it always will be
+columns:
+  order: text
+  section: {heading_in: customer}  # from headings such as "deliver to rear gate"
+  customer: text
+  value: number
+target: 
+strategy: 
+```
+

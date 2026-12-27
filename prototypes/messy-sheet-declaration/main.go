@@ -13,7 +13,7 @@ import (
 	"strings"
 )
 
-var roots = []string{"../messy-workbooks/workbooks", "extra"}
+var roots = []string{"../messy-workbooks/workbooks", "extra", "unseen"}
 
 func find(pattern string) (files, locks []string) {
 	for _, r := range roots {
@@ -28,6 +28,26 @@ func main() {
 	table := slices.Contains(a, "-table")
 	a = slices.DeleteFunc(a, func(s string) bool { return s == "-table" })
 	switch {
+	case len(a) >= 2 && a[0] == "suggest":
+		h := hints{}
+		for i := 2; i+1 < len(a); i += 2 {
+			switch a[i] {
+			case "--sheet":
+				h.sheet = a[i+1]
+			case "--header":
+				h.header = a[i+1]
+			case "--range":
+				h.rng = a[i+1]
+			}
+		}
+		text, err := suggest(a[1], h)
+		if err != nil {
+			fmt.Println(err)
+			os.Exit(1)
+		}
+		fmt.Print(text)
+	case len(a) == 1 && a[0] == "score":
+		score()
 	case len(a) == 2 && a[0] == "preview":
 		ps, _ := filepath.Glob("pipelines/" + a[1] + ".yaml")
 		for _, f := range ps {
@@ -49,6 +69,8 @@ func main() {
 	default:
 		fmt.Println(`go run . preview <pipeline> [-table]   what scoot would read; -table shows the table alone
 go run . preview <pipeline> <file>     the same over one file
+go run . suggest <workbook> [--sheet S] [--range B:E] [--header 3:4]   a first draft of the declaration
+go run . score                         every draft against the table expected
 go run . look <workbook>               the sheets and their first rows, before anything is declared
 go run . check                         every pipeline against the table expected of it
 go run . gallery                       writes GALLERY.md`)

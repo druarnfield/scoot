@@ -50,3 +50,17 @@ Rules nothing declares: hidden rows and columns are read, and the preview says s
 ## Not in it
 
 The cells are held in memory, so the 400,000-row ledger was not tried. The rules look only up the sheet, so a streaming read could follow them, with two exceptions excelize makes slow: where an Excel table is, and which formulas have no saved value (scanned here from the XML).
+
+## Drafting a declaration
+
+`go run . suggest <workbook> [--sheet S] [--range B:E] [--header 3:4]` writes a first draft for a person to check. Every guess is made then and written down; a run never guesses. What it is unsure of is a comment.
+
+`go run . score` compares each draft with the table expected: 14 of 14 give the right rows and values, 10 from the file alone (one of them with its password) and 4 from a sheet or range as well. A column the file lacks (September's `channel`) cannot be drafted.
+
+**It was tuned on those files**, so `unseen/` holds seven awkward sheets made afterwards:
+
+- right at once: `running-balance`
+- right after a fix they prompted: `us-dates-as-text`
+- right once told `--header`: `years-as-headers`, `contacts-all-text`
+- refused, as the declaration cannot read a sheet with no header: `no-header`
+- **wrong without saying so:** `sum-called-something-else` (a total called "Whole estate" is loaded as a shop) and `two-rows-a-record` (delivery notes are taken for section headings)

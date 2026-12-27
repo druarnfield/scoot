@@ -85,5 +85,25 @@ func gallery() {
 		fmt.Fprintf(&b, "### %s\n\n", c[1])
 		block("regional-sales", false, "extra/sales-"+c[0]+".xlsx")
 	}
+	b.WriteString("## Drafts: `go run . suggest`\n\n")
+	for _, c := range []struct {
+		args, file string
+		h          hints
+	}{
+		{"finance-pack-2026-10.xlsx", "finance-pack-2026-10.xlsx", hints{}},
+		{"department-budgets-2027.xlsm", "department-budgets-2027.xlsm", hints{}},
+		{"order-export-touched.xlsx", "order-export-touched.xlsx", hints{}},
+		{"regional-sales-2026-11.xlsx", "regional-sales-2026-11.xlsx", hints{}},
+		{"operations-dashboard-week-45.xlsx --range B:E", "operations-dashboard-week-45.xlsx", hints{rng: "B:E"}},
+		{"years-as-headers.xlsx --header 3", "years-as-headers.xlsx", hints{header: "3"}},
+		{"sum-called-something-else.xlsx (wrong: the last row is a total)", "sum-called-something-else.xlsx", hints{}},
+		{"two-rows-a-record.xlsx (wrong: the notes are not headings)", "two-rows-a-record.xlsx", hints{}},
+	} {
+		y, err := suggest(c.file, c.h)
+		if err != nil {
+			y = err.Error()
+		}
+		fmt.Fprintf(&b, "### suggest %s\n\n```yaml\n%s```\n\n", c.args, y)
+	}
 	os.WriteFile("GALLERY.md", b.Bytes(), 0o644)
 }

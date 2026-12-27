@@ -19,7 +19,9 @@ type grid struct {
 	raw, shown  [][]string
 	date1904    bool
 	unsaved     []string // formulas with no saved value
-	c1, r1      int      // bounds, 1-based, inclusive
+	formulas    map[string]string
+	asText      map[string]bool // cells stored as text, whatever they look like
+	c1, r1      int             // bounds, 1-based, inclusive
 	c2, r2      int
 	boundsLabel string
 }
@@ -97,7 +99,7 @@ func readGrid(f *excelize.File, b []byte, sheet string) (*grid, error) {
 	if p, err := f.GetWorkbookProps(); err == nil && p.Date1904 != nil {
 		g.date1904 = *p.Date1904
 	}
-	g.unsaved = unsaved(b, sheet)
+	g.unsaved, g.formulas, g.asText = scan(b, sheet)
 	return g, nil
 }
 
@@ -132,9 +134,10 @@ func (g *grid) bound(ref string) error {
 	return nil
 }
 
-// unsaved scans the sheet's XML for a formula with no value beside it, which
-// excelize's iterator returns as a blank cell.
-func unsaved(b []byte, sheet string) (cells []string) {
+// scan reads the sheet's XML for its formulas, and those with no value beside
+// them, which excelize's iterator returns as blank cells.
+func scan(b []byte, sheet string) (cells []string, formulas map[string]string, asText map[string]bool) {
+	formulas, asText = map[string]string{}, map[string]bool{}
 	z, _ := zip.NewReader(bytes.NewReader(b), int64(len(b)))
 	var book struct {
 		Sheets []struct {
@@ -168,10 +171,10 @@ func unsaved(b []byte, sheet string) (cells []string) {
 	}
 	r, err := z.Open(file)
 	if err != nil {
-		return nil
+		return
 	}
 	d := xml.NewDecoder(r)
-	ref, formula, value := "", false, false
+	ref, formula, value, inF := "", false, false, false
 	for {
 		t, err := d.Token()
 		if err != nil {
@@ -187,12 +190,22 @@ func unsaved(b []byte, sheet string) (cells []string) {
 						ref = a.Value
 					}
 				}
+				for _, a := range t.Attr {
+					if a.Name.Local == "t" && (a.Value == "s" || a.Value == "inlineStr") {
+						asText[ref] = true
+					}
+				}
 			case "f":
-				formula = true
+				formula, inF = true, true
 			case "v":
 				value = true
 			}
+		case xml.CharData:
+			if inF {
+				formulas[ref] += string(t)
+			}
 		case xml.EndElement:
+			inF = false
 			if t.Name.Local == "c" && formula && !value {
 				cells = append(cells, ref)
 			}
