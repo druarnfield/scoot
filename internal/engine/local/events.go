@@ -116,6 +116,37 @@ func leftOut(pr engine.PipelineResult, newest bool) string {
 	return fmt.Sprintf("; left out %s of a key that has a newer one", rows)
 }
 
+// readNothing says why a pipeline run that succeeded had an empty file set:
+// every matching file is loaded already, or none matches.
+func readNothing(files *pipelinerun.FilesApplied) string {
+	switch {
+	case files == nil || files.Loaded == 0:
+		return "no data file matches, which no_files allows"
+	case files.Loaded == 1:
+		return "no new data file: the 1 matching file is loaded already"
+	}
+	return "no new data file: the " + numtext.Count(files.Loaded, "matching file") + " are loaded already"
+}
+
+// filesRead says how many data files a pipeline run that succeeded read, new
+// ones and changed ones apart, and how many matching files it left out as
+// loaded; nothing for a pipeline that reads none, and for a run that read
+// none, whose closing line has said so.
+func filesRead(applied pipelinerun.Applied) string {
+	files := applied.Files
+	switch {
+	case files == nil || applied.ReadNothing:
+		return ""
+	case files.Changed == 0 && files.Loaded == 0:
+		return "; from " + numtext.Count(files.New, "data file")
+	}
+	said := "; " + numtext.Count(files.New, "new data file")
+	if files.Changed > 0 {
+		said += ", " + numtext.Grouped(files.Changed) + " changed"
+	}
+	return said + ", " + numtext.Grouped(files.Loaded) + " left out as loaded"
+}
+
 // pipelineFinished is the outcome event of one pipeline run.
 func pipelineFinished(runID string, pr engine.PipelineResult, applied pipelinerun.Applied, took time.Duration) engine.Event {
 	ms := took.Milliseconds()
@@ -136,7 +167,7 @@ func pipelineFinished(runID string, pr engine.PipelineResult, applied pipelineru
 		ev.Message = fmt.Sprintf("succeeded in %s", duration(ms))
 	case applied.ReadNothing:
 		ev.Rows = pr.RowsInserted
-		ev.Message = fmt.Sprintf("succeeded: no data file matches, which no_files allows, and %s is as it was in %s", pr.Target, duration(ms))
+		ev.Message = fmt.Sprintf("succeeded: %s, and %s is as it was in %s", readNothing(applied.Files), pr.Target, duration(ms))
 	case applied.Unchanged:
 		ev.Rows = pr.RowsInserted
 		ev.Message = fmt.Sprintf("succeeded: the extract is empty, %s is unchanged in %s", pr.Target, duration(ms))
@@ -183,6 +214,7 @@ func pipelineFinished(runID string, pr engine.PipelineResult, applied pipelineru
 		ev.Message = fmt.Sprintf("succeeded: created %s with %s in %s", pr.Target, numtext.Count(*pr.RowsInserted, "row"), duration(ms))
 	}
 	ev.Message += leftOut(pr, applied.Newest)
+	ev.Message += filesRead(applied)
 	if pr.Sweep != nil && pr.Outcome != nil && *pr.Outcome == engine.OutcomeSucceeded {
 		ev.Message += "; " + sweepText(*pr.Sweep)
 	}

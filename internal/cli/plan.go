@@ -132,7 +132,7 @@ func planText(result engine.PlanResult) string {
 	}
 	b.WriteString("\n")
 	if files {
-		b.WriteString("No data file was fetched or opened: a plan lists data files, so it cannot show a header that lacks a column or a value that does not fit.\n")
+		b.WriteString(planFilesRead(result.Pipelines))
 	}
 	if !result.StateSchemaExists {
 		b.WriteString("The state schema _scoot does not exist: the first run creates it, and until then no target is a managed target.\n")

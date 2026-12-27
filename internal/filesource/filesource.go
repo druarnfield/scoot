@@ -58,6 +58,18 @@ func (l *LocalRoot) Path(name string) string {
 	return filepath.Join(l.root, filepath.FromSlash(name))
 }
 
+// Stat is a data file's listing now, by its name under the root.
+func (l *LocalRoot) Stat(name string) (File, error) {
+	info, err := os.Stat(l.Path(name))
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return File{}, fmt.Errorf("%s is no longer there", name)
+	case err != nil:
+		return File{}, fmt.Errorf("%s cannot be read: %w", name, cause(err))
+	}
+	return File{Name: name, Size: info.Size(), Modified: info.ModTime()}, nil
+}
+
 // Check checks that the root exists, is a folder and can be listed.
 func (l *LocalRoot) Check(context.Context) error {
 	_, err := l.read(l.root)

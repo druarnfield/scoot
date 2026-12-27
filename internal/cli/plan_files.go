@@ -19,12 +19,27 @@ const (
 	shownValues = 50
 )
 
+// strategyAppend is the strategy whose runs warn of loaded content under a
+// new name, as a plan entry names it.
+const strategyAppend = "append"
+
 // planFilesNote is the note on a file pipeline's one row: how much of what
-// matches a run would read, and what was listed.
+// matches a run would read, what it leaves out as loaded, and what was
+// listed.
 func planFilesNote(files engine.PlanFiles) string {
-	note := "no matching file: a run changes nothing"
-	if files.Matched > 0 {
+	var note string
+	switch {
+	case files.Matched == 0:
+		note = "no matching file: a run changes nothing"
+	case len(files.FileSet) == 0 && files.Loaded == 1:
+		note = "no new data file: the 1 matching file is loaded, and a run changes nothing"
+	case len(files.FileSet) == 0:
+		note = fmt.Sprintf("no new data file: the %s are loaded, and a run changes nothing", numtext.Count(files.Loaded, "matching file"))
+	default:
 		note = fmt.Sprintf("%s of %s: %s", numtext.Grouped(len(files.FileSet)), numtext.Count(files.Matched, "matching file"), fileReasons(files.FileSet))
+		if files.Loaded > 0 {
+			note += "; " + numtext.Grouped(files.Loaded) + " left out as loaded"
+		}
 	}
 	return note + "; " + numtext.Count(files.Listed, "name") + " listed" + hiddenFiles(files)
 }
@@ -34,6 +49,43 @@ func hiddenFiles(files engine.PlanFiles) string {
 		return ""
 	}
 	return ", " + numtext.Grouped(files.Hidden) + " passed over as hidden"
+}
+
+// loadedFiles counts the matching files a run would leave out as loaded.
+func loadedFiles(files engine.PlanFiles) string {
+	if files.Loaded == 0 {
+		return ""
+	}
+	return ", " + numtext.Grouped(files.Loaded) + " left out as loaded"
+}
+
+// planFilesRead is the line of a plan's header that says which data files it
+// read and why, and what it therefore cannot show. A local file hashed where
+// it is counts as read.
+func planFilesRead(pipelines []engine.PipelinePlan) string {
+	var read, size int64
+	appends := false
+	for _, p := range pipelines {
+		if p.Files != nil {
+			read, size = read+p.Files.Fetched.Files, size+p.Files.Fetched.Bytes
+		}
+		appends = appends || readsFiles(p) && p.Strategy == strategyAppend
+	}
+	var said string
+	switch read {
+	case 0:
+		said = "No data file was fetched or opened: a plan lists data files, so it cannot show a header that lacks a column or a value that does not fit.\n"
+	case 1:
+		said = fmt.Sprintf("1 data file (%s) was read to see whether it changed: a plan opens no other, so it cannot show a header that lacks a column or a value that does not fit.\n",
+			numtext.Count(size, "byte"))
+	default:
+		said = fmt.Sprintf("%s (%s) were read to see whether they changed: a plan opens no other, so it cannot show a header that lacks a column or a value that does not fit.\n",
+			numtext.Count(read, "data file"), numtext.Count(size, "byte"))
+	}
+	if appends {
+		said += "A plan does not look for loaded content under a new name: a run of an append pipeline warns of it.\n"
+	}
+	return said
 }
 
 // fileReasons counts the data files of a file set by why each is in it, in
@@ -61,7 +113,7 @@ func planFiles(b *strings.Builder, files engine.PlanFiles) {
 	if files.Matched > 0 {
 		matched = numtext.Grouped(files.Matched)
 	}
-	fmt.Fprintf(b, "    files: %s listed, %s matched%s\n", numtext.Count(files.Listed, "name"), matched, hiddenFiles(files))
+	fmt.Fprintf(b, "    files: %s listed, %s matched%s%s\n", numtext.Count(files.Listed, "name"), matched, hiddenFiles(files), loadedFiles(files))
 	set := files.FileSet
 	if len(set) == 0 {
 		return

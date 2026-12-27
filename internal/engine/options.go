@@ -51,6 +51,8 @@ type Event struct {
 	Error *PipelineError `json:"error"`
 	// Counts is filled by run_finished: the same counts as the result.
 	Counts *RunCounts `json:"counts"`
+	// Code is the warning code of a warning line that has one.
+	Code *WarningCode `json:"code"`
 	// Message is the event in words. Its wording is not a contract.
 	Message string `json:"message"`
 }

@@ -131,7 +131,7 @@ func (l *logger) Event(ev engine.Event) {
 		line, err := json.Marshal(jsonLine{
 			Time: now.Format("2006-01-02T15:04:05.000Z"), Level: ev.Level, Msg: ev.Message, RunID: ev.RunID, Event: ev.Event,
 			Pipeline: ev.Pipeline, Stage: ev.Stage, Rows: ev.Rows, DurationMS: ev.DurationMS, File: ev.File, Bytes: ev.Bytes,
-			Outcome: ev.Outcome, Error: ev.Error, Counts: ev.Counts,
+			Outcome: ev.Outcome, Error: ev.Error, Counts: ev.Counts, Code: ev.Code,
 		})
 		if err != nil {
 			line, _ = json.Marshal(jsonLine{Time: now.Format("2006-01-02T15:04:05.000Z"), Level: engine.LevelError,
@@ -211,4 +211,5 @@ type jsonLine struct {
 	Outcome    *engine.Outcome       `json:"outcome,omitempty"`
 	Error      *engine.PipelineError `json:"error,omitempty"`
 	Counts     *engine.RunCounts     `json:"counts,omitempty"`
+	Code       *engine.WarningCode   `json:"code,omitempty"`
 }

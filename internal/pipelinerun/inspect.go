@@ -105,8 +105,21 @@ type Facts struct {
 	// AlsoRead has Extract read ranges of that column as well, once StartAt
 	// was called; nil when Extract is.
 	AlsoRead func([]source.Range) error
+	// ReadFiles has Extract read only the data files named, of those the
+	// listing matched; nil unless the pipeline reads data files, and when
+	// Extract is.
+	ReadFiles func(names []string) error
+	// FilesRead are the data files Extract read, each with its hash and its
+	// rows, once it has returned without an error; nil when ReadFiles is.
+	FilesRead func() []extract.HashedFile
+	// Address is where the data files are; nil when there was no listing.
+	Address *extract.Address
 	// query is the source query, once its columns are read.
 	query *extract.SourceQuery
+	// listed is the source query of a pipeline that reads data files, kept
+	// open under ColumnsOnly until the loaded files whose listing moved are
+	// hashed.
+	listed *extract.SourceQuery
 }
 
 // read is what a pipeline reads, as a message names it.
@@ -164,6 +177,9 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 	if s.Connection != nil {
 		facts.readSource(ctx, s)
 	}
+	if listed := facts.listed; listed != nil {
+		defer listed.Close()
+	}
 
 	metadata := state.WithMetadataWait(s.Environment, s.LockWait)
 	there, err := mssql.ReadTarget(ctx, metadata, s.Target.Database, s.Target.Schema, s.Target.Name)
@@ -187,7 +203,14 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 			t.Managed, t.Strategy, t.GroupBy, t.Key = true, recorded.Strategy, recorded.GroupBy, recorded.Key
 			// Read whatever the pipeline declares: damage stops one that has
 			// no watermark too.
-			if t.Watermark, t.LoadStateDamage, err = state.ReadLoadState(ctx, records, s.Project, s.Target.Key()); err != nil {
+			loaded, err := state.ReadAllLoadState(ctx, records, s.Project, s.Target.Key())
+			if err != nil {
+				return Facts{}, err
+			}
+			if t.LoadStateDamage = loaded.Damage; loaded.Watermark != nil {
+				t.Watermark = &loaded.Watermark.Watermark
+			}
+			if err := facts.readLoadedFiles(ctx, records, s, loaded.Files != nil); err != nil {
 				return Facts{}, err
 			}
 		}
@@ -273,13 +296,52 @@ func (f *Facts) readSource(ctx context.Context, s Subject) {
 	}
 	f.query, f.Input.Source.Columns = query, query.Columns()
 	if listing := query.Files(); listing != nil {
-		f.Input.Source.Files = filesOf(s.Pipeline, listing)
+		f.Input.Source.Files, f.Address = filesOf(s.Pipeline, listing), &listing.Address
 	}
-	if s.ColumnsOnly {
+	switch {
+	case s.ColumnsOnly && f.Input.Source.Files != nil:
+		// Inspect closes it, once it has hashed what it must.
+		f.listed = query
+		return
+	case s.ColumnsOnly:
 		query.Close()
 		return
 	}
 	f.Extract, f.StartAt, f.AlsoRead = query.Extract, query.StartAt, query.AlsoRead
+	if f.Input.Source.Files != nil {
+		f.ReadFiles, f.FilesRead = query.ReadFiles, query.FilesRead
+	}
+}
+
+// readLoadedFiles reads the target's list of loaded files, where the pipeline
+// reads data files and the target has one, and then the bytes of each
+// matching file the list holds under a listing that has moved: only its hash
+// says whether it changed (file sources spec #394, section 16, step 2). No
+// row of a data file is read. A file that cannot be hashed is a fact.
+func (f *Facts) readLoadedFiles(ctx context.Context, records mssql.Executor, s Subject, recorded bool) error {
+	files := f.Input.Source.Files
+	if files == nil || !recorded {
+		return nil
+	}
+	list, err := state.ReadLoadedFiles(ctx, records, s.Project, s.Target.Key())
+	if err != nil {
+		return err
+	}
+	files.List = make(map[string]plan.LoadedFile, len(list))
+	for _, file := range list {
+		files.List[file.Name] = plan.LoadedFile{Size: file.Size, Modified: file.Modified, ETag: file.ETag, SHA256: file.SHA256, Rows: file.Rows}
+	}
+	for _, place := range f.Input.FilesToHash() {
+		file := &files.Matching[place]
+		hashed, err := f.query.HashFile(ctx, file.Name)
+		if err != nil {
+			files.Unhashed = err.Error()
+			break
+		}
+		// The listing the bytes were read under is the one to record.
+		file.Size, file.Modified, file.ETag, file.SHA256 = hashed.Size, hashed.Modified, hashed.ETag, hashed.SHA256
+	}
+	return nil
 }
 
 // filesOf is a pipeline's listing as a decision is made from it.
@@ -289,7 +351,9 @@ func filesOf(p *project.Pipeline, found *extract.Listing) *plan.Files {
 		Listed: found.Listed, Matched: found.Matched, Hidden: found.Hidden, LeftOut: found.LeftOut, Ambiguous: found.Ambiguous,
 	}
 	for _, file := range found.FileSet {
-		files.FileSet = append(files.FileSet, plan.File{Name: file.Name, NameParts: file.NameParts})
+		files.Matching = append(files.Matching, plan.File{
+			Name: file.Name, NameParts: file.NameParts, Size: file.Size, Modified: file.Modified, ETag: file.ETag,
+		})
 	}
 	if u := found.Unclear; u != nil {
 		files.Unclear = &plan.UnclearFile{Name: u.Name, One: u.One, Other: u.Other}

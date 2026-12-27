@@ -217,6 +217,12 @@ const (
 	// BlockAmbiguousFileName is a data file whose name fits the file pattern
 	// in more than one way, which give a name part different texts.
 	BlockAmbiguousFileName PipelineErrorCode = "ambiguous_file_name"
+	// BlockChangedFile is a loaded file whose bytes changed, under append:
+	// the rows it gave are in the target and cannot be taken back.
+	BlockChangedFile PipelineErrorCode = "changed_file"
+	// BlockLoadedFilesMissing is a target with rows and no list of loaded
+	// files, under append.
+	BlockLoadedFilesMissing PipelineErrorCode = "loaded_files_missing"
 )
 
 // The codes of a failure while running.

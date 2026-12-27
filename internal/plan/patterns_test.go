@@ -23,7 +23,7 @@ func salesFiles() plan.Input {
 	in.Source.Files = &plan.Files{
 		Pattern: "2026/sales-{month}-{region}.csv", Under: "2026/sales-", Parts: []string{"month", "region"},
 		Listed: 5, Matched: 2, Hidden: 1, LeftOut: 1,
-		FileSet: []plan.File{
+		Matching: []plan.File{
 			{Name: "2026/sales-10-north.csv", NameParts: []string{"10", "north"}},
 			{Name: "2026/sales-11-north.csv", NameParts: []string{"11", "north"}},
 		},
@@ -74,7 +74,7 @@ func TestANameThatFitsInMoreThanOneWayBlocksNamingTheFileAndTwoReadings(t *testi
 		t.Errorf("the entry's files are %+v, want 3 matched and the 2 that read one way in the file set", entry.Files)
 	}
 	// Others are counted, and it comes before "no matching file".
-	in.Source.Files.Ambiguous, in.Source.Files.FileSet = 3, nil
+	in.Source.Files.Ambiguous, in.Source.Files.Matching = 3, nil
 	if d := plan.Decide(in); d.Block == nil || !strings.Contains(d.Block.Message, "in more than one way, as do 2 other data files: month") {
 		t.Errorf("three such names: got %+v", d.Block)
 	}
@@ -82,7 +82,7 @@ func TestANameThatFitsInMoreThanOneWayBlocksNamingTheFileAndTwoReadings(t *testi
 
 func TestNoMatchingFileSaysWhatWasPassedOver(t *testing.T) {
 	in := salesFiles()
-	in.Source.Files.FileSet, in.Source.Files.Matched, in.Source.Files.LeftOut = nil, 0, 2
+	in.Source.Files.Matching, in.Source.Files.Matched, in.Source.Files.LeftOut = nil, 0, 2
 	want := "no data file matches 2026/sales-{month}-{region}.csv on the source share: 5 names were listed under 2026/sales-, and none matches; " +
 		"1 that fits is hidden: no wildcard or name part matches a name or folder that starts with . or ~$; 2 that fit are left out by except"
 	if d := plan.Decide(in); d.Block == nil || d.Block.Code != engine.BlockNoMatchingFile || d.Block.Message != want {
@@ -102,7 +102,7 @@ func TestNoMatchingFileUnderNoFilesOKChangesNothing(t *testing.T) {
 	refresh.FullRefresh = true
 	for name, in := range map[string]plan.Input{"a first run": first, "a later run": later, "a full refresh": refresh} {
 		files := *in.Source.Files
-		files.FileSet, files.Matched = nil, 0
+		files.Matching, files.Matched = nil, 0
 		in.Source.Files = &files
 		d := plan.Decide(in)
 		if d.Block != nil || d.Skip != nil || !d.ReadsNothing || d.Action != "" {
@@ -116,7 +116,7 @@ func TestNoMatchingFileUnderNoFilesOKChangesNothing(t *testing.T) {
 	}
 
 	// What would stop every run of it stops this one too.
-	first.Source.Files.FileSet, first.Source.Files.Matched = nil, 0
+	first.Source.Files.Matching, first.Source.Files.Matched = nil, 0
 	first.Target.DatabaseExists = false
 	if d := plan.Decide(first); d.Block == nil || d.Block.Code != engine.BlockMissingDatabase {
 		t.Errorf("with no database: %+v, want missing_database", d.Block)

@@ -685,7 +685,7 @@ The extract table promises no row order. An `ORDER BY` in a DAX or MDX statement
 
 ## Files
 
-A file source is a place where data files live, and a pipeline that reads one loads a file's rows as it would a table's. This much is built: a `local` source, the CSV files a pattern picks, under `full`. A `type` of `sftp`, `ftp` or `s3`, a `format` of `parquet` or `excel`, and any other strategy are each refused by `validate`, by name, as not yet built.
+A file source is a place where data files live, and a pipeline that reads one loads a file's rows as it would a table's. This much is built: a `local` source, the CSV files a pattern picks, under `full` or `append`. A `type` of `sftp`, `ftp` or `s3`, a `format` of `parquet` or `excel`, and `merge` or `group_replace` are each refused by `validate`, by name, as not yet built.
 
 ```yaml
 # sources/sales_share.yaml
@@ -741,6 +741,20 @@ There is nothing else: no character classes, no list of alternatives and no regu
 - **No matching file fails the pipeline run** and blocks `plan` (`no_matching_file`): a mistyped pattern and a moved folder look the same as a quiet month. Where an empty folder is right, write `no_files: ok`, its one value. The pipeline run then succeeds, changes nothing and creates no target, whatever `allow_empty` says. A root or a folder that cannot be listed fails all the same.
 - **Files are read in the order of their names,** byte by byte, so a capital letter comes before a small one.
 - **`validate` refuses** a pattern that starts with `/`, ends in `/` or holds a folder `..`, two name parts of one name whatever the case, two name parts with nothing between them, `**` beside other characters, and a name part in `except`.
+
+### Each file loads once
+
+A folder that gains a file a day needs nothing declared: under `strategy: append` a pipeline run reads the matching files it has not loaded, and leaves the rest out. Scoot keeps a list of the loaded files of each target, with the SHA-256 of each file's bytes.
+
+- **The name says which file it is, and the bytes whether it changed.** The name is the path under the root, compared exactly, case included. A matching file whose name is in the list, with the size and modified time it had when it was read, is a loaded file and is not opened.
+- **A file whose size or modified time has moved is read once more, to hash it.** With the same bytes it is still a loaded file: nothing of it is loaded, and the list takes its new size and time. A file copied over itself or touched does not load twice.
+- **A changed file stops an `append` pipeline** (`changed_file`) before its target is touched, and blocks `plan`: the rows of the old bytes are in the target, and an append cannot take them back. Nothing else of that run's files loads. Put back the bytes that were loaded, or run with `--full-refresh`.
+- **A new name is a new file,** also when its bytes are those of a loaded file. It is loaded, and the run warns with both names (`same_content_loaded`), unless the file has no rows.
+- **A loaded file that is gone from the source changes nothing.** Its rows and its place in the list stay, so a file put back does not load twice.
+- **`full` reads every matching file on every run** and makes them the whole list. So does `--full-refresh` of an `append` pipeline: the target then holds the rows of the files that match now.
+- **A run with nothing new succeeds, changes nothing and creates no target.** Its closing line says that the matching files are loaded already. `no_files: ok` is only for the case where nothing matches at all.
+- **The list is never cut short.** It has no age limit and no size limit, and the retention period of the run record does not touch it.
+- **A file that changes while scoot reads it fails the pipeline run** with the target untouched: its size and modified time must be the same after the read as before the hash. Run again once the file is whole.
 
 ### How a CSV file is read
 
