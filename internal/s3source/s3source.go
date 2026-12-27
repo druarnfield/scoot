@@ -145,16 +145,23 @@ func Connect(_ context.Context, cfg Config) (*Driver, error) {
 	}
 	limit, quiet := connectWithin, silence
 	dialer := &net.Dialer{Timeout: limit}
+	alive, done := context.WithCancel(context.Background())
 	transport := &http.Transport{
 		// No proxy is read from the environment: the source file names
 		// everything the connection goes by.
 		Proxy: nil,
 		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
+			// The transport goes on with a dial, and the TLS handshake after
+			// it, when the call that wanted the connection was cancelled. The
+			// driver's close ends both.
+			ctx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			defer context.AfterFunc(alive, cancel)()
 			conn, err := dialer.DialContext(ctx, network, address)
 			if err != nil {
 				return nil, err
 			}
-			return &watched{Conn: conn, silence: quiet}, nil
+			return &watched{Conn: conn, silence: quiet, forget: context.AfterFunc(alive, func() { _ = conn.Close() })}, nil
 		},
 		TLSClientConfig:     secure,
 		TLSHandshakeTimeout: limit,
@@ -185,7 +192,6 @@ func Connect(_ context.Context, cfg Config) (*Driver, error) {
 	if cfg.Endpoint != "" {
 		options.BaseEndpoint = aws.String(cfg.Endpoint)
 	}
-	alive, done := context.WithCancel(context.Background())
 	return &Driver{cfg: cfg, client: s3.New(options), transport: transport, alive: alive, close: done, connectWithin: limit, silence: quiet}, nil
 }
 
@@ -195,6 +201,13 @@ func Connect(_ context.Context, cfg Config) (*Driver, error) {
 type watched struct {
 	net.Conn
 	silence time.Duration
+	// forget takes the connection off what the driver's close closes.
+	forget func() bool
+}
+
+func (w *watched) Close() error {
+	w.forget()
+	return w.Conn.Close()
 }
 
 func (w *watched) Read(p []byte) (int, error) {
@@ -379,7 +392,7 @@ var (
 // the error of a lost connection when the driver was closed under the call.
 func (d *Driver) unreached(ctx context.Context, err error) error {
 	switch {
-	case ctx.Err() != nil && d.alive.Err() != nil:
+	case d.alive.Err() != nil:
 		return filesource.Lost(errors.New("the connection to the store was closed"))
 	case ctx.Err() != nil:
 		return context.Cause(ctx)
@@ -498,7 +511,7 @@ func innermost(err error) string {
 // the store itself failed, are marked lost: a new attempt may cure them.
 func (d *Driver) failure(ctx context.Context, what string, err error) error {
 	switch {
-	case ctx.Err() != nil && d.alive.Err() != nil:
+	case d.alive.Err() != nil:
 		return filesource.Lost(fmt.Errorf("%s: the connection to the store was closed", what))
 	case ctx.Err() != nil:
 		return context.Cause(ctx)

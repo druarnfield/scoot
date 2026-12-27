@@ -60,6 +60,29 @@ func TestAListingOfASilentStoreFailsAtTheLimit(t *testing.T) {
 	})
 }
 
+// The HTTP client goes on with a connection being made when the call that
+// wanted it has ended, and closes only those nobody waits for. The driver's
+// close leaves none, whatever a connection was at.
+func TestClosingADriverClosesAConnectionThatIsBeingMade(t *testing.T) {
+	eachStore(t, func(t *testing.T, store s3test.Store) {
+		r, cfg := relayed(t, store, store.Root(t))
+		r.Hold()
+		driver := connect(t, cfg)
+		checked := make(chan error, 1)
+		go func() { checked <- driver.Check(context.Background()) }()
+		for made := 0; made == 0; made, _ = r.Counts() {
+			time.Sleep(time.Millisecond)
+		}
+		_ = within(t, time.Second, "Close", driver.Close)
+		if err := within(t, time.Second, "Check", func() error { return <-checked }); !errors.Is(err, filesource.ErrLost) {
+			t.Errorf("the call beside the close gave %v, want a lost connection", err)
+		}
+		if n := r.LeftOpen(3 * time.Second); n != 0 {
+			t.Errorf("%d connections to the store are still open", n)
+		}
+	})
+}
+
 func TestAStoreThatGoesSilentUnderAFetch(t *testing.T) {
 	eachStore(t, func(t *testing.T, store s3test.Store) {
 		root := store.Root(t, s3test.File{Name: "large.bin", Content: large(4 << 20)})
