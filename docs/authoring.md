@@ -356,7 +356,7 @@ This rests on one target of ten million rows, about 1.5 GB, on one machine that 
 
 Each range is of the middle times on three targets, with changes all over the table: a heap, a clustered index on the key, and one that starts with a date.
 
-- **Use merge with a watermark where a run changes about 1% of the rows or less.** It was quicker there than `full` on every target.
+- **Use merge with a watermark where a run changes about one row in a hundred or fewer.** It was quicker there than `full` on every target.
 - **At 10%, use `full`** unless the source no longer has every row. Merge gained no time that could be told from the spread, and `full` also takes out the rows deleted at the source. Between 1% and 10%, time both.
 - **Merge keeps readers out for longer.** It locks the whole target while it replaces rows, and `full` only while it swaps the table. Where readers cannot wait some seconds, run it when they are away, or use `full`.
 - **Use a key of whole numbers if the row has one.** Scoot must look for [keys that are equal only by the collation](#merge-by-key) where the key is text. At 10%, with an index on the key, that was nearly half of a run of 104 seconds. At 1% and less it took a second or two.
