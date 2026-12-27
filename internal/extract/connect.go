@@ -44,6 +44,8 @@ func Connect(ctx context.Context, db *duck.DB, src *project.Source, lookup proje
 		to, err = connectSSAS(ctx, db, src, lookup, o)
 	case project.SourceLocal:
 		to, err = connectLocal(ctx, db, src, lookup)
+	case project.SourceSFTP:
+		to, err = connectSFTP(ctx, db, src, lookup)
 	case "":
 		err = fmt.Errorf("the source %s has no type", src.Name)
 	default:

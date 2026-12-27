@@ -63,6 +63,13 @@ const (
 	// The same Oracle's TCPS port, on localhost: its certificate names that
 	// host. Unset means it has none, and the tests that need it skip.
 	EnvOracleTCPSPort = "SCOOT_TEST_ORACLE_TCPS_PORT"
+
+	// The SFTP server: a file source. An unset port means it is not there,
+	// and the tests that need it skip; its user is drop, whose keys are
+	// fixtures (SFTPFixture).
+	EnvSFTPHost     = "SCOOT_TEST_SFTP_HOST"
+	EnvSFTPPort     = "SCOOT_TEST_SFTP_PORT"
+	EnvSFTPPassword = "SCOOT_TEST_SFTP_PASSWORD"
 )
 
 func env(name, fallback string) string {
@@ -203,6 +210,29 @@ func TCPSFixture(name string) string {
 func SQLServerTLSFixture(name string) string {
 	_, file, _, _ := runtime.Caller(0)
 	return filepath.Join(filepath.Dir(file), "testdata", "mssql-tls", filepath.FromSlash(name))
+}
+
+// SFTPFixture is the path of a fixture of the SFTP container (testdata/sftp,
+// whose make.sh says what each is): the server's host keys and the keys its
+// user logs in with.
+func SFTPFixture(name string) string {
+	_, file, _, _ := runtime.Caller(0)
+	return filepath.Join(filepath.Dir(file), "testdata", "sftp", filepath.FromSlash(name))
+}
+
+// SFTPServer is where the SFTP container listens, and the password of its
+// user, drop. It skips the test when no variable names the server, and fails
+// it when the test databases are required.
+func SFTPServer(t testing.TB) (host string, port int, password string) {
+	t.Helper()
+	port = envInt(EnvSFTPPort, 0)
+	if port == 0 {
+		if required() {
+			t.Fatalf("%s is not set, and %s=1 requires the SFTP server", EnvSFTPPort, EnvRequire)
+		}
+		t.Skipf("%s is not set: no SFTP server to test against (make databases starts one)", EnvSFTPPort)
+	}
+	return env(EnvSFTPHost, "127.0.0.1"), port, env(EnvSFTPPassword, "Scoot-test-0nly")
 }
 
 // PresentedCertificate writes the certificate an instance presents to a file

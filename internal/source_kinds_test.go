@@ -124,6 +124,17 @@ var kindSamples = []kindSample{
 		column: source.Column{Name: "changed_on", Type: "date", Nullable: true}, landsAs: "date",
 		agedBy: source.FamilyDatetime,
 	},
+	{
+		// The private key is its secret; the host key is a literal, and not
+		// one, so the sample checks none.
+		kind:    project.SourceSFTP,
+		keys:    "host: {env: SRC_HOST}\nport: {env: SRC_PORT}\nuser: {env: SRC_USER}\nroot: {env: SRC_ROOT}\nprivate_key: {env: SRC_KEY}\ntrust_host_key: true\n",
+		misread: "SRC_PORT",
+		secrets: []string{"SRC_KEY"},
+		reads:   "files: orders.csv\nformat: csv\ncolumns:\n  changed_on: date\n",
+		column:  source.Column{Name: "changed_on", Type: "date", Nullable: true}, landsAs: "date",
+		agedBy: source.FamilyDatetime,
+	},
 }
 
 func TestEverySwitchOverSourceKindServesEveryKind(t *testing.T) {
