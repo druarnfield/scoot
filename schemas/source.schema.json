@@ -509,6 +509,94 @@
       ],
       "title": "An FTP file source",
       "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "access_key_id": {
+          "$ref": "#/$defs/value_string"
+        },
+        "bucket": {
+          "$ref": "#/$defs/value_string"
+        },
+        "certificate": {
+          "oneOf": [
+            {
+              "pattern": "\\.([Pp][Ee][Mm]|[Dd][Ee][Rr])$",
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/envRef"
+            }
+          ]
+        },
+        "endpoint": {
+          "$ref": "#/$defs/value_string"
+        },
+        "host_name_in_certificate": {
+          "$ref": "#/$defs/value_string"
+        },
+        "path_style": {
+          "default": false,
+          "type": "boolean"
+        },
+        "region": {
+          "$ref": "#/$defs/value_string"
+        },
+        "root": {
+          "$ref": "#/$defs/value_string"
+        },
+        "secret_access_key": {
+          "$ref": "#/$defs/envRef"
+        },
+        "session_token": {
+          "$ref": "#/$defs/envRef"
+        },
+        "tls_min": {
+          "oneOf": [
+            {
+              "enum": [
+                "1.0",
+                "1.1",
+                "1.2",
+                "1.3"
+              ],
+              "type": "string"
+            },
+            {
+              "enum": [
+                1.0,
+                1.1,
+                1.2,
+                1.3
+              ],
+              "type": "number"
+            },
+            {
+              "$ref": "#/$defs/envRef"
+            }
+          ]
+        },
+        "trust_server_certificate": {
+          "$ref": "#/$defs/value_bool",
+          "default": false
+        },
+        "type": {
+          "enum": [
+            "s3"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "bucket",
+        "region",
+        "access_key_id",
+        "secret_access_key"
+      ],
+      "title": "An S3 file source",
+      "type": "object"
     }
   ],
   "title": "A source file, sources/<name>.yaml"

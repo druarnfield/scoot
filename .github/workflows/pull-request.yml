@@ -98,7 +98,8 @@ jobs:
       # of the file source tests, which `make databases` starts with them and
       # whose port the Makefile hands the tests. A container that does not
       # come up fails the job. The three FTP servers start with them and are
-      # handed to the tests in the same way.
+      # handed to the tests in the same way. So with the S3-compatible store
+      # of the s3 file source's tests, over HTTP and over HTTPS.
       - name: Go tests against the test databases
         run: make test-integration
       # Builds the image exactly as `make image` does locally and runs the

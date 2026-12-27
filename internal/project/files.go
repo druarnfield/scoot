@@ -38,7 +38,7 @@ func (c check) fileKeys(file *PipelineFile, kind string) {
 
 // aKind is a kind with its article, as a sentence names a source of it.
 func aKind(kind string) string {
-	if kind == SourceSFTP || kind == SourceSSAS || kind == SourceFTP {
+	if kind == SourceSFTP || kind == SourceSSAS || kind == SourceFTP || kind == SourceS3 {
 		return "an " + kind
 	}
 	return "a " + kind

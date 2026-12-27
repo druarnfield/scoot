@@ -84,6 +84,8 @@ func (g *schemaGen) source(kind string) (map[string]any, error) {
 		return out, nil
 	case SourceFTP:
 		return g.object(reflect.TypeFor[FTPSource](), "An FTP file source"), nil
+	case SourceS3:
+		return g.object(reflect.TypeFor[S3Source](), "An S3 file source"), nil
 	}
 	return nil, &UnnamedKindError{Switch: "the schema of a source file", Kind: kind}
 }
@@ -96,6 +98,7 @@ var enums = map[string][]string{
 	"LocalSource.Type":     {SourceLocal},
 	"SFTPSource.Type":      {SourceSFTP},
 	"FTPSource.Type":       {SourceFTP},
+	"S3Source.Type":        {SourceS3},
 
 	"OracleSource.NativeEncryption": NativeLevels,
 	"OracleSource.DataIntegrity":    NativeLevels,
@@ -106,6 +109,7 @@ var enums = map[string][]string{
 	"SQLServerSource.TLSMin":  TLSVersions,
 	"FTPSource.Encrypt":       FTPEncryptValues,
 	"FTPSource.TLSMin":        TLSVersions,
+	"S3Source.TLSMin":         TLSVersions,
 
 	"PipelineFile.Language": {LanguageDAX, LanguageMDX},
 	"Chunks.Type":           {ChunkText, ChunkInteger, ChunkDate},
