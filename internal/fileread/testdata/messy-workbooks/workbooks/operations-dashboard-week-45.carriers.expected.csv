@@ -1,0 +1,7 @@
+region,carrier,parcels,cost
+North,Swiftway,410,2050.5
+North,Ferrant Freight,32,1180
+South,Swiftway,268,1340
+South,Ferrant Freight,11,402.75
+South,Own van,90,0
+East,Own van,145,0

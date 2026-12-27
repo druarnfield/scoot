@@ -45,6 +45,11 @@ type Event struct {
 	// its source's root, and Bytes its size.
 	File  *string `json:"file"`
 	Bytes *int64  `json:"bytes"`
+	// RowsDropped is how many rows of the data file of a file_finished
+	// event the pipeline's rules dropped, and Dropped the count for each
+	// rule, by the rule's name. Both are nil for any other event.
+	RowsDropped *int64           `json:"rows_dropped"`
+	Dropped     map[string]int64 `json:"dropped"`
 	// Outcome is a pipeline run's or a run's outcome.
 	Outcome *Outcome `json:"outcome"`
 	// Error is why a pipeline run failed.

@@ -425,7 +425,7 @@ func TestAValueThatDoesNotFitIsReportedByDataFileSheetAndCellOverTheWholeFileSet
 	db := duckDB(t)
 	month := func(name string, units ...any) fileread.DataFile {
 		b := workbooktest.New()
-		s := b.Sheet("Sales " + name).Row(2, nil, nil, "Shop", "Units")
+		s := b.Sheet("Sales "+name).Row(2, nil, nil, "Shop", "Units")
 		for i, u := range units {
 			s.Row(3+i, nil, nil, fmt.Sprintf("Shop %d", i+1), u)
 		}

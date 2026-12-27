@@ -169,7 +169,7 @@ const (
 // by name until its format is built.
 var (
 	formats      = []string{FormatCSV, FormatParquet, FormatExcel}
-	builtFormats = []string{FormatCSV}
+	builtFormats = []string{FormatCSV, FormatExcel}
 )
 
 // The values of a pipeline's `strategy`. scoot's records hold them, so none
@@ -223,6 +223,8 @@ type PipelineFile struct {
 	NoFiles string `yaml:"no_files"`
 	// CSV is the block of a pipeline that reads CSV files.
 	CSV *CSV `yaml:"csv"`
+	// Excel is the block of a pipeline that reads a workbook's sheet table.
+	Excel *Excel `yaml:"excel"`
 	// Language is the language of an SSAS pipeline's statement, dax or mdx.
 	Language string `yaml:"language"`
 	// Target is schema.table or database.schema.table, as written.
@@ -291,6 +293,37 @@ type CSV struct {
 	NullWords []string `yaml:"null_words"`
 }
 
+// Excel is a pipeline's `excel` block: which sheet of a workbook is read and
+// which of its rows count (file sources spec #394, section 10).
+type Excel struct {
+	Fields `yaml:"-"`
+
+	// Sheet is a sheet's name, or a pattern in Excel's wildcards that
+	// exactly one sheet fits. Without it the workbook must hold exactly one
+	// sheet a pipeline can read.
+	Sheet string `yaml:"sheet"`
+	// EveryRowHas are the columns every row of data holds: a row without
+	// one fails the pipeline run unless DropRows drops it.
+	EveryRowHas []string `yaml:"every_row_has" scoot:"required"`
+	// DropRows are texts: a row with a cell that reads like one is dropped.
+	DropRows []string `yaml:"drop_rows"`
+	// EndsAt is a text: the row that holds it, and all below, are not read.
+	EndsAt string `yaml:"ends_at"`
+	// EndsAtBlankRow ends the table at the first blank row.
+	EndsAtBlankRow bool `yaml:"ends_at_blank_row" default:"false"`
+
+	// NullWords are the texts that are NULL in every column. They take
+	// Excel's errors too: "#N/A".
+	NullWords []string `yaml:"null_words"`
+	// The conversion's keys (ADR 0026), given once for every column. A
+	// column's own key replaces the block's.
+	DecimalMark   string   `yaml:"decimal_mark"`
+	ThousandsMark string   `yaml:"thousands_mark"`
+	Negative      []string `yaml:"negative"`
+	Symbols       []string `yaml:"symbols"`
+	Formats       []string `yaml:"formats"`
+}
+
 // ColumnOverride is one entry of a pipeline's `columns`: a type, a
 // nullability, or both. On a pipeline that reads data files the entries are
 // every column it loads, and one may be written as its type alone.
@@ -313,6 +346,12 @@ type ColumnOverride struct {
 	Formats       []string `yaml:"formats"`
 	Yes           []string `yaml:"yes"`
 	No            []string `yaml:"no"`
+	// Serials is false where no stored number of a workbook's date or time
+	// column is a date serial.
+	Serials bool `yaml:"serials" default:"true"`
+
+	// Optional says a data file may lack the column, which is then NULL.
+	Optional bool `yaml:"optional" default:"false"`
 
 	// short says the entry was written as its type alone.
 	short bool

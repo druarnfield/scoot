@@ -131,7 +131,7 @@ func TestAPipelineThatReadsDataFiles(t *testing.T) {
 		},
 		"excel": {
 			replaced(t, shareOrders, "format: csv", "format: excel"),
-			[]string{":3: format: excel is not yet built…only csv"},
+			[]string{":3: format: excel needs an excel block…every_row_has"},
 		},
 		"no columns": {
 			"source: sales_share\nfiles: orders.csv\nformat: csv\ntarget: stg.orders\nstrategy: full\n",

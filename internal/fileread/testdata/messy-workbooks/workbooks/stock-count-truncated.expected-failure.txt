@@ -1,0 +1,1 @@
+The file is not whole: its first 60% only, as if it were still being copied.

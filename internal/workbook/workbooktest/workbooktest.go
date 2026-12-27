@@ -101,7 +101,7 @@ const (
 	head       = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` + "\n"
 	main       = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 	relations  = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
-	packageRel = "http://schemas.openxmlformats.org/package/2006/relationships"
+	opcRel     = "http://schemas.openxmlformats.org/package/2006/relationships"
 	strictMain = "http://purl.oclc.org/ooxml/spreadsheetml/main"
 	strictRel  = "http://purl.oclc.org/ooxml/officeDocument/relationships"
 )
@@ -231,14 +231,14 @@ func (b *Book) Bytes() []byte {
 		`<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>`+
 		`<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>`+
 		types.String()+`</Types>`)
-	add("_rels/.rels", fmt.Sprintf(`<Relationships xmlns="%s"><Relationship Id="rId1" Type="%s/officeDocument" Target="xl/workbook.xml"/></Relationships>`, packageRel, rel))
+	add("_rels/.rels", fmt.Sprintf(`<Relationships xmlns="%s"><Relationship Id="rId1" Type="%s/officeDocument" Target="xl/workbook.xml"/></Relationships>`, opcRel, rel))
 	date := ""
 	if b.Date1904 {
 		date = `<workbookPr date1904="1"/>`
 	}
 	add("xl/workbook.xml", fmt.Sprintf(`<workbook xmlns="%s" xmlns:r="%s">%s<sheets>%s</sheets></workbook>`, ns, rel, date, sheets.String()))
 	add("xl/_rels/workbook.xml.rels", fmt.Sprintf(`<Relationships xmlns="%s">%s<Relationship Id="rId%d" Type="%s/styles" Target="styles.xml"/></Relationships>`,
-		packageRel, rels.String(), len(b.sheets)+1, rel))
+		opcRel, rels.String(), len(b.sheets)+1, rel))
 	var formats, styles strings.Builder
 	for i, f := range b.formats {
 		fmt.Fprintf(&formats, `<numFmt numFmtId="%d" formatCode="%s"/>`, 164+i, escape(f))

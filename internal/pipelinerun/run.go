@@ -132,8 +132,10 @@ type run struct {
 	// limit is what aheadLimit gives, once it has been asked.
 	limit time.Time
 	// files counts the data files read to their end. The extract counts
-	// them from a goroutine of its own.
-	files atomic.Int64
+	// them from a goroutine of its own, and with them the rows its rules
+	// dropped.
+	files   atomic.Int64
+	dropped atomic.Int64
 }
 
 // interruptedDropLimit bounds the best-effort drop of the load table of a
@@ -1378,28 +1380,49 @@ func (r *run) chunkFinished(chunk extract.Chunk) {
 }
 
 // fileFinished reports one data file that was read to its end: one log line
-// for each, with its name, its rows, its bytes and its seconds. It counts the
-// file as read.
+// for each, with its name, its rows, its bytes, its seconds and the rows its
+// rules dropped, in all and by each rule. It counts the file as read. The
+// count of each rule is logged and never recorded: a rule's name can hold
+// the author's drop_rows text, and scoot's records hold no text from a sheet.
 func (r *run) fileFinished(file extract.FileRead) {
 	r.files.Add(1)
+	var dropped int64
+	var byRule map[string]int64
+	var said []string
+	for _, d := range file.Dropped {
+		if byRule == nil {
+			byRule = map[string]int64{}
+		}
+		dropped += d.Rows
+		byRule[d.Rule] = d.Rows
+		if d.Rows > 0 {
+			said = append(said, fmt.Sprintf("%d by %s", d.Rows, d.Rule))
+		}
+	}
+	r.dropped.Add(dropped)
 	if r.Emit == nil {
 		return
 	}
 	ms := file.Took.Milliseconds()
+	message := fmt.Sprintf("file %s finished: %s, %s in %.1f s", file.Name, numtext.Count(file.Rows, "row"), numtext.Count(file.Bytes, "byte"), file.Took.Seconds())
+	if dropped > 0 {
+		message += fmt.Sprintf("; %s dropped (%s)", numtext.Count(dropped, "row"), strings.Join(said, ", "))
+	}
 	r.Emit(engine.Event{
 		Event: engine.EventFileFinished, Level: engine.LevelInfo,
 		RunID: &r.RunID, Pipeline: &r.Pipeline.Name, File: &file.Name, Rows: &file.Rows, Bytes: &file.Bytes, DurationMS: &ms,
-		Message: fmt.Sprintf("file %s finished: %s, %s in %.1f s", file.Name, numtext.Count(file.Rows, "row"), numtext.Count(file.Bytes, "byte"), file.Took.Seconds()),
+		RowsDropped: &dropped, Dropped: byRule,
+		Message: message,
 	})
 }
 
 // filesRead is what a pipeline that reads data files records of them when it
-// succeeds; nil for any other pipeline. No rule drops a row yet.
+// succeeds; nil for any other pipeline.
 func (r *run) filesRead() *state.FilesRead {
 	if !r.Pipeline.ReadsFiles() {
 		return nil
 	}
-	return &state.FilesRead{Read: r.files.Load()}
+	return &state.FilesRead{Read: r.files.Load(), RowsDropped: r.dropped.Load()}
 }
 
 // retried reports a failed attempt at an extract, or at a chunk of it, that is

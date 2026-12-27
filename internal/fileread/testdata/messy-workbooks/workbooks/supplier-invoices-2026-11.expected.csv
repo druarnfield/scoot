@@ -1,0 +1,7 @@
+invoice_no,supplier,invoice_date,net,vat
+INV-2210,Maison Verlaine,2026-11-13,1204.5,240.9
+INV-2211,Harrow & Finch,2026-11-14,89,17.8
+INV-2212,Brouwerij Het Anker,2026-11-25,12050,
+INV-2213,Kessler Werkzeug,2026-11-30,0.5,0.1
+INV-2214,Maison Verlaine,2026-11-19,-310.25,-62.05
+INV-2215,Ostrava Papier,2026-11-21,1000000,200000

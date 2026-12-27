@@ -1,0 +1,11 @@
+department,cost_centre,category,item,owner,jan,feb,mar,apr,may,jun,jul,aug,sep,oct,nov,dec
+Warehouse,CC-210,People,Agency staff,R. Oduya,4200,4200,4200,4200,4200,4200,4200,4200,4200,4200,6300,7150.5
+Warehouse,CC-210,People,Training,R. Oduya,,,1500,,,,,,1500,,,
+Warehouse,CC-210,Equipment,Racking repairs,,350.25,350.25,350.25,350.25,350.25,900,350.25,350.25,350.25,350.25,350.25,350.25
+Warehouse,CC-210,Equipment,Shrink wrap and pallets,A. Trevanion,1100,1100,1100,1100,1100,1100,1100,1100,1100,1100,1100,1100
+Transport,CC-340,People,Overtime,D. Moreau,2750,2750,2750,2750,2750,2750,,,2750,2750,2750,2750
+Transport,CC-340,Equipment,Tyres,D. Moreau,,610,610,610,610,610,610,610,610,610,610,610
+Transport,CC-340,Equipment,Tail lift inspection,D. Moreau,,,,1840,,,,,,1840,,
+IT,CC-905,Other,Handheld scanners,K. Abernethy,,12400,,,,,,,,,,
+IT,CC-905,Other,Licences,K. Abernethy,2015,2015,2015,2015,2015,2015,2015,2015,2015,2015,2015,2015
+IT,CC-905,Other,Credit from old supplier,K. Abernethy,-3250,,,,,,,,,,,

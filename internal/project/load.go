@@ -98,6 +98,8 @@ type FileColumn struct {
 	Nullable bool
 	// Keys are the entry's own keys of how its values are written.
 	Keys conversion.Keys
+	// Optional says a data file may lack the column, which is then NULL.
+	Optional bool
 }
 
 // FileColumns are the columns a pipeline that reads data files loads, which
@@ -109,7 +111,7 @@ func (p *Pipeline) FileColumns() []FileColumn {
 		if entry == nil {
 			continue // it could not be read, which is reported
 		}
-		out = append(out, FileColumn{Name: name, Type: entry.Type, Nullable: !entry.Has("nullable") || entry.Nullable, Keys: entry.conversionKeys()})
+		out = append(out, FileColumn{Name: name, Type: entry.Type, Nullable: !entry.Has("nullable") || entry.Nullable, Keys: entry.conversionKeys(), Optional: entry.Optional})
 	}
 	return out
 }
@@ -117,8 +119,15 @@ func (p *Pipeline) FileColumns() []FileColumn {
 // FileBlock are the conversion's keys the pipeline gives once for every
 // column, in its format's block.
 func (p *Pipeline) FileBlock() conversion.Block {
+	if block := p.File.Excel; block != nil && p.File.Format == FormatExcel {
+		return conversion.Block{
+			DecimalMark: block.DecimalMark, ThousandsMark: block.ThousandsMark,
+			Negative: given(&block.Fields, "negative", block.Negative), Symbols: given(&block.Fields, "symbols", block.Symbols),
+			Formats: given(&block.Fields, "formats", block.Formats), NullWords: given(&block.Fields, "null_words", block.NullWords),
+		}
+	}
 	block := p.File.CSV
-	if block == nil {
+	if block == nil || p.File.Format == FormatExcel {
 		return conversion.Block{}
 	}
 	return conversion.Block{
@@ -128,6 +137,28 @@ func (p *Pipeline) FileBlock() conversion.Block {
 	}
 }
 
+// SheetTable is what a pipeline's excel block says of the sheet table it
+// reads: which sheet, and which of its rows count.
+type SheetTable struct {
+	// Sheet is a sheet's name or a pattern; empty where the block gives none.
+	Sheet string
+	// EveryRowHas are the columns every row of data holds, DropRows the
+	// texts that drop a row, and EndsAt the text the table ends at.
+	EveryRowHas, DropRows []string
+	EndsAt                string
+	EndsAtBlankRow        bool
+}
+
+// SheetTable is the sheet table a pipeline of format excel reads; the zero
+// value for any other pipeline.
+func (p *Pipeline) SheetTable() SheetTable {
+	block := p.File.Excel
+	if block == nil || p.File.Format != FormatExcel {
+		return SheetTable{}
+	}
+	return SheetTable{Sheet: block.Sheet, EveryRowHas: block.EveryRowHas, DropRows: block.DropRows, EndsAt: block.EndsAt, EndsAtBlankRow: block.EndsAtBlankRow}
+}
+
 // conversionKeys are the entry's own keys of the conversion.
 func (c *ColumnOverride) conversionKeys() conversion.Keys {
 	return conversion.Keys{
@@ -135,6 +166,7 @@ func (c *ColumnOverride) conversionKeys() conversion.Keys {
 		Negative: given(&c.Fields, "negative", c.Negative), Symbols: given(&c.Fields, "symbols", c.Symbols),
 		Percent: c.Percent, Duration: c.Duration, Formats: given(&c.Fields, "formats", c.Formats),
 		Yes: given(&c.Fields, "yes", c.Yes), No: given(&c.Fields, "no", c.No),
+		NoSerials: c.Has("serials") && !c.Serials,
 	}
 }
 

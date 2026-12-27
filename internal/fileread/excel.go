@@ -176,8 +176,8 @@ type sheetTable struct {
 	rows     int64
 	dropped  []Dropped
 	must     []int
-	drops    []wildcard
-	endsAt   wildcard
+	drops    []textPattern
+	endsAt   textPattern
 	// lacking are the first rows without a column of every_row_has, and
 	// lacked how many there were.
 	lacking []string
@@ -205,10 +205,10 @@ func newSheetTable(r *excelReader, to *tablefunc.Batches, file, sheet string) *s
 	}
 	t.dropped = []Dropped{{Rule: RuleBlank}, {Rule: RuleRepeatedHeader}}
 	for _, text := range t.keys.DropRows {
-		t.drops = append(t.drops, newWildcard(text))
+		t.drops = append(t.drops, newTextPattern(text))
 		t.dropped = append(t.dropped, Dropped{Rule: RuleDropRows(text)})
 	}
-	t.endsAt = newWildcard(t.keys.EndsAt)
+	t.endsAt = newTextPattern(t.keys.EndsAt)
 	for _, name := range t.keys.EveryRowHas {
 		for i, c := range r.read.Columns {
 			if strings.EqualFold(c.Name, name) {
@@ -296,7 +296,7 @@ func isBlank(cell *workbook.Cell) bool {
 
 // reads says whether a cell of the row reads like a pattern. Only a cell of
 // text is read: a number is not shown as its cell shows it.
-func (t *sheetTable) reads(row *workbook.Row, pattern wildcard) bool {
+func (t *sheetTable) reads(row *workbook.Row, pattern textPattern) bool {
 	for i := range row.Cells {
 		if cell := &row.Cells[i]; cell.Kind == workbook.Text {
 			t.scratch = squashed(t.scratch[:0], cell.Raw)

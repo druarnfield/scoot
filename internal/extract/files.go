@@ -45,7 +45,16 @@ type Files struct {
 	// Block are the keys given once in the format's block for every column
 	// (ADR 0026).
 	Block fileread.Block
+	// Excel is which sheet of a workbook is read and which of its rows
+	// count; its zero value for any other format.
+	Excel ExcelKeys
 }
+
+// ExcelKeys are the excel block's keys of the sheet and its rows.
+type ExcelKeys = fileread.ExcelKeys
+
+// DroppedRows is how many rows of a data file one rule dropped.
+type DroppedRows = fileread.Dropped
 
 // FileColumn is one column a pipeline declares for its data files: its name,
 // its SQL Server type as the pipeline writes it, whether it may be NULL, and
@@ -54,6 +63,8 @@ type FileColumn struct {
 	Name, Type string
 	Nullable   bool
 	Keys       fileread.Keys
+	// Optional says a data file may lack the column, which is then NULL.
+	Optional bool
 }
 
 // Listing is what opening a source query over data files found.
@@ -113,6 +124,9 @@ type FileRead struct {
 	Rows, Bytes int64
 	// Took is how long reading and converting it took.
 	Took time.Duration
+	// Dropped are the rows the pipeline's rules dropped, a count for each
+	// rule; none for a format that has no rule.
+	Dropped []DroppedRows
 }
 
 // HashedFile is one data file whose bytes scoot has read, and the listing
@@ -481,13 +495,14 @@ func (l *listedFiles) readRows(ctx context.Context, f ListedFile, duckTable stri
 		Format: l.query.Format,
 		Files:  []fileread.DataFile{{Name: f.Name, Path: l.source.path(f.Name), Size: f.Size}},
 		Block:  l.query.Block,
+		Excel:  l.query.Excel,
 	}
 	for _, c := range l.query.Columns {
-		read.Columns = append(read.Columns, fileread.Column{Name: c.Name, Type: c.Type, Nullable: c.Nullable, Keys: c.Keys})
+		read.Columns = append(read.Columns, fileread.Column{Name: c.Name, Type: c.Type, Nullable: c.Nullable, Keys: c.Keys, Optional: c.Optional})
 	}
 	if finished := l.progress.FileFinished; finished != nil {
 		read.FileFinished = func(f fileread.Finished) {
-			finished(FileRead{Name: f.File, Rows: f.Rows, Bytes: f.Bytes, Took: f.Took})
+			finished(FileRead{Name: f.File, Rows: f.Rows, Bytes: f.Bytes, Took: f.Took, Dropped: f.Dropped})
 		}
 	}
 	return read.Into(ctx, l.source.db, duckTable)

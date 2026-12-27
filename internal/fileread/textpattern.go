@@ -11,20 +11,21 @@ import (
 // character like any other. Case does not count, nor the spaces around a
 // text, and a run of spaces inside it is one space.
 
-// sign is one character of a pattern: a character, or a wildcard.
+// sign is one character of a pattern: a character, or one of the two that
+// stand for others.
 type sign struct {
 	r    rune
 	wild bool
 }
 
-// wildcard is a pattern, read once.
-type wildcard struct {
+// textPattern is a text of a sheet's rules, read once.
+type textPattern struct {
 	written string
 	signs   []sign
 }
 
-func newWildcard(written string) wildcard {
-	w := wildcard{written: written}
+func newTextPattern(written string) textPattern {
+	w := textPattern{written: written}
 	escaped := false
 	for _, r := range string(squashed(nil, []byte(written))) {
 		wild := r == '*' || r == '?'
@@ -65,7 +66,7 @@ func squashed(to []rune, text []byte) []rune {
 }
 
 // fits says whether squashed text reads like the pattern, the whole of it.
-func (w wildcard) fits(text []rune) bool {
+func (w textPattern) fits(text []rune) bool {
 	// The usual match with one place to go back to: the last run met, and
 	// how much of the text it has taken.
 	p, t, run, taken := 0, 0, -1, 0
@@ -87,9 +88,4 @@ func (w wildcard) fits(text []rune) bool {
 		p++
 	}
 	return p == len(w.signs)
-}
-
-// like says whether text reads like a pattern.
-func like(pattern, text string) bool {
-	return newWildcard(pattern).fits(squashed(nil, []byte(text)))
 }

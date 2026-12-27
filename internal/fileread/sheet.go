@@ -42,7 +42,7 @@ func pickSheet(sheets []workbook.Sheet, want string) (int, error) {
 		}
 		return i, nil
 	}
-	pattern := newWildcard(want)
+	pattern := newTextPattern(want)
 	var fit []int
 	var passed []string
 	for i, s := range sheets {
