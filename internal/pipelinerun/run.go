@@ -1495,7 +1495,14 @@ func (r *run) filesRead() *state.FilesRead {
 	if !r.Pipeline.ReadsFiles() {
 		return nil
 	}
-	return &state.FilesRead{Read: r.files.Load()}
+	read := &state.FilesRead{Read: r.files.Load()}
+	// As the closing line counts them, but that an accepted file it counts
+	// apart is one read again with its group.
+	if files := r.applied.Files; files != nil {
+		read.Changed = int64(files.Changed)
+		read.GroupReadAgain = int64(files.GroupReadAgain + files.Accepted)
+	}
+	return read
 }
 
 // retried reports a failed attempt at an extract, or at a chunk of it, that is

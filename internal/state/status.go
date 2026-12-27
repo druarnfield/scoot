@@ -70,7 +70,8 @@ var recordedColumns = "pr.run_id, pr.pipeline, pr.target, " + outcome("pr.outcom
 	", pr.declaration_fingerprint, pr.source, pr.source_kind, pr.source_object, pr.total_rows" +
 	", pr.read_from, pr.read_to, pr.read_reason, pr.late_rows, pr.furthest_late" +
 	", pr." + strings.Join(sweepColumns, ", pr.") +
-	", pr.file_pattern, pr.files_listed, pr.files_matched, pr.files_read, pr.files_left_out, pr.rows_dropped"
+	", pr.file_pattern, pr.files_listed, pr.files_matched, pr.files_read, pr.files_left_out, pr.rows_dropped" +
+	", pr.files_changed, pr.files_group_read_again"
 
 // readRecorded reads a row that starts with recordedColumns.
 func readRecorded(row []any) (Recorded, error) {
@@ -107,6 +108,7 @@ func readRecorded(row []any) (Recorded, error) {
 	rec.FilePattern = optionalString(row[38])
 	rec.FilesListed, rec.FilesMatched, rec.FilesRead = optionalInt(row[39]), optionalInt(row[40]), optionalInt(row[41])
 	rec.FilesLeftOut, rec.RowsDropped = optionalInt(row[42]), optionalInt(row[43])
+	rec.FilesChanged, rec.FilesGroupReadAgain = optionalInt(row[44]), optionalInt(row[45])
 	rec.NotRecorded = notRecorded(rec)
 	return rec, nil
 }
@@ -161,6 +163,10 @@ func notRecorded(rec Recorded) []string {
 		// data file, so its counts have no entry: every engine since records
 		// each as far as the pipeline run gets.
 		{"file_pattern", rec.FilePattern == nil, rec.SourceKind != nil && project.IsFileSource(*rec.SourceKind)},
+		// Recorded with the files read, so empty beside them is a record made
+		// before the two columns.
+		{"files_changed", rec.FilesChanged == nil, rec.FilesRead != nil},
+		{"files_group_read_again", rec.FilesGroupReadAgain == nil, rec.FilesRead != nil},
 		{"total_rows", rec.TotalRows == nil, rec.Outcome == string(engine.OutcomeSucceeded)},
 		{"read_from", rec.ReadFrom == nil, fromRecord},
 		{"read_to", rec.ReadTo == nil, fromRecord && rec.Outcome == string(engine.OutcomeSucceeded)},
