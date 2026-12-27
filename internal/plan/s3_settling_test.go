@@ -29,11 +29,11 @@ func TestASettlingTimeOnAnS3SourceOnlyDelaysTheLoad(t *testing.T) {
 		young   []int
 		want    bool
 	}{
-		"an s3 source with a settling time":                         {project.SourceS3, true, nil, true},
+		"an s3 source with a settling time":                          {project.SourceS3, true, nil, true},
 		"and with every new file still settling, so nothing to read": {project.SourceS3, true, []int{3, 4}, true},
-		"an s3 source with none":                                    {project.SourceS3, false, nil, false},
-		"an sftp source with one, where a file may be half written": {project.SourceSFTP, true, nil, false},
-		"a local source with one":                                   {project.SourceLocal, true, nil, false},
+		"an s3 source with none":                                     {project.SourceS3, false, nil, false},
+		"an sftp source with one, where a file may be half written":  {project.SourceSFTP, true, nil, false},
+		"a local source with one":                                    {project.SourceLocal, true, nil, false},
 	} {
 		in := dailyOrders()
 		in.Source.Type = tc.kind

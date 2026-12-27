@@ -94,6 +94,7 @@ The fixtures the services mount are not read from the tree: `make databases` fir
 | `mssql2017` | SQL Server 2017: a source only | `127.0.0.1:11434` |
 | `oracle` | Oracle XE 21c: a source only | `127.0.0.1:11521`, and TCPS on `11524` |
 | `sftp` | OpenSSH's SFTP server (`atmoz/sftp`, by digest): a file source | `127.0.0.1:11222` |
+| `s3`, `s3-tls` | An S3-compatible store (`versity/versitygw`, by digest), over HTTP and over HTTPS: a file source | `127.0.0.1:11370` and `11371` |
 
 `mssql2017` presents a certificate that names `localhost`, `127.0.0.1` and `::1`, signed by a CA made for the tests; `mssql2019` keeps the nameless one SQL Server makes for itself at each start, which the tests of the certificate advice lean on. The certificate, its key, the CA files and the `mssql.conf` that names them are throwaway fixtures in `internal/testdb/testdata/mssql-tls/`, good until 2046; `make.sh` there makes them again.
 
@@ -101,11 +102,13 @@ An init script gives the `oracle` service's listener its TCPS address on the con
 
 The `sftp` service has one user, `drop`, who logs in with the containers' password or with one of three keys, and may write under `/upload` only. Its two host keys, the users' public keys, the clients' private keys and the drop-in that turns OpenSSH's per-source penalties off are throwaway fixtures in `internal/testdb/testdata/sftp/`; `make.sh` there makes them again. Without the drop-in, the tests' many refused logins from one address would have the server refuse that address for a while. Each test makes a folder of its own under `/upload` and removes it, through `internal/sftpsource/sftptest`. A container started before a host key was made again holds the old one: `make databases RECREATE=1` makes it anew.
 
+The `s3` and `s3-tls` services are two stores, one over HTTP and one over HTTPS, each the Versity gateway over a folder inside its container. Each has one access key, `scoot-test-key`, whose secret is the containers' password, and signs for one region, `scoot-test-1`, which is made up: a request signed for another is refused, so a test that drops the region fails. `s3-tls` presents the certificate of `mssql2017` and mounts no fixture of its own. Each test puts its objects under a prefix of its own in the bucket `scoot-test` and removes them, through `internal/s3source/s3test`, which has a client of its own so that what the driver reads was not put there by the driver. A relay in the driver's tests (`internal/s3source/relay_test.go`) stands between the driver and the store to go silent, to cut the connection, and to change one byte under the checksum the store holds. No test sends a request to S3 itself, and none may: every bucket, region and key in the tests is made up.
+
 What goes wrong in a fetch is not tested against that container, which cannot stop at an exact byte. `internal/filesource/fakesource` is a file source in the test's own process: a `Server` holds files in memory, each `Connect` is a driver that passes the shared suite of the kinds (`internal/filesource/drivertest`), and `Fail` has a fetch be cut, stall, end short or end in an end-of-file error after so many bytes, with a hook that can change the files meanwhile. `internal/extract/fetch_faults_test.go` holds every rule of a fetch against it (the attempts, the silent minute, the count of the bytes, the second listing, the cancel, the free space), through `extract.OverDriver`, which only tests can call. They need DuckDB and no database, so the Windows job runs them. `internal/fetched` has the tests of the folder's lock, one of which kills a process that holds a folder; they run on Windows too.
 
 Another service, `oracle-codepage`, is opt-in: an Oracle Free 26ai whose pluggable database `FREEPDB1` has the character set `WE8MSWIN1252`, on `127.0.0.1:11522`. `make databases` does not start it and CI does not run it. `make database-codepage` starts it, `make database-codepage-stop` stops it, and `make test-one-codepage` is `make test-one` with the Oracle tests reading it. Read `docs/agents/oracle-codepage.md` first.
 
-The ports are away from 1433 and 1521 so your own servers can keep those. Change one with `SCOOT_TEST_MSSQL_PORT`, `SCOOT_TEST_MSSQL2017_PORT`, `SCOOT_TEST_ORACLE_PORT`, `SCOOT_TEST_ORACLE_TCPS_PORT` or `SCOOT_TEST_SFTP_PORT`. The containers' password is a throwaway in the Makefile and the compose file; it guards nothing, because the containers hold only what the tests create.
+The ports are away from 1433 and 1521 so your own servers can keep those. Change one with `SCOOT_TEST_MSSQL_PORT`, `SCOOT_TEST_MSSQL2017_PORT`, `SCOOT_TEST_ORACLE_PORT`, `SCOOT_TEST_ORACLE_TCPS_PORT` or `SCOOT_TEST_SFTP_PORT`, and the store's two with `SCOOT_TEST_S3_PORT` and `SCOOT_TEST_S3_TLS_PORT`. The containers' password is a throwaway in the Makefile and the compose file; it guards nothing, because the containers hold only what the tests create.
 
 ## How a test finds a database
 
@@ -119,6 +122,7 @@ Through environment variables, read by `internal/testdb`. `make test-integration
 | `SCOOT_TEST_ORACLE_PASSWORD`, `_HOST`, `_PORT`, `_SERVICE`, `_USER` | port `11521`, service `XEPDB1`, user `system` | |
 | `SCOOT_TEST_ORACLE_TCPS_PORT` | | The same Oracle's TCPS port on `localhost`. Unset means it has none, and the TCPS tests skip. `make test-one-codepage` leaves it unset |
 | `SCOOT_TEST_SFTP_PORT`, `_HOST`, `_PASSWORD` | host `127.0.0.1` | The SFTP server's port. Unset means there is none, and the SFTP tests skip, whatever `SCOOT_TEST_REQUIRE_DATABASES` says: the dev servers and the Windows runner have none. `make` sets it for every run against the compose file's containers |
+| `SCOOT_TEST_S3_PORT`, `SCOOT_TEST_S3_TLS_PORT`, `SCOOT_TEST_S3_HOST`, `SCOOT_TEST_S3_SECRET` | host `127.0.0.1` | The S3-compatible store's ports, over HTTP and over HTTPS. Unless both are set there is none, and the s3 tests skip, as the SFTP tests do. `make` sets them for every run against the compose file's containers |
 | `SCOOT_TEST_REQUIRE_DATABASES` | | `1` makes all three databases required: a missing one fails the run instead of skipping tests |
 
 ### A second set of databases

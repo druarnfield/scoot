@@ -65,11 +65,30 @@ type asked struct{ sourceSetsTimes bool }
 // now, and the same in a second listing.
 func TheSourceSetsTheTimes() Option { return func(a *asked) { a.sourceSetsTimes = true } }
 
+// timesOfTheSource holds the modified times of a listing of the whole root,
+// which the source set itself, to be near now and the same when listed
+// again.
+func timesOfTheSource(t *testing.T, driver filesource.Driver, files []filesource.File) {
+	t.Helper()
+	again, err := driver.List(context.Background(), "", true)
+	if err != nil || len(again) != len(files) {
+		t.Fatalf("a second List: %v, %v", again, err)
+	}
+	for i, f := range files {
+		if age := time.Since(f.Modified); age < -5*time.Minute || age > 5*time.Minute {
+			t.Errorf("the listing gives %s the modified time %s, which is not near now, when it was put", f.Name, f.Modified)
+		}
+		if !again[i].Modified.Equal(f.Modified) {
+			t.Errorf("two listings give %s the modified times %s and %s", f.Name, f.Modified, again[i].Modified)
+		}
+	}
+}
+
 // Run runs every case against roots of one kind.
 func Run(t *testing.T, root Root, options ...Option) {
-	var asked asked
+	var kind asked
 	for _, option := range options {
-		option(&asked)
+		option(&kind)
 	}
 	t.Run("a listing gives the names under a prefix in name order", func(t *testing.T) {
 		driver := root(t, seeds("orders.csv", "orders.csv.part", "returns.csv",
@@ -114,21 +133,10 @@ func Run(t *testing.T, root Root, options ...Option) {
 		if err != nil || len(files) != 2 {
 			t.Fatalf("List: %v, %v", files, err)
 		}
-		if asked.sourceSetsTimes {
-			again, err := driver.List(context.Background(), "", true)
-			if err != nil || len(again) != 2 {
-				t.Fatalf("a second List: %v, %v", again, err)
-			}
-			for i, f := range files {
-				if age := time.Since(f.Modified); age < -5*time.Minute || age > 5*time.Minute {
-					t.Errorf("the listing gives %s the modified time %s, which is not near now, when it was put", f.Name, f.Modified)
-				}
-				if !again[i].Modified.Equal(f.Modified) {
-					t.Errorf("two listings give %s the modified times %s and %s", f.Name, f.Modified, again[i].Modified)
-				}
-				// The rest of the case holds the time it was given.
-				files[i].Modified = map[string]time.Time{"2026/orders.csv": modified, "empty.csv": stamp}[f.Name]
-			}
+		if kind.sourceSetsTimes {
+			timesOfTheSource(t, driver, files)
+			// The rest of the case holds the time each was to be given.
+			files[0].Modified, files[1].Modified = modified, stamp
 		}
 		if f := files[0]; f.Name != "2026/orders.csv" || f.Size != 6 || !f.Modified.Equal(modified) {
 			t.Errorf("the listing gives %+v, want 2026/orders.csv of 6 bytes modified at %s", f, modified)

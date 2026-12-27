@@ -27,37 +27,26 @@ func connectS3(ctx context.Context, db *duck.DB, src *project.Source, lookup pro
 		TrustServerCertificate: cfg.TrustServerCertificate, HostNameInCertificate: cfg.HostNameInCertificate,
 		Certificate: cfg.Certificate, TLSMin: cfg.TLSMin,
 	}
-	// dial is one driver: the first, and each new one a fetch asks for once
-	// its connection was lost. Only the first lists the root.
-	dial := func(ctx context.Context, check bool) (filesource.Driver, error) {
-		driver, err := s3source.Connect(ctx, config)
-		if err == nil && check {
-			if err = driver.Check(ctx); err != nil {
-				_ = driver.Close()
-			}
+	// The first driver lists the root. Each new one, which a fetch asks for
+	// once its connection was lost, does not.
+	driver, err := s3source.Connect(ctx, config)
+	if err == nil {
+		if err = driver.Check(ctx); err != nil {
+			_ = driver.Close()
 		}
-		var failed *s3source.Error
-		switch {
-		case err == nil:
-			return driver, nil
-		case ctx.Err() != nil:
-			return nil, context.Cause(ctx)
-		case errors.As(err, &failed):
-			err = fmt.Errorf("could not %s: %w", failed.Part, err)
-			if failed.Refused {
-				// A key the store refuses is refused again: it is asked once.
-				return nil, &failure{name: ErrLoginRefused, err: err}
-			}
-		}
-		return nil, err
 	}
-	driver, err := dial(ctx, true)
 	if err != nil {
-		return nil, err
+		return nil, s3Unreached(ctx, err)
 	}
 	out := &fileSource{
 		db: db, driver: driver,
-		dial:    func(ctx context.Context) (filesource.Driver, error) { return dial(ctx, false) },
+		dial: func(ctx context.Context) (filesource.Driver, error) {
+			again, err := s3source.Connect(ctx, config)
+			if err != nil {
+				return nil, s3Unreached(ctx, err)
+			}
+			return again, nil
+		},
 		address: Address{Kind: project.SourceS3, Host: s3Host(cfg), Root: cfg.Root},
 	}
 	switch {
@@ -67,6 +56,24 @@ func connectS3(ctx context.Context, db *duck.DB, src *project.Source, lookup pro
 		out.note = "trust_server_certificate: true is in force, so the store's certificate was not checked"
 	}
 	return out, nil
+}
+
+// s3Unreached words why an s3 source was not reached, by the step that
+// failed. A key the store refuses would be refused again, so it is the
+// failure of a refused login, which is asked once in a run.
+func s3Unreached(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		return context.Cause(ctx)
+	}
+	var failed *s3source.Error
+	if !errors.As(err, &failed) {
+		return err
+	}
+	err = fmt.Errorf("could not %s: %w", failed.Part, err)
+	if failed.Refused {
+		return &failure{name: ErrLoginRefused, err: err}
+	}
+	return err
 }
 
 // s3Host is what an s3 source records as its host: the bucket, and where it

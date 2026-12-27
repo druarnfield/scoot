@@ -117,6 +117,9 @@ type Driver struct {
 	cfg       Config
 	client    *s3.Client
 	transport *http.Transport
+	// The limits as they were when the driver was made: its connections
+	// outlive a call, and go by these.
+	connectWithin, silence time.Duration
 	// alive ends when the driver is closed, and with it every call.
 	alive  context.Context
 	close  context.CancelFunc
@@ -140,7 +143,8 @@ func Connect(_ context.Context, cfg Config) (*Driver, error) {
 	if err != nil {
 		return nil, err
 	}
-	dialer := &net.Dialer{Timeout: connectWithin}
+	limit, quiet := connectWithin, silence
+	dialer := &net.Dialer{Timeout: limit}
 	transport := &http.Transport{
 		// No proxy is read from the environment: the source file names
 		// everything the connection goes by.
@@ -150,10 +154,10 @@ func Connect(_ context.Context, cfg Config) (*Driver, error) {
 			if err != nil {
 				return nil, err
 			}
-			return &watched{Conn: conn}, nil
+			return &watched{Conn: conn, silence: quiet}, nil
 		},
 		TLSClientConfig:     secure,
-		TLSHandshakeTimeout: connectWithin,
+		TLSHandshakeTimeout: limit,
 		MaxIdleConnsPerHost: 2,
 		IdleConnTimeout:     30 * time.Second,
 	}
@@ -182,21 +186,24 @@ func Connect(_ context.Context, cfg Config) (*Driver, error) {
 		options.BaseEndpoint = aws.String(cfg.Endpoint)
 	}
 	alive, done := context.WithCancel(context.Background())
-	return &Driver{cfg: cfg, client: s3.New(options), transport: transport, alive: alive, close: done}, nil
+	return &Driver{cfg: cfg, client: s3.New(options), transport: transport, alive: alive, close: done, connectWithin: limit, silence: quiet}, nil
 }
 
 // watched is a connection on which no read and no write may wait longer
 // than the silence allowed: one that does fails, and the call it was made
 // for with it. Every wait on the network after the dial is one of the two.
-type watched struct{ net.Conn }
+type watched struct {
+	net.Conn
+	silence time.Duration
+}
 
 func (w *watched) Read(p []byte) (int, error) {
-	_ = w.Conn.SetReadDeadline(time.Now().Add(silence))
+	_ = w.SetReadDeadline(time.Now().Add(w.silence))
 	return w.Conn.Read(p)
 }
 
 func (w *watched) Write(p []byte) (int, error) {
-	_ = w.Conn.SetWriteDeadline(time.Now().Add(silence))
+	_ = w.SetWriteDeadline(time.Now().Add(w.silence))
 	return w.Conn.Write(p)
 }
 
@@ -292,7 +299,7 @@ func (d *Driver) store() string {
 func (d *Driver) Check(ctx context.Context) error {
 	ctx, done := d.during(ctx)
 	defer done()
-	limited, cancel := context.WithTimeoutCause(ctx, connectWithin, fmt.Errorf("%s did not answer within %s", d.store(), connectWithin))
+	limited, cancel := context.WithTimeoutCause(ctx, d.connectWithin, fmt.Errorf("%s did not answer within %s", d.store(), d.connectWithin))
 	defer cancel()
 	page, err := d.client.ListObjectsV2(limited, &s3.ListObjectsV2Input{
 		Bucket: aws.String(d.cfg.Bucket), Prefix: aws.String(d.key("")), MaxKeys: aws.Int32(1),
@@ -447,9 +454,9 @@ func (d *Driver) unanswered(err error) *Error {
 	case errors.As(err, &dns):
 		return failed(PartReach, err, "the name %s could not be looked up: %s%s", dns.Name, dns.Err, d.styleHint())
 	case errors.As(err, &op) && op.Op == "dial" && op.Timeout():
-		return failed(PartReach, err, "%s did not answer within %s", d.store(), connectWithin)
+		return failed(PartReach, err, "%s did not answer within %s", d.store(), d.connectWithin)
 	case errors.As(err, &network) && network.Timeout():
-		return failed(PartReach, err, "%s sent nothing for %s", d.store(), silence)
+		return failed(PartReach, err, "%s sent nothing for %s", d.store(), d.silence)
 	case errors.As(err, &op) && op.Err != nil:
 		return failed(PartReach, err, "%s could not be reached: %s", d.store(), op.Err)
 	case errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, io.EOF):

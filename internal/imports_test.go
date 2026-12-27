@@ -382,6 +382,9 @@ func TestImportRules(t *testing.T) {
 		}
 		for _, imp := range imports[pkg] {
 			checkImport(t, pkg, imp, may)
+			if ofS3(imp) && !slices.Contains(usesS3, pkg) {
+				t.Errorf("%s imports %s; only %v import the AWS SDK", pkg, imp, usesS3)
+			}
 		}
 	}
 }
@@ -415,8 +418,6 @@ func checkImport(t *testing.T, pkg, imp string, may []string) {
 		t.Errorf("%s imports %s; only %v import go-mssqldb", pkg, imp, usesGoMSSQLDB)
 	case ofSFTP(imp) && !slices.Contains(usesSFTP, pkg):
 		t.Errorf("%s imports %s; only %v import the SFTP and SSH libraries", pkg, imp, usesSFTP)
-	case ofS3(imp) && !slices.Contains(usesS3, pkg):
-		t.Errorf("%s imports %s; only %v import the AWS SDK", pkg, imp, usesS3)
 	}
 }
 
