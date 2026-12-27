@@ -112,6 +112,10 @@ _Avoid_: Skipped file (a pipeline run is skipped), ignored file
 The copy of a remote data file that scoot makes on the machine the run is on, for one pipeline run or plan to read. A `local` data file is read where it is and has none.
 _Avoid_: Download (a build tool downloads a Go module), cache (it is never reused), staging file
 
+**File column**:
+A column of the extract whose value scoot takes from the data file or the sheet a row came from, not from the row's cells: a part of the file's or the sheet's name, the file's name, the sheet's name, or the row's number. The author declares each one.
+_Avoid_: Metadata column, virtual column, derived column, audit column
+
 **Workbook**:
 A data file in the Excel format. It holds one or more sheets.
 _Avoid_: Spreadsheet, Excel file
