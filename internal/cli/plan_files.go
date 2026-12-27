@@ -70,17 +70,31 @@ func filesLeft(files engine.PlanFiles) string {
 }
 
 // planFilesRead is the line of a plan's header that says which data files it
-// read and why, and what it therefore cannot show. A local file hashed where
-// it is counts as read, and so does one whose footer was read.
+// fetched or read and why, and what it therefore cannot show. A local file
+// hashed where it is counts as read, and so does one whose footer was read;
+// a file of any other kind of source was fetched for it.
 func planFilesRead(pipelines []engine.PipelinePlan) string {
 	var read, size, compared, hashed int64
-	appends := false
+	appends, fetched, inPlace := false, false, false
 	for _, p := range pipelines {
 		if p.Files != nil {
 			f := p.Files.Fetched
 			read, size, compared, hashed = read+f.Files, size+f.Bytes, compared+f.Compared, hashed+f.Hashed
+			if f.Files > 0 && slices.Contains(fetchedSourceTypes, p.SourceType) {
+				fetched = true
+			} else if f.Files > 0 {
+				inPlace = true
+			}
 		}
 		appends = appends || readsFiles(p) && p.Strategy == strategyAppend
+	}
+	// A file of a source that is not on this machine was fetched for it.
+	did := "read"
+	switch {
+	case fetched && inPlace:
+		did = "fetched or read where they are"
+	case fetched:
+		did = "fetched"
 	}
 	const cannot = "it cannot show a header that lacks a column or a value that does not fit: scoot preview PIPELINE does.\n"
 	var said string
@@ -95,7 +109,7 @@ func planFilesRead(pipelines []engine.PipelinePlan) string {
 		if hashed > 0 {
 			why = append(why, "to see whether it changed")
 		}
-		said = fmt.Sprintf("1 data file (%s) was read %s: a plan reads no row and opens no other file, so %s", numtext.Count(size, "byte"), strings.Join(why, " and "), cannot)
+		said = fmt.Sprintf("1 data file (%s) was %s %s: a plan reads no row and opens no other file, so %s", numtext.Count(size, "byte"), did, strings.Join(why, " and "), cannot)
 	default:
 		var why []string
 		if compared > 0 {
@@ -107,8 +121,8 @@ func planFilesRead(pipelines []engine.PipelinePlan) string {
 		case hashed > 1:
 			why = append(why, numtext.Grouped(hashed)+" to see whether they changed")
 		}
-		said = fmt.Sprintf("%s (%s) were read: %s. A plan reads no row and opens no other file, so %s",
-			numtext.Count(read, "data file"), numtext.Count(size, "byte"), strings.Join(why, ", "), cannot)
+		said = fmt.Sprintf("%s (%s) were %s: %s. A plan reads no row and opens no other file, so %s",
+			numtext.Count(read, "data file"), numtext.Count(size, "byte"), did, strings.Join(why, ", "), cannot)
 	}
 	if appends {
 		said += "A plan does not look for loaded content under a new name: a run of an append pipeline warns of it.\n"

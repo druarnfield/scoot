@@ -60,6 +60,10 @@ const (
 	oraPath = "github.com/sijms/go-ora"
 	// mssqldbPath is go-mssqldb, held in third_party/ too.
 	mssqldbPath = "github.com/microsoft/go-mssqldb"
+	// sftpPath and sshPath are the libraries of the sftp file source (file
+	// sources spec #394, section 25): its driver is their only importer.
+	sftpPath = "github.com/pkg/sftp"
+	sshPath  = "golang.org/x/crypto/ssh"
 )
 
 // The modules of section 17, by their path under internal/.
@@ -67,7 +71,7 @@ var (
 	pure   = []string{"project", "source", "definition", "plan"}
 	access = []string{"duck", "mssql", "oracle"}
 	// kinds are the packages of the source kinds, one each.
-	kinds = []string{"oracle", "sqlserver", "ssas"}
+	kinds = []string{"oracle", "sqlserver", "ssas", "sftpsource"}
 	// text are the two leaves that write a name, a value or a number into
 	// text. They import the standard library only, and any package but
 	// engine may import them, as any may import engine.
@@ -113,6 +117,15 @@ var allowed = map[string][]string{
 	// is the one conversion of a value that arrives as text (ADR 0026). Both
 	// are pure: neither imports DuckDB or a driver.
 	"internal/filesource": {},
+	// The one suite of list-and-fetch cases every file source kind passes.
+	// Only tests import it.
+	"internal/filesource/drivertest": in("filesource"),
+	// sftpsource is the driver of the sftp file source: the only importer of
+	// the SFTP and SSH libraries, and of scoot's own it imports the driver
+	// interface alone. Only extract imports it. sftptest puts the tests'
+	// data files on the SFTP server of compose.yaml; only tests import it.
+	"internal/sftpsource":          in("filesource"),
+	"internal/sftpsource/sftptest": in("sftpsource", "testdb"),
 	// filepattern is the pattern matcher (ADR 0023), pure as they are: it
 	// imports the standard library only.
 	"internal/filepattern": {},
@@ -222,6 +235,16 @@ var usesGoOra = []string{"internal/oracle", "internal/testdb"}
 // changes 6 and 7).
 var usesGoMSSQLDB = []string{"internal/mssql", "internal/testdb"}
 
+// usesSFTP lists the packages that may import the SFTP and SSH libraries:
+// the driver of the sftp file source, and the package its tests and the
+// engine's put data files on the test server with.
+var usesSFTP = []string{"internal/sftpsource", "internal/sftpsource/sftptest"}
+
+// ofSFTP reports whether an import is of one of those libraries.
+func ofSFTP(imp string) bool {
+	return imp == sftpPath || strings.HasPrefix(imp, sftpPath+"/") || imp == sshPath || strings.HasPrefix(imp, sshPath+"/")
+}
+
 // namesNoKind lists the packages that see a source only through extract:
 // they neither import a kind's package nor ask a source which kind it is.
 var namesNoKind = []string{"internal/engine/local", "internal/pipelinerun"}
@@ -229,10 +252,10 @@ var namesNoKind = []string{"internal/engine/local", "internal/pipelinerun"}
 // kindNames are what package project calls the kinds: the types a source
 // file writes, and the fields and types of a source's declaration.
 var kindNames = []string{
-	"SourceOracle", "SourceSQLServer", "SourceSSAS", "SourceLocal",
-	"Oracle", "SQLServer", "SSAS", "Local",
-	"OracleSource", "SQLServerSource", "SSASSource", "LocalSource",
-	"ResolvedOracleSource", "ResolvedSQLServerSource", "ResolvedSSASSource", "ResolvedLocalSource",
+	"SourceOracle", "SourceSQLServer", "SourceSSAS", "SourceLocal", "SourceSFTP",
+	"Oracle", "SQLServer", "SSAS", "Local", "SFTP",
+	"OracleSource", "SQLServerSource", "SSASSource", "LocalSource", "SFTPSource",
+	"ResolvedOracleSource", "ResolvedSQLServerSource", "ResolvedSSASSource", "ResolvedLocalSource", "ResolvedSFTPSource",
 }
 
 func TestTheEngineNamesNoSourceKind(t *testing.T) {
@@ -341,6 +364,8 @@ func checkImport(t *testing.T, pkg, imp string, may []string) {
 		t.Errorf("%s imports %s; only %v import go-ora", pkg, imp, usesGoOra)
 	case (imp == mssqldbPath || strings.HasPrefix(imp, mssqldbPath+"/")) && !slices.Contains(usesGoMSSQLDB, pkg):
 		t.Errorf("%s imports %s; only %v import go-mssqldb", pkg, imp, usesGoMSSQLDB)
+	case ofSFTP(imp) && !slices.Contains(usesSFTP, pkg):
+		t.Errorf("%s imports %s; only %v import the SFTP and SSH libraries", pkg, imp, usesSFTP)
 	}
 }
 
@@ -365,6 +390,8 @@ func driverOf(imp string) string {
 		return oraPath
 	case imp == mssqldbPath || strings.HasPrefix(imp, mssqldbPath+"/"):
 		return mssqldbPath
+	case ofSFTP(imp):
+		return sftpPath
 	}
 	return ""
 }
@@ -377,7 +404,7 @@ func TestATestImportsADriverOnlyWhereTheRulesSay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	may := map[string][]string{driverPath: usesDuckDB, oraPath: usesGoOra, mssqldbPath: usesGoMSSQLDB}
+	may := map[string][]string{driverPath: usesDuckDB, oraPath: usesGoOra, mssqldbPath: usesGoMSSQLDB, sftpPath: usesSFTP}
 	used := map[string]bool{}
 	for file, imports := range testImports(t, root) {
 		pkg := path.Dir(file)

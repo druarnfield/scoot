@@ -71,7 +71,11 @@ func (l *listedFiles) records(ctx context.Context, name string, most int) (FileR
 	if err != nil {
 		return FileRecords{}, err
 	}
-	return l.readerOf(file).Preview(ctx, l.source.db, most)
+	read, err := l.readerOf(ctx, file)
+	if err != nil {
+		return FileRecords{}, err
+	}
+	return read.Preview(ctx, l.source.db, most)
 }
 
 func (l *listedFiles) nameColumns(name string) ([]NameColumn, error) {

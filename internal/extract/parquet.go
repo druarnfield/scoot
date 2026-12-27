@@ -104,7 +104,15 @@ func (l *listedFiles) comparesFiles() bool {
 }
 
 func (l *listedFiles) footer(ctx context.Context, name string) (FileFooter, error) {
-	read, err := fileread.ReadFooter(ctx, l.source.db, fileread.DataFile{Name: name, Path: l.source.path(name)})
+	file, err := l.ofTheListing(name)
+	if err != nil {
+		return FileFooter{}, err
+	}
+	place, err := l.placeOf(ctx, file)
+	if err != nil {
+		return FileFooter{}, err
+	}
+	read, err := fileread.ReadFooter(ctx, l.source.db, fileread.DataFile{Name: name, Path: place})
 	if err != nil {
 		return FileFooter{}, err
 	}
@@ -131,7 +139,11 @@ func (l *listedFiles) compare(ctx context.Context, names []string) (FilesCompare
 		if !named {
 			continue
 		}
-		footer, err := fileread.ReadFooter(ctx, l.source.db, fileread.DataFile{Name: f.Name, Path: l.source.path(f.Name), Size: f.Size})
+		place, err := l.placeOf(ctx, f)
+		if err != nil {
+			return FilesCompared{}, err
+		}
+		footer, err := fileread.ReadFooter(ctx, l.source.db, fileread.DataFile{Name: f.Name, Path: place, Size: f.Size})
 		if err != nil {
 			return FilesCompared{}, err
 		}

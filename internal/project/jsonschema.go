@@ -73,6 +73,15 @@ func (g *schemaGen) source(kind string) (map[string]any, error) {
 		return out, nil
 	case SourceLocal:
 		return g.object(reflect.TypeFor[LocalSource](), "A local file source"), nil
+	case SourceSFTP:
+		out := g.object(reflect.TypeFor[SFTPSource](), "An SFTP file source")
+		// One login, and one way to check the server's host key.
+		out["allOf"] = []any{
+			map[string]any{"oneOf": oneKeyOf("password", "private_key")},
+			map[string]any{"oneOf": oneKeyOf("host_key", "known_hosts", "trust_host_key")},
+		}
+		out["dependentRequired"] = map[string]any{"private_key_passphrase": []any{"private_key"}}
+		return out, nil
 	}
 	return nil, &UnnamedKindError{Switch: "the schema of a source file", Kind: kind}
 }
@@ -83,6 +92,7 @@ var enums = map[string][]string{
 	"SQLServerSource.Type": {SourceSQLServer},
 	"SSASSource.Type":      {SourceSSAS},
 	"LocalSource.Type":     {SourceLocal},
+	"SFTPSource.Type":      {SourceSFTP},
 
 	"OracleSource.NativeEncryption": NativeLevels,
 	"OracleSource.DataIntegrity":    NativeLevels,
