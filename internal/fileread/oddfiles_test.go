@@ -98,6 +98,7 @@ func TestAnOddFileThatCanBeReadIs(t *testing.T) {
 		"a header and no rows":            {"a,b", fileread.CSVKeys{}, two, nil},
 		"no bytes and no header":          {"", none, []fileread.Column{at(1, "a nvarchar(20)")}, nil},
 		"skipped lines only, no header":   {"made today\n", fileread.CSVKeys{NoHeader: true, SkipRows: 1}, []fileread.Column{at(1, "a nvarchar(20)")}, nil},
+		"spaces around a quoted value":    {"a, \"b\" \n \"1\" , 2 \n", fileread.CSVKeys{}, two, []string{`"1" | " 2 "`}},
 		"a number sign is no comment":     {"a,b\n#1,2\n", fileread.CSVKeys{}, two, []string{`"#1" | "2"`}},
 		"a header of a row's own numbers": {"1,2\n1,2\n", none, []fileread.Column{at(2, "b int")}, []string{"2", "2"}},
 	} {

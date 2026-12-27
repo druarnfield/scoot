@@ -20,11 +20,12 @@ import (
 )
 
 // The CSV format reader (ADR 0025). DuckDB reads every field as text, with
-// nothing sniffed: how the file is written and its columns are all given. Its declared
-// columns go by position and never look at the header, so the header is read
-// first, by scoot's own scan of the file, and each listed column found in
-// it. The scan then goes on beside DuckDB's read to the file's end: it says
-// which record is malformed, and holds DuckDB to its count of them (#402).
+// nothing sniffed: how the file is written and its columns are all given.
+// Its declared columns go by position and never look at the header, so the
+// header is read first, by scoot's own scan of the file, and each listed
+// column found in it. The scan then goes on beside DuckDB's read to the
+// file's end: it says which record is malformed, and holds DuckDB to its
+// count of them (#402).
 //
 // The rows cross in batches both ways (#430). DuckDB's text is taken a chunk
 // at a time and read where DuckDB holds it; each chunk is converted into one

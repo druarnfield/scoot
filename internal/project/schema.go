@@ -315,10 +315,10 @@ type Texts []string
 
 func (t *Texts) decodeNode(d *decoder, n *yaml.Node, key string) bool {
 	items := []*yaml.Node{n}
-	switch {
-	case n.Kind == yaml.SequenceNode:
+	switch n.Kind {
+	case yaml.SequenceNode:
 		items = n.Content
-	case n.Kind == yaml.MappingNode:
+	case yaml.MappingNode:
 		d.add(at(n), "%s: expected a string or a list of them, found %s", key, describe(n))
 		return false
 	}

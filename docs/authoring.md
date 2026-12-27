@@ -133,6 +133,7 @@ wallet: /certs/oracle-wallet
 | `source` | Required; must match a file in `sources/` |
 | `table`, `query`, `query_file`, `files` | Exactly one. `table` is the source object; `query` is inline SQL; `query_file` is a path under `queries/` ending `.sql`; `files` is the data file a pipeline reads from a file source, and no other source takes it. See [Files](#files) |
 | `format` | Required with `files`, an error otherwise: `csv` |
+| `csv` | Optional, `format: csv` only: how the files are written. [The csv block](#the-csv-block) |
 | `target` | Required: `schema.table`, or `database.schema.table` used as written in every environment. A two-part name uses the environment's default database |
 | `strategy` | Required, no default: `full`, `append`, `group_replace` or `merge` |
 | `group_by` | Required for group replace, an error otherwise |
@@ -712,7 +713,7 @@ columns:
 - **`files` is the file's name under the root,** or a pattern that picks several ([below](#picking-files-by-a-pattern)), with `/` between folders on every machine, and its case counts. It never starts with `/` and never holds `..`. Each run reads every matching file whole, and under `full` what they hold is what the target holds afterwards.
 - **`format` is compulsory** and is never taken from the file's ending.
 - **`columns` is every column the pipeline loads,** in the order the target has them. Each entry gives a type from [the list a column override takes](#column-overrides), as the type alone or as `{type: ..., nullable: false}`. A column is nullable unless it says otherwise. `binary`, `varbinary` and, for now, `uniqueidentifier` are refused.
-- **A column is found by its header's name,** so a file whose columns move still loads. A name matches its header whatever the case, with a space, a line break, `-` and `/` in either read as `_`: `order_no` finds `Order No` and `ORDER-NO`. A column of the file that is not listed is not loaded. A listed column the file lacks fails the pipeline run, naming the data file, and so does a listed name that two of the file's columns have.
+- **A column is found by its header's name,** so a file whose columns move still loads. A name matches its header whatever the case, with a space, a line break, `-` and `/` in either read as `_`: `order_no` finds `Order No` and `ORDER-NO`. A column of the file that is not listed is not loaded. A listed column the file lacks fails the pipeline run, naming the data file, and so does a listed name that two of the file's columns have. [Finding a column](#finding-a-column-in-a-csv-file) has the keys for a file these rules do not suit.
 
 ### Picking files by a pattern
 
@@ -744,7 +745,7 @@ There is nothing else: no character classes, no list of alternatives and no regu
 
 ### How a CSV file is read
 
-The first record is the header. Fields are separated by commas, a field may be in double quotes, and a quote inside one is written twice. A UTF-8 byte-order mark is dropped, and a line break or a comma inside quotes is part of the value. Nothing is guessed from the file: every field is read as text, and scoot converts each to its column's type by the rules below. A row with too many or too few fields fails the pipeline run.
+Nothing is guessed from the file. How it is split into records and fields is what [the csv block](#the-csv-block) says, or that block's defaults; every field is then read as text, and scoot converts each to its column's type by the rules below.
 
 | A column of type | Takes |
 |---|---|
@@ -760,6 +761,74 @@ The first record is the header. Fields are separated by commas, a field may be i
 - **A value that does not fit fails the pipeline run,** and the target is left untouched. Every column of every file is converted first, so one run tells you all of it: for each file and column how many values did not fit, and the first five by their data file, their record, the value and the reason. Past five files with such values the rest are counted. Records are counted from 1 below each file's header.
 
 The error holds values from the file, so do not paste it into a tracker when the file's data is not yours to share.
+
+### The csv block
+
+```yaml
+source: sales_share
+files: exports/orders-*.csv.gz
+format: csv
+csv:
+  delimiter: ";"
+  skip_rows: 2
+  encoding: latin-1
+target: staging.orders
+strategy: full
+columns:
+  order_no: nvarchar(20)
+  net: {type: "decimal(18,2)", header: ["Net*", "Total ?"]}
+  memo: {type: nvarchar(200), column: 7}
+  discount: {type: int, optional: true}
+```
+
+Each key has a fixed default, so one left out is not a guess.
+
+| Key | Default | Rule |
+|---|---|---|
+| `delimiter` | `,` | One character, or the word `tab` |
+| `quote` | `"` | One ASCII character, or the word `none` where a quote is a character like any other |
+| `escape` | the quote, doubled | What stands before a quote that is part of a quoted value: one ASCII character, such as `"\\"` |
+| `header_rows` | `1` | `1`, or `0` for a file with no header. A header is never several rows |
+| `skip_rows` | `0` | How many lines stand above the header. A blank one counts, and a quote in one means nothing |
+| `encoding` | `utf-8` | `utf-8`, `utf-16` or `latin-1`. Any other is refused |
+
+There is no key for comments, for the longest line or for trimming. A file whose name ends in `.gz` or `.zst`, in any case, is decompressed as it is read.
+
+#### Finding a column in a CSV file
+
+| Key of an entry | Rule |
+|---|---|
+| `header` | What the column's header reads, where that is not its name: a text, a pattern, or a list of either. `*` is any run of characters, `?` is one, and `~` before `*`, `?` or `~` makes it that character. Case, spaces, line breaks, `-` and `/` count for as little as they do in a name |
+| `column` | The column's place in the file, from 1. Beside a header, both must hold |
+| `optional` | `true`: a file may lack the column, which is then NULL |
+
+- **`column` says which of two columns of one name is meant,** and reads a column that has no header. Where the column at that place has another header, the pipeline run fails.
+- **With `header_rows: 0` every entry needs `column`,** and none may give `header`.
+- **`optional` covers a column that is not there,** not one that has moved: a header found at another place than `column` says fails all the same.
+
+#### Files that are odd, and files that fail
+
+These are read:
+
+- a byte-order mark, which is dropped;
+- lines that end in LF or in CRLF, and any line break, delimiter or doubled quote inside quotes;
+- blank lines, which are passed over and not counted as records. In a file of one column a line with no value is a blank line; write `""` for an empty text;
+- empty fields past the last header, which are passed over;
+- spaces around a quoted value, which are not part of it. Spaces in a value with no quotes are;
+- a header and no rows, which is a good file of no rows. So is a file of no bytes under `header_rows: 0`.
+
+These fail the pipeline run with the target untouched. The error names the data file and, where the fault is in one, the record, counted from 1 below the header:
+
+- a record with more or fewer fields than the header, or than the first record where there is no header;
+- a quote that is never closed, and text after a closing quote;
+- a byte that is not in the declared encoding, also in a column you do not load. Latin-1 has nothing at `0x80` to `0x9f`, so a file in Windows-1252 fails at its first euro sign or curly quote: have it written as UTF-8;
+- a file that mixes LF and CRLF outside quotes;
+- a UTF-16 file with the high byte of each character first (big-endian) and no byte-order mark. With the mark it is read;
+- a file of no bytes that should have a header, and one with fewer lines than `skip_rows`;
+- a compressed file that is damaged or cut short;
+- a record of more than 2,000,000 bytes.
+
+No key drops, pads or sets aside such a record. A CSV file with no compression that was cut short at the end of a line cannot be told from a whole one.
 
 ## Previewing and checking
 
