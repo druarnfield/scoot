@@ -14,6 +14,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -37,7 +38,16 @@ type Column struct {
 	// list of types scoot can write.
 	Type     string
 	Nullable bool
+	// Keys are the column's own keys of how its values are written.
+	Keys Keys
 }
+
+// Keys are a column's own keys of the conversion, and Block those given once
+// in the format's block for every column (ADR 0026).
+type (
+	Keys  = conversion.Keys
+	Block = conversion.Block
+)
 
 // DataFile is one data file of a file set.
 type DataFile struct {
@@ -65,6 +75,8 @@ type Read struct {
 	Format string
 	// Columns are every column the extract has, in its order.
 	Columns []Column
+	// Block are the conversion's keys of the format's block.
+	Block Block
 	// Files are the file set, in the order they are read.
 	Files []DataFile
 	// FileFinished, when set, is told of each data file read to its end. It
@@ -74,14 +86,62 @@ type Read struct {
 
 // MisfitError is the failure of a read some of whose values do not fit the
 // types their columns declare. It reports every column, across the whole
-// file set.
+// file set: for each, how many values did not fit and the first of them in
+// the order of the files.
 type MisfitError struct {
 	// Values is how many values did not fit.
 	Values int64
-	report string
+	// Files is how many data files were read, and File the first's name.
+	Files int
+	File  string
+	// Columns are the columns some value did not fit, in the pipeline's
+	// order.
+	Columns []ColumnMisfits
 }
 
-func (e *MisfitError) Error() string { return e.report }
+// ColumnMisfits are the values of one column that did not fit.
+type ColumnMisfits struct {
+	// Name is the column's name and Type its declared type.
+	Name, Type string
+	conversion.Misfits
+}
+
+func (e *MisfitError) Error() string {
+	reports := make([]string, len(e.Columns))
+	for i, c := range e.Columns {
+		reports[i] = conversion.Report(c.Name, c.Type, c.Misfits)
+	}
+	of, its := "the data file "+e.File, "its columns declare"
+	if e.Files > 1 {
+		of, its = "the "+numtext.Count(int64(e.Files), "data file")+" read", "their columns declare"
+	}
+	does := "do"
+	if e.Values == 1 {
+		does = "does"
+	}
+	return fmt.Sprintf("%s of %s %s not fit the types %s. %s",
+		numtext.Count(e.Values, "value"), of, does, its, strings.Join(reports, " "))
+}
+
+// Add adds the values that did not fit of a read of the same columns, of
+// data files that follow this one's in the file set.
+func (e *MisfitError) Add(next *MisfitError) {
+	e.Values += next.Values
+	e.Files += next.Files
+	if e.File == "" {
+		e.File = next.File
+	}
+	for _, c := range next.Columns {
+		at := slices.IndexFunc(e.Columns, func(held ColumnMisfits) bool { return held.Name == c.Name })
+		if at < 0 {
+			// Its place among the columns is not known here: the first
+			// read to report a column puts it after those before it.
+			e.Columns = append(e.Columns, ColumnMisfits{Name: c.Name, Type: c.Type})
+			at = len(e.Columns) - 1
+		}
+		e.Columns[at].Add(c.Misfits)
+	}
+}
 
 // Into reads every data file of the set into a new DuckDB table and returns
 // how many rows it read. The table's columns are the declared ones, each of
@@ -99,7 +159,7 @@ func (r Read) Into(ctx context.Context, db *duck.DB, duckTable string) (int64, e
 	converted := make([]*conversion.Column, len(r.Columns))
 	selected := make([]string, len(r.Columns))
 	for i, c := range r.Columns {
-		column, err := conversion.NewColumn(conversion.Spec{Type: c.Type})
+		column, err := conversion.NewColumn(conversion.Spec{Type: c.Type, NotNull: !c.Nullable, Keys: c.Keys, Block: r.Block})
 		if err != nil {
 			return 0, fmt.Errorf("column %s: %w", c.Name, err)
 		}
@@ -176,31 +236,19 @@ func hand(b *tablefunc.Batch, at int, c *conversion.Column) {
 // misfits is the failure of the columns' values that did not fit, or nil
 // when every value fitted.
 func misfits(files []DataFile, columns []Column, converted []*conversion.Column) error {
-	var total int64
-	var reports []string
+	failure := &MisfitError{Files: len(files), File: files[0].Name}
 	for i, c := range converted {
-		count, _ := c.Misfits()
+		count, first := c.Misfits()
 		if count == 0 {
 			continue
 		}
-		total += count
-		reports = append(reports, c.Report(columns[i].Name))
+		failure.Values += count
+		failure.Columns = append(failure.Columns, ColumnMisfits{
+			Name: columns[i].Name, Type: c.Type(), Misfits: conversion.Misfits{Count: count, First: first},
+		})
 	}
-	if total == 0 {
+	if failure.Values == 0 {
 		return nil
 	}
-	of := "the data file " + files[0].Name
-	if len(files) > 1 {
-		of = "the " + numtext.Count(int64(len(files)), "data file") + " read"
-	}
-	its := "its columns declare"
-	if len(files) > 1 {
-		its = "their columns declare"
-	}
-	does := "do"
-	if total == 1 {
-		does = "does"
-	}
-	return &MisfitError{Values: total, report: fmt.Sprintf("%s of %s %s not fit the types %s. %s",
-		numtext.Count(total, "value"), of, does, its, strings.Join(reports, " "))}
+	return failure
 }

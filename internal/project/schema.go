@@ -221,6 +221,8 @@ type PipelineFile struct {
 	// NoFiles is ok where no matching file is a success that changes
 	// nothing; without it, it is a failure.
 	NoFiles string `yaml:"no_files"`
+	// CSV is the block of a pipeline that reads CSV files.
+	CSV *CSV `yaml:"csv"`
 	// Language is the language of an SSAS pipeline's statement, dax or mdx.
 	Language string `yaml:"language"`
 	// Target is schema.table or database.schema.table, as written.
@@ -274,6 +276,21 @@ type Chunks struct {
 	QueryFile string   `yaml:"query_file" pattern:"\\.(dax|mdx)$"`
 }
 
+// CSV is a pipeline's `csv` block: how its CSV files are written.
+type CSV struct {
+	Fields `yaml:"-"`
+
+	// The conversion's keys (ADR 0026), given once for every column. A
+	// column's own key replaces the block's.
+	DecimalMark   string   `yaml:"decimal_mark"`
+	ThousandsMark string   `yaml:"thousands_mark"`
+	Negative      []string `yaml:"negative"`
+	Symbols       []string `yaml:"symbols"`
+	Formats       []string `yaml:"formats"`
+	// NullWords are the texts that are NULL in every column.
+	NullWords []string `yaml:"null_words"`
+}
+
 // ColumnOverride is one entry of a pipeline's `columns`: a type, a
 // nullability, or both. On a pipeline that reads data files the entries are
 // every column it loads, and one may be written as its type alone.
@@ -284,6 +301,19 @@ type ColumnOverride struct {
 	// types scoot can write.
 	Type     string `yaml:"type"`
 	Nullable bool   `yaml:"nullable"`
+
+	// The conversion's keys (ADR 0026): how the column's values are written
+	// in a data file. Only a pipeline that reads data files takes them.
+	DecimalMark   string   `yaml:"decimal_mark"`
+	ThousandsMark string   `yaml:"thousands_mark"`
+	Negative      []string `yaml:"negative"`
+	Symbols       []string `yaml:"symbols"`
+	Percent       bool     `yaml:"percent"`
+	Duration      string   `yaml:"duration"`
+	Formats       []string `yaml:"formats"`
+	Yes           []string `yaml:"yes"`
+	No            []string `yaml:"no"`
+
 	// short says the entry was written as its type alone.
 	short bool
 }

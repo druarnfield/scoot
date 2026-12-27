@@ -2,6 +2,9 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "dependentRequired": {
+    "csv": [
+      "files"
+    ],
     "except": [
       "files"
     ],
@@ -117,18 +120,118 @@
           },
           {
             "additionalProperties": false,
+            "dependentRequired": {
+              "no": [
+                "yes"
+              ],
+              "yes": [
+                "no"
+              ]
+            },
             "minProperties": 1,
             "properties": {
+              "decimal_mark": {
+                "type": "string"
+              },
+              "duration": {
+                "enum": [
+                  "hours",
+                  "minutes",
+                  "seconds",
+                  "days"
+                ],
+                "type": "string"
+              },
+              "formats": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "negative": {
+                "items": {
+                  "enum": [
+                    "brackets",
+                    "trailing_minus"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "no": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
               "nullable": {
                 "type": "boolean"
               },
+              "percent": {
+                "type": "boolean"
+              },
+              "symbols": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "thousands_mark": {
+                "type": "string"
+              },
               "type": {
                 "type": "string"
+              },
+              "yes": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
               }
             },
             "type": "object"
           }
         ]
+      },
+      "type": "object"
+    },
+    "csv": {
+      "additionalProperties": false,
+      "properties": {
+        "decimal_mark": {
+          "type": "string"
+        },
+        "formats": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "negative": {
+          "items": {
+            "enum": [
+              "brackets",
+              "trailing_minus"
+            ],
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "null_words": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "symbols": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "thousands_mark": {
+          "type": "string"
+        }
       },
       "type": "object"
     },

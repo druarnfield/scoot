@@ -159,7 +159,7 @@ func (r *csvReader) convert(to *tablefunc.Batches, columns []*conversion.Column)
 				if field, there := text[i].At(row); there {
 					column.Field(field, at)
 				} else {
-					column.Null()
+					column.Absent(at)
 				}
 				hand(b, i, column)
 			}

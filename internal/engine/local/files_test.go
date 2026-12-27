@@ -263,16 +263,17 @@ func TestAListedColumnTheDataFileLacksFailsTheRunNamingTheFile(t *testing.T) {
 	}
 }
 
-// A NULL in a column declared nullable: false is the check before writing's
-// to find, as for any pipeline.
-func TestAnEmptyValueInAColumnThatIsNotNullableFailsTheCheck(t *testing.T) {
+// A NULL in a column declared nullable: false is the conversion's to find,
+// in the extract stage: the check before writing cannot name a record (spec
+// #394, section 25; ADR 0026).
+func TestAnEmptyValueInAColumnThatIsNotNullableFailsTheExtractNamingItsRecord(t *testing.T) {
 	t.Parallel()
 	f := testdb.New(t)
 	s := newShare(t, f, "orders.csv")
 	s.put(t, "orders.csv", "Order No,Units,Net,Paid,Ordered On,Packed At\nA-0001,5,,yes,2026-11-02,2026-11-03 14:05:00\n")
-	message := fileRunFailed(t, first(s.run(t)), engine.FailCheckFailed)
-	if !strings.Contains(message, "net") || !strings.Contains(message, "NULL") {
-		t.Errorf("the failure is %s\nwant it to say that net holds a NULL", message)
+	message := fileRunFailed(t, first(s.run(t)), engine.FailExtractFailed)
+	if want := "net: 1 value does not fit decimal(18,2). orders.csv, record 1: there is no value, and the column is declared nullable: false."; !strings.Contains(message, want) {
+		t.Errorf("the failure is\n  %s\nwant it to say\n  %s", message, want)
 	}
 	if exists(t, f, "orders") {
 		t.Error("the target was created")

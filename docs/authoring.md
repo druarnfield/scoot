@@ -711,7 +711,7 @@ columns:
 
 - **`files` is the file's name under the root,** or a pattern that picks several ([below](#picking-files-by-a-pattern)), with `/` between folders on every machine, and its case counts. It never starts with `/` and never holds `..`. Each run reads every matching file whole, and under `full` what they hold is what the target holds afterwards.
 - **`format` is compulsory** and is never taken from the file's ending.
-- **`columns` is every column the pipeline loads,** in the order the target has them. Each entry gives a type from [the list a column override takes](#column-overrides), as the type alone or as `{type: ..., nullable: false}`. A column is nullable unless it says otherwise. `binary`, `varbinary` and, for now, `uniqueidentifier` are refused.
+- **`columns` is every column the pipeline loads,** in the order the target has them. Each entry gives a type from [the list a column override takes](#column-overrides), as the type alone or as `{type: ..., nullable: false}`. A column is nullable unless it says otherwise. `binary` and `varbinary` are refused. An entry may also say how the column's values are written ([below](#how-a-columns-values-are-written)).
 - **A column is found by its header's name,** so a file whose columns move still loads. A name matches its header whatever the case, with a space, a line break, `-` and `/` in either read as `_`: `order_no` finds `Order No` and `ORDER-NO`. A column of the file that is not listed is not loaded. A listed column the file lacks fails the pipeline run, naming the data file, and so does a listed name that two of the file's columns have.
 
 ### Picking files by a pattern
@@ -758,20 +758,69 @@ A folder that gains a file a day needs nothing declared: under `strategy: append
 
 ### How a CSV file is read
 
-The first record is the header. Fields are separated by commas, a field may be in double quotes, and a quote inside one is written twice. A UTF-8 byte-order mark is dropped, and a line break or a comma inside quotes is part of the value. Nothing is guessed from the file: every field is read as text, and scoot converts each to its column's type by the rules below. A row with too many or too few fields fails the pipeline run.
+The first record is the header. Fields are separated by commas, a field may be in double quotes, and a quote inside one is written twice. A UTF-8 byte-order mark is dropped, and a line break or a comma inside quotes is part of the value. Nothing is guessed from the file: every field is read as text, and scoot converts each to its column's type by the rules below. This is what a column takes with nothing more declared; anything else needs a key ([below](#how-a-columns-values-are-written)). A row with too many or too few fields fails the pipeline run.
 
 | A column of type | Takes |
 |---|---|
 | `char`, `varchar`, `nchar`, `nvarchar` | The text as written, spaces kept. One longer than the type fails |
-| `tinyint`, `smallint`, `int`, `bigint`, `decimal`, `numeric`, `money`, `smallmoney`, `float`, `real` | Digits, a `-` or `+` before them, one `.` as the decimal mark with a digit on each side, and an exponent: `-1204.5`, `1.5E-7`. Nothing else: no thousands mark, no currency sign, no brackets, no `%` |
+| `tinyint`, `smallint`, `int`, `bigint`, `decimal`, `numeric`, `money`, `smallmoney`, `float`, `real` | Digits, a `-` or `+` before them, one `.` as the decimal mark, and an exponent: `-1204.5`, `.5`, `1.5E-7`. A space may follow the sign. Nothing else without a key: no thousands mark, no currency sign, no brackets, no `%` |
 | `date`, `datetime2(n)`, `datetime`, `smalldatetime`, `time(n)` | ISO text: `2026-12-27`, `2026-12-27 14:05:00`, with a `T` in place of the space if you like, and `14:05`. A closing `Z` is allowed and changes nothing. A time zone offset is refused |
 | `bit` | `true`, `false`, `yes`, `no`, `y`, `n`, `1` or `0`, in any case |
+| `uniqueidentifier` | Text in the form `8-4-4-4-12`, in either case and without braces: `0f8fad5b-d9cb-469f-a165-70867728950e` |
 
 - **An empty value with no quotes is NULL.** A quoted empty value, or one of spaces only, is empty text in a text column and NULL in any other.
 - **A number, a date and a yes or no ignore the spaces around them.** Text does not.
 - **A decimal with more places than its column rounds half away from zero.** A whole-number column takes only a whole value: `1.0` and `1E3` fit, `1.6` does not. A value out of the type's range fails.
 - **A `date` column drops a time,** a `time` column refuses a date, and a fraction of a second is read to seven digits and kept to six.
-- **A value that does not fit fails the pipeline run,** and the target is left untouched. Every column of every file is converted first, so one run tells you all of it: for each file and column how many values did not fit, and the first five by their data file, their record, the value and the reason. Past five files with such values the rest are counted. Records are counted from 1 below each file's header.
+- **A value that does not fit fails the pipeline run,** and the target is left untouched ([below](#the-report-of-values-that-do-not-fit)).
+
+### How a column's values are written
+
+A file that writes `1.204,50`, `(9.00)`, `03/04/2026` or `J` says so in the pipeline, on the column or once for every column in the `csv` block. Scoot never takes such a value unasked: `1,200` is 1.2 in half of Europe.
+
+```yaml
+csv:
+  decimal_mark: ","
+  thousands_mark: "."
+  formats: [d/M/yyyy, "d/M/yyyy H:mm"]
+  null_words: ["-", n/a]
+columns:
+  order_no: nvarchar(20)
+  net: {type: "decimal(18,2)", negative: [brackets], symbols: ["£"]}
+  discount: {type: "decimal(9,4)", percent: true}
+  ordered_on: date
+  paid: {type: bit, yes: [J, ja], no: [N, nein]}
+  worked: {type: "decimal(9,2)", duration: hours}
+```
+
+| Key | On a column of | Meaning |
+|---|---|---|
+| `decimal_mark` | a number | The one character before the fraction, in place of `.` |
+| `thousands_mark` | a number | The one character between groups of three digits. It is taken only between groups of three, and grouped digits do not start with a `0`: `1,20` and `0,123` fail. `" "` is also the no-break and the narrow no-break space |
+| `negative` | a number | A list of `brackets`, for `(9.00)`, and `trailing_minus`, for `9.00-`. A leading `-` is always taken |
+| `symbols` | a number | A list of texts, such as `"£"` or `USD`, one of which is removed from either end, inside or outside the sign or the brackets: `-£5.00`, `£-5.00`, `(£5.00)` and `5.00 USD`. One that is not listed is never removed |
+| `percent: true` | a number | `15%` is 0.15, and `0.15` is still 0.15 |
+| `duration` | a number | `hours`, `minutes`, `seconds` or `days`. The text is read as `h:mm` or `h:mm:ss`, with a leading `-` and a fraction of a second allowed, and lands in that unit: `36:30` is 36.5 hours. A whole-number column takes only a whole number of the unit. Such a column takes no plain number and none of the keys above |
+| `formats` | a date or a time | A list of the ways the value is written besides ISO text, in the letters of T-SQL's `FORMAT()` (below) |
+| `yes`, `no` | `bit` | The words for each, in any case. Given together, they replace the whole set, `1` and `0` included, and share no word |
+| `null_words` | the `csv` block only | Texts that are NULL in every column, matched before anything else, with the spaces around them ignored and in any case. Not empty text, which is NULL already |
+
+- **`decimal_mark`, `thousands_mark`, `negative`, `symbols` and `formats` may be given in the `csv` block,** for every column whose type takes them. A column's own key replaces the block's and does not add to it: `symbols: []` on a column takes none. A format with no date is passed over by a date column, and one with a date by a `time` column.
+- **In a number a space may stand between any two of its pieces** (sign, bracket, symbol, percent sign, digits) and never inside the digits: `£ 124.00`, `15 %` and `( 5.00 )` fit where their keys are declared.
+- **The letters of a format** are `d dd ddd dddd M MM MMM MMMM yy yyyy H HH h hh m mm s ss tt` and `f` to `fffffff`. `d`, `M`, `H`, `h`, `m` and `s` take one digit or two, and the doubled letters exactly two. `yy` is 20xx from 00 to 49 and 19xx from 50 to 99. `MMM`, `MMMM`, `ddd`, `dddd` and `tt` are English and ignore case; `MMM` is the three letters only, so `Sept` fails, and a weekday's name must agree with the date. `h` goes with `tt`, and `H` is the hour of 24. Any other text stands for itself, and letters go in quotes or after a backslash: `yyyy-MM-dd'T'HH:mm`.
+- **A value that fits two formats with different results fails.** The order of the list never decides: under `[d/M/yyyy, M/d/yyyy]`, `27/12/2026` loads and `03/04/2026` fails. ISO text is always taken beside the formats, and counts as one of them.
+- **`validate` refuses** a key on a column whose type cannot take it; a mark of more or less than one character; a `thousands_mark` equal to the decimal mark; `symbols: ["%"]`, for which there is `percent: true`; `yes` without `no`, or a word in both; an empty null word; and a format with a letter that is not known, with a time zone offset (`z`, `K`), with two runs of digits and nothing between them where the first may be one digit or two (`Hmm`, `dMyyyy`), or with part of a date and not its day, month and year (`MMM yyyy`): scoot invents no day.
+
+### The report of values that do not fit
+
+A pipeline run converts every column of every file of the file set before it fails, so one run tells you all of it. For each column it gives how many values did not fit and the first five in the order of the files, each by its data file, its record, the value and the reason. Records are counted from 1 below each file's header.
+
+```
+3 values of the 2 data files read do not fit the types their columns declare. net: 2 values do not fit decimal(18,2). sales-11.csv, record 42: "1,204.50" is not a number written as digits, with a sign before them, one point and an exponent at most; declare thousands_mark: ",". sales-12.csv, record 7: "(9.00)" is in brackets; declare negative: [brackets]. ordered_on: 1 value does not fit date. sales-11.csv, record 3: "03/04/2026" is not ISO text, as 2026-12-27, 2026-12-27 14:05:00 and 14:05 are; declare formats: ["d/M/yyyy"] or formats: ["M/d/yyyy"].
+```
+
+- **Where a key would have made the value fit, the message names it,** after `declare`. Scoot finds it by reading the value again with the key, so a key is named only when it works. Where two would, both are named with `or` between them, and which is right is yours to say: `03/04/2026` is a day in March or in April.
+- **A value longer than its column, or outside its type's range, is reported here** with the rest, and so is a NULL in a column declared `nullable: false`: an empty value, a null word, or a value of spaces. The check before writing cannot name a record, so these are found while the file is read.
 
 The error holds values from the file, so do not paste it into a tracker when the file's data is not yours to share.
 

@@ -108,13 +108,11 @@ func TestWhatDoesNotFitInAFileOfManyBatchesIsCountedWholeAndItsFirstFiveAreTheFi
 	}
 	for _, want := range []string{
 		"8,998 values of the 2 data files read do not fit the types their columns declare",
-		`units: 260 values do not fit smallint. 2026/orders-11.csv, record 1000: "u1000" is not a number written as digits, with a sign before them, one point and an exponent at most; ` +
-			`2026/orders-11.csv, record 2000: "u2000" is not a number written as digits, with a sign before them, one point and an exponent at most; ` +
-			`2026/orders-11.csv, record 3000: "u3000" is not a number written as digits, with a sign before them, one point and an exponent at most; ` +
-			`2026/orders-11.csv, record 4000: "u4000" is not a number written as digits, with a sign before them, one point and an exponent at most; ` +
-			`2026/orders-11.csv, record 5000: "u5000" is not a number written as digits, with a sign before them, one point and an exponent at most; and 255 more.`,
+		`units: 260 values do not fit smallint. 2026/orders-11.csv, record 1000: "u1000" is not a number written as digits, with a sign before them, one point and an exponent at most; declare symbols: ["u"]. ` +
+			`2026/orders-11.csv, record 2000: "u2000" is not a number`,
+		`2026/orders-11.csv, record 5000: "u5000" is not a number written as digits, with a sign before them, one point and an exponent at most; declare symbols: ["u"]. And 255 more.`,
 		`day: 8738 values do not fit date. 2026/orders-11.csv, record 1500: "d1500" is not ISO text`,
-		`; 2026/orders-11.csv, record 7500: "d7500" is not ISO text, as 2026-12-27, 2026-12-27 14:05:00 and 14:05 are; and 8733 more.`,
+		`. 2026/orders-11.csv, record 7500: "d7500" is not ISO text, as 2026-12-27, 2026-12-27 14:05:00 and 14:05 are. And 8733 more.`,
 	} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the error lacks\n  %s\nit is\n  %v", want, err)

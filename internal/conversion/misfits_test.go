@@ -47,7 +47,7 @@ func TestTheMisfitsOfBatchesConvertedApartAreReportedInTheOrderOfTheFile(t *test
 		}
 	}
 	want := `units: 120 values do not fit int. 2026/orders.csv, record 1: "x1" is not a number`
-	if got := whole.Report("units"); !strings.HasPrefix(got, want) || !strings.HasSuffix(got, "; and 115 more.") {
+	if got := whole.Report("units"); !strings.HasPrefix(got, want) || !strings.HasSuffix(got, ". And 115 more.") {
 		t.Errorf("the report is\n%s\nwant it to start\n%s\nand to end with the 115 more", got, want)
 	}
 }

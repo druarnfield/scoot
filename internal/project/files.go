@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/druarnfield/scoot/internal/conversion"
 	"github.com/druarnfield/scoot/internal/definition"
 	"github.com/druarnfield/scoot/internal/filepattern"
 )
@@ -99,7 +100,7 @@ func (c check) noFiles(file *PipelineFile, source *Source) {
 		c.add(file.At("files"), "files: only a file source takes files, and %s is of type %s", source.Name, source.Type)
 		return
 	}
-	for _, key := range []string{"format", "except", "no_files"} {
+	for _, key := range []string{"format", "except", "no_files", "csv"} {
 		if file.seen[key] {
 			c.add(file.At(key), "%[1]s: only a pipeline that gives files takes %[1]s", key)
 		}
@@ -158,20 +159,50 @@ func (c check) fileColumns(pipeline *Pipeline) {
 		case !entry.seen["type"]:
 			c.add(entry.Pos(), "%s: a column of a %s file needs a type", name, file.Format)
 		case entry.Has("type"):
-			c.fileColumnType(entry, file.Format)
+			if c.fileColumnType(entry, file.Format) {
+				c.conversionKeys(entry, conversion.Spec{Type: entry.Type, Keys: entry.conversionKeys(), Block: pipeline.FileBlock()})
+			}
+		}
+	}
+	if file.CSV != nil {
+		for _, p := range conversion.BlockProblems(pipeline.FileBlock()) {
+			c.add(keyAt(&file.CSV.Fields, p), "%s", p.Message)
 		}
 	}
 }
 
-// fileColumnType checks the type of a column read from text.
-func (c check) fileColumnType(entry *ColumnOverride, format string) {
+// conversionKeys checks an entry's own keys of the conversion against its
+// type and the block's keys (ADR 0026).
+func (c check) conversionKeys(entry *ColumnOverride, spec conversion.Spec) {
+	for _, p := range conversion.Problems(spec) {
+		c.add(keyAt(&entry.Fields, p), "%s", p.Message)
+	}
+}
+
+// keyAt is where a problem of the conversion's keys is: at its key, or at
+// the entry of its list.
+func keyAt(fields *Fields, p conversion.Problem) Pos {
+	if p.Item >= 0 {
+		return fields.ItemAt(p.Key, p.Item)
+	}
+	return fields.At(p.Key)
+}
+
+// conversionKeyNames are the keys of the conversion an entry of columns
+// takes, in the order a message lists them.
+var conversionKeyNames = []string{"decimal_mark", "thousands_mark", "negative", "symbols", "percent", "duration", "formats", "yes", "no"}
+
+// fileColumnType checks the type of a column read from text, and says
+// whether it is one.
+func (c check) fileColumnType(entry *ColumnOverride, format string) bool {
 	t, err := definition.ParseWritableType(entry.Type)
 	switch {
 	case err != nil:
 		c.add(entry.At("type"), "type: %v", err)
 	case t.Name == "binary" || t.Name == "varbinary":
 		c.add(entry.At("type"), "type: %s is in no family of types a %s value is read as: binary and varbinary are refused", t, format)
-	case t.Name == "uniqueidentifier":
-		c.add(entry.At("type"), "type: uniqueidentifier is not yet built for a %s column", format)
+	default:
+		return true
 	}
+	return false
 }
