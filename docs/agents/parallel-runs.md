@@ -5,12 +5,13 @@ Read this before launching, or working as, one of several agents that each build
 ## Roles
 
 - **Orchestrator.** Owns the integration branch (`feat/...`) and everything that touches it: every merge, conflict resolution (by a merger agent working in an integration worktree), pushing, and closing tickets. It names the report file and the flake ledger for the run.
-- **Implementer.** Owns one ticket branch (`ticket/<n>-<slug>`) in one worktree and commits there. It finishes on that branch as cut and leaves the merge to the orchestrator: implementers who re-merged a moving integration tip cost hours. It does not push, open pull requests, edit issues, or touch another worktree.
+- **Implementer.** Owns one ticket branch (`ticket/<n>-<slug>`) in one worktree and commits there. It finishes on that branch as cut and leaves the merge to the orchestrator: implementers who re-merged a moving integration tip cost hours. When its branch conflicts with the tip, the orchestrator names one tip and the implementer merges that tip, once, and writes `MERGED <tip>` as the second line of its report: in the run of spec #394 that took minutes where a merger agent, who wrote neither side, took an hour and changed behaviour outside the conflicts. It does not push, open pull requests, edit issues, or touch another worktree.
 
 ## How many at once, and what each owns
 
 - **Three or four implementers at a time.** More than that and the merges cost more than the waiting saved: the orchestrator reads every report, and each landing is a full run.
 - **Each ticket of a batch owns its files.** In the run of spec #321 four of the first eight tickets met in the same four files, two guides, one Go file and one image test, and each merge took a merger agent on the strongest model. Before a batch starts, the orchestrator tells each implementer, in `launch.sh`'s `extra`, which section of a shared guide is its own and that its tests go in a file of their own.
+- **A list every ticket adds a case to is a seam.** A list of source kinds or strategies, `validate`, a generated schema, a contract test, `compose.yaml`: add your case beside the others and change no case that is not yours, so that two tickets merge by keeping both. In the run of spec #394 two source kinds built side by side met in 24 files. The `spec-tickets` skill makes the slots beforehand where it can.
 - **Work without a ticket goes the same way.** The fixes after a review are launched with a name in place of the number, `launch.sh fix <slug> "" "<the task>"`, and landed with `land.sh fix`.
 
 ## Tests
@@ -38,6 +39,11 @@ An implementer ends by writing its report to the file the orchestrator names:
 3. What was built.
 4. How it was verified.
 5. A section headed `Calls made`: every decision taken where the spec was silent or contradicted itself.
+6. A section headed `Rule amendments`, when a rule of the repo did not fit (`docs/agents/amending-rules.md`).
+
+Under "How it was verified", a test is listed as passing only when it was run by its name and seen to pass: a filter such as `-run S3` runs only the tests whose names hold it. In the run of spec #394 a test reported as verified had never run, and failed on the first full run. What was not run is listed as not run.
+
+An implementer that needs the orchestrator before it is done (a push for a measurement on a runner, a container) writes one line to `<n>-ready.md` beside its report and stops. The orchestrator watches for that file, not the pane: a request typed into a pane waited two hours in the run of spec #394.
 
 The orchestrator puts each owner decision to the owner as the report arrives, not in a batch at the end. `land.sh` posts `Owner decisions` and `Calls made` as the closing comment on the ticket, so the decisions are findable from the issue.
 
