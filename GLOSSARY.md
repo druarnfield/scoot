@@ -144,6 +144,10 @@ _Avoid_: Null cell (NULL is what a row is loaded with; a blank cell is what the 
 A text the author lists that stands for no value, such as `-` or `N/A`. A cell or field that reads as one is loaded as NULL, whatever its column's type.
 _Avoid_: Null value, null string, missing marker, sentinel
 
+**Number as shown**:
+The text a stored number makes under its cell's number format, such as `1,200.50` for 1200.5. It is what a text column loads from a cell that holds a number.
+_Avoid_: Displayed value, formatted value, cell text (a cell may hold text of its own)
+
 ### Strategies
 
 **Full**:
