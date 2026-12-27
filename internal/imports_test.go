@@ -108,7 +108,7 @@ var allowed = map[string][]string{
 
 	// extract is the one interface to every source kind, and the one switch
 	// that turns a source declaration into a connected source (ADR 0012).
-	"internal/extract": in("engine", pure, "duck", kinds, "filesource", "filepattern", "fileread"),
+	"internal/extract": in("engine", pure, "duck", kinds, "filesource", "filepattern", "fileread", "fetched"),
 
 	// The file sources (file sources spec #394, section 25). filesource is
 	// the driver interface of the file source kinds, and the local driver:
@@ -120,6 +120,14 @@ var allowed = map[string][]string{
 	// The one suite of list-and-fetch cases every file source kind passes.
 	// Only tests import it.
 	"internal/filesource/drivertest": in("filesource"),
+	// fakesource is a file source in the test's own process, for the faults
+	// of a fetch that no container shows at an exact byte (ADR 0020). Only
+	// tests import it.
+	"internal/filesource/fakesource": in("filesource"),
+	// fetched keeps the folders of fetched copies: each one's lock, the sweep
+	// of those nobody holds, and the free space beside them. It imports the
+	// standard library and the system's calls only.
+	"internal/fetched": {},
 	// sftpsource is the driver of the sftp file source: the only importer of
 	// the SFTP and SSH libraries, and of scoot's own it imports the driver
 	// interface alone. Only extract imports it. sftptest puts the tests'

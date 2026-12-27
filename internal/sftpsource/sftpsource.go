@@ -222,9 +222,20 @@ func (d *Driver) during(ctx context.Context, do func() error) error {
 	case ctx.Err() != nil:
 		return context.Cause(ctx)
 	case err != nil && d.conn.silent.Load():
-		return fmt.Errorf("%s sent nothing for %s, so the connection was taken for lost", d.cfg.Host, silence)
+		return filesource.Lost(&silentError{host: d.cfg.Host, limit: silence})
 	}
 	return err
+}
+
+// silentError is the error of a call that was given up because the server
+// sent nothing for the limit.
+type silentError struct {
+	host  string
+	limit time.Duration
+}
+
+func (e *silentError) Error() string {
+	return fmt.Sprintf("%s sent nothing for %s, so the connection was taken for lost", e.host, e.limit)
 }
 
 // cut closes the socket with no goodbye.
@@ -285,16 +296,20 @@ func (d *Driver) read(ctx context.Context, folder string) ([]os.FileInfo, error)
 	case errors.Is(err, fs.ErrPermission):
 		return nil, failed(PartRoot, err, "%s cannot be listed: %s may not read it", called, d.cfg.User)
 	}
-	return nil, fmt.Errorf("%s cannot be listed: %s", called, d.reason(err))
+	return nil, d.failure(called+" cannot be listed", err)
 }
 
-// reason is a failure of a request in words: a connection that was lost is
-// said to be that, whatever the library wraps it in.
-func (d *Driver) reason(err error) string {
-	if errors.Is(err, sftp.ErrSSHFxConnectionLost) || errors.Is(err, net.ErrClosed) {
-		return "the connection to " + d.cfg.Host + " was lost"
+// failure is a failure of a request in words. A connection that was lost is
+// said to be that, whatever the library wraps it in, and is marked as one
+// (filesource.ErrLost): the call may be made again on a new connection. The
+// library's own error is not in the chain: the end of a stream is under it,
+// and nothing above is to meet that.
+func (d *Driver) failure(what string, err error) error {
+	var network net.Error
+	if errors.Is(err, sftp.ErrSSHFxConnectionLost) || errors.Is(err, net.ErrClosed) || errors.As(err, &network) {
+		return filesource.Lost(fmt.Errorf("%s: the connection to %s was lost", what, d.cfg.Host))
 	}
-	return err.Error()
+	return fmt.Errorf("%s: %s", what, err)
 }
 
 // List lists the files of the prefix's folder, and with deep of every folder
@@ -331,7 +346,7 @@ func (d *Driver) list(ctx context.Context, folder, prefix string, deep bool, out
 			case errors.Is(err, fs.ErrNotExist):
 				continue // a link that leads nowhere is not a file
 			case err != nil:
-				return fmt.Errorf("%s cannot be read: %s", name, d.reason(err))
+				return d.failure(name+" cannot be read", err)
 			case info.IsDir():
 				continue
 			}
@@ -355,6 +370,15 @@ func (d *Driver) list(ctx context.Context, folder, prefix string, deep bool, out
 // error, though the library wraps the end of a stream in it: only a nil
 // error is a whole file.
 func (d *Driver) Fetch(ctx context.Context, name string, into io.Writer) error {
+	err := d.fetch(ctx, name, into)
+	var silent *silentError
+	if errors.As(err, &silent) {
+		return filesource.Lost(fmt.Errorf("%s could not be fetched: %w", name, silent))
+	}
+	return err
+}
+
+func (d *Driver) fetch(ctx context.Context, name string, into io.Writer) error {
 	return d.during(ctx, func() error {
 		file, err := d.client.Open(d.at(name))
 		switch {
@@ -363,13 +387,13 @@ func (d *Driver) Fetch(ctx context.Context, name string, into io.Writer) error {
 		case errors.Is(err, fs.ErrPermission):
 			return fmt.Errorf("%s could not be opened: %s may not read it", name, d.cfg.User)
 		case err != nil:
-			return fmt.Errorf("%s could not be opened: %s", name, d.reason(err))
+			return d.failure(name+" could not be opened", err)
 		}
 		_, err = file.WriteTo(into)
 		// The handle goes with the connection if this fails.
 		_ = file.Close()
 		if err != nil {
-			return fmt.Errorf("%s could not be fetched: %s", name, d.reason(err))
+			return d.failure(name+" could not be fetched", err)
 		}
 		return nil
 	})

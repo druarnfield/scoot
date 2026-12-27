@@ -3,6 +3,7 @@ package extract
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/druarnfield/scoot/internal/fileread"
 	"github.com/druarnfield/scoot/internal/source"
@@ -131,14 +132,20 @@ func (l *listedFiles) compare(ctx context.Context, names []string) (FilesCompare
 	var compared FilesCompared
 	var footers []fileread.Footer
 	_, fileColumns := l.query.ofTheReader(l.parts)
+	var named []ListedFile
 	for _, f := range l.found.FileSet {
-		named := false
-		for _, name := range names {
-			named = named || name == f.Name
+		if slices.Contains(names, f.Name) {
+			named = append(named, f)
 		}
-		if !named {
-			continue
+	}
+	if l.source.local == nil {
+		// Fetched together, so that one listing after them shows that none
+		// changed meanwhile.
+		if err := l.fetchThese(ctx, named); err != nil {
+			return FilesCompared{}, err
 		}
+	}
+	for _, f := range named {
 		place, err := l.placeOf(ctx, f)
 		if err != nil {
 			return FilesCompared{}, err

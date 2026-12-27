@@ -225,3 +225,20 @@ func (l *LocalRoot) list(ctx context.Context, folder, prefix string, deep bool, 
 	}
 	return nil
 }
+
+// ErrLost is in the chain of the error of a call that failed because the
+// connection to the source was lost, or could not carry the call: what a new
+// connection may cure. A fetch that failed with it is tried again on a new
+// connection, from the first byte (ADR 0020). An error of the file itself,
+// one that is gone or may not be read, is not one. A driver marks its
+// library's errors with Lost.
+var ErrLost = errors.New("the connection to the source was lost")
+
+// Lost is err as the error of a lost connection: its text is err's, and
+// ErrLost is in its chain beside it.
+func Lost(err error) error { return &lost{err} }
+
+type lost struct{ err error }
+
+func (l *lost) Error() string   { return l.err.Error() }
+func (l *lost) Unwrap() []error { return []error{ErrLost, l.err} }
