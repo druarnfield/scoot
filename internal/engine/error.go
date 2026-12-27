@@ -45,6 +45,10 @@ const (
 	CodeStateUnwritable        ErrorCode = "state_unwritable"
 	CodeUnknownRun             ErrorCode = "unknown_run"
 	CodeUnknownPipeline        ErrorCode = "unknown_pipeline"
+	// CodePreviewRefused is a preview that cannot be made: the pipeline
+	// reads no data file, its format has no preview, no file matches,
+	// or its source could not be listed.
+	CodePreviewRefused ErrorCode = "preview_refused"
 	// CodeRereadRefused is a reread that is refused as a whole, before the run
 	// starts: beside a full refresh, or with an append pipeline selected.
 	CodeRereadRefused ErrorCode = "reread_refused"

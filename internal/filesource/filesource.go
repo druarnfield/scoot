@@ -12,6 +12,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -44,6 +45,18 @@ type Driver interface {
 	// files of folders below the prefix's own. A folder that is not there
 	// holds no file; a root or a folder that cannot be listed is an error.
 	List(ctx context.Context, prefix string, deep bool) ([]File, error)
+	// Fetch writes one data file's bytes, from its first to its last, to
+	// into: the file by its name under the root, as a listing gives it. An
+	// error is of the file or of reaching it, never of into alone, and says
+	// nothing of how much was written: a fetch that failed is thrown away
+	// whole. No error whose cause is the end of a stream means the file is
+	// whole: only a nil error does.
+	Fetch(ctx context.Context, name string, into io.Writer) error
+	// Close gives up whatever the driver holds on its source. It may be
+	// called while another call is under way, which then fails: that is how
+	// a fetch is stopped. It returns within seconds whatever the source
+	// does, and so does the call it stopped; a second call does nothing.
+	Close() error
 }
 
 // LocalRoot is the driver of a local file source: a folder of this machine,
@@ -69,6 +82,42 @@ func (l *LocalRoot) Stat(name string) (File, error) {
 	}
 	return File{Name: name, Size: info.Size(), Modified: info.ModTime()}, nil
 }
+
+// Fetch reads a data file where it is. Scoot's readers open a local file by
+// its Path; this is the read that takes its hash.
+func (l *LocalRoot) Fetch(ctx context.Context, name string, into io.Writer) error {
+	file, err := os.Open(l.Path(name))
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return fmt.Errorf("%s is no longer there", name)
+	case err != nil:
+		return fmt.Errorf("%s could not be opened: %w", name, cause(err))
+	}
+	defer file.Close()
+	if _, err := io.Copy(into, untilDone{ctx, file}); err != nil {
+		if ctx.Err() != nil {
+			return context.Cause(ctx)
+		}
+		return fmt.Errorf("%s could not be read: %w", name, cause(err))
+	}
+	return nil
+}
+
+// untilDone reads until its context is done.
+type untilDone struct {
+	ctx  context.Context
+	from io.Reader
+}
+
+func (u untilDone) Read(p []byte) (int, error) {
+	if err := u.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return u.from.Read(p)
+}
+
+// Close does nothing: a folder is not held.
+func (l *LocalRoot) Close() error { return nil }
 
 // Check checks that the root exists, is a folder and can be listed.
 func (l *LocalRoot) Check(context.Context) error {

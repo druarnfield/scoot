@@ -152,19 +152,37 @@ type Misfit struct {
 	tried  bool
 }
 
+// Shown is a value as a Misfit keeps it.
+func Shown(raw string) string {
+	s := strings.ToValidUTF8(raw, "\uFFFD")
+	if utf8.RuneCountInString(s) > shownLength {
+		s = string([]rune(s)[:shownLength]) + "..."
+	}
+	return s
+}
+
 func (c *Column) fail(v text, at Place, w why) {
 	c.failed++
 	if len(c.failures) >= Kept {
 		return
 	}
-	s := strings.ToValidUTF8(string(v.raw), "\uFFFD")
-	if utf8.RuneCountInString(s) > shownLength {
-		s = string([]rune(s)[:shownLength]) + "..."
-	}
 	c.failures = append(c.failures, Misfit{
-		File: c.file, Place: at, Value: s, Absent: v.absent, Reason: c.reason(w),
+		File: c.file, Place: at, Value: Shown(string(v.raw)), Absent: v.absent, Reason: c.reason(w),
 		raw: string(v.raw), spaced: v.spaced, why: w,
 	})
+}
+
+// String is the misfit in the words of a report, without its place: the
+// value, why it does not fit, and the key that would have made it.
+func (m Misfit) String() string {
+	said := m.Reason
+	if !m.Absent {
+		said = strconv.Quote(m.Value) + " " + said
+	}
+	if m.Key != "" {
+		said += "; declare " + m.Key
+	}
+	return said
 }
 
 // Report says of a column, by the name its pipeline gives it, how many of
@@ -190,15 +208,7 @@ func Report(name, typ string, m Misfits) string {
 		fmt.Fprintf(&b, "%s: %d values do not fit %s.", name, m.Count, typ)
 	}
 	for _, f := range m.First {
-		fmt.Fprintf(&b, " %s, %s: ", f.File, f.Place)
-		if !f.Absent {
-			b.WriteString(strconv.Quote(f.Value) + " ")
-		}
-		b.WriteString(f.Reason)
-		if f.Key != "" {
-			b.WriteString("; declare " + f.Key)
-		}
-		b.WriteString(".")
+		fmt.Fprintf(&b, " %s, %s: %s.", f.File, f.Place, f)
 	}
 	if more := m.Count - int64(len(m.First)); more > 0 {
 		fmt.Fprintf(&b, " And %d more.", more)

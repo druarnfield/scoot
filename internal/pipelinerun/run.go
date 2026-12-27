@@ -85,6 +85,9 @@ type Request struct {
 	// source that refused the login to one of them is not connected to
 	// again, and the pipeline run fails with the error the first one had.
 	Refused *RefusedLogins
+	// Now is the run's clock, taken once for all its pipelines: what a
+	// settling time is counted back from.
+	Now time.Time
 	// StagePoints is for the crash-safety tests only; it holds nothing in a
 	// released build.
 	StagePoints engine.StagePoints
@@ -112,6 +115,10 @@ type Applied struct {
 	// Newest says the merge kept the newest row of each key, and left the
 	// older versions out.
 	Newest bool
+	// NewerInTarget is how many of the rows left out those are of which the
+	// target holds a newer row of their key: only a merge over data files
+	// that keeps the newest row leaves any out for that.
+	NewerInTarget int64
 	// Files counts the data files read and left out; nil for a pipeline that
 	// reads none.
 	Files *FilesApplied
@@ -279,7 +286,7 @@ func (r *run) stages(ctx context.Context) *failure {
 		conn        *extract.Connection
 		unreachable string
 	)
-	progress := extract.Progress{ChunkFinished: r.chunkFinished, Retried: r.retried, FileFinished: r.fileFinished}
+	progress := extract.Progress{ChunkFinished: r.chunkFinished, Retried: r.retried, FileFinished: r.fileFinished, FilesFetched: r.filesFetched}
 	if succeeded == nil {
 		conn, unreachable = r.connectSource(ctx, progress)
 	}
@@ -291,7 +298,7 @@ func (r *run) stages(ctx context.Context) *failure {
 		Environment: r.Environment, LockWait: r.LockWait, Project: r.Project, StateSchemaExists: true,
 		Pipeline: r.Pipeline, Source: r.Source, Connection: conn, Unreachable: unreachable,
 		Target: target, CreateSchemas: r.CreateSchemas, FullRefresh: r.FullRefresh, Reread: r.Reread, RereadFrom: r.RereadFrom,
-		Sweep: r.Sweep, Succeeded: succeeded, Progress: progress,
+		Sweep: r.Sweep, Succeeded: succeeded, Progress: progress, Now: r.Now,
 	})
 	if err != nil {
 		return r.recordsFailure(err, "could not read what is at %s", target)
@@ -300,7 +307,8 @@ func (r *run) stages(ctx context.Context) *failure {
 	// What the listing of a pipeline that reads data files found is recorded
 	// before anything is done about it, so that it stays however this ends.
 	if files := facts.Input.Source.Files; files != nil {
-		counts := state.FileCounts{Listed: int64(files.Listed), Matched: int64(files.Matched), LeftOut: int64(facts.Input.FileSet().Loaded)}
+		set := facts.Input.FileSet()
+		counts := state.FileCounts{Listed: int64(files.Listed), Matched: int64(files.Matched), LeftOut: int64(set.Loaded + set.Settling)}
 		if err := state.FilesListed(ctx, state.WithLockWait(r.Environment, r.LockWait), r.RunID, r.Pipeline.Name, counts); err != nil {
 			return r.recordsFailure(err, "could not record the data files %s lists", r.Pipeline.Name)
 		}
@@ -315,7 +323,8 @@ func (r *run) stages(ctx context.Context) *failure {
 		return nil
 	}
 	if decision.ReadsNothing {
-		return r.readNothing(ctx, control, facts.Input.Target.Rows, decision.Files)
+		r.sayDecided(facts.Input, decision)
+		return r.readNothing(ctx, control, facts, decision.Files)
 	}
 	if set := decision.Files; set != nil {
 		if err := facts.ReadFiles(set.Names()); err != nil {
@@ -327,6 +336,15 @@ func (r *run) stages(ctx context.Context) *failure {
 	// pipeline is a merge.
 	key := def.Spelled(r.result.Key)
 	r.result.Key = key
+	// A merge over data files that fails on a repeated key names the files
+	// the rows came from, so the extract keeps which file each row is of.
+	var marks *fileMarks
+	if set := decision.Files; set != nil && len(key) > 0 {
+		var err error
+		if marks, err = facts.markFiles(def, len(set.Read), facts.Input.Newest); err != nil {
+			return fail(engine.FailExtractFailed, "the extract of %s could not be told to keep each row's data file: %v", r.Pipeline.Name, err)
+		}
+	}
 	// A full refresh of a pipeline of any other strategy takes the swap
 	// a full pipeline takes: the table is replaced when its definition
 	// changed, which is when the grants on it are lost, and kept otherwise.
@@ -358,23 +376,17 @@ func (r *run) stages(ctx context.Context) *failure {
 		// Best effort: the stage table goes with the DuckDB if this fails.
 		_, _ = r.DB.ExecContext(context.WithoutCancel(ctx), "DROP TABLE IF EXISTS "+sqltext.DuckName(stage))
 	}()
-	// Where a merge starts to read, and a warning when that is not where the
-	// author would expect it.
-	for _, w := range decision.Warnings {
-		r.warnOf(w.Code, "%s", w.Message)
-	}
-	if decision.Reread != "" {
-		r.say(engine.LevelInfo, "%s", decision.Reread)
-	}
-	if decision.Sweep != nil {
-		r.say(engine.LevelInfo, "%s", decision.Sweep.Says(facts.Input, decision.Watermark))
-	}
+	r.sayDecided(facts.Input, decision)
 	// Recorded before a row is read, so that it stays however this ends.
 	if r.Pipeline.File.Strategy == project.StrategyMerge {
 		var from *string
 		reason := engine.ReadNoWatermark
-		if w := decision.Watermark; w != nil {
+		switch w := decision.Watermark; {
+		case w != nil:
 			from, reason = w.From, w.Reason
+		case decision.Files != nil && r.Reread && !decision.FirstRun:
+			// Every matching file is read for it, loaded ones too.
+			reason = engine.ReadReread
 		}
 		if err := state.Read(ctx, state.WithLockWait(r.Environment, r.LockWait), r.RunID, r.Pipeline.Name, from, reason); err != nil {
 			return r.recordsFailure(err, "could not record what %s reads", r.Pipeline.Name)
@@ -409,6 +421,12 @@ func (r *run) stages(ctx context.Context) *failure {
 	var filesRead []extract.HashedFile
 	if decision.Files != nil {
 		filesRead = facts.FilesRead()
+		if f := r.settled(facts.Input.Source.Files, filesRead); f != nil {
+			return f
+		}
+		if marks != nil {
+			marks.stage, marks.rows, marks.read = stage, rows, filesRead
+		}
 		r.warnOfSameContent(facts.Input.Source.Files, decision.Files, filesRead)
 	}
 	if err := r.reached(ctx, afterStaging, control); err != nil {
@@ -443,7 +461,7 @@ func (r *run) stages(ctx context.Context) *failure {
 		return fail(engine.FailExtractFailed, "the watermark could not be taken from the extract: %v", err)
 	}
 	// So is what tells the newest row of a key.
-	newest, err := r.newestBy(ctx, stage, def, decision.Watermark)
+	newest, err := r.newestBy(ctx, stage, def, decision.NewestBy())
 	if err != nil {
 		return fail(engine.FailExtractFailed, "the rows of the extract could not be put in the order of their watermark: %v", err)
 	}
@@ -496,6 +514,9 @@ func (r *run) stages(ctx context.Context) *failure {
 	// then holds a row for each row extracted, less the older versions a merge
 	// was asked to leave out.
 	loadedRows := rows
+	// The rows a merge over data files left out because the target holds a
+	// newer row of their key.
+	var newerInTarget int64
 	started = time.Now()
 	if moves {
 		var loaded atomic.Int64
@@ -525,7 +546,18 @@ func (r *run) stages(ctx context.Context) *failure {
 			loadedRows -= older
 		}
 		if f == nil && len(key) > 0 {
-			f = r.oneRowForEachKey(ctx, filling{table: load, called: "the load table", def: loadDef}, loadDef.Spelled(key), r.repeatedInExtract(newest.watermark()))
+			says := r.repeatedInExtract(newest.watermark())
+			if marks != nil {
+				marks.def, marks.from = loadDef, extractNames
+				says = r.repeatedInFiles(ctx, marks)
+			}
+			f = r.oneRowForEachKey(ctx, filling{table: load, called: "the load table", def: loadDef}, loadDef.Spelled(key), says)
+		}
+		if f == nil && newest != nil && decision.AgedBy != nil && decision.Action == engine.ActionMerge {
+			// A merge over data files leaves out what the target has a newer
+			// row of, before the keys that are left are compared with its.
+			newerInTarget, f = r.dropOlderThanTarget(ctx, load, loadDef, loadDef.Spelled(key), newest)
+			loadedRows -= newerInTarget
 		}
 		if f == nil && decision.Action == engine.ActionMerge {
 			f = r.noUnlikeKey(ctx, control, load, loadDef, loadDef.Spelled(key))
@@ -552,7 +584,7 @@ func (r *run) stages(ctx context.Context) *failure {
 	// the target's row are written, in one commit. Until it, a reader of
 	// the target sees the rows it held before.
 	started = time.Now()
-	r.applied = Applied{Action: decision.Action, Unchanged: !moves, Newest: newest != nil, Files: filesApplied(facts.Input.Source.Files, decision.Files)}
+	r.applied = Applied{Action: decision.Action, Unchanged: !moves, Newest: newest != nil, NewerInTarget: newerInTarget, Files: filesApplied(facts.Input.Source.Files, decision.Files)}
 	stop = r.progress(engine.StageApply, started, nil)
 	defer stop()
 	// First of all, and also when no row moves, since the records are
@@ -677,23 +709,43 @@ func (r *run) commit(ctx context.Context, control *mssql.Tx, err error) *failure
 	return nil
 }
 
+// sayDecided logs what the decision has to say before a row is read: where a
+// merge starts to read, and a warning when that is not where the author would
+// expect it.
+func (r *run) sayDecided(in plan.Input, decision plan.Decision) {
+	for _, w := range decision.Warnings {
+		r.warnOf(w.Code, "%s", w.Message)
+	}
+	if decision.Reread != "" {
+		r.say(engine.LevelInfo, "%s", decision.Reread)
+	}
+	if decision.Sweep != nil {
+		r.say(engine.LevelInfo, "%s", decision.Sweep.Says(in, decision.Watermark))
+	}
+}
+
 // readNothing ends a pipeline run whose file set is empty where that is no
 // failure: it succeeds, and records that. The target, its row and its load
-// state stay as they are, and none is created; only the listing of a loaded
-// file that moved while its bytes did not is written to the list. held is how
-// many rows the target holds, nil when it is not known.
-func (r *run) readNothing(ctx context.Context, control *mssql.Tx, held *int64, set *plan.FileSet) *failure {
+// state stay as they are, and none is created, but for two things of a list
+// that is there: the listing of a loaded file that moved while its bytes did
+// not, and the record beside the list where the source moved or its files are
+// read another way, so that the run's warning is given once.
+func (r *run) readNothing(ctx context.Context, control *mssql.Tx, facts Facts, set *plan.FileSet) *failure {
+	held, files := facts.Input.Target.Rows, facts.Input.Source.Files
 	if err := state.HoldVersion(ctx, control, r.LockWait); err != nil {
 		return r.versionFailure(err)
 	}
 	r.applied = Applied{ReadNothing: true}
 	if set != nil {
-		r.applied.Files = &FilesApplied{Loaded: set.Loaded}
+		r.applied.Files = &FilesApplied{Loaded: set.Loaded, Settling: set.Settling}
 	}
 	var none int64
 	err := state.Succeed(ctx, control, r.RunID, r.Pipeline.Name, state.Success{TotalRows: held, Files: r.filesRead()})
 	if err == nil && set != nil && len(set.Relisted) > 0 {
 		err = state.RecordLoadedFiles(ctx, control, r.Project, r.Target.Key(), r.Pipeline.Name, r.RunID, filesLoaded(set, nil))
+	}
+	if err == nil && files != nil && files.RecordsAnew() {
+		err = state.ReplaceFilesSource(ctx, control, r.Project, r.Target.Key(), r.Pipeline.Name, r.RunID, *r.filesSource(facts.Address))
 	}
 	if f := r.commit(ctx, control, err); f != nil {
 		return f
@@ -708,17 +760,32 @@ type FilesApplied struct {
 	// New and Changed are the files read, by why, and Loaded the matching
 	// files left out as loaded files.
 	New, Changed, Loaded int
+	// Settling are the matching files left for a later run, since they are
+	// still within their settling time.
+	Settling int
+	// GroupReadAgain are the loaded files read again with their group, and
+	// Accepted those of them that were accepted files.
+	GroupReadAgain, Accepted int
+	// Reread are the loaded files a reread read.
+	Reread int
 }
 
 func filesApplied(files *plan.Files, set *plan.FileSet) *FilesApplied {
 	if files == nil || set == nil {
 		return nil
 	}
-	out := &FilesApplied{Loaded: set.Loaded}
+	out := &FilesApplied{Loaded: set.Loaded, Settling: set.Settling}
 	for _, file := range set.Read {
-		if file.Reason == engine.FileChanged {
+		switch {
+		case file.Reason == engine.FileChanged:
 			out.Changed++
-		} else {
+		case file.Reason == engine.FileGroupReadAgain:
+			out.GroupReadAgain++
+		case file.Reason == engine.FileReread:
+			out.Reread++
+		case file.Reason == engine.FileAccepted && !set.Replaces:
+			out.Accepted++
+		default:
 			out.New++
 		}
 	}
@@ -729,7 +796,7 @@ func filesApplied(files *plan.Files, set *plan.FileSet) *FilesApplied {
 // files: the files it read, and the listing of those whose listing alone
 // moved.
 func filesLoaded(set *plan.FileSet, read []extract.HashedFile) state.FilesLoaded {
-	out := state.FilesLoaded{Replace: set.Replaces}
+	out := state.FilesLoaded{Replace: set.Replaces, Gone: slices.Concat(set.Gone, set.Forgotten)}
 	for _, file := range read {
 		out.Read = append(out.Read, state.LoadedFile{
 			Name: file.Name, Size: file.Size, Modified: file.Modified, ETag: file.ETag, SHA256: file.SHA256, Rows: file.Rows,
@@ -749,6 +816,21 @@ func (r *run) filesSource(address *extract.Address) *state.FilesSource {
 		return nil
 	}
 	return FilesSource(*address, r.Pipeline)
+}
+
+// settled fails a pipeline run that read a file which was modified between
+// the listing and the read, and so has not gone unmodified for the settling
+// time: what was read may be a part of it. The bytes a file was read from
+// have the modified time of FilesRead, whatever the listing said.
+func (r *run) settled(files *plan.Files, read []extract.HashedFile) *failure {
+	for _, file := range read {
+		if files.Settling(plan.File{Name: file.Name, Modified: file.Modified}) {
+			return fail(engine.FailExtractFailed,
+				"the data file %s was modified after it was listed, at %s, and settled_for: %s has a run leave it until it has gone unmodified that long; nothing is loaded: run again once it has settled",
+				file.Name, file.Modified.UTC().Format("2006-01-02 15:04:05 UTC"), r.Pipeline.File.SettledFor)
+		}
+	}
+	return nil
 }
 
 // warnOfSameContent warns of each data file an append read under a new name
@@ -1393,13 +1475,35 @@ func (r *run) fileFinished(file extract.FileRead) {
 	})
 }
 
+// filesFetched reports the fetch of a file set, once it is whole: one log
+// line, with how many data files, their bytes and its seconds.
+func (r *run) filesFetched(fetched extract.Fetched) {
+	if r.Emit == nil {
+		return
+	}
+	ms := fetched.Took.Milliseconds()
+	r.Emit(engine.Event{
+		Event: engine.EventFilesFetched, Level: engine.LevelInfo,
+		RunID: &r.RunID, Pipeline: &r.Pipeline.Name, Files: &fetched.Files, Bytes: &fetched.Bytes, DurationMS: &ms,
+		Message: fmt.Sprintf("fetched %s, %s in %.1f s", numtext.Count(fetched.Files, "file"), numtext.Count(fetched.Bytes, "byte"), fetched.Took.Seconds()),
+	})
+}
+
 // filesRead is what a pipeline that reads data files records of them when it
 // succeeds; nil for any other pipeline. No rule drops a row yet.
 func (r *run) filesRead() *state.FilesRead {
 	if !r.Pipeline.ReadsFiles() {
 		return nil
 	}
-	return &state.FilesRead{Read: r.files.Load()}
+	read := &state.FilesRead{Read: r.files.Load()}
+	// As the closing line counts them, but that an accepted file it counts
+	// apart is one read again with its group.
+	if files := r.applied.Files; files != nil {
+		read.Changed = int64(files.Changed)
+		read.GroupReadAgain = int64(files.GroupReadAgain + files.Accepted)
+		read.Reread = r.Reread && files.Reread+files.Accepted > 0
+	}
+	return read
 }
 
 // retried reports a failed attempt at an extract, or at a chunk of it, that is

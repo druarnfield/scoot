@@ -138,6 +138,8 @@ func (l *loader) validateSource(source *Source) {
 		case !absolute(root.Literal):
 			c.add(root.Pos, "root: %q is not an absolute path: a file source's root is written from the top of the disk, or of the share", root.Literal)
 		}
+	case SourceSFTP:
+		c.sftp(source.SFTP)
 	case "":
 		// Its type could not be read, which is reported.
 	default:
@@ -237,7 +239,7 @@ func (l *loader) validatePipeline(pipeline *Pipeline) {
 		c.statementKeys(file)
 	case SourceOracle, SourceSQLServer:
 		c.readKeys(file, readKeys...)
-	case SourceLocal:
+	case SourceLocal, SourceSFTP:
 		files = true
 		c.fileKeys(file, typ)
 		c.csvBlock(pipeline)

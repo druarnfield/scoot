@@ -22,6 +22,12 @@ files=(
   mssql-tls/server/server.pem
   oracle-tcps/listener.sh
   oracle-tcps/server/cwallet.sso
+  sftp/no-penalties.conf
+  sftp/server/ssh_host_ed25519_key
+  sftp/server/ssh_host_rsa_key
+  sftp/server/keys/id_ed25519.pub
+  sftp/server/keys/id_enc.pub
+  sftp/server/keys/id_rsa_pem.pub
 )
 
 for f in "${files[@]}"; do

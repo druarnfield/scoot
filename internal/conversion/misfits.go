@@ -14,7 +14,7 @@ func (c *Column) Another() *Column {
 	other := *c
 	other.ints, other.wide, other.floats, other.bools = nil, nil, nil, nil
 	other.arena, other.offsets, other.valid, other.n = nil, []int64{0}, nil, 0
-	other.failed, other.failures = 0, nil
+	other.failed, other.failures, other.tries = 0, nil, nil
 	return &other
 }
 

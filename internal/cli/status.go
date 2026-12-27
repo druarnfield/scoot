@@ -226,7 +226,7 @@ func filesLine(v engine.RecordedValues) string {
 	}
 	parts := []string{numtext.Grouped(*v.FilesMatched) + " matched"}
 	if v.FilesRead != nil {
-		parts = append(parts, numtext.Grouped(*v.FilesRead)+" read")
+		parts = append(parts, numtext.Grouped(*v.FilesRead)+" read"+filesReadApart(v))
 	}
 	if v.FilesLeftOut != nil {
 		parts = append(parts, numtext.Grouped(*v.FilesLeftOut)+" left out")
@@ -236,6 +236,26 @@ func filesLine(v engine.RecordedValues) string {
 		line += "; " + numtext.Count(*v.RowsDropped, "row") + " dropped"
 	}
 	return line
+}
+
+// filesReadApart counts the files a pipeline run read by why, in brackets:
+// new ones, changed ones, and those read again with their group when there
+// are some. It is empty when none was read, and for a record made before the
+// last two were counted.
+func filesReadApart(v engine.RecordedValues) string {
+	if *v.FilesRead == 0 || v.FilesChanged == nil || v.FilesGroupReadAgain == nil {
+		return ""
+	}
+	changed, again := *v.FilesChanged, *v.FilesGroupReadAgain
+	said := " (" + numtext.Grouped(*v.FilesRead-changed-again) + " new, " + numtext.Grouped(changed) + " changed"
+	if again > 0 {
+		group := "their group"
+		if again == 1 {
+			group = "its group"
+		}
+		said += ", " + numtext.Grouped(again) + " read again with " + group
+	}
+	return said + ")"
 }
 
 // recordedLines are the other values a pipeline run recorded, one line for

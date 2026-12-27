@@ -63,10 +63,10 @@ func TestALocalSourceFile(t *testing.T) {
 }
 
 func TestAFileSourceTypeThatIsNotYetBuiltIsRefusedByName(t *testing.T) {
-	for _, typ := range []string{"sftp", "ftp", "s3"} {
+	for _, typ := range []string{"ftp", "s3"} {
 		t.Run(typ, func(t *testing.T) {
 			f := validProject().with(files{sharePath: "type: " + typ + "\nroot: /outbound\n"})
-			wantProblems(t, load(t, f), sharePath+":1: type: "+typ+" is not yet built…only local")
+			wantProblems(t, load(t, f), sharePath+":1: type: "+typ+" is not yet built…only local and sftp")
 		})
 	}
 }
@@ -126,12 +126,11 @@ func TestAPipelineThatReadsDataFiles(t *testing.T) {
 			[]string{`:3: format: "json" is not a format; it is csv, parquet or excel`},
 		},
 		"parquet": {
-			replaced(t, shareOrders, "format: csv", "format: parquet"),
-			[]string{":3: format: parquet is not yet built…only csv"},
+			replaced(t, shareOrders, "format: csv", "format: parquet"), nil,
 		},
 		"excel": {
 			replaced(t, shareOrders, "format: csv", "format: excel"),
-			[]string{":3: format: excel is not yet built…only csv"},
+			[]string{":3: format: excel is not yet built…only csv and parquet"},
 		},
 		"no columns": {
 			"source: sales_share\nfiles: orders.csv\nformat: csv\ntarget: stg.orders\nstrategy: full\n",
@@ -168,10 +167,6 @@ func TestAPipelineThatReadsDataFiles(t *testing.T) {
 		"no path": {
 			replaced(t, shareOrders, "2026/orders.csv", `""`),
 			[]string{":2: files: must not be empty"},
-		},
-		"another strategy": {
-			replaced(t, shareOrders, "strategy: full", "strategy: merge"),
-			[]string{":9: strategy: merge is not yet built for a pipeline that reads data files…only full and append"},
 		},
 		"chunks": {
 			shareOrders + "chunks: {type: text, values: [a]}\n",

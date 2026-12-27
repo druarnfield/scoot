@@ -292,6 +292,11 @@ func (d *decoder) decodeValue(n *yaml.Node, out reflect.Value, key string, field
 				entries.SetMapIndex(reflect.ValueOf(name.Value), entry)
 				return
 			}
+			if _, ok := entry.Interface().(shortDecoder); ok && isNull(value) {
+				// A name with nothing after it is an entry that gives no
+				// key: a column of a Parquet file under its file's type.
+				value = &yaml.Node{Kind: yaml.MappingNode, Line: value.Line, Column: value.Column}
+			}
 			if d.decodeStruct(value, entry.Elem(), at(name), name.Value+": ") {
 				entries.SetMapIndex(reflect.ValueOf(name.Value), entry)
 			}

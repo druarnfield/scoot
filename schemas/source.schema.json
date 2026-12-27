@@ -312,6 +312,109 @@
       ],
       "title": "A local file source",
       "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "oneOf": [
+            {
+              "required": [
+                "password"
+              ]
+            },
+            {
+              "required": [
+                "private_key"
+              ]
+            }
+          ]
+        },
+        {
+          "oneOf": [
+            {
+              "required": [
+                "host_key"
+              ]
+            },
+            {
+              "required": [
+                "known_hosts"
+              ]
+            },
+            {
+              "required": [
+                "trust_host_key"
+              ]
+            }
+          ]
+        }
+      ],
+      "dependentRequired": {
+        "private_key_passphrase": [
+          "private_key"
+        ]
+      },
+      "properties": {
+        "host": {
+          "$ref": "#/$defs/value_string"
+        },
+        "host_key": {
+          "oneOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "minItems": 1,
+              "type": "array"
+            }
+          ]
+        },
+        "known_hosts": {
+          "$ref": "#/$defs/value_string"
+        },
+        "password": {
+          "$ref": "#/$defs/envRef"
+        },
+        "port": {
+          "$ref": "#/$defs/value_int",
+          "default": 22
+        },
+        "private_key": {
+          "$ref": "#/$defs/envRef"
+        },
+        "private_key_passphrase": {
+          "$ref": "#/$defs/envRef"
+        },
+        "root": {
+          "$ref": "#/$defs/value_string"
+        },
+        "trust_host_key": {
+          "type": "boolean"
+        },
+        "type": {
+          "enum": [
+            "sftp"
+          ],
+          "type": "string"
+        },
+        "user": {
+          "$ref": "#/$defs/value_string"
+        }
+      },
+      "required": [
+        "type",
+        "host",
+        "user",
+        "root"
+      ],
+      "title": "An SFTP file source",
+      "type": "object"
     }
   ],
   "title": "A source file, sources/<name>.yaml"

@@ -66,6 +66,17 @@ const usage = `Usage:
                      them, such as a broken one that stops its pipeline. Each
                      is read once, to hash it, so that a later change to it
                      is noticed. A full refresh reads them all the same
+  scoot preview PIPELINE [--file NAME] [--records N] [--all-files]
+                [--project-dir DIR] [--format text|json] [LOG FLAGS]
+                     show what a pipeline would read from one of its data
+                     files, against what it declares: the newest file that
+                     matches, or the one --file names as scoot lists it. For
+                     CSV, its header and each record beside what it becomes,
+                     or with --records the first N of them. For Parquet, the
+                     file's columns and types, and with --all-files the
+                     columns of every matching file compared.
+                     It needs the pipeline's source and no environment, and
+                     writes nothing
   scoot validate [--project-dir DIR] [--format text|json] [LOG FLAGS]
                      check the project's files without connecting to anything
   scoot doctor [--project-dir DIR] [--environment NAME] [--format text|json]
@@ -164,11 +175,11 @@ const usage = `Usage:
 Log lines are coloured only when stderr is a terminal and NO_COLOR is unset.
 
 run writes log lines to stderr and nothing to stdout. plan, status, files,
-validate and doctor write their result to stdout.
+validate, doctor and preview write their result to stdout.
 
 Exit codes: 0 nothing bad found, 1 a problem is reported (a pipeline run
 failed, a plan has a blocked pipeline, validate found a problem,
-a doctor check failed), 2 scoot could not do its job (status: the state
+a doctor check failed, a preview shows what a run would fail on), 2 scoot could not do its job (status: the state
 could not be read; status exits 0 whatever outcomes it shows), 130 ended by SIGINT,
 143 ended by SIGTERM. When more than one applies the highest wins. A warning
 never changes the exit code.
@@ -300,6 +311,8 @@ func (a App) run(ctx context.Context, args []string) (int, error) {
 		return a.statusCommand(ctx, args[1:])
 	case arg == "files":
 		return a.filesCommand(ctx, args[1:])
+	case arg == "preview":
+		return a.previewCommand(ctx, args[1:])
 	case strings.HasPrefix(arg, "-"):
 		return 0, usageError(fmt.Sprintf("unknown flag %q", flagName(arg)))
 	default:

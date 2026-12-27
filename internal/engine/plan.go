@@ -84,7 +84,8 @@ type PipelinePlan struct {
 	ClusteredIndex []string    `json:"clustered_index"`
 	Outcome        PlanOutcome `json:"outcome"`
 	// Action is nil when the pipeline is skipped or blocked, and when it
-	// would run and change nothing, because no data file matches and it
+	// would run and change nothing, because its file set is empty: each
+	// matching file is loaded or still settling, or none matches and it
 	// declares no_files: ok.
 	Action *Action `json:"action"`
 	// FirstRun says the run would create the target.
@@ -141,10 +142,16 @@ type PlanFiles struct {
 	FileSet []PlanFile `json:"file_set"`
 }
 
-// PlanFetched counts the data files a plan fetched, or read in place.
+// PlanFetched counts the data files a plan fetched, or read in place, and
+// why. A file read for both reasons is in both counts and once in Files.
 type PlanFetched struct {
 	Files int64 `json:"files"`
 	Bytes int64 `json:"bytes"`
+	// Compared is how many files had their footers read to compare their
+	// columns, and Hashed how many loaded files were read to see whether
+	// their bytes changed.
+	Compared int64 `json:"compared"`
+	Hashed   int64 `json:"hashed"`
 }
 
 // PlanFile is one data file of a file set.
@@ -166,9 +173,15 @@ const (
 	// FileChanged is a loaded file whose bytes are no longer those that were
 	// loaded.
 	FileChanged FileReason = "changed"
+	// FileGroupReadAgain is a loaded file that has not changed, read because
+	// a group replace pipeline reads its group again: a file of the same
+	// group is new or changed.
+	FileGroupReadAgain FileReason = "group_read_again"
 	// FileAccepted is an accepted file, read because the run passes over the
-	// list of loaded files.
+	// list of loaded files, or reads the file's group again.
 	FileAccepted FileReason = "accepted"
+	// FileReread is a loaded file, changed or not, that a reread reads.
+	FileReread FileReason = "reread"
 )
 
 // PlanSweep is what a sweep would do to one pipeline.
@@ -318,8 +331,30 @@ const (
 	// does not look for loaded content under a new name.
 	WarnSameContentLoaded WarningCode = "same_content_loaded"
 	// WarnAcceptedFilesRead: accepted files are read, though an operator
-	// recorded them as loaded, because the run reads every matching file.
+	// recorded them as loaded, because the run reads every matching file, or
+	// reads their group again.
 	WarnAcceptedFilesRead WarningCode = "accepted_files_read"
+	// WarnChangedFileReadAgain: a merge that does not keep the newest row of
+	// each key reads a changed file again, and the later read wins.
+	WarnChangedFileReadAgain WarningCode = "changed_file_read_again"
+	// WarnLoadedFilesGone: loaded files no longer match, and their group is
+	// read again without them or a full refresh loads the target anew, so
+	// rows they gave leave the target.
+	WarnLoadedFilesGone WarningCode = "loaded_files_gone"
+	// WarnLoadedFilesMissing: the target has rows and no list of loaded
+	// files, so a merge or a group replace reads every matching file. Under
+	// append the same is a block.
+	WarnLoadedFilesMissing WarningCode = "loaded_files_missing"
+	// WarnLoadedFilesLackColumn: a column is added to the target, and the
+	// rows of the loaded files the run does not read stay NULL there.
+	WarnLoadedFilesLackColumn WarningCode = "loaded_files_lack_column"
+	// WarnRootMoved: the source's kind, host or root is not the one the
+	// loaded files were read from, so every matching file is hashed once.
+	WarnRootMoved WarningCode = "root_moved"
+	// WarnReadingChanged: the pipeline's format, its block or its columns are
+	// not those the loaded files were read with, and the rows of those the
+	// run does not read stay as they were read.
+	WarnReadingChanged WarningCode = "reading_changed"
 )
 
 // Block says why a pipeline cannot run. Its code is one of the block codes.

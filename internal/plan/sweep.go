@@ -74,6 +74,8 @@ func (d *Decision) sweep(in Input) {
 	}
 	w := d.Watermark
 	switch {
+	case in.Source.readsFiles():
+		d.Sweep = &Sweep{NoEffect: in.noSweep()}
 	case in.Strategy == project.StrategyFull:
 		noEffect("%s is a full pipeline, and each of its runs reads every row", in.Pipeline)
 	case in.Strategy != project.StrategyMerge:

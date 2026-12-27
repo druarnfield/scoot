@@ -52,11 +52,11 @@ A migration is a fixed list of T-SQL statements. `run` alone applies the missing
 | 2 | The records foundation (#265): what a pipeline run declares and reads, the definition history, the run record's indexes | Closed |
 | 3 | Merge past a watermark (#286): the load state, a merge's key, what it read and how late its rows were, whether a reread was asked for | Closed |
 | 4 | Sweep (#321): whether a sweep was asked for, on `runs`, and on `pipeline_runs` the rows compared, missing, different and no longer at the source, the number of ranges, and how long the key read and the comparison took | Closed |
-| 5 | File sources (#394): on `pipeline_runs` the file pattern, the files listed, matched, read and left out, and the rows dropped; the list of loaded files, `loaded_files`, and the load state kind `loaded_files` | Open |
+| 5 | File sources (#394): on `pipeline_runs` the file pattern, the files listed, matched, read and left out, those of the files read that were changed or read again with their group, and the rows dropped; the list of loaded files, `loaded_files`, and the load state kind `loaded_files` | Open |
 
 **Migration 5 is open** until its own checksum is recorded, so the changes the file sources work makes to scoot's records are added to it, and no build that holds it may run against a real environment.
 
-**Migration 5 adds six columns and a table so far, and lets `load_state.run_id` be NULL,** for a record that an operator wrote and no run did. The columns are nullable, all empty for a pipeline of any other source. The table is [the list of loaded files](#the-list-of-loaded-files). It adds two names stored as values: the source kind `local` and the load state kind `loaded_files`, with its format 1. A pipeline that reads data files records an empty `source_object`, never `a query` and never NULL, so that `status` can tell it from a row whose engine was too old to record one.
+**Migration 5 adds eight columns and a table so far, and lets `load_state.run_id` be NULL,** for a record that an operator wrote and no run did. The columns are nullable, all empty for a pipeline of any other source. `files_changed` and `files_group_read_again` are also empty beside a filled `files_read` where a reread read loaded files, which are neither. The table is [the list of loaded files](#the-list-of-loaded-files). It adds two names stored as values: the source kind `local` and the load state kind `loaded_files`, with its format 1. A pipeline that reads data files records an empty `source_object`, never `a query` and never NULL, so that `status` can tell it from a row whose engine was too old to record one.
 
 **Migration 4 adds columns only:** one with a default, six that are nullable. It builds no index, adds no kind and no format, and adds no name stored as a value. Its values only inform, so no run reads one back.
 
@@ -239,6 +239,7 @@ A later format also needs a new schema version (rule 1), its own section here, a
 - **An operator changes it outside a run,** with `scoot files forget` and `accept` (`internal/engine/local/files.go`): under the target's lock, with the version held first, in one transaction. Accepting into a target with no list writes the record beside it too, and deletes the rows an older list left. A file may be accepted before the target exists, so a list may stand for a target with no row in `targets`.
 - **It is never pruned.** Pruning deletes rows of the run record alone.
 - **A run that reads every matching file replaces a target's rows here,** as a `full` pipeline and a full refresh do, and so does the first run that finds no record beside the list. Any other adds a row for each file it read, and writes the new listing of a loaded file whose listing alone moved.
+- **A group replace run takes files out of it:** the loaded files that no longer match and whose group it read again, by name, in the commit that replaces the group (ADR 0022). It also takes out a loaded file of such a group that it left as still settling: its rows leave with the group, and with its record there a file that settles with the bytes it had would never be read again.
 
 ### The record beside the list, format 1
 
@@ -262,7 +263,7 @@ A document is one JSON object. The order of its keys and the white space mean no
 | `column` | The column's name, its type as the pipeline writes it, and `null` or `not null` | One for each column of the extract: the data's as the pipeline lists them, then the name parts in the pattern's order, then the entries with `from` as listed |
 | `key` | A key of the column above, and its value as JSON | One for each key, in this order: `header`, `column`, `optional`, `decimal_mark`, `thousands_mark`, `negative`, `symbols`, `percent`, `duration`, `formats`, `yes`, `no`. The column of a name part has `format` alone, and an entry with `from` has `from` alone |
 
-A key that is not given has no line, and neither has one that gives its default or, in the block, an empty list. A mark or a list on a column replaces the block's, so there it has its line whatever it is. A file column whose entry gives no type has the one it gets, and a name part that is `nvarchar(450)` and may be NULL, as it is with no entry, has no line at all. A tab as the delimiter is `"\t"` and no quote is `"none"`. A `header` is always a list, and a list keeps the order it is written in. The JSON has no white space of its own and escapes no more than Go's `encoding/json` does with its HTML escapes off.
+A key that is not given has no line, and neither has one that gives its default or, in the block, an empty list. A mark or a list on a column replaces the block's, so there it has its line whatever it is. A file column whose entry gives no type has the one it gets, and a name part that is `nvarchar(450)` and may be NULL, as it is with no entry, has no line at all. A column of a Parquet file listed with no type has an empty one, and a Parquet pipeline with no `columns` has no line for the columns of the data. A tab as the delimiter is `"\t"` and no quote is `"none"`. A `header` is always a list, and a list keeps the order it is written in. The JSON has no white space of its own and escapes no more than Go's `encoding/json` does with its HTML escapes off.
 
 `Pipeline.ReadingSHA256` (`internal/project/fingerprint.go`) writes it. Until migration 5 is closed, a key that changes how a file is read is a further line there; after that the method never changes, and a new one is a new format. For a pipeline with none of the keys:
 
@@ -281,7 +282,7 @@ An example, whose `reading` is what that command prints:
 }
 ```
 
-Nothing compares `kind`, `host`, `root` or `reading` with the pipeline yet. A later format also needs a new schema version (rule 1), its own section here, a case in `ReadFilesSource` (`internal/state/loaded_files.go`) beside those of the older ones, and a saved document in `internal/state/testdata/load_state`, written by hand from its section. Once a release has written a format, neither its section nor its saved documents are edited.
+A run compares them with the pipeline as text. Another `kind`, `host` or `root` has it hash every matching file (`root_moved`), and another `reading` has it warn (`reading_changed`). So a change to how `reading` is worked out, or to how a root is written, makes every file pipeline warn once after an upgrade. The run that warned writes the record anew when it succeeds, one that read no file too. A later format also needs a new schema version (rule 1), its own section here, a case in `ReadFilesSource` (`internal/state/loaded_files.go`) beside those of the older ones, and a saved document in `internal/state/testdata/load_state`, written by hand from its section. Once a release has written a format, neither its section nor its saved documents are edited.
 
 ## What holds this
 

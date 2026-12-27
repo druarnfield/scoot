@@ -203,7 +203,7 @@ func TestATouchedFileLoadsNothingAndItsRecordedListingIsUpdated(t *testing.T) {
 
 	// A plan reads the touched file to see whether it changed, and says so.
 	entry := s.ordersPlan(t)
-	if want := fmt.Sprintf(`{"listed":2,"matched":2,"hidden":0,"settling":0,"loaded":2,"fetched":{"files":1,"bytes":%d},"file_set":[]}`, len(mondayOrders)); filesOf(t, entry) != want {
+	if want := fmt.Sprintf(`{"listed":2,"matched":2,"hidden":0,"settling":0,"loaded":2,"fetched":{"files":1,"bytes":%d,"compared":0,"hashed":1},"file_set":[]}`, len(mondayOrders)); filesOf(t, entry) != want {
 		t.Errorf("the plan's files after the touch are\n  %s\nwant\n  %s", filesOf(t, entry), want)
 	}
 	if entry.Outcome != engine.PlanWouldRun || entry.Action != nil {
@@ -235,7 +235,7 @@ func TestATouchedFileLoadsNothingAndItsRecordedListingIsUpdated(t *testing.T) {
 
 	// With the listing recorded, nothing is read to decide the next run.
 	entry = s.ordersPlan(t)
-	if want := `{"listed":2,"matched":2,"hidden":0,"settling":0,"loaded":2,"fetched":{"files":0,"bytes":0},"file_set":[]}`; filesOf(t, entry) != want {
+	if want := `{"listed":2,"matched":2,"hidden":0,"settling":0,"loaded":2,"fetched":{"files":0,"bytes":0,"compared":0,"hashed":0},"file_set":[]}`; filesOf(t, entry) != want {
 		t.Errorf("the plan's files after that run are\n  %s\nwant\n  %s", filesOf(t, entry), want)
 	}
 }
@@ -259,7 +259,7 @@ func TestAChangedFileStopsAnAppendWithTheTargetAsItWas(t *testing.T) {
 	if entry.Outcome != engine.PlanBlocked || entry.Block == nil || entry.Block.Code != engine.BlockChangedFile {
 		t.Fatalf("the plan: outcome %s, block %+v; want it blocked by changed_file", entry.Outcome, entry.Block)
 	}
-	if want := fmt.Sprintf(`{"listed":3,"matched":3,"hidden":0,"settling":0,"loaded":1,"fetched":{"files":1,"bytes":%d},`+
+	if want := fmt.Sprintf(`{"listed":3,"matched":3,"hidden":0,"settling":0,"loaded":1,"fetched":{"files":1,"bytes":%d,"compared":0,"hashed":1},`+
 		`"file_set":[{"name":"in/orders-1.csv","reason":"changed","name_parts":{}},{"name":"in/orders-3.csv","reason":"new","name_parts":{}}]}`, len(corrected)); filesOf(t, entry) != want {
 		t.Errorf("the plan's files are\n  %s\nwant\n  %s", filesOf(t, entry), want)
 	}
@@ -387,7 +387,7 @@ func TestAFullPipelineReadsEveryMatchingFileAndReplacesTheList(t *testing.T) {
 	}
 	s.put(t, "in/orders-3.csv", wednesdayOrders)
 	entry := s.ordersPlan(t)
-	if want := `{"listed":2,"matched":2,"hidden":0,"settling":0,"loaded":0,"fetched":{"files":0,"bytes":0},` +
+	if want := `{"listed":2,"matched":2,"hidden":0,"settling":0,"loaded":0,"fetched":{"files":0,"bytes":0,"compared":0,"hashed":0},` +
 		`"file_set":[{"name":"in/orders-2.csv","reason":"new","name_parts":{}},{"name":"in/orders-3.csv","reason":"new","name_parts":{}}]}`; filesOf(t, entry) != want {
 		t.Errorf("the plan's files are\n  %s\nwant\n  %s", filesOf(t, entry), want)
 	}

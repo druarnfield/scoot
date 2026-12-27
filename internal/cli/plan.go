@@ -86,8 +86,13 @@ var actionText = map[engine.Action]string{
 // sourceTypeSSAS is the source_type of a pipeline that reads an SSAS source.
 const sourceTypeSSAS = "ssas"
 
-// fileSourceTypes are the source_type of a pipeline that reads data files.
-var fileSourceTypes = []string{"local"}
+// fileSourceTypes are the source_type of a pipeline that reads data files,
+// and fetchedSourceTypes those of them whose data files are not on scoot's
+// machine: they are fetched, where a local file is read where it is.
+var (
+	fileSourceTypes    = []string{"local", "sftp"}
+	fetchedSourceTypes = []string{"sftp"}
+)
 
 // readsFiles says a plan's pipeline reads data files. One whose source could
 // not be listed has no files, and reads them all the same.
@@ -225,7 +230,11 @@ func planNotes(p engine.PipelinePlan) string {
 		if p.Sweep != nil && p.Sweep.Compares && p.Watermark != nil {
 			reads += "; sweeps: compares the key and " + p.Watermark.Column + " of every row, and reads those below that are missing or differ"
 		}
-		notes = append(notes, "one row for each "+strings.Join(p.Key, ", "), reads)
+		notes = append(notes, "one row for each "+strings.Join(p.Key, ", "))
+		if p.Files == nil {
+			// A merge over data files reads files, which their own note counts.
+			notes = append(notes, reads)
+		}
 	}
 	if p.Files != nil && p.Outcome == engine.PlanWouldRun {
 		notes = append(notes, planFilesNote(*p.Files))

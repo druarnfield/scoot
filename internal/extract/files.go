@@ -6,9 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
-	"io/fs"
-	"os"
 	"slices"
 	"time"
 
@@ -159,8 +156,10 @@ type HashedFile struct {
 type listing interface {
 	listed() Listing
 	readFiles(names []string) error
+	markFiles(column string)
 	hash(ctx context.Context, name string) (HashedFile, error)
 	filesRead() []HashedFile
+	nameValues(name string) ([]string, bool)
 }
 
 // ReadFiles has Extract read only the data files named, which are of the
@@ -174,6 +173,20 @@ func (q *SourceQuery) ReadFiles(names []string) error {
 	return query.readFiles(names)
 }
 
+// MarkFiles has Extract give the extract table one more column, an INTEGER
+// under the name given: the place of each row's data file among those the
+// extract reads, from 0, in the order FilesRead gives them. An extract of one
+// data file may leave the column out. It is an error for any other source
+// query.
+func (q *SourceQuery) MarkFiles(column string) error {
+	query, ok := q.opened.(listing)
+	if !ok {
+		return errors.New("this source query reads no data files")
+	}
+	query.markFiles(column)
+	return nil
+}
+
 // HashFile reads one data file of the listing to take the SHA-256 of its
 // bytes, and no row of it: what tells a changed file from one whose listing
 // alone moved. A file that changes meanwhile is an error.
@@ -183,6 +196,20 @@ func (q *SourceQuery) HashFile(ctx context.Context, name string) (HashedFile, er
 		return HashedFile{}, errors.New("this source query reads no data files")
 	}
 	return query.hash(ctx, name)
+}
+
+// NameValues are what the pattern's name parts stand for in a data file's
+// name, in the pattern's order: a text as it is, a whole number without
+// leading zeros and a date as yyyy-MM-dd, so that two names of one value give
+// the same. The file need not be there. It is false for a name that the
+// pattern does not read in one way, or whose text does not fit its type, and
+// for any other source query.
+func (q *SourceQuery) NameValues(name string) ([]string, bool) {
+	query, ok := q.opened.(listing)
+	if !ok {
+		return nil, false
+	}
+	return query.nameValues(name)
 }
 
 // FilesRead are the data files Extract read, in the order it read them, once
@@ -209,8 +236,11 @@ func (q *SourceQuery) Files() *Listing {
 // Reached says what Check found of a source that answered it, as doctor's
 // source_connects gives it.
 func Reached(src *project.Source) string {
-	if project.IsFileSource(src.Type) {
+	switch {
+	case src.Type == project.SourceLocal:
 		return "the root exists, is a folder and can be listed"
+	case project.IsFileSource(src.Type):
+		return "connected, logged in and listed the root"
 	}
 	return "connected and answered a query"
 }
@@ -226,18 +256,21 @@ func connectLocal(ctx context.Context, db *duck.DB, src *project.Source, lookup 
 	if err := local.Check(ctx); err != nil {
 		return nil, err
 	}
-	return &fileSource{db: db, driver: local, path: local.Path, stat: local.Stat, address: Address{Kind: project.SourceLocal, Root: cfg.Root}}, nil
+	return &fileSource{db: db, driver: local, local: local, address: Address{Kind: project.SourceLocal, Root: cfg.Root}}, nil
 }
 
-// fileSource is a connected file source of any kind. path is where a data
-// file's bytes are on this machine: where a local source's are. stat is a
-// file's listing now, for a kind whose files are read where they are.
+// fileSource is a connected file source of any kind. local is set for a
+// source whose data files are on this machine, which are read where they
+// are; the files of any other are fetched first, to copies.
 type fileSource struct {
 	db      *duck.DB
 	driver  filesource.Driver
-	path    func(name string) string
-	stat    func(name string) (filesource.File, error)
+	local   *filesource.LocalRoot
 	address Address
+	// note is what Check says of a connection that is not fully checked.
+	note string
+	// copies are the fetched copies of the source query that is open.
+	copies fetchedCopies
 }
 
 // open lists the names the pattern can match and decides the file set: every
@@ -267,18 +300,19 @@ func (s *fileSource) open(ctx context.Context, q Query, o Options) (opened, erro
 	if err != nil {
 		return nil, err
 	}
-	out := &listedFiles{source: s, query: *q.Files, parts: parts, progress: o.Progress, found: pick(files, pattern, parts, except)}
+	out := &listedFiles{source: s, query: *q.Files, pattern: pattern, parts: parts, progress: o.Progress, found: pick(files, pattern, parts, except)}
 	out.found.Under, out.found.Address = under, s.address
 	out.set = out.found.FileSet
 	for _, c := range q.Files.Columns {
-		out.declared = append(out.declared, source.Column{Name: c.Name, Type: c.Type, Nullable: c.Nullable})
+		column := source.Column{Name: c.Name, Type: c.Type, Nullable: c.Nullable}
+		if q.Files.Format == fileread.Parquet {
+			// Its type is its file's, which no footer has said yet: what
+			// the pipeline declares for it is a column override.
+			column.Type, column.Nullable = "", true
+		}
+		out.declared = append(out.declared, column)
 	}
-	for _, part := range parts {
-		out.declared = append(out.declared, source.Column{Name: part.Name, Type: part.Type, Nullable: part.Nullable})
-	}
-	for _, c := range q.Files.From {
-		out.declared = append(out.declared, source.Column{Name: c.Name, Type: c.Type, Nullable: c.Nullable})
-	}
+	out.declared = append(out.declared, q.Files.fileColumns(parts)...)
 	return out, nil
 }
 
@@ -318,32 +352,57 @@ func pick(files []filesource.File, pattern *filepattern.Pattern, parts []namePar
 }
 
 // check has nothing left to ask: connecting listed the root.
-func (s *fileSource) check(context.Context) (string, error) { return "", nil }
+func (s *fileSource) check(context.Context) (string, error) { return s.note, nil }
 
-func (s *fileSource) close() {}
+// close gives the source up, and deletes what was fetched from it.
+func (s *fileSource) close() {
+	s.copies.remove()
+	_ = s.driver.Close()
+}
 
 // listedFiles is an open source query over data files: the file set is
 // decided and nothing is held on the source.
 type listedFiles struct {
 	source   *fileSource
 	query    Files
+	pattern  *filepattern.Pattern
 	parts    []namePart
 	progress Progress
 	found    Listing
 	declared []source.Column
+	// shape are the columns a Parquet file set loads, once its footers were
+	// compared; nil until then, and for any other format.
+	shape []fileread.Column
 	// set are the data files the extract reads, and was read those it has
 	// read, each with its hash and its rows.
 	set     []ListedFile
 	wasRead []HashedFile
+	// mark is the column that holds the place of each row's file in set;
+	// empty when the extract has none.
+	mark string
 }
 
 // columns are the columns of the data the pipeline declares, each one's Type
 // the SQL Server type as the pipeline writes it, and then the file columns.
+// Of a Parquet file set the Type of a column of the data is the type its
+// files state, and empty until their footers are compared and for a column
+// they were not compared on.
 func (l *listedFiles) columns() []source.Column { return l.declared }
 
 func (l *listedFiles) listed() Listing { return l.found }
 
 func (l *listedFiles) filesRead() []HashedFile { return l.wasRead }
+
+func (l *listedFiles) markFiles(column string) { l.mark = column }
+
+func (l *listedFiles) nameValues(name string) ([]string, bool) {
+	m := l.pattern.Match(name)
+	if m.Fit != filepattern.Fits {
+		return nil, false
+	}
+	values, misfits := readNameParts(name, l.parts, m.Values)
+	return values, misfits == nil
+}
 
 // readFiles narrows what the extract reads to the files named.
 func (l *listedFiles) readFiles(names []string) error {
@@ -360,7 +419,12 @@ func (l *listedFiles) readFiles(names []string) error {
 	return nil
 }
 
-func (l *listedFiles) close() (reusable bool) { return true }
+// close deletes what was fetched for the query. The connection can carry
+// another.
+func (l *listedFiles) close() (reusable bool) {
+	l.source.copies.remove()
+	return true
+}
 
 // extract reads the file set into the table, one data file after another in
 // the order of their names. A value that does not fit fails the read only
@@ -374,7 +438,14 @@ func (l *listedFiles) extract(ctx context.Context, duckTable string) (int64, err
 	case l.found.Misnamed > 0:
 		// The decision blocks on it before anything is read.
 		return 0, fmt.Errorf("the name of the data file %s does not fit the types of its name parts", l.found.NameMisfits[0].File)
-	case len(set) == 1 && !l.query.ofTheName(l.parts):
+	}
+	// The fetched copies are deleted as soon as the extract table is filled,
+	// and when the extract fails or is cancelled (ADR 0020).
+	defer l.source.copies.remove()
+	if err := l.fetch(ctx, set); err != nil {
+		return 0, err
+	}
+	if len(set) == 1 && !l.query.ofTheName(l.parts) {
 		return l.read(ctx, set[0], duckTable)
 	}
 	// The reader makes a table for each data file, whose rows move on into
@@ -399,7 +470,7 @@ func (l *listedFiles) extract(ctx context.Context, duckTable string) (int64, err
 			continue
 		}
 		if err == nil && unfit == nil {
-			err = l.move(ctx, one, duckTable, f, i == 0)
+			err = l.move(ctx, one, duckTable, f, i)
 		}
 		drop(one)
 		if err != nil {
@@ -460,31 +531,41 @@ func (l *listedFiles) hash(ctx context.Context, name string) (HashedFile, error)
 	return hashed, l.unmoved(hashed)
 }
 
-// hashed takes a data file's listing and then the SHA-256 of its bytes.
+// hashed is a data file's listing and the SHA-256 of its bytes. A local file
+// is read once more for it, where it is. A file of any other kind was hashed
+// as it arrived, or is fetched now.
 func (l *listedFiles) hashed(ctx context.Context, name string) (HashedFile, error) {
-	before, err := l.source.stat(name)
+	if l.source.local == nil {
+		file, err := l.ofTheListing(name)
+		if err != nil {
+			return HashedFile{}, err
+		}
+		copied, err := l.copyOf(ctx, file)
+		return copied.hashed, err
+	}
+	before, err := l.source.local.Stat(name)
 	if err != nil {
 		return HashedFile{}, fmt.Errorf("the data file %w", err)
 	}
-	file, err := os.Open(l.source.path(name))
-	if err != nil {
-		return HashedFile{}, fmt.Errorf("the data file %s could not be opened: %w", name, pathless(err))
-	}
-	defer file.Close()
 	sum := sha256.New()
-	if _, err := io.Copy(sum, cancelled{ctx, file}); err != nil {
+	if err := l.source.driver.Fetch(ctx, name, sum); err != nil {
 		if ctx.Err() != nil {
 			return HashedFile{}, context.Cause(ctx)
 		}
-		return HashedFile{}, fmt.Errorf("the data file %s could not be read: %w", name, pathless(err))
+		return HashedFile{}, fmt.Errorf("the data file %w", err)
 	}
 	return HashedFile{Name: name, Size: before.Size, Modified: before.Modified, ETag: before.ETag, SHA256: hex.EncodeToString(sum.Sum(nil))}, nil
 }
 
 // unmoved is nil when a data file's listing is still what it was when it was
 // hashed, and otherwise the failure of a file that changed while it was read.
+// Only a local file is asked again: a fetched copy cannot change under the
+// reader.
 func (l *listedFiles) unmoved(hashed HashedFile) error {
-	after, err := l.source.stat(hashed.Name)
+	if l.source.local == nil {
+		return nil
+	}
+	after, err := l.source.local.Stat(hashed.Name)
 	if err != nil {
 		return fmt.Errorf("the data file %s changed while it was read: %w", hashed.Name, err)
 	}
@@ -496,39 +577,39 @@ func (l *listedFiles) unmoved(hashed HashedFile) error {
 		hashed.Name, numtext.Count(hashed.Size, "byte"), hashed.Modified.UTC().Format(stamp), numtext.Count(after.Size, "byte"), after.Modified.UTC().Format(stamp))
 }
 
-// pathless is an error of the file system without the path it repeats.
-func pathless(err error) error {
-	var in *fs.PathError
-	if errors.As(err, &in) {
-		return in.Err
+// placeOf is where a data file's bytes are on this machine: where a local
+// file is, or the fetched copy of any other, which is fetched now if it has
+// not been.
+func (l *listedFiles) placeOf(ctx context.Context, f ListedFile) (string, error) {
+	if l.source.local != nil {
+		return l.source.local.Path(f.Name), nil
 	}
-	return err
-}
-
-// cancelled reads a file until its context is done.
-type cancelled struct {
-	ctx  context.Context
-	from io.Reader
-}
-
-func (c cancelled) Read(p []byte) (int, error) {
-	if err := c.ctx.Err(); err != nil {
-		return 0, err
-	}
-	return c.from.Read(p)
+	copied, err := l.copyOf(ctx, f)
+	return copied.path, err
 }
 
 // readRows has the format's reader read one data file into a new table.
 func (l *listedFiles) readRows(ctx context.Context, f ListedFile, duckTable string) (int64, error) {
+	read, err := l.readerOf(ctx, f)
+	if err != nil {
+		return 0, err
+	}
+	return read.Into(ctx, l.source.db, duckTable)
+}
+
+// readerOf is the read of one data file, where its bytes are on this
+// machine.
+func (l *listedFiles) readerOf(ctx context.Context, f ListedFile) (fileread.Read, error) {
+	place, err := l.placeOf(ctx, f)
+	if err != nil {
+		return fileread.Read{}, err
+	}
 	read := fileread.Read{
 		Format: l.query.Format, CSV: l.query.CSV, Block: l.query.Block,
-		Files: []fileread.DataFile{{Name: f.Name, Path: l.source.path(f.Name), Size: f.Size}},
+		Files: []fileread.DataFile{{Name: f.Name, Path: place, Size: f.Size}},
 	}
-	for _, c := range l.query.Columns {
-		read.Columns = append(read.Columns, fileread.Column{
-			Name: c.Name, Type: c.Type, Nullable: c.Nullable, Keys: c.Keys,
-			Header: c.Header, Position: c.Position, Optional: c.Optional,
-		})
+	if read.Columns = l.shape; read.Columns == nil {
+		read.Columns = l.listedColumns()
 	}
 	read.RowColumns, read.FileColumns = l.query.ofTheReader(l.parts)
 	if finished := l.progress.FileFinished; finished != nil {
@@ -536,15 +617,46 @@ func (l *listedFiles) readRows(ctx context.Context, f ListedFile, duckTable stri
 			finished(FileRead{Name: f.File, Rows: f.Rows, Bytes: f.Bytes, Took: f.Took})
 		}
 	}
-	return read.Into(ctx, l.source.db, duckTable)
+	return read, nil
+}
+
+// listedColumns are the columns of the data the pipeline lists, as the
+// reader takes them.
+func (l *listedFiles) listedColumns() []fileread.Column {
+	var out []fileread.Column
+	for _, c := range l.query.Columns {
+		out = append(out, fileread.Column{
+			Name: c.Name, Type: c.Type, Nullable: c.Nullable, Keys: c.Keys,
+			Header: c.Header, Position: c.Position, Optional: c.Optional,
+		})
+	}
+	return out
+}
+
+// dataColumns are the names of the columns of the data the extract has: the
+// listed ones, or those of a Parquet file set whose footers were compared.
+func (l *listedFiles) dataColumns() []string {
+	columns := l.shape
+	if columns == nil {
+		columns = l.listedColumns()
+	}
+	names := make([]string, len(columns))
+	for i, c := range columns {
+		names[i] = c.Name
+	}
+	return names
 }
 
 // move puts a data file's rows into the extract table, which the first file
-// makes, each with the file's columns in their place.
-func (l *listedFiles) move(ctx context.Context, from, into string, f ListedFile, first bool) error {
-	selected := l.query.selected(l.parts, f)
+// makes, each with the file's columns in their place. place is the file's
+// place among those the extract reads, which the marked column holds.
+func (l *listedFiles) move(ctx context.Context, from, into string, f ListedFile, place int) error {
+	selected := l.query.selected(l.dataColumns(), l.parts, f)
+	if l.mark != "" {
+		selected += fmt.Sprintf(", CAST(%d AS INTEGER) AS %s", place, sqltext.DuckName(l.mark))
+	}
 	does := "INSERT INTO " + sqltext.DuckName(into)
-	if first {
+	if place == 0 {
 		does = "CREATE TABLE " + sqltext.DuckName(into) + " AS"
 	}
 	statement := fmt.Sprintf("%s SELECT %s FROM %s", does, selected, sqltext.DuckName(from))

@@ -69,6 +69,8 @@ func RefuseRereadFrom(reread, fullRefresh bool, selected []*project.Pipeline) er
 	switch {
 	case p.File.Strategy != project.StrategyMerge:
 		return refused("--reread-from was refused and nothing was run: %s is %s, and only a merge has a watermark column to read from; run it without --reread-from", p.Name, strategyWords[p.File.Strategy])
+	case p.ReadsFiles():
+		return refused("--reread-from was refused and nothing was run: %s reads data files, and its watermark is only the age of a row, so no read starts at a value of it; run it with --reread, which reads every matching file, or without the option", p.Name)
 	case p.File.Watermark == "":
 		return refused("--reread-from was refused and nothing was run: %s declares no watermark, so there is no column to read from and each of its runs reads every row; run it without --reread-from", p.Name)
 	}
@@ -132,7 +134,11 @@ func repair(in Input) string {
 	if in.Strategy == project.StrategyAppend {
 		return fullRefresh(in)
 	}
-	return "run with --reread, which passes over that record, reads every row again, discards nothing and records what the next run needs"
+	every := "every row"
+	if in.Source.readsFiles() {
+		every = "every matching file"
+	}
+	return "run with --reread, which passes over that record, reads " + every + " again, discards nothing and records what the next run needs"
 }
 
 // reread fills Decision.Reread once it is decided what the run does. For a
@@ -149,6 +155,16 @@ func (d *Decision) reread(in Input) {
 		noEffect("this is the first run into " + in.Target.Name + ", which reads every row")
 	case in.Strategy == project.StrategyFull:
 		noEffect(in.Pipeline + " is a full pipeline, and each of its runs reads every row")
+	case d.ReadsNothing:
+		why := "there is no data file to read"
+		if in.Target.LoadStateDamage != "" {
+			why += "; " + damaged(in) + ", and stays so until a run reads one"
+		}
+		noEffect(why)
+	case in.Source.readsFiles() && in.Target.LoadStateDamage != "":
+		d.Reread = damaged(in) + "; " + in.rereadFiles(d.Files) + ", and the run writes that record anew"
+	case in.Source.readsFiles():
+		d.Reread = in.rereadFiles(d.Files)
 	case in.Target.LoadStateDamage != "":
 		d.Reread = damaged(in) + "; this run passes over it, reads every row and clears it"
 	case in.Strategy == project.StrategyGroupReplace:

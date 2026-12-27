@@ -16,6 +16,9 @@
     ],
     "no_files": [
       "files"
+    ],
+    "settled_for": [
+      "files"
     ]
   },
   "oneOf": [
@@ -128,7 +131,6 @@
                 "no"
               ]
             },
-            "minProperties": 1,
             "properties": {
               "column": {
                 "minimum": 1,
@@ -225,6 +227,9 @@
               }
             },
             "type": "object"
+          },
+          {
+            "type": "null"
           }
         ]
       },
@@ -388,6 +393,10 @@
         "type": "string"
       },
       "type": "object"
+    },
+    "settled_for": {
+      "pattern": "^([1-9][0-9]{0,4}d([1-9][0-9]{0,4}h)?([1-9][0-9]{0,4}m)?([1-9][0-9]{0,4}s)?|[1-9][0-9]{0,4}h([1-9][0-9]{0,4}m)?([1-9][0-9]{0,4}s)?|[1-9][0-9]{0,4}m([1-9][0-9]{0,4}s)?|[1-9][0-9]{0,4}s)$",
+      "type": "string"
     },
     "source": {
       "maxLength": 64,

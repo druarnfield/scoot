@@ -48,7 +48,7 @@ func (r Read) rowColumns() ([]tablefunc.Column, error) {
 		switch {
 		case c.From == RowNumber:
 			column.Kind = tablefunc.Integer
-		case c.From == SheetName && r.Format != CSV:
+		case c.From == SheetName && r.Format != CSV && r.Format != Parquet:
 			column.Kind = tablefunc.Text
 		default:
 			return nil, fmt.Errorf("column %s: a %s file gives no %s", c.Name, r.Format, c.From)
@@ -75,8 +75,10 @@ func (r Read) handRow(b *tablefunc.Batch, row Row) {
 // column, whether the pipeline lists it or not: two things would have one
 // name, and an author who wrote the one may have meant the other. The error
 // is worded to follow the file's name.
-func (r Read) noFileColumn(headers []string) error {
-	for _, name := range r.FileColumns {
+func (r Read) noFileColumn(headers []string) error { return noFileColumn(r.FileColumns, headers) }
+
+func noFileColumn(fileColumns, headers []string) error {
+	for _, name := range fileColumns {
 		key := HeaderKey(name)
 		for i, header := range headers {
 			if key != "" && HeaderKey(header) == key {

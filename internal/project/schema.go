@@ -67,6 +67,8 @@ const (
 	// SourceLocal is a file source on the machine's own disk, a mounted
 	// share included.
 	SourceLocal = "local"
+	// SourceSFTP is a file source on an SSH server, reached over SFTP.
+	SourceSFTP = "sftp"
 )
 
 // OracleSource is a source file whose `type` is oracle.
@@ -161,6 +163,35 @@ type LocalSource struct {
 	Root Value[string] `yaml:"root" scoot:"required"`
 }
 
+// SFTPSource is a source file whose `type` is sftp: a folder of data files
+// on an SSH server (ADR 0028). It logs in one way, with Password or with
+// PrivateKey, and checks the server's host key one way, by HostKey, by
+// KnownHosts or, under TrustHostKey, not at all.
+type SFTPSource struct {
+	Fields `yaml:"-"`
+
+	Type string        `yaml:"type" scoot:"required"`
+	Host Value[string] `yaml:"host" scoot:"required"`
+	// Port defaults to 22.
+	Port Value[int]    `yaml:"port" default:"22"`
+	User Value[string] `yaml:"user" scoot:"required"`
+	// Root is the folder on the server every file pattern of the source is
+	// written from.
+	Root     Value[string] `yaml:"root" scoot:"required"`
+	Password Value[string] `yaml:"password" scoot:"ref"`
+	// PrivateKey is the key's text, not the path of its file, and
+	// PrivateKeyPassphrase what it is encrypted under, when it is.
+	PrivateKey           Value[string] `yaml:"private_key" scoot:"ref"`
+	PrivateKeyPassphrase Value[string] `yaml:"private_key_passphrase" scoot:"ref"`
+	// HostKey is the server's public key as ssh-keyscan prints it, or a list
+	// of them for a server that is changing keys.
+	HostKey Texts `yaml:"host_key"`
+	// KnownHosts is the path of an OpenSSH known_hosts file.
+	KnownHosts Value[string] `yaml:"known_hosts"`
+	// TrustHostKey, when true, skips the check of the host key.
+	TrustHostKey bool `yaml:"trust_host_key"`
+}
+
 // The values of a pipeline's `format`: how its data files are read.
 const (
 	FormatCSV     = "csv"
@@ -173,7 +204,7 @@ const (
 // by name until its format is built.
 var (
 	formats      = []string{FormatCSV, FormatParquet, FormatExcel}
-	builtFormats = []string{FormatCSV}
+	builtFormats = []string{FormatCSV, FormatParquet}
 )
 
 // The values of a pipeline's `strategy`. scoot's records hold them, so none
@@ -225,6 +256,9 @@ type PipelineFile struct {
 	// NoFiles is ok where no matching file is a success that changes
 	// nothing; without it, it is a failure.
 	NoFiles string `yaml:"no_files"`
+	// SettledFor is how long a data file must have gone unmodified before a
+	// run reads it, as SettledForSyntax writes it: 15m.
+	SettledFor string `yaml:"settled_for"`
 	// CSV is how the files of format csv are written.
 	CSV *CSV `yaml:"csv"`
 	// Language is the language of an SSAS pipeline's statement, dax or mdx.
@@ -310,7 +344,9 @@ type CSV struct {
 
 // ColumnOverride is one entry of a pipeline's `columns`: a type, a
 // nullability, or both. On a pipeline that reads data files the entries are
-// every column it loads, and one may be written as its type alone.
+// every column it loads, and one may be written as its type alone. A column
+// of a Parquet file may give no type, and be written with nothing after its
+// name.
 type ColumnOverride struct {
 	Fields `yaml:"-"`
 

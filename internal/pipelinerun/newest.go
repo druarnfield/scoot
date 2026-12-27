@@ -136,3 +136,37 @@ func (r *run) keepNewest(ctx context.Context, in filling, key []string, n *newes
 	}
 	return older, nil
 }
+
+// dropOlderThanTarget deletes from the filled load table of a merge over data
+// files every row of which the target holds a newer one, and returns how many
+// went. Loaded files limit what such a merge reads, and nothing says that a
+// file read now is newer than those read before it: one that arrives late
+// would put old values back (ADR 0022). A row as new as the target's stays,
+// so a corrected file corrects its rows.
+//
+// The load table holds one row for each key by now, and no rank: the two
+// tables' watermark columns are of one type, and are compared as they are.
+// The target is only read, on a connection of its own that waits for a lock
+// as long as the control transaction does.
+func (r *run) dropOlderThanTarget(ctx context.Context, load definition.Table, def definition.Definition, key []string, n *newestRow) (int64, *failure) {
+	watermark := def.Spelled([]string{n.column})[0]
+	dropped, err := func() (int64, error) {
+		tx, err := r.Environment.Begin(ctx)
+		if err != nil {
+			return 0, err
+		}
+		defer tx.Rollback()
+		if err := tx.SetLockTimeout(ctx, r.LockWait); err != nil {
+			return 0, err
+		}
+		rows, err := tx.Exec(ctx, definition.DeleteOlderThanTarget(r.Target, load, key, watermark))
+		if err != nil {
+			return 0, err
+		}
+		return rows, tx.Commit(ctx)
+	}()
+	if err != nil {
+		return 0, failWith(engine.FailLoadFailed, err, "could not drop from the load table %s the rows of which %s holds a newer one", load, r.Target)
+	}
+	return dropped, nil
+}

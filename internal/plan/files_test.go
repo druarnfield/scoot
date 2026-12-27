@@ -78,7 +78,7 @@ func TestAPlanDocumentOfAFilePipelineHoldsItsFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"listed":3,"matched":1,"hidden":0,"settling":0,"loaded":0,"fetched":{"files":0,"bytes":0},` +
+	want := `{"listed":3,"matched":1,"hidden":0,"settling":0,"loaded":0,"fetched":{"files":0,"bytes":0,"compared":0,"hashed":0},` +
 		`"file_set":[{"name":"2026/orders.csv","reason":"new","name_parts":{}}]}`
 	if string(got) != want {
 		t.Errorf("files is\n%s\nwant\n%s", got, want)
@@ -145,16 +145,5 @@ func TestAFileSourceWhoseRootIsGoneBlocksWithoutADatabasesAdvice(t *testing.T) {
 	want := "the source share could not be connected to: the root /mnt/share does not exist"
 	if d.Block == nil || d.Block.Code != engine.BlockSourceUnreachable || d.Block.Message != want {
 		t.Errorf("got %+v\nwant source_unreachable: %s", d.Block, want)
-	}
-}
-
-// Merge is not yet built for a file pipeline, and validate refuses it. Should
-// one come this far, its watermark is refused and never read as SQL Server's.
-func TestAFilePipelineTakesNoWatermarkYet(t *testing.T) {
-	in := fileOrders()
-	in.Strategy, in.Key, in.Watermark = project.StrategyMerge, []string{"order_no"}, "units"
-	d := plan.Decide(in)
-	if d.Block == nil || d.Block.Code != engine.BlockInvalidWatermark || !strings.Contains(d.Block.Message, "a pipeline that reads data files") {
-		t.Errorf("got %+v, want invalid_watermark that says a pipeline that reads data files takes none", d.Block)
 	}
 }
