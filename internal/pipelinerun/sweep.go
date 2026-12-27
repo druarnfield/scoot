@@ -329,6 +329,15 @@ func (s *swept) mark(ctx context.Context, r *run, stage string) (err error) {
 	return err
 }
 
+// outsideRanges is the DuckDB predicate of the rows of a staged extract that
+// the ordinary read brought in: those mark gave no value.
+func (s *swept) outsideRanges() string {
+	if s == nil || s.typ == "" {
+		return "true"
+	}
+	return sqltext.DuckName(s.below) + " IS NULL"
+}
+
 // loaded is the load table's definition with that column, and the extract
 // column that fills each of its columns. The column stays in the load table,
 // which such a run never makes the target.

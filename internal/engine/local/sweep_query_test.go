@@ -153,7 +153,8 @@ func TestASweepOfAQueryFindsARowTheTargetLacksOnEverySQLServerType(t *testing.T)
 		}
 	}
 	dir := writeProject(t, files)
-	aRowTheTargetLacksOfEachType(t, f, types, func(sweep bool) engine.RunResult {
+	loseGreatest := func(i int) { f.Exec(fmt.Sprintf("DELETE FROM %s WHERE id = 2", f.Table(fmt.Sprintf("src_%02d", i)))) }
+	aRowTheTargetLacksOfEachType(t, f, types, loseGreatest, func(sweep bool) engine.RunResult {
 		result, _, err := runWith(t, env(f.Env()), engine.RunRequest{ProjectDir: dir, Sweep: sweep}, nil)
 		if err != nil {
 			t.Fatal(err)
@@ -168,10 +169,12 @@ func TestASweepOfAQueryFindsARowTheTargetLacksOnEveryOracleType(t *testing.T) {
 	o := testdb.NewOracle(t)
 	types := oracleSweptTypes()
 	files := map[string]string{"scoot_project.yaml": f.ProjectFile(), "sources/ora.yaml": o.SourceFile()}
+	tables := make([]string, len(types))
 	for i, c := range types {
 		table := o.CreateTable(fmt.Sprintf("SRC_%02d", i), "ID NUMBER(9) NOT NULL, NOTE VARCHAR2(5) NOT NULL, MARK "+c.typ+" NOT NULL")
 		o.Exec(fmt.Sprintf("INSERT INTO %s VALUES (1, 'a', %s)", table, c.below))
 		o.Exec(fmt.Sprintf("INSERT INTO %s VALUES (2, 'a', %s)", table, c.greatest))
+		tables[i] = table
 		name := fmt.Sprintf("dst_%02d", i)
 		query := "SELECT s.ID, s.NOTE, s.MARK AS \"Mark of\"\nFROM " + table + " s -- newest last"
 		files["pipelines/"+name+".yaml"] = watermarkedQuery(f, "ora", query, name, "mark of")
@@ -185,7 +188,8 @@ func TestASweepOfAQueryFindsARowTheTargetLacksOnEveryOracleType(t *testing.T) {
 	for name, value := range o.Env() {
 		vars[name] = value
 	}
-	aRowTheTargetLacksOfEachType(t, f, types, func(sweep bool) engine.RunResult {
+	loseGreatest := func(i int) { o.Exec("DELETE FROM " + tables[i] + " WHERE id = 2") }
+	aRowTheTargetLacksOfEachType(t, f, types, loseGreatest, func(sweep bool) engine.RunResult {
 		result, _, err := runWith(t, env(vars), engine.RunRequest{ProjectDir: dir, Sweep: sweep}, nil)
 		if err != nil {
 			t.Fatal(err)

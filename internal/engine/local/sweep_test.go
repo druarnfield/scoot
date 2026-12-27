@@ -144,9 +144,11 @@ type sweptType struct {
 
 // aRowTheTargetLacksOfEachType checks, for a pipeline of each type that has
 // loaded a row below its watermark and one at it, that a sweep finds the lower
-// row once the target has lost it, loads it, and finds nothing after that.
-// Pipeline i loads dst_NN.
-func aRowTheTargetLacksOfEachType(t *testing.T, f *testdb.Fixture, types []sweptType, run func(sweep bool) engine.RunResult) {
+// row once the target has lost it, loads it, and finds nothing after that. Then
+// the target loses it again and loseGreatest has source i lose the row at the
+// watermark: the sweep reads the range alone, and leaves the watermark where it
+// was. Pipeline i loads dst_NN.
+func aRowTheTargetLacksOfEachType(t *testing.T, f *testdb.Fixture, types []sweptType, loseGreatest func(i int), run func(sweep bool) engine.RunResult) {
 	t.Helper()
 	target := func(i int) string { return fmt.Sprintf("dst_%02d", i) }
 	each := func(when string, sweep bool, check func(c sweptType, p engine.PipelineResult)) {
@@ -193,6 +195,25 @@ func aRowTheTargetLacksOfEachType(t *testing.T, f *testdb.Fixture, types []swept
 			t.Errorf("%s: a second sweep found: %s", c.typ, got)
 		}
 	})
+	recorded := make([]string, len(types))
+	for i := range types {
+		recorded[i] = watermarkOf(t, f, target(i))
+		f.Exec("DELETE FROM " + f.Table(target(i)) + " WHERE id = 1")
+		loseGreatest(i)
+	}
+	each("a sweep that reads only a range", true, func(c sweptType, p engine.PipelineResult) {
+		if got := found(p); got != "1 compared, 1 missing, 0 different, 1 ranges" {
+			t.Errorf("%s: a sweep that reads only a range found: %s", c.typ, got)
+		}
+	})
+	for i, c := range types {
+		if got := idsIn(f, target(i)); got != "1a 2a" {
+			t.Errorf("%s: after a sweep that read only a range the target holds %s, want 1a 2a", c.typ, got)
+		}
+		if got := watermarkOf(t, f, target(i)); got != recorded[i] {
+			t.Errorf("%s: the watermark after a sweep that read only a range is %s, and was %s", c.typ, got, recorded[i])
+		}
+	}
 }
 
 // sqlServerSweptTypes are the types a watermark can be of in SQL Server.
@@ -253,7 +274,8 @@ func TestASweepFindsARowTheTargetLacksOnEverySQLServerType(t *testing.T) {
 		pipelines[fmt.Sprintf("dst_%02d", i)] = watermarkPipeline(f, table, fmt.Sprintf("dst_%02d", i), "mark of")
 	}
 	dir := projectOf(t, f, pipelines)
-	aRowTheTargetLacksOfEachType(t, f, types, func(sweep bool) engine.RunResult {
+	loseGreatest := func(i int) { f.Exec(fmt.Sprintf("DELETE FROM %s WHERE id = 2", f.Table(fmt.Sprintf("src_%02d", i)))) }
+	aRowTheTargetLacksOfEachType(t, f, types, loseGreatest, func(sweep bool) engine.RunResult {
 		result, _, err := runWith(t, env(f.Env()), engine.RunRequest{ProjectDir: dir, Sweep: sweep}, nil)
 		if err != nil {
 			t.Fatal(err)
@@ -270,15 +292,18 @@ func TestASweepFindsARowTheTargetLacksOnEveryOracleType(t *testing.T) {
 	o := testdb.NewOracle(t)
 	types := oracleSweptTypes()
 	pipelines := map[string]string{}
+	tables := make([]string, len(types))
 	for i, c := range types {
 		table := o.CreateTable(fmt.Sprintf("SRC_%02d", i), "ID NUMBER(9) NOT NULL, NOTE VARCHAR2(5) NOT NULL, MARK "+c.typ+" NOT NULL")
 		o.Exec(fmt.Sprintf("INSERT INTO %s VALUES (1, 'a', %s)", table, c.below))
 		o.Exec(fmt.Sprintf("INSERT INTO %s VALUES (2, 'a', %s)", table, c.greatest))
+		tables[i] = table
 		name := fmt.Sprintf("dst_%02d", i)
 		pipelines[name] = "source: ora\ntable: " + table + "\ntarget: " + f.Table(name) + "\nstrategy: merge\nkey: [id]\nwatermark: mark\n"
 	}
 	dir, vars := oracleProject(t, f, o, pipelines)
-	aRowTheTargetLacksOfEachType(t, f, types, func(sweep bool) engine.RunResult {
+	loseGreatest := func(i int) { o.Exec("DELETE FROM " + tables[i] + " WHERE id = 2") }
+	aRowTheTargetLacksOfEachType(t, f, types, loseGreatest, func(sweep bool) engine.RunResult {
 		result, _, err := runWith(t, env(vars), engine.RunRequest{ProjectDir: dir, Sweep: sweep}, nil)
 		if err != nil {
 			t.Fatal(err)

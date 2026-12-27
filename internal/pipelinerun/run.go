@@ -400,9 +400,14 @@ func (r *run) stages(ctx context.Context) *failure {
 			r.Pipeline.Name, held, target)
 	}
 
-	// The watermark is taken from the extract as it was read: the check
-	// converts each column with a declared type, which can round it.
-	watermark, err := r.takeWatermark(ctx, stage, decision.Watermark)
+	// Which rows a range of a sweep brought in from below the start of the
+	// read is told from the extract as it was read: the check converts each
+	// column with a declared type, which can round it.
+	if err := swept.mark(ctx, r, stage); err != nil {
+		return fail(engine.FailExtractFailed, "the rows of the extract could not be compared with the start of the read: %v", err)
+	}
+	// So is the watermark, which is taken from the other rows alone.
+	watermark, err := r.takeWatermark(ctx, stage, decision.Watermark, swept)
 	if err != nil {
 		return fail(engine.FailExtractFailed, "the watermark could not be taken from the extract: %v", err)
 	}
@@ -415,10 +420,6 @@ func (r *run) stages(ctx context.Context) *failure {
 	late, err := r.rowsBelow(ctx, stage, def, decision.Watermark, swept != nil)
 	if err != nil {
 		return fail(engine.FailExtractFailed, "the rows of the extract could not be compared with the recorded watermark: %v", err)
-	}
-	// And which a range of a sweep brought in from below the start of the read.
-	if err := swept.mark(ctx, r, stage); err != nil {
-		return fail(engine.FailExtractFailed, "the rows of the extract could not be compared with the start of the read: %v", err)
 	}
 
 	// Check: the staged extract against the target definition, in DuckDB.
