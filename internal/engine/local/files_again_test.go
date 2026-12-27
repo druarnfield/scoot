@@ -120,6 +120,7 @@ func TestARereadOfAMergeReadsEveryFileAgainAndKeepsWhatIsGone(t *testing.T) {
 	if got, want := closingLine(t, evs), "; 1 new data file, 2 reread, 0 left out as loaded"; !strings.HasSuffix(got, want) {
 		t.Errorf("the closing line is %q, want it to end %q", got, want)
 	}
+	theyAre(t, "the reason recorded for the read is", strings.Join(s.lines("SELECT read_reason FROM _scoot.pipeline_runs WHERE run_id = N'"+result.RunID+"'"), " "), "reread")
 	if !said(evs, "this run reads each of the 3 matching files, those already loaded too") || codes(evs) != "" {
 		t.Errorf("the run warned %q, want no warning and a line that says what the reread reads", codes(evs))
 	}

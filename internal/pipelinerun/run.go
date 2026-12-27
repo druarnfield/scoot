@@ -381,8 +381,12 @@ func (r *run) stages(ctx context.Context) *failure {
 	if r.Pipeline.File.Strategy == project.StrategyMerge {
 		var from *string
 		reason := engine.ReadNoWatermark
-		if w := decision.Watermark; w != nil {
+		switch w := decision.Watermark; {
+		case w != nil:
 			from, reason = w.From, w.Reason
+		case decision.Files != nil && r.Reread && !decision.FirstRun:
+			// Every matching file is read for it, loaded ones too.
+			reason = engine.ReadReread
 		}
 		if err := state.Read(ctx, state.WithLockWait(r.Environment, r.LockWait), r.RunID, r.Pipeline.Name, from, reason); err != nil {
 			return r.recordsFailure(err, "could not record what %s reads", r.Pipeline.Name)
