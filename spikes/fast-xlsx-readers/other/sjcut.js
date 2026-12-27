@@ -1,0 +1,1 @@
+const X=require(process.argv[2]);for(const f of process.argv.slice(3)){try{const w=X.read(require('fs').readFileSync(f));const s=w.Sheets[w.SheetNames[0]];console.log('sheetjs',X.version,f,s['!ref'],Object.keys(s).filter(k=>k[0]!='!').length)}catch(e){console.log('sheetjs',f,'error',e.message)}}

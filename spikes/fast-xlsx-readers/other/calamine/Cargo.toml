@@ -1,0 +1,9 @@
+[package]
+name="calbench"
+version="0.1.0"
+edition="2021"
+[dependencies]
+calamine="=0.41.0"
+[profile.release]
+lto=true
+codegen-units=1
