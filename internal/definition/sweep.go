@@ -29,10 +29,11 @@ const neverRowByRow = " OPTION (HASH JOIN, MERGE JOIN)"
 // Found is the query of what a sweep found, as the ranges of the watermark
 // column to read again, at most `most` of them, a row for each from the lowest
 // on: its two ends as text, how many rows in it were found, how many of those
-// are missing, and how many rows of the key table it holds in all. A row of a key table with a value in the column below is
-// found when the target does not hold its key, which is missing, or holds it
-// with another value of the watermark column or none, which is different.
-// There is no row where nothing was found.
+// are missing, and how many rows of the key table it holds in all. A row of a
+// key table with a value in the column below is found when the target does not
+// hold its key, which is missing, or holds it with another value of the
+// watermark column or none, which is different. There is no row where nothing
+// was found.
 //
 // A range is read whole, so the rows between two found rows that are not
 // found themselves are read for nothing. Two found values with no such row
