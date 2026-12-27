@@ -6,11 +6,14 @@ package local_test
 // line. Every file is generated here, under made-up names.
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/druarnfield/scoot/internal/engine"
+	"github.com/druarnfield/scoot/internal/engine/local"
 	"github.com/druarnfield/scoot/internal/mssql"
 	"github.com/druarnfield/scoot/internal/testdb"
 )
@@ -72,6 +75,21 @@ func TestAMergeReadsNewFilesAndACorrectedFileCorrectsItsRows(t *testing.T) {
 	// Changed files are counted apart from new ones.
 	if got := closingLine(t, evs); !strings.Contains(got, "; 1 new data file, 1 changed, 1 left out as loaded") {
 		t.Errorf("the closing line is %q, want it to count 1 new data file, 1 changed and 1 left out as loaded", got)
+	}
+
+	// The later read won, and nothing says the corrected file is the newer:
+	// the run warns before it reads, and its closing line again.
+	var warned []string
+	for _, ev := range evs.list {
+		if ev.Code != nil && *ev.Code == engine.WarnChangedFileReadAgain {
+			warned = append(warned, ev.Message)
+		}
+	}
+	if len(warned) != 1 || !strings.Contains(warned[0], "1 changed file is read again whole: in/orders-1.csv; the later read wins") || len(entry.Warnings) != 1 || entry.Warnings[0].Message != warned[0] {
+		t.Errorf("the run warned of a changed file read again with %q, and the plan with %+v; want one warning, the same in both", warned, entry.Warnings)
+	}
+	if got, want := closingLine(t, evs), "1 left out as loaded; warning: a changed file was read again and the later read won"; !strings.Contains(got, want) {
+		t.Errorf("the closing line is %q, want it to say %q", got, want)
 	}
 
 	// Nothing has moved: the next run reads nothing.
@@ -256,5 +274,61 @@ func TestOneKeyInTwoFilesOfOneSetFailsNamingTheFiles(t *testing.T) {
 	message = fileRunFailed(t, first(lone.run(t)), engine.FailCheckFailed)
 	if want := "order_no 'C-0001' (2 rows, both in lone/orders-1.csv)"; !strings.Contains(message, want) {
 		t.Errorf("the failure of one file is %q, want it to say %q", message, want)
+	}
+}
+
+func TestAKeyOfTheFilesNameAndTheRowsNumberReplacesAChangedFilesRowsByPosition(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	s := share{f: f, root: t.TempDir(), vars: f.Env()}
+	s.vars["SHARE_ROOT"] = s.root
+	s.dir = projectOf(t, f, map[string]string{
+		"orders": "source: share\nfiles: in/orders-*.csv\nformat: csv\ntarget: " + f.Table("orders") + "\nstrategy: merge\nkey: [source_file, source_row]\n" +
+			ordersColumns + "  source_file: {from: file_name}\n  source_row: {from: row_number}\n",
+	})
+	writeIn(t, s.dir, map[string]string{"sources/share.yaml": "type: local\nroot: {env: SHARE_ROOT}\n"})
+	// The files have no key of their own: one order is in both.
+	s.put(t, "in/orders-1.csv", ordersHeader+order("A-0001", 1)+order("A-0002", 2)+order("A-0003", 3))
+	s.put(t, "in/orders-2.csv", ordersHeader+order("A-0001", 4))
+	loaded(t, first(s.run(t)))
+	placed := func() string {
+		var out []string
+		for _, r := range f.Query("SELECT CONCAT(source_file, N':', source_row, N' ', order_no, N'=', units) FROM " + f.Table("orders") + " ORDER BY source_file, source_row") {
+			out = append(out, strings.TrimPrefix(mssql.String(r[0]), "in/orders-"))
+		}
+		return strings.Join(out, ", ")
+	}
+	if got, want := placed(), "1.csv:1 A-0001=1, 1.csv:2 A-0002=2, 1.csv:3 A-0003=3, 2.csv:1 A-0001=4"; got != want {
+		t.Fatalf("the target holds %s, want %s", got, want)
+	}
+
+	// The first file comes again with its first row gone: each row replaces
+	// the one at its position, and the row it no longer has stays.
+	s.put(t, "in/orders-1.csv", ordersHeader+order("A-0002", 20)+order("A-0003", 30))
+	s.touch(t, "in/orders-1.csv")
+	p := loaded(t, first(s.run(t)))
+	if *p.RowsInserted != 2 || *p.RowsDeleted != 2 {
+		t.Errorf("the changed file: inserted %d rows and deleted %d, want 2 and 2", *p.RowsInserted, *p.RowsDeleted)
+	}
+	if got, want := placed(), "1.csv:1 A-0002=20, 1.csv:2 A-0003=30, 1.csv:3 A-0003=3, 2.csv:1 A-0001=4"; got != want {
+		t.Errorf("the target holds %s, want %s", got, want)
+	}
+}
+
+func TestStatusShowsNoWatermarkOfAFileMerge(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	s := newDatedDrop(t, f, "watermark: day\nduplicate_keys: newest\n")
+	s.put(t, "in/orders-2026-11-03.csv", ordersHeader+order("A-0001", 5))
+	loaded(t, first(s.run(t)))
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	result, err := local.New(engine.Options{LookupEnv: env(s.vars)}).Status(ctx, engine.StatusRequest{ProjectDir: s.dir, History: "orders", Limit: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := result.History
+	if h == nil || h.LoadState == nil || strings.Join(h.LoadState.Key, ",") != "order_no" || h.LoadState.Watermark != nil || h.LoadState.Damaged != nil {
+		t.Fatalf("the history's load state is %+v, want the key order_no, no watermark and no damage", h.LoadState)
 	}
 }

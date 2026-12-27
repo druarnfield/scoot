@@ -225,7 +225,11 @@ func planNotes(p engine.PipelinePlan) string {
 		if p.Sweep != nil && p.Sweep.Compares && p.Watermark != nil {
 			reads += "; sweeps: compares the key and " + p.Watermark.Column + " of every row, and reads those below that are missing or differ"
 		}
-		notes = append(notes, "one row for each "+strings.Join(p.Key, ", "), reads)
+		notes = append(notes, "one row for each "+strings.Join(p.Key, ", "))
+		if p.Files == nil {
+			// A merge over data files reads files, which their own note counts.
+			notes = append(notes, reads)
+		}
 	}
 	if p.Files != nil && p.Outcome == engine.PlanWouldRun {
 		notes = append(notes, planFilesNote(*p.Files))

@@ -155,6 +155,21 @@ func filesRead(applied pipelinerun.Applied) string {
 	return said + ", " + numtext.Grouped(files.Loaded) + " left out as loaded"
 }
 
+// changedReadAgain warns in the closing line of a merge over data files that
+// read a changed file again and does not keep the newest row of each key: the
+// later read won (ADR 0022). The run's warning line of the code
+// changed_file_read_again names the files.
+func changedReadAgain(applied pipelinerun.Applied) string {
+	files := applied.Files
+	switch {
+	case files == nil || files.Changed == 0 || applied.Newest || applied.Action != engine.ActionMerge:
+		return ""
+	case files.Changed == 1:
+		return "; warning: a changed file was read again and the later read won, so its rows replaced those of their keys, newer ones too"
+	}
+	return "; warning: " + numtext.Count(files.Changed, "changed file") + " were read again and the later read won, so their rows replaced those of their keys, newer ones too"
+}
+
 // pipelineFinished is the outcome event of one pipeline run.
 func pipelineFinished(runID string, pr engine.PipelineResult, applied pipelinerun.Applied, took time.Duration) engine.Event {
 	ms := took.Milliseconds()
@@ -223,6 +238,7 @@ func pipelineFinished(runID string, pr engine.PipelineResult, applied pipelineru
 	}
 	ev.Message += leftOut(pr, applied)
 	ev.Message += filesRead(applied)
+	ev.Message += changedReadAgain(applied)
 	if pr.Sweep != nil && pr.Outcome != nil && *pr.Outcome == engine.OutcomeSucceeded {
 		ev.Message += "; " + sweepText(*pr.Sweep)
 	}
