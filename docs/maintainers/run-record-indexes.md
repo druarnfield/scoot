@@ -91,6 +91,8 @@ A pipeline run's final update takes its row of the table and then that row in th
 
 So a query that finds rows in an index with `outcome` or `finished_at` in it finishes finding before it reads the table. `TestReadingTheRunRecordNeverDeadlocksWithAPipelineRunThatRecordsItsOutcome` holds this, and `TestMarkingDeadRunsDoesNotWaitForARowALiveRunIsWriting` holds that the marking of dead runs passes over such a row.
 
+The marking of dead runs is an update, and met the same thing between two of its own (issue 360). One marking read the pipeline runs to mark in `ix_scoot_pipeline_runs_pipeline`, which holds every column the statement reads, held that index's row (a U lock) and waited for the table's row: `READPAST` did not spare it that wait. The other had found the same row in the table and held it, and then waited for the index's row to write it. SQL Server chose between the two ways from one start to the next, on a small run record. So each statement of the marking names its table twice: once to find the rows still running, in whichever index, and once to update them, read in the table itself by their key (`READPAST, FORCESEEK, INDEX(1)`). It then holds a table's row before any index's row, as every other update does, and passes over a row that is held. `TestMarkingDeadRunsDoesNotWaitForARowAnotherMarkingHasFound` holds this.
+
 An index with a `WHERE` has one more cost: SQL Server refuses to change its table from a session with `QUOTED_IDENTIFIER` off. Scoot's sessions have it on, and so had v0.1.0's. `sqlcmd` has it off unless it is given `-I`.
 
 ## How long the migration takes

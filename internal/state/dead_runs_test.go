@@ -148,3 +148,59 @@ VALUES (N'%s', N'a', N'db.s.a', N'full', SYSUTCDATETIME(), N'running')`, id))
 		}
 	}
 }
+
+// Two markings deadlocked (issue 360). One had found a dead run's pipeline run
+// in the table and held it to update it (a U lock); the other had found the
+// same one in an index, held that index's row, and waited for the table's row,
+// READPAST or not. The first then needed the index's row. Marking finds a row
+// in the table itself before it holds anything of it, and passes over one that
+// is held.
+func TestMarkingDeadRunsDoesNotWaitForARowAnotherMarkingHasFound(t *testing.T) {
+	t.Parallel()
+	srv := testdb.NewDatabase(t)
+	scoot := srv.Server()
+	ctx := context.Background()
+	if err := migrate(t, srv); err != nil {
+		t.Fatal(err)
+	}
+	exec := func(tsql string) {
+		t.Helper()
+		if _, err := srv.Exec(ctx, tsql); err != nil {
+			t.Fatalf("%s\n%v", tsql, err)
+		}
+	}
+	// A run record with many finished runs and few pipeline runs: the server
+	// then reads the pipeline runs before the runs, in an index.
+	exec(`WITH n AS (SELECT TOP (3000) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS i FROM sys.all_columns a CROSS JOIN sys.all_columns b)
+INSERT INTO _scoot.runs (run_id, project, environment, engine_version, selectors, excludes, full_refresh, invoked_by, started_at, finished_at, outcome)
+SELECT N'00000000-0000-7000-9000-' + RIGHT(N'000000000000' + CAST(i AS nvarchar(12)), 12), N'p', N'e', N'dev', N'[]', N'[]', 0, N'test', SYSUTCDATETIME(), SYSUTCDATETIME(), N'succeeded' FROM n`)
+	const found, free = "00000000-0000-7000-8000-000000000001", "00000000-0000-7000-8000-000000000002"
+	for _, id := range []string{found, free} {
+		exec(fmt.Sprintf(`INSERT INTO _scoot.runs (run_id, project, environment, engine_version, selectors, excludes, full_refresh, invoked_by, started_at, outcome)
+VALUES (N'%s', N'p', N'e', N'dev', N'[]', N'[]', 0, N'test', SYSUTCDATETIME(), N'running')`, id))
+		exec(fmt.Sprintf(`INSERT INTO _scoot.pipeline_runs (run_id, pipeline, target, strategy, started_at, outcome)
+VALUES (N'%s', N'a', N'db.s.a', N'full', SYSUTCDATETIME(), N'running')`, id))
+	}
+	// Both runs are dead. The other marking has found one run's rows in the
+	// two tables, and has written neither yet.
+	other, err := srv.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Rollback()
+	for _, table := range []string{"pipeline_runs", "runs"} {
+		if _, err := other.Query(ctx, "SELECT outcome FROM _scoot."+table+" WITH (UPDLOCK, ROWLOCK, INDEX(1)) WHERE run_id = N'"+found+"'"); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	within, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	marked, err := state.MarkDeadRunsInterrupted(within, scoot, "p", "e")
+	if err != nil {
+		t.Fatalf("marking dead runs waited for a row another marking has found: %v", err)
+	}
+	if want := (state.MarkedInterrupted{Runs: 1, PipelineRuns: 1}); marked != want {
+		t.Errorf("marked %+v, want %+v: the run nobody holds", marked, want)
+	}
+}
