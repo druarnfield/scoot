@@ -415,9 +415,15 @@ func (f *Facts) takeColumns() {
 // source may read it by.
 func queryOf(p *project.Pipeline) extract.Query {
 	if p.ReadsFiles() {
-		files := &extract.Files{Pattern: p.File.Files, Except: p.File.Except, Format: p.File.Format, Block: p.FileBlock()}
+		files := &extract.Files{
+			Pattern: p.File.Files, Except: p.File.Except, Format: p.File.Format,
+			CSV: extract.CSVKeys(p.CSVKeys()), Block: p.FileBlock(),
+		}
 		for _, c := range p.FileColumns() {
-			files.Columns = append(files.Columns, extract.FileColumn{Name: c.Name, Type: c.Type, Nullable: c.Nullable, Keys: c.Keys})
+			files.Columns = append(files.Columns, extract.FileColumn{
+				Name: c.Name, Type: c.Type, Nullable: c.Nullable, Keys: c.Keys,
+				Header: c.Header, Position: c.Position, Optional: c.Optional,
+			})
 		}
 		return extract.Query{Files: files}
 	}

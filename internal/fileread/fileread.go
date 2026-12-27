@@ -40,6 +40,15 @@ type Column struct {
 	Nullable bool
 	// Keys are the column's own keys of how its values are written.
 	Keys Keys
+
+	// Header, when given, is what its header reads in place of Name: a text
+	// or a pattern (headerFits), any one of them.
+	Header []string
+	// Position is the column's place in the file, from 1, or 0 where its
+	// entry gives none. With a header, both must hold.
+	Position int
+	// Optional says that a file may lack the column, which is then NULL.
+	Optional bool
 }
 
 // Keys are a column's own keys of the conversion, and Block those given once
@@ -79,6 +88,8 @@ type Read struct {
 	Block Block
 	// Files are the file set, in the order they are read.
 	Files []DataFile
+	// CSV is how a CSV file is written; its zero value is every default.
+	CSV CSVKeys
 	// FileFinished, when set, is told of each data file read to its end. It
 	// is called from another goroutine than Into's, one call at a time.
 	FileFinished func(Finished)
@@ -149,6 +160,15 @@ func (e *MisfitError) Add(next *MisfitError) {
 // end and every column converted before a value that does not fit fails the
 // read, with a *MisfitError; a failed read leaves no table.
 func (r Read) Into(ctx context.Context, db *duck.DB, duckTable string) (int64, error) {
+	rows, err := r.into(ctx, db, duckTable)
+	if err != nil && ctx.Err() != nil && !errors.Is(err, context.Cause(ctx)) {
+		// DuckDB's word for a statement the cancel interrupted.
+		err = fmt.Errorf("%w: %w", context.Cause(ctx), err)
+	}
+	return rows, err
+}
+
+func (r Read) into(ctx context.Context, db *duck.DB, duckTable string) (int64, error) {
 	if r.Format != CSV {
 		return 0, fmt.Errorf("the format %s is not built: this engine reads only %s", r.Format, CSV)
 	}

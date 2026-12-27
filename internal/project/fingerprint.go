@@ -1,8 +1,10 @@
 package project
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"strings"
 )
@@ -59,24 +61,126 @@ func (p *Pipeline) QuerySHA256() string {
 
 // ReadingSHA256 is the hash of how a pipeline reads its data files (file
 // sources spec #394, section 14): the format and each column the pipeline
-// declares, with its type and whether it may be NULL. The record beside a
-// target's list of loaded files holds it, so that a later run can tell that
-// the loaded files were read another way. It is the SHA-256, as 64
-// lower-case hexadecimal characters, of one line for each, each ended by a
-// line feed: "format" and the format, then for each column, in the order
-// the pipeline lists them, "column", its name, its type as written and
-// "null" or "not null", with one tab between the parts. A key that changes
-// how a file is read is a further line here.
+// declares, with its type and whether it may be NULL, and every key of the
+// format's block and of a column's entry that is not at its default. The
+// record beside a target's list of loaded files holds it, so that a later
+// run can tell that the loaded files were read another way. It is the
+// SHA-256, as 64 lower-case hexadecimal characters, of one line for each,
+// each ended by a line feed, with one tab between the parts:
+//
+//	format  the format
+//	block   the name of a key of the format's block, its value as JSON
+//	column  the column's name, its type as written, "null" or "not null"
+//	key     the name of a key of the column above, its value as JSON
+//
+// The keys come in the order they are added below, the block's after the
+// format and a column's after its column. docs/maintainers/
+// changing-the-records.md gives the same. A key that changes how a file is
+// read is a further line here.
 func (p *Pipeline) ReadingSHA256() string {
 	var text strings.Builder
 	text.WriteString("format\t" + p.File.Format + "\n")
+	p.readingOfBlock(readingKeys{&text, "block"})
 	for _, c := range p.FileColumns() {
 		null := "not null"
 		if c.Nullable {
 			null = "null"
 		}
 		text.WriteString("column\t" + c.Name + "\t" + c.Type + "\t" + null + "\n")
+		c.readingOfEntry(readingKeys{&text, "key"})
 	}
 	sum := sha256.Sum256([]byte(text.String()))
 	return hex.EncodeToString(sum[:])
+}
+
+// readingOfBlock writes the keys of the format's block. A default that is
+// written out reads no other way than one left out, so neither has a line.
+func (p *Pipeline) readingOfBlock(to readingKeys) {
+	d, b := p.CSVKeys(), p.FileBlock()
+	unless := func(byDefault, value string) string {
+		if value == byDefault {
+			return ""
+		}
+		return value
+	}
+	quote := cmp.Or(d.Quote, `"`)
+	to.text("delimiter", unless(",", d.Delimiter))
+	if d.NoQuote {
+		to.text("quote", noQuoteWord)
+	} else {
+		to.text("quote", unless(`"`, quote))
+	}
+	to.text("escape", unless(quote, d.Escape))
+	if d.NoHeader {
+		to.add("header_rows", 0)
+	}
+	if d.SkipRows != 0 {
+		to.add("skip_rows", d.SkipRows)
+	}
+	to.text("encoding", unless(encodings[0], d.Encoding))
+	to.text("decimal_mark", unless(".", b.DecimalMark))
+	to.text("thousands_mark", b.ThousandsMark)
+	for _, l := range []struct {
+		key   string
+		value []string
+	}{{"negative", b.Negative}, {"symbols", b.Symbols}, {"formats", b.Formats}, {"null_words", b.NullWords}} {
+		if len(l.value) > 0 {
+			to.list(l.key, l.value)
+		}
+	}
+}
+
+// readingOfEntry writes the keys of an entry of columns. A mark or a list it
+// gives replaces the block's, so one that is the default, or empty, still
+// says something and has its line.
+func (c FileColumn) readingOfEntry(to readingKeys) {
+	to.list("header", c.Header)
+	if c.Position != 0 {
+		to.add("column", c.Position)
+	}
+	if c.Optional {
+		to.add("optional", true)
+	}
+	to.text("decimal_mark", c.Keys.DecimalMark)
+	to.text("thousands_mark", c.Keys.ThousandsMark)
+	to.list("negative", c.Keys.Negative)
+	to.list("symbols", c.Keys.Symbols)
+	if c.Keys.Percent {
+		to.add("percent", true)
+	}
+	to.text("duration", c.Keys.Duration)
+	to.list("formats", c.Keys.Formats)
+	to.list("yes", c.Keys.Yes)
+	to.list("no", c.Keys.No)
+}
+
+// readingKeys writes the lines of ReadingSHA256 for the keys of one mapping.
+type readingKeys struct {
+	to   *strings.Builder
+	line string
+}
+
+// add writes a key's line. JSON keeps any character of a value, a tab or a
+// line break too, apart from the lines and their parts.
+func (k readingKeys) add(key string, value any) {
+	k.to.WriteString(k.line + "\t" + key + "\t")
+	out := json.NewEncoder(k.to)
+	out.SetEscapeHTML(false)
+	// It ends the line. A text, a number, true and a list of texts always
+	// encode.
+	_ = out.Encode(value)
+}
+
+// text writes a key whose value is a text, unless it is empty.
+func (k readingKeys) text(key, value string) {
+	if value != "" {
+		k.add(key, value)
+	}
+}
+
+// list writes a key whose value is a list, unless it was not given.
+func (k readingKeys) list(key string, value []string) {
+	if value != nil {
+		k.add(key, value)
+	}
 }

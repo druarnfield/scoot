@@ -98,6 +98,13 @@ type FileColumn struct {
 	Nullable bool
 	// Keys are the entry's own keys of how its values are written.
 	Keys conversion.Keys
+
+	// Header, Position and Optional are how the column is found in a data
+	// file: what its header reads in place of Name, its place from 1 or 0
+	// for none given, and whether a file may lack it.
+	Header   []string
+	Position int
+	Optional bool
 }
 
 // FileColumns are the columns a pipeline that reads data files loads, which
@@ -109,7 +116,10 @@ func (p *Pipeline) FileColumns() []FileColumn {
 		if entry == nil {
 			continue // it could not be read, which is reported
 		}
-		out = append(out, FileColumn{Name: name, Type: entry.Type, Nullable: !entry.Has("nullable") || entry.Nullable, Keys: entry.conversionKeys()})
+		out = append(out, FileColumn{
+			Name: name, Type: entry.Type, Nullable: !entry.Has("nullable") || entry.Nullable, Keys: entry.conversionKeys(),
+			Header: entry.Header, Position: entry.Column, Optional: entry.Optional,
+		})
 	}
 	return out
 }

@@ -130,6 +130,10 @@
             },
             "minProperties": 1,
             "properties": {
+              "column": {
+                "minimum": 1,
+                "type": "integer"
+              },
               "decimal_mark": {
                 "type": "string"
               },
@@ -148,6 +152,22 @@
                 },
                 "type": "array"
               },
+              "header": {
+                "oneOf": [
+                  {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "items": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "minItems": 1,
+                    "type": "array"
+                  }
+                ]
+              },
               "negative": {
                 "items": {
                   "enum": [
@@ -165,6 +185,10 @@
                 "type": "array"
               },
               "nullable": {
+                "type": "boolean"
+              },
+              "optional": {
+                "default": false,
                 "type": "boolean"
               },
               "percent": {
@@ -201,11 +225,33 @@
         "decimal_mark": {
           "type": "string"
         },
+        "delimiter": {
+          "default": ",",
+          "type": "string"
+        },
+        "encoding": {
+          "default": "utf-8",
+          "enum": [
+            "utf-8",
+            "utf-16",
+            "latin-1"
+          ],
+          "type": "string"
+        },
+        "escape": {
+          "type": "string"
+        },
         "formats": {
           "items": {
             "type": "string"
           },
           "type": "array"
+        },
+        "header_rows": {
+          "default": 1,
+          "maximum": 1,
+          "minimum": 0,
+          "type": "integer"
         },
         "negative": {
           "items": {
@@ -222,6 +268,15 @@
             "type": "string"
           },
           "type": "array"
+        },
+        "quote": {
+          "default": "\"",
+          "type": "string"
+        },
+        "skip_rows": {
+          "default": 0,
+          "minimum": 0,
+          "type": "integer"
         },
         "symbols": {
           "items": {

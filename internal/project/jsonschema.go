@@ -99,6 +99,7 @@ var enums = map[string][]string{
 	"PipelineFile.NoFiles":  {NoFilesOK},
 
 	"ColumnOverride.Duration": {"hours", "minutes", "seconds", "days"},
+	"CSV.Encoding":            encodings,
 
 	"PipelineFile.DuplicateKeys": {DuplicatesFail, DuplicatesNewest},
 }
@@ -203,6 +204,10 @@ func (g *schemaGen) typ(t reflect.Type, f reflect.StructField, refOnly bool) map
 		lit, _ := t.FieldByName("Literal")
 		return map[string]any{"$ref": "#/$defs/" + g.value(lit.Type)}
 	}
+	if t == reflect.TypeFor[Texts]() {
+		one := map[string]any{"type": "string", "minLength": 1}
+		return map[string]any{"oneOf": []any{one, map[string]any{"type": "array", "minItems": 1, "items": one}}}
+	}
 	switch t.Kind() {
 	case reflect.String:
 		if f.Name == "Overlap" {
@@ -219,6 +224,9 @@ func (g *schemaGen) typ(t reflect.Type, f reflect.StructField, refOnly bool) map
 		out := map[string]any{"type": "integer"}
 		if m := f.Tag.Get("minimum"); m != "" {
 			out["minimum"] = number(f, "minimum", m)
+		}
+		if m := f.Tag.Get("maximum"); m != "" {
+			out["maximum"] = number(f, "maximum", m)
 		}
 		return out
 	case reflect.Pointer:

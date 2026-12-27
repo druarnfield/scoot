@@ -163,11 +163,7 @@ func (c check) fileColumns(pipeline *Pipeline) {
 				c.conversionKeys(entry, conversion.Spec{Type: entry.Type, Keys: entry.conversionKeys(), Block: pipeline.FileBlock()})
 			}
 		}
-	}
-	if file.CSV != nil {
-		for _, p := range conversion.BlockProblems(pipeline.FileBlock()) {
-			c.add(keyAt(&file.CSV.Fields, p), "%s", p.Message)
-		}
+		c.foundBy(name, entry, file.CSVKeys().NoHeader)
 	}
 }
 

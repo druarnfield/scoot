@@ -252,7 +252,18 @@ A document is one JSON object. The order of its keys and the white space mean no
 | `root` | The source's root, as it was resolved for the run |
 | `reading` | The hash of how the files are read, as 64 lower-case hexadecimal characters |
 
-**The hash of how the files are read** is the SHA-256 of one line for the format and one for each column the pipeline lists under `columns`, in its order, each ended by one LF and with one tab between its parts: `format` and the format; then `column`, the column's name, its type as the pipeline writes it, and `null` or `not null`. `Pipeline.ReadingSHA256` (`internal/project/fingerprint.go`) writes it. Until migration 5 is closed, a key that changes how a file is read is a further line there; after that the method never changes, and a new one is a new format.
+**The hash of how the files are read** is the SHA-256 of these lines, each ended by one LF and with one tab between its parts:
+
+| Line | Its parts after the first word | Where |
+|---|---|---|
+| `format` | The format | First |
+| `block` | A key of the format's block, and its value as JSON | One for each key, in this order: `delimiter`, `quote`, `escape`, `header_rows`, `skip_rows`, `encoding`, `decimal_mark`, `thousands_mark`, `negative`, `symbols`, `formats`, `null_words` |
+| `column` | The column's name, its type as the pipeline writes it, and `null` or `not null` | One for each column the pipeline lists under `columns`, in its order |
+| `key` | A key of the column above, and its value as JSON | One for each key, in this order: `header`, `column`, `optional`, `decimal_mark`, `thousands_mark`, `negative`, `symbols`, `percent`, `duration`, `formats`, `yes`, `no` |
+
+A key that is not given has no line, and neither has one that gives its default or, in the block, an empty list. A mark or a list on a column replaces the block's, so there it has its line whatever it is. A tab as the delimiter is `"\t"` and no quote is `"none"`. A `header` is always a list, and a list keeps the order it is written in. The JSON has no white space of its own and escapes no more than Go's `encoding/json` does with its HTML escapes off.
+
+`Pipeline.ReadingSHA256` (`internal/project/fingerprint.go`) writes it. Until migration 5 is closed, a key that changes how a file is read is a further line there; after that the method never changes, and a new one is a new format. For a pipeline with none of the keys:
 
 ```sh
 printf 'format\tcsv\ncolumn\torder_no\tnvarchar(20)\tnull\ncolumn\tunits\tint\tnull\ncolumn\tnet\tdecimal(18,2)\tnot null\n' | sha256sum

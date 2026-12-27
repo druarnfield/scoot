@@ -45,7 +45,12 @@ type Files struct {
 	// Block are the keys given once in the format's block for every column
 	// (ADR 0026).
 	Block fileread.Block
+	// CSV is how a CSV file is written; its zero value is every default.
+	CSV CSVKeys
 }
+
+// CSVKeys is how a CSV data file is written.
+type CSVKeys = fileread.CSVKeys
 
 // FileColumn is one column a pipeline declares for its data files: its name,
 // its SQL Server type as the pipeline writes it, whether it may be NULL, and
@@ -54,6 +59,12 @@ type FileColumn struct {
 	Name, Type string
 	Nullable   bool
 	Keys       fileread.Keys
+
+	// Header, Position and Optional are how the column is found in a file:
+	// see fileread.Column.
+	Header   []string
+	Position int
+	Optional bool
 }
 
 // Listing is what opening a source query over data files found.
@@ -478,12 +489,14 @@ func (c cancelled) Read(p []byte) (int, error) {
 // readRows has the format's reader read one data file into a new table.
 func (l *listedFiles) readRows(ctx context.Context, f ListedFile, duckTable string) (int64, error) {
 	read := fileread.Read{
-		Format: l.query.Format,
-		Files:  []fileread.DataFile{{Name: f.Name, Path: l.source.path(f.Name), Size: f.Size}},
-		Block:  l.query.Block,
+		Format: l.query.Format, CSV: l.query.CSV, Block: l.query.Block,
+		Files: []fileread.DataFile{{Name: f.Name, Path: l.source.path(f.Name), Size: f.Size}},
 	}
 	for _, c := range l.query.Columns {
-		read.Columns = append(read.Columns, fileread.Column{Name: c.Name, Type: c.Type, Nullable: c.Nullable, Keys: c.Keys})
+		read.Columns = append(read.Columns, fileread.Column{
+			Name: c.Name, Type: c.Type, Nullable: c.Nullable, Keys: c.Keys,
+			Header: c.Header, Position: c.Position, Optional: c.Optional,
+		})
 	}
 	if finished := l.progress.FileFinished; finished != nil {
 		read.FileFinished = func(f fileread.Finished) {
