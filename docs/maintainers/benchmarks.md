@@ -106,13 +106,22 @@ It was measured before the SQL Server load cutover merged, and recorded on its t
 
 ## The CSV read floor
 
-A CSV data file is read by scoot's own tokenizer and conversion (ADR 0025 as amended, ADR 0026): every field is text, and scoot makes of it the type the pipeline declares. The build is held to a floor, set as a ratio of that read to DuckDB's own typed read of the same file (file sources spec #394, section 26).
+A CSV data file is read by scoot's own tokenizer and conversion (ADR 0025 as amended, ADR 0026): every field is text, and scoot makes of it the type the pipeline declares. The build is held to a floor (file sources spec #394, section 26): today, scoot's read of the file below takes no more than 2.5 times the time DuckDB's own typed read of it takes.
 
 - It is measured on a GitHub runner, not a development machine, by the workflow `CSV read floor`, which is started by hand (`gh workflow run "CSV read floor"`). No pull request runs it.
 - The measurement is `TestCSVReadFloor` in `internal/fileread`, run by `make test-csv-read-floor`, which needs no database. It writes a file of 3,000,000 rows and 20 columns of made-up orders: whole numbers, decimals, floats, dates, timestamps, yes-or-no values and text, some of it quoted or empty. `ROWS` is the file's rows, for a quick run on a smaller size (`make test-csv-read-floor ROWS=300000`).
 - DuckDB's side is `read_csv` into a table with every column's type declared and nothing sniffed. Scoot's side is `fileread.Read.Into`, which for one data file with no name part is what writes the extract table. Each read has a DuckDB of its own, and both must land the same values.
 - It measures the reader and the conversion, not the whole of an extract. Listing and fetching the file, hashing it (ADR 0020) and, for a file set or a pattern with a name part, moving each file's rows into the extract table are left out: none of them is the reader, and they would hide a change to it.
-- The file is read five times by each side, turn about. The figure is the middle one of the five rounds' ratios, scoot's time over DuckDB's.
+- The file is read five times by each side, turn about. The figure is the middle one of the five rounds' ratios, scoot's time over DuckDB's, and the job fails when it is over 2.5.
 - The ratio depends on the runner's cores, since both reads use them all and not equally well: compare figures of one kind of runner alone.
 - A change to the tokenizer, to the conversion or to the table function, or a move of DuckDB, is a reason to measure it again.
 - #433, writing DuckDB's chunks directly, is expected to lower the ratio. The floor is to be measured again and tightened when it is built.
+
+The figure was set from two attempts on an `ubuntu-24.04` runner of 4 cores (#404, Actions run 52156376531, the file of 671 MiB, the middle of five rounds):
+
+| Attempt | DuckDB's typed read | Scoot's read | Ratio, middle (least to most) |
+|---|---|---|---|
+| 1 | 1.82 s | 3.76 s | 2.06 (1.97 to 2.07) |
+| 2 | 1.29 s | 2.82 s | 2.18 (1.86 to 2.23) |
+
+2.5 is about 15% over the higher of the two, and over every one of their ten rounds. It leaves room for a runner unlike these two, and still fails a read that has lost a fifth of its speed.

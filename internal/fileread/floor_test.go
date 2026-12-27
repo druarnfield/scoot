@@ -79,7 +79,8 @@ func writeCSVFloorFile(t *testing.T, path string, rows int) int64 {
 // and by DuckDB's own read_csv with the types declared and nothing sniffed,
 // into a table. The two are timed turn about and repeated, each in a DuckDB of
 // its own, and must land the same values. The figure is the middle one of the
-// rounds' ratios, scoot's time over DuckDB's.
+// rounds' ratios, scoot's time over DuckDB's, and may be at most 2.5
+// (docs/maintainers/benchmarks.md has what it was set from).
 //
 // It is Read.Into that is timed, which for one data file and no name part is
 // what writes the extract table. What an extract does around it (listing the
@@ -100,7 +101,7 @@ func TestCSVReadFloor(t *testing.T) {
 	if err != nil || rows <= 0 {
 		t.Fatalf("SCOOT_CSV_FLOOR_ROWS is %q, not a number of rows", asked)
 	}
-	const rounds, floor = 5, 3.0
+	const rounds, floor = 5, 2.5
 	ctx := context.Background()
 
 	path := filepath.Join(t.TempDir(), "orders.csv")
