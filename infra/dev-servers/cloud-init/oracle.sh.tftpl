@@ -18,8 +18,9 @@ for _ in $(seq 120); do [ -e "$disk" ] && break; sleep 5; done
 
 blkid "$disk" >/dev/null || mkfs.xfs "$disk"
 mkdir -p /opt/oracle/oradata
-echo "UUID=$(blkid -s UUID -o value "$disk") /opt/oracle/oradata xfs defaults,noatime,nofail 0 2" >>/etc/fstab
-mount /opt/oracle/oradata
+grep -q ' /opt/oracle/oradata ' /etc/fstab ||
+  echo "UUID=$(blkid -s UUID -o value "$disk") /opt/oracle/oradata xfs defaults,noatime,nofail 0 2" >>/etc/fstab
+mountpoint -q /opt/oracle/oradata || mount /opt/oracle/oradata
 # The image runs as oracle:oinstall, 54321:54321.
 chown 54321:54321 /opt/oracle/oradata
 

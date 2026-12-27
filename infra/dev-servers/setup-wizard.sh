@@ -331,14 +331,24 @@ stage "Wait for the installs"
 say "Each server installs its database on its first boot: about 5 minutes for"
 say "SQL Server and 10 for Oracle. This waits for all three."
 rm -f "$KNOWN_HOSTS"
+# A key with a passphrase works here only from an agent: this never prompts.
+if ! ssh-add -l >/dev/null 2>&1; then
+  warn "No SSH agent with a key in it. If your key has a passphrase, every"
+  warn "server below will refuse it. Load it first, in this terminal:"
+  note "eval \"\$(ssh-agent)\" && ssh-add"
+  confirm "Go on anyway?" || { say "Run this again once the key is loaded. Nothing is rebuilt."; exit 1; }
+fi
 failed=()
 for server in "${SERVERS[@]}"; do
   printf '  %s•%s %s: waiting for SSH' "$BLUE" "$RESET" "$server"
-  up=0
+  up=0; refused=0
   for _ in $(seq 30); do
-    if _ssh "$server" true 2>/dev/null; then up=1; break; fi
+    if err=$(_ssh "$server" true 2>&1); then up=1; break; fi
+    # The server answered and would not take the key: waiting will not help.
+    if [[ "$err" == *"Permission denied"* ]]; then refused=1; break; fi
     printf '.'; sleep 10
   done
+  if (( refused )); then printf ' %skey refused%s\n' "$YELLOW" "$RESET"; failed+=("$server"); continue; fi
   if (( ! up )); then printf ' %sno answer%s\n' "$YELLOW" "$RESET"; failed+=("$server"); continue; fi
   printf ', then for the install'
   if _ssh "$server" 'cloud-init status --wait >/dev/null 2>&1; test -e /var/lib/scoot-install.done'; then
@@ -352,8 +362,8 @@ for server in "${SERVERS[@]}"; do
 done
 if (( ${#failed[@]} )); then
   warn "not installed: ${failed[*]}"
-  note "No answer on SSH usually means the address in stage 2 is not this"
-  note "machine's, or the key needs a passphrase and no agent holds it."
+  note "'key refused' means SSH has no key to offer: load yours into an agent."
+  note "'no answer' usually means the address in stage 2 is not this machine's."
   note "The servers are still running and billing."
   SKIPPED+=("install on ${failed[*]}: read /var/log/scoot-install.log there, fix cloud-init/, apply again")
 fi
