@@ -11,20 +11,20 @@ The directory of files that declares a set of sources and pipelines loading one 
 _Avoid_: Repo, workspace
 
 **Source**:
-A named connection to a system that pipelines read from. The table or view a pipeline reads in it is a source object.
-_Avoid_: Connection, source system; "source" for the table read
+A named connection to a system that pipelines read from or, for a file source, a named place where files live. The table or view a pipeline reads in it is a source object; an SSAS source and a file source have none.
+_Avoid_: Connection, source system; "source" for the table or the files read
 
 **Driver**:
-The Go library scoot reads a source kind through, or writes SQL Server through: a fork of `sijms/go-ora` for Oracle, a fork of `microsoft/go-mssqldb` for SQL Server. The XMLA client plays the part for SSAS.
-_Avoid_: Extension (a DuckDB extension is code DuckDB loads; scoot loads none), connector, plugin
+The Go library scoot reads a source kind through, or writes SQL Server through: a fork of `sijms/go-ora` for Oracle, a fork of `microsoft/go-mssqldb` for SQL Server. The XMLA client plays the part for SSAS. For a file source it is what reaches the files, and a `local` one needs none.
+_Avoid_: Extension (a DuckDB extension is code DuckDB loads; scoot loads none), connector, plugin; "driver" for what decodes a data file (that is a format reader)
 
 **Source kind**:
-The sort of system a source connects to: Oracle, SQL Server or SSAS.
-_Avoid_: Source type (a type is a column's), "driver" for the kind (a driver is a library scoot reads a source through), dialect
+The sort of system a source connects to: Oracle, SQL Server or SSAS; or, for a file source, where its files live: `local`, `sftp`, `ftp` or `s3`.
+_Avoid_: Source type (a type is a column's), "format" for the kind (a format is the pipeline's), "driver" for the kind (a driver is a library scoot reads a source through), dialect
 
 **Source query**:
-What a pipeline reads from its source: a source object it names, or a statement its author wrote. Reading a named table is a source query too.
-_Avoid_: "Query" alone for both (a query is a statement the author wrote), "read" as a noun for it (to read is what scoot does to a source)
+What a pipeline reads from its source: a source object it names, a statement its author wrote or, from a file source, the data files it picks and how it reads them. Reading a named table is a source query too, and so is reading files.
+_Avoid_: "Query" alone for all three (a query is a statement the author wrote), "read" as a noun for it (to read is what scoot does to a source)
 
 **Pipeline**:
 The declaration of one load: one source query into one target table, under one strategy.
@@ -44,7 +44,7 @@ _Avoid_: Batch, payload
 
 **Chunk**:
 One of the parts in which a pipeline run reads its extract: one statement sent to the source for one chunk value. A chunk is a part of the read and has no tie to a group.
-_Avoid_: Partition, slice, page (a chunk is not a page of results), batch
+_Avoid_: Partition, slice, page (a chunk is not a page of results), batch; "chunk" for one data file of a file set
 
 **Chunk value**:
 The value that tells one chunk's statement which part of the source to read.
@@ -53,6 +53,76 @@ _Avoid_: Partition key, period (a chunk value need not be a period)
 **Strategy**:
 The rule a pipeline declares for how an extract changes its target.
 _Avoid_: Mode, load type
+
+### File sources
+
+**File source**:
+A source whose kind says where its files live, down to one root. `local` is files opened by path on the machine the run is on, a mounted share included; `ftp` includes FTPS, and `s3` any S3-compatible store. It never says what format its files have.
+_Avoid_: Location, file system, "bucket" or "folder" for the source (either may be its root)
+
+**Root**:
+The folder or bucket, or folder in a bucket, that a file source reads under. Pipelines name data files relative to it and never outside it.
+_Avoid_: Base path, prefix (a load table's name has a prefix), home directory
+
+**Data file**:
+One file in a file source, whatever its kind and format.
+_Avoid_: Source file (the project file that declares a source), "file" alone where a project's own files could be meant, object (an S3 object is a data file; a source object is a table or view), blob, document (a document is what a piece of load state is kept as)
+
+**Format**:
+What a data file holds its rows as: CSV, Parquet or Excel. A pipeline that reads a file source declares exactly one. Compression, such as gzip, is not a format.
+_Avoid_: File type (a type is a column's), "source kind" for it (the kind says where the files live)
+
+**Format reader**:
+What turns a data file of one format into rows. It goes with the format, not with the source kind.
+_Avoid_: Driver (a driver reaches the source), parser, "reader" alone
+
+**File pattern**:
+What a pipeline declares to pick data files, relative to the root. A plain path is a file pattern that picks one.
+_Avoid_: Glob, wildcard, selector (a selector picks pipelines)
+
+**Matching file**:
+A data file that a pipeline's file pattern picks at the moment a run looks. No matching file is not the same as an empty file set.
+_Avoid_: Candidate, "new file" (a matching file may have been loaded already)
+
+**File set**:
+The data files one pipeline run reads for its extract: the matching files, less any it leaves because they are loaded files. It can be empty though files match.
+_Avoid_: Batch, "the files" for either the matching files or the file set
+
+**Loaded file**:
+A data file that load state records as loaded into the target, by its name under the root and its content. A pipeline run leaves it out of the file set, except where the run reads every matching file, or where group replace reads it again to keep its group whole.
+_Avoid_: Processed file, seen file
+
+**Changed file**:
+A matching file with the name of a loaded file and other content. A new modified time alone does not make one.
+_Avoid_: Modified file, updated file, "new version" for it (a version is a release's)
+
+**Accepted file**:
+A loaded file that an operator recorded as loaded without scoot loading it.
+_Avoid_: Skipped file (a pipeline run is skipped), ignored file
+
+**Fetched copy**:
+The copy of a remote data file that scoot makes on the machine the run is on, for one pipeline run or plan to read. A `local` data file is read where it is and has none.
+_Avoid_: Download (a build tool downloads a Go module), cache (it is never reused), staging file
+
+**Workbook**:
+A data file in the Excel format. It holds one or more sheets.
+_Avoid_: Spreadsheet, Excel file
+
+**Sheet**:
+One named grid of cells in a workbook.
+_Avoid_: Worksheet, tab, page (a code page is a character set)
+
+**Range**:
+A rectangle of cells on a sheet, given by its address. A named range is one that the workbook itself names. A range says where to look, not what is a row of data.
+_Avoid_: Region (a time zone may be named by a region), area, block (a plan is blocked)
+
+**Excel table**:
+A range that the workbook itself marks as a table and names.
+_Avoid_: "Table" alone (a table is in a database), list object
+
+**Sheet table**:
+The table a pipeline reads off a sheet: its header rows and the rows of data under them, without the titles above, the footers below or the total rows between. A sheet may hold several, and one need not be an Excel table or a named range.
+_Avoid_: "Table" alone, block (a plan is blocked), region (a time zone may be named by a region), "range" for it (a range may take in rows the sheet table leaves out)
 
 ### Strategies
 
@@ -81,7 +151,7 @@ The strategy under which each row of the extract replaces the target's row with 
 _Avoid_: Upsert, sync; "merge" for adding rows without a key (that is append)
 
 **Watermark**:
-The greatest value of one declared column among the rows of the last extract that had one, from which the next extract reads on, that value included. It can go down, and a date more than a day ahead is never it. It is load state.
+The greatest value of one declared column among the rows of the last extract that had one, from which the next extract reads on, that value included. It can go down, and a date more than a day ahead is never it. It is load state. On a pipeline that reads data files the declared column is only the age of a row: nothing reads on from it, and no value is recorded.
 _Avoid_: Cursor, bookmark, high-water mark, checkpoint
 
 **Overlap**:
@@ -170,7 +240,7 @@ _Avoid_: Group (a group is a set of rows), label, category
 
 **Selector**:
 An expression that picks pipelines by name or by tag.
-_Avoid_: Filter, pattern
+_Avoid_: Filter, pattern (a file pattern picks data files)
 
 **Full refresh**:
 A run in which each pipeline run discards its target's rows and rebuilds them from the current extract, whatever the pipeline's strategy.

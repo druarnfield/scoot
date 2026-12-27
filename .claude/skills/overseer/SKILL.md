@@ -66,9 +66,11 @@ When the user says "window" or "session", open a **tab in the current workspace*
 .claude/skills/overseer/scripts/spawn.sh "<tab label>" <agent-name> "/mattpocock-skills:wayfinder <map> <ticket>"
 ```
 
+The script starts Claude with the prompt as its own argument, so the prompt is the session's first user message and the slash command runs. Never send the opening prompt into a session that is already running (`herdr agent prompt`): a long one arrives as pasted text, and a pasted slash command does not run.
+
 The script leaves the user's focus where it is and prints the agent's status. Report that it started and that you have not read its output. Do not wait on it or poll it: the session records its own resolution on the tracker, and the tracker is where you look for the result.
 
-Extra instructions go after the ticket number, following ` -- `. Use them when the user has asked for something the ticket body does not say, such as a helper that walks them through cloud setup. A good brief for that kind of session names who does which steps, what it must ask before doing (anything that creates, changes or deletes real resources, or spends money), and what else it should produce.
+Keep the prompt short: the command, the map and the ticket. Extra instructions go after the ticket number, following ` -- `, and are for the few lines a session must have before it reads anything (work in a separate worktree, read the ticket's comments first). The briefing itself goes in a comment on the ticket. Use extra instructions when the user has asked for something the ticket body does not say, such as a helper that walks them through cloud setup. A good brief for that kind of session names who does which steps, what it must ask before doing (anything that creates, changes or deletes real resources, or spends money), and what else it should produce.
 
 Before starting a ticket, put anything this session knows that the ticket does not into a comment on it. That is more durable than the prompt and the next session will find it too.
 
