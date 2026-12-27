@@ -478,7 +478,7 @@ func (t *sheetTable) finish() error {
 	case t.headerRow == 0:
 		return fmt.Errorf("%s, has no column %s: the header is the row that holds every listed column that is not optional, "+
 			"and the nearest row to one is row %d, which names %s",
-			t.in, list(t.nearest.lacked, "or"), t.nearest.row, list(shown(fieldsOf(t.nearest.names)), "and"))
+			t.in, list(t.nearest.lacked, "or"), t.nearest.row, list(shown(t.nearest.names), "and"))
 	case t.lacked > 0:
 		more := ""
 		if rest := t.lacked - int64(len(t.lacking)); rest > 0 {
@@ -491,13 +491,4 @@ func (t *sheetTable) finish() error {
 			t.in, t.headerRow, strconv.Quote(t.keys.EndsAt))
 	}
 	return t.flush()
-}
-
-// fieldsOf are a header's names as shown takes them.
-func fieldsOf(names []string) []field {
-	out := make([]field, len(names))
-	for i, name := range names {
-		out[i] = field{text: name}
-	}
-	return out
 }

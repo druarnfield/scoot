@@ -79,9 +79,11 @@ func (p *Pipeline) QuerySHA256() string {
 // format and a column's after its column. The data's columns come first, as
 // listed, then the name parts, in the pattern's order, and then the from:
 // columns, as listed. A name part that is what it is with no entry has no
-// line, and a from: column whose entry gives no type has the one it gets. docs/maintainers/
-// changing-the-records.md gives the same. A key that changes how a file is
-// read is a further line here.
+// line, and a from: column whose entry gives no type has the one it gets. A
+// column of a Parquet file that declares no type has an empty one, and a
+// Parquet pipeline that lists no column has no line for the data's.
+// docs/maintainers/changing-the-records.md gives the same. A key that changes
+// how a file is read is a further line here.
 func (p *Pipeline) ReadingSHA256() string {
 	var text strings.Builder
 	text.WriteString("format\t" + p.File.Format + "\n")

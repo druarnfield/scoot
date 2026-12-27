@@ -131,7 +131,6 @@
                 "no"
               ]
             },
-            "minProperties": 1,
             "properties": {
               "column": {
                 "minimum": 1,
@@ -232,6 +231,9 @@
               }
             },
             "type": "object"
+          },
+          {
+            "type": "null"
           }
         ]
       },

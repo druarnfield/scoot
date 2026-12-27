@@ -149,7 +149,7 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 	file := s.Pipeline.File
 	facts := Facts{Input: plan.Input{
 		Pipeline: s.Pipeline.Name, Strategy: file.Strategy, ClusteredIndex: file.ClusteredIndex,
-		Overrides: overrides(file), Rename: file.Rename, CreateSchemas: s.CreateSchemas,
+		Overrides: overrides(s.Pipeline), Rename: file.Rename, CreateSchemas: s.CreateSchemas,
 		Protected: file.Protected, FullRefresh: s.FullRefresh, Reread: s.Reread, RereadFrom: s.RereadFrom,
 		Sweep: s.Sweep, Newest: file.Strategy == project.StrategyMerge && file.DuplicateKeys == project.DuplicatesNewest,
 		Source: plan.Source{
@@ -201,8 +201,12 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 			// guard on a changed strategy, grouping columns or key reads.
 			t := &facts.Input.Target
 			t.Managed, t.Strategy, t.GroupBy, t.Key = true, recorded.Strategy, recorded.GroupBy, recorded.Key
-			// Read whatever the pipeline declares: damage stops one that has
-			// no watermark too.
+		}
+		// Read whatever the pipeline declares: damage stops one that has no
+		// watermark too. A file can be accepted before anything is loaded, so
+		// a pipeline that reads data files may have a list and no target.
+		if recorded != nil || s.Pipeline.ReadsFiles() {
+			t := &facts.Input.Target
 			loaded, err := state.ReadAllLoadState(ctx, records, s.Project, s.Target.Key())
 			if err != nil {
 				return Facts{}, err
@@ -215,6 +219,7 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 			}
 		}
 	}
+	facts.compareFiles(ctx)
 	if facts.Input.Target.TableExists && facts.Input.Target.Managed {
 		if err := facts.readTarget(ctx, metadata, s.Target); err != nil {
 			return Facts{}, err
@@ -229,15 +234,29 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 // overrides are a pipeline's column overrides, in name order: each with the
 // type, the nullability or both that its entry gives. A pipeline that reads
 // data files has none: its columns are its whole table, and the source query
-// is given them.
-func overrides(file project.PipelineFile) []definition.Override {
-	if file.Files != "" {
-		return nil
+// is given them. Unless the files are Parquet, whose types are their own:
+// what an entry of a column of the data declares there is an override of its
+// file's. A file column's entry never is one.
+func overrides(p *project.Pipeline) []definition.Override {
+	file := p.File
+	names := slices.Collect(maps.Keys(file.Columns))
+	if p.ReadsFiles() {
+		if file.Format != project.FormatParquet {
+			return nil
+		}
+		names = nil
+		for _, c := range p.FileColumns() {
+			names = append(names, c.Name)
+		}
 	}
+	slices.Sort(names)
 	var out []definition.Override
-	for _, name := range slices.Sorted(maps.Keys(file.Columns)) {
+	for _, name := range names {
 		entry := file.Columns[name]
 		o := definition.Override{Column: name}
+		if entry == nil || !entry.Has("type") && !entry.Has("nullable") {
+			continue // a Parquet column listed under its file's type
+		}
 		if entry.Has("type") {
 			o.Type = entry.Type
 		}
@@ -329,7 +348,7 @@ func (f *Facts) readLoadedFiles(ctx context.Context, records mssql.Executor, s S
 	}
 	files.List = make(map[string]plan.LoadedFile, len(list))
 	for _, file := range list {
-		files.List[file.Name] = plan.LoadedFile{Size: file.Size, Modified: file.Modified, ETag: file.ETag, SHA256: file.SHA256, Rows: file.Rows}
+		files.List[file.Name] = plan.LoadedFile{Size: file.Size, Modified: file.Modified, ETag: file.ETag, SHA256: file.SHA256, Rows: file.Rows, Accepted: file.Accepted}
 	}
 	for _, place := range f.Input.FilesToHash() {
 		file := &files.Matching[place]
@@ -344,10 +363,42 @@ func (f *Facts) readLoadedFiles(ctx context.Context, records mssql.Executor, s S
 	return nil
 }
 
+// compareFiles reads the footers of a Parquet file set and compares them,
+// where the pipeline's columns are known only from its files (file sources
+// spec #394, section 9): the file set is the one the listing and the list of
+// loaded files decide. No row of a data file is read. What the footers say
+// is a fact, and so is one that cannot be read.
+func (f *Facts) compareFiles(ctx context.Context) {
+	files := f.Input.Source.Files
+	if files == nil || f.query == nil || !f.query.ComparesFiles() {
+		return
+	}
+	files.Parquet = &plan.ParquetFiles{}
+	if files.Unclear != nil || files.Misnamed > 0 || files.Unhashed != "" {
+		return // the decision stops at each, before it asks for a column
+	}
+	names := f.Input.FileSet().Names()
+	if len(names) == 0 {
+		files.Parquet.NoFile = true
+		return
+	}
+	compared, err := f.query.CompareFiles(ctx, names)
+	if err != nil {
+		files.Parquet.Unread = err.Error()
+		return
+	}
+	files.Parquet.Compared, files.Parquet.Bytes = compared.Files, compared.Bytes
+	if d := compared.Differ; d != nil {
+		files.Parquet.Differ = &plan.FilesDiffer{Column: d.Column, One: d.One, OneType: d.OneType, Other: d.Other, OtherType: d.OtherType}
+		return
+	}
+	f.Input.Source.Columns = f.query.Columns()
+}
+
 // filesOf is a pipeline's listing as a decision is made from it.
 func filesOf(p *project.Pipeline, found *extract.Listing) *plan.Files {
 	files := &plan.Files{
-		Pattern: p.File.Files, Parts: found.Parts, NoFilesOK: p.File.NoFiles == project.NoFilesOK, Under: found.Under,
+		Pattern: p.File.Files, Parts: found.Parts, From: len(p.FromColumns()), NoFilesOK: p.File.NoFiles == project.NoFilesOK, Under: found.Under, Format: p.File.Format,
 		Listed: found.Listed, Matched: found.Matched, Hidden: found.Hidden, LeftOut: found.LeftOut, Ambiguous: found.Ambiguous,
 	}
 	for _, file := range found.FileSet {
@@ -446,7 +497,7 @@ func queryOf(p *project.Pipeline) extract.Query {
 		// On every run, the first included: a query that cannot be told where to
 		// start is refused at once and not on the second run.
 		Startable: p.ReadsQuery() && p.File.Watermark != "",
-		Rename:    p.File.Rename, Overrides: overrides(p.File),
+		Rename:    p.File.Rename, Overrides: overrides(p),
 	}
 	if chunks := p.File.Chunks; chunks != nil {
 		q.Chunks = &extract.Chunks{Type: chunks.Type, Values: chunks.Values, Statement: p.ValuesStatement}

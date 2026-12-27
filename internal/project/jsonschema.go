@@ -262,12 +262,11 @@ func (g *schemaGen) typ(t reflect.Type, f reflect.StructField, refOnly bool) map
 		item := g.object(elem, "")
 		delete(item, "title")
 		if elem == reflect.TypeFor[ColumnOverride]() {
-			item["minProperties"] = 1
 			// The words of a bit column are given together.
 			item["dependentRequired"] = map[string]any{"yes": []any{"no"}, "no": []any{"yes"}}
 			// A pipeline that reads data files may write an entry as its
-			// type alone.
-			item = map[string]any{"oneOf": []any{map[string]any{"type": "string", "minLength": 1}, item}}
+			// type alone, and one that reads Parquet files as nothing.
+			item = map[string]any{"oneOf": []any{map[string]any{"type": "string", "minLength": 1}, item, map[string]any{"type": "null"}}}
 		}
 		out := map[string]any{"type": "object", "additionalProperties": item}
 		if elem == reflect.TypeFor[Environment]() {

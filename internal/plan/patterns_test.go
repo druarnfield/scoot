@@ -47,7 +47,7 @@ func TestThePlanDocumentHoldsEveryFileWithItsNameParts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"listed":5,"matched":2,"hidden":1,"settling":0,"loaded":0,"fetched":{"files":0,"bytes":0},` +
+	want := `{"listed":5,"matched":2,"hidden":1,"settling":0,"loaded":0,"fetched":{"files":0,"bytes":0,"compared":0,"hashed":0},` +
 		`"file_set":[{"name":"2026/sales-10-north.csv","reason":"new","name_parts":{"month":"10","region":"north"}},` +
 		`{"name":"2026/sales-11-north.csv","reason":"new","name_parts":{"month":"11","region":"north"}}]}`
 	if string(got) != want {

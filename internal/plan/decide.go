@@ -67,6 +67,13 @@ type Files struct {
 	// the names of its name parts, in its order.
 	Pattern string
 	Parts   []string
+	// From is how many columns the pipeline declares with from:. They stand
+	// last in Source.Columns, after the name parts'.
+	From int
+	// Format is the format the pipeline declares, and Parquet what the
+	// footers of a Parquet file set said; nil where none was read.
+	Format  string
+	Parquet *ParquetFiles
 	// NoFilesOK says the pipeline declares no_files: ok.
 	NoFilesOK bool
 	// Under is the part of the root that was listed, as a name under it
@@ -118,6 +125,8 @@ type LoadedFile struct {
 	ETag     string
 	SHA256   string
 	Rows     int64
+	// Accepted says an operator recorded it without scoot loading it.
+	Accepted bool
 }
 
 // moved says a matching file's listing is no longer the one recorded, so
@@ -421,6 +430,10 @@ type FileSet struct {
 	// not: a run records their listing as it is now, and loads nothing of
 	// them.
 	Relisted []File
+	// Compared is how many files of a Parquet file set had their footers
+	// read to compare their columns, and ComparedBytes their size.
+	Compared      int
+	ComparedBytes int64
 	// Hashed is how many matching files were read to tell whether they
 	// changed, and HashedBytes their sizes together.
 	Hashed      int
@@ -445,11 +458,11 @@ func (s *FileSet) Names() []string {
 	return names
 }
 
-// changed are the names of the changed files of the set.
-func (s *FileSet) changed() []string {
+// read are the names of the files a run reads for one reason.
+func (s *FileSet) read(reason engine.FileReason) []string {
 	var names []string
 	for _, file := range s.Read {
-		if file.Reason == engine.FileChanged {
+		if file.Reason == reason {
 			names = append(names, file.Name)
 		}
 	}
@@ -491,6 +504,9 @@ func (in Input) FileSet() *FileSet {
 	}
 	every := in.readsEveryFile()
 	set := &FileSet{Replaces: every || files.List == nil}
+	if p := files.Parquet; p != nil {
+		set.Compared, set.ComparedBytes = p.Compared, p.Bytes
+	}
 	for _, file := range files.Matching {
 		if file.SHA256 != "" {
 			set.Hashed++
@@ -498,6 +514,9 @@ func (in Input) FileSet() *FileSet {
 		}
 		loaded, known := files.List[file.Name]
 		switch {
+		case every && loaded.Accepted:
+			// Its acceptance ends with the run, which replaces the list.
+			set.Read = append(set.Read, PlannedFile{File: file, Reason: engine.FileAccepted})
 		case every || !known:
 			// Under a full pipeline every file is read as a new one is: the
 			// list says nothing of what a run does.
@@ -514,9 +533,17 @@ func (in Input) FileSet() *FileSet {
 	return set
 }
 
-// shownChanged is how many changed files a block names before it counts the
-// rest.
-const shownChanged = 10
+// shownFiles is how many data files a message names before it counts the rest.
+const shownFiles = 10
+
+// shown are the names of data files as a message gives them.
+func shown(names []string) string {
+	named := strings.Join(names[:min(len(names), shownFiles)], ", ")
+	if more := len(names) - shownFiles; more > 0 {
+		named += " and " + numtext.Grouped(more) + " more"
+	}
+	return named
+}
 
 // files gives the decision made from the target its file set, where the
 // pipeline reads data files, and blocks for what the list of loaded files
@@ -530,22 +557,18 @@ func (in Input) files(d Decision) Decision {
 		return d
 	}
 	files, t := in.Source.Files, in.Target
-	switch changed := set.changed(); {
+	switch changed := set.read(engine.FileChanged); {
 	case files.Unhashed != "":
 		return blocked(engine.FailExtractFailed,
 			"a loaded file of %s whose listing has moved could not be read to see whether it changed: %s", in.Pipeline, files.Unhashed)
 	case len(changed) > 0 && in.Strategy == project.StrategyAppend:
-		named := strings.Join(changed[:min(len(changed), shownChanged)], ", ")
-		if more := len(changed) - shownChanged; more > 0 {
-			named += " and " + numtext.Grouped(more) + " more"
-		}
 		count, its := "1 loaded file", "its rows are"
 		if len(changed) > 1 {
 			count, its = numtext.Count(len(changed), "loaded file"), "their rows are"
 		}
 		return blocked(engine.BlockChangedFile,
 			"%s changed on the source %s since scoot loaded %s: %s; %s in the target and an append pipeline cannot take them back, so nothing is loaded: put back the bytes that were loaded, or run with --full-refresh to load %s again from the files that match now",
-			count, in.Source.Name, t.Name, named, its, t.Name)
+			count, in.Source.Name, t.Name, shown(changed), its, t.Name)
 	case len(changed) > 0:
 		// No strategy but append is built for a file set that leaves loaded
 		// files out, and validate refuses the others by name.
@@ -553,13 +576,18 @@ func (in Input) files(d Decision) Decision {
 			numtext.Count(len(changed), "loaded file"), in.Pipeline, in.Strategy)
 	case files.List == nil && !in.readsEveryFile() && t.Managed && t.TableExists && (t.Rows == nil || *t.Rows > 0):
 		return blocked(engine.BlockLoadedFilesMissing,
-			"%s has %s and no list of loaded files, so scoot cannot tell which data files they came from, and every matching file would load again: run with --full-refresh to load it from the files that match now",
-			t.Name, held(t))
+			"%s has %s and no list of loaded files, so scoot cannot tell which data files they came from, and every matching file would load again: record those whose rows it holds with `scoot files accept %s --file NAME`, or run with --full-refresh to load it from the files that match now",
+			t.Name, held(t), in.Pipeline)
 	}
 	if len(set.Read) == 0 {
 		return Decision{ReadsNothing: true, Files: set}
 	}
 	d.Files = set
+	if accepted := set.read(engine.FileAccepted); len(accepted) > 0 {
+		d.Warnings = append(d.Warnings, engine.Warning{Code: engine.WarnAcceptedFilesRead, Message: fmt.Sprintf(
+			"a run that reads every matching file reads %s too, recorded as loaded by an operator without scoot loading it: %s; one that cannot be read fails the run with the target untouched, and after a success none is an accepted file any more",
+			numtext.Count(len(accepted), "accepted file"), shown(accepted))})
+	}
 	return d
 }
 
@@ -679,6 +707,9 @@ func decide(in Input) Decision {
 	if d := unclearFiles(src); d.Block != nil {
 		return d
 	}
+	if d, stop := in.parquet(); stop {
+		return d
+	}
 	if d := noColumn(in); d.Block != nil {
 		return d
 	}
@@ -696,17 +727,18 @@ func decide(in Input) Decision {
 		// A statement's columns are what its schema block declares.
 		derive = definition.FromSSASStatement
 	case project.SourceLocal:
-		// A data file's columns are what the pipeline declares.
+		// A data file's columns are what the pipeline declares, and a
+		// Parquet file's what the file states.
 		derive = definition.FromFileColumns
+		if src.readsParquet() {
+			derive = src.fromParquetColumns
+		}
 	default:
 		panic(&project.UnnamedKindError{Switch: "the derivation of the target definition", Kind: kind})
 	}
 	def, err := derive(src.Columns)
-	switch {
-	case err != nil && src.readsFiles():
-		return blocked(engine.BlockRefusedType, "the columns of %s declare a type scoot cannot write: %v", in.Pipeline, err)
-	case err != nil:
-		return blocked(engine.BlockRefusedType, "%s has %v", src.Object, err)
+	if err != nil {
+		return in.refusedType(err)
 	}
 	takeFromTarget(in, def)
 	// A SQL Server query's code-page strings cannot be cast on the source.
@@ -732,6 +764,9 @@ func decide(in Input) Decision {
 			strings.Join(missing.Columns, ", "), src.Object)
 	case err != nil:
 		return blocked(engine.BlockOverrideColumnMissing, "the pipeline's columns cannot be applied to the extract of %s: %v", src.Object, err)
+	}
+	if d := in.untyped(def); d.Block != nil {
+		return d
 	}
 	// The one refusal an override lifts, so it is asked after them.
 	if err := def.CheckWidth(); err != nil {

@@ -208,7 +208,8 @@ type Statement struct {
 }
 
 // ErrEndedEarly is the error of a DuckDB statement that stopped asking for
-// rows before the reader's had ended. Its table, if Run made one, is dropped.
+// rows before the reader's had ended. It leaves no table and no rows, as any
+// other failure does.
 var ErrEndedEarly = errors.New("the DuckDB statement ended before the source's rows did")
 
 // Run lands the reader's rows, of these columns, with one DuckDB statement on
@@ -220,6 +221,10 @@ var ErrEndedEarly = errors.New("the DuckDB statement ended before the source's r
 // first the error is its cause, or holds it (errors.Is); the statement fails and leaves no
 // table, or for an insert none of its rows. Any other error is DuckDB's.
 // Columns the function cannot return are refused before any statement.
+//
+// The statement is a DuckDB transaction of its own, committed once Run has
+// read how many rows it landed. So a cancel that comes when DuckDB has already
+// finished is either a success with the table or an error without it.
 func Run(ctx context.Context, db *duck.DB, st Statement, columns []Column, r Reader) (int64, error) {
 	return RunFilled(ctx, db, st, columns, oneAtATime{r})
 }
@@ -255,6 +260,14 @@ func RunFilled(ctx context.Context, db *duck.DB, st Statement, columns []Column,
 		return 0, err
 	}
 	defer conn.Close()
+	// DuckDB would commit the statement by itself as it ends, and a cancel
+	// that came before its count was read would then be an error with the
+	// table there. The transaction is not the context's to end, so nothing
+	// but this function decides which it is.
+	tx, err := conn.BeginTx(context.WithoutCancel(ctx), nil)
+	if err != nil {
+		return 0, err
+	}
 
 	does := "CREATE TABLE %s AS"
 	if st.Insert {
@@ -266,7 +279,7 @@ func RunFilled(ctx context.Context, db *duck.DB, st Statement, columns []Column,
 	}
 	go a.filled(r)
 	var n int64
-	err = conn.QueryRowContext(ctx, fmt.Sprintf(does+" SELECT %s FROM %s('%s') WHERE %s",
+	err = tx.QueryRowContext(ctx, fmt.Sprintf(does+" SELECT %s FROM %s('%s') WHERE %s",
 		sqltext.DuckName(st.Table), selected, rowsFunction, key, duck.RowCounter)).Scan(&n)
 
 	// The statement has ended. A reader still at work has nobody to read
@@ -278,24 +291,36 @@ func RunFilled(ctx context.Context, db *duck.DB, st Statement, columns []Column,
 		r.Stop()
 		<-a.read
 	}
-	a.mu.Lock()
-	failed, ended := a.err, a.ended
-	a.mu.Unlock()
-	switch {
-	case failed != nil:
-		return 0, failed
-	case err != nil && ctx.Err() != nil:
-		// DuckDB was interrupted by the context before the function saw it.
-		return 0, fmt.Errorf("%w: %w", context.Cause(ctx), err)
-	case err != nil:
-		return 0, err
-	case !ended:
-		if !st.Insert {
-			_, _ = db.ExecContext(context.WithoutCancel(ctx), "DROP TABLE IF EXISTS "+sqltext.DuckName(st.Table))
+	if err := a.outcome(err); err != nil {
+		if undo := tx.Rollback(); undo != nil {
+			return 0, fmt.Errorf("%w (and DuckDB could not undo the statement: %w)", err, undo)
 		}
-		return 0, ErrEndedEarly
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
 	}
 	return n, nil
+}
+
+// outcome is why the attempt failed, or nil, once its statement has ended
+// with err.
+func (a *attempt) outcome(err error) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	switch {
+	case a.err != nil:
+		return a.err
+	case err != nil && a.ctx.Err() != nil:
+		// The context ended the statement before the function saw it, or
+		// ended after it and before its count was read.
+		return fmt.Errorf("%w: %w", context.Cause(a.ctx), err)
+	case err != nil:
+		return err
+	case !a.ended:
+		return ErrEndedEarly
+	}
+	return nil
 }
 
 // attempts are the Run calls in flight, by key. An attempt's state lives

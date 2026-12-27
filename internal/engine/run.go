@@ -226,6 +226,9 @@ const (
 	// BlockLoadedFilesMissing is a target with rows and no list of loaded
 	// files, under append.
 	BlockLoadedFilesMissing PipelineErrorCode = "loaded_files_missing"
+	// BlockFilesDiffer is a Parquet file set whose files do not agree on a
+	// column the pipeline loads: one lacks it, or states another type.
+	BlockFilesDiffer PipelineErrorCode = "files_differ"
 )
 
 // The codes of a failure while running.

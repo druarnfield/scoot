@@ -71,7 +71,7 @@ func TestARunReadsEveryMatchingFileInNameOrderWithItsNameParts(t *testing.T) {
 
 	entry := s.plan(t)
 	files, _ := json.Marshal(entry.Files)
-	if want := `{"listed":6,"matched":3,"hidden":1,"settling":0,"loaded":0,"fetched":{"files":0,"bytes":0},"file_set":[` +
+	if want := `{"listed":6,"matched":3,"hidden":1,"settling":0,"loaded":0,"fetched":{"files":0,"bytes":0,"compared":0,"hashed":0},"file_set":[` +
 		`{"name":"drop/2026/north/sales-09.csv","reason":"new","name_parts":{"month":"09","region":"north"}},` +
 		`{"name":"drop/2026/north/sales-10.csv","reason":"new","name_parts":{"month":"10","region":"north"}},` +
 		`{"name":"drop/it's/sales-Ü 1.csv","reason":"new","name_parts":{"month":"Ü 1","region":"it's"}}]}`; string(files) != want {

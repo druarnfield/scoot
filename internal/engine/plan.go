@@ -141,10 +141,16 @@ type PlanFiles struct {
 	FileSet []PlanFile `json:"file_set"`
 }
 
-// PlanFetched counts the data files a plan fetched, or read in place.
+// PlanFetched counts the data files a plan fetched, or read in place, and
+// why. A file read for both reasons is in both counts and once in Files.
 type PlanFetched struct {
 	Files int64 `json:"files"`
 	Bytes int64 `json:"bytes"`
+	// Compared is how many files had their footers read to compare their
+	// columns, and Hashed how many loaded files were read to see whether
+	// their bytes changed.
+	Compared int64 `json:"compared"`
+	Hashed   int64 `json:"hashed"`
 }
 
 // PlanFile is one data file of a file set.
@@ -166,6 +172,9 @@ const (
 	// FileChanged is a loaded file whose bytes are no longer those that were
 	// loaded.
 	FileChanged FileReason = "changed"
+	// FileAccepted is an accepted file, read because the run passes over the
+	// list of loaded files.
+	FileAccepted FileReason = "accepted"
 )
 
 // PlanSweep is what a sweep would do to one pipeline.
@@ -314,6 +323,9 @@ const (
 	// whose content a loaded file already has. Only a run gives it: a plan
 	// does not look for loaded content under a new name.
 	WarnSameContentLoaded WarningCode = "same_content_loaded"
+	// WarnAcceptedFilesRead: accepted files are read, though an operator
+	// recorded them as loaded, because the run reads every matching file.
+	WarnAcceptedFilesRead WarningCode = "accepted_files_read"
 )
 
 // Block says why a pipeline cannot run. Its code is one of the block codes.

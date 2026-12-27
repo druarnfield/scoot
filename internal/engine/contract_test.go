@@ -25,7 +25,8 @@ var codeSets = map[string][]string{
 	"ErrorCode": {
 		"invalid_project", "no_project", "unknown_environment", "selector_matches_nothing", "empty_selection",
 		"engine_version_mismatch", "missing_env_var", "environment_unreachable",
-		"state_schema_newer", "state_schema_older", "state_unwritable", "unknown_run", "unknown_pipeline", "reread_refused", "sweep_refused", "internal",
+		"state_schema_newer", "state_schema_older", "state_unwritable", "unknown_run", "unknown_pipeline", "preview_refused", "reread_refused", "sweep_refused",
+		"files_refused", "target_lock_held", "source_unreachable", "internal",
 	},
 	"PipelineErrorCode": {
 		// The block codes.
@@ -35,7 +36,7 @@ var codeSets = map[string][]string{
 		"column_name_collision", "rename_column_missing", "invalid_chunk_values",
 		"invalid_clustered_index", "invalid_group_by", "missing_database", "missing_schema",
 		"invalid_key", "key_changed", "invalid_watermark", "load_state_damaged", "reread_refused",
-		"collation_changed", "no_matching_file", "ambiguous_file_name", "invalid_name_part", "changed_file", "loaded_files_missing",
+		"collation_changed", "no_matching_file", "ambiguous_file_name", "invalid_name_part", "changed_file", "loaded_files_missing", "files_differ",
 		// The codes of a failure while running.
 		"target_lock_held", "extract_failed", "empty_extract", "check_failed", "load_failed",
 		"lock_timeout", "apply_failed", "outcome_unknown", "state_schema_newer",
@@ -45,12 +46,12 @@ var codeSets = map[string][]string{
 	// running is what status shows of a run that has not finished.
 	"Outcome":              {"succeeded", "failed", "skipped", "interrupted", "running"},
 	"PlanOutcome":          {"would_run", "skipped", "blocked"},
-	"WarningCode":          {"unknown_string_length", "unconstrained_number", "undeclared_type", "reads_every_row", "source_changed", "same_content_loaded"},
+	"WarningCode":          {"unknown_string_length", "unconstrained_number", "undeclared_type", "reads_every_row", "source_changed", "same_content_loaded", "accepted_files_read"},
 	"ReadReason":           {"record", "first_run", "full_refresh", "watermark_missing", "watermark_changed", "column_added", "no_value_recorded", "no_watermark", "reread"},
 	"DefinitionChangeCode": {"column_added", "column_removed", "type_changed", "nullability_changed", "clustered_index_changed", "source_type_changed"},
 	"EventKind":            {"run_started", "pipeline_started", "stage_finished", "stage_progress", "pipeline_finished", "run_finished", "log", "chunk_finished", "attempt_retried", "file_finished"},
 	"Stage":                {"extract", "check", "load", "apply"},
-	"FileReason":           {"new", "changed"},
+	"FileReason":           {"new", "changed", "accepted"},
 	"Level":                {"debug", "info", "warn", "error"},
 	"CheckCode": {
 		"engine_version", "ca_bundle", "temp_dir", "memory_limit", "env_var_set",
@@ -146,7 +147,7 @@ func TestEveryJSONDocumentKeepsEveryFieldName(t *testing.T) {
 			"warnings", "block", "skip", "watermark", "sweep", "files",
 		}},
 		{"the files of a plan", engine.PlanFiles{}, []string{"listed", "matched", "hidden", "settling", "loaded", "fetched", "file_set"}},
-		{"what a plan fetched", engine.PlanFetched{}, []string{"files", "bytes"}},
+		{"what a plan fetched", engine.PlanFetched{}, []string{"files", "bytes", "compared", "hashed"}},
 		{"a data file of a plan's file set", engine.PlanFile{}, []string{"name", "reason", "name_parts"}},
 		{"the sweep of a plan", engine.PlanSweep{}, []string{"compares", "no_effect"}},
 		{"the watermark of a plan", engine.PlanWatermark{}, []string{"column", "recorded", "overlap", "reads_from", "reason"}},
@@ -185,6 +186,17 @@ func TestEveryJSONDocumentKeepsEveryFieldName(t *testing.T) {
 			"read_from", "read_to", "read_reason", "late_rows", "furthest_late", "sweep", "not_recorded",
 			"file_pattern", "files_listed", "files_matched", "files_read", "files_left_out", "rows_dropped",
 		}},
+		{"the list of loaded files", engine.FilesListResult{}, []string{
+			"project", "environment", "pipeline", "target", "state_schema_exists", "list_exists", "damaged", "files",
+		}},
+		// The columns of _scoot.loaded_files.
+		{"a loaded file", engine.LoadedFile{}, []string{
+			"project", "target", "file_name", "size_bytes", "modified_at", "etag", "sha256", "rows_loaded",
+			"loaded_at", "run_id", "pipeline", "accepted", "accepted_by",
+		}},
+		{"the files forgotten", engine.FilesForgetResult{}, []string{"project", "environment", "pipeline", "target", "strategy", "dry_run", "files"}},
+		{"the files accepted", engine.FilesAcceptResult{}, []string{"project", "environment", "pipeline", "target", "strategy", "dry_run", "files", "already_loaded"}},
+		{"an accepted file", engine.AcceptedFile{}, []string{"file_name", "size_bytes", "sha256", "changed"}},
 		{"a problem", engine.Problem{}, []string{"path", "line", "column", "message"}},
 		{"the engine error", engine.Error{}, []string{"code", "message", "problems"}},
 		{"the run result", engine.RunResult{}, []string{

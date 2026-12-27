@@ -363,7 +363,7 @@ func (r *run) stages(ctx context.Context) *failure {
 	// Where a merge starts to read, and a warning when that is not where the
 	// author would expect it.
 	for _, w := range decision.Warnings {
-		r.warn("%s", w.Message)
+		r.warnOf(w.Code, "%s", w.Message)
 	}
 	if decision.Reread != "" {
 		r.say(engine.LevelInfo, "%s", decision.Reread)
@@ -750,7 +750,7 @@ func (r *run) filesSource(address *extract.Address) *state.FilesSource {
 	if address == nil {
 		return nil
 	}
-	return &state.FilesSource{Kind: address.Kind, Host: address.Host, Root: address.Root, Reading: r.Pipeline.ReadingSHA256()}
+	return FilesSource(*address, r.Pipeline)
 }
 
 // warnOfSameContent warns of each data file an append read under a new name

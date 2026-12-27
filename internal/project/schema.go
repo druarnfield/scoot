@@ -173,7 +173,7 @@ const (
 // by name until its format is built.
 var (
 	formats      = []string{FormatCSV, FormatParquet, FormatExcel}
-	builtFormats = []string{FormatCSV, FormatExcel}
+	builtFormats = []string{FormatCSV, FormatExcel, FormatParquet}
 )
 
 // The values of a pipeline's `strategy`. scoot's records hold them, so none
@@ -343,7 +343,9 @@ type Excel struct {
 
 // ColumnOverride is one entry of a pipeline's `columns`: a type, a
 // nullability, or both. On a pipeline that reads data files the entries are
-// every column it loads, and one may be written as its type alone.
+// every column it loads, and one may be written as its type alone. A column
+// of a Parquet file may give no type, and be written with nothing after its
+// name.
 type ColumnOverride struct {
 	Fields `yaml:"-"`
 

@@ -42,6 +42,7 @@ tags: [nightly]
 | `scoot plan` | Shows what a run would do to each target, reading metadata only |
 | `scoot run` | Runs the selected pipelines, one at a time, against one environment |
 | `scoot status` | Shows how each pipeline's last run ended |
+| `scoot files` | Lists the data files recorded as loaded, forgets one, or accepts one without loading it |
 | `scoot doctor` | Checks that this machine or container can run the project |
 | `scoot --version` | Prints the engine and DuckDB versions |
 
