@@ -282,7 +282,7 @@ The number is from 1 to 999,999. `validate` checks how it is written; `plan` and
 - **With no overlap an ordinary run counts nothing,** because it reads nothing below the watermark. Nor does a run that reads every row.
 - **An override that rounds the watermark column hides some late changes.** The furthest is measured from the source's value, but whether the target holds a row already is told by its rounded one. A changed row whose old and new values round to the same is not counted. It is loaded all the same.
 
-**A row later than the overlap is lost in silence, until a sweep.** No ordinary run reads it, unless you widen the overlap or the row changes again, and nothing says so. A run with [`--sweep`](#find-what-the-overlap-missed-with-a-sweep) finds and loads it without reading every row, so run one on a schedule, such as weekly, and after an outage at the source. Give an overlap longer than the longest transaction that writes to the source, with room to spare: the price is only the rows read again. A change that does not move the watermark column is not caught by any overlap. A run with [`--reread`](operations.md#reading-every-row-again) loads the rows that were missed, and one with [`--reread-from`](operations.md#reading-again-from-a-value) those from a value on.
+**A row later than the overlap is lost in silence, until a sweep.** No ordinary run reads it, unless you widen the overlap or the row changes again, and nothing says so. A run with [`--sweep`](#find-what-the-overlap-missed-with-a-sweep) finds and loads it without reading every row, so run one [on a schedule](#when-a-sweep-is-worth-it-and-which-index-serves-it), such as weekly, and after an outage at the source. Give an overlap longer than the longest transaction that writes to the source, with room to spare: the price is only the rows read again. A change that does not move the watermark column is not caught by any overlap. A run with [`--reread`](operations.md#reading-every-row-again) loads the rows that were missed, and one with [`--reread-from`](operations.md#reading-again-from-a-value) those from a value on.
 
 #### Find what the overlap missed with a sweep
 
@@ -297,7 +297,7 @@ The number is from 1 to 999,999. `validate` checks how it is written; `plan` and
 - **It finds what arrived later than the overlap reaches,** a new row as well as a changed one, without a read of every column of every row. The closing line says what it found: `the sweep compared 150,000 rows in 476 ms: 1 missing, 1 different, read again in 1 range`.
 - **It cannot see a change that does not move the watermark column.** Only the key and the watermark column are compared, so two rows that agree in both are taken for the same row, whatever their other columns hold. Such a change is not loaded, not even when its row is read again. **Have the source move the watermark column on every change of a row.** Where it does not, only [`--reread`](operations.md#reading-every-row-again) loads the change.
 - **What was found is read again in ranges of the watermark column,** each with both ends included, never by a list of keys. Rows found next to each other, with no other row between them, make one range. A run reads at most 200 ranges, in the one statement of its extract. Rows that share a watermark value with a found row are read with it, once; those the target already holds are left out before the merge, which the closing line counts.
-- **Scattered rows are a sweep's weak case.** Rows missing together, as after an outage, are a few ranges, and the run reads little more than what it found. Rows missing in more than 200 places far apart are not: places are then joined, two into one range, until 200 are left, and every row between two joined places is read as well. The places joined are those with the fewest rows between them, so the widest gaps stay unread, but with rows missing evenly all over a table the run reads most of the table. It still merges only what it found, so the target is locked no longer than for those rows. Where that happens every time, a [`--reread`](operations.md#reading-every-row-again) costs about as much at the source.
+- **Scattered rows are a sweep's weak case.** Rows missing together, as after an outage, are a few ranges, and the run reads little more than what it found. Rows missing in more than 200 places far apart are not: places are then joined, two into one range, until 200 are left, and every row between two joined places is read as well. The places joined are those with the fewest rows between them, so the widest gaps stay unread, but with rows missing evenly all over a table the run reads most of the table. It still merges only what it found, so the target is locked no longer than for those rows. Where that happens every time, a [`--reread`](operations.md#reading-every-row-again) costs about as much at the source, and a full refresh may be quicker: [when a sweep is worth it](#when-a-sweep-is-worth-it-and-which-index-serves-it).
 - **It counts the rows the source no longer has, and keeps them.** A row of the target whose key no source row has was deleted or purged at the source, or its key was changed there, and a sweep cannot tell which. It says how many there are in a warning, and the run succeeds. **Only a [full refresh](#full-refresh) removes such rows.** A row whose key was changed is loaded under its new key and stays under the old one too. [What the warning does not prove](operations.md#rows-the-source-no-longer-has).
 - **Values are compared in the target's types.** Under a column override that rounds the key or the watermark column, both sides are rounded alike, and a sweep of an unchanged source finds nothing.
 - **A sweep can fail where the ordinary runs succeed.** It reads the key of every row, and the ordinary runs test only the rows they read. A NULL in the key of an old row, one key on two rows that were never in one extract, or two such keys that only the target's collation calls equal each fail it with `check_failed`, with the target and the watermark as they were. The error says that the runs before may never have seen the rows. The key was never one row for each key: correct the source, or name a key that is.
@@ -372,6 +372,39 @@ Each range is of the middle times on three targets, with changes all over the ta
 - **At one row in a thousand** SQL Server and Oracle both used it. On Oracle the read took 0.4 seconds with it and 1.4 without. On SQL Server it was no sure gain where the changed rows lay all over the table.
 - **At 1% and 10%** both read the whole table all the same, except Oracle where the rows read were the last ones added. So ask for an index only if the extract is what takes the time.
 - **On Oracle, a column that can be NULL needs one more thing.** Scoot also asks for the rows with a NULL, and an index on that column alone does not hold them, so it was never used. An index on `(changed_at, 0)` was. On SQL Server a plain index serves both.
+
+#### When a sweep is worth it, and which index serves it
+
+This rests on two targets of the same ten million rows, a heap with a key of whole numbers and a clustered index on a key of text, with source and target on one SQL Server. Take it as a guide and time your own. [All the figures](maintainers/merge-on-a-large-target.md#a-sweep-of-ten-million-rows).
+
+| The run | The whole run | The target locked |
+|---|---|---|
+| An ordinary run | 4 to 8 seconds | 0.5 to 2 seconds |
+| A sweep, nothing missing | 36 to 110 seconds | 0.5 to 2 seconds |
+| A sweep, 1% of the rows missing together, as after an outage | 34 to 128 seconds | 2 to 14 seconds |
+| A sweep, 200 rows missing in 200 places | 44 to 67 seconds | About 1 second |
+| A sweep, 0.1% or 1% missing all over the table | 4 to 6.5 minutes | 1 to 21 seconds |
+| `full`, which loads as a full refresh does | 48 to 92 seconds | About 0.1 seconds at most |
+
+Each range is from the least to the most of all rounds.
+
+- **Sweep where rows can come later than the overlap** and the target must keep what the source no longer has, or the source should not be read in full. A sweep reads two or three columns of every row and the whole of only the rows it needs.
+- **Weekly is a good start, and once after an outage.** It took about ten to twenty times as long as an ordinary run, so give it to every nightly run only where a minute or two more does not matter. Put it at a quiet hour: for some statements it takes as much of the target server's memory as [SQL Server gives one](operations.md#what-a-sweep-costs-the-targets-server).
+- **Use a [full refresh](#full-refresh) where the source still has every row you need,** and rows are missing all over the table, or rows deleted at the source must go. It was as quick as a sweep that found nothing and about four times as quick as one of scattered rows, and it hardly locks the target. It reads everything, so a slow network to the source speaks for the sweep; that was not measured.
+- **Use a [`--reread`](operations.md#reading-every-row-again) where a change did not move the watermark column** and a full refresh would lose rows. No sweep finds such a change. A reread replaces every row it reads, so it locks the target for longer than a sweep does. That was seen on a million rows only. Where you know when the trouble began, `--reread-from` reads only from there on.
+
+**At the source,** an index on the watermark column is worth more to a sweep than to an ordinary run, because it serves the ranges that are read again:
+
+| 200 ranges beside the ordinary read | Without an index | With one on the watermark column |
+|---|---|---|
+| SQL Server | 9 to 18 seconds | 1 to 2 seconds |
+| Oracle | 75 to 82 seconds | 3 to 21 seconds |
+
+- **For the key read, an index must hold the watermark column and every key column.** On SQL Server the clustered index's columns are in every other index, so where they are the key, an index on the watermark column alone is enough. It saved SQL Server 1 to 2 of 6 to 9 seconds and Oracle nothing, so do not add key columns to an index for a sweep's sake alone.
+- **A query that filters on a column outside the index** made both read the whole table for the key read. It then took 11 to 18 seconds on SQL Server and 13 to 26 on Oracle.
+- **On Oracle, many ranges cost time before the read begins.** With 200 ranges most of it went into making the plan.
+
+**What was not measured:** a source on another server, a table larger than this, a [`--reread`](operations.md#reading-every-row-again) of ten million rows, a target whose index starts with another column, and a watermark column on Oracle that can be NULL.
 
 ### Full refresh
 
