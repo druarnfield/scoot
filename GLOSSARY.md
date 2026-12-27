@@ -136,6 +136,10 @@ _Avoid_: "Table" alone (a table is in a database), list object
 The table a pipeline reads off a sheet: its header rows and the rows of data under them, without the titles above, the footers below or the total rows between. A sheet may hold several, and one need not be an Excel table or a named range.
 _Avoid_: "Table" alone, block (a plan is blocked), region (a time zone may be named by a region), "range" for it (a range may take in rows the sheet table leaves out)
 
+**Null word**:
+A text the author lists that stands for no value, such as `-` or `N/A`. A cell or field that reads as one is loaded as NULL, whatever its column's type.
+_Avoid_: Null value, null string, missing marker, sentinel
+
 ### Strategies
 
 **Full**:
