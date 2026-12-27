@@ -13,7 +13,7 @@ import (
 func saidOfMost(sink *events) []int {
 	var at []int
 	for i, ev := range sink.list {
-		if strings.Contains(ev.Message, "is read again") && strings.Contains(ev.Message, "--full-refresh") {
+		if strings.Contains(ev.Message, "reads most of the source again") {
 			at = append(at, i)
 		}
 	}
@@ -46,7 +46,7 @@ func TestASweepOfRowsMissingAllOverTheSourceSaysItReadsMostOfItBeforeItDoes(t *t
 		t.Fatalf("the run says %d times that it reads most of the source, want once: %q", len(at), saidOfSweep(sink, "dst"))
 	}
 	line := sink.list[at[0]]
-	says(t, line.Message, "most of ", ": 599 of the 1,000 rows the sweep compared", "a full refresh (--full-refresh) would probably be quicker")
+	says(t, line.Message, ": 599 of the 1,000 rows of ", "a full refresh (--full-refresh) would probably be quicker")
 	if line.Level != engine.LevelInfo {
 		t.Errorf("the line is of level %s, want %s", line.Level, engine.LevelInfo)
 	}
@@ -105,5 +105,33 @@ func TestTheRowsOfASharedWatermarkValueCountTowardsWhatASweepReadsAgain(t *testi
 	if len(at) != 1 {
 		t.Fatalf("the run says %d times that it reads most of the source, want once: %q", len(at), saidOfSweep(sink, "dst"))
 	}
-	says(t, sink.list[at[0]].Message, ": 600 of the 1,000 rows the sweep compared")
+	says(t, sink.list[at[0]].Message, ": 600 of the 1,000 rows of ")
+}
+
+// A full refresh skips a protected pipeline, so the line does not send its
+// author to one without saying so (#369).
+func TestASweepOfAProtectedPipelineSaysThatAFullRefreshSkipsIt(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	changedRows(f, "(1, N'a', '2026-01-01'), (2, N'a', '2026-01-02'), (3, N'a', '2026-01-03'), (4, N'a', '2026-01-04')")
+	dir := projectOf(t, f, map[string]string{"dst": watermarkPipeline(f, "src", "dst", "changed_at") + "protected: true\n"})
+	first, _, err := runIn(t, f, dir)
+	succeeded(t, first, err)
+	f.Exec("DELETE FROM " + f.Table("dst") + " WHERE id IN (1, 3)")
+
+	result, sink, err := sweep(t, f, dir)
+	succeeded(t, result, err)
+	at := saidOfMost(sink)
+	if len(at) != 0 {
+		t.Errorf("two rows of four, in a range each, are not most of them: %s", sink.list[at[0]].Message)
+	}
+
+	// Rows 1 to 3 are one range now.
+	f.Exec("DELETE FROM " + f.Table("dst") + " WHERE id IN (1, 2, 3)")
+	result, sink, err = sweep(t, f, dir)
+	succeeded(t, result, err)
+	if at = saidOfMost(sink); len(at) != 1 {
+		t.Fatalf("the run says %d times that it reads most of the source, want once: %q", len(at), saidOfSweep(sink, "dst"))
+	}
+	says(t, sink.list[at[0]].Message, ": 3 of the 4 rows of ", "but skips this pipeline, which is protected")
 }

@@ -52,7 +52,7 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 			"Oracle encryption":     {"`tcps`", "`trust_server_certificate`", "`wallet`", "`native_encryption`", "`data_integrity`", "cwallet.sso", "never the login"},
 		}},
 		{"docs/operations.md", map[string][]string{
-			"most is read again":     {"is read again: 149,250 of the 150,000 rows the sweep compared", "not a warning", "unless the target must keep rows the source has purged"},
+			"most is read again":     {"the sweep reads most of the source again: 149,250 of the 150,000 rows", "not a warning", "unless the target must keep rows the source has purged"},
 			"CA bundle":              {"SSL_CERT_FILE", "65532"},
 			"certificate keys":       {"host_name_in_certificate", "trust_server_certificate"},
 			"SQL Server over TLS":    {"SQL Server connections are encrypted by default", "`tls_min` says otherwise", "a load under `encrypt: strict` with `certificate`", "`encrypt: strict` is not tested on Linux"},

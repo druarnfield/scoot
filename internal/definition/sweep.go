@@ -112,8 +112,8 @@ func MostIsReadAgain(read string, inRanges, compared int64, protected bool) stri
 	if protected {
 		instead = "a full refresh (--full-refresh) would probably be quicker, but skips this pipeline, which is protected"
 	}
-	return fmt.Sprintf("most of %s is read again: %s of the %s the sweep compared; %s",
-		read, numtext.Grouped(inRanges), numtext.Count(compared, "row"), instead)
+	return fmt.Sprintf("the sweep reads most of the source again: %s of the %s of %s it compared; %s",
+		numtext.Grouped(inRanges), numtext.Count(compared, "row"), read, instead)
 }
 
 // DeleteHeld is the statement that deletes from a load table the rows with a

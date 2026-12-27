@@ -116,7 +116,7 @@ func TestASweepSaysThatMostOfTheSourceIsReadAgainFromOverHalfOn(t *testing.T) {
 			t.Errorf("%d of %d rows: %q, want nothing", silent[0], silent[1], got)
 		}
 	}
-	const much = "most of dbo.orders is read again: 501 of the 1,000 rows the sweep compared; a full refresh (--full-refresh) would probably be quicker, "
+	const much = "the sweep reads most of the source again: 501 of the 1,000 rows of dbo.orders it compared; a full refresh (--full-refresh) would probably be quicker, "
 	if got, want := definition.MostIsReadAgain("dbo.orders", 501, 1000, false), much+"and discards the rows the source no longer has"; got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}

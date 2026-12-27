@@ -244,7 +244,7 @@ dw.stg.orders holds 2 rows whose key the source no longer has: they were deleted
 Where the ranges hold more than half of the rows it compared, it says that too, before it reads them:
 
 ```
-most of sales.orders is read again: 149,250 of the 150,000 rows the sweep compared; a full refresh (--full-refresh) would probably be quicker, and discards the rows the source no longer has
+the sweep reads most of the source again: 149,250 of the 150,000 rows of sales.orders it compared; a full refresh (--full-refresh) would probably be quicker, and discards the rows the source no longer has
 ```
 
 That is a line of the ordinary output and not a warning. The run goes on with the sweep, and its outcome and exit code are what they would have been. It comes of rows missing all over the table, and [a full refresh was quicker every time that was measured](authoring.md#when-a-sweep-is-worth-it-and-which-index-serves-it). You can stop the run there, which leaves the target as it was, and run that pipeline alone with `--select` and `--full-refresh` instead, unless the target must keep rows the source has purged. For a `protected` pipeline the line says that a full refresh skips it.
