@@ -7,7 +7,9 @@
 // It knows no source kind: a data file is a path on this machine, where a
 // local source's files are and where a remote kind's are fetched to.
 //
-// CSV is the one format built so far.
+// CSV and Parquet are the formats built so far. A Parquet file's values are
+// typed already, so its reader is DuckDB's own and the conversion has no
+// part in it (parquet.go).
 package fileread
 
 import (
@@ -35,10 +37,12 @@ type Column struct {
 	// found by it (HeaderKey).
 	Name string
 	// Type is the SQL Server type the pipeline declares, from the fixed
-	// list of types scoot can write.
+	// list of types scoot can write. A column of a Parquet file may declare
+	// none: it is then staged under the type its file states.
 	Type     string
 	Nullable bool
-	// Keys are the column's own keys of how its values are written.
+	// Keys are the column's own keys of how its values are written. A
+	// Parquet file's values are typed already, and its columns have none.
 	Keys Keys
 
 	// Header, when given, is what its header reads in place of Name: a text
@@ -49,6 +53,11 @@ type Column struct {
 	Position int
 	// Optional says that a file may lack the column, which is then NULL.
 	Optional bool
+
+	// FileType is the type the files of a Parquet file set agreed on for a
+	// column that declares none, when their footers were compared: a file
+	// that states another fails the read. Empty when they were not.
+	FileType string
 }
 
 // Keys are a column's own keys of the conversion, and Block those given once
@@ -185,8 +194,12 @@ func (r Read) Into(ctx context.Context, db *duck.DB, duckTable string) (int64, e
 }
 
 func (r Read) into(ctx context.Context, db *duck.DB, duckTable string) (int64, error) {
-	if r.Format != CSV {
-		return 0, fmt.Errorf("the format %s is not built: this engine reads only %s", r.Format, CSV)
+	switch r.Format {
+	case CSV:
+	case Parquet:
+		return r.parquet(ctx, db, duckTable)
+	default:
+		return 0, fmt.Errorf("the format %s is not built: this engine reads only %s and %s", r.Format, CSV, Parquet)
 	}
 	if len(r.Columns) == 0 {
 		return 0, errors.New("a read of data files needs at least one column")

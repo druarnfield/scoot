@@ -121,6 +121,10 @@ var allowed = map[string][]string{
 	// table, through the conversion and the shared table function. It knows
 	// no source kind, and only extract imports it.
 	"internal/fileread": in("definition", "duck", "tablefunc", "conversion"),
+	// The Parquet files the tests write: DuckDB's own writer, and a footer
+	// written by hand for the types that writer has none of. Only tests
+	// import it.
+	"internal/fileread/parquettest": in("duck"),
 
 	// The pure modules import each other and the contract, never an access
 	// module.

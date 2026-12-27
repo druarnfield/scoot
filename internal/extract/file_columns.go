@@ -8,6 +8,7 @@ import (
 	"github.com/druarnfield/scoot/internal/definition"
 	"github.com/druarnfield/scoot/internal/filepattern"
 	"github.com/druarnfield/scoot/internal/fileread"
+	"github.com/druarnfield/scoot/internal/source"
 	"github.com/druarnfield/scoot/internal/sqltext"
 )
 
@@ -105,13 +106,27 @@ func (f Files) ofTheReader(parts []namePart) (rows []fileread.RowColumn, all []s
 	return rows, all
 }
 
+// fileColumns are the file columns as the source query gives them, which
+// stand after the columns of the data: the name parts, then the from
+// columns, each with the type the pipeline declares or the one it gets.
+func (f Files) fileColumns(parts []namePart) []source.Column {
+	var out []source.Column
+	for _, part := range parts {
+		out = append(out, source.Column{Name: part.Name, Type: part.Type, Nullable: part.Nullable})
+	}
+	for _, c := range f.From {
+		out = append(out, source.Column{Name: c.Name, Type: c.Type, Nullable: c.Nullable})
+	}
+	return out
+}
+
 // selected are the columns of the extract in their order, each a DuckDB
 // expression over the table the reader made of one data file: the data's,
-// then the name parts, then the from columns.
-func (f Files) selected(parts []namePart, file ListedFile) string {
+// which are named, then the name parts, then the from columns.
+func (f Files) selected(data []string, parts []namePart, file ListedFile) string {
 	var out []string
-	for _, c := range f.Columns {
-		out = append(out, sqltext.DuckName(c.Name))
+	for _, name := range data {
+		out = append(out, sqltext.DuckName(name))
 	}
 	for i, part := range parts {
 		out = append(out, fmt.Sprintf("CAST(%s AS %s) AS %s", sqltext.String(file.values[i]), part.duckDB, sqltext.DuckName(part.Name)))

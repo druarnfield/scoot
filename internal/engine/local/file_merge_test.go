@@ -332,3 +332,44 @@ func TestStatusShowsNoWatermarkOfAFileMerge(t *testing.T) {
 		t.Fatalf("the history's load state is %+v, want the key order_no, no watermark and no damage", h.LoadState)
 	}
 }
+
+// A merge over Parquet files is the merge over CSV files: the age of a row
+// is a column the file states the type of, with nothing declared for it.
+func TestAMergeOverParquetFilesKeepsTheNewestRow(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	s := newParquetDrop(t, f, "in/orders-*.parquet", "merge\nkey: [order_no]\nwatermark: changed_on\nduplicate_keys: newest", "")
+	rows := func(values string) string {
+		return "SELECT order_no, units::INTEGER AS units, changed_on::DATE AS changed_on FROM (VALUES " + values + ") AS t(order_no, units, changed_on)"
+	}
+	s.putParquet(t, "in/orders-3.parquet", rows("('A-0001', 5, '2026-11-03'), ('A-0002', 1, '2026-11-03')"))
+	loaded(t, first(s.run(t)))
+
+	// An old file arrives late, beside two newer ones that share a key.
+	s.putParquet(t, "in/orders-1.parquet", rows("('A-0001', 99, '2026-11-01'), ('A-0009', 4, '2026-11-01')"))
+	s.putParquet(t, "in/orders-4.parquet", rows("('A-0002', 2, '2026-11-04')"))
+	s.putParquet(t, "in/orders-5.parquet", rows("('A-0002', 3, '2026-11-05')"))
+	result, evs := s.run(t)
+	p := loaded(t, result)
+	if *p.RowsExtracted != 4 || *p.RowsInserted != 2 || p.Watermark != nil {
+		t.Errorf("extracted %d rows and inserted %d, with the watermark %+v; want 4 and 2, and no watermark", *p.RowsExtracted, *p.RowsInserted, p.Watermark)
+	}
+	if got, want := s.units(t), "A-0001=5 A-0002=3 A-0009=4"; got != want {
+		t.Errorf("the target holds %s, want %s", got, want)
+	}
+	if got, want := closingLine(t, evs), "; left out 1 row of a key that has a newer one, and 1 row whose key has a newer row in "+p.Target+"; 3 new data files, 1 left out as loaded"; !strings.Contains(got, want) {
+		t.Errorf("the closing line is %q, want it to say %q", got, want)
+	}
+}
+
+func TestOneKeyInTwoParquetFilesFailsNamingTheFiles(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	s := newParquetDrop(t, f, "in/orders-*.parquet", "merge\nkey: [order_no]", "")
+	s.putParquet(t, "in/orders-1.parquet", "SELECT 'A-0001' AS order_no, 1 AS units")
+	s.putParquet(t, "in/orders-2.parquet", "SELECT 'A-0001' AS order_no, 2 AS units")
+	message := fileRunFailed(t, first(s.run(t)), engine.FailCheckFailed)
+	if want := "order_no 'A-0001' (2 rows, in in/orders-1.parquet and in/orders-2.parquet)"; !strings.Contains(message, want) {
+		t.Errorf("the failure is %q, want it to say %q", message, want)
+	}
+}

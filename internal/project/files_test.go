@@ -126,12 +126,11 @@ func TestAPipelineThatReadsDataFiles(t *testing.T) {
 			[]string{`:3: format: "json" is not a format; it is csv, parquet or excel`},
 		},
 		"parquet": {
-			replaced(t, shareOrders, "format: csv", "format: parquet"),
-			[]string{":3: format: parquet is not yet built…only csv"},
+			replaced(t, shareOrders, "format: csv", "format: parquet"), nil,
 		},
 		"excel": {
 			replaced(t, shareOrders, "format: csv", "format: excel"),
-			[]string{":3: format: excel is not yet built…only csv"},
+			[]string{":3: format: excel is not yet built…only csv and parquet"},
 		},
 		"no columns": {
 			"source: sales_share\nfiles: orders.csv\nformat: csv\ntarget: stg.orders\nstrategy: full\n",

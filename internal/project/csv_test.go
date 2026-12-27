@@ -63,11 +63,12 @@ func TestTheKeysOfTheCSVBlockAreChecked(t *testing.T) {
 
 func TestACSVBlockBelongsToTheCSVFormat(t *testing.T) {
 	block := "csv: {delimiter: \";\"}\n"
-	for _, format := range []string{"parquet", "excel"} {
+	for format, first := range map[string][]string{
+		"parquet": nil,
+		"excel":   {shareOrdersPath + ":3: format: excel is not yet built…only csv and parquet"},
+	} {
 		loaded := load(t, share(localShare, replaced(t, shareOrders, "format: csv\n", "format: "+format+"\n"+block)))
-		wantProblems(t, loaded,
-			shareOrdersPath+":3: format: "+format+" is not yet built…only csv",
-			shareOrdersPath+":4: csv: is the block of format: csv, and this pipeline's format is "+format)
+		wantProblems(t, loaded, append(first, shareOrdersPath+":4: csv: is the block of format: csv, and this pipeline's format is "+format)...)
 	}
 	onOracle := "source: oracle_prod\ntable: FIN.ORDERS\n" + block + "target: stg.orders\nstrategy: full\n"
 	wantProblems(t, load(t, share(localShare, onOracle)), shareOrdersPath+":3: csv: only a pipeline that gives files takes csv")

@@ -78,7 +78,7 @@ func TestAPlanDocumentOfAFilePipelineHoldsItsFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"listed":3,"matched":1,"hidden":0,"settling":0,"loaded":0,"fetched":{"files":0,"bytes":0},` +
+	want := `{"listed":3,"matched":1,"hidden":0,"settling":0,"loaded":0,"fetched":{"files":0,"bytes":0,"compared":0,"hashed":0},` +
 		`"file_set":[{"name":"2026/orders.csv","reason":"new","name_parts":{}}]}`
 	if string(got) != want {
 		t.Errorf("files is\n%s\nwant\n%s", got, want)

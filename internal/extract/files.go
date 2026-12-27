@@ -286,14 +286,15 @@ func (s *fileSource) open(ctx context.Context, q Query, o Options) (opened, erro
 	out.found.Under, out.found.Address = under, s.address
 	out.set = out.found.FileSet
 	for _, c := range q.Files.Columns {
-		out.declared = append(out.declared, source.Column{Name: c.Name, Type: c.Type, Nullable: c.Nullable})
+		column := source.Column{Name: c.Name, Type: c.Type, Nullable: c.Nullable}
+		if q.Files.Format == fileread.Parquet {
+			// Its type is its file's, which no footer has said yet: what
+			// the pipeline declares for it is a column override.
+			column.Type, column.Nullable = "", true
+		}
+		out.declared = append(out.declared, column)
 	}
-	for _, part := range parts {
-		out.declared = append(out.declared, source.Column{Name: part.Name, Type: part.Type, Nullable: part.Nullable})
-	}
-	for _, c := range q.Files.From {
-		out.declared = append(out.declared, source.Column{Name: c.Name, Type: c.Type, Nullable: c.Nullable})
-	}
+	out.declared = append(out.declared, q.Files.fileColumns(parts)...)
 	return out, nil
 }
 
@@ -346,6 +347,9 @@ type listedFiles struct {
 	progress Progress
 	found    Listing
 	declared []source.Column
+	// shape are the columns a Parquet file set loads, once its footers were
+	// compared; nil until then, and for any other format.
+	shape []fileread.Column
 	// set are the data files the extract reads, and was read those it has
 	// read, each with its hash and its rows.
 	set     []ListedFile
@@ -357,6 +361,9 @@ type listedFiles struct {
 
 // columns are the columns of the data the pipeline declares, each one's Type
 // the SQL Server type as the pipeline writes it, and then the file columns.
+// Of a Parquet file set the Type of a column of the data is the type its
+// files state, and empty until their footers are compared and for a column
+// they were not compared on.
 func (l *listedFiles) columns() []source.Column { return l.declared }
 
 func (l *listedFiles) listed() Listing { return l.found }
@@ -544,11 +551,8 @@ func (l *listedFiles) readRows(ctx context.Context, f ListedFile, duckTable stri
 		Format: l.query.Format, CSV: l.query.CSV, Block: l.query.Block,
 		Files: []fileread.DataFile{{Name: f.Name, Path: l.source.path(f.Name), Size: f.Size}},
 	}
-	for _, c := range l.query.Columns {
-		read.Columns = append(read.Columns, fileread.Column{
-			Name: c.Name, Type: c.Type, Nullable: c.Nullable, Keys: c.Keys,
-			Header: c.Header, Position: c.Position, Optional: c.Optional,
-		})
+	if read.Columns = l.shape; read.Columns == nil {
+		read.Columns = l.listedColumns()
 	}
 	read.RowColumns, read.FileColumns = l.query.ofTheReader(l.parts)
 	if finished := l.progress.FileFinished; finished != nil {
@@ -559,11 +563,38 @@ func (l *listedFiles) readRows(ctx context.Context, f ListedFile, duckTable stri
 	return read.Into(ctx, l.source.db, duckTable)
 }
 
+// listedColumns are the columns of the data the pipeline lists, as the
+// reader takes them.
+func (l *listedFiles) listedColumns() []fileread.Column {
+	var out []fileread.Column
+	for _, c := range l.query.Columns {
+		out = append(out, fileread.Column{
+			Name: c.Name, Type: c.Type, Nullable: c.Nullable, Keys: c.Keys,
+			Header: c.Header, Position: c.Position, Optional: c.Optional,
+		})
+	}
+	return out
+}
+
+// dataColumns are the names of the columns of the data the extract has: the
+// listed ones, or those of a Parquet file set whose footers were compared.
+func (l *listedFiles) dataColumns() []string {
+	columns := l.shape
+	if columns == nil {
+		columns = l.listedColumns()
+	}
+	names := make([]string, len(columns))
+	for i, c := range columns {
+		names[i] = c.Name
+	}
+	return names
+}
+
 // move puts a data file's rows into the extract table, which the first file
 // makes, each with the file's columns in their place. place is the file's
 // place among those the extract reads, which the marked column holds.
 func (l *listedFiles) move(ctx context.Context, from, into string, f ListedFile, place int) error {
-	selected := l.query.selected(l.parts, f)
+	selected := l.query.selected(l.dataColumns(), l.parts, f)
 	if l.mark != "" {
 		selected += fmt.Sprintf(", CAST(%d AS INTEGER) AS %s", place, sqltext.DuckName(l.mark))
 	}

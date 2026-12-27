@@ -730,7 +730,7 @@ Reused: `unknown_string_length`. **Doctor warning:** `settled_for_without_mlsd`.
 | Field | Holds |
 |---|---|
 | `listed`, `matched`, `hidden`, `settling`, `loaded` | Counts |
-| `fetched` | `files` and `bytes` |
+| `fetched` | `files` and `bytes`, and why: `compared`, the files whose footers were read to compare their columns, and `hashed`, the loaded files read to see whether they changed. A file read for both is in both and once in `files` |
 | `file_set` | An entry for each file: `name`, `reason` (`new`, `changed`, `group_read_again`, `accepted`, `reread`) and `name_parts` |
 
 `source_type` in a plan entry and `source_kind` in `status` take the four new kinds. `preview`, `suggest` and `scoot files` are new methods of the engine interface with result types of their own; their text is not a contract, and the fields of `scoot files list --format json` are the columns of `loaded_files`.

@@ -44,6 +44,11 @@ type Engine interface {
 	// reads each file's bytes to hash them, so that a later change is
 	// noticed. A name that matches no file now refuses the whole request.
 	AcceptFiles(context.Context, FilesChangeRequest) (FilesAcceptResult, error)
+	// Preview shows what one pipeline would read from one of its data
+	// files, against what the pipeline declares. It needs only the
+	// pipeline's source: it reads no environment and writes nothing. What a
+	// run would fail on is in the result, not the error.
+	Preview(context.Context, PreviewRequest) (PreviewResult, error)
 }
 
 // ValidateRequest is what Validate takes.

@@ -90,17 +90,25 @@ func watermarkColumn(in Input, src Source, def definition.Definition) (*Watermar
 	case project.SourceSSAS:
 		// Refused by validate: no statement can be given a filter.
 	case project.SourceLocal:
-		// A data file states no type: the column's is the declared one. It
-		// is only the age of a row (ADR 0022), so it needs an order and no
-		// more, and a rowversion is no type a file's column can be declared.
-		declared := def.Columns[at].Declared
-		if f := source.SQLServerWatermark(source.Column{Type: declared.Name}); f == source.FamilyNumber || f == source.FamilyDatetime {
+		// The column's type is the one it lands as: declared, or for a
+		// Parquet column with no entry the file's own. The watermark is only
+		// the age of a row (ADR 0022), so it needs an order and no more, and
+		// a rowversion is no type a file's column can have.
+		c, is := def.Columns[at], "is"
+		if c.Declared != nil {
+			is = "is declared"
+		}
+		name := c.Type
+		if t, err := definition.ParseWritableType(c.Type); err == nil {
+			name = t.Name
+		}
+		if f := source.SQLServerWatermark(source.Column{Type: name}); f == source.FamilyNumber || f == source.FamilyDatetime {
 			w.Family = f
 			return w, Decision{}
 		}
 		return nil, blocked(engine.BlockInvalidWatermark,
-			"the watermark of %s cannot be used: column %s is declared %s; name a column that holds a whole or exact number, a date, or a date and time without a time zone",
-			in.Pipeline, w.Column.Name, declared)
+			"the watermark of %s cannot be used: column %s %s %s; name a column that holds a whole or exact number, a date, or a date and time without a time zone",
+			in.Pipeline, w.Column.Name, is, c.Type)
 	default:
 		panic(&project.UnnamedKindError{Switch: "the watermark's type family", Kind: kind})
 	}

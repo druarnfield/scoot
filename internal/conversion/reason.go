@@ -152,17 +152,22 @@ type Misfit struct {
 	tried  bool
 }
 
+// Shown is a value as a Misfit keeps it.
+func Shown(raw string) string {
+	s := strings.ToValidUTF8(raw, "\uFFFD")
+	if utf8.RuneCountInString(s) > shownLength {
+		s = string([]rune(s)[:shownLength]) + "..."
+	}
+	return s
+}
+
 func (c *Column) fail(v text, at Place, w why) {
 	c.failed++
 	if len(c.failures) >= Kept {
 		return
 	}
-	s := strings.ToValidUTF8(string(v.raw), "\uFFFD")
-	if utf8.RuneCountInString(s) > shownLength {
-		s = string([]rune(s)[:shownLength]) + "..."
-	}
 	c.failures = append(c.failures, Misfit{
-		File: c.file, Place: at, Value: s, Absent: v.absent, Reason: c.reason(w),
+		File: c.file, Place: at, Value: Shown(string(v.raw)), Absent: v.absent, Reason: c.reason(w),
 		raw: string(v.raw), spaced: v.spaced, why: w,
 	})
 }
