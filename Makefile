@@ -56,7 +56,7 @@ GOLANGCI_LINT_PLATFORM := $(shell go env GOOS)_$(shell go env GOARCH)
 GOLANGCI_LINT_ARCHIVE   = golangci-lint-$(GOLANGCI_LINT_VERSION)-$(subst _,-,$(GOLANGCI_LINT_PLATFORM))
 GOLANGCI_LINT           = $(CURDIR)/.cache/bin/golangci-lint-$(GOLANGCI_LINT_VERSION)
 
-.PHONY: check lint lint-workflows lint-shell test-lint test-databases test-agents test-documents-only test-dev-servers third-party schemas licences test databases databases-fixtures databases-guard databases-logs databases-down database-codepage database-codepage-stop test-integration test-crash test-race test-one test-one-codepage test-one-usage save-records test-oracle-floor test-mssql-write-floor measure-run-record measure-merge measure-sweep measure-sweep-large measure-sweep-far measure-sweep-dev-servers image test-image test-upgrade test-ssas test-ssas-large test-ssas-dropped test-ssas-parity bench-ssas bench-ssas-compare bench-ssas-profile
+.PHONY: check lint lint-workflows lint-shell test-lint test-databases test-agents test-documents-only test-dev-servers third-party schemas licences test databases databases-fixtures databases-guard databases-logs databases-down database-codepage database-codepage-stop test-integration test-crash test-race test-one test-one-codepage test-one-usage save-records test-oracle-floor test-mssql-write-floor measure-run-record measure-merge measure-sweep measure-sweep-large measure-sweep-far measure-sweep-dev-servers measure-oracle-fetch measure-oracle-fetch-dev-servers image test-image test-upgrade test-ssas test-ssas-large test-ssas-dropped test-ssas-parity bench-ssas bench-ssas-compare bench-ssas-profile
 
 # The build tag that puts the crash-safety tests' stage points into scoot.
 # Nothing that is released is built with it.
@@ -356,6 +356,24 @@ measure-sweep-dev-servers: ROWS = 1000000
 measure-sweep-dev-servers: MEASURE_LIMIT = 30m
 measure-sweep-dev-servers:
 	@DEV_SERVERS_ENV='$(DEV_SERVERS_ENV)' scripts/dev-servers-harness.sh env $(FAR_TEST)
+
+## measure-oracle-fetch: what a read of Oracle takes as Oracle sends more rows at a time (docs/maintainers/oracle-rows-a-fetch.md), against the Oracle of the test databases, which is close by. FETCH_SIZES are the numbers of rows a fetch, and PARTS a `go test -run` pattern for the reads: keys, narrow, wide, floor-fact, floor-wide and floor-dates: make measure-oracle-fetch ROWS=1000000 ROUNDS=5
+FETCH_SIZES ?= 1000 2500 5000 10000 25000 65535
+FETCH_WIDE_ROWS ?= 300000
+FETCH_TEST = SCOOT_MEASURE_FETCH_ROWS=$(ROWS) SCOOT_MEASURE_FETCH_WIDE_ROWS=$(FETCH_WIDE_ROWS) SCOOT_MEASURE_FETCH_SIZES='$(FETCH_SIZES)' SCOOT_MEASURE_FETCH_ROUNDS=$(ROUNDS) \
+	go test -count=1 -v -timeout $(MEASURE_LIMIT) -run '^TestMeasureRowsAFetch$$/$(PARTS)' ./internal/oracle
+measure-oracle-fetch measure-oracle-fetch-dev-servers: ROWS = 1000000
+measure-oracle-fetch measure-oracle-fetch-dev-servers: ROUNDS = 3
+measure-oracle-fetch measure-oracle-fetch-dev-servers: MEASURE_LIMIT = 30m
+measure-oracle-fetch: databases
+	$(DATABASE_ENV) $(FETCH_TEST)
+
+## measure-oracle-fetch-dev-servers: the same against the Oracle dev server on Azure, which must be running (docs/agents/dev-servers.md): the orders alone, and not the tables of the read floor. The other two servers may be off. It prints no address, and stops by itself after MEASURE_LIMIT
+measure-oracle-fetch-dev-servers: PARTS = ^(keys|narrow|wide)$$
+# Without the SQL Servers' passwords the harness asks for neither of them.
+measure-oracle-fetch-dev-servers:
+	@DEV_SERVERS_ENV='$(DEV_SERVERS_ENV)' scripts/dev-servers-harness.sh \
+	  env -u SCOOT_TEST_REQUIRE_DATABASES -u SCOOT_TEST_MSSQL_PASSWORD -u SCOOT_TEST_MSSQL2017_PASSWORD $(FETCH_TEST)
 
 ## test-one-codepage: as test-one, with the Oracle tests reading the opt-in Oracle whose character set is not UTF-8
 test-one-codepage: test-one-usage databases database-codepage
