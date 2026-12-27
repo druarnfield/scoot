@@ -69,6 +69,9 @@ const (
 	SourceLocal = "local"
 	// SourceSFTP is a file source on an SSH server, reached over SFTP.
 	SourceSFTP = "sftp"
+	// SourceS3 is a file source in a bucket of S3, or of a store that
+	// speaks its protocol.
+	SourceS3 = "s3"
 )
 
 // OracleSource is a source file whose `type` is oracle.
@@ -190,6 +193,39 @@ type SFTPSource struct {
 	KnownHosts Value[string] `yaml:"known_hosts"`
 	// TrustHostKey, when true, skips the check of the host key.
 	TrustHostKey bool `yaml:"trust_host_key"`
+}
+
+// S3Source is a source file whose `type` is s3: a bucket, or a folder in
+// one, on S3 or on a store that speaks its protocol (ADR 0028). Its keys are
+// its only credential: nothing of the machine it runs on is read.
+type S3Source struct {
+	Fields `yaml:"-"`
+
+	Type   string        `yaml:"type" scoot:"required"`
+	Bucket Value[string] `yaml:"bucket" scoot:"required"`
+	// Root is a folder in the bucket, which every file pattern of the
+	// source is written from. Without it that is the bucket itself.
+	Root Value[string] `yaml:"root"`
+	// Region is always given: a store may refuse one it does not use.
+	Region Value[string] `yaml:"region" scoot:"required"`
+	// Endpoint is the URL of a store that is not S3 itself. Its scheme says
+	// whether the connection is encrypted.
+	Endpoint Value[string] `yaml:"endpoint"`
+	// PathStyle asks for the bucket in the URL's path and not in its host
+	// name. It defaults to false and is never guessed from Endpoint.
+	PathStyle bool `yaml:"path_style" default:"false"`
+	// AccessKeyID is treated as a user is: it may be printed.
+	AccessKeyID     Value[string] `yaml:"access_key_id" scoot:"required"`
+	SecretAccessKey Value[string] `yaml:"secret_access_key" scoot:"required,ref"`
+	SessionToken    Value[string] `yaml:"session_token" scoot:"ref"`
+	// The certificate keys, over HTTPS, with the meanings they have for a
+	// SQL Server (ADR 0017). TrustServerCertificate defaults to false.
+	TrustServerCertificate Value[bool]   `yaml:"trust_server_certificate" default:"false"`
+	HostNameInCertificate  Value[string] `yaml:"host_name_in_certificate"`
+	// Certificate is the path of a CA file, which replaces the system's.
+	Certificate Value[string] `yaml:"certificate" pattern:"\\.([Pp][Ee][Mm]|[Dd][Ee][Rr])$"`
+	// TLSMin is one of TLSVersions. Unset is Go's default, 1.2.
+	TLSMin Value[string] `yaml:"tls_min"`
 }
 
 // The values of a pipeline's `format`: how its data files are read.

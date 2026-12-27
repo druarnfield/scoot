@@ -135,6 +135,17 @@ var kindSamples = []kindSample{
 		column:  source.Column{Name: "changed_on", Type: "date", Nullable: true}, landsAs: "date",
 		agedBy: source.FamilyDatetime,
 	},
+	{
+		// The secret key and the token are its secrets; the key's id is
+		// treated as a user is. The sample checks only the first.
+		kind:    project.SourceS3,
+		keys:    "bucket: {env: SRC_BUCKET}\nroot: {env: SRC_ROOT}\nregion: {env: SRC_REGION}\naccess_key_id: {env: SRC_USER}\nsecret_access_key: {env: SRC_PASSWORD}\ntrust_server_certificate: {env: SRC_TRUST}\n",
+		misread: "SRC_TRUST",
+		secrets: []string{"SRC_PASSWORD"},
+		reads:   "files: orders.csv\nformat: csv\ncolumns:\n  changed_on: date\n",
+		column:  source.Column{Name: "changed_on", Type: "date", Nullable: true}, landsAs: "date",
+		agedBy: source.FamilyDatetime,
+	},
 }
 
 func TestEverySwitchOverSourceKindServesEveryKind(t *testing.T) {

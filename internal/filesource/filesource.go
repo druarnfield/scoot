@@ -59,6 +59,17 @@ type Driver interface {
 	Close() error
 }
 
+// ListedFetcher is a driver whose source can be asked for a file exactly as
+// a listing gave it, and refuses when the name holds another file by then:
+// S3 with an object's ETag (ADR 0020). A fetch of a listed file goes through
+// FetchListed where the driver has it, and through Fetch where it has not.
+type ListedFetcher interface {
+	// FetchListed is Fetch of the file a listing gave. A file that is no
+	// longer the one listed is an error that says it changed while it was
+	// fetched, and is not one of a lost connection.
+	FetchListed(ctx context.Context, listed File, into io.Writer) error
+}
+
 // LocalRoot is the driver of a local file source: a folder of this machine,
 // or of a share mounted on it. Its data files are read where they are.
 type LocalRoot struct{ root string }

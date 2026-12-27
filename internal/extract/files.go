@@ -239,6 +239,9 @@ func Reached(src *project.Source) string {
 	switch {
 	case src.Type == project.SourceLocal:
 		return "the root exists, is a folder and can be listed"
+	case src.Type == project.SourceS3:
+		// A store has no login: each request is signed with the key.
+		return "reached the store with the access key and listed the root"
 	case project.IsFileSource(src.Type):
 		return "connected, logged in and listed the root"
 	}

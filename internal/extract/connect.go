@@ -46,6 +46,8 @@ func Connect(ctx context.Context, db *duck.DB, src *project.Source, lookup proje
 		to, err = connectLocal(ctx, db, src, lookup)
 	case project.SourceSFTP:
 		to, err = connectSFTP(ctx, db, src, lookup)
+	case project.SourceS3:
+		to, err = connectS3(ctx, db, src, lookup)
 	case "":
 		err = fmt.Errorf("the source %s has no type", src.Name)
 	default:

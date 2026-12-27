@@ -223,7 +223,7 @@ func (l *listedFiles) fetchOne(ctx context.Context, dir string, f ListedFile) (f
 		}
 		hash := sha256.New()
 		written := &writtenTo{to: file}
-		arrived, err := fetchWhole(ctx, driver, f.Name, io.MultiWriter(written, hash))
+		arrived, err := fetchWhole(ctx, driver, filesource.File{Name: f.Name, Size: f.Size, Modified: f.Modified, ETag: f.ETag}, io.MultiWriter(written, hash))
 		if closed := file.Close(); err == nil && closed != nil {
 			written.err = closed
 		}
@@ -309,7 +309,8 @@ func (s *fileSource) reconnected(ctx context.Context, anew bool) error {
 // Two things end a fetch from outside, and both by closing the connection
 // under it, which is the one way every driver's library stops: the context,
 // and a source that sends no byte for the limit, which is a lost connection.
-func fetchWhole(ctx context.Context, driver filesource.Driver, name string, into io.Writer) (int64, error) {
+func fetchWhole(ctx context.Context, driver filesource.Driver, listed filesource.File, into io.Writer) (int64, error) {
+	name := listed.Name
 	to := &arriving{to: into}
 	to.last.Store(time.Now().UnixNano())
 	stop := context.AfterFunc(ctx, func() { _ = driver.Close() })
@@ -335,7 +336,13 @@ func fetchWhole(ctx context.Context, driver filesource.Driver, name string, into
 			}
 		}
 	}()
-	err := driver.Fetch(ctx, name, to)
+	var err error
+	if asks, ok := driver.(filesource.ListedFetcher); ok {
+		// The file as it was listed, where the source can be held to that.
+		err = asks.FetchListed(ctx, listed, to)
+	} else {
+		err = driver.Fetch(ctx, name, to)
+	}
 	close(done)
 	if err != nil && ctx.Err() == nil && silent.Load() {
 		err = filesource.Lost(fmt.Errorf("%s could not be fetched: no byte of it arrived for %s, so the connection was taken for lost", name, limit))

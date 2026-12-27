@@ -90,8 +90,8 @@ const sourceTypeSSAS = "ssas"
 // and fetchedSourceTypes those of them whose data files are not on scoot's
 // machine: they are fetched, where a local file is read where it is.
 var (
-	fileSourceTypes    = []string{"local", "sftp"}
-	fetchedSourceTypes = []string{"sftp"}
+	fileSourceTypes    = []string{"local", "sftp", "s3"}
+	fetchedSourceTypes = []string{"sftp", "s3"}
 )
 
 // readsFiles says a plan's pipeline reads data files. One whose source could

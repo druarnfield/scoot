@@ -837,7 +837,7 @@ func decide(in Input) Decision {
 	case project.SourceSSAS:
 		// A statement's columns are what its schema block declares.
 		derive = definition.FromSSASStatement
-	case project.SourceLocal, project.SourceSFTP:
+	case project.SourceLocal, project.SourceSFTP, project.SourceS3:
 		// A data file's columns are what the pipeline declares, and a
 		// Parquet file's what the file states.
 		derive = definition.FromFileColumns

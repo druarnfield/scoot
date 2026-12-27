@@ -140,6 +140,8 @@ func (l *loader) validateSource(source *Source) {
 		}
 	case SourceSFTP:
 		c.sftp(source.SFTP)
+	case SourceS3:
+		c.s3(source.S3)
 	case "":
 		// Its type could not be read, which is reported.
 	default:
@@ -239,7 +241,7 @@ func (l *loader) validatePipeline(pipeline *Pipeline) {
 		c.statementKeys(file)
 	case SourceOracle, SourceSQLServer:
 		c.readKeys(file, readKeys...)
-	case SourceLocal, SourceSFTP:
+	case SourceLocal, SourceSFTP, SourceS3:
 		files = true
 		c.fileKeys(file, typ)
 		c.csvBlock(pipeline)

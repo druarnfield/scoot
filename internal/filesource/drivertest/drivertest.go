@@ -54,8 +54,23 @@ func names(files []filesource.File) string {
 	return strings.Join(out, " ")
 }
 
+// Option says what Run cannot ask of a kind.
+type Option func(*asked)
+
+type asked struct{ sourceSetsTimes bool }
+
+// TheSourceSetsTheTimes says a root of the kind cannot give a file the
+// modified time of its seed: an S3 object's is when it was put, and nothing
+// changes it. The listing's time is then held to be near this machine's
+// now, and the same in a second listing.
+func TheSourceSetsTheTimes() Option { return func(a *asked) { a.sourceSetsTimes = true } }
+
 // Run runs every case against roots of one kind.
-func Run(t *testing.T, root Root) {
+func Run(t *testing.T, root Root, options ...Option) {
+	var asked asked
+	for _, option := range options {
+		option(&asked)
+	}
 	t.Run("a listing gives the names under a prefix in name order", func(t *testing.T) {
 		driver := root(t, seeds("orders.csv", "orders.csv.part", "returns.csv",
 			"2026/orders-11.csv", "2026/orders-12.csv", "2026/Orders-01.csv", "2026/q4/orders-10.csv"))
@@ -98,6 +113,22 @@ func Run(t *testing.T, root Root) {
 		files, err := driver.List(context.Background(), "", true)
 		if err != nil || len(files) != 2 {
 			t.Fatalf("List: %v, %v", files, err)
+		}
+		if asked.sourceSetsTimes {
+			again, err := driver.List(context.Background(), "", true)
+			if err != nil || len(again) != 2 {
+				t.Fatalf("a second List: %v, %v", again, err)
+			}
+			for i, f := range files {
+				if age := time.Since(f.Modified); age < -5*time.Minute || age > 5*time.Minute {
+					t.Errorf("the listing gives %s the modified time %s, which is not near now, when it was put", f.Name, f.Modified)
+				}
+				if !again[i].Modified.Equal(f.Modified) {
+					t.Errorf("two listings give %s the modified times %s and %s", f.Name, f.Modified, again[i].Modified)
+				}
+				// The rest of the case holds the time it was given.
+				files[i].Modified = map[string]time.Time{"2026/orders.csv": modified, "empty.csv": stamp}[f.Name]
+			}
 		}
 		if f := files[0]; f.Name != "2026/orders.csv" || f.Size != 6 || !f.Modified.Equal(modified) {
 			t.Errorf("the listing gives %+v, want 2026/orders.csv of 6 bytes modified at %s", f, modified)
