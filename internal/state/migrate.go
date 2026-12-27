@@ -188,13 +188,18 @@ var migrations = [][]string{
 		// dropped. All are empty for a pipeline of any other source, and no
 		// engine before these columns could read a data file. Such a pipeline
 		// records an empty source_object, which it has none of.
+		// files_changed and files_group_read_again are those of files_read
+		// that were not new: changed files, and loaded files read again with
+		// their group, accepted ones among them.
 		`ALTER TABLE _scoot.pipeline_runs ADD
 	file_pattern nvarchar(max) NULL,
 	files_listed bigint NULL,
 	files_matched bigint NULL,
 	files_read bigint NULL,
 	files_left_out bigint NULL,
-	rows_dropped bigint NULL`,
+	rows_dropped bigint NULL,
+	files_changed int NULL,
+	files_group_read_again int NULL`,
 		// The list of loaded files: a row for each data file a target's rows
 		// came from (section 23, ADR 0021). It is load state, written in the
 		// commit that changes the target and never pruned. A file's name is

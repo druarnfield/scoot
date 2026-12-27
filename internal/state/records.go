@@ -152,17 +152,19 @@ WHERE run_id = %s AND pipeline = %s AND outcome = %s`,
 }
 
 // FilesRead is what a pipeline run that read data files and succeeded
-// records of them: how many it read, and the rows its declared rules
-// dropped.
+// records of them: how many it read, how many of those were changed files
+// and loaded files read again with their group, and the rows its declared
+// rules dropped.
 type FilesRead struct {
-	Read, RowsDropped int64
+	Read, Changed, GroupReadAgain, RowsDropped int64
 }
 
 func (f *FilesRead) sets() string {
 	if f == nil {
-		return "files_read = NULL, rows_dropped = NULL"
+		return "files_read = NULL, files_changed = NULL, files_group_read_again = NULL, rows_dropped = NULL"
 	}
-	return fmt.Sprintf("files_read = %d, rows_dropped = %d", f.Read, f.RowsDropped)
+	return fmt.Sprintf("files_read = %d, files_changed = %d, files_group_read_again = %d, rows_dropped = %d",
+		f.Read, f.Changed, f.GroupReadAgain, f.RowsDropped)
 }
 
 // StartPipelineRun inserts the pipeline run's row, running. A row the
