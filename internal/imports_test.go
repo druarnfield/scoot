@@ -52,6 +52,9 @@ const (
 	// the one module beyond the standard library it imports.
 	sharedFunction = "internal/tablefunc"
 	duckDBPath     = "github.com/duckdb/duckdb-go/v2"
+	// formatReader is the Excel format reader (ADR 0027), which imports the
+	// standard library only.
+	formatReader = "internal/workbook"
 	// oraPath is go-ora, held in third_party/ with scoot's changes (Go
 	// drivers spec #209, section 6): any version of it.
 	oraPath = "github.com/sijms/go-ora"
@@ -175,6 +178,10 @@ var allowed = map[string][]string{
 	// standard library only.
 	"internal/xmla":          {},
 	"internal/xmla/xmlatest": {},
+
+	// workbook is the Excel format reader (ADR 0027), proved alone: it
+	// imports the standard library only, so neither DuckDB nor a driver.
+	"internal/workbook": {},
 }
 
 // usesDuckDB lists the packages that may import the DuckDB driver: the "Uses
@@ -304,6 +311,8 @@ func checkImport(t *testing.T, pkg, imp string, may []string) {
 		t.Errorf("%s imports %s; it imports the standard library only", pkg, imp)
 	case pkg == sharedFunction && !standardLibrary(imp) && imp != duckDBPath:
 		t.Errorf("%s imports %s; the shared table function knows no driver, and imports the standard library and %s only", pkg, imp, duckDBPath)
+	case pkg == formatReader && !standardLibrary(imp):
+		t.Errorf("%s imports %s; the Excel format reader imports the standard library only", pkg, imp)
 	case slices.Contains(client, pkg) && !standardLibrary(imp) && !(pkg == "internal/xmla" && imp == ntlmPath):
 		t.Errorf("%s imports %s; the XMLA client imports the standard library and %s only, and its test package the standard library only", pkg, imp, ntlmPath)
 	case strings.HasPrefix(imp, driverPath) && !slices.Contains(usesDuckDB, pkg):
