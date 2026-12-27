@@ -20,6 +20,14 @@ the dev machine's IP, the passwords and the Terraform state all live in
 `~/dev-servers/` on the dev machine. `terraform.tfvars.example` shows what
 `~/dev-servers/terraform.tfvars` holds, with made-up values.
 
+## Building them
+
+The owner runs `./setup-wizard.sh`. It writes `~/dev-servers/terraform.tfvars`,
+shows the plan and asks before it applies, waits for the databases to install,
+writes `~/dev-servers/connection.env` and offers to deallocate. It can be run
+again at any point, and after every destroy. The sections below are the same
+steps by hand.
+
 ## Terraform
 
 Run from this directory.
