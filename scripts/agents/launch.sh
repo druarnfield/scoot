@@ -7,6 +7,10 @@
 # with EXTRA added at its end: what only this ticket needs to know, such as
 # which tickets run beside it and which test databases are its own.
 #
+# TICKET may be a name and not a number, for work that has no ticket, such as
+# the fixes after a review: launch.sh fix review-findings "" "<the task>". The
+# agent is then told that EXTRA is its task, and land.sh closes nothing.
+#
 # Environment: AGENT_STATE and INTEGRATION_BRANCH (required), SCOOT_REPO,
 # LEDGER_FILE.
 # Needs a Herdr session (HERDR_ENV=1), jq and herdr on PATH.
@@ -15,11 +19,12 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=lib.sh
 . "$here/lib.sh"
 : "${INTEGRATION_BRANCH:?set INTEGRATION_BRANCH}"
-[ $# -ge 2 ] || { sed -n '2,14p' "$0"; exit 2; }
+[ $# -ge 2 ] || { sed -n '2,18p' "$0"; exit 2; }
 n=$1 slug=$2 model=${3:-} extra=${4:-}
 branch="ticket/$n-$slug" name="t$n"
 log="$AGENT_STATE/logs/launch-$n.json"
 
+case $n in *[!0-9]*) [ -n "$extra" ] || { echo "work without a ticket needs EXTRA: it is the task" >&2; exit 2; } ;; esac
 herdr worktree create --cwd "$repo" --branch "$branch" --base "$INTEGRATION_BRANCH" \
   --label "#$n $slug" --no-focus >"$log"
 pane=$(head -1 "$log" | jq -r '.result.root_pane.pane_id')
@@ -36,6 +41,11 @@ prompt=$(sed \
   -e "s|{{BRIEF_FILE}}|$AGENT_STATE/brief.md|g" \
   -e "s|{{LEDGER_FILE}}|$ledger|g" \
   "$here/prompt-implementer.md")
+case $n in *[!0-9]*)
+  prompt="$prompt
+
+There is no ticket #$n: \`gh issue view\` has nothing for it. Your task is what follows, and its criteria are yours to meet as a ticket's would be." ;;
+esac
 [ -z "$extra" ] || prompt="$prompt
 
 For this ticket: $extra"

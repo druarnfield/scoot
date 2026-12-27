@@ -12,11 +12,14 @@
 #   3. if the merged tree equals the last ticket's head and that head has a
 #      full run that passed, no new run; otherwise pushes the merged state to
 #      the last ticket's branch, waits for its run, and on failure prints the
-#      failed tests and saves the logs to $AGENT_STATE/results/
+#      failed tests and saves the logs to $AGENT_STATE/results/. A run of that
+#      state that failed before and is in the flake ledger has its failed jobs
+#      run again, once
 #   4. pushes the integration branch
 #   5. closes each ticket with a comment made from its report's "Owner
 #      decisions", "Calls made", "For the merge" and "Still owed" sections,
-#      with the run ids, and removes its Herdr workspace
+#      with the run ids, and removes its Herdr workspace. Work launched
+#      under a name and not a ticket number has no ticket to close
 #
 # Environment: AGENT_STATE, INTEGRATION_BRANCH and INTEG_WORKTREE (required),
 # SCOOT_REPO, LEDGER_FILE, LAND_POLL (seconds between run lookups, default 6).
@@ -26,7 +29,7 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 . "$here/lib.sh"
 : "${INTEG_WORKTREE:?set INTEG_WORKTREE to the integration worktree path}"
 : "${INTEGRATION_BRANCH:?set INTEGRATION_BRANCH}"
-[ $# -ge 1 ] || { sed -n '2,23p' "$0"; exit 2; }
+[ $# -ge 1 ] || { sed -n '2,26p' "$0"; exit 2; }
 poll=${LAND_POLL:-6}
 die() { echo "STOP $*" >&2; exit 1; }
 
@@ -76,6 +79,17 @@ else
     [ -n "$id" ] && break
   done
   [ -n "$id" ] || die "no Actions run appeared for $br at ${sha:0:7}"
+  # A run of this very state that failed and is in the ledger is a failure
+  # somebody has looked at and called a flake: only a second run tells.
+  if [ "$(gh run view "$id" --json conclusion --jq .conclusion 2>/dev/null)" = failure ] &&
+    [ -f "$ledger" ] && grep -qw -- "$id" "$ledger"; then
+    echo "run $id failed before and is in the ledger: its failed jobs are run again"
+    gh run rerun "$id" --failed >/dev/null 2>&1 || die "running the failed jobs of run $id again failed"
+    for _ in $(seq 1 20); do
+      sleep "$poll"
+      [ "$(gh run view "$id" --json status --jq .status 2>/dev/null)" = completed ] || break
+    done
+  fi
   if ! gh run watch "$id" --exit-status --interval 20 >/dev/null 2>&1; then
     save_failure "$id" "$n-land"
     die "nothing pushed to $INTEGRATION_BRANCH, left open: ${tickets[*]}"
@@ -92,7 +106,10 @@ for n in "${tickets[@]}"; do
     keep' "$(report_file "$n")" 2>/dev/null || true)
   comment=$(printf 'Landed on %s at %s. Verified by %s.\n\n%s\n' \
     "$INTEGRATION_BRANCH" "$(git rev-parse --short HEAD)" "$runs" "$body")
-  gh issue close "$n" --comment "$comment" || die "closing ticket $n failed"
+  case $n in
+    *[!0-9]*) ;; # launched under a name: there is no ticket
+    *) gh issue close "$n" --comment "$comment" || die "closing ticket $n failed" ;;
+  esac
   ws=$(herdr agent list | jq -r --arg a "t$n" '.result.agents[] | select(.name==$a) | .workspace_id')
   if [ -n "$ws" ]; then herdr worktree remove --workspace "$ws" >/dev/null || true; fi
   echo "LANDED #$n on $INTEGRATION_BRANCH; $runs"

@@ -451,7 +451,7 @@ A sweep of 1% missing together locked the same targets for 0.3 and 0.9 seconds a
 SCOOT_TEST_MSSQL_MEMORY_MB=16384 make measure-sweep-large DATABASE_SET=2
 ```
 
-That is all of it, at ten million rows and three rounds, one part after the other. `SHORT=1` is the two targets furthest apart, a heap with a key of whole numbers and an index on a key of text, with the cases that decide most. It stops by itself after `LARGE_MINUTES`, 1440 for all of it and 180 for the short one, and no single run goes on for more than an hour. A part that fails leaves the others to run, and the command then fails at its end and names it. What a stopped part had measured is printed. On the machine above the short one took 62 minutes, and the seven parts from `UnderASweep` on the two targets to `BesideFull` took 4 hours.
+That is all of it, at ten million rows and three rounds, one part after the other. `SHORT=1` is the two targets furthest apart, a heap with a key of whole numbers and an index on a key of text, with the cases that decide most. It stops by itself after `LARGE_MINUTES`, 1440 for all of it and 180 for the short one, and no single run goes on for more than an hour. A part that fails leaves the others to run, and the command then fails at its end and names it. What a stopped part had measured is printed. While it runs, `.cache/measure-sweep-large.status` (`LARGE_STATUS`) holds one line: which part of how many is running, when it stops by itself and what has failed. On the machine above the short one took 62 minutes, and the seven parts from `UnderASweep` on the two targets to `BesideFull` took 4 hours.
 
 | Part | What it measures |
 |---|---|
