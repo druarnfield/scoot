@@ -124,6 +124,7 @@ func (c check) fileStrategy(file *PipelineFile) {
 // fileColumns checks the columns of a pipeline that reads data files, which
 // are every column it loads. A CSV file states no type, so each entry gives
 // one, from the families a value that arrives as text is read by (ADR 0026).
+// A file column is no column of the data, and its entry has rules of its own.
 func (c check) fileColumns(pipeline *Pipeline) {
 	file := &pipeline.File
 	if !slices.Contains(builtFormats, file.Format) {
@@ -137,11 +138,17 @@ func (c check) fileColumns(pipeline *Pipeline) {
 		c.add(file.At("columns"), "columns: at least one column is needed")
 		return
 	}
-	parts := pipeline.NameParts()
+	c.fileColumnUses(pipeline)
+	fileColumns := pipeline.NameParts()
+	for _, column := range pipeline.FromColumns() {
+		fileColumns = append(fileColumns, column.Name)
+	}
+	ofTheData := 0
 	seen := map[string]bool{}
 	for _, name := range file.entries["columns"] {
 		entry := file.Columns[name]
 		if entry == nil {
+			ofTheData++
 			continue // it could not be read, which is reported
 		}
 		folded := strings.ToLower(name)
@@ -153,9 +160,18 @@ func (c check) fileColumns(pipeline *Pipeline) {
 		}
 		seen[folded] = true
 		switch {
-		case slices.ContainsFunc(parts, func(part string) bool { return strings.EqualFold(part, name) }):
-			c.add(entry.Pos(), "%s: it is a name part of files, and giving one a type is not yet built: it is loaded as %s with no entry here, so take the entry out",
-				name, definition.NamePartType)
+		case pipeline.isNamePart(name):
+			c.namePartEntry(name, entry)
+			continue
+		case entry.seen["from"]:
+			c.fromEntry(name, entry, file.Format)
+			continue
+		}
+		ofTheData++
+		if entry.seen["format"] {
+			c.add(entry.At("format"), "format: only a name part of files takes format: how a column's dates are written is formats:, a list")
+		}
+		switch {
 		case !entry.seen["type"]:
 			c.add(entry.Pos(), "%s: a column of a %s file needs a type", name, file.Format)
 		case entry.Has("type"):
@@ -164,6 +180,10 @@ func (c check) fileColumns(pipeline *Pipeline) {
 			}
 		}
 		c.foundBy(name, entry, file.CSVKeys().NoHeader)
+		c.notAFileColumn(entry, fileColumns)
+	}
+	if file.Has("columns") && ofTheData == 0 {
+		c.add(file.At("columns"), "columns: at least one column of the data is needed: every one listed is a file column")
 	}
 }
 

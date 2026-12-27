@@ -321,37 +321,6 @@ func TestTheFilesOfAFileSetAreReadInTheOrderGivenEachMatchedByItsOwnHeader(t *te
 	}
 }
 
-// ADR 0024: a record's number rests on the order DuckDB reads records in,
-// which is not a documented promise. This holds DuckDB to it, on a file of
-// many of its buffers.
-func TestRecordsAreReadInTheOrderOfTheFile(t *testing.T) {
-	const records = 400_000
-	var b strings.Builder
-	b.WriteString("n,pad\n")
-	for i := 1; i <= records; i++ {
-		fmt.Fprintf(&b, "%d,\"%s\"\n", i, strings.Repeat("x", i%90))
-	}
-	db := duckDB(t)
-	file := dataFile(t, "long.csv", b.String())
-	rows, err := fileread.Read{Format: "csv", Files: []fileread.DataFile{file}, Columns: columns("n int", "pad varchar(100)")}.Into(context.Background(), db, "long")
-	if err != nil || rows != records {
-		t.Fatalf("read %d rows, %v; want %d", rows, err, records)
-	}
-	var outOfPlace int
-	if err := db.QueryRowContext(context.Background(), "SELECT count(*) FROM long WHERE n <> rowid + 1").Scan(&outOfPlace); err != nil {
-		t.Fatal(err)
-	}
-	if outOfPlace != 0 {
-		t.Errorf("%d records were read out of the file's order", outOfPlace)
-	}
-	// And a value that does not fit is named by its record.
-	file = dataFile(t, "long.csv", b.String()+"x,\n")
-	_, err = fileread.Read{Format: "csv", Files: []fileread.DataFile{file}, Columns: columns("n int", "pad varchar(100)")}.Into(context.Background(), db, "long2")
-	if want := fmt.Sprintf(`long.csv, record %d: "x" is not a number`, records+1); err == nil || !strings.Contains(err.Error(), want) {
-		t.Errorf("got %v, want an error that says %s", err, want)
-	}
-}
-
 func TestAFormatThatIsNotBuiltIsRefused(t *testing.T) {
 	_, err := fileread.Read{Format: "parquet", Columns: columns("a int")}.Into(context.Background(), duckDB(t), "orders")
 	if err == nil || !strings.Contains(err.Error(), "parquet") {

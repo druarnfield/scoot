@@ -339,6 +339,13 @@ type ColumnOverride struct {
 	Yes           []string `yaml:"yes"`
 	No            []string `yaml:"no"`
 
+	// The keys of a file column (ADR 0024), on a pipeline that reads data
+	// files. From is what an entry's value is taken from in place of the
+	// data, one of froms. Format is how the date of a name part is written
+	// in the name, in the letters of formats.
+	From   string `yaml:"from"`
+	Format string `yaml:"format"`
+
 	// short says the entry was written as its type alone.
 	short bool
 }

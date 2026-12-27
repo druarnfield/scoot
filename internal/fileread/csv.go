@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"iter"
 	"os"
 	"runtime"
 	"slices"
@@ -92,6 +93,29 @@ func (c *chunk) isBlank(row int) bool {
 	return !there
 }
 
+// numbered gives each record of the chunk that is a row of the extract: its
+// place in the chunk's text, and its number, which is its position in the
+// data file from 1, the header not counted. IT IS THE ONE SOURCE OF A
+// RECORD'S NUMBER, of a row_number column and of a value that does not fit
+// alike. It rests on DuckDB reading records in the file's order (ADR 0024),
+// which TestDuckDBReadsRecordsInTheOrderOfTheFile holds it to.
+func (c *chunk) numbered() iter.Seq2[int, int64] {
+	return func(yield func(row int, number int64) bool) {
+		number := c.first - 1
+		for row := range c.text.Rows() {
+			if c.isBlank(row) {
+				continue
+			}
+			if number++; number == 0 {
+				continue // the header
+			}
+			if !yield(row, number) {
+				return
+			}
+		}
+	}
+}
+
 // records is how many records the chunk holds, the header one of them.
 func (c *chunk) records() int64 {
 	n := int64(c.text.Rows())
@@ -150,14 +174,7 @@ func (r *csvReader) convert(to *tablefunc.Batches, columns []*conversion.Column)
 				text[i] = c.text.Column(c.places[i])
 			}
 		}
-		record := c.first - 1
-		for row := range c.text.Rows() {
-			if c.isBlank(row) {
-				continue
-			}
-			if record++; record == 0 {
-				continue // the header
-			}
+		for row, record := range c.numbered() {
 			at := conversion.Place{Record: record}
 			for i, column := range columns {
 				if c.places[i] == absent {
@@ -169,6 +186,7 @@ func (r *csvReader) convert(to *tablefunc.Batches, columns []*conversion.Column)
 				}
 				hand(b, i, column)
 			}
+			r.read.handRow(b, Row{Number: record})
 			b.Add()
 		}
 		// The text is DuckDB's: nothing of it is held past here.
@@ -268,6 +286,13 @@ func (r *csvReader) places(first []field) (places []int, width int, err error) {
 	if r.read.CSV.NoHeader {
 		places, err = matchPlaces(r.read.Columns, len(first))
 		return places, len(first), err
+	}
+	headers := make([]string, len(first))
+	for i, h := range first {
+		headers[i] = h.text
+	}
+	if err := r.read.noFileColumn(headers); err != nil {
+		return nil, 0, err
 	}
 	if places, err = match(r.read.Columns, first); err != nil {
 		return nil, 0, err

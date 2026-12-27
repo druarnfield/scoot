@@ -535,7 +535,7 @@ func (c check) overrides(file *PipelineFile) {
 			}
 		}
 		ofFiles := false
-		for _, key := range foundByKeys {
+		for _, key := range append(slices.Clone(foundByKeys), "from", "format") {
 			if override.seen[key] && !file.seen["files"] {
 				c.add(override.At(key), "%[1]s: only a pipeline that reads data files takes %[1]s", key)
 				ofFiles = true

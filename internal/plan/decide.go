@@ -79,6 +79,11 @@ type Files struct {
 	// Matching are the matching files a name says one thing of, in the order
 	// of their names. Which of them a run reads is the decision's: FileSet.
 	Matching []File
+	// Misnamed is how many of the matching names hold a name part whose text
+	// does not fit its type, and NameMisfits what does not in the first of
+	// them, in the order of the names.
+	Misnamed    int
+	NameMisfits []NameMisfit
 	// Ambiguous is how many of the matching names fit the pattern in more
 	// than one way, and Unclear the first of them; nil when there is none.
 	Ambiguous int
@@ -127,6 +132,13 @@ func (l LoadedFile) moved(f File) bool {
 type UnclearFile struct {
 	Name       string
 	One, Other []string
+}
+
+// NameMisfit is the text of a name part in one data file's name that does not
+// fit the part's type. Reason says why, as the rest of a sentence that starts
+// with the text.
+type NameMisfit struct {
+	File, Part, Text, Type, Reason string
 }
 
 // readsFiles says the pipeline reads data files: its source is a file
@@ -380,14 +392,16 @@ func unread(in Input) Decision {
 }
 
 // unclearFiles blocks a pipeline that reads data files for what its listing
-// alone shows: a name that fits the file pattern in more than one way, or no
-// name that matches it.
+// alone shows: a name that fits the file pattern in more than one way, one
+// whose name part does not fit its type, or no name that matches it.
 func unclearFiles(src Source) Decision {
 	switch files := src.Files; {
 	case files == nil:
 		return Decision{}
 	case files.Unclear != nil:
 		return ambiguousName(src.Name, *files)
+	case files.Misnamed > 0:
+		return invalidNamePart(src.Name, *files)
 	case files.Matched == 0 && !files.NoFilesOK:
 		return noMatchingFile(src.Name, *files)
 	}
@@ -569,6 +583,31 @@ func ambiguousName(source string, files Files) Decision {
 	return blocked(engine.BlockAmbiguousFileName,
 		"the data file %s on the source %s fits %s in more than one way%s: %s, or %s; scoot picks neither: write a pattern that reads the name one way, or put a value in a folder's name",
 		files.Unclear.Name, source, files.Pattern, others, reading(files.Unclear.One), reading(files.Unclear.Other))
+}
+
+// invalidNamePart names the first data files whose name parts do not fit their
+// types, each with the text, and counts the others. Every matching file is
+// held to it, a loaded file too: a file is never lost in silence for its name.
+func invalidNamePart(source string, files Files) Decision {
+	names, correct, leave := "the name of 1 matching file on the source "+source+" does not fit", "the name", "the file"
+	if files.Misnamed > 1 {
+		names = fmt.Sprintf("the names of %s on the source %s do not fit", numtext.Count(files.Misnamed, "matching file"), source)
+		correct, leave = "the names", "the files"
+	}
+	var shown []string
+	named, last := 0, ""
+	for _, m := range files.NameMisfits {
+		if m.File != last {
+			named, last = named+1, m.File
+		}
+		shown = append(shown, fmt.Sprintf("%s, %s %q %s", m.File, m.Part, m.Text, m.Reason))
+	}
+	if more := files.Misnamed - named; more > 0 {
+		shown = append(shown, "and "+numtext.Grouped(more)+" more")
+	}
+	return blocked(engine.BlockInvalidNamePart,
+		"%s the types declared for the name parts of %s, so nothing is read: %s; correct %s or the entry of the name part under columns, or leave %s out with except",
+		names, files.Pattern, strings.Join(shown, "; "), correct, leave)
 }
 
 // noMatchingFile says how many names were listed under what, and which of
