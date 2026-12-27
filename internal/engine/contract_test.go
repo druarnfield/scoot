@@ -55,7 +55,7 @@ var codeSets = map[string][]string{
 		"engine_version", "ca_bundle", "temp_dir", "memory_limit", "env_var_set",
 		"environment_connects", "state_schema", "database_exists", "create_schema_right", "source_connects",
 	},
-	"DoctorWarningCode": {"orphan_load_table", "target_without_pipeline", "short_password", "dev_build"},
+	"DoctorWarningCode": {"orphan_load_table", "load_tables_unread", "target_without_pipeline", "short_password", "dev_build"},
 }
 
 // declared reads the package's source for the string constants of each

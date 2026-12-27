@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/x509"
 	"database/sql"
+	"database/sql/driver"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -314,15 +315,24 @@ func (f *Fixture) Begin(ctx context.Context) (*Session, error) { return begin(ct
 
 // Conn is a connection of the test's own to SQL Server 2019, in the test
 // database, for a test of go-mssqldb itself: of the changes scoot makes to it.
-// It is closed when the test ends.
+// It is closed when the test ends, and no other test is given it.
 func (f *Fixture) Conn() *sql.Conn {
 	f.t.Helper()
 	conn, err := f.db.Conn(context.Background())
 	if err != nil {
 		f.t.Fatalf("connect to the test database: %v", err)
 	}
-	f.t.Cleanup(func() { conn.Close() })
+	f.t.Cleanup(func() { discard(conn) })
 	return conn
+}
+
+// discard closes a test's own connection, which Close alone would give back to
+// the pool. A test of the driver may have broken it, and the driver does not
+// always know: a raw read whose sink refuses the rows closes the socket and
+// leaves the connection called good.
+func discard(conn *sql.Conn) {
+	_ = conn.Raw(func(any) error { return driver.ErrBadConn })
+	_ = conn.Close()
 }
 
 // Session is one transaction on a connection of its own. Roll it back when

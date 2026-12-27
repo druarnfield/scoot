@@ -241,7 +241,8 @@ func TestDoctorListsOrphanLoadTablesAndTargetsWithoutAPipelineAndDropsNothing(t 
 	}
 	gone := testdb.Database() + "." + f.Schema + ".scoot_load_long_gone"
 	if len(orphans) != 2 || orphans[0].Subject != gone || orphans[1].Subject != gone+"$keys" {
-		t.Fatalf("orphan_load_table warnings in this schema = %+v; want two, of %s and its key table", orphans, gone)
+		t.Fatalf("orphan_load_table warnings in this schema = %+v; want two, of %s and its key table; lists that could not be read: %+v",
+			orphans, gone, warningsOf(result, engine.DoctorLoadTablesUnread))
 	}
 	if !strings.Contains(orphans[0].Message, "a load table no pipeline") || !strings.Contains(orphans[1].Message, "a key table, which a sweep fills, that no pipeline") {
 		t.Errorf("the warnings say %q and %q", orphans[0].Message, orphans[1].Message)
@@ -267,6 +268,116 @@ func TestDoctorListsOrphanLoadTablesAndTargetsWithoutAPipelineAndDropsNothing(t 
 		if !exists(t, f, table) {
 			t.Errorf("%s is gone after doctor", table)
 		}
+	}
+}
+
+// besideAChange runs doctor beside a session that has changed a load table no
+// pipeline owns, dbo.scoot_load_long_gone, and not committed. Doctor's list of
+// the load tables waits for that session, holding the entry of the table's
+// name. during is given the session once the list waits, and since when.
+func besideAChange(t *testing.T, during func(srv *testdb.OwnDatabase, other *testdb.Session, since string)) (*testdb.OwnDatabase, engine.DoctorResult) {
+	t.Helper()
+	ctx := context.Background()
+	f := testdb.New(t)
+	srv, dir := ownDatabase(t, f, map[string]string{
+		"kept": "source: src\ntable: " + f.Table("src") + "\ntarget: dbo.kept\nstrategy: full\n",
+	})
+	setting(t, dir, "lock_wait_seconds: 5")
+	execute(t, srv, "CREATE TABLE dbo.scoot_load_long_gone (id int)")
+	other, err := srv.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Rollback()
+	// In a deadlock it is not this session that gives way.
+	if _, err := other.Exec(ctx, "SET DEADLOCK_PRIORITY HIGH; ALTER TABLE dbo.scoot_load_long_gone ADD more int NULL"); err != nil {
+		t.Fatal(err)
+	}
+
+	type ended struct {
+		result engine.DoctorResult
+		err    error
+	}
+	done := make(chan ended, 1)
+	vars := doctorVars(t, f)
+	go func() {
+		result, err := local.New(engine.Options{LookupEnv: env(vars)}).Doctor(ctx, engine.DoctorRequest{ProjectDir: dir})
+		done <- ended{result, err}
+	}()
+	during(srv, other, listWaits(t, srv, ""))
+	got := <-done
+	if got.err != nil {
+		t.Fatal(got.err)
+	}
+	return srv, got.result
+}
+
+// listWaits waits until a list of the load tables waits for a lock, other
+// than the one that began at not, and gives when it began.
+func listWaits(t *testing.T, srv *testdb.OwnDatabase, not string) string {
+	t.Helper()
+	for deadline := time.Now().Add(45 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		rows, err := srv.Query(context.Background(), `SELECT CONVERT(nvarchar(30), r.start_time, 126) FROM sys.dm_exec_requests r CROSS APPLY sys.dm_exec_sql_text(r.sql_handle) q
+WHERE r.database_id = DB_ID() AND r.wait_type LIKE 'LCK%' AND r.session_id <> @@SPID AND q.text LIKE '%sys.tables AS t%'`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(rows) == 1 && mssql.String(rows[0][0]) != not {
+			return mssql.String(rows[0][0])
+		}
+	}
+	t.Fatal("no list of the load tables waits for the other session")
+	return ""
+}
+
+// Listing the tables of a database can deadlock with any session that changes
+// one of them, as a run does, and the list is always the one to give way
+// (#361). It is read again.
+func TestDoctorReadsItsListOfLoadTablesAgainWhenItWasADeadlockVictim(t *testing.T) {
+	t.Parallel()
+	srv, result := besideAChange(t, func(srv *testdb.OwnDatabase, other *testdb.Session, since string) {
+		// The new name needs the entry the list holds, and the list waits for
+		// what this session holds.
+		if _, err := other.Exec(context.Background(), "EXEC sys.sp_rename N'dbo.scoot_load_long_gone', N'scoot_load_other'"); err != nil {
+			t.Errorf("the other session was to win: %v", err)
+		}
+		listWaits(t, srv, since)
+		other.Rollback()
+	})
+	gone := srv.Database() + ".dbo.scoot_load_long_gone"
+	if orphans := warningsOf(result, engine.DoctorOrphanLoadTable); len(orphans) != 1 || orphans[0].Subject != gone {
+		t.Errorf("orphan_load_table warnings = %+v, want one, of %s", orphans, gone)
+	}
+	if unread := warningsOf(result, engine.DoctorLoadTablesUnread); len(unread) != 0 {
+		t.Errorf("doctor says of a list it read the second time: %+v", unread)
+	}
+}
+
+// A list that could not be read is not an empty one: doctor says so. It
+// stops nothing, so it is a warning.
+func TestDoctorSaysThatItCouldNotListTheLoadTables(t *testing.T) {
+	t.Parallel()
+	srv, result := besideAChange(t, func(srv *testdb.OwnDatabase, _ *testdb.Session, _ string) {
+		// Until the list has waited for as long as doctor waits.
+		for end := time.Now().Add(45 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+			if mssql.Int(value(t, srv, `SELECT COUNT(*) FROM sys.dm_exec_requests r CROSS APPLY sys.dm_exec_sql_text(r.sql_handle) q
+WHERE r.database_id = DB_ID() AND r.session_id <> @@SPID AND q.text LIKE '%sys.tables AS t%'`)) == 0 {
+				return
+			}
+		}
+		t.Error("the list still waits")
+	})
+	unread := warningsOf(result, engine.DoctorLoadTablesUnread)
+	if len(unread) != 1 || unread[0].Subject != srv.Database() || unread[0].Statement != nil {
+		t.Fatalf("load_tables_unread warnings = %+v, want one, of %s, with no statement; all: %+v", unread, srv.Database(), result.Warnings)
+	}
+	for _, says := range []string{"could not be listed", "after the 5 seconds scoot waits"} {
+		if !strings.Contains(unread[0].Message, says) {
+			t.Errorf("the warning does not say %q: %s", says, unread[0].Message)
+		}
+	}
+	if result.Summary.Failed != 0 || result.Summary.Warnings != len(result.Warnings) {
+		t.Errorf("summary = %+v; a warning fails nothing", result.Summary)
 	}
 }
 

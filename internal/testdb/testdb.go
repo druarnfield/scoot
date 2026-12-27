@@ -431,10 +431,16 @@ func (f *Fixture) Table(name string) string { return f.Schema + "." + name }
 // left there because DROP SCHEMA deadlocked with a schema list the mssql
 // extension read inside a load's transaction; nothing reads one now, and no
 // run has yet shown the tests whole with the drop put back.
+//
+// The list is read with no locks, so it waits for no session that is changing
+// another test's tables: with them the two can deadlock, and the list is the
+// one to give way (#361). The test is over, so nothing changes in its own
+// schema while the list is read; IF EXISTS is for what a run that was killed
+// had begun to make or to drop.
 func emptySchema(name string) string {
 	return fmt.Sprintf(`DECLARE @sql nvarchar(max) = N'';
-SELECT @sql += N'DROP ' + CASE WHEN o.type = 'V' THEN N'VIEW ' ELSE N'TABLE ' END + QUOTENAME(s.name) + N'.' + QUOTENAME(o.name) + N';'
-FROM sys.objects o JOIN sys.schemas s ON s.schema_id = o.schema_id
+SELECT @sql += N'DROP ' + CASE WHEN o.type = 'V' THEN N'VIEW ' ELSE N'TABLE ' END + N'IF EXISTS ' + QUOTENAME(s.name) + N'.' + QUOTENAME(o.name) + N';'
+FROM sys.objects o WITH (NOLOCK) JOIN sys.schemas s WITH (NOLOCK) ON s.schema_id = o.schema_id
 WHERE s.name = %s AND o.type IN ('U', 'V');
 EXEC(@sql);`, sqltext.NString(name))
 }
@@ -533,14 +539,14 @@ func (o *SQLServer2017) Query(tsql string) [][]any {
 
 // Conn is a connection of the test's own to SQL Server 2017, in the test
 // database, for a test of go-mssqldb itself or of what scoot reads through
-// it. It is closed when the test ends.
+// it. It is closed when the test ends, and no other test is given it.
 func (o *SQLServer2017) Conn() *sql.Conn {
 	o.f.t.Helper()
 	conn, err := o.db.Conn(context.Background())
 	if err != nil {
 		o.f.t.Fatalf("connect to SQL Server 2017: %v", err)
 	}
-	o.f.t.Cleanup(func() { conn.Close() })
+	o.f.t.Cleanup(func() { discard(conn) })
 	return conn
 }
 

@@ -16,6 +16,7 @@ import (
 	"github.com/druarnfield/scoot/internal/engine"
 	"github.com/druarnfield/scoot/internal/engine/local"
 	"github.com/druarnfield/scoot/internal/mssql"
+	"github.com/druarnfield/scoot/internal/testdb"
 	"github.com/druarnfield/scoot/internal/xmla/xmlatest"
 )
 
@@ -112,12 +113,49 @@ func TestAChunkedExtractLoadsTheSameTargetAsAnUnchunkedOne(t *testing.T) {
 			if n := mssql.Int(one(t, f, "SELECT COUNT(*) FROM _scoot.pipeline_runs WHERE run_id = N'"+last.RunID+"'")); n != 1 {
 				t.Errorf("the state schema holds %d pipeline runs of the run, want 1", n)
 			}
-			for _, r := range f.Query("SELECT name FROM sys.tables WHERE schema_id = SCHEMA_ID(N'_scoot')") {
-				if name := mssql.String(r[0]); strings.Contains(strings.ToLower(name), "chunk") {
-					t.Errorf("the state schema has a table for chunks: %s", name)
-				}
-			}
 		})
+	}
+}
+
+// Nor does the state schema have a table for chunks, whatever the strategy.
+//
+// The database is the test's own: listing the tables of one in which other
+// tests run pipelines can deadlock with a run that changes a table there, and
+// the list is the one to give way (#361).
+func TestAChunkedExtractMakesNoTableForItsChunks(t *testing.T) {
+	t.Parallel()
+	c, srv := newCube(t, ""), testdb.NewDatabase(t)
+	text := strings.Replace(c.f.ProjectFile(), "database: "+testdb.Database()+"\n", "database: "+srv.Database()+"\n", 1)
+	if text == c.f.ProjectFile() {
+		t.Fatal("the fixture's project file does not name the test database")
+	}
+	if err := os.WriteFile(filepath.Join(c.dir, "scoot_project.yaml"), []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(c.dir, "pipelines", "sales.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	strategies := map[string]string{"full": "", "append": "", "group_replace": "group_by: [month]\n"}
+	for strategy, rest := range strategies {
+		writePipeline(t, c.dir, strategy, "source: cube\nlanguage: dax\nquery: "+monthStatement+"\ntarget: dbo."+strategy+
+			"\nchunks: {type: integer, values: [1, 2]}\nstrategy: "+strategy+"\n"+rest)
+	}
+	c.month("1", cubeMonths, []string{"1", "north", "10.5"})
+	c.month("2", cubeMonths, []string{"2", "south", "20"})
+	for range 2 {
+		result, err := c.run(t)
+		if err != nil || result.Outcome != engine.OutcomeSucceeded || len(result.Pipelines) != len(strategies) {
+			t.Fatalf("the run: %s, %v", outcomes(result), err)
+		}
+	}
+	tables, err := srv.Query(context.Background(), "SELECT name FROM sys.tables WHERE schema_id = SCHEMA_ID(N'_scoot')")
+	if err != nil || len(tables) == 0 {
+		t.Fatalf("the state schema's tables: %v, %v", tables, err)
+	}
+	for _, r := range tables {
+		if name := mssql.String(r[0]); strings.Contains(strings.ToLower(name), "chunk") {
+			t.Errorf("the state schema has a table for chunks: %s", name)
+		}
 	}
 }
 
