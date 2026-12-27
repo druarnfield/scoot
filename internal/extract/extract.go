@@ -117,6 +117,9 @@ type Retry struct {
 	// Chunk is the chunk value of the chunk the attempt was at; nil when
 	// the read is not chunked, and for a first connection to the source.
 	Chunk *string
+	// File is the data file the attempt was to fetch, by its name under the
+	// root; empty for any other attempt.
+	File string
 	// Attempt is the attempt that failed, counted from 1, and Of how many
 	// there can be.
 	Attempt, Of int

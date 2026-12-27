@@ -267,6 +267,10 @@ type fileSource struct {
 	driver  filesource.Driver
 	local   *filesource.LocalRoot
 	address Address
+	// dial makes a new connection to the source, for the attempt after a
+	// lost one; nil for a local source, which has none to lose. The error of
+	// a login the source refused has ErrLoginRefused in its chain.
+	dial func(ctx context.Context) (filesource.Driver, error)
 	// note is what Check says of a connection that is not fully checked.
 	note string
 	// copies are the fetched copies of the source query that is open.

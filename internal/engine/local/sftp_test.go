@@ -85,6 +85,9 @@ func (r remote) copies(t *testing.T) []string {
 		out = append(out, fmt.Sprintf("folder %s", info.Mode().Perm()))
 		files, _ := os.ReadDir(folder)
 		for _, file := range files {
+			if file.Name() == "lock" {
+				continue // the folder's lock, which is no copy (#422)
+			}
 			info, err := file.Info()
 			if err != nil {
 				t.Fatal(err)

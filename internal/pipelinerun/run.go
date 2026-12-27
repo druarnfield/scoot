@@ -420,6 +420,7 @@ func (r *run) stages(ctx context.Context) *failure {
 	rows, err := facts.Extract(duck.CountRows(ctx, &extracted), stage)
 	stop()
 	if err != nil {
+		r.extractFailed(err)
 		return failWith(engine.FailExtractFailed, err, "reading %s from the source %s failed", facts.Input.Source.Object, r.Source.Name)
 	}
 	r.result.RowsExtracted = &rows
@@ -803,6 +804,14 @@ func (r *run) filesSource(address *extract.Address) *state.FilesSource {
 // the listing and the read, and so has not gone unmodified for the settling
 // time: what was read may be a part of it. The bytes a file was read from
 // have the modified time of FilesRead, whatever the listing said.
+//
+// It finds a local file only, whose modified time is read again just before
+// its bytes are. A fetched file never reaches it changed: the extract lists a
+// source's files again once they are fetched and fails on any whose size or
+// modified time differs from the first listing (ADR 0020), so the time in
+// FilesRead is the time the file was decided on, and it holds here by that.
+// The one rule for a fetched file is that comparison, with or without a
+// settling time.
 func (r *run) settled(files *plan.Files, read []extract.HashedFile) *failure {
 	for _, file := range read {
 		if files.Settling(plan.File{Name: file.Name, Modified: file.Modified}) {
@@ -1479,6 +1488,15 @@ func (r *run) filesRead() *state.FilesRead {
 	return &state.FilesRead{Read: r.files.Load()}
 }
 
+// extractFailed takes note of why an extract failed, for the pipeline runs
+// after this one. A source that refused the login of a new connection, made
+// for a fetch whose first was lost, is not asked again in the run.
+func (r *run) extractFailed(err error) {
+	if errors.Is(err, extract.ErrLoginRefused) {
+		r.Refused.remember(r.Source.Name, err.Error())
+	}
+}
+
 // retried reports a failed attempt at an extract, or at a chunk of it, that is
 // tried again: a warning, when it fails, with its own cause.
 func (r *run) retried(retry extract.Retry) {
@@ -1486,8 +1504,11 @@ func (r *run) retried(retry extract.Retry) {
 		return
 	}
 	of := "the extract"
-	if retry.Chunk != nil {
+	switch {
+	case retry.Chunk != nil:
 		of = "chunk " + *retry.Chunk
+	case retry.File != "":
+		of = "the data file " + retry.File
 	}
 	r.Emit(engine.Event{
 		Event: engine.EventAttemptRetried, Level: engine.LevelWarn,
