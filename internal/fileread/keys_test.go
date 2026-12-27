@@ -62,12 +62,12 @@ func at(position int, listed string) fileread.Column {
 
 // readOne reads one data file into the table read, and returns its rows with
 // the table's columns left off.
-func readOne(t testing.TB, db *duck.DB, name, content string, dialect fileread.Dialect, listed ...fileread.Column) ([]string, error) {
+func readOne(t testing.TB, db *duck.DB, name, content string, written fileread.CSVKeys, listed ...fileread.Column) ([]string, error) {
 	t.Helper()
 	if _, err := db.ExecContext(context.Background(), "DROP TABLE IF EXISTS read"); err != nil {
 		t.Fatal(err)
 	}
-	read := fileread.Read{Format: "csv", CSV: dialect, Columns: listed, Files: []fileread.DataFile{dataFile(t, name, content)}}
+	read := fileread.Read{Format: "csv", CSV: written, Columns: listed, Files: []fileread.DataFile{dataFile(t, name, content)}}
 	rows, err := read.Into(context.Background(), db, "read")
 	if err != nil {
 		if tableExists(t, db, "read") {
@@ -88,35 +88,35 @@ func TestTheKeysOfTheCSVBlock(t *testing.T) {
 	byPosition := []fileread.Column{at(1, "a nvarchar(20)"), at(2, "b nvarchar(20)")}
 	for name, tc := range map[string]struct {
 		content string
-		dialect fileread.Dialect
+		written fileread.CSVKeys
 		listed  []fileread.Column
 		want    []string
 	}{
-		"every default":             {"a,b\n1,\"x,\"\"y\"\"\"\n", fileread.Dialect{}, two, []string{`"1" | "x,"y""`}},
-		"a semicolon":               {"a;b\n1,5;2\n", fileread.Dialect{Delimiter: ";"}, two, []string{`"1,5" | "2"`}},
-		"a tab":                     {"a\tb\n1\t\n", fileread.Dialect{Delimiter: "\t"}, two, []string{`"1" | NULL`}},
-		"a delimiter of two bytes":  {"a§b\n1Â§£\n", fileread.Dialect{Delimiter: "§"}, two, []string{`"1Â" | "£"`}},
-		"a space":                   {"a b\n1  \n\"x y\" 2\n", fileread.Dialect{Delimiter: " "}, two, []string{`"1" | NULL`, `"x y" | "2"`}},
-		"another quote":             {"a,b\n'1,''2',\"x\n", fileread.Dialect{Quote: "'"}, two, []string{`"1,'2" | ""x"`}},
-		"no quote":                  {"a,b\n\"1,\"\"\n", fileread.Dialect{NoQuote: true}, two, []string{`""1" | """"`}},
-		"an escape":                 {`a,b` + "\n" + `"1\"2\\",\3` + "\n", fileread.Dialect{Escape: `\`}, two, []string{`"1"2\" | "\3"`}},
-		"skipped lines":             {"Report of \"orders\n\nmade today\na,b\n1,2\n", fileread.Dialect{SkipRows: 3}, two, []string{`"1" | "2"`}},
-		"a quote in skipped lines":  {"\"Orders, made\ntoday\"\na,b\n1,2\n", fileread.Dialect{SkipRows: 2}, two, []string{`"1" | "2"`}},
-		"no header":                 {"1,2\n3,4\n", fileread.Dialect{NoHeader: true}, byPosition, []string{`"1" | "2"`, `"3" | "4"`}},
-		"no header, skipped lines":  {"made today\n1,2\n", fileread.Dialect{NoHeader: true, SkipRows: 1}, byPosition, []string{`"1" | "2"`}},
-		"no header, one of three":   {"1,2,3\n4,5,6\n", fileread.Dialect{NoHeader: true}, []fileread.Column{at(3, "c int")}, []string{"3", "6"}},
-		"latin-1":                   {"a,b\ncaf\xe9,\xa35\n", fileread.Dialect{Encoding: "latin-1"}, two, []string{`"café" | "£5"`}},
-		"latin-1, header and delim": {"\xe9t\xe9\xa7b\n1\xa72\n", fileread.Dialect{Encoding: "latin-1", Delimiter: "§"}, columns("été nvarchar(20)", "b int"), []string{`"1" | 2`}},
-		"utf-16, no mark":           {utf16Text(littleEndian, "a,b\né,😀\n"), fileread.Dialect{Encoding: "utf-16"}, two, []string{`"é" | "😀"`}},
-		"utf-16, a mark":            {utf16Text(littleEndian, "\ufeffa,b\né,😀\n"), fileread.Dialect{Encoding: "utf-16"}, two, []string{`"é" | "😀"`}},
-		"utf-16, big-endian":        {utf16Text(bigEndian, "\ufeffa,b\né,😀\n"), fileread.Dialect{Encoding: "utf-16"}, two, []string{`"é" | "😀"`}},
+		"every default":             {"a,b\n1,\"x,\"\"y\"\"\"\n", fileread.CSVKeys{}, two, []string{`"1" | "x,"y""`}},
+		"a semicolon":               {"a;b\n1,5;2\n", fileread.CSVKeys{Delimiter: ";"}, two, []string{`"1,5" | "2"`}},
+		"a tab":                     {"a\tb\n1\t\n", fileread.CSVKeys{Delimiter: "\t"}, two, []string{`"1" | NULL`}},
+		"a delimiter of two bytes":  {"a§b\n1Â§£\n", fileread.CSVKeys{Delimiter: "§"}, two, []string{`"1Â" | "£"`}},
+		"a space":                   {"a b\n1  \n\"x y\" 2\n", fileread.CSVKeys{Delimiter: " "}, two, []string{`"1" | NULL`, `"x y" | "2"`}},
+		"another quote":             {"a,b\n'1,''2',\"x\n", fileread.CSVKeys{Quote: "'"}, two, []string{`"1,'2" | ""x"`}},
+		"no quote":                  {"a,b\n\"1,\"\"\n", fileread.CSVKeys{NoQuote: true}, two, []string{`""1" | """"`}},
+		"an escape":                 {`a,b` + "\n" + `"1\"2\\",\3` + "\n", fileread.CSVKeys{Escape: `\`}, two, []string{`"1"2\" | "\3"`}},
+		"skipped lines":             {"Report of \"orders\n\nmade today\na,b\n1,2\n", fileread.CSVKeys{SkipRows: 3}, two, []string{`"1" | "2"`}},
+		"a quote in skipped lines":  {"\"Orders, made\ntoday\"\na,b\n1,2\n", fileread.CSVKeys{SkipRows: 2}, two, []string{`"1" | "2"`}},
+		"no header":                 {"1,2\n3,4\n", fileread.CSVKeys{NoHeader: true}, byPosition, []string{`"1" | "2"`, `"3" | "4"`}},
+		"no header, skipped lines":  {"made today\n1,2\n", fileread.CSVKeys{NoHeader: true, SkipRows: 1}, byPosition, []string{`"1" | "2"`}},
+		"no header, one of three":   {"1,2,3\n4,5,6\n", fileread.CSVKeys{NoHeader: true}, []fileread.Column{at(3, "c int")}, []string{"3", "6"}},
+		"latin-1":                   {"a,b\ncaf\xe9,\xa35\n", fileread.CSVKeys{Encoding: "latin-1"}, two, []string{`"café" | "£5"`}},
+		"latin-1, header and delim": {"\xe9t\xe9\xa7b\n1\xa72\n", fileread.CSVKeys{Encoding: "latin-1", Delimiter: "§"}, columns("été nvarchar(20)", "b int"), []string{`"1" | 2`}},
+		"utf-16, no mark":           {utf16Text(littleEndian, "a,b\né,😀\n"), fileread.CSVKeys{Encoding: "utf-16"}, two, []string{`"é" | "😀"`}},
+		"utf-16, a mark":            {utf16Text(littleEndian, "\ufeffa,b\né,😀\n"), fileread.CSVKeys{Encoding: "utf-16"}, two, []string{`"é" | "😀"`}},
+		"utf-16, big-endian":        {utf16Text(bigEndian, "\ufeffa,b\né,😀\n"), fileread.CSVKeys{Encoding: "utf-16"}, two, []string{`"é" | "😀"`}},
 		"big-endian, skip, no header": {
 			utf16Text(bigEndian, "\ufeffmade today\r\n1;'2;'\r\n"),
-			fileread.Dialect{Encoding: "utf-16", SkipRows: 1, NoHeader: true, Delimiter: ";", Quote: "'"}, byPosition, []string{`"1" | "2;"`},
+			fileread.CSVKeys{Encoding: "utf-16", SkipRows: 1, NoHeader: true, Delimiter: ";", Quote: "'"}, byPosition, []string{`"1" | "2;"`},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got, err := readOne(t, db, "orders.csv", tc.content, tc.dialect, tc.listed...)
+			got, err := readOne(t, db, "orders.csv", tc.content, tc.written, tc.listed...)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -139,7 +139,7 @@ func TestACompressedFileIsReadByItsEnding(t *testing.T) {
 		"parts.csv.zst":  zstandard(t, "a,b\n1,2\n") + zstandard(t, "3,é\n"),
 	} {
 		t.Run(name, func(t *testing.T) {
-			got, err := readOne(t, db, name, content, fileread.Dialect{}, listed...)
+			got, err := readOne(t, db, name, content, fileread.CSVKeys{}, listed...)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -148,7 +148,7 @@ func TestACompressedFileIsReadByItsEnding(t *testing.T) {
 	}
 	// Beside an encoding, a byte order DuckDB cannot read included.
 	for order, text := range map[string]string{"little": utf16Text(littleEndian, "\ufeff"+text), "big": utf16Text(bigEndian, "\ufeff"+text)} {
-		got, err := readOne(t, db, "orders.csv.gz", gzipped(t, text), fileread.Dialect{Encoding: "utf-16"}, listed...)
+		got, err := readOne(t, db, "orders.csv.gz", gzipped(t, text), fileread.CSVKeys{Encoding: "utf-16"}, listed...)
 		if err != nil {
 			t.Fatalf("%s: %v", order, err)
 		}
@@ -176,7 +176,7 @@ func TestADamagedOrHalfWrittenCompressedFileFailsByName(t *testing.T) {
 		"no zstd at all":              {"orders.csv.zst", "a,b\n1,2\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got, err := readOne(t, db, tc.file, tc.content, fileread.Dialect{}, columns("a int", "b int")...)
+			got, err := readOne(t, db, tc.file, tc.content, fileread.CSVKeys{}, columns("a int", "b int")...)
 			if err == nil {
 				t.Fatalf("it was read as %d rows", len(got))
 			}

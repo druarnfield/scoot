@@ -40,7 +40,7 @@ func Schema(kind string) ([]byte, error) {
 		// Exactly one way to say what is read, and a format with data files
 		// and with nothing else.
 		doc["oneOf"] = oneKeyOf(readKeys...)
-		doc["dependentRequired"] = map[string]any{"files": []any{"format"}, "format": []any{"files"}, "except": []any{"files"}, "no_files": []any{"files"}}
+		doc["dependentRequired"] = map[string]any{"files": []any{"format"}, "format": []any{"files"}, "except": []any{"files"}, "no_files": []any{"files"}, "csv": []any{"files"}}
 	default:
 		return nil, fmt.Errorf("project: no schema for file kind %q", kind)
 	}
@@ -96,6 +96,8 @@ var enums = map[string][]string{
 	"PipelineFile.Strategy": strategies,
 	"PipelineFile.Format":   formats,
 	"PipelineFile.NoFiles":  {NoFilesOK},
+
+	"CSVBlock.Encoding": encodings,
 
 	"PipelineFile.DuplicateKeys": {DuplicatesFail, DuplicatesNewest},
 }
@@ -200,6 +202,10 @@ func (g *schemaGen) typ(t reflect.Type, f reflect.StructField, refOnly bool) map
 		lit, _ := t.FieldByName("Literal")
 		return map[string]any{"$ref": "#/$defs/" + g.value(lit.Type)}
 	}
+	if t == reflect.TypeFor[Texts]() {
+		one := map[string]any{"type": "string", "minLength": 1}
+		return map[string]any{"oneOf": []any{one, map[string]any{"type": "array", "minItems": 1, "items": one}}}
+	}
 	switch t.Kind() {
 	case reflect.String:
 		if f.Name == "Overlap" {
@@ -216,6 +222,9 @@ func (g *schemaGen) typ(t reflect.Type, f reflect.StructField, refOnly bool) map
 		out := map[string]any{"type": "integer"}
 		if m := f.Tag.Get("minimum"); m != "" {
 			out["minimum"] = number(f, "minimum", m)
+		}
+		if m := f.Tag.Get("maximum"); m != "" {
+			out["maximum"] = number(f, "maximum", m)
 		}
 		return out
 	case reflect.Pointer:

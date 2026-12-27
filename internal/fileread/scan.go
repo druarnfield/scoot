@@ -15,7 +15,7 @@ import (
 // far as it goes, a big-endian UTF-16 file as no rows, a wrong byte in a
 // column that is not loaded without a word, and names a malformed row by a
 // line that is wrong below a quoted line break. So the scan reads the whole
-// file beside it, by the same dialect: it finds the header, counts the
+// file beside it, by the same keys: it finds the header, counts the
 // records, and says which one is malformed and how. It keeps no value but
 // the first record's.
 //
@@ -46,7 +46,7 @@ type field struct {
 type scan struct {
 	ctx     context.Context
 	text    *text
-	dialect Dialect
+	written CSVKeys
 	// stops are the bytes that end a run of an unquoted field's.
 	stops [256]bool
 
@@ -76,16 +76,16 @@ type scan struct {
 
 const scanBytes = 256 << 10
 
-// openScan opens a data file, of a filled dialect, and passes over the lines
+// openScan opens a data file, its keys filled, and passes over the lines
 // above its header.
-func openScan(ctx context.Context, file DataFile, dialect Dialect) (*scan, error) {
-	in, err := openText(file, dialect.Encoding)
+func openScan(ctx context.Context, file DataFile, written CSVKeys) (*scan, error) {
+	in, err := openText(file, written.Encoding)
 	if err != nil {
 		return nil, err
 	}
-	s := &scan{ctx: ctx, text: in, dialect: dialect, buf: make([]byte, 0, scanBytes)}
-	s.stops['\n'], s.stops['\r'], s.stops[dialect.Delimiter[0]] = true, true, true
-	if err := s.skip(dialect.SkipRows); err != nil {
+	s := &scan{ctx: ctx, text: in, written: written, buf: make([]byte, 0, scanBytes)}
+	s.stops['\n'], s.stops['\r'], s.stops[written.Delimiter[0]] = true, true, true
+	if err := s.skip(written.SkipRows); err != nil {
 		in.close()
 		return nil, err
 	}
@@ -112,7 +112,7 @@ func (s *scan) first() (fields []field, empty bool, err error) {
 	case !found:
 		return nil, s.base+int64(len(s.buf)) == 0, errNoRecord
 	}
-	if s.dialect.NoHeader {
+	if s.written.NoHeader {
 		s.records = 1
 	} else {
 		s.headed = true
@@ -123,7 +123,7 @@ func (s *scan) first() (fields []field, empty bool, err error) {
 // firstRow is the number of the first row DuckDB gives of the file: a
 // record is numbered from 1, and the header, which is a row to DuckDB, is 0.
 func (s *scan) firstRow() int64 {
-	if s.dialect.NoHeader {
+	if s.written.NoHeader {
 		return 1
 	}
 	return 0
@@ -189,10 +189,10 @@ func (s *scan) fault(format string, args ...any) error {
 	switch {
 	case !s.skipped:
 		where = "a line above its header"
-		if s.dialect.NoHeader {
+		if s.written.NoHeader {
 			where = "a line above its first record"
 		}
-	case !s.headed && !s.dialect.NoHeader:
+	case !s.headed && !s.written.NoHeader:
 		where = "its header"
 	}
 	return fmt.Errorf("could not be read: %s %s", where, fmt.Sprintf(format, args...))
@@ -221,7 +221,7 @@ func (s *scan) skip(lines int) error {
 			if !ended {
 				to = len(rest)
 			}
-			if s.dialect.Quote != "" && bytes.IndexByte(rest[:to], s.dialect.Quote[0]) >= 0 {
+			if s.written.Quote != "" && bytes.IndexByte(rest[:to], s.written.Quote[0]) >= 0 {
 				s.skippedQuote = true
 			}
 			s.pos += to
@@ -282,7 +282,7 @@ func (s *scan) record(into *[]field) (bool, error) {
 			return false, err
 		}
 		if there && s.buf[s.pos] != '\n' && s.buf[s.pos] != '\r' {
-			s.pos += len(s.dialect.Delimiter)
+			s.pos += len(s.written.Delimiter)
 			continue
 		}
 		// The record ends here. A line of one empty field is blank. In a
@@ -315,7 +315,7 @@ func (s *scan) checked(fields int) error {
 		return nil
 	}
 	of := "its header names " + numtext.Count(int64(s.width), "column")
-	if s.dialect.NoHeader {
+	if s.written.NoHeader {
 		of = "its first record has " + fmt.Sprint(s.width)
 	}
 	return s.fault("has %s, and %s", numtext.Count(int64(fields), "field"), of)
@@ -324,7 +324,7 @@ func (s *scan) checked(fields int) error {
 // field reads one field, up to the delimiter, the line break or the end that
 // closes it, and says whether it is empty and not in quotes.
 func (s *scan) field(into *[]field) (empty bool, err error) {
-	quoting := s.dialect.Quote != ""
+	quoting := s.written.Quote != ""
 	var value []byte
 	size := 0
 	take := func(b []byte) {
@@ -350,7 +350,7 @@ func (s *scan) field(into *[]field) (empty bool, err error) {
 		if err != nil {
 			return false, err
 		}
-		if there && s.buf[s.pos] == s.dialect.Quote[0] {
+		if there && s.buf[s.pos] == s.written.Quote[0] {
 			s.pos++
 			return false, s.quoted(into)
 		}
@@ -393,20 +393,20 @@ func (s *scan) field(into *[]field) (empty bool, err error) {
 
 // delimiter says whether the scan stands at one.
 func (s *scan) delimiter() (bool, error) {
-	n := len(s.dialect.Delimiter)
+	n := len(s.written.Delimiter)
 	if n > 1 {
 		if there, err := s.at(n); !there {
 			return false, err
 		}
 	}
-	return string(s.buf[s.pos:s.pos+n]) == s.dialect.Delimiter, nil
+	return string(s.buf[s.pos:s.pos+n]) == s.written.Delimiter, nil
 }
 
 // spaces passes over spaces, and says how many. A space that is the
 // delimiter is none.
 func (s *scan) spaces() (int, error) {
 	n := 0
-	for s.dialect.Delimiter != " " {
+	for s.written.Delimiter != " " {
 		there, err := s.at(1)
 		if err != nil {
 			return 0, err
@@ -422,7 +422,7 @@ func (s *scan) spaces() (int, error) {
 
 // quoted reads a quoted field from after its opening quote.
 func (s *scan) quoted(into *[]field) error {
-	quote, escape := s.dialect.Quote[0], s.dialect.Escape[0]
+	quote, escape := s.written.Quote[0], s.written.Escape[0]
 	var value []byte
 	take := func(b []byte) {
 		if into != nil {
@@ -482,7 +482,7 @@ func (s *scan) quoted(into *[]field) error {
 			return err
 		}
 		if !delimiter {
-			return s.fault("holds a quoted value with more after its closing quote: a quote inside quotes is written %s%s", s.dialect.Escape, s.dialect.Quote)
+			return s.fault("holds a quoted value with more after its closing quote: a quote inside quotes is written %s%s", s.written.Escape, s.written.Quote)
 		}
 	}
 	if into != nil {

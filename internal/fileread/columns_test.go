@@ -55,7 +55,7 @@ func TestAColumnIsFoundByTheHeaderItsEntryGives(t *testing.T) {
 		"not the column's own name": {"net", []string{"Net (£)"}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got, err := readOne(t, db, "orders.csv", "zz,"+tc.header+"\n1,2\n", fileread.Dialect{}, headed("net int", tc.given...))
+			got, err := readOne(t, db, "orders.csv", "zz,"+tc.header+"\n1,2\n", fileread.CSVKeys{}, headed("net int", tc.given...))
 			switch {
 			case tc.found && err != nil:
 				t.Fatal(err)
@@ -89,7 +89,7 @@ func TestAColumnsPositionAndItsHeaderMustBothHold(t *testing.T) {
 		"and which of them by its position": {placed(headed("net int", "Net ?"), 6), "6", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got, err := readOne(t, db, "orders.csv", file, fileread.Dialect{}, tc.column)
+			got, err := readOne(t, db, "orders.csv", file, fileread.CSVKeys{}, tc.column)
 			switch {
 			case tc.fails == "" && err != nil:
 				t.Fatal(err)
@@ -107,12 +107,12 @@ func TestAColumnsPositionAndItsHeaderMustBothHold(t *testing.T) {
 func TestAColumnPastTheLastHeaderIsReadByItsPosition(t *testing.T) {
 	db := duckDB(t)
 	listed := []fileread.Column{columns("a int")[0], at(3, "c int")}
-	got, err := readOne(t, db, "orders.csv", "a,b,\n1,2,3\n4,5,\n", fileread.Dialect{}, listed...)
+	got, err := readOne(t, db, "orders.csv", "a,b,\n1,2,3\n4,5,\n", fileread.CSVKeys{}, listed...)
 	if err != nil {
 		t.Fatal(err)
 	}
 	same(t, got, []string{"1 | 3", "4 | NULL"})
-	_, err = readOne(t, db, "orders.csv", "a,b,\n1,2,3\n4,5\n", fileread.Dialect{}, listed...)
+	_, err = readOne(t, db, "orders.csv", "a,b,\n1,2,3\n4,5\n", fileread.CSVKeys{}, listed...)
 	if want := "record 2 has 2 fields, and its header names 3 columns"; err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("got %v, want an error that says %s", err, want)
 	}
@@ -123,19 +123,19 @@ func TestAnOptionalColumnTheFileLacksIsNULL(t *testing.T) {
 	id, spare := columns("id int")[0], optional(columns("spare nvarchar(5)")[0])
 	for name, tc := range map[string]struct {
 		content string
-		dialect fileread.Dialect
+		written fileread.CSVKeys
 		listed  []fileread.Column
 		want    []string
 	}{
-		"by its name":         {"id\n1\n2\n", fileread.Dialect{}, []fileread.Column{spare, id}, []string{"NULL | 1", "NULL | 2"}},
-		"and one that has it": {"spare,id\nx,1\n", fileread.Dialect{}, []fileread.Column{spare, id}, []string{`"x" | 1`}},
-		"by its header":       {"id\n1\n", fileread.Dialect{}, []fileread.Column{id, optional(headed("spare date", "Spare*"))}, []string{"1 | NULL"}},
-		"by its position":     {"1\n2\n", fileread.Dialect{NoHeader: true}, []fileread.Column{at(1, "id int"), optional(at(2, "spare int"))}, []string{"1 | NULL", "2 | NULL"}},
+		"by its name":         {"id\n1\n2\n", fileread.CSVKeys{}, []fileread.Column{spare, id}, []string{"NULL | 1", "NULL | 2"}},
+		"and one that has it": {"spare,id\nx,1\n", fileread.CSVKeys{}, []fileread.Column{spare, id}, []string{`"x" | 1`}},
+		"by its header":       {"id\n1\n", fileread.CSVKeys{}, []fileread.Column{id, optional(headed("spare date", "Spare*"))}, []string{"1 | NULL"}},
+		"by its position":     {"1\n2\n", fileread.CSVKeys{NoHeader: true}, []fileread.Column{at(1, "id int"), optional(at(2, "spare int"))}, []string{"1 | NULL", "2 | NULL"}},
 		// Its rows are there all the same.
-		"every column": {"id,other\n1,\n2,x\n", fileread.Dialect{}, []fileread.Column{spare}, []string{"NULL", "NULL"}},
+		"every column": {"id,other\n1,\n2,x\n", fileread.CSVKeys{}, []fileread.Column{spare}, []string{"NULL", "NULL"}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got, err := readOne(t, db, "orders.csv", tc.content, tc.dialect, tc.listed...)
+			got, err := readOne(t, db, "orders.csv", tc.content, tc.written, tc.listed...)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -145,7 +145,7 @@ func TestAnOptionalColumnTheFileLacksIsNULL(t *testing.T) {
 }
 
 func TestAPositionPastTheFileWithNoHeaderFailsByName(t *testing.T) {
-	_, err := readOne(t, duckDB(t), "orders.csv", "1,2\n", fileread.Dialect{NoHeader: true}, at(1, "id int"), at(3, "units int"))
+	_, err := readOne(t, duckDB(t), "orders.csv", "1,2\n", fileread.CSVKeys{NoHeader: true}, at(1, "id int"), at(3, "units int"))
 	if want := "the data file orders.csv has no 3rd column, which is units: its first record has 2 fields"; err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("got %v, want an error that says %s", err, want)
 	}

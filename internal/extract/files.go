@@ -38,13 +38,24 @@ type Files struct {
 	// Columns are the columns the pipeline declares. The extract has them in
 	// this order, and after them a column for each name part of the pattern.
 	Columns []FileColumn
+	// CSV is how a CSV file is written; its zero value is every default.
+	CSV CSVKeys
 }
+
+// CSVKeys is how a CSV data file is written.
+type CSVKeys = fileread.CSVKeys
 
 // FileColumn is one column a pipeline declares for its data files: its name,
 // its SQL Server type as the pipeline writes it, and whether it may be NULL.
 type FileColumn struct {
 	Name, Type string
 	Nullable   bool
+
+	// Header, Position and Optional are how the column is found in a file:
+	// see fileread.Column.
+	Header   []string
+	Position int
+	Optional bool
 }
 
 // Listing is what opening a source query over data files found.
@@ -276,11 +287,14 @@ func (l *listedFiles) extract(ctx context.Context, duckTable string) (int64, err
 // pipeline declares.
 func (l *listedFiles) read(ctx context.Context, f ListedFile, duckTable string) (int64, error) {
 	read := fileread.Read{
-		Format: l.query.Format,
-		Files:  []fileread.DataFile{{Name: f.Name, Path: l.source.path(f.Name), Size: f.Size}},
+		Format: l.query.Format, CSV: l.query.CSV,
+		Files: []fileread.DataFile{{Name: f.Name, Path: l.source.path(f.Name), Size: f.Size}},
 	}
 	for _, c := range l.query.Columns {
-		read.Columns = append(read.Columns, fileread.Column{Name: c.Name, Type: c.Type, Nullable: c.Nullable})
+		read.Columns = append(read.Columns, fileread.Column{
+			Name: c.Name, Type: c.Type, Nullable: c.Nullable,
+			Header: c.Header, Position: c.Position, Optional: c.Optional,
+		})
 	}
 	if finished := l.progress.FileFinished; finished != nil {
 		read.FileFinished = func(f fileread.Finished) {

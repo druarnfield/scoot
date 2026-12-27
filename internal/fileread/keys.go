@@ -14,10 +14,10 @@ const (
 	EncodingLatin1 = "latin-1"
 )
 
-// Dialect is how a CSV data file is written: the keys of a pipeline's csv
+// CSVKeys is how a CSV data file is written: the keys of a pipeline's csv
 // block (file sources spec #394, section 8). Each has a fixed default, which
 // is its zero value here, and nothing is taken from the file.
-type Dialect struct {
+type CSVKeys struct {
 	// Delimiter stands between two fields: one character, a comma when
 	// empty.
 	Delimiter string
@@ -37,9 +37,9 @@ type Dialect struct {
 	Encoding string
 }
 
-// filled is the dialect with every default written out. With no quote, Quote
+// filled is the keys with every default written out. With no quote, Quote
 // and Escape are empty.
-func (d Dialect) filled() Dialect {
+func (d CSVKeys) filled() CSVKeys {
 	if d.Delimiter == "" {
 		d.Delimiter = ","
 	}
@@ -70,12 +70,12 @@ func compression(name string) string {
 	return "none"
 }
 
-// options are read_csv's settings for a file of a filled dialect. DuckDB is
+// options are read_csv's settings for a file of filled keys. DuckDB is
 // told of no header, whatever the file has: told of one it takes the first
 // line for it, a blank one included, so scoot passes over the header's
 // record itself. An empty value with no quotes is NULL and a quoted one is
 // empty text.
-func (d Dialect) options(compression string) string {
+func (d CSVKeys) options(compression string) string {
 	return fmt.Sprintf("auto_detect = false, header = false, skip = %d, delim = %s, quote = %s, escape = %s, "+
 		"nullstr = '', allow_quoted_nulls = false, compression = %s, encoding = %s",
 		d.SkipRows, sqltext.String(d.Delimiter), sqltext.String(d.Quote), sqltext.String(d.Escape),

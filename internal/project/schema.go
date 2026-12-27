@@ -1,6 +1,10 @@
 package project
 
-import "fmt"
+import (
+	"fmt"
+
+	"go.yaml.in/yaml/v4"
+)
 
 // The types in this file are the schema of the project files: the decoder
 // reads a file by walking one of them, so a key a type does not declare is an
@@ -221,6 +225,8 @@ type PipelineFile struct {
 	// NoFiles is ok where no matching file is a success that changes
 	// nothing; without it, it is a failure.
 	NoFiles string `yaml:"no_files"`
+	// CSV is how the files of format csv are written.
+	CSV *CSVBlock `yaml:"csv"`
 	// Language is the language of an SSAS pipeline's statement, dax or mdx.
 	Language string `yaml:"language"`
 	// Target is schema.table or database.schema.table, as written.
@@ -284,6 +290,15 @@ type ColumnOverride struct {
 	// types scoot can write.
 	Type     string `yaml:"type"`
 	Nullable bool   `yaml:"nullable"`
+
+	// How the column is found in a data file, on a pipeline that reads them.
+	// Header is what its header reads where that is not its name: a text or
+	// a pattern, or a list of either. Column is its place from 1; with
+	// Header, both must hold. Optional says a data file may lack it.
+	Header   Texts `yaml:"header"`
+	Column   int   `yaml:"column" minimum:"1"`
+	Optional bool  `yaml:"optional" default:"false"`
+
 	// short says the entry was written as its type alone.
 	short bool
 }
@@ -294,6 +309,58 @@ func (c *ColumnOverride) decodeShort(written string, name, value Pos) {
 	c.Fields = Fields{self: name, at: map[string]Pos{"type": value}, seen: map[string]bool{"type": true}, entries: map[string][]string{}}
 	c.Type, c.short = written, true
 }
+
+// Texts is a text, or a list of them.
+type Texts []string
+
+func (t *Texts) decodeNode(d *decoder, n *yaml.Node, key string) bool {
+	items := []*yaml.Node{n}
+	switch {
+	case n.Kind == yaml.SequenceNode:
+		items = n.Content
+	case n.Kind == yaml.MappingNode:
+		d.add(at(n), "%s: expected a string or a list of them, found %s", key, describe(n))
+		return false
+	}
+	ok := true
+	for _, item := range items {
+		if item.Kind == yaml.AliasNode {
+			ok = false // reported by plain
+			continue
+		}
+		s, itemOK := d.str(item, key)
+		ok = ok && itemOK
+		*t = append(*t, s)
+	}
+	return ok
+}
+
+// CSVBlock is a pipeline's `csv`: how its CSV files are written. Each key
+// has a fixed default, and nothing is taken from a file.
+type CSVBlock struct {
+	Fields `yaml:"-"`
+
+	// How a file is split into records and fields. Delimiter is one
+	// character or delimiterWord, Quote one or noQuoteWord, and Escape one,
+	// or the quote doubled when it is not given.
+	Delimiter string `yaml:"delimiter" default:"\",\""`
+	Quote     string `yaml:"quote" default:"\"\\\"\""`
+	Escape    string `yaml:"escape"`
+	// HeaderRows is 1, or 0 where a file has no header and its columns are
+	// found by position. SkipRows are the lines above it.
+	HeaderRows int    `yaml:"header_rows" default:"1" minimum:"0" maximum:"1"`
+	SkipRows   int    `yaml:"skip_rows" default:"0" minimum:"0"`
+	Encoding   string `yaml:"encoding" default:"\"utf-8\""`
+}
+
+// The words a key of the csv block takes in place of a character.
+const (
+	delimiterWord = "tab"
+	noQuoteWord   = "none"
+)
+
+// encodings are the values of the csv block's `encoding`.
+var encodings = []string{"utf-8", "utf-16", "latin-1"}
 
 // Pos is a place in a file. The zero Pos is no place.
 type Pos struct {

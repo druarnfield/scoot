@@ -20,7 +20,7 @@ import (
 )
 
 // The CSV format reader (ADR 0025). DuckDB reads every field as text, with
-// nothing sniffed: the dialect and the columns are all given. Its declared
+// nothing sniffed: how the file is written and its columns are all given. Its declared
 // columns go by position and never look at the header, so the header is read
 // first, by scoot's own scan of the file, and each listed column found in
 // it. The scan then goes on beside DuckDB's read to the file's end: it says
@@ -202,15 +202,15 @@ func (r *csvReader) file(to *tablefunc.Batches, file DataFile) error {
 // fileRecords reads the records of one data file, and says how many. Its
 // error is worded to follow the file's name.
 func (r *csvReader) fileRecords(to *tablefunc.Batches, file DataFile) (int64, error) {
-	dialect := r.read.CSV.filled()
-	scan, err := openScan(r.ctx, file, dialect)
+	written := r.read.CSV.filled()
+	scan, err := openScan(r.ctx, file, written)
 	if err != nil {
 		return 0, err
 	}
 	defer scan.close()
 	first, noBytes, err := scan.first()
 	switch {
-	case errors.Is(err, errNoRecord) && dialect.NoHeader:
+	case errors.Is(err, errNoRecord) && written.NoHeader:
 		return 0, nil
 	case errors.Is(err, errNoRecord) && noBytes:
 		return 0, errors.New("holds no bytes, and so no header: a CSV file's first record names its columns")
@@ -223,7 +223,7 @@ func (r *csvReader) fileRecords(to *tablefunc.Batches, file DataFile) (int64, er
 	if err != nil {
 		return 0, err
 	}
-	statement, places, drop, err := r.statement(file, dialect, scan.text.bigEndian || scan.skippedQuote, places, width)
+	statement, places, drop, err := r.statement(file, written, scan.text.bigEndian || scan.skippedQuote, places, width)
 	if err != nil {
 		return 0, err
 	}
@@ -281,14 +281,14 @@ func (r *csvReader) places(first []field) (places []int, width int, err error) {
 // each listed column is in its result. rewrite says that DuckDB would read
 // the file wrongly as it stands: it is given a copy in UTF-8 that starts at
 // the first record, which drop removes.
-func (r *csvReader) statement(file DataFile, dialect Dialect, rewrite bool, places []int, width int) (statement string, at []int, drop func(), err error) {
+func (r *csvReader) statement(file DataFile, written CSVKeys, rewrite bool, places []int, width int) (statement string, at []int, drop func(), err error) {
 	path, compressed, drop := file.Path, compression(file.Name), func() {}
 	if rewrite {
-		if path, err = r.rewritten(file, dialect); err != nil {
+		if path, err = r.rewritten(file, written); err != nil {
 			return "", nil, nil, err
 		}
 		drop = func() { os.Remove(path) }
-		dialect.Encoding, dialect.SkipRows, compressed = EncodingUTF8, 0, "none"
+		written.Encoding, written.SkipRows, compressed = EncodingUTF8, 0, "none"
 	}
 	all := make([]string, width)
 	for i := range all {
@@ -311,19 +311,19 @@ func (r *csvReader) statement(file DataFile, dialect Dialect, rewrite bool, plac
 		selected = []string{"c0"}
 	}
 	return fmt.Sprintf("SELECT %s FROM read_csv(%s, %s, columns = {%s})",
-		strings.Join(selected, ", "), sqltext.String(path), dialect.options(compressed), strings.Join(all, ", ")), at, drop, nil
+		strings.Join(selected, ", "), sqltext.String(path), written.options(compressed), strings.Join(all, ", ")), at, drop, nil
 }
 
 // rewritten writes a data file's text, from below the lines skip_rows passes
 // over, as UTF-8 into DuckDB's temp directory, and returns its path. It ends
 // where a byte is not in the file's encoding, which the scan of the file
 // itself reports.
-func (r *csvReader) rewritten(file DataFile, dialect Dialect) (path string, err error) {
+func (r *csvReader) rewritten(file DataFile, written CSVKeys) (path string, err error) {
 	dir, err := r.db.TempDir(r.ctx)
 	if err != nil {
 		return "", err
 	}
-	in, err := openScan(r.ctx, file, dialect)
+	in, err := openScan(r.ctx, file, written)
 	if err != nil {
 		return "", err
 	}

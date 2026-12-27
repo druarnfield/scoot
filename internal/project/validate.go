@@ -528,7 +528,14 @@ func (c check) overrides(file *PipelineFile) {
 			c.add(override.At("type"), "%s: expected a mapping of keys, found %s", name, strconv.Quote(override.Type))
 			continue
 		}
-		if !override.seen["type"] && !override.seen["nullable"] {
+		ofFiles := false
+		for _, key := range foundByKeys {
+			if override.seen[key] && !file.seen["files"] {
+				c.add(override.At(key), "%[1]s: only a pipeline that reads data files takes %[1]s", key)
+				ofFiles = true
+			}
+		}
+		if !ofFiles && !override.seen["type"] && !override.seen["nullable"] {
 			c.add(override.Pos(), "%s: a column override gives a type, nullable, or both", name)
 		}
 		if override.Has("type") {

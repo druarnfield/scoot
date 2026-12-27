@@ -2,6 +2,9 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "dependentRequired": {
+    "csv": [
+      "files"
+    ],
     "except": [
       "files"
     ],
@@ -119,7 +122,31 @@
             "additionalProperties": false,
             "minProperties": 1,
             "properties": {
+              "column": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "header": {
+                "oneOf": [
+                  {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "items": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "minItems": 1,
+                    "type": "array"
+                  }
+                ]
+              },
               "nullable": {
+                "type": "boolean"
+              },
+              "optional": {
+                "default": false,
                 "type": "boolean"
               },
               "type": {
@@ -129,6 +156,43 @@
             "type": "object"
           }
         ]
+      },
+      "type": "object"
+    },
+    "csv": {
+      "additionalProperties": false,
+      "properties": {
+        "delimiter": {
+          "default": ",",
+          "type": "string"
+        },
+        "encoding": {
+          "default": "utf-8",
+          "enum": [
+            "utf-8",
+            "utf-16",
+            "latin-1"
+          ],
+          "type": "string"
+        },
+        "escape": {
+          "type": "string"
+        },
+        "header_rows": {
+          "default": 1,
+          "maximum": 1,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "quote": {
+          "default": "\"",
+          "type": "string"
+        },
+        "skip_rows": {
+          "default": 0,
+          "minimum": 0,
+          "type": "integer"
+        }
       },
       "type": "object"
     },

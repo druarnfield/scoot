@@ -31,6 +31,7 @@ func (c check) fileKeys(file *PipelineFile, kind string) {
 	c.exactlyOne(&file.Fields, "", readKeys)
 	c.filePattern(file)
 	c.format(file)
+	c.csvBlock(file)
 }
 
 // NoFilesOK is the one value of no_files.
@@ -99,7 +100,7 @@ func (c check) noFiles(file *PipelineFile, source *Source) {
 		c.add(file.At("files"), "files: only a file source takes files, and %s is of type %s", source.Name, source.Type)
 		return
 	}
-	for _, key := range []string{"format", "except", "no_files"} {
+	for _, key := range []string{"format", "except", "no_files", "csv"} {
 		if file.seen[key] {
 			c.add(file.At(key), "%[1]s: only a pipeline that gives files takes %[1]s", key)
 		}
@@ -156,6 +157,7 @@ func (c check) fileColumns(pipeline *Pipeline) {
 		case entry.Has("type"):
 			c.fileColumnType(entry, file.Format)
 		}
+		c.foundBy(name, entry, file.CSVKeys().NoHeader)
 	}
 }
 
