@@ -59,7 +59,7 @@ These always stay, whatever their age, also for a pipeline you have deleted:
 
 ### A source file
 
-`type` is `oracle`, `sqlserver` or `ssas` (see [SSAS](#ssas) below); a source has one connection, the same in every environment.
+`type` is `oracle`, `sqlserver`, `ssas` (see [SSAS](#ssas) below) or `local`, a folder of data files (see [Files](#files) below); a source has one connection, the same in every environment.
 
 ```yaml
 # sources/oracle_prod.yaml
@@ -131,7 +131,8 @@ wallet: /certs/oracle-wallet
 | Key | Rule |
 |---|---|
 | `source` | Required; must match a file in `sources/` |
-| `table`, `query`, `query_file` | Exactly one. `table` is the source object; `query` is inline SQL; `query_file` is a path under `queries/` ending `.sql` |
+| `table`, `query`, `query_file`, `files` | Exactly one. `table` is the source object; `query` is inline SQL; `query_file` is a path under `queries/` ending `.sql`; `files` is the data file a pipeline reads from a file source, and no other source takes it. See [Files](#files) |
+| `format` | Required with `files`, an error otherwise: `csv` |
 | `target` | Required: `schema.table`, or `database.schema.table` used as written in every environment. A two-part name uses the environment's default database |
 | `strategy` | Required, no default: `full`, `append`, `group_replace` or `merge` |
 | `group_by` | Required for group replace, an error otherwise |
@@ -143,7 +144,7 @@ wallet: /certs/oracle-wallet
 | `protected` | Optional, default false |
 | `allow_empty` | Optional, default false; full only |
 | `clustered_index` | Optional ordered list of extract columns |
-| `columns` | Optional column overrides |
+| `columns` | Optional column overrides. For a pipeline that reads `files` it is required, and lists every column the pipeline loads |
 
 Each part of a target name is a letter or underscore followed by letters, digits and underscores. A table name starting `scoot_load_` is refused, and no two pipelines may share a target, ignoring case, in any environment.
 
@@ -682,7 +683,57 @@ Analysis Services names the columns of an axis only when it has a member. An MDX
 
 The extract table promises no row order. An `ORDER BY` in a DAX or MDX statement means nothing to the target.
 
+## Files
+
+A file source is a place where data files live, and a pipeline that reads one loads a file's rows as it would a table's. This much is built: a `local` source, one CSV file to a pipeline, under `full`. A `type` of `sftp`, `ftp` or `s3`, a `format` of `parquet` or `excel`, a pattern that picks several files, and any other strategy are each refused by `validate`, by name, as not yet built.
+
+```yaml
+# sources/sales_share.yaml
+type: local
+root: /mnt/sales_share
+```
+
+**`root` is the folder the files are under,** and its one key. It is an absolute path on the machine scoot runs on, or of a share mounted there, and may be a reference to a variable. A source of type `local` takes no other key and has no secret. In the image the folder has to be mounted into the container.
+
+```yaml
+# pipelines/sales/orders.yaml
+source: sales_share
+files: 2026/orders.csv
+format: csv
+target: staging.orders
+strategy: full
+columns:
+  order_no: nvarchar(20)
+  units: int
+  net: {type: "decimal(18,2)", nullable: false}
+  ordered_on: date
+```
+
+- **`files` is the file's name under the root,** with `/` between folders on every machine, and its case counts. It never starts with `/` and never holds `..`. Each run reads the file whole, and under `full` what it holds is what the target holds afterwards.
+- **`format` is compulsory** and is never taken from the file's ending.
+- **`columns` is every column the pipeline loads,** in the order the target has them. Each entry gives a type from [the list a column override takes](#column-overrides), as the type alone or as `{type: ..., nullable: false}`. A column is nullable unless it says otherwise. `binary`, `varbinary` and, for now, `uniqueidentifier` are refused.
+- **A column is found by its header's name,** so a file whose columns move still loads. A name matches its header whatever the case, with a space, a line break, `-` and `/` in either read as `_`: `order_no` finds `Order No` and `ORDER-NO`. A column of the file that is not listed is not loaded. A listed column the file lacks fails the pipeline run, naming the data file, and so does a listed name that two of the file's columns have.
+
+### How a CSV file is read
+
+The first record is the header. Fields are separated by commas, a field may be in double quotes, and a quote inside one is written twice. A UTF-8 byte-order mark is dropped, and a line break or a comma inside quotes is part of the value. Nothing is guessed from the file: every field is read as text, and scoot converts each to its column's type by the rules below. A row with too many or too few fields fails the pipeline run.
+
+| A column of type | Takes |
+|---|---|
+| `char`, `varchar`, `nchar`, `nvarchar` | The text as written, spaces kept. One longer than the type fails |
+| `tinyint`, `smallint`, `int`, `bigint`, `decimal`, `numeric`, `money`, `smallmoney`, `float`, `real` | Digits, a `-` or `+` before them, one `.` as the decimal mark with a digit on each side, and an exponent: `-1204.5`, `1.5E-7`. Nothing else: no thousands mark, no currency sign, no brackets, no `%` |
+| `date`, `datetime2(n)`, `datetime`, `smalldatetime`, `time(n)` | ISO text: `2026-12-27`, `2026-12-27 14:05:00`, with a `T` in place of the space if you like, and `14:05`. A closing `Z` is allowed and changes nothing. A time zone offset is refused |
+| `bit` | `true`, `false`, `yes`, `no`, `y`, `n`, `1` or `0`, in any case |
+
+- **An empty value with no quotes is NULL.** A quoted empty value, or one of spaces only, is empty text in a text column and NULL in any other.
+- **A number, a date and a yes or no ignore the spaces around them.** Text does not.
+- **A decimal with more places than its column rounds half away from zero.** A whole-number column takes only a whole value: `1.0` and `1E3` fit, `1.6` does not. A value out of the type's range fails.
+- **A `date` column drops a time,** a `time` column refuses a date, and a fraction of a second is read to seven digits and kept to six.
+- **A value that does not fit fails the pipeline run,** and the target is left untouched. Every column of the whole file is converted first, so one run tells you all of it: for each column how many values did not fit, and the first five by their data file, their record, the value and the reason. Records are counted from 1 below the header.
+
+The error holds values from the file, so do not paste it into a tracker when the file's data is not yours to share.
+
 ## Previewing and checking
 
-- `scoot validate`: files only. `scoot plan`: connects to the environment and each selected source, reads metadata only (no source row), and never writes. For an SSAS source the metadata is the schema block at the head of the statement's response, so `plan` sends the pipeline's statement, reads that block and closes the connection; it waits as long as the server takes to start answering. A clean plan of an SSAS pipeline does not prove the account may read the rows: a permission error can arrive after the schema block and is met only by a run, and the header of such a plan says so. When chunk values come from a values statement, `plan` runs that statement to its end to get the first chunk value: its rows are the only source rows `plan` reads, though its header still says no source rows were read. It shows each pipeline's action, definition changes, warnings, and any block with what to do. A column added in place, or a clustered index changed in place, under append or group replace is made by a run that extracts rows: an empty extract leaves the target as it is and the change waits. A pipeline is blocked in `plan` for the same reasons it would fail in `run`.
+- `scoot validate`: files only. `scoot plan`: connects to the environment and each selected source, reads metadata only (no source row), and never writes. For an SSAS source the metadata is the schema block at the head of the statement's response, so `plan` sends the pipeline's statement, reads that block and closes the connection; it waits as long as the server takes to start answering. A clean plan of an SSAS pipeline does not prove the account may read the rows: a permission error can arrive after the schema block and is met only by a run, and the header of such a plan says so. When chunk values come from a values statement, `plan` runs that statement to its end to get the first chunk value: its rows are the only source rows `plan` reads, though its header still says no source rows were read. It shows each pipeline's action, definition changes, warnings, and any block with what to do. A column added in place, or a clustered index changed in place, under append or group replace is made by a run that extracts rows: an empty extract leaves the target as it is and the change waits. A pipeline is blocked in `plan` for the same reasons it would fail in `run`. For a pipeline that reads data files `plan` lists the files and opens none: it shows which file a run would read and blocks when none matches (`no_matching_file`), and it cannot show a header that lacks a column or a value that does not fit, which a run meets.
 - `scoot run` validates first and uses the same decision function as `plan`, so what `plan` showed is what `run` decides.
