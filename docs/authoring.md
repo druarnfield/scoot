@@ -59,7 +59,7 @@ These always stay, whatever their age, also for a pipeline you have deleted:
 
 ### A source file
 
-`type` is `oracle`, `sqlserver`, `ssas` (see [SSAS](#ssas) below), or `local`, `sftp` or `s3`, a place where data files live (see [Files](#files) below); a source has one connection, the same in every environment.
+`type` is `oracle`, `sqlserver`, `ssas` (see [SSAS](#ssas) below), or `local`, `sftp`, `ftp` or `s3`, a place where data files live (see [Files](#files) below); a source has one connection, the same in every environment.
 
 ```yaml
 # sources/oracle_prod.yaml
@@ -686,7 +686,7 @@ The extract table promises no row order. An `ORDER BY` in a DAX or MDX statement
 
 ## Files
 
-A file source is a place where data files live, and a pipeline that reads one loads a file's rows as it would a table's. This much is built: a `local` source, an [`sftp` source](#an-sftp-source) and an [`s3` source](#an-s3-source), the CSV or [Parquet](#parquet-files) files a pattern picks, under any of the four [strategies](#strategies). A `type` of `ftp` and a `format` of `excel` are each refused by `validate`, by name, as not yet built.
+A file source is a place where data files live, and a pipeline that reads one loads a file's rows as it would a table's. This much is built: a `local` source, an [`sftp` source](#an-sftp-source), an [`ftp` source](#an-ftp-source) and an [`s3` source](#an-s3-source), the CSV or [Parquet](#parquet-files) files a pattern picks, under any of the four [strategies](#strategies). A `format` of `excel` is refused by `validate`, by name, as not yet built.
 
 ```yaml
 # sources/sales_share.yaml
@@ -746,6 +746,40 @@ host_key: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMadeUpForTheGuideAndNoServersKeyA
 - **Scoot asks the server for a key of the types you gave,** so a server with an RSA key and an Ed25519 key presents the one `host_key` or `known_hosts` holds. When the key it presents is not one of them, the message shows the key it presented and its type; compare it with what the server's owner gives you before you write it into the source.
 - **Each data file is fetched whole before any is read,** to a copy on scoot's machine that is deleted when the extract ends: [File sources](operations.md#file-sources) says where and how much room it takes.
 - **A link on the server** to a file is listed as that file. A link to a folder is not followed.
+
+`scoot doctor` connects, logs in and lists the root without a run.
+
+### An ftp source
+
+```yaml
+# sources/carrier_ftp.yaml
+type: ftp
+host: ftp.carrier.example
+user: {env: CARRIER_FTP_USER}
+password: {env: CARRIER_FTP_PASSWORD}
+root: /outgoing/orders
+```
+
+| Key | Values | Rule |
+|---|---|---|
+| `host` | a name or an address | Compulsory |
+| `port` | a number | Default 21, or 990 under `encrypt: implicit` |
+| `user` | a login | Compulsory. A server that takes anyone is `user: anonymous`, with any password |
+| `password` | `{env: NAME}` | Compulsory. A secret |
+| `root` | a folder on the server | Compulsory. The folder the files are under, as the server names it: `/outgoing/orders`, or a path from the login's own folder with no `/` first |
+| `encrypt` | `explicit`, `implicit`, `disable` | Default `explicit`: scoot asks for TLS with `AUTH TLS`, and the connection fails if the server has none. `implicit` is TLS from the first byte. `disable` is plain FTP: anyone on the way can read the password and the files |
+| `trust_server_certificate` | `true`, `false` | Default `false`. `true` encrypts and does not check the certificate |
+| `host_name_in_certificate` | a host name | Checks the certificate against this name instead of `host` |
+| `certificate` | a path ending `.pem` or `.der` | A CA file to check the certificate against, in place of the machine's own CAs |
+| `tls_min` | `1.0`, `1.1`, `1.2`, `1.3` | The oldest version of TLS to take. Default 1.2 |
+
+- **The files are encrypted whenever the login is.** Under `explicit` and `implicit` alike each listing and each file comes over TLS, and each of those connections resumes the TLS session of the login, which some servers demand.
+- **The last four keys need TLS.** `validate` refuses each of them under `encrypt: disable`. It also refuses `certificate` or `host_name_in_certificate` beside `trust_server_certificate: true`, which checks the certificate against nothing.
+- **Passive mode only.** The server opens a port for each listing and each file, and scoot connects to it, on the address it reached the server at. A firewall must let scoot through to the server's passive ports as well as to `port`: where it does not, the login works, and listing the root fails with a message that names the port.
+- **A server without `MLSD` gives no time an age can be counted from.** `MLSD` is the listing whose times are to the second and in UTC. Without it scoot reads the older `LIST`, whose times are to the minute, or to the day once a file is about six months old, in a time zone the server does not state. Loading works all the same: a file whose listed time moves is fetched once and compared by its bytes. [`settled_for`](#a-file-still-being-written) does not: `plan` blocks the pipeline and a run fails with `settling_time_unknown`. `scoot doctor` says whether the server offers `MLSD`.
+- **Only files are listed.** A link is passed over, to a file or to a folder, because a listing does not say what it leads to: write the pattern for the file itself. A line of a listing that scoot cannot read fails the pipeline run and is shown in the message, since a data file may be behind it.
+- **A name that starts with `.` may not be listed at all.** Many servers leave such names out unless they are set up to give them.
+- **Each data file is fetched whole before any is read,** as from an `sftp` source: [File sources](operations.md#file-sources) says where and how much room it takes.
 
 `scoot doctor` connects, logs in and lists the root without a run.
 
@@ -847,6 +881,7 @@ settled_for: 15m
 - **Under `group_replace` a group is read without a file still settling, and again once it settles.** A file still settling is no reason to read its group. Where another file of the group is, the group becomes what its settled files hold: the rows of a loaded file that is being written again leave the target, and come back with the run that reads it.
 - **A file modified after the run listed it, and so not settled when it is read, fails the pipeline run** with the target untouched.
 - **Without `settled_for` a run reads whatever is there.** It notices a file that changes while it reads it, and not one whose upload has stalled. A supplier who uploads under another name and then renames the file needs no settling time.
+- **An [`ftp` source](#an-ftp-source) takes `settled_for` only where its server offers `MLSD`.** Any other server's listing does not say how old a file is, so `plan` blocks the pipeline and a run fails, with `settling_time_unknown`, before any file is fetched.
 
 ### File columns
 

@@ -419,6 +419,100 @@
     {
       "additionalProperties": false,
       "properties": {
+        "certificate": {
+          "oneOf": [
+            {
+              "pattern": "\\.([Pp][Ee][Mm]|[Dd][Ee][Rr])$",
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/envRef"
+            }
+          ]
+        },
+        "encrypt": {
+          "default": "explicit",
+          "oneOf": [
+            {
+              "enum": [
+                "explicit",
+                "implicit",
+                "disable"
+              ],
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/envRef"
+            }
+          ]
+        },
+        "host": {
+          "$ref": "#/$defs/value_string"
+        },
+        "host_name_in_certificate": {
+          "$ref": "#/$defs/value_string"
+        },
+        "password": {
+          "$ref": "#/$defs/envRef"
+        },
+        "port": {
+          "$ref": "#/$defs/value_int"
+        },
+        "root": {
+          "$ref": "#/$defs/value_string"
+        },
+        "tls_min": {
+          "oneOf": [
+            {
+              "enum": [
+                "1.0",
+                "1.1",
+                "1.2",
+                "1.3"
+              ],
+              "type": "string"
+            },
+            {
+              "enum": [
+                1.0,
+                1.1,
+                1.2,
+                1.3
+              ],
+              "type": "number"
+            },
+            {
+              "$ref": "#/$defs/envRef"
+            }
+          ]
+        },
+        "trust_server_certificate": {
+          "$ref": "#/$defs/value_bool",
+          "default": false
+        },
+        "type": {
+          "enum": [
+            "ftp"
+          ],
+          "type": "string"
+        },
+        "user": {
+          "$ref": "#/$defs/value_string"
+        }
+      },
+      "required": [
+        "type",
+        "host",
+        "user",
+        "password",
+        "root"
+      ],
+      "title": "An FTP file source",
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
         "access_key_id": {
           "$ref": "#/$defs/value_string"
         },

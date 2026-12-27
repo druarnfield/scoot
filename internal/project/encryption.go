@@ -106,8 +106,12 @@ func (k sqlServerEncryption) ineffective(encrypt string, trusted bool) []ineffec
 
 // encryption checks the encryption keys of a SQL Server connection. What a
 // reference holds is judged when it is read.
-func (c check) encryption(k sqlServerEncryption) {
-	c.oneOf("encrypt", k.encrypt, EncryptValues)
+func (c check) encryption(k sqlServerEncryption) { c.encryptionOf(k, EncryptValues) }
+
+// encryptionOf is encryption for a source of another type that has the same
+// keys, whose encrypt has values of its own.
+func (c check) encryptionOf(k sqlServerEncryption, values []string) {
+	c.oneOf("encrypt", k.encrypt, values)
 	c.oneOf("tls_min", k.tlsMin, TLSVersions)
 	c.certificateFile("certificate", k.certificate)
 	c.certificateFile("server_certificate", k.serverCertificate)

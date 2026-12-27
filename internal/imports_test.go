@@ -64,6 +64,8 @@ const (
 	// sources spec #394, section 25): its driver is their only importer.
 	sftpPath = "github.com/pkg/sftp"
 	sshPath  = "golang.org/x/crypto/ssh"
+	// ftpPath is the library of the ftp file source, by the same rule.
+	ftpPath = "github.com/jlaffaye/ftp"
 	// awsPath and smithyPath are the libraries of the s3 file source: its
 	// driver is their only importer. awsConfigPath is the SDK's
 	// configuration loader, which finds credentials no source file names
@@ -78,7 +80,7 @@ var (
 	pure   = []string{"project", "source", "definition", "plan"}
 	access = []string{"duck", "mssql", "oracle"}
 	// kinds are the packages of the source kinds, one each.
-	kinds = []string{"oracle", "sqlserver", "ssas", "sftpsource", "s3source"}
+	kinds = []string{"oracle", "sqlserver", "ssas", "sftpsource", "ftpsource", "s3source"}
 	// text are the two leaves that write a name, a value or a number into
 	// text. They import the standard library only, and any package but
 	// engine may import them, as any may import engine.
@@ -141,6 +143,10 @@ var allowed = map[string][]string{
 	// data files on the SFTP server of compose.yaml; only tests import it.
 	"internal/sftpsource":          in("filesource"),
 	"internal/sftpsource/sftptest": in("sftpsource", "testdb"),
+	// ftpsource is the driver of the ftp file source, by the same rules, and
+	// ftptest puts the tests' data files on the FTP servers of compose.yaml.
+	"internal/ftpsource":         in("filesource"),
+	"internal/ftpsource/ftptest": in("ftpsource", "testdb"),
 	// s3source is the driver of the s3 file source: the only importer of
 	// the AWS SDK, and of scoot's own it imports the driver interface
 	// alone. Only extract imports it. s3test puts the tests' data files in
@@ -266,6 +272,11 @@ func ofSFTP(imp string) bool {
 	return imp == sftpPath || strings.HasPrefix(imp, sftpPath+"/") || imp == sshPath || strings.HasPrefix(imp, sshPath+"/")
 }
 
+// usesFTP lists the packages that may import the FTP library: the driver of
+// the ftp file source alone. The tests' data files reach its servers through
+// a folder of this machine.
+var usesFTP = []string{"internal/ftpsource"}
+
 // usesS3 lists the packages that may import the AWS SDK: the driver of the
 // s3 file source, and the package its tests and the engine's put data files
 // in the test store with.
@@ -301,10 +312,10 @@ var namesNoKind = []string{"internal/engine/local", "internal/pipelinerun"}
 // kindNames are what package project calls the kinds: the types a source
 // file writes, and the fields and types of a source's declaration.
 var kindNames = []string{
-	"SourceOracle", "SourceSQLServer", "SourceSSAS", "SourceLocal", "SourceSFTP", "SourceS3",
-	"Oracle", "SQLServer", "SSAS", "Local", "SFTP", "S3",
-	"OracleSource", "SQLServerSource", "SSASSource", "LocalSource", "SFTPSource", "S3Source",
-	"ResolvedOracleSource", "ResolvedSQLServerSource", "ResolvedSSASSource", "ResolvedLocalSource", "ResolvedSFTPSource", "ResolvedS3Source",
+	"SourceOracle", "SourceSQLServer", "SourceSSAS", "SourceLocal", "SourceSFTP", "SourceFTP", "SourceS3",
+	"Oracle", "SQLServer", "SSAS", "Local", "SFTP", "FTP", "S3",
+	"OracleSource", "SQLServerSource", "SSASSource", "LocalSource", "SFTPSource", "FTPSource", "S3Source",
+	"ResolvedOracleSource", "ResolvedSQLServerSource", "ResolvedSSASSource", "ResolvedLocalSource", "ResolvedSFTPSource", "ResolvedFTPSource", "ResolvedS3Source",
 }
 
 func TestTheEngineNamesNoSourceKind(t *testing.T) {
@@ -393,6 +404,7 @@ func TestImportRules(t *testing.T) {
 // scoot's own the package may import. The first rule that applies decides.
 func checkImport(t *testing.T, pkg, imp string, may []string) {
 	t.Helper()
+	checkFTPImport(t, pkg, imp)
 	switch {
 	case strings.HasPrefix(imp, modulePath+"/"):
 		dep := strings.TrimPrefix(imp, modulePath+"/")
@@ -421,6 +433,14 @@ func checkImport(t *testing.T, pkg, imp string, may []string) {
 	}
 }
 
+// checkFTPImport holds the FTP library to its one importer.
+func checkFTPImport(t *testing.T, pkg, imp string) {
+	t.Helper()
+	if imp == ftpPath && !slices.Contains(usesFTP, pkg) {
+		t.Errorf("%s imports %s; only %v import the FTP library", pkg, imp, usesFTP)
+	}
+}
+
 // testDrivers lists the test files that import a driver their package may
 // not, each with the drivers it imports and why. Every other test imports a
 // driver only where its package may (usesDuckDB, usesGoOra, usesGoMSSQLDB):
@@ -444,6 +464,8 @@ func driverOf(imp string) string {
 		return mssqldbPath
 	case ofSFTP(imp):
 		return sftpPath
+	case imp == ftpPath:
+		return ftpPath
 	case ofS3(imp):
 		return awsPath
 	}
@@ -458,7 +480,7 @@ func TestATestImportsADriverOnlyWhereTheRulesSay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	may := map[string][]string{driverPath: usesDuckDB, oraPath: usesGoOra, mssqldbPath: usesGoMSSQLDB, sftpPath: usesSFTP, awsPath: usesS3}
+	may := map[string][]string{driverPath: usesDuckDB, oraPath: usesGoOra, mssqldbPath: usesGoMSSQLDB, sftpPath: usesSFTP, ftpPath: usesFTP, awsPath: usesS3}
 	used := map[string]bool{}
 	for file, imports := range testImports(t, root) {
 		pkg := path.Dir(file)

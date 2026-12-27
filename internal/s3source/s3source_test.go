@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/druarnfield/scoot/internal/filesource"
 	"github.com/druarnfield/scoot/internal/filesource/drivertest"
@@ -44,9 +45,33 @@ func put(files []drivertest.Seed) []s3test.File {
 
 func TestAnS3SourcePassesTheSuiteOfEveryKind(t *testing.T) {
 	store := s3test.Find(t)
+	// An object's modified time is when it was put, and nothing sets it: the
+	// suite holds it to be near this machine's now, whatever the seed's.
 	drivertest.Run(t, func(t *testing.T, files []drivertest.Seed) filesource.Driver {
 		return connect(t, store.Config(store.Root(t, put(files)...)))
-	}, drivertest.TheSourceSetsTheTimes())
+	}, func(listed, _ time.Time) bool {
+		age := time.Since(listed)
+		return age > -5*time.Minute && age < 5*time.Minute
+	})
+}
+
+// The comparison of two listings leans on a time that does not move between
+// them.
+func TestTwoListingsGiveAnObjectTheSameModifiedTime(t *testing.T) {
+	store := s3test.Find(t)
+	root := store.Root(t, s3test.File{Name: "2026/orders.csv", Content: []byte("id\n1\n")})
+	driver := connect(t, store.Config(root))
+	first, err := driver.List(context.Background(), "", true)
+	if err != nil || len(first) != 1 {
+		t.Fatalf("the listing gave %+v and %v, want one file", first, err)
+	}
+	again, err := driver.List(context.Background(), "", true)
+	if err != nil || len(again) != 1 {
+		t.Fatalf("a second listing gave %+v and %v, want one file", again, err)
+	}
+	if !again[0].Modified.Equal(first[0].Modified) || first[0].Modified.IsZero() {
+		t.Errorf("two listings give the modified times %s and %s", first[0].Modified, again[0].Modified)
+	}
 }
 
 // A listing gives each object's ETag, and a fetch asks for the one that was

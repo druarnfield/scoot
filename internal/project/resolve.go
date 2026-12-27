@@ -250,6 +250,8 @@ func (s *Source) EnvVars() []string {
 		ref(&r, s.SFTP.PrivateKey)
 		ref(&r, s.SFTP.PrivateKeyPassphrase)
 		ref(&r, s.SFTP.KnownHosts)
+	case SourceFTP:
+		s.FTP.refs(&r)
 	case SourceS3:
 		s.S3.refs(&r)
 	case "":
@@ -276,6 +278,8 @@ func (s *Source) ResolveProblems(lookup Lookup) []engine.Problem {
 		_, problems = s.Local.ResolveAt(s.Path, lookup)
 	case SourceSFTP:
 		_, problems = s.SFTP.ResolveAt(s.Path, lookup)
+	case SourceFTP:
+		_, problems = s.FTP.ResolveAt(s.Path, lookup)
 	case SourceS3:
 		_, problems = s.S3.ResolveAt(s.Path, lookup)
 	case "":

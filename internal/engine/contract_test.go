@@ -36,7 +36,7 @@ var codeSets = map[string][]string{
 		"column_name_collision", "rename_column_missing", "invalid_chunk_values",
 		"invalid_clustered_index", "invalid_group_by", "missing_database", "missing_schema",
 		"invalid_key", "key_changed", "invalid_watermark", "load_state_damaged", "reread_refused",
-		"collation_changed", "no_matching_file", "ambiguous_file_name", "invalid_name_part", "changed_file", "loaded_files_missing", "loaded_file_renamed", "files_differ",
+		"collation_changed", "no_matching_file", "ambiguous_file_name", "invalid_name_part", "changed_file", "loaded_files_missing", "loaded_file_renamed", "files_differ", "settling_time_unknown",
 		// The codes of a failure while running.
 		"target_lock_held", "extract_failed", "empty_extract", "check_failed", "load_failed",
 		"lock_timeout", "apply_failed", "outcome_unknown", "state_schema_newer",
@@ -57,7 +57,7 @@ var codeSets = map[string][]string{
 		"engine_version", "ca_bundle", "temp_dir", "memory_limit", "env_var_set",
 		"environment_connects", "state_schema", "database_exists", "create_schema_right", "source_connects",
 	},
-	"DoctorWarningCode": {"orphan_load_table", "load_tables_unread", "target_without_pipeline", "targets_unread", "short_password", "dev_build"},
+	"DoctorWarningCode": {"orphan_load_table", "load_tables_unread", "target_without_pipeline", "targets_unread", "short_password", "dev_build", "settled_for_without_mlsd"},
 }
 
 // declared reads the package's source for the string constants of each

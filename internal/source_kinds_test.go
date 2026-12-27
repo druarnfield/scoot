@@ -136,6 +136,15 @@ var kindSamples = []kindSample{
 		agedBy: source.FamilyDatetime,
 	},
 	{
+		kind:    project.SourceFTP,
+		keys:    "host: {env: SRC_HOST}\nport: {env: SRC_PORT}\nuser: {env: SRC_USER}\nroot: {env: SRC_ROOT}\npassword: {env: SRC_PASSWORD}\n",
+		misread: "SRC_PORT",
+		secrets: []string{"SRC_PASSWORD"},
+		reads:   "files: orders.csv\nformat: csv\ncolumns:\n  changed_on: date\n",
+		column:  source.Column{Name: "changed_on", Type: "date", Nullable: true}, landsAs: "date",
+		agedBy: source.FamilyDatetime,
+	},
+	{
 		// The secret key and the token are its secrets; the key's id is
 		// treated as a user is. The sample checks only the first.
 		kind:    project.SourceS3,

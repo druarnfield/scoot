@@ -26,7 +26,7 @@ type Seed struct {
 	Name    string
 	Content []byte
 	// Modified is when it was last modified: a whole second, which is all
-	// some kinds keep.
+	// some kinds keep. SameTime is for one that keeps less.
 	Modified time.Time
 }
 
@@ -54,41 +54,16 @@ func names(files []filesource.File) string {
 	return strings.Join(out, " ")
 }
 
-// Option says what Run cannot ask of a kind.
-type Option func(*asked)
-
-type asked struct{ sourceSetsTimes bool }
-
-// TheSourceSetsTheTimes says a root of the kind cannot give a file the
-// modified time of its seed: an S3 object's is when it was put, and nothing
-// changes it. The listing's time is then held to be near this machine's
-// now, and the same in a second listing.
-func TheSourceSetsTheTimes() Option { return func(a *asked) { a.sourceSetsTimes = true } }
-
-// timesOfTheSource holds the modified times of a listing of the whole root,
-// which the source set itself, to be near now and the same when listed
-// again.
-func timesOfTheSource(t *testing.T, driver filesource.Driver, files []filesource.File) {
-	t.Helper()
-	again, err := driver.List(context.Background(), "", true)
-	if err != nil || len(again) != len(files) {
-		t.Fatalf("a second List: %v, %v", again, err)
-	}
-	for i, f := range files {
-		if age := time.Since(f.Modified); age < -5*time.Minute || age > 5*time.Minute {
-			t.Errorf("the listing gives %s the modified time %s, which is not near now, when it was put", f.Name, f.Modified)
-		}
-		if !again[i].Modified.Equal(f.Modified) {
-			t.Errorf("two listings give %s the modified times %s and %s", f.Name, f.Modified, again[i].Modified)
-		}
-	}
-}
+// SameTime says the modified time a listing gives is what a kind lists of a
+// file seeded with another. Most kinds list the time itself; a kind whose
+// listing has it more coarsely gives Run its own.
+type SameTime func(listed, seeded time.Time) bool
 
 // Run runs every case against roots of one kind.
-func Run(t *testing.T, root Root, options ...Option) {
-	var kind asked
-	for _, option := range options {
-		option(&kind)
+func Run(t *testing.T, root Root, sameTime ...SameTime) {
+	same := SameTime(time.Time.Equal)
+	if len(sameTime) > 0 {
+		same = sameTime[0]
 	}
 	t.Run("a listing gives the names under a prefix in name order", func(t *testing.T) {
 		driver := root(t, seeds("orders.csv", "orders.csv.part", "returns.csv",
@@ -133,15 +108,10 @@ func Run(t *testing.T, root Root, options ...Option) {
 		if err != nil || len(files) != 2 {
 			t.Fatalf("List: %v, %v", files, err)
 		}
-		if kind.sourceSetsTimes {
-			timesOfTheSource(t, driver, files)
-			// The rest of the case holds the time each was to be given.
-			files[0].Modified, files[1].Modified = modified, stamp
-		}
-		if f := files[0]; f.Name != "2026/orders.csv" || f.Size != 6 || !f.Modified.Equal(modified) {
+		if f := files[0]; f.Name != "2026/orders.csv" || f.Size != 6 || !same(f.Modified, modified) {
 			t.Errorf("the listing gives %+v, want 2026/orders.csv of 6 bytes modified at %s", f, modified)
 		}
-		if f := files[1]; f.Name != "empty.csv" || f.Size != 0 || !f.Modified.Equal(stamp) {
+		if f := files[1]; f.Name != "empty.csv" || f.Size != 0 || !same(f.Modified, stamp) {
 			t.Errorf("the listing gives %+v, want empty.csv of no bytes modified at %s", f, stamp)
 		}
 	})

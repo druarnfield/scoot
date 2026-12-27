@@ -140,6 +140,8 @@ func (l *loader) validateSource(source *Source) {
 		}
 	case SourceSFTP:
 		c.sftp(source.SFTP)
+	case SourceFTP:
+		c.ftp(source.FTP)
 	case SourceS3:
 		c.s3(source.S3)
 	case "":
@@ -241,7 +243,7 @@ func (l *loader) validatePipeline(pipeline *Pipeline) {
 		c.statementKeys(file)
 	case SourceOracle, SourceSQLServer:
 		c.readKeys(file, readKeys...)
-	case SourceLocal, SourceSFTP, SourceS3:
+	case SourceLocal, SourceSFTP, SourceFTP, SourceS3:
 		files = true
 		c.fileKeys(file, typ)
 		c.csvBlock(pipeline)

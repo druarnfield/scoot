@@ -82,6 +82,8 @@ func (g *schemaGen) source(kind string) (map[string]any, error) {
 		}
 		out["dependentRequired"] = map[string]any{"private_key_passphrase": []any{"private_key"}}
 		return out, nil
+	case SourceFTP:
+		return g.object(reflect.TypeFor[FTPSource](), "An FTP file source"), nil
 	case SourceS3:
 		return g.object(reflect.TypeFor[S3Source](), "An S3 file source"), nil
 	}
@@ -95,6 +97,7 @@ var enums = map[string][]string{
 	"SSASSource.Type":      {SourceSSAS},
 	"LocalSource.Type":     {SourceLocal},
 	"SFTPSource.Type":      {SourceSFTP},
+	"FTPSource.Type":       {SourceFTP},
 	"S3Source.Type":        {SourceS3},
 
 	"OracleSource.NativeEncryption": NativeLevels,
@@ -104,6 +107,8 @@ var enums = map[string][]string{
 	"Environment.TLSMin":      TLSVersions,
 	"SQLServerSource.Encrypt": EncryptValues,
 	"SQLServerSource.TLSMin":  TLSVersions,
+	"FTPSource.Encrypt":       FTPEncryptValues,
+	"FTPSource.TLSMin":        TLSVersions,
 	"S3Source.TLSMin":         TLSVersions,
 
 	"PipelineFile.Language": {LanguageDAX, LanguageMDX},

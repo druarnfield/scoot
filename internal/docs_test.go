@@ -323,7 +323,7 @@ func TestTheCutoverParityHarnessIsGone(t *testing.T) {
 // main, so each floor workflow also runs on a push to floor/** (ticket #239),
 // and on no other push.
 func TestTheFloorWorkflowsRunOnAPushToFloorBranches(t *testing.T) {
-	for _, file := range []string{".github/workflows/oracle-read-floor.yml", ".github/workflows/mssql-write-floor.yml"} {
+	for _, file := range []string{".github/workflows/oracle-read-floor.yml", ".github/workflows/mssql-write-floor.yml", ".github/workflows/csv-read-floor.yml"} {
 		var wf struct {
 			On struct {
 				Push struct {

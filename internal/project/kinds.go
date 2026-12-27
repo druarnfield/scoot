@@ -8,18 +8,11 @@ import (
 // SourceKinds are all the source kinds, each written as a source file's
 // `type`, in the order a message lists them. A test walks them through every
 // switch over source kind (internal/source_kinds_test.go).
-var SourceKinds = []string{SourceOracle, SourceSQLServer, SourceSSAS, SourceLocal, SourceSFTP, SourceS3}
+var SourceKinds = []string{SourceOracle, SourceSQLServer, SourceSSAS, SourceLocal, SourceSFTP, SourceFTP, SourceS3}
 
 // FileSourceKinds are the kinds of file source: a source of one holds data
 // files and no source object, and a pipeline reads it with `files`.
-var FileSourceKinds = []string{SourceLocal, SourceSFTP, SourceS3}
-
-// unbuiltKinds are the kinds of file source the spec has and this engine
-// does not yet read. A source file of one is refused by name, so that a
-// half-built engine never reads a project it cannot run (file sources spec
-// #394, section 2). A kind moves from here to SourceKinds and FileSourceKinds
-// when it is built.
-var unbuiltKinds = []string{"ftp"}
+var FileSourceKinds = []string{SourceLocal, SourceSFTP, SourceFTP, SourceS3}
 
 // IsFileSource reports whether a source kind is a kind of file source.
 func IsFileSource(kind string) bool { return slices.Contains(FileSourceKinds, kind) }
