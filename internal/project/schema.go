@@ -69,6 +69,8 @@ const (
 	SourceLocal = "local"
 	// SourceSFTP is a file source on an SSH server, reached over SFTP.
 	SourceSFTP = "sftp"
+	// SourceFTP is a file source on an FTP server, over FTPS or plain FTP.
+	SourceFTP = "ftp"
 )
 
 // OracleSource is a source file whose `type` is oracle.
@@ -190,6 +192,34 @@ type SFTPSource struct {
 	KnownHosts Value[string] `yaml:"known_hosts"`
 	// TrustHostKey, when true, skips the check of the host key.
 	TrustHostKey bool `yaml:"trust_host_key"`
+}
+
+// FTPSource is a source file whose `type` is ftp: a folder of data files on an
+// FTP server (ADR 0028). Its data connections are encrypted whenever its
+// control connection is, and are always passive.
+type FTPSource struct {
+	Fields `yaml:"-"`
+
+	Type string        `yaml:"type" scoot:"required"`
+	Host Value[string] `yaml:"host" scoot:"required"`
+	// Port defaults to 21, or to 990 under encrypt: implicit, so it states no
+	// one default.
+	Port Value[int]    `yaml:"port"`
+	User Value[string] `yaml:"user" scoot:"required"`
+	// Password is an anonymous server's too, which takes any.
+	Password Value[string] `yaml:"password" scoot:"required,ref"`
+	// Root is the folder on the server every file pattern of the source is
+	// written from.
+	Root Value[string] `yaml:"root" scoot:"required"`
+	// Encrypt is one of FTPEncryptValues and defaults to explicit.
+	Encrypt Value[string] `yaml:"encrypt" default:"\"explicit\""`
+	// The four certificate keys, with ADR 0017's meanings. They need TLS.
+	TrustServerCertificate Value[bool]   `yaml:"trust_server_certificate" default:"false"`
+	HostNameInCertificate  Value[string] `yaml:"host_name_in_certificate"`
+	// Certificate is the path of a CA file.
+	Certificate Value[string] `yaml:"certificate" pattern:"\\.([Pp][Ee][Mm]|[Dd][Ee][Rr])$"`
+	// TLSMin is one of TLSVersions. Unset is Go's default, 1.2.
+	TLSMin Value[string] `yaml:"tls_min"`
 }
 
 // The values of a pipeline's `format`: how its data files are read.

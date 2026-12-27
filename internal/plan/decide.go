@@ -80,6 +80,9 @@ type Files struct {
 	// to be read: the run's clock less the settling time the pipeline
 	// declares. It is zero where the pipeline declares none.
 	SettledBy time.Time
+	// AgeUnknown is why the listing's times do not say how old a file is;
+	// empty where they do. A pipeline with a SettledBy is then blocked.
+	AgeUnknown string
 	// Under is the part of the root that was listed, as a name under it
 	// starts; empty for the root itself.
 	Under string
@@ -424,6 +427,24 @@ func unread(in Input) Decision {
 	return Decision{}
 }
 
+// Ageless says the pipeline declares a settling time and the listing does not
+// say how old a file is. Nothing is then read of any file: no answer would be
+// used.
+func (f *Files) Ageless() bool { return !f.SettledBy.IsZero() && f.AgeUnknown != "" }
+
+// unknownAges blocks a pipeline that declares a settling time on a source
+// whose listing does not say how old a file is: a file still being written
+// could not be told from a whole one, whichever way scoot guessed.
+func unknownAges(in Input) Decision {
+	files := in.Source.Files
+	if files == nil || !files.Ageless() {
+		return Decision{}
+	}
+	return blocked(engine.BlockSettlingTimeUnknown,
+		"the pipeline %s declares settled_for, and the age of a data file on the source %s cannot be told: %s; nothing is read: take settled_for out, and have each file uploaded under another name and renamed once it is whole",
+		in.Pipeline, in.Source.Name, files.AgeUnknown)
+}
+
 // unclearFiles blocks a pipeline that reads data files for what its listing
 // alone shows: a name that fits the file pattern in more than one way, one
 // whose name part does not fit its type, or no name that matches it.
@@ -538,7 +559,7 @@ func (f *Files) waits(file File) bool {
 // recorded and no later run asks again.
 func (in Input) FilesToHash() []int {
 	files := in.Source.Files
-	if files == nil || in.readsEveryFile() {
+	if files == nil || files.Ageless() || in.readsEveryFile() {
 		return nil
 	}
 	var places []int
@@ -813,6 +834,9 @@ func decide(in Input) Decision {
 			src.Columns[i].Name = name
 		}
 	}
+	if d := unknownAges(in); d.Block != nil {
+		return d
+	}
 	if d := unclearFiles(src); d.Block != nil {
 		return d
 	}
@@ -837,7 +861,7 @@ func decide(in Input) Decision {
 	case project.SourceSSAS:
 		// A statement's columns are what its schema block declares.
 		derive = definition.FromSSASStatement
-	case project.SourceLocal, project.SourceSFTP:
+	case project.SourceLocal, project.SourceSFTP, project.SourceFTP:
 		// A data file's columns are what the pipeline declares, and a
 		// Parquet file's what the file states.
 		derive = definition.FromFileColumns

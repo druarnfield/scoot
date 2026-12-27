@@ -104,6 +104,105 @@ services:
       retries: 30
       start_period: 2s
 
+  # An FTP server, vsftpd, as three services: explicit FTPS, implicit FTPS and
+  # plain FTP, each a file source of type ftp. It demands that a data
+  # connection resumes the TLS session of the control connection, which is
+  # vsftpd's own default, and it has no MLSD. Its user, drop, logs in with the
+  # password. The tests write their data files into the mounted folder on this
+  # machine, each in a folder of its own, and the server only reads them. The
+  # certificate is the SQL Server 2017 service's, which names localhost,
+  # 127.0.0.1 and ::1.
+  #
+  # The server tells a client which port to open for data, so the passive ports
+  # are published under the numbers they have inside, and each DATABASE_SET has
+  # a range of its own: SCOOT_TEST_FTP_PASSIVE is the first three digits. By
+  # digest: the tag moves. The image is run and nothing of it is copied: its
+  # repository has no licence file.
+  ftp-explicit: &ftp
+    image: delfer/alpine-ftp-server@sha256:b27013e7436cea343826ba7edb77aa3a8b2d22df14e366b82d10a3b0b5ecc880
+    environment:
+      USERS: "drop|${SCOOT_TEST_DB_PASSWORD:-Scoot-test-0nly}"
+      ADDRESS: 127.0.0.1
+      MIN_PORT: "${SCOOT_TEST_FTP_PASSIVE:-113}00"
+      MAX_PORT: "${SCOOT_TEST_FTP_PASSIVE:-113}09"
+      TLS_CERT: /tls/server.pem
+      TLS_KEY: /tls/server.key
+    ports:
+      - "127.0.0.1:${SCOOT_TEST_FTP_PORT:-11021}:21"
+      - "127.0.0.1:${SCOOT_TEST_FTP_PASSIVE:-113}00-${SCOOT_TEST_FTP_PASSIVE:-113}09:${SCOOT_TEST_FTP_PASSIVE:-113}00-${SCOOT_TEST_FTP_PASSIVE:-113}09"
+    volumes:
+      - ${SCOOT_TEST_FIXTURES:-${HOME}/.cache/scoot-test}/ftp/files:/ftp/drop/files:ro
+      - ${SCOOT_TEST_FIXTURES:-${HOME}/.cache/scoot-test}/mssql-tls/server:/tls:ro
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 21"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+      start_period: 2s
+
+  ftp-implicit:
+    <<: *ftp
+    environment:
+      USERS: "drop|${SCOOT_TEST_DB_PASSWORD:-Scoot-test-0nly}"
+      ADDRESS: 127.0.0.1
+      MIN_PORT: "${SCOOT_TEST_FTP_PASSIVE:-113}10"
+      MAX_PORT: "${SCOOT_TEST_FTP_PASSIVE:-113}19"
+      TLS_CERT: /tls/server.pem
+      TLS_KEY: /tls/server.key
+      CONF_implicit_ssl: "YES"
+    ports:
+      - "127.0.0.1:${SCOOT_TEST_FTP_IMPLICIT_PORT:-11990}:21"
+      - "127.0.0.1:${SCOOT_TEST_FTP_PASSIVE:-113}10-${SCOOT_TEST_FTP_PASSIVE:-113}19:${SCOOT_TEST_FTP_PASSIVE:-113}10-${SCOOT_TEST_FTP_PASSIVE:-113}19"
+
+  ftp-plain:
+    <<: *ftp
+    environment:
+      USERS: "drop|${SCOOT_TEST_DB_PASSWORD:-Scoot-test-0nly}"
+      ADDRESS: 127.0.0.1
+      MIN_PORT: "${SCOOT_TEST_FTP_PASSIVE:-113}20"
+      MAX_PORT: "${SCOOT_TEST_FTP_PASSIVE:-113}29"
+    ports:
+      - "127.0.0.1:${SCOOT_TEST_FTP_PLAIN_PORT:-11121}:21"
+      - "127.0.0.1:${SCOOT_TEST_FTP_PASSIVE:-113}20-${SCOOT_TEST_FTP_PASSIVE:-113}29:${SCOOT_TEST_FTP_PASSIVE:-113}20-${SCOOT_TEST_FTP_PASSIVE:-113}29"
+
+  # A second FTP server of another make, pure-ftpd, for what vsftpd has not:
+  # MLSD, whose listings give times to the second, and its own folder and the
+  # one above as entries. It takes explicit TLS and plain FTP alike. Opt-in:
+  # only `--profile ftp-mlsd` starts it, so `make databases` and CI do not, and
+  # a server in the tests' own process stands in for it there. See
+  # docs/maintainers/testing.md. It reads its certificate and key from one file
+  # that root owns, so they are put together inside the container.
+  ftp-mlsd:
+    profiles: ["ftp-mlsd"]
+    image: stilliard/pure-ftpd@sha256:7de4f91505b614581c704d0870c971eaabced9084685676849d9466dff17c77d
+    environment:
+      PUBLICHOST: 127.0.0.1
+      FTP_PASSIVE_PORTS: "${SCOOT_TEST_FTP_PASSIVE:-113}30:${SCOOT_TEST_FTP_PASSIVE:-113}39"
+      FTP_MAX_CLIENTS: "20"
+      FTP_MAX_CONNECTIONS: "20"
+      FTP_USER_NAME: drop
+      FTP_USER_PASS: ${SCOOT_TEST_DB_PASSWORD:-Scoot-test-0nly}
+      FTP_USER_HOME: /home/drop
+      ADDED_FLAGS: --tls=1
+    entrypoint: ["sh", "-c"]
+    command:
+      - >-
+        mkdir -p /etc/ssl/private && cat /tls/server.key /tls/server.pem > /etc/ssl/private/pure-ftpd.pem &&
+        chmod 600 /etc/ssl/private/pure-ftpd.pem &&
+        exec /run.sh -l puredb:/etc/pure-ftpd/pureftpd.pdb -E -j -R -P 127.0.0.1
+    ports:
+      - "127.0.0.1:${SCOOT_TEST_FTP_MLSD_PORT:-11221}:21"
+      - "127.0.0.1:${SCOOT_TEST_FTP_PASSIVE:-113}30-${SCOOT_TEST_FTP_PASSIVE:-113}39:${SCOOT_TEST_FTP_PASSIVE:-113}30-${SCOOT_TEST_FTP_PASSIVE:-113}39"
+    volumes:
+      - ${SCOOT_TEST_FIXTURES:-${HOME}/.cache/scoot-test}/ftp/files:/home/drop/files:ro
+      - ${SCOOT_TEST_FIXTURES:-${HOME}/.cache/scoot-test}/mssql-tls/server:/tls:ro
+    healthcheck:
+      test: ["CMD-SHELL", "grep -q ':0015 .* 0A ' /proc/net/tcp /proc/net/tcp6"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+      start_period: 2s
+
   # Oracle Free 26ai with a database character set that is not UTF-8, for the
   # code-page cases: the `oracle` service's database is built into its image
   # as AL32UTF8 and cannot be anything else. This image creates its database

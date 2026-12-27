@@ -26,7 +26,7 @@ type Seed struct {
 	Name    string
 	Content []byte
 	// Modified is when it was last modified: a whole second, which is all
-	// some kinds keep.
+	// some kinds keep. SameTime is for one that keeps less.
 	Modified time.Time
 }
 
@@ -54,8 +54,17 @@ func names(files []filesource.File) string {
 	return strings.Join(out, " ")
 }
 
+// SameTime says the modified time a listing gives is what a kind lists of a
+// file seeded with another. Most kinds list the time itself; a kind whose
+// listing has it more coarsely gives Run its own.
+type SameTime func(listed, seeded time.Time) bool
+
 // Run runs every case against roots of one kind.
-func Run(t *testing.T, root Root) {
+func Run(t *testing.T, root Root, sameTime ...SameTime) {
+	same := SameTime(time.Time.Equal)
+	if len(sameTime) > 0 {
+		same = sameTime[0]
+	}
 	t.Run("a listing gives the names under a prefix in name order", func(t *testing.T) {
 		driver := root(t, seeds("orders.csv", "orders.csv.part", "returns.csv",
 			"2026/orders-11.csv", "2026/orders-12.csv", "2026/Orders-01.csv", "2026/q4/orders-10.csv"))
@@ -99,10 +108,10 @@ func Run(t *testing.T, root Root) {
 		if err != nil || len(files) != 2 {
 			t.Fatalf("List: %v, %v", files, err)
 		}
-		if f := files[0]; f.Name != "2026/orders.csv" || f.Size != 6 || !f.Modified.Equal(modified) {
+		if f := files[0]; f.Name != "2026/orders.csv" || f.Size != 6 || !same(f.Modified, modified) {
 			t.Errorf("the listing gives %+v, want 2026/orders.csv of 6 bytes modified at %s", f, modified)
 		}
-		if f := files[1]; f.Name != "empty.csv" || f.Size != 0 || !f.Modified.Equal(stamp) {
+		if f := files[1]; f.Name != "empty.csv" || f.Size != 0 || !same(f.Modified, stamp) {
 			t.Errorf("the listing gives %+v, want empty.csv of no bytes modified at %s", f, stamp)
 		}
 	})

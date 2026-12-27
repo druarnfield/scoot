@@ -28,6 +28,7 @@ files=(
   sftp/server/keys/id_ed25519.pub
   sftp/server/keys/id_enc.pub
   sftp/server/keys/id_rsa_pem.pub
+  ftp/files/README
 )
 
 for f in "${files[@]}"; do

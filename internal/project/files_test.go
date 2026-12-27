@@ -63,10 +63,10 @@ func TestALocalSourceFile(t *testing.T) {
 }
 
 func TestAFileSourceTypeThatIsNotYetBuiltIsRefusedByName(t *testing.T) {
-	for _, typ := range []string{"ftp", "s3"} {
+	for _, typ := range []string{"s3"} {
 		t.Run(typ, func(t *testing.T) {
 			f := validProject().with(files{sharePath: "type: " + typ + "\nroot: /outbound\n"})
-			wantProblems(t, load(t, f), sharePath+":1: type: "+typ+" is not yet built…only local and sftp")
+			wantProblems(t, load(t, f), sharePath+":1: type: "+typ+" is not yet built…only local, sftp and ftp")
 		})
 	}
 }

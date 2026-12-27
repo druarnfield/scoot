@@ -135,6 +135,15 @@ var kindSamples = []kindSample{
 		column:  source.Column{Name: "changed_on", Type: "date", Nullable: true}, landsAs: "date",
 		agedBy: source.FamilyDatetime,
 	},
+	{
+		kind:    project.SourceFTP,
+		keys:    "host: {env: SRC_HOST}\nport: {env: SRC_PORT}\nuser: {env: SRC_USER}\nroot: {env: SRC_ROOT}\npassword: {env: SRC_PASSWORD}\n",
+		misread: "SRC_PORT",
+		secrets: []string{"SRC_PASSWORD"},
+		reads:   "files: orders.csv\nformat: csv\ncolumns:\n  changed_on: date\n",
+		column:  source.Column{Name: "changed_on", Type: "date", Nullable: true}, landsAs: "date",
+		agedBy: source.FamilyDatetime,
+	},
 }
 
 func TestEverySwitchOverSourceKindServesEveryKind(t *testing.T) {

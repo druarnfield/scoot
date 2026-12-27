@@ -233,6 +233,9 @@ const (
 	// BlockFilesDiffer is a Parquet file set whose files do not agree on a
 	// column the pipeline loads: one lacks it, or states another type.
 	BlockFilesDiffer PipelineErrorCode = "files_differ"
+	// BlockSettlingTimeUnknown is a pipeline with a settling time on a source
+	// whose listing does not say how old a data file is.
+	BlockSettlingTimeUnknown PipelineErrorCode = "settling_time_unknown"
 )
 
 // The codes of a failure while running.

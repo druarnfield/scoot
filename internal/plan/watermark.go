@@ -89,7 +89,7 @@ func watermarkColumn(in Input, src Source, def definition.Definition) (*Watermar
 		}
 	case project.SourceSSAS:
 		// Refused by validate: no statement can be given a filter.
-	case project.SourceLocal, project.SourceSFTP:
+	case project.SourceLocal, project.SourceSFTP, project.SourceFTP:
 		// The column's type is the one it lands as: declared, or for a
 		// Parquet column with no entry the file's own. The watermark is only
 		// the age of a row (ADR 0022), so it needs an order and no more, and

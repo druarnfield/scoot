@@ -25,6 +25,8 @@ func (s *Source) secrets() []Value[string] {
 		return nil
 	case SourceSFTP:
 		return []Value[string]{s.SFTP.Password, s.SFTP.PrivateKey, s.SFTP.PrivateKeyPassphrase}
+	case SourceFTP:
+		return []Value[string]{s.FTP.Password}
 	case "": // the file's type could not be read, so it declares nothing
 		return nil
 	}

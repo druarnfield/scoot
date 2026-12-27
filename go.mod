@@ -17,6 +17,7 @@ require (
 	// there, or move the scan to what replaces it.
 	github.com/duckdb/duckdb-go-bindings v0.20001.0
 	github.com/duckdb/duckdb-go/v2 v2.20001.0
+	github.com/jlaffaye/ftp v0.2.4
 	// klauspost/compress decompresses a .zst data file for scoot's own scan of
 	// it (internal/fileread); the standard library has no zstd.
 	github.com/klauspost/compress v1.19.2

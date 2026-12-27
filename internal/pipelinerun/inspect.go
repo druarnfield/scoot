@@ -390,7 +390,7 @@ func (f *Facts) compareFiles(ctx context.Context) {
 		return
 	}
 	files.Parquet = &plan.ParquetFiles{}
-	if files.Unclear != nil || files.Misnamed > 0 || files.Unhashed != "" {
+	if files.Ageless() || files.Unclear != nil || files.Misnamed > 0 || files.Unhashed != "" {
 		return // the decision stops at each, before it asks for a column
 	}
 	names := f.Input.FileSet().Names()
@@ -416,6 +416,7 @@ func filesOf(p *project.Pipeline, found *extract.Listing) *plan.Files {
 	files := &plan.Files{
 		Pattern: p.File.Files, Parts: found.Parts, From: len(p.FromColumns()), NoFilesOK: p.File.NoFiles == project.NoFilesOK, Under: found.Under, Format: p.File.Format,
 		Listed: found.Listed, Matched: found.Matched, Hidden: found.Hidden, LeftOut: found.LeftOut, Ambiguous: found.Ambiguous,
+		AgeUnknown: found.AgeUnknown,
 	}
 	for _, file := range found.FileSet {
 		files.Matching = append(files.Matching, plan.File{
