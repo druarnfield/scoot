@@ -102,3 +102,5 @@ It was measured before the SQL Server load cutover merged, and recorded on its t
 | Text, 2,000,000 rows | 1 | 1.08 | 0.90 |
 | Text | 4 | 1.06 | 0.89 |
 | Text | 8 | 0.89 | 0.84 |
+
+<!-- proof for #371: a change to a document alone -->
