@@ -1,6 +1,6 @@
 # Calling scoot from Airflow
 
-Airflow schedules; scoot loads. One thin DAG per project is enough. These notes were written for Airflow 3.1 with `apache-airflow-providers-docker` 4.5. They are guidance, and nothing here is enforced. **Not verified:** the DAG below has not been run under a real scheduler and supervisor, and how the Airflow UI renders a container line that is itself JSON has not been checked. Try it in your own Airflow before relying on it.
+Airflow schedules; scoot loads. One thin DAG per project is enough. These notes were written for Airflow 3.1 with `apache-airflow-providers-docker` 4.5. They are guidance, and nothing here is enforced. **Tried:** a DAG of this shape ran under Airflow 3.1.7 with provider 4.5.2 on 27 December 2026 (`infra/airflow/`): the image through the `DockerOperator`, the project as a bind mount, every connection value from a Connection, and `{{ run_id }}` as the run key, loading from an Oracle and a SQL Server source. **Not verified:** a retry skipping what had succeeded, a task stopped by Airflow, and how the Airflow UI renders a container line that is itself JSON. Try it in your own Airflow before relying on it.
 
 ## The example DAG
 
@@ -53,6 +53,8 @@ with DAG("finance_dw_full_refresh", schedule="0 3 * * 0", start_date=datetime(20
 
 ## Notes
 
+- **Airflow in a container.** Where Airflow itself runs in a container and starts scoot's beside it through the host's Docker socket, give the operator `mount_tmp_dir=False`: without it each task logs a warning that the temporary directory cannot be mounted, and falls back. The bind mount's `source` is then a path on the host, not in Airflow's container.
+- **Unpausing can start a run.** A DAG unpaused after the day's schedule time has passed runs for that schedule at once. With `catchup=False` it is that one run only.
 - **Environment from Connections.** Put `SCOOT_ENVIRONMENT` and every variable the environment and sources refer to in `environment`, and fill them from Airflow Connections with templates. Do not write passwords into the DAG file.
 - **Name every password variable with `PASSWORD` in it.** Airflow then redacts it in Rendered Templates. Scoot also replaces the values of its `password` variables with `***` in everything it prints.
 - **Treat every non-zero exit code as failed.** Do not set `skip_on_exit_code`. Exit 1 means a pipeline run failed or a plan was blocked; exit 2 means scoot could not do its job; both must fail the task, which is the DockerOperator's default.

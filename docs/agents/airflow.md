@@ -58,4 +58,4 @@ DAG files and the project in `infra/airflow/`, as the task needs. A DAG of your 
 
 ## What has been tried
 
-On 27 December 2026, with the dev servers not yet built: Airflow started, the DAG was read without an import error, and `validate` ran scoot's container and passed. `run` has not yet succeeded against the servers, and until it has, `docs/airflow.md` keeps its note that its example is not verified.
+On 27 December 2026 the DAG ran to the end against the three servers: `validate`, then `run`, which loaded 2,650 rows from the SQL Server source and 66,904 from Oracle into `scoot_dev.landing` in 4.4 seconds. Not tried: a retry under the same run key, a task stopped from Airflow, and scoot's JSON log form in the UI. `docs/airflow.md` says the same.
