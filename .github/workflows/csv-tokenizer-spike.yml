@@ -58,6 +58,9 @@ jobs:
               unset SCOOT_SCRATCH_PROFILE SCOOT_SCRATCH_PROFILE_HANDBACK SCOOT_SCRATCH_PROFILE_DIRECT
             fi
             "$RUNNER_TEMP/spike.test" -test.run 'TestMeasure$' -test.v -test.timeout 20m | tee -a "$RUNNER_TEMP/measure.txt"
+            # The measurement of #402's read would write its own profile
+            # over the spike's.
+            unset SCOOT_SCRATCH_PROFILE
             if [ -x "$RUNNER_TEMP/read402.test" ]; then
               "$RUNNER_TEMP/read402.test" -test.run 'TestScratchMeasure|TestScratchScan' -test.v -test.timeout 20m | tee -a "$RUNNER_TEMP/measure.txt"
             fi
