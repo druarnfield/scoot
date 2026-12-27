@@ -52,6 +52,20 @@ const usage = `Usage:
                      pipelines, or with --runs the recent runs, or with
                      --history one pipeline's pipeline runs and its target's
                      definition history. Nothing is written
+  scoot files list PIPELINE [--file NAME...] [--project-dir DIR]
+             [--environment NAME] [--format text|json] [LOG FLAGS]
+                     show the data files recorded as loaded into the
+                     pipeline's target, from scoot's records alone
+  scoot files forget PIPELINE --file NAME... [--dry-run] [--project-dir DIR]
+             [--environment NAME] [LOG FLAGS]
+                     take data files out of that list, so that the next run
+                     loads them again. The rows they gave stay in the target
+  scoot files accept PIPELINE --file NAME... [--dry-run] [--project-dir DIR]
+             [--environment NAME] [LOG FLAGS]
+                     record matching data files as loaded without loading
+                     them, such as a broken one that stops its pipeline. Each
+                     is read once, to hash it, so that a later change to it
+                     is noticed. A full refresh reads them all the same
   scoot validate [--project-dir DIR] [--format text|json] [LOG FLAGS]
                      check the project's files without connecting to anything
   scoot doctor [--project-dir DIR] [--environment NAME] [--format text|json]
@@ -131,6 +145,13 @@ const usage = `Usage:
                      --runs, --run, --select or --exclude
   --limit N          how many runs --runs lists, or pipeline runs --history
                      shows; the default is 20
+  --file NAME...     the data files files list, forget or accept is about: each
+                     is a file's exact name under its source's root, or a
+                     file pattern, in quotes so that the shell leaves it
+                     alone. forget and accept need it, and refuse the whole
+                     request when one of them picks no file
+  --dry-run          print what files forget or files accept would change,
+                     and write nothing
   --format json      print the command's result as one JSON document
   --log-format text|json
                      the form of the log lines on stderr; the default is
@@ -142,8 +163,8 @@ const usage = `Usage:
 
 Log lines are coloured only when stderr is a terminal and NO_COLOR is unset.
 
-run writes log lines to stderr and nothing to stdout. plan, status, validate
-and doctor write their result to stdout.
+run writes log lines to stderr and nothing to stdout. plan, status, files,
+validate and doctor write their result to stdout.
 
 Exit codes: 0 nothing bad found, 1 a problem is reported (a pipeline run
 failed, a plan has a blocked pipeline, validate found a problem,
@@ -277,6 +298,8 @@ func (a App) run(ctx context.Context, args []string) (int, error) {
 		return a.doctorCommand(ctx, args[1:])
 	case arg == "status":
 		return a.statusCommand(ctx, args[1:])
+	case arg == "files":
+		return a.filesCommand(ctx, args[1:])
 	case strings.HasPrefix(arg, "-"):
 		return 0, usageError(fmt.Sprintf("unknown flag %q", flagName(arg)))
 	default:

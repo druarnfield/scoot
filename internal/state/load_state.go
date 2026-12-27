@@ -130,29 +130,37 @@ func ReplaceLoadState(ctx context.Context, r mssql.Executor, project, target, pi
 		lit(project), lit(strings.ToLower(target)))); err != nil {
 		return err
 	}
-	write := func(kind string, format int, document string) error {
-		_, err := r.Exec(ctx, fmt.Sprintf(`INSERT INTO _scoot.load_state (project, target, kind, format, document, pipeline, run_id, written_at)
-VALUES (%s, %s, %s, %d, %s, %s, %s, SYSUTCDATETIME())`,
-			lit(project), lit(strings.ToLower(target)), lit(kind), format, lit(document), lit(pipeline), lit(runID)))
-		return err
-	}
 	if w != nil {
 		document, err := w.Document()
 		if err != nil {
 			return err
 		}
-		if err := write(kindWatermark, source.WatermarkFormat, document); err != nil {
+		if err := writeLoadState(ctx, r, project, target, pipeline, runID, kindWatermark, source.WatermarkFormat, document); err != nil {
 			return err
 		}
 	}
 	if files != nil {
-		document, err := files.Document()
-		if err != nil {
-			return err
-		}
-		return write(kindLoadedFiles, FilesSourceFormat, document)
+		return StartLoadedFiles(ctx, r, project, target, pipeline, runID, *files)
 	}
 	return nil
+}
+
+// StartLoadedFiles writes the record beside a target's list of loaded files,
+// which has none: from then on the target has a list. It is run as
+// RecordLoadedFiles is, and runID is empty as there.
+func StartLoadedFiles(ctx context.Context, r mssql.Executor, project, target, pipeline, runID string, files FilesSource) error {
+	document, err := files.Document()
+	if err != nil {
+		return err
+	}
+	return writeLoadState(ctx, r, project, target, pipeline, runID, kindLoadedFiles, FilesSourceFormat, document)
+}
+
+func writeLoadState(ctx context.Context, r mssql.Executor, project, target, pipeline, runID, kind string, format int, document string) error {
+	_, err := r.Exec(ctx, fmt.Sprintf(`INSERT INTO _scoot.load_state (project, target, kind, format, document, pipeline, run_id, written_at)
+VALUES (%s, %s, %s, %d, %s, %s, %s, SYSUTCDATETIME())`,
+		lit(project), lit(strings.ToLower(target)), lit(kind), format, lit(document), lit(pipeline), nullable(runID)))
+	return err
 }
 
 // loadStateOf is the FROM and WHERE of a target's load state, always found

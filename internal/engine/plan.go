@@ -166,6 +166,9 @@ const (
 	// FileChanged is a loaded file whose bytes are no longer those that were
 	// loaded.
 	FileChanged FileReason = "changed"
+	// FileAccepted is an accepted file, read because the run passes over the
+	// list of loaded files.
+	FileAccepted FileReason = "accepted"
 )
 
 // PlanSweep is what a sweep would do to one pipeline.
@@ -314,6 +317,9 @@ const (
 	// whose content a loaded file already has. Only a run gives it: a plan
 	// does not look for loaded content under a new name.
 	WarnSameContentLoaded WarningCode = "same_content_loaded"
+	// WarnAcceptedFilesRead: accepted files are read, though an operator
+	// recorded them as loaded, because the run reads every matching file.
+	WarnAcceptedFilesRead WarningCode = "accepted_files_read"
 )
 
 // Block says why a pipeline cannot run. Its code is one of the block codes.

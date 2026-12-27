@@ -39,6 +39,10 @@ type StagePoints struct {
 	// error it returns is taken as the failure of what the pipeline run was
 	// doing there. At StagePointAfterCommit that is the commit: the error is
 	// taken as the answer to a COMMIT that did land.
+	//
+	// A change of loaded files outside a run (ForgetFiles, AcceptFiles)
+	// reaches the two about its commit in the same way, with no run id, and
+	// no control session after it.
 	Reached func(ctx context.Context, at StagePointReached) error
 }
 

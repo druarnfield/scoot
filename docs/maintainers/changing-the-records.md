@@ -28,7 +28,7 @@ A migration is a fixed list of T-SQL statements. `run` alone applies the missing
 |---|---|
 | Create a table or an index | Delete or rewrite load state or the target record |
 | Add a column that is nullable or has a default | Change what an existing column or value means |
-| Widen a column | Touch a table outside `_scoot` |
+| Widen a column, or let it be NULL | Touch a table outside `_scoot` |
 | Drop a column whose value is held elsewhere for every old row, or that nothing reads | Edit a released migration |
 
 - **A column added later is empty for old rows.** It means "not recorded": never show it as a zero or a guess. Give the column a line in `notRecorded` (`internal/state/status.go`), which says when the value applies: that is how `status` tells "not recorded" from "does not apply".
@@ -56,7 +56,7 @@ A migration is a fixed list of T-SQL statements. `run` alone applies the missing
 
 **Migration 5 is open** until its own checksum is recorded, so the changes the file sources work makes to scoot's records are added to it, and no build that holds it may run against a real environment.
 
-**Migration 5 adds six columns and a table so far.** The columns are nullable, all empty for a pipeline of any other source. The table is [the list of loaded files](#the-list-of-loaded-files). It adds two names stored as values: the source kind `local` and the load state kind `loaded_files`, with its format 1. A pipeline that reads data files records an empty `source_object`, never `a query` and never NULL, so that `status` can tell it from a row whose engine was too old to record one.
+**Migration 5 adds six columns and a table so far, and lets `load_state.run_id` be NULL,** for a record that an operator wrote and no run did. The columns are nullable, all empty for a pipeline of any other source. The table is [the list of loaded files](#the-list-of-loaded-files). It adds two names stored as values: the source kind `local` and the load state kind `loaded_files`, with its format 1. A pipeline that reads data files records an empty `source_object`, never `a query` and never NULL, so that `status` can tell it from a row whose engine was too old to record one.
 
 **Migration 4 adds columns only:** one with a default, six that are nullable. It builds no index, adds no kind and no format, and adds no name stored as a value. Its values only inform, so no run reads one back.
 
@@ -167,10 +167,10 @@ A later format also needs a new schema version (rule 1), its own section here, a
 
 ## The load state
 
-`_scoot.load_state` keeps how a target's rows were loaded, where the next run needs more than the columns of `targets` say. There is a row for each project, target and kind, with the target as the three-part name lower-cased. A row has its kind, its format and its document, and the pipeline and run that wrote it with the time. The run may no longer be recorded.
+`_scoot.load_state` keeps how a target's rows were loaded, where the next run needs more than the columns of `targets` say. There is a row for each project, target and kind, with the target as the three-part name lower-cased. A row has its kind, its format and its document, and the pipeline and run that wrote it with the time. The run may no longer be recorded, and `run_id` is NULL where an operator wrote the row by accepting a file.
 
 - **It is about the target's rows and not the pipeline:** a renamed pipeline keeps it, and a new target has none.
-- **It is read under the target's lock and written only in the control transaction,** after the version is held, in the commit that changes the target. `plan` reads it without the lock.
+- **It is read under the target's lock and written only in the control transaction,** after the version is held, in the commit that changes the target. The one exception is [the list of loaded files](#the-list-of-loaded-files), which an operator may change too, under the same lock. `plan` reads it without the lock.
 - **After a success only what that run vouches for remains, whatever the strategy.** Every successful pipeline run deletes the target's rows here and writes back what it knows. A run that does not succeed changes nothing.
 - **It is never pruned.**
 - **A record that cannot be read stops every strategy but `full`:** a kind or a format the engine does not know, or a document that is not of its format. `ReadLoadState` (`internal/state/load_state.go`) reads every kind, whatever the pipeline declares, so a new kind is added there. A reread passes over a damaged record, but under append, and replaces it.
@@ -229,13 +229,14 @@ A later format also needs a new schema version (rule 1), its own section here, a
 | `size_bytes`, `modified_at`, `etag` | The listing the file's bytes were read under. `modified_at` is in UTC, to 100 nanoseconds. `etag` is S3's alone |
 | `sha256` | Of the file's bytes, as 64 lower-case hexadecimal characters |
 | `rows_loaded` | The rows the file gave the extract |
-| `loaded_at`, `run_id`, `pipeline` | When, by SQL Server's clock in UTC, and by which pipeline run. The run may no longer be recorded |
-| `accepted`, `accepted_by` | Whether an operator recorded the file without scoot loading it, and who. Nothing writes them yet |
+| `loaded_at`, `run_id`, `pipeline` | When, by SQL Server's clock in UTC, and by which pipeline run. The run may no longer be recorded. `run_id` is NULL for an accepted file, which no run loaded |
+| `accepted`, `accepted_by` | Whether an operator recorded the file without scoot loading it, and who: the SQL Server login and the client's host name, as `runs.invoked_by` has them. `rows_loaded` is then what scoot last loaded under the name, 0 if it never did |
 
 - **The names are data.** A later engine reads them as this one wrote them: relative to the root, compared exactly, case included. The column has the collation `Latin1_General_100_BIN2` whatever the database's is.
 - **A space at the end of a name is the one thing the key does not tell apart:** SQL Server compares two strings as if the shorter ended in spaces, under a binary collation too. `RecordLoadedFiles` (`internal/state/loaded_files.go`) compares the length as well, so that such a file never takes the place of another's row, and the key refuses its row.
 - **The key can be wider than an index takes,** 1,700 bytes: SQL Server warns of that when the table is made, and refuses only a row whose project, target and name together are.
 - **A listing is compared as the list keeps it:** `source.ListingTime` cuts a modified time to 100 nanoseconds in UTC before it is written and before it is compared.
+- **An operator changes it outside a run,** with `scoot files forget` and `accept` (`internal/engine/local/files.go`): under the target's lock, with the version held first, in one transaction. Accepting into a target with no list writes the record beside it too, and deletes the rows an older list left. A file may be accepted before the target exists, so a list may stand for a target with no row in `targets`.
 - **It is never pruned.** Pruning deletes rows of the run record alone.
 - **A run that reads every matching file replaces a target's rows here,** as a `full` pipeline and a full refresh do, and so does the first run that finds no record beside the list. Any other adds a row for each file it read, and writes the new listing of a loaded file whose listing alone moved.
 
@@ -302,6 +303,7 @@ These run on every pull request:
 | `TestAMergeFromSQLServerRecordsItsWatermarkInFormat1`, `TestAMergeFromOracleRecordsItsWatermarkInFormat1` | What a merge really leaves in `load_state`, whole, for each family, a query and no value |
 | `TestEveryFormatOfTheRecordBesideTheListOfLoadedFilesIsStillRead`, `TestTheRecordBesideTheListIsWrittenInTheFormatOfTheSavedDocuments` | The same two, for the record beside the list of loaded files |
 | `TestTheListOfLoadedFilesKeepsANameExactlyAndIsATargetsOwn` | A file's name is compared exactly, and a target's list is its own |
+| `TestCrashAChangeOfTheLoadedFilesThatDiesBeforeItsCommitChangesNothing`, `TestCrashARunAndAMigrationMeetAChangeOfTheLoadedFiles` | A change of the list by an operator is whole or nothing, and neither a run of the target nor a migration comes between |
 | `TestPruningLeavesTheListOfLoadedFilesAlone` | The retention period does not touch the list |
 | `TestAMergeLoadsInAnEnvironmentOfEveryRelease` | A merge, and the load state it needs, in an environment a release has filled |
 

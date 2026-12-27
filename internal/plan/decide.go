@@ -118,6 +118,8 @@ type LoadedFile struct {
 	ETag     string
 	SHA256   string
 	Rows     int64
+	// Accepted says an operator recorded it without scoot loading it.
+	Accepted bool
 }
 
 // moved says a matching file's listing is no longer the one recorded, so
@@ -445,11 +447,11 @@ func (s *FileSet) Names() []string {
 	return names
 }
 
-// changed are the names of the changed files of the set.
-func (s *FileSet) changed() []string {
+// read are the names of the files a run reads for one reason.
+func (s *FileSet) read(reason engine.FileReason) []string {
 	var names []string
 	for _, file := range s.Read {
-		if file.Reason == engine.FileChanged {
+		if file.Reason == reason {
 			names = append(names, file.Name)
 		}
 	}
@@ -498,6 +500,9 @@ func (in Input) FileSet() *FileSet {
 		}
 		loaded, known := files.List[file.Name]
 		switch {
+		case every && loaded.Accepted:
+			// Its acceptance ends with the run, which replaces the list.
+			set.Read = append(set.Read, PlannedFile{File: file, Reason: engine.FileAccepted})
 		case every || !known:
 			// Under a full pipeline every file is read as a new one is: the
 			// list says nothing of what a run does.
@@ -514,9 +519,17 @@ func (in Input) FileSet() *FileSet {
 	return set
 }
 
-// shownChanged is how many changed files a block names before it counts the
-// rest.
-const shownChanged = 10
+// shownFiles is how many data files a message names before it counts the rest.
+const shownFiles = 10
+
+// shown are the names of data files as a message gives them.
+func shown(names []string) string {
+	named := strings.Join(names[:min(len(names), shownFiles)], ", ")
+	if more := len(names) - shownFiles; more > 0 {
+		named += " and " + numtext.Grouped(more) + " more"
+	}
+	return named
+}
 
 // files gives the decision made from the target its file set, where the
 // pipeline reads data files, and blocks for what the list of loaded files
@@ -530,22 +543,18 @@ func (in Input) files(d Decision) Decision {
 		return d
 	}
 	files, t := in.Source.Files, in.Target
-	switch changed := set.changed(); {
+	switch changed := set.read(engine.FileChanged); {
 	case files.Unhashed != "":
 		return blocked(engine.FailExtractFailed,
 			"a loaded file of %s whose listing has moved could not be read to see whether it changed: %s", in.Pipeline, files.Unhashed)
 	case len(changed) > 0 && in.Strategy == project.StrategyAppend:
-		named := strings.Join(changed[:min(len(changed), shownChanged)], ", ")
-		if more := len(changed) - shownChanged; more > 0 {
-			named += " and " + numtext.Grouped(more) + " more"
-		}
 		count, its := "1 loaded file", "its rows are"
 		if len(changed) > 1 {
 			count, its = numtext.Count(len(changed), "loaded file"), "their rows are"
 		}
 		return blocked(engine.BlockChangedFile,
 			"%s changed on the source %s since scoot loaded %s: %s; %s in the target and an append pipeline cannot take them back, so nothing is loaded: put back the bytes that were loaded, or run with --full-refresh to load %s again from the files that match now",
-			count, in.Source.Name, t.Name, named, its, t.Name)
+			count, in.Source.Name, t.Name, shown(changed), its, t.Name)
 	case len(changed) > 0:
 		// No strategy but append is built for a file set that leaves loaded
 		// files out, and validate refuses the others by name.
@@ -553,13 +562,18 @@ func (in Input) files(d Decision) Decision {
 			numtext.Count(len(changed), "loaded file"), in.Pipeline, in.Strategy)
 	case files.List == nil && !in.readsEveryFile() && t.Managed && t.TableExists && (t.Rows == nil || *t.Rows > 0):
 		return blocked(engine.BlockLoadedFilesMissing,
-			"%s has %s and no list of loaded files, so scoot cannot tell which data files they came from, and every matching file would load again: run with --full-refresh to load it from the files that match now",
-			t.Name, held(t))
+			"%s has %s and no list of loaded files, so scoot cannot tell which data files they came from, and every matching file would load again: record those whose rows it holds with `scoot files accept %s --file NAME`, or run with --full-refresh to load it from the files that match now",
+			t.Name, held(t), in.Pipeline)
 	}
 	if len(set.Read) == 0 {
 		return Decision{ReadsNothing: true, Files: set}
 	}
 	d.Files = set
+	if accepted := set.read(engine.FileAccepted); len(accepted) > 0 {
+		d.Warnings = append(d.Warnings, engine.Warning{Code: engine.WarnAcceptedFilesRead, Message: fmt.Sprintf(
+			"a run that reads every matching file reads %s too, recorded as loaded by an operator without scoot loading it: %s; one that cannot be read fails the run with the target untouched, and after a success none is an accepted file any more",
+			numtext.Count(len(accepted), "accepted file"), shown(accepted))})
+	}
 	return d
 }
 
