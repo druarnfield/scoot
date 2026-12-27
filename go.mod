@@ -10,7 +10,8 @@ godebug x509negativeserial=1
 
 require (
 	github.com/Azure/go-ntlmssp v0.1.2-0.20261111092545-5846b35b583b
-	// The load's one streaming scan of the extract (internal/mssql) runs on
+	// The streaming scan (internal/duck), which the load reads the extract
+	// with and a CSV data file's text is read with, runs on
 	// duckdb_execute_prepared_streaming, a C API call the bindings mark
 	// deprecated: a move to a new DuckDB must check that the call is still
 	// there, or move the scan to what replaces it.

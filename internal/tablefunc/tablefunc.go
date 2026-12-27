@@ -8,6 +8,11 @@
 // the last row, fails the DuckDB statement and leaves no extract table; and
 // columns it cannot stage are refused before any DuckDB statement starts.
 // Batch size and queue depth are fixed, and are not settings.
+//
+// A kind is a Reader, which fills one batch at a time as its driver gives it
+// rows, or a Filler, which fills several at once on goroutines of its own
+// and hands them over in order. Either way DuckDB is given one batch at a
+// time, by one thread.
 package tablefunc
 
 import (
@@ -131,6 +136,65 @@ type Reader interface {
 	Stop()
 }
 
+// Filler is a kind's side of the hand-off when it fills its batches on
+// goroutines of its own, several at once: a kind whose rows are all there to
+// be decoded, as a data file's are, and not one that waits on a driver for
+// each.
+type Filler interface {
+	// Fill takes empty batches, fills them and hands each over, in the
+	// order of the rows, until the rows have ended. It runs on a goroutine
+	// of its own. An error, with the rows or after the last, fails the
+	// DuckDB statement; RunFilled returns it as it is.
+	Fill(to *Batches) error
+	// Stop makes a Fill in progress return soon, as a Reader's does.
+	Stop()
+}
+
+// Batches is where a Filler takes its batches from and hands them over.
+type Batches struct{ a *attempt }
+
+// Empty is a batch of no rows, to fill. Any goroutine may call it. A batch
+// that is not handed over is simply dropped.
+func (q *Batches) Empty() *Batch {
+	select {
+	case b := <-q.a.free:
+		b.reset()
+		return b
+	default:
+		return newBatch(q.a.columns)
+	}
+}
+
+// Hand gives DuckDB a batch: its rows follow those of every batch handed
+// before it. It waits while the queue is full, which is what slows a filler
+// down to DuckDB's pace, and reports false when the DuckDB statement has
+// ended and no batch is wanted: the filler stops. One goroutine at a time
+// may call it. The batch is not the filler's afterwards.
+func (q *Batches) Hand(b *Batch) bool {
+	select {
+	case q.a.queue <- b:
+		return true
+	case <-q.a.stop:
+		return false
+	}
+}
+
+// oneAtATime is a Reader as a Filler: it fills one batch at a time.
+type oneAtATime struct{ Reader }
+
+func (r oneAtATime) Fill(to *Batches) error {
+	for {
+		b := to.Empty()
+		more, err := r.Read(b)
+		if err != nil {
+			return err
+		}
+		if !to.Hand(b) || !more {
+			return nil
+		}
+	}
+}
+
 // Statement is the DuckDB statement Run sends.
 type Statement struct {
 	// Table is the extract table.
@@ -157,6 +221,12 @@ var ErrEndedEarly = errors.New("the DuckDB statement ended before the source's r
 // table, or for an insert none of its rows. Any other error is DuckDB's.
 // Columns the function cannot return are refused before any statement.
 func Run(ctx context.Context, db *duck.DB, st Statement, columns []Column, r Reader) (int64, error) {
+	return RunFilled(ctx, db, st, columns, oneAtATime{r})
+}
+
+// RunFilled is Run for a kind that fills its batches itself, several at
+// once. Everything Run promises holds.
+func RunFilled(ctx context.Context, db *duck.DB, st Statement, columns []Column, r Filler) (int64, error) {
 	if len(columns) == 0 {
 		return 0, errors.New("tablefunc: a statement of no columns")
 	}
@@ -194,7 +264,7 @@ func Run(ctx context.Context, db *duck.DB, st Statement, columns []Column, r Rea
 	if selected == "" {
 		selected = "*"
 	}
-	go a.fill(r)
+	go a.filled(r)
 	var n int64
 	err = conn.QueryRowContext(ctx, fmt.Sprintf(does+" SELECT %s FROM %s('%s') WHERE %s",
 		sqltext.DuckName(st.Table), selected, rowsFunction, key, duck.RowCounter)).Scan(&n)
@@ -303,27 +373,18 @@ func newAttempt(ctx context.Context, columns []Column, infos []duckdb.ColumnInfo
 
 // fill is the reader goroutine: it has the reader fill a batch at a time and
 // puts each on the queue, waiting while the queue is full.
-func (a *attempt) fill(r Reader) {
+func (a *attempt) fill(r Reader) { a.filled(oneAtATime{r}) }
+
+// filled is the filler goroutine. The filler's error goes on the queue as a
+// batch of its own, after the rows it handed over.
+func (a *attempt) filled(r Filler) {
 	defer close(a.read)
 	defer close(a.queue)
-	for {
-		var b *Batch
-		select {
-		case b = <-a.free:
-			b.reset()
-		default:
-			b = newBatch(a.columns)
-		}
-		more, err := r.Read(b)
+	to := &Batches{a}
+	if err := r.Fill(to); err != nil {
+		b := to.Empty()
 		b.err = err
-		select {
-		case a.queue <- b:
-		case <-a.stop:
-			return
-		}
-		if !more || err != nil {
-			return
-		}
+		to.Hand(b)
 	}
 }
 

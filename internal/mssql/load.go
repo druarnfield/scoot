@@ -8,8 +8,6 @@ import (
 	"strings"
 	"sync"
 
-	bindings "github.com/duckdb/duckdb-go-bindings"
-	"github.com/duckdb/duckdb-go/v2"
 	"github.com/duckdb/duckdb-go/v2/mapping"
 	mssqldb "github.com/microsoft/go-mssqldb"
 
@@ -127,59 +125,15 @@ func (s *Server) utf8Columns(ctx context.Context, l Load) (map[string]bool, erro
 
 // scan runs a DuckDB query as a streaming result on one connection and
 // gives its result and the types of its columns to with; both are gone when
-// with returns.
-//
-// The streaming read is duckdb_execute_prepared_streaming, which the binding
-// marks deprecated: a materialised result would hold a second copy of the
-// extract. The exact pin on DuckDB in go.mod keeps the call, and a DuckDB
-// upgrade must check it is still there.
+// with returns. It is duck.Scan, which holds the one streaming read, with a
+// query DuckDB refuses worded as the extract's.
 func scan(ctx context.Context, db *duck.DB, query string, with func(*mapping.Result, []mapping.LogicalType)) error {
-	conn, err := db.Conn(ctx)
-	if err != nil {
-		return err
+	err := duck.Scan(ctx, db, query, with)
+	var refused duck.StatementError
+	if errors.As(err, &refused) {
+		return fmt.Errorf("DuckDB could not read the extract: %s", string(refused))
 	}
-	defer conn.Close()
-	return conn.Raw(func(dc any) error {
-		return duckdb.WithNativeConnection(dc.(driver.Conn), func(c mapping.Connection) error {
-			// A cancel interrupts DuckDB where it works on the next chunk,
-			// and only while this scan has the connection.
-			var (
-				mu   sync.Mutex
-				over bool
-			)
-			stop := context.AfterFunc(ctx, func() {
-				mu.Lock()
-				defer mu.Unlock()
-				if !over {
-					mapping.Interrupt(c)
-				}
-			})
-			defer func() {
-				stop()
-				mu.Lock()
-				over = true
-				mu.Unlock()
-			}()
-
-			var stmt mapping.PreparedStatement
-			defer mapping.DestroyPrepare(&stmt)
-			if mapping.Prepare(c, query, &stmt) == mapping.StateError {
-				return fmt.Errorf("DuckDB could not read the extract: %s", mapping.PrepareError(stmt))
-			}
-			var res mapping.Result
-			defer mapping.DestroyResult(&res)
-			if bindings.ExecutePreparedStreaming(stmt, &res) == mapping.StateError { //nolint:staticcheck // the one streaming read: see scan
-				return fmt.Errorf("DuckDB could not read the extract: %s", mapping.ResultError(&res))
-			}
-			types := make([]mapping.LogicalType, mapping.ColumnCount(&res))
-			for i := range types {
-				types[i] = mapping.ColumnLogicalType(&res, mapping.IdxT(i))
-				defer mapping.DestroyLogicalType(&types[i])
-			}
-			with(&res, types)
-			return nil
-		})
-	})
+	return err
 }
 
 // loading is one load in flight.

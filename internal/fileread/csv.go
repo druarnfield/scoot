@@ -4,12 +4,12 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"database/sql"
 	"encoding/csv"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -24,6 +24,12 @@ import (
 // nothing sniffed: the delimiter, the quote and the columns are all given.
 // Its declared columns go by position and never look at the header, so the
 // header is read first, here, and each listed column found in it.
+//
+// The rows cross in batches both ways (#430). DuckDB's text is taken a chunk
+// at a time and read where DuckDB holds it; each chunk is converted into one
+// batch of the table function, several chunks at once on goroutines of
+// their own; and the batches are handed to DuckDB in the order of the
+// chunks, which is the order of the file's records.
 
 // csvOptions are the settings of every read: a comma, a double quote that
 // is doubled to write one, and no compression. An empty value with no quotes
@@ -70,72 +76,108 @@ func pathless(err error) error {
 }
 
 // csvReader reads the files of a set one after another, each record of each
-// in the file's order, and converts every field. It is the reader of one
-// tablefunc.Run.
+// in the file's order, and converts every field. It is the filler of one
+// tablefunc.RunFilled.
 type csvReader struct {
-	ctx     context.Context
-	cancel  context.CancelCauseFunc
-	db      *duck.DB
-	read    Read
+	ctx    context.Context
+	cancel context.CancelCauseFunc
+	db     *duck.DB
+	read   Read
+	// columns hold what did not fit of the whole file set, and no rows:
+	// each goroutine that converts has columns of its own.
 	columns []*conversion.Column
+	// converting is how many goroutines convert.
+	converting int
 
-	// next is the file to open next, and the rest are of the open one.
-	next    int
-	file    DataFile
-	rows    *sql.Rows
-	record  int64
-	started time.Time
-	fields  []sql.NullString
-	into    []any
-
-	mu     sync.Mutex
-	closed bool
+	// work carries the chunks to the goroutines that convert them.
+	work chan *chunk
 }
 
-// Read adds rows until the batch is full or the file set has ended. Only at
-// the set's end, with every file read, does a value that did not fit fail
-// the read.
-func (r *csvReader) Read(b *tablefunc.Batch) (bool, error) {
-	for _, c := range r.columns {
-		c.NextBatch()
-	}
-	for !b.Full() {
-		if r.rows == nil {
-			if r.next == len(r.read.Files) {
-				return false, misfits(r.read.Files, r.read.Columns, r.columns)
-			}
-			if err := r.open(r.read.Files[r.next]); err != nil {
-				return false, err
-			}
-			r.next++
-		}
-		if !r.rows.Next() {
-			if err := r.finish(); err != nil {
-				return false, err
-			}
-			continue
-		}
-		if err := r.rows.Scan(r.into...); err != nil {
-			return false, r.failed(err)
-		}
-		r.record++
-		at := conversion.Place{Record: r.record}
+// chunk is some records of one data file on their way through the
+// conversion: DuckDB's text, then a batch of the table function.
+type chunk struct {
+	text *duck.TextChunk
+	// file is the data file's name, places where each of its columns is in
+	// the text, and first the number of its first record.
+	file   string
+	places []int
+	first  int64
+
+	// done is closed when the chunk is converted: batch holds its rows and
+	// misfits what did not fit of each column.
+	done    chan struct{}
+	batch   *tablefunc.Batch
+	misfits []conversion.Misfits
+}
+
+// errStopped is why a read ends when DuckDB wants no more of its rows.
+var errStopped = errors.New("the read was stopped")
+
+// Fill reads every file of the set. Only at the set's end, with every file
+// read, does a value that did not fit fail the read.
+func (r *csvReader) Fill(to *tablefunc.Batches) error {
+	r.work = make(chan *chunk)
+	var converting sync.WaitGroup
+	for range r.converting {
+		// Each has columns of its own, made here: once the goroutines run,
+		// the set's columns are this goroutine's alone.
+		columns := make([]*conversion.Column, len(r.columns))
 		for i, c := range r.columns {
-			if field := r.fields[i]; field.Valid {
-				c.Field([]byte(field.String), at)
-			} else {
-				c.Null()
-			}
-			hand(b, i, c)
+			columns[i] = c.Another()
 		}
-		b.Add()
+		converting.Go(func() { r.convert(to, columns) })
 	}
-	return true, nil
+	defer func() {
+		close(r.work)
+		converting.Wait()
+	}()
+	for _, file := range r.read.Files {
+		if err := r.file(to, file); err != nil {
+			return err
+		}
+	}
+	return misfits(r.read.Files, r.read.Columns, r.columns)
 }
 
-// open reads a file's header and starts the read of its records.
-func (r *csvReader) open(file DataFile) error {
-	if err := r.ctx.Err(); err != nil {
+// Stop ends the read of the open file: its statement is interrupted.
+func (r *csvReader) Stop() { r.cancel(errStopped) }
+
+// convert is one of the goroutines that convert: it turns each chunk it is
+// given into a batch, on columns of its own.
+func (r *csvReader) convert(to *tablefunc.Batches, columns []*conversion.Column) {
+	text := make([]duck.TextColumn, len(columns))
+	for c := range r.work {
+		b := to.Empty()
+		for i, column := range columns {
+			column.NextBatch()
+			column.From(c.file)
+			text[i] = c.text.Column(c.places[i])
+		}
+		for row := range c.text.Rows() {
+			at := conversion.Place{Record: c.first + int64(row)}
+			for i, column := range columns {
+				if field, there := text[i].At(row); there {
+					column.Field(field, at)
+				} else {
+					column.Null()
+				}
+				hand(b, i, column)
+			}
+			b.Add()
+		}
+		// The text is DuckDB's: nothing of it is held past here.
+		c.text.Close()
+		c.batch, c.misfits = b, make([]conversion.Misfits, len(columns))
+		for i, column := range columns {
+			c.misfits[i] = column.TakeMisfits()
+		}
+		close(c.done)
+	}
+}
+
+// file reads one data file: its header, then its records.
+func (r *csvReader) file(to *tablefunc.Batches, file DataFile) error {
+	if r.ctx.Err() != nil {
 		return context.Cause(r.ctx)
 	}
 	header, err := csvHeader(file)
@@ -150,78 +192,108 @@ func (r *csvReader) open(file DataFile) error {
 	for i := range header {
 		all[i] = fmt.Sprintf("'c%d': 'VARCHAR'", i)
 	}
-	selected := make([]string, len(places))
+	// Each column of the file is selected once, wherever the listed columns
+	// that are found in it stand.
+	var selected []string
+	selectedAt := map[int]int{}
+	chunkPlaces := make([]int, len(places))
 	for i, at := range places {
-		selected[i] = fmt.Sprintf("c%d", at)
+		if _, found := selectedAt[at]; !found {
+			selectedAt[at] = len(selected)
+			selected = append(selected, fmt.Sprintf("c%d", at))
+		}
+		chunkPlaces[i] = selectedAt[at]
 	}
 	statement := fmt.Sprintf("SELECT %s FROM read_csv(%s, %s, columns = {%s})",
 		strings.Join(selected, ", "), sqltext.String(file.Path), csvOptions, strings.Join(all, ", "))
 	duck.Trace(r.ctx, statement)
-	rows, err := r.db.QueryContext(r.ctx, statement)
-	if err != nil {
-		r.file = file
-		return r.failed(err)
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.closed {
-		rows.Close()
-		return errors.New("the read was stopped")
-	}
-	r.file, r.rows, r.record, r.started = file, rows, 0, time.Now()
-	r.fields = make([]sql.NullString, len(places))
-	r.into = make([]any, len(places))
-	for i := range r.fields {
-		r.into[i] = &r.fields[i]
-	}
-	for _, c := range r.columns {
-		c.From(file.Name)
-	}
-	return nil
-}
 
-// finish ends the read of the open file, at its last record or where DuckDB
-// stopped.
-func (r *csvReader) finish() error {
-	err := r.rows.Err()
-	r.mu.Lock()
-	r.rows.Close()
-	r.rows = nil
-	r.mu.Unlock()
-	if err != nil {
-		return r.failed(err)
+	started := time.Now()
+	var records int64
+	err = r.db.ReadText(r.ctx, statement, func(text *duck.TextRows) error {
+		return r.records(to, text, file.Name, chunkPlaces, &records)
+	})
+	switch {
+	case r.ctx.Err() != nil:
+		return context.Cause(r.ctx)
+	case err != nil:
+		return failed(file, records, err)
 	}
 	if r.read.FileFinished != nil {
-		r.read.FileFinished(Finished{File: r.file.Name, Rows: r.record, Bytes: r.file.Size, Took: time.Since(r.started)})
+		r.read.FileFinished(Finished{File: file.Name, Rows: records, Bytes: file.Size, Took: time.Since(started)})
 	}
 	return nil
 }
 
-// failed is DuckDB's error of the open file, by the file's name. A read
-// that was stopped fails with why.
-func (r *csvReader) failed(err error) error {
-	if r.ctx.Err() != nil {
-		return context.Cause(r.ctx)
+// records reads the records of the open file from DuckDB's text. One
+// goroutine takes the chunks and gives each to the goroutines that convert;
+// this one hands the batches over in the order the chunks were taken, and
+// counts into records those it has handed over. It returns when every chunk
+// taken is converted, so none of DuckDB's text is held afterwards.
+func (r *csvReader) records(to *tablefunc.Batches, text *duck.TextRows, file string, places []int, records *int64) error {
+	// taken holds the chunks in their order. Its length bounds how far the
+	// taking runs ahead of DuckDB, and so the chunks and batches held here.
+	taken := make(chan *chunk, r.converting)
+	var takeErr error
+	go func() {
+		defer close(taken)
+		first := int64(1)
+		for {
+			rows, err := text.Next()
+			if rows == nil {
+				takeErr = err
+				return
+			}
+			c := &chunk{text: rows, file: file, places: places, first: first, done: make(chan struct{})}
+			first += int64(rows.Rows())
+			select {
+			case r.work <- c:
+				// A goroutine has the chunk and will convert it, so this
+				// may wait for room: the batches before it are handed
+				// over below whatever happens.
+				taken <- c
+			case <-r.ctx.Done():
+				rows.Close()
+				takeErr = context.Cause(r.ctx)
+				return
+			}
+		}
+	}()
+	for c := range taken {
+		<-c.done
+		for i, m := range c.misfits {
+			r.columns[i].AddMisfits(m)
+		}
+		rows := int64(c.batch.Len())
+		if to.Hand(c.batch) {
+			*records += rows
+		} else {
+			// DuckDB's statement has ended: the taking stops, and the
+			// chunks already taken are waited for.
+			r.cancel(errStopped)
+		}
 	}
-	text := strings.ReplaceAll(err.Error(), r.file.Path, r.file.Name)
+	return takeErr
+}
+
+// failed is DuckDB's error of a data file, by the file's name.
+func failed(file DataFile, records int64, err error) error {
+	text := strings.ReplaceAll(err.Error(), file.Path, file.Name)
 	// What follows advises settings of DuckDB's, which scoot does not have.
 	if at := strings.Index(text, "Possible fixes"); at >= 0 {
 		text = text[:at]
 	}
 	text = strings.Join(strings.Fields(text), " ")
-	return fmt.Errorf("the data file %s could not be read after record %d: %s", r.file.Name, r.record, text)
+	return fmt.Errorf("the data file %s could not be read after record %d: %s", file.Name, records, text)
 }
 
-// Stop ends the read of the open file: its statement is cancelled.
-func (r *csvReader) Stop() { r.cancel(errors.New("the read was stopped")) }
-
-// close releases the open file's statement, if the read ended with one.
-func (r *csvReader) close() {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.closed = true
-	if r.rows != nil {
-		r.rows.Close()
-		r.rows = nil
+// convertingOn is how many goroutines convert a file's records: as many as
+// DuckDB has threads, and no more than Go runs at once. So a DuckDB held to
+// fewer threads holds the conversion to as few.
+func convertingOn(ctx context.Context, db *duck.DB) (int, error) {
+	threads, err := db.Threads(ctx)
+	if err != nil {
+		return 0, err
 	}
+	return max(1, min(threads, runtime.GOMAXPROCS(0))), nil
 }
