@@ -198,8 +198,10 @@ func TestAnOracleSourceBehindTheInterface(t *testing.T) {
 		table, o.Table("NO_SUCH_TABLE"), "SELECT ID FROM "+table)
 }
 
-// A cancel during a SQL Server read returns promptly, is no named failure,
-// and leaves no extract table and a connection of no further use.
+// A cancel while SQL Server goes on sending rows returns promptly, is no named
+// failure, and leaves no extract table and a connection of no further use. The
+// cancels of a server that sends nothing are asked of every kind, in
+// silent_test.go.
 func TestACancelledSQLServerExtractReturnsPromptly(t *testing.T) {
 	t.Parallel()
 	cfg := testdb.Target(t)
@@ -207,48 +209,38 @@ func TestACancelledSQLServerExtractReturnsPromptly(t *testing.T) {
 		Host: literal(cfg.Host), Port: literal(cfg.Port), Database: literal(cfg.Database), User: literal(cfg.User),
 		Password: literal(cfg.Password), TrustServerCertificate: project.Value[bool]{Literal: true, Pos: project.Pos{Line: 1}},
 	}}
-	for name, statement := range map[string]string{
-		// Rows from the first moment, and no end to them.
-		"while rows arrive": "SELECT a.object_id AS id FROM sys.all_columns a CROSS JOIN sys.all_columns b CROSS JOIN sys.all_columns c",
-		// The server is silent for twenty seconds before its one row.
-		"before the first row": "WAITFOR DELAY '00:00:20'; SELECT 1 AS id",
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			db := duckDB(t)
-			conn, err := extract.Connect(context.Background(), db, src, noVariables, extract.ConnectOptions{})
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer conn.Close()
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
-			// Described, never run: the wait is not waited out here.
-			query, err := conn.Open(ctx, extract.Query{Statement: statement}, extract.Options{})
-			if err != nil {
-				t.Fatal(err)
-			}
-			time.AfterFunc(500*time.Millisecond, cancel)
-			started := time.Now()
-			_, err = query.Extract(ctx, "cancelled")
-			if took := time.Since(started); took > 3*time.Second {
-				t.Errorf("returned %s after starting, want within 3s", took)
-			}
-			if !errors.Is(err, context.Canceled) {
-				t.Errorf("error = %v, want one that is context.Canceled", err)
-			}
-			for _, named := range []error{extract.ErrUnreachable, extract.ErrLoginRefused, extract.ErrNoSuchObject, extract.ErrTimeLimit} {
-				if errors.Is(err, named) {
-					t.Errorf("a cancel is named %v", named)
-				}
-			}
-			if !conn.Spent() {
-				t.Error("the connection is offered again after a cancel")
-			}
-			if got := staged(t, db, "(SELECT table_name FROM information_schema.tables)"); len(got) != 0 {
-				t.Errorf("a table was left: %v", got)
-			}
-		})
+	db := duckDB(t)
+	conn, err := extract.Connect(context.Background(), db, src, noVariables, extract.ConnectOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	// Rows from the first moment, and no end to them.
+	query, err := conn.Open(ctx, extract.Query{Statement: "SELECT a.object_id AS id FROM sys.all_columns a CROSS JOIN sys.all_columns b CROSS JOIN sys.all_columns c"}, extract.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.AfterFunc(500*time.Millisecond, cancel)
+	started := time.Now()
+	_, err = query.Extract(ctx, "cancelled")
+	if took := time.Since(started); took > 3*time.Second {
+		t.Errorf("returned %s after starting, want within 3s", took)
+	}
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("error = %v, want one that is context.Canceled", err)
+	}
+	for _, named := range []error{extract.ErrUnreachable, extract.ErrLoginRefused, extract.ErrNoSuchObject, extract.ErrTimeLimit} {
+		if errors.Is(err, named) {
+			t.Errorf("a cancel is named %v", named)
+		}
+	}
+	if !conn.Spent() {
+		t.Error("the connection is offered again after a cancel")
+	}
+	if got := staged(t, db, "(SELECT table_name FROM information_schema.tables)"); len(got) != 0 {
+		t.Errorf("a table was left: %v", got)
 	}
 }
 

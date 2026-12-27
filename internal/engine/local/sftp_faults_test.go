@@ -8,105 +8,13 @@ package local_test
 
 import (
 	"fmt"
-	"net"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/druarnfield/scoot/internal/engine"
 	"github.com/druarnfield/scoot/internal/mssql"
+	"github.com/druarnfield/scoot/internal/testdb"
 )
-
-// cutRelay passes bytes between scoot and a server, and closes the first
-// connection on which the server has sent more than so many bytes.
-type cutRelay struct {
-	listener net.Listener
-	mu       sync.Mutex
-	after    int64
-	cuts     int
-	accepted int
-	conns    []net.Conn
-}
-
-func newCutRelay(t *testing.T, to string, after int64) *cutRelay {
-	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	r := &cutRelay{listener: listener, after: after}
-	t.Cleanup(func() {
-		listener.Close()
-		r.mu.Lock()
-		defer r.mu.Unlock()
-		for _, c := range r.conns {
-			c.Close()
-		}
-	})
-	go func() {
-		for {
-			from, err := listener.Accept()
-			if err != nil {
-				return
-			}
-			server, err := net.Dial("tcp", to)
-			if err != nil {
-				from.Close()
-				continue
-			}
-			r.mu.Lock()
-			r.accepted++
-			r.conns = append(r.conns, from, server)
-			r.mu.Unlock()
-			go func() {
-				buf := make([]byte, 32<<10)
-				for {
-					n, err := from.Read(buf)
-					if err != nil {
-						server.Close()
-						return
-					}
-					if _, err := server.Write(buf[:n]); err != nil {
-						return
-					}
-				}
-			}()
-			go func() {
-				buf := make([]byte, 32<<10)
-				var sent int64
-				for {
-					n, err := server.Read(buf)
-					if err != nil {
-						from.Close()
-						return
-					}
-					sent += int64(n)
-					r.mu.Lock()
-					cut := r.cuts == 0 && sent > r.after
-					if cut {
-						r.cuts++
-					}
-					r.mu.Unlock()
-					if cut {
-						from.Close()
-						server.Close()
-						return
-					}
-					if _, err := from.Write(buf[:n]); err != nil {
-						return
-					}
-				}
-			}()
-		}
-	}()
-	return r
-}
-
-func (r *cutRelay) counts() (accepted, cuts int) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.accepted, r.cuts
-}
 
 func TestARunFetchesAFileAgainOnANewConnectionWhenItsConnectionToTheSFTPServerIsCut(t *testing.T) {
 	t.Parallel()
@@ -121,8 +29,9 @@ func TestARunFetchesAFileAgainOnANewConnectionWhenItsConnectionToTheSFTPServerIs
 	r.put(t, "in/orders-2.csv", tuesdayOrders, tuesday)
 	// No login and no listing is 256 KiB: the cut comes under the large
 	// file's fetch.
-	relay := newCutRelay(t, r.server.Address(), 256<<10)
-	r.vars["DROP_HOST"], r.vars["DROP_PORT"] = "127.0.0.1", fmt.Sprint(relay.listener.Addr().(*net.TCPAddr).Port)
+	relay := testdb.NewRelay(t, r.server.Address())
+	relay.CutAfter(256 << 10)
+	r.vars["DROP_HOST"], r.vars["DROP_PORT"] = "127.0.0.1", fmt.Sprint(relay.Port())
 
 	result, evs, err := runWith(t, env(r.vars), engine.RunRequest{ProjectDir: r.dir}, nil)
 	if err != nil {
@@ -136,7 +45,7 @@ func TestARunFetchesAFileAgainOnANewConnectionWhenItsConnectionToTheSFTPServerIs
 	if want := fmt.Sprintf("%d rows of %d orders", orders+1, orders+1); held != want {
 		t.Errorf("the target holds %s, want %s: each row of each file once", held, want)
 	}
-	accepted, cuts := relay.counts()
+	accepted, cuts := relay.Counts()
 	if cuts != 1 || accepted < 2 {
 		t.Fatalf("the relay cut %d connections of %d, want one cut and a new connection after it", cuts, accepted)
 	}

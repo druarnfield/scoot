@@ -93,6 +93,7 @@ func (d *Database) describe(ctx context.Context, sql string) ([]resultColumn, er
 	if d.conn == nil {
 		return nil, &Error{Text: errClosed.Error(), Cause: errClosed}
 	}
+	defer d.cutWhenSilent(ctx)()
 	rows, err := d.conn.QueryContext(ctx, described, nil)
 	if err != nil {
 		return nil, d.failed(ctx, err, reading)

@@ -13,118 +13,21 @@ import (
 	"io"
 	"net"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/druarnfield/scoot/internal/filesource"
 	"github.com/druarnfield/scoot/internal/ftpsource"
 	"github.com/druarnfield/scoot/internal/ftpsource/ftptest"
+	"github.com/druarnfield/scoot/internal/testdb"
 )
 
-// relay stands between scoot and the server on every socket scoot opens. It
-// passes bytes on until it is held: from then on it reads what either sends
-// and passes nothing on.
-type relay struct {
-	mu   sync.Mutex
-	held bool
-	// after is how many bytes from the server are passed on before the relay
-	// holds by itself; zero never does.
-	after     int64
-	listeners []net.Listener
-	conns     []net.Conn
-}
-
-// newRelay has every socket of the test's driver go through a relay.
-func newRelay(t *testing.T) *relay {
-	r := &relay{}
-	t.Cleanup(r.close)
-	ftpsource.Redirect(t, func(address string) string {
-		listener, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Error(err)
-			return address
-		}
-		r.mu.Lock()
-		r.listeners = append(r.listeners, listener)
-		r.mu.Unlock()
-		go r.serve(listener, address)
-		return listener.Addr().String()
-	})
+// newRelay has every socket of the test's driver go through one relay: the
+// data connections' too, whose ports the server names as it goes.
+func newRelay(t *testing.T, server ftptest.Server) *testdb.Relay {
+	r := testdb.NewRelay(t, server.Address())
+	ftpsource.Redirect(t, r.Front)
 	return r
-}
-
-func (r *relay) serve(listener net.Listener, to string) {
-	from, err := listener.Accept()
-	if err != nil {
-		return
-	}
-	server, err := net.Dial("tcp", to)
-	if err != nil {
-		from.Close()
-		return
-	}
-	r.mu.Lock()
-	r.conns = append(r.conns, from, server)
-	r.mu.Unlock()
-	go r.pass(server, from, false)
-	r.pass(from, server, true)
-}
-
-// pass ends a connection's other side when one side ends, unless it is held.
-func (r *relay) pass(to, from net.Conn, fromServer bool) {
-	buf := make([]byte, 32<<10)
-	for {
-		n, err := from.Read(buf)
-		r.mu.Lock()
-		if fromServer && r.after > 0 && n > 0 {
-			if r.after -= int64(n); r.after <= 0 {
-				r.held = true
-			}
-		}
-		held := r.held
-		r.mu.Unlock()
-		if held && err == nil {
-			continue
-		}
-		if held {
-			return
-		}
-		if n > 0 {
-			if _, err := to.Write(buf[:n]); err != nil {
-				return
-			}
-		}
-		if err != nil {
-			to.Close()
-			return
-		}
-	}
-}
-
-func (r *relay) hold() {
-	r.mu.Lock()
-	r.held = true
-	r.mu.Unlock()
-}
-
-// holdAfter holds once so many more bytes have come from the server.
-func (r *relay) holdAfter(bytes int64) {
-	r.mu.Lock()
-	r.after = bytes
-	r.mu.Unlock()
-}
-
-// close cuts every connection.
-func (r *relay) close() {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	for _, l := range r.listeners {
-		l.Close()
-	}
-	for _, c := range r.conns {
-		c.Close()
-	}
 }
 
 // within fails the test when the call takes longer than the limit, and gives
@@ -144,35 +47,16 @@ func within(t *testing.T, limit time.Duration, what string, call func() error) e
 	}
 }
 
-func TestAServerSilentAtTheLoginIsGivenUpOn(t *testing.T) {
+func TestAServerSilentAtTheLoginIsGivenUpOnWhenTheTimeToConnectHasPassed(t *testing.T) {
 	eachEncrypt(t, func(t *testing.T, server ftptest.Server) {
 		// Before the first byte, and once the server has greeted, which over
 		// implicit TLS is in the handshake.
 		for name, after := range map[string]int64{"from the first byte": 0, "after its greeting": 40} {
-			start := func(t *testing.T) ftpsource.Config {
-				r := newRelay(t)
-				if r.holdAfter(after); after == 0 {
-					r.hold()
-				}
-				return server.Config(".")
-			}
-			t.Run(name+", until the cancel", func(t *testing.T) {
-				cfg := start(t)
-				ctx, cancel := context.WithCancel(context.Background())
-				time.AfterFunc(200*time.Millisecond, cancel)
-				err := within(t, 3*time.Second, "Connect", func() error {
-					_, err := ftpsource.Connect(ctx, cfg)
-					return err
-				})
-				if !errors.Is(err, context.Canceled) {
-					t.Errorf("got %v, want the cancel", err)
-				}
-			})
-			t.Run(name+", until the time to connect has passed", func(t *testing.T) {
+			t.Run(name, func(t *testing.T) {
 				ftpsource.Limits(t, 400*time.Millisecond, time.Minute, 2*time.Second)
-				cfg := start(t)
+				newRelay(t, server).HoldAfter(after)
 				err := within(t, 3*time.Second, "Connect", func() error {
-					_, err := ftpsource.Connect(context.Background(), cfg)
+					_, err := ftpsource.Connect(context.Background(), server.Config("."))
 					return err
 				})
 				var failed *ftpsource.Error
@@ -191,10 +75,10 @@ func TestAServerThatGoesSilentUnderAFetch(t *testing.T) {
 	eachEncrypt(t, func(t *testing.T, server ftptest.Server) {
 		root := ftptest.Root(t, large)
 		t.Run("a cancel ends the fetch at once, and the close after it", func(t *testing.T) {
-			r := newRelay(t)
+			r := newRelay(t, server)
 			driver := connect(t, server.Config(root))
 			ctx, cancel := context.WithCancel(context.Background())
-			r.holdAfter(200 << 10)
+			r.HoldAfter(200 << 10)
 			time.AfterFunc(400*time.Millisecond, cancel)
 			err := within(t, 3*time.Second, "Fetch", func() error { return driver.Fetch(ctx, "large.bin", io.Discard) })
 			if !errors.Is(err, context.Canceled) || errors.Is(err, filesource.ErrLost) {
@@ -204,9 +88,9 @@ func TestAServerThatGoesSilentUnderAFetch(t *testing.T) {
 		})
 		t.Run("with no cancel, the fetch fails as lost at the limit", func(t *testing.T) {
 			ftpsource.Limits(t, 30*time.Second, 400*time.Millisecond, 2*time.Second)
-			r := newRelay(t)
+			r := newRelay(t, server)
 			driver := connect(t, server.Config(root))
-			r.holdAfter(200 << 10)
+			r.HoldAfter(200 << 10)
 			var got bytes.Buffer
 			err := within(t, 5*time.Second, "Fetch", func() error { return driver.Fetch(context.Background(), "large.bin", &got) })
 			if err == nil || !strings.Contains(err.Error(), "large.bin could not be fetched: 127.0.0.1 sent nothing for") || !errors.Is(err, filesource.ErrLost) || errors.Is(err, io.EOF) {
@@ -217,9 +101,9 @@ func TestAServerThatGoesSilentUnderAFetch(t *testing.T) {
 			}
 		})
 		t.Run("a close beside the fetch ends it", func(t *testing.T) {
-			r := newRelay(t)
+			r := newRelay(t, server)
 			driver := connect(t, server.Config(root))
-			r.holdAfter(200 << 10)
+			r.HoldAfter(200 << 10)
 			closed := make(chan time.Duration, 1)
 			time.AfterFunc(300*time.Millisecond, func() {
 				started := time.Now()
@@ -244,11 +128,9 @@ func TestAListingOfASilentServerFailsAtTheLimit(t *testing.T) {
 		// Silent at once, and at some point of the listing: the reply to CWD,
 		// the port, the data connection's handshake, its bytes.
 		for _, after := range []int64{0, 60, 150, 400} {
-			r := newRelay(t)
+			r := newRelay(t, server)
 			driver := connect(t, server.Config(root))
-			if r.holdAfter(after); after == 0 {
-				r.hold()
-			}
+			r.HoldAfter(after)
 			err := within(t, 3*time.Second, "List", func() error {
 				for {
 					if _, err := driver.List(context.Background(), "", true); err != nil {
@@ -263,18 +145,10 @@ func TestAListingOfASilentServerFailsAtTheLimit(t *testing.T) {
 	})
 }
 
-// The case that needs no luck: the server goes silent with nothing asked of
-// it, and then the connection is closed.
-func TestClosingAConnectionToASilentServerDoesNotWait(t *testing.T) {
+func TestACallOnAClosedDriverIsALostConnection(t *testing.T) {
 	eachEncrypt(t, func(t *testing.T, server ftptest.Server) {
-		ftpsource.Limits(t, 30*time.Second, time.Minute, 500*time.Millisecond)
-		r := newRelay(t)
 		driver := connect(t, server.Config(ordersRoot(t)))
-		if err := driver.Check(context.Background()); err != nil {
-			t.Fatal(err)
-		}
-		r.hold()
-		_ = within(t, 1500*time.Millisecond, "Close", driver.Close)
+		_ = driver.Close()
 		if _, err := driver.List(context.Background(), "", false); !errors.Is(err, filesource.ErrLost) {
 			t.Errorf("a listing on a closed driver gave %v, want a lost connection", err)
 		}
@@ -287,14 +161,14 @@ func TestClosingAConnectionToASilentServerDoesNotWait(t *testing.T) {
 func TestAConnectionCutUnderAFetchIsLostAndAMissingFileIsNot(t *testing.T) {
 	eachEncrypt(t, func(t *testing.T, server ftptest.Server) {
 		root := ftptest.Root(t, large)
-		r := newRelay(t)
+		r := newRelay(t, server)
 		driver := connect(t, server.Config(root))
 		err := driver.Fetch(context.Background(), "gone.bin", io.Discard)
 		if err == nil || errors.Is(err, filesource.ErrLost) || !strings.Contains(err.Error(), "gone.bin could not be opened") {
 			t.Errorf("a file that is not there gave %v, want a failure of the file", err)
 		}
-		r.holdAfter(200 << 10)
-		time.AfterFunc(300*time.Millisecond, r.close)
+		r.HoldAfter(200 << 10)
+		time.AfterFunc(300*time.Millisecond, r.Close)
 		err = within(t, 5*time.Second, "Fetch", func() error { return driver.Fetch(context.Background(), "large.bin", io.Discard) })
 		if !errors.Is(err, filesource.ErrLost) || errors.Is(err, io.EOF) {
 			t.Errorf("got %v, want a lost connection with no end of a stream in it", err)

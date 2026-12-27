@@ -40,6 +40,9 @@ type Session struct {
 	// mu holds the connection for the statement that runs on it.
 	mu   sync.Mutex
 	conn *mssqldb.Conn
+	// socket is the one under conn, which scoot closes when the driver does
+	// not come back from the server.
+	socket *socket
 	// reading is the cancel of the read in flight, when there is one.
 	reading atomic.Pointer[context.CancelFunc]
 }
@@ -83,11 +86,11 @@ func OpenSession(ctx context.Context, db *duck.DB, cfg Config) (*Session, error)
 	if err != nil {
 		return nil, s.failed(ctx, err, connecting)
 	}
-	conn, err := connect(ctx, c)
+	conn, socket, err := connect(ctx, c)
 	if err != nil {
 		return nil, s.failed(ctx, err, connecting)
 	}
-	s.conn = conn
+	s.conn, s.socket = conn, socket
 	if _, err := s.Query(ctx, "SELECT 1 AS ok"); err != nil {
 		s.Close()
 		return nil, err
@@ -95,7 +98,8 @@ func OpenSession(ctx context.Context, db *duck.DB, cfg Config) (*Session, error)
 	return s, nil
 }
 
-// Close closes the connection, and ends a read still in flight on it.
+// Close closes the connection. A read still in flight on it, whose driver has
+// not come back from the server, has its socket closed under it first.
 // Closing a nil Session does nothing.
 func (s *Session) Close() {
 	if s == nil {
@@ -104,7 +108,10 @@ func (s *Session) Close() {
 	if cancel := s.reading.Load(); cancel != nil {
 		(*cancel)()
 	}
-	s.mu.Lock()
+	if !s.mu.TryLock() {
+		s.socket.cut()
+		s.mu.Lock()
+	}
 	defer s.mu.Unlock()
 	if s.conn != nil {
 		_ = s.conn.Close()
@@ -126,6 +133,7 @@ func (s *Session) Query(ctx context.Context, tsql string) ([][]any, error) {
 	if s.conn == nil {
 		return nil, &Error{Text: errClosed.Error(), Cause: errClosed}
 	}
+	defer s.cutWhenSilent(ctx)()
 	rows, err := query(ctx, s.conn, tsql)
 	if err != nil {
 		return nil, s.failed(ctx, err, reading)
@@ -174,10 +182,30 @@ func query(ctx context.Context, conn *mssqldb.Conn, tsql string) (driver.RowsNex
 	return rows.(driver.RowsNextResultSet), nil
 }
 
-// cancelWait is how long a read that was stopped waits for the driver to
-// finish with the server before it returns without it. The connection is
-// closed either way.
+// cancelWait is how long a read that was stopped, of rows or of metadata,
+// waits for the driver to finish with the server before it returns without
+// it. The connection is closed either way. The driver itself waits for the
+// server to confirm a cancel for 5 seconds, and then for 5 more.
 const cancelWait = 2 * time.Second
+
+// cutWhenSilent closes the socket under a statement whose context is done,
+// once the server has had cancelWait to confirm the cancel, at which the
+// driver returns. It is on until the function it returns is called, when the
+// statement has ended.
+func (s *Session) cutWhenSilent(ctx context.Context) (ended func()) {
+	done := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		select {
+		case <-done:
+		case <-time.After(cancelWait):
+			s.socket.cut()
+		}
+	})
+	return func() {
+		stop()
+		close(done)
+	}
+}
 
 // errNoResult is the error of a statement that returned no rows at all.
 var errNoResult = errors.New("the statement returned no result: a source query is one statement that returns rows")
@@ -200,6 +228,9 @@ func (s *Session) Stage(ctx context.Context, duckTable, tsql string, char []bool
 	defer r.cancel()
 	s.reading.Store(&r.cancel)
 	defer s.reading.Store(nil)
+	// Until the result's columns are known only the driver can say that the
+	// read has ended.
+	defer s.cutWhenSilent(ctx)()
 	go r.feed()
 	select {
 	case <-r.ready:
@@ -218,7 +249,9 @@ func (s *Session) Stage(ctx context.Context, duckTable, tsql string, char []bool
 	case <-r.finished:
 	case <-time.After(cancelWait):
 		// The driver has not come back from the server. Nothing waits for
-		// it: the connection is closed after a read that failed.
+		// it: its socket is closed, which ends the wait, and the connection
+		// is closed after a read that failed.
+		s.socket.cut()
 		if err == nil {
 			err = errors.New("the SQL Server driver did not finish the read")
 		}
