@@ -686,7 +686,7 @@ The extract table promises no row order. An `ORDER BY` in a DAX or MDX statement
 
 ## Files
 
-A file source is a place where data files live, and a pipeline that reads one loads a file's rows as it would a table's. This much is built: a `local` source, the CSV or [Parquet](#parquet-files) files a pattern picks, under `full`, `append` or `merge`. A `type` of `sftp`, `ftp` or `s3`, a `format` of `excel`, and `group_replace` are each refused by `validate`, by name, as not yet built.
+A file source is a place where data files live, and a pipeline that reads one loads a file's rows as it would a table's. This much is built: a `local` source, the CSV or [Parquet](#parquet-files) files a pattern picks, under any of the four [strategies](#strategies). A `type` of `sftp`, `ftp` or `s3` and a `format` of `excel` are each refused by `validate`, by name, as not yet built.
 
 ```yaml
 # sources/sales_share.yaml
@@ -773,8 +773,8 @@ columns:
 - **In the target** the data's columns come first, as listed, then the name parts in the pattern's order, and then the entries with `from`, as listed. Where an entry stands among the others changes nothing else. A file column may be NULL unless its entry says `nullable: false`.
 - **The name must not be that of a column of the data.** `validate` refuses it where the pipeline lists both, and a file with a header of that name, listed or not, fails the pipeline run. Give the file column another name.
 - **At least one column of the data is needed** beside them.
-- **`clustered_index` may name any file column, and so may the `key` of a merge.** Of the file columns a `watermark` may name only a name part that is a date or a whole number. `group_by`, of a strategy not yet built for data files, may name any but the row's number. `validate` refuses the rest.
-- **`key: [source_file, source_row]`,** the file's name and the row's number, is a key for files that have none of their own. A changed file then replaces its rows by position: its third row takes the place of the third row it had, whatever order it is in. **The rows it no longer has stay in the target:** a file that comes again two rows shorter leaves its last two rows there. Where a corrected file must replace exactly its own rows, `group_replace` by the file's name is the strategy, once it is built for data files.
+- **`clustered_index` may name any file column, and so may the `key` of a merge.** Of the file columns a `watermark` may name only a name part that is a date or a whole number. `group_by` may name any but the row's number, and a name part or the file's name there also [decides which files are read](#groups-of-files). `validate` refuses the rest.
+- **`key: [source_file, source_row]`,** the file's name and the row's number, is a key for files that have none of their own. A changed file then replaces its rows by position: its third row takes the place of the third row it had, whatever order it is in. **The rows it no longer has stay in the target:** a file that comes again two rows shorter leaves its last two rows there. Where a corrected file must replace exactly its own rows, [`group_replace` by the file's name](#groups-of-files) is the strategy.
 - **A file column added to an `append` pipeline later is NULL on the rows of loaded files,** and a changed pattern or `format` changes the value only for the files read from then on.
 
 ### Each file loads once
@@ -817,6 +817,30 @@ columns:
 - **Under `duplicate_keys: newest` a row from a data file never replaces a newer one.** Of the rows of one key in a run's files the one with the greatest watermark is loaded; two that tie for it fail the run. A row is left out when the target's row of its key has a greater value, and a row with an equal value replaces it, so a corrected file still corrects its own rows. The closing line counts the rows left out, those the target has a newer row of apart from the others. A row with no watermark value, or a date more than a day ahead of scoot's clock, fails the check, as for any merge that keeps the newest row.
 - **Parquet files merge as CSV files do.** A watermark that is a column of a Parquet file needs no entry under `columns`: its type is the file's, and it must land as one of the types above.
 - **One customer in each of 36 monthly files is ordinary.** With the month in the file's name as the watermark, the files may arrive in any order and the target ends with the newest row of each customer.
+
+### Groups of files
+
+January comes as two files, the second a day after the first. A run that read only the second would replace January with half of itself. So under `strategy: group_replace` a pipeline run reads whole groups of files:
+
+```yaml
+files: sales-{month}_*.csv
+format: csv
+strategy: group_replace
+group_by: [month]
+columns:
+  month: {type: date, format: yyyy-MM}
+  order_no: nvarchar(20)
+  units: int
+```
+
+- **When one file of a group is new or changed, every matching file of that group is read again,** and the group's rows in the target are replaced. Loaded files of other groups are left out and not opened. A run with nothing new and nothing changed reads nothing.
+- **The grouping columns that come from the file's name say which group a file is in:** a name part of `files`, or an entry with `from: file_name`. The type counts, so under `int` the files of `7` and `007` are one group, and text is compared as the target's database compares it: where case does not count there, `North` and `north` are one group.
+- **With no such column in `group_by`, every matching file is one group.** All of them are read when one is new or changed. Scoot cannot know what a column of the data, a sheet's name or a row's number holds before it reads the file, so those never decide what is read. For a folder that keeps years of files, put the period in the pattern and group by it.
+- **Group by the file's name to have a corrected file replace its own rows and no others:** `source_file: {from: file_name}` and `group_by: [source_file]`.
+- **What is replaced is each group present in what was read,** as for [any group replace](#strategies). A file corrected to hold no row at all brings no group, so if no other file of its group has a row either, the rows of its old bytes stay. With a column of the data in `group_by` beside the file's name part, so do the rows of a value the files no longer hold. Group by columns from the file's name alone to have a group become exactly what its files hold.
+- **A loaded file gone from the source leaves its group when the group is read again.** Until then its rows stay. When another file of the group is new or changed, the group becomes the files that match now, and the gone file leaves the list of loaded files in the same commit. `plan` and the run warn first (`loaded_files_gone`), with the number of files and of the rows they gave. So a supplier's folder that is emptied after each delivery does not suit a group that arrives in parts.
+- **An accepted file is read when its group is read again,** because it may stand for rows the target holds. `plan` and the run warn first (`accepted_files_read`). One that still cannot be read fails the pipeline run with the target untouched.
+- **After a change of the file pattern,** a loaded file whose name the new pattern does not read is in no group scoot can tell when a name part is in `group_by`. Its record stays in the list and there is no warning, also when a file under the new pattern replaces its rows. [`scoot files forget`](operations.md#loaded-files-by-hand) takes it out.
 
 ### How a CSV file is read
 

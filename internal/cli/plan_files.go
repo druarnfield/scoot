@@ -119,6 +119,13 @@ func fileReasons(set []engine.PlanFile) string {
 	words := make([]string, len(reasons))
 	for i, reason := range reasons {
 		words[i] = numtext.Grouped(count[reason]) + " " + spaced(string(reason))
+		switch {
+		case reason != engine.FileGroupReadAgain:
+		case count[reason] == 1:
+			words[i] = "1 read again with its group"
+		default:
+			words[i] = numtext.Grouped(count[reason]) + " read again with their group"
+		}
 	}
 	return strings.Join(words, ", ")
 }

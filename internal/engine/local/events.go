@@ -145,12 +145,23 @@ func filesRead(applied pipelinerun.Applied) string {
 	switch {
 	case files == nil || applied.ReadNothing:
 		return ""
-	case files.Changed == 0 && files.Loaded == 0:
+	case files.Changed == 0 && files.Loaded == 0 && files.GroupReadAgain == 0 && files.Accepted == 0:
 		return "; from " + numtext.Count(files.New, "data file")
 	}
 	said := "; " + numtext.Count(files.New, "new data file")
 	if files.Changed > 0 {
 		said += ", " + numtext.Grouped(files.Changed) + " changed"
+	}
+	if files.GroupReadAgain > 0 {
+		said += ", " + numtext.Grouped(files.GroupReadAgain) + " read again with "
+		if files.GroupReadAgain == 1 {
+			said += "its group"
+		} else {
+			said += "their group"
+		}
+	}
+	if files.Accepted > 0 {
+		said += ", " + numtext.Grouped(files.Accepted) + " accepted"
 	}
 	return said + ", " + numtext.Grouped(files.Loaded) + " left out as loaded"
 }
