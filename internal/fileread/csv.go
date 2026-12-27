@@ -44,8 +44,11 @@ func pathless(err error) error {
 	return err
 }
 
-// rangeBytes is how many bytes of a file's text one range holds.
-var rangeBytes = 1 << 20
+// rangeBytes is how many bytes of a file's text one range holds. On a runner
+// of 4 cores a file of 3,000,000 rows by 20 columns was read in 2.63 to 2.76
+// seconds at this size, 2.74 to 2.94 at a quarter of it and 2.80 to 3.13 at a
+// sixteenth (#432).
+var rangeBytes = 4 << 20
 
 // csvReader reads the files of a set one after another, each record of each
 // in the file's order, and converts every field. It is the filler of one
