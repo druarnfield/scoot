@@ -89,7 +89,7 @@ The data files one pipeline run reads for its extract: the matching files, less 
 _Avoid_: Batch, "the files" for either the matching files or the file set
 
 **Loaded file**:
-A data file that load state records as loaded into the target, by its name under the root and its content. A pipeline run leaves it out of the file set, except where the run reads every matching file.
+A data file that load state records as loaded into the target, by its name under the root and its content. A pipeline run leaves it out of the file set, except where the run reads every matching file, or where group replace reads it again to keep its group whole.
 _Avoid_: Processed file, seen file
 
 **Changed file**:
@@ -151,7 +151,7 @@ The strategy under which each row of the extract replaces the target's row with 
 _Avoid_: Upsert, sync; "merge" for adding rows without a key (that is append)
 
 **Watermark**:
-The greatest value of one declared column among the rows of the last extract that had one, from which the next extract reads on, that value included. It can go down, and a date more than a day ahead is never it. It is load state.
+The greatest value of one declared column among the rows of the last extract that had one, from which the next extract reads on, that value included. It can go down, and a date more than a day ahead is never it. It is load state. On a pipeline that reads data files the declared column is only the age of a row: nothing reads on from it, and no value is recorded.
 _Avoid_: Cursor, bookmark, high-water mark, checkpoint
 
 **Overlap**:

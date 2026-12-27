@@ -14,7 +14,7 @@ The list has no bound. Every other loader found to keep one bounds it (14 days, 
 ## Consequences
 
 - **A file replaced with the same size and modified time, and the same ETag on S3, is not noticed.** Only fetching every file on every run would show it.
-- **`append` and `merge` leave loaded files out, with nothing to declare.** `full` reads every matching file. What `group_replace` does is not decided here: a group split over two files would lose the rows of the first.
+- **`append` and `merge` leave loaded files out, with nothing to declare.** `full` reads every matching file. What `group_replace` does was not decided here, since a group split over two files would lose the rows of the first: ADR 0022 decides it.
 - **A changed file stops an `append` pipeline** before its target is touched, because the old rows are still there. `merge` reads it again whole.
 - **A new name with content already loaded is a new file.** It is loaded, and `append` warns with both names. Failing would stop honest daily snapshots.
 - **The list belongs to load state:** a table with a row for each file, written in the commit that changes the target, never pruned, and outside the retention period. It is kept under every strategy, so that it always means the files the target's rows came from.
