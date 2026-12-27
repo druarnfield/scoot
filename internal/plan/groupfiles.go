@@ -1,0 +1,81 @@
+package plan
+
+import (
+	"fmt"
+	"slices"
+
+	"github.com/druarnfield/scoot/internal/engine"
+	"github.com/druarnfield/scoot/internal/numtext"
+	"github.com/druarnfield/scoot/internal/project"
+)
+
+// Group replace over data files (ADR 0022; file sources spec #394, section
+// 15). A run replaces the rows of whole groups, so it reads every matching
+// file of each group a new or a changed file is in. File.Group says which
+// that is, and nothing here knows how it was made.
+
+// changed says a matching file's bytes are no longer those that were loaded.
+func (l LoadedFile) changed(f File) bool { return l.moved(f) && l.SHA256 != f.SHA256 }
+
+// groupsReadAgain are the groups of files a group replace pipeline reads: of
+// each matching file that is not a loaded file, or is a changed one, and has
+// settled. It is nil under any other strategy, and where every matching file
+// is read whatever its group.
+func (in Input) groupsReadAgain() map[string]bool {
+	files := in.Source.Files
+	if in.Strategy != project.StrategyGroupReplace || in.readsEveryFile() || files == nil || len(files.List) == 0 {
+		return nil
+	}
+	again := map[string]bool{}
+	for _, file := range files.Matching {
+		if loaded, known := files.List[file.Name]; !files.Settling(file) && (!known || loaded.changed(file)) {
+			again[file.Group] = true
+		}
+	}
+	return again
+}
+
+// GroupsFiles says the decision needs the group of each matching file and of
+// each loaded file that no longer matches: a group replace pipeline reads
+// some group again, and the target has loaded files. Whoever gathers the
+// facts then fills each File.Group and Files.Gone. It is asked once the files
+// of FilesToHash are hashed.
+func (in Input) GroupsFiles() bool { return len(in.groupsReadAgain()) > 0 }
+
+// againFor is why a loaded file that has not changed is read with its group.
+func againFor(loaded LoadedFile) engine.FileReason {
+	if loaded.Accepted {
+		return engine.FileAccepted
+	}
+	return engine.FileGroupReadAgain
+}
+
+// leaveGroups puts in the file set the loaded files that no longer match and
+// whose group is read again, in the order of their names.
+func (s *FileSet) leaveGroups(files *Files, again map[string]bool) {
+	for _, file := range files.Gone {
+		if again[file.Group] {
+			s.Gone = append(s.Gone, file.Name)
+			s.GoneRows += files.List[file.Name].Rows
+		}
+	}
+	slices.Sort(s.Gone)
+}
+
+// goneWarning is what plan and run say before the group of a loaded file that
+// no longer matches is replaced without it; nothing when there is none. The
+// rows it gave are not all deleted where the pipeline groups by a column of
+// the data as well: those of a group the run does not read stay.
+func (s *FileSet) goneWarning(in Input) []engine.Warning {
+	if len(s.Gone) == 0 {
+		return nil
+	}
+	files, again, gave, records := "1 loaded file no longer matches", "its group is read again without it", "it gave", "its record leaves"
+	if len(s.Gone) > 1 {
+		files = numtext.Count(len(s.Gone), "loaded file") + " no longer match"
+		again, gave, records = "their groups are read again without them", "they gave", "their records leave"
+	}
+	return []engine.Warning{{Code: engine.WarnLoadedFilesGone, Message: fmt.Sprintf(
+		"%s %s, and %s: %s; of the %s %s, those in a group this run replaces are deleted from %s and will not come back, and %s the list of loaded files",
+		files, in.Source.Files.Pattern, again, shown(s.Gone), numtext.Count(s.GoneRows, "row"), gave, in.Target.Name, records)}}
+}

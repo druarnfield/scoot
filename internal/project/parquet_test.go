@@ -68,9 +68,8 @@ func TestAPipelineThatReadsParquetFiles(t *testing.T) {
 			strings.Replace(shareEvents, "events-*", "events-{month}", 1) + "columns:\n  month: int\n  source_row: {from: row_number}\n",
 			[]string{":7: columns: every column listed is a file column, and where columns is given it is every column the pipeline loads: list the columns of the data too, each of which may be its name alone"},
 		},
-		"a strategy that is not built for data files": {
-			strings.Replace(shareEvents, "strategy: full", "strategy: group_replace\ngroup_by: [id]", 1),
-			[]string{":5: strategy: group_replace is not yet built for a pipeline that reads data files"},
+		"group_replace": {
+			strings.Replace(shareEvents, "strategy: full", "strategy: group_replace\ngroup_by: [id]", 1), nil,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

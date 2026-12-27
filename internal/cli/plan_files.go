@@ -24,13 +24,15 @@ const (
 const strategyAppend = "append"
 
 // planFilesNote is the note on a file pipeline's one row: how much of what
-// matches a run would read, what it leaves out as loaded, and what was
-// listed.
+// matches a run would read, what it leaves out as loaded or still settling,
+// and what was listed.
 func planFilesNote(files engine.PlanFiles) string {
 	var note string
 	switch {
 	case files.Matched == 0:
 		note = "no matching file: a run changes nothing"
+	case len(files.FileSet) == 0 && files.Settling > 0:
+		note = numtext.NoSettledFile(files.Loaded, files.Settling) + ", and a run changes nothing"
 	case len(files.FileSet) == 0 && files.Loaded == 1:
 		note = "no new data file: the 1 matching file is loaded, and a run changes nothing"
 	case len(files.FileSet) == 0:
@@ -39,6 +41,9 @@ func planFilesNote(files engine.PlanFiles) string {
 		note = fmt.Sprintf("%s of %s: %s", numtext.Grouped(len(files.FileSet)), numtext.Count(files.Matched, "matching file"), fileReasons(files.FileSet))
 		if files.Loaded > 0 {
 			note += "; " + numtext.Grouped(files.Loaded) + " left out as loaded"
+		}
+		if files.Settling > 0 {
+			note += "; " + numtext.Grouped(files.Settling) + " left as still settling"
 		}
 	}
 	return note + "; " + numtext.Count(files.Listed, "name") + " listed" + hiddenFiles(files)
@@ -51,12 +56,17 @@ func hiddenFiles(files engine.PlanFiles) string {
 	return ", " + numtext.Grouped(files.Hidden) + " passed over as hidden"
 }
 
-// loadedFiles counts the matching files a run would leave out as loaded.
-func loadedFiles(files engine.PlanFiles) string {
-	if files.Loaded == 0 {
-		return ""
+// filesLeft counts the matching files a run would leave out: those that are
+// loaded, and those still within their settling time.
+func filesLeft(files engine.PlanFiles) string {
+	var left string
+	if files.Loaded > 0 {
+		left += ", " + numtext.Grouped(files.Loaded) + " left out as loaded"
 	}
-	return ", " + numtext.Grouped(files.Loaded) + " left out as loaded"
+	if files.Settling > 0 {
+		left += ", " + numtext.Grouped(files.Settling) + " left as still settling"
+	}
+	return left
 }
 
 // planFilesRead is the line of a plan's header that says which data files it
@@ -119,6 +129,13 @@ func fileReasons(set []engine.PlanFile) string {
 	words := make([]string, len(reasons))
 	for i, reason := range reasons {
 		words[i] = numtext.Grouped(count[reason]) + " " + spaced(string(reason))
+		switch {
+		case reason != engine.FileGroupReadAgain:
+		case count[reason] == 1:
+			words[i] = "1 read again with its group"
+		default:
+			words[i] = numtext.Grouped(count[reason]) + " read again with their group"
+		}
 	}
 	return strings.Join(words, ", ")
 }
@@ -131,7 +148,7 @@ func planFiles(b *strings.Builder, files engine.PlanFiles) {
 	if files.Matched > 0 {
 		matched = numtext.Grouped(files.Matched)
 	}
-	fmt.Fprintf(b, "    files: %s listed, %s matched%s%s\n", numtext.Count(files.Listed, "name"), matched, hiddenFiles(files), loadedFiles(files))
+	fmt.Fprintf(b, "    files: %s listed, %s matched%s%s\n", numtext.Count(files.Listed, "name"), matched, hiddenFiles(files), filesLeft(files))
 	set := files.FileSet
 	if len(set) == 0 {
 		return

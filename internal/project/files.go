@@ -32,6 +32,7 @@ func (c check) fileKeys(file *PipelineFile, kind string) {
 	}
 	c.exactlyOne(&file.Fields, "", readKeys)
 	c.filePattern(file)
+	c.settledFor(file)
 	c.format(file)
 }
 
@@ -101,25 +102,15 @@ func (c check) noFiles(file *PipelineFile, source *Source) {
 		c.add(file.At("files"), "files: only a file source takes files, and %s is of type %s", source.Name, source.Type)
 		return
 	}
-	for _, key := range []string{"format", "except", "no_files", "csv"} {
+	for _, key := range []string{"format", "except", "no_files", "settled_for", "csv"} {
 		if file.seen[key] {
 			c.add(file.At(key), "%[1]s: only a pipeline that gives files takes %[1]s", key)
 		}
 	}
 }
 
-// fileStrategies are the strategies built for a pipeline that reads data
-// files: full reads every matching file, append leaves the loaded files out,
-// and merge reads a changed file again as well. group_replace over a file set
-// is not yet built.
-var fileStrategies = []string{StrategyFull, StrategyAppend, StrategyMerge}
-
 // fileStrategy checks the strategy of a pipeline that reads data files.
 func (c check) fileStrategy(file *PipelineFile) {
-	if file.Has("strategy") && slices.Contains(strategies, file.Strategy) && !slices.Contains(fileStrategies, file.Strategy) {
-		c.add(file.At("strategy"), "strategy: %s is not yet built for a pipeline that reads data files: only %s are", file.Strategy, keyList(fileStrategies))
-		return
-	}
 	if file.seen["overlap"] && file.Strategy == StrategyMerge {
 		// The other rules of an overlap would ask for what it cannot use.
 		c.add(file.At("overlap"), "overlap: a pipeline that reads data files takes no overlap: its watermark is only the age of a row and limits nothing, so there is nothing to count back from")
