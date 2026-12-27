@@ -157,9 +157,15 @@ func (d *Database) connect(ctx context.Context, open opener) (err error) {
 // address is the server as a message names it.
 func (d *Database) address() string { return fmt.Sprintf("%s:%d", d.cfg.Host, d.cfg.Port) }
 
+// closeWait is how long Close waits for the server to answer the driver's
+// goodbye. The driver itself waits for ever.
+const closeWait = 2 * time.Second
+
 // Close closes the connection. A statement still on it, whose driver has
-// not come back from the server, has its socket closed under it first.
-// Closing a nil Database does nothing.
+// not come back from the server, has its socket closed under it first. With
+// none on it the driver logs off, and a server that does not answer that in
+// closeWait has the socket closed too: a server ends the session of a
+// connection that is gone. Closing a nil Database does nothing.
 func (d *Database) Close() {
 	if d == nil {
 		return
@@ -170,6 +176,7 @@ func (d *Database) Close() {
 	}
 	defer d.mu.Unlock()
 	if d.conn != nil {
+		defer time.AfterFunc(closeWait, d.socket.cut).Stop()
 		_ = d.conn.Close()
 		d.conn = nil
 	}
