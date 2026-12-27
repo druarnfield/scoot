@@ -162,6 +162,17 @@ func StartLoadedFiles(ctx context.Context, r mssql.Executor, project, target, pi
 	return writeLoadState(ctx, r, project, target, pipeline, runID, kindLoadedFiles, FilesSourceFormat, document)
 }
 
+// ReplaceFilesSource writes the record beside a target's list of loaded files
+// in place of the one that is there, and leaves the target's other load state
+// alone. It is run as RecordLoadedFiles is.
+func ReplaceFilesSource(ctx context.Context, r mssql.Executor, project, target, pipeline, runID string, files FilesSource) error {
+	if _, err := r.Exec(ctx, fmt.Sprintf("DELETE s FROM _scoot.load_state AS s WITH (INDEX (pk_scoot_load_state)) WHERE s.project = %s AND s.target = %s AND s.kind = %s",
+		lit(project), lit(strings.ToLower(target)), lit(kindLoadedFiles))); err != nil {
+		return err
+	}
+	return StartLoadedFiles(ctx, r, project, target, pipeline, runID, files)
+}
+
 func writeLoadState(ctx context.Context, r mssql.Executor, project, target, pipeline, runID, kind string, format int, document string) error {
 	_, err := r.Exec(ctx, fmt.Sprintf(`INSERT INTO _scoot.load_state (project, target, kind, format, document, pipeline, run_id, written_at)
 VALUES (%s, %s, %s, %d, %s, %s, %s, SYSUTCDATETIME())`,

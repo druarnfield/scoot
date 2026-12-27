@@ -445,7 +445,7 @@ Each range is from the least to the most of all rounds. Take both tables as a gu
 
 ### Reread
 
-`--reread` reads every row again and discards nothing. Under merge it passes over the recorded watermark, which is how to load rows that a watermark missed. Under `full` and `group_replace` every run reads every row already, and it changes nothing there. A run that selects an `append` pipeline is refused as a whole, because its rows would be loaded twice, and so is `--reread` with `--full-refresh`. A `protected: true` pipeline is reread like any other. Under a merge with a watermark, [`--reread-from <value>`](operations.md#reading-again-from-a-value) reads again only from that value on, for one pipeline. [When to use it, and what to know](operations.md#reading-every-row-again).
+`--reread` reads every row again and discards nothing. Under merge it passes over the recorded watermark, which is how to load rows that a watermark missed. Under `full` and `group_replace` every run of a table or a query reads every row already, and it changes nothing there. A `merge` or a `group_replace` over [data files](#files) reads every matching file under it, those already loaded too ([what to know](operations.md#reading-data-files-again)). A run that selects an `append` pipeline is refused as a whole, because its rows would be loaded twice, and so is `--reread` with `--full-refresh`. A `protected: true` pipeline is reread like any other. Under a merge with a watermark, [`--reread-from <value>`](operations.md#reading-again-from-a-value) reads again only from that value on, for one pipeline. [When to use it, and what to know](operations.md#reading-every-row-again).
 
 ### Sweep
 
@@ -808,6 +808,10 @@ A folder that gains a file a day needs nothing declared: under `strategy: append
 - **A loaded file that is gone from the source changes nothing.** Its rows and its place in the list stay, so a file put back does not load twice.
 - **`full` reads every matching file on every run** and makes them the whole list. So does `--full-refresh` of an `append` or a `merge` pipeline: the target then holds the rows of the files that match now.
 - **A run with nothing new succeeds, changes nothing and creates no target.** Its closing line says that the matching files are loaded already, or how many are [still settling](#a-file-still-being-written). `no_files: ok` is only for the case where nothing matches at all.
+- **A new column does not read loaded files again.** It is added to the target, and their rows stay NULL there: `plan` and the run warn (`loaded_files_lack_column`). `--reread` fills them under `merge` and `group_replace`, and `--full-refresh` under `append`.
+- **Another `format`, block or `columns` counts for the files read from then on.** Loaded files keep the rows they were read with, and the next run warns once (`reading_changed`). Another `files` pattern, or another name for the source, changes nothing of what is loaded.
+- **The files may move.** After the source's kind, host or root changes the next run warns (`root_moved`) and hashes every matching file once: under the same names they are still loaded files. Under `append` a loaded file that has another name after the move stops the run (`loaded_file_renamed`). [What to do then](operations.md#file-sources).
+- **A full refresh loses the rows of files that are gone.** `plan` and the run warn first, with the files and their rows (`loaded_files_gone`).
 - **The list is never cut short.** It has no age limit and no size limit, and the retention period of the run record does not touch it.
 - **A file that changes while scoot reads it fails the pipeline run** with the target untouched: its size and modified time must be the same after the read as before the hash. Run again once the file is whole.
 

@@ -323,7 +323,8 @@ func (r *run) stages(ctx context.Context) *failure {
 		return nil
 	}
 	if decision.ReadsNothing {
-		return r.readNothing(ctx, control, facts.Input.Target.Rows, decision.Files)
+		r.sayDecided(facts.Input, decision)
+		return r.readNothing(ctx, control, facts, decision.Files)
 	}
 	if set := decision.Files; set != nil {
 		if err := facts.ReadFiles(set.Names()); err != nil {
@@ -375,17 +376,7 @@ func (r *run) stages(ctx context.Context) *failure {
 		// Best effort: the stage table goes with the DuckDB if this fails.
 		_, _ = r.DB.ExecContext(context.WithoutCancel(ctx), "DROP TABLE IF EXISTS "+sqltext.DuckName(stage))
 	}()
-	// Where a merge starts to read, and a warning when that is not where the
-	// author would expect it.
-	for _, w := range decision.Warnings {
-		r.warnOf(w.Code, "%s", w.Message)
-	}
-	if decision.Reread != "" {
-		r.say(engine.LevelInfo, "%s", decision.Reread)
-	}
-	if decision.Sweep != nil {
-		r.say(engine.LevelInfo, "%s", decision.Sweep.Says(facts.Input, decision.Watermark))
-	}
+	r.sayDecided(facts.Input, decision)
 	// Recorded before a row is read, so that it stays however this ends.
 	if r.Pipeline.File.Strategy == project.StrategyMerge {
 		var from *string
@@ -714,12 +705,29 @@ func (r *run) commit(ctx context.Context, control *mssql.Tx, err error) *failure
 	return nil
 }
 
+// sayDecided logs what the decision has to say before a row is read: where a
+// merge starts to read, and a warning when that is not where the author would
+// expect it.
+func (r *run) sayDecided(in plan.Input, decision plan.Decision) {
+	for _, w := range decision.Warnings {
+		r.warnOf(w.Code, "%s", w.Message)
+	}
+	if decision.Reread != "" {
+		r.say(engine.LevelInfo, "%s", decision.Reread)
+	}
+	if decision.Sweep != nil {
+		r.say(engine.LevelInfo, "%s", decision.Sweep.Says(in, decision.Watermark))
+	}
+}
+
 // readNothing ends a pipeline run whose file set is empty where that is no
 // failure: it succeeds, and records that. The target, its row and its load
-// state stay as they are, and none is created; only the listing of a loaded
-// file that moved while its bytes did not is written to the list. held is how
-// many rows the target holds, nil when it is not known.
-func (r *run) readNothing(ctx context.Context, control *mssql.Tx, held *int64, set *plan.FileSet) *failure {
+// state stay as they are, and none is created, but for two things of a list
+// that is there: the listing of a loaded file that moved while its bytes did
+// not, and the record beside the list where the source moved or its files are
+// read another way, so that the run's warning is given once.
+func (r *run) readNothing(ctx context.Context, control *mssql.Tx, facts Facts, set *plan.FileSet) *failure {
+	held, files := facts.Input.Target.Rows, facts.Input.Source.Files
 	if err := state.HoldVersion(ctx, control, r.LockWait); err != nil {
 		return r.versionFailure(err)
 	}
@@ -731,6 +739,9 @@ func (r *run) readNothing(ctx context.Context, control *mssql.Tx, held *int64, s
 	err := state.Succeed(ctx, control, r.RunID, r.Pipeline.Name, state.Success{TotalRows: held, Files: r.filesRead()})
 	if err == nil && set != nil && len(set.Relisted) > 0 {
 		err = state.RecordLoadedFiles(ctx, control, r.Project, r.Target.Key(), r.Pipeline.Name, r.RunID, filesLoaded(set, nil))
+	}
+	if err == nil && files != nil && files.RecordsAnew() {
+		err = state.ReplaceFilesSource(ctx, control, r.Project, r.Target.Key(), r.Pipeline.Name, r.RunID, *r.filesSource(facts.Address))
 	}
 	if f := r.commit(ctx, control, err); f != nil {
 		return f
@@ -751,6 +762,8 @@ type FilesApplied struct {
 	// GroupReadAgain are the loaded files read again with their group, and
 	// Accepted those of them that were accepted files.
 	GroupReadAgain, Accepted int
+	// Reread are the loaded files a reread read.
+	Reread int
 }
 
 func filesApplied(files *plan.Files, set *plan.FileSet) *FilesApplied {
@@ -764,6 +777,8 @@ func filesApplied(files *plan.Files, set *plan.FileSet) *FilesApplied {
 			out.Changed++
 		case file.Reason == engine.FileGroupReadAgain:
 			out.GroupReadAgain++
+		case file.Reason == engine.FileReread:
+			out.Reread++
 		case file.Reason == engine.FileAccepted && !set.Replaces:
 			out.Accepted++
 		default:

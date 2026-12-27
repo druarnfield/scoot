@@ -282,7 +282,7 @@ An example, whose `reading` is what that command prints:
 }
 ```
 
-Nothing compares `kind`, `host`, `root` or `reading` with the pipeline yet. A later format also needs a new schema version (rule 1), its own section here, a case in `ReadFilesSource` (`internal/state/loaded_files.go`) beside those of the older ones, and a saved document in `internal/state/testdata/load_state`, written by hand from its section. Once a release has written a format, neither its section nor its saved documents are edited.
+A run compares them with the pipeline as text. Another `kind`, `host` or `root` has it hash every matching file (`root_moved`), and another `reading` has it warn (`reading_changed`). So a change to how `reading` is worked out, or to how a root is written, makes every file pipeline warn once after an upgrade. The run that warned writes the record anew when it succeeds, one that read no file too. A later format also needs a new schema version (rule 1), its own section here, a case in `ReadFilesSource` (`internal/state/loaded_files.go`) beside those of the older ones, and a saved document in `internal/state/testdata/load_state`, written by hand from its section. Once a release has written a format, neither its section nor its saved documents are edited.
 
 ## What holds this
 

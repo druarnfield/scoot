@@ -80,7 +80,7 @@ func planFilesRead(pipelines []engine.PipelinePlan) string {
 			f := p.Files.Fetched
 			read, size, compared, hashed = read+f.Files, size+f.Bytes, compared+f.Compared, hashed+f.Hashed
 		}
-		appends = appends || readsFiles(p) && p.Strategy == strategyAppend
+		appends = appends || readsFiles(p) && p.Strategy == strategyAppend && !lookedForContent(p)
 	}
 	const cannot = "it cannot show a header that lacks a column or a value that does not fit: scoot preview PIPELINE does.\n"
 	var said string
@@ -114,6 +114,14 @@ func planFilesRead(pipelines []engine.PipelinePlan) string {
 		said += "A plan does not look for loaded content under a new name: a run of an append pipeline warns of it.\n"
 	}
 	return said
+}
+
+// lookedForContent says a plan looked for loaded content under a new name in
+// an append pipeline's files: it does once after the source moved, when every
+// matching file is hashed.
+func lookedForContent(p engine.PipelinePlan) bool {
+	return p.Block != nil && p.Block.Code == engine.BlockLoadedFileRenamed ||
+		slices.ContainsFunc(p.Warnings, func(w engine.Warning) bool { return w.Code == engine.WarnRootMoved })
 }
 
 // fileReasons counts the data files of a file set by why each is in it, in
