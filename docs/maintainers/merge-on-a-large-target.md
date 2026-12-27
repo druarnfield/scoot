@@ -1,6 +1,6 @@
 # Merge on a large target
 
-For the contributor who changes how a merge works, or the advice about it. It says what a merge into ten million rows takes beside `full`, what the indexes at the target and at the source are worth, and how to measure again. [What a sweep takes](#a-sweep-of-ten-million-rows) on such a target is here too. The authoring guide's advice [on merge](../authoring.md#when-merge-is-worth-it-and-which-indexes-to-have) and [on a sweep](../authoring.md#when-a-sweep-is-worth-it-and-which-index-serves-it) rests on these figures: change them together (#299, #331).
+For the contributor who changes how a merge works, or the advice about it. It says what a merge into ten million rows takes beside `full`, what the indexes at the target and at the source are worth, and how to measure again. [What a sweep takes](#a-sweep-of-ten-million-rows) on such a target is here too. The authoring guide's advice [on merge](../authoring.md#when-merge-is-worth-it-and-which-indexes-to-have) and [on a sweep](../authoring.md#when-a-sweep-is-worth-it-and-which-index-serves-it) rests on these figures: change them together (#299, #331, #368).
 
 ## What the figures say
 
@@ -11,6 +11,7 @@ For the contributor who changes how a merge works, or the advice about it. It sa
 - **With a key of text, the test for keys that are only alike takes nearly half the run** at 10% with an index on the key. It comes before the lock.
 - **A source's index on the watermark is used at 0.1%,** and beyond that only by Oracle, for rows that lie together.
 - **A sweep of ten million rows that finds nothing took about half a minute to two minutes,** as long as `full`, and locked the target about as briefly as an ordinary run. Rows missing all over the table took 4 to 6 minutes. [All of what the sweep's figures say](#what-the-large-measurement-says)
+- **With the source on another server and wide rows, a sweep took a fifth to a quarter of the time of `full`.** With narrow rows it gained little. [What the measurement across servers says](#what-the-measurement-across-servers-says)
 
 ## Measuring
 
@@ -288,12 +289,12 @@ The pages grow with the square of the rows: at ten million they would be 400 tim
 
 ## A sweep of ten million rows
 
-Measured with [`make measure-sweep-large`](#measuring-a-sweep) for #331, on commit `5d4b3cc`: two of its six targets, every case, both kinds of source, the key table, its log and `full`. **The other four targets and the rereads were not run**, and stand under [What was not measured](#what-was-not-measured).
+Measured with [`make measure-sweep-large`](#measuring-a-sweep) for #331, on commit `5d4b3cc`: two of its six targets, every case, both kinds of source, the key table, its log and `full`. Source and target were on one server; [with the source on another](#a-sweep-across-servers) it was measured for #368. **The other four targets were not run**, and stand under [What was not measured](#what-was-not-measured).
 
 ### What the large measurement says
 
 - **A sweep that finds nothing took 36 to 110 seconds, a run without one 4 to 8.** Most of it is the comparison. The rows missing in 200 places, or gone from the source, cost no more than that.
-- **`full` took 48 to 92 seconds.** With source and target on one server a sweep is therefore no quicker than reading everything. What it saves the source is the read of every column, and it keeps the rows the source no longer has.
+- **`full` took 48 to 92 seconds.** With source and target on one server a sweep is therefore no quicker than reading everything; [across a network](#a-sweep-across-servers) it depends on how wide the rows are. What it saves the source is the read of every column, and it keeps the rows the source no longer has.
 - **Rows missing all over the table took 223 to 386 seconds, 0.1% as long as 1%.** The 200 ranges take in nearly the whole source. The delete of the rows the target already holds takes 79 to 171 seconds of it, and wrote 2.5 GB to the target's log.
 - **The lock is that of a merge of the same rows,** within the spread: 2.4 to 14 seconds for 1% missing together, against 3.1 to 13.
 - **200 ranges use the source's index on the watermark, on SQL Server and on Oracle.** Without one, SQL Server took 9 to 18 seconds for them and Oracle 75 to 82, against 1 to 3 for one range. With one, 200 ranges took SQL Server 1.4 to 2.1 seconds and Oracle 3 to 21.
@@ -434,7 +435,7 @@ Scoot's own statements with 1% changed together. The index is a clustered one on
 
 ### A reread beside it, of a million rows only
 
-One round, so a direction and no figure. **A reread was not measured at ten million rows.**
+One round, so a direction and no figure. At five and ten million rows a reread was measured [with the source on another server](#a-sweep-across-servers).
 
 | Key and target | Found | Reread | Locked | Whole run |
 |---|---|---|---|---|
@@ -444,6 +445,92 @@ One round, so a direction and no figure. **A reread was not measured at ten mill
 | | 1% missing scattered | Every row | 32.8 | 52.0 |
 
 A sweep of 1% missing together locked the same targets for 0.3 and 0.9 seconds and took 7.5 and 13.8 in all. `full` took 5.7 to 8.6.
+
+## A sweep across servers
+
+Measured with [`make measure-sweep-dev-servers`](#measuring-a-sweep-across-servers) for #368, on commit `ff8acdc`: a sweep, a reread and `full` with the source on another server than the target, from SQL Server and from Oracle, with narrow rows and with wide ones.
+
+### What the measurement across servers says
+
+- **With wide rows from SQL Server a sweep took 47 to 71 seconds where `full` took 260,** unless the missing rows were scattered. It moved 0.1 to 0.2 GB from the source, against 10.2.
+- **With narrow rows from SQL Server it gained little:** 37 to 43 seconds with nothing missing, against 47 to 52 for `full`, and nothing with 1% missing together. The key read is not what it costs, at 3 of those seconds. The comparison on the target is, at 24 to 30.
+- **From Oracle it gained less,** a fifth with narrow rows and between a quarter and a half with wide ones, because [Oracle's reads waited for round trips](#where-the-time-goes-across-servers).
+- **Rows missing all over the table took 1.6 to 2.3 times as long as `full`,** from both sources. The sweep then reads nearly every row, and wrote 2.5 to 11 GB to the target's log.
+- **A reread locked the target for 32 to 237 seconds, and the sweep of the same rows for 0.5 to 1.5.** As a whole the reread was slower too, but for narrow rows from Oracle: it reads half the rows, and so makes half the round trips.
+- **Scoot ran at neither server, so `full` crossed the internet twice.** With scoot beside the target its load would not. For wide rows from SQL Server that changes nothing: the read alone took 138 seconds, longer than the whole sweep. For narrow ones it does: the read alone took 25, less than a sweep.
+
+### How it was made
+
+- **On 27 December 2026, from 15:32 to 18:04.** Three rounds for narrow rows from SQL Server, with the least and the most in brackets. **One round for each of the others: compare two of their times only where they are far apart.**
+- **The servers** are the [dev servers](../agents/dev-servers.md) on Azure: the target a SQL Server 2022 with 8 virtual processors and 32 GB of memory, of which SQL Server may have 28; the SQL Server source the same with 4 and 16; and Oracle Free 26ai, which uses 2 threads and 2 GB whatever its server has. **Take Oracle's figures as a floor.**
+- **Scoot ran on the dev machine** of the other measurements, about 15 ms from the servers. **Every row read crossed the internet to it, and every row loaded crossed it again to the target.** The link carried 74 to 92 MB a second from SQL Server and 86 to 107 to the target.
+- **The rows** are the orders of the other measurements, ten million narrow ones of about 170 bytes, and five million wide ones of about 1,100. Wide rows stop at five million because of Oracle Free's 12 GB. The target is a heap with a key of whole numbers, 1.5 and 5.4 GB from SQL Server and 2.3 and 12.7 GB from Oracle. The source has an index with the watermark and the key.
+- **Nothing of the target or the source was in memory** at the start of a run, as in the other measurements. The target read its disk at about 160 MB a second.
+- **How busy the dev machine was,** once a minute, of 16 processors: its load average was 4.2 in the middle and 21 at most, and over 9 only while tables were made and in the first runs, which are not counted. The databases' containers on it used 0.7 of a processor in the middle. A test loop for #360 ran on them at the start.
+
+### Whole runs across servers
+
+| Source and rows | Case | Whole run | Target locked | From the source | To the target |
+|---|---|---|---|---|---|
+| SQL Server, 10 million narrow | `full` | 52.19 (46.77 to 52.31) | 0.107 (0.089 to 0.113) | 2.2 GB | 2.3 GB |
+| | An ordinary run | 20.38 (14.51 to 20.71) | 0.446 (0.377 to 0.446) | 2 MB | 3 MB |
+| | Nothing missing | 41.95 (37.41 to 42.62) | 0.419 (0.414 to 0.461) | 0.17 GB | 0.27 GB |
+| | 1% missing together | 49.13 (45.35 to 49.83) | 0.585 (0.495 to 0.596) | 0.19 GB | 0.30 GB |
+| | 1% missing scattered | 120.19 (119.47 to 133.39) | 0.660 (0.599 to 0.690) | 2.4 GB | 2.8 GB |
+| | 1% missing together, a reread from there on | 57.01 (56.27 to 68.85) | 31.89 (31.56 to 31.99) | 1.1 GB | 1.2 GB |
+| SQL Server, 5 million wide | `full` | 259.9 | 0.150 | 10.2 GB | 10.2 GB |
+| | An ordinary run | 37.5 | 0.340 | 10 MB | 11 MB |
+| | Nothing missing | 47.3 | 0.330 | 0.10 GB | 0.15 GB |
+| | 1% missing together | 70.8 | 0.688 | 0.20 GB | 0.25 GB |
+| | 1% missing scattered | 404.5 | 0.924 | 10.2 GB | 10.4 GB |
+| | 1% missing together, a reread from there on | 218.8 | 105.2 | 5.1 GB | 5.1 GB |
+| Oracle, 10 million narrow | `full` | 255.5 | 0.089 | 1.4 GB | 2.4 GB |
+| | An ordinary run | 16.6 | 0.419 | 1 MB | 3 MB |
+| | Nothing missing | 201.5 | 0.405 | 0.15 GB | 0.27 GB |
+| | 1% missing together | 204.5 | 0.640 | 0.16 GB | 0.29 GB |
+| | 1% missing scattered | 543.0 | 0.710 | 1.5 GB | 2.8 GB |
+| | 1% missing together, a reread from there on | 170.4 | 46.9 | 0.70 GB | 1.2 GB |
+| Oracle, 5 million wide | `full` | 332.7 | 0.094 | 5.2 GB | 10.3 GB |
+| | An ordinary run | 81.8 | 0.716 | 5 MB | 11 MB |
+| | Nothing missing | 177.8 | 0.704 | 0.08 GB | 0.14 GB |
+| | 1% missing together | 253.0 | 1.46 | 0.13 GB | 0.25 GB |
+| | 1% missing scattered | 761.8 | 2.93 | 5.3 GB | 10.4 GB |
+| | 1% missing together, a reread from there on | 381.3 | 237.5 | 2.6 GB | 5.1 GB |
+
+### Where the time goes across servers
+
+The parts of the runs above, in seconds. "Read" is the ordinary read with the ranges beside it, and for `full` and a reread all they read.
+
+| Source and rows | Case | Key read | Key table filled | Comparison | Read | Load | of it the delete of what is held |
+|---|---|---|---|---|---|---|---|
+| SQL Server, narrow | `full` | - | - | - | 25.09 (24.45 to 29.63) | 21.55 (21.31 to 25.80) | - |
+| | Nothing missing | 2.82 (2.62 to 2.85) | 2.70 (2.64 to 2.72) | 28.80 (23.83 to 28.84) | 3.82 (3.74 to 3.83) | 0.94 (0.71 to 1.11) | - |
+| | 1% missing together | 3.41 (2.76 to 3.71) | 2.70 (2.66 to 2.82) | 29.69 (24.61 to 29.78) | 9.24 (9.21 to 9.28) | 1.55 (1.52 to 1.58) | 0.438 (0.399 to 0.443) |
+| | 1% missing scattered | 2.61 (2.52 to 2.62) | 2.66 (2.66 to 2.92) | 29.68 (24.77 to 29.93) | 28.42 (27.61 to 28.53) | 52.22 (51.23 to 70.52) | 26.88 (26.60 to 44.60) |
+| | A reread | - | - | - | 13.55 (12.01 to 16.66) | 11.45 (11.08 to 18.86) | - |
+| SQL Server, wide | `full` | - | - | - | 137.9 | 118.3 | - |
+| | Nothing missing | 1.6 | 1.4 | 39.0 | 1.9 | 0.9 | - |
+| | 1% missing together | 2.4 | 1.5 | 42.0 | 19.5 | 2.3 | 0.3 |
+| | 1% missing scattered | 1.8 | 1.6 | 42.3 | 139.8 | 212.6 | 92.4 |
+| | A reread | - | - | - | 54.3 | 57.9 | - |
+| Oracle, narrow | `full` | - | - | - | 230.0 | 23.3 | - |
+| | Nothing missing | 164.5 | 2.7 | 28.7 | 0.7 | 1.3 | - |
+| | 1% missing together | 162.6 | 2.9 | 29.8 | 3.4 | 1.8 | 0.4 |
+| | 1% missing scattered | 160.2 | 2.6 | 29.7 | 256.4 | 87.9 | 62.4 |
+| | A reread | - | - | - | 108.8 | 13.4 | - |
+| Oracle, wide | `full` | - | - | - | 216.5 | 112.2 | - |
+| | Nothing missing | 87.1 | 1.4 | 84.2 | 0.7 | 1.0 | - |
+| | 1% missing together | 93.8 | 1.4 | 90.6 | 58.4 | 2.4 | 0.4 |
+| | 1% missing scattered | 87.9 | 1.4 | 91.6 | 173.6 | 398.0 | 290.2 |
+| | A reread | - | - | - | 87.4 | 54.6 | - |
+
+- **Oracle's reads waited for round trips, not for Oracle.** Scoot has Oracle send 1,000 rows at a time, so ten million rows are ten thousand trips, at about 16 ms each. Of the key read's 164 seconds Oracle itself worked 1.7. A sweep saves columns and not rows, so its key read makes as many trips as the read of `full`, and took 0.4 to 0.7 of its time. **An Oracle close to scoot should not show this; that was not tried.**
+- **`full` and the load wait for the network.** Both SQL Servers waited for scoot to take or send rows (`ASYNC_NETWORK_IO`) and for little else.
+- **The comparison is the largest part of a sweep from SQL Server.** It reads the whole target from disk (`PAGEIOLATCH_SH`), so it grows with the width of the rows. An ordinary run reads the target too, to count late rows, which is most of its time here. A target already in memory would take less of both.
+- **The comparison took 4.7 GB of memory at ten million rows** and wrote up to 0.65 GB to tempdb. At five million it took 3.2 GB and wrote nothing there.
+- **The lock of a reread is its delete and its insert:** 27 and 5 seconds with narrow rows from SQL Server, 197 and 40 with wide ones from Oracle.
+- **What each run wrote to the target's log:** a sweep of 1% scattered 2.5 and 5.9 GB from SQL Server, narrow and wide, and 3.4 and 11 GB from Oracle. A reread wrote 1.2 to 5.3 GB, `full` at most 0.16 GB, and every other sweep at most 17 MB.
+- **The plans were those of the other measurements:** a scan of the source's index for the key read, and two scans of the target for the comparison. For the range of 1% together SQL Server scanned the table with narrow rows and used the index with wide ones. Oracle used the index for both, which with wide rows took it 57 seconds for 50,000 rows.
 
 ## Measuring a sweep
 
@@ -471,10 +558,18 @@ The key table's size and what is written to the log are read from the target's d
 ## Measuring a sweep across servers
 
 ```sh
-make measure-sweep-dev-servers ROWS=10000000 ORACLE_WIDE_ROWS=5000000 ROUNDS=3 MEASURE_LIMIT=6h
+make measure-sweep-dev-servers ROWS=10000000 WIDE_ROWS=5000000 ROUNDS=1 MEASURE_LIMIT=4h
 ```
 
 It runs scoot on this machine, with the source and the target each on a [dev server](../agents/dev-servers.md), which must be running. Without variables it is the trial: a million rows, each case once, and it stops by itself after 30 minutes. `make measure-sweep-far` runs the same on the test databases, to try the harness on 20,000 rows. No test run includes either.
+
+[The figures above](#a-sweep-across-servers) were made by three commands, one after the other, which took 24, 30 and 97 minutes. 100 GB left Azure and 131 GB went to it:
+
+```sh
+make measure-sweep-dev-servers PARTS='mssql/narrow' ROWS=10000000 ROUNDS=3 MEASURE_LIMIT=90m
+make measure-sweep-dev-servers PARTS='mssql/wide' ROWS=10000000 WIDE_ROWS=5000000 MEASURE_LIMIT=75m
+make measure-sweep-dev-servers PARTS='oracle/.*' ROWS=10000000 WIDE_ROWS=5000000 MEASURE_LIMIT=150m
+```
 
 | Variable | Default | |
 |---|---|---|
@@ -494,8 +589,11 @@ It runs scoot on this machine, with the source and the target each on a [dev ser
 ## What was not measured
 
 - **A sweep of ten million rows on four of the six targets:** an index on a key of whole numbers, a heap with a key of text, and an index that starts with the date with either key. The last was not measured at any size with more than one round.
-- **A reread of ten million rows,** and so its lock beside a sweep's.
-- **A whole sweep from Oracle or of a query.** Only its two reads of the source were timed.
+- **A sweep across servers more than once,** but for narrow rows from SQL Server, and on any target but a heap with a key of whole numbers.
+- **Wide rows at ten million.** They were measured at five.
+- **Scoot beside its target, or an Oracle close to scoot.** Both would change the figures across servers.
+- **A reread of every row at ten million,** and any reread with source and target on one server above a million. The rereads across servers start at the middle of the table.
+- **A whole sweep of a query.** Only its two reads of the source were timed.
 - **A sweep in which the comparison has less than 2.6 GB of memory,** or a table so large that it writes much more to tempdb.
 - **A sweep that writes 2.5 GB to the log in `FULL` recovery.**
 - **A target larger than the server's memory.** This one is about 1.5 GB, so it fits.
@@ -503,4 +601,4 @@ It runs scoot on this machine, with the source and the target each on a [dev ser
 - **The two tests on a heap and on an index that starts with the date,** with 16 GB.
 - **A key of text under `duplicate_keys: newest`,** with 16 GB, and so what the test for a key written in two ways costs (#305). The attempt with 3 GB did not finish.
 - **`duplicate_keys: newest` more than once,** or with fewer rows than all of them.
-- **A source on another server, readers at work on the target,** and a merge into a database in `FULL` recovery.
+- **A plain merge from a source on another server, readers at work on the target,** and a merge into a database in `FULL` recovery.

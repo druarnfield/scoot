@@ -107,6 +107,7 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 			"each target":          {"Heap", "Index on the key", "Index on the date, then the key"},
 			"each source":          {"### SQL Server", "### Oracle", "nullable", "NOT NULL"},
 			"what was not covered": {"## What was not measured"},
+			"a sweep's source":     {"make measure-sweep-dev-servers", "crossed the internet", "waited for round trips", "Take Oracle's figures as a floor"},
 		}},
 		{"README.md", map[string][]string{
 			"image or binary": {"container **image**", "**binary**", "Linux or Windows", "installing the binary or loading the image", "this machine or container can run the project"},
