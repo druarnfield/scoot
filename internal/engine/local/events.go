@@ -125,9 +125,11 @@ func leftOut(pr engine.PipelineResult, applied pipelinerun.Applied) string {
 }
 
 // readNothing says why a pipeline run that succeeded had an empty file set:
-// every matching file is loaded already, or none matches.
+// every matching file is loaded already or still settling, or none matches.
 func readNothing(files *pipelinerun.FilesApplied) string {
 	switch {
+	case files != nil && files.Settling > 0:
+		return numtext.NoSettledFile(int64(files.Loaded), int64(files.Settling))
 	case files == nil || files.Loaded == 0:
 		return "no data file matches, which no_files allows"
 	case files.Loaded == 1:
@@ -138,15 +140,19 @@ func readNothing(files *pipelinerun.FilesApplied) string {
 
 // filesRead says how many data files a pipeline run that succeeded read, new
 // ones and changed ones apart, and how many matching files it left out as
-// loaded; nothing for a pipeline that reads none, and for a run that read
+// loaded and as still settling; nothing for a pipeline that reads none, and for a run that read
 // none, whose closing line has said so.
 func filesRead(applied pipelinerun.Applied) string {
 	files := applied.Files
-	switch {
-	case files == nil || applied.ReadNothing:
+	if files == nil || applied.ReadNothing {
 		return ""
-	case files.Changed == 0 && files.Loaded == 0 && files.GroupReadAgain == 0 && files.Accepted == 0:
-		return "; from " + numtext.Count(files.New, "data file")
+	}
+	settling := ""
+	if files.Settling > 0 {
+		settling = ", " + numtext.Grouped(files.Settling) + " left as still settling"
+	}
+	if files.Changed == 0 && files.Loaded == 0 && files.GroupReadAgain == 0 && files.Accepted == 0 {
+		return "; from " + numtext.Count(files.New, "data file") + settling
 	}
 	said := "; " + numtext.Count(files.New, "new data file")
 	if files.Changed > 0 {
@@ -163,7 +169,7 @@ func filesRead(applied pipelinerun.Applied) string {
 	if files.Accepted > 0 {
 		said += ", " + numtext.Grouped(files.Accepted) + " accepted"
 	}
-	return said + ", " + numtext.Grouped(files.Loaded) + " left out as loaded"
+	return said + ", " + numtext.Grouped(files.Loaded) + " left out as loaded" + settling
 }
 
 // changedReadAgain warns in the closing line of a merge over data files that

@@ -82,6 +82,9 @@ type Subject struct {
 	// ColumnsOnly says no row will be read. The source query is then closed
 	// once its columns are read, and there is no Extract.
 	ColumnsOnly bool
+	// Now is the clock a settling time is counted back from: that of the
+	// machine the run is on, taken once for the whole run.
+	Now time.Time
 	// Progress is told how the extract goes, from when the source query is
 	// opened.
 	Progress extract.Progress
@@ -320,6 +323,9 @@ func (f *Facts) readSource(ctx context.Context, s Subject) {
 	f.query, f.Input.Source.Columns = query, query.Columns()
 	if listing := query.Files(); listing != nil {
 		f.Input.Source.Files, f.Address = filesOf(s.Pipeline, listing), &listing.Address
+		if settled := s.Pipeline.SettledFor(); settled > 0 {
+			f.Input.Source.Files.SettledBy = s.Now.Add(-settled)
+		}
 	}
 	switch {
 	case s.ColumnsOnly && f.Input.Source.Files != nil:

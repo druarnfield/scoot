@@ -84,7 +84,8 @@ type PipelinePlan struct {
 	ClusteredIndex []string    `json:"clustered_index"`
 	Outcome        PlanOutcome `json:"outcome"`
 	// Action is nil when the pipeline is skipped or blocked, and when it
-	// would run and change nothing, because no data file matches and it
+	// would run and change nothing, because its file set is empty: each
+	// matching file is loaded or still settling, or none matches and it
 	// declares no_files: ok.
 	Action *Action `json:"action"`
 	// FirstRun says the run would create the target.

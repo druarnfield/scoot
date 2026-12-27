@@ -41,7 +41,7 @@ func Schema(kind string) ([]byte, error) {
 		// Exactly one way to say what is read, and a format with data files
 		// and with nothing else.
 		doc["oneOf"] = oneKeyOf(readKeys...)
-		doc["dependentRequired"] = map[string]any{"files": []any{"format"}, "format": []any{"files"}, "except": []any{"files"}, "no_files": []any{"files"}, "csv": []any{"files"}}
+		doc["dependentRequired"] = map[string]any{"files": []any{"format"}, "format": []any{"files"}, "except": []any{"files"}, "no_files": []any{"files"}, "settled_for": []any{"files"}, "csv": []any{"files"}}
 	default:
 		return nil, fmt.Errorf("project: no schema for file kind %q", kind)
 	}
@@ -218,7 +218,11 @@ func (g *schemaGen) typ(t reflect.Type, f reflect.StructField, refOnly bool) map
 				map[string]any{"type": "string", "pattern": source.OverlapSyntax},
 			}}
 		}
-		return g.str(f)
+		out := g.str(f)
+		if f.Name == "SettledFor" {
+			out["pattern"] = SettledForSyntax
+		}
+		return out
 	case reflect.Bool:
 		return map[string]any{"type": "boolean"}
 	case reflect.Int:

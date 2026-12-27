@@ -76,6 +76,10 @@ type Files struct {
 	Parquet *ParquetFiles
 	// NoFilesOK says the pipeline declares no_files: ok.
 	NoFilesOK bool
+	// SettledBy is when a matching file must have been modified, or before,
+	// to be read: the run's clock less the settling time the pipeline
+	// declares. It is zero where the pipeline declares none.
+	SettledBy time.Time
 	// Under is the part of the root that was listed, as a name under it
 	// starts; empty for the root itself.
 	Under string
@@ -441,9 +445,12 @@ type FileSet struct {
 	Read []PlannedFile
 	// Loaded is how many matching files are left out as loaded files.
 	Loaded int
-	// Relisted are those of them whose listing has moved and whose bytes have
-	// not: a run records their listing as it is now, and loads nothing of
-	// them.
+	// Settling is how many matching files are left out as still within their
+	// settling time.
+	Settling int
+	// Relisted are the loaded files left out whose listing has moved and
+	// whose bytes have not: a run records their listing as it is now, and
+	// loads nothing of them.
 	Relisted []File
 	// Compared is how many files of a Parquet file set had their footers
 	// read to compare their columns, and ComparedBytes their size.
@@ -461,6 +468,11 @@ type FileSet struct {
 	// off the list in the commit that replaces the group.
 	Gone     []string
 	GoneRows int64
+	// Forgotten are the names of the loaded files still settling whose group
+	// is read again without them: a run takes them off the list as well, so
+	// that each is a new file once it settles. Its rows leave the target with
+	// the group, and the bytes that come may be the ones that were loaded.
+	Forgotten []string
 }
 
 // PlannedFile is one data file of a file set, and why a run reads it.
@@ -496,10 +508,18 @@ func (in Input) readsEveryFile() bool {
 	return in.Strategy == project.StrategyFull || in.FullRefresh && !in.Protected
 }
 
+// Settling says a matching file is still within the settling time: it was
+// modified after the last moment that lets a run read it. One dated ahead of
+// the run's clock is.
+func (f *Files) Settling(file File) bool {
+	return !f.SettledBy.IsZero() && file.Modified.After(f.SettledBy)
+}
+
 // FilesToHash are the matching files only their bytes decide: each is the
 // place in Source.Files.Matching of a file the list holds under a listing
 // that has moved. Whoever gathers the facts hashes them, and gives each its
-// SHA256. There is none where every matching file is read.
+// SHA256. There is none where every matching file is read, and one still
+// settling waits: its bytes may not all be there.
 func (in Input) FilesToHash() []int {
 	files := in.Source.Files
 	if files == nil || in.readsEveryFile() {
@@ -507,7 +527,7 @@ func (in Input) FilesToHash() []int {
 	}
 	var places []int
 	for i, file := range files.Matching {
-		if loaded, known := files.List[file.Name]; known && loaded.moved(file) {
+		if loaded, known := files.List[file.Name]; known && loaded.moved(file) && !files.Settling(file) {
 			places = append(places, i)
 		}
 	}
@@ -534,6 +554,13 @@ func (in Input) FileSet() *FileSet {
 		}
 		loaded, known := files.List[file.Name]
 		switch {
+		case files.Settling(file) && (every || again[file.Group] || !known || loaded.moved(file)):
+			// One that is as it was loaded waits for nothing where no run
+			// would read it: it is a loaded file, below.
+			set.Settling++
+			if known && again[file.Group] {
+				set.Forgotten = append(set.Forgotten, file.Name)
+			}
 		case every && loaded.Accepted:
 			// Its acceptance ends with the run, which replaces the list.
 			set.Read = append(set.Read, PlannedFile{File: file, Reason: engine.FileAccepted})

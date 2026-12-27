@@ -18,9 +18,9 @@ import (
 func (l LoadedFile) changed(f File) bool { return l.moved(f) && l.SHA256 != f.SHA256 }
 
 // groupsReadAgain are the groups of files a group replace pipeline reads: of
-// each matching file that is not a loaded file, or is a changed one. It is
-// nil under any other strategy, and where every matching file is read
-// whatever its group.
+// each matching file that is not a loaded file, or is a changed one, and has
+// settled. It is nil under any other strategy, and where every matching file
+// is read whatever its group.
 func (in Input) groupsReadAgain() map[string]bool {
 	files := in.Source.Files
 	if in.Strategy != project.StrategyGroupReplace || in.readsEveryFile() || files == nil || len(files.List) == 0 {
@@ -28,7 +28,7 @@ func (in Input) groupsReadAgain() map[string]bool {
 	}
 	again := map[string]bool{}
 	for _, file := range files.Matching {
-		if loaded, known := files.List[file.Name]; !known || loaded.changed(file) {
+		if loaded, known := files.List[file.Name]; !files.Settling(file) && (!known || loaded.changed(file)) {
 			again[file.Group] = true
 		}
 	}

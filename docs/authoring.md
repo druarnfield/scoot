@@ -743,6 +743,25 @@ There is nothing else: no character classes, no list of alternatives and no regu
 - **Files are read in the order of their names,** byte by byte, so a capital letter comes before a small one.
 - **`validate` refuses** a pattern that starts with `/`, ends in `/` or holds a folder `..`, two name parts of one name whatever the case, two name parts with nothing between them, `**` beside other characters, and a name part in `except`.
 
+### A file still being written
+
+A supplier's upload can stall half way, and a file that is half there looks like a whole one. `settled_for` has a run leave a file until nothing has written to it for that long:
+
+```yaml
+files: in/orders-*.csv
+format: csv
+settled_for: 15m
+```
+
+- **A matching file is left for a later run until it has gone unmodified for the settling time,** under every strategy. Its age is counted from its modified time to the clock of the machine the run is on, taken once as the run starts. So a file dated ahead of that clock is left as well, until the clock has passed its date by the settling time.
+- **It is written as whole numbers with their units,** `d`, `h`, `m` and `s`, the larger first: `90s`, `15m`, `1h30m`, `2d`. `validate` refuses anything else.
+- **Where every matching file is too young the pipeline run succeeds and changes nothing.** That is not "no matching file", so it needs no `no_files: ok`.
+- **A loaded file that is being written again is left too.** It is not compared with what was loaded, and stops no `append` pipeline, until it has settled.
+- **Under `full`, and in a full refresh, the target is without the rows of a file still settling** until a later run reads it, also where it held them before.
+- **Under `group_replace` a group is read without a file still settling, and again once it settles.** A file still settling is no reason to read its group. Where another file of the group is, the group becomes what its settled files hold: the rows of a loaded file that is being written again leave the target, and come back with the run that reads it.
+- **A file modified after the run listed it, and so not settled when it is read, fails the pipeline run** with the target untouched.
+- **Without `settled_for` a run reads whatever is there.** It notices a file that changes while it reads it, and not one whose upload has stalled. A supplier who uploads under another name and then renames the file needs no settling time.
+
 ### File columns
 
 What a file's name says, and which row of which file a row came from, are not in the rows. A file column holds it. Scoot adds none that you do not declare, and puts no load time and no run on a target's rows.
@@ -788,7 +807,7 @@ A folder that gains a file a day needs nothing declared: under `strategy: append
 - **A new name is a new file,** also when its bytes are those of a loaded file. It is loaded, and the run warns with both names (`same_content_loaded`), unless the file has no rows.
 - **A loaded file that is gone from the source changes nothing.** Its rows and its place in the list stay, so a file put back does not load twice.
 - **`full` reads every matching file on every run** and makes them the whole list. So does `--full-refresh` of an `append` or a `merge` pipeline: the target then holds the rows of the files that match now.
-- **A run with nothing new succeeds, changes nothing and creates no target.** Its closing line says that the matching files are loaded already. `no_files: ok` is only for the case where nothing matches at all.
+- **A run with nothing new succeeds, changes nothing and creates no target.** Its closing line says that the matching files are loaded already, or how many are [still settling](#a-file-still-being-written). `no_files: ok` is only for the case where nothing matches at all.
 - **The list is never cut short.** It has no age limit and no size limit, and the retention period of the run record does not touch it.
 - **A file that changes while scoot reads it fails the pipeline run** with the target untouched: its size and modified time must be the same after the read as before the hash. Run again once the file is whole.
 

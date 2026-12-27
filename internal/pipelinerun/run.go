@@ -85,6 +85,9 @@ type Request struct {
 	// source that refused the login to one of them is not connected to
 	// again, and the pipeline run fails with the error the first one had.
 	Refused *RefusedLogins
+	// Now is the run's clock, taken once for all its pipelines: what a
+	// settling time is counted back from.
+	Now time.Time
 	// StagePoints is for the crash-safety tests only; it holds nothing in a
 	// released build.
 	StagePoints engine.StagePoints
@@ -295,7 +298,7 @@ func (r *run) stages(ctx context.Context) *failure {
 		Environment: r.Environment, LockWait: r.LockWait, Project: r.Project, StateSchemaExists: true,
 		Pipeline: r.Pipeline, Source: r.Source, Connection: conn, Unreachable: unreachable,
 		Target: target, CreateSchemas: r.CreateSchemas, FullRefresh: r.FullRefresh, Reread: r.Reread, RereadFrom: r.RereadFrom,
-		Sweep: r.Sweep, Succeeded: succeeded, Progress: progress,
+		Sweep: r.Sweep, Succeeded: succeeded, Progress: progress, Now: r.Now,
 	})
 	if err != nil {
 		return r.recordsFailure(err, "could not read what is at %s", target)
@@ -304,7 +307,8 @@ func (r *run) stages(ctx context.Context) *failure {
 	// What the listing of a pipeline that reads data files found is recorded
 	// before anything is done about it, so that it stays however this ends.
 	if files := facts.Input.Source.Files; files != nil {
-		counts := state.FileCounts{Listed: int64(files.Listed), Matched: int64(files.Matched), LeftOut: int64(facts.Input.FileSet().Loaded)}
+		set := facts.Input.FileSet()
+		counts := state.FileCounts{Listed: int64(files.Listed), Matched: int64(files.Matched), LeftOut: int64(set.Loaded + set.Settling)}
 		if err := state.FilesListed(ctx, state.WithLockWait(r.Environment, r.LockWait), r.RunID, r.Pipeline.Name, counts); err != nil {
 			return r.recordsFailure(err, "could not record the data files %s lists", r.Pipeline.Name)
 		}
@@ -422,6 +426,9 @@ func (r *run) stages(ctx context.Context) *failure {
 	var filesRead []extract.HashedFile
 	if decision.Files != nil {
 		filesRead = facts.FilesRead()
+		if f := r.settled(facts.Input.Source.Files, filesRead); f != nil {
+			return f
+		}
 		if marks != nil {
 			marks.stage, marks.rows, marks.read = stage, rows, filesRead
 		}
@@ -718,7 +725,7 @@ func (r *run) readNothing(ctx context.Context, control *mssql.Tx, held *int64, s
 	}
 	r.applied = Applied{ReadNothing: true}
 	if set != nil {
-		r.applied.Files = &FilesApplied{Loaded: set.Loaded}
+		r.applied.Files = &FilesApplied{Loaded: set.Loaded, Settling: set.Settling}
 	}
 	var none int64
 	err := state.Succeed(ctx, control, r.RunID, r.Pipeline.Name, state.Success{TotalRows: held, Files: r.filesRead()})
@@ -738,6 +745,9 @@ type FilesApplied struct {
 	// New and Changed are the files read, by why, and Loaded the matching
 	// files left out as loaded files.
 	New, Changed, Loaded int
+	// Settling are the matching files left for a later run, since they are
+	// still within their settling time.
+	Settling int
 	// GroupReadAgain are the loaded files read again with their group, and
 	// Accepted those of them that were accepted files.
 	GroupReadAgain, Accepted int
@@ -747,7 +757,7 @@ func filesApplied(files *plan.Files, set *plan.FileSet) *FilesApplied {
 	if files == nil || set == nil {
 		return nil
 	}
-	out := &FilesApplied{Loaded: set.Loaded}
+	out := &FilesApplied{Loaded: set.Loaded, Settling: set.Settling}
 	for _, file := range set.Read {
 		switch {
 		case file.Reason == engine.FileChanged:
@@ -767,7 +777,7 @@ func filesApplied(files *plan.Files, set *plan.FileSet) *FilesApplied {
 // files: the files it read, and the listing of those whose listing alone
 // moved.
 func filesLoaded(set *plan.FileSet, read []extract.HashedFile) state.FilesLoaded {
-	out := state.FilesLoaded{Replace: set.Replaces, Gone: set.Gone}
+	out := state.FilesLoaded{Replace: set.Replaces, Gone: slices.Concat(set.Gone, set.Forgotten)}
 	for _, file := range read {
 		out.Read = append(out.Read, state.LoadedFile{
 			Name: file.Name, Size: file.Size, Modified: file.Modified, ETag: file.ETag, SHA256: file.SHA256, Rows: file.Rows,
@@ -787,6 +797,21 @@ func (r *run) filesSource(address *extract.Address) *state.FilesSource {
 		return nil
 	}
 	return FilesSource(*address, r.Pipeline)
+}
+
+// settled fails a pipeline run that read a file which was modified between
+// the listing and the read, and so has not gone unmodified for the settling
+// time: what was read may be a part of it. The bytes a file was read from
+// have the modified time of FilesRead, whatever the listing said.
+func (r *run) settled(files *plan.Files, read []extract.HashedFile) *failure {
+	for _, file := range read {
+		if files.Settling(plan.File{Name: file.Name, Modified: file.Modified}) {
+			return fail(engine.FailExtractFailed,
+				"the data file %s was modified after it was listed, at %s, and settled_for: %s has a run leave it until it has gone unmodified that long; nothing is loaded: run again once it has settled",
+				file.Name, file.Modified.UTC().Format("2006-01-02 15:04:05 UTC"), r.Pipeline.File.SettledFor)
+		}
+	}
+	return nil
 }
 
 // warnOfSameContent warns of each data file an append read under a new name

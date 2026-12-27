@@ -83,6 +83,7 @@ func (e *Engine) Plan(ctx context.Context, req engine.PlanRequest) (result engin
 		}
 	}()
 	var inputs []plan.Input
+	now := e.now()
 	for _, pipeline := range prep.pipelines {
 		// A pipeline the run would skip is not looked at, and its source is
 		// not tried for it.
@@ -110,7 +111,7 @@ func (e *Engine) Plan(ctx context.Context, req engine.PlanRequest) (result engin
 			Environment: instance, LockWait: prep.lockWait(), Project: prep.project.File.Name, StateSchemaExists: stateExists,
 			Pipeline: pipeline, Source: src, Connection: source.conn, Unreachable: source.unreachable,
 			Target: target, CreateSchemas: prep.settings.CreateSchemas, FullRefresh: req.FullRefresh, Reread: req.Reread, RereadFrom: req.RereadFrom,
-			Sweep: req.Sweep, ColumnsOnly: true,
+			Sweep: req.Sweep, ColumnsOnly: true, Now: now,
 		})
 		if err != nil {
 			if ctxErr := ctx.Err(); ctxErr != nil {

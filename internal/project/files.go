@@ -32,6 +32,7 @@ func (c check) fileKeys(file *PipelineFile, kind string) {
 	}
 	c.exactlyOne(&file.Fields, "", readKeys)
 	c.filePattern(file)
+	c.settledFor(file)
 	c.format(file)
 }
 
@@ -101,7 +102,7 @@ func (c check) noFiles(file *PipelineFile, source *Source) {
 		c.add(file.At("files"), "files: only a file source takes files, and %s is of type %s", source.Name, source.Type)
 		return
 	}
-	for _, key := range []string{"format", "except", "no_files", "csv"} {
+	for _, key := range []string{"format", "except", "no_files", "settled_for", "csv"} {
 		if file.seen[key] {
 			c.add(file.At(key), "%[1]s: only a pipeline that gives files takes %[1]s", key)
 		}
