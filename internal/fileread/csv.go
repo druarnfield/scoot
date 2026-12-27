@@ -140,7 +140,7 @@ func (r *csvReader) fileRecords(to *tablefunc.Batches, file DataFile) (int64, er
 		return 0, err
 	}
 	defer in.close()
-	head := &start{ctx: r.ctx, in: in, tokens: tokenizer{dialect: dialectOf(written)}}
+	head := &start{ctx: r.ctx, in: in, tokens: tokenizer{notation: notationOf(written)}}
 	if err := head.skip(written.SkipRows); err != nil {
 		return 0, err
 	}
@@ -168,7 +168,7 @@ func (r *csvReader) fileRecords(to *tablefunc.Batches, file DataFile) (int64, er
 	ctx, stop := context.WithCancel(r.ctx)
 	defer stop()
 	c := &cutting{
-		r: r, ctx: ctx, stop: stop, dialect: head.tokens.dialect,
+		r: r, ctx: ctx, stop: stop, notation: head.tokens.notation,
 		file: file.Name, places: places, width: width, newline: head.tokens.newline,
 		free: make(chan []byte, 2*r.converting+2),
 	}

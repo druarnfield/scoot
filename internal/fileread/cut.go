@@ -28,7 +28,7 @@ type cutting struct {
 	// or been stopped.
 	ctx  context.Context
 	stop context.CancelFunc
-	*dialect
+	*notation
 
 	// file is the data file's name, places where each listed column is
 	// among a record's fields, or absent, width how many fields a record
@@ -297,7 +297,7 @@ func (c *cutting) follow(s *span) {
 		}
 	}
 	for _, from := range c.startStates() {
-		s.first[from], s.ends[from] = c.dialect.follow(s.buf, s.lead, from)
+		s.first[from], s.ends[from] = c.notation.follow(s.buf, s.lead, from)
 	}
 }
 
@@ -398,7 +398,7 @@ func (w *worker) convert(c *cutting, b *block) {
 			text, end = text[:at], ending{kind: faulted, fault: malformed(notUTF8(text[at]))}
 		}
 	}
-	w.tokens.dialect, w.tokens.width, w.tokens.newline = c.dialect, c.width, c.newline
+	w.tokens.notation, w.tokens.width, w.tokens.newline = c.notation, c.width, c.newline
 	for _, column := range w.columns {
 		column.NextBatch()
 		column.From(c.file)

@@ -38,7 +38,7 @@ const (
 )
 
 // startStates are the states a range of a file so written may start in.
-func (d *dialect) startStates() []state {
+func (d *notation) startStates() []state {
 	switch {
 	case !d.quoting:
 		return []state{atField}
@@ -58,7 +58,7 @@ const leadBytes = 3
 // at least. It returns where in buf the first record starts that starts in
 // the range, or -1 when none does, and the state the byte after the range
 // is in.
-func (d *dialect) follow(buf []byte, lead int, s state) (first int, end state) {
+func (d *notation) follow(buf []byte, lead int, s state) (first int, end state) {
 	n := len(buf)
 	first = -1
 	i := lead
@@ -129,7 +129,7 @@ func (d *dialect) follow(buf []byte, lead int, s state) (first int, end state) {
 // through goes through a quoted value from buf[i], which is inside it, and
 // returns where the byte after its closing quote is, as inValue. Where the
 // range ends first it returns the state the byte after the range is in.
-func (d *dialect) through(buf []byte, i int) (at int, in state) {
+func (d *notation) through(buf []byte, i int) (at int, in state) {
 	n := len(buf)
 	for i < n {
 		k := bytes.IndexByte(buf[i:], d.quote)
@@ -178,7 +178,7 @@ func lineAfter(buf []byte, p int) int {
 // fieldStartsAt says whether a field starts at buf[p] or in the spaces just
 // before it, when buf[since:p] is outside quotes: whether a quote at p would
 // open a quoted value.
-func (d *dialect) fieldStartsAt(buf []byte, p, since int, fresh bool) bool {
+func (d *notation) fieldStartsAt(buf []byte, p, since int, fresh bool) bool {
 	q := p - 1
 	if d.spaces {
 		for q >= since && buf[q] == ' ' {

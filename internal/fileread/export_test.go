@@ -32,7 +32,7 @@ func FirstRecordWidth(file DataFile, written CSVKeys) (int, error) {
 		return 0, err
 	}
 	defer in.close()
-	head := &start{ctx: context.Background(), in: in, tokens: tokenizer{dialect: dialectOf(written)}}
+	head := &start{ctx: context.Background(), in: in, tokens: tokenizer{notation: notationOf(written)}}
 	if err := head.skip(written.SkipRows); err != nil {
 		return 0, err
 	}

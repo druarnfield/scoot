@@ -41,10 +41,10 @@ type field struct {
 // never closed does not make the rest of a file one record held in memory.
 const maxRecord = 2_000_000
 
-// dialect is how a file is written: the keys of its csv block, filled, as
+// notation is how a file is written: the keys of its csv block, filled, as
 // the tokenizer and the cutting of ranges use them. It is never written once
 // made, so every goroutine shares it.
-type dialect struct {
+type notation struct {
 	delimiter []byte
 	// quoting says a value may stand in quotes; quote and escape are then
 	// the bytes that open one and that make a quote inside it a character.
@@ -58,8 +58,8 @@ type dialect struct {
 	noHeader bool
 }
 
-func dialectOf(written CSVKeys) *dialect {
-	d := &dialect{delimiter: []byte(written.Delimiter), noHeader: written.NoHeader}
+func notationOf(written CSVKeys) *notation {
+	d := &notation{delimiter: []byte(written.Delimiter), noHeader: written.NoHeader}
 	d.stops['\n'], d.stops['\r'], d.stops[d.delimiter[0]] = true, true, true
 	if written.Quote != "" {
 		d.quoting, d.quote, d.escape = true, written.Quote[0], written.Escape[0]
@@ -69,7 +69,7 @@ func dialectOf(written CSVKeys) *dialect {
 }
 
 // delimited says whether the delimiter stands at text[at:].
-func (d *dialect) delimited(text []byte, at int) bool {
+func (d *notation) delimited(text []byte, at int) bool {
 	return bytes.HasPrefix(text[at:], d.delimiter)
 }
 
@@ -124,7 +124,7 @@ func (e errTooLong) Error() string {
 // tokenizer reads the records of some text of one file. Each goroutine has
 // its own.
 type tokenizer struct {
-	*dialect
+	*notation
 	// width is how many fields a record has, 0 while that is not known.
 	width int
 	// newline is how the file's lines end, none while no line has ended.
