@@ -1,0 +1,39 @@
+#!/bin/bash
+# Runs once as root, on the VM's first boot: puts SQL Server 2022 Developer on
+# the data disk. A Terraform template: the only value filled in is the `sa`
+# password, so nothing here may echo its own commands (no `set -x`).
+# Progress: /var/log/scoot-install.log. Finished: /var/lib/scoot-install.done.
+set -euo pipefail
+exec >/var/log/scoot-install.log 2>&1
+
+export DEBIAN_FRONTEND=noninteractive
+apt-get update
+apt-get install -y xfsprogs
+
+# The data disk is attached a minute or two after the VM first boots.
+disk=/dev/disk/azure/scsi1/lun0
+for _ in $(seq 120); do [ -e "$disk" ] && break; sleep 5; done
+[ -e "$disk" ] || { echo "no data disk at $disk after 10 minutes"; exit 1; }
+
+# SQL Server keeps data, log and tempdb under /var/opt/mssql.
+blkid "$disk" >/dev/null || mkfs.xfs "$disk"
+mkdir -p /var/opt/mssql
+echo "UUID=$(blkid -s UUID -o value "$disk") /var/opt/mssql xfs defaults,noatime,nofail 0 2" >>/etc/fstab
+mount /var/opt/mssql
+
+curl -fsSL https://packages.microsoft.com/keys/microsoft.asc | gpg --dearmor -o /usr/share/keyrings/microsoft-prod.gpg
+curl -fsSL https://packages.microsoft.com/config/ubuntu/22.04/mssql-server-2022.list >/etc/apt/sources.list.d/mssql-server-2022.list
+apt-get update
+apt-get install -y mssql-server
+chown -R mssql:mssql /var/opt/mssql
+
+MSSQL_SA_PASSWORD='${sa_password}' MSSQL_PID=Developer ACCEPT_EULA=Y /opt/mssql/bin/mssql-conf -n setup
+
+# Leave 4 GB to the operating system.
+total_mb=$(awk '/MemTotal/ {print int($2 / 1024)}' /proc/meminfo)
+/opt/mssql/bin/mssql-conf set memory.memorylimitmb $((total_mb - 4096))
+# Every session is encrypted, with the certificate SQL Server makes for itself.
+/opt/mssql/bin/mssql-conf set network.forceencryption 1
+systemctl restart mssql-server
+
+touch /var/lib/scoot-install.done

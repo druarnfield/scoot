@@ -1,0 +1,8 @@
+# Copy to ~/dev-servers/terraform.tfvars and fill in. Every value here is made
+# up; the real file never comes into the repo.
+
+subscription_id = "00000000-0000-0000-0000-000000000000"
+allowed_ip      = "203.0.113.10"
+admin_username  = "example"
+ssh_public_key  = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIexampleexampleexampleexampleexampleexample example"
+alert_email     = "owner@example.com"

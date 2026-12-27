@@ -35,7 +35,7 @@ Always **deallocate**. Shutting Windows down from inside the VM, or `az vm stop`
 
 Before finishing a task that used the VM, work out whether this may be its last use for now: no further step in this task needs it, and no other session is known to be using it. Then ask the owner whether to deallocate it, saying what you found. Do not end the session with the VM running and the question unasked.
 
-If the owner cannot be asked, deallocate. A wrongly stopped VM costs a few minutes; a forgotten one costs the credit.
+If the owner cannot be asked, deallocate. A wrongly stopped VM costs a few minutes; a forgotten one is charged to the owner's card.
 
 ## Never
 
@@ -52,8 +52,7 @@ If the password is exposed, tell the owner at once. Replacing it is theirs to do
 
 - **Auto-shutdown**: the VM is deallocated at 21:30 Brisbane time every day if it is still running. It is a backstop, not a reason to leave it on.
 - **Budget alert**: the owner is emailed at 50% and 80% of a 250 AUD monthly budget, and when the forecast reaches 100%.
-- **Spending limit**: the subscription is on Azure's free plan. When the credit runs out the subscription is disabled, VM and all.
-- **Expiry**: the credit ends on 18 January 2027. After that the VM exists only if the owner has moved the subscription to pay-as-you-go.
+- **No spending limit**: the subscription left the free plan for pay-as-you-go in December 2026. The trial's credit is spent first and ends on 18 January 2027; after that, and past the credit before it, every hour is charged to the owner's card.
 
 ## Cost
 
