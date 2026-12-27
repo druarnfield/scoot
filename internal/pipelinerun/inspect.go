@@ -345,7 +345,7 @@ func (f *Facts) readLoadedFiles(ctx context.Context, records mssql.Executor, s S
 		// The listing the bytes were read under is the one to record.
 		file.Size, file.Modified, file.ETag, file.SHA256 = hashed.Size, hashed.Modified, hashed.ETag, hashed.SHA256
 	}
-	return nil
+	return f.groupFiles(ctx, s)
 }
 
 // filesOf is a pipeline's listing as a decision is made from it.

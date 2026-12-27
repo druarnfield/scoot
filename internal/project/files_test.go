@@ -171,7 +171,7 @@ func TestAPipelineThatReadsDataFiles(t *testing.T) {
 		},
 		"another strategy": {
 			replaced(t, shareOrders, "strategy: full", "strategy: merge"),
-			[]string{":9: strategy: merge is not yet built for a pipeline that reads data files…only full and append"},
+			[]string{":9: strategy: merge is not yet built for a pipeline that reads data files…only full…"},
 		},
 		"chunks": {
 			shareOrders + "chunks: {type: text, values: [a]}\n",

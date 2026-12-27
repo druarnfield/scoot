@@ -108,9 +108,10 @@ func (c check) noFiles(file *PipelineFile, source *Source) {
 }
 
 // fileStrategies are the strategies built for a pipeline that reads data
-// files: full reads every matching file, and append leaves the loaded files
-// out. merge and group_replace over a file set are not yet built.
-var fileStrategies = []string{StrategyFull, StrategyAppend}
+// files: full reads every matching file, append leaves the loaded files out,
+// and group_replace reads whole groups of files. merge over a file set is not
+// yet built.
+var fileStrategies = []string{StrategyFull, StrategyAppend, StrategyGroupReplace}
 
 // fileStrategy checks the strategy of a pipeline that reads data files.
 func (c check) fileStrategy(file *PipelineFile) {

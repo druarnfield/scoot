@@ -708,6 +708,9 @@ type FilesApplied struct {
 	// New and Changed are the files read, by why, and Loaded the matching
 	// files left out as loaded files.
 	New, Changed, Loaded int
+	// GroupReadAgain are the loaded files read again with their group, and
+	// Accepted those of them that were accepted files.
+	GroupReadAgain, Accepted int
 }
 
 func filesApplied(files *plan.Files, set *plan.FileSet) *FilesApplied {
@@ -716,9 +719,14 @@ func filesApplied(files *plan.Files, set *plan.FileSet) *FilesApplied {
 	}
 	out := &FilesApplied{Loaded: set.Loaded}
 	for _, file := range set.Read {
-		if file.Reason == engine.FileChanged {
+		switch {
+		case file.Reason == engine.FileChanged:
 			out.Changed++
-		} else {
+		case file.Reason == engine.FileGroupReadAgain:
+			out.GroupReadAgain++
+		case file.Reason == engine.FileAccepted && !set.Replaces:
+			out.Accepted++
+		default:
 			out.New++
 		}
 	}
@@ -729,7 +737,7 @@ func filesApplied(files *plan.Files, set *plan.FileSet) *FilesApplied {
 // files: the files it read, and the listing of those whose listing alone
 // moved.
 func filesLoaded(set *plan.FileSet, read []extract.HashedFile) state.FilesLoaded {
-	out := state.FilesLoaded{Replace: set.Replaces}
+	out := state.FilesLoaded{Replace: set.Replaces, Gone: set.Gone}
 	for _, file := range read {
 		out.Read = append(out.Read, state.LoadedFile{
 			Name: file.Name, Size: file.Size, Modified: file.Modified, ETag: file.ETag, SHA256: file.SHA256, Rows: file.Rows,

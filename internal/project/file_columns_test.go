@@ -152,8 +152,7 @@ func TestTheSheetsNameIsAcceptedForExcel(t *testing.T) {
 }
 
 // Section 6's table: where each file column may be named. The strategies
-// that would take these keys are not yet built for data files, which is
-// reported beside it.
+// not yet built for data files are reported as that beside it.
 func TestWhereEachFileColumnMayBeNamed(t *testing.T) {
 	const (
 		all = "  Month: {type: date, format: yyyy-MM}\n  source_file: {from: file_name}\n  source_row: {from: row_number}\n"
@@ -194,7 +193,7 @@ func TestWhereEachFileColumnMayBeNamed(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			pipeline := replaced(t, byMonth(t, tc.columns), "strategy: full\n", tc.strategy)
 			var want []string
-			if !strings.Contains(tc.strategy, "full") {
+			if strings.Contains(tc.strategy, "merge") {
 				want = append(want, shareOrdersPath+":5: strategy: …is not yet built for a pipeline that reads data files")
 			}
 			for _, w := range tc.want {

@@ -166,8 +166,12 @@ const (
 	// FileChanged is a loaded file whose bytes are no longer those that were
 	// loaded.
 	FileChanged FileReason = "changed"
+	// FileGroupReadAgain is a loaded file that has not changed, read because
+	// a group replace pipeline reads its group again: a file of the same
+	// group is new or changed.
+	FileGroupReadAgain FileReason = "group_read_again"
 	// FileAccepted is an accepted file, read because the run passes over the
-	// list of loaded files.
+	// list of loaded files, or reads the file's group again.
 	FileAccepted FileReason = "accepted"
 )
 
@@ -318,8 +322,12 @@ const (
 	// does not look for loaded content under a new name.
 	WarnSameContentLoaded WarningCode = "same_content_loaded"
 	// WarnAcceptedFilesRead: accepted files are read, though an operator
-	// recorded them as loaded, because the run reads every matching file.
+	// recorded them as loaded, because the run reads every matching file, or
+	// reads their group again.
 	WarnAcceptedFilesRead WarningCode = "accepted_files_read"
+	// WarnLoadedFilesGone: loaded files no longer match, and their group is
+	// read again without them, so rows they gave leave the target.
+	WarnLoadedFilesGone WarningCode = "loaded_files_gone"
 )
 
 // Block says why a pipeline cannot run. Its code is one of the block codes.
