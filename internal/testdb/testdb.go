@@ -533,14 +533,14 @@ func (o *SQLServer2017) Query(tsql string) [][]any {
 
 // Conn is a connection of the test's own to SQL Server 2017, in the test
 // database, for a test of go-mssqldb itself or of what scoot reads through
-// it. It is closed when the test ends.
+// it. It is closed when the test ends, and no other test is given it.
 func (o *SQLServer2017) Conn() *sql.Conn {
 	o.f.t.Helper()
 	conn, err := o.db.Conn(context.Background())
 	if err != nil {
 		o.f.t.Fatalf("connect to SQL Server 2017: %v", err)
 	}
-	o.f.t.Cleanup(func() { conn.Close() })
+	o.f.t.Cleanup(func() { discard(conn) })
 	return conn
 }
 

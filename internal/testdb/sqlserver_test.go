@@ -2,11 +2,16 @@ package testdb
 
 import (
 	"context"
+	"database/sql"
+	"database/sql/driver"
+	"errors"
 	"fmt"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
+
+	mssqldb "github.com/microsoft/go-mssqldb"
 
 	"github.com/druarnfield/scoot/internal/mssql"
 )
@@ -149,5 +154,61 @@ func TestAFixtureEmptiesItsSchemaAndLeavesItToTheDatabase(t *testing.T) {
 	})
 	if got := f.Query("SELECT (SELECT COUNT(*) FROM sys.schemas WHERE name = N'" + ended + "'), (SELECT COUNT(*) FROM sys.objects o JOIN sys.schemas s ON s.schema_id = o.schema_id WHERE s.name = N'" + ended + "')"); !reflect.DeepEqual(got, [][]any{{int64(1), int64(0)}}) {
 		t.Errorf("schemas and objects left by the ended test: %v, want the schema and nothing in it", got)
+	}
+}
+
+// refusing is a raw row sink that takes no result: the driver closes the
+// socket under the connection, and still calls the connection good.
+type refusing struct{}
+
+func (refusing) RawColumns([]mssqldb.RawColumn) error { return errors.New("refused") }
+func (refusing) RawValue(int, []byte, bool) error     { return nil }
+func (refusing) RawRowEnd() error                     { return nil }
+
+// What a test does to a connection of its own reaches no other test. A test
+// of the driver can leave one closed that the driver still calls good, and
+// the next test to ask for a connection was given it: its first query failed
+// with "use of closed network connection" (#362).
+//
+// It does not run in parallel, so that no other test takes the connection from
+// the pool in between.
+func TestAConnectionOfATestsOwnIsGivenToNoOther(t *testing.T) {
+	f := New(t)
+	// Each gives a connection to a test, which ends it.
+	servers := map[string]func(t *testing.T) *sql.Conn{
+		"2019": func(t *testing.T) *sql.Conn { return (&Fixture{t: t, db: f.db}).Conn() },
+	}
+	if _, have := MSSQL2017(""); have {
+		old := f.SQLServer2017()
+		servers["2017"] = func(t *testing.T) *sql.Conn {
+			return (&SQLServer2017{f: &Fixture{t: t}, db: old.db}).Conn()
+		}
+	}
+	// read runs a query on the driver's own connection, where database/sql
+	// does not send it again on another.
+	read := func(ctx context.Context, conn *sql.Conn) error {
+		return conn.Raw(func(dc any) error {
+			stmt, err := dc.(driver.ConnPrepareContext).PrepareContext(ctx, "SELECT 1 AS x")
+			if err != nil {
+				return err
+			}
+			rows, err := stmt.(driver.StmtQueryContext).QueryContext(ctx, nil)
+			if err != nil {
+				return err
+			}
+			return rows.Close()
+		})
+	}
+	for name, connect := range servers {
+		t.Run(name+", a test that breaks its connection", func(t *testing.T) {
+			if err := read(mssqldb.WithRawRows(context.Background(), refusing{}), connect(t)); err == nil {
+				t.Fatal("the sink's refusal did not end the read")
+			}
+		})
+		t.Run(name+", the next test", func(t *testing.T) {
+			if err := read(context.Background(), connect(t)); err != nil {
+				t.Errorf("the first query on a new connection: %v", err)
+			}
+		})
 	}
 }
