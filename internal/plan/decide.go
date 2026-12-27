@@ -658,10 +658,11 @@ func (in Input) files(d Decision) Decision {
 			t.Name, held(t), in.Pipeline)
 	}
 	if len(set.Read) == 0 {
-		return Decision{ReadsNothing: true, Files: set, Warnings: in.settingsChanged(set)}
+		return Decision{ReadsNothing: true, Files: set, Warnings: append(in.settingsChanged(set), in.settlesForNothing()...)}
 	}
 	d.Files = set
 	d.Warnings = append(d.Warnings, in.settingsChanged(set)...)
+	d.Warnings = append(d.Warnings, in.settlesForNothing()...)
 	d.Warnings = append(d.Warnings, in.columnsLacked(d)...)
 	if changed := set.read(engine.FileChanged); len(changed) > 0 && in.Strategy == project.StrategyMerge && !in.Newest {
 		count, its := "1 changed file is", "its"
@@ -685,6 +686,19 @@ func (in Input) files(d Decision) Decision {
 			numtext.Count(len(accepted), "accepted file"), shown(accepted))})
 	}
 	return d
+}
+
+// settlesForNothing is what plan and run say of a settling time on an s3
+// source (file sources spec #394, section 5). A bucket lists an object only
+// once its upload is whole, so no listed object is half written, and the
+// wait a settling time asks for keeps nothing out but finished files.
+func (in Input) settlesForNothing() []engine.Warning {
+	if in.Source.Type != project.SourceS3 || in.Source.Files.SettledBy.IsZero() {
+		return nil
+	}
+	return []engine.Warning{{Code: engine.WarnSettledForNoEffect, Message: fmt.Sprintf(
+		"on the s3 source %s, settled_for only delays the load: an object a bucket lists is finished, so %s waits for nothing a file could still become; remove settled_for from the pipeline to load each file on the first run that lists it",
+		in.Source.Name, in.Pipeline)}}
 }
 
 // ambiguousName names the first data file whose name can be read in more than

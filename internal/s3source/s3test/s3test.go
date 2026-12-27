@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -175,6 +176,21 @@ func (s Store) PutInParts(t testing.TB, root, name string, parts ...[]byte) {
 	if err != nil {
 		t.Fatalf("end the upload of %s in parts: %v", name, err)
 	}
+}
+
+// ETags are the ETags the store gives the objects of a root whose names
+// start with a prefix, by name under the root.
+func (s Store) ETags(t testing.TB, root, prefix string) map[string]string {
+	t.Helper()
+	listed, err := s.client(t).ListObjectsV2(context.Background(), &s3.ListObjectsV2Input{Bucket: aws.String(Bucket), Prefix: aws.String(root + "/" + prefix)})
+	if err != nil {
+		t.Fatalf("list %s: %v", prefix, err)
+	}
+	out := map[string]string{}
+	for _, object := range listed.Contents {
+		out[strings.TrimPrefix(aws.ToString(object.Key), root+"/")] = aws.ToString(object.ETag)
+	}
+	return out
 }
 
 // Remove removes one object of a root.

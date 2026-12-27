@@ -355,6 +355,10 @@ const (
 	// not those the loaded files were read with, and the rows of those the
 	// run does not read stay as they were read.
 	WarnReadingChanged WarningCode = "reading_changed"
+	// WarnSettledForNoEffect: the pipeline declares settled_for on an s3
+	// source, whose listing holds only finished objects, so the wait only
+	// delays the load.
+	WarnSettledForNoEffect WarningCode = "settled_for_no_effect"
 )
 
 // Block says why a pipeline cannot run. Its code is one of the block codes.

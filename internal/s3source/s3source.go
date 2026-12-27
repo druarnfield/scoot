@@ -425,7 +425,13 @@ func (d *Driver) unanswered(err error) *Error {
 	)
 	switch {
 	case errors.As(err, &name):
-		return failed(PartCertificate, err, "%s does not name %s: %s; give the name it holds as host_name_in_certificate", checking, name.Host, certificateNames(name.Certificate))
+		// The name asked for may be the bucket's own, which no store's
+		// certificate holds unless it serves buckets by name.
+		advice := "; give the name it holds as host_name_in_certificate"
+		if hint := d.styleHint(); hint != "" && d.cfg.HostNameInCertificate == "" {
+			advice = hint
+		}
+		return failed(PartCertificate, err, "%s does not name %s: %s%s", checking, name.Host, certificateNames(name.Certificate), advice)
 	case errors.As(err, &unknown):
 		from := "the system's CAs"
 		if d.cfg.Certificate != "" {
