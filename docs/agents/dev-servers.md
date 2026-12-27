@@ -22,7 +22,9 @@ Everything that identifies or unlocks the servers is in `~/dev-servers/` on the 
 - `~/dev-servers/connection.env`: for each server its address, port, administrator (`sa` or `system`) and password, as `SCOOT_DEV_TARGET_*`, `SCOOT_DEV_MSSQL_*` and `SCOOT_DEV_ORACLE_*`, and the SSH account as `SCOOT_DEV_SSH_USER`. Load it with `set -a; . ~/dev-servers/connection.env; set +a`.
 - `~/dev-servers/terraform.tfvars` and `~/dev-servers/terraform.tfstate`: the owner's. Do not read values out of them into anything else.
 
-Read these files to connect. Never copy a value from them anywhere. A scoot project that points at these servers takes each value as `{env: NAME}`, so the project itself can be kept.
+Read these files to connect. Never copy a value from them anywhere.
+
+To run SQL on a server, as when you make a table to measure with, use `scripts/dev-servers-sql.sh target|mssql|oracle` with the statements on standard input: it reads the file itself, so no address or password is on a command line or in what it prints. A scoot project that points at these servers takes each value as `{env: NAME}`, so the project itself can be kept.
 
 Connecting from scoot:
 

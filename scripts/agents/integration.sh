@@ -46,4 +46,5 @@ if [ "$unseen" -gt 0 ]; then
   echo "$unseen failed on $INTEGRATION_BRANCH and not in $ledger: add a line for each failed test, with the run id"
   exit 1
 fi
-echo "no failed run of $INTEGRATION_BRANCH is missing from the ledger"
+passed=$(runs success | wc -l)
+echo "no failed run of $INTEGRATION_BRANCH is missing from the ledger: $passed passed, $(wc -w <<<"$failed") failed and in it"

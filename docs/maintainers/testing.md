@@ -24,7 +24,7 @@ Pull request CI (`.github/workflows/pull-request.yml`) runs `make check`, `make 
 
 The required status checks of `main`, without which a pull request does not merge, are five: `Tests and image build`, `Race detector`, `Changed drivers`, `Windows build and tests` and `SSAS`. The list is in the repository's settings (Branches, the rule for `main`), not in a workflow: a job that is renamed must be renamed there too, or every pull request waits for the old name.
 
-When `Tests and image build` or `Race detector` fails, the run keeps the logs of its databases as an artifact, `databases-logs-tests` or `databases-logs-race`: SQL Server's own log, whether a container ran out of memory or was restarted, and the machine's memory. Read them before you call a lost connection or a refused login the test's fault: `gh run download <id> --pattern 'databases-logs-*'`.
+When `Tests and image build` or `Race detector` fails, the run keeps the logs of its databases as an artifact, `databases-logs-tests` or `databases-logs-race`: SQL Server's own log, whether a container ran out of memory or was restarted, and the machine's memory. Each SQL Server also gives its deadlocks, in `<container>-deadlocks.xml`: error 1205 names only the statement that lost, and the report names both sides and what each held. Read them before you call a lost connection or a refused login the test's fault: `gh run download <id> --pattern 'databases-logs-*'`.
 
 ## The Windows job
 
