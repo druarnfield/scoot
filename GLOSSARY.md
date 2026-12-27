@@ -217,7 +217,7 @@ The DuckDB table that holds a pipeline run's extract from the extract stage unti
 _Avoid_: Stage table, staging table (a stage is a part of a pipeline run), staged extract
 
 **Column override**:
-A pipeline's declaration of the type or nullability of one target column, replacing what scoot would derive from the source.
+A pipeline's declaration of the type or nullability of one target column, replacing what scoot would derive from the source. A pipeline that reads data files lists every column it loads; an entry there is an override only where the data file states a type of its own, as Parquet does.
 _Avoid_: Column mapping, cast, column config
 
 **Definition change**:
