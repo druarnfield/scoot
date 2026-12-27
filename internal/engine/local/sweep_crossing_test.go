@@ -377,14 +377,14 @@ func TestASweepUnderNewestOnEachOracleFamily(t *testing.T) {
 }
 
 // By a rowversion, which the server gives and no two rows share, the version
-// written last is the newest under a sweep too. A key the target lost comes
+// written last is the newest under a sweep too. Keys the target lost come
 // back by it, and an older version of another key that lies between two found
 // rows is not merged over that key's newer row.
 func TestASweepUnderNewestByARowversion(t *testing.T) {
 	t.Parallel()
 	f := testdb.New(t)
 	f.Exec("CREATE TABLE " + f.Table("src") + " (code nvarchar(10) NOT NULL, note nvarchar(5) NOT NULL, ver rowversion)")
-	for _, row := range []string{"N'b1', N'v1'", "N'a1', N'v1'", "N'b1', N'v2'", "N'a1', N'v2'", "N'c1', N'v1'"} {
+	for _, row := range []string{"N'b1', N'v1'", "N'b1', N'v2'", "N'a1', N'v1'", "N'd1', N'v1'", "N'a1', N'v2'", "N'c1', N'v1'"} {
 		f.Exec("INSERT INTO " + f.Table("src") + " (code, note) VALUES (" + row + ")")
 	}
 	dir := projectOf(t, f, map[string]string{"dst": newestPipeline(f, "ver")})
@@ -398,22 +398,23 @@ func TestASweepUnderNewestByARowversion(t *testing.T) {
 		if got := found(p); got != want {
 			t.Errorf("%s: the sweep found: %s, want %s", when, got, want)
 		}
-		if got := notes(f); got != "a1=v2 b1=v2 c1=v1" {
-			t.Errorf("%s: the target holds %s, want a1=v2 b1=v2 c1=v1", when, got)
+		if got := notes(f); got != "a1=v2 b1=v2 c1=v1 d1=v1" {
+			t.Errorf("%s: the target holds %s, want a1=v2 b1=v2 c1=v1 d1=v1", when, got)
 		}
 		if got := watermarkOf(t, f, "dst"); got != recorded {
 			t.Errorf("%s: the watermark is %s, and was %s", when, got, recorded)
 		}
 	}
-	each("an unchanged source", "3 compared, 0 missing, 0 different, 0 ranges")
-	f.Exec("DELETE FROM " + f.Table("dst") + " WHERE code = N'b1'")
-	each("a key the target lost", "3 compared, 1 missing, 0 different, 1 ranges")
-	each("a second sweep", "3 compared, 0 missing, 0 different, 0 ranges")
+	each("an unchanged source", "4 compared, 0 missing, 0 different, 0 ranges")
+	f.Exec("DELETE FROM " + f.Table("dst") + " WHERE code IN (N'b1', N'd1')")
+	// One range from b1's newer version to d1, which reads a1's older one.
+	each("two keys the target lost", "4 compared, 2 missing, 0 different, 1 ranges")
+	each("a second sweep", "4 compared, 0 missing, 0 different, 0 ranges")
 
 	// The target holds each key by an older version, as if a restore had put
 	// them back: both are different, and the newest of each is loaded.
 	f.Exec("UPDATE d SET note = s.note, ver = s.ver FROM " + f.Table("dst") + " AS d JOIN " + f.Table("src") + " AS s ON s.code = d.code AND s.note = N'v1' WHERE d.code IN (N'a1', N'b1')")
-	each("older versions in the target", "3 compared, 0 missing, 2 different, 1 ranges")
+	each("older versions in the target", "4 compared, 0 missing, 2 different, 2 ranges")
 	if exists(t, f, "scoot_load_dst") || exists(t, f, "scoot_load_dst$keys") {
 		t.Error("a table is left beside the target")
 	}
