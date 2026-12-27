@@ -861,7 +861,7 @@ These are read:
 - lines that end in LF or in CRLF, and any line break, delimiter or doubled quote inside quotes;
 - blank lines, which are passed over and not counted as records. In a file of one column a line with no value is a blank line; write `""` for an empty text;
 - empty fields past the last header, which are passed over;
-- spaces around a quoted value, which are not part of it. Spaces in a value with no quotes are;
+- spaces around a quoted value, however many, which are not part of it. Spaces in a value with no quotes are;
 - a header and no rows, which is a good file of no rows. So is a file of no bytes under `header_rows: 0`.
 
 These fail the pipeline run with the target untouched. The error names the data file and, where the fault is in one, the record, counted from 1 below the header:
@@ -873,7 +873,7 @@ These fail the pipeline run with the target untouched. The error names the data 
 - a UTF-16 file with the high byte of each character first (big-endian) and no byte-order mark. With the mark it is read;
 - a file of no bytes that should have a header, and one with fewer lines than `skip_rows`;
 - a compressed file that is damaged or cut short;
-- a record of more than 2,000,000 bytes.
+- a record of more than 2,000,000 bytes, its line break counted. A quote that is never closed makes the rest of the file one record, and fails so in a large file.
 
 No key drops, pads or sets aside such a record. A CSV file with no compression that was cut short at the end of a line cannot be told from a whole one.
 
