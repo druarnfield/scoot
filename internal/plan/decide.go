@@ -55,7 +55,28 @@ type Source struct {
 	// and Columns lacks some or all of the statement's.
 	NoRow      bool
 	FromTarget int
+	// Files is what a pipeline that reads data files found when its source
+	// listed them; nil for any other pipeline, and when the listing could
+	// not be made. Columns are then the columns the pipeline declares.
+	Files *Files
 }
+
+// Files is the listing of a pipeline that reads data files.
+type Files struct {
+	// Pattern is the file pattern as the pipeline declares it.
+	Pattern string
+	// Under is the part of the root that was listed, as a name under it
+	// starts; empty for the root itself.
+	Under string
+	// Listed is how many names were listed there.
+	Listed int
+	// FileSet are the data files a run reads, in the order of their names.
+	FileSet []string
+}
+
+// readsFiles says the pipeline reads data files: its source is a file
+// source.
+func (s Source) readsFiles() bool { return project.IsFileSource(s.kind()) }
 
 // kind is the source's kind by its name.
 func (s Source) kind() string {
@@ -266,6 +287,27 @@ func noColumn(in Input) Decision {
 		"%s, and the server named no column of it: scoot has no target %s to take the columns from, and cannot create one with no column; %s", is, in.Target.Name, run)
 }
 
+// noMatchingFile blocks a pipeline that reads data files none of which
+// matches its file pattern, saying how many names were listed under what.
+func noMatchingFile(src Source) Decision {
+	files := src.Files
+	if files == nil || len(files.FileSet) > 0 {
+		return Decision{}
+	}
+	under := "its root"
+	if files.Under != "" {
+		under = files.Under
+	}
+	listed := fmt.Sprintf("%s were listed under %s, and none is it", numtext.Count(files.Listed, "name"), under)
+	switch files.Listed {
+	case 0:
+		listed = "no name was listed under " + under
+	case 1:
+		listed = "1 name was listed under " + under + ", and it is not it"
+	}
+	return blocked(engine.BlockNoMatchingFile, "no data file matches %s on the source %s: %s", files.Pattern, src.Name, listed)
+}
+
 // takeFromTarget makes each column of the definition that was taken from the
 // target what it is there, unless a rename that is new names it otherwise.
 func takeFromTarget(in Input, def definition.Definition) {
@@ -293,6 +335,8 @@ func decide(in Input) Decision {
 	case src.Unreachable != "":
 		return blocked(engine.BlockSourceUnreachable,
 			"the source %s could not be connected to: %s; check its connection values and that it is up", src.Name, src.Unreachable)
+	case src.MetadataError != "" && src.readsFiles():
+		return blocked(engine.BlockSourceMetadataFailed, "%s could not be listed on the source %s: %s", src.Object, src.Name, src.MetadataError)
 	case src.MetadataError != "":
 		return blocked(engine.BlockSourceMetadataFailed,
 			"the columns of %s could not be read from the source %s: %s", src.Object, src.Name, src.MetadataError)
@@ -314,6 +358,9 @@ func decide(in Input) Decision {
 			src.Columns[i].Name = name
 		}
 	}
+	if d := noMatchingFile(src); d.Block != nil {
+		return d
+	}
 	if d := noColumn(in); d.Block != nil {
 		return d
 	}
@@ -330,11 +377,17 @@ func decide(in Input) Decision {
 	case project.SourceSSAS:
 		// A statement's columns are what its schema block declares.
 		derive = definition.FromSSASStatement
+	case project.SourceLocal:
+		// A data file's columns are what the pipeline declares.
+		derive = definition.FromFileColumns
 	default:
 		panic(&project.UnnamedKindError{Switch: "the derivation of the target definition", Kind: kind})
 	}
 	def, err := derive(src.Columns)
-	if err != nil {
+	switch {
+	case err != nil && src.readsFiles():
+		return blocked(engine.BlockRefusedType, "the columns of %s declare a type scoot cannot write: %v", in.Pipeline, err)
+	case err != nil:
 		return blocked(engine.BlockRefusedType, "%s has %v", src.Object, err)
 	}
 	takeFromTarget(in, def)

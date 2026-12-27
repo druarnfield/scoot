@@ -89,6 +89,10 @@ func watermarkColumn(in Input, src Source, def definition.Definition) (*Watermar
 		}
 	case project.SourceSSAS:
 		// Refused by validate: no statement can be given a filter.
+	case project.SourceLocal:
+		// Refused by validate too: merge is not yet built for data files.
+		return nil, blocked(engine.BlockInvalidWatermark,
+			"the watermark of %s cannot be used: a pipeline that reads data files takes none yet, and reads every file its pattern matches", in.Pipeline)
 	default:
 		panic(&project.UnnamedKindError{Switch: "the watermark's type family", Kind: kind})
 	}

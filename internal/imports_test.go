@@ -101,7 +101,20 @@ var allowed = map[string][]string{
 
 	// extract is the one interface to every source kind, and the one switch
 	// that turns a source declaration into a connected source (ADR 0012).
-	"internal/extract": in("engine", pure, "duck", kinds),
+	"internal/extract": in("engine", pure, "duck", kinds, "filesource", "fileread"),
+
+	// The file sources (file sources spec #394, section 25). filesource is
+	// the driver interface of the file source kinds, and the local driver:
+	// it imports the standard library only, and the driver of a remote kind
+	// is a package of its own, the only importer of its library. conversion
+	// is the one conversion of a value that arrives as text (ADR 0026). Both
+	// are pure: neither imports DuckDB or a driver.
+	"internal/filesource": {},
+	"internal/conversion": in("definition"),
+	// fileread holds the format readers: it reads a file set into an extract
+	// table, through the conversion and the shared table function. It knows
+	// no source kind, and only extract imports it.
+	"internal/fileread": in("definition", "duck", "tablefunc", "conversion"),
 
 	// The pure modules import each other and the contract, never an access
 	// module.
@@ -202,10 +215,10 @@ var namesNoKind = []string{"internal/engine/local", "internal/pipelinerun"}
 // kindNames are what package project calls the kinds: the types a source
 // file writes, and the fields and types of a source's declaration.
 var kindNames = []string{
-	"SourceOracle", "SourceSQLServer", "SourceSSAS",
-	"Oracle", "SQLServer", "SSAS",
-	"OracleSource", "SQLServerSource", "SSASSource",
-	"ResolvedOracleSource", "ResolvedSQLServerSource", "ResolvedSSASSource",
+	"SourceOracle", "SourceSQLServer", "SourceSSAS", "SourceLocal",
+	"Oracle", "SQLServer", "SSAS", "Local",
+	"OracleSource", "SQLServerSource", "SSASSource", "LocalSource",
+	"ResolvedOracleSource", "ResolvedSQLServerSource", "ResolvedSSASSource", "ResolvedLocalSource",
 }
 
 func TestTheEngineNamesNoSourceKind(t *testing.T) {

@@ -39,7 +39,8 @@
       },
       "skip": null,
       "watermark": null,
-      "sweep": null
+      "sweep": null,
+      "files": null
     },
     {
       "pipeline": "gl_lines",
@@ -109,7 +110,8 @@
       "block": null,
       "skip": null,
       "watermark": null,
-      "sweep": null
+      "sweep": null,
+      "files": null
     },
     {
       "pipeline": "gl_missing",
@@ -135,7 +137,8 @@
       },
       "skip": null,
       "watermark": null,
-      "sweep": null
+      "sweep": null,
+      "files": null
     }
   ]
 }

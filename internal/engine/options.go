@@ -38,9 +38,13 @@ type Event struct {
 	RunID    *string   `json:"run_id"`
 	Pipeline *string   `json:"pipeline"`
 	Stage    *Stage    `json:"stage"`
-	// Rows is the rows a stage handled.
+	// Rows is the rows a stage handled, or a data file gave the extract.
 	Rows       *int64 `json:"rows"`
 	DurationMS *int64 `json:"duration_ms"`
+	// File is the data file a file_finished event is of, by its name under
+	// its source's root, and Bytes its size.
+	File  *string `json:"file"`
+	Bytes *int64  `json:"bytes"`
 	// Outcome is a pipeline run's or a run's outcome.
 	Outcome *Outcome `json:"outcome"`
 	// Error is why a pipeline run failed.
@@ -70,6 +74,9 @@ const (
 	// a warning, with the chunk value and the attempt's cause in the
 	// message.
 	EventAttemptRetried EventKind = "attempt_retried"
+	// EventFileFinished is one data file of a file set that was read to its
+	// end: its name, its rows, its bytes and its duration.
+	EventFileFinished EventKind = "file_finished"
 )
 
 // Stage is one of the four stages of a pipeline run.

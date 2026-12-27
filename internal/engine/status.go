@@ -281,11 +281,24 @@ type RecordedValues struct {
 	// the text of one of the pipeline's files did.
 	DeclarationFingerprint *string `json:"declaration_fingerprint"`
 	// Source and SourceKind are the name and the source kind (oracle,
-	// sqlserver or ssas) of the source, and SourceObject is the source object
-	// as the pipeline declared it, or "a query".
+	// sqlserver, ssas or local) of the source, and SourceObject is the source
+	// object as the pipeline declared it, or "a query". It is empty for a
+	// pipeline that reads data files, which has none.
 	Source       *string `json:"source"`
 	SourceKind   *string `json:"source_kind"`
 	SourceObject *string `json:"source_object"`
+	// FilePattern is the file pattern as a pipeline that reads data files
+	// declared it. The counts are of the data files its source listed, those
+	// that matched the pattern, those the pipeline run read and the matching
+	// files it left out, and RowsDropped of the rows its declared rules
+	// dropped. All are nil for any other pipeline; a count is nil too where
+	// the pipeline run did not get as far.
+	FilePattern  *string `json:"file_pattern"`
+	FilesListed  *int64  `json:"files_listed"`
+	FilesMatched *int64  `json:"files_matched"`
+	FilesRead    *int64  `json:"files_read"`
+	FilesLeftOut *int64  `json:"files_left_out"`
+	RowsDropped  *int64  `json:"rows_dropped"`
 	// TotalRows is how many rows the target held after the pipeline run,
 	// worked out from a count that SQL Server gives as approximate; nil unless
 	// the pipeline run succeeded.

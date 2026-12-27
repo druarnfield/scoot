@@ -211,6 +211,9 @@ const (
 	// unread without saying so, or whose value the watermark column cannot
 	// hold.
 	BlockRereadRefused PipelineErrorCode = "reread_refused"
+	// BlockNoMatchingFile is a pipeline that reads data files none of which
+	// matches its file pattern.
+	BlockNoMatchingFile PipelineErrorCode = "no_matching_file"
 )
 
 // The codes of a failure while running.
