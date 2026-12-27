@@ -223,7 +223,7 @@ func TestBytesChangedUnderAStoredChecksumFailTheFetch(t *testing.T) {
 
 	// One byte of the object's middle is another on the way.
 	r, cfg := relayed(t, store, root)
-	r.changeByte(600 << 10)
+	changeByte(r, 600<<10)
 	got.Reset()
 	err := connect(t, cfg).Fetch(context.Background(), "orders.bin", &got)
 	if err == nil {

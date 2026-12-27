@@ -117,7 +117,10 @@ func connectBy(ctx context.Context, db *duck.DB, cfg Config, open opener) (*Data
 	}
 	for _, statement := range []string{"ALTER SESSION SET TIME_ZONE = '+00:00'"} {
 		duck.Trace(ctx, statement)
-		if _, err := d.conn.ExecContext(ctx, statement, nil); err != nil {
+		ended := d.cutWhenSilent(ctx)
+		_, err := d.conn.ExecContext(ctx, statement, nil)
+		ended()
+		if err != nil {
 			d.Close()
 			return nil, d.failed(ctx, err, connecting)
 		}
@@ -133,7 +136,12 @@ func connectBy(ctx context.Context, db *duck.DB, cfg Config, open opener) (*Data
 // on an unpatched 19c that turns native network encryption on, go-ora
 // panics while it sets up its cipher. That is a server scoot could not
 // connect to, not a crash.
+//
+// A cancel closes the socket under it at once: the driver waits for a TLS
+// handshake with no regard for the context, and there is no session yet to
+// end.
 func (d *Database) connect(ctx context.Context, open opener) (err error) {
+	defer context.AfterFunc(ctx, d.socket.cut)()
 	c, err := settings(d.cfg)
 	if err != nil {
 		return &Error{Text: fmt.Sprintf("could not connect to the Oracle server at %s: %v", d.address(), err), Cause: err}
@@ -189,25 +197,52 @@ type socket struct {
 	timeout time.Duration
 	mu      sync.Mutex
 	conn    net.Conn
+	// gone says it was cut: a socket dialled after that is closed at once.
+	gone bool
 }
 
 // DialContext dials as the driver does when it is given no dialer.
 func (s *socket) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
 	conn, err := (&net.Dialer{Timeout: s.timeout}).DialContext(ctx, network, address)
-	if err == nil {
-		s.mu.Lock()
-		s.conn = conn
-		s.mu.Unlock()
+	if err != nil {
+		return nil, err
 	}
-	return conn, err
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.gone {
+		_ = conn.Close()
+		return nil, net.ErrClosed
+	}
+	s.conn = conn
+	return conn, nil
 }
 
 // cut closes the socket, which ends whatever the driver waits for on it.
 func (s *socket) cut() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.gone = true
 	if s.conn != nil {
 		_ = s.conn.Close()
+	}
+}
+
+// cutWhenSilent closes the socket under a statement whose context is done,
+// once the server has had cancelWait to answer the break the driver sends
+// it: the driver waits for that answer for ever. It is on until the function
+// it returns is called, when the statement has ended.
+func (d *Database) cutWhenSilent(ctx context.Context) (ended func()) {
+	done := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		select {
+		case <-done:
+		case <-time.After(cancelWait):
+			d.socket.cut()
+		}
+	})
+	return func() {
+		stop()
+		close(done)
 	}
 }
 
@@ -224,6 +259,7 @@ func (d *Database) Query(ctx context.Context, sql string) ([][]any, error) {
 	if d.conn == nil {
 		return nil, &Error{Text: errClosed.Error(), Cause: errClosed}
 	}
+	defer d.cutWhenSilent(ctx)()
 	rows, err := d.conn.QueryContext(ctx, sql, nil)
 	if err != nil {
 		return nil, d.failed(ctx, err, reading)

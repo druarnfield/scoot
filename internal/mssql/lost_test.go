@@ -42,8 +42,8 @@ func TestALostConnectionsReasonGoesToTheTrace(t *testing.T) {
 				defer mu.Unlock()
 				traced = append(traced, line)
 			})
-			through := newRelay(t, environment(t))
-			srv, err := mssql.Connect(ctx, environment(t, func(c *mssql.Config) { c.Port = through.port() }))
+			through := relayed(t)
+			srv, err := mssql.Connect(ctx, environment(t, func(c *mssql.Config) { c.Port = through.Port() }))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -56,7 +56,7 @@ func TestALostConnectionsReasonGoesToTheTrace(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(tx.Rollback)
-			through.close()
+			through.Close()
 			for end := time.Now().Add(10 * time.Second); idle && told() == "" && time.Now().Before(end); {
 				time.Sleep(10 * time.Millisecond)
 			}

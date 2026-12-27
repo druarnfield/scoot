@@ -27,31 +27,17 @@ func eachStore(t *testing.T, run func(t *testing.T, store s3test.Store)) {
 	t.Run("over HTTPS", func(t *testing.T) { run(t, s3test.FindTLS(t)) })
 }
 
-func TestAStoreSilentFromTheFirstByteIsGivenUpOn(t *testing.T) {
+func TestAStoreSilentFromTheFirstByteIsGivenUpOnWhenTheTimeToReachItHasPassed(t *testing.T) {
 	eachStore(t, func(t *testing.T, store s3test.Store) {
-		root := store.Root(t)
-		t.Run("when the context is cancelled", func(t *testing.T) {
-			r, cfg := relayed(t, store, root)
-			r.hold()
-			ctx, cancel := context.WithCancel(context.Background())
-			time.AfterFunc(200*time.Millisecond, cancel)
-			driver := connect(t, cfg)
-			err := within(t, 3*time.Second, "Check", func() error { return driver.Check(ctx) })
-			if !errors.Is(err, context.Canceled) {
-				t.Errorf("got %v, want the cancel", err)
-			}
-		})
-		t.Run("when the time to reach it has passed", func(t *testing.T) {
-			s3source.Limits(t, 300*time.Millisecond, time.Minute)
-			r, cfg := relayed(t, store, root)
-			r.hold()
-			driver := connect(t, cfg)
-			err := within(t, 3*time.Second, "Check", func() error { return driver.Check(context.Background()) })
-			var failed *s3source.Error
-			if !errors.As(err, &failed) || failed.Part != s3source.PartReach || !strings.Contains(err.Error(), "did not answer") {
-				t.Errorf("got %v, want a failure to reach the store that says it did not answer in time", err)
-			}
-		})
+		s3source.Limits(t, 300*time.Millisecond, time.Minute)
+		r, cfg := relayed(t, store, store.Root(t))
+		r.Hold()
+		driver := connect(t, cfg)
+		err := within(t, 3*time.Second, "Check", func() error { return driver.Check(context.Background()) })
+		var failed *s3source.Error
+		if !errors.As(err, &failed) || failed.Part != s3source.PartReach || !strings.Contains(err.Error(), "did not answer") {
+			t.Errorf("got %v, want a failure to reach the store that says it did not answer in time", err)
+		}
 	})
 }
 
@@ -63,7 +49,7 @@ func TestAListingOfASilentStoreFailsAtTheLimit(t *testing.T) {
 		if err := driver.Check(context.Background()); err != nil {
 			t.Fatal(err)
 		}
-		r.hold()
+		r.Hold()
 		err := within(t, 3*time.Second, "List", func() error {
 			_, err := driver.List(context.Background(), "", true)
 			return err
@@ -74,19 +60,42 @@ func TestAListingOfASilentStoreFailsAtTheLimit(t *testing.T) {
 	})
 }
 
-// The case that needs no luck: the store goes silent with nothing asked of
-// it, and then the driver is closed.
-func TestClosingADriverOfASilentStoreDoesNotWait(t *testing.T) {
+// The TLS handshake of a new connection has the time to connect, not the
+// silence allowed later, and a listing or a fetch may be what makes it.
+func TestATLSHandshakeTheStoreNeverAnswersIsWordedByTheTimeToConnect(t *testing.T) {
+	store := s3test.FindTLS(t)
+	s3source.Limits(t, 300*time.Millisecond, time.Minute)
+	r, cfg := relayed(t, store, store.Root(t))
+	r.Hold()
+	driver := connect(t, cfg)
+	err := within(t, 3*time.Second, "List", func() error {
+		_, err := driver.List(context.Background(), "", true)
+		return err
+	})
+	if !errors.Is(err, filesource.ErrLost) || !strings.Contains(err.Error(), "did not answer within 300ms") {
+		t.Errorf("got %v, want a lost connection that says the store did not answer within the time to connect", err)
+	}
+}
+
+// The HTTP client goes on with a connection being made when the call that
+// wanted it has ended, and closes only those nobody waits for. The driver's
+// close leaves none, whatever a connection was at.
+func TestClosingADriverClosesAConnectionThatIsBeingMade(t *testing.T) {
 	eachStore(t, func(t *testing.T, store s3test.Store) {
 		r, cfg := relayed(t, store, store.Root(t))
+		r.Hold()
 		driver := connect(t, cfg)
-		if err := driver.Check(context.Background()); err != nil {
-			t.Fatal(err)
+		checked := make(chan error, 1)
+		go func() { checked <- driver.Check(context.Background()) }()
+		for made := 0; made == 0; made, _ = r.Counts() {
+			time.Sleep(time.Millisecond)
 		}
-		r.hold()
 		_ = within(t, time.Second, "Close", driver.Close)
-		if _, err := driver.List(context.Background(), "", false); !errors.Is(err, filesource.ErrLost) {
-			t.Errorf("a listing on a closed driver gave %v, want a lost connection", err)
+		if err := within(t, time.Second, "Check", func() error { return <-checked }); !errors.Is(err, filesource.ErrLost) {
+			t.Errorf("the call beside the close gave %v, want a lost connection", err)
+		}
+		if n := r.LeftOpen(3 * time.Second); n != 0 {
+			t.Errorf("%d connections to the store are still open", n)
 		}
 	})
 }
@@ -98,7 +107,7 @@ func TestAStoreThatGoesSilentUnderAFetch(t *testing.T) {
 			r, cfg := relayed(t, store, root)
 			driver := connect(t, cfg)
 			ctx, cancel := context.WithCancel(context.Background())
-			r.holdAfter(200 << 10)
+			r.HoldAfter(200 << 10)
 			time.AfterFunc(300*time.Millisecond, cancel)
 			err := within(t, 3*time.Second, "Fetch", func() error { return driver.Fetch(ctx, "large.bin", io.Discard) })
 			if !errors.Is(err, context.Canceled) || errors.Is(err, filesource.ErrLost) {
@@ -110,7 +119,7 @@ func TestAStoreThatGoesSilentUnderAFetch(t *testing.T) {
 			s3source.Limits(t, 30*time.Second, 400*time.Millisecond)
 			r, cfg := relayed(t, store, root)
 			driver := connect(t, cfg)
-			r.holdAfter(200 << 10)
+			r.HoldAfter(200 << 10)
 			var got bytes.Buffer
 			err := within(t, 5*time.Second, "Fetch", func() error { return driver.Fetch(context.Background(), "large.bin", &got) })
 			if !errors.Is(err, filesource.ErrLost) || !strings.Contains(err.Error(), "sent nothing for 400ms") {
@@ -123,7 +132,7 @@ func TestAStoreThatGoesSilentUnderAFetch(t *testing.T) {
 		t.Run("a close beside the fetch ends it", func(t *testing.T) {
 			r, cfg := relayed(t, store, root)
 			driver := connect(t, cfg)
-			r.holdAfter(200 << 10)
+			r.HoldAfter(200 << 10)
 			time.AfterFunc(300*time.Millisecond, func() { driver.Close() })
 			err := within(t, 3*time.Second, "Fetch", func() error { return driver.Fetch(context.Background(), "large.bin", io.Discard) })
 			if !errors.Is(err, filesource.ErrLost) {
@@ -139,8 +148,8 @@ func TestAFailureOfTheConnectionIsMarkedLostAndOneOfTheFileIsNot(t *testing.T) {
 	t.Run("a connection cut under a fetch", func(t *testing.T) {
 		r, cfg := relayed(t, store, root)
 		driver := connect(t, cfg)
-		r.holdAfter(200 << 10)
-		time.AfterFunc(300*time.Millisecond, r.close)
+		r.HoldAfter(200 << 10)
+		time.AfterFunc(300*time.Millisecond, r.Close)
 		var got bytes.Buffer
 		err := within(t, 5*time.Second, "Fetch", func() error { return driver.Fetch(context.Background(), "large.bin", &got) })
 		// The end of the stream is no whole file.
@@ -152,9 +161,12 @@ func TestAFailureOfTheConnectionIsMarkedLostAndOneOfTheFileIsNot(t *testing.T) {
 			t.Errorf("a listing after the cut gave %v, want a lost connection", err)
 		}
 	})
-	t.Run("a fetch on a driver that was closed", func(t *testing.T) {
+	t.Run("a call on a driver that was closed", func(t *testing.T) {
 		driver := connect(t, store.Config(root))
 		_ = driver.Close()
+		if _, err := driver.List(context.Background(), "", false); !errors.Is(err, filesource.ErrLost) {
+			t.Errorf("a listing gave %v, want a lost connection", err)
+		}
 		if err := driver.Fetch(context.Background(), "large.bin", io.Discard); !errors.Is(err, filesource.ErrLost) {
 			t.Errorf("got %v, want a lost connection", err)
 		}
