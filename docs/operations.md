@@ -241,6 +241,14 @@ dw.stg.orders holds 2 rows whose key the source no longer has: they were deleted
 
 [What that warning proves, and what it does not](#rows-the-source-no-longer-has).
 
+Where the ranges hold more than half of the rows it compared, it says that too, before it reads them:
+
+```
+the sweep reads most of the source again: 149,250 of the 150,000 rows of sales.orders it compared; a full refresh (--full-refresh) would probably be quicker, and discards the rows the source no longer has
+```
+
+That is a line of the ordinary output and not a warning. The run goes on with the sweep, and its outcome and exit code are what they would have been. It comes of rows missing all over the table, and [a full refresh was quicker every time that was measured](authoring.md#when-a-sweep-is-worth-it-and-which-index-serves-it). You can stop the run there, which leaves the target as it was, and run that pipeline alone with `--select` and `--full-refresh` instead, unless the target must keep rows the source has purged. For a `protected` pipeline the line says that a full refresh skips it.
+
 When to run one:
 
 - **On a schedule of its own,** such as weekly, beside the ordinary runs: it catches the row that arrived later than the overlap, which nothing else reports. [What it costs in time, and when a full refresh or a reread is better](authoring.md#when-a-sweep-is-worth-it-and-which-index-serves-it).
@@ -276,7 +284,8 @@ Measured on targets of ten million rows, 1.5 GB each, on a SQL Server 2019 with 
 | Log written to fill it, under `FULL` | 331 MB | 455 MB |
 
 - **Reckon with 31 to 43 MB of data for each million source rows,** and more for a longer key. Under `FULL` recovery reckon with a little more than that in the log too, on every sweep, whatever it finds.
-- **Rows missing all over the table cost far more:** nearly the whole source is loaded beside the target, and the rows the target already holds are deleted there again. That needs space for nearly a second copy of the rows, and wrote 2.5 GB of log under `SIMPLE`. With rows of 1,100 bytes, five million of them, it wrote [6 to 11 GB](maintainers/merge-on-a-large-target.md#where-the-time-goes-across-servers). Under `FULL` it was not measured: allow for more. Every other sweep wrote at most 58 MB under `SIMPLE`.
+- **Rows missing all over the table cost far more:** nearly the whole source is loaded beside the target, and the rows the target already holds are deleted there again. That needs space for nearly a second copy of the rows, and wrote 2.5 to 3.4 GB of log under `SIMPLE`. With rows of 1,100 bytes, five million of them, it wrote [6 to 11 GB](maintainers/merge-on-a-large-target.md#where-the-time-goes-across-servers). Under `FULL` it was not measured: allow for more. Every other sweep wrote at most 58 MB under `SIMPLE`.
+- **That delete alone took 27 seconds to 4.8 minutes,** and on one server 0.1% missing cost as much as 1%. **A full refresh was quicker every time it was measured,** at 0.8 to 5.5 minutes against 2 to 12.7 for the sweep, and `full` across servers wrote at most 0.16 GB of log. Prefer it for such a table, unless the target must keep rows the source has purged. The run [says when a sweep reads most of its source](#finding-what-a-merge-missed), before it does. [Time and log, case by case](authoring.md#when-a-sweep-is-worth-it-and-which-index-serves-it).
 - **It takes memory from whatever else runs there.** The comparison took all that SQL Server gives one statement, 2.6 GB of the 16, and wrote up to 656 MB to tempdb. On a SQL Server with 28 GB it took 4.7 for the same rows, and wrote as much. Two of its other statements took about 2 GB each. So run one large sweep at a time, at a quiet hour.
 
 #### Rows the source no longer has
@@ -559,7 +568,7 @@ Passwords: before any line is written, on both streams, every occurrence of the 
 
 ## The checks before a first run
 
-`scoot doctor` is read-only and runs every check it can, even after one fails: the engine and DuckDB versions, the CA bundle, the temp directory, the memory limit, every referenced variable, the environment's connection, the state schema, each database, the right to create schemas, and every source. A warning (an orphan load table or key table, a target whose pipeline is gone) never changes its exit code. `plan` needs read-only credentials for the environment, including the `_scoot` schema, and for each source.
+`scoot doctor` is read-only and runs every check it can, even after one fails: the engine and DuckDB versions, the CA bundle, the temp directory, the memory limit, every referenced variable, the environment's connection, the state schema, each database, the right to create schemas, and every source. A warning (an orphan load table or key table, a target whose pipeline is gone) never changes its exit code. When `doctor` cannot list a database's load tables it says so in a warning of its own (`load_tables_unread`): no orphan load table is reported for that database then, and there may be one. `plan` needs read-only credentials for the environment, including the `_scoot` schema, and for each source.
 
 Every driver is compiled into scoot, so `doctor` always tries the environment and every source whose variables are set.
 

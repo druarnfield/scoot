@@ -244,6 +244,17 @@ func LockTimedOut(err error) bool {
 	return errors.As(err, &sqlErr) && sqlErr.Has(LockTimeoutNumber)
 }
 
+// deadlockNumber is the SQL Server error of a statement that was ended to
+// break a deadlock.
+const deadlockNumber = 1205
+
+// DeadlockVictim reports whether the error is of a statement that SQL Server
+// ended to break a deadlock. The number need not be the first of its reply.
+func DeadlockVictim(err error) bool {
+	var sqlErr *Error
+	return errors.As(err, &sqlErr) && sqlErr.Has(deadlockNumber)
+}
+
 // SetLockTimeout bounds how long each later statement of the transaction
 // waits for a lock: one that waits longer fails with error 1222 and the
 // transaction is dead. Whoever holds the lock is left alone. It is sent as

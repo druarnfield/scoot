@@ -854,6 +854,7 @@ A **check** is something this container needs in order to run and that can be te
 | Warning `code` | `subject` | Given when | `statement` | Outside a project |
 |---|---|---|---|---|
 | `orphan_load_table` | The table | A `scoot_load_*` table no current pipeline owns: a load table or, since #322, the key table of a sweep, which the message says | Its `DROP TABLE` statement | No |
+| `load_tables_unread` | The database | Its load tables could not be listed, so an `orphan_load_table` warning may be missing; the message says why. Added by #361: `doctor` said nothing before. The list is read up to four times where it was a deadlock victim, which a run changing any table of the database can make it | `null` | No |
 | `target_without_pipeline` | The target | A managed target whose pipeline is gone | `null` | No |
 | `short_password` | The variable's name | A password variable's value is shorter than 6 characters, so it is not redacted. The name only, never the value | `null` | No |
 | `dev_build` | The engine | The build has no stamped version, so `engine_version` compared nothing | `null` | Yes |

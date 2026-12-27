@@ -28,11 +28,12 @@ const neverRowByRow = " OPTION (HASH JOIN, MERGE JOIN)"
 
 // Found is the query of what a sweep found, as the ranges of the watermark
 // column to read again, at most `most` of them, a row for each from the lowest
-// on: its two ends as text, how many rows in it were found, and how many of
-// those are missing. A row of a key table with a value in the column below is
-// found when the target does not hold its key, which is missing, or holds it
-// with another value of the watermark column or none, which is different.
-// There is no row where nothing was found.
+// on: its two ends as text, how many rows in it were found, how many of those
+// are missing, and how many rows of the key table it holds in all. A row of a
+// key table with a value in the column below is found when the target does not
+// hold its key, which is missing, or holds it with another value of the
+// watermark column or none, which is different. There is no row where nothing
+// was found.
 //
 // A range is read whole, so the rows between two found rows that are not
 // found themselves are read for nothing. Two found values with no such row
@@ -66,12 +67,13 @@ func Found(target, keys Table, key []string, watermark, below, belowType string,
 		// Each value of below: the rows found at it, and the rows there are.
 		"v AS (SELECT below, SUM(found) AS found, SUM(missing) AS missing, COUNT_BIG(*) AS n FROM k GROUP BY below), "+
 		// The rows so far at values where nothing was found.
-		"c AS (SELECT below, found, missing, SUM(CASE WHEN found = 0 THEN n ELSE 0 END) OVER (ORDER BY below ROWS UNBOUNDED PRECEDING) AS held FROM v), "+
+		"c AS (SELECT below, found, missing, n, SUM(CASE WHEN found = 0 THEN n ELSE 0 END) OVER (ORDER BY below ROWS UNBOUNDED PRECEDING) AS held FROM v), "+
 		// The gap below each found value: the rows between it and the found value before.
-		"f AS (SELECT below, found, missing, held - LAG(held) OVER (ORDER BY below) AS gap FROM c WHERE found > 0), "+
-		"g AS (SELECT below, found, missing, gap, ROW_NUMBER() OVER (ORDER BY gap DESC, below) AS widest FROM f), "+
-		"r AS (SELECT below, found, missing, SUM(CASE WHEN gap IS NULL OR (gap > 0 AND widest < %[6]d) THEN 1 ELSE 0 END) OVER (ORDER BY below ROWS UNBOUNDED PRECEDING) AS part FROM g) "+
-		"SELECT %[7]s, %[8]s, SUM(r.found), SUM(r.missing) FROM r GROUP BY r.part ORDER BY MIN(r.below)"+neverRowByRow,
+		"f AS (SELECT below, found, missing, n, held, held - LAG(held) OVER (ORDER BY below) AS gap FROM c WHERE found > 0), "+
+		"g AS (SELECT below, found, missing, n, held, gap, ROW_NUMBER() OVER (ORDER BY gap DESC, below) AS widest FROM f), "+
+		"r AS (SELECT below, found, missing, n, held, SUM(CASE WHEN gap IS NULL OR (gap > 0 AND widest < %[6]d) THEN 1 ELSE 0 END) OVER (ORDER BY below ROWS UNBOUNDED PRECEDING) AS part FROM g) "+
+		// A range holds every row at its found values, and those between them.
+		"SELECT %[7]s, %[8]s, SUM(r.found), SUM(r.missing), SUM(r.n) + MAX(r.held) - MIN(r.held) FROM r GROUP BY r.part ORDER BY MIN(r.below)"+neverRowByRow,
 		sqltext.Bracket(below), target.Quoted(), held, same("t", "k", []string{watermark}), keys.Quoted(), most, end("MIN"), end("MAX"))
 }
 
@@ -93,6 +95,26 @@ func RowsNotAtSource(target string, rows int64) string {
 		why = "it was deleted or purged there, or its key was changed; it stays"
 	}
 	return fmt.Sprintf("%s holds %s whose key the source no longer has: %s", target, numtext.Count(rows, "row"), why)
+}
+
+// MostIsReadAgain is what a sweep says, before it reads its ranges, when they
+// hold more than half of the rows it compared, and nothing otherwise. Rows
+// missing all over a table do that, and a full refresh was quicker than such a
+// sweep every time it was measured (#331, #368): at half the rows it would
+// have been in three of the four cases measured across servers, going by the
+// sweeps of no range and of nearly every row. read is what the pipeline reads.
+// A full refresh discards the rows the source no longer has, so the message
+// says that too, and it skips a protected pipeline.
+func MostIsReadAgain(read string, inRanges, compared int64, protected bool) string {
+	if inRanges <= compared-inRanges {
+		return ""
+	}
+	instead := "a full refresh (--full-refresh) would probably be quicker, and discards the rows the source no longer has"
+	if protected {
+		instead = "a full refresh (--full-refresh) would probably be quicker, but skips this pipeline, which is protected"
+	}
+	return fmt.Sprintf("the sweep reads most of the source again: %s of the %s of %s it compared; %s",
+		numtext.Grouped(inRanges), numtext.Count(compared, "row"), read, instead)
 }
 
 // DeleteHeld is the statement that deletes from a load table the rows with a
