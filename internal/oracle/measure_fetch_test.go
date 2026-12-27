@@ -43,6 +43,11 @@ var (
 			CASE WHEN MOD(I, 100000) <> 0 THEN DATE '2015-01-01' + MOD(I * 618007, 1000003) * 6 / 86400 END,
 			MOD(I * 618007, 1000003), 'ORD-' || LPAD(MOD(I * 618007, 1000003), 12, '0')`}
 	wideOrders = widened(narrowOrders)
+	// Documents of 12,000 characters each. Scoot has a LOB sent complete in its
+	// row, so these are the longest rows of all.
+	documents = floorTable{name: "DOCUMENTS",
+		columns: "ID NUMBER(18) NOT NULL, BODY CLOB",
+		row:     "I, TO_CLOB(RPAD('document ' || I || ' ', 4000, 'a word or two ')) || RPAD('and more ', 4000, 'of the same ') || RPAD('and more ', 4000, 'of the same ')"}
 )
 
 func widened(table floorTable) floorTable {
@@ -75,8 +80,8 @@ type fetch struct {
 	session
 	// heap is the most memory scoot's Go objects held, DuckDB's not counted.
 	heap int64
-	// cancelled is how long a read cancelled at its first rows took to return;
-	// 0 when it had ended before.
+	// cancelled is how long a read cancelled at its first rows took to return
+	// and its connection to close; 0 when the read had ended before.
 	cancelled time.Duration
 }
 
@@ -106,11 +111,12 @@ func TestMeasureRowsAFetch(t *testing.T) {
 		{name: "keys", table: orders, only: []string{"ORDER_ID", "CHANGED_AT"}},
 		{name: "narrow", table: orders},
 		{name: "wide", table: once(wideOrders, wide)},
+		{name: "lobs", table: once(documents, max(rows/50, 1))},
 	}
 	for _, table := range floorTables {
 		reads = append(reads, fetchedRead{name: "floor-" + strings.ToLower(table.name), table: once(table, rows/5*table.per5)})
 	}
-	report := "| Read | Rows a fetch | Seconds | Round trips | Oracle waited for scoot | MB sent | Bytes a packet | Scoot's memory, MB | The session's memory, MB | A cancel returned after |\n|---|---|---|---|---|---|---|---|---|---|\n"
+	report := "| Read | Rows a fetch | Seconds | Round trips | Oracle waited for scoot | MB sent | Bytes a packet | Scoot's memory, MB | The session's memory, MB | A cancel took |\n|---|---|---|---|---|---|---|---|---|---|\n"
 	defer func() {
 		t.Logf("%d rounds, each figure the middle one, with the least and the most:\n%s", rounds, report)
 	}()
@@ -215,6 +221,8 @@ func readOnce(ctx context.Context, t *testing.T, db *duck.DB, table string, read
 		cancel()
 	}()
 	_, err = d.Stage(duck.CountRows(stopped, &rows), "cancelled", object, columns, nil)
+	// A run closes the connection of a cancelled read before it returns.
+	d.Close()
 	returned := time.Now()
 	cancel()
 	switch {

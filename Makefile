@@ -357,7 +357,7 @@ measure-sweep-dev-servers: MEASURE_LIMIT = 30m
 measure-sweep-dev-servers:
 	@DEV_SERVERS_ENV='$(DEV_SERVERS_ENV)' scripts/dev-servers-harness.sh env $(FAR_TEST)
 
-## measure-oracle-fetch: what a read of Oracle takes as Oracle sends more rows at a time (docs/maintainers/oracle-rows-a-fetch.md), against the Oracle of the test databases, which is close by. FETCH_SIZES are the numbers of rows a fetch, and PARTS a `go test -run` pattern for the reads: keys, narrow, wide, floor-fact, floor-wide and floor-dates: make measure-oracle-fetch ROWS=1000000 ROUNDS=5
+## measure-oracle-fetch: what a read of Oracle takes as Oracle sends more rows at a time (docs/maintainers/oracle-rows-a-fetch.md), against the Oracle of the test databases, which is close by. FETCH_SIZES are the numbers of rows a fetch, and PARTS a `go test -run` pattern for the reads: keys, narrow, wide, lobs, floor-fact, floor-wide and floor-dates: make measure-oracle-fetch ROWS=1000000 ROUNDS=5
 FETCH_SIZES ?= 1000 2500 5000 10000 25000 65535
 FETCH_WIDE_ROWS ?= 300000
 FETCH_TEST = SCOOT_MEASURE_FETCH_ROWS=$(ROWS) SCOOT_MEASURE_FETCH_WIDE_ROWS=$(FETCH_WIDE_ROWS) SCOOT_MEASURE_FETCH_SIZES='$(FETCH_SIZES)' SCOOT_MEASURE_FETCH_ROUNDS=$(ROUNDS) \
@@ -369,7 +369,7 @@ measure-oracle-fetch: databases
 	$(DATABASE_ENV) $(FETCH_TEST)
 
 ## measure-oracle-fetch-dev-servers: the same against the Oracle dev server on Azure, which must be running (docs/agents/dev-servers.md): the orders alone, and not the tables of the read floor. The other two servers may be off. It prints no address, and stops by itself after MEASURE_LIMIT
-measure-oracle-fetch-dev-servers: PARTS = ^(keys|narrow|wide)$$
+measure-oracle-fetch-dev-servers: PARTS = ^(keys|narrow|wide|lobs)$$
 # Without the SQL Servers' passwords the harness asks for neither of them.
 measure-oracle-fetch-dev-servers:
 	@DEV_SERVERS_ENV='$(DEV_SERVERS_ENV)' scripts/dev-servers-harness.sh \

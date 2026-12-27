@@ -53,6 +53,7 @@ Oracle is read through scoot's copy of go-ora and scoot's own decoders. The buil
 - Each table is read five times by each side, turn about, into a DuckDB table, on one stream: the extension through `oracle_query`, installed from the community repository for the measurement alone, and scoot through its read of a table. Both send Oracle the SELECT scoot generates for the table.
 - A table's figure is the middle one of its five rounds' ratios, scoot's time over the extension's. The job's summary has a row for each table, and the job fails when any is over 1.25.
 - A move of go-ora, or a change to the decoders or the table function, is a reason to measure it again.
+- What scoot's side takes at other numbers of rows a fetch, near and far, is in [How many rows Oracle sends at a time](oracle-rows-a-fetch.md).
 - The extension is installed at test time, on purpose, through `testdb.Yardstick`, into a DuckDB of the test's own: it is the yardstick a newer go-ora is measured against. It stays until the extension can no longer be installed for scoot's DuckDB. Nothing in the product or the pull-request suite loads an extension.
 - When the extension can no longer be installed for scoot's DuckDB, the measurement goes and the floor is held by the figure last recorded.
 

@@ -109,6 +109,13 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 			"what was not covered": {"## What was not measured"},
 			"a sweep's source":     {"make measure-sweep-dev-servers", "crossed the internet", "waited for round trips", "Take Oracle's figures as a floor"},
 		}},
+		{"docs/maintainers/oracle-rows-a-fetch.md", map[string][]string{
+			"measuring again":      {"make measure-oracle-fetch-dev-servers", "make measure-oracle-fetch ROUNDS=5"},
+			"near and far":         {"## With Oracle at a distance", "## With Oracle close by"},
+			"the driver's limit":   {"65,535 rows at most", "`TestAFetchHoldsAtMost65535Rows`"},
+			"what bounds them":     {"2 CPU threads and 2 GB of memory", "Take the figures as a floor"},
+			"what was not covered": {"## What was not measured"},
+		}},
 		{"README.md", map[string][]string{
 			"image or binary": {"container **image**", "**binary**", "Linux or Windows", "installing the binary or loading the image", "this machine or container can run the project"},
 			"native calls":    {"\nscoot plan\n", "$env:SCOOT_DEV_HOST"},
