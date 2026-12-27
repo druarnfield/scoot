@@ -360,3 +360,5 @@ func TestNoDocSaysScootHasNoLicence(t *testing.T) {
 		}
 	}
 }
+
+// Proof for #371: a change to a Go file.
