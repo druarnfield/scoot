@@ -104,7 +104,7 @@ var allowed = map[string][]string{
 
 	// extract is the one interface to every source kind, and the one switch
 	// that turns a source declaration into a connected source (ADR 0012).
-	"internal/extract": in("engine", pure, "duck", kinds, "filesource", "fileread"),
+	"internal/extract": in("engine", pure, "duck", kinds, "filesource", "filepattern", "fileread"),
 
 	// The file sources (file sources spec #394, section 25). filesource is
 	// the driver interface of the file source kinds, and the local driver:
@@ -113,7 +113,10 @@ var allowed = map[string][]string{
 	// is the one conversion of a value that arrives as text (ADR 0026). Both
 	// are pure: neither imports DuckDB or a driver.
 	"internal/filesource": {},
-	"internal/conversion": in("definition"),
+	// filepattern is the pattern matcher (ADR 0023), pure as they are: it
+	// imports the standard library only.
+	"internal/filepattern": {},
+	"internal/conversion":  in("definition"),
 	// fileread holds the format readers: it reads a file set into an extract
 	// table, through the conversion and the shared table function. It knows
 	// no source kind, and only extract imports it.
@@ -121,7 +124,7 @@ var allowed = map[string][]string{
 
 	// The pure modules import each other and the contract, never an access
 	// module.
-	"internal/project":    in("engine", pure),
+	"internal/project":    in("engine", pure, "filepattern"),
 	"internal/source":     in("engine", pure),
 	"internal/definition": in("engine", pure),
 	"internal/plan":       in("engine", pure),

@@ -134,6 +134,9 @@ func pipelineFinished(runID string, pr engine.PipelineResult, applied pipelineru
 		ev.Message = fmt.Sprintf("failed: %s: %s", pr.Error.Code, pr.Error.Message)
 	case pr.RowsInserted == nil:
 		ev.Message = fmt.Sprintf("succeeded in %s", duration(ms))
+	case applied.ReadNothing:
+		ev.Rows = pr.RowsInserted
+		ev.Message = fmt.Sprintf("succeeded: no data file matches, which no_files allows, and %s is as it was in %s", pr.Target, duration(ms))
 	case applied.Unchanged:
 		ev.Rows = pr.RowsInserted
 		ev.Message = fmt.Sprintf("succeeded: the extract is empty, %s is unchanged in %s", pr.Target, duration(ms))

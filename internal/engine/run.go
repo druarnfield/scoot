@@ -214,6 +214,9 @@ const (
 	// BlockNoMatchingFile is a pipeline that reads data files none of which
 	// matches its file pattern.
 	BlockNoMatchingFile PipelineErrorCode = "no_matching_file"
+	// BlockAmbiguousFileName is a data file whose name fits the file pattern
+	// in more than one way, which give a name part different texts.
+	BlockAmbiguousFileName PipelineErrorCode = "ambiguous_file_name"
 )
 
 // The codes of a failure while running.

@@ -40,7 +40,7 @@ func Schema(kind string) ([]byte, error) {
 		// Exactly one way to say what is read, and a format with data files
 		// and with nothing else.
 		doc["oneOf"] = oneKeyOf(readKeys...)
-		doc["dependentRequired"] = map[string]any{"files": []any{"format"}, "format": []any{"files"}}
+		doc["dependentRequired"] = map[string]any{"files": []any{"format"}, "format": []any{"files"}, "except": []any{"files"}, "no_files": []any{"files"}}
 	default:
 		return nil, fmt.Errorf("project: no schema for file kind %q", kind)
 	}
@@ -95,6 +95,7 @@ var enums = map[string][]string{
 	"Chunks.Type":           {ChunkText, ChunkInteger, ChunkDate},
 	"PipelineFile.Strategy": strategies,
 	"PipelineFile.Format":   formats,
+	"PipelineFile.NoFiles":  {NoFilesOK},
 
 	"PipelineFile.DuplicateKeys": {DuplicatesFail, DuplicatesNewest},
 }

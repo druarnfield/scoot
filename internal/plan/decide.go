@@ -63,15 +63,39 @@ type Source struct {
 
 // Files is the listing of a pipeline that reads data files.
 type Files struct {
-	// Pattern is the file pattern as the pipeline declares it.
+	// Pattern is the file pattern as the pipeline declares it, and Parts are
+	// the names of its name parts, in its order.
 	Pattern string
+	Parts   []string
+	// NoFilesOK says the pipeline declares no_files: ok.
+	NoFilesOK bool
 	// Under is the part of the root that was listed, as a name under it
 	// starts; empty for the root itself.
 	Under string
-	// Listed is how many names were listed there.
-	Listed int
+	// Listed is how many names were listed there, and Matched how many of
+	// them match. Hidden and LeftOut are those that fit the pattern and do
+	// not match: hidden from its wildcards, and left out by except.
+	Listed, Matched, Hidden, LeftOut int
 	// FileSet are the data files a run reads, in the order of their names.
-	FileSet []string
+	FileSet []File
+	// Ambiguous is how many of the matching names fit the pattern in more
+	// than one way, and Unclear the first of them; nil when there is none.
+	Ambiguous int
+	Unclear   *UnclearFile
+}
+
+// File is one data file of a file set.
+type File struct {
+	Name string
+	// NameParts are the texts the pattern's name parts take, in its order.
+	NameParts []string
+}
+
+// UnclearFile is a data file whose name fits the file pattern in more than
+// one way, with two of them: each the texts the name parts take.
+type UnclearFile struct {
+	Name       string
+	One, Other []string
 }
 
 // readsFiles says the pipeline reads data files: its source is a file
@@ -207,8 +231,12 @@ type Block struct {
 // Decision is what a run would do to one target. Plan shows it and Run does
 // it: nothing else decides an action, a block or a skip.
 type Decision struct {
-	// Action is empty when the pipeline is blocked or skipped.
+	// Action is empty when the pipeline is blocked or skipped, and when it
+	// reads nothing.
 	Action engine.Action
+	// ReadsNothing says the file set is empty, and that this is no failure: a
+	// run succeeds, changes nothing and creates no target.
+	ReadsNothing bool
 	// FirstRun says the run would create the target.
 	FirstRun bool
 	// CreatesSchema says the run would create the target's schema.
@@ -316,25 +344,83 @@ func unread(in Input) Decision {
 	return Decision{}
 }
 
-// noMatchingFile blocks a pipeline that reads data files none of which
-// matches its file pattern, saying how many names were listed under what.
-func noMatchingFile(src Source) Decision {
-	files := src.Files
-	if files == nil || len(files.FileSet) > 0 {
+// unclearFiles blocks a pipeline that reads data files for what its listing
+// alone shows: a name that fits the file pattern in more than one way, or no
+// name that matches it.
+func unclearFiles(src Source) Decision {
+	switch files := src.Files; {
+	case files == nil:
 		return Decision{}
+	case files.Unclear != nil:
+		return ambiguousName(src.Name, *files)
+	case files.Matched == 0 && !files.NoFilesOK:
+		return noMatchingFile(src.Name, *files)
 	}
+	return Decision{}
+}
+
+// orNothing is the decision made from the target, unless the pipeline reads
+// data files and its file set is empty: there is then nothing to read, and
+// whatever the target is it stays. What blocks or skips every run of the
+// pipeline does so to this one too.
+func (s Source) orNothing(d Decision) Decision {
+	if s.Files == nil || len(s.Files.FileSet) > 0 || d.Block != nil || d.Skip != nil {
+		return d
+	}
+	return Decision{ReadsNothing: true}
+}
+
+// ambiguousName names the first data file whose name can be read in more than
+// one way, and two of its readings.
+func ambiguousName(source string, files Files) Decision {
+	reading := func(texts []string) string {
+		parts := make([]string, len(files.Parts))
+		for i, name := range files.Parts {
+			parts[i] = fmt.Sprintf("%s %q", name, texts[i])
+		}
+		return strings.Join(parts, " and ")
+	}
+	others := ""
+	switch more := files.Ambiguous - 1; {
+	case more == 1:
+		others = ", as does 1 other data file"
+	case more > 1:
+		others = ", as do " + numtext.Count(more, "other data file")
+	}
+	return blocked(engine.BlockAmbiguousFileName,
+		"the data file %s on the source %s fits %s in more than one way%s: %s, or %s; scoot picks neither: write a pattern that reads the name one way, or put a value in a folder's name",
+		files.Unclear.Name, source, files.Pattern, others, reading(files.Unclear.One), reading(files.Unclear.Other))
+}
+
+// noMatchingFile says how many names were listed under what, and which of
+// them fit the pattern and were passed over all the same.
+func noMatchingFile(source string, files Files) Decision {
 	under := "its root"
 	if files.Under != "" {
 		under = files.Under
 	}
-	listed := fmt.Sprintf("%s were listed under %s, and none is it", numtext.Count(files.Listed, "name"), under)
+	var listed string
 	switch files.Listed {
 	case 0:
 		listed = "no name was listed under " + under
 	case 1:
-		listed = "1 name was listed under " + under + ", and it is not it"
+		listed = "1 name was listed under " + under + ", and it does not match"
+	default:
+		listed = fmt.Sprintf("%s were listed under %s, and none matches", numtext.Count(files.Listed, "name"), under)
 	}
-	return blocked(engine.BlockNoMatchingFile, "no data file matches %s on the source %s: %s", files.Pattern, src.Name, listed)
+	fit := func(n int) string {
+		if n == 1 {
+			return "1 that fits is"
+		}
+		return numtext.Grouped(n) + " that fit are"
+	}
+	if files.Hidden > 0 {
+		listed += "; " + fit(files.Hidden) + " hidden: no wildcard or name part matches a name or folder that starts with . or ~$"
+	}
+	if files.LeftOut > 0 {
+		listed += "; " + fit(files.LeftOut) + " left out by except"
+	}
+	return blocked(engine.BlockNoMatchingFile, "no data file matches %s on the source %s: %s", files.Pattern, source, listed)
 }
 
 // takeFromTarget makes each column of the definition that was taken from the
@@ -372,7 +458,7 @@ func decide(in Input) Decision {
 			src.Columns[i].Name = name
 		}
 	}
-	if d := noMatchingFile(src); d.Block != nil {
+	if d := unclearFiles(src); d.Block != nil {
 		return d
 	}
 	if d := noColumn(in); d.Block != nil {
@@ -456,7 +542,7 @@ func decide(in Input) Decision {
 		}
 	}
 	if d.Block == nil {
-		d = decideTarget(in, def, key)
+		d = src.orNothing(decideTarget(in, def, key))
 		d.startAt(in, watermark)
 		d.reread(in)
 		d.sweep(in)

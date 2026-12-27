@@ -104,8 +104,9 @@ func Entry(in Input, d Decision) engine.PipelinePlan {
 		entry.Block = &engine.Block{Code: d.Block.Code, Message: d.Block.Message}
 		return entry
 	}
-	action := d.Action
-	entry.Action = &action
+	if action := d.Action; !d.ReadsNothing {
+		entry.Action = &action
+	}
 	entry.GrantsLost = d.GrantsLost
 	if d.Definition != nil {
 		entry.Warnings = append(entry.Warnings, d.Definition.Warnings...)
@@ -148,9 +149,13 @@ func (f *Files) result() *engine.PlanFiles {
 	if f == nil {
 		return nil
 	}
-	out := &engine.PlanFiles{Listed: int64(f.Listed), Matched: int64(len(f.FileSet)), FileSet: []engine.PlanFile{}}
-	for _, name := range f.FileSet {
-		out.FileSet = append(out.FileSet, engine.PlanFile{Name: name, Reason: engine.FileNew, NameParts: map[string]string{}})
+	out := &engine.PlanFiles{Listed: int64(f.Listed), Matched: int64(f.Matched), Hidden: int64(f.Hidden), FileSet: []engine.PlanFile{}}
+	for _, file := range f.FileSet {
+		parts := map[string]string{}
+		for i, name := range f.Parts {
+			parts[name] = file.NameParts[i]
+		}
+		out.FileSet = append(out.FileSet, engine.PlanFile{Name: file.Name, Reason: engine.FileNew, NameParts: parts})
 	}
 	return out
 }

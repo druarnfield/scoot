@@ -273,17 +273,28 @@ func (f *Facts) readSource(ctx context.Context, s Subject) {
 	}
 	f.query, f.Input.Source.Columns = query, query.Columns()
 	if listing := query.Files(); listing != nil {
-		files := &plan.Files{Pattern: s.Pipeline.File.Files, Under: listing.Under, Listed: listing.Listed}
-		for _, file := range listing.FileSet {
-			files.FileSet = append(files.FileSet, file.Name)
-		}
-		f.Input.Source.Files = files
+		f.Input.Source.Files = filesOf(s.Pipeline, listing)
 	}
 	if s.ColumnsOnly {
 		query.Close()
 		return
 	}
 	f.Extract, f.StartAt, f.AlsoRead = query.Extract, query.StartAt, query.AlsoRead
+}
+
+// filesOf is a pipeline's listing as a decision is made from it.
+func filesOf(p *project.Pipeline, found *extract.Listing) *plan.Files {
+	files := &plan.Files{
+		Pattern: p.File.Files, Parts: found.Parts, NoFilesOK: p.File.NoFiles == project.NoFilesOK, Under: found.Under,
+		Listed: found.Listed, Matched: found.Matched, Hidden: found.Hidden, LeftOut: found.LeftOut, Ambiguous: found.Ambiguous,
+	}
+	for _, file := range found.FileSet {
+		files.FileSet = append(files.FileSet, plan.File{Name: file.Name, NameParts: file.NameParts})
+	}
+	if u := found.Unclear; u != nil {
+		files.Unclear = &plan.UnclearFile{Name: u.Name, One: u.One, Other: u.Other}
+	}
+	return files
 }
 
 // takeColumns gives an MDX extract with no row the columns it lacks, which no
@@ -340,7 +351,7 @@ func (f *Facts) takeColumns() {
 // source may read it by.
 func queryOf(p *project.Pipeline) extract.Query {
 	if p.ReadsFiles() {
-		files := &extract.Files{Pattern: p.File.Files, Format: p.File.Format}
+		files := &extract.Files{Pattern: p.File.Files, Except: p.File.Except, Format: p.File.Format}
 		for _, c := range p.FileColumns() {
 			files.Columns = append(files.Columns, extract.FileColumn{Name: c.Name, Type: c.Type, Nullable: c.Nullable})
 		}

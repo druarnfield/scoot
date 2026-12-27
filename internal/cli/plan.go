@@ -227,6 +227,9 @@ func planNotes(p engine.PipelinePlan) string {
 		}
 		notes = append(notes, "one row for each "+strings.Join(p.Key, ", "), reads)
 	}
+	if p.Files != nil && p.Outcome == engine.PlanWouldRun {
+		notes = append(notes, planFilesNote(*p.Files))
+	}
 	if p.CreatesSchema {
 		notes = append(notes, "creates schema")
 	}
@@ -309,6 +312,9 @@ func planDetails(b *strings.Builder, p engine.PipelinePlan) {
 	}
 	if p.FirstRun && len(p.ClusteredIndex) > 0 {
 		fmt.Fprintf(b, "    clustered index on %s\n", strings.Join(p.ClusteredIndex, ", "))
+	}
+	if p.Files != nil {
+		planFiles(b, *p.Files)
 	}
 	var rows [][]string
 	for _, c := range p.Definition {

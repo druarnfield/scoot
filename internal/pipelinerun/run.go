@@ -102,6 +102,9 @@ type Applied struct {
 	// Unchanged says the extract was empty and the target, a managed target
 	// already, was left exactly as it was.
 	Unchanged bool
+	// ReadNothing says the file set was empty, where that is no failure: the
+	// target was left exactly as it was, or was not created.
+	ReadNothing bool
 	// DefinitionChange is a short text of the definition change applied;
 	// empty when there was none.
 	DefinitionChange string
@@ -292,7 +295,7 @@ func (r *run) stages(ctx context.Context) *failure {
 	// What the listing of a pipeline that reads data files found is recorded
 	// before it is decided on, so that it stays however this ends.
 	if files := facts.Input.Source.Files; files != nil {
-		counts := state.FileCounts{Listed: int64(files.Listed), Matched: int64(len(files.FileSet))}
+		counts := state.FileCounts{Listed: int64(files.Listed), Matched: int64(files.Matched)}
 		if err := state.FilesListed(ctx, state.WithLockWait(r.Environment, r.LockWait), r.RunID, r.Pipeline.Name, counts); err != nil {
 			return r.recordsFailure(err, "could not record the data files %s lists", r.Pipeline.Name)
 		}
@@ -306,6 +309,9 @@ func (r *run) stages(ctx context.Context) *failure {
 		// is read or written past this point.
 		r.result.Skip = &engine.Skip{Code: decision.Skip.Code, Message: decision.Skip.Message}
 		return nil
+	}
+	if decision.ReadsNothing {
+		return r.readNothing(ctx, control, facts.Input.Target.Rows)
 	}
 	def := *decision.Definition
 	// The key in the extract's spelling, from here on; empty unless the
@@ -600,6 +606,31 @@ func (r *run) stages(ctx context.Context) *failure {
 		}
 		err = r.recordDefinition(ctx, control, recorded, now)
 	}
+	if f := r.commit(ctx, control, err); f != nil {
+		return f
+	}
+	stop()
+	// Every way but the swap by TRUNCATE and SWITCH dropped or renamed the
+	// load table in the commit.
+	if !moves || swap != engine.ActionTruncateAndSwitch {
+		r.gone(load)
+	}
+	// The change summary is the result's once it is committed.
+	r.result.RowsInserted, r.result.RowsDeleted, r.result.GroupsReplaced = &change.inserted, &change.deleted, change.groups
+	r.result.ApplyMS = &applyMS
+	if watermark != nil {
+		r.result.Watermark.Value = watermark.Value
+		r.result.Watermark.LateRows, r.result.Watermark.FurthestLate = lateCount, furthestLate
+	}
+	r.warnOfLateRows(late)
+	r.emit(engine.StageApply, applyMS, change.inserted)
+	return nil
+}
+
+// commit commits the control transaction, unless what was to be recorded in
+// it failed with an error: then, and when the commit does not land, it is
+// rolled back and the pipeline run fails.
+func (r *run) commit(ctx context.Context, control *mssql.Tx, err error) *failure {
 	if err == nil {
 		err = r.reached(ctx, beforeCommit, control)
 	}
@@ -619,31 +650,31 @@ func (r *run) stages(ctx context.Context) *failure {
 		// change to the target or not at all, says which.
 		var sent *mssql.CommitError
 		if errors.As(err, &sent) {
-			if f := r.resolve(ctx, sent.Err); f != nil {
-				return f
-			}
-			err = nil
+			return r.resolve(ctx, sent.Err)
 		}
 	}
 	if err != nil {
 		control.Rollback()
-		return r.applyFailure(err, "could not record the pipeline run with the change to %s", target)
+		return r.applyFailure(err, "could not record the pipeline run with the change to %s", r.Target)
 	}
-	stop()
-	// Every way but the swap by TRUNCATE and SWITCH dropped or renamed the
-	// load table in the commit.
-	if !moves || swap != engine.ActionTruncateAndSwitch {
-		r.gone(load)
+	return nil
+}
+
+// readNothing ends a pipeline run whose file set is empty where that is no
+// failure: it succeeds, and records that and nothing else. The target, its
+// row and its load state stay as they are, and none is created. held is how
+// many rows the target holds, nil when it is not known.
+func (r *run) readNothing(ctx context.Context, control *mssql.Tx, held *int64) *failure {
+	if err := state.HoldVersion(ctx, control, r.LockWait); err != nil {
+		return r.versionFailure(err)
 	}
-	// The change summary is the result's once it is committed.
-	r.result.RowsInserted, r.result.RowsDeleted, r.result.GroupsReplaced = &change.inserted, &change.deleted, change.groups
-	r.result.ApplyMS = &applyMS
-	if watermark != nil {
-		r.result.Watermark.Value = watermark.Value
-		r.result.Watermark.LateRows, r.result.Watermark.FurthestLate = lateCount, furthestLate
+	r.applied = Applied{ReadNothing: true}
+	var none int64
+	err := state.Succeed(ctx, control, r.RunID, r.Pipeline.Name, state.Success{TotalRows: held, Files: r.filesRead()})
+	if f := r.commit(ctx, control, err); f != nil {
+		return f
 	}
-	r.warnOfLateRows(late)
-	r.emit(engine.StageApply, applyMS, change.inserted)
+	r.result.RowsExtracted, r.result.RowsInserted, r.result.RowsDeleted = &none, &none, &none
 	return nil
 }
 

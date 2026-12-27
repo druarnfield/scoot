@@ -685,7 +685,7 @@ The extract table promises no row order. An `ORDER BY` in a DAX or MDX statement
 
 ## Files
 
-A file source is a place where data files live, and a pipeline that reads one loads a file's rows as it would a table's. This much is built: a `local` source, one CSV file to a pipeline, under `full`. A `type` of `sftp`, `ftp` or `s3`, a `format` of `parquet` or `excel`, a pattern that picks several files, and any other strategy are each refused by `validate`, by name, as not yet built.
+A file source is a place where data files live, and a pipeline that reads one loads a file's rows as it would a table's. This much is built: a `local` source, the CSV files a pattern picks, under `full`. A `type` of `sftp`, `ftp` or `s3`, a `format` of `parquet` or `excel`, and any other strategy are each refused by `validate`, by name, as not yet built.
 
 ```yaml
 # sources/sales_share.yaml
@@ -709,10 +709,38 @@ columns:
   ordered_on: date
 ```
 
-- **`files` is the file's name under the root,** with `/` between folders on every machine, and its case counts. It never starts with `/` and never holds `..`. Each run reads the file whole, and under `full` what it holds is what the target holds afterwards.
+- **`files` is the file's name under the root,** or a pattern that picks several ([below](#picking-files-by-a-pattern)), with `/` between folders on every machine, and its case counts. It never starts with `/` and never holds `..`. Each run reads every matching file whole, and under `full` what they hold is what the target holds afterwards.
 - **`format` is compulsory** and is never taken from the file's ending.
 - **`columns` is every column the pipeline loads,** in the order the target has them. Each entry gives a type from [the list a column override takes](#column-overrides), as the type alone or as `{type: ..., nullable: false}`. A column is nullable unless it says otherwise. `binary`, `varbinary` and, for now, `uniqueidentifier` are refused.
 - **A column is found by its header's name,** so a file whose columns move still loads. A name matches its header whatever the case, with a space, a line break, `-` and `/` in either read as `_`: `order_no` finds `Order No` and `ORDER-NO`. A column of the file that is not listed is not loaded. A listed column the file lacks fails the pipeline run, naming the data file, and so does a listed name that two of the file's columns have.
+
+### Picking files by a pattern
+
+```yaml
+files: drop/**/{region}/sales-{month}.csv
+except: ["**/sales-old*.csv"]
+no_files: ok
+```
+
+The pattern is matched against the whole name under the root.
+
+| Written | Matches |
+|---|---|
+| `*` | Any run of characters within one folder's or file's name, none included |
+| `?` | One character, never a `/` |
+| `**` | Any number of whole folders, none included. It stands between slashes or first, and a file's name follows it: `drop/**/*.csv` |
+| `{month}` | A name part: as `*`, but at least one character. The text it matches is a value |
+| `~` before `*`, `?`, `~`, `{` or `}` | That character itself. Before anything else a `~` is a `~` |
+
+There is nothing else: no character classes, no list of alternatives and no regular expressions. In YAML, put a pattern in quotes when it starts with `*` or `{`.
+
+- **A name part is a column of that name,** with no further line. It holds the text exactly as matched, as `nvarchar(450)`, and may be NULL by its definition. Name parts stand after the columns listed under `columns`, in the pattern's order. Giving one a type is not yet built, so `validate` refuses an entry under its name.
+- **A name that fits in more than one way fails the pipeline run** and blocks `plan` (`ambiguous_file_name`), when the ways give a name part different texts. `sales-2026-10-north.csv` fits `sales-{month}-{region}.csv` as month `2026` and as month `2026-10`, and scoot picks neither. Write a tighter pattern, put the value in a folder's name, or leave the file out with `except`.
+- **`except` is a list of patterns without name parts.** A file that fits one is not a matching file.
+- **A wildcard or a name part never matches a name or folder that starts with `.` or `~$`,** such as the lock file Excel leaves beside an open workbook. A pattern that writes those characters out picks one: `.archive/*.csv`.
+- **No matching file fails the pipeline run** and blocks `plan` (`no_matching_file`): a mistyped pattern and a moved folder look the same as a quiet month. Where an empty folder is right, write `no_files: ok`, its one value. The pipeline run then succeeds, changes nothing and creates no target, whatever `allow_empty` says. A root or a folder that cannot be listed fails all the same.
+- **Files are read in the order of their names,** byte by byte, so a capital letter comes before a small one.
+- **`validate` refuses** a pattern that starts with `/`, ends in `/` or holds a folder `..`, two name parts of one name whatever the case, two name parts with nothing between them, `**` beside other characters, and a name part in `except`.
 
 ### How a CSV file is read
 
@@ -729,7 +757,7 @@ The first record is the header. Fields are separated by commas, a field may be i
 - **A number, a date and a yes or no ignore the spaces around them.** Text does not.
 - **A decimal with more places than its column rounds half away from zero.** A whole-number column takes only a whole value: `1.0` and `1E3` fit, `1.6` does not. A value out of the type's range fails.
 - **A `date` column drops a time,** a `time` column refuses a date, and a fraction of a second is read to seven digits and kept to six.
-- **A value that does not fit fails the pipeline run,** and the target is left untouched. Every column of the whole file is converted first, so one run tells you all of it: for each column how many values did not fit, and the first five by their data file, their record, the value and the reason. Records are counted from 1 below the header.
+- **A value that does not fit fails the pipeline run,** and the target is left untouched. Every column of every file is converted first, so one run tells you all of it: for each file and column how many values did not fit, and the first five by their data file, their record, the value and the reason. Past five files with such values the rest are counted. Records are counted from 1 below each file's header.
 
 The error holds values from the file, so do not paste it into a tracker when the file's data is not yours to share.
 

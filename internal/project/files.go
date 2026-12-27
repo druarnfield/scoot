@@ -5,11 +5,12 @@ import (
 	"strings"
 
 	"github.com/druarnfield/scoot/internal/definition"
+	"github.com/druarnfield/scoot/internal/filepattern"
 )
 
 // The rules of a pipeline that reads data files (file sources spec #394,
-// sections 4, 5, 7 and 18), as far as they are built: one file by its path,
-// read as CSV, under full. What is not yet built is refused by name.
+// sections 4, 5, 7 and 18), as far as they are built: the files a pattern
+// picks, read as CSV, under full. What is not yet built is refused by name.
 
 // fileKeys checks that a pipeline on a file source says what it reads with
 // files and format, and nothing else.
@@ -28,30 +29,46 @@ func (c check) fileKeys(file *PipelineFile, kind string) {
 		return
 	}
 	c.exactlyOne(&file.Fields, "", readKeys)
-	if file.Has("files") {
-		c.filePattern(file)
-	}
+	c.filePattern(file)
 	c.format(file)
 }
 
-// patternSigns are the characters that make a file pattern more than the
-// path of one file: the wildcards, the sign that makes one literal, and the
-// brackets of a name part.
-const patternSigns = "*?~{}"
+// NoFilesOK is the one value of no_files.
+const NoFilesOK = "ok"
 
-// filePattern checks the file pattern. Only the path of one file is built.
+// filePattern checks the file pattern and the keys that go with it.
 func (c check) filePattern(file *PipelineFile) {
-	at, written := file.At("files"), file.Files
-	switch sign := strings.IndexAny(written, patternSigns); {
-	case strings.TrimSpace(written) == "":
-		c.add(at, "files: must not be empty")
-	case strings.HasPrefix(written, "/"):
-		c.add(at, "files: %q starts with /: a file's name is written from the source's root", written)
-	case slices.Contains(strings.Split(written, "/"), ".."):
-		c.add(at, "files: %q holds ..: a file's name is written from the source's root, and never leaves it", written)
-	case sign >= 0:
-		c.add(at, "files: a file pattern is not yet built: give the path of one file, with no %q in it", written[sign:sign+1])
+	if file.Has("files") {
+		if _, err := filepattern.Parse(file.Files); err != nil {
+			c.add(file.At("files"), "files: %v", err)
+		}
 	}
+	for i, written := range file.Except {
+		if !file.Has("except") {
+			break // an entry could not be read, which is reported
+		}
+		at := file.ItemAt("except", i)
+		pattern, err := filepattern.Parse(written)
+		switch {
+		case err != nil:
+			c.add(at, "except: %v", err)
+		case len(pattern.Parts()) > 0:
+			c.add(at, "except: %q holds the name part {%s}, and a data file left out gives no row a value: write * for any text", written, pattern.Parts()[0])
+		}
+	}
+	if file.Has("no_files") && file.NoFiles != NoFilesOK {
+		c.add(file.At("no_files"), "no_files: %q is not a value of it; it is %s, or the key is left out", file.NoFiles, NoFilesOK)
+	}
+}
+
+// NameParts are the names of the name parts in the pipeline's file pattern,
+// in its order; none for a pipeline that reads no data file.
+func (p *Pipeline) NameParts() []string {
+	pattern, err := filepattern.Parse(p.File.Files)
+	if err != nil {
+		return nil // it is reported, or there is no pattern
+	}
+	return pattern.Parts()
 }
 
 // format checks the format, which is compulsory and never taken from a
@@ -80,8 +97,12 @@ func orList(words []string) string {
 func (c check) noFiles(file *PipelineFile, source *Source) {
 	if file.seen["files"] {
 		c.add(file.At("files"), "files: only a file source takes files, and %s is of type %s", source.Name, source.Type)
-	} else if file.seen["format"] {
-		c.add(file.At("format"), "format: only a pipeline that gives files takes format")
+		return
+	}
+	for _, key := range []string{"format", "except", "no_files"} {
+		if file.seen[key] {
+			c.add(file.At(key), "%[1]s: only a pipeline that gives files takes %[1]s", key)
+		}
 	}
 }
 
@@ -98,7 +119,8 @@ func (c check) fileStrategy(file *PipelineFile) {
 // fileColumns checks the columns of a pipeline that reads data files, which
 // are every column it loads. A CSV file states no type, so each entry gives
 // one, from the families a value that arrives as text is read by (ADR 0026).
-func (c check) fileColumns(file *PipelineFile) {
+func (c check) fileColumns(pipeline *Pipeline) {
+	file := &pipeline.File
 	if !slices.Contains(builtFormats, file.Format) {
 		return // the format is reported, and says what its columns need
 	}
@@ -110,6 +132,7 @@ func (c check) fileColumns(file *PipelineFile) {
 		c.add(file.At("columns"), "columns: at least one column is needed")
 		return
 	}
+	parts := pipeline.NameParts()
 	seen := map[string]bool{}
 	for _, name := range file.entries["columns"] {
 		entry := file.Columns[name]
@@ -125,6 +148,9 @@ func (c check) fileColumns(file *PipelineFile) {
 		}
 		seen[folded] = true
 		switch {
+		case slices.ContainsFunc(parts, func(part string) bool { return strings.EqualFold(part, name) }):
+			c.add(entry.Pos(), "%s: it is a name part of files, and giving one a type is not yet built: it is loaded as %s with no entry here, so take the entry out",
+				name, definition.NamePartType)
 		case !entry.seen["type"]:
 			c.add(entry.Pos(), "%s: a column of a %s file needs a type", name, file.Format)
 		case entry.Has("type"):
