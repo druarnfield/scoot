@@ -94,6 +94,7 @@ func (t *sheetTable) merges(merged []workbook.Range) {
 func (t *sheetTable) above(n int32, cells []workbook.Cell) error {
 	h := &t.header
 	current := keptRow{n: n, cells: cells}
+	t.r.read.watch.above(n)
 	if h.pending != nil {
 		// The header is the last of the runs of rows, one below another,
 		// that each hold every column: with a header two rows deep, the row
@@ -361,6 +362,7 @@ func (h *headerSearch) take(w *window, current *keptRow) error {
 		return err
 	}
 	h.found, h.top, h.bottom = true, w.top, w.bottom
+	t.r.read.watch.header(w)
 	t.last = w.bottom
 	for n := w.top; n <= w.bottom; n++ {
 		cells := make([]workbook.Cell, len(t.cells))
@@ -418,7 +420,9 @@ func (h *headerSearch) headingAbove(top int32) {
 		if row.n >= top || !h.t.spread(row.cells) {
 			continue
 		}
-		h.t.isHeading(row.n)
+		if h.t.isHeading(row.n) {
+			h.t.r.read.watch.heading(row.n)
+		}
 		return
 	}
 }

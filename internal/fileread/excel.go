@@ -128,19 +128,11 @@ func (r *excelReader) file(to *tablefunc.Batches, file DataFile) error {
 		return context.Cause(r.ctx)
 	}
 	started := time.Now()
-	f, err := os.Open(file.Path)
+	book, f, err := openBook(file)
 	if err != nil {
-		return fmt.Errorf("the data file %s could not be opened: %w", file.Name, pathless(err))
+		return err
 	}
 	defer f.Close()
-	size, err := f.Seek(0, 2)
-	if err != nil {
-		return fmt.Errorf("the data file %s could not be read: %w", file.Name, pathless(err))
-	}
-	book, err := workbook.Read(file.Name, f, size, workbook.Options{})
-	if err != nil {
-		return fmt.Errorf("the data file %s could not be read: %w", file.Name, err)
-	}
 	places, err := sheetsOf(book, r.read.Excel)
 	if err != nil {
 		return fmt.Errorf("the data file %s %w", file.Name, err)
@@ -149,31 +141,11 @@ func (r *excelReader) file(to *tablefunc.Batches, file DataFile) error {
 		c.From(file.Name)
 		c.Dates1904(book.Date1904)
 	}
+	r.read.watch.file(file.Name, book)
 	finished := Finished{File: file.Name, Bytes: file.Size}
 	for _, place := range places {
-		table, err := newSheetTable(r, to, file.Name, book.Sheets[place.sheet].Name, place)
+		table, err := r.sheet(to, file, book, place)
 		if err != nil {
-			return err
-		}
-		if table.depth > 1 {
-			// The merged cells stand after the rows, and the header is read
-			// by them: one more pass, which the pass over the rows checks.
-			layout, err := book.Layout(place.sheet)
-			if err != nil {
-				return fmt.Errorf("the data file %s could not be read: %w", file.Name, err)
-			}
-			table.merges(layout.Merged)
-		}
-		if _, err := book.Rows(place.sheet, table.row); err != nil {
-			if r.ctx.Err() != nil {
-				return context.Cause(r.ctx)
-			}
-			if _, ours := err.(tableError); ours {
-				return err
-			}
-			return fmt.Errorf("the data file %s could not be read: %w", file.Name, err)
-		}
-		if err := table.finish(); err != nil {
 			return err
 		}
 		finished.Rows += table.rows
@@ -189,6 +161,59 @@ func (r *excelReader) file(to *tablefunc.Batches, file DataFile) error {
 		r.read.FileFinished(finished)
 	}
 	return nil
+}
+
+// openBook opens one data file as a workbook. Whoever opens it closes the
+// file once the workbook is read.
+func openBook(file DataFile) (*workbook.Book, *os.File, error) {
+	f, err := os.Open(file.Path)
+	if err != nil {
+		return nil, nil, fmt.Errorf("the data file %s could not be opened: %w", file.Name, pathless(err))
+	}
+	size, err := f.Seek(0, 2)
+	if err != nil {
+		f.Close()
+		return nil, nil, fmt.Errorf("the data file %s could not be read: %w", file.Name, pathless(err))
+	}
+	book, err := workbook.Read(file.Name, f, size, workbook.Options{})
+	if err != nil {
+		f.Close()
+		return nil, nil, fmt.Errorf("the data file %s could not be read: %w", file.Name, err)
+	}
+	return book, f, nil
+}
+
+// sheet reads the sheet table of one sheet of a workbook.
+func (r *excelReader) sheet(to *tablefunc.Batches, file DataFile, book *workbook.Book, place sheetPlace) (_ *sheetTable, err error) {
+	table, err := newSheetTable(r, to, file.Name, book.Sheets[place.sheet].Name, place)
+	if err != nil {
+		return nil, err
+	}
+	var layout *workbook.Layout
+	r.read.watch.sheet(table, book.Sheets[place.sheet].Hidden())
+	defer func() { r.read.watch.done(table, layout, err == nil) }()
+	if table.depth > 1 {
+		// The merged cells stand after the rows, and the header is read
+		// by them: one more pass, which the pass over the rows checks.
+		ahead, err := book.Layout(place.sheet)
+		if err != nil {
+			return nil, fmt.Errorf("the data file %s could not be read: %w", file.Name, err)
+		}
+		table.merges(ahead.Merged)
+	}
+	if layout, err = book.Rows(place.sheet, table.row); err != nil {
+		if r.ctx.Err() != nil {
+			return nil, context.Cause(r.ctx)
+		}
+		if _, ours := err.(tableError); ours {
+			return nil, err
+		}
+		return nil, fmt.Errorf("the data file %s could not be read: %w", file.Name, err)
+	}
+	if err := table.finish(); err != nil {
+		return nil, err
+	}
+	return table, nil
 }
 
 // tableError is a failure of the declared read, which names its data file
@@ -268,6 +293,9 @@ type sheetTable struct {
 	// lacked how many there were.
 	lacking []string
 	lacked  int64
+
+	// hidden says the row being taken is hidden, which only a preview asks.
+	hidden bool
 
 	batch   *tablefunc.Batch
 	cells   []*workbook.Cell
@@ -382,11 +410,17 @@ func (t *sheetTable) place(listed int, col int32) {
 // row takes the sheet's next row that holds a cell.
 func (t *sheetTable) row(row *workbook.Row) error {
 	switch {
-	case t.ended || int(row.N) < t.bounds.Row1:
+	case int(row.N) < t.bounds.Row1:
+		return nil
+	case t.ended:
+		t.r.read.watch.below(row.N)
 		return nil
 	case int(row.N) > t.bounds.Row2:
-		return t.end()
+		err := t.end()
+		t.r.read.watch.pastTheCells(row.N)
+		return err
 	}
+	t.hidden = row.Hidden
 	cells := t.within(row.Cells)
 	switch {
 	case len(cells) == 0:
@@ -427,30 +461,36 @@ func (t *sheetTable) end() error {
 // below takes a row below the header.
 func (t *sheetTable) below(n int32, cells []workbook.Cell) error {
 	// A row the sheet does not hold is a blank row.
+	watch := t.r.read.watch
 	if gap := int64(n - t.last - 1); gap > 0 {
-		if t.blank(gap) {
+		if t.blank(t.last+1, gap) {
+			watch.below(n)
 			return nil
 		}
 	}
 	t.last = n
 	if t.keys.EndsAt != "" && t.reads(cells, t.endsAt) {
 		t.ended, t.endFound = true, true
+		watch.ended(n, EndsAtText, cells)
 		return nil
 	}
 	switch {
 	case !t.spread(cells):
-		t.blank(1)
+		t.blank(n, 1)
 		return nil
 	case t.header.repeated(t.cells):
 		t.dropped[1].Rows++
+		watch.dropped(n, RuleRepeatedHeader, cells)
 		return nil
 	case t.isHeading(n):
 		t.dropped[t.headingRule].Rows++
+		watch.heading(n)
 		return nil
 	}
 	for i, drop := range t.drops {
 		if t.reads(cells, drop) {
 			t.dropped[t.dropRules+i].Rows++
+			watch.dropped(n, t.dropped[t.dropRules+i].Rule, cells)
 			return nil
 		}
 	}
@@ -459,6 +499,7 @@ func (t *sheetTable) below(n int32, cells []workbook.Cell) error {
 			if t.lacked++; len(t.lacking) < conversion.Kept {
 				t.lacking = append(t.lacking, fmt.Sprintf("row %d has no %s", n, t.r.read.Columns[listed].Name))
 			}
+			watch.lacks(n, t.r.read.Columns[listed].Name, cells)
 			return nil
 		}
 	}
@@ -528,14 +569,16 @@ func (t *sheetTable) hold(listed int, cell *workbook.Cell, row int32) {
 	h.at = conversion.Place{Sheet: t.sheet, Row: row, Col: cell.Col}
 }
 
-// blank counts blank rows, and says whether they end the table: under
-// ends_at_blank_row the first one below a row of data does.
-func (t *sheetTable) blank(rows int64) (ended bool) {
+// blank counts the blank rows from one on, and says whether they end the
+// table: under ends_at_blank_row the first one below a row of data does.
+func (t *sheetTable) blank(first int32, rows int64) (ended bool) {
 	if t.keys.EndsAtBlankRow && t.rows > 0 {
 		t.ended = true
+		t.r.read.watch.ended(first, EndsAtBlankRow, nil)
 		return true
 	}
 	t.dropped[0].Rows += rows
+	t.r.read.watch.blank(first, first+int32(rows)-1)
 	return false
 }
 
@@ -583,7 +626,7 @@ func (t *sheetTable) add(n int32) error {
 	for i, column := range t.r.columns {
 		at.Col = t.col[i]
 		switch cell := t.cells[i]; {
-		case t.kind[i] != ofCell || t.r.read.Columns[i].FillDown:
+		case t.keeps(i):
 			t.kept(i, column, at)
 		case cell == nil:
 			column.Absent(at)
@@ -592,6 +635,7 @@ func (t *sheetTable) add(n int32) error {
 		}
 		hand(t.batch, i, column)
 	}
+	t.r.read.watch.read(n)
 	// The sheet's name, the row's own number on it and the name parts of
 	// the sheet pattern, where the pipeline declares a column for any.
 	t.r.read.handRow(t.batch, Row{Number: int64(n), Sheet: t.sheet, Parts: t.parts})
@@ -601,6 +645,12 @@ func (t *sheetTable) add(n int32) error {
 		return t.flush()
 	}
 	return nil
+}
+
+// keeps says a listed column takes its value from a cell kept from a row
+// above: a value filled down, a section heading, or the cell beside a label.
+func (t *sheetTable) keeps(listed int) bool {
+	return t.kind[listed] != ofCell || t.r.read.Columns[listed].FillDown
 }
 
 // kept converts the cell a column keeps from a row above, which is named by

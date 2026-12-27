@@ -152,6 +152,9 @@ type Read struct {
 	// record, which is its header where it has one, before any column is
 	// looked for in it. It is called from another goroutine than Into's.
 	FirstRecord func(texts []string)
+	// watch, when set, is told what the read of a workbook does with each
+	// row of each sheet: the preview of a workbook sets it (sheetwatch.go).
+	watch *sheetWatch
 }
 
 // MisfitError is the failure of a read some of whose values do not fit the

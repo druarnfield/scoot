@@ -66,15 +66,20 @@ const usage = `Usage:
                      them, such as a broken one that stops its pipeline. Each
                      is read once, to hash it, so that a later change to it
                      is noticed. A full refresh reads them all the same
-  scoot preview PIPELINE [--file NAME] [--records N] [--all-files]
+  scoot preview PIPELINE [--file NAME] [--records N] [--table] [--all-files]
                 [--project-dir DIR] [--format text|json] [LOG FLAGS]
                      show what a pipeline would read from one of its data
                      files, against what it declares: the newest file that
                      matches, or the one --file names as scoot lists it. For
                      CSV, its header and each record beside what it becomes,
-                     or with --records the first N of them. For Parquet, the
-                     file's columns and types, and with --all-files the
-                     columns of every matching file compared.
+                     or with --records the first N of them. For a workbook,
+                     each sheet row by row with what became of each row, and
+                     the values of its rows of data, or with --records of
+                     the first N; --table shows the table instead, and the
+                     rows not read by reason. A workbook whose pipeline
+                     lists no columns yet is shown as its stored cells. For
+                     Parquet, the file's columns and types, and with
+                     --all-files the columns of every matching file compared.
                      It needs the pipeline's source and no environment, and
                      writes nothing
   scoot validate [--project-dir DIR] [--format text|json] [LOG FLAGS]
