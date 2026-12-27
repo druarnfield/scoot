@@ -41,6 +41,7 @@ var kindSwitches = []struct {
 	{"the watermark's type family", checkFamily},
 	{"the overlap", checkOverlap},
 	{"the cut of a reread's start", checkCut},
+	{"the redactor's list", checkSecrets},
 }
 
 // kindSample is a source of one kind, a pipeline that reads it and what scoot
@@ -258,6 +259,11 @@ func checkResolveProblems(t *testing.T, s kindSample) error {
 		return fmt.Errorf("the problems are %+v, want one of the variable %s", problems, s.misread)
 	}
 	return nil
+}
+
+func checkSecrets(t *testing.T, s kindSample) error {
+	p := &project.Project{Sources: []*project.Source{s.source(t)}}
+	return same("the secrets", p.SecretEnvVars(), []string{"SRC_PASSWORD"})
 }
 
 // checkConnection stops at the connection values, which are the first thing a
