@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -233,7 +234,9 @@ func TestAFileThatIsNoWorkbookIsToldApartByItsFirstBytes(t *testing.T) {
 				}
 				_, err = Open(file, Options{})
 				if err != nil {
-					err = errors.New(strings.Replace(err.Error(), file, c.file, 1) + fmt.Sprintf(" [is: %t]", errors.Is(err, c.is)))
+					// The message quotes the path, which doubles a Windows
+					// path's backslashes: the quoted path is what is replaced.
+					err = errors.New(strings.Replace(err.Error(), strconv.Quote(file), strconv.Quote(c.file), 1) + fmt.Sprintf(" [is: %t]", errors.Is(err, c.is)))
 				}
 			} else {
 				_, err = Read(c.file, bytes.NewReader(c.body), int64(len(c.body)), Options{})
