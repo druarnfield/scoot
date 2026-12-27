@@ -16,6 +16,10 @@ Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/ag
 
 When launching or working as one of several agents building tickets in separate worktrees, read `docs/agents/parallel-runs.md`.
 
+### Specs into tickets, and building them
+
+To break a spec into tickets use the `spec-tickets` skill, and to build a spec's tickets as the orchestrator use `run-spec`, both in `.claude/skills/`. They take the place of `to-tickets` and `implement-spec` here.
+
 ### SSAS test VM
 
 A Windows VM on Azure that bills by the hour. Read `docs/agents/ssas-vm.md` before connecting to it, starting it or touching `infra/ssas-vm/`: it says where the credentials are, what an agent may never do, and that starting or deallocating it needs the owner's yes first.
