@@ -57,7 +57,7 @@ GOLANGCI_LINT_PLATFORM := $(shell go env GOOS)_$(shell go env GOARCH)
 GOLANGCI_LINT_ARCHIVE   = golangci-lint-$(GOLANGCI_LINT_VERSION)-$(subst _,-,$(GOLANGCI_LINT_PLATFORM))
 GOLANGCI_LINT           = $(CURDIR)/.cache/bin/golangci-lint-$(GOLANGCI_LINT_VERSION)
 
-.PHONY: check lint lint-workflows lint-shell test-lint test-databases test-agents test-documents-only test-dev-servers third-party schemas licences test databases databases-fixtures databases-guard databases-logs databases-down database-codepage database-codepage-stop test-integration test-crash test-race test-one test-one-codepage test-one-usage save-records test-oracle-floor test-mssql-write-floor measure-run-record measure-merge measure-sweep measure-sweep-large measure-sweep-far measure-sweep-dev-servers measure-oracle-fetch measure-oracle-fetch-dev-servers image test-image test-upgrade test-ssas test-ssas-large test-ssas-dropped test-ssas-parity bench-ssas bench-ssas-compare bench-ssas-profile proof-workbooks
+.PHONY: check lint lint-workflows lint-shell test-lint test-databases test-agents test-documents-only test-dev-servers third-party schemas licences test databases databases-fixtures databases-guard databases-logs databases-down database-codepage database-codepage-stop test-integration test-crash test-race test-one test-one-codepage test-one-usage save-records test-oracle-floor test-mssql-write-floor test-csv-read-floor measure-run-record measure-merge measure-sweep measure-sweep-large measure-sweep-far measure-sweep-dev-servers measure-oracle-fetch measure-oracle-fetch-dev-servers image test-image test-upgrade test-ssas test-ssas-large test-ssas-dropped test-ssas-parity bench-ssas bench-ssas-compare bench-ssas-profile proof-workbooks
 
 # The build tag that puts the crash-safety tests' stage points into scoot.
 # Nothing that is released is built with it.
@@ -278,6 +278,11 @@ test-oracle-floor: databases
 ## test-mssql-write-floor: the SQL Server write floor, scoot's load beside the mssql extension's on three tables at 1, 4 and 8 connections (docs/maintainers/benchmarks.md); ROWS is the fact table's rows, 5000000 for the spec's sizes: make test-mssql-write-floor ROWS=500000
 test-mssql-write-floor: databases
 	$(DATABASE_ENV) SCOOT_MSSQL_FLOOR_ROWS=$(ROWS) go test -count=1 -v -timeout 55m -run '^TestSQLServerWriteFloor$$' ./internal/mssql
+
+## test-csv-read-floor: the CSV read floor, scoot's read of a generated file beside DuckDB's own typed read of it (docs/maintainers/benchmarks.md); it needs no database. ROWS is the file's rows, 3000000 for the spec's size: make test-csv-read-floor ROWS=300000
+test-csv-read-floor: ROWS = 3000000
+test-csv-read-floor:
+	SCOOT_CSV_FLOOR_ROWS=$(ROWS) go test -count=1 -v -timeout 15m -run '^TestCSVReadFloor$$' ./internal/fileread
 
 ## measure-run-record: what the run record's queries and its migration take on a large run record (docs/maintainers/run-record-indexes.md); RUNS is the runs it holds and MEASURE one of the two, Queries or Migration: make measure-run-record RUNS=300000 MEASURE=Migration
 RUNS    ?= 100000
