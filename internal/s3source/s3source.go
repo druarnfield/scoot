@@ -466,7 +466,10 @@ func (d *Driver) unanswered(err error) *Error {
 		return failed(PartCertificate, err, "%s ended the TLS handshake: %s; tls_min sets the lowest version scoot offers", d.store(), innermost(err))
 	case errors.As(err, &dns):
 		return failed(PartReach, err, "the name %s could not be looked up: %s%s", dns.Name, dns.Err, d.styleHint())
-	case errors.As(err, &op) && op.Op == "dial" && op.Timeout():
+	case errors.As(err, &op) && op.Op == "dial" && op.Timeout(),
+		// The HTTP client's own limit on the handshake, which it has no type
+		// for. It may end a Check a moment before the Check's own does.
+		strings.Contains(err.Error(), "TLS handshake timeout"):
 		return failed(PartReach, err, "%s did not answer within %s", d.store(), d.connectWithin)
 	case errors.As(err, &network) && network.Timeout():
 		return failed(PartReach, err, "%s sent nothing for %s", d.store(), d.silence)

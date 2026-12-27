@@ -60,6 +60,23 @@ func TestAListingOfASilentStoreFailsAtTheLimit(t *testing.T) {
 	})
 }
 
+// The TLS handshake of a new connection has the time to connect, not the
+// silence allowed later, and a listing or a fetch may be what makes it.
+func TestATLSHandshakeTheStoreNeverAnswersIsWordedByTheTimeToConnect(t *testing.T) {
+	store := s3test.FindTLS(t)
+	s3source.Limits(t, 300*time.Millisecond, time.Minute)
+	r, cfg := relayed(t, store, store.Root(t))
+	r.Hold()
+	driver := connect(t, cfg)
+	err := within(t, 3*time.Second, "List", func() error {
+		_, err := driver.List(context.Background(), "", true)
+		return err
+	})
+	if !errors.Is(err, filesource.ErrLost) || !strings.Contains(err.Error(), "did not answer within 300ms") {
+		t.Errorf("got %v, want a lost connection that says the store did not answer within the time to connect", err)
+	}
+}
+
 // The HTTP client goes on with a connection being made when the call that
 // wanted it has ended, and closes only those nobody waits for. The driver's
 // close leaves none, whatever a connection was at.
