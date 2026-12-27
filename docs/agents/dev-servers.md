@@ -85,6 +85,7 @@ If a password is exposed, tell the owner at once. Replacing it is theirs to do.
 
 ## Measuring
 
+- **A sweep across servers** has a command of its own, `make measure-sweep-dev-servers`, which reads `connection.env` itself and prints no address: [how to run it](../maintainers/merge-on-a-large-target.md#measuring-a-sweep-across-servers). `scripts/on-dev-servers.sh` points the test harness at the servers for any other command.
 - **The dev machine is shared.** Other sessions and the test databases run on it, and they can disturb a timing. Say in a result what else was running, and repeat a figure that decides something.
 - **Rows that leave Azure are billed**, about 0.12 USD a GB after the first 100 GB of a month. Reading a source from the dev machine counts. At ten million narrow rows it is cents; say so to the owner before a run that would move hundreds of GB.
 - **A long measurement** goes to the owner first, as `docs/agents/parallel-runs.md` says.

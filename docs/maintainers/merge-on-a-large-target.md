@@ -468,6 +468,29 @@ That is all of it, at ten million rows and three rounds, one part after the othe
 
 The key table's size and what is written to the log are read from the target's database ten times a second during each run.
 
+## Measuring a sweep across servers
+
+```sh
+make measure-sweep-dev-servers ROWS=10000000 ORACLE_WIDE_ROWS=5000000 ROUNDS=3 MEASURE_LIMIT=6h
+```
+
+It runs scoot on this machine, with the source and the target each on a [dev server](../agents/dev-servers.md), which must be running. Without variables it is the trial: a million rows, each case once, and it stops by itself after 30 minutes. `make measure-sweep-far` runs the same on the test databases, to try the harness on 20,000 rows. No test run includes either.
+
+| Variable | Default | |
+|---|---|---|
+| `ROWS` | 1,000,000 | Rows of the source and the target, a multiple of 10,000 |
+| `WIDE_ROWS`, `ORACLE_WIDE_ROWS` | as `ROWS` | The same for wide rows, and for those of Oracle, which must fit under Oracle Free's 12 GB |
+| `ROUNDS` | 1 | How often each case is counted, after a first sweep that is not |
+| `PARTS` | all | A `go test -run` pattern, such as `mssql/wide` or `oracle` |
+| `CASES` | all | A regular expression that a case's name must match, such as `^(full\|nothing missing)$$` |
+| `MEASURE_LIMIT` | 30m | When it stops by itself: the run under way is cancelled, what was measured is printed, and its databases are dropped |
+
+- **The cases:** `full`, an ordinary run, a sweep with nothing missing, with 1% missing together and with 1% scattered, and a reread from the first of the rows missing together on.
+- **The rows:** narrow ones are the orders of the other measurements, about 170 bytes. Wide ones have four columns of 225 characters more, about 1,100 bytes in all. The target is a heap with a key of whole numbers, and the source has an index with the watermark and the key.
+- **The key read and the ranged read are timed where scoot runs,** from the start of the read to the arrival of its last row, so they hold what the network costs. The key read is told to the nearest 0.05 seconds. The parts on the target are timed by its server, as before.
+- **The bytes that cross the network** are those the kernel counts on scoot's connections, looked at ten times a second. What comes from a server leaves Azure and is billed.
+- **A log may be kept:** `scripts/on-dev-servers.sh` prints an address as `target`, `mssql` or `oracle`, and no password.
+
 ## What was not measured
 
 - **A sweep of ten million rows on four of the six targets:** an index on a key of whole numbers, a heap with a key of text, and an index that starts with the date with either key. The last was not measured at any size with more than one round.
