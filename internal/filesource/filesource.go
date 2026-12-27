@@ -106,23 +106,36 @@ func cause(err error) error {
 }
 
 // List lists the files of the prefix's folder, and with deep of every folder
-// below it. A link is followed, and one that leads nowhere is not a file.
+// below it. A link is followed, but for one that leads nowhere, which is not
+// a file, and one that leads back to a folder it is in: what that holds is
+// listed already.
 func (l *LocalRoot) List(ctx context.Context, prefix string, deep bool) ([]File, error) {
 	folder := path.Dir(prefix + "x") // the folder part: "" lists the root
 	if folder == "." {
 		folder = ""
 	}
 	var out []File
-	if err := l.list(ctx, folder, prefix, deep, &out); err != nil {
+	if err := l.list(ctx, folder, prefix, deep, nil, &out); err != nil {
 		return nil, err
 	}
 	slices.SortFunc(out, func(a, b File) int { return strings.Compare(a.Name, b.Name) })
 	return out, nil
 }
 
-func (l *LocalRoot) list(ctx context.Context, folder, prefix string, deep bool, out *[]File) error {
+// list lists one folder. within are the folders it is in, as far up as the
+// listing began.
+func (l *LocalRoot) list(ctx context.Context, folder, prefix string, deep bool, within []fs.FileInfo, out *[]File) error {
 	if err := ctx.Err(); err != nil {
 		return context.Cause(ctx)
+	}
+	if deep {
+		// One that is not there, or cannot be read, is read's to report.
+		if self, err := os.Stat(l.Path(folder)); err == nil {
+			if slices.ContainsFunc(within, func(above fs.FileInfo) bool { return os.SameFile(above, self) }) {
+				return nil
+			}
+			within = append(within[:len(within):len(within)], self)
+		}
 	}
 	entries, err := l.read(l.Path(folder))
 	if err != nil {
@@ -132,12 +145,16 @@ func (l *LocalRoot) list(ctx context.Context, folder, prefix string, deep bool, 
 		name := path.Join(folder, entry.Name())
 		info, err := os.Stat(l.Path(name))
 		switch {
-		case err != nil:
+		case errors.Is(err, fs.ErrNotExist):
 			continue // gone since it was listed, or a link that leads nowhere
+		case err != nil && strings.HasPrefix(name, prefix):
+			return fmt.Errorf("%s cannot be read: %w", name, cause(err))
+		case err != nil:
+			continue // not one that was asked for
 		case info.IsDir():
 			// A folder is on the way to the prefix, or under it.
 			if deep && (strings.HasPrefix(name+"/", prefix) || strings.HasPrefix(prefix, name+"/")) {
-				if err := l.list(ctx, name, prefix, deep, out); err != nil {
+				if err := l.list(ctx, name, prefix, deep, within, out); err != nil {
 					return err
 				}
 			}

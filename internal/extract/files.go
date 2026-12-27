@@ -4,14 +4,19 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path"
+	"slices"
+	"strings"
 	"time"
 
+	"github.com/druarnfield/scoot/internal/definition"
 	"github.com/druarnfield/scoot/internal/duck"
+	"github.com/druarnfield/scoot/internal/filepattern"
 	"github.com/druarnfield/scoot/internal/fileread"
 	"github.com/druarnfield/scoot/internal/filesource"
+	"github.com/druarnfield/scoot/internal/numtext"
 	"github.com/druarnfield/scoot/internal/project"
 	"github.com/druarnfield/scoot/internal/source"
+	"github.com/druarnfield/scoot/internal/sqltext"
 )
 
 // A file source behind the interface (file sources spec #394, section 25).
@@ -25,10 +30,13 @@ type Files struct {
 	// Pattern is the file pattern as the pipeline declares it, a name under
 	// the source's root.
 	Pattern string
+	// Except are patterns without name parts: a file that fits one is left
+	// out.
+	Except []string
 	// Format is the format the files are in.
 	Format string
-	// Columns are the columns the pipeline declares, which are every column
-	// of the extract, in its order.
+	// Columns are the columns the pipeline declares. The extract has them in
+	// this order, and after them a column for each name part of the pattern.
 	Columns []FileColumn
 }
 
@@ -45,15 +53,34 @@ type Listing struct {
 	// starts; empty for the root itself. Listed is how many names it holds.
 	Under  string
 	Listed int
+	// Parts are the names of the pattern's name parts, in its order.
+	Parts []string
+	// Matched is how many names match. Hidden and LeftOut are those that fit
+	// the pattern and do not match: hidden from its wildcards, and left out
+	// by an exception.
+	Matched, Hidden, LeftOut int
 	// FileSet are the data files the extract reads, in the order of their
 	// names.
 	FileSet []ListedFile
+	// Ambiguous is how many of the matching names fit the pattern in more
+	// than one way, which are not in the file set, and Unclear the first.
+	Ambiguous int
+	Unclear   *UnclearFile
 }
 
 // ListedFile is one data file of a file set, as its listing gave it.
 type ListedFile struct {
 	Name string
 	Size int64
+	// NameParts are the texts the pattern's name parts take, in its order.
+	NameParts []string
+}
+
+// UnclearFile is a data file whose name fits the pattern in more than one
+// way, with two of them: each the texts the name parts take.
+type UnclearFile struct {
+	Name       string
+	One, Other []string
 }
 
 // FileRead is one data file read to its end.
@@ -113,31 +140,66 @@ type fileSource struct {
 	path   func(name string) string
 }
 
-// open lists the pattern's folder and decides the file set: the one file the
-// pattern names, when it is there. No data file is opened.
+// open lists the names the pattern can match and decides the file set: every
+// name that matches. No data file is opened.
 func (s *fileSource) open(ctx context.Context, q Query, o Options) (opened, error) {
 	if q.Files == nil {
 		return nil, errors.New("a file source has no source objects and takes no query: the pipeline gives files and format")
 	}
-	under := path.Dir(q.Files.Pattern) + "/"
-	if under == "./" {
-		under = ""
+	pattern, err := filepattern.Parse(q.Files.Pattern)
+	if err != nil {
+		return nil, fmt.Errorf("the file pattern: %w", err)
 	}
-	files, err := s.driver.List(ctx, under, false)
+	var except []*filepattern.Pattern
+	for _, written := range q.Files.Except {
+		one, err := filepattern.Parse(written)
+		if err != nil {
+			return nil, fmt.Errorf("a pattern of except: %w", err)
+		}
+		except = append(except, one)
+	}
+	under, deep := pattern.From()
+	files, err := s.driver.List(ctx, under, deep)
 	if err != nil {
 		return nil, err
 	}
-	out := &listedFiles{source: s, query: *q.Files, progress: o.Progress, found: Listing{Under: under, Listed: len(files)}}
-	for _, f := range files {
-		// Case counts, on every kind and every machine.
-		if f.Name == q.Files.Pattern {
-			out.found.FileSet = append(out.found.FileSet, ListedFile{Name: f.Name, Size: f.Size})
-		}
-	}
+	out := &listedFiles{source: s, query: *q.Files, progress: o.Progress, found: pick(files, pattern, except)}
+	out.found.Under = under
 	for _, c := range q.Files.Columns {
 		out.declared = append(out.declared, source.Column{Name: c.Name, Type: c.Type, Nullable: c.Nullable})
 	}
+	for _, part := range pattern.Parts() {
+		out.declared = append(out.declared, source.Column{Name: part, Type: definition.NamePartType, Nullable: true})
+	}
 	return out, nil
+}
+
+// pick matches the names listed against the pattern. An exception is asked
+// first, so that it also leaves out a name the pattern can read in two ways.
+func pick(files []filesource.File, pattern *filepattern.Pattern, except []*filepattern.Pattern) Listing {
+	found := Listing{Listed: len(files), Parts: pattern.Parts()}
+	for _, f := range files {
+		m := pattern.Match(f.Name)
+		excepted := m.Fit != filepattern.No && slices.ContainsFunc(except, func(e *filepattern.Pattern) bool {
+			return e.Match(f.Name).Fit == filepattern.Fits
+		})
+		switch {
+		case m.Fit == filepattern.No:
+		case excepted:
+			found.LeftOut++
+		case m.Fit == filepattern.Hidden:
+			found.Hidden++
+		case m.Fit == filepattern.Ambiguous:
+			found.Matched++
+			if found.Ambiguous++; found.Unclear == nil {
+				found.Unclear = &UnclearFile{Name: f.Name, One: m.Values, Other: m.Other}
+			}
+		default:
+			found.Matched++
+			found.FileSet = append(found.FileSet, ListedFile{Name: f.Name, Size: f.Size, NameParts: m.Values})
+		}
+	}
+	return found
 }
 
 // check has nothing left to ask: connecting listed the root.
@@ -155,25 +217,70 @@ type listedFiles struct {
 	declared []source.Column
 }
 
-// columns are the columns the pipeline declares: each one's Type is the SQL
-// Server type as the pipeline writes it.
+// columns are the columns the pipeline declares, each one's Type the SQL
+// Server type as the pipeline writes it, and then the name parts'.
 func (l *listedFiles) columns() []source.Column { return l.declared }
 
 func (l *listedFiles) listed() Listing { return l.found }
 
 func (l *listedFiles) close() (reusable bool) { return true }
 
-// extract reads the file set into the table.
+// shownUnfit is how many data files a failure reports the values of.
+const shownUnfit = 5
+
+// extract reads the file set into the table, one data file after another in
+// the order of their names. A value that does not fit fails the read only
+// once every file is read, so that one run reports them all.
 func (l *listedFiles) extract(ctx context.Context, duckTable string) (int64, error) {
-	if len(l.found.FileSet) == 0 {
+	set := l.found.FileSet
+	switch {
+	case len(set) == 0:
 		return 0, fmt.Errorf("no data file matches %s", l.query.Pattern)
+	case len(set) == 1 && len(l.found.Parts) == 0:
+		return l.read(ctx, set[0], duckTable)
 	}
-	read := fileread.Read{Format: l.query.Format}
+	// The reader makes a table for each data file, whose rows move on into
+	// the extract table with the file's name parts.
+	one := duckTable + "_file"
+	drop := func(table string) {
+		// Best effort: the table goes with the DuckDB if this fails.
+		_, _ = l.source.db.ExecContext(context.WithoutCancel(ctx), "DROP TABLE IF EXISTS "+sqltext.DuckName(table))
+	}
+	var rows int64
+	var unfit unfitFiles
+	for i, f := range set {
+		n, err := l.read(ctx, f, one)
+		var misfit *fileread.MisfitError
+		if errors.As(err, &misfit) {
+			unfit.add(misfit)
+			continue
+		}
+		if err == nil && unfit.files == 0 {
+			err = l.move(ctx, one, duckTable, f, i == 0)
+		}
+		drop(one)
+		if err != nil {
+			drop(duckTable)
+			return 0, err
+		}
+		rows += n
+	}
+	if unfit.files > 0 {
+		drop(duckTable)
+		return 0, unfit.of(len(set))
+	}
+	return rows, nil
+}
+
+// read reads one data file into a new table, which has the columns the
+// pipeline declares.
+func (l *listedFiles) read(ctx context.Context, f ListedFile, duckTable string) (int64, error) {
+	read := fileread.Read{
+		Format: l.query.Format,
+		Files:  []fileread.DataFile{{Name: f.Name, Path: l.source.path(f.Name), Size: f.Size}},
+	}
 	for _, c := range l.query.Columns {
 		read.Columns = append(read.Columns, fileread.Column{Name: c.Name, Type: c.Type, Nullable: c.Nullable})
-	}
-	for _, f := range l.found.FileSet {
-		read.Files = append(read.Files, fileread.DataFile{Name: f.Name, Path: l.source.path(f.Name), Size: f.Size})
 	}
 	if finished := l.progress.FileFinished; finished != nil {
 		read.FileFinished = func(f fileread.Finished) {
@@ -181,4 +288,58 @@ func (l *listedFiles) extract(ctx context.Context, duckTable string) (int64, err
 		}
 	}
 	return read.Into(ctx, l.source.db, duckTable)
+}
+
+// move puts a data file's rows into the extract table, which the first file
+// makes, each with the file's name parts.
+func (l *listedFiles) move(ctx context.Context, from, into string, f ListedFile, first bool) error {
+	selected := "*"
+	for i, part := range l.found.Parts {
+		selected += fmt.Sprintf(", CAST(%s AS VARCHAR) AS %s", sqltext.String(f.NameParts[i]), sqltext.DuckName(part))
+	}
+	does := "INSERT INTO " + sqltext.DuckName(into)
+	if first {
+		does = "CREATE TABLE " + sqltext.DuckName(into) + " AS"
+	}
+	statement := fmt.Sprintf("%s SELECT %s FROM %s", does, selected, sqltext.DuckName(from))
+	duck.Trace(ctx, statement)
+	if _, err := l.source.db.ExecContext(ctx, statement); err != nil {
+		if ctx.Err() != nil {
+			return context.Cause(ctx)
+		}
+		return fmt.Errorf("the rows of the data file %s could not be added to the extract: %w", f.Name, err)
+	}
+	return nil
+}
+
+// unfitFiles gathers the values that did not fit, data file by data file.
+type unfitFiles struct {
+	files   int
+	values  int64
+	reports []string
+}
+
+func (u *unfitFiles) add(m *fileread.MisfitError) {
+	u.files++
+	u.values += m.Values
+	if len(u.reports) < shownUnfit {
+		u.reports = append(u.reports, m.Error())
+	}
+}
+
+// of is the failure of a file set of this many data files.
+func (u *unfitFiles) of(read int) error {
+	if read == 1 {
+		return errors.New(u.reports[0])
+	}
+	do := "do"
+	if u.values == 1 {
+		do = "does"
+	}
+	report := fmt.Sprintf("%s in %d of the %s read %s not fit. %s",
+		numtext.Count(u.values, "value"), u.files, numtext.Count(read, "data file"), do, strings.Join(u.reports, " "))
+	if more := u.files - len(u.reports); more > 0 {
+		report += fmt.Sprintf(" And so in %s.", numtext.Count(more, "more data file"))
+	}
+	return errors.New(report)
 }

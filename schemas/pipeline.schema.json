@@ -2,10 +2,16 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "dependentRequired": {
+    "except": [
+      "files"
+    ],
     "files": [
       "format"
     ],
     "format": [
+      "files"
+    ],
+    "no_files": [
       "files"
     ]
   },
@@ -141,6 +147,12 @@
       ],
       "type": "string"
     },
+    "except": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
     "files": {
       "type": "string"
     },
@@ -168,6 +180,12 @@
       "enum": [
         "dax",
         "mdx"
+      ],
+      "type": "string"
+    },
+    "no_files": {
+      "enum": [
+        "ok"
       ],
       "type": "string"
     },

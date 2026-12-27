@@ -6,6 +6,11 @@ import (
 	"github.com/druarnfield/scoot/internal/source"
 )
 
+// NamePartType is the type of a name part's column: its text exactly as
+// matched, in the longest type SQL Server takes as the key of an index (ADR
+// 0024).
+const NamePartType = "nvarchar(450)"
+
 // FromFileColumns derives the target definition of a pipeline that reads
 // data files whose columns it declares, CSV and Excel (file sources spec
 // #394, section 16): the declaration is the definition. A column's Type is

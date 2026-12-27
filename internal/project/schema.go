@@ -215,6 +215,12 @@ type PipelineFile struct {
 	// given together.
 	Files  string `yaml:"files"`
 	Format string `yaml:"format"`
+	// Except are file patterns without name parts: a data file that fits one
+	// is not a matching file.
+	Except []string `yaml:"except"`
+	// NoFiles is ok where no matching file is a success that changes
+	// nothing; without it, it is a failure.
+	NoFiles string `yaml:"no_files"`
 	// Language is the language of an SSAS pipeline's statement, dax or mdx.
 	Language string `yaml:"language"`
 	// Target is schema.table or database.schema.table, as written.

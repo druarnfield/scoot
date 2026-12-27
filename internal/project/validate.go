@@ -283,7 +283,7 @@ func (l *loader) validatePipeline(pipeline *Pipeline) {
 		c.add(file.At("depends_on"), "depends_on: reserved for a later version; it must be absent or empty")
 	}
 	if files {
-		c.fileColumns(file)
+		c.fileColumns(pipeline)
 	} else {
 		c.overrides(file)
 	}

@@ -83,7 +83,9 @@ type PipelinePlan struct {
 	// heap.
 	ClusteredIndex []string    `json:"clustered_index"`
 	Outcome        PlanOutcome `json:"outcome"`
-	// Action is nil when the pipeline is skipped or blocked.
+	// Action is nil when the pipeline is skipped or blocked, and when it
+	// would run and change nothing, because no data file matches and it
+	// declares no_files: ok.
 	Action *Action `json:"action"`
 	// FirstRun says the run would create the target.
 	FirstRun bool `json:"first_run"`
@@ -123,8 +125,10 @@ type PlanFiles struct {
 	// them match the file pattern.
 	Listed  int64 `json:"listed"`
 	Matched int64 `json:"matched"`
-	// Hidden, Settling and Loaded are the matching files a run would leave
-	// out: passed over as hidden, still within their settling time, and
+	// Hidden is how many names fit the file pattern and are passed over,
+	// since no wildcard matches a name or folder that starts with . or ~$.
+	// They are not among the matched. Settling and Loaded are the matching
+	// files a run would leave out: still within their settling time, and
 	// already loaded.
 	Hidden   int64 `json:"hidden"`
 	Settling int64 `json:"settling"`
@@ -132,7 +136,8 @@ type PlanFiles struct {
 	// Fetched is what the plan fetched to decide.
 	Fetched PlanFetched `json:"fetched"`
 	// FileSet is every data file a run would read, in the order of their
-	// names.
+	// names. One whose name fits in more than one way, which blocks the
+	// pipeline, is matched and not here.
 	FileSet []PlanFile `json:"file_set"`
 }
 
