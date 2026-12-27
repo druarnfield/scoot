@@ -1,0 +1,27 @@
+### FTP: delfer/alpine-ftp-server (vsftpd)
+explicit: first login after docker run                     ok    after 14.25s
+seed 8 MiB by STOR over explicit FTPS, TLS 1.3             FAIL  426 "Failure reading network stream."
+seed 8 MiB by STOR, TLS 1.2 at most, 127.0.0.1:23821       ok    small.csv and big.bin uploaded
+seed 8 MiB by STOR, TLS 1.2 at most, 127.0.0.1:23890       ok    small.csv and big.bin uploaded
+explicit, no session cache (library default)               refused as expected: list: 522 "SSL connection failed: session reuse required"
+explicit, session cache, TLS 1.3                           ok    LIST precise time: false; big.bin 8388608B 2026-12-27T08:18:00, small.csv 23B 2026-12-27T08:18:00; MDTM 2026-12-27T08:18:35Z; small.csv sha256 2ede6e2d8f9358b0
+explicit, session cache, TLS 1.2 at most                   ok    LIST precise time: false; big.bin 8388608B 2026-12-27T08:18:00, small.csv 23B 2026-12-27T08:18:00; MDTM 2026-12-27T08:18:35Z; small.csv sha256 2ede6e2d8f9358b0
+explicit, session cache, ServerName is the IP              ok    LIST precise time: false; big.bin 8388608B 2026-12-27T08:18:00, small.csv 23B 2026-12-27T08:18:00; MDTM 2026-12-27T08:18:35Z; small.csv sha256 2ede6e2d8f9358b0
+explicit, session cache, no ServerName, skip verify        refused as expected: list: 522 "SSL connection failed: session reuse required"
+implicit, no session cache                                 refused as expected: list: 522 "SSL connection failed: session reuse required"
+implicit, session cache, TLS 1.3                           ok    LIST precise time: false; big.bin 8388608B 2026-12-27T08:18:00, small.csv 23B 2026-12-27T08:18:00; MDTM 2026-12-27T08:18:36Z; small.csv sha256 2ede6e2d8f9358b0
+implicit, session cache, TLS 1.2 at most                   ok    LIST precise time: false; big.bin 8388608B 2026-12-27T08:18:00, small.csv 23B 2026-12-27T08:18:00; MDTM 2026-12-27T08:18:36Z; small.csv sha256 2ede6e2d8f9358b0
+implicit, session cache, no ServerName in config           refused as expected: list: tls: either ServerName or InsecureSkipVerify must be specified in the tls.Config | tls: received record with version 3030 when expecting version 303
+explicit, certificate for another name                     refused as expected: login: tls: failed to verify certificate: x509: certificate is valid for ftp.test, not other.test
+explicit TLS asked of a plain FTP server                   refused as expected: dial: 530 "Please login with USER and PASS."
+plain FTP against the TLS-only server                      refused as expected: login: Non-anonymous sessions must use encryption.
+plain FTP (encrypt: disable)                               ok    LIST precise time: false; big.bin 8388608B 2026-12-27T08:18:00, small.csv 23B 2026-12-27T08:18:00; MDTM 2026-12-27T08:18:40Z; small.csv sha256 2ede6e2d8f9358b0
+wrong password                                             refused as expected: login: 530 "Login incorrect."
+stall mid-fetch (docker pause), 3s watchdog                ok    returned 1ms after the watchdog closed the connection, 4243456 of 8388608 bytes, with: read tcp 127.0.0.1:44664->127.0.0.1:23831: use of closed network connection
+--- vsftpd log lines about TLS (explicit server):
+      1 Sun Dec 27 08:18:37 2026 [pid 64] [testuser] DEBUG: Client "172.17.0.1", "No SSL session reuse on data channel."
+      1 Sun Dec 27 08:18:38 2026 [pid 88] [testuser] DEBUG: Client "172.17.0.1", "No SSL session reuse on data channel."
+      1 Sun Dec 27 08:18:48 2026 [pid 102] [testuser] DEBUG: Client "172.17.0.1", "Control connection terminated without SSL shutdown."
+### FTP: stilliard/pure-ftpd (MLSD, optional explicit TLS)
+pure-ftpd: seed over plain FTP after docker run            FAIL  dial tcp 127.0.0.1:23826: connect: connection refused
+spike: dial tcp 127.0.0.1:23826: connect: connection refused

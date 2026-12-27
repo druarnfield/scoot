@@ -1,0 +1,32 @@
+### SFTP: atmoz/sftp
+keyscan line: [127.0.0.1]:23822 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFP0g5S057YM30MgOPMvG+++qJaPbvHgYf48hMTvUkqI
+first login after docker run                               ok    after 1.97s
+listing and fetch, ed25519 key from env, pinned host key   ok    2 entries (sorted by name: true): big.bin 8388608B 2026-12-27T08:00:56Z, small.csv 23B 2026-12-27T08:00:56Z; small.csv sha256 2ede6e2d8f9358b0
+1b. pinned ed25519 host key, default HostKeyAlgorithms     refused as expected: ssh: handshake failed: host key mismatch: the server presented ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQDyaGeDnZKKWSTE4HoGludc+9VhBX+rIFcrkDGHExFMyBcYnaND8Woi92JVOcCg8ObfAZqJ0VcRclaOFDOpFhWW0Af+qTHHx/IgabpVvEogguY95IrFXbyfERLQ0Sie1YuAxYHPwT2F651coz5HgrNRX5XRyNTSLKhyPewiRxtlOjVHqQNhduqJCAr3sBA46OTb3Hzw2qMypt00CdcP3jBFgI9mHvrEagF5la0d0kGJ9OmFYqWm6OY9lZaDRTy5qXjmrTfaRGj7UmXjdtp9ikggZOpifqshqQcbfwM638LzG...
+RSA PKCS#1 PEM key from env                                ok    logged in
+encrypted key without passphrase is told apart             ok    PassphraseMissingError: ssh: this private key is passphrase protected
+encrypted ed25519 key with passphrase from env             ok    logged in
+key text with CRLF line ends parses                        ok    parsed
+key text with blank lines and spaces around it parses      ok    parsed
+key text without its final newline parses                  ok    parsed
+key text flattened to one line with literal \n             refused as expected: ssh: no key found
+key text flattened to one line with spaces                 refused as expected: ssh: no key found
+wrong pinned host key                                      refused as expected: ssh: handshake failed: host key mismatch: the server presented ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFP0g5S057YM30MgOPMvG+++qJaPbvHgYf48hMTvUkqI
+  key the server presented, ssh-keyscan form:              ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFP0g5S057YM30MgOPMvG+++qJaPbvHgYf48hMTvUkqI
+pinned RSA host key, default HostKeyAlgorithms             ok    the server presented RSA
+pinned RSA host key, HostKeyAlgorithms from the pinned key ok    logged in
+a list of two host keys, one right                         ok    logged in
+known_hosts (ed25519 only), default HostKeyAlgorithms      refused as expected: ssh: handshake failed: knownhosts: key mismatch
+known_hosts [127.0.0.1]:port entry, algorithms from the file ok    logged in
+password login on a key-only user                          refused as expected: ssh: handshake failed: ssh: unable to authenticate, attempted methods [none password], no supported methods remain
+stall mid-fetch (docker pause), Read loop, 3s watchdog     ok    returned 0s after the watchdog closed the connection, 32768 of 8388608 bytes, with: connection lost: EOF
+stall mid-fetch (docker pause), WriteTo, 3s watchdog       ok    returned 1ms after the watchdog closed the connection, 2162688 of 8388608 bytes, with: connection lost: EOF
+--- OpenSSH per-source penalties, image defaults:
+first login after docker run                               ok    after 13.6s
+good login after 25 refused host keys from one address     refused as expected: ssh: handshake failed: EOF
+PerSourcePenalties crash:90.000000 authfail:5.000000 noauth:1.000000 invaliduser:5.000000 grace-exceeded:10.000000 refuseconnection:10.000000 max:600.000000 min:15.000000 max-sources4:65536 max-sources6:65536 overflow:permissive overflow6:permissive
+srclimit_penalise: 172.17.0.1/32: activating ipv4 penalty of 15.679 seconds for penalty: connections without attempting authentication
+drop connection #1 from [172.17.0.1]:43870 on [172.17.0.2]:22 penalty: connections without attempting authentication
+--- OpenSSH per-source penalties, switched off by a drop-in:
+first login after docker run                               ok    after 3.6s
+good login after 25 refused host keys from one address     ok    logged in: no penalty applied

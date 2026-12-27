@@ -1,0 +1,129 @@
+### S3: versitygw (posix backend), http
+versitygw: first request answered after docker run         ok    after 650ms
+versitygw: create bucket (path style)                      ok    
+versitygw: put small.csv, checksum calculation WhenSupported ok    
+versitygw: put nochecksum.csv, checksum settings unset     ok    
+versitygw: put five more                                   ok    
+versitygw: put 64 MiB for the stall trial                  ok    
+versitygw: multipart upload, 8 MiB in two parts, CRC32 asked for ok    ETag "659c8f9a8d10c67b2dbeedd36fe0262d-2"
+versitygw: ListObjectsV2, MaxKeys 2                        ok    8 keys in 4 pages; small.csv 23B LastModified 2026-12-27T08:11:42Z ETag "822cc15c8c63a3c432a2b77e8dcaf782" ChecksumAlgorithm [CRC32]
+versitygw: HeadObject small.csv with checksum mode         ok    LastModified 2026-12-27T08:11:42Z ETag "822cc15c8c63a3c432a2b77e8dcaf782" checksum "CRC32 WJU6nA==" type "FULL_OBJECT"
+versitygw: GetObject IfMatch, checksums unset: small.csv   ok    23 bytes sha256 2ede6e2d8f9358b0; checksum header ""
+versitygw: GetObject IfMatch, checksums unset: nochecksum.csv ok    23 bytes sha256 2ede6e2d8f9358b0; checksum header ""
+versitygw: GetObject IfMatch, checksums unset: multipart.bin ok    8388608 bytes sha256 2abaab1df360cac1; checksum header ""
+versitygw: GetObject IfMatch, checksums WhenSupported: small.csv ok    23 bytes sha256 2ede6e2d8f9358b0; checksum header "CRC32 WJU6nA=="
+versitygw: GetObject IfMatch, checksums WhenSupported: nochecksum.csv ok    23 bytes sha256 2ede6e2d8f9358b0; checksum header "CRC64NVME YZbsr7cJgW4="
+versitygw: GetObject IfMatch, checksums WhenSupported: multipart.bin ok    8388608 bytes sha256 2abaab1df360cac1; checksum header "CRC32 u0/hBQ==-2"; SDK logged: WARN: Skipped validation of multipart checksum.
+versitygw: GetObject IfMatch with a stale ETag             refused as expected: operation error S3: GetObject, https response error StatusCode: 412, RequestID: BS8C3ENPPEMQ1EM9, HostID: 3RuHKG1dTIYZmZgQvxCmEjKSQ2FeFXgXBgsKnR8o2tgVDEhnkKjFqpMxIOtXgWTv8gt31DwRwsAdFjHRIYA5qxs=, api error PreconditionFailed: At least one of the pre-conditions you specified did not hold
+  error code the store gave:                               code "PreconditionFailed"
+versitygw: path_style true: the URL sent                   ok    http://127.0.0.1:23870/test-bucket/in/small.csv
+versitygw: path_style false, endpoint an IP: the URL sent  ok    http://127.0.0.1:23870/test-bucket/in/small.csv
+versitygw: path_style false, endpoint localhost (http://test-bucket.localhost:23870/in/small.csv) refused as expected: operation error S3: GetObject, https response error StatusCode: 400, RequestID: A9OU11CJJCKGJE09, HostID: QQY7DP2i8/QcI4xrRQ28sZzbsin0Am/JP98pCrcyX3C27gEh4RSJRbUNuxw5vLeOlDl0wAKgLG85F/tciVxdDuo=, api error InvalidBucketName: The specified bucket is not valid.
+versitygw: wrong secret key                                refused as expected: operation error S3: GetObject, https response error StatusCode: 403, RequestID: QSQ8V2WEVJSXQBR7, HostID: Ct7+8hHY2kA0OGVyWyfskmwZGu7XY4FNn0mzE5gO49a3UJvVLhcgzxok5m1pPe3IBxhsG7Blua75gaFcULSZ9JA=, api error SignatureDoesNotMatch: The request signature we calculated does not match the signature you provided. Check your key and signing method.
+versitygw: region eu-west-2 against a store set to us-east-1 refused as expected: operation error S3: GetObject, https response error StatusCode: 400, RequestID: 0Y1DQNFKAQHTHTOG, HostID: HOsPbDFUj18iogLet53k6HoeLvl9lvqQtp22rkNciyb7YvBmlpkBQJagPU2/x00NmJe2LtZzXrdWdTzFfMmTJxE=, api error AuthorizationHeaderMalformed: The authorization header is malformed; the region 'eu-west-2' is wrong; expecting 'us-east-1'
+versitygw: stall mid-fetch (docker pause), 3s watchdog     ok    returned 0s after the watchdog closed the connection, 4225264 of 67108864 bytes, with: read tcp 127.0.0.1:57562->127.0.0.1:23870: use of closed network connection
+--- seeding by dropping a file into the backend directory:
+versitygw-again: ListObjectsV2, MaxKeys 2                  ok    9 keys in 5 pages; small.csv 23B LastModified 2026-12-27T08:11:47Z ETag "822cc15c8c63a3c432a2b77e8dcaf782" ChecksumAlgorithm [CRC32]
+--- the stored bytes changed under the stored checksum (same length, in place):
+versitygw-corrupt: GetObject in/small.csv, checksums unset ok    23 bytes "id,name\n1,ALPHA\n2,beta\n"; checksum header ""; logged []
+versitygw-corrupt: GetObject in/small.csv, checksums WhenSupported FAIL  checksum did not match: algorithm CRC32, expect WJU6nA==, actual uOqkNQ==
+versitygw-corrupt: GetObject in/nochecksum.csv, checksums unset ok    23 bytes "id,name\n1,alpha\n2,beta\n"; checksum header ""; logged []
+versitygw-corrupt: GetObject in/nochecksum.csv, checksums WhenSupported ok    23 bytes "id,name\n1,alpha\n2,beta\n"; checksum header "CRC64NVME YZbsr7cJgW4="; logged []
+versitygw-corrupt: GetObject in/nochecksum.csv, checksums unset ok    23 bytes "id,name\n1,ALPHA\n2,beta\n"; checksum header ""; logged []
+versitygw-corrupt: GetObject in/nochecksum.csv, checksums WhenSupported FAIL  checksum did not match: algorithm CRC64NVME, expect YZbsr7cJgW4=, actual J6DeFkSo1Og=
+### S3: versitygw, https with the test CA
+versitygw-https: first request answered after docker run   ok    after 620ms
+versitygw-https: create bucket (path style)                ok    
+versitygw-https: put small.csv, checksum calculation WhenSupported ok    
+versitygw-https: put nochecksum.csv, checksum settings unset ok    
+versitygw-https: put five more                             ok    
+versitygw-https: put 64 MiB for the stall trial            ok    
+versitygw-https: multipart upload, 8 MiB in two parts, CRC32 asked for ok    ETag "659c8f9a8d10c67b2dbeedd36fe0262d-2"
+versitygw-https: ListObjectsV2, MaxKeys 2                  ok    8 keys in 4 pages; small.csv 23B LastModified 2026-12-27T08:11:49Z ETag "822cc15c8c63a3c432a2b77e8dcaf782" ChecksumAlgorithm [CRC32]
+versitygw-https: HeadObject small.csv with checksum mode   ok    LastModified 2026-12-27T08:11:49Z ETag "822cc15c8c63a3c432a2b77e8dcaf782" checksum "CRC32 WJU6nA==" type "FULL_OBJECT"
+versitygw-https: GetObject IfMatch, checksums unset: small.csv ok    23 bytes sha256 2ede6e2d8f9358b0; checksum header ""
+versitygw-https: GetObject IfMatch, checksums unset: nochecksum.csv ok    23 bytes sha256 2ede6e2d8f9358b0; checksum header ""
+versitygw-https: GetObject IfMatch, checksums unset: multipart.bin ok    8388608 bytes sha256 2abaab1df360cac1; checksum header ""
+versitygw-https: GetObject IfMatch, checksums WhenSupported: small.csv ok    23 bytes sha256 2ede6e2d8f9358b0; checksum header "CRC32 WJU6nA=="
+versitygw-https: GetObject IfMatch, checksums WhenSupported: nochecksum.csv ok    23 bytes sha256 2ede6e2d8f9358b0; checksum header "CRC64NVME YZbsr7cJgW4="
+versitygw-https: GetObject IfMatch, checksums WhenSupported: multipart.bin ok    8388608 bytes sha256 2abaab1df360cac1; checksum header "CRC32 u0/hBQ==-2"; SDK logged: WARN: Skipped validation of multipart checksum.
+versitygw-https: GetObject IfMatch with a stale ETag       refused as expected: operation error S3: GetObject, https response error StatusCode: 412, RequestID: DM88ENCD77SK80F8, HostID: FSnzQHWcvcJpCP9CRD/+xDOC/dQE45599/m9K6t0UgFjb+IBwFKqzXR9F3/4/r4tMdaQ+L1tekyakEIUj4CfIPo=, api error PreconditionFailed: At least one of the pre-conditions you specified did not hold
+  error code the store gave:                               code "PreconditionFailed"
+versitygw-https: path_style true: the URL sent             ok    https://127.0.0.1:23871/test-bucket/in/small.csv
+versitygw-https: path_style false, endpoint an IP: the URL sent ok    https://127.0.0.1:23871/test-bucket/in/small.csv
+versitygw-https: path_style false, endpoint localhost (https://test-bucket.localhost:23871/in/small.csv) refused as expected: operation error S3: GetObject, exceeded maximum number of attempts, 3, https response error StatusCode: 0, RequestID: , HostID: , request send failed, Get "https://test-bucket.localhost:23871/in/small.csv?x-id=GetObject": tls: failed to verify certificate: x509: certificate is valid for ftp.test, not test-bucket.localhost
+versitygw-https: wrong secret key                          refused as expected: operation error S3: GetObject, https response error StatusCode: 403, RequestID: 3UQS67N9IDGRMG32, HostID: b338bOaQh/LpOzGRewJ+6lV7W/5l4CmyM3RzwcTW61kg1CYzWN8pdzlsPLdU9IBtfHODCKOte6DwDMyh5QB2234=, api error SignatureDoesNotMatch: The request signature we calculated does not match the signature you provided. Check your key and signing method.
+versitygw-https: region eu-west-2 against a store set to us-east-1 refused as expected: operation error S3: GetObject, https response error StatusCode: 400, RequestID: E5X7H0X24ZBBO180, HostID: t9zZPvKC7woow+1cPBdXmUJ5f6k28OXvCVuYT3uIzWOnkJnSWV9OL6uwokuNLlHGyuWm57au8oPo+L+0t6I5YAE=, api error AuthorizationHeaderMalformed: The authorization header is malformed; the region 'eu-west-2' is wrong; expecting 'us-east-1'
+versitygw-https: https without the test CA                 refused as expected: operation error S3: GetObject, exceeded maximum number of attempts, 3, https response error StatusCode: 0, RequestID: , HostID: , request send failed, Get "https://127.0.0.1:23871/test-bucket/in/small.csv?x-id=GetObject": tls: failed to verify certificate: x509: certificate signed by unknown authority
+### S3: SeaweedFS (weed mini)
+seaweedfs: first request answered after docker run         ok    after 4.9s
+seaweedfs: create bucket (path style)                      ok    
+seaweedfs: put small.csv, checksum calculation WhenSupported ok    
+seaweedfs: put nochecksum.csv, checksum settings unset     ok    
+seaweedfs: put five more                                   ok    
+seaweedfs: put 64 MiB for the stall trial                  ok    
+seaweedfs: multipart upload, 8 MiB in two parts, CRC32 asked for ok    ETag "659c8f9a8d10c67b2dbeedd36fe0262d-2"
+seaweedfs: ListObjectsV2, MaxKeys 2                        ok    8 keys in 4 pages; small.csv 23B LastModified 2026-12-27T08:11:58Z ETag "822cc15c8c63a3c432a2b77e8dcaf782" ChecksumAlgorithm []
+seaweedfs: HeadObject small.csv with checksum mode         ok    LastModified 2026-12-27T08:11:58Z ETag "822cc15c8c63a3c432a2b77e8dcaf782" checksum "CRC32 WJU6nA==" type "FULL_OBJECT"
+seaweedfs: GetObject IfMatch, checksums unset: small.csv   ok    23 bytes sha256 2ede6e2d8f9358b0; checksum header ""
+seaweedfs: GetObject IfMatch, checksums unset: nochecksum.csv ok    23 bytes sha256 2ede6e2d8f9358b0; checksum header ""
+seaweedfs: GetObject IfMatch, checksums unset: multipart.bin ok    8388608 bytes sha256 2abaab1df360cac1; checksum header ""
+seaweedfs: GetObject IfMatch, checksums WhenSupported: small.csv ok    23 bytes sha256 2ede6e2d8f9358b0; checksum header "CRC32 WJU6nA=="
+seaweedfs: GetObject IfMatch, checksums WhenSupported: nochecksum.csv ok    23 bytes sha256 2ede6e2d8f9358b0; checksum header "CRC64NVME YZbsr7cJgW4="
+seaweedfs: GetObject IfMatch, checksums WhenSupported: multipart.bin ok    8388608 bytes sha256 2abaab1df360cac1; checksum header "CRC32 u0/hBQ==-2"; SDK logged: WARN: Skipped validation of multipart checksum.
+seaweedfs: GetObject IfMatch with a stale ETag             refused as expected: operation error S3: GetObject, https response error StatusCode: 412, RequestID: 18F50E173CC66392676D4655, HostID: , api error PreconditionFailed: At least one of the pre-conditions you specified did not hold
+  error code the store gave:                               code "PreconditionFailed"
+seaweedfs: path_style true: the URL sent                   ok    http://127.0.0.1:23872/test-bucket/in/small.csv
+seaweedfs: path_style false, endpoint an IP: the URL sent  ok    http://127.0.0.1:23872/test-bucket/in/small.csv
+seaweedfs: path_style false, endpoint localhost (http://test-bucket.localhost:23872/in/small.csv) refused as expected: operation error S3: GetObject, https response error StatusCode: 404, RequestID: 18F50E173E2B1D6AB59170ED, HostID: , NoSuchBucket: The specified bucket does not exist
+seaweedfs: wrong secret key                                refused as expected: operation error S3: GetObject, https response error StatusCode: 403, RequestID: 18F50E173E8DD8A9EF79E926, HostID: , api error SignatureDoesNotMatch: The request signature we calculated does not match the signature you provided. Check your key and signing method.
+seaweedfs: region eu-west-2 against a store set to us-east-1 ok    accepted: the store does not check the region
+seaweedfs: stall mid-fetch (docker pause), 3s watchdog     ok    returned 0s after the watchdog closed the connection, 8296648 of 67108864 bytes, with: read tcp 127.0.0.1:55680->127.0.0.1:23872: use of closed network connection
+### S3: RustFS
+rustfs: first request answered after docker run            ok    after 1.42s
+rustfs: create bucket (path style)                         ok    
+rustfs: put small.csv, checksum calculation WhenSupported  ok    
+rustfs: put nochecksum.csv, checksum settings unset        ok    
+rustfs: put five more                                      ok    
+rustfs: put 64 MiB for the stall trial                     ok    
+rustfs: multipart upload, 8 MiB in two parts, CRC32 asked for ok    ETag "659c8f9a8d10c67b2dbeedd36fe0262d-2"
+rustfs: ListObjectsV2, MaxKeys 2                           ok    8 keys in 4 pages; small.csv 23B LastModified 2026-12-27T08:12:05.875Z ETag "822cc15c8c63a3c432a2b77e8dcaf782" ChecksumAlgorithm [CRC32]
+rustfs: HeadObject small.csv with checksum mode            ok    LastModified 2026-12-27T08:12:05Z ETag "822cc15c8c63a3c432a2b77e8dcaf782" checksum "CRC32 WJU6nA==" type "FULL_OBJECT"
+rustfs: GetObject IfMatch, checksums unset: small.csv      ok    23 bytes sha256 2ede6e2d8f9358b0; checksum header ""
+rustfs: GetObject IfMatch, checksums unset: nochecksum.csv ok    23 bytes sha256 2ede6e2d8f9358b0; checksum header ""
+rustfs: GetObject IfMatch, checksums unset: multipart.bin  ok    8388608 bytes sha256 2abaab1df360cac1; checksum header ""
+rustfs: GetObject IfMatch, checksums WhenSupported: small.csv ok    23 bytes sha256 2ede6e2d8f9358b0; checksum header "CRC32 WJU6nA=="
+rustfs: GetObject IfMatch, checksums WhenSupported: nochecksum.csv ok    23 bytes sha256 2ede6e2d8f9358b0; checksum header ""; SDK logged: DEBUG: Response has no supported checksum. Not validating response payload.
+rustfs: GetObject IfMatch, checksums WhenSupported: multipart.bin ok    8388608 bytes sha256 2abaab1df360cac1; checksum header "CRC32 u0/hBQ==-2"; SDK logged: WARN: Skipped validation of multipart checksum.
+rustfs: GetObject IfMatch with a stale ETag                refused as expected: operation error S3: GetObject, https response error StatusCode: 412, RequestID: b3672a25-f870-4052-b184-fa726d441e99, HostID: 69EB62237291709DDAD746390A223BF1, api error PreconditionFailed: At least one of the preconditions you specified did not hold.
+  error code the store gave:                               code "PreconditionFailed"
+rustfs: path_style true: the URL sent                      ok    http://127.0.0.1:23873/test-bucket/in/small.csv
+rustfs: path_style false, endpoint an IP: the URL sent     ok    http://127.0.0.1:23873/test-bucket/in/small.csv
+rustfs: path_style false, endpoint localhost (http://test-bucket.localhost:23873/in/small.csv) refused as expected: operation error S3: GetObject, https response error StatusCode: 400, RequestID: 6de0af35-e8e9-4a2a-85b0-bc2d4629dd9e, HostID: 1D7DEEF2F8CAFD83DBA327B42993D2C9, api error InvalidBucketName: The specified bucket is not valid
+rustfs: wrong secret key                                   refused as expected: operation error S3: GetObject, https response error StatusCode: 403, RequestID: 7ac4352b-10fb-4db3-905a-7bd7914ed96c, HostID: 10DAEB3BC4EA449D3E1A9BD0A531F0E6, api error SignatureDoesNotMatch: The request signature we calculated does not match the signature you provided. Check your AWS secret access key and signing method. For more information, see REST Authentication and SOAP Authentication for d...
+rustfs: region eu-west-2 against a store set to us-east-1  ok    accepted: the store does not check the region
+rustfs: stall mid-fetch (docker pause), 3s watchdog        ok    returned 0s after the watchdog closed the connection, 3536688 of 67108864 bytes, with: read tcp 127.0.0.1:33398->127.0.0.1:23873: use of closed network connection
+### S3: Adobe S3Mock
+s3mock: first request answered after docker run            ok    after 15.5s
+s3mock: create bucket (path style)                         ok    
+s3mock: put small.csv, checksum calculation WhenSupported  ok    
+s3mock: put nochecksum.csv, checksum settings unset        ok    
+s3mock: put five more                                      ok    
+s3mock: put 64 MiB for the stall trial                     ok    
+s3mock: multipart upload, 8 MiB in two parts, CRC32 asked for ok    ETag "659c8f9a8d10c67b2dbeedd36fe0262d-2"
+s3mock: ListObjectsV2, MaxKeys 2                           ok    8 keys in 4 pages; small.csv 23B LastModified 2026-12-27T08:12:28.643Z ETag "822cc15c8c63a3c432a2b77e8dcaf782" ChecksumAlgorithm [CRC32]
+s3mock: HeadObject small.csv with checksum mode            ok    LastModified 2026-12-27T08:12:28Z ETag "822cc15c8c63a3c432a2b77e8dcaf782" checksum "CRC32 WJU6nA==" type ""
+s3mock: GetObject IfMatch, checksums unset: small.csv      ok    23 bytes sha256 2ede6e2d8f9358b0; checksum header ""
+s3mock: GetObject IfMatch, checksums unset: nochecksum.csv ok    23 bytes sha256 2ede6e2d8f9358b0; checksum header ""
+s3mock: GetObject IfMatch, checksums unset: multipart.bin  ok    8388608 bytes sha256 2abaab1df360cac1; checksum header ""
+s3mock: GetObject IfMatch, checksums WhenSupported: small.csv ok    23 bytes sha256 2ede6e2d8f9358b0; checksum header "CRC32 WJU6nA=="
+s3mock: GetObject IfMatch, checksums WhenSupported: nochecksum.csv ok    23 bytes sha256 2ede6e2d8f9358b0; checksum header ""; SDK logged: DEBUG: Response has no supported checksum. Not validating response payload.
+s3mock: GetObject IfMatch, checksums WhenSupported: multipart.bin ok    8388608 bytes sha256 2abaab1df360cac1; checksum header "CRC32 u0/hBQ==-2"; SDK logged: WARN: Skipped validation of multipart checksum.
+s3mock: GetObject IfMatch with a stale ETag                refused as expected: operation error S3: GetObject, https response error StatusCode: 412, RequestID: , HostID: , api error PreconditionFailed: At least one of the pre-conditions you specified did not hold
+  error code the store gave:                               code "PreconditionFailed"
+s3mock: path_style true: the URL sent                      ok    http://127.0.0.1:23874/test-bucket/in/small.csv
+s3mock: path_style false, endpoint an IP: the URL sent     ok    http://127.0.0.1:23874/test-bucket/in/small.csv
+s3mock: path_style false, endpoint localhost (http://test-bucket.localhost:23874/in/small.csv) refused as expected: operation error S3: GetObject, https response error StatusCode: 404, RequestID: , HostID: , NoSuchBucket: The specified bucket does not exist.
+s3mock: wrong secret key                                   UNEXPECTED SUCCESS
+s3mock: region eu-west-2 against a store set to us-east-1  ok    accepted: the store does not check the region
+s3mock: stall mid-fetch (docker pause), 3s watchdog        ok    returned 0s after the watchdog closed the connection, 4485561 of 67108864 bytes, with: read tcp 127.0.0.1:46020->127.0.0.1:23874: use of closed network connection
