@@ -1,0 +1,14 @@
+# A small project that proves the path from Airflow through scoot to the dev
+# servers: one pipeline from each source into the target. The tables the
+# measurements use are not here.
+name: scoot_dev_servers
+engine: dev
+default_environment: dev
+environments:
+  dev:
+    host: {env: SCOOT_DEV_TARGET_HOST}
+    database: scoot_dev
+    user: {env: SCOOT_DEV_TARGET_USER}
+    password: {env: SCOOT_DEV_TARGET_PASSWORD}
+    # The server's certificate is one it makes for itself at each start.
+    trust_server_certificate: true

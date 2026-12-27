@@ -1,0 +1,8 @@
+# Reads the database's own catalogue, so the source needs nothing loaded first.
+source: oracle
+query: |
+  SELECT object_id, owner, object_name, object_type, created
+  FROM all_objects
+  WHERE object_id IS NOT NULL
+target: landing.oracle_objects
+strategy: full

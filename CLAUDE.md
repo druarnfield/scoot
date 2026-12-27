@@ -24,6 +24,10 @@ A Windows VM on Azure that bills by the hour. Read `docs/agents/ssas-vm.md` befo
 
 Three Linux VMs on Azure (a SQL Server target, a SQL Server source and an Oracle source) that bill by the hour, on a pay-as-you-go subscription. Read `docs/agents/dev-servers.md` before connecting to them, starting them or touching `infra/dev-servers/`: it says where the credentials are, what an agent may never do, and that every use ends by asking whether to deallocate.
 
+### Airflow on the dev machine
+
+An opt-in Airflow 3.1.7 that schedules scoot against the dev servers. Read `docs/agents/airflow.md` before starting it, running its DAG or touching `infra/airflow/`: it says how to start and stop it, where its secrets are, and what an agent may never do.
+
 ### Code-page Oracle
 
 An opt-in Oracle Free 26ai on the dev machine whose character set is not UTF-8. Read `docs/agents/oracle-codepage.md` before starting it, testing against it or touching its service in `compose.yaml`: it says how to start and stop it, what an agent may never do, and why there is no test 19c.
