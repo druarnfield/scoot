@@ -18,11 +18,11 @@ When launching or working as one of several agents building tickets in separate 
 
 ### SSAS test VM
 
-A Windows VM on Azure that bills by the hour. Read `docs/agents/ssas-vm.md` before connecting to it, starting it or touching `infra/ssas-vm/`: it says where the credentials are, what an agent may never do, and that every use ends by asking whether to deallocate.
+A Windows VM on Azure that bills by the hour. Read `docs/agents/ssas-vm.md` before connecting to it, starting it or touching `infra/ssas-vm/`: it says where the credentials are, what an agent may never do, and that starting or deallocating it needs the owner's yes first.
 
 ### Dev servers on Azure
 
-Three Linux VMs on Azure (a SQL Server target, a SQL Server source and an Oracle source) that bill by the hour, on a pay-as-you-go subscription. Read `docs/agents/dev-servers.md` before connecting to them, starting them or touching `infra/dev-servers/`: it says where the credentials are, what an agent may never do, and that every use ends by asking whether to deallocate.
+Three Linux VMs on Azure (a SQL Server target, a SQL Server source and an Oracle source) that bill by the hour, on a pay-as-you-go subscription. Read `docs/agents/dev-servers.md` before connecting to them, starting them or touching `infra/dev-servers/`: it says where the credentials are, what an agent may never do, and that starting or deallocating them needs the owner's yes first.
 
 ### Airflow on the dev machine
 

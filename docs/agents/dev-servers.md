@@ -37,27 +37,46 @@ Over SSH you may read logs and look at the machine (`/var/log/scoot-install.log`
 
 ## Starting and stopping
 
-An agent may start the servers when its task needs them, and may deallocate them. Check first; they may already be running. Start only the ones the task needs.
+**Ask the owner before you start a server, and before you deallocate one.** Check first what is running, then say which servers, what for, and about how long:
 
 ```
 az vm list -g scoot-dev-rg -d --query "[].{name:name, state:powerState}" -o table
+```
+
+Once the owner has said yes, to that request:
+
+```
 az vm start      -g scoot-dev-rg -n scoot-dev-target
 az vm deallocate -g scoot-dev-rg -n scoot-dev-target
 ```
 
-Always **deallocate**. Shutting Linux down from inside the VM, or `az vm stop`, leaves it allocated and billing at the full rate. After a start SQL Server answers within a minute and Oracle within a few.
+- **A yes covers what was asked**: those servers, for that task. It is not a yes for the next task or another session, and one written down by an earlier session does not count.
+- **Start only the servers the task needs.**
+- **Always deallocate.** Shutting Linux down from inside the VM, or `az vm stop`, leaves it allocated and billing at the full rate.
+- After a start SQL Server answers within a minute and Oracle within a few.
+
+### An orchestrator
+
+An agent that runs other agents (`docs/agents/parallel-runs.md`) asks once. When the owner has said, in that session, that it may run the servers, it starts and deallocates them as the work needs for the rest of that session, without asking again.
+
+- **The yes is the orchestrator's alone, and that session's.** A new session asks again.
+- **Implementers do not start or deallocate, and do not ask the owner.** They tell the orchestrator what they need, and it runs the servers and knows who is using them.
+- **It keeps them up no longer than the work needs**, and deallocates between stretches of work that are far apart.
 
 ## At the end of every use
 
 Before finishing a task that used a server, work out whether this may be its last use for now: no further step in this task needs it, and no other session is known to be using it. Then ask the owner whether to deallocate, saying what you found and which servers are running. Do not end the session with a server running and the question unasked.
 
-If the owner cannot be asked, deallocate. A wrongly stopped server costs a few minutes; a forgotten one is charged to the owner's card.
+An orchestrator the owner has said may run the servers does not ask: it deallocates them when its run is over, and says so in its last report.
+
+If the owner cannot be asked, deallocate. It is the one thing done without a yes: a wrongly stopped server costs a few minutes, and a forgotten one is charged to the owner's card.
 
 ## Never
 
+- Start or deallocate a server without the owner's yes, unless you are an orchestrator that has it for this session, or the owner cannot be asked and you are deallocating.
 - Leave a server running without having asked.
 - Change the firewall rule, add a port, or widen the address it admits.
-- Run `terraform apply` or `terraform destroy`, or any `az` command that creates, changes or deletes a resource. Start and deallocate, above, are the only exceptions. `terraform plan` is allowed.
+- Run `terraform apply` or `terraform destroy`, or any `az` command that creates, changes or deletes a resource. Start and deallocate, under the rules above, are the only exceptions. `terraform plan` is allowed.
 - Put a server's address, the subscription id, a password, or any other value from `~/dev-servers/` in the repo, a commit message, an issue, a pull request or a log that is kept. A measurement's results may name the servers as `target`, `mssql` and `oracle`.
 - Print a password or pass it where it is recorded.
 - Resize a VM or change a disk. Ask the owner.

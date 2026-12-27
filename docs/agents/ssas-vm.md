@@ -21,27 +21,45 @@ Read these files to connect. Never copy a value from them anywhere.
 
 ## Starting and stopping
 
-An agent may start the VM when its task needs SSAS, and may deallocate it. Check first; it may already be running.
+**Ask the owner before you start the VM, and before you deallocate it.** Check first whether it is running, then say what it is for and about how long:
 
 ```
 az vm get-instance-view -g scoot-ssas-rg -n scoot-ssas-vm --query "instanceView.statuses[1].displayStatus" -o tsv
+```
+
+Once the owner has said yes, to that request:
+
+```
 az vm start -g scoot-ssas-rg -n scoot-ssas-vm
 az vm deallocate -g scoot-ssas-rg -n scoot-ssas-vm
 ```
 
-Always **deallocate**. Shutting Windows down from inside the VM, or `az vm stop`, leaves it allocated and billing at the full rate. A start takes a few minutes before the SSAS ports answer.
+- **A yes covers what was asked**: that task. It is not a yes for the next task or another session, and one written down by an earlier session does not count.
+- **Always deallocate.** Shutting Windows down from inside the VM, or `az vm stop`, leaves it allocated and billing at the full rate.
+- A start takes a few minutes before the SSAS ports answer.
+
+### An orchestrator
+
+An agent that runs other agents (`docs/agents/parallel-runs.md`) asks once. When the owner has said, in that session, that it may run the VM, it starts and deallocates it as the work needs for the rest of that session, without asking again.
+
+- **The yes is the orchestrator's alone, and that session's.** A new session asks again.
+- **Implementers do not start or deallocate, and do not ask the owner.** They tell the orchestrator what they need, and it runs the VM and knows who is using it.
+- **It keeps the VM up no longer than the work needs.**
 
 ## At the end of every use
 
 Before finishing a task that used the VM, work out whether this may be its last use for now: no further step in this task needs it, and no other session is known to be using it. Then ask the owner whether to deallocate it, saying what you found. Do not end the session with the VM running and the question unasked.
 
-If the owner cannot be asked, deallocate. A wrongly stopped VM costs a few minutes; a forgotten one is charged to the owner's card.
+An orchestrator the owner has said may run the VM does not ask: it deallocates it when its run is over, and says so in its last report.
+
+If the owner cannot be asked, deallocate. It is the one thing done without a yes: a wrongly stopped VM costs a few minutes, and a forgotten one is charged to the owner's card.
 
 ## Never
 
+- Start or deallocate the VM without the owner's yes, unless you are an orchestrator that has it for this session, or the owner cannot be asked and you are deallocating.
 - Leave the VM running without having asked.
 - Change the firewall rule, add a port, or widen the address it admits.
-- Run `terraform apply` or `terraform destroy`, or any `az` command that creates, changes or deletes a resource. Start and deallocate, above, are the only exceptions. `terraform plan` is allowed.
+- Run `terraform apply` or `terraform destroy`, or any `az` command that creates, changes or deletes a resource. Start and deallocate, under the rules above, are the only exceptions. `terraform plan` is allowed.
 - Put the VM's address, the subscription id, a password, or any other value from `~/ssas/` in the repo, a commit message, an issue, a pull request or a log that is kept.
 - Print the password or pass it where it is recorded. A PowerShell transcript and a pasted log have each exposed it once; both times it had to be replaced.
 - Resize the VM or change its disk. Ask the owner.
