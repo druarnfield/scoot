@@ -287,11 +287,7 @@ func (r *csvReader) places(first []field) (places []int, width int, err error) {
 		places, err = matchPlaces(r.read.Columns, len(first))
 		return places, len(first), err
 	}
-	headers := make([]string, len(first))
-	for i, h := range first {
-		headers[i] = h.text
-	}
-	if err := r.read.noFileColumn(headers); err != nil {
+	if err := r.read.noFileColumn(texts(first)); err != nil {
 		return nil, 0, err
 	}
 	if places, err = match(r.read.Columns, first); err != nil {

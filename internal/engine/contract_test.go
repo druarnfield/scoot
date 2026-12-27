@@ -25,7 +25,7 @@ var codeSets = map[string][]string{
 	"ErrorCode": {
 		"invalid_project", "no_project", "unknown_environment", "selector_matches_nothing", "empty_selection",
 		"engine_version_mismatch", "missing_env_var", "environment_unreachable",
-		"state_schema_newer", "state_schema_older", "state_unwritable", "unknown_run", "unknown_pipeline", "reread_refused", "sweep_refused",
+		"state_schema_newer", "state_schema_older", "state_unwritable", "unknown_run", "unknown_pipeline", "preview_refused", "reread_refused", "sweep_refused",
 		"files_refused", "target_lock_held", "source_unreachable", "internal",
 	},
 	"PipelineErrorCode": {
@@ -36,7 +36,7 @@ var codeSets = map[string][]string{
 		"column_name_collision", "rename_column_missing", "invalid_chunk_values",
 		"invalid_clustered_index", "invalid_group_by", "missing_database", "missing_schema",
 		"invalid_key", "key_changed", "invalid_watermark", "load_state_damaged", "reread_refused",
-		"collation_changed", "no_matching_file", "ambiguous_file_name", "invalid_name_part", "changed_file", "loaded_files_missing",
+		"collation_changed", "no_matching_file", "ambiguous_file_name", "invalid_name_part", "changed_file", "loaded_files_missing", "files_differ",
 		// The codes of a failure while running.
 		"target_lock_held", "extract_failed", "empty_extract", "check_failed", "load_failed",
 		"lock_timeout", "apply_failed", "outcome_unknown", "state_schema_newer",
@@ -147,7 +147,7 @@ func TestEveryJSONDocumentKeepsEveryFieldName(t *testing.T) {
 			"warnings", "block", "skip", "watermark", "sweep", "files",
 		}},
 		{"the files of a plan", engine.PlanFiles{}, []string{"listed", "matched", "hidden", "settling", "loaded", "fetched", "file_set"}},
-		{"what a plan fetched", engine.PlanFetched{}, []string{"files", "bytes"}},
+		{"what a plan fetched", engine.PlanFetched{}, []string{"files", "bytes", "compared", "hashed"}},
 		{"a data file of a plan's file set", engine.PlanFile{}, []string{"name", "reason", "name_parts"}},
 		{"the sweep of a plan", engine.PlanSweep{}, []string{"compares", "no_effect"}},
 		{"the watermark of a plan", engine.PlanWatermark{}, []string{"column", "recorded", "overlap", "reads_from", "reason"}},

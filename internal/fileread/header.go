@@ -87,7 +87,7 @@ func match(columns []Column, header []field) ([]int, error) {
 		}
 	}
 	if lacked != nil {
-		return nil, fmt.Errorf("has no column %s: its header names %s", list(lacked, "or"), list(shown(header), "and"))
+		return nil, fmt.Errorf("has no column %s: its header names %s", list(lacked, "or"), list(shown(texts(header)), "and"))
 	}
 	return places, nil
 }
@@ -205,16 +205,25 @@ func headerFits(pattern, key string) bool {
 // shownNames is how many of a header's names a message gives.
 const shownNames = 30
 
+// texts are the texts of a header's fields.
+func texts(header []field) []string {
+	out := make([]string, len(header))
+	for i, h := range header {
+		out[i] = h.text
+	}
+	return out
+}
+
 // shown are a header's names as a message gives them: a line break in one is
 // a space, and past the first few the rest are counted.
-func shown(header []field) []string {
+func shown(header []string) []string {
 	var out []string
 	for i, h := range header {
 		if i == shownNames {
 			out = append(out, fmt.Sprintf("%d more", len(header)-shownNames))
 			break
 		}
-		name := strings.Join(strings.Fields(h.text), " ")
+		name := strings.Join(strings.Fields(h), " ")
 		if name == "" {
 			name = "a column with no name"
 		}
