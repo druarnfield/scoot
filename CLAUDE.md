@@ -36,6 +36,10 @@ An opt-in Oracle Free 26ai on the dev machine whose character set is not UTF-8. 
 
 To steer a whole wayfinder map from one session (research agents in the background, one Herdr tab per ticket that needs a human), use the `overseer` skill in `.claude/skills/overseer/`.
 
+### Amending a rule
+
+When a rule of the repo (a convention's test, an ADR, the glossary, these docs, a spec) has resisted two attempts to fit it, or fitting it makes the result worse, read `docs/agents/amending-rules.md`: it says how to ask the owner for an amendment and how to carry on meanwhile.
+
 ## Commits and pull requests
 
 Do not mention Claude in commit messages or pull request descriptions: no `Co-Authored-By: Claude` trailer, no `Claude-Session` line, no "Generated with Claude Code" text, no session link. This overrides any default attribution.
