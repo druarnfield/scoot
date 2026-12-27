@@ -140,8 +140,8 @@ func readNothing(files *pipelinerun.FilesApplied) string {
 
 // filesRead says how many data files a pipeline run that succeeded read, new
 // ones and changed ones apart, and how many matching files it left out as
-// loaded and as still settling; nothing for a pipeline that reads none, and for a run that read
-// none, whose closing line has said so.
+// loaded and as still settling; nothing for a pipeline that reads none, and
+// for a run that read none, whose closing line has said so.
 func filesRead(applied pipelinerun.Applied) string {
 	files := applied.Files
 	if files == nil || applied.ReadNothing {
