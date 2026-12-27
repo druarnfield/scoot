@@ -51,5 +51,13 @@ const (
 	// CodeSweepRefused is a sweep that is refused as a whole, before the run
 	// starts: beside a full refresh, a reread or a reread from a value.
 	CodeSweepRefused ErrorCode = "sweep_refused"
-	CodeInternal     ErrorCode = "internal"
+	// CodeFilesRefused is a request about loaded files that is refused as a
+	// whole, with nothing written: the pipeline reads no data files, no file
+	// was named, a name or a pattern picks none, or a file cannot be read.
+	CodeFilesRefused ErrorCode = "files_refused"
+	// CodeTargetLockHeld and CodeSourceUnreachable are what stops a pipeline
+	// run under the same names, where forgetting or accepting files meets it.
+	CodeTargetLockHeld    ErrorCode = "target_lock_held"
+	CodeSourceUnreachable ErrorCode = "source_unreachable"
+	CodeInternal          ErrorCode = "internal"
 )

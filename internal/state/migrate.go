@@ -205,7 +205,8 @@ var migrations = [][]string{
 		// name together are. SQL Server compares two names that differ only
 		// in spaces at the end as equal, under any collation: the key takes
 		// one of them, and the second fails the run that reads it.
-		// modified_at is in UTC. etag is S3's alone.
+		// modified_at is in UTC. etag is S3's alone. run_id is empty for an
+		// accepted file, which an operator recorded and no run loaded.
 		`CREATE TABLE _scoot.loaded_files (
 	project nvarchar(128) NOT NULL,
 	target nvarchar(400) NOT NULL,
@@ -216,12 +217,15 @@ var migrations = [][]string{
 	sha256 char(64) NOT NULL,
 	rows_loaded bigint NOT NULL,
 	loaded_at datetime2(3) NOT NULL,
-	run_id nchar(36) NOT NULL,
+	run_id nchar(36) NULL,
 	pipeline nvarchar(64) NOT NULL,
 	accepted bit NOT NULL CONSTRAINT df_scoot_loaded_files_accepted DEFAULT 0,
 	accepted_by nvarchar(300) NULL,
 	CONSTRAINT pk_scoot_loaded_files PRIMARY KEY NONCLUSTERED (project, target, file_name)
 )`,
+		// The record beside that list can be made by an operator who accepts
+		// files into a target that has none: no run wrote it then.
+		`ALTER TABLE _scoot.load_state ALTER COLUMN run_id nchar(36) NULL`,
 	},
 }
 

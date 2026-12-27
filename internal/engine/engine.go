@@ -31,6 +31,19 @@ type Engine interface {
 	// success from the state schema, or one run's pipelines. It never
 	// writes.
 	Status(context.Context, StatusRequest) (StatusResult, error)
+	// ListFiles reads the list of loaded files of one pipeline's target from
+	// scoot's records. It connects to no source and never writes.
+	ListFiles(context.Context, FilesListRequest) (FilesListResult, error)
+	// ForgetFiles takes data files out of that list, under the target's lock,
+	// so that the next run treats them as new. It connects to no source and
+	// leaves the target as it is. A file that is not in the list refuses the
+	// whole request.
+	ForgetFiles(context.Context, FilesChangeRequest) (FilesForgetResult, error)
+	// AcceptFiles records matching files of one pipeline as loaded without
+	// loading them, under the target's lock. It connects to the source and
+	// reads each file's bytes to hash them, so that a later change is
+	// noticed. A name that matches no file now refuses the whole request.
+	AcceptFiles(context.Context, FilesChangeRequest) (FilesAcceptResult, error)
 }
 
 // ValidateRequest is what Validate takes.

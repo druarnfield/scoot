@@ -201,8 +201,12 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 			// guard on a changed strategy, grouping columns or key reads.
 			t := &facts.Input.Target
 			t.Managed, t.Strategy, t.GroupBy, t.Key = true, recorded.Strategy, recorded.GroupBy, recorded.Key
-			// Read whatever the pipeline declares: damage stops one that has
-			// no watermark too.
+		}
+		// Read whatever the pipeline declares: damage stops one that has no
+		// watermark too. A file can be accepted before anything is loaded, so
+		// a pipeline that reads data files may have a list and no target.
+		if recorded != nil || s.Pipeline.ReadsFiles() {
+			t := &facts.Input.Target
 			loaded, err := state.ReadAllLoadState(ctx, records, s.Project, s.Target.Key())
 			if err != nil {
 				return Facts{}, err
@@ -329,7 +333,7 @@ func (f *Facts) readLoadedFiles(ctx context.Context, records mssql.Executor, s S
 	}
 	files.List = make(map[string]plan.LoadedFile, len(list))
 	for _, file := range list {
-		files.List[file.Name] = plan.LoadedFile{Size: file.Size, Modified: file.Modified, ETag: file.ETag, SHA256: file.SHA256, Rows: file.Rows}
+		files.List[file.Name] = plan.LoadedFile{Size: file.Size, Modified: file.Modified, ETag: file.ETag, SHA256: file.SHA256, Rows: file.Rows, Accepted: file.Accepted}
 	}
 	for _, place := range f.Input.FilesToHash() {
 		file := &files.Matching[place]

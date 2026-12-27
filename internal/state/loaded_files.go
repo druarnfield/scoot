@@ -102,13 +102,15 @@ type LoadedFile struct {
 	// Rows are the rows the file gave the extract.
 	Rows int64
 	// LoadedAt is when it was loaded, by SQL Server's clock in UTC, and
-	// RunID and Pipeline say by which pipeline run. They are not written
-	// from here: a row is written as loaded now, by the run that writes it.
+	// RunID and Pipeline say by which pipeline run; RunID is empty for an
+	// accepted file. They are not written from here: a row is written as
+	// loaded now, by the run that writes it.
 	LoadedAt time.Time
 	RunID    string
 	Pipeline string
 	// Accepted says an operator recorded the file without scoot loading
-	// it, and AcceptedBy who.
+	// it, and AcceptedBy who. AcceptedBy is not written from here: it is
+	// whoever is connected.
 	Accepted   bool
 	AcceptedBy string
 }
@@ -133,13 +135,15 @@ FROM _scoot.loaded_files WITH (FORCESEEK) WHERE project = %s AND target = %s ORD
 }
 
 // FilesLoaded is what a successful pipeline run changes in a target's list
-// of loaded files.
+// of loaded files, or an operator who forgets or accepts files.
 type FilesLoaded struct {
 	// Replace says the list becomes Read alone: every other row goes. Without
 	// it the rows of Read are added, each in place of a row of its name.
 	Replace bool
 	// Read are the data files the run read.
 	Read []LoadedFile
+	// Gone are the names of rows that go, and are not in Read.
+	Gone []string
 	// Listed are loaded files the run did not read, whose listing has moved
 	// and whose bytes have not: only their size, modified time and ETag are
 	// written.
@@ -152,12 +156,13 @@ const loadedFilesBatch = 500
 
 // RecordLoadedFiles changes a target's list of loaded files. It is run inside
 // the control transaction, under the target's lock and after HoldVersion.
+// runID is empty when an operator changes the list and no run does.
 func RecordLoadedFiles(ctx context.Context, r mssql.Executor, project, target, pipeline, runID string, f FilesLoaded) error {
 	where := fmt.Sprintf("project = %s AND target = %s", lit(project), lit(strings.ToLower(target)))
 	// SQL Server compares two strings as if the shorter ended in spaces,
 	// under a binary collation too, so the length is compared as well.
-	named := func(file LoadedFile) string {
-		return fmt.Sprintf("%s AND file_name = %s AND DATALENGTH(file_name) = DATALENGTH(%s)", where, lit(file.Name), lit(file.Name))
+	named := func(name string) string {
+		return fmt.Sprintf("%s AND file_name = %s AND DATALENGTH(file_name) = DATALENGTH(%s)", where, lit(name), lit(name))
 	}
 	// A DELETE takes no FORCESEEK: the key's index is named, which is then
 	// sought in.
@@ -167,9 +172,14 @@ func RecordLoadedFiles(ctx context.Context, r mssql.Executor, project, target, p
 			return err
 		}
 	}
+	for _, name := range f.Gone {
+		if _, err := r.Exec(ctx, remove+named(name)); err != nil {
+			return err
+		}
+	}
 	for _, file := range f.Listed {
 		if _, err := r.Exec(ctx, fmt.Sprintf("UPDATE f SET size_bytes = %d, modified_at = %s, etag = %s FROM _scoot.loaded_files AS f WITH (INDEX (pk_scoot_loaded_files)) WHERE %s",
-			file.Size, moment(file.Modified), nullable(file.ETag), named(file))); err != nil {
+			file.Size, moment(file.Modified), nullable(file.ETag), named(file.Name))); err != nil {
 			return err
 		}
 	}
@@ -179,13 +189,17 @@ func RecordLoadedFiles(ctx context.Context, r mssql.Executor, project, target, p
 		for i, file := range batch {
 			if !f.Replace {
 				// A file read again under its name: the row is the new read's.
-				if _, err := r.Exec(ctx, remove+named(file)); err != nil {
+				if _, err := r.Exec(ctx, remove+named(file.Name)); err != nil {
 					return err
 				}
 			}
-			values[i] = fmt.Sprintf("(%s, %s, %s, %d, %s, %s, %s, %d, SYSUTCDATETIME(), %s, %s, 0, NULL)",
+			acceptedBy := "NULL"
+			if file.Accepted {
+				acceptedBy = invokedBy
+			}
+			values[i] = fmt.Sprintf("(%s, %s, %s, %d, %s, %s, %s, %d, SYSUTCDATETIME(), %s, %s, %s, %s)",
 				lit(project), lit(strings.ToLower(target)), lit(file.Name), file.Size, moment(file.Modified), nullable(file.ETag),
-				lit(file.SHA256), file.Rows, lit(runID), lit(pipeline))
+				lit(file.SHA256), file.Rows, nullable(runID), lit(pipeline), bit(file.Accepted), acceptedBy)
 		}
 		if _, err := r.Exec(ctx, `INSERT INTO _scoot.loaded_files (project, target, file_name, size_bytes, modified_at, etag, sha256, rows_loaded, loaded_at, run_id, pipeline, accepted, accepted_by)
 VALUES `+strings.Join(values, ",\n")); err != nil {

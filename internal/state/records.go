@@ -29,6 +29,10 @@ func TargetLock(targetKey string) string {
 	return "scoot:target:" + hex.EncodeToString(sum[:])
 }
 
+// invokedBy is who is connected, as the records hold it: the SQL Server login
+// and the client's host name.
+const invokedBy = "SUSER_SNAME() + N'@' + HOST_NAME()"
+
 // Run is a run as it is recorded when it starts.
 type Run struct {
 	ID            string
@@ -51,7 +55,7 @@ type Run struct {
 func StartRun(ctx context.Context, r mssql.Executor, run Run) (time.Time, error) {
 	_, err := r.Exec(ctx, fmt.Sprintf(`INSERT INTO _scoot.runs
 	(run_id, project, environment, engine_version, selectors, excludes, full_refresh, reread, sweep, run_key, invoked_by, started_at, outcome)
-SELECT %[1]s, %s, %s, %s, %s, %s, %s, %s, %s, %s, SUSER_SNAME() + N'@' + HOST_NAME(), SYSUTCDATETIME(), %s
+SELECT %[1]s, %s, %s, %s, %s, %s, %s, %s, %s, %s, `+invokedBy+`, SYSUTCDATETIME(), %s
 WHERE NOT EXISTS (SELECT 1 FROM _scoot.runs WITH (UPDLOCK, HOLDLOCK) WHERE run_id = %[1]s)`,
 		lit(run.ID), lit(run.Project), lit(run.Environment), lit(run.EngineVersion),
 		lit(jsonList(run.Selectors)), lit(jsonList(run.Excludes)), bit(run.FullRefresh), bit(run.Reread), bit(run.Sweep), nullable(run.RunKey), lit(OutcomeRunning)))
