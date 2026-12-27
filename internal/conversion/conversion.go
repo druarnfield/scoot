@@ -330,12 +330,26 @@ func (c *Column) Field(raw []byte, at Place) {
 // no-break spaces included.
 var spaces = "\t\n\v\f\r \u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000"
 
+// trimmed is a field without the spaces around it. Nearly every field has
+// none, and is told so by its first and last bytes: no space is a single
+// byte above the space character and below 0x80, and none begins or ends
+// with one.
+func trimmed(raw []byte) []byte {
+	if n := len(raw); n > 0 && plain(raw[0]) && plain(raw[n-1]) {
+		return raw
+	}
+	return bytes.Trim(raw, spaces)
+}
+
+// plain reports whether a byte is a character of its own that is no space.
+func plain(b byte) bool { return b > ' ' && b < 0x80 }
+
 // addField appends the field when it fits and nothing when it does not.
 // Text lands as written, spaces kept; a field of spaces only is empty text.
 // Any other type ignores the spaces around its value, and takes empty text
 // or spaces as no value.
 func (c *Column) addField(raw []byte) why {
-	b := bytes.Trim(raw, spaces)
+	b := trimmed(raw)
 	if c.fam == famText {
 		if len(b) == 0 {
 			return c.landText(b)
