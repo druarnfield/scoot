@@ -160,7 +160,7 @@ func TestAnObjectReplacedIsFoundByItsETag(t *testing.T) {
 	t.Parallel()
 	b := newBucket(t, s3test.Find(t), "in/orders-*.csv", "merge")
 	writeIn(t, b.dir, map[string]string{"pipelines/orders.yaml": "source: archive\nfiles: in/orders-*.csv\nformat: csv\ntarget: " + b.f.Table("orders") +
-		"\nstrategy: merge\nunique_key: [order_no]\n" + ordersColumns})
+		"\nstrategy: merge\nkey: [order_no]\n" + ordersColumns})
 	b.put(t, "in/orders-1.csv", mondayOrders)
 	if _, _, err := runWith(t, env(b.vars), engine.RunRequest{ProjectDir: b.dir}, nil); err != nil {
 		t.Fatal(err)
