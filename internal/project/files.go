@@ -11,8 +11,8 @@ import (
 
 // The rules of a pipeline that reads data files (file sources spec #394,
 // sections 4, 5, 7 and 18), as far as they are built: the files a pattern
-// picks, read as CSV or as Parquet (parquet.go). What is not yet built is
-// refused by name.
+// picks, read as CSV, as a workbook's sheet table or as Parquet
+// (parquet.go). What is not yet built is refused by name.
 
 // fileKeys checks that a pipeline on a file source says what it reads with
 // files and format, and nothing else.
@@ -110,7 +110,7 @@ func (c check) noFiles(file *PipelineFile, source *Source) {
 		c.add(file.At("files"), "files: only a file source takes files, and %s is of type %s", source.Name, source.Type)
 		return
 	}
-	for _, key := range []string{"format", "except", "no_files", "settled_for", "csv"} {
+	for _, key := range []string{"format", "except", "no_files", "settled_for", "csv", "excel"} {
 		if file.seen[key] {
 			c.add(file.At(key), "%[1]s: only a pipeline that gives files takes %[1]s", key)
 		}
@@ -193,9 +193,92 @@ func (c check) fileColumns(pipeline *Pipeline) {
 		}
 		c.foundBy(name, entry, file.CSVKeys().NoHeader)
 		c.notAFileColumn(entry, fileColumns)
+		c.formatColumnKeys(entry, file.Format)
 	}
 	if file.Has("columns") && ofTheData == 0 {
 		c.add(file.At("columns"), "columns: at least one column of the data is needed: every one listed is a file column")
+	}
+}
+
+// formatColumnKeys refuses an entry's keys that its pipeline's format does
+// not take.
+func (c check) formatColumnKeys(entry *ColumnOverride, format string) {
+	if format != FormatExcel {
+		if entry.seen["serials"] {
+			c.add(entry.At("serials"), "serials: only a column of a workbook takes serials: no value of a %s file is a stored number", format)
+		}
+		return
+	}
+	for _, key := range []string{"header", "column"} {
+		if entry.seen[key] {
+			c.add(entry.At(key), "%s: is not yet built for a workbook: its column is found by its header's name", key)
+		}
+	}
+}
+
+// excelBlock checks the excel block, which belongs to format excel and
+// which that format needs: the sheet and its rows here, and the
+// conversion's keys by the conversion's own rules (ADR 0026).
+func (c check) excelBlock(pipeline *Pipeline) {
+	file := &pipeline.File
+	if file.seen["excel"] && file.Has("format") && slices.Contains(formats, file.Format) && file.Format != FormatExcel {
+		c.add(file.At("excel"), "excel: is the block of format: excel, and this pipeline's format is %s", file.Format)
+		return
+	}
+	if file.Format != FormatExcel || !file.Has("format") {
+		return
+	}
+	if !file.seen["excel"] {
+		c.add(file.At("format"), "format: excel needs an excel block, which says with every_row_has the columns every row of data holds")
+		return
+	}
+	if file.Excel == nil {
+		return // it could not be read, which is reported
+	}
+	c.sheetTable(pipeline)
+	for _, p := range conversion.BlockProblems(pipeline.FileBlock()) {
+		c.add(keyAt(&file.Excel.Fields, p), "%s", p.Message)
+	}
+}
+
+// sheetTable checks what an excel block says of the sheet and its rows
+// (file sources spec #394, section 10).
+func (c check) sheetTable(pipeline *Pipeline) {
+	block := pipeline.File.Excel
+	if block.Has("sheet") && strings.TrimSpace(block.Sheet) == "" {
+		c.add(block.At("sheet"), "sheet: a sheet's name or pattern cannot be empty: leave the key out to read the one sheet of a workbook that has one")
+	}
+	if block.Has("every_row_has") && len(block.EveryRowHas) == 0 {
+		c.add(block.At("every_row_has"), "every_row_has: at least one column is needed: without one a total row would load as data")
+	}
+	for i, name := range block.EveryRowHas {
+		if !block.Has("every_row_has") {
+			break // an entry could not be read, which is reported
+		}
+		listed := false
+		for _, column := range pipeline.FileColumns() {
+			if !strings.EqualFold(column.Name, name) {
+				continue
+			}
+			listed = true
+			if column.Optional {
+				c.add(block.ItemAt("every_row_has", i), "every_row_has: %s is optional, so a workbook may lack it, and every row would then fail", name)
+			}
+		}
+		if !listed {
+			c.add(block.ItemAt("every_row_has", i), "every_row_has: %s is not a column the pipeline lists", name)
+		}
+	}
+	for i, text := range block.DropRows {
+		if block.Has("drop_rows") && strings.TrimSpace(text) == "" {
+			c.add(block.ItemAt("drop_rows", i), "drop_rows: a text cannot be empty: a blank row is dropped unasked")
+		}
+	}
+	if block.Has("ends_at") && strings.TrimSpace(block.EndsAt) == "" {
+		c.add(block.At("ends_at"), "ends_at: the text cannot be empty: ends_at_blank_row: true ends the table at the first blank row")
+	}
+	if block.Has("ends_at") && block.EndsAtBlankRow {
+		c.add(block.At("ends_at_blank_row"), "ends_at_blank_row: the table ends at ends_at or at the first blank row, not both")
 	}
 }
 
@@ -219,6 +302,10 @@ func keyAt(fields *Fields, p conversion.Problem) Pos {
 // conversionKeyNames are the keys of the conversion an entry of columns
 // takes, in the order a message lists them.
 var conversionKeyNames = []string{"decimal_mark", "thousands_mark", "negative", "symbols", "percent", "duration", "formats", "yes", "no"}
+
+// fileColumnKeyNames are every key only a column of a pipeline that reads
+// data files takes.
+var fileColumnKeyNames = append(slices.Clone(conversionKeyNames), "serials")
 
 // fileColumnType checks the type of a column read from text, and says
 // whether it is one.

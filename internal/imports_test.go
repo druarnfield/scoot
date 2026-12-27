@@ -160,7 +160,8 @@ var allowed = map[string][]string{
 	// fileread holds the format readers: it reads a file set into an extract
 	// table, through the conversion and the shared table function. It knows
 	// no source kind, and only extract imports it.
-	"internal/fileread": in("definition", "duck", "tablefunc", "conversion"),
+	// workbook is its Excel format reader.
+	"internal/fileread": in("definition", "duck", "tablefunc", "conversion", "workbook"),
 	// The Parquet files the tests write: DuckDB's own writer, and a footer
 	// written by hand for the types that writer has none of. Only tests
 	// import it.
@@ -242,6 +243,9 @@ var allowed = map[string][]string{
 	// workbook is the Excel format reader (ADR 0027), proved alone: it
 	// imports the standard library only, so neither DuckDB nor a driver.
 	"internal/workbook": {},
+	// workbooktest makes the small workbooks of other packages' tests, from
+	// the standard library alone.
+	"internal/workbook/workbooktest": {},
 }
 
 // usesDuckDB lists the packages that may import the DuckDB driver: the "Uses

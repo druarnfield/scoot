@@ -63,6 +63,15 @@ func (c *Column) suggest(m *Misfit) string {
 		return ""
 	}
 	text := strings.Trim(m.raw, spaces)
+	switch m.kind {
+	case Text:
+	case Error:
+		// An error cell fails in every column unless its text is a null word.
+		return "null_words: " + quotedList(text)
+	default:
+		// A stored value is not text: no key of how text is written reads it.
+		return ""
+	}
 	if slices.Contains(nullLike, strings.ToLower(text)) {
 		if c.fitsWith(m, func(s *Spec) { s.Block.NullWords = append(s.Block.NullWords, text) }) {
 			return "null_words: " + quotedList(text)

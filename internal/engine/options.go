@@ -46,6 +46,11 @@ type Event struct {
 	// is the size of the files it fetched together.
 	File  *string `json:"file"`
 	Bytes *int64  `json:"bytes"`
+	// RowsDropped is how many rows of the data file of a file_finished
+	// event the pipeline's rules dropped, and Dropped the count for each
+	// rule, by the rule's name. Both are nil for any other event.
+	RowsDropped *int64           `json:"rows_dropped"`
+	Dropped     map[string]int64 `json:"dropped"`
 	// Files is how many data files a files_fetched event is of.
 	Files *int64 `json:"files"`
 	// Outcome is a pipeline run's or a run's outcome.

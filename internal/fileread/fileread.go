@@ -7,9 +7,9 @@
 // It knows no source kind: a data file is a path on this machine, where a
 // local source's files are and where a remote kind's are fetched to.
 //
-// CSV and Parquet are the formats built so far. A Parquet file's values are
-// typed already, so its reader is DuckDB's own and the conversion has no
-// part in it (parquet.go).
+// CSV, Excel and Parquet are the formats built so far. A Parquet file's
+// values are typed already, so its reader is DuckDB's own and the conversion
+// has no part in it (parquet.go).
 package fileread
 
 import (
@@ -98,6 +98,18 @@ type Finished struct {
 	Rows, Bytes int64
 	// Took is how long reading and converting it took.
 	Took time.Duration
+	// Dropped are the rows the read's rules dropped, a count for each rule,
+	// those that dropped none too. Only a sheet table has rules.
+	Dropped []Dropped
+}
+
+// RowsDropped is how many rows the rules dropped in all.
+func (f Finished) RowsDropped() int64 {
+	var rows int64
+	for _, d := range f.Dropped {
+		rows += d.Rows
+	}
+	return rows
 }
 
 // Read is the read of one file set.
@@ -115,6 +127,9 @@ type Read struct {
 	FileColumns []string
 	// Block are the conversion's keys of the format's block.
 	Block Block
+	// Excel are the excel block's keys of which sheet is read and which of
+	// its rows count.
+	Excel ExcelKeys
 	// Files are the file set, in the order they are read.
 	Files []DataFile
 	// CSV is how a CSV file is written; its zero value is every default.
@@ -203,11 +218,11 @@ func (r Read) Into(ctx context.Context, db *duck.DB, duckTable string) (int64, e
 
 func (r Read) into(ctx context.Context, db *duck.DB, duckTable string) (int64, error) {
 	switch r.Format {
-	case CSV:
+	case CSV, Excel:
 	case Parquet:
 		return r.parquet(ctx, db, duckTable)
 	default:
-		return 0, fmt.Errorf("the format %s is not built: this engine reads only %s and %s", r.Format, CSV, Parquet)
+		return 0, fmt.Errorf("the format %s is not built: this engine reads only %s, %s and %s", r.Format, CSV, Excel, Parquet)
 	}
 	if len(r.Columns) == 0 {
 		return 0, errors.New("a read of data files needs at least one column")
@@ -233,11 +248,16 @@ func (r Read) into(ctx context.Context, db *duck.DB, duckTable string) (int64, e
 	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	converting, err := convertingOn(ctx, db)
-	if err != nil {
-		return 0, err
+	var reader tablefunc.Filler
+	if r.Format == Excel {
+		reader = &excelReader{ctx: ctx, cancel: cancel, read: r, columns: converted}
+	} else {
+		converting, err := convertingOn(ctx, db)
+		if err != nil {
+			return 0, err
+		}
+		reader = &csvReader{ctx: ctx, cancel: cancel, db: db, read: r, columns: converted, converting: converting}
 	}
-	reader := &csvReader{ctx: ctx, cancel: cancel, db: db, read: r, columns: converted, converting: converting}
 	return tablefunc.RunFilled(ctx, db, tablefunc.Statement{Table: duckTable, Select: strings.Join(selected, ", ")}, into, reader)
 }
 
@@ -300,7 +320,10 @@ func handAt(b *tablefunc.Batch, at int, c *conversion.Column, row int) {
 // misfits is the failure of the columns' values that did not fit, or nil
 // when every value fitted.
 func misfits(files []DataFile, columns []Column, converted []*conversion.Column) error {
-	failure := &MisfitError{Files: len(files), File: files[0].Name}
+	failure := &MisfitError{Files: len(files)}
+	if len(files) > 0 {
+		failure.File = files[0].Name
+	}
 	for i, c := range converted {
 		count, first := c.Misfits()
 		if count == 0 {

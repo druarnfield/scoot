@@ -686,7 +686,7 @@ The extract table promises no row order. An `ORDER BY` in a DAX or MDX statement
 
 ## Files
 
-A file source is a place where data files live, and a pipeline that reads one loads a file's rows as it would a table's. This much is built: a `local` source, an [`sftp` source](#an-sftp-source), an [`ftp` source](#an-ftp-source) and an [`s3` source](#an-s3-source), the CSV or [Parquet](#parquet-files) files a pattern picks, under any of the four [strategies](#strategies). A `format` of `excel` is refused by `validate`, by name, as not yet built.
+A file source is a place where data files live, and a pipeline that reads one loads a file's rows as it would a table's. This much is built: a `local` source, an [`sftp` source](#an-sftp-source), an [`ftp` source](#an-ftp-source) and an [`s3` source](#an-s3-source), the CSV or [Parquet](#parquet-files) files or the workbooks a pattern picks, under any of the four [strategies](#strategies).
 
 ```yaml
 # sources/sales_share.yaml
@@ -904,7 +904,7 @@ columns:
 | The file's name | An entry with `from: file_name` | `nvarchar(450)`, or any text type. The whole name under the root, with `/` between folders, as the list of loaded files has it |
 | The row's number | An entry with `from: row_number` | `int`, or `bigint`. The record's place in its file from 1, the header not counted. Each file is numbered on its own |
 
-`from: sheet_name` is for `format: excel`, which is not yet built, and `validate` refuses it for any other format.
+`from: sheet_name` is for `format: excel`, and `validate` refuses it for any other format. It holds the name of the sheet the row was on, exactly as the workbook has it, as `nvarchar(31)` where its entry gives no type. In a workbook `from: row_number` is the row's own number on its sheet, as Excel shows it down the side: a title above the table and a row that was dropped are counted, so the numbers have gaps.
 
 - **The entry of a name part takes `type`, `format` and `nullable`,** and no other key. The type is a text type; a whole number (`tinyint`, `smallint`, `int` or `bigint`), of digits alone, where `007` is 7; or `date`.
 - **A `date` needs `format`,** one way the date is written in the name, in [the letters of `formats`](#how-a-columns-values-are-written) without a time. It may leave out the day, which is then the first of the month, or the day and the month, which is then 1 January: under `yyyy-MM`, `2026-11` is 2026-11-01. It is taken only as written there: ISO text beside it is not.
@@ -1101,13 +1101,78 @@ columns:
 | `duration` | a number | `hours`, `minutes`, `seconds` or `days`. The text is read as `h:mm` or `h:mm:ss`, with a leading `-` and a fraction of a second allowed, and lands in that unit: `36:30` is 36.5 hours. A whole-number column takes only a whole number of the unit. Such a column takes no plain number and none of the keys above |
 | `formats` | a date or a time | A list of the ways the value is written besides ISO text, in the letters of T-SQL's `FORMAT()` (below) |
 | `yes`, `no` | `bit` | The words for each, in any case. Given together, they replace the whole set, `1` and `0` included, and share no word |
-| `null_words` | the `csv` block only | Texts that are NULL in every column, matched before anything else, with the spaces around them ignored and in any case. Not empty text, which is NULL already |
+| `null_words` | the `csv` or `excel` block only | Texts that are NULL in every column, matched before anything else, with the spaces around them ignored and in any case. Not empty text, which is NULL already |
 
-- **`decimal_mark`, `thousands_mark`, `negative`, `symbols` and `formats` may be given in the `csv` block,** for every column whose type takes them. A column's own key replaces the block's and does not add to it: `symbols: []` on a column takes none. A format with no date is passed over by a date column, and one with a date by a `time` column.
+- **`decimal_mark`, `thousands_mark`, `negative`, `symbols` and `formats` may be given in the `csv` block, or in the `excel` block of a pipeline that reads workbooks,** for every column whose type takes them. A column's own key replaces the block's and does not add to it: `symbols: []` on a column takes none. A format with no date is passed over by a date column, and one with a date by a `time` column.
 - **In a number a space may stand between any two of its pieces** (sign, bracket, symbol, percent sign, digits) and never inside the digits: `£ 124.00`, `15 %` and `( 5.00 )` fit where their keys are declared.
 - **The letters of a format** are `d dd ddd dddd M MM MMM MMMM yy yyyy H HH h hh m mm s ss tt` and `f` to `fffffff`. `d`, `M`, `H`, `h`, `m` and `s` take one digit or two, and the doubled letters exactly two. `yy` is 20xx from 00 to 49 and 19xx from 50 to 99. `MMM`, `MMMM`, `ddd`, `dddd` and `tt` are English and ignore case; `MMM` is the three letters only, so `Sept` fails, and a weekday's name must agree with the date. `h` goes with `tt`, and `H` is the hour of 24. Any other text stands for itself, and letters go in quotes or after a backslash: `yyyy-MM-dd'T'HH:mm`.
 - **A value that fits two formats with different results fails.** The order of the list never decides: under `[d/M/yyyy, M/d/yyyy]`, `27/12/2026` loads and `03/04/2026` fails. ISO text is always taken beside the formats, and counts as one of them.
 - **`validate` refuses** a key on a column whose type cannot take it; a mark of more or less than one character; a `thousands_mark` equal to the decimal mark; `symbols: ["%"]`, for which there is `percent: true`; `yes` without `no`, or a word in both; an empty null word; and a format with a letter that is not known, with a time zone offset (`z`, `K`), with two runs of digits and nothing between them where the first may be one digit or two (`Hmm`, `dMyyyy`), or with part of a date and not its day, month and year (`MMM yyyy`): scoot invents no day.
+
+### How a workbook is read
+
+`format: excel` reads one sheet table from each `.xlsx` or `.xlsm` workbook: a header row and the rows of data below it, wherever on the sheet they start. The `excel` block says which sheet, and which rows are data. A workbook is laid out for a person, so scoot takes nothing for a row of data unasked.
+
+```yaml
+source: sales_share
+files: branch-sales-*.xlsx
+format: excel
+excel:
+  sheet: Sales ???-??
+  every_row_has: [order_no, units]
+  drop_rows: [Total *]
+  ends_at: All shops
+  null_words: ["-", "#N/A"]
+columns:
+  order_no: nvarchar(20)
+  order_date: date
+  channel: {type: nvarchar(20), optional: true}
+  units: int
+  net_sales: "decimal(18,2)"
+target: staging.branch_sales
+strategy: append
+```
+
+| Key of `excel` | Meaning |
+|---|---|
+| `sheet` | A sheet's name, or a pattern that exactly one sheet fits. Without it the workbook must hold exactly one sheet of cells, hidden ones counted |
+| `every_row_has` | Compulsory: a list of columns that every row of data holds. A row below the header with one of them blank fails the pipeline run, by its row number and the column, unless `drop_rows` drops it. An optional column cannot be listed |
+| `drop_rows` | A list of texts. A row with a cell that reads like one is dropped, whichever column the cell is in, listed or not |
+| `ends_at` | A text. The first row below the header with a cell that reads like it ends the table: that row and all below are not read. A sheet that never holds it fails the pipeline run |
+| `ends_at_blank_row: true` | The table ends at the first blank row below a row of data. Not with `ends_at`. With neither, the table runs to the sheet's last row |
+| `null_words`, `decimal_mark`, `thousands_mark`, `negative`, `symbols`, `formats` | As in the `csv` block ([above](#how-a-columns-values-are-written)) |
+
+| Key of a column | Meaning |
+|---|---|
+| `optional: true` | A workbook whose header lacks the column still loads, and the column is NULL for its rows |
+| `serials: false` | On a date or a time: no stored number of the column is a date serial, so a number is read only as digits under `formats`, or fails |
+
+- **A text of `sheet`, `drop_rows` and `ends_at` is written in Excel's wildcards:** `*` is any run of characters, `?` is one, and `~` before either makes it that character. It must fit the whole of a cell's text or a sheet's name. Case does not count, nor the spaces around the text, and a run of spaces inside it is one space. So `Total` drops a row with a cell that reads `Total` and keeps an item called `Total Clean degreaser`, which `Total *` would drop.
+- **A sheet named exactly is read even when hidden.** A pattern passes over hidden sheets, chart sheets and macro sheets, and must fit exactly one of the rest: none or two fails the pipeline run, listing the workbook's sheets. Naming a chart sheet or a macro sheet fails as not a sheet a pipeline can read.
+- **The header is the first row that holds every listed column that is not optional,** each found by its header's name as [a CSV column is](#files). Rows above it, titles and notes, are passed over. Where no row holds them all, the pipeline run fails, naming the columns that are lost and the row nearest to a header. Only a cell of text can be a header.
+- **Blank rows are dropped unasked, and so is the header where it is repeated,** as a sheet laid out for printing repeats it. A row is blank when every listed column is blank in it, and a cell is blank when it is not there or holds empty text or only spaces. A note beside the table does not make a blank row a row of data.
+- **A row can take the name of its sheet and its own row number on it,** as [file columns](#file-columns): an entry with `from: sheet_name` or `from: row_number`. A header of the sheet that is the name of a file column of the pipeline fails the pipeline run.
+- **A hidden row, a row a filter has hidden and a hidden column are loaded.** How a sheet is shown is not what it holds.
+- **The rows dropped are counted** on each file's log line, in all and for each rule: `blank`, `repeated_header` and `drop_rows: <text>` for each text. Rows above the header and below the table's end are not counted.
+
+A cell holds a stored value of a kind, and scoot converts that, not what the cell shows:
+
+| A cell that holds | Loads as |
+|---|---|
+| Text | The text, converted as a CSV field of the same text is, by the same keys. In a text column the spaces around it are dropped |
+| A number, in a number column | The number, as Excel would show it in full: its first 15 significant digits. A whole-number or `decimal` column refuses a number of 16 digits or more, which Excel itself cannot hold |
+| A number, in a date or time column | A date serial, counted in the workbook's own date system, 1900 or 1904. Day 0 and day 60 of the 1900 system, which are no dates, fail. `serials: false` turns this off. A number of digits that fits one of the column's `formats`, such as `20261227` under `yyyyMMdd`, is read that way, and a number that is both a serial and such digits, with different results, fails |
+| A number, in a column with `duration` | The stored fraction of a day in the column's unit, where the cell has a time format such as `[h]:mm`. Any other number fails |
+| A number, in a `bit` column | 1 or 0, nothing else |
+| A number, in a text column | Nothing yet: loading a number as the cell shows it is not built, and the value fails saying so. Declare the column as a number where it is one |
+| TRUE or FALSE | A `bit`, or the text `TRUE` or `FALSE` in a text column. It fails in any other |
+| A date written as ISO text by a strict workbook | A date or a time |
+| An error, such as `#N/A` | A failure, unless the error is one of `null_words`, where it is NULL |
+| A formula | The value Excel saved with it, as any other cell. A formula with no saved value fails: open the workbook in Excel and save it |
+| Nothing | NULL |
+
+- **A null word is matched against a number as its plain digits,** so `null_words: ["0"]` makes a stored 0 NULL in every column.
+- **An encrypted workbook fails the pipeline run,** and so does a file that is no workbook, one that is cut short and an `.xls` or `.xlsb` file, each by name. The target is untouched.
 
 ### The report of values that do not fit
 
@@ -1119,6 +1184,8 @@ A pipeline run converts every column of every file of the file set before it fai
 
 - **Where a key would have made the value fit, the message names it,** after `declare`. Scoot finds it by reading the value again with the key, so a key is named only when it works. Where two would, both are named with `or` between them, and which is right is yours to say: `03/04/2026` is a day in March or in April.
 - **A value longer than its column, or outside its type's range, is reported here** with the rest, and so is a NULL in a column declared `nullable: false`: an empty value, a null word, a value of spaces, or every record of a file that lacks the column where it is `optional`. The check before writing cannot name a record, so these are found while the file is read.
+
+A value of a workbook is named by its data file, its sheet and its cell: `branch-sales-11.xlsx, sheet "Sales Nov-26", H42: "five" is not a number`. A row without a column of `every_row_has` is named by its row number and the column only, the first five of them, since such a row is often a total.
 
 The error holds values from the file, so do not paste it into a tracker when the file's data is not yours to share.
 

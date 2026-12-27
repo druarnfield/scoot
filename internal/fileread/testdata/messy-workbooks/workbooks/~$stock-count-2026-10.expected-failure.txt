@@ -1,0 +1,1 @@
+Not a workbook: the lock file Excel keeps while stock-count-2026-10.xlsx is open.

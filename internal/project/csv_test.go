@@ -65,7 +65,7 @@ func TestACSVBlockBelongsToTheCSVFormat(t *testing.T) {
 	block := "csv: {delimiter: \";\"}\n"
 	for format, first := range map[string][]string{
 		"parquet": nil,
-		"excel":   {shareOrdersPath + ":3: format: excel is not yet built…only csv and parquet"},
+		"excel":   {shareOrdersPath + ":3: format: excel needs an excel block"},
 	} {
 		loaded := load(t, share(localShare, replaced(t, shareOrders, "format: csv\n", "format: "+format+"\n"+block)))
 		wantProblems(t, loaded, append(first, shareOrdersPath+":4: csv: is the block of format: csv, and this pipeline's format is "+format)...)

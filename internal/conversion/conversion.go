@@ -87,9 +87,30 @@ type Place struct {
 	// Record is the number of a CSV file's record, from 1, the header not
 	// counted.
 	Record int64
+	// Sheet is the name of a workbook's sheet, and Row and Col the cell's
+	// row and column on it, both from 1. A value of a CSV file has none.
+	Sheet    string
+	Row, Col int32
 }
 
-func (p Place) String() string { return fmt.Sprintf("record %d", p.Record) }
+func (p Place) String() string {
+	if p.Row == 0 {
+		return fmt.Sprintf("record %d", p.Record)
+	}
+	if p.Col == 0 {
+		return fmt.Sprintf("sheet %q, row %d", p.Sheet, p.Row)
+	}
+	return fmt.Sprintf("sheet %q, %s%d", p.Sheet, columnLetters(p.Col), p.Row)
+}
+
+// columnLetters is a sheet's column as Excel names it: A, Z, AA.
+func columnLetters(col int32) string {
+	var b []byte
+	for ; col > 0; col = (col - 1) / 26 {
+		b = append([]byte{byte('A' + (col-1)%26)}, b...)
+	}
+	return string(b)
+}
 
 // Column is the values of one declared column, a slot a row, and what did
 // not fit. A value that does not fit takes a NULL's slot. It is not safe for
@@ -142,6 +163,11 @@ type Column struct {
 	durUnit int64
 	formats []*format
 	yes, no [][]byte
+	// noSerials says no stored number of a date or time column is a serial.
+	noSerials bool
+
+	// date1904 is the date system of the workbook being read.
+	date1904 bool
 
 	// tries are what formatKey tries, made at the first misfit it words.
 	tries []formatTry
@@ -356,10 +382,9 @@ func (c *Column) putBool(v bool) why {
 // appends one row: the value, a NULL, or a NULL that is counted as a value
 // that did not fit. None stops at a failure, and none keeps what it is given.
 //
-// Text is the one kind so far. A stored value of another kind (a number, a
-// date or a boolean of a workbook's cell) gets an entry of its own beside
-// Field, which works out its own reason and hands it to settle, and so
-// leaves the rules of text as they are.
+// Field and Absent are a CSV file's. A workbook's cell is Cell (stored.go),
+// which reads a cell of text by the rules of text here and a stored value of
+// another kind by rules of its own.
 
 // Field appends one field of a CSV file that is there, a quoted empty one
 // included. Text lands as written, with its spaces.
@@ -385,6 +410,8 @@ type text struct {
 	spaced bool
 	// absent says there was no value at all.
 	absent bool
+	// kind is what a workbook's cell held; Text for a CSV field.
+	kind Kind
 }
 
 // settle ends the row an entry began: w is what became of the value.
@@ -420,6 +447,10 @@ func trimmed(raw []byte) []byte {
 	}
 	return bytes.Trim(raw, spaces)
 }
+
+// Trimmed is a value without the spaces around it, as every rule that asks
+// whether a cell is blank trims one.
+func Trimmed(raw []byte) []byte { return trimmed(raw) }
 
 // plain reports whether a byte is a character of its own that is no space.
 func plain(b byte) bool { return b > ' ' && b < 0x80 }

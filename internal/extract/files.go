@@ -50,7 +50,16 @@ type Files struct {
 	Block fileread.Block
 	// CSV is how a CSV file is written; its zero value is every default.
 	CSV CSVKeys
+	// Excel is which sheet of a workbook is read and which of its rows
+	// count; its zero value for any other format.
+	Excel ExcelKeys
 }
+
+// ExcelKeys are the excel block's keys of the sheet and its rows.
+type ExcelKeys = fileread.ExcelKeys
+
+// DroppedRows is how many rows of a data file one rule dropped.
+type DroppedRows = fileread.Dropped
 
 // CSVKeys is how a CSV data file is written.
 type CSVKeys = fileread.CSVKeys
@@ -138,6 +147,9 @@ type FileRead struct {
 	Rows, Bytes int64
 	// Took is how long reading and converting it took.
 	Took time.Duration
+	// Dropped are the rows the pipeline's rules dropped, a count for each
+	// rule; none for a format that has no rule.
+	Dropped []DroppedRows
 }
 
 // HashedFile is one data file whose bytes scoot has read, and the listing
@@ -618,7 +630,7 @@ func (l *listedFiles) readerOf(ctx context.Context, f ListedFile) (fileread.Read
 		return fileread.Read{}, err
 	}
 	read := fileread.Read{
-		Format: l.query.Format, CSV: l.query.CSV, Block: l.query.Block,
+		Format: l.query.Format, CSV: l.query.CSV, Excel: l.query.Excel, Block: l.query.Block,
 		Files: []fileread.DataFile{{Name: f.Name, Path: place, Size: f.Size}},
 	}
 	if read.Columns = l.shape; read.Columns == nil {
@@ -627,7 +639,7 @@ func (l *listedFiles) readerOf(ctx context.Context, f ListedFile) (fileread.Read
 	read.RowColumns, read.FileColumns = l.query.ofTheReader(l.parts)
 	if finished := l.progress.FileFinished; finished != nil {
 		read.FileFinished = func(f fileread.Finished) {
-			finished(FileRead{Name: f.File, Rows: f.Rows, Bytes: f.Bytes, Took: f.Took})
+			finished(FileRead{Name: f.File, Rows: f.Rows, Bytes: f.Bytes, Took: f.Took, Dropped: f.Dropped})
 		}
 	}
 	return read, nil

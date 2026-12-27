@@ -491,6 +491,10 @@ func queryOf(p *project.Pipeline) extract.Query {
 			Pattern: p.File.Files, Except: p.File.Except, Format: p.File.Format,
 			CSV: extract.CSVKeys(p.CSVKeys()), Block: p.FileBlock(),
 		}
+		sheet := p.SheetTable()
+		files.Excel = extract.ExcelKeys{
+			Sheet: sheet.Sheet, EveryRowHas: sheet.EveryRowHas, DropRows: sheet.DropRows, EndsAt: sheet.EndsAt, EndsAtBlankRow: sheet.EndsAtBlankRow,
+		}
 		for _, c := range p.FileColumns() {
 			files.Columns = append(files.Columns, extract.FileColumn{
 				Name: c.Name, Type: c.Type, Nullable: c.Nullable, Keys: c.Keys,

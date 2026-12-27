@@ -5,6 +5,9 @@
     "csv": [
       "files"
     ],
+    "excel": [
+      "files"
+    ],
     "except": [
       "files"
     ],
@@ -207,6 +210,10 @@
               "percent": {
                 "type": "boolean"
               },
+              "serials": {
+                "default": true,
+                "type": "boolean"
+              },
               "symbols": {
                 "items": {
                   "type": "string"
@@ -320,6 +327,71 @@
         "newest"
       ],
       "type": "string"
+    },
+    "excel": {
+      "additionalProperties": false,
+      "properties": {
+        "decimal_mark": {
+          "type": "string"
+        },
+        "drop_rows": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "ends_at": {
+          "type": "string"
+        },
+        "ends_at_blank_row": {
+          "default": false,
+          "type": "boolean"
+        },
+        "every_row_has": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "formats": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "negative": {
+          "items": {
+            "enum": [
+              "brackets",
+              "trailing_minus"
+            ],
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "null_words": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "sheet": {
+          "type": "string"
+        },
+        "symbols": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "thousands_mark": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "every_row_has"
+      ],
+      "type": "object"
     },
     "except": {
       "items": {
