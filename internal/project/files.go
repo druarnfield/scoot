@@ -125,6 +125,7 @@ func (c check) fileStrategy(file *PipelineFile) {
 // fileColumns checks the columns of a pipeline that reads data files, which
 // are every column it loads. A CSV file states no type, so each entry gives
 // one, from the families a value that arrives as text is read by (ADR 0026).
+// A file column is no column of the data, and its entry has rules of its own.
 func (c check) fileColumns(pipeline *Pipeline) {
 	file := &pipeline.File
 	if !slices.Contains(builtFormats, file.Format) {
@@ -138,11 +139,17 @@ func (c check) fileColumns(pipeline *Pipeline) {
 		c.add(file.At("columns"), "columns: at least one column is needed")
 		return
 	}
-	parts := pipeline.NameParts()
+	c.fileColumnUses(pipeline)
+	fileColumns := pipeline.NameParts()
+	for _, column := range pipeline.FromColumns() {
+		fileColumns = append(fileColumns, column.Name)
+	}
+	ofTheData := 0
 	seen := map[string]bool{}
 	for _, name := range file.entries["columns"] {
 		entry := file.Columns[name]
 		if entry == nil {
+			ofTheData++
 			continue // it could not be read, which is reported
 		}
 		folded := strings.ToLower(name)
@@ -154,9 +161,18 @@ func (c check) fileColumns(pipeline *Pipeline) {
 		}
 		seen[folded] = true
 		switch {
-		case slices.ContainsFunc(parts, func(part string) bool { return strings.EqualFold(part, name) }):
-			c.add(entry.Pos(), "%s: it is a name part of files, and giving one a type is not yet built: it is loaded as %s with no entry here, so take the entry out",
-				name, definition.NamePartType)
+		case pipeline.isNamePart(name):
+			c.namePartEntry(name, entry)
+			continue
+		case entry.seen["from"]:
+			c.fromEntry(name, entry, file.Format)
+			continue
+		}
+		ofTheData++
+		if entry.seen["format"] {
+			c.add(entry.At("format"), "format: only a name part of files takes format: how a column's dates are written is formats:, a list")
+		}
+		switch {
 		case !entry.seen["type"]:
 			c.add(entry.Pos(), "%s: a column of a %s file needs a type", name, file.Format)
 		case entry.Has("type"):
@@ -164,54 +180,53 @@ func (c check) fileColumns(pipeline *Pipeline) {
 				c.conversionKeys(entry, conversion.Spec{Type: entry.Type, Keys: entry.conversionKeys(), Block: pipeline.FileBlock()})
 			}
 		}
+		c.foundBy(name, entry, file.CSVKeys().NoHeader)
+		c.notAFileColumn(entry, fileColumns)
 		c.formatColumnKeys(entry, file.Format)
 	}
-	c.formatBlocks(pipeline)
+	if file.Has("columns") && ofTheData == 0 {
+		c.add(file.At("columns"), "columns: at least one column of the data is needed: every one listed is a file column")
+	}
 }
 
 // formatColumnKeys refuses an entry's keys that its pipeline's format does
 // not take.
 func (c check) formatColumnKeys(entry *ColumnOverride, format string) {
-	if format == FormatExcel {
+	if format != FormatExcel {
+		if entry.seen["serials"] {
+			c.add(entry.At("serials"), "serials: only a column of a workbook takes serials: no value of a %s file is a stored number", format)
+		}
 		return
 	}
-	if entry.seen["optional"] {
-		c.add(entry.At("optional"), "optional: an optional column is not yet built for a %s file: only a workbook's column takes it", format)
-	}
-	if entry.seen["serials"] {
-		c.add(entry.At("serials"), "serials: only a column of a workbook takes serials: no value of a %s file is a stored number", format)
+	for _, key := range []string{"header", "column"} {
+		if entry.seen[key] {
+			c.add(entry.At(key), "%s: is not yet built for a workbook: its column is found by its header's name", key)
+		}
 	}
 }
 
-// formatBlocks checks the block of the pipeline's format, and refuses
-// another format's.
-func (c check) formatBlocks(pipeline *Pipeline) {
+// excelBlock checks the excel block, which belongs to format excel and
+// which that format needs: the sheet and its rows here, and the
+// conversion's keys by the conversion's own rules (ADR 0026).
+func (c check) excelBlock(pipeline *Pipeline) {
 	file := &pipeline.File
-	var fields *Fields
-	switch file.Format {
-	case FormatCSV:
-		if file.seen["excel"] {
-			c.add(file.At("excel"), "excel: a pipeline of format %s takes no excel block: its keys go in %s", file.Format, file.Format)
-		}
-		if file.CSV != nil {
-			fields = &file.CSV.Fields
-		}
-	case FormatExcel:
-		if file.seen["csv"] {
-			c.add(file.At("csv"), "csv: a pipeline of format %s takes no csv block: its keys go in %s", file.Format, file.Format)
-		}
-		switch {
-		case !file.seen["excel"]:
-			c.add(file.At("format"), "format: excel needs an excel block, which says with every_row_has the columns every row of data holds")
-		case file.Excel != nil:
-			fields = &file.Excel.Fields
-			c.sheetTable(pipeline)
-		}
+	if file.seen["excel"] && file.Has("format") && slices.Contains(formats, file.Format) && file.Format != FormatExcel {
+		c.add(file.At("excel"), "excel: is the block of format: excel, and this pipeline's format is %s", file.Format)
+		return
 	}
-	if fields != nil {
-		for _, p := range conversion.BlockProblems(pipeline.FileBlock()) {
-			c.add(keyAt(fields, p), "%s", p.Message)
-		}
+	if file.Format != FormatExcel || !file.Has("format") {
+		return
+	}
+	if !file.seen["excel"] {
+		c.add(file.At("format"), "format: excel needs an excel block, which says with every_row_has the columns every row of data holds")
+		return
+	}
+	if file.Excel == nil {
+		return // it could not be read, which is reported
+	}
+	c.sheetTable(pipeline)
+	for _, p := range conversion.BlockProblems(pipeline.FileBlock()) {
+		c.add(keyAt(&file.Excel.Fields, p), "%s", p.Message)
 	}
 }
 
@@ -279,7 +294,7 @@ var conversionKeyNames = []string{"decimal_mark", "thousands_mark", "negative", 
 
 // fileColumnKeyNames are every key only a column of a pipeline that reads
 // data files takes.
-var fileColumnKeyNames = append(append([]string{}, conversionKeyNames...), "serials", "optional")
+var fileColumnKeyNames = append(slices.Clone(conversionKeyNames), "serials")
 
 // fileColumnType checks the type of a column read from text, and says
 // whether it is one.

@@ -297,9 +297,13 @@ type format struct {
 // The letters a format takes.
 const formatLetters = "d dd ddd dddd M MM MMM MMMM yy yyyy H HH h hh m mm s ss tt and f to fffffff"
 
-// parseFormat reads one format. Its error says what is wrong with it, and
-// starts with the format.
-func parseFormat(s string) (*format, error) {
+// parseFormat reads one entry of formats. Its error says what is wrong with
+// it, and starts with the format.
+func parseFormat(s string) (*format, error) { return parseFormatOf(s, incomplete) }
+
+// parseFormatOf reads a format whose letters lacks says nothing against:
+// given how many of each letter there are, it says what they lack.
+func parseFormatOf(s string, lacks func(seen map[byte]int) string) (*format, error) {
 	f := &format{}
 	bad := func(why string, args ...any) (*format, error) {
 		return nil, fmt.Errorf("%q %s", s, fmt.Sprintf(why, args...))
@@ -334,7 +338,7 @@ func parseFormat(s string) (*format, error) {
 		seen[kind] = n
 		f.parts = append(f.parts, part{kind: kind, n: n})
 	}
-	if fault := incomplete(seen); fault != "" {
+	if fault := lacks(seen); fault != "" {
 		return bad("%s", fault)
 	}
 	f.hasDate, f.hasTime = seen['y'] != 0, seen['H']+seen['h'] != 0
@@ -459,9 +463,10 @@ type read struct {
 }
 
 // read reads the whole of b under the format. whyNotDate is text of another
-// shape.
+// shape. Where the format has no day it is the first of the month, and
+// where it has no month 1 January: only a name part's may lack either.
 func (f *format) read(b []byte, m *moment) why {
-	got := read{pm: -1, weekday: -1}
+	got := read{mo: 1, d: 1, pm: -1, weekday: -1}
 	for i := range f.parts {
 		used := f.parts[i].take(b, &got)
 		if used < 0 {

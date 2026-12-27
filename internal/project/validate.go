@@ -240,6 +240,8 @@ func (l *loader) validatePipeline(pipeline *Pipeline) {
 	case SourceLocal:
 		files = true
 		c.fileKeys(file, typ)
+		c.csvBlock(pipeline)
+		c.excelBlock(pipeline)
 	case "":
 		extensions = append(extensions, statementExtensions...)
 		c.readKeys(file, readKeys...)
@@ -533,7 +535,14 @@ func (c check) overrides(file *PipelineFile) {
 				c.add(override.At(key), "%[1]s: only a column of a pipeline that reads data files takes %[1]s", key)
 			}
 		}
-		if !override.seen["type"] && !override.seen["nullable"] {
+		ofFiles := false
+		for _, key := range append(slices.Clone(foundByKeys), "from", "format") {
+			if override.seen[key] && !file.seen["files"] {
+				c.add(override.At(key), "%[1]s: only a pipeline that reads data files takes %[1]s", key)
+				ofFiles = true
+			}
+		}
+		if !ofFiles && !override.seen["type"] && !override.seen["nullable"] {
 			c.add(override.Pos(), "%s: a column override gives a type, nullable, or both", name)
 		}
 		if override.Has("type") {

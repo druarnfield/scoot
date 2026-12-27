@@ -12,7 +12,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/druarnfield/scoot/internal/definition"
 	"github.com/druarnfield/scoot/internal/duck"
 	"github.com/druarnfield/scoot/internal/filepattern"
 	"github.com/druarnfield/scoot/internal/fileread"
@@ -39,12 +38,21 @@ type Files struct {
 	Except []string
 	// Format is the format the files are in.
 	Format string
-	// Columns are the columns the pipeline declares. The extract has them in
-	// this order, and after them a column for each name part of the pattern.
+	// Columns are the columns of the data the pipeline declares. The extract
+	// has them in this order, then a column for each name part of the
+	// pattern, in its order, and then From's.
 	Columns []FileColumn
+	// NameParts are what the pipeline declares of the pattern's name parts.
+	// One that is not here is text (definition.NamePartType).
+	NameParts []NamePartColumn
+	// From are the columns whose value is the file's name, the sheet's or the
+	// row's number, in their order.
+	From []FromColumn
 	// Block are the keys given once in the format's block for every column
 	// (ADR 0026).
 	Block fileread.Block
+	// CSV is how a CSV file is written; its zero value is every default.
+	CSV CSVKeys
 	// Excel is which sheet of a workbook is read and which of its rows
 	// count; its zero value for any other format.
 	Excel ExcelKeys
@@ -56,6 +64,9 @@ type ExcelKeys = fileread.ExcelKeys
 // DroppedRows is how many rows of a data file one rule dropped.
 type DroppedRows = fileread.Dropped
 
+// CSVKeys is how a CSV data file is written.
+type CSVKeys = fileread.CSVKeys
+
 // FileColumn is one column a pipeline declares for its data files: its name,
 // its SQL Server type as the pipeline writes it, whether it may be NULL, and
 // its own keys of how its values are written.
@@ -63,7 +74,11 @@ type FileColumn struct {
 	Name, Type string
 	Nullable   bool
 	Keys       fileread.Keys
-	// Optional says a data file may lack the column, which is then NULL.
+
+	// Header, Position and Optional are how the column is found in a file:
+	// see fileread.Column.
+	Header   []string
+	Position int
 	Optional bool
 }
 
@@ -85,6 +100,11 @@ type Listing struct {
 	FileSet []ListedFile
 	// Address is where the files are.
 	Address Address
+	// Misnamed is how many of the matching names hold a name part whose text
+	// does not fit its type, and NameMisfits what does not in the first
+	// shownMisnamed of them. They are in the file set all the same.
+	Misnamed    int
+	NameMisfits []NameMisfit
 	// Ambiguous is how many of the matching names fit the pattern in more
 	// than one way, which are not in the file set, and Unclear the first.
 	Ambiguous int
@@ -107,6 +127,9 @@ type ListedFile struct {
 	ETag     string
 	// NameParts are the texts the pattern's name parts take, in its order.
 	NameParts []string
+	// values are what those texts stand for, each as DuckDB casts text to its
+	// part's type; empty for one that does not fit.
+	values []string
 }
 
 // UnclearFile is a data file whose name fits the pattern in more than one
@@ -252,21 +275,29 @@ func (s *fileSource) open(ctx context.Context, q Query, o Options) (opened, erro
 	if err != nil {
 		return nil, err
 	}
-	out := &listedFiles{source: s, query: *q.Files, progress: o.Progress, found: pick(files, pattern, except)}
+	parts, err := q.Files.nameParts(pattern)
+	if err != nil {
+		return nil, err
+	}
+	out := &listedFiles{source: s, query: *q.Files, parts: parts, progress: o.Progress, found: pick(files, pattern, parts, except)}
 	out.found.Under, out.found.Address = under, s.address
 	out.set = out.found.FileSet
 	for _, c := range q.Files.Columns {
 		out.declared = append(out.declared, source.Column{Name: c.Name, Type: c.Type, Nullable: c.Nullable})
 	}
-	for _, part := range pattern.Parts() {
-		out.declared = append(out.declared, source.Column{Name: part, Type: definition.NamePartType, Nullable: true})
+	for _, part := range parts {
+		out.declared = append(out.declared, source.Column{Name: part.Name, Type: part.Type, Nullable: part.Nullable})
+	}
+	for _, c := range q.Files.From {
+		out.declared = append(out.declared, source.Column{Name: c.Name, Type: c.Type, Nullable: c.Nullable})
 	}
 	return out, nil
 }
 
-// pick matches the names listed against the pattern. An exception is asked
-// first, so that it also leaves out a name the pattern can read in two ways.
-func pick(files []filesource.File, pattern *filepattern.Pattern, except []*filepattern.Pattern) Listing {
+// pick matches the names listed against the pattern, and reads the text of
+// each name part as its type. An exception is asked first, so that it also
+// leaves out a name the pattern can read in two ways.
+func pick(files []filesource.File, pattern *filepattern.Pattern, parts []namePart, except []*filepattern.Pattern) Listing {
 	found := Listing{Listed: len(files), Parts: pattern.Parts()}
 	for _, f := range files {
 		m := pattern.Match(f.Name)
@@ -286,7 +317,13 @@ func pick(files []filesource.File, pattern *filepattern.Pattern, except []*filep
 			}
 		default:
 			found.Matched++
-			found.FileSet = append(found.FileSet, ListedFile{Name: f.Name, Size: f.Size, Modified: f.Modified, ETag: f.ETag, NameParts: m.Values})
+			values, misfits := readNameParts(f.Name, parts, m.Values)
+			if misfits != nil {
+				if found.Misnamed++; found.Misnamed <= shownMisnamed {
+					found.NameMisfits = append(found.NameMisfits, misfits...)
+				}
+			}
+			found.FileSet = append(found.FileSet, ListedFile{Name: f.Name, Size: f.Size, Modified: f.Modified, ETag: f.ETag, NameParts: m.Values, values: values})
 		}
 	}
 	return found
@@ -302,6 +339,7 @@ func (s *fileSource) close() {}
 type listedFiles struct {
 	source   *fileSource
 	query    Files
+	parts    []namePart
 	progress Progress
 	found    Listing
 	declared []source.Column
@@ -311,8 +349,8 @@ type listedFiles struct {
 	wasRead []HashedFile
 }
 
-// columns are the columns the pipeline declares, each one's Type the SQL
-// Server type as the pipeline writes it, and then the name parts'.
+// columns are the columns of the data the pipeline declares, each one's Type
+// the SQL Server type as the pipeline writes it, and then the file columns.
 func (l *listedFiles) columns() []source.Column { return l.declared }
 
 func (l *listedFiles) listed() Listing { return l.found }
@@ -345,11 +383,14 @@ func (l *listedFiles) extract(ctx context.Context, duckTable string) (int64, err
 	switch {
 	case len(set) == 0:
 		return 0, fmt.Errorf("no data file matches %s", l.query.Pattern)
-	case len(set) == 1 && len(l.found.Parts) == 0:
+	case l.found.Misnamed > 0:
+		// The decision blocks on it before anything is read.
+		return 0, fmt.Errorf("the name of the data file %s does not fit the types of its name parts", l.found.NameMisfits[0].File)
+	case len(set) == 1 && !l.query.ofTheName(l.parts):
 		return l.read(ctx, set[0], duckTable)
 	}
 	// The reader makes a table for each data file, whose rows move on into
-	// the extract table with the file's name parts.
+	// the extract table with what the file's name gives them.
 	one := duckTable + "_file"
 	drop := func(table string) {
 		// Best effort: the table goes with the DuckDB if this fails.
@@ -492,14 +533,16 @@ func (c cancelled) Read(p []byte) (int, error) {
 // readRows has the format's reader read one data file into a new table.
 func (l *listedFiles) readRows(ctx context.Context, f ListedFile, duckTable string) (int64, error) {
 	read := fileread.Read{
-		Format: l.query.Format,
-		Files:  []fileread.DataFile{{Name: f.Name, Path: l.source.path(f.Name), Size: f.Size}},
-		Block:  l.query.Block,
-		Excel:  l.query.Excel,
+		Format: l.query.Format, CSV: l.query.CSV, Excel: l.query.Excel, Block: l.query.Block,
+		Files: []fileread.DataFile{{Name: f.Name, Path: l.source.path(f.Name), Size: f.Size}},
 	}
 	for _, c := range l.query.Columns {
-		read.Columns = append(read.Columns, fileread.Column{Name: c.Name, Type: c.Type, Nullable: c.Nullable, Keys: c.Keys, Optional: c.Optional})
+		read.Columns = append(read.Columns, fileread.Column{
+			Name: c.Name, Type: c.Type, Nullable: c.Nullable, Keys: c.Keys,
+			Header: c.Header, Position: c.Position, Optional: c.Optional,
+		})
 	}
+	read.RowColumns, read.FileColumns = l.query.ofTheReader(l.parts)
 	if finished := l.progress.FileFinished; finished != nil {
 		read.FileFinished = func(f fileread.Finished) {
 			finished(FileRead{Name: f.File, Rows: f.Rows, Bytes: f.Bytes, Took: f.Took, Dropped: f.Dropped})
@@ -509,12 +552,9 @@ func (l *listedFiles) readRows(ctx context.Context, f ListedFile, duckTable stri
 }
 
 // move puts a data file's rows into the extract table, which the first file
-// makes, each with the file's name parts.
+// makes, each with the file's columns in their place.
 func (l *listedFiles) move(ctx context.Context, from, into string, f ListedFile, first bool) error {
-	selected := "*"
-	for i, part := range l.found.Parts {
-		selected += fmt.Sprintf(", CAST(%s AS VARCHAR) AS %s", sqltext.String(f.NameParts[i]), sqltext.DuckName(part))
-	}
+	selected := l.query.selected(l.parts, f)
 	does := "INSERT INTO " + sqltext.DuckName(into)
 	if first {
 		does = "CREATE TABLE " + sqltext.DuckName(into) + " AS"

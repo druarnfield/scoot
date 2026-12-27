@@ -11,14 +11,8 @@ import (
 // character like any other. Case does not count, nor the spaces around a
 // text, and a run of spaces inside it is one space.
 
-// sign is one character of a pattern: a character, or one of the two that
-// stand for others.
-type sign struct {
-	r    rune
-	wild bool
-}
-
-// textPattern is a text of a sheet's rules, read once.
+// textPattern is a text of a sheet's rules, read once: its signs are those
+// of an entry's header (signsOf), with no key made of the text between them.
 type textPattern struct {
 	written string
 	signs   []sign

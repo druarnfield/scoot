@@ -88,8 +88,8 @@ func (p *Pipeline) ReadsQuery() bool { return p.SQL != "" }
 // pattern and neither a table nor a query.
 func (p *Pipeline) ReadsFiles() bool { return p.File.Files != "" }
 
-// FileColumn is one column a pipeline that reads data files loads, as its
-// `columns` declares it.
+// FileColumn is one column of the data a pipeline that reads data files
+// loads, as its `columns` declares it.
 type FileColumn struct {
 	Name string
 	// Type is the declared type as the file writes it.
@@ -98,20 +98,29 @@ type FileColumn struct {
 	Nullable bool
 	// Keys are the entry's own keys of how its values are written.
 	Keys conversion.Keys
-	// Optional says a data file may lack the column, which is then NULL.
+
+	// Header, Position and Optional are how the column is found in a data
+	// file: what its header reads in place of Name, its place from 1 or 0
+	// for none given, and whether a file may lack it.
+	Header   []string
+	Position int
 	Optional bool
 }
 
-// FileColumns are the columns a pipeline that reads data files loads, which
-// are its whole table, in the order the file lists them.
+// FileColumns are the columns of the data a pipeline that reads data files
+// loads, in the order the file lists them. They and the file columns, which
+// stand after them (NamePartColumns, FromColumns), are its whole table.
 func (p *Pipeline) FileColumns() []FileColumn {
 	var out []FileColumn
 	for _, name := range p.File.entries["columns"] {
 		entry := p.File.Columns[name]
-		if entry == nil {
-			continue // it could not be read, which is reported
+		if entry == nil || entry.seen["from"] || p.isNamePart(name) {
+			continue // it could not be read, which is reported, or is a file column
 		}
-		out = append(out, FileColumn{Name: name, Type: entry.Type, Nullable: !entry.Has("nullable") || entry.Nullable, Keys: entry.conversionKeys(), Optional: entry.Optional})
+		out = append(out, FileColumn{
+			Name: name, Type: entry.Type, Nullable: entry.nullable(), Keys: entry.conversionKeys(),
+			Header: entry.Header, Position: entry.Column, Optional: entry.Optional,
+		})
 	}
 	return out
 }

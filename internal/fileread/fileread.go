@@ -40,12 +40,15 @@ type Column struct {
 	Nullable bool
 	// Keys are the column's own keys of how its values are written.
 	Keys Keys
+
+	// Header, when given, is what its header reads in place of Name: a text
+	// or a pattern (headerFits), any one of them.
+	Header []string
+	// Position is the column's place in the file, from 1, or 0 where its
+	// entry gives none. With a header, both must hold.
+	Position int
 	// Optional says that a file may lack the column, which is then NULL.
 	Optional bool
-	// From, when given, says the column is no column of the data: it takes
-	// its value from where the row stands (FromSheetName, FromRowNumber).
-	// Only the Excel reader fills one.
-	From string
 }
 
 // Keys are a column's own keys of the conversion, and Block those given once
@@ -54,6 +57,15 @@ type (
 	Keys  = conversion.Keys
 	Block = conversion.Block
 )
+
+// NamePart reads the text of one name part as its column's type. Whoever has
+// a file set read holds one for each: a name part is known before any file
+// is opened.
+type NamePart = conversion.NamePart
+
+// NewNamePart makes the reader of a name part from the SQL Server type its
+// column has and, for a date, how it is written in the name.
+func NewNamePart(typ, format string) (*NamePart, error) { return conversion.NewNamePart(typ, format) }
 
 // DataFile is one data file of a file set.
 type DataFile struct {
@@ -91,8 +103,15 @@ func (f Finished) RowsDropped() int64 {
 type Read struct {
 	// Format is the format every file of the set is in.
 	Format string
-	// Columns are every column the extract has, in its order.
+	// Columns are the columns of the data, in the table's order.
 	Columns []Column
+	// RowColumns are the file columns the reader fills. They follow Columns
+	// in the table.
+	RowColumns []RowColumn
+	// FileColumns are the names of every file column of the pipeline, those
+	// the reader does not fill included: a data file that has a column of
+	// one of these names fails the read.
+	FileColumns []string
 	// Block are the conversion's keys of the format's block.
 	Block Block
 	// Excel are the excel block's keys of which sheet is read and which of
@@ -100,6 +119,8 @@ type Read struct {
 	Excel ExcelKeys
 	// Files are the file set, in the order they are read.
 	Files []DataFile
+	// CSV is how a CSV file is written; its zero value is every default.
+	CSV CSVKeys
 	// FileFinished, when set, is told of each data file read to its end. It
 	// is called from another goroutine than Into's, one call at a time.
 	FileFinished func(Finished)
@@ -165,11 +186,20 @@ func (e *MisfitError) Add(next *MisfitError) {
 }
 
 // Into reads every data file of the set into a new DuckDB table and returns
-// how many rows it read. The table's columns are the declared ones, each of
-// the DuckDB type its declared type is staged as. Every file is read to its
+// how many rows it read. The table's columns are the data's, each of the
+// DuckDB type its declared type is staged as, and then the row columns. Every file is read to its
 // end and every column converted before a value that does not fit fails the
 // read, with a *MisfitError; a failed read leaves no table.
 func (r Read) Into(ctx context.Context, db *duck.DB, duckTable string) (int64, error) {
+	rows, err := r.into(ctx, db, duckTable)
+	if err != nil && ctx.Err() != nil && !errors.Is(err, context.Cause(ctx)) {
+		// DuckDB's word for a statement the cancel interrupted.
+		err = fmt.Errorf("%w: %w", context.Cause(ctx), err)
+	}
+	return rows, err
+}
+
+func (r Read) into(ctx context.Context, db *duck.DB, duckTable string) (int64, error) {
 	if r.Format != CSV && r.Format != Excel {
 		return 0, fmt.Errorf("the format %s is not built: this engine reads only %s and %s", r.Format, CSV, Excel)
 	}
@@ -189,6 +219,13 @@ func (r Read) Into(ctx context.Context, db *duck.DB, duckTable string) (int64, e
 		converted[i], into[i] = column, handed(c.Name, column)
 		name := sqltext.DuckName(c.Name)
 		selected[i] = fmt.Sprintf("CAST(%s AS %s) AS %s", name, declared.DuckDB(), name)
+	}
+	ofRows, err := r.rowColumns()
+	if err != nil {
+		return 0, err
+	}
+	for _, c := range ofRows {
+		into, selected = append(into, c), append(selected, sqltext.DuckName(c.Name))
 	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)

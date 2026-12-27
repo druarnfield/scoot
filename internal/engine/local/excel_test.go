@@ -229,3 +229,64 @@ func TestWorkbooksOfAFileSetLoadUnderAppend(t *testing.T) {
 		"S-0004 | 2026-12-01 | Counter | 7 | 10.00 | 0",
 	})
 }
+
+// A row of a workbook takes the name of its sheet, its own row number on
+// the sheet and its file's name, each declared as a file column (ADR 0024).
+func TestARowOfAWorkbookTakesItsSheetsNameAndItsRowNumberOnTheSheet(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	s := share{f: f, root: t.TempDir(), vars: f.Env()}
+	s.vars["SHARE_ROOT"] = s.root
+	s.dir = projectOf(t, f, map[string]string{
+		"sales": "source: share\nfiles: \"branch-sales-{month}.xlsx\"\nformat: excel\ntarget: " + f.Table("sales") + `
+strategy: append
+excel:
+  sheet: Sales ???-??
+  every_row_has: [order_no, units]
+  drop_rows: [Total *]
+  ends_at: All shops
+  null_words: ["#N/A"]
+columns:
+  order_no: nvarchar(20)
+  units: int
+  on_sheet: {from: sheet_name}
+  at_row: {from: row_number}
+  in_file: {from: file_name}
+  month: int
+`,
+	})
+	writeIn(t, s.dir, map[string]string{"sources/share.yaml": "type: local\nroot: {env: SHARE_ROOT}\n"})
+	s.put(t, "branch-sales-11.xlsx", string(november().Bytes()))
+	december := workbooktest.New()
+	december.Sheet("Sales Dec-26").Row(2, "Units", "Order No").Row(3, 7, "S-0004").Row(4, nil, "All shops")
+	s.put(t, "branch-sales-12.xlsx", string(december.Bytes()))
+
+	loaded(t, first(s.run(t)))
+	var got []string
+	for _, r := range f.Query(`SELECT CONCAT_WS(N' | ', order_no, units, on_sheet, at_row, in_file, month) FROM ` + f.Table("sales") + ` ORDER BY order_no`) {
+		got = append(got, mssql.String(r[0]))
+	}
+	// The row number is the sheet's own: the title, the header, the dropped
+	// subtotal and the blank row are counted, so row 8 follows row 5.
+	sameLines(t, "the target holds", got, []string{
+		"S-0001 | 12 | Sales Nov-26 | 4 | branch-sales-11.xlsx | 11",
+		"S-0002 | 3 | Sales Nov-26 | 5 | branch-sales-11.xlsx | 11",
+		"S-0003 | 40 | Sales Nov-26 | 8 | branch-sales-11.xlsx | 11",
+		"S-0004 | 7 | Sales Dec-26 | 3 | branch-sales-12.xlsx | 12",
+	})
+	var columns []string
+	for _, r := range f.Query(`SELECT CONCAT(c.name, N' ', t.name, N' ', c.max_length) FROM sys.columns AS c JOIN sys.types AS t ON t.user_type_id = c.user_type_id
+WHERE c.object_id = OBJECT_ID(N'` + f.Table("sales") + `') AND c.name IN (N'on_sheet', N'at_row') ORDER BY c.column_id`) {
+		columns = append(columns, mssql.String(r[0]))
+	}
+	sameLines(t, "the two file columns are", columns, []string{"on_sheet nvarchar 62", "at_row int 4"})
+
+	// A sheet whose header has the name of a file column fails the run.
+	clash := workbooktest.New()
+	clash.Sheet("Sales Jan-27").Row(1, "Order No", "Units", "At Row").Row(2, "S-0005", 1, 9).Row(3, "All shops")
+	s.put(t, "branch-sales-01.xlsx", string(clash.Bytes()))
+	message := fileRunFailed(t, first(s.run(t)), engine.FailExtractFailed)
+	if want := `the data file branch-sales-01.xlsx, sheet "Sales Jan-27", has a column "At Row" in its header, at C1, and at_row is a file column of the pipeline`; !strings.Contains(message, want) {
+		t.Errorf("the failure is\n  %s\nwant it to say\n  %s", message, want)
+	}
+}

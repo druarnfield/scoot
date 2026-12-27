@@ -1,11 +1,14 @@
 package project
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
-	"strconv"
 	"strings"
+
+	"github.com/druarnfield/scoot/internal/definition"
 )
 
 // DeclarationFingerprint is the fingerprint of the pipeline's declaration: 64
@@ -60,77 +63,153 @@ func (p *Pipeline) QuerySHA256() string {
 
 // ReadingSHA256 is the hash of how a pipeline reads its data files (file
 // sources spec #394, section 14): the format and each column the pipeline
-// declares, with its type and whether it may be NULL. The record beside a
-// target's list of loaded files holds it, so that a later run can tell that
-// the loaded files were read another way. It is the SHA-256, as 64
-// lower-case hexadecimal characters, of one line for each, each ended by a
-// line feed: "format" and the format, then for each column, in the order
-// the pipeline lists them, "column", its name, its type as written and
-// "null" or "not null", with one tab between the parts. A key that changes
-// how a file is read is a further line here.
+// declares, with its type and whether it may be NULL, and every key of the
+// format's block and of a column's entry that is not at its default. The
+// record beside a target's list of loaded files holds it, so that a later
+// run can tell that the loaded files were read another way. It is the
+// SHA-256, as 64 lower-case hexadecimal characters, of one line for each,
+// each ended by a line feed, with one tab between the parts:
 //
-// A pipeline of format excel adds, after those: "sheet" and the sheet key as
-// written; "every_row_has", "drop_rows" and "null_words", each followed by
-// its entries; "ends_at" and its text; "ends_at_blank_row" and true or
-// false; "block" and the block's keys of the conversion; and for each column
-// that gives a key of the conversion or is optional, "keys", its name,
-// "optional" or "required", and its keys. A list is written with the count
-// of its entries first, so that no entry can be taken for the next key, and
-// a list that is not given as "-".
+//	format  the format
+//	block   the name of a key of the format's block, its value as JSON
+//	column  the column's name, its type as written, "null" or "not null"
+//	key     the name of a key of the column above, its value as JSON
+//
+// The keys come in the order they are added below, the block's after the
+// format and a column's after its column. The data's columns come first, as
+// listed, then the name parts, in the pattern's order, and then the from:
+// columns, as listed. A name part that is what it is with no entry has no
+// line, and a from: column whose entry gives no type has the one it gets. docs/maintainers/
+// changing-the-records.md gives the same. A key that changes how a file is
+// read is a further line here.
 func (p *Pipeline) ReadingSHA256() string {
 	var text strings.Builder
 	text.WriteString("format\t" + p.File.Format + "\n")
-	for _, c := range p.FileColumns() {
+	p.readingOfBlock(readingKeys{&text, "block"})
+	column := func(name, typ string, nullable bool) readingKeys {
 		null := "not null"
-		if c.Nullable {
+		if nullable {
 			null = "null"
 		}
-		text.WriteString("column\t" + c.Name + "\t" + c.Type + "\t" + null + "\n")
+		text.WriteString("column\t" + name + "\t" + typ + "\t" + null + "\n")
+		return readingKeys{&text, "key"}
 	}
-	if p.File.Format == FormatExcel {
-		p.sheetReading(&text)
+	for _, c := range p.FileColumns() {
+		c.readingOfEntry(column(c.Name, c.Type, c.Nullable))
+	}
+	for _, c := range p.NamePartColumns() {
+		if c.Type != definition.NamePartType || !c.Nullable {
+			column(c.Name, c.Type, c.Nullable).text("format", c.Format)
+		}
+	}
+	for _, c := range p.FromColumns() {
+		column(c.Name, c.Type, c.Nullable).text("from", c.From)
 	}
 	sum := sha256.Sum256([]byte(text.String()))
 	return hex.EncodeToString(sum[:])
 }
 
-// sheetReading writes the lines of ReadingSHA256 that a pipeline of format
-// excel adds.
-func (p *Pipeline) sheetReading(text *strings.Builder) {
-	listed := func(list []string) string {
-		if list == nil {
-			return "-"
+// readingOfBlock writes the keys of the format's block. A default that is
+// written out reads no other way than one left out, so neither has a line.
+func (p *Pipeline) readingOfBlock(to readingKeys) {
+	d, b := p.CSVKeys(), p.FileBlock()
+	unless := func(byDefault, value string) string {
+		if value == byDefault {
+			return ""
 		}
-		out := strconv.Itoa(len(list))
-		for _, entry := range list {
-			out += "\t" + strconv.Quote(entry)
-		}
-		return out
+		return value
 	}
-	sheet, block := p.SheetTable(), p.FileBlock()
-	fmt.Fprintf(text, "sheet\t%s\n", strconv.Quote(sheet.Sheet))
-	fmt.Fprintf(text, "every_row_has\t%s\n", listed(sheet.EveryRowHas))
-	fmt.Fprintf(text, "drop_rows\t%s\n", listed(sheet.DropRows))
-	fmt.Fprintf(text, "ends_at\t%s\n", strconv.Quote(sheet.EndsAt))
-	fmt.Fprintf(text, "ends_at_blank_row\t%t\n", sheet.EndsAtBlankRow)
-	fmt.Fprintf(text, "null_words\t%s\n", listed(block.NullWords))
-	fmt.Fprintf(text, "block\t%s\t%s\t%s\t%s\t%s\n", strconv.Quote(block.DecimalMark), strconv.Quote(block.ThousandsMark),
-		listed(block.Negative), listed(block.Symbols), listed(block.Formats))
-	for _, c := range p.FileColumns() {
-		k := c.Keys
-		keys := fmt.Sprintf("%s\t%s\t%s\t%s\t%t\t%s\t%s\t%t\t%s\t%s", strconv.Quote(k.DecimalMark), strconv.Quote(k.ThousandsMark),
-			listed(k.Negative), listed(k.Symbols), k.Percent, strconv.Quote(k.Duration), listed(k.Formats), k.NoSerials, listed(k.Yes), listed(k.No))
-		if !c.Optional && keys == noKeys {
-			continue
+	quote := cmp.Or(d.Quote, `"`)
+	to.text("delimiter", unless(",", d.Delimiter))
+	if d.NoQuote {
+		to.text("quote", noQuoteWord)
+	} else {
+		to.text("quote", unless(`"`, quote))
+	}
+	to.text("escape", unless(quote, d.Escape))
+	if d.NoHeader {
+		to.add("header_rows", 0)
+	}
+	if d.SkipRows != 0 {
+		to.add("skip_rows", d.SkipRows)
+	}
+	to.text("encoding", unless(encodings[0], d.Encoding))
+	sheet := p.SheetTable()
+	to.text("sheet", sheet.Sheet)
+	to.list("every_row_has", sheet.EveryRowHas)
+	if len(sheet.DropRows) > 0 {
+		to.list("drop_rows", sheet.DropRows)
+	}
+	to.text("ends_at", sheet.EndsAt)
+	if sheet.EndsAtBlankRow {
+		to.add("ends_at_blank_row", true)
+	}
+	to.text("decimal_mark", unless(".", b.DecimalMark))
+	to.text("thousands_mark", b.ThousandsMark)
+	for _, l := range []struct {
+		key   string
+		value []string
+	}{{"negative", b.Negative}, {"symbols", b.Symbols}, {"formats", b.Formats}, {"null_words", b.NullWords}} {
+		if len(l.value) > 0 {
+			to.list(l.key, l.value)
 		}
-		need := "required"
-		if c.Optional {
-			need = "optional"
-		}
-		fmt.Fprintf(text, "keys\t%s\t%s\t%s\n", c.Name, need, keys)
 	}
 }
 
-// noKeys is how sheetReading writes a column that gives no key of the
-// conversion.
-const noKeys = `""` + "\t" + `""` + "\t-\t-\tfalse\t" + `""` + "\t-\tfalse\t-\t-"
+// readingOfEntry writes the keys of an entry of columns. A mark or a list it
+// gives replaces the block's, so one that is the default, or empty, still
+// says something and has its line.
+func (c FileColumn) readingOfEntry(to readingKeys) {
+	to.list("header", c.Header)
+	if c.Position != 0 {
+		to.add("column", c.Position)
+	}
+	if c.Optional {
+		to.add("optional", true)
+	}
+	to.text("decimal_mark", c.Keys.DecimalMark)
+	to.text("thousands_mark", c.Keys.ThousandsMark)
+	to.list("negative", c.Keys.Negative)
+	to.list("symbols", c.Keys.Symbols)
+	if c.Keys.Percent {
+		to.add("percent", true)
+	}
+	to.text("duration", c.Keys.Duration)
+	to.list("formats", c.Keys.Formats)
+	to.list("yes", c.Keys.Yes)
+	to.list("no", c.Keys.No)
+	if c.Keys.NoSerials {
+		to.add("serials", false)
+	}
+}
+
+// readingKeys writes the lines of ReadingSHA256 for the keys of one mapping.
+type readingKeys struct {
+	to   *strings.Builder
+	line string
+}
+
+// add writes a key's line. JSON keeps any character of a value, a tab or a
+// line break too, apart from the lines and their parts.
+func (k readingKeys) add(key string, value any) {
+	k.to.WriteString(k.line + "\t" + key + "\t")
+	out := json.NewEncoder(k.to)
+	out.SetEscapeHTML(false)
+	// It ends the line. A text, a number, true and a list of texts always
+	// encode.
+	_ = out.Encode(value)
+}
+
+// text writes a key whose value is a text, unless it is empty.
+func (k readingKeys) text(key, value string) {
+	if value != "" {
+		k.add(key, value)
+	}
+}
+
+// list writes a key whose value is a list, unless it was not given.
+func (k readingKeys) list(key string, value []string) {
+	if value != nil {
+		k.add(key, value)
+	}
+}

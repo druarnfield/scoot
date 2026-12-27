@@ -1,6 +1,10 @@
 package project
 
-import "fmt"
+import (
+	"fmt"
+
+	"go.yaml.in/yaml/v4"
+)
 
 // The types in this file are the schema of the project files: the decoder
 // reads a file by walking one of them, so a key a type does not declare is an
@@ -221,7 +225,7 @@ type PipelineFile struct {
 	// NoFiles is ok where no matching file is a success that changes
 	// nothing; without it, it is a failure.
 	NoFiles string `yaml:"no_files"`
-	// CSV is the block of a pipeline that reads CSV files.
+	// CSV is how the files of format csv are written.
 	CSV *CSV `yaml:"csv"`
 	// Excel is the block of a pipeline that reads a workbook's sheet table.
 	Excel *Excel `yaml:"excel"`
@@ -278,9 +282,22 @@ type Chunks struct {
 	QueryFile string   `yaml:"query_file" pattern:"\\.(dax|mdx)$"`
 }
 
-// CSV is a pipeline's `csv` block: how its CSV files are written.
+// CSV is a pipeline's `csv` block: how its CSV files are written. Nothing is
+// taken from a file: a key that is not given has a fixed default.
 type CSV struct {
 	Fields `yaml:"-"`
+
+	// The dialect (ADR 0025): how a file is split into records and fields.
+	// Delimiter is one character or delimiterWord, Quote one or noQuoteWord,
+	// and Escape one, or the quote doubled when it is not given.
+	Delimiter string `yaml:"delimiter" default:"\",\""`
+	Quote     string `yaml:"quote" default:"\"\\\"\""`
+	Escape    string `yaml:"escape"`
+	// HeaderRows is 1, or 0 where a file has no header and its columns are
+	// found by position. SkipRows are the lines above it.
+	HeaderRows int    `yaml:"header_rows" default:"1" minimum:"0" maximum:"1"`
+	SkipRows   int    `yaml:"skip_rows" default:"0" minimum:"0"`
+	Encoding   string `yaml:"encoding" default:"\"utf-8\""`
 
 	// The conversion's keys (ADR 0026), given once for every column. A
 	// column's own key replaces the block's.
@@ -335,6 +352,14 @@ type ColumnOverride struct {
 	Type     string `yaml:"type"`
 	Nullable bool   `yaml:"nullable"`
 
+	// How the column is found in a data file, on a pipeline that reads them.
+	// Header is what its header reads where that is not its name: a text or
+	// a pattern, or a list of either. Column is its place from 1; with
+	// Header, both must hold. Optional says a data file may lack it.
+	Header   Texts `yaml:"header"`
+	Column   int   `yaml:"column" minimum:"1"`
+	Optional bool  `yaml:"optional" default:"false"`
+
 	// The conversion's keys (ADR 0026): how the column's values are written
 	// in a data file. Only a pipeline that reads data files takes them.
 	DecimalMark   string   `yaml:"decimal_mark"`
@@ -350,8 +375,12 @@ type ColumnOverride struct {
 	// column is a date serial.
 	Serials bool `yaml:"serials" default:"true"`
 
-	// Optional says a data file may lack the column, which is then NULL.
-	Optional bool `yaml:"optional" default:"false"`
+	// The keys of a file column (ADR 0024), on a pipeline that reads data
+	// files. From is what an entry's value is taken from in place of the
+	// data, one of froms. Format is how the date of a name part is written
+	// in the name, in the letters of formats.
+	From   string `yaml:"from"`
+	Format string `yaml:"format"`
 
 	// short says the entry was written as its type alone.
 	short bool
@@ -363,6 +392,40 @@ func (c *ColumnOverride) decodeShort(written string, name, value Pos) {
 	c.Fields = Fields{self: name, at: map[string]Pos{"type": value}, seen: map[string]bool{"type": true}, entries: map[string][]string{}}
 	c.Type, c.short = written, true
 }
+
+// Texts is a text, or a list of them.
+type Texts []string
+
+func (t *Texts) decodeNode(d *decoder, n *yaml.Node, key string) bool {
+	items := []*yaml.Node{n}
+	switch n.Kind {
+	case yaml.SequenceNode:
+		items = n.Content
+	case yaml.MappingNode:
+		d.add(at(n), "%s: expected a string or a list of them, found %s", key, describe(n))
+		return false
+	}
+	ok := true
+	for _, item := range items {
+		if item.Kind == yaml.AliasNode {
+			ok = false // reported by plain
+			continue
+		}
+		s, itemOK := d.str(item, key)
+		ok = ok && itemOK
+		*t = append(*t, s)
+	}
+	return ok
+}
+
+// The words a key of the csv block takes in place of a character.
+const (
+	delimiterWord = "tab"
+	noQuoteWord   = "none"
+)
+
+// encodings are the values of the csv block's `encoding`.
+var encodings = []string{"utf-8", "utf-16", "latin-1"}
 
 // Pos is a place in a file. The zero Pos is no place.
 type Pos struct {

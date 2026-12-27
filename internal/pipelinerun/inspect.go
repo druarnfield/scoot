@@ -355,6 +355,10 @@ func filesOf(p *project.Pipeline, found *extract.Listing) *plan.Files {
 			Name: file.Name, NameParts: file.NameParts, Size: file.Size, Modified: file.Modified, ETag: file.ETag,
 		})
 	}
+	files.Misnamed = found.Misnamed
+	for _, m := range found.NameMisfits {
+		files.NameMisfits = append(files.NameMisfits, plan.NameMisfit(m))
+	}
 	if u := found.Unclear; u != nil {
 		files.Unclear = &plan.UnclearFile{Name: u.Name, One: u.One, Other: u.Other}
 	}
@@ -415,13 +419,25 @@ func (f *Facts) takeColumns() {
 // source may read it by.
 func queryOf(p *project.Pipeline) extract.Query {
 	if p.ReadsFiles() {
-		files := &extract.Files{Pattern: p.File.Files, Except: p.File.Except, Format: p.File.Format, Block: p.FileBlock()}
+		files := &extract.Files{
+			Pattern: p.File.Files, Except: p.File.Except, Format: p.File.Format,
+			CSV: extract.CSVKeys(p.CSVKeys()), Block: p.FileBlock(),
+		}
 		sheet := p.SheetTable()
 		files.Excel = extract.ExcelKeys{
 			Sheet: sheet.Sheet, EveryRowHas: sheet.EveryRowHas, DropRows: sheet.DropRows, EndsAt: sheet.EndsAt, EndsAtBlankRow: sheet.EndsAtBlankRow,
 		}
 		for _, c := range p.FileColumns() {
-			files.Columns = append(files.Columns, extract.FileColumn{Name: c.Name, Type: c.Type, Nullable: c.Nullable, Keys: c.Keys, Optional: c.Optional})
+			files.Columns = append(files.Columns, extract.FileColumn{
+				Name: c.Name, Type: c.Type, Nullable: c.Nullable, Keys: c.Keys,
+				Header: c.Header, Position: c.Position, Optional: c.Optional,
+			})
+		}
+		for _, c := range p.NamePartColumns() {
+			files.NameParts = append(files.NameParts, extract.NamePartColumn(c))
+		}
+		for _, c := range p.FromColumns() {
+			files.From = append(files.From, extract.FromColumn(c))
 		}
 		return extract.Query{Files: files}
 	}

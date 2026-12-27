@@ -48,7 +48,7 @@ func col(name, typ string, keys fileread.Keys) fileread.Column {
 	return fileread.Column{Name: name, Type: typ, Nullable: true, Keys: keys}
 }
 
-func optional(c fileread.Column) fileread.Column {
+func maybe(c fileread.Column) fileread.Column {
 	c.Optional = true
 	return c
 }
@@ -59,7 +59,7 @@ func messyReads() []messy {
 	regional := func(sheet, customerNo, netSales string) (fileread.ExcelKeys, []fileread.Column) {
 		return fileread.ExcelKeys{Sheet: sheet, EveryRowHas: []string{customerNo}, DropRows: []string{"Total"}}, []fileread.Column{
 			col("region", "nvarchar(20)", none), col(customerNo, "nvarchar(10)", none), col("customer", "nvarchar(60)", none), col("product", "nvarchar(60)", none),
-			optional(col("channel", "nvarchar(20)", none)), col("units", "int", none), col(netSales, "float", none), col("invoice_date", "date", none),
+			maybe(col("channel", "nvarchar(20)", none)), col("units", "int", none), col(netSales, "float", none), col("invoice_date", "date", none),
 		}
 	}
 	early, earlyCols := regional("Sales", "cust_no", "net_sales")

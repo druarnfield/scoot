@@ -479,11 +479,15 @@ func TestARowCanBeGivenItsSheetsNameAndItsRowNumberOnTheSheet(t *testing.T) {
 	b := workbooktest.New()
 	b.Sheet("Sales Nov-26 ").Row(1, "Regional sales").Row(4, "Shop", "Units").Row(5, "Shop 1", 4).Row(6, "Total", 9).Row(8, "Shop 2", 5)
 	read := sheetRead(bookFile(t, "sales.xlsx", b), fileread.ExcelKeys{EveryRowHas: []string{"shop"}, DropRows: []string{"Total"}},
-		"shop nvarchar(20)", "units int", "source_sheet nvarchar(31)", "source_row int")
-	read.Columns[2].From, read.Columns[3].From = fileread.FromSheetName, fileread.FromRowNumber
+		"shop nvarchar(20)", "units int")
+	read.RowColumns = []fileread.RowColumn{{Name: "source_sheet", From: fileread.SheetName}, {Name: "source_row", From: fileread.RowNumber}}
 	// The name is the sheet's exactly, and the number the sheet's own: not
 	// the row's place among those loaded.
 	same(t, loaded(t, db, read), []string{`"Shop 1" | 4 | "Sales Nov-26 " | 5`, `"Shop 2" | 5 | "Sales Nov-26 " | 8`})
+
+	// A header that is the name of a file column of the pipeline fails.
+	read.FileColumns = []string{"source_file", "units"}
+	refused(t, db, read, `the data file sales.xlsx, sheet "Sales Nov-26 ", has a column "Units" in its header, at B4, and units is a file column of the pipeline`)
 }
 
 func TestAWorkbookThatCannotBeReadFailsNamingTheDataFileAndLeavesNoExtractTable(t *testing.T) {

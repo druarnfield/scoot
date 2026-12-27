@@ -133,7 +133,7 @@ func TestValidateRefusesAnExcelBlockThatCannotBeRead(t *testing.T) {
 		},
 		"a csv block beside it": {
 			"columns:\n", "csv:\n  null_words: [x]\ncolumns:\n",
-			[]string{":13: csv: a pipeline of format excel takes no csv block: its keys go in excel"},
+			[]string{":13: csv: is the block of format: csv, and this pipeline's format is excel"},
 		},
 		"a column with no type": {
 			"units: int", "units: {nullable: false}",
@@ -146,6 +146,10 @@ func TestValidateRefusesAnExcelBlockThatCannotBeRead(t *testing.T) {
 		"serials on a column that is no date": {
 			"units: int", "units: {type: int, serials: false}",
 			[]string{":16: serials: only a date or a time takes serials, and int is not one"},
+		},
+		"a header or a place for a column, which are the next ticket's": {
+			"units: int", "units: {type: int, header: [Qty, Units], column: 4}",
+			[]string{":16: header: is not yet built for a workbook…found by its header's name", ":16: column: is not yet built for a workbook"},
 		},
 		"a key that is the next ticket's": {
 			"  ends_at: All shops\n", "  ends_at: All shops\n  header_rows: 2\n",
@@ -167,14 +171,13 @@ func TestOnlyAnExcelPipelineTakesTheExcelBlockAndItsColumnKeys(t *testing.T) {
 	onCSV := replaced(t, shareOrders, "columns:\n", "excel:\n  every_row_has: [units]\ncolumns:\n")
 	onCSV = replaced(t, onCSV, "units: int", "units: {type: int, optional: true}\n  placed: {type: date, serials: false}")
 	wantProblems(t, load(t, share("type: local\nroot: /mnt/sales\n", onCSV)),
-		shareOrdersPath+":5: excel: a pipeline of format csv takes no excel block",
-		shareOrdersPath+":8: optional: an optional column is not yet built for a csv file",
+		shareOrdersPath+":5: excel: is the block of format: excel, and this pipeline's format is csv",
 		shareOrdersPath+":9: serials: only a column of a workbook takes serials: no value of a csv file is a stored number",
 	)
 	onTable := "source: erp\ntable: dbo.orders\ntarget: stg.keyed\nstrategy: full\nexcel:\n  every_row_has: [amount]\ncolumns:\n  amount: {type: \"decimal(18,2)\", optional: true}\n  placed: {nullable: false, serials: false}\n"
 	wantProblems(t, load(t, validProject().with(files{"pipelines/keyed.yaml": onTable})),
 		"pipelines/keyed.yaml:6: excel: only a pipeline that gives files takes excel",
-		"pipelines/keyed.yaml:8: optional: only a column of a pipeline that reads data files takes optional",
+		"pipelines/keyed.yaml:8: optional: only a pipeline that reads data files takes optional",
 		"pipelines/keyed.yaml:9: serials: only a column of a pipeline that reads data files takes serials",
 	)
 }

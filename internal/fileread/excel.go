@@ -29,15 +29,6 @@ import (
 // Excel is the format of a workbook's sheet table.
 const Excel = "excel"
 
-// The values of Column.From: what a column that is not a cell of the row
-// takes from where the row stands.
-const (
-	// FromSheetName is the name of the sheet the row is on.
-	FromSheetName = "sheet_name"
-	// FromRowNumber is the row's number on its sheet.
-	FromRowNumber = "row_number"
-)
-
 // ExcelKeys are the excel block's keys of which sheet is read and which of
 // its rows count.
 type ExcelKeys struct {
@@ -186,7 +177,6 @@ type sheetTable struct {
 	batch   *tablefunc.Batch
 	cells   []*workbook.Cell
 	scratch []rune
-	digits  []byte
 	elapsed map[*workbook.Format]bool
 }
 
@@ -199,9 +189,7 @@ func newSheetTable(r *excelReader, to *tablefunc.Batches, file, sheet string) *s
 		elapsed: map[*workbook.Format]bool{},
 	}
 	for i, c := range r.read.Columns {
-		if c.From == "" {
-			t.keyOf[i] = HeaderKey(c.Name)
-		}
+		t.keyOf[i] = HeaderKey(c.Name)
 	}
 	t.dropped = []Dropped{{Rule: RuleBlank}, {Rule: RuleRepeatedHeader}}
 	for _, text := range t.keys.DropRows {
@@ -377,6 +365,17 @@ func (t *sheetTable) header(row *workbook.Row) error {
 				t.in, c.Name, row.N, workbook.ColumnName(one.Col), workbook.ColumnName(other.Col), strconv.Quote(strings.Join(strings.Fields(string(one.Raw)), " ")))
 		}
 	}
+	// A header that is the name of a file column of the pipeline: two things
+	// would have one name.
+	for _, name := range t.r.read.FileColumns {
+		key := HeaderKey(name)
+		for at := range row.Cells {
+			if cell := &row.Cells[at]; cell.Kind == workbook.Text && key != "" && HeaderKey(string(cell.Raw)) == key {
+				return fmt.Errorf("%s, has a column %s in its header, at %s%d, and %s is a file column of the pipeline: give the file column another name",
+					t.in, strconv.Quote(strings.Join(strings.Fields(string(cell.Raw)), " ")), workbook.ColumnName(cell.Col), row.N, name)
+			}
+		}
+	}
 	t.headerRow, t.last = row.N, row.N
 	for i := range columns {
 		if len(found[i]) == 0 {
@@ -403,19 +402,16 @@ func (t *sheetTable) add(row *workbook.Row) error {
 	at := conversion.Place{Sheet: t.sheet, Row: row.N}
 	for i, column := range t.r.columns {
 		at.Col = t.col[i]
-		switch cell := t.cells[i]; {
-		case t.r.read.Columns[i].From == FromSheetName:
-			column.Field([]byte(t.sheet), at)
-		case t.r.read.Columns[i].From == FromRowNumber:
-			t.digits = strconv.AppendInt(t.digits[:0], int64(row.N), 10)
-			column.Field(t.digits, at)
-		case cell == nil:
+		if cell := t.cells[i]; cell == nil {
 			column.Absent(at)
-		default:
+		} else {
 			column.Cell(t.stored(cell), at)
 		}
 		hand(t.batch, i, column)
 	}
+	// The sheet's name and the row's own number on it, where the pipeline
+	// declares a column for either.
+	t.r.read.handRow(t.batch, Row{Number: int64(row.N), Sheet: t.sheet})
 	t.batch.Add()
 	t.rows++
 	if t.batch.Full() {
@@ -482,7 +478,7 @@ func (t *sheetTable) finish() error {
 	case t.headerRow == 0:
 		return fmt.Errorf("%s, has no column %s: the header is the row that holds every listed column that is not optional, "+
 			"and the nearest row to one is row %d, which names %s",
-			t.in, list(t.nearest.lacked, "or"), t.nearest.row, list(shown(t.nearest.names), "and"))
+			t.in, list(t.nearest.lacked, "or"), t.nearest.row, list(shown(fieldsOf(t.nearest.names)), "and"))
 	case t.lacked > 0:
 		more := ""
 		if rest := t.lacked - int64(len(t.lacking)); rest > 0 {
@@ -495,4 +491,13 @@ func (t *sheetTable) finish() error {
 			t.in, t.headerRow, strconv.Quote(t.keys.EndsAt))
 	}
 	return t.flush()
+}
+
+// fieldsOf are a header's names as shown takes them.
+func fieldsOf(names []string) []field {
+	out := make([]field, len(names))
+	for i, name := range names {
+		out[i] = field{text: name}
+	}
+	return out
 }

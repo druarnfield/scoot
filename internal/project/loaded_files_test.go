@@ -64,4 +64,47 @@ func TestTheHashOfHowFilesAreReadCoversTheFormatAndTheColumns(t *testing.T) {
 			t.Errorf("%s gives the hash %s; want another, of 64 lower-case characters", name, got)
 		}
 	}
+
+	// So does every key of the csv block and of an entry, each in its own way.
+	block := func(keys string) string { return "csv: {" + keys + "}\n" + shareOrders }
+	units := func(keys string) string {
+		return replaced(t, shareOrders, "units: int", "units: {type: int, "+keys+"}")
+	}
+	hashes := map[string]string{byHand: "no key"}
+	for _, pipeline := range []string{
+		block(`delimiter: ";"`), block("delimiter: tab"), block(`quote: "'"`), block("quote: none"), block(`escape: "^"`),
+		"csv: {header_rows: 0}\n" + replaced(t, replaced(t, replaced(t, shareOrders, "order_no: nvarchar(20)", "order_no: {type: nvarchar(20), column: 1}"),
+			"units: int", "units: {type: int, column: 2}"), "nullable: false", "nullable: false, column: 3"),
+		block("skip_rows: 2"), block("encoding: utf-16"), block("encoding: latin-1"),
+		block(`decimal_mark: ","`), block(`thousands_mark: ","`), block("negative: [brackets]"), block(`symbols: ["£"]`),
+		block("formats: [d/M/yyyy]"), block("null_words: [n/a]"), block(`null_words: ["n/a", "-"]`),
+		units("header: Each"), units("header: [Each, Units]"), units("column: 2"), units("optional: true"),
+		units(`decimal_mark: "."`), units(`thousands_mark: ","`), units("negative: [brackets]"), units("symbols: []"), units(`symbols: ["£"]`),
+		units("percent: true"), units("duration: hours"),
+		replaced(t, shareOrders, "units: int", "units: date"), replaced(t, shareOrders, "units: int", "units: {type: date, formats: [d/M/yyyy]}"),
+		replaced(t, shareOrders, "units: int", "units: bit"), replaced(t, shareOrders, "units: int", "units: {type: bit, yes: [ja], no: [nein]}"),
+	} {
+		got := reading(pipeline)
+		if other, taken := hashes[got]; taken {
+			t.Errorf("these two give one hash:\n%s\nand\n%s", pipeline, other)
+		}
+		hashes[got] = pipeline
+	}
+	// A default that is written out changes nothing.
+	for _, pipeline := range []string{
+		block(`delimiter: ",", quote: "\"", escape: "\"", header_rows: 1, skip_rows: 0, encoding: utf-8, decimal_mark: ".", symbols: []`),
+		units("optional: false, percent: false"),
+	} {
+		if got := reading(pipeline); got != byHand {
+			t.Errorf("the defaults written out change the hash to %s:\n%s", got, pipeline)
+		}
+	}
+	// Each key's line, by hand:
+	//
+	//	printf 'format\tcsv\nblock\tdelimiter\t"\\t"\nblock\tskip_rows\t2\nblock\tnull_words\t["n/a","-"]\ncolumn\torder_no\tnvarchar(20)\tnull\ncolumn\tunits\tint\tnull\nkey\theader\t["Each"]\nkey\toptional\ttrue\ncolumn\tnet\tdecimal(18,2)\tnot null\n' | sha256sum
+	const keysByHand = "34504a34399ecb5296c6921a3b6570ab7ce268e20e149ec24f2699c111053b05"
+	keyed := "csv: {delimiter: tab, skip_rows: 2, null_words: [n/a, \"-\"]}\n" + units("header: Each, optional: true")
+	if got := reading(keyed); got != keysByHand {
+		t.Errorf("with keys the hash is %s, want %s", got, keysByHand)
+	}
 }

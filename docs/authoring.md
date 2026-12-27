@@ -133,6 +133,7 @@ wallet: /certs/oracle-wallet
 | `source` | Required; must match a file in `sources/` |
 | `table`, `query`, `query_file`, `files` | Exactly one. `table` is the source object; `query` is inline SQL; `query_file` is a path under `queries/` ending `.sql`; `files` is the data file a pipeline reads from a file source, and no other source takes it. See [Files](#files) |
 | `format` | Required with `files`, an error otherwise: `csv` |
+| `csv` | Optional, `format: csv` only: how the files are written. [The csv block](#the-csv-block) |
 | `target` | Required: `schema.table`, or `database.schema.table` used as written in every environment. A two-part name uses the environment's default database |
 | `strategy` | Required, no default: `full`, `append`, `group_replace` or `merge` |
 | `group_by` | Required for group replace, an error otherwise |
@@ -711,8 +712,8 @@ columns:
 
 - **`files` is the file's name under the root,** or a pattern that picks several ([below](#picking-files-by-a-pattern)), with `/` between folders on every machine, and its case counts. It never starts with `/` and never holds `..`. Each run reads every matching file whole, and under `full` what they hold is what the target holds afterwards.
 - **`format` is compulsory** and is never taken from the file's ending.
-- **`columns` is every column the pipeline loads,** in the order the target has them. Each entry gives a type from [the list a column override takes](#column-overrides), as the type alone or as `{type: ..., nullable: false}`. A column is nullable unless it says otherwise. `binary` and `varbinary` are refused. An entry may also say how the column's values are written ([below](#how-a-columns-values-are-written)).
-- **A column is found by its header's name,** so a file whose columns move still loads. A name matches its header whatever the case, with a space, a line break, `-` and `/` in either read as `_`: `order_no` finds `Order No` and `ORDER-NO`. A column of the file that is not listed is not loaded. A listed column the file lacks fails the pipeline run, naming the data file, and so does a listed name that two of the file's columns have.
+- **`columns` is every column the pipeline loads,** in the order the target has them. Each entry gives a type from [the list a column override takes](#column-overrides), as the type alone or as `{type: ..., nullable: false}`. A column is nullable unless it says otherwise. `binary` and `varbinary` are refused. An entry may also say how the column's values are written ([below](#how-a-columns-values-are-written)). [File columns](#file-columns), which come from a file's name or a row's place, stand after them.
+- **A column is found by its header's name,** so a file whose columns move still loads. A name matches its header whatever the case, with a space, a line break, `-` and `/` in either read as `_`: `order_no` finds `Order No` and `ORDER-NO`. A column of the file that is not listed is not loaded. A listed column the file lacks fails the pipeline run, naming the data file, and so does a listed name that two of the file's columns have. [Finding a column](#finding-a-column-in-a-csv-file) has the keys for a file these rules do not suit.
 
 ### Picking files by a pattern
 
@@ -734,13 +735,46 @@ The pattern is matched against the whole name under the root.
 
 There is nothing else: no character classes, no list of alternatives and no regular expressions. In YAML, put a pattern in quotes when it starts with `*` or `{`.
 
-- **A name part is a column of that name,** with no further line. It holds the text exactly as matched, as `nvarchar(450)`, and may be NULL by its definition. Name parts stand after the columns listed under `columns`, in the pattern's order. Giving one a type is not yet built, so `validate` refuses an entry under its name.
+- **A name part is a column of that name,** with no further line. It holds the text exactly as matched, as `nvarchar(450)`, and may be NULL by its definition. An entry under its name in `columns` gives it a type: see [File columns](#file-columns).
 - **A name that fits in more than one way fails the pipeline run** and blocks `plan` (`ambiguous_file_name`), when the ways give a name part different texts. `sales-2026-10-north.csv` fits `sales-{month}-{region}.csv` as month `2026` and as month `2026-10`, and scoot picks neither. Write a tighter pattern, put the value in a folder's name, or leave the file out with `except`.
 - **`except` is a list of patterns without name parts.** A file that fits one is not a matching file.
 - **A wildcard or a name part never matches a name or folder that starts with `.` or `~$`,** such as the lock file Excel leaves beside an open workbook. A pattern that writes those characters out picks one: `.archive/*.csv`.
 - **No matching file fails the pipeline run** and blocks `plan` (`no_matching_file`): a mistyped pattern and a moved folder look the same as a quiet month. Where an empty folder is right, write `no_files: ok`, its one value. The pipeline run then succeeds, changes nothing and creates no target, whatever `allow_empty` says. A root or a folder that cannot be listed fails all the same.
 - **Files are read in the order of their names,** byte by byte, so a capital letter comes before a small one.
 - **`validate` refuses** a pattern that starts with `/`, ends in `/` or holds a folder `..`, two name parts of one name whatever the case, two name parts with nothing between them, `**` beside other characters, and a name part in `except`.
+
+### File columns
+
+What a file's name says, and which row of which file a row came from, are not in the rows. A file column holds it. Scoot adds none that you do not declare, and puts no load time and no run on a target's rows.
+
+```yaml
+files: "{region}/sales-{month}.csv"
+format: csv
+columns:
+  month: {type: date, format: yyyy-MM}
+  order_no: nvarchar(20)
+  units: int
+  source_file: {from: file_name}
+  source_row: {from: row_number}
+```
+
+| File column | Declared by | Type |
+|---|---|---|
+| A name part | `{month}` in `files` | `nvarchar(450)`, exactly as matched, unless `columns` has an entry under its name |
+| The file's name | An entry with `from: file_name` | `nvarchar(450)`, or any text type. The whole name under the root, with `/` between folders, as the list of loaded files has it |
+| The row's number | An entry with `from: row_number` | `int`, or `bigint`. The record's place in its file from 1, the header not counted. Each file is numbered on its own |
+
+`from: sheet_name` is for `format: excel`, and `validate` refuses it for any other format. It holds the name of the sheet the row was on, exactly as the workbook has it, as `nvarchar(31)` where its entry gives no type. In a workbook `from: row_number` is the row's own number on its sheet, as Excel shows it down the side: a title above the table and a row that was dropped are counted, so the numbers have gaps.
+
+- **The entry of a name part takes `type`, `format` and `nullable`,** and no other key. The type is a text type; a whole number (`tinyint`, `smallint`, `int` or `bigint`), of digits alone, where `007` is 7; or `date`.
+- **A `date` needs `format`,** one way the date is written in the name, in [the letters of `formats`](#how-a-columns-values-are-written) without a time. It may leave out the day, which is then the first of the month, or the day and the month, which is then 1 January: under `yyyy-MM`, `2026-11` is 2026-11-01. It is taken only as written there: ISO text beside it is not.
+- **A name whose text does not fit fails the pipeline run** before anything is read, and blocks `plan` (`invalid_name_part`), naming the data file and the text. Every matching file is held to it, those already loaded included. Correct the name, or leave the file out with `except`.
+- **An entry with `from` takes `type` and `nullable`,** and no other key. A file's name longer than its column fails the check before writing.
+- **In the target** the data's columns come first, as listed, then the name parts in the pattern's order, and then the entries with `from`, as listed. Where an entry stands among the others changes nothing else. A file column may be NULL unless its entry says `nullable: false`.
+- **The name must not be that of a column of the data.** `validate` refuses it where the pipeline lists both, and a file with a header of that name, listed or not, fails the pipeline run. Give the file column another name.
+- **At least one column of the data is needed** beside them.
+- **`clustered_index` may name any file column.** Of the keys of the strategies not yet built for data files, `key` may too, `group_by` may name any but the row's number, and `watermark` only a name part that is a date or a whole number. `validate` refuses the rest.
+- **A file column added to an `append` pipeline later is NULL on the rows of loaded files,** and a changed pattern or `format` changes the value only for the files read from then on.
 
 ### Each file loads once
 
@@ -758,7 +792,7 @@ A folder that gains a file a day needs nothing declared: under `strategy: append
 
 ### How a CSV file is read
 
-The first record is the header. Fields are separated by commas, a field may be in double quotes, and a quote inside one is written twice. A UTF-8 byte-order mark is dropped, and a line break or a comma inside quotes is part of the value. Nothing is guessed from the file: every field is read as text, and scoot converts each to its column's type by the rules below. This is what a column takes with nothing more declared; anything else needs a key ([below](#how-a-columns-values-are-written)). A row with too many or too few fields fails the pipeline run.
+Nothing is guessed from the file. How it is split into records and fields is what [the csv block](#the-csv-block) says, or that block's defaults; every field is then read as text, and scoot converts each to its column's type by the rules below. This is what a column takes with nothing more declared; anything else needs a key ([below](#how-a-columns-values-are-written)).
 
 | A column of type | Takes |
 |---|---|
@@ -773,6 +807,74 @@ The first record is the header. Fields are separated by commas, a field may be i
 - **A decimal with more places than its column rounds half away from zero.** A whole-number column takes only a whole value: `1.0` and `1E3` fit, `1.6` does not. A value out of the type's range fails.
 - **A `date` column drops a time,** a `time` column refuses a date, and a fraction of a second is read to seven digits and kept to six.
 - **A value that does not fit fails the pipeline run,** and the target is left untouched ([below](#the-report-of-values-that-do-not-fit)).
+
+### The csv block
+
+```yaml
+source: sales_share
+files: exports/orders-*.csv.gz
+format: csv
+csv:
+  delimiter: ";"
+  skip_rows: 2
+  encoding: latin-1
+target: staging.orders
+strategy: full
+columns:
+  order_no: nvarchar(20)
+  net: {type: "decimal(18,2)", header: ["Net*", "Total ?"]}
+  memo: {type: nvarchar(200), column: 7}
+  discount: {type: int, optional: true}
+```
+
+These keys say how a file is split into records and fields. Each has a fixed default, so one left out is not a guess. The block also takes the keys of how values are written that hold for every column, and `null_words` ([below](#how-a-columns-values-are-written)).
+
+| Key | Default | Rule |
+|---|---|---|
+| `delimiter` | `,` | One character, or the word `tab` |
+| `quote` | `"` | One ASCII character, or the word `none` where a quote is a character like any other |
+| `escape` | the quote, doubled | What stands before a quote that is part of a quoted value: one ASCII character, such as `"\\"` |
+| `header_rows` | `1` | `1`, or `0` for a file with no header. A header is never several rows |
+| `skip_rows` | `0` | How many lines stand above the header. A blank one counts, and a quote in one means nothing |
+| `encoding` | `utf-8` | `utf-8`, `utf-16` or `latin-1`. Any other is refused |
+
+There is no key for comments, for the longest line or for trimming. A file whose name ends in `.gz` or `.zst`, in any case, is decompressed as it is read.
+
+#### Finding a column in a CSV file
+
+| Key of an entry | Rule |
+|---|---|
+| `header` | What the column's header reads, where that is not its name: a text, a pattern, or a list of either. `*` is any run of characters, `?` is one, and `~` before `*`, `?` or `~` makes it that character. Case, spaces, line breaks, `-` and `/` count for as little as they do in a name |
+| `column` | The column's place in the file, from 1. Beside a header, both must hold |
+| `optional` | `true`: a file may lack the column, which is then NULL |
+
+- **`column` says which of two columns of one name is meant,** and reads a column that has no header. Where the column at that place has another header, the pipeline run fails.
+- **With `header_rows: 0` every entry of a column of the data needs `column`,** and none may give `header`.
+- **`optional` covers a column that is not there,** not one that has moved: a header found at another place than `column` says fails all the same.
+
+#### Files that are odd, and files that fail
+
+These are read:
+
+- a byte-order mark, which is dropped;
+- lines that end in LF or in CRLF, and any line break, delimiter or doubled quote inside quotes;
+- blank lines, which are passed over and not counted as records. In a file of one column a line with no value is a blank line; write `""` for an empty text;
+- empty fields past the last header, which are passed over;
+- spaces around a quoted value, which are not part of it. Spaces in a value with no quotes are;
+- a header and no rows, which is a good file of no rows. So is a file of no bytes under `header_rows: 0`.
+
+These fail the pipeline run with the target untouched. The error names the data file and, where the fault is in one, the record, counted from 1 below the header:
+
+- a record with more or fewer fields than the header, or than the first record where there is no header;
+- a quote that is never closed, and text after a closing quote;
+- a byte that is not in the declared encoding, also in a column you do not load. Latin-1 has nothing at `0x80` to `0x9f`, so a file in Windows-1252 fails at its first euro sign or curly quote: have it written as UTF-8;
+- a file that mixes LF and CRLF outside quotes;
+- a UTF-16 file with the high byte of each character first (big-endian) and no byte-order mark. With the mark it is read;
+- a file of no bytes that should have a header, and one with fewer lines than `skip_rows`;
+- a compressed file that is damaged or cut short;
+- a record of more than 2,000,000 bytes.
+
+No key drops, pads or sets aside such a record. A CSV file with no compression that was cut short at the end of a line cannot be told from a whole one.
 
 ### How a column's values are written
 
@@ -853,6 +955,7 @@ strategy: append
 - **A sheet named exactly is read even when hidden.** A pattern passes over hidden sheets, chart sheets and macro sheets, and must fit exactly one of the rest: none or two fails the pipeline run, listing the workbook's sheets. Naming a chart sheet or a macro sheet fails as not a sheet a pipeline can read.
 - **The header is the first row that holds every listed column that is not optional,** each found by its header's name as [a CSV column is](#files). Rows above it, titles and notes, are passed over. Where no row holds them all, the pipeline run fails, naming the columns that are lost and the row nearest to a header. Only a cell of text can be a header.
 - **Blank rows are dropped unasked, and so is the header where it is repeated,** as a sheet laid out for printing repeats it. A row is blank when every listed column is blank in it, and a cell is blank when it is not there or holds empty text or only spaces. A note beside the table does not make a blank row a row of data.
+- **A row can take the name of its sheet and its own row number on it,** as [file columns](#file-columns): an entry with `from: sheet_name` or `from: row_number`. A header of the sheet that is the name of a file column of the pipeline fails the pipeline run.
 - **A hidden row, a row a filter has hidden and a hidden column are loaded.** How a sheet is shown is not what it holds.
 - **The rows dropped are counted** on each file's log line, in all and for each rule: `blank`, `repeated_header` and `drop_rows: <text>` for each text. Rows above the header and below the table's end are not counted.
 
@@ -877,14 +980,14 @@ A cell holds a stored value of a kind, and scoot converts that, not what the cel
 
 ### The report of values that do not fit
 
-A pipeline run converts every column of every file of the file set before it fails, so one run tells you all of it. For each column it gives how many values did not fit and the first five in the order of the files, each by its data file, its record, the value and the reason. Records are counted from 1 below each file's header.
+A pipeline run converts every column of every file of the file set before it fails, so one run tells you all of it. For each column it gives how many values did not fit and the first five in the order of the files, each by its data file, its record, the value and the reason. Records are counted from 1 below each file's header, or from the file's first record under `header_rows: 0`.
 
 ```
 3 values of the 2 data files read do not fit the types their columns declare. net: 2 values do not fit decimal(18,2). sales-11.csv, record 42: "1,204.50" is not a number written as digits, with a sign before them, one point and an exponent at most; declare thousands_mark: ",". sales-12.csv, record 7: "(9.00)" is in brackets; declare negative: [brackets]. ordered_on: 1 value does not fit date. sales-11.csv, record 3: "03/04/2026" is not ISO text, as 2026-12-27, 2026-12-27 14:05:00 and 14:05 are; declare formats: ["d/M/yyyy"] or formats: ["M/d/yyyy"].
 ```
 
 - **Where a key would have made the value fit, the message names it,** after `declare`. Scoot finds it by reading the value again with the key, so a key is named only when it works. Where two would, both are named with `or` between them, and which is right is yours to say: `03/04/2026` is a day in March or in April.
-- **A value longer than its column, or outside its type's range, is reported here** with the rest, and so is a NULL in a column declared `nullable: false`: an empty value, a null word, or a value of spaces. The check before writing cannot name a record, so these are found while the file is read.
+- **A value longer than its column, or outside its type's range, is reported here** with the rest, and so is a NULL in a column declared `nullable: false`: an empty value, a null word, a value of spaces, or every record of a file that lacks the column where it is `optional`. The check before writing cannot name a record, so these are found while the file is read.
 
 A value of a workbook is named by its data file, its sheet and its cell: `branch-sales-11.xlsx, sheet "Sales Nov-26", H42: "five" is not a number`. A row without a column of `every_row_has` is named by its row number and the column only, the first five of them, since such a row is often a total.
 
