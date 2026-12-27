@@ -571,7 +571,7 @@ Use a read-only account that is not an SSAS administrator. The minimum grant is,
 
 A pipeline on an SSAS source takes step 1's keys with these differences. `table` is an error: an SSAS source has no source objects. `query` or `query_file` (exactly one) is sent as written; a `query_file` ends `.dax` or `.mdx`. `language` is `dax` or `mdx`: with a `query_file` and no `language` it is the file's extension, with both they must agree, and with an inline `query` it is required. `rename` maps a server column name to a target name. `time_limit_minutes` overrides the source's.
 
-**A sweep has nothing to do on an SSAS source.** No pipeline there can declare a `watermark`, so each run reads all that its statement returns and no row is later than an overlap. Under `--sweep` such a pipeline runs as on any run, and `plan` and the log say that the sweep has no effect on it.
+**A sweep has nothing to do on an SSAS source.** No pipeline there can declare a `watermark`, so each run reads all that its statement returns and no row is later than an overlap. Under `--sweep` such a pipeline runs as on any run, and `plan` and the log say that the sweep has no effect on it. To read only recent periods there, use `group_replace` with [`chunks`](#chunks).
 
 ```yaml
 # pipelines/finance/fact_sales.yaml

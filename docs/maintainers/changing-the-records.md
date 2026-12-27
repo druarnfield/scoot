@@ -51,9 +51,11 @@ A migration is a fixed list of T-SQL statements. `run` alone applies the missing
 | 1 | The four tables of v0.1.0 | Closed |
 | 2 | The records foundation (#265): what a pipeline run declares and reads, the definition history, the run record's indexes | Closed |
 | 3 | Merge past a watermark (#286): the load state, a merge's key, what it read and how late its rows were, whether a reread was asked for | Closed |
-| 4 | Sweep (#321): whether a sweep was asked for, on `runs`, and on `pipeline_runs` the rows compared, missing, different and no longer at the source, the number of ranges, and how long the key read and the comparison took | **Open**, until the last ticket of #321 |
+| 4 | Sweep (#321): whether a sweep was asked for, on `runs`, and on `pipeline_runs` the rows compared, missing, different and no longer at the source, the number of ranges, and how long the key read and the comparison took | Closed |
 
-**Migration 4 adds columns only:** one with a default, six that are nullable. It builds no index, adds no kind and no format, and adds no name stored as a value. Its values only inform, so no run reads one back. While it is open, a change to scoot's records joins it, and the rule above holds: no build of `main` runs against a real environment.
+**Every one of them is closed,** so the next change to scoot's records starts migration 5, which is open until its own checksum is recorded.
+
+**Migration 4 adds columns only:** one with a default, six that are nullable. It builds no index, adds no kind and no format, and adds no name stored as a value. Its values only inform, so no run reads one back.
 
 ## The fingerprint of the declaration
 
