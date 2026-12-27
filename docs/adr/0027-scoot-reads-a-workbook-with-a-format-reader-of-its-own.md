@@ -1,0 +1,39 @@
+# Scoot reads a workbook with a format reader of its own
+
+The Excel format reader was to be excelize. Scoot instead reads `.xlsx` and `.xlsm` workbooks with Go code of its own, from the zip to the cell, decryption included, and excelize is not in the binary. Where ADR 0020 says excelize, read "the Excel format reader"; its argument, that Excel is read in Go, stands.
+
+ADR 0026 lists what the format reader must give for each cell: its stored value, its kind, its number format, the workbook's date system and its address. The choices were judged against that list first.
+
+- **excelize as released does not give the list.** Its row iterator returns a stored value and no kind or number format, so text that reads `TRUE` or `#N/A` cannot be told from a boolean or an error cell. The call that gives a cell's kind loads the sheet whole: 700 MB to 4.7 GB for a sheet of 300,000 rows by 30 columns.
+- **A changed copy of excelize, held in the repo as ADR 0019 holds the drivers,** could give the list. Scoot would also have to mend three faults that were measured: a cell whose attributes will not parse is dropped with no error, a sheet cut short reads short with no error, and the right password is refused on a workbook encrypted by Excel for Mac. It would keep excelize's speed and temp disk, and scoot would carry changes to a large library kept mostly by one person.
+- **A reader of scoot's own** has the whole list in the attributes it already reads. A rough one read the 300,000 by 30 sheet in about 8 seconds against 67 for excelize's iterator, and a real workbook of 541,910 rows in 3.6 seconds against 30 to 35, with no temp disk against about 400 MB. It returned no wrong number on 27 public workbooks saved by Excel, but was not fit for files in general: ten faults were listed and none was mended.
+
+The second choice has scoot own a reader anyway, the slower one and somebody else's. Scoot takes the third.
+
+## What scoot owns
+
+- **The container.** `archive/zip`, the workbook part found through the package's relationships, part names matched whatever their case.
+- **The workbook's parts.** Sheet names and whether each is hidden, defined names, the date system, number formats from the styles, the shared strings (held in memory), Excel tables, merged cells, hidden rows and columns.
+- **The sheet's cells,** through a tokenizer written by hand for the XML that spreadsheet writers emit. It is the source of the speed: the same reader on `encoding/xml` was 2.6 times excelize on a generated sheet and little faster than it on a real one. The tokenizer sits behind one seam, and a reading through `encoding/xml` is kept in the tests only.
+- **Decryption,** of the standard and agile schemes, written from Microsoft's published format on Go's own crypto. The decrypted workbook is held in memory and never written to disk. With no password declared, scoot tries the fixed password under which Excel encrypts a workbook that opens without a prompt.
+
+Turned down for decryption: calling excelize's exported `Decrypt` alone. It would bring the whole library into the binary for one function and keep the Excel for Mac fault, whose message says the password is wrong.
+
+## How it is proved
+
+- **In the pull-request suite:** the generated messy workbooks, and a small generated workbook for every fault found in a real file. Each is read by the tokenizer and through `encoding/xml`, and the two must agree.
+- **Outside it,** because it needs the network and about three and a half minutes: 44 public files, fetched against checksums and never committed, compared cell by cell with a parser that shares no code with any Go reader. excelize may be read beside them as one more opinion, from a Go module of its own, so scoot's `go.mod` never names it. The Excel format does not ship until this comparison passes on every file.
+
+## Consequences
+
+- **Nothing is read short and nothing is skipped.** A zip entry whose checksum does not match, a sheet that ends before `</sheetData>`, XML the tokenizer cannot follow, a cell whose attributes will not parse and a shared string index past the end of the table each fail the pipeline run, naming the data file and the part, before a row reaches the extract table.
+- **A workbook that unpacks past a fixed limit is refused** with a message that gives the limit: one on the shared strings' total size and one on a sheet part's unpacked size, both set well above the design size when the reader is built. No key raises them at first.
+- **A cell of empty text is told from a cell that is not there,** which excelize's iterator cannot do. For a blank row, `ends_at_blank_row`, `fill_down` and `every_row_has`, a cell of empty text or of spaces only is blank. As a value it follows ADR 0026's rule for a cell of spaces: empty text in a text column, NULL in any other. A formula with no saved value is neither, and fails as ADR 0026 says.
+- **Strict Open XML is read.** There a cell may be of kind date and hold ISO text; that text is its stored value and a date column takes it.
+- **An `.xlsm` workbook is read and its macros are never opened.** A chart sheet or macro sheet is not a sheet a pipeline can read: a sheet pattern passes over it, and naming one fails.
+- **Workbooks from other writers are read to the standard,** but the proof covers only the files in the set, which were saved by Excel but for a few.
+- **There is a speed floor for a sheet of design size,** measured from opening the workbook to its last row in the extract table. Its figure is set when the reader and ADR 0026's conversion first run together, since the conversion's cost is not measured.
+- **The build order:** the reader first, as a package behind one interface and proved alone; then the conversion; decryption last. Until decryption is built an encrypted workbook fails with a message that says it is encrypted.
+- **Scoot must keep right** what a library kept for it: the tokenizer, shared strings with rich text and phonetic runs, `_x000D_` escapes, line endings, namespace prefixes, both date systems, and decryption, which has only small encrypted workbooks to be proved on.
+
+**What reopens this:** a class of real workbook the reader gets wrong that the real-file comparison cannot be made to catch.
