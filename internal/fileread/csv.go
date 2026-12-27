@@ -1,69 +1,36 @@
 package fileread
 
 import (
-	"bufio"
-	"bytes"
 	"context"
-	"encoding/csv"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/druarnfield/scoot/internal/conversion"
 	"github.com/druarnfield/scoot/internal/duck"
+	"github.com/druarnfield/scoot/internal/numtext"
 	"github.com/druarnfield/scoot/internal/sqltext"
 	"github.com/druarnfield/scoot/internal/tablefunc"
 )
 
 // The CSV format reader (ADR 0025). DuckDB reads every field as text, with
-// nothing sniffed: the delimiter, the quote and the columns are all given.
-// Its declared columns go by position and never look at the header, so the
-// header is read first, here, and each listed column found in it.
+// nothing sniffed: the dialect and the columns are all given. Its declared
+// columns go by position and never look at the header, so the header is read
+// first, by scoot's own scan of the file, and each listed column found in
+// it. The scan then goes on beside DuckDB's read to the file's end: it says
+// which record is malformed, and holds DuckDB to its count of them (#402).
 //
 // The rows cross in batches both ways (#430). DuckDB's text is taken a chunk
 // at a time and read where DuckDB holds it; each chunk is converted into one
 // batch of the table function, several chunks at once on goroutines of
 // their own; and the batches are handed to DuckDB in the order of the
 // chunks, which is the order of the file's records.
-
-// csvOptions are the settings of every read: a comma, a double quote that
-// is doubled to write one, and no compression. An empty value with no quotes
-// is NULL and a quoted one is empty text.
-const csvOptions = `auto_detect = false, header = true, delim = ',', quote = '"', escape = '"', ` +
-	`nullstr = '', allow_quoted_nulls = false, compression = 'none'`
-
-// csvHeader reads a data file's first record.
-func csvHeader(file DataFile) ([]string, error) {
-	f, err := os.Open(file.Path)
-	if err != nil {
-		return nil, fmt.Errorf("the data file %s could not be opened: %w", file.Name, pathless(err))
-	}
-	defer f.Close()
-	in := bufio.NewReader(f)
-	// A UTF-8 byte-order mark is dropped.
-	if mark, _ := in.Peek(3); bytes.Equal(mark, []byte("\xef\xbb\xbf")) {
-		_, _ = in.Discard(3)
-	}
-	r := csv.NewReader(in)
-	r.FieldsPerRecord = -1
-	header, err := r.Read()
-	switch {
-	case errors.Is(err, io.EOF):
-		return nil, fmt.Errorf("the data file %s holds no bytes, and so no header: a CSV file's first record names its columns", file.Name)
-	case err != nil:
-		var parse *csv.ParseError
-		if errors.As(err, &parse) {
-			err = parse.Err
-		}
-		return nil, fmt.Errorf("the header of the data file %s could not be read: %w", file.Name, pathless(err))
-	}
-	return header, nil
-}
 
 // pathless is an error of the file system without the path it holds: a
 // message names the data file by its name under the root.
@@ -98,16 +65,43 @@ type csvReader struct {
 type chunk struct {
 	text *duck.TextChunk
 	// file is the data file's name, places where each of its columns is in
-	// the text, and first the number of its first record.
+	// the text, or absent, and first the number of its first record: 0 is
+	// the header's.
 	file   string
 	places []int
 	first  int64
+	// alone says the file has one column, so that a row with no value in it
+	// is a blank line and no record.
+	alone bool
 
 	// done is closed when the chunk is converted: batch holds its rows and
 	// misfits what did not fit of each column.
 	done    chan struct{}
 	batch   *tablefunc.Batch
 	misfits []conversion.Misfits
+}
+
+// isBlank says that a row of DuckDB's is a blank line. DuckDB passes over one
+// itself, but in a file of one column gives a row with no value for it.
+func (c *chunk) isBlank(row int) bool {
+	if !c.alone {
+		return false
+	}
+	_, there := c.text.Column(0).At(row)
+	return !there
+}
+
+// records is how many records the chunk holds, the header one of them.
+func (c *chunk) records() int64 {
+	n := int64(c.text.Rows())
+	if c.alone {
+		for row := range c.text.Rows() {
+			if c.isBlank(row) {
+				n--
+			}
+		}
+	}
+	return n
 }
 
 // errStopped is why a read ends when DuckDB wants no more of its rows.
@@ -151,12 +145,23 @@ func (r *csvReader) convert(to *tablefunc.Batches, columns []*conversion.Column)
 		for i, column := range columns {
 			column.NextBatch()
 			column.From(c.file)
-			text[i] = c.text.Column(c.places[i])
+			if c.places[i] != absent {
+				text[i] = c.text.Column(c.places[i])
+			}
 		}
+		record := c.first - 1
 		for row := range c.text.Rows() {
-			at := conversion.Place{Record: c.first + int64(row)}
+			if c.isBlank(row) {
+				continue
+			}
+			if record++; record == 0 {
+				continue // the header
+			}
+			at := conversion.Place{Record: record}
 			for i, column := range columns {
-				if field, there := text[i].At(row); there {
+				if c.places[i] == absent {
+					column.Null()
+				} else if field, there := text[i].At(row); there {
 					column.Field(field, at)
 				} else {
 					column.Null()
@@ -180,44 +185,13 @@ func (r *csvReader) file(to *tablefunc.Batches, file DataFile) error {
 	if r.ctx.Err() != nil {
 		return context.Cause(r.ctx)
 	}
-	header, err := csvHeader(file)
-	if err != nil {
-		return err
-	}
-	places, err := match(file.Name, r.read.Columns, header)
-	if err != nil {
-		return err
-	}
-	all := make([]string, len(header))
-	for i := range header {
-		all[i] = fmt.Sprintf("'c%d': 'VARCHAR'", i)
-	}
-	// Each column of the file is selected once, wherever the listed columns
-	// that are found in it stand.
-	var selected []string
-	selectedAt := map[int]int{}
-	chunkPlaces := make([]int, len(places))
-	for i, at := range places {
-		if _, found := selectedAt[at]; !found {
-			selectedAt[at] = len(selected)
-			selected = append(selected, fmt.Sprintf("c%d", at))
-		}
-		chunkPlaces[i] = selectedAt[at]
-	}
-	statement := fmt.Sprintf("SELECT %s FROM read_csv(%s, %s, columns = {%s})",
-		strings.Join(selected, ", "), sqltext.String(file.Path), csvOptions, strings.Join(all, ", "))
-	duck.Trace(r.ctx, statement)
-
 	started := time.Now()
-	var records int64
-	err = r.db.ReadText(r.ctx, statement, func(text *duck.TextRows) error {
-		return r.records(to, text, file.Name, chunkPlaces, &records)
-	})
+	records, err := r.fileRecords(to, file)
 	switch {
 	case r.ctx.Err() != nil:
 		return context.Cause(r.ctx)
 	case err != nil:
-		return failed(file, records, err)
+		return fmt.Errorf("the data file %s %w", file.Name, err)
 	}
 	if r.read.FileFinished != nil {
 		r.read.FileFinished(Finished{File: file.Name, Rows: records, Bytes: file.Size, Took: time.Since(started)})
@@ -225,36 +199,198 @@ func (r *csvReader) file(to *tablefunc.Batches, file DataFile) error {
 	return nil
 }
 
+// fileRecords reads the records of one data file, and says how many. Its
+// error is worded to follow the file's name.
+func (r *csvReader) fileRecords(to *tablefunc.Batches, file DataFile) (int64, error) {
+	dialect := r.read.CSV.filled()
+	scan, err := openScan(r.ctx, file, dialect)
+	if err != nil {
+		return 0, err
+	}
+	defer scan.close()
+	first, noBytes, err := scan.first()
+	switch {
+	case errors.Is(err, errNoRecord) && dialect.NoHeader:
+		return 0, nil
+	case errors.Is(err, errNoRecord) && noBytes:
+		return 0, errors.New("holds no bytes, and so no header: a CSV file's first record names its columns")
+	case errors.Is(err, errNoRecord):
+		return 0, errors.New("holds no record, and so no header: a CSV file's first record names its columns")
+	case err != nil:
+		return 0, err
+	}
+	places, width, err := r.places(first)
+	if err != nil {
+		return 0, err
+	}
+	statement, places, drop, err := r.statement(file, dialect, scan.text.bigEndian || scan.skippedQuote, places, width)
+	if err != nil {
+		return 0, err
+	}
+	defer drop()
+	duck.Trace(r.ctx, statement)
+
+	// The scan and DuckDB read the file side by side. A malformed record
+	// stops DuckDB; a failure of DuckDB's waits for the scan, which says
+	// what of the file is wrong.
+	ctx, cancel := context.WithCancelCause(r.ctx)
+	defer cancel(nil)
+	scanned := make(chan error, 1)
+	go func() {
+		err := scan.rest(ctx, width)
+		if err != nil {
+			cancel(err)
+		}
+		scanned <- err
+	}()
+	var records int64
+	err = r.db.ReadText(ctx, statement, func(text *duck.TextRows) error {
+		return r.records(ctx, to, text, &chunk{file: file.Name, places: places, first: scan.firstRow(), alone: width == 1}, &records)
+	})
+	malformed := <-scanned
+	switch {
+	case malformed != nil:
+		return 0, malformed
+	case err != nil:
+		return 0, refused(file, scan, err)
+	case records != scan.records:
+		return 0, fmt.Errorf("could not be read faithfully: it holds %s, and DuckDB read %d", numtext.Count(scan.records, "record"), records)
+	}
+	return records, nil
+}
+
+// places are where the listed columns are in a data file, by its first
+// record, and how many fields each of its records has. Empty fields at the
+// end of a header name nothing, so a record need not have them, unless a
+// column is found there by its position.
+func (r *csvReader) places(first []field) (places []int, width int, err error) {
+	if r.read.CSV.NoHeader {
+		places, err = matchPlaces(r.read.Columns, len(first))
+		return places, len(first), err
+	}
+	if places, err = match(r.read.Columns, first); err != nil {
+		return nil, 0, err
+	}
+	for width = len(first); width > 1 && first[width-1].empty && !slices.Contains(places, width-1); {
+		width--
+	}
+	return places, width, nil
+}
+
+// statement is the query that reads a data file's rows as text, with where
+// each listed column is in its result. rewrite says that DuckDB would read
+// the file wrongly as it stands: it is given a copy in UTF-8 that starts at
+// the first record, which drop removes.
+func (r *csvReader) statement(file DataFile, dialect Dialect, rewrite bool, places []int, width int) (statement string, at []int, drop func(), err error) {
+	path, compressed, drop := file.Path, compression(file.Name), func() {}
+	if rewrite {
+		if path, err = r.rewritten(file, dialect); err != nil {
+			return "", nil, nil, err
+		}
+		drop = func() { os.Remove(path) }
+		dialect.Encoding, dialect.SkipRows, compressed = EncodingUTF8, 0, "none"
+	}
+	all := make([]string, width)
+	for i := range all {
+		all[i] = fmt.Sprintf("'c%d': 'VARCHAR'", i)
+	}
+	// Each column of the file is selected once, wherever the listed columns
+	// that are found in it stand.
+	var selected []string
+	selectedAt := map[int]int{absent: absent}
+	at = make([]int, len(places))
+	for i, place := range places {
+		if _, found := selectedAt[place]; !found {
+			selectedAt[place] = len(selected)
+			selected = append(selected, fmt.Sprintf("c%d", place))
+		}
+		at[i] = selectedAt[place]
+	}
+	if selected == nil {
+		// The file lacks every column, each optional, and has its rows still.
+		selected = []string{"c0"}
+	}
+	return fmt.Sprintf("SELECT %s FROM read_csv(%s, %s, columns = {%s})",
+		strings.Join(selected, ", "), sqltext.String(path), dialect.options(compressed), strings.Join(all, ", ")), at, drop, nil
+}
+
+// rewritten writes a data file's text, from below the lines skip_rows passes
+// over, as UTF-8 into DuckDB's temp directory, and returns its path. It ends
+// where a byte is not in the file's encoding, which the scan of the file
+// itself reports.
+func (r *csvReader) rewritten(file DataFile, dialect Dialect) (path string, err error) {
+	dir, err := r.db.TempDir(r.ctx)
+	if err != nil {
+		return "", err
+	}
+	in, err := openScan(r.ctx, file, dialect)
+	if err != nil {
+		return "", err
+	}
+	defer in.close()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", fmt.Errorf("could not be copied for DuckDB to read: %w", err)
+	}
+	out, err := os.CreateTemp(dir, "scoot-csv-*.csv")
+	if err != nil {
+		return "", fmt.Errorf("could not be copied for DuckDB to read: %w", err)
+	}
+	_, err = io.Copy(out, untilDone{r.ctx, in.unread()})
+	if errors.As(err, new(errEncoding)) || errors.As(err, new(errDamaged)) {
+		err = nil
+	}
+	if err = errors.Join(err, out.Close()); err != nil {
+		os.Remove(out.Name())
+		return "", fmt.Errorf("could not be copied for DuckDB to read: %w", err)
+	}
+	return out.Name(), nil
+}
+
+// untilDone reads until its context ends.
+type untilDone struct {
+	ctx  context.Context
+	from io.Reader
+}
+
+func (u untilDone) Read(p []byte) (int, error) {
+	if u.ctx.Err() != nil {
+		return 0, context.Cause(u.ctx)
+	}
+	return u.from.Read(p)
+}
+
 // records reads the records of the open file from DuckDB's text. One
 // goroutine takes the chunks and gives each to the goroutines that convert;
 // this one hands the batches over in the order the chunks were taken, and
 // counts into records those it has handed over. It returns when every chunk
 // taken is converted, so none of DuckDB's text is held afterwards.
-func (r *csvReader) records(to *tablefunc.Batches, text *duck.TextRows, file string, places []int, records *int64) error {
+//
+// Every chunk is as like says, but for its rows and the number of its first.
+func (r *csvReader) records(ctx context.Context, to *tablefunc.Batches, text *duck.TextRows, like *chunk, records *int64) error {
 	// taken holds the chunks in their order. Its length bounds how far the
 	// taking runs ahead of DuckDB, and so the chunks and batches held here.
 	taken := make(chan *chunk, r.converting)
 	var takeErr error
 	go func() {
 		defer close(taken)
-		first := int64(1)
+		first := like.first
 		for {
 			rows, err := text.Next()
 			if rows == nil {
 				takeErr = err
 				return
 			}
-			c := &chunk{text: rows, file: file, places: places, first: first, done: make(chan struct{})}
-			first += int64(rows.Rows())
+			c := &chunk{text: rows, file: like.file, places: like.places, first: first, alone: like.alone, done: make(chan struct{})}
+			first += c.records()
 			select {
 			case r.work <- c:
 				// A goroutine has the chunk and will convert it, so this
 				// may wait for room: the batches before it are handed
 				// over below whatever happens.
 				taken <- c
-			case <-r.ctx.Done():
+			case <-ctx.Done():
 				rows.Close()
-				takeErr = context.Cause(r.ctx)
+				takeErr = context.Cause(ctx)
 				return
 			}
 		}
@@ -276,15 +412,21 @@ func (r *csvReader) records(to *tablefunc.Batches, text *duck.TextRows, file str
 	return takeErr
 }
 
-// failed is DuckDB's error of a data file, by the file's name.
-func failed(file DataFile, records int64, err error) error {
-	text := strings.ReplaceAll(err.Error(), file.Path, file.Name)
-	// What follows advises settings of DuckDB's, which scoot does not have.
-	if at := strings.Index(text, "Possible fixes"); at >= 0 {
-		text = text[:at]
+// refused is DuckDB's error of a data file in which the scan found nothing
+// malformed.
+func refused(file DataFile, scan *scan, err error) error {
+	text := err.Error()
+	if strings.Contains(text, "Maximum line size") {
+		return fmt.Errorf("could not be read: record %d holds %s, and a record may hold 2,000,000 at most",
+			scan.longestAt, numtext.Count(scan.longest, "byte"))
 	}
-	text = strings.Join(strings.Fields(text), " ")
-	return fmt.Errorf("the data file %s could not be read after record %d: %s", file.Name, records, text)
+	// DuckDB's text goes on with the row itself, which is not for a log, and
+	// with settings of its own to try, which scoot does not have.
+	for _, from := range []string{"Original Line", "Possible fixes"} {
+		text, _, _ = strings.Cut(text, from)
+	}
+	text = strings.Join(strings.Fields(strings.ReplaceAll(text, file.Path, file.Name)), " ")
+	return fmt.Errorf("could not be read: scoot finds nothing malformed in it, and DuckDB refuses it: %s", text)
 }
 
 // convertingOn is how many goroutines convert a file's records: as many as

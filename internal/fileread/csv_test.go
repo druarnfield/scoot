@@ -288,14 +288,14 @@ func TestAFileOfNoBytesFailsByName(t *testing.T) {
 
 func TestARowWithTooFewOrTooManyFieldsFailsNamingTheDataFile(t *testing.T) {
 	db := duckDB(t)
-	for name, content := range map[string]string{"too few": "a,b\n1,2\n3\n", "too many": "a,b\n1,2\n3,4,5\n"} {
-		file := dataFile(t, "orders.csv", content)
+	for name, tc := range map[string]struct{ content, want string }{
+		"too few":  {"a,b\n1,2\n3\n", "record 2 has 1 field, and its header names 2 columns"},
+		"too many": {"a,b\n1,2\n3,4,5\n", "record 2 has 3 fields, and its header names 2 columns"},
+	} {
+		file := dataFile(t, "orders.csv", tc.content)
 		_, err := fileread.Read{Format: "csv", Files: []fileread.DataFile{file}, Columns: columns("a int", "b int")}.Into(context.Background(), db, "orders")
-		if err == nil || !strings.Contains(err.Error(), "the data file orders.csv could not be read") || !strings.Contains(err.Error(), "Expected Number of Columns: 2") {
-			t.Errorf("%s: got %v, want an error that names orders.csv and says 2 columns were expected", name, err)
-		}
-		if strings.Contains(fmt.Sprint(err), "ignore_errors") {
-			t.Errorf("%s: the error advises a setting scoot does not have: %v", name, err)
+		if want := "the data file orders.csv could not be read: " + tc.want; err == nil || err.Error() != want {
+			t.Errorf("%s: got %v, want %s", name, err, want)
 		}
 		if tableExists(t, db, "orders") {
 			t.Errorf("%s: the extract table was left", name)

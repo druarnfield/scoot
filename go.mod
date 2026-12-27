@@ -17,6 +17,9 @@ require (
 	// there, or move the scan to what replaces it.
 	github.com/duckdb/duckdb-go-bindings v0.20001.0
 	github.com/duckdb/duckdb-go/v2 v2.20001.0
+	// klauspost/compress decompresses a .zst data file for scoot's own scan of
+	// it (internal/fileread); the standard library has no zstd.
+	github.com/klauspost/compress v1.19.2
 	github.com/microsoft/go-mssqldb v1.12.0
 	github.com/sijms/go-ora/v3 v3.0.2-0.20261219212846-827975e1f242
 	go.yaml.in/yaml/v4 v4.0.0
@@ -31,7 +34,6 @@ require (
 	github.com/golang-sql/sqlexp v0.1.0 // indirect
 	github.com/google/flatbuffers v25.12.19+incompatible // indirect
 	github.com/google/uuid v1.6.0 // indirect
-	github.com/klauspost/compress v1.19.2 // indirect
 	github.com/klauspost/cpuid/v2 v2.4.2 // indirect
 	github.com/pierrec/lz4/v4 v4.1.33 // indirect
 	github.com/shopspring/decimal v1.4.0 // indirect

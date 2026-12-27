@@ -37,6 +37,15 @@ type Column struct {
 	// list of types scoot can write.
 	Type     string
 	Nullable bool
+
+	// Header, when given, is what its header reads in place of Name: a text
+	// or a pattern (headerFits), any one of them.
+	Header []string
+	// Position is the column's place in the file, from 1, or 0 where its
+	// entry gives none. With a header, both must hold.
+	Position int
+	// Optional says that a file may lack the column, which is then NULL.
+	Optional bool
 }
 
 // DataFile is one data file of a file set.
@@ -67,6 +76,8 @@ type Read struct {
 	Columns []Column
 	// Files are the file set, in the order they are read.
 	Files []DataFile
+	// CSV is how a CSV file is written; its zero value is every default.
+	CSV Dialect
 	// FileFinished, when set, is told of each data file read to its end. It
 	// is called from another goroutine than Into's, one call at a time.
 	FileFinished func(Finished)
