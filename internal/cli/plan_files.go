@@ -72,7 +72,7 @@ func planFilesRead(pipelines []engine.PipelinePlan) string {
 		}
 		appends = appends || readsFiles(p) && p.Strategy == strategyAppend
 	}
-	const cannot = "it cannot show a header that lacks a column or a value that does not fit.\n"
+	const cannot = "it cannot show a header that lacks a column or a value that does not fit: scoot preview PIPELINE does.\n"
 	var said string
 	switch read {
 	case 0:

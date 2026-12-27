@@ -547,6 +547,11 @@ func (c cancelled) Read(p []byte) (int, error) {
 
 // readRows has the format's reader read one data file into a new table.
 func (l *listedFiles) readRows(ctx context.Context, f ListedFile, duckTable string) (int64, error) {
+	return l.readerOf(f).Into(ctx, l.source.db, duckTable)
+}
+
+// readerOf is the read of one data file.
+func (l *listedFiles) readerOf(f ListedFile) fileread.Read {
 	read := fileread.Read{
 		Format: l.query.Format, CSV: l.query.CSV, Block: l.query.Block,
 		Files: []fileread.DataFile{{Name: f.Name, Path: l.source.path(f.Name), Size: f.Size}},
@@ -560,7 +565,7 @@ func (l *listedFiles) readRows(ctx context.Context, f ListedFile, duckTable stri
 			finished(FileRead{Name: f.File, Rows: f.Rows, Bytes: f.Bytes, Took: f.Took})
 		}
 	}
-	return read.Into(ctx, l.source.db, duckTable)
+	return read
 }
 
 // listedColumns are the columns of the data the pipeline lists, as the

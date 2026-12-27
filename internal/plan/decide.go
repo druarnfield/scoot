@@ -629,6 +629,19 @@ func ambiguousName(source string, files Files) Decision {
 		files.Unclear.Name, source, files.Pattern, others, reading(files.Unclear.One), reading(files.Unclear.Other))
 }
 
+// NameProblems are what a run of a pipeline that reads data files fails on
+// for the names of its matching files alone, in the words of the block.
+func NameProblems(source string, files Files) []string {
+	var out []string
+	if files.Unclear != nil {
+		out = append(out, ambiguousName(source, files).Block.Message)
+	}
+	if files.Misnamed > 0 {
+		out = append(out, invalidNamePart(source, files).Block.Message)
+	}
+	return out
+}
+
 // invalidNamePart names the first data files whose name parts do not fit their
 // types, each with the text, and counts the others. Every matching file is
 // held to it, a loaded file too: a file is never lost in silence for its name.
