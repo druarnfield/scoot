@@ -42,9 +42,12 @@ type Event struct {
 	Rows       *int64 `json:"rows"`
 	DurationMS *int64 `json:"duration_ms"`
 	// File is the data file a file_finished event is of, by its name under
-	// its source's root, and Bytes its size.
+	// its source's root, and Bytes its size. Of a files_fetched event Bytes
+	// is the size of the files it fetched together.
 	File  *string `json:"file"`
 	Bytes *int64  `json:"bytes"`
+	// Files is how many data files a files_fetched event is of.
+	Files *int64 `json:"files"`
 	// Outcome is a pipeline run's or a run's outcome.
 	Outcome *Outcome `json:"outcome"`
 	// Error is why a pipeline run failed.
@@ -79,6 +82,10 @@ const (
 	// EventFileFinished is one data file of a file set that was read to its
 	// end: its name, its rows, its bytes and its duration.
 	EventFileFinished EventKind = "file_finished"
+	// EventFilesFetched is the fetch of a file set from a source whose data
+	// files are not on scoot's machine, once it is whole: how many files,
+	// their bytes and its duration, which is part of the extract stage's.
+	EventFilesFetched EventKind = "files_fetched"
 )
 
 // Stage is one of the four stages of a pipeline run.

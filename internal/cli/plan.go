@@ -86,8 +86,13 @@ var actionText = map[engine.Action]string{
 // sourceTypeSSAS is the source_type of a pipeline that reads an SSAS source.
 const sourceTypeSSAS = "ssas"
 
-// fileSourceTypes are the source_type of a pipeline that reads data files.
-var fileSourceTypes = []string{"local", "sftp"}
+// fileSourceTypes are the source_type of a pipeline that reads data files,
+// and fetchedSourceTypes those of them whose data files are not on scoot's
+// machine: they are fetched, where a local file is read where it is.
+var (
+	fileSourceTypes    = []string{"local", "sftp"}
+	fetchedSourceTypes = []string{"sftp"}
+)
 
 // readsFiles says a plan's pipeline reads data files. One whose source could
 // not be listed has no files, and reads them all the same.

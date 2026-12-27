@@ -99,10 +99,10 @@ func TestAFailureToConnectNamesItsStep(t *testing.T) {
 			[]string{"could not reach " + server.Host + ":1", "connection refused"}},
 		{"a host key that is not the server's", func(c *sftpsource.Config) { c.HostKeys = []string{other} }, sftpsource.PartHostKey, false,
 			// The key the server presented, whole, and its type.
-			[]string{"is not the key given as host_key", "the server presented " + sftptest.HostKey(t, "ed25519")[:60], "a key of type ssh-ed25519"}},
+			[]string{"is not the key given as host_key", "the server presented " + sftptest.HostKey(t, "ed25519") + ",", "a key of type ssh-ed25519"}},
 		{"a known_hosts file with another key for the server", func(c *sftpsource.Config) {
 			c.HostKeys, c.KnownHosts = nil, knownHosts(t, server, other)
-		}, sftpsource.PartHostKey, false, []string{"is not the one", "the server presented " + sftptest.HostKey(t, "ed25519")[:60], "a key of type ssh-ed25519"}},
+		}, sftpsource.PartHostKey, false, []string{"is not the one", "the server presented " + sftptest.HostKey(t, "ed25519") + ",", "a key of type ssh-ed25519"}},
 		{"a known_hosts file without the server", func(c *sftpsource.Config) {
 			c.HostKeys, c.KnownHosts = nil, knownHosts(t, sftptest.Server{Host: "other.example", Port: 22}, other)
 		}, sftpsource.PartHostKey, false, []string{"has no key for"}},
@@ -151,11 +151,14 @@ func TestAFailureToConnectNamesItsStep(t *testing.T) {
 					t.Errorf("the failure lacks %q:\n  %v", want, err)
 				}
 			}
-			// Nothing of a secret is in what an author is shown.
-			for _, secret := range strings.Fields(cfg.PrivateKey + " " + cfg.Password + " " + cfg.Passphrase) {
-				if len(secret) >= 6 && !strings.HasPrefix(secret, "-----") && !strings.HasSuffix(secret, "-----") && secret != "OPENSSH" && secret != "PRIVATE" &&
-					strings.Contains(err.Error(), secret) {
-					t.Errorf("the failure holds %q, which is of a secret:\n  %v", secret, err)
+			// Nothing of a secret is in what an author is shown, nor in the
+			// library's own words under it.
+			for said := error(failed); said != nil; said = errors.Unwrap(said) {
+				for _, secret := range strings.Fields(cfg.PrivateKey + " " + cfg.Password + " " + cfg.Passphrase) {
+					if len(secret) >= 6 && !strings.HasPrefix(secret, "-----") && !strings.HasSuffix(secret, "-----") && secret != "OPENSSH" && secret != "PRIVATE" &&
+						strings.Contains(said.Error(), secret) {
+						t.Errorf("the failure holds %q, which is of a secret:\n  %v", secret, said)
+					}
 				}
 			}
 		})

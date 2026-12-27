@@ -57,7 +57,8 @@ func Fixture(t testing.TB, name string) string {
 // HostKey is one of the server's host keys as ssh-keyscan prints it without
 // the host: kind is ed25519 or rsa.
 func HostKey(t testing.TB, kind string) string {
-	return strings.TrimSpace(Fixture(t, "server/ssh_host_"+kind+"_key.pub"))
+	fields := strings.Fields(Fixture(t, "server/ssh_host_"+kind+"_key.pub"))
+	return fields[0] + " " + fields[1]
 }
 
 // Config reaches the server as its user, with a private key, its ed25519

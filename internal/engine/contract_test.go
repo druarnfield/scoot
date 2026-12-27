@@ -49,7 +49,7 @@ var codeSets = map[string][]string{
 	"WarningCode":          {"unknown_string_length", "unconstrained_number", "undeclared_type", "reads_every_row", "source_changed", "same_content_loaded", "accepted_files_read", "changed_file_read_again"},
 	"ReadReason":           {"record", "first_run", "full_refresh", "watermark_missing", "watermark_changed", "column_added", "no_value_recorded", "no_watermark", "reread"},
 	"DefinitionChangeCode": {"column_added", "column_removed", "type_changed", "nullability_changed", "clustered_index_changed", "source_type_changed"},
-	"EventKind":            {"run_started", "pipeline_started", "stage_finished", "stage_progress", "pipeline_finished", "run_finished", "log", "chunk_finished", "attempt_retried", "file_finished"},
+	"EventKind":            {"run_started", "pipeline_started", "stage_finished", "stage_progress", "pipeline_finished", "run_finished", "log", "chunk_finished", "attempt_retried", "file_finished", "files_fetched"},
 	"Stage":                {"extract", "check", "load", "apply"},
 	"FileReason":           {"new", "changed", "accepted"},
 	"Level":                {"debug", "info", "warn", "error"},
@@ -218,7 +218,7 @@ func TestEveryJSONDocumentKeepsEveryFieldName(t *testing.T) {
 		{"a doctor warning", engine.DoctorWarning{}, []string{"code", "subject", "message", "statement"}},
 		{"the doctor summary", engine.DoctorSummary{}, []string{"checks", "failed", "warnings"}},
 		{"an event", engine.Event{}, []string{
-			"event", "level", "run_id", "pipeline", "stage", "rows", "duration_ms", "file", "bytes", "outcome", "counts", "error", "code", "message",
+			"event", "level", "run_id", "pipeline", "stage", "rows", "duration_ms", "file", "bytes", "files", "outcome", "counts", "error", "code", "message",
 		}},
 	}
 	for _, d := range documents {

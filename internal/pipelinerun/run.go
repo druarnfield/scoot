@@ -283,7 +283,7 @@ func (r *run) stages(ctx context.Context) *failure {
 		conn        *extract.Connection
 		unreachable string
 	)
-	progress := extract.Progress{ChunkFinished: r.chunkFinished, Retried: r.retried, FileFinished: r.fileFinished}
+	progress := extract.Progress{ChunkFinished: r.chunkFinished, Retried: r.retried, FileFinished: r.fileFinished, FilesFetched: r.filesFetched}
 	if succeeded == nil {
 		conn, unreachable = r.connectSource(ctx, progress)
 	}
@@ -1420,6 +1420,20 @@ func (r *run) fileFinished(file extract.FileRead) {
 		Event: engine.EventFileFinished, Level: engine.LevelInfo,
 		RunID: &r.RunID, Pipeline: &r.Pipeline.Name, File: &file.Name, Rows: &file.Rows, Bytes: &file.Bytes, DurationMS: &ms,
 		Message: fmt.Sprintf("file %s finished: %s, %s in %.1f s", file.Name, numtext.Count(file.Rows, "row"), numtext.Count(file.Bytes, "byte"), file.Took.Seconds()),
+	})
+}
+
+// filesFetched reports the fetch of a file set, once it is whole: one log
+// line, with how many data files, their bytes and its seconds.
+func (r *run) filesFetched(fetched extract.Fetched) {
+	if r.Emit == nil {
+		return
+	}
+	ms := fetched.Took.Milliseconds()
+	r.Emit(engine.Event{
+		Event: engine.EventFilesFetched, Level: engine.LevelInfo,
+		RunID: &r.RunID, Pipeline: &r.Pipeline.Name, Files: &fetched.Files, Bytes: &fetched.Bytes, DurationMS: &ms,
+		Message: fmt.Sprintf("fetched %s, %s in %.1f s", numtext.Count(fetched.Files, "file"), numtext.Count(fetched.Bytes, "byte"), fetched.Took.Seconds()),
 	})
 }
 

@@ -35,6 +35,8 @@ type fetchedCopies struct {
 type fetchedCopy struct {
 	path   string
 	hashed HashedFile
+	// took is how long its fetch took.
+	took time.Duration
 }
 
 // remove deletes the folder and every copy in it.
@@ -107,6 +109,7 @@ func (l *listedFiles) copyOf(ctx context.Context, f ListedFile) (fetchedCopy, er
 	if err != nil {
 		return fetchedCopy{}, fmt.Errorf("the fetched copy of the data file %s could not be made: %w", f.Name, pathless(err))
 	}
+	started := time.Now()
 	sum := sha256.New()
 	written := &writtenTo{to: file}
 	err = l.source.driver.Fetch(ctx, f.Name, io.MultiWriter(written, sum))
@@ -126,7 +129,7 @@ func (l *listedFiles) copyOf(ctx context.Context, f ListedFile) (fetchedCopy, er
 		_ = os.Remove(at)
 		return fetchedCopy{}, err
 	}
-	copied := fetchedCopy{path: at, hashed: HashedFile{
+	copied := fetchedCopy{path: at, took: time.Since(started), hashed: HashedFile{
 		Name: f.Name, Size: f.Size, Modified: f.Modified, ETag: f.ETag, SHA256: hex.EncodeToString(sum.Sum(nil)),
 	}}
 	copies.byName[f.Name] = copied
@@ -150,25 +153,23 @@ func (w *writtenTo) Write(p []byte) (int, error) {
 
 // fetch fetches the whole of a file set before any of it is read, so that a
 // lost connection fails before a row is read (ADR 0020). A file that was
-// fetched for its hash while the file set was decided is not fetched again.
-// A local source's files are read where they are, and nothing is fetched.
+// fetched while the file set was decided, for its hash or for its footer, is
+// not fetched again: its copy is read, and what is told of the fetch counts
+// it and the time it took then. A local source's files are read where they
+// are, and nothing is fetched or told.
 func (l *listedFiles) fetch(ctx context.Context, set []ListedFile) error {
 	if l.source.local != nil {
 		return nil
 	}
-	started := time.Now()
 	var fetched Fetched
 	for _, f := range set {
-		if _, have := l.source.copies.byName[f.Name]; have {
-			continue
-		}
-		if _, err := l.copyOf(ctx, f); err != nil {
+		copied, err := l.copyOf(ctx, f)
+		if err != nil {
 			return err
 		}
-		fetched.Files, fetched.Bytes = fetched.Files+1, fetched.Bytes+f.Size
+		fetched.Files, fetched.Bytes, fetched.Took = fetched.Files+1, fetched.Bytes+f.Size, fetched.Took+copied.took
 	}
-	if told := l.progress.FilesFetched; told != nil && fetched.Files > 0 {
-		fetched.Took = time.Since(started)
+	if told := l.progress.FilesFetched; told != nil {
 		told(fetched)
 	}
 	return nil
