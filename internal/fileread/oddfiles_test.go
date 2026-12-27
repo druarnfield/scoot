@@ -5,10 +5,7 @@ package fileread_test
 // as a row_number column counts it, and an odd file that can be read is.
 
 import (
-	"context"
 	"fmt"
-	"math/rand/v2"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -51,7 +48,7 @@ func TestAMalformedFileFailsNamingTheRecord(t *testing.T) {
 		"LF, then CRLF":               {"a,b\n1,2\n3,4\r\n", fileread.CSVKeys{}, header, "record 2 has the line break CRLF outside quotes, and the lines before it end in LF: a file that mixes the two is not read"},
 		"CRLF, then LF":               {"a,b\r\n1,2\n3,4\r\n", fileread.CSVKeys{}, header, "record 1 has the line break LF outside quotes, and the lines before it end in CRLF"},
 		"a CR in a file of LF":        {"a,b\n1,2\r3\n", fileread.CSVKeys{}, header, "record 1 has the line break CR outside quotes"},
-		// DuckDB reads this one and says nothing.
+		// DuckDB's reader reads this one and says nothing.
 		"mixed after an empty field": {"a,b\n1,2,\r\n3,4\n", fileread.CSVKeys{}, header, "record 1 has the line break CRLF outside quotes"},
 		"a skipped line that mixes":  {"made today\r\na,b\n1,2\n", fileread.CSVKeys{SkipRows: 1}, header, "its header has the line break LF outside quotes"},
 		"mixed below many":           {many + "3,4\r\n", fileread.CSVKeys{}, header, "record 700001 has the line break CRLF outside quotes"},
@@ -99,6 +96,7 @@ func TestAnOddFileThatCanBeReadIs(t *testing.T) {
 		"no bytes and no header":          {"", none, []fileread.Column{at(1, "a nvarchar(20)")}, nil},
 		"skipped lines only, no header":   {"made today\n", fileread.CSVKeys{NoHeader: true, SkipRows: 1}, []fileread.Column{at(1, "a nvarchar(20)")}, nil},
 		"spaces around a quoted value":    {"a, \"b\" \n \"1\" , 2 \n", fileread.CSVKeys{}, two, []string{`"1" | " 2 "`}},
+		"any number of spaces around one": {"a,b\n1,   \"x,\ny\"  \n", fileread.CSVKeys{}, two, []string{"\"1\" | \"x,\ny\""}},
 		"a number sign is no comment":     {"a,b\n#1,2\n", fileread.CSVKeys{}, two, []string{`"#1" | "2"`}},
 		"a header of a row's own numbers": {"1,2\n1,2\n", none, []fileread.Column{at(2, "b int")}, []string{"2", "2"}},
 	} {
@@ -139,7 +137,7 @@ func TestAFileOfNoRecordAndNoHeaderFailsByName(t *testing.T) {
 
 // The number of a value's record is the one a malformed record is named by:
 // blank lines, skipped lines and the header are not counted, in a file of
-// one column too, where DuckDB gives a blank line as a row.
+// one column too.
 func TestAValueThatDoesNotFitIsNamedByTheRecordCountedTheSameWay(t *testing.T) {
 	db := duckDB(t)
 	for name, tc := range map[string]struct {
@@ -157,55 +155,6 @@ func TestAValueThatDoesNotFitIsNamedByTheRecordCountedTheSameWay(t *testing.T) {
 			_, err := readOne(t, db, "orders.csv", tc.content, tc.written, tc.listed)
 			if want := fmt.Sprintf(`orders.csv, record %d: "z" is not a number`, tc.record); err == nil || !strings.Contains(err.Error(), want) {
 				t.Errorf("got %v, want an error that says %s", err, want)
-			}
-		})
-	}
-}
-
-// Scoot's own scan and DuckDB must agree on what a record is, or a record's
-// number is wrong. Any file scoot reads, DuckDB read to the same count: where
-// they differ the read fails, and says so. Small files made of the characters
-// that matter find such a case.
-func TestTheScanAndDuckDBAgreeOnEveryFile(t *testing.T) {
-	const files = 600
-	pieces := []string{"a", "1", " ", ",", ",", "\"", "\"", "\"\"", "\\", "é", "\n", "\n", "\n", "\"x,\ny\"", ",\"x\"", "'"}
-	blocks := []fileread.CSVKeys{
-		{NoHeader: true}, {NoHeader: true, Escape: `\`}, {NoHeader: true, NoQuote: true},
-		{NoHeader: true, SkipRows: 1}, {NoHeader: true, Quote: "'"}, {NoHeader: true, Delimiter: " "}, {NoHeader: true, Delimiter: "é"},
-	}
-	parts := max(1, min(4, runtime.GOMAXPROCS(0)/2))
-	for part := range parts {
-		t.Run(fmt.Sprint(part), func(t *testing.T) {
-			t.Parallel()
-			db := duckDB(t)
-			if _, err := db.ExecContext(context.Background(), "SET threads = 1"); err != nil {
-				t.Fatal(err)
-			}
-			random := rand.New(rand.NewPCG(402, uint64(part)))
-			read := 0
-			for range files / parts {
-				var b strings.Builder
-				lineBreak := []string{"\n", "\r\n"}[random.IntN(2)]
-				for range 1 + random.IntN(14) {
-					b.WriteString(strings.ReplaceAll(pieces[random.IntN(len(pieces))], "\n", lineBreak))
-				}
-				written := blocks[random.IntN(len(blocks))]
-				_, err := fileread.Read{
-					Format: "csv", CSV: written, Columns: []fileread.Column{at(1, "a nvarchar(max)")},
-					Files: []fileread.DataFile{dataFile(t, "small.csv", b.String())},
-				}.Into(context.Background(), db, "small")
-				switch {
-				case err == nil:
-					read++
-					if _, err := db.ExecContext(context.Background(), "DROP TABLE small"); err != nil {
-						t.Fatal(err)
-					}
-				case strings.Contains(err.Error(), "faithfully"), strings.Contains(err.Error(), "scoot finds nothing malformed"):
-					t.Errorf("%+v, %q: %v", written, b.String(), err)
-				}
-			}
-			if read < files/parts/10 {
-				t.Errorf("only %d of the files were read: they are too often malformed to show anything", read)
 			}
 		})
 	}

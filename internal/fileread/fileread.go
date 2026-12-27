@@ -248,8 +248,10 @@ func handed(name string, c *conversion.Column) tablefunc.Column {
 const dayMicros = 86_400_000_000
 
 // hand puts a converted column's last row into the batch's row being added.
-func hand(b *tablefunc.Batch, at int, c *conversion.Column) {
-	row := c.Len() - 1
+func hand(b *tablefunc.Batch, at int, c *conversion.Column) { handAt(b, at, c, c.Len()-1) } //nolint:unused // for a reader that hands each row as it converts it
+
+// handAt puts a row of a converted column into the batch's row being added.
+func handAt(b *tablefunc.Batch, at int, c *conversion.Column, row int) {
 	if c.IsNull(row) {
 		b.Null(at)
 		return
