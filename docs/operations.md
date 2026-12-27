@@ -276,8 +276,8 @@ Measured on targets of ten million rows, 1.5 GB each, on a SQL Server 2019 with 
 | Log written to fill it, under `FULL` | 331 MB | 455 MB |
 
 - **Reckon with 31 to 43 MB of data for each million source rows,** and more for a longer key. Under `FULL` recovery reckon with a little more than that in the log too, on every sweep, whatever it finds.
-- **Rows missing all over the table cost far more:** nearly the whole source is loaded beside the target, and the rows the target already holds are deleted there again. That needs space for nearly a second copy of the rows, and wrote 2.5 GB of log under `SIMPLE`. Under `FULL` it was not measured: allow for more. Every other sweep wrote at most 58 MB under `SIMPLE`.
-- **It takes memory from whatever else runs there.** The comparison took all that SQL Server gives one statement, 2.6 GB of the 16, and wrote up to 656 MB to tempdb. Two of its other statements took about 2 GB each. So run one large sweep at a time, at a quiet hour.
+- **Rows missing all over the table cost far more:** nearly the whole source is loaded beside the target, and the rows the target already holds are deleted there again. That needs space for nearly a second copy of the rows, and wrote 2.5 GB of log under `SIMPLE`. With rows of 1,100 bytes, five million of them, it wrote [6 to 11 GB](maintainers/merge-on-a-large-target.md#where-the-time-goes-across-servers). Under `FULL` it was not measured: allow for more. Every other sweep wrote at most 58 MB under `SIMPLE`.
+- **It takes memory from whatever else runs there.** The comparison took all that SQL Server gives one statement, 2.6 GB of the 16, and wrote up to 656 MB to tempdb. On a SQL Server with 28 GB it took 4.7 for the same rows, and wrote as much. Two of its other statements took about 2 GB each. So run one large sweep at a time, at a quiet hour.
 
 #### Rows the source no longer has
 

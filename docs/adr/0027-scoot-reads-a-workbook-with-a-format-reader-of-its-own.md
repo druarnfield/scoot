@@ -17,7 +17,7 @@ The second choice has scoot own a reader anyway, the slower one and somebody els
 - **The sheet's cells,** through a tokenizer written by hand for the XML that spreadsheet writers emit. It is the source of the speed: the same reader on `encoding/xml` was 2.6 times excelize on a generated sheet and little faster than it on a real one. The tokenizer sits behind one seam, and a reading through `encoding/xml` is kept in the tests only.
 - **Decryption,** of the standard and agile schemes, written from Microsoft's published format on Go's own crypto. The decrypted workbook is held in memory and never written to disk. With no password declared, scoot tries the fixed password under which Excel encrypts a workbook that opens without a prompt.
 
-- **The number as shown.** ADR 0026 has a text column read a number cell as Excel shows it, so scoot renders a stored number under the cell's number format itself. It renders what it can do exactly and fails on the rest, naming the format: a fraction, a `[DBNum]` format, an era year, a built-in format with no code in every language.
+- **The number as shown.** ADR 0026 has a text column read a number cell as Excel shows it, so scoot renders a stored number under the cell's number format itself. It renders what it can do exactly and fails on the rest, naming the format: a fraction, a `[DBNum]` format, an era year, a built-in format with no code in every language. ADR 0029 has its rules.
 
 Turned down for decryption: calling excelize's exported `Decrypt` alone. It would bring the whole library into the binary for one function and keep the Excel for Mac fault, whose message says the password is wrong.
 

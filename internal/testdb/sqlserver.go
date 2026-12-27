@@ -8,6 +8,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -388,13 +389,15 @@ func (s *Session) Commit() error { return s.tx.Commit() }
 // to call twice, so it can be deferred.
 func (s *Session) Rollback() { _ = s.tx.Rollback() }
 
-// OwnDatabase is a database of one test's own on SQL Server 2019.
+// OwnDatabase is a database of one test's own, on SQL Server 2019 or 2017.
 type OwnDatabase struct {
 	t    *testing.T
 	name string
 	cfg  mssql.Config
 	db   *sql.DB
 	srv  *mssql.Server
+	// file is what a source file for its server says.
+	file string
 }
 
 // NewDatabase makes a database of the test's own on SQL Server 2019 and
@@ -405,9 +408,23 @@ type OwnDatabase struct {
 func NewDatabase(t *testing.T) *OwnDatabase {
 	t.Helper()
 	f := New(t)
-	d := &OwnDatabase{t: t, name: Database() + "_" + f.Schema}
-	f.Exec("CREATE DATABASE " + sqltext.Bracket(d.name))
-	d.cfg, _ = MSSQL(d.name)
+	return newDatabase(t, f.Schema, MSSQL, f.Exec, f.SourceFile())
+}
+
+// NewDatabase2017 is the same on SQL Server 2017: a source on another server
+// than the target.
+func NewDatabase2017(t *testing.T) *OwnDatabase {
+	t.Helper()
+	f := New(t)
+	old := f.SQLServer2017()
+	return newDatabase(t, f.Schema, MSSQL2017, old.Exec, old.SourceFile())
+}
+
+func newDatabase(t *testing.T, id string, server func(database string) (mssql.Config, bool), exec func(tsql string), file string) *OwnDatabase {
+	t.Helper()
+	d := &OwnDatabase{t: t, name: Database() + "_" + id, file: file}
+	exec("CREATE DATABASE " + sqltext.Bracket(d.name))
+	d.cfg, _ = server(d.name)
 	t.Cleanup(func() {
 		if d.srv != nil {
 			d.srv.Close()
@@ -415,7 +432,7 @@ func NewDatabase(t *testing.T) *OwnDatabase {
 		if d.db != nil {
 			d.db.Close()
 		}
-		f.Exec(fmt.Sprintf("ALTER DATABASE %[1]s SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE %[1]s", sqltext.Bracket(d.name)))
+		exec(fmt.Sprintf("ALTER DATABASE %[1]s SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE %[1]s", sqltext.Bracket(d.name)))
 	})
 	var err error
 	if d.db, err = openSQLServer(d.cfg); err == nil {
@@ -427,6 +444,12 @@ func NewDatabase(t *testing.T) *OwnDatabase {
 		t.Fatalf("connect to %s: %v", d.name, err)
 	}
 	return d
+}
+
+// SourceFile is a source file for the database, every connection value a
+// reference to a variable of the fixture's Env.
+func (d *OwnDatabase) SourceFile() string {
+	return strings.Replace(d.file, "database: "+Database()+"\n", "database: "+d.name+"\n", 1)
 }
 
 // Database is the database's name.

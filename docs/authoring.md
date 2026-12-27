@@ -375,7 +375,23 @@ Each range is of the middle times on three targets, with changes all over the ta
 
 #### When a sweep is worth it, and which index serves it
 
-This rests on two targets of the same ten million rows, a heap with a key of whole numbers and a clustered index on a key of text, with source and target on one SQL Server. Take it as a guide and time your own. [All the figures](maintainers/merge-on-a-large-target.md#a-sweep-of-ten-million-rows).
+**In short:** a sweep is quicker than `full` where the source is across a network and its rows are wide. With narrow rows it takes about as long, and with rows missing all over the table it takes longer. What it always does is keep the rows the source no longer has, which a full refresh does not, and lock the target only briefly, which a reread does not.
+
+**With the source on another server.** Each run is of a heap with a key of whole numbers, with scoot on a third machine about 15 ms from both, so that every row crossed the network twice. [All the figures](maintainers/merge-on-a-large-target.md#a-sweep-across-servers).
+
+| The whole run | SQL Server, 10 million rows of 170 bytes | SQL Server, 5 million of 1,100 | Oracle, 10 million of 170 | Oracle, 5 million of 1,100 |
+|---|---|---|---|---|
+| `full` | 47 to 52 seconds | 4.3 minutes | 4.3 minutes | 5.5 minutes |
+| An ordinary run | 15 to 21 seconds | 38 seconds | 17 seconds | 1.4 minutes |
+| A sweep, nothing missing | 37 to 43 seconds | 47 seconds | 3.4 minutes | 3 minutes |
+| A sweep, 1% missing together | 45 to 50 seconds | 1.2 minutes | 3.4 minutes | 4.2 minutes |
+| A sweep, 1% missing all over the table | 2 to 2.2 minutes | 6.7 minutes | 9 minutes | 12.7 minutes |
+| A reread from the first missing row, for the 1% together | 56 to 69 seconds | 3.6 minutes | 2.8 minutes | 6.4 minutes |
+| **The target locked** by that sweep, and by that reread | 0.6 and 32 seconds | 0.7 and 105 seconds | 0.6 and 47 seconds | 1.5 and 237 seconds |
+
+The first column is from three rounds and the others from one each. Oracle's were made on Oracle Free, with 2 threads and 2 GB of memory.
+
+**With source and target on one SQL Server,** on two targets of the same ten million rows of 170 bytes, a heap with a key of whole numbers and a clustered index on a key of text. [All the figures](maintainers/merge-on-a-large-target.md#a-sweep-of-ten-million-rows).
 
 | The run | The whole run | The target locked |
 |---|---|---|
@@ -386,12 +402,14 @@ This rests on two targets of the same ten million rows, a heap with a key of who
 | A sweep, 0.1% or 1% missing all over the table | 4 to 6.5 minutes | 1 to 21 seconds |
 | `full`, which loads as a full refresh does | 48 to 92 seconds | About 0.1 seconds at most |
 
-Each range is from the least to the most of all rounds.
+Each range is from the least to the most of all rounds. Take both tables as a guide and time your own.
 
 - **Sweep where rows can come later than the overlap** and the target must keep what the source no longer has, or the source should not be read in full. A sweep reads two or three columns of every row and the whole of only the rows it needs.
-- **Weekly is a good start, and once after an outage.** It took about ten to twenty times as long as an ordinary run, so give it to every nightly run only where a minute or two more does not matter. Put it at a quiet hour: for some statements it takes as much of the target server's memory as [SQL Server gives one](operations.md#what-a-sweep-costs-the-targets-server).
-- **Use a [full refresh](#full-refresh) where the source still has every row you need,** and rows are missing all over the table, or rows deleted at the source must go. It was as quick as a sweep that found nothing and about four times as quick as one of scattered rows, and it hardly locks the target. It reads everything, so a slow network to the source speaks for the sweep; that was not measured.
-- **Use a [`--reread`](operations.md#reading-every-row-again) where a change did not move the watermark column** and a full refresh would lose rows. No sweep finds such a change. A reread replaces every row it reads, so it locks the target for longer than a sweep does. That was seen on a million rows only. Where you know when the trouble began, `--reread-from` reads only from there on.
+- **Weekly is a good start, and once after an outage.** It took up to twenty times as long as an ordinary run, so give it to every nightly run only where a minute or two more does not matter. Put it at a quiet hour: for some statements it takes as much of the target server's memory as [SQL Server gives one](operations.md#what-a-sweep-costs-the-targets-server).
+- **Use a [full refresh](#full-refresh) where the source still has every row you need,** and rows are missing all over the table, or rows deleted at the source must go. It was one and a half to four times as quick as a sweep of scattered rows, and it hardly locks the target. It reads everything, so wide rows across a network speak for the sweep: there it took four to five times as long as a sweep of rows missing together or of none, from SQL Server, and up to twice as long from Oracle.
+- **Use a [`--reread`](operations.md#reading-every-row-again) where a change did not move the watermark column** and a full refresh would lose rows. No sweep finds such a change. A reread replaces every row it reads, so it locks the target for far longer than a sweep does: half to four minutes for half the table, against 0.5 to 1.5 seconds. Where you know when the trouble began, `--reread-from` reads only from there on.
+- **After an outage, sweep and do not reread.** The rows missing are together. The sweep was also the quicker run as a whole, but for narrow rows from Oracle.
+- **An Oracle far from scoot gains least.** Its rows come 1,000 to a round trip, whatever their width, so the key read of ten million rows took 2.7 minutes, of which Oracle worked 2 seconds. An Oracle close to scoot should not show this; it was not tried.
 
 **At the source,** an index on the watermark column is worth more to a sweep than to an ordinary run, because it serves the ranges that are read again:
 
@@ -404,7 +422,7 @@ Each range is from the least to the most of all rounds.
 - **A query that filters on a column outside the index** made both read the whole table for the key read. It then took 11 to 18 seconds on SQL Server and 13 to 26 on Oracle.
 - **On Oracle, many ranges cost time before the read begins.** With 200 ranges most of it went into making the plan.
 
-**What was not measured:** a source on another server, a table larger than this, a [`--reread`](operations.md#reading-every-row-again) of ten million rows, a target whose index starts with another column, and a watermark column on Oracle that can be NULL.
+**What was not measured:** scoot on the target's own server or beside it, which spares `full` one of its two crossings, a table larger than these, a target whose index starts with another column, and a watermark column on Oracle that can be NULL.
 
 ### Full refresh
 
