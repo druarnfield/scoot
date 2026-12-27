@@ -99,6 +99,7 @@ var enums = map[string][]string{
 	"PipelineFile.NoFiles":  {NoFilesOK},
 
 	"ColumnOverride.Duration": {"hours", "minutes", "seconds", "days"},
+	"ColumnOverride.From":     froms,
 	"CSV.Encoding":            encodings,
 
 	"PipelineFile.DuplicateKeys": {DuplicatesFail, DuplicatesNewest},

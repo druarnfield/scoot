@@ -355,6 +355,10 @@ func filesOf(p *project.Pipeline, found *extract.Listing) *plan.Files {
 			Name: file.Name, NameParts: file.NameParts, Size: file.Size, Modified: file.Modified, ETag: file.ETag,
 		})
 	}
+	files.Misnamed = found.Misnamed
+	for _, m := range found.NameMisfits {
+		files.NameMisfits = append(files.NameMisfits, plan.NameMisfit(m))
+	}
 	if u := found.Unclear; u != nil {
 		files.Unclear = &plan.UnclearFile{Name: u.Name, One: u.One, Other: u.Other}
 	}
@@ -424,6 +428,12 @@ func queryOf(p *project.Pipeline) extract.Query {
 				Name: c.Name, Type: c.Type, Nullable: c.Nullable, Keys: c.Keys,
 				Header: c.Header, Position: c.Position, Optional: c.Optional,
 			})
+		}
+		for _, c := range p.NamePartColumns() {
+			files.NameParts = append(files.NameParts, extract.NamePartColumn(c))
+		}
+		for _, c := range p.FromColumns() {
+			files.From = append(files.From, extract.FromColumn(c))
 		}
 		return extract.Query{Files: files}
 	}

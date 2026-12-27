@@ -58,6 +58,15 @@ type (
 	Block = conversion.Block
 )
 
+// NamePart reads the text of one name part as its column's type. Whoever has
+// a file set read holds one for each: a name part is known before any file
+// is opened.
+type NamePart = conversion.NamePart
+
+// NewNamePart makes the reader of a name part from the SQL Server type its
+// column has and, for a date, how it is written in the name.
+func NewNamePart(typ, format string) (*NamePart, error) { return conversion.NewNamePart(typ, format) }
+
 // DataFile is one data file of a file set.
 type DataFile struct {
 	// Name is its name under the source's root, as a message names it.
@@ -82,8 +91,15 @@ type Finished struct {
 type Read struct {
 	// Format is the format every file of the set is in.
 	Format string
-	// Columns are every column the extract has, in its order.
+	// Columns are the columns of the data, in the table's order.
 	Columns []Column
+	// RowColumns are the file columns the reader fills. They follow Columns
+	// in the table.
+	RowColumns []RowColumn
+	// FileColumns are the names of every file column of the pipeline, those
+	// the reader does not fill included: a data file that has a column of
+	// one of these names fails the read.
+	FileColumns []string
 	// Block are the conversion's keys of the format's block.
 	Block Block
 	// Files are the file set, in the order they are read.
@@ -155,8 +171,8 @@ func (e *MisfitError) Add(next *MisfitError) {
 }
 
 // Into reads every data file of the set into a new DuckDB table and returns
-// how many rows it read. The table's columns are the declared ones, each of
-// the DuckDB type its declared type is staged as. Every file is read to its
+// how many rows it read. The table's columns are the data's, each of the
+// DuckDB type its declared type is staged as, and then the row columns. Every file is read to its
 // end and every column converted before a value that does not fit fails the
 // read, with a *MisfitError; a failed read leaves no table.
 func (r Read) Into(ctx context.Context, db *duck.DB, duckTable string) (int64, error) {
@@ -188,6 +204,13 @@ func (r Read) into(ctx context.Context, db *duck.DB, duckTable string) (int64, e
 		converted[i], into[i] = column, handed(c.Name, column)
 		name := sqltext.DuckName(c.Name)
 		selected[i] = fmt.Sprintf("CAST(%s AS %s) AS %s", name, declared.DuckDB(), name)
+	}
+	ofRows, err := r.rowColumns()
+	if err != nil {
+		return 0, err
+	}
+	for _, c := range ofRows {
+		into, selected = append(into, c), append(selected, sqltext.DuckName(c.Name))
 	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)

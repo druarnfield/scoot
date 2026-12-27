@@ -712,7 +712,7 @@ columns:
 
 - **`files` is the file's name under the root,** or a pattern that picks several ([below](#picking-files-by-a-pattern)), with `/` between folders on every machine, and its case counts. It never starts with `/` and never holds `..`. Each run reads every matching file whole, and under `full` what they hold is what the target holds afterwards.
 - **`format` is compulsory** and is never taken from the file's ending.
-- **`columns` is every column the pipeline loads,** in the order the target has them. Each entry gives a type from [the list a column override takes](#column-overrides), as the type alone or as `{type: ..., nullable: false}`. A column is nullable unless it says otherwise. `binary` and `varbinary` are refused. An entry may also say how the column's values are written ([below](#how-a-columns-values-are-written)).
+- **`columns` is every column the pipeline loads,** in the order the target has them. Each entry gives a type from [the list a column override takes](#column-overrides), as the type alone or as `{type: ..., nullable: false}`. A column is nullable unless it says otherwise. `binary` and `varbinary` are refused. An entry may also say how the column's values are written ([below](#how-a-columns-values-are-written)). [File columns](#file-columns), which come from a file's name or a row's place, stand after them.
 - **A column is found by its header's name,** so a file whose columns move still loads. A name matches its header whatever the case, with a space, a line break, `-` and `/` in either read as `_`: `order_no` finds `Order No` and `ORDER-NO`. A column of the file that is not listed is not loaded. A listed column the file lacks fails the pipeline run, naming the data file, and so does a listed name that two of the file's columns have. [Finding a column](#finding-a-column-in-a-csv-file) has the keys for a file these rules do not suit.
 
 ### Picking files by a pattern
@@ -735,13 +735,46 @@ The pattern is matched against the whole name under the root.
 
 There is nothing else: no character classes, no list of alternatives and no regular expressions. In YAML, put a pattern in quotes when it starts with `*` or `{`.
 
-- **A name part is a column of that name,** with no further line. It holds the text exactly as matched, as `nvarchar(450)`, and may be NULL by its definition. Name parts stand after the columns listed under `columns`, in the pattern's order. Giving one a type is not yet built, so `validate` refuses an entry under its name.
+- **A name part is a column of that name,** with no further line. It holds the text exactly as matched, as `nvarchar(450)`, and may be NULL by its definition. An entry under its name in `columns` gives it a type: see [File columns](#file-columns).
 - **A name that fits in more than one way fails the pipeline run** and blocks `plan` (`ambiguous_file_name`), when the ways give a name part different texts. `sales-2026-10-north.csv` fits `sales-{month}-{region}.csv` as month `2026` and as month `2026-10`, and scoot picks neither. Write a tighter pattern, put the value in a folder's name, or leave the file out with `except`.
 - **`except` is a list of patterns without name parts.** A file that fits one is not a matching file.
 - **A wildcard or a name part never matches a name or folder that starts with `.` or `~$`,** such as the lock file Excel leaves beside an open workbook. A pattern that writes those characters out picks one: `.archive/*.csv`.
 - **No matching file fails the pipeline run** and blocks `plan` (`no_matching_file`): a mistyped pattern and a moved folder look the same as a quiet month. Where an empty folder is right, write `no_files: ok`, its one value. The pipeline run then succeeds, changes nothing and creates no target, whatever `allow_empty` says. A root or a folder that cannot be listed fails all the same.
 - **Files are read in the order of their names,** byte by byte, so a capital letter comes before a small one.
 - **`validate` refuses** a pattern that starts with `/`, ends in `/` or holds a folder `..`, two name parts of one name whatever the case, two name parts with nothing between them, `**` beside other characters, and a name part in `except`.
+
+### File columns
+
+What a file's name says, and which row of which file a row came from, are not in the rows. A file column holds it. Scoot adds none that you do not declare, and puts no load time and no run on a target's rows.
+
+```yaml
+files: "{region}/sales-{month}.csv"
+format: csv
+columns:
+  month: {type: date, format: yyyy-MM}
+  order_no: nvarchar(20)
+  units: int
+  source_file: {from: file_name}
+  source_row: {from: row_number}
+```
+
+| File column | Declared by | Type |
+|---|---|---|
+| A name part | `{month}` in `files` | `nvarchar(450)`, exactly as matched, unless `columns` has an entry under its name |
+| The file's name | An entry with `from: file_name` | `nvarchar(450)`, or any text type. The whole name under the root, with `/` between folders, as the list of loaded files has it |
+| The row's number | An entry with `from: row_number` | `int`, or `bigint`. The record's place in its file from 1, the header not counted. Each file is numbered on its own |
+
+`from: sheet_name` is for `format: excel`, which is not yet built, and `validate` refuses it for any other format.
+
+- **The entry of a name part takes `type`, `format` and `nullable`,** and no other key. The type is a text type; a whole number (`tinyint`, `smallint`, `int` or `bigint`), of digits alone, where `007` is 7; or `date`.
+- **A `date` needs `format`,** one way the date is written in the name, in [the letters of `formats`](#how-a-columns-values-are-written) without a time. It may leave out the day, which is then the first of the month, or the day and the month, which is then 1 January: under `yyyy-MM`, `2026-11` is 2026-11-01. It is taken only as written there: ISO text beside it is not.
+- **A name whose text does not fit fails the pipeline run** before anything is read, and blocks `plan` (`invalid_name_part`), naming the data file and the text. Every matching file is held to it, those already loaded included. Correct the name, or leave the file out with `except`.
+- **An entry with `from` takes `type` and `nullable`,** and no other key. A file's name longer than its column fails the check before writing.
+- **In the target** the data's columns come first, as listed, then the name parts in the pattern's order, and then the entries with `from`, as listed. Where an entry stands among the others changes nothing else. A file column may be NULL unless its entry says `nullable: false`.
+- **The name must not be that of a column of the data.** `validate` refuses it where the pipeline lists both, and a file with a header of that name, listed or not, fails the pipeline run. Give the file column another name.
+- **At least one column of the data is needed** beside them.
+- **`clustered_index` may name any file column.** Of the keys of the strategies not yet built for data files, `key` may too, `group_by` may name any but the row's number, and `watermark` only a name part that is a date or a whole number. `validate` refuses the rest.
+- **A file column added to an `append` pipeline later is NULL on the rows of loaded files,** and a changed pattern or `format` changes the value only for the files read from then on.
 
 ### Each file loads once
 
@@ -816,7 +849,7 @@ There is no key for comments, for the longest line or for trimming. A file whose
 | `optional` | `true`: a file may lack the column, which is then NULL |
 
 - **`column` says which of two columns of one name is meant,** and reads a column that has no header. Where the column at that place has another header, the pipeline run fails.
-- **With `header_rows: 0` every entry needs `column`,** and none may give `header`.
+- **With `header_rows: 0` every entry of a column of the data needs `column`,** and none may give `header`.
 - **`optional` covers a column that is not there,** not one that has moved: a header found at another place than `column` says fails all the same.
 
 #### Files that are odd, and files that fail

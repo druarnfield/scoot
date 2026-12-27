@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+
+	"github.com/druarnfield/scoot/internal/definition"
 )
 
 // DeclarationFingerprint is the fingerprint of the pipeline's declaration: 64
@@ -74,20 +76,34 @@ func (p *Pipeline) QuerySHA256() string {
 //	key     the name of a key of the column above, its value as JSON
 //
 // The keys come in the order they are added below, the block's after the
-// format and a column's after its column. docs/maintainers/
+// format and a column's after its column. The data's columns come first, as
+// listed, then the name parts, in the pattern's order, and then the from:
+// columns, as listed. A name part that is what it is with no entry has no
+// line, and a from: column whose entry gives no type has the one it gets. docs/maintainers/
 // changing-the-records.md gives the same. A key that changes how a file is
 // read is a further line here.
 func (p *Pipeline) ReadingSHA256() string {
 	var text strings.Builder
 	text.WriteString("format\t" + p.File.Format + "\n")
 	p.readingOfBlock(readingKeys{&text, "block"})
-	for _, c := range p.FileColumns() {
+	column := func(name, typ string, nullable bool) readingKeys {
 		null := "not null"
-		if c.Nullable {
+		if nullable {
 			null = "null"
 		}
-		text.WriteString("column\t" + c.Name + "\t" + c.Type + "\t" + null + "\n")
-		c.readingOfEntry(readingKeys{&text, "key"})
+		text.WriteString("column\t" + name + "\t" + typ + "\t" + null + "\n")
+		return readingKeys{&text, "key"}
+	}
+	for _, c := range p.FileColumns() {
+		c.readingOfEntry(column(c.Name, c.Type, c.Nullable))
+	}
+	for _, c := range p.NamePartColumns() {
+		if c.Type != definition.NamePartType || !c.Nullable {
+			column(c.Name, c.Type, c.Nullable).text("format", c.Format)
+		}
+	}
+	for _, c := range p.FromColumns() {
+		column(c.Name, c.Type, c.Nullable).text("from", c.From)
 	}
 	sum := sha256.Sum256([]byte(text.String()))
 	return hex.EncodeToString(sum[:])

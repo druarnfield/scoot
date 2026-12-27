@@ -46,11 +46,6 @@ func TestTheRulesOfAFilePattern(t *testing.T) {
 			with("orders-*.csv", "no_files: skip\n"),
 			[]string{`:10: no_files: "skip" is not a value of it; it is ok, or the key is left out`},
 		},
-		// Its type is a later ticket's, and is refused by name.
-		"a type for a name part": {
-			with("orders-{Units}.csv", ""),
-			[]string{":6: units: it is a name part of files…not yet built…nvarchar(450)…take the entry out"},
-		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			want := make([]string, len(tc.want))

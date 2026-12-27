@@ -146,11 +146,22 @@
                 ],
                 "type": "string"
               },
+              "format": {
+                "type": "string"
+              },
               "formats": {
                 "items": {
                   "type": "string"
                 },
                 "type": "array"
+              },
+              "from": {
+                "enum": [
+                  "file_name",
+                  "sheet_name",
+                  "row_number"
+                ],
+                "type": "string"
               },
               "header": {
                 "oneOf": [
