@@ -243,7 +243,7 @@ dw.stg.orders holds 2 rows whose key the source no longer has: they were deleted
 
 When to run one:
 
-- **On a schedule of its own,** such as weekly, beside the ordinary runs: it catches the row that arrived later than the overlap, which nothing else reports.
+- **On a schedule of its own,** such as weekly, beside the ordinary runs: it catches the row that arrived later than the overlap, which nothing else reports. [What it costs in time, and when a full refresh or a reread is better](authoring.md#when-a-sweep-is-worth-it-and-which-index-serves-it).
 - **After a source was restored or corrected in place,** when rows changed far below the watermark and you do not want to read the whole table again.
 - **Not for a change that leaves the watermark column where it was.** A sweep compares the key and the watermark column and nothing else. Use [`--reread`](#reading-every-row-again) for that.
 
@@ -257,13 +257,27 @@ What to know:
 - **A damaged record stops it** as it stops an ordinary run (`load_state_damaged`), with the target as it was. A sweep passes over nothing: run once with [`--reread`](#reading-every-row-again), which reads every row, so nothing is left for a sweep to load.
 - **It costs the source** a read of the key and watermark columns of every row, on a second connection. Where an index holds those columns the source need not touch the table. For a query, the source may still do all the work of the query, once for the key read and once for the extract.
 - **After a query was changed,** the warning of a changed query says that the sweep looks for the rows the change brings in below the watermark. It loads them, and the next run does not warn. A change to what the query computes in another column still needs a [`--reread`](#reading-every-row-again).
-- **It costs the target's instance** a table of those columns beside the load table, `scoot_load_<target table>$keys`, written and logged in the target's database and dropped when the pipeline run ends. What a killed run leaves of it, the pipeline's next run drops, and `doctor` lists one that no pipeline owns.
+- **It costs the target's instance** a table of those columns beside the load table, `scoot_load_<target table>$keys`, written and logged in the target's database and dropped when the pipeline run ends. What a killed run leaves of it, the pipeline's next run drops, and `doctor` lists one that no pipeline owns. [How much space, log and memory that is](#what-a-sweep-costs-the-targets-server).
 - **It can fail where the ordinary runs succeed,** with `check_failed` and the target and the watermark as they were: a NULL in the key of an old row, or one key on two rows that no extract ever held together. The error says so. The key does not name one row: [correct it](authoring.md#merge-by-key), and until then run without `--sweep`.
 - **What it found is merged as any extract is.** A row whose key only compares as equal to the target's still stops the run and names `--reread`.
 - **The watermark it records** is the one an ordinary run would record, and the next ordinary run goes on from it.
 - **The rows it loads from below the recorded watermark count as late rows,** with an overlap or with none: how many, and how far below the furthest was, on the closing line and in `status`. A row the target had lost counts too. It gives no warning of them, because the advice of that warning is to sweep.
 - **What was found is read again in up to 200 ranges of the watermark column.** Rows found far apart are read in a range each, and the rows between them are not read. Where rows are found in more than 200 places, the places with the fewest rows between them are joined and those rows read too; the rows the target already holds are then left out before the merge, and the closing line counts them. Rows missing evenly all over a large table make the run read most of it.
 - **The run result has the numbers:** for each pipeline run `sweep`, with `compared`, `missing`, `different`, `not_at_source`, `ranges` and `ms`, absent where nothing was compared. A pipeline run that succeeded records them, and [`status --run` and `status --history` show them](#what-one-run-recorded).
+
+#### What a sweep costs the target's server
+
+Measured on targets of ten million rows, 1.5 GB each, on a SQL Server 2019 with 16 GB. [The figures](maintainers/merge-on-a-large-target.md#the-key-table-and-the-log).
+
+| | A key of whole numbers | A key of text, 20 characters at most |
+|---|---|---|
+| The key table, in the target's database until the pipeline run ends | 309 MB | 425 MB |
+| Log written to fill it, under the `SIMPLE` recovery model | 4 MB | 5 MB |
+| Log written to fill it, under `FULL` | 331 MB | 455 MB |
+
+- **Reckon with 31 to 43 MB of data for each million source rows,** and more for a longer key. Under `FULL` recovery reckon with a little more than that in the log too, on every sweep, whatever it finds.
+- **Rows missing all over the table cost far more:** nearly the whole source is loaded beside the target, and the rows the target already holds are deleted there again. That needs space for nearly a second copy of the rows, and wrote 2.5 GB of log under `SIMPLE`. Under `FULL` it was not measured: allow for more. Every other sweep wrote at most 58 MB under `SIMPLE`.
+- **It takes memory from whatever else runs there.** The comparison took all that SQL Server gives one statement, 2.6 GB of the 16, and wrote up to 656 MB to tempdb. Two of its other statements took about 2 GB each. So run one large sweep at a time, at a quiet hour.
 
 #### Rows the source no longer has
 
