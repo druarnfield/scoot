@@ -21,6 +21,8 @@ pane="$(herdr tab create --workspace "$HERDR_WORKSPACE_ID" --cwd "$PWD" --label 
 # A session that starts on a prompt is working at once and may never be seen ready for
 # input, so a timeout here is not a failure: the status printed below is the evidence.
 herdr agent start "$name" --kind claude --pane "$pane" --timeout 20000 -- "$prompt" >/dev/null 2>&1 || true
+# When the start timed out the session is running but was never given its name.
+herdr agent get "$name" >/dev/null 2>&1 || herdr agent rename "$pane" "$name" >/dev/null
 sleep 8
 herdr agent get "$name" | python3 -c '
 import sys, json
