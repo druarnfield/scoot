@@ -444,7 +444,7 @@ func loadTables(ctx context.Context, metadata mssql.Executor, database string) (
 }
 
 // targetsWithoutPipeline lists the managed targets of the project that no
-// pipeline writes to any more.
+// pipeline writes to any more, and says when they could not be read.
 func (d *doctor) targetsWithoutPipeline(records mssql.Executor, settings project.ResolvedEnvironment) {
 	written := map[string]bool{}
 	for _, target := range d.targets(settings) {
@@ -452,6 +452,10 @@ func (d *doctor) targetsWithoutPipeline(records mssql.Executor, settings project
 	}
 	managed, err := state.Targets(d.ctx, records, d.project.File.Name)
 	if err != nil {
+		// As with the load tables: nothing a run needs, but records that
+		// were not read are not records of nothing.
+		d.warn(engine.DoctorTargetsUnread, d.envName, nil,
+			"the project's managed targets could not be read, so doctor does not know whether one is left that no pipeline writes to, and reports no target_without_pipeline: %v", err)
 		return
 	}
 	for _, t := range managed {
