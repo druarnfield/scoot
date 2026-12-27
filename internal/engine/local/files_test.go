@@ -142,7 +142,19 @@ FROM sys.columns AS c JOIN sys.types AS t ON t.user_type_id = c.user_type_id WHE
 		"order_no nvarchar 20 NULL", "units int - NULL", "net decimal 18,2 NOT NULL", "paid bit - NULL", "ordered_on date - NULL", "packed_at datetime2 3 NULL",
 	})
 
-	// The event of the one data file read.
+	fileEvent(t, evs, result.RunID)
+	fileRecord(t, s, result.RunID)
+
+	// Full reads the file again whole: what it holds now is the target.
+	// Its columns have moved, which changes nothing: each is found by name.
+	s.put(t, "2026/orders.csv", "Packed At,Net,ordered_on,PAID,units,Order No\n,3.10,2026-12-01,true,2,B-0001\n")
+	loaded(t, first(s.run(t)))
+	sameLines(t, "after the file was replaced the target holds", s.target(t), []string{"B-0001 | 2 | 3.10 | 1 | 2026-12-01 | NULL"})
+}
+
+// fileEvent checks the event of the one data file the run read.
+func fileEvent(t *testing.T, evs *events, runID string) {
+	t.Helper()
 	var finished []engine.Event
 	for _, ev := range evs.list {
 		if ev.Event == engine.EventFileFinished {
@@ -154,17 +166,21 @@ FROM sys.columns AS c JOIN sys.types AS t ON t.user_type_id = c.user_type_id WHE
 	}
 	ev := finished[0]
 	if ev.File == nil || *ev.File != "2026/orders.csv" || ev.Rows == nil || *ev.Rows != 3 || ev.Bytes == nil || *ev.Bytes != int64(len(novemberOrders)) ||
-		ev.DurationMS == nil || *ev.DurationMS < 0 || ev.Level != engine.LevelInfo || ev.Pipeline == nil || *ev.Pipeline != "orders" || ev.RunID == nil || *ev.RunID != result.RunID {
+		ev.DurationMS == nil || *ev.DurationMS < 0 || ev.Level != engine.LevelInfo || ev.Pipeline == nil || *ev.Pipeline != "orders" || ev.RunID == nil || *ev.RunID != runID {
 		doc, _ := json.Marshal(ev)
 		t.Errorf("the file_finished event is %s\nwant the file 2026/orders.csv, 3 rows, %d bytes and a duration, at info, of this pipeline run", doc, len(novemberOrders))
 	}
 	if !strings.Contains(ev.Message, "2026/orders.csv") || !strings.Contains(ev.Message, "3 rows") {
 		t.Errorf("the event's message is %q, want it to name the file and its rows", ev.Message)
 	}
+}
 
-	// The rows in _scoot.
-	record := f.Query(`SELECT CONCAT_WS(N' | ', source, source_kind, CONCAT(N'[', source_object, N']'), file_pattern, files_listed, files_matched, files_read, files_left_out, rows_dropped, rows_extracted),
-	CASE WHEN source_object IS NULL THEN 1 ELSE 0 END FROM _scoot.pipeline_runs WHERE run_id = N'` + result.RunID + `'`)
+// fileRecord checks what the run recorded of the pipeline in _scoot, as the
+// table holds it and as status reads it.
+func fileRecord(t *testing.T, s share, runID string) {
+	t.Helper()
+	record := s.f.Query(`SELECT CONCAT_WS(N' | ', source, source_kind, CONCAT(N'[', source_object, N']'), file_pattern, files_listed, files_matched, files_read, files_left_out, rows_dropped, rows_extracted),
+	CASE WHEN source_object IS NULL THEN 1 ELSE 0 END FROM _scoot.pipeline_runs WHERE run_id = N'` + runID + `'`)
 	if len(record) != 1 {
 		t.Fatalf("%d rows in _scoot.pipeline_runs for the run, want 1", len(record))
 	}
@@ -172,7 +188,7 @@ FROM sys.columns AS c JOIN sys.types AS t ON t.user_type_id = c.user_type_id WHE
 		t.Errorf("the run record holds\n  %s (source_object is NULL: %d)\nwant\n  %s, with an empty source_object that is not NULL", got, mssql.Int(record[0][1]), want)
 	}
 	// And as status reads them.
-	status, err := local.New(engine.Options{LookupEnv: env(s.vars)}).Status(t.Context(), engine.StatusRequest{ProjectDir: s.dir, RunID: result.RunID})
+	status, err := local.New(engine.Options{LookupEnv: env(s.vars)}).Status(t.Context(), engine.StatusRequest{ProjectDir: s.dir, RunID: runID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,12 +202,6 @@ FROM sys.columns AS c JOIN sys.types AS t ON t.user_type_id = c.user_type_id WHE
 		doc, _ := json.Marshal(shownRun.RecordedValues)
 		t.Errorf("status shows the counts %s; want 2 listed, 1 matched, 1 read, none left out and no row dropped", doc)
 	}
-
-	// Full reads the file again whole: what it holds now is the target.
-	// Its columns have moved, which changes nothing: each is found by name.
-	s.put(t, "2026/orders.csv", "Packed At,Net,ordered_on,PAID,units,Order No\n,3.10,2026-12-01,true,2,B-0001\n")
-	loaded(t, first(s.run(t)))
-	sameLines(t, "after the file was replaced the target holds", s.target(t), []string{"B-0001 | 2 | 3.10 | 1 | 2026-12-01 | NULL"})
 }
 
 // first is a run's result without its events.

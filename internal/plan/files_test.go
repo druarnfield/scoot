@@ -135,6 +135,19 @@ func TestAFileSourceThatCannotBeListedBlocksWithoutASourceObject(t *testing.T) {
 	}
 }
 
+// A folder is neither up nor down and has no connection values, so the block
+// of a root that is gone gives none of a database's advice.
+func TestAFileSourceWhoseRootIsGoneBlocksWithoutADatabasesAdvice(t *testing.T) {
+	in := fileOrders()
+	in.Source.Columns, in.Source.Files = nil, nil
+	in.Source.Unreachable = "the root /mnt/share does not exist"
+	d := plan.Decide(in)
+	want := "the source share could not be connected to: the root /mnt/share does not exist"
+	if d.Block == nil || d.Block.Code != engine.BlockSourceUnreachable || d.Block.Message != want {
+		t.Errorf("got %+v\nwant source_unreachable: %s", d.Block, want)
+	}
+}
+
 // Merge is not yet built for a file pipeline, and validate refuses it. Should
 // one come this far, its watermark is refused and never read as SQL Server's.
 func TestAFilePipelineTakesNoWatermarkYet(t *testing.T) {

@@ -287,6 +287,35 @@ func noColumn(in Input) Decision {
 		"%s, and the server named no column of it: scoot has no target %s to take the columns from, and cannot create one with no column; %s", is, in.Target.Name, run)
 }
 
+// unread blocks a pipeline whose source could not be read as far as a
+// decision needs: it could not be connected to, or what the pipeline reads
+// of it could not be described.
+func unread(in Input) Decision {
+	src := in.Source
+	switch {
+	case src.Type == project.SourceSSAS && strings.HasSuffix(src.Unreachable, "."):
+		// A message in whole sentences ends in advice of its own.
+		return blocked(engine.BlockSourceUnreachable, "the source %s could not be connected to: %s", src.Name, src.Unreachable)
+	case src.Unreachable != "" && src.readsFiles():
+		// A folder is neither up nor down, and has no connection values.
+		return blocked(engine.BlockSourceUnreachable, "the source %s could not be connected to: %s", src.Name, src.Unreachable)
+	case src.Unreachable != "":
+		return blocked(engine.BlockSourceUnreachable,
+			"the source %s could not be connected to: %s; check its connection values and that it is up", src.Name, src.Unreachable)
+	case src.MetadataError != "" && src.readsFiles():
+		return blocked(engine.BlockSourceMetadataFailed, "%s could not be listed on the source %s: %s", src.Object, src.Name, src.MetadataError)
+	case src.MetadataError != "":
+		return blocked(engine.BlockSourceMetadataFailed,
+			"the columns of %s could not be read from the source %s: %s", src.Object, src.Name, src.MetadataError)
+	case src.InvalidChunkValues != "":
+		return blocked(engine.BlockInvalidChunkValues,
+			"the chunk values of %s could not be taken from its values statement on the source %s: %s", src.Object, src.Name, src.InvalidChunkValues)
+	case src.Unwrappable != "":
+		return blocked(engine.BlockInvalidWatermark, "the watermark of %s cannot be used with %s: %s", in.Pipeline, src.Object, src.Unwrappable)
+	}
+	return Decision{}
+}
+
 // noMatchingFile blocks a pipeline that reads data files none of which
 // matches its file pattern, saying how many names were listed under what.
 func noMatchingFile(src Source) Decision {
@@ -328,23 +357,8 @@ func decide(in Input) Decision {
 	}
 	// The source first: without its columns there is no definition.
 	src := in.Source
-	switch {
-	case src.Type == project.SourceSSAS && strings.HasSuffix(src.Unreachable, "."):
-		// A message in whole sentences ends in advice of its own.
-		return blocked(engine.BlockSourceUnreachable, "the source %s could not be connected to: %s", src.Name, src.Unreachable)
-	case src.Unreachable != "":
-		return blocked(engine.BlockSourceUnreachable,
-			"the source %s could not be connected to: %s; check its connection values and that it is up", src.Name, src.Unreachable)
-	case src.MetadataError != "" && src.readsFiles():
-		return blocked(engine.BlockSourceMetadataFailed, "%s could not be listed on the source %s: %s", src.Object, src.Name, src.MetadataError)
-	case src.MetadataError != "":
-		return blocked(engine.BlockSourceMetadataFailed,
-			"the columns of %s could not be read from the source %s: %s", src.Object, src.Name, src.MetadataError)
-	case src.InvalidChunkValues != "":
-		return blocked(engine.BlockInvalidChunkValues,
-			"the chunk values of %s could not be taken from its values statement on the source %s: %s", src.Object, src.Name, src.InvalidChunkValues)
-	case src.Unwrappable != "":
-		return blocked(engine.BlockInvalidWatermark, "the watermark of %s cannot be used with %s: %s", in.Pipeline, src.Object, src.Unwrappable)
+	if d := unread(in); d.Block != nil {
+		return d
 	}
 	if src.Type == project.SourceSSAS {
 		// The server's names are met here alone: from here on a column has

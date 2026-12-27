@@ -197,6 +197,25 @@ func statusError(p engine.PipelineStatus) []string {
 	return nil
 }
 
+// sourceLine is what a pipeline run recorded of its source: its name, its
+// source kind and what the pipeline reads of it. It is empty when the
+// pipeline run recorded none.
+func sourceLine(v engine.RecordedValues) string {
+	if v.Source == nil || v.SourceKind == nil {
+		return ""
+	}
+	switch {
+	case v.FilePattern != nil:
+		// A pipeline that reads data files has no source object.
+		return fmt.Sprintf("%s (%s), files %s", *v.Source, *v.SourceKind, *v.FilePattern)
+	case slices.Contains(v.NotRecorded, "file_pattern"):
+		return fmt.Sprintf("%s (%s), files not recorded", *v.Source, *v.SourceKind)
+	case v.SourceObject != nil:
+		return fmt.Sprintf("%s (%s), %s", *v.Source, *v.SourceKind, *v.SourceObject)
+	}
+	return ""
+}
+
 // filesLine is what a pipeline run recorded of its data files, as far as it
 // got: those that matched its file pattern, those it read and those it left
 // out, and the rows its rules dropped when there were some. It is empty for
@@ -235,15 +254,9 @@ func recordedLines(v engine.RecordedValues) []string {
 	if v.SkipReason != nil {
 		add("skip reason", *v.SkipReason)
 	}
-	switch {
-	case v.Source != nil && v.SourceKind != nil && v.FilePattern != nil:
-		// A pipeline that reads data files has no source object.
-		add("source", fmt.Sprintf("%s (%s), files %s", *v.Source, *v.SourceKind, *v.FilePattern))
-	case v.Source != nil && v.SourceKind != nil && slices.Contains(v.NotRecorded, "file_pattern"):
-		add("source", fmt.Sprintf("%s (%s), files not recorded", *v.Source, *v.SourceKind))
-	case v.Source != nil && v.SourceKind != nil && v.SourceObject != nil:
-		add("source", fmt.Sprintf("%s (%s), %s", *v.Source, *v.SourceKind, *v.SourceObject))
-	default:
+	if line := sourceLine(v); line != "" {
+		add("source", line)
+	} else {
 		notRecorded("source", "source")
 	}
 	if line := filesLine(v); line != "" {
