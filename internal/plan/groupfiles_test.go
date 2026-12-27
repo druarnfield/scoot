@@ -52,7 +52,7 @@ func TestAGroupReplaceReadsTheGroupsOfItsNewAndChangedFilesWhole(t *testing.T) {
 		},
 		"with no list every file is new": {
 			func(in *plan.Input) { in.Source.Files.List, in.Source.Files.Gone = nil, nil },
-			"reads [day-1.csv new, day-2.csv new, day-3.csv new, day-4.csv new, day-5.csv new]; 0 loaded, relisted []; hashed 2 (533 bytes); replaces true", "", "",
+			"reads [day-1.csv new, day-2.csv new, day-3.csv new, day-4.csv new, day-5.csv new]; 0 loaded, relisted []; hashed 2 (533 bytes); replaces true", "", engine.WarnLoadedFilesMissing,
 		},
 	} {
 		in := weeklyOrders()

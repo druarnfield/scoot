@@ -15,20 +15,29 @@ import (
 // that is, and nothing here knows how it was made.
 
 // changed says a matching file's bytes are no longer those that were loaded.
-func (l LoadedFile) changed(f File) bool { return l.moved(f) && l.SHA256 != f.SHA256 }
+// One that was not hashed is told by its listing.
+func (l LoadedFile) changed(f File) bool {
+	if f.SHA256 == "" {
+		return l.moved(f)
+	}
+	return l.SHA256 != f.SHA256
+}
 
 // groupsReadAgain are the groups of files a group replace pipeline reads: of
 // each matching file that is not a loaded file, or is a changed one, and has
-// settled. It is nil under any other strategy, and where every matching file
-// is read whatever its group.
+// settled, and under a reread of each that has settled. It is nil under any
+// other strategy, and where a run replaces every row whatever its group.
 func (in Input) groupsReadAgain() map[string]bool {
 	files := in.Source.Files
-	if in.Strategy != project.StrategyGroupReplace || in.readsEveryFile() || files == nil || len(files.List) == 0 {
+	if in.Strategy != project.StrategyGroupReplace || in.replacesEveryRow() || files == nil || len(files.List) == 0 {
 		return nil
 	}
 	again := map[string]bool{}
 	for _, file := range files.Matching {
-		if loaded, known := files.List[file.Name]; !files.Settling(file) && (!known || loaded.changed(file)) {
+		loaded, known := files.List[file.Name]
+		switch {
+		case files.waits(file), in.Reread && files.Settling(file):
+		case in.Reread, !known, loaded.changed(file):
 			again[file.Group] = true
 		}
 	}

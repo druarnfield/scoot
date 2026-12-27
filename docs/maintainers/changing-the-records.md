@@ -56,7 +56,7 @@ A migration is a fixed list of T-SQL statements. `run` alone applies the missing
 
 **Migration 5 is open** until its own checksum is recorded, so the changes the file sources work makes to scoot's records are added to it, and no build that holds it may run against a real environment.
 
-**Migration 5 adds eight columns and a table so far, and lets `load_state.run_id` be NULL,** for a record that an operator wrote and no run did. The columns are nullable, all empty for a pipeline of any other source. The table is [the list of loaded files](#the-list-of-loaded-files). It adds two names stored as values: the source kind `local` and the load state kind `loaded_files`, with its format 1. A pipeline that reads data files records an empty `source_object`, never `a query` and never NULL, so that `status` can tell it from a row whose engine was too old to record one.
+**Migration 5 adds eight columns and a table so far, and lets `load_state.run_id` be NULL,** for a record that an operator wrote and no run did. The columns are nullable, all empty for a pipeline of any other source. `files_changed` and `files_group_read_again` are also empty beside a filled `files_read` where a reread read loaded files, which are neither. The table is [the list of loaded files](#the-list-of-loaded-files). It adds two names stored as values: the source kind `local` and the load state kind `loaded_files`, with its format 1. A pipeline that reads data files records an empty `source_object`, never `a query` and never NULL, so that `status` can tell it from a row whose engine was too old to record one.
 
 **Migration 4 adds columns only:** one with a default, six that are nullable. It builds no index, adds no kind and no format, and adds no name stored as a value. Its values only inform, so no run reads one back.
 
@@ -282,7 +282,7 @@ An example, whose `reading` is what that command prints:
 }
 ```
 
-Nothing compares `kind`, `host`, `root` or `reading` with the pipeline yet. A later format also needs a new schema version (rule 1), its own section here, a case in `ReadFilesSource` (`internal/state/loaded_files.go`) beside those of the older ones, and a saved document in `internal/state/testdata/load_state`, written by hand from its section. Once a release has written a format, neither its section nor its saved documents are edited.
+A run compares them with the pipeline as text. Another `kind`, `host` or `root` has it hash every matching file (`root_moved`), and another `reading` has it warn (`reading_changed`). So a change to how `reading` is worked out, or to how a root is written, makes every file pipeline warn once after an upgrade. The run that warned writes the record anew when it succeeds, one that read no file too. A later format also needs a new schema version (rule 1), its own section here, a case in `ReadFilesSource` (`internal/state/loaded_files.go`) beside those of the older ones, and a saved document in `internal/state/testdata/load_state`, written by hand from its section. Once a release has written a format, neither its section nor its saved documents are edited.
 
 ## What holds this
 

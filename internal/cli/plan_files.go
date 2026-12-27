@@ -86,7 +86,7 @@ func planFilesRead(pipelines []engine.PipelinePlan) string {
 				inPlace = true
 			}
 		}
-		appends = appends || readsFiles(p) && p.Strategy == strategyAppend
+		appends = appends || readsFiles(p) && p.Strategy == strategyAppend && !lookedForContent(p)
 	}
 	// A file of a source that is not on this machine was fetched for it.
 	did := "read"
@@ -128,6 +128,14 @@ func planFilesRead(pipelines []engine.PipelinePlan) string {
 		said += "A plan does not look for loaded content under a new name: a run of an append pipeline warns of it.\n"
 	}
 	return said
+}
+
+// lookedForContent says a plan looked for loaded content under a new name in
+// an append pipeline's files: it does once after the source moved, when every
+// matching file is hashed.
+func lookedForContent(p engine.PipelinePlan) bool {
+	return p.Block != nil && p.Block.Code == engine.BlockLoadedFileRenamed ||
+		slices.ContainsFunc(p.Warnings, func(w engine.Warning) bool { return w.Code == engine.WarnRootMoved })
 }
 
 // fileReasons counts the data files of a file set by why each is in it, in

@@ -180,6 +180,8 @@ const (
 	// FileAccepted is an accepted file, read because the run passes over the
 	// list of loaded files, or reads the file's group again.
 	FileAccepted FileReason = "accepted"
+	// FileReread is a loaded file, changed or not, that a reread reads.
+	FileReread FileReason = "reread"
 )
 
 // PlanSweep is what a sweep would do to one pipeline.
@@ -336,8 +338,23 @@ const (
 	// each key reads a changed file again, and the later read wins.
 	WarnChangedFileReadAgain WarningCode = "changed_file_read_again"
 	// WarnLoadedFilesGone: loaded files no longer match, and their group is
-	// read again without them, so rows they gave leave the target.
+	// read again without them or a full refresh loads the target anew, so
+	// rows they gave leave the target.
 	WarnLoadedFilesGone WarningCode = "loaded_files_gone"
+	// WarnLoadedFilesMissing: the target has rows and no list of loaded
+	// files, so a merge or a group replace reads every matching file. Under
+	// append the same is a block.
+	WarnLoadedFilesMissing WarningCode = "loaded_files_missing"
+	// WarnLoadedFilesLackColumn: a column is added to the target, and the
+	// rows of the loaded files the run does not read stay NULL there.
+	WarnLoadedFilesLackColumn WarningCode = "loaded_files_lack_column"
+	// WarnRootMoved: the source's kind, host or root is not the one the
+	// loaded files were read from, so every matching file is hashed once.
+	WarnRootMoved WarningCode = "root_moved"
+	// WarnReadingChanged: the pipeline's format, its block or its columns are
+	// not those the loaded files were read with, and the rows of those the
+	// run does not read stay as they were read.
+	WarnReadingChanged WarningCode = "reading_changed"
 )
 
 // Block says why a pipeline cannot run. Its code is one of the block codes.

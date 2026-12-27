@@ -44,6 +44,7 @@ func TestAnAcceptedFileIsLeftOutAsALoadedFileIsAndCountedWhereEveryFileIsRead(t 
 		for i := range in.Source.Files.Matching {
 			in.Source.Files.Matching[i].SHA256 = "" // none was hashed
 		}
+		delete(in.Source.Files.List, "in/day-0.csv") // which is gone, and warned of
 		d := plan.Decide(in)
 		if got, want := set(d.Files), "reads [day-1.csv accepted, day-2.csv accepted, day-3.csv new, day-4.csv new, day-5.csv new]; 0 loaded, relisted []; hashed 0 (0 bytes); replaces true"; got != want {
 			t.Errorf("%s: the file set is\n  %s\nwant\n  %s", name, got, want)

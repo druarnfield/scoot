@@ -221,7 +221,7 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 			if t.LoadStateDamage = loaded.Damage; loaded.Watermark != nil {
 				t.Watermark = &loaded.Watermark.Watermark
 			}
-			if err := facts.readLoadedFiles(ctx, records, s, loaded.Files != nil); err != nil {
+			if err := facts.readLoadedFiles(ctx, records, s, loaded.Files); err != nil {
 				return Facts{}, err
 			}
 		}
@@ -347,11 +347,14 @@ func (f *Facts) readSource(ctx context.Context, s Subject) {
 // matching file the list holds under a listing that has moved: only its hash
 // says whether it changed (file sources spec #394, section 16, step 2). No
 // row of a data file is read. A file that cannot be hashed is a fact.
-func (f *Facts) readLoadedFiles(ctx context.Context, records mssql.Executor, s Subject, recorded bool) error {
+// recorded is the record beside the list, nil when the target has none: where
+// the source is not the one it names, every matching file is hashed.
+func (f *Facts) readLoadedFiles(ctx context.Context, records mssql.Executor, s Subject, recorded *state.FilesSource) error {
 	files := f.Input.Source.Files
-	if files == nil || !recorded {
+	if files == nil || recorded == nil {
 		return nil
 	}
+	files.Recorded, files.Now = (*plan.FilesSource)(recorded), plan.FilesSource(*FilesSource(*f.Address, s.Pipeline))
 	list, err := state.ReadLoadedFiles(ctx, records, s.Project, s.Target.Key())
 	if err != nil {
 		return err
@@ -363,6 +366,9 @@ func (f *Facts) readLoadedFiles(ctx context.Context, records mssql.Executor, s S
 	for _, place := range f.Input.FilesToHash() {
 		file := &files.Matching[place]
 		hashed, err := f.query.HashFile(ctx, file.Name)
+		if err != nil && files.Settling(*file) && ctx.Err() == nil {
+			continue // it is being written, and waits as any file still settling does
+		}
 		if err != nil {
 			files.Unhashed = err.Error()
 			break

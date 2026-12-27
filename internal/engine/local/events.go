@@ -151,7 +151,7 @@ func filesRead(applied pipelinerun.Applied) string {
 	if files.Settling > 0 {
 		settling = ", " + numtext.Grouped(files.Settling) + " left as still settling"
 	}
-	if files.Changed == 0 && files.Loaded == 0 && files.GroupReadAgain == 0 && files.Accepted == 0 {
+	if files.Changed == 0 && files.Loaded == 0 && files.GroupReadAgain == 0 && files.Accepted == 0 && files.Reread == 0 {
 		return "; from " + numtext.Count(files.New, "data file") + settling
 	}
 	said := "; " + numtext.Count(files.New, "new data file")
@@ -165,6 +165,9 @@ func filesRead(applied pipelinerun.Applied) string {
 		} else {
 			said += "their group"
 		}
+	}
+	if files.Reread > 0 {
+		said += ", " + numtext.Grouped(files.Reread) + " reread"
 	}
 	if files.Accepted > 0 {
 		said += ", " + numtext.Grouped(files.Accepted) + " accepted"
