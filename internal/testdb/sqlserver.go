@@ -371,6 +371,9 @@ func (s *Session) Lock(ctx context.Context, resource string, wait time.Duration)
 	}
 }
 
+// Commit commits what the session did, and ends it.
+func (s *Session) Commit() error { return s.tx.Commit() }
+
 // Rollback ends the session and lets go of everything it holds. It is safe
 // to call twice, so it can be deferred.
 func (s *Session) Rollback() { _ = s.tx.Rollback() }
