@@ -213,7 +213,7 @@ func (b *bench) sweeps(name, key string, layout layout, cases []sweepCase, round
 	defer func() {
 		for _, c := range cases {
 			if of := took[c.name]; of != nil {
-				of.log(t, key+", "+layout.name+", "+c.name, figures)
+				of.log(t, b.label+key+", "+layout.name+", "+c.name, figures)
 			}
 		}
 	}()
@@ -324,6 +324,9 @@ func (m *measuredCase) log(t *testing.T, name string, figures *table) {
 		t.Logf("%s: the key table was %s MB, and its fill wrote %s MB to the log", name, spreadMB(keys), spreadMB(fill))
 	}
 	t.Logf("%s: the whole run wrote %s MB to the target's log", name, spreadMB(run))
+	if m.turns[0].crossed != (crossed{}) {
+		logCrossed(t, name, m.turns)
+	}
 }
 
 // setBack puts the target back to where the case has something to find, and
@@ -412,7 +415,7 @@ func (b *bench) compared(of *turn, c sweepCase, toFind, gone int) {
 // keepsPlans has both databases keep their plans.
 func (b *bench) keepsPlans() {
 	b.t.Helper()
-	for _, d := range []*testdb.OwnDatabase{b.src, b.dst} {
+	for _, d := range b.keep() {
 		keepPlans(b.t, d)
 	}
 }
@@ -430,7 +433,7 @@ func keepPlans(t *testing.T, d *testdb.OwnDatabase) {
 // forgetPlans leaves only the next run's to be found.
 func (b *bench) forgetPlans() {
 	b.t.Helper()
-	for _, d := range []*testdb.OwnDatabase{b.src, b.dst} {
+	for _, d := range b.keep() {
 		if _, err := d.Exec(context.Background(), "ALTER DATABASE "+sqltext.Bracket(d.Database())+" SET QUERY_STORE CLEAR ALL"); err != nil {
 			b.t.Fatal(err)
 		}
@@ -443,36 +446,59 @@ type taken struct{ memory, tempdb int64 }
 // planUsed is the plan the last run had for a part, and what it took.
 func (b *bench) planUsed(p part) (string, taken) {
 	b.t.Helper()
-	for _, d := range []*testdb.OwnDatabase{b.dst, b.src} {
-		rows, err := d.Query(context.Background(), `WITH XMLNAMESPACES (DEFAULT 'http://schemas.microsoft.com/sqlserver/2004/07/showplan'),
-used AS (SELECT TOP (1) p.plan_id, TRY_CAST(p.query_plan AS xml) AS query_plan, s.max_query_max_used_memory / 128 AS memory, s.max_tempdb_space_used / 128 AS spilt, s.max_dop
-	FROM sys.query_store_query_text AS x JOIN sys.query_store_query AS q ON q.query_text_id = x.query_text_id JOIN sys.query_store_plan AS p ON p.query_id = q.query_id
-	JOIN sys.query_store_runtime_stats AS s ON s.plan_id = p.plan_id
-	WHERE x.query_sql_text LIKE `+sqltext.NString(p.pattern())+` AND x.query_sql_text NOT LIKE N'%query_store%' ORDER BY s.last_execution_time DESC)
-SELECT CONCAT(`+planStep+`), u.memory, u.spilt, u.max_dop
-FROM used AS u CROSS APPLY u.query_plan.nodes('//RelOp') AS n (r) WHERE `+planSteps)
-		if err != nil {
-			b.t.Fatal(err)
-		}
-		if len(rows) > 0 {
-			steps := make([]string, len(rows))
-			for i, row := range rows {
-				steps[i] = strings.Join(strings.Fields(mssql.String(row[0])), " ")
-			}
-			return fmt.Sprintf("%s (%d threads)", strings.Join(steps, " < "), mssql.Int(rows[0][3])), taken{mssql.Int(rows[0][1]), mssql.Int(rows[0][2])}
+	if b.far != nil && (p.name == "key read" || p.name == "read") {
+		return b.far.plan(p.name)
+	}
+	for _, d := range b.keep() {
+		if plan, took, kept := planKeptIn(b.t, d, p.pattern()); kept {
+			return plan, took
 		}
 	}
 	return "no plan was kept", taken{}
+}
+
+// planKeptIn is the plan a database has kept of the last statement LIKE the
+// pattern, and what the statement took.
+func planKeptIn(t *testing.T, d *testdb.OwnDatabase, pattern string) (string, taken, bool) {
+	t.Helper()
+	rows, err := d.Query(context.Background(), `WITH XMLNAMESPACES (DEFAULT 'http://schemas.microsoft.com/sqlserver/2004/07/showplan'),
+used AS (SELECT TOP (1) p.plan_id, TRY_CAST(p.query_plan AS xml) AS query_plan, s.max_query_max_used_memory / 128 AS memory, s.max_tempdb_space_used / 128 AS spilt, s.max_dop
+	FROM sys.query_store_query_text AS x JOIN sys.query_store_query AS q ON q.query_text_id = x.query_text_id JOIN sys.query_store_plan AS p ON p.query_id = q.query_id
+	JOIN sys.query_store_runtime_stats AS s ON s.plan_id = p.plan_id
+	WHERE x.query_sql_text LIKE `+sqltext.NString(pattern)+` AND x.query_sql_text NOT LIKE N'%query_store%' ORDER BY s.last_execution_time DESC)
+SELECT CONCAT(`+planStep+`), u.memory, u.spilt, u.max_dop
+FROM used AS u CROSS APPLY u.query_plan.nodes('//RelOp') AS n (r) WHERE `+planSteps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) == 0 {
+		return "no plan was kept", taken{}, false
+	}
+	steps := make([]string, len(rows))
+	for i, row := range rows {
+		steps[i] = strings.Join(strings.Fields(mssql.String(row[0])), " ")
+	}
+	return fmt.Sprintf("%s (%d threads)", strings.Join(steps, " < "), mssql.Int(rows[0][3])), taken{mssql.Int(rows[0][1]), mssql.Int(rows[0][2])}, true
 }
 
 // waits is how long the server's sessions have waited in all, by what for,
 // without the waits of a server that has nothing to do.
 func (b *bench) waits() map[string]int64 {
 	b.t.Helper()
+	return waitsOn(b.t, b.dst)
+}
+
+// waitsOn is the same of the server a database is on.
+func waitsOn(t *testing.T, d *testdb.OwnDatabase) map[string]int64 {
+	t.Helper()
 	of := map[string]int64{}
-	for _, row := range b.f.Query(`SELECT wait_type, wait_time_ms FROM sys.dm_os_wait_stats WHERE wait_time_ms > 0
+	rows, err := d.Query(context.Background(), `SELECT wait_type, wait_time_ms FROM sys.dm_os_wait_stats WHERE wait_time_ms > 0
 	AND wait_type NOT LIKE N'%SLEEP%' AND wait_type NOT LIKE N'%QUEUE%' AND wait_type NOT LIKE N'XE%' AND wait_type NOT LIKE N'QDS%' AND wait_type NOT LIKE N'HADR%'
-	AND wait_type NOT LIKE N'BROKER%' AND wait_type NOT LIKE N'PREEMPTIVE%' AND wait_type NOT LIKE N'SP_SERVER%' AND wait_type NOT LIKE N'SOS_WORK_DISPATCHER' AND wait_type NOT LIKE N'WAITFOR%' AND wait_type NOT LIKE N'PVS%' AND wait_type NOT LIKE N'PWAIT%' AND wait_type NOT LIKE N'%TASK_STOP' AND wait_type NOT LIKE N'PARALLEL_REDO%' AND wait_type NOT IN (N'REQUEST_FOR_DEADLOCK_SEARCH', N'DIRTY_PAGE_POLL', N'SOS_WORKER_MIGRATION', N'CHECKPOINT_QUEUE') AND wait_type NOT LIKE N'CLR%'`) {
+	AND wait_type NOT LIKE N'BROKER%' AND wait_type NOT LIKE N'PREEMPTIVE%' AND wait_type NOT LIKE N'SP_SERVER%' AND wait_type NOT LIKE N'SOS_WORK_DISPATCHER' AND wait_type NOT LIKE N'WAITFOR%' AND wait_type NOT LIKE N'PVS%' AND wait_type NOT LIKE N'PWAIT%' AND wait_type NOT LIKE N'%TASK_STOP' AND wait_type NOT LIKE N'PARALLEL_REDO%' AND wait_type NOT IN (N'REQUEST_FOR_DEADLOCK_SEARCH', N'DIRTY_PAGE_POLL', N'SOS_WORKER_MIGRATION', N'CHECKPOINT_QUEUE') AND wait_type NOT LIKE N'CLR%'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range rows {
 		of[mssql.String(row[0])] = mssql.Int(row[1])
 	}
 	return of

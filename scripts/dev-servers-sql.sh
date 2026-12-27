@@ -3,6 +3,7 @@
 # administrator, reading the address and the password from
 # ~/dev-servers/connection.env itself: no value from that file is on a command
 # line, in the environment of the calling shell, or in what is printed.
+# To run the test harness against the servers, use scripts/dev-servers-harness.sh.
 #
 #   scripts/dev-servers-sql.sh target|mssql [-d DATABASE] <<'SQL' ... SQL
 #   scripts/dev-servers-sql.sh oracle <<'SQL' ... SQL
@@ -12,7 +13,7 @@
 # them with sqlplus from its image, in FREEPDB1, so end each with `;` or `/`.
 # The server must be running: starting one needs the owner's yes.
 set -euo pipefail
-[ $# -ge 1 ] || { sed -n '2,13p' "$0"; exit 2; }
+[ $# -ge 1 ] || { sed -n '2,14p' "$0"; exit 2; }
 server=$1; shift
 env_file="$HOME/dev-servers/connection.env"
 [ -f "$env_file" ] || { echo "no ~/dev-servers/connection.env: the owner builds the servers and writes it" >&2; exit 2; }
@@ -38,5 +39,5 @@ case $server in
       cat; printf '\nexit\n'; } |
       docker run --rm -i container-registry.oracle.com/database/free:latest sqlplus -S /nolog
     ;;
-  *) sed -n '2,13p' "$0"; exit 2 ;;
+  *) sed -n '2,14p' "$0"; exit 2 ;;
 esac

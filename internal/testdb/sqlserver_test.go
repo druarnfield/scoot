@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/druarnfield/scoot/internal/mssql"
+	"github.com/druarnfield/scoot/internal/sqltext"
 )
 
 // The fixtures and checks reach SQL Server through go-mssqldb and never
@@ -149,5 +150,34 @@ func TestAFixtureEmptiesItsSchemaAndLeavesItToTheDatabase(t *testing.T) {
 	})
 	if got := f.Query("SELECT (SELECT COUNT(*) FROM sys.schemas WHERE name = N'" + ended + "'), (SELECT COUNT(*) FROM sys.objects o JOIN sys.schemas s ON s.schema_id = o.schema_id WHERE s.name = N'" + ended + "')"); !reflect.DeepEqual(got, [][]any{{int64(1), int64(0)}}) {
 		t.Errorf("schemas and objects left by the ended test: %v, want the schema and nothing in it", got)
+	}
+}
+
+// A database of a test's own on the source's server is there and not on the
+// target's, its source file opens it, and it goes with the test.
+func TestADatabaseOfATestsOwnOnTheSourcesServer(t *testing.T) {
+	t.Parallel()
+	f := New(t)
+	old := f.SQLServer2017()
+	var name string
+	t.Run("made", func(t *testing.T) {
+		d := NewDatabase2017(t)
+		name = d.Database()
+		if _, err := d.Exec(context.Background(), "CREATE TABLE dbo.kept (id int); INSERT INTO dbo.kept VALUES (7)"); err != nil {
+			t.Fatal(err)
+		}
+		if got := text(old.Query("SELECT id FROM " + sqltext.Bracket(name) + ".dbo.kept")); got != "7" {
+			t.Errorf("the source's server holds %q in it, want 7", got)
+		}
+		if file := d.SourceFile(); !strings.Contains(file, "database: "+name+"\n") || !strings.Contains(file, "{env: "+EnvMSSQL2017Host+"}") {
+			t.Errorf("its source file is\n%s", file)
+		}
+	})
+	const there = "SELECT COUNT(*) FROM sys.databases WHERE name = "
+	if got := text(f.Query(there + sqltext.NString(name))); got != "0" {
+		t.Errorf("the target's server has %s such databases", got)
+	}
+	if got := text(old.Query(there + sqltext.NString(name))); got != "0" {
+		t.Errorf("the source's server still has %s such databases after the test", got)
 	}
 }

@@ -56,7 +56,7 @@ GOLANGCI_LINT_PLATFORM := $(shell go env GOOS)_$(shell go env GOARCH)
 GOLANGCI_LINT_ARCHIVE   = golangci-lint-$(GOLANGCI_LINT_VERSION)-$(subst _,-,$(GOLANGCI_LINT_PLATFORM))
 GOLANGCI_LINT           = $(CURDIR)/.cache/bin/golangci-lint-$(GOLANGCI_LINT_VERSION)
 
-.PHONY: check lint lint-workflows lint-shell test-lint test-databases test-agents test-documents-only third-party schemas licences test databases databases-fixtures databases-guard databases-logs databases-down database-codepage database-codepage-stop test-integration test-crash test-race test-one test-one-codepage test-one-usage save-records test-oracle-floor test-mssql-write-floor measure-run-record measure-merge measure-sweep measure-sweep-large image test-image test-upgrade test-ssas test-ssas-large test-ssas-dropped test-ssas-parity bench-ssas bench-ssas-compare bench-ssas-profile
+.PHONY: check lint lint-workflows lint-shell test-lint test-databases test-agents test-documents-only test-dev-servers third-party schemas licences test databases databases-fixtures databases-guard databases-logs databases-down database-codepage database-codepage-stop test-integration test-crash test-race test-one test-one-codepage test-one-usage save-records test-oracle-floor test-mssql-write-floor measure-run-record measure-merge measure-sweep measure-sweep-large measure-sweep-far measure-sweep-dev-servers image test-image test-upgrade test-ssas test-ssas-large test-ssas-dropped test-ssas-parity bench-ssas bench-ssas-compare bench-ssas-profile
 
 # The build tag that puts the crash-safety tests' stage points into scoot.
 # Nothing that is released is built with it.
@@ -213,6 +213,10 @@ test-databases:
 test-agents:
 	scripts/agents/land_test.sh
 
+## test-dev-servers: the script that points the harness at the dev servers and keeps their addresses out of a log, with made-up servers
+test-dev-servers:
+	scripts/dev-servers-harness_test.sh
+
 ## test-documents-only: which changes the Pull request workflow takes for documents alone, against a throwaway repository
 test-documents-only:
 	scripts/documents-only_test.sh
@@ -333,6 +337,25 @@ measure-sweep-large: databases
 	echo "$$(date '+%F %T'): ended"; \
 	echo "$$(date '+%F %T'): ended after $$n parts; not measured whole:$${failed:- none}" >'$(LARGE_STATUS)'; \
 	[ -z "$$failed" ] || { echo "not measured whole:$$failed"; exit 1; }
+
+## measure-sweep-far: a sweep whose source is on another server than its target, beside an ordinary run, a reread and `full`, from SQL Server and from Oracle, with narrow rows and wide ones: against the test databases, to try the harness (docs/maintainers/merge-on-a-large-target.md). PARTS is a `go test -run` pattern for the parts, such as mssql/wide, and CASES one for the cases
+PARTS ?= .*
+WIDE_ROWS ?= $(ROWS)
+ORACLE_WIDE_ROWS ?= $(WIDE_ROWS)
+FAR_TEST = SCOOT_MEASURE_MERGE_ROWS=$(ROWS) SCOOT_MEASURE_WIDE_ROWS=$(WIDE_ROWS) SCOOT_MEASURE_ORACLE_WIDE_ROWS=$(ORACLE_WIDE_ROWS) \
+	SCOOT_MEASURE_MERGE_ROUNDS=$(ROUNDS) SCOOT_MEASURE_SWEEP_CASES='$(CASES)' \
+	go test -count=1 -v -timeout $(MEASURE_LIMIT) -run '^TestMeasureSweepFromAnotherServer$$/$(PARTS)' ./internal/engine/local
+measure-sweep-far: ROWS = 20000
+measure-sweep-far: MEASURE_LIMIT = 30m
+measure-sweep-far: databases
+	$(DATABASE_ENV) $(FAR_TEST)
+
+## measure-sweep-dev-servers: the same against the dev servers on Azure, which must be running (docs/agents/dev-servers.md): it reads where they are from DEV_SERVERS_ENV, prints none of it, and stops by itself after MEASURE_LIMIT: make measure-sweep-dev-servers ROWS=10000000 ORACLE_WIDE_ROWS=5000000 ROUNDS=3 MEASURE_LIMIT=6h
+DEV_SERVERS_ENV ?= $(HOME)/dev-servers/connection.env
+measure-sweep-dev-servers: ROWS = 1000000
+measure-sweep-dev-servers: MEASURE_LIMIT = 30m
+measure-sweep-dev-servers:
+	@DEV_SERVERS_ENV='$(DEV_SERVERS_ENV)' scripts/dev-servers-harness.sh env $(FAR_TEST)
 
 ## test-one-codepage: as test-one, with the Oracle tests reading the opt-in Oracle whose character set is not UTF-8
 test-one-codepage: test-one-usage databases database-codepage

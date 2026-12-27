@@ -117,14 +117,18 @@ func scatter(rows int) int {
 //	changed_or_null  the same in a nullable column, NULL in one row of 100,000
 //	created_at       NOT NULL, in the order of the key
 //	version_code, version_id  one value for each two rows next to each other by changed_at
-func orders(t *testing.T, d *testdb.OwnDatabase, rows int) {
+func orders(t *testing.T, d *testdb.OwnDatabase, rows int) { ordersOf(t, d, rows, "", "") }
+
+// ordersOf is orders with more columns, as a CREATE TABLE writes them after a
+// comma, and what fills them, with n for the order's number.
+func ordersOf(t *testing.T, d *testdb.OwnDatabase, rows int, columns, values string) {
 	t.Helper()
 	for _, statement := range []string{
 		`CREATE TABLE dbo.orders (
 	order_id bigint NOT NULL CONSTRAINT pk_orders PRIMARY KEY CLUSTERED, order_code varchar(20) NOT NULL, customer_id int NOT NULL,
 	order_date date NOT NULL, status varchar(10) NOT NULL, quantity int NOT NULL, amount decimal(18,4) NOT NULL, discount decimal(9,4) NOT NULL,
 	note varchar(60) NOT NULL, created_at datetime2(3) NOT NULL, changed_at datetime2(3) NOT NULL, changed_or_null datetime2(3) NULL,
-	version_id bigint NOT NULL, version_code varchar(20) NOT NULL)`,
+	version_id bigint NOT NULL, version_code varchar(20) NOT NULL` + columns + `)`,
 		fmt.Sprintf(`WITH ten AS (SELECT n FROM (VALUES (0),(1),(2),(3),(4),(5),(6),(7),(8),(9)) AS v (n)),
 numbers AS (SELECT TOP (%[1]d) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS n FROM ten a, ten b, ten c, ten d, ten e, ten f, ten g, ten h),
 placed AS (SELECT n, n * CAST(%[2]d AS bigint) %% %[1]d AS place, CAST('%[3]s' AS datetime2(3)) AS first FROM numbers)
@@ -132,8 +136,8 @@ INSERT INTO dbo.orders WITH (TABLOCK)
 SELECT n, CONCAT('ORD-', RIGHT(CONCAT('000000000000', n), 12)), n %% 50021, DATEADD(second, (n - 1) * 6, first),
 	CASE n %% 4 WHEN 0 THEN 'open' WHEN 1 THEN 'packed' WHEN 2 THEN 'sent' ELSE 'paid' END, 1 + n %% 12, (n %% 99991) / 7.0, (n %% 31) / 100.0,
 	CONCAT('left with the neighbour at number ', n %% 9973), DATEADD(second, (n - 1) * 6, first), DATEADD(second, place * 6, first),
-	CASE WHEN n %% 100000 <> 0 THEN DATEADD(second, place * 6, first) END, place / 2, CONCAT('ORD-', RIGHT(CONCAT('000000000000', place / 2), 12))
-FROM placed ORDER BY n`, rows, scatter(rows), firstOrder(rows).Format("2006-01-02 15:04:05")),
+	CASE WHEN n %% 100000 <> 0 THEN DATEADD(second, place * 6, first) END, place / 2, CONCAT('ORD-', RIGHT(CONCAT('000000000000', place / 2), 12))%[4]s
+FROM placed ORDER BY n`, rows, scatter(rows), firstOrder(rows).Format("2006-01-02 15:04:05"), values),
 	} {
 		if _, err := d.Exec(context.Background(), statement); err != nil {
 			t.Fatal(err)
@@ -145,14 +149,20 @@ FROM placed ORDER BY n`, rows, scatter(rows), firstOrder(rows).Format("2006-01-0
 // grow while a run is timed.
 func roomy(t *testing.T, d *testdb.OwnDatabase, rows int) {
 	t.Helper()
+	// Room for two tables of the orders' size, and a log for a tenth of them
+	// deleted and inserted with their index.
+	sized(t, d, 128+rows/2500, 128+rows/2000)
+}
+
+// sized gives a database SIMPLE recovery and files of so many MB.
+func sized(t *testing.T, d *testdb.OwnDatabase, data, log int) {
+	t.Helper()
 	name := sqltext.Bracket(d.Database())
 	files, err := d.Query(context.Background(), "SELECT name, type FROM sys.database_files ORDER BY type")
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Room for two tables of the orders' size, and a log for a tenth of them
-	// deleted and inserted with their index.
-	sizes := []int{128 + rows/2500, 128 + rows/2000}
+	sizes := []int{data, log}
 	for i, file := range files {
 		if _, err := d.Exec(context.Background(), fmt.Sprintf("ALTER DATABASE %s SET RECOVERY SIMPLE; ALTER DATABASE %[1]s MODIFY FILE (NAME = %s, SIZE = %dMB, FILEGROWTH = 256MB)",
 			name, sqltext.Bracket(mssql.String(file[0])), sizes[i])); err != nil {
@@ -181,6 +191,11 @@ type bench struct {
 	src, dst     *testdb.OwnDatabase
 	session      string
 	sourceObject string
+	// far is the source where it is on another server than the target; nil
+	// where both are on one. src is then nil unless it is a SQL Server.
+	far *farSource
+	// label starts the name of each of its cases in the figures.
+	label string
 }
 
 func newBench(t *testing.T, rows int) *bench {
@@ -203,9 +218,39 @@ func newBench(t *testing.T, rows int) *bench {
 
 	// The server itself says when each statement on the target ended, how
 	// long it took and what it read.
-	b.session = "scoot_measure_" + strings.TrimPrefix(b.dst.Database(), "scoot_testrun_")
-	t.Cleanup(func() { b.listen(false) })
+	b.listens()
 	return b
+}
+
+// listens names the event session, and drops it when the test ends.
+func (b *bench) listens() {
+	b.session = "scoot_measure_" + strings.TrimPrefix(b.dst.Database(), "scoot_testrun_")
+	b.t.Cleanup(func() { b.listen(false) })
+}
+
+// here are the databases of the bench on the target's server.
+func (b *bench) here() []*testdb.OwnDatabase {
+	if b.far != nil {
+		return []*testdb.OwnDatabase{b.dst}
+	}
+	return []*testdb.OwnDatabase{b.dst, b.src}
+}
+
+// keep are its databases on any SQL Server, which keep their plans.
+func (b *bench) keep() []*testdb.OwnDatabase {
+	if b.src == nil {
+		return []*testdb.OwnDatabase{b.dst}
+	}
+	return []*testdb.OwnDatabase{b.dst, b.src}
+}
+
+// env are the variables its projects refer to.
+func (b *bench) env() map[string]string {
+	vars := b.f.Env()
+	if b.far != nil {
+		maps.Copy(vars, b.far.env)
+	}
+	return vars
 }
 
 // listen makes the event session anew, empty, or only drops it.
@@ -213,7 +258,11 @@ func (b *bench) listen(on bool) {
 	b.t.Helper()
 	statement := fmt.Sprintf("IF EXISTS (SELECT 1 FROM sys.server_event_sessions WHERE name = %s) DROP EVENT SESSION %s ON SERVER", sqltext.NString(b.session), sqltext.Bracket(b.session))
 	if on {
-		only := fmt.Sprintf(" (ACTION (sqlserver.session_id) WHERE (sqlserver.database_name = %s OR sqlserver.database_name = %s) AND sqlserver.client_app_name <> N'scoot testdb')", sqltext.NString(b.dst.Database()), sqltext.NString(b.src.Database()))
+		var of []string
+		for _, d := range b.here() {
+			of = append(of, "sqlserver.database_name = "+sqltext.NString(d.Database()))
+		}
+		only := fmt.Sprintf(" (ACTION (sqlserver.session_id) WHERE (%s) AND sqlserver.client_app_name <> N'scoot testdb')", strings.Join(of, " OR "))
 		statement += fmt.Sprintf("; CREATE EVENT SESSION %s ON SERVER ADD EVENT sqlserver.sql_batch_completed%s, ADD EVENT sqlserver.commit_tran_completed%[2]s ADD TARGET package0.ring_buffer WITH (MAX_DISPATCH_LATENCY = 1 SECONDS, EVENT_RETENTION_MODE = NO_EVENT_LOSS); ALTER EVENT SESSION %[1]s ON SERVER STATE = START",
 			sqltext.Bracket(b.session), only)
 	}
@@ -226,9 +275,15 @@ func (b *bench) project(name, pipeline string) string {
 	at := func(text string, d *testdb.OwnDatabase) string {
 		return strings.Replace(text, "database: "+testdb.Database()+"\n", "database: "+d.Database()+"\n", 1)
 	}
+	source := ""
+	if b.far != nil {
+		source = b.far.file
+	} else {
+		source = at(b.f.SourceFile(), b.src)
+	}
 	return writeProject(b.t, map[string]string{
 		"scoot_project.yaml":          at(b.f.ProjectFile(), b.dst),
-		"sources/src.yaml":            at(b.f.SourceFile(), b.src),
+		"sources/src.yaml":            source,
 		"pipelines/" + name + ".yaml": "source: src\ntable: " + b.sourceObject + "\ntarget: dbo." + name + "\n" + pipeline,
 	})
 }
@@ -244,7 +299,9 @@ type part struct {
 
 // is reports whether a statement is the part's.
 func (p part) is(statement string) bool {
-	for _, piece := range strings.Split(p.text, "%") {
+	// Oracle's column names are in capitals.
+	statement = strings.ToLower(statement)
+	for _, piece := range strings.Split(strings.ToLower(p.text), "%") {
 		at := strings.Index(statement, piece)
 		if at < 0 {
 			return false
@@ -302,6 +359,9 @@ type turn struct {
 	began map[string]int64
 	// space is what the run took of the target's database.
 	space space
+	// crossed is what the run moved between the servers and this machine,
+	// where the source is on another server.
+	crossed crossed
 }
 
 // inTime is a context for one run.
@@ -311,11 +371,15 @@ func (b *bench) inTime() (context.Context, context.CancelFunc) { return inTime(b
 // did what the case is to measure, and takes its times.
 func (b *bench) run(req engine.RunRequest, rows, inserted int) turn {
 	b.t.Helper()
-	cold(b.t, b.src, b.dst)
+	cold(b.t, b.keep()...)
 	b.listen(true)
 	waited := b.waits()
 	seen := b.watch(req)
-	var eng engine.Engine = local.New(engine.Options{LookupEnv: env(b.f.Env())})
+	var eng engine.Engine = local.New(engine.Options{LookupEnv: env(b.env())})
+	var over func(*turn, engine.PipelineResult)
+	if b.far != nil {
+		eng, over = b.far.engine(b)
+	}
 	ctx, cancel := b.inTime()
 	defer cancel()
 	result, err := eng.Run(ctx, req)
@@ -330,6 +394,9 @@ func (b *bench) run(req engine.RunRequest, rows, inserted int) turn {
 		"extract": ms(p.ExtractMS), "check": ms(p.CheckMS), "load": ms(p.LoadMS), "apply": ms(p.ApplyMS), "whole run": time.Duration(result.DurationMS) * time.Millisecond,
 	}}
 	b.server(&of)
+	if over != nil {
+		over(&of, p)
+	}
 	of.space = spaceOf(samples, of)
 	b.t.Logf("%s read %d rows: %s in all, the target locked for %s", p.Pipeline, rows, of.took["whole run"], of.took["locked"].Round(time.Millisecond))
 	return of
@@ -608,7 +675,7 @@ func (b *bench) merges(name string, c mergeCase, layout layout, rounds int, figu
 // first makes the first run of a pipeline, which is not one of the figures.
 func (b *bench) first(dir string) time.Duration {
 	b.t.Helper()
-	var eng engine.Engine = local.New(engine.Options{LookupEnv: env(b.f.Env())})
+	var eng engine.Engine = local.New(engine.Options{LookupEnv: env(b.env())})
 	ctx, cancel := b.inTime()
 	defer cancel()
 	result, err := eng.Run(ctx, engine.RunRequest{ProjectDir: dir})
@@ -730,10 +797,15 @@ type reading struct {
 func inTime(t *testing.T) (context.Context, context.CancelFunc) {
 	limit := time.Hour
 	if end, limited := t.Deadline(); limited {
-		rows, _ := strconv.Atoi(os.Getenv("SCOOT_MEASURE_MERGE_ROWS"))
-		limit = min(limit, time.Until(end)-time.Minute-time.Duration(rows)*time.Minute/2_500_000)
+		limit = min(limit, time.Until(end)-timeToStop())
 	}
 	return context.WithTimeout(context.Background(), limit)
+}
+
+// timeToStop is the time inTime leaves.
+func timeToStop() time.Duration {
+	rows, _ := strconv.Atoi(os.Getenv("SCOOT_MEASURE_MERGE_ROWS"))
+	return time.Minute + time.Duration(rows)*time.Minute/2_500_000
 }
 
 // read times one extract into a DuckDB table of its own.
@@ -862,10 +934,16 @@ func TestMeasureMergeReadOfASQLServerSource(t *testing.T) {
 // statistics, and a source that reads them.
 func oracleOrders(t *testing.T, o *testdb.OracleFixture, rows int) (object string, src *project.Source) {
 	t.Helper()
+	return oracleOrdersOf(t, o, rows, "", "")
+}
+
+// oracleOrdersOf is oracleOrders with more columns, as ordersOf has them.
+func oracleOrdersOf(t *testing.T, o *testdb.OracleFixture, rows int, columns, values string) (object string, src *project.Source) {
+	t.Helper()
 	object = o.CreateTable("ORDERS", `ORDER_ID NUMBER(18) NOT NULL, ORDER_CODE VARCHAR2(20) NOT NULL, CUSTOMER_ID NUMBER(9) NOT NULL,
 		ORDER_DATE DATE NOT NULL, STATUS VARCHAR2(10) NOT NULL, QUANTITY NUMBER(9) NOT NULL, AMOUNT NUMBER(18,4) NOT NULL, DISCOUNT NUMBER(9,4) NOT NULL,
 		NOTE VARCHAR2(60) NOT NULL, CREATED_AT DATE NOT NULL, CHANGED_AT DATE NOT NULL, CHANGED_OR_NULL DATE,
-		VERSION_ID NUMBER(18) NOT NULL, VERSION_CODE VARCHAR2(20) NOT NULL`)
+		VERSION_ID NUMBER(18) NOT NULL, VERSION_CODE VARCHAR2(20) NOT NULL`+columns)
 	// A million rows a statement, each committed, so no statement needs more
 	// undo or memory than XE has.
 	const step = 1000
@@ -873,11 +951,11 @@ func oracleOrders(t *testing.T, o *testdb.OracleFixture, rows int) (object strin
 		o.Exec(fmt.Sprintf(`INSERT /*+ APPEND */ INTO %s SELECT N, 'ORD-' || LPAD(N, 12, '0'), MOD(N, 50021), TRUNC(FIRST + (N - 1) * 6 / 86400),
 				DECODE(MOD(N, 4), 0, 'open', 1, 'packed', 2, 'sent', 'paid'), 1 + MOD(N, 12), MOD(N, 99991) / 7, MOD(N, 31) / 100,
 				'left with the neighbour at number ' || MOD(N, 9973), FIRST + (N - 1) * 6 / 86400, FIRST + PLACE * 6 / 86400,
-				CASE WHEN MOD(N, 100000) <> 0 THEN FIRST + PLACE * 6 / 86400 END, TRUNC(PLACE / 2), 'ORD-' || LPAD(TRUNC(PLACE / 2), 12, '0')
-			FROM (SELECT N, MOD(N * %d, %d) AS PLACE, TO_DATE('%s', 'YYYY-MM-DD HH24:MI:SS') AS FIRST
+				CASE WHEN MOD(N, 100000) <> 0 THEN FIRST + PLACE * 6 / 86400 END, TRUNC(PLACE / 2), 'ORD-' || LPAD(TRUNC(PLACE / 2), 12, '0')%[7]s
+			FROM (SELECT N, MOD(N * %[2]d, %[3]d) AS PLACE, TO_DATE('%s', 'YYYY-MM-DD HH24:MI:SS') AS FIRST
 				FROM (SELECT %d + (a.L - 1) * %d + b.L AS N FROM (SELECT LEVEL AS L FROM DUAL CONNECT BY LEVEL <= %[6]d) a
 					CROSS JOIN (SELECT LEVEL AS L FROM DUAL CONNECT BY LEVEL <= %[6]d) b) WHERE N <= %[3]d)`,
-			object, scatter(rows), rows, firstOrder(rows).Format("2006-01-02 15:04:05"), at, step))
+			object, scatter(rows), rows, firstOrder(rows).Format("2006-01-02 15:04:05"), at, step, values))
 	}
 	o.Admin(fmt.Sprintf("ALTER TABLE %s ADD CONSTRAINT %s PRIMARY KEY (ORDER_ID)", object, o.Name("PK")))
 	o.Admin(fmt.Sprintf("BEGIN DBMS_STATS.GATHER_TABLE_STATS('%s', '%s'); END;", testdb.OracleSchema, o.Name("ORDERS")))
