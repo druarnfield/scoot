@@ -99,8 +99,8 @@ func TestPreviewOfAllFilesSaysWhereTheyDiffer(t *testing.T) {
 func TestPreviewAsJSONIsTheEnginesResult(t *testing.T) {
 	r := runWith(previewEngine{result: ordersPreview}, "preview", "orders", "--format", "json")
 	want := `{"pipeline":"orders","source":"share","format":"parquet","matched":3,"file":"in/orders-03.parquet","columns":[` +
-		`{"column":"id","declared":null,"optional":false,"in_file":"ID","file_type":"INT64","lands_as":"bigint","note":""},`
-	if r.code != cli.ExitOK || !strings.HasPrefix(r.stdout, want) || !strings.HasSuffix(r.stdout, `"not_loaded":[{"name":"internal","type":"INT32"}],"compared":null,"problems":[]}`+"\n") {
+		`{"column":"id","from":null,"declared":null,"optional":false,"in_file":"ID","position":null,"file_type":"INT64","lands_as":"bigint","value":null,"note":""},`
+	if r.code != cli.ExitOK || !strings.HasPrefix(r.stdout, want) || !strings.HasSuffix(r.stdout, `"not_loaded":[{"name":"internal","position":0,"type":"INT32"}],"records":null,"compared":null,"problems":[]}`+"\n") {
 		t.Errorf("exit %d, stdout:\n%s", r.code, r.stdout)
 	}
 }

@@ -133,6 +133,7 @@ func (e *Engine) Preview(ctx context.Context, req engine.PreviewRequest) (result
 				}
 			}
 			result.Records.Shown[i] = engine.PreviewRecord{Number: record.Number, Values: values}
+			records.First[i].Values = nil // a file may have many records
 		}
 	}
 	if compared := shown.Compared; compared != nil {

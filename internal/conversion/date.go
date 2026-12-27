@@ -113,8 +113,8 @@ func isoTime(b []byte, m *moment) why {
 			if i == 1 || i > 8 {
 				return whyNotDate // no digit, or more than seven
 			}
-			m.cut = i == 8 && rest[7] != '0'
-			us, rest = micros(rest[1:i]), rest[i:]
+			us, m.cut = micros(rest[1:i])
+			rest = rest[i:]
 		}
 	}
 	if len(rest) == 1 && rest[0] == 'Z' {
@@ -134,8 +134,8 @@ func isoTime(b []byte, m *moment) why {
 }
 
 // micros is a fraction's digits as microseconds, a seventh digit cut, as
-// every read of scoot's cuts one.
-func micros(b []byte) int64 {
+// every read of scoot's cuts one. cut says that digit was not 0.
+func micros(b []byte) (us int64, cut bool) {
 	v := int64(0)
 	for i := range 6 {
 		v *= 10
@@ -143,7 +143,7 @@ func micros(b []byte) int64 {
 			v += int64(b[i] - '0')
 		}
 	}
-	return v
+	return v, len(b) > 6 && b[6] != '0'
 }
 
 func (c *Column) landMoment(m *moment) why {
@@ -560,7 +560,7 @@ func (p *part) take(b []byte, got *read) int {
 	case 's':
 		got.s = v
 	case 'f':
-		got.frac, got.cut = micros(b[:used]), used == 7 && b[6] != '0'
+		got.frac, got.cut = micros(b[:used])
 	}
 	return used
 }

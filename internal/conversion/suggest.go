@@ -25,6 +25,12 @@ func (c *Column) key(m *Misfit) string {
 // fitsWith converts the value again under the column's declaration as change
 // alters it, and says whether it then fits.
 func (c *Column) fitsWith(m *Misfit, change func(*Spec)) bool {
+	return c.with(change).takes(m, c.notNull)
+}
+
+// with is the column's declaration as change alters it, or nil where that is
+// no declaration.
+func (c *Column) with(change func(*Spec)) *Column {
 	spec := Spec{Type: c.typ.String(), NotNull: c.notNull, Keys: c.keys}
 	spec.Negative, spec.Symbols, spec.Formats = slices.Clone(spec.Negative), slices.Clone(spec.Symbols), slices.Clone(spec.Formats)
 	for _, w := range c.nulls {
@@ -33,10 +39,19 @@ func (c *Column) fitsWith(m *Misfit, change func(*Spec)) bool {
 	change(&spec)
 	try, err := NewColumn(spec)
 	if err != nil {
+		return nil
+	}
+	return try
+}
+
+// takes says whether the misfit's value fits the column, which may be nil.
+func (c *Column) takes(m *Misfit, notNull bool) bool {
+	if c == nil {
 		return false
 	}
-	w := try.addText([]byte(m.raw), m.spaced)
-	return w == fits || (w == isNull || w == isNullWord) && !c.notNull
+	c.NextBatch()
+	w := c.addText([]byte(m.raw), m.spaced)
+	return w == fits || (w == isNull || w == isNullWord) && !notNull
 }
 
 // nullLike are texts a file often writes where it has no value.
@@ -180,22 +195,35 @@ var (
 	timeFormats = []string{"H:mm", "H:mm:ss", "h:mm tt", "h:mm:ss tt", "h:mmtt", "HHmm", "HHmmss"}
 )
 
+// formatTry is a column's declaration with one more format.
+type formatTry struct {
+	format string
+	column *Column
+}
+
 // formatKey finds the formats that read a date or a time. Where two read it,
 // both are named: which is right is the author's to say.
 func (c *Column) formatKey(m *Misfit) string {
-	try := timeFormats
-	if c.fam != famTime {
-		try = slices.Clone(dateFormats)
-		for _, d := range dateFormats {
-			for _, t := range timeFormats {
-				try = append(try, d+" "+t)
+	if c.tries == nil {
+		// Made once: a preview words every value of a column whose dates are
+		// all written another way.
+		formats := timeFormats
+		if c.fam != famTime {
+			formats = slices.Clone(dateFormats)
+			for _, d := range dateFormats {
+				for _, t := range timeFormats {
+					formats = append(formats, d+" "+t)
+				}
 			}
+		}
+		for _, f := range formats {
+			c.tries = append(c.tries, formatTry{f, c.with(func(s *Spec) { s.Formats = append(s.Formats, f) })})
 		}
 	}
 	var keys []string
-	for _, f := range try {
-		if c.fitsWith(m, func(s *Spec) { s.Formats = append(s.Formats, f) }) {
-			keys = append(keys, "formats: "+quotedList(f))
+	for _, try := range c.tries {
+		if try.column.takes(m, c.notNull) {
+			keys = append(keys, "formats: "+quotedList(try.format))
 		}
 	}
 	return strings.Join(keys, " or ")

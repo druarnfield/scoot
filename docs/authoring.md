@@ -927,6 +927,45 @@ A pipeline run converts every column of every file of the file set before it fai
 
 The error holds values from the file, so do not paste it into a tracker when the file's data is not yours to share.
 
+### Preview a CSV file
+
+`scoot preview <pipeline>` shows what scoot would read from a CSV file before you load anything. It reads the newest matching file, or the one `--file` names as scoot lists it under the root. It needs only the source: no environment is connected to, and nothing is written.
+
+```
+$ scoot preview orders
+Preview of orders: the csv file exports/orders-2026-11.csv on the source share.
+
+  COLUMN      IN THE FILE      POSITION  DECLARED      LANDS AS
+  order_no    Order No         1         nvarchar(20)  nvarchar(20)
+  net         Net              2         decimal(9,2)  decimal(9,2)
+  ordered_on  Ordered On       3         date          date
+  month       (from the file)  -         date          date          its name gives 2026-11-01
+  source_row  (from the file)  -         -             int           the record's number
+
+Not loaded, as the pipeline's columns leave it out: Comment (the 4th).
+
+Its 2 records, each value as the file has it and as it becomes:
+
+  record 1
+    order_no    "A-0001"               A-0001
+    net         "12.505"               12.51       rounded
+    ordered_on  "2026-11-02 14:05:00"  2026-11-02  its time was dropped
+
+  record 2
+    order_no    "A-0002"      A-0002
+    net         "1,204.50"    does not fit  "1,204.50" is not a number written as digits, with a sign before them, one point and an exponent at most; declare thousands_mark: ","
+    ordered_on  "2026-11-03"  2026-11-03
+
+A run would fail:
+  1 value of the data file exports/orders-2026-11.csv does not fit the types its columns declare. net: ...
+```
+
+- **The columns come first:** each one you list, with the header and the position it was found at, then the [file columns](#file-columns), marked `(from the file)`. A listed column the file lacks says so, and the columns not loaded are named under the table, so a renamed header is seen at once.
+- **Each value is shown as the file has it, in quotes, and as it becomes.** `-` is a value that is not there, and `NULL` what becomes of it. A value over 60 characters is cut; `--format json` has it whole.
+- **`rounded` marks a value with more digits than its type holds,** and `its time was dropped` a `date` whose text has a time other than midnight.
+- **A value that does not fit is worded as a run words it,** with the key to declare where one would have made it fit. A malformed record is reported as a run reports it, and no record is then shown.
+- **`--records 20` shows the first 20 records.** The whole file is still read, and what a run would fail on is still reported for all of it. Give it for a large file: without it every record is shown.
+
 ### Parquet files
 
 ```yaml
@@ -977,18 +1016,18 @@ columns:
 - **`optional: true` lets a file lack the column,** which is then NULL for that file's rows. Without it a listed column a file lacks fails the pipeline run. An optional column listed with no type must be in at least one file of the run, or nothing says what type it is.
 - **[File columns](#file-columns) are declared as for any data file,** and stand after the file's own. A name part needs no `columns`. An entry with `from` needs it, and `columns` is then the whole table: list the columns of the data too, each by its name alone where its file's type will do. The row's number is the record's place in its file, from 1.
 - **`header`, `column` and the keys of how a value is written are refused:** they are for a file that states no types.
-- **A column is found by its name whatever the case.** Two columns of one file whose names differ only by case fail the pipeline run if the name would be loaded; leave it out of `columns` and it is in nobody's way.
+- **A column is found by its name whatever the case.** Any name may be loaded, `file_row_number` included. Two columns of one file whose names differ only by case fail the pipeline run if the name would be loaded; leave it out of `columns` and it is in nobody's way.
 - **The files of one run must agree.** Before any row is read scoot compares the footers of the run's files by column name. A column that some files lack, or whose type differs between two files, fails the pipeline run and blocks `plan` (`files_differ`), naming the column and two files. Scoot widens nothing: an `INT32` in one file and an `INT64` in the next differ. List the column as `optional` where files lack it, give it a `type` where the files state different ones, or leave it out of `columns`. A column with a `type` is not compared.
 - **A type with no SQL Server type is refused** by `plan` and `run` (`refused_type`), naming the column: a list, a struct, a map, an interval, a time adjusted to UTC, a decimal of more than 38 digits and any type not in the table. Giving it a `type` does not help. Write `columns` and leave it out. **A file with a BSON column cannot be read at all,** whatever `columns` lists, and the failure names the file.
 - **Text and bytes have no length in a Parquet file.** They land as `nvarchar(4000)` and `varbinary(8000)` with the warning `unknown_string_length`, and a longer value fails the check before writing. Declare a `type` to give the column its own length, or `nvarchar(max)`.
 - **A timestamp adjusted to UTC lands as `datetimeoffset` at `+00:00`.** Scoot reads the file with its DuckDB's time zone set to UTC, so the machine's zone changes nothing. Under a declared `datetime2` it lands as the UTC time. A timestamp not adjusted to UTC is a `datetime2` with the digits the file has.
 - **A nanosecond value finer than 100 ns fails the check before writing,** since `datetime2(7)` and `time(7)` hold no more. Declare a coarser `type` and it is rounded.
 - **`plan` reads the footers and no row.** When every listed column has a `type`, it reads no file at all, and then only a run meets a file that lacks a column. Otherwise it reads the footers of every file a run would read, and its header says how many files and bytes it read.
-- **`scoot preview <pipeline>` shows one file's columns and types beside what the pipeline declares:** the newest matching file, or the one `--file` names. With `--all-files` it compares the footers of every matching file. It needs only the source: no environment is connected to, and nothing is written.
+- **`scoot preview <pipeline>` shows one file's columns and types beside what the pipeline declares:** the newest matching file, or the one `--file` names. [File columns](#file-columns) are marked as from the file, with what its name gives them. With `--all-files` it compares the footers of every matching file. It needs only the source: no environment is connected to, and nothing is written.
 
 Not established: files written by Spark have not been loaded, and scoot has not been run on Windows against Parquet files. Files written by DuckDB, pyarrow and pandas have.
 
 ## Previewing and checking
 
-- `scoot validate`: files only. `scoot plan`: connects to the environment and each selected source, reads metadata only (no source row), and never writes. For an SSAS source the metadata is the schema block at the head of the statement's response, so `plan` sends the pipeline's statement, reads that block and closes the connection; it waits as long as the server takes to start answering. A clean plan of an SSAS pipeline does not prove the account may read the rows: a permission error can arrive after the schema block and is met only by a run, and the header of such a plan says so. When chunk values come from a values statement, `plan` runs that statement to its end to get the first chunk value: its rows are the only source rows `plan` reads, though its header still says no source rows were read. It shows each pipeline's action, definition changes, warnings, and any block with what to do. A column added in place, or a clustered index changed in place, under append or group replace is made by a run that extracts rows: an empty extract leaves the target as it is and the change waits. A pipeline is blocked in `plan` for the same reasons it would fail in `run`. For a pipeline that reads data files `plan` lists the files and opens none: it shows which file a run would read and blocks when none matches (`no_matching_file`), and it cannot show a header that lacks a column or a value that does not fit, which a run meets. Of [Parquet files](#parquet-files) it reads the footers, unless every column is listed with a type.
+- `scoot validate`: files only. `scoot plan`: connects to the environment and each selected source, reads metadata only (no source row), and never writes. For an SSAS source the metadata is the schema block at the head of the statement's response, so `plan` sends the pipeline's statement, reads that block and closes the connection; it waits as long as the server takes to start answering. A clean plan of an SSAS pipeline does not prove the account may read the rows: a permission error can arrive after the schema block and is met only by a run, and the header of such a plan says so. When chunk values come from a values statement, `plan` runs that statement to its end to get the first chunk value: its rows are the only source rows `plan` reads, though its header still says no source rows were read. It shows each pipeline's action, definition changes, warnings, and any block with what to do. A column added in place, or a clustered index changed in place, under append or group replace is made by a run that extracts rows: an empty extract leaves the target as it is and the change waits. A pipeline is blocked in `plan` for the same reasons it would fail in `run`. For a pipeline that reads data files `plan` lists the files and opens none: it shows which file a run would read and blocks when none matches (`no_matching_file`), and it cannot show a header that lacks a column or a value that does not fit: [`scoot preview`](#preview-a-csv-file) does, for one file. Of [Parquet files](#parquet-files) it reads the footers, unless every column is listed with a type.
 - `scoot run` validates first and uses the same decision function as `plan`, so what `plan` showed is what `run` decides.

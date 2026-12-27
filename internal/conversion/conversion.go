@@ -142,6 +142,9 @@ type Column struct {
 	durUnit int64
 	formats []*format
 	yes, no [][]byte
+
+	// tries are what formatKey tries, made at the first misfit it words.
+	tries []formatTry
 }
 
 // Int128 is a signed 128-bit integer, laid out as DuckDB's hugeint is.
