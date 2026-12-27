@@ -97,7 +97,7 @@ type csvReader struct {
 // the read.
 func (r *csvReader) Read(b *tablefunc.Batch) (bool, error) {
 	for _, c := range r.columns {
-		c.Reset()
+		c.NextBatch()
 	}
 	for !b.Full() {
 		if r.rows == nil {

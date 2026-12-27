@@ -86,6 +86,15 @@ var actionText = map[engine.Action]string{
 // sourceTypeSSAS is the source_type of a pipeline that reads an SSAS source.
 const sourceTypeSSAS = "ssas"
 
+// fileSourceTypes are the source_type of a pipeline that reads data files.
+var fileSourceTypes = []string{"local"}
+
+// readsFiles says a plan's pipeline reads data files. One whose source could
+// not be listed has no files, and reads them all the same.
+func readsFiles(p engine.PipelinePlan) bool {
+	return p.Files != nil || slices.Contains(fileSourceTypes, p.SourceType)
+}
+
 // planText is the text form of a Plan result: a header, one line per
 // pipeline, the details of the marked pipelines, and a one-line summary. It
 // adds no fact to the result.
@@ -108,13 +117,23 @@ func planText(result engine.PlanResult) string {
 	if result.RunKey != nil {
 		fmt.Fprintf(&b, "   run key %q", *result.RunKey)
 	}
-	b.WriteString("\nMetadata only: no source rows were read.")
+	// A file pipeline's promise is its own: a plan lists its data files and
+	// opens none.
+	files := slices.ContainsFunc(result.Pipelines, readsFiles)
+	if files {
+		b.WriteString("\nMetadata only: no source rows were read, no row of a data file was read into a table, and nothing was written.")
+	} else {
+		b.WriteString("\nMetadata only: no source rows were read.")
+	}
 	// Plan stops at an SSAS statement's schema block, and a permission
 	// error can come after it.
 	if slices.ContainsFunc(result.Pipelines, func(p engine.PipelinePlan) bool { return p.SourceType == sourceTypeSSAS }) {
 		b.WriteString(" A clean plan does not prove the account may read the rows.")
 	}
 	b.WriteString("\n")
+	if files {
+		b.WriteString("No data file was fetched or opened: a plan lists data files, so it cannot show a header that lacks a column or a value that does not fit.\n")
+	}
 	if !result.StateSchemaExists {
 		b.WriteString("The state schema _scoot does not exist: the first run creates it, and until then no target is a managed target.\n")
 	}

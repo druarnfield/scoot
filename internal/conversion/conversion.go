@@ -246,12 +246,12 @@ func (c *Column) Float(row int) float64 { return c.floats[row] }
 // Bool is a row of a bit.
 func (c *Column) Bool(row int) bool { return c.bools[row] }
 
-// Text is a row of a text column. It is valid until Reset.
+// Text is a row of a text column. It is valid until NextBatch.
 func (c *Column) Text(row int) []byte { return c.arena[c.offsets[row]:c.offsets[row+1]] }
 
-// Reset empties the storage for the next batch and keeps its memory. What
+// NextBatch empties the storage for the next batch and keeps its memory. What
 // did not fit stays: it is counted over the whole file set.
-func (c *Column) Reset() {
+func (c *Column) NextBatch() {
 	c.n = 0
 	c.ints, c.wide, c.floats, c.bools = c.ints[:0], c.wide[:0], c.floats[:0], c.bools[:0]
 	c.arena, c.offsets, c.valid = c.arena[:0], c.offsets[:1], c.valid[:0]

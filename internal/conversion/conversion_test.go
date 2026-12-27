@@ -263,12 +263,12 @@ func TestEveryValueThatDoesNotFitIsCountedAndTheFirstFiveKept(t *testing.T) {
 	}
 
 	// The next batch keeps what did not fit, and a later file is named.
-	c.Reset()
+	c.NextBatch()
 	c.From("2026/late.csv")
 	c.Field([]byte("7"), conversion.Place{Record: 1})
 	c.Null()
 	if count, _ := c.Misfits(); c.Len() != 2 || count != 100 || at(c, 0) != "7" || at(c, 1) != "NULL" {
-		t.Fatalf("after Reset: %d rows, %d misfits, %s and %s", c.Len(), count, at(c, 0), at(c, 1))
+		t.Fatalf("in the next batch: %d rows, %d misfits, %s and %s", c.Len(), count, at(c, 0), at(c, 1))
 	}
 	if got := column(t, "int").Report("units"); got != "" {
 		t.Errorf("a column whose values all fit reports %q", got)
@@ -318,7 +318,7 @@ func TestNumbersAgainstBigRat(t *testing.T) {
 		x, _ := new(big.Rat).SetString(in)
 		want, ok := expected(typ, x)
 		before, _ := c.Misfits()
-		c.Reset()
+		c.NextBatch()
 		c.Field([]byte(in), conversion.Place{Record: 1})
 		after, _ := c.Misfits()
 		if fitted := after == before; ok != fitted || ok && at(c, 0) != want {
@@ -400,7 +400,7 @@ func TestEveryDay(t *testing.T) {
 	d := time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC)
 	last := time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC)
 	for ; !d.After(last); d = d.AddDate(0, 0, 1) {
-		c.Reset()
+		c.NextBatch()
 		c.Field([]byte(d.Format("2006-01-02")), conversion.Place{Record: 1})
 		if want := d.Unix() / 86400; c.IsNull(0) || c.Int(0) != want {
 			t.Fatalf("%s is %s, want day %d", d.Format("2006-01-02"), at(c, 0), want)
@@ -418,7 +418,7 @@ func FuzzNothingPanics(f *testing.F) {
 	}
 	f.Fuzz(func(_ *testing.T, s string) {
 		for _, c := range cols {
-			c.Reset()
+			c.NextBatch()
 			c.Field([]byte(s), conversion.Place{Record: 1})
 			c.Report("x")
 		}
