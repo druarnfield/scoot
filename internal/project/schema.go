@@ -67,6 +67,8 @@ const (
 	// SourceLocal is a file source on the machine's own disk, a mounted
 	// share included.
 	SourceLocal = "local"
+	// SourceSFTP is a file source on an SSH server, reached over SFTP.
+	SourceSFTP = "sftp"
 )
 
 // OracleSource is a source file whose `type` is oracle.
@@ -159,6 +161,35 @@ type LocalSource struct {
 	// Root is the folder every file pattern of the source is written from.
 	// It is an absolute path.
 	Root Value[string] `yaml:"root" scoot:"required"`
+}
+
+// SFTPSource is a source file whose `type` is sftp: a folder of data files
+// on an SSH server (ADR 0028). It logs in one way, with Password or with
+// PrivateKey, and checks the server's host key one way, by HostKey, by
+// KnownHosts or, under TrustHostKey, not at all.
+type SFTPSource struct {
+	Fields `yaml:"-"`
+
+	Type string        `yaml:"type" scoot:"required"`
+	Host Value[string] `yaml:"host" scoot:"required"`
+	// Port defaults to 22.
+	Port Value[int]    `yaml:"port" default:"22"`
+	User Value[string] `yaml:"user" scoot:"required"`
+	// Root is the folder on the server every file pattern of the source is
+	// written from.
+	Root     Value[string] `yaml:"root" scoot:"required"`
+	Password Value[string] `yaml:"password" scoot:"ref"`
+	// PrivateKey is the key's text, not the path of its file, and
+	// PrivateKeyPassphrase what it is encrypted under, when it is.
+	PrivateKey           Value[string] `yaml:"private_key" scoot:"ref"`
+	PrivateKeyPassphrase Value[string] `yaml:"private_key_passphrase" scoot:"ref"`
+	// HostKey is the server's public key as ssh-keyscan prints it, or a list
+	// of them for a server that is changing keys.
+	HostKey Texts `yaml:"host_key"`
+	// KnownHosts is the path of an OpenSSH known_hosts file.
+	KnownHosts Value[string] `yaml:"known_hosts"`
+	// TrustHostKey, when true, skips the check of the host key.
+	TrustHostKey bool `yaml:"trust_host_key"`
 }
 
 // The values of a pipeline's `format`: how its data files are read.

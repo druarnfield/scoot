@@ -53,6 +53,7 @@ type Source struct {
 	SQLServer *SQLServerSource
 	SSAS      *SSASSource
 	Local     *LocalSource
+	SFTP      *SFTPSource
 }
 
 // Pipeline is one file under pipelines/. Its name is the file's base name,
@@ -418,6 +419,9 @@ func decodeSource(d *decoder, data []byte, source *Source) {
 	case typ.Kind == yaml.ScalarNode && typ.Value == SourceLocal:
 		source.Type, source.Local = SourceLocal, &LocalSource{}
 		d.decodeStruct(root, reflect.ValueOf(source.Local).Elem(), top, "")
+	case typ.Kind == yaml.ScalarNode && typ.Value == SourceSFTP:
+		source.Type, source.SFTP = SourceSFTP, &SFTPSource{}
+		d.decodeStruct(root, reflect.ValueOf(source.SFTP).Elem(), top, "")
 	case typ.Kind == yaml.ScalarNode && slices.Contains(unbuiltKinds, typ.Value):
 		d.add(at(typ), "type: %s is not yet built: of the file source types this engine reads only %s", typ.Value, keyList(FileSourceKinds))
 	default:

@@ -5,7 +5,7 @@
 #   make databases-down     stop them and delete their data
 #
 # Each service publishes a port on loopback only. The defaults are away from
-# 1433 and 1521 so a developer's own servers can keep those; override a port
+# 1433, 1521 and 22 so a developer's own servers can keep those; override a port
 # with its SCOOT_TEST_*_PORT variable. The password is a throwaway for these
 # containers alone and guards nothing: they hold only what the tests create.
 #
@@ -79,6 +79,30 @@ services:
       timeout: 5s
       retries: 60
       start_period: 20s
+
+  # An SFTP server, OpenSSH itself: a file source of type sftp. Its user,
+  # drop, logs in with the password or with a key of the tests' fixtures, and
+  # the host keys are fixtures too, so a test can pin them. The tests put
+  # their data files into upload/, each in a folder of its own; they are gone
+  # with the container. The drop-in switches off OpenSSH's per-source
+  # penalties: every test connects from one address, and the logins meant to
+  # fail would lock out those meant to pass. By digest: the tag moves.
+  sftp:
+    image: atmoz/sftp@sha256:cf3fbb95fb4577657af5962164a3dc020df68d56ad416014f5b9fafdec62dbb3
+    command: "drop:${SCOOT_TEST_DB_PASSWORD:-Scoot-test-0nly}:1001:100:upload"
+    ports:
+      - "127.0.0.1:${SCOOT_TEST_SFTP_PORT:-11222}:22"
+    volumes:
+      - ${SCOOT_TEST_FIXTURES:-${HOME}/.cache/scoot-test}/sftp/server/ssh_host_ed25519_key:/etc/ssh/ssh_host_ed25519_key:ro
+      - ${SCOOT_TEST_FIXTURES:-${HOME}/.cache/scoot-test}/sftp/server/ssh_host_rsa_key:/etc/ssh/ssh_host_rsa_key:ro
+      - ${SCOOT_TEST_FIXTURES:-${HOME}/.cache/scoot-test}/sftp/server/keys:/home/drop/.ssh/keys:ro
+      - ${SCOOT_TEST_FIXTURES:-${HOME}/.cache/scoot-test}/sftp/no-penalties.conf:/etc/ssh/sshd_config.d/no-penalties.conf:ro
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 22"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+      start_period: 2s
 
   # Oracle Free 26ai with a database character set that is not UTF-8, for the
   # code-page cases: the `oracle` service's database is built into its image
