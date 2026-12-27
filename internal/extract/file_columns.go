@@ -86,9 +86,12 @@ func readNameParts(file string, parts []namePart, texts []string) (values []stri
 	return values, misfits
 }
 
-// ofTheName says that some file column is given by the data file's name.
+// ofTheName says that some file column is given by the data file's name, or
+// is a name part of the sheet pattern, which the reader gives as text and
+// the extract casts to its type: a file's rows then move into the extract
+// table through selected, even when the file is the only one.
 func (f Files) ofTheName(parts []namePart) bool {
-	return len(parts) > 0 || slices.ContainsFunc(f.From, func(c FromColumn) bool { return c.From == FileName })
+	return len(parts) > 0 || len(f.SheetParts) > 0 || slices.ContainsFunc(f.From, func(c FromColumn) bool { return c.From == FileName })
 }
 
 // ofTheReader are the file columns the format reader fills, and the names of
@@ -96,6 +99,10 @@ func (f Files) ofTheName(parts []namePart) bool {
 func (f Files) ofTheReader(parts []namePart) (rows []fileread.RowColumn, all []string) {
 	for _, part := range parts {
 		all = append(all, part.Name)
+	}
+	for _, part := range f.SheetParts {
+		all = append(all, part.Name)
+		rows = append(rows, fileread.RowColumn{Name: part.Name, From: fileread.SheetPart, Type: part.Type, Format: part.Format})
 	}
 	for _, c := range f.From {
 		all = append(all, c.Name)
@@ -114,6 +121,9 @@ func (f Files) fileColumns(parts []namePart) []source.Column {
 	for _, part := range parts {
 		out = append(out, source.Column{Name: part.Name, Type: part.Type, Nullable: part.Nullable})
 	}
+	for _, part := range f.SheetParts {
+		out = append(out, source.Column{Name: part.Name, Type: part.Type, Nullable: part.Nullable})
+	}
 	for _, c := range f.From {
 		out = append(out, source.Column{Name: c.Name, Type: c.Type, Nullable: c.Nullable})
 	}
@@ -130,6 +140,14 @@ func (f Files) selected(data []string, parts []namePart, file ListedFile) string
 	}
 	for i, part := range parts {
 		out = append(out, fmt.Sprintf("CAST(%s AS %s) AS %s", sqltext.String(file.values[i]), part.duckDB, sqltext.DuckName(part.Name)))
+	}
+	for _, part := range f.SheetParts {
+		// The reader gives the part's value as DuckDB casts text to its type.
+		duckDB := "VARCHAR"
+		if declared, err := definition.ParseWritableType(part.Type); err == nil {
+			duckDB = declared.DuckDB()
+		}
+		out = append(out, fmt.Sprintf("CAST(%[1]s AS %[2]s) AS %[1]s", sqltext.DuckName(part.Name), duckDB))
 	}
 	for _, c := range f.From {
 		if c.From == FileName {

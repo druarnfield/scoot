@@ -151,7 +151,7 @@ func (c check) fileColumns(pipeline *Pipeline) {
 		return
 	}
 	c.fileColumnUses(pipeline)
-	fileColumns := pipeline.NameParts()
+	fileColumns := append(pipeline.NameParts(), pipeline.SheetParts()...)
 	for _, column := range pipeline.FromColumns() {
 		fileColumns = append(fileColumns, column.Name)
 	}
@@ -173,7 +173,11 @@ func (c check) fileColumns(pipeline *Pipeline) {
 		seen[folded] = true
 		switch {
 		case pipeline.isNamePart(name):
-			c.namePartEntry(name, entry)
+			of := "files"
+			if slices.ContainsFunc(pipeline.SheetParts(), func(part string) bool { return strings.EqualFold(part, name) }) {
+				of = "sheets"
+			}
+			c.namePartEntry(name, entry, of)
 			continue
 		case entry.seen["from"]:
 			c.fromEntry(name, entry, file.Format)
@@ -191,10 +195,15 @@ func (c check) fileColumns(pipeline *Pipeline) {
 				c.conversionKeys(entry, conversion.Spec{Type: entry.Type, Keys: entry.conversionKeys(), Block: pipeline.FileBlock()})
 			}
 		}
-		c.foundBy(name, entry, file.CSVKeys().NoHeader)
+		if file.Format != FormatExcel {
+			c.foundBy(name, entry, file.Format, file.CSVKeys().NoHeader)
+		} else if c.sheetColumn(name, entry, pipeline) {
+			c.foundBy(name, entry, file.Format, pipeline.SheetTable().NoHeader)
+		}
 		c.notAFileColumn(entry, fileColumns)
 		c.formatColumnKeys(entry, file.Format)
 	}
+	c.sheetColumnsFound(pipeline)
 	if file.Has("columns") && ofTheData == 0 {
 		c.add(file.At("columns"), "columns: at least one column of the data is needed: every one listed is a file column")
 	}
@@ -207,12 +216,7 @@ func (c check) formatColumnKeys(entry *ColumnOverride, format string) {
 		if entry.seen["serials"] {
 			c.add(entry.At("serials"), "serials: only a column of a workbook takes serials: no value of a %s file is a stored number", format)
 		}
-		return
-	}
-	for _, key := range []string{"header", "column"} {
-		if entry.seen[key] {
-			c.add(entry.At(key), "%s: is not yet built for a workbook: its column is found by its header's name", key)
-		}
+		c.workbookKeys(entry, format)
 	}
 }
 
@@ -245,6 +249,7 @@ func (c check) excelBlock(pipeline *Pipeline) {
 // (file sources spec #394, section 10).
 func (c check) sheetTable(pipeline *Pipeline) {
 	block := pipeline.File.Excel
+	c.sheetLayout(pipeline)
 	if block.Has("sheet") && strings.TrimSpace(block.Sheet) == "" {
 		c.add(block.At("sheet"), "sheet: a sheet's name or pattern cannot be empty: leave the key out to read the one sheet of a workbook that has one")
 	}
@@ -255,18 +260,14 @@ func (c check) sheetTable(pipeline *Pipeline) {
 		if !block.Has("every_row_has") {
 			break // an entry could not be read, which is reported
 		}
-		listed := false
+		if why := pipeline.notOfTheRow(name); why != "" {
+			c.add(block.ItemAt("every_row_has", i), "every_row_has: %s", why)
+			continue
+		}
 		for _, column := range pipeline.FileColumns() {
-			if !strings.EqualFold(column.Name, name) {
-				continue
-			}
-			listed = true
-			if column.Optional {
+			if strings.EqualFold(column.Name, name) && column.Optional {
 				c.add(block.ItemAt("every_row_has", i), "every_row_has: %s is optional, so a workbook may lack it, and every row would then fail", name)
 			}
-		}
-		if !listed {
-			c.add(block.ItemAt("every_row_has", i), "every_row_has: %s is not a column the pipeline lists", name)
 		}
 	}
 	for i, text := range block.DropRows {
@@ -305,7 +306,7 @@ var conversionKeyNames = []string{"decimal_mark", "thousands_mark", "negative", 
 
 // fileColumnKeyNames are every key only a column of a pipeline that reads
 // data files takes.
-var fileColumnKeyNames = append(slices.Clone(conversionKeyNames), "serials")
+var fileColumnKeyNames = append(append(slices.Clone(conversionKeyNames), "serials"), workbookColumnKeys...)
 
 // fileColumnType checks the type of a column read from text, and says
 // whether it is one.

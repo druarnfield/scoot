@@ -108,6 +108,12 @@ type FileColumn struct {
 	Header   []string
 	Position int
 	Optional bool
+
+	// The keys of a workbook's column that does not come from one cell of
+	// its row: fill_down, heading_in with like, and right_of.
+	FillDown      bool
+	HeadingIn     string
+	Like, RightOf string
 }
 
 // FileColumns are the columns of the data a pipeline that reads data files
@@ -122,7 +128,8 @@ func (p *Pipeline) FileColumns() []FileColumn {
 		}
 		out = append(out, FileColumn{
 			Name: name, Type: entry.Type, Nullable: entry.nullable(), Keys: entry.conversionKeys(),
-			Header: entry.Header, Position: entry.Column, Optional: entry.Optional,
+			Header: entry.Header, Position: entry.Column.Number, Optional: entry.Optional,
+			FillDown: entry.FillDown, HeadingIn: entry.HeadingIn, Like: entry.Like, RightOf: entry.RightOf,
 		})
 	}
 	return out
@@ -154,6 +161,15 @@ func (p *Pipeline) FileBlock() conversion.Block {
 type SheetTable struct {
 	// Sheet is a sheet's name or a pattern; empty where the block gives none.
 	Sheet string
+	// Sheets is the pattern of every sheet read, given in place of Sheet.
+	Sheets string
+	// ExcelTable, NamedRange and Range narrow where scoot looks.
+	ExcelTable, NamedRange, Range string
+	// HeaderRows is how many rows deep the header is, where the block says
+	// more than the one row a header has unsaid. NoHeader says the block
+	// gives header_rows: 0: the sheet table has no header.
+	HeaderRows int
+	NoHeader   bool
 	// EveryRowHas are the columns every row of data holds, DropRows the
 	// texts that drop a row, and EndsAt the text the table ends at.
 	EveryRowHas, DropRows []string
@@ -168,7 +184,17 @@ func (p *Pipeline) SheetTable() SheetTable {
 	if block == nil || p.File.Format != FormatExcel {
 		return SheetTable{}
 	}
-	return SheetTable{Sheet: block.Sheet, EveryRowHas: block.EveryRowHas, DropRows: block.DropRows, EndsAt: block.EndsAt, EndsAtBlankRow: block.EndsAtBlankRow}
+	table := SheetTable{
+		Sheet: block.Sheet, Sheets: block.Sheets, ExcelTable: block.ExcelTable, NamedRange: block.NamedRange, Range: block.Range,
+		EveryRowHas: block.EveryRowHas, DropRows: block.DropRows, EndsAt: block.EndsAt, EndsAtBlankRow: block.EndsAtBlankRow,
+	}
+	if block.Has("header_rows") {
+		table.NoHeader = block.HeaderRows == 0
+		if block.HeaderRows > 1 {
+			table.HeaderRows = block.HeaderRows
+		}
+	}
+	return table
 }
 
 // conversionKeys are the entry's own keys of the conversion.

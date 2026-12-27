@@ -1,30 +1,37 @@
 package fileread
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/druarnfield/scoot/internal/conversion"
+	"github.com/druarnfield/scoot/internal/filepattern"
 	"github.com/druarnfield/scoot/internal/numtext"
 	"github.com/druarnfield/scoot/internal/tablefunc"
 	"github.com/druarnfield/scoot/internal/workbook"
 )
 
 // The Excel read (file sources spec #394, section 10; ADRs 0026 and 0027).
-// scoot's own format reader passes over the one sheet the pipeline picks,
-// once. The declared read finds the sheet table in it as the rows go by: the
-// header is the first row that holds every listed column, the rows below it
-// are data until the table ends, and the excel block's rules say which of
-// them are dropped. Each cell's stored value goes to the one conversion,
-// and the rows to DuckDB through the table function of ADR 0015.
+// scoot's own format reader passes over each sheet the pipeline picks, once.
+// The declared read finds the sheet table in it as the rows go by: the
+// header is the row, or the rows, that hold every listed column (header.go),
+// the rows below it are data until the table ends, and the excel block's
+// rules say which of them are dropped. Each cell's stored value goes to the
+// one conversion, and the rows to DuckDB through the table function of ADR
+// 0015.
 //
-// Nothing is read ahead and nothing is held but the batch being filled, so
-// a failure met at the sheet's end, a zip entry's checksum among them, fails
-// the statement that fills the table, which leaves no table.
+// Nothing is held but the batch being filled, a few rows above the header
+// and the values a column carries from one row to those below it, so a
+// failure met at the sheet's end, a zip entry's checksum among them, fails
+// the statement that fills the table, which leaves no table. Only a header
+// more than one row deep has a sheet passed over twice: its merged cells
+// stand after its rows (ADR 0027).
 
 // Excel is the format of a workbook's sheet table.
 const Excel = "excel"
@@ -35,6 +42,18 @@ type ExcelKeys struct {
 	// Sheet is a sheet's name, or a pattern exactly one sheet fits. Empty
 	// reads the one sheet of a workbook that has one.
 	Sheet string
+	// Sheets is a sheet pattern, which may hold name parts: every sheet
+	// that fits it is read. It is given in place of Sheet.
+	Sheets string
+	// ExcelTable, NamedRange and Range narrow where the table is looked
+	// for, and at most one is given: an Excel table by its name, a defined
+	// name, or a range as filepattern.ParseRange reads one.
+	ExcelTable, NamedRange, Range string
+	// HeaderRows is how many rows deep the header is, 1 when it is 0.
+	// NoHeader says the sheet table has none: every column is then found by
+	// its letter, and its first row is data.
+	HeaderRows int
+	NoHeader   bool
 	// EveryRowHas are the columns every row of data holds. A row without
 	// one fails the read unless a rule drops it.
 	EveryRowHas []string
@@ -56,11 +75,24 @@ type Dropped struct {
 	Rows int64
 }
 
-// The rules that drop a row unasked.
+// The rules that drop a row unasked. RuleHeading is listed only for a read
+// with a column that takes a section heading (Column.HeadingIn).
 const (
 	RuleBlank          = "blank"
 	RuleRepeatedHeader = "repeated_header"
+	RuleHeading        = "heading"
 )
+
+// depth is how many rows deep the header is; 0 for none.
+func (k ExcelKeys) depth() int {
+	switch {
+	case k.NoHeader:
+		return 0
+	case k.HeaderRows < 1:
+		return 1
+	}
+	return k.HeaderRows
+}
 
 // RuleDropRows is the name of the rule of one text of drop_rows.
 func RuleDropRows(text string) string { return "drop_rows: " + text }
@@ -73,6 +105,9 @@ type excelReader struct {
 	read   Read
 	// columns convert, and hold what did not fit of the whole file set.
 	columns []*conversion.Column
+	// parts read the texts of the sheet pattern's name parts, one for each
+	// of the read's row columns that is one and nil for the others.
+	parts []*NamePart
 }
 
 func (r *excelReader) Fill(to *tablefunc.Batches) error {
@@ -106,7 +141,7 @@ func (r *excelReader) file(to *tablefunc.Batches, file DataFile) error {
 	if err != nil {
 		return fmt.Errorf("the data file %s could not be read: %w", file.Name, err)
 	}
-	at, err := pickSheet(book.Sheets, r.read.Excel.Sheet)
+	places, err := sheetsOf(book, r.read.Excel)
 	if err != nil {
 		return fmt.Errorf("the data file %s %w", file.Name, err)
 	}
@@ -114,20 +149,71 @@ func (r *excelReader) file(to *tablefunc.Batches, file DataFile) error {
 		c.From(file.Name)
 		c.Dates1904(book.Date1904)
 	}
-	table := newSheetTable(r, to, file.Name, book.Sheets[at].Name)
-	if _, err := book.Rows(at, table.row); err != nil {
-		if r.ctx.Err() != nil {
-			return context.Cause(r.ctx)
+	finished := Finished{File: file.Name, Bytes: file.Size}
+	for _, place := range places {
+		table, err := newSheetTable(r, to, file.Name, book.Sheets[place.sheet].Name, place)
+		if err != nil {
+			return err
 		}
-		return fmt.Errorf("the data file %s could not be read: %w", file.Name, err)
-	}
-	if err := table.finish(); err != nil {
-		return err
+		if table.depth > 1 {
+			// The merged cells stand after the rows, and the header is read
+			// by them: one more pass, which the pass over the rows checks.
+			layout, err := book.Layout(place.sheet)
+			if err != nil {
+				return fmt.Errorf("the data file %s could not be read: %w", file.Name, err)
+			}
+			table.merges(layout.Merged)
+		}
+		if _, err := book.Rows(place.sheet, table.row); err != nil {
+			if r.ctx.Err() != nil {
+				return context.Cause(r.ctx)
+			}
+			if _, ours := err.(tableError); ours {
+				return err
+			}
+			return fmt.Errorf("the data file %s could not be read: %w", file.Name, err)
+		}
+		if err := table.finish(); err != nil {
+			return err
+		}
+		finished.Rows += table.rows
+		for i, d := range table.dropped {
+			if i == len(finished.Dropped) {
+				finished.Dropped = append(finished.Dropped, Dropped{Rule: d.Rule})
+			}
+			finished.Dropped[i].Rows += d.Rows
+		}
 	}
 	if r.read.FileFinished != nil {
-		r.read.FileFinished(Finished{File: file.Name, Rows: table.rows, Bytes: file.Size, Took: time.Since(started), Dropped: table.dropped})
+		finished.Took = time.Since(started)
+		r.read.FileFinished(finished)
 	}
 	return nil
+}
+
+// tableError is a failure of the declared read, which names its data file
+// and its sheet itself.
+type tableError struct{ error }
+
+// The kinds of a listed column, by where its value comes from.
+const (
+	// ofCell is a cell of the row, or the one above it under fill_down.
+	ofCell = iota
+	// ofHeading is the section heading above the row (heading_in).
+	ofHeading
+	// ofBeside is the cell beside a label above the table (right_of).
+	ofBeside
+)
+
+// held is a cell kept from the row it stood on, for the rows below it: the
+// value a column fills down, a section heading, or the cell beside a label.
+type held struct {
+	has  bool
+	cell workbook.Cell
+	at   conversion.Place
+	// bad says it did not fit its column's type, which is said once: the
+	// rows that take it after that are given nothing.
+	bad bool
 }
 
 // sheetTable is the declared read of one sheet: where its header is, which
@@ -139,25 +225,31 @@ type sheetTable struct {
 	// in says where the table is, as a message begins.
 	in          string
 	file, sheet string
+	// bounds are the cells looked in, and depth how many rows deep the
+	// header is.
+	bounds filepattern.Range
+	depth  int
+	// parts are the values of the read's row columns that are name parts of
+	// the sheet pattern, by the row column's place.
+	parts []string
 
-	// The header. keyOf is each listed column's header key, empty for a
-	// column that is no cell of the row; col its column on the sheet, 0
-	// until the header is found and for an optional column the sheet lacks;
-	// heading the header's text there, squashed.
-	keyOf     []string
-	col       []int32
-	heading   [][]rune
-	headerRow int32
+	// The listed columns. kind says where each one's value comes from; col
+	// is its column on the sheet, 0 until the header is found, for an
+	// optional column the sheet lacks and for one that is no cell of the
+	// row. over is the listed column a heading column's headings stand in,
+	// and text the pattern of its headings or of a label column's label.
+	kind    []int
+	col     []int32
+	over    []int
+	text    []textPattern
+	holds   []held
+	fills   []int
+	besides []int
+	heading []int
 	// byCol says which listed columns each column of the sheet is.
 	byCol [][]int
-	// nearest is the row that held the most listed columns, while no row
-	// holds them all.
-	nearest struct {
-		row    int32
-		found  int
-		lacked []string
-		names  []string
-	}
+
+	header headerSearch
 
 	// The rows below the header. last is the number of the last one seen,
 	// and ended says the table is over.
@@ -166,9 +258,12 @@ type sheetTable struct {
 	endFound bool
 	rows     int64
 	dropped  []Dropped
-	must     []int
-	drops    []textPattern
-	endsAt   textPattern
+	// headingRule and dropRules are the places in dropped of the headings
+	// and of the first text of drop_rows.
+	headingRule, dropRules int
+	must                   []int
+	drops                  []textPattern
+	endsAt                 textPattern
 	// lacking are the first rows without a column of every_row_has, and
 	// lacked how many there were.
 	lacking []string
@@ -180,58 +275,202 @@ type sheetTable struct {
 	elapsed map[*workbook.Format]bool
 }
 
-func newSheetTable(r *excelReader, to *tablefunc.Batches, file, sheet string) *sheetTable {
-	n := len(r.read.Columns)
+func newSheetTable(r *excelReader, to *tablefunc.Batches, file string, sheet string, place sheetPlace) (*sheetTable, error) {
+	columns := r.read.Columns
+	n := len(columns)
 	t := &sheetTable{
-		r: r, to: to, keys: r.read.Excel, file: file, sheet: sheet,
-		in:    fmt.Sprintf("the data file %s, sheet %s", file, strconv.Quote(sheet)),
-		keyOf: make([]string, n), col: make([]int32, n), heading: make([][]rune, n), cells: make([]*workbook.Cell, n),
-		elapsed: map[*workbook.Format]bool{},
+		r: r, to: to, keys: r.read.Excel, file: file, sheet: sheet, bounds: place.cells, depth: r.read.Excel.depth(),
+		in:   fmt.Sprintf("the data file %s, sheet %s", file, strconv.Quote(sheet)),
+		kind: make([]int, n), col: make([]int32, n), over: make([]int, n), text: make([]textPattern, n), holds: make([]held, n),
+		cells: make([]*workbook.Cell, n), elapsed: map[*workbook.Format]bool{}, headingRule: -1,
 	}
-	for i, c := range r.read.Columns {
-		t.keyOf[i] = HeaderKey(c.Name)
+	for i, c := range columns {
+		switch {
+		case c.HeadingIn != "":
+			t.kind[i], t.over[i] = ofHeading, slices.IndexFunc(columns, func(o Column) bool { return strings.EqualFold(o.Name, c.HeadingIn) })
+			if t.over[i] < 0 || columns[t.over[i]].HeadingIn != "" || columns[t.over[i]].RightOf != "" {
+				return nil, fmt.Errorf("column %s: heading_in: %s is not a listed column that is read from a cell of the row", c.Name, c.HeadingIn)
+			}
+			t.text[i] = newTextPattern(c.Like)
+			t.heading = append(t.heading, i)
+		case c.RightOf != "":
+			t.kind[i], t.text[i] = ofBeside, newTextPattern(c.RightOf)
+			t.besides = append(t.besides, i)
+		case c.FillDown:
+			t.fills = append(t.fills, i)
+		}
 	}
 	t.dropped = []Dropped{{Rule: RuleBlank}, {Rule: RuleRepeatedHeader}}
+	if len(t.heading) > 0 {
+		t.headingRule = len(t.dropped)
+		t.dropped = append(t.dropped, Dropped{Rule: RuleHeading})
+	}
+	t.dropRules = len(t.dropped)
 	for _, text := range t.keys.DropRows {
 		t.drops = append(t.drops, newTextPattern(text))
 		t.dropped = append(t.dropped, Dropped{Rule: RuleDropRows(text)})
 	}
 	t.endsAt = newTextPattern(t.keys.EndsAt)
 	for _, name := range t.keys.EveryRowHas {
-		for i, c := range r.read.Columns {
+		for i, c := range columns {
 			if strings.EqualFold(c.Name, name) {
 				t.must = append(t.must, i)
 			}
 		}
 	}
-	return t
+	if err := t.nameParts(place); err != nil {
+		return nil, err
+	}
+	t.header.init(t)
+	if t.depth == 0 {
+		if err := t.byLetter(); err != nil {
+			return nil, err
+		}
+	}
+	return t, nil
+}
+
+// nameParts reads the texts the sheet's name gives the sheet pattern's name
+// parts, each as its column's type.
+func (t *sheetTable) nameParts(place sheetPlace) error {
+	t.parts = make([]string, len(t.r.read.RowColumns))
+	for i, c := range t.r.read.RowColumns {
+		if c.From != SheetPart {
+			continue
+		}
+		at := slices.IndexFunc(place.partNames, func(name string) bool { return strings.EqualFold(name, c.Name) })
+		if at < 0 {
+			return fmt.Errorf("column %s: sheets has no name part {%s} to take its value from", c.Name, c.Name)
+		}
+		value, reason := t.r.parts[i].Read(place.parts[at])
+		if reason != "" {
+			return tableError{fmt.Errorf("%s: the name part %s of the sheet's name is %s, which %s (%s)",
+				t.in, c.Name, strconv.Quote(place.parts[at]), reason, t.r.parts[i].Type())}
+		}
+		t.parts[i] = value
+	}
+	return nil
+}
+
+// byLetter places every column of a sheet table with no header, whose
+// first row is data.
+func (t *sheetTable) byLetter() error {
+	for i, c := range t.r.read.Columns {
+		switch {
+		case t.kind[i] != ofCell:
+		case c.Position == 0:
+			return fmt.Errorf("column %s: a sheet table with no header is read by letter, and the column gives no column: the letter it is found by", c.Name)
+		default:
+			t.place(i, int32(c.Position))
+		}
+	}
+	t.header.found = true
+	t.last = int32(t.bounds.Row1) - 1
+	return nil
+}
+
+// place says which column of the sheet a listed column is.
+func (t *sheetTable) place(listed int, col int32) {
+	t.col[listed] = col
+	for int(col) >= len(t.byCol) {
+		t.byCol = append(t.byCol, nil)
+	}
+	t.byCol[col] = append(t.byCol[col], listed)
+	slices.SortStableFunc(t.fills, func(a, b int) int { return int(t.col[a]) - int(t.col[b]) })
 }
 
 // row takes the sheet's next row that holds a cell.
 func (t *sheetTable) row(row *workbook.Row) error {
 	switch {
-	case t.ended:
+	case t.ended || int(row.N) < t.bounds.Row1:
 		return nil
-	case t.headerRow == 0:
-		return t.header(row)
+	case int(row.N) > t.bounds.Row2:
+		return t.end()
+	}
+	cells := t.within(row.Cells)
+	switch {
+	case len(cells) == 0:
+		return nil // a row with nothing in the cells looked in is a row the sheet does not hold
+	case !t.header.found:
+		return t.above(row.N, cells)
 	case row.N&1023 == 0 && t.r.ctx.Err() != nil:
 		return context.Cause(t.r.ctx)
 	}
+	return t.below(row.N, cells)
+}
+
+// within are a row's cells in the columns looked in.
+func (t *sheetTable) within(cells []workbook.Cell) []workbook.Cell {
+	if t.bounds.Col1 == 1 && t.bounds.Col2 == filepattern.MaxColumn {
+		return cells
+	}
+	from := 0
+	for from < len(cells) && int(cells[from].Col) < t.bounds.Col1 {
+		from++
+	}
+	to := from
+	for to < len(cells) && int(cells[to].Col) <= t.bounds.Col2 {
+		to++
+	}
+	return cells[from:to]
+}
+
+// end ends the table where the cells looked in do.
+func (t *sheetTable) end() error {
+	if err := t.header.settle(); err != nil {
+		return err
+	}
+	t.ended = true
+	return nil
+}
+
+// below takes a row below the header.
+func (t *sheetTable) below(n int32, cells []workbook.Cell) error {
 	// A row the sheet does not hold is a blank row.
-	if gap := int64(row.N - t.last - 1); gap > 0 {
+	if gap := int64(n - t.last - 1); gap > 0 {
 		if t.blank(gap) {
 			return nil
 		}
 	}
-	t.last = row.N
-	if t.keys.EndsAt != "" && t.reads(row, t.endsAt) {
+	t.last = n
+	if t.keys.EndsAt != "" && t.reads(cells, t.endsAt) {
 		t.ended, t.endFound = true, true
 		return nil
 	}
+	switch {
+	case !t.spread(cells):
+		t.blank(1)
+		return nil
+	case t.header.repeated(t.cells):
+		t.dropped[1].Rows++
+		return nil
+	case t.isHeading(n):
+		t.dropped[t.headingRule].Rows++
+		return nil
+	}
+	for i, drop := range t.drops {
+		if t.reads(cells, drop) {
+			t.dropped[t.dropRules+i].Rows++
+			return nil
+		}
+	}
+	for _, listed := range t.must {
+		if isBlank(t.cells[listed]) {
+			if t.lacked++; len(t.lacking) < conversion.Kept {
+				t.lacking = append(t.lacking, fmt.Sprintf("row %d has no %s", n, t.r.read.Columns[listed].Name))
+			}
+			return nil
+		}
+	}
+	return t.add(n)
+}
+
+// spread puts a row's cells under the listed columns they are, and says
+// whether any of those holds something.
+func (t *sheetTable) spread(cells []workbook.Cell) (filled bool) {
 	clear(t.cells)
-	filled := false
-	for i := range row.Cells {
-		cell := &row.Cells[i]
+	for i := range cells {
+		cell := &cells[i]
 		if int(cell.Col) >= len(t.byCol) {
 			break
 		}
@@ -240,29 +479,53 @@ func (t *sheetTable) row(row *workbook.Row) error {
 			filled = filled || !isBlank(cell)
 		}
 	}
-	switch {
-	case !filled:
-		t.blank(1)
-		return nil
-	case t.repeatsHeader():
-		t.dropped[1].Rows++
-		return nil
+	return filled
+}
+
+// isHeading says the row is a section heading, and keeps it for the columns
+// that take it: of the columns read it holds one cell alone, a text, in the
+// column a heading_in names, and it reads like that entry's pattern where
+// it gives one.
+func (t *sheetTable) isHeading(n int32) bool {
+	if len(t.heading) == 0 {
+		return false
 	}
-	for i, drop := range t.drops {
-		if t.reads(row, drop) {
-			t.dropped[2+i].Rows++
-			return nil
+	var only *workbook.Cell
+	for _, cell := range t.cells {
+		switch {
+		case isBlank(cell) || only != nil && only.Col == cell.Col:
+		case only != nil:
+			return false
+		default:
+			only = cell
 		}
 	}
-	for _, listed := range t.must {
-		if isBlank(t.cells[listed]) {
-			if t.lacked++; len(t.lacking) < conversion.Kept {
-				t.lacking = append(t.lacking, fmt.Sprintf("row %d has no %s", row.N, t.r.read.Columns[listed].Name))
+	if only == nil || only.Kind != workbook.Text {
+		return false
+	}
+	is := false
+	for _, listed := range t.heading {
+		if t.col[t.over[listed]] != only.Col {
+			continue
+		}
+		if t.text[listed].written != "" {
+			if t.scratch = squashed(t.scratch[:0], only.Raw); !t.text[listed].fits(t.scratch) {
+				continue
 			}
-			return nil
 		}
+		t.hold(listed, only, n)
+		is = true
 	}
-	return t.add(row)
+	return is
+}
+
+// hold keeps a cell for the rows below it.
+func (t *sheetTable) hold(listed int, cell *workbook.Cell, row int32) {
+	h := &t.holds[listed]
+	raw := append(h.cell.Raw[:0], cell.Raw...)
+	h.cell, h.has, h.bad = *cell, true, false
+	h.cell.Raw = raw
+	h.at = conversion.Place{Sheet: t.sheet, Row: row, Col: cell.Col}
 }
 
 // blank counts blank rows, and says whether they end the table: under
@@ -284,9 +547,9 @@ func isBlank(cell *workbook.Cell) bool {
 
 // reads says whether a cell of the row reads like a pattern. Only a cell of
 // text is read: a number is not shown as its cell shows it.
-func (t *sheetTable) reads(row *workbook.Row, pattern textPattern) bool {
-	for i := range row.Cells {
-		if cell := &row.Cells[i]; cell.Kind == workbook.Text {
+func (t *sheetTable) reads(cells []workbook.Cell, pattern textPattern) bool {
+	for i := range cells {
+		if cell := &cells[i]; cell.Kind == workbook.Text {
 			t.scratch = squashed(t.scratch[:0], cell.Raw)
 			if len(t.scratch) > 0 && pattern.fits(t.scratch) {
 				return true
@@ -296,128 +559,61 @@ func (t *sheetTable) reads(row *workbook.Row, pattern textPattern) bool {
 	return false
 }
 
-// repeatsHeader says the row is the header again, as a sheet laid out for
-// printing repeats it: each of its cells in the columns read holds what the
-// header holds there.
-func (t *sheetTable) repeatsHeader() bool {
-	for listed, cell := range t.cells {
-		if isBlank(cell) {
-			continue
-		}
-		if cell.Kind != workbook.Text {
-			return false
-		}
-		t.scratch = squashed(t.scratch[:0], cell.Raw)
-		if string(t.scratch) != string(t.heading[listed]) {
-			return false
-		}
-	}
-	return true
-}
-
-// header looks at a row above the table: it is the header when it holds
-// every listed column that is not optional.
-func (t *sheetTable) header(row *workbook.Row) error {
-	columns := t.r.read.Columns
-	found := make([][]int, len(columns))
-	var names []string
-	for at := range row.Cells {
-		cell := &row.Cells[at]
-		if cell.Kind != workbook.Text {
-			continue
-		}
-		key := HeaderKey(string(cell.Raw))
-		if key == "" {
-			continue
-		}
-		names = append(names, string(cell.Raw))
-		for i := range columns {
-			if t.keyOf[i] == key {
-				found[i] = append(found[i], at)
-			}
-		}
-	}
-	var lacked []string
-	held := 0
-	for i, c := range columns {
-		switch {
-		case t.keyOf[i] == "":
-		case len(found[i]) > 0:
-			held++
-		case !c.Optional:
-			lacked = append(lacked, c.Name)
-		}
-	}
-	if len(lacked) > 0 {
-		if held > t.nearest.found {
-			t.nearest.row, t.nearest.found, t.nearest.lacked, t.nearest.names = row.N, held, lacked, names
-		}
-		return nil
-	}
-	if held == 0 {
-		return nil // every listed column is optional, and this row names none
-	}
-	for i, c := range columns {
-		if len(found[i]) > 1 {
-			one, other := &row.Cells[found[i][0]], &row.Cells[found[i][1]]
-			return fmt.Errorf("%s, has two columns for %s in its header, row %d: %s and %s are both headed %s; "+
-				"a column is found by its header's name, whatever its case, and with a space, a line break, - and / read as _",
-				t.in, c.Name, row.N, workbook.ColumnName(one.Col), workbook.ColumnName(other.Col), strconv.Quote(strings.Join(strings.Fields(string(one.Raw)), " ")))
-		}
-	}
-	// A header that is the name of a file column of the pipeline: two things
-	// would have one name.
-	for _, name := range t.r.read.FileColumns {
-		key := HeaderKey(name)
-		for at := range row.Cells {
-			if cell := &row.Cells[at]; cell.Kind == workbook.Text && key != "" && HeaderKey(string(cell.Raw)) == key {
-				return fmt.Errorf("%s, has a column %s in its header, at %s%d, and %s is a file column of the pipeline: give the file column another name",
-					t.in, strconv.Quote(strings.Join(strings.Fields(string(cell.Raw)), " ")), workbook.ColumnName(cell.Col), row.N, name)
-			}
-		}
-	}
-	t.headerRow, t.last = row.N, row.N
-	for i := range columns {
-		if len(found[i]) == 0 {
-			continue
-		}
-		cell := &row.Cells[found[i][0]]
-		t.col[i], t.heading[i] = cell.Col, squashed(nil, cell.Raw)
-		for int(cell.Col) >= len(t.byCol) {
-			t.byCol = append(t.byCol, nil)
-		}
-		t.byCol[cell.Col] = append(t.byCol[cell.Col], i)
-	}
-	return nil
-}
-
 // add converts a row of data and puts it in the batch.
-func (t *sheetTable) add(row *workbook.Row) error {
+func (t *sheetTable) add(n int32) error {
 	if t.batch == nil {
 		t.batch = t.to.Empty()
 		for _, c := range t.r.columns {
 			c.NextBatch()
 		}
 	}
-	at := conversion.Place{Sheet: t.sheet, Row: row.N}
+	// A new value in a column that fills down is kept, and clears those
+	// filled down to its right. fills is in the order of the sheet.
+	for _, listed := range t.fills {
+		if cell := t.cells[listed]; !isBlank(cell) {
+			t.hold(listed, cell, n)
+			for _, other := range t.fills {
+				if t.col[other] > t.col[listed] {
+					t.holds[other].has = false
+				}
+			}
+		}
+	}
+	at := conversion.Place{Sheet: t.sheet, Row: n}
 	for i, column := range t.r.columns {
 		at.Col = t.col[i]
-		if cell := t.cells[i]; cell == nil {
+		switch cell := t.cells[i]; {
+		case t.kind[i] != ofCell || t.r.read.Columns[i].FillDown:
+			t.kept(i, column, at)
+		case cell == nil:
 			column.Absent(at)
-		} else {
+		default:
 			column.Cell(t.stored(cell), at)
 		}
 		hand(t.batch, i, column)
 	}
-	// The sheet's name and the row's own number on it, where the pipeline
-	// declares a column for either.
-	t.r.read.handRow(t.batch, Row{Number: int64(row.N), Sheet: t.sheet})
+	// The sheet's name, the row's own number on it and the name parts of
+	// the sheet pattern, where the pipeline declares a column for any.
+	t.r.read.handRow(t.batch, Row{Number: int64(n), Sheet: t.sheet, Parts: t.parts})
 	t.batch.Add()
 	t.rows++
 	if t.batch.Full() {
 		return t.flush()
 	}
 	return nil
+}
+
+// kept converts the cell a column keeps from a row above, which is named by
+// its own place when it does not fit.
+func (t *sheetTable) kept(listed int, column *conversion.Column, at conversion.Place) {
+	h := &t.holds[listed]
+	if !h.has || h.bad {
+		column.Absent(at)
+		return
+	}
+	before := column.Failed()
+	column.Cell(t.stored(&h.cell), h.at)
+	h.bad = column.Failed() > before
 }
 
 // stored is a cell's stored value as the conversion takes one.
@@ -464,31 +660,38 @@ func (t *sheetTable) flush() error {
 
 // finish ends the sheet: what could only be known at its end is said here.
 func (t *sheetTable) finish() error {
+	if err := t.header.settle(); err != nil {
+		return err
+	}
 	switch {
-	case t.headerRow == 0 && t.nearest.found == 0:
-		var listed []string
-		for i, c := range t.r.read.Columns {
-			if t.keyOf[i] != "" {
-				listed = append(listed, c.Name)
-			}
-		}
-		return fmt.Errorf("%s, has no header: no row of it holds a header of any listed column (%s); "+
-			"the header is the row that holds every listed column that is not optional, and a column is found by its header's name, whatever its case, and with a space, a line break, - and / read as _",
-			t.in, strings.Join(listed, ", "))
-	case t.headerRow == 0:
-		return fmt.Errorf("%s, has no column %s: the header is the row that holds every listed column that is not optional, "+
-			"and the nearest row to one is row %d, which names %s",
-			t.in, list(t.nearest.lacked, "or"), t.nearest.row, list(shown(t.nearest.names), "and"))
+	case !t.header.found:
+		return tableError{t.header.lost()}
 	case t.lacked > 0:
 		more := ""
 		if rest := t.lacked - int64(len(t.lacking)); rest > 0 {
 			more = fmt.Sprintf(", and %s more", numtext.Count(rest, "row"))
 		}
-		return fmt.Errorf("%s: %s%s. every_row_has says every row of data holds it: a row that is not data is dropped by a text of drop_rows, "+
-			"and rows below the table are left out by ends_at or ends_at_blank_row", t.in, list(t.lacking, "and"), more)
+		return tableError{fmt.Errorf("%s: %s%s. every_row_has says every row of data holds it: a row that is not data is dropped by a text of drop_rows, "+
+			"and rows below the table are left out by ends_at or ends_at_blank_row", t.in, list(t.lacking, "and"), more)}
 	case t.keys.EndsAt != "" && !t.endFound:
-		return fmt.Errorf("%s: no cell below the header, which is row %d, reads %s, where ends_at says the table ends",
-			t.in, t.headerRow, strconv.Quote(t.keys.EndsAt))
+		below := "below the first row looked in"
+		if t.depth > 0 {
+			below = fmt.Sprintf("below the header, which is row %d,", t.header.bottom)
+		}
+		return tableError{fmt.Errorf("%s: no cell %s reads %s, where ends_at says the table ends",
+			t.in, below, strconv.Quote(t.keys.EndsAt))}
 	}
 	return t.flush()
+}
+
+// same says two cells hold the same thing: the same text but for case and
+// spaces, or the same stored value.
+func same(a, b *workbook.Cell) bool {
+	if a.Kind != b.Kind {
+		return false
+	}
+	if a.Kind == workbook.Text {
+		return string(squashed(nil, a.Raw)) == string(squashed(nil, b.Raw))
+	}
+	return bytes.Equal(a.Raw, b.Raw)
 }

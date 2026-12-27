@@ -147,13 +147,9 @@ func TestValidateRefusesAnExcelBlockThatCannotBeRead(t *testing.T) {
 			"units: int", "units: {type: int, serials: false}",
 			[]string{":16: serials: only a date or a time takes serials, and int is not one"},
 		},
-		"a header or a place for a column, which are the next ticket's": {
-			"units: int", "units: {type: int, header: [Qty, Units], column: 4}",
-			[]string{":16: header: is not yet built for a workbook…found by its header's name", ":16: column: is not yet built for a workbook"},
-		},
-		"a key that is the next ticket's": {
-			"  ends_at: All shops\n", "  ends_at: All shops\n  header_rows: 2\n",
-			[]string{`:9: unknown key "header_rows"`},
+		"a key of a later ticket": {
+			"  ends_at: All shops\n", "  ends_at: All shops\n  password: {env: SALES_PASSWORD}\n",
+			[]string{`:9: unknown key "password"`},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

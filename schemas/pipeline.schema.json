@@ -136,8 +136,16 @@
             },
             "properties": {
               "column": {
-                "minimum": 1,
-                "type": "integer"
+                "oneOf": [
+                  {
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  {
+                    "pattern": "^[A-Za-z]{1,3}$",
+                    "type": "string"
+                  }
+                ]
               },
               "decimal_mark": {
                 "type": "string"
@@ -150,6 +158,10 @@
                   "days"
                 ],
                 "type": "string"
+              },
+              "fill_down": {
+                "default": false,
+                "type": "boolean"
               },
               "format": {
                 "type": "string"
@@ -184,6 +196,12 @@
                   }
                 ]
               },
+              "heading_in": {
+                "type": "string"
+              },
+              "like": {
+                "type": "string"
+              },
               "negative": {
                 "items": {
                   "enum": [
@@ -209,6 +227,9 @@
               },
               "percent": {
                 "type": "boolean"
+              },
+              "right_of": {
+                "type": "string"
               },
               "serials": {
                 "default": true,
@@ -353,11 +374,23 @@
           },
           "type": "array"
         },
+        "excel_table": {
+          "type": "string"
+        },
         "formats": {
           "items": {
             "type": "string"
           },
           "type": "array"
+        },
+        "header_rows": {
+          "default": 1,
+          "maximum": 10,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "named_range": {
+          "type": "string"
         },
         "negative": {
           "items": {
@@ -375,7 +408,13 @@
           },
           "type": "array"
         },
+        "range": {
+          "type": "string"
+        },
         "sheet": {
+          "type": "string"
+        },
+        "sheets": {
           "type": "string"
         },
         "symbols": {

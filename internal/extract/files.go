@@ -42,6 +42,10 @@ type Files struct {
 	// NameParts are what the pipeline declares of the pattern's name parts.
 	// One that is not here is text (definition.NamePartType).
 	NameParts []NamePartColumn
+	// SheetParts are the columns of the name parts of a workbook pipeline's
+	// sheet pattern, in its order, each with its type filled in. Their
+	// values are the reader's: they differ by sheet and not by data file.
+	SheetParts []NamePartColumn
 	// From are the columns whose value is the file's name, the sheet's or the
 	// row's number, in their order.
 	From []FromColumn
@@ -77,6 +81,11 @@ type FileColumn struct {
 	Header   []string
 	Position int
 	Optional bool
+	// The keys of a workbook's column that does not come from one cell of
+	// its row (fileread.Column).
+	FillDown      bool
+	HeadingIn     string
+	Like, RightOf string
 }
 
 // Listing is what opening a source query over data files found.
@@ -653,6 +662,7 @@ func (l *listedFiles) listedColumns() []fileread.Column {
 		out = append(out, fileread.Column{
 			Name: c.Name, Type: c.Type, Nullable: c.Nullable, Keys: c.Keys,
 			Header: c.Header, Position: c.Position, Optional: c.Optional,
+			FillDown: c.FillDown, HeadingIn: c.HeadingIn, Like: c.Like, RightOf: c.RightOf,
 		})
 	}
 	return out

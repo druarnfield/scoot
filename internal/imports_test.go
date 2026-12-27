@@ -161,7 +161,7 @@ var allowed = map[string][]string{
 	// table, through the conversion and the shared table function. It knows
 	// no source kind, and only extract imports it.
 	// workbook is its Excel format reader.
-	"internal/fileread": in("definition", "duck", "tablefunc", "conversion", "workbook"),
+	"internal/fileread": in("definition", "duck", "tablefunc", "conversion", "workbook", "filepattern"),
 	// The Parquet files the tests write: DuckDB's own writer, and a footer
 	// written by hand for the types that writer has none of. Only tests
 	// import it.

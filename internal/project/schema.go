@@ -2,6 +2,7 @@ package project
 
 import (
 	"fmt"
+	"github.com/druarnfield/scoot/internal/filepattern"
 
 	"go.yaml.in/yaml/v4"
 )
@@ -419,6 +420,18 @@ type Excel struct {
 	// exactly one sheet fits. Without it the workbook must hold exactly one
 	// sheet a pipeline can read.
 	Sheet string `yaml:"sheet"`
+	// Sheets is a sheet pattern, which may hold name parts: every sheet
+	// that fits it is read. It is given in place of Sheet.
+	Sheets string `yaml:"sheets"`
+	// ExcelTable, NamedRange and Range narrow where scoot looks, and at most
+	// one is given: an Excel table by its name, a defined name, or a range
+	// such as B:J.
+	ExcelTable string `yaml:"excel_table"`
+	NamedRange string `yaml:"named_range"`
+	Range      string `yaml:"range"`
+	// HeaderRows is how many rows deep the header is, or 0 where the sheet
+	// table has none and every column is found by its letter.
+	HeaderRows int `yaml:"header_rows" default:"1" minimum:"0" maximum:"10"`
 	// EveryRowHas are the columns every row of data holds: a row without
 	// one fails the pipeline run unless DropRows drops it.
 	EveryRowHas []string `yaml:"every_row_has" scoot:"required"`
@@ -456,11 +469,22 @@ type ColumnOverride struct {
 
 	// How the column is found in a data file, on a pipeline that reads them.
 	// Header is what its header reads where that is not its name: a text or
-	// a pattern, or a list of either. Column is its place from 1; with
-	// Header, both must hold. Optional says a data file may lack it.
-	Header   Texts `yaml:"header"`
-	Column   int   `yaml:"column" minimum:"1"`
-	Optional bool  `yaml:"optional" default:"false"`
+	// a pattern, or a list of either. Column is its place: a number from 1
+	// in a CSV file and a letter in a workbook; with Header, both must hold.
+	// Optional says a data file may lack it.
+	Header   Texts       `yaml:"header"`
+	Column   ColumnPlace `yaml:"column"`
+	Optional bool        `yaml:"optional" default:"false"`
+
+	// The keys of a workbook's column that does not come from one cell of
+	// its row (file sources spec #394, section 10). FillDown gives a blank
+	// cell the value above it. HeadingIn names the column a section heading
+	// stands in, and Like the pattern such a heading reads like. RightOf is
+	// a label above the table, whose value is the cell beside it.
+	FillDown  bool   `yaml:"fill_down" default:"false"`
+	HeadingIn string `yaml:"heading_in"`
+	Like      string `yaml:"like"`
+	RightOf   string `yaml:"right_of"`
 
 	// The conversion's keys (ADR 0026): how the column's values are written
 	// in a data file. Only a pipeline that reads data files takes them.
@@ -493,6 +517,32 @@ type ColumnOverride struct {
 func (c *ColumnOverride) decodeShort(written string, name, value Pos) {
 	c.Fields = Fields{self: name, at: map[string]Pos{"type": value}, seen: map[string]bool{"type": true}, entries: map[string][]string{}}
 	c.Type, c.short = written, true
+}
+
+// ColumnPlace is an entry's `column`: where the column stands in a data
+// file. A CSV file's is a number from 1 and a workbook's the column's
+// letter, as Excel names it.
+type ColumnPlace struct {
+	// Number is the place from 1, whichever way it was written; 0 for
+	// letters that name no column.
+	Number int
+	// Letters is the place as written, when it was not written as a number.
+	Letters string
+}
+
+func (p *ColumnPlace) decodeNode(d *decoder, n *yaml.Node, key string) bool {
+	if n.Kind != yaml.ScalarNode || isNull(n) {
+		d.add(at(n), "%s: expected a number or a column's letter, found %s", key, describe(n))
+		return false
+	}
+	if n.Style&quoted == 0 && wholeNumber.MatchString(n.Value) {
+		number, ok := d.integer(n, key)
+		p.Number = number
+		return ok
+	}
+	p.Letters = n.Value
+	p.Number, _ = filepattern.ColumnLetters(n.Value)
+	return true
 }
 
 // Texts is a text, or a list of them.
