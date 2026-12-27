@@ -38,6 +38,9 @@ type Loaded struct {
 	// Files is the record beside the list of loaded files; nil when the
 	// target has no list, and when the record is damaged.
 	Files *FilesSource
+	// List sums up the list of loaded files; only ReadLoaded fills it, where
+	// Files is there.
+	List *LoadedSummary
 	// Damage says which record cannot be read and why; empty when all can.
 	Damage string
 	// Held is true when a transaction holds one of the records and has not
@@ -70,6 +73,9 @@ func ReadLoaded(ctx context.Context, r mssql.Executor, project, target string) (
 	var recorded *Target
 	if err == nil {
 		recorded, err = readTarget(ctx, r, project, target, " WITH (FORCESEEK, NOWAIT)")
+	}
+	if err == nil && read.Files != nil {
+		read.List, err = summarizeLoadedFiles(ctx, r, project, target)
 	}
 	if mssql.LockTimedOut(err) {
 		return Loaded{Held: true}, nil

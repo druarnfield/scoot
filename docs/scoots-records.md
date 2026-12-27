@@ -214,7 +214,7 @@ Writes only the groups whose hash or row count changed. Saves writing, not readi
 Shown over made-up history with no database ([#261][261]).
 
 - **Plain `status` puts what needs a look first,** with a line under a row for each finding. It still exits 0.
-- **"The usual"** is the range of the last 35 successes of the same kind. A figure is unusual when it is outside that by half again; a duration must also be over by a minute. An odd run is held aside until 5 are alike. Under 5 earlier successes there is too little history.
+- **"The usual"** is the range of the last 35 successes of the same kind. A figure is unusual when it is outside that by half again; a duration must also be over by a minute. An odd run is held aside until 5 are alike. Under 5 earlier successes there is too little history. The figures include the rows a file pipeline's rules dropped (`rows_dropped`, [file sources spec](specs/file-sources.md), section 20).
 - **`status --check-fresh`** exits 0 when every selected pipeline is fresh, 1 when one is not or cannot be told, and 2 when one has no limit. The limit is declared, and the caller may replace it. The freshness column has a time zone, UTC by default.
 - **`overdue`** reports a pipeline nobody runs any more.
 - `status` also gains a list of runs and one pipeline's history. The same JSON was enough to draw a rough dev UI.
