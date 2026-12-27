@@ -39,8 +39,10 @@ type Config struct {
 }
 
 // prefetchRows is how many rows the server sends at a time. It is fixed, and
-// is not a setting: the Oracle read floor was measured at it.
-const prefetchRows = 1000
+// is not a setting (ADR 0015): past it whole tables were read no faster from an
+// Oracle 15 ms away (docs/maintainers/oracle-rows-a-fetch.md). The driver can
+// ask for 65,535 at most, and for more it asks for far fewer and says nothing.
+const prefetchRows = 25_000
 
 // Database is one connection to an Oracle database, for one pipeline run:
 // it is opened fresh, carries one extract and is never pooled or used again

@@ -46,7 +46,7 @@ Not run: TCPS in any form (#202); `optional`, `disable`, `strict`, `certificate`
 
 *Added 22 December 2026, with the Oracle read cutover (#218).*
 
-The decision names `SERVER LOCATION` among what scoot fixes on an Oracle connection. Scoot sets none. Every session is put at +00:00 and scoot's own decoders read a date's bytes, so nothing on the read path uses the driver's idea of where the server is. What scoot fixes on Oracle is the session time zone, `FAST LOGIN` off, `PREFETCH_ROWS` at 1,000 and LOBs read inline. The reason against passing driver options through is unchanged.
+The decision names `SERVER LOCATION` among what scoot fixes on an Oracle connection. Scoot sets none. Every session is put at +00:00 and scoot's own decoders read a date's bytes, so nothing on the read path uses the driver's idea of where the server is. What scoot fixes on Oracle is the session time zone, `FAST LOGIN` off, `PREFETCH_ROWS` at 1,000 (25,000 since 27 December 2026, ADR 0015) and LOBs read inline. The reason against passing driver options through is unchanged.
 
 ## Amendment: the SQL Server keys as run
 

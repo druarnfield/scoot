@@ -342,6 +342,25 @@ func fetching(t *testing.T, db *duck.DB, rows int) *oracle.Database {
 	return d
 }
 
+// Scoot has Oracle send 25,000 rows at a time (ADR 0015): 200,000 rows are
+// eight fetches, and the statement's description and end a few trips more.
+func TestOracleSends25000RowsAtATime(t *testing.T) {
+	t.Parallel()
+	d, ctx := connected(t), context.Background()
+	const query = "SELECT LEVEL AS N FROM DUAL CONNECT BY LEVEL <= 200000"
+	columns, err := d.QueryColumns(ctx, query)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := sessionOf(t, d)
+	if _, err := d.StageQuery(ctx, "fetched", query, columns); err != nil {
+		t.Fatal(err)
+	}
+	if trips := sessionOf(t, d).trips - before.trips; trips < 8 || trips > 14 {
+		t.Errorf("200,000 rows took %d round trips, want 8 to 14", trips)
+	}
+}
+
 // 65,535 rows are the most a fetch can ask for. The first fetch comes with the
 // execute and has the number in four bytes; for every other the driver writes
 // it in two, and of one that needs three it writes the first two: 100,000

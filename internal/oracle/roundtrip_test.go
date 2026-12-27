@@ -43,7 +43,7 @@ func connectServer(t *testing.T) *server {
 	fix := testdb.NewOracle(t) // skips without the Oracle test database
 	cfg, _ := testdb.Oracle()
 	conn, err := go_ora.NewConnection(go_ora.BuildUrl(cfg.Host, cfg.Port, cfg.ServiceName, cfg.User, cfg.Password,
-		map[string]string{"FAST LOGIN": "FALSE", "PREFETCH_ROWS": "1000"}), nil)
+		map[string]string{"FAST LOGIN": "FALSE", "PREFETCH_ROWS": "25000"}), nil)
 	if err == nil {
 		err = conn.Open()
 	}

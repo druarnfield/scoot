@@ -104,7 +104,7 @@ var floorTables = []floorTable{
 // The Oracle read floor (Go drivers spec #209, "The floors and how each is
 // measured"): three tables, each read into a DuckDB table on one stream by
 // the oracle_scanner extension's oracle_query and by scoot's read of a
-// table, turn about and repeated, with PREFETCH_ROWS at 1,000 as scoot
+// table, turn about and repeated, with PREFETCH_ROWS at 25,000 as scoot
 // always has it. Both sides send Oracle the same SELECT, the one scoot
 // generates for the table. A table's figure is the middle one of its
 // rounds' ratios, scoot's time over the extension's, and on every table it

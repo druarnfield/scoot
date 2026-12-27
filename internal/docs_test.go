@@ -114,6 +114,7 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 		{"docs/maintainers/oracle-rows-a-fetch.md", map[string][]string{
 			"measuring again":      {"make measure-oracle-fetch-dev-servers", "make measure-oracle-fetch ROUNDS=5"},
 			"near and far":         {"## With Oracle at a distance", "## With Oracle close by"},
+			"what was decided":     {"fixed at 25,000, not 65,535, not worked out from the row, not a setting"},
 			"the driver's limit":   {"65,535 rows at most", "`TestAFetchHoldsAtMost65535Rows`"},
 			"what bounds them":     {"2 CPU threads and 2 GB of memory", "Take the figures as a floor"},
 			"what was not covered": {"## What was not measured"},

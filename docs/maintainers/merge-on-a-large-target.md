@@ -524,7 +524,7 @@ The parts of the runs above, in seconds. "Read" is the ordinary read with the ra
 | | 1% missing scattered | 87.9 | 1.4 | 91.6 | 173.6 | 398.0 | 290.2 |
 | | A reread | - | - | - | 87.4 | 54.6 | - |
 
-- **Oracle's reads waited for round trips, not for Oracle.** Scoot has Oracle send 1,000 rows at a time, so ten million rows are ten thousand trips, at about 16 ms each. Of the key read's 164 seconds Oracle itself worked 1.7. A sweep saves columns and not rows, so its key read makes as many trips as the read of `full`, and took 0.4 to 0.7 of its time. **An Oracle close to scoot should not show this; that was not tried.**
+- **Oracle's reads waited for round trips, not for Oracle.** Scoot then had Oracle send 1,000 rows at a time, so ten million rows were ten thousand trips, at about 16 ms each. Of the key read's 164 seconds Oracle itself worked 1.7. A sweep saves columns and not rows, so its key read makes as many trips as the read of `full`, and took 0.4 to 0.7 of its time. **Since #388 it is 25,000 rows at a time,** which made the key read of a million rows twelve times as fast at this distance. With Oracle close by, the same reads waited far less at 1,000 and gained less: [How many rows Oracle sends at a time](oracle-rows-a-fetch.md). The sweeps above were not measured again.
 - **`full` and the load wait for the network.** Both SQL Servers waited for scoot to take or send rows (`ASYNC_NETWORK_IO`) and for little else.
 - **The comparison is the largest part of a sweep from SQL Server.** It reads the whole target from disk (`PAGEIOLATCH_SH`), so it grows with the width of the rows. An ordinary run reads the target too, to count late rows, which is most of its time here. A target already in memory would take less of both.
 - **The comparison took 4.7 GB of memory at ten million rows** and wrote up to 0.65 GB to tempdb. At five million it took 3.2 GB and wrote nothing there.
@@ -591,7 +591,7 @@ make measure-sweep-dev-servers PARTS='oracle/.*' ROWS=10000000 WIDE_ROWS=5000000
 - **A sweep of ten million rows on four of the six targets:** an index on a key of whole numbers, a heap with a key of text, and an index that starts with the date with either key. The last was not measured at any size with more than one round.
 - **A sweep across servers more than once,** but for narrow rows from SQL Server, and on any target but a heap with a key of whole numbers.
 - **Wide rows at ten million.** They were measured at five.
-- **Scoot beside its target, or an Oracle close to scoot.** Both would change the figures across servers.
+- **A sweep with scoot beside its target or close to its Oracle source, or with Oracle sending 25,000 rows at a time,** as it has since #388. Each would change the figures across servers.
 - **A reread of every row at ten million,** and any reread with source and target on one server above a million. The rereads across servers start at the middle of the table.
 - **A whole sweep of a query.** Only its two reads of the source were timed.
 - **A sweep in which the comparison has less than 2.6 GB of memory,** or a table so large that it writes much more to tempdb.

@@ -1,6 +1,8 @@
 # How many rows Oracle sends at a time
 
-Scoot has Oracle send 1,000 rows at a time (`prefetchRows` in `internal/oracle/oracle.go`, fixed by [ADR 0015](../adr/0015-rows-read-in-go-reach-duckdb-through-one-table-function.md)). For the next ones it asks again, and waits a round trip. This is what a read takes at other numbers, measured for #388 with Oracle about 15 ms away and with Oracle on the same machine.
+Scoot has Oracle send 25,000 rows at a time (`prefetchRows` in `internal/oracle/oracle.go`). For the next ones it asks again, and waits a round trip. It was 1,000 until #388, for which this was measured: what a read takes at each of six numbers, with Oracle about 15 ms away and with Oracle on the same machine.
+
+**The owner decided on these figures: fixed at 25,000, not 65,535, not worked out from the row, not a setting.** [ADR 0015](../adr/0015-rows-read-in-go-reach-duckdb-through-one-table-function.md#amendment-oracle-sends-25000-rows-at-a-time) has the reasons.
 
 - **At 15 ms, 25,000 rows a fetch read whole tables about two times (wide rows) to five times (narrow) as fast as 1,000,** and the two columns of a sweep's key read twelve times as fast.
 - **Past 25,000 only the key read still gained,** about half a second for each million rows.
@@ -48,7 +50,7 @@ The same reads with Oracle on the machine scoot runs on, and the three tables of
 | 25,000 | 1.20 (1.04 to 1.91) | 2.24 (2.06 to 3.55) | 0.69 (0.63 to 0.96) |
 | 65,535 | 1.02 (0.93 to 1.09) | 2.44 (2.06 to 2.89) | 0.73 (0.61 to 0.79) |
 
-**This does not measure the floor.** The floor is scoot's time over the extension's, on a GitHub runner. These figures say only that scoot's side of it does not get slower. A change of the number is a reason to measure the floor again.
+**This does not measure the floor.** The floor is scoot's time over the extension's, on a GitHub runner. These figures say only that scoot's side of it does not get slower. A change of the number is a reason to measure the floor again. A local run at `ROWS=20000` says nothing about it: some reads take 35 ms there, and two of six runs failed by chance.
 
 ## What a larger number costs
 
@@ -66,7 +68,7 @@ The same reads with Oracle on the machine scoot runs on, and the three tables of
 
 ## What else bounds a fetch
 
-- **The driver, at 65,535 rows.** The first fetch comes with the execute and has its number in four bytes. For every other the driver writes two, and of a number that needs three it writes the first two: asked for 100,000 it brings them once and then 390 at a time. `TestAFetchHoldsAtMost65535Rows` holds this.
+- **The driver, at 65,535 rows.** The value stays clear of it. The first fetch comes with the execute and has its number in four bytes. For every other the driver writes two, and of a number that needs three it writes the first two: asked for 100,000 it brings them once and then 390 at a time. `TestAFetchHoldsAtMost65535Rows` holds this.
 - **25 means something else to the driver.** It then works the number out itself, to fill 128 KB by the declared widths of the columns. By its arithmetic that is about 4,500 rows for the key read, 490 for the narrow rows and 100 for the wide ones, so fewer than 1,000 for whole tables. It was not run.
 - **The packet does not bound it.** Scoot asks for packets of 2 MB and the server settles the size: about 8 KB from XE 21c and 64 KB from Free 26ai. A fetch is as many packets as it needs, with no round trip between them.
 
