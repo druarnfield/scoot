@@ -382,7 +382,8 @@ func (d *doctor) createSchemaRight(metadata mssql.Executor, settings project.Res
 
 // orphanLoadTables lists the load tables no pipeline of the project owns,
 // and the key tables a sweep fills beside them, each with the statement that
-// drops it. Scoot drops nothing itself.
+// drops it, and says of which database they could not be listed. Scoot drops
+// nothing itself.
 func (d *doctor) orphanLoadTables(metadata mssql.Executor, settings project.ResolvedEnvironment, existing []string) {
 	owned := map[string]bool{}
 	for _, target := range d.targets(settings) {
@@ -390,11 +391,12 @@ func (d *doctor) orphanLoadTables(metadata mssql.Executor, settings project.Reso
 		owned[definition.KeyTable(target).Key()] = true
 	}
 	for _, database := range existing {
-		rows, err := metadata.Query(d.ctx, fmt.Sprintf(
-			`SELECT s.name AS schema_name, t.name AS table_name FROM %[1]s.sys.tables AS t JOIN %[1]s.sys.schemas AS s ON s.schema_id = t.schema_id WHERE t.name LIKE N'scoot[_]load[_]%%' ORDER BY s.name, t.name`,
-			sqltext.Bracket(database)))
+		rows, err := loadTables(d.ctx, metadata, database)
 		if err != nil {
-			// Nothing a run needs: the list is only advice.
+			// Nothing a run needs, so no check fails: but a list that was
+			// not read is not an empty one.
+			d.warn(engine.DoctorLoadTablesUnread, database, nil,
+				"its load tables could not be listed, so doctor does not know whether one is left that no pipeline of this project owns: %v", err)
 			continue
 		}
 		for _, row := range rows {
@@ -411,6 +413,31 @@ func (d *doctor) orphanLoadTables(metadata mssql.Executor, settings project.Reso
 				"%s; when no run of another project is using it, it can be dropped", what)
 		}
 	}
+}
+
+// loadTableReads is how many times the list of a database's load tables is
+// read at the most.
+const loadTableReads = 4
+
+// loadTables lists the load tables and key tables of a database, each its
+// schema and its name.
+//
+// The list is read again when it was a deadlock victim. Listing sys.tables
+// locks the entries of every table of the database, in an order that is SQL
+// Server's own and not that of a session changing one of them, as a run's
+// swap does. The two can deadlock, and the list, which has written nothing,
+// is the one SQL Server ends (#361). There is nothing to wait for in between:
+// the next read waits for whatever the other session still holds.
+func loadTables(ctx context.Context, metadata mssql.Executor, database string) (rows [][]any, err error) {
+	for range loadTableReads {
+		rows, err = metadata.Query(ctx, fmt.Sprintf(
+			`SELECT s.name AS schema_name, t.name AS table_name FROM %[1]s.sys.tables AS t JOIN %[1]s.sys.schemas AS s ON s.schema_id = t.schema_id WHERE t.name LIKE N'scoot[_]load[_]%%' ORDER BY s.name, t.name`,
+			sqltext.Bracket(database)))
+		if !mssql.DeadlockVictim(err) {
+			break
+		}
+	}
+	return rows, err
 }
 
 // targetsWithoutPipeline lists the managed targets of the project that no

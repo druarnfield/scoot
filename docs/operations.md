@@ -559,7 +559,7 @@ Passwords: before any line is written, on both streams, every occurrence of the 
 
 ## The checks before a first run
 
-`scoot doctor` is read-only and runs every check it can, even after one fails: the engine and DuckDB versions, the CA bundle, the temp directory, the memory limit, every referenced variable, the environment's connection, the state schema, each database, the right to create schemas, and every source. A warning (an orphan load table or key table, a target whose pipeline is gone) never changes its exit code. `plan` needs read-only credentials for the environment, including the `_scoot` schema, and for each source.
+`scoot doctor` is read-only and runs every check it can, even after one fails: the engine and DuckDB versions, the CA bundle, the temp directory, the memory limit, every referenced variable, the environment's connection, the state schema, each database, the right to create schemas, and every source. A warning (an orphan load table or key table, a target whose pipeline is gone) never changes its exit code. When `doctor` cannot list a database's load tables it says so in a warning of its own (`load_tables_unread`): no orphan load table is reported for that database then, and there may be one. `plan` needs read-only credentials for the environment, including the `_scoot` schema, and for each source.
 
 Every driver is compiled into scoot, so `doctor` always tries the environment and every source whose variables are set.
 

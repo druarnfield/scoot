@@ -66,6 +66,7 @@ type DoctorWarningCode string
 
 const (
 	DoctorOrphanLoadTable       DoctorWarningCode = "orphan_load_table"
+	DoctorLoadTablesUnread      DoctorWarningCode = "load_tables_unread"
 	DoctorTargetWithoutPipeline DoctorWarningCode = "target_without_pipeline"
 	DoctorShortPassword         DoctorWarningCode = "short_password"
 	DoctorDevBuild              DoctorWarningCode = "dev_build"
