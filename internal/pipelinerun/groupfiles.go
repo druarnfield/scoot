@@ -2,7 +2,9 @@ package pipelinerun
 
 import (
 	"context"
-	"fmt"
+	"maps"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/druarnfield/scoot/internal/definition"
@@ -60,76 +62,87 @@ func groupedByName(p *project.Pipeline) []nameColumn {
 // file whose name the pattern no longer reads has no known group, unless no
 // name part is a grouping column.
 func (f *Facts) groupFiles(ctx context.Context, s Subject) error {
-	if !f.Input.GroupsFiles() || f.Input.Source.Files.Unhashed != "" {
+	files := f.Input.Source.Files
+	if files.Unhashed != "" || !f.Input.GroupsFiles() {
 		return nil
 	}
-	files := f.Input.Source.Files
+	names := make([]string, len(files.Matching))
 	matches := make(map[string]bool, len(files.Matching))
-	for _, file := range files.Matching {
-		matches[file.Name] = true
+	for i, file := range files.Matching {
+		names[i], matches[file.Name] = file.Name, true
 	}
-	for name := range files.List {
+	for _, name := range slices.Sorted(maps.Keys(files.List)) {
 		if !matches[name] {
-			files.Gone = append(files.Gone, plan.File{Name: name})
+			names = append(names, name)
 		}
 	}
+	groups, err := f.groupsOf(ctx, s, names)
+	if err != nil {
+		return err
+	}
+	for i, name := range names {
+		group, known := groups[name]
+		switch {
+		case i < len(files.Matching):
+			// One whose name is not read blocks the pipeline before its group
+			// matters.
+			files.Matching[i].Group = group
+		case known:
+			files.Gone = append(files.Gone, plan.File{Name: name, Group: group})
+		}
+	}
+	return nil
+}
+
+// groupsOf are the groups of the data files named, by name, without those
+// whose name does not tell it.
+func (f *Facts) groupsOf(ctx context.Context, s Subject, names []string) (map[string]string, error) {
 	columns := groupedByName(s.Pipeline)
-	if len(columns) == 0 {
-		return nil // every file is of the one group
-	}
-	// The files to group, and the value each has of each grouping column.
-	var all []*plan.File
-	var values [][]string
-	named := func(file *plan.File) bool {
-		parts, read := f.query.NameValues(file.Name)
-		row := make([]string, len(columns))
-		for i, column := range columns {
-			switch {
-			case column.part < 0:
-				row[i] = file.Name
-			case !read:
-				return false
-			default:
-				row[i] = parts[column.part]
-			}
-		}
-		all, values = append(all, file), append(values, row)
-		return true
-	}
-	for i := range files.Matching {
-		// One that is not read stops the pipeline before its group matters.
-		named(&files.Matching[i])
-	}
-	gone := files.Gone
-	files.Gone = nil
-	var known []*plan.File
-	for i := range gone {
-		if named(&gone[i]) {
-			known = append(known, &gone[i])
+	read := make(map[string][]string, len(names))
+	for _, name := range names {
+		if row, ok := f.valuesOf(name, columns); ok {
+			read[name] = row
 		}
 	}
 	for i, column := range columns {
+		// With no database there is no collation, and the pipeline is blocked.
 		if !column.text || f.Input.Target.Collation == "" {
 			continue
 		}
-		texts := make([]string, len(values))
-		for n, row := range values {
-			texts[n] = row[i]
+		var texts []string
+		for _, row := range read {
+			texts = append(texts, row[i])
 		}
 		same, err := mssql.SameText(ctx, state.WithMetadataWait(s.Environment, s.LockWait), f.Input.Target.Collation, column.typ, texts)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		for n, row := range values {
-			row[i] = fmt.Sprint(same[n])
+		for _, row := range read {
+			row[i] = strconv.FormatInt(same[row[i]], 10)
 		}
 	}
-	for n, file := range all {
+	groups := make(map[string]string, len(read))
+	for name, row := range read {
 		// No value of a file's name holds a NUL.
-		file.Group = strings.Join(values[n], "\x00")
+		groups[name] = strings.Join(row, "\x00")
 	}
-	for _, file := range known {
-		files.Gone = append(files.Gone, *file)
+	return groups, nil
+}
+
+// valuesOf are the values a data file's name gives the columns, and false
+// where the pattern does not read a name part one of them needs.
+func (f *Facts) valuesOf(name string, columns []nameColumn) ([]string, bool) {
+	row := make([]string, len(columns))
+	for i, column := range columns {
+		if column.part < 0 {
+			row[i] = name
+			continue
+		}
+		parts, read := f.query.NameValues(name)
+		if !read {
+			return nil, false
+		}
+		row[i] = parts[column.part]
 	}
-	return nil
+	return row, true
 }

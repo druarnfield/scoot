@@ -16,16 +16,20 @@ const sameTextBatch = 1000
 // SameText asks the server which texts are one value in a column of a text
 // type with the collation given, as its = and its GROUP BY have it: whether
 // case, accents and trailing spaces count is the collation's, and no rule in
-// scoot could be trusted to agree. It gives each text a number, which two
-// texts share when they are one value. Nothing is asked where all the texts
+// scoot could be trusted to agree. It gives the number of each text, which
+// two texts share when they are one value. Nothing is asked where all the texts
 // are written alike.
-func SameText(ctx context.Context, r Executor, collation, typ string, texts []string) ([]int64, error) {
+func SameText(ctx context.Context, r Executor, collation, typ string, texts []string) (map[string]int64, error) {
 	if !collationName.MatchString(collation) {
 		return nil, fmt.Errorf("%q is not a collation's name", collation)
 	}
 	distinct := slices.Compact(slices.Sorted(slices.Values(texts)))
 	number := make(map[string]int64, len(distinct))
-	if len(distinct) > 1 {
+	switch len(distinct) {
+	case 0:
+	case 1:
+		number[distinct[0]] = 0
+	default:
 		var b strings.Builder
 		// The texts are kept as they are, and compared only in the last
 		// statement, as the column has them: a varchar's code page is its
@@ -53,9 +57,5 @@ func SameText(ctx context.Context, r Executor, collation, typ string, texts []st
 			number[distinct[i]] = Int(row[1])
 		}
 	}
-	out := make([]int64, len(texts))
-	for i, text := range texts {
-		out[i] = number[text]
-	}
-	return out, nil
+	return number, nil
 }

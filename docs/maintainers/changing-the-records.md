@@ -239,6 +239,7 @@ A later format also needs a new schema version (rule 1), its own section here, a
 - **An operator changes it outside a run,** with `scoot files forget` and `accept` (`internal/engine/local/files.go`): under the target's lock, with the version held first, in one transaction. Accepting into a target with no list writes the record beside it too, and deletes the rows an older list left. A file may be accepted before the target exists, so a list may stand for a target with no row in `targets`.
 - **It is never pruned.** Pruning deletes rows of the run record alone.
 - **A run that reads every matching file replaces a target's rows here,** as a `full` pipeline and a full refresh do, and so does the first run that finds no record beside the list. Any other adds a row for each file it read, and writes the new listing of a loaded file whose listing alone moved.
+- **A group replace run takes files out of it:** the loaded files that no longer match and whose group it read again, by name, in the commit that replaces the group (ADR 0022).
 
 ### The record beside the list, format 1
 

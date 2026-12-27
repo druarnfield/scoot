@@ -361,3 +361,41 @@ func TestAForgottenFileHasItsGroupReadAgain(t *testing.T) {
 	loaded(t, first(s.run(t)))
 	theyAre(t, "the target holds", s.salesHeld(), "A-1:1 B-1:2")
 }
+
+// Beside a column of the data, a grouping column from the name still decides
+// which files are read, and the rows replaced are those of the groups the
+// files hold now.
+func TestAColumnOfTheDataBesideTheMonthNarrowsWhatIsReplacedAndNotWhatIsRead(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	s := newGroups(t, f, "sales-{month}_*.csv", "[month, order_no]", byMonthDate)
+	s.put(t, "sales-2026-01_a.csv", sold("A-1,1", "A-2,2"))
+	s.put(t, "sales-2026-01_b.csv", sold("A-1,3"))
+	s.put(t, "sales-2026-02_a.csv", sold("A-1,4"))
+	loaded(t, first(s.run(t)))
+	s.remove(t, "sales-2026-01_a.csv")
+	s.put(t, "sales-2026-01_b.csv", sold("A-1,30"))
+	s.wouldRead(t, "sales-2026-01_b.csv changed; 1 loaded")
+	result, evs := s.run(t)
+	loaded(t, result)
+	warnedOnce(t, evs, engine.WarnLoadedFilesGone)
+	theyAre(t, "the target holds", s.salesHeld(), "A-1:4 A-1:30 A-2:2")
+	theyAre(t, "the list is", s.recorded(result.RunID), "sales-2026-01_b.csv=1* sales-2026-02_a.csv=1")
+}
+
+// A target last loaded from a database has rows and no list: every matching
+// file is new, so every group the files hold is replaced whole.
+func TestAGroupReplaceWithNoListReadsEveryMatchingFile(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	s := newGroups(t, f, "sales-{month}.csv", "[month]", byMonthDate)
+	s.put(t, "sales-2026-01.csv", sold("A-1,1"))
+	s.put(t, "sales-2026-02.csv", sold("B-1,2"))
+	loaded(t, first(s.run(t)))
+	f.Exec("DELETE FROM _scoot.load_state WHERE project = N'" + f.Project + "'")
+	s.wouldRead(t, "sales-2026-01.csv new, sales-2026-02.csv new; 0 loaded")
+	result := first(s.run(t))
+	loaded(t, result)
+	theyAre(t, "the target holds", s.salesHeld(), "A-1:1 B-1:2")
+	theyAre(t, "the list is", s.recorded(result.RunID), "sales-2026-01.csv=1* sales-2026-02.csv=1*")
+}
