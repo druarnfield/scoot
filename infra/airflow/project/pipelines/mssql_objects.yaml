@@ -1,0 +1,7 @@
+# Reads the server's own catalogue, so the source needs nothing loaded first.
+source: mssql
+query: |
+  SELECT object_id, name, type_desc, create_date
+  FROM sys.all_objects
+target: landing.mssql_objects
+strategy: full

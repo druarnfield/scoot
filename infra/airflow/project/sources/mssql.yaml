@@ -1,0 +1,6 @@
+type: sqlserver
+host: {env: SCOOT_DEV_MSSQL_HOST}
+database: master
+user: {env: SCOOT_DEV_MSSQL_USER}
+password: {env: SCOOT_DEV_MSSQL_PASSWORD}
+trust_server_certificate: true

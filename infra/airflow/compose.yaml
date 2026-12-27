@@ -1,0 +1,90 @@
+# Airflow 3.1.7 on the dev machine, to schedule scoot against the dev servers
+# as a production install would. Opt-in: ./up.sh starts it and ./down.sh stops
+# it. See docs/agents/airflow.md.
+#
+# Every secret, and everything that differs between machines, comes from
+# ~/airflow/airflow.env, which ./write-env.sh writes. Nothing here is one.
+
+name: scoot-airflow
+
+x-airflow: &airflow
+  image: apache/airflow:3.1.7
+  # The dev machine's own user, in group 0 as the image expects, so it can
+  # read the files mounted from ~/airflow.
+  user: "${AIRFLOW_UID}:0"
+  env_file:
+    - ${HOME}/airflow/airflow.env
+  environment: &airflow-environment
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+    AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://apiserver:8080/execution/
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:${AIRFLOW_POSTGRES_PASSWORD}@postgres/airflow
+    # One user, `admin`, whose password is in ~/airflow/passwords.json.
+    # The API server opens that file for writing, so it is not read-only.
+    AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_USERS: admin:admin
+    AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_PASSWORDS_FILE: /opt/airflow/passwords.json
+  volumes:
+    - ./dags:/opt/airflow/dags:ro
+    - logs:/opt/airflow/logs
+    - ${HOME}/airflow/passwords.json:/opt/airflow/passwords.json
+  depends_on:
+    init:
+      condition: service_completed_successfully
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: ${AIRFLOW_POSTGRES_PASSWORD}
+      POSTGRES_DB: airflow
+    volumes:
+      - metadata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "airflow"]
+      interval: 5s
+      retries: 20
+
+  # Brings the metadata database to this version's schema, then exits.
+  init:
+    <<: *airflow
+    command: ["db", "migrate"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  apiserver:
+    <<: *airflow
+    command: ["api-server"]
+    # The UI. This machine only: a laptop reaches it through an SSH tunnel.
+    ports:
+      - "127.0.0.1:${AIRFLOW_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://localhost:8080/api/v2/monitor/health"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 30s
+
+  dag-processor:
+    <<: *airflow
+    command: ["dag-processor"]
+
+  # With the local executor the scheduler runs the tasks itself, so this is the
+  # service that starts scoot's containers. It does that through the machine's
+  # Docker socket, which lets it do anything Docker can do here.
+  scheduler:
+    <<: *airflow
+    command: ["scheduler"]
+    group_add:
+      - "${DOCKER_GID}"
+    volumes:
+      - ./dags:/opt/airflow/dags:ro
+      - logs:/opt/airflow/logs
+      - ${HOME}/airflow/passwords.json:/opt/airflow/passwords.json
+      - /var/run/docker.sock:/var/run/docker.sock
+
+volumes:
+  metadata:
+  logs:

@@ -1,0 +1,52 @@
+#!/bin/bash
+# Runs once as root, on the VM's first boot: puts SQL Server 2022 Developer on
+# the data disk. A Terraform template: the only value filled in is the `sa`
+# password, so nothing here may echo its own commands (no `set -x`).
+# Progress: /var/log/scoot-install.log. Finished: /var/lib/scoot-install.done.
+set -euo pipefail
+exec >/var/log/scoot-install.log 2>&1
+
+export DEBIAN_FRONTEND=noninteractive
+apt-get update
+apt-get install -y xfsprogs
+
+# The data disk is attached a minute or two after the VM first boots.
+disk=/dev/disk/azure/scsi1/lun0
+for _ in $(seq 120); do [ -e "$disk" ] && break; sleep 5; done
+[ -e "$disk" ] || { echo "no data disk at $disk after 10 minutes"; exit 1; }
+
+# SQL Server keeps data, log and tempdb under /var/opt/mssql.
+blkid "$disk" >/dev/null || mkfs.xfs "$disk"
+mkdir -p /var/opt/mssql
+grep -q ' /var/opt/mssql ' /etc/fstab ||
+  echo "UUID=$(blkid -s UUID -o value "$disk") /var/opt/mssql xfs defaults,noatime,nofail 0 2" >>/etc/fstab
+mountpoint -q /var/opt/mssql || mount /var/opt/mssql
+
+# Microsoft's list file names no key, so apt must trust this one for every
+# repository: in /usr/share/keyrings it is not looked at, and the update fails.
+curl -fsSL https://packages.microsoft.com/keys/microsoft.asc | gpg --dearmor --yes -o /etc/apt/trusted.gpg.d/microsoft-prod.gpg
+curl -fsSL https://packages.microsoft.com/config/ubuntu/22.04/mssql-server-2022.list >/etc/apt/sources.list.d/mssql-server-2022.list
+apt-get update
+apt-get install -y mssql-server
+chown -R mssql:mssql /var/opt/mssql
+
+# Settings go in before the first start. Set afterwards they need a restart,
+# and a SQL Server told to stop while it is still starting hangs for half an
+# hour.
+# Leave 4 GB to the operating system.
+total_mb=$(awk '/MemTotal/ {print int($2 / 1024)}' /proc/meminfo)
+/opt/mssql/bin/mssql-conf set memory.memorylimitmb $((total_mb - 4096))
+# Every session is encrypted, with the certificate SQL Server makes for itself.
+/opt/mssql/bin/mssql-conf set network.forceencryption 1
+
+# Sets the edition and the `sa` password, and starts the service.
+MSSQL_SA_PASSWORD='${sa_password}' MSSQL_PID=Developer ACCEPT_EULA=Y /opt/mssql/bin/mssql-conf -n setup
+
+# Started is not yet listening.
+for _ in $(seq 60); do
+  if (exec 3<>/dev/tcp/127.0.0.1/1433) 2>/dev/null; then break; fi
+  sleep 2
+done
+(exec 3<>/dev/tcp/127.0.0.1/1433) 2>/dev/null || { echo "SQL Server does not listen on 1433 after 2 minutes"; exit 1; }
+
+touch /var/lib/scoot-install.done

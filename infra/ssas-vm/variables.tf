@@ -34,7 +34,7 @@ variable "allowed_ports" {
 }
 
 variable "vm_size" {
-  description = "VM size. The free plan allows 4 vCPUs in the region. Changing it needs the VM deallocated first."
+  description = "VM size. The region's quota for this family is shared with infra/dev-servers. Changing it needs the VM deallocated first."
   type        = string
   default     = "Standard_D4as_v5"
 }

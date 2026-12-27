@@ -1,0 +1,62 @@
+#!/bin/bash
+# Runs once as root, on the VM's first boot: starts Oracle Free in a container
+# with its database on the data disk. A Terraform template: the values filled
+# in are the image and the password, so nothing here may echo its own commands
+# (no `set -x`).
+# Progress: /var/log/scoot-install.log. Finished: /var/lib/scoot-install.done.
+set -euo pipefail
+exec >/var/log/scoot-install.log 2>&1
+
+export DEBIAN_FRONTEND=noninteractive
+apt-get update
+apt-get install -y xfsprogs
+
+# The data disk is attached a minute or two after the VM first boots.
+disk=/dev/disk/azure/scsi1/lun0
+for _ in $(seq 120); do [ -e "$disk" ] && break; sleep 5; done
+[ -e "$disk" ] || { echo "no data disk at $disk after 10 minutes"; exit 1; }
+
+blkid "$disk" >/dev/null || mkfs.xfs "$disk"
+mkdir -p /opt/oracle/oradata
+grep -q ' /opt/oracle/oradata ' /etc/fstab ||
+  echo "UUID=$(blkid -s UUID -o value "$disk") /opt/oracle/oradata xfs defaults,noatime,nofail 0 2" >>/etc/fstab
+mountpoint -q /opt/oracle/oradata || mount /opt/oracle/oradata
+# The image runs as oracle:oinstall, 54321:54321.
+chown 54321:54321 /opt/oracle/oradata
+
+# The image runs every script in this directory after each start of the
+# database. This one makes the listener refuse a session that is not
+# encrypted; a new session reads sqlnet.ora for itself, so nothing restarts.
+mkdir -p /opt/scoot/oracle-startup
+cat >/opt/scoot/oracle-startup/require-encryption.sh <<'SCRIPT'
+#!/bin/bash
+f=/opt/oracle/oradata/dbconfig/FREE/sqlnet.ora
+grep -q '^SQLNET.ENCRYPTION_SERVER' "$f" ||
+  printf 'SQLNET.ENCRYPTION_SERVER=REQUIRED\nSQLNET.CRYPTO_CHECKSUM_SERVER=REQUIRED\n' >>"$f"
+SCRIPT
+chmod 755 /opt/scoot/oracle-startup/require-encryption.sh
+
+umask 077
+printf 'ORACLE_PWD=%s\nORACLE_CHARACTERSET=AL32UTF8\n' '${oracle_password}' >/opt/scoot/oracle.env
+umask 022
+
+apt-get install -y docker.io
+
+# `unless-stopped` brings the database back after a deallocate and a start.
+docker run --detach --name oracle --restart unless-stopped \
+  --env-file /opt/scoot/oracle.env \
+  --publish 1521:1521 \
+  --volume /opt/oracle/oradata:/opt/oracle/oradata \
+  --volume /opt/scoot/oracle-startup:/opt/oracle/scripts/startup:ro \
+  --stop-timeout 120 \
+  '${oracle_image}'
+
+# Healthy means the database answers, which is before the startup script has
+# run; `DATABASE IS READY TO USE!` in `docker logs oracle` comes just before it.
+for _ in $(seq 180); do
+  [ "$(docker inspect --format '{{.State.Health.Status}}' oracle)" = healthy ] && break
+  sleep 10
+done
+[ "$(docker inspect --format '{{.State.Health.Status}}' oracle)" = healthy ] || { echo "oracle not healthy after 30 minutes"; exit 1; }
+
+touch /var/lib/scoot-install.done

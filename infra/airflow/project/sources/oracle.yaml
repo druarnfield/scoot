@@ -1,0 +1,8 @@
+type: oracle
+host: {env: SCOOT_DEV_ORACLE_HOST}
+service_name: FREEPDB1
+user: {env: SCOOT_DEV_ORACLE_USER}
+password: {env: SCOOT_DEV_ORACLE_PASSWORD}
+# The listener refuses a session that is not encrypted.
+native_encryption: required
+data_integrity: required
