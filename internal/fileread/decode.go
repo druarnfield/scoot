@@ -22,9 +22,12 @@ import (
 type text struct {
 	io.Reader
 	close func()
-	// bigEndian says the file is UTF-16 with its high bytes first, which
-	// DuckDB reads as no rows at all.
-	bigEndian bool
+	// plain, when set, is the file itself, whose bytes from mark on are the
+	// text as it stands: it is not compressed and is declared UTF-8, so it
+	// can be cut where it lies. Its bytes are then checked by whoever reads
+	// them there.
+	plain *os.File
+	mark  int64
 }
 
 // headBytes is how much of a file is looked at to tell its byte order.
@@ -61,6 +64,7 @@ func openText(file DataFile, encoding string) (*text, error) {
 		}
 	}
 	var decode decoding
+	bigEndian := false
 	switch encoding {
 	case EncodingLatin1:
 		decode = fromLatin1
@@ -72,16 +76,20 @@ func openText(file DataFile, encoding string) (*text, error) {
 			_, _ = in.Discard(2)
 		case bytes.HasPrefix(head, []byte{0xfe, 0xff}):
 			_, _ = in.Discard(2)
-			out.bigEndian = true
+			bigEndian = true
 		case highBytesFirst(head):
 			out.close()
 			return nil, errors.New("could not be read: it is UTF-16 with the high byte of each character first (big-endian) and has no byte-order mark, " +
 				"which scoot does not read: have it written as UTF-8, or with a byte-order mark")
 		}
-		decode = fromUTF16(out.bigEndian)
+		decode = fromUTF16(bigEndian)
 	default:
 		if head, _ := in.Peek(3); bytes.Equal(head, []byte("\xef\xbb\xbf")) {
 			_, _ = in.Discard(3)
+			out.mark = 3
+		}
+		if in == raw {
+			out.plain = f
 		}
 		decode = fromUTF8
 	}
@@ -191,11 +199,33 @@ func fromUTF8(to, from []byte, last bool) (int, int, error) {
 			if !utf8.FullRune(from[at:n]) && (n < len(from) || !last) {
 				return at, at, nil // the rest of it is still to come
 			}
-			return at, at, errEncoding(fmt.Sprintf("holds the byte 0x%02x, which is not UTF-8 where it stands%s", from[at], hint(from[at])))
+			return at, at, notUTF8(from[at])
 		}
 		at += size
 	}
 	return n, n, nil
+}
+
+// notUTF8 is a byte that no UTF-8 has where it stands.
+func notUTF8(b byte) errEncoding {
+	return errEncoding(fmt.Sprintf("holds the byte 0x%02x, which is not UTF-8 where it stands%s", b, hint(b)))
+}
+
+// firstNotUTF8 is where the first byte of a text is that is not UTF-8, or
+// -1 when all of it is. The text is whole: a character cut short at its end
+// is not one.
+func firstNotUTF8(text []byte) int {
+	if utf8.Valid(text) {
+		return -1
+	}
+	at := 0
+	for {
+		r, size := utf8.DecodeRune(text[at:])
+		if r == utf8.RuneError && size == 1 {
+			return at
+		}
+		at += size
+	}
 }
 
 // hint says what a byte that no UTF-8 holds is likely to mean.
@@ -217,7 +247,7 @@ func fromLatin1(to, from []byte, _ bool) (int, int, error) {
 			filled++
 		case b < 0xa0:
 			// Windows-1252 has a euro sign or a curly quote here. Latin-1
-			// has control characters, and DuckDB refuses the byte.
+			// has control characters, and DuckDB's reader refuses the byte.
 			return filled, at, errEncoding(fmt.Sprintf("holds the byte 0x%02x, which is no character in Latin-1", b))
 		default:
 			filled += utf8.EncodeRune(to[filled:], rune(b))

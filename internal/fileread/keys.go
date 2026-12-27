@@ -1,11 +1,6 @@
 package fileread
 
-import (
-	"fmt"
-	"strings"
-
-	"github.com/druarnfield/scoot/internal/sqltext"
-)
+import "strings"
 
 // The encodings a CSV data file may be in. Any other needs an extension.
 const (
@@ -58,8 +53,7 @@ func (d CSVKeys) filled() CSVKeys {
 	return d
 }
 
-// compression is how a data file is compressed, by its name's ending, as
-// DuckDB names it.
+// compression is how a data file is compressed, by its name's ending.
 func compression(name string) string {
 	switch name = strings.ToLower(name); {
 	case strings.HasSuffix(name, ".gz"):
@@ -68,16 +62,4 @@ func compression(name string) string {
 		return "zstd"
 	}
 	return "none"
-}
-
-// options are read_csv's settings for a file of filled keys. DuckDB is
-// told of no header, whatever the file has: told of one it takes the first
-// line for it, a blank one included, so scoot passes over the header's
-// record itself. An empty value with no quotes is NULL and a quoted one is
-// empty text.
-func (d CSVKeys) options(compression string) string {
-	return fmt.Sprintf("auto_detect = false, header = false, skip = %d, delim = %s, quote = %s, escape = %s, "+
-		"nullstr = '', allow_quoted_nulls = false, compression = %s, encoding = %s",
-		d.SkipRows, sqltext.String(d.Delimiter), sqltext.String(d.Quote), sqltext.String(d.Escape),
-		sqltext.String(compression), sqltext.String(d.Encoding))
 }

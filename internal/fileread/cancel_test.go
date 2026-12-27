@@ -11,7 +11,7 @@ import (
 )
 
 // A cancel may come while the read still asks DuckDB for its settings, or
-// while a file is copied for it: whenever it comes, the error is the
+// while a file is decoded: whenever it comes, the error is the
 // cancel's cause and not DuckDB's word for being interrupted.
 func TestACancelIsTheErrorWheneverInTheReadItComes(t *testing.T) {
 	db := duckDB(t)

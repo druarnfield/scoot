@@ -213,7 +213,7 @@ The driver moves by hand. Dependabot is told to ignore it.
    ```
 
    Change nothing else: no other file names the DuckDB version.
-2. **Check that the streaming read is still there.** The load reads the extract table, and a CSV data file's text is read, through `duckdb_execute_prepared_streaming`, a DuckDB C API call the binding marks deprecated (ADR 0014; the one call of it is `Scan` in `internal/duck/scan.go`).
+2. **Check that the streaming read is still there.** The load reads the extract table through `duckdb_execute_prepared_streaming`, a DuckDB C API call the binding marks deprecated (ADR 0014; the one call of it is `Scan` in `internal/duck/scan.go`).
 3. **Run the full suite**, including the type round trip, and then the hand-run dev-server suite.
 4. **Release as a minor version.**
 

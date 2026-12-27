@@ -1,7 +1,7 @@
 package fileread_test
 
 // A CSV data file read into an extract table (file sources spec #394,
-// sections 7, 8 and 16): every field as text with DuckDB's sniffer off, each
+// sections 7, 8 and 16): every field as text with nothing sniffed, each
 // column found by its header's name, and every value converted by the one
 // conversion. The files are generated here.
 
