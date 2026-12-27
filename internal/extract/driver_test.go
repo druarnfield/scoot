@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/druarnfield/scoot/internal/duck"
 	"github.com/druarnfield/scoot/internal/extract"
 	"github.com/druarnfield/scoot/internal/project"
 	"github.com/druarnfield/scoot/internal/source"
@@ -97,6 +98,14 @@ func aSourceReadThroughADriver(t *testing.T, src, wrong *project.Source, table, 
 	if err := opened.StartAt(source.Start{Column: opened.Columns()[0], Value: "2"}); err == nil {
 		t.Error("a query as written was told where to start")
 	}
+	if opened.ReadOnly([]string{opened.Columns()[0].Name}) == nil {
+		t.Error("a query as written was told to read some columns only")
+	}
+	// The read of a table can be told to read some columns only and ranges of
+	// one, and so can that of a query opened to be told where to start.
+	aSourceQueryReadInPart(ctx, t, db, connect(), extract.Query{Object: table}, "table_in_part")
+	wider := strings.Replace(commented, " FROM ", ", 7 AS other FROM ", 1)
+	aSourceQueryReadInPart(ctx, t, db, connect(), extract.Query{Statement: wider, Startable: true}, "query_in_part")
 
 	conn = connect()
 	if _, err = conn.Open(ctx, extract.Query{Object: missing}, extract.Options{}); !errors.Is(err, extract.ErrNoSuchObject) || !strings.Contains(err.Error(), "does not exist on the source") {
@@ -240,5 +249,39 @@ func TestACancelledSQLServerExtractReturnsPromptly(t *testing.T) {
 				t.Errorf("a table was left: %v", got)
 			}
 		})
+	}
+}
+
+// aSourceQueryReadInPart is the read of a table, or of a query opened to be
+// told where to start, that is told to read its first column only, and ranges
+// of it besides the rows from a start. The source holds 1, 2 and 3 there.
+func aSourceQueryReadInPart(ctx context.Context, t *testing.T, db *duck.DB, conn *extract.Connection, q extract.Query, name string) {
+	t.Helper()
+	opened, err := conn.Open(ctx, q, extract.Options{})
+	if err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	id := opened.Columns()[0]
+	if err := opened.ReadOnly([]string{"no_such_column"}); err == nil {
+		t.Errorf("%s: the read was told to read a column it does not have", name)
+	}
+	if err := opened.AlsoRead([]source.Range{{Low: "1", High: "1"}}); err == nil {
+		t.Errorf("%s: a read that starts nowhere was told to read a range as well", name)
+	}
+	if err := opened.ReadOnly([]string{strings.ToLower(id.Name)}); err != nil || len(opened.Columns()) != 1 {
+		t.Fatalf("%s: read only %s: %v, columns %+v", name, id.Name, err, opened.Columns())
+	}
+	if err := opened.StartAt(source.Start{Column: id, Value: "3"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := opened.AlsoRead([]source.Range{{Low: "1", High: "1"}}); err != nil {
+		t.Fatal(err)
+	}
+	if rows, err := opened.Extract(ctx, name); err != nil || rows != 2 {
+		t.Errorf("%s: from 3 and the range 1 to 1: extracted %d rows, %v, want 2", name, rows, err)
+	}
+	// No other column was read: the extract table has the one.
+	if got := staged(t, db, "(SELECT column_name FROM information_schema.columns WHERE table_name = '"+name+"')"); len(got) != 1 || !strings.EqualFold(got[0], id.Name) {
+		t.Errorf("%s: the extract table has the columns %v, want %s alone", name, got, id.Name)
 	}
 }

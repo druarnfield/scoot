@@ -183,6 +183,21 @@ func TestStatusHistoryTextShowsTheRecordedValuesAsStatusOfARunDoes(t *testing.T)
 	}
 }
 
+// A history shows beneath a pipeline run that was compared what its sweep
+// compared and found, as status --run does.
+func TestStatusHistoryTextShowsWhatASweepComparedAndFound(t *testing.T) {
+	h := oneHistory()
+	swept := sweptRun().Pipelines[1]
+	p := &h.History.PipelineRuns[3]
+	p.Strategy, p.SourceObject = swept.Strategy, swept.SourceObject
+	p.ReadFrom, p.ReadTo, p.ReadReason, p.Sweep = swept.ReadFrom, swept.ReadTo, swept.ReadReason, swept.Sweep
+	r := statusCommand(statusEngine{result: h}, nil, "--history", "fact_orders")
+	if r.code != 0 || r.stderr != "" {
+		t.Errorf("exit %d, stderr %q", r.code, r.stderr)
+	}
+	goldenText(t, "status_history_sweep.txt", r.stdout)
+}
+
 func TestStatusHistoryTextSaysWhatIsKnownOfTheDeclaration(t *testing.T) {
 	for _, c := range []struct {
 		golden string

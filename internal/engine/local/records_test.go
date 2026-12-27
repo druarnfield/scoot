@@ -124,6 +124,11 @@ func checkShown(t *testing.T, got engine.PipelineStatus, want savedPipelineRun) 
 		t.Errorf("%s in run %s, %s: fingerprint of the declaration %s, source %s, total rows %s, not recorded %q; want none, and not recorded %q",
 			want.pipeline, want.run, outcome, text(got.DeclarationFingerprint), text(got.Source), number(got.TotalRows), got.NotRecorded, notRecorded)
 	}
+	// No comparison was made, which is not the same: the list above does not
+	// name the sweep.
+	if got.Sweep != nil {
+		t.Errorf("%s in run %s shows a sweep: %+v", want.pipeline, want.run, got.Sweep)
+	}
 	switch {
 	case (got.Error != nil) != (want.errorCode != ""):
 		t.Errorf("%s in run %s: error %+v, want %q", want.pipeline, want.run, got.Error, want.errorCode)
@@ -256,9 +261,12 @@ func (u *upgrade) showsTheRun(want savedRun) {
 		!slices.Equal(h.Select, want.selectors) || !slices.Equal(h.Exclude, want.excludes) || !parsed(u.t, &h.StartedAt).Equal(want.started) {
 		u.t.Errorf("status --run shows %+v, want %+v with the outcome %s", h, want, outcome)
 	}
-	// No release saved so far could reread.
+	// No release saved so far could reread or sweep.
 	if h.Reread {
 		u.t.Errorf("status --run %s says that a reread was asked for", want.id)
+	}
+	if h.Sweep {
+		u.t.Errorf("status --run %s says that a sweep was asked for", want.id)
 	}
 	if len(got.Pipelines) != len(want.pipelines) {
 		u.t.Fatalf("status --run %s shows %d pipelines, want %d", want.id, len(got.Pipelines), len(want.pipelines))
@@ -491,8 +499,8 @@ func TestAMigrationThatFailsPartWayLeavesTheRecordsAsTheyWere(t *testing.T) {
 	if got := outcomes(result); got != "customers:succeeded" {
 		t.Errorf("the run that migrates: %s", got)
 	}
-	if got := stateVersion(t, r); got != 3 {
-		t.Errorf("the state schema is at version %d, want 3", got)
+	if got := stateVersion(t, r); got != 4 {
+		t.Errorf("the state schema is at version %d, want 4", got)
 	}
 }
 
@@ -507,7 +515,7 @@ func TestPlanAndStatusRefuseTheRecordsOfAnOlderRelease(t *testing.T) {
 	_, statusErr := eng.Status(ctx, engine.StatusRequest{ProjectDir: r.ProjectDir})
 	for command, err := range map[string]error{"plan": planErr, "status": statusErr} {
 		engErr := engineError(t, err, engine.CodeStateSchemaOlder)
-		for _, says := range []string{"version 1", "version 3", "the next run will migrate it"} {
+		for _, says := range []string{"version 1", "version 4", "the next run will migrate it"} {
 			if !strings.Contains(engErr.Message, says) {
 				t.Errorf("%s does not say %q: %s", command, says, engErr.Message)
 			}

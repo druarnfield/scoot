@@ -21,6 +21,8 @@ var releasedMigrations = []string{
 	"82779b5106d5ecfe265bfa50a8300d4b27eeb337e25f543073fd9b6367e39ec1",
 	// 3: the first release with merge.
 	"3864351b32a7dd8f58cb84e902a288caab36bec2045b4e73f7f1a5377011baea",
+	// 4: the first release with sweep.
+	"96c8b381f0a49be2084333b70778cc86536d79e1ceb02aee875358c47d0ccb44",
 }
 
 func migrationSum(statements []string) string {

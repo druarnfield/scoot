@@ -39,6 +39,8 @@ type Run struct {
 	Excludes      []string
 	FullRefresh   bool
 	Reread        bool
+	// Sweep says a sweep was asked for.
+	Sweep bool
 	// RunKey is empty when none was given.
 	RunKey string
 }
@@ -48,11 +50,11 @@ type Run struct {
 // lost reply finds the first try's row and reads its time.
 func StartRun(ctx context.Context, r mssql.Executor, run Run) (time.Time, error) {
 	_, err := r.Exec(ctx, fmt.Sprintf(`INSERT INTO _scoot.runs
-	(run_id, project, environment, engine_version, selectors, excludes, full_refresh, reread, run_key, invoked_by, started_at, outcome)
-SELECT %[1]s, %s, %s, %s, %s, %s, %s, %s, %s, SUSER_SNAME() + N'@' + HOST_NAME(), SYSUTCDATETIME(), %s
+	(run_id, project, environment, engine_version, selectors, excludes, full_refresh, reread, sweep, run_key, invoked_by, started_at, outcome)
+SELECT %[1]s, %s, %s, %s, %s, %s, %s, %s, %s, %s, SUSER_SNAME() + N'@' + HOST_NAME(), SYSUTCDATETIME(), %s
 WHERE NOT EXISTS (SELECT 1 FROM _scoot.runs WITH (UPDLOCK, HOLDLOCK) WHERE run_id = %[1]s)`,
 		lit(run.ID), lit(run.Project), lit(run.Environment), lit(run.EngineVersion),
-		lit(jsonList(run.Selectors)), lit(jsonList(run.Excludes)), bit(run.FullRefresh), bit(run.Reread), nullable(run.RunKey), lit(OutcomeRunning)))
+		lit(jsonList(run.Selectors)), lit(jsonList(run.Excludes)), bit(run.FullRefresh), bit(run.Reread), bit(run.Sweep), nullable(run.RunKey), lit(OutcomeRunning)))
 	if err != nil {
 		return time.Time{}, err
 	}
@@ -230,6 +232,9 @@ type Success struct {
 	// was, nil when there was none.
 	LateRows     *int64
 	FurthestLate *float64
+	// Sweep is what the pipeline run's sweep compared and found; nil when no
+	// comparison was made.
+	Sweep *engine.RunSweep
 	// GroupBy is the grouping columns in the extract's spelling, which was
 	// not known when the row was inserted; nil when the strategy has none.
 	GroupBy []string
@@ -243,13 +248,34 @@ type Success struct {
 func Succeed(ctx context.Context, r mssql.Executor, runID, pipeline string, s Success) error {
 	_, err := r.Exec(ctx, fmt.Sprintf(`UPDATE _scoot.pipeline_runs SET outcome = %s, finished_at = SYSUTCDATETIME(), discarded = %s, %s,
 	rows_extracted = %d, rows_inserted = %d, rows_deleted = %d, groups_replaced = %s, total_rows = %s, group_by = %s, definition_change = %s, read_to = %s,
-	late_rows = %s, furthest_late = %s
+	late_rows = %s, furthest_late = %s, %s
 WHERE run_id = %s AND pipeline = %s`,
 		lit(string(engine.OutcomeSucceeded)), bit(s.Discarded), s.Stages.sets(),
 		s.RowsExtracted, s.RowsInserted, s.RowsDeleted, number(s.GroupsReplaced), number(s.TotalRows), columnList(s.GroupBy), nullable(s.DefinitionChange), optional(s.ReadTo),
-		number(s.LateRows), float(s.FurthestLate),
+		number(s.LateRows), float(s.FurthestLate), sweepSets(s.Sweep),
 		lit(runID), lit(pipeline)))
 	return err
+}
+
+// sweepColumns are the columns of what a sweep compared and found.
+var sweepColumns = []string{"sweep_compared", "sweep_missing", "sweep_different", "sweep_not_at_source", "sweep_ranges", "sweep_ms"}
+
+// sweepSets sets them: all of them, or none where no comparison was made.
+func sweepSets(s *engine.RunSweep) string {
+	values := make([]string, len(sweepColumns))
+	for i := range values {
+		values[i] = "NULL"
+	}
+	if s != nil {
+		for i, n := range []int64{s.Compared, s.Missing, s.Different, s.NotAtSource, int64(s.Ranges), s.MS} {
+			values[i] = fmt.Sprint(n)
+		}
+	}
+	sets := make([]string, len(sweepColumns))
+	for i, column := range sweepColumns {
+		sets[i] = column + " = " + values[i]
+	}
+	return strings.Join(sets, ", ")
 }
 
 // Fail marks a pipeline run failed with its error: the error's code, the

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -214,7 +213,7 @@ func (b *bench) listen(on bool) {
 	b.t.Helper()
 	statement := fmt.Sprintf("IF EXISTS (SELECT 1 FROM sys.server_event_sessions WHERE name = %s) DROP EVENT SESSION %s ON SERVER", sqltext.NString(b.session), sqltext.Bracket(b.session))
 	if on {
-		only := fmt.Sprintf(" (ACTION (sqlserver.session_id) WHERE sqlserver.database_name = %s AND sqlserver.client_app_name <> N'scoot testdb')", sqltext.NString(b.dst.Database()))
+		only := fmt.Sprintf(" (ACTION (sqlserver.session_id) WHERE (sqlserver.database_name = %s OR sqlserver.database_name = %s) AND sqlserver.client_app_name <> N'scoot testdb')", sqltext.NString(b.dst.Database()), sqltext.NString(b.src.Database()))
 		statement += fmt.Sprintf("; CREATE EVENT SESSION %s ON SERVER ADD EVENT sqlserver.sql_batch_completed%s, ADD EVENT sqlserver.commit_tran_completed%[2]s ADD TARGET package0.ring_buffer WITH (MAX_DISPATCH_LATENCY = 1 SECONDS, EVENT_RETENTION_MODE = NO_EVENT_LOSS); ALTER EVENT SESSION %[1]s ON SERVER STATE = START",
 			sqltext.Bracket(b.session), only)
 	}
@@ -234,9 +233,33 @@ func (b *bench) project(name, pipeline string) string {
 	})
 }
 
-// The parts of a pipeline run that are one statement on the target's server,
-// each with what tells it.
-var parts = []struct{ name, text string }{
+// part is a part of a pipeline run that is one statement on the server, or one
+// for each connection of a load.
+type part struct {
+	name string
+	// text tells the statement: what it holds, with a % for what may stand
+	// between.
+	text string
+}
+
+// is reports whether a statement is the part's.
+func (p part) is(statement string) bool {
+	for _, piece := range strings.Split(p.text, "%") {
+		at := strings.Index(statement, piece)
+		if at < 0 {
+			return false
+		}
+		statement = statement[at+len(piece):]
+	}
+	return true
+}
+
+// pattern is the same for LIKE.
+func (p part) pattern() string { return "%" + strings.ReplaceAll(p.text, "[", "[[]") + "%" }
+
+// The parts, of which a statement is the first that fits: those of a sweep's
+// key table come before those of the load table.
+var parts = append(slices.Clone(sweepParts), []part{
 	{"key in two ways", "WITH f AS (SELECT"},
 	{"older versions", "DELETE v FROM"},
 	{"one row a key", "HAVING COUNT_BIG(*) > 1"},
@@ -246,13 +269,43 @@ var parts = []struct{ name, text string }{
 	{"delete", "DELETE t FROM"},
 	{"insert", ") SELECT [order_id]"},
 	{"truncate", "TRUNCATE TABLE"},
+	{"read", "[version_code] FROM %[orders"},
+}...)
+
+// sweepParts are the parts only a sweep has: the read of every key, the fill
+// of the key table, its test for one row for each key, the comparison with the
+// target, which also chooses the ranges to read again (definition.Found), the
+// count of the target's rows the source no longer has
+// (definition.NotAtSource), and the delete of what a range brought in that the
+// target holds. No case sweeps under duplicate_keys: newest, so the statements
+// only that has are not among them.
+var sweepParts = []part{
+	{"key read", "[order_%], [changed_at] FROM %[orders]"},
+	{"key fill", "INSERT BULK %$keys]"},
+	{"one source row a key", "$keys] AS l GROUP BY % HAVING COUNT_BIG(*) > 1"},
+	{"comparison and ranges", "WITH k AS (SELECT k.%$keys] AS k%GROUP BY r.part"},
+	{"rows not at source", "SELECT COUNT_BIG(*) FROM % AS t WHERE NOT EXISTS (SELECT 1 FROM %$keys] AS k"},
+	{"drop what is held", "DELETE l FROM"},
 }
 
-// turn is one timed run: each part's time, and the pages it read.
+// turn is one timed run: each part's time, the pages it read, and the time all
+// its threads were on a processor, which a busy machine changes little.
 type turn struct {
 	took  map[string]time.Duration
 	pages map[string]int64
+	cpu   map[string]time.Duration
+	// swept is what a sweep compared and found.
+	swept *engine.RunSweep
+	// waited is what the server's sessions waited for longest.
+	waited string
+	// began is when each part began, as the server tells the time.
+	began map[string]int64
+	// space is what the run took of the target's database.
+	space space
 }
+
+// inTime is a context for one run.
+func (b *bench) inTime() (context.Context, context.CancelFunc) { return inTime(b.t) }
 
 // run makes one run with nothing of either database in memory, checks that it
 // did what the case is to measure, and takes its times.
@@ -260,20 +313,24 @@ func (b *bench) run(req engine.RunRequest, rows, inserted int) turn {
 	b.t.Helper()
 	cold(b.t, b.src, b.dst)
 	b.listen(true)
+	waited := b.waits()
+	seen := b.watch(req)
 	var eng engine.Engine = local.New(engine.Options{LookupEnv: env(b.f.Env())})
-	ctx, cancel := context.WithTimeout(context.Background(), time.Hour)
+	ctx, cancel := b.inTime()
 	defer cancel()
 	result, err := eng.Run(ctx, req)
+	samples := seen()
 	everySucceeded(b.t, result, err)
 	p := result.Pipelines[0]
 	if *p.RowsExtracted != int64(rows) || *p.RowsInserted != int64(inserted) {
 		b.t.Fatalf("%s read %d rows and inserted %d, want %d and %d", p.Pipeline, *p.RowsExtracted, *p.RowsInserted, rows, inserted)
 	}
 	ms := func(n *int64) time.Duration { return time.Duration(*n) * time.Millisecond }
-	of := turn{pages: map[string]int64{}, took: map[string]time.Duration{
+	of := turn{swept: p.Sweep, waited: waitedMost(waited, b.waits()), pages: map[string]int64{}, cpu: map[string]time.Duration{}, took: map[string]time.Duration{
 		"extract": ms(p.ExtractMS), "check": ms(p.CheckMS), "load": ms(p.LoadMS), "apply": ms(p.ApplyMS), "whole run": time.Duration(result.DurationMS) * time.Millisecond,
 	}}
 	b.server(&of)
+	of.space = spaceOf(samples, of)
 	b.t.Logf("%s read %d rows: %s in all, the target locked for %s", p.Pipeline, rows, of.took["whole run"], of.took["locked"].Round(time.Millisecond))
 	return of
 }
@@ -299,9 +356,10 @@ func (b *bench) told(of *turn) bool {
 	JOIN sys.dm_xe_sessions AS s ON s.address = t.event_session_address WHERE s.name = ` + sqltext.NString(b.session) + `);
 SELECT e.value('@name', 'nvarchar(60)'), DATEDIFF_BIG(microsecond, '2026-01-01', e.value('@timestamp', 'datetime2(6)')),
 	e.value('(action[@name="session_id"]/value)[1]', 'bigint'), ISNULL(e.value('(data[@name="duration"]/value)[1]', 'bigint'), 0),
-	ISNULL(e.value('(data[@name="logical_reads"]/value)[1]', 'bigint'), 0), ISNULL(e.value('(data[@name="batch_text"]/value)[1]', 'nvarchar(max)'), N'')
+	ISNULL(e.value('(data[@name="logical_reads"]/value)[1]', 'bigint'), 0), ISNULL(e.value('(data[@name="batch_text"]/value)[1]', 'nvarchar(max)'), N''),
+	ISNULL(e.value('(data[@name="cpu_time"]/value)[1]', 'bigint'), 0)
 FROM @heard.nodes('RingBufferTarget/event') AS n (e) ORDER BY 2`)
-	took, pages := map[string]time.Duration{}, map[string]int64{}
+	took, pages, cpu, began := map[string]time.Duration{}, map[string]int64{}, map[string]time.Duration{}, map[string]int64{}
 	var session, locked, freed int64
 	for _, ev := range events {
 		at, by, lasted, text := mssql.Int(ev[1]), mssql.Int(ev[2]), mssql.Int(ev[3]), mssql.String(ev[5])
@@ -312,11 +370,17 @@ FROM @heard.nodes('RingBufferTarget/event') AS n (e) ORDER BY 2`)
 			continue
 		}
 		for _, part := range parts {
-			if !strings.Contains(text, part.text) {
+			if !part.is(text) {
 				continue
 			}
-			took[part.name] += time.Duration(lasted) * time.Microsecond
+			// A load's connections work side by side: the part lasts from the
+			// first one's start to the last one's end.
+			if first, more := began[part.name]; !more || at-lasted < first {
+				began[part.name] = at - lasted
+			}
+			took[part.name] = max(took[part.name], time.Duration(at-began[part.name])*time.Microsecond)
 			pages[part.name] += mssql.Int(ev[4])
+			cpu[part.name] += time.Duration(mssql.Int(ev[6])) * time.Microsecond
 			if part.name == "delete" || part.name == "truncate" {
 				session, locked = by, at-lasted
 			}
@@ -326,9 +390,11 @@ FROM @heard.nodes('RingBufferTarget/event') AS n (e) ORDER BY 2`)
 	if freed == 0 {
 		return false
 	}
+	of.began = began
 	took["locked"] = time.Duration(freed-locked) * time.Microsecond
 	maps.Copy(of.took, took)
 	maps.Copy(of.pages, pages)
+	maps.Copy(of.cpu, cpu)
 	return true
 }
 
@@ -352,12 +418,15 @@ type table struct {
 
 func (tb *table) add(t *testing.T, name string, turns []turn) {
 	t.Helper()
-	line, pages := "| "+name, ""
+	line, pages, cpu := "| "+name, "", ""
 	for _, column := range tb.columns {
-		var took []time.Duration
+		var took, busy []time.Duration
 		for _, one := range turns {
 			if d, sent := one.took[column]; sent {
 				took = append(took, d)
+			}
+			if d, sent := one.cpu[column]; sent {
+				busy = append(busy, d)
 			}
 		}
 		if len(took) == 0 {
@@ -367,10 +436,11 @@ func (tb *table) add(t *testing.T, name string, turns []turn) {
 		line += " | " + spread(took)
 		if n, sent := turns[len(turns)-1].pages[column]; sent {
 			pages += fmt.Sprintf("; %s %d", column, n)
+			cpu += fmt.Sprintf("; %s %s", column, spread(busy))
 		}
 	}
 	tb.lines = append(tb.lines, line+" |")
-	t.Logf("%s |\n    pages%s", line, strings.TrimPrefix(pages, ";"))
+	t.Logf("%s |\n    pages%s\n    processor%s", line, strings.TrimPrefix(pages, ";"), strings.TrimPrefix(cpu, ";"))
 }
 
 func (tb *table) log(t *testing.T, title string) {
@@ -378,19 +448,27 @@ func (tb *table) log(t *testing.T, title string) {
 	t.Logf("%s, in seconds:\n| | %s |\n|%s\n%s", title, strings.Join(tb.columns, " | "), strings.Repeat("---|", len(tb.columns)+1), strings.Join(tb.lines, "\n"))
 }
 
+// planStep is the arguments of CONCAT that word one step r of a plan, and
+// planSteps the end of a query that has it list the steps that read a table or
+// join two, outermost first.
+const (
+	planStep = `r.value('@PhysicalOp', 'nvarchar(60)'), N' ' + r.value('(*/Object/@Table)[1]', 'nvarchar(200)'), N' ' + r.value('(*/Object/@Index)[1]', 'nvarchar(200)'),
+	CASE WHEN r.value('(IndexScan/@Lookup)[1]', 'nvarchar(5)') IN (N'1', N'true') THEN N' (lookup)' END,
+	CASE WHEN r.value('@Parallel', 'nvarchar(5)') IN (N'1', N'true') AND r.value('@PhysicalOp', 'nvarchar(60)') LIKE N'%Scan' THEN N' (parallel)' END`
+	planSteps = `r.value('@PhysicalOp', 'nvarchar(60)') IN (N'Table Scan', N'Index Scan', N'Index Seek', N'Clustered Index Scan', N'Clustered Index Seek', N'RID Lookup', N'Hash Match', N'Nested Loops', N'Merge Join', N'Adaptive Join')
+ORDER BY r.value('@NodeId', 'int')`
+)
+
 // showplan is the query that lists how a plan kept in the server's cache reads
 // its tables and joins them, outermost first, for the statements whose text is
 // LIKE the pattern.
 func showplan(pattern string) string {
 	return `WITH XMLNAMESPACES (DEFAULT 'http://schemas.microsoft.com/sqlserver/2004/07/showplan')
-SELECT CONCAT(r.value('@PhysicalOp', 'nvarchar(60)'), N' ' + r.value('(*/Object/@Table)[1]', 'nvarchar(200)'), N' ' + r.value('(*/Object/@Index)[1]', 'nvarchar(200)'),
-	CASE WHEN r.value('(IndexScan/@Lookup)[1]', 'nvarchar(5)') IN (N'1', N'true') THEN N' (lookup)' END,
-	CASE WHEN r.value('@Parallel', 'nvarchar(5)') IN (N'1', N'true') AND r.value('@PhysicalOp', 'nvarchar(60)') LIKE N'%Scan' THEN N' (parallel)' END)
+SELECT CONCAT(` + planStep + `)
 FROM sys.dm_exec_cached_plans AS c CROSS APPLY sys.dm_exec_sql_text(c.plan_handle) AS x CROSS APPLY sys.dm_exec_query_plan(c.plan_handle) AS p
 CROSS APPLY p.query_plan.nodes('//RelOp') AS n (r) CROSS APPLY sys.dm_exec_plan_attributes(c.plan_handle) AS a
 WHERE a.attribute = N'dbid' AND a.value = DB_ID() AND c.cacheobjtype = N'Compiled Plan' AND x.text LIKE ` + sqltext.NString(pattern) + ` AND x.text NOT LIKE N'%dm_exec%'
-	AND r.value('@PhysicalOp', 'nvarchar(60)') IN (N'Table Scan', N'Index Scan', N'Index Seek', N'Clustered Index Scan', N'Clustered Index Seek', N'RID Lookup', N'Hash Match', N'Nested Loops', N'Merge Join', N'Adaptive Join')
-ORDER BY r.value('@NodeId', 'int')`
+	AND ` + planSteps
 }
 
 // planKept is showplan's answer on one line, the databases' names left out.
@@ -531,7 +609,7 @@ func (b *bench) merges(name string, c mergeCase, layout layout, rounds int, figu
 func (b *bench) first(dir string) time.Duration {
 	b.t.Helper()
 	var eng engine.Engine = local.New(engine.Options{LookupEnv: env(b.f.Env())})
-	ctx, cancel := context.WithTimeout(context.Background(), time.Hour)
+	ctx, cancel := b.inTime()
 	defer cancel()
 	result, err := eng.Run(ctx, engine.RunRequest{ProjectDir: dir})
 	everySucceeded(b.t, result, err)
@@ -634,10 +712,35 @@ type readCase struct {
 	indexes []string
 }
 
-// read times one extract from a value on into a DuckDB table of its own.
-func read(t *testing.T, src *project.Source, object, column string, at time.Time) (time.Duration, int64) {
+// reading is one extract: what is read, from what value of which column on, and
+// for a sweep the only columns, or the ranges read as well.
+type reading struct {
+	query  extract.Query
+	column string
+	at     time.Time
+	only   []string
+	also   []sourcepkg.Range
+}
+
+// inTime is a context for one step of a measurement: an hour at most, and less
+// where the whole measurement ends before that, so that it stops by itself,
+// says which step it stopped in and drops its databases. The time left for that
+// is a minute, and one more for each 2.5 million rows: what a stopped merge
+// changed has to be undone first.
+func inTime(t *testing.T) (context.Context, context.CancelFunc) {
+	limit := time.Hour
+	if end, limited := t.Deadline(); limited {
+		rows, _ := strconv.Atoi(os.Getenv("SCOOT_MEASURE_MERGE_ROWS"))
+		limit = min(limit, time.Until(end)-time.Minute-time.Duration(rows)*time.Minute/2_500_000)
+	}
+	return context.WithTimeout(context.Background(), limit)
+}
+
+// read times one extract into a DuckDB table of its own.
+func read(t *testing.T, src *project.Source, r reading) (time.Duration, int64) {
 	t.Helper()
-	ctx := context.Background()
+	ctx, cancel := inTime(t)
+	defer cancel()
 	db, err := duck.Open(ctx, duck.Options{TempDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
@@ -648,16 +751,17 @@ func read(t *testing.T, src *project.Source, object, column string, at time.Time
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	query, err := conn.Open(ctx, extract.Query{Object: object}, extract.Options{Once: true})
+	query, err := conn.Open(ctx, r.query, extract.Options{Once: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range query.Columns() {
-		if strings.EqualFold(c.Name, column) {
-			if err := query.StartAt(sourcepkg.Start{Column: c, Value: at.Format(sourcepkg.WatermarkTime)}); err != nil {
-				t.Fatal(err)
-			}
-		}
+	if len(r.only) > 0 {
+		err = query.ReadOnly(r.only)
+	} else {
+		err = startAt(query, r)
+	}
+	if err != nil {
+		t.Fatal(err)
 	}
 	began := time.Now()
 	rows, err := query.Extract(ctx, "stage")
@@ -665,6 +769,22 @@ func read(t *testing.T, src *project.Source, object, column string, at time.Time
 		t.Fatal(err)
 	}
 	return time.Since(began), rows
+}
+
+// startAt has a query read from the value on, and the ranges.
+func startAt(query *extract.SourceQuery, r reading) error {
+	for _, c := range query.Columns() {
+		if !strings.EqualFold(c.Name, r.column) {
+			continue
+		}
+		if err := query.StartAt(sourcepkg.Start{Column: c, Value: r.at.Format(sourcepkg.WatermarkTime)}); err != nil {
+			return err
+		}
+	}
+	if len(r.also) == 0 {
+		return nil
+	}
+	return query.AlsoRead(r.also)
 }
 
 // reads measures the extract of each case, index by index. index makes the
@@ -683,7 +803,7 @@ func reads(t *testing.T, src *project.Source, object string, rows, rounds int, c
 				var how []string
 				for round := range rounds + 1 {
 					ready()
-					d, n := read(t, src, object, c.column, from(rows, changed))
+					d, n := read(t, src, reading{query: extract.Query{Object: object}, column: c.column, at: from(rows, changed)})
 					// A few rows have no value in the nullable column, and are
 					// read whatever the start is.
 					if want := int64(rows / 1000 * changed); n < want || n > want+int64(rows/100_000) {
@@ -714,6 +834,14 @@ func given[T string | int | bool](v T) project.Value[T] {
 	return project.Value[T]{Literal: v, Pos: project.Pos{Line: 1}}
 }
 
+// sqlServerOrders is a source that reads the orders of a SQL Server database.
+func sqlServerOrders(d *testdb.OwnDatabase) *project.Source {
+	cfg, _ := testdb.MSSQL(d.Database())
+	return &project.Source{Name: "src", Type: project.SourceSQLServer, SQLServer: &project.SQLServerSource{
+		Host: given(cfg.Host), Port: given(cfg.Port), Database: given(cfg.Database), User: given(cfg.User), Password: given(cfg.Password), TrustServerCertificate: given(true),
+	}}
+}
+
 // TestMeasureMergeReadOfASQLServerSource measures what an index on the
 // watermark is worth at a SQL Server source, and says how the server read.
 func TestMeasureMergeReadOfASQLServerSource(t *testing.T) {
@@ -721,34 +849,20 @@ func TestMeasureMergeReadOfASQLServerSource(t *testing.T) {
 	d := testdb.NewDatabase(t)
 	roomy(t, d, rows)
 	orders(t, d, rows)
-	cfg, _ := testdb.MSSQL(d.Database())
-	src := &project.Source{Name: "src", Type: project.SourceSQLServer, SQLServer: &project.SQLServerSource{
-		Host: given(cfg.Host), Port: given(cfg.Port), Database: given(cfg.Database), User: given(cfg.User), Password: given(cfg.Password), TrustServerCertificate: given(true),
-	}}
-	reads(t, src, "dbo.orders", rows, rounds, []readCase{
+	reads(t, sqlServerOrders(d), "dbo.orders", rows, rounds, []readCase{
 		{"changed_at", "NOT NULL, scattered", []string{"", "changed_at"}},
 		{"changed_or_null", "nullable, scattered", []string{"", "changed_or_null"}},
 		{"created_at", "NOT NULL, newest keys", []string{"created_at"}},
-	}, func(columns string) {
-		statement := "DROP INDEX ix_measured ON dbo.orders"
-		if columns != "" {
-			statement = "CREATE INDEX ix_measured ON dbo.orders (" + columns + ")"
-		}
-		if _, err := d.Exec(context.Background(), statement); err != nil {
-			t.Fatal(err)
-		}
-	}, func() { cold(t, d) }, func(column string) string {
+	}, indexSQLServer(t, d), func() { cold(t, d) }, func(column string) string {
 		return planKept(t, d, "%WHERE [[]"+column+"]%>=%")
 	})
 }
 
-// TestMeasureMergeReadOfAnOracleSource is the same for an Oracle source. An
-// index of one column holds no entry for a NULL there, so the nullable column
-// is tried with a second index, on it and a constant, that does.
-func TestMeasureMergeReadOfAnOracleSource(t *testing.T) {
-	rows, rounds := measured(t)
-	o := testdb.NewOracle(t)
-	object := o.CreateTable("ORDERS", `ORDER_ID NUMBER(18) NOT NULL, ORDER_CODE VARCHAR2(20) NOT NULL, CUSTOMER_ID NUMBER(9) NOT NULL,
+// oracleOrders makes the orders in Oracle, with their primary key and
+// statistics, and a source that reads them.
+func oracleOrders(t *testing.T, o *testdb.OracleFixture, rows int) (object string, src *project.Source) {
+	t.Helper()
+	object = o.CreateTable("ORDERS", `ORDER_ID NUMBER(18) NOT NULL, ORDER_CODE VARCHAR2(20) NOT NULL, CUSTOMER_ID NUMBER(9) NOT NULL,
 		ORDER_DATE DATE NOT NULL, STATUS VARCHAR2(10) NOT NULL, QUANTITY NUMBER(9) NOT NULL, AMOUNT NUMBER(18,4) NOT NULL, DISCOUNT NUMBER(9,4) NOT NULL,
 		NOTE VARCHAR2(60) NOT NULL, CREATED_AT DATE NOT NULL, CHANGED_AT DATE NOT NULL, CHANGED_OR_NULL DATE,
 		VERSION_ID NUMBER(18) NOT NULL, VERSION_CODE VARCHAR2(20) NOT NULL`)
@@ -768,30 +882,23 @@ func TestMeasureMergeReadOfAnOracleSource(t *testing.T) {
 	o.Admin(fmt.Sprintf("ALTER TABLE %s ADD CONSTRAINT %s PRIMARY KEY (ORDER_ID)", object, o.Name("PK")))
 	o.Admin(fmt.Sprintf("BEGIN DBMS_STATS.GATHER_TABLE_STATS('%s', '%s'); END;", testdb.OracleSchema, o.Name("ORDERS")))
 	cfg, _ := testdb.Oracle()
-	src := &project.Source{Name: "ora", Type: project.SourceOracle, Oracle: &project.OracleSource{
+	return object, &project.Source{Name: "ora", Type: project.SourceOracle, Oracle: &project.OracleSource{
 		Host: given(cfg.Host), Port: given(cfg.Port), ServiceName: given(cfg.ServiceName), User: given(cfg.User), Password: given(cfg.Password),
 	}}
-	name := testdb.OracleSchema + "." + o.Name("IX")
+}
+
+// TestMeasureMergeReadOfAnOracleSource is the same for an Oracle source. An
+// index of one column holds no entry for a NULL there, so the nullable column
+// is tried with a second index, on it and a constant, that does.
+func TestMeasureMergeReadOfAnOracleSource(t *testing.T) {
+	rows, rounds := measured(t)
+	o := testdb.NewOracle(t)
+	object, src := oracleOrders(t, o, rows)
 	reads(t, src, object, rows, rounds, []readCase{
 		{"CHANGED_AT", "NOT NULL, scattered", []string{"", "CHANGED_AT"}},
 		{"CHANGED_OR_NULL", "nullable, scattered", []string{"", "CHANGED_OR_NULL", "CHANGED_OR_NULL, 0"}},
 		{"CREATED_AT", "NOT NULL, newest keys", []string{"CREATED_AT"}},
-	}, func(columns string) {
-		if columns == "" {
-			o.Admin("DROP INDEX " + name)
-			return
-		}
-		o.Admin("CREATE INDEX " + name + " ON " + object + " (" + columns + ")")
-	}, func() { o.Admin("ALTER SYSTEM FLUSH BUFFER_CACHE") }, func(column string) string {
-		// A run first asks for the columns alone, WHERE 1 = 0, around the same
-		// text.
-		steps := o.Query(fmt.Sprintf(`SELECT OPERATION || ' ' || OPTIONS || ' ' || OBJECT_NAME FROM V$SQL_PLAN
-			WHERE (SQL_ID, CHILD_NUMBER) IN (SELECT SQL_ID, CHILD_NUMBER FROM (SELECT SQL_ID, CHILD_NUMBER FROM V$SQL
-				WHERE SQL_FULLTEXT LIKE '%%%s%%WHERE "%s" >=%%' AND SQL_TEXT NOT LIKE '%%V$SQL%%' AND SQL_TEXT NOT LIKE '%%WHERE 1 = 0' ORDER BY LAST_ACTIVE_TIME DESC) WHERE ROWNUM = 1) ORDER BY ID`, o.Name("ORDERS"), column))
-		var how []string
-		for _, step := range steps {
-			how = append(how, strings.Join(strings.Fields(regexp.MustCompile(`T_[0-9A-F]{10}_`).ReplaceAllString(fmt.Sprint(step[0]), "")), " "))
-		}
-		return strings.Join(how, " < ")
+	}, indexOracle(o, object), func() { o.Admin("ALTER SYSTEM FLUSH BUFFER_CACHE") }, func(column string) string {
+		return planKeptByOracle(o, `%`+o.Name("ORDERS")+`%WHERE "`+column+`" >=%`)
 	})
 }

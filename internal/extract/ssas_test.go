@@ -128,6 +128,10 @@ func TestClosingAnUnreadSourceQueryGivesUpAnSSASConnection(t *testing.T) {
 	if err := query.StartAt(source.Start{Column: query.Columns()[0], Value: "1"}); err == nil {
 		t.Error("an SSAS source query was told where to start")
 	}
+	// Or to read some columns only, or a range of one.
+	if query.ReadOnly([]string{query.Columns()[0].Name}) == nil || query.AlsoRead([]source.Range{{Low: "1", High: "1"}}) == nil {
+		t.Error("an SSAS source query was told to read some columns only, or a range")
+	}
 	query.Close()
 	srv.AwaitDisconnect(t)
 	if !conn.Spent() {

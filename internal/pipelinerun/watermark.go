@@ -35,14 +35,16 @@ func pastLimit(value string, limit time.Time) string {
 }
 
 // takeWatermark is the watermark this pipeline run records: the greatest
-// value among the rows it extracted, never the source's own greatest and
-// never a clock, since scoot vouches only for rows it has seen. It is nil for
-// a pipeline with no watermark. With no value that can be one, the value the
-// read went on from stays.
+// value among the rows its ordinary read extracted, never the source's own
+// greatest and never a clock, since scoot vouches only for rows it has seen.
+// It is nil for a pipeline with no watermark. With no value that can be one,
+// the value the read went on from stays. A row that only a range of a sweep
+// brought in, which swept has marked, gives none: it is below the start of the
+// ordinary read, and would move the watermark back where that read has no row.
 //
 // It counts into the result the rows no watermark is ever past, which every
 // run reads again.
-func (r *run) takeWatermark(ctx context.Context, stage string, from *plan.Watermark) (*source.Watermark, error) {
+func (r *run) takeWatermark(ctx context.Context, stage string, from *plan.Watermark, swept *swept) (*source.Watermark, error) {
 	if from == nil {
 		return nil, nil
 	}
@@ -50,7 +52,7 @@ func (r *run) takeWatermark(ctx context.Context, stage string, from *plan.Waterm
 		Column: from.Column.Name, Family: from.Family, SourceType: from.SourceType,
 		Source: r.Source.Name, Reads: from.Reads,
 	}
-	greatest, withoutValue, ahead, err := greatestValue(ctx, r.DB, stage, from.Column, from.Family, r.aheadLimit())
+	greatest, withoutValue, ahead, err := greatestValue(ctx, r.DB, stage, from.Column, from.Family, r.aheadLimit(), swept.outsideRanges())
 	if err != nil {
 		return nil, err
 	}
@@ -68,8 +70,9 @@ func (r *run) takeWatermark(ctx context.Context, stage string, from *plan.Waterm
 // greatestValue is the greatest value of a column of a staged extract that is
 // not past the limit, written as a watermark's value is, and nil when no row
 // has one; with how many rows have a NULL there, and how many a date past the
-// limit. Only a date and time has a limit.
-func greatestValue(ctx context.Context, db stagedDB, stage string, column source.Column, family source.Family, limit time.Time) (greatest *string, withoutValue, ahead int64, err error) {
+// limit. Only a date and time has a limit. among is the DuckDB predicate of the
+// rows the greatest is taken from; the counts are of every row.
+func greatestValue(ctx context.Context, db stagedDB, stage string, column source.Column, family source.Family, limit time.Time, among string) (greatest *string, withoutValue, ahead int64, err error) {
 	value, err := stagedValue(ctx, db, stage, column, family)
 	if err != nil {
 		return nil, 0, 0, err
@@ -85,8 +88,8 @@ func greatestValue(ctx context.Context, db stagedDB, stage string, column source
 		written = "hex(%s)"
 	}
 	rows, err := queryStaged(ctx, db, fmt.Sprintf(
-		"SELECT %s, count(*) FILTER (WHERE missing), count(*) FILTER (WHERE %s) FROM (SELECT %s AS v, %s IS NULL AS missing FROM %s)",
-		fmt.Sprintf(written, "max(v) FILTER (WHERE "+usable+")"), past, value, sqltext.DuckName(column.Name), sqltext.DuckName(stage)))
+		"SELECT %s, count(*) FILTER (WHERE missing), count(*) FILTER (WHERE %s) FROM (SELECT %s AS v, %s IS NULL AS missing, %s AS among FROM %s)",
+		fmt.Sprintf(written, "max(v) FILTER (WHERE among AND "+usable+")"), past, value, sqltext.DuckName(column.Name), among, sqltext.DuckName(stage)))
 	if err != nil {
 		return nil, 0, 0, err
 	}

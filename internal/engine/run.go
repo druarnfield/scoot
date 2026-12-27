@@ -12,6 +12,8 @@ type RunRequest struct {
 	// Reread and RereadFrom are as in a PlanRequest.
 	Reread     bool   `json:"reread"`
 	RereadFrom string `json:"reread_from"`
+	// Sweep is as in a PlanRequest.
+	Sweep bool `json:"sweep"`
 	// RunKey is empty when none was given.
 	RunKey string `json:"run_key"`
 }
@@ -26,6 +28,9 @@ type RunResult struct {
 	// Reread and RereadFrom are as in a PlanResult.
 	Reread     bool    `json:"reread"`
 	RereadFrom *string `json:"reread_from"`
+	// Sweep says that a sweep was asked for. Each pipeline run's Sweep says
+	// whether it compared anything.
+	Sweep bool `json:"sweep"`
 	// Outcome is succeeded, failed or interrupted. A run is failed when any
 	// pipeline run failed.
 	Outcome    Outcome   `json:"outcome"`
@@ -75,6 +80,34 @@ type PipelineResult struct {
 	// started and what the pipeline run recorded; nil when it declares none,
 	// and when the pipeline run did not get as far as deciding it.
 	Watermark *RunWatermark `json:"watermark"`
+	// Sweep is what the pipeline run's sweep compared and found; nil where no
+	// comparison was made: no sweep was asked for, the sweep had no effect on
+	// the pipeline, or the pipeline run did not get as far.
+	Sweep *RunSweep `json:"sweep"`
+}
+
+// RunSweep is what the sweep of one pipeline run compared and found.
+type RunSweep struct {
+	// Compared is the rows of the source whose key and watermark column were
+	// read: every row the source query returns, or the newest of each key
+	// where the merge keeps that one.
+	Compared int64 `json:"compared"`
+	// Missing is the rows below the start of the ordinary read whose key the
+	// target does not hold, and Different those whose key it holds with
+	// another value in the watermark column, or none.
+	Missing   int64 `json:"missing"`
+	Different int64 `json:"different"`
+	// NotAtSource is the rows of the target whose key no row of the source has,
+	// as the target compares keys and whatever their watermark value: they were
+	// deleted or purged at the source, or their key was changed there. They
+	// stay, and nothing acts on the count.
+	NotAtSource int64 `json:"not_at_source"`
+	// Ranges is how many ranges of the watermark column were read again to
+	// bring those rows in; 0 when none was missing or different.
+	Ranges int `json:"ranges"`
+	// MS is how long the sweep took, the key read and the comparison together.
+	// It is part of the extract stage's time.
+	MS int64 `json:"ms"`
 }
 
 // RunWatermark is the watermark of one pipeline run: where its read started,
@@ -91,11 +124,11 @@ type RunWatermark struct {
 	RowsAhead        *int64 `json:"rows_ahead"`
 	// LateRows is how many rows arrived with a value below the recorded
 	// watermark, and FurthestLate how far below it the furthest was: seconds
-	// for a date and time, and the difference for a number. Rows the overlap
-	// merely read again are not late. LateRows is nil when they were not
-	// counted: unless the read started an overlap below the recorded
-	// watermark, and the pipeline run succeeded. FurthestLate is nil too when
-	// there was none.
+	// for a date and time, and the difference for a number. Rows merely read
+	// again are not late. LateRows is nil when they were not counted: unless
+	// the read started an overlap below the recorded watermark, or a sweep
+	// compared the pipeline, and the pipeline run succeeded. FurthestLate is
+	// nil too when there was none, and for a rowversion.
 	LateRows     *int64   `json:"late_rows"`
 	FurthestLate *float64 `json:"furthest_late"`
 }

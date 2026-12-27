@@ -121,17 +121,18 @@ func (n *newestRow) by(def definition.Definition) string {
 	return def.Spelled([]string{n.column})[0]
 }
 
-// keepNewest leaves in the filled load table the newest row of each key, and
-// every row that ties for it, and returns how many it deleted. The server is
-// asked, because only it compares keys as the target does. The rank then goes:
-// the load table may become the target.
-func (r *run) keepNewest(ctx context.Context, load definition.Table, def definition.Definition, key []string, n *newestRow) (int64, *failure) {
-	older, err := r.Environment.Exec(ctx, definition.KeepNewest(load, key, n.by(def)))
+// keepNewest leaves in a filled table, the load table or the key table of a
+// sweep, the newest row of each key, and every row that ties for it, and
+// returns how many it deleted. The server is asked, because only it compares
+// keys as the target does. The rank then goes: the load table may become the
+// target.
+func (r *run) keepNewest(ctx context.Context, in filling, key []string, n *newestRow) (int64, *failure) {
+	older, err := r.Environment.Exec(ctx, definition.KeepNewest(in.table, key, n.by(in.def)))
 	if err == nil && n.rank != "" {
-		_, err = r.Environment.Exec(ctx, definition.DropColumn(load, n.rank))
+		_, err = r.Environment.Exec(ctx, definition.DropColumn(in.table, n.rank))
 	}
 	if err != nil {
-		return 0, failWith(engine.FailLoadFailed, err, "could not leave only the newest row of each key in the load table %s", load)
+		return 0, failWith(engine.FailLoadFailed, err, "could not leave only the newest row of each key in %s %s", in.called, in.table)
 	}
 	return older, nil
 }

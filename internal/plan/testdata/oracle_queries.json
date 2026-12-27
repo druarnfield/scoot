@@ -4,6 +4,7 @@
   "full_refresh": false,
   "reread": false,
   "reread_from": null,
+  "sweep": false,
   "run_key": null,
   "state_schema_exists": true,
   "summary": {
@@ -61,7 +62,8 @@
       ],
       "block": null,
       "skip": null,
-      "watermark": null
+      "watermark": null,
+      "sweep": null
     },
     {
       "pipeline": "gl_retention",
@@ -86,7 +88,8 @@
         "message": "the query file queries/gl_retention.sql has a type scoot cannot carry to a target: column KEPT_FOR is INTERVAL; cast or drop the column in a query"
       },
       "skip": null,
-      "watermark": null
+      "watermark": null,
+      "sweep": null
     },
     {
       "pipeline": "gl_totals",
@@ -170,7 +173,8 @@
       ],
       "block": null,
       "skip": null,
-      "watermark": null
+      "watermark": null,
+      "sweep": null
     }
   ]
 }

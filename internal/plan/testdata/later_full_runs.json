@@ -4,6 +4,7 @@
   "full_refresh": false,
   "reread": false,
   "reread_from": null,
+  "sweep": false,
   "run_key": null,
   "state_schema_exists": true,
   "summary": {
@@ -34,7 +35,8 @@
       "warnings": [],
       "block": null,
       "skip": null,
-      "watermark": null
+      "watermark": null,
+      "sweep": null
     },
     {
       "pipeline": "empty_customers",
@@ -56,7 +58,8 @@
       "warnings": [],
       "block": null,
       "skip": null,
-      "watermark": null
+      "watermark": null,
+      "sweep": null
     },
     {
       "pipeline": "fact_activity",
@@ -141,7 +144,8 @@
       "warnings": [],
       "block": null,
       "skip": null,
-      "watermark": null
+      "watermark": null,
+      "sweep": null
     }
   ]
 }

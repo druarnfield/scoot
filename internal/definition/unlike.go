@@ -125,6 +125,13 @@ func KeysUnlike(target string, def Definition, key []string, total int64, keys [
 // each key, whose extract holds a key in two ways. keys are some of the total
 // such keys.
 func KeysWrittenInTwoWays(target string, def Definition, key []string, total int64, keys []TwoWays) string {
+	return fmt.Sprintf("the extract has %s written in more than one way, which %s compares as equal, and nothing was changed: %s; duplicate_keys: newest keeps the newest row of a key that is written in one way only, because two ways may be two rows and one would be lost: write the key in one way in the query, or tell the rows apart with one more key column",
+		numtext.Count(total, "key"), target, showTwoWays(def, key, total, keys))
+}
+
+// showTwoWays is some of the total keys held in two ways, as a message shows
+// them.
+func showTwoWays(def Definition, key []string, total int64, keys []TwoWays) string {
 	shown := make([]string, len(keys))
 	for i, k := range keys {
 		shown[i] = showKey(def, key, k.One) + " and " + showKey(def, key, k.Other)
@@ -132,8 +139,7 @@ func KeysWrittenInTwoWays(target string, def Definition, key []string, total int
 	if total > int64(len(keys)) {
 		shown = append(shown, "…")
 	}
-	return fmt.Sprintf("the extract has %s written in more than one way, which %s compares as equal, and nothing was changed: %s; duplicate_keys: newest keeps the newest row of a key that is written in one way only, because two ways may be two rows and one would be lost: write the key in one way in the query, or tell the rows apart with one more key column",
-		numtext.Count(total, "key"), target, strings.Join(shown, "; "))
+	return strings.Join(shown, "; ")
 }
 
 // KeysReplaced is what a reread says of the rows of the target it replaces by

@@ -49,6 +49,8 @@ type RecordedRun struct {
 	FullRefresh   bool
 	// Reread says that the run was asked for a reread.
 	Reread bool
+	// Sweep says that the run was asked for a sweep.
+	Sweep bool
 	// InvokedBy is the SQL Server login and the client host name.
 	InvokedBy string
 }
@@ -66,7 +68,8 @@ var recordedColumns = "pr.run_id, pr.pipeline, pr.target, " + outcome("pr.outcom
 	", pr.started_at, pr.finished_at, pr.rows_extracted, pr.rows_inserted, pr.rows_deleted, pr.groups_replaced, pr.error_number, pr.error_message, pr.error_code" +
 	", pr.strategy, pr.group_by, pr.discarded, pr.extract_ms, pr.check_ms, pr.load_ms, pr.apply_ms, pr.skip_reason, pr.definition_change" +
 	", pr.declaration_fingerprint, pr.source, pr.source_kind, pr.source_object, pr.total_rows" +
-	", pr.read_from, pr.read_to, pr.read_reason, pr.late_rows, pr.furthest_late"
+	", pr.read_from, pr.read_to, pr.read_reason, pr.late_rows, pr.furthest_late" +
+	", pr." + strings.Join(sweepColumns, ", pr.")
 
 // readRecorded reads a row that starts with recordedColumns.
 func readRecorded(row []any) (Recorded, error) {
@@ -99,8 +102,27 @@ func readRecorded(row []any) (Recorded, error) {
 	if reason := optionalString(row[29]); reason != nil {
 		rec.ReadReason = (*engine.ReadReason)(reason)
 	}
+	rec.Sweep = readSweep(row[32:38])
 	rec.NotRecorded = notRecorded(rec)
 	return rec, nil
+}
+
+// readSweep reads sweepColumns: nil where no comparison was made, which is
+// where the rows compared are empty.
+func readSweep(row []any) *engine.RunSweep {
+	if mssql.Null(row[0]) {
+		return nil
+	}
+	count := func(v any) int64 {
+		if mssql.Null(v) {
+			return 0
+		}
+		return mssql.Int(v)
+	}
+	return &engine.RunSweep{
+		Compared: count(row[0]), Missing: count(row[1]), Different: count(row[2]), NotAtSource: count(row[3]),
+		Ranges: int(count(row[4])), MS: count(row[5]),
+	}
 }
 
 // notRecorded names the fields of a pipeline run that are empty because the
@@ -115,7 +137,10 @@ func notRecorded(rec Recorded) []string {
 	// have ended before. One that went on from its watermark has a value at
 	// each end. No engine before these columns could merge. The late rows have
 	// no entry: they apply to a read from below the watermark, and the record
-	// does not say whether there was an overlap.
+	// does not say whether there was an overlap. Nor has what a sweep found: no
+	// engine before its columns could sweep, and every one since records it
+	// whenever a comparison is made and the pipeline run succeeds, so an empty
+	// one is never "not recorded".
 	merged := rec.Outcome == string(engine.OutcomeSucceeded) && rec.Strategy != nil && *rec.Strategy == project.StrategyMerge
 	fromRecord := rec.ReadReason != nil && *rec.ReadReason == engine.ReadFromRecord
 	for _, value := range []struct {
@@ -184,7 +209,7 @@ FROM latest JOIN _scoot.pipeline_runs AS pr ON pr.run_id = latest.run_id AND pr.
 // pipeline runs, read as interrupted.
 func ReadRun(ctx context.Context, r mssql.Executor, project, environment, runID string) (*RecordedRun, []Recorded, error) {
 	of := fmt.Sprintf("r.run_id = %s AND r.project = %s AND r.environment = %s", lit(runID), lit(project), lit(environment))
-	rows, err := r.Query(ctx, fmt.Sprintf("SELECT r.run_id, %s, r.run_key, r.selectors, r.excludes, r.started_at, r.finished_at, r.engine_version, r.full_refresh, r.invoked_by, r.reread FROM _scoot.runs AS r WHERE %s",
+	rows, err := r.Query(ctx, fmt.Sprintf("SELECT r.run_id, %s, r.run_key, r.selectors, r.excludes, r.started_at, r.finished_at, r.engine_version, r.full_refresh, r.invoked_by, r.reread, r.sweep FROM _scoot.runs AS r WHERE %s",
 		outcome("r.outcome"), of))
 	if err != nil || len(rows) == 0 {
 		return nil, nil, err
@@ -195,7 +220,7 @@ func ReadRun(ctx context.Context, r mssql.Executor, project, environment, runID 
 		StartedAt: mssql.Time(row[5]), FinishedAt: optionalTime(row[6]),
 		RunKey:        optionalString(row[2]),
 		EngineVersion: mssql.String(row[7]), FullRefresh: mssql.Bool(row[8]), InvokedBy: mssql.String(row[9]),
-		Reread: mssql.Bool(row[10]),
+		Reread: mssql.Bool(row[10]), Sweep: mssql.Bool(row[11]),
 	}
 	if run.Selectors, err = list(row[3]); err == nil {
 		run.Excludes, err = list(row[4])

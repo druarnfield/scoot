@@ -4,6 +4,7 @@
   "full_refresh": false,
   "reread": true,
   "reread_from": null,
+  "sweep": false,
   "run_key": null,
   "state_schema_exists": true,
   "summary": {
@@ -34,7 +35,8 @@
       "warnings": [],
       "block": null,
       "skip": null,
-      "watermark": null
+      "watermark": null,
+      "sweep": null
     },
     {
       "pipeline": "orders",
@@ -64,7 +66,8 @@
         "overlap": "2 hours",
         "reads_from": null,
         "reason": "reread"
-      }
+      },
+      "sweep": null
     },
     {
       "pipeline": "plain",
@@ -88,7 +91,8 @@
       "warnings": [],
       "block": null,
       "skip": null,
-      "watermark": null
+      "watermark": null,
+      "sweep": null
     },
     {
       "pipeline": "unrecorded",
@@ -118,7 +122,8 @@
         "overlap": null,
         "reads_from": null,
         "reason": "watermark_missing"
-      }
+      },
+      "sweep": null
     }
   ]
 }

@@ -198,6 +198,24 @@ func (s scootUser) document(into any, command string, args ...string) {
 	}
 }
 
+// showsNoSweep checks the status of a run a released engine made. None of
+// them could sweep, so "no" is what happened: the run says so, and no pipeline
+// run has anything of a sweep or calls it not recorded.
+func showsNoSweep(t *testing.T, one engine.StatusResult) {
+	t.Helper()
+	if one.Run == nil {
+		return
+	}
+	if one.Run.Sweep {
+		t.Errorf("status --run %s says that a sweep was asked for", one.Run.RunID)
+	}
+	for _, p := range one.Pipelines {
+		if p.Sweep != nil || slices.Contains(p.NotRecorded, "sweep") {
+			t.Errorf("status --run %s: %s shows the sweep %+v, not recorded %v; want none, and not named", one.Run.RunID, p.Pipeline, p.Sweep, p.NotRecorded)
+		}
+	}
+}
+
 func TestUpgradeFromTheLastRelease(t *testing.T) {
 	img := image(t)
 	version := inspect(t, img).Config.Labels["org.opencontainers.image.version"]
@@ -302,6 +320,7 @@ func TestUpgradeFromTheLastRelease(t *testing.T) {
 		if one.Run == nil || one.Run.EngineVersion != last || len(one.Pipelines) != 3 {
 			t.Errorf("status --run %s: %+v with %d pipelines, want a run of scoot %s with 3", id, one.Run, len(one.Pipelines), last)
 		}
+		showsNoSweep(t, one)
 		for _, p := range one.Pipelines {
 			if p.Outcome == nil || *p.Outcome != engine.OutcomeSucceeded || p.RowsInserted == nil || *p.RowsInserted == 0 {
 				t.Errorf("status --run %s: %+v, want it succeeded, with the rows it loaded", id, p)

@@ -41,7 +41,7 @@ func TestTheGreatestValueOfAStagedColumn(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			db := staged(t, c.query)
-			got, without, past, err := greatestValue(context.Background(), db, "stage", source.Column{Name: "c", Scale: c.scale}, c.family, limit)
+			got, without, past, err := greatestValue(context.Background(), db, "stage", source.Column{Name: "c", Scale: c.scale}, c.family, limit, "true")
 			if err != nil {
 				t.Fatal(err)
 			}

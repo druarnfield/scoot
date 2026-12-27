@@ -48,5 +48,8 @@ const (
 	// CodeRereadRefused is a reread that is refused as a whole, before the run
 	// starts: beside a full refresh, or with an append pipeline selected.
 	CodeRereadRefused ErrorCode = "reread_refused"
-	CodeInternal      ErrorCode = "internal"
+	// CodeSweepRefused is a sweep that is refused as a whole, before the run
+	// starts: beside a full refresh, a reread or a reread from a value.
+	CodeSweepRefused ErrorCode = "sweep_refused"
+	CodeInternal     ErrorCode = "internal"
 )

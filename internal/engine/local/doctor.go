@@ -381,11 +381,13 @@ func (d *doctor) createSchemaRight(metadata mssql.Executor, settings project.Res
 }
 
 // orphanLoadTables lists the load tables no pipeline of the project owns,
-// each with the statement that drops it. Scoot drops nothing itself.
+// and the key tables a sweep fills beside them, each with the statement that
+// drops it. Scoot drops nothing itself.
 func (d *doctor) orphanLoadTables(metadata mssql.Executor, settings project.ResolvedEnvironment, existing []string) {
 	owned := map[string]bool{}
 	for _, target := range d.targets(settings) {
 		owned[definition.LoadTable(target).Key()] = true
+		owned[definition.KeyTable(target).Key()] = true
 	}
 	for _, database := range existing {
 		rows, err := metadata.Query(d.ctx, fmt.Sprintf(
@@ -401,8 +403,12 @@ func (d *doctor) orphanLoadTables(metadata mssql.Executor, settings project.Reso
 				continue
 			}
 			statement := definition.DropTable(table)
+			what := "a load table no pipeline of this project owns"
+			if definition.IsKeyTable(table.Name) {
+				what = "a key table, which a sweep fills, that no pipeline of this project owns"
+			}
 			d.warn(engine.DoctorOrphanLoadTable, table.String(), &statement,
-				"a load table no pipeline of this project owns; when no run of another project is using it, it can be dropped")
+				"%s; when no run of another project is using it, it can be dropped", what)
 		}
 	}
 }

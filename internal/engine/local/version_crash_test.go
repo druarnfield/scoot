@@ -15,7 +15,7 @@ import (
 // heldBeforeCommit runs the selected pipeline of a project and calls held
 // while it stands inside its control transaction, its target changed and its
 // records written, with the session id of that transaction.
-func heldBeforeCommit(t *testing.T, f *testdb.Fixture, dir, pipeline string, held func(session int)) (engine.RunResult, error) {
+func heldBeforeCommit(t *testing.T, f *testdb.Fixture, dir, pipeline string, held func(session int), more ...func(*engine.RunRequest)) (engine.RunResult, error) {
 	t.Helper()
 	reached := 0
 	eng := local.New(engine.Options{LookupEnv: env(f.Env()), StagePoints: engine.StagePoints{
@@ -29,7 +29,11 @@ func heldBeforeCommit(t *testing.T, f *testdb.Fixture, dir, pipeline string, hel
 	}})
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
-	result, err := eng.Run(ctx, engine.RunRequest{ProjectDir: dir, Select: []string{pipeline}})
+	req := engine.RunRequest{ProjectDir: dir, Select: []string{pipeline}}
+	for _, change := range more {
+		change(&req)
+	}
+	result, err := eng.Run(ctx, req)
 	if reached != 1 {
 		for _, p := range result.Pipelines {
 			if p.Error != nil {
@@ -60,11 +64,12 @@ func TestCrashAMigrationWaitsForAPipelineRunInsideItsControlTransaction(t *testi
 			{"empty", "DELETE FROM " + f.Table("src")},
 		} {
 			f.Exec(extract.change)
-			for _, strategy := range strategies {
+			for _, run := range strategyRuns {
+				strategy := pipelineOfRun(run)
 				if extract.name == "empty" && strategy == "full" {
 					continue // It fails as an empty extract first.
 				}
-				t.Run(extract.name+"/"+strategy, func(t *testing.T) {
+				t.Run(extract.name+"/"+run, func(t *testing.T) {
 					migrated := make(chan error, 1)
 					result, err := heldBeforeCommit(t, f, dir, strategy, func(session int) {
 						go func() {
@@ -74,7 +79,7 @@ func TestCrashAMigrationWaitsForAPipelineRunInsideItsControlTransaction(t *testi
 						if waitsBehind(f, int64(session)) == 0 {
 							t.Error("the migration did not wait for the pipeline run")
 						}
-					})
+					}, sweeping(run))
 					succeeded(t, result, err)
 					if err := <-migrated; err != nil {
 						t.Fatalf("the migration: %v", err)

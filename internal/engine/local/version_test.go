@@ -100,6 +100,26 @@ var strategies = []string{"full", "append", "group_replace", "merge"}
 // it, for a source with the columns id and grp.
 var strategyKeys = map[string]string{"group_replace": "group_by: [grp]\n", "merge": "key: [grp]\nwatermark: id\n"}
 
+// swept names the merge run with a sweep, which the tests of every strategy
+// run beside them: its pipeline is the merge's.
+const swept = "sweep"
+
+// strategyRuns is every strategy, and the merge under a sweep.
+var strategyRuns = append(append([]string{}, strategies...), swept)
+
+// pipelineOfRun is the pipeline of strategyPipelines that a strategy run is of.
+func pipelineOfRun(run string) string {
+	if run == swept {
+		return "merge"
+	}
+	return run
+}
+
+// sweeping makes a request a sweep where the strategy run is the sweep's.
+func sweeping(run string) func(*engine.RunRequest) {
+	return func(req *engine.RunRequest) { req.Sweep = run == swept }
+}
+
 // strategyPipelines is one pipeline of each strategy into dbo, each named
 // for its strategy.
 func strategyPipelines(f *testdb.Fixture) map[string]string {
@@ -181,15 +201,18 @@ func TestAPipelineRunOvertakenByAMigrationLeavesItsTargetUntouched(t *testing.T)
 			{"empty", "DELETE FROM " + f.Table("src")},
 		} {
 			f.Exec(extract.change)
-			for _, strategy := range strategies {
+			for _, run := range strategyRuns {
+				strategy := pipelineOfRun(run)
 				if extract.name == "empty" && strategy == "full" {
 					continue // It fails as an empty extract first.
 				}
 				for _, stage := range []engine.Stage{engine.StageExtract, engine.StageLoad} {
-					t.Run(fmt.Sprintf("%s/%s/after %s", extract.name, strategy, stage), func(t *testing.T) {
+					t.Run(fmt.Sprintf("%s/%s/after %s", extract.name, run, stage), func(t *testing.T) {
 						before := mssql.String(value(t, srv, "SELECT last_success_run_id FROM _scoot.targets WHERE pipeline = N'"+strategy+"'"))
 						migrated := 0
-						result, sink, err := runWith(t, env(f.Env()), engine.RunRequest{ProjectDir: dir, Select: []string{strategy}}, func(ev engine.Event) {
+						req := engine.RunRequest{ProjectDir: dir, Select: []string{strategy}}
+						sweeping(run)(&req)
+						result, sink, err := runWith(t, env(f.Env()), req, func(ev engine.Event) {
 							if is(ev, engine.EventStageFinished, strategy) && *ev.Stage == stage {
 								migrated++
 								if _, err := srv.Exec(context.Background(), newerMigration()); err != nil {
@@ -207,6 +230,9 @@ func TestAPipelineRunOvertakenByAMigrationLeavesItsTargetUntouched(t *testing.T)
 						}
 						if !mssql.Null(value(t, srv, "SELECT OBJECT_ID(N'dbo.scoot_load_"+strategy+"_dst')")) {
 							t.Error("a load table is left")
+						}
+						if !mssql.Null(value(t, srv, "SELECT OBJECT_ID(N'dbo.[scoot_load_"+strategy+"_dst$keys]')")) {
+							t.Error("a key table is left")
 						}
 						if got := mssql.String(value(t, srv, "SELECT CONCAT(outcome, N' ', error_code) FROM _scoot.pipeline_runs WHERE run_id = N'"+result.RunID+"'")); got != "failed state_schema_newer" {
 							t.Errorf("the pipeline run is recorded as %q", got)

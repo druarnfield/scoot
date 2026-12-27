@@ -16,16 +16,20 @@ import (
 )
 
 // lateRows is how late the rows of one extract were. It is nil for a pipeline
-// run that does not count them: one whose read did not start an overlap below
-// the recorded watermark has read nothing below it, or every row.
+// run that does not count them: one that did not go on from the recorded
+// watermark has read every row, and one that did, with no overlap and no
+// sweep, has read nothing below it.
 type lateRows struct {
 	from *plan.Watermark
+	// swept says a sweep looked for every late row there is.
+	swept bool
 	// below is a column of the staged extract and of the load table that holds
 	// the watermark column's value where that is below the recorded watermark,
 	// and typ its type in the load table; both empty when no row is below it.
 	below, typ string
 	// rows is how many rows were late, and furthest how far below the recorded
-	// watermark the furthest was; nil when there was none.
+	// watermark the furthest was; nil when there was none, and for a
+	// rowversion.
 	rows     int64
 	furthest *big.Rat
 }
@@ -34,40 +38,32 @@ type lateRows struct {
 var decimalType = regexp.MustCompile(`^DECIMAL\(\d+,(\d+)\)$`)
 
 // rowsBelow finds the rows of a staged extract that are below the recorded
-// watermark. Those are the late ones and those the overlap read again, which
-// only the target can tell apart. It is called before the check converts the
-// extract: a column override can round the value, or give it a type of another
-// order.
-func (r *run) rowsBelow(ctx context.Context, stage string, def definition.Definition, w *plan.Watermark) (*lateRows, error) {
-	if w == nil || w.Reason != engine.ReadFromRecord || w.Overlap == (source.Overlap{}) {
+// watermark. Those are the late ones and those the overlap or a range of a
+// sweep read again, which only the target can tell apart. It is called before
+// the check converts the extract: a column override can round the value, or
+// give it a type of another order. swept says a sweep compared the pipeline.
+func (r *run) rowsBelow(ctx context.Context, stage string, def definition.Definition, w *plan.Watermark, swept bool) (*lateRows, error) {
+	if w == nil || w.Reason != engine.ReadFromRecord || !swept && w.Overlap == (source.Overlap{}) {
 		return nil, nil
 	}
-	late := &lateRows{from: w}
-	value, err := stagedValue(ctx, r.DB, stage, w.Column, w.Family)
+	late := &lateRows{from: w, swept: swept}
+	// Held as a sweep holds the values below the start of the read, with the
+	// recorded value in the start's place.
+	recorded := *w
+	recorded.From = w.Record.Value
+	b, err := r.belowStart(ctx, stage, &recorded)
 	if err != nil {
 		return nil, err
-	}
-	staged, typ := "TIMESTAMP", "datetime2(6)"
-	if w.Family == source.FamilyNumber {
-		scale, err := stagedScale(ctx, r.DB, stage, value)
-		if err != nil {
-			return nil, err
-		}
-		staged = "DECIMAL(38," + scale + ")"
-		typ = "decimal(38," + scale + ")"
 	}
 	below := "scoot_below"
 	for def.Find(below) >= 0 {
 		below += "_"
 	}
 	table, column := sqltext.DuckName(stage), sqltext.DuckName(below)
-	if _, err := execStaged(ctx, r.DB, fmt.Sprintf("ALTER TABLE %s ADD COLUMN %s %s", table, column, staged)); err != nil {
+	if _, err := execStaged(ctx, r.DB, fmt.Sprintf("ALTER TABLE %s ADD COLUMN %s %s", table, column, b.staged)); err != nil {
 		return nil, err
 	}
-	// A recorded number the present type cannot hold is no value: nothing is
-	// below it then.
-	done, err := execStaged(ctx, r.DB, fmt.Sprintf("UPDATE %s SET %s = %s WHERE %[3]s < TRY_CAST(%s AS %s)",
-		table, column, value, sqltext.String(*w.Record.Value), staged))
+	done, err := execStaged(ctx, r.DB, fmt.Sprintf("UPDATE %s SET %s = %s WHERE %[3]s < %s", table, column, b.value, b.start))
 	if err != nil {
 		return nil, err
 	}
@@ -76,7 +72,7 @@ func (r *run) rowsBelow(ctx context.Context, stage string, def definition.Defini
 		return nil, err
 	}
 	if n > 0 {
-		late.below, late.typ = below, typ
+		late.below, late.typ = below, b.typ
 	}
 	return late, nil
 }
@@ -126,7 +122,7 @@ func (r *run) countLate(ctx context.Context, control *mssql.Tx, load definition.
 	if err != nil {
 		return r.applyFailure(err, "could not tell the late rows of the extract from those %s holds", r.Target)
 	}
-	if l.rows = mssql.Int(rows[0][0]); l.rows > 0 {
+	if l.rows = mssql.Int(rows[0][0]); l.rows > 0 && l.from.Family != source.FamilyRowversion {
 		l.furthest = source.Behind(l.from.Family, *l.from.Record.Value, mssql.String(rows[0][1]))
 	}
 	return nil
@@ -145,12 +141,13 @@ func (l *lateRows) recorded() (rows *int64, furthest *float64) {
 }
 
 // warnOfLateRows warns when the furthest late row came close to the end of the
-// overlap: one later still would have been missed, and nothing else says so.
+// overlap: others may have been later still, and only a sweep reads those. A
+// sweep gives no such warning: its advice is to sweep.
 func (r *run) warnOfLateRows(l *lateRows) {
-	if l == nil || l.furthest == nil || !l.from.Overlap.NearsEnd(l.furthest) {
+	if l == nil || l.swept || l.furthest == nil || !l.from.Overlap.NearsEnd(l.furthest) {
 		return
 	}
 	_, furthest := l.recorded()
-	r.warn("a row arrived %s below the watermark on %s, which is over three quarters of the overlap of %s: a row later than the overlap is missed, and nothing says so; give a wider overlap",
+	r.warn("a row arrived %s below the watermark on %s, which is over three quarters of the overlap of %s: others may have been later still, and no ordinary run reads those: a run with --sweep looks for them, and a wider overlap catches the next ones",
 		numtext.Behind(*furthest, *l.from.Record.Value), l.from.Column.Name, l.from.Overlap)
 }

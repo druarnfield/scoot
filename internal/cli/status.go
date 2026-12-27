@@ -107,13 +107,15 @@ func statusText(result engine.StatusResult) string {
 			fmt.Fprintf(&b, "   excluded %s", strings.Join(run.Exclude, " "))
 		}
 		b.WriteString("\n")
-		// A run is never both.
+		// A run is never two of them.
 		refresh := "no full refresh"
 		switch {
 		case run.FullRefresh:
 			refresh = "full refresh"
 		case run.Reread:
 			refresh = "reread"
+		case run.Sweep:
+			refresh = "sweep"
 		}
 		fmt.Fprintf(&b, "Engine version %s   %s   invoked by %s\n", run.EngineVersion, refresh, run.InvokedBy)
 	}
@@ -270,6 +272,10 @@ func recordedLines(v engine.RecordedValues) []string {
 		}
 		add("late rows", late)
 	}
+	if v.Sweep != nil {
+		add("sweep", sweepText(*v.Sweep))
+		add("rows the source no longer has", numtext.Grouped(v.Sweep.NotAtSource))
+	}
 	if v.TotalRows != nil {
 		add("total rows", numtext.Grouped(*v.TotalRows))
 	} else {
@@ -284,6 +290,16 @@ func recordedLines(v engine.RecordedValues) []string {
 		notRecorded("fingerprint of the declaration", "declaration_fingerprint")
 	}
 	return lines
+}
+
+// sweepText is what a sweep compared and found, as the closing line of its
+// pipeline run's log said it.
+func sweepText(s engine.RunSweep) string {
+	text := fmt.Sprintf("compared %s in %s: ", numtext.Count(s.Compared, "row"), elapsed(s.MS))
+	if s.Missing == 0 && s.Different == 0 {
+		return text + "nothing is missing or different"
+	}
+	return text + fmt.Sprintf("%s missing, %s different, read again in %s", numtext.Grouped(s.Missing), numtext.Grouped(s.Different), numtext.Count(s.Ranges, "range"))
 }
 
 // clock is an RFC 3339 time as the status table shows it, to the second;

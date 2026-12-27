@@ -160,8 +160,8 @@ func TestHowLateARowWasIsToldByTheSourcesValueUnderAnOverride(t *testing.T) {
 }
 
 // The warning comes when the furthest late row is over three quarters of the
-// overlap below the watermark, and not at three quarters. It names no sweep,
-// which does not exist.
+// overlap below the watermark, and not at three quarters. It names the sweep,
+// which looks for those that were later still.
 func TestALateRowCloseToTheEndOfTheOverlapWarns(t *testing.T) {
 	t.Parallel()
 	f := testdb.New(t)
@@ -184,10 +184,7 @@ func TestALateRowCloseToTheEndOfTheOverlapWarns(t *testing.T) {
 		if len(got) != 1 {
 			t.Fatalf("after %s: %d warnings %q, want one", insert, len(got), got)
 		}
-		says(t, got[0], warns, "over three quarters", "wider overlap")
-		if strings.Contains(got[0], "sweep") {
-			t.Errorf("the warning names a sweep: %s", got[0])
-		}
+		says(t, got[0], warns, "over three quarters", "others may have been later still", "--sweep looks for them", "a wider overlap")
 	}
 	step(dated, "SELECT 1", "")
 	step(dated, "INSERT INTO "+f.Table("src")+" VALUES (2, N'a', '2026-01-10T08:30:00')", "")
@@ -199,8 +196,8 @@ func TestALateRowCloseToTheEndOfTheOverlapWarns(t *testing.T) {
 	step(numbered, "INSERT INTO "+f.Table("numbered")+" VALUES (924, N'a')", "a row arrived 76 below the watermark on id")
 }
 
-// Only a run that started an overlap below the recorded watermark counts late
-// rows. Any other has no count, which is not a count of none.
+// Of the runs that do not sweep, only one that started an overlap below the
+// recorded watermark counts late rows. Any other has no count, which is not a count of none.
 func TestOnlyAReadFromBelowTheRecordedWatermarkCountsLateRows(t *testing.T) {
 	t.Parallel()
 	f := testdb.New(t)

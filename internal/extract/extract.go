@@ -13,6 +13,11 @@
 // sends: an SSAS source cannot. A statement has to be opened as Startable for
 // it, since it is then sent in another way.
 //
+// A source query whose SELECT scoot generates, the read of a source object or
+// of a statement opened as Startable, may also be told to read only some of
+// its columns, and ranges of the start's column besides the rows from the
+// start. An SSAS source offers neither.
+//
 // Two things are left room for and not built. A preview is the same read
 // with a row limit, one more field of Options. Browsing what a source holds
 // is a capability a kind may lack.
@@ -165,6 +170,22 @@ type startable interface {
 	startAt(source.Start)
 }
 
+// narrowable is an opened source query that can be told to read only some of
+// its columns, and ranged one that can be told to read ranges of a column as
+// well as the rows from a start. A source query whose SELECT scoot does not
+// generate implements neither.
+type narrowable interface {
+	// readOnly has columns and extract give only the columns named, in the
+	// source query's order. The error is of a name it has no column for.
+	readOnly(names []string) error
+}
+
+type ranged interface {
+	// alsoRead has extract read the rows inside any of the ranges too. The
+	// error is of a source query that has not been told where to start.
+	alsoRead([]source.Range) error
+}
+
 // columnsLacking is an opened source query that may have no row and then lack
 // columns, as an MDX statement does. Only an SSAS source has one.
 type columnsLacking interface {
@@ -253,6 +274,29 @@ func (q *SourceQuery) StartAt(start source.Start) error {
 	}
 	query.startAt(start)
 	return nil
+}
+
+// ReadOnly has Extract read only the columns named, by the source's names for
+// them and whatever their case, and Columns give only those, in the source
+// query's order. It is an error for a source query that cannot be told, and
+// for a name it has no column for.
+func (q *SourceQuery) ReadOnly(columns []string) error {
+	query, ok := q.opened.(narrowable)
+	if !ok {
+		return errors.New("this source query cannot be told to read some of its columns only: only the read of a table, or of a query opened to be told where to start, can")
+	}
+	return query.readOnly(columns)
+}
+
+// AlsoRead has Extract read the rows whose value in the start's column is
+// inside any of the ranges, besides the rows from the start. It is called
+// after StartAt, and is an error for a source query that cannot be told.
+func (q *SourceQuery) AlsoRead(ranges []source.Range) error {
+	query, ok := q.opened.(ranged)
+	if !ok {
+		return errors.New("this source query cannot be told to read ranges of a column: only the read of a table, or of a query opened to be told where to start, can")
+	}
+	return query.alsoRead(ranges)
 }
 
 // Extract reads the rows into a new DuckDB table and returns how many it

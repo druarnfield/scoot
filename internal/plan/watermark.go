@@ -163,8 +163,10 @@ func (d *Decision) startAt(in Input, w *Watermark) {
 		why = fmt.Sprintf("%s new to %s, and a row it holds gets a value there only by being read again", list(d.adds(), "is", "are"), t.Name)
 	case was.Value == nil:
 		w.Reason, w.Record = engine.ReadNoValueRecorded, was
+		// No surprise, and so no warning: the run before read every row too.
+		d.readsAll = fmt.Sprintf("the watermark recorded for %s has no value", t.Name)
 		if in.Reread || in.RereadFrom != "" {
-			why = fmt.Sprintf("the watermark recorded for %s has no value", t.Name)
+			why = d.readsAll
 		}
 	case in.Reread:
 		w.Reason = engine.ReadReread
@@ -179,9 +181,11 @@ func (d *Decision) startAt(in Input, w *Watermark) {
 	if w.From != nil {
 		d.warnOfAChangedSource(in, w)
 	}
+	if why != "" {
+		d.readsAll = why
+	}
 	if in.Reread {
 		w.Record = nil
-		d.readsAll = why
 		return
 	}
 	if why != "" {
@@ -231,8 +235,22 @@ func (d *Decision) warnOfAChangedSource(in Input, w *Watermark) {
 	if w.Reason == engine.ReadReread {
 		reads = "reads from " + numtext.Watermark(*w.From) + " on"
 	}
-	d.Warnings = append(d.Warnings, engine.Warning{Code: engine.WarnSourceChanged, Message: changed +
-		": this run " + reads + ", and a row the change brings in below it is not loaded until it changes; run with --reread to read every row again"})
+	d.sourceChanged = changed + ": this run " + reads
+	d.Warnings = append(d.Warnings, engine.Warning{Code: engine.WarnSourceChanged, Message: d.sourceChanged +
+		", and a row the change brings in below it is not loaded until it changes; run with --reread to read every row again"})
+}
+
+// sweepLooksBelow rewords that warning for a run whose sweep compares: the
+// rows the change brings in below the watermark are looked for, so only a
+// change the comparison cannot see is left to a reread (#321, section 7).
+func (d *Decision) sweepLooksBelow() {
+	for i, w := range d.Warnings {
+		if w.Code == engine.WarnSourceChanged && d.sourceChanged != "" {
+			d.Warnings[i].Message = fmt.Sprintf("%s, and the sweep looks for the rows the change brings in below it and reads them; "+
+				"a row the target holds already, with the same key and %s, is not read again: only a reread loads a change to what another of its columns holds, so run with --reread if the change is one",
+				d.sourceChanged, d.Watermark.Column.Name)
+		}
+	}
 }
 
 // adds are the names of the columns the run would add to the target.

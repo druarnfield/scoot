@@ -4,6 +4,7 @@
   "full_refresh": true,
   "reread": false,
   "reread_from": null,
+  "sweep": false,
   "run_key": null,
   "state_schema_exists": true,
   "summary": {
@@ -34,7 +35,8 @@
       "warnings": [],
       "block": null,
       "skip": null,
-      "watermark": null
+      "watermark": null,
+      "sweep": null
     },
     {
       "pipeline": "fact_activity",
@@ -84,7 +86,8 @@
       "warnings": [],
       "block": null,
       "skip": null,
-      "watermark": null
+      "watermark": null,
+      "sweep": null
     },
     {
       "pipeline": "fact_ledger",
@@ -106,7 +109,8 @@
       "warnings": [],
       "block": null,
       "skip": null,
-      "watermark": null
+      "watermark": null,
+      "sweep": null
     },
     {
       "pipeline": "hist_account",
@@ -131,7 +135,8 @@
         "code": "protected",
         "message": "hist_account is protected, and a full refresh would discard the 96,771,405 rows of dw.hist.account; take protected out of the pipeline to let a full refresh replace them"
       },
-      "watermark": null
+      "watermark": null,
+      "sweep": null
     },
     {
       "pipeline": "hist_customers",
@@ -156,7 +161,8 @@
         "message": "the strategy of hist_customers is append, and the last successful pipeline run into dw.hist.customers was full; hist_customers is protected, and a full refresh skips a protected pipeline: take protected out of the pipeline, then run with --full-refresh to replace the table, which discards the 310 rows it holds and loads the current extract"
       },
       "skip": null,
-      "watermark": null
+      "watermark": null,
+      "sweep": null
     },
     {
       "pipeline": "hist_notes",
@@ -181,7 +187,8 @@
         "code": "protected",
         "message": "hist_notes is protected, and a full refresh would discard the 7 rows of dw.hist.notes; take protected out of the pipeline to let a full refresh replace them"
       },
-      "watermark": null
+      "watermark": null,
+      "sweep": null
     },
     {
       "pipeline": "new_notes",
@@ -214,7 +221,8 @@
       "warnings": [],
       "block": null,
       "skip": null,
-      "watermark": null
+      "watermark": null,
+      "sweep": null
     }
   ]
 }

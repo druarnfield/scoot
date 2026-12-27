@@ -97,6 +97,25 @@ func (c *call) recovered(err *error) {
 	*err = engine.Errorf(engine.CodeInternal, "internal error: %v", r)
 }
 
+// leftOut says how many rows a pipeline run extracted and did not insert, and
+// why, or nothing where it inserted them all.
+func leftOut(pr engine.PipelineResult, newest bool) string {
+	if pr.RowsExtracted == nil || pr.RowsInserted == nil || *pr.RowsExtracted <= *pr.RowsInserted {
+		return ""
+	}
+	rows := numtext.Count(*pr.RowsExtracted-*pr.RowsInserted, "row")
+	switch {
+	case pr.Sweep != nil && newest:
+		// And the older versions of a key, where the newest row is kept.
+		return fmt.Sprintf("; left out %s the target already holds or of a key that has a newer one", rows)
+	case pr.Sweep != nil:
+		// A range of a sweep brings in the rows between those it found.
+		return fmt.Sprintf("; left out %s the target already holds", rows)
+	}
+	// Otherwise only a merge that keeps the newest row of a key inserts fewer.
+	return fmt.Sprintf("; left out %s of a key that has a newer one", rows)
+}
+
 // pipelineFinished is the outcome event of one pipeline run.
 func pipelineFinished(runID string, pr engine.PipelineResult, applied pipelinerun.Applied, took time.Duration) engine.Event {
 	ms := took.Milliseconds()
@@ -160,14 +179,25 @@ func pipelineFinished(runID string, pr engine.PipelineResult, applied pipelineru
 		ev.Rows = pr.RowsInserted
 		ev.Message = fmt.Sprintf("succeeded: created %s with %s in %s", pr.Target, numtext.Count(*pr.RowsInserted, "row"), duration(ms))
 	}
-	if pr.RowsExtracted != nil && pr.RowsInserted != nil && *pr.RowsExtracted > *pr.RowsInserted {
-		// Only a merge that keeps the newest row of a key inserts fewer.
-		ev.Message += fmt.Sprintf("; left out %s of a key that has a newer one", numtext.Count(*pr.RowsExtracted-*pr.RowsInserted, "row"))
+	ev.Message += leftOut(pr, applied.Newest)
+	if pr.Sweep != nil && pr.Outcome != nil && *pr.Outcome == engine.OutcomeSucceeded {
+		ev.Message += "; " + sweepText(*pr.Sweep)
 	}
 	if pr.Watermark != nil && pr.Outcome != nil && *pr.Outcome == engine.OutcomeSucceeded {
 		ev.Message += "; " + watermarkText(*pr.Watermark)
 	}
 	return ev
+}
+
+// sweepText is what a pipeline run that succeeded says of its sweep: the rows
+// it compared, how long the key read and the comparison took, and what it
+// found.
+func sweepText(s engine.RunSweep) string {
+	text := fmt.Sprintf("the sweep compared %s in %s: ", numtext.Count(s.Compared, "row"), duration(s.MS))
+	if s.Missing == 0 && s.Different == 0 {
+		return text + "nothing is missing or different"
+	}
+	return text + fmt.Sprintf("%s missing, %s different, read again in %s", numtext.Grouped(s.Missing), numtext.Grouped(s.Different), numtext.Count(s.Ranges, "range"))
 }
 
 // watermarkText is what a pipeline run that succeeded says of its watermark:
@@ -178,8 +208,12 @@ func watermarkText(w engine.RunWatermark) string {
 	if w.Value != nil {
 		text = "the watermark on " + w.Column + " is " + numtext.Watermark(*w.Value)
 	}
-	if n, by := w.LateRows, w.FurthestLate; n != nil && by != nil && w.Recorded != nil {
-		text += fmt.Sprintf("; %s arrived below the watermark, the furthest by %s", numtext.Count(*n, "row"), numtext.Behind(*by, *w.Recorded))
+	if n := w.LateRows; n != nil && *n > 0 {
+		text += fmt.Sprintf("; %s arrived below the watermark", numtext.Count(*n, "row"))
+		// A rowversion has no furthest.
+		if by := w.FurthestLate; by != nil && w.Recorded != nil {
+			text += ", the furthest by " + numtext.Behind(*by, *w.Recorded)
+		}
 	}
 	var again []string
 	var rows int64

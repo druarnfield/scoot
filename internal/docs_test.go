@@ -89,6 +89,7 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 		{"docs/maintainers/changing-the-records.md", map[string][]string{
 			"the promise":             {"with the project unchanged except its `engine` key", "never stops to ask for a full refresh because of the upgrade", "v0.1.0"},
 			"what a migration may do": {"| Allowed | Forbidden |", "nullable or has a default", "Edit a released migration", "outside `_scoot`"},
+			"migration 4 is closed":   {"how long the key read and the comparison took | Closed |"},
 			"an open migration":       {"open until its checksum is recorded", "no build of `main` runs against a real environment"},
 			"what a format covers":    {"fields, encoding and meaning", "collation"},
 			"the definition history":  {"### Format 1", "`source_type`", "left out for a heap", "more detail, no change", "The third is the rule"},
@@ -117,6 +118,7 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 			"a release":                  {"published as an image and two binaries"},
 			"the retention period":       {"**Retention period**"},
 			"a platform":                 {"linux-amd64", "windows-amd64"},
+			"what a sweep reads again":   {"reads again the ranges of the watermark that hold those that are missing or differ"},
 		}},
 		{"docs/maintainers/releasing.md", map[string][]string{
 			"three artefacts": {"linux-amd64.tar.gz", "windows-amd64.zip", "SHA256SUMS", "CentOS Stream 9", "Ubuntu 22.04"},
@@ -128,6 +130,7 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 			"upgrade test":    {"### The upgrade test", "make image test-upgrade VERSION=", "A failure stops the release", "It finds the last release by itself"},
 			"migration notes": {"Run nothing during the upgrade", "There is no going back", "builds indexes on scoot's records", "pick a quiet time", "It passes one minute at about"},
 			"merge's notes":   {"For migration 3, first in the release that brings merge", "builds no index and stops no target", "**Merge is owed:**"},
+			"sweep's notes":   {"For migration 4, first in the release that brings sweep", "It adds columns, builds no index and stops no target", "The same run makes room for what a sweep finds", "to make room for what a sweep finds"},
 			"licences":        {"`NOTICE`", "Apache License 2.0", "contributed under that upstream's licence"},
 		}},
 	}

@@ -4,6 +4,7 @@
   "full_refresh": false,
   "reread": false,
   "reread_from": null,
+  "sweep": false,
   "run_key": null,
   "state_schema_exists": true,
   "summary": {
@@ -42,7 +43,8 @@
         "overlap": null,
         "reads_from": null,
         "reason": "no_value_recorded"
-      }
+      },
+      "sweep": null
     },
     {
       "pipeline": "fresh",
@@ -93,7 +95,8 @@
         "overlap": null,
         "reads_from": null,
         "reason": "first_run"
-      }
+      },
+      "sweep": null
     },
     {
       "pipeline": "late",
@@ -123,7 +126,8 @@
         "overlap": "2 hours",
         "reads_from": "2026-12-20 08:00:00.000000",
         "reason": "record"
-      }
+      },
+      "sweep": null
     },
     {
       "pipeline": "late_numbers",
@@ -153,7 +157,8 @@
         "overlap": "1000",
         "reads_from": "1203000",
         "reason": "record"
-      }
+      },
+      "sweep": null
     },
     {
       "pipeline": "misfit",
@@ -180,7 +185,8 @@
         "message": "the overlap of misfit cannot be used: it is 2 hours, and the watermark column change_no is bigint; give a whole number alone, such as 100"
       },
       "skip": null,
-      "watermark": null
+      "watermark": null,
+      "sweep": null
     },
     {
       "pipeline": "numbers",
@@ -210,7 +216,8 @@
         "overlap": null,
         "reads_from": "1204000",
         "reason": "record"
-      }
+      },
+      "sweep": null
     },
     {
       "pipeline": "orders",
@@ -240,7 +247,8 @@
         "overlap": null,
         "reads_from": "2026-12-20 10:05:30.120000",
         "reason": "record"
-      }
+      },
+      "sweep": null
     },
     {
       "pipeline": "plain",
@@ -264,7 +272,8 @@
       "warnings": [],
       "block": null,
       "skip": null,
-      "watermark": null
+      "watermark": null,
+      "sweep": null
     },
     {
       "pipeline": "text",
@@ -291,7 +300,8 @@
         "message": "the watermark of text cannot be used: column status is nvarchar(10); name a column that holds a whole or exact number, a date, a date and time without a time zone, or a rowversion"
       },
       "skip": null,
-      "watermark": null
+      "watermark": null,
+      "sweep": null
     },
     {
       "pipeline": "unrecorded",
@@ -327,7 +337,8 @@
         "overlap": null,
         "reads_from": null,
         "reason": "watermark_missing"
-      }
+      },
+      "sweep": null
     }
   ]
 }

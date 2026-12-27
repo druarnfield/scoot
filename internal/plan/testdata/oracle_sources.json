@@ -4,6 +4,7 @@
   "full_refresh": false,
   "reread": false,
   "reread_from": null,
+  "sweep": false,
   "run_key": null,
   "state_schema_exists": true,
   "summary": {
@@ -37,7 +38,8 @@
         "message": "fin.audit_trail has types scoot cannot carry to a target: column AT is TIMESTAMP(6) WITH TIME ZONE, column KEPT_FOR is INTERVAL YEAR(2) TO MONTH; cast or drop the column in a query"
       },
       "skip": null,
-      "watermark": null
+      "watermark": null,
+      "sweep": null
     },
     {
       "pipeline": "gl_lines",
@@ -106,7 +108,8 @@
       ],
       "block": null,
       "skip": null,
-      "watermark": null
+      "watermark": null,
+      "sweep": null
     },
     {
       "pipeline": "gl_missing",
@@ -131,7 +134,8 @@
         "message": "the columns of fin.no_such could not be read from the source fin: [fin.no_such] does not exist on the source, or the login cannot see it"
       },
       "skip": null,
-      "watermark": null
+      "watermark": null,
+      "sweep": null
     }
   ]
 }

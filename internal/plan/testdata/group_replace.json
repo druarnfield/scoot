@@ -4,6 +4,7 @@
   "full_refresh": false,
   "reread": false,
   "reread_from": null,
+  "sweep": false,
   "run_key": null,
   "state_schema_exists": true,
   "summary": {
@@ -41,7 +42,8 @@
         "message": "the group_by of fact_costs cannot be used: column cost centre is not in the extract of dbo.sales; column note (nvarchar(max)) lands as a max type, which cannot be a grouping column; name columns of the extract that are not max types"
       },
       "skip": null,
-      "watermark": null
+      "watermark": null,
+      "sweep": null
     },
     {
       "pipeline": "fact_orders",
@@ -68,7 +70,8 @@
         "message": "the strategy of fact_orders is group_replace, and the last successful pipeline run into dw.fact.orders was append; run with --full-refresh to replace the table, which discards the 1,250 rows it holds and loads the current extract"
       },
       "skip": null,
-      "watermark": null
+      "watermark": null,
+      "sweep": null
     },
     {
       "pipeline": "fact_plans",
@@ -95,7 +98,8 @@
         "message": "the group_by of fact_plans cannot be used: column note (nvarchar(max)) lands as a max type, which cannot be a grouping column; name columns of the extract that are not max types"
       },
       "skip": null,
-      "watermark": null
+      "watermark": null,
+      "sweep": null
     },
     {
       "pipeline": "fact_returns",
@@ -123,7 +127,8 @@
         "message": "the grouping columns of fact_returns are Month Start, region, and the last successful pipeline run into dw.fact.returns grouped by Month Start; run with --full-refresh to replace the table, which discards the 1 row it holds and loads the current extract"
       },
       "skip": null,
-      "watermark": null
+      "watermark": null,
+      "sweep": null
     },
     {
       "pipeline": "fact_sales",
@@ -148,7 +153,8 @@
       "warnings": [],
       "block": null,
       "skip": null,
-      "watermark": null
+      "watermark": null,
+      "sweep": null
     },
     {
       "pipeline": "fact_stock",
@@ -183,7 +189,8 @@
       "warnings": [],
       "block": null,
       "skip": null,
-      "watermark": null
+      "watermark": null,
+      "sweep": null
     }
   ]
 }

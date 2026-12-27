@@ -26,3 +26,16 @@ The first `TRUNCATE` in a database since the database started takes a shared loc
 - A run killed between the commit and the drop leaves an empty load table, which the next run that loads drops.
 - The target's lock ends with the control transaction, so a drop after it takes the lock again, and leaves the table when another run has it. The drop after a failed run does the same: before, it could drop the next run's load table.
 - Turned down: truncating the new load table first, so that the lock is not taken later, which rests on behaviour SQL Server does not document; trying the apply again after error 1205, which needs the lock and every decision taken again; and one drop at a time in a database, under which one run waiting for a reader holds up all the others.
+
+## Amendment: a sweep fills a second table beside the load table, the key table
+
+*Added 26 December 2026 (#321, #322).*
+
+A merge run with `--sweep` compares the key and the watermark column of every source row with its target before it reads. Only the server compares keys as the target's collation does, so those columns of every row are sent to the target's instance first, into a second table of the load table's sort: the **key table**. It is a bare heap in the target's own schema, in the target's types, filled over the load's connections as a load table is.
+
+- **It is held to the rules a load table is held to.** No key column holds a NULL, which the check finds before anything is sent, and no key is on more than one row as the target compares keys, which the server finds once the table is filled. Either fails the pipeline run with `check_failed`, with the target untouched.
+- **The target is read and never changed by it.** The comparison runs in the control transaction, under the target's lock. What it finds is read again from the source and goes through the load table like any other row: the target still changes only in the control transaction.
+- **It is named for the load table,** `scoot_load_<target table>$keys`. A target's name holds no `$`, so the key table of one target is never the load table or the target of another, and it starts as a load table's name does, so `doctor` lists one that no pipeline owns.
+- **It exists only for the length of the pipeline run.** It is dropped once the control transaction has ended, however the run ended, with the target's lock taken again, as a load table left by a failed run is. What a killed run leaves is dropped by the pipeline's next run, swept or not.
+- **A range brings in rows the target already holds.** They are deleted from the load table before the tests of the load table and the merge: each row below the start of the ordinary read whose key and watermark value the target has. Which rows are below the start is told from the source's own value, in a column that stays in the load table, as the column that counts late rows does.
+- **Its cost** is a second write, to the target's database and its log, of the key and watermark columns of the whole source.

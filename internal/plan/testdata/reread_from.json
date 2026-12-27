@@ -4,6 +4,7 @@
   "full_refresh": false,
   "reread": true,
   "reread_from": "2026-12-13",
+  "sweep": false,
   "run_key": null,
   "state_schema_exists": true,
   "summary": {
@@ -42,7 +43,8 @@
         "overlap": "2 hours",
         "reads_from": "2026-12-13 00:00:00.000000",
         "reason": "reread"
-      }
+      },
+      "sweep": null
     }
   ]
 }

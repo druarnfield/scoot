@@ -134,6 +134,13 @@ type Input struct {
 	// none was. Such a run is not a Reread: it does not see every row, so it
 	// clears nothing that needs that. RefuseRereadFrom has let it through.
 	RereadFrom string
+	// Sweep says a sweep was asked for: a merge that reads on from a
+	// recorded watermark first compares the key and the watermark column of
+	// every source row with its target. It changes no other part of a
+	// decision, and blocks nothing. RefuseSweep has let it through.
+	Sweep bool
+	// Newest says a merge pipeline declares duplicate_keys: newest.
+	Newest bool
 	// CreateSchemas is the environment's create_schemas.
 	CreateSchemas bool
 	Source        Source
@@ -194,9 +201,16 @@ type Decision struct {
 	// has no effect, and why. It is empty for any other run, and for a pipeline
 	// that is blocked or skipped.
 	Reread string
+	// Sweep is what a sweep that was asked for does to the pipeline: nil when
+	// none was, and for a pipeline that is blocked or skipped.
+	Sweep *Sweep
 	// readsAll is why a merge would read every row past its watermark without
 	// being asked to.
 	readsAll string
+	// sourceChanged is how the warning of a changed source, table or query
+	// begins: what changed, and where this run reads from. Empty when there is
+	// no such warning.
+	sourceChanged string
 	// Warnings are what the run would do that is worth a look, beyond the
 	// definition's own warnings.
 	Warnings []engine.Warning
@@ -362,6 +376,7 @@ func decide(in Input) Decision {
 		d = decideTarget(in, def, key)
 		d.startAt(in, watermark)
 		d.reread(in)
+		d.sweep(in)
 		d.ClusteredIndex = key
 	}
 	d.Definition = &def
