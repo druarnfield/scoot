@@ -5,6 +5,11 @@
 #
 # Everything above the "STAGES" marker is the wizard library: do not hand-edit
 # it. Author the per-step stages below the marker.
+#
+# The library is kept as the skill's template has it, so what shellcheck finds
+# in it is silenced here, not mended: helpers this wizard does not call
+# (SC2329), and a "[" straight after a variable in a prompt (SC1087).
+# shellcheck disable=SC2329,SC1087
 
 set -euo pipefail
 
@@ -268,9 +273,13 @@ if [[ ! -f "$ENV_FILE" && -f "$HOME/ssas/terraform.tfvars" ]]; then
   fi
 fi
 if [[ -z "$(_existing ssh_public_key_file || true)" ]]; then
-  first_key=$(ls "$HOME"/.ssh/*.pub 2>/dev/null | head -n1 || true)
-  if [[ -n "$first_key" ]]; then write_env ssh_public_key_file "$first_key"; fi
+  for first_key in "$HOME"/.ssh/*.pub; do
+    if [[ -r "$first_key" ]]; then write_env ssh_public_key_file "$first_key"; fi
+    break
+  done
 fi
+# `ask` fills these by name.
+allowed_ip="" admin_username="" alert_email="" ssh_public_key_file=""
 printf '\n'
 step "This machine's public IPv4 address: the only one the firewall admits."
 ask allowed_ip "Address:"
