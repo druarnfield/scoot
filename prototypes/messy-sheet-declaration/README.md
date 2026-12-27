@@ -64,3 +64,9 @@ The cells are held in memory, so the 400,000-row ledger was not tried. The rules
 - right once told `--header`: `years-as-headers`, `contacts-all-text`
 - refused, as the declaration cannot read a sheet with no header: `no-header`
 - **wrong without saying so:** `sum-called-something-else` (a total called "Whole estate" is loaded as a shop) and `two-rows-a-record` (delivery notes are taken for section headings)
+
+## Every setting at once
+
+`example/branch-sales.yaml` is commented line by line, and reads the workbook beside it: `SALES_PASSWORD=Harbour-Lane-26 go run . preview example/branch-sales.yaml example/branch-sales-2026-10.xlsx`.
+
+Agreed and not built here: `header_rows: 0`, for a sheet with no header; `preview` choosing the newest matching file; the preview printed after a draft; what a run logs.

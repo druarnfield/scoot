@@ -1,0 +1,29 @@
+source: sales_share                    # where the files live: a file source of the project
+files: branch-sales-*.xlsx             # which files, by pattern
+
+excel:                                 # which sheet, and which rows count
+  sheet: Sales ???-??                  # exactly one sheet must match; ? is one character, * any run
+  range: B:J                           # look only in these columns
+  password: {env: SALES_PASSWORD}      # the workbook is locked; the password is never in the file
+  header_rows: 2                       # the header is two rows deep, joined as "top / bottom"
+  every_row_has: [order_no, units]     # compulsory. A row without both FAILS the run...
+  drop_rows: [Total *]                 # ...unless a cell in it reads like this: then it is dropped
+  ends_at: All shops                   # this row and all below are not read. Not found: fails
+  null_words: ["-", "#N/A"]            # load as null. Any other Excel error fails the run
+
+columns:                               # the whole table: a column not listed is not loaded
+  region: {right_of: "Region:"}        # the value beside this label, above the table
+  shop: {heading_in: order_no, like: Shop *}   # the section heading above, put on each row under it
+  rep: {fill_down: true}               # a blank cell takes the value above it
+  order_no: text                       # finds "Order No" by itself. Read as shown: 0010441
+  order_date: {type: date, formats: [d/m/yyyy]}          # for dates someone typed as text
+  units: {type: number, header: "* 20?? / Units"}        # "October 2026 / Units", and next month's
+  net_sales: {type: number, header: ["* 20?? / Net (£)", "* 20?? / Net Sales"]}   # either name
+  paid: yes_no                         # Yes, Y, TRUE
+  refund: {type: number, header: Refund, column: H}      # two columns are headed Refund, so the
+  refund_vat: {type: number, header: Refund, column: I}  #   letter says which; both must hold
+  channel: {column: J}                 # this column has no header: only a letter can find it
+  discount: {type: number, optional: true}               # may be missing, and is then null
+
+target: stg.branch_sales
+strategy: append

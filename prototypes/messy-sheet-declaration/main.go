@@ -13,7 +13,7 @@ import (
 	"strings"
 )
 
-var roots = []string{"../messy-workbooks/workbooks", "extra", "unseen"}
+var roots = []string{"../messy-workbooks/workbooks", "extra", "unseen", "example"}
 
 func find(pattern string) (files, locks []string) {
 	for _, r := range roots {
@@ -57,7 +57,11 @@ func main() {
 			fmt.Println("no such pipeline; see pipelines/")
 		}
 	case len(a) == 3 && a[0] == "preview":
-		preview(os.Stdout, "pipelines/"+a[1]+".yaml", table, a[2])
+		name := a[1]
+		if !strings.Contains(name, "/") {
+			name = "pipelines/" + name + ".yaml"
+		}
+		preview(os.Stdout, name, table, a[2])
 	case len(a) == 2 && a[0] == "look":
 		look(a[1])
 	case len(a) == 1 && a[0] == "check":
