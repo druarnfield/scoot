@@ -774,10 +774,14 @@ func declarationOf(p *project.Project, pipeline *project.Pipeline) state.Declara
 	d := state.Declaration{
 		Fingerprint: pipeline.DeclarationFingerprint(),
 		Source:      pipeline.File.Source, SourceKind: p.Source(pipeline.File.Source).Type,
-		SourceObject: pipeline.File.Table,
 	}
-	if d.SourceObject == "" {
+	switch {
+	case pipeline.ReadsQuery():
 		d.SourceObject = state.SourceObjectQuery
+	case pipeline.File.Table != "":
+		d.SourceObject = pipeline.File.Table
+	default:
+		panic(fmt.Sprintf("local: the pipeline %s gives neither a table nor a query", pipeline.Name))
 	}
 	return d
 }

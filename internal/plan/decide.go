@@ -57,6 +57,17 @@ type Source struct {
 	FromTarget int
 }
 
+// kind is the source's kind by its name.
+func (s Source) kind() string {
+	switch {
+	case s.Type == "":
+		return project.SourceSQLServer
+	case slices.Contains(project.SourceKinds, s.Type):
+		return s.Type
+	}
+	panic(&project.UnnamedKindError{Switch: "the plan's source type", Kind: s.Type})
+}
+
 // Target is what is known of a pipeline's target before a run touches it.
 type Target struct {
 	// Name is the target as one three-part name.
@@ -306,16 +317,21 @@ func decide(in Input) Decision {
 	if d := noColumn(in); d.Block != nil {
 		return d
 	}
-	derive := definition.FromSQLServerTable
-	switch {
-	case src.Type == project.SourceSSAS:
+	var derive func([]source.Column) (definition.Definition, error)
+	switch kind := src.kind(); kind {
+	case project.SourceSQLServer:
+		derive = definition.FromSQLServerTable
+	case project.SourceOracle:
+		derive = definition.FromOracleTable
+		if src.Query {
+			// A query's columns are the DuckDB types of its result.
+			derive = definition.FromOracleQuery
+		}
+	case project.SourceSSAS:
 		// A statement's columns are what its schema block declares.
 		derive = definition.FromSSASStatement
-	case src.Type == project.SourceOracle && src.Query:
-		// A query's columns are the DuckDB types of its result.
-		derive = definition.FromOracleQuery
-	case src.Type == project.SourceOracle:
-		derive = definition.FromOracleTable
+	default:
+		panic(&project.UnnamedKindError{Switch: "the derivation of the target definition", Kind: kind})
 	}
 	def, err := derive(src.Columns)
 	if err != nil {
@@ -323,9 +339,9 @@ func decide(in Input) Decision {
 	}
 	takeFromTarget(in, def)
 	// A SQL Server query's code-page strings cannot be cast on the source.
-	// The check is of SQL Server types and collations: it is never made of
-	// an Oracle query or an SSAS statement.
-	if src.Query && src.Type != project.SourceOracle && src.Type != project.SourceSSAS {
+	// The check is of SQL Server types and collations, so it is made of no
+	// other kind's.
+	if src.Query && src.kind() == project.SourceSQLServer {
 		if err := definition.CheckQueryStrings(src.Columns); err != nil {
 			return blocked(engine.BlockCodePageStringInQuery, "%s returns %v", src.Object, err)
 		}

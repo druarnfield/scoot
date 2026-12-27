@@ -26,17 +26,15 @@ func Schema(kind string) ([]byte, error) {
 	case "project":
 		doc = g.object(reflect.TypeFor[ProjectFile](), "The project file, scoot_project.yaml")
 	case "source":
-		ssas := g.object(reflect.TypeFor[SSASSource](), "An SSAS source")
-		// An instance's port is looked up, so a source never gives both.
-		ssas["not"] = map[string]any{"required": []any{"port", "instance"}}
-		doc = map[string]any{
-			"title": "A source file, sources/<name>.yaml",
-			"oneOf": []any{
-				g.object(reflect.TypeFor[OracleSource](), "An Oracle source"),
-				g.object(reflect.TypeFor[SQLServerSource](), "A SQL Server source"),
-				ssas,
-			},
+		var kinds []any
+		for _, kind := range SourceKinds {
+			one, err := g.source(kind)
+			if err != nil {
+				return nil, err
+			}
+			kinds = append(kinds, one)
 		}
+		doc = map[string]any{"title": "A source file, sources/<name>.yaml", "oneOf": kinds}
 	case "pipeline":
 		doc = g.object(reflect.TypeFor[PipelineFile](), "A pipeline file, pipelines/**/<name>.yaml")
 		// Exactly one way to say what is read.
@@ -56,6 +54,22 @@ func Schema(kind string) ([]byte, error) {
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+// source describes a source file of one kind.
+func (g *schemaGen) source(kind string) (map[string]any, error) {
+	switch kind {
+	case SourceOracle:
+		return g.object(reflect.TypeFor[OracleSource](), "An Oracle source"), nil
+	case SourceSQLServer:
+		return g.object(reflect.TypeFor[SQLServerSource](), "A SQL Server source"), nil
+	case SourceSSAS:
+		out := g.object(reflect.TypeFor[SSASSource](), "An SSAS source")
+		// An instance's port is looked up, so a source never gives both.
+		out["not"] = map[string]any{"required": []any{"port", "instance"}}
+		return out, nil
+	}
+	return nil, &UnnamedKindError{Switch: "the schema of a source file", Kind: kind}
 }
 
 // enums are the closed value sets of string fields, by "Type.Field".
