@@ -1,6 +1,6 @@
 You are the implementer for ticket #{{TICKET}} in this repository. This worktree is yours, on branch {{BRANCH}}, cut from {{INTEGRATION_BRANCH}}.
 
-Read first: the ticket (`gh issue view {{TICKET}}`), the spec it names, `CLAUDE.md`, and `docs/agents/parallel-runs.md`. That document holds the rules of this run: what you own, how tests are run, the flake ledger and the report format. Follow it. If `{{BRIEF_FILE}}` exists, read it too: it holds what is particular to this run, and wins where the two differ.
+Read first: the ticket, body and comments (`scripts/agents/ticket.sh {{TICKET}}`: the owner's decisions are often in the comments, and `gh issue view` alone prints only one of the two), the spec it names, `CLAUDE.md`, and `docs/agents/parallel-runs.md`. That document holds the rules of this run: what you own, how tests are run, the flake ledger and the report format. Follow it. If `{{BRIEF_FILE}}` exists, read it too: it holds what is particular to this run, and wins where the two differ.
 
 Steps:
 

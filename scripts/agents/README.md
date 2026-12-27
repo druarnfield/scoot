@@ -22,6 +22,7 @@ export INTEG_WORKTREE=<path of the integration worktree>   # merge.sh and land.s
 
 Two of its steps can be run by hand:
 
+- `ticket.sh <n>` prints an issue or pull request whole, body and comments. The implementer's prompt reads the ticket with it.
 - `ci.sh <n>` pushes a ticket branch and waits for its full run, without merging. It messages the agent only when the run fails.
 - `merge.sh <n>` merges the branch into the integration worktree. It exits 1 on a dirty worktree (`BUSY`), a conflict (aborts and lists the files), or a merge that fails `go build` / `go vet`. After a conflict, merge and resolve in the integration worktree (a merger agent can), commit, and run `land.sh` again: it passes over what is merged already.
 
