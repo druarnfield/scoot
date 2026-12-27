@@ -7,7 +7,7 @@
 // It knows no source kind: a data file is a path on this machine, where a
 // local source's files are and where a remote kind's are fetched to.
 //
-// CSV is the one format built so far.
+// CSV and Excel are the formats built so far.
 package fileread
 
 import (
@@ -40,6 +40,12 @@ type Column struct {
 	Nullable bool
 	// Keys are the column's own keys of how its values are written.
 	Keys Keys
+	// Optional says that a file may lack the column, which is then NULL.
+	Optional bool
+	// From, when given, says the column is no column of the data: it takes
+	// its value from where the row stands (FromSheetName, FromRowNumber).
+	// Only the Excel reader fills one.
+	From string
 }
 
 // Keys are a column's own keys of the conversion, and Block those given once
@@ -67,6 +73,18 @@ type Finished struct {
 	Rows, Bytes int64
 	// Took is how long reading and converting it took.
 	Took time.Duration
+	// Dropped are the rows the read's rules dropped, a count for each rule,
+	// those that dropped none too. Only a sheet table has rules.
+	Dropped []Dropped
+}
+
+// RowsDropped is how many rows the rules dropped in all.
+func (f Finished) RowsDropped() int64 {
+	var rows int64
+	for _, d := range f.Dropped {
+		rows += d.Rows
+	}
+	return rows
 }
 
 // Read is the read of one file set.
@@ -77,6 +95,9 @@ type Read struct {
 	Columns []Column
 	// Block are the conversion's keys of the format's block.
 	Block Block
+	// Excel are the excel block's keys of which sheet is read and which of
+	// its rows count.
+	Excel ExcelKeys
 	// Files are the file set, in the order they are read.
 	Files []DataFile
 	// FileFinished, when set, is told of each data file read to its end. It
@@ -149,8 +170,8 @@ func (e *MisfitError) Add(next *MisfitError) {
 // end and every column converted before a value that does not fit fails the
 // read, with a *MisfitError; a failed read leaves no table.
 func (r Read) Into(ctx context.Context, db *duck.DB, duckTable string) (int64, error) {
-	if r.Format != CSV {
-		return 0, fmt.Errorf("the format %s is not built: this engine reads only %s", r.Format, CSV)
+	if r.Format != CSV && r.Format != Excel {
+		return 0, fmt.Errorf("the format %s is not built: this engine reads only %s and %s", r.Format, CSV, Excel)
 	}
 	if len(r.Columns) == 0 {
 		return 0, errors.New("a read of data files needs at least one column")
@@ -171,11 +192,16 @@ func (r Read) Into(ctx context.Context, db *duck.DB, duckTable string) (int64, e
 	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	converting, err := convertingOn(ctx, db)
-	if err != nil {
-		return 0, err
+	var reader tablefunc.Filler
+	if r.Format == Excel {
+		reader = &excelReader{ctx: ctx, cancel: cancel, read: r, columns: converted}
+	} else {
+		converting, err := convertingOn(ctx, db)
+		if err != nil {
+			return 0, err
+		}
+		reader = &csvReader{ctx: ctx, cancel: cancel, db: db, read: r, columns: converted, converting: converting}
 	}
-	reader := &csvReader{ctx: ctx, cancel: cancel, db: db, read: r, columns: converted, converting: converting}
 	return tablefunc.RunFilled(ctx, db, tablefunc.Statement{Table: duckTable, Select: strings.Join(selected, ", ")}, into, reader)
 }
 

@@ -34,6 +34,9 @@ type Keys struct {
 	// Formats are the ways a date or a time is written besides ISO text, in
 	// the letters of T-SQL's FORMAT().
 	Formats []string
+	// NoSerials is serials: false: no stored number in a date or time
+	// column of a workbook is a date serial.
+	NoSerials bool
 	// Yes and No are the words of a bit column, which replace the whole
 	// fixed set and are given together.
 	Yes, No []string
@@ -222,7 +225,7 @@ func (p *problems) misplaced(c *Column, k Keys, number, moment bool) {
 		only("a number")
 	}
 	if !moment {
-		keys = []given{{"formats", k.Formats != nil}}
+		keys = []given{{"formats", k.Formats != nil}, {"serials", k.NoSerials}}
 		only("a date or a time")
 	}
 	if c.fam != famBit {
@@ -360,6 +363,7 @@ func (c *Column) declare(spec Spec) error {
 		slices.SortStableFunc(c.num.symbols, func(a, b []byte) int { return len(b) - len(a) })
 		c.num.keyed = k.DecimalMark != "." || k.ThousandsMark != "" || len(k.Negative) > 0 || len(k.Symbols) > 0 || k.Percent
 	case famDate, famStamp, famTime:
+		c.noSerials, c.keys.NoSerials = spec.NoSerials, spec.NoSerials
 		written, own := spec.Formats, spec.Formats != nil
 		if !own {
 			written = spec.Block.Formats

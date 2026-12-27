@@ -287,6 +287,11 @@ type part struct {
 type format struct {
 	parts            []part
 	hasDate, hasTime bool
+	// numeric says every part is digits, so a stored number's digits may be
+	// read under the format, and width is how many digits it reads: 0 where
+	// a part takes one digit or two.
+	numeric bool
+	width   int
 }
 
 // The letters a format takes.
@@ -333,6 +338,16 @@ func parseFormat(s string) (*format, error) {
 		return bad("%s", fault)
 	}
 	f.hasDate, f.hasTime = seen['y'] != 0, seen['H']+seen['h'] != 0
+	f.numeric = true
+	fixed := true
+	for _, p := range f.parts {
+		f.numeric = f.numeric && p.digits()
+		fixed = fixed && (p.n > 1 || p.kind == 'f')
+		f.width += p.n
+	}
+	if !f.numeric || !fixed {
+		f.width = 0
+	}
 	for i, p := range f.parts {
 		if i+1 == len(f.parts) || !p.digits() || p.n != 1 || p.kind == 'f' {
 			continue
