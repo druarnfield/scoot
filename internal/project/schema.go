@@ -169,7 +169,7 @@ const (
 // by name until its format is built.
 var (
 	formats      = []string{FormatCSV, FormatParquet, FormatExcel}
-	builtFormats = []string{FormatCSV}
+	builtFormats = []string{FormatCSV, FormatParquet}
 )
 
 // The values of a pipeline's `strategy`. scoot's records hold them, so none
@@ -276,7 +276,9 @@ type Chunks struct {
 
 // ColumnOverride is one entry of a pipeline's `columns`: a type, a
 // nullability, or both. On a pipeline that reads data files the entries are
-// every column it loads, and one may be written as its type alone.
+// every column it loads, and one may be written as its type alone. A column
+// of a Parquet file may give no type, and be written with nothing after its
+// name.
 type ColumnOverride struct {
 	Fields `yaml:"-"`
 
@@ -284,6 +286,9 @@ type ColumnOverride struct {
 	// types scoot can write.
 	Type     string `yaml:"type"`
 	Nullable bool   `yaml:"nullable"`
+	// Optional says a data file may lack the column, which is then NULL, on
+	// a pipeline that reads data files.
+	Optional bool `yaml:"optional" default:"false"`
 	// short says the entry was written as its type alone.
 	short bool
 }

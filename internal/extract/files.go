@@ -47,9 +47,12 @@ type Files struct {
 
 // FileColumn is one column a pipeline declares for its data files: its name,
 // its SQL Server type as the pipeline writes it, and whether it may be NULL.
+// A column of a Parquet file may declare no type. Optional says a data file
+// may lack the column.
 type FileColumn struct {
 	Name, Type string
 	Nullable   bool
+	Optional   bool
 }
 
 // Listing is what opening a source query over data files found.
@@ -238,7 +241,13 @@ func (s *fileSource) open(ctx context.Context, q Query, o Options) (opened, erro
 	out.found.Under, out.found.Address = under, s.address
 	out.set = out.found.FileSet
 	for _, c := range q.Files.Columns {
-		out.declared = append(out.declared, source.Column{Name: c.Name, Type: c.Type, Nullable: c.Nullable})
+		column := source.Column{Name: c.Name, Type: c.Type, Nullable: c.Nullable}
+		if q.Files.Format == fileread.Parquet {
+			// Its type is its file's, which no footer has said yet: what
+			// the pipeline declares for it is a column override.
+			column.Type, column.Nullable = "", true
+		}
+		out.declared = append(out.declared, column)
 	}
 	for _, part := range pattern.Parts() {
 		out.declared = append(out.declared, source.Column{Name: part, Type: definition.NamePartType, Nullable: true})
@@ -287,6 +296,9 @@ type listedFiles struct {
 	progress Progress
 	found    Listing
 	declared []source.Column
+	// shape are the columns a Parquet file set loads, once its footers were
+	// compared; nil until then, and for any other format.
+	shape []fileread.Column
 	// set are the data files the extract reads, and was read those it has
 	// read, each with its hash and its rows.
 	set     []ListedFile
@@ -294,7 +306,9 @@ type listedFiles struct {
 }
 
 // columns are the columns the pipeline declares, each one's Type the SQL
-// Server type as the pipeline writes it, and then the name parts'.
+// Server type as the pipeline writes it, and then the name parts'. A
+// Parquet column's Type is the type its files state, and empty until their
+// footers are compared and for a column they were not compared on.
 func (l *listedFiles) columns() []source.Column { return l.declared }
 
 func (l *listedFiles) listed() Listing { return l.found }
@@ -468,8 +482,8 @@ func (l *listedFiles) readRows(ctx context.Context, f ListedFile, duckTable stri
 		Format: l.query.Format,
 		Files:  []fileread.DataFile{{Name: f.Name, Path: l.source.path(f.Name), Size: f.Size}},
 	}
-	for _, c := range l.query.Columns {
-		read.Columns = append(read.Columns, fileread.Column{Name: c.Name, Type: c.Type, Nullable: c.Nullable})
+	if read.Columns = l.shape; read.Columns == nil {
+		read.Columns = l.listedColumns()
 	}
 	if finished := l.progress.FileFinished; finished != nil {
 		read.FileFinished = func(f fileread.Finished) {

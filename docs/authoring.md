@@ -685,7 +685,7 @@ The extract table promises no row order. An `ORDER BY` in a DAX or MDX statement
 
 ## Files
 
-A file source is a place where data files live, and a pipeline that reads one loads a file's rows as it would a table's. This much is built: a `local` source, the CSV files a pattern picks, under `full` or `append`. A `type` of `sftp`, `ftp` or `s3`, a `format` of `parquet` or `excel`, and `merge` or `group_replace` are each refused by `validate`, by name, as not yet built.
+A file source is a place where data files live, and a pipeline that reads one loads a file's rows as it would a table's. This much is built: a `local` source, the CSV or [Parquet](#parquet-files) files a pattern picks, under `full` or `append`. A `type` of `sftp`, `ftp` or `s3`, a `format` of `excel`, and `merge` or `group_replace` are each refused by `validate`, by name, as not yet built.
 
 ```yaml
 # sources/sales_share.yaml
@@ -775,7 +775,66 @@ The first record is the header. Fields are separated by commas, a field may be i
 
 The error holds values from the file, so do not paste it into a tracker when the file's data is not yours to share.
 
+### Parquet files
+
+```yaml
+# pipelines/sales/events.yaml
+source: sales_share
+files: events/{month}/*.parquet
+format: parquet
+target: staging.events
+strategy: append
+```
+
+A Parquet file states its columns and their types, so the pipeline need not. **With no `columns`, every column of the files loads,** in the order the first file has them, each under the type its file states:
+
+| The file states | The target column is |
+|---|---|
+| BOOLEAN | `bit` |
+| INT8, INT16 | `smallint` |
+| INT32 | `int` |
+| INT64 | `bigint` |
+| UINT8 | `tinyint` |
+| UINT16 | `int` |
+| UINT32 | `bigint` |
+| UINT64 | `decimal(20,0)` |
+| FLOAT16, FLOAT | `real` |
+| DOUBLE | `float` |
+| DECIMAL(p,s) of at most 38 digits | `decimal(p,s)` |
+| DATE | `date` |
+| TIME | `time(6)`, or `time(7)` from nanoseconds |
+| TIMESTAMP | `datetime2(3)`, `(6)` or `(7)` by its unit; an INT96 timestamp as `(6)` |
+| TIMESTAMP adjusted to UTC | `datetimeoffset` of the same precision, at `+00:00` |
+| STRING, ENUM, JSON | `nvarchar(4000)`, with the warning `unknown_string_length` |
+| BYTE_ARRAY with no other type | `varbinary(8000)`, with the same warning |
+| FIXED_LEN_BYTE_ARRAY(n) | `binary(n)`, or `varbinary(max)` past 8,000 bytes |
+| UUID | `uniqueidentifier` |
+
+```yaml
+columns:
+  id: {nullable: false}
+  net: "decimal(18,2)"
+  note: {type: nvarchar(200), optional: true}
+  region: {optional: true}
+  placed_at:
+```
+
+- **Where `columns` is given it is the whole table,** as for any data file: a column of the files that is not listed is not loaded, and the target has the listed columns in the listed order. An entry may leave its type off, as `placed_at:` does, and the column then lands under the type its file states.
+- **A `type` is a [column override](#column-overrides).** The file's value is converted to it as a database pipeline's is, not as CSV text is: a `DOUBLE` under `decimal(18,2)` is rounded, and a timestamp under `date` drops its time. A value that does not convert fails the pipeline run, naming the data file, the record counted from 1 and the value. A value too long for a declared `nvarchar(200)` fails the check before writing.
+- **Every column may be NULL,** unless its entry says `nullable: false`. Whether the file marks a column REQUIRED is ignored: the next file may not.
+- **`optional: true` lets a file lack the column,** which is then NULL for that file's rows. Without it a listed column a file lacks fails the pipeline run. An optional column listed with no type must be in at least one file of the run, or nothing says what type it is.
+- **A column is found by its name whatever the case.** Two columns of one file whose names differ only by case fail the pipeline run if the name would be loaded; leave it out of `columns` and it is in nobody's way.
+- **The files of one run must agree.** Before any row is read scoot compares the footers of the run's files by column name. A column that some files lack, or whose type differs between two files, fails the pipeline run and blocks `plan` (`files_differ`), naming the column and two files. Scoot widens nothing: an `INT32` in one file and an `INT64` in the next differ. List the column as `optional` where files lack it, give it a `type` where the files state different ones, or leave it out of `columns`. A column with a `type` is not compared.
+- **A type with no SQL Server type is refused** by `plan` and `run` (`refused_type`), naming the column: a list, a struct, a map, an interval, a time adjusted to UTC, a decimal of more than 38 digits and any type not in the table. Giving it a `type` does not help. Write `columns` and leave it out. **A file with a BSON column cannot be read at all,** whatever `columns` lists, and the failure names the file.
+- **Text and bytes have no length in a Parquet file.** They land as `nvarchar(4000)` and `varbinary(8000)` with the warning `unknown_string_length`, and a longer value fails the check before writing. Declare a `type` to give the column its own length, or `nvarchar(max)`.
+- **A timestamp adjusted to UTC lands as `datetimeoffset` at `+00:00`.** Scoot reads the file with its DuckDB's time zone set to UTC, so the machine's zone changes nothing. Under a declared `datetime2` it lands as the UTC time. A timestamp not adjusted to UTC is a `datetime2` with the digits the file has.
+- **A nanosecond value finer than 100 ns fails the check before writing,** since `datetime2(7)` and `time(7)` hold no more. Declare a coarser `type` and it is rounded.
+- **`plan` reads the footers and no row.** When every listed column has a `type`, it reads no file at all, and then only a run meets a file that lacks a column. Otherwise it reads the footers of every file a run would read, and its header says how many files and bytes it read.
+- **`scoot preview <pipeline>` shows one file's columns and types beside what the pipeline declares:** the newest matching file, or the one `--file` names. With `--all-files` it compares the footers of every matching file. It needs only the source: no environment is connected to, and nothing is written.
+
+Not established: files written by Spark have not been loaded, and scoot has not been run on Windows against Parquet files. Files written by DuckDB, pyarrow and pandas have.
+
 ## Previewing and checking
 
-- `scoot validate`: files only. `scoot plan`: connects to the environment and each selected source, reads metadata only (no source row), and never writes. For an SSAS source the metadata is the schema block at the head of the statement's response, so `plan` sends the pipeline's statement, reads that block and closes the connection; it waits as long as the server takes to start answering. A clean plan of an SSAS pipeline does not prove the account may read the rows: a permission error can arrive after the schema block and is met only by a run, and the header of such a plan says so. When chunk values come from a values statement, `plan` runs that statement to its end to get the first chunk value: its rows are the only source rows `plan` reads, though its header still says no source rows were read. It shows each pipeline's action, definition changes, warnings, and any block with what to do. A column added in place, or a clustered index changed in place, under append or group replace is made by a run that extracts rows: an empty extract leaves the target as it is and the change waits. A pipeline is blocked in `plan` for the same reasons it would fail in `run`. For a pipeline that reads data files `plan` lists the files and opens none: it shows which file a run would read and blocks when none matches (`no_matching_file`), and it cannot show a header that lacks a column or a value that does not fit, which a run meets.
+- `scoot validate`: files only. `scoot plan`: connects to the environment and each selected source, reads metadata only (no source row), and never writes. For an SSAS source the metadata is the schema block at the head of the statement's response, so `plan` sends the pipeline's statement, reads that block and closes the connection; it waits as long as the server takes to start answering. A clean plan of an SSAS pipeline does not prove the account may read the rows: a permission error can arrive after the schema block and is met only by a run, and the header of such a plan says so. When chunk values come from a values statement, `plan` runs that statement to its end to get the first chunk value: its rows are the only source rows `plan` reads, though its header still says no source rows were read. It shows each pipeline's action, definition changes, warnings, and any block with what to do. A column added in place, or a clustered index changed in place, under append or group replace is made by a run that extracts rows: an empty extract leaves the target as it is and the change waits. A pipeline is blocked in `plan` for the same reasons it would fail in `run`. For a pipeline that reads data files `plan` lists the files and opens none: it shows which file a run would read and blocks when none matches (`no_matching_file`), and it cannot show a header that lacks a column or a value that does not fit, which a run meets. Of [Parquet files](#parquet-files) it reads the footers, unless every column is listed with a type.
 - `scoot run` validates first and uses the same decision function as `plan`, so what `plan` showed is what `run` decides.

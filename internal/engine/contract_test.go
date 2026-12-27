@@ -25,7 +25,7 @@ var codeSets = map[string][]string{
 	"ErrorCode": {
 		"invalid_project", "no_project", "unknown_environment", "selector_matches_nothing", "empty_selection",
 		"engine_version_mismatch", "missing_env_var", "environment_unreachable",
-		"state_schema_newer", "state_schema_older", "state_unwritable", "unknown_run", "unknown_pipeline", "reread_refused", "sweep_refused", "internal",
+		"state_schema_newer", "state_schema_older", "state_unwritable", "unknown_run", "unknown_pipeline", "preview_refused", "reread_refused", "sweep_refused", "internal",
 	},
 	"PipelineErrorCode": {
 		// The block codes.
@@ -35,7 +35,7 @@ var codeSets = map[string][]string{
 		"column_name_collision", "rename_column_missing", "invalid_chunk_values",
 		"invalid_clustered_index", "invalid_group_by", "missing_database", "missing_schema",
 		"invalid_key", "key_changed", "invalid_watermark", "load_state_damaged", "reread_refused",
-		"collation_changed", "no_matching_file", "ambiguous_file_name", "changed_file", "loaded_files_missing",
+		"collation_changed", "no_matching_file", "ambiguous_file_name", "changed_file", "loaded_files_missing", "files_differ",
 		// The codes of a failure while running.
 		"target_lock_held", "extract_failed", "empty_extract", "check_failed", "load_failed",
 		"lock_timeout", "apply_failed", "outcome_unknown", "state_schema_newer",

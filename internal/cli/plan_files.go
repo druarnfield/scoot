@@ -61,7 +61,9 @@ func loadedFiles(files engine.PlanFiles) string {
 
 // planFilesRead is the line of a plan's header that says which data files it
 // read and why, and what it therefore cannot show. A local file hashed where
-// it is counts as read.
+// it is counts as read, and so does one whose footer was read. The plan's
+// document counts the files it fetched and not why each, so the line gives
+// both reasons.
 func planFilesRead(pipelines []engine.PipelinePlan) string {
 	var read, size int64
 	appends := false
@@ -76,10 +78,10 @@ func planFilesRead(pipelines []engine.PipelinePlan) string {
 	case 0:
 		said = "No data file was fetched or opened: a plan lists data files, so it cannot show a header that lacks a column or a value that does not fit.\n"
 	case 1:
-		said = fmt.Sprintf("1 data file (%s) was read to see whether it changed: a plan opens no other, so it cannot show a header that lacks a column or a value that does not fit.\n",
+		said = fmt.Sprintf("1 data file (%s) was read, to see whether it changed or to compare the columns of Parquet files: a plan reads no row and opens no other file, so it cannot show a header that lacks a column or a value that does not fit.\n",
 			numtext.Count(size, "byte"))
 	default:
-		said = fmt.Sprintf("%s (%s) were read to see whether they changed: a plan opens no other, so it cannot show a header that lacks a column or a value that does not fit.\n",
+		said = fmt.Sprintf("%s (%s) were read, to see whether they changed or to compare the columns of Parquet files: a plan reads no row and opens no other file, so it cannot show a header that lacks a column or a value that does not fit.\n",
 			numtext.Count(read, "data file"), numtext.Count(size, "byte"))
 	}
 	if appends {

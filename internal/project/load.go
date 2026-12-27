@@ -95,6 +95,8 @@ type FileColumn struct {
 	Type string
 	// Nullable is true unless the entry says nullable: false.
 	Nullable bool
+	// Optional says a data file may lack the column.
+	Optional bool
 }
 
 // FileColumns are the columns a pipeline that reads data files loads, which
@@ -106,7 +108,7 @@ func (p *Pipeline) FileColumns() []FileColumn {
 		if entry == nil {
 			continue // it could not be read, which is reported
 		}
-		out = append(out, FileColumn{Name: name, Type: entry.Type, Nullable: !entry.Has("nullable") || entry.Nullable})
+		out = append(out, FileColumn{Name: name, Type: entry.Type, Nullable: !entry.Has("nullable") || entry.Nullable, Optional: entry.Optional})
 	}
 	return out
 }

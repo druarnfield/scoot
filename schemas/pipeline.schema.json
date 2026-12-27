@@ -116,10 +116,16 @@
             "type": "string"
           },
           {
+            "type": "null"
+          },
+          {
             "additionalProperties": false,
-            "minProperties": 1,
             "properties": {
               "nullable": {
+                "type": "boolean"
+              },
+              "optional": {
+                "default": false,
                 "type": "boolean"
               },
               "type": {

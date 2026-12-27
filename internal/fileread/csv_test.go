@@ -353,8 +353,8 @@ func TestRecordsAreReadInTheOrderOfTheFile(t *testing.T) {
 }
 
 func TestAFormatThatIsNotBuiltIsRefused(t *testing.T) {
-	_, err := fileread.Read{Format: "parquet", Columns: columns("a int")}.Into(context.Background(), duckDB(t), "orders")
-	if err == nil || !strings.Contains(err.Error(), "parquet") {
+	_, err := fileread.Read{Format: "excel", Columns: columns("a int")}.Into(context.Background(), duckDB(t), "orders")
+	if err == nil || !strings.Contains(err.Error(), "excel") {
 		t.Errorf("got %v, want an error that names the format", err)
 	}
 }

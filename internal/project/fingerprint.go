@@ -65,8 +65,11 @@ func (p *Pipeline) QuerySHA256() string {
 // lower-case hexadecimal characters, of one line for each, each ended by a
 // line feed: "format" and the format, then for each column, in the order
 // the pipeline lists them, "column", its name, its type as written and
-// "null" or "not null", with one tab between the parts. A key that changes
-// how a file is read is a further line here.
+// "null" or "not null", with one tab between the parts, and after the line of
+// a column a data file may lack, "optional" and its name. A column of a
+// Parquet file that declares no type has an empty one, and a Parquet
+// pipeline that lists no column has the format's line alone. A key that
+// changes how a file is read is a further line here.
 func (p *Pipeline) ReadingSHA256() string {
 	var text strings.Builder
 	text.WriteString("format\t" + p.File.Format + "\n")
@@ -76,6 +79,9 @@ func (p *Pipeline) ReadingSHA256() string {
 			null = "null"
 		}
 		text.WriteString("column\t" + c.Name + "\t" + c.Type + "\t" + null + "\n")
+		if c.Optional {
+			text.WriteString("optional\t" + c.Name + "\n")
+		}
 	}
 	sum := sha256.Sum256([]byte(text.String()))
 	return hex.EncodeToString(sum[:])

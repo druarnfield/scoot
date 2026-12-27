@@ -10,7 +10,8 @@ import (
 
 // The rules of a pipeline that reads data files (file sources spec #394,
 // sections 4, 5, 7 and 18), as far as they are built: the files a pattern
-// picks, read as CSV, under full. What is not yet built is refused by name.
+// picks, read as CSV or as Parquet (parquet.go). What is not yet built is
+// refused by name.
 
 // fileKeys checks that a pipeline on a file source says what it reads with
 // files and format, and nothing else.
@@ -127,6 +128,10 @@ func (c check) fileColumns(pipeline *Pipeline) {
 	file := &pipeline.File
 	if !slices.Contains(builtFormats, file.Format) {
 		return // the format is reported, and says what its columns need
+	}
+	if file.Format == FormatParquet {
+		c.parquetColumns(pipeline)
+		return
 	}
 	switch {
 	case !file.seen["columns"]:

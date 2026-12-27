@@ -215,6 +215,7 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 			}
 		}
 	}
+	facts.compareFiles(ctx)
 	if facts.Input.Target.TableExists && facts.Input.Target.Managed {
 		if err := facts.readTarget(ctx, metadata, s.Target); err != nil {
 			return Facts{}, err
@@ -229,15 +230,19 @@ func Inspect(ctx context.Context, s Subject) (Facts, error) {
 // overrides are a pipeline's column overrides, in name order: each with the
 // type, the nullability or both that its entry gives. A pipeline that reads
 // data files has none: its columns are its whole table, and the source query
-// is given them.
+// is given them. Unless the files are Parquet, whose types are their own:
+// what an entry declares there is an override of its file's.
 func overrides(file project.PipelineFile) []definition.Override {
-	if file.Files != "" {
+	if file.Files != "" && file.Format != project.FormatParquet {
 		return nil
 	}
 	var out []definition.Override
 	for _, name := range slices.Sorted(maps.Keys(file.Columns)) {
 		entry := file.Columns[name]
 		o := definition.Override{Column: name}
+		if entry == nil || !entry.Has("type") && !entry.Has("nullable") {
+			continue // a Parquet column listed under its file's type
+		}
 		if entry.Has("type") {
 			o.Type = entry.Type
 		}
@@ -344,10 +349,42 @@ func (f *Facts) readLoadedFiles(ctx context.Context, records mssql.Executor, s S
 	return nil
 }
 
+// compareFiles reads the footers of a Parquet file set and compares them,
+// where the pipeline's columns are known only from its files (file sources
+// spec #394, section 9): the file set is the one the listing and the list of
+// loaded files decide. No row of a data file is read. What the footers say
+// is a fact, and so is one that cannot be read.
+func (f *Facts) compareFiles(ctx context.Context) {
+	files := f.Input.Source.Files
+	if files == nil || f.query == nil || !f.query.ComparesFiles() {
+		return
+	}
+	files.Parquet = &plan.ParquetFiles{}
+	if files.Unclear != nil || files.Unhashed != "" {
+		return // the decision stops at either, before it asks for a column
+	}
+	names := f.Input.FileSet().Names()
+	if len(names) == 0 {
+		files.Parquet.NoFile = true
+		return
+	}
+	compared, err := f.query.CompareFiles(ctx, names)
+	if err != nil {
+		files.Parquet.Unread = err.Error()
+		return
+	}
+	files.Parquet.Compared, files.Parquet.Bytes = compared.Files, compared.Bytes
+	if d := compared.Differ; d != nil {
+		files.Parquet.Differ = &plan.FilesDiffer{Column: d.Column, One: d.One, OneType: d.OneType, Other: d.Other, OtherType: d.OtherType}
+		return
+	}
+	f.Input.Source.Columns = f.query.Columns()
+}
+
 // filesOf is a pipeline's listing as a decision is made from it.
 func filesOf(p *project.Pipeline, found *extract.Listing) *plan.Files {
 	files := &plan.Files{
-		Pattern: p.File.Files, Parts: found.Parts, NoFilesOK: p.File.NoFiles == project.NoFilesOK, Under: found.Under,
+		Pattern: p.File.Files, Parts: found.Parts, NoFilesOK: p.File.NoFiles == project.NoFilesOK, Under: found.Under, Format: p.File.Format,
 		Listed: found.Listed, Matched: found.Matched, Hidden: found.Hidden, LeftOut: found.LeftOut, Ambiguous: found.Ambiguous,
 	}
 	for _, file := range found.FileSet {
@@ -417,7 +454,7 @@ func queryOf(p *project.Pipeline) extract.Query {
 	if p.ReadsFiles() {
 		files := &extract.Files{Pattern: p.File.Files, Except: p.File.Except, Format: p.File.Format}
 		for _, c := range p.FileColumns() {
-			files.Columns = append(files.Columns, extract.FileColumn{Name: c.Name, Type: c.Type, Nullable: c.Nullable})
+			files.Columns = append(files.Columns, extract.FileColumn{Name: c.Name, Type: c.Type, Nullable: c.Nullable, Optional: c.Optional})
 		}
 		return extract.Query{Files: files}
 	}

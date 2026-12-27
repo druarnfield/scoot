@@ -67,6 +67,10 @@ type Files struct {
 	// the names of its name parts, in its order.
 	Pattern string
 	Parts   []string
+	// Format is the format the pipeline declares, and Parquet what the
+	// footers of a Parquet file set said; nil where none was read.
+	Format  string
+	Parquet *ParquetFiles
 	// NoFilesOK says the pipeline declares no_files: ok.
 	NoFilesOK bool
 	// Under is the part of the root that was listed, as a name under it
@@ -407,6 +411,10 @@ type FileSet struct {
 	// not: a run records their listing as it is now, and loads nothing of
 	// them.
 	Relisted []File
+	// Compared is how many files of a Parquet file set had their footers
+	// read to compare their columns, and ComparedBytes their size.
+	Compared      int
+	ComparedBytes int64
 	// Hashed is how many matching files were read to tell whether they
 	// changed, and HashedBytes their sizes together.
 	Hashed      int
@@ -477,6 +485,9 @@ func (in Input) FileSet() *FileSet {
 	}
 	every := in.readsEveryFile()
 	set := &FileSet{Replaces: every || files.List == nil}
+	if p := files.Parquet; p != nil {
+		set.Compared, set.ComparedBytes = p.Compared, p.Bytes
+	}
 	for _, file := range files.Matching {
 		if file.SHA256 != "" {
 			set.Hashed++
@@ -640,6 +651,9 @@ func decide(in Input) Decision {
 	if d := unclearFiles(src); d.Block != nil {
 		return d
 	}
+	if d, stop := in.parquet(); stop {
+		return d
+	}
 	if d := noColumn(in); d.Block != nil {
 		return d
 	}
@@ -657,17 +671,18 @@ func decide(in Input) Decision {
 		// A statement's columns are what its schema block declares.
 		derive = definition.FromSSASStatement
 	case project.SourceLocal:
-		// A data file's columns are what the pipeline declares.
+		// A data file's columns are what the pipeline declares, and a
+		// Parquet file's what the file states.
 		derive = definition.FromFileColumns
+		if src.readsParquet() {
+			derive = src.fromParquetColumns
+		}
 	default:
 		panic(&project.UnnamedKindError{Switch: "the derivation of the target definition", Kind: kind})
 	}
 	def, err := derive(src.Columns)
-	switch {
-	case err != nil && src.readsFiles():
-		return blocked(engine.BlockRefusedType, "the columns of %s declare a type scoot cannot write: %v", in.Pipeline, err)
-	case err != nil:
-		return blocked(engine.BlockRefusedType, "%s has %v", src.Object, err)
+	if err != nil {
+		return in.refusedType(err)
 	}
 	takeFromTarget(in, def)
 	// A SQL Server query's code-page strings cannot be cast on the source.
@@ -693,6 +708,9 @@ func decide(in Input) Decision {
 			strings.Join(missing.Columns, ", "), src.Object)
 	case err != nil:
 		return blocked(engine.BlockOverrideColumnMissing, "the pipeline's columns cannot be applied to the extract of %s: %v", src.Object, err)
+	}
+	if d := in.untyped(def); d.Block != nil {
+		return d
 	}
 	// The one refusal an override lifts, so it is asked after them.
 	if err := def.CheckWidth(); err != nil {
