@@ -21,7 +21,6 @@ import (
 	"time"
 
 	"github.com/druarnfield/scoot/internal/conversion"
-	"github.com/druarnfield/scoot/internal/definition"
 	"github.com/druarnfield/scoot/internal/duck"
 	"github.com/druarnfield/scoot/internal/numtext"
 	"github.com/druarnfield/scoot/internal/sqltext"
@@ -53,6 +52,11 @@ type Column struct {
 	Position int
 	// Optional says that a file may lack the column, which is then NULL.
 	Optional bool
+
+	// AsWritten keeps each value of a CSV file as the file writes it, as
+	// text and with nothing converted: Type, Nullable and Keys then say
+	// nothing. A preview reads a file so.
+	AsWritten bool
 
 	// FileType is the type the files of a Parquet file set agreed on for a
 	// column that declares none, when their footers were compared: a file
@@ -118,6 +122,10 @@ type Read struct {
 	// FileFinished, when set, is told of each data file read to its end. It
 	// is called from another goroutine than Into's, one call at a time.
 	FileFinished func(Finished)
+	// FirstRecord, when set, is told the texts of each CSV file's first
+	// record, which is its header where it has one, before any column is
+	// looked for in it. It is called from another goroutine than Into's.
+	FirstRecord func(texts []string)
 }
 
 // MisfitError is the failure of a read some of whose values do not fit the
@@ -208,15 +216,13 @@ func (r Read) into(ctx context.Context, db *duck.DB, duckTable string) (int64, e
 	converted := make([]*conversion.Column, len(r.Columns))
 	selected := make([]string, len(r.Columns))
 	for i, c := range r.Columns {
-		column, err := conversion.NewColumn(conversion.Spec{Type: c.Type, NotNull: !c.Nullable, Keys: c.Keys, Block: r.Block})
+		column, err := conversion.NewColumn(c.spec(r.Block))
 		if err != nil {
 			return 0, fmt.Errorf("column %s: %w", c.Name, err)
 		}
-		// Validated, so it parses.
-		declared, _ := definition.ParseWritableType(c.Type)
 		converted[i], into[i] = column, handed(c.Name, column)
 		name := sqltext.DuckName(c.Name)
-		selected[i] = fmt.Sprintf("CAST(%s AS %s) AS %s", name, declared.DuckDB(), name)
+		selected[i] = fmt.Sprintf("CAST(%s AS %s) AS %s", name, c.staged(), name)
 	}
 	ofRows, err := r.rowColumns()
 	if err != nil {

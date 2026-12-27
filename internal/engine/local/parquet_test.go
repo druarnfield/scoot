@@ -510,7 +510,7 @@ func TestPreviewShowsAParquetFilesColumnsAgainstTheDeclaration(t *testing.T) {
 		"tags | tags | LIST | - | - | false | no SQL Server type",
 		"gone | - | - | - | - | false | not in the file",
 	})
-	if len(r.NotLoaded) != 1 || r.NotLoaded[0] != (engine.PreviewFileColumn{Name: "extra", Type: "STRING"}) {
+	if len(r.NotLoaded) != 1 || r.NotLoaded[0] != (engine.PreviewFileColumn{Name: "extra", Position: 4, Type: "STRING"}) {
 		t.Errorf("not loaded: %+v, want extra", r.NotLoaded)
 	}
 	sameLines(t, "a run would fail on", r.Problems, []string{

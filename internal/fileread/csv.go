@@ -283,6 +283,9 @@ func (r *csvReader) fileRecords(to *tablefunc.Batches, file DataFile) (int64, er
 // end of a header name nothing, so a record need not have them, unless a
 // column is found there by its position.
 func (r *csvReader) places(first []field) (places []int, width int, err error) {
+	if r.read.FirstRecord != nil {
+		r.read.FirstRecord(texts(first))
+	}
 	if r.read.CSV.NoHeader {
 		places, err = matchPlaces(r.read.Columns, len(first))
 		return places, len(first), err

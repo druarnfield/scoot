@@ -77,7 +77,11 @@ func (e *Engine) Preview(ctx context.Context, req engine.PreviewRequest) (result
 		return engine.PreviewResult{}, engine.Errorf(engine.CodePreviewRefused, "the source %s could not be connected to: %v", src.Name, err)
 	}
 	defer conn.Close()
-	shown, err := pipelinerun.PreviewFile(ctx, conn, pipeline, req.File, req.AllFiles)
+	most := -1
+	if req.MaxRecords > 0 {
+		most = int(req.MaxRecords)
+	}
+	shown, err := pipelinerun.PreviewFile(ctx, conn, pipeline, req.File, req.AllFiles, most)
 	var refused *pipelinerun.PreviewRefused
 	switch {
 	case ctx.Err() != nil:
@@ -103,13 +107,33 @@ func (e *Engine) Preview(ctx context.Context, req engine.PreviewRequest) (result
 		}
 		return &s
 	}
+	position := func(place int) *int64 {
+		if place == 0 {
+			return nil
+		}
+		at := int64(place)
+		return &at
+	}
 	for _, c := range shown.Columns {
 		result.Columns = append(result.Columns, engine.PreviewColumn{
-			Column: c.Name, Declared: text(c.Declared), Optional: c.Optional, InFile: text(c.InFile), FileType: text(c.FileType), LandsAs: text(c.LandsAs), Note: c.Note,
+			Column: c.Name, From: text(c.From), Declared: text(c.Declared), Optional: c.Optional, InFile: text(c.InFile), Position: position(c.Position),
+			FileType: text(c.FileType), LandsAs: text(c.LandsAs), Value: c.Value, Note: c.Note,
 		})
 	}
 	for _, c := range shown.NotLoaded {
-		result.NotLoaded = append(result.NotLoaded, engine.PreviewFileColumn{Name: c.Name, Type: c.Type})
+		result.NotLoaded = append(result.NotLoaded, engine.PreviewFileColumn{Name: c.Name, Position: int64(c.Position), Type: c.Type})
+	}
+	if records := shown.Records; records != nil {
+		result.Records = &engine.PreviewRecords{Count: records.Records, Shown: make([]engine.PreviewRecord, len(records.First))}
+		for i, record := range records.First {
+			values := make([]engine.PreviewValue, len(record.Values))
+			for j, v := range record.Values {
+				values[j] = engine.PreviewValue{
+					Column: shown.Columns[j].Name, InFile: v.InFile, Became: v.Became, Rounded: v.Rounded, TimeDropped: v.TimeDropped, Unfit: v.Misfit,
+				}
+			}
+			result.Records.Shown[i] = engine.PreviewRecord{Number: record.Number, Values: values}
+		}
 	}
 	if compared := shown.Compared; compared != nil {
 		result.Compared = &engine.PreviewCompared{Files: int64(compared.Files), Bytes: compared.Bytes}
