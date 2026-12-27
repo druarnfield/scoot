@@ -42,7 +42,7 @@ Leave the fake's functions out when you read a profile: `go tool pprof -ignore '
 
 ## Running a floor before a driver upgrade merges
 
-A workflow with only `workflow_dispatch` cannot be started until its file is on `main`, so both floor workflows also start on a push to `floor/**`, and on no other push. To measure a floor before a driver upgrade merges: push the branch as `floor/<name>` (`git push origin HEAD:floor/<name>`), run it twice (push again, or re-run the workflow), and delete the branch (`git push origin --delete floor/<name>`). Ratios compare within a job only, so the two runs are two attempts, not one result.
+A workflow with only `workflow_dispatch` cannot be started until its file is on `main`, so the floor workflows also start on a push to `floor/**`, and on no other push. To measure a floor before a driver upgrade merges: push the branch as `floor/<name>` (`git push origin HEAD:floor/<name>`), run it twice (push again, or re-run the workflow), and delete the branch (`git push origin --delete floor/<name>`). Ratios compare within a job only, so the two runs are two attempts, not one result.
 
 ## The Oracle read floor
 
@@ -103,3 +103,16 @@ It was measured before the SQL Server load cutover merged, and recorded on its t
 | Text, 2,000,000 rows | 1 | 1.08 | 0.90 |
 | Text | 4 | 1.06 | 0.89 |
 | Text | 8 | 0.89 | 0.84 |
+
+## The CSV read floor
+
+A CSV data file is read by scoot's own tokenizer and conversion (ADR 0025 as amended, ADR 0026): every field is text, and scoot makes of it the type the pipeline declares. The build is held to a floor, set as a ratio of that read to DuckDB's own typed read of the same file (file sources spec #394, section 26).
+
+- It is measured on a GitHub runner, not a development machine, by the workflow `CSV read floor`, which is started by hand (`gh workflow run "CSV read floor"`). No pull request runs it.
+- The measurement is `TestCSVReadFloor` in `internal/fileread`, run by `make test-csv-read-floor`, which needs no database. It writes a file of 3,000,000 rows and 20 columns of made-up orders: whole numbers, decimals, floats, dates, timestamps, yes-or-no values and text, some of it quoted or empty. `ROWS` is the file's rows, for a quick run on a smaller size (`make test-csv-read-floor ROWS=300000`).
+- DuckDB's side is `read_csv` into a table with every column's type declared and nothing sniffed. Scoot's side is `fileread.Read.Into`, which for one data file with no name part is what writes the extract table. Each read has a DuckDB of its own, and both must land the same values.
+- It measures the reader and the conversion, not the whole of an extract. Listing and fetching the file, hashing it (ADR 0020) and, for a file set or a pattern with a name part, moving each file's rows into the extract table are left out: none of them is the reader, and they would hide a change to it.
+- The file is read five times by each side, turn about. The figure is the middle one of the five rounds' ratios, scoot's time over DuckDB's.
+- The ratio depends on the runner's cores, since both reads use them all and not equally well: compare figures of one kind of runner alone.
+- A change to the tokenizer, to the conversion or to the table function, or a move of DuckDB, is a reason to measure it again.
+- #433, writing DuckDB's chunks directly, is expected to lower the ratio. The floor is to be measured again and tightened when it is built.
