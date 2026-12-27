@@ -57,6 +57,7 @@ var stateTables = map[string][]string{
 		"declaration_fingerprint", "source", "source_kind", "source_object", "total_rows",
 		"read_from", "read_to", "read_reason", "late_rows", "furthest_late",
 		"sweep_compared", "sweep_missing", "sweep_different", "sweep_not_at_source", "sweep_ranges", "sweep_ms",
+		"file_pattern", "files_listed", "files_matched", "files_read", "files_left_out", "rows_dropped",
 	},
 	"targets": {
 		"project", "target", "pipeline", "strategy", "group_by", "created_run_id", "last_success_run_id",

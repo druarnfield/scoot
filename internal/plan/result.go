@@ -91,6 +91,9 @@ func Entry(in Input, d Decision) engine.PipelinePlan {
 			Change: c.Change, Column: &column, From: side(c.From), To: side(c.To),
 		})
 	}
+	if d.Skip == nil {
+		entry.Files = in.Source.Files.result()
+	}
 	if d.Skip != nil {
 		entry.Outcome = engine.PlanSkipped
 		entry.Skip = &engine.Skip{Code: d.Skip.Code, Message: d.Skip.Message}
@@ -137,4 +140,17 @@ func spelled(declared []string, def *definition.Definition) []string {
 		return definition.Definition{}.Spelled(declared)
 	}
 	return def.Spelled(declared)
+}
+
+// result is the listing as a plan's document holds it; nil when there was
+// none. Every matching file is in the file set: nothing leaves one out yet.
+func (f *Files) result() *engine.PlanFiles {
+	if f == nil {
+		return nil
+	}
+	out := &engine.PlanFiles{Listed: int64(f.Listed), Matched: int64(len(f.FileSet)), FileSet: []engine.PlanFile{}}
+	for _, name := range f.FileSet {
+		out.FileSet = append(out.FileSet, engine.PlanFile{Name: name, Reason: engine.FileNew, NameParts: map[string]string{}})
+	}
+	return out
 }

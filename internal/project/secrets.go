@@ -21,6 +21,8 @@ func (s *Source) secrets() []Value[string] {
 		return []Value[string]{s.Oracle.Password}
 	case SourceSSAS:
 		return []Value[string]{s.SSAS.Password}
+	case SourceLocal: // a folder is reached with no secret
+		return nil
 	case "": // the file's type could not be read, so it declares nothing
 		return nil
 	}

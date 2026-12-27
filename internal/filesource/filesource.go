@@ -1,0 +1,149 @@
+// Package filesource is the driver interface of the file source kinds (file
+// sources spec #394, section 13): list the names under a prefix, each with
+// its size, its modified time and, where the kind has one, its ETag. A kind
+// whose files are not on this machine also fetches one; local opens by path.
+//
+// It is pure: it imports neither DuckDB nor a database driver, and reads no
+// data file's content. The driver of each remote kind is a package of its
+// own, the only importer of its library.
+package filesource
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+)
+
+// File is one data file as a listing gives it.
+type File struct {
+	// Name is the file's name under the root, with / between folders on
+	// every kind.
+	Name string
+	// Size is its size in bytes.
+	Size int64
+	// Modified is when it was last modified.
+	Modified time.Time
+	// ETag is an S3 object's; empty on any other kind.
+	ETag string
+}
+
+// Driver reaches the data files of one file source. Each kind has one.
+type Driver interface {
+	// Check lists the root once and reads nothing else: the error says
+	// which step failed.
+	Check(ctx context.Context) error
+	// List gives the data files whose names start with the prefix, in the
+	// order of their names, byte by byte. Without deep it leaves out the
+	// files of folders below the prefix's own. A folder that is not there
+	// holds no file; a root or a folder that cannot be listed is an error.
+	List(ctx context.Context, prefix string, deep bool) ([]File, error)
+}
+
+// LocalRoot is the driver of a local file source: a folder of this machine,
+// or of a share mounted on it. Its data files are read where they are.
+type LocalRoot struct{ root string }
+
+// Local is the driver of the local file source with this root.
+func Local(root string) *LocalRoot { return &LocalRoot{root: root} }
+
+// Path is where a data file is, by its name under the root.
+func (l *LocalRoot) Path(name string) string {
+	return filepath.Join(l.root, filepath.FromSlash(name))
+}
+
+// Check checks that the root exists, is a folder and can be listed.
+func (l *LocalRoot) Check(context.Context) error {
+	_, err := l.read(l.root)
+	return err
+}
+
+// read lists one folder. A folder under the root that is not there is
+// empty; the root has to be there.
+func (l *LocalRoot) read(folder string) ([]fs.DirEntry, error) {
+	isRoot := folder == l.root
+	called := "the folder " + folder
+	if isRoot {
+		called = "the root " + folder
+	}
+	info, err := os.Stat(folder)
+	switch {
+	case errors.Is(err, fs.ErrNotExist) && !isRoot:
+		// The root itself may be what is gone.
+		if _, err := l.read(l.root); err != nil {
+			return nil, err
+		}
+		return nil, nil
+	case errors.Is(err, fs.ErrNotExist):
+		return nil, fmt.Errorf("%s does not exist", called)
+	case err != nil:
+		return nil, fmt.Errorf("%s cannot be read: %w", called, cause(err))
+	case !info.IsDir() && isRoot:
+		return nil, fmt.Errorf("%s is not a folder", called)
+	case !info.IsDir():
+		return nil, nil
+	}
+	entries, err := os.ReadDir(folder)
+	if err != nil {
+		return nil, fmt.Errorf("%s cannot be listed: %w", called, cause(err))
+	}
+	return entries, nil
+}
+
+// cause is an error of the file system without the path it repeats.
+func cause(err error) error {
+	var in *fs.PathError
+	if errors.As(err, &in) {
+		return in.Err
+	}
+	return err
+}
+
+// List lists the files of the prefix's folder, and with deep of every folder
+// below it. A link is followed, and one that leads nowhere is not a file.
+func (l *LocalRoot) List(ctx context.Context, prefix string, deep bool) ([]File, error) {
+	folder := path.Dir(prefix + "x") // the folder part: "" lists the root
+	if folder == "." {
+		folder = ""
+	}
+	var out []File
+	if err := l.list(ctx, folder, prefix, deep, &out); err != nil {
+		return nil, err
+	}
+	slices.SortFunc(out, func(a, b File) int { return strings.Compare(a.Name, b.Name) })
+	return out, nil
+}
+
+func (l *LocalRoot) list(ctx context.Context, folder, prefix string, deep bool, out *[]File) error {
+	if err := ctx.Err(); err != nil {
+		return context.Cause(ctx)
+	}
+	entries, err := l.read(l.Path(folder))
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		name := path.Join(folder, entry.Name())
+		info, err := os.Stat(l.Path(name))
+		switch {
+		case err != nil:
+			continue // gone since it was listed, or a link that leads nowhere
+		case info.IsDir():
+			// A folder is on the way to the prefix, or under it.
+			if deep && (strings.HasPrefix(name+"/", prefix) || strings.HasPrefix(prefix, name+"/")) {
+				if err := l.list(ctx, name, prefix, deep, out); err != nil {
+					return err
+				}
+			}
+		case info.Mode().IsRegular() && strings.HasPrefix(name, prefix):
+			*out = append(*out, File{Name: name, Size: info.Size(), Modified: info.ModTime()})
+		}
+	}
+	return nil
+}

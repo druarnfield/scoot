@@ -41,7 +41,8 @@
       },
       "skip": null,
       "watermark": null,
-      "sweep": null
+      "sweep": null,
+      "files": null
     }
   ]
 }

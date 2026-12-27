@@ -1,6 +1,6 @@
 // Package extract is the one interface to a source, whatever its kind (ADR
-// 0012): Oracle, SQL Server and SSAS sources all sit behind it, and nothing
-// outside it tells them apart.
+// 0012): Oracle, SQL Server, SSAS and file sources all sit behind it, and
+// nothing outside it tells them apart.
 //
 // A source fills a named extract table and says how many rows it read; no
 // row crosses the interface. The order is the same for every kind: Connect,
@@ -32,13 +32,15 @@ import (
 	"github.com/druarnfield/scoot/internal/source"
 )
 
-// Query is a source query: a source object as written, or a statement as
-// written. The rest are extras, which a kind that has no use for them
-// ignores.
+// Query is a source query: a source object as written, a statement as
+// written, or the data files a pipeline picks and how it reads them. The
+// rest are extras, which a kind that has no use for them ignores.
 type Query struct {
-	// Exactly one of Object and Statement is set.
+	// Exactly one of Object, Statement and Files is set.
 	Object    string
 	Statement string
+	// Files is set by a pipeline that reads data files.
+	Files *Files
 	// Startable says the statement can be told where to start: an Oracle or a
 	// SQL Server source then sends it as the source of a SELECT, whether or not
 	// it is told, and opening one that cannot be sent so is an
@@ -87,6 +89,8 @@ type Progress struct {
 	// Retried is told of each failed attempt that is tried again, when it
 	// fails.
 	Retried func(Retry)
+	// FileFinished is told of each data file read to its end.
+	FileFinished func(FileRead)
 }
 
 // Chunk is one finished chunk of a read.

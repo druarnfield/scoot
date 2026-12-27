@@ -57,7 +57,8 @@
       "block": null,
       "skip": null,
       "watermark": null,
-      "sweep": null
+      "sweep": null,
+      "files": null
     },
     {
       "pipeline": "photos",
@@ -83,7 +84,8 @@
       },
       "skip": null,
       "watermark": null,
-      "sweep": null
+      "sweep": null,
+      "files": null
     },
     {
       "pipeline": "sales",
@@ -153,7 +155,8 @@
       "block": null,
       "skip": null,
       "watermark": null,
-      "sweep": null
+      "sweep": null,
+      "files": null
     },
     {
       "pipeline": "sales_old",
@@ -179,7 +182,8 @@
       },
       "skip": null,
       "watermark": null,
-      "sweep": null
+      "sweep": null,
+      "files": null
     },
     {
       "pipeline": "sales_shut",
@@ -205,7 +209,8 @@
       },
       "skip": null,
       "watermark": null,
-      "sweep": null
+      "sweep": null,
+      "files": null
     }
   ]
 }

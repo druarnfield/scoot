@@ -16,7 +16,7 @@ One principle sits under the rules below: a new engine compares only what the ol
 ## Rules for every change
 
 1. **The schema version is the only gate.** Every new kind of record and every new format raises it, even when no table changes.
-2. **Names stored as values are fixed.** The strategies (`full`, `append`, `group_replace`, `merge`) and the outcomes (`running`, `succeeded`, `failed`, `skipped`, `interrupted`) are never renamed: rows already written hold them. Nor are the source kinds (`oracle`, `sqlserver`, `ssas`) and `a query`, which stands in the place of a source object; the kind of load state, `watermark`; and the reasons a merge's read started where it did (`record`, `first_run`, `full_refresh`, `reread`, `watermark_missing`, `watermark_changed`, `column_added`, `no_value_recorded`, `no_watermark`). A new one may be added.
+2. **Names stored as values are fixed.** The strategies (`full`, `append`, `group_replace`, `merge`) and the outcomes (`running`, `succeeded`, `failed`, `skipped`, `interrupted`) are never renamed: rows already written hold them. Nor are the source kinds (`oracle`, `sqlserver`, `ssas`, `local`) and `a query`, which stands in the place of a source object; the kind of load state, `watermark`; and the reasons a merge's read started where it did (`record`, `first_run`, `full_refresh`, `reread`, `watermark_missing`, `watermark_changed`, `column_added`, `no_value_recorded`, `no_watermark`). A new one may be added.
 3. **An unchanged project never looks changed** because a new engine derives a setting differently.
 4. **There is no list of work an upgrade leaves pending.** A record is usable as it is, or a migration or a conversion on read makes it so.
 
@@ -52,8 +52,11 @@ A migration is a fixed list of T-SQL statements. `run` alone applies the missing
 | 2 | The records foundation (#265): what a pipeline run declares and reads, the definition history, the run record's indexes | Closed |
 | 3 | Merge past a watermark (#286): the load state, a merge's key, what it read and how late its rows were, whether a reread was asked for | Closed |
 | 4 | Sweep (#321): whether a sweep was asked for, on `runs`, and on `pipeline_runs` the rows compared, missing, different and no longer at the source, the number of ranges, and how long the key read and the comparison took | Closed |
+| 5 | File sources (#394): on `pipeline_runs` the file pattern, the files listed, matched, read and left out, and the rows dropped | Open |
 
-**Every one of them is closed,** so the next change to scoot's records starts migration 5, which is open until its own checksum is recorded.
+**Migration 5 is open** until its own checksum is recorded, so the changes the file sources work makes to scoot's records are added to it, and no build that holds it may run against a real environment.
+
+**Migration 5 adds columns only so far:** six that are nullable, all empty for a pipeline of any other source. It adds one name stored as a value, the source kind `local`. A pipeline that reads data files records an empty `source_object`, never `a query` and never NULL, so that `status` can tell it from a row whose engine was too old to record one.
 
 **Migration 4 adds columns only:** one with a default, six that are nullable. It builds no index, adds no kind and no format, and adds no name stored as a value. Its values only inform, so no run reads one back.
 

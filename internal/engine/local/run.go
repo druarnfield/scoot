@@ -776,6 +776,9 @@ func declarationOf(p *project.Project, pipeline *project.Pipeline) state.Declara
 		Source:      pipeline.File.Source, SourceKind: p.Source(pipeline.File.Source).Type,
 	}
 	switch {
+	case pipeline.ReadsFiles():
+		// It has no source object, and is never recorded as a query.
+		d.FilePattern = pipeline.File.Files
 	case pipeline.ReadsQuery():
 		d.SourceObject = state.SourceObjectQuery
 	case pipeline.File.Table != "":

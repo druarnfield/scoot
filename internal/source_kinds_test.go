@@ -104,6 +104,15 @@ var kindSamples = []kindSample{
 		query:   true,
 		column:  source.Column{Name: "Sales[Units]", Type: "xsd:long", Nullable: true}, landsAs: "bigint",
 	},
+	{
+		// A file source has no secret, and its root is its one value.
+		kind:    project.SourceLocal,
+		keys:    "root: {env: SRC_ROOT}\n",
+		misread: "SRC_ROOT",
+		reads:   "files: orders.csv\nformat: csv\ncolumns:\n  changed_on: date\n",
+		// The column is the pipeline's own declaration of it.
+		column: source.Column{Name: "changed_on", Type: "date", Nullable: true}, landsAs: "date",
+	},
 }
 
 func TestEverySwitchOverSourceKindServesEveryKind(t *testing.T) {

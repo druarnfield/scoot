@@ -44,7 +44,8 @@
         "reads_from": "2026-12-13 00:00:00.000000",
         "reason": "reread"
       },
-      "sweep": null
+      "sweep": null,
+      "files": null
     }
   ]
 }

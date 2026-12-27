@@ -320,7 +320,8 @@ Each pipeline run has its row and, when it failed or was interrupted, its error.
 | Line | JSON field | Shown for |
 |---|---|---|
 | `skip reason` | `skip_reason` | A skipped pipeline run |
-| `source` | `source`, `source_kind`, `source_object` | Every pipeline run: the source's name, its source kind, and the source object as the pipeline declares it. For a pipeline that reads a query it is `a query`: scoot does not look inside one for its tables |
+| `source` | `source`, `source_kind`, `source_object`, `file_pattern` | Every pipeline run: the source's name, its source kind, and the source object as the pipeline declares it. For a pipeline that reads a query it is `a query`: scoot does not look inside one for its tables. A pipeline that reads data files has no source object: `source_object` is empty, and the line ends with `files` and what the pipeline's `files` declares |
+| `files` | `files_listed`, `files_matched`, `files_read`, `files_left_out`, `rows_dropped` | A pipeline run that reads data files and got as far as listing them: how many matched, how many it read and how many it left out. `files_read` is there once the pipeline run succeeded. The JSON has also how many names the source listed |
 | `strategy` | `strategy`, `group_by` | Every pipeline run. Under group replace the grouping columns follow it |
 | `stages` | `extract_ms`, `check_ms`, `load_ms`, `apply_ms` | Each stage that finished. A failed pipeline run shows the stages before the one it failed in; one whose process died shows none |
 | `rows discarded` | `discarded` | A pipeline run that succeeded: `yes` when a later full run or a full refresh discarded what the target held. A first run, an append, a group replace and a merge discard nothing |
@@ -549,13 +550,23 @@ Tested: SQL Server 2019, in CI; a load table made and loaded through the driver,
 - **`plan` and a values statement.** A pipeline whose chunk values come from a values statement is not free for `plan`: it runs that statement to its end to get a first chunk value, under the time limit, though its header still says no source rows were read.
 - **A pipeline run is retried whole.** There is no resume by chunk: a retry under a run key reads every chunk again.
 
+## File sources
+
+- **`doctor`** checks that a `local` source's root exists, is a folder and can be listed (`source_connects`), and says which of the three failed. It opens no data file, so it says nothing of any.
+- **A root that is gone when a run starts** fails each pipeline that reads it with `source_unreachable`, as a database that is down does. A folder under the root that cannot be listed is `source_metadata_failed`.
+- **No matching file** fails the pipeline run with `no_matching_file`, and blocks it in `plan`. The message says how many names were listed, and under which folder. A name's case counts on every machine.
+- **Log lines.** Each data file read to its end logs `file_finished`, with the fields `file`, `rows`, `bytes` and `duration_ms`. It is logged for a file whose values did not fit too: the file was read to its end before the pipeline run failed.
+- **A failure found only by reading a file** is `extract_failed`: a header that lacks a listed column, a row with too many or too few fields, a value that does not fit its column's type. The target is untouched. The message names the data file and, for a value, its record, the value and the declared type; it can hold data from the file.
+- **`plan --format json`** has a `files` object on each pipeline, `null` for a pipeline of any other source: `listed` and `matched`, the counts `hidden`, `settling` and `loaded` of matching files a run would leave out, `fetched` with its `files` and `bytes`, and `file_set`, an entry for each data file a run would read with its `name`, its `reason` and its `name_parts`. A plan fetches and opens no data file.
+- **The record.** `source_kind` is `local`, `source_object` is empty, and `file_pattern` and the file counts are filled, as [`status --run`](#what-one-run-recorded) shows them.
+
 ## What you may rely on
 
 **Stable contracts** (fields and values may be added; none is renamed or removed without a new engine version: a minor version before 1.0 and a major one after, with the change listed in the release notes):
 
 - the **exit codes**: 0 did its job and found nothing bad (a `run` where every pipeline is skipped included); 1 did its job and reports a problem (a failed pipeline run, a blocked plan, a validation problem, a failed check); 2 could not do its job (a usage error or any engine error); 130 and 143 for SIGINT and SIGTERM. The highest applies;
 - the **`--format json`** documents of `plan`, `status`, `doctor` and `validate`;
-- the **JSON log lines** (`--log-format json` or `SCOOT_LOG_FORMAT=json`): the field names `time`, `level`, `msg`, `run_id`, `event`, and where they apply `pipeline`, `stage`, `rows`, `duration_ms`, `outcome`, `counts` (on the line that ends a run: `succeeded`, `failed`, `skipped`, `interrupted`, `not_started`), `error`, and every `event` value;
+- the **JSON log lines** (`--log-format json` or `SCOOT_LOG_FORMAT=json`): the field names `time`, `level`, `msg`, `run_id`, `event`, and where they apply `pipeline`, `stage`, `rows`, `duration_ms`, `file`, `bytes`, `outcome`, `counts` (on the line that ends a run: `succeeded`, `failed`, `skipped`, `interrupted`, `not_started`), `error`, and every `event` value;
 - every **code set**: block, skip, warning, action, error and check codes.
 
 A pipeline's error carries SQL Server's number in `sql_error_number` when SQL Server refused a statement, a bulk copy of the load included.
@@ -573,5 +584,7 @@ Secrets: before any line is written, on both streams, every occurrence of the va
 Every driver is compiled into scoot, so `doctor` always tries the environment and every source whose variables are set.
 
 For an SSAS source, `doctor` looks the instance up when the source names one, logs in and runs one fixed statement, `EVALUATE ROW("ok", 1)`. It never sends a pipeline's own statement. Its message says which step failed: the SQL Server Browser, the instance, the login or the database. A run that fails at the same step says the same.
+
+For a `local` file source, `doctor` checks that the root exists, is a folder and can be listed, and opens no data file.
 
 Scoot never creates a database: create each one a project writes to first. It creates the `_scoot` schema, and any schema a target needs when `create_schemas` is true.

@@ -68,7 +68,7 @@ type PipelinePlan struct {
 	// Source is the name of the source the pipeline reads.
 	Source string `json:"source"`
 	// SourceType is that source's type, as a source file writes it:
-	// sqlserver, oracle or ssas.
+	// sqlserver, oracle, ssas or local.
 	SourceType string `json:"source_type"`
 	// Target is the target as one three-part name.
 	Target   string `json:"target"`
@@ -110,7 +110,55 @@ type PipelinePlan struct {
 	// Sweep is what a sweep that was asked for would do to the pipeline; nil
 	// when none was, and when the pipeline is skipped or blocked.
 	Sweep *PlanSweep `json:"sweep"`
+	// Files is what a pipeline that reads data files found when it listed
+	// them; nil for any other source, when the pipeline is skipped, and
+	// when its source could not be listed.
+	Files *PlanFiles `json:"files"`
 }
+
+// PlanFiles is the listing a plan made for a pipeline that reads data
+// files, and the file set a run would read.
+type PlanFiles struct {
+	// Listed is how many names the source listed, and Matched how many of
+	// them match the file pattern.
+	Listed  int64 `json:"listed"`
+	Matched int64 `json:"matched"`
+	// Hidden, Settling and Loaded are the matching files a run would leave
+	// out: passed over as hidden, still within their settling time, and
+	// already loaded.
+	Hidden   int64 `json:"hidden"`
+	Settling int64 `json:"settling"`
+	Loaded   int64 `json:"loaded"`
+	// Fetched is what the plan fetched to decide.
+	Fetched PlanFetched `json:"fetched"`
+	// FileSet is every data file a run would read, in the order of their
+	// names.
+	FileSet []PlanFile `json:"file_set"`
+}
+
+// PlanFetched counts the data files a plan fetched, or read in place.
+type PlanFetched struct {
+	Files int64 `json:"files"`
+	Bytes int64 `json:"bytes"`
+}
+
+// PlanFile is one data file of a file set.
+type PlanFile struct {
+	// Name is the file's name under its source's root.
+	Name string `json:"name"`
+	// Reason is why a run would read it.
+	Reason FileReason `json:"reason"`
+	// NameParts are the values of the file pattern's name parts, by name.
+	NameParts map[string]string `json:"name_parts"`
+}
+
+// FileReason is why a data file is in a file set, from a closed set.
+type FileReason string
+
+const (
+	// FileNew is a matching file that is not a loaded file.
+	FileNew FileReason = "new"
+)
 
 // PlanSweep is what a sweep would do to one pipeline.
 type PlanSweep struct {

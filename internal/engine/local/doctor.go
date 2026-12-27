@@ -478,7 +478,7 @@ func (d *doctor) sources() {
 			d.check(engine.CheckSourceConnects, src.Name, false, "%v", err)
 			continue
 		}
-		d.check(engine.CheckSourceConnects, src.Name, true, "%s", noted("connected and answered a query", note))
+		d.check(engine.CheckSourceConnects, src.Name, true, "%s", noted(extract.Reached(src), note))
 	}
 }
 

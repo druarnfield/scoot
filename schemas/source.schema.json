@@ -292,6 +292,26 @@
       ],
       "title": "An SSAS source",
       "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "root": {
+          "$ref": "#/$defs/value_string"
+        },
+        "type": {
+          "enum": [
+            "local"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "root"
+      ],
+      "title": "A local file source",
+      "type": "object"
     }
   ],
   "title": "A source file, sources/<name>.yaml"
