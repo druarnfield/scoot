@@ -94,6 +94,7 @@ The fixtures the services mount are not read from the tree: `make databases` fir
 | `mssql2017` | SQL Server 2017: a source only | `127.0.0.1:11434` |
 | `oracle` | Oracle XE 21c: a source only | `127.0.0.1:11521`, and TCPS on `11524` |
 | `sftp` | OpenSSH's SFTP server (`atmoz/sftp`, by digest): a file source | `127.0.0.1:11222` |
+| `ftp-explicit`, `ftp-implicit`, `ftp-plain` | vsftpd (`delfer/alpine-ftp-server`, by digest) under explicit TLS, implicit TLS and none: a file source | `127.0.0.1:11021`, `11990` and `11121`, and the passive ports `11300` to `11329` |
 
 `mssql2017` presents a certificate that names `localhost`, `127.0.0.1` and `::1`, signed by a CA made for the tests; `mssql2019` keeps the nameless one SQL Server makes for itself at each start, which the tests of the certificate advice lean on. The certificate, its key, the CA files and the `mssql.conf` that names them are throwaway fixtures in `internal/testdb/testdata/mssql-tls/`, good until 2046; `make.sh` there makes them again.
 
@@ -101,11 +102,22 @@ An init script gives the `oracle` service's listener its TCPS address on the con
 
 The `sftp` service has one user, `drop`, who logs in with the containers' password or with one of three keys, and may write under `/upload` only. Its two host keys, the users' public keys, the clients' private keys and the drop-in that turns OpenSSH's per-source penalties off are throwaway fixtures in `internal/testdb/testdata/sftp/`; `make.sh` there makes them again. Without the drop-in, the tests' many refused logins from one address would have the server refuse that address for a while. Each test makes a folder of its own under `/upload` and removes it, through `internal/sftpsource/sftptest`. A container started before a host key was made again holds the old one: `make databases RECREATE=1` makes it anew.
 
-What goes wrong in a fetch is not tested against that container, which cannot stop at an exact byte. `internal/filesource/fakesource` is a file source in the test's own process: a `Server` holds files in memory, each `Connect` is a driver that passes the shared suite of the kinds (`internal/filesource/drivertest`), and `Fail` has a fetch be cut, stall, end short or end in an end-of-file error after so many bytes, with a hook that can change the files meanwhile. `internal/extract/fetch_faults_test.go` holds every rule of a fetch against it (the attempts, the silent minute, the count of the bytes, the second listing, the cancel, the free space), through `extract.OverDriver`, which only tests can call. They need DuckDB and no database, so the Windows job runs them. `internal/fetched` has the tests of the folder's lock, one of which kills a process that holds a folder; they run on Windows too.
+The three `ftp` services have one user, `drop`, with the containers' password, and present the certificate of `mssql2017`. They are seeded by a mount: each has `ftp/files/` of the fixtures directory (`SCOOT_TEST_FIXTURES`, by default `~/.cache/scoot-test`) as `files/` of its user's own folder, read-only, and `internal/ftpsource/ftptest` writes each test's files there, in a folder of the test's own that it removes. An FTP server tells its client which port to open for data, so the passive ports are published under the numbers they have inside, and each `DATABASE_SET` has a range of its own: `SCOOT_TEST_FTP_PASSIVE` is its first three digits, `113` for set 1 and `123` for set 2. vsftpd refuses a data connection that does not resume the TLS session of the control connection, and has no `MLSD`.
+
+`MLSD` is tested twice. On every run, against a server in the tests' own process, `ftptest.Fake`, which also gives the answers no container can be made to give: a listing line of no known form, a cut data connection, a greeting that is a refusal. And by hand, against another make of server, pure-ftpd, which is the opt-in service `ftp-mlsd` on `127.0.0.1:11221` (passive ports `11330` to `11339`); `make databases` does not start it and CI does not run it:
+
+```sh
+make databases-fixtures
+docker compose --profile ftp-mlsd up --detach --wait ftp-mlsd
+SCOOT_TEST_FTP_MLSD_PORT=11221 go test -count=1 -run MLSD ./internal/ftpsource
+docker compose --profile ftp-mlsd rm --stop --force ftp-mlsd
+```
+
+What goes wrong in a fetch is not tested against the `sftp` container, which cannot stop at an exact byte. `internal/filesource/fakesource` is a file source in the test's own process: a `Server` holds files in memory, each `Connect` is a driver that passes the shared suite of the kinds (`internal/filesource/drivertest`), and `Fail` has a fetch be cut, stall, end short or end in an end-of-file error after so many bytes, with a hook that can change the files meanwhile. `internal/extract/fetch_faults_test.go` holds every rule of a fetch against it (the attempts, the silent minute, the count of the bytes, the second listing, the cancel, the free space), through `extract.OverDriver`, which only tests can call. They need DuckDB and no database, so the Windows job runs them. `internal/fetched` has the tests of the folder's lock, one of which kills a process that holds a folder; they run on Windows too.
 
 Another service, `oracle-codepage`, is opt-in: an Oracle Free 26ai whose pluggable database `FREEPDB1` has the character set `WE8MSWIN1252`, on `127.0.0.1:11522`. `make databases` does not start it and CI does not run it. `make database-codepage` starts it, `make database-codepage-stop` stops it, and `make test-one-codepage` is `make test-one` with the Oracle tests reading it. Read `docs/agents/oracle-codepage.md` first.
 
-The ports are away from 1433 and 1521 so your own servers can keep those. Change one with `SCOOT_TEST_MSSQL_PORT`, `SCOOT_TEST_MSSQL2017_PORT`, `SCOOT_TEST_ORACLE_PORT`, `SCOOT_TEST_ORACLE_TCPS_PORT` or `SCOOT_TEST_SFTP_PORT`. The containers' password is a throwaway in the Makefile and the compose file; it guards nothing, because the containers hold only what the tests create.
+The ports are away from 1433 and 1521 so your own servers can keep those. Change one with `SCOOT_TEST_MSSQL_PORT`, `SCOOT_TEST_MSSQL2017_PORT`, `SCOOT_TEST_ORACLE_PORT`, `SCOOT_TEST_ORACLE_TCPS_PORT`, `SCOOT_TEST_SFTP_PORT`, `SCOOT_TEST_FTP_PORT`, `SCOOT_TEST_FTP_IMPLICIT_PORT` or `SCOOT_TEST_FTP_PLAIN_PORT`. The containers' password is a throwaway in the Makefile and the compose file; it guards nothing, because the containers hold only what the tests create.
 
 ## How a test finds a database
 
@@ -119,6 +131,8 @@ Through environment variables, read by `internal/testdb`. `make test-integration
 | `SCOOT_TEST_ORACLE_PASSWORD`, `_HOST`, `_PORT`, `_SERVICE`, `_USER` | port `11521`, service `XEPDB1`, user `system` | |
 | `SCOOT_TEST_ORACLE_TCPS_PORT` | | The same Oracle's TCPS port on `localhost`. Unset means it has none, and the TCPS tests skip. `make test-one-codepage` leaves it unset |
 | `SCOOT_TEST_SFTP_PORT`, `_HOST`, `_PASSWORD` | host `127.0.0.1` | The SFTP server's port. Unset means there is none, and the SFTP tests skip, whatever `SCOOT_TEST_REQUIRE_DATABASES` says: the dev servers and the Windows runner have none. `make` sets it for every run against the compose file's containers |
+| `SCOOT_TEST_FTP_PORT`, `SCOOT_TEST_FTP_IMPLICIT_PORT`, `SCOOT_TEST_FTP_PLAIN_PORT`, `SCOOT_TEST_FTP_HOST`, `SCOOT_TEST_FTP_PASSWORD` | host `127.0.0.1` | The FTP servers' ports. An unset one skips the tests of that server, as for SFTP. The tests write into `ftp/files/` of `SCOOT_TEST_FIXTURES`, which the servers must mount |
+| `SCOOT_TEST_FTP_MLSD_PORT` | | The port of the opt-in FTP server that has `MLSD`. No target sets it |
 | `SCOOT_TEST_REQUIRE_DATABASES` | | `1` makes all three databases required: a missing one fails the run instead of skipping tests |
 
 ### A second set of databases
