@@ -105,3 +105,74 @@ func TestEveryCodeOfTheEngineIsInASpec(t *testing.T) {
 		t.Errorf("found %d codes in internal/engine: the pattern no longer reads them", found)
 	}
 }
+
+// The records document lists every source kind that may stand in a stored
+// row, and for a file source what each kind writes as `host` in the record
+// beside the list of loaded files. A run compares that text, and another one
+// is a source that moved (`root_moved`): so a change to how a kind writes it
+// fails here, and is a new format once migration 5 is closed.
+func TestTheRecordsDocumentHasEverySourceKindAndTheHostItWrites(t *testing.T) {
+	const doc = "docs/maintainers/changing-the-records.md"
+	text := readDoc(t, doc)
+	names := regexp.MustCompile(`(?m)^2\. \*\*Names stored as values are fixed\.\*\*.*$`).FindString(text)
+	kinds := regexp.MustCompile(`(?m)^\s*Source\w+\s*=\s*"(\w+)"`).FindAllStringSubmatch(readDoc(t, "internal/project/schema.go"), -1)
+	if len(kinds) < 7 {
+		t.Fatalf("internal/project/schema.go gives the source kinds %v", kinds)
+	}
+	for _, k := range kinds {
+		holds(t, doc+", rule 2", names, "`"+k[1]+"`")
+	}
+	record := docSection(t, doc, "### The record beside the list, format 1")
+	for kind, host := range map[string]struct {
+		documented, file string
+		written          []string
+	}{
+		"local": {"| `local` | An empty string", "internal/extract/files.go", []string{"Address{Kind: project.SourceLocal, Root: cfg.Root}"}},
+		"sftp":  {"| `sftp`, `ftp` | `<host>:<port>`", "internal/extract/sftp.go", []string{`Address{Kind: project.SourceSFTP, Host: fmt.Sprintf("%s:%d", cfg.Host, cfg.Port), Root: cfg.Root}`}},
+		"ftp":   {"| `sftp`, `ftp` | `<host>:<port>`", "internal/extract/ftp.go", []string{`Address{Kind: project.SourceFTP, Host: fmt.Sprintf("%s:%d", cfg.Host, cfg.Port), Root: cfg.Root}`}},
+		"s3": {"| `s3` | `<bucket> in S3`", "internal/extract/s3.go", []string{
+			"Address{Kind: project.SourceS3, Host: s3Host(cfg), Root: cfg.Root}", `return cfg.Bucket + " in S3"`, `return cfg.Bucket + " at " + at.Host`,
+		}},
+	} {
+		holds(t, doc+", the record beside the list, "+kind, record, host.documented)
+		code := readDoc(t, host.file)
+		for _, w := range host.written {
+			if !strings.Contains(code, w) {
+				t.Errorf("%s: no longer has %q: what a %s source records as its host is fixed once migration 5 is closed (%s)", host.file, w, kind, doc)
+			}
+		}
+	}
+	holds(t, doc+", the record beside the list", record, "`<bucket> at <the endpoint's host>`")
+}
+
+// The columns migration 5 gives the run record are in the spec's table of
+// them, and in the records document.
+func TestEveryColumnOfMigration5IsInTheSpec(t *testing.T) {
+	migrations := readDoc(t, "internal/state/migrate.go")
+	at := strings.Index(migrations, "// 5: file sources")
+	if at < 0 {
+		t.Fatal("internal/state/migrate.go has no migration 5")
+	}
+	added := regexp.MustCompile("(?s)ALTER TABLE _scoot.pipeline_runs ADD(.*?)`").FindStringSubmatch(migrations[at:])
+	if added == nil {
+		t.Fatal("migration 5 adds no column to pipeline_runs")
+	}
+	columns := regexp.MustCompile(`(?m)^\s*([a-z_]+) \w+`).FindAllStringSubmatch(added[1], -1)
+	if len(columns) < 8 {
+		t.Fatalf("migration 5 adds the columns %v", columns)
+	}
+	section := docSection(t, fileSourcesSpec, "### 23. State schema")
+	for _, c := range columns {
+		holds(t, fileSourcesSpec+", section 23", section, "`"+c[1]+"`")
+	}
+}
+
+// What crosses the source interface beside the extract is in its ADR, and the
+// package's comment says the same (ADR 0012).
+func TestTheSourceInterfacesADRHasWhatADataFileIsAskedFor(t *testing.T) {
+	const adr = "docs/adr/0012-a-source-fills-the-extract-table.md"
+	holds(t, adr, readDoc(t, adr), "`HashFile`", "`CompareFiles`", "`HoldsRow`", "`ReadFiles`", "`MarkFiles`", "`FileRecords`", "`FileSheets`", "`DraftBook`")
+	comment, _, _ := strings.Cut(readDoc(t, "internal/extract/extract.go"), "\npackage extract\n")
+	says(t, "the comment of package extract", comment, "no\n// row crosses the interface", "A preview is the same read")
+	holds(t, "the comment of package extract", comment, "scoot preview and scoot suggest")
+}

@@ -16,7 +16,7 @@ One principle sits under the rules below: a new engine compares only what the ol
 ## Rules for every change
 
 1. **The schema version is the only gate.** Every new kind of record and every new format raises it, even when no table changes.
-2. **Names stored as values are fixed.** The strategies (`full`, `append`, `group_replace`, `merge`) and the outcomes (`running`, `succeeded`, `failed`, `skipped`, `interrupted`) are never renamed: rows already written hold them. Nor are the source kinds (`oracle`, `sqlserver`, `ssas`, `local`) and `a query`, which stands in the place of a source object; the kinds of load state, `watermark` and `loaded_files`; and the reasons a merge's read started where it did (`record`, `first_run`, `full_refresh`, `reread`, `watermark_missing`, `watermark_changed`, `column_added`, `no_value_recorded`, `no_watermark`). A new one may be added.
+2. **Names stored as values are fixed.** The strategies (`full`, `append`, `group_replace`, `merge`) and the outcomes (`running`, `succeeded`, `failed`, `skipped`, `interrupted`) are never renamed: rows already written hold them. Nor are the source kinds (`oracle`, `sqlserver`, `ssas`, `local`, `sftp`, `ftp`, `s3`) and `a query`, which stands in the place of a source object; the kinds of load state, `watermark` and `loaded_files`; and the reasons a merge's read started where it did (`record`, `first_run`, `full_refresh`, `reread`, `watermark_missing`, `watermark_changed`, `column_added`, `no_value_recorded`, `no_watermark`). A new one may be added.
 3. **An unchanged project never looks changed** because a new engine derives a setting differently.
 4. **There is no list of work an upgrade leaves pending.** A record is usable as it is, or a migration or a conversion on read makes it so.
 
@@ -56,7 +56,7 @@ A migration is a fixed list of T-SQL statements. `run` alone applies the missing
 
 **Migration 5 is open** until its own checksum is recorded, so the changes the file sources work makes to scoot's records are added to it, and no build that holds it may run against a real environment.
 
-**Migration 5 adds eight columns and a table so far, and lets `load_state.run_id` be NULL,** for a record that an operator wrote and no run did. The columns are nullable, all empty for a pipeline of any other source. `files_changed` and `files_group_read_again` are also empty beside a filled `files_read` where a reread read loaded files, which are neither. The table is [the list of loaded files](#the-list-of-loaded-files). It adds two names stored as values: the source kind `local` and the load state kind `loaded_files`, with its format 1. A pipeline that reads data files records an empty `source_object`, never `a query` and never NULL, so that `status` can tell it from a row whose engine was too old to record one.
+**Migration 5 adds eight columns and a table so far, and lets `load_state.run_id` be NULL,** for a record that an operator wrote and no run did. The columns are nullable, all empty for a pipeline of any other source. `files_changed` and `files_group_read_again` are also empty beside a filled `files_read` where a reread read loaded files, which are neither. The table is [the list of loaded files](#the-list-of-loaded-files). It adds five names stored as values: the source kinds `local`, `sftp`, `ftp` and `s3`, and the load state kind `loaded_files`, with its format 1. A pipeline that reads data files records an empty `source_object`, never `a query` and never NULL, so that `status` can tell it from a row whose engine was too old to record one.
 
 **Migration 4 adds columns only:** one with a default, six that are nullable. It builds no index, adds no kind and no format, and adds no name stored as a value. Its values only inform, so no run reads one back.
 
@@ -249,10 +249,18 @@ A document is one JSON object. The order of its keys and the white space mean no
 
 | Key | Holds |
 |---|---|
-| `kind` | The source's kind: `local` |
-| `host` | The host the files are on; an empty string for a `local` source, which has none |
-| `root` | The source's root, as it was resolved for the run |
+| `kind` | The source's kind: `local`, `sftp`, `ftp` or `s3` |
+| `host` | Where the root is, by kind: the table below |
+| `root` | The source's root, as it was resolved for the run. An `s3` source's has no `/` at its end, and is an empty string where the source gives none |
 | `reading` | The hash of how the files are read, as 64 lower-case hexadecimal characters |
+
+| `kind` | `host` | Example |
+|---|---|---|
+| `local` | An empty string: it has none | |
+| `sftp`, `ftp` | `<host>:<port>`, the host as the source has it, and the port always, also where it is the kind's own | `drop.example:22` |
+| `s3` | `<bucket> in S3` for a source with no `endpoint`, and `<bucket> at <the endpoint's host>` for any other, with the port where `endpoint` writes one. The scheme and the region are not in it | `example-archive in S3`, `example-archive at store.example:7070` |
+
+**The text of `host` is a value and not a message.** A run compares it whole, and a difference is a source that moved: the run warns (`root_moved`), hashes every matching file, and under `append` may stop. So a kind never comes to write it another way, the words `in S3` and `at` included, once migration 5 is closed.
 
 **The hash of how the files are read** is the SHA-256 of these lines, each ended by one LF and with one tab between its parts:
 
@@ -303,6 +311,7 @@ These run on every pull request:
 | `TestEveryFormatOfTheWatermarkIsStillRead`, `TestAWatermarkIsWrittenInTheFormatOfTheSavedDocuments` | The same two, for the watermark and each of its families |
 | `TestAMergeFromSQLServerRecordsItsWatermarkInFormat1`, `TestAMergeFromOracleRecordsItsWatermarkInFormat1` | What a merge really leaves in `load_state`, whole, for each family, a query and no value |
 | `TestEveryFormatOfTheRecordBesideTheListOfLoadedFilesIsStillRead`, `TestTheRecordBesideTheListIsWrittenInTheFormatOfTheSavedDocuments` | The same two, for the record beside the list of loaded files |
+| `TestTheRecordsDocumentHasEverySourceKindAndTheHostItWrites` | Every source kind is in rule 2, and what each kind of file source writes as `host` is as this document has it |
 | `TestTheListOfLoadedFilesKeepsANameExactlyAndIsATargetsOwn` | A file's name is compared exactly, and a target's list is its own |
 | `TestCrashAChangeOfTheLoadedFilesThatDiesBeforeItsCommitChangesNothing`, `TestCrashARunAndAMigrationMeetAChangeOfTheLoadedFiles` | A change of the list by an operator is whole or nothing, and neither a run of the target nor a migration comes between |
 | `TestPruningLeavesTheListOfLoadedFilesAlone` | The retention period does not touch the list |
