@@ -1346,7 +1346,7 @@ A run would fail:
 - **Each value of a row of data is shown as the sheet stores it and as it becomes,** by its cell: text in quotes, a number as stored with its number format beside it. In a text column what it becomes is [the number as shown](#the-number-as-shown), as a run loads it: `A5  10442 (0000000)  0010442`. A number in a row that is not data, and in the stored cells of a workbook with no columns declared, has what its cell shows beside its format, `46328 (mmm-yy, shown as "Nov-26")`, and none where scoot does not show it. A value filled down, a heading and the cell beside a label show the cell they came from, on a row above.
 - **Four marks:** `rounded`, `its time was dropped`, a cell formatted as a date whose stored number landed in a number column, and a cell whose format shows by the viewer's settings (Excel's short date, formats 14 and 22, and the long date and time of `[$-F800]` and `[$-F400]`).
 - **A value that does not fit is worded as a run words it,** and what a run would fail on is given last in the run's own words: a lost column, a table whose end is not found, values that do not fit, and a workbook that is damaged or over a limit, with the sheet's name beside the part's, or [encrypted and not opened](#an-encrypted-workbook). The rows are shown as far as the read got.
-- **`--records 20` shows the values of the first 20 rows of data** of the workbook. Every row is still said, the rows of data past them as `read, and past the rows shown`, and the whole workbook is still read and converted. Without it every value is shown.
+- **The values of the first 50 rows of data are shown,** counted over the workbook. `--records 20` shows those of the first 20, and `--all-records` of every one. Every other row is still said, whatever is shown: above the header, the header, dropped, a heading, blank, the end and below it, with rows next to each other that became the same as one line. The rows of data without their values are said as `read, and not among the rows shown`, the preview ends by saying how many are shown, and the whole workbook is still read and converted. Every value shown is held in memory, so `--all-records` of a long sheet takes time and memory.
 - **`--table` shows the table instead:** a line for each row of data with what its values became, what there is to say of any of them, and then the rows not read, by reason, with their row numbers. `--format json` holds both in one document, with or without it.
 
 ```
@@ -1387,7 +1387,7 @@ Sheet "Sales Nov-26": 10 rows hold a cell.
     row 4:  A4 "North"
     row 5:  A5 "S-0001"  B5 46328 (dd/mm/yyyy)  C5 12  D5 54.505000000000003  E5 "x"
 
-The first 4 rows that hold a cell are shown, of 10. --records shows more.
+The first 4 rows that hold a cell are shown, of 10. --records N shows the first N, and --all-records every one.
 
 scoot suggest branch_sales drafts the pipeline's excel block and columns from these cells, for you to check.
 ```
@@ -1466,7 +1466,7 @@ The comments in the draft say where a guess is weak: a column with no header, tw
 | `--range CELLS` | The cells to look in, as `B:J` or `B15:D28`, for a sheet with several tables. The draft declares it as `range`. |
 | `--header ROW` or `--header FIRST:LAST` | The header's row on the sheet, as `3`, or its first and last rows, as `3:4`, when the guess takes a title or a row of data for the header. |
 
-`--records N` shows the values of the first N rows of data in the preview, where 10 are shown without it, and `--table` shows the table, as on `scoot preview`. The guess is made from the first 1,000 rows of each sheet that hold a cell; the preview reads the whole workbook.
+The preview under the draft shows the values of the first 10 rows of data and of the last 5 of each sheet, so that a summary row at the foot of a long table is in sight: the draft drops a row only where it is told apart from data, and the foot is where a total that was not stands. `--records N` shows the first N in place of 10, `--all-records` every row, and `--table` shows the table, as on `scoot preview`. The guess is made from the first 1,000 rows of each sheet that hold a cell; the preview reads the whole workbook.
 
 **The draft's `source`, `target` and `strategy` are blank,** so `validate` refuses it as it stands, with one problem for each. Fill them in, and the draft is a pipeline file.
 
@@ -1507,7 +1507,7 @@ A run would fail:
 - **Each value is shown as the file has it, in quotes, and as it becomes.** `-` is a value that is not there, and `NULL` what becomes of it. A value over 60 characters is cut; `--format json` has it whole.
 - **`rounded` marks a value with more digits than its type holds,** and `its time was dropped` a `date` whose text has a time other than midnight.
 - **A value that does not fit is worded as a run words it,** with the key to declare where one would have made it fit. A malformed record is reported as a run reports it, and no record is then shown.
-- **`--records 20` shows the first 20 records.** The whole file is still read, and what a run would fail on is still reported for all of it. Give it for a large file: without it every record is shown.
+- **The first 50 records are shown.** `--records 20` shows the first 20, and `--all-records` every one. The whole file is still read, and what a run would fail on is still reported for all of it. Every record shown is held in memory, so `--all-records` of a large file takes time and memory.
 
 ### Parquet files
 

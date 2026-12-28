@@ -12,10 +12,15 @@ import (
 	"github.com/druarnfield/scoot/internal/engine"
 )
 
-// suggestRecords is how many rows of data the preview under a draft shows
-// with their values unless --records says: enough to check a guess by, and
-// every row is still said.
-const suggestRecords = 10
+// SuggestRecords and SuggestLastRecords are how many of the first and of
+// the last rows of data of each sheet the preview under a draft shows with
+// their values unless --records or --all-records says: enough to check a
+// guess by, with a summary row at the foot of a long table in sight. Every
+// row is still said.
+const (
+	SuggestRecords     = 10
+	SuggestLastRecords = 5
+)
 
 // The last row a sheet can have.
 const lastSheetRow = 1 << 20
@@ -28,13 +33,13 @@ func (a App) suggestCommand(ctx context.Context, args []string) (int, error) {
 	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
 		return 0, usageError("suggest needs the name of a pipeline that reads workbooks, or the path of a workbook: scoot suggest PIPELINE|FILE")
 	}
-	req := engine.SuggestRequest{Of: args[0], ProjectDir: ".", MaxRecords: suggestRecords}
+	req := engine.SuggestRequest{Of: args[0], ProjectDir: ".", MaxRecords: SuggestRecords, LastRecords: SuggestLastRecords}
 	format, header, records := formatText, "", ""
-	var table bool
+	var table, allRecords bool
 	var log logOptions
 	err := log.add(flags{
 		"--project-dir": &req.ProjectDir, "--sheet": &req.Sheet, "--range": &req.Range, "--header": &header,
-		"--records": &records, "--table": &table, "--format": &format,
+		"--records": &records, "--all-records": &allRecords, "--table": &table, "--format": &format,
 	}).parse("suggest", args[1:])
 	if err == nil {
 		err = a.applyLog(log)
@@ -45,10 +50,11 @@ func (a App) suggestCommand(ctx context.Context, args []string) (int, error) {
 	if format != formatText && format != formatJSON {
 		return 0, usageError(fmt.Sprintf("--format is %s or %s, found %q", formatText, formatJSON, format))
 	}
-	if records != "" {
-		if req.MaxRecords, err = strconv.ParseInt(records, 10, 32); err != nil || req.MaxRecords < 1 {
-			return 0, usageError(fmt.Sprintf("--records is a number of rows of data, 1 or more, found %q", records))
-		}
+	if req.MaxRecords, err = shownRecords(records, allRecords, SuggestRecords); err != nil {
+		return 0, err
+	}
+	if allRecords {
+		req.LastRecords = 0
 	}
 	if header != "" {
 		if req.HeaderFirst, req.HeaderLast, err = headerRows(header); err != nil {

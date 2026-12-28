@@ -39,7 +39,7 @@ func previewWorkbook(to *bufio.Writer, r engine.PreviewResult, table bool) {
 			shown, held = shown+int64(len(sheet.Rows)), held+sheet.RowsRead
 		}
 		if shown < held {
-			fmt.Fprintf(b, "\nThe first %s that hold a cell are shown, of %s. --records shows more.\n", numtext.Count(shown, "row"), numtext.Grouped(held))
+			fmt.Fprintf(b, "\nThe first %s that hold a cell are shown, of %s. --records N shows the first N, and --all-records every one.\n", numtext.Count(shown, "row"), numtext.Grouped(held))
 		}
 		fmt.Fprintf(b, "\nscoot suggest %s drafts the pipeline's excel block and columns from these cells, for you to check.\n", r.Pipeline)
 		return
@@ -55,6 +55,36 @@ func previewWorkbook(to *bufio.Writer, r engine.PreviewResult, table bool) {
 		} else {
 			sheetRows(b, sheet)
 		}
+	}
+	rowsShown(b, r.Sheets)
+}
+
+// rowsShown says how many rows of data are shown with their values, where
+// that is not every one, and how to see the rest.
+func rowsShown(b *bufio.Writer, sheets []engine.PreviewSheet) {
+	var first, last, read int64
+	for _, sheet := range sheets {
+		read += sheet.RowsRead
+		gap := false
+		for _, row := range sheet.Rows {
+			switch {
+			case row.What != engine.PreviewRowRead:
+			case !row.ValuesShown:
+				gap = true
+			case gap:
+				last++
+			default:
+				first++
+			}
+		}
+	}
+	const more = "--records N shows the first N, and --all-records every one."
+	switch {
+	case first+last >= read:
+	case last == 0:
+		fmt.Fprintf(b, "\nThe values of the first %s of data are shown, of %s. %s\n", numtext.Count(first, "row"), numtext.Grouped(read), more)
+	default:
+		fmt.Fprintf(b, "\nThe values of the first %s and the last %s of the %s of data are shown. %s\n", numtext.Grouped(first), numtext.Grouped(last), numtext.Count(read, "row"), more)
 	}
 }
 
@@ -290,7 +320,7 @@ func sheetRows(b *bufio.Writer, sheet engine.PreviewSheet) {
 			}
 			fmt.Fprintln(b, line)
 		case !row.ValuesShown:
-			fmt.Fprintf(b, "    %s: read, and past the rows shown\n", rows)
+			fmt.Fprintf(b, "    %s: read, and not among the rows shown\n", rows)
 		default:
 			fmt.Fprintf(b, "    %s: read\n", rows)
 			w := tabwriter.NewWriter(b, 0, 0, 2, ' ', 0)
@@ -317,7 +347,7 @@ func sheetTable(b *bufio.Writer, sheet engine.PreviewSheet) {
 	}
 	var reasons []reason
 	var notes []string
-	past := int64(0)
+	past, gap := int64(0), false
 	w := tabwriter.NewWriter(b, 0, 0, 2, ' ', 0)
 	headed := false
 	for _, row := range sheet.Rows {
@@ -341,6 +371,7 @@ func sheetTable(b *bufio.Writer, sheet engine.PreviewSheet) {
 			reasons[at].rows = append(reasons[at].rows, strings.TrimPrefix(strings.TrimPrefix(rowsText(row.Row, row.Last), "rows "), "row "))
 		case !row.ValuesShown:
 			past += row.Last - row.Row + 1
+			gap = headed
 		default:
 			if !headed {
 				headed = true
@@ -350,6 +381,11 @@ func sheetTable(b *bufio.Writer, sheet engine.PreviewSheet) {
 					line += "\t" + v.Column
 				}
 				fmt.Fprintln(w, line+"\t")
+			}
+			if gap {
+				// Rows of data that are not shown stand between these.
+				fmt.Fprint(w, "    ...\t\n")
+				gap = false
 			}
 			line := fmt.Sprintf("    %d", row.Row)
 			for _, v := range row.Values {
@@ -368,7 +404,7 @@ func sheetTable(b *bufio.Writer, sheet engine.PreviewSheet) {
 	}
 	w.Flush()
 	if past > 0 {
-		fmt.Fprintf(b, "    and %s of data past the rows shown\n", numtext.Count(past, "row"))
+		fmt.Fprintf(b, "    and %s of data not among the rows shown\n", numtext.Count(past, "row"))
 	}
 	for i, note := range notes {
 		if i == 0 {

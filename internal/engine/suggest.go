@@ -19,6 +19,9 @@ type SuggestRequest struct {
 	// MaxRecords is how many rows of data the preview shows with their
 	// values, 0 for every one.
 	MaxRecords int64 `json:"max_records"`
+	// LastRecords is how many of the last rows of data of each sheet the
+	// preview shows with their values too; 0 for none.
+	LastRecords int64 `json:"last_records"`
 }
 
 // SuggestResult is a draft declaration of one sheet table and what it

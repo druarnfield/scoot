@@ -18,6 +18,30 @@ import (
 // formatParquet is the format of a data file that states its columns' types.
 const formatParquet = "parquet"
 
+// PreviewRecords is how many rows of data scoot preview shows with their
+// values unless --records or --all-records says: the records of a CSV file,
+// the rows of data of a workbook, and of a workbook nothing is declared of
+// the rows that hold a cell. Every other row of a sheet is still said.
+const PreviewRecords = 50
+
+// shownRecords reads --records and --all-records: how many rows of data to
+// show, 0 for every one. usual is how many without either.
+func shownRecords(records string, all bool, usual int64) (int64, error) {
+	switch {
+	case records != "" && all:
+		return 0, usageError("--records and --all-records are not given together: one says how many rows of data to show, and the other shows every one")
+	case all:
+		return 0, nil
+	case records == "":
+		return usual, nil
+	}
+	most, err := strconv.ParseInt(records, 10, 32)
+	if err != nil || most < 1 {
+		return 0, usageError(fmt.Sprintf("--records is a number of records or of rows of data, 1 or more, found %q", records))
+	}
+	return most, nil
+}
+
 // previewCommand is `scoot preview PIPELINE`: what the pipeline would read
 // from one of its data files, against what it declares. It reads no
 // environment. Its result goes to stdout, as text or as one JSON document.
@@ -27,9 +51,9 @@ func (a App) previewCommand(ctx context.Context, args []string) (int, error) {
 	}
 	pipeline, args := args[0], args[1:]
 	projectDir, file, format, records := ".", "", formatText, ""
-	var allFiles, table bool
+	var allFiles, allRecords, table bool
 	var log logOptions
-	err := log.add(flags{"--project-dir": &projectDir, "--file": &file, "--all-files": &allFiles, "--table": &table, "--format": &format, "--records": &records}).parse("preview", args)
+	err := log.add(flags{"--project-dir": &projectDir, "--file": &file, "--all-files": &allFiles, "--table": &table, "--format": &format, "--records": &records, "--all-records": &allRecords}).parse("preview", args)
 	if err == nil {
 		err = a.applyLog(log)
 	}
@@ -39,11 +63,9 @@ func (a App) previewCommand(ctx context.Context, args []string) (int, error) {
 	if format != formatText && format != formatJSON {
 		return 0, usageError(fmt.Sprintf("--format is %s or %s, found %q", formatText, formatJSON, format))
 	}
-	var most int64
-	if records != "" {
-		if most, err = strconv.ParseInt(records, 10, 32); err != nil || most < 1 {
-			return 0, usageError(fmt.Sprintf("--records is a number of records, 1 or more, found %q", records))
-		}
+	most, err := shownRecords(records, allRecords, PreviewRecords)
+	if err != nil {
+		return 0, err
 	}
 	result, err := a.Engine(a.engineOptions()).Preview(ctx, engine.PreviewRequest{ProjectDir: projectDir, Pipeline: pipeline, File: file, AllFiles: allFiles, MaxRecords: most})
 	if err != nil {
@@ -191,6 +213,11 @@ func previewRecords(b *bufio.Writer, records engine.PreviewRecords) {
 		fmt.Fprintf(b, "\nIts %s,", numtext.Count(records.Count, "record"))
 	}
 	fmt.Fprint(b, " each value as the file has it and as it becomes:\n")
+	defer func() {
+		if int64(len(records.Shown)) < records.Count {
+			fmt.Fprint(b, "\n--records N shows the first N records, and --all-records every one.\n")
+		}
+	}()
 	for _, record := range records.Shown {
 		fmt.Fprintf(b, "\n  record %d\n", record.Number)
 		w := tabwriter.NewWriter(b, 0, 0, 2, ' ', 0)

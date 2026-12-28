@@ -92,7 +92,7 @@ func previewOf(ctx context.Context, conn *extract.Connection, pipeline *project.
 	if req.MaxRecords > 0 {
 		most = int(req.MaxRecords)
 	}
-	shown, err := pipelinerun.PreviewFile(ctx, conn, pipeline, req.File, req.AllFiles, most)
+	shown, err := pipelinerun.PreviewFile(ctx, conn, pipeline, req.File, req.AllFiles, most, int(max(req.LastRecords, 0)))
 	var refused *pipelinerun.PreviewRefused
 	switch {
 	case ctx.Err() != nil:

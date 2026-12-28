@@ -76,7 +76,7 @@ func drafted(problems ...string) engine.SuggestResult {
 func TestSuggestPrintsTheDraftAndThenItsPreview(t *testing.T) {
 	var req engine.SuggestRequest
 	r := runWith(suggestEngine{result: drafted(), request: &req}, "suggest", "sales", "--project-dir", "proj", "--sheet", "Sales*", "--range", "B:J", "--header", "3:4")
-	if want := (engine.SuggestRequest{ProjectDir: "proj", Of: "sales", Sheet: "Sales*", Range: "B:J", HeaderFirst: 3, HeaderLast: 4, MaxRecords: 10}); req != want {
+	if want := (engine.SuggestRequest{ProjectDir: "proj", Of: "sales", Sheet: "Sales*", Range: "B:J", HeaderFirst: 3, HeaderLast: 4, MaxRecords: 10, LastRecords: 5}); req != want {
 		t.Errorf("the engine was asked for %+v, want %+v", req, want)
 	}
 	want := salesDraft + `
@@ -99,7 +99,9 @@ Sheet "Sales": 2 rows of data read. The header is row 1. The table ends at row 3
     row 2: read
         shop   A2  "Kelso Street"  Kelso Street
         units  B2  12              12
-    row 3: read, and past the rows shown
+    row 3: read, and not among the rows shown
+
+The values of the first 1 row of data are shown, of 2. --records N shows the first N, and --all-records every one.
 `
 	if r.code != 0 || r.stdout != want || r.stderr != "" {
 		t.Errorf("exit %d, stderr %q, stdout:\n%s\nwant:\n%s", r.code, r.stderr, r.stdout, want)
@@ -109,7 +111,7 @@ Sheet "Sales": 2 rows of data read. The header is row 1. The table ends at row 3
 func TestSuggestTakesAHeaderOfOneRowOrOfSeveralAndAsManyRowsAsAsked(t *testing.T) {
 	var req engine.SuggestRequest
 	r := runWith(suggestEngine{result: drafted(), request: &req}, "suggest", "in/sales-11.xlsx", "--header", "3", "--records", "50", "--table")
-	if want := (engine.SuggestRequest{ProjectDir: ".", Of: "in/sales-11.xlsx", HeaderFirst: 3, HeaderLast: 3, MaxRecords: 50}); req != want || r.code != 0 {
+	if want := (engine.SuggestRequest{ProjectDir: ".", Of: "in/sales-11.xlsx", HeaderFirst: 3, HeaderLast: 3, MaxRecords: 50, LastRecords: 5}); req != want || r.code != 0 {
 		t.Errorf("exit %d; the engine was asked for %+v, want %+v", r.code, req, want)
 	}
 	if !strings.Contains(r.stdout, "  The table:\n") || strings.Contains(r.stdout, "Row by row") {

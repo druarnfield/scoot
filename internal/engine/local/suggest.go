@@ -236,7 +236,7 @@ func (e *Engine) Suggest(ctx context.Context, req engine.SuggestRequest) (result
 	if len(result.Unread) > 0 || pipeline == nil {
 		return result, nil
 	}
-	preview, err := previewOf(ctx, conn, pipeline, src.Name, engine.PreviewRequest{File: drafted.File, MaxRecords: req.MaxRecords})
+	preview, err := previewOf(ctx, conn, pipeline, src.Name, engine.PreviewRequest{File: drafted.File, MaxRecords: req.MaxRecords, LastRecords: req.LastRecords})
 	if err != nil {
 		return engine.SuggestResult{}, err
 	}

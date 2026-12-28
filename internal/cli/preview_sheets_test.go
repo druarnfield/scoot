@@ -129,9 +129,11 @@ Rows dropped, by rule: blank 1, heading 1, drop_rows: Total 2.
     row 9: dropped by drop_rows: Total:  A9 "Total"  C9 12 (#,##0)
     row 10: blank
     row 11: has no shop, which every_row_has asks of every row: a run fails:  C11 4
-    row 12: read, and past the rows shown
+    row 12: read, and not among the rows shown
     row 13: the end, by ends_at:  A13 "All shops"
     rows 14 to 20: below the end
+
+The values of the first 2 rows of data are shown, of 3. --records N shows the first N, and --all-records every one.
 
 A run would fail:
   the data file in/north/sales-2026.xlsx, sheet "Sales Nov 2026": row 11 has no shop
@@ -150,7 +152,7 @@ func TestPreviewWithTableShowsTheTableAndTheRowsNotReadByReason(t *testing.T) {
     ROW  area        shop          units         sold_on     code
     7    Area north  Kelso Street  46328         2026-11-02  NULL
     8    Area north  Kelso Street  does not fit  NULL        NULL
-    and 1 row of data past the rows shown
+    and 1 row of data not among the rows shown
 
   Of its values:
     units, row 7 (C7): the cell is formatted as a date, and its stored number landed
@@ -165,6 +167,8 @@ func TestPreviewWithTableShowsTheTableAndTheRowsNotReadByReason(t *testing.T) {
     has no shop, which every_row_has asks of every row: a run fails  row 11         C11 4
     the end, by ends_at                                              row 13         A13 "All shops"
     below the end                                                    rows 14 to 20
+
+The values of the first 2 rows of data are shown, of 3. --records N shows the first N, and --all-records every one.
 
 A run would fail:
   the data file in/north/sales-2026.xlsx, sheet "Sales Nov 2026": row 11 has no shop
@@ -204,7 +208,7 @@ Sheet "Old" (hidden), within B:E: 1 row holds a cell.
 
 Sheet "Chart": a chart sheet, which holds no cells.
 
-The first 2 rows that hold a cell are shown, of 41. --records shows more.
+The first 2 rows that hold a cell are shown, of 41. --records N shows the first N, and --all-records every one.
 
 scoot suggest sales drafts the pipeline's excel block and columns from these cells, for you to check.
 

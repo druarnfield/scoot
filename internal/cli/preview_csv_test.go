@@ -73,6 +73,8 @@ The first 2 of its 1,204 records, each value as the file has it and as it become
     net       "1,204"  does not fit  "1,204" is not a number; declare thousands_mark: ","
     day       -        NULL
 
+--records N shows the first N records, and --all-records every one.
+
 Only this file was read. --file names another.
 
 A run would fail:
@@ -122,7 +124,7 @@ func TestPreviewCutsALongValueInItsText(t *testing.T) {
 
 func TestPreviewTakesACountOfRecords(t *testing.T) {
 	for _, count := range []string{"0", "-1", "many", "1.5"} {
-		if r := runWith(previewEngine{}, "preview", "orders", "--records", count); r.code != cli.ExitFailed || !strings.Contains(r.stderr, "--records is a number of records, 1 or more") {
+		if r := runWith(previewEngine{}, "preview", "orders", "--records", count); r.code != cli.ExitFailed || !strings.Contains(r.stderr, "--records is a number of records or of rows of data, 1 or more") {
 			t.Errorf("--records %s: exit %d, %s", count, r.code, r.stderr)
 		}
 	}

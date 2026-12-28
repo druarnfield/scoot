@@ -66,17 +66,18 @@ const usage = `Usage:
                      them, such as a broken one that stops its pipeline. Each
                      is read once, to hash it, so that a later change to it
                      is noticed. A full refresh reads them all the same
-  scoot preview PIPELINE [--file NAME] [--records N] [--table] [--all-files]
-                [--project-dir DIR] [--format text|json] [LOG FLAGS]
+  scoot preview PIPELINE [--file NAME] [--records N|--all-records] [--table]
+                [--all-files] [--project-dir DIR] [--format text|json] [LOG FLAGS]
                      show what a pipeline would read from one of its data
                      files, against what it declares: the newest file that
                      matches, or the one --file names as scoot lists it. For
-                     CSV, its header and each record beside what it becomes,
-                     or with --records the first N of them. For a workbook,
-                     each sheet row by row with what became of each row, and
-                     the values of its rows of data, or with --records of
-                     the first N; --table shows the table instead, and the
-                     rows not read by reason. A workbook whose pipeline
+                     CSV, its header and its first 50 records, each beside
+                     what it becomes: --records shows the first N of them
+                     and --all-records every one. For a workbook, each sheet
+                     row by row with what became of each row, and the values
+                     of its first 50 rows of data, or as --records and
+                     --all-records say; --table shows the table instead, and
+                     the rows not read by reason. A workbook whose pipeline
                      lists no columns yet is shown as its stored cells, and
                      scoot suggest drafts them. For
                      Parquet, the file's columns and types, and with
@@ -84,7 +85,7 @@ const usage = `Usage:
                      It needs the pipeline's source and no environment, and
                      writes nothing
   scoot suggest PIPELINE|FILE [--sheet NAME] [--range CELLS]
-                [--header ROW|FIRST:LAST] [--records N] [--table]
+                [--header ROW|FIRST:LAST] [--records N|--all-records] [--table]
                 [--project-dir DIR] [--format text|json] [LOG FLAGS]
                      draft the declaration of a workbook's sheet table, for
                      you to check, and then preview what the draft reads.
@@ -97,9 +98,10 @@ const usage = `Usage:
                      first and last rows, as 3:4. The draft is a guess, the
                      only one scoot makes: its source, target and strategy
                      are blank, so validate refuses it as it stands. The
-                     preview shows the values of the first 10 rows of data,
-                     or of --records N, and with --table the table. It
-                     writes no file
+                     preview shows the values of the first 10 rows of data
+                     and of the last 5 of each sheet, or of the first
+                     --records N, or with --all-records of every row, and
+                     with --table the table. It writes no file
   scoot validate [--project-dir DIR] [--format text|json] [LOG FLAGS]
                      check the project's files without connecting to anything
   scoot doctor [--project-dir DIR] [--environment NAME] [--format text|json]

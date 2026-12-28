@@ -16,6 +16,10 @@ type PreviewRequest struct {
 	// for every one: of a workbook, how many rows of data are shown with
 	// their values. The whole file is read whatever is shown.
 	MaxRecords int64 `json:"max_records"`
+	// LastRecords is how many of the last rows of data of each sheet of a
+	// workbook are shown with their values too, beside the first MaxRecords;
+	// 0 for none. It says nothing of any other format.
+	LastRecords int64 `json:"last_records"`
 }
 
 // PreviewResult is what a pipeline would read from one of its data files,
