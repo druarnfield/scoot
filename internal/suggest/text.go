@@ -25,6 +25,8 @@ type Draft struct {
 type Written struct {
 	// Files is the pipeline's files key.
 	Files string
+	// Except are the pipeline's except patterns: the files it leaves out.
+	Except []string
 	// PasswordVar is the variable of the workbook's password; empty for a
 	// workbook that needs none.
 	PasswordVar string
@@ -50,7 +52,11 @@ func (d Draft) Text(w Written) string {
 		}
 	}
 	blank("source", w.Source)
-	fmt.Fprintf(&b, "files: %s\nformat: excel\nexcel:\n", quote(w.Files))
+	fmt.Fprintf(&b, "files: %s\n", quote(w.Files))
+	if len(w.Except) > 0 {
+		fmt.Fprintf(&b, "except: [%s]\n", quoteAll(w.Except))
+	}
+	b.WriteString("format: excel\nexcel:\n")
 	if w.PasswordVar != "" {
 		fmt.Fprintf(&b, "  password: {env: %s}\n", w.PasswordVar)
 	}

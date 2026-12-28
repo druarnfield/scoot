@@ -46,6 +46,12 @@ type drafting struct {
 // nothing of a sheet: what the workbook is found and opened by.
 func (d drafting) pipelineText() string {
 	text := fmt.Sprintf("source: %s\nfiles: %s\nformat: excel\ntarget: %s\nstrategy: %s\n", d.written.Source, strconv.Quote(d.written.Files), d.written.Target, d.written.Strategy)
+	for i, except := range d.written.Except {
+		if i == 0 {
+			text += "except:\n"
+		}
+		text += "  - " + strconv.Quote(except) + "\n"
+	}
 	if d.written.PasswordVar != "" {
 		text += "excel:\n  password: {env: " + d.written.PasswordVar + "}\n"
 	}
@@ -105,7 +111,7 @@ func ofWorkbook(of string) (drafting, error) {
 }
 
 // ofPipeline is the drafting of a pipeline of a project: its source, its
-// pattern and its password, whatever else its file declares or lacks.
+// pattern, what it leaves out and its password, whatever else its file declares or lacks.
 func (e *Engine) ofPipeline(req engine.SuggestRequest) (drafting, error) {
 	loaded, err := project.Load(req.ProjectDir)
 	if err != nil {
@@ -134,7 +140,7 @@ func (e *Engine) ofPipeline(req engine.SuggestRequest) (drafting, error) {
 	}
 	return drafting{
 		dir: req.ProjectDir, path: named.Path, name: named.Name,
-		written: suggest.Written{Files: named.File.Files, PasswordVar: named.WorkbookPasswordVar(), Source: named.File.Source, Target: target, Strategy: draftStrategy},
+		written: suggest.Written{Files: named.File.Files, Except: named.File.Except, PasswordVar: named.WorkbookPasswordVar(), Source: named.File.Source, Target: target, Strategy: draftStrategy},
 	}, nil
 }
 
