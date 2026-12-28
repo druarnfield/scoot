@@ -3,11 +3,12 @@ name: CSV read floor
 # The measurement of the CSV read floor (docs/maintainers/benchmarks.md):
 # scoot's read of a generated CSV file beside DuckDB's own typed read of it, on
 # a runner. Started by hand, before a change to the CSV read or the conversion
-# is merged; no pull request runs it. A push to a branch named floor/** starts
-# it too, since a workflow cannot be dispatched before its file is on main.
+# is merged; no pull request runs it. A push to a branch named csv-floor/**
+# starts it too, since a workflow cannot be dispatched before its file is on
+# main, and starts no other floor.
 on:
   push:
-    branches: ["floor/**"]
+    branches: ["csv-floor/**"]
   workflow_dispatch:
     inputs:
       rows:

@@ -16,7 +16,7 @@ One principle sits under the rules below: a new engine compares only what the ol
 ## Rules for every change
 
 1. **The schema version is the only gate.** Every new kind of record and every new format raises it, even when no table changes.
-2. **Names stored as values are fixed.** The strategies (`full`, `append`, `group_replace`, `merge`) and the outcomes (`running`, `succeeded`, `failed`, `skipped`, `interrupted`) are never renamed: rows already written hold them. Nor are the source kinds (`oracle`, `sqlserver`, `ssas`, `local`) and `a query`, which stands in the place of a source object; the kinds of load state, `watermark` and `loaded_files`; and the reasons a merge's read started where it did (`record`, `first_run`, `full_refresh`, `reread`, `watermark_missing`, `watermark_changed`, `column_added`, `no_value_recorded`, `no_watermark`, `new_files`). A new one may be added.
+2. **Names stored as values are fixed.** The strategies (`full`, `append`, `group_replace`, `merge`) and the outcomes (`running`, `succeeded`, `failed`, `skipped`, `interrupted`) are never renamed: rows already written hold them. Nor are the source kinds (`oracle`, `sqlserver`, `ssas`, `local`, `sftp`, `ftp`, `s3`) and `a query`, which stands in the place of a source object; the kinds of load state, `watermark` and `loaded_files`; and the reasons a merge's read started where it did (`record`, `first_run`, `full_refresh`, `reread`, `watermark_missing`, `watermark_changed`, `column_added`, `no_value_recorded`, `no_watermark`, `new_files`). A new one may be added.
 3. **An unchanged project never looks changed** because a new engine derives a setting differently.
 4. **There is no list of work an upgrade leaves pending.** A record is usable as it is, or a migration or a conversion on read makes it so.
 
@@ -56,7 +56,7 @@ A migration is a fixed list of T-SQL statements. `run` alone applies the missing
 
 **Migration 5 is open** until its own checksum is recorded, so the changes the file sources work makes to scoot's records are added to it, and no build that holds it may run against a real environment.
 
-**Migration 5 adds ten columns and a table so far, and lets `load_state.run_id` be NULL,** for a record that an operator wrote and no run did. The columns are nullable, all empty for a pipeline of any other source. `files_reread` counts the loaded files a reread read, which are neither changed nor read with their group, and `files_settling` those of `files_left_out` that were still settling or waited for one that was. Both were added while the migration was open, so no released engine recorded files without them, and neither has a line in `notRecorded`. Migration 5 also adds a reason for a merge's read, `new_files`, which a merge over data files records. The table is [the list of loaded files](#the-list-of-loaded-files). It adds two names stored as values: the source kind `local` and the load state kind `loaded_files`, with its format 1. A pipeline that reads data files records an empty `source_object`, never `a query` and never NULL, so that `status` can tell it from a row whose engine was too old to record one.
+**Migration 5 adds ten columns and a table so far, and lets `load_state.run_id` be NULL,** for a record that an operator wrote and no run did. The columns are nullable, all empty for a pipeline of any other source. `files_reread` counts the loaded files a reread read, which are neither changed nor read with their group, and `files_settling` those of `files_left_out` that were still settling or waited for one that was. Both were added while the migration was open, so no released engine recorded files without them, and neither has a line in `notRecorded`. Migration 5 also adds a reason for a merge's read, `new_files`, which a merge over data files records. The table is [the list of loaded files](#the-list-of-loaded-files). It adds five more names stored as values: the source kinds `local`, `sftp`, `ftp` and `s3`, and the load state kind `loaded_files`, with its format 1. A pipeline that reads data files records an empty `source_object`, never `a query` and never NULL, so that `status` can tell it from a row whose engine was too old to record one.
 
 **Migration 4 adds columns only:** one with a default, six that are nullable. It builds no index, adds no kind and no format, and adds no name stored as a value. Its values only inform, so no run reads one back.
 
@@ -226,20 +226,20 @@ A later format also needs a new schema version (rule 1), its own section here, a
 | Column | Holds |
 |---|---|
 | `project`, `target`, `file_name` | The key. `target` is the three-part name lower-cased. `file_name` is the name under the source's root, with `/` between folders |
-| `size_bytes`, `modified_at`, `etag` | The listing the file's bytes were read under. `modified_at` is in UTC, to 100 nanoseconds. `etag` is S3's alone |
+| `size_bytes`, `modified_at`, `etag` | The listing the file's bytes were read under. `modified_at` is in UTC, to 100 nanoseconds; from an `ftp` server without `MLSD`, which does not state its time zone, it is the server's time written as if it were UTC. `etag` is S3's alone |
 | `sha256` | Of the file's bytes, as 64 lower-case hexadecimal characters |
 | `rows_loaded` | The rows the file gave the extract |
 | `loaded_at`, `run_id`, `pipeline` | When, by SQL Server's clock in UTC, and by which pipeline run. The run may no longer be recorded. `run_id` is NULL for an accepted file, which no run loaded |
 | `accepted`, `accepted_by` | Whether an operator recorded the file without scoot loading it, and who: the SQL Server login and the client's host name, as `runs.invoked_by` has them. `rows_loaded` is then what scoot last loaded under the name, 0 if it never did |
 
 - **The names are data.** A later engine reads them as this one wrote them: relative to the root, compared exactly, case included. The column has the collation `Latin1_General_100_BIN2` whatever the database's is.
-- **A space at the end of a name is the one thing the key does not tell apart:** SQL Server compares two strings as if the shorter ended in spaces, under a binary collation too. `RecordLoadedFiles` (`internal/state/loaded_files.go`) compares the length as well, so that such a file never takes the place of another's row, and the key refuses its row.
+- **A space at the end of a name is the one thing the key does not tell apart:** SQL Server compares two strings as if the shorter ended in spaces, under a binary collation too. `RecordLoadedFiles` (`internal/state/loaded_files.go`) compares the length as well, so that such a file never takes the place of another's row, and the key refuses its row. A run no longer comes to that: it fails first over a matching file with such a name (`invalid_file_name`).
 - **The key can be wider than an index takes,** 1,700 bytes: SQL Server warns of that when the table is made, and refuses only a row whose project, target and name together are.
 - **A listing is compared as the list keeps it:** `source.ListingTime` cuts a modified time to 100 nanoseconds in UTC before it is written and before it is compared.
 - **An operator changes it outside a run,** with `scoot files forget` and `accept` (`internal/engine/local/files.go`): under the target's lock, with the version held first, in one transaction. Accepting into a target with no list writes the record beside it too, and deletes the rows an older list left. A file may be accepted before the target exists, so a list may stand for a target with no row in `targets`.
 - **It is never pruned.** Pruning deletes rows of the run record alone.
-- **A run that reads every matching file replaces a target's rows here,** as a `full` pipeline and a full refresh do, and so does the first run that finds no record beside the list. Any other adds a row for each file it read, and writes the new listing of a loaded file whose listing alone moved.
-- **A group replace run takes files out of it:** the loaded files that no longer match and whose group it read again, by name, in the commit that replaces the group (ADR 0022). It also takes out a loaded file of such a group that it left as still settling: its rows leave with the group, and with its record there a file that settles with the bytes it had would never be read again.
+- **A run that reads every matching file replaces a target's rows here,** as a `full` pipeline, a full refresh and a run into a target that was dropped do, and so does the first run that finds no record beside the list. Any other adds a row for each file it read, and writes the new listing of a loaded file whose listing alone moved.
+- **A group replace run takes files out of it:** the loaded files that no longer match and whose group it read again, by name, in the commit that replaces the group (ADR 0022). A group with a loaded file still settling is not read at all, so its files keep their records and its rows stay (`held_while_settling`).
 
 ### The record beside the list, format 1
 
@@ -249,10 +249,18 @@ A document is one JSON object. The order of its keys and the white space mean no
 
 | Key | Holds |
 |---|---|
-| `kind` | The source's kind: `local` |
-| `host` | The host the files are on; an empty string for a `local` source, which has none |
-| `root` | The source's root, as it was resolved for the run |
+| `kind` | The source's kind: `local`, `sftp`, `ftp` or `s3` |
+| `host` | Where the root is, by kind: the table below |
+| `root` | The source's root, as it was resolved for the run. An `s3` source's has no `/` at its end, and is an empty string where the source gives none |
 | `reading` | The hash of how the files are read, as 64 lower-case hexadecimal characters |
+
+| `kind` | `host` | Example |
+|---|---|---|
+| `local` | An empty string: it has none | |
+| `sftp`, `ftp` | `<host>:<port>`, the host as the source has it, and the port always, also where it is the kind's own | `drop.example:22` |
+| `s3` | `s3://<bucket>` for a source with no `endpoint`, and `<the endpoint's host>/<bucket>` for any other, with the port where `endpoint` writes one. The scheme of the endpoint and the region are not in it | `s3://example-archive`, `store.example:7070/example-archive` |
+
+**The text of `host` is a value and not a message.** A run compares it whole, and a difference is a source that moved: the run warns (`root_moved`), hashes every matching file, and under `append` may stop. So a kind never comes to write it another way once migration 5 is closed. It is an address and no sentence for that reason.
 
 **The hash of how the files are read** is the SHA-256 of these lines, each ended by one LF and with one tab between its parts:
 
@@ -303,6 +311,7 @@ These run on every pull request:
 | `TestEveryFormatOfTheWatermarkIsStillRead`, `TestAWatermarkIsWrittenInTheFormatOfTheSavedDocuments` | The same two, for the watermark and each of its families |
 | `TestAMergeFromSQLServerRecordsItsWatermarkInFormat1`, `TestAMergeFromOracleRecordsItsWatermarkInFormat1` | What a merge really leaves in `load_state`, whole, for each family, a query and no value |
 | `TestEveryFormatOfTheRecordBesideTheListOfLoadedFilesIsStillRead`, `TestTheRecordBesideTheListIsWrittenInTheFormatOfTheSavedDocuments` | The same two, for the record beside the list of loaded files |
+| `TestTheRecordsDocumentHasEverySourceKindAndTheHostItWrites` | Every source kind is in rule 2, and what each kind of file source writes as `host` is as this document has it |
 | `TestTheListOfLoadedFilesKeepsANameExactlyAndIsATargetsOwn` | A file's name is compared exactly, and a target's list is its own |
 | `TestCrashAChangeOfTheLoadedFilesThatDiesBeforeItsCommitChangesNothing`, `TestCrashARunAndAMigrationMeetAChangeOfTheLoadedFiles` | A change of the list by an operator is whole or nothing, and neither a run of the target nor a migration comes between |
 | `TestPruningLeavesTheListOfLoadedFilesAlone` | The retention period does not touch the list |

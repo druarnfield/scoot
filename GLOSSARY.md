@@ -84,16 +84,20 @@ _Avoid_: Glob, wildcard, selector (a selector picks pipelines)
 A named piece of a file pattern, or of the pattern that picks sheets, whose matched text is a value for the rows read. One in a file pattern is known before the data file is fetched; one in a sheet's name is not.
 _Avoid_: Capture, group (a group is what group replace replaces), partition
 
+**Listing**:
+What a file source says of the names under its root at the moment a run or a command looks: each data file's name, size and modified time and, on S3, its ETag. It is compared with what load state holds of a loaded file before any byte of the file is read.
+_Avoid_: Inventory, "index" for it (an index is a table's)
+
 **Matching file**:
 A data file that a pipeline's file pattern picks at the moment a run looks, and that the pipeline does not name as an exception. No matching file is not the same as an empty file set.
 _Avoid_: Candidate, "new file" (a matching file may have been loaded already)
 
 **File set**:
-The data files one pipeline run reads for its extract: the matching files, less any it leaves because they are loaded files or are still within their settling time. It can be empty though files match.
+The data files one pipeline run reads for its extract: the matching files, less any it leaves because they are loaded files, are still within their settling time, or wait for a loaded file that is. It can be empty though files match.
 _Avoid_: Batch, "the files" for either the matching files or the file set
 
 **Settling time**:
-How long a data file must have gone unmodified before a pipeline run reads it, where the pipeline declares one. A matching file still within it is left for a later run.
+How long a data file must have gone unmodified before a pipeline run reads it, where the pipeline declares one. A matching file still within it is left for a later run. A loaded file still within it holds back what a run would replace, its group or the whole target, and no file of that is read until it has settled.
 _Avoid_: Least age, minimum age, quiet period, delay
 
 **Loaded file**:
@@ -139,6 +143,18 @@ _Avoid_: "Table" alone, block (a plan is blocked), region (a time zone may be na
 **Blank cell**:
 A cell that shows nothing to a person looking at the sheet: one the workbook does not hold, or one that holds empty text or only spaces. A blank row is a row whose cells are all blank.
 _Avoid_: Null cell (NULL is what a row is loaded with; a blank cell is what the sheet holds)
+
+**Record**:
+One row of a CSV or a Parquet data file, numbered from 1 in its own file with the header not counted. In a CSV file it may run over several lines. A workbook has rows of a sheet, each under the number the sheet gives it.
+_Avoid_: Line (a quoted value may hold a line break); "record" alone for what scoot keeps (that is the run record, the target record or load state)
+
+**Preview**:
+What `scoot preview` shows a person of one data file against what its pipeline declares: each column with where it was found, each record or row with what became of it, and what a run would fail on. Nothing of it is loaded.
+_Avoid_: Dry run (`scoot files` has one, which says what a change to the loaded files would be), "plan" for it (a plan says what a run would do and shows no row)
+
+**Draft**:
+The text of a pipeline file that `scoot suggest` guesses from one workbook, for a person to check and finish. It is not a pipeline: its source, target and strategy are blank, and `validate` refuses it as it stands.
+_Avoid_: "Declaration" for it (a declaration is what an author has written), "suggestion" (the command suggests; what it prints is a draft)
 
 **Null word**:
 A text the author lists that stands for no value, such as `-` or `N/A`. A cell or field that reads as one is loaded as NULL, whatever its column's type.

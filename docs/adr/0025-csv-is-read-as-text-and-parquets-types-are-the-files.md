@@ -20,7 +20,7 @@ Turned down:
 ## Consequences
 
 - **A malformed CSV row fails the pipeline run** before the target is touched: too many or too few fields, an unterminated quote, a byte that is not in the encoding. The error names the data file and the record, counted as a `row_number` column counts it, since DuckDB's line number is wrong below a quoted line break. There is no CSV twin of Excel's `drop_rows`.
-- **The `csv:` keys each have a fixed default,** so leaving one out is not a guess: `delimiter` (`,`), `quote` (`"`), `escape` (the quote, doubled), `header_rows` (`1`; `0` reads by position), `skip_rows` (`0`), `encoding` (`utf-8`; `utf-16` and `latin-1` besides, since any other needs an extension) and `null_words` (none). Compression goes by the file's ending.
+- **The `csv:` keys each have a fixed default,** so leaving one out is not a guess: `delimiter` (`,`), `quote` (`"`), `escape` (the quote, doubled), `header_rows` (`1`; `0` reads by position), `skip_rows` (`0`), `encoding` (`utf-8`; `utf-16` and `latin-1` besides, since any other needs an extension) and `null_words` (none). Compression goes by the file's ending. *Added 29 December 2026, decided with the owner (#394):* `windows-1252` is a fourth encoding, which is what Excel on Windows saves a CSV file in. It needs no extension, since scoot decodes the text itself. `latin-1` stays strict, and its refusal names the other.
 - **An empty value with no quotes is NULL. A quoted empty value is empty text in a text column and NULL in any other.** Text lands as written, spaces kept, where Excel text is trimmed; a number or a date ignores the spaces around it.
 - **Empty fields beyond the last header are passed over,** as DuckDB does even in its strict mode. Blank lines are passed over, a byte-order mark is dropped, and LF and CRLF are both read. A file that mixes the two fails.
 - **`plan` fetches no data file to learn a CSV pipeline's target definition,** nor a Parquet pipeline's where every column is listed with a type. Otherwise it fetches the whole file set, since one file cannot show that the set agrees. A header that lacks a column is found by the run or by `preview`.
@@ -57,3 +57,9 @@ Turned down:
 - **Counting quotes to find where a range starts.** DuckDB takes a quote in the middle of an unquoted value as a character (`5" nail`), so an odd count does not mean a value is open.
 - **Finding where the ranges start in a pass of its own before any is tokenized,** as the spike did. It reads the file's bytes a second time. Each range is read once: it is followed, and then tokenized, from the same memory.
 - **Following DuckDB on two spaces before a quote.** It reads as a quirk of its reader and not as a rule, and a quoted line break in such a value would then end a record.
+
+## Amendment: what has been run on other writers' files
+
+*Added 28 December 2026. The last consequence of the decision says that nothing was run on a file written by Spark, pandas or pyarrow, or on Windows.*
+
+Files written by pyarrow and by pandas have since been loaded with the right types and values, INT96 timestamps among them: once, by hand, on #412. No test holds it, since the fixtures are written by the tests. The tests of the CSV and Parquet readers run on Windows in every full run. CSV files and a workbook are loaded by the `windows-amd64` binary in every full run, under `append` from a local root (`TestExeLoadsEachCSVFileOfAFolderOnce`, `TestExeLoadsAWorkbook`). Still not run: a file written by Spark, and a Parquet file read by that binary.

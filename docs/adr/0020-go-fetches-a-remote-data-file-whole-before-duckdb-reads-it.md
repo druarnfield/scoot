@@ -24,3 +24,12 @@ Reading the bytes as they arrive, with no copy, was turned down too. Parquet and
 - **Cancel is the context alone (ADR 0012).** The SFTP and FTP libraries take no context for a fetch, so scoot closes the connection under them.
 - **`plan` may fetch.** It needs the columns, so it fetches the files whose columns it needs and deletes them as a run does. Its line "no source rows were read" needs other words for a file source. How many files that takes is left to the ticket on CSV and Parquet (#346).
 - Nothing here has been run against an SFTP, FTP or S3 server.
+
+## Amendment: what reads the copy, and what has been run
+
+*Added 28 December 2026. The decision stands: Go fetches each remote data file whole, and the copy is what is read. These are facts of the build that the text above has otherwise, or had as not known.*
+
+- **DuckDB's built-in reader reads the copy of a Parquet file alone.** Scoot's own code reads a CSV file (ADR 0025 as amended) and a workbook (ADR 0027); excelize is not used. That a CSV file could now be read as its bytes arrive changes nothing here: the whole file set is still fetched first, for the reasons given.
+- **The fetch runs against an SFTP server, FTP servers and an S3-compatible store in every full run of the tests,** each in a container. It has not been run against S3 itself, nor against an IIS or appliance FTP server.
+- **The folder's lock is tested on Windows too,** a killed process included. It is not tested on a network file system.
+- **On Windows the folder is not kept from other accounts.** Scoot asks for a folder of its own account's, which Linux gives and Windows does not: there it has the permissions of the folder it is in. So where `SCOOT_TEMP_DIR` names a folder other accounts can read, they can read the copies while a run holds them.

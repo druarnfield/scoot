@@ -132,8 +132,12 @@ wallet: /certs/oracle-wallet
 |---|---|
 | `source` | Required; must match a file in `sources/` |
 | `table`, `query`, `query_file`, `files` | Exactly one. `table` is the source object; `query` is inline SQL; `query_file` is a path under `queries/` ending `.sql`; `files` is the data file a pipeline reads from a file source, and no other source takes it. See [Files](#files) |
-| `format` | Required with `files`, an error otherwise: `csv` |
+| `format` | Required with `files`, an error otherwise: `csv`, `parquet` or `excel` |
+| `except` | Optional, needs `files`: a list of patterns of data files to leave out. [Picking files by a pattern](#picking-files-by-a-pattern) |
+| `no_files` | Optional, needs `files`: `ok` has a pipeline run succeed when no file matches. Left out, the pipeline run fails |
+| `settled_for` | Optional, needs `files`: how long a file must have gone unmodified before it is read, such as `15m`. [A file still being written](#a-file-still-being-written) |
 | `csv` | Optional, `format: csv` only: how the files are written. [The csv block](#the-csv-block) |
+| `excel` | Required with `format: excel`, an error otherwise: which sheet is read and which of its rows are data. [How a workbook is read](#how-a-workbook-is-read) |
 | `target` | Required: `schema.table`, or `database.schema.table` used as written in every environment. A two-part name uses the environment's default database |
 | `strategy` | Required, no default: `full`, `append`, `group_replace` or `merge` |
 | `group_by` | Required for group replace, an error otherwise |
@@ -145,7 +149,7 @@ wallet: /certs/oracle-wallet
 | `protected` | Optional, default false |
 | `allow_empty` | Optional, default false; full only |
 | `clustered_index` | Optional ordered list of extract columns |
-| `columns` | Optional column overrides. For a pipeline that reads `files` it is required, and lists every column the pipeline loads |
+| `columns` | Optional [column overrides](#column-overrides). For a pipeline that reads `files` it is the list of every column loaded, and required: [Parquet files](#parquet-files) alone may leave it out |
 
 Each part of a target name is a letter or underscore followed by letters, digits and underscores. A table name starting `scoot_load_` is refused, and no two pipelines may share a target, ignoring case, in any environment.
 
@@ -776,7 +780,7 @@ root: /outgoing/orders
 - **The files are encrypted whenever the login is.** Under `explicit` and `implicit` alike each listing and each file comes over TLS, and each of those connections resumes the TLS session of the login, which some servers demand.
 - **The last four keys need TLS.** `validate` refuses each of them under `encrypt: disable`. It also refuses `certificate` or `host_name_in_certificate` beside `trust_server_certificate: true`, which checks the certificate against nothing.
 - **Passive mode only.** The server opens a port for each listing and each file, and scoot connects to it, on the address it reached the server at. A firewall must let scoot through to the server's passive ports as well as to `port`: where it does not, the login works, and listing the root fails with a message that names the port.
-- **A server without `MLSD` gives no time an age can be counted from.** `MLSD` is the listing whose times are to the second and in UTC. Without it scoot reads the older `LIST`, whose times are to the minute, or to the day once a file is about six months old, in a time zone the server does not state. Loading works all the same: a file whose listed time moves is fetched once and compared by its bytes. [`settled_for`](#a-file-still-being-written) does not: `plan` blocks the pipeline and a run fails with `settling_time_unknown`. `scoot doctor` says whether the server offers `MLSD`.
+- **A server without `MLSD` gives no time an age can be counted from.** `MLSD` is the listing whose times are to the second and in UTC. Without it scoot reads the older `LIST`, whose times are to the minute, or to the day once a file is about six months old, in a time zone the server does not state. Scoot records the time as if it were UTC, so `modified_at` in the list of loaded files is then the server's own clock and may be hours off. Loading works all the same: a file whose listed time moves is fetched once and compared by its bytes. [`settled_for`](#a-file-still-being-written) does not: `plan` blocks the pipeline and a run fails with `settling_time_unknown`. `scoot doctor` says whether the server offers `MLSD`.
 - **Only files are listed.** A link is passed over, to a file or to a folder, because a listing does not say what it leads to: write the pattern for the file itself. A line of a listing that scoot cannot read fails the pipeline run and is shown in the message, since a data file may be behind it.
 - **A name that starts with `.` may not be listed at all.** Many servers leave such names out unless they are set up to give them.
 - **Each data file is fetched whole before any is read,** as from an `sftp` source: [File sources](operations.md#file-sources) says where and how much room it takes.
@@ -796,6 +800,8 @@ region: eu-west-2
 access_key_id: {env: ARCHIVE_KEY_ID}
 secret_access_key: {env: ARCHIVE_SECRET}
 ```
+
+**This first form is not tested.** With `endpoint` left out it asks Amazon's S3 for the bucket in the host name. That form has never read a file, and nor has Amazon's S3 itself: every `s3` test that reads a file runs against Versity Gateway in a container, with `endpoint` set and `path_style: true`, as in the example below. Try yours with `scoot doctor` and `scoot preview` before you rely on it. [What is tested](operations.md#what-is-tested-of-file-sources).
 
 ```yaml
 # sources/store.yaml: a store of your own, by its URL
@@ -858,7 +864,7 @@ There is nothing else: no character classes, no list of alternatives and no regu
 - **A name part is a column of that name,** with no further line. It holds the text exactly as matched, as `nvarchar(450)`, and may be NULL by its definition. An entry under its name in `columns` gives it a type: see [File columns](#file-columns).
 - **A name the list of loaded files cannot hold fails the pipeline run** before anything is read, and blocks `plan` (`invalid_file_name`): a matching file whose name under the root is over 450 characters, ends in a space, or is not valid UTF-8. Rename the file, or leave it out with `except`.
 - **A name that fits in more than one way fails the pipeline run** and blocks `plan` (`ambiguous_file_name`), when the ways give a name part different texts. `sales-2026-10-north.csv` fits `sales-{month}-{region}.csv` as month `2026` and as month `2026-10`, and scoot picks neither. Write a tighter pattern, put the value in a folder's name, or leave the file out with `except`.
-- **`except` is a list of patterns without name parts.** A file that fits one is not a matching file.
+- **`except` is a list of patterns without name parts.** A file that fits one is not a matching file. So under `group_replace` a loaded file that `except` now leaves out leaves its group: its rows go from the target when the group is next read, and `plan` and the run warn first (`loaded_files_gone`).
 - **A wildcard or a name part never matches a name or folder that starts with `.` or `~$`,** such as the lock file Excel leaves beside an open workbook. A pattern that writes those characters out picks one: `.archive/*.csv`.
 - **No matching file fails the pipeline run** and blocks `plan` (`no_matching_file`): a mistyped pattern and a moved folder look the same as a quiet month. Where an empty folder is right, write `no_files: ok`, its one value. The pipeline run then succeeds, changes nothing and creates no target, whatever `allow_empty` says. A root or a folder that cannot be listed fails all the same, and so does a folder the pattern names before its first wildcard or name part that is not there (`source_metadata_failed`): `in/sales-*.csv` needs the folder `in`. An `s3` source cannot tell such a folder from an empty one, since a bucket has only names, and there it is `no_matching_file`, or a success under `no_files: ok`.
 - **Files are read in the order of their names,** byte by byte, so a capital letter comes before a small one.
@@ -942,6 +948,8 @@ A folder that gains a file a day needs nothing declared: under `strategy: append
 
 `strategy: merge` with a `key` reads the matching files that are not loaded files, as `append` does, and it reads a changed file again, whole. Each row replaces the target's row of its key, so a corrected file corrects its rows.
 
+**If two files may hold the same key, declare `duplicate_keys: newest` and a `watermark` from the start.** Without them one key in two files of one run fails the run. A pipeline that gets one file a day never meets that, and then a first load of a backlog, a run after some days without one, or a `--reread` reads many files at once and fails, though every daily run succeeds. The example declares both, with the day in the file's name as the watermark.
+
 ```yaml
 source: sales_share
 files: 'in/customers-{day}.csv'
@@ -957,7 +965,7 @@ columns:
   day: {type: date, format: yyyy-MM-dd}
 ```
 
-- **A changed file is read again whole,** with the new files of the run. The closing line counts changed files apart from new ones. A row the file no longer has stays in the target: a merge deletes nothing but the rows it replaces.
+- **A changed file is read again whole,** with the new files of the run. The closing line counts changed files apart from new ones. A row the file no longer has stays in the target, with no warning: a merge deletes nothing but the rows it replaces.
 - **Without `duplicate_keys: newest` the later read wins.** A changed file read again, or an old file that arrives late, puts its values over newer ones. `plan` and the run warn when a changed file is read again (`changed_file_read_again`), and the closing line says so too. And one key on two rows of one run's files fails the run, as for any merge: the message names the files the rows came from.
 - **`watermark` says how old a row is, and nothing else.** It is a column of the data, or a name part that is a date or a whole number; it holds a whole or exact number, a date, or a date and time without a time zone. Loaded files already limit what is read, so it starts no read: no value of it is recorded, `status` shows none, `overlap` is refused, and `--sweep` has no effect.
 - **Under `duplicate_keys: newest` a row from a data file never replaces a newer one.** Of the rows of one key in a run's files the one with the greatest watermark is loaded; two that tie for it fail the run. A row is left out when the target's row of its key has a greater value, and a row with an equal value replaces it, so a corrected file still corrects its own rows. The closing line counts the rows left out, those the target has a newer row of apart from the others. A row with no watermark value, or a date more than a day ahead of scoot's clock, fails the check, as for any merge that keeps the newest row. A date that comes from the file's name or the sheet's is the exception: a file named for a day still to come, a forecast or a period's end, loads, and its rows are the newest of their keys until a file of an equal or a later date has them. So a year mistyped in a file's name, `2062` say, keeps its rows as the newest of their keys until then.
@@ -984,7 +992,7 @@ columns:
 - **With no such column in `group_by`, every matching file is one group.** All of them are read when one is new or changed. Scoot cannot know what a column of the data, a sheet's name or a row's number holds before it reads the file, so those never decide what is read. For a folder that keeps years of files, put the period in the pattern and group by it.
 - **Group by the file's name to have a corrected file replace its own rows and no others:** `source_file: {from: file_name}` and `group_by: [source_file]`.
 - **With every grouping column from the file's name, a group becomes exactly what its files hold.** A file corrected to hold no row, only its header, takes its old rows out of the target: its name says which group they are in. The same commit records the file as loaded with 0 rows. An empty file delivered by mistake does that too, and the closing line counts the rows deleted. A CSV file with no byte in it fails the pipeline run instead, unless the pipeline declares that its files have no header.
-- **With any other column in `group_by`,** a column of the data or the sheet's name, what is replaced is each group present in what was read, as for [any group replace](#strategies). The rows of a value the files no longer hold stay. A loaded file that gave rows and holds none now brings no group, and scoot cannot know which groups its old rows are in: they stay, and `plan` and the run warn with the file's name (`loaded_files_empty`). `--full-refresh` takes them out, unless no matching file holds a row: it fails on an empty extract.
+- **With any other column in `group_by`,** a column of the data or the sheet's name, what is replaced is each group present in what was read, as for [any group replace](#strategies). The rows of a value the files no longer hold stay, with no warning. A loaded file that gave rows and holds none now brings no group, and scoot cannot know which groups its old rows are in: they stay, and `plan` and the run warn with the file's name (`loaded_files_empty`). `--full-refresh` takes them out, unless no matching file holds a row: it fails on an empty extract.
 - **A loaded file gone from the source leaves its group when the group is read again.** Until then its rows stay. When another file of the group is new or changed, the group becomes the files that match now, and the gone file leaves the list of loaded files in the same commit. `plan` and the run warn first (`loaded_files_gone`), with the number of files and of the rows they gave. So a supplier's folder that is emptied after each delivery does not suit a group that arrives in parts.
 - **An accepted file is read when its group is read again,** because it may stand for rows the target holds. `plan` and the run warn first (`accepted_files_read`). One that still cannot be read fails the pipeline run with the target untouched.
 - **After a change of the file pattern,** a loaded file whose name the new pattern does not read is in no group scoot can tell when a name part is in `group_by`. Its record stays in the list and there is no warning, also when a file under the new pattern replaces its rows. [`scoot files forget`](operations.md#loaded-files-by-hand) takes it out.
@@ -1157,7 +1165,7 @@ strategy: append
 | `header` | The column's header where it is not the column's name: a text, a pattern in Excel's wildcards, or a list of them for a header that changes from file to file |
 | `column` | The column's letter on the sheet, as Excel names it: `H`, `AB`. With `header`, or the column's name, both must hold, which tells two columns of one header apart. On a column whose header cell is empty, or under `header_rows: 0`, the letter alone finds it |
 | `optional: true` | A workbook whose header lacks the column still loads, and the column is NULL for its rows |
-| `fill_down: true` | A blank cell takes the value of the nearest row of data above it that has one, as a sheet that writes a group's name once is read |
+| `fill_down: true` | A blank cell takes the value of the nearest row of data above it that has one, as a sheet that writes a group's name once is read. A new value in a column clears those filled down to its right on the sheet: where a row starts a new region and its depot is blank, the depot is NULL and not the last region's |
 | `heading_in` | The column is no cell of its row: it is the heading above the row's block. A heading is a row whose only filled cell, among the listed columns, is in the column named here. With `like`, only a text that fits that pattern is a heading. Without it every such row is one, a row of data that lost its other cells too: it is counted as a heading and `every_row_has` is never asked of it, so give `like` wherever the headings have a shape |
 | `right_of` | The column is no cell of its row: it is the first filled cell to the right of the cell that reads like this text, in a row above the header. Every row of the sheet takes it |
 | `serials: false` | On a date or a time: no stored number of the column is a date serial, so a number is read only as digits under `formats`, or fails |
@@ -1194,7 +1202,7 @@ A cell holds a stored value of a kind, and scoot converts that, not what the cel
 | A formula | The value Excel saved with it, as any other cell. A formula with no saved value fails: open the workbook in Excel and save it |
 | Nothing | NULL |
 
-- **A null word is matched against a number as its plain digits,** so `null_words: ["0"]` makes a stored 0 NULL in every column. It is never matched against the number as shown: a 0 that an accounting format shows as `-` loads as the text `-` in a text column, and is not NULL where `-` is a null word.
+- **A null word is matched against a number as its plain digits,** so `null_words: ["0"]` makes a stored 0 NULL in every column. It is never matched against the number as shown: a 0 that an accounting format shows as `-` loads as the text `-` in a text column, and is not NULL where `-` is a null word. The words are the whole block's, and no column has null words of its own.
 - **A file that is no workbook fails the pipeline run,** and so does one that is cut short and an `.xls` or `.xlsb` file, each by name. The target is untouched.
 
 #### An encrypted workbook
@@ -1217,12 +1225,12 @@ export PAYROLL_WORKBOOK_PASSWORD='Harbour-Lane-26'
 ```
 
 - **The password is a secret, like a source's.** A literal is refused. `scoot validate` lists the variable with the project's others, `scoot doctor` checks that it is set (`env_var_set`), and its value is replaced with `***` in everything scoot prints. It is never written to scoot's records.
+- **The value is used to the byte.** A space or a line break at its end is part of the password, and the workbook then does not open. A secret read from a mounted file often ends in a line break: take it off where the variable is set.
 - **A run refuses the variable unset or empty before it reads anything,** as it does a source's: `the environment variable PAYROLL_WORKBOOK_PASSWORD must be set and not empty`. Only a selected pipeline's variable is needed.
 - **One password opens every workbook of the file set.** A workbook it does not open fails the pipeline run.
 - **A workbook that is not encrypted is read as it is,** with a password declared or without.
 - **With no `password`, scoot tries the fixed password Excel itself uses** for a workbook that is encrypted and opens without a prompt, which is what protecting a workbook's structure can leave. Such a workbook needs no key. A declared password that does not open a workbook is followed by that fixed password before the run fails, so a file set under one `password` may hold such a workbook too.
-- **The password is the variable's value to the byte,** as every secret is. A line break or a space at its end is part of it, and the workbook then does not open.
-- **Both of Excel's schemes are read:** the one Excel 2007 writes and the one every later Excel writes, Excel for Mac included. The workbook is decrypted in memory and never written to disk, so an encrypted workbook takes about twice its size in memory. One over 1 GiB is refused. Its rows are not written to disk either: a pipeline that declares `excel.password` is run, previewed and drafted with nothing spilled to `SCOOT_TEMP_DIR`, so its rows must fit in memory with the load, and a pipeline run they do not fit in fails with `extract_failed`, or at the stage that ran out, with a message that says to raise `SCOOT_MEMORY_LIMIT`. What the operating system writes to its swap is outside scoot.
+- **Both of Excel's schemes are read:** the one Excel 2007 writes and the one every later Excel writes, Excel for Mac included. The workbook is decrypted in memory and never written to disk, so an encrypted workbook takes about twice its size in memory. One over 1 GiB is refused. **Its rows are not written to disk either:** a pipeline that declares `excel.password` is run, previewed and drafted with nothing spilled to `SCOOT_TEMP_DIR`, so its rows must fit in memory with the load, and a pipeline run they do not fit in fails with `extract_failed`, or at the stage that ran out, with a message that says to raise `SCOOT_MEMORY_LIMIT`. What the operating system writes to its swap is outside scoot. A pipeline that declares no `password` and whose workbook opens with Excel's fixed one is run as any other: its rows may be spilled.
 - **Protecting a sheet or a workbook's structure is not encryption** where the workbook still opens without a password: it is read like any other.
 
 A workbook that does not open fails the pipeline run with `extract_failed`, and the target is untouched. There are four ways, each with its own sentence after the data file's name:
@@ -1263,7 +1271,8 @@ columns:
 - **A format the workbook defines itself is shown as its code is written,** even when the code is the one a built-in format has: a custom `mm-dd-yy` loads `11-02-26`. Only the built-in formats 14 and 22 are the short date of whoever opens the workbook.
 - **Padding and fill show nothing, and the text is trimmed.** The `_` and `*` of an accounting format add no character, so a cell that shows ` $1 ` loads `$1`.
 - **A format that hides the value loads empty text,** not NULL: a zero under `0;;;@`.
-- **A negative number that rounds to zero keeps its sign,** `-0.00`, and serial 60 of the 1900 date system shows `29/02/1900` under a date format, both as Excel shows them. A negative number under a date format fails, where Excel shows `########`.
+- **A negative number that rounds to zero keeps its sign,** `-0.00`, and serial 60 of the 1900 date system shows `29/02/1900` under a date format. A negative number under a date format fails, where Excel shows `########`.
+- **None of this has been compared with Excel itself yet:** the texts scoot is held to are Excel's as the authors of another library recorded them, and cases worked out by hand from the rules. [What is tested](operations.md#what-is-tested-of-file-sources). Look at a column of an unusual format with `scoot preview` before you rely on it.
 - **Only a number is shown through its format.** A cell of text loads its text, and TRUE or FALSE loads as that word.
 - **The texts of `drop_rows`, `ends_at`, `like` and `right_of` are matched against a cell of text, and against a boolean and an error as shown** (`TRUE`, `#N/A`), as a null word is, so `drop_rows: ["#N/A"]` drops a row that holds that error. They are not matched against a number or a date, which is not read as its cell shows it.
 - **[`scoot preview`](#preview-a-workbook) shows each number as a run would load it,** and marks a cell under Excel's short date, long date or time.
@@ -1571,7 +1580,7 @@ columns:
 - **`plan` reads the footers and no row.** When every listed column has a `type`, it reads no file at all, and then only a run meets a file that lacks a column. Otherwise it reads the footers of every file a run would read, and its header says how many files and bytes it read.
 - **`scoot preview <pipeline>` shows one file's columns and types beside what the pipeline declares:** the newest matching file, or the one `--file` names. [File columns](#file-columns) are marked as from the file, with what its name gives them. With `--all-files` it compares the footers of every matching file. It needs only the source: no environment is connected to, and nothing is written.
 
-Not established: files written by Spark have not been loaded, and scoot has not been run on Windows against Parquet files. Files written by DuckDB, pyarrow and pandas have.
+Not tested: a file written by Spark, and a Parquet file loaded by `scoot.exe`. Files written by DuckDB are read in the tests, on Windows too, and files written by pyarrow and pandas were loaded once, by hand. [What is tested of file sources](operations.md#what-is-tested-of-file-sources).
 
 ## Previewing and checking
 

@@ -3,7 +3,7 @@
 // nothing outside it tells them apart.
 //
 // A source fills a named extract table and says how many rows it read; no
-// row crosses the interface. The order is the same for every kind: Connect,
+// row that is loaded crosses the interface. The order is the same for every kind: Connect,
 // open a source query, which gives its columns, then extract from it or
 // close it. A plan is open, read the columns, close. Cancel is the context
 // alone.
@@ -18,9 +18,16 @@
 // its columns, and ranges of the start's column besides the rows from the
 // start. An SSAS source offers neither.
 //
-// Two things are left room for and not built. A preview is the same read
-// with a row limit, one more field of Options. Browsing what a source holds
-// is a capability a kind may lack.
+// A source query over data files may also be asked about its files before it
+// is extracted: their hashes, their footers, whether one gives a row, and to
+// read only some of them (files.go, parquet.go). And what one file holds may
+// be asked for as Go values, for scoot preview and scoot suggest to show a
+// person (preview.go): nothing of that is loaded. Any other source query
+// answers with an error.
+//
+// Two things are left room for and not built. A preview of a table or a
+// statement is the same read with a row limit, one more field of Options.
+// Browsing what a source holds is a capability a kind may lack.
 package extract
 
 import (
