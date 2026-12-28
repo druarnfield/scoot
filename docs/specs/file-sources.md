@@ -346,7 +346,7 @@ An entry is a type alone, `units: int`, or a map. *(The short form is the declar
 | `from`, `format` | file columns | Section 6 |
 | `fill_down`, `heading_in` with `like`, `right_of` | Excel | Section 10 |
 | `decimal_mark`, `thousands_mark`, `negative`, `symbols`, `percent`, `duration` | a number | Below |
-| `formats`, `serials`, `short_date` | a date or time; `short_date` a text column | Below |
+| `formats`, `serials`, `short_date` | a date or time; `short_date` a text column of a workbook | Below |
 | `yes`, `no` | `bit` | Lists that replace the whole set; given together |
 
 **A name matches its header** but for case, spaces, line breaks, `-` and `/`. Any other header is written out as `header:`. Its wildcards are Excel's: `*`, `?`, and `~` before either. The rule is the same for a CSV header and an Excel one.
@@ -365,7 +365,7 @@ An entry is a type alone, `units: int`, or a map. *(The short form is the declar
 
 - **Everything else needs a key:** `decimal_mark`, `thousands_mark` (groups of three only), `negative: [brackets, trailing_minus]`, `symbols`, `percent: true` (takes `15%` as 0.15, and still `0.15`), `duration: hours` (or `minutes`, `seconds`, `days`), and `formats:`, a list in the letters of T-SQL's `FORMAT()`.
 - **A value that fits two formats with different results fails.** The order of the list never decides. ISO text is taken beside declared `formats:` and counts under this rule.
-- **`decimal_mark`, `thousands_mark`, `negative`, `symbols`, `formats` and `short_date` may be given once in the `csv:` or `excel:` block.** A column's own key replaces the block's and does not add to it.
+- **`decimal_mark`, `thousands_mark`, `negative`, `symbols` and `formats` may be given once in the `csv:` or `excel:` block, and `short_date` may be given once in the `excel:` block alone (ADR 0029).** A column's own key replaces the block's and does not add to it.
 - **A null word is matched before anything else,** for every type, trimmed and ignoring case. A stored number is matched by its stored value in plain digits, never as shown. A null word cannot be empty text.
 - **Nothing is NULL but** a null word, a cell that is not there, an unquoted empty CSV value, and empty text or spaces in a column that is not text.
 - **The conversion is one piece of Go code for every format,** so a CSV field and an Excel cell of text cannot be read by two sets of rules. It is tested as a table of cases (Testing Decisions).

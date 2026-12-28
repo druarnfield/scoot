@@ -226,7 +226,7 @@ A later format also needs a new schema version (rule 1), its own section here, a
 | Column | Holds |
 |---|---|
 | `project`, `target`, `file_name` | The key. `target` is the three-part name lower-cased. `file_name` is the name under the source's root, with `/` between folders |
-| `size_bytes`, `modified_at`, `etag` | The listing the file's bytes were read under. `modified_at` is in UTC, to 100 nanoseconds. `etag` is S3's alone |
+| `size_bytes`, `modified_at`, `etag` | The listing the file's bytes were read under. `modified_at` is in UTC, to 100 nanoseconds; from an `ftp` server without `MLSD`, which does not state its time zone, it is the server's time written as if it were UTC. `etag` is S3's alone |
 | `sha256` | Of the file's bytes, as 64 lower-case hexadecimal characters |
 | `rows_loaded` | The rows the file gave the extract |
 | `loaded_at`, `run_id`, `pipeline` | When, by SQL Server's clock in UTC, and by which pipeline run. The run may no longer be recorded. `run_id` is NULL for an accepted file, which no run loaded |

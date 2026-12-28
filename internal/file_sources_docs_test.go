@@ -13,20 +13,30 @@ import (
 const fileSourcesSpec = "docs/specs/file-sources.md"
 
 // docSection is the part of a document from a heading to the next heading of
-// the same depth or a higher one.
+// the same depth or a higher one. A # in a block of code is no heading.
 func docSection(t *testing.T, path, heading string) string {
 	t.Helper()
-	text := readDoc(t, path)
-	at := strings.Index("\n"+text, "\n"+heading+"\n")
-	if at < 0 {
+	depth := strings.Index(heading, " ")
+	var out []string
+	inside, code := false, false
+	for _, line := range strings.Split(readDoc(t, path), "\n") {
+		if strings.HasPrefix(line, "```") {
+			code = !code
+		}
+		if marks := len(line) - len(strings.TrimLeft(line, "#")); !code && marks > 0 && strings.HasPrefix(line[marks:], " ") {
+			if inside && marks <= depth {
+				break
+			}
+			inside = inside || line == heading
+		}
+		if inside {
+			out = append(out, line)
+		}
+	}
+	if !inside {
 		t.Fatalf("%s has no heading %q", path, heading)
 	}
-	rest := text[at+len(heading):]
-	depth := len(heading) - len(strings.TrimLeft(heading, "#"))
-	if end := regexp.MustCompile(`(?m)^#{1,` + string(rune('0'+depth)) + `} `).FindStringIndex(rest); end != nil {
-		rest = rest[:end[0]]
-	}
-	return rest
+	return strings.Join(out, "\n")
 }
 
 func holds(t *testing.T, where, text string, words ...string) {
@@ -210,4 +220,29 @@ func TestTheGlossaryHasTheWordsOfAPreviewAndAListing(t *testing.T) {
 			t.Errorf("GLOSSARY.md has no entry for %s", term)
 		}
 	}
+}
+
+// The owner's rulings of 28 December 2026 on calls the build made: what each
+// guide says of one that stays as built.
+func TestTheGuidesSayTheCallsTheOwnerRuledToKeep(t *testing.T) {
+	const operations, authoring = "docs/operations.md", "docs/authoring.md"
+	holds(t, authoring+", picking files", docSection(t, authoring, "### Picking files by a pattern"),
+		"a loaded file that `except` now leaves out leaves its group", "its rows go")
+	merge := docSection(t, authoring, "### A merge over data files")
+	holds(t, authoring+", a merge", merge, "with no warning")
+	up, _, _ := strings.Cut(merge, "```yaml")
+	holds(t, authoring+", the start of a merge", up, "a first load of a backlog", "`--reread`", "though every daily run succeeds", "`duplicate_keys: newest`", "`watermark`")
+	holds(t, authoring+", groups", docSection(t, authoring, "### Groups of files"), "stay, with no warning")
+	holds(t, authoring+", an encrypted workbook", docSection(t, authoring, "#### An encrypted workbook"), "used to the byte", "line break")
+	ftp := docSection(t, authoring, "### An ftp source")
+	holds(t, authoring+", an ftp source", ftp, "as if it were UTC")
+	holds(t, operations, docSection(t, operations, "## File sources"),
+		"as if it were UTC",
+		"In a CSV file or a workbook the code is `extract_failed`, and in a Parquet file `check_failed`",
+	)
+	holds(t, authoring+", null words", docSection(t, authoring, "### How a workbook is read"), "never matched against the number as shown", "no column has null words of its own")
+
+	spec := docSection(t, fileSourcesSpec, "### 7. Columns, types and the conversion (ADRs 0025, 0026)")
+	says(t, fileSourcesSpec+", section 7", spec, "`formats` and `short_date` may be given once in the `csv:` or `excel:` block")
+	holds(t, fileSourcesSpec+", section 7", spec, "`short_date` may be given once in the `excel:` block alone (ADR 0029)")
 }
