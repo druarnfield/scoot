@@ -128,9 +128,10 @@ func (in Input) LoadedFilesEmpty(names []string) []engine.Warning {
 	if len(names) > 1 {
 		files, its = numtext.Count(len(names), "loaded file")+" hold", "their"
 	}
-	refresh := "--full-refresh takes them out"
+	// A full refresh fails on an empty extract, as a full pipeline does.
+	refresh := "--full-refresh takes them out where a matching file still holds a row, and fails on an empty extract where none does"
 	if in.Protected {
-		refresh = "--full-refresh takes them out, once protected is taken out of the pipeline"
+		refresh = "--full-refresh takes them out, once protected is taken out of the pipeline, where a matching file still holds a row: it fails on an empty extract where none does"
 	}
 	return []engine.Warning{{Code: engine.WarnLoadedFilesEmpty, Message: fmt.Sprintf(
 		"%s no row now: %s; %s groups by %s, and not every one of those comes from the file's name, so scoot cannot tell which groups the rows of %s old bytes are in: they may remain in %s, and %s",

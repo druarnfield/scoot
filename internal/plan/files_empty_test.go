@@ -43,14 +43,14 @@ func TestTheWarningOfLoadedFilesThatHoldNoRowNow(t *testing.T) {
 	in := weeklyOrders()
 	in.Source.Files.Empty = []string{"in/day-3.csv"}
 	const one = "1 loaded file holds no row now: in/day-3.csv; orders groups by order_no, and not every one of those comes from the file's name, " +
-		"so scoot cannot tell which groups the rows of its old bytes are in: they may remain in dw.stg.orders, and --full-refresh takes them out"
+		"so scoot cannot tell which groups the rows of its old bytes are in: they may remain in dw.stg.orders, and --full-refresh takes them out where a matching file still holds a row, and fails on an empty extract where none does"
 	if d := plan.Decide(in); len(d.Warnings) != 1 || d.Warnings[0].Code != engine.WarnLoadedFilesEmpty || d.Warnings[0].Message != one {
 		t.Errorf("the warning is\n  %+v\nwant\n  %s", d.Warnings, one)
 	}
 	in.Protected = true
 	w := in.LoadedFilesEmpty([]string{"in/day-3.csv", "in/day-4.csv"})
 	if len(w) != 1 || !strings.HasPrefix(w[0].Message, "2 loaded files hold no row now: in/day-3.csv, in/day-4.csv; ") ||
-		!strings.Contains(w[0].Message, "their old bytes") || !strings.HasSuffix(w[0].Message, "once protected is taken out of the pipeline") {
+		!strings.Contains(w[0].Message, "their old bytes") || !strings.HasSuffix(w[0].Message, "once protected is taken out of the pipeline, where a matching file still holds a row: it fails on an empty extract where none does") {
 		t.Errorf("the warning of two files of a protected pipeline is %+v", w)
 	}
 }

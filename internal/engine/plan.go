@@ -244,9 +244,15 @@ const (
 	// ReadNoValueRecorded: no row extracted so far had a value that could be
 	// the watermark.
 	ReadNoValueRecorded ReadReason = "no_value_recorded"
-	// ReadNoWatermark: the merge declares no watermark. No plan or run result
+	// ReadNoWatermark: the merge reads a table or a query and declares no
+	// watermark. No plan or run result
 	// says it, since neither has a watermark then; a pipeline run records it.
 	ReadNoWatermark ReadReason = "no_watermark"
+	// ReadNewFiles: the merge reads data files, and read those that are new
+	// or changed since its list of loaded files was written; none, when
+	// there was none. A merge over data files that made its target, was a
+	// full refresh or was asked for a reread records that reason instead.
+	ReadNewFiles ReadReason = "new_files"
 )
 
 // PlanOutcome is what a plan says of a pipeline, from a closed set.

@@ -338,6 +338,11 @@ func (r *run) stages(ctx context.Context) *failure {
 	}
 	if decision.ReadsNothing {
 		r.sayDecided(facts.Input, decision)
+		// A merge records why it read what it read, also when that is
+		// nothing.
+		if f := r.recordRead(ctx, decision); f != nil {
+			return f
+		}
 		return r.readNothing(ctx, control, facts, decision.Files)
 	}
 	if set := decision.Files; set != nil {
@@ -392,19 +397,8 @@ func (r *run) stages(ctx context.Context) *failure {
 	}()
 	r.sayDecided(facts.Input, decision)
 	// Recorded before a row is read, so that it stays however this ends.
-	if r.Pipeline.File.Strategy == project.StrategyMerge {
-		var from *string
-		reason := engine.ReadNoWatermark
-		switch w := decision.Watermark; {
-		case w != nil:
-			from, reason = w.From, w.Reason
-		case decision.Files != nil && r.Reread && !decision.FirstRun:
-			// Every matching file is read for it, loaded ones too.
-			reason = engine.ReadReread
-		}
-		if err := state.Read(ctx, state.WithLockWait(r.Environment, r.LockWait), r.RunID, r.Pipeline.Name, from, reason); err != nil {
-			return r.recordsFailure(err, "could not record what %s reads", r.Pipeline.Name)
-		}
+	if f := r.recordRead(ctx, decision); f != nil {
+		return f
 	}
 	if w := decision.Watermark; w != nil {
 		r.result.Watermark = &engine.RunWatermark{PlanWatermark: *w.Result()}
@@ -777,6 +771,35 @@ func (r *run) readNothing(ctx context.Context, control *mssql.Tx, facts Facts, s
 		return f
 	}
 	r.result.RowsExtracted, r.result.RowsInserted, r.result.RowsDeleted = &none, &none, &none
+	return nil
+}
+
+// recordRead records, for a merge, where its read starts and why. It is
+// written outside the control transaction, so that it stays however the
+// pipeline run ends.
+func (r *run) recordRead(ctx context.Context, decision plan.Decision) *failure {
+	if r.Pipeline.File.Strategy != project.StrategyMerge {
+		return nil
+	}
+	var from *string
+	reason := engine.ReadNoWatermark
+	switch w := decision.Watermark; {
+	case w != nil:
+		from, reason = w.From, w.Reason
+	case decision.Files == nil:
+	case decision.FirstRun:
+		reason = engine.ReadFirstRun
+	case r.FullRefresh:
+		reason = engine.ReadFullRefresh
+	case r.Reread:
+		// Every matching file is read for it, loaded ones too.
+		reason = engine.ReadReread
+	default:
+		reason = engine.ReadNewFiles
+	}
+	if err := state.Read(ctx, state.WithLockWait(r.Environment, r.LockWait), r.RunID, r.Pipeline.Name, from, reason); err != nil {
+		return r.recordsFailure(err, "could not record what %s reads", r.Pipeline.Name)
+	}
 	return nil
 }
 
