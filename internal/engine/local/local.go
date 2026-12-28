@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/druarnfield/scoot/internal/duck"
@@ -102,7 +101,7 @@ func inMemoryOnly(ctx context.Context, db *duck.DB, pipeline string) string {
 // workbook's rows in memory alone and ran out of it, in scoot's words, with
 // DuckDB's after them; nil for any other failure.
 func outOfMemory(failure *engine.PipelineError, pipeline, limit string) *engine.PipelineError {
-	if failure == nil || !strings.Contains(failure.Message, "Out of Memory Error") {
+	if failure == nil || !failure.OutOfMemory {
 		return failure
 	}
 	said := *failure

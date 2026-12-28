@@ -8,7 +8,7 @@ import (
 	"strings"
 	"sync"
 
-	_ "github.com/duckdb/duckdb-go/v2" // the embedded DuckDB
+	duckdb "github.com/duckdb/duckdb-go/v2" // the embedded DuckDB
 
 	"github.com/druarnfield/scoot/internal/sqltext"
 )
@@ -103,8 +103,10 @@ func (db *DB) SetMemoryLimit(ctx context.Context, limit string) error {
 
 // OutOfMemory says an error is DuckDB's of a statement that needed more
 // memory than its limit and had nowhere to spill, or no room there.
+// It is told by the type the driver gives the error, and by no text of it.
 func OutOfMemory(err error) bool {
-	return err != nil && strings.Contains(err.Error(), "Out of Memory Error")
+	var failed *duckdb.Error
+	return errors.As(err, &failed) && failed.Type == duckdb.ErrorTypeOutOfMemory
 }
 
 // MemoryLimit is the memory limit in effect, as DuckDB writes it.

@@ -11,7 +11,7 @@ import (
 // runs out of it fails in scoot's words, which say what to raise.
 func TestRunningOutOfMemoryOverAnEncryptedWorkbookIsSaidInScootsWords(t *testing.T) {
 	duckDB := "reading the data files payroll.xlsx from the source share failed: Out of Memory Error: could not allocate block of size 256.0 KiB (15.9 MiB/16.0 MiB used) Database is launched in in-memory mode and no temporary directory is specified."
-	got := outOfMemory(&engine.PipelineError{Code: engine.FailExtractFailed, Message: duckDB}, "payroll", "16.0 MiB")
+	got := outOfMemory(&engine.PipelineError{Code: engine.FailExtractFailed, Message: duckDB, OutOfMemory: true}, "payroll", "16.0 MiB")
 	want := "the rows of payroll did not fit in the memory limit of 16.0 MiB, and they are never written to disk, because the pipeline declares excel.password: raise SCOOT_MEMORY_LIMIT, or run it where there is more memory; the target is untouched. DuckDB said: " + duckDB
 	if got.Code != engine.FailExtractFailed || got.Message != want {
 		t.Errorf("got  %s: %s\nwant %s", got.Code, got.Message, want)

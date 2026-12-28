@@ -169,6 +169,8 @@ type failure struct {
 	// recorded is the message as scoot's records keep it, where msg holds
 	// values from a data file; empty where msg is what is kept.
 	recorded string
+	// outOfMemory says the cause was DuckDB running out of memory.
+	outOfMemory bool
 }
 
 func fail(code engine.PipelineErrorCode, format string, args ...any) *failure {
@@ -187,6 +189,7 @@ func failWith(code engine.PipelineErrorCode, err error, format string, args ...a
 	if errors.As(err, &sqlErr) {
 		f.number = sqlErr.Number
 	}
+	f.outOfMemory = duck.OutOfMemory(err)
 	return f
 }
 
@@ -234,7 +237,7 @@ func Run(ctx context.Context, req Request) (engine.PipelineResult, Applied) {
 			// not refused.
 			outcome = engine.OutcomeInterrupted
 		} else {
-			r.result.Error = &engine.PipelineError{Code: f.code, Message: f.msg, Recorded: f.recorded}
+			r.result.Error = &engine.PipelineError{Code: f.code, Message: f.msg, Recorded: f.recorded, OutOfMemory: f.outOfMemory}
 			if f.number != 0 {
 				r.result.Error.SQLErrorNumber = &f.number
 			}

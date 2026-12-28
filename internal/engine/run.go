@@ -168,6 +168,9 @@ type PipelineError struct {
 	// holds values from a data file, which the records never do; empty where
 	// Message is what is kept. It is no part of the run's document.
 	Recorded string `json:"-"`
+	// OutOfMemory says the cause was DuckDB running out of memory with
+	// nowhere to spill, or no room there.
+	OutOfMemory bool `json:"-"`
 }
 
 // PipelineErrorCode is a code from the closed set of pipeline error codes:
