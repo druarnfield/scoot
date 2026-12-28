@@ -350,6 +350,10 @@ const (
 	// WarnFileNameCase: names were listed that fit the file pattern only
 	// when case is ignored. They are not read: a name's case counts.
 	WarnFileNameCase WarningCode = "file_name_case"
+	// WarnFilePatternBackslash: the file pattern holds a backslash, and
+	// listed names would fit it with each backslash read as /. A folder is
+	// written with / on every machine.
+	WarnFilePatternBackslash WarningCode = "file_pattern_backslash"
 	// WarnHeldWhileSettling: a loaded file is still settling, and the group
 	// it is in, or the whole target where a run replaces every row, is not
 	// read until it has settled.

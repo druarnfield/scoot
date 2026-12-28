@@ -129,6 +129,9 @@ type Listing struct {
 	// names under the start as written are seen.
 	CaseOnly      int
 	CaseOnlyNames []string
+	// WithSlashes is how many names on the source would fit the pattern with
+	// each backslash in it read as /; 0 for a pattern that holds none.
+	WithSlashes int
 }
 
 // Address is where a file source's data files are: its kind and its address
@@ -381,6 +384,7 @@ func (s *fileSource) open(ctx context.Context, q Query, o Options) (opened, erro
 	}
 	out := &listedFiles{source: s, query: *q.Files, pattern: pattern, parts: parts, progress: o.Progress, found: pick(files, pattern, parts, except)}
 	out.found.CaseOnly, out.found.CaseOnlyNames = butForCase(every, *q.Files)
+	out.found.WithSlashes = s.withSlashes(ctx, *q.Files)
 	if name := q.Files.PasswordVar; name != "" && s.lookup != nil {
 		out.query.Excel.Password, _ = s.lookup(name)
 	}
@@ -397,6 +401,48 @@ func (s *fileSource) open(ctx context.Context, q Query, o Options) (opened, erro
 	}
 	out.declared = append(out.declared, q.Files.fileColumns(parts)...)
 	return out, nil
+}
+
+// withSlashes is how many names on the source would fit the file pattern
+// with each backslash in it read as /, the exceptions read so too; 0 for a
+// pattern that holds none. It lists the source once more, which only such a
+// pattern costs, and a listing that fails says nothing: the pattern as it is
+// written is what the pipeline reads.
+func (s *fileSource) withSlashes(ctx context.Context, q Files) int {
+	if !strings.Contains(q.Pattern, `\`) {
+		return 0
+	}
+	slashed := func(written string) *filepattern.Pattern {
+		p, err := filepattern.Parse(strings.ReplaceAll(written, `\`, "/"))
+		if err != nil {
+			return nil
+		}
+		return p
+	}
+	pattern := slashed(q.Pattern)
+	var except []*filepattern.Pattern
+	for _, written := range q.Except {
+		except = append(except, slashed(written))
+	}
+	if pattern == nil || slices.Contains(except, nil) {
+		return 0
+	}
+	under, deep := pattern.From()
+	files, err := s.driver.List(ctx, under, deep)
+	if err != nil {
+		return 0
+	}
+	fits := func(p *filepattern.Pattern, name string) bool {
+		fit := p.Match(name).Fit
+		return fit == filepattern.Fits || fit == filepattern.Ambiguous
+	}
+	n := 0
+	for _, f := range files {
+		if fits(pattern, f.Name) && !slices.ContainsFunc(except, func(e *filepattern.Pattern) bool { return fits(e, f.Name) }) {
+			n++
+		}
+	}
+	return n
 }
 
 // shownCaseOnly is how many names that fit but for their case a listing

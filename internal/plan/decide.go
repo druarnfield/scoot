@@ -93,6 +93,9 @@ type Files struct {
 	// them match. Hidden and LeftOut are those that fit the pattern and do
 	// not match: hidden from its wildcards, and left out by except.
 	Listed, Matched, Hidden, LeftOut int
+	// WithSlashes is how many names on the source would fit the pattern with
+	// each backslash in it read as /; 0 for a pattern with none.
+	WithSlashes int
 	// CaseOnly is how many listed names fit the pattern only when case is
 	// ignored, and CaseOnlyNames the first of them: none matches.
 	CaseOnly      int
@@ -786,9 +789,10 @@ func (in Input) files(d Decision) Decision {
 			t.Name, held(t), in.Pipeline)
 	}
 	if len(set.Read) == 0 {
-		return Decision{ReadsNothing: true, Files: set, Warnings: slices.Concat(in.droppedTarget(), in.nameCase(), set.heldWarning(in), in.settingsChanged(set), in.settlesForNothing())}
+		return Decision{ReadsNothing: true, Files: set, Warnings: slices.Concat(in.droppedTarget(), in.backslashed(), in.nameCase(), set.heldWarning(in), in.settingsChanged(set), in.settlesForNothing())}
 	}
 	d.Files = set
+	d.Warnings = append(d.Warnings, in.backslashed()...)
 	d.Warnings = append(d.Warnings, in.nameCase()...)
 	d.Warnings = append(d.Warnings, set.heldWarning(in)...)
 	d.Warnings = append(d.Warnings, in.droppedTarget()...)
@@ -830,6 +834,21 @@ func (f *Files) caseOnly() string {
 		said += ", and " + numtext.Grouped(more) + " more"
 	}
 	return said
+}
+
+// backslashed is what plan and run say of a file pattern that holds a
+// backslash where files would fit it with each backslash read as /; nothing
+// when none would, so that a name that truly holds a backslash draws no
+// warning. A folder is written with / on every machine, and a pattern
+// written as a Windows path matches nothing with no other word of why.
+func (in Input) backslashed() []engine.Warning {
+	files := in.Source.Files
+	if files == nil || files.WithSlashes == 0 {
+		return nil
+	}
+	return []engine.Warning{{Code: engine.WarnFilePatternBackslash, Message: fmt.Sprintf(
+		"the file pattern %s of %s holds a backslash, and %s on the source %s would fit it with each backslash read as /: a folder is written with / on every machine, so write %s",
+		files.Pattern, in.Pipeline, numtext.Count(files.WithSlashes, "file"), in.Source.Name, strings.ReplaceAll(files.Pattern, `\`, "/"))}}
 }
 
 // nameCase is what plan and run say of listed names that fit the file pattern
@@ -1039,6 +1058,8 @@ func decide(in Input) Decision {
 		}
 	}
 	if d := unclearFiles(in); d.Block != nil {
+		// Why nothing matches, where a slash was meant.
+		d.Warnings = append(d.Warnings, in.backslashed()...)
 		return d
 	}
 	if d, stop := in.parquet(); stop {

@@ -328,6 +328,10 @@ func (r *run) stages(ctx context.Context) *failure {
 		}
 	}
 	if decision.Block != nil {
+		// What a blocked decision warns of says why it is blocked.
+		for _, w := range decision.Warnings {
+			r.warnOf(w.Code, "%s", w.Message)
+		}
 		return fail(decision.Block.Code, "%s", decision.Block.Message)
 	}
 	if decision.Skip != nil {
