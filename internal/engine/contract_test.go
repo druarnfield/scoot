@@ -36,7 +36,7 @@ var codeSets = map[string][]string{
 		"column_name_collision", "rename_column_missing", "invalid_chunk_values",
 		"invalid_clustered_index", "invalid_group_by", "missing_database", "missing_schema",
 		"invalid_key", "key_changed", "invalid_watermark", "load_state_damaged", "reread_refused",
-		"collation_changed", "no_matching_file", "ambiguous_file_name", "invalid_name_part", "changed_file", "loaded_files_missing", "loaded_file_renamed", "files_differ", "settling_time_unknown",
+		"collation_changed", "no_matching_file", "ambiguous_file_name", "invalid_name_part", "invalid_file_name", "changed_file", "loaded_files_missing", "loaded_file_renamed", "files_differ", "settling_time_unknown",
 		// The codes of a failure while running.
 		"target_lock_held", "extract_failed", "empty_extract", "check_failed", "load_failed",
 		"lock_timeout", "apply_failed", "outcome_unknown", "state_schema_newer",
@@ -46,7 +46,7 @@ var codeSets = map[string][]string{
 	// running is what status shows of a run that has not finished.
 	"Outcome":              {"succeeded", "failed", "skipped", "interrupted", "running"},
 	"PlanOutcome":          {"would_run", "skipped", "blocked"},
-	"WarningCode":          {"unknown_string_length", "unconstrained_number", "undeclared_type", "reads_every_row", "source_changed", "same_content_loaded", "accepted_files_read", "changed_file_read_again", "loaded_files_gone", "loaded_files_empty", "loaded_files_missing", "loaded_files_lack_column", "root_moved", "reading_changed", "settled_for_no_effect"},
+	"WarningCode":          {"loaded_files_without_target", "unknown_string_length", "unconstrained_number", "undeclared_type", "reads_every_row", "source_changed", "same_content_loaded", "accepted_files_read", "changed_file_read_again", "loaded_files_gone", "loaded_files_empty", "loaded_files_missing", "loaded_files_lack_column", "root_moved", "reading_changed", "settled_for_no_effect"},
 	"ReadReason":           {"record", "first_run", "full_refresh", "watermark_missing", "watermark_changed", "column_added", "no_value_recorded", "no_watermark", "reread"},
 	"DefinitionChangeCode": {"column_added", "column_removed", "type_changed", "nullability_changed", "clustered_index_changed", "source_type_changed"},
 	"EventKind":            {"run_started", "pipeline_started", "stage_finished", "stage_progress", "pipeline_finished", "run_finished", "log", "chunk_finished", "attempt_retried", "file_finished", "files_fetched"},

@@ -856,6 +856,7 @@ The pattern is matched against the whole name under the root.
 There is nothing else: no character classes, no list of alternatives and no regular expressions. In YAML, put a pattern in quotes when it starts with `*` or `{`.
 
 - **A name part is a column of that name,** with no further line. It holds the text exactly as matched, as `nvarchar(450)`, and may be NULL by its definition. An entry under its name in `columns` gives it a type: see [File columns](#file-columns).
+- **A name the list of loaded files cannot hold fails the pipeline run** before anything is read, and blocks `plan` (`invalid_file_name`): a matching file whose name under the root is over 450 characters, ends in a space, or is not valid UTF-8. Rename the file, or leave it out with `except`.
 - **A name that fits in more than one way fails the pipeline run** and blocks `plan` (`ambiguous_file_name`), when the ways give a name part different texts. `sales-2026-10-north.csv` fits `sales-{month}-{region}.csv` as month `2026` and as month `2026-10`, and scoot picks neither. Write a tighter pattern, put the value in a folder's name, or leave the file out with `except`.
 - **`except` is a list of patterns without name parts.** A file that fits one is not a matching file.
 - **A wildcard or a name part never matches a name or folder that starts with `.` or `~$`,** such as the lock file Excel leaves beside an open workbook. A pattern that writes those characters out picks one: `.archive/*.csv`.

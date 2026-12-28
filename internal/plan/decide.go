@@ -4,8 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
+	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/druarnfield/scoot/internal/definition"
 	"github.com/druarnfield/scoot/internal/engine"
@@ -460,6 +463,8 @@ func unclearFiles(in Input) Decision {
 		return ambiguousName(src.Name, *files)
 	case files.Misnamed > 0:
 		return invalidNamePart(src.Name, *files)
+	case len(files.unlistable()) > 0:
+		return invalidFileName(src.Name, *files)
 	case files.Matched == 0 && !files.NoFilesOK:
 		return noMatchingFile(src.Name, *files)
 	}
@@ -788,6 +793,48 @@ func invalidNamePart(source string, files Files) Decision {
 	return blocked(engine.BlockInvalidNamePart,
 		"%s the types declared for the name parts of %s, so nothing is read: %s; correct %s or the entry of the name part under columns, or leave %s out with except",
 		names, files.Pattern, strings.Join(shown, "; "), correct, leave)
+}
+
+// MaxFileName is the longest name of a data file the list of loaded files
+// holds, in UTF-16 code units: the width of its column.
+const MaxFileName = 450
+
+// unlistable are the matching files whose names the list of loaded files
+// cannot hold as they are, each with why, in the order of the names. A run
+// that read one would fail at its commit, with every file of the set read
+// and loaded for nothing, or would record it under another name and read it
+// on every run.
+func (f *Files) unlistable() []string {
+	var out []string
+	for _, file := range f.Matching {
+		name := file.Name
+		switch units := len(utf16.Encode([]rune(name))); {
+		case !utf8.ValidString(name):
+			out = append(out, strconv.Quote(name)+" is not valid UTF-8, and SQL Server would keep it under another name")
+		case units > MaxFileName:
+			out = append(out, fmt.Sprintf("%q is %s characters long, and the list holds a name of %d at most", name, numtext.Grouped(units), MaxFileName))
+		case strings.HasSuffix(name, " "):
+			out = append(out, strconv.Quote(name)+" ends in a space, and SQL Server does not tell it from the name without one")
+		}
+	}
+	return out
+}
+
+// invalidFileName blocks a pipeline one of whose matching files has a name
+// the list of loaded files cannot hold.
+func invalidFileName(source string, files Files) Decision {
+	refused := files.unlistable()
+	names, rename := "the name of 1 matching file", "rename the file, or leave it out with except"
+	if len(refused) > 1 {
+		names, rename = "the names of "+numtext.Count(len(refused), "matching file"), "rename the files, or leave them out with except"
+	}
+	said := refused[:min(len(refused), shownFiles)]
+	more := ""
+	if n := len(refused) - len(said); n > 0 {
+		more = "; and " + numtext.Grouped(n) + " more"
+	}
+	return blocked(engine.BlockInvalidFileName, "%s on the source %s cannot be kept in the list of loaded files, so nothing is read: %s%s; %s",
+		names, source, strings.Join(said, "; "), more, rename)
 }
 
 // noMatchingFile says how many names were listed under what, and which of

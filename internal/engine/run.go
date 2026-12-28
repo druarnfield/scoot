@@ -224,6 +224,10 @@ const (
 	// BlockInvalidNamePart is a matching file whose name holds text for a
 	// name part that does not fit the type the pipeline gives the part.
 	BlockInvalidNamePart PipelineErrorCode = "invalid_name_part"
+	// BlockInvalidFileName is a matching file whose name the list of loaded
+	// files cannot hold: it is too long, ends in a space, or is not valid
+	// UTF-8.
+	BlockInvalidFileName PipelineErrorCode = "invalid_file_name"
 	// BlockChangedFile is a loaded file whose bytes changed, under append:
 	// the rows it gave are in the target and cannot be taken back.
 	BlockChangedFile PipelineErrorCode = "changed_file"

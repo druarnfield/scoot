@@ -560,6 +560,12 @@ func (l *listedFiles) read(ctx context.Context, f ListedFile, duckTable string) 
 	}
 	rows, err := l.readRows(ctx, f, duckTable)
 	if ctx.Err() != nil {
+		// A cancel that arrives as the read ends leaves no error of the
+		// reader's: the extract is cancelled all the same, and is never one
+		// of no rows.
+		if err == nil {
+			err = context.Cause(ctx)
+		}
 		return 0, err
 	}
 	// Asked first: what a file that was being written gave the reader is
