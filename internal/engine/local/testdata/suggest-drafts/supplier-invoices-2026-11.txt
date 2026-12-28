@@ -41,7 +41,7 @@ Rows dropped: blank 0, repeated_header 0.
   ROW  invoice_no  supplier               invoice_date  net           vat
   5    "INV-2210"  "Maison Verlaine"      "2026-11-13"  DOES NOT FIT  DOES NOT FIT
   6    "INV-2211"  "Harrow & Finch"       DOES NOT FIT  DOES NOT FIT  DOES NOT FIT
-  7    "INV-2212"  "Brouwerij Het Anker"  "2026-11-25"  DOES NOT FIT  NULL
+  7    "INV-2212"  "Brouwerij Voorbeeld"  "2026-11-25"  DOES NOT FIT  NULL
   8    "INV-2213"  "Kessler Werkzeug"     DOES NOT FIT  DOES NOT FIT  "0.1"
   9    "INV-2214"  "Maison Verlaine"      "2026-11-19"  DOES NOT FIT  DOES NOT FIT
   10   "INV-2215"  "Ostrava Papier"       DOES NOT FIT  DOES NOT FIT  DOES NOT FIT
