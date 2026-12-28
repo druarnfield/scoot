@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"slices"
@@ -62,7 +61,7 @@ func (a App) statusCommand(ctx context.Context, args []string) (int, error) {
 	var out string
 	switch {
 	case format == formatJSON:
-		doc, err := json.Marshal(result)
+		doc, err := engine.Document(result)
 		if err != nil {
 			return 0, err
 		}

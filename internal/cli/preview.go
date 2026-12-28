@@ -3,7 +3,6 @@ package cli
 import (
 	"bufio"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -77,7 +76,10 @@ func (a App) previewCommand(ctx context.Context, args []string) (int, error) {
 	// Written as it is made: a file may have many records.
 	out := bufio.NewWriter(a.Stdout)
 	if format == formatJSON {
-		err = json.NewEncoder(out).Encode(result)
+		var doc []byte
+		if doc, err = engine.Document(result); err == nil {
+			_, err = out.Write(append(doc, '\n'))
+		}
 	} else {
 		writePreview(out, result, table)
 	}

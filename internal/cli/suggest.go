@@ -3,7 +3,6 @@ package cli
 import (
 	"bufio"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -67,7 +66,10 @@ func (a App) suggestCommand(ctx context.Context, args []string) (int, error) {
 	}
 	out := bufio.NewWriter(a.Stdout)
 	if format == formatJSON {
-		err = json.NewEncoder(out).Encode(result)
+		var doc []byte
+		if doc, err = engine.Document(result); err == nil {
+			_, err = out.Write(append(doc, '\n'))
+		}
 	} else {
 		writeSuggested(out, result, table)
 	}
