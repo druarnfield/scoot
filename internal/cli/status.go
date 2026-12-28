@@ -229,7 +229,12 @@ func filesLine(v engine.RecordedValues) string {
 		parts = append(parts, numtext.Grouped(*v.FilesRead)+" read"+filesReadApart(v))
 	}
 	if v.FilesLeftOut != nil {
-		parts = append(parts, numtext.Grouped(*v.FilesLeftOut)+" left out")
+		left := numtext.Grouped(*v.FilesLeftOut) + " left out"
+		if v.FilesSettling != nil && *v.FilesSettling > 0 {
+			// The others were loaded files.
+			left += " (" + numtext.Grouped(*v.FilesSettling) + " still settling)"
+		}
+		parts = append(parts, left)
 	}
 	line := strings.Join(parts, ", ")
 	if v.RowsDropped != nil && *v.RowsDropped > 0 {
@@ -247,13 +252,20 @@ func filesReadApart(v engine.RecordedValues) string {
 		return ""
 	}
 	changed, again := *v.FilesChanged, *v.FilesGroupReadAgain
-	said := " (" + numtext.Grouped(*v.FilesRead-changed-again) + " new, " + numtext.Grouped(changed) + " changed"
+	var reread int64
+	if v.FilesReread != nil {
+		reread = *v.FilesReread
+	}
+	said := " (" + numtext.Grouped(*v.FilesRead-changed-again-reread) + " new, " + numtext.Grouped(changed) + " changed"
 	if again > 0 {
 		group := "their group"
 		if again == 1 {
 			group = "its group"
 		}
 		said += ", " + numtext.Grouped(again) + " read again with " + group
+	}
+	if reread > 0 {
+		said += ", " + numtext.Grouped(reread) + " read for the reread"
 	}
 	return said + ")"
 }

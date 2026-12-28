@@ -136,43 +136,36 @@ func (d Declaration) values() string {
 
 // FileCounts are what the listing of a pipeline that reads data files found:
 // the names its source listed, those that match the file pattern, and the
-// matching files the pipeline run leaves out of its file set.
+// matching files the pipeline run leaves out of its file set, and those of
+// them that are still settling or wait for one that is.
 type FileCounts struct {
-	Listed, Matched, LeftOut int64
+	Listed, Matched, LeftOut, Settling int64
 }
 
 // FilesListed records what a pipeline run's listing found. Like Read it is a
 // statement of its own, sent once the file set is decided and before a file
 // is read, so that a pipeline run keeps the counts however it ends.
 func FilesListed(ctx context.Context, r mssql.Executor, runID, pipeline string, c FileCounts) error {
-	_, err := r.Exec(ctx, fmt.Sprintf(`UPDATE _scoot.pipeline_runs SET files_listed = %d, files_matched = %d, files_left_out = %d
+	_, err := r.Exec(ctx, fmt.Sprintf(`UPDATE _scoot.pipeline_runs SET files_listed = %d, files_matched = %d, files_left_out = %d, files_settling = %d
 WHERE run_id = %s AND pipeline = %s AND outcome = %s`,
-		c.Listed, c.Matched, c.LeftOut, lit(runID), lit(pipeline), lit(OutcomeRunning)))
+		c.Listed, c.Matched, c.LeftOut, c.Settling, lit(runID), lit(pipeline), lit(OutcomeRunning)))
 	return err
 }
 
 // FilesRead is what a pipeline run that read data files and succeeded
-// records of them: how many it read, how many of those were changed files
-// and loaded files read again with their group, and the rows its declared
-// rules dropped.
+// records of them: how many it read, how many of those were changed files,
+// loaded files read again with their group and loaded files read for a
+// reread, and the rows its declared rules dropped.
 type FilesRead struct {
-	Read, Changed, GroupReadAgain, RowsDropped int64
-	// Reread says loaded files were read for a reread, which are none of the
-	// three: not new, not known to have changed, and in no group. Changed and
-	// GroupReadAgain are then recorded empty, so that no file is called what
-	// it is not.
-	Reread bool
+	Read, Changed, GroupReadAgain, Reread, RowsDropped int64
 }
 
 func (f *FilesRead) sets() string {
 	if f == nil {
-		return "files_read = NULL, files_changed = NULL, files_group_read_again = NULL, rows_dropped = NULL"
+		return "files_read = NULL, files_changed = NULL, files_group_read_again = NULL, files_reread = NULL, rows_dropped = NULL"
 	}
-	if f.Reread {
-		return fmt.Sprintf("files_read = %d, files_changed = NULL, files_group_read_again = NULL, rows_dropped = %d", f.Read, f.RowsDropped)
-	}
-	return fmt.Sprintf("files_read = %d, files_changed = %d, files_group_read_again = %d, rows_dropped = %d",
-		f.Read, f.Changed, f.GroupReadAgain, f.RowsDropped)
+	return fmt.Sprintf("files_read = %d, files_changed = %d, files_group_read_again = %d, files_reread = %d, rows_dropped = %d",
+		f.Read, f.Changed, f.GroupReadAgain, f.Reread, f.RowsDropped)
 }
 
 // StartPipelineRun inserts the pipeline run's row, running. A row the

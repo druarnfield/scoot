@@ -186,7 +186,7 @@ func TestEveryJSONDocumentKeepsEveryFieldName(t *testing.T) {
 			"skip_reason", "definition_change",
 			"declaration_fingerprint", "source", "source_kind", "source_object", "total_rows",
 			"read_from", "read_to", "read_reason", "late_rows", "furthest_late", "sweep", "not_recorded",
-			"file_pattern", "files_listed", "files_matched", "files_read", "files_left_out", "rows_dropped", "files_changed", "files_group_read_again",
+			"file_pattern", "files_listed", "files_matched", "files_read", "files_left_out", "rows_dropped", "files_changed", "files_group_read_again", "files_reread", "files_settling",
 		}},
 		{"the list of loaded files", engine.FilesListResult{}, []string{
 			"project", "environment", "pipeline", "target", "state_schema_exists", "list_exists", "damaged", "files",

@@ -322,7 +322,7 @@ func (r *run) stages(ctx context.Context) *failure {
 	// before anything is done about it, so that it stays however this ends.
 	if files := facts.Input.Source.Files; files != nil {
 		set := facts.Input.FileSet()
-		counts := state.FileCounts{Listed: int64(files.Listed), Matched: int64(files.Matched), LeftOut: int64(set.Loaded + set.Settling)}
+		counts := state.FileCounts{Listed: int64(files.Listed), Matched: int64(files.Matched), LeftOut: int64(set.Loaded + set.Settling), Settling: int64(set.Settling)}
 		if err := state.FilesListed(ctx, state.WithLockWait(r.Environment, r.LockWait), r.RunID, r.Pipeline.Name, counts); err != nil {
 			return r.recordsFailure(err, "could not record the data files %s lists", r.Pipeline.Name)
 		}
@@ -1579,7 +1579,11 @@ func (r *run) filesRead() *state.FilesRead {
 	if files := r.applied.Files; files != nil {
 		read.Changed = int64(files.Changed)
 		read.GroupReadAgain = int64(files.GroupReadAgain + files.Accepted)
-		read.Reread = r.Reread && files.Reread+files.Accepted > 0
+		if r.Reread && files.Reread+files.Accepted > 0 {
+			// Read for the reread, loaded or accepted, and in no group.
+			read.GroupReadAgain = int64(files.GroupReadAgain)
+			read.Reread = int64(files.Reread + files.Accepted)
+		}
 	}
 	return read
 }
