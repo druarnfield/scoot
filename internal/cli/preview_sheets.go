@@ -111,7 +111,7 @@ func declaredColumns(b *bufio.Writer, columns []engine.PreviewColumn) {
 				note = "from the file: the row's number on its sheet"
 			case engine.PreviewFromSheetName:
 				note = "from the file: the sheet's name"
-			case engine.PreviewFromSheetPart:
+			case engine.PreviewFromSheetNamePart:
 				note = "from the file: a part of the sheet's name"
 			case engine.PreviewFromNamePart:
 				note = "from the file: its name: " + note
@@ -256,8 +256,8 @@ func shownCells(cells []engine.PreviewCell) string {
 func became(v engine.PreviewSheetValue) (text, note string) {
 	text = "NULL"
 	switch {
-	case v.Unfit != "":
-		return "does not fit", v.Unfit
+	case v.Misfit != "":
+		return "does not fit", v.Misfit
 	case v.Became != nil:
 		text = shownText(*v.Became)
 	}

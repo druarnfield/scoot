@@ -86,8 +86,8 @@ func recordLines(r engine.PreviewResult) (out []string) {
 			if v.TimeDropped {
 				line += " time dropped"
 			}
-			if v.Unfit != "" {
-				line += " " + v.Unfit
+			if v.Misfit != "" {
+				line += " " + v.Misfit
 			}
 		}
 		out = append(out, line)

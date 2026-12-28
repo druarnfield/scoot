@@ -34,7 +34,7 @@ func csvPreview() engine.PreviewResult {
 			}},
 			{Number: 2, Values: []engine.PreviewValue{
 				{Column: "order_no", InFile: text(""), Became: text("")},
-				{Column: "net", InFile: text("1,204"), Unfit: `"1,204" is not a number; declare thousands_mark: ","`},
+				{Column: "net", InFile: text("1,204"), Misfit: `"1,204" is not a number; declare thousands_mark: ","`},
 				{Column: "day"},
 			}},
 		}},
@@ -117,7 +117,7 @@ func TestPreviewCutsALongValueInItsText(t *testing.T) {
 	if r := runWith(previewEngine{result: result}, "preview", "orders"); !strings.Contains(r.stdout, `"`+cut+`"  `+cut) || strings.Contains(r.stdout, long) {
 		t.Errorf("the text is\n%s", r.stdout)
 	}
-	if r := runWith(previewEngine{result: result}, "preview", "orders", "--format", "json"); !strings.Contains(r.stdout, `{"column":"order_no","in_file":"`+long+`","became":"`+long+`","rounded":false,"time_dropped":false,"unfit":""}`) {
+	if r := runWith(previewEngine{result: result}, "preview", "orders", "--format", "json"); !strings.Contains(r.stdout, `{"column":"order_no","in_file":"`+long+`","became":"`+long+`","rounded":false,"time_dropped":false,"misfit":""}`) {
 		t.Errorf("the document is\n%s", r.stdout)
 	}
 }

@@ -62,8 +62,8 @@ const (
 	PreviewFromFileName  = "file_name"
 	PreviewFromRowNumber = "row_number"
 	PreviewFromSheetName = "sheet_name"
-	// PreviewFromSheetPart is a name part of a workbook's sheet pattern.
-	PreviewFromSheetPart = "sheet_part"
+	// PreviewFromSheetNamePart is a name part of a workbook's sheet pattern.
+	PreviewFromSheetNamePart = "sheet_name_part"
 )
 
 // PreviewColumn is one column a pipeline loads, against its data file.
@@ -134,9 +134,9 @@ type PreviewValue struct {
 	// TimeDropped that a date's time, other than midnight, was dropped.
 	Rounded     bool `json:"rounded"`
 	TimeDropped bool `json:"time_dropped"`
-	// Unfit says why the value does not fit its type, in the words of a run's
+	// Misfit says why the value does not fit its type, in the words of a run's
 	// report; empty when it fits.
-	Unfit string `json:"unfit"`
+	Misfit string `json:"misfit"`
 }
 
 // PreviewSheetValue is one value of a row of data of a sheet beside what it
@@ -159,9 +159,9 @@ type PreviewSheetValue struct {
 	// format shows by the settings of whoever opens the workbook.
 	DateAsNumber bool `json:"date_as_number"`
 	ViewerFormat bool `json:"viewer_format"`
-	// Unfit says why the value does not fit its type, in the words of a run's
+	// Misfit says why the value does not fit its type, in the words of a run's
 	// report; empty when it fits.
-	Unfit string `json:"unfit"`
+	Misfit string `json:"misfit"`
 }
 
 // What became of a row of a sheet: PreviewRow.What.

@@ -50,8 +50,8 @@ func sheetRowLines(sheet engine.PreviewSheet) (out []string) {
 				}
 			}
 			line += " > " + orNone(v.Became)
-			if v.Unfit != "" {
-				line += " unfit: " + v.Unfit
+			if v.Misfit != "" {
+				line += " unfit: " + v.Misfit
 			}
 			for _, mark := range []struct {
 				on   bool
@@ -156,7 +156,7 @@ func TestPreviewGoesThroughAWorkbooksSheetsRowByRowSayingWhatBecameOfEach(t *tes
 		"counted | - | - | - | - | float | float | ",
 		"code | - | - | - | - | nvarchar(10) | nvarchar(10) | ",
 		"region | name_part | - | - | north | - | nvarchar(450) | ",
-		"month | sheet_part | - | - | - | date | date | ",
+		"month | sheet_name_part | - | - | - | date | date | ",
 		"sheet | sheet_name | - | - | - | - | nvarchar(31) | ",
 		"source_file | file_name | - | - | in/north/sales-2026.xlsx | - | nvarchar(450) | ",
 		"at_row | row_number | - | - | - | - | int | ",

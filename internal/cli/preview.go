@@ -222,12 +222,12 @@ func previewRecords(b *bufio.Writer, records engine.PreviewRecords) {
 		fmt.Fprintf(b, "\n  record %d\n", record.Number)
 		w := tabwriter.NewWriter(b, 0, 0, 2, ' ', 0)
 		for _, v := range record.Values {
-			inFile, became, note := "-", "NULL", v.Unfit
+			inFile, became, note := "-", "NULL", v.Misfit
 			if v.InFile != nil {
 				inFile = strconv.Quote(cut(*v.InFile))
 			}
 			switch {
-			case v.Unfit != "":
+			case v.Misfit != "":
 				became = "does not fit"
 			case v.Became != nil:
 				became = shownText(*v.Became)

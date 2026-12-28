@@ -20,7 +20,7 @@ const (
 	SheetName = "sheet_name"
 	// SheetPart is a name part of the sheet pattern: the text the sheet's
 	// name gives it, read as the column's type (Row.Parts).
-	SheetPart = "sheet_part"
+	SheetPart = "sheet_name_part"
 )
 
 // RowColumn is one file column the reader fills.

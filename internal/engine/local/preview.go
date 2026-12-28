@@ -144,7 +144,7 @@ func previewResult(pipeline *project.Pipeline, source string, shown pipelinerun.
 			values := make([]engine.PreviewValue, len(record.Values))
 			for j, v := range record.Values {
 				values[j] = engine.PreviewValue{
-					Column: shown.Columns[j].Name, InFile: v.InFile, Became: v.Became, Rounded: v.Rounded, TimeDropped: v.TimeDropped, Unfit: v.Misfit,
+					Column: shown.Columns[j].Name, InFile: v.InFile, Became: v.Became, Rounded: v.Rounded, TimeDropped: v.TimeDropped, Misfit: v.Misfit,
 				}
 			}
 			result.Records.Shown[i] = engine.PreviewRecord{Number: record.Number, Values: values}
@@ -220,7 +220,7 @@ func previewSheet(sheet *extract.FileSheet, pipeline *project.Pipeline) engine.P
 		}
 		for j, v := range row.Values {
 			value := engine.PreviewSheetValue{
-				Column: listed[j].Name, Became: v.Became, Rounded: v.Rounded, TimeDropped: v.TimeDropped, Unfit: v.Misfit,
+				Column: listed[j].Name, Became: v.Became, Rounded: v.Rounded, TimeDropped: v.TimeDropped, Misfit: v.Misfit,
 				DateAsNumber: v.DateAsNumber, ViewerFormat: v.ViewerFormat,
 			}
 			if v.Cell != nil {

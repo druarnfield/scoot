@@ -35,7 +35,7 @@ func workbookPreview() engine.PreviewResult {
 			{Column: "sold_on", Declared: text("date"), LandsAs: text("date")},
 			{Column: "code", Declared: text("nvarchar(10)"), Optional: true, LandsAs: text("nvarchar(10)")},
 			{Column: "region", From: text("name_part"), LandsAs: text("nvarchar(450)"), Value: text("north")},
-			{Column: "month", From: text("sheet_part"), Declared: text("date"), LandsAs: text("date")},
+			{Column: "month", From: text("sheet_name_part"), Declared: text("date"), LandsAs: text("date")},
 			{Column: "sheet", From: text("sheet_name"), LandsAs: text("nvarchar(31)")},
 			{Column: "at_row", From: text("row_number"), LandsAs: text("int")},
 		},
@@ -66,7 +66,7 @@ func workbookPreview() engine.PreviewResult {
 				{Row: 8, Last: 8, What: "read", ValuesShown: true, Values: []engine.PreviewSheetValue{
 					{Column: "area", Cell: cellOf("A6", "text", "Area north", ""), Became: text("Area north")},
 					{Column: "shop", Cell: cellOf("A7", "text", " Kelso Street", ""), Became: text("Kelso Street")},
-					{Column: "units", Cell: cellOf("C8", "text", "three", ""), Unfit: `"three" is not a number`},
+					{Column: "units", Cell: cellOf("C8", "text", "three", ""), Misfit: `"three" is not a number`},
 					{Column: "sold_on", Cell: cellOf("E8", "error", "#N/A", "")},
 					{Column: "code"},
 				}},
