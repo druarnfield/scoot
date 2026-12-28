@@ -152,13 +152,22 @@ func TestCSVReadFloor(t *testing.T) {
 
 	var duckdb, scoot []time.Duration
 	var ratios []float64
-	// SPIKE (#433): the hand-off's share of scoot's reads, summed.
-	var times tablefunc.Times
+	// SPIKE (#433): in each round scoot reads the file a second time with
+	// the bulk write, and what it lands is checked as the first read's is.
+	var times, bulkTimes tablefunc.Times
+	var bulk []time.Duration
 	byScootTimed := byScoot
 	byScoot = func(db *duck.DB) error {
 		taken := tablefunc.Took()
 		err := byScootTimed(db)
 		times = times.Plus(tablefunc.Took().Since(taken))
+		return err
+	}
+	byBulk := func(db *duck.DB) error {
+		defer tablefunc.SetWrite(tablefunc.SetWrite("bulk"))
+		taken := tablefunc.Took()
+		err := byScootTimed(db)
+		bulkTimes = bulkTimes.Plus(tablefunc.Took().Since(taken))
 		return err
 	}
 	for round := range rounds {
@@ -175,6 +184,11 @@ func TestCSVReadFloor(t *testing.T) {
 		if scootDigest != typedDigest {
 			t.Fatalf("round %d: scoot and DuckDB landed different values", round+1)
 		}
+		bulkTook, bulkDigest := timed("scoot's read by the bulk write", byBulk)
+		if bulkDigest != typedDigest {
+			t.Fatalf("round %d: the bulk write and DuckDB landed different values", round+1)
+		}
+		bulk = append(bulk, bulkTook)
 		duckdb, scoot = append(duckdb, typedTook), append(scoot, scootTook)
 		ratios = append(ratios, float64(scootTook)/float64(typedTook))
 	}
@@ -194,12 +208,10 @@ func TestCSVReadFloor(t *testing.T) {
 		"| rows | columns | file | DuckDB's typed read, middle | scoot, middle | ratio, middle (least to most) | within the floor |\n|---|---|---|---|---|---|---|\n"+
 		"| %d | %d | %d MiB | %v | %v | %.2f (%.2f to %.2f) | %s |\n",
 		rounds, runtime.GOMAXPROCS(0), floor, rows, len(columns), size>>20, middle(duckdb), middle(scoot), ratio, ratios[0], ratios[len(ratios)-1], within)
-	var all time.Duration
-	for _, took := range scoot {
-		all += took
-	}
-	report += fmt.Sprintf("\n## The hand-off's share of a CSV read\n\nOver the same rounds, summed.\n\n| scoot, all rounds | %s |\n|---|---|---|---|---|\n| %v | %s |\n",
-		tablefunc.RowHead, all.Round(time.Millisecond), times.Row(all))
+	bulkMiddle := slices.Clone(bulk)
+	slices.Sort(bulkMiddle)
+	report += fmt.Sprintf("\n## The bulk write beside today's, on a CSV read\n\nThe bulk write's read is %.2f times DuckDB's typed read (middle over middle). The waits and the write are summed over the rounds.\n\n| %s |\n|%s|\n| %s |\n",
+		float64(bulkMiddle[len(bulkMiddle)/2])/float64(middle(duckdb)), tablefunc.ComparedHead, tablefunc.ComparedRule, tablefunc.Compared(scoot, bulk, times, bulkTimes))
 	t.Log("\n" + report)
 	if summary := os.Getenv("GITHUB_STEP_SUMMARY"); summary != "" {
 		if err := os.WriteFile(summary, []byte(report), 0o644); err != nil {

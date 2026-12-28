@@ -64,3 +64,35 @@ func (t Times) Row(wall time.Duration) string {
 
 // RowHead is the heading of Row's cells.
 const RowHead = "write | write's share of the wall time | function waited for a batch | reader waited on a full queue"
+
+// Compared is one read's row in a report that sets the bulk write beside
+// today's: the middle of each write's times, how much shorter the bulk
+// write's is, and each write's times summed over the rounds.
+func Compared(today, bulk []time.Duration, todayTimes, bulkTimes Times) string {
+	middle := func(times []time.Duration) time.Duration {
+		sorted := append([]time.Duration(nil), times...)
+		for i := range sorted {
+			for j := i + 1; j < len(sorted); j++ {
+				if sorted[j] < sorted[i] {
+					sorted[i], sorted[j] = sorted[j], sorted[i]
+				}
+			}
+		}
+		return sorted[len(sorted)/2]
+	}
+	sum := func(times []time.Duration) (all time.Duration) {
+		for _, took := range times {
+			all += took
+		}
+		return all
+	}
+	t, b := middle(today), middle(bulk)
+	return fmt.Sprintf("%v | %v | %.1f%% | %s | %s", t.Round(time.Millisecond), b.Round(time.Millisecond), 100*(1-float64(b)/float64(t)),
+		todayTimes.Row(sum(today)), bulkTimes.Row(sum(bulk)))
+}
+
+// ComparedHead is the heading of Compared's cells.
+const ComparedHead = "today, middle | bulk, middle | shorter by | today: " + RowHead + " | bulk: " + RowHead
+
+// ComparedRule is the rule under ComparedHead's cells.
+const ComparedRule = "---|---|---|---|---|---|---|---|---|---|---"

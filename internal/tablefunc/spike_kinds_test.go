@@ -84,33 +84,41 @@ func TestWriteLoopByKind(t *testing.T) {
 		{"bytes of 40", tablefunc.Column{Kind: tablefunc.Bytes}, func(b *tablefunc.Batch, col, row int) { b.Bytes(col, blobs[row%2048]) }},
 	}
 
-	report := fmt.Sprintf("## The hand-off's write, by kind\n\nA table of %d rows by %d columns of one kind, landed %d times with `CREATE TABLE … AS SELECT *`. The write is the time inside the function's write loop alone; the figure is the least of the rounds.\n\n"+
-		"| kind | write | ns a value | whole statement |\n|---|---|---|---|\n", rows, columns, rounds)
+	report := fmt.Sprintf("## The hand-off's write, by kind\n\nA table of %d rows by %d columns of one kind, landed %d times by each write with `CREATE TABLE … AS SELECT *`. The write is the time inside the function's write alone; each figure is the least of the rounds.\n\n"+
+		"| kind | today: write | ns a value | whole statement | bulk: write | ns a value | whole statement |\n|---|---|---|---|---|---|---|\n", rows, columns, rounds)
 	for _, kind := range kinds {
 		cols := make([]tablefunc.Column, columns)
 		for i := range cols {
 			cols[i] = kind.col
 			cols[i].Name = fmt.Sprintf("c%d", i)
 		}
-		var least, wall time.Duration
-		for round := range rounds {
-			db, err := duck.Open(ctx, duck.Options{TempDir: t.TempDir()})
-			if err != nil {
-				t.Fatal(err)
+		report += "| " + kind.name
+		for _, write := range []string{"", "bulk"} {
+			was := tablefunc.SetWrite(write)
+			var least, wall time.Duration
+			for round := range rounds {
+				db, err := duck.Open(ctx, duck.Options{TempDir: t.TempDir()})
+				if err != nil {
+					t.Fatal(err)
+				}
+				before, started := tablefunc.Took(), time.Now()
+				n, err := tablefunc.Run(ctx, db, tablefunc.Statement{Table: "landed"}, cols, &generated{rows: rows, columns: columns, set: kind.set})
+				took, times := time.Since(started), tablefunc.Took().Since(before)
+				_ = db.Close()
+				if err != nil || n != int64(rows) {
+					t.Fatalf("%s: landed %d rows, %v", kind.name, n, err)
+				}
+				if round == 0 || times.Write < least {
+					least = times.Write
+				}
+				if round == 0 || took < wall {
+					wall = took
+				}
 			}
-			before, started := tablefunc.Took(), time.Now()
-			n, err := tablefunc.Run(ctx, db, tablefunc.Statement{Table: "landed"}, cols, &generated{rows: rows, columns: columns, set: kind.set})
-			took, times := time.Since(started), tablefunc.Took().Since(before)
-			_ = db.Close()
-			if err != nil || n != int64(rows) {
-				t.Fatalf("%s: landed %d rows, %v", kind.name, n, err)
-			}
-			if round == 0 || times.Write < least {
-				least, wall = times.Write, took
-			}
+			tablefunc.SetWrite(was)
+			report += fmt.Sprintf(" | %v | %.1f | %v", least.Round(time.Millisecond), float64(least.Nanoseconds())/float64(rows*columns), wall.Round(time.Millisecond))
 		}
-		report += fmt.Sprintf("| %s | %v | %.1f | %v |\n", kind.name, least.Round(time.Millisecond),
-			float64(least.Nanoseconds())/float64(rows*columns), wall.Round(time.Millisecond))
+		report += " |\n"
 	}
 	t.Log("\n" + report)
 	summarise(t, report)

@@ -493,6 +493,9 @@ func (a *attempt) fail(err error) error {
 
 // write puts a batch's vectors into the chunk's.
 func (a *attempt) write(chunk duckdb.DataChunk, b *Batch) error {
+	if writeMode == "bulk" {
+		return a.writeBulk(&chunk, b)
+	}
 	for col := range b.cols {
 		v := &b.cols[col]
 		var err error
