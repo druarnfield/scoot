@@ -179,10 +179,21 @@ type ColumnMisfits struct {
 	conversion.Misfits
 }
 
-func (e *MisfitError) Error() string {
+func (e *MisfitError) Error() string { return e.said(conversion.Report) }
+
+// Recorded is the failure as scoot's records keep it: each column with its
+// count and the places of its first values, and no value, reason or key to
+// declare, each of which can hold text from a cell (file sources spec #394,
+// section 20). The whole of it is in the run's result and its log.
+func (e *MisfitError) Recorded() string {
+	return e.said(conversion.Places) + " The values are in the run's log, and are not kept in scoot's records."
+}
+
+// said is the failure, with each column as report gives it.
+func (e *MisfitError) said(report func(name, typ string, m conversion.Misfits) string) string {
 	reports := make([]string, len(e.Columns))
 	for i, c := range e.Columns {
-		reports[i] = conversion.Report(c.Name, c.Type, c.Misfits)
+		reports[i] = report(c.Name, c.Type, c.Misfits)
 	}
 	of, its := "the data file "+e.File, "its columns declare"
 	if e.Files > 1 {

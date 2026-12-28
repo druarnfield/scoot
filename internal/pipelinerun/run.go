@@ -166,6 +166,9 @@ type failure struct {
 	msg  string
 	// number is the SQL Server error number, or zero.
 	number int
+	// recorded is the message as scoot's records keep it, where msg holds
+	// values from a data file; empty where msg is what is kept.
+	recorded string
 }
 
 func fail(code engine.PipelineErrorCode, format string, args ...any) *failure {
@@ -176,6 +179,10 @@ func fail(code engine.PipelineErrorCode, format string, args ...any) *failure {
 // message ends with its text and carries its SQL Server number.
 func failWith(code engine.PipelineErrorCode, err error, format string, args ...any) *failure {
 	f := &failure{code: code, msg: fmt.Sprintf(format, args...) + ": " + err.Error()}
+	var kept interface{ Recorded() string }
+	if errors.As(err, &kept) {
+		f.recorded = fmt.Sprintf(format, args...) + ": " + kept.Recorded()
+	}
 	var sqlErr *mssql.Error
 	if errors.As(err, &sqlErr) {
 		f.number = sqlErr.Number
@@ -227,7 +234,7 @@ func Run(ctx context.Context, req Request) (engine.PipelineResult, Applied) {
 			// not refused.
 			outcome = engine.OutcomeInterrupted
 		} else {
-			r.result.Error = &engine.PipelineError{Code: f.code, Message: f.msg}
+			r.result.Error = &engine.PipelineError{Code: f.code, Message: f.msg, Recorded: f.recorded}
 			if f.number != 0 {
 				r.result.Error.SQLErrorNumber = &f.number
 			}
