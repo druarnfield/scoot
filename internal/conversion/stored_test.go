@@ -232,16 +232,6 @@ func TestADateCellOfAStrictWorkbookLoadsAsAStoredSerialDoes(t *testing.T) {
 	})
 }
 
-func TestATextColumnOverANumberCellFailsSayingTheNumberAsShownIsNotBuilt(t *testing.T) {
-	const why = "fails: is a stored number, and a text column loads a number as the cell shows it, which this engine does not yet build: only a number, a date or a bit column takes a number cell"
-	runCells(t, []cell{
-		{typed("nvarchar(20)"), conversion.Number, "10442", why},
-		{typed("varchar(max)"), conversion.Number, "9312350001234", why},
-		{typed("char(13)"), conversion.ISODate, "2026-11-02", "fails: is a date cell, and a text column loads a date as the cell shows it, which this engine does not yet build"},
-		{typed("uniqueidentifier"), conversion.Number, "12", "fails: is not in the form 8-4-4-4-12"},
-	})
-}
-
 func TestAFormulaWithNoSavedValueFailsWhateverTheTypeAndAnErrorCellUnlessItIsANullWord(t *testing.T) {
 	nulls := func(typ string, words ...string) conversion.Spec {
 		return conversion.Spec{Type: typ, Block: conversion.Block{NullWords: words}}

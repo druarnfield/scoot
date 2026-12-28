@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"math/bits"
 	"strconv"
+
+	"github.com/druarnfield/scoot/internal/numshown"
 )
 
 // The stored value of a workbook's cell (ADR 0026). A cell of text is read by
@@ -40,6 +42,10 @@ type Stored struct {
 	// Elapsed says a number cell's number format is a time format (h, m, s
 	// or [h], and no day or year): its number is a stored duration.
 	Elapsed bool
+	// Format is the number format of a cell that holds a number or a strict
+	// workbook's date, under which a text column loads it as shown (ADR
+	// 0029). Nil is General.
+	Format *numshown.Format
 }
 
 // Dates1904 says which date system the workbook that follows counts its
@@ -72,13 +78,13 @@ func (c *Column) addStored(v Stored) why {
 	case Boolean:
 		return c.addBool(v.Raw)
 	case ISODate:
-		return c.addISODate(v.Raw)
+		return c.addISODate(v)
 	}
 	var n num
 	if !parseStored(v.Raw, &n) {
 		return whyStoredNotNumber
 	}
-	return c.addNumber(&n, v.Elapsed)
+	return c.addNumber(&n, v)
 }
 
 func shownBool(raw []byte) []byte {
@@ -106,9 +112,9 @@ func (c *Column) addBool(raw []byte) why {
 // addISODate appends a strict workbook's date cell: a date or a time column
 // takes its text, and a number column the serial the same cell holds when
 // the workbook is saved the usual way.
-func (c *Column) addISODate(raw []byte) why {
+func (c *Column) addISODate(v Stored) why {
 	var m moment
-	if w := parseISO(trimmed(raw), &m); w != fits {
+	if w := parseISO(trimmed(v.Raw), &m); w != fits {
 		return w
 	}
 	// A stored date and time is rounded to the millisecond, as a serial is.
@@ -119,8 +125,8 @@ func (c *Column) addISODate(raw []byte) why {
 	switch c.fam {
 	case famDate, famStamp, famTime:
 		return c.landMoment(&m)
-	case famText, famUUID:
-		return whyDateShown
+	case famUUID:
+		return whyNotUUID
 	case famBit:
 		return whyDateCell
 	}
@@ -135,23 +141,31 @@ func (c *Column) addISODate(raw []byte) why {
 			serial += float64(day)
 		}
 	}
+	if c.fam == famText {
+		// A text column loads the date as its cell shows it: the serial
+		// the same cell holds when the workbook is saved the usual way,
+		// under the cell's number format.
+		return c.landShown(serial, v.Format)
+	}
 	var n num
 	if !parseStored(strconv.AppendFloat(c.scratch[:0], serial, 'g', 15, 64), &n) {
 		return whyStoredNotNumber
 	}
-	return c.addNumber(&n, false)
+	return c.addNumber(&n, Stored{})
 }
 
 // addNumber appends a stored number, already rounded to 15 significant
-// digits.
-func (c *Column) addNumber(n *num, elapsed bool) why {
+// digits. v is its cell.
+func (c *Column) addNumber(n *num, v Stored) why {
 	digits, plain := n.plain(c.scratch[:0])
 	if plain && matches(c.nulls, digits) {
 		return isNullWord
 	}
 	switch c.fam {
 	case famText:
-		return whyNumberShown
+		// The null word was matched against the stored digits, and never
+		// is against the number as shown (ADR 0026).
+		return c.landShown(n.float(), v.Format)
 	case famUUID:
 		return whyNotUUID
 	case famBit:
@@ -160,7 +174,7 @@ func (c *Column) addNumber(n *num, elapsed bool) why {
 		return c.landStoredDate(n)
 	}
 	if c.durUnit != 0 {
-		if !elapsed {
+		if !v.Elapsed {
 			return whyNotElapsed
 		}
 		days, ms, w := serialParts(n)

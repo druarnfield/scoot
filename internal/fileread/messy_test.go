@@ -88,6 +88,9 @@ func messyReads() []messy {
 	exportBlock := fileread.Block{NullWords: []string{"-", "NULL", "#N/A", "#REF!", "#VALUE!", "0"}}
 	typed := fileread.Keys{ThousandsMark: ",", Negative: []string{"brackets", "trailing_minus"}, Symbols: []string{"£"}}
 	exportCols := []fileread.Column{
+		// Numbers shown with leading noughts, which a text column loads as
+		// they are shown.
+		text("order_no", 10),
 		col("order_date", "date", fileread.Keys{Formats: []string{"d/M/yyyy", "d MMM yyyy"}}),
 		col("despatched", "datetime2(0)", none), text("customer", 60),
 		col("qty", "int", fileread.Keys{ThousandsMark: ","}), number("unit_price"),
@@ -95,8 +98,6 @@ func messyReads() []messy {
 		inColumn(headedAs(col("amount", "float", typed), "Amount"), 8), inColumn(headedAs(number("amount_gbp"), "Amount"), 9),
 		col("paid", "bit", none), col("ean", "bigint", none), inColumn(text("region", 10), 12),
 	}
-	exportOf := []string{"order_date", "despatched", "customer", "qty", "unit_price", "amount", "amount_gbp", "paid", "ean", "region"}
-	const exportLacks = "order_no is text over number cells shown with leading noughts (the number as shown, E3, #417)"
 
 	invoices := fileread.ExcelKeys{EveryRowHas: []string{"invoice_no"}, EndsAtBlankRow: true}
 	invoiceBlock := fileread.Block{DecimalMark: ",", ThousandsMark: ".", NullWords: []string{"-"}}
@@ -128,16 +129,15 @@ func messyReads() []messy {
 	}
 
 	// A header over two rows whose second is dates shown as weekdays, which
-	// are numbers: until a number is read as shown (E3) each day is told
-	// from the others of its week by its letter.
+	// are numbers: a header cell that holds a number is read as shown.
 	down := func(c fileread.Column) fileread.Column {
 		c.FillDown = true
 		return c
 	}
 	rosterCols := []fileread.Column{down(text("depot", 20)), down(text("team", 20)), text("emp_no", 10), text("name", 30)}
 	for week := 1; week <= 2; week++ {
-		for day, name := range []string{"mon", "tue", "wed", "thu", "fri", "sat", "sun"} {
-			rosterCols = append(rosterCols, inColumn(headedAs(text("week_"+strconv.Itoa(week)+"_"+name, 3), "Week "+strconv.Itoa(week)), 5+7*(week-1)+day))
+		for _, name := range []string{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"} {
+			rosterCols = append(rosterCols, headedAs(text("week_"+strconv.Itoa(week)+"_"+strings.ToLower(name), 3), "Week "+strconv.Itoa(week)+" / "+name))
 		}
 	}
 	rosterCols = append(rosterCols, col("hours", "float", fileread.Keys{Duration: "hours"}), text("notes", 60))
@@ -182,7 +182,7 @@ func messyReads() []messy {
 			}},
 
 		{workbook: "order-export-touched.xlsx", expected: "order-export-touched.expected.csv", keys: export, block: exportBlock, cols: exportCols,
-			of: exportOf, lacks: exportLacks, rows: 10, dropped: "blank 0, repeated_header 0"},
+			rows: 10, dropped: "blank 0, repeated_header 0"},
 		{workbook: "order-export-bad-cells.xlsx", keys: export, block: exportBlock, cols: exportCols,
 			fails: []string{
 				"2 values of the data file order-export-bad-cells.xlsx do not fit the types its columns declare",
@@ -220,8 +220,7 @@ func messyReads() []messy {
 
 		{workbook: "depot-roster-2026-11.xlsx", expected: "depot-roster-2026-11.expected.csv",
 			keys: fileread.ExcelKeys{Sheet: "Roster", HeaderRows: 2, EveryRowHas: []string{"emp_no"}, DropRows: []string{"On shift"}}, cols: rosterCols,
-			lacks: "nothing of its table: but its weekday columns are told apart by letter, since the header's second row is dates shown as weekdays (the number as shown, E3, #417)",
-			rows:  8, dropped: "blank 2, repeated_header 2, drop_rows: On shift 2"},
+			rows: 8, dropped: "blank 2, repeated_header 2, drop_rows: On shift 2"},
 
 		{workbook: "department-budgets-2027.xlsm", expected: "department-budgets-2027.expected.csv",
 			keys:  fileread.ExcelKeys{Sheets: "Budget - *", EveryRowHas: []string{"item"}, DropRows: []string{"TOTAL"}},

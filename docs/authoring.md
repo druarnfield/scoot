@@ -1147,6 +1147,7 @@ strategy: append
 | `ends_at` | A text. The first row below the header with a cell that reads like it ends the table: that row and all below are not read. A sheet that never holds it fails the pipeline run |
 | `ends_at_blank_row: true` | The table ends at the first blank row below a row of data. Not with `ends_at`. With neither, the table runs to the sheet's last row |
 | `null_words`, `decimal_mark`, `thousands_mark`, `negative`, `symbols`, `formats` | As in the `csv` block ([above](#how-a-columns-values-are-written)) |
+| `short_date` | How a text column shows a cell under Excel's short date, written in the letters of `formats` with a day, a month and a year and no time: `dd/MM/yyyy`. See [the number as shown](#the-number-as-shown) |
 
 | Key of a column | Meaning |
 |---|---|
@@ -1157,10 +1158,11 @@ strategy: append
 | `heading_in` | The column is no cell of its row: it is the heading above the row's block. A heading is a row whose only filled cell, among the listed columns, is in the column named here. With `like`, only a text that fits that pattern is a heading |
 | `right_of` | The column is no cell of its row: it is the first filled cell to the right of the cell that reads like this text, in a row above the header. Every row of the sheet takes it |
 | `serials: false` | On a date or a time: no stored number of the column is a date serial, so a number is read only as digits under `formats`, or fails |
+| `short_date` | On a text column: the same as the block's, which it replaces for this column |
 
 - **A text of `sheet`, `drop_rows` and `ends_at` is written in Excel's wildcards:** `*` is any run of characters, `?` is one, and `~` before either makes it that character. It must fit the whole of a cell's text or a sheet's name. Case does not count, nor the spaces around the text, and a run of spaces inside it is one space. So `Total` drops a row with a cell that reads `Total` and keeps an item called `Total Clean degreaser`, which `Total *` would drop.
 - **A sheet named exactly is read even when hidden.** A pattern passes over hidden sheets, chart sheets and macro sheets, and must fit exactly one of the rest: none or two fails the pipeline run, listing the workbook's sheets. Naming a chart sheet or a macro sheet fails as not a sheet a pipeline can read.
-- **The header is the first row that holds every listed column that is not optional,** each found by its header's name as [a CSV column is](#files). Rows above it, titles and notes, are passed over. Where no row holds them all, the pipeline run fails, naming the columns that are lost and the row nearest to a header. Only a cell of text can be a header. Where every column is found by its letter alone no row can be told to be the header, and `validate` asks for a header on one of them or for `header_rows: 0`.
+- **The header is the first row that holds every listed column that is not optional,** each found by its header's name as [a CSV column is](#files). Rows above it, titles and notes, are passed over. Where no row holds them all, the pipeline run fails, naming the columns that are lost and the row nearest to a header. A header cell that holds a number, as a year or a date over its column does, is read as the cell shows it ([the number as shown](#the-number-as-shown)): `2026`, `Nov-26`, `Mon`. A cell scoot does not show, an error and a boolean are no header. Where every column is found by its letter alone no row can be told to be the header, and `validate` asks for a header on one of them or for `header_rows: 0`.
 - **A header over several rows is read as one text for each column,** its rows joined top to bottom with ` / ` between them: `Year to date / Actual / £000`. A merged cell counts for every column it covers, once, and an empty cell adds nothing, so a column whose header is one cell merged down three rows is found by that cell's text alone. Write the joined text in `header`, with wildcards for what changes: `"* 20?? / Actual / £000"`. The header is `header_rows` rows together that hold every listed column, and where rows just below would do as well the lowest such rows are taken, so a title that repeats the header's top row is not mistaken for it. Scoot reads the sheet's merged cells in a pass of its own before the rows, only when `header_rows` is above 1.
 - **`excel_table`, `named_range` and `range` narrow where scoot looks, and nothing else.** The header is still found, rows are still dropped by `drop_rows` and the table still ends by `ends_at`, inside those cells; a cell outside them is not there. An Excel table's totals row is a row like any other, so drop it by name. A `column:` letter is the sheet's own, not counted from the range's first column, and one outside the range fails. A named range that is local to a sheet is found when `sheet` names that sheet, or when the workbook holds one name of it.
 - **Several tables on one sheet load as several pipelines,** each with its own `range`, Excel table or named range, and its own target.
@@ -1182,15 +1184,47 @@ A cell holds a stored value of a kind, and scoot converts that, not what the cel
 | A number, in a date or time column | A date serial, counted in the workbook's own date system, 1900 or 1904. Day 0 and day 60 of the 1900 system, which are no dates, fail. `serials: false` turns this off. A number of digits that fits one of the column's `formats`, such as `20261227` under `yyyyMMdd`, is read that way, and a number that is both a serial and such digits, with different results, fails |
 | A number, in a column with `duration` | The stored fraction of a day in the column's unit, where the cell has a time format such as `[h]:mm`. Any other number fails |
 | A number, in a `bit` column | 1 or 0, nothing else |
-| A number, in a text column | Nothing yet: loading a number as the cell shows it is not built, and the value fails saying so. Declare the column as a number where it is one |
+| A number, in a text column | [The number as shown](#the-number-as-shown): the text the number makes under its cell's number format, such as `0010442` for 10442 under `0000000` |
 | TRUE or FALSE | A `bit`, or the text `TRUE` or `FALSE` in a text column. It fails in any other |
-| A date written as ISO text by a strict workbook | A date or a time |
+| A date written as ISO text by a strict workbook | A date or a time. In a text column, the date as its cell's number format shows it |
 | An error, such as `#N/A` | A failure, unless the error is one of `null_words`, where it is NULL |
 | A formula | The value Excel saved with it, as any other cell. A formula with no saved value fails: open the workbook in Excel and save it |
 | Nothing | NULL |
 
-- **A null word is matched against a number as its plain digits,** so `null_words: ["0"]` makes a stored 0 NULL in every column.
+- **A null word is matched against a number as its plain digits,** so `null_words: ["0"]` makes a stored 0 NULL in every column. It is never matched against the number as shown: a 0 that an accounting format shows as `-` loads as the text `-` in a text column, and is not NULL where `-` is a null word.
 - **An encrypted workbook fails the pipeline run,** and so does a file that is no workbook, one that is cut short and an `.xls` or `.xlsb` file, each by name. The target is untouched.
+
+#### The number as shown
+
+A text column loads, from a cell that holds a number, the text the number makes under the cell's number format. Excel has no single answer for what a cell shows: the same workbook shows `12/27/2026` on one machine and `27/12/2026` on another. Scoot renders the number itself, one fixed way, so a pipeline run loads the same text wherever it runs, and it fails where the workbook leaves the reading to the machine that opens it.
+
+| The cell's number format | A text column loads |
+|---|---|
+| A format with a code, such as `0000000`, `#,##0.00` or `d mmm yyyy` | The number as the code is written, with `.` and `,` as the code has them and month and weekday names in English: `0010442`, `1,200.50`, `2 Nov 2026` |
+| General, or none | The stored number in plain digits, at its first 15 significant digits, whatever the column's width: `9312350001234`, where a narrow cell shows `9.31235E+12`. An exponent appears only for a number of more than 20 digits before or after the point |
+| Excel's short date, the built-in formats 14 and 22 | A failure that names the cell, until `short_date` says how the date is written. Format 14 is then shown as `short_date`, and format 22 as that date, a space and the time as `H:mm` |
+| Excel's long date or time, a format with the tag `[$-F800]` or `[$-F400]` | A failure that names the cell, with `short_date` or without |
+| A format scoot cannot show exactly | A failure that names the cell and the format: a fraction (`# ?/?`), a `[DBNum]` format, an era year, a month or weekday name under a tag of a language other than English, and a built-in format that Excel shows by the viewer's language or currency (ids 5 to 8, 27 to 36, 42, 44 and 50 to 58) |
+
+```yaml
+excel:
+  every_row_has: [order_no]
+  short_date: dd/MM/yyyy
+columns:
+  order_no: nvarchar(10)                               # 10442 under 0000000 loads as 0010442
+  raised: nvarchar(10)                                 # a short date loads as 02/11/2026
+  logged: {type: nvarchar(20), short_date: d.M.yyyy}   # this column's own: 2.11.2026 12:00
+  despatched: date                                     # a date column takes the cell whatever its format
+```
+
+- **A date column takes the cell whatever its format,** and a number column the stored number. `short_date` is for a column you want as text. Only a text column takes it, and `validate` refuses it on any other, on a CSV column, and where it holds a time or lacks a day, a month or a year.
+- **A format the workbook defines itself is shown as its code is written,** even when the code is the one a built-in format has: a custom `mm-dd-yy` loads `11-02-26`. Only the built-in formats 14 and 22 are the short date of whoever opens the workbook.
+- **Padding and fill show nothing, and the text is trimmed.** The `_` and `*` of an accounting format add no character, so a cell that shows ` $1 ` loads `$1`.
+- **A format that hides the value loads empty text,** not NULL: a zero under `0;;;@`.
+- **A negative number that rounds to zero keeps its sign,** `-0.00`, and serial 60 of the 1900 date system shows `29/02/1900` under a date format, both as Excel shows them. A negative number under a date format fails, where Excel shows `########`.
+- **Only a number is shown through its format.** A cell of text loads its text, and TRUE or FALSE loads as that word.
+- **The texts of `drop_rows`, `ends_at`, `like` and `right_of` are matched against cells of text only,** not against a number as shown.
+- **[`scoot preview`](#preview-a-workbook) shows each number as a run would load it,** and marks a cell under Excel's short date, long date or time.
 
 ### The report of values that do not fit
 
@@ -1270,7 +1304,7 @@ A run would fail:
 - **The pipeline's columns come first,** each with its type, and the [file columns](#file-columns) marked `from the file`. Then each sheet the pipeline reads, in the workbook's order.
 - **Each sheet says where it found every column:** its letter and its header, joined ` / ` over a header more than one row deep, or that it takes the heading above, the cell beside a label, or is not on the sheet. The headed columns you do not load are named, and so are the hidden rows and hidden columns that were loaded: they load as any other.
 - **Every row is said, in the sheet's order:** above the header, the header, read, dropped and by which rule, a heading and the column that takes it, blank, a row without a column of `every_row_has`, the end and why, below the end. Rows next to each other that became the same are one line. A row that is neither data nor blank shows its cells as the workbook stores them, so you can see what a `drop_rows` text matched. Rows above the header are not counted among the rows dropped.
-- **Each value of a row of data is shown as the sheet stores it and as it becomes,** by its cell: text in quotes, a number as stored with its number format beside it. A value filled down, a heading and the cell beside a label show the cell they came from, on a row above.
+- **Each value of a row of data is shown as the sheet stores it and as it becomes,** by its cell: text in quotes, a number as stored with its number format beside it. In a text column what it becomes is [the number as shown](#the-number-as-shown), as a run loads it: `A5  10442 (0000000)  0010442`. A number in a row that is not data, and in the stored cells of a workbook with no columns declared, has what its cell shows beside its format, `46328 (mmm-yy, shown as "Nov-26")`, and none where scoot does not show it. A value filled down, a heading and the cell beside a label show the cell they came from, on a row above.
 - **Four marks:** `rounded`, `its time was dropped`, a cell formatted as a date whose stored number landed in a number column, and a cell whose format shows by the viewer's settings (Excel's short date, formats 14 and 22, and the long date and time of `[$-F800]` and `[$-F400]`).
 - **A value that does not fit is worded as a run words it,** and what a run would fail on is given last in the run's own words: a lost column, a table whose end is not found, values that do not fit, and a workbook that is encrypted, damaged or over a limit, with the sheet's name beside the part's. The rows are shown as far as the read got.
 - **`--records 20` shows the values of the first 20 rows of data** of the workbook. Every row is still said, the rows of data past them as `read, and past the rows shown`, and the whole workbook is still read and converted. Without it every value is shown.

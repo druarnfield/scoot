@@ -196,11 +196,14 @@ func columnLetters(n int64) string {
 }
 
 // shownCell is a cell as the workbook stores it: text in quotes, and a
-// number with its number format where it has one.
+// number with its number format where it has one, and with the number as
+// shown, which a text column loads, where scoot shows it.
 func shownCell(c engine.PreviewCell) string {
 	switch {
 	case c.Kind == "text":
 		return strconv.Quote(cut(c.Stored))
+	case c.Format != nil && c.Shown != nil:
+		return cut(c.Stored) + " (" + cut(*c.Format) + ", shown as " + strconv.Quote(cut(*c.Shown)) + ")"
 	case c.Format != nil:
 		return cut(c.Stored) + " (" + cut(*c.Format) + ")"
 	case c.Stored == "":

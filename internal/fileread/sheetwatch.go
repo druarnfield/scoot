@@ -157,6 +157,10 @@ type SheetCell struct {
 	// Format is the code of its number format; empty for General, and for a
 	// cell that holds no number.
 	Format string
+	// Shown is the number as shown: what a text column loads from the
+	// cell under that format. Nil for a cell with no Format, and for one
+	// scoot does not show, which fails in a text column.
+	Shown *string
 }
 
 // SheetValue is one value of a row of data and what became of it.
@@ -336,13 +340,13 @@ func (w *sheetWatch) below(n int32) {
 
 func (w *sheetWatch) dropped(n int32, rule string, cells []workbook.Cell) {
 	if w != nil {
-		w.put(SheetRow{Row: int(n), What: RowDropped, Rule: rule, Cells: storedCells(n, cells)})
+		w.put(SheetRow{Row: int(n), What: RowDropped, Rule: rule, Cells: w.t.storedCells(n, cells)})
 	}
 }
 
 func (w *sheetWatch) lacks(n int32, column string, cells []workbook.Cell) {
 	if w != nil {
-		w.put(SheetRow{Row: int(n), What: RowLacks, Rule: column, Cells: storedCells(n, cells)})
+		w.put(SheetRow{Row: int(n), What: RowLacks, Rule: column, Cells: w.t.storedCells(n, cells)})
 	}
 }
 
@@ -359,7 +363,7 @@ func (w *sheetWatch) heading(n int32) {
 		if held := &t.holds[listed]; held.has && held.at.Row == n {
 			takes = append(takes, t.r.read.Columns[listed].Name)
 			row.Text = strings.TrimSpace(string(held.cell.Raw))
-			row.Cells = storedCells(n, []workbook.Cell{held.cell})
+			row.Cells = w.t.storedCells(n, []workbook.Cell{held.cell})
 		}
 	}
 	row.Rule = strings.Join(takes, ", ")
@@ -391,7 +395,7 @@ func (w *sheetWatch) ended(n int32, why string, cells []workbook.Cell) {
 	if w == nil {
 		return
 	}
-	row := SheetRow{Row: int(n), Last: int(n), What: RowEnd, Rule: why, Cells: storedCells(n, cells)}
+	row := SheetRow{Row: int(n), Last: int(n), What: RowEnd, Rule: why, Cells: w.t.storedCells(n, cells)}
 	if cells == nil {
 		w.place(row) // a blank row, which may be one the sheet does not hold
 	} else {
@@ -454,7 +458,10 @@ func (w *sheetWatch) value(listed int, column *conversion.Column, n int32) Sheet
 	if cell == nil {
 		column.Absent(at)
 	} else {
-		stored := storedCells(at.Row, []workbook.Cell{*cell})[0]
+		stored := w.t.storedCells(at.Row, []workbook.Cell{*cell})[0]
+		// What the value became says what a run loads: the number as shown
+		// is said beside a cell that is no value of a row of data.
+		stored.Shown = nil
 		v.Cell = &stored
 		column.Cell(t.stored(cell), at)
 	}
@@ -469,14 +476,15 @@ func (w *sheetWatch) value(listed int, column *conversion.Column, n int32) Sheet
 		lost := column.LostOfCell(0, t.stored(cell))
 		v.Rounded, v.TimeDropped = lost == conversion.Rounded, lost == conversion.TimeDropped
 		number := column.Holds() == conversion.Integers || column.Holds() == conversion.Decimals || column.Holds() == conversion.Floats
-		v.DateAsNumber = number && cell.Kind == workbook.Number && t.r.read.Columns[listed].Keys.Duration == "" && isDateFormat(cell.Format)
+		v.DateAsNumber = number && cell.Kind == workbook.Number && t.r.read.Columns[listed].Keys.Duration == "" && t.shown.isDate(cell.Format)
 	}
-	v.ViewerFormat = cell != nil && cell.Kind == workbook.Number && showsByTheViewer(cell.Format)
+	v.ViewerFormat = cell != nil && cell.Kind == workbook.Number && t.shown.byViewer(cell.Format)
 	return v
 }
 
-// storedCells are a row's cells as the workbook stores them.
-func storedCells(row int32, cells []workbook.Cell) []SheetCell {
+// storedCells are a row's cells as the workbook stores them, each number
+// under a number format with what it shows.
+func (t *sheetTable) storedCells(row int32, cells []workbook.Cell) []SheetCell {
 	out := make([]SheetCell, len(cells))
 	for i := range cells {
 		cell := &cells[i]
@@ -490,6 +498,9 @@ func storedCells(row int32, cells []workbook.Cell) []SheetCell {
 		case cell.Kind == workbook.Number && cell.Format != nil && !isGeneral(cell.Format):
 			if out[i].Format = cell.Format.Code; out[i].Format == "" {
 				out[i].Format = "built-in format " + strconv.Itoa(cell.Format.ID)
+			}
+			if shown, ok := t.shown.text(cell, t.date1904); ok {
+				out[i].Shown = &shown
 			}
 		}
 	}
@@ -548,59 +559,6 @@ func (w *sheetWatch) done(t *sheetTable, layout *workbook.Layout, whole bool) {
 	}
 }
 
-// isDateFormat says a number format shows its number as a date or a time: a
-// built-in date format, or a code with a day, a month, a year, an hour or a
-// second outside its quoted text.
-func isDateFormat(f *workbook.Format) bool {
-	if f == nil {
-		return false
-	}
-	if id := f.ID; id >= 14 && id <= 22 || id >= 27 && id <= 36 || id >= 45 && id <= 47 || id >= 50 && id <= 58 {
-		return true
-	}
-	code := f.Code
-	for i := 0; i < len(code); i++ {
-		switch code[i] {
-		case '"':
-			for i++; i < len(code) && code[i] != '"'; i++ {
-			}
-		case '\\', '_', '*':
-			i++
-		case '[':
-			end := strings.IndexByte(code[i:], ']')
-			if end < 0 {
-				return false
-			}
-			if inside := strings.ToLower(code[i+1 : i+end]); inside != "" && (strings.Trim(inside, "h") == "" || strings.Trim(inside, "m") == "" || strings.Trim(inside, "s") == "") {
-				return true
-			}
-			i += end
-		case 'd', 'D', 'y', 'Y', 'h', 'H', 's', 'S':
-			return true
-		case 'm', 'M':
-			return true
-		case 'E', 'e':
-			// An exponent, as in 0.00E+00: a number's own.
-			if i+1 < len(code) && (code[i+1] == '+' || code[i+1] == '-') {
-				i++
-			}
-		}
-	}
-	return false
-}
-
-// showsByTheViewer says a number format shows its number by the settings of
-// whoever opens the workbook: the built-in formats 14 and 22, which are the
-// system's short date, and the tags of the system's long date and time
-// (file sources spec #394, section 12).
-func showsByTheViewer(f *workbook.Format) bool {
-	if f == nil {
-		return false
-	}
-	upper := strings.ToUpper(f.Code)
-	return f.ID == 14 || f.ID == 22 || strings.Contains(upper, "[$-F800]") || strings.Contains(upper, "[$-F400]")
-}
-
 // StoredSheets shows a workbook nothing is declared of: the cells of its
 // sheets as the workbook stores them, row by row. The sheets are those the
 // excel block picks, where it says which, and every sheet otherwise. At most
@@ -639,7 +597,7 @@ func (r Read) StoredSheets(ctx context.Context, most int) (SheetsPreview, error)
 			out.Sheets = append(out.Sheets, sheet)
 			continue
 		}
-		within := sheetTable{bounds: place.cells}
+		within := sheetTable{bounds: place.cells, shown: newShownAs(r.Block), date1904: book.Date1904}
 		layout, err := book.Rows(place.sheet, func(row *workbook.Row) error {
 			if row.N&1023 == 0 && ctx.Err() != nil {
 				return context.Cause(ctx)
@@ -651,7 +609,7 @@ func (r Read) StoredSheets(ctx context.Context, most int) (SheetsPreview, error)
 			sheet.Read++
 			if most < 0 || shown < most {
 				shown++
-				sheet.Rows = append(sheet.Rows, SheetRow{Row: int(row.N), Last: int(row.N), What: RowAsStored, Hidden: row.Hidden, Cells: storedCells(row.N, cells)})
+				sheet.Rows = append(sheet.Rows, SheetRow{Row: int(row.N), Last: int(row.N), What: RowAsStored, Hidden: row.Hidden, Cells: within.storedCells(row.N, cells)})
 			}
 			return nil
 		})

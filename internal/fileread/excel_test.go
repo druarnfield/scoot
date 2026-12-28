@@ -408,19 +408,6 @@ func TestAnErrorCellFailsUnlessItsTextIsANullWord(t *testing.T) {
 	same(t, loaded(t, db, read), []string{`"A-1" | NULL | NULL`, `"A-2" | "North" | NULL`, `"A-3" | NULL | 0.0000`})
 }
 
-func TestATextColumnOverANumberCellFailsSayingTheNumberAsShownIsNotBuilt(t *testing.T) {
-	db := duckDB(t)
-	b := workbooktest.New()
-	b.Sheet("Export").Row(1, "Order No", "EAN").
-		Row(2, "0010441", "9312350001234").
-		Row(3, formatted{Number: "10442", Format: "0000000"}, 9312350004518)
-	read := sheetRead(bookFile(t, "export.xlsx", b), fileread.ExcelKeys{EveryRowHas: []string{"order_no"}}, "order_no nvarchar(20)", "ean varchar(13)")
-	const why = "is a stored number, and a text column loads a number as the cell shows it, which this engine does not yet build"
-	refused(t, db, read,
-		`order_no: 1 value does not fit nvarchar(20). export.xlsx, sheet "Export", A3: "10442" `+why,
-		`ean: 1 value does not fit varchar(13). export.xlsx, sheet "Export", B3: "9312350004518" `+why)
-}
-
 func TestAValueThatDoesNotFitIsReportedByDataFileSheetAndCellOverTheWholeFileSet(t *testing.T) {
 	db := duckDB(t)
 	month := func(name string, units ...any) fileread.DataFile {

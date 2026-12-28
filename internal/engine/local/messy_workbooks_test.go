@@ -77,6 +77,9 @@ func messyPipelines() []messyPipeline {
   null_words: ["-", "NULL", "#N/A", "#REF!", "#VALUE!", "0"]
 `
 	exportColumns := []string{
+		// Numbers shown with leading noughts, which a text column loads as
+		// they are shown.
+		"order_no: nvarchar(10)",
 		"order_date: {type: date, formats: [d/M/yyyy, d MMM yyyy]}", "despatched: datetime2(0)", "customer: nvarchar(60)",
 		`qty: {type: int, thousands_mark: ","}`, "unit_price: float",
 		// Two columns are headed Amount, and the last has no header at all.
@@ -105,12 +108,11 @@ func messyPipelines() []messyPipeline {
 	}
 
 	// A header over two rows whose second is dates shown as weekdays, which
-	// are numbers: until a number is read as shown (E3) each day is told
-	// from the others of its week by its letter.
+	// are numbers: a header cell that holds a number is read as shown.
 	rosterColumns := []string{"depot: {type: nvarchar(20), fill_down: true}", "team: {type: nvarchar(20), fill_down: true}", "emp_no: nvarchar(10)", "name: nvarchar(30)"}
 	for week := 1; week <= 2; week++ {
-		for day, name := range []string{"mon", "tue", "wed", "thu", "fri", "sat", "sun"} {
-			rosterColumns = append(rosterColumns, fmt.Sprintf("week_%d_%s: {type: nvarchar(3), header: Week %d, column: %s}", week, name, week, string(rune('E'+7*(week-1)+day))))
+		for _, name := range []string{"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"} {
+			rosterColumns = append(rosterColumns, fmt.Sprintf("week_%d_%s: {type: nvarchar(3), header: Week %d / %s}", week, strings.ToLower(name), week, name))
 		}
 	}
 	rosterColumns = append(rosterColumns, "hours: {type: float, duration: hours}", "notes: nvarchar(60)")
@@ -146,9 +148,7 @@ func messyPipelines() []messyPipeline {
 			}},
 
 		{name: "export_touched", workbook: "order-export-touched.xlsx", excel: export, columns: exportColumns,
-			expected: "order-export-touched.expected.csv", lacks: []string{"order_no"},
-			why:  "order_no is text over number cells shown with leading noughts (the number as shown, E3, #417)",
-			rows: 10, dropped: "blank 0, repeated_header 0"},
+			expected: "order-export-touched.expected.csv", rows: 10, dropped: "blank 0, repeated_header 0"},
 		{name: "export_bad_cells", workbook: "order-export-bad-cells.xlsx", excel: export, columns: exportColumns,
 			fails: []string{
 				"2 values of the data file order-export-bad-cells.xlsx do not fit the types its columns declare",
@@ -180,7 +180,6 @@ func messyPipelines() []messyPipeline {
 		{name: "depot_roster", workbook: "depot-roster-2026-11.xlsx", columns: rosterColumns,
 			excel:    "  sheet: Roster\n  header_rows: 2\n  every_row_has: [emp_no]\n  drop_rows: [On shift]\n",
 			expected: "depot-roster-2026-11.expected.csv",
-			why:      "nothing of its table: but its weekday columns are told apart by letter, since the header's second row is dates shown as weekdays (the number as shown, E3, #417)",
 			rows:     8, dropped: "blank 2, repeated_header 2, drop_rows: On shift 2"},
 
 		{name: "department_budgets", workbook: "department-budgets-2027.xlsm", columns: budgetColumns,

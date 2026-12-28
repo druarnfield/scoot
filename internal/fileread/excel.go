@@ -189,6 +189,7 @@ func (r *excelReader) sheet(to *tablefunc.Batches, file DataFile, book *workbook
 	if err != nil {
 		return nil, err
 	}
+	table.date1904 = book.Date1904
 	var layout *workbook.Layout
 	r.read.watch.sheet(table, book.Sheets[place.sheet].Hidden())
 	defer func() { r.read.watch.done(table, layout, err == nil) }()
@@ -301,6 +302,10 @@ type sheetTable struct {
 	cells   []*workbook.Cell
 	scratch []rune
 	elapsed map[*workbook.Format]bool
+	// shown reads the number formats and shows a header cell that holds a
+	// number, in the date system of the workbook, which date1904 says.
+	shown    *shownAs
+	date1904 bool
 }
 
 func newSheetTable(r *excelReader, to *tablefunc.Batches, file string, sheet string, place sheetPlace) (*sheetTable, error) {
@@ -311,6 +316,7 @@ func newSheetTable(r *excelReader, to *tablefunc.Batches, file string, sheet str
 		in:   fmt.Sprintf("the data file %s, sheet %s", file, strconv.Quote(sheet)),
 		kind: make([]int, n), col: make([]int32, n), over: make([]int, n), text: make([]textPattern, n), holds: make([]held, n),
 		cells: make([]*workbook.Cell, n), elapsed: map[*workbook.Format]bool{}, headingRule: -1,
+		shown: newShownAs(r.read.Block),
 	}
 	for i, c := range columns {
 		switch {
@@ -666,30 +672,17 @@ func (t *sheetTable) kept(listed int, column *conversion.Column, at conversion.P
 	h.bad = column.Failed() > before
 }
 
-// stored is a cell's stored value as the conversion takes one.
+// stored is a cell's stored value as the conversion takes one, with its
+// number format: a text column loads a number as its format shows it.
 func (t *sheetTable) stored(cell *workbook.Cell) conversion.Stored {
-	v := conversion.Stored{Raw: cell.Raw}
-	switch cell.Kind {
-	case workbook.Number:
-		v.Kind = conversion.Number
-		if f := cell.Format; f != nil && f.Code != "" {
-			is, known := t.elapsed[f]
-			if !known {
-				is = isTimeFormat(f.Code)
-				t.elapsed[f] = is
-			}
-			v.Elapsed = is
+	v := t.shown.stored(cell)
+	if f := cell.Format; cell.Kind == workbook.Number && f != nil && f.Code != "" {
+		is, known := t.elapsed[f]
+		if !known {
+			is = isTimeFormat(f.Code)
+			t.elapsed[f] = is
 		}
-	case workbook.Boolean:
-		v.Kind = conversion.Boolean
-	case workbook.ErrorValue:
-		v.Kind = conversion.Error
-	case workbook.ISODate:
-		v.Kind = conversion.ISODate
-	case workbook.FormulaNoValue:
-		v.Kind = conversion.NoSavedValue
-	default:
-		v.Kind = conversion.Text
+		v.Elapsed = is
 	}
 	return v
 }

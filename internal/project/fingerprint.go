@@ -166,6 +166,7 @@ func (p *Pipeline) readingOfBlock(to readingKeys) {
 			to.list(l.key, l.value)
 		}
 	}
+	to.text("short_date", b.ShortDate)
 }
 
 // readingOfEntry writes the keys of an entry of columns. A mark or a list it
@@ -199,6 +200,7 @@ func (c FileColumn) readingOfEntry(to readingKeys) {
 	if c.Keys.NoSerials {
 		to.add("serials", false)
 	}
+	to.text("short_date", c.Keys.ShortDate)
 }
 
 // readingKeys writes the lines of ReadingSHA256 for the keys of one mapping.

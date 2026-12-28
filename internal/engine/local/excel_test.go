@@ -147,12 +147,13 @@ func TestAWorkbookThatFailsLeavesTheTargetAsItWas(t *testing.T) {
 	misfits := workbooktest.New()
 	misfits.Sheet("Sales Dec-26").
 		Row(2, "Order No", "Order Date", "Units", "Net Sales", "Paid").
-		Row(3, 10441, "03/12/2026", "five", workbooktest.Unsaved{}, nil).
+		Row(3, workbooktest.BuiltIn{Number: "10441", ID: 14}, "03/12/2026", "five", workbooktest.Unsaved{}, nil).
 		Row(4, "All shops")
 	fails("values that do not fit", misfits,
 		"5 values of the data file branch-sales.xlsx do not fit the types its columns declare",
 		`order_no: 1 value does not fit nvarchar(20). branch-sales.xlsx, sheet "Sales Dec-26", A3: `,
-		"a text column loads a number as the cell shows it, which this engine does not yet build",
+		`"10441" is a stored number in a cell of built-in format 14, the short date of whoever opens the workbook`,
+		"declare short_date on the column or in the excel block",
 		`order_date: 1 value does not fit date. branch-sales.xlsx, sheet "Sales Dec-26", B3: "03/12/2026" is not ISO text`,
 		`units: 1 value does not fit int. branch-sales.xlsx, sheet "Sales Dec-26", C3: "five" is not a number`,
 		`net_sales: 1 value does not fit decimal(18,2). branch-sales.xlsx, sheet "Sales Dec-26", D3: the cell's formula has no saved value`,

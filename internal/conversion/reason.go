@@ -49,8 +49,9 @@ const (
 	whyNotOneOrZero
 	whyBoolCell
 	whyDateCell
-	whyDateShown
-	whyNumberShown
+	whyShortDate
+	whySystemTag
+	whyNotShown
 	whyErrorCell
 	whyNoSavedValue
 	whyNotElapsed
@@ -94,8 +95,6 @@ var reasons = [...]string{
 	whyNotOneOrZero:      "is stored as a number other than 1 or 0",
 	whyBoolCell:          "is a boolean cell, which fits bit and text only",
 	whyDateCell:          "is a date cell, which a bit column does not take",
-	whyDateShown:         "is a date cell, and a text column loads a date as the cell shows it, which this engine does not yet build: only a date, a time or a number column takes a date cell",
-	whyNumberShown:       "is a stored number, and a text column loads a number as the cell shows it, which this engine does not yet build: only a number, a date or a bit column takes a number cell",
 	whyErrorCell:         "is an error cell",
 	whyNoSavedValue:      "the cell's formula has no saved value: open the workbook in Excel and save it",
 	whyNotElapsed:        "is a stored number in a cell whose number format is no time format, so it is no stored duration: where hours are typed as plain numbers, declare a number column with no duration",
@@ -124,6 +123,8 @@ func (c *Column) reason(w why) string {
 		if len(c.formats) > 0 {
 			return "is not ISO text and fits none of the formats declared"
 		}
+	case whyShortDate, whySystemTag, whyNotShown:
+		return c.notShown(w)
 	case whyNotYesNo:
 		if c.keys.Yes != nil {
 			return "is not one of the words declared for yes and for no"

@@ -235,6 +235,9 @@
                 "default": true,
                 "type": "boolean"
               },
+              "short_date": {
+                "type": "string"
+              },
               "symbols": {
                 "items": {
                   "type": "string"
@@ -415,6 +418,9 @@
           "type": "string"
         },
         "sheets": {
+          "type": "string"
+        },
+        "short_date": {
           "type": "string"
         },
         "symbols": {

@@ -156,12 +156,15 @@ var allowed = map[string][]string{
 	// filepattern is the pattern matcher (ADR 0023), pure as they are: it
 	// imports the standard library only.
 	"internal/filepattern": {},
-	"internal/conversion":  in("definition"),
+	"internal/conversion":  in("definition", "numshown"),
+	// numshown renders the number as shown (ADR 0029). It is pure as the
+	// conversion is, and imports the standard library only.
+	"internal/numshown": {},
 	// fileread holds the format readers: it reads a file set into an extract
 	// table, through the conversion and the shared table function. It knows
 	// no source kind, and only extract imports it.
 	// workbook is its Excel format reader.
-	"internal/fileread": in("definition", "duck", "tablefunc", "conversion", "workbook", "filepattern"),
+	"internal/fileread": in("definition", "duck", "tablefunc", "conversion", "workbook", "filepattern", "numshown"),
 	// The Parquet files the tests write: DuckDB's own writer, and a footer
 	// written by hand for the types that writer has none of. Only tests
 	// import it.

@@ -452,6 +452,10 @@ type Excel struct {
 	Negative      []string `yaml:"negative"`
 	Symbols       []string `yaml:"symbols"`
 	Formats       []string `yaml:"formats"`
+	// ShortDate is how a text column shows a cell under the system's short
+	// date, the built-in number formats 14 and 22 (ADR 0029): a date in the
+	// letters of formats.
+	ShortDate string `yaml:"short_date"`
 }
 
 // ColumnOverride is one entry of a pipeline's `columns`: a type, a
@@ -500,6 +504,9 @@ type ColumnOverride struct {
 	// Serials is false where no stored number of a workbook's date or time
 	// column is a date serial.
 	Serials bool `yaml:"serials" default:"true"`
+	// ShortDate is how a text column of a workbook shows a cell under the
+	// system's short date; it replaces the excel block's.
+	ShortDate string `yaml:"short_date"`
 
 	// The keys of a file column (ADR 0024), on a pipeline that reads data
 	// files. From is what an entry's value is taken from in place of the
