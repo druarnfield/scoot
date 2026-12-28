@@ -333,8 +333,8 @@ func TestTheSpecHasTheRulesTheFixesOfFileSourcesBuilt(t *testing.T) {
 			[]string{"reads no row into a table", "`invalid_file_name`", "`held_while_settling`", "`loaded_files_without_target`", "`file_name_case`", "`file_pattern_backslash`"}, nil,
 		},
 		"### 20. What a run logs, and `status`": {
-			[]string{"no value of a row", "about its data files", "each column's count and the places of its first values", "still settling"},
-			[]string{"Every warning line of a file pipeline carries a `code`", "scoot's records hold no text from a sheet", "The dropped-row total joins the figures"},
+			[]string{"no value of a row", "how many keys", "about its data files", "each column's count and the places of its first values", "still settling"},
+			[]string{"Not yet so for a merge's keys", "Every warning line of a file pipeline carries a `code`", "scoot's records hold no text from a sheet", "The dropped-row total joins the figures"},
 		},
 		"### 22. `scoot preview` and `scoot suggest`": {
 			[]string{"the first 20", "`--records N`", "`--all-records`", "columns and types alone", "passed over", "`--password-env NAME`", "the first 10 rows of data and the last 5 of each sheet", "`except:`"}, nil,

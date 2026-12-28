@@ -1,0 +1,34 @@
+package internal_test
+
+import "testing"
+
+// Scoot writes no value of a row that fails a check to its records, and the
+// documents say so with no exception for the keys of a merge
+// (TestTheKeysAMergeFailsOverAreNotWrittenToScootsRecords and
+// TestTheValuesThatFailTheCheckAreNotWrittenToScootsRecords hold it).
+func TestTheDocumentsSayThatTheRecordsKeepNoValueARunFailedOver(t *testing.T) {
+	const operations, engine = "docs/operations.md", "docs/specs/step-1-engine-cli.md"
+	for _, doc := range []struct{ path, heading, says string }{
+		{fileSourcesSpec, "### 20. What a run logs, and `status`", "how many keys, which columns are the key"},
+		{operations, "## File sources", "how many keys, which columns are the key"},
+		{operations, "### What one run recorded", "none of the values it shows"},
+		{engine, "### 8. The check before writing (ADR 0002, \"Scoot checks the extract before writing\")", "none of the values"},
+	} {
+		section := docSection(t, doc.path, doc.heading)
+		holds(t, doc.path+", "+doc.heading, section, doc.says)
+		says(t, doc.path+", "+doc.heading, section, "Not yet so for a merge's keys", "does record the values", "records its message whole, with the values")
+	}
+	holds(t, engine, readDoc(t, engine), "the first error's text, less the values of rows that scoot shows in it")
+}
+
+// Fewer bytes than the listing gave may be a transfer cut short, and the
+// documents that give the rule say it.
+func TestTheDocumentsSayThatFewerBytesMayBeATransferCutShort(t *testing.T) {
+	for path, heading := range map[string]string{
+		fileSourcesSpec:      "### 13. Reaching the files (ADR 0020)",
+		"docs/operations.md": "## File sources",
+		"docs/adr/0020-go-fetches-a-remote-data-file-whole-before-duckdb-reads-it.md": "## Consequences",
+	} {
+		holds(t, path+", "+heading, docSection(t, path, heading), "transfer was cut short", "running again cures both")
+	}
+}

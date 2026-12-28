@@ -400,7 +400,7 @@ After the extract is staged in DuckDB and before anything is sent to SQL Server,
 
 - Loss of precision is not a violation: a value rounded to fit `datetime`, `smalldatetime` or a narrower numeric scale loads silently.
 - **The code-page test.** Scoot reads the target database's default collation with `DATABASEPROPERTYEX`, asks the server once which code points U+0000–U+FFFF that code page holds (cast `NCHAR(i)` to `varchar` and back, keep those unchanged under a binary comparison), builds a character class from the answer, and tests each such column with one regular expression. A table built into scoot is the wrong source. **Not run:** U+0000 through the write path, the statement path (1,000 rows or fewer), characters above U+FFFF beyond one example, columns longer than about 40 characters.
-- **The failure reports**, for every offending column in one failure: the column, the target type and its bound or range, the number of offending rows, and up to five distinct offending values written as the source prints them. The message tells the author to handle the values in the query.
+- **The failure reports**, for every offending column in one failure: the column, the target type and its bound or range, the number of offending rows, and up to five distinct offending values written as the source prints them. The message tells the author to handle the values in the query. The run's result and its log have all of it; scoot's records keep the columns, the types and the counts, and none of the values (decided with the owner in December 2026, #394). The same holds for the keys a merge fails over (section 4).
 - The check is scoot's own because the extension's bulk path truncates an over-length value silently and SQL Server replaces a character outside a code page silently. It is kept even if a later extension rejects such values. *(Superseded: the check is kept; under scoot's bulk encoder the server refuses an over-length string or binary, errors 4815 and 2628, and the check stays because it fails before anything is sent and names the column, bound, row count and values, ADR 0014.)*
 
 ### 9. A pipeline run
@@ -497,7 +497,7 @@ A `_scoot` schema in the environment's default database. Every run and every man
 | `extract_ms`, `check_ms`, `load_ms`, `apply_ms` | One per stage |
 | `rows_extracted`, `rows_inserted`, `rows_deleted`, `groups_replaced` | The change summary |
 | `definition_change` | A short text of what was applied; NULL when nothing changed |
-| `error_code`, `error_number`, `error_message` | The pipeline error's code from the closed set, the SQL Server number when there is one, and the first error's text. All NULL unless the pipeline run failed or was interrupted |
+| `error_code`, `error_number`, `error_message` | The pipeline error's code from the closed set, the SQL Server number when there is one, and the first error's text, less the values of rows that scoot shows in it: a failed check and a merge that fails over its keys record the columns and the counts. All NULL unless the pipeline run failed or was interrupted |
 | `declaration_fingerprint` | The fingerprint of the declaration: a SHA-256 of the text of the pipeline file and of the query files it names, by a [method that never changes](../maintainers/changing-the-records.md#the-fingerprint-of-the-declaration) |
 | `source`, `source_kind`, `source_object` | The source's name; `oracle`, `sqlserver` or `ssas`; and the source object as declared, or `a query` |
 | `total_rows` | How many rows the target held after the pipeline run; NULL unless it succeeded |
