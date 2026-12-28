@@ -320,14 +320,21 @@ func TestTheCutoverParityHarnessIsGone(t *testing.T) {
 }
 
 // A workflow with only workflow_dispatch cannot be started until its file is on
-// main, so each floor workflow also runs on a push to floor/** (ticket #239),
-// or to a pattern of its own, and on no other push.
+// main, so each floor workflow also runs on a push to a branch pattern of its
+// own (tickets #239, #418), and on no other push: a push that measures one
+// floor starts no other.
 func TestTheFloorWorkflowsRunOnAPushToFloorBranches(t *testing.T) {
-	for file, branches := range map[string]string{
-		".github/workflows/oracle-read-floor.yml": "floor/**", ".github/workflows/mssql-write-floor.yml": "floor/**", ".github/workflows/csv-read-floor.yml": "floor/**",
-		// A pattern of its own: a push for this one starts no other (#418).
-		".github/workflows/excel-read-floor.yml": "excel-floor/**",
+	benchmarks := strings.ToLower(readDoc(t, "docs/maintainers/benchmarks.md"))
+	for file, prefix := range map[string]string{
+		".github/workflows/oracle-read-floor.yml": "oracle-floor/",
+		".github/workflows/mssql-write-floor.yml": "mssql-floor/",
+		".github/workflows/csv-read-floor.yml":    "csv-floor/",
+		".github/workflows/excel-read-floor.yml":  "excel-floor/",
 	} {
+		branches := prefix + "**"
+		if !strings.Contains(benchmarks, "`"+prefix+"<name>`") {
+			t.Errorf("docs/maintainers/benchmarks.md: does not name the branch %s<name>", prefix)
+		}
 		var wf struct {
 			On struct {
 				Push struct {
@@ -355,9 +362,8 @@ func TestTheFloorWorkflowsRunOnAPushToFloorBranches(t *testing.T) {
 			t.Errorf("%s: a pull request starts it", file)
 		}
 	}
-	text := strings.ToLower(readDoc(t, "docs/maintainers/benchmarks.md"))
-	for _, w := range []string{"push the branch as `floor/<name>`", "run it twice", "delete the branch"} {
-		if !strings.Contains(text, w) {
+	for _, w := range []string{"starts no other", "run it twice", "delete the branch"} {
+		if !strings.Contains(benchmarks, w) {
 			t.Errorf("docs/maintainers/benchmarks.md: does not contain %q", w)
 		}
 	}

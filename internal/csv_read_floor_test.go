@@ -7,7 +7,7 @@ import (
 
 // The CSV read floor (file sources spec #394, section 26; ticket #404) is run
 // as the other floors are, and the maintainers' document says how and what it
-// holds. That its workflow starts by hand or on floor/** alone is held with
+// holds. That its workflow starts by hand or on csv-floor/** alone is held with
 // theirs.
 func TestTheCSVReadFloorIsMeasuredAndRecorded(t *testing.T) {
 	for file, words := range map[string][]string{
