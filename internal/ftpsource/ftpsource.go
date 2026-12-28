@@ -563,9 +563,13 @@ func (d *Driver) list(folder, prefix string, deep bool, out *[]filesource.File) 
 	return nil
 }
 
-// Fetch writes one file's bytes to into. The file is whole only when the
-// server says so once its data connection has ended: over plain FTP a cut one
-// ends as a whole one does.
+// Fetch writes one file's bytes to into. It waits for what the server says
+// once the data connection has ended: over plain FTP a cut one ends as a
+// whole one does, and under TLS it does too when the cut comes between two
+// records. The server's word is not enough either: it says 226 once the last
+// byte has left it, and what is then on the way can still be lost. So no
+// error here does not make the file whole. A run counts the bytes against the
+// listing (internal/extract), and so must any other caller.
 func (d *Driver) Fetch(ctx context.Context, name string, into io.Writer) error {
 	err := d.during(ctx, func() error {
 		response, err := d.conn.Retr(path.Join(d.root, name))
