@@ -92,34 +92,16 @@ func (a *attempt) writeBulk(chunk *duckdb.DataChunk, b *Batch) error {
 		case Decimal:
 			a.decimals(data, v, rows, a.columns[col].Precision)
 		case Text:
-			out := unsafe.Slice((*text)(data), rows)
 			for row, value := range v.texts[:rows] {
-				if v.null[row] {
-					continue
-				}
-				if !utf8.ValidString(value) {
+				if !v.null[row] && !utf8.ValidString(value) {
 					return fmt.Errorf("column %s: a text value is not valid UTF-8", a.columns[col].Name)
 				}
-				if len(value) <= 12 {
-					out[row] = text{length: uint32(len(value))}
-					copy(out[row].inline[:], value)
-					continue
-				}
-				mapping.UnsafeVectorAssignStringElementLen(vec, mapping.IdxT(row), unsafe.Slice(unsafe.StringData(value), len(value)))
 			}
+			a.long = joined(vec, data, rows, v.null, a.long, func(row int) []byte {
+				return unsafe.Slice(unsafe.StringData(v.texts[row]), len(v.texts[row]))
+			})
 		case Bytes:
-			out := unsafe.Slice((*text)(data), rows)
-			for row, value := range v.bytes[:rows] {
-				if v.null[row] {
-					continue
-				}
-				if len(value) <= 12 {
-					out[row] = text{length: uint32(len(value))}
-					copy(out[row].inline[:], value)
-					continue
-				}
-				mapping.UnsafeVectorAssignStringElementLen(vec, mapping.IdxT(row), value)
-			}
+			a.long = joined(vec, data, rows, v.null, a.long, func(row int) []byte { return v.bytes[row] })
 		}
 		// The validity mask is made only for a column that has a NULL.
 		var mask []uint64
@@ -191,4 +173,67 @@ func huge(units *big.Int) hugeint {
 		upper, _ = bits.Sub64(0, upper, borrow)
 	}
 	return hugeint{lower: lower, upper: int64(upper)}
+}
+
+// far is a duckdb_string_t of more than 12 bytes: its length, its first 4
+// bytes, and where DuckDB keeps the whole of it.
+type far struct {
+	length uint32
+	prefix [4]byte
+	at     uintptr
+}
+
+// joined writes a column of text or bytes. A value of at most 12 bytes is
+// written where it stands. The longer ones are joined and given to DuckDB in
+// one call, as the value of the first of them: DuckDB copies the whole into
+// the vector's own memory, and each value is then pointed at its part of
+// that copy. So a column costs one call into DuckDB, not one a value, and
+// the memory is the vector's, to be let go of with it. long is the memory
+// the values are joined in, kept from one column to the next.
+func joined(vec mapping.Vector, data unsafe.Pointer, rows int, null []bool, long []byte, value func(row int) []byte) []byte {
+	out := unsafe.Slice((*text)(data), rows)
+	long = long[:0]
+	first := -1
+	for row := range rows {
+		if null[row] {
+			continue
+		}
+		val := value(row)
+		if len(val) <= 12 {
+			out[row] = text{length: uint32(len(val))}
+			copy(out[row].inline[:], val)
+			continue
+		}
+		if first < 0 {
+			first = row
+		}
+		long = append(long, val...)
+	}
+	if first < 0 {
+		return long
+	}
+	if len(long) > 1<<30 {
+		// Too much for one value of DuckDB's: a call a value.
+		for row := first; row < rows; row++ {
+			if val := value(row); !null[row] && len(val) > 12 {
+				mapping.UnsafeVectorAssignStringElementLen(vec, mapping.IdxT(row), val)
+			}
+		}
+		return long[:0]
+	}
+	mapping.UnsafeVectorAssignStringElementLen(vec, mapping.IdxT(first), long)
+	fars := unsafe.Slice((*far)(data), rows)
+	at := fars[first].at
+	for row := first; row < rows; row++ {
+		if null[row] {
+			continue
+		}
+		val := value(row)
+		if len(val) <= 12 {
+			continue
+		}
+		fars[row] = far{length: uint32(len(val)), prefix: [4]byte(val[:4]), at: at}
+		at += uintptr(len(val))
+	}
+	return long
 }

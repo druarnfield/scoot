@@ -390,6 +390,10 @@ type attempt struct {
 	err error
 	// ended says the function saw the end of the rows.
 	ended bool
+
+	// SPIKE (#433): where the bulk write joins a column's long values. Only
+	// the function's thread uses it.
+	long []byte
 }
 
 func newAttempt(ctx context.Context, columns []Column, infos []duckdb.ColumnInfo) *attempt {
