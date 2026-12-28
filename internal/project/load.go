@@ -239,7 +239,18 @@ func Load(dir string) (*Loaded, error) {
 	if dir == "" {
 		dir = "."
 	}
-	if _, err := os.Stat(filepath.Join(dir, ProjectFileName)); err != nil {
+	return LoadWith(dir, nil)
+}
+
+// LoadWith reads a project as Load does, with files held in memory: each is
+// named by its path in the project, as pipelines/orders.yaml, and stands for
+// the file of that path, there or not. Nothing is written. With no dir the
+// project is the held files alone, and nothing is read from disk. It is how
+// scoot suggest reads its draft back as a pipeline file (file sources spec
+// #394, section 22).
+func LoadWith(dir string, held map[string]string) (*Loaded, error) {
+	if _, inMemory := held[ProjectFileName]; inMemory {
+	} else if _, err := os.Stat(filepath.Join(dir, ProjectFileName)); err != nil {
 		msg := fmt.Sprintf("no %s in %s", ProjectFileName, dir)
 		yml := strings.TrimSuffix(ProjectFileName, extension) + wrongExtension
 		if _, ymlErr := os.Stat(filepath.Join(dir, yml)); ymlErr == nil {
@@ -250,7 +261,7 @@ func Load(dir string) (*Loaded, error) {
 		return nil, engine.Errorf(engine.CodeNoProject, "%s", msg)
 	}
 
-	l := &loader{dir: dir, project: &Project{Dir: dir}}
+	l := &loader{dir: dir, held: held, project: &Project{Dir: dir}}
 	l.projectFile()
 	l.sources()
 	l.pipelines()
@@ -281,7 +292,9 @@ func Load(dir string) (*Loaded, error) {
 }
 
 type loader struct {
-	dir     string
+	dir string
+	// held are the files held in memory, by their path in the project.
+	held    map[string]string
 	project *Project
 	// files are the files read; seen adds those only complained about, and
 	// gives the problems their order.
@@ -306,7 +319,10 @@ func (l *loader) read(file string, decode func(d *decoder, data []byte)) {
 	l.files = append(l.files, file)
 	l.seen = append(l.seen, file)
 	d := &decoder{path: file}
-	data, err := os.ReadFile(filepath.Join(l.dir, filepath.FromSlash(file)))
+	data, err := []byte(l.held[file]), error(nil)
+	if _, inMemory := l.held[file]; !inMemory {
+		data, err = os.ReadFile(filepath.Join(l.dir, filepath.FromSlash(file)))
+	}
 	if err != nil {
 		d.add(top, "cannot read the file: %s", errText(err))
 	} else {
@@ -342,6 +358,22 @@ func validName(name string) bool {
 
 // sources reads sources/<name>.yaml. The directory is flat.
 func (l *loader) sources() {
+	one := func(file string) {
+		if !l.yamlFile(file, "source") {
+			return
+		}
+		source := &Source{Name: strings.TrimSuffix(path.Base(file), extension), Path: file}
+		l.project.Sources = append(l.project.Sources, source)
+		l.read(file, func(d *decoder, data []byte) { decodeSource(d, data, source) })
+	}
+	defer func() {
+		for _, file := range l.heldIn(SourcesDir) {
+			one(file)
+		}
+	}()
+	if l.dir == "" {
+		return
+	}
 	entries, err := os.ReadDir(filepath.Join(l.dir, SourcesDir))
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
@@ -357,36 +389,58 @@ func (l *loader) sources() {
 			l.walk(file, func(nested string) {
 				l.add(nested, top, "source files sit directly in %s/: move it to %s", SourcesDir, path.Join(SourcesDir, yamlName(nested)))
 			})
-		case l.yamlFile(file, "source"):
-			name := strings.TrimSuffix(entry.Name(), extension)
-			source := &Source{Name: name, Path: file}
-			l.project.Sources = append(l.project.Sources, source)
-			l.read(file, func(d *decoder, data []byte) { decodeSource(d, data, source) })
+		default:
+			one(file)
 		}
 	}
+}
+
+// heldIn are the files held in memory under a directory of the project that
+// were not read from disk, in order.
+func (l *loader) heldIn(dir string) []string {
+	var out []string
+	for file := range l.held {
+		if strings.HasPrefix(file, dir+"/") && !slices.Contains(l.files, file) {
+			out = append(out, file)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // pipelines reads pipelines/**/<name>.yaml.
 func (l *loader) pipelines() {
 	byName := map[string]string{}
-	l.walk(PipelinesDir, func(file string) {
-		if !l.yamlFile(file, "pipeline") {
-			return
+	defer func() {
+		for _, file := range l.heldIn(PipelinesDir) {
+			l.pipeline(file, byName)
 		}
-		name := strings.TrimSuffix(path.Base(file), extension)
-		pipeline := &Pipeline{Name: name, Path: file}
-		l.project.Pipelines = append(l.project.Pipelines, pipeline)
-		l.read(file, func(d *decoder, data []byte) {
-			pipeline.text = strings.TrimPrefix(string(data), byteOrderMark)
-			d.decodeFile(data, &pipeline.File)
-			pipeline.Secrets = pipeline.File.secrets()
-		})
-		if first, taken := byName[name]; taken {
-			l.add(file, top, "the pipeline name %q is already taken by %s; a pipeline's name is its file's base name, whatever directory it is in", name, first)
-		} else {
-			byName[name] = file
-		}
+	}()
+	if l.dir == "" {
+		return
+	}
+	l.walk(PipelinesDir, func(file string) { l.pipeline(file, byName) })
+}
+
+// pipeline reads one pipeline file. byName holds the file of each pipeline
+// name read so far.
+func (l *loader) pipeline(file string, byName map[string]string) {
+	if !l.yamlFile(file, "pipeline") {
+		return
+	}
+	name := strings.TrimSuffix(path.Base(file), extension)
+	pipeline := &Pipeline{Name: name, Path: file}
+	l.project.Pipelines = append(l.project.Pipelines, pipeline)
+	l.read(file, func(d *decoder, data []byte) {
+		pipeline.text = strings.TrimPrefix(string(data), byteOrderMark)
+		d.decodeFile(data, &pipeline.File)
+		pipeline.Secrets = pipeline.File.secrets()
 	})
+	if first, taken := byName[name]; taken {
+		l.add(file, top, "the pipeline name %q is already taken by %s; a pipeline's name is its file's base name, whatever directory it is in", name, first)
+	} else {
+		byName[name] = file
+	}
 }
 
 // yamlFile reports whether a file is one to read. A .yml file is a problem

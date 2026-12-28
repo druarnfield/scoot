@@ -49,6 +49,12 @@ type Engine interface {
 	// pipeline's source: it reads no environment and writes nothing. What a
 	// run would fail on is in the result, not the error.
 	Preview(context.Context, PreviewRequest) (PreviewResult, error)
+	// Suggest drafts the declaration of a workbook's sheet table, for a
+	// person to check, and previews what the draft reads. It is the one
+	// place a guess is made. It needs the workbook, and of a pipeline its
+	// source: it reads no environment and writes nothing, the draft
+	// included.
+	Suggest(context.Context, SuggestRequest) (SuggestResult, error)
 }
 
 // ValidateRequest is what Validate takes.

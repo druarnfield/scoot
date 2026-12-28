@@ -41,6 +41,7 @@ func previewWorkbook(to *bufio.Writer, r engine.PreviewResult, table bool) {
 		if shown < held {
 			fmt.Fprintf(b, "\nThe first %s that hold a cell are shown, of %s. --records shows more.\n", numtext.Count(shown, "row"), numtext.Grouped(held))
 		}
+		fmt.Fprintf(b, "\nscoot suggest %s drafts the pipeline's excel block and columns from these cells, for you to check.\n", r.Pipeline)
 		return
 	}
 	if len(r.Columns) > 0 {

@@ -112,12 +112,12 @@ var allowed = map[string][]string{
 	// Neither names a source kind (Go drivers spec #209, section 4): a source
 	// is reached through extract. The mssql they import is the instance the
 	// target is on.
-	"internal/engine/local": in("engine", pure, "duck", "mssql", "state", "extract", "pipelinerun"),
-	"internal/pipelinerun":  in("engine", pure, "duck", "mssql", "state", "extract"),
+	"internal/engine/local": in("engine", pure, "duck", "mssql", "state", "extract", "pipelinerun", "suggest"),
+	"internal/pipelinerun":  in("engine", pure, "duck", "mssql", "state", "extract", "suggest"),
 
 	// extract is the one interface to every source kind, and the one switch
 	// that turns a source declaration into a connected source (ADR 0012).
-	"internal/extract": in("engine", pure, "duck", kinds, "filesource", "filepattern", "fileread", "fetched"),
+	"internal/extract": in("engine", pure, "duck", kinds, "filesource", "filepattern", "fileread", "fetched", "suggest"),
 
 	// The file sources (file sources spec #394, section 25). filesource is
 	// the driver interface of the file source kinds, and the local driver:
@@ -164,7 +164,13 @@ var allowed = map[string][]string{
 	// table, through the conversion and the shared table function. It knows
 	// no source kind, and only extract imports it.
 	// workbook is its Excel format reader.
-	"internal/fileread": in("definition", "duck", "tablefunc", "conversion", "workbook", "filepattern", "numshown"),
+	"internal/fileread": in("definition", "duck", "tablefunc", "conversion", "workbook", "filepattern", "numshown", "suggest"),
+	// suggest is the guess of scoot suggest (file sources spec #394, section
+	// 22): the draft of a sheet table's declaration, from cells it is handed.
+	// It is pure, and beyond the standard library imports the pattern
+	// matcher alone. fileread hands it a workbook's cells, and pipelinerun
+	// and engine/local ask it for the draft.
+	"internal/suggest": in("filepattern"),
 	// The Parquet files the tests write: DuckDB's own writer, and a footer
 	// written by hand for the types that writer has none of. Only tests
 	// import it.

@@ -206,6 +206,8 @@ Sheet "Chart": a chart sheet, which holds no cells.
 
 The first 2 rows that hold a cell are shown, of 41. --records shows more.
 
+scoot suggest sales drafts the pipeline's excel block and columns from these cells, for you to check.
+
 Only this file was read. --file names another.
 `
 	if r.code != cli.ExitOK || r.stdout != want {

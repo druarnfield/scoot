@@ -49,6 +49,10 @@ const (
 	// reads no data file, its format has no preview, no file matches,
 	// or its source could not be listed.
 	CodePreviewRefused ErrorCode = "preview_refused"
+	// CodeSuggestRefused is a draft that cannot be made: what was named is
+	// no workbook or no pipeline that reads workbooks, the workbook cannot
+	// be read, or no table was found on it.
+	CodeSuggestRefused ErrorCode = "suggest_refused"
 	// CodeRereadRefused is a reread that is refused as a whole, before the run
 	// starts: beside a full refresh, or with an append pipeline selected.
 	CodeRereadRefused ErrorCode = "reread_refused"
