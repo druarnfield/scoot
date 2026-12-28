@@ -168,3 +168,7 @@ func (l *listedFiles) nameColumns(name string) ([]NameColumn, error) {
 	}
 	return out, nil
 }
+
+// NoWorkbookPassword says a failure is an encrypted workbook for which no
+// password is declared.
+func NoWorkbookPassword(err error) bool { return fileread.NoPassword(err) }

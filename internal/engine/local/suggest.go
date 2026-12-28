@@ -224,7 +224,7 @@ func (e *Engine) Suggest(ctx context.Context, req engine.SuggestRequest) (result
 		return engine.SuggestResult{}, ctx.Err()
 	case errors.As(err, &refused):
 		return engine.SuggestResult{}, suggestRefused("%s", refused.Why)
-	case err != nil && d.dir == "" && strings.Contains(err.Error(), "excel.password declares one"):
+	case d.dir == "" && extract.NoWorkbookPassword(err):
 		// The reader's words, and how a password is given to a draft.
 		return engine.SuggestResult{}, suggestRefused("%v. For a workbook given by its path, name the environment variable that holds its password: --password-env NAME", err)
 	case err != nil:
