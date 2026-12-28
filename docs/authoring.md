@@ -785,7 +785,7 @@ root: /outgoing/orders
 
 ### An s3 source
 
-A bucket, or a folder in one, on S3 or on a store that speaks its protocol.
+A bucket, or a folder in one, on S3 or on a store that speaks its protocol. Scoot has read files from such a store, and never yet from S3 itself: [what is tested](operations.md#what-is-tested-of-file-sources).
 
 ```yaml
 # sources/archive.yaml
@@ -1155,7 +1155,7 @@ strategy: append
 | `header` | The column's header where it is not the column's name: a text, a pattern in Excel's wildcards, or a list of them for a header that changes from file to file |
 | `column` | The column's letter on the sheet, as Excel names it: `H`, `AB`. With `header`, or the column's name, both must hold, which tells two columns of one header apart. On a column whose header cell is empty, or under `header_rows: 0`, the letter alone finds it |
 | `optional: true` | A workbook whose header lacks the column still loads, and the column is NULL for its rows |
-| `fill_down: true` | A blank cell takes the value of the nearest row of data above it that has one, as a sheet that writes a group's name once is read |
+| `fill_down: true` | A blank cell takes the value of the nearest row of data above it that has one, as a sheet that writes a group's name once is read. A new value in a column clears those filled down to its right on the sheet: where a row starts a new region and its depot is blank, the depot is NULL and not the last region's |
 | `heading_in` | The column is no cell of its row: it is the heading above the row's block. A heading is a row whose only filled cell, among the listed columns, is in the column named here. With `like`, only a text that fits that pattern is a heading |
 | `right_of` | The column is no cell of its row: it is the first filled cell to the right of the cell that reads like this text, in a row above the header. Every row of the sheet takes it |
 | `serials: false` | On a date or a time: no stored number of the column is a date serial, so a number is read only as digits under `formats`, or fails |
@@ -1219,7 +1219,7 @@ export PAYROLL_WORKBOOK_PASSWORD='Harbour-Lane-26'
 - **One password opens every workbook of the file set.** A workbook it does not open fails the pipeline run.
 - **A workbook that is not encrypted is read as it is,** with a password declared or without.
 - **With no `password`, scoot tries the fixed password Excel itself uses** for a workbook that is encrypted and opens without a prompt, which is what protecting a workbook's structure can leave. Such a workbook needs no key.
-- **Both of Excel's schemes are read:** the one Excel 2007 writes and the one every later Excel writes, Excel for Mac included. The workbook is decrypted in memory and never written to disk, so an encrypted workbook takes about twice its size in memory. One over 1 GiB is refused.
+- **Both of Excel's schemes are read:** the one Excel 2007 writes and the one every later Excel writes, Excel for Mac included. The workbook is decrypted in memory, about twice its size, and scoot never writes the decrypted workbook to a file. **But its rows can reach the disk:** they go into the extract table as any rows do, and where that is larger than `SCOOT_MEMORY_LIMIT` allows, DuckDB spills it to `SCOOT_TEMP_DIR`, unencrypted, for as long as the pipeline runs. Give payroll and the like a `SCOOT_TEMP_DIR` that only scoot's account can read. One over 1 GiB is refused.
 - **Protecting a sheet or a workbook's structure is not encryption** where the workbook still opens without a password: it is read like any other.
 
 A workbook that does not open fails the pipeline run with `extract_failed`, and the target is untouched. There are four ways, each with its own sentence after the data file's name:
@@ -1260,7 +1260,8 @@ columns:
 - **A format the workbook defines itself is shown as its code is written,** even when the code is the one a built-in format has: a custom `mm-dd-yy` loads `11-02-26`. Only the built-in formats 14 and 22 are the short date of whoever opens the workbook.
 - **Padding and fill show nothing, and the text is trimmed.** The `_` and `*` of an accounting format add no character, so a cell that shows ` $1 ` loads `$1`.
 - **A format that hides the value loads empty text,** not NULL: a zero under `0;;;@`.
-- **A negative number that rounds to zero keeps its sign,** `-0.00`, and serial 60 of the 1900 date system shows `29/02/1900` under a date format, both as Excel shows them. A negative number under a date format fails, where Excel shows `########`.
+- **A negative number that rounds to zero keeps its sign,** `-0.00`, and serial 60 of the 1900 date system shows `29/02/1900` under a date format. A negative number under a date format fails, where Excel shows `########`.
+- **None of this has been compared with Excel itself yet:** the texts scoot is held to are Excel's as the authors of another library recorded them, and cases worked out by hand from the rules. [What is tested](operations.md#what-is-tested-of-file-sources). Look at a column of an unusual format with `scoot preview` before you rely on it.
 - **Only a number is shown through its format.** A cell of text loads its text, and TRUE or FALSE loads as that word.
 - **The texts of `drop_rows`, `ends_at`, `like` and `right_of` are matched against cells of text only,** not against a number as shown.
 - **[`scoot preview`](#preview-a-workbook) shows each number as a run would load it,** and marks a cell under Excel's short date, long date or time.
@@ -1568,7 +1569,7 @@ columns:
 - **`plan` reads the footers and no row.** When every listed column has a `type`, it reads no file at all, and then only a run meets a file that lacks a column. Otherwise it reads the footers of every file a run would read, and its header says how many files and bytes it read.
 - **`scoot preview <pipeline>` shows one file's columns and types beside what the pipeline declares:** the newest matching file, or the one `--file` names. [File columns](#file-columns) are marked as from the file, with what its name gives them. With `--all-files` it compares the footers of every matching file. It needs only the source: no environment is connected to, and nothing is written.
 
-Not established: files written by Spark have not been loaded, and scoot has not been run on Windows against Parquet files. Files written by DuckDB, pyarrow and pandas have.
+Not tested: a file written by Spark, and a Parquet file loaded by `scoot.exe`. Files written by DuckDB are read in the tests, on Windows too, and files written by pyarrow and pandas were loaded once, by hand. [What is tested of file sources](operations.md#what-is-tested-of-file-sources).
 
 ## Previewing and checking
 

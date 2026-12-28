@@ -176,3 +176,28 @@ func TestTheSourceInterfacesADRHasWhatADataFileIsAskedFor(t *testing.T) {
 	says(t, "the comment of package extract", comment, "no\n// row crosses the interface", "A preview is the same read")
 	holds(t, "the comment of package extract", comment, "scoot preview and scoot suggest")
 }
+
+// What the guides promise of file sources, and what no run has shown (the
+// audit of 28 December 2026).
+func TestTheGuidesSayWhatOfFileSourcesIsNotTested(t *testing.T) {
+	const operations, authoring = "docs/operations.md", "docs/authoring.md"
+	tested := docSection(t, operations, "### What is tested of file sources")
+	holds(t, operations+", what is tested", tested,
+		"No data file has been read from S3 itself", "`endpoint`", "`path_style: true`",
+		"No pipeline that reads data files has been run through `scoot.exe`",
+		"Nothing has been opened in Excel",
+		"written by Spark",
+		"IIS",
+		"network file system",
+	)
+	sources := docSection(t, operations, "## File sources")
+	holds(t, operations+", file sources", sources, "On Windows the folder has the permissions of the folder it is in")
+	says(t, operations, sources, "that only scoot's account can read, so", "`etag` is for what is not yet built")
+	guide := readDoc(t, authoring)
+	says(t, authoring, guide, "scoot has not been run on Windows against Parquet files", "both as Excel shows them", "decrypted in memory and never written to disk")
+	holds(t, authoring, guide,
+		"clears those filled down to its right",
+		"its rows can reach the disk",
+		"](operations.md#what-is-tested-of-file-sources)",
+	)
+}
