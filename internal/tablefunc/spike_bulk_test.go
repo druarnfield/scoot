@@ -5,10 +5,13 @@ package tablefunc_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math/big"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/druarnfield/scoot/internal/duck"
 	"github.com/druarnfield/scoot/internal/tablefunc"
@@ -111,6 +114,7 @@ func landedBy(t *testing.T, write, selected string) []string {
 }
 
 func TestTheBulkWriteLandsWhatTheDriversDoesForAnySelectList(t *testing.T) {
+	held := settled()
 	for _, selected := range []string{
 		"*",
 		"moment, i, huge",
@@ -123,37 +127,119 @@ func TestTheBulkWriteLandsWhatTheDriversDoesForAnySelectList(t *testing.T) {
 		"big",
 	} {
 		want := landedBy(t, "", selected)
-		got := landedBy(t, "bulk", selected)
-		if len(got) != len(want) {
-			t.Errorf("%q: the bulk write landed %d rows, the driver's %d", selected, len(got), len(want))
-			continue
-		}
-		for i := range want {
-			if got[i] != want[i] {
-				t.Errorf("%q, row %d: the bulk write landed %s, the driver's %s", selected, i, got[i], want[i])
-				break
+		for _, write := range []string{"bulk", "direct"} {
+			got := landedBy(t, write, selected)
+			if len(got) != len(want) {
+				t.Errorf("%q: the %s write landed %d rows, the driver's %d", selected, write, len(got), len(want))
+				continue
+			}
+			for i := range want {
+				if got[i] != want[i] {
+					t.Errorf("%q, row %d: the %s write landed %s, the driver's %s", selected, i, write, got[i], want[i])
+					break
+				}
 			}
 		}
 	}
+	if live := settled() - held; live != 0 {
+		t.Errorf("%d chunks are still held", live)
+	}
 }
 
-func TestTheBulkWriteRefusesTextThatIsNotUTF8(t *testing.T) {
+// settled is how many chunks the batches still hold once Go's collector has
+// let go of the batches nothing holds.
+func settled() int64 {
+	for range 20 {
+		if tablefunc.LiveChunks() == 0 {
+			break
+		}
+		runtime.GC()
+		time.Sleep(10 * time.Millisecond)
+	}
+	return tablefunc.LiveChunks()
+}
+
+func TestNeitherWriteTakesTextThatIsNotUTF8(t *testing.T) {
 	ctx := context.Background()
 	db, err := duck.Open(ctx, duck.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	defer tablefunc.SetWrite(tablefunc.SetWrite("bulk"))
-	for _, value := range []string{"short \xff", "a value of more than twelve bytes \xc3"} {
-		_, err := tablefunc.Run(ctx, db, tablefunc.Statement{Table: "landed"}, []tablefunc.Column{{Name: "t", Kind: tablefunc.Text}},
-			&generated{rows: 5, columns: 1, set: func(b *tablefunc.Batch, col, _ int) { b.Text(col, value) }})
-		if err == nil || !strings.Contains(err.Error(), "UTF-8") {
-			t.Errorf("%q: error = %v, want one about UTF-8", value, err)
+	for _, write := range []string{"bulk", "direct"} {
+		was := tablefunc.SetWrite(write)
+		for _, value := range []string{"short \xff", "a value of more than twelve bytes \xc3"} {
+			_, err := tablefunc.Run(ctx, db, tablefunc.Statement{Table: "landed"}, []tablefunc.Column{{Name: "t", Kind: tablefunc.Text}},
+				&generated{rows: 5, columns: 1, set: func(b *tablefunc.Batch, col, _ int) { b.Text(col, value) }})
+			if err == nil || !strings.Contains(err.Error(), "UTF-8") {
+				t.Errorf("%s, %q: error = %v, want one about UTF-8", write, value, err)
+			}
+			var tables int
+			if err := db.QueryRowContext(ctx, "SELECT count(*) FROM information_schema.tables").Scan(&tables); err != nil || tables != 0 {
+				t.Errorf("%s, %q: %d tables are left, %v", write, value, tables, err)
+			}
 		}
-		var tables int
-		if err := db.QueryRowContext(ctx, "SELECT count(*) FROM information_schema.tables").Scan(&tables); err != nil || tables != 0 {
-			t.Errorf("%q: %d tables are left, %v", value, tables, err)
-		}
+		tablefunc.SetWrite(was)
+	}
+}
+
+// failing reads rows well and then fails, or never ends.
+type failing struct {
+	generated
+	after int
+	err   error
+}
+
+func (f *failing) Read(b *tablefunc.Batch) (bool, error) {
+	if f.err != nil && f.at >= f.after {
+		return false, f.err
+	}
+	return f.generated.Read(b)
+}
+
+// A read that fails, one that is cancelled with batches waiting, and one
+// whose statement stops asking for rows all let go of every chunk.
+func TestEveryChunkIsLetGoOfHoweverTheReadEnds(t *testing.T) {
+	defer tablefunc.SetWrite(tablefunc.SetWrite("direct"))
+	db, err := duck.Open(context.Background(), duck.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	gone := errors.New("the source went away")
+	// The package's own tests of an attempt's queue never run a statement,
+	// so what they leave held is not a read's: it is counted out.
+	held := settled()
+
+	_, err = tablefunc.Run(context.Background(), db, tablefunc.Statement{Table: "failed"}, everyKind,
+		&failing{generated: generated{rows: 1 << 30, columns: 1, set: setEveryKind}, after: 50_000, err: gone})
+	if !errors.Is(err, gone) {
+		t.Errorf("a failed read: error = %v, want the reader's", err)
+	}
+	if live := settled() - held; live != 0 {
+		t.Errorf("a failed read: %d chunks are still held", live)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(200*time.Millisecond, cancel)
+	_, err = tablefunc.Run(ctx, db, tablefunc.Statement{Table: "cancelled"}, everyKind,
+		&generated{rows: 1 << 40, columns: 1, set: setEveryKind})
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("a cancelled read: error = %v, want the cancel", err)
+	}
+	if live := settled() - held; live != 0 {
+		t.Errorf("a cancelled read: %d chunks are still held", live)
+	}
+
+	_, err = tablefunc.Run(context.Background(), db, tablefunc.Statement{Table: "short", Select: "* FROM (SELECT 1) one, LATERAL (SELECT i LIMIT 0) none --"}, everyKind,
+		&generated{rows: 100, columns: 1, set: setEveryKind})
+	_ = err
+	if live := settled() - held; live != 0 {
+		t.Errorf("a read with an odd statement: %d chunks are still held", live)
+	}
+
+	var tables int
+	if err := db.QueryRowContext(context.Background(), "SELECT count(*) FROM information_schema.tables").Scan(&tables); err != nil || tables != 0 {
+		t.Errorf("%d tables are left, %v", tables, err)
 	}
 }

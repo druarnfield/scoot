@@ -65,34 +65,62 @@ func (t Times) Row(wall time.Duration) string {
 // RowHead is the heading of Row's cells.
 const RowHead = "write | write's share of the wall time | function waited for a batch | reader waited on a full queue"
 
-// Compared is one read's row in a report that sets the bulk write beside
-// today's: the middle of each write's times, how much shorter the bulk
-// write's is, and each write's times summed over the rounds.
-func Compared(today, bulk []time.Duration, todayTimes, bulkTimes Times) string {
-	middle := func(times []time.Duration) time.Duration {
-		sorted := append([]time.Duration(nil), times...)
-		for i := range sorted {
-			for j := i + 1; j < len(sorted); j++ {
-				if sorted[j] < sorted[i] {
-					sorted[i], sorted[j] = sorted[j], sorted[i]
-				}
-			}
-		}
-		return sorted[len(sorted)/2]
-	}
-	sum := func(times []time.Duration) (all time.Duration) {
-		for _, took := range times {
-			all += took
-		}
-		return all
-	}
-	t, b := middle(today), middle(bulk)
-	return fmt.Sprintf("%v | %v | %.1f%% | %s | %s", t.Round(time.Millisecond), b.Round(time.Millisecond), 100*(1-float64(b)/float64(t)),
-		todayTimes.Row(sum(today)), bulkTimes.Row(sum(bulk)))
+// Writes are the writes a measurement takes in one run: today's, candidate
+// A and candidate B, by the name SetWrite knows each by.
+var Writes = []string{"", "bulk", "direct"}
+
+// Measured is the reads of one table by each of Writes.
+type Measured struct {
+	Took  [len3][]time.Duration
+	Times [len3]Times
 }
 
-// ComparedHead is the heading of Compared's cells.
-const ComparedHead = "today, middle | bulk, middle | shorter by | today: " + RowHead + " | bulk: " + RowHead
+const len3 = 3
 
-// ComparedRule is the rule under ComparedHead's cells.
-const ComparedRule = "---|---|---|---|---|---|---|---|---|---|---"
+// Add records one read by Writes[write].
+func (m *Measured) Add(write int, took time.Duration, times Times) {
+	m.Took[write] = append(m.Took[write], took)
+	m.Times[write] = m.Times[write].Plus(times)
+}
+
+func middle(times []time.Duration) time.Duration {
+	sorted := append([]time.Duration(nil), times...)
+	for i := range sorted {
+		for j := i + 1; j < len(sorted); j++ {
+			if sorted[j] < sorted[i] {
+				sorted[i], sorted[j] = sorted[j], sorted[i]
+			}
+		}
+	}
+	return sorted[len(sorted)/2]
+}
+
+// Middle is the middle one of the times of Writes[write].
+func (m *Measured) Middle(write int) time.Duration { return middle(m.Took[write]) }
+
+// Rows are the table's rows in a report: one for each write, with the
+// middle of its times, how much shorter that is than today's, and its write
+// and waits summed over the rounds. lead is the cells that name the table.
+func (m *Measured) Rows(lead string) string {
+	names := [len3]string{"today", "A, bulk", "B, the batch is the chunk"}
+	var rows string
+	for write := range Writes {
+		var all time.Duration
+		for _, took := range m.Took[write] {
+			all += took
+		}
+		shorter := "-"
+		if write > 0 {
+			shorter = fmt.Sprintf("%.1f%%", 100*(1-float64(m.Middle(write))/float64(m.Middle(0))))
+		}
+		rows += fmt.Sprintf("| %s | %s | %v | %s | %s |\n", lead, names[write], m.Middle(write).Round(time.Millisecond), shorter, m.Times[write].Row(all))
+	}
+	return rows
+}
+
+// MeasuredHead is the heading of Rows' cells after the lead, and
+// MeasuredRule the rule under them.
+const (
+	MeasuredHead = "write | middle | shorter than today's by | " + RowHead
+	MeasuredRule = "---|---|---|---|---|---|---"
+)

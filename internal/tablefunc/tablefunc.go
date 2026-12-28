@@ -24,6 +24,7 @@ import (
 	"sync"
 	"time"
 
+	mapping "github.com/duckdb/duckdb-go-bindings"
 	"github.com/duckdb/duckdb-go/v2"
 
 	"github.com/druarnfield/scoot/internal/duck"
@@ -156,13 +157,15 @@ type Batches struct{ a *attempt }
 // Empty is a batch of no rows, to fill. Any goroutine may call it. A batch
 // that is not handed over is simply dropped.
 func (q *Batches) Empty() *Batch {
+	var b *Batch
 	select {
-	case b := <-q.a.free:
+	case b = <-q.a.free:
 		b.reset()
-		return b
 	default:
-		return newBatch(q.a.columns)
+		b = newBatch(q.a.columns)
 	}
+	b.prepare(q.a)
+	return b
 }
 
 // Hand gives DuckDB a batch: its rows follow those of every batch handed
@@ -171,6 +174,7 @@ func (q *Batches) Empty() *Batch {
 // ended and no batch is wanted: the filler stops. One goroutine at a time
 // may call it. The batch is not the filler's afterwards.
 func (q *Batches) Hand(b *Batch) bool {
+	b.seal()
 	select {
 	case q.a.queue <- b:
 		return true
@@ -262,6 +266,7 @@ func RunFilled(ctx context.Context, db *duck.DB, st Statement, columns []Column,
 	a := newAttempt(ctx, columns, infos)
 	attempts.Store(key, a)
 	defer attempts.Delete(key)
+	defer a.dropTypes()
 
 	conn, err := db.Conn(ctx)
 	if err != nil {
@@ -299,6 +304,7 @@ func RunFilled(ctx context.Context, db *duck.DB, st Statement, columns []Column,
 		r.Stop()
 		<-a.read
 	}
+	a.letGo()
 	if err := a.outcome(err); err != nil {
 		if undo := tx.Rollback(); undo != nil {
 			return 0, fmt.Errorf("%w (and DuckDB could not undo the statement: %w)", err, undo)
@@ -391,14 +397,23 @@ type attempt struct {
 	// ended says the function saw the end of the rows.
 	ended bool
 
+	// SPIKE (#433), candidate B: the columns' DuckDB types, and the chunk
+	// the function's output last pointed at.
+	types []mapping.LogicalType
+	last  mapping.DataChunk
+
 	// SPIKE (#433): where the bulk write joins a column's long values. Only
 	// the function's thread uses it.
 	long []byte
 }
 
 func newAttempt(ctx context.Context, columns []Column, infos []duckdb.ColumnInfo) *attempt {
+	var types []mapping.LogicalType
+	if writeMode == "direct" {
+		types = directTypes(columns)
+	}
 	return &attempt{
-		ctx: ctx, columns: columns, infos: infos,
+		ctx: ctx, columns: columns, infos: infos, types: types,
 		queue: make(chan *Batch, queueDepth),
 		// Every batch there can be at once: those waiting, the one the
 		// reader fills and the one the function empties.
@@ -460,9 +475,11 @@ func (a *attempt) FillChunk(chunk duckdb.DataChunk) error {
 		}
 		if b.err != nil {
 			// The rows before the error go with it: the statement fails.
+			b.release()
 			return a.fail(b.err)
 		}
 		if b.rows == 0 {
+			b.release()
 			continue
 		}
 		started := time.Now()
@@ -497,7 +514,10 @@ func (a *attempt) fail(err error) error {
 
 // write puts a batch's vectors into the chunk's.
 func (a *attempt) write(chunk duckdb.DataChunk, b *Batch) error {
-	if writeMode == "bulk" {
+	switch {
+	case b.d.on:
+		return a.writeDirect(&chunk, b)
+	case writeMode == "bulk":
 		return a.writeBulk(&chunk, b)
 	}
 	for col := range b.cols {

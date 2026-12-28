@@ -1,6 +1,11 @@
 package tablefunc
 
-import "math/big"
+import (
+	"math/big"
+	"unsafe"
+
+	mapping "github.com/duckdb/duckdb-go-bindings"
+)
 
 // Batch is up to batchRows rows on their way to DuckDB, held column by
 // column, each column a typed vector of its kind. A kind's reader adds rows
@@ -14,6 +19,8 @@ type Batch struct {
 	cols []vector
 	// err is the error that ended the rows after these.
 	err error
+	// SPIKE (#433): candidate B's chunk.
+	d direct
 }
 
 // vector is one column of a batch. Only the slice of its kind is made.
@@ -30,14 +37,28 @@ type vector struct {
 	// wide holds a Decimal whose count does not fit 64 bits; it is made
 	// the first time one arrives, and nil in a row of ints.
 	wide []*big.Int
+
+	// SPIKE (#433), candidate B: the column's vector in the batch's chunk,
+	// its memory, the bytes of a decimal in it, and the long values of a
+	// text or bytes column until the batch is sealed.
+	vec   mapping.Vector
+	data  unsafe.Pointer
+	width int
+	long  []byte
 }
 
 func newBatch(columns []Column) *Batch {
 	b := &Batch{cols: make([]vector, len(columns))}
+	b.d.on = writeMode == "direct"
 	for i, col := range columns {
 		v := &b.cols[i]
 		v.kind = col.Kind
 		v.null = make([]bool, batchRows)
+		if b.d.on {
+			// The values go into the chunk: no slice of Go's is made.
+			v.width = width(col.Precision)
+			continue
+		}
 		switch col.Kind {
 		case Integer, Decimal, Timestamp:
 			v.ints = make([]int64, batchRows)
@@ -57,7 +78,9 @@ func newBatch(columns []Column) *Batch {
 // reset empties the batch for its next rows. Text and bytes are let go of.
 func (b *Batch) reset() {
 	b.rows, b.err = 0, nil
+	b.d.sealed, b.d.invalid = false, 0
 	for i := range b.cols {
+		b.cols[i].long = b.cols[i].long[:0]
 		clear(b.cols[i].texts)
 		clear(b.cols[i].bytes)
 		clear(b.cols[i].wide)
@@ -92,15 +115,33 @@ func (b *Batch) Null(col int) {
 }
 
 // Int sets an Integer column.
-func (b *Batch) Int(col int, value int64) { b.at(col, Integer).ints[b.rows] = value }
+func (b *Batch) Int(col int, value int64) {
+	v := b.at(col, Integer)
+	if b.d.on {
+		*(*int64)(unsafe.Add(v.data, b.rows*8)) = value
+		return
+	}
+	v.ints[b.rows] = value
+}
 
 // Double sets a Double column. INF and NaN are DuckDB's too.
-func (b *Batch) Double(col int, value float64) { b.at(col, Double).floats[b.rows] = value }
+func (b *Batch) Double(col int, value float64) {
+	v := b.at(col, Double)
+	if b.d.on {
+		*(*float64)(unsafe.Add(v.data, b.rows*8)) = value
+		return
+	}
+	v.floats[b.rows] = value
+}
 
 // Decimal sets a Decimal column to a count of its smallest units: 12.34 in
 // a column of scale 2 is 1234.
 func (b *Batch) Decimal(col int, units int64) {
 	v := b.at(col, Decimal)
+	if b.d.on {
+		v.decimal(b.rows, units)
+		return
+	}
 	v.ints[b.rows] = units
 	if v.wide != nil {
 		v.wide[b.rows] = nil
@@ -111,6 +152,10 @@ func (b *Batch) Decimal(col int, units int64) {
 // may not fit 64 bits. The batch keeps the value until it is handed over.
 func (b *Batch) WideDecimal(col int, units *big.Int) {
 	v := b.at(col, Decimal)
+	if b.d.on {
+		v.wideDecimal(b.rows, units)
+		return
+	}
 	if v.wide == nil {
 		v.wide = make([]*big.Int, batchRows)
 	}
@@ -118,16 +163,44 @@ func (b *Batch) WideDecimal(col int, units *big.Int) {
 }
 
 // Text sets a Text column.
-func (b *Batch) Text(col int, value string) { b.at(col, Text).texts[b.rows] = value }
+func (b *Batch) Text(col int, value string) {
+	v := b.at(col, Text)
+	if b.d.on {
+		b.directText(col, v, value)
+		return
+	}
+	v.texts[b.rows] = value
+}
 
 // Bytes sets a Bytes column. The batch keeps the slice until it is handed
 // over: the reader must not change it.
-func (b *Batch) Bytes(col int, value []byte) { b.at(col, Bytes).bytes[b.rows] = value }
+func (b *Batch) Bytes(col int, value []byte) {
+	v := b.at(col, Bytes)
+	if b.d.on {
+		v.value(b.rows, value)
+		return
+	}
+	v.bytes[b.rows] = value
+}
 
 // Bool sets a Boolean column.
-func (b *Batch) Bool(col int, value bool) { b.at(col, Boolean).bools[b.rows] = value }
+func (b *Batch) Bool(col int, value bool) {
+	v := b.at(col, Boolean)
+	if b.d.on {
+		*(*bool)(unsafe.Add(v.data, b.rows)) = value
+		return
+	}
+	v.bools[b.rows] = value
+}
 
 // Timestamp sets a Timestamp column to microseconds since 1970-01-01
 // 00:00:00, a timestamp without a time zone. It is never a Go time value, so
 // nothing here can apply a zone to it.
-func (b *Batch) Timestamp(col int, micros int64) { b.at(col, Timestamp).ints[b.rows] = micros }
+func (b *Batch) Timestamp(col int, micros int64) {
+	v := b.at(col, Timestamp)
+	if b.d.on {
+		*(*int64)(unsafe.Add(v.data, b.rows*8)) = micros
+		return
+	}
+	v.ints[b.rows] = micros
+}

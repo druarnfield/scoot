@@ -146,7 +146,7 @@ func TestOracleReadFloor(t *testing.T) {
 		"| table | rows | columns | oracle_query, middle | scoot, middle | ratio, middle (least to most) | within the floor |\n|---|---|---|---|---|---|---|\n", rounds, floor)
 	// SPIKE (#433): the hand-off's share of scoot's reads, summed over a
 	// table's rounds.
-	handoff := "## The bulk write beside today's, on an Oracle read\n\nIn each round scoot reads the table a second time with the bulk write. The waits and the write are summed over the rounds.\n\n| table | " + tablefunc.ComparedHead + " |\n|---|" + tablefunc.ComparedRule + "|\n"
+	handoff := "## The three writes, on an Oracle read\n\nIn each round scoot reads the table again with candidate A and with candidate B, and what each lands is held to the first read's. The write and the waits are summed over the rounds.\n\n| table | " + tablefunc.MeasuredHead + " |\n|---|" + tablefunc.MeasuredRule + "|\n"
 	var over []string
 	for _, table := range floorTables {
 		rows := factRows / 5 * table.per5
@@ -165,8 +165,7 @@ func TestOracleReadFloor(t *testing.T) {
 		statement := source.OracleSelect(object, columns, nil)
 
 		var extension, scoot []time.Duration
-		var times, bulkTimes tablefunc.Times
-		var bulk []time.Duration
+		var measured tablefunc.Measured
 		var ratios []float64
 		for round := range rounds {
 			started := time.Now()
@@ -182,7 +181,7 @@ func TestOracleReadFloor(t *testing.T) {
 				t.Fatalf("%s: scoot's read: %v", table.name, err)
 			}
 			scoot = append(scoot, time.Since(started))
-			times = times.Plus(tablefunc.Took().Since(taken))
+			measured.Add(0, scoot[round], tablefunc.Took().Since(taken))
 			ratios = append(ratios, float64(scoot[round])/float64(extension[round]))
 
 			var landed int64
@@ -192,23 +191,24 @@ func TestOracleReadFloor(t *testing.T) {
 			if staged != int64(rows) || landed != int64(rows) {
 				t.Fatalf("%s, round %d: scoot staged %d rows and the extension %d, want %d of each", table.name, round+1, staged, landed, rows)
 			}
-			// SPIKE (#433): the same read by the bulk write.
-			was := tablefunc.SetWrite("bulk")
-			taken, started = tablefunc.Took(), time.Now()
-			again, err := d.Stage(ctx, fmt.Sprintf("bulk_%s_%d", strings.ToLower(table.name), round), object, columns, nil)
-			bulk = append(bulk, time.Since(started))
-			bulkTimes = bulkTimes.Plus(tablefunc.Took().Since(taken))
-			tablefunc.SetWrite(was)
-			if err != nil || again != int64(rows) {
-				t.Fatalf("%s, round %d: the bulk write staged %d rows: %v", table.name, round+1, again, err)
-			}
-			var differ int64
-			if err := duckOf(d).QueryRowContext(ctx, fmt.Sprintf("SELECT count(*) FROM ((SELECT * FROM floor_%[1]s_%[2]d EXCEPT ALL SELECT * FROM bulk_%[1]s_%[2]d) UNION ALL (SELECT * FROM bulk_%[1]s_%[2]d EXCEPT ALL SELECT * FROM floor_%[1]s_%[2]d))",
-				strings.ToLower(table.name), round)).Scan(&differ); err != nil || differ != 0 {
-				t.Fatalf("%s, round %d: %d rows differ between the two writes: %v", table.name, round+1, differ, err)
-			}
-			if _, err := duckOf(d).ExecContext(ctx, fmt.Sprintf("DROP TABLE bulk_%s_%d", strings.ToLower(table.name), round)); err != nil {
-				t.Fatal(err)
+			// SPIKE (#433): the same read by candidates A and B.
+			for write := 1; write < len(tablefunc.Writes); write++ {
+				was := tablefunc.SetWrite(tablefunc.Writes[write])
+				taken, started = tablefunc.Took(), time.Now()
+				again, err := d.Stage(ctx, "candidate", object, columns, nil)
+				measured.Add(write, time.Since(started), tablefunc.Took().Since(taken))
+				tablefunc.SetWrite(was)
+				if err != nil || again != int64(rows) {
+					t.Fatalf("%s, round %d: the %s write staged %d rows: %v", table.name, round+1, tablefunc.Writes[write], again, err)
+				}
+				var differ int64
+				if err := duckOf(d).QueryRowContext(ctx, fmt.Sprintf("SELECT count(*) FROM ((SELECT * FROM floor_%[1]s_%[2]d EXCEPT ALL SELECT * FROM candidate) UNION ALL (SELECT * FROM candidate EXCEPT ALL SELECT * FROM floor_%[1]s_%[2]d))",
+					strings.ToLower(table.name), round)).Scan(&differ); err != nil || differ != 0 {
+					t.Fatalf("%s, round %d: %d rows differ between today's write and the %s write: %v", table.name, round+1, differ, tablefunc.Writes[write], err)
+				}
+				if _, err := duckOf(d).ExecContext(ctx, "DROP TABLE candidate"); err != nil {
+					t.Fatal(err)
+				}
 			}
 			// The DuckDB scoot stages into keeps nothing between rounds.
 			if _, err := duckOf(d).ExecContext(ctx, fmt.Sprintf("DROP TABLE floor_%s_%d", strings.ToLower(table.name), round)); err != nil {
@@ -230,7 +230,7 @@ func TestOracleReadFloor(t *testing.T) {
 		report += fmt.Sprintf("| %s | %d | %d | %v | %v | %.2f (%.2f to %.2f) | %s |\n", strings.ToLower(table.name), rows, len(columns),
 			middle(extension).Round(time.Millisecond), middle(scoot).Round(time.Millisecond), ratio, ratios[0], ratios[len(ratios)-1], within)
 		t.Logf("%s: oracle_query %v, scoot %v", table.name, extension, scoot)
-		handoff += fmt.Sprintf("| %s | %s |\n", strings.ToLower(table.name), tablefunc.Compared(scoot, bulk, times, bulkTimes))
+		handoff += measured.Rows(strings.ToLower(table.name))
 	}
 	report += "\n" + handoff
 	t.Log("\n" + report)

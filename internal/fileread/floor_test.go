@@ -152,43 +152,39 @@ func TestCSVReadFloor(t *testing.T) {
 
 	var duckdb, scoot []time.Duration
 	var ratios []float64
-	// SPIKE (#433): in each round scoot reads the file a second time with
-	// the bulk write, and what it lands is checked as the first read's is.
-	var times, bulkTimes tablefunc.Times
-	var bulk []time.Duration
-	byScootTimed := byScoot
-	byScoot = func(db *duck.DB) error {
-		taken := tablefunc.Took()
-		err := byScootTimed(db)
-		times = times.Plus(tablefunc.Took().Since(taken))
-		return err
+	// SPIKE (#433): in each round scoot reads the file again with candidate
+	// A and with candidate B, and what each lands is checked as the first
+	// read's is.
+	var measured tablefunc.Measured
+	byWrite := func(write int) func(db *duck.DB) error {
+		return func(db *duck.DB) error {
+			defer tablefunc.SetWrite(tablefunc.SetWrite(tablefunc.Writes[write]))
+			taken, started := tablefunc.Took(), time.Now()
+			err := byScoot(db)
+			measured.Add(write, time.Since(started), tablefunc.Took().Since(taken))
+			return err
+		}
 	}
-	byBulk := func(db *duck.DB) error {
-		defer tablefunc.SetWrite(tablefunc.SetWrite("bulk"))
-		taken := tablefunc.Took()
-		err := byScootTimed(db)
-		bulkTimes = bulkTimes.Plus(tablefunc.Took().Since(taken))
-		return err
-	}
+	byToday := byWrite(0)
 	for round := range rounds {
 		var typedTook, scootTook time.Duration
 		var typedDigest, scootDigest string
 		// Who goes first changes from round to round.
 		if round%2 == 0 {
 			typedTook, typedDigest = timed("DuckDB's read", byDuckDB)
-			scootTook, scootDigest = timed("scoot's read", byScoot)
+			scootTook, scootDigest = timed("scoot's read", byToday)
 		} else {
-			scootTook, scootDigest = timed("scoot's read", byScoot)
+			scootTook, scootDigest = timed("scoot's read", byToday)
 			typedTook, typedDigest = timed("DuckDB's read", byDuckDB)
 		}
 		if scootDigest != typedDigest {
 			t.Fatalf("round %d: scoot and DuckDB landed different values", round+1)
 		}
-		bulkTook, bulkDigest := timed("scoot's read by the bulk write", byBulk)
-		if bulkDigest != typedDigest {
-			t.Fatalf("round %d: the bulk write and DuckDB landed different values", round+1)
+		for write := 1; write < len(tablefunc.Writes); write++ {
+			if _, digest := timed("scoot's read by the "+tablefunc.Writes[write]+" write", byWrite(write)); digest != typedDigest {
+				t.Fatalf("round %d: the %s write and DuckDB landed different values", round+1, tablefunc.Writes[write])
+			}
 		}
-		bulk = append(bulk, bulkTook)
 		duckdb, scoot = append(duckdb, typedTook), append(scoot, scootTook)
 		ratios = append(ratios, float64(scootTook)/float64(typedTook))
 	}
@@ -208,10 +204,9 @@ func TestCSVReadFloor(t *testing.T) {
 		"| rows | columns | file | DuckDB's typed read, middle | scoot, middle | ratio, middle (least to most) | within the floor |\n|---|---|---|---|---|---|---|\n"+
 		"| %d | %d | %d MiB | %v | %v | %.2f (%.2f to %.2f) | %s |\n",
 		rounds, runtime.GOMAXPROCS(0), floor, rows, len(columns), size>>20, middle(duckdb), middle(scoot), ratio, ratios[0], ratios[len(ratios)-1], within)
-	bulkMiddle := slices.Clone(bulk)
-	slices.Sort(bulkMiddle)
-	report += fmt.Sprintf("\n## The bulk write beside today's, on a CSV read\n\nThe bulk write's read is %.2f times DuckDB's typed read (middle over middle). The waits and the write are summed over the rounds.\n\n| %s |\n|%s|\n| %s |\n",
-		float64(bulkMiddle[len(bulkMiddle)/2])/float64(middle(duckdb)), tablefunc.ComparedHead, tablefunc.ComparedRule, tablefunc.Compared(scoot, bulk, times, bulkTimes))
+	report += fmt.Sprintf("\n## The three writes, on a CSV read\n\nOver DuckDB's typed read, middle over middle: today's write %.2f, candidate A %.2f, candidate B %.2f. The write and the waits are summed over the rounds.\n\n| %s |\n|%s|\n%s",
+		float64(measured.Middle(0))/float64(middle(duckdb)), float64(measured.Middle(1))/float64(middle(duckdb)), float64(measured.Middle(2))/float64(middle(duckdb)),
+		"read | "+tablefunc.MeasuredHead, "---|"+tablefunc.MeasuredRule, measured.Rows("CSV"))
 	t.Log("\n" + report)
 	if summary := os.Getenv("GITHUB_STEP_SUMMARY"); summary != "" {
 		if err := os.WriteFile(summary, []byte(report), 0o644); err != nil {

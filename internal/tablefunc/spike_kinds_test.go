@@ -84,8 +84,8 @@ func TestWriteLoopByKind(t *testing.T) {
 		{"bytes of 40", tablefunc.Column{Kind: tablefunc.Bytes}, func(b *tablefunc.Batch, col, row int) { b.Bytes(col, blobs[row%2048]) }},
 	}
 
-	report := fmt.Sprintf("## The hand-off's write, by kind\n\nA table of %d rows by %d columns of one kind, landed %d times by each write with `CREATE TABLE … AS SELECT *`. The write is the time inside the function's write alone; each figure is the least of the rounds.\n\n"+
-		"| kind | today: write | ns a value | whole statement | bulk: write | ns a value | whole statement |\n|---|---|---|---|---|---|---|\n", rows, columns, rounds)
+	report := fmt.Sprintf("## The hand-off's write, by kind\n\nA table of %d rows by %d columns of one kind, landed %d times by each write with `CREATE TABLE … AS SELECT *`. The write is the time inside the function's write alone, which for B is only the pointing of the output at the batch (its values are written by the setters, in the whole statement's time); each figure is the least of the rounds.\n\n"+
+		"| kind | today: write | ns a value | whole statement | A: write | ns a value | whole statement | B: write | ns a value | whole statement |\n|---|---|---|---|---|---|---|---|---|---|\n", rows, columns, rounds)
 	for _, kind := range kinds {
 		cols := make([]tablefunc.Column, columns)
 		for i := range cols {
@@ -93,7 +93,7 @@ func TestWriteLoopByKind(t *testing.T) {
 			cols[i].Name = fmt.Sprintf("c%d", i)
 		}
 		report += "| " + kind.name
-		for _, write := range []string{"", "bulk"} {
+		for _, write := range tablefunc.Writes {
 			was := tablefunc.SetWrite(write)
 			var least, wall time.Duration
 			for round := range rounds {

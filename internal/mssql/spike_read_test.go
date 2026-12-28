@@ -44,53 +44,53 @@ func TestSQLServerReadShare(t *testing.T) {
 	f := testdb.New(t)
 	s, db := session(t)
 
-	report := fmt.Sprintf("## The bulk write beside today's, on a SQL Server read\n\nEach table read %d times by each write, turn about. The waits and the write are summed over the rounds.\n\n| table | rows | columns | %s |\n|---|---|---|%s|\n", rounds, tablefunc.ComparedHead, tablefunc.ComparedRule)
-	for _, table := range []struct {
+	report := fmt.Sprintf("## The three writes, on a SQL Server read\n\nEach table read %d times by each write, turn about, and what candidates A and B land is held to what today's write lands. The write and the waits are summed over the rounds.\n\n| table | rows | columns | %s |\n|---|---|---|%s|\n", rounds, tablefunc.MeasuredHead, tablefunc.MeasuredRule)
+	for _, made := range []struct {
 		name          string
 		repeats, per5 int
 	}{{"narrow", 1, 5}, {"wide", 3, 2}} {
-		n := max(rows/5*table.per5, 1)
+		n := max(rows/5*made.per5, 1)
 		var ddl, values []string
-		for r := range table.repeats {
+		for r := range made.repeats {
 			for i, c := range spikeColumns {
 				ddl = append(ddl, fmt.Sprintf("c%d %s", r*len(spikeColumns)+i, c.typ))
 				values = append(values, strings.ReplaceAll(c.value, "$n", fmt.Sprintf("(n + %d)", r)))
 			}
 		}
-		name := f.Table("spike_" + table.name)
-		f.Exec("CREATE TABLE " + name + " (" + strings.Join(ddl, ", ") + ")")
+		table := f.Table("spike_" + made.name)
+		f.Exec("CREATE TABLE " + table + " (" + strings.Join(ddl, ", ") + ")")
 		f.Exec(fmt.Sprintf(`WITH d AS (SELECT v FROM (VALUES (0),(1),(2),(3),(4),(5),(6),(7),(8),(9)) AS t(v)),
 numbers AS (SELECT CAST(a.v + 10*b.v + 100*c.v + 1000*d4.v + 10000*e.v + 100000*f.v + 1000000*g.v AS bigint) AS n FROM d a, d b, d c, d d4, d e, d f, d g)
-INSERT INTO %s WITH (TABLOCK) SELECT %s FROM numbers WHERE n < %d`, name, strings.Join(values, ", "), n))
+INSERT INTO %s WITH (TABLOCK) SELECT %s FROM numbers WHERE n < %d`, table, strings.Join(values, ", "), n))
 
-		var today, bulk []time.Duration
-		var todayTimes, bulkTimes tablefunc.Times
+		var measured tablefunc.Measured
 		for round := range rounds {
-			for _, write := range []string{"", "bulk"} {
-				was := tablefunc.SetWrite(write)
+			for write, name := range tablefunc.Writes {
+				was := tablefunc.SetWrite(name)
 				taken, started := tablefunc.Took(), time.Now()
-				staged, err := s.Stage(ctx, "read"+write, "SELECT * FROM "+name, nil)
-				took, times := time.Since(started), tablefunc.Took().Since(taken)
+				staged, err := s.Stage(ctx, "read"+name, "SELECT * FROM "+table, nil)
+				measured.Add(write, time.Since(started), tablefunc.Took().Since(taken))
 				tablefunc.SetWrite(was)
 				if err != nil || staged != int64(n) {
-					t.Fatalf("%s, round %d, write %q: staged %d rows, want %d: %v", table.name, round+1, write, staged, n, err)
+					t.Fatalf("%s, round %d, write %q: staged %d rows, want %d: %v", made.name, round+1, name, staged, n, err)
 				}
-				if write == "" {
-					today, todayTimes = append(today, took), todayTimes.Plus(times)
-				} else {
-					bulk, bulkTimes = append(bulk, took), bulkTimes.Plus(times)
+				if write == 0 {
+					continue
+				}
+				var differ int64
+				if err := db.QueryRowContext(ctx, fmt.Sprintf("SELECT count(*) FROM ((SELECT * FROM read EXCEPT ALL SELECT * FROM read%[1]s) UNION ALL (SELECT * FROM read%[1]s EXCEPT ALL SELECT * FROM read))", name)).Scan(&differ); err != nil || differ != 0 {
+					t.Fatalf("%s, round %d: %d rows differ between today's write and the %s write: %v", made.name, round+1, differ, name, err)
+				}
+				if _, err := db.ExecContext(ctx, "DROP TABLE read"+name); err != nil {
+					t.Fatal(err)
 				}
 			}
-			var differ int64
-			if err := db.QueryRowContext(ctx, "SELECT count(*) FROM ((SELECT * FROM read EXCEPT ALL SELECT * FROM readbulk) UNION ALL (SELECT * FROM readbulk EXCEPT ALL SELECT * FROM read))").Scan(&differ); err != nil || differ != 0 {
-				t.Fatalf("%s, round %d: %d rows differ between the two writes: %v", table.name, round+1, differ, err)
-			}
-			if _, err := db.ExecContext(ctx, "DROP TABLE read; DROP TABLE readbulk"); err != nil {
+			if _, err := db.ExecContext(ctx, "DROP TABLE read"); err != nil {
 				t.Fatal(err)
 			}
 		}
-		t.Logf("%s: today %v, bulk %v", table.name, today, bulk)
-		report += fmt.Sprintf("| %s | %d | %d | %s |\n", table.name, n, len(ddl), tablefunc.Compared(today, bulk, todayTimes, bulkTimes))
+		t.Logf("%s: %v", made.name, measured.Took)
+		report += measured.Rows(fmt.Sprintf("%s | %d | %d", made.name, n, len(ddl)))
 	}
 	t.Log("\n" + report)
 	if summary := os.Getenv("GITHUB_STEP_SUMMARY"); summary != "" {
