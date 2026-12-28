@@ -38,7 +38,7 @@ func (a App) suggestCommand(ctx context.Context, args []string) (int, error) {
 	var table, allRecords bool
 	var log logOptions
 	err := log.add(flags{
-		"--project-dir": &req.ProjectDir, "--sheet": &req.Sheet, "--range": &req.Range, "--header": &header,
+		"--project-dir": &req.ProjectDir, "--sheet": &req.Sheet, "--range": &req.Range, "--header": &header, "--password-env": &req.PasswordEnv,
 		"--records": &records, "--all-records": &allRecords, "--table": &table, "--format": &format,
 	}).parse("suggest", args[1:])
 	if err == nil {

@@ -168,3 +168,11 @@ The values of the first 2 and the last 1 of the 1,204 rows of data are shown. --
 		t.Errorf("with --table, stdout:\n%s\nwant it to end:\n%s", r.stdout, want)
 	}
 }
+
+func TestSuggestPassesTheVariableOfAnEncryptedWorkbooksPassword(t *testing.T) {
+	var req engine.SuggestRequest
+	r := runWith(suggestEngine{result: drafted(), request: &req}, "suggest", "in/payroll.xlsx", "--password-env", "PAYROLL_PASSWORD")
+	if r.code != 0 || req.PasswordEnv != "PAYROLL_PASSWORD" || req.Of != "in/payroll.xlsx" {
+		t.Errorf("exit %d, the engine was asked for %+v", r.code, req)
+	}
+}

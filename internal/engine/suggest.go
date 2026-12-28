@@ -16,6 +16,10 @@ type SuggestRequest struct {
 	// header; 0 to have the header found.
 	HeaderFirst int64 `json:"header_first"`
 	HeaderLast  int64 `json:"header_last"`
+	// PasswordEnv names the environment variable that holds the password of
+	// an encrypted workbook given by its path; empty for a workbook that
+	// needs none. A pipeline declares its own, as excel.password.
+	PasswordEnv string `json:"password_env"`
 	// MaxRecords is how many rows of data the preview shows with their
 	// values, 0 for every one.
 	MaxRecords int64 `json:"max_records"`

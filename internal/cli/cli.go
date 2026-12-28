@@ -85,14 +85,17 @@ const usage = `Usage:
                      It needs the pipeline's source and no environment, and
                      writes nothing
   scoot suggest PIPELINE|FILE [--sheet NAME] [--range CELLS]
-                [--header ROW|FIRST:LAST] [--records N|--all-records] [--table]
-                [--project-dir DIR] [--format text|json] [LOG FLAGS]
+                [--header ROW|FIRST:LAST] [--password-env NAME]
+                [--records N|--all-records] [--table] [--project-dir DIR]
+                [--format text|json] [LOG FLAGS]
                      draft the declaration of a workbook's sheet table, for
                      you to check, and then preview what the draft reads.
                      PIPELINE is a pipeline with a source, files and format:
                      excel, whose newest matching workbook is drafted from,
                      with the password its excel block declares; FILE is the
-                     path of an .xlsx or .xlsm file, and needs no project.
+                     path of an .xlsx or .xlsm file, and needs no project:
+                     where it is encrypted, --password-env names the
+                     environment variable that holds its password.
                      --sheet names the sheet, --range the cells to look in,
                      as B:J, and --header the header's row, as 3, or its
                      first and last rows, as 3:4. The draft is a guess, the
