@@ -92,7 +92,7 @@ func previewOf(ctx context.Context, conn *extract.Connection, pipeline *project.
 	if req.MaxRecords > 0 {
 		most = int(req.MaxRecords)
 	}
-	shown, err := pipelinerun.PreviewFile(ctx, conn, pipeline, req.File, req.AllFiles, most)
+	shown, err := pipelinerun.PreviewFile(ctx, conn, pipeline, req.File, req.AllFiles, most, int(max(req.LastRecords, 0)))
 	var refused *pipelinerun.PreviewRefused
 	switch {
 	case ctx.Err() != nil:
@@ -104,7 +104,7 @@ func previewOf(ctx context.Context, conn *extract.Connection, pipeline *project.
 		// preview that shows nothing else.
 		return engine.PreviewResult{
 			Pipeline: pipeline.Name, Source: source, Format: pipeline.File.Format, File: req.File,
-			Columns: []engine.PreviewColumn{}, NotLoaded: []engine.PreviewFileColumn{}, Problems: []string{err.Error()},
+			Columns: []engine.PreviewColumn{}, NotLoaded: []engine.PreviewFileColumn{}, Sheets: []engine.PreviewSheet{}, Problems: []string{err.Error()},
 		}, nil
 	}
 	return previewResult(pipeline, source, shown), nil
@@ -114,7 +114,7 @@ func previewOf(ctx context.Context, conn *extract.Connection, pipeline *project.
 func previewResult(pipeline *project.Pipeline, source string, shown pipelinerun.FilePreview) engine.PreviewResult {
 	result := engine.PreviewResult{
 		Pipeline: pipeline.Name, Source: source, Format: pipeline.File.Format, Matched: int64(shown.Matched), File: shown.File,
-		Columns: []engine.PreviewColumn{}, NotLoaded: []engine.PreviewFileColumn{}, Problems: append([]string{}, shown.Problems...),
+		Columns: []engine.PreviewColumn{}, NotLoaded: []engine.PreviewFileColumn{}, Sheets: []engine.PreviewSheet{}, Problems: append([]string{}, shown.Problems...),
 	}
 	text := func(s string) *string {
 		if s == "" {
@@ -144,7 +144,7 @@ func previewResult(pipeline *project.Pipeline, source string, shown pipelinerun.
 			values := make([]engine.PreviewValue, len(record.Values))
 			for j, v := range record.Values {
 				values[j] = engine.PreviewValue{
-					Column: shown.Columns[j].Name, InFile: v.InFile, Became: v.Became, Rounded: v.Rounded, TimeDropped: v.TimeDropped, Unfit: v.Misfit,
+					Column: shown.Columns[j].Name, InFile: v.InFile, Became: v.Became, Rounded: v.Rounded, TimeDropped: v.TimeDropped, Misfit: v.Misfit,
 				}
 			}
 			result.Records.Shown[i] = engine.PreviewRecord{Number: record.Number, Values: values}
@@ -214,10 +214,13 @@ func previewSheet(sheet *extract.FileSheet, pipeline *project.Pipeline) engine.P
 		out.Dropped = append(out.Dropped, engine.PreviewDropped{Rule: d.Rule, Rows: d.Rows})
 	}
 	for i, row := range sheet.Rows {
-		to := engine.PreviewRow{Row: int64(row.Row), Last: int64(row.Last), What: row.What, Rule: row.Rule, Text: row.Text, Hidden: row.Hidden}
+		to := engine.PreviewRow{
+			Row: int64(row.Row), Last: int64(row.Last), What: row.What, Rule: row.Rule, Text: row.Text, Hidden: row.Hidden,
+			ValuesShown: row.Values != nil, Values: []engine.PreviewSheetValue{}, Cells: []engine.PreviewCell{},
+		}
 		for j, v := range row.Values {
 			value := engine.PreviewSheetValue{
-				Column: listed[j].Name, Became: v.Became, Rounded: v.Rounded, TimeDropped: v.TimeDropped, Unfit: v.Misfit,
+				Column: listed[j].Name, Became: v.Became, Rounded: v.Rounded, TimeDropped: v.TimeDropped, Misfit: v.Misfit,
 				DateAsNumber: v.DateAsNumber, ViewerFormat: v.ViewerFormat,
 			}
 			if v.Cell != nil {

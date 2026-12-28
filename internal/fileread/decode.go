@@ -68,6 +68,8 @@ func openText(file DataFile, encoding string) (*text, error) {
 	switch encoding {
 	case EncodingLatin1:
 		decode = fromLatin1
+	case EncodingWindows1252:
+		decode = fromWindows1252
 	case EncodingUTF16:
 		// What cannot be read of the head is met again by the reading.
 		head, _ := in.Peek(headBytes)
@@ -233,24 +235,50 @@ func hint(b byte) string {
 	if b == 0xfe || b == 0xff {
 		return ": where the file is UTF-16, declare encoding: utf-16"
 	}
-	return ": where the file is Latin-1, declare encoding: latin-1"
+	if b >= 0x80 && b < 0xa0 {
+		// No character of Latin-1 a file holds: a euro sign or a curly quote.
+		return ": where the file is Windows-1252, as Excel on Windows saves one, declare encoding: windows-1252"
+	}
+	return ": where the file is Latin-1, declare encoding: latin-1, or encoding: windows-1252 where Excel on Windows saved it"
 }
 
 func fromLatin1(to, from []byte, _ bool) (int, int, error) {
+	return fromOneByte(to, from, nil)
+}
+
+// windows1252 are the characters Windows-1252 has from 0x80 to 0x9f, where
+// Latin-1 has control characters; 0 for the five bytes it gives none.
+var windows1252 = [32]rune{
+	0x20ac, 0, 0x201a, 0x0192, 0x201e, 0x2026, 0x2020, 0x2021, 0x02c6, 0x2030, 0x0160, 0x2039, 0x0152, 0, 0x017d, 0,
+	0, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2013, 0x2014, 0x02dc, 0x2122, 0x0161, 0x203a, 0x0153, 0, 0x017e, 0x0178,
+}
+
+func fromWindows1252(to, from []byte, _ bool) (int, int, error) {
+	return fromOneByte(to, from, &windows1252)
+}
+
+// fromOneByte decodes an encoding of one byte a character that is Latin-1
+// but for the bytes from 0x80 to 0x9f: high gives those their characters,
+// and nil is Latin-1 itself, which has none there that a file holds.
+func fromOneByte(to, from []byte, high *[32]rune) (int, int, error) {
 	filled := 0
 	for at, b := range from {
 		switch {
-		case filled+2 > len(to):
+		case filled+utf8.UTFMax > len(to):
 			return filled, at, nil
 		case b < 0x80:
 			to[filled] = b
 			filled++
-		case b < 0xa0:
+		case b >= 0xa0:
+			filled += utf8.EncodeRune(to[filled:], rune(b))
+		case high == nil:
 			// Windows-1252 has a euro sign or a curly quote here. Latin-1
 			// has control characters, and DuckDB's reader refuses the byte.
-			return filled, at, errEncoding(fmt.Sprintf("holds the byte 0x%02x, which is no character in Latin-1", b))
+			return filled, at, errEncoding(fmt.Sprintf("holds the byte 0x%02x, which is no character in Latin-1: where the file is Windows-1252, as Excel on Windows saves one, declare encoding: windows-1252", b))
+		case high[b-0x80] == 0:
+			return filled, at, errEncoding(fmt.Sprintf("holds the byte 0x%02x, which is no character in Windows-1252", b))
 		default:
-			filled += utf8.EncodeRune(to[filled:], rune(b))
+			filled += utf8.EncodeRune(to[filled:], high[b-0x80])
 		}
 	}
 	return filled, len(from), nil

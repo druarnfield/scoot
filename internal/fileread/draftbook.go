@@ -2,6 +2,7 @@ package fileread
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/druarnfield/scoot/internal/filepattern"
@@ -105,7 +106,12 @@ func (t *sheetTable) draftRow(row *workbook.Row) suggest.Row {
 				to.Shown = shown
 			}
 		}
+		to.Head = t.headText(cell)
 		out.Cells[i] = to
 	}
 	return out
 }
+
+// NoPassword says a failure is an encrypted workbook for which no password
+// is declared, whatever wraps it.
+func NoPassword(err error) bool { return errors.Is(err, workbook.ErrNoPassword) }

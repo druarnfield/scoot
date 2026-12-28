@@ -2,11 +2,15 @@ package fileread
 
 import "strings"
 
-// The encodings a CSV data file may be in. Any other needs an extension.
+// The encodings a CSV data file may be in.
 const (
 	EncodingUTF8   = "utf-8"
 	EncodingUTF16  = "utf-16"
 	EncodingLatin1 = "latin-1"
+	// EncodingWindows1252 is what Excel on Windows saves a CSV file in:
+	// Latin-1 with a euro sign, curly quotes and long dashes where Latin-1
+	// has control characters.
+	EncodingWindows1252 = "windows-1252"
 )
 
 // CSVKeys is how a CSV data file is written: the keys of a pipeline's csv

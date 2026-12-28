@@ -133,7 +133,7 @@ func headedSheets(book *Book, hints Hints) ([]found, error) {
 			continue
 		}
 		looked++
-		g := newGrid(sheet)
+		g := newGrid(sheet, book.HeaderKey)
 		if within != nil {
 			g.bound(*within)
 		}

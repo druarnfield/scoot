@@ -187,14 +187,15 @@ type SheetValue struct {
 // PreviewSheets reads the read's one workbook as a run would and says what
 // became of each row of each sheet. The values of the first rows of data are
 // shown, at most so many of them over the workbook, or all when most is
-// negative; every row is read and converted whatever is shown. The error is
-// of a preview that could not be made; a workbook a run would fail on is no
+// negative, and of the last rows of data of each sheet, so many of them;
+// every row is read and converted whatever is shown. The error is of a
+// preview that could not be made; a workbook a run would fail on is no
 // error, but SheetsPreview.Failure.
-func (r Read) PreviewSheets(ctx context.Context, db *duck.DB, most int) (SheetsPreview, error) {
+func (r Read) PreviewSheets(ctx context.Context, db *duck.DB, most, last int) (SheetsPreview, error) {
 	if r.Format != Excel || len(r.Files) != 1 {
 		return SheetsPreview{}, fmt.Errorf("a preview of sheets is of one %s file", Excel)
 	}
-	watch := &sheetWatch{most: most, one: make([]*conversion.Column, len(r.Columns))}
+	watch := &sheetWatch{most: most, last: last, one: make([]*conversion.Column, len(r.Columns))}
 	for i, c := range r.Columns {
 		column, err := conversion.NewColumn(c.spec(r.Block))
 		if err != nil {
@@ -222,12 +223,56 @@ type sheetWatch struct {
 	// most is how many rows of data are shown with their values, negative
 	// for every one, and shown how many have been.
 	most, shown int
+	// last is how many of the last rows of data of each sheet are shown too,
+	// and tail the last so many of the sheet being read that are past those
+	// shown, the newest last: they are shown when the sheet is over.
+	last int
+	tail []tailRow
 	// one converts a value of each column, one at a time.
 	one    []*conversion.Column
 	sheets []SheetPreview
 	// t is the sheet being read and heads its header's texts.
 	t     *sheetTable
 	heads []head
+}
+
+// tailRow is a row of data kept with its values for the foot of its sheet.
+type tailRow struct {
+	row    int
+	values []SheetValue
+}
+
+// foot shows the last rows of data of the sheet being read, which were said
+// without their values as they went by.
+func (w *sheetWatch) foot() {
+	if len(w.sheets) == 0 {
+		w.tail = nil
+		return
+	}
+	sheet := w.cur()
+	for _, kept := range w.tail {
+		at := slices.IndexFunc(sheet.Rows, func(r SheetRow) bool { return r.Row <= kept.row && kept.row <= r.Last })
+		if at < 0 || sheet.Rows[at].What != RowRead || sheet.Rows[at].Values != nil {
+			continue // said to be something else since
+		}
+		was := sheet.Rows[at]
+		var in []SheetRow
+		if was.Row < kept.row {
+			before := was
+			before.Last = kept.row - 1
+			in = append(in, before)
+		}
+		shown := was
+		shown.Row, shown.Last, shown.Values = kept.row, kept.row, kept.values
+		in = append(in, shown)
+		if was.Last > kept.row {
+			after := was
+			after.Row = kept.row + 1
+			in = append(in, after)
+		}
+		sheet.Rows = slices.Replace(sheet.Rows, at, at+1, in...)
+	}
+	w.tail = nil
 }
 
 func (w *sheetWatch) file(name string, book *workbook.Book) {
@@ -244,6 +289,7 @@ func (w *sheetWatch) sheet(t *sheetTable, hidden bool) {
 	if w == nil {
 		return
 	}
+	w.foot()
 	w.t, w.heads = t, nil
 	sheet := SheetPreview{Name: t.sheet, Hidden: hidden}
 	if t.bounds != everyCell {
@@ -431,12 +477,24 @@ func (w *sheetWatch) read(n int32) {
 		}
 	}
 	row := SheetRow{Row: int(n), What: RowRead}
-	if w.most < 0 || w.shown < w.most {
-		w.shown++
-		row.Values = make([]SheetValue, len(w.one))
+	values := func() []SheetValue {
+		out := make([]SheetValue, len(w.one))
 		for i, column := range w.one {
-			row.Values[i] = w.value(i, column, n)
+			out[i] = w.value(i, column, n)
 		}
+		return out
+	}
+	switch {
+	case w.most < 0 || w.shown < w.most:
+		w.shown++
+		row.Values = values()
+	case w.last > 0:
+		// Converted as it goes by, while the read holds its cells: which
+		// rows are the sheet's last is known when the sheet is over.
+		if len(w.tail) == w.last {
+			w.tail = append(w.tail[:0], w.tail[1:]...)
+		}
+		w.tail = append(w.tail, tailRow{row: int(n), values: values()})
 	}
 	w.put(row)
 }
@@ -518,6 +576,7 @@ func (w *sheetWatch) done(t *sheetTable, layout *workbook.Layout, whole bool) {
 	if w == nil {
 		return
 	}
+	w.foot()
 	sheet := w.cur()
 	sheet.Dropped = slices.Clone(t.dropped)
 	if whole && sheet.Ended == "" {

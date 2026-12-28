@@ -41,6 +41,9 @@ type Cell struct {
 	Shown string
 	// DateFormat says a number's format is one of a date or a time.
 	DateFormat bool
+	// Head is what the cell reads as a cell of a header, by the run's own
+	// reading of one: empty for a cell a run reads no header of.
+	Head string
 }
 
 // Row is the cells one row holds, in the order of their columns.

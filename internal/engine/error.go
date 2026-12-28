@@ -11,7 +11,27 @@ type Error struct {
 	Problems []Problem `json:"problems"`
 }
 
-func (e *Error) Error() string { return string(e.Code) + ": " + e.Message }
+// Error is the code and the message, and then an invalid project's first
+// problems, so that whoever prints the error alone sees what is wrong.
+func (e *Error) Error() string {
+	const most = 5
+	out := e.Summary()
+	for i, p := range e.Problems {
+		if i == most {
+			return out + fmt.Sprintf("; and %d more", len(e.Problems)-most)
+		}
+		sep := "; "
+		if i == 0 {
+			sep = ": "
+		}
+		out += fmt.Sprintf("%s%s:%d: %s", sep, p.Path, p.Line, p.Message)
+	}
+	return out
+}
+
+// Summary is the error's code and message, without its problems: for
+// whoever says each problem on a line of its own.
+func (e *Error) Summary() string { return string(e.Code) + ": " + e.Message }
 
 // Errorf is an engine error of a code with a formatted message and no
 // problems: the list is empty, never null.

@@ -1033,7 +1033,7 @@ These keys say how a file is split into records and fields. Each has a fixed def
 | `escape` | the quote, doubled | What stands before a quote that is part of a quoted value: one ASCII character, such as `"\\"` |
 | `header_rows` | `1` | `1`, or `0` for a file with no header. A header is never several rows |
 | `skip_rows` | `0` | How many lines stand above the header. A blank one counts, and a quote in one means nothing |
-| `encoding` | `utf-8` | `utf-8`, `utf-16` or `latin-1`. Any other is refused |
+| `encoding` | `utf-8` | `utf-8`, `utf-16`, `latin-1` or `windows-1252`, which is what Excel on Windows saves a CSV file in. Any other is refused |
 
 There is no key for comments, for the longest line or for trimming. A file whose name ends in `.gz` or `.zst`, in any case, is decompressed as it is read.
 
@@ -1064,7 +1064,7 @@ These fail the pipeline run with the target untouched. The error names the data 
 
 - a record with more or fewer fields than the header, or than the first record where there is no header;
 - a quote that is never closed, and text after a closing quote;
-- a byte that is not in the declared encoding, also in a column you do not load. Latin-1 has nothing at `0x80` to `0x9f`, so a file in Windows-1252 fails at its first euro sign or curly quote: have it written as UTF-8;
+- a byte that is not in the declared encoding, also in a column you do not load. Latin-1 has nothing at `0x80` to `0x9f`, so under `encoding: latin-1` a file in Windows-1252 fails at its first euro sign or curly quote, and the message names `encoding: windows-1252`, which reads those bytes. Windows-1252 itself gives no character to five bytes, `0x81`, `0x8d`, `0x8f`, `0x90` and `0x9d`, and a file that holds one fails;
 - a file that mixes LF and CRLF outside quotes;
 - a UTF-16 file with the high byte of each character first (big-endian) and no byte-order mark. With the mark it is read;
 - a file of no bytes that should have a header, and one with fewer lines than `skip_rows`;
@@ -1136,7 +1136,7 @@ strategy: append
 
 | Key of `excel` | Meaning |
 |---|---|
-| `sheet` | A sheet's name, or a pattern that exactly one sheet fits. Without it the workbook must hold exactly one sheet of cells, hidden ones counted |
+| `sheet` | A sheet's name, or a pattern that exactly one sheet fits. Without it the sheet read is the one sheet of cells that is not hidden; hidden sheets are not counted, as a pattern does not count them. A workbook whose only sheet of cells is hidden reads that one. Two or more in sight, or none in sight and two or more hidden, fail the read: name the sheet |
 | `sheets` | A pattern: every sheet that fits it is read, each as a sheet table of the same columns, and their rows are one file's. It may hold name parts, as `Budget - {department}`. Not with `sheet` |
 | `excel_table` | The name of an Excel table (one made with Insert, Table): its cells are where scoot looks. The name is one in its whole workbook, so it says the sheet too, and `sheet` and `sheets` are not given with it |
 | `named_range` | A defined name of the workbook: the cells it refers to are where scoot looks. It must refer to one block of one sheet's cells |
@@ -1165,7 +1165,7 @@ strategy: append
 - **A sheet named exactly is read even when hidden.** A pattern passes over hidden sheets, chart sheets and macro sheets, and must fit exactly one of the rest: none or two fails the pipeline run, listing the workbook's sheets. Naming a chart sheet or a macro sheet fails as not a sheet a pipeline can read.
 - **The header is the first row that holds every listed column that is not optional,** each found by its header's name as [a CSV column is](#files). Rows above it, titles and notes, are passed over. Where no row holds them all, the pipeline run fails, naming the columns that are lost and the row nearest to a header. A header cell that holds a number, as a year or a date over its column does, is read as the cell shows it ([the number as shown](#the-number-as-shown)): `2026`, `Nov-26`, `Mon`. A cell scoot does not show, an error and a boolean are no header. Where every column is found by its letter alone no row can be told to be the header, and `validate` asks for a header on one of them or for `header_rows: 0`.
 - **A header over several rows is read as one text for each column,** its rows joined top to bottom with ` / ` between them: `Year to date / Actual / £000`. A merged cell counts for every column it covers, once, and an empty cell adds nothing, so a column whose header is one cell merged down three rows is found by that cell's text alone. Write the joined text in `header`, with wildcards for what changes: `"* 20?? / Actual / £000"`. The header is `header_rows` rows together that hold every listed column, and where rows just below would do as well the lowest such rows are taken, so a title that repeats the header's top row is not mistaken for it. Scoot reads the sheet's merged cells in a pass of its own before the rows, only when `header_rows` is above 1.
-- **`excel_table`, `named_range` and `range` narrow where scoot looks, and nothing else.** The header is still found, rows are still dropped by `drop_rows` and the table still ends by `ends_at`, inside those cells; a cell outside them is not there. An Excel table's totals row is a row like any other, so drop it by name. A `column:` letter is the sheet's own, not counted from the range's first column, and one outside the range fails. A named range that is local to a sheet is found when `sheet` names that sheet, or when the workbook holds one name of it.
+- **`excel_table`, `named_range` and `range` narrow where scoot looks.** The header is still found, rows are still dropped by `drop_rows` and the table still ends by `ends_at`, inside those cells; a cell outside them is not there. One row is left out unasked: the totals row of an Excel table read by `excel_table`, which the workbook itself marks and Excel does not treat as data. It is counted as a dropped row under the rule `totals_row`. The same cells read by `range` or `named_range` have no totals row, since nothing says which row is one: drop it there by name. A `column:` letter is the sheet's own, not counted from the range's first column, and one outside the range fails. A named range that is local to a sheet is found when `sheet` names that sheet, or when the workbook holds one name of it.
 - **Several tables on one sheet load as several pipelines,** each with its own `range`, Excel table or named range, and its own target.
 - **Every workbook must satisfy the sheet rule on its own.** A workbook with no sheet that `sheets` fits fails the pipeline run by name, listing its sheets, as one does where `sheet` fits none or two. `sheets` passes over hidden sheets, chart sheets and macro sheets, and a sheet it fits must hold the table: each needs its header.
 - **A name part of `sheets` is a column,** declared as [a name part of `files`](#file-columns) is: `nvarchar(450)` unless its entry gives a `type`, a `format` for a date and `nullable`. It stands in the target after the name parts of `files`. It is a row's, not a file's, so it never decides which files a `group_replace` reads. One name is used in `files` or in `sheets`, not both, and `sheet` takes no name part. A sheet's name that fits the pattern two ways fails, naming both readings.
@@ -1174,7 +1174,7 @@ strategy: append
 - **Blank rows are dropped unasked, and so is the header where it is repeated,** as a sheet laid out for printing repeats it. A row is blank when every listed column is blank in it, and a cell is blank when it is not there or holds empty text or only spaces. A note beside the table does not make a blank row a row of data.
 - **A row can take the name of its sheet and its own row number on it,** as [file columns](#file-columns): an entry with `from: sheet_name` or `from: row_number`. A header of the sheet that is the name of a file column of the pipeline fails the pipeline run.
 - **A hidden row, a row a filter has hidden and a hidden column are loaded.** How a sheet is shown is not what it holds. [`scoot preview`](#preview-a-workbook) says which were.
-- **The rows dropped are counted** on each file's log line, in all and for each rule: `blank`, `repeated_header`, `heading` where a column has `heading_in`, and `drop_rows: <text>` for each text. Rows above the header and below the table's end are not counted, and the counts of a workbook's sheets are added together.
+- **The rows dropped are counted** on each file's log line, in all and for each rule: `blank`, `repeated_header`, `heading` where a column has `heading_in`, `drop_rows: <text>` for each text, and `totals_row` where an Excel table has a totals row. Rows above the header and below the table's end are not counted, and the counts of a workbook's sheets are added together.
 
 A cell holds a stored value of a kind, and scoot converts that, not what the cell shows:
 
@@ -1218,7 +1218,8 @@ export PAYROLL_WORKBOOK_PASSWORD='Harbour-Lane-26'
 - **A run refuses the variable unset or empty before it reads anything,** as it does a source's: `the environment variable PAYROLL_WORKBOOK_PASSWORD must be set and not empty`. Only a selected pipeline's variable is needed.
 - **One password opens every workbook of the file set.** A workbook it does not open fails the pipeline run.
 - **A workbook that is not encrypted is read as it is,** with a password declared or without.
-- **With no `password`, scoot tries the fixed password Excel itself uses** for a workbook that is encrypted and opens without a prompt, which is what protecting a workbook's structure can leave. Such a workbook needs no key.
+- **With no `password`, scoot tries the fixed password Excel itself uses** for a workbook that is encrypted and opens without a prompt, which is what protecting a workbook's structure can leave. Such a workbook needs no key. A declared password that does not open a workbook is followed by that fixed password before the run fails, so a file set under one `password` may hold such a workbook too.
+- **The password is the variable's value to the byte,** as every secret is. A line break or a space at its end is part of it, and the workbook then does not open.
 - **Both of Excel's schemes are read:** the one Excel 2007 writes and the one every later Excel writes, Excel for Mac included. The workbook is decrypted in memory and never written to disk, so an encrypted workbook takes about twice its size in memory. One over 1 GiB is refused.
 - **Protecting a sheet or a workbook's structure is not encryption** where the workbook still opens without a password: it is read like any other.
 
@@ -1227,7 +1228,7 @@ A workbook that does not open fails the pipeline run with `extract_failed`, and 
 | What is wrong | The failure says |
 |---|---|
 | The pipeline declares no password | `the workbook is encrypted, and no password is declared for it: excel.password declares one, as {env: NAME}` |
-| The password is not the workbook's | `the workbook is encrypted, and the declared password does not open it` |
+| The password is not the workbook's, or the variable's value ends in a line break or a space, as a secret mounted from a file often does | `the workbook is encrypted, and the declared password does not open it: the value of excel.password's variable is used as it is, and a line break or a space at its end is part of it` |
 | The workbook is encrypted some way scoot does not read, such as rights management or the RC4 of old Office versions | `the workbook is encrypted by a scheme scoot does not read:` and the scheme's name |
 | The file is damaged or cut short | `the encrypted workbook is damaged, in` the place, and what was found there |
 
@@ -1346,7 +1347,7 @@ A run would fail:
 - **Each value of a row of data is shown as the sheet stores it and as it becomes,** by its cell: text in quotes, a number as stored with its number format beside it. In a text column what it becomes is [the number as shown](#the-number-as-shown), as a run loads it: `A5  10442 (0000000)  0010442`. A number in a row that is not data, and in the stored cells of a workbook with no columns declared, has what its cell shows beside its format, `46328 (mmm-yy, shown as "Nov-26")`, and none where scoot does not show it. A value filled down, a heading and the cell beside a label show the cell they came from, on a row above.
 - **Four marks:** `rounded`, `its time was dropped`, a cell formatted as a date whose stored number landed in a number column, and a cell whose format shows by the viewer's settings (Excel's short date, formats 14 and 22, and the long date and time of `[$-F800]` and `[$-F400]`).
 - **A value that does not fit is worded as a run words it,** and what a run would fail on is given last in the run's own words: a lost column, a table whose end is not found, values that do not fit, and a workbook that is damaged or over a limit, with the sheet's name beside the part's, or [encrypted and not opened](#an-encrypted-workbook). The rows are shown as far as the read got.
-- **`--records 20` shows the values of the first 20 rows of data** of the workbook. Every row is still said, the rows of data past them as `read, and past the rows shown`, and the whole workbook is still read and converted. Without it every value is shown.
+- **The values of the first 20 rows of data are shown,** counted over the workbook. `--records 100` shows those of the first 100, and `--all-records` of every one. Every other row is still said, whatever is shown: above the header, the header, dropped, a heading, blank, the end and below it, with rows next to each other that became the same as one line. The rows of data without their values are said as `read, and not among the rows shown`, the preview ends by saying how many are shown, and the whole workbook is still read and converted. Every value shown is held in memory, so `--all-records` of a long sheet takes time and memory.
 - **`--table` shows the table instead:** a line for each row of data with what its values became, what there is to say of any of them, and then the rows not read, by reason, with their row numbers. `--format json` holds both in one document, with or without it.
 
 ```
@@ -1387,7 +1388,7 @@ Sheet "Sales Nov-26": 10 rows hold a cell.
     row 4:  A4 "North"
     row 5:  A5 "S-0001"  B5 46328 (dd/mm/yyyy)  C5 12  D5 54.505000000000003  E5 "x"
 
-The first 4 rows that hold a cell are shown, of 10. --records shows more.
+The first 4 rows that hold a cell are shown, of 10. --records N shows the first N, and --all-records every one.
 
 scoot suggest branch_sales drafts the pipeline's excel block and columns from these cells, for you to check.
 ```
@@ -1456,7 +1457,7 @@ Rows dropped, by rule: drop_rows: Total 1.
 
 The comments in the draft say where a guess is weak: a column with no header, two columns of one header, a date that could be day first or month first, a value that does not fit its column, another table on the sheet. The names of the columns come from the headers; rename them freely, and add `header:` with the sheet's text when you do.
 
-**What to give it.** `scoot suggest FILE` takes the path of an `.xlsx` or `.xlsm` file and needs no project. `scoot suggest PIPELINE` takes a pipeline that has a `source`, `files` and `format: excel` and need have no more: it drafts from the newest matching workbook, as preview reads it, and keeps the pipeline's `files`. An argument with a file extension or a folder in it is a path; any other is a pipeline's name. An encrypted workbook is drafted from only through a pipeline, with its [`excel.password`](#an-encrypted-workbook) declared and the variable set, and the draft keeps that key.
+**What to give it.** `scoot suggest FILE` takes the path of an `.xlsx` or `.xlsm` file and needs no project. `scoot suggest PIPELINE` takes a pipeline that has a `source`, `files` and `format: excel` and need have no more: it drafts from the newest matching workbook, as preview reads it, and keeps the pipeline's `files` and its `except`, so a workbook the pipeline leaves out is not drafted from. An argument with a file extension or a folder in it is a path; any other is a pipeline's name. An encrypted workbook is drafted from through a pipeline with its [`excel.password`](#an-encrypted-workbook) declared, or by its path with `--password-env NAME`, the name of the environment variable that holds its password: either way the variable must be set, the password itself is never given on the command line, and the draft declares the key.
 
 **Where the table is,** when the guess looks in the wrong place:
 
@@ -1466,7 +1467,7 @@ The comments in the draft say where a guess is weak: a column with no header, tw
 | `--range CELLS` | The cells to look in, as `B:J` or `B15:D28`, for a sheet with several tables. The draft declares it as `range`. |
 | `--header ROW` or `--header FIRST:LAST` | The header's row on the sheet, as `3`, or its first and last rows, as `3:4`, when the guess takes a title or a row of data for the header. |
 
-`--records N` shows the values of the first N rows of data in the preview, where 10 are shown without it, and `--table` shows the table, as on `scoot preview`. The guess is made from the first 1,000 rows of each sheet that hold a cell; the preview reads the whole workbook.
+The preview under the draft shows the values of the first 10 rows of data and of the last 5 of each sheet, so that a summary row at the foot of a long table is in sight: the draft drops a row only where it is told apart from data, and the foot is where a total that was not stands. `--records N` shows the first N in place of 10, `--all-records` every row, and `--table` shows the table, as on `scoot preview`. The guess is made from the first 1,000 rows of each sheet that hold a cell; the preview reads the whole workbook.
 
 **The draft's `source`, `target` and `strategy` are blank,** so `validate` refuses it as it stands, with one problem for each. Fill them in, and the draft is a pipeline file.
 
@@ -1507,7 +1508,7 @@ A run would fail:
 - **Each value is shown as the file has it, in quotes, and as it becomes.** `-` is a value that is not there, and `NULL` what becomes of it. A value over 60 characters is cut; `--format json` has it whole.
 - **`rounded` marks a value with more digits than its type holds,** and `its time was dropped` a `date` whose text has a time other than midnight.
 - **A value that does not fit is worded as a run words it,** with the key to declare where one would have made it fit. A malformed record is reported as a run reports it, and no record is then shown.
-- **`--records 20` shows the first 20 records.** The whole file is still read, and what a run would fail on is still reported for all of it. Give it for a large file: without it every record is shown.
+- **The first 20 records are shown.** `--records 100` shows the first 100, and `--all-records` every one. The whole file is still read, and what a run would fail on is still reported for all of it. Every record shown is held in memory, so `--all-records` of a large file takes time and memory.
 
 ### Parquet files
 

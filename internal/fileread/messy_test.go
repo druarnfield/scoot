@@ -195,11 +195,11 @@ func messyReads() []messy {
 				`order-export-bad-cells.xlsx, sheet "Export", F8: "forty" is not a number`,
 			}},
 
-		// The Excel table has a totals row, which is a row like any other.
+		// The Excel table has a totals row, which is left out unasked.
 		{workbook: "price-list-1904.xlsx", expected: "price-list-1904.price-list.expected.csv",
-			keys: fileread.ExcelKeys{ExcelTable: "PriceList", EveryRowHas: []string{"sku", "description"}, DropRows: []string{"Items"}},
+			keys: fileread.ExcelKeys{ExcelTable: "PriceList", EveryRowHas: []string{"sku", "description"}},
 			cols: []fileread.Column{text("sku", 10), text("description", 60), number("price"), col("effective_from", "date", none)},
-			rows: 5, dropped: "blank 0, repeated_header 0, drop_rows: Items 1"},
+			rows: 5, dropped: "blank 0, repeated_header 0, totals_row 1"},
 		// The named range ends where the table does: nothing says where it ends.
 		{workbook: "price-list-1904.xlsx", expected: "price-list-1904.freight-rates.expected.csv",
 			keys: fileread.ExcelKeys{NamedRange: "FreightRates", EveryRowHas: []string{"zone", "rate"}},
