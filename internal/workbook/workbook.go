@@ -9,8 +9,11 @@
 // follow fails, naming the workbook, the part and the cell or row. What a
 // spreadsheet writer does not write is refused.
 //
-// The package imports the standard library only. It does not decrypt, and
-// it does not render a number as shown: those are built on top of it.
+// An encrypted workbook is decrypted here too, in memory, with the password
+// of Options (encrypted.go).
+//
+// The package imports the standard library only. It does not render a
+// number as shown: that is built on top of it.
 package workbook
 
 import (
@@ -30,12 +33,16 @@ type Limits struct {
 	// SharedStrings bounds the shared strings' part, unpacked, which is
 	// held in memory whole.
 	SharedStrings uint64
+	// Encrypted bounds an encrypted workbook's file, which is held in
+	// memory whole while it is decrypted, and decrypted for as long as the
+	// workbook is open.
+	Encrypted uint64
 }
 
 // DefaultLimits are well above the design size of ADR 0027: a sheet of
 // 400,000 rows by 30 columns unpacks to about 0.5 GB, and its shared
-// strings to a few megabytes.
-var DefaultLimits = Limits{Sheet: 4 << 30, SharedStrings: 1 << 30}
+// strings to a few megabytes. The workbook itself is about 100 MB.
+var DefaultLimits = Limits{Sheet: 4 << 30, SharedStrings: 1 << 30, Encrypted: 1 << 30}
 
 // otherPartLimit bounds each small part the reader takes whole: the
 // workbook part, the styles, a table, the relationships. None of a real
@@ -46,11 +53,16 @@ const otherPartLimit = 256 << 20
 type Options struct {
 	// Limits replace DefaultLimits, each one where it is not nought.
 	Limits Limits
+	// Password opens an encrypted workbook. Empty is none declared: the
+	// fixed password under which Excel encrypts a workbook that opens
+	// without a prompt is then tried. It is in no failure of the reader.
+	Password string
 }
 
 var (
-	// ErrEncrypted is wrapped by the failure of a workbook that is
-	// encrypted.
+	// ErrEncrypted is wrapped by every failure to open a workbook that is
+	// encrypted: ErrNoPassword, ErrWrongPassword, ErrScheme and ErrDamaged
+	// say which of the four it is.
 	ErrEncrypted = errors.New("the workbook is encrypted")
 	// ErrNotWorkbook is wrapped by the failure of a file that is no .xlsx
 	// or .xlsm workbook at all.
@@ -303,25 +315,26 @@ func byName(file string) error {
 	return nil
 }
 
-// sniff tells what is no zip from the file's first bytes.
-func sniff(r io.ReaderAt, size int64) error {
+// sniff tells what is no zip from the file's first bytes, and reports
+// whether they are a compound file's.
+func sniff(r io.ReaderAt, size int64) (compound bool, err error) {
 	if size == 0 {
-		return fmt.Errorf("%w: the file is empty", ErrNotWorkbook)
+		return false, fmt.Errorf("%w: the file is empty", ErrNotWorkbook)
 	}
 	head := make([]byte, 8)
 	n, err := r.ReadAt(head, 0)
 	if n == 0 && err != nil {
-		return err
+		return false, err
 	}
 	head = head[:n]
 	switch {
 	case string(head) == cfbMagic:
-		return fmt.Errorf("%w, and scoot cannot yet open an encrypted workbook", ErrEncrypted)
+		return true, nil
 	case strings.HasPrefix(string(head), "PK"):
-		return nil
+		return false, nil
 	}
 	if t := strings.TrimLeft(string(head), " \t\r\n\xEF\xBB\xBF"); strings.HasPrefix(t, "<") {
-		return fmt.Errorf("%w: it begins as a web page does", ErrNotWorkbook)
+		return false, fmt.Errorf("%w: it begins as a web page does", ErrNotWorkbook)
 	}
-	return fmt.Errorf("%w: it does not begin as a zip file does", ErrNotWorkbook)
+	return false, fmt.Errorf("%w: it does not begin as a zip file does", ErrNotWorkbook)
 }

@@ -7,6 +7,7 @@ package workbook
 
 import (
 	"archive/zip"
+	"bytes"
 	"compress/flate"
 	"errors"
 	"fmt"
@@ -53,8 +54,21 @@ func readThrough(file string, r io.ReaderAt, size int64, o Options, how reading)
 	if b.lim.SharedStrings == 0 {
 		b.lim.SharedStrings = DefaultLimits.SharedStrings
 	}
-	if err := sniff(r, size); err != nil {
+	if b.lim.Encrypted == 0 {
+		b.lim.Encrypted = DefaultLimits.Encrypted
+	}
+	compound, err := sniff(r, size)
+	if err != nil {
 		return nil, b.errAt("", "", err)
+	}
+	if compound {
+		// An encrypted workbook is a zip inside a compound file: it is
+		// decrypted into memory, and read from there.
+		opened, err := unlocked(r, size, o.Password, b.lim.Encrypted)
+		if err != nil {
+			return nil, b.errAt("", "", err)
+		}
+		r, size = bytes.NewReader(opened), int64(len(opened))
 	}
 	z, err := zip.NewReader(r, size)
 	if errors.Is(err, zip.ErrFormat) {
