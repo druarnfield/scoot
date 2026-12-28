@@ -16,6 +16,7 @@ import (
 	"github.com/druarnfield/scoot/internal/duck"
 	"github.com/druarnfield/scoot/internal/fileread"
 	"github.com/druarnfield/scoot/internal/sqltext"
+	"github.com/druarnfield/scoot/internal/tablefunc"
 )
 
 // csvFloorColumns are the 20 columns of the CSV read floor's file: each as a
@@ -151,6 +152,15 @@ func TestCSVReadFloor(t *testing.T) {
 
 	var duckdb, scoot []time.Duration
 	var ratios []float64
+	// SPIKE (#433): the hand-off's share of scoot's reads, summed.
+	var times tablefunc.Times
+	byScootTimed := byScoot
+	byScoot = func(db *duck.DB) error {
+		taken := tablefunc.Took()
+		err := byScootTimed(db)
+		times = times.Plus(tablefunc.Took().Since(taken))
+		return err
+	}
 	for round := range rounds {
 		var typedTook, scootTook time.Duration
 		var typedDigest, scootDigest string
@@ -184,6 +194,12 @@ func TestCSVReadFloor(t *testing.T) {
 		"| rows | columns | file | DuckDB's typed read, middle | scoot, middle | ratio, middle (least to most) | within the floor |\n|---|---|---|---|---|---|---|\n"+
 		"| %d | %d | %d MiB | %v | %v | %.2f (%.2f to %.2f) | %s |\n",
 		rounds, runtime.GOMAXPROCS(0), floor, rows, len(columns), size>>20, middle(duckdb), middle(scoot), ratio, ratios[0], ratios[len(ratios)-1], within)
+	var all time.Duration
+	for _, took := range scoot {
+		all += took
+	}
+	report += fmt.Sprintf("\n## The hand-off's share of a CSV read\n\nOver the same rounds, summed.\n\n| scoot, all rounds | %s |\n|---|---|---|---|---|\n| %v | %s |\n",
+		tablefunc.RowHead, all.Round(time.Millisecond), times.Row(all))
 	t.Log("\n" + report)
 	if summary := os.Getenv("GITHUB_STEP_SUMMARY"); summary != "" {
 		if err := os.WriteFile(summary, []byte(report), 0o644); err != nil {

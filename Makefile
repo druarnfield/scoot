@@ -69,7 +69,7 @@ GOLANGCI_LINT_PLATFORM := $(shell go env GOOS)_$(shell go env GOARCH)
 GOLANGCI_LINT_ARCHIVE   = golangci-lint-$(GOLANGCI_LINT_VERSION)-$(subst _,-,$(GOLANGCI_LINT_PLATFORM))
 GOLANGCI_LINT           = $(CURDIR)/.cache/bin/golangci-lint-$(GOLANGCI_LINT_VERSION)
 
-.PHONY: check lint lint-workflows lint-shell test-lint test-databases test-agents test-documents-only test-dev-servers third-party schemas licences test databases databases-fixtures databases-guard databases-logs databases-down database-codepage database-codepage-stop test-integration test-crash test-race test-one test-one-codepage test-one-usage save-records test-oracle-floor test-mssql-write-floor test-csv-read-floor test-excel-read-floor measure-run-record measure-merge measure-sweep measure-sweep-large measure-sweep-far measure-sweep-dev-servers measure-oracle-fetch measure-oracle-fetch-dev-servers image test-image test-upgrade test-ssas test-ssas-large test-ssas-dropped test-ssas-parity bench-ssas bench-ssas-compare bench-ssas-profile proof-workbooks
+.PHONY: check lint lint-workflows lint-shell test-lint test-databases test-agents test-documents-only test-dev-servers third-party schemas licences test databases databases-fixtures databases-guard databases-logs databases-down database-codepage database-codepage-stop test-integration test-crash test-race test-one test-one-codepage test-one-usage save-records test-oracle-floor test-mssql-write-floor test-csv-read-floor test-excel-read-floor spike-handoff-mssql spike-handoff-kinds measure-run-record measure-merge measure-sweep measure-sweep-large measure-sweep-far measure-sweep-dev-servers measure-oracle-fetch measure-oracle-fetch-dev-servers image test-image test-upgrade test-ssas test-ssas-large test-ssas-dropped test-ssas-parity bench-ssas bench-ssas-compare bench-ssas-profile proof-workbooks
 
 # The build tag that puts the crash-safety tests' stage points into scoot.
 # Nothing that is released is built with it.
@@ -301,6 +301,15 @@ test-mssql-write-floor: databases
 test-csv-read-floor: ROWS = 3000000
 test-csv-read-floor:
 	SCOOT_CSV_FLOOR_ROWS=$(ROWS) go test -count=1 -v -timeout 15m -run '^TestCSVReadFloor$$' ./internal/fileread
+
+## spike-handoff-mssql: SPIKE (#433), the hand-off's share of a SQL Server read of two generated tables; ROWS is the narrow table's rows
+spike-handoff-mssql: databases
+	$(DATABASE_ENV) SCOOT_HANDOFF_MSSQL_ROWS=$(ROWS) go test -count=1 -v -timeout 40m -run '^TestSQLServerReadShare$$' ./internal/mssql
+
+## spike-handoff-kinds: SPIKE (#433), what the hand-off's write costs a value of each kind, with a CPU profile of it; it needs no database
+spike-handoff-kinds:
+	SCOOT_HANDOFF_KIND_ROWS=2000000 go test -count=1 -v -timeout 20m -run '^TestWriteLoopByKind$$' -cpuprofile .cache/handoff-kinds.prof -o .cache/handoff-kinds.test ./internal/tablefunc
+	go tool pprof -top -nodecount=45 .cache/handoff-kinds.test .cache/handoff-kinds.prof
 
 ## test-excel-read-floor: the Excel read floor, a pipeline's extract stage over the generated ledger, a workbook of 30 columns (docs/maintainers/benchmarks.md); it needs no database. ROWS is the ledger's rows, 400000 for the design size, the only one the floor is held for: make test-excel-read-floor ROWS=20000. The ledger, about 200 MB with its expected table, stays in .cache/excel-read-floor, where the next run writes over it
 EXCEL_FLOOR_LEDGER = $(CURDIR)/.cache/excel-read-floor

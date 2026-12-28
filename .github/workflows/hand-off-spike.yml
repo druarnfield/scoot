@@ -1,0 +1,60 @@
+name: Hand-off spike
+
+# SPIKE (#433): the measurements of the hand-off's write, on a runner. It is
+# on the spike's branch only, which never merges, and a push to that branch
+# starts it.
+on:
+  push:
+    branches: ["spike/433-**"]
+
+permissions:
+  contents: read
+
+jobs:
+  kinds:
+    name: The write, by kind
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Land a generated table of each kind
+        run: mkdir -p .cache && make spike-handoff-kinds
+
+  csv:
+    name: A CSV read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Read the CSV read floor's file
+        run: make test-csv-read-floor ROWS=3000000
+
+  oracle:
+    name: An Oracle read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Read the Oracle read floor's three tables
+        run: make test-oracle-floor ROWS=5000000
+
+  mssql:
+    name: A SQL Server read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Read two generated tables
+        run: make spike-handoff-mssql ROWS=5000000

@@ -174,6 +174,14 @@ func (q *Batches) Hand(b *Batch) bool {
 	select {
 	case q.a.queue <- b:
 		return true
+	default:
+	}
+	// SPIKE (#433): the queue is full; how long for is counted.
+	started := time.Now()
+	defer func() { spent.blocked.Add(int64(time.Since(started))) }()
+	select {
+	case q.a.queue <- b:
+		return true
 	case <-q.a.stop:
 		return false
 	}
@@ -430,8 +438,15 @@ func (a *attempt) FillChunk(chunk duckdb.DataChunk) error {
 		)
 		select {
 		case b, more = <-a.queue:
-		case <-a.ctx.Done():
-			return a.fail(context.Cause(a.ctx))
+		default:
+			// SPIKE (#433): no batch is ready; how long for is counted.
+			waited := time.Now()
+			select {
+			case b, more = <-a.queue:
+				spent.starved.Add(int64(time.Since(waited)))
+			case <-a.ctx.Done():
+				return a.fail(context.Cause(a.ctx))
+			}
 		}
 		if !more {
 			a.mu.Lock()
@@ -446,9 +461,13 @@ func (a *attempt) FillChunk(chunk duckdb.DataChunk) error {
 		if b.rows == 0 {
 			continue
 		}
+		started := time.Now()
 		if err := a.write(chunk, b); err != nil {
 			return a.fail(err)
 		}
+		spent.write.Add(int64(time.Since(started)))
+		spent.rows.Add(int64(b.rows))
+		spent.batches.Add(1)
 		// DuckDB has the rows: the batch lets go of their text now, not when
 		// it is filled again, or every batch waiting on the free list would
 		// hold a batch of rows already written.

@@ -13,6 +13,7 @@ import (
 
 	"github.com/druarnfield/scoot/internal/source"
 	"github.com/druarnfield/scoot/internal/sqltext"
+	"github.com/druarnfield/scoot/internal/tablefunc"
 	"github.com/druarnfield/scoot/internal/testdb"
 )
 
@@ -143,6 +144,9 @@ func TestOracleReadFloor(t *testing.T) {
 
 	report := fmt.Sprintf("## Oracle read floor\n\nEach table read %d times by each side, turn about. A table's figure is the middle one of its rounds' ratios, scoot's time over the extension's. The floor is %.2f on every table.\n\n"+
 		"| table | rows | columns | oracle_query, middle | scoot, middle | ratio, middle (least to most) | within the floor |\n|---|---|---|---|---|---|---|\n", rounds, floor)
+	// SPIKE (#433): the hand-off's share of scoot's reads, summed over a
+	// table's rounds.
+	handoff := "## The hand-off's share of an Oracle read\n\nOver the same rounds, summed.\n\n| table | scoot, all rounds | " + tablefunc.RowHead + " |\n|---|---|---|---|---|---|\n"
 	var over []string
 	for _, table := range floorTables {
 		rows := factRows / 5 * table.per5
@@ -161,6 +165,7 @@ func TestOracleReadFloor(t *testing.T) {
 		statement := source.OracleSelect(object, columns, nil)
 
 		var extension, scoot []time.Duration
+		var times tablefunc.Times
 		var ratios []float64
 		for round := range rounds {
 			started := time.Now()
@@ -169,12 +174,14 @@ func TestOracleReadFloor(t *testing.T) {
 			}
 			extension = append(extension, time.Since(started))
 
+			taken := tablefunc.Took()
 			started = time.Now()
 			staged, err := d.Stage(ctx, fmt.Sprintf("floor_%s_%d", strings.ToLower(table.name), round), object, columns, nil)
 			if err != nil {
 				t.Fatalf("%s: scoot's read: %v", table.name, err)
 			}
 			scoot = append(scoot, time.Since(started))
+			times = times.Plus(tablefunc.Took().Since(taken))
 			ratios = append(ratios, float64(scoot[round])/float64(extension[round]))
 
 			var landed int64
@@ -204,7 +211,13 @@ func TestOracleReadFloor(t *testing.T) {
 		report += fmt.Sprintf("| %s | %d | %d | %v | %v | %.2f (%.2f to %.2f) | %s |\n", strings.ToLower(table.name), rows, len(columns),
 			middle(extension).Round(time.Millisecond), middle(scoot).Round(time.Millisecond), ratio, ratios[0], ratios[len(ratios)-1], within)
 		t.Logf("%s: oracle_query %v, scoot %v", table.name, extension, scoot)
+		var all time.Duration
+		for _, took := range scoot {
+			all += took
+		}
+		handoff += fmt.Sprintf("| %s | %v | %s |\n", strings.ToLower(table.name), all.Round(time.Millisecond), times.Row(all))
 	}
+	report += "\n" + handoff
 	t.Log("\n" + report)
 	if summary := os.Getenv("GITHUB_STEP_SUMMARY"); summary != "" {
 		if err := os.WriteFile(summary, []byte(report), 0o644); err != nil {
