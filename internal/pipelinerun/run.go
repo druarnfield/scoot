@@ -845,7 +845,7 @@ func filesApplied(files *plan.Files, set *plan.FileSet) *FilesApplied {
 // files: the files it read, and the listing of those whose listing alone
 // moved.
 func filesLoaded(set *plan.FileSet, read []extract.HashedFile) state.FilesLoaded {
-	out := state.FilesLoaded{Replace: set.Replaces, Gone: slices.Concat(set.Gone, set.Forgotten)}
+	out := state.FilesLoaded{Replace: set.Replaces, Gone: set.Gone}
 	for _, file := range read {
 		out.Read = append(out.Read, state.LoadedFile{
 			Name: file.Name, Size: file.Size, Modified: file.Modified, ETag: file.ETag, SHA256: file.SHA256, Rows: file.Rows,

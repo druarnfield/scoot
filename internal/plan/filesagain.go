@@ -210,7 +210,7 @@ func (f *Files) RecordsAnew() bool { return f.Recorded != nil && *f.Recorded != 
 // notRead is how many loaded files a run leaves with the rows they gave: those
 // it does not read, whether they match or not, less those whose rows go.
 func (s *FileSet) notRead(list map[string]LoadedFile) int {
-	n := len(list) - len(s.Gone) - len(s.Forgotten)
+	n := len(list) - len(s.Gone)
 	for _, file := range s.Read {
 		if _, known := list[file.Name]; known {
 			n--

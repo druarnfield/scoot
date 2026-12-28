@@ -347,6 +347,10 @@ const (
 	// read again without them or a full refresh loads the target anew, so
 	// rows they gave leave the target.
 	WarnLoadedFilesGone WarningCode = "loaded_files_gone"
+	// WarnHeldWhileSettling: a loaded file is still settling, and the group
+	// it is in, or the whole target where a run replaces every row, is not
+	// read until it has settled.
+	WarnHeldWhileSettling WarningCode = "held_while_settling"
 	// WarnLoadedFilesEmpty: loaded files that gave rows hold none now, and a
 	// group replace that groups by a column of the data cannot tell which
 	// groups those rows are in, so they may remain in the target.

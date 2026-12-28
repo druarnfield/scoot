@@ -30,7 +30,7 @@ func young(in *plan.Input, places ...int) {
 // settling is a file set in one line, with the files left as still settling
 // and those the list forgets for it.
 func settling(s *plan.FileSet) string {
-	return fmt.Sprintf("%s; %d settling, forgets [%s]", set(s), s.Settling, strings.Join(s.Forgotten, ", "))
+	return fmt.Sprintf("%s; %d settling", set(s), s.Settling)
 }
 
 func TestAFileStillSettlingIsLeftOutUnderEveryStrategy(t *testing.T) {
@@ -42,19 +42,21 @@ func TestAFileStillSettlingIsLeftOutUnderEveryStrategy(t *testing.T) {
 	}{
 		"append leaves a new file": {
 			dailyOrders, []int{2, 3}, "[1]",
-			"reads [day-5.csv new]; 2 loaded, relisted [day-2.csv]; hashed 1 (200 bytes); replaces false; 2 settling, forgets []",
+			"reads [day-5.csv new]; 2 loaded, relisted [day-2.csv]; hashed 1 (200 bytes); replaces false; 2 settling",
 		},
 		"merge leaves a changed file": {
 			func() plan.Input { in := dailyOrders(); in.Strategy = project.StrategyMerge; return in }, []int{2}, "[1]",
-			"reads [day-4.csv new, day-5.csv new]; 2 loaded, relisted [day-2.csv]; hashed 1 (200 bytes); replaces false; 1 settling, forgets []",
+			"reads [day-4.csv new, day-5.csv new]; 2 loaded, relisted [day-2.csv]; hashed 1 (200 bytes); replaces false; 1 settling",
 		},
-		"full leaves a loaded file too": {
-			func() plan.Input { in := dailyOrders(); in.Strategy = project.StrategyFull; return in }, []int{0, 1, 2}, "[]",
-			"reads [day-4.csv new, day-5.csv new]; 0 loaded, relisted []; hashed 0 (0 bytes); replaces true; 3 settling, forgets []",
+		// A loaded file still settling holds the whole target (the owner's
+		// ruling on entry 1 of the calls; held_settling_test.go).
+		"full leaves a new file, and reads the others": {
+			func() plan.Input { in := dailyOrders(); in.Strategy = project.StrategyFull; return in }, []int{3, 4}, "[]",
+			"reads [day-1.csv new, day-2.csv new, day-3.csv new]; 0 loaded, relisted []; hashed 2 (533 bytes); replaces true; 2 settling",
 		},
 		"and so does a full refresh": {
-			func() plan.Input { in := dailyOrders(); in.FullRefresh = true; return in }, []int{1, 2, 4}, "[]",
-			"reads [day-1.csv new, day-4.csv new]; 0 loaded, relisted []; hashed 0 (0 bytes); replaces true; 3 settling, forgets []",
+			func() plan.Input { in := dailyOrders(); in.FullRefresh = true; return in }, []int{4}, "[]",
+			"reads [day-1.csv new, day-2.csv new, day-3.csv new, day-4.csv new]; 0 loaded, relisted []; hashed 2 (533 bytes); replaces true; 1 settling",
 		},
 	} {
 		in := tc.in()
@@ -77,7 +79,7 @@ func TestAFileSettlesOnTheMomentItsTimeIsUp(t *testing.T) {
 		in.Source.Files.Matching[i+2].Modified, in.Source.Files.Matching[i+2].SHA256 = at, ""
 	}
 	in.Source.Files.List = map[string]plan.LoadedFile{}
-	const want = "reads [day-1.csv new, day-2.csv new, day-3.csv new]; 0 loaded, relisted []; hashed 1 (200 bytes); replaces false; 2 settling, forgets []"
+	const want = "reads [day-1.csv new, day-2.csv new, day-3.csv new]; 0 loaded, relisted []; hashed 1 (200 bytes); replaces false; 2 settling"
 	if got := settling(in.FileSet()); got != want {
 		t.Errorf("the file set is\n  %s\nwant\n  %s", got, want)
 	}
@@ -99,36 +101,28 @@ func TestAGroupIsReadWithoutAFileStillSettling(t *testing.T) {
 	}{
 		"a new file still settling reads no group again": {
 			func(in *plan.Input) { in.Source.Files.Matching[3].Group = "1"; young(in, 3, 4) },
-			"reads [day-3.csv changed]; 2 loaded, relisted [day-2.csv]; hashed 2 (533 bytes); replaces false; 2 settling, forgets []",
+			"reads [day-3.csv changed]; 2 loaded, relisted [day-2.csv]; hashed 2 (533 bytes); replaces false; 2 settling",
 		},
 		"and neither does a changed one": {
 			func(in *plan.Input) { in.Source.Files.Matching[2].Group = "1"; young(in, 2) },
-			"reads [day-4.csv new, day-5.csv new]; 2 loaded, relisted [day-2.csv]; hashed 1 (200 bytes); replaces false; 1 settling, forgets []",
+			"reads [day-4.csv new, day-5.csv new]; 2 loaded, relisted [day-2.csv]; hashed 1 (200 bytes); replaces false; 1 settling",
 		},
 		"a new file of a group that is read waits": {
 			func(in *plan.Input) { young(in, 4) },
-			"reads [day-3.csv changed, day-4.csv new]; 2 loaded, relisted [day-2.csv]; hashed 2 (533 bytes); replaces false; 1 settling, forgets []",
+			"reads [day-3.csv changed, day-4.csv new]; 2 loaded, relisted [day-2.csv]; hashed 2 (533 bytes); replaces false; 1 settling",
 		},
-		// Its old rows leave with the group. If the bytes that come are the
-		// ones that were loaded, only a list without it has them read.
-		"a loaded file whose listing moved waits, and the list forgets it": {
+		// A loaded file still settling holds its group (the owner's ruling
+		// on entry 1 of the calls; held_settling_test.go).
+		"a loaded file whose listing moved holds its group, and the group's other files are not read": {
 			func(in *plan.Input) { in.Source.Files.Matching[3].Group = "1"; young(in, 1) },
-			"reads [day-1.csv group_read_again, day-3.csv changed, day-4.csv new, day-5.csv new]; 0 loaded, relisted []; hashed 1 (333 bytes); replaces false; 1 settling, forgets [in/day-2.csv]",
-		},
-		"so does one that is as it was loaded, where the settling time is new": {
-			func(in *plan.Input) {
-				in.Source.Files.Matching[3].Group = "1"
-				young(in, 0)
-				in.Source.Files.List["in/day-1.csv"] = plan.LoadedFile{Size: 100, Modified: in.Source.Files.Matching[0].Modified, SHA256: "aa", Rows: 10}
-			},
-			"reads [day-2.csv group_read_again, day-3.csv changed, day-4.csv new, day-5.csv new]; 0 loaded, relisted []; hashed 2 (533 bytes); replaces false; 1 settling, forgets [in/day-1.csv]",
+			"reads [day-3.csv changed, day-5.csv new]; 1 loaded, relisted []; hashed 1 (333 bytes); replaces false; 2 settling",
 		},
 		"which is a loaded file as ever where its group is not read": {
 			func(in *plan.Input) {
 				young(in, 0)
 				in.Source.Files.List["in/day-1.csv"] = plan.LoadedFile{Size: 100, Modified: in.Source.Files.Matching[0].Modified, SHA256: "aa", Rows: 10}
 			},
-			"reads [day-3.csv changed, day-4.csv new, day-5.csv new]; 2 loaded, relisted [day-2.csv]; hashed 2 (533 bytes); replaces false; 0 settling, forgets []",
+			"reads [day-3.csv changed, day-4.csv new, day-5.csv new]; 2 loaded, relisted [day-2.csv]; hashed 2 (533 bytes); replaces false; 0 settling",
 		},
 	} {
 		in := weeklyOrders()
@@ -157,7 +151,7 @@ func TestWhereEveryMatchIsTooYoungARunReadsNothingAndThatIsNoFailure(t *testing.
 			in.GroupBy, in.Target.GroupBy = []string{"order_no"}, []string{"order_no"}
 		}
 		young(&in, 0, 1, 2, 3, 4)
-		if d := plan.Decide(in); !d.ReadsNothing || d.Block != nil || d.Files.Settling != 5 || len(d.Files.Forgotten) != 0 {
+		if d := plan.Decide(in); !d.ReadsNothing || d.Block != nil || d.Files.Settling != 5 {
 			t.Errorf("%s: the decision is %+v, block %+v; want one that reads nothing with 5 files still settling", strategy, d, d.Block)
 		}
 		entry := plan.Result(plan.Header{}, []plan.Input{in}).Pipelines[0]

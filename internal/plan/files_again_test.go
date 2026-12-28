@@ -100,14 +100,14 @@ func TestARereadLeavesAFileStillSettling(t *testing.T) {
 	young(&merge, 0, 4)
 	merge.Reread = true
 	// Its rows stay in a merge's target, and so does its record.
-	const merged = "reads [day-2.csv reread, day-3.csv reread, day-4.csv new]; 0 loaded, relisted []; hashed 0 (0 bytes); replaces false; 2 settling, forgets []"
+	const merged = "reads [day-2.csv reread, day-3.csv reread, day-4.csv new]; 0 loaded, relisted []; hashed 0 (0 bytes); replaces false; 2 settling"
 	if got := settling(decides(t, "a merge", merge).Files); got != merged {
 		t.Errorf("the file set of a merge is\n  %s\nwant\n  %s", got, merged)
 	}
 	groups := unhashed(weeklyOrders())
 	young(&groups, 0)
 	groups.Reread = true
-	const replaced = "reads [day-2.csv reread, day-3.csv reread, day-4.csv new, day-5.csv new]; 0 loaded, relisted []; hashed 0 (0 bytes); replaces false; 1 settling, forgets [in/day-1.csv]"
+	const replaced = "reads [day-3.csv reread, day-4.csv new, day-5.csv new]; 0 loaded, relisted []; hashed 0 (0 bytes); replaces false; 2 settling"
 	if got := settling(decides(t, "a group replace", groups).Files); got != replaced {
 		t.Errorf("the file set of a group replace is\n  %s\nwant\n  %s", got, replaced)
 	}

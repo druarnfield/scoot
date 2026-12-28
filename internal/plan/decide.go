@@ -503,11 +503,15 @@ type FileSet struct {
 	// off the list in the commit that replaces the group.
 	Gone     []string
 	GoneRows int64
-	// Forgotten are the names of the loaded files still settling whose group
-	// is read again without them: a run takes them off the list as well, so
-	// that each is a new file once it settles. Its rows leave the target with
-	// the group, and the bytes that come may be the ones that were loaded.
-	Forgotten []string
+	// Held are the names of the loaded files still settling that hold their
+	// group, or the whole target where a run replaces every row: a run that
+	// read it now would replace it without the rows those files gave, so no
+	// file of it is read until they have settled. HeldBack is how many other
+	// files, new or changed, wait with them; Settling counts both.
+	Held     []string
+	HeldBack int
+	// HeldTarget says it is the whole target that is held.
+	HeldTarget bool
 }
 
 // PlannedFile is one data file of a file set, and why a run reads it.
@@ -591,6 +595,13 @@ func (in Input) FileSet() *FileSet {
 	}
 	every, again := in.readsEveryFile(), in.groupsReadAgain()
 	set := &FileSet{Replaces: in.replacesEveryRow() || files.List == nil}
+	// What a loaded file still settling holds is not read: its rows would
+	// leave the target with the group, or with every row.
+	held := in.heldGroups(again)
+	if set.HeldTarget = in.holdsTarget(); set.HeldTarget {
+		// A run reads nothing, and the list stays as it is.
+		set.Replaces = false
+	}
 	if p := files.Parquet; p != nil {
 		set.Compared, set.ComparedBytes = p.Compared, p.Bytes
 	}
@@ -601,13 +612,25 @@ func (in Input) FileSet() *FileSet {
 		}
 		loaded, known := files.List[file.Name]
 		switch {
+		case set.HeldTarget || held[file.Group]:
+			switch {
+			case known && files.Settling(file):
+				set.Held = append(set.Held, file.Name)
+				set.Settling++
+			case known && !loaded.changed(file):
+				set.Loaded++
+				if loaded.moved(file) && !set.HeldTarget {
+					set.Relisted = append(set.Relisted, file)
+				}
+			default:
+				// A new file or a changed one, which waits with them.
+				set.HeldBack++
+				set.Settling++
+			}
 		case files.waits(file) || files.Settling(file) && (every || again[file.Group]):
 			// One that is as it was loaded waits for nothing where no run
 			// would read it: it is a loaded file, below.
 			set.Settling++
-			if known && again[file.Group] {
-				set.Forgotten = append(set.Forgotten, file.Name)
-			}
 		case every && loaded.Accepted:
 			// Its acceptance ends with the run, which loads it.
 			set.Read = append(set.Read, PlannedFile{File: file, Reason: engine.FileAccepted})
@@ -630,8 +653,79 @@ func (in Input) FileSet() *FileSet {
 			set.Loaded++
 		}
 	}
-	set.leaveGroups(files, again)
+	// A loaded file that no longer matches stays on the list while its group
+	// is held.
+	read := map[string]bool{}
+	for group := range again {
+		read[group] = !held[group]
+	}
+	set.leaveGroups(files, read)
 	return set
+}
+
+// holds says a matching file is a loaded file still settling: its bytes may
+// not all be there, and the rows it gave are in the target.
+func (f *Files) holds(file File) bool {
+	_, known := f.List[file.Name]
+	return known && f.Settling(file)
+}
+
+// heldGroups are the groups a group replace would read again and does not,
+// since a loaded file of each is still settling (the owner's ruling on entry
+// 1 of the calls of file sources spec #394): read now, the group would be
+// replaced without the rows that file gave. Its other files wait with it.
+func (in Input) heldGroups(again map[string]bool) map[string]bool {
+	held := map[string]bool{}
+	for _, file := range in.Source.Files.Matching {
+		if again[file.Group] && in.Source.Files.holds(file) {
+			held[file.Group] = true
+		}
+	}
+	return held
+}
+
+// holdsTarget says a run that replaces every row of the target reads nothing,
+// since a loaded file is still settling: the target would be without its
+// rows until a later run. A target that was dropped has no row to lose.
+func (in Input) holdsTarget() bool {
+	if !in.replacesEveryRow() || in.targetDropped() {
+		return false
+	}
+	return slices.ContainsFunc(in.Source.Files.Matching, in.Source.Files.holds)
+}
+
+// heldWarning is what plan and run say of the loaded files still settling
+// that hold a group or the target; nothing when there is none.
+func (s *FileSet) heldWarning(in Input) []engine.Warning {
+	if len(s.Held) == 0 {
+		return nil
+	}
+	files, gave, has := "1 loaded file of "+in.Pipeline+" is", "the file", "the file has"
+	if len(s.Held) > 1 {
+		files, gave, has = numtext.Count(len(s.Held), "loaded file")+" of "+in.Pipeline+" are", "the files", "the files have"
+	}
+	with := "it"
+	if len(s.Held) > 1 {
+		with = "them"
+	}
+	waits := ""
+	switch {
+	case s.HeldBack == 1:
+		waits = "1 other file waits with " + with + ", and "
+	case s.HeldBack > 1:
+		waits = numtext.Count(s.HeldBack, "other file") + " wait with " + with + ", and "
+	}
+	group := "its group"
+	if len(s.Held) > 1 {
+		group = "the group of each"
+	}
+	held := fmt.Sprintf("a run that read %s now would replace the group in %s without the rows %s gave, so the group is held and no file of it is read: %sa run reads the group",
+		group, in.Target.Name, gave, waits)
+	if s.HeldTarget {
+		held = fmt.Sprintf("a run now would replace every row of %s without the rows %s gave, so nothing is read: %sa run reads every matching file", in.Target.Name, gave, waits)
+	}
+	return []engine.Warning{{Code: engine.WarnHeldWhileSettling, Message: fmt.Sprintf(
+		"%s still settling: %s; %s once %s gone unmodified for the settling time", files, shown(s.Held), held, has)}}
 }
 
 // shownFiles is how many data files a message names before it counts the rest.
@@ -688,9 +782,10 @@ func (in Input) files(d Decision) Decision {
 			t.Name, held(t), in.Pipeline)
 	}
 	if len(set.Read) == 0 {
-		return Decision{ReadsNothing: true, Files: set, Warnings: slices.Concat(in.droppedTarget(), in.settingsChanged(set), in.settlesForNothing())}
+		return Decision{ReadsNothing: true, Files: set, Warnings: slices.Concat(in.droppedTarget(), set.heldWarning(in), in.settingsChanged(set), in.settlesForNothing())}
 	}
 	d.Files = set
+	d.Warnings = append(d.Warnings, set.heldWarning(in)...)
 	d.Warnings = append(d.Warnings, in.droppedTarget()...)
 	d.Warnings = append(d.Warnings, in.settingsChanged(set)...)
 	d.Warnings = append(d.Warnings, in.settlesForNothing()...)
