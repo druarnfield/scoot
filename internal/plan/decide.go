@@ -683,9 +683,10 @@ func (in Input) files(d Decision) Decision {
 			t.Name, held(t), in.Pipeline)
 	}
 	if len(set.Read) == 0 {
-		return Decision{ReadsNothing: true, Files: set, Warnings: append(in.settingsChanged(set), in.settlesForNothing()...)}
+		return Decision{ReadsNothing: true, Files: set, Warnings: slices.Concat(in.droppedTarget(), in.settingsChanged(set), in.settlesForNothing())}
 	}
 	d.Files = set
+	d.Warnings = append(d.Warnings, in.droppedTarget()...)
 	d.Warnings = append(d.Warnings, in.settingsChanged(set)...)
 	d.Warnings = append(d.Warnings, in.settlesForNothing()...)
 	d.Warnings = append(d.Warnings, in.columnsLacked(d)...)

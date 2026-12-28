@@ -349,6 +349,11 @@ const (
 	// files, so a merge or a group replace reads every matching file. Under
 	// append the same is a block.
 	WarnLoadedFilesMissing WarningCode = "loaded_files_missing"
+	// WarnLoadedFilesWithoutTarget: the target's table is not there and its
+	// list holds files a run loaded, so the table was dropped: a run loads
+	// it again from every matching file, and the rows of a loaded file that
+	// no longer matches do not come back.
+	WarnLoadedFilesWithoutTarget WarningCode = "loaded_files_without_target"
 	// WarnLoadedFilesLackColumn: a column is added to the target, and the
 	// rows of the loaded files the run does not read stay NULL there.
 	WarnLoadedFilesLackColumn WarningCode = "loaded_files_lack_column"
