@@ -147,10 +147,6 @@ func TestValidateRefusesAnExcelBlockThatCannotBeRead(t *testing.T) {
 			"units: int", "units: {type: int, serials: false}",
 			[]string{":16: serials: only a date or a time takes serials, and int is not one"},
 		},
-		"a key of a later ticket": {
-			"  ends_at: All shops\n", "  ends_at: All shops\n  password: {env: SALES_PASSWORD}\n",
-			[]string{`:9: unknown key "password"`},
-		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			text := replaced(t, branchSales, tc.old, tc.new)

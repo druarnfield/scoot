@@ -429,6 +429,9 @@ type Excel struct {
 	ExcelTable string `yaml:"excel_table"`
 	NamedRange string `yaml:"named_range"`
 	Range      string `yaml:"range"`
+	// Password opens an encrypted workbook. It is a secret: only ever a
+	// reference to an environment variable.
+	Password Value[string] `yaml:"password" scoot:"ref"`
 	// HeaderRows is how many rows deep the header is, or 0 where the sheet
 	// table has none and every column is found by its letter.
 	HeaderRows int `yaml:"header_rows" default:"1" minimum:"0" maximum:"10"`

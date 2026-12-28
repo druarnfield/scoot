@@ -35,9 +35,25 @@ func (s *Source) secrets() []Value[string] {
 	panic(fmt.Sprintf("project: no list of secret keys for a source of type %q", s.Type))
 }
 
-// secrets are the pipeline file's own. No key of one is a secret yet.
+// secrets are the pipeline file's own: the password of an encrypted
+// workbook.
 func (f *PipelineFile) secrets() []Value[string] {
-	return nil
+	if f.Excel == nil {
+		return nil
+	}
+	return []Value[string]{f.Excel.Password}
+}
+
+// WorkbookPassword is the password the pipeline declares for an encrypted
+// workbook, read from its variable; empty where it declares none. A run
+// refuses the variable unset before it reads anything.
+func (p *Pipeline) WorkbookPassword(lookup Lookup) string {
+	block := p.File.Excel
+	if block == nil || p.File.Format != FormatExcel || !block.Password.IsRef() {
+		return ""
+	}
+	value, _ := lookup(block.Password.Env)
+	return value
 }
 
 // EnvVars are the variables the pipeline file refers to, sorted. Only a

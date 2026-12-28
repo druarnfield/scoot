@@ -1,4 +1,20 @@
 {
+  "$defs": {
+    "envRef": {
+      "additionalProperties": false,
+      "properties": {
+        "env": {
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "env"
+      ],
+      "title": "A reference to an environment variable",
+      "type": "object"
+    }
+  },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "dependentRequired": {
@@ -410,6 +426,9 @@
             "type": "string"
           },
           "type": "array"
+        },
+        "password": {
+          "$ref": "#/$defs/envRef"
         },
         "range": {
           "type": "string"
