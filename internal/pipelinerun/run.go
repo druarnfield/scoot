@@ -181,9 +181,19 @@ func fail(code engine.PipelineErrorCode, format string, args ...any) *failure {
 // message ends with its text and carries its SQL Server number.
 func failWith(code engine.PipelineErrorCode, err error, format string, args ...any) *failure {
 	f := &failure{code: code, msg: fmt.Sprintf(format, args...) + ": " + err.Error()}
-	var kept interface{ Recorded() string }
+	var kept interface {
+		error
+		Recorded() string
+	}
 	if errors.As(err, &kept) {
-		f.recorded = fmt.Sprintf(format, args...) + ": " + kept.Recorded()
+		// The words around it, such as the data file's name and the cell, are
+		// kept. Where they do not hold its text as it stands, they may hold
+		// the values in another form, and it is recorded alone.
+		recorded := strings.Replace(err.Error(), kept.Error(), kept.Recorded(), 1)
+		if recorded == err.Error() {
+			recorded = kept.Recorded()
+		}
+		f.recorded = fmt.Sprintf(format, args...) + ": " + recorded
 	}
 	var sqlErr *mssql.Error
 	if errors.As(err, &sqlErr) {

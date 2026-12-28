@@ -234,6 +234,8 @@ func (r *excelReader) sheet(to *tablefunc.Batches, file DataFile, book *workbook
 // and its sheet itself.
 type tableError struct{ error }
 
+func (e tableError) Unwrap() error { return e.error }
+
 // The kinds of a listed column, by where its value comes from.
 const (
 	// ofCell is a cell of the row, or the one above it under fill_down.

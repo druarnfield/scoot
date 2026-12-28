@@ -22,10 +22,17 @@ const notKept = "the values are in the run's log, and are not kept in scoot's re
 // says each of the texts of keeps.
 func valuesNotRecorded(t *testing.T, f *testdb.Fixture, result engine.RunResult, sink *events, values, keeps []string) {
 	t.Helper()
-	if len(result.Pipelines) != 1 || result.Pipelines[0].Error == nil || result.Pipelines[0].Error.Code != engine.FailCheckFailed {
-		t.Fatalf("the run: %s; want %s", reasons(result), engine.FailCheckFailed)
+	textsNotRecorded(t, f, result, sink, engine.FailCheckFailed, values, append(keeps, notKept))
+	if message := result.Pipelines[0].Error.Message; strings.Contains(message, notKept) {
+		t.Errorf("the result says where the values are, and holds them: %s", message)
 	}
-	message := result.Pipelines[0].Error.Message
+}
+
+// textsNotRecorded is that for a failure with another code: the texts are in
+// the result and the log and not in the record, which says what keeps has.
+func textsNotRecorded(t *testing.T, f *testdb.Fixture, result engine.RunResult, sink *events, code engine.PipelineErrorCode, values, keeps []string) {
+	t.Helper()
+	message := fileRunFailed(t, result, code)
 	var logged strings.Builder
 	for _, ev := range sink.list {
 		logged.WriteString(ev.Message + "\n")
@@ -40,13 +47,10 @@ func valuesNotRecorded(t *testing.T, f *testdb.Fixture, result engine.RunResult,
 			t.Errorf("the record holds the value %s:\n  %s", value, record)
 		}
 	}
-	for _, want := range append(keeps, notKept) {
+	for _, want := range keeps {
 		if !strings.Contains(record, want) {
 			t.Errorf("the record lacks\n  %s\nit is\n  %s", want, record)
 		}
-	}
-	if strings.Contains(message, notKept) {
-		t.Errorf("the result says where the values are, and holds them: %s", message)
 	}
 }
 
