@@ -144,7 +144,7 @@ func (c check) fileColumns(pipeline *Pipeline) {
 	}
 	switch {
 	case !file.seen["columns"]:
-		c.add(file.At("format"), "format: %s needs columns, the list of every column it loads, each with its type", file.Format)
+		c.add(file.At("format"), needsColumns, file.Format)
 		return
 	case file.Has("columns") && len(file.entries["columns"]) == 0:
 		c.add(file.At("columns"), "columns: at least one column is needed")
@@ -233,7 +233,7 @@ func (c check) excelBlock(pipeline *Pipeline) {
 		return
 	}
 	if !file.seen["excel"] {
-		c.add(file.At("format"), "format: excel needs an excel block, which says with every_row_has the columns every row of data holds")
+		c.add(file.At("format"), "%s", needsExcelBlock)
 		return
 	}
 	if file.Excel == nil {

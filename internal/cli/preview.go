@@ -27,9 +27,9 @@ func (a App) previewCommand(ctx context.Context, args []string) (int, error) {
 	}
 	pipeline, args := args[0], args[1:]
 	projectDir, file, format, records := ".", "", formatText, ""
-	var allFiles bool
+	var allFiles, table bool
 	var log logOptions
-	err := log.add(flags{"--project-dir": &projectDir, "--file": &file, "--all-files": &allFiles, "--format": &format, "--records": &records}).parse("preview", args)
+	err := log.add(flags{"--project-dir": &projectDir, "--file": &file, "--all-files": &allFiles, "--table": &table, "--format": &format, "--records": &records}).parse("preview", args)
 	if err == nil {
 		err = a.applyLog(log)
 	}
@@ -49,12 +49,15 @@ func (a App) previewCommand(ctx context.Context, args []string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	if table && result.Format != formatExcel {
+		return 0, usageError(fmt.Sprintf("--table shows the table a workbook's sheet gives, and the pipeline %s reads %s files", pipeline, result.Format))
+	}
 	// Written as it is made: a file may have many records.
 	out := bufio.NewWriter(a.Stdout)
 	if format == formatJSON {
 		err = json.NewEncoder(out).Encode(result)
 	} else {
-		writePreview(out, result)
+		writePreview(out, result, table)
 	}
 	if err := errors.Join(err, out.Flush()); err != nil {
 		return 0, err
@@ -66,7 +69,7 @@ func (a App) previewCommand(ctx context.Context, args []string) (int, error) {
 }
 
 // writePreview writes a preview as a person reads it. It is no contract.
-func writePreview(b *bufio.Writer, r engine.PreviewResult) {
+func writePreview(b *bufio.Writer, r engine.PreviewResult, table bool) {
 	// Whether the file states its columns' types, and so is previewed by its
 	// columns alone.
 	typed := r.Format == formatParquet
@@ -79,7 +82,9 @@ func writePreview(b *bufio.Writer, r engine.PreviewResult) {
 		}
 	}
 	fmt.Fprint(b, ".\n")
-	if len(r.Columns) > 0 {
+	if r.Sheets != nil {
+		previewWorkbook(b, r, table)
+	} else if len(r.Columns) > 0 {
 		fmt.Fprint(b, "\n")
 		previewColumns(b, r.Columns, typed)
 	}

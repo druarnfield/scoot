@@ -18,8 +18,9 @@ import (
 //
 // A Parquet file's preview is of its columns: its footer against the
 // declaration. A CSV file's is of its header and its records, each beside
-// what it became. A format read as rows (a workbook) fills Records and adds a
-// case to PreviewFile. What a file's name gives is the same for each.
+// what it became. A workbook's is of its sheets, row by row, with what became
+// of each row; one whose pipeline declares no columns yet shows its cells as
+// they are stored. What a file's name gives is the same for each.
 
 // PreviewRefused is the error of a preview that cannot be made, in words
 // for whoever asked for it.
@@ -45,12 +46,19 @@ type FilePreview struct {
 	// for one that could not be read to its end. Its values are in the order
 	// of the columns of the data.
 	Records *extract.FileRecords
+	// Sheets are a workbook's sheets, row by row; nil for any other format.
+	// Undeclared says the pipeline declares no columns yet, and the rows
+	// are the sheets' cells as stored.
+	Sheets     []fileSheet
+	Undeclared bool
 	// Compared is the whole file set compared; nil unless it was asked for.
 	Compared *extract.FilesCompared
 	// Problems are what a run would fail on, as far as the file and the
 	// names of the matching files show.
 	Problems []string
 }
+
+type fileSheet = extract.FileSheet
 
 // NotLoadedColumn is a column of the file the pipeline does not load: its
 // name as the file writes it, its place from 1, and the type the file states,
@@ -93,10 +101,12 @@ func PreviewFile(ctx context.Context, conn *extract.Connection, p *project.Pipel
 		return FilePreview{}, refused("the pipeline %s reads no data file: preview shows what a pipeline would read from one", p.Name)
 	}
 	switch {
-	case p.File.Format != project.FormatParquet && p.File.Format != project.FormatCSV:
-		return FilePreview{}, refused("preview is not yet built for the format %s: it shows a CSV file's records and a Parquet file's columns", p.File.Format)
+	case p.File.Format != project.FormatParquet && p.File.Format != project.FormatCSV && p.File.Format != project.FormatExcel:
+		return FilePreview{}, refused("preview is not yet built for the format %s: it shows a CSV file's records, a workbook's rows and a Parquet file's columns", p.File.Format)
 	case p.File.Format == project.FormatCSV && all:
 		return FilePreview{}, refused("only Parquet files are compared with each other: each CSV file is matched to the pipeline's columns by its own header, so name the one to preview")
+	case p.File.Format == project.FormatExcel && all:
+		return FilePreview{}, refused("only Parquet files are compared with each other: each workbook's sheet table is found by its own header, so name the one to preview")
 	}
 	query, err := conn.Open(ctx, queryOf(p), extract.Options{Once: true})
 	if err != nil {
@@ -140,6 +150,13 @@ func PreviewFile(ctx context.Context, conn *extract.Connection, p *project.Pipel
 			return FilePreview{}, err
 		}
 		out.asRecords(p, records)
+		out.fileColumns(p, fromName)
+		return out, nil
+	}
+	if p.File.Format == project.FormatExcel {
+		if err := out.asSheets(ctx, p, query, shown.Name, most); err != nil {
+			return FilePreview{}, err
+		}
 		out.fileColumns(p, fromName)
 		return out, nil
 	}
@@ -224,6 +241,26 @@ func (v *FilePreview) asRecords(p *project.Pipeline, records extract.FileRecords
 	if records.Complete {
 		v.Records = &records
 	}
+}
+
+// asSheets goes through one workbook's sheets row by row: as a run would
+// read them, or as their stored cells where the pipeline declares no columns
+// yet.
+func (v *FilePreview) asSheets(ctx context.Context, p *project.Pipeline, query *extract.SourceQuery, name string, most int) error {
+	v.Undeclared = p.DeclaresNoColumns()
+	sheets, err := query.FileSheets(ctx, name, most, !v.Undeclared)
+	if err != nil {
+		return err
+	}
+	if v.Sheets = sheets.Sheets; v.Sheets == nil {
+		v.Sheets = []fileSheet{}
+	}
+	if sheets.Failure != nil {
+		v.Problems = append(v.Problems, sheets.Failure.Error())
+	}
+	// Where each column is on a sheet is said sheet by sheet.
+	v.unread(p)
+	return nil
 }
 
 // unread lists the pipeline's columns of a file that could not be read.

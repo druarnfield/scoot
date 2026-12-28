@@ -32,21 +32,27 @@ func (e *Engine) Preview(ctx context.Context, req engine.PreviewRequest) (result
 	if err != nil {
 		return engine.PreviewResult{}, err
 	}
-	if len(loaded.Problems) > 0 {
-		return engine.PreviewResult{}, invalidProject(loaded.Problems)
-	}
 	p := loaded.Project
+	// A workbook pipeline that declares no columns yet is not valid, and is
+	// previewed all the same: its preview is where its author first sees
+	// the sheet's cells.
+	var named *project.Pipeline
+	if p != nil {
+		for _, one := range p.Pipelines {
+			if one.Name == req.Pipeline {
+				named = one
+			}
+		}
+	}
+	if problems := loaded.ProblemsOfAPreview(named); len(problems) > 0 {
+		return engine.PreviewResult{}, invalidProject(problems)
+	}
 	lookup := e.lookup()
 	c.setRedactor(p, lookup)
 	if err := e.engineMatches(p); err != nil {
 		return engine.PreviewResult{}, err
 	}
-	var pipeline *project.Pipeline
-	for _, one := range p.Pipelines {
-		if one.Name == req.Pipeline {
-			pipeline = one
-		}
-	}
+	pipeline := named
 	if pipeline == nil {
 		return engine.PreviewResult{}, engine.Errorf(engine.CodeUnknownPipeline, "there is no pipeline %q: the project %s has no file for it", req.Pipeline, p.File.Name)
 	}
@@ -136,6 +142,14 @@ func (e *Engine) Preview(ctx context.Context, req engine.PreviewRequest) (result
 			records.First[i].Values = nil // a file may have many records
 		}
 	}
+	if shown.Sheets != nil {
+		result.Undeclared = shown.Undeclared
+		result.Sheets = make([]engine.PreviewSheet, len(shown.Sheets))
+		for i := range shown.Sheets {
+			result.Sheets[i] = previewSheet(&shown.Sheets[i], pipeline)
+			shown.Sheets[i].Rows = nil // a sheet may have many rows
+		}
+	}
 	if compared := shown.Compared; compared != nil {
 		result.Compared = &engine.PreviewCompared{Files: int64(compared.Files), Bytes: compared.Bytes}
 		if d := compared.Differ; d != nil {
@@ -143,4 +157,70 @@ func (e *Engine) Preview(ctx context.Context, req engine.PreviewRequest) (result
 		}
 	}
 	return result, nil
+}
+
+// previewSheet is one sheet of a workbook's preview as the engine gives it.
+func previewSheet(sheet *extract.FileSheet, pipeline *project.Pipeline) engine.PreviewSheet {
+	text := func(s string) *string {
+		if s == "" {
+			return nil
+		}
+		return &s
+	}
+	number := func(n int) *int64 {
+		if n == 0 {
+			return nil
+		}
+		at := int64(n)
+		return &at
+	}
+	cell := func(c extract.SheetCell) engine.PreviewCell {
+		return engine.PreviewCell{At: c.At, Kind: c.Kind, Stored: c.Stored, Format: text(c.Format)}
+	}
+	out := engine.PreviewSheet{
+		Sheet: sheet.Name, Hidden: sheet.Hidden, Note: sheet.Note, Cells: text(sheet.Cells),
+		HeaderFirst: number(sheet.HeaderTop), HeaderLast: number(sheet.HeaderBottom),
+		Columns: []engine.PreviewSheetColumn{}, NameParts: []engine.PreviewNamePart{}, NotLoaded: []engine.PreviewFileColumn{},
+		HiddenRows: []engine.PreviewRowSpan{}, HiddenColumns: append([]string{}, sheet.HiddenColumns...),
+		RowsRead: sheet.Read, Dropped: []engine.PreviewDropped{}, Ended: text(sheet.Ended), Rows: make([]engine.PreviewRow, len(sheet.Rows)),
+	}
+	if sheet.Ended != "" {
+		after := int64(sheet.EndedAt)
+		out.EndedAfter = &after
+	}
+	listed := pipeline.FileColumns()
+	for i, c := range sheet.Columns {
+		out.Columns = append(out.Columns, engine.PreviewSheetColumn{Column: listed[i].Name, Header: text(c.Header), Letter: text(c.Letter), Note: c.Note})
+	}
+	for _, part := range sheet.Parts {
+		out.NameParts = append(out.NameParts, engine.PreviewNamePart{Column: part.Column, Value: part.Value})
+	}
+	for _, c := range sheet.NotLoaded {
+		out.NotLoaded = append(out.NotLoaded, engine.PreviewFileColumn{Name: c.Header, Position: int64(c.Place)})
+	}
+	for _, span := range sheet.HiddenRows {
+		out.HiddenRows = append(out.HiddenRows, engine.PreviewRowSpan{First: int64(span.First), Last: int64(span.Last)})
+	}
+	for _, d := range sheet.Dropped {
+		out.Dropped = append(out.Dropped, engine.PreviewDropped{Rule: d.Rule, Rows: d.Rows})
+	}
+	for i, row := range sheet.Rows {
+		to := engine.PreviewRow{Row: int64(row.Row), Last: int64(row.Last), What: row.What, Rule: row.Rule, Text: row.Text, Hidden: row.Hidden}
+		for j, v := range row.Values {
+			value := engine.PreviewSheetValue{
+				Column: listed[j].Name, Became: v.Became, Rounded: v.Rounded, TimeDropped: v.TimeDropped, Unfit: v.Misfit,
+				DateAsNumber: v.DateAsNumber, ViewerFormat: v.ViewerFormat,
+			}
+			if v.Cell != nil {
+				at := cell(*v.Cell)
+				value.Cell = &at
+			}
+			to.Values = append(to.Values, value)
+		}
+		for _, c := range row.Cells {
+			to.Cells = append(to.Cells, cell(c))
+		}
+		out.Rows[i] = to
+	}
+	return out
 }
