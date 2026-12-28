@@ -321,9 +321,13 @@ func TestTheCutoverParityHarnessIsGone(t *testing.T) {
 
 // A workflow with only workflow_dispatch cannot be started until its file is on
 // main, so each floor workflow also runs on a push to floor/** (ticket #239),
-// and on no other push.
+// or to a pattern of its own, and on no other push.
 func TestTheFloorWorkflowsRunOnAPushToFloorBranches(t *testing.T) {
-	for _, file := range []string{".github/workflows/oracle-read-floor.yml", ".github/workflows/mssql-write-floor.yml", ".github/workflows/csv-read-floor.yml"} {
+	for file, branches := range map[string]string{
+		".github/workflows/oracle-read-floor.yml": "floor/**", ".github/workflows/mssql-write-floor.yml": "floor/**", ".github/workflows/csv-read-floor.yml": "floor/**",
+		// A pattern of its own: a push for this one starts no other (#418).
+		".github/workflows/excel-read-floor.yml": "excel-floor/**",
+	} {
 		var wf struct {
 			On struct {
 				Push struct {
@@ -338,8 +342,8 @@ func TestTheFloorWorkflowsRunOnAPushToFloorBranches(t *testing.T) {
 		if err := yaml.Unmarshal([]byte(readDoc(t, file)), &wf); err != nil {
 			t.Fatalf("%s: %v", file, err)
 		}
-		if got := wf.On.Push.Branches; len(got) != 1 || got[0] != "floor/**" {
-			t.Errorf("%s: push branches = %v, want [floor/**]", file, got)
+		if got := wf.On.Push.Branches; len(got) != 1 || got[0] != branches {
+			t.Errorf("%s: push branches = %v, want [%s]", file, got, branches)
 		}
 		if len(wf.On.Push.Tags) != 0 {
 			t.Errorf("%s: a push of a tag starts it: %v", file, wf.On.Push.Tags)
