@@ -85,6 +85,13 @@ func dump(file string, how reading, out io.Writer, same hash.Hash) (cells int, e
 	if err != nil {
 		return 0, err
 	}
+	// The arbiter refuses an encrypted workbook, for Python's own library
+	// has no AES, and so does this dump, even of one that opens under
+	// Excel's fixed password: an encrypted workbook's proof is the hash it
+	// decrypts to (encrypted_public_test.go).
+	if compound, _ := sniff(f, st.Size()); compound {
+		return 0, refused("X", ErrEncrypted)
+	}
 	b, err := readThrough(filepath.Base(file), f, st.Size(), Options{}, how)
 	if err != nil {
 		return 0, refused("X", err)
