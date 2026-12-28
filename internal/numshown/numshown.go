@@ -123,7 +123,7 @@ func machineID(id int) (why string, date bool) {
 // Read reads a number format: the id a cell's style gives, and its code,
 // the workbook's own or the one every language has for a built-in id, empty
 // where there is none. It never fails: a format scoot does not show says so
-// from Refusal and from every Show.
+// from every Show.
 func Read(id int, code string) *Format {
 	f := &Format{id: id, code: code}
 	refuse := func(why string) *Format {
@@ -210,16 +210,6 @@ func (f *Format) IsDate() bool { return f.date }
 // ByViewer says the format is "the system's date" and no more: built-in 14
 // or 22, or a tag of the system's long date or time.
 func (f *Format) ByViewer() bool { return f.viewer != NoViewer }
-
-// Refusal is why no number is shown under the format, a *Refused; nil
-// where some are. Built-in formats 14 and 22 are refused here whatever a
-// pipeline's short date.
-func (f *Format) Refusal() error {
-	if f.refused == nil {
-		return nil
-	}
-	return f.refused
-}
 
 // Show appends a stored number as the format shows it, trimmed. On a
 // refusal, a *Refused, dst is returned as it was.
@@ -349,7 +339,7 @@ func (f *Format) choose(v float64) (s *section, dropSign bool, refused string) {
 	return &f.num[2], false, ""
 }
 
-// AsRefused is the refusal an error of Show or of Refusal is.
+// AsRefused is the refusal an error of Show is.
 func AsRefused(err error) (*Refused, bool) {
 	var r *Refused
 	ok := errors.As(err, &r)

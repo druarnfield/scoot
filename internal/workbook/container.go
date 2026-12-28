@@ -28,12 +28,11 @@ type Book struct {
 	Sheets []Sheet
 	Names  []DefinedName
 
-	closer io.Closer
-	parts  map[string]*zip.File // by exact name
-	lower  map[string][]*zip.File
-	lim    Limits
-	how    reading
-	sst    sharedStrings
+	parts map[string]*zip.File // by exact name
+	lower map[string][]*zip.File
+	lim   Limits
+	how   reading
+	sst   sharedStrings
 	// formats are the number formats of the cell styles, by a cell's style
 	// number; nil when the workbook has no styles part.
 	formats []*Format
@@ -90,14 +89,6 @@ func readThrough(file string, r io.ReaderAt, size int64, o Options, how reading)
 		return nil, err
 	}
 	return b, nil
-}
-
-// Close gives up the workbook's file, where Open opened one.
-func (b *Book) Close() error {
-	if b.closer != nil {
-		return b.closer.Close()
-	}
-	return nil
 }
 
 // errAt makes a failure of the reader, naming the part and the place. One

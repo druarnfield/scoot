@@ -133,7 +133,6 @@ func readOpened(file string, data []byte, how reading, o Options) (string, error
 	if err != nil {
 		return "", err
 	}
-	defer b.Close()
 	var sheets []string
 	for i, s := range b.Sheets {
 		if s.Kind != SheetOfCells {

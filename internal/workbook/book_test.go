@@ -7,10 +7,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"reflect"
-	"strconv"
 	"strings"
 	"testing"
 )
@@ -225,28 +222,12 @@ func TestAFileThatIsNoWorkbookIsToldApartByItsFirstBytes(t *testing.T) {
 		{"an .xlsb workbook", "stock.xlsb", whole, ErrNotWorkbook,
 			`the workbook "stock.xlsb": not a workbook scoot reads: it is an .xlsb workbook, and only .xlsx and .xlsm are read`},
 	} {
-		for _, onDisk := range []bool{false, true} {
-			var err error
-			if onDisk {
-				file := filepath.Join(t.TempDir(), c.file)
-				if err := os.WriteFile(file, c.body, 0o600); err != nil {
-					t.Fatal(err)
-				}
-				_, err = Open(file, Options{})
-				if err != nil {
-					// The message quotes the path, which doubles a Windows
-					// path's backslashes: the quoted path is what is replaced.
-					err = errors.New(strings.Replace(err.Error(), strconv.Quote(file), strconv.Quote(c.file), 1) + fmt.Sprintf(" [is: %t]", errors.Is(err, c.is)))
-				}
-			} else {
-				_, err = Read(c.file, bytes.NewReader(c.body), int64(len(c.body)), Options{})
-				if err != nil {
-					err = errors.New(err.Error() + fmt.Sprintf(" [is: %t]", errors.Is(err, c.is)))
-				}
-			}
-			if want := c.want + " [is: true]"; err == nil || err.Error() != want {
-				t.Errorf("%s (from disk: %t) failed with\n  %v\nwant\n  %s", c.name, onDisk, err, want)
-			}
+		_, err := Read(c.file, bytes.NewReader(c.body), int64(len(c.body)), Options{})
+		if err != nil {
+			err = errors.New(err.Error() + fmt.Sprintf(" [is: %t]", errors.Is(err, c.is)))
+		}
+		if want := c.want + " [is: true]"; err == nil || err.Error() != want {
+			t.Errorf("%s failed with\n  %v\nwant\n  %s", c.name, err, want)
 		}
 	}
 }
@@ -260,30 +241,6 @@ func TestAnXLSBUnderAnotherNameFailsByName(t *testing.T) {
 	want := `the workbook "made-up.xlsx", part xl/workbook.bin: not a workbook scoot reads: it is an .xlsb workbook under another name, and only .xlsx and .xlsm are read`
 	if err == nil || err.Error() != want {
 		t.Errorf("failed with\n  %v\nwant\n  %s", err, want)
-	}
-}
-
-func TestAWorkbookOnDiskIsReadAsOneInMemoryIs(t *testing.T) {
-	file := filepath.Join(t.TempDir(), "stock.xlsx")
-	if err := os.WriteFile(file, pack(t, base(), packing{}), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	b, err := Open(file, Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	cells := 0
-	if _, err := b.Rows(0, func(r *Row) error { cells += len(r.Cells); return nil }); err != nil {
-		t.Fatal(err)
-	}
-	if cells != 10 {
-		t.Errorf("read %d cells from the file, want 10", cells)
-	}
-	if err := b.Close(); err != nil {
-		t.Errorf("closing: %v", err)
-	}
-	if _, err := Open(filepath.Join(t.TempDir(), "none.xlsx"), Options{}); err == nil || !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("a file that is not there failed with %v, want one that says it does not exist", err)
 	}
 }
 
