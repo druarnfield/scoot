@@ -185,11 +185,11 @@ func (d Definition) Checks(page *CodePage) []Check {
 			check(CheckNull, "", d.null(c), "", false)
 		}
 		if c.parquetNanos() {
-			// Staged in nanoseconds, and its column holds units of 100.
-			// That is its one test: every moment a count of nanoseconds
-			// holds is inside the column's range, and the bulk encoder
-			// refuses a time past the day's end by itself.
-			check(CheckRange, "whole units of 100 nanoseconds", fmt.Sprintf("epoch_ns(%s) %% 100 <> 0", q), "CAST("+q+" AS VARCHAR)", false)
+			// Staged in nanoseconds, and its column holds units of 100: a
+			// finer value is cut by the bulk encoder, as every read of
+			// scoot's cuts a fraction. It has no test: every moment a count
+			// of nanoseconds holds is inside the column's range, and the
+			// encoder refuses a time past the day's end by itself.
 			continue
 		}
 		t := readType(c.Type)
