@@ -12,6 +12,7 @@ import (
 func TestTheExcelReadFloorIsMeasuredAndRecorded(t *testing.T) {
 	for file, words := range map[string][]string{
 		".github/workflows/excel-read-floor.yml": {"runs-on: ubuntu-24.04", "make test-excel-read-floor ROWS="},
+		"internal/extract/excel_floor_test.go":   {"= 6 * time.Second\n"},
 		"Makefile": {
 			"go run . -large -rows $(ROWS)", "SCOOT_EXCEL_FLOOR_ROWS=$(ROWS)", "-run '^TestExcelReadFloor$$' ./internal/extract",
 			"test-excel-read-floor: ROWS = 400000",
@@ -19,6 +20,7 @@ func TestTheExcelReadFloorIsMeasuredAndRecorded(t *testing.T) {
 		"docs/maintainers/benchmarks.md": {
 			"## The Excel read floor", `gh workflow run "Excel read floor"`, "`TestExcelReadFloor`", "make test-excel-read-floor",
 			"400,000 rows and 30 columns", "`excel-floor/<name>`",
+			"no more than 6 seconds", "Actions run 52229718220",
 		},
 	} {
 		text := readDoc(t, file)

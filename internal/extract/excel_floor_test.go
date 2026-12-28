@@ -22,7 +22,7 @@ import (
 // The design size of a sheet, and the longest its extract may take.
 const (
 	excelFloorRows = 400_000
-	excelFloor     = 60 * time.Second
+	excelFloor     = 6 * time.Second
 )
 
 // ledgerColumns are the 30 columns of the generated ledger as a pipeline
