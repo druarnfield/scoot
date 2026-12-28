@@ -587,7 +587,7 @@ const (
 )
 
 // encodings are the values of the csv block's `encoding`.
-var encodings = []string{"utf-8", "utf-16", "latin-1"}
+var encodings = []string{"utf-8", "utf-16", "latin-1", "windows-1252"}
 
 // Pos is a place in a file. The zero Pos is no place.
 type Pos struct {

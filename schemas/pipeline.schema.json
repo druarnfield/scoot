@@ -297,7 +297,8 @@
           "enum": [
             "utf-8",
             "utf-16",
-            "latin-1"
+            "latin-1",
+            "windows-1252"
           ],
           "type": "string"
         },

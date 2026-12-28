@@ -29,3 +29,11 @@ func TestAParquetColumnTakesNeitherSerialsNorShortDate(t *testing.T) {
 		"pipelines/orders.yaml:8: short_date: only a column of a workbook takes short_date",
 	)
 }
+
+// encoding: windows-1252 is the fourth encoding of a CSV file (entry 2 of
+// the owner's rulings): what Excel on Windows saves one in.
+func TestTheCSVBlockTakesWindows1252AsAnEncoding(t *testing.T) {
+	wantProblems(t, load(t, share(localShare, withCSV("  encoding: windows-1252\n", "  order_no: nvarchar(20)\n"))))
+	wantProblems(t, load(t, share(localShare, withCSV("  encoding: cp1252\n", "  order_no: nvarchar(20)\n"))),
+		`pipelines/orders.yaml:5: encoding: "cp1252" is not an encoding scoot reads; it is utf-8, utf-16, latin-1 or windows-1252`)
+}

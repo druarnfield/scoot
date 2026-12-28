@@ -1033,7 +1033,7 @@ These keys say how a file is split into records and fields. Each has a fixed def
 | `escape` | the quote, doubled | What stands before a quote that is part of a quoted value: one ASCII character, such as `"\\"` |
 | `header_rows` | `1` | `1`, or `0` for a file with no header. A header is never several rows |
 | `skip_rows` | `0` | How many lines stand above the header. A blank one counts, and a quote in one means nothing |
-| `encoding` | `utf-8` | `utf-8`, `utf-16` or `latin-1`. Any other is refused |
+| `encoding` | `utf-8` | `utf-8`, `utf-16`, `latin-1` or `windows-1252`, which is what Excel on Windows saves a CSV file in. Any other is refused |
 
 There is no key for comments, for the longest line or for trimming. A file whose name ends in `.gz` or `.zst`, in any case, is decompressed as it is read.
 
@@ -1064,7 +1064,7 @@ These fail the pipeline run with the target untouched. The error names the data 
 
 - a record with more or fewer fields than the header, or than the first record where there is no header;
 - a quote that is never closed, and text after a closing quote;
-- a byte that is not in the declared encoding, also in a column you do not load. Latin-1 has nothing at `0x80` to `0x9f`, so a file in Windows-1252 fails at its first euro sign or curly quote: have it written as UTF-8;
+- a byte that is not in the declared encoding, also in a column you do not load. Latin-1 has nothing at `0x80` to `0x9f`, so under `encoding: latin-1` a file in Windows-1252 fails at its first euro sign or curly quote, and the message names `encoding: windows-1252`, which reads those bytes. Windows-1252 itself gives no character to five bytes, `0x81`, `0x8d`, `0x8f`, `0x90` and `0x9d`, and a file that holds one fails;
 - a file that mixes LF and CRLF outside quotes;
 - a UTF-16 file with the high byte of each character first (big-endian) and no byte-order mark. With the mark it is read;
 - a file of no bytes that should have a header, and one with fewer lines than `skip_rows`;
