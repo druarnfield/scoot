@@ -164,15 +164,31 @@ func (h *headerSearch) rowAt(n int32, current *keptRow) *keptRow {
 	return nil
 }
 
-// textAt is the text of a cell of a row, with each run of spaces and line
-// breaks as one space; empty for a cell that is not there or holds no text.
-func textAt(row *keptRow, col int32) string {
+// headText is what a cell of a header reads: its text, with each run of
+// spaces and line breaks as one space, or the number as shown of a cell
+// that holds a number, as a header of years or of dates does. It is empty
+// for any other cell, and for a number scoot does not show.
+func (t *sheetTable) headText(cell *workbook.Cell) string {
+	text := string(cell.Raw)
+	if cell.Kind != workbook.Text {
+		shown, ok := t.shown.text(cell, t.date1904)
+		if !ok {
+			return ""
+		}
+		text = shown
+	}
+	return strings.Join(strings.Fields(text), " ")
+}
+
+// textAt is what a cell of a row reads as a header cell; empty for a cell
+// that is not there.
+func (t *sheetTable) textAt(row *keptRow, col int32) string {
 	if row == nil {
 		return ""
 	}
 	for i := range row.cells {
-		if cell := &row.cells[i]; cell.Col == col && cell.Kind == workbook.Text {
-			return strings.Join(strings.Fields(string(cell.Raw)), " ")
+		if cell := &row.cells[i]; cell.Col == col {
+			return t.headText(cell)
 		}
 	}
 	return ""
@@ -224,11 +240,9 @@ func (h *headerSearch) heads(top, bottom int32, current *keptRow) []head {
 		}
 		for i := range row.cells {
 			cell := &row.cells[i]
-			if cell.Kind != workbook.Text {
-				continue
-			}
-			if key := HeaderKey(string(cell.Raw)); key != "" {
-				out = append(out, head{col: cell.Col, text: strings.Join(strings.Fields(string(cell.Raw)), " "), key: key})
+			text := h.t.headText(cell)
+			if key := HeaderKey(text); key != "" {
+				out = append(out, head{col: cell.Col, text: text, key: key})
 			}
 		}
 		return out
@@ -250,7 +264,7 @@ func (h *headerSearch) heads(top, bottom int32, current *keptRow) []head {
 			}
 			text := ""
 			if m.Row1 >= top && h.t.looksIn(m.Col1) {
-				text = textAt(h.rowAt(m.Row1, current), m.Col1)
+				text = h.t.textAt(h.rowAt(m.Row1, current), m.Col1)
 			}
 			for col := max(m.Col1, int32(h.t.bounds.Col1)); col <= min(m.Col2, int32(h.t.bounds.Col2)); col++ {
 				add(col, text)
@@ -261,8 +275,8 @@ func (h *headerSearch) heads(top, bottom int32, current *keptRow) []head {
 		}
 		for i := range row.cells {
 			cell := &row.cells[i]
-			if cell.Kind == workbook.Text && !h.merges(n, cell.Col) {
-				add(cell.Col, strings.Join(strings.Fields(string(cell.Raw)), " "))
+			if !h.merges(n, cell.Col) {
+				add(cell.Col, h.t.headText(cell))
 			}
 		}
 	}

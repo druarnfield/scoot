@@ -175,7 +175,7 @@ func previewSheet(sheet *extract.FileSheet, pipeline *project.Pipeline) engine.P
 		return &at
 	}
 	cell := func(c extract.SheetCell) engine.PreviewCell {
-		return engine.PreviewCell{At: c.At, Kind: c.Kind, Stored: c.Stored, Format: text(c.Format)}
+		return engine.PreviewCell{At: c.At, Kind: c.Kind, Stored: c.Stored, Format: text(c.Format), Shown: c.Shown}
 	}
 	out := engine.PreviewSheet{
 		Sheet: sheet.Name, Hidden: sheet.Hidden, Note: sheet.Note, Cells: text(sheet.Cells),

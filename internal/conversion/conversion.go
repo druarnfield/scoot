@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/druarnfield/scoot/internal/definition"
+	"github.com/druarnfield/scoot/internal/numshown"
 )
 
 // Spec is one declared column.
@@ -168,6 +169,11 @@ type Column struct {
 
 	// date1904 is the date system of the workbook being read.
 	date1904 bool
+	// shortDate is how a text column shows the system's short date; nil
+	// where no short_date says. refusal is why the renderer did not show
+	// the last number it refused, kept for the wording of its reason.
+	shortDate *numshown.ShortDate
+	refusal   *numshown.Refused
 
 	// tries are what formatKey tries, made at the first misfit it words.
 	tries []formatTry

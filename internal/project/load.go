@@ -143,6 +143,7 @@ func (p *Pipeline) FileBlock() conversion.Block {
 			DecimalMark: block.DecimalMark, ThousandsMark: block.ThousandsMark,
 			Negative: given(&block.Fields, "negative", block.Negative), Symbols: given(&block.Fields, "symbols", block.Symbols),
 			Formats: given(&block.Fields, "formats", block.Formats), NullWords: given(&block.Fields, "null_words", block.NullWords),
+			ShortDate: block.ShortDate,
 		}
 	}
 	block := p.File.CSV
@@ -205,6 +206,7 @@ func (c *ColumnOverride) conversionKeys() conversion.Keys {
 		Percent: c.Percent, Duration: c.Duration, Formats: given(&c.Fields, "formats", c.Formats),
 		Yes: given(&c.Fields, "yes", c.Yes), No: given(&c.Fields, "no", c.No),
 		NoSerials: c.Has("serials") && !c.Serials,
+		ShortDate: c.ShortDate,
 	}
 }
 

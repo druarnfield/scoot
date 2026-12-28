@@ -50,6 +50,17 @@ type row struct {
 // it: Formatted{"46328", "dd/mm/yyyy"}.
 type Formatted struct{ Number, Format string }
 
+// BuiltIn is a number under one of Excel's built-in number formats, which a
+// styles part names by its id alone and gives no code for:
+// BuiltIn{"46328", 14}.
+type BuiltIn struct {
+	Number string
+	ID     int
+}
+
+// builtIn marks an entry of a book's formats as a built-in id.
+const builtIn = "\x00built-in "
+
 // Err is an error cell: Err("#N/A").
 type Err string
 
@@ -193,6 +204,8 @@ func (b *Book) cell(ref string, v any) string {
 		return fmt.Sprintf(`<c r="%s" t="b"><v>%d</v></c>`, ref, n)
 	case Formatted:
 		return fmt.Sprintf(`<c r="%s" s="%d"><v>%s</v></c>`, ref, b.style(v.Format), v.Number)
+	case BuiltIn:
+		return fmt.Sprintf(`<c r="%s" s="%d"><v>%s</v></c>`, ref, b.style(builtIn+strconv.Itoa(v.ID)), v.Number)
 	case Err:
 		return fmt.Sprintf(`<c r="%s" t="e"><v>%s</v></c>`, ref, escape(string(v)))
 	case ISO:
@@ -314,12 +327,18 @@ func (b *Book) Bytes() []byte {
 	add("xl/_rels/workbook.xml.rels", fmt.Sprintf(`<Relationships xmlns="%s">%s<Relationship Id="rId%d" Type="%s/styles" Target="styles.xml"/></Relationships>`,
 		opcRel, rels.String(), len(b.sheets)+1, rel))
 	var formats, styles strings.Builder
+	own := 0
 	for i, f := range b.formats {
+		if id, is := strings.CutPrefix(f, builtIn); is {
+			fmt.Fprintf(&styles, `<xf numFmtId="%s"/>`, id)
+			continue
+		}
+		own++
 		fmt.Fprintf(&formats, `<numFmt numFmtId="%d" formatCode="%s"/>`, 164+i, escape(f))
 		fmt.Fprintf(&styles, `<xf numFmtId="%d"/>`, 164+i)
 	}
 	add("xl/styles.xml", fmt.Sprintf(`<styleSheet xmlns="%s"><numFmts count="%d">%s</numFmts><cellXfs count="%d"><xf numFmtId="0"/>%s</cellXfs></styleSheet>`,
-		ns, len(b.formats), formats.String(), len(b.formats)+1, styles.String()))
+		ns, own, formats.String(), len(b.formats)+1, styles.String()))
 	for i := range b.sheets {
 		for _, folder := range []string{"worksheets", "chartsheets"} {
 			name := fmt.Sprintf("xl/%s/sheet%d.xml", folder, i+1)

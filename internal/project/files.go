@@ -216,6 +216,9 @@ func (c check) formatColumnKeys(entry *ColumnOverride, format string) {
 		if entry.seen["serials"] {
 			c.add(entry.At("serials"), "serials: only a column of a workbook takes serials: no value of a %s file is a stored number", format)
 		}
+		if entry.seen["short_date"] {
+			c.add(entry.At("short_date"), "short_date: only a column of a workbook takes short_date: no value of a %s file is a stored number under a number format", format)
+		}
 		c.workbookKeys(entry, format)
 	}
 }
@@ -306,7 +309,7 @@ var conversionKeyNames = []string{"decimal_mark", "thousands_mark", "negative", 
 
 // fileColumnKeyNames are every key only a column of a pipeline that reads
 // data files takes.
-var fileColumnKeyNames = append(append(slices.Clone(conversionKeyNames), "serials"), workbookColumnKeys...)
+var fileColumnKeyNames = append(append(slices.Clone(conversionKeyNames), "serials", "short_date"), workbookColumnKeys...)
 
 // fileColumnType checks the type of a column read from text, and says
 // whether it is one.

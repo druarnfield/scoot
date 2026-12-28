@@ -304,6 +304,10 @@ type PreviewCell struct {
 	// Format is the code of a number's number format; nil for General and
 	// for a cell that holds no number.
 	Format *string `json:"format"`
+	// Shown is the number as shown: what a text column loads from the cell
+	// under that format. Nil for a cell with no format, and for one scoot
+	// does not show, which fails in a text column.
+	Shown *string `json:"shown"`
 }
 
 // PreviewCompared is a whole file set compared by its footers.
