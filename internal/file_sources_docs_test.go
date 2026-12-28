@@ -193,7 +193,8 @@ func TestTheGuidesSayWhatOfFileSourcesIsNotTested(t *testing.T) {
 	const operations, authoring = "docs/operations.md", "docs/authoring.md"
 	tested := docSection(t, operations, "### What is tested of file sources")
 	holds(t, operations+", what is tested", tested,
-		"No data file has been read from S3 itself", "`endpoint`", "`path_style: true`",
+		"Versity Gateway", "`endpoint` set and `path_style: true`", "the bucket in the URL's path",
+		"The bucket in the host name", "has never read a file, and nor has Amazon's S3 itself",
 		"No pipeline that reads data files has been run through `scoot.exe`",
 		"Nothing has been opened in Excel",
 		"written by Spark",
@@ -204,6 +205,9 @@ func TestTheGuidesSayWhatOfFileSourcesIsNotTested(t *testing.T) {
 	holds(t, operations+", file sources", sources, "On Windows the folder has the permissions of the folder it is in")
 	says(t, operations, sources, "that only scoot's account can read, so", "`etag` is for what is not yet built")
 	guide := readDoc(t, authoring)
+	// Beside the first example, which leaves endpoint out.
+	first, _, _ := strings.Cut(docSection(t, authoring, "### An s3 source"), "# sources/store.yaml")
+	holds(t, authoring+", the first s3 example", first, "has never read a file, and nor has Amazon's S3 itself", "Versity Gateway")
 	says(t, authoring, guide, "scoot has not been run on Windows against Parquet files", "both as Excel shows them", "decrypted in memory and never written to disk")
 	holds(t, authoring, guide,
 		"clears those filled down to its right",
