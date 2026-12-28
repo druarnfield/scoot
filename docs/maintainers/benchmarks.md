@@ -42,7 +42,7 @@ Leave the fake's functions out when you read a profile: `go tool pprof -ignore '
 
 ## Running a floor before a driver upgrade merges
 
-A workflow with only `workflow_dispatch` cannot be started until its file is on `main`, so the floor workflows also start on a push to `floor/**`, and on no other push. To measure a floor before a driver upgrade merges: push the branch as `floor/<name>` (`git push origin HEAD:floor/<name>`), run it twice (push again, or re-run the workflow), and delete the branch (`git push origin --delete floor/<name>`). Ratios compare within a job only, so the two runs are two attempts, not one result.
+A workflow with only `workflow_dispatch` cannot be started until its file is on `main`, so the floor workflows also start on a push to `floor/**`, and on no other push. The Excel read floor's starts on `excel-floor/**` instead, so that a push for it starts no other. To measure a floor before a driver upgrade merges: push the branch as `floor/<name>` (`git push origin HEAD:floor/<name>`), run it twice (push again, or re-run the workflow), and delete the branch (`git push origin --delete floor/<name>`). For the Excel read floor the branch is `excel-floor/<name>`. Ratios compare within a job only, so the two runs are two attempts, not one result.
 
 ## The Oracle read floor
 
@@ -125,3 +125,25 @@ The figure was set from two attempts on an `ubuntu-24.04` runner of 4 cores (#40
 | 2 | 1.29 s | 2.82 s | 2.18 (1.86 to 2.23) |
 
 2.5 is about 15% over the higher of the two, and over every one of their ten rounds. It leaves room for a runner unlike these two, and still fails a read that has lost a fifth of its speed.
+
+## The Excel read floor
+
+A workbook is read by scoot's own format reader and conversion (ADR 0027, ADR 0026). The build is held to a floor (file sources spec #394, section 26): the extract stage of the ledger below takes no more than 6 seconds on a runner of 4 cores.
+
+- It is measured on a GitHub runner, not a development machine, by the workflow `Excel read floor`, which is started by hand (`gh workflow run "Excel read floor"`). No pull request runs it. Before its file is on `main`, push a branch named `excel-floor/<name>`.
+- The measurement is `TestExcelReadFloor` in `internal/extract`, run by `make test-excel-read-floor`, which needs no database. It makes the ledger of the messy workbooks' generator (`internal/fileread/testdata/messy-workbooks`), of 400,000 rows and 30 columns: text, a date, a whole number, nine amounts, one of them a formula, a third of the analysis cells empty, titles above, a blank row between months and a total below. `ROWS` is its rows, for a quick run on a smaller size (`make test-excel-read-floor ROWS=20000`). The floor is held for 400,000 alone. The ledger stays in `.cache/excel-read-floor`, where the next run writes over it.
+- What is timed is the extract stage of a pipeline that declares the 30 columns: the workbook is hashed (ADR 0020), opened, read and converted, to its last row in the extract table. Connecting, listing the folder and the load are left out. The summary also gives the time from opening the workbook on, as the run's log gives it for a data file.
+- The ledger is read five times, each into a DuckDB of its own, and every read must land the table the generator says the ledger holds. The figure is the middle one of the five times.
+- The memory is the most the process held during a read, as Linux counts it. It takes in DuckDB's and with it the extract table, whose own size stands beside it. It is reported and not held to a floor.
+- The floor is a time and not a ratio: there is no other reader to time beside it, as DuckDB's own is for a CSV file. So it moves with the runner, and the summary names the runner's processor. Compare figures of one processor alone. A runner with a slower one than the two below may be over the floor with nothing changed: measure `main` on the same kind before the change is blamed.
+- The generator writes text into the cells themselves. Excel writes it to a table of shared strings, which scoot holds in memory, so a ledger saved by Excel is a different load, in memory above all, and is not measured here.
+- A change to the format reader, to the declared read of a sheet, to the conversion or to the table function, or a move of Go (whose `compress/flate` unpacks the sheet) or DuckDB, is a reason to measure it again.
+
+The figure was set from two attempts on an `ubuntu-24.04` runner of 4 cores (#418, Actions run 52229718220, the workbook of 92 MiB, the middle of five rounds):
+
+| Attempt | Processor | The extract stage, middle (least to most) | Of it from opening the workbook | Most memory held | Of it the extract table |
+|---|---|---|---|---|---|
+| 1 | AMD EPYC 9V45 | 4.06 s (4.03 to 4.17) | 4.01 s | 231 MiB | 142 MiB |
+| 2 | Intel Xeon 6975P-C | 4.84 s (4.81 to 4.85) | 4.78 s | 233 MiB | 142 MiB |
+
+The rounds of one attempt differ by under 4%, and the two processors by 19%. 6 seconds is 24% over the slower of the two, room for one more such step between processors. A read that takes a quarter longer fails it on the slower processor, and one that takes half as long again on either.

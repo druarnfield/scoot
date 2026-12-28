@@ -4,7 +4,7 @@ Workbooks laid out for a person to read, each with the table a person would expe
 
 The workbooks in `workbooks/` are committed, and `internal/fileread/messy_test.go` reads them in the pull-request suite: each one the keys built so far can declare is compared with its expected table or its failure, and each of the rest is listed there with the key it waits on.
 
-This folder is a Go module of its own, because the generator writes with excelize, which scoot's `go.mod` never names (ADR 0027). Nothing in scoot imports it, and no test runs it.
+This folder is a Go module of its own, because the generator writes with excelize, which scoot's `go.mod` never names (ADR 0027). Nothing in scoot imports it, and no test runs it; `make test-excel-read-floor` runs it for the ledger.
 
 ```
 go run .                       # writes workbooks/ again, a few seconds

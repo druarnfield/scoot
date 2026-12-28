@@ -1,0 +1,38 @@
+name: Excel read floor
+
+# The measurement of the Excel read floor (docs/maintainers/benchmarks.md): a
+# pipeline's extract stage over the generated ledger, a workbook of the design
+# size, on a runner. Started by hand, before a change to the workbook reader,
+# the declared read or the conversion is merged; no pull request runs it. A
+# push to a branch named excel-floor/** starts it too, since a workflow cannot
+# be dispatched before its file is on main, and starts no other floor.
+on:
+  push:
+    branches: ["excel-floor/**"]
+  workflow_dispatch:
+    inputs:
+      rows:
+        description: The rows of the ledger, which has 30 columns; the floor is held for 400000 alone
+        default: "400000"
+
+permissions:
+  contents: read
+
+jobs:
+  floor:
+    name: Excel read floor
+    runs-on: ubuntu-24.04
+    # A workbook of 400,000 rows is made and read five times. The test's own
+    # limit is 15 minutes (the Makefile's).
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      # The time and the memory are in the job's summary. The job fails when
+      # the time is over the floor.
+      - name: Make the ledger and read it through the extract stage
+        env:
+          ROWS: ${{ inputs.rows || '400000' }}
+        run: make test-excel-read-floor ROWS="$ROWS"
