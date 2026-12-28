@@ -418,7 +418,8 @@ type Excel struct {
 
 	// Sheet is a sheet's name, or a pattern in Excel's wildcards that
 	// exactly one sheet fits. Without it the workbook must hold exactly one
-	// sheet a pipeline can read.
+	// sheet a pipeline can read that is not hidden, or none of those and
+	// exactly one that is.
 	Sheet string `yaml:"sheet"`
 	// Sheets is a sheet pattern, which may hold name parts: every sheet
 	// that fits it is read. It is given in place of Sheet.

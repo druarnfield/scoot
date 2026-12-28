@@ -1136,7 +1136,7 @@ strategy: append
 
 | Key of `excel` | Meaning |
 |---|---|
-| `sheet` | A sheet's name, or a pattern that exactly one sheet fits. Without it the workbook must hold exactly one sheet of cells, hidden ones counted |
+| `sheet` | A sheet's name, or a pattern that exactly one sheet fits. Without it the sheet read is the one sheet of cells that is not hidden; hidden sheets are not counted, as a pattern does not count them. A workbook whose only sheet of cells is hidden reads that one. Two or more in sight, or none in sight and two or more hidden, fail the read: name the sheet |
 | `sheets` | A pattern: every sheet that fits it is read, each as a sheet table of the same columns, and their rows are one file's. It may hold name parts, as `Budget - {department}`. Not with `sheet` |
 | `excel_table` | The name of an Excel table (one made with Insert, Table): its cells are where scoot looks. The name is one in its whole workbook, so it says the sheet too, and `sheet` and `sheets` are not given with it |
 | `named_range` | A defined name of the workbook: the cells it refers to are where scoot looks. It must refer to one block of one sheet's cells |
