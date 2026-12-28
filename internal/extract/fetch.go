@@ -207,9 +207,10 @@ func clamp(n uint64) int64 {
 
 // fetchOne fetches one data file to a new copy, with the attempts a lost
 // connection is given. Its bytes go to the copy and through the hash at
-// once. A fetch that fails leaves no copy, and one that brought another
-// count of bytes than the listing gave the file is a file that changed: it
-// fails and is not tried again.
+// once. A fetch that fails leaves no copy. One that brought another count of
+// bytes than the listing gave the file fails and is not tried again: the file
+// changed or, where fewer arrived, its transfer may have been cut short with
+// no word of it from the server.
 func (l *listedFiles) fetchOne(ctx context.Context, dir string, f ListedFile) (fetchedCopy, error) {
 	copies := &l.source.copies
 	copies.made++
@@ -235,7 +236,12 @@ func (l *listedFiles) fetchOne(ctx context.Context, dir string, f ListedFile) (f
 			err = fmt.Errorf("the data file %s could not be fetched: its copy could not be written to %s: %w", f.Name, dir, pathless(written.err))
 		case err != nil:
 			err = fmt.Errorf("the data file %w", err)
-		case arrived != f.Size:
+		case arrived < f.Size:
+			// Not every server says that a transfer was cut (#456), and the
+			// count cannot tell that from a file that shrank.
+			err = fmt.Errorf("the data file %s changed while it was fetched or its transfer was cut short: its listing gave it %s and %s arrived; nothing of it is loaded: run again, which cures both",
+				f.Name, numtext.Count(f.Size, "byte"), numtext.Count(arrived, "byte"))
+		case arrived > f.Size:
 			err = fmt.Errorf("the data file %s changed while it was fetched: its listing gave it %s and %s arrived; nothing of it is loaded: run again once it is whole",
 				f.Name, numtext.Count(f.Size, "byte"), numtext.Count(arrived, "byte"))
 		}
