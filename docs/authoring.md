@@ -1156,7 +1156,7 @@ strategy: append
 | `column` | The column's letter on the sheet, as Excel names it: `H`, `AB`. With `header`, or the column's name, both must hold, which tells two columns of one header apart. On a column whose header cell is empty, or under `header_rows: 0`, the letter alone finds it |
 | `optional: true` | A workbook whose header lacks the column still loads, and the column is NULL for its rows |
 | `fill_down: true` | A blank cell takes the value of the nearest row of data above it that has one, as a sheet that writes a group's name once is read |
-| `heading_in` | The column is no cell of its row: it is the heading above the row's block. A heading is a row whose only filled cell, among the listed columns, is in the column named here. With `like`, only a text that fits that pattern is a heading |
+| `heading_in` | The column is no cell of its row: it is the heading above the row's block. A heading is a row whose only filled cell, among the listed columns, is in the column named here. With `like`, only a text that fits that pattern is a heading. Without it every such row is one, a row of data that lost its other cells too: it is counted as a heading and `every_row_has` is never asked of it, so give `like` wherever the headings have a shape |
 | `right_of` | The column is no cell of its row: it is the first filled cell to the right of the cell that reads like this text, in a row above the header. Every row of the sheet takes it |
 | `serials: false` | On a date or a time: no stored number of the column is a date serial, so a number is read only as digits under `formats`, or fails |
 | `short_date` | On a text column: the same as the block's, which it replaces for this column |
@@ -1262,7 +1262,7 @@ columns:
 - **A format that hides the value loads empty text,** not NULL: a zero under `0;;;@`.
 - **A negative number that rounds to zero keeps its sign,** `-0.00`, and serial 60 of the 1900 date system shows `29/02/1900` under a date format, both as Excel shows them. A negative number under a date format fails, where Excel shows `########`.
 - **Only a number is shown through its format.** A cell of text loads its text, and TRUE or FALSE loads as that word.
-- **The texts of `drop_rows`, `ends_at`, `like` and `right_of` are matched against cells of text only,** not against a number as shown.
+- **The texts of `drop_rows`, `ends_at`, `like` and `right_of` are matched against a cell of text, and against a boolean and an error as shown** (`TRUE`, `#N/A`), as a null word is, so `drop_rows: ["#N/A"]` drops a row that holds that error. They are not matched against a number or a date, which is not read as its cell shows it.
 - **[`scoot preview`](#preview-a-workbook) shows each number as a run would load it,** and marks a cell under Excel's short date, long date or time.
 
 ### The report of values that do not fit

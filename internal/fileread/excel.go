@@ -555,7 +555,7 @@ func (t *sheetTable) isHeading(n int32) bool {
 			only = cell
 		}
 	}
-	if only == nil || only.Kind != workbook.Text {
+	if only == nil || !t.readAs(only) {
 		return false
 	}
 	is := false
@@ -563,10 +563,10 @@ func (t *sheetTable) isHeading(n int32) bool {
 		if t.col[t.over[listed]] != only.Col {
 			continue
 		}
-		if t.text[listed].written != "" {
-			if t.scratch = squashed(t.scratch[:0], only.Raw); !t.text[listed].fits(t.scratch) {
-				continue
-			}
+		// With no pattern only a text is a heading: a boolean or an error
+		// alone on its row is one only where a pattern says so.
+		if t.text[listed].written == "" && only.Kind != workbook.Text || t.text[listed].written != "" && !t.text[listed].fits(t.scratch) {
+			continue
 		}
 		t.hold(listed, only, n)
 		is = true
@@ -602,18 +602,33 @@ func isBlank(cell *workbook.Cell) bool {
 	return cell == nil || cell.Kind == workbook.Text && len(conversion.Trimmed(cell.Raw)) == 0
 }
 
-// reads says whether a cell of the row reads like a pattern. Only a cell of
-// text is read: a number is not shown as its cell shows it.
+// reads says whether a cell of the row reads like a pattern.
 func (t *sheetTable) reads(cells []workbook.Cell, pattern textPattern) bool {
 	for i := range cells {
-		if cell := &cells[i]; cell.Kind == workbook.Text {
-			t.scratch = squashed(t.scratch[:0], cell.Raw)
-			if len(t.scratch) > 0 && pattern.fits(t.scratch) {
-				return true
-			}
+		if t.readAs(&cells[i]) && len(t.scratch) > 0 && pattern.fits(t.scratch) {
+			return true
 		}
 	}
 	return false
+}
+
+// readAs puts in scratch what a cell reads as to the texts of drop_rows,
+// ends_at, like and right_of, and says whether it reads as anything: a cell
+// of text, and a boolean and an error as shown, which is how a null word is
+// matched too. A number is not read: it is not shown as its cell shows it.
+func (t *sheetTable) readAs(cell *workbook.Cell) bool {
+	switch cell.Kind {
+	case workbook.Text, workbook.ErrorValue:
+		t.scratch = squashed(t.scratch[:0], cell.Raw)
+	case workbook.Boolean:
+		t.scratch = append(t.scratch[:0], []rune("false")...)
+		if len(cell.Raw) == 1 && cell.Raw[0] == '1' {
+			t.scratch = append(t.scratch[:0], []rune("true")...)
+		}
+	default:
+		return false
+	}
+	return true
 }
 
 // add converts a row of data and puts it in the batch.
