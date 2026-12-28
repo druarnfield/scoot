@@ -289,7 +289,7 @@ func sheetRows(b *bufio.Writer, sheet engine.PreviewSheet) {
 				line += ":  " + shownCells(row.Cells)
 			}
 			fmt.Fprintln(b, line)
-		case row.Values == nil:
+		case !row.ValuesShown:
 			fmt.Fprintf(b, "    %s: read, and past the rows shown\n", rows)
 		default:
 			fmt.Fprintf(b, "    %s: read\n", rows)
@@ -339,7 +339,7 @@ func sheetTable(b *bufio.Writer, sheet engine.PreviewSheet) {
 				at = len(reasons) - 1
 			}
 			reasons[at].rows = append(reasons[at].rows, strings.TrimPrefix(strings.TrimPrefix(rowsText(row.Row, row.Last), "rows "), "row "))
-		case row.Values == nil:
+		case !row.ValuesShown:
 			past += row.Last - row.Row + 1
 		default:
 			if !headed {

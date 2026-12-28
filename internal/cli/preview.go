@@ -82,7 +82,7 @@ func writePreview(b *bufio.Writer, r engine.PreviewResult, table bool) {
 		}
 	}
 	fmt.Fprint(b, ".\n")
-	if r.Sheets != nil {
+	if r.Format == formatExcel {
 		previewWorkbook(b, r, table)
 	} else if len(r.Columns) > 0 {
 		fmt.Fprint(b, "\n")

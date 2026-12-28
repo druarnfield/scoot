@@ -56,14 +56,14 @@ func workbookPreview() engine.PreviewResult {
 				{Row: 1, Last: 2, What: "above"},
 				{Row: 4, Last: 5, What: "header"},
 				{Row: 6, Last: 6, What: "heading", Rule: "area", Text: "Area north", Cells: cells(cellOf("A6", "text", "Area north", ""))},
-				{Row: 7, Last: 7, What: "read", Hidden: true, Values: []engine.PreviewSheetValue{
+				{Row: 7, Last: 7, What: "read", Hidden: true, ValuesShown: true, Values: []engine.PreviewSheetValue{
 					{Column: "area", Cell: cellOf("A6", "text", "Area north", ""), Became: text("Area north")},
 					{Column: "shop", Cell: cellOf("A7", "text", " Kelso Street", ""), Became: text("Kelso Street")},
 					{Column: "units", Cell: cellOf("C7", "number", "46328", "dd/mm/yyyy"), Became: text("46328"), DateAsNumber: true},
 					{Column: "sold_on", Cell: cellOf("E7", "number", "46328.75", "m/d/yyyy"), Became: text("2026-11-02"), TimeDropped: true, ViewerFormat: true},
 					{Column: "code"},
 				}},
-				{Row: 8, Last: 8, What: "read", Values: []engine.PreviewSheetValue{
+				{Row: 8, Last: 8, What: "read", ValuesShown: true, Values: []engine.PreviewSheetValue{
 					{Column: "area", Cell: cellOf("A6", "text", "Area north", ""), Became: text("Area north")},
 					{Column: "shop", Cell: cellOf("A7", "text", " Kelso Street", ""), Became: text("Kelso Street")},
 					{Column: "units", Cell: cellOf("C8", "text", "three", ""), Unfit: `"three" is not a number`},

@@ -40,7 +40,7 @@ type PreviewResult struct {
 	// be read to its end.
 	Records *PreviewRecords `json:"records"`
 	// Sheets are the sheets of a workbook the pipeline reads, each row by
-	// row, as far as the read got; nil for any other format. Undeclared says
+	// row, as far as the read got; empty for any other format. Undeclared says
 	// the pipeline declares no columns yet: its sheets' rows are then shown
 	// as the workbook stores them, and Columns is empty.
 	Sheets     []PreviewSheet `json:"sheets"`
@@ -284,12 +284,15 @@ type PreviewRow struct {
 	Text string `json:"text"`
 	// Hidden says the row is hidden in the workbook.
 	Hidden bool `json:"hidden"`
-	// Values are a row of data's values, one for each column of the data
-	// the pipeline loads; nil for a row of data past those shown, and for
-	// any other row.
-	Values []PreviewSheetValue `json:"values"`
+	// ValuesShown says the row is a row of data shown with its values.
+	// Values are then its values, one for each column of the data the
+	// pipeline loads; empty for a row of data that is not among those
+	// shown, and for any other row.
+	ValuesShown bool                `json:"values_shown"`
+	Values      []PreviewSheetValue `json:"values"`
 	// Cells are the cells of a row that is neither data nor blank, as the
-	// workbook stores them: of the first row of a run.
+	// workbook stores them: of the first row of a run. Empty for any other
+	// row.
 	Cells []PreviewCell `json:"cells"`
 }
 

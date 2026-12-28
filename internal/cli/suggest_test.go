@@ -62,7 +62,7 @@ func drafted(problems ...string) engine.SuggestResult {
 			Columns: []engine.PreviewSheetColumn{{Column: "shop", Header: text("Shop"), Letter: text("A")}, {Column: "units", Header: text("Units"), Letter: text("B")}},
 			Rows: []engine.PreviewRow{
 				{Row: 1, Last: 1, What: engine.PreviewRowHeader, Cells: []engine.PreviewCell{{At: "A1", Kind: "text", Stored: "Shop"}, {At: "B1", Kind: "text", Stored: "Units"}}},
-				{Row: 2, Last: 2, What: engine.PreviewRowRead, Values: []engine.PreviewSheetValue{
+				{Row: 2, Last: 2, What: engine.PreviewRowRead, ValuesShown: true, Values: []engine.PreviewSheetValue{
 					{Column: "shop", Cell: &engine.PreviewCell{At: "A2", Kind: "text", Stored: "Kelso Street"}, Became: &became},
 					{Column: "units", Cell: &engine.PreviewCell{At: "B2", Kind: "number", Stored: "12"}, Became: text("12")},
 				}},

@@ -225,7 +225,7 @@ func TestPreviewGoesThroughAWorkbooksSheetsRowByRowSayingWhatBecameOfEach(t *tes
 	sameLines(t, "with one row of data shown, November's rows are", whats, []string{
 		"1-2 above 0", "4-4 header 0", "5-5 heading 0", "6-6 read 9", "7-7 read 0", "8-8 dropped 0", "9-9 blank 0", "10-10 dropped 0", "11-12 read 0", "13-13 end 0", "14-14 below 0",
 	})
-	if rows := r.Sheets[1].Rows; len(rows) != 4 || rows[2].Values != nil || r.Sheets[1].RowsRead != 1 {
+	if rows := r.Sheets[1].Rows; len(rows) != 4 || rows[2].ValuesShown || r.Sheets[1].RowsRead != 1 {
 		t.Errorf("December's rows past the one shown: %+v", rows)
 	}
 
