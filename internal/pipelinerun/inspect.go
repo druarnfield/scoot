@@ -422,7 +422,7 @@ func filesOf(p *project.Pipeline, found *extract.Listing) *plan.Files {
 	files := &plan.Files{
 		Pattern: p.File.Files, Parts: found.Parts, From: len(p.FromColumns()), NoFilesOK: p.File.NoFiles == project.NoFilesOK, Under: found.Under, Format: p.File.Format,
 		Listed: found.Listed, Matched: found.Matched, Hidden: found.Hidden, LeftOut: found.LeftOut, Ambiguous: found.Ambiguous,
-		AgeUnknown: found.AgeUnknown,
+		AgeUnknown: found.AgeUnknown, CaseOnly: found.CaseOnly, CaseOnlyNames: found.CaseOnlyNames, WithSlashes: found.WithSlashes,
 	}
 	for _, file := range found.FileSet {
 		files.Matching = append(files.Matching, plan.File{

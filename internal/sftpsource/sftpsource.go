@@ -270,7 +270,8 @@ func (d *Driver) Check(ctx context.Context) error {
 }
 
 // read lists one folder, by its name under the root. A folder under the root
-// that is not there is empty; the root has to be there.
+// that is not there, or is a file, is filesource.ErrNoFolder, which only the
+// folder a listing begins at fails for; the root has to be there.
 func (d *Driver) read(ctx context.Context, folder string) ([]os.FileInfo, error) {
 	called := "the folder " + folder
 	if folder == "" {
@@ -286,11 +287,11 @@ func (d *Driver) read(ctx context.Context, folder string) ([]os.FileInfo, error)
 		if folder == "" {
 			return nil, failed(PartRoot, err, "%s is not a folder", called)
 		}
-		return nil, nil
+		return nil, d.noFolder(folder)
 	}
 	switch {
 	case errors.Is(err, fs.ErrNotExist) && folder != "":
-		return nil, nil
+		return nil, d.noFolder(folder)
 	case errors.Is(err, fs.ErrNotExist):
 		return nil, failed(PartRoot, err, "%s does not exist on %s", called, d.cfg.Host)
 	case errors.Is(err, fs.ErrPermission):
@@ -315,6 +316,11 @@ func (d *Driver) failure(what string, err error) error {
 // List lists the files of the prefix's folder, and with deep of every folder
 // below it. A link to a file is listed as the file it leads to. A link to a
 // folder is not followed: what it holds is listed where it is.
+// noFolder is the failure of a folder under the root that is not there.
+func (d *Driver) noFolder(folder string) error {
+	return filesource.NoFolder(folder, "under the root "+d.cfg.Root+" on "+d.cfg.Host)
+}
+
 func (d *Driver) List(ctx context.Context, prefix string, deep bool) ([]filesource.File, error) {
 	folder := path.Dir(prefix + "x") // the folder part: "" lists the root
 	if folder == "." {
@@ -355,7 +361,8 @@ func (d *Driver) list(ctx context.Context, folder, prefix string, deep bool, out
 		case info.IsDir():
 			// A folder is on the way to the prefix, or under it.
 			if deep && (strings.HasPrefix(name+"/", prefix) || strings.HasPrefix(prefix, name+"/")) {
-				if err := d.list(ctx, name, prefix, deep, out); err != nil {
+				// One that went since it was listed holds nothing.
+				if err := d.list(ctx, name, prefix, deep, out); err != nil && !errors.Is(err, filesource.ErrNoFolder) {
 					return err
 				}
 			}

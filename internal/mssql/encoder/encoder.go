@@ -693,9 +693,10 @@ func (c *column) moment(buf []byte, data unsafe.Pointer, r int) ([]byte, Kind) {
 // a count of nanoseconds, which is how DuckDB holds a TIME_NS, a
 // TIMESTAMP_NS and a TIMESTAMPTZ_NS: the columns of a Parquet file written
 // in nanoseconds (file sources spec #394, section 9). The column holds
-// units of 100 ns. A value finer than that fails the check before writing,
-// so nothing is cut off here; every moment a count of nanoseconds can hold
-// is between 1677 and 2262, inside the column's range.
+// units of 100 ns, and a value finer than that is cut to it, towards the
+// earlier moment before 1970 too, as every read of scoot's cuts a fraction;
+// every moment a count of nanoseconds can hold is between 1677 and 2262,
+// inside the column's range.
 func (c *column) nanoMoment(buf []byte, ns int64) ([]byte, Kind) {
 	const dayNanos = dayMicros * 1000
 	if c.kind == kTime {

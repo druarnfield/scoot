@@ -496,10 +496,7 @@ func (t *sheetTable) takeBeside(n int32, cells []workbook.Cell) {
 			continue
 		}
 		for i := range cells {
-			if cells[i].Kind != workbook.Text {
-				continue
-			}
-			if t.scratch = squashed(t.scratch[:0], cells[i].Raw); len(t.scratch) == 0 || !t.text[listed].fits(t.scratch) {
+			if !t.readAs(&cells[i]) || len(t.scratch) == 0 || !t.text[listed].fits(t.scratch) {
 				continue
 			}
 			for j := i + 1; j < len(cells); j++ {

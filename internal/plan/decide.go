@@ -4,8 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
+	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/druarnfield/scoot/internal/definition"
 	"github.com/druarnfield/scoot/internal/engine"
@@ -90,6 +93,13 @@ type Files struct {
 	// them match. Hidden and LeftOut are those that fit the pattern and do
 	// not match: hidden from its wildcards, and left out by except.
 	Listed, Matched, Hidden, LeftOut int
+	// WithSlashes is how many names on the source would fit the pattern with
+	// each backslash in it read as /; 0 for a pattern with none.
+	WithSlashes int
+	// CaseOnly is how many listed names fit the pattern only when case is
+	// ignored, and CaseOnlyNames the first of them: none matches.
+	CaseOnly      int
+	CaseOnlyNames []string
 	// Matching are the matching files a name says one thing of, in the order
 	// of their names. Which of them a run reads is the decision's: FileSet.
 	Matching []File
@@ -460,6 +470,8 @@ func unclearFiles(in Input) Decision {
 		return ambiguousName(src.Name, *files)
 	case files.Misnamed > 0:
 		return invalidNamePart(src.Name, *files)
+	case len(files.unlistable()) > 0:
+		return invalidFileName(src.Name, *files)
 	case files.Matched == 0 && !files.NoFilesOK:
 		return noMatchingFile(src.Name, *files)
 	}
@@ -498,11 +510,15 @@ type FileSet struct {
 	// off the list in the commit that replaces the group.
 	Gone     []string
 	GoneRows int64
-	// Forgotten are the names of the loaded files still settling whose group
-	// is read again without them: a run takes them off the list as well, so
-	// that each is a new file once it settles. Its rows leave the target with
-	// the group, and the bytes that come may be the ones that were loaded.
-	Forgotten []string
+	// Held are the names of the loaded files still settling that hold their
+	// group, or the whole target where a run replaces every row: a run that
+	// read it now would replace it without the rows those files gave, so no
+	// file of it is read until they have settled. HeldBack is how many other
+	// files, new or changed, wait with them; Settling counts both.
+	Held     []string
+	HeldBack int
+	// HeldTarget says it is the whole target that is held.
+	HeldTarget bool
 }
 
 // PlannedFile is one data file of a file set, and why a run reads it.
@@ -586,6 +602,13 @@ func (in Input) FileSet() *FileSet {
 	}
 	every, again := in.readsEveryFile(), in.groupsReadAgain()
 	set := &FileSet{Replaces: in.replacesEveryRow() || files.List == nil}
+	// What a loaded file still settling holds is not read: its rows would
+	// leave the target with the group, or with every row.
+	held := in.heldGroups(again)
+	if set.HeldTarget = in.holdsTarget(); set.HeldTarget {
+		// A run reads nothing, and the list stays as it is.
+		set.Replaces = false
+	}
 	if p := files.Parquet; p != nil {
 		set.Compared, set.ComparedBytes = p.Compared, p.Bytes
 	}
@@ -596,13 +619,12 @@ func (in Input) FileSet() *FileSet {
 		}
 		loaded, known := files.List[file.Name]
 		switch {
+		case set.HeldTarget || held[file.Group]:
+			set.hold(files, file)
 		case files.waits(file) || files.Settling(file) && (every || again[file.Group]):
 			// One that is as it was loaded waits for nothing where no run
 			// would read it: it is a loaded file, below.
 			set.Settling++
-			if known && again[file.Group] {
-				set.Forgotten = append(set.Forgotten, file.Name)
-			}
 		case every && loaded.Accepted:
 			// Its acceptance ends with the run, which loads it.
 			set.Read = append(set.Read, PlannedFile{File: file, Reason: engine.FileAccepted})
@@ -625,8 +647,99 @@ func (in Input) FileSet() *FileSet {
 			set.Loaded++
 		}
 	}
-	set.leaveGroups(files, again)
+	// A loaded file that no longer matches stays on the list while its group
+	// is held.
+	read := map[string]bool{}
+	for group := range again {
+		read[group] = !held[group]
+	}
+	set.leaveGroups(files, read)
 	return set
+}
+
+// hold counts a matching file of a group, or of a target, that is held: the
+// loaded file still settling that holds it, a loaded file that is as it was
+// loaded, or a new or changed file, which waits with them.
+func (s *FileSet) hold(files *Files, file File) {
+	loaded, known := files.List[file.Name]
+	switch {
+	case known && files.Settling(file):
+		s.Held = append(s.Held, file.Name)
+		s.Settling++
+	case known && !loaded.changed(file):
+		s.Loaded++
+		if loaded.moved(file) && !s.HeldTarget {
+			s.Relisted = append(s.Relisted, file)
+		}
+	default:
+		s.HeldBack++
+		s.Settling++
+	}
+}
+
+// holds says a matching file is a loaded file still settling: its bytes may
+// not all be there, and the rows it gave are in the target.
+func (f *Files) holds(file File) bool {
+	_, known := f.List[file.Name]
+	return known && f.Settling(file)
+}
+
+// heldGroups are the groups a group replace would read again and does not,
+// since a loaded file of each is still settling (the owner's ruling on entry
+// 1 of the calls of file sources spec #394): read now, the group would be
+// replaced without the rows that file gave. Its other files wait with it.
+func (in Input) heldGroups(again map[string]bool) map[string]bool {
+	held := map[string]bool{}
+	for _, file := range in.Source.Files.Matching {
+		if again[file.Group] && in.Source.Files.holds(file) {
+			held[file.Group] = true
+		}
+	}
+	return held
+}
+
+// holdsTarget says a run that replaces every row of the target reads nothing,
+// since a loaded file is still settling: the target would be without its
+// rows until a later run. A target that was dropped has no row to lose.
+func (in Input) holdsTarget() bool {
+	if !in.replacesEveryRow() || in.targetDropped() {
+		return false
+	}
+	return slices.ContainsFunc(in.Source.Files.Matching, in.Source.Files.holds)
+}
+
+// heldWarning is what plan and run say of the loaded files still settling
+// that hold a group or the target; nothing when there is none.
+func (s *FileSet) heldWarning(in Input) []engine.Warning {
+	if len(s.Held) == 0 {
+		return nil
+	}
+	files, gave, has := "1 loaded file of "+in.Pipeline+" is", "the file", "the file has"
+	if len(s.Held) > 1 {
+		files, gave, has = numtext.Count(len(s.Held), "loaded file")+" of "+in.Pipeline+" are", "the files", "the files have"
+	}
+	with := "it"
+	if len(s.Held) > 1 {
+		with = "them"
+	}
+	waits := ""
+	switch {
+	case s.HeldBack == 1:
+		waits = "1 other file waits with " + with + ", and "
+	case s.HeldBack > 1:
+		waits = numtext.Count(s.HeldBack, "other file") + " wait with " + with + ", and "
+	}
+	group := "its group"
+	if len(s.Held) > 1 {
+		group = "the group of each"
+	}
+	held := fmt.Sprintf("a run that read %s now would replace the group in %s without the rows %s gave, so the group is held and no file of it is read: %sa run reads the group",
+		group, in.Target.Name, gave, waits)
+	if s.HeldTarget {
+		held = fmt.Sprintf("a run now would replace every row of %s without the rows %s gave, so nothing is read: %sa run reads every matching file", in.Target.Name, gave, waits)
+	}
+	return []engine.Warning{{Code: engine.WarnHeldWhileSettling, Message: fmt.Sprintf(
+		"%s still settling: %s; %s once %s gone unmodified for the settling time", files, shown(s.Held), held, has)}}
 }
 
 // shownFiles is how many data files a message names before it counts the rest.
@@ -683,9 +796,13 @@ func (in Input) files(d Decision) Decision {
 			t.Name, held(t), in.Pipeline)
 	}
 	if len(set.Read) == 0 {
-		return Decision{ReadsNothing: true, Files: set, Warnings: append(in.settingsChanged(set), in.settlesForNothing()...)}
+		return Decision{ReadsNothing: true, Files: set, Warnings: slices.Concat(in.droppedTarget(), in.backslashed(), in.nameCase(), set.heldWarning(in), in.settingsChanged(set), in.settlesForNothing())}
 	}
 	d.Files = set
+	d.Warnings = append(d.Warnings, in.backslashed()...)
+	d.Warnings = append(d.Warnings, in.nameCase()...)
+	d.Warnings = append(d.Warnings, set.heldWarning(in)...)
+	d.Warnings = append(d.Warnings, in.droppedTarget()...)
 	d.Warnings = append(d.Warnings, in.settingsChanged(set)...)
 	d.Warnings = append(d.Warnings, in.settlesForNothing()...)
 	d.Warnings = append(d.Warnings, in.columnsLacked(d)...)
@@ -714,6 +831,49 @@ func (in Input) files(d Decision) Decision {
 			numtext.Count(len(accepted), "accepted file"), shown(accepted))})
 	}
 	return d
+}
+
+// caseOnly are the names that fit but for their case, as a message gives
+// them.
+func (f *Files) caseOnly() string {
+	said := strings.Join(f.CaseOnlyNames, ", ")
+	if more := f.CaseOnly - len(f.CaseOnlyNames); more > 0 {
+		said += ", and " + numtext.Grouped(more) + " more"
+	}
+	return said
+}
+
+// backslashed is what plan and run say of a file pattern that holds a
+// backslash where files would fit it with each backslash read as /; nothing
+// when none would, so that a name that truly holds a backslash draws no
+// warning. A folder is written with / on every machine, and a pattern
+// written as a Windows path matches nothing with no other word of why.
+func (in Input) backslashed() []engine.Warning {
+	files := in.Source.Files
+	if files == nil || files.WithSlashes == 0 {
+		return nil
+	}
+	return []engine.Warning{{Code: engine.WarnFilePatternBackslash, Message: fmt.Sprintf(
+		"the file pattern %s of %s holds a backslash, and %s on the source %s would fit it with each backslash read as /: a folder is written with / on every machine, so write %s",
+		files.Pattern, in.Pipeline, numtext.Count(files.WithSlashes, "file"), in.Source.Name, strings.ReplaceAll(files.Pattern, `\`, "/"))}}
+}
+
+// nameCase is what plan and run say of listed names that fit the file pattern
+// only when case is ignored (the owner's ruling on entry 5 of the calls of
+// file sources spec #394); nothing when there is none. A name's case counts,
+// so none of them is read, and without this nothing would say so.
+func (in Input) nameCase() []engine.Warning {
+	files := in.Source.Files
+	if files == nil || files.CaseOnly == 0 {
+		return nil
+	}
+	names, are, rename := "1 name listed on the source "+in.Source.Name+" fits", "is", "rename the file, or write the pattern as it is named"
+	if files.CaseOnly > 1 {
+		names = numtext.Count(files.CaseOnly, "name") + " listed on the source " + in.Source.Name + " fit"
+		are, rename = "are", "rename the files, or write the pattern as they are named"
+	}
+	return []engine.Warning{{Code: engine.WarnFileNameCase, Message: fmt.Sprintf(
+		"%s %s only when case is ignored, and %s not read: %s; a name's case counts: %s", names, files.Pattern, are, files.caseOnly(), rename)}}
 }
 
 // settlesForNothing is what plan and run say of a settling time on an s3
@@ -789,6 +949,48 @@ func invalidNamePart(source string, files Files) Decision {
 		names, files.Pattern, strings.Join(shown, "; "), correct, leave)
 }
 
+// MaxFileName is the longest name of a data file the list of loaded files
+// holds, in UTF-16 code units: the width of its column.
+const MaxFileName = 450
+
+// unlistable are the matching files whose names the list of loaded files
+// cannot hold as they are, each with why, in the order of the names. A run
+// that read one would fail at its commit, with every file of the set read
+// and loaded for nothing, or would record it under another name and read it
+// on every run.
+func (f *Files) unlistable() []string {
+	var out []string
+	for _, file := range f.Matching {
+		name := file.Name
+		switch units := len(utf16.Encode([]rune(name))); {
+		case !utf8.ValidString(name):
+			out = append(out, strconv.Quote(name)+" is not valid UTF-8, and SQL Server would keep it under another name")
+		case units > MaxFileName:
+			out = append(out, fmt.Sprintf("%q is %s characters long, and the list holds a name of %d at most", name, numtext.Grouped(units), MaxFileName))
+		case strings.HasSuffix(name, " "):
+			out = append(out, strconv.Quote(name)+" ends in a space, and SQL Server does not tell it from the name without one")
+		}
+	}
+	return out
+}
+
+// invalidFileName blocks a pipeline one of whose matching files has a name
+// the list of loaded files cannot hold.
+func invalidFileName(source string, files Files) Decision {
+	refused := files.unlistable()
+	names, rename := "the name of 1 matching file", "rename the file, or leave it out with except"
+	if len(refused) > 1 {
+		names, rename = "the names of "+numtext.Count(len(refused), "matching file"), "rename the files, or leave them out with except"
+	}
+	said := refused[:min(len(refused), shownFiles)]
+	more := ""
+	if n := len(refused) - len(said); n > 0 {
+		more = "; and " + numtext.Grouped(n) + " more"
+	}
+	return blocked(engine.BlockInvalidFileName, "%s on the source %s cannot be kept in the list of loaded files, so nothing is read: %s%s; %s",
+		names, source, strings.Join(said, "; "), more, rename)
+}
+
 // noMatchingFile says how many names were listed under what, and which of
 // them fit the pattern and were passed over all the same.
 func noMatchingFile(source string, files Files) Decision {
@@ -816,6 +1018,13 @@ func noMatchingFile(source string, files Files) Decision {
 	}
 	if files.LeftOut > 0 {
 		listed += "; " + fit(files.LeftOut) + " left out by except"
+	}
+	if n := files.CaseOnly; n > 0 {
+		fits := "1 name fits"
+		if n > 1 {
+			fits = numtext.Count(n, "name") + " fit"
+		}
+		listed += "; " + fits + " only when case is ignored: " + files.caseOnly()
 	}
 	return blocked(engine.BlockNoMatchingFile, "no data file matches %s on the source %s: %s", files.Pattern, source, listed)
 }
@@ -856,6 +1065,8 @@ func decide(in Input) Decision {
 		}
 	}
 	if d := unclearFiles(in); d.Block != nil {
+		// Why nothing matches, where a slash was meant.
+		d.Warnings = append(d.Warnings, in.backslashed()...)
 		return d
 	}
 	if d, stop := in.parquet(); stop {

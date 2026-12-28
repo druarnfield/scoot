@@ -16,9 +16,73 @@ import (
 // left (file sources spec #394, sections 14 and 15).
 
 // replacesEveryRow says a run replaces every row of the target, and with them
-// the list of loaded files: a full pipeline and a full refresh.
+// the list of loaded files: a full pipeline, a full refresh, and a run into a
+// target that was dropped.
 func (in Input) replacesEveryRow() bool {
-	return in.Strategy == project.StrategyFull || in.FullRefresh && !in.Protected
+	return in.Strategy == project.StrategyFull || in.FullRefresh && !in.Protected || in.targetDropped()
+}
+
+// targetDropped says the target's table is not there and its list of loaded
+// files holds a file that a run loaded: the table was dropped, and the rows
+// the list speaks of went with it. A run then loads the target from every
+// matching file, as a database pipeline's first run reads every row. A list
+// of accepted files alone is no sign of it: a file may be accepted before
+// anything is loaded.
+func (in Input) targetDropped() bool {
+	files := in.Source.Files
+	if files == nil || in.Target.TableExists {
+		return false
+	}
+	for _, loaded := range files.List {
+		if !loaded.Accepted {
+			return true
+		}
+	}
+	return false
+}
+
+// droppedTarget is what plan and run say before a run loads a dropped target
+// again from every matching file, with the loaded files that no longer match
+// and so cannot be read again.
+func (in Input) droppedTarget() []engine.Warning {
+	if !in.targetDropped() {
+		return nil
+	}
+	files := in.Source.Files
+	gone, loaded, rows := []string{}, 0, int64(0)
+	matching := map[string]bool{}
+	for _, file := range files.Matching {
+		matching[file.Name] = true
+	}
+	for name, file := range files.List {
+		if file.Accepted {
+			continue
+		}
+		loaded++
+		if !matching[name] {
+			gone = append(gone, name)
+			rows += file.Rows
+		}
+	}
+	slices.Sort(gone)
+	message := fmt.Sprintf(
+		"%s is not there, and its list of loaded files says %s loaded into it: the table was dropped and their rows went with it, so a run reads every matching file, loaded or accepted, and the files it reads become the list",
+		in.Target.Name, wasOrWere(loaded, "data file"))
+	switch {
+	case len(gone) == 1:
+		message += fmt.Sprintf("; 1 of them no longer matches %s, and the %s it gave will not come back: %s", files.Pattern, numtext.Count(rows, "row"), gone[0])
+	case len(gone) > 1:
+		message += fmt.Sprintf("; %s of them no longer match %s, and the %s they gave will not come back: %s", numtext.Grouped(len(gone)), files.Pattern, numtext.Count(rows, "row"), shown(gone))
+	}
+	return []engine.Warning{{Code: engine.WarnLoadedFilesWithoutTarget, Message: message}}
+}
+
+// wasOrWere is a count of things with the verb that agrees with it.
+func wasOrWere(n int, thing string) string {
+	if n == 1 {
+		return "1 " + thing + " was"
+	}
+	return numtext.Count(n, thing) + " were"
 }
 
 // readsAgain says a run is a reread of data files: it reads every matching
@@ -146,7 +210,7 @@ func (f *Files) RecordsAnew() bool { return f.Recorded != nil && *f.Recorded != 
 // notRead is how many loaded files a run leaves with the rows they gave: those
 // it does not read, whether they match or not, less those whose rows go.
 func (s *FileSet) notRead(list map[string]LoadedFile) int {
-	n := len(list) - len(s.Gone) - len(s.Forgotten)
+	n := len(list) - len(s.Gone)
 	for _, file := range s.Read {
 		if _, known := list[file.Name]; known {
 			n--

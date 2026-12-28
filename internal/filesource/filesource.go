@@ -42,8 +42,11 @@ type Driver interface {
 	Check(ctx context.Context) error
 	// List gives the data files whose names start with the prefix, in the
 	// order of their names, byte by byte. Without deep it leaves out the
-	// files of folders below the prefix's own. A folder that is not there
-	// holds no file; a root or a folder that cannot be listed is an error.
+	// files of folders below the prefix's own. A root or a folder that
+	// cannot be listed is an error, and so is the prefix's own folder when it
+	// is not there, with ErrNoFolder in its chain: a mistyped folder is no
+	// empty one (file sources spec #394, section 5). A kind with no folders,
+	// only names, cannot tell, and lists such a prefix as empty.
 	List(ctx context.Context, prefix string, deep bool) ([]File, error)
 	// Fetch writes one data file's bytes, from its first to its last, to
 	// into: the file by its name under the root, as a listing gives it. An
@@ -136,8 +139,9 @@ func (l *LocalRoot) Check(context.Context) error {
 	return err
 }
 
-// read lists one folder. A folder under the root that is not there is
-// empty; the root has to be there.
+// read lists one folder. A folder under the root that is not there, or is a
+// file, is ErrNoFolder, which only the folder a listing begins at fails for;
+// the root has to be there.
 func (l *LocalRoot) read(folder string) ([]fs.DirEntry, error) {
 	isRoot := folder == l.root
 	called := "the folder " + folder
@@ -151,7 +155,7 @@ func (l *LocalRoot) read(folder string) ([]fs.DirEntry, error) {
 		if _, err := l.read(l.root); err != nil {
 			return nil, err
 		}
-		return nil, nil
+		return nil, l.noFolder(folder)
 	case errors.Is(err, fs.ErrNotExist):
 		return nil, fmt.Errorf("%s does not exist", called)
 	case err != nil:
@@ -159,13 +163,23 @@ func (l *LocalRoot) read(folder string) ([]fs.DirEntry, error) {
 	case !info.IsDir() && isRoot:
 		return nil, fmt.Errorf("%s is not a folder", called)
 	case !info.IsDir():
-		return nil, nil
+		return nil, l.noFolder(folder)
 	}
 	entries, err := os.ReadDir(folder)
 	if err != nil {
 		return nil, fmt.Errorf("%s cannot be listed: %w", called, cause(err))
 	}
 	return entries, nil
+}
+
+// noFolder is the failure of a folder under the root that is not there, by
+// its path on this machine.
+func (l *LocalRoot) noFolder(folder string) error {
+	under, err := filepath.Rel(l.root, folder)
+	if err != nil {
+		under = folder
+	}
+	return NoFolder(filepath.ToSlash(under), "under the root "+l.root)
 }
 
 // cause is an error of the file system without the path it repeats.
@@ -225,8 +239,9 @@ func (l *LocalRoot) list(ctx context.Context, folder, prefix string, deep bool, 
 			continue // not one that was asked for
 		case info.IsDir():
 			// A folder is on the way to the prefix, or under it.
+			// One that went since it was listed holds nothing.
 			if deep && (strings.HasPrefix(name+"/", prefix) || strings.HasPrefix(prefix, name+"/")) {
-				if err := l.list(ctx, name, prefix, deep, within, out); err != nil {
+				if err := l.list(ctx, name, prefix, deep, within, out); err != nil && !errors.Is(err, ErrNoFolder) {
 					return err
 				}
 			}
@@ -236,6 +251,21 @@ func (l *LocalRoot) list(ctx context.Context, folder, prefix string, deep bool, 
 	}
 	return nil
 }
+
+// ErrNoFolder is in the chain of the error of a listing whose prefix names a
+// folder that is not there, or a file where it names a folder.
+var ErrNoFolder = errors.New("the folder does not exist")
+
+// NoFolder is that error for a folder, by its name under the root, with where
+// the root is: "under the root /srv/in", "on drop.example".
+func NoFolder(folder, where string) error {
+	return &noFolder{fmt.Sprintf("the folder %s does not exist %s: a folder that the file pattern names has to be there, whatever no_files says", folder, where)}
+}
+
+type noFolder struct{ message string }
+
+func (n *noFolder) Error() string        { return n.message }
+func (n *noFolder) Is(target error) bool { return target == ErrNoFolder }
 
 // ErrLost is in the chain of the error of a call that failed because the
 // connection to the source was lost, or could not carry the call: what a new

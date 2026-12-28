@@ -82,7 +82,8 @@ func ReadFilesSource(format int64, document string) (FilesSource, error) {
 }
 
 // MaxFileName is the longest name of a data file the list holds, in UTF-16
-// code units: the width of its column.
+// code units: the width of its column. A plan blocks a pipeline over a longer
+// one before anything is read (plan.MaxFileName, which a test holds to this).
 const MaxFileName = 450
 
 // LoadedFile is one row of a target's list of loaded files.

@@ -61,8 +61,6 @@ func TestALocalRootListsTheNamesUnderAPrefixInNameOrder(t *testing.T) {
 		{"2026/", true, "2026/Orders-01.csv 2026/orders-11.csv 2026/orders-12.csv 2026/q4/orders-10.csv"},
 		{"2026/q", true, "2026/q4/orders-10.csv"},
 		{"missing.csv", false, ""},
-		// A folder that is not there holds no name: an S3 prefix says no more.
-		{"2027/orders.csv", false, ""},
 	} {
 		files, err := local.List(context.Background(), c.prefix, c.deep)
 		if err != nil {

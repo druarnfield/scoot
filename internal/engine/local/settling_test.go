@@ -157,9 +157,10 @@ func TestWhereEveryMatchIsTooYoungTheRunSucceedsAndChangesNothing(t *testing.T) 
 	}
 }
 
-// full reads what has settled and nothing else, so the target is without the
-// rows of a file still settling until a later run reads it.
-func TestAFullRunReadsWithoutAFileStillSettling(t *testing.T) {
+// A loaded file that is being written again holds the whole target of a full
+// pipeline: a run that read the others would replace every row without its
+// rows (the owner's ruling on entry 1 of the calls of file sources spec #394).
+func TestAFullRunReadsNothingWhileALoadedFileIsStillSettling(t *testing.T) {
 	t.Parallel()
 	f := testdb.New(t)
 	s := newSettling(t, f, "sales-*.csv", "full")
@@ -167,15 +168,54 @@ func TestAFullRunReadsWithoutAFileStillSettling(t *testing.T) {
 	s.putAt(t, "sales-2.csv", sold("B-1,2"), noon.Add(-time.Hour))
 	loaded(t, first(s.runAt(t, noon, nil)))
 	s.putAt(t, "sales-2.csv", sold("B-1,3"), noon)
-	result, _ := s.runAt(t, noon.Add(10*time.Minute), nil)
+	s.putAt(t, "sales-3.csv", sold("C-1,4"), noon.Add(-time.Hour))
+	entry := s.planAt(t, noon.Add(10*time.Minute))
+	theyAre(t, "the plan warns of", planCodes(entry), "held_while_settling")
+	theyAre(t, "the plan's file set is", fileSetOf(entry), "; 1 loaded")
+	if entry.Files.Settling != 2 {
+		t.Errorf("the plan counts %d files still settling, want 2: the one written again and the new one that waits with it", entry.Files.Settling)
+	}
+	result, evs := s.runAt(t, noon.Add(10*time.Minute), nil)
 	loaded(t, result)
+	held := warnedOnce(t, evs, engine.WarnHeldWhileSettling)
+	for _, want := range []string{"still settling: sales-2.csv; a run now would replace every row of ", "so nothing is read: 1 other file waits with it"} {
+		if !strings.Contains(held, want) {
+			t.Errorf("the run warned\n  %s\nwant it to say\n  %s", held, want)
+		}
+	}
+	theyAre(t, "the target holds", s.salesHeld(), "A-1:1 B-1:2")
+	theyAre(t, "the list is", s.recorded(result.RunID), "sales-1.csv=1 sales-2.csv=1")
+	result, evs = s.runAt(t, noon.Add(15*time.Minute), nil)
+	loaded(t, result)
+	if said := warningLines(evs); len(said) > 0 {
+		t.Errorf("once it settled the run warned: %q", said)
+	}
+	theyAre(t, "once it settled the target holds", s.salesHeld(), "A-1:1 B-1:3 C-1:4")
+}
+
+// A new file still settling holds nothing: full loads the target without it,
+// and with it once it has settled.
+func TestAFullRunReadsWithoutANewFileStillSettling(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	s := newSettling(t, f, "sales-*.csv", "full")
+	s.putAt(t, "sales-1.csv", sold("A-1,1"), noon.Add(-time.Hour))
+	loaded(t, first(s.runAt(t, noon, nil)))
+	s.putAt(t, "sales-2.csv", sold("B-1,3"), noon)
+	result, evs := s.runAt(t, noon.Add(10*time.Minute), nil)
+	loaded(t, result)
+	if said := warningLines(evs); len(said) > 0 {
+		t.Errorf("the run warned: %q", said)
+	}
 	theyAre(t, "the target holds", s.salesHeld(), "A-1:1")
-	theyAre(t, "the list is", s.recorded(result.RunID), "sales-1.csv=1*")
 	loaded(t, first(s.runAt(t, noon.Add(15*time.Minute), nil)))
 	theyAre(t, "once it settled the target holds", s.salesHeld(), "A-1:1 B-1:3")
 }
 
-func TestAGroupIsReadWithoutAFileStillSettlingAndAgainOnceItSettles(t *testing.T) {
+// A loaded file that is being written again holds its group: no file of the
+// group is read until it has settled, so its rows never leave the target,
+// and the other groups are read as ever.
+func TestAGroupIsHeldWhileALoadedFileOfItIsStillSettlingAndReadOnceItSettles(t *testing.T) {
 	t.Parallel()
 	f := testdb.New(t)
 	s := newGroups(t, f, "sales-{month}_*.csv", "[month]", byMonthDate+"settled_for: 15m\n")
@@ -184,30 +224,42 @@ func TestAGroupIsReadWithoutAFileStillSettlingAndAgainOnceItSettles(t *testing.T
 	s.putAt(t, "sales-2026-02_a.csv", sold("F-1,9"), noon.Add(-time.Hour))
 	loaded(t, first(s.runAt(t, noon, nil)))
 
-	// A third file of January has settled while a fourth is uploaded, and the
-	// second is uploaded again with the bytes it had.
+	// A third file of January has settled while a fourth is uploaded, the
+	// second is uploaded again with the bytes it had, and February has a new
+	// file that has settled.
 	now := noon.Add(time.Hour)
 	s.putAt(t, "sales-2026-01_b.csv", sold("B-1,2"), now.Add(-time.Minute))
 	s.putAt(t, "sales-2026-01_c.csv", sold("C-1,3"), now.Add(-20*time.Minute))
 	s.putAt(t, "sales-2026-01_d.csv", sold("D-1,4"), now.Add(-time.Minute))
+	s.putAt(t, "sales-2026-02_b.csv", sold("G-1,8"), now.Add(-20*time.Minute))
 	entry := s.planAt(t, now)
-	theyAre(t, "the plan's file set is", fileSetOf(entry), "sales-2026-01_a.csv group_read_again, sales-2026-01_c.csv new; 1 loaded")
-	if entry.Files.Settling != 2 {
-		t.Errorf("the plan counts %d files still settling, want 2", entry.Files.Settling)
+	theyAre(t, "the plan's file set is", fileSetOf(entry), "sales-2026-02_a.csv group_read_again, sales-2026-02_b.csv new; 1 loaded")
+	theyAre(t, "the plan warns of", planCodes(entry), "held_while_settling")
+	if entry.Files.Settling != 3 {
+		t.Errorf("the plan counts %d files still settling, want 3: the one written again and the two new ones of its group", entry.Files.Settling)
 	}
 	result, evs := s.runAt(t, now, nil)
 	loaded(t, result)
-	theyAre(t, "the target holds", s.salesHeld(), "A-1:1 C-1:3 F-1:9")
-	theyAre(t, "the list is", s.recorded(result.RunID), "sales-2026-01_a.csv=1* sales-2026-01_c.csv=1* sales-2026-02_a.csv=1")
-	endsWith(t, evs, "; 1 new data file, 1 read again with its group, 1 left out as loaded, 2 left as still settling")
+	held := warnedOnce(t, evs, engine.WarnHeldWhileSettling)
+	for _, want := range []string{"1 loaded file of sales is still settling: sales-2026-01_b.csv; a run that read its group now would replace the group in ", "so the group is held and no file of it is read: 2 other files wait with it"} {
+		if !strings.Contains(held, want) {
+			t.Errorf("the run warned\n  %s\nwant it to say\n  %s", held, want)
+		}
+	}
+	theyAre(t, "the target holds", s.salesHeld(), "A-1:1 B-1:2 F-1:9 G-1:8")
+	theyAre(t, "the list is", s.recorded(result.RunID), "sales-2026-01_a.csv=1 sales-2026-01_b.csv=1 sales-2026-02_a.csv=1* sales-2026-02_b.csv=1*")
+	endsWith(t, evs, "; 1 new data file, 1 read again with its group, 1 left out as loaded, 3 left as still settling")
 
-	// The group is read again once they settle. The second file's rows come
-	// back though its bytes are those that were loaded at first.
+	// The group is read once they settle.
 	now = now.Add(15 * time.Minute)
 	theyAre(t, "then the plan's file set is", fileSetOf(s.planAt(t, now)),
-		"sales-2026-01_a.csv group_read_again, sales-2026-01_b.csv new, sales-2026-01_c.csv group_read_again, sales-2026-01_d.csv new; 1 loaded")
-	loaded(t, first(s.runAt(t, now, nil)))
-	theyAre(t, "once they settled the target holds", s.salesHeld(), "A-1:1 B-1:2 C-1:3 D-1:4 F-1:9")
+		"sales-2026-01_a.csv group_read_again, sales-2026-01_b.csv group_read_again, sales-2026-01_c.csv new, sales-2026-01_d.csv new; 2 loaded")
+	result, evs = s.runAt(t, now, nil)
+	loaded(t, result)
+	if said := warningLines(evs); len(said) > 0 {
+		t.Errorf("once they settled the run warned: %q", said)
+	}
+	theyAre(t, "once they settled the target holds", s.salesHeld(), "A-1:1 B-1:2 C-1:3 D-1:4 F-1:9 G-1:8")
 }
 
 // A file may be written again after it was listed and before it is read. What

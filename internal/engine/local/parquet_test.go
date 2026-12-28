@@ -353,7 +353,7 @@ func TestAnAppendComparesOnlyTheFilesItReads(t *testing.T) {
 }
 
 // A file written in nanoseconds lands in units of 100 ns, which is all its
-// column holds: a finer value fails the check before writing.
+// column holds: a finer value is cut to it.
 func TestParquetNanosecondsLandInUnitsOfAHundred(t *testing.T) {
 	t.Parallel()
 	f := testdb.New(t)
@@ -370,9 +370,8 @@ func TestParquetNanosecondsLandInUnitsOfAHundred(t *testing.T) {
 
 	s.putParquet(t, "in/orders-2.parquet", `SELECT 2 AS n, TIMESTAMP_NS '2026-03-04 05:06:07.123456789' AS at, TIMESTAMP_NS '1969-12-31 23:59:59.999999900' AS before,
 	'05:06:07.1234567'::TIME_NS AS at_time, '2026-03-04 05:06:07.1234567+00'::TIMESTAMPTZ_NS AS at_utc`)
-	if message := fileRunFailed(t, first(s.run(t)), engine.FailCheckFailed); !strings.Contains(message, "at") || !strings.Contains(message, "whole units of 100 nanoseconds") {
-		t.Errorf("the failure is %s, want it to name at and say what its column holds", message)
-	}
+	// A finer value is cut (parquet_nanos_cut_test.go).
+	loaded(t, first(s.run(t)))
 	// A declared type is converted to, and rounds.
 	s.setColumns(t, "in/orders-*.parquet", "full", "columns:\n  n:\n  at: datetime2(3)\n")
 	loaded(t, first(s.run(t)))
