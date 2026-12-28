@@ -28,17 +28,35 @@ func (p *Pipeline) DeclaresNoColumns() bool {
 }
 
 // ProblemsOfAPreview are the project's problems that stand in the way of a
-// preview of one pipeline: every one, but those that say only that a
-// workbook pipeline with no columns declares nothing of its sheet table yet.
+// preview of one pipeline. A preview needs the pipeline and its source and
+// nothing else of the project, so the problems of another pipeline's files
+// and of a source the pipeline does not read are passed over: those of the
+// project file, of the pipeline's own file and of its source's file stand.
+// Of a workbook pipeline with no columns, those that say only that it
+// declares nothing of its sheet table yet are passed over too. With no
+// pipeline, every problem stands.
 func (l Loaded) ProblemsOfAPreview(p *Pipeline) []engine.Problem {
-	if p == nil || !p.DeclaresNoColumns() {
+	if p == nil {
 		return l.Problems
 	}
+	source := SourcesDir + "/" + p.File.Source + extension
+	if l.Project != nil {
+		if src := l.Project.Source(p.File.Source); src != nil {
+			source = src.Path
+		}
+	}
+	undeclared := p.DeclaresNoColumns()
 	var out []engine.Problem
 	for _, problem := range l.Problems {
 		m := problem.Message
-		if problem.Path == p.Path && (m == fmt.Sprintf(needsColumns, FormatExcel) || m == needsExcelBlock || strings.HasSuffix(m, `missing required key "every_row_has"`)) {
-			continue
+		switch {
+		case problem.Path == p.Path:
+			if undeclared && (m == fmt.Sprintf(needsColumns, FormatExcel) || m == needsExcelBlock || strings.HasSuffix(m, `missing required key "every_row_has"`)) {
+				continue
+			}
+		case problem.Path == source:
+		case strings.HasPrefix(problem.Path, PipelinesDir+"/"), strings.HasPrefix(problem.Path, SourcesDir+"/"):
+			continue // a file the pipeline does not use
 		}
 		out = append(out, problem)
 	}
