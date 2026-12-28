@@ -246,3 +246,28 @@ func TestTheGuidesSayTheCallsTheOwnerRuledToKeep(t *testing.T) {
 	says(t, fileSourcesSpec+", section 7", spec, "`formats` and `short_date` may be given once in the `csv:` or `excel:` block")
 	holds(t, fileSourcesSpec+", section 7", spec, "`short_date` may be given once in the `excel:` block alone (ADR 0029)")
 }
+
+// The authoring guide's table of pipeline keys has every key of a pipeline
+// that reads data files, and each format.
+func TestTheTableOfPipelineKeysHasTheKeysOfAFilePipeline(t *testing.T) {
+	const authoring = "docs/authoring.md"
+	table := docSection(t, authoring, "### A pipeline file")
+	keys := regexp.MustCompile("(?s)for _, key := range \\[\\]string\\{(\"format\".*?)\\}").FindStringSubmatch(readDoc(t, "internal/project/files.go"))
+	if keys == nil {
+		t.Fatal("internal/project/files.go no longer lists the keys that go with files")
+	}
+	for _, m := range regexp.MustCompile(`"(\w+)"`).FindAllStringSubmatch(keys[1], -1) {
+		holds(t, authoring+", the pipeline keys", table, "\n| `"+m[1]+"` | ")
+	}
+	holds(t, authoring+", the pipeline keys", table, "`csv`, `parquet` or `excel`", "[Parquet files](#parquet-files) alone may leave it out")
+}
+
+// The owner's answers of 28 December 2026 on what the ADRs say.
+func TestTheADRsHaveTheOwnersAnswersOnFileSources(t *testing.T) {
+	says(t, "ADR 0012", readDoc(t, "docs/adr/0012-a-source-fills-the-extract-table.md"), "(proposed)", "A proposal, for the owner")
+	holds(t, "ADR 0029", readDoc(t, "docs/adr/0029-a-number-is-shown-one-fixed-way-and-never-by-the-viewers-settings.md"),
+		"42 and 44", "the currency of whoever opens the workbook")
+	holds(t, "ADR 0026", readDoc(t, "docs/adr/0026-a-columns-type-is-a-sql-server-type-and-text-is-taken-strictly.md"),
+		"A Parquet column of nanoseconds is the exception", "cut to 100 nanoseconds")
+	holds(t, "docs/maintainers/testing.md", readDoc(t, "docs/maintainers/testing.md"), "An SSAS connection may take 5 seconds more to close")
+}
