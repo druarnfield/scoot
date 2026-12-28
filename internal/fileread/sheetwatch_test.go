@@ -17,7 +17,7 @@ import (
 
 func previewedSheets(t *testing.T, db *duck.DB, read fileread.Read, most int) fileread.SheetsPreview {
 	t.Helper()
-	p, err := read.PreviewSheets(context.Background(), db, most)
+	p, err := read.PreviewSheets(context.Background(), db, most, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

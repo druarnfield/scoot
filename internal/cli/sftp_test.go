@@ -18,9 +18,9 @@ func TestPlanSaysWhatItFetchedAndWhy(t *testing.T) {
 		sourceType string
 		fetched    engine.PlanFetched
 	}{
-		"3 data files (4,096 bytes) were fetched: 2 to compare their columns, 1 to see whether it changed. A plan reads no row and opens no other file, so it cannot show": {
+		"3 data files (4,096 bytes) were fetched: 2 to compare their columns, 1 to see whether it changed. A plan reads no row into a table and opens no other file, so it cannot show": {
 			"sftp", engine.PlanFetched{Files: 3, Bytes: 4096, Compared: 2, Hashed: 1}},
-		"1 data file (4,096 bytes) was fetched to see whether it changed: a plan reads no row and opens no other file, so it cannot show": {
+		"1 data file (4,096 bytes) was fetched to see whether it changed: a plan reads no row into a table and opens no other file, so it cannot show": {
 			"sftp", engine.PlanFetched{Files: 1, Bytes: 4096, Hashed: 1}},
 		"1 data file (4,096 bytes) was read to see whether it changed: a plan reads no row": {
 			"local", engine.PlanFetched{Files: 1, Bytes: 4096, Hashed: 1}},

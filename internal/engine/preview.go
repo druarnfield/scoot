@@ -16,6 +16,10 @@ type PreviewRequest struct {
 	// for every one: of a workbook, how many rows of data are shown with
 	// their values. The whole file is read whatever is shown.
 	MaxRecords int64 `json:"max_records"`
+	// LastRecords is how many of the last rows of data of each sheet of a
+	// workbook are shown with their values too, beside the first MaxRecords;
+	// 0 for none. It says nothing of any other format.
+	LastRecords int64 `json:"last_records"`
 }
 
 // PreviewResult is what a pipeline would read from one of its data files,
@@ -40,7 +44,7 @@ type PreviewResult struct {
 	// be read to its end.
 	Records *PreviewRecords `json:"records"`
 	// Sheets are the sheets of a workbook the pipeline reads, each row by
-	// row, as far as the read got; nil for any other format. Undeclared says
+	// row, as far as the read got; empty for any other format. Undeclared says
 	// the pipeline declares no columns yet: its sheets' rows are then shown
 	// as the workbook stores them, and Columns is empty.
 	Sheets     []PreviewSheet `json:"sheets"`
@@ -58,8 +62,8 @@ const (
 	PreviewFromFileName  = "file_name"
 	PreviewFromRowNumber = "row_number"
 	PreviewFromSheetName = "sheet_name"
-	// PreviewFromSheetPart is a name part of a workbook's sheet pattern.
-	PreviewFromSheetPart = "sheet_part"
+	// PreviewFromSheetNamePart is a name part of a workbook's sheet pattern.
+	PreviewFromSheetNamePart = "sheet_name_part"
 )
 
 // PreviewColumn is one column a pipeline loads, against its data file.
@@ -130,9 +134,9 @@ type PreviewValue struct {
 	// TimeDropped that a date's time, other than midnight, was dropped.
 	Rounded     bool `json:"rounded"`
 	TimeDropped bool `json:"time_dropped"`
-	// Unfit says why the value does not fit its type, in the words of a run's
+	// Misfit says why the value does not fit its type, in the words of a run's
 	// report; empty when it fits.
-	Unfit string `json:"unfit"`
+	Misfit string `json:"misfit"`
 }
 
 // PreviewSheetValue is one value of a row of data of a sheet beside what it
@@ -155,9 +159,9 @@ type PreviewSheetValue struct {
 	// format shows by the settings of whoever opens the workbook.
 	DateAsNumber bool `json:"date_as_number"`
 	ViewerFormat bool `json:"viewer_format"`
-	// Unfit says why the value does not fit its type, in the words of a run's
+	// Misfit says why the value does not fit its type, in the words of a run's
 	// report; empty when it fits.
-	Unfit string `json:"unfit"`
+	Misfit string `json:"misfit"`
 }
 
 // What became of a row of a sheet: PreviewRow.What.
@@ -284,12 +288,15 @@ type PreviewRow struct {
 	Text string `json:"text"`
 	// Hidden says the row is hidden in the workbook.
 	Hidden bool `json:"hidden"`
-	// Values are a row of data's values, one for each column of the data
-	// the pipeline loads; nil for a row of data past those shown, and for
-	// any other row.
-	Values []PreviewSheetValue `json:"values"`
+	// ValuesShown says the row is a row of data shown with its values.
+	// Values are then its values, one for each column of the data the
+	// pipeline loads; empty for a row of data that is not among those
+	// shown, and for any other row.
+	ValuesShown bool                `json:"values_shown"`
+	Values      []PreviewSheetValue `json:"values"`
 	// Cells are the cells of a row that is neither data nor blank, as the
-	// workbook stores them: of the first row of a run.
+	// workbook stores them: of the first row of a run. Empty for any other
+	// row.
 	Cells []PreviewCell `json:"cells"`
 }
 

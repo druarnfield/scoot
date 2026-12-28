@@ -15,10 +15,13 @@ type grid struct {
 	within Cells
 	// last is the last row that holds a cell.
 	last int
+	// key is the run's rule for a header's key: a header whose key is empty
+	// is no header to a run.
+	key func(string) string
 }
 
-func newGrid(sheet *Sheet) *grid {
-	g := &grid{sheet: sheet, cells: map[int]map[int]*Cell{}, within: Cells{Row1: 1, Col1: 1, Row2: filepattern.MaxRow, Col2: filepattern.MaxColumn}}
+func newGrid(sheet *Sheet, key func(string) string) *grid {
+	g := &grid{key: key, sheet: sheet, cells: map[int]map[int]*Cell{}, within: Cells{Row1: 1, Col1: 1, Row2: filepattern.MaxRow, Col2: filepattern.MaxColumn}}
 	for i := range sheet.Rows {
 		row := &sheet.Rows[i]
 		at := map[int]*Cell{}
@@ -72,14 +75,14 @@ func (g *grid) columns(row int) []int {
 	return out
 }
 
-// headText is what a header cell reads, as the run's read has it: a text or
-// a number as shown, each run of spaces and line breaks one space.
+// headText is what a header cell reads, which is the run's own reading of
+// it: the format reader fills it in.
 func (g *grid) headText(row, col int) string {
 	cell := g.at(row, col)
-	if cell == nil || cell.Kind != Text && cell.Kind != Number {
+	if cell == nil {
 		return ""
 	}
-	return strings.Join(strings.Fields(cell.Shown), " ")
+	return cell.Head
 }
 
 // merged is the merged cell that covers a cell; nil where none does.
@@ -126,7 +129,10 @@ func (g *grid) headers(top, depth int) map[int]string {
 	}
 	out := map[int]string{}
 	for col, texts := range parts {
-		out[col] = strings.Join(texts, " / ")
+		// A header of nothing but what a run reads as _ is none to a run.
+		if text := strings.Join(texts, " / "); g.key(text) != "" {
+			out[col] = text
+		}
 	}
 	return out
 }

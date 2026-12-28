@@ -13,13 +13,17 @@ import (
 // 10): the sheets its excel block picks, and on each the cells that an Excel
 // table, a defined name or a range narrows the look to. A range says where
 // to look, not what is a row of data: the header is still found in it, and
-// its rows are still dropped by the block's rules.
+// its rows are still dropped by the block's rules. One row is no row of data
+// by the workbook's own word: an Excel table's totals row (excel_totals.go).
 
 // sheetPlace is one sheet a pipeline reads, by its place among the
 // workbook's sheets, and the cells looked in on it.
 type sheetPlace struct {
 	sheet int
 	cells filepattern.Range
+	// totals is how many rows at the foot of cells are the totals rows of
+	// an Excel table, which the workbook says; 0 for any other place.
+	totals int
 	// partNames are the name parts of the sheet pattern and parts the texts
 	// the sheet's name gives them.
 	partNames, parts []string
@@ -77,7 +81,10 @@ func excelTable(book *workbook.Book, name string) ([]sheetPlace, error) {
 		for _, table := range sheet.Tables {
 			if strings.EqualFold(table.Name, name) || strings.EqualFold(table.DisplayName, name) {
 				ref := table.Ref
-				return []sheetPlace{{sheet: at, cells: filepattern.Range{Row1: int(ref.Row1), Col1: int(ref.Col1), Row2: int(ref.Row2), Col2: int(ref.Col2)}}}, nil
+				return []sheetPlace{{
+					sheet: at, totals: max(table.TotalsRows, 0),
+					cells: filepattern.Range{Row1: int(ref.Row1), Col1: int(ref.Col1), Row2: int(ref.Row2), Col2: int(ref.Col2)},
+				}}, nil
 			}
 			has = append(has, fmt.Sprintf("%s on sheet %s", cmpOr(table.DisplayName, table.Name), strconv.Quote(sheet.Name)))
 		}

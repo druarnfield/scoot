@@ -73,8 +73,8 @@ type ExcelKeys struct {
 
 // Dropped is how many rows of a sheet table one rule dropped.
 type Dropped struct {
-	// Rule names the rule: RuleBlank, RuleRepeatedHeader, or a drop_rows
-	// text as RuleDropRows names it.
+	// Rule names the rule: RuleBlank, RuleRepeatedHeader, RuleTotalsRow, or
+	// a drop_rows text as RuleDropRows names it.
 	Rule string
 	Rows int64
 }
@@ -186,6 +186,11 @@ func openBook(file DataFile, password string) (*workbook.Book, *os.File, error) 
 		if errors.Is(err, workbook.ErrNoPassword) {
 			return nil, nil, fmt.Errorf("the data file %s could not be read: %w: excel.password declares one, as {env: NAME}", file.Name, err)
 		}
+		if errors.Is(err, workbook.ErrWrongPassword) {
+			// The value is never said, and what most often is wrong with one
+			// that looks right is.
+			return nil, nil, fmt.Errorf("the data file %s could not be read: %w: the value of excel.password's variable is used as it is, and a line break or a space at its end is part of it", file.Name, err)
+		}
 		return nil, nil, fmt.Errorf("the data file %s could not be read: %w", file.Name, err)
 	}
 	return book, f, nil
@@ -263,6 +268,8 @@ type sheetTable struct {
 	// header is.
 	bounds filepattern.Range
 	depth  int
+	// totals are the totals rows of the Excel table read (excel_totals.go).
+	totals totalsRows
 	// parts are the values of the read's row columns that are name parts of
 	// the sheet pattern, by the row column's place.
 	parts []string
@@ -324,7 +331,7 @@ func newSheetTable(r *excelReader, to *tablefunc.Batches, file string, sheet str
 		in:   fmt.Sprintf("the data file %s, sheet %s", file, strconv.Quote(sheet)),
 		kind: make([]int, n), col: make([]int32, n), over: make([]int, n), text: make([]textPattern, n), holds: make([]held, n),
 		cells: make([]*workbook.Cell, n), elapsed: map[*workbook.Format]bool{}, headingRule: -1,
-		shown: newShownAs(r.read.Block),
+		shown: newShownAs(r.read.Block), totals: totalsOf(place),
 	}
 	for i, c := range columns {
 		switch {
@@ -443,6 +450,8 @@ func (t *sheetTable) row(row *workbook.Row) error {
 		return t.above(row.N, cells)
 	case row.N&1023 == 0 && t.r.ctx.Err() != nil:
 		return context.Cause(t.r.ctx)
+	case t.totalsRow(row.N, cells):
+		return nil
 	}
 	return t.below(row.N, cells)
 }

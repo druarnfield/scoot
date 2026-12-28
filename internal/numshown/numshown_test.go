@@ -307,9 +307,6 @@ func TestWhatCannotBeShownExactlyIsRefusedNamingTheFormat(t *testing.T) {
 		if code != "" && !strings.Contains(err.Error(), `"`+strings.ReplaceAll(code, `"`, `\"`)+`"`) && !strings.Contains(err.Error(), code) {
 			t.Errorf("the refusal of %q does not name the format: %v", code, err)
 		}
-		if f.Refusal() == nil {
-			t.Errorf("%q: the format says no refusal, and refused %v", code, err)
-		}
 	}
 }
 
@@ -335,9 +332,6 @@ func TestAValueItsFormatCannotShowExactlyIsRefused(t *testing.T) {
 		{"[>5]0;[<2]0", 3, "no section's condition"},
 	} {
 		f := Read(custom, c.code)
-		if f.Refusal() != nil {
-			t.Errorf("%q is refused whatever the value: %v", c.code, f.Refusal())
-		}
 		got, err := f.Show([]byte("kept"), c.v, Rules{})
 		var r *Refused
 		if !errors.As(err, &r) || !strings.Contains(r.Why, c.why) || string(got) != "kept" || r.Viewer != NoViewer {

@@ -100,8 +100,9 @@ func unlocked(r io.ReaderAt, size int64, password string, limit uint64) ([]byte,
 
 // decrypt takes a whole encrypted workbook and gives the workbook
 // decrypted. An empty password is none declared: the fixed one under which
-// Excel encrypts a workbook that opens without a prompt is tried. The file's
-// bytes are left as they are.
+// Excel encrypts a workbook that opens without a prompt is tried, and it is
+// tried too after a declared password that does not open the workbook. The
+// file's bytes are left as they are.
 func decrypt(file []byte, password string) ([]byte, error) {
 	c, err := openCompoundFile(file)
 	if err != nil {
@@ -140,6 +141,11 @@ func decrypt(file []byte, password string) ([]byte, error) {
 		password = promptless
 	}
 	ok, err := how.unlock(utf16le(password))
+	if err == nil && !ok && given && password != promptless {
+		// A file set under one declared password may hold a workbook that
+		// opens without a prompt: the fixed password follows the declared.
+		ok, err = how.unlock(utf16le(promptless))
+	}
 	switch {
 	case err != nil:
 		return nil, err

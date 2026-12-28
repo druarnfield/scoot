@@ -16,7 +16,7 @@ Written by `TestADraftAndItsPreviewForEveryMessyWorkbook` (`internal/engine/loca
 | [`rebates-never-calculated.xlsx`](rebates-never-calculated.txt) | `rebates` | AS THE DECLARATION | a run through the draft would fail as one through the declaration does |
 | [`order-export-touched.xlsx`](order-export-touched.txt) | `export_touched` | WRONG, AND IT SAYS SO | the declaration gives its table, and a run through the draft would fail |
 | [`order-export-bad-cells.xlsx`](order-export-bad-cells.txt) | `export_bad_cells` | WRONG, AND IT SAYS SO | a run through the draft would fail, and not as one through the declaration does |
-| [`price-list-1904.xlsx`](price-list-1904.txt) | `price_list` | WRONG, WITHOUT SAYING SO | it reads 6 rows of data, and the table has 5 |
+| [`price-list-1904.xlsx`](price-list-1904.txt) | `price_list` | RIGHT | its preview is the expected table: 5 rows, every column |
 | [`price-list-1904.xlsx --sheet Rates`](price-list-1904.sheet-Rates.txt) | `freight_rates` | RIGHT | its preview is the expected table: 4 rows, every column |
 | [`payroll   (a pipeline with files: payroll-2026-10-protected.xlsx and excel.password)`](payroll-2026-10-protected.txt) | `payroll` | RIGHT | its preview is the expected table: 5 rows, every column |
 | [`payroll_agile   (a pipeline with files: payroll-2026-10-protected-agile.xlsx and excel.password)`](payroll-2026-10-protected-agile.txt) | `payroll_agile` | RIGHT | its preview is the expected table: 5 rows, every column |
@@ -30,10 +30,10 @@ Written by `TestADraftAndItsPreviewForEveryMessyWorkbook` (`internal/engine/loca
 | [`operations-dashboard-week-45.xlsx --range G:J`](operations-dashboard-week-45.range-G-J.txt) | `incidents` | RIGHT | its preview is the expected table: 6 rows, every column |
 | [`operations-dashboard-week-45.xlsx --range B15:D28`](operations-dashboard-week-45.range-B15-D28.txt) | `carriers` | RIGHT | its preview is the expected table: 6 rows, every column |
 
-- RIGHT: 9
+- RIGHT: 10
 - AS THE DECLARATION: 5
 - WRONG, AND IT SAYS SO: 5
-- WRONG, WITHOUT SAYING SO: 5
+- WRONG, WITHOUT SAYING SO: 4
 - NOT COMPARED: 1
 
 25 drafts of 21 workbooks, set against 24 declarations.

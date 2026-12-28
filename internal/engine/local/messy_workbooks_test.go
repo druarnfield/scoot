@@ -159,10 +159,10 @@ func messyPipelines() []messyPipeline {
 				`order-export-bad-cells.xlsx, sheet "Export", F8: "forty" is not a number`,
 			}},
 
-		// The Excel table has a totals row, which is a row like any other.
-		{name: "price_list", workbook: "price-list-1904.xlsx", excel: "  excel_table: PriceList\n  every_row_has: [sku, description]\n  drop_rows: [Items]\n",
+		// The Excel table has a totals row, which is left out unasked.
+		{name: "price_list", workbook: "price-list-1904.xlsx", excel: "  excel_table: PriceList\n  every_row_has: [sku, description]\n",
 			columns:  []string{"sku: nvarchar(10)", "description: nvarchar(60)", "price: float", "effective_from: date"},
-			expected: "price-list-1904.price-list.expected.csv", rows: 5, dropped: "blank 0, repeated_header 0, drop_rows: Items 1"},
+			expected: "price-list-1904.price-list.expected.csv", rows: 5, dropped: "blank 0, repeated_header 0, totals_row 1"},
 		// The named range ends where the table does: nothing says where it ends.
 		{name: "freight_rates", workbook: "price-list-1904.xlsx", excel: "  named_range: FreightRates\n  every_row_has: [zone, rate]\n",
 			columns:  []string{"zone: nvarchar(5)", "up_to_kg: int", "rate: float"},

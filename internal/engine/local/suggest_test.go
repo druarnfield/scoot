@@ -254,9 +254,9 @@ func TestSuggestOpensAnEncryptedWorkbookWithThePasswordItsPipelineDeclares(t *te
 		t.Errorf("with the password's variable unset: %v", err)
 	}
 	// By its path there is no pipeline to declare a password, and the
-	// refusal says where one is declared.
+	// refusal says how one is given.
 	_, err = suggester(vars).Suggest(context.Background(), engine.SuggestRequest{Of: filepath.Join(s.root, "payroll-2026-10.xlsx")})
-	if errorCode(err) != engine.CodeSuggestRefused || !strings.Contains(err.Error(), "the workbook is encrypted") || !strings.Contains(err.Error(), "scoot suggest PIPELINE") {
+	if errorCode(err) != engine.CodeSuggestRefused || !strings.Contains(err.Error(), "the workbook is encrypted") || !strings.Contains(err.Error(), "--password-env NAME") {
 		t.Errorf("an encrypted workbook by its path: %v", err)
 	}
 }

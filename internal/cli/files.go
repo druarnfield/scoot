@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"strings"
@@ -75,7 +74,7 @@ func (a App) filesCommand(ctx context.Context, args []string) (int, error) {
 			return 0, err
 		}
 		if out = filesListText(result, len(files) > 0); format == formatJSON {
-			doc, err := json.Marshal(result)
+			doc, err := engine.Document(result)
 			if err != nil {
 				return 0, err
 			}

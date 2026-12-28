@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -46,6 +47,12 @@ type drafting struct {
 // nothing of a sheet: what the workbook is found and opened by.
 func (d drafting) pipelineText() string {
 	text := fmt.Sprintf("source: %s\nfiles: %s\nformat: excel\ntarget: %s\nstrategy: %s\n", d.written.Source, strconv.Quote(d.written.Files), d.written.Target, d.written.Strategy)
+	for i, except := range d.written.Except {
+		if i == 0 {
+			text += "except:\n"
+		}
+		text += "  - " + strconv.Quote(except) + "\n"
+	}
 	if d.written.PasswordVar != "" {
 		text += "excel:\n  password: {env: " + d.written.PasswordVar + "}\n"
 	}
@@ -81,9 +88,18 @@ func isWorkbookPath(of string) bool {
 	return filepath.Ext(of) != "" || strings.ContainsAny(of, `/\`)
 }
 
+// variableName is the name of an environment variable, as a project's files
+// take one.
+var variableName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
 // ofWorkbook is the drafting of a workbook given by its path: a project held
-// in memory whose one source is the workbook's folder.
-func ofWorkbook(of string) (drafting, error) {
+// in memory whose one source is the workbook's folder. passwordVar names the
+// variable of its password, where it is encrypted.
+func ofWorkbook(of, passwordVar string) (drafting, error) {
+	if passwordVar != "" && !variableName.MatchString(passwordVar) {
+		// Not said back: a password given in a variable's place is a secret.
+		return drafting{}, suggestRefused("--password-env takes the name of an environment variable that holds the workbook's password, and not the password: letters, digits and _, not beginning with a digit")
+	}
 	path, err := filepath.Abs(of)
 	if err != nil {
 		return drafting{}, suggestRefused("%s is no path of a file: %v", of, err)
@@ -100,12 +116,12 @@ func ofWorkbook(of string) (drafting, error) {
 			project.SourcesDir + "/" + draftSource + ".yaml": "type: local\nroot: " + strconv.Quote(filepath.Dir(path)) + "\n",
 		},
 		path: project.PipelinesDir + "/" + draftPipeline + ".yaml", name: draftPipeline,
-		written: suggest.Written{Files: filepath.Base(path), Source: draftSource, Target: "dbo." + draftPipeline, Strategy: draftStrategy},
+		written: suggest.Written{Files: filepath.Base(path), PasswordVar: passwordVar, Source: draftSource, Target: "dbo." + draftPipeline, Strategy: draftStrategy},
 	}, nil
 }
 
 // ofPipeline is the drafting of a pipeline of a project: its source, its
-// pattern and its password, whatever else its file declares or lacks.
+// pattern, what it leaves out and its password, whatever else its file declares or lacks.
 func (e *Engine) ofPipeline(req engine.SuggestRequest) (drafting, error) {
 	loaded, err := project.Load(req.ProjectDir)
 	if err != nil {
@@ -127,6 +143,8 @@ func (e *Engine) ofPipeline(req engine.SuggestRequest) (drafting, error) {
 		return drafting{}, suggestRefused("the pipeline %s reads no data file: suggest drafts the declaration of a workbook, from a pipeline with a source, files and format: excel", named.Name)
 	case named.File.Format != project.FormatExcel:
 		return drafting{}, suggestRefused("the pipeline %s reads %s files: suggest drafts the declaration of a workbook, from a pipeline with format: excel", named.Name, named.File.Format)
+	case req.PasswordEnv != "":
+		return drafting{}, suggestRefused("--password-env is for a workbook given by its path: the pipeline %s declares its own password, as excel.password: {env: NAME}", named.Name)
 	}
 	target := named.File.Target
 	if _, err := project.ParseTarget(target); err != nil {
@@ -134,7 +152,7 @@ func (e *Engine) ofPipeline(req engine.SuggestRequest) (drafting, error) {
 	}
 	return drafting{
 		dir: req.ProjectDir, path: named.Path, name: named.Name,
-		written: suggest.Written{Files: named.File.Files, PasswordVar: named.WorkbookPasswordVar(), Source: named.File.Source, Target: target, Strategy: draftStrategy},
+		written: suggest.Written{Files: named.File.Files, Except: named.File.Except, PasswordVar: named.WorkbookPasswordVar(), Source: named.File.Source, Target: target, Strategy: draftStrategy},
 	}, nil
 }
 
@@ -157,7 +175,7 @@ func (e *Engine) Suggest(ctx context.Context, req engine.SuggestRequest) (result
 	}
 	var d drafting
 	if isWorkbookPath(req.Of) {
-		d, err = ofWorkbook(req.Of)
+		d, err = ofWorkbook(req.Of, req.PasswordEnv)
 	} else {
 		d, err = e.ofPipeline(req)
 	}
@@ -206,9 +224,9 @@ func (e *Engine) Suggest(ctx context.Context, req engine.SuggestRequest) (result
 		return engine.SuggestResult{}, ctx.Err()
 	case errors.As(err, &refused):
 		return engine.SuggestResult{}, suggestRefused("%s", refused.Why)
-	case err != nil && d.dir == "" && strings.Contains(err.Error(), "excel.password declares one"):
+	case d.dir == "" && extract.NoWorkbookPassword(err):
 		// The reader's words, and how a password is given to a draft.
-		return engine.SuggestResult{}, suggestRefused("%v. Write a pipeline file with its source, files, format: excel and that key, and run scoot suggest PIPELINE", err)
+		return engine.SuggestResult{}, suggestRefused("%v. For a workbook given by its path, name the environment variable that holds its password: --password-env NAME", err)
 	case err != nil:
 		return engine.SuggestResult{}, suggestRefused("%v", err)
 	}
@@ -230,7 +248,7 @@ func (e *Engine) Suggest(ctx context.Context, req engine.SuggestRequest) (result
 	if len(result.Unread) > 0 || pipeline == nil {
 		return result, nil
 	}
-	preview, err := previewOf(ctx, conn, pipeline, src.Name, engine.PreviewRequest{File: drafted.File, MaxRecords: req.MaxRecords})
+	preview, err := previewOf(ctx, conn, pipeline, src.Name, engine.PreviewRequest{File: drafted.File, MaxRecords: req.MaxRecords, LastRecords: req.LastRecords})
 	if err != nil {
 		return engine.SuggestResult{}, err
 	}
