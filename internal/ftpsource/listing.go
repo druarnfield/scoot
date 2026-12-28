@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"github.com/druarnfield/scoot/internal/filesource"
 	"net/textproto"
 	"path"
 	"regexp"
@@ -33,7 +34,8 @@ type entry struct {
 }
 
 // read lists one folder, by its name under the root. A folder under the root
-// that is not there is empty; the root has to be there.
+// that is not there, or is a file, is filesource.ErrNoFolder, which only the
+// folder a listing begins at fails for; the root has to be there.
 //
 // It goes into the folder and lists where it is: a server that is asked to
 // list a folder that is not there may answer with an empty listing, and may
@@ -53,6 +55,10 @@ func (d *Driver) read(folder string) ([]entry, error) {
 		// not be read. The folder it would be in says which.
 		within, name := path.Split(folder)
 		entries, above := d.read(strings.TrimSuffix(within, "/"))
+		gone := filesource.NoFolder(folder, "under the root "+d.cfg.Root+" on "+d.cfg.Host)
+		if errors.Is(above, filesource.ErrNoFolder) {
+			return nil, gone
+		}
 		if above != nil {
 			return nil, above
 		}
@@ -61,7 +67,7 @@ func (d *Driver) read(folder string) ([]entry, error) {
 				return nil, fmt.Errorf("%s cannot be listed: %s", called, d.answer(err))
 			}
 		}
-		return nil, nil
+		return nil, gone
 	case err != nil:
 		return nil, d.failure(called+" cannot be listed", err)
 	}

@@ -415,6 +415,7 @@ func TestAnAppendWithNoMatchingFileCreatesNoTargetAndNoList(t *testing.T) {
 	f := testdb.New(t)
 	s := newDrop(t, f, "in/orders-*.csv", "append")
 	writeIn(t, s.dir, map[string]string{"pipelines/orders.yaml": "source: share\nfiles: in/orders-*.csv\nformat: csv\nno_files: ok\ntarget: " + f.Table("orders") + "\nstrategy: append\n" + ordersColumns})
+	s.put(t, "in/notes.txt", "no data file\n")
 	result, evs := s.run(t)
 	loaded(t, result)
 	if exists(t, f, "orders") {

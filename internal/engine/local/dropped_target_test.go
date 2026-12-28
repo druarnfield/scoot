@@ -104,6 +104,7 @@ func TestAFileAcceptedBeforeTheFirstRunIsStillLeftOutOfIt(t *testing.T) {
 	f := testdb.New(t)
 	s := newDrop(t, f, "in/orders-*.csv", "append")
 	// A run makes scoot's records, whatever becomes of its pipeline.
+	s.put(t, "in/returns-1.csv", mondayOrders)
 	fileRunFailed(t, first(s.run(t)), engine.BlockNoMatchingFile)
 	s.put(t, "in/orders-1.csv", mondayOrders)
 	s.put(t, "in/orders-2.csv", tuesdayOrders)

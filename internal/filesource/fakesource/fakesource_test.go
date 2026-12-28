@@ -22,5 +22,5 @@ func TestTheFakePassesTheSuiteOfTheKinds(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = driver.Close() })
 		return driver
-	})
+	}, drivertest.NoFolders{})
 }
