@@ -1,0 +1,38 @@
+scoot suggest price-list-1904.xlsx --sheet Rates
+Asked for so because the first draft names the sheet: Other sheets look like tables too: Rates.
+
+RIGHT: its preview is the expected table: 4 rows, every column
+
+---- The declaration the tests hold (freight_rates, messy_workbooks_test.go), which gives price-list-1904.freight-rates.expected.csv: 4 rows
+excel:
+  named_range: FreightRates
+  every_row_has: [zone, rate]
+columns:
+  zone: nvarchar(5)
+  up_to_kg: int
+  rate: float
+
+---- The draft
+# A draft by scoot suggest from price-list-1904.xlsx, sheet "Rates".
+# Every line is a guess, made once: check it against the preview below.
+source:
+files: price-list-1904.xlsx
+format: excel
+excel:
+  named_range: FreightRates
+  every_row_has: [zone]  # filled on every row of data in this file
+columns:
+  zone: nvarchar(10)
+  up_to_kg: int
+  rate: float
+target:
+strategy:
+
+---- The draft's preview: what a pipeline run would read through it
+Sheet "Rates", within B4:D8: 4 rows of data read. Header: rows 4 to 4. Ended by: cells, after row 8.
+Rows dropped: blank 0, repeated_header 0.
+  ROW  zone  up_to_kg  rate
+  5    "A"   "5"       "6.2"
+  6    "A"   "25"      "11.4"
+  7    "B"   "5"       "8.9"
+  8    "B"   "25"      "17.25"

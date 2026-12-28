@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/druarnfield/scoot/internal/fileread"
+	"github.com/druarnfield/scoot/internal/suggest"
 )
 
 // The preview of one data file (file sources spec #394, section 22): its
@@ -86,6 +87,24 @@ func (l *listedFiles) sheets(ctx context.Context, name string, most int, declare
 		return read.StoredSheets(ctx, most)
 	}
 	return read.PreviewSheets(ctx, l.source.db, most)
+}
+
+// DraftBook reads one workbook of the listing for scoot suggest to guess
+// from: its sheets' cells, at most so many rows of each. Nothing is staged.
+func (q *SourceQuery) DraftBook(ctx context.Context, name string, most int) (suggest.Book, error) {
+	query, ok := q.opened.(*listedFiles)
+	if !ok {
+		return suggest.Book{}, errors.New("this source query reads no data files")
+	}
+	file, err := query.ofTheListing(name)
+	if err != nil {
+		return suggest.Book{}, err
+	}
+	read, err := query.readerOf(ctx, file)
+	if err != nil {
+		return suggest.Book{}, err
+	}
+	return read.DraftBook(ctx, most)
 }
 
 // NameColumns are the pipeline's file columns as one data file of the

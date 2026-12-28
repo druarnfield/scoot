@@ -1,0 +1,20 @@
+scoot suggest stock-count-really-html.xlsx
+
+AS THE DECLARATION: no draft: the workbook is refused in the words a run through the declaration fails in
+
+---- The declaration the tests hold (stock_html, messy_workbooks_test.go), through which a run fails: the data file stock-count-really-html.xlsx could not be read ... a web page
+excel:
+  sheet: Count
+  every_row_has: [bin, item]
+  drop_rows: [Total]
+  ends_at: Grand total
+columns:
+  aisle: {type: nvarchar(30), heading_in: bin, like: "Aisle *"}
+  bin: nvarchar(10)
+  item: nvarchar(60)
+  counted: int
+  system: int
+  difference: int
+
+---- The draft
+None: suggest_refused: the data file stock-count-really-html.xlsx could not be read: the workbook "stock-count-really-html.xlsx": not a workbook: it begins as a web page does

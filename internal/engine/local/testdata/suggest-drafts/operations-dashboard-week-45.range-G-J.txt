@@ -1,0 +1,42 @@
+scoot suggest operations-dashboard-week-45.xlsx --range G:J
+Asked for so because the other side of the empty column F.
+
+RIGHT: its preview is the expected table: 6 rows, every column
+
+---- The declaration the tests hold (incidents, messy_workbooks_test.go), which gives operations-dashboard-week-45.incidents.expected.csv: 6 rows
+excel:
+  range: G:J
+  every_row_has: [ref]
+columns:
+  ref: nvarchar(10)
+  raised: date
+  depot: nvarchar(20)
+  what_happened: nvarchar(60)
+
+---- The draft
+# A draft by scoot suggest from operations-dashboard-week-45.xlsx, sheet "Week 45".
+# Every line is a guess, made once: check it against the preview below.
+source:
+files: operations-dashboard-week-45.xlsx
+format: excel
+excel:
+  range: G:J
+  every_row_has: [ref]  # filled on every row of data in this file
+columns:
+  ref: nvarchar(20)
+  raised: date
+  depot: nvarchar(20)
+  what_happened: nvarchar(100)
+target:
+strategy:
+
+---- The draft's preview: what a pipeline run would read through it
+Sheet "Week 45", within G:J: 6 rows of data read. Header: rows 4 to 4. Ended by: sheet, after row 10.
+Rows dropped: blank 0, repeated_header 0.
+  ROW  ref         raised        depot           what_happened
+  5    "INC-0871"  "2026-10-29"  "Tarn Road"     "Dock leveller stuck half way"
+  6    "INC-0874"  "2026-11-02"  "Kelso Street"  "Scanner battery swelling"
+  7    "INC-0875"  "2026-11-03"  "Tarn Road"     "Pallet dropped, no injury"
+  8    "INC-0879"  "2026-11-04"  "Pier Nine"     "Gate left open overnight"
+  9    "INC-0880"  "2026-11-06"  "Kelso Street"  "Water under racking in aisle 4"
+  10   "INC-0882"  "2026-11-07"  "Kelso Street"  "Water under racking in aisle 4 again"

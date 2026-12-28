@@ -108,21 +108,81 @@ func PreviewFile(ctx context.Context, conn *extract.Connection, p *project.Pipel
 	case p.File.Format == project.FormatExcel && all:
 		return FilePreview{}, refused("only Parquet files are compared with each other: each workbook's sheet table is found by its own header, so name the one to preview")
 	}
-	query, err := conn.Open(ctx, queryOf(p), extract.Options{Once: true})
+	query, out, fromName, err := pickFile(ctx, conn, p, named, "preview")
 	if err != nil {
-		return FilePreview{}, refused("the data files %s could not be listed on the source %s: %v", p.File.Files, p.File.Source, err)
+		return FilePreview{}, err
 	}
 	defer query.Close()
+	if p.File.Format == project.FormatCSV {
+		records, err := query.FileRecords(ctx, out.File, most)
+		if err != nil {
+			return FilePreview{}, err
+		}
+		out.asRecords(p, records)
+		out.fileColumns(p, fromName)
+		return out, nil
+	}
+	if p.File.Format == project.FormatExcel {
+		if err := out.asSheets(ctx, p, query, out.File, most); err != nil {
+			return FilePreview{}, err
+		}
+		out.fileColumns(p, fromName)
+		return out, nil
+	}
+	footer, err := query.FileFooter(ctx, out.File)
+	if err != nil {
+		// The file's name is shown all the same.
+		out.Problems = append(out.Problems, err.Error())
+		out.unread(p)
+		out.fileColumns(p, fromName)
+		return out, nil
+	}
+	out.against(p, footer)
+	out.fileColumns(p, fromName)
+	if all {
+		listing := query.Files()
+		names := make([]string, len(listing.FileSet))
+		for i, file := range listing.FileSet {
+			names[i] = file.Name
+		}
+		compared, err := query.CompareFiles(ctx, names)
+		if err != nil {
+			return FilePreview{}, err
+		}
+		out.Compared = &compared
+	}
+	return out, nil
+}
+
+// pickFile lists a pipeline's data files and picks the one to show: the one
+// named, or with no name the newest that matches. It gives the opened query,
+// which its caller closes, the preview as far as the listing fills it, and
+// what the file's name gives the pipeline's file columns. to says what is
+// done with the file, for the refusal of a pattern that matches none.
+func pickFile(ctx context.Context, conn *extract.Connection, p *project.Pipeline, named, to string) (*extract.SourceQuery, FilePreview, []extract.NameColumn, error) {
+	query, err := conn.Open(ctx, queryOf(p), extract.Options{Once: true})
+	if err != nil {
+		return nil, FilePreview{}, nil, refused("the data files %s could not be listed on the source %s: %v", p.File.Files, p.File.Source, err)
+	}
+	out, fromName, err := pickListed(query, p, named, to)
+	if err != nil {
+		query.Close()
+		return nil, FilePreview{}, nil, err
+	}
+	return query, out, fromName, nil
+}
+
+func pickListed(query *extract.SourceQuery, p *project.Pipeline, named, to string) (FilePreview, []extract.NameColumn, error) {
 	listing := query.Files()
 	if listing == nil {
-		return FilePreview{}, refused("the source %s lists no data file", p.File.Source)
+		return FilePreview{}, nil, refused("the source %s lists no data file", p.File.Source)
 	}
 	misnamed := plan.NameProblems(p.File.Source, *filesOf(p, listing))
 	switch {
 	case len(listing.FileSet) == 0 && len(misnamed) > 0:
-		return FilePreview{}, refused("%s", strings.Join(misnamed, "; "))
+		return FilePreview{}, nil, refused("%s", strings.Join(misnamed, "; "))
 	case len(listing.FileSet) == 0:
-		return FilePreview{}, refused("no data file matches %s on the source %s, so there is none to preview", p.File.Files, p.File.Source)
+		return FilePreview{}, nil, refused("no data file matches %s on the source %s, so there is none to %s", p.File.Files, p.File.Source, to)
 	}
 	out := FilePreview{Matched: listing.Matched, Problems: misnamed}
 	// The newest by its modified time, and of two as new the later name.
@@ -136,52 +196,12 @@ func PreviewFile(ctx context.Context, conn *extract.Connection, p *project.Pipel
 		}
 	}
 	if named != "" && shown.Name != named {
-		return FilePreview{}, refused("%s is not a data file that matches %s on the source %s: give a name as scoot lists it under the root, such as %s",
+		return FilePreview{}, nil, refused("%s is not a data file that matches %s on the source %s: give a name as scoot lists it under the root, such as %s",
 			named, p.File.Files, p.File.Source, listing.FileSet[0].Name)
 	}
 	out.File = shown.Name
 	fromName, err := query.NameColumns(shown.Name)
-	if err != nil {
-		return FilePreview{}, err
-	}
-	if p.File.Format == project.FormatCSV {
-		records, err := query.FileRecords(ctx, shown.Name, most)
-		if err != nil {
-			return FilePreview{}, err
-		}
-		out.asRecords(p, records)
-		out.fileColumns(p, fromName)
-		return out, nil
-	}
-	if p.File.Format == project.FormatExcel {
-		if err := out.asSheets(ctx, p, query, shown.Name, most); err != nil {
-			return FilePreview{}, err
-		}
-		out.fileColumns(p, fromName)
-		return out, nil
-	}
-	footer, err := query.FileFooter(ctx, shown.Name)
-	if err != nil {
-		// The file's name is shown all the same.
-		out.Problems = append(out.Problems, err.Error())
-		out.unread(p)
-		out.fileColumns(p, fromName)
-		return out, nil
-	}
-	out.against(p, footer)
-	out.fileColumns(p, fromName)
-	if all {
-		names := make([]string, len(listing.FileSet))
-		for i, file := range listing.FileSet {
-			names[i] = file.Name
-		}
-		compared, err := query.CompareFiles(ctx, names)
-		if err != nil {
-			return FilePreview{}, err
-		}
-		out.Compared = &compared
-	}
-	return out, nil
+	return out, fromName, err
 }
 
 // declaredColumn is a column of the data as the pipeline declares it.

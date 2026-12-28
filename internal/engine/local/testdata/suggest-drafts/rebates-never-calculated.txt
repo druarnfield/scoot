@@ -1,0 +1,37 @@
+scoot suggest rebates-never-calculated.xlsx
+
+AS THE DECLARATION: a run through the draft would fail as one through the declaration does
+
+---- The declaration the tests hold (rebates, messy_workbooks_test.go), through which a run fails: 2 values of the data file rebates-never-calculated.xlsx do not fit the types its columns declare ... rebates-never-calculated.xlsx, sheet "Rebates", D2: the cell's formula has no saved value: open the workbook in Excel and save it
+excel:
+  every_row_has: [customer]
+columns:
+  customer: nvarchar(60)
+  sales: float
+  rate: float
+  rebate: float
+
+---- The draft
+# A draft by scoot suggest from rebates-never-calculated.xlsx, sheet "Rebates".
+# Every line is a guess, made once: check it against the preview below.
+source:
+files: rebates-never-calculated.xlsx
+format: excel
+excel:
+  every_row_has: [customer]  # filled on every row of data in this file
+columns:
+  customer: nvarchar(30)
+  sales: float
+  rate: float
+  rebate: nvarchar(10)  # empty in this file
+target:
+strategy:
+
+---- The draft's preview: what a pipeline run would read through it
+Sheet "Rebates": 2 rows of data read. Header: rows 1 to 1. Ended by: sheet, after row 3.
+Rows dropped: blank 0, repeated_header 0.
+  ROW  customer            sales     rate     rebate
+  2    "Quill & Sons"      "18400"   "0.02"   DOES NOT FIT
+  3    "Bramble Hardware"  "9120.5"  "0.015"  DOES NOT FIT
+A run would fail:
+  2 values of the data file rebates-never-calculated.xlsx do not fit the types its columns declare. rebate: 2 values do not fit nvarchar(10). rebates-never-calculated.xlsx, sheet "Rebates", D2: the cell's formula has no saved value: open the workbook in Excel and save it. rebates-never-calculated.xlsx, sheet "Rebates", D3: the cell's formula has no saved value: open the workbook in Excel and save it.

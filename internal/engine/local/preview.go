@@ -83,6 +83,11 @@ func (e *Engine) Preview(ctx context.Context, req engine.PreviewRequest) (result
 		return engine.PreviewResult{}, engine.Errorf(engine.CodePreviewRefused, "the source %s could not be connected to: %v", src.Name, err)
 	}
 	defer conn.Close()
+	return previewOf(ctx, conn, pipeline, src.Name, req)
+}
+
+// previewOf previews one data file of a pipeline over a connected source.
+func previewOf(ctx context.Context, conn *extract.Connection, pipeline *project.Pipeline, source string, req engine.PreviewRequest) (engine.PreviewResult, error) {
 	most := -1
 	if req.MaxRecords > 0 {
 		most = int(req.MaxRecords)
@@ -98,13 +103,17 @@ func (e *Engine) Preview(ctx context.Context, req engine.PreviewRequest) (result
 		// A file that cannot be read is what a run would fail on, and a
 		// preview that shows nothing else.
 		return engine.PreviewResult{
-			Pipeline: pipeline.Name, Source: src.Name, Format: pipeline.File.Format, File: req.File,
+			Pipeline: pipeline.Name, Source: source, Format: pipeline.File.Format, File: req.File,
 			Columns: []engine.PreviewColumn{}, NotLoaded: []engine.PreviewFileColumn{}, Problems: []string{err.Error()},
 		}, nil
 	}
+	return previewResult(pipeline, source, shown), nil
+}
 
-	result = engine.PreviewResult{
-		Pipeline: pipeline.Name, Source: src.Name, Format: pipeline.File.Format, Matched: int64(shown.Matched), File: shown.File,
+// previewResult is a file's preview as the engine gives it.
+func previewResult(pipeline *project.Pipeline, source string, shown pipelinerun.FilePreview) engine.PreviewResult {
+	result := engine.PreviewResult{
+		Pipeline: pipeline.Name, Source: source, Format: pipeline.File.Format, Matched: int64(shown.Matched), File: shown.File,
 		Columns: []engine.PreviewColumn{}, NotLoaded: []engine.PreviewFileColumn{}, Problems: append([]string{}, shown.Problems...),
 	}
 	text := func(s string) *string {
@@ -156,7 +165,7 @@ func (e *Engine) Preview(ctx context.Context, req engine.PreviewRequest) (result
 			result.Compared.Differ = &engine.PreviewDifference{Column: d.Column, One: d.One, OneType: d.OneType, Other: d.Other, OtherType: text(d.OtherType)}
 		}
 	}
-	return result, nil
+	return result
 }
 
 // previewSheet is one sheet of a workbook's preview as the engine gives it.
