@@ -109,7 +109,7 @@ func planFilesRead(pipelines []engine.PipelinePlan) string {
 		if hashed > 0 {
 			why = append(why, "to see whether it changed")
 		}
-		said = fmt.Sprintf("1 data file (%s) was %s %s: a plan reads no row and opens no other file, so %s", numtext.Count(size, "byte"), did, strings.Join(why, " and "), cannot)
+		said = fmt.Sprintf("1 data file (%s) was %s %s: a plan reads no row into a table and opens no other file, so %s", numtext.Count(size, "byte"), did, strings.Join(why, " and "), cannot)
 	default:
 		var why []string
 		if compared > 0 {
@@ -121,7 +121,7 @@ func planFilesRead(pipelines []engine.PipelinePlan) string {
 		case hashed > 1:
 			why = append(why, numtext.Grouped(hashed)+" to see whether they changed")
 		}
-		said = fmt.Sprintf("%s (%s) were %s: %s. A plan reads no row and opens no other file, so %s",
+		said = fmt.Sprintf("%s (%s) were %s: %s. A plan reads no row into a table and opens no other file, so %s",
 			numtext.Count(read, "data file"), numtext.Count(size, "byte"), did, strings.Join(why, ", "), cannot)
 	}
 	if appends {
