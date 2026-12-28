@@ -46,7 +46,7 @@ type (
 // previewer is an opened source query one of whose files can be previewed.
 type previewer interface {
 	records(ctx context.Context, name string, most int) (FileRecords, error)
-	sheets(ctx context.Context, name string, most int, declared bool) (FileSheets, error)
+	sheets(ctx context.Context, name string, most, last int, declared bool) (FileSheets, error)
 	nameColumns(name string) ([]NameColumn, error)
 }
 
@@ -63,18 +63,19 @@ func (q *SourceQuery) FileRecords(ctx context.Context, name string, most int) (F
 
 // FileSheets reads one workbook of the listing as a run would and says what
 // became of each row of the sheets the pipeline reads, with the values of at
-// most so many rows of data, or of all when most is negative. Where the
+// most so many rows of data, or of all when most is negative, and of the last
+// so many of each sheet. Where the
 // pipeline declares no columns yet, declared is false, and the sheets' cells
 // are shown as the workbook stores them. Nothing of it is staged for a load.
-func (q *SourceQuery) FileSheets(ctx context.Context, name string, most int, declared bool) (FileSheets, error) {
+func (q *SourceQuery) FileSheets(ctx context.Context, name string, most, last int, declared bool) (FileSheets, error) {
 	query, ok := q.opened.(previewer)
 	if !ok {
 		return FileSheets{}, errors.New("this source query reads no data files")
 	}
-	return query.sheets(ctx, name, most, declared)
+	return query.sheets(ctx, name, most, last, declared)
 }
 
-func (l *listedFiles) sheets(ctx context.Context, name string, most int, declared bool) (FileSheets, error) {
+func (l *listedFiles) sheets(ctx context.Context, name string, most, last int, declared bool) (FileSheets, error) {
 	file, err := l.ofTheListing(name)
 	if err != nil {
 		return FileSheets{}, err
@@ -86,7 +87,7 @@ func (l *listedFiles) sheets(ctx context.Context, name string, most int, declare
 	if !declared {
 		return read.StoredSheets(ctx, most)
 	}
-	return read.PreviewSheets(ctx, l.source.db, most)
+	return read.PreviewSheets(ctx, l.source.db, most, last)
 }
 
 // DraftBook reads one workbook of the listing for scoot suggest to guess
@@ -167,3 +168,7 @@ func (l *listedFiles) nameColumns(name string) ([]NameColumn, error) {
 	}
 	return out, nil
 }
+
+// NoWorkbookPassword says a failure is an encrypted workbook for which no
+// password is declared.
+func NoWorkbookPassword(err error) bool { return fileread.NoPassword(err) }

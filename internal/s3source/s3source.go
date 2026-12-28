@@ -460,7 +460,7 @@ func (d *Driver) unanswered(err error) *Error {
 		return failed(PartCertificate, err, "%s is signed by no authority among %s; give the CA that signed it as certificate", checking, from)
 	case errors.As(err, &invalid), errors.As(err, &verify):
 		return failed(PartCertificate, err, "%s was not accepted: %s", checking, innermost(err))
-	case errors.As(err, &record), strings.Contains(err.Error(), "server gave HTTP response to HTTPS client"):
+	case errors.As(err, &record), errors.Is(err, http.ErrSchemeMismatch):
 		return failed(PartReach, err, "%s answered, and not with TLS: an endpoint that is not encrypted is written http://", d.store())
 	case errors.As(err, &alert):
 		return failed(PartCertificate, err, "%s ended the TLS handshake: %s; tls_min sets the lowest version scoot offers", d.store(), innermost(err))

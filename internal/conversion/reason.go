@@ -235,6 +235,16 @@ func (c *Column) Report(name string) string {
 // with the value, why, and the key that would have made it fit. It is empty
 // when there is none.
 func Report(name, typ string, m Misfits) string {
+	return report(name, typ, m, func(f Misfit) string { return ": " + f.String() })
+}
+
+// Places is Report without the values: how many did not fit, and the data
+// file and place of each of the first, with nothing a cell held.
+func Places(name, typ string, m Misfits) string {
+	return report(name, typ, m, func(Misfit) string { return "" })
+}
+
+func report(name, typ string, m Misfits, said func(Misfit) string) string {
 	if m.Count == 0 {
 		return ""
 	}
@@ -245,7 +255,7 @@ func Report(name, typ string, m Misfits) string {
 		fmt.Fprintf(&b, "%s: %d values do not fit %s.", name, m.Count, typ)
 	}
 	for _, f := range m.First {
-		fmt.Fprintf(&b, " %s, %s: %s.", f.File, f.Place, f)
+		fmt.Fprintf(&b, " %s, %s%s.", f.File, f.Place, said(f))
 	}
 	if more := m.Count - int64(len(m.First)); more > 0 {
 		fmt.Fprintf(&b, " And %d more.", more)

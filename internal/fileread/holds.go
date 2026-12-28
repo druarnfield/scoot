@@ -24,6 +24,9 @@ func (r Read) HoldsRow(ctx context.Context, db *duck.DB) (bool, error) {
 		return false, fmt.Errorf("%d data files were to be looked at for a row, and it is one at a time", len(r.Files))
 	}
 	if r.Format == Parquet {
+		if err := named(r.Files[0]); err != nil {
+			return false, err
+		}
 		var rows int64
 		statement := "SELECT count(*) FROM " + parquetRows(r.Files[0])
 		duck.Trace(ctx, statement)

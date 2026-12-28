@@ -330,7 +330,7 @@ func TestNoMatchingFileBlocksThePlanAndFailsTheRun(t *testing.T) {
 	s := newShare(t, f, "2026/orders.csv")
 	// Case counts, whatever the file system makes of it.
 	s.put(t, "2026/Orders.CSV", novemberOrders)
-	want := "no data file matches 2026/orders.csv on the source share: 1 name was listed under 2026/, and it does not match"
+	want := "no data file matches 2026/orders.csv on the source share: 1 name was listed under 2026/, and it does not match; 1 name fits only when case is ignored: 2026/Orders.CSV"
 
 	result, err := local.New(engine.Options{LookupEnv: env(s.vars)}).Plan(context.Background(), engine.PlanRequest{ProjectDir: s.dir})
 	if err != nil {

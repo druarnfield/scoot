@@ -81,7 +81,7 @@ type PipelinePlan struct {
 	Key []string `json:"key"`
 	// ClusteredIndex is the declared key columns in key order; nil for a
 	// heap.
-	ClusteredIndex []string    `json:"clustered_index"`
+	ClusteredIndex []string    `json:"clustered_index" list:"null_when_none"`
 	Outcome        PlanOutcome `json:"outcome"`
 	// Action is nil when the pipeline is skipped or blocked, and when it
 	// would run and change nothing, because its file set is empty: each
@@ -100,7 +100,7 @@ type PipelinePlan struct {
 	TargetRows *int64 `json:"target_rows"`
 	// Definition is the whole target definition on a first run, one entry
 	// per column in the extract's order; nil otherwise.
-	Definition []DefinitionColumn `json:"definition"`
+	Definition []DefinitionColumn `json:"definition" list:"null_when_none"`
 	// DefinitionChanges is empty on a first run.
 	DefinitionChanges []DefinitionChange `json:"definition_changes"`
 	Warnings          []Warning          `json:"warnings"`
@@ -244,9 +244,15 @@ const (
 	// ReadNoValueRecorded: no row extracted so far had a value that could be
 	// the watermark.
 	ReadNoValueRecorded ReadReason = "no_value_recorded"
-	// ReadNoWatermark: the merge declares no watermark. No plan or run result
+	// ReadNoWatermark: the merge reads a table or a query and declares no
+	// watermark. No plan or run result
 	// says it, since neither has a watermark then; a pipeline run records it.
 	ReadNoWatermark ReadReason = "no_watermark"
+	// ReadNewFiles: the merge reads data files, and read those that are new
+	// or changed since its list of loaded files was written; none, when
+	// there was none. A merge over data files that made its target, was a
+	// full refresh or was asked for a reread records that reason instead.
+	ReadNewFiles ReadReason = "new_files"
 )
 
 // PlanOutcome is what a plan says of a pipeline, from a closed set.
@@ -281,7 +287,7 @@ type DefinitionChange struct {
 type DefinitionSide struct {
 	Type           *string  `json:"type"`
 	Nullable       *bool    `json:"nullable"`
-	ClusteredIndex []string `json:"clustered_index"`
+	ClusteredIndex []string `json:"clustered_index" list:"null_when_none"`
 }
 
 // DefinitionChangeCode is a code from the closed set of the differences
@@ -341,6 +347,17 @@ const (
 	// read again without them or a full refresh loads the target anew, so
 	// rows they gave leave the target.
 	WarnLoadedFilesGone WarningCode = "loaded_files_gone"
+	// WarnFileNameCase: names were listed that fit the file pattern only
+	// when case is ignored. They are not read: a name's case counts.
+	WarnFileNameCase WarningCode = "file_name_case"
+	// WarnFilePatternBackslash: the file pattern holds a backslash, and
+	// listed names would fit it with each backslash read as /. A folder is
+	// written with / on every machine.
+	WarnFilePatternBackslash WarningCode = "file_pattern_backslash"
+	// WarnHeldWhileSettling: a loaded file is still settling, and the group
+	// it is in, or the whole target where a run replaces every row, is not
+	// read until it has settled.
+	WarnHeldWhileSettling WarningCode = "held_while_settling"
 	// WarnLoadedFilesEmpty: loaded files that gave rows hold none now, and a
 	// group replace that groups by a column of the data cannot tell which
 	// groups those rows are in, so they may remain in the target.
@@ -349,6 +366,11 @@ const (
 	// files, so a merge or a group replace reads every matching file. Under
 	// append the same is a block.
 	WarnLoadedFilesMissing WarningCode = "loaded_files_missing"
+	// WarnLoadedFilesWithoutTarget: the target's table is not there and its
+	// list holds files a run loaded, so the table was dropped: a run loads
+	// it again from every matching file, and the rows of a loaded file that
+	// no longer matches do not come back.
+	WarnLoadedFilesWithoutTarget WarningCode = "loaded_files_without_target"
 	// WarnLoadedFilesLackColumn: a column is added to the target, and the
 	// rows of the loaded files the run does not read stay NULL there.
 	WarnLoadedFilesLackColumn WarningCode = "loaded_files_lack_column"

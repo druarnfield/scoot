@@ -20,7 +20,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"strconv"
 	"strings"
 )
@@ -273,30 +272,6 @@ func CellName(row, col int32) string {
 // cfbMagic begins a compound file, which is what an encrypted workbook is
 // kept in.
 const cfbMagic = "\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1"
-
-// Open reads everything of the workbook in a file but its sheets' cells.
-// The caller closes the Book.
-func Open(file string, o Options) (*Book, error) {
-	if err := byName(file); err != nil {
-		return nil, err
-	}
-	f, err := os.Open(file)
-	if err != nil {
-		return nil, &Error{File: file, Err: err}
-	}
-	st, err := f.Stat()
-	if err != nil {
-		f.Close()
-		return nil, &Error{File: file, Err: err}
-	}
-	b, err := readThrough(file, f, st.Size(), o, tokenizer{})
-	if err != nil {
-		f.Close()
-		return nil, err
-	}
-	b.closer = f
-	return b, nil
-}
 
 // Read is Open for a workbook that is held some other way. The name is the
 // workbook's, for messages.

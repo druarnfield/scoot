@@ -52,7 +52,7 @@ func TestAnS3SourcePassesTheSuiteOfEveryKind(t *testing.T) {
 	}, func(listed, _ time.Time) bool {
 		age := time.Since(listed)
 		return age > -5*time.Minute && age < 5*time.Minute
-	})
+	}, drivertest.NoFolders{})
 }
 
 // The comparison of two listings leans on a time that does not move between

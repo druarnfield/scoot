@@ -390,15 +390,16 @@ func TestAnExcelTableOrANamedRangeNarrowsWhereScootLooksAndRowsCanStillBeDropped
 	db := duckDB(t)
 	file := bookFile(t, "ops.xlsx", dashboard())
 	listed := []string{"carrier nvarchar(20)", "parcels int"}
-	// The table's totals row is a row of the table, and is dropped as any
-	// row is: the range says where to look, not what is a row of data.
+	// The table's totals row is left out unasked, under a rule of its own
+	// (entry 4 of the owner's rulings on the fix pass), and any other row
+	// of the table is dropped as any row is.
 	table := sheetRead(file, fileread.ExcelKeys{ExcelTable: "carriers", EveryRowHas: []string{"carrier"}}, listed...)
-	same(t, loaded(t, db, table), []string{`"Swiftway" | 410`, `"Own van" | 90`, `"Carriers" | 2`})
+	same(t, loaded(t, db, table), []string{`"Swiftway" | 410`, `"Own van" | 90`})
 	var finished fileread.Finished
 	table.FileFinished = func(f fileread.Finished) { finished = f }
-	table.Excel.DropRows = []string{"Carriers"}
-	same(t, loaded(t, db, table), []string{`"Swiftway" | 410`, `"Own van" | 90`})
-	if want := "[{blank 0} {repeated_header 0} {drop_rows: Carriers 1}]"; fmt.Sprint(finished.Dropped) != want {
+	table.Excel.DropRows = []string{"Own*"}
+	same(t, loaded(t, db, table), []string{`"Swiftway" | 410`})
+	if want := "[{blank 0} {repeated_header 0} {drop_rows: Own* 1} {totals_row 1}]"; fmt.Sprint(finished.Dropped) != want {
 		t.Errorf("dropped %v, want %s", finished.Dropped, want)
 	}
 	table.Excel.ExcelTable = "Spend"

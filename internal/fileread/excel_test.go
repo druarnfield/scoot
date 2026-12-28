@@ -140,8 +140,9 @@ func TestWithNoSheetKeyTheWorkbookMustHoldExactlyOneSheetAPipelineCanRead(t *tes
 	two := workbooktest.New()
 	two.Sheet("Export").Row(1, "Shop").Row(2, "a")
 	two.Sheet("Pivot").Hide().Row(1, "Shop").Row(2, "b")
-	refused(t, db, sheetRead(bookFile(t, "two.xlsx", two), keys, "shop nvarchar(20)"),
-		`the data file two.xlsx holds 2 sheets a pipeline can read, and the excel block gives no sheet to say which: it has "Export" and "Pivot" (hidden)`)
+	// A hidden sheet is not counted (entry 7 of the owner's rulings on the
+	// fix pass): the one in sight is read.
+	same(t, loaded(t, db, sheetRead(bookFile(t, "two.xlsx", two), keys, "shop nvarchar(20)")), []string{`"a"`})
 
 	none := workbooktest.New()
 	none.ChartSheet("Chart")

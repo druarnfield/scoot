@@ -17,6 +17,8 @@ import (
 func (c check) parquetColumns(pipeline *Pipeline) {
 	file := &pipeline.File
 	if !file.seen["columns"] {
+		// Its name parts are file columns all the same.
+		c.fileColumnUses(pipeline)
 		return
 	}
 	if file.Has("columns") && len(file.entries["columns"]) == 0 {
@@ -72,7 +74,7 @@ func (c check) parquetEntry(entry *ColumnOverride) {
 			c.add(entry.At(key), "%[1]s: a column of a %[2]s file takes no %[1]s: its values have the type the file states, and type: converts them to another", key, FormatParquet)
 		}
 	}
-	c.workbookKeys(entry, FormatParquet)
+	c.formatColumnKeys(entry, FormatParquet)
 	if entry.Has("type") {
 		if _, err := definition.ParseWritableType(entry.Type); err != nil {
 			c.add(entry.At("type"), "type: %v", err)

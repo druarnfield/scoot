@@ -38,9 +38,10 @@ func (t *table) columns() {
 			firstFull = col
 		}
 	}
+	// Two headers of one key are one name to a run.
 	times := map[string]int{}
 	for _, head := range t.heads {
-		times[strings.ToLower(head)]++
+		times[t.book.HeaderKey(head)]++
 	}
 	for col := t.cols[0]; col <= end; col++ {
 		head, headed := t.heads[col]
@@ -58,7 +59,7 @@ func (t *table) columns() {
 			c.Name, c.Note = "column_"+strings.ToLower(letters(col)), "no header: give it a name"
 			keys = append(keys, "column: "+letters(col))
 		default:
-			keys, c.Name, c.Note = t.named(head, col, times[strings.ToLower(head)] > 1)
+			keys, c.Name, c.Note = t.named(head, col, times[t.book.HeaderKey(head)] > 1)
 		}
 		c.Name = t.unused(c.Name)
 		if headed && c.Name != plain(head) && len(keys) == 0 {

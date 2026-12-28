@@ -176,7 +176,7 @@ func drawn(p *engine.PreviewResult) (text string, rows [][]*string, names []stri
 			var values []*string
 			for _, v := range row.Values {
 				switch {
-				case v.Unfit != "":
+				case v.Misfit != "":
 					line += "\tDOES NOT FIT"
 				case v.Became == nil:
 					line += "\tNULL"

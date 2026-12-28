@@ -166,6 +166,11 @@ type failure struct {
 	msg  string
 	// number is the SQL Server error number, or zero.
 	number int
+	// recorded is the message as scoot's records keep it, where msg holds
+	// values from a data file; empty where msg is what is kept.
+	recorded string
+	// outOfMemory says the cause was DuckDB running out of memory.
+	outOfMemory bool
 }
 
 func fail(code engine.PipelineErrorCode, format string, args ...any) *failure {
@@ -176,10 +181,15 @@ func fail(code engine.PipelineErrorCode, format string, args ...any) *failure {
 // message ends with its text and carries its SQL Server number.
 func failWith(code engine.PipelineErrorCode, err error, format string, args ...any) *failure {
 	f := &failure{code: code, msg: fmt.Sprintf(format, args...) + ": " + err.Error()}
+	var kept interface{ Recorded() string }
+	if errors.As(err, &kept) {
+		f.recorded = fmt.Sprintf(format, args...) + ": " + kept.Recorded()
+	}
 	var sqlErr *mssql.Error
 	if errors.As(err, &sqlErr) {
 		f.number = sqlErr.Number
 	}
+	f.outOfMemory = duck.OutOfMemory(err)
 	return f
 }
 
@@ -227,7 +237,7 @@ func Run(ctx context.Context, req Request) (engine.PipelineResult, Applied) {
 			// not refused.
 			outcome = engine.OutcomeInterrupted
 		} else {
-			r.result.Error = &engine.PipelineError{Code: f.code, Message: f.msg}
+			r.result.Error = &engine.PipelineError{Code: f.code, Message: f.msg, Recorded: f.recorded, OutOfMemory: f.outOfMemory}
 			if f.number != 0 {
 				r.result.Error.SQLErrorNumber = &f.number
 			}
@@ -288,7 +298,12 @@ func (r *run) stages(ctx context.Context) *failure {
 		conn        *extract.Connection
 		unreachable string
 	)
-	progress := extract.Progress{ChunkFinished: r.chunkFinished, Retried: r.retried, FileFinished: r.fileFinished, FilesFetched: r.filesFetched}
+	progress := extract.Progress{ChunkFinished: r.chunkFinished, Retried: r.retried, FileFinished: r.fileFinished, FilesFetched: func(fetched extract.Fetched) {
+		r.filesFetched(fetched)
+		// Only a process killed here is of use to a test: an error has
+		// nowhere to go, and the extract goes on.
+		_ = r.reached(ctx, filesFetched, nil)
+	}}
 	if succeeded == nil {
 		conn, unreachable = r.connectSource(ctx, progress)
 	}
@@ -310,12 +325,16 @@ func (r *run) stages(ctx context.Context) *failure {
 	// before anything is done about it, so that it stays however this ends.
 	if files := facts.Input.Source.Files; files != nil {
 		set := facts.Input.FileSet()
-		counts := state.FileCounts{Listed: int64(files.Listed), Matched: int64(files.Matched), LeftOut: int64(set.Loaded + set.Settling)}
+		counts := state.FileCounts{Listed: int64(files.Listed), Matched: int64(files.Matched), LeftOut: int64(set.Loaded + set.Settling), Settling: int64(set.Settling)}
 		if err := state.FilesListed(ctx, state.WithLockWait(r.Environment, r.LockWait), r.RunID, r.Pipeline.Name, counts); err != nil {
 			return r.recordsFailure(err, "could not record the data files %s lists", r.Pipeline.Name)
 		}
 	}
 	if decision.Block != nil {
+		// What a blocked decision warns of says why it is blocked.
+		for _, w := range decision.Warnings {
+			r.warnOf(w.Code, "%s", w.Message)
+		}
 		return fail(decision.Block.Code, "%s", decision.Block.Message)
 	}
 	if decision.Skip != nil {
@@ -326,6 +345,11 @@ func (r *run) stages(ctx context.Context) *failure {
 	}
 	if decision.ReadsNothing {
 		r.sayDecided(facts.Input, decision)
+		// A merge records why it read what it read, also when that is
+		// nothing.
+		if f := r.recordRead(ctx, decision); f != nil {
+			return f
+		}
 		return r.readNothing(ctx, control, facts, decision.Files)
 	}
 	if set := decision.Files; set != nil {
@@ -380,19 +404,8 @@ func (r *run) stages(ctx context.Context) *failure {
 	}()
 	r.sayDecided(facts.Input, decision)
 	// Recorded before a row is read, so that it stays however this ends.
-	if r.Pipeline.File.Strategy == project.StrategyMerge {
-		var from *string
-		reason := engine.ReadNoWatermark
-		switch w := decision.Watermark; {
-		case w != nil:
-			from, reason = w.From, w.Reason
-		case decision.Files != nil && r.Reread && !decision.FirstRun:
-			// Every matching file is read for it, loaded ones too.
-			reason = engine.ReadReread
-		}
-		if err := state.Read(ctx, state.WithLockWait(r.Environment, r.LockWait), r.RunID, r.Pipeline.Name, from, reason); err != nil {
-			return r.recordsFailure(err, "could not record what %s reads", r.Pipeline.Name)
-		}
+	if f := r.recordRead(ctx, decision); f != nil {
+		return f
 	}
 	if w := decision.Watermark; w != nil {
 		r.result.Watermark = &engine.RunWatermark{PlanWatermark: *w.Result()}
@@ -768,6 +781,35 @@ func (r *run) readNothing(ctx context.Context, control *mssql.Tx, facts Facts, s
 	return nil
 }
 
+// recordRead records, for a merge, where its read starts and why. It is
+// written outside the control transaction, so that it stays however the
+// pipeline run ends.
+func (r *run) recordRead(ctx context.Context, decision plan.Decision) *failure {
+	if r.Pipeline.File.Strategy != project.StrategyMerge {
+		return nil
+	}
+	var from *string
+	reason := engine.ReadNoWatermark
+	switch w := decision.Watermark; {
+	case w != nil:
+		from, reason = w.From, w.Reason
+	case decision.Files == nil:
+	case decision.FirstRun:
+		reason = engine.ReadFirstRun
+	case r.FullRefresh:
+		reason = engine.ReadFullRefresh
+	case r.Reread:
+		// Every matching file is read for it, loaded ones too.
+		reason = engine.ReadReread
+	default:
+		reason = engine.ReadNewFiles
+	}
+	if err := state.Read(ctx, state.WithLockWait(r.Environment, r.LockWait), r.RunID, r.Pipeline.Name, from, reason); err != nil {
+		return r.recordsFailure(err, "could not record what %s reads", r.Pipeline.Name)
+	}
+	return nil
+}
+
 // FilesApplied counts the data files of a pipeline run that succeeded, as
 // its closing line gives them.
 type FilesApplied struct {
@@ -810,7 +852,7 @@ func filesApplied(files *plan.Files, set *plan.FileSet) *FilesApplied {
 // files: the files it read, and the listing of those whose listing alone
 // moved.
 func filesLoaded(set *plan.FileSet, read []extract.HashedFile) state.FilesLoaded {
-	out := state.FilesLoaded{Replace: set.Replaces, Gone: slices.Concat(set.Gone, set.Forgotten)}
+	out := state.FilesLoaded{Replace: set.Replaces, Gone: set.Gone}
 	for _, file := range read {
 		out.Read = append(out.Read, state.LoadedFile{
 			Name: file.Name, Size: file.Size, Modified: file.Modified, ETag: file.ETag, SHA256: file.SHA256, Rows: file.Rows,
@@ -857,13 +899,21 @@ func (r *run) settled(files *plan.Files, read []extract.HashedFile) *failure {
 
 // warnOfSameContent warns of each data file an append read under a new name
 // whose bytes are those of a loaded file: it is a new file and is loaded
-// (ADR 0021), and its rows may be in the target twice. A file with no rows
-// is passed over.
+// (ADR 0021), and its rows may be in the target twice, and of each that has
+// the content of another file the same run read. A file with no rows is
+// passed over.
 func (r *run) warnOfSameContent(files *plan.Files, set *plan.FileSet, read []extract.HashedFile) {
-	if r.Pipeline.File.Strategy != project.StrategyAppend || set.Replaces {
+	if r.Pipeline.File.Strategy != project.StrategyAppend {
 		return
 	}
-	names := slices.Sorted(maps.Keys(files.List))
+	// Where the run's files become the whole list there is no loaded file
+	// to compare with, and its own files are compared all the same.
+	var names []string
+	if !set.Replaces {
+		names = slices.Sorted(maps.Keys(files.List))
+	}
+	// first is the first file of this run that had each content.
+	first := map[string]string{}
 	for _, file := range read {
 		if file.Rows == 0 {
 			continue
@@ -876,6 +926,15 @@ func (r *run) warnOfSameContent(files *plan.Files, set *plan.FileSet, read []ext
 				break
 			}
 		}
+		// Two new files of one run load twice as surely: the list is not
+		// asked for it.
+		if other, twice := first[file.SHA256]; twice {
+			r.warnOf(engine.WarnSameContentLoaded,
+				"the data file %s has the same content as the data file %s, which this run reads as well: both are new files and the %s of each are loaded, so %s holds them twice",
+				file.Name, other, numtext.Count(file.Rows, "row"), r.Target)
+			continue
+		}
+		first[file.SHA256] = file.Name
 	}
 }
 
@@ -1544,7 +1603,11 @@ func (r *run) filesRead() *state.FilesRead {
 	if files := r.applied.Files; files != nil {
 		read.Changed = int64(files.Changed)
 		read.GroupReadAgain = int64(files.GroupReadAgain + files.Accepted)
-		read.Reread = r.Reread && files.Reread+files.Accepted > 0
+		if r.Reread && files.Reread+files.Accepted > 0 {
+			// Read for the reread, loaded or accepted, and in no group.
+			read.GroupReadAgain = int64(files.GroupReadAgain)
+			read.Reread = int64(files.Reread + files.Accepted)
+		}
 	}
 	return read
 }

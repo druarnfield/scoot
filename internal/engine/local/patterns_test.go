@@ -210,12 +210,13 @@ func TestNoMatchingFileUnderNoFilesOKSucceedsAndChangesNothing(t *testing.T) {
 	sameLines(t, "the target holds", s.lines(`SELECT order_no FROM `+f.Table("sales")), []string{"A-1"})
 }
 
-// A folder that is not there holds no name, but a root that is gone is a
-// failure whatever no_files says.
+// A folder that holds no matching name is what no_files speaks of, but a root
+// that is gone is a failure whatever it says.
 func TestARootThatIsGoneFailsUnderNoFilesOK(t *testing.T) {
 	t.Parallel()
 	f := testdb.New(t)
 	s := newSales(t, f, "2026/sales-*.csv", "no_files: ok\n")
+	s.put(t, "2026/notes.txt", "no data file\n")
 	loaded(t, first(s.run(t)))
 	remove(t, s.root, ".")
 	fileRunFailed(t, first(s.run(t)), engine.BlockSourceUnreachable)

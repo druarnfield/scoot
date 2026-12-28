@@ -3,6 +3,8 @@ package pipelinerun
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/druarnfield/scoot/internal/definition"
 	"github.com/druarnfield/scoot/internal/engine"
@@ -24,6 +26,13 @@ type newestRow struct {
 	// ahead is the rows of the extract dated more than a day ahead, which
 	// fail the check: nil when there are none.
 	ahead *definition.Violation
+}
+
+// ofTheName says a column is a name part, of the file pattern or of the sheet
+// pattern.
+func (r *run) ofTheName(column string) bool {
+	is := func(part string) bool { return strings.EqualFold(part, column) }
+	return slices.ContainsFunc(r.Pipeline.NameParts(), is) || slices.ContainsFunc(r.Pipeline.SheetParts(), is)
 }
 
 // newestBy settles that for one staged extract. It is called before the check
@@ -51,7 +60,10 @@ func (r *run) newestBy(ctx context.Context, stage string, def definition.Definit
 	if err != nil {
 		return nil, err
 	}
-	if w.Family == source.FamilyDatetime {
+	// A date in a file's name is no clock's reading: a file named for a day
+	// still to come, a forecast or a period's end, is an ordinary file, and
+	// a merge over files starts no read from the watermark.
+	if w.Family == source.FamilyDatetime && !r.ofTheName(n.column) {
 		c := def.Columns[at]
 		found, err := offended(ctx, r.DB, stage, []definition.Check{{
 			Column: c.Name, Type: c.Written(), Kind: definition.CheckWatermarkAhead,

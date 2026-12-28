@@ -102,6 +102,8 @@ func Entry(in Input, d Decision) engine.PipelinePlan {
 	if d.Block != nil {
 		entry.Outcome = engine.PlanBlocked
 		entry.Block = &engine.Block{Code: d.Block.Code, Message: d.Block.Message}
+		// What a blocked decision warns of says why it is blocked.
+		entry.Warnings = append(entry.Warnings, d.Warnings...)
 		return entry
 	}
 	if action := d.Action; !d.ReadsNothing {

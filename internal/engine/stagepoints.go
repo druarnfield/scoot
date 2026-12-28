@@ -28,8 +28,15 @@ const (
 	StagePointAfterCommit StagePoint = "after_commit"
 )
 
-// StagePointList is every stage point, in the order a pipeline run reaches
-// them.
+// StagePointFilesFetched is reached by a pipeline run that reads data files
+// from a source that is not on this machine, when its file set is fetched
+// whole and no row is read: the copies are on disk, and nothing of the run
+// is in the target or in scoot's records. No other pipeline run reaches it,
+// so it is not in StagePointList, and no control session comes with it.
+const StagePointFilesFetched StagePoint = "files_fetched"
+
+// StagePointList is every stage point that every pipeline run reaches, in
+// the order it reaches them.
 var StagePointList = []StagePoint{StagePointAfterStaging, StagePointAfterLoad, StagePointBeforeCommit, StagePointAfterCommit}
 
 // StagePoints is the test-only option of the engine.

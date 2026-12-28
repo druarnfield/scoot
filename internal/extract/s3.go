@@ -76,18 +76,20 @@ func s3Unreached(ctx context.Context, err error) error {
 	return err
 }
 
-// s3Host is what an s3 source records as its host: the bucket, and where it
-// is, which is the store's host and port, or S3 itself. A source that moves
-// to another bucket or another store has moved; one that goes from http://
-// to https:// at the same host, or to another region's name for the same
-// S3 bucket, has not: a bucket's name is one bucket in all of S3.
+// s3Host is what an s3 source records as its host: the bucket and where it
+// is, as an address and no sentence, for the value is compared for ever.
+// In S3 itself it is s3://BUCKET, and at a store of another address
+// HOST:PORT/BUCKET. A source that moves to another bucket or another store
+// has moved; one that goes from http:// to https:// at the same host, or to
+// another region's name for the same S3 bucket, has not: a bucket's name is
+// one bucket in all of S3.
 func s3Host(cfg project.ResolvedS3Source) string {
 	if cfg.Endpoint == "" {
-		return cfg.Bucket + " in S3"
+		return "s3://" + cfg.Bucket
 	}
 	at, err := url.Parse(cfg.Endpoint)
-	if err != nil {
-		return cfg.Bucket + " at " + cfg.Endpoint
+	if err != nil || at.Host == "" {
+		return cfg.Endpoint + "/" + cfg.Bucket
 	}
-	return cfg.Bucket + " at " + at.Host
+	return at.Host + "/" + cfg.Bucket
 }

@@ -439,9 +439,10 @@ func TestAfterAMoveAFileStillSettlingThatCannotBeReadWaits(t *testing.T) {
 }
 
 // status works out the new files of a run as those read less the changed
-// ones and those read with their group. Under a reread neither says what the
-// loaded files read were, so the counts are left empty, and that is no record
-// of an engine too old to count them.
+// ones, those read with their group and those read for a reread. Under a
+// reread neither of the first two says what the loaded files read were:
+// both are 0, and the files are counted as read for the reread (the owner's
+// ruling on entry 10 of the calls; status_settling_reread_counts_test.go).
 func TestStatusCallsNoFileOfARereadNewOrReadWithItsGroup(t *testing.T) {
 	t.Parallel()
 	f := testdb.New(t)
@@ -453,7 +454,7 @@ func TestStatusCallsNoFileOfARereadNewOrReadWithItsGroup(t *testing.T) {
 	theyAre(t, "a first run under --reread", s.readCounts(t, "orders", result.RunID), "2 read, 0 changed, 0 with their group, not recorded []")
 
 	result, _ = s.runsWith(t, engine.RunRequest{Reread: true})
-	theyAre(t, "a reread", s.readCounts(t, "orders", result.RunID), "2 read, nil changed, nil with their group, not recorded []")
+	theyAre(t, "a reread", s.readCounts(t, "orders", result.RunID), "2 read, 0 changed, 0 with their group, not recorded []")
 
 	// Nor is an accepted file, which the closing line counts as such.
 	s.put(t, "in/orders-3.csv", wednesdayOrders)
@@ -464,7 +465,7 @@ func TestStatusCallsNoFileOfARereadNewOrReadWithItsGroup(t *testing.T) {
 		t.Fatal(err)
 	}
 	result, evs := s.runsWith(t, engine.RunRequest{Reread: true})
-	theyAre(t, "a reread of new files and an accepted one", s.readCounts(t, "orders", result.RunID), "3 read, nil changed, nil with their group, not recorded []")
+	theyAre(t, "a reread of new files and an accepted one", s.readCounts(t, "orders", result.RunID), "3 read, 0 changed, 0 with their group, not recorded []")
 	if got, want := closingLine(t, evs), "; 2 new data files, 1 accepted, 0 left out as loaded"; !strings.HasSuffix(got, want) {
 		t.Errorf("the closing line is %q, want it to end %q", got, want)
 	}

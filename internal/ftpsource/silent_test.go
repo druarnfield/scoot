@@ -158,24 +158,45 @@ func TestACallOnAClosedDriverIsALostConnection(t *testing.T) {
 	})
 }
 
+// The missing file is fetched last, on a connection of its own. The server
+// refuses it without taking its data connection, which the relay may not have
+// carried to the server yet. The servers of the tests have ten passive ports,
+// so the next transfer has that same port one time in ten, and a connection
+// that arrives late then takes the place of the transfer's own: the server
+// says 426 of a fetch nobody cut.
 func TestAConnectionCutUnderAFetchIsLostAndAMissingFileIsNot(t *testing.T) {
 	eachEncrypt(t, func(t *testing.T, server ftptest.Server) {
 		root := ftptest.Root(t, large)
-		r := newRelay(t, server)
-		driver := connect(t, server.Config(root))
-		err := driver.Fetch(context.Background(), "gone.bin", io.Discard)
-		if err == nil || errors.Is(err, filesource.ErrLost) || !strings.Contains(err.Error(), "gone.bin could not be opened") {
-			t.Errorf("a file that is not there gave %v, want a failure of the file", err)
-		}
-		r.HoldAfter(200 << 10)
-		time.AfterFunc(300*time.Millisecond, r.Close)
-		err = within(t, 5*time.Second, "Fetch", func() error { return driver.Fetch(context.Background(), "large.bin", io.Discard) })
-		if !errors.Is(err, filesource.ErrLost) || errors.Is(err, io.EOF) {
-			t.Errorf("got %v, want a lost connection with no end of a stream in it", err)
-		}
-		if _, err := driver.List(context.Background(), "", false); !errors.Is(err, filesource.ErrLost) {
-			t.Errorf("a listing on the cut connection gave %v, want a lost connection", err)
-		}
+		t.Run("cut", func(t *testing.T) {
+			r := newRelay(t, server)
+			driver := connect(t, server.Config(root))
+			r.HoldAfter(200 << 10)
+			go func() {
+				select {
+				case <-r.Held():
+					r.Close()
+				case <-t.Context().Done():
+				}
+			}()
+			err := within(t, 5*time.Second, "Fetch", func() error { return driver.Fetch(context.Background(), "large.bin", io.Discard) })
+			select {
+			case <-r.Held():
+			default:
+				t.Fatalf("the fetch ended with %v before the relay cut it", err)
+			}
+			if !errors.Is(err, filesource.ErrLost) || errors.Is(err, io.EOF) {
+				t.Errorf("got %v, want a lost connection with no end of a stream in it", err)
+			}
+			if _, err := driver.List(context.Background(), "", false); !errors.Is(err, filesource.ErrLost) {
+				t.Errorf("a listing on the cut connection gave %v, want a lost connection", err)
+			}
+		})
+		t.Run("missing", func(t *testing.T) {
+			err := connect(t, server.Config(root)).Fetch(context.Background(), "gone.bin", io.Discard)
+			if err == nil || errors.Is(err, filesource.ErrLost) || !strings.Contains(err.Error(), "gone.bin could not be opened") {
+				t.Errorf("a file that is not there gave %v, want a failure of the file", err)
+			}
+		})
 	})
 }
 

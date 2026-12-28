@@ -323,13 +323,20 @@ type RecordedValues struct {
 	FilesRead    *int64  `json:"files_read"`
 	// FilesChanged and FilesGroupReadAgain are those of the files read that
 	// were not new: changed ones, and loaded files read again with their
-	// group, accepted ones among them. They are set where FilesRead is, but
-	// for a pipeline run that read loaded files for a reread: those are
-	// neither, and are counted in FilesRead alone.
+	// group, accepted ones among them. They are set where FilesRead is.
 	FilesChanged        *int64 `json:"files_changed"`
 	FilesGroupReadAgain *int64 `json:"files_group_read_again"`
-	FilesLeftOut        *int64 `json:"files_left_out"`
-	RowsDropped         *int64 `json:"rows_dropped"`
+	// FilesReread are those of the files read that were loaded files read
+	// for a reread, which are not new, not known to have changed and in no
+	// group; accepted files read for one are among them. Set where FilesRead
+	// is.
+	FilesReread  *int64 `json:"files_reread"`
+	FilesLeftOut *int64 `json:"files_left_out"`
+	// FilesSettling are those of the files left out that were still within
+	// the settling time, or waited for one that was; the others were loaded
+	// files. Set where FilesLeftOut is.
+	FilesSettling *int64 `json:"files_settling"`
+	RowsDropped   *int64 `json:"rows_dropped"`
 	// TotalRows is how many rows the target held after the pipeline run,
 	// worked out from a count that SQL Server gives as approximate; nil unless
 	// the pipeline run succeeded.

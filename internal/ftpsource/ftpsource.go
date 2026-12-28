@@ -552,7 +552,8 @@ func (d *Driver) list(folder, prefix string, deep bool, out *[]filesource.File) 
 		case entry.kind == aFolder:
 			// A folder is on the way to the prefix, or under it.
 			if deep && (strings.HasPrefix(name+"/", prefix) || strings.HasPrefix(prefix, name+"/")) {
-				if err := d.list(name, prefix, deep, out); err != nil {
+				// One that went since it was listed holds nothing.
+				if err := d.list(name, prefix, deep, out); err != nil && !errors.Is(err, filesource.ErrNoFolder) {
 					return err
 				}
 			}

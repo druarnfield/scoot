@@ -11,4 +11,7 @@ const (
 	afterLoad
 	beforeCommit
 	afterCommit
+	// filesFetched is reached once a file set is fetched whole, before any
+	// row is read, and with no control transaction to ask.
+	filesFetched
 )

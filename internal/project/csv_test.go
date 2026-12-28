@@ -33,9 +33,9 @@ func TestTheKeysOfTheCSVBlockAreChecked(t *testing.T) {
 		"no quote":                 {"  quote: none\n", nil},
 		"utf-16":                   {"  encoding: utf-16\n", nil},
 		"utf-8":                    {"  encoding: utf-8\n", nil},
-		"another encoding":         {"  encoding: windows-1252\n", []string{`:5: encoding: "windows-1252" is not an encoding scoot reads; it is utf-8, utf-16 or latin-1`}},
+		"another encoding":         {"  encoding: shift-jis\n", []string{`:5: encoding: "shift-jis" is not an encoding scoot reads; it is utf-8, utf-16, latin-1 or windows-1252`}},
 		"an encoding by its other name": {
-			"  encoding: utf8\n", []string{`:5: encoding: "utf8" is not an encoding scoot reads; it is utf-8, utf-16 or latin-1`},
+			"  encoding: utf8\n", []string{`:5: encoding: "utf8" is not an encoding scoot reads; it is utf-8, utf-16, latin-1 or windows-1252`},
 		},
 		"a delimiter of two characters": {"  delimiter: \"||\"\n", []string{`:5: delimiter: "||" is not one character, or the word tab`}},
 		"no delimiter":                  {"  delimiter: \"\"\n", []string{`:5: delimiter: "" is not one character, or the word tab`}},

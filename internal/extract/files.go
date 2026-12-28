@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/druarnfield/scoot/internal/duck"
@@ -122,6 +123,15 @@ type Listing struct {
 	// than one way, which are not in the file set, and Unclear the first.
 	Ambiguous int
 	Unclear   *UnclearFile
+	// CaseOnly is how many listed names fit the pattern only when case is
+	// ignored, and CaseOnlyNames the first of them. None matches. Where the
+	// pattern reads folders below its start, or the source is s3, only the
+	// names under the start as written are seen.
+	CaseOnly      int
+	CaseOnlyNames []string
+	// WithSlashes is how many names on the source would fit the pattern with
+	// each backslash in it read as /; 0 for a pattern that holds none.
+	WithSlashes int
 }
 
 // Address is where a file source's data files are: its kind and its address
@@ -346,15 +356,35 @@ func (s *fileSource) open(ctx context.Context, q Query, o Options) (opened, erro
 		except = append(except, one)
 	}
 	under, deep := pattern.From()
-	files, err := s.driver.List(ctx, under, deep)
+	// The whole of the start's folder is listed where that costs nothing
+	// more, so that a name that fits but for its case can be said: a kind
+	// with folders reads the folder to list any start in it. Not below it,
+	// where the folders a start leaves out would be read as well, and not on
+	// s3, which lists by the start alone.
+	wide := under
+	if !deep && s.address.Kind != project.SourceS3 {
+		wide = under[:strings.LastIndex(under, "/")+1]
+	}
+	every, err := s.driver.List(ctx, wide, deep)
 	if err != nil {
 		return nil, err
+	}
+	files := every
+	if wide != under {
+		files = nil
+		for _, f := range every {
+			if strings.HasPrefix(f.Name, under) {
+				files = append(files, f)
+			}
+		}
 	}
 	parts, err := q.Files.nameParts(pattern)
 	if err != nil {
 		return nil, err
 	}
 	out := &listedFiles{source: s, query: *q.Files, pattern: pattern, parts: parts, progress: o.Progress, found: pick(files, pattern, parts, except)}
+	out.found.CaseOnly, out.found.CaseOnlyNames = butForCase(every, *q.Files)
+	out.found.WithSlashes = s.withSlashes(ctx, *q.Files)
 	if name := q.Files.PasswordVar; name != "" && s.lookup != nil {
 		out.query.Excel.Password, _ = s.lookup(name)
 	}
@@ -371,6 +401,89 @@ func (s *fileSource) open(ctx context.Context, q Query, o Options) (opened, erro
 	}
 	out.declared = append(out.declared, q.Files.fileColumns(parts)...)
 	return out, nil
+}
+
+// withSlashes is how many names on the source would fit the file pattern
+// with each backslash in it read as /, the exceptions read so too; 0 for a
+// pattern that holds none. It lists the source once more, which only such a
+// pattern costs, and a listing that fails says nothing: the pattern as it is
+// written is what the pipeline reads.
+func (s *fileSource) withSlashes(ctx context.Context, q Files) int {
+	if !strings.Contains(q.Pattern, `\`) {
+		return 0
+	}
+	slashed := func(written string) *filepattern.Pattern {
+		p, err := filepattern.Parse(strings.ReplaceAll(written, `\`, "/"))
+		if err != nil {
+			return nil
+		}
+		return p
+	}
+	pattern := slashed(q.Pattern)
+	var except []*filepattern.Pattern
+	for _, written := range q.Except {
+		except = append(except, slashed(written))
+	}
+	if pattern == nil || slices.Contains(except, nil) {
+		return 0
+	}
+	under, deep := pattern.From()
+	files, err := s.driver.List(ctx, under, deep)
+	if err != nil {
+		return 0
+	}
+	fits := func(p *filepattern.Pattern, name string) bool {
+		fit := p.Match(name).Fit
+		return fit == filepattern.Fits || fit == filepattern.Ambiguous
+	}
+	n := 0
+	for _, f := range files {
+		if fits(pattern, f.Name) && !slices.ContainsFunc(except, func(e *filepattern.Pattern) bool { return fits(e, f.Name) }) {
+			n++
+		}
+	}
+	return n
+}
+
+// shownCaseOnly is how many names that fit but for their case a listing
+// keeps.
+const shownCaseOnly = 10
+
+// butForCase are the listed names that fit the pattern only when case is
+// ignored: how many, and the first of them. Such a name matches nothing, and
+// is no data file of the pipeline. One an exception leaves out, in any case,
+// is not among them, and neither is a hidden one.
+func butForCase(files []filesource.File, q Files) (int, []string) {
+	lower := func(written string) *filepattern.Pattern {
+		// A pattern that parsed as written parses in lower case.
+		p, _ := filepattern.Parse(strings.ToLower(written))
+		return p
+	}
+	exact, _ := filepattern.Parse(q.Pattern)
+	loose := lower(q.Pattern)
+	var except []*filepattern.Pattern
+	for _, written := range q.Except {
+		except = append(except, lower(written))
+	}
+	if exact == nil || loose == nil || slices.Contains(except, nil) {
+		return 0, nil
+	}
+	var names []string
+	n := 0
+	for _, f := range files {
+		name := strings.ToLower(f.Name)
+		fits := func(p *filepattern.Pattern) bool {
+			fit := p.Match(name).Fit
+			return fit == filepattern.Fits || fit == filepattern.Ambiguous
+		}
+		if exact.Match(f.Name).Fit != filepattern.No || !fits(loose) || slices.ContainsFunc(except, fits) {
+			continue
+		}
+		if n++; n <= shownCaseOnly {
+			names = append(names, f.Name)
+		}
+	}
+	return n, names
 }
 
 // pick matches the names listed against the pattern, and reads the text of
@@ -560,6 +673,12 @@ func (l *listedFiles) read(ctx context.Context, f ListedFile, duckTable string) 
 	}
 	rows, err := l.readRows(ctx, f, duckTable)
 	if ctx.Err() != nil {
+		// A cancel that arrives as the read ends leaves no error of the
+		// reader's: the extract is cancelled all the same, and is never one
+		// of no rows.
+		if err == nil {
+			err = context.Cause(ctx)
+		}
 		return 0, err
 	}
 	// Asked first: what a file that was being written gave the reader is

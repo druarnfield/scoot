@@ -125,7 +125,7 @@ func lockedShare(t *testing.T, f *testdb.Fixture) share {
 var lockedFailures = map[string]string{
 	"undeclared":          `the data file payroll-2026-10-protected-agile.xlsx could not be read: the workbook "payroll-2026-10-protected-agile.xlsx": the workbook is encrypted, and no password is declared for it: excel.password declares one, as {env: NAME}`,
 	"undeclared_standard": `the data file payroll-2026-10-protected.xlsx could not be read: the workbook "payroll-2026-10-protected.xlsx": the workbook is encrypted, and no password is declared for it: excel.password declares one, as {env: NAME}`,
-	"wrong":               `the data file payroll-2026-10-protected.xlsx could not be read: the workbook "payroll-2026-10-protected.xlsx": the workbook is encrypted, and the declared password does not open it`,
+	"wrong":               `the data file payroll-2026-10-protected.xlsx could not be read: the workbook "payroll-2026-10-protected.xlsx": the workbook is encrypted, and the declared password does not open it: the value of excel.password's variable is used as it is, and a line break or a space at its end is part of it`,
 	"scheme":              `the data file payroll-another-scheme.xlsx could not be read: the workbook "payroll-another-scheme.xlsx": the workbook is encrypted by a scheme scoot does not read: 40-bit RC4 encryption (EncryptionInfo version 1.1)`,
 	"damaged":             `the data file payroll-damaged.xlsx could not be read: the workbook "payroll-damaged.xlsx": the encrypted workbook is damaged, in its EncryptedPackage stream: its bytes do not match the check (HMAC) stored with them`,
 }
@@ -266,7 +266,7 @@ func TestPreviewShowsTheStoredCellsOfAnEncryptedWorkbookWithItsPassword(t *testi
 	}{
 		"with its password":      {"excel:\n  password: {env: PAYROLL_PASSWORD}\n", map[string]string{"PAYROLL_PASSWORD": payrollPassword}, ""},
 		"no password declared":   {"", nil, lockedFailures["undeclared"]},
-		"a password of another":  {"excel:\n  password: {env: PAYROLL_PASSWORD}\n", map[string]string{"PAYROLL_PASSWORD": otherPassword}, `the workbook is encrypted, and the declared password does not open it`},
+		"a password of another":  {"excel:\n  password: {env: PAYROLL_PASSWORD}\n", map[string]string{"PAYROLL_PASSWORD": otherPassword}, `the workbook is encrypted, and the declared password does not open it: the value of excel.password's variable is used as it is, and a line break or a space at its end is part of it`},
 		"its variable never set": {"excel:\n  password: {env: PAYROLL_PASSWORD}\n", nil, "the environment variable PAYROLL_PASSWORD must be set and not empty"},
 	} {
 		t.Run(name, func(t *testing.T) {

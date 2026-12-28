@@ -164,6 +164,13 @@ type PipelineError struct {
 	Message string            `json:"message"`
 	// SQLErrorNumber is the SQL Server error number, when there is one.
 	SQLErrorNumber *int `json:"sql_error_number"`
+	// Recorded is the message as scoot's records keep it, where Message
+	// holds values from a data file, which the records never do; empty where
+	// Message is what is kept. It is no part of the run's document.
+	Recorded string `json:"-"`
+	// OutOfMemory says the cause was DuckDB running out of memory with
+	// nowhere to spill, or no room there.
+	OutOfMemory bool `json:"-"`
 }
 
 // PipelineErrorCode is a code from the closed set of pipeline error codes:
@@ -220,6 +227,10 @@ const (
 	// BlockInvalidNamePart is a matching file whose name holds text for a
 	// name part that does not fit the type the pipeline gives the part.
 	BlockInvalidNamePart PipelineErrorCode = "invalid_name_part"
+	// BlockInvalidFileName is a matching file whose name the list of loaded
+	// files cannot hold: it is too long, ends in a space, or is not valid
+	// UTF-8.
+	BlockInvalidFileName PipelineErrorCode = "invalid_file_name"
 	// BlockChangedFile is a loaded file whose bytes changed, under append:
 	// the rows it gave are in the target and cannot be taken back.
 	BlockChangedFile PipelineErrorCode = "changed_file"

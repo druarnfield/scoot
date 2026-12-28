@@ -15,23 +15,34 @@ import (
 // place among the workbook's sheets. A text that is a sheet's name is that
 // sheet, hidden or not; any other is a pattern, which passes over hidden
 // sheets and over chart and macro sheets, and must fit exactly one. With no
-// text the workbook must hold exactly one sheet a pipeline can read. The
-// error is worded to follow the data file's name.
+// text the workbook must hold exactly one sheet a pipeline can read that is
+// not hidden, or none of those and exactly one that is. The error is worded
+// to follow the data file's name.
 func pickSheet(sheets []workbook.Sheet, want string) (int, error) {
 	if strings.TrimSpace(want) == "" {
-		var readable []int
+		// The sheet a person sees: hidden ones are not counted, as a
+		// pattern does not count them, unless the only one is hidden.
+		var seen, hidden []int
 		for i, s := range sheets {
-			if s.Kind == workbook.SheetOfCells {
-				readable = append(readable, i)
+			switch {
+			case s.Kind != workbook.SheetOfCells:
+			case s.Hidden():
+				hidden = append(hidden, i)
+			default:
+				seen = append(seen, i)
 			}
 		}
-		switch len(readable) {
-		case 1:
-			return readable[0], nil
-		case 0:
+		switch {
+		case len(seen) == 1:
+			return seen[0], nil
+		case len(seen) == 0 && len(hidden) == 1:
+			return hidden[0], nil
+		case len(seen) == 0 && len(hidden) == 0:
 			return 0, fmt.Errorf("holds no sheet a pipeline can read: it has %s", sheetList(sheets))
+		case len(seen) == 0:
+			return 0, fmt.Errorf("holds no sheet a pipeline can read that is not hidden, and %d that are, and the excel block gives no sheet to say which: it has %s", len(hidden), sheetList(sheets))
 		}
-		return 0, fmt.Errorf("holds %d sheets a pipeline can read, and the excel block gives no sheet to say which: it has %s", len(readable), sheetList(sheets))
+		return 0, fmt.Errorf("holds %d sheets a pipeline can read that are not hidden, and the excel block gives no sheet to say which: it has %s", len(seen), sheetList(sheets))
 	}
 	for i, s := range sheets {
 		if !sameSheetName(s.Name, want) {

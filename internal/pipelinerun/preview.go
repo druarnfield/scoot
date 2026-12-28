@@ -94,9 +94,10 @@ type PreviewColumn struct {
 // PreviewFile previews one data file of a pipeline that reads them: the one
 // named, or with no name the newest that matches. With all it compares the
 // whole file set too. most is how many records are shown of a file read as
-// records, or negative for every one. The error is a *PreviewRefused, or that
-// of a file that could not be read.
-func PreviewFile(ctx context.Context, conn *extract.Connection, p *project.Pipeline, named string, all bool, most int) (FilePreview, error) {
+// records, or negative for every one, and last how many of the last rows of
+// data of each sheet of a workbook are shown too. The error is a
+// *PreviewRefused, or that of a file that could not be read.
+func PreviewFile(ctx context.Context, conn *extract.Connection, p *project.Pipeline, named string, all bool, most, last int) (FilePreview, error) {
 	if !p.ReadsFiles() {
 		return FilePreview{}, refused("the pipeline %s reads no data file: preview shows what a pipeline would read from one", p.Name)
 	}
@@ -123,7 +124,7 @@ func PreviewFile(ctx context.Context, conn *extract.Connection, p *project.Pipel
 		return out, nil
 	}
 	if p.File.Format == project.FormatExcel {
-		if err := out.asSheets(ctx, p, query, out.File, most); err != nil {
+		if err := out.asSheets(ctx, p, query, out.File, most, last); err != nil {
 			return FilePreview{}, err
 		}
 		out.fileColumns(p, fromName)
@@ -266,9 +267,9 @@ func (v *FilePreview) asRecords(p *project.Pipeline, records extract.FileRecords
 // asSheets goes through one workbook's sheets row by row: as a run would
 // read them, or as their stored cells where the pipeline declares no columns
 // yet.
-func (v *FilePreview) asSheets(ctx context.Context, p *project.Pipeline, query *extract.SourceQuery, name string, most int) error {
+func (v *FilePreview) asSheets(ctx context.Context, p *project.Pipeline, query *extract.SourceQuery, name string, most, last int) error {
 	v.Undeclared = p.DeclaresNoColumns()
-	sheets, err := query.FileSheets(ctx, name, most, !v.Undeclared)
+	sheets, err := query.FileSheets(ctx, name, most, last, !v.Undeclared)
 	if err != nil {
 		return err
 	}

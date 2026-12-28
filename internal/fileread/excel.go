@@ -73,8 +73,8 @@ type ExcelKeys struct {
 
 // Dropped is how many rows of a sheet table one rule dropped.
 type Dropped struct {
-	// Rule names the rule: RuleBlank, RuleRepeatedHeader, or a drop_rows
-	// text as RuleDropRows names it.
+	// Rule names the rule: RuleBlank, RuleRepeatedHeader, RuleTotalsRow, or
+	// a drop_rows text as RuleDropRows names it.
 	Rule string
 	Rows int64
 }
@@ -186,6 +186,11 @@ func openBook(file DataFile, password string) (*workbook.Book, *os.File, error) 
 		if errors.Is(err, workbook.ErrNoPassword) {
 			return nil, nil, fmt.Errorf("the data file %s could not be read: %w: excel.password declares one, as {env: NAME}", file.Name, err)
 		}
+		if errors.Is(err, workbook.ErrWrongPassword) {
+			// The value is never said, and what most often is wrong with one
+			// that looks right is.
+			return nil, nil, fmt.Errorf("the data file %s could not be read: %w: the value of excel.password's variable is used as it is, and a line break or a space at its end is part of it", file.Name, err)
+		}
 		return nil, nil, fmt.Errorf("the data file %s could not be read: %w", file.Name, err)
 	}
 	return book, f, nil
@@ -263,6 +268,8 @@ type sheetTable struct {
 	// header is.
 	bounds filepattern.Range
 	depth  int
+	// totals are the totals rows of the Excel table read (excel_totals.go).
+	totals totalsRows
 	// parts are the values of the read's row columns that are name parts of
 	// the sheet pattern, by the row column's place.
 	parts []string
@@ -324,7 +331,7 @@ func newSheetTable(r *excelReader, to *tablefunc.Batches, file string, sheet str
 		in:   fmt.Sprintf("the data file %s, sheet %s", file, strconv.Quote(sheet)),
 		kind: make([]int, n), col: make([]int32, n), over: make([]int, n), text: make([]textPattern, n), holds: make([]held, n),
 		cells: make([]*workbook.Cell, n), elapsed: map[*workbook.Format]bool{}, headingRule: -1,
-		shown: newShownAs(r.read.Block),
+		shown: newShownAs(r.read.Block), totals: totalsOf(place),
 	}
 	for i, c := range columns {
 		switch {
@@ -443,6 +450,8 @@ func (t *sheetTable) row(row *workbook.Row) error {
 		return t.above(row.N, cells)
 	case row.N&1023 == 0 && t.r.ctx.Err() != nil:
 		return context.Cause(t.r.ctx)
+	case t.totalsRow(row.N, cells):
+		return nil
 	}
 	return t.below(row.N, cells)
 }
@@ -555,7 +564,7 @@ func (t *sheetTable) isHeading(n int32) bool {
 			only = cell
 		}
 	}
-	if only == nil || only.Kind != workbook.Text {
+	if only == nil || !t.readAs(only) {
 		return false
 	}
 	is := false
@@ -563,10 +572,10 @@ func (t *sheetTable) isHeading(n int32) bool {
 		if t.col[t.over[listed]] != only.Col {
 			continue
 		}
-		if t.text[listed].written != "" {
-			if t.scratch = squashed(t.scratch[:0], only.Raw); !t.text[listed].fits(t.scratch) {
-				continue
-			}
+		// With no pattern only a text is a heading: a boolean or an error
+		// alone on its row is one only where a pattern says so.
+		if t.text[listed].written == "" && only.Kind != workbook.Text || t.text[listed].written != "" && !t.text[listed].fits(t.scratch) {
+			continue
 		}
 		t.hold(listed, only, n)
 		is = true
@@ -602,18 +611,33 @@ func isBlank(cell *workbook.Cell) bool {
 	return cell == nil || cell.Kind == workbook.Text && len(conversion.Trimmed(cell.Raw)) == 0
 }
 
-// reads says whether a cell of the row reads like a pattern. Only a cell of
-// text is read: a number is not shown as its cell shows it.
+// reads says whether a cell of the row reads like a pattern.
 func (t *sheetTable) reads(cells []workbook.Cell, pattern textPattern) bool {
 	for i := range cells {
-		if cell := &cells[i]; cell.Kind == workbook.Text {
-			t.scratch = squashed(t.scratch[:0], cell.Raw)
-			if len(t.scratch) > 0 && pattern.fits(t.scratch) {
-				return true
-			}
+		if t.readAs(&cells[i]) && len(t.scratch) > 0 && pattern.fits(t.scratch) {
+			return true
 		}
 	}
 	return false
+}
+
+// readAs puts in scratch what a cell reads as to the texts of drop_rows,
+// ends_at, like and right_of, and says whether it reads as anything: a cell
+// of text, and a boolean and an error as shown, which is how a null word is
+// matched too. A number is not read: it is not shown as its cell shows it.
+func (t *sheetTable) readAs(cell *workbook.Cell) bool {
+	switch cell.Kind {
+	case workbook.Text, workbook.ErrorValue:
+		t.scratch = squashed(t.scratch[:0], cell.Raw)
+	case workbook.Boolean:
+		t.scratch = append(t.scratch[:0], []rune("false")...)
+		if len(cell.Raw) == 1 && cell.Raw[0] == '1' {
+			t.scratch = append(t.scratch[:0], []rune("true")...)
+		}
+	default:
+		return false
+	}
+	return true
 }
 
 // add converts a row of data and puts it in the batch.

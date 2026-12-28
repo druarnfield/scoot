@@ -156,7 +156,7 @@ func TestAfterAMoveAFileStillSettlingIsHashedAndWaits(t *testing.T) {
 		t.Errorf("the files to hash are at %s, want every one", got)
 	}
 	in = hash(in, "aa", "bb", "cc", "dd", "ee")
-	const want = "reads [day-5.csv new]; 2 loaded, relisted [day-3.csv]; hashed 5 (1533 bytes); replaces false; 2 settling, forgets []"
+	const want = "reads [day-5.csv new]; 2 loaded, relisted [day-3.csv]; hashed 5 (1533 bytes); replaces false; 2 settling"
 	if got := settling(decides(t, "an append", in).Files); got != want {
 		t.Errorf("the file set is\n  %s\nwant\n  %s", got, want)
 	}
