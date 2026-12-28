@@ -620,20 +620,7 @@ func (in Input) FileSet() *FileSet {
 		loaded, known := files.List[file.Name]
 		switch {
 		case set.HeldTarget || held[file.Group]:
-			switch {
-			case known && files.Settling(file):
-				set.Held = append(set.Held, file.Name)
-				set.Settling++
-			case known && !loaded.changed(file):
-				set.Loaded++
-				if loaded.moved(file) && !set.HeldTarget {
-					set.Relisted = append(set.Relisted, file)
-				}
-			default:
-				// A new file or a changed one, which waits with them.
-				set.HeldBack++
-				set.Settling++
-			}
+			set.hold(files, file)
 		case files.waits(file) || files.Settling(file) && (every || again[file.Group]):
 			// One that is as it was loaded waits for nothing where no run
 			// would read it: it is a loaded file, below.
@@ -668,6 +655,26 @@ func (in Input) FileSet() *FileSet {
 	}
 	set.leaveGroups(files, read)
 	return set
+}
+
+// hold counts a matching file of a group, or of a target, that is held: the
+// loaded file still settling that holds it, a loaded file that is as it was
+// loaded, or a new or changed file, which waits with them.
+func (s *FileSet) hold(files *Files, file File) {
+	loaded, known := files.List[file.Name]
+	switch {
+	case known && files.Settling(file):
+		s.Held = append(s.Held, file.Name)
+		s.Settling++
+	case known && !loaded.changed(file):
+		s.Loaded++
+		if loaded.moved(file) && !s.HeldTarget {
+			s.Relisted = append(s.Relisted, file)
+		}
+	default:
+		s.HeldBack++
+		s.Settling++
+	}
 }
 
 // holds says a matching file is a loaded file still settling: its bytes may

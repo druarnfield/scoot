@@ -64,10 +64,33 @@ type SameTime func(listed, seeded time.Time) bool
 // folder which is not there lists as empty, where every other kind fails.
 type NoFolders struct{}
 
-// Run runs every case against roots of one kind. An option is the kind's
-// SameTime or NoFolders.
-func Run(t *testing.T, root Root, options ...any) {
-	same, folders := SameTime(time.Time.Equal), true
+// listsAs checks one listing: the names it gives, or, for a want of "no
+// folder NAME", the failure of a folder that is not there, which a kind
+// with no folders lists as empty.
+func listsAs(t *testing.T, driver filesource.Driver, prefix string, deep bool, want string, folders bool) {
+	t.Helper()
+	files, err := driver.List(context.Background(), prefix, deep)
+	if folder, missing := strings.CutPrefix(want, "no folder "); missing && folders {
+		if !errors.Is(err, filesource.ErrNoFolder) || !strings.Contains(fmt.Sprint(err), "the folder "+folder+" does not exist") {
+			t.Errorf("List(%q, %v) = %s, %v; want the failure of a folder that is not there, naming %s", prefix, deep, names(files), err, folder)
+		}
+		return
+	} else if missing {
+		want = ""
+	}
+	if err != nil {
+		t.Errorf("List(%q, %v): %v", prefix, deep, err)
+		return
+	}
+	if got := names(files); got != want {
+		t.Errorf("List(%q, %v) = %s, want %s", prefix, deep, got, want)
+	}
+}
+
+// optionsOf reads the options of a suite: how a kind's times compare, and
+// whether it has folders.
+func optionsOf(t *testing.T, options []any) (same SameTime, folders bool) {
+	same, folders = SameTime(time.Time.Equal), true
 	for _, option := range options {
 		switch o := option.(type) {
 		case SameTime:
@@ -80,6 +103,13 @@ func Run(t *testing.T, root Root, options ...any) {
 			t.Fatalf("%T is no option of the suite", option)
 		}
 	}
+	return same, folders
+}
+
+// Run runs every case against roots of one kind. An option is the kind's
+// SameTime or NoFolders.
+func Run(t *testing.T, root Root, options ...any) {
+	same, folders := optionsOf(t, options)
 	t.Run("a listing gives the names under a prefix in name order", func(t *testing.T) {
 		driver := root(t, seeds("orders.csv", "orders.csv.part", "returns.csv",
 			"2026/orders-11.csv", "2026/orders-12.csv", "2026/Orders-01.csv", "2026/q4/orders-10.csv"))
@@ -107,22 +137,7 @@ func Run(t *testing.T, root Root, options ...any) {
 			// A file where a folder is named is no folder either.
 			{"orders.csv/x", false, "no folder orders.csv"},
 		} {
-			files, err := driver.List(context.Background(), c.prefix, c.deep)
-			if folder, missing := strings.CutPrefix(c.want, "no folder "); missing && folders {
-				if !errors.Is(err, filesource.ErrNoFolder) || !strings.Contains(fmt.Sprint(err), "the folder "+folder+" does not exist") {
-					t.Errorf("List(%q, %v) = %s, %v; want the failure of a folder that is not there, naming %s", c.prefix, c.deep, names(files), err, folder)
-				}
-				continue
-			} else if missing {
-				c.want = ""
-			}
-			if err != nil {
-				t.Errorf("List(%q, %v): %v", c.prefix, c.deep, err)
-				continue
-			}
-			if got := names(files); got != c.want {
-				t.Errorf("List(%q, %v) = %s, want %s", c.prefix, c.deep, got, c.want)
-			}
+			listsAs(t, driver, c.prefix, c.deep, c.want, folders)
 		}
 	})
 
