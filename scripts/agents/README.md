@@ -16,7 +16,7 @@ export INTEG_WORKTREE=<path of the integration worktree>   # merge.sh and land.s
 
 1. Write `$AGENT_STATE/brief.md` if this run has rules of its own: decisions that bind every ticket, a migration that stays open, what is off limits. The prompt sends every implementer to it.
 2. `launch.sh <n> <slug> [model] [extra]` per ticket, three or four at a time: Herdr worktree on `ticket/<n>-<slug>`, a Claude agent named `t<n>`, and `prompt-implementer.md` with its placeholders filled. `extra` is what only this ticket needs: which tickets run beside it, which database set is its own. Pick the model per task. For work with no ticket, such as the fixes after a review, `<n>` is a name: `launch.sh fix <slug> "" "<the task>"`, then `wait.sh fix` and `land.sh fix`, which closes nothing.
-3. `wait.sh <n> [seconds]` blocks, for four hours unless told otherwise, until the report file `$AGENT_STATE/reports/<n>.md` starts with `DONE #<n>` or `BLOCKED #<n>`, then prints it. Review the branch.
+3. `wait.sh <n> [seconds]` blocks, for four hours unless told otherwise, until the report file `$AGENT_STATE/reports/<n>.md` starts with `DONE #<n>` or `BLOCKED #<n>`, then prints it. Review the branch. `wait-any.sh <n>...` waits on several at once and returns at the first report or the first request an implementer writes mid-task (`<n>-ready.md`).
 4. `land.sh <n>...` lands one ticket, or several behind one full run. It waits for a landing that is still going, stops at a failed integration run that is not in the flake ledger, merges, runs the merged state on GitHub Actions unless that same tree has already passed (a run of it that failed and is in the ledger has its failed jobs run again), pushes the integration branch, closes the tickets with their reports' decisions and removes their Herdr workspaces. It stops at the first failure, with nothing pushed or closed after it.
 5. `integration.sh --wait` before the pull request: every full run of the integration branch has passed or is in the ledger.
 
@@ -25,6 +25,8 @@ Two of its steps can be run by hand:
 - `ticket.sh <n>` prints an issue or pull request whole, body and comments. The implementer's prompt reads the ticket with it.
 - `ci.sh <n>` pushes a ticket branch and waits for its full run, without merging. It messages the agent only when the run fails.
 - `merge.sh <n>` merges the branch into the integration worktree. It exits 1 on a dirty worktree (`BUSY`), a conflict (aborts and lists the files), or a merge that fails `go build` / `go vet`. After a conflict, merge and resolve in the integration worktree (a merger agent can), commit, and run `land.sh` again: it passes over what is merged already.
+
+`audits/` holds the prompts of the read-only audits (`docs/agents/parallel-runs.md`, "Audits"), one lens a file, with the places to fill in marked `{{...}}`.
 
 A failed run's log goes to `$AGENT_STATE/results/`, with the logs of its databases beside it. `lib.sh` holds the shared helpers. `prompt-implementer.md` is the implementer's prompt; edit the template, not `launch.sh`.
 
