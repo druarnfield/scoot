@@ -26,6 +26,10 @@ func TestATransferTheFTPServerSaysWasCutIsTriedAgainOnANewConnection(t *testing.
 		"cut twice":                     {"426 Failure writing network stream.", 2, 3, ""},
 		"cut every time":                {"426 Failure writing network stream.", 9, 3, `after 3 attempts: the data file orders.csv could not be fetched: the server says "426 Failure writing network stream."`},
 		"the server cannot read a disk": {"451 Failure reading local file.", 9, 1, `the data file orders.csv could not be fetched: the server says "451 Failure reading local file."`},
+		// What is in the buffers between the two counts as sent for the server,
+		// so it can say this of a transfer that was cut after it. Only the count
+		// of the bytes tells, and it cannot tell a cut from a file that shrank.
+		"cut, and the server says whole": {"226 Transfer complete.", 9, 1, "the data file orders.csv changed while it was fetched: its listing gave it 8,896 bytes and 9 bytes arrived; nothing of it is loaded"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var transfers, connections atomic.Int32
