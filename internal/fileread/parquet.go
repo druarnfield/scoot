@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -67,7 +68,10 @@ type querier interface {
 }
 
 func readFooter(ctx context.Context, db querier, file DataFile) (Footer, error) {
-	from := sqltext.String(file.Path)
+	if err := named(file); err != nil {
+		return Footer{}, err
+	}
+	from := onlyFile(file.Path)
 	schema := "SELECT name, type, type_length, num_children, converted_type, scale, precision, logical_type FROM parquet_schema(" + from + ")"
 	duck.Trace(ctx, schema)
 	rows, err := db.QueryContext(ctx, schema)
@@ -338,9 +342,43 @@ func (r Read) parquet(ctx context.Context, db *duck.DB, duckTable string) (rows 
 	return rows, nil
 }
 
+// onlyFile is a file's path as a DuckDB statement names that file and no
+// other. DuckDB reads a path as a pattern, in which `*`, `?` and `[` match
+// other names: a file named x[1].parquet would be read as x1.parquet beside
+// it. A path with none of them is opened as it is written. In one that has
+// any, each is written as a set of that one character.
+func onlyFile(path string) string {
+	if !strings.ContainsAny(path, patternCharacters) {
+		return sqltext.String(path)
+	}
+	var b strings.Builder
+	for _, r := range path {
+		if strings.ContainsRune(patternCharacters, r) {
+			b.WriteString("[" + string(r) + "]")
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return sqltext.String(b.String())
+}
+
+// patternCharacters are what makes DuckDB read a path as a pattern.
+const patternCharacters = "*?["
+
+// named fails a Parquet file that no DuckDB statement can name: a pattern
+// parts a path at a backslash on every system and has no spelling for one, so
+// where a backslash is a character of a name, a path that holds one beside a
+// character of a pattern matches nothing or another file.
+func named(file DataFile) error {
+	if filepath.Separator != '\\' && strings.Contains(file.Path, `\`) && strings.ContainsAny(file.Path, patternCharacters) {
+		return fmt.Errorf("the data file %s cannot be read: its path has a backslash and one of * ? [ in it, and scoot's DuckDB cannot name such a Parquet file: give the file, or the folder it is in, a name without the backslash", file.Name)
+	}
+	return nil
+}
+
 // parquetRows is a Parquet file's rows, as a statement reads from them.
 func parquetRows(file DataFile) string {
-	return "read_parquet(" + sqltext.String(file.Path) + ")"
+	return "read_parquet(" + onlyFile(file.Path) + ")"
 }
 
 // numbered is a Parquet file's rows with the number of each: what a
@@ -354,7 +392,7 @@ func (f Footer) numbered(file DataFile) (from, number string) {
 		return slices.ContainsFunc(f.Columns, func(c FooterColumn) bool { return strings.EqualFold(c.Name, name) })
 	}
 	if !has("file_row_number") {
-		return "read_parquet(" + sqltext.String(file.Path) + ", file_row_number = true)", "CAST(file_row_number + 1 AS BIGINT)"
+		return "read_parquet(" + onlyFile(file.Path) + ", file_row_number = true)", "CAST(file_row_number + 1 AS BIGINT)"
 	}
 	name := "scoot_row_number"
 	for has(name) {
