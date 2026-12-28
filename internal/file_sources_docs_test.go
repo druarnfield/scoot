@@ -201,3 +201,13 @@ func TestTheGuidesSayWhatOfFileSourcesIsNotTested(t *testing.T) {
 		"](operations.md#what-is-tested-of-file-sources)",
 	)
 }
+
+// Words the commands and the guides of file sources use for one thing each.
+func TestTheGlossaryHasTheWordsOfAPreviewAndAListing(t *testing.T) {
+	glossary := readDoc(t, "GLOSSARY.md")
+	for _, term := range []string{"Listing", "Record", "Preview", "Draft"} {
+		if !strings.Contains(glossary, "\n**"+term+"**:\n") {
+			t.Errorf("GLOSSARY.md has no entry for %s", term)
+		}
+	}
+}
