@@ -131,7 +131,7 @@ With `tcps: true` the server's certificate is checked against the CAs scoot trus
 
 ## Working data
 
-DuckDB runs in memory with no database file; it spills to disk under pressure.
+DuckDB runs in memory with no database file; it spills to disk under pressure. What it spills is the rows of the pipeline being run, unencrypted, so `SCOOT_TEMP_DIR` wants the care the data does. The one exception is a pipeline that declares [`excel.password`](authoring.md#an-encrypted-workbook): it runs on a DuckDB of its own that spills nothing, says so in an INFO line, and fails for want of memory where another pipeline would have spilled. A copy of its workbook fetched from a remote source is still put there, encrypted as the source has it.
 
 | Variable | Default | Sets |
 |---|---|---|

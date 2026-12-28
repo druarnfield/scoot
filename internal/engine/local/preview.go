@@ -73,7 +73,7 @@ func (e *Engine) Preview(ctx context.Context, req engine.PreviewRequest) (result
 		return engine.PreviewResult{}, engine.Errorf(engine.CodePreviewRefused, "the pipeline %s reads no data file: preview shows what a pipeline would read from one", pipeline.Name)
 	}
 
-	db, err := startUp(ctx, e.opts)
+	db, err := startUpFor(ctx, e.opts, pipeline)
 	if err != nil {
 		return engine.PreviewResult{}, err
 	}

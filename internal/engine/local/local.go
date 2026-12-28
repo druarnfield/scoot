@@ -6,10 +6,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/druarnfield/scoot/internal/duck"
 	"github.com/druarnfield/scoot/internal/engine"
+	"github.com/druarnfield/scoot/internal/project"
 )
 
 // Engine is the local engine. It is stateless between calls and safe to call
@@ -58,6 +60,58 @@ func startUp(ctx context.Context, opts engine.Options) (*duck.DB, error) {
 		}
 	}
 	return db, err
+}
+
+// startUpInMemory opens a DuckDB that writes nothing to disk, for the pipeline
+// run, the preview or the draft of an encrypted workbook: its rows are held
+// in memory alone, and what does not fit fails where it would have spilled
+// (ADR 0027).
+func startUpInMemory(ctx context.Context, opts engine.Options) (*duck.DB, error) {
+	limit := memoryLimit(opts)
+	// The temp directory is still where a fetched copy goes, which is the
+	// workbook as its source has it: encrypted.
+	db, err := duck.Open(ctx, duck.Options{NoTempDir: true, TempDir: tempDir(opts), MemoryLimit: limit})
+	if err != nil && limit != "" {
+		return nil, fmt.Errorf("%s: %w", engine.EnvMemoryLimit, err)
+	}
+	return db, err
+}
+
+// startUpFor opens the DuckDB a pipeline's data is read into by a command
+// that reads one pipeline: one that writes nothing to disk where the pipeline
+// declares a workbook's password.
+func startUpFor(ctx context.Context, opts engine.Options, pipeline *project.Pipeline) (*duck.DB, error) {
+	if pipeline.WorkbookPasswordVar() != "" {
+		return startUpInMemory(ctx, opts)
+	}
+	return startUp(ctx, opts)
+}
+
+// inMemoryOnly is what a pipeline run says before it reads an encrypted
+// workbook.
+func inMemoryOnly(ctx context.Context, db *duck.DB, pipeline string) string {
+	limit, err := db.MemoryLimit(ctx)
+	if err != nil {
+		limit = "DuckDB's"
+	}
+	return fmt.Sprintf("%s declares excel.password, so its rows are held in memory and never written to disk: the pipeline run fails if they do not fit in the memory limit of %s (%s)",
+		pipeline, limit, engine.EnvMemoryLimit)
+}
+
+// outOfMemory is the failure of a pipeline run that held an encrypted
+// workbook's rows in memory alone and ran out of it, in scoot's words, with
+// DuckDB's after them; nil for any other failure.
+func outOfMemory(failure *engine.PipelineError, pipeline, limit string) *engine.PipelineError {
+	if failure == nil || !strings.Contains(failure.Message, "Out of Memory Error") {
+		return failure
+	}
+	said := *failure
+	said.Message = fmt.Sprintf("the rows of %s did not fit in the memory limit of %s, and they are never written to disk, because the pipeline declares excel.password: raise %s, or run it where there is more memory; the target is untouched. DuckDB said: %s",
+		pipeline, limit, engine.EnvMemoryLimit, failure.Message)
+	if said.Recorded != "" {
+		said.Recorded = said.Message
+	}
+	return &said
 }
 
 // tempDir is where DuckDB spills: SCOOT_TEMP_DIR, or the platform's default.

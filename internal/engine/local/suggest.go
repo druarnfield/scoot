@@ -187,7 +187,7 @@ func (e *Engine) Suggest(ctx context.Context, req engine.SuggestRequest) (result
 	if problems := src.ResolveProblems(lookup); len(problems) > 0 {
 		return engine.SuggestResult{}, invalidProject(problems)
 	}
-	db, err := startUp(ctx, e.opts)
+	db, err := startUpFor(ctx, e.opts, pipeline)
 	if err != nil {
 		return engine.SuggestResult{}, err
 	}
