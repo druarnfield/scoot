@@ -39,7 +39,7 @@ func TestAnEncryptedWorkbookThatDoesNotOpenSaysWhichWayAndNeverThePassword(t *te
 			{"no password declared", "",
 				"the data file " + workbook + ` could not be read: the workbook "` + workbook + `": the workbook is encrypted, and no password is declared for it: excel.password declares one, as {env: NAME}`},
 			{"the declared password does not open it", wrong,
-				"the data file " + workbook + ` could not be read: the workbook "` + workbook + `": the workbook is encrypted, and the declared password does not open it`},
+				"the data file " + workbook + ` could not be read: the workbook "` + workbook + `": the workbook is encrypted, and the declared password does not open it: the value of excel.password's variable is used as it is, and a line break or a space at its end is part of it`},
 		} {
 			_, err := payrollRead(t, workbook, c.password).Into(context.Background(), db, "refused")
 			if err == nil || !strings.HasSuffix(err.Error(), c.want) {

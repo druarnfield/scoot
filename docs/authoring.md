@@ -1218,7 +1218,8 @@ export PAYROLL_WORKBOOK_PASSWORD='Harbour-Lane-26'
 - **A run refuses the variable unset or empty before it reads anything,** as it does a source's: `the environment variable PAYROLL_WORKBOOK_PASSWORD must be set and not empty`. Only a selected pipeline's variable is needed.
 - **One password opens every workbook of the file set.** A workbook it does not open fails the pipeline run.
 - **A workbook that is not encrypted is read as it is,** with a password declared or without.
-- **With no `password`, scoot tries the fixed password Excel itself uses** for a workbook that is encrypted and opens without a prompt, which is what protecting a workbook's structure can leave. Such a workbook needs no key.
+- **With no `password`, scoot tries the fixed password Excel itself uses** for a workbook that is encrypted and opens without a prompt, which is what protecting a workbook's structure can leave. Such a workbook needs no key. A declared password that does not open a workbook is followed by that fixed password before the run fails, so a file set under one `password` may hold such a workbook too.
+- **The password is the variable's value to the byte,** as every secret is. A line break or a space at its end is part of it, and the workbook then does not open.
 - **Both of Excel's schemes are read:** the one Excel 2007 writes and the one every later Excel writes, Excel for Mac included. The workbook is decrypted in memory and never written to disk, so an encrypted workbook takes about twice its size in memory. One over 1 GiB is refused.
 - **Protecting a sheet or a workbook's structure is not encryption** where the workbook still opens without a password: it is read like any other.
 
@@ -1227,7 +1228,7 @@ A workbook that does not open fails the pipeline run with `extract_failed`, and 
 | What is wrong | The failure says |
 |---|---|
 | The pipeline declares no password | `the workbook is encrypted, and no password is declared for it: excel.password declares one, as {env: NAME}` |
-| The password is not the workbook's | `the workbook is encrypted, and the declared password does not open it` |
+| The password is not the workbook's, or the variable's value ends in a line break or a space, as a secret mounted from a file often does | `the workbook is encrypted, and the declared password does not open it: the value of excel.password's variable is used as it is, and a line break or a space at its end is part of it` |
 | The workbook is encrypted some way scoot does not read, such as rights management or the RC4 of old Office versions | `the workbook is encrypted by a scheme scoot does not read:` and the scheme's name |
 | The file is damaged or cut short | `the encrypted workbook is damaged, in` the place, and what was found there |
 

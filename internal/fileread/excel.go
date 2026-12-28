@@ -186,6 +186,11 @@ func openBook(file DataFile, password string) (*workbook.Book, *os.File, error) 
 		if errors.Is(err, workbook.ErrNoPassword) {
 			return nil, nil, fmt.Errorf("the data file %s could not be read: %w: excel.password declares one, as {env: NAME}", file.Name, err)
 		}
+		if errors.Is(err, workbook.ErrWrongPassword) {
+			// The value is never said, and what most often is wrong with one
+			// that looks right is.
+			return nil, nil, fmt.Errorf("the data file %s could not be read: %w: the value of excel.password's variable is used as it is, and a line break or a space at its end is part of it", file.Name, err)
+		}
 		return nil, nil, fmt.Errorf("the data file %s could not be read: %w", file.Name, err)
 	}
 	return book, f, nil
