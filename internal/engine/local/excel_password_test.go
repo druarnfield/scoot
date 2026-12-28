@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -206,5 +207,97 @@ func TestEncryptedWorkbooksLoadWithTheirPasswordAndEachFailureIsSaidByARunAndByP
 	}
 	if !strings.Contains(said["scoot's records"], "payroll-2026-10-protected-agile.xlsx") {
 		t.Error("scoot's records do not name the workbook that loaded: the wrong records were looked through")
+	}
+}
+
+// The password's variable is one of the project's: validate lists it with
+// the others, and doctor checks that it is set.
+func TestValidateListsAWorkbookPasswordsVariableAndDoctorChecksThatItIsSet(t *testing.T) {
+	t.Parallel()
+	f := testdb.New(t)
+	s := workbooks(t, f, map[string]string{"payroll": payrollPipeline(f, "payroll", "payroll.xlsx", "PAYROLL_PASSWORD")})
+	got, err := validate(t, s.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Valid || !slices.Contains(got.EnvVars, "PAYROLL_PASSWORD") {
+		t.Errorf("validate: valid %t, the variables %v, problems %v", got.Valid, got.EnvVars, got.Problems)
+	}
+	literal := strings.Replace(payrollPipeline(f, "payroll", "payroll.xlsx", "PAYROLL_PASSWORD"), "{env: PAYROLL_PASSWORD}", payrollPassword, 1)
+	refused, err := validate(t, workbooks(t, f, map[string]string{"payroll": literal}).dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if doc, _ := json.Marshal(refused); refused.Valid || !strings.Contains(string(doc), "password: a literal password is refused; give it as {env: NAME} and set that environment variable") || strings.Contains(string(doc), payrollPassword) {
+		t.Errorf("validate of a literal password: %s", doc)
+	}
+
+	vars := doctorVars(t, f)
+	vars["SHARE_ROOT"] = s.root
+	result, err := doctor(t, vars, engine.DoctorRequest{ProjectDir: s.dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := check(t, result, engine.CheckEnvVarSet, "PAYROLL_PASSWORD"); c.OK {
+		t.Errorf("env_var_set of an unset PAYROLL_PASSWORD passed: %+v", c)
+	}
+	vars["PAYROLL_PASSWORD"] = payrollPassword
+	result, err = doctor(t, vars, engine.DoctorRequest{ProjectDir: s.dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := check(t, result, engine.CheckEnvVarSet, "PAYROLL_PASSWORD"); !c.OK {
+		t.Errorf("env_var_set of PAYROLL_PASSWORD: %+v", c)
+	}
+	if doc, _ := json.Marshal(result); strings.Contains(string(doc), payrollPassword) {
+		t.Errorf("doctor's result holds the password: %s", doc)
+	}
+}
+
+// A workbook whose pipeline declares no columns yet is previewed by its
+// stored cells, and an encrypted one is behind its password there too.
+func TestPreviewShowsTheStoredCellsOfAnEncryptedWorkbookWithItsPassword(t *testing.T) {
+	t.Parallel()
+	const workbook = "payroll-2026-10-protected-agile.xlsx"
+	for name, c := range map[string]struct {
+		block string
+		vars  map[string]string
+		want  string
+	}{
+		"with its password":      {"excel:\n  password: {env: PAYROLL_PASSWORD}\n", map[string]string{"PAYROLL_PASSWORD": payrollPassword}, ""},
+		"no password declared":   {"", nil, lockedFailures["undeclared"]},
+		"a password of another":  {"excel:\n  password: {env: PAYROLL_PASSWORD}\n", map[string]string{"PAYROLL_PASSWORD": otherPassword}, `the workbook is encrypted, and the declared password does not open it`},
+		"its variable never set": {"excel:\n  password: {env: PAYROLL_PASSWORD}\n", nil, "the environment variable PAYROLL_PASSWORD must be set and not empty"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newPreviewed(t, "files: "+workbook+"\nformat: excel\n"+c.block)
+			s.put(t, workbook, string(payrollWorkbook(t, workbook)))
+			vars := map[string]string{"SHARE_ROOT": s.root}
+			for k, v := range c.vars {
+				vars[k] = v
+			}
+			r, err := local.New(engine.Options{LookupEnv: env(vars)}).Preview(context.Background(), engine.PreviewRequest{ProjectDir: s.dir, Pipeline: "orders", MaxRecords: 3})
+			switch {
+			case errorCode(err) == engine.CodeMissingEnvVar:
+				if !strings.Contains(err.Error(), c.want) {
+					t.Errorf("refused with %v, want %s", err, c.want)
+				}
+			case err != nil:
+				t.Fatal(err)
+			case c.want != "":
+				if len(r.Problems) != 1 || !strings.HasSuffix(r.Problems[0], c.want) {
+					t.Errorf("the preview says\n  %q\nwant\n  %s", r.Problems, c.want)
+				}
+			default:
+				if !r.Undeclared || len(r.Problems) != 0 || len(r.Sheets) != 1 {
+					t.Fatalf("undeclared %t, %d sheets, problems %q", r.Undeclared, len(r.Sheets), r.Problems)
+				}
+				sameLines(t, "the sheet's rows are", sheetRowLines(r.Sheets[0]), []string{
+					"1 as_stored : A1 Payroll summary, October 2026. Confidential.",
+					"3 as_stored : A3 Emp no, B3 Name, C3 Pay date, D3 Gross, E3 Deductions, F3 Net",
+					"4 as_stored : A4 00417, B4 A. Trevanion, C4 46325, D4 3120.4, E4 702.18, F4 2418.22",
+				})
+			}
+		})
 	}
 }
