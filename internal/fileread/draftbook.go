@@ -105,6 +105,7 @@ func (t *sheetTable) draftRow(row *workbook.Row) suggest.Row {
 				to.Shown = shown
 			}
 		}
+		to.Head = t.headText(cell)
 		out.Cells[i] = to
 	}
 	return out

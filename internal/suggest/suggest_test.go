@@ -53,6 +53,10 @@ func rows(first int, written ...[]any) []suggest.Row {
 				cell.Kind, cell.Stored = suggest.Number, fmt.Sprint(v)
 				cell.Shown = cell.Stored
 			}
+			// A run reads a header of a text and of a number as shown.
+			if cell.Kind == suggest.Text || cell.Kind == suggest.Number {
+				cell.Head = strings.Join(strings.Fields(cell.Shown), " ")
+			}
 			row.Cells = append(row.Cells, cell)
 		}
 		if len(row.Cells) > 0 {
