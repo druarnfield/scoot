@@ -708,7 +708,7 @@ A pipeline's error carries SQL Server's number in `sql_error_number` when SQL Se
 
 Output streams: stdout carries only a command's result; stderr carries the log and errors. `run` has no result document: everything it prints is a log line on stderr, ending with a closing line that names the run id and outcome. With `--format json`, exit 0 or 1 means the document is complete and exit 2 means stdout is empty.
 
-Secrets: before any line is written, on both streams, every occurrence of the value of a variable referenced by a secret key is replaced with `***`, but only for values of 6 characters or more. The secret keys are `password` and, on an `sftp` source, `private_key` and `private_key_passphrase`. On an `s3` source they are `secret_access_key` and `session_token`; `access_key_id` is not one, and is printed as a `user` is. A value of many lines is replaced as its whole text and as each of its lines of 6 characters or more. `doctor` warns (`short_password`, naming the variable) when one is shorter.
+Secrets: before any line is written, on both streams, every occurrence of the value of a variable referenced by a secret key is replaced with `***`, but only for values of 6 characters or more. The secret keys are `password`, of an environment, of a source and of a pipeline's `excel` block (the password of an encrypted workbook), and, on an `sftp` source, `private_key` and `private_key_passphrase`. On an `s3` source they are `secret_access_key` and `session_token`; `access_key_id` is not one, and is printed as a `user` is. A value of many lines is replaced as its whole text and as each of its lines of 6 characters or more. `doctor` warns (`short_password`, naming the variable) when one is shorter.
 
 ## The checks before a first run
 

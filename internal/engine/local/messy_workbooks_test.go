@@ -87,6 +87,9 @@ func messyPipelines() []messyPipeline {
 		"amount_gbp: {type: float, header: Amount, column: I}", "paid: bit", "ean: bigint", "region: {type: nvarchar(10), column: L}",
 	}
 
+	payroll := "  password: {env: PAYROLL_PASSWORD}\n  every_row_has: [emp_no]\n  drop_rows: [Total]\n"
+	payrollColumns := []string{"emp_no: nvarchar(10)", "name: nvarchar(60)", "pay_date: date", "gross: float", "deductions: float", "net: float"}
+
 	invoices := `  every_row_has: [invoice_no]
   ends_at_blank_row: true
   decimal_mark: ","
@@ -165,8 +168,12 @@ func messyPipelines() []messyPipeline {
 			columns:  []string{"zone: nvarchar(5)", "up_to_kg: int", "rate: float"},
 			expected: "price-list-1904.freight-rates.expected.csv", rows: 4, dropped: "blank 0, repeated_header 0"},
 
-		{name: "payroll", workbook: "payroll-2026-10-protected.xlsx", excel: "  every_row_has: [emp_no]\n", columns: []string{"emp_no: nvarchar(10)"},
-			fails: []string{"the data file payroll-2026-10-protected.xlsx could not be read", "the workbook is encrypted, and scoot cannot yet open an encrypted workbook"}},
+		// Encrypted, in the standard scheme and in the agile one: each opens
+		// with its password, which the generator made up.
+		{name: "payroll", workbook: "payroll-2026-10-protected.xlsx", excel: payroll, columns: payrollColumns,
+			expected: "payroll-2026-10-protected.expected.csv", rows: 5, dropped: "blank 0, repeated_header 0, drop_rows: Total 1"},
+		{name: "payroll_agile", workbook: "payroll-2026-10-protected-agile.xlsx", excel: payroll, columns: payrollColumns,
+			expected: "payroll-2026-10-protected-agile.expected.csv", rows: 5, dropped: "blank 0, repeated_header 0, drop_rows: Total 1"},
 
 		{name: "invoices_11", workbook: "supplier-invoices-2026-11.xlsx", excel: invoices, columns: invoiceColumns,
 			expected: "supplier-invoices-2026-11.expected.csv", rows: 6, dropped: "blank 0, repeated_header 0"},
@@ -305,6 +312,7 @@ func TestEveryMessyWorkbookGivesItsExpectedTableOrItsFailureThroughARunAndThroug
 			"columns:\n  " + strings.Join(m.columns, "\n  ") + "\n"
 	}
 	s := workbooks(t, f, pipelines)
+	s.vars["PAYROLL_PASSWORD"] = "Harbour-Lane-26" // made up, as the generator's is
 	read := map[string]bool{}
 	for _, m := range cases {
 		content, err := os.ReadFile(filepath.Join(messyWorkbooks, m.workbook))
@@ -334,7 +342,7 @@ func TestEveryMessyWorkbookGivesItsExpectedTableOrItsFailureThroughARunAndThroug
 	for _, ev := range eventsOf(evs, engine.EventFileFinished) {
 		droppedByRun[*ev.Pipeline] = ev.Dropped
 	}
-	previews := local.New(engine.Options{LookupEnv: env(map[string]string{"SHARE_ROOT": s.root})})
+	previews := local.New(engine.Options{LookupEnv: env(s.vars)})
 	for _, m := range cases {
 		t.Run(m.name, func(t *testing.T) {
 			run := ran[m.name]

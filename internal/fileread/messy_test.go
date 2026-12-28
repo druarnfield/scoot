@@ -84,6 +84,11 @@ func messyReads() []messy {
 			keys: regional, cols: regionalCols, rows: 8, dropped: dropped}
 	}
 
+	payroll := fileread.ExcelKeys{Password: "Harbour-Lane-26", EveryRowHas: []string{"emp_no"}, DropRows: []string{"Total"}}
+	payrollCols := []fileread.Column{
+		text("emp_no", 10), text("name", 60), col("pay_date", "date", none), number("gross"), number("deductions"), number("net"),
+	}
+
 	export := fileread.ExcelKeys{Sheet: "Export", EveryRowHas: []string{"order_date", "customer"}, EndsAtBlankRow: true}
 	exportBlock := fileread.Block{NullWords: []string{"-", "NULL", "#N/A", "#REF!", "#VALUE!", "0"}}
 	typed := fileread.Keys{ThousandsMark: ",", Negative: []string{"brackets", "trailing_minus"}, Symbols: []string{"£"}}
@@ -201,9 +206,12 @@ func messyReads() []messy {
 			cols: []fileread.Column{text("zone", 5), col("up_to_kg", "int", none), number("rate")},
 			rows: 4, dropped: "blank 0, repeated_header 0"},
 
-		{workbook: "payroll-2026-10-protected.xlsx", keys: fileread.ExcelKeys{EveryRowHas: []string{"emp_no"}},
-			cols:  []fileread.Column{text("emp_no", 10)},
-			fails: []string{"the data file payroll-2026-10-protected.xlsx could not be read", "the workbook is encrypted, and scoot cannot yet open an encrypted workbook"}},
+		// Encrypted, in the standard scheme and in the agile one: each opens
+		// with its password, which the generator made up.
+		{workbook: "payroll-2026-10-protected.xlsx", expected: "payroll-2026-10-protected.expected.csv", keys: payroll, cols: payrollCols,
+			rows: 5, dropped: "blank 0, repeated_header 0, drop_rows: Total 1"},
+		{workbook: "payroll-2026-10-protected-agile.xlsx", expected: "payroll-2026-10-protected-agile.expected.csv", keys: payroll, cols: payrollCols,
+			rows: 5, dropped: "blank 0, repeated_header 0, drop_rows: Total 1"},
 
 		{workbook: "supplier-invoices-2026-11.xlsx", expected: "supplier-invoices-2026-11.expected.csv", keys: invoices, block: invoiceBlock, cols: invoiceCols,
 			rows: 6, dropped: "blank 0, repeated_header 0"},
@@ -244,9 +252,7 @@ func messyReads() []messy {
 }
 
 // messyWaits are the workbooks no key yet built can declare, each with the
-// key of a later ticket it waits on. None is left: the encrypted payroll
-// workbook is read above, and fails as it must until its password can be
-// declared (password:, E5, #419).
+// key of a later ticket it waits on. None is left.
 var messyWaits = map[string]string{}
 
 func TestTheMessyWorkbooksGiveTheirExpectedTablesOrTheFailuresTheirNotesName(t *testing.T) {
@@ -271,15 +277,12 @@ func TestTheMessyWorkbooksGiveTheirExpectedTablesOrTheFailuresTheirNotesName(t *
 			}
 			if m.expected == "" {
 				note, err := os.ReadFile(strings.TrimSuffix(strings.TrimSuffix(path, ".xlsx"), ".xlsm") + ".expected-failure.txt")
-				if err != nil && m.workbook != "payroll-2026-10-protected.xlsx" { // which needs its password, as its note would say
+				if err != nil {
 					t.Fatal(err)
 				}
 				refused(t, db, r, m.fails...)
 				_, failure := r.Into(context.Background(), db, "refused")
 				said := strings.Join(strings.Fields(string(note)), " ")
-				if said == "" {
-					said = "it has no note: it is encrypted, and its expected table waits on password: (E5)"
-				}
 				t.Logf("FAILS, as its note says (%s)\n%v", said, failure)
 				return
 			}

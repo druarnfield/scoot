@@ -3,6 +3,7 @@ package fileread
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -65,6 +66,9 @@ type ExcelKeys struct {
 	// EndsAtBlankRow ends the table at the first blank row below a row of
 	// data.
 	EndsAtBlankRow bool
+	// Password opens an encrypted workbook; empty where the pipeline
+	// declares none. It is a secret: no message holds it.
+	Password string
 }
 
 // Dropped is how many rows of a sheet table one rule dropped.
@@ -128,7 +132,7 @@ func (r *excelReader) file(to *tablefunc.Batches, file DataFile) error {
 		return context.Cause(r.ctx)
 	}
 	started := time.Now()
-	book, f, err := openBook(file)
+	book, f, err := openBook(file, r.read.Excel.Password)
 	if err != nil {
 		return err
 	}
@@ -163,9 +167,10 @@ func (r *excelReader) file(to *tablefunc.Batches, file DataFile) error {
 	return nil
 }
 
-// openBook opens one data file as a workbook. Whoever opens it closes the
-// file once the workbook is read.
-func openBook(file DataFile) (*workbook.Book, *os.File, error) {
+// openBook opens one data file as a workbook, an encrypted one with the
+// password the pipeline declares. Whoever opens it closes the file once
+// the workbook is read.
+func openBook(file DataFile, password string) (*workbook.Book, *os.File, error) {
 	f, err := os.Open(file.Path)
 	if err != nil {
 		return nil, nil, fmt.Errorf("the data file %s could not be opened: %w", file.Name, pathless(err))
@@ -175,9 +180,12 @@ func openBook(file DataFile) (*workbook.Book, *os.File, error) {
 		f.Close()
 		return nil, nil, fmt.Errorf("the data file %s could not be read: %w", file.Name, pathless(err))
 	}
-	book, err := workbook.Read(file.Name, f, size, workbook.Options{})
+	book, err := workbook.Read(file.Name, f, size, workbook.Options{Password: password})
 	if err != nil {
 		f.Close()
+		if errors.Is(err, workbook.ErrNoPassword) {
+			return nil, nil, fmt.Errorf("the data file %s could not be read: %w: excel.password declares one, as {env: NAME}", file.Name, err)
+		}
 		return nil, nil, fmt.Errorf("the data file %s could not be read: %w", file.Name, err)
 	}
 	return book, f, nil

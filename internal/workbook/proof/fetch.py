@@ -21,7 +21,7 @@ while d != os.path.dirname(d):
 
 
 def get(line):
-    name, want, _size, _licence, _password, _source, url = line.rstrip("\n").split("\t")
+    name, want, _size, _licence, _password, _decrypts_to, _source, url = line.rstrip("\n").split("\t")
     dst = os.path.join(root, name)
     if os.path.exists(dst) and hashlib.sha256(open(dst, "rb").read()).hexdigest() == want:
         return True, f"have     {name}"

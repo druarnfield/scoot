@@ -57,6 +57,9 @@ func Connect(ctx context.Context, db *duck.DB, src *project.Source, lookup proje
 	}
 	switch {
 	case err == nil:
+		if files, ok := to.(*fileSource); ok {
+			files.lookup = lookup
+		}
 		return &Connection{source: to}, nil
 	case ctx.Err() != nil || errors.Is(err, ErrLoginRefused):
 		return nil, err

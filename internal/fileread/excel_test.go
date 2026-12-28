@@ -486,7 +486,7 @@ func TestAWorkbookThatCannotBeReadFailsNamingTheDataFileAndLeavesNoExtractTable(
 		"empty.xlsx":     {"", "the data file empty.xlsx could not be read: "},
 		"page.xlsx":      {"<html><body><table><tr><td>Order No</td></tr></table></body></html>", "the data file page.xlsx could not be read: "},
 		"cut.xlsx":       {string(whole[:len(whole)*6/10]), "the data file cut.xlsx could not be read: "},
-		"locked.xlsx":    {"\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1" + strings.Repeat("\x00", 600), "the workbook is encrypted, and scoot cannot yet open an encrypted workbook"},
+		"locked.xlsx":    {"\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1" + strings.Repeat("\x00", 600), "the encrypted workbook is damaged, in the compound file's header"},
 		"old/orders.xls": {string(whole), "only .xlsx and .xlsm are read"},
 	} {
 		read := sheetRead(dataFile(t, name, c.content), keys, listed...)

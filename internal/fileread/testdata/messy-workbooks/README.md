@@ -9,9 +9,10 @@ This folder is a Go module of its own, because the generator writes with exceliz
 ```
 go run .                       # writes workbooks/ again, a few seconds
 go run . -large -out large     # 400,000 rows by 30 columns, 97 MB; never committed
+uv run agile.py                # locks the payroll workbook again, as Excel would
 ```
 
-Beside each workbook is `<name>.expected.csv`, or `<name>.<table>.expected.csv` where it holds several, or `<name>.expected-failure.txt` where no table should come of it. The same bytes come out each time, except for `payroll-2026-10-protected.xlsx`, whose encryption is salted: leave it as committed unless its content changes.
+Beside each workbook is `<name>.expected.csv`, or `<name>.<table>.expected.csv` where it holds several, or `<name>.expected-failure.txt` where no table should come of it. The same bytes come out each time, except for `payroll-2026-10-protected.xlsx` and `payroll-2026-10-protected-agile.xlsx`, whose encryption is salted: leave them as committed unless their content changes.
 
 ## The workbooks
 
@@ -26,7 +27,7 @@ Beside each workbook is `<name>.expected.csv`, or `<name>.<table>.expected.csv` 
 | `regional-sales-2026-12` | A column has gone: **should fail, naming it** |
 | `operations-dashboard-week-45` | Several tables on one sheet: two side by side of different heights, and three blocks of one layout below, a region each |
 | `price-list-1904` | An Excel table with a totals row; a named range; dates counted from 1904; a hidden sheet of old prices that looks like the live one |
-| `payroll-2026-10-protected` | Password `Harbour-Lane-26`, in the older "standard" encryption |
+| `payroll-2026-10-protected`, `-agile` | Password `Harbour-Lane-26`, made up, in the older "standard" encryption and in the "agile" kind Excel writes |
 | `stock-count-2026-10` | Aisle headings to turn into a column; header repeated per page; subtotals, a grand total, and an item whose name begins with "Total"; a count not yet made |
 | `stock-count-truncated`, `-empty`, `-really-html`, `~$stock-count-2026-10` | Cut at 60%; nothing written yet; a web page named `.xlsx`; the lock file Excel leaves, which `*.xlsx` matches. **All should fail cleanly** (or the last be passed over) |
 | `rebates-never-calculated` | Formulas with no saved value: **should fail, naming the first** |
@@ -48,7 +49,7 @@ Beside each workbook is `<name>.expected.csv`, or `<name>.<table>.expected.csv` 
 - **An error cell.** There is no call for one; `#N/A` goes in as text. The generator corrects the XML after saving (`patchCells` in `book.go`).
 - **A formula with a numeric result.** `SetCellFormula` marks the saved result as text. Corrected the same way.
 - **A table's totals row.** Corrected the same way.
-- **Agile encryption,** the kind Excel writes. It opens such a file but writes only the older kind, so no workbook here has it.
+- **Agile encryption,** the kind Excel writes. It opens such a file but writes only the older kind. `agile.py` makes one from the payroll workbook, with msoffcrypto-tool, which `uv` fetches.
 - **The files that are not workbooks,** written by hand.
 
 ## Not covered

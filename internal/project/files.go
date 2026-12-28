@@ -243,6 +243,9 @@ func (c check) excelBlock(pipeline *Pipeline) {
 		return // it could not be read, which is reported
 	}
 	c.sheetTable(pipeline)
+	if file.Excel.Password.IsLiteral() {
+		c.add(file.Excel.Password.Pos, "password: a literal password is refused; give it as {env: NAME} and set that environment variable")
+	}
 	for _, p := range conversion.BlockProblems(pipeline.FileBlock()) {
 		c.add(keyAt(&file.Excel.Fields, p), "%s", p.Message)
 	}

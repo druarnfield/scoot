@@ -124,7 +124,12 @@ func pack(t testing.TB, parts map[string]string, o packing) []byte {
 // read opens a workbook held in memory and writes all it holds as one line,
 // through the reading given.
 func read(file string, data []byte, how reading, lim Limits) (string, error) {
-	b, err := readThrough(file, bytes.NewReader(data), int64(len(data)), Options{Limits: lim}, how)
+	return readOpened(file, data, how, Options{Limits: lim})
+}
+
+// readOpened is read for a workbook opened with options of its own.
+func readOpened(file string, data []byte, how reading, o Options) (string, error) {
+	b, err := readThrough(file, bytes.NewReader(data), int64(len(data)), o, how)
 	if err != nil {
 		return "", err
 	}
