@@ -892,13 +892,21 @@ func (r *run) settled(files *plan.Files, read []extract.HashedFile) *failure {
 
 // warnOfSameContent warns of each data file an append read under a new name
 // whose bytes are those of a loaded file: it is a new file and is loaded
-// (ADR 0021), and its rows may be in the target twice. A file with no rows
-// is passed over.
+// (ADR 0021), and its rows may be in the target twice, and of each that has
+// the content of another file the same run read. A file with no rows is
+// passed over.
 func (r *run) warnOfSameContent(files *plan.Files, set *plan.FileSet, read []extract.HashedFile) {
-	if r.Pipeline.File.Strategy != project.StrategyAppend || set.Replaces {
+	if r.Pipeline.File.Strategy != project.StrategyAppend {
 		return
 	}
-	names := slices.Sorted(maps.Keys(files.List))
+	// Where the run's files become the whole list there is no loaded file
+	// to compare with, and its own files are compared all the same.
+	var names []string
+	if !set.Replaces {
+		names = slices.Sorted(maps.Keys(files.List))
+	}
+	// first is the first file of this run that had each content.
+	first := map[string]string{}
 	for _, file := range read {
 		if file.Rows == 0 {
 			continue
@@ -911,6 +919,15 @@ func (r *run) warnOfSameContent(files *plan.Files, set *plan.FileSet, read []ext
 				break
 			}
 		}
+		// Two new files of one run load twice as surely: the list is not
+		// asked for it.
+		if other, twice := first[file.SHA256]; twice {
+			r.warnOf(engine.WarnSameContentLoaded,
+				"the data file %s has the same content as the data file %s, which this run reads as well: both are new files and the %s of each are loaded, so %s holds them twice",
+				file.Name, other, numtext.Count(file.Rows, "row"), r.Target)
+			continue
+		}
+		first[file.SHA256] = file.Name
 	}
 }
 
