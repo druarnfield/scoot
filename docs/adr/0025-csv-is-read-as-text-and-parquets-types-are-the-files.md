@@ -57,3 +57,9 @@ Turned down:
 - **Counting quotes to find where a range starts.** DuckDB takes a quote in the middle of an unquoted value as a character (`5" nail`), so an odd count does not mean a value is open.
 - **Finding where the ranges start in a pass of its own before any is tokenized,** as the spike did. It reads the file's bytes a second time. Each range is read once: it is followed, and then tokenized, from the same memory.
 - **Following DuckDB on two spaces before a quote.** It reads as a quirk of its reader and not as a rule, and a quoted line break in such a value would then end a record.
+
+## Amendment: what has been run on other writers' files
+
+*Added 28 December 2026. The last consequence of the decision says that nothing was run on a file written by Spark, pandas or pyarrow, or on Windows.*
+
+Files written by pyarrow and by pandas have since been loaded with the right types and values, INT96 timestamps among them: once, by hand, on #412. No test holds it, since the fixtures are written by the tests. The tests of the CSV and Parquet readers run on Windows in every full run. Still not run: a file written by Spark, and a data file read by the `windows-amd64` binary.

@@ -158,7 +158,7 @@ Scoot reads data files. A pipeline names a **file source**, a **file pattern**, 
 
 - **In.** Four source kinds: `local`, `sftp`, `ftp`, `s3`. Three formats: CSV (gzip and zstd by the file's ending), Parquet, and Excel as `.xlsx` and `.xlsm`. All four strategies, `--full-refresh` and `--reread`. Three new commands: `scoot preview`, `scoot files` and `scoot suggest`.
 - **Scoot only reads a file source.** It never writes, moves, archives or deletes a data file.
-- **No extension.** The DuckDB scoot embeds installs and loads none (ADR 0007's standing rule, ADR 0020). Go fetches from every remote kind; DuckDB's built-in readers read CSV and Parquet from disk; scoot's own format reader reads a workbook.
+- **No extension.** The DuckDB scoot embeds installs and loads none (ADR 0007's standing rule, ADR 0020). Go fetches from every remote kind; DuckDB's built-in reader reads Parquet from disk; scoot reads a CSV file with a tokenizer of its own (ADR 0025 as amended) and a workbook with a format reader of its own.
 - **The author declares and scoot does not guess.** This is the rule behind every choice below. The one place a guess is made is `scoot suggest`, once, for a person to check.
 - **A file source has no source object,** as an SSAS source has none. A pipeline's source query gains a third form: the data files it picks and how it reads them.
 - **Everything else stands:** the four stages, the load table, the apply paths, the target and run locks, run keys, declared checks, definition changes, the retention period, the exit codes and the one log stream. A file pipeline's extract is checked before writing as any extract is.
@@ -329,7 +329,7 @@ A `from:` entry takes `type:` and `nullable:` and nothing else.
 - **No file column may be named in a rule about a sheet's rows** (`every_row_has`, `drop_rows` and the rest): those look at cells.
 - **`key: [source_file, source_row]` under `merge` is allowed** for a file with no key of its own. A changed file then replaces its rows by position, and rows it no longer has stay. The docs say so and point to `group_replace` by the file's name.
 - **A changed pattern or format** changes the value for data files read from then on. Rows of loaded files keep theirs until a reread.
-- **A CSV row number rests on the order DuckDB reads records in,** which held in every check **run** (gzip, quoted line breaks, 1, 4 and 16 threads) and is not a documented promise. Each file is numbered on its own, and a test holds DuckDB to the order. Parquet's built-in row number counts from 0, so scoot adds 1.
+- **A CSV row number is scoot's own count of the records,** made by the tokenizer that reads them (ADR 0025 as amended), and is the same however many goroutines read the file. Each file is numbered on its own. Parquet's built-in row number counts from 0, so scoot adds 1.
 
 ### 7. Columns, types and the conversion (ADRs 0025, 0026)
 
@@ -381,7 +381,7 @@ The checks scoot already makes before it writes (lengths, NULLs in `nullable: fa
 ### 8. CSV (ADR 0025)
 
 - **`columns:` is compulsory and every entry gives a type.**
-- **Every field is read as text, with DuckDB's sniffer off,** and scoot converts each column itself (section 7). Each data file is matched to the list by its own header, so the order of columns may differ from file to file and nothing compares the files with each other.
+- **Every field is read as text by a tokenizer of scoot's own, with nothing sniffed,** and scoot converts each column itself (section 7). Each data file is matched to the list by its own header, so the order of columns may differ from file to file and nothing compares the files with each other.
 - **The `csv:` block,** each key with a fixed default:
 
   | Key | Default | Notes |
@@ -401,7 +401,8 @@ The checks scoot already makes before it writes (lengths, NULLs in `nullable: fa
 - **Odd but readable files.** A UTF-8 byte-order mark is dropped. LF and CRLF are both read; a file that mixes them fails by name. A line break or delimiter inside quotes is part of the value. A blank line is passed over. Empty fields beyond the last header are passed over, and a non-empty one fails. `utf-16` means little-endian or a file with a byte-order mark; a big-endian file with none is refused.
 - **No rows, or no bytes.** A header and no rows is a good file of zero rows, recorded as loaded. Zero bytes fails by name, except under `header_rows: 0`, where it is a good file of zero rows.
 - **Two columns of one name.** Listing the name fails unless the entry also gives `column:`, and then both must hold. One not listed is passed over.
-- **Traps for the build** (each **run** on the pinned DuckDB): declared columns are matched by position and never check the header, so scoot reads each file's header in a first read of one row; a `TRY_CAST` over `read_csv` is pushed into the reader and fails the read, so scoot converts from a filled table; DuckDB's line number is wrong below a quoted line break, so scoot counts records; a half-written CSV reads without error, which only a settling time or the changed-file rule can catch.
+- **A file is read once** (ADR 0025 as amended). Its header is found by name in the same read, a record is named by scoot's own count, and the declared types are cast from a filled table. DuckDB's `read_csv` is not called for a pipeline's rows.
+- **A half-written CSV that ends at the end of a line reads without error,** which only a settling time or the changed-file rule can catch.
 
 ### 9. Parquet (ADR 0025)
 
@@ -427,7 +428,7 @@ The checks scoot already makes before it writes (lengths, NULLs in `nullable: fa
 - **The files of one file set are compared with each other by column name,** order free, from their footers, before any row is read. A column some lack, or whose type differs, fails the pipeline run (`files_differ`), naming the column and two of the files, unless `columns:` lists it as `optional` or gives it a `type:`. Nothing is widened quietly.
 - **The file's REQUIRED mark is ignored.** Two columns of one name fail if the name would be loaded.
 - **Scoot sets its DuckDB's time zone to UTC for the read.**
-- **Not established:** files written by Spark, pandas or pyarrow.
+- **Files written by pyarrow and pandas** were loaded once, by hand, with the right types and values (#412); no test holds it. **Not established:** files written by Spark.
 
 ### 10. Excel: the declaration
 
@@ -526,7 +527,8 @@ A text column loads the number as shown from a cell that holds a number, and sco
 - **A data file that changes while it is read fails the pipeline run,** naming the file, before the target is touched, and is not retried. For a remote file the bytes received must match the listed size, and size and modified time must be the same after the fetch; on S3 the fetch asks for the ETag that was listed. For a `local` file, size and modified time are compared from before the hash to after the read.
 - **A lost connection is retried:** up to three attempts a file, each on a new connection and from the first byte. A minute with no bytes counts as a lost connection. A login the source refuses is tried once in a run. Neither number is a setting.
 - **Cancel is the context alone.** The SFTP and FTP libraries take no context for a fetch, so scoot closes the connection under them.
-- **Not established:** the folder's lock on Windows and on a network file system.
+- **On Windows the folder has the permissions of the folder it is in,** `SCOOT_TEMP_DIR`: scoot sets none of its own there, so only on Linux is it readable by scoot's account alone.
+- **The folder's lock is tested on Linux and on Windows,** a killed process included. **Not established:** the lock on a network file system.
 
 ### 14. Loaded files (ADR 0021)
 
@@ -565,7 +567,7 @@ A text column loads the number as shown from a cell that holds a number, and sco
 - **A file gone from the source leaves its group when the group is read again.** Its rows stay while nothing new arrives for the group. When something does, the group becomes the files that match now, the gone file's record is removed in the same commit, and `plan` and `run` warn first with the number of such files and of rows that will not come back (`loaded_files_gone`).
 - **A file that gives no row takes the rows of its old bytes out** where every grouping column comes from the file's name (the owner's decision after #407). A group replace deletes the groups of every file it reads, whether or not the file gave a row, in the commit that replaces the groups and records the files. The server compares the values the names give, as it does to tell which files share a group. Where any other column is in `group_by`, nothing says which groups an empty file had: its old rows stay, and `plan` and `run` warn with the files' names and `--full-refresh` (`loaded_files_empty`).
 - **An accepted file is read when its group is read again,** and under a reread or a full refresh. A broken one fails the pipeline run with the target untouched.
-- **A file merge may declare `watermark`,** a column of the data or a file column. It is only the age of a row: it limits nothing, and no value is recorded in load state. Under `duplicate_keys: newest` the greatest value wins within one extract, a tie fails, and a row is left out when the target's row of that key has a greater value; an equal value replaces it. **Not established:** whether merge as built compares with the target's row outside a sweep; this may be new work in the merge statement.
+- **A file merge may declare `watermark`,** a column of the data or a file column. It is only the age of a row: it limits nothing, and no value is recorded in load state. Under `duplicate_keys: newest` the greatest value wins within one extract, a tie fails, and a row is left out when the target's row of that key has a greater value; an equal value replaces it. The comparison with the target's row is #406's: a merge from a database makes none outside a sweep.
 - **Without `duplicate_keys: newest` the later read wins.** The closing line warns when a changed file was read again (`changed_file_read_again`).
 - **One key in two files of one set** fails under `duplicate_keys: fail`, as today, and the error names the files the two rows came from.
 - **A column the target lacks is added,** and the rows of loaded files stay NULL there. The run reads only its ordinary file set and warns with `--reread` named (`loaded_files_lack_column`).
@@ -580,7 +582,7 @@ The four stages stand. What is new sits in the extract stage:
 1. **List** under the pattern's fixed part, match, and check every matching file's name parts.
 2. **Decide the file set** from the list of loaded files, the strategy and the settling time. For a loaded file whose listing moved, fetch and hash it to tell a changed file.
 3. **Check the disk, then fetch** the whole file set (remote kinds), hashing as the bytes arrive; or hash in place (`local`).
-4. **Read and convert** every data file of the set, in name order, into the extract table. CSV: a first read of one row for the header, then every field as text into a table, each file on its own, then the conversion. Parquet: the footers compared, then DuckDB's reader. Excel: the format reader, the declared read, the conversion, through the table function of ADR 0015.
+4. **Read and convert** every data file of the set, in name order, into the extract table. CSV: scoot's tokenizer, each file read once, its header found and every field converted on the way, through the table function of ADR 0015. Parquet: the footers compared, then DuckDB's reader. Excel: the format reader, the declared read, the conversion, through the table function of ADR 0015.
 5. **Report every value that does not fit,** across the whole file set, and fail if there is one.
 6. **Delete the fetched copies.**
 
@@ -656,7 +658,7 @@ The first subcommands, and the first commands besides `run` to write scoot's rec
 
 ### 23. State schema
 
-One migration, which raises the state schema version by one. It adds a table and columns; it rewrites nothing.
+One migration, which raises the state schema version by one. It adds a table and columns, and lets `load_state.run_id` be NULL, for a record that an operator wrote by accepting files. It rewrites nothing.
 
 **`loaded_files`**: load state. One row for each data file a target's rows came from.
 
@@ -666,7 +668,7 @@ One migration, which raises the state schema version by one. It adds a table and
 | `size_bytes`, `modified_at`, `etag` | The listing when the file was read. `etag` on S3 only |
 | `sha256` | Of the file's bytes |
 | `rows_loaded` | The rows the file gave the extract |
-| `loaded_at`, `run_id`, `pipeline` | When, and by which pipeline run |
+| `loaded_at`, `run_id`, `pipeline` | When, and by which pipeline run. `run_id` is NULL for an accepted file, which no run loaded |
 | `accepted`, `accepted_by` | Whether an operator recorded it without scoot loading it, and who |
 
 - **A `load_state` row of kind `loaded_files`,** format 1, stands beside the table. Its document holds the source's kind and address down to the root, and the hash of how the files are read (section 14). Its presence is what tells a missing list from an empty one.
@@ -679,6 +681,7 @@ One migration, which raises the state schema version by one. It adds a table and
 |---|---|
 | `file_pattern` | The pattern as declared |
 | `files_listed`, `files_matched`, `files_read`, `files_left_out` | Counts |
+| `files_changed`, `files_group_read_again` | Of the files read, the changed files, and the loaded files read again with their group, accepted ones among them (added by the follow-up to #410). Both are empty beside a filled `files_read` where a reread read loaded files, which are neither |
 | `rows_dropped` | One total, of rows dropped by declared rules |
 
 - `rows_extracted` stays the extract's rows. **`source_object` is empty** for a file pipeline, which has none. `source_kind` takes `local`, `sftp`, `ftp` or `s3`; the four are fixed once released.
@@ -701,7 +704,17 @@ These names are a contract once released (ADR 0007 of the engine result types). 
 | `files_differ` | Parquet files of one file set differ |
 | `settling_time_unknown` | `settled_for` against an `ftp` server without `MLSD` |
 
-Reused: `refused_type`, `load_state_damaged`, `source_unreachable`, and `extract_failed` for every failure found only by reading.
+Reused: `refused_type`, `load_state_damaged`, `source_unreachable`, `source_metadata_failed` for a folder that cannot be listed, and `extract_failed` for every failure found only by reading.
+
+**Engine error codes** of the three new commands (exit 2, the operation could not do its job)
+
+| Code | When |
+|---|---|
+| `preview_refused` | Added by #412. `scoot preview` has nothing to show: the pipeline reads no data file, no file matches, the source cannot be reached or listed, or `--all-files` is given for a format whose files are not compared |
+| `suggest_refused` | Added by #420. `scoot suggest` has nothing to draft from: the pipeline reads no workbooks, no file matches, the source cannot be reached or listed, the path is of no `.xlsx` or `.xlsm` file, the workbook cannot be opened, or no row looks like a header |
+| `files_refused` | Added by #409. `scoot files` is asked for what it cannot do, with nothing written: the pipeline reads no data files, no file is named, a name or a pattern picks none, a file cannot be read to hash it, or the target's load state is damaged |
+| `target_lock_held` | Added by #409. `scoot files forget` or `accept` while a run holds the target's lock |
+| `source_unreachable` | Added by #409. `scoot files accept` cannot reach the source or list its files |
 
 **Warning codes** (in a plan, and as `code` on a run's warning lines)
 
@@ -785,13 +798,13 @@ Two narrower seams, each fixed by an ADR, sit under the engine interface:
 | `ftp` | `delfer/alpine-ftp-server` (vsftpd), as explicit, implicit and plain services | It demands TLS session reuse and has no `MLSD`. Passive ports are published unchanged, with a different range for each `DATABASE_SET`. Seed it by a mount or under TLS 1.2: an 8 MiB upload under TLS 1.3 failed with 426, for a reason **not established** |
 | `s3` | `versity/versitygw`, over HTTP and HTTPS with the test CA | It checks signatures and the region and stores checksums. A test of `path_style: false` must use a host name, not an IP |
 
-`stilliard/pure-ftpd` covers the `MLSD` path, and a second S3-compatible store may run in an opt-in profile, as the code-page Oracle does. The image with no licence file is run, not copied. **Not run:** anything in GitHub Actions.
+`stilliard/pure-ftpd` covers the `MLSD` path, and a second S3-compatible store may run in an opt-in profile, as the code-page Oracle does. The image with no licence file is run, not copied. The three kinds run in GitHub Actions; there `MLSD` runs against a fake in the test's own process alone.
 
 **Tables of cases.** The conversion is tested as a table: a value, its kind, a type, the keys, and the result or the reason, covering every rule and consequence of ADR 0026, the cases its amendment settled, and that a CSV field and an Excel cell of the same text give the same result. The number as shown has a table of its own from ADR 0029. The pattern matcher has one for ADR 0023, two readings included.
 
 **Fixtures are generated, never gathered.** The messy workbooks are made by a program (branch `prototype/messy-workbooks`: 19 workbooks and files, each with the table expected of it or why it should fail, and a 400,000-row ledger made on demand), so they can be committed. The build adds the four messes known to be missing where this spec covers them: European decimals and US and UK dates mixed in one column. CSV and Parquet fixtures are small and written out by the tests. No real server, bucket, file, table or column name is in the repo.
 
-**Held to DuckDB's behaviour.** One test holds DuckDB to the record order a CSV row number rests on. The CSV and Parquet probes of the research are run again at a DuckDB upgrade.
+**Held to DuckDB's behaviour.** A test reads generated CSV files with scoot and with DuckDB's `read_csv`, under every key: whatever scoot reads DuckDB must read to the same values, but for the one difference ADR 0025's amendment names. The Parquet probes of the research are run again at a DuckDB upgrade.
 
 **Contract tests** pin the new codes, event names and fields, the plan document's `files` object, the `scoot files list` document, and the JSON Schemas. Redaction is tested against real library error text for every new secret, a private key line by line. The saved-schema and upgrade tests of the records foundation cover the migration.
 
@@ -841,10 +854,8 @@ Two narrower seams, each fixed by an ADR, sit under the engine interface:
 **Carried as not established**
 
 - Nothing was opened in Excel or LibreOffice: what Excel shows for a format is read from the standard.
-- The rows from the workbook reader into DuckDB were never timed; the Excel floor waits on it.
-- Whether merge as built compares a row with the target's row outside a sweep.
-- Files written by Spark, pandas or pyarrow; a workbook from Google Sheets; drift between Excel's editions; a real encrypted workbook of design size.
-- Everything on Windows: paths and shares for a `local` root, the folder lock, the `windows-amd64` binary reading any file source.
+- Files written by Spark; a workbook from Google Sheets; drift between Excel's editions; a real encrypted workbook of design size.
+- On Windows: the `windows-amd64` binary reading any file source, a share as a `local` root, and any remote source. The Windows job runs the tests that need no database: the readers of the three formats, a `local` root on the machine's own disk and the folder lock.
 - Real AWS S3, an IIS or appliance FTP server, and a private key's text carried through Airflow.
 - What the check for two readings of a name, a first run over a large folder, and a plan after a moved root cost.
 - Whether `short_date:` is wanted often: the cells under format 14 may mostly sit in `date` columns, where the format does not count.
