@@ -52,3 +52,20 @@ The alternative was to relay each driver's own text, as scoot relayed the extens
 - **A connection lost under a statement is still worded by scoot, without the driver's reason,** for the reasons above. The reason is now written to the debug log, in a line that ends `the driver's reason:` and the driver's text. Before, it was kept nowhere, and a load that lost its connection once could not be explained.
 - **Oracle and SQL Server alike,** the control transaction's keep-alive included. An SSAS source's error already gives it.
 - **At `debug` only,** where the SQL statements are too. Passwords are redacted there as everywhere.
+
+## Amendment: what a file source matches on text
+
+*Added 28 December 2026, decided with the owner (#394).*
+
+The libraries that reach and read data files give four failures no exported type and no code, so scoot matches each on a part of its text:
+
+| Text | From | What rests on it | Held by |
+|---|---|---|---|
+| `unable to authenticate` | Go's SSH library, for an `sftp` source | That a login was refused, and so is not asked again in the run. Unrecognised, a wrong password would be sent once for each attempt and each pipeline, which can lock the account | `TestALoginTheSSHLibrarySaysWasRefusedIsRecognisedByItsText` |
+| `checksum did not match` | The AWS SDK, for an `s3` source | That a fetch whose bytes are not the ones the store has a checksum of is tried again | `TestTheSDKsChecksumFailureIsRecognisedByItsText` |
+| `TLS handshake timeout` | Go's HTTP client, for an `s3` source | The message alone: that the store did not answer in time | `TestTheHTTPClientsHandshakeTimeoutIsRecognisedByItsText` |
+| `Unsupported converted type (20)` | DuckDB, for a Parquet file | The message alone: that the file has a BSON column | `TestAFileWithABSONColumnFailsByName` |
+
+- **Its bounds.** Each is looked for in one place, and the rest of the text is quoted or left out, never read. No failure passes for a success by one of them.
+- **What breaks one** is a library that words it another way. These are ordinary modules and not copies held in the repo (ADR 0019), so any upgrade may. Each test has the library itself produce the failure, with no server but one in the test's own process, and fails where scoot no longer recognises it.
+- **No other place may match on an error's text.** `TestNoFailureIsRecognisedByItsTextOutsideTheNamedPlaces` walks the source and holds a list of the places that do, these and the SQL Server ones above. A new one needs a line there, a test of its kind and a line here.

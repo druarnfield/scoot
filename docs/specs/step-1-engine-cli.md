@@ -727,7 +727,7 @@ A pipeline blocked by `source_unreachable` or `source_metadata_failed` shows its
 - Plain data with JSON tags. The context and the event sink are the only non-data things crossing the interface.
 - A command's `--format json` document is exactly its result, marshalled. Text forms are rendered from the same value and add no fact.
 - Field names are snake case and use glossary words. A target is one three-part string. Times are UTC RFC 3339 strings; durations are integer `_ms` fields; counts are raw integers.
-- Every field is always present, `null` when it does not apply. Lists are `[]`, never `null`.
+- Every field is always present, `null` when it does not apply. Lists are `[]`, never `null`, but for four of the plan document: `clustered_index`, `definition` and the `clustered_index` of either side of a definition change (ADR 0007, its amendment of 28 December 2026).
 - Every code comes from a closed set listed here. Values may be added; none is renamed.
 - The engine redacts password values from everything that leaves it.
 

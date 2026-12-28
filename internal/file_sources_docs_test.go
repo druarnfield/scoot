@@ -275,3 +275,23 @@ func TestTheADRsHaveTheOwnersAnswersOnFileSources(t *testing.T) {
 		"A Parquet column of nanoseconds is the exception", "cut to 100 nanoseconds")
 	holds(t, "docs/maintainers/testing.md", readDoc(t, "docs/maintainers/testing.md"), "An SSAS connection may take 5 seconds more to close")
 }
+
+// The two rules of an ADR that file sources met a limit of, each with its
+// exceptions named and the test that holds them (the owner, 28 December 2026).
+func TestTheADRsNameTheExceptionsOfFileSources(t *testing.T) {
+	const lists = "docs/adr/0007-engine-result-types-are-the-json-contract.md"
+	holds(t, lists, docSection(t, lists, "## Amendment: four lists of the plan document stay null"),
+		"`pipelines[].clustered_index`", "`pipelines[].definition`",
+		"`pipelines[].definition_changes[].from.clustered_index`", "`pipelines[].definition_changes[].to.clustered_index`",
+		"`TestNoListOfADocumentACommandPrintsIsNull`")
+	spec := readDoc(t, "docs/specs/step-1-engine-cli.md")
+	says(t, "docs/specs/step-1-engine-cli.md", spec, "Lists are `[]`, never `null`.\n")
+
+	const texts = "docs/adr/0018-scoot-recognises-a-drivers-error-by-its-code-and-words-it-itself.md"
+	holds(t, texts, docSection(t, texts, "## Amendment: what a file source matches on text"),
+		"`unable to authenticate`", "`TestALoginTheSSHLibrarySaysWasRefusedIsRecognisedByItsText`",
+		"`checksum did not match`", "`TestTheSDKsChecksumFailureIsRecognisedByItsText`",
+		"`TLS handshake timeout`", "`TestTheHTTPClientsHandshakeTimeoutIsRecognisedByItsText`",
+		"`Unsupported converted type (20)`", "`TestAFileWithABSONColumnFailsByName`",
+	)
+}
