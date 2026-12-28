@@ -485,6 +485,13 @@ type signalled struct {
 // waits for it to end.
 func signalAt(t *testing.T, bin string, f *testdb.Fixture, dir string, point engine.StagePoint, signal syscall.Signal, options ...string) signalled {
 	t.Helper()
+	return signalWith(t, bin, f, f.Env(), dir, point, signal, options...)
+}
+
+// signalWith is signalAt for a project that reads more variables than the
+// fixture's.
+func signalWith(t *testing.T, bin string, f *testdb.Fixture, variables map[string]string, dir string, point engine.StagePoint, signal syscall.Signal, options ...string) signalled {
+	t.Helper()
 	reached := filepath.Join(t.TempDir(), "reached")
 	cmd := exec.Command(bin, append([]string{"run", "--project-dir", dir, "--run-key", crashKey}, options...)...)
 	// Only the fixture's variables and the stage point reach the process.
@@ -493,7 +500,7 @@ func signalAt(t *testing.T, bin string, f *testdb.Fixture, dir string, point eng
 			cmd.Env = append(cmd.Env, kv)
 		}
 	}
-	for name, value := range f.Env() {
+	for name, value := range variables {
 		cmd.Env = append(cmd.Env, name+"="+value)
 	}
 	cmd.Env = append(cmd.Env, "SCOOT_STAGE_POINT="+string(point), "SCOOT_STAGE_POINT_REACHED="+reached)

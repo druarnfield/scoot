@@ -295,7 +295,12 @@ func (r *run) stages(ctx context.Context) *failure {
 		conn        *extract.Connection
 		unreachable string
 	)
-	progress := extract.Progress{ChunkFinished: r.chunkFinished, Retried: r.retried, FileFinished: r.fileFinished, FilesFetched: r.filesFetched}
+	progress := extract.Progress{ChunkFinished: r.chunkFinished, Retried: r.retried, FileFinished: r.fileFinished, FilesFetched: func(fetched extract.Fetched) {
+		r.filesFetched(fetched)
+		// Only a process killed here is of use to a test: an error has
+		// nowhere to go, and the extract goes on.
+		_ = r.reached(ctx, filesFetched, nil)
+	}}
 	if succeeded == nil {
 		conn, unreachable = r.connectSource(ctx, progress)
 	}

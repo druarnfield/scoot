@@ -32,7 +32,7 @@ func (a App) stagePoints() engine.StagePoints {
 		return engine.StagePoints{}
 	}
 	file, _ := a.lookupEnv(EnvStagePointReached)
-	known := false
+	known := point == string(engine.StagePointFilesFetched)
 	for _, p := range engine.StagePointList {
 		known = known || string(p) == point
 	}
