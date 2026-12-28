@@ -1,6 +1,6 @@
 module scoot.invalid/messy-workbooks
 
-go 1.27.5
+go 1.27
 
 require github.com/xuri/excelize/v2 v2.11.1
 

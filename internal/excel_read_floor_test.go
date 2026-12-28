@@ -29,3 +29,21 @@ func TestTheExcelReadFloorIsMeasuredAndRecorded(t *testing.T) {
 		}
 	}
 }
+
+// The ledger's generator is a module of its own, and the floor's runner has
+// the Go that scoot's go.mod asks for and fetches no other: a generator that
+// asked for a newer one would not run there.
+func TestTheLedgersGeneratorAsksForScootsGo(t *testing.T) {
+	version := func(file string) string {
+		for line := range strings.Lines(readDoc(t, file)) {
+			if v, ok := strings.CutPrefix(line, "go "); ok {
+				return strings.TrimSpace(v)
+			}
+		}
+		t.Fatalf("%s: no go line", file)
+		return ""
+	}
+	if got, want := version("internal/fileread/testdata/messy-workbooks/go.mod"), version("go.mod"); got != want {
+		t.Errorf("the generator's go.mod asks for Go %s, want scoot's %s", got, want)
+	}
+}
