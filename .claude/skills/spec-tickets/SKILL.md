@@ -28,6 +28,7 @@ Done when a table holds every seam, and beside each the things of the spec that 
 - Each fits one fresh context window.
 - The first slice is the **tracer**: the thinnest path through every seam. It is built alone, and everything after is cut from it.
 - A piece the owner reads before the next starts is a **checkpoint**, and names its proof.
+- The slices are grouped into **stages**: each stage is a product that works without the stages after it, and merges to `main` by itself. A spec of more than about fifteen tickets has more than one. The spec for file sources was built as one stage of 73,000 lines, and cutting it into three afterwards meant taking code back out of shared files.
 
 ## 4. Remove the collisions
 
@@ -36,6 +37,8 @@ Walk every frontier the blocking edges allow: each set of tickets that could be 
 1. **A slot ticket.** One early ticket makes every slot the spec already decides: each new kind's entry in each list, refused as not yet built; each heading in each guide; every column of the migration; every code in the contract test; every container the spec pins. Later tickets fill their own slot, and put their code and tests in files of their own.
 2. **A deeper seam.** A prefactor ticket turns the list into one where each case comes from a file of its own.
 3. **A collision edge.** One ticket blocks the other, and the edge is marked as a collision, apart from a dependency.
+
+A suite that several tickets must each pass (a driver suite, a conformance test) is a seam of another sort: its ticket lists every behaviour the kinds share and gives each a case, before the tickets that pass it start. A behaviour with no case is decided once for each kind: three file source kinds built side by side followed links three ways.
 
 The spec has one migration, and one ticket owns it. A column another ticket needs is in that ticket, or in the slot ticket.
 
@@ -50,6 +53,7 @@ For each slice, list the behaviour an author or an operator will meet that the s
 Present the seam table, then the tickets as a numbered list. For each:
 
 - **Title**
+- **Stage**
 - **Blocked by**, each edge marked dependency or collision
 - **What it delivers**
 - **Owns**: its packages and guide sections, and the slots it fills
@@ -78,6 +82,8 @@ The packages and guide sections that are this ticket's, and the slots it fills. 
 
 - [ ] ...
 - [ ] The authoring or operations guide gains the lines for every key or command this ticket adds
+- [ ] For a ticket that writes to a target: its stage points are in the crash suite, with a process killed at each
+- [ ] For a ticket that adds a kind of source or file: the guide's "what is tested" says what was run against the real thing and what against a stand-in
 
 ## Decided by the owner
 

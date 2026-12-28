@@ -17,8 +17,10 @@
 #      run again, once
 #   4. pushes the integration branch
 #   5. closes each ticket with a comment made from its report's "Owner
-#      decisions", "Calls made", "For the merge" and "Still owed" sections,
-#      with the run ids, and removes its Herdr workspace. Work launched
+#      decisions", "What an author or operator meets", "Calls made", "For
+#      the merge" and "Still owed" sections, with the run ids, appends the
+#      second of those to $AGENT_STATE/calls.md under the ticket's number,
+#      and removes its Herdr workspace. Work launched
 #      under a name and not a ticket number has no ticket to close
 #
 # Environment: AGENT_STATE, INTEGRATION_BRANCH and INTEG_WORKTREE (required),
@@ -102,8 +104,14 @@ git push origin "$INTEGRATION_BRANCH" >/dev/null 2>&1 || die "pushing $INTEGRATI
 
 for n in "${tickets[@]}"; do
   body=$(awk '
-    /^#/ { keep = ($0 ~ /^#+[ ]*(Owner decisions|Calls made|For the merge|Still owed)/) }
+    /^#/ { keep = ($0 ~ /^#+[ ]*(Owner decisions|What an author or operator meets|Calls made|For the merge|Still owed)/) }
     keep' "$(report_file "$n")" 2>/dev/null || true)
+  met=$(awk '
+    /^#/ { keep = ($0 ~ /^#+[ ]*What an author or operator meets/); next }
+    keep' "$(report_file "$n")" 2>/dev/null || true)
+  if [ -n "${met//[[:space:]]/}" ]; then
+    printf '\n## #%s\n%s\n' "$n" "$met" >>"$AGENT_STATE/calls.md"
+  fi
   comment=$(printf 'Landed on %s at %s. Verified by %s.\n\n%s\n' \
     "$INTEGRATION_BRANCH" "$(git rev-parse --short HEAD)" "$runs" "$body")
   case $n in

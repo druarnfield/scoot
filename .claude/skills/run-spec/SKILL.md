@@ -16,7 +16,7 @@ Read whole: the spec file, `docs/agents/parallel-runs.md`, `scripts/agents/READM
 
 ## 2. Set up
 
-- State in `~/.cache/scoot-<run>/`: `reports/`, `results/`, `logs/`, `notes/`, `flake-ledger.md`, `calls.md`, `env.sh` with the variables the scripts' README names, and `brief.md` with what binds every implementer of this run.
+- State in `~/.cache/scoot-<run>/`: `reports/`, `results/`, `logs/`, `notes/`, `flake-ledger.md`, `calls.md`, `rulings.md`, `fix-list.md`, `untested.md`, `env.sh` with the variables the scripts' README names, and `brief.md` with what binds every implementer of this run.
 - Fast-forward the main checkout, which the scripts are read from, and tell the owner.
 - The integration branch `feat/<name>` from `origin/main`, in a worktree of its own.
 - A draft pull request to `main` after the first landing, with a list `Landed` you add to at each one.
@@ -42,7 +42,7 @@ Repeat until no ticket is open.
 **Read the report whole.** Then, in this order:
 
 1. Each owner decision goes to the owner now, your recommendation first.
-2. Each call made that an author or an operator will meet is added to `calls.md`, one line, with the ticket.
+2. `What an author or operator meets` is read for calls the owner would overturn: those go to the owner now too. `land.sh` appends the section to `calls.md`.
 3. Each request under `Rule amendments` goes to the owner (`docs/agents/amending-rules.md`).
 4. Each "not run" is weighed: `ci.sh <n>` before landing when the ticket adds a container, has code that differs on Windows, is a checkpoint, or lists a test it did not run.
 
@@ -52,18 +52,22 @@ Repeat until no ticket is open.
 
 **A failed run.** Every failure gets a ledger line with its exact text. Diagnose at the first sighting when the text points at the product: a table left behind, a call that did not return, a wrong message. Re-run the failed jobs only after the line is written.
 
-**After a landing.** Add to `Landed`, and tell the next tickets which note to read.
+**After a landing.** Add to `Landed`, and tell the next tickets which note to read. Then bring the run's three lists up to date, since your context will be summarised and these will not: `rulings.md` (each answer of the owner's, with the date and what it settled), `fix-list.md` (what is put off to the fix pass), `untested.md` (each "not run or measured" that no later ticket picked up).
 
 ## 6. Keep the owner current
 
-Decisions as they arrive. Once a day, or when the owner returns, `calls.md` since the last time, so that every quiet call is seen once.
+Decisions as they arrive. At each checkpoint, and when the owner returns, a shortlist from `calls.md` since the last time: the calls that cost data or a failed run in ordinary use, that took one of two readings of the spec, or that are hard to change after release, each with what happens today, the other choice and your recommendation. The owner reads twenty; nobody reads three hundred.
 
-## 7. The end
+## 7. The end of a stage
+
+When the last ticket of a stage has landed, and before the next stage's tickets are far along:
 
 1. `scripts/agents/integration.sh --wait` passes.
-2. Ask the owner whether to pause here for a split of the branch or an audit.
-3. The `code-review` skill on the integration branch.
-4. One implementer for every fix: `launch.sh fix <slug> "" "<the task>"`.
-5. Each undiagnosed ledger entry is filed as an issue with its lines.
-6. Mark the pull request ready. The owner merges it.
-7. Remove the worktrees and every branch pushed for a measurement.
+2. The audits, side by side: one read-only agent for each prompt in `scripts/agents/audits/`, on the tip. Read every findings file whole before you tell the owner anything of it.
+3. The owner rules on the findings that are a choice, and on the shortlist of calls.
+4. The fix pass: implementers by area with lists that share no file (`launch.sh <name> <slug> "" "<the task>"`), each fix begun with a failing test, with `fix-list.md` among their lists. The documents' implementer lands last and merges the others' tip.
+5. The `code-review` skill on the stage's diff.
+6. Each undiagnosed ledger entry is filed as an issue with its lines, and each entry of `untested.md` that needs what no agent has (a real service, a machine, a program only the owner can open) is put to the owner.
+7. The stage's pull request to `main` is marked ready. The owner merges it, and the next stage's integration branch is cut from `main`.
+
+At the end of the last stage, remove the worktrees and every branch pushed for a measurement.

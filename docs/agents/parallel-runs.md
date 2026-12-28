@@ -38,14 +38,21 @@ An implementer ends by writing its report to the file the orchestrator names:
 2. `Owner decisions`, when the ticket or its spec names a call as the owner's: those calls only, here and not in `Calls made`.
 3. What was built.
 4. How it was verified.
-5. A section headed `Calls made`: every decision taken where the spec was silent or contradicted itself.
-6. A section headed `Rule amendments`, when a rule of the repo did not fit (`docs/agents/amending-rules.md`).
+5. A section headed `What an author or operator meets`: each call of yours that a person writing a pipeline or running scoot can observe, one sentence each. A key's name, default or where it is accepted; what is refused and in what words; a code, an event or an exit code; a limit; what a command prints; what is recorded; when a file is read again; when rows leave the target; which of two readings of the spec you took.
+6. A section headed `Calls made`: every other decision taken where the spec was silent or contradicted itself.
+7. A section headed `Rule amendments`, when a rule of the repo did not fit (`docs/agents/amending-rules.md`).
 
 Under "How it was verified", a test is listed as passing only when it was run by its name and seen to pass: a filter such as `-run S3` runs only the tests whose names hold it. In the run of spec #394 a test reported as verified had never run, and failed on the first full run. What was not run is listed as not run.
 
-An implementer that needs the orchestrator before it is done (a push for a measurement on a runner, a container) writes one line to `<n>-ready.md` beside its report and stops. The orchestrator watches for that file, not the pane: a request typed into a pane waited two hours in the run of spec #394.
+An implementer that needs the orchestrator before it is done (a push for a measurement on a runner, a container, a call that is the owner's) writes it to `<n>-ready.md` beside its report, with the options and its recommendation, and carries on with what does not wait. The orchestrator watches for that file with `wait-any.sh`, not the pane: a request typed into a pane waited two hours in the run of spec #394.
 
-The orchestrator puts each owner decision to the owner as the report arrives, not in a batch at the end. `land.sh` posts `Owner decisions` and `Calls made` as the closing comment on the ticket, so the decisions are findable from the issue.
+The orchestrator puts each owner decision to the owner as the report arrives, not in a batch at the end. `land.sh` posts `Owner decisions`, `What an author or operator meets` and `Calls made` as the closing comment on the ticket, and appends the second to the run's `calls.md`. In the run of spec #394 both kinds of call sat under one heading: 279 that an author or operator meets reached the owner only at the end, among 536.
+
+## Audits
+
+An audit is a read-only agent with one lens over the whole integration branch: it reads across tickets, which no implementer does. The lenses are prompts in `scripts/agents/audits/`. Each auditor changes nothing, starts no agent of its own, and writes one findings file. In the run of spec #394 five of them found, by reading, what 40 tickets' own tests and every full run had passed: a file name that loaded another file's rows, a dropped target rebuilt without its loaded files, cell values in the run's record.
+
+A finding from reading is a claim. Its fix starts with a test that fails for the reason the finding gives; where no such test can be made, the finding did not hold, and the report says so.
 
 ## Long measurements
 

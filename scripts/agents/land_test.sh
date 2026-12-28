@@ -65,6 +65,10 @@ DONE #7
 ## Built
 Things.
 
+## What an author or operator meets
+
+- a hidden sheet counts
+
 ## Calls made
 - chose A over B
 
@@ -89,6 +93,7 @@ check "clean landing exits 0" $rc
 grep -q 'run watch' "$FAKE_LOG"; [ $? -ne 0 ]; check "no run waited for when trees match" $?
 grep -q 'issue close 7' "$FAKE_LOG"; check "ticket closed" $?
 grep -q 'chose A over B' "$FAKE_LOG"; check "comment has Calls made" $?
+grep -q 'a hidden sheet counts' "$AGENT_STATE/calls.md"; check "calls.md has what an author meets" $?
 grep -q 'touches g' "$FAKE_LOG"; check "comment has For the merge" $?
 grep -q 'Verification' "$FAKE_LOG"; [ $? -ne 0 ]; check "comment omits other sections" $?
 

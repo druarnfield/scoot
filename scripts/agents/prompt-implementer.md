@@ -12,4 +12,4 @@ Steps:
 
 Flake ledger: `{{LEDGER_FILE}}`.
 
-Ask no questions; make the sensible call and record it under "Calls made".
+Ask no questions in this pane: nobody reads it. Make the sensible call and record it in your report, under `What an author or operator meets` when a person writing a pipeline or running scoot can observe it, and under `Calls made` otherwise. What only the orchestrator or the owner can give (a push, a container, a call the ticket names as the owner's) goes in `<ticket>-ready.md` beside your report, with the options and your recommendation; carry on with what does not wait.
