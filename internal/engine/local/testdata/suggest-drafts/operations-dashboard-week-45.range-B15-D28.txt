@@ -1,0 +1,42 @@
+scoot suggest operations-dashboard-week-45.xlsx --range B15:D28
+Asked for so because the first draft says: Another table seems to start on row 16. For that one, give --range B15:D28.
+
+RIGHT: its preview is the expected table: 6 rows, every column
+
+---- The declaration the tests hold (carriers, messy_workbooks_test.go), which gives operations-dashboard-week-45.carriers.expected.csv: 6 rows
+excel:
+  range: B:D
+  every_row_has: [parcels]
+columns:
+  region: {type: nvarchar(10), heading_in: carrier}
+  carrier: nvarchar(20)
+  parcels: int
+  cost: float
+
+---- The draft
+# A draft by scoot suggest from operations-dashboard-week-45.xlsx, sheet "Week 45".
+# Every line is a guess, made once: check it against the preview below.
+source:
+files: operations-dashboard-week-45.xlsx
+format: excel
+excel:
+  range: B15:D28
+  every_row_has: [carrier, parcels]  # filled on every row of data in this file
+columns:
+  section: {type: nvarchar(10), heading_in: carrier}  # from headings such as "North": give it a name
+  carrier: nvarchar(30)
+  parcels: int
+  cost: float
+target:
+strategy:
+
+---- The draft's preview: what a pipeline run would read through it
+Sheet "Week 45", within B15:D28: 6 rows of data read. Header: rows 16 to 16. Ended by: sheet, after row 28.
+Rows dropped: blank 2, repeated_header 2, heading 2.
+  ROW  section  carrier            parcels  cost
+  17   "North"  "Swiftway"         "410"    "2050.5"
+  18   "North"  "Ferrant Freight"  "32"     "1180"
+  22   "South"  "Swiftway"         "268"    "1340"
+  23   "South"  "Ferrant Freight"  "11"     "402.75"
+  24   "South"  "Own van"          "90"     "0"
+  28   "East"   "Own van"          "145"    "0"

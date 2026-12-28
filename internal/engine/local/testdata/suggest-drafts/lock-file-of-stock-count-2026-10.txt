@@ -1,0 +1,20 @@
+scoot suggest ~$stock-count-2026-10.xlsx
+
+AS THE DECLARATION: no draft: the workbook is refused in the words a run through the declaration fails in
+
+---- The declaration the tests hold (stock_lock_file, messy_workbooks_test.go), through which a run fails: the data file ~$stock-count-2026-10.xlsx could not be read ... it does not begin as a zip file does
+excel:
+  sheet: Count
+  every_row_has: [bin, item]
+  drop_rows: [Total]
+  ends_at: Grand total
+columns:
+  aisle: {type: nvarchar(30), heading_in: bin, like: "Aisle *"}
+  bin: nvarchar(10)
+  item: nvarchar(60)
+  counted: int
+  system: int
+  difference: int
+
+---- The draft
+None: suggest_refused: the data file ~$stock-count-2026-10.xlsx could not be read: the workbook "~$stock-count-2026-10.xlsx": not a workbook: it does not begin as a zip file does

@@ -1,0 +1,46 @@
+scoot suggest payroll_agile   (a pipeline with files: payroll-2026-10-protected-agile.xlsx and excel.password)
+
+RIGHT: its preview is the expected table: 5 rows, every column
+
+---- The declaration the tests hold (payroll_agile, messy_workbooks_test.go), which gives payroll-2026-10-protected-agile.expected.csv: 5 rows
+excel:
+  password: {env: PAYROLL_PASSWORD}
+  every_row_has: [emp_no]
+  drop_rows: [Total]
+columns:
+  emp_no: nvarchar(10)
+  name: nvarchar(60)
+  pay_date: date
+  gross: float
+  deductions: float
+  net: float
+
+---- The draft
+# A draft by scoot suggest from payroll-2026-10-protected-agile.xlsx, sheet "Payroll".
+# Every line is a guess, made once: check it against the preview below.
+source:
+files: payroll-2026-10-protected-agile.xlsx
+format: excel
+excel:
+  password: {env: PAYROLL_PASSWORD}
+  every_row_has: [name]  # filled on every row of data in this file
+  drop_rows: [Total]
+columns:
+  emp_no: nvarchar(10)
+  name: nvarchar(20)
+  pay_date: date
+  gross: float
+  deductions: float
+  net: float
+target:
+strategy:
+
+---- The draft's preview: what a pipeline run would read through it
+Sheet "Payroll": 5 rows of data read. Header: rows 3 to 3. Ended by: sheet, after row 9.
+Rows dropped: blank 0, repeated_header 0, drop_rows: Total 1.
+  ROW  emp_no   name            pay_date      gross      deductions  net
+  4    "00417"  "A. Trevanion"  "2026-10-30"  "3120.4"   "702.18"    "2418.22"
+  5    "00422"  "R. Oduya"      "2026-10-30"  "3480"     "811.95"    "2668.05"
+  6    "00980"  "M. Castellan"  "2026-10-30"  "2755.1"   "588.02"    "2167.08"
+  7    "01033"  "J. Whitlock"   "2026-10-30"  "3902.66"  "990.4"     "2912.26"
+  8    "01207"  "D. Moreau"     "2026-10-30"  "3310"     "764.33"    "2545.67"

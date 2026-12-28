@@ -1,0 +1,49 @@
+scoot suggest supplier-invoices-2026-11.xlsx
+
+WRONG, AND IT SAYS SO: the declaration gives its table, and a run through the draft would fail
+
+---- The declaration the tests hold (invoices_11, messy_workbooks_test.go), which gives supplier-invoices-2026-11.expected.csv: 6 rows
+excel:
+  every_row_has: [invoice_no]
+  ends_at_blank_row: true
+  decimal_mark: ","
+  thousands_mark: "."
+  null_words: ["-"]
+columns:
+  invoice_no: nvarchar(20)
+  supplier: nvarchar(60)
+  invoice_date: {type: date, formats: [d/M/yyyy, M/d/yyyy]}
+  net: float
+  vat: float
+
+---- The draft
+# A draft by scoot suggest from supplier-invoices-2026-11.xlsx, sheet "Invoices".
+# Every line is a guess, made once: check it against the preview below.
+source:
+files: supplier-invoices-2026-11.xlsx
+format: excel
+excel:
+  every_row_has: [invoice_no]  # filled on every row of data in this file
+  ends_at_blank_row: true
+  null_words: ["-"]  # these load as NULL in every column: check that is meant
+columns:
+  invoice_no: nvarchar(20)
+  supplier: nvarchar(30)
+  invoice_date: {type: date, formats: [d/M/yyyy]}  # some dates are day first and some month first: no one format reads them
+  net: float
+  vat: float
+target:
+strategy:
+
+---- The draft's preview: what a pipeline run would read through it
+Sheet "Invoices": 6 rows of data read. Header: rows 4 to 4. Ended by: ends_at_blank_row, after row 10.
+Rows dropped: blank 0, repeated_header 0.
+  ROW  invoice_no  supplier               invoice_date  net           vat
+  5    "INV-2210"  "Maison Verlaine"      "2026-11-13"  DOES NOT FIT  DOES NOT FIT
+  6    "INV-2211"  "Harrow & Finch"       DOES NOT FIT  DOES NOT FIT  DOES NOT FIT
+  7    "INV-2212"  "Brouwerij Het Anker"  "2026-11-25"  DOES NOT FIT  NULL
+  8    "INV-2213"  "Kessler Werkzeug"     DOES NOT FIT  DOES NOT FIT  "0.1"
+  9    "INV-2214"  "Maison Verlaine"      "2026-11-19"  DOES NOT FIT  DOES NOT FIT
+  10   "INV-2215"  "Ostrava Papier"       DOES NOT FIT  DOES NOT FIT  DOES NOT FIT
+A run would fail:
+  13 values of the data file supplier-invoices-2026-11.xlsx do not fit the types its columns declare. invoice_date: 3 values do not fit date. supplier-invoices-2026-11.xlsx, sheet "Invoices", C6: "11/14/2026" names a day that never was; declare formats: ["M/d/yyyy"]. supplier-invoices-2026-11.xlsx, sheet "Invoices", C8: "11/30/2026" names a day that never was; declare formats: ["M/d/yyyy"]. supplier-invoices-2026-11.xlsx, sheet "Invoices", C10: "11/21/2026" names a day that never was; declare formats: ["M/d/yyyy"]. net: 6 values do not fit float. supplier-invoices-2026-11.xlsx, sheet "Invoices", D5: "1.204,50" is not a number written as digits, with a sign before them, one point and an exponent at most; declare thousands_mark: "." and decimal_mark: ",". supplier-invoices-2026-11.xlsx, sheet "Invoices", D6: "89,00" is not a number written as digits, with a sign before them, one point and an exponent at most; declare decimal_mark: ",". supplier-invoices-2026-11.xlsx, sheet "Invoices", D7: "12.050,00" is not a number written as digits, with a sign before them, one point and an exponent at most; declare thousands_mark: "." and decimal_mark: ",". supplier-invoices-2026-11.xlsx, sheet "Invoices", D8: "0,5" is not a number written as digits, with a sign before them, one point and an exponent at most; declare decimal_mark: ",". supplier-invoices-2026-11.xlsx, sheet "Invoices", D9: "-310,25" is not a number written as digits, with a sign before them, one point and an exponent at most; declare decimal_mark: ",". And 1 more. vat: 4 values do not fit float. supplier-invoices-2026-11.xlsx, sheet "Invoices", E5: "240,90" is not a number written as digits, with a sign before them, one point and an exponent at most; declare decimal_mark: ",". supplier-invoices-2026-11.xlsx, sheet "Invoices", E6: "17,80" is not a number written as digits, with a sign before them, one point and an exponent at most; declare decimal_mark: ",". supplier-invoices-2026-11.xlsx, sheet "Invoices", E9: "-62,05" is not a number written as digits, with a sign before them, one point and an exponent at most; declare decimal_mark: ",". supplier-invoices-2026-11.xlsx, sheet "Invoices", E10: "200.000,00" is not a number written as digits, with a sign before them, one point and an exponent at most; declare thousands_mark: "." and decimal_mark: ",".

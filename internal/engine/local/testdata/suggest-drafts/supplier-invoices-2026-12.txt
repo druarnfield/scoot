@@ -1,0 +1,45 @@
+scoot suggest supplier-invoices-2026-12.xlsx
+
+WRONG, AND IT SAYS SO: a run through the draft would fail, and not as one through the declaration does
+
+---- The declaration the tests hold (invoices_12, messy_workbooks_test.go), through which a run fails: 1 value of the data file supplier-invoices-2026-12.xlsx do ... supplier-invoices-2026-12.xlsx, sheet "Invoices", C6: "03/04/2026"
+excel:
+  every_row_has: [invoice_no]
+  ends_at_blank_row: true
+  decimal_mark: ","
+  thousands_mark: "."
+  null_words: ["-"]
+columns:
+  invoice_no: nvarchar(20)
+  supplier: nvarchar(60)
+  invoice_date: {type: date, formats: [d/M/yyyy, M/d/yyyy]}
+  net: float
+  vat: float
+
+---- The draft
+# A draft by scoot suggest from supplier-invoices-2026-12.xlsx, sheet "Invoices".
+# Every line is a guess, made once: check it against the preview below.
+source:
+files: supplier-invoices-2026-12.xlsx
+format: excel
+excel:
+  every_row_has: [invoice_no]  # filled on every row of data in this file
+  ends_at_blank_row: true
+columns:
+  invoice_no: nvarchar(20)
+  supplier: nvarchar(30)
+  invoice_date: {type: date, formats: [d/M/yyyy]}  # some dates are day first and some month first: no one format reads them
+  net: float
+  vat: int
+target:
+strategy:
+
+---- The draft's preview: what a pipeline run would read through it
+Sheet "Invoices": 3 rows of data read. Header: rows 4 to 4. Ended by: ends_at_blank_row, after row 7.
+Rows dropped: blank 0, repeated_header 0.
+  ROW  invoice_no  supplier            invoice_date  net           vat
+  5    "INV-2301"  "Maison Verlaine"   "2026-12-14"  DOES NOT FIT  DOES NOT FIT
+  6    "INV-2302"  "Harrow & Finch"    "2026-04-03"  DOES NOT FIT  DOES NOT FIT
+  7    "INV-2303"  "Kessler Werkzeug"  DOES NOT FIT  DOES NOT FIT  DOES NOT FIT
+A run would fail:
+  7 values of the data file supplier-invoices-2026-12.xlsx do not fit the types its columns declare. invoice_date: 1 value does not fit date. supplier-invoices-2026-12.xlsx, sheet "Invoices", C7: "12/17/2026" names a day that never was; declare formats: ["M/d/yyyy"]. net: 3 values do not fit float. supplier-invoices-2026-12.xlsx, sheet "Invoices", D5: "950,00" is not a number written as digits, with a sign before them, one point and an exponent at most; declare decimal_mark: ",". supplier-invoices-2026-12.xlsx, sheet "Invoices", D6: "75,10" is not a number written as digits, with a sign before them, one point and an exponent at most; declare decimal_mark: ",". supplier-invoices-2026-12.xlsx, sheet "Invoices", D7: "2.480,00" is not a number written as digits, with a sign before them, one point and an exponent at most; declare thousands_mark: "." and decimal_mark: ",". vat: 3 values do not fit int. supplier-invoices-2026-12.xlsx, sheet "Invoices", E5: "190,00" is not a number written as digits, with a sign before them, one point and an exponent at most; declare decimal_mark: ",". supplier-invoices-2026-12.xlsx, sheet "Invoices", E6: "15,02" is not a number written as digits, with a sign before them, one point and an exponent at most. supplier-invoices-2026-12.xlsx, sheet "Invoices", E7: "496,00" is not a number written as digits, with a sign before them, one point and an exponent at most; declare decimal_mark: ",".

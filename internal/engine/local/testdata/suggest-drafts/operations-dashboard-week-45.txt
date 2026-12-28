@@ -1,0 +1,37 @@
+scoot suggest operations-dashboard-week-45.xlsx
+
+NOT COMPARED: the tests hold no declaration of the whole sheet: it holds three tables, drafted below by their ranges
+
+---- The draft
+# A draft by scoot suggest from operations-dashboard-week-45.xlsx, sheet "Week 45".
+# Every line is a guess, made once: check it against the preview below.
+# Column F is empty. If there is a table on each side of it, give --range, such as B:E.
+# Another table seems to start on row 16. For that one, give --range B15:D28.
+source:
+files: operations-dashboard-week-45.xlsx
+format: excel
+excel:
+  every_row_has: [ref]  # filled on every row of data in this file
+  ends_at_blank_row: true
+columns:
+  depot: {type: nvarchar(20), header: Depot, column: B, fill_down: true}  # another column has this header: check which is which; blank cells take the value above: check that is meant
+  orders: int
+  picked_on_time: float
+  late: int
+  ref: nvarchar(20)
+  raised: date
+  depot_2: {type: nvarchar(20), header: Depot, column: I}  # another column has this header: check which is which
+  what_happened: nvarchar(100)
+target:
+strategy:
+
+---- The draft's preview: what a pipeline run would read through it
+Sheet "Week 45": 6 rows of data read. Header: rows 4 to 4. Ended by: ends_at_blank_row, after row 10.
+Rows dropped: blank 0, repeated_header 0.
+  ROW  depot           orders  picked_on_time  late  ref         raised        depot_2         what_happened
+  5    "Kelso Street"  "1412"  "0.978"         "31"  "INC-0871"  "2026-10-29"  "Tarn Road"     "Dock leveller stuck half way"
+  6    "Tarn Road"     "906"   "0.9514"        "44"  "INC-0874"  "2026-11-02"  "Kelso Street"  "Scanner battery swelling"
+  7    "Pier Nine"     "377"   "1"             "0"   "INC-0875"  "2026-11-03"  "Tarn Road"     "Pallet dropped, no injury"
+  8    "All depots"    "2695"  NULL            "75"  "INC-0879"  "2026-11-04"  "Pier Nine"     "Gate left open overnight"
+  9    "All depots"    NULL    NULL            NULL  "INC-0880"  "2026-11-06"  "Kelso Street"  "Water under racking in aisle 4"
+  10   "All depots"    NULL    NULL            NULL  "INC-0882"  "2026-11-07"  "Kelso Street"  "Water under racking in aisle 4 again"
