@@ -166,9 +166,11 @@ func writtenStyle(typ string) string {
 // KeysRepeatedAtSource is the message of a sweep whose key table has one key
 // on more than one row: read is what the pipeline reads. keys are some of the
 // total such keys.
-func KeysRepeatedAtSource(target, read string, def Definition, key []string, total int64, keys []RepeatedKey) string {
-	return fmt.Sprintf("%s has %s on more than one row, and nothing was changed in %s: %s; a sweep reads the key of every row, and an ordinary run fails only when one extract holds both rows of a key, so the runs before this one may never have seen these together; a merge loads one row for each key, and two keys are one where they are equal as the target compares them: name a key that tells the rows apart",
-		read, numtext.Count(total, "key"), target, showRepeated(def, key, total, keys))
+func KeysRepeatedAtSource(target, read string, def Definition, key []string, total int64, keys []RepeatedKey) Report {
+	return reportOf(showRepeated(def, key, total, keys), keptRepeated(key, total, keys), func(rows string) string {
+		return fmt.Sprintf("%s has %s on more than one row, and nothing was changed in %s: %s; a sweep reads the key of every row, and an ordinary run fails only when one extract holds both rows of a key, so the runs before this one may never have seen these together; a merge loads one row for each key, and two keys are one where they are equal as the target compares them: name a key that tells the rows apart",
+			read, numtext.Count(total, "key"), target, rows)
+	})
 }
 
 // neverSeenTogether is what the failure of a sweep under duplicate_keys:
@@ -180,14 +182,18 @@ const neverSeenTogether = "a sweep reads the key and the watermark column of eve
 // row of each key, whose key table has a key with more than one: rows with the
 // same watermark, and no row above them. read is what the pipeline reads, and
 // keys are some of the total such keys, each with the rows that tie.
-func KeysTiedAtSource(target, read string, def Definition, key []string, watermark string, total int64, keys []RepeatedKey) string {
-	return fmt.Sprintf("%s has %s with a tie for the newest row, and nothing was changed in %s: %s; %s; duplicate_keys: newest keeps the row with the greatest %s, and these rows of a key share it, so none of them is the newest: keep one row of each key at the source, or name a key that tells them apart",
-		read, numtext.Count(total, "key"), target, showRepeated(def, key, total, keys), neverSeenTogether, watermark)
+func KeysTiedAtSource(target, read string, def Definition, key []string, watermark string, total int64, keys []RepeatedKey) Report {
+	return reportOf(showRepeated(def, key, total, keys), keptRepeated(key, total, keys), func(rows string) string {
+		return fmt.Sprintf("%s has %s with a tie for the newest row, and nothing was changed in %s: %s; %s; duplicate_keys: newest keeps the row with the greatest %s, and these rows of a key share it, so none of them is the newest: keep one row of each key at the source, or name a key that tells them apart",
+			read, numtext.Count(total, "key"), target, rows, neverSeenTogether, watermark)
+	})
 }
 
 // KeysWrittenInTwoWaysAtSource is the message of such a sweep whose key table
 // holds a key in two ways. keys are some of the total such keys.
-func KeysWrittenInTwoWaysAtSource(target, read string, def Definition, key []string, total int64, keys []TwoWays) string {
-	return fmt.Sprintf("%s has %s written in more than one way, which %s compares as equal, and nothing was changed: %s; %s; duplicate_keys: newest keeps the newest row of a key that is written in one way only, because two ways may be two rows and one would be lost: write the key in one way at the source, or tell the rows apart with one more key column",
-		read, numtext.Count(total, "key"), target, showTwoWays(def, key, total, keys), neverSeenTogether)
+func KeysWrittenInTwoWaysAtSource(target, read string, def Definition, key []string, total int64, keys []TwoWays) Report {
+	return reportOf(showTwoWays(def, key, total, keys), keyIs(key), func(rows string) string {
+		return fmt.Sprintf("%s has %s written in more than one way, which %s compares as equal, and nothing was changed: %s; %s; duplicate_keys: newest keeps the newest row of a key that is written in one way only, because two ways may be two rows and one would be lost: write the key in one way at the source, or tell the rows apart with one more key column",
+			read, numtext.Count(total, "key"), target, rows, neverSeenTogether)
+	})
 }

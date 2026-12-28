@@ -97,7 +97,7 @@ func TestTheStatementsOfASweep(t *testing.T) {
 // never have seen both, and the message says so.
 func TestAKeyOnTwoRowsOfTheSourceIsSaidAsASweepFoundIt(t *testing.T) {
 	def := definition.Definition{Columns: []definition.Column{{Name: "id", Type: "int"}}}
-	got := definition.KeysRepeatedAtSource("dw.stg.orders", "dbo.orders", def, []string{"id"}, 2, []definition.RepeatedKey{{Values: []string{"7"}, Rows: 2}})
+	got := definition.KeysRepeatedAtSource("dw.stg.orders", "dbo.orders", def, []string{"id"}, 2, []definition.RepeatedKey{{Values: []string{"7"}, Rows: 2}}).Message
 	for _, says := range []string{"dbo.orders has 2 keys on more than one row", "nothing was changed in dw.stg.orders", "id 7 (2 rows)", "…",
 		"a sweep reads the key of every row", "an ordinary run fails only when one extract holds both rows", "may never have seen"} {
 		if !strings.Contains(got, says) {

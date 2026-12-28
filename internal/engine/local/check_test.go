@@ -62,9 +62,10 @@ func TestACharacterAboveUFFFFCountsTwiceAgainstNvarchar(t *testing.T) {
 		t.Error("a load table was made")
 	}
 	outcome, number, message := recorded(t, f, result.RunID, "faces")
-	if outcome != "failed" || !mssql.Null(number) || message != p.Error.Message {
+	if outcome != "failed" || !mssql.Null(number) || strings.Contains(message, "xyz") {
 		t.Errorf("pipeline_runs: outcome %s, error_number %v, error_message %q", outcome, number, message)
 	}
+	says(t, message, "column face is nvarchar(2), which holds at most 2 UTF-16 code units", "3 rows hold a longer value", "are not kept in scoot's records")
 }
 
 // defaultCodePage is the default code page of the test database.
