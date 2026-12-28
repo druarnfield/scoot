@@ -323,7 +323,7 @@ func TestPreviewReportsAWorkbookThatCannotBeReadAsTheReaderReportsIt(t *testing.
 		content string
 		wants   []string
 	}{
-		"encrypted":      {"\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1" + strings.Repeat("\x00", 600), []string{"the data file sales.xlsx could not be read", "the workbook is encrypted"}},
+		"a compound file that is no more than its first bytes": {"\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1" + strings.Repeat("\x00", 600), []string{"the data file sales.xlsx could not be read", "the encrypted workbook is damaged, in the compound file's header"}},
 		"damaged":        {string(damaged), []string{"the data file sales.xlsx could not be read", `sheet "Sales" (part xl/worksheets/sheet1.xml)`}},
 		"over the limit": {overLimit(t, whole), []string{`sheet "Sales" (part xl/worksheets/sheet1.xml)`, "the sheet would unpack to 5368709120 bytes, over the limit of 4294967296"}},
 		"cut short":      {string(whole[:len(whole)/2]), []string{"the data file sales.xlsx could not be read", "cut short"}},

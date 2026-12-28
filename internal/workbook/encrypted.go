@@ -55,7 +55,7 @@ const (
 	inSectors   = "the compound file's table of sectors"
 	inDirectory = "the compound file's directory"
 	inInfo      = "its EncryptionInfo stream"
-	inPackage   = "its EncryptedPackage stream"
+	inWorkbook  = "its EncryptedPackage stream"
 )
 
 // damaged is a failure of ErrDamaged, with the place.
@@ -123,17 +123,17 @@ func decrypt(file []byte, password string) ([]byte, error) {
 	}
 	// Everything that is cheap to check comes before the password, which
 	// takes 50,000 rounds of hashing or more.
-	stream, err := c.stream(streamPackage, inPackage)
+	stream, err := c.stream(streamWorkbook, inWorkbook)
 	if err != nil {
 		return nil, err
 	}
 	if len(stream) < 8 {
-		return nil, damaged(inPackage, "it is %d bytes long, and its size field alone takes 8", len(stream))
+		return nil, damaged(inWorkbook, "it is %d bytes long, and its size field alone takes 8", len(stream))
 	}
 	declared := binary.LittleEndian.Uint64(stream)
 	room := uint64(len(stream)-8) &^ 15 // whole AES blocks
 	if declared == 0 || declared > room {
-		return nil, damaged(inPackage, "its size field says %d bytes, and the stream has room for 1 to %d", declared, room)
+		return nil, damaged(inWorkbook, "its size field says %d bytes, and the stream has room for 1 to %d", declared, room)
 	}
 	given := password != ""
 	if !given {
@@ -154,21 +154,21 @@ func decrypt(file []byte, password string) ([]byte, error) {
 	}
 	pkg := stream[8 : 8+size : 8+size]
 	if !bytes.HasPrefix(pkg, []byte("PK")) {
-		return nil, damaged(inPackage, "the password opens it, and what it decrypts to does not begin as a zip file does")
+		return nil, damaged(inWorkbook, "the password opens it, and what it decrypts to does not begin as a zip file does")
 	}
 	return pkg, nil
 }
 
 // The two streams of an encrypted workbook.
 const (
-	streamInfo    = "EncryptionInfo"
-	streamPackage = "EncryptedPackage"
+	streamInfo     = "EncryptionInfo"
+	streamWorkbook = "EncryptedPackage"
 )
 
 // holdsWorkbook says what a compound file is when it is no encrypted
 // workbook the reader can open.
 func (c *compoundFile) holdsWorkbook() error {
-	info, pkg := c.has(streamInfo), c.has(streamPackage)
+	info, pkg := c.has(streamInfo), c.has(streamWorkbook)
 	switch {
 	case info && pkg:
 		return nil

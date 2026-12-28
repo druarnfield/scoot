@@ -1141,6 +1141,7 @@ strategy: append
 | `excel_table` | The name of an Excel table (one made with Insert, Table): its cells are where scoot looks. The name is one in its whole workbook, so it says the sheet too, and `sheet` and `sheets` are not given with it |
 | `named_range` | A defined name of the workbook: the cells it refers to are where scoot looks. It must refer to one block of one sheet's cells |
 | `range` | Where on the sheet scoot looks: columns, as `B:J`, rows, as `4:20`, or cells, as `B4:J20`. At most one of `excel_table`, `named_range` and `range` is given |
+| `password` | The password of an encrypted workbook, only ever as `{env: NAME}`. See [an encrypted workbook](#an-encrypted-workbook) |
 | `header_rows` | How many rows the header is: 1 unless given, up to 10. `0` says the sheet table has no header, and every column is found by `column:` |
 | `every_row_has` | Compulsory: a list of columns that every row of data holds. A row below the header with one of them blank fails the pipeline run, by its row number and the column, unless `drop_rows` drops it. An optional column cannot be listed |
 | `drop_rows` | A list of texts. A row with a cell that reads like one is dropped, whichever column the cell is in, listed or not |
@@ -1192,7 +1193,45 @@ A cell holds a stored value of a kind, and scoot converts that, not what the cel
 | Nothing | NULL |
 
 - **A null word is matched against a number as its plain digits,** so `null_words: ["0"]` makes a stored 0 NULL in every column. It is never matched against the number as shown: a 0 that an accounting format shows as `-` loads as the text `-` in a text column, and is not NULL where `-` is a null word.
-- **An encrypted workbook fails the pipeline run,** and so does a file that is no workbook, one that is cut short and an `.xls` or `.xlsb` file, each by name. The target is untouched.
+- **A file that is no workbook fails the pipeline run,** and so does one that is cut short and an `.xls` or `.xlsb` file, each by name. The target is untouched.
+
+#### An encrypted workbook
+
+A workbook that asks for a password when it is opened is encrypted. Give the password in the `excel` block, as a reference to an environment variable:
+
+```yaml
+# pipelines/people/payroll.yaml
+source: people_share
+files: payroll-{month}-protected.xlsx
+format: excel
+excel:
+  password: {env: PAYROLL_WORKBOOK_PASSWORD}
+  every_row_has: [emp_no]
+  drop_rows: [Total]
+```
+
+```
+export PAYROLL_WORKBOOK_PASSWORD='Harbour-Lane-26'
+```
+
+- **The password is a secret, like a source's.** A literal is refused. `scoot validate` lists the variable with the project's others, `scoot doctor` checks that it is set (`env_var_set`), and its value is replaced with `***` in everything scoot prints. It is never written to scoot's records.
+- **A run refuses the variable unset or empty before it reads anything,** as it does a source's: `the environment variable PAYROLL_WORKBOOK_PASSWORD must be set and not empty`. Only a selected pipeline's variable is needed.
+- **One password opens every workbook of the file set.** A workbook it does not open fails the pipeline run.
+- **A workbook that is not encrypted is read as it is,** with a password declared or without.
+- **With no `password`, scoot tries the fixed password Excel itself uses** for a workbook that is encrypted and opens without a prompt, which is what protecting a workbook's structure can leave. Such a workbook needs no key.
+- **Both of Excel's schemes are read:** the one Excel 2007 writes and the one every later Excel writes, Excel for Mac included. The workbook is decrypted in memory and never written to disk, so an encrypted workbook takes about twice its size in memory. One over 1 GiB is refused.
+- **Protecting a sheet or a workbook's structure is not encryption** where the workbook still opens without a password: it is read like any other.
+
+A workbook that does not open fails the pipeline run with `extract_failed`, and the target is untouched. There are four ways, each with its own sentence after the data file's name:
+
+| What is wrong | The failure says |
+|---|---|
+| The pipeline declares no password | `the workbook is encrypted, and no password is declared for it: excel.password declares one, as {env: NAME}` |
+| The password is not the workbook's | `the workbook is encrypted, and the declared password does not open it` |
+| The workbook is encrypted some way scoot does not read, such as rights management or the RC4 of old Office versions | `the workbook is encrypted by a scheme scoot does not read:` and the scheme's name |
+| The file is damaged or cut short | `the encrypted workbook is damaged, in` the place, and what was found there |
+
+`scoot preview` reports each of the four in the same words, and opens a workbook with the same password, also where the pipeline declares no columns yet.
 
 #### The number as shown
 
@@ -1306,7 +1345,7 @@ A run would fail:
 - **Every row is said, in the sheet's order:** above the header, the header, read, dropped and by which rule, a heading and the column that takes it, blank, a row without a column of `every_row_has`, the end and why, below the end. Rows next to each other that became the same are one line. A row that is neither data nor blank shows its cells as the workbook stores them, so you can see what a `drop_rows` text matched. Rows above the header are not counted among the rows dropped.
 - **Each value of a row of data is shown as the sheet stores it and as it becomes,** by its cell: text in quotes, a number as stored with its number format beside it. In a text column what it becomes is [the number as shown](#the-number-as-shown), as a run loads it: `A5  10442 (0000000)  0010442`. A number in a row that is not data, and in the stored cells of a workbook with no columns declared, has what its cell shows beside its format, `46328 (mmm-yy, shown as "Nov-26")`, and none where scoot does not show it. A value filled down, a heading and the cell beside a label show the cell they came from, on a row above.
 - **Four marks:** `rounded`, `its time was dropped`, a cell formatted as a date whose stored number landed in a number column, and a cell whose format shows by the viewer's settings (Excel's short date, formats 14 and 22, and the long date and time of `[$-F800]` and `[$-F400]`).
-- **A value that does not fit is worded as a run words it,** and what a run would fail on is given last in the run's own words: a lost column, a table whose end is not found, values that do not fit, and a workbook that is encrypted, damaged or over a limit, with the sheet's name beside the part's. The rows are shown as far as the read got.
+- **A value that does not fit is worded as a run words it,** and what a run would fail on is given last in the run's own words: a lost column, a table whose end is not found, values that do not fit, and a workbook that is damaged or over a limit, with the sheet's name beside the part's, or [encrypted and not opened](#an-encrypted-workbook). The rows are shown as far as the read got.
 - **`--records 20` shows the values of the first 20 rows of data** of the workbook. Every row is still said, the rows of data past them as `read, and past the rows shown`, and the whole workbook is still read and converted. Without it every value is shown.
 - **`--table` shows the table instead:** a line for each row of data with what its values became, what there is to say of any of them, and then the rows not read, by reason, with their row numbers. `--format json` holds both in one document, with or without it.
 

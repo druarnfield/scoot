@@ -291,7 +291,9 @@ func standardInfo(flags, algID, algHash uint32, bits int, salt, verifier, verifi
 func makeStandard(pkg []byte, password string, bits int) []byte {
 	salt, verifier := counting(6, 16), counting(7, 16)
 	s := &standard{keyLen: bits / 8, salt: salt, verifier: verifier, verifierHash: make([]byte, 32)}
-	s.unlock(utf16le(password)) // for the key only
+	if _, err := s.unlock(utf16le(password)); err != nil { // for the key only
+		panic(err)
+	}
 	ecb := func(b []byte) []byte {
 		out := zeroPad(b)
 		for i := 0; i < len(out); i += 16 {

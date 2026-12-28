@@ -126,6 +126,38 @@ func TestAWorkbookEncryptedUnderExcelsFixedPasswordOpensWithNoneDeclared(t *test
 	}
 }
 
+// A password is declared for a whole file set: a workbook of it that is
+// not encrypted is read as it is.
+func TestAWorkbookThatIsNotEncryptedIsReadWhateverPasswordIsGiven(t *testing.T) {
+	if got, err := readWith(madeUp, pack(t, base(), packing{}), Options{Password: payrollPassword}); err != nil || got != baseRead {
+		t.Errorf("read\n  %s (%v)\nwant\n  %s", got, err, baseRead)
+	}
+}
+
+// An encrypted workbook costs about twice its size in memory (ADR 0027):
+// the file, and the workbook decrypted out of it. Nothing else of its size
+// is allocated, in either scheme.
+func TestDecryptingAllocatesAboutTwiceTheWorkbooksSize(t *testing.T) {
+	pkg := samplePackage(t, 8<<20)
+	for name, file := range map[string][]byte{
+		"agile": makeAgile(pkg, testPassword, quickAgile), "standard": makeStandard(pkg, testPassword, 128),
+	} {
+		var before, after runtime.MemStats
+		runtime.GC()
+		runtime.ReadMemStats(&before)
+		opened, err := unlocked(bytes.NewReader(file), int64(len(file)), testPassword, DefaultLimits.Encrypted)
+		runtime.ReadMemStats(&after)
+		if err != nil || !bytes.Equal(opened, pkg) {
+			t.Fatalf("%s: %v", name, err)
+		}
+		got, most := after.TotalAlloc-before.TotalAlloc, uint64(len(file))*5/2
+		if got > most {
+			t.Errorf("%s: %d bytes were allocated for a file of %d, more than %d", name, got, len(file), most)
+		}
+		t.Logf("%s: a file of %d bytes, %d bytes allocated (%.2f times)", name, len(file), got, float64(got)/float64(len(file)))
+	}
+}
+
 // An encrypted workbook is held in memory whole, so its file has a limit.
 func TestAnEncryptedWorkbookOverItsLimitIsRefusedWithTheLimitAndTheSizeFound(t *testing.T) {
 	file := makeAgile(pack(t, base(), packing{}), payrollPassword, quickAgile)
@@ -165,7 +197,9 @@ func samplePackage(t testing.TB, size int) []byte {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.Write(counting(8, size))
+	if _, err := f.Write(counting(8, size)); err != nil {
+		t.Fatal(err)
+	}
 	if err := w.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +275,7 @@ func splitFile(t testing.TB, file []byte) (info, pkg []byte) {
 	if info, err = c.stream(streamInfo, inInfo); err != nil {
 		t.Fatal(err)
 	}
-	if pkg, err = c.stream(streamPackage, inPackage); err != nil {
+	if pkg, err = c.stream(streamWorkbook, inWorkbook); err != nil {
 		t.Fatal(err)
 	}
 	return info, pkg
@@ -572,8 +606,8 @@ func TestAnEncryptedWorkbookChangedAtRandomNeverOpensWrong(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		pkgStart := (int(comp.entries[upper(streamPackage)].start) + 1) * comp.ss
-		pkgEnd := pkgStart + int(comp.entries[upper(streamPackage)].size)
+		pkgStart := (int(comp.entries[upper(streamWorkbook)].start) + 1) * comp.ss
+		pkgEnd := pkgStart + int(comp.entries[upper(streamWorkbook)].size)
 		place := func() int {
 			for {
 				p := rng.IntN(len(c.file))

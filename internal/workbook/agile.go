@@ -106,13 +106,13 @@ func readAgile(b []byte) (*agile, error) {
 		}
 		a.spins = p.SpinCount
 		// An input of saltSize bytes, a hash and a key, each padded to whole blocks.
-		if a.verifierInput, err = blob("encryptedVerifierHashInput", p.VerifierInput, len(a.pw.salt)); err != nil {
+		if a.verifierInput, err = sealed("encryptedVerifierHashInput", p.VerifierInput, len(a.pw.salt)); err != nil {
 			return nil, err
 		}
-		if a.verifierHash, err = blob("encryptedVerifierHashValue", p.VerifierHash, int(p.HashSize)); err != nil {
+		if a.verifierHash, err = sealed("encryptedVerifierHashValue", p.VerifierHash, int(p.HashSize)); err != nil {
 			return nil, err
 		}
-		if a.keyValue, err = blob("encryptedKeyValue", p.KeyValue, a.pkg.keyLen); err != nil {
+		if a.keyValue, err = sealed("encryptedKeyValue", p.KeyValue, a.pkg.keyLen); err != nil {
 			return nil, err
 		}
 		break
@@ -128,12 +128,12 @@ func readAgile(b []byte) (*agile, error) {
 		return nil, damaged(inInfo, "the descriptor has no dataIntegrity, so the workbook cannot be checked")
 	}
 	// The published text makes the HMAC key saltSize bytes; Excel makes it as
-	// long as the hash. HMAC pads a short key with zeros, as the blob is
+	// long as the hash. HMAC pads a short key with zeros, as the value is
 	// padded, so taking up to a hash's length is right for both.
-	if a.hmacKey, err = blob("encryptedHmacKey", d.DataIntegrity.HmacKey, 1); err != nil {
+	if a.hmacKey, err = sealed("encryptedHmacKey", d.DataIntegrity.HmacKey, 1); err != nil {
 		return nil, err
 	}
-	a.hmacValue, err = blob("encryptedHmacValue", d.DataIntegrity.HmacValue, int(d.KeyData.HashSize))
+	a.hmacValue, err = sealed("encryptedHmacValue", d.DataIntegrity.HmacValue, int(d.KeyData.HashSize))
 	return a, err
 }
 
@@ -164,9 +164,9 @@ func (x *cipherXML) check(where string) (p cipherParams, err error) {
 	return p, nil
 }
 
-// blob decodes an encrypted value and checks that it is whole blocks and holds
+// sealed decodes an encrypted value and checks that it is whole blocks and holds
 // at least want bytes.
-func blob(name, s string, want int) ([]byte, error) {
+func sealed(name, s string, want int) ([]byte, error) {
 	b, err := base64.StdEncoding.DecodeString(s)
 	if err != nil {
 		return nil, damaged(inInfo, "%s is not base64: %v", name, err)
@@ -231,7 +231,7 @@ func (a *agile) open(stream []byte, size int) error {
 	mac := hmac.New(a.pkg.newHash, key[:min(len(key), a.pkg.newHash().Size())])
 	mac.Write(stream)
 	if !hmac.Equal(mac.Sum(nil), want[:mac.Size()]) {
-		return damaged(inPackage, "its bytes do not match the check (HMAC) stored with them")
+		return damaged(inWorkbook, "its bytes do not match the check (HMAC) stored with them")
 	}
 	data := stream[8 : 8+ceilDiv(size, 16)*16]
 	for i := uint32(0); len(data) > 0; i++ {
