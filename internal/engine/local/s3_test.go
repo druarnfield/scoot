@@ -127,7 +127,7 @@ func TestAPipelineRunLoadsCSVFilesFromAnS3Store(t *testing.T) {
 			// it is.
 			document := mssql.String(one(t, b.f, `SELECT document FROM _scoot.load_state WHERE project = N'`+b.f.Project+`'`))
 			var held struct{ Kind, Host, Root string }
-			wantHost := fmt.Sprintf("%s at %s:%d", s3test.Bucket, store.Host, store.Port)
+			wantHost := fmt.Sprintf("%s:%d/%s", store.Host, store.Port, s3test.Bucket)
 			if err := json.Unmarshal([]byte(document), &held); err != nil || held.Kind != "s3" || held.Host != wantHost || held.Root != b.at {
 				t.Errorf("the load state beside the list is %s (%v)\nwant the kind s3, the host %q and the root %s", document, err, wantHost, b.at)
 			}
