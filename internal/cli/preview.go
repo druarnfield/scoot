@@ -21,7 +21,7 @@ const formatParquet = "parquet"
 // values unless --records or --all-records says: the records of a CSV file,
 // the rows of data of a workbook, and of a workbook nothing is declared of
 // the rows that hold a cell. Every other row of a sheet is still said.
-const PreviewRecords = 50
+const PreviewRecords = 20
 
 // shownRecords reads --records and --all-records: how many rows of data to
 // show, 0 for every one. usual is how many without either.

@@ -71,11 +71,11 @@ const usage = `Usage:
                      show what a pipeline would read from one of its data
                      files, against what it declares: the newest file that
                      matches, or the one --file names as scoot lists it. For
-                     CSV, its header and its first 50 records, each beside
+                     CSV, its header and its first 20 records, each beside
                      what it becomes: --records shows the first N of them
                      and --all-records every one. For a workbook, each sheet
                      row by row with what became of each row, and the values
-                     of its first 50 rows of data, or as --records and
+                     of its first 20 rows of data, or as --records and
                      --all-records say; --table shows the table instead, and
                      the rows not read by reason. A workbook whose pipeline
                      lists no columns yet is shown as its stored cells, and

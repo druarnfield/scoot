@@ -29,8 +29,8 @@ func TestPreviewAsksForTheFirstRowsOfDataUnlessToldHowMany(t *testing.T) {
 			t.Errorf("preview orders %v: exit %d, the engine was asked for the first %d and the last %d, want the first %d", c.args, r.code, req.MaxRecords, req.LastRecords, c.want)
 		}
 	}
-	if cli.PreviewRecords != 50 {
-		t.Errorf("the default is %d rows of data, want 50", cli.PreviewRecords)
+	if cli.PreviewRecords != 20 {
+		t.Errorf("the default is %d rows of data, want 20", cli.PreviewRecords)
 	}
 	r := runWith(previewEngine{result: ordersPreview}, "preview", "orders", "--records", "7", "--all-records")
 	if r.code != cli.ExitFailed || r.stdout != "" || !strings.Contains(r.stderr, "--records and --all-records") {

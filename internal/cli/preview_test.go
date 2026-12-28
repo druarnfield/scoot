@@ -45,7 +45,7 @@ var ordersPreview = engine.PreviewResult{
 func TestPreviewShowsAFilesColumnsAgainstTheDeclaration(t *testing.T) {
 	var req engine.PreviewRequest
 	r := runWith(previewEngine{result: ordersPreview, request: &req}, "preview", "orders", "--project-dir", "proj", "--file", "in/orders-03.parquet")
-	if want := (engine.PreviewRequest{ProjectDir: "proj", Pipeline: "orders", File: "in/orders-03.parquet", MaxRecords: 50}); req != want {
+	if want := (engine.PreviewRequest{ProjectDir: "proj", Pipeline: "orders", File: "in/orders-03.parquet", MaxRecords: 20}); req != want {
 		t.Errorf("the engine was asked for %+v, want %+v", req, want)
 	}
 	want := `Preview of orders: the parquet file in/orders-03.parquet on the source share, one of 3 data files that match.
