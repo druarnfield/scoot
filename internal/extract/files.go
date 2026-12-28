@@ -57,6 +57,10 @@ type Files struct {
 	// Excel is which sheet of a workbook is read and which of its rows
 	// count; its zero value for any other format.
 	Excel ExcelKeys
+	// PasswordVar is the environment variable the password of an encrypted
+	// workbook is read from; empty where the pipeline declares none. The
+	// source reads it when the query is opened.
+	PasswordVar string
 }
 
 // ExcelKeys are the excel block's keys of the sheet and its rows.
@@ -318,6 +322,9 @@ type fileSource struct {
 	ageUnknown string
 	// copies are the fetched copies of the source query that is open.
 	copies fetchedCopies
+	// lookup reads an environment variable: the password of an encrypted
+	// workbook is one's value.
+	lookup project.Lookup
 }
 
 // open lists the names the pattern can match and decides the file set: every
@@ -348,6 +355,9 @@ func (s *fileSource) open(ctx context.Context, q Query, o Options) (opened, erro
 		return nil, err
 	}
 	out := &listedFiles{source: s, query: *q.Files, pattern: pattern, parts: parts, progress: o.Progress, found: pick(files, pattern, parts, except)}
+	if name := q.Files.PasswordVar; name != "" && s.lookup != nil {
+		out.query.Excel.Password, _ = s.lookup(name)
+	}
 	out.found.Under, out.found.Address, out.found.AgeUnknown = under, s.address, s.ageUnknown
 	out.set = out.found.FileSet
 	for _, c := range q.Files.Columns {

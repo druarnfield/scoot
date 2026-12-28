@@ -30,14 +30,11 @@ func TestAnExcelBlockTakesAWorkbooksPasswordFromAnEnvironmentVariable(t *testing
 	if got := sales.EnvVars(); !slices.Equal(got, []string{"SALES_WORKBOOK_PASSWORD"}) {
 		t.Errorf("EnvVars = %v", got)
 	}
-	lookup := func(name string) (string, bool) {
-		return map[string]string{"SALES_WORKBOOK_PASSWORD": "Harbour-Lane-26"}[name], name == "SALES_WORKBOOK_PASSWORD"
-	}
-	if got := sales.WorkbookPassword(lookup); got != "Harbour-Lane-26" {
-		t.Errorf("WorkbookPassword = %q", got)
+	if got := sales.WorkbookPasswordVar(); got != "SALES_WORKBOOK_PASSWORD" {
+		t.Errorf("WorkbookPasswordVar = %q", got)
 	}
 	plain := branchSalesPipeline(t, branchSales)
-	if got := plain.WorkbookPassword(lookup); got != "" || len(plain.EnvVars()) != 0 {
+	if got := plain.WorkbookPasswordVar(); got != "" || len(plain.EnvVars()) != 0 {
 		t.Errorf("a pipeline that declares no password has %q and the variables %v", got, plain.EnvVars())
 	}
 	// The password says nothing of what is read from a workbook: the hash
@@ -66,7 +63,7 @@ func TestValidateRefusesAWorkbooksPasswordThatIsNoReference(t *testing.T) {
 // to give one.
 func TestAPipelineOfAnotherFormatDeclaresNoWorkbookPassword(t *testing.T) {
 	var file project.PipelineFile
-	if got := (&project.Pipeline{File: file}).WorkbookPassword(func(string) (string, bool) { return "x", true }); got != "" {
-		t.Errorf("WorkbookPassword = %q", got)
+	if got := (&project.Pipeline{File: file}).WorkbookPasswordVar(); got != "" {
+		t.Errorf("WorkbookPasswordVar = %q", got)
 	}
 }

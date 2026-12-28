@@ -192,8 +192,8 @@ func TestAWorkbookThatFailsLeavesTheTargetAsItWas(t *testing.T) {
 	}
 	s.put(t, "branch-sales.xlsx", "\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1"+strings.Repeat("\x00", 600))
 	message = fileRunFailed(t, first(s.run(t)), engine.FailExtractFailed)
-	if !strings.Contains(message, "the workbook is encrypted, and scoot cannot yet open an encrypted workbook") {
-		t.Errorf("an encrypted workbook failed with\n  %s", message)
+	if !strings.Contains(message, "the encrypted workbook is damaged, in the compound file's header") {
+		t.Errorf("a compound file that is no more than its first bytes failed with\n  %s", message)
 	}
 	sameLines(t, "the target, after every failed run, holds", s.sales(t), before)
 }

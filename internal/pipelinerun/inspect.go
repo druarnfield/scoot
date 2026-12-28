@@ -495,7 +495,7 @@ func queryOf(p *project.Pipeline) extract.Query {
 	if p.ReadsFiles() {
 		files := &extract.Files{
 			Pattern: p.File.Files, Except: p.File.Except, Format: p.File.Format,
-			CSV: extract.CSVKeys(p.CSVKeys()), Block: p.FileBlock(),
+			CSV: extract.CSVKeys(p.CSVKeys()), Block: p.FileBlock(), PasswordVar: p.WorkbookPasswordVar(),
 		}
 		sheet := p.SheetTable()
 		files.Excel = extract.ExcelKeys{

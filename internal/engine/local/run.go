@@ -641,12 +641,17 @@ func (e *Engine) prepareWith(c *call, projectDir, environment string, selection 
 
 	// The sources the selected pipelines use, each once, when they are read.
 	var used []*project.Source
+	needed := env.EnvVars()
 	for _, pipeline := range pipelines {
 		if src := p.Source(pipeline.File.Source); sources && src != nil && !slices.Contains(used, src) {
 			used = append(used, src)
 		}
+		if sources {
+			// A selected pipeline's own secret, the password of an encrypted
+			// workbook, is refused unset here, before anything is read.
+			needed = append(needed, pipeline.EnvVars()...)
+		}
 	}
-	needed := env.EnvVars()
 	for _, src := range used {
 		needed = append(needed, src.EnvVars()...)
 	}

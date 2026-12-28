@@ -569,7 +569,7 @@ func (r Read) StoredSheets(ctx context.Context, most int) (SheetsPreview, error)
 		return SheetsPreview{}, fmt.Errorf("a preview of sheets is of one %s file", Excel)
 	}
 	file := r.Files[0]
-	book, f, err := openBook(file)
+	book, f, err := openBook(file, r.Excel.Password)
 	if err != nil {
 		return SheetsPreview{Failure: err}, nil
 	}

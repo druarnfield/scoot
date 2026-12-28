@@ -44,16 +44,15 @@ func (f *PipelineFile) secrets() []Value[string] {
 	return []Value[string]{f.Excel.Password}
 }
 
-// WorkbookPassword is the password the pipeline declares for an encrypted
-// workbook, read from its variable; empty where it declares none. A run
-// refuses the variable unset before it reads anything.
-func (p *Pipeline) WorkbookPassword(lookup Lookup) string {
+// WorkbookPasswordVar is the environment variable the pipeline's password
+// for an encrypted workbook is read from; empty where it declares none. A
+// run refuses the variable unset before it reads anything.
+func (p *Pipeline) WorkbookPasswordVar() string {
 	block := p.File.Excel
-	if block == nil || p.File.Format != FormatExcel || !block.Password.IsRef() {
+	if block == nil || p.File.Format != FormatExcel {
 		return ""
 	}
-	value, _ := lookup(block.Password.Env)
-	return value
+	return block.Password.Env
 }
 
 // EnvVars are the variables the pipeline file refers to, sorted. Only a
