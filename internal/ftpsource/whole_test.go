@@ -68,7 +68,7 @@ func TestADataFileCutOnTheWayIsNeverReadShortWhateverTheServerSaysOfIt(t *testin
 		if _, cuts := r.Counts(); cuts != 1 {
 			t.Fatalf("the relay cut %d connections, want one", cuts)
 		}
-		const changed = "the data file orders.csv changed while it was fetched: its listing gave it 156,897 bytes and "
+		const changed = "the data file orders.csv changed while it was fetched or its transfer was cut short: its listing gave it 156,897 bytes and "
 		switch {
 		case err == nil && got == rows && retried.Load() == 1:
 			t.Log("the cut was told of, and a second attempt brought the whole file")

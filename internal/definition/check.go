@@ -319,12 +319,15 @@ const shownLength = 60
 // CheckFailed is the message of a pipeline run the check before writing
 // failed: every offending column with its target type, its bound or range,
 // the number of offending rows and the offending values given.
-func CheckFailed(target string, violations []Violation) string {
-	return fmt.Sprintf("the extract does not fit %s, and nothing was written: %s; handle the values in the query", target, strings.Join(offences(violations), "; "))
+func CheckFailed(target string, violations []Violation) Report {
+	return reportOf(offences(violations, true), offences(violations, false), func(rows string) string {
+		return fmt.Sprintf("the extract does not fit %s, and nothing was written: %s; handle the values in the query", target, rows)
+	})
 }
 
-// offences is each violation as a message says it.
-func offences(violations []Violation) []string {
+// offences is the violations as a message says them, with the values given or,
+// for scoot's records, without.
+func offences(violations []Violation, values bool) string {
 	parts := make([]string, len(violations))
 	for i, v := range violations {
 		c := v.Check
@@ -353,7 +356,7 @@ func offences(violations []Violation) []string {
 		case CheckConversion:
 			s = fmt.Sprintf("column %s is declared %s by a column override, and %s a value that cannot be converted to it", c.Column, c.Type, rows)
 		}
-		if len(v.Values) > 0 {
+		if values && len(v.Values) > 0 {
 			shown := make([]string, len(v.Values))
 			for j, value := range v.Values {
 				shown[j] = show(value, c.quoted)
@@ -365,25 +368,27 @@ func offences(violations []Violation) []string {
 		}
 		parts[i] = s
 	}
-	return parts
+	return strings.Join(parts, "; ")
 }
 
 // SweepCheckFailed is CheckFailed for the rows a sweep read of the key and
 // the watermark column of everything a pipeline reads, which is read. An
 // ordinary run tests only the rows it reads, so it may never have met them.
-func SweepCheckFailed(target, read string, violations []Violation) string {
+func SweepCheckFailed(target, read string, violations []Violation) Report {
 	// A row with no watermark value, or one dated far ahead, is read by every
 	// run: under duplicate_keys: newest each fails an ordinary run as well.
 	everyRun := len(violations) > 0
 	for _, v := range violations {
 		everyRun = everyRun && (v.Check.Kind == CheckWatermarkNull || v.Check.Kind == CheckWatermarkAhead)
 	}
-	if everyRun {
-		return fmt.Sprintf("the keys of %s do not fit %s, and nothing was written: %s; every run reads such a row, so a run without a sweep fails on it as well: handle the values at the source",
-			read, target, strings.Join(offences(violations), "; "))
-	}
-	return fmt.Sprintf("the keys of %s do not fit %s, and nothing was written: %s; a sweep reads the key and the watermark column of every row, and an ordinary run tests only the rows it reads, so the runs before this one may never have seen these rows: handle the values at the source, or name a key that has one in every row",
-		read, target, strings.Join(offences(violations), "; "))
+	return reportOf(offences(violations, true), offences(violations, false), func(rows string) string {
+		if everyRun {
+			return fmt.Sprintf("the keys of %s do not fit %s, and nothing was written: %s; every run reads such a row, so a run without a sweep fails on it as well: handle the values at the source",
+				read, target, rows)
+		}
+		return fmt.Sprintf("the keys of %s do not fit %s, and nothing was written: %s; a sweep reads the key and the watermark column of every row, and an ordinary run tests only the rows it reads, so the runs before this one may never have seen these rows: handle the values at the source, or name a key that has one in every row",
+			read, target, rows)
+	})
 }
 
 // show is one offending value as a message shows it: text in quotes, and a

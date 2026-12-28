@@ -294,8 +294,9 @@ func TestANewConnectionThatCannotBeMadeIsAnAttemptThatFailed(t *testing.T) {
 	}
 }
 
-// The bytes that arrive are counted against the listing, and a difference is
-// a file that changed: another attempt would not make it whole.
+// The bytes that arrive are counted against the listing. More than it gave is
+// a file that changed. Fewer may also be a transfer cut short of which the
+// server said nothing, and the message names both. Neither is tried again.
 func TestAFileWhoseBytesAreNotItsListedSizeFailsTheExtractAndIsNotTriedAgain(t *testing.T) {
 	whole := orders(100)
 	for name, c := range map[string]struct {
@@ -304,11 +305,11 @@ func TestAFileWhoseBytesAreNotItsListedSizeFailsTheExtractAndIsNotTriedAgain(t *
 	}{
 		"fewer arrive": {
 			func(s *fakesource.Server) { s.Fail("orders.csv", fakesource.Fault{After: 120, Then: fakesource.Short}) },
-			"the data file orders.csv changed while it was fetched: its listing gave it 295 bytes and 120 bytes arrived; nothing of it is loaded",
+			"the data file orders.csv changed while it was fetched or its transfer was cut short: its listing gave it 295 bytes and 120 bytes arrived; nothing of it is loaded: run again, which cures both",
 		},
 		"more arrive": {
 			func(s *fakesource.Server) { s.Put("orders.csv", orders(200), listedAt) },
-			"the data file orders.csv changed while it was fetched: its listing gave it 295 bytes and 695 bytes arrived; nothing of it is loaded",
+			"the data file orders.csv changed while it was fetched: its listing gave it 295 bytes and 695 bytes arrived; nothing of it is loaded: run again once it is whole",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

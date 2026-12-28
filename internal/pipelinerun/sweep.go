@@ -200,7 +200,7 @@ func (r *run) sweep(ctx context.Context, control *mssql.Tx, facts *Facts, w *pla
 	if err != nil {
 		return nil, fail(engine.FailExtractFailed, "the rows of the sweep's read of %s could not be compared with the start of the read: %v", read, err)
 	}
-	says := func(violations []definition.Violation) string {
+	says := func(violations []definition.Violation) definition.Report {
 		return definition.SweepCheckFailed(r.Target.String(), read, violations)
 	}
 	if f := r.check(ctx, stage, narrow, key, newest, facts.Input.Target, says); f != nil {
@@ -224,7 +224,7 @@ func (r *run) sweep(ctx context.Context, control *mssql.Tx, facts *Facts, w *pla
 		compared -= older
 		s.newest = &keys
 	}
-	repeatedAtSource := func(def definition.Definition, key []string, total int64, found []definition.RepeatedKey) string {
+	repeatedAtSource := func(def definition.Definition, key []string, total int64, found []definition.RepeatedKey) definition.Report {
 		if newest != nil {
 			return definition.KeysTiedAtSource(r.Target.String(), read, def, key, newest.watermark(), total, found)
 		}
@@ -293,7 +293,7 @@ func (r *run) sweep(ctx context.Context, control *mssql.Tx, facts *Facts, w *pla
 // first, while the table holds both. Rows that tie for the newest all stay,
 // and fail the test for one row for each key that follows.
 func (r *run) newestOfEachKey(ctx context.Context, keys filling, key []string, newest *newestRow, read string) (int64, *failure) {
-	twoWays := func(def definition.Definition, key []string, total int64, found []definition.TwoWays) string {
+	twoWays := func(def definition.Definition, key []string, total int64, found []definition.TwoWays) definition.Report {
 		return definition.KeysWrittenInTwoWaysAtSource(r.Target.String(), read, def, key, total, found)
 	}
 	if f := r.oneWayForEachKey(ctx, keys, key, twoWays); f != nil {

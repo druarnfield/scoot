@@ -57,7 +57,7 @@ func (f Facts) markFiles(def definition.Definition, files int, newest bool) (*fi
 // came from. Where those cannot be found the failure is said without them:
 // it is the failure the run has to report.
 func (r *run) repeatedInFiles(ctx context.Context, marks *fileMarks) repeated {
-	return func(def definition.Definition, key []string, total int64, keys []definition.RepeatedKey) string {
+	return func(def definition.Definition, key []string, total int64, keys []definition.RepeatedKey) definition.Report {
 		r.nameFiles(ctx, marks, key, keys)
 		return definition.KeysRepeatedInFiles(r.Target.String(), def, key, total, keys)
 	}

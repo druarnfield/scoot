@@ -165,7 +165,7 @@ type PipelineError struct {
 	// SQLErrorNumber is the SQL Server error number, when there is one.
 	SQLErrorNumber *int `json:"sql_error_number"`
 	// Recorded is the message as scoot's records keep it, where Message
-	// holds values from a data file, which the records never do; empty where
+	// holds values of rows, which scoot writes to none of them; empty where
 	// Message is what is kept. It is no part of the run's document.
 	Recorded string `json:"-"`
 	// OutOfMemory says the cause was DuckDB running out of memory with

@@ -49,7 +49,8 @@ func match(columns []Column, header []field) ([]int, error) {
 		keys[i] = HeaderKey(h.text)
 	}
 	places := make([]int, len(columns))
-	var lacked []string
+	// kept is lacked as scoot's records have it, with no header of the file.
+	var lacked, kept []string
 	for i, c := range columns {
 		var found []int
 		for at, key := range keys {
@@ -77,17 +78,21 @@ func match(columns []Column, header []field) ([]int, error) {
 		case c.Optional:
 			places[i] = absent
 		case c.Position > 0 && at < len(keys):
-			stands := "which has no header"
+			stands, keeps := "which has no header", "which has no header"
 			if keys[at] != "" {
-				stands = "which is headed " + strconv.Quote(header[at].text)
+				stands, keeps = "which is headed "+strconv.Quote(header[at].text), "which has another header"
 			}
 			lacked = append(lacked, fmt.Sprintf("%s at column: %d (%s)", c.shown(), c.Position, stands))
+			kept = append(kept, fmt.Sprintf("%s at column: %d (%s)", c.shown(), c.Position, keeps))
 		default:
-			lacked = append(lacked, c.shown())
+			lacked, kept = append(lacked, c.shown()), append(kept, c.shown())
 		}
 	}
 	if lacked != nil {
-		return nil, fmt.Errorf("has no column %s: its header names %s", list(lacked, "or"), list(shown(texts(header)), "and"))
+		return nil, &shapeError{
+			said:     fmt.Sprintf("has no column %s: its header names %s", list(lacked, "or"), list(shown(texts(header)), "and")),
+			recorded: fmt.Sprintf("has no column %s: its header names %s", list(kept, "or"), numtext.Count(int64(len(header)), "column")),
+		}
 	}
 	return places, nil
 }

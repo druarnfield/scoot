@@ -1,6 +1,7 @@
 package fileread
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -365,11 +366,13 @@ func (h *headerSearch) take(w *window, current *keptRow) error {
 			t.place(i, letter)
 		case c.Optional:
 		default:
-			stands := "which has no header"
-			if there != nil {
-				stands = "which is headed " + strconv.Quote(there.text)
+			lacks := func(stands string) string {
+				return fmt.Sprintf("%s, has no column %s at column: %s (%s) in its header, %s", t.in, c.shown(), workbook.ColumnName(letter), stands, rows)
 			}
-			return tableError{fmt.Errorf("%s, has no column %s at column: %s (%s) in its header, %s", t.in, c.shown(), workbook.ColumnName(letter), stands, rows)}
+			if there == nil {
+				return tableError{errors.New(lacks("which has no header"))}
+			}
+			return tableError{&shapeError{said: lacks("which is headed " + strconv.Quote(there.text)), recorded: lacks("which has another header")}}
 		}
 	}
 	if err := t.overHeader(w, rows); err != nil {
@@ -479,12 +482,13 @@ func (h *headerSearch) lost() error {
 			"%s%s, and a column is found by its header's name, whatever its case, and with a space, a line break, - and / read as _",
 			t.in, strings.Join(listed, ", "), rule, deep)
 	}
-	rows := fmt.Sprintf("row %d, which names", h.nearest.bottom)
+	rows, name := fmt.Sprintf("row %d", h.nearest.bottom), "names"
 	if h.nearest.top != h.nearest.bottom {
-		rows = fmt.Sprintf("rows %d to %d, which name", h.nearest.top, h.nearest.bottom)
+		rows, name = fmt.Sprintf("rows %d to %d", h.nearest.top, h.nearest.bottom), "name"
 	}
-	return fmt.Errorf("%s, has no column %s: %s%s, and the nearest row to one is %s %s",
-		t.in, list(h.nearest.lacked, "or"), rule, deep, rows, list(shown(h.nearest.names), "and"))
+	lacks := fmt.Sprintf("%s, has no column %s: %s%s, and the nearest row to one is %s",
+		t.in, list(h.nearest.lacked, "or"), rule, deep, rows)
+	return &shapeError{said: fmt.Sprintf("%s, which %s %s", lacks, name, list(shown(h.nearest.names), "and")), recorded: lacks}
 }
 
 // takeBeside looks in a row above the header for the labels of the

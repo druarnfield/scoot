@@ -116,17 +116,21 @@ func equalButUnlike(typ string) bool {
 
 // KeysUnlike is the message of a merge that would replace rows of the target
 // whose key only compares as equal. keys are some of the total such keys.
-func KeysUnlike(target string, def Definition, key []string, total int64, keys []UnlikeKey) string {
-	return fmt.Sprintf("the extract has %s that %s compares as equal to one it holds and that is not the same value, and nothing was changed: %s; a merge does not replace a row by such a key, because the two may be different rows and one would be lost: if they are, tell them apart in the query or with one more key column; if the source only writes the key in another way now, run with --reread, which reads every row of the source, replaces such a row and discards nothing else, and which fails where the source holds both keys",
-		numtext.Count(total, "key"), target, showUnlike(def, key, total, keys, "would replace"))
+func KeysUnlike(target string, def Definition, key []string, total int64, keys []UnlikeKey) Report {
+	return reportOf(showUnlike(def, key, total, keys, "would replace"), keyIs(key), func(rows string) string {
+		return fmt.Sprintf("the extract has %s that %s compares as equal to one it holds and that is not the same value, and nothing was changed: %s; a merge does not replace a row by such a key, because the two may be different rows and one would be lost: if they are, tell them apart in the query or with one more key column; if the source only writes the key in another way now, run with --reread, which reads every row of the source, replaces such a row and discards nothing else, and which fails where the source holds both keys",
+			numtext.Count(total, "key"), target, rows)
+	})
 }
 
 // KeysWrittenInTwoWays is the message of a merge that keeps the newest row of
 // each key, whose extract holds a key in two ways. keys are some of the total
 // such keys.
-func KeysWrittenInTwoWays(target string, def Definition, key []string, total int64, keys []TwoWays) string {
-	return fmt.Sprintf("the extract has %s written in more than one way, which %s compares as equal, and nothing was changed: %s; duplicate_keys: newest keeps the newest row of a key that is written in one way only, because two ways may be two rows and one would be lost: write the key in one way in the query, or tell the rows apart with one more key column",
-		numtext.Count(total, "key"), target, showTwoWays(def, key, total, keys))
+func KeysWrittenInTwoWays(target string, def Definition, key []string, total int64, keys []TwoWays) Report {
+	return reportOf(showTwoWays(def, key, total, keys), keyIs(key), func(rows string) string {
+		return fmt.Sprintf("the extract has %s written in more than one way, which %s compares as equal, and nothing was changed: %s; duplicate_keys: newest keeps the newest row of a key that is written in one way only, because two ways may be two rows and one would be lost: write the key in one way in the query, or tell the rows apart with one more key column",
+			numtext.Count(total, "key"), target, rows)
+	})
 }
 
 // showTwoWays is some of the total keys held in two ways, as a message shows
