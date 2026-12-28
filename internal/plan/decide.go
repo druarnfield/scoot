@@ -93,6 +93,10 @@ type Files struct {
 	// them match. Hidden and LeftOut are those that fit the pattern and do
 	// not match: hidden from its wildcards, and left out by except.
 	Listed, Matched, Hidden, LeftOut int
+	// CaseOnly is how many listed names fit the pattern only when case is
+	// ignored, and CaseOnlyNames the first of them: none matches.
+	CaseOnly      int
+	CaseOnlyNames []string
 	// Matching are the matching files a name says one thing of, in the order
 	// of their names. Which of them a run reads is the decision's: FileSet.
 	Matching []File
@@ -782,9 +786,10 @@ func (in Input) files(d Decision) Decision {
 			t.Name, held(t), in.Pipeline)
 	}
 	if len(set.Read) == 0 {
-		return Decision{ReadsNothing: true, Files: set, Warnings: slices.Concat(in.droppedTarget(), set.heldWarning(in), in.settingsChanged(set), in.settlesForNothing())}
+		return Decision{ReadsNothing: true, Files: set, Warnings: slices.Concat(in.droppedTarget(), in.nameCase(), set.heldWarning(in), in.settingsChanged(set), in.settlesForNothing())}
 	}
 	d.Files = set
+	d.Warnings = append(d.Warnings, in.nameCase()...)
 	d.Warnings = append(d.Warnings, set.heldWarning(in)...)
 	d.Warnings = append(d.Warnings, in.droppedTarget()...)
 	d.Warnings = append(d.Warnings, in.settingsChanged(set)...)
@@ -815,6 +820,34 @@ func (in Input) files(d Decision) Decision {
 			numtext.Count(len(accepted), "accepted file"), shown(accepted))})
 	}
 	return d
+}
+
+// caseOnly are the names that fit but for their case, as a message gives
+// them.
+func (f *Files) caseOnly() string {
+	said := strings.Join(f.CaseOnlyNames, ", ")
+	if more := f.CaseOnly - len(f.CaseOnlyNames); more > 0 {
+		said += ", and " + numtext.Grouped(more) + " more"
+	}
+	return said
+}
+
+// nameCase is what plan and run say of listed names that fit the file pattern
+// only when case is ignored (the owner's ruling on entry 5 of the calls of
+// file sources spec #394); nothing when there is none. A name's case counts,
+// so none of them is read, and without this nothing would say so.
+func (in Input) nameCase() []engine.Warning {
+	files := in.Source.Files
+	if files == nil || files.CaseOnly == 0 {
+		return nil
+	}
+	names, are, rename := "1 name listed on the source "+in.Source.Name+" fits", "is", "rename the file, or write the pattern as it is named"
+	if files.CaseOnly > 1 {
+		names = numtext.Count(files.CaseOnly, "name") + " listed on the source " + in.Source.Name + " fit"
+		are, rename = "are", "rename the files, or write the pattern as they are named"
+	}
+	return []engine.Warning{{Code: engine.WarnFileNameCase, Message: fmt.Sprintf(
+		"%s %s only when case is ignored, and %s not read: %s; a name's case counts: %s", names, files.Pattern, are, files.caseOnly(), rename)}}
 }
 
 // settlesForNothing is what plan and run say of a settling time on an s3
@@ -959,6 +992,13 @@ func noMatchingFile(source string, files Files) Decision {
 	}
 	if files.LeftOut > 0 {
 		listed += "; " + fit(files.LeftOut) + " left out by except"
+	}
+	if n := files.CaseOnly; n > 0 {
+		fits := "1 name fits"
+		if n > 1 {
+			fits = numtext.Count(n, "name") + " fit"
+		}
+		listed += "; " + fits + " only when case is ignored: " + files.caseOnly()
 	}
 	return blocked(engine.BlockNoMatchingFile, "no data file matches %s on the source %s: %s", files.Pattern, source, listed)
 }

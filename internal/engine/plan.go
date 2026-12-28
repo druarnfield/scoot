@@ -347,6 +347,9 @@ const (
 	// read again without them or a full refresh loads the target anew, so
 	// rows they gave leave the target.
 	WarnLoadedFilesGone WarningCode = "loaded_files_gone"
+	// WarnFileNameCase: names were listed that fit the file pattern only
+	// when case is ignored. They are not read: a name's case counts.
+	WarnFileNameCase WarningCode = "file_name_case"
 	// WarnHeldWhileSettling: a loaded file is still settling, and the group
 	// it is in, or the whole target where a run replaces every row, is not
 	// read until it has settled.
