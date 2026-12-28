@@ -55,7 +55,8 @@ When `Tests and image build` or `Race detector` fails, the run keeps the logs of
   - A refused connection's message.
   - A private CA in the Windows certificate store, and through `SSL_CERT_FILE` and `SSL_CERT_DIR`, which Go reads on Windows from 1.27 on.
   - A pipeline under `encrypt: strict` (TDS 8) with `certificate`, on the environment and the source, with every connection of the run TDS 8 on the server's side; and the driver scoot carries, connecting so on its own.
-- **What this proves.** Windows is proven by one SQL Server pipeline. Oracle, SQL Server 2019 and 2017, crash safety and the race detector are tested on Linux only.
+- **The pipelines over data files** are `cmd/scoot/exe_files_windows_test.go`, by the same rule: an append of a folder of CSV files, run three times; a workbook; subfolders and paths with a space; and two runs at once, of which one fails with `target_lock_held`.
+- **What this proves.** Windows is proven by one pipeline from SQL Server, and by `append` over CSV files and a workbook on the runner's own disk. Not run there through `scoot.exe`: a Parquet file, another strategy over data files, an encrypted workbook, a remote source and a network share. Oracle, SQL Server 2019 and 2017, crash safety and the race detector are tested on Linux only.
 - **Line endings.** `.gitattributes` checks every text file out with LF, so the tests that compare committed text (golden files, the JSON schemas) pass on Windows.
 
 ## The race detector
@@ -180,7 +181,7 @@ Oracle is a source only: scoot keeps no state there, so there is nothing whose s
 
 The crash-safety tests (`internal/engine/local/crash_test.go`, every test named `TestCrash…`) make a pipeline run die at a **stage point** and check what it left against "What a dead run leaves" in the step 1 spec, section 11.
 
-The four stage points are `after_staging`, `after_load`, `before_commit` (inside the control transaction) and `after_commit`. They exist only in a build made with the Go build tag `scoot_stagepoints`. Without the tag `engine.Options.StagePoints` is an empty struct and reaching a point does nothing, and neither the image nor any release is built with it. So `go test ./...` does not compile these tests; `make test-crash` and `make test-integration` run them with the tag, and `make check` vets the code both ways.
+The four stage points are `after_staging`, `after_load`, `before_commit` (inside the control transaction) and `after_commit`. They exist only in a build made with the Go build tag `scoot_stagepoints`. Without the tag `engine.Options.StagePoints` is an empty struct and reaching a point does nothing, and neither the image nor any release is built with it. A fifth, `files_fetched`, is reached only by a pipeline run that fetches data files, once its file set is fetched and before a row is read. It is not in `StagePointList`, and has a test of its own beside the file runs killed at the four. So `go test ./...` does not compile these tests; `make test-crash` and `make test-integration` run them with the tag, and `make check` vets the code both ways.
 
 At each point, for full, append, group replace and merge, a test:
 

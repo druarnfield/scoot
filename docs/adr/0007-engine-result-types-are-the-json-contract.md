@@ -37,3 +37,5 @@ The consequence above says that lists are never `null`. Four lists of the plan d
 - `pipelines[].definition_changes[].from.clustered_index` and `pipelines[].definition_changes[].to.clustered_index`, on a side with no index and in a change of a column.
 
 **They stay `null`, and they are the only exception.** To make them empty lists would change a released contract. `TestNoListOfADocumentACommandPrintsIsNull` (`internal/engine`) walks every document a command prints and names the four, so that a fifth fails it.
+
+**Documents are printed in one place.** A command hands its result to `engine.Document` (`internal/engine/document.go`), which prints every list the engine left out as `[]`, but for a field tagged as one of the four. No command marshals a result itself, which `TestEveryCommandPrintsItsDocumentThroughTheEnginesPrinter` (`internal/cli`) holds. A caller that takes the Go types and marshals them itself has to do the same.

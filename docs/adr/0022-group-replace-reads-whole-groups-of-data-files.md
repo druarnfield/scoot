@@ -20,11 +20,13 @@ Turned down:
 ## Consequences
 
 - **A file gone from the source leaves its group when the group is read again.** Its rows stay while nothing new arrives for the group. When something does, the group becomes the files that match now, the gone file's record is removed in the same commit, and `plan` and `run` warn first with the number of such files and of rows that will not come back.
+- **A group is held while a loaded file of it is still settling** (`held_while_settling`). *Added 29 December 2026, decided with the owner (#394):* Read without that file, the group would be replaced without the rows it gave. ADR 0023 has the rule.
 - **A file that gives no row still names its group.** Where every grouping column comes from the file's name, a run deletes the groups of every file it reads, so a file corrected to hold only its header takes its old rows out. Where a column of the data is in `group_by` too, scoot cannot know which groups those rows are in: they stay, and `plan` and `run` warn. Added by the owner's decision, December 2026.
 - **An accepted file is read when its group is read again,** because it may stand for rows the target holds. A broken one fails the pipeline run with the target untouched, as under a reread.
 - **A column that comes from the file's name must be known before the file is fetched.** The sheet name and a row number are not, and do not limit what group replace reads.
 - **Without `duplicate_keys: newest` the later read wins,** as for any merge: a changed file read again can put old values back over newer ones. The closing line warns when a changed file was read.
 - **A tie still fails:** two files with the same date in their names and one key between them stop the run.
+- **A date in a name may lie ahead.** *Added 29 December 2026, decided with the owner (#394):* A merge that keeps the newest row fails on a date more than a day ahead of scoot's clock. That check does not apply where the watermark is a name part, of the file or of the sheet: a file named for a day still to come, a forecast or a period's end, is an ordinary file, and no read starts from the value.
 - **A new column does not read every matching file again.** The run adds it, leaves the rows of loaded files NULL there, and warns with `--reread` named. A reread of years of files, which also reads every accepted file, is too much for a side effect.
 - **A sweep has no effect on a file pipeline,** with or without a `watermark`. No data file is left out by a watermark, and a changed file is found by its content. `--reread` reads every matching file.
 - **A file pipeline takes no `chunks` and no `window`.** A data file is not a chunk, and the grouping columns that come from the file's name do a window's work.

@@ -93,11 +93,11 @@ A data file that a pipeline's file pattern picks at the moment a run looks, and 
 _Avoid_: Candidate, "new file" (a matching file may have been loaded already)
 
 **File set**:
-The data files one pipeline run reads for its extract: the matching files, less any it leaves because they are loaded files or are still within their settling time. It can be empty though files match.
+The data files one pipeline run reads for its extract: the matching files, less any it leaves because they are loaded files, are still within their settling time, or wait for a loaded file that is. It can be empty though files match.
 _Avoid_: Batch, "the files" for either the matching files or the file set
 
 **Settling time**:
-How long a data file must have gone unmodified before a pipeline run reads it, where the pipeline declares one. A matching file still within it is left for a later run.
+How long a data file must have gone unmodified before a pipeline run reads it, where the pipeline declares one. A matching file still within it is left for a later run. A loaded file still within it holds back what a run would replace, its group or the whole target, and no file of that is read until it has settled.
 _Avoid_: Least age, minimum age, quiet period, delay
 
 **Loaded file**:

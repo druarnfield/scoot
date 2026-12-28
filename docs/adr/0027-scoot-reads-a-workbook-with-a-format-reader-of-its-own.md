@@ -53,3 +53,21 @@ A prototype of the reader, the conversion and decryption (branch `prototype/work
 - **It is about 6,800 lines of Go:** the reader 2,300, the conversion 2,400, the number as shown 1,200, decryption 900.
 
 **What reopens this:** a class of real workbook the reader gets wrong that the real-file comparison cannot be made to catch.
+
+## Amendment: the rows of an encrypted workbook are not written to disk either
+
+*Added 29 December 2026, decided with the owner on 28 December 2026 (#394).*
+
+The decision says that the decrypted workbook is never written to disk. That was true of the workbook and not of its rows: they go into the extract table, and where DuckDB ran short of memory it spilled them to `SCOOT_TEMP_DIR` in the clear.
+
+**A pipeline that declares `excel.password` is run, previewed and drafted on a DuckDB of its own that has no temp directory.** The run says so in an INFO line. The other pipelines of the run keep the one they share.
+
+- **The cost is memory.** The rows must fit in memory with the load. A pipeline run that would have spilled fails instead, with the target untouched and a message that names `SCOOT_MEMORY_LIMIT`.
+- **It rests on what DuckDB does and not on what it promises.** With an empty `temp_directory` its buffer manager has no file to write and fails for want of memory; that was read in its source at v2.0.1 and is not in its documentation. Two tests hold it at an upgrade: `TestADuckDBWithNoTempDirectoryFailsWhatDoesNotFitInMemoryAndWritesNothing` (`internal/duck`) and `TestTheRowsOfAnEncryptedWorkbookNeverReachTheTempDirectory` (`internal/workbook`). Each first shows that the same rows do spill where they may. Both run on Linux and on Windows.
+- **A fetched copy is still written** under `SCOOT_TEMP_DIR`, encrypted as the source has it.
+- **Outside scoot:** what the operating system writes to its swap, and a core dump.
+- **Not covered:** a workbook that opens with Excel's fixed password under a pipeline that declares no password. It is read as any other workbook, and its rows may spill.
+
+Also since the decision: a declared password that does not open a workbook is followed by Excel's fixed password before the run fails, so a file set under one `password` may hold a workbook that only its structure's protection encrypted.
+
+DuckDB's own encryption of its temp files was no way round: it does not work without the `httpfs` extension, and scoot loads none.

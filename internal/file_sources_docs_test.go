@@ -140,8 +140,8 @@ func TestTheRecordsDocumentHasEverySourceKindAndTheHostItWrites(t *testing.T) {
 		"local": {"| `local` | An empty string", "internal/extract/files.go", []string{"Address{Kind: project.SourceLocal, Root: cfg.Root}"}},
 		"sftp":  {"| `sftp`, `ftp` | `<host>:<port>`", "internal/extract/sftp.go", []string{`Address{Kind: project.SourceSFTP, Host: fmt.Sprintf("%s:%d", cfg.Host, cfg.Port), Root: cfg.Root}`}},
 		"ftp":   {"| `sftp`, `ftp` | `<host>:<port>`", "internal/extract/ftp.go", []string{`Address{Kind: project.SourceFTP, Host: fmt.Sprintf("%s:%d", cfg.Host, cfg.Port), Root: cfg.Root}`}},
-		"s3": {"| `s3` | `<bucket> in S3`", "internal/extract/s3.go", []string{
-			"Address{Kind: project.SourceS3, Host: s3Host(cfg), Root: cfg.Root}", `return cfg.Bucket + " in S3"`, `return cfg.Bucket + " at " + at.Host`,
+		"s3": {"| `s3` | `s3://<bucket>`", "internal/extract/s3.go", []string{
+			"Address{Kind: project.SourceS3, Host: s3Host(cfg), Root: cfg.Root}", `return "s3://" + cfg.Bucket`, `return at.Host + "/" + cfg.Bucket`,
 		}},
 	} {
 		holds(t, doc+", the record beside the list, "+kind, record, host.documented)
@@ -152,11 +152,11 @@ func TestTheRecordsDocumentHasEverySourceKindAndTheHostItWrites(t *testing.T) {
 			}
 		}
 	}
-	holds(t, doc+", the record beside the list", record, "`<bucket> at <the endpoint's host>`")
+	holds(t, doc+", the record beside the list", record, "`<the endpoint's host>/<bucket>`")
 }
 
 // The columns migration 5 gives the run record are in the spec's table of
-// them, and in the records document.
+// them.
 func TestEveryColumnOfMigration5IsInTheSpec(t *testing.T) {
 	migrations := readDoc(t, "internal/state/migrate.go")
 	at := strings.Index(migrations, "// 5: file sources")
@@ -195,12 +195,18 @@ func TestTheGuidesSayWhatOfFileSourcesIsNotTested(t *testing.T) {
 	holds(t, operations+", what is tested", tested,
 		"Versity Gateway", "`endpoint` set and `path_style: true`", "the bucket in the URL's path",
 		"The bucket in the host name", "has never read a file, and nor has Amazon's S3 itself",
-		"No pipeline that reads data files has been run through `scoot.exe`",
+		"CSV files and a workbook from a `local` root", "under `append`",
+		"Not run through `scoot.exe`: a Parquet file, another strategy over data files, an encrypted workbook, an `sftp`, `ftp` or `s3` source, and a mapped or `\\\\server\\share` root",
 		"Nothing has been opened in Excel",
 		"written by Spark",
 		"IIS",
 		"network file system",
 	)
+	// scoot.exe loads data files on Windows (cmd/scoot/exe_files_windows_test.go).
+	for _, doc := range []string{operations, fileSourcesSpec, "docs/maintainers/testing.md"} {
+		says(t, doc, readDoc(t, doc), "Windows is proven by one SQL Server pipeline", "No pipeline that reads data files has been run through",
+			"no data file has been loaded into a target on Windows", "the `windows-amd64` binary reading any file source")
+	}
 	sources := docSection(t, operations, "## File sources")
 	holds(t, operations+", file sources", sources, "On Windows the folder has the permissions of the folder it is in")
 	says(t, operations, sources, "that only scoot's account can read, so", "`etag` is for what is not yet built")
@@ -208,10 +214,10 @@ func TestTheGuidesSayWhatOfFileSourcesIsNotTested(t *testing.T) {
 	// Beside the first example, which leaves endpoint out.
 	first, _, _ := strings.Cut(docSection(t, authoring, "### An s3 source"), "# sources/store.yaml")
 	holds(t, authoring+", the first s3 example", first, "has never read a file, and nor has Amazon's S3 itself", "Versity Gateway")
-	says(t, authoring, guide, "scoot has not been run on Windows against Parquet files", "both as Excel shows them", "decrypted in memory and never written to disk")
+	says(t, authoring, guide, "scoot has not been run on Windows against Parquet files", "both as Excel shows them", "its rows can reach the disk")
 	holds(t, authoring, guide,
 		"clears those filled down to its right",
-		"its rows can reach the disk",
+		"Its rows are not written to disk either", "swap is outside scoot", "declares no `password`",
 		"](operations.md#what-is-tested-of-file-sources)",
 	)
 }
@@ -294,4 +300,131 @@ func TestTheADRsNameTheExceptionsOfFileSources(t *testing.T) {
 		"`TLS handshake timeout`", "`TestTheHTTPClientsHandshakeTimeoutIsRecognisedByItsText`",
 		"`Unsupported converted type (20)`", "`TestAFileWithABSONColumnFailsByName`",
 	)
+}
+
+// What the fixes after the audit of 28 December 2026 built is in the spec, in
+// the section that has the rule.
+func TestTheSpecHasTheRulesTheFixesOfFileSourcesBuilt(t *testing.T) {
+	for heading, rule := range map[string]struct{ holds, says []string }{
+		"### 5. Picking files (ADR 0023)": {
+			[]string{"`file_name_case`", "`file_pattern_backslash`", "`invalid_file_name`", "over 450 characters", "a folder the pattern names", "`source_metadata_failed`", "`held_while_settling`", "a full refresh", "held by nothing"},
+			[]string{"Under `group_replace` a group is read without a file still settling, and again once it settles"},
+		},
+		"### 8. CSV (ADR 0025)": {[]string{"`windows-1252`"}, []string{"`utf-16` and `latin-1` besides; any other is refused"}},
+		"### 9. Parquet (ADR 0025)": {
+			[]string{"finer than 100 ns is cut to 100 ns"},
+			[]string{"A nanosecond value finer than 100 ns fails the check"},
+		},
+		"### 10. Excel: the declaration": {
+			[]string{"`totals_row`", "under `excel_table` alone", "hidden sheets are not counted", "With no `like`", "`every_row_has` is never asked of it", "an error cell and a boolean cell as shown"},
+			[]string{"the workbook must hold exactly one sheet a pipeline can read |"},
+		},
+		"### 11. Excel: the format reader (ADR 0027)": {
+			[]string{"no row of it is written to disk", "`SCOOT_MEMORY_LIMIT`", "swap", "is still encrypted", "tries that password second"},
+			nil,
+		},
+		"### 14. Loaded files (ADR 0021)": {
+			[]string{"`loaded_files_without_target`", "Two new files of one run", "`s3://BUCKET`", "`HOST:PORT/BUCKET`"}, nil,
+		},
+		"### 15. Strategies (ADRs 0021, 0022)": {
+			[]string{"`held_while_settling`", "more than a day ahead", "is a name part"}, nil,
+		},
+		"### 17. `plan`": {
+			[]string{"reads no row into a table", "`invalid_file_name`", "`held_while_settling`", "`loaded_files_without_target`", "`file_name_case`", "`file_pattern_backslash`"}, nil,
+		},
+		"### 20. What a run logs, and `status`": {
+			[]string{"no value of a row", "about its data files", "each column's count and the places of its first values", "still settling"},
+			[]string{"Every warning line of a file pipeline carries a `code`", "scoot's records hold no text from a sheet", "The dropped-row total joins the figures"},
+		},
+		"### 22. `scoot preview` and `scoot suggest`": {
+			[]string{"the first 20", "`--records N`", "`--all-records`", "columns and types alone", "passed over", "`--password-env NAME`", "the first 10 rows of data and the last 5 of each sheet", "`except:`"}, nil,
+		},
+		"### 23. State schema": {
+			[]string{"`files_settling`", "`files_reread`", "`new_files`"}, []string{"Both are empty beside a filled `files_read`"},
+		},
+	} {
+		section := docSection(t, fileSourcesSpec, heading)
+		holds(t, fileSourcesSpec+", "+heading, section, rule.holds...)
+		says(t, fileSourcesSpec+", "+heading, section, rule.says...)
+	}
+	spec := readDoc(t, fileSourcesSpec)
+	says(t, fileSourcesSpec, spec, "an `encoding` outside the three", "CSV encodings beyond UTF-8, UTF-16 and Latin-1,**")
+
+	// The numbers the spec gives are the commands' own.
+	preview, suggest := readDoc(t, "internal/cli/preview.go"), readDoc(t, "internal/cli/suggest.go")
+	holds(t, "internal/cli/preview.go", preview, "const PreviewRecords = 20\n")
+	holds(t, "internal/cli/suggest.go", suggest, "SuggestRecords     = 10\n", "SuggestLastRecords = 5\n")
+}
+
+// The ADRs whose rule a fix of file sources changed or bounded say so.
+func TestTheADRsHaveWhatTheFixesOfFileSourcesChanged(t *testing.T) {
+	for adr, words := range map[string][]string{
+		"docs/adr/0007-engine-result-types-are-the-json-contract.md":                        {"`engine.Document`", "`TestEveryCommandPrintsItsDocumentThroughTheEnginesPrinter`"},
+		"docs/adr/0018-scoot-recognises-a-drivers-error-by-its-code-and-words-it-itself.md": {"`failed to parse certificate`", "marks of scoot's own"},
+		"docs/adr/0021-a-data-file-is-known-by-its-name-and-its-content.md":                 {"`loaded_files_without_target`", "Two new files of one run", "`invalid_file_name`"},
+		"docs/adr/0022-group-replace-reads-whole-groups-of-data-files.md":                   {"`held_while_settling`", "more than a day ahead"},
+		"docs/adr/0023-a-file-pattern-takes-wildcards-and-name-parts-and-never-guesses.md":  {"`held_while_settling`", "full refresh", "`file_name_case`", "`file_pattern_backslash`", "a folder the pattern names"},
+		"docs/adr/0025-csv-is-read-as-text-and-parquets-types-are-the-files.md":             {"`windows-1252`", "`TestExeLoadsEachCSVFileOfAFolderOnce`"},
+		"docs/adr/0027-scoot-reads-a-workbook-with-a-format-reader-of-its-own.md": {
+			"## Amendment: the rows of an encrypted workbook are not written to disk either", "`SCOOT_MEMORY_LIMIT`", "swap",
+			"`TestADuckDBWithNoTempDirectoryFailsWhatDoesNotFitInMemoryAndWritesNothing`", "`TestTheRowsOfAnEncryptedWorkbookNeverReachTheTempDirectory`",
+			"declares no password",
+		},
+	} {
+		holds(t, adr, readDoc(t, adr), words...)
+	}
+	says(t, "ADR 0025", readDoc(t, "docs/adr/0025-csv-is-read-as-text-and-parquets-types-are-the-files.md"), "Still not run: a file written by Spark, and a data file read by the `windows-amd64` binary")
+}
+
+// Every test an ADR or a maintainers' document of file sources names is there.
+func TestEveryTestTheADRsNameIsThere(t *testing.T) {
+	found := map[string]bool{}
+	declared := regexp.MustCompile(`(?m)^func (Test\w+)\(`)
+	for _, root := range []string{".", filepath.Join("..", "cmd")} {
+		err := filepath.WalkDir(root, func(file string, d os.DirEntry, err error) error {
+			if err != nil || d.IsDir() || !strings.HasSuffix(file, "_test.go") {
+				return err
+			}
+			text, err := os.ReadFile(file)
+			for _, m := range declared.FindAllStringSubmatch(string(text), -1) {
+				found[m[1]] = true
+			}
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	adrs, err := filepath.Glob(filepath.Join("..", "docs", "adr", "*.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	named := 0
+	for _, adr := range adrs {
+		text, err := os.ReadFile(adr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range regexp.MustCompile("`(Test[A-Z]\\w+)`").FindAllStringSubmatch(string(text), -1) {
+			named++
+			if !found[m[1]] {
+				t.Errorf("%s names the test %s, which is not there", filepath.Base(adr), m[1])
+			}
+		}
+	}
+	if named < 6 {
+		t.Errorf("the ADRs name %d tests: the pattern no longer reads them", named)
+	}
+}
+
+// The guides have what the fixes of file sources left untrue in them.
+func TestTheOperationsGuideHasWhatTheFixesOfFileSourcesChanged(t *testing.T) {
+	const operations, records = "docs/operations.md", "docs/maintainers/changing-the-records.md"
+	sources := docSection(t, operations, "## File sources")
+	holds(t, operations, sources, "`loaded_files_without_target`", "`totals_row`")
+	says(t, operations, sources, "The run that reads the second fails at its apply", "its header still says that a plan reads no row")
+	says(t, records, readDoc(t, records), "It also takes out a loaded file of such a group that it left as still settling")
+	holds(t, "docs/maintainers/testing.md", docSection(t, "docs/maintainers/testing.md", "## Crash safety and the stage points"), "`files_fetched`")
+	glossary := readDoc(t, "GLOSSARY.md")
+	holds(t, "GLOSSARY.md", glossary, "A loaded file still within it holds back what a run would replace")
 }

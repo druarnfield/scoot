@@ -233,13 +233,13 @@ A later format also needs a new schema version (rule 1), its own section here, a
 | `accepted`, `accepted_by` | Whether an operator recorded the file without scoot loading it, and who: the SQL Server login and the client's host name, as `runs.invoked_by` has them. `rows_loaded` is then what scoot last loaded under the name, 0 if it never did |
 
 - **The names are data.** A later engine reads them as this one wrote them: relative to the root, compared exactly, case included. The column has the collation `Latin1_General_100_BIN2` whatever the database's is.
-- **A space at the end of a name is the one thing the key does not tell apart:** SQL Server compares two strings as if the shorter ended in spaces, under a binary collation too. `RecordLoadedFiles` (`internal/state/loaded_files.go`) compares the length as well, so that such a file never takes the place of another's row, and the key refuses its row.
+- **A space at the end of a name is the one thing the key does not tell apart:** SQL Server compares two strings as if the shorter ended in spaces, under a binary collation too. `RecordLoadedFiles` (`internal/state/loaded_files.go`) compares the length as well, so that such a file never takes the place of another's row, and the key refuses its row. A run no longer comes to that: it fails first over a matching file with such a name (`invalid_file_name`).
 - **The key can be wider than an index takes,** 1,700 bytes: SQL Server warns of that when the table is made, and refuses only a row whose project, target and name together are.
 - **A listing is compared as the list keeps it:** `source.ListingTime` cuts a modified time to 100 nanoseconds in UTC before it is written and before it is compared.
 - **An operator changes it outside a run,** with `scoot files forget` and `accept` (`internal/engine/local/files.go`): under the target's lock, with the version held first, in one transaction. Accepting into a target with no list writes the record beside it too, and deletes the rows an older list left. A file may be accepted before the target exists, so a list may stand for a target with no row in `targets`.
 - **It is never pruned.** Pruning deletes rows of the run record alone.
-- **A run that reads every matching file replaces a target's rows here,** as a `full` pipeline and a full refresh do, and so does the first run that finds no record beside the list. Any other adds a row for each file it read, and writes the new listing of a loaded file whose listing alone moved.
-- **A group replace run takes files out of it:** the loaded files that no longer match and whose group it read again, by name, in the commit that replaces the group (ADR 0022). It also takes out a loaded file of such a group that it left as still settling: its rows leave with the group, and with its record there a file that settles with the bytes it had would never be read again.
+- **A run that reads every matching file replaces a target's rows here,** as a `full` pipeline, a full refresh and a run into a target that was dropped do, and so does the first run that finds no record beside the list. Any other adds a row for each file it read, and writes the new listing of a loaded file whose listing alone moved.
+- **A group replace run takes files out of it:** the loaded files that no longer match and whose group it read again, by name, in the commit that replaces the group (ADR 0022). A group with a loaded file still settling is not read at all, so its files keep their records and its rows stay (`held_while_settling`).
 
 ### The record beside the list, format 1
 
@@ -258,9 +258,9 @@ A document is one JSON object. The order of its keys and the white space mean no
 |---|---|---|
 | `local` | An empty string: it has none | |
 | `sftp`, `ftp` | `<host>:<port>`, the host as the source has it, and the port always, also where it is the kind's own | `drop.example:22` |
-| `s3` | `<bucket> in S3` for a source with no `endpoint`, and `<bucket> at <the endpoint's host>` for any other, with the port where `endpoint` writes one. The scheme and the region are not in it | `example-archive in S3`, `example-archive at store.example:7070` |
+| `s3` | `s3://<bucket>` for a source with no `endpoint`, and `<the endpoint's host>/<bucket>` for any other, with the port where `endpoint` writes one. The scheme of the endpoint and the region are not in it | `s3://example-archive`, `store.example:7070/example-archive` |
 
-**The text of `host` is a value and not a message.** A run compares it whole, and a difference is a source that moved: the run warns (`root_moved`), hashes every matching file, and under `append` may stop. So a kind never comes to write it another way, the words `in S3` and `at` included, once migration 5 is closed.
+**The text of `host` is a value and not a message.** A run compares it whole, and a difference is a source that moved: the run warns (`root_moved`), hashes every matching file, and under `append` may stop. So a kind never comes to write it another way once migration 5 is closed. It is an address and no sentence for that reason.
 
 **The hash of how the files are read** is the SHA-256 of these lines, each ended by one LF and with one tab between its parts:
 
