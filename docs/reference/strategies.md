@@ -37,7 +37,7 @@ A **group** is the rows sharing one combination of values in `group_by`; a NULL 
 
 ## Reread
 
-`--reread` reads every row again and discards nothing. Under merge it passes over the recorded watermark, which is how to load rows that a watermark missed. Under `full` and `group_replace` every run of a table or a query reads every row already, and it changes nothing there. A `merge` or a `group_replace` over [data files](data-files.md) reads every matching file under it, those already loaded too ([what to know](reread.md#reading-data-files-again)). A run that selects an `append` pipeline is refused as a whole, because its rows would be loaded twice, and so is `--reread` with `--full-refresh`. A `protected: true` pipeline is reread like any other. Under a merge with a watermark, [`--reread-from <value>`](reread.md#reading-again-from-a-value) reads again only from that value on, for one pipeline. [When to use it, and what to know](reread.md).
+`--reread` reads every row again and discards nothing. Under merge it passes over the recorded watermark, which is how to load rows that a watermark missed. Under `full` and `group_replace` every run of a table or a query reads every row already, and it changes nothing there. A `merge` or a `group_replace` over [data files](data-files.md) reads every matching file under it, those already loaded too ([what to know](reread.md#reading-data-files-again)). A run that selects an `append` pipeline is refused as a whole, because its rows would be loaded twice, and so is `--reread` with `--full-refresh`. A `protected: true` pipeline is reread like any other. Under a merge with a watermark, [`--reread-from <value>`](reread.md#reading-again-from-a-value) reads again only from that value on, for one pipeline. [What to know](reread.md); [when to use it](../how-to/find-and-load-the-rows-a-merge-missed.md#reading-every-row-again).
 
 ## Sweep
 
@@ -50,7 +50,7 @@ A **group** is the rows sharing one combination of values in `group_by`; a NULL 
 - A pipeline run fails and asks for `--full-refresh` when its strategy, grouping columns or key differ from its last successful pipeline run.
 - Grouping columns and keys are compared as sets, ignoring case and order.
 - The message for a changed key names both: the rows the target holds were matched by the old one.
-- An append, group replace or merge pipeline run also fails when scoot's record of how the target was loaded [cannot be read](scoots-records.md).
+- An append, group replace or merge pipeline run also fails when scoot's record of how the target was loaded [cannot be read](state-schema.md).
 - When the pipeline now derives a different **target definition**, `plan` shows each change.
 - Under `full` it is applied by replacing the table.
 - Under append, group replace and merge an added column is added as nullable at the end (existing rows hold NULL until they are loaded again, which a merge does at once for every row the source still has); a removed column, or a changed type, length, precision, nullability or `char`/`varchar` collation, fails and asks for `--full-refresh`.

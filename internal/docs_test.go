@@ -96,7 +96,7 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 			"Oracle over TLS":     {"Not tested: a patched 19c, release 23 over TCPS"},
 			"what Windows proves": {"one pipeline from SQL Server", "Oracle read is untested on Windows"},
 		}},
-		{"docs/reference/the-environments-connections.md", map[string][]string{
+		{"docs/reference/environment-connections.md", map[string][]string{
 			"TCP Keep Alive": {"TCP Keep Alive", "30 seconds"},
 		}},
 		{"docs/reference/variables.md", map[string][]string{
@@ -118,7 +118,7 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 		{"docs/how-to/upgrade-scoot.md", map[string][]string{
 			"upgrading": {"Do not upgrade while a run is in progress", "checks the state schema's version only when a run starts", "no way back", "builds indexes on scoot's records", "pick a quiet time"},
 		}},
-		{"docs/reference/scoots-records.md", map[string][]string{
+		{"docs/reference/state-schema.md", map[string][]string{
 			"upgrading":       {"holds it to the commit", "names the migration", "no later pipeline is started"},
 			"scoot's records": {"only while scoot is the target's only writer", "tolerated, not supported"},
 			"pruning":         {"`retention_days`", "at most 60 seconds", "is a warning"},
@@ -285,10 +285,10 @@ func TestDocsCoverTheSSASSource(t *testing.T) {
 			"undeclared overrides":       {"as the server printed it", "Date cells only"},
 			"where an override converts": {"extract_failed", "check_failed", "in the check stage"},
 		}},
-		{"docs/reference/what-is-tested.md", map[string][]string{
+		{"docs/reference/ssas-statements.md", map[string][]string{
 			"date forms tried": {"each selected its one date"},
 		}},
-		{"docs/reference/previewing-and-checking.md", map[string][]string{
+		{"docs/reference/validate-plan-and-run.md", map[string][]string{
 			"caution is an SSAS plan's": {"A clean plan of an SSAS pipeline does not prove"},
 		}},
 		{"docs/reference/operating-an-ssas-source.md", map[string][]string{
@@ -432,12 +432,9 @@ func TestTheFloorWorkflowsRunOnAPushToFloorBranches(t *testing.T) {
 // Scoot has had a licence of its own since #235; no document may still say it
 // has none.
 func TestNoDocSaysScootHasNoLicence(t *testing.T) {
-	for _, file := range []string{"README.md", "docs/how-to/install-scoot.md", "docs/maintainers/releasing.md", "GLOSSARY.md"} {
-		text := strings.ToLower(readDoc(t, file))
-		for _, said := range []string{"scoot itself has no licence", "has no licence of its own", "no licence of its own"} {
-			if strings.Contains(text, said) {
-				t.Errorf("%s says %q", file, said)
-			}
-		}
+	said := []string{"scoot itself has no licence", "has no licence of its own", "no licence of its own"}
+	noPageSays(t, said...)
+	for _, file := range []string{"docs/maintainers/releasing.md", "GLOSSARY.md"} {
+		says(t, file, readDoc(t, file), said...)
 	}
 }

@@ -60,7 +60,7 @@ For a source that keeps every version of a row. Where one extract holds a key mo
 - **The source's value counts,** and not an override of the column.
 - A read cuts a date and time to microseconds, so two versions closer than that tie.
 - **The run extracts more rows than it inserts.** The change summary has both counts, and the closing line says how many rows were left out.
-- **A date more than a day ahead fails the run too,** by scoot's clock in UTC, the same limit as above. Such a row would be the newest of its key on every run, and the real changes to that key would be left out. The run fails, with the target untouched, until the row is corrected at the source, so **one such row stops the pipeline**. The error says how many rows there are and shows up to five of their dates.
+- **A date more than a day ahead fails the run too,** by scoot's clock in UTC, the same limit as [a watermark's](watermark.md#read-on-from-a-watermark). Such a row would be the newest of its key on every run, and the real changes to that key would be left out. The run fails, with the target untouched, until the row is corrected at the source, so **one such row stops the pipeline**. The error says how many rows there are and shows up to five of their dates.
 - A number or a `rowversion` has no such limit, and under `fail` the row is loaded.
 
 **Under a [sweep](sweep.md)** the rules are the same, held for every version the source has and not for one extract:

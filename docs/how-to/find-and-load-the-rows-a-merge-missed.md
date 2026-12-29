@@ -59,7 +59,7 @@ scoot run --reread --select orders
 **When to use it:**
 
 - **Rows were missed** below the watermark: they came later than the overlap, a query was widened, or [a number far too large](../explanation/what-a-watermark-loses-in-silence.md) became the watermark. Correct such a number at the source first. For rows that came late, [`--sweep`](#finding-what-a-merge-missed) finds and loads them without reading every row.
-- **A record cannot be read,** under merge and group replace: `load_state_damaged`. See [scoot's records](../reference/scoots-records.md).
+- **A record cannot be read,** under merge and group replace: `load_state_damaged`. See [scoot's records](../reference/state-schema.md).
 - **A merge stopped on a key that the source writes in another way now,** `A1` for the `a1` the target holds. [Read the risk first](../reference/merge.md#merge-by-key): if the source has purged `a1` and `A1` is another row, `a1` is lost. A reread is no way out where one extract holds both `a1` and `A1`: under [`duplicate_keys: newest`](../reference/merge.md#keep-the-newest-row-of-a-key) every run that reads both fails, and the query has to write the key in one way or the key needs one more column.
 
 ## Reading again from a value

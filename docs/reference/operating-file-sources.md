@@ -115,7 +115,7 @@ For the operator: what `doctor`, `plan`, a run and scoot's records do with the d
 - A pattern with a wildcard, a name part or `**` for a folder looks in every folder below that start, however deep, so a pattern that starts with one walks the whole root.
 - No listing is cut short.
 - A link to a folder is followed, but for one that leads back to a folder it is in.
-- **Log lines.** The fetch of a run's file set from an `sftp` or `ftp` source logs `files_fetched` once it is whole, with the fields `files`, `bytes` and `duration_ms`; its time is part of the extract stage's.
+- **Log lines.** The fetch of a run's file set from an `sftp`, `ftp` or `s3` source logs `files_fetched` once it is whole, with the fields `files`, `bytes` and `duration_ms`; its time is part of the extract stage's.
 - A file fetched while the file set was decided, for its hash or its footer, is counted and not fetched again.
 - A failed attempt at a file's fetch that is tried again logs `attempt_retried`, a warning.
 - Each data file read to its end logs `file_finished`, with the fields `file`, `rows`, `bytes` and `duration_ms`. It has also `rows_dropped`, the rows the pipeline's rules dropped, which is 0 for a CSV or a Parquet file, and for a workbook `dropped`, an object with the count for each rule: `blank`, `repeated_header`, `heading` where a column has `heading_in`, and `drop_rows: <text>` for each text of `drop_rows`, a rule that dropped nothing included, and `totals_row` where the totals row of an Excel table was dropped.

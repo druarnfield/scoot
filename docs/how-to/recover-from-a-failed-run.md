@@ -12,7 +12,7 @@ Scoot retries nothing itself, apart from an SSAS source's chunks (see [SSAS sour
 - A pipeline run that finds its target's lock held fails at once (`target_lock_held`) and the run carries on. Run it again when the other run is done.
 - **`--run-key <string>`** makes a retry redo only what did not succeed: a pipeline that already succeeded under the same project, environment and run key is skipped, and failed, interrupted and never-started pipelines run. Use one key per piece of work, the same across its attempts and different between schedules.
 - A constant key skips every pipeline after its first success.
-- Where the environment sets a retention period, a key is forgotten with the runs that carried it: a later retry loads an `append` pipeline again, and scoot cannot detect it (see [Pruning old runs](../reference/scoots-records.md#pruning-old-runs)).
+- Where the environment sets a retention period, a key is forgotten with the runs that carried it: a later retry loads an `append` pipeline again, and scoot cannot detect it (see [Pruning old runs](../reference/state-schema.md#pruning-old-runs)).
 - Without a run key every selected pipeline runs every time.
 - When a commit's outcome cannot be read back, the pipeline run fails as `outcome_unknown`: check `status` before running it again.
 - A `full` or `--full-refresh` run that fails leaves the old rows in place for readers.

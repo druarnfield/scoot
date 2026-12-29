@@ -16,7 +16,7 @@ For the operator, and for whoever calls scoot from a scheduler: every flag of `s
 | `--log-format text\|json` | `SCOOT_LOG_FORMAT`, then `text` | The form of the log lines on stderr. [What you may rely on](what-you-may-rely-on.md) names the fields of a JSON line |
 | `--log-level debug\|info\|warn\|error` | `info` | The lowest level logged. SQL statements are logged at `debug` |
 
-`scoot run` runs the selected pipelines against one environment, one at a time. [Previewing and checking](previewing-and-checking.md) says what it reads beside `validate` and `plan`, and [Strategies](strategies.md) what each pipeline leaves in its target.
+`scoot run` runs the selected pipelines against one environment, one at a time. [Previewing and checking](validate-plan-and-run.md) says what it reads beside `validate` and `plan`, and [Strategies](strategies.md) what each pipeline leaves in its target.
 
 - A value follows its flag after a space or after `=`: `--log-format json` and `--log-format=json` are the same.
 - A flag given a value it does not take, a flag the command does not have and a flag with its value missing are usage errors: one `ERROR` line on stderr that ends "see scoot --help for usage", nothing on stdout, and exit 2.
@@ -44,7 +44,7 @@ scoot run --select tag:nightly --run-key nightly-2026-12-29
 |---|---|
 | 0 | Every selected pipeline succeeded or was skipped |
 | 1 | The run ran to its end, and at least one pipeline run failed |
-| 2 | The run did not start, or it was stopped before its end. It does not start, and nothing is run, for a usage error, a project that is not valid (`invalid_project`), no project (`no_project`), a variable that is not set (`missing_env_var`), an environment the project lacks (`unknown_environment`) or that cannot be connected to (`environment_unreachable`), a selector that matches nothing (`selector_matches_nothing`), an exclusion that leaves nothing (`empty_selection`), flags refused as above (`reread_refused`, `sweep_refused`), or a state schema newer than this engine (`state_schema_newer`). It is stopped where a newer engine migrates the state schema while it is going (`state_schema_newer`) or scoot's records cannot be written (`state_unwritable`): the pipelines before the stop have run, and their targets are loaded. [When a run and a migration meet](scoots-records.md#when-a-run-and-a-migration-meet) has both. Or any other error: [the codes](codes.md) has each |
+| 2 | The run did not start, or it was stopped before its end. It does not start, and nothing is run, for a usage error, a project that is not valid (`invalid_project`), no project (`no_project`), a variable that is not set (`missing_env_var`), an environment the project lacks (`unknown_environment`) or that cannot be connected to (`environment_unreachable`), a selector that matches nothing (`selector_matches_nothing`), an exclusion that leaves nothing (`empty_selection`), flags refused as above (`reread_refused`, `sweep_refused`), or a state schema newer than this engine (`state_schema_newer`). It is stopped where a newer engine migrates the state schema while it is going (`state_schema_newer`) or scoot's records cannot be written (`state_unwritable`): the pipelines before the stop have run, and their targets are loaded. [When a run and a migration meet](state-schema.md#when-a-run-and-a-migration-meet) has both. Or any other error: [the codes](codes.md) has each |
 | 130 | Ended by SIGINT |
 | 143 | Ended by SIGTERM |
 

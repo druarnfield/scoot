@@ -152,10 +152,10 @@ func TestThePagesOfTheOperationsMoveAreThere(t *testing.T) {
 		"docs/how-to/find-and-load-the-rows-a-merge-missed.md", "docs/how-to/find-out-why-a-pipeline-began-to-fail.md",
 		"docs/how-to/get-past-a-broken-or-changed-data-file.md", "docs/how-to/upgrade-scoot.md",
 		"docs/how-to/call-scoot-from-airflow.md",
-		"docs/reference/variables.md", "docs/reference/run-record.md", "docs/reference/scoots-records.md",
-		"docs/reference/what-you-may-rely-on.md", "docs/reference/the-checks-before-a-first-run.md",
+		"docs/reference/variables.md", "docs/reference/run-record.md", "docs/reference/state-schema.md",
+		"docs/reference/what-you-may-rely-on.md", "docs/reference/doctor-checks.md",
 		"docs/reference/reread.md", "docs/reference/loaded-files-by-hand.md",
-		"docs/reference/the-environments-connections.md", "docs/reference/operating-an-oracle-source.md",
+		"docs/reference/environment-connections.md", "docs/reference/operating-an-oracle-source.md",
 		"docs/reference/operating-a-sqlserver-source.md", "docs/reference/operating-an-ssas-source.md",
 		"docs/reference/operating-file-sources.md",
 	} {

@@ -17,7 +17,7 @@ For the person who writes a project's files or runs scoot: every flag of `scoot 
 | `--log-format text\|json` | `SCOOT_LOG_FORMAT`, then `text` | The form of the log lines on stderr. [What you may rely on](what-you-may-rely-on.md) names the fields of a JSON line |
 | `--log-level debug\|info\|warn\|error` | `info` | The lowest level logged. SQL statements are logged at `debug` |
 
-`scoot plan` shows what a run with the same flags would do to each target. It reads metadata and no source row, with the exceptions that [Previewing and checking](previewing-and-checking.md) names: the values statement of a chunked SSAS pipeline, and the data files it must hash or compare, each fetched whole from a remote source. The same page says what a plan shows.
+`scoot plan` shows what a run with the same flags would do to each target. It reads metadata and no source row, with the exceptions that [Previewing and checking](validate-plan-and-run.md) names: the values statement of a chunked SSAS pipeline, and the data files it must hash or compare, each fetched whole from a remote source. The same page says what a plan shows.
 
 - A value follows its flag after a space or after `=`: `--format json` and `--format=json` are the same.
 - A flag given a value it does not take, a flag the command does not have and a flag with its value missing are usage errors: one `ERROR` line on stderr that ends "see scoot --help for usage", nothing on stdout, and exit 2.

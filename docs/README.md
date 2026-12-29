@@ -11,11 +11,13 @@ For anyone who writes a scoot project or runs one: the pages there are, by what 
 
 ## Reference
 
-- [How a column's values are written](reference/column-values.md): the keys that say how a number, a date or a yes or no is written in a CSV file or a workbook, and the report of the values that do not fit.
 - [The codes](reference/codes.md): every code scoot gives in a log, a plan, `status` or `doctor`, with what it means and where the way out is.
+- [How a column's values are written](reference/column-values.md): the keys that say how a number, a date or a yes or no is written in a CSV file or a workbook, and the report of the values that do not fit.
 - [CSV files](reference/csv-files.md): how a CSV file is split into records and fields, what a column of each type takes, and which files fail.
 - [A pipeline that reads data files](reference/data-files.md): the keys of a pipeline file that reads data files, and the page that describes each.
-- [Drafting a workbook's declaration](reference/drafting-a-workbook.md): what `scoot suggest` drafts, what it most often gets wrong, and the flags that say where the table is.
+- [The checks before a first run](reference/doctor-checks.md): what `scoot doctor` checks, what it does for each source kind, and what scoot creates itself.
+- [Drafting a pipeline for a workbook](reference/drafting-a-workbook.md): what `scoot suggest` drafts, what it most often gets wrong, and the flags that say where the table is.
+- [The environment's connections](reference/environment-connections.md): what scoot sets on its connections to the environment's SQL Server, what to expect of them, and how to verify TCP Keep Alive.
 - [File columns](reference/file-columns.md): the columns that hold a part of a file's name, the file's name, a row's number or a sheet's name.
 - [File patterns](reference/file-patterns.md): how `files` picks data files by a pattern, and how `settled_for` leaves a file that is still being written.
 - [An ftp source](reference/ftp-source.md): every key of a source file of type `ftp`, how its connection is encrypted and what its server lists.
@@ -32,7 +34,6 @@ For anyone who writes a scoot project or runs one: the pages there are, by what 
 - [Parquet files](reference/parquet-files.md): what each type a Parquet file states lands as, and what `columns` does for a pipeline that reads Parquet files.
 - [The pipeline file](reference/pipeline-file.md): every key of a pipeline file, `pipelines/**/<name>.yaml`.
 - [Previewing a data file](reference/previewing-a-data-file.md): what `scoot preview` shows of a workbook and of a CSV file, before anything is loaded.
-- [Previewing and checking](reference/previewing-and-checking.md): what `validate`, `plan` and `run` each read, and what a plan shows.
 - [The project file](reference/project-file.md): every key of `scoot_project.yaml` and of its environments, and how long runs are kept.
 - [The files of a project](reference/project-layout.md): which files a project has, how they are named and how their YAML is read.
 - [A reread](reference/reread.md): what `scoot run --reread` and `--reread-from` read, what they refuse, and what a reread does over data files.
@@ -46,7 +47,6 @@ For anyone who writes a scoot project or runs one: the pages there are, by what 
 - [`scoot status`](reference/scoot-status.md): every flag of `scoot status`, its exit codes and its JSON document.
 - [`scoot suggest`](reference/scoot-suggest.md): every flag of `scoot suggest`, its exit codes and its JSON document.
 - [`scoot validate`](reference/scoot-validate.md): every flag of `scoot validate`, its exit codes and its JSON document.
-- [Scoot's records](reference/scoots-records.md): what scoot keeps in `_scoot`, what a record that cannot be read stops, how old runs are pruned, and what a run does when a newer engine migrates the records.
 - [Selectors and tags](reference/selectors.md): how `--select` and `--exclude` pick the pipelines of a run.
 - [An sftp source](reference/sftp-source.md): every key of a source file of type `sftp`, how it logs in and how it checks the server's key.
 - [Encrypting a SQL Server connection](reference/sqlserver-encryption.md): the six keys that encrypt a connection to SQL Server, the same on an environment and on a SQL Server source.
@@ -55,11 +55,11 @@ For anyone who writes a scoot project or runs one: the pages there are, by what 
 - [An SSAS source](reference/ssas-source.md): every key of a source file of type `ssas`, and the account it logs in with.
 - [The statement of an SSAS pipeline](reference/ssas-statements.md): how a DAX or MDX statement is read in chunks, how its columns are named, and what a result with no row does.
 - [The types of an SSAS source](reference/ssas-types.md): what each type an SSAS server declares lands as, and what an override reads from a measure with no declared type.
+- [Scoot's records](reference/state-schema.md): what scoot keeps in `_scoot`, what a record that cannot be read stops, how old runs are pruned, and what a run does when a newer engine migrates the records.
 - [Strategies](reference/strategies.md): what each strategy leaves in the target, and what a first run, a full refresh, a reread, a sweep and a changed definition do.
 - [A sweep](reference/sweep.md): what `scoot run --sweep` compares, what it reads again and what it cannot see.
 - [What the target looks like](reference/target.md): the columns, the types and the index of the table a pipeline loads.
-- [The checks before a first run](reference/the-checks-before-a-first-run.md): what `scoot doctor` checks, what it does for each source kind, and what scoot creates itself.
-- [The environment's connections](reference/the-environments-connections.md): what scoot sets on its connections to the environment's SQL Server, what to expect of them, and how to verify TCP Keep Alive.
+- [Previewing and checking](reference/validate-plan-and-run.md): what `validate`, `plan` and `run` each read, and what a plan shows.
 - [The variables scoot reads](reference/variables.md): the environment variables that scoot itself reads, and what its working data needs.
 - [A watermark and its overlap](reference/watermark.md): how a merge reads on from a watermark, how a query is sent past one, and how an overlap catches late rows.
 - [What is tested](reference/what-is-tested.md): each statement of what scoot was and was not tested against, under the key or the subject it concerns.
