@@ -29,8 +29,12 @@
 # from ~/dev-servers/connection.env by scripts/dev-servers-sql.sh and
 # scripts/dev-servers-harness.sh, and are in nothing this prints, on no
 # command line and in no file it makes. They are the only servers it is for:
-# `mssql` replaces a database of that name, and `oracle` drops a table of the
-# schema that has not all its rows.
+# `mssql` replaces a database of that name, whatever it holds and whatever
+# state it is in, and `oracle` drops a table of the schema that has not all
+# its rows. With DEV_SERVERS_ENV set, a step for a server is refused: the
+# harness would read the file it names and dev-servers-sql.sh would not, so
+# that ssh and SQL*Loader went to one set of servers and sqlcmd and sqlplus to
+# another, with the wrong addresses hidden in what is printed.
 #
 # Needs curl, awk and sha256sum; for `files`, uv (it fetches the Python
 # packages scripts/adventure-works/files.py names); for `mssql`, ssh to the
@@ -69,6 +73,12 @@ shift
 [[ $# -gt 0 ]] || set -- files mssql oracle
 for step in "$@"; do
 	case $step in files|mssql|oracle) ;; *) usage ;; esac
+done
+for step in "$@"; do
+	if [[ $step != files && -n ${DEV_SERVERS_ENV:-} ]]; then
+		echo "DEV_SERVERS_ENV is set: the steps mssql and oracle read ~/dev-servers/connection.env and nothing else, so unset it" >&2
+		exit 2
+	fi
 done
 
 work=$(mktemp -d)
@@ -182,11 +192,17 @@ ask() {
 	printf '%s\n' "$out" | tr -d '\r'
 }
 
-# `absent`, or `orders N`: what the SQL Server source holds of the database.
+# `absent`, `orders N` or `unreadable`: what the SQL Server source holds of the
+# database. `unreadable` is a database of the name whose orders cannot be
+# counted: one that is not online, as a restore that was cut off leaves it
+# (RESTORING), or one that has no such table. Counting either is an error,
+# which would end the step before the restore that replaces it.
 mssql_state() {
-	ask mssql -h -1 -W <<-SQL | awk '$0 == "absent" || /^orders [0-9]+$/ { print; exit }'
+	ask mssql -h -1 -W <<-SQL | awk '$0 == "absent" || $0 == "unreadable" || /^orders [0-9]+$/ { print; exit }'
 		SET NOCOUNT ON;
 		IF DB_ID('$database') IS NULL SELECT 'absent'
+		ELSE IF (SELECT state_desc FROM sys.databases WHERE name = '$database') <> 'ONLINE' SELECT 'unreadable'
+		ELSE IF OBJECT_ID('$database.Sales.SalesOrderHeader', 'U') IS NULL SELECT 'unreadable'
 		ELSE EXEC('SELECT ''orders '' + CAST(COUNT(*) AS varchar(20)) FROM $database.Sales.SalesOrderHeader');
 	SQL
 }

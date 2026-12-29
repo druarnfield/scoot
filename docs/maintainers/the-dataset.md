@@ -11,7 +11,7 @@ Nothing it fetches or makes is committed. The repository holds one piece of the 
 - The dev servers `mssql` and `oracle` running, and `~/dev-servers/connection.env`. Starting a server needs the owner's yes: [the dev servers](../agents/dev-servers.md).
 - SSH to `mssql` with the dev machine's key.
 
-**Run the `mssql` and `oracle` steps against the dev servers only.** They read `connection.env` and nothing else, so they reach no other server unless that file names one. The `mssql` step replaces a database named `AdventureWorks2022`, whatever it holds. The `oracle` step drops each of the nine tables of the schema `ADVENTUREWORKS` that has not all its rows. That is right on a dev server, whose databases hold nothing that matters, and wrong on any other.
+**Run the `mssql` and `oracle` steps against the dev servers only.** They read `connection.env` and nothing else, so they reach no other server unless that file names one. With `DEV_SERVERS_ENV` set, which names another file to `scripts/dev-servers-harness.sh` alone, the script refuses both steps and says to unset it. The `mssql` step replaces a database named `AdventureWorks2022`, whatever it holds and whatever state it is in: one that a restore that was cut off left `RESTORING` is restored over like any other. The `oracle` step drops each of the nine tables of the schema `ADVENTUREWORKS` that has not all its rows. That is right on a dev server, whose databases hold nothing that matters, and wrong on any other.
 
 ## Make it
 
