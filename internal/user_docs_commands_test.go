@@ -406,7 +406,8 @@ func TestDocumentRuleFindsAMemberThatIsNone(t *testing.T) {
 		Project string  `json:"project"`
 		Rows    *int    `json:"target_rows,omitempty"`
 		Blocks  []inner `json:"blocks"`
-		hidden  string
+		Unnamed string
+		Hidden  string `json:"-"`
 	}
 	own, all := jsonMembers(reflect.TypeFor[document]())
 	if want := []string{"project", "target_rows", "blocks"}; !slices.Equal(own, want) {
