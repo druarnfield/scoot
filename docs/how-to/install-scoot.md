@@ -165,7 +165,7 @@ The commands of the binary are the image's: `scoot run` where the image takes `r
 scoot() { docker run --rm --env-file /etc/scoot/prod.env -v /srv/adventure_works:/project:ro ghcr.io/druarnfield/scoot:0.3.0 "$@"; }
 ```
 
-The image sees only what you mount. A folder that a [`local` source](../reference/local-source.md) reads needs a `-v` of its own, and the source's `root` is the path inside the container. Mount it at the path it has on the server, and one path serves both:
+The image sees only what you mount. A folder that a [`local` source](../reference/local-source.md) reads needs a `-v` of its own, and the source's `root` is the path inside the container: a variable that `root` refers to goes in the env file with the others. Mount it at the path it has on the server, and one path serves both:
 
 ```sh
 scoot() { docker run --rm --env-file /etc/scoot/prod.env -v /srv/adventure_works:/project:ro -v /srv/sales_share:/srv/sales_share:ro ghcr.io/druarnfield/scoot:0.3.0 "$@"; }
