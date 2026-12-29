@@ -2,6 +2,15 @@
 
 For the person who writes a project's files: every key of the project file, `scoot_project.yaml`, and of its environments. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
 
+| Key | Described |
+|---|---|
+| `name`, `engine`, `default_environment`, `environments` | [The file](#the-file) |
+| `host`, `port`, `database`, `user`, `password`, `create_schemas`, `lock_wait_seconds`, `load_connections` | [The file](#the-file) |
+| `encrypt`, `trust_server_certificate`, `host_name_in_certificate`, `certificate`, `server_certificate`, `tls_min` | [Encrypting a SQL Server connection](sqlserver-encryption.md) |
+| `retention_days` | [How long runs are kept](#how-long-runs-are-kept) |
+
+## The file
+
 ```yaml
 # scoot_project.yaml
 name: finance_dw
@@ -27,41 +36,9 @@ environments:
 - A variable that is set but empty counts as unset.
 - There are no secret files and no `${VAR}` interpolation.
 - Logins are SQL logins.
-- SQL Server connections are encrypted by default: [Encrypting a SQL Server connection](#encrypting-a-sql-server-connection) has the keys, the same on an environment and on a SQL Server source.
+- SQL Server connections are encrypted by default: [Encrypting a SQL Server connection](sqlserver-encryption.md) has the keys, the same on an environment and on a SQL Server source.
 - On an `engine` mismatch every command except `validate` and `doctor` refuses to run.
 - `retention_days` is the environment's retention period: [How long runs are kept](#how-long-runs-are-kept).
-
-## Encrypting a SQL Server connection
-
-Six optional keys, on an environment and on a SQL Server source alike. With none of them the whole session is encrypted and the server's certificate is checked: a CA the system trusts must have signed it, and it must name `host`.
-
-| Key | Values | Rule |
-|---|---|---|
-| `encrypt` | `mandatory` (default), `optional`, `disable`, `strict` | `mandatory`: the whole session is encrypted, or the connection fails. `optional`: only the login is, unless the server forces more; the certificate is still checked. `disable`: no TLS, so the login crosses the network unencrypted. `strict`: TDS 8, for SQL Server 2022 or later; the certificate is always checked. SQL Server 2022 as first released (16.0.1000.6) connects under it and then fails every run: it needs a security update or a cumulative update. `strict` is tested against SQL Server 2022 on Windows only: SQL Server 2017, 2019 and 2022 on Linux refuse it |
-| `trust_server_certificate` | `true`, `false` (default) | `true` accepts any certificate |
-| `host_name_in_certificate` | a name | The name the certificate must have, when it is not `host` |
-| `certificate` | a path | A CA file, `.pem` or `.der`, that the certificate is checked against. For this connection it replaces the system's CAs and `SSL_CERT_FILE` |
-| `server_certificate` | a path | The one certificate the server must present, `.pem` or `.der`, compared byte for byte. Its CA, expiry and names are not checked, so it also serves a certificate with no names |
-| `tls_min` | `1.0`, `1.1`, `1.2`, `1.3` | The lowest TLS version. Unset is 1.2 |
-
-```yaml
-# part of an environment
-# checked against a private CA, reached by an address
-host: 10.0.4.17
-certificate: /certs/corp-ca.pem
-host_name_in_certificate: sql01.example.internal
-```
-
-- `validate` refuses a key that can have no effect:
-  - `certificate` or `host_name_in_certificate` with `server_certificate`;
-  - `trust_server_certificate: true` with `host_name_in_certificate`, `certificate`, `server_certificate` or `encrypt: strict`;
-  - any of the other five keys, whatever its value, with `encrypt: disable`.
-- `validate` refuses a `certificate` or `server_certificate` whose name does not end in `.pem` or `.der`: no other ending can be read.
-- When a refusal turns on what an `{env: NAME}` holds, it comes when the value is read.
-- The ending of such a path, and whether a file is there at all, are found when scoot connects.
-- `scoot doctor` connects without a run.
-
-[Connecting with TLS](../operations.md#connecting-with-tls) says what each refusal at connect means and what was tested.
 
 ## How long runs are kept
 

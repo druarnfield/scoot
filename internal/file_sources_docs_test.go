@@ -257,19 +257,19 @@ func TestTheGuidesSayTheCallsTheOwnerRuledToKeep(t *testing.T) {
 	holds(t, fileSourcesSpec+", section 7", spec, "`short_date` may be given once in the `excel:` block alone (ADR 0029)")
 }
 
-// The authoring guide's table of pipeline keys has every key of a pipeline
-// that reads data files, and each format.
+// The pipeline file's table of keys has every key of a pipeline that reads
+// data files, and each format.
 func TestTheTableOfPipelineKeysHasTheKeysOfAFilePipeline(t *testing.T) {
-	const authoring = "docs/authoring.md"
-	table := docSection(t, authoring, "### A pipeline file")
+	const page = "docs/reference/pipeline-file.md"
+	table := docSection(t, page, "# The pipeline file")
 	keys := regexp.MustCompile("(?s)for _, key := range \\[\\]string\\{(\"format\".*?)\\}").FindStringSubmatch(readDoc(t, "internal/project/files.go"))
 	if keys == nil {
 		t.Fatal("internal/project/files.go no longer lists the keys that go with files")
 	}
 	for _, m := range regexp.MustCompile(`"(\w+)"`).FindAllStringSubmatch(keys[1], -1) {
-		holds(t, authoring+", the pipeline keys", table, "\n| `"+m[1]+"` | ")
+		holds(t, page+", the pipeline keys", table, "\n| `"+m[1]+"` | ")
 	}
-	holds(t, authoring+", the pipeline keys", table, "`csv`, `parquet` or `excel`", "[Parquet files](#parquet-files) alone may leave it out")
+	holds(t, page+", the pipeline keys", table, "`csv`, `parquet` or `excel`", "[Parquet files](../authoring.md#parquet-files) alone may leave it out")
 }
 
 // The owner's answers of 28 December 2026 on what the ADRs say.

@@ -68,7 +68,7 @@ The commands are the image's. Run them in the project's directory or name it wit
 
 ## Connecting with TLS
 
-This is about SQL Server; for Oracle see [below](#connecting-to-oracle-with-tls). SQL Server connections are encrypted by default; the keys that change it are in [the authoring guide](authoring.md#encrypting-a-sql-server-connection), the same on the environment and on a SQL Server source. `scoot doctor` tests every connection without a run. `environment_connects` and `source_connects` say which setting is in force when a session is not fully encrypted (`encrypt: disable` or `optional`); that is information, and the check passes.
+This is about SQL Server; for Oracle see [below](#connecting-to-oracle-with-tls). SQL Server connections are encrypted by default; the keys that change it are in [the authoring guide](reference/sqlserver-encryption.md), the same on the environment and on a SQL Server source. `scoot doctor` tests every connection without a run. `environment_connects` and `source_connects` say which setting is in force when a session is not fully encrypted (`encrypt: disable` or `optional`); that is information, and the check passes.
 
 A certificate that is refused fails the connection with Go's reason, starting `x509:`, and advice that names only what can help under the settings in force:
 
@@ -118,7 +118,7 @@ SQL Server 2017 is tested as a source, in CI. A SQL Server 2017 can make itself 
 
 ### Connecting to Oracle with TLS
 
-An Oracle connection is as the server and the author's settings make it. With no encryption key on the source it is plain TCP, and native network encryption and data integrity are on only if the server asks for them. The keys are in [the authoring guide](authoring.md#encrypting-an-oracle-connection). `doctor`'s `source_connects` says which setting is in force when a connection is not sure to be encrypted; that is information, and the check passes.
+An Oracle connection is as the server and the author's settings make it. With no encryption key on the source it is plain TCP, and native network encryption and data integrity are on only if the server asks for them. The keys are in [the authoring guide](reference/oracle-source.md#encrypting-an-oracle-connection). `doctor`'s `source_connects` says which setting is in force when a connection is not sure to be encrypted; that is information, and the check passes.
 
 With `tcps: true` the server's certificate is checked against the CAs scoot trusts and against the source's `host`:
 
@@ -171,9 +171,9 @@ scoot run --reread --select orders
 
 **When to use it:**
 
-- **Rows were missed** below the watermark: they came later than the overlap, a query was widened, or [a number far too large](authoring.md#what-a-watermark-loses-in-silence) became the watermark. Correct such a number at the source first. For rows that came late, [`--sweep`](#finding-what-a-merge-missed) finds and loads them without reading every row.
+- **Rows were missed** below the watermark: they came later than the overlap, a query was widened, or [a number far too large](explanation/what-a-watermark-loses-in-silence.md) became the watermark. Correct such a number at the source first. For rows that came late, [`--sweep`](#finding-what-a-merge-missed) finds and loads them without reading every row.
 - **A record cannot be read,** under merge and group replace: `load_state_damaged`. See [scoot's records](#scoots-records).
-- **A merge stopped on a key that the source writes in another way now,** `A1` for the `a1` the target holds. [Read the risk first](authoring.md#merge-by-key): if the source has purged `a1` and `A1` is another row, `a1` is lost. A reread is no way out where one extract holds both `a1` and `A1`: under [`duplicate_keys: newest`](authoring.md#keep-the-newest-row-of-a-key) every run that reads both fails, and the query has to write the key in one way or the key needs one more column.
+- **A merge stopped on a key that the source writes in another way now,** `A1` for the `a1` the target holds. [Read the risk first](reference/merge.md#merge-by-key): if the source has purged `a1` and `A1` is another row, `a1` is lost. A reread is no way out where one extract holds both `a1` and `A1`: under [`duplicate_keys: newest`](reference/merge.md#keep-the-newest-row-of-a-key) every run that reads both fails, and the query has to write the key in one way or the key needs one more column.
 
 **What to know:**
 
@@ -213,11 +213,11 @@ Some refusals show only once the target is looked at. `plan` then shows the pipe
 | The value is past where the run would have started, the overlap taken off: the rows between would be skipped (`reread_refused`) | Give the value the error names, or one before it |
 | The run would read every row anyway: a first run, no watermark or no value recorded, another watermark column or type family, an added column (`reread_refused`) | Run without the option. A partial read would record a new watermark and hide that older rows were never read |
 | The record is damaged (`load_state_damaged`) | Run a plain `--reread` |
-| The source writes a key in another way than the target holds it (`check_failed`, once the rows are read) | [Read the risk](authoring.md#merge-by-key), then run a plain `--reread`: only that sees every key |
+| The source writes a key in another way than the target holds it (`check_failed`, once the rows are read) | [Read the risk](reference/merge.md#merge-by-key), then run a plain `--reread`: only that sees every key |
 
 ### Finding what a merge missed
 
-`scoot run --sweep` finds the rows a merge past a watermark has missed, without reading every row. For each selected merge that declares a `watermark`, of a table or of a query, the run reads the key columns and the watermark column of every source row, compares them with the target on the target's instance, and reads again, with its ordinary read, the rows below that read that are missing or different. [What it finds, and what it cannot see](authoring.md#find-what-the-overlap-missed-with-a-sweep). Look first:
+`scoot run --sweep` finds the rows a merge past a watermark has missed, without reading every row. For each selected merge that declares a `watermark`, of a table or of a query, the run reads the key columns and the watermark column of every source row, compares them with the target on the target's instance, and reads again, with its ordinary read, the rows below that read that are missing or different. [What it finds, and what it cannot see](reference/sweep.md). Look first:
 
 ```sh
 scoot plan --sweep --select orders
@@ -250,11 +250,11 @@ Where the ranges hold more than half of the rows it compared, it says that too, 
 the sweep reads most of the source again: 149,250 of the 150,000 rows of sales.orders it compared; a full refresh (--full-refresh) would probably be quicker, and discards the rows the source no longer has
 ```
 
-That is a line of the ordinary output and not a warning. The run goes on with the sweep, and its outcome and exit code are what they would have been. It comes of rows missing all over the table, and [a full refresh was quicker every time that was measured](authoring.md#when-a-sweep-is-worth-it-and-which-index-serves-it). You can stop the run there, which leaves the target as it was, and run that pipeline alone with `--select` and `--full-refresh` instead, unless the target must keep rows the source has purged. For a `protected` pipeline the line says that a full refresh skips it.
+That is a line of the ordinary output and not a warning. The run goes on with the sweep, and its outcome and exit code are what they would have been. It comes of rows missing all over the table, and [a full refresh was quicker every time that was measured](explanation/choosing-a-strategy.md#when-a-sweep-is-worth-it-and-which-index-serves-it). You can stop the run there, which leaves the target as it was, and run that pipeline alone with `--select` and `--full-refresh` instead, unless the target must keep rows the source has purged. For a `protected` pipeline the line says that a full refresh skips it.
 
 When to run one:
 
-- **On a schedule of its own,** such as weekly, beside the ordinary runs: it catches the row that arrived later than the overlap, which nothing else reports. [What it costs in time, and when a full refresh or a reread is better](authoring.md#when-a-sweep-is-worth-it-and-which-index-serves-it).
+- **On a schedule of its own,** such as weekly, beside the ordinary runs: it catches the row that arrived later than the overlap, which nothing else reports. [What it costs in time, and when a full refresh or a reread is better](explanation/choosing-a-strategy.md#when-a-sweep-is-worth-it-and-which-index-serves-it).
 - **After a source was restored or corrected in place,** when rows changed far below the watermark and you do not want to read the whole table again.
 - **Not for a change that leaves the watermark column where it was.** A sweep compares the key and the watermark column and nothing else. Use [`--reread`](#reading-every-row-again) for that.
 
@@ -269,7 +269,7 @@ What to know:
 - **It costs the source** a read of the key and watermark columns of every row, on a second connection. Where an index holds those columns the source need not touch the table. For a query, the source may still do all the work of the query, once for the key read and once for the extract.
 - **After a query was changed,** the warning of a changed query says that the sweep looks for the rows the change brings in below the watermark. It loads them, and the next run does not warn. A change to what the query computes in another column still needs a [`--reread`](#reading-every-row-again).
 - **It costs the target's instance** a table of those columns beside the load table, `scoot_load_<target table>$keys`, written and logged in the target's database and dropped when the pipeline run ends. What a killed run leaves of it, the pipeline's next run drops, and `doctor` lists one that no pipeline owns. [How much space, log and memory that is](#what-a-sweep-costs-the-targets-server).
-- **It can fail where the ordinary runs succeed,** with `check_failed` and the target and the watermark as they were: a NULL in the key of an old row, or one key on two rows that no extract ever held together. The error says so. The key does not name one row: [correct it](authoring.md#merge-by-key), and until then run without `--sweep`.
+- **It can fail where the ordinary runs succeed,** with `check_failed` and the target and the watermark as they were: a NULL in the key of an old row, or one key on two rows that no extract ever held together. The error says so. The key does not name one row: [correct it](reference/merge.md#merge-by-key), and until then run without `--sweep`.
 - **What it found is merged as any extract is.** A row whose key only compares as equal to the target's still stops the run and names `--reread`.
 - **The watermark it records** is the one an ordinary run would record, and the next ordinary run goes on from it.
 - **The rows it loads from below the recorded watermark count as late rows,** with an overlap or with none: how many, and how far below the furthest was, on the closing line and in `status`. A row the target had lost counts too. It gives no warning of them, because the advice of that warning is to sweep.
@@ -288,7 +288,7 @@ Measured on targets of ten million rows, 1.5 GB each, on a SQL Server 2019 with 
 
 - **Reckon with 31 to 43 MB of data for each million source rows,** and more for a longer key. Under `FULL` recovery reckon with a little more than that in the log too, on every sweep, whatever it finds.
 - **Rows missing all over the table cost far more:** nearly the whole source is loaded beside the target, and the rows the target already holds are deleted there again. That needs space for nearly a second copy of the rows, and wrote 2.5 to 3.4 GB of log under `SIMPLE`. With rows of 1,100 bytes, five million of them, it wrote [6 to 11 GB](maintainers/merge-on-a-large-target.md#where-the-time-goes-across-servers). Under `FULL` it was not measured: allow for more. Every other sweep wrote at most 58 MB under `SIMPLE`.
-- **That delete alone took 27 seconds to 4.8 minutes,** and on one server 0.1% missing cost as much as 1%. **A full refresh was quicker every time it was measured,** at 0.8 to 5.5 minutes against 2 to 12.7 for the sweep, and `full` across servers wrote at most 0.16 GB of log. Prefer it for such a table, unless the target must keep rows the source has purged. The run [says when a sweep reads most of its source](#finding-what-a-merge-missed), before it does. [Time and log, case by case](authoring.md#when-a-sweep-is-worth-it-and-which-index-serves-it).
+- **That delete alone took 27 seconds to 4.8 minutes,** and on one server 0.1% missing cost as much as 1%. **A full refresh was quicker every time it was measured,** at 0.8 to 5.5 minutes against 2 to 12.7 for the sweep, and `full` across servers wrote at most 0.16 GB of log. Prefer it for such a table, unless the target must keep rows the source has purged. The run [says when a sweep reads most of its source](#finding-what-a-merge-missed), before it does. [Time and log, case by case](explanation/choosing-a-strategy.md#when-a-sweep-is-worth-it-and-which-index-serves-it).
 - **It takes memory from whatever else runs there.** The comparison took all that SQL Server gives one statement, 2.6 GB of the 16, and wrote up to 656 MB to tempdb. On a SQL Server with 28 GB it took 4.7 for the same rows, and wrote as much. Two of its other statements took about 2 GB each. So run one large sweep at a time, at a quiet hour.
 
 #### Rows the source no longer has
@@ -308,7 +308,7 @@ What to do about it:
 
 - **Nothing, where the source purges its history.** The count then grows with every purge.
 - **Look at the source where the count jumps,** before anything else: a table that is half empty by mistake shows here first.
-- **Run a [full refresh](authoring.md#full-refresh) where the rows must go.** Nothing else removes them: no sweep, no reread and no ordinary run does. It discards every row the source no longer has, purged ones too, and they cannot be read again.
+- **Run a [full refresh](reference/strategies.md#full-refresh) where the rows must go.** Nothing else removes them: no sweep, no reread and no ordinary run does. It discards every row the source no longer has, purged ones too, and they cannot be read again.
 
 The warning changes neither the run's outcome nor its exit code, and nothing acts on the count. A pipeline that the sweep did not compare has no count.
 
@@ -518,7 +518,7 @@ Scoot reads a SQL Server source through a Go driver built into the binary.
 
 What scoot sets on every connection to a SQL Server source, none of it a setting of yours but the encryption:
 
-- The whole session is encrypted and the certificate is checked, unless [the encryption keys](authoring.md#encrypting-a-sql-server-connection) say otherwise.
+- The whole session is encrypted and the certificate is checked, unless [the encryption keys](reference/sqlserver-encryption.md) say otherwise.
 - Packets are 16 K.
 - No connection timeout: a read has no time limit.
 - One connection for each pipeline run, opened fresh and never reused after an extract, a cancel or an error.
@@ -540,7 +540,7 @@ Scoot reaches the environment's SQL Server through the same Go driver, for every
 
 What scoot sets, none of it a setting of yours but the encryption:
 
-- The whole session is encrypted and the certificate is checked, unless [the encryption keys](authoring.md#encrypting-a-sql-server-connection) say otherwise. Packets are 16 K. No connection timeout is set.
+- The whole session is encrypted and the certificate is checked, unless [the encryption keys](reference/sqlserver-encryption.md) say otherwise. Packets are 16 K. No connection timeout is set.
 - One pool of connections for the environment. A statement runs on one connection and is sent once: nothing is sent again on another.
 - The run lock and each pipeline run's control transaction each hold one connection of their own for as long as they last. Both are application locks (`sp_getapplock`) owned by a transaction, so SQL Server frees them when the transaction or the connection ends.
 - `SET XACT_ABORT ON` is the first statement of the control transaction, before the lock: any error in it rolls the whole transaction back on the server.
