@@ -15,10 +15,11 @@ For the operator: every flag of `scoot doctor`, its exit codes and its JSON docu
 - A value follows its flag after a space or after `=`: `--format json` and `--format=json` are the same.
 - A flag given a value it does not take, a flag the command does not have and a flag with its value missing are usage errors: one `ERROR` line on stderr that ends "see scoot --help for usage", nothing on stdout, and exit 2.
 - It takes no argument.
-- **With no `--project-dir` and no project in the working directory, only the checks that need no project run:** the engine's version, the temp directory and the memory limit, and the CA bundle where `SSL_CERT_FILE` is set.
+- **With no `--project-dir` and no project in the working directory, only the checks that need no project run:** the engine's version, the temp directory and the memory limit, and the CA bundle, once for each of `SSL_CERT_FILE` and `SSL_CERT_DIR` that is set.
 - A `--project-dir` that holds no project is an error (`no_project`, exit 2).
 - **Every check runs even after another fails.** A variable that is not set fails its own check, and the checks that need it are left out.
 - The text form prints one line for each check, `ok` or `FAILED`, with the check's code, its subject and a message; then one line for each warning; then a count of checks, failures and warnings.
+- [The codes](codes.md) has what each check, each warning and each error code means, and the way out.
 
 ## Exit codes
 
@@ -26,7 +27,7 @@ For the operator: every flag of `scoot doctor`, its exit codes and its JSON docu
 |---|---|
 | 0 | No check failed. A warning does not change the exit code |
 | 1 | At least one check failed. Every line is printed, and with `--format json` the document is whole |
-| 2 | No check was made: a usage error, a project that is not valid (`invalid_project`), a `--project-dir` with no project (`no_project`), or an environment the project lacks (`unknown_environment`). Stdout is empty |
+| 2 | No check was made: a usage error, a project that is not valid (`invalid_project`), a `--project-dir` with no project (`no_project`), an environment the project lacks (`unknown_environment`), or any other error: [the codes](codes.md) has each. Stdout is empty |
 
 ## The JSON document
 

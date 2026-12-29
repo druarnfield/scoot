@@ -143,7 +143,7 @@ Sixteen pages, one goal each. The build adds none without asking the owner.
 
 ### 5. The reference pages
 
-About twenty pages, one subject each, each opening with its table.
+About twenty pages, one subject each. A reference page that describes keys, flags or codes has its table before any prose.
 
 - **The three file kinds:** the project file with its environments; a source file for each source kind (Oracle, SQL Server, SSAS, `local`, `sftp`, `ftp`, `s3`); the pipeline file.
 - **Strategies,** with first runs, guards and definition changes.
@@ -181,11 +181,11 @@ It keeps what scoot is in one paragraph, the layout of a project with one pipeli
 ### 8. The rules of a page
 
 - A page opens with one sentence that says who it is for and what it gets them.
-- A reference page has its table before any prose.
+- A reference page that describes keys, flags or codes has its table before any prose.
 - One rule to a bullet.
 - In a tutorial or a how-to guide, no paragraph and no step is over three sentences.
 - **A page over 300 lines is split.** A page that is one lookup table is exempt, by name: the page of codes.
-- The pages are written in the plain style of the present guides. The Diátaxis skill names a plain-language skill that is not installed on the dev machine; the work does not depend on it.
+- The reference pages keep the plain style of the present guides. The README, the docs index, the tutorial, the how-to guides and the explanation pages are written in the voice of `docs/agents/brand.md`: addressed to the reader as "you", light and inviting, and never selling. The README's opening paragraph is the account of scoot given there, and may be changed only by the owner. The Diátaxis skill names a plain-language skill that is not installed on the dev machine; the work does not depend on it.
 
 ### 9. The dataset
 
@@ -231,6 +231,8 @@ A ticket that changes what scoot does, after this spec, names the pages it chang
 A good test here checks what a reader depends on: that an example is accepted by scoot, that a page lists what the code has, that a link lands, that the tutorial ends as the page says. It does not check how a page is worded beyond the sentences the owner ruled must stay.
 
 Two seams that exist carry all of it. No seam is added. The owner agreed them.
+
+One exception to "No seam is added": `cli.Flags`, one exported function of `internal/cli` that asks a command for its flags without running it, which the test of the commands pages calls. The owner approved it on 29 December 2026.
 
 | Seam | What it runs | Holds |
 |---|---|---|

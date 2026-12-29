@@ -3,7 +3,9 @@ package internal_test
 // Scoot's own code is Apache 2.0 (#235): LICENSE at the root is the licence's
 // text as the Apache Software Foundation publishes it, and NOTICE names the
 // holder, says what the root licence does not cover, and carries the SSAS
-// client port's attribution in step with internal/xmla/ATTRIBUTION.md.
+// client port's attribution in step with internal/xmla/ATTRIBUTION.md. The
+// tutorial's data file, an extract of Microsoft's Adventure Works, is among
+// what the root licence does not cover (spec #458, the owner's ruling 26).
 
 import (
 	"crypto/sha256"
@@ -31,9 +33,29 @@ func TestTheNoticeNamesTheHolderAndWhatTheLicenceDoesNotCover(t *testing.T) {
 		"third_party/", "MIT", "BSD-3-Clause", "THIRD_PARTY_LICENCES.txt",
 		"contributed under that upstream's licence",
 		"internal/xmla/LICENSE", "internal/xmla/ATTRIBUTION.md",
+		"Adventure Works", "Copyright (c) Microsoft Corporation",
+		"docs/tutorials/first-csv-file/data/sales-orders.csv",
+		"docs/tutorials/first-csv-file/ADVENTURE-WORKS-LICENSE.txt",
 	} {
 		if !strings.Contains(notice, want) {
 			t.Errorf("NOTICE lacks %q", want)
+		}
+	}
+}
+
+// The README's licence section names what NOTICE says the root licence does
+// not cover, the tutorial's data file among it.
+func TestTheReadmesLicenceSectionNamesTheTutorialsDataFile(t *testing.T) {
+	_, section, found := strings.Cut(readDoc(t, "README.md"), "\n## Licence\n")
+	if !found {
+		t.Fatal("README.md has no section headed Licence")
+	}
+	for _, want := range []string{
+		"third_party/", "internal/xmla/",
+		"Adventure Works", "(docs/tutorials/first-csv-file/ADVENTURE-WORKS-LICENSE.txt)",
+	} {
+		if !strings.Contains(section, want) {
+			t.Errorf("the README's licence section lacks %q", want)
 		}
 	}
 }

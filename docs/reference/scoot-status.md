@@ -28,13 +28,14 @@ For the operator: every flag of `scoot status`, its exit codes and its JSON docu
 - **`--limit` goes only with `--runs` or `--history`.** Without one of them it is a usage error.
 - A pipeline that has never run shows as `never run`, and in an environment with no state schema a line says that no pipeline has run there.
 - The result goes to stdout.
+- A code in brackets is the code of the error, or of the block or failure of a pipeline: [The codes](codes.md) has what each means and the way out.
 
 ## Exit codes
 
 | Code | When |
 |---|---|
 | 0 | The records were read, whatever outcomes they show: a failed or an interrupted pipeline run is shown, and the exit code is still 0 |
-| 2 | Nothing was shown: a usage error, a project that is not valid (`invalid_project`), an environment the project lacks (`unknown_environment`) or that cannot be connected to (`environment_unreachable`), a run that is not recorded (`unknown_run`), a pipeline that neither the project nor the records have (`unknown_pipeline`), a selector that matches nothing (`selector_matches_nothing`) or an exclusion that leaves nothing (`empty_selection`). Stdout is empty |
+| 2 | Nothing was shown: a usage error, a project that is not valid (`invalid_project`), no project (`no_project`), a variable of the environment that is not set (`missing_env_var`), an environment the project lacks (`unknown_environment`) or that cannot be connected to (`environment_unreachable`), a run that is not recorded (`unknown_run`), a pipeline that neither the project nor the records have (`unknown_pipeline`), a selector that matches nothing (`selector_matches_nothing`), an exclusion that leaves nothing (`empty_selection`), a state schema that is newer than this engine knows (`state_schema_newer`) or older than it needs (`state_schema_older`), or any other error: [the codes](codes.md) has each. Stdout is empty |
 
 ## The JSON document
 
@@ -58,14 +59,14 @@ One pipeline's latest pipeline run, from `scoot status --select orders --format 
 
 ```json
 {
-  "project": "docs_478",
+  "project": "sales",
   "environment": "dev",
   "state_schema_exists": true,
   "run": null,
   "pipelines": [
     {
       "pipeline": "orders",
-      "target": "docs478.stg.orders",
+      "target": "warehouse.stg.orders",
       "outcome": "succeeded",
       "run_id": "01a2c08f-22e1-7f80-9c0a-9769594f3ae4",
       "started_at": "2026-12-29T06:48:56.183Z",

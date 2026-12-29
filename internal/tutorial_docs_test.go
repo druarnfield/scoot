@@ -6,9 +6,11 @@ package internal_test
 // page shows, is internal/engine/local/tutorial_test.go.
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -124,5 +126,77 @@ func TestTutorialProjectHoldsItsDataFileAndItsLicence(t *testing.T) {
 	}
 	if len(entries) != 1 {
 		t.Errorf("the folder the source lists holds %d files, want the data file alone: a plan counts the names it lists", len(entries))
+	}
+}
+
+var (
+	tutorialImageTag     = regexp.MustCompile(`ghcr\.io/druarnfield/scoot:([^\s"'` + "`" + `]+)`)
+	tutorialEngineKey    = regexp.MustCompile(`(?m)^engine: (\S+)$`)
+	tutorialVersionShown = regexp.MustCompile(`(?m)^scoot (\d\S*)$`)
+)
+
+// tutorialVersionProblems are the ways the versions of a tutorial differ:
+// the tag of the image its page runs scoot from, the engine key of its
+// project file, and the line the page shows below scoot --version. A reader
+// whose image is another version than the project's engine key meets
+// engine_version_mismatch at every command after validate.
+func tutorialVersionProblems(page, projectFile string) []string {
+	var problems []string
+	one := func(what string, found [][]string) string {
+		versions := map[string]bool{}
+		for _, m := range found {
+			versions[m[1]] = true
+		}
+		if len(versions) != 1 {
+			problems = append(problems, fmt.Sprintf("%s: %d versions, want one", what, len(versions)))
+			return ""
+		}
+		return found[0][1]
+	}
+	image := one("the image tag on the page", tutorialImageTag.FindAllStringSubmatch(page, -1))
+	engine := one("the engine key of the project file", tutorialEngineKey.FindAllStringSubmatch(projectFile, -1))
+	shown := one("the scoot X line the page shows", tutorialVersionShown.FindAllStringSubmatch(page, -1))
+	if len(problems) > 0 {
+		return problems
+	}
+	if engine != image {
+		problems = append(problems, fmt.Sprintf("the project's engine key is %s and the page's image tag is %s", engine, image))
+	}
+	if shown != image {
+		problems = append(problems, fmt.Sprintf("the page shows scoot %s and its image tag is %s", shown, image))
+	}
+	return problems
+}
+
+func TestTutorialVersionRuleFindsAVersionThatIsNotTheOthers(t *testing.T) {
+	page := func(image, shown string) string {
+		return "```sh\nscoot() { docker run --rm ghcr.io/druarnfield/scoot:" + image + " \"$@\"; }\n```\n\n" +
+			"```sh\nscoot --version\n```\n\n```text\nscoot " + shown + "\n```\n\n```sh\nscoot validate\n```\n"
+	}
+	project := func(engine string) string { return "# scoot_project.yaml\nname: a\nengine: " + engine + "\n" }
+	for _, c := range []struct {
+		name, page, project string
+		problems            int
+	}{
+		{"one version", page("1.2.3", "1.2.3"), project("1.2.3"), 0},
+		{"another image tag", page("1.3.0", "1.2.3"), project("1.2.3"), 2},
+		{"another engine key", page("1.2.3", "1.2.3"), project("1.3.0"), 1},
+		{"another line shown", page("1.2.3", "1.3.0"), project("1.2.3"), 1},
+		{"no image on the page", strings.Replace(page("1.2.3", "1.2.3"), "ghcr.io", "example.test", 1), project("1.2.3"), 1},
+		{"no line shown", strings.Replace(page("1.2.3", "1.2.3"), "scoot 1.2.3\n", "", 1), project("1.2.3"), 1},
+		{"no engine key", page("1.2.3", "1.2.3"), "# scoot_project.yaml\nname: a\n", 1},
+		{"two image tags", page("1.2.3", "1.2.3") + "\nghcr.io/druarnfield/scoot:1.3.0\n", project("1.2.3"), 1},
+	} {
+		if got := tutorialVersionProblems(c.page, c.project); len(got) != c.problems {
+			t.Errorf("%s: %d problems, want %d: %v", c.name, len(got), c.problems, got)
+		}
+	}
+}
+
+// The image the page runs scoot from, the engine key of the project and the
+// version the page shows are one version (the audit of claims, finding 6).
+func TestTutorialPageProjectAndImageAreOneVersion(t *testing.T) {
+	for _, problem := range tutorialVersionProblems(readDoc(t, tutorialPage), readDoc(t, tutorialProject+"/scoot_project.yaml")) {
+		t.Errorf("%s: %s", tutorialPage, problem)
 	}
 }

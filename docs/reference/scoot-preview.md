@@ -28,6 +28,7 @@ For the person who writes a pipeline that reads data files: every flag of `scoot
 - For a Parquet file the preview shows the file's columns and types, and no record.
 - For a workbook whose pipeline declares no columns, the preview shows the cells of its sheets as the workbook stores them, and names [`scoot suggest`](scoot-suggest.md).
 - A preview that shows what a run would fail on ends with the lines "A run would fail:" and each problem.
+- A code in brackets is the code of the error, or of the block or failure of a pipeline: [The codes](codes.md) has what each means and the way out.
 
 ## Exit codes
 
@@ -35,9 +36,11 @@ For the person who writes a pipeline that reads data files: every flag of `scoot
 |---|---|
 | 0 | The preview was made and shows nothing a run would fail on |
 | 1 | The preview was made and shows what a run would fail on, such as a value that does not fit its column; or `--all-files` found that the files' columns differ. With `--format json` the document is whole |
-| 2 | No preview was made: a usage error, or a refusal as above (`preview_refused`), which includes a pipeline with no matching file. Stdout is empty |
+| 2 | No preview was made: a usage error, no project (`no_project`), a problem in the project file, in the pipeline's own file or in its source's (`invalid_project`), a pipeline the project lacks (`unknown_pipeline`), a variable of the pipeline or its source that is not set (`missing_env_var`), a refusal as above (`preview_refused`), which includes a pipeline with no matching file, or any other error: [the codes](codes.md) has each. Stdout is empty |
 
 ## The JSON document
+
+This document is not among the stable ones that [What you may rely on](what-you-may-rely-on.md) names: its members may change.
 
 | Member | Holds |
 |---|---|
