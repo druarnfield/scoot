@@ -5,6 +5,10 @@ For anyone who writes a scoot project or runs one: the pages there are, by what 
 - An author is the person who writes a project's files.
 - An operator is the person who runs scoot on a server.
 
+## Tutorial
+
+- [Load your first CSV file](tutorials/load-your-first-csv-file.md), for a newcomer with Docker: from an empty folder to 500 sales orders in a table, and a second run that loads nothing.
+
 ## Reference
 
 - [How a column's values are written](reference/column-values.md): the keys that say how a number, a date or a yes or no is written in a CSV file or a workbook, and the report of the values that do not fit.
