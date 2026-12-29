@@ -190,7 +190,8 @@ func TestTheSourceInterfacesADRHasWhatADataFileIsAskedFor(t *testing.T) {
 // What the guides promise of file sources, and what no run has shown (the
 // audit of 28 December 2026).
 func TestTheGuidesSayWhatOfFileSourcesIsNotTested(t *testing.T) {
-	const operations, authoring = "docs/operations.md", "docs/authoring.md"
+	const operations = "docs/operations.md"
+	const s3Source, workbooks, parquet = "docs/reference/s3-source.md", "docs/reference/workbooks.md", "docs/reference/parquet-files.md"
 	tested := docSection(t, operations, "### What is tested of file sources")
 	holds(t, operations+", what is tested", tested,
 		"Versity Gateway", "`endpoint` set and `path_style: true`", "the bucket in the URL's path",
@@ -210,15 +211,15 @@ func TestTheGuidesSayWhatOfFileSourcesIsNotTested(t *testing.T) {
 	sources := docSection(t, operations, "## File sources")
 	holds(t, operations+", file sources", sources, "On Windows the folder has the permissions of the folder it is in")
 	says(t, operations, sources, "that only scoot's account can read, so", "`etag` is for what is not yet built")
-	guide := readDoc(t, authoring)
 	// Beside the first example, which leaves endpoint out.
-	first, _, _ := strings.Cut(docSection(t, authoring, "### An s3 source"), "# sources/store.yaml")
-	holds(t, authoring+", the first s3 example", first, "has never read a file, and nor has Amazon's S3 itself", "Versity Gateway")
-	says(t, authoring, guide, "scoot has not been run on Windows against Parquet files", "both as Excel shows them", "its rows can reach the disk")
-	holds(t, authoring, guide,
+	first, _, _ := strings.Cut(docSection(t, s3Source, "# An s3 source"), "# sources/store.yaml")
+	holds(t, s3Source+", the first s3 example", first, "has never read a file, and nor has Amazon's S3 itself", "Versity Gateway",
+		"](../operations.md#what-is-tested-of-file-sources)")
+	says(t, parquet, readDoc(t, parquet), "scoot has not been run on Windows against Parquet files")
+	says(t, workbooks, readDoc(t, workbooks), "both as Excel shows them", "its rows can reach the disk")
+	holds(t, workbooks, readDoc(t, workbooks),
 		"clears those filled down to its right",
 		"Its rows are not written to disk either", "swap is outside scoot", "declares no `password`",
-		"](operations.md#what-is-tested-of-file-sources)",
 	)
 }
 
@@ -235,22 +236,23 @@ func TestTheGlossaryHasTheWordsOfAPreviewAndAListing(t *testing.T) {
 // The owner's rulings of 28 December 2026 on calls the build made: what each
 // guide says of one that stays as built.
 func TestTheGuidesSayTheCallsTheOwnerRuledToKeep(t *testing.T) {
-	const operations, authoring = "docs/operations.md", "docs/authoring.md"
-	holds(t, authoring+", picking files", docSection(t, authoring, "### Picking files by a pattern"),
+	const operations = "docs/operations.md"
+	const patterns, loaded, workbooks, ftpSource = "docs/reference/file-patterns.md", "docs/reference/loaded-files.md", "docs/reference/workbooks.md", "docs/reference/ftp-source.md"
+	holds(t, patterns+", picking files", docSection(t, patterns, "## Picking files by a pattern"),
 		"a loaded file that `except` now leaves out leaves its group", "its rows go")
-	merge := docSection(t, authoring, "### A merge over data files")
-	holds(t, authoring+", a merge", merge, "with no warning")
+	merge := docSection(t, loaded, "## A merge over data files")
+	holds(t, loaded+", a merge", merge, "with no warning")
 	up, _, _ := strings.Cut(merge, "```yaml")
-	holds(t, authoring+", the start of a merge", up, "a first load of a backlog", "`--reread`", "though every daily run succeeds", "`duplicate_keys: newest`", "`watermark`")
-	holds(t, authoring+", groups", docSection(t, authoring, "### Groups of files"), "stay, with no warning")
-	holds(t, authoring+", an encrypted workbook", docSection(t, authoring, "#### An encrypted workbook"), "used to the byte", "line break")
-	ftp := docSection(t, authoring, "### An ftp source")
-	holds(t, authoring+", an ftp source", ftp, "as if it were UTC")
+	holds(t, loaded+", the start of a merge", up, "a first load of a backlog", "`--reread`", "though every daily run succeeds", "`duplicate_keys: newest`", "`watermark`")
+	holds(t, loaded+", groups", docSection(t, loaded, "## Groups of files"), "stay, with no warning")
+	holds(t, workbooks+", an encrypted workbook", docSection(t, workbooks, "## An encrypted workbook"), "used to the byte", "line break")
+	ftp := docSection(t, ftpSource, "# An ftp source")
+	holds(t, ftpSource+", an ftp source", ftp, "as if it were UTC")
 	holds(t, operations, docSection(t, operations, "## File sources"),
 		"as if it were UTC",
 		"In a CSV file or a workbook the code is `extract_failed`, and in a Parquet file `check_failed`",
 	)
-	holds(t, authoring+", null words", docSection(t, authoring, "### How a workbook is read"), "never matched against the number as shown", "no column has null words of its own")
+	holds(t, workbooks+", null words", docSection(t, workbooks, "# How a workbook is read"), "never matched against the number as shown", "no column has null words of its own")
 
 	spec := docSection(t, fileSourcesSpec, "### 7. Columns, types and the conversion (ADRs 0025, 0026)")
 	says(t, fileSourcesSpec+", section 7", spec, "`formats` and `short_date` may be given once in the `csv:` or `excel:` block")
@@ -269,7 +271,7 @@ func TestTheTableOfPipelineKeysHasTheKeysOfAFilePipeline(t *testing.T) {
 	for _, m := range regexp.MustCompile(`"(\w+)"`).FindAllStringSubmatch(keys[1], -1) {
 		holds(t, page+", the pipeline keys", table, "\n| `"+m[1]+"` | ")
 	}
-	holds(t, page+", the pipeline keys", table, "`csv`, `parquet` or `excel`", "[Parquet files](../authoring.md#parquet-files) alone may leave it out")
+	holds(t, page+", the pipeline keys", table, "`csv`, `parquet` or `excel`", "[Parquet files](parquet-files.md) alone may leave it out")
 }
 
 // The owner's answers of 28 December 2026 on what the ADRs say.

@@ -5,13 +5,13 @@ For the person who writes a project's files: every key of a pipeline file, `pipe
 | Key | Rule |
 |---|---|
 | `source` | Required; must match a file in `sources/` |
-| `table`, `query`, `query_file`, `files` | Exactly one. `table` is the source object; `query` is inline SQL; `query_file` is a path under `queries/` ending `.sql`; `files` is the data file a pipeline reads from a file source, and no other source takes it. See [Files](../authoring.md#files) |
+| `table`, `query`, `query_file`, `files` | Exactly one. `table` is the source object; `query` is inline SQL; `query_file` is a path under `queries/` ending `.sql`; `files` is the data file a pipeline reads from a file source, and no other source takes it. See [Files](data-files.md) |
 | `format` | Required with `files`, an error otherwise: `csv`, `parquet` or `excel` |
-| `except` | Optional, needs `files`: a list of patterns of data files to leave out. [Picking files by a pattern](../authoring.md#picking-files-by-a-pattern) |
+| `except` | Optional, needs `files`: a list of patterns of data files to leave out. [Picking files by a pattern](file-patterns.md#picking-files-by-a-pattern) |
 | `no_files` | Optional, needs `files`: `ok` has a pipeline run succeed when no file matches. Left out, the pipeline run fails |
-| `settled_for` | Optional, needs `files`: how long a file must have gone unmodified before it is read, such as `15m`. [A file still being written](../authoring.md#a-file-still-being-written) |
-| `csv` | Optional, `format: csv` only: how the files are written. [The csv block](../authoring.md#the-csv-block) |
-| `excel` | Required with `format: excel`, an error otherwise: which sheet is read and which of its rows are data. [How a workbook is read](../authoring.md#how-a-workbook-is-read) |
+| `settled_for` | Optional, needs `files`: how long a file must have gone unmodified before it is read, such as `15m`. [A file still being written](file-patterns.md#a-file-still-being-written) |
+| `csv` | Optional, `format: csv` only: how the files are written. [The csv block](csv-files.md#the-csv-block) |
+| `excel` | Required with `format: excel`, an error otherwise: which sheet is read and which of its rows are data. [How a workbook is read](workbooks.md) |
 | `target` | Required: `schema.table`, or `database.schema.table` used as written in every environment. A two-part name uses the environment's default database |
 | `strategy` | Required, no default: `full`, `append`, `group_replace` or `merge` |
 | `group_by` | Required for group replace, an error otherwise |
@@ -23,7 +23,7 @@ For the person who writes a project's files: every key of a pipeline file, `pipe
 | `protected` | Optional, default false |
 | `allow_empty` | Optional, default false; full only |
 | `clustered_index` | Optional ordered list of extract columns |
-| `columns` | Optional [column overrides](target.md#column-overrides). For a pipeline that reads `files` it is the list of every column loaded, and required: [Parquet files](../authoring.md#parquet-files) alone may leave it out |
+| `columns` | Optional [column overrides](target.md#column-overrides). For a pipeline that reads `files` it is the list of every column loaded, and required: [Parquet files](parquet-files.md) alone may leave it out |
 | `depends_on` | Reserved for a later version: it must be absent or empty |
 
 Each part of a target name is a letter or underscore followed by letters, digits and underscores. A table name starting `scoot_load_` is refused, and no two pipelines may share a target, ignoring case, in any environment.

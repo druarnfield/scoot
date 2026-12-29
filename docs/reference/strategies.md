@@ -16,7 +16,7 @@ For the person who writes a project's files: what each strategy leaves in the ta
 |---|---|---|
 | `full` | The target is exactly the extract | Fails, target untouched, unless `allow_empty: true` |
 | `append` | Every extracted row is added; no de-duplication | Succeeds; nothing changes |
-| `group_replace` | Each group in the extract replaces that group's rows; absent groups are left alone | Succeeds; nothing changes, but for the rows of [a data file that holds none now](../authoring.md#groups-of-files) |
+| `group_replace` | Each group in the extract replaces that group's rows; absent groups are left alone | Succeeds; nothing changes, but for the rows of [a data file that holds none now](loaded-files.md#groups-of-files) |
 | `merge` | Each row of the extract replaces the target's row with the same key, or is added if there is none; the target's other rows are left alone | Succeeds; nothing changes |
 
 Each strategy is all or nothing per pipeline run.
@@ -37,7 +37,7 @@ A **group** is the rows sharing one combination of values in `group_by`; a NULL 
 
 ## Reread
 
-`--reread` reads every row again and discards nothing. Under merge it passes over the recorded watermark, which is how to load rows that a watermark missed. Under `full` and `group_replace` every run of a table or a query reads every row already, and it changes nothing there. A `merge` or a `group_replace` over [data files](../authoring.md#files) reads every matching file under it, those already loaded too ([what to know](../operations.md#reading-data-files-again)). A run that selects an `append` pipeline is refused as a whole, because its rows would be loaded twice, and so is `--reread` with `--full-refresh`. A `protected: true` pipeline is reread like any other. Under a merge with a watermark, [`--reread-from <value>`](../operations.md#reading-again-from-a-value) reads again only from that value on, for one pipeline. [When to use it, and what to know](../operations.md#reading-every-row-again).
+`--reread` reads every row again and discards nothing. Under merge it passes over the recorded watermark, which is how to load rows that a watermark missed. Under `full` and `group_replace` every run of a table or a query reads every row already, and it changes nothing there. A `merge` or a `group_replace` over [data files](data-files.md) reads every matching file under it, those already loaded too ([what to know](../operations.md#reading-data-files-again)). A run that selects an `append` pipeline is refused as a whole, because its rows would be loaded twice, and so is `--reread` with `--full-refresh`. A `protected: true` pipeline is reread like any other. Under a merge with a watermark, [`--reread-from <value>`](../operations.md#reading-again-from-a-value) reads again only from that value on, for one pipeline. [When to use it, and what to know](../operations.md#reading-every-row-again).
 
 ## Sweep
 

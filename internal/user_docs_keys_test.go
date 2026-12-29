@@ -18,11 +18,6 @@ import (
 	"github.com/druarnfield/scoot/internal/project"
 )
 
-// movedFrom is the guide that the reference pages of the file kinds are made
-// from. While it stays, a page that is not there is not yet made, and is
-// skipped by name. Once it is gone every page must be there.
-const movedFrom = "docs/authoring.md"
-
 // fileKindPage is the reference page of a file kind and the keys it must
 // have.
 type fileKindPage struct {
@@ -140,16 +135,11 @@ func TestDocsEveryFileKindHasAPageToBeHeldTo(t *testing.T) {
 }
 
 func TestDocsReferencePagesHaveEveryKeyOfTheirSchema(t *testing.T) {
-	_, err := os.Stat(filepath.Join("..", movedFrom))
-	moving := err == nil
 	held := 0
 	for _, kind := range fileKindPages(t) {
 		t.Run(kind.page, func(t *testing.T) {
 			if _, err := os.Stat(filepath.Join("..", kind.page)); err != nil {
-				if moving {
-					t.Skipf("%s is not yet made: its keys are still in %s", kind.page, movedFrom)
-				}
-				t.Fatalf("there is no %s, and %s is gone: every file kind has its reference page", kind.page, movedFrom)
+				t.Fatalf("there is no %s: every file kind has its reference page", kind.page)
 			}
 			held++
 			for _, key := range docKeysMissing(readDoc(t, kind.page), kind.keys) {

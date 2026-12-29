@@ -1,8 +1,8 @@
 package internal_test
 
-// The move of the authoring guide (ticket #474). Its sections went to pages
-// of their own, and a link to one of them, from any document of the repo,
-// follows it there. The tests of user_docs_test.go hold the links of the
+// The move of a guide to pages of their own (tickets #474 and #475). A link
+// to a section that moved, from any document of the repo, follows it to its
+// page. The tests of user_docs_test.go hold the links of the
 // pages, the index, the README and the guides; this one holds the documents
 // they do not read: the maintainers' documents, the ADRs, the specs and the
 // agents' documents.
@@ -35,26 +35,23 @@ func TestDocsLinksIntoRuleFindsALinkToAHeadingThatMoved(t *testing.T) {
 		name, text string
 		problems   int
 	}{
-		{"the guide itself", "[the guide](../authoring.md)", 0},
-		{"a heading the guide has", "[files](../authoring.md#files)", 0},
-		{"a heading that moved", "[merge](../authoring.md#merge-by-key)", 1},
 		{"the page it moved to", "[merge](../reference/merge.md#merge-by-key)", 0},
 		{"a heading the page lacks", "[merge](../reference/merge.md#merge-by-keys)", 1},
 		{"a page that is not there", "[merge](../reference/merging.md)", 1},
 		{"a link that does not land elsewhere", "[gone](gone.md)", 0},
 	} {
-		if got := linksInto("..", page, c.text, "docs/authoring.md", "docs/reference/"); len(got) != c.problems {
+		if got := linksInto("..", page, c.text, "docs/reference/"); len(got) != c.problems {
 			t.Errorf("%s: %d problems, want %d: %v", c.name, len(got), c.problems, got)
 		}
 	}
 }
 
-// Every link of a document under docs/ to the authoring guide or to a page of
-// the four folders lands, on the heading it names.
+// Every link of a document under docs/ to a page of the four folders lands,
+// on the heading it names.
 func TestDocsLinksToMovedSectionsLand(t *testing.T) {
-	places := append([]string{movedFrom}, modeFolders...)
-	for n, folder := range places[1:] {
-		places[n+1] = folder + "/"
+	var places []string
+	for _, folder := range modeFolders {
+		places = append(places, folder+"/")
 	}
 	read := 0
 	err := filepath.WalkDir(filepath.Join("..", "docs"), func(path string, d fs.DirEntry, err error) error {
