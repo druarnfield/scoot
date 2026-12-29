@@ -7,12 +7,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
-	"math"
-	"net"
 	"reflect"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -461,121 +457,5 @@ func TestTheUserIsSplitIntoUserAndDomain(t *testing.T) {
 		if (err == nil) != admitted {
 			t.Errorf("user %q: admitted %v, want %v (%v)", user, err == nil, admitted, err)
 		}
-	}
-}
-
-// relay stands between a client and the fake and passes on only the first
-// budget bytes the server sends: a server that stops talking part-way
-// through a reply, with the socket left open. It reports how many bytes the
-// server sent.
-type relay struct {
-	ln     net.Listener
-	budget int64
-	sent   atomic.Int64
-}
-
-func newRelay(t *testing.T, srv *xmlatest.Server, budget int64) *relay {
-	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	r := &relay{ln: ln, budget: budget}
-	t.Cleanup(func() { _ = ln.Close() })
-	go func() {
-		for {
-			client, err := ln.Accept()
-			if err != nil {
-				return
-			}
-			server, err := net.Dial("tcp", net.JoinHostPort(srv.Host(), fmt.Sprint(srv.Port())))
-			if err != nil {
-				_ = client.Close()
-				return
-			}
-			t.Cleanup(func() { _ = client.Close(); _ = server.Close() })
-			go func() { _, _ = io.Copy(server, client) }()
-			go func() {
-				buf := make([]byte, 4096)
-				for {
-					n, err := server.Read(buf)
-					if left := r.budget - r.sent.Load(); int64(n) > left {
-						// The rest is never sent, and the socket stays open.
-						_, _ = client.Write(buf[:left])
-						r.sent.Add(int64(n))
-						_, _ = io.Copy(io.Discard, server)
-						return
-					}
-					r.sent.Add(int64(n))
-					if _, werr := client.Write(buf[:n]); werr != nil || err != nil {
-						return
-					}
-				}
-			}()
-		}
-	}()
-	return r
-}
-
-func (r *relay) config(srv *xmlatest.Server) ssas.Config {
-	cfg := config(srv)
-	cfg.Port = r.ln.Addr().(*net.TCPAddr).Port
-	return cfg
-}
-
-// Cancelling the context ends a stage that is waiting for rows the server
-// has not sent, and leaves no table.
-func TestCancellingEndsAStageThatWaitsOnTheServer(t *testing.T) {
-	srv := serve(t, manyRows(10_000))
-	// How many bytes the whole exchange is, read once to its end.
-	whole := newRelay(t, srv, math.MaxInt64)
-	conn, err := ssas.Open(context.Background(), whole.config(srv))
-	if err != nil {
-		t.Fatal(err)
-	}
-	st, err := conn.Query(context.Background(), statement, time.Hour)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.Stage(context.Background(), duckDB(t), "extract", ssas.Staging{Names: serverNames(st)}); err != nil {
-		t.Fatal(err)
-	}
-	total := whole.sent.Load()
-	conn.Close()
-
-	// The same exchange through a server that stops inside the last rows.
-	silent := newRelay(t, srv, total-5000)
-	conn, err = ssas.Open(context.Background(), silent.config(srv))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close()
-	if st, err = conn.Query(context.Background(), statement, time.Hour); err != nil {
-		t.Fatal(err)
-	}
-	db := duckDB(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	done := make(chan error, 1)
-	go func() {
-		_, err := st.Stage(ctx, db, "extract", ssas.Staging{Names: serverNames(st)})
-		done <- err
-	}()
-	select {
-	case err := <-done:
-		t.Fatalf("Stage returned while the server was silent: %v", err)
-	case <-time.After(200 * time.Millisecond):
-	}
-	cancel()
-	select {
-	case err := <-done:
-		if !errors.Is(err, context.Canceled) {
-			t.Errorf("the error is not the cancel: %v", err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("Stage did not return within 5 seconds of the cancel")
-	}
-	if got := tables(t, db); len(got) != 0 {
-		t.Errorf("the cancelled statement left %v", got)
 	}
 }

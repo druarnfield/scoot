@@ -74,7 +74,14 @@ type Pipeline struct {
 	// ValuesStatement is the statement that returns an SSAS pipeline's chunk
 	// values, as written; empty when they are listed or there are no chunks.
 	ValuesStatement string
+	// Secrets are the values of the secret keys the file declares, each a
+	// reference to a variable.
+	Secrets []Value[string]
 }
+
+// ReadsQuery reports whether the pipeline gives a query, inline or in a file.
+// One that gives no table does not read a query for that alone.
+func (p *Pipeline) ReadsQuery() bool { return p.SQL != "" }
 
 // Loaded is what reading a project directory gives: the project as far as it
 // could be read, and every problem found in it.
@@ -236,6 +243,7 @@ func (l *loader) pipelines() {
 		l.read(file, func(d *decoder, data []byte) {
 			pipeline.text = strings.TrimPrefix(string(data), byteOrderMark)
 			d.decodeFile(data, &pipeline.File)
+			pipeline.Secrets = pipeline.File.secrets()
 		})
 		if first, taken := byName[name]; taken {
 			l.add(file, top, "the pipeline name %q is already taken by %s; a pipeline's name is its file's base name, whatever directory it is in", name, first)
@@ -317,7 +325,8 @@ func decodeSource(d *decoder, data []byte, source *Source) {
 			break
 		}
 	}
-	const types = SourceOracle + ", " + SourceSQLServer + " or " + SourceSSAS
+	last := len(SourceKinds) - 1
+	types := strings.Join(SourceKinds[:last], ", ") + " or " + SourceKinds[last]
 	switch {
 	case typ == nil:
 		d.add(top, "missing required key \"type\": %s", types)

@@ -79,18 +79,22 @@ func textStyle(typ string) string {
 
 // KeysRepeated is the message of a merge whose extract has one key on more
 // than one row. keys are some of the total such keys.
-func KeysRepeated(target string, def Definition, key []string, total int64, keys []RepeatedKey) string {
-	return fmt.Sprintf("the extract has %s on more than one row, and nothing was changed in %s: %s; a merge loads one row for each key, and two keys are one where they are equal as the target compares them: keep one row of each in the query, or name a key that tells them apart",
-		numtext.Count(total, "key"), target, showRepeated(def, key, total, keys))
+func KeysRepeated(target string, def Definition, key []string, total int64, keys []RepeatedKey) Report {
+	return reportOf(showRepeated(def, key, total, keys), keptRepeated(key, total, keys), func(rows string) string {
+		return fmt.Sprintf("the extract has %s on more than one row, and nothing was changed in %s: %s; a merge loads one row for each key, and two keys are one where they are equal as the target compares them: keep one row of each in the query, or name a key that tells them apart",
+			numtext.Count(total, "key"), target, rows)
+	})
 }
 
 // KeysTied is the message of a merge that keeps the newest row of each key,
 // whose extract has a key with more than one: rows with the same watermark,
 // and no row above them. keys are some of the total such keys, each with the
 // rows that tie.
-func KeysTied(target string, def Definition, key []string, watermark string, total int64, keys []RepeatedKey) string {
-	return fmt.Sprintf("the extract has %s with a tie for the newest row, and nothing was changed in %s: %s; duplicate_keys: newest keeps the row with the greatest %s, and these rows of a key share it, so none of them is the newest: keep one row of each key in the query, or name a key that tells them apart",
-		numtext.Count(total, "key"), target, showRepeated(def, key, total, keys), watermark)
+func KeysTied(target string, def Definition, key []string, watermark string, total int64, keys []RepeatedKey) Report {
+	return reportOf(showRepeated(def, key, total, keys), keptRepeated(key, total, keys), func(rows string) string {
+		return fmt.Sprintf("the extract has %s with a tie for the newest row, and nothing was changed in %s: %s; duplicate_keys: newest keeps the row with the greatest %s, and these rows of a key share it, so none of them is the newest: keep one row of each key in the query, or name a key that tells them apart",
+			numtext.Count(total, "key"), target, rows, watermark)
+	})
 }
 
 func showRepeated(def Definition, key []string, total int64, keys []RepeatedKey) string {
@@ -102,6 +106,19 @@ func showRepeated(def Definition, key []string, total int64, keys []RepeatedKey)
 		shown = append(shown, "…")
 	}
 	return strings.Join(shown, "; ")
+}
+
+// keptRepeated is what scoot's records keep of repeated keys in place of their
+// values: the columns, and how many rows each key shown has.
+func keptRepeated(key []string, total int64, keys []RepeatedKey) string {
+	rows := make([]string, len(keys))
+	for i, k := range keys {
+		rows[i] = "a key with " + numtext.Count(k.Rows, "row")
+	}
+	if total > int64(len(keys)) {
+		rows = append(rows, "…")
+	}
+	return keyIs(key) + " (" + strings.Join(rows, "; ") + ")"
 }
 
 // showKey is one key as a message shows it: each column's name and value.

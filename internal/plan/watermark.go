@@ -79,15 +79,18 @@ func watermarkColumn(in Input, src Source, def definition.Definition) (*Watermar
 	}
 	// A definition has the extract's columns, in the extract's order.
 	w := &Watermark{Column: src.Columns[at], SourceType: def.Columns[at].SourceType, Reads: src.reads()}
-	switch {
-	case src.Type == project.SourceOracle && src.Query:
-		w.Family = source.OracleQueryWatermark(w.Column)
-	case src.Type == project.SourceOracle:
+	switch kind := src.kind(); kind {
+	case project.SourceSQLServer:
+		w.Family = source.SQLServerWatermark(w.Column)
+	case project.SourceOracle:
 		w.Family = source.OracleWatermark(w.Column)
-	case src.Type == project.SourceSSAS:
+		if src.Query {
+			w.Family = source.OracleQueryWatermark(w.Column)
+		}
+	case project.SourceSSAS:
 		// Refused by validate: no statement can be given a filter.
 	default:
-		w.Family = source.SQLServerWatermark(w.Column)
+		panic(&project.UnnamedKindError{Switch: "the watermark's type family", Kind: kind})
 	}
 	if w.Family == "" {
 		return nil, blocked(engine.BlockInvalidWatermark,
@@ -115,14 +118,32 @@ func misfitOverlap(in Input, w *Watermark) Decision {
 		in.Pipeline, w.Overlap, w.Column.Name, w.SourceType, fits)
 }
 
-// less is a recorded value less the overlap.
+// less is a recorded value less the overlap. An SSAS source has no watermark,
+// so it is not among the kinds.
 func (w *Watermark) less(in Input, value string) *string {
-	below := source.SQLServerLess
-	if in.Source.Type == project.SourceOracle {
-		below = source.OracleLess
+	var from string
+	switch kind := in.Source.kind(); kind {
+	case project.SourceSQLServer:
+		from = source.SQLServerLess(w.Column, value, w.Overlap)
+	case project.SourceOracle:
+		from = source.OracleLess(w.Column, value, w.Overlap)
+	default:
+		panic(&project.UnnamedKindError{Switch: "the overlap", Kind: kind})
 	}
-	from := below(w.Column, value, w.Overlap)
 	return &from
+}
+
+// cut is a start held to what its column can hold: the value the read then
+// compares with. An SSAS source has none here either.
+func cut(src Source, start source.Start) string {
+	switch kind := src.kind(); kind {
+	case project.SourceSQLServer:
+		return source.SQLServerCut(start)
+	case project.SourceOracle:
+		return source.OracleCut(start)
+	default:
+		panic(&project.UnnamedKindError{Switch: "the cut of a reread's start", Kind: kind})
+	}
 }
 
 // startAt decides where the read of a pipeline with a watermark starts, once

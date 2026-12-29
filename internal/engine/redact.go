@@ -7,40 +7,51 @@ import (
 	"strings"
 )
 
-// MinRedactedLength is the shortest password value that is redacted. A
+// MinRedactedLength is the length of the shortest secret that is redacted. A
 // shorter one would turn ordinary words into *** (doctor warns about it).
 const MinRedactedLength = 6
 
-// Redacted is what a password value is replaced with.
+// Redacted is what a secret is replaced with.
 const Redacted = "***"
 
-// Redactor replaces password values with *** in everything that leaves the
-// engine. The zero value redacts nothing.
+// Redactor replaces the values of secrets with *** in everything that leaves
+// the engine. The zero value redacts nothing.
 type Redactor struct {
 	// values are the strings to replace, longest first, so that a value
 	// containing another is replaced whole.
 	values []string
 }
 
-// NewRedactor redacts the given password values. Values shorter than
-// MinRedactedLength are kept as they are. A value with a quote is also
-// redacted in its quote-doubled form, as a SQL literal writes it.
-func NewRedactor(passwords ...string) Redactor {
+// NewRedactor redacts the given secrets. Values shorter than
+// MinRedactedLength are kept as they are. A secret of many lines, as a
+// private key is, is redacted as its whole text and as each of its lines,
+// the space around a line left out. A value with a quote is also redacted in
+// its quote-doubled form, as a SQL literal writes it.
+func NewRedactor(secrets ...string) Redactor {
 	var values []string
-	for _, p := range passwords {
-		if len(p) < MinRedactedLength {
+	add := func(v string) {
+		if len(v) < MinRedactedLength {
+			return
+		}
+		values = append(values, v)
+		if doubled := strings.ReplaceAll(v, "'", "''"); doubled != v {
+			values = append(values, doubled)
+		}
+	}
+	for _, secret := range secrets {
+		add(secret)
+		if !strings.ContainsAny(secret, "\r\n") {
 			continue
 		}
-		values = append(values, p)
-		if doubled := strings.ReplaceAll(p, "'", "''"); doubled != p {
-			values = append(values, doubled)
+		for _, line := range strings.FieldsFunc(secret, func(c rune) bool { return c == '\r' || c == '\n' }) {
+			add(strings.TrimSpace(line))
 		}
 	}
 	slices.SortFunc(values, func(a, b string) int { return len(b) - len(a) })
 	return Redactor{values: slices.Compact(values)}
 }
 
-// String replaces every occurrence of each password value.
+// String replaces every occurrence of each secret.
 func (r Redactor) String(s string) string {
 	for _, v := range r.values {
 		s = strings.ReplaceAll(s, v, Redacted)

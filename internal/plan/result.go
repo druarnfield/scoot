@@ -1,11 +1,8 @@
 package plan
 
 import (
-	"cmp"
-
 	"github.com/druarnfield/scoot/internal/definition"
 	"github.com/druarnfield/scoot/internal/engine"
-	"github.com/druarnfield/scoot/internal/project"
 )
 
 // Header is what a plan says of the run it previews.
@@ -55,7 +52,7 @@ func Result(h Header, inputs []Input) engine.PlanResult {
 // Entry is a pipeline's part of a plan: its decision as the result says it.
 func Entry(in Input, d Decision) engine.PipelinePlan {
 	entry := engine.PipelinePlan{
-		Pipeline: in.Pipeline, Source: in.Source.Name, SourceType: cmp.Or(in.Source.Type, project.SourceSQLServer),
+		Pipeline: in.Pipeline, Source: in.Source.Name, SourceType: in.Source.kind(),
 		Target: in.Target.Name, Strategy: in.Strategy,
 		GroupBy:           spelled(in.GroupBy, d.Definition),
 		Key:               spelled(in.Key, d.Definition),

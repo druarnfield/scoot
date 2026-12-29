@@ -274,15 +274,16 @@ func TestDoctorListsOrphanLoadTablesAndTargetsWithoutAPipelineAndDropsNothing(t 
 // besideAChange runs doctor beside a session that has changed a load table no
 // pipeline owns, dbo.scoot_load_long_gone, and not committed. Doctor's list of
 // the load tables waits for that session, holding the entry of the table's
-// name. during is given the session once the list waits, and since when.
-func besideAChange(t *testing.T, during func(srv *testdb.OwnDatabase, other *testdb.Session, since string)) (*testdb.OwnDatabase, engine.DoctorResult) {
+// name, for lockWait seconds at the most. during is given the session once the
+// list waits, and since when.
+func besideAChange(t *testing.T, lockWait int, during func(srv *testdb.OwnDatabase, other *testdb.Session, since string)) (*testdb.OwnDatabase, engine.DoctorResult) {
 	t.Helper()
 	ctx := context.Background()
 	f := testdb.New(t)
 	srv, dir := ownDatabase(t, f, map[string]string{
 		"kept": "source: src\ntable: " + f.Table("src") + "\ntarget: dbo.kept\nstrategy: full\n",
 	})
-	setting(t, dir, "lock_wait_seconds: 5")
+	setting(t, dir, fmt.Sprintf("lock_wait_seconds: %d", lockWait))
 	execute(t, srv, "CREATE TABLE dbo.scoot_load_long_gone (id int)")
 	other, err := srv.Begin(ctx)
 	if err != nil {
@@ -335,7 +336,10 @@ WHERE r.database_id = DB_ID() AND r.wait_type LIKE 'LCK%' AND r.session_id <> @@
 // (#361). It is read again.
 func TestDoctorReadsItsListOfLoadTablesAgainWhenItWasADeadlockVictim(t *testing.T) {
 	t.Parallel()
-	srv, result := besideAChange(t, func(srv *testdb.OwnDatabase, other *testdb.Session, since string) {
+	// SQL Server looks for deadlocks every 5 seconds. A list that waits no
+	// longer than that can reach the end of its wait first, and is then no
+	// deadlock victim.
+	srv, result := besideAChange(t, 60, func(srv *testdb.OwnDatabase, other *testdb.Session, since string) {
 		// The new name needs the entry the list holds, and the list waits for
 		// what this session holds.
 		if _, err := other.Exec(context.Background(), "EXEC sys.sp_rename N'dbo.scoot_load_long_gone', N'scoot_load_other'"); err != nil {
@@ -357,7 +361,7 @@ func TestDoctorReadsItsListOfLoadTablesAgainWhenItWasADeadlockVictim(t *testing.
 // stops nothing, so it is a warning.
 func TestDoctorSaysThatItCouldNotListTheLoadTables(t *testing.T) {
 	t.Parallel()
-	srv, result := besideAChange(t, func(srv *testdb.OwnDatabase, _ *testdb.Session, _ string) {
+	srv, result := besideAChange(t, 5, func(srv *testdb.OwnDatabase, _ *testdb.Session, _ string) {
 		// Until the list has waited for as long as doctor waits.
 		for end := time.Now().Add(45 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
 			if mssql.Int(value(t, srv, `SELECT COUNT(*) FROM sys.dm_exec_requests r CROSS APPLY sys.dm_exec_sql_text(r.sql_handle) q

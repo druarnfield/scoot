@@ -96,8 +96,8 @@ const minRetentionDays = 7
 
 func (l *loader) validateSource(source *Source) {
 	c := check{l, source.Path}
-	switch {
-	case source.Oracle != nil:
+	switch source.Type {
+	case SourceOracle:
 		s := source.Oracle
 		c.connection(connection{
 			host: s.Host, port: s.Port, user: s.User, password: s.Password,
@@ -109,14 +109,14 @@ func (l *loader) validateSource(source *Source) {
 		for _, p := range s.ineffective(s.TCPS.IsRef() || s.TCPS.Literal, s.TrustServerCertificate.IsLiteral() && s.TrustServerCertificate.Literal) {
 			c.add(p.at, "%s", p.message)
 		}
-	case source.SQLServer != nil:
+	case SourceSQLServer:
 		s := source.SQLServer
 		c.connection(connection{
 			host: s.Host, port: s.Port, user: s.User, password: s.Password,
 			named: map[string]Value[string]{"database": s.Database, "host_name_in_certificate": s.HostNameInCertificate},
 		})
 		c.encryption(s.encryption())
-	case source.SSAS != nil:
+	case SourceSSAS:
 		s := source.SSAS
 		c.connection(connection{
 			host: s.Host, port: s.Port, user: s.User, password: s.Password,
@@ -129,6 +129,10 @@ func (l *loader) validateSource(source *Source) {
 			c.add(s.At("chunk_connections"), "chunk_connections: at least 1 is needed, found %d", s.ChunkConnections)
 		}
 		c.timeLimit(&s.Fields, s.TimeLimitMinutes)
+	case "":
+		// Its type could not be read, which is reported.
+	default:
+		panic(&UnnamedKindError{Switch: "the rules of a source file", Kind: source.Type})
 	}
 }
 
@@ -216,23 +220,24 @@ func (l *loader) validatePipeline(pipeline *Pipeline) {
 	if source != nil {
 		typ = source.Type
 	}
-	ssas := typ == SourceSSAS
-	if ssas {
+	ssas := false
+	extensions := []string{".sql"}
+	switch typ {
+	case SourceSSAS:
+		ssas, extensions = true, statementExtensions
 		c.statementKeys(file)
-	} else {
+	case SourceOracle, SourceSQLServer:
 		c.readKeys(file, "table", "query", "query_file")
+	case "":
+		extensions = append(extensions, statementExtensions...)
+		c.readKeys(file, "table", "query", "query_file")
+	default:
+		panic(&UnnamedKindError{Switch: "the rules of a pipeline file", Kind: typ})
 	}
 	if file.Has("query") {
 		pipeline.SQL = file.Query
 	}
 	if file.Has("query_file") {
-		extensions := []string{".sql"}
-		switch typ {
-		case SourceSSAS:
-			extensions = statementExtensions
-		case "":
-			extensions = append(extensions, statementExtensions...)
-		}
 		pipeline.SQL = c.queryFile(file.At("query_file"), "query_file", file.QueryFile, extensions)
 	}
 	switch {

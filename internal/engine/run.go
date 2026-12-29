@@ -164,6 +164,10 @@ type PipelineError struct {
 	Message string            `json:"message"`
 	// SQLErrorNumber is the SQL Server error number, when there is one.
 	SQLErrorNumber *int `json:"sql_error_number"`
+	// Recorded is the message as scoot's records keep it, where Message
+	// holds values of rows, which scoot writes to none of them; empty where
+	// Message is what is kept. It is no part of the run's document.
+	Recorded string `json:"-"`
 }
 
 // PipelineErrorCode is a code from the closed set of pipeline error codes:

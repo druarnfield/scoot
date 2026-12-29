@@ -137,7 +137,7 @@ func TestQueryColumnsGivesTheSourcesErrorForAQueryItRejects(t *testing.T) {
 // comment at the end, are no hindrance.
 func TestAQueryThatCannotBeTheSourceOfASelectIsRefusedWithWhatToDo(t *testing.T) {
 	t.Parallel()
-	testdb.New(t)
+	f := testdb.New(t)
 	src := connected(t)
 	const with, orderBy = "write the WITH as a subquery", "take the ORDER BY out"
 	for query, want := range map[string]string{
@@ -166,9 +166,21 @@ func TestAQueryThatCannotBeTheSourceOfASelectIsRefusedWithWhatToDo(t *testing.T)
 		}
 	}
 	// Anything but a refusal of the statement is an error and no verdict on it.
+	// Another session holds the table, so the server has no answer to give: a
+	// check it has answered before the driver looks at the context is a
+	// verdict, cancelled or not.
+	f.Exec("CREATE TABLE " + f.Table("held") + " (id int)")
+	other, err := f.Begin(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Rollback()
+	if _, err := other.Exec(context.Background(), "ALTER TABLE "+f.Table("held")+" ADD more int"); err != nil {
+		t.Fatal(err)
+	}
 	cancelled, cancel := context.WithCancel(context.Background())
 	cancel()
-	if problem, err := src.CheckQueryFrom(cancelled, "SELECT 1 AS id", []source.Column{{Name: "id", Type: "int"}}); problem != "" || !errors.Is(err, context.Canceled) {
+	if problem, err := src.CheckQueryFrom(cancelled, "SELECT id FROM "+f.Table("held"), []source.Column{{Name: "id", Type: "int"}}); problem != "" || !errors.Is(err, context.Canceled) {
 		t.Errorf("a cancelled check gives %q, %v", problem, err)
 	}
 }

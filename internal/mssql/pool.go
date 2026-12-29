@@ -23,16 +23,18 @@ func openPool(c msdsn.Config) (*sql.DB, *sockets) {
 
 // connect makes one connection that is in no pool, with the pool's own
 // protection while it is made: a cancel closes its socket, and the login has
-// loginWait to be answered. A source's session is read on it.
-func connect(ctx context.Context, c msdsn.Config) (*mssqldb.Conn, error) {
+// loginWait to be answered. A source's session is read on it. The socket is
+// the one under it.
+func connect(ctx context.Context, c msdsn.Config) (*mssqldb.Conn, *socket, error) {
 	inner := mssqldb.NewConnectorConfig(c)
 	kept := &sockets{byConn: map[*mssqldb.Conn]*socket{}}
 	inner.Dialer = dialer{kept: kept, net: &net.Dialer{KeepAlive: c.KeepAlive}}
 	made, err := (&opener{inner: inner, kept: kept}).Connect(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return made.(*mssqldb.Conn), nil
+	conn := made.(*mssqldb.Conn)
+	return conn, kept.of(conn), nil
 }
 
 // sockets keeps the socket of each open connection of a pool (ADR 0014). A

@@ -36,11 +36,11 @@ func (e *Engine) newCall() *call {
 	return &call{sink: e.opts.Sink, min: min}
 }
 
-// setRedactor redacts the values of the project's password variables from
+// setRedactor redacts the values of the project's secrets from
 // everything the call sends or returns from here on.
 func (c *call) setRedactor(p *project.Project, lookup project.Lookup) {
 	var values []string
-	for _, name := range p.PasswordEnvVars() {
+	for _, name := range p.SecretEnvVars() {
 		if v, ok := lookup(name); ok {
 			values = append(values, v)
 		}
