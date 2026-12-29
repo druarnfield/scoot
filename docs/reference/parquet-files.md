@@ -1,6 +1,6 @@
 # Parquet files
 
-For the person who writes a project's files: what each type a Parquet file states lands as, and what `columns` does for a pipeline that reads Parquet files. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
+For the person who writes a project's files: what each type a Parquet file states lands as, and what `columns` does for a pipeline that reads Parquet files.
 
 ```yaml
 # pipelines/sales/events.yaml

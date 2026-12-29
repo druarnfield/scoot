@@ -41,11 +41,7 @@ scoot files forget sales_orders --file sales-orders/sales-orders-2022-06-03.csv
 scoot run --select sales_orders
 ```
 
-Before you rely on an acceptance:
-
-- **An acceptance doesn't survive a run that reads every matching file:** any run of a `full` pipeline, and `--full-refresh` or `--reread` of any other. Such a run reads the accepted files too, and one that still can't be read fails it with the target untouched.
-- `plan` and the run warn first with their number (`accepted_files_read`). After a success the files it read are loaded files like any other.
-- **Under `group_replace` an accepted file is read when its group is read again,** with the same warning and the same end. Until another file of its group is new or changed it is left out.
+An acceptance doesn't survive a run that reads every matching file, such as a `--full-refresh`: [what a run does with an accepted file](../reference/loaded-files-by-hand.md#what-a-run-does-with-an-accepted-file).
 
 ## A changed file
 
@@ -89,8 +85,8 @@ scoot files forget sales_orders --file sales-orders/sales-orders-2022-05-31.csv
 ```
 
 - **Under `append` the rows of a forgotten file stay in the target, and the next run loads the file beside them.** Delete them first, as above, or they are there twice.
-- **Under `group_replace`** forgetting one file of a group is enough to have the whole group read again and replaced by the next run, with no row there twice.
-- A file that no longer matches the pipeline's `files` can't be loaded again: forgetting it only takes its row out of the list.
+
+Under `group_replace`, and for a file the pipeline no longer matches, see [what a run does with a forgotten file](../reference/loaded-files-by-hand.md#what-a-run-does-with-a-forgotten-file).
 
 ## A target whose list is missing
 

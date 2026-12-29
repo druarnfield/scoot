@@ -1,6 +1,6 @@
 # The statement of an SSAS pipeline
 
-For the person who writes a pipeline on an SSAS source: how a DAX or MDX statement is read in chunks, how its columns are named, and what a result with no row does. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
+For the person who writes a pipeline on an SSAS source: how a DAX or MDX statement is read in chunks, how its columns are named, and what a result with no row does.
 
 ## Chunks
 

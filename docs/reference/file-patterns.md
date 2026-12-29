@@ -1,6 +1,6 @@
 # File patterns
 
-For the person who writes a project's files: how `files` picks data files by a pattern, and how `settled_for` leaves a file that is still being written. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
+For the person who writes a project's files: how `files` picks data files by a pattern, and how `settled_for` leaves a file that is still being written.
 
 | Key | Described |
 |---|---|
@@ -33,14 +33,14 @@ There is nothing else: no character classes, no list of alternatives and no regu
 - **A name that fits in more than one way fails the pipeline run** and blocks `plan` (`ambiguous_file_name`), when the ways give a name part different texts. `sales-2026-10-north.csv` fits `sales-{month}-{region}.csv` as month `2026` and as month `2026-10`, and scoot picks neither. Write a tighter pattern, put the value in a folder's name, or leave the file out with `except`.
 - **`except` is a list of patterns without name parts.** A file that fits one is not a matching file. So under `group_replace` a loaded file that `except` now leaves out leaves its group: its rows go from the target when the group is next read, and `plan` and the run warn first (`loaded_files_gone`).
 - **A wildcard or a name part never matches a name or folder that starts with `.` or `~$`,** such as the lock file Excel leaves beside an open workbook. A pattern that writes those characters out picks one: `.archive/*.csv`.
-- **No matching file fails the pipeline run** and blocks `plan` (`no_matching_file`): a mistyped pattern and a moved folder look the same as a quiet month. Where an empty folder is right, write `no_files: ok`, its one value. The pipeline run then succeeds, changes nothing and creates no target, whatever `allow_empty` says.
+- **No matching file fails the pipeline run** and blocks `plan` (`no_matching_file`) ([why](../explanation/why-scoot-never-guesses-a-data-file.md#a-files-name-is-read-one-way-or-not-at-all)). Where an empty folder is right, write `no_files: ok`, its one value. The pipeline run then succeeds, changes nothing and creates no target, whatever `allow_empty` says.
 - A root or a folder that cannot be listed fails all the same, and so does a folder the pattern names before its first wildcard or name part that is not there (`source_metadata_failed`): `in/sales-*.csv` needs the folder `in`. An `s3` source cannot tell such a folder from an empty one, since a bucket has only names, and there it is `no_matching_file`, or a success under `no_files: ok`.
 - **Files are read in the order of their names,** byte by byte, so a capital letter comes before a small one.
 - **`validate` refuses** a pattern that starts with `/`, ends in `/` or holds a folder `..`, two name parts of one name whatever the case, two name parts with nothing between them, `**` beside other characters, and a name part in `except`.
 
 ## A file still being written
 
-A supplier's upload can stall half way, and a file that is half there looks like a whole one. `settled_for` has a run leave a file until nothing has written to it for that long:
+`settled_for` has a run leave a file until nothing has written to it for that long ([why](../explanation/how-scoot-knows-a-data-file.md#what-it-cant-see)):
 
 ```yaml
 # part of a pipeline file

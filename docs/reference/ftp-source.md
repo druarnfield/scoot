@@ -1,6 +1,6 @@
 # An ftp source
 
-For the person who writes a project's files: every key of a source file of type `ftp`, how its connection is encrypted and what its server lists. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
+For the person who writes a project's files: every key of a source file of type `ftp`, how its connection is encrypted and what its server lists.
 
 | Key | Values | Rule |
 |---|---|---|

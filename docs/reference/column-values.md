@@ -1,6 +1,6 @@
 # How a column's values are written
 
-For the person who writes a project's files: the keys that say how a number, a date or a yes or no is written in a CSV file or a workbook, and the report of the values that do not fit. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
+For the person who writes a project's files: the keys that say how a number, a date or a yes or no is written in a CSV file or a workbook, and the report of the values that do not fit.
 
 | Key | On a column of | Meaning |
 |---|---|---|
@@ -14,7 +14,7 @@ For the person who writes a project's files: the keys that say how a number, a d
 | `yes`, `no` | `bit` | The words for each, in any case. Given together, they replace the whole set, `1` and `0` included, and share no word |
 | `null_words` | the `csv` or `excel` block only | Texts that are NULL in every column, matched before anything else, with the spaces around them ignored and in any case. Not empty text, which is NULL already |
 
-A file that writes `1.204,50`, `(9.00)`, `03/04/2026` or `J` says so in the pipeline, on the column or once for every column in the `csv` block. Scoot never takes such a value unasked: `1,200` is 1.2 in half of Europe.
+A file that writes `1.204,50`, `(9.00)`, `03/04/2026` or `J` says so in the pipeline, on the column or once for every column in the `csv` block. Scoot never takes such a value unasked ([why](../explanation/why-scoot-never-guesses-a-data-file.md#a-number-is-written-many-ways)).
 
 ```yaml
 # part of a pipeline file

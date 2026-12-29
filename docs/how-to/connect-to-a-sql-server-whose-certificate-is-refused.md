@@ -61,7 +61,7 @@ strategy: full
 
    | The reason says | Do this |
    |---|---|
-   | `certificate signed by unknown authority` | [Supply the CA](#supplying-a-ca-bundle) |
+   | `certificate signed by unknown authority` | [Supply the CA](#supply-a-ca-bundle) |
    | `certificate is valid for <names>, not <host>` | [Name the host the certificate was issued for](#name-the-host-the-certificate-was-issued-for) |
    | `doesn't contain any IP SANs` | The server was reached by an address and the certificate names none. If it names a host, [name that host](#name-the-host-the-certificate-was-issued-for); if it names none, it is the next row |
    | `not valid for any names` or `relies on legacy Common Name field` | [Pin the certificate](#pin-a-certificate-that-has-no-names), or [trust it unchecked](#trust-a-certificate-without-checking-it) |
@@ -69,7 +69,7 @@ strategy: full
 
 Every command that connects fails with the same reason after `could not connect to the SQL Server at`, or says that the server refused the login. A run that can't reach the environment ends with `environment_unreachable` and that reason, so you can read the refusal from a failed run's log as well.
 
-## Supplying a CA bundle
+## Supply a CA bundle
 
 The image ships only public CAs. For a server whose certificate a private CA signed, give scoot the CA's file.
 
@@ -184,12 +184,8 @@ The lowest TLS version is Go's default, 1.2, unless `tls_min` says otherwise. An
 
 It is Microsoft's known issue "RPC calls fail with `Encrypt=Strict`", fixed from build 16.0.1050.5 (KB5021522) and in every cumulative update. Update the server, or leave `encrypt` out until it is.
 
-## What scoot gives the driver
-
-To the environment and to a SQL Server source scoot always gives the driver `encrypt` and `trustservercertificate` written out, as your settings or scoot's defaults (`mandatory`, `false`) have them, since the driver's own defaults encrypt only the login and check no certificate. It never sets the driver's `connection timeout`.
-
 ## Related
 
-- [Encrypting a SQL Server connection](../reference/sqlserver-encryption.md): the six keys, their values and what `validate` refuses.
+- [Encrypting a SQL Server connection](../reference/sqlserver-encryption.md): the six keys, their values and what `validate` refuses, and [what scoot gives the driver](../reference/sqlserver-encryption.md#what-scoot-gives-the-driver).
 - [The environment's connections](../reference/environment-connections.md) and [Operating a SQL Server source](../reference/operating-a-sqlserver-source.md): what scoot sets on each connection.
 - [What is tested](../reference/what-is-tested.md#a-connection-to-sql-server-over-tls): which servers and settings this was tested against.

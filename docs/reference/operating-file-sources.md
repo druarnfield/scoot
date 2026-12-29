@@ -1,6 +1,6 @@
 # Operating file sources
 
-For the operator: what `doctor`, `plan`, a run and scoot's records do with the data files of a `local`, `sftp`, `ftp` or `s3` source. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
+For the operator: what `doctor`, `plan`, a run and scoot's records do with the data files of a `local`, `sftp`, `ftp` or `s3` source.
 
 - **`doctor`** checks that a `local` source's root exists, is a folder and can be listed (`source_connects`), and says which of the three failed. It opens no data file, so it says nothing of any. For an `sftp` source it connects, logs in and lists the root once, and fetches nothing. A failure says which step failed: `could not reach the host`, `could not check the host key`, `could not log in` or `could not list the root`. Success says `connected, logged in and listed the root`, and names `trust_host_key: true` when it is in force.
 - **For an `ftp` source `doctor` does the same,** and the steps are `could not reach the host`, `could not encrypt the connection`, `could not check the certificate`, `could not log in` and `could not list the root`.
@@ -24,7 +24,7 @@ For the operator: what `doctor`, `plan`, a run and scoot's records do with the d
 - A run fetches its whole file set before it reads any of it, so a connection lost while fetching fails the pipeline run before a row is read.
 - The copies are in a folder of the run's own, `fetched-…` under `SCOOT_TEMP_DIR`, so `SCOOT_TEMP_DIR` needs room for the run's whole file set beside what DuckDB spills. They are deleted once the extract table is filled, and when the run fails or is cancelled.
 - **On Linux only scoot's account can read the copies.** On Windows the folder has the permissions of the folder it is in, and scoot sets none of its own: where other accounts can read `SCOOT_TEMP_DIR`, they can read the copies while a run holds them. The default, under the user's own temp directory, is normally closed to other accounts but administrators. A folder such as `D:\scoot` may not be, so set its permissions before you name it.
-- **A scoot that is killed deletes nothing, and the next fetch clears up after it.** Each `fetched-…` folder holds a file named `lock` that its process keeps locked, and the system gives the lock up when the process ends, however it ends.
+- **A scoot whose process is ended deletes nothing, and the next fetch clears up after it.** Each `fetched-…` folder holds a file named `lock` that its process keeps locked, and the system gives the lock up when the process ends, however it ends.
 - Before a run or a plan fetches, it removes every `fetched-…` folder under `SCOOT_TEMP_DIR` whose lock nobody holds, and no other file there. So a leftover folder stays until some scoot next fetches into the same `SCOOT_TEMP_DIR`, and may be deleted by hand before that if no scoot is running. The lock is the operating system's own (`flock` on Linux, `LockFileEx` on Windows); on a network file system it is as good as that file system's locks, so give `SCOOT_TEMP_DIR` a local disk.
 - **Before it fetches, scoot adds up the listed sizes** of the files it is about to fetch and fails with `extract_failed` if they exceed the free space under `SCOOT_TEMP_DIR`. The message gives both numbers, and nothing was fetched.
 - Another process can still fill the disk meanwhile, which fails the fetch.

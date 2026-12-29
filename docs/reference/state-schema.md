@@ -1,8 +1,8 @@
 # Scoot's records
 
-For the operator: what scoot keeps in `_scoot`, what a record that cannot be read stops, how old runs are pruned, and what a run does when a newer engine migrates the records. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
+For the operator: what scoot keeps in `_scoot`, what a record that cannot be read stops, how old runs are pruned, and what a run does when a newer engine migrates the records.
 
-What scoot keeps in `_scoot` is true only while scoot is the target's only writer. It does not see rows that something else adds, changes or deletes there. Changing the records themselves by hand, in SQL, is tolerated, not supported: scoot does not check for it, and the next run acts on what it finds.
+What scoot keeps in `_scoot` ([the three kinds, and what each is for](../explanation/how-a-run-works.md#what-scoot-records)) is true only while scoot is the target's only writer. It does not see rows that something else adds, changes or deletes there. Changing the records themselves by hand, in SQL, is tolerated, not supported: scoot does not check for it, and the next run acts on what it finds.
 
 **A record that cannot be read stops the pipeline.** `load_state` holds what the next run goes on from, such as a merge's watermark. When it has a record of a kind or in a format this engine does not know, or one whose text is damaged, `plan` and `run` say `load_state_damaged`, with which record and why, and nothing is changed:
 

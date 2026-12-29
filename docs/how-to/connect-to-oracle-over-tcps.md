@@ -57,7 +57,7 @@ With `tcps: true` the server's certificate is checked against the CAs scoot trus
 
 ## Supply the CA
 
-**In a file.** A private CA goes in the file `SSL_CERT_FILE` names, as in [Supplying a CA bundle](connect-to-a-sql-server-whose-certificate-is-refused.md#supplying-a-ca-bundle). The same file then serves every connection scoot makes.
+**In a file.** A private CA goes in the file `SSL_CERT_FILE` names, as in [Supply a CA bundle](connect-to-a-sql-server-whose-certificate-is-refused.md#supply-a-ca-bundle). The same file then serves every connection scoot makes.
 
 **In a wallet.** Mount a directory that holds an auto-login `cwallet.sso`, **readable by user 65532**, and name it in `wallet`:
 

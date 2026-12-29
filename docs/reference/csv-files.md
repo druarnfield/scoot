@@ -1,6 +1,6 @@
 # CSV files
 
-For the person who writes a project's files: how a CSV file is split into records and fields, what a column of each type takes, and which files fail. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
+For the person who writes a project's files: how a CSV file is split into records and fields, what a column of each type takes, and which files fail.
 
 | Key | Described |
 |---|---|

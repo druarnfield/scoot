@@ -21,12 +21,12 @@ Pick by what you know:
 
 | You know | Use |
 |---|---|
-| Rows came later than the overlap, and roughly how much later | [A wider overlap for one run](#widening-the-overlap-for-one-run) |
-| Nothing, or only that rows may be missing | [A sweep](#finding-what-a-merge-missed) |
-| A row changed and its watermark column stayed where it was | [A reread](#reading-every-row-again) |
-| How far back the damage goes | [A reread from a value](#reading-again-from-a-value) |
+| Rows came later than the overlap, and roughly how much later | [A wider overlap for one run](#widen-the-overlap-for-one-run) |
+| Nothing, or only that rows may be missing | [A sweep](#find-what-a-merge-missed) |
+| A row changed and its watermark column stayed where it was | [A reread](#read-every-row-again) |
+| How far back the damage goes | [A reread from a value](#read-again-from-a-value) |
 
-## Widening the overlap for one run
+## Widen the overlap for one run
 
 1. Give the pipeline a wider `overlap`, such as `30 days` for the `1 day` above. It isn't recorded, so changing it stops nothing and warns of nothing.
 
@@ -49,7 +49,7 @@ Pick by what you know:
 
 4. Put the overlap back, or keep a wider one if rows are often that late.
 
-## Finding what a merge missed
+## Find what a merge missed
 
 `scoot run --sweep` finds the rows a merge past a watermark has missed, without reading every row. It compares the key and the watermark column of every source row with the target, and reads again the rows that are missing or different. [What it finds, and what it cannot see](../reference/sweep.md).
 
@@ -101,7 +101,7 @@ When to run one:
 
 [What to know of a sweep](../reference/sweep.md#what-to-know-of-a-sweep) has every rule of a run with `--sweep`.
 
-## Reading every row again
+## Read every row again
 
 1. Select the pipelines you mean, and look first.
 
@@ -125,12 +125,12 @@ When to run one:
 
 **When to use it:**
 
-- **Rows were missed** below the watermark: they came later than the overlap, a query was widened, or [a number far too large](../explanation/what-a-watermark-loses-in-silence.md) became the watermark. Correct such a number at the source first. For rows that came late, [`--sweep`](#finding-what-a-merge-missed) finds and loads them without reading every row.
+- **Rows were missed** below the watermark: they came later than the overlap, a query was widened, or [a number far too large](../explanation/what-a-watermark-loses-in-silence.md) became the watermark. Correct such a number at the source first. For rows that came late, [`--sweep`](#find-what-a-merge-missed) finds and loads them without reading every row.
 - **A record cannot be read,** under merge and group replace: `load_state_damaged`. See [scoot's records](../reference/state-schema.md).
 - **A merge stopped on a key that the source writes in another way now,** `A1` for the `a1` the target holds. [Read the risk first](../reference/merge.md#merge-by-key): if the source has purged `a1` and `A1` is another row, `a1` is lost.
 - **A reread is no way out where one extract holds both `a1` and `A1`.** Under [`duplicate_keys: newest`](../reference/merge.md#keep-the-newest-row-of-a-key) every run that reads both fails, and the query has to write the key in one way or the key needs one more column.
 
-## Reading again from a value
+## Read again from a value
 
 When you know how far back the damage goes, give the value to read from, and the years before it are left alone. Say the merge missed rows from 1 June 2025 on.
 

@@ -1,6 +1,6 @@
 # Operating an SSAS source
 
-For the operator: the time limit, the retries, the log lines, the failures and the trace of an SSAS source. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
+For the operator: the time limit, the retries, the log lines, the failures and the trace of an SSAS source.
 
 - **Time limit.** `time_limit_minutes` (default 30 minutes, on the source or the pipeline) bounds each statement from the moment it is sent until its last row is read, including time spent waiting on DuckDB. It applies to each chunk's statement, to `plan`'s statement and to a values statement. Reaching it closes that connection's socket; nothing is sent to the server, so the query may keep running there.
 - **Retries.** A chunk, or an unchunked extract, is read in up to three attempts, each on a new connection with no wait between attempts.

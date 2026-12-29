@@ -1,6 +1,6 @@
 # Previewing a data file
 
-For the person who writes a pipeline that reads data files: what `scoot preview` shows of a workbook and of a CSV file, before anything is loaded. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
+For the person who writes a pipeline that reads data files: what `scoot preview` shows of a workbook and of a CSV file, before anything is loaded.
 
 ## Preview a workbook
 

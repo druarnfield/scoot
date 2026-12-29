@@ -5,7 +5,7 @@ For the operator: the environment variables that scoot itself reads, and what it
 | Variable | Described |
 |---|---|
 | `SCOOT_TEMP_DIR`, `SCOOT_MEMORY_LIMIT` | [Working data](#working-data) |
-| `SSL_CERT_FILE`, `SSL_CERT_DIR` | [Supplying a CA bundle](../how-to/connect-to-a-sql-server-whose-certificate-is-refused.md#supplying-a-ca-bundle) |
+| `SSL_CERT_FILE`, `SSL_CERT_DIR` | [Supply a CA bundle](../how-to/connect-to-a-sql-server-whose-certificate-is-refused.md#supply-a-ca-bundle) |
 | `SCOOT_XMLA_TRACE` | [Operating an SSAS source](operating-an-ssas-source.md) |
 | `SCOOT_LOG_FORMAT` | [What you may rely on](what-you-may-rely-on.md) |
 | `SCOOT_ENVIRONMENT`, `NO_COLOR` | [The environment and the colour of the log](#the-environment-and-the-colour-of-the-log) |

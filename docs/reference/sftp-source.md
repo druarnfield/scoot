@@ -1,6 +1,6 @@
 # An sftp source
 
-For the person who writes a project's files: every key of a source file of type `sftp`, how it logs in and how it checks the server's key. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
+For the person who writes a project's files: every key of a source file of type `sftp`, how it logs in and how it checks the server's key.
 
 | Key | Values | Rule |
 |---|---|---|

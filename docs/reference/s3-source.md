@@ -1,6 +1,6 @@
 # An s3 source
 
-For the person who writes a project's files: every key of a source file of type `s3`, for S3 or for a store that speaks its protocol. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
+For the person who writes a project's files: every key of a source file of type `s3`, for S3 or for a store that speaks its protocol.
 
 | Key | Values | Rule |
 |---|---|---|

@@ -1,6 +1,6 @@
 # The types of a SQL Server source
 
-For the person who writes a project's files: what each type of a SQL Server source lands as, and what to cast in a query. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
+For the person who writes a project's files: what each type of a SQL Server source lands as, and what to cast in a query.
 
 Types map to themselves, with these exceptions: `datetime2(7)` and `time(7)` become `(6)`, `rowversion` becomes `binary(8)`, and `text`, `ntext`, `image` and `xml` become `varchar(max)` (in the source collation), `nvarchar(max)`, `varbinary(max)` and `nvarchar(max)`.
 

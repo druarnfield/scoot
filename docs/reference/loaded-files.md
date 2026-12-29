@@ -1,6 +1,6 @@
 # Loaded files
 
-For the person who writes a project's files: which data files a run reads under each strategy: each file once, a merge over them, and whole groups of them. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
+For the person who writes a project's files: which data files a run reads under each strategy: each file once, a merge over them, and whole groups of them.
 
 | Key | Described |
 |---|---|
@@ -10,7 +10,7 @@ For the person who writes a project's files: which data files a run reads under 
 
 ## Each file loads once
 
-A folder that gains a file a day needs nothing declared: under `strategy: append` a pipeline run reads the matching files it has not loaded, and leaves the rest out. Scoot keeps a list of the loaded files of each target, with the SHA-256 of each file's bytes.
+A folder that gains a file a day needs nothing declared: under `strategy: append` a pipeline run reads the matching files it has not loaded, and leaves the rest out. Scoot keeps a list of the loaded files of each target, with the SHA-256 of each file's bytes: [How scoot knows a data file](../explanation/how-scoot-knows-a-data-file.md) has why it goes by both.
 
 - **The name says which file it is, and the bytes whether it changed.** The name is the path under the root, compared exactly, case included. A matching file whose name is in the list, with the size and modified time it had when it was read, is a loaded file and is not opened.
 - **A file whose size or modified time has moved is read once more, to hash it.** With the same bytes it is still a loaded file: nothing of it is loaded, and the list takes its new size and time. A file copied over itself or touched does not load twice.
@@ -63,7 +63,7 @@ columns:
 
 ## Groups of files
 
-January comes as two files, the second a day after the first. A run that read only the second would replace January with half of itself. So under `strategy: group_replace` a pipeline run reads whole groups of files:
+Under `strategy: group_replace` a pipeline run reads whole groups of files ([why](../explanation/how-scoot-knows-a-data-file.md#what-a-changed-file-does-depends-on-the-strategy)):
 
 ```yaml
 # part of a pipeline file

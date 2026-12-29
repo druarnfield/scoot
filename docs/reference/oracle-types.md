@@ -1,6 +1,6 @@
 # The types of an Oracle source
 
-For the person who writes a project's files: what each type of an Oracle source lands as, what to write in a query, and how its dates are read. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
+For the person who writes a project's files: what each type of an Oracle source lands as, what to write in a query, and how its dates are read.
 
 A `table` pipeline reads each column's declared type; a `query` is typed from what the driver reports for each column (type name, precision and scale), with no string lengths and no timestamp digits. Strings are always Unicode on the target (`nvarchar`, `nchar`), `NUMBER(p,0)` with p ≤ 18 is `bigint`, other `NUMBER` is `decimal`, `DATE` is `datetime2(0)`, and `TIMESTAMP(n)` is `datetime2(n)` up to 6 (7 to 9 give `datetime2(6)`, cut and not rounded). `plan` lists every mapping and warning for your pipeline.
 

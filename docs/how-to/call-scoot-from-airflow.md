@@ -188,7 +188,7 @@ with DAG("adventure_works_sweep", schedule="0 5 * * 6", start_date=datetime(2026
 
 ### A sweep
 
-- **A sweep as a task of its own.** [`--sweep`](find-and-load-the-rows-a-merge-missed.md#finding-what-a-merge-missed) finds the rows that arrived later than a merge's overlap reaches. Schedule it weekly, or trigger it after an outage at the source.
+- **A sweep as a task of its own.** [`--sweep`](find-and-load-the-rows-a-merge-missed.md#find-what-a-merge-missed) finds the rows that arrived later than a merge's overlap reaches. Schedule it weekly, or trigger it after an outage at the source.
 - **Give it a run key of its own:** under the key of a run that already succeeded, every pipeline is skipped and nothing is swept. In a DAG of its own `{{ run_id }}` is such a key. As a second task of the nightly DAG it shares the run id, so add to it: `"--run-key", "{{ run_id }}/sweep"`.
 - **Select only merges for it:** every other selected pipeline runs as on any run, and under another key an `append` pipeline that reads a table or a query loads its rows a second time.
 - A sweep also does all that an ordinary run does, so with the usual selection it can take the place of that night's load instead of following it.
@@ -199,7 +199,7 @@ with DAG("adventure_works_sweep", schedule="0 5 * * 6", start_date=datetime(2026
 - To [read every row again](../reference/reread.md) with `--reread`, trigger a DAG of its own with no schedule, and select its pipelines. A selection with an `append` pipeline is refused with exit code 2, which fails the task.
 - Give it its own run key, `{{ run_id }}` as elsewhere: under the key of a run that already succeeded, everything is skipped.
 
-### Stopping, and the log
+### Stop a run, and read the log
 
 - **Stopping.** Airflow stops the container with SIGTERM, then SIGKILL after 10 seconds. Scoot's stop takes about 5 seconds, so it records `interrupted` first; the next run marks interrupted any it did not.
 - A task marked failed while it runs is stopped that way, and its log ends with scoot's own account, which names the target and says it is as it was: `sales_order_header interrupted after 43.5 s`.
@@ -215,4 +215,4 @@ docker run --rm --env-file dev.env -v "$PWD":/project:ro ghcr.io/druarnfield/sco
 
 `dev.env` holds `NAME=value` lines (no quotes). Keep it readable only by you, and out of the project's repository.
 
-See [Supplying a CA bundle](connect-to-a-sql-server-whose-certificate-is-refused.md#supplying-a-ca-bundle), [Working data](../reference/variables.md#working-data) and [Recover from a failed or interrupted run](recover-from-a-failed-run.md) for the CA bundle, working data and recovery.
+See [Supply a CA bundle](connect-to-a-sql-server-whose-certificate-is-refused.md#supply-a-ca-bundle), [Working data](../reference/variables.md#working-data) and [Recover from a failed or interrupted run](recover-from-a-failed-run.md) for the CA bundle, working data and recovery.

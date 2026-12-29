@@ -72,7 +72,7 @@ func TestTheLinksAndWordsThatOutlivedTheirPageAreCorrected(t *testing.T) {
 				"[What is tested](what-is-tested.md#a-connection-to-sql-server-over-tls) says what was tested."},
 			[]string{"[Connecting with TLS]"}},
 		{"strategies.md",
-			[]string{"[What to know](reread.md); [when to use it](../how-to/find-and-load-the-rows-a-merge-missed.md#reading-every-row-again)."},
+			[]string{"[What to know](reread.md); [when to use it](../how-to/find-and-load-the-rows-a-merge-missed.md#read-every-row-again)."},
 			[]string{"[When to use it, and what to know](reread.md)"}},
 		{"merge.md",
 			[]string{"the same limit as [a watermark's](watermark.md#read-on-from-a-watermark)."},

@@ -1,6 +1,6 @@
 # The pipeline file
 
-For the person who writes a project's files: every key of a pipeline file, `pipelines/**/<name>.yaml`. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
+For the person who writes a project's files: every key of a pipeline file, `pipelines/**/<name>.yaml`.
 
 | Key | Rule |
 |---|---|
