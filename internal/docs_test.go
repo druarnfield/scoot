@@ -86,7 +86,7 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 			"on Windows":          {"Windows certificate store", "in place of the store"},
 		}},
 		{"docs/how-to/connect-to-oracle-over-tcps.md", map[string][]string{
-			"Oracle over TLS": {"as the server and the author's settings make it", "ORA-12660"},
+			"Oracle over TLS": {"as the server and your settings make it", "ORA-12660"},
 		}},
 		{"docs/reference/operating-an-oracle-source.md", map[string][]string{
 			"Oracle over TLS": {"unpatched Oracle 19c"},

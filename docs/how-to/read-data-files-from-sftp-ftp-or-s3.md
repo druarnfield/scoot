@@ -11,9 +11,9 @@ You'll need:
 
 The files here are Adventure Works' sales orders, one CSV file for each order date, in a folder `sales-orders` under the source's root.
 
-One limit before you start. **Amazon's S3 itself is untested:** every test that reads a file from an `s3` source runs against an S3-compatible store in a container. [Step 3](#3-or-write-an-s3-source) says what that means for you.
+One limit before you start. **Amazon's S3 itself is untested:** every test that reads a file from an `s3` source runs against an S3-compatible store in a container. [Or write an S3 source](#or-write-an-s3-source) says what that means for you.
 
-## 1. Write an SFTP source
+## Write an SFTP source
 
 ```yaml
 # sources/supplier_sftp.yaml
@@ -27,7 +27,7 @@ host_key: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMadeUpForTheGuideAndNoServersKeyA
 
 `host_key` is the server's public key, as `ssh-keyscan` and a `known_hosts` file write it without the host: its type, then the key. It isn't a secret, so it's written in the file. To log in with a private key and not a password, give `private_key` as a reference to a variable that holds the key's text: [An sftp source](../reference/sftp-source.md).
 
-## 2. Or write an FTP source
+## Or write an FTP source
 
 ```yaml
 # sources/supplier_ftp.yaml
@@ -40,7 +40,7 @@ root: /outgoing/adventure-works
 
 With nothing more said, scoot asks the server for TLS and fails if it has none, so the password and the files are encrypted. A server whose certificate comes from a CA of your own needs `certificate`, and one with no TLS at all needs `encrypt: disable`: [An ftp source](../reference/ftp-source.md).
 
-## 3. Or write an S3 source
+## Or write an S3 source
 
 ```yaml
 # sources/supplier_store.yaml
@@ -56,9 +56,9 @@ secret_access_key: {env: SUPPLIER_STORE_SECRET}
 
 This is the form that is tested: a store of your own that speaks S3's protocol, named by its URL in `endpoint`, with the bucket in the URL's path. The keys in this file are the only credential scoot uses. It reads no AWS profile and no `AWS_` variable.
 
-For Amazon's S3, leave out `endpoint` and `path_style`. That form has never read a file, so prove yours with steps 4 and 6 before you rely on it: [what is tested of file sources](../reference/what-is-tested.md#what-is-tested-of-file-sources).
+For Amazon's S3, leave out `endpoint` and `path_style`. That form has never read a file, so prove yours with `scoot doctor` and a preview, as below, before you rely on it: [what is tested of file sources](../reference/what-is-tested.md#what-is-tested-of-file-sources).
 
-## 4. Check that the source connects
+## Check that the source connects
 
 ```sh
 scoot doctor
@@ -74,7 +74,7 @@ ok       source_connects supplier_store: reached the store with the access key a
 
 A line that starts `FAILED` names the step that failed. [If doctor fails](#if-doctor-fails) has the ones you're most likely to meet.
 
-## 5. Point a pipeline at the source
+## Point a pipeline at the source
 
 A pipeline reads data files the same way wherever they are, so only its `source` says which server:
 
@@ -105,7 +105,7 @@ columns:
 
 `files` is written from the source's root, with `/` between folders. [Load a folder of CSV files, each once](load-a-folder-of-csv-files-each-once.md) goes through this pipeline line by line.
 
-## 6. Preview it, then run it
+## Preview it, then run it
 
 ```sh
 scoot preview sales_orders
@@ -133,5 +133,5 @@ The copies go to a folder under `SCOOT_TEMP_DIR` and are deleted when the read e
 ## If your server isn't quite like this
 
 - **It listens on another port.** Add `port` to an `sftp` or `ftp` source. A store's port is part of its `endpoint`.
-- **An FTP server without `MLSD`** loads files all the same, and `doctor` tells you which yours is. Only [`settled_for`](../reference/file-patterns.md#a-file-still-being-written) needs it.
+- **An FTP server without `MLSD`** loads files all the same, and `doctor` tells you which yours is. [`settled_for`](../reference/file-patterns.md#a-file-still-being-written) needs it. Without it a file's time is to the minute at best, so a file written again within the minute at the same size isn't noticed: [Operating file sources](../reference/operating-file-sources.md).
 - **The files are Parquet files or workbooks.** Change the pipeline and not the source: [A pipeline that reads data files](../reference/data-files.md).

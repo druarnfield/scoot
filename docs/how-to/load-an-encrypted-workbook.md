@@ -9,7 +9,7 @@ You'll need:
 - The workbook in it. Here it is Adventure Works' pay rates, `people/pay-rates.xlsx`: one sheet, with a title and a line above the header.
 - The workbook's password in the variable `PAY_RATES_PASSWORD`, exactly as it is typed into Excel. A line break or a space at its end counts as part of it.
 
-## 1. Write the source
+## Write the source
 
 ```yaml
 # sources/sales_share.yaml
@@ -17,18 +17,18 @@ type: local
 root: {env: SALES_SHARE_ROOT}
 ```
 
-## 2. Have scoot draft the pipeline
+## Have scoot draft the pipeline
 
 `scoot suggest` opens the workbook when you name the variable that holds its password. The password itself never goes on the command line.
 
 ```sh
-scoot suggest "$SALES_SHARE_ROOT/people/pay-rates.xlsx" --password-env PAY_RATES_PASSWORD
+scoot suggest "$SALES_SHARE_ROOT/people/pay-rates.xlsx" --password-env PAY_RATES_PASSWORD --table
 ```
 
 The draft already has the key, as a reference to your variable:
 
 ```text
-$ scoot suggest "$SALES_SHARE_ROOT/people/pay-rates.xlsx" --password-env PAY_RATES_PASSWORD
+$ scoot suggest "$SALES_SHARE_ROOT/people/pay-rates.xlsx" --password-env PAY_RATES_PASSWORD --table
 # A draft by scoot suggest from pay-rates.xlsx, sheet "Pay rates".
 # Every line is a guess, made once: check it against the preview below.
 source:
@@ -46,9 +46,9 @@ target:
 strategy:
 ```
 
-Check it against the preview under it, as for any workbook: [Load a workbook](load-a-workbook.md#3-check-the-draft-against-its-preview).
+Check it against the table under it, as for any workbook: [Load a workbook](load-a-workbook.md#check-the-draft-against-its-preview). Here the preview says `316 rows of data read`, and its last row is row 320 of the sheet.
 
-## 3. Write the pipeline
+## Write the pipeline
 
 Give the password in the `excel` block, as a reference to an environment variable. Scoot refuses a password written in the file.
 
@@ -71,7 +71,7 @@ strategy: full
 
 This workbook is the whole table each time it comes, so the strategy is `full`: every run replaces the target with what the file holds.
 
-## 4. Preview it, then run it
+## Preview it, then run it
 
 ```sh
 scoot preview pay_rates --table
