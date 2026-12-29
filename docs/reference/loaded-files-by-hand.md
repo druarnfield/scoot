@@ -20,7 +20,7 @@ For the operator: what `scoot files list`, `forget` and `accept` show and change
 - **Neither touches the target.** `forget` leaves the rows a file gave where they are, and `accept` loads none.
 - **They take the target's lock,** as a pipeline run does, and do not wait for it: while a run is loading the target they stop with `target_lock_held` and exit 2, and a run that starts while they write fails with the same code.
 - `list` and `--dry-run` take no lock.
-- **They migrate nothing.** In an environment with no state schema, or an older one, `accept` stops with `state_schema_older`: the next run creates or migrates it.
+- **They migrate nothing.** In an environment with no state schema `accept` stops with `state_schema_older`, and with an older one so do `list` and `forget`: the next run creates or migrates it.
 - **A commit that gives no answer** stops with `state_unwritable`, and the message says that the change may have landed: `scoot files list` shows whether it did.
 - **`list --format json`** has `project`, `environment`, `pipeline`, `target`, `state_schema_exists`, `list_exists` (`false` where the target has no list, which is not a list with no file in it), `damaged` (why the load state cannot be read, else `null`) and `files`. Each file has the columns of `_scoot.loaded_files` under their own names, with times in UTC, and `null` where the column is NULL.
 

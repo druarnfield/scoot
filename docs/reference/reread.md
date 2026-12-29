@@ -15,7 +15,7 @@ For the operator: what `scoot run --reread` and `--reread-from` read, what they 
 - **Under a run key it skips what already succeeded** under that key, as any run does. Give a reread a key of its own, or none.
 - **A query that limits itself** is read again only as far as it goes.
 
-- **`--reread-from` is refused for a pipeline that reads data files** (`reread_refused`): a watermark there is only the age of a row, and no read starts from it.
+- **`--reread-from` is refused for a pipeline that reads data files** (`reread_refused`), as a whole, with exit code 2 and nothing run: a watermark there is only the age of a row, and no read starts from it. A merge that declares no watermark is refused the same way.
 
 `status --run` says that a run was a reread, and for each pipeline run why its read started where it did.
 

@@ -278,3 +278,37 @@ func TestWhatIsTestedListsTheStatementsThatStandInASentenceElsewhere(t *testing.
 		t.Errorf("%s lists %d statements, and the owner's ruling names 8", page, len(listed))
 	}
 }
+
+// Four sentences of the moved text said less than scoot does, and say it now
+// (the owner's ruling 27): an s3 source logs files_fetched too, list and
+// forget refuse an older state schema as accept does, a lock of any session
+// gives lock_timeout, and --reread-from over data files or with no watermark
+// declared is refused as a whole.
+func TestFourSentencesOfTheMovedTextSayWhatScootDoes(t *testing.T) {
+	for _, c := range []struct {
+		page  string
+		holds string
+		says  string
+	}{
+		{"docs/reference/operating-file-sources.md",
+			"The fetch of a run's file set from an `sftp`, `ftp` or `s3` source logs `files_fetched` once it is whole",
+			"from an `sftp` or `ftp` source logs `files_fetched`"},
+		{"docs/reference/loaded-files-by-hand.md",
+			"In an environment with no state schema `accept` stops with `state_schema_older`, and with an older one so do `list` and `forget`: the next run creates or migrates it.",
+			"or an older one, `accept` stops with `state_schema_older`"},
+		{"docs/reference/environment-connections.md",
+			"A lock of any other session that a run waits for longer than that, a long read of the target among them, fails the pipeline run with `lock_timeout` too.",
+			""},
+		{"docs/reference/reread.md",
+			"- **`--reread-from` is refused for a pipeline that reads data files** (`reread_refused`), as a whole, with exit code 2 and nothing run: a watermark there is only the age of a row, and no read starts from it. A merge that declares no watermark is refused the same way.",
+			"reads data files** (`reread_refused`): a watermark"},
+	} {
+		text := readDoc(t, c.page)
+		if !strings.Contains(text, c.holds) {
+			t.Errorf("%s: does not contain %q", c.page, c.holds)
+		}
+		if c.says != "" {
+			says(t, c.page, text, c.says)
+		}
+	}
+}
