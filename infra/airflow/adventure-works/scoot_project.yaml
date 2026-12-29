@@ -1,0 +1,11 @@
+# scoot_project.yaml
+name: adventure_works
+engine: 0.3.0
+default_environment: prod
+environments:
+  prod:
+    host: {env: WAREHOUSE_HOST}
+    database: landing_zone
+    trust_server_certificate: true
+    user: {env: WAREHOUSE_USER}
+    password: {env: WAREHOUSE_PASSWORD}

@@ -51,7 +51,7 @@ These always stay, whatever their age, also for a pipeline you have deleted:
 - anything still running;
 - the run each of these belongs to.
 
-**Pruning forgets run keys.** A run key lasts only as long as the rows of the runs that carried it. **A retry that comes after they are pruned loads an `append` pipeline again: its rows are in the target twice, and scoot cannot detect it.** Set a period longer than the oldest work anyone would still retry or clear in the orchestrator.
+**Pruning forgets run keys.** A run key lasts only as long as the rows of the runs that carried it. **A retry that comes after they are pruned loads an `append` pipeline that reads a table or a query again: its rows are in the target twice, and scoot cannot detect it.** Set a period longer than the oldest work anyone would still retry or clear in the orchestrator.
 
 - **What a target holds is never touched,** nor what scoot needs to load it: the strategy and grouping of each managed target and its definition history stay whole.
 - Only the run key's skip depends on what is pruned.

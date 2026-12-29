@@ -1,33 +1,65 @@
 # Install scoot
 
-For the operator who puts scoot on a server: the image, the binary, and a server that cannot reach the registry. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
+For the operator who puts scoot on a server: how to install the image or the binary, carry the image to a server that can't reach the registry, and check that the server can run your project.
+
+Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
+
+This page installs scoot 0.3.0, which isn't released yet. Until it is, there is no image of that tag to pull and no archive to download.
+
+You'll need:
+
+- the version that your project's `engine` key names, which is 0.3.0 on this page;
+- for the image, Docker on a `linux/amd64` server;
+- for the binary, Linux on x86-64 with glibc 2.34 or newer, or Windows on x86-64;
+- for a server that can't reach the registry, a second machine that can, and a way to copy a file across;
+- for the last check, your project on the server and its variables in a file or in the shell.
+
+A **release** is one engine version, published as an image and two binaries from one commit. Install the one whose version is your project's `engine`: scoot refuses a project written for another version, and nothing updates scoot but you.
 
 ## The image
 
-A **release** is one engine version with the DuckDB version it was built with, published as an image and two binaries from one commit. The **image** is a release as a container image. It is `linux/amd64`, has no shell, holds no project and no private CA, and its entrypoint is `scoot` with working directory `/project`. The tag is exactly the engine version; there is no `latest`, and a tag is never pushed twice. `scoot --version` (and the image's labels) give the engine version and the DuckDB version.
+The **image** is a release as a container image, at `ghcr.io/druarnfield/scoot`. Its tag is exactly the engine version: there is no `latest`, and a tag is never pushed twice.
 
-The project arrives as a bind mount at `/project`, or is baked into a derived image:
+1. Pull the image.
 
-```sh
-docker run --rm --env-file prod.env -v /srv/finance_dw:/project:ro ghcr.io/<owner>/scoot:0.3.0 run
-```
+   ```sh
+   docker pull ghcr.io/druarnfield/scoot:0.3.0
+   ```
 
-The project's `engine` key must equal the engine's version exactly, patch included, for the image and for a binary. An engine of another version refuses the project, and the refusal says where that version's release is. Scoot does not fetch it, and nothing updates scoot but you.
+2. Run `doctor` with no project. The image's entrypoint is `scoot`, so the command line starts at the subcommand, and every check should read `ok`.
 
-### Loading the image without GHCR
+   ```
+   $ docker run --rm ghcr.io/druarnfield/scoot:0.3.0 doctor
+   ok       engine_version engine: engine 0.3.0, DuckDB v2.0.1
+   ok       ca_bundle /etc/ssl/certs/ca-certificates.crt: SSL_CERT_FILE: readable; holds 150 certificates
+   ok       temp_dir /tmp/scoot: writable; 927.1 GiB free
+   ok       memory_limit engine: the DuckDB memory limit is 50.2 GiB (DuckDB's default, about 80% of the machine's memory, or of the limit of its container or cgroup)
+   4 checks, 0 failed, 0 warnings.
+   ```
 
-A server that cannot reach GHCR takes the image as a file. On a machine that can:
+The image is `linux/amd64`, has no shell, and holds no project and no private CA: [Supplying a CA bundle](connect-to-a-sql-server-whose-certificate-is-refused.md#supplying-a-ca-bundle) has how to give it one. Your project arrives as a bind mount at `/project`, the image's working directory, as in [the last check](#check-that-the-server-can-run-your-project). You can bake it into an image of your own instead.
 
-```sh
-docker pull ghcr.io/<owner>/scoot:0.3.0
-docker save ghcr.io/<owner>/scoot:0.3.0 -o scoot-0.3.0.tar
-```
+## The image, on a server that can't reach the registry
 
-Copy the file across, then on the server:
+A server that can't reach GHCR takes the image as a file.
 
-```sh
-docker load -i scoot-0.3.0.tar
-```
+1. On a machine that can reach GHCR, pull the image and save it to a file.
+
+   ```sh
+   docker pull ghcr.io/druarnfield/scoot:0.3.0
+   docker save ghcr.io/druarnfield/scoot:0.3.0 -o scoot-0.3.0.tar
+   ```
+
+2. Copy `scoot-0.3.0.tar` to the server. It is about 130 MB.
+
+3. On the server, load it. Docker answers with the image's name.
+
+   ```
+   $ docker load -i scoot-0.3.0.tar
+   Loaded image: ghcr.io/druarnfield/scoot:0.3.0
+   ```
+
+4. Run `doctor` as in [step 2 above](#the-image).
 
 Scoot loads no DuckDB extension and never downloads anything at run time, so the server needs no access beyond its databases.
 
@@ -41,29 +73,107 @@ A **binary** is a release as one program file. Each [GitHub release](https://git
 | `scoot-<version>-windows-amd64.zip` | Windows on x86-64 |
 | `SHA256SUMS` | The SHA-256 of each archive |
 
-An archive holds the program (`scoot` or `scoot.exe`); `LICENSE` and `NOTICE`, scoot's own licence, the Apache License 2.0, and its notice; `internal/xmla/LICENSE` and `internal/xmla/ATTRIBUTION.md`, those of the SSAS client scoot carries, a derivative of the xmla extension; and `THIRD_PARTY_LICENCES.txt`, the licence texts of every module linked in. The image carries `LICENSE`, `NOTICE` and `THIRD_PARTY_LICENCES.txt` in `/opt/scoot/`. There is no installer: check the archive, unpack it and put the program where you want it.
+There is no installer: you check the archive, unpack it and put the program where you want it.
 
-On Linux:
+### On Linux
 
-```sh
-sha256sum --check --ignore-missing SHA256SUMS
-tar -xzf scoot-0.3.0-linux-amd64.tar.gz
-./scoot-0.3.0-linux-amd64/scoot --version
-```
+1. Download `scoot-0.3.0-linux-amd64.tar.gz` and `SHA256SUMS` from the release into one folder.
 
-In PowerShell on Windows, compare the hash with the archive's line in `SHA256SUMS` by eye:
+2. Check the archive against its sum.
 
-```powershell
-Get-FileHash scoot-0.3.0-windows-amd64.zip
-Expand-Archive scoot-0.3.0-windows-amd64.zip -DestinationPath .
-.\scoot-0.3.0-windows-amd64\scoot.exe --version
-```
+   ```
+   $ sha256sum --check --ignore-missing SHA256SUMS
+   scoot-0.3.0-linux-amd64.tar.gz: OK
+   ```
 
-The commands are the image's. Run them in the project's directory or name it with `--project-dir`, with the project's variables set in the shell or by whatever starts scoot.
+3. Unpack it, and ask the program for its version.
+
+   ```
+   $ tar -xzf scoot-0.3.0-linux-amd64.tar.gz
+   $ ./scoot-0.3.0-linux-amd64/scoot --version
+   scoot 0.3.0
+   duckdb v2.0.1
+   ```
+
+If the program won't start, check these:
 
 - **Linux needs glibc 2.34 or newer and the `libstdc++` of GCC 11 or newer.** Every release is started on CentOS Stream 9 and Ubuntu 22.04 before it is published. Enterprise Linux 8 is below the floor and cannot run it: use the image there.
 - The program loads `libstdc++` and `libgcc_s` from the machine; a server installed without them needs the package (`libstdc++` on Enterprise Linux, `libstdc++6` on Ubuntu).
-- The binary inside the image is this same file.
+
+The binary inside the image is this same file.
+
+### On Windows
+
+1. Download `scoot-0.3.0-windows-amd64.zip` and `SHA256SUMS` from the release into one folder.
+
+2. In PowerShell, compare the hash with the archive's line in `SHA256SUMS` by eye.
+
+   ```powershell
+   Get-FileHash scoot-0.3.0-windows-amd64.zip
+   ```
+
+3. Unpack it, and ask the program for its version.
+
+   ```powershell
+   Expand-Archive scoot-0.3.0-windows-amd64.zip -DestinationPath .
+   .\scoot-0.3.0-windows-amd64\scoot.exe --version
+   ```
+
+What to know on Windows:
+
 - **Windows needs nothing beside the program**: it loads system DLLs only.
 - **Neither binary is signed.** Windows SmartScreen may warn about a `scoot.exe` that was downloaded, and antivirus software may flag or hold it. Check the archive against `SHA256SUMS`, then allow the file in the way your site does.
 - Tested in part: [what is tested](../reference/what-is-tested.md#the-windows-binary).
+
+### What an archive holds
+
+- The program, `scoot` or `scoot.exe`.
+- `LICENSE` and `NOTICE`: scoot's own licence, the Apache License 2.0, and its notice.
+- `internal/xmla/LICENSE` and `internal/xmla/ATTRIBUTION.md`: those of the SSAS client scoot carries, a derivative of the xmla extension.
+- `THIRD_PARTY_LICENCES.txt`: the licence texts of every module linked in.
+
+The image carries `LICENSE`, `NOTICE` and `THIRD_PARTY_LICENCES.txt` in `/opt/scoot/`.
+
+## Check that the server can run your project
+
+The project's `engine` key must equal the engine's version exactly, patch included, for the image and for a binary:
+
+```yaml
+# scoot_project.yaml
+name: adventure_works
+engine: 0.3.0
+default_environment: prod
+environments:
+  prod:
+    host: {env: WAREHOUSE_HOST}
+    database: landing_zone
+    user: {env: WAREHOUSE_USER}
+    password: {env: WAREHOUSE_PASSWORD}
+```
+
+1. Run `doctor` in the project. With the image, mount the project at `/project` and give the variables in an env file, here `/etc/scoot/prod.env`, which holds `NAME=value` lines with no quotes.
+
+   ```sh
+   docker run --rm --env-file /etc/scoot/prod.env -v /srv/adventure_works:/project:ro ghcr.io/druarnfield/scoot:0.3.0 doctor
+   ```
+
+   With the binary, set the variables in the shell and run it in the project's directory, or name the directory.
+
+   ```sh
+   scoot doctor --project-dir /srv/adventure_works
+   ```
+
+2. Read the last line. `doctor` checks the versions, every variable the project refers to, the environment's connection and every source, and writes nothing to a database: [the checks](../reference/doctor-checks.md) has each of them.
+
+   ```
+   19 checks, 0 failed, 0 warnings.
+   ```
+
+The commands of the binary are the image's: `scoot run` where the image takes `run`.
+
+If `engine` and the engine differ, every command but `validate` and `doctor` stops with exit code 2, and the refusal says where that version's release is. Install that release, or follow [Upgrade scoot](upgrade-scoot.md) to move the project to this one:
+
+```
+$ docker run --rm --env-file /etc/scoot/prod.env -v /srv/adventure_works:/project:ro ghcr.io/druarnfield/scoot:0.3.0 plan
+2026-12-29T10:19:08Z ERROR - engine_version_mismatch: the project is written for engine 0.1.0 and this is engine 0.3.0; they must be equal exactly. Release 0.1.0, as an image and as binaries, is at https://github.com/druarnfield/scoot/releases/tag/v0.1.0
+```

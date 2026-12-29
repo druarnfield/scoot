@@ -77,7 +77,7 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 			"SQL Server encryption": {"SQL Server connections are encrypted by default"},
 		}},
 		{"docs/how-to/find-and-load-the-rows-a-merge-missed.md", map[string][]string{
-			"most is read again": {"the sweep reads most of the source again: 149,250 of the 150,000 rows", "not a warning", "unless the target must keep rows the source has purged"},
+			"most is read again": {"the sweep reads most of the source again: 31,394 of the 31,463 rows", "not a warning", "unless the target must keep rows the source has purged"},
 		}},
 		{"docs/how-to/connect-to-a-sql-server-whose-certificate-is-refused.md", map[string][]string{
 			"CA bundle":           {"SSL_CERT_FILE", "65532"},
@@ -86,7 +86,7 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 			"on Windows":          {"Windows certificate store", "in place of the store"},
 		}},
 		{"docs/how-to/connect-to-oracle-over-tcps.md", map[string][]string{
-			"Oracle over TLS": {"as the server and the author's settings make it", "ORA-12660"},
+			"Oracle over TLS": {"as the server and your settings make it", "ORA-12660"},
 		}},
 		{"docs/reference/operating-an-oracle-source.md", map[string][]string{
 			"Oracle over TLS": {"unpatched Oracle 19c"},
@@ -113,7 +113,7 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 		{"docs/how-to/recover-from-a-failed-run.md", map[string][]string{
 			"on Windows": {"Ctrl+C", "143 is Linux only", "Task Manager"},
 			"recovery":   {"run it again"},
-			"pruning":    {"loads an `append` pipeline again"},
+			"pruning":    {"loads an `append` pipeline that reads a table or a query again"},
 		}},
 		{"docs/how-to/upgrade-scoot.md", map[string][]string{
 			"upgrading": {"Do not upgrade while a run is in progress", "checks the state schema's version only when a run starts", "no way back", "builds indexes on scoot's records", "pick a quiet time"},
@@ -142,7 +142,7 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 			"a forgotten run key":   {"`retention_days`", "its key is forgotten"},
 			"full refresh schedule": {"--full-refresh"},
 			"developer env file":    {"docker run", "--env-file"},
-			"developer's binary":    {"or runs the binary"},
+			"developer's binary":    {"or run the binary of the same version"},
 		}},
 		{"docs/maintainers/changing-the-records.md", map[string][]string{
 			"the promise":             {"with the project unchanged except its `engine` key", "never stops to ask for a full refresh because of the upgrade", "v0.1.0"},

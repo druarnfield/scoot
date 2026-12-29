@@ -14,6 +14,8 @@ Agents: read `docs/agents/airflow.md` first.
 | `compose.yaml` | API server, scheduler, DAG processor and a Postgres for the metadata, with the local executor |
 | `dags/scoot_dev_servers.py` | The DAG: `validate`, then `run --run-key {{ run_id }}`, nightly at 02:00 UTC, paused until someone unpauses it |
 | `project/` | A small scoot project: one `full` pipeline from each source's own catalogue into `scoot_dev.landing` on the target |
+| `dags/adventure_works.py` | The DAG file of `docs/how-to/call-scoot-from-airflow.md`: a nightly load, a full refresh and a sweep, each a DAG and each paused |
+| `adventure-works/` | That page's project: a table of Adventure Works from each source into `landing_zone.landing` on the target |
 
 Nothing secret is in this directory. Airflow's keys, its admin password and the
 servers' connections live in `~/airflow/` on the dev machine.
@@ -58,6 +60,28 @@ user is `admin`; the password is in `~/airflow/passwords.json`.
   `engine:` must equal what `scoot --version` prints, which is `dev` for a
   build that is not a release.
 - **The dev servers rebuilt**: `./write-env.sh`, then `./up.sh`.
+
+## The page's DAG and project
+
+`dags/adventure_works.py` and `adventure-works/` are the files that
+`docs/how-to/call-scoot-from-airflow.md` shows, and a test holds them to the
+page (`internal/user_docs_install_upgrade_airflow_test.go`): they differ from
+it only in what belongs to this machine and its servers, which that test
+lists. Change the page and these together.
+
+- **The image** is `SCOOT_ADVENTURE_WORKS_IMAGE` in `~/airflow/airflow.env`,
+  `scoot:0.3.0-dev-servers` unless the file says otherwise. The project's
+  `engine:` is the page's, so build the image with that version stamped in:
+  `scripts/build-image.sh scoot:0.3.0-dev-servers 0.3.0`.
+- **The project's path** is `SCOOT_ADVENTURE_WORKS_PROJECT_DIR`, which
+  `./write-env.sh` writes. An `airflow.env` written before these two existed
+  lacks them, and Airflow then cannot read the DAG file: run `./write-env.sh`
+  and `./up.sh`.
+- **The sources** hold Adventure Works, which
+  `scripts/adventure-works-dataset.sh` loads (`docs/maintainers/the-dataset.md`).
+- **The target's database** is `landing_zone`: create it as
+  `./create-target-database.sh` creates `scoot_dev`, with
+  `scripts/dev-servers-sql.sh target`.
 
 ## The Docker socket
 

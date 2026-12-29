@@ -39,6 +39,7 @@ Of [Connect to a SQL Server whose certificate is refused](../how-to/connect-to-a
 - Tested in CI on SQL Server 2019: a load under `encrypt: disable`, `encrypt: optional`, `tls_min` and `server_certificate`; on SQL Server 2017, as a source: `certificate`; on SQL Server 2022 on Windows with a security update (KB5136059), as the environment and a source: a load under `encrypt: strict` with `certificate`. `encrypt: strict` is not tested on Linux, where SQL Server 2017, 2019 and 2022 refuse it. Not tested: `tls_min` against a server that offers TLS 1.3 or that agrees a version below 1.2. `tls_min` above the server's is tested against a stand-in, since a real SQL Server 2019 on Linux may end other sessions after it.
 - SQL Server 2017 is tested as a source, in CI.
 - A chain with an intermediate CA, an expired or wildcard certificate and SQL Server 2016 as the server have not been tested.
+- Where the how-to page itself was followed, and what of it was not run: [its row](#the-how-to-pages).
 
 ## Operating an Oracle source
 
@@ -46,6 +47,7 @@ Of [Operating an Oracle source](operating-an-oracle-source.md):
 
 - Tested: Oracle XE 21, in CI. By hand, and not by CI: the read of every mapped type on an Oracle whose character set is not UTF-8, and a connect and the same read on one unpatched Oracle 19c. No 19c gates a release.
 - Encryption, tested on XE 21 in CI, with the server at its defaults: `tcps` with `SSL_CERT_FILE`, `trust_server_certificate`, `wallet`, and each native level over TCP and over TCPS. By hand, once, on the unpatched 19c: the three TCPS settings, `data_integrity` on its own and the `ORA-12660` refusal work. Not tested: a patched 19c, release 23 over TCPS, a client key in a wallet (mutual TLS), an expired certificate, and `native_encryption: rejected` against a 19c that asks for native encryption.
+- [Connect to Oracle over TCPS](../how-to/connect-to-oracle-over-tcps.md) was followed on XE 21 and on Oracle Free 26ai: [its row](#the-how-to-pages).
 
 ## Operating a SQL Server source
 
@@ -78,8 +80,8 @@ Not tested:
 
 Of [Call scoot from Airflow](../how-to/call-scoot-from-airflow.md):
 
-- **Tried:** a DAG of this shape ran under Airflow 3.1.7 with provider 4.5.2 on 27 December 2026 (`infra/airflow/`): the image through the `DockerOperator`, the project as a bind mount, every connection value from a Connection, and `{{ run_id }}` as the run key, loading from an Oracle and a SQL Server source.
-- **Not verified:** a retry skipping what had succeeded, a task stopped by Airflow, and how the Airflow UI renders a container line that is itself JSON.
+- **Tried:** the page's DAG file ran under Airflow 3.1.7 with provider 4.5.2 on 29 December 2026 (`infra/airflow/`): the image through the `DockerOperator`, the project as a bind mount, every connection value from a Connection, and `{{ run_id }}` as the run key, loading from an Oracle and a SQL Server source. A retry skipped the pipeline that had succeeded and loaded the one that had failed, and a task marked failed while it ran was stopped with SIGTERM and recorded as `interrupted`.
+- **Not verified:** how the Airflow UI renders a container line that is itself JSON, and an Airflow that does not itself run in a container.
 
 ## Stated inside a sentence of another page
 
@@ -96,21 +98,29 @@ A statement that stands inside a sentence about something else stays in its sent
 
 ## The how-to pages
 
+Each how-to page was followed against real servers, and its row says which.
+
+- `target`, `mssql` and `oracle` are the maintainers' three dev servers, virtual machines kept for trying scoot with its source on another server than its target. `target` and `mssql` run SQL Server 2022, and `oracle` runs Oracle Free 26ai.
+- The dev machine's containers are the databases and file servers of scoot's test suite, on the machine scoot ran on: SQL Server 2019 unless the row names another, Oracle XE 21, and the SFTP, FTP and S3 servers a row names.
+- The SSAS VM is a Windows machine with SSAS 2022, which has a Tabular and a Multidimensional model of the Adventure Works warehouse.
+
+The output a page shows is from those runs, with the page's own names in place of theirs: the database, the host and the login are the ones the page's files give, and nothing else of a line is changed.
+
 | Page | Run |
 |---|---|
-| [Install scoot](../how-to/install-scoot.md) | not yet run |
-| [Connect to a SQL Server whose certificate is refused](../how-to/connect-to-a-sql-server-whose-certificate-is-refused.md) | not yet run |
-| [Connect to Oracle over TCPS](../how-to/connect-to-oracle-over-tcps.md) | not yet run |
-| Load a folder of CSV files, each once | not yet run |
-| Load a workbook | not yet run |
-| [Load an encrypted workbook](../how-to/load-an-encrypted-workbook.md) | not yet run |
-| Read data files from SFTP, FTP or S3 | not yet run |
-| Load only changed rows with a merge past a watermark | not yet run |
-| [Find and load the rows a merge missed](../how-to/find-and-load-the-rows-a-merge-missed.md) | not yet run |
-| [Recover from a failed or interrupted run](../how-to/recover-from-a-failed-run.md) | not yet run |
-| [Get past a broken or changed data file](../how-to/get-past-a-broken-or-changed-data-file.md) | not yet run |
-| [Find out why a pipeline began to fail](../how-to/find-out-why-a-pipeline-began-to-fail.md) | not yet run |
-| [Repair a collation changed by hand](../how-to/repair-a-collation-changed-by-hand.md) | not yet run |
-| Read an SSAS model in chunks | not yet run |
-| [Upgrade scoot](../how-to/upgrade-scoot.md) | not yet run |
-| [Call scoot from Airflow](../how-to/call-scoot-from-airflow.md) | not yet run |
+| [Install scoot](../how-to/install-scoot.md) | On 29 December 2026, on the dev machine (Ubuntu, glibc 2.39), with an image built from the branch and stamped 0.3.0, since 0.3.0 was not published: the image saved and loaded, the Linux archive packed from that image, checked and unpacked, and `doctor` and a run from the image and from the binary, reading `mssql` and `oracle` into `target`. The pull from the registry, the sums and the archive were followed with the published v0.1.0. Not run: the steps on Windows |
+| [Connect to a SQL Server whose certificate is refused](../how-to/connect-to-a-sql-server-whose-certificate-is-refused.md) | Run on 29 December 2026, in two places. On `mssql` and `target`, which present certificates SQL Server made for itself: the refusal, `trust_server_certificate`, the refusals of `encrypt: disable`, `encrypt: strict` and `tls_min: 1.3`, and the load. On the dev machine's containers, a SQL Server 2017 whose certificate a private CA signed and a SQL Server 2019: `SSL_CERT_FILE` with the image and with the binary, `certificate`, `host_name_in_certificate`, `server_certificate` and the load. Not run: Windows, a derived image, a certificate with only a common name, and SQL Server 2022 as first released |
+| [Connect to Oracle over TCPS](../how-to/connect-to-oracle-over-tcps.md) | Run on 29 December 2026, in two places, because `oracle` has no TCPS address. On the dev machine's container Oracle XE 21, every step over TCPS: the CA in `SSL_CERT_FILE` and in a wallet, each refusal of the table, `trust_server_certificate` and the load. On `oracle` (Oracle Free 26ai, which requires native encryption): `tcps: true` at the TCP port, a port nothing answers at, the native levels, `ORA-12660` and the load over TCP. Not run: a certificate with only a common name |
+| [Load a folder of CSV files, each once](../how-to/load-a-folder-of-csv-files-each-once.md) | Followed in full on the dev machine's containers, 29 December 2026: a `local` folder into SQL Server 2019 |
+| [Load a workbook](../how-to/load-a-workbook.md) | Followed in full on the dev machine's containers, 29 December 2026: a `local` folder into SQL Server 2019 |
+| [Load an encrypted workbook](../how-to/load-an-encrypted-workbook.md) | Followed in full on the dev machine's containers, 29 December 2026: a `local` folder into SQL Server 2019 |
+| [Read data files from SFTP, FTP or S3](../how-to/read-data-files-from-sftp-ftp-or-s3.md) | Followed in full on the dev machine's containers, 29 December 2026: OpenSSH's SFTP server, vsftpd over explicit TLS and Versity Gateway over HTTPS, into SQL Server 2019. Not run against Amazon's S3 |
+| [Load only changed rows](../how-to/load-only-changed-rows.md) | Followed in full on 29 December 2026, from the dev server `mssql` into `target` |
+| [Find and load the rows a merge missed](../how-to/find-and-load-the-rows-a-merge-missed.md) | Followed in full on 29 December 2026, from the dev server `oracle` into `target`. Not run: a reread for a record that cannot be read or for a key written in another way |
+| [Recover from a failed or interrupted run](../how-to/recover-from-a-failed-run.md) | Run on 29 December 2026, from the dev servers `mssql` and `oracle` into `target`: a run that failed on a refused login, a run stopped by SIGINT, and the retry of each under its run key. Not run: Windows, a lock held, `outcome_unknown` (a database test of scoot's holds that its record is left `running` and that the next run loads), a leftover load table |
+| [Get past a broken or changed data file](../how-to/get-past-a-broken-or-changed-data-file.md) | Each `append` case followed on the dev machine's containers, 29 December 2026: a `local` folder into SQL Server 2019. Not run: the statements about `full`, `--full-refresh`, `--reread` and `group_replace` |
+| [Find out why a pipeline began to fail](../how-to/find-out-why-a-pipeline-began-to-fail.md) | Followed in full on 29 December 2026, from the dev server `oracle` into `target`, but for a fingerprint that an older engine did not record |
+| [Repair a collation changed by hand](../how-to/repair-a-collation-changed-by-hand.md) | Followed in full on 29 December 2026, from the dev server `oracle` into `target`. The statement that creates the clustered index again was run on the dev machine's containers, on SQL Server 2019: after it a `full` run kept the table and its grants, and after a unique index, or none, the run replaced the table. Not run: a run that replaces the table for another change |
+| [Read an SSAS model in chunks](../how-to/read-an-ssas-model-in-chunks.md) | Run on 29 December 2026 against the SSAS VM's Tabular model of the Adventure Works warehouse (SSAS 2022), into `target`: the page's DAX statement in five chunks, one year alone, the values from a values statement, `chunk_connections: 2` and a chunk with no row. Not run: an MDX statement, the Multidimensional model, a chunk that fails, and an account that is not an administrator |
+| [Upgrade scoot](../how-to/upgrade-scoot.md) | On 29 December 2026, from the published image of v0.1.0 to an image built from the branch and stamped 0.3.0, reading `mssql` and `oracle` into `target`: every step, with the first run on the new engine made by hand, and the refusals `state_schema_older`, `state_schema_newer` and `engine_version_mismatch` of the new engine. The old engine's `engine_version_mismatch` for a project already at 0.3.0 was run with the published image and no server. Not run: an upgrade while a run is going, the binary, a first run that a scheduler starts, and the first run on a large run record, whose figures are a development machine's |
+| [Call scoot from Airflow](../how-to/call-scoot-from-airflow.md) | On 29 December 2026, on the dev machine's Airflow 3.1.7 with provider 4.5.2, itself in containers, with an image built from the branch, reading `mssql` and `oracle` into `target`: the DAG file as shown (`infra/airflow/`), its nightly load on the schedule and by a trigger, its full refresh, its sweep, a retry and a task stopped from Airflow. The `airflow` commands of "Try it" were run there again with no server up, against that day's runs. Not run: a DAG for a reread, a sweep as a second task, staged ordering, and `--log-format json` |

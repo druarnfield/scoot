@@ -24,10 +24,11 @@ Everything that identifies or unlocks the servers is in `~/dev-servers/` on the 
 
 Read these files to connect. Never copy a value from them anywhere.
 
-Two scripts read the file themselves, so that no address or password is on a command line or in what they print:
+Three scripts read the file themselves, so that no address or password is on a command line or in what they print:
 
 - **To run SQL on one server,** as when you make a table to measure with: `scripts/dev-servers-sql.sh target|mssql|oracle`, with the statements on standard input.
 - **To run the test harness against all three,** as a measurement does: `scripts/dev-servers-harness.sh COMMAND`. It sets the harness's variables for the command and hides the addresses and passwords in what that prints. `make measure-sweep-dev-servers` runs through it.
+- **To make the dataset of the how-to guides,** `scripts/adventure-works-dataset.sh FOLDER`. It reads the file through the two above, and is the one script that connects over SSH.
 
 A scoot project that points at these servers takes each value as `{env: NAME}`, so the project itself can be kept.
 
@@ -41,6 +42,12 @@ Connecting from scoot:
 The databases hold nothing that matters. Create, load, alter and drop databases, schemas, tables and logins as the task needs, without asking. Say in your report what you left behind that is large.
 
 Over SSH you may read logs and look at the machine (`/var/log/scoot-install.log`, `docker logs oracle`, `journalctl -u mssql-server`). Do not change how a server is installed or configured there: that belongs in `cloud-init/`, as a change the owner applies.
+
+The one write over SSH is that of `scripts/adventure-works-dataset.sh`: it puts Microsoft's backup in `/tmp` on `mssql` for the length of a restore, and removes it.
+
+## What the sources hold
+
+`mssql` holds the database `AdventureWorks2022` and `oracle` the schema `ADVENTUREWORKS`, both made by `scripts/adventure-works-dataset.sh`. The how-to pages and the release procedure's step rely on both, so leave them, and make them again with that script after the servers are built again: [the dataset](../maintainers/the-dataset.md).
 
 ## Starting and stopping
 
