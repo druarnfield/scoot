@@ -443,7 +443,7 @@ Its `loaded_files` is `null` where the text has no block for them, and otherwise
 
 ## Pruning old runs
 
-Where the environment sets [`retention_days`](authoring.md#how-long-runs-are-kept), `scoot run` ends by pruning the project's older runs in that environment. That page says what always stays and what pruning forgets.
+Where the environment sets [`retention_days`](reference/project-file.md#how-long-runs-are-kept), `scoot run` ends by pruning the project's older runs in that environment. That page says what always stays and what pruning forgets.
 
 - **When.** After the run's record is closed, so it is not in the run's duration, and before the closing line. A run that was cancelled or stopped early does not prune.
 - **How much.** At most 1,000 rows in a transaction, oldest first, and for at most 60 seconds: the next run goes on from there. So the first runs after the setting is added to an old environment may each take a minute longer. An info line says how many rows went.
