@@ -1,0 +1,142 @@
+# The tables of Adventure Works that scripts/adventure-works-dataset.sh makes
+# files of and loads into the Oracle source.
+#
+#   table FILE NAME SHA-256 ROWS KEY
+#     COLUMN TYPE [ORACLE-NAME]
+#
+# FILE is Microsoft's file, without .csv, in the folder oltp-install-script of
+# microsoft/sql-server-samples at the commit the script pins. NAME is the CSV
+# file, the Parquet file and the Oracle table. ROWS is how many rows the file
+# has, and KEY is the Oracle table's primary key, its columns with commas. The
+# columns are in the file's order, named as the table's columns in lower case
+# with underscores. ORACLE-NAME is given where the name is a reserved word of
+# Oracle.
+#
+# Types: int, smallint, flag (0 or 1), money (19 digits, 4 of them decimal),
+# decimal(p,s), text(n), guid (as text), datetime (to the millisecond).
+
+table SalesOrderHeader sales_order_header cf637c7d58006ebbc13daf0b8ed6cf7f738165d298ae0b5479a59237429c1882 31465 sales_order_id
+  sales_order_id int
+  revision_number smallint
+  order_date datetime
+  due_date datetime
+  ship_date datetime
+  status smallint
+  online_order_flag flag
+  sales_order_number text(25)
+  purchase_order_number text(25)
+  account_number text(15)
+  customer_id int
+  sales_person_id int
+  territory_id int
+  bill_to_address_id int
+  ship_to_address_id int
+  ship_method_id int
+  credit_card_id int
+  credit_card_approval_code text(15)
+  currency_rate_id int
+  sub_total money
+  tax_amt money
+  freight money
+  total_due money
+  comment text(128) order_comment
+  rowguid guid
+  modified_date datetime
+
+table SalesOrderDetail sales_order_detail 220129977aa63e34fa4a1d66c2604bd2184373151efb09c98b343371ba77ab8a 121317 sales_order_detail_id
+  sales_order_id int
+  sales_order_detail_id int
+  carrier_tracking_number text(25)
+  order_qty smallint
+  product_id int
+  special_offer_id int
+  unit_price money
+  unit_price_discount money
+  line_total decimal(38,6)
+  rowguid guid
+  modified_date datetime
+
+table Customer customer 4704aa5b46aed326599014524c821aca50e938587e6a1133c0f6d9aae5c5efc6 19820 customer_id
+  customer_id int
+  person_id int
+  store_id int
+  territory_id int
+  account_number text(10)
+  rowguid guid
+  modified_date datetime
+
+table Product product df0379a7cba8b11b97ea5d104cf1313ef9f683137b6426f2fac6bb8c74c2a2ea 504 product_id
+  product_id int
+  name text(50)
+  product_number text(25)
+  make_flag flag
+  finished_goods_flag flag
+  color text(15)
+  safety_stock_level smallint
+  reorder_point smallint
+  standard_cost money
+  list_price money
+  size text(5) product_size
+  size_unit_measure_code text(3)
+  weight_unit_measure_code text(3)
+  weight decimal(8,2)
+  days_to_manufacture int
+  product_line text(2)
+  class text(2)
+  style text(2)
+  product_subcategory_id int
+  product_model_id int
+  sell_start_date datetime
+  sell_end_date datetime
+  discontinued_date datetime
+  rowguid guid
+  modified_date datetime
+
+table ProductSubcategory product_subcategory a90dce80f310044b99a920790cbf60b83982079af421a5935fda7bc7ab69bc75 37 product_subcategory_id
+  product_subcategory_id int
+  product_category_id int
+  name text(50)
+  rowguid guid
+  modified_date datetime
+
+table ProductCategory product_category d86dde135e023960633ed1d6a2fb72f56b74aa2f7d07af983b6bff5e33dfceb2 4 product_category_id
+  product_category_id int
+  name text(50)
+  rowguid guid
+  modified_date datetime
+
+table SalesTerritory sales_territory cb087c101765605e848635f6127123b1a0814397635ce5faebe52f516ccfc861 10 territory_id
+  territory_id int
+  name text(50)
+  country_region_code text(3)
+  group text(50) territory_group
+  sales_ytd money
+  sales_last_year money
+  cost_ytd money
+  cost_last_year money
+  rowguid guid
+  modified_date datetime
+
+table TransactionHistory transaction_history af17e234f9640d3b1d76e3ad46a09df2bb14eae865fea0aca7fae0822f9cd91a 113443 transaction_id
+  transaction_id int
+  product_id int
+  reference_order_id int
+  reference_order_line_id int
+  transaction_date datetime
+  transaction_type text(1)
+  quantity int
+  actual_cost money
+  modified_date datetime
+
+table EmployeePayHistory employee_pay_history 8fa54b480741017069ca6ae73b51635b2b0538f76e06345b0505e69374f09076 316 business_entity_id,rate_change_date
+  business_entity_id int
+  rate_change_date datetime
+  rate money
+  pay_frequency smallint
+  modified_date datetime
+
+# Microsoft's backup of the whole database, which the SQL Server source
+# restores:
+#
+#   backup FILE SHA-256
+backup AdventureWorks2022.bak d17567adb1521f972e1dc183a7216cea869c4580b5d75632425bcadbaf82ce5e
