@@ -470,7 +470,7 @@ func unclearFiles(in Input) Decision {
 		return ambiguousName(src.Name, *files)
 	case files.Misnamed > 0:
 		return invalidNamePart(src.Name, *files)
-	case len(files.unlistable()) > 0:
+	case files.holdsUnlistable():
 		return invalidFileName(src.Name, *files)
 	case files.Matched == 0 && !files.NoFilesOK:
 		return noMatchingFile(src.Name, *files)
@@ -953,42 +953,54 @@ func invalidNamePart(source string, files Files) Decision {
 // holds, in UTF-16 code units: the width of its column.
 const MaxFileName = 450
 
-// unlistable are the matching files whose names the list of loaded files
-// cannot hold as they are, each with why, in the order of the names. A run
-// that read one would fail at its commit, with every file of the set read
-// and loaded for nothing, or would record it under another name and read it
-// on every run.
-func (f *Files) unlistable() []string {
-	var out []string
-	for _, file := range f.Matching {
-		name := file.Name
+// unlistable says which matching files have names the list of loaded files
+// cannot hold as they are. A run that read one would fail at its commit, with
+// every file of the set read and loaded for nothing, or would record it under
+// another name and read it on every run.
+func (f *Files) unlistable() (count int, said string) {
+	names := make([]string, len(f.Matching))
+	for i, file := range f.Matching {
+		names[i] = file.Name
+	}
+	return Unlistable(names)
+}
+
+func (f *Files) holdsUnlistable() bool {
+	count, _ := f.unlistable()
+	return count > 0
+}
+
+// Unlistable says which names of data files the list of loaded files cannot
+// hold as they are: how many, and the first of them, each with why.
+func Unlistable(names []string) (count int, said string) {
+	var refused []string
+	for _, name := range names {
 		switch units := len(utf16.Encode([]rune(name))); {
 		case !utf8.ValidString(name):
-			out = append(out, strconv.Quote(name)+" is not valid UTF-8, and SQL Server would keep it under another name")
+			refused = append(refused, strconv.Quote(name)+" is not valid UTF-8, and SQL Server would keep it under another name")
 		case units > MaxFileName:
-			out = append(out, fmt.Sprintf("%q is %s characters long, and the list holds a name of %d at most", name, numtext.Grouped(units), MaxFileName))
+			refused = append(refused, fmt.Sprintf("%q is %s characters long, and the list holds a name of %d at most", name, numtext.Grouped(units), MaxFileName))
 		case strings.HasSuffix(name, " "):
-			out = append(out, strconv.Quote(name)+" ends in a space, and SQL Server does not tell it from the name without one")
+			refused = append(refused, strconv.Quote(name)+" ends in a space, and SQL Server does not tell it from the name without one")
 		}
 	}
-	return out
+	said = strings.Join(refused[:min(len(refused), shownFiles)], "; ")
+	if more := len(refused) - shownFiles; more > 0 {
+		said += "; and " + numtext.Grouped(more) + " more"
+	}
+	return len(refused), said
 }
 
 // invalidFileName blocks a pipeline one of whose matching files has a name
 // the list of loaded files cannot hold.
 func invalidFileName(source string, files Files) Decision {
-	refused := files.unlistable()
+	count, said := files.unlistable()
 	names, rename := "the name of 1 matching file", "rename the file, or leave it out with except"
-	if len(refused) > 1 {
-		names, rename = "the names of "+numtext.Count(len(refused), "matching file"), "rename the files, or leave them out with except"
+	if count > 1 {
+		names, rename = "the names of "+numtext.Count(count, "matching file"), "rename the files, or leave them out with except"
 	}
-	said := refused[:min(len(refused), shownFiles)]
-	more := ""
-	if n := len(refused) - len(said); n > 0 {
-		more = "; and " + numtext.Grouped(n) + " more"
-	}
-	return blocked(engine.BlockInvalidFileName, "%s on the source %s cannot be kept in the list of loaded files, so nothing is read: %s%s; %s",
-		names, source, strings.Join(said, "; "), more, rename)
+	return blocked(engine.BlockInvalidFileName, "%s on the source %s cannot be kept in the list of loaded files, so nothing is read: %s; %s",
+		names, source, said, rename)
 }
 
 // noMatchingFile says how many names were listed under what, and which of

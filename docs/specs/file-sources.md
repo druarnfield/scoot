@@ -645,7 +645,7 @@ The first subcommands, and the first commands besides `run` to write scoot's rec
 |---|---|
 | `scoot files list <pipeline> -e ENV` | Lists the loaded files, with `--file` (exact names or a file pattern) and `--format json`. Reads scoot's records only |
 | `scoot files forget <pipeline> --file …` | Removes the rows. A forgotten file is new to the next run. Reads the records only |
-| `scoot files accept <pipeline> --file …` | Records a file as loaded without loading it, with who did it and when. It connects to the source, fetches and hashes each file so a later change is still noticed, and refuses a name that does not match now |
+| `scoot files accept <pipeline> --file …` | Records a file as loaded without loading it, with who did it and when. It connects to the source, fetches and hashes each file so a later change is still noticed, and refuses a name that does not match now, or one the list cannot hold (`invalid_file_name`, for a run), before anything is read |
 
 - `forget` and `accept` write under the target's lock, print each file they touched, take `--dry-run` and never prompt. `--file` is compulsory on both.
 - `scoot files` keeps its own pattern argument; the pipeline's `except:` and hidden-name rule hold for `run`, `plan` and `preview`.
@@ -723,7 +723,7 @@ Reused: `refused_type`, `load_state_damaged`, `source_unreachable`, `source_meta
 |---|---|
 | `preview_refused` | Added by #412. `scoot preview` has nothing to show: the pipeline reads no data file, no file matches, the source cannot be reached or listed, or `--all-files` is given for a format whose files are not compared |
 | `suggest_refused` | Added by #420. `scoot suggest` has nothing to draft from: the pipeline reads no workbooks, no file matches, the source cannot be reached or listed, the path is of no `.xlsx` or `.xlsm` file, the workbook cannot be opened, or no row looks like a header |
-| `files_refused` | Added by #409. `scoot files` is asked for what it cannot do, with nothing written: the pipeline reads no data files, no file is named, a name or a pattern picks none, a file cannot be read to hash it, or the target's load state is damaged |
+| `files_refused` | Added by #409. `scoot files` is asked for what it cannot do, with nothing written: the pipeline reads no data files, no file is named, a name or a pattern picks none, a file cannot be read to hash it, the list cannot hold a file's name, or the target's load state is damaged |
 | `target_lock_held` | Added by #409. `scoot files forget` or `accept` while a run holds the target's lock |
 | `source_unreachable` | Added by #409. `scoot files accept` cannot reach the source or list its files |
 

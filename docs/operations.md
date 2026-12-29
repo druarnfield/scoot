@@ -660,7 +660,7 @@ Not tested:
 |---|---|
 | `scoot files list <pipeline>` | Shows the loaded files, or with `--file` some of them. It reads scoot's records only, and needs neither the source nor its variables |
 | `scoot files forget <pipeline> --file <name>` | Takes files out of the list, so that the next run treats them as new. It reads and writes scoot's records only |
-| `scoot files accept <pipeline> --file <name>` | Records matching files as loaded without loading them, with who did it and when. It connects to the source and reads each file once, to hash it |
+| `scoot files accept <pipeline> --file <name>` | Records matching files as loaded without loading them, with who did it and when. It connects to the source and reads each file once, to hash it. A file whose name the list cannot hold (over 450 characters, ending in a space, or not valid UTF-8) is refused before any is read, as a run refuses it |
 
 - **`--file` takes exact names or file patterns,** one or more. A name is written as the list shows it, from the source's root. Put a pattern in quotes, or the shell may expand it: `--file 'in/2026-11-*.csv'`. A value that is the exact name of a file is that file, whatever characters it holds. A pattern given here also takes a name that starts with `.` or `~$`.
 - **`forget` and `accept` need `--file`,** and never ask for confirmation. `--dry-run` prints what they would change and writes nothing; `accept --dry-run` still reads the files to hash them.
