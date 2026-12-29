@@ -18,7 +18,7 @@ For the operator, and for whoever calls scoot from a scheduler: every flag of `s
 
 `scoot run` runs the selected pipelines against one environment, one at a time. [Previewing and checking](previewing-and-checking.md) says what it reads beside `validate` and `plan`, and [Strategies](strategies.md) what each pipeline leaves in its target.
 
-- A value follows its flag after a space or after `=`: `--format json` and `--format=json` are the same.
+- A value follows its flag after a space or after `=`: `--log-format json` and `--log-format=json` are the same.
 - A flag given a value it does not take, a flag the command does not have and a flag with its value missing are usage errors: one `ERROR` line on stderr that ends "see scoot --help for usage", nothing on stdout, and exit 2.
 - A flag written with `...` takes one or more values, up to the next flag, and may be given more than once: `--select a b` and `--select a --select b` are the same.
 - It takes no argument, and no `--format`: it has no result document.
@@ -26,11 +26,13 @@ For the operator, and for whoever calls scoot from a scheduler: every flag of `s
 - **A failed pipeline run does not stop the rest.** The pipelines after it still run, and the run's outcome is `failed`.
 - **`--full-refresh`, `--reread`, `--reread-from` and `--sweep` do not go together.** Any two of them are refused before anything runs (`reread_refused` or `sweep_refused`, exit 2).
 - **`--reread` is refused, with nothing run, when an append pipeline is selected** (`reread_refused`, exit 2). The message names the pipeline to leave out with `--exclude`.
-- **`--reread-from` is refused, with nothing run, unless one pipeline is selected and it is a merge** (`reread_refused`, exit 2).
-- A value of `--reread-from` that the watermark column cannot hold, or one past where the run would start without it, fails that pipeline run (`reread_refused`, exit 1).
+- **`--reread-from` is refused, with nothing run, unless one pipeline is selected and it is a merge of a table or a query that declares a watermark** (`reread_refused`, exit 2). A merge that reads data files and a merge that declares no watermark are refused the same way.
+- A value of `--reread-from` that the watermark column cannot hold, or one past where the run would start without it, fails that pipeline run (`reread_refused`, exit 1). So does any value where the run would read every row without it, as a first run does.
 - **`--reread` and `--sweep` have no effect on a pipeline whose every run reads every row.** It runs as on any run, and one log line says so.
 - **A pipeline skipped under `--run-key` is logged as skipped,** with the run it succeeded in. A run in which every pipeline is skipped succeeds.
+- **A run that finds the state schema migrated by a newer engine, or cannot write its records, is stopped before its end** (`state_schema_newer`, `state_unwritable`). The pipeline runs before the stop stand, the closing line counts the pipelines that were not started, and the exit code is 2.
 - **SIGINT and SIGTERM stop a run.** One `WARN` line names the signal, the pipeline run in flight is recorded as interrupted with its target as it was, and the closing line says `interrupted`. [Recover from a failed or interrupted run](../how-to/recover-from-a-failed-run.md) says what to do next.
+- A code in brackets is the code of the error, or of the block or failure of a pipeline: [The codes](codes.md) has what each means and the way out.
 
 ```sh
 scoot run --select tag:nightly --run-key nightly-2026-12-29
@@ -41,8 +43,8 @@ scoot run --select tag:nightly --run-key nightly-2026-12-29
 | Code | When |
 |---|---|
 | 0 | Every selected pipeline succeeded or was skipped |
-| 1 | The run was made and at least one pipeline run failed |
-| 2 | Nothing was run: a usage error, a project that is not valid (`invalid_project`), no project (`no_project`), a variable that is not set (`missing_env_var`), an environment the project lacks (`unknown_environment`) or that cannot be connected to (`environment_unreachable`), a selector that matches nothing (`selector_matches_nothing`), an exclusion that leaves nothing (`empty_selection`), or flags refused as above |
+| 1 | The run ran to its end, and at least one pipeline run failed |
+| 2 | The run did not start, or it was stopped before its end. It does not start, and nothing is run, for a usage error, a project that is not valid (`invalid_project`), no project (`no_project`), a variable that is not set (`missing_env_var`), an environment the project lacks (`unknown_environment`) or that cannot be connected to (`environment_unreachable`), a selector that matches nothing (`selector_matches_nothing`), an exclusion that leaves nothing (`empty_selection`), flags refused as above (`reread_refused`, `sweep_refused`), or a state schema newer than this engine (`state_schema_newer`). It is stopped where a newer engine migrates the state schema while it is going (`state_schema_newer`) or scoot's records cannot be written (`state_unwritable`): the pipelines before the stop have run, and their targets are loaded. [When a run and a migration meet](scoots-records.md#when-a-run-and-a-migration-meet) has both. Or any other error: [the codes](codes.md) has each |
 | 130 | Ended by SIGINT |
 | 143 | Ended by SIGTERM |
 

@@ -17,16 +17,17 @@ For the person who writes a project's files or runs scoot: every flag of `scoot 
 | `--log-format text\|json` | `SCOOT_LOG_FORMAT`, then `text` | The form of the log lines on stderr. [What you may rely on](what-you-may-rely-on.md) names the fields of a JSON line |
 | `--log-level debug\|info\|warn\|error` | `info` | The lowest level logged. SQL statements are logged at `debug` |
 
-`scoot plan` shows what a run with the same flags would do to each target, reading metadata only. [Previewing and checking](previewing-and-checking.md) says what it reads and what it shows.
+`scoot plan` shows what a run with the same flags would do to each target. It reads metadata and no source row, with the exceptions that [Previewing and checking](previewing-and-checking.md) names: the values statement of a chunked SSAS pipeline, and the data files it must hash or compare, each fetched whole from a remote source. The same page says what a plan shows.
 
 - A value follows its flag after a space or after `=`: `--format json` and `--format=json` are the same.
 - A flag given a value it does not take, a flag the command does not have and a flag with its value missing are usage errors: one `ERROR` line on stderr that ends "see scoot --help for usage", nothing on stdout, and exit 2.
 - A flag written with `...` takes one or more values, up to the next flag, and may be given more than once: `--select a b` and `--select a --select b` are the same.
 - It takes no argument.
 - **It takes the flags of `scoot run`, and `--format` beside them,** so a plan previews the run with the same flags.
-- **Flags that `run` refuses before anything runs are refused the same way,** with the same code and exit 2: two of `--full-refresh`, `--reread`, `--reread-from` and `--sweep` together, `--reread` over an append pipeline, and `--reread-from` over more than one pipeline.
-- A value of `--reread-from` that a run would fail on blocks the pipeline in the plan (`reread_refused`, exit 1).
+- **Flags that `run` refuses before anything runs are refused the same way,** with the same code and exit 2: two of `--full-refresh`, `--reread`, `--reread-from` and `--sweep` together, `--reread` over an append pipeline, and `--reread-from` over anything but one merge of a table or a query that declares a watermark.
+- A value of `--reread-from` that a run would fail on blocks the pipeline in the plan (`reread_refused`, exit 1): one the watermark column cannot hold, one past where the run would start without it, or any value where the run would read every row without it, as a first run does.
 - The result goes to stdout. The text form is a header, a table with a row for each pipeline, the details of each pipeline marked `!` or `x`, and a closing line that counts those that would run, are blocked and are skipped, and the warnings.
+- A code in brackets is the code of the error, or of the block or failure of a pipeline: [The codes](codes.md) has what each means and the way out.
 
 ## Exit codes
 
@@ -34,7 +35,7 @@ For the person who writes a project's files or runs scoot: every flag of `scoot 
 |---|---|
 | 0 | No selected pipeline is blocked. A skipped pipeline is not a block |
 | 1 | The plan was made and at least one pipeline is blocked. With `--format json` the document is whole |
-| 2 | No plan was made: a usage error, a project that is not valid (`invalid_project`), no project (`no_project`), an environment the project lacks (`unknown_environment`) or that cannot be connected to (`environment_unreachable`), a selector that matches nothing (`selector_matches_nothing`), an exclusion that leaves nothing (`empty_selection`), or flags refused as above. Stdout is empty |
+| 2 | No plan was made: a usage error, a project that is not valid (`invalid_project`), no project (`no_project`), a variable that is not set (`missing_env_var`), an environment the project lacks (`unknown_environment`) or that cannot be connected to (`environment_unreachable`), a selector that matches nothing (`selector_matches_nothing`), an exclusion that leaves nothing (`empty_selection`), flags refused as above (`reread_refused`, `sweep_refused`), a state schema that is newer than this engine knows (`state_schema_newer`) or older than it needs (`state_schema_older`), or any other error: [the codes](codes.md) has each. Stdout is empty |
 
 ## The JSON document
 
@@ -53,7 +54,7 @@ Each pipeline has:
 |---|---|
 | `pipeline`, `source`, `source_type`, `target`, `strategy`, `group_by`, `key`, `clustered_index` | What the pipeline declares, with the target's name in full |
 | `outcome` | `would_run`, `blocked` or `skipped` |
-| `action` | What a run would do to the target, such as `create_table` or `merge`; `null` for a blocked or skipped pipeline |
+| `action` | What a run would do to the target, one of `create_table`, `insert`, `merge`, `replace_groups`, `replace_table`, `truncate_and_switch` and `discard_and_reload`; `null` for a blocked or skipped pipeline |
 | `first_run`, `creates_schema`, `grants_lost` | `true` or `false` |
 | `target_rows` | The rows the target holds, or `null` on a first run |
 | `definition` | On a first run, the columns the target would be created with, each with `column`, `type` and `nullable` |
@@ -67,7 +68,7 @@ The plan of one merge, from `scoot plan --select orders --format json`:
 
 ```json
 {
-  "project": "docs_478",
+  "project": "sales",
   "environment": "dev",
   "full_refresh": false,
   "reread": false,
@@ -81,7 +82,7 @@ The plan of one merge, from `scoot plan --select orders --format json`:
       "pipeline": "orders",
       "source": "erp",
       "source_type": "sqlserver",
-      "target": "docs478.stg.orders",
+      "target": "warehouse.stg.orders",
       "strategy": "merge",
       "group_by": [],
       "key": ["order_id"],

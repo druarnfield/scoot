@@ -221,3 +221,168 @@ func TestThePageOfCodesHasEveryCodeTheEngineDeclares(t *testing.T) {
 		t.Error(problem)
 	}
 }
+
+// A code that a page names is a row of the page of codes: a reader who meets
+// it on a page, or in a log the page describes, can look it up. A page names
+// a code in one of three ways, and a word written another way is not held.
+
+// codesInBrackets is brackets that hold nothing but words in code marks,
+// with "exit 2" after them or not: "(`reread_refused` or `sweep_refused`,
+// exit 2)". They name codes where every word has an underscore, which a
+// type's name or an outcome has not.
+var codesInBrackets = regexp.MustCompile("\\(((?:`[a-z_]+`(?:, or | or | and |, )?)+)(?:,? exit \\d+)?\\)")
+
+// codeAfterItsVerb is a code that follows what scoot does with it: "fails
+// with `lock_timeout`", "the warning `undeclared_type`".
+var codeAfterItsVerb = regexp.MustCompile("\\b(?:(?:fail|fails|failed|stop|stops|stopped|block|blocks|blocked|warn|warns|refuse|refuses|refused) with|code|warning|error|block|check) `([a-z]+(?:_[a-z]+)+)`")
+
+// notCodes are words that stand where a code would and are none.
+var notCodes = map[string]string{
+	"sp_getapplock": "the procedure of SQL Server that takes a lock",
+}
+
+// codesNamedOn are the codes a page names, in the order it names them.
+func codesNamedOn(text string) []string {
+	var named []string
+	for _, m := range codesInBrackets.FindAllStringSubmatch(text, -1) {
+		var words []string
+		for _, w := range codeSpan.FindAllStringSubmatch(m[1], -1) {
+			words = append(words, w[1])
+		}
+		if slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(w, "_") }) {
+			continue
+		}
+		named = append(named, words...)
+	}
+	for _, m := range codeAfterItsVerb.FindAllStringSubmatch(text, -1) {
+		named = append(named, m[1])
+	}
+	return slices.DeleteFunc(named, func(w string) bool { return notCodes[w] != "" })
+}
+
+// codesNamedProblems is each code a page names that the page of codes, whose
+// text is given, has no row for.
+func codesNamedProblems(page, text, codes string) []string {
+	rows := map[string]bool{}
+	for _, line := range strings.Split(codes, "\n") {
+		if m := codeRow.FindStringSubmatch(line); m != nil {
+			rows[m[1]] = true
+		}
+	}
+	var problems []string
+	for _, code := range codesNamedOn(text) {
+		if problem := page + ": names the code `" + code + "`, and the page of codes has no row for it"; !rows[code] && !slices.Contains(problems, problem) {
+			problems = append(problems, problem)
+		}
+	}
+	return problems
+}
+
+func TestCodesNamedRuleFindsACodeThePageOfCodesLacks(t *testing.T) {
+	codes := "| `reread_refused` | error | A reread is refused. | [A reread](reread.md) |\n" +
+		"| `lock_timeout` | failure | It waited too long. | [Connections](c.md) |\n"
+	for _, c := range []struct {
+		name, text string
+		want       []string
+	}{
+		{"a code with its row, in brackets", "It is refused (`reread_refused`, exit 2).", nil},
+		{"a code in brackets with no row", "It is refused (`sweep_refused`).", []string{"p: names the code `sweep_refused`, and the page of codes has no row for it"}},
+		{"two codes in brackets, one with no row", "Refused (`reread_refused` or `sweep_refused`, exit 2).", []string{"p: names the code `sweep_refused`, and the page of codes has no row for it"}},
+		{"a code after its verb", "The run fails with `lock_timeout`, and stops with `state_unwritable`.", []string{"p: names the code `state_unwritable`, and the page of codes has no row for it"}},
+		{"a code after its kind", "It gives the warning `undeclared_type`.", []string{"p: names the code `undeclared_type`, and the page of codes has no row for it"}},
+		{"a code named twice is one problem", "(`gone_code`) and (`gone_code`)", []string{"p: names the code `gone_code`, and the page of codes has no row for it"}},
+		{"words in brackets that are no codes", "The types (`nvarchar`, `nchar`), the outcomes (`succeeded`, `failed`) and a key (`etag`).", nil},
+		{"a key in running text", "Set `lock_wait_seconds`, and group with `group_by`.", nil},
+		{"a word known to be no code", "It takes a lock (`sp_getapplock`).", nil},
+	} {
+		if got := codesNamedProblems("p", c.text, codes); !slices.Equal(got, c.want) {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// Every code a page of the four folders names is a row of the page of codes.
+func TestEveryCodeAPageNamesIsOnThePageOfCodes(t *testing.T) {
+	codes := readDoc(t, codesPage)
+	named := 0
+	for _, page := range modePages(t) {
+		text := readDoc(t, page)
+		named += len(codesNamedOn(text))
+		for _, problem := range codesNamedProblems(page, text, codes) {
+			t.Error(problem)
+		}
+	}
+	if named < 100 {
+		t.Errorf("the pages name %d codes in the ways this test reads: the patterns no longer read them", named)
+	}
+}
+
+// rowOf is the meaning and the way out of a code's row on the page of codes,
+// or two empty texts where the page has no such row.
+func rowOf(text, code, kind string) (meaning, wayOut string) {
+	for _, line := range strings.Split(text, "\n") {
+		if m := codeRow.FindStringSubmatch(line); m != nil && m[1] == code && m[2] == kind {
+			return m[3], m[4]
+		}
+	}
+	return "", ""
+}
+
+// A code that more than one command gives names each of them: a reader with
+// the code from `scoot files` is not told of `scoot status --history` alone.
+// And a row says the kind the code has where it is met: a refusal that stops
+// the whole run is on the row of the error, not of the block.
+func TestThePageOfCodesGivesACodeItsWholeMeaning(t *testing.T) {
+	text := readDoc(t, codesPage)
+	for _, c := range []struct {
+		code, kind string
+		has, lacks []string
+	}{
+		{"unknown_pipeline", "error", []string{"`scoot status --history`", "`scoot preview`", "`scoot suggest`", "`scoot files`"}, nil},
+		{"files_refused", "error", []string{"reads no data files", "picks no file", "no list", "cannot be read"}, nil},
+		{"preview_refused", "error", []string{"`--file`"}, nil},
+		{"state_schema_newer", "error", []string{"`plan`", "`status`", "`scoot files`"}, nil},
+		{"state_schema_older", "error", []string{"`plan`", "`status`", "`scoot files`"}, []string{"`plan`, `status` or `scoot files accept`"}},
+		{"state_schema", "check", []string{"newer than this engine", "could not be read", "older"}, nil},
+		{"reread_refused", "block", nil, []string{"reads data files"}},
+		{"reread_refused", "error", []string{"reads data files", "declares no watermark"}, nil},
+		{"extract_failed", "failure", []string{"block"}, nil},
+		{"files_fetched", "event", []string{"`s3`"}, nil},
+		{"ca_bundle", "check", []string{"PEM"}, nil},
+		{"temp_dir", "check", []string{"`/tmp/scoot`"}, nil},
+		{"lock_timeout", "failure", []string{"another session"}, []string{"which another run's swap held"}},
+	} {
+		meaning, wayOut := rowOf(text, c.code, c.kind)
+		if meaning == "" {
+			t.Errorf("`%s` (%s) has no row", c.code, c.kind)
+			continue
+		}
+		for _, want := range c.has {
+			if !strings.Contains(meaning+" | "+wayOut, want) {
+				t.Errorf("the row of `%s` (%s) does not have %q", c.code, c.kind, want)
+			}
+		}
+		for _, not := range c.lacks {
+			if strings.Contains(meaning, not) {
+				t.Errorf("the row of `%s` (%s) says %q", c.code, c.kind, not)
+			}
+		}
+	}
+}
+
+// The contract of codes is the six sets that What you may rely on names
+// (ruling 23): the page of codes names the same six and promises no more.
+func TestThePageOfCodesPromisesTheSixSetsOfCodes(t *testing.T) {
+	text := readDoc(t, codesPage)
+	relied := readDoc(t, "docs/reference/what-you-may-rely-on.md")
+	const sets = "block, skip, warning, action, error and check codes"
+	if !strings.Contains(relied, sets) {
+		t.Fatalf("What you may rely on no longer names the sets as %q: this test holds the page of codes to those words", sets)
+	}
+	if !strings.Contains(text, sets) {
+		t.Errorf("the page of codes does not name the sets that are a contract as What you may rely on does: %q", sets)
+	}
+	if strings.Contains(text, "The codes are a contract") {
+		t.Errorf("the page of codes says \"The codes are a contract\" of all eleven kinds, and only six sets are one")
+	}
+}
