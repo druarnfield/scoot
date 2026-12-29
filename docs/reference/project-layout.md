@@ -5,7 +5,7 @@ For the person who writes a project's files: which files a project has, how they
 | File | Its page |
 |---|---|
 | `scoot_project.yaml` | [The project file](project-file.md) |
-| `sources/<name>.yaml` | [Oracle](oracle-source.md), [SQL Server](sqlserver-source.md), [SSAS](ssas-source.md), [`local`, `sftp`, `ftp` and `s3`](../authoring.md#files) |
+| `sources/<name>.yaml` | [Oracle](oracle-source.md), [SQL Server](sqlserver-source.md), [SSAS](ssas-source.md), [`local`, `sftp`, `ftp` and `s3`](data-files.md) |
 | `pipelines/**/<name>.yaml` | [The pipeline file](pipeline-file.md) |
 
 ```
@@ -19,4 +19,4 @@ A pipeline's or source's name is its file's base name, matching `[a-z][a-z0-9_]*
 
 ## A source file
 
-`type` is `oracle`, `sqlserver`, `ssas` (see [SSAS](ssas-source.md)), or `local`, `sftp`, `ftp` or `s3`, a place where data files live (see [Files](../authoring.md#files)); a source has one connection, the same in every environment.
+`type` is `oracle`, `sqlserver`, `ssas` (see [SSAS](ssas-source.md)), or `local`, `sftp`, `ftp` or `s3`, a place where data files live (see [Files](data-files.md)); a source has one connection, the same in every environment.

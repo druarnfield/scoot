@@ -81,7 +81,7 @@ The packages and guide sections that are this ticket's, and the slots it fills. 
 ## Acceptance criteria
 
 - [ ] ...
-- [ ] The authoring or operations guide gains the lines for every key or command this ticket adds
+- [ ] The reference pages or the operations guide gain the lines for every key or command this ticket adds
 - [ ] For a ticket that writes to a target: its stage points are in the crash suite, with a process killed at each
 - [ ] For a ticket that adds a kind of source or file: the guide's "what is tested" says what was run against the real thing and what against a stand-in
 

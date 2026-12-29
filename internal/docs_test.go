@@ -185,13 +185,13 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 // Documents link to each other by relative path; a link must land.
 func TestReadmePointsAtTheDocs(t *testing.T) {
 	readme := readDoc(t, "README.md")
-	for _, doc := range []string{"docs/authoring.md", "docs/operations.md", "docs/airflow.md", "GLOSSARY.md"} {
+	for _, doc := range []string{"docs/README.md", "docs/operations.md", "docs/airflow.md", "GLOSSARY.md"} {
 		if !strings.Contains(readme, "]("+doc+")") {
 			t.Errorf("README.md does not link %s", doc)
 		}
 	}
 	link := regexp.MustCompile(`\]\(([^)#]+)(?:#[^)]*)?\)`)
-	for _, file := range []string{"README.md", "docs/authoring.md", "docs/operations.md", "docs/airflow.md"} {
+	for _, file := range []string{"README.md", "docs/operations.md", "docs/airflow.md"} {
 		dir := filepath.Dir(file)
 		for _, m := range link.FindAllStringSubmatch(readDoc(t, file), -1) {
 			target := m[1]
@@ -220,8 +220,8 @@ func TestReadmeUsesGlossaryTerms(t *testing.T) {
 	}
 }
 
-// The SSAS source (spec #123, section 16 and every place it says the authoring
-// docs state something; ticket #150).
+// The SSAS source (spec #123, section 16 and every place it says the docs for
+// an author state something; ticket #150).
 func TestDocsCoverTheSSASSource(t *testing.T) {
 	cases := []struct {
 		file  string

@@ -1,6 +1,6 @@
 # Merge on a large target
 
-For the contributor who changes how a merge works, or the advice about it. It says what a merge into ten million rows takes beside `full`, what the indexes at the target and at the source are worth, and how to measure again. [What a sweep takes](#a-sweep-of-ten-million-rows) on such a target is here too. The authoring guide's advice [on merge](../explanation/choosing-a-strategy.md#when-merge-is-worth-it-and-which-indexes-to-have) and [on a sweep](../explanation/choosing-a-strategy.md#when-a-sweep-is-worth-it-and-which-index-serves-it) rests on these figures: change them together (#299, #331, #368).
+For the contributor who changes how a merge works, or the advice about it. It says what a merge into ten million rows takes beside `full`, what the indexes at the target and at the source are worth, and how to measure again. [What a sweep takes](#a-sweep-of-ten-million-rows) on such a target is here too. The advice to an author [on merge](../explanation/choosing-a-strategy.md#when-merge-is-worth-it-and-which-indexes-to-have) and [on a sweep](../explanation/choosing-a-strategy.md#when-a-sweep-is-worth-it-and-which-index-serves-it) rests on these figures: change them together (#299, #331, #368).
 
 ## What the figures say
 
