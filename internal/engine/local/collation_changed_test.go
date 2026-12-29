@@ -289,7 +289,7 @@ func TestACollationChangedDoesNotStopARunThatReplacesTheTable(t *testing.T) {
 // before differs from it. The query of the how-to page for a collation changed
 // by hand writes the statement for each, and they put the table right in one
 // go (#310).
-func TestTheAuthoringGuidesQueryPutsEveryChangedCollationRight(t *testing.T) {
+func TestTheHowToPagesQueryPutsEveryChangedCollationRight(t *testing.T) {
 	t.Parallel()
 	guide, err := os.ReadFile("../../../docs/how-to/repair-a-collation-changed-by-hand.md")
 	if err != nil {
