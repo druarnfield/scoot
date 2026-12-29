@@ -10,15 +10,23 @@
 # The list is of what may skip, so that a path nobody thought of starts the
 # full run. A file under a testdata/ is not a document, wherever it is, nor is
 # one a build, a script or a release reads: LICENSE, NOTICE,
-# internal/xmla/ATTRIBUTION.md, scripts/agents/prompt-implementer.md. A file
-# moved off the list or onto it counts under both its names.
+# internal/xmla/ATTRIBUTION.md, scripts/agents/prompt-implementer.md. Nor is
+# a page a database test reads: docs/tutorials/, whose page and project the
+# tutorial's run test runs (internal/engine/local/tutorial_test.go), and
+# docs/how-to/repair-a-collation-changed-by-hand.md, whose statements
+# internal/engine/local/collation_changed_test.go runs. A file moved off the
+# list or onto it counts under both its names.
 set -euo pipefail
-[ $# -eq 1 ] || { sed -n '2,14p' "$0"; exit 2; }
+[ $# -eq 1 ] || { sed -n '2,18p' "$0"; exit 2; }
 
 paths=$(git diff --name-only --no-renames "$1...HEAD")
 if [ -z "$paths" ]; then
   echo false
-elif grep -qE -e '(^|/)testdata/' <<<"$paths"; then
+elif grep -qE \
+  -e '(^|/)testdata/' \
+  -e '^docs/tutorials/' \
+  -e '^docs/how-to/repair-a-collation-changed-by-hand\.md$' \
+  <<<"$paths"; then
   echo false
 elif grep -qvE \
   -e '^docs/' \

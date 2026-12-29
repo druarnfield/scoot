@@ -42,9 +42,17 @@ It is semver, and the git tag is it with a `v` in front.
 - A new DuckDB, a moved go-ora or a new go-mssqldb is a **minor** release, after the full suite and the hand-run dev-server suite. Dependabot leaves those three alone; they move by hand, one at a time.
 - A new builder or runtime base, a Go patch or any other module is a **patch** release.
 
+A release sets the version in the tutorial too, in the commit that is tagged. [The tutorial](../tutorials/load-your-first-csv-file.md) runs scoot from the image of one version, and it has that version in three places:
+
+- the image tag in step 4 of the page, `ghcr.io/druarnfield/scoot:X.Y.Z`;
+- the line `scoot X.Y.Z` that the page shows `scoot --version` printing;
+- `engine:` in `docs/tutorials/first-csv-file/scoot_project.yaml`, and in the copy of that file on the page.
+
+`TestTutorialPageProjectAndImageAreOneVersion` holds the three to each other, and nothing holds them to the release: a tutorial left at an older version passes every test. The same commit removes the line near the top of the page that says its version isn't released yet.
+
 ## Cutting a release
 
-1. Pick the version, by the rules above.
+1. Pick the version, by the rules above, and [set it in the tutorial](#the-version).
 2. Run the hand-run dev-server suite (spec, "Testing Decisions"). CI does not run it. No pipeline has been run from the Windows binary against the dev servers, and [what is tested](../reference/what-is-tested.md#the-windows-binary) says its Oracle read is untested on Windows: if a Windows machine that reaches them turns up, run one pipeline from Oracle and one from SQL Server there before the tag, and change that sentence.
 3. **Close the migration**, if this is the first release to hold one: [its checksum is recorded](#closing-a-migration) before the tag, and [the text for its release notes](#what-the-release-notes-say-of-a-migration) is ready.
 4. If the workflow or the build has changed since the last release, or a migration is new in this one, make a rehearsal first ([below](#a-rehearsal)).
