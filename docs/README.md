@@ -12,6 +12,7 @@ For anyone who writes a scoot project or runs one: the pages there are, by what 
 ## Reference
 
 - [How a column's values are written](reference/column-values.md): the keys that say how a number, a date or a yes or no is written in a CSV file or a workbook, and the report of the values that do not fit.
+- [The codes](reference/codes.md): every code scoot gives in a log, a plan, `status` or `doctor`, with what it means and where the way out is.
 - [CSV files](reference/csv-files.md): how a CSV file is split into records and fields, what a column of each type takes, and which files fail.
 - [A pipeline that reads data files](reference/data-files.md): the keys of a pipeline file that reads data files, and the page that describes each.
 - [Drafting a workbook's declaration](reference/drafting-a-workbook.md): what `scoot suggest` drafts, what it most often gets wrong, and the flags that say where the table is.
