@@ -105,12 +105,12 @@ A statement that stands inside a sentence about something else stays in its sent
 | Load a workbook | not yet run |
 | [Load an encrypted workbook](../how-to/load-an-encrypted-workbook.md) | not yet run |
 | Read data files from SFTP, FTP or S3 | not yet run |
-| Load only changed rows with a merge past a watermark | not yet run |
-| [Find and load the rows a merge missed](../how-to/find-and-load-the-rows-a-merge-missed.md) | not yet run |
-| [Recover from a failed or interrupted run](../how-to/recover-from-a-failed-run.md) | not yet run |
+| [Load only changed rows](../how-to/load-only-changed-rows.md) | Followed in full on 29 December 2026, from the dev server `mssql` into `target` |
+| [Find and load the rows a merge missed](../how-to/find-and-load-the-rows-a-merge-missed.md) | Followed in full on 29 December 2026, from the dev server `oracle` into `target`. Not run: a reread for a damaged record or for a key written in another way |
+| [Recover from a failed or interrupted run](../how-to/recover-from-a-failed-run.md) | Run on 29 December 2026, from the dev servers `mssql` and `oracle` into `target`: a run that failed on a refused login, a run stopped by SIGINT, and the retry of each under its run key. Not run: Windows, a lock held, `outcome_unknown`, a leftover load table |
 | [Get past a broken or changed data file](../how-to/get-past-a-broken-or-changed-data-file.md) | not yet run |
-| [Find out why a pipeline began to fail](../how-to/find-out-why-a-pipeline-began-to-fail.md) | not yet run |
-| [Repair a collation changed by hand](../how-to/repair-a-collation-changed-by-hand.md) | not yet run |
+| [Find out why a pipeline began to fail](../how-to/find-out-why-a-pipeline-began-to-fail.md) | Followed in full on 29 December 2026, from the dev server `oracle` into `target`, but for a fingerprint that an older engine did not record |
+| [Repair a collation changed by hand](../how-to/repair-a-collation-changed-by-hand.md) | Followed in full on 29 December 2026, from the dev server `oracle` into `target` |
 | Read an SSAS model in chunks | not yet run |
 | [Upgrade scoot](../how-to/upgrade-scoot.md) | not yet run |
 | [Call scoot from Airflow](../how-to/call-scoot-from-airflow.md) | not yet run |
