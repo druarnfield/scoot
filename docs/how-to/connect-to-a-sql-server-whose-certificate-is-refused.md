@@ -141,7 +141,7 @@ FAILED   source_connects aw_sqlserver: could not connect to the SQL Server at er
 
 ## Trust a certificate without checking it
 
-`trust_server_certificate: true` accepts any certificate. The session is still encrypted, but nothing proves which server is at the other end. It is the way to reach a server that presents SQL Server's self-signed fallback certificate:
+`trust_server_certificate: true` accepts any certificate. The session is still encrypted, but nothing proves which server is at the other end. It is the way to reach a server that presents SQL Server's self-signed fallback certificate, and on a source it goes at the top of the source's file:
 
 ```yaml
 # part of an environment
