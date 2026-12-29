@@ -77,7 +77,7 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 			"SQL Server encryption": {"SQL Server connections are encrypted by default"},
 		}},
 		{"docs/how-to/find-and-load-the-rows-a-merge-missed.md", map[string][]string{
-			"most is read again": {"the sweep reads most of the source again: 149,250 of the 150,000 rows", "not a warning", "unless the target must keep rows the source has purged"},
+			"most is read again": {"the sweep reads most of the source again: 31,394 of the 31,463 rows", "not a warning", "unless the target must keep rows the source has purged"},
 		}},
 		{"docs/how-to/connect-to-a-sql-server-whose-certificate-is-refused.md", map[string][]string{
 			"CA bundle":           {"SSL_CERT_FILE", "65532"},

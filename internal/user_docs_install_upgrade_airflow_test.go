@@ -24,31 +24,31 @@ var (
 	// A sentence ends at a full stop, a question mark or an exclamation mark
 	// that a space or the end of the text follows, with any closing quote,
 	// bracket or emphasis between.
-	sentenceEnd = regexp.MustCompile(`[.?!][)"'*_\]]*(\s|$)`)
-	linkTarget  = regexp.MustCompile(`\]\([^)]*\)`)
-	listItem    = regexp.MustCompile(`^\s*(?:[-*]|\d+\.) `)
+	sentenceCloses = regexp.MustCompile(`[.?!][)"'*_\]]*(\s|$)`)
+	linkTarget     = regexp.MustCompile(`\]\([^)]*\)`)
+	listItem       = regexp.MustCompile(`^\s*(?:[-*]|\d+\.) `)
 )
 
-// docSentences is how many sentences a paragraph or a step has. What stands
+// countSentences is how many sentences a paragraph or a step has. What stands
 // in code and where a link leads are no part of a sentence, and a text that
 // ends with no full stop, as a line that ends in a colon, is one more.
-func docSentences(text string) int {
+func countSentences(text string) int {
 	text = strings.TrimSpace(linkTarget.ReplaceAllString(inlineCode.ReplaceAllString(text, "``"), "]"))
 	if text == "" {
 		return 0
 	}
-	n := len(sentenceEnd.FindAllString(text, -1))
-	if !sentenceEnd.MatchString(text[max(0, len(text)-4):]) {
+	n := len(sentenceCloses.FindAllString(text, -1))
+	if !sentenceCloses.MatchString(text[max(0, len(text)-4):]) {
 		n++
 	}
 	return n
 }
 
-// docLongParagraphs are the paragraphs and the steps of a page that have
+// longParagraphsAndSteps are the paragraphs and the steps of a page that have
 // more than three sentences (spec #458, section 8). A step is an item of a
 // list; a paragraph under a step, parted from it by an empty line, is a
 // paragraph of its own. Headings, tables and code are neither.
-func docLongParagraphs(page, text string) []string {
+func longParagraphsAndSteps(page, text string) []string {
 	var problems []string
 	blocks, isCode := docParagraphs(text)
 	for n, block := range blocks {
@@ -65,7 +65,7 @@ func docLongParagraphs(page, text string) []string {
 			}
 		}
 		for _, part := range parts {
-			if got := docSentences(part); got > 3 {
+			if got := countSentences(part); got > 3 {
 				problems = append(problems, page+": "+strconv.Itoa(got)+" sentences in one paragraph or step, and three is the most: "+strconv.Quote(firstWords(part)))
 			}
 		}
@@ -98,7 +98,7 @@ func TestDocsSentenceRuleFindsALongParagraphAndALongStep(t *testing.T) {
 		{"code, a table and a heading", "```\nOne. Two. Three. Four.\n```\n\n| One. Two. Three. Four. |\n\n## One. Two. Three. Four.", 0},
 		{"code in a sentence", "Run `a. b. c. d.` now.", 0},
 	} {
-		if got := docLongParagraphs("page.md", c.text); len(got) != c.problems {
+		if got := longParagraphsAndSteps("page.md", c.text); len(got) != c.problems {
 			t.Errorf("%s: %d problems, want %d: %v", c.name, len(got), c.problems, got)
 		}
 	}
@@ -107,7 +107,7 @@ func TestDocsSentenceRuleFindsALongParagraphAndALongStep(t *testing.T) {
 // No paragraph and no step of the three pages is over three sentences.
 func TestInstallUpgradeAndAirflowPagesHaveNoLongParagraph(t *testing.T) {
 	for _, page := range installUpgradeAirflowPages {
-		for _, problem := range docLongParagraphs(page, readDoc(t, page)) {
+		for _, problem := range longParagraphsAndSteps(page, readDoc(t, page)) {
 			t.Error(problem)
 		}
 	}
@@ -124,7 +124,7 @@ func TestInstallUpgradeAndAirflowPagesOpenWithWhatTheReaderNeeds(t *testing.T) {
 		}
 		opening := strings.Join(blocks[1], " ")
 		first, _, _ := strings.Cut(opening, " Words in **bold**")
-		if got := docSentences(first); got != 1 {
+		if got := countSentences(first); got != 1 {
 			t.Errorf("%s: the opening has %d sentences before the line about the glossary, and not one: %q", page, got, first)
 		}
 		if needs := blocks[2][0]; !strings.HasPrefix(needs, "You'll need") {
