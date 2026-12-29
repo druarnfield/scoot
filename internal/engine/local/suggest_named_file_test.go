@@ -106,6 +106,14 @@ func TestSuggestRefusesAWorkbookWhoseNameNoPatternCanSpell(t *testing.T) {
 	refusedAs(t, err, engine.CodeSuggestRefused, `sales-\xff.xlsx" is not UTF-8`, "rename the file")
 }
 
+// A pipeline's name holds no dot, so an argument with one is a path, and the
+// refusal says so to whoever meant a pipeline.
+func TestSuggestSaysThatAnArgumentWithADotIsNoPipelinesName(t *testing.T) {
+	t.Parallel()
+	_, err := suggester(nil).Suggest(context.Background(), engine.SuggestRequest{Of: "orders.eu"})
+	refusedAs(t, err, engine.CodeSuggestRefused, "orders.eu is not a workbook", "a pipeline's name holds no dot")
+}
+
 func refusedAs(t *testing.T, err error, code engine.ErrorCode, says ...string) {
 	t.Helper()
 	engErr, ok := err.(*engine.Error)
