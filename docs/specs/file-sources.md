@@ -448,7 +448,7 @@ A pipeline reads one **sheet table** from each sheet it picks. `excel:` says whi
 | `every_row_has` | Compulsory. The columns every row of data holds |
 | `drop_rows` | A list of texts. A row with a cell that reads like one is dropped |
 | `ends_at` | A text. The row that holds it, and all below, are not read. Not found: the run fails |
-| `ends_at_blank_row` | `true`: the first blank row ends the table |
+| `ends_at_blank_row` | `true`: the table ends at the first blank row below a row of data, a row where every listed column is blank: a note in another column does not keep the table going |
 | `null_words` | A list. It takes Excel's errors too: `"#N/A"` |
 | `decimal_mark`, `thousands_mark`, `negative`, `symbols`, `formats`, `short_date` | Section 7, once for the pipeline |
 
@@ -471,7 +471,7 @@ A pipeline reads one **sheet table** from each sheet it picks. `excel:` says whi
 |---|---|
 | `fill_down: true` | A blank cell takes the value above it. A new value in a column clears those filled down to its right |
 | `heading_in: <column>`, with `like:` | The section heading above a block of rows: a row whose only text sits in that column and reads like the pattern. Its text is the column's value for every row under it. With no `like`, every row with text in that one cell alone is a heading, a row of data that lost its other cells too: it is counted as one, and `every_row_has` is never asked of it |
-| `right_of: "<label>"` | The value in the cell beside a label above the table |
+| `right_of: "<label>"` | The value of the first filled cell to the right of a label above the table, in the label's row |
 
 **Cells**
 
