@@ -2,12 +2,16 @@
 # Tests scripts/adventure-works-dataset.sh with made-up tables and made-up
 # servers: what it makes of Microsoft's files, that a second run changes
 # nothing, what it sends to each server from nothing and when the server is
-# loaded already, and that no address or password is printed or put on a
-# command line. curl, uv, docker and ssh are stand-ins here, so it needs no
+# loaded already, that a failed restore leaves no backup on the server, and
+# that no address, account or password is printed, put on a command line or
+# written to a file. curl, uv, docker and ssh are stand-ins here, so it needs no
 # network and no server: files.py, the restore and the loads themselves are
 # proved by running the script (docs/maintainers/the-dataset.md).
 # Run: scripts/adventure-works-dataset_test.sh
 set -uo pipefail
+# Nothing here reads the terminal: a call that reads what is not its own finds
+# nothing, and the one case that needs a line gives it.
+exec </dev/null
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 fails=0
 check() { # check DESCRIPTION GOT WANT
@@ -17,7 +21,9 @@ T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 
 # The scripts, with a table list of two made-up tables in Microsoft's form.
-mkdir -p "$T/scripts" "$T/served" "$T/bin" "$T/home/dev-servers"
+# $T/tmp is where the script makes its temporary files, and $T/witness where
+# the stand-ins write what they saw.
+mkdir -p "$T/scripts" "$T/served" "$T/bin" "$T/home/dev-servers" "$T/tmp" "$T/witness"
 cp "$root/scripts/adventure-works-dataset.sh" "$root/scripts/adventure-works-extract.sh" \
   "$root/scripts/dev-servers-sql.sh" "$root/scripts/dev-servers-harness.sh" "$T/scripts/"
 cp -R "$root/scripts/adventure-works" "$T/scripts/"
@@ -87,26 +93,53 @@ case "$*" in
   *sqlcmd*)
     echo "a line the image prints first" >&2
     sent=$(cat); printf '%s\n' "$sent" >>"$T/sent"
-    case $sent in *RESTORE*) echo "orders 3" >"$T/mssql" ;; *) cat "$T/mssql" ;; esac ;;
+    case $sent in
+      *RESTORE*)
+        [ -e "$T/restore-fails" ] && { echo "Msg 3201, Level 16: Cannot open the backup device of 192.0.2.12."; exit 1; }
+        echo "RESTORE DATABASE successfully processed 3 pages."; echo "orders 3" >"$T/mssql" ;;
+      *) cat "$T/mssql" ;;
+    esac ;;
   *sqlplus*)
     sent=$(cat); printf '%s\n' "$sent" | grep -v '^connect ' >>"$T/sent"
     [ -e "$T/oracle-down" ] && { echo "ORA-12514: no service at host 192.0.2.3"; exit 1; }
     case $sent in *count*) cat "$T/oracle" ;; esac ;;
   *sqlldr*)
+    [ -e "$T/sqlldr-fails" ] && { echo "SQL*Loader-704: no listener at 192.0.2.3 for system/oracle-secret"; exit 1; }
     for name; do
       case $name in sales_order_header) echo "sales_order_header 3" >>"$T/oracle" ;; product) echo "product 1" >>"$T/oracle" ;; esac
     done ;;
 esac
 E
+# ssh keeps what it was given to read its configuration from in $T/witness:
+# whether that was a pipe, and its text. While it runs it lists the files that
+# hold something of the servers. The call that deletes keeps its standard
+# input. With $T/ssh-down it fails as an ssh that reaches no server does.
 cat >"$T/bin/ssh" <<'E'
 #!/usr/bin/env bash
 echo "ssh $*" >>"$T/calls"
-while [ $# -gt 0 ]; do [ "$1" = -F ] && cp "$2" "$T/ssh_config"; shift; done
-cat >/dev/null
+all=$*
+while [ $# -gt 0 ]; do
+  if [ "$1" = -F ]; then
+    if [ -p "$2" ]; then echo "a pipe"; else echo "not a pipe"; fi >>"$T/witness/ssh-config-is"
+    cat "$2" >"$T/witness/ssh-config"
+  fi
+  shift
+done
+holding >>"$T/witness/files-holding"
+[ -e "$T/ssh-down" ] && { echo "made-up-admin@192.0.2.12: Permission denied (publickey)." >&2; exit 255; }
+case $all in *" rm "*) cat >"$T/witness/rm-stdin" ;; *) cat >/dev/null ;; esac
 E
 chmod +x "$T"/bin/*
-export T
-run() { HOME="$T/home" PATH="$T/bin:$PATH" "$T/scripts/adventure-works-dataset.sh" "$@"; }
+secrets='192\.0\.2\.\|made-up-admin\|secret'
+# The files that hold an address, the account or a password, but for the
+# test's own: the made-up connection.env, the stand-ins and what they saw.
+holding() {
+  find "$T" -type f ! -path "$T/home/dev-servers/connection.env" ! -path "$T/bin/*" ! -path "$T/witness/*" \
+    -exec grep -l "$secrets" {} +
+}
+export T secrets
+export -f holding
+run() { HOME="$T/home" TMPDIR="$T/tmp" PATH="$T/bin:$PATH" "$T/scripts/adventure-works-dataset.sh" "$@"; }
 calls() { grep -c "^$1" "$T/calls" 2>/dev/null || true; }
 
 # --- files
@@ -153,21 +186,56 @@ run "$T/data" target >/dev/null 2>&1; check "a step that is not one of the three
 # --- mssql
 : >"$T/calls"; : >"$T/sent"
 echo absent >"$T/mssql"
-out=$(run "$T/data" mssql 2>&1); check "mssql from nothing: the step succeeds" $? 0
+out=$(run "$T/data" mssql 2>&1 <<<"a line on the script's standard input"); check "mssql from nothing: the step succeeds" $? 0
 check "it says what it restored" "$out" "mssql: restored the database AdventureWorks2022, with its 3 sales orders"
 check "the backup is fetched against its SHA-256" "$(cat "$T/data/microsoft/AdventureWorks2022.bak")" "a backup"
 check "it goes to the server over ssh, and is deleted there after the restore" "$(grep '^ssh' "$T/calls" | sed 's|-F [^ ]*|-F FILE|')" \
   'ssh -F FILE mssql cat > /tmp/AdventureWorks2022.bak && chmod 644 /tmp/AdventureWorks2022.bak
 ssh -F FILE mssql rm -f /tmp/AdventureWorks2022.bak'
-check "ssh reads the address and the account from a file" "$(sed -n '1,3p' "$T/ssh_config")" 'Host mssql
+check "ssh reads the address and the account from a pipe, both times" "$(cat "$T/witness/ssh-config-is")" 'a pipe
+a pipe'
+check "which gives it the address and the account, and has the host key kept by a hash of the address" "$(cat "$T/witness/ssh-config")" 'Host mssql
   HostName 192.0.2.12
-  User made-up-admin'
+  User made-up-admin
+  BatchMode yes
+  StrictHostKeyChecking accept-new
+  HashKnownHosts yes
+  LogLevel ERROR'
+check "no file holds an address, the account or a password while ssh runs" "$(cat "$T/witness/files-holding")" ""
+check "nor once the script has ended" "$(holding)" ""
+check "the call that deletes is given an empty standard input, and not the script's" "$(cat "$T/witness/rm-stdin")" ""
+check "the restore's output is not printed when it succeeds" "$(grep -c 'successfully processed' <<<"$out")" 0
 check "the server is told to restore it" "$(grep -c "RESTORE DATABASE AdventureWorks2022 FROM DISK = N''/tmp/AdventureWorks2022.bak''" "$T/sent")" 1
 
 : >"$T/calls"; : >"$T/sent"
 out=$(run "$T/data" mssql 2>&1)
 check "a second run says the database is there" "$out" "mssql: the database AdventureWorks2022 is already there, with its 3 sales orders"
 check "and fetches, sends and restores nothing" "$(calls curl)$(calls ssh)$(grep -c RESTORE "$T/sent")" "000"
+
+# A restore that fails: what the server said is printed, and the backup is
+# deleted from the server all the same.
+: >"$T/calls"; : >"$T/sent"
+echo absent >"$T/mssql"; touch "$T/restore-fails"
+out=$(run "$T/data" mssql 2>&1); check "a restore that fails stops the script" $? 1
+check "with what the server said, and its address not in it" "$out" 'mssql: the server refused what it was sent, or did not answer:
+a line the image prints first
+Msg 3201, Level 16: Cannot open the backup device of mssql.'
+check "and the backup is deleted from the server all the same" "$(grep '^ssh' "$T/calls" | sed 's|-F [^ ]*|-F FILE|')" \
+  'ssh -F FILE mssql cat > /tmp/AdventureWorks2022.bak && chmod 644 /tmp/AdventureWorks2022.bak
+ssh -F FILE mssql rm -f /tmp/AdventureWorks2022.bak'
+rm "$T/restore-fails"
+
+# An ssh that reaches no server: what it prints goes through the harness.
+: >"$T/calls"; : >"$T/sent"; : >"$T/witness/files-holding"
+touch "$T/ssh-down"
+out=$(run "$T/data" mssql 2>&1); check "an ssh that reaches no server stops the script" $? 1
+check "and what ssh printed has the server's name for its address, and no account" "$out" \
+  '(hidden)@mssql: Permission denied (publickey).
+mssql: the backup did not reach the server'
+check "nothing is restored" "$(grep -c RESTORE "$T/sent")" 0
+check "and no file holds an address, the account or a password" "$(cat "$T/witness/files-holding"; holding)" ""
+rm "$T/ssh-down"
+echo "orders 3" >"$T/mssql"
 
 # --- oracle
 : >"$T/calls"; : >"$T/sent"
@@ -199,13 +267,20 @@ check "and its address is not in what is printed" "$out" 'oracle: the server ref
 ORA-12514: no service at host oracle'
 rm "$T/oracle-down"
 
+: >"$T/oracle"; touch "$T/sqlldr-fails"
+out=$(run "$T/data" oracle 2>&1); check "a SQL*Loader that fails stops the script" $? 1
+check "and what it printed has the server's name for its address, and no password" "$out" \
+  'SQL*Loader-704: no listener at oracle for system/(hidden)'
+rm "$T/sqlldr-fails"
+
 # --- nothing of the servers is printed or on a command line
 : >"$T/calls"; : >"$T/sent"
 echo absent >"$T/mssql"; : >"$T/oracle"
 out=$(run "$T/data" 2>&1); check "all three steps, with no step named" $? 0
-secrets='192\.0\.2\.\|made-up-admin\|secret'
+: >"$T/witness/files-holding"
 check "no address, account or password is printed" "$(grep -c "$secrets" <<<"$out")" 0
 check "none is on a command line" "$(grep -c "$secrets" "$T/calls")" 0
 check "none is in the SQL sent" "$(grep -c "$secrets" "$T/sent")" 0
+check "none is in a file, while ssh runs or afterwards" "$(cat "$T/witness/files-holding"; holding)" ""
 
 [ "$fails" -eq 0 ] || { echo "$fails failed"; exit 1; }
