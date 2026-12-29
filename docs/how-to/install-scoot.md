@@ -122,7 +122,7 @@ Tested in part: [what is tested](../reference/what-is-tested.md#the-windows-bina
 
 ## Check that the server can run your project
 
-The project's `engine` key must equal the engine's version exactly, patch included, for the image and for a binary:
+A project is a folder with a file `scoot_project.yaml`, a folder `sources` and a folder `pipelines`: [the layout of a project](../reference/project-layout.md). Its `engine` key must equal the engine's version exactly, patch included, for the image and for a binary:
 
 ```yaml
 # scoot_project.yaml
@@ -149,13 +149,27 @@ environments:
    scoot doctor --project-dir /srv/adventure_works
    ```
 
-2. Read the last line. `doctor` checks the versions, every variable the project refers to, the environment's connection and every source, and writes nothing to a database: [the checks](../reference/doctor-checks.md) has each of them.
+2. Read the last line: the number of checks is your project's own, and none should have failed. `doctor` checks the versions, every variable the project refers to, the environment's connection and every source, and writes nothing to a database: [the checks](../reference/doctor-checks.md) has each of them.
 
    ```
    19 checks, 0 failed, 0 warnings.
    ```
 
-The commands of the binary are the image's: `scoot run` where the image takes `run`.
+If `environment_connects` fails and says the server `presented a certificate scoot does not accept`, the message lists the ways out, and [Connect to a SQL Server whose certificate is refused](connect-to-a-sql-server-whose-certificate-is-refused.md) has each.
+
+## Give the image the other pages' commands
+
+The commands of the binary are the image's: `scoot run` where the image takes `run`. The other pages write `scoot run`. To give the image those commands as they are written, make `scoot` a short name for the `docker run` line in your shell:
+
+```sh
+scoot() { docker run --rm --env-file /etc/scoot/prod.env -v /srv/adventure_works:/project:ro ghcr.io/druarnfield/scoot:0.3.0 "$@"; }
+```
+
+The image sees only what you mount. A folder that a [`local` source](../reference/local-source.md) reads needs a `-v` of its own, and the source's `root` is the path inside the container: a variable that `root` refers to goes in the env file with the others. Mount it at the path it has on the server, and one path serves both:
+
+```sh
+scoot() { docker run --rm --env-file /etc/scoot/prod.env -v /srv/adventure_works:/project:ro -v /srv/sales_share:/srv/sales_share:ro ghcr.io/druarnfield/scoot:0.3.0 "$@"; }
+```
 
 If `engine` and the engine differ, every command but `validate` and `doctor` stops with exit code 2, and the refusal says where that version's release is. Install that release, or follow [Upgrade scoot](upgrade-scoot.md) to move the project to this one:
 

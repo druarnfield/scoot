@@ -126,22 +126,26 @@ with DAG("adventure_works_sweep", schedule="0 5 * * 6", start_date=datetime(2026
     scoot("sweep", "--sweep", "--select", "tag:merged", "--run-key", "{{ run_id }}")
 ```
 
+Four things in these files are yours to change: `database`, the Oracle source's `service_name`, `PROJECT_DIR`, and the three Connection ids in `ENVIRONMENT`, such as `adventure_works_warehouse`.
+
 ## Try it
 
-1. Put the file in your DAGs folder, and wait until Airflow lists its three DAGs.
+1. Check the project by hand before Airflow runs it, with the `doctor` line of [Install scoot](install-scoot.md#check-that-the-server-can-run-your-project). A server whose certificate scoot refuses fails there with its reason, where in Airflow it is a failed task.
+
+2. Put the file in your DAGs folder as `adventure_works.py`, and wait until Airflow lists its three DAGs.
 
    ```sh
    airflow dags list
    ```
 
-2. Unpause the nightly DAG. If the day's schedule time has passed, that starts a run at once; if not, trigger one.
+3. Unpause the nightly DAG. If the day's schedule time has passed and that schedule has not run, unpausing starts a run at once; if not, trigger one. `unpause` prints the state it found, `True`.
 
    ```sh
    airflow dags unpause adventure_works
    airflow dags trigger adventure_works
    ```
 
-3. Ask how the run's task ended, with the run id that `airflow dags list-runs adventure_works` gives.
+4. Ask how the run's task ended, with the run id that `airflow dags list-runs adventure_works` gives. A triggered run's id starts `manual__`, its `logical_date` is empty, and a narrow table breaks the id over two lines.
 
    ```
    $ airflow tasks states-for-dag-run adventure_works scheduled__2026-12-29T02:00:00+00:00
@@ -150,7 +154,7 @@ with DAG("adventure_works_sweep", schedule="0 5 * * 6", start_date=datetime(2026
    adventure_works | 2026-12-29T02:00:00+00:00 | load_nightly | success | 2026-12-29T10:35:25.481159+00:00 | 2026-12-29T10:35:38.203721+00:00
    ```
 
-4. Read the task's log. It holds each line scoot printed, and the last of them counts the pipelines.
+5. Read the task's log, in the UI or in Airflow's log folder, as `dag_id=adventure_works/run_id=<the run id>/task_id=load_nightly/attempt=1.log`. It holds each line scoot printed, and the last of them counts the pipelines. In the file each is the `event` of a JSON line of Airflow's.
 
    ```
    2026-12-29T10:35:37Z INFO - run 01a2c15e-9b5c-74cb-be09-45b81b70720e succeeded in 4.1 s: 2 succeeded
@@ -169,7 +173,7 @@ with DAG("adventure_works_sweep", schedule="0 5 * * 6", start_date=datetime(2026
 ### Connections and passwords
 
 - **Environment from Connections.** Put every variable the environment and the sources refer to in `environment`, and fill them from Airflow Connections with templates. Do not write passwords into the DAG file.
-- To load into another environment than the project's default, add `SCOOT_ENVIRONMENT` there, as text.
+- To load into another environment than the project's default, add `SCOOT_ENVIRONMENT` to `ENVIRONMENT`, as text: `"SCOOT_ENVIRONMENT": "prod"`.
 - **Name every password variable with `PASSWORD` in it.** Airflow then redacts it in Rendered Templates. Scoot also replaces the values of its `password` variables with `***` in everything it prints.
 
 ### Exit codes and retries
@@ -179,7 +183,7 @@ with DAG("adventure_works_sweep", schedule="0 5 * * 6", start_date=datetime(2026
 - A retry's log names what it skipped, the run that loaded it and the key: `sales_territory skipped: already succeeded in run 01a2c160-123c-781f-a5fb-3c0a269ea38a at 2026-12-29T10:38:11Z under the run key "manual__2026-12-29T10:37:06.118871+00:00"`.
 - [The run key](../reference/scoot-run.md#the-run-key) has what a key skips, and what a constant key does.
 - Where the environment sets [`retention_days`](../reference/project-file.md#how-long-runs-are-kept), do not retry or clear a task older than that: its key is forgotten, and an `append` pipeline that reads a table or a query loads again.
-- **Staged ordering** is two tasks with different `--select`s, in the order you set.
+- **Staged ordering** is two tasks with different `--select`s, in the order you set between them with `>>`.
 
 ### A full refresh
 
@@ -196,7 +200,7 @@ with DAG("adventure_works_sweep", schedule="0 5 * * 6", start_date=datetime(2026
 
 ### A reread by hand
 
-- To [read every row again](../reference/reread.md) with `--reread`, trigger a DAG of its own with no schedule, and select its pipelines. A selection with an `append` pipeline is refused with exit code 2, which fails the task.
+- To [read every row again](../reference/reread.md) with `--reread`, trigger a DAG of its own with no schedule, `schedule=None`, and select its pipelines. A selection with an `append` pipeline is refused with exit code 2, which fails the task.
 - Give it its own run key, `{{ run_id }}` as elsewhere: under the key of a run that already succeeded, everything is skipped.
 
 ### Stop a run, and read the log

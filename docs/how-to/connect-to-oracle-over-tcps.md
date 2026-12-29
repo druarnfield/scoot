@@ -8,6 +8,8 @@ You'll need:
 - The name on the server's certificate, and the CA that signed it, as a PEM file or in an auto-login wallet. Ask the database's administrator for both.
 - A login that can read the table.
 
+The commands here are written as the binary takes them, `scoot run`. [Install scoot](install-scoot.md) has how to get scoot, what a project needs before its first command, and how to give the image these commands.
+
 An Oracle connection is as the server and your settings make it. With no encryption key on the source it is plain TCP, and native network encryption and data integrity are on only if the server asks for them. The keys are in [Encrypting an Oracle connection](../reference/oracle-source.md#encrypting-an-oracle-connection).
 
 ## The project
@@ -37,7 +39,7 @@ strategy: full
 
 1. Set `tcps: true` on the source, and set `port` to the listener's TCPS port. The file above uses 2484, a common choice; yours is whatever the listener has.
 
-2. Write `host` as the certificate names it. The certificate needs an alternative name equal to `host`, and Oracle has no `host_name_in_certificate`.
+2. Write `host` as the certificate names it: with the file above, that name is what `AW_ORACLE_HOST` holds. The certificate needs an alternative name equal to `host`, and Oracle has no `host_name_in_certificate`.
 
 3. Give scoot the CA, in one of the two ways under [Supply the CA](#supply-the-ca).
 
@@ -59,7 +61,7 @@ With `tcps: true` the server's certificate is checked against the CAs scoot trus
 
 **In a file.** A private CA goes in the file `SSL_CERT_FILE` names, as in [Supply a CA bundle](connect-to-a-sql-server-whose-certificate-is-refused.md#supply-a-ca-bundle). The same file then serves every connection scoot makes.
 
-**In a wallet.** Mount a directory that holds an auto-login `cwallet.sso`, **readable by user 65532**, and name it in `wallet`:
+**In a wallet.** Mount a directory that holds an auto-login `cwallet.sso`, **readable by user 65532**, and name it in `wallet`. With the image the mount is one more `-v`, such as `-v /etc/scoot/oracle-wallet:/certs/oracle-wallet:ro`:
 
 ```yaml
 # part of a source file
@@ -82,6 +84,7 @@ Each refusal starts `could not connect to the Oracle server at`, and then gives 
 | `the server closed the connection during the handshake` | Most often `port` is the listener's TCP port. Set the TCPS port |
 | `read: connection reset by peer`, with `tcps` left out | `port` is the TCPS port, and the source does not have `tcps: true` |
 | `i/o timeout`, after a minute | Nothing answers at `port`: the listener has no address there, or a firewall is in the way |
+| `connect: connection refused`, at once | The host answers and nothing listens at `port`: the listener has no address there |
 | `wallet: open ... no such file or directory` | `wallet` must be a directory that holds an auto-login `cwallet.sso` |
 
 A refused certificate looks like this:

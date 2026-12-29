@@ -9,6 +9,8 @@ You'll need:
 - For SFTP, the server's host key, from whoever runs the server.
 - For S3, the bucket's name, its region and an access key.
 
+The commands here are written as the binary takes them, `scoot run`. [Install scoot](install-scoot.md) has how to get scoot, what a project needs before its first command, and how to give the image these commands.
+
 The files here are Adventure Works' sales orders, one CSV file for each order date, in a folder `sales-orders` under the source's root.
 
 One limit before you start. **Amazon's S3 itself is untested:** every test that reads a file from an `s3` source runs against an S3-compatible store in a container. [Or write an S3 source](#or-write-an-s3-source) says what that means for you.

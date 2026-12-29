@@ -8,6 +8,8 @@ You'll need:
 - A read-only account with a role on that database. [The account](../reference/ssas-source.md#the-account) has the smallest grant that works.
 - A column to split by, such as a year, a month or a territory. Every row belongs to exactly one of its values.
 
+The commands here are written as the binary takes them, `scoot run`. [Install scoot](install-scoot.md) has how to get scoot, what a project needs before its first command, and how to give the image these commands.
+
 Tested in part: this page was followed with a DAX statement on a Tabular model, as an administrator. An MDX statement, a Multidimensional model, a chunk that fails and an account that isn't an administrator were not run ([what is tested](../reference/what-is-tested.md#the-how-to-pages)).
 
 ## The project
