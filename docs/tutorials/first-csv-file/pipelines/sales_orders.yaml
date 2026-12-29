@@ -1,0 +1,12 @@
+# pipelines/sales_orders.yaml
+source: adventure_works
+files: sales-orders.csv
+format: csv
+target: sales.orders
+strategy: append
+columns:
+  sales_order_id: {type: int, nullable: false}
+  order_date: date
+  sales_order_number: nvarchar(25)
+  customer_id: int
+  total_due: "decimal(19,4)"
