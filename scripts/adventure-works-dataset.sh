@@ -27,7 +27,10 @@
 # The servers are those of docs/agents/dev-servers.md, and must be running:
 # starting one needs the owner's yes. Their addresses and passwords are read
 # from ~/dev-servers/connection.env by scripts/dev-servers-sql.sh and
-# scripts/dev-servers-harness.sh, and are in nothing this prints.
+# scripts/dev-servers-harness.sh, and are in nothing this prints, on no
+# command line and in no file it makes. They are the only servers it is for:
+# `mssql` replaces a database of that name, and `oracle` drops a table of the
+# schema that has not all its rows.
 #
 # Needs curl, awk and sha256sum; for `files`, uv (it fetches the Python
 # packages scripts/adventure-works/files.py names); for `mssql`, ssh to the
@@ -188,8 +191,29 @@ mssql_state() {
 	SQL
 }
 
+# on_server COMMAND: runs it on the server `mssql` over SSH, through the
+# harness, which hides the address and the account in what ssh prints. ssh
+# reads both from a named pipe: neither is on a command line or in a file. It
+# keeps the host key where the user's ssh keeps its own, under a hash of the
+# address. A server built again has a new key, which ssh refuses until the
+# line of the old one, which its message names, is taken out of that file.
+on_server() {
+	# shellcheck disable=SC2016 # the inner shell expands them, from the harness's environment
+	"$here/dev-servers-harness.sh" bash -c '
+		mkfifo -m 600 "$1" || exit 1
+		printf "Host mssql\n  HostName %s\n  User %s\n  BatchMode yes\n  StrictHostKeyChecking accept-new\n  HashKnownHosts yes\n  LogLevel ERROR\n" \
+			"$SCOOT_DEV_MSSQL_HOST" "$SCOOT_DEV_SSH_USER" > "$1" &
+		ssh -F "$1" mssql "$2"
+		status=$?
+		# An ssh that did not start has read nothing, and the writer waits still.
+		kill $! 2>/dev/null
+		rm -f "$1"
+		exit $status
+	' bash "$work/ssh-config.$BASHPID" "$1"
+}
+
 step_mssql() {
-	local want state backup_sha
+	local want state backup_sha restore failed=
 	want="orders $(orders_wanted)"
 	state=$(mssql_state)
 	if [[ $state == "$want" ]]; then
@@ -201,19 +225,13 @@ step_mssql() {
 	fetch "$release/$database.bak" "$dir/microsoft/$database.bak" "$backup_sha"
 
 	# SQL Server restores from a file on its own machine: the backup goes to
-	# /tmp there over SSH, and is deleted once it is restored. The server's
-	# address and account go in a file ssh reads, so that neither is on a
-	# command line. The host key is kept for this run only, since a rebuilt
-	# server has a new one.
-	# shellcheck disable=SC2016 # the inner shell expands them, from the harness's environment
-	"$here/dev-servers-harness.sh" bash -c '
-		umask 077
-		printf "Host mssql\n  HostName %s\n  User %s\n  BatchMode yes\n  StrictHostKeyChecking accept-new\n  UserKnownHostsFile %s/known_hosts\n  LogLevel ERROR\n" \
-			"$SCOOT_DEV_MSSQL_HOST" "$SCOOT_DEV_SSH_USER" "$1" > "$1/ssh_config"
-	' bash "$work"
-	"$here/dev-servers-harness.sh" ssh -F "$work/ssh_config" mssql "cat > /tmp/$database.bak && chmod 644 /tmp/$database.bak" \
-		< "$dir/microsoft/$database.bak"
-	ask mssql >/dev/null <<-SQL
+	# /tmp there over SSH, and is deleted whether or not the restore succeeded.
+	on_server "cat > /tmp/$database.bak && chmod 644 /tmp/$database.bak" < "$dir/microsoft/$database.bak" || {
+		on_server "rm -f /tmp/$database.bak" </dev/null >/dev/null 2>&1 || true
+		echo "mssql: the backup did not reach the server" >&2
+		exit 1
+	}
+	restore=$(sql mssql <<-SQL
 		SET NOCOUNT ON;
 		DECLARE @data nvarchar(260) = CAST(SERVERPROPERTY('InstanceDefaultDataPath') AS nvarchar(260));
 		DECLARE @log nvarchar(260) = CAST(SERVERPROPERTY('InstanceDefaultLogPath') AS nvarchar(260));
@@ -222,7 +240,13 @@ step_mssql() {
 			+ N'MOVE N''${database}_log'' TO N''' + @log + N'${database}_log.ldf''';
 		EXEC (@sql);
 	SQL
-	"$here/dev-servers-harness.sh" ssh -F "$work/ssh_config" mssql "rm -f /tmp/$database.bak" </dev/null
+	) || failed=1
+	# The script's standard input is not this call's to read.
+	on_server "rm -f /tmp/$database.bak" </dev/null
+	if [[ -n $failed ]]; then
+		printf 'mssql: the server refused what it was sent, or did not answer:\n%s\n' "$restore" | tr -d '\r' >&2
+		exit 1
+	fi
 	state=$(mssql_state)
 	[[ $state == "$want" ]] || { echo "mssql: after the restore the database holds '$state', and not '$want'" >&2; exit 1; }
 	echo "mssql: restored the database $database, with its $(orders_wanted) sales orders"
@@ -282,8 +306,11 @@ step_oracle() {
 	chmod -R a+rX "$work/control"
 	chmod a+x "$work"
 
-	# SQL*Loader, from the image the test databases use, reads its login from a
-	# file it writes inside the container: no value is on a command line.
+	# SQL*Loader comes from Oracle's image of Oracle Free at the tag `latest`,
+	# as scripts/dev-servers-sql.sh runs sqlplus: not the digest compose.yaml
+	# pins for the code-page database. It reads its login from a file it writes
+	# inside the container, which goes with the container: no value is on a
+	# command line.
 	# shellcheck disable=SC2016
 	"$here/dev-servers-harness.sh" docker run --rm -i \
 		--env SCOOT_DEV_ORACLE_USER --env SCOOT_DEV_ORACLE_PASSWORD --env SCOOT_DEV_ORACLE_HOST \
