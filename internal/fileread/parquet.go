@@ -154,7 +154,21 @@ func unreadableParquet(ctx context.Context, file DataFile, err error) error {
 		return fmt.Errorf("the data file %s cannot be read: it has a BSON column, and scoot's DuckDB reads no file that has one, whatever the pipeline lists", file.Name)
 	}
 	said = strings.ReplaceAll(strings.ReplaceAll(said, "'"+file.Path+"'", file.Name), file.Path, file.Name)
-	return fmt.Errorf("the data file %s is not a Parquet file scoot's DuckDB can read: %s", file.Name, said)
+	return fmt.Errorf("%s: %s", notReadable(file), said)
+}
+
+func notReadable(file DataFile) string {
+	return fmt.Sprintf("the data file %s is not a Parquet file scoot's DuckDB can read", file.Name)
+}
+
+// unreadableRows is the failure of a file whose footer was read and whose
+// rows DuckDB would not read.
+func unreadableRows(ctx context.Context, file DataFile, err error) error {
+	err = unreadableParquet(ctx, file, err)
+	if ctx.Err() != nil {
+		return err
+	}
+	return &rowsError{what: notReadable(file), said: err.Error()}
 }
 
 // schemaElement is one element of a footer's schema, as DuckDB's
@@ -324,7 +338,7 @@ func (r Read) parquet(ctx context.Context, db *duck.DB, duckTable string) (rows 
 		duck.Trace(ctx, statement)
 		result, err := conn.ExecContext(ctx, statement)
 		if err != nil {
-			return 0, unreadableParquet(ctx, file, err)
+			return 0, unreadableRows(ctx, file, err)
 		}
 		made = true
 		read, err := result.RowsAffected()
@@ -505,21 +519,21 @@ func parquetMisfits(ctx context.Context, db querier, file DataFile, footer Foote
 		duck.Trace(ctx, first)
 		rows, err := db.QueryContext(ctx, first)
 		if err != nil {
-			return nil, unreadableParquet(ctx, file, err)
+			return nil, unreadableRows(ctx, file, err)
 		}
 		for rows.Next() {
 			var record int64
 			var value string
 			if err := rows.Scan(&record, &value); err != nil {
 				rows.Close()
-				return nil, unreadableParquet(ctx, file, err)
+				return nil, unreadableRows(ctx, file, err)
 			}
 			column.First = append(column.First, conversion.Misfit{
 				File: file.Name, Place: conversion.Place{Record: record}, Value: conversion.Shown(value), Reason: "is " + c.fileType + " and does not convert",
 			})
 		}
 		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-			return nil, unreadableParquet(ctx, file, err)
+			return nil, unreadableRows(ctx, file, err)
 		}
 		unfit.Values += failed[i]
 		unfit.Columns = append(unfit.Columns, column)
@@ -540,6 +554,6 @@ func unconvertible(ctx context.Context, file DataFile, checked []checkedColumn, 
 	for i, c := range checked {
 		types[i] = fmt.Sprintf("%s, %s in the file, to %s", c.listed, c.fileType, c.declared)
 	}
-	return fmt.Errorf("the data file %s has a column whose type does not convert to the type declared for it (%s): %s",
-		file.Name, strings.Join(types, "; "), said)
+	what := fmt.Sprintf("the data file %s has a column whose type does not convert to the type declared for it (%s)", file.Name, strings.Join(types, "; "))
+	return &rowsError{what: what, said: what + ": " + said}
 }

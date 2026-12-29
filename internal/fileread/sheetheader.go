@@ -352,15 +352,18 @@ func (h *headerSearch) take(w *window, current *keptRow) error {
 		case letter == 0 && len(fit) == 1:
 			t.place(i, fit[0].col)
 		case letter == 0 && len(fit) > 1:
-			return tableError{fmt.Errorf("%s, has two columns for %s in its header, %s: %s and %s are both headed %s; %s: give the entry column: with the letter of the one it is",
-				t.in, c.shown(), rows, workbook.ColumnName(fit[0].col), workbook.ColumnName(fit[1].col), strconv.Quote(fit[0].text), found)}
+			has := fmt.Sprintf("%s, has two columns for %s in its header, %s: %s and %s",
+				t.in, c.shown(), rows, workbook.ColumnName(fit[0].col), workbook.ColumnName(fit[1].col))
+			const rule = "; " + found + ": give the entry column: with the letter of the one it is"
+			return tableError{&shapeError{said: has + " are both headed " + strconv.Quote(fit[0].text) + rule, recorded: has + rule}}
 		case letter > 0 && !t.looksIn(letter):
 			return tableError{fmt.Errorf("%s: %s is given column: %s, which is outside the cells looked in", t.in, c.Name, workbook.ColumnName(letter))}
 		case letter > 0 && there != nil && c.fits(there.key):
 			t.place(i, letter)
 		case letter > 0 && len(fit) > 0:
-			return tableError{fmt.Errorf("%s, has %s in column %s of its header, %s, headed %s, and the entry says column: %s: both must hold",
-				t.in, c.shown(), workbook.ColumnName(fit[0].col), rows, strconv.Quote(fit[0].text), workbook.ColumnName(letter))}
+			has := fmt.Sprintf("%s, has %s in column %s of its header, %s", t.in, c.shown(), workbook.ColumnName(fit[0].col), rows)
+			says := fmt.Sprintf(", and the entry says column: %s: both must hold", workbook.ColumnName(letter))
+			return tableError{&shapeError{said: has + ", headed " + strconv.Quote(fit[0].text) + says, recorded: has + says}}
 		case letter > 0 && len(c.Header) == 0 && there == nil:
 			// A column with no header is found by its letter alone.
 			t.place(i, letter)
@@ -409,8 +412,12 @@ func (t *sheetTable) overHeader(w *window, rows string) error {
 		key := HeaderKey(name)
 		for _, head := range w.heads {
 			if key != "" && head.key == key {
-				return tableError{fmt.Errorf("%s, has a column %s in its header, at %s%d, and %s is a file column of the pipeline: give the file column another name",
-					t.in, strconv.Quote(head.text), workbook.ColumnName(head.col), w.bottom, name)}
+				at := fmt.Sprintf("in its header, at %s%d", workbook.ColumnName(head.col), w.bottom)
+				return tableError{&shapeError{
+					said: fmt.Sprintf("%s, has a column %s %s, and %s is a file column of the pipeline: give the file column another name",
+						t.in, strconv.Quote(head.text), at, name),
+					recorded: fmt.Sprintf("%s, has a column %s, with the name of %s, a file column of the pipeline: give the file column another name", t.in, at, name),
+				}}
 			}
 		}
 	}

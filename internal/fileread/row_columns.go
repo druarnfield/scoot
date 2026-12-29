@@ -96,7 +96,10 @@ func noFileColumn(fileColumns, headers []string) error {
 		key := HeaderKey(name)
 		for i, header := range headers {
 			if key != "" && HeaderKey(header) == key {
-				return fmt.Errorf("has a column %q, the %s, and %s is a file column of the pipeline: give the file column another name", header, ordinal(i+1), name)
+				return &shapeError{
+					said:     fmt.Sprintf("has a column %q, the %s, and %s is a file column of the pipeline: give the file column another name", header, ordinal(i+1), name),
+					recorded: fmt.Sprintf("has a column, the %s, with the name of %s, a file column of the pipeline: give the file column another name", ordinal(i+1), name),
+				}
 			}
 		}
 	}

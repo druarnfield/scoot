@@ -426,7 +426,7 @@ func (s *sheetRules) plainValue(c *Cell) error {
 	case 's':
 		i, ok := atoi(val, 1<<31-1)
 		if !ok {
-			return &cellError{"a shared string numbered", string(clip(val)), "a shared string with no number"}
+			return &cellError{fmt.Sprintf("a shared string numbered %q", clip(val)), "a shared string with no number"}
 		}
 		if i >= len(s.b.sst.refs) {
 			return fmt.Errorf("shared string %d, where the workbook has %d", i, len(s.b.sst.refs))
@@ -436,7 +436,7 @@ func (s *sheetRules) plainValue(c *Cell) error {
 		s.buf = s.buf[:s.valOff]
 	case 'n':
 		if !isNumber(val) {
-			return &cellError{"a number cell holding", string(clip(val)), "a number cell that holds no number"}
+			return &cellError{fmt.Sprintf("a number cell holding %q", clip(val)), "a number cell that holds no number"}
 		}
 		s.keep(c, Number, moveFront(s.buf, s.valOff, val))
 	case 'b':
@@ -446,7 +446,7 @@ func (s *sheetRules) plainValue(c *Cell) error {
 		case "0", "false":
 			s.buf = append(s.buf[:s.valOff], '0')
 		default:
-			return &cellError{"a boolean cell holding", string(clip(val)), "a boolean cell that holds neither yes nor no"}
+			return &cellError{fmt.Sprintf("a boolean cell holding %q", clip(val)), "a boolean cell that holds neither yes nor no"}
 		}
 		s.keep(c, Boolean, s.buf[s.valOff:])
 	default: // 'e' and 'd'
@@ -468,17 +468,16 @@ func moveFront(buf []byte, off int, v []byte) []byte {
 	return buf[off : off+n]
 }
 
-// cellError is a cell whose text is not what its type says it is. The text
-// may be a value of a row, and scoot's records hold none (file sources spec
-// #394, section 20), so it is worded twice.
+// cellError is a cell whose text is not what its type says it is, or cannot
+// be read. The text may be a value of a row, and scoot's records hold none
+// (file sources spec #394, section 20), so it is worded twice.
 type cellError struct {
-	what string
-	text string
-	// recorded is the fault with no text of the cell.
-	recorded string
+	// said is the whole of it, and recorded the fault with no text of the
+	// cell.
+	said, recorded string
 }
 
-func (e *cellError) Error() string { return fmt.Sprintf("%s %q", e.what, e.text) }
+func (e *cellError) Error() string { return e.said }
 
 // Recorded is the fault as scoot's records keep it. The text is in the run's
 // result and its log.
