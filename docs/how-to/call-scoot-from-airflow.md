@@ -130,7 +130,7 @@ Four things in these files are yours to change: `database`, the Oracle source's 
 
 ## Try it
 
-1. Check the project [by hand](#by-hand-on-the-server) with `doctor` before Airflow runs it. A server whose certificate scoot refuses fails there with its reason, where in Airflow it is a failed task: [Install scoot](install-scoot.md#check-that-the-server-can-run-your-project) has the check.
+1. Check the project by hand before Airflow runs it, with the `doctor` line of [Install scoot](install-scoot.md#check-that-the-server-can-run-your-project). A server whose certificate scoot refuses fails there with its reason, where in Airflow it is a failed task.
 
 2. Put the file in your DAGs folder as `adventure_works.py`, and wait until Airflow lists its three DAGs.
 
@@ -145,7 +145,7 @@ Four things in these files are yours to change: `database`, the Oracle source's 
    airflow dags trigger adventure_works
    ```
 
-4. Ask how the run's task ended, with the run id that `airflow dags list-runs adventure_works` gives. A triggered run's id starts `manual__`, and its `logical_date` is empty.
+4. Ask how the run's task ended, with the run id that `airflow dags list-runs adventure_works` gives. A triggered run's id starts `manual__`, its `logical_date` is empty, and a narrow table breaks the id over two lines.
 
    ```
    $ airflow tasks states-for-dag-run adventure_works scheduled__2026-12-29T02:00:00+00:00
