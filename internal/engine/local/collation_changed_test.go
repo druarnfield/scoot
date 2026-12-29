@@ -286,15 +286,16 @@ func TestACollationChangedDoesNotStopARunThatReplacesTheTable(t *testing.T) {
 }
 
 // Once a database's own default collation was changed, every text column made
-// before differs from it. The query of docs/authoring.md writes the statement
-// for each, and they put the table right in one go (#310).
+// before differs from it. The query of the how-to page for a collation changed
+// by hand writes the statement for each, and they put the table right in one
+// go (#310).
 func TestTheAuthoringGuidesQueryPutsEveryChangedCollationRight(t *testing.T) {
 	t.Parallel()
-	guide, err := os.ReadFile("../../../docs/authoring.md")
+	guide, err := os.ReadFile("../../../docs/how-to/repair-a-collation-changed-by-hand.md")
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, section, _ := strings.Cut(string(guide), "### A collation changed by hand\n")
+	_, section, _ := strings.Cut(string(guide), "# Repair a collation changed by hand\n")
 	_, query, _ := strings.Cut(section, "```sql\n")
 	query, _, found := strings.Cut(query, "```")
 	if !found || !strings.Contains(query, "'stg.orders'") {

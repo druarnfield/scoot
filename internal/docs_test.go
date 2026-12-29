@@ -29,30 +29,52 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 		file  string
 		facts map[string][]string
 	}{
-		{"docs/authoring.md", map[string][]string{
-			"the three file kinds":  {"scoot_project.yaml", "sources/", "pipelines/"},
-			"strategies":            {"full", "append", "group_replace", "`merge`"},
-			"scattered rows":        {"Rows missing all over the table are the case to avoid", "says so before it reads them"},
-			"what merge leaves":     {"`key`", "a row deleted at the source stays", "the old row of a key changed at the source stays", "in two different extracts", "coarser", "the later row wins"},
-			"column overrides":      {"columns:", "nullable"},
-			"the clustered index":   {"clustered_index", "heap"},
-			"when to merge":         {"#### When merge is worth it, and which indexes to have", "about 1% of the rows or less", "locked", "](maintainers/merge-on-a-large-target.md)"},
-			"indexes for a merge":   {"Never start it with another column for the merge's sake", "one row in a thousand", "`(changed_at, 0)`"},
-			"selectors and tags":    {"--select", "--exclude", "tag:"},
-			"full refresh warning":  {"self-scoping", "--full-refresh", "recent"},
-			"re-runnable load":      {"re-run", "group replace"},
-			"datetimeoffset casts":  {"AT TIME ZONE 'UTC'", "DATEPART(tz", "datetime2(n)"},
-			"Oracle FLOAT":          {"TO_BINARY_DOUBLE"},
-			"Oracle time zones":     {"TIMESTAMP WITH TIME ZONE"},
-			"read expressions":      {"SYS_EXTRACT_UTC", "XMLSERIALIZE", "CAST(col AS nvarchar(n))"},
-			"float grouping":        {"float", "real", "exactly as stored"},
-			"Oracle dates":          {"1582-10-15", "printed", "29 February"},
-			"SQL Server encryption": {"`encrypt`", "`certificate`", "`server_certificate`", "`tls_min`", "`strict` is tested against SQL Server 2022 on Windows only", "`.pem` or `.der`"},
-			"Oracle encryption":     {"`tcps`", "`trust_server_certificate`", "`wallet`", "`native_encryption`", "`data_integrity`", "cwallet.sso", "never the login"},
+		{"docs/reference/project-layout.md", map[string][]string{
+			"the three file kinds": {"scoot_project.yaml", "sources/", "pipelines/"},
+		}},
+		{"docs/reference/strategies.md", map[string][]string{
+			"strategies":           {"full", "append", "group_replace", "`merge`"},
+			"full refresh warning": {"self-scoping", "--full-refresh", "recent"},
+			"re-runnable load":     {"re-run", "group replace"},
+			"float grouping":       {"float", "real", "exactly as stored"},
+		}},
+		{"docs/reference/merge.md", map[string][]string{
+			"what merge leaves": {"`key`", "a row deleted at the source stays", "the old row of a key changed at the source stays", "in two different extracts", "coarser", "the later row wins"},
+		}},
+		{"docs/explanation/choosing-a-strategy.md", map[string][]string{
+			"scattered rows":      {"Rows missing all over the table are the case to avoid", "says so before it reads them"},
+			"when to merge":       {"## When merge is worth it, and which indexes to have", "about 1% of the rows or less", "locked", "](../maintainers/merge-on-a-large-target.md)"},
+			"indexes for a merge": {"Never start it with another column for the merge's sake", "one row in a thousand", "`(changed_at, 0)`"},
+		}},
+		{"docs/reference/target.md", map[string][]string{
+			"column overrides":    {"columns:", "nullable"},
+			"the clustered index": {"clustered_index", "heap"},
+		}},
+		{"docs/reference/selectors.md", map[string][]string{
+			"selectors and tags": {"--select", "--exclude", "tag:"},
+		}},
+		{"docs/reference/sqlserver-types.md", map[string][]string{
+			"datetimeoffset casts": {"AT TIME ZONE 'UTC'", "DATEPART(tz", "datetime2(n)"},
+			"read expressions":     {"CAST(col AS nvarchar(n))"},
+		}},
+		{"docs/reference/oracle-types.md", map[string][]string{
+			"Oracle FLOAT":      {"TO_BINARY_DOUBLE"},
+			"Oracle time zones": {"TIMESTAMP WITH TIME ZONE"},
+			"read expressions":  {"SYS_EXTRACT_UTC", "XMLSERIALIZE"},
+			"Oracle dates":      {"1582-10-15", "printed", "29 February"},
+		}},
+		{"docs/reference/sqlserver-encryption.md", map[string][]string{
+			"SQL Server encryption": {"`encrypt`", "`certificate`", "`server_certificate`", "`tls_min`", "`.pem` or `.der`"},
+		}},
+		{"docs/reference/what-is-tested.md", map[string][]string{
+			"SQL Server encryption": {"`strict` is tested against SQL Server 2022 on Windows only"},
+		}},
+		{"docs/reference/oracle-source.md", map[string][]string{
+			"Oracle encryption": {"`tcps`", "`trust_server_certificate`", "`wallet`", "`native_encryption`", "`data_integrity`", "cwallet.sso", "never the login"},
 		}},
 		{"docs/reference/project-file.md", map[string][]string{
 			"the retention period":  {"`retention_days`", "at least 7", "pruning forgets run keys", "scoot cannot detect it", "first failure after that success", "also for a pipeline you have deleted"},
-			"SQL Server encryption": {"SQL Server connections are encrypted by default", "`encrypt`", "`certificate`", "`server_certificate`", "`tls_min`", "`strict` is tested against SQL Server 2022 on Windows only", "`.pem` or `.der`"},
+			"SQL Server encryption": {"SQL Server connections are encrypted by default"},
 		}},
 		{"docs/operations.md", map[string][]string{
 			"most is read again":     {"the sweep reads most of the source again: 149,250 of the 150,000 rows", "not a warning", "unless the target must keep rows the source has purged"},
@@ -205,28 +227,38 @@ func TestDocsCoverTheSSASSource(t *testing.T) {
 		file  string
 		facts map[string][]string
 	}{
-		{"docs/authoring.md", map[string][]string{
-			"the source keys":            {"type: ssas", "chunk_connections", "time_limit_minutes", "instance", "DOMAIN\\user"},
-			"the account's grant":        {"not an SSAS administrator", "model permission `read`", "`Read` on each cube"},
-			"languages":                  {"`.dax`", "`.mdx`", "`language`"},
-			"placeholders":               {"<<chunk>>", "<<chunk:raw>>", "DATE(y,m,d)", `CDate("yyyy-mm-dd")`},
-			"values statement":           {"values statement", "one column", "tried once"},
-			"column names":               {"`rename`", "column_name_collision", "rename_column_missing", "Level OTHER_PROPERTY"},
+		{"docs/reference/ssas-source.md", map[string][]string{
+			"the source keys":        {"type: ssas", "chunk_connections", "time_limit_minutes", "instance", "DOMAIN\\user"},
+			"the account's grant":    {"not an SSAS administrator", "model permission `read`", "`Read` on each cube"},
+			"guard is no substitute": {"no substitute for a read-only account", "administrator"},
+		}},
+		{"docs/reference/pipeline-file.md", map[string][]string{
+			"languages": {"`.dax`", "`.mdx`", "`language`"},
+		}},
+		{"docs/reference/ssas-statements.md", map[string][]string{
+			"placeholders":              {"<<chunk>>", "<<chunk:raw>>", "DATE(y,m,d)", `CDate("yyyy-mm-dd")`},
+			"values statement":          {"values statement", "one column", "tried once"},
+			"column names":              {"`rename`", "column_name_collision", "rename_column_missing", "Level OTHER_PROPERTY"},
+			"what an MDX author meets":  {"xsd:string", "All member", "one row of measures"},
+			"silent null":               {"reads as null", "nothing", "Multidimensional"},
+			"no row order":              {"promises no row order"},
+			"first chunk fixes columns": {"first chunk value", "bigint", "invalid_chunk_values"},
+			"an empty MDX chunk":        {"A chunk with no row is an empty chunk", "The first chunk value with a row does", "the same for every chunk value"},
+			"an MDX result with no row": {"which keeps its definition", "no target is made", "`NON EMPTY` on the row axis is safe"},
+			"raw placeholder":           {"only inside a member key"},
+			"a DAX refusal":             {"CALCULATETABLE", "0xC13A009C"},
+		}},
+		{"docs/reference/ssas-types.md", map[string][]string{
 			"undeclared measures":        {"undeclared_type", "decimal(19,4)", "never through a double"},
 			"overrides":                  {"names the target column"},
-			"what an MDX author meets":   {"xsd:string", "All member", "one row of measures"},
-			"silent null":                {"reads as null", "nothing", "Multidimensional"},
-			"no row order":               {"promises no row order"},
-			"guard is no substitute":     {"no substitute for a read-only account", "administrator"},
-			"first chunk fixes columns":  {"first chunk value", "bigint", "invalid_chunk_values"},
-			"an empty MDX chunk":         {"A chunk with no row is an empty chunk", "The first chunk value with a row does", "the same for every chunk value"},
-			"an MDX result with no row":  {"which keeps its definition", "no target is made", "`NON EMPTY` on the row axis is safe"},
-			"raw placeholder":            {"only inside a member key"},
-			"date forms tried":           {"each selected its one date"},
 			"undeclared overrides":       {"as the server printed it", "Date cells only"},
 			"where an override converts": {"extract_failed", "check_failed", "in the check stage"},
-			"a DAX refusal":              {"CALCULATETABLE", "0xC13A009C"},
-			"caution is an SSAS plan's":  {"A clean plan of an SSAS pipeline does not prove"},
+		}},
+		{"docs/reference/what-is-tested.md", map[string][]string{
+			"date forms tried": {"each selected its one date"},
+		}},
+		{"docs/reference/previewing-and-checking.md", map[string][]string{
+			"caution is an SSAS plan's": {"A clean plan of an SSAS pipeline does not prove"},
 		}},
 		{"docs/operations.md", map[string][]string{
 			"time limit":        {"time_limit_minutes", "30 minutes", "closes that connection"},
