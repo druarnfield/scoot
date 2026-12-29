@@ -1,0 +1,52 @@
+scoot suggest regional-sales-2026-11.xlsx
+
+RIGHT: its preview is the expected table: 8 rows, every column
+
+---- The declaration the tests hold (sales_11, messy_workbooks_test.go), which gives regional-sales-2026-11.expected.csv: 8 rows
+excel:
+  sheet: "Sales*"
+  every_row_has: [customer_no]
+  drop_rows: [Total]
+columns:
+  region: nvarchar(20)
+  customer_no: {type: nvarchar(10), header: [Cust No, Customer Number]}
+  customer: nvarchar(60)
+  product: nvarchar(60)
+  channel: {type: nvarchar(20), optional: true}
+  units: int
+  net_sales: {type: float, header: [Net Sales, "Net Sales (£)"]}
+  invoice_date: date
+
+---- The draft
+# A draft by scoot suggest from regional-sales-2026-11.xlsx, sheet "Sales Nov-26".
+# Every line is a guess, made once: check it against the preview below.
+source:
+files: regional-sales-2026-11.xlsx
+format: excel
+excel:
+  every_row_has: [region]  # filled on every row of data in this file
+  drop_rows: [Total]
+columns:
+  invoice_date: date
+  region: nvarchar(10)
+  customer_number: nvarchar(10)
+  customer: nvarchar(50)
+  channel: nvarchar(10)
+  product: nvarchar(30)
+  net_sales: {type: float, header: "Net Sales (£)"}
+  units: int
+target:
+strategy:
+
+---- The draft's preview: what a pipeline run would read through it
+Sheet "Sales Nov-26": 8 rows of data read. Header: rows 5 to 5. Ended by: sheet, after row 14.
+Rows dropped: blank 0, repeated_header 0, drop_rows: Total 1.
+  ROW  invoice_date  region   customer_number  customer                   channel    product             net_sales  units
+  6    "2026-11-03"  "North"  "C0114"          "Quill & Sons"             "Counter"  "Twine, 500 m"      "212"      "40"
+  7    "2026-11-09"  "North"  "C0114"          "Quill & Sons"             "Online"   "Hessian sack"      "359.9"    "122"
+  8    "2026-11-14"  "North"  "C0190"          "Larkfield Mills"          "Counter"  "Twine, 500 m"      "100.7"    "19"
+  9    "2026-11-04"  "South"  "C0022"          "Bramble Hardware"         "Phone"    "Galvanised pail"   "299.76"   "24"
+  10   "2026-11-17"  "South"  "C0022"          "Bramble Hardware"         "Phone"    "Hessian sack"      "182.9"    "62"
+  11   "2026-11-21"  "East"   "C0301"          "Pemberley Garden Centre"  "Online"   "Galvanised pail"   "649.48"   "52"
+  12   "2026-11-22"  "East"   "C0318"          "Fennimore Café"           "Online"   "Tea towel, linen"  "1190"     "200"
+  13   "2026-11-27"  "West"   "C0407"          "Tidewater Chandlery"      "Counter"  "Rope, 12 mm"       "511.5"    "11"

@@ -1,0 +1,76 @@
+scoot suggest department-budgets-2027.xlsm
+
+WRONG, AND IT SAYS SO: the declaration gives its table, and a run through the draft would fail
+
+---- The declaration the tests hold (department_budgets, messy_workbooks_test.go), which gives department-budgets-2027.expected.csv: 10 rows
+excel:
+  sheets: "Budget - *"
+  every_row_has: [item]
+  drop_rows: [TOTAL]
+  thousands_mark: ","
+  negative: [brackets]
+  symbols: ["£"]
+  null_words: [n/a, tbc, "-"]
+columns:
+  department: {type: nvarchar(20), right_of: "Department:"}
+  cost_centre: {type: nvarchar(10), right_of: "Cost centre:"}
+  category: {type: nvarchar(20), fill_down: true}
+  item: nvarchar(40)
+  owner: {type: nvarchar(30), header: Budget holder}
+  jan: float
+  feb: float
+  mar: float
+  apr: float
+  may: float
+  jun: float
+  jul: float
+  aug: float
+  sep: float
+  oct: float
+  nov: float
+  dec: float
+
+---- The draft
+# A draft by scoot suggest from department-budgets-2027.xlsm, sheet "Budget - Warehouse".
+# Every line is a guess, made once: check it against the preview below.
+# 3 sheets have the same header and are read together: Budget - Warehouse, Budget - Transport, Budget - IT .
+source:
+files: department-budgets-2027.xlsm
+format: excel
+excel:
+  sheets: "Budget - *"
+  every_row_has: [item]  # filled on every row of data in this file
+  drop_rows: [TOTAL]
+columns:
+  department: {type: nvarchar(20), right_of: "Department:"}  # the cell beside the label, above the header: "Warehouse" on this sheet
+  cost_centre: {type: nvarchar(20), right_of: "Cost centre:"}  # the cell beside the label, above the header: "CC-210" on this sheet
+  category: {type: nvarchar(20), fill_down: true}  # blank cells take the value above: check that is meant
+  item: nvarchar(50)
+  budget_holder: nvarchar(20)
+  jan: {type: float, thousands_mark: ","}
+  feb: {type: float, thousands_mark: ","}
+  mar: {type: float, thousands_mark: ","}
+  apr: {type: float, thousands_mark: ","}
+  may: {type: float, thousands_mark: ","}
+  jun: {type: int, thousands_mark: ","}
+  jul: {type: float, thousands_mark: ","}
+  aug: {type: float, thousands_mark: ","}
+  sep: {type: float, thousands_mark: ","}
+  oct: {type: float, thousands_mark: ","}
+  nov: {type: float, thousands_mark: ","}
+  dec: {type: float, thousands_mark: ","}
+  total: float
+target:
+strategy:
+
+---- The draft's preview: what a pipeline run would read through it
+Sheet "Budget - Warehouse": 4 rows of data read. Header: rows 5 to 5.
+Rows dropped: blank 0, repeated_header 0, drop_rows: TOTAL 1.
+  ROW  department   cost_centre  category     item                       budget_holder   jan       feb       mar       apr       may       jun     jul       aug       sep       oct       nov       dec       total
+  6    "Warehouse"  "CC-210"     "People"     "Agency staff"             "R. Oduya"      "4200"    "4200"    "4200"    "4200"    "4200"    "4200"  "4200"    "4200"    "4200"    "4200"    "6300"    "7150.5"  "42000"
+  7    "Warehouse"  "CC-210"     "People"     "Training"                 "R. Oduya"      NULL      NULL      "1500"    NULL      NULL      NULL    NULL      NULL      "1500"    NULL      NULL      NULL      "3000"
+  8    "Warehouse"  "CC-210"     "Equipment"  "Racking repairs"          NULL            "350.25"  "350.25"  "350.25"  "350.25"  "350.25"  "900"   "350.25"  "350.25"  "350.25"  "350.25"  "350.25"  "350.25"  "3852.75"
+  9    "Warehouse"  "CC-210"     "Equipment"  "Shrink wrap and pallets"  "A. Trevanion"  "1100"    "1100"    "1100"    "1100"    "1100"    "1100"  "1100"    "1100"    "1100"    "1100"    "1100"    "1100"    "0"
+  10   has no item: a run fails
+A run would fail:
+  the data file department-budgets-2027.xlsm, sheet "Budget - Warehouse": row 10 has no item, row 11 has no item, row 12 has no item, row 13 has no item and row 14 has no item, and 3 rows more. every_row_has says every row of data holds it: a row that is not data is dropped by a text of drop_rows, and rows below the table are left out by ends_at or ends_at_blank_row

@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/druarnfield/scoot/internal/fileread"
+	"github.com/druarnfield/scoot/internal/suggest"
 )
 
 // The preview of one data file (file sources spec #394, section 22): its
@@ -31,9 +32,21 @@ type NameColumn struct {
 	Value, Misfit string
 }
 
+// FileSheets is what one workbook holds, sheet by sheet and row by row, and
+// what a run would make of it.
+type FileSheets = fileread.SheetsPreview
+
+// FileSheet is one sheet of a workbook, row by row, and SheetCell one cell
+// as the workbook stores it.
+type (
+	FileSheet = fileread.SheetPreview
+	SheetCell = fileread.SheetCell
+)
+
 // previewer is an opened source query one of whose files can be previewed.
 type previewer interface {
 	records(ctx context.Context, name string, most int) (FileRecords, error)
+	sheets(ctx context.Context, name string, most, last int, declared bool) (FileSheets, error)
 	nameColumns(name string) ([]NameColumn, error)
 }
 
@@ -46,6 +59,53 @@ func (q *SourceQuery) FileRecords(ctx context.Context, name string, most int) (F
 		return FileRecords{}, errors.New("this source query reads no data files")
 	}
 	return query.records(ctx, name, most)
+}
+
+// FileSheets reads one workbook of the listing as a run would and says what
+// became of each row of the sheets the pipeline reads, with the values of at
+// most so many rows of data, or of all when most is negative, and of the last
+// so many of each sheet. Where the
+// pipeline declares no columns yet, declared is false, and the sheets' cells
+// are shown as the workbook stores them. Nothing of it is staged for a load.
+func (q *SourceQuery) FileSheets(ctx context.Context, name string, most, last int, declared bool) (FileSheets, error) {
+	query, ok := q.opened.(previewer)
+	if !ok {
+		return FileSheets{}, errors.New("this source query reads no data files")
+	}
+	return query.sheets(ctx, name, most, last, declared)
+}
+
+func (l *listedFiles) sheets(ctx context.Context, name string, most, last int, declared bool) (FileSheets, error) {
+	file, err := l.ofTheListing(name)
+	if err != nil {
+		return FileSheets{}, err
+	}
+	read, err := l.readerOf(ctx, file)
+	if err != nil {
+		return FileSheets{}, err
+	}
+	if !declared {
+		return read.StoredSheets(ctx, most)
+	}
+	return read.PreviewSheets(ctx, l.source.db, most, last)
+}
+
+// DraftBook reads one workbook of the listing for scoot suggest to guess
+// from: its sheets' cells, at most so many rows of each. Nothing is staged.
+func (q *SourceQuery) DraftBook(ctx context.Context, name string, most int) (suggest.Book, error) {
+	query, ok := q.opened.(*listedFiles)
+	if !ok {
+		return suggest.Book{}, errors.New("this source query reads no data files")
+	}
+	file, err := query.ofTheListing(name)
+	if err != nil {
+		return suggest.Book{}, err
+	}
+	read, err := query.readerOf(ctx, file)
+	if err != nil {
+		return suggest.Book{}, err
+	}
+	return read.DraftBook(ctx, most)
 }
 
 // NameColumns are the pipeline's file columns as one data file of the
@@ -95,6 +155,10 @@ func (l *listedFiles) nameColumns(name string) ([]NameColumn, error) {
 		}
 		out = append(out, c)
 	}
+	// The name parts of a workbook's sheet pattern, which each sheet gives.
+	for _, part := range l.query.SheetParts {
+		out = append(out, NameColumn{Name: part.Name, From: fileread.SheetPart, Type: part.Type})
+	}
 	for _, from := range l.query.From {
 		c := NameColumn{Name: from.Name, From: from.From, Type: from.Type}
 		if from.From == FileName {
@@ -104,3 +168,7 @@ func (l *listedFiles) nameColumns(name string) ([]NameColumn, error) {
 	}
 	return out, nil
 }
+
+// NoWorkbookPassword says a failure is an encrypted workbook for which no
+// password is declared.
+func NoWorkbookPassword(err error) bool { return fileread.NoPassword(err) }

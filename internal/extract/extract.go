@@ -21,7 +21,7 @@
 // A source query over data files may also be asked about its files before it
 // is extracted: their hashes, their footers, whether one gives a row, and to
 // read only some of them (files.go, parquet.go). And what one file holds may
-// be asked for as Go values, for scoot preview to show a
+// be asked for as Go values, for scoot preview and scoot suggest to show a
 // person (preview.go): nothing of that is loaded. Any other source query
 // answers with an error.
 //

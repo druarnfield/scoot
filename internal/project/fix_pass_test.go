@@ -19,6 +19,17 @@ func TestAParquetPipelineWithNoColumnsHasItsFileColumnsCheckedAllTheSame(t *test
 	wantProblems(t, load(t, share(local, merge)), "pipelines/orders.yaml:7: watermark: month is a name part loaded as text")
 }
 
+// serials and short_date say how a workbook's stored number is read, and a
+// Parquet file has none: the keys would change nothing a run reads, and
+// would still change the hash of how the files are read.
+func TestAParquetColumnTakesNeitherSerialsNorShortDate(t *testing.T) {
+	const local = "type: local\nroot: /mnt/sales\n"
+	wantProblems(t, load(t, share(local, shareEvents+"columns:\n  day: {type: date, serials: true}\n  seen: {type: nvarchar(20), short_date: d/M/yyyy}\n")),
+		"pipelines/orders.yaml:7: serials: only a column of a workbook takes serials: no value of a parquet file is a stored number",
+		"pipelines/orders.yaml:8: short_date: only a column of a workbook takes short_date",
+	)
+}
+
 // encoding: windows-1252 is the fourth encoding of a CSV file (entry 2 of
 // the owner's rulings): what Excel on Windows saves one in.
 func TestTheCSVBlockTakesWindows1252AsAnEncoding(t *testing.T) {

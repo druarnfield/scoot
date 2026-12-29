@@ -52,6 +52,9 @@ const (
 	// the one module beyond the standard library it imports.
 	sharedFunction = "internal/tablefunc"
 	duckDBPath     = "github.com/duckdb/duckdb-go/v2"
+	// formatReader is the Excel format reader (ADR 0027), which imports the
+	// standard library only.
+	formatReader = "internal/workbook"
 	// oraPath is go-ora, held in third_party/ with scoot's changes (Go
 	// drivers spec #209, section 6): any version of it.
 	oraPath = "github.com/sijms/go-ora"
@@ -109,12 +112,12 @@ var allowed = map[string][]string{
 	// Neither names a source kind (Go drivers spec #209, section 4): a source
 	// is reached through extract. The mssql they import is the instance the
 	// target is on.
-	"internal/engine/local": in("engine", pure, "duck", "mssql", "state", "extract", "pipelinerun"),
-	"internal/pipelinerun":  in("engine", pure, "duck", "mssql", "state", "extract"),
+	"internal/engine/local": in("engine", pure, "duck", "mssql", "state", "extract", "pipelinerun", "suggest"),
+	"internal/pipelinerun":  in("engine", pure, "duck", "mssql", "state", "extract", "suggest"),
 
 	// extract is the one interface to every source kind, and the one switch
 	// that turns a source declaration into a connected source (ADR 0012).
-	"internal/extract": in("engine", pure, "duck", kinds, "filesource", "filepattern", "fileread", "fetched"),
+	"internal/extract": in("engine", pure, "duck", kinds, "filesource", "filepattern", "fileread", "fetched", "suggest"),
 
 	// The file sources (file sources spec #394, section 25). filesource is
 	// the driver interface of the file source kinds, and the local driver:
@@ -153,11 +156,21 @@ var allowed = map[string][]string{
 	// filepattern is the pattern matcher (ADR 0023), pure as they are: it
 	// imports the standard library only.
 	"internal/filepattern": {},
-	"internal/conversion":  in("definition"),
+	"internal/conversion":  in("definition", "numshown"),
+	// numshown renders the number as shown (ADR 0029). It is pure as the
+	// conversion is, and imports the standard library only.
+	"internal/numshown": {},
 	// fileread holds the format readers: it reads a file set into an extract
 	// table, through the conversion and the shared table function. It knows
 	// no source kind, and only extract imports it.
-	"internal/fileread": in("definition", "duck", "tablefunc", "conversion"),
+	// workbook is its Excel format reader.
+	"internal/fileread": in("definition", "duck", "tablefunc", "conversion", "workbook", "filepattern", "numshown", "suggest"),
+	// suggest is the guess of scoot suggest (file sources spec #394, section
+	// 22): the draft of a sheet table's declaration, from cells it is handed.
+	// It is pure, and beyond the standard library imports the pattern
+	// matcher alone. fileread hands it a workbook's cells, and pipelinerun
+	// and engine/local ask it for the draft.
+	"internal/suggest": in("filepattern"),
 	// The Parquet files the tests write: DuckDB's own writer, and a footer
 	// written by hand for the types that writer has none of. Only tests
 	// import it.
@@ -235,6 +248,13 @@ var allowed = map[string][]string{
 	// standard library only.
 	"internal/xmla":          {},
 	"internal/xmla/xmlatest": {},
+
+	// workbook is the Excel format reader (ADR 0027), proved alone: it
+	// imports the standard library only, so neither DuckDB nor a driver.
+	"internal/workbook": {},
+	// workbooktest makes the small workbooks of other packages' tests, from
+	// the standard library alone.
+	"internal/workbook/workbooktest": {},
 }
 
 // usesDuckDB lists the packages that may import the DuckDB driver: the "Uses
@@ -411,6 +431,8 @@ func checkImport(t *testing.T, pkg, imp string, may []string) {
 		t.Errorf("%s imports %s; it imports the standard library only", pkg, imp)
 	case pkg == sharedFunction && !standardLibrary(imp) && imp != duckDBPath:
 		t.Errorf("%s imports %s; the shared table function knows no driver, and imports the standard library and %s only", pkg, imp, duckDBPath)
+	case pkg == formatReader && !standardLibrary(imp):
+		t.Errorf("%s imports %s; the Excel format reader imports the standard library only", pkg, imp)
 	case slices.Contains(client, pkg) && !standardLibrary(imp) && !(pkg == "internal/xmla" && imp == ntlmPath):
 		t.Errorf("%s imports %s; the XMLA client imports the standard library and %s only, and its test package the standard library only", pkg, imp, ntlmPath)
 	case strings.HasPrefix(imp, driverPath) && !slices.Contains(usesDuckDB, pkg):

@@ -1,0 +1,49 @@
+scoot suggest stock-count-2026-10.xlsx
+
+RIGHT: its preview is the expected table: 7 rows, every column
+
+---- The declaration the tests hold (stock, messy_workbooks_test.go), which gives stock-count-2026-10.expected.csv: 7 rows
+excel:
+  sheet: Count
+  every_row_has: [bin, item]
+  drop_rows: [Total]
+  ends_at: Grand total
+columns:
+  aisle: {type: nvarchar(30), heading_in: bin, like: "Aisle *"}
+  bin: nvarchar(10)
+  item: nvarchar(60)
+  counted: int
+  system: int
+  difference: int
+
+---- The draft
+# A draft by scoot suggest from stock-count-2026-10.xlsx, sheet "Count".
+# Every line is a guess, made once: check it against the preview below.
+source:
+files: stock-count-2026-10.xlsx
+format: excel
+excel:
+  every_row_has: [bin, item]  # filled on every row of data in this file
+  drop_rows: [Total]
+  ends_at: Grand total
+columns:
+  section: {type: nvarchar(50), heading_in: bin, like: "Aisle *"}  # from headings such as "Aisle 01 - Ambient": give it a name
+  bin: nvarchar(10)
+  item: nvarchar(50)
+  counted: int
+  system: int
+  difference: int
+target:
+strategy:
+
+---- The draft's preview: what a pipeline run would read through it
+Sheet "Count": 7 rows of data read. Header: rows 4 to 4. Ended by: ends_at, after row 21.
+Rows dropped: blank 3, repeated_header 2, heading 2, drop_rows: Total 3.
+  ROW  section                bin       item                     counted  system  difference
+  5    "Aisle 01 - Ambient"   "01-A-1"  "Twine, 500 m"           "118"    "120"   "-2"
+  6    "Aisle 01 - Ambient"   "01-A-2"  "Hessian sack"           "940"    "940"   "0"
+  7    "Aisle 01 - Ambient"   "01-B-1"  "Tea towel, linen"       "0"      "6"     "-6"
+  12   "Aisle 02 - Hardware"  "02-A-1"  "Galvanised pail"        "77"     "75"    "2"
+  13   "Aisle 02 - Hardware"  "02-A-2"  "Total Clean degreaser"  "31"     "31"    "0"
+  14   "Aisle 02 - Hardware"  "02-C-4"  "Rope, 12 mm"            NULL     "14"    NULL
+  19   "Aisle 03 - Returns"   "03-A-1"  "Hessian sack"           "12"     "0"     "12"

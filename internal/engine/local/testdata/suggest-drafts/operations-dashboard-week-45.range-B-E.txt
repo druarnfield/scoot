@@ -1,0 +1,43 @@
+scoot suggest operations-dashboard-week-45.xlsx --range B:E
+Asked for so because the first draft says: Column F is empty. If there is a table on each side of it, give --range, such as B:E.
+
+WRONG, WITHOUT SAYING SO: it reads 4 rows of data, and the table has 3
+
+---- The declaration the tests hold (depots, messy_workbooks_test.go), which gives operations-dashboard-week-45.depots.expected.csv: 3 rows
+excel:
+  range: B:E
+  every_row_has: [depot, orders]
+  ends_at: All depots
+columns:
+  depot: nvarchar(20)
+  orders: int
+  picked_on_time: float
+  late: int
+
+---- The draft
+# A draft by scoot suggest from operations-dashboard-week-45.xlsx, sheet "Week 45".
+# Every line is a guess, made once: check it against the preview below.
+# Another table seems to start on row 16. For that one, give --range B15:D28.
+source:
+files: operations-dashboard-week-45.xlsx
+format: excel
+excel:
+  range: B:E
+  every_row_has: [depot]  # filled on every row of data in this file
+  ends_at_blank_row: true
+columns:
+  depot: nvarchar(20)
+  orders: int
+  picked_on_time: float
+  late: int
+target:
+strategy:
+
+---- The draft's preview: what a pipeline run would read through it
+Sheet "Week 45", within B:E: 4 rows of data read. Header: rows 4 to 4. Ended by: ends_at_blank_row, after row 8.
+Rows dropped: blank 0, repeated_header 0.
+  ROW  depot           orders  picked_on_time  late
+  5    "Kelso Street"  "1412"  "0.978"         "31"
+  6    "Tarn Road"     "906"   "0.9514"        "44"
+  7    "Pier Nine"     "377"   "1"             "0"
+  8    "All depots"    "2695"  NULL            "75"

@@ -6,6 +6,7 @@ import (
 
 	"github.com/druarnfield/scoot/internal/conversion"
 	"github.com/druarnfield/scoot/internal/definition"
+	"github.com/druarnfield/scoot/internal/filepattern"
 )
 
 // File columns (ADR 0024; file sources spec #394, section 6): the columns of
@@ -68,16 +69,48 @@ type FromColumn struct {
 func (p *Pipeline) NamePartColumns() []NamePartColumn {
 	var out []NamePartColumn
 	for _, name := range p.NameParts() {
-		c := NamePartColumn{Name: name, Type: definition.NamePartType, Nullable: true}
-		if entry := p.File.entryOf(name); entry != nil {
-			if entry.Has("type") {
-				c.Type = entry.Type
-			}
-			c.Format, c.Nullable = entry.Format, entry.nullable()
-		}
-		out = append(out, c)
+		out = append(out, p.namePartColumn(name))
 	}
 	return out
+}
+
+// SheetParts are the names of the name parts in the pipeline's sheet
+// pattern (the excel block's sheets), in its order; none for a pipeline that
+// has none.
+func (p *Pipeline) SheetParts() []string {
+	block := p.File.Excel
+	if block == nil || p.File.Format != FormatExcel || !block.Has("sheets") {
+		return nil
+	}
+	pattern, err := filepattern.ParseSheets(block.Sheets)
+	if err != nil {
+		return nil // it is reported
+	}
+	return pattern.Parts()
+}
+
+// SheetPartColumns are the columns of the name parts in the pipeline's
+// sheet pattern, in its order. They stand after those of the file pattern's
+// (NamePartColumns), and unlike those their value is a row's and not a data
+// file's: they never decide which files are read.
+func (p *Pipeline) SheetPartColumns() []NamePartColumn {
+	var out []NamePartColumn
+	for _, name := range p.SheetParts() {
+		out = append(out, p.namePartColumn(name))
+	}
+	return out
+}
+
+// namePartColumn is the column of a name part, of either pattern.
+func (p *Pipeline) namePartColumn(name string) NamePartColumn {
+	c := NamePartColumn{Name: name, Type: definition.NamePartType, Nullable: true}
+	if entry := p.File.entryOf(name); entry != nil {
+		if entry.Has("type") {
+			c.Type = entry.Type
+		}
+		c.Format, c.Nullable = entry.Format, entry.nullable()
+	}
+	return c
 }
 
 // FromColumns are the entries of columns with from, in the order the file
@@ -99,9 +132,11 @@ func (p *Pipeline) FromColumns() []FromColumn {
 	return out
 }
 
-// isNamePart says whether a column's name is that of a name part.
+// isNamePart says whether a column's name is that of a name part, of the
+// file pattern or of the sheet pattern.
 func (p *Pipeline) isNamePart(name string) bool {
-	return slices.ContainsFunc(p.NameParts(), func(part string) bool { return strings.EqualFold(part, name) })
+	is := func(part string) bool { return strings.EqualFold(part, name) }
+	return slices.ContainsFunc(p.NameParts(), is) || slices.ContainsFunc(p.SheetParts(), is)
 }
 
 // entryOf is the entry of columns under a name, whatever its case; nil when
@@ -130,8 +165,8 @@ func (c check) onlyKeys(entry *ColumnOverride, says string, takes ...string) {
 }
 
 // namePartEntry checks the entry that gives a name part its type.
-func (c check) namePartEntry(name string, entry *ColumnOverride) {
-	c.onlyKeys(entry, name+" is a name part of files, and its entry takes type, format and nullable alone", "type", "format", "nullable")
+func (c check) namePartEntry(name string, entry *ColumnOverride, of string) {
+	c.onlyKeys(entry, name+" is a name part of "+of+", and its entry takes type, format and nullable alone", "type", "format", "nullable")
 	if entry.seen["type"] && !entry.Has("type") || entry.seen["format"] && !entry.Has("format") {
 		return // it could not be read, which is reported
 	}
@@ -223,7 +258,7 @@ func (c check) fileColumnUses(pipeline *Pipeline) {
 		}
 		return
 	}
-	for _, part := range pipeline.NamePartColumns() {
+	for _, part := range append(pipeline.NamePartColumns(), pipeline.SheetPartColumns()...) {
 		if !strings.EqualFold(part.Name, column) {
 			continue
 		}

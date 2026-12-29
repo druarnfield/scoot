@@ -128,7 +128,7 @@ func (c check) csvCharacters(b *CSV, d CSVKeys) {
 var foundByKeys = []string{"header", "column", "optional"}
 
 // foundBy checks how a column is found in a data file.
-func (c check) foundBy(name string, entry *ColumnOverride, noHeader bool) {
+func (c check) foundBy(name string, entry *ColumnOverride, format string, noHeader bool) {
 	if entry.Has("header") {
 		switch {
 		case len(entry.Header) == 0:
@@ -139,10 +139,23 @@ func (c check) foundBy(name string, entry *ColumnOverride, noHeader bool) {
 			c.add(entry.At("header"), "header: header_rows: 0 says the files have no header to find %s by", orAny(entry.Header))
 		}
 	}
-	if entry.Has("column") && entry.Column < 1 {
-		c.add(entry.At("column"), "column: %d is not a position: the first column is 1", entry.Column)
+	if entry.Has("column") {
+		switch place := entry.Column; {
+		case format == FormatExcel && place.Letters == "":
+			c.add(entry.At("column"), "column: %d is a number, and a workbook's column is found by its letter, as Excel names it: A for the first", place.Number)
+		case format == FormatExcel && place.Number == 0:
+			c.add(entry.At("column"), "column: %q is not a column's letter as Excel names one, from A to XFD", place.Letters)
+		case format != FormatExcel && place.Letters != "":
+			c.add(entry.At("column"), "column: %q is not a position: a column of a %s file is found by its number, and the first is 1", place.Letters, format)
+		case place.Number < 1:
+			c.add(entry.At("column"), "column: %d is not a position: the first column is 1", place.Number)
+		}
 	}
-	if noHeader && !entry.seen["column"] {
+	switch {
+	case !noHeader || entry.seen["column"]:
+	case format == FormatExcel:
+		c.add(entry.Pos(), "%s: header_rows: 0 reads every column by its letter, so it needs column:, its letter on the sheet", name)
+	default:
 		c.add(entry.Pos(), "%s: header_rows: 0 reads by position, so it needs column:, its place in the file from 1", name)
 	}
 }

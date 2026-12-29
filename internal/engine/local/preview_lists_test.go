@@ -1,10 +1,12 @@
 package local_test
 
-// The documents of scoot preview hold no list that is
+// The documents of scoot preview and scoot suggest hold no list that is
 // null (ADR 0007, "lists are never null"; the fix pass of spec #394).
 
 import (
+	"context"
 	"encoding/json"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -57,7 +59,7 @@ func TestNoListOfAPreviewOrASuggestDocumentIsNull(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, list := range []string{"values", "columns", "not_loaded", "problems"} {
+		for _, list := range []string{"sheets", "values", "columns", "not_loaded", "problems", "rows"} {
 			if strings.Contains(string(printed), `"`+list+`":null`) {
 				t.Errorf("%s prints %q as null", what, list)
 			}
@@ -76,4 +78,30 @@ func TestNoListOfAPreviewOrASuggestDocumentIsNull(t *testing.T) {
 		t.Errorf("the preview of a file that is no Parquet file has no problem: %+v", r)
 	}
 	check(t, "the preview of a Parquet file that cannot be read", r)
+
+	// A workbook: rows of data shown and past those shown, and every other
+	// kind of row.
+	book := newPreviewed(t, shopSales)
+	book.put(t, "in/north/sales-2026.xlsx", string(salesBook().Bytes()))
+	check(t, "the preview of a workbook", book.shown(t, engine.PreviewRequest{MaxRecords: 1}))
+
+	undeclared := newPreviewed(t, "files: in/*/sales-*.xlsx\nformat: excel\n")
+	undeclared.put(t, "in/north/sales-2026.xlsx", string(salesBook().Bytes()))
+	check(t, "the preview of a workbook nothing is declared of", undeclared.shown(t, engine.PreviewRequest{MaxRecords: 2}))
+
+	unread := newPreviewed(t, shopSales)
+	unread.put(t, "in/north/sales-2026.xlsx", "<html><body>Sign in</body></html>")
+	r = unread.shown(t, engine.PreviewRequest{})
+	if len(r.Problems) == 0 {
+		t.Errorf("the preview of a file that is no workbook has no problem: %+v", r)
+	}
+	check(t, "the preview of a workbook that cannot be read", r)
+
+	dir := t.TempDir()
+	writeIn(t, dir, map[string]string{"branch-sales-11.xlsx": novemberSales()})
+	drafted, err := suggester(nil).Suggest(context.Background(), engine.SuggestRequest{Of: filepath.Join(dir, "branch-sales-11.xlsx"), MaxRecords: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(t, "the document of scoot suggest", drafted)
 }

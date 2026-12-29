@@ -19,7 +19,7 @@ import (
 // documents are the JSON documents the commands print, and the engine's
 // error, which a command prints the problems of.
 var documents = []any{
-	engine.PlanResult{}, engine.RunResult{}, engine.PreviewResult{},
+	engine.PlanResult{}, engine.RunResult{}, engine.PreviewResult{}, engine.SuggestResult{},
 	engine.FilesListResult{}, engine.FilesForgetResult{}, engine.FilesAcceptResult{},
 	engine.StatusResult{}, engine.ValidateResult{}, engine.DoctorResult{}, engine.Error{},
 }

@@ -34,9 +34,16 @@ type Keys struct {
 	// Formats are the ways a date or a time is written besides ISO text, in
 	// the letters of T-SQL's FORMAT().
 	Formats []string
+	// NoSerials is serials: false: no stored number in a date or time
+	// column of a workbook is a date serial.
+	NoSerials bool
 	// Yes and No are the words of a bit column, which replace the whole
 	// fixed set and are given together.
 	Yes, No []string
+	// ShortDate is how a text column shows a cell under the system's short
+	// date, the built-in number formats 14 and 22 (ADR 0029): a date in the
+	// letters of T-SQL's FORMAT().
+	ShortDate string
 }
 
 // Block are the keys given once in the format's block (csv: or excel:) for
@@ -46,6 +53,8 @@ type Keys struct {
 type Block struct {
 	DecimalMark, ThousandsMark string
 	Negative, Symbols, Formats []string
+	// ShortDate is the short date of every text column that gives none.
+	ShortDate string
 	// NullWords are the texts that are NULL in every column, matched before
 	// anything else, trimmed and whatever the case.
 	NullWords []string
@@ -151,6 +160,11 @@ func BlockProblems(b Block) []Problem {
 			p.add("formats", i, "%v", err)
 		}
 	}
+	if b.ShortDate != "" {
+		if _, err := parseShortDate(b.ShortDate); err != nil {
+			p.add("short_date", -1, "%v", err)
+		}
+	}
 	for i, w := range b.NullWords {
 		if strings.Trim(w, spaces) == "" {
 			p.add("null_words", i, "a null word cannot be empty text: an empty value is already NULL")
@@ -189,6 +203,10 @@ func Problems(spec Spec) []Problem {
 		p.formats(c, spec.Formats)
 	case c.fam == famBit:
 		p.yesNo(spec.Keys)
+	case c.fam == famText && spec.ShortDate != "":
+		if _, err := parseShortDate(spec.ShortDate); err != nil {
+			p.add("short_date", -1, "%v", err)
+		}
 	}
 	return p
 }
@@ -222,12 +240,19 @@ func (p *problems) misplaced(c *Column, k Keys, number, moment bool) {
 		only("a number")
 	}
 	if !moment {
-		keys = []given{{"formats", k.Formats != nil}}
+		keys = []given{{"formats", k.Formats != nil}, {"serials", k.NoSerials}}
 		only("a date or a time")
 	}
 	if c.fam != famBit {
 		keys = []given{{"yes", k.Yes != nil}, {"no", k.No != nil}}
 		only("a bit column")
+	}
+	if c.fam != famText && k.ShortDate != "" {
+		takes := ""
+		if moment {
+			takes = ": a date column takes the cell whatever its format"
+		}
+		p.add("short_date", -1, "only a text column takes short_date, and %s is not one%s", c.typ, takes)
 	}
 }
 
@@ -360,6 +385,7 @@ func (c *Column) declare(spec Spec) error {
 		slices.SortStableFunc(c.num.symbols, func(a, b []byte) int { return len(b) - len(a) })
 		c.num.keyed = k.DecimalMark != "." || k.ThousandsMark != "" || len(k.Negative) > 0 || len(k.Symbols) > 0 || k.Percent
 	case famDate, famStamp, famTime:
+		c.noSerials, c.keys.NoSerials = spec.NoSerials, spec.NoSerials
 		written, own := spec.Formats, spec.Formats != nil
 		if !own {
 			written = spec.Block.Formats
@@ -378,6 +404,13 @@ func (c *Column) declare(spec Spec) error {
 		if spec.Yes != nil {
 			c.yes, c.no = words(spec.Yes), words(spec.No)
 			c.keys.Yes, c.keys.No = spec.Yes, spec.No
+		}
+	case famText:
+		if c.keys.ShortDate = spec.ShortDate; c.keys.ShortDate == "" {
+			c.keys.ShortDate = spec.Block.ShortDate
+		}
+		if c.keys.ShortDate != "" {
+			c.shortDate, _ = parseShortDate(c.keys.ShortDate) // checked
 		}
 	}
 	return nil

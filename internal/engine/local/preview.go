@@ -33,6 +33,9 @@ func (e *Engine) Preview(ctx context.Context, req engine.PreviewRequest) (result
 		return engine.PreviewResult{}, err
 	}
 	p := loaded.Project
+	// A workbook pipeline that declares no columns yet is not valid, and is
+	// previewed all the same: its preview is where its author first sees
+	// the sheet's cells.
 	var named *project.Pipeline
 	if p != nil {
 		for _, one := range p.Pipelines {
@@ -70,7 +73,7 @@ func (e *Engine) Preview(ctx context.Context, req engine.PreviewRequest) (result
 		return engine.PreviewResult{}, engine.Errorf(engine.CodePreviewRefused, "the pipeline %s reads no data file: preview shows what a pipeline would read from one", pipeline.Name)
 	}
 
-	db, err := startUp(ctx, e.opts)
+	db, err := startUpFor(ctx, e.opts, pipeline)
 	if err != nil {
 		return engine.PreviewResult{}, err
 	}
@@ -89,7 +92,7 @@ func previewOf(ctx context.Context, conn *extract.Connection, pipeline *project.
 	if req.MaxRecords > 0 {
 		most = int(req.MaxRecords)
 	}
-	shown, err := pipelinerun.PreviewFile(ctx, conn, pipeline, req.File, req.AllFiles, most)
+	shown, err := pipelinerun.PreviewFile(ctx, conn, pipeline, req.File, req.AllFiles, most, int(max(req.LastRecords, 0)))
 	var refused *pipelinerun.PreviewRefused
 	switch {
 	case ctx.Err() != nil:
@@ -101,7 +104,7 @@ func previewOf(ctx context.Context, conn *extract.Connection, pipeline *project.
 		// preview that shows nothing else.
 		return engine.PreviewResult{
 			Pipeline: pipeline.Name, Source: source, Format: pipeline.File.Format, File: req.File,
-			Columns: []engine.PreviewColumn{}, NotLoaded: []engine.PreviewFileColumn{}, Problems: []string{err.Error()},
+			Columns: []engine.PreviewColumn{}, NotLoaded: []engine.PreviewFileColumn{}, Sheets: []engine.PreviewSheet{}, Problems: []string{err.Error()},
 		}, nil
 	}
 	return previewResult(pipeline, source, shown), nil
@@ -111,7 +114,7 @@ func previewOf(ctx context.Context, conn *extract.Connection, pipeline *project.
 func previewResult(pipeline *project.Pipeline, source string, shown pipelinerun.FilePreview) engine.PreviewResult {
 	result := engine.PreviewResult{
 		Pipeline: pipeline.Name, Source: source, Format: pipeline.File.Format, Matched: int64(shown.Matched), File: shown.File,
-		Columns: []engine.PreviewColumn{}, NotLoaded: []engine.PreviewFileColumn{}, Problems: append([]string{}, shown.Problems...),
+		Columns: []engine.PreviewColumn{}, NotLoaded: []engine.PreviewFileColumn{}, Sheets: []engine.PreviewSheet{}, Problems: append([]string{}, shown.Problems...),
 	}
 	text := func(s string) *string {
 		if s == "" {
@@ -148,6 +151,14 @@ func previewResult(pipeline *project.Pipeline, source string, shown pipelinerun.
 			records.First[i].Values = nil // a file may have many records
 		}
 	}
+	if shown.Sheets != nil {
+		result.Undeclared = shown.Undeclared
+		result.Sheets = make([]engine.PreviewSheet, len(shown.Sheets))
+		for i := range shown.Sheets {
+			result.Sheets[i] = previewSheet(&shown.Sheets[i], pipeline)
+			shown.Sheets[i].Rows = nil // a sheet may have many rows
+		}
+	}
 	if compared := shown.Compared; compared != nil {
 		result.Compared = &engine.PreviewCompared{Files: int64(compared.Files), Bytes: compared.Bytes}
 		if d := compared.Differ; d != nil {
@@ -155,4 +166,73 @@ func previewResult(pipeline *project.Pipeline, source string, shown pipelinerun.
 		}
 	}
 	return result
+}
+
+// previewSheet is one sheet of a workbook's preview as the engine gives it.
+func previewSheet(sheet *extract.FileSheet, pipeline *project.Pipeline) engine.PreviewSheet {
+	text := func(s string) *string {
+		if s == "" {
+			return nil
+		}
+		return &s
+	}
+	number := func(n int) *int64 {
+		if n == 0 {
+			return nil
+		}
+		at := int64(n)
+		return &at
+	}
+	cell := func(c extract.SheetCell) engine.PreviewCell {
+		return engine.PreviewCell{At: c.At, Kind: c.Kind, Stored: c.Stored, Format: text(c.Format), Shown: c.Shown}
+	}
+	out := engine.PreviewSheet{
+		Sheet: sheet.Name, Hidden: sheet.Hidden, Note: sheet.Note, Cells: text(sheet.Cells),
+		HeaderFirst: number(sheet.HeaderTop), HeaderLast: number(sheet.HeaderBottom),
+		Columns: []engine.PreviewSheetColumn{}, NameParts: []engine.PreviewNamePart{}, NotLoaded: []engine.PreviewFileColumn{},
+		HiddenRows: []engine.PreviewRowSpan{}, HiddenColumns: append([]string{}, sheet.HiddenColumns...),
+		RowsRead: sheet.Read, Dropped: []engine.PreviewDropped{}, Ended: text(sheet.Ended), Rows: make([]engine.PreviewRow, len(sheet.Rows)),
+	}
+	if sheet.Ended != "" {
+		after := int64(sheet.EndedAt)
+		out.EndedAfter = &after
+	}
+	listed := pipeline.FileColumns()
+	for i, c := range sheet.Columns {
+		out.Columns = append(out.Columns, engine.PreviewSheetColumn{Column: listed[i].Name, Header: text(c.Header), Letter: text(c.Letter), Note: c.Note})
+	}
+	for _, part := range sheet.Parts {
+		out.NameParts = append(out.NameParts, engine.PreviewNamePart{Column: part.Column, Value: part.Value})
+	}
+	for _, c := range sheet.NotLoaded {
+		out.NotLoaded = append(out.NotLoaded, engine.PreviewFileColumn{Name: c.Header, Position: int64(c.Place)})
+	}
+	for _, span := range sheet.HiddenRows {
+		out.HiddenRows = append(out.HiddenRows, engine.PreviewRowSpan{First: int64(span.First), Last: int64(span.Last)})
+	}
+	for _, d := range sheet.Dropped {
+		out.Dropped = append(out.Dropped, engine.PreviewDropped{Rule: d.Rule, Rows: d.Rows})
+	}
+	for i, row := range sheet.Rows {
+		to := engine.PreviewRow{
+			Row: int64(row.Row), Last: int64(row.Last), What: row.What, Rule: row.Rule, Text: row.Text, Hidden: row.Hidden,
+			ValuesShown: row.Values != nil, Values: []engine.PreviewSheetValue{}, Cells: []engine.PreviewCell{},
+		}
+		for j, v := range row.Values {
+			value := engine.PreviewSheetValue{
+				Column: listed[j].Name, Became: v.Became, Rounded: v.Rounded, TimeDropped: v.TimeDropped, Misfit: v.Misfit,
+				DateAsNumber: v.DateAsNumber, ViewerFormat: v.ViewerFormat,
+			}
+			if v.Cell != nil {
+				at := cell(*v.Cell)
+				value.Cell = &at
+			}
+			to.Values = append(to.Values, value)
+		}
+		for _, c := range row.Cells {
+			to.Cells = append(to.Cells, cell(c))
+		}
+		out.Rows[i] = to
+	}
+	return out
 }

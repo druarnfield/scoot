@@ -66,18 +66,45 @@ const usage = `Usage:
                      them, such as a broken one that stops its pipeline. Each
                      is read once, to hash it, so that a later change to it
                      is noticed. A full refresh reads them all the same
-  scoot preview PIPELINE [--file NAME] [--records N|--all-records] [--all-files]
-                [--project-dir DIR] [--format text|json] [LOG FLAGS]
+  scoot preview PIPELINE [--file NAME] [--records N|--all-records] [--table]
+                [--all-files] [--project-dir DIR] [--format text|json] [LOG FLAGS]
                      show what a pipeline would read from one of its data
                      files, against what it declares: the newest file that
                      matches, or the one --file names as scoot lists it. For
                      CSV, its header and its first 20 records, each beside
                      what it becomes: --records shows the first N of them
-                     and --all-records every one. For
+                     and --all-records every one. For a workbook, each sheet
+                     row by row with what became of each row, and the values
+                     of its first 20 rows of data, or as --records and
+                     --all-records say; --table shows the table instead, and
+                     the rows not read by reason. A workbook whose pipeline
+                     lists no columns yet is shown as its stored cells, and
+                     scoot suggest drafts them. For
                      Parquet, the file's columns and types, and with
                      --all-files the columns of every matching file compared.
                      It needs the pipeline's source and no environment, and
                      writes nothing
+  scoot suggest PIPELINE|FILE [--sheet NAME] [--range CELLS]
+                [--header ROW|FIRST:LAST] [--password-env NAME]
+                [--records N|--all-records] [--table] [--project-dir DIR]
+                [--format text|json] [LOG FLAGS]
+                     draft the declaration of a workbook's sheet table, for
+                     you to check, and then preview what the draft reads.
+                     PIPELINE is a pipeline with a source, files and format:
+                     excel, whose newest matching workbook is drafted from,
+                     with the password its excel block declares; FILE is the
+                     path of an .xlsx or .xlsm file, and needs no project:
+                     where it is encrypted, --password-env names the
+                     environment variable that holds its password.
+                     --sheet names the sheet, --range the cells to look in,
+                     as B:J, and --header the header's row, as 3, or its
+                     first and last rows, as 3:4. The draft is a guess, the
+                     only one scoot makes: its source, target and strategy
+                     are blank, so validate refuses it as it stands. The
+                     preview shows the values of the first 10 rows of data
+                     and of the last 5 of each sheet, or of the first
+                     --records N, or with --all-records of every row, and
+                     with --table the table. It writes no file
   scoot validate [--project-dir DIR] [--format text|json] [LOG FLAGS]
                      check the project's files without connecting to anything
   scoot doctor [--project-dir DIR] [--environment NAME] [--format text|json]
@@ -317,6 +344,8 @@ func (a App) run(ctx context.Context, args []string) (int, error) {
 		return a.filesCommand(ctx, args[1:])
 	case arg == "preview":
 		return a.previewCommand(ctx, args[1:])
+	case arg == "suggest":
+		return a.suggestCommand(ctx, args[1:])
 	case strings.HasPrefix(arg, "-"):
 		return 0, usageError(fmt.Sprintf("unknown flag %q", flagName(arg)))
 	default:

@@ -104,6 +104,9 @@ func (p *Pipeline) ReadingSHA256() string {
 			column(c.Name, c.Type, c.Nullable).text("format", c.Format)
 		}
 	}
+	for _, c := range p.SheetPartColumns() {
+		column(c.Name, c.Type, c.Nullable).text("format", c.Format)
+	}
 	for _, c := range p.FromColumns() {
 		column(c.Name, c.Type, c.Nullable).text("from", c.From)
 	}
@@ -136,6 +139,23 @@ func (p *Pipeline) readingOfBlock(to readingKeys) {
 		to.add("skip_rows", d.SkipRows)
 	}
 	to.text("encoding", unless(encodings[0], d.Encoding))
+	sheet := p.SheetTable()
+	to.text("sheet", sheet.Sheet)
+	to.text("sheets", sheet.Sheets)
+	to.text("excel_table", sheet.ExcelTable)
+	to.text("named_range", sheet.NamedRange)
+	to.text("range", sheet.Range)
+	if sheet.NoHeader || sheet.HeaderRows > 1 {
+		to.add("header_rows", sheet.HeaderRows)
+	}
+	to.list("every_row_has", sheet.EveryRowHas)
+	if len(sheet.DropRows) > 0 {
+		to.list("drop_rows", sheet.DropRows)
+	}
+	to.text("ends_at", sheet.EndsAt)
+	if sheet.EndsAtBlankRow {
+		to.add("ends_at_blank_row", true)
+	}
 	to.text("decimal_mark", unless(".", b.DecimalMark))
 	to.text("thousands_mark", b.ThousandsMark)
 	for _, l := range []struct {
@@ -146,6 +166,7 @@ func (p *Pipeline) readingOfBlock(to readingKeys) {
 			to.list(l.key, l.value)
 		}
 	}
+	to.text("short_date", b.ShortDate)
 }
 
 // readingOfEntry writes the keys of an entry of columns. A mark or a list it
@@ -159,6 +180,12 @@ func (c FileColumn) readingOfEntry(to readingKeys) {
 	if c.Optional {
 		to.add("optional", true)
 	}
+	if c.FillDown {
+		to.add("fill_down", true)
+	}
+	to.text("heading_in", c.HeadingIn)
+	to.text("like", c.Like)
+	to.text("right_of", c.RightOf)
 	to.text("decimal_mark", c.Keys.DecimalMark)
 	to.text("thousands_mark", c.Keys.ThousandsMark)
 	to.list("negative", c.Keys.Negative)
@@ -170,6 +197,10 @@ func (c FileColumn) readingOfEntry(to readingKeys) {
 	to.list("formats", c.Keys.Formats)
 	to.list("yes", c.Keys.Yes)
 	to.list("no", c.Keys.No)
+	if c.Keys.NoSerials {
+		to.add("serials", false)
+	}
+	to.text("short_date", c.Keys.ShortDate)
 }
 
 // readingKeys writes the lines of ReadingSHA256 for the keys of one mapping.

@@ -28,10 +28,11 @@ type newestRow struct {
 	ahead *definition.Violation
 }
 
-// ofTheName says a column is a name part of the file pattern.
+// ofTheName says a column is a name part, of the file pattern or of the sheet
+// pattern.
 func (r *run) ofTheName(column string) bool {
 	is := func(part string) bool { return strings.EqualFold(part, column) }
-	return slices.ContainsFunc(r.Pipeline.NameParts(), is)
+	return slices.ContainsFunc(r.Pipeline.NameParts(), is) || slices.ContainsFunc(r.Pipeline.SheetParts(), is)
 }
 
 // newestBy settles that for one staged extract. It is called before the check

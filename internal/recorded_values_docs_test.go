@@ -33,15 +33,15 @@ func TestTheDocumentsSayThatFewerBytesMayBeATransferCutShort(t *testing.T) {
 	}
 }
 
-// The names in a row taken for a header are not recorded, and the chunk value
-// of an SSAS extract is.
+// Neither the names in a row taken for a header nor the text of a damaged
+// workbook's cell is recorded, and the chunk value of an SSAS extract is.
 func TestTheDocumentsSayWhatTheRecordsKeepOfAFileThatIsNotAsDeclared(t *testing.T) {
 	for path, heading := range map[string]string{
 		fileSourcesSpec:      "### 20. What a run logs, and `status`",
 		"docs/operations.md": "## File sources",
 	} {
 		section := docSection(t, path, heading)
-		holds(t, path+", "+heading, section, "how many columns the row taken for a header names")
+		holds(t, path+", "+heading, section, "how many columns the row taken for a header names", "the cell of a damaged workbook")
 		says(t, path+", "+heading, section, "**Not decided,**")
 	}
 	holds(t, fileSourcesSpec, docSection(t, fileSourcesSpec, "### 20. What a run logs, and `status`"), "the chunk value an SSAS extract failed on is recorded")

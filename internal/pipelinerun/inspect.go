@@ -495,16 +495,26 @@ func queryOf(p *project.Pipeline) extract.Query {
 	if p.ReadsFiles() {
 		files := &extract.Files{
 			Pattern: p.File.Files, Except: p.File.Except, Format: p.File.Format,
-			CSV: extract.CSVKeys(p.CSVKeys()), Block: p.FileBlock(),
+			CSV: extract.CSVKeys(p.CSVKeys()), Block: p.FileBlock(), PasswordVar: p.WorkbookPasswordVar(),
+		}
+		sheet := p.SheetTable()
+		files.Excel = extract.ExcelKeys{
+			Sheet: sheet.Sheet, Sheets: sheet.Sheets, ExcelTable: sheet.ExcelTable, NamedRange: sheet.NamedRange, Range: sheet.Range,
+			HeaderRows: sheet.HeaderRows, NoHeader: sheet.NoHeader,
+			EveryRowHas: sheet.EveryRowHas, DropRows: sheet.DropRows, EndsAt: sheet.EndsAt, EndsAtBlankRow: sheet.EndsAtBlankRow,
 		}
 		for _, c := range p.FileColumns() {
 			files.Columns = append(files.Columns, extract.FileColumn{
 				Name: c.Name, Type: c.Type, Nullable: c.Nullable, Keys: c.Keys,
 				Header: c.Header, Position: c.Position, Optional: c.Optional,
+				FillDown: c.FillDown, HeadingIn: c.HeadingIn, Like: c.Like, RightOf: c.RightOf,
 			})
 		}
 		for _, c := range p.NamePartColumns() {
 			files.NameParts = append(files.NameParts, extract.NamePartColumn(c))
+		}
+		for _, c := range p.SheetPartColumns() {
+			files.SheetParts = append(files.SheetParts, extract.NamePartColumn(c))
 		}
 		for _, c := range p.FromColumns() {
 			files.From = append(files.From, extract.FromColumn(c))

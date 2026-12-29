@@ -440,7 +440,7 @@ A pipeline reads one **sheet table** from each sheet it picks. `excel:` says whi
 
 | Key | Meaning |
 |---|---|
-| `sheet` | A name or pattern that must match exactly one sheet. With neither `sheet` nor `sheets`, the workbook must hold exactly one sheet a pipeline can read |
+| `sheet` | A name or pattern that must match exactly one sheet. With neither `sheet` nor `sheets`, the workbook must hold exactly one sheet a pipeline can read, and hidden sheets are not counted; where every such sheet is hidden, there must be one |
 | `sheets` | A pattern; every matching sheet is read. It may hold name parts: `sheets: Sales {month}` |
 | `excel_table`, `named_range`, `range` | Narrow where scoot looks: an Excel table by name, a named range, or an address such as `B:J`. A range says where to look, not what is a row of data |
 | `password` | `{env: NAME}`, for an encrypted workbook |
@@ -453,6 +453,7 @@ A pipeline reads one **sheet table** from each sheet it picks. `excel:` says whi
 | `decimal_mark`, `thousands_mark`, `negative`, `symbols`, `formats`, `short_date` | Section 7, once for the pipeline |
 
 - **Patterns** for sheets, headers, `drop_rows`, `ends_at` and `like` use Excel's wildcards: `*`, `?`, and `~` before either. A sheet pattern passes over hidden sheets; an exact name does not. A chart sheet or macro sheet is passed over by a pattern, and naming one fails as "not a sheet a pipeline can read".
+- **The texts of `drop_rows`, `ends_at`, `like` and `right_of`** are matched against a cell of text, and against an error cell and a boolean cell as shown (`#N/A`, `TRUE`). They are not matched against a number or a date, which is not read as shown for it.
 - **Every data file of the file set must satisfy the sheet rule on its own.** One with no matching sheet fails the run and is named.
 
 **Finding the sheet table**
@@ -460,7 +461,7 @@ A pipeline reads one **sheet table** from each sheet it picks. `excel:` says whi
 - **The header is the row,** or the `header_rows` rows, that holds every listed column that is not `optional`. No row number is declared. A lost column fails, by name.
 - **Rows below the header are data** until the table ends: at `ends_at`, at a blank row under `ends_at_blank_row`, or at the end of the sheet or range.
 - **A row without the columns of `every_row_has` fails the run** unless `drop_rows` drops it. The error gives only the row's number and the missing column, so a whole row never reaches a log.
-- **Dropped without being listed:** blank rows, repeats of the header, and the section headings a `heading_in` column declares.
+- **Dropped without being listed:** blank rows, repeats of the header, the section headings a `heading_in` column declares, and the totals row of an Excel table, which the workbook itself marks. That last is counted under the rule `totals_row`, and is known under `excel_table` alone: the same cells read by `range` or `named_range` have no totals row, since nothing says which row is one.
 - **Hidden and filtered-out rows and columns are loaded,** and `preview` says so.
 - **A blank cell** is one that is not there, or that holds empty text or only spaces. For a blank row, `ends_at_blank_row`, `fill_down` and `every_row_has`, all three are blank.
 
@@ -469,7 +470,7 @@ A pipeline reads one **sheet table** from each sheet it picks. `excel:` says whi
 | Key | Meaning |
 |---|---|
 | `fill_down: true` | A blank cell takes the value above it. A new value in a column clears those filled down to its right |
-| `heading_in: <column>`, with `like:` | The section heading above a block of rows: a row whose only text sits in that column and reads like the pattern. Its text is the column's value for every row under it |
+| `heading_in: <column>`, with `like:` | The section heading above a block of rows: a row whose only text sits in that column and reads like the pattern. Its text is the column's value for every row under it. With no `like`, every row with text in that one cell alone is a heading, a row of data that lost its other cells too: it is counted as one, and `every_row_has` is never asked of it |
 | `right_of: "<label>"` | The value in the cell beside a label above the table |
 
 **Cells**
@@ -486,14 +487,15 @@ A pipeline reads one **sheet table** from each sheet it picks. `excel:` says whi
 Scoot reads `.xlsx` and `.xlsm` with Go code of its own, from the zip to the cell. excelize is not in the binary and scoot's `go.mod` never names it. `.xls` and `.xlsb` fail by name.
 
 - **One interface.** The reader is a package behind one interface and is proved alone (E1). For each cell it gives the stored value, the kind (number, text, boolean, error, blank, or a formula with no saved value), the number format, and the address; for the workbook, the date system, the sheets with their names, kinds and whether each is hidden, defined names, Excel tables, merged cells, and hidden rows and columns.
-- **What scoot owns:** the container on `archive/zip`, with the workbook part found through the package's relationships and part names matched whatever their case; the workbook's parts, shared strings held in memory; the sheet's cells, through a tokenizer written by hand that sits behind one seam, with a reading through `encoding/xml` kept in the tests only; decryption of the standard and agile schemes, held in memory and never written to disk; and the number as shown.
+- **What scoot owns:** the container on `archive/zip`, with the workbook part found through the package's relationships and part names matched whatever their case; the workbook's parts, shared strings held in memory; the sheet's cells, through a tokenizer written by hand that sits behind one seam, with a reading through `encoding/xml` kept in the tests only; decryption of the standard and agile schemes, held in memory and never written to disk, its rows included where the pipeline declares `excel.password` (below); and the number as shown.
 - **Nothing is read short and nothing is skipped.** A zip entry whose checksum does not match, a sheet that ends early, XML the tokenizer cannot follow, a cell whose attributes will not parse and a shared string index past the end of the table each fail the pipeline run. A zip entry's checksum is known only at its end, so there is no first pass over the parts: the failure fails the statement that fills the extract table, which leaves no extract table (ADR 0015).
 - **What a spreadsheet writer does not write is refused:** two zip entries of one name, a row or cell out of order or twice, a cell whose reference names another row, a boolean cell that holds anything but `1`, `0`, `true` or `false`, a number cell that holds no number, a DOCTYPE, and any encoding but UTF-8. A rule is relaxed only for a real workbook from a real writer, with a generated workbook beside it.
 - **Every part scoot uses is read to its end, and a part that is named and not there fails.**
 - **Merged cells stand after the rows in a sheet part.** A read that needs them to find its header passes over the sheet once more first, and fails if the second pass finds other merges. (**Run:** 1.3 s on a 400,000-row sheet.)
 - **Limits.** A workbook that unpacks past a fixed limit is refused with the limit and the size found: one limit on the shared strings' total size, one on a sheet part's unpacked size. **Set in the build,** at E1, well above the design size. No key raises them at first.
 - **Strict Open XML is read.** An `.xlsm` workbook is read and its macros are never opened.
-- **Decryption (E5).** With no password declared, scoot tries the fixed password under which Excel encrypts a workbook that opens without a prompt. An encrypted workbook is told from its first bytes, without its password. An encrypted workbook of design size holds about twice its size in memory (**run**).
+- **Decryption (E5).** With no password declared, scoot tries the fixed password under which Excel encrypts a workbook that opens without a prompt. An encrypted workbook is told from its first bytes, without its password. A declared password that does not open a workbook is followed by the fixed one: scoot tries that password second, so a file set under one `password` may hold such a workbook. An encrypted workbook of design size holds about twice its size in memory (**run**).
+- **Where a pipeline declares `excel.password`, no row of it is written to disk by scoot** (the owner's decision, 28 December 2026). It is run, previewed and drafted on a DuckDB of its own with no temp directory, and an INFO line of the run says so. The cost: its rows must fit in memory with the load, so a pipeline run that would have spilled fails and names `SCOOT_MEMORY_LIMIT`. A fetched copy is still written under `SCOOT_TEMP_DIR`, and is still encrypted. What the operating system writes to its swap or in a core dump is outside scoot. A workbook that opens with Excel's fixed password under a pipeline that declares none is read as any other, and its rows may spill.
 - **Messages.** Every reader failure names the data file, the part and the cell or row, and says the sheet's name beside the part's, since a part name means nothing to an author. These are told apart, each with its own sentence:
 
   | Case | Sentences |
@@ -659,7 +661,7 @@ The first subcommands, and the first commands besides `run` to write scoot's rec
 - **For CSV:** the header against the listed columns, the file's columns that are not loaded, and each record beside what it became.
 - **For Parquet:** the file's columns and types alone, against the declaration, and no row; with `--all-files`, the footers of the whole file set compared.
 
-**`scoot suggest <pipeline or file>`** (E6), with `--sheet`, `--range` and `--header`, prints a draft declaration for a workbook and then its preview, and writes no file. Source, target and strategy are left blank, so `validate` refuses the draft as it stands. A guess is made there, once, for a person to check; a run never guesses. This spec fixes its arguments and that rule, not how it guesses. (**Run** on the prototype: of seven sheets made after it was tuned, two drafts were wrong without saying so.)
+**`scoot suggest <pipeline or file>`** (E6), with `--sheet`, `--range` and `--header`, prints a draft declaration for a workbook and then its preview, and writes no file. The preview shows the first 10 rows of data and the last 5 of each sheet, so that a total at the foot of a long table is in sight; `--records N` and `--all-records` are preview's. An encrypted workbook given by its path is opened with `--password-env NAME`, the environment variable that holds its password, and the draft declares it; beside a pipeline, which declares its own, the flag is refused. A draft from a pipeline keeps its `files` and its `except:`, so a workbook the pipeline leaves out is not drafted from. Source, target and strategy are left blank, so `validate` refuses the draft as it stands. A guess is made there, once, for a person to check; a run never guesses. This spec fixes its arguments and that rule, not how it guesses. (**Run** on the prototype: of seven sheets made after it was tuned, two drafts were wrong without saying so.)
 
 ### 23. State schema
 
@@ -720,6 +722,7 @@ Reused: `refused_type`, `load_state_damaged`, `source_unreachable`, `source_meta
 | Code | When |
 |---|---|
 | `preview_refused` | Added by #412. `scoot preview` has nothing to show: the pipeline reads no data file, no file matches, the source cannot be reached or listed, or `--all-files` is given for a format whose files are not compared |
+| `suggest_refused` | Added by #420. `scoot suggest` has nothing to draft from: the pipeline reads no workbooks, no file matches, the source cannot be reached or listed, the path is of no `.xlsx` or `.xlsm` file, the workbook cannot be opened, or no row looks like a header |
 | `files_refused` | Added by #409. `scoot files` is asked for what it cannot do, with nothing written: the pipeline reads no data files, no file is named, a name or a pattern picks none, a file cannot be read to hash it, or the target's load state is damaged |
 | `target_lock_held` | Added by #409. `scoot files forget` or `accept` while a run holds the target's lock |
 | `source_unreachable` | Added by #409. `scoot files accept` cannot reach the source or list its files |
@@ -866,9 +869,8 @@ Two narrower seams, each fixed by an ADR, sit under the engine interface:
 **Carried as not established**
 
 - Nothing was opened in Excel or LibreOffice: what Excel shows for a format is read from the standard.
-- The rows from the workbook reader into DuckDB were never timed; the Excel floor waits on it.
 - Files written by Spark; a workbook from Google Sheets; drift between Excel's editions; a real encrypted workbook of design size.
-- On Windows, through `scoot.exe`: a Parquet file, a strategy other than `append`, a workbook, any remote source, and a share as a `local` root. The Windows job loads CSV files from a `local` root on the machine's own disk into SQL Server 2022 under `append`, and runs the tests that need no database: the readers of CSV and Parquet files, and the folder lock.
+- On Windows, through `scoot.exe`: a Parquet file, a strategy other than `append`, an encrypted workbook, any remote source, and a share as a `local` root. The Windows job loads CSV files and a workbook from a `local` root on the machine's own disk into SQL Server 2022 under `append`, and runs the tests that need no database: the readers of the three formats, decryption, and the folder lock.
 - Real AWS S3, an IIS or appliance FTP server, and a private key's text carried through Airflow.
 - What the check for two readings of a name, a first run over a large folder, and a plan after a moved root cost.
 - Whether `short_date:` is wanted often: the cells under format 14 may mostly sit in `date` columns, where the format does not count.

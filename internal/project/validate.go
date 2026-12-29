@@ -247,6 +247,7 @@ func (l *loader) validatePipeline(pipeline *Pipeline) {
 		files = true
 		c.fileKeys(file, typ)
 		c.csvBlock(pipeline)
+		c.excelBlock(pipeline)
 	case "":
 		extensions = append(extensions, statementExtensions...)
 		c.readKeys(file, readKeys...)
@@ -535,7 +536,7 @@ func (c check) overrides(file *PipelineFile) {
 			c.add(override.At("type"), "%s: expected a mapping of keys, found %s", name, strconv.Quote(override.Type))
 			continue
 		}
-		for _, key := range conversionKeyNames {
+		for _, key := range fileColumnKeyNames {
 			if override.seen[key] {
 				c.add(override.At(key), "%[1]s: only a column of a pipeline that reads data files takes %[1]s", key)
 			}

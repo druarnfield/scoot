@@ -42,7 +42,7 @@ Leave the fake's functions out when you read a profile: `go tool pprof -ignore '
 
 ## Running a floor before a driver upgrade merges
 
-A workflow with only `workflow_dispatch` cannot be started until its file is on `main`, so each floor workflow also starts on a push to a branch of its own name, and on no other push: `oracle-floor/<name>`, `mssql-floor/<name>` and `csv-floor/<name>`. A push for one starts no other. To measure a floor before a driver upgrade merges, here Oracle's: push the branch as `oracle-floor/<name>` (`git push origin HEAD:oracle-floor/<name>`), run it twice (push again, or re-run the workflow), and delete the branch (`git push origin --delete oracle-floor/<name>`). Ratios compare within a job only, so the two runs are two attempts, not one result.
+A workflow with only `workflow_dispatch` cannot be started until its file is on `main`, so each floor workflow also starts on a push to a branch of its own name, and on no other push: `oracle-floor/<name>`, `mssql-floor/<name>`, `csv-floor/<name>` and `excel-floor/<name>`. A push for one starts no other. To measure a floor before a driver upgrade merges, here Oracle's: push the branch as `oracle-floor/<name>` (`git push origin HEAD:oracle-floor/<name>`), run it twice (push again, or re-run the workflow), and delete the branch (`git push origin --delete oracle-floor/<name>`). Ratios compare within a job only, so the two runs are two attempts, not one result.
 
 ## The Oracle read floor
 
@@ -135,3 +135,44 @@ Measured again at `4e7988e`, with the fixes of the review (Actions run 523261281
 
 The figure is within the floor of 2.50 both times. One round of the second attempt, at 2.51, was over it: the floor holds the middle round.
 
+## The Excel read floor
+
+A workbook is read by scoot's own format reader and conversion (ADR 0027, ADR 0026). The build is held to a floor (file sources spec #394, section 26): the extract stage of the ledger below takes no more than 9 seconds on a runner of 4 cores. The owner ruled 9 seconds in place of 6, since the time moves with the runner's chip (#455).
+
+- It is measured on a GitHub runner, not a development machine, by the workflow `Excel read floor`, which is started by hand (`gh workflow run "Excel read floor"`). No pull request runs it. Before its file is on `main`, push a branch named `excel-floor/<name>`.
+- The measurement is `TestExcelReadFloor` in `internal/extract`, run by `make test-excel-read-floor`, which needs no database. It makes the ledger of the messy workbooks' generator (`internal/fileread/testdata/messy-workbooks`), of 400,000 rows and 30 columns: text, a date, a whole number, nine amounts, one of them a formula, a third of the analysis cells empty, titles above, a blank row between months and a total below. `ROWS` is its rows, for a quick run on a smaller size (`make test-excel-read-floor ROWS=20000`). The floor is held for 400,000 alone. The ledger stays in `.cache/excel-read-floor`, where the next run writes over it.
+- What is timed is the extract stage of a pipeline that declares the 30 columns: the workbook is hashed (ADR 0020), opened, read and converted, to its last row in the extract table. Connecting, listing the folder and the load are left out. The summary also gives the time from opening the workbook on, as the run's log gives it for a data file.
+- The ledger is read five times, each into a DuckDB of its own, and every read must land the table the generator says the ledger holds. The figure is the middle one of the five times.
+- The memory is the most the process held during a read, as Linux counts it. It takes in DuckDB's and with it the extract table, whose own size stands beside it. It is reported and not held to a floor.
+- The floor is a time and not a ratio: there is no other reader to time beside it, as DuckDB's own is for a CSV file. So it moves with the runner, and the summary names the runner's processor. Compare figures of one processor alone. A runner with a slower one than those below may be over the floor with nothing changed: measure `main` on the same kind before the change is blamed. #455 asks for a measure that does not move with the chip.
+- The generator writes text into the cells themselves. Excel writes it to a table of shared strings, which scoot holds in memory, so a ledger saved by Excel is a different load, in memory above all, and is not measured here.
+- A change to the format reader, to the declared read of a sheet, to the conversion or to the table function, or a move of Go (whose `compress/flate` unpacks the sheet) or DuckDB, is a reason to measure it again.
+
+The first figure, 6 seconds, was set from two attempts on an `ubuntu-24.04` runner of 4 cores (#418, Actions run 52229718220, the workbook of 92 MiB, the middle of five rounds):
+
+| Attempt | Processor | The extract stage, middle (least to most) | Of it from opening the workbook | Most memory held | Of it the extract table |
+|---|---|---|---|---|---|
+| 1 | AMD EPYC 9V45 | 4.06 s (4.03 to 4.17) | 4.01 s | 231 MiB | 142 MiB |
+| 2 | Intel Xeon 6975P-C | 4.84 s (4.81 to 4.85) | 4.78 s | 233 MiB | 142 MiB |
+
+The later figures are of the same ledger (the workbook of 92 MiB, the extract table of 142 MiB, 4 cores, the middle of five rounds). At `4e7988e`, the tip with the fixes of the review, Actions run 52326128040:
+
+| Attempt | Processor | The extract stage, middle (least to most) | Most memory held |
+|---|---|---|---|
+| 1 | Intel Xeon Platinum 8370C | 7.00 s (6.86 to 7.20) | 233 MiB |
+| 2 | AMD EPYC 9V74 | 5.03 s (4.97 to 5.16) | 232 MiB |
+
+At earlier commits of the same work:
+
+| Commit | Processor | The extract stage, middle (least to most) | Most memory held |
+|---|---|---|---|
+| `fd103f3`, before the fixes | Intel Xeon 6975P-C | 4.84 s (4.79 to 5.01) | 232 MiB |
+| `f817403` | Intel Xeon Platinum 8370C | 6.63 s (6.51 to 6.89) | not recorded |
+| `f817403` | Intel Xeon Platinum 8573C | 6.41 s (6.36 to 6.54) | not recorded |
+| `f817403` | AMD EPYC 7763 | 6.71 s (6.50 to 6.74) | 234 MiB |
+| `f817403` | Intel Xeon 6975P-C | 4.77 s (4.74 to 4.79) | 230 MiB |
+| `ea8dff6` | Intel Xeon 6975P-C | 4.81 s (4.73 to 5.01) | 232 MiB |
+
+- **On one chip the fixes changed nothing that can be told apart.** On the Xeon 6975P-C, `fd103f3`, `f817403` and `ea8dff6` are within 0.07 s of each other. `4e7988e` did not draw that chip. On the Xeon Platinum 8370C it took 7.00 s against `f817403`'s 6.63 s, and the two ranges meet at 6.86 to 6.89 s.
+- **Between chips the time differs by nearly half.** One commit, `f817403`, took 4.77 to 6.71 s, and all the figures above run from 4.77 to 7.00 s.
+- **So the floor is 9 seconds,** 29% over the slowest seen. The price is on the fast chips: from 4.77 s a read may grow by almost nine tenths before it fails. #455 is the issue for a measure that does not move with the chip.

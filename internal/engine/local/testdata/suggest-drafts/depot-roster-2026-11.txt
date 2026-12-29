@@ -1,0 +1,79 @@
+scoot suggest depot-roster-2026-11.xlsx
+
+WRONG, WITHOUT SAYING SO: it reads 10 rows of data, and the table has 8
+
+---- The declaration the tests hold (depot_roster, messy_workbooks_test.go), which gives depot-roster-2026-11.expected.csv: 8 rows
+excel:
+  sheet: Roster
+  header_rows: 2
+  every_row_has: [emp_no]
+  drop_rows: [On shift]
+columns:
+  depot: {type: nvarchar(20), fill_down: true}
+  team: {type: nvarchar(20), fill_down: true}
+  emp_no: nvarchar(10)
+  name: nvarchar(30)
+  week_1_mon: {type: nvarchar(3), header: Week 1 / Mon}
+  week_1_tue: {type: nvarchar(3), header: Week 1 / Tue}
+  week_1_wed: {type: nvarchar(3), header: Week 1 / Wed}
+  week_1_thu: {type: nvarchar(3), header: Week 1 / Thu}
+  week_1_fri: {type: nvarchar(3), header: Week 1 / Fri}
+  week_1_sat: {type: nvarchar(3), header: Week 1 / Sat}
+  week_1_sun: {type: nvarchar(3), header: Week 1 / Sun}
+  week_2_mon: {type: nvarchar(3), header: Week 2 / Mon}
+  week_2_tue: {type: nvarchar(3), header: Week 2 / Tue}
+  week_2_wed: {type: nvarchar(3), header: Week 2 / Wed}
+  week_2_thu: {type: nvarchar(3), header: Week 2 / Thu}
+  week_2_fri: {type: nvarchar(3), header: Week 2 / Fri}
+  week_2_sat: {type: nvarchar(3), header: Week 2 / Sat}
+  week_2_sun: {type: nvarchar(3), header: Week 2 / Sun}
+  hours: {type: float, duration: hours}
+  notes: nvarchar(60)
+
+---- The draft
+# A draft by scoot suggest from depot-roster-2026-11.xlsx, sheet "Roster".
+# Every line is a guess, made once: check it against the preview below.
+source:
+files: depot-roster-2026-11.xlsx
+format: excel
+excel:
+  header_rows: 2
+  every_row_has: [name]  # filled on every row of data in this file
+columns:
+  depot: {type: nvarchar(20), fill_down: true}  # blank cells take the value above: check that is meant
+  team: {type: nvarchar(20), fill_down: true}  # blank cells take the value above: check that is meant
+  emp_no: {type: nvarchar(10), fill_down: true}  # blank cells take the value above: check that is meant
+  name: nvarchar(20)
+  week_1_mon: nvarchar(10)
+  week_1_tue: nvarchar(10)
+  week_1_wed: nvarchar(10)
+  week_1_thu: nvarchar(10)
+  week_1_fri: nvarchar(10)
+  week_1_sat: nvarchar(10)
+  week_1_sun: nvarchar(10)
+  week_2_mon: nvarchar(10)
+  week_2_tue: nvarchar(10)
+  week_2_wed: nvarchar(10)
+  week_2_thu: nvarchar(10)
+  week_2_fri: nvarchar(10)
+  week_2_sat: nvarchar(10)
+  week_2_sun: nvarchar(10)
+  hours: {type: float, duration: hours}
+  notes: nvarchar(100)
+target:
+strategy:
+
+---- The draft's preview: what a pipeline run would read through it
+Sheet "Roster": 10 rows of data read. Header: rows 4 to 5. Ended by: sheet, after row 19.
+Rows dropped: blank 2, repeated_header 2.
+  ROW  depot           team        emp_no   name            week_1_mon  week_1_tue  week_1_wed  week_1_thu  week_1_fri  week_1_sat  week_1_sun  week_2_mon  week_2_tue  week_2_wed  week_2_thu  week_2_fri  week_2_sat  week_2_sun  hours   notes
+  6    "Kelso Street"  "Inbound"   "00417"  "A. Trevanion"  "E"         "E"         "E"         "E"         "E"         NULL        NULL        "L"         "L"         "L"         "L"         "L"         NULL        NULL        "76"    NULL
+  7    "Kelso Street"  "Inbound"   "00422"  "R. Oduya"      "L"         "L"         "RDO"       "L"         "L"         "L"         NULL        "E"         "E"         "RDO"       "E"         "E"         "E"         NULL        "76"    "Forklift licence expires\n14 November"
+  8    "Kelso Street"  "Inbound"   "00980"  "M. Castellan"  "AL"        "AL"        "AL"        "AL"        "AL"        NULL        NULL        "E"         "E"         "E"         "E"         "E"         NULL        NULL        "76"    NULL
+  9    "Kelso Street"  "Outbound"  "01033"  "J. Whitlock"   "N"         "N"         "N"         "N"         NULL        NULL        NULL        "N"         "N"         "N"         "N"         NULL        NULL        NULL        "80"    "Nights only"
+  10   "Kelso Street"  "Outbound"  "01150"  "S. Farrugia"   NULL        NULL        "E"         "E"         "E"         "E"         "E"         NULL        NULL        "E"         "E"         "E"         "E"         "E"         "76"    NULL
+  11   "Kelso Street"  "Outbound"  "01150"  "On shift"      "3"         "3"         "3"         "4"         "3"         "2"         "1"         "4"         "4"         "4"         "5"         "4"         "2"         "1"         NULL    NULL
+  16   "Tarn Road"     "Inbound"   "00388"  "P. Lindqvist"  "E"         "E"         "E"         "E"         "E"         NULL        NULL        "E"         "E"         "E"         "E"         "E"         NULL        NULL        "76"    NULL
+  17   "Tarn Road"     "Inbound"   "00731"  "K. Abernethy"  "L"         "L"         "L"         "L"         "L"         NULL        NULL        NULL        NULL        NULL        NULL        NULL        NULL        NULL        "38"    "Leaves 8 November"
+  18   "Tarn Road"     "Outbound"  "01207"  "D. Moreau"     NULL        "L"         "L"         "L"         "L"         "L"         NULL        NULL        "L"         "L"         "L"         "L"         "L"         NULL        "76.5"  NULL
+  19   "Tarn Road"     "Outbound"  "01207"  "On shift"      "2"         "3"         "3"         "3"         "3"         "1"         "0"         "1"         "2"         "2"         "2"         "2"         "1"         "0"         NULL    NULL
