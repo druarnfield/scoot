@@ -2,12 +2,99 @@
 
 For the operator who moves a project to a newer release: what to set, when to do it, and what the first run on the new engine does. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
 
-Set the project's `engine` key to the new version and use that release's image or binary. The first `scoot run` then migrates the `_scoot` state schema, whole or not at all, and loads on from what the older engine recorded: an upgrade never asks for a full refresh, from any release since v0.1.0.
+You'll need:
 
-- **Do not upgrade while a run is in progress.** Let every run in the environment's database end first, those of other projects included. Scoot v0.1.0 checks the state schema's version only when a run starts, so a migration can change the tables under it: the pipeline run it is in can still finish, and it cannot start or skip another. A later engine protects itself, as [When a run and a migration meet](../reference/state-schema.md#when-a-run-and-a-migration-meet) says, but its run then stops.
-- **There is no way back.** An older engine refuses a newer state schema and names both versions.
-- Projects whose environments use the same database share its state schema, so upgrade them together.
-- **The first run after an upgrade from v0.1.0 builds indexes on scoot's records, so pick a quiet time for it.** With a few thousand recorded runs that takes about a second. On a development machine it took 8 seconds with 500,000 recorded pipeline runs and 32 seconds with 1,500,000, which puts one minute at about 2,700,000; a slower server takes longer. Other runs in the same database wait for it for at most one minute and then fail; run them again. `SELECT COUNT_BIG(*) FROM _scoot.pipeline_runs` says how large your record is. If that first run fails or is stopped meanwhile, nothing has changed and the next one starts again.
-- **The first run on a new engine may not be previewed.** Where the state schema is older than the engine, `plan` and `status` refuse and say that the next run will migrate it.
+- the new release on the server, beside the one you run today: [Install scoot](install-scoot.md);
+- a time when no run is going in the environment's database, and none is due;
+- every project whose environments use that database, since they share its state schema and upgrade together.
 
-[When a run and a migration meet](../reference/state-schema.md#when-a-run-and-a-migration-meet) has what scoot does when they do.
+This page moves the project `adventure_works` from 0.1.0 to 0.3.0. An upgrade never asks for a full refresh, from any release since v0.1.0: the new engine loads on from what the older one recorded.
+
+## Before you start
+
+- **There is no way back.** The first run on the new engine migrates the `_scoot` state schema, and an older engine refuses a newer state schema. Upgrade a development environment first.
+- **Do not upgrade while a run is in progress.** Let every run in the environment's database end first, those of other projects included. [Why it matters](#if-a-run-was-going-after-all) is below.
+- **The first run after an upgrade from v0.1.0 builds indexes on scoot's records, so pick a quiet time for it.** With a few thousand recorded runs that takes about a second. [How long it takes](#how-long-the-first-run-takes) has the figures for a larger record.
+
+## Upgrade
+
+1. See that nothing is running. On the engine you have, `scoot status` shows `running` for a pipeline whose run has not ended, and each project that uses the database is asked in turn.
+
+   ```sh
+   docker run --rm --env-file /etc/scoot/prod.env -v /srv/adventure_works:/project:ro ghcr.io/druarnfield/scoot:0.1.0 status
+   ```
+
+2. Set the project's `engine` key to the new version, as in [the file below](#the-project-file). Nothing else in the project changes.
+
+3. Ask the new engine's `doctor` what it finds. It writes nothing, and its `state_schema` line says that the next run will migrate.
+
+   ```
+   $ docker run --rm --env-file /etc/scoot/prod.env -v /srv/adventure_works:/project:ro ghcr.io/druarnfield/scoot:0.3.0 doctor
+   ...
+   ok       state_schema prod: at version 1, older than this engine's version 5; the next run migrates it
+   ...
+   12 checks, 0 failed, 0 warnings.
+   ```
+
+4. Run the project on the new engine, as you run it every night. That first `scoot run` migrates the state schema, whole or not at all, and then loads as any run does.
+
+   ```sh
+   docker run --rm --env-file /etc/scoot/prod.env -v /srv/adventure_works:/project:ro ghcr.io/druarnfield/scoot:0.3.0 run
+   ```
+
+5. Check it with `status`, which the new engine answers again once that run has migrated.
+
+   ```
+   $ docker run --rm --env-file /etc/scoot/prod.env -v /srv/adventure_works:/project:ro ghcr.io/druarnfield/scoot:0.3.0 status
+   STATUS_OUTPUT
+   ```
+
+6. Change the image tag, or the path of the binary, in whatever starts scoot: the DAG, the scheduled task, your own shell.
+
+### The project file
+
+`scoot_project.yaml` after step 2:
+
+```yaml
+# scoot_project.yaml
+name: adventure_works
+engine: 0.3.0
+default_environment: prod
+environments:
+  prod:
+    host: {env: WAREHOUSE_HOST}
+    database: landing_zone
+    user: {env: WAREHOUSE_USER}
+    password: {env: WAREHOUSE_PASSWORD}
+```
+
+## What you may meet on the way
+
+**The first run on a new engine may not be previewed.** Where the state schema is older than the engine, `plan` and `status` refuse with exit code 2 and say that the next run will migrate it. Go on to step 4:
+
+```
+$ docker run --rm --env-file /etc/scoot/prod.env -v /srv/adventure_works:/project:ro ghcr.io/druarnfield/scoot:0.3.0 plan
+2026-12-29T10:22:11Z ERROR - state_schema_older: the state schema is at version 1 and this engine (0.3.0) needs version 5: the next run will migrate it
+```
+
+**The old engine no longer runs the project.** After the migration every command of the older engine but `validate` and `doctor` refuses with exit code 2 and names both versions. Whatever still starts the old engine needs step 6:
+
+```
+$ docker run --rm --env-file /etc/scoot/prod.env -v /srv/adventure_works:/project:ro ghcr.io/druarnfield/scoot:0.1.0 run
+2026-12-29T10:22:29Z ERROR - state_schema_newer: the state schema is at version 5 and this engine (0.1.0) knows version 1: run a newer engine
+```
+
+**The new engine refuses a project you haven't changed yet.** With `engine` still at the old version it stops with `engine_version_mismatch` and exit code 2, and nothing has been migrated. Do step 2.
+
+## How long the first run takes
+
+- On a development machine the indexes took 8 seconds with 500,000 recorded pipeline runs and 32 seconds with 1,500,000, which puts one minute at about 2,700,000; a slower server takes longer.
+- `SELECT COUNT_BIG(*) FROM _scoot.pipeline_runs` says how large your record is.
+- Other runs in the same database wait for it for at most one minute and then fail; run them again.
+- If that first run fails or is stopped meanwhile, nothing has changed and the next one starts again.
+
+## If a run was going after all
+
+Scoot v0.1.0 checks the state schema's version only when a run starts, so a migration can change the tables under it. The pipeline run it is in can still finish, and it cannot start or skip another.
+
+A later engine protects itself, but its run then stops. [When a run and a migration meet](../reference/state-schema.md#when-a-run-and-a-migration-meet) has what scoot does when they do.
