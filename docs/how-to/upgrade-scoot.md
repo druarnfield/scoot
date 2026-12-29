@@ -20,8 +20,15 @@ This page moves the project `adventure_works` from 0.1.0 to 0.3.0. An upgrade ne
 
 1. See that nothing is running. On the engine you have, `scoot status` shows `running` for a pipeline whose run has not ended, and each project that uses the database is asked in turn.
 
-   ```sh
-   docker run --rm --env-file /etc/scoot/prod.env -v /srv/adventure_works:/project:ro ghcr.io/druarnfield/scoot:0.1.0 status
+   ```
+   $ docker run --rm --env-file /etc/scoot/prod.env -v /srv/adventure_works:/project:ro ghcr.io/druarnfield/scoot:0.1.0 status
+   scoot status   project adventure_works   environment prod   4 pipelines
+
+   PIPELINE            OUTCOME    STARTED (UTC)        DURATION  ROWS IN  LAST SUCCESS (UTC)
+   product             succeeded  2026-12-29 10:32:07  1.8 s     504      2026-12-29 10:32:09
+   sales_order_detail  running    2026-12-29 10:32:09  -         -        -
+   sales_order_header  never run  -                    -         -        -
+   sales_territory     never run  -                    -         -        -
    ```
 
 2. Set the project's `engine` key to the new version, as in [the file below](#the-project-file). Nothing else in the project changes.
@@ -33,7 +40,7 @@ This page moves the project `adventure_works` from 0.1.0 to 0.3.0. An upgrade ne
    ...
    ok       state_schema prod: at version 1, older than this engine's version 5; the next run migrates it
    ...
-   12 checks, 0 failed, 0 warnings.
+   19 checks, 0 failed, 0 warnings.
    ```
 
 4. Run the project on the new engine, as you run it every night. That first `scoot run` migrates the state schema, whole or not at all, and then loads as any run does.
@@ -46,7 +53,13 @@ This page moves the project `adventure_works` from 0.1.0 to 0.3.0. An upgrade ne
 
    ```
    $ docker run --rm --env-file /etc/scoot/prod.env -v /srv/adventure_works:/project:ro ghcr.io/druarnfield/scoot:0.3.0 status
-   STATUS_OUTPUT
+   scoot status   project adventure_works   environment prod   4 pipelines
+
+   PIPELINE            OUTCOME    STARTED (UTC)        DURATION  ROWS IN  LAST SUCCESS (UTC)
+   product             succeeded  2026-12-29 10:32:31  1.2 s     504      2026-12-29 10:32:32
+   sales_order_detail  succeeded  2026-12-29 10:32:33  1.6 s     121,317  2026-12-29 10:32:34
+   sales_order_header  succeeded  2026-12-29 10:32:34  2.5 s     31,465   2026-12-29 10:32:37
+   sales_territory     succeeded  2026-12-29 10:32:37  659 ms    10       2026-12-29 10:32:38
    ```
 
 6. Change the image tag, or the path of the binary, in whatever starts scoot: the DAG, the scheduled task, your own shell.
@@ -74,14 +87,14 @@ environments:
 
 ```
 $ docker run --rm --env-file /etc/scoot/prod.env -v /srv/adventure_works:/project:ro ghcr.io/druarnfield/scoot:0.3.0 plan
-2026-12-29T10:22:11Z ERROR - state_schema_older: the state schema is at version 1 and this engine (0.3.0) needs version 5: the next run will migrate it
+2026-12-29T10:32:28Z ERROR - state_schema_older: the state schema is at version 1 and this engine (0.3.0) needs version 5: the next run will migrate it
 ```
 
 **The old engine no longer runs the project.** After the migration every command of the older engine but `validate` and `doctor` refuses with exit code 2 and names both versions. Whatever still starts the old engine needs step 6:
 
 ```
 $ docker run --rm --env-file /etc/scoot/prod.env -v /srv/adventure_works:/project:ro ghcr.io/druarnfield/scoot:0.1.0 run
-2026-12-29T10:22:29Z ERROR - state_schema_newer: the state schema is at version 5 and this engine (0.1.0) knows version 1: run a newer engine
+2026-12-29T10:32:44Z ERROR - state_schema_newer: the state schema is at version 5 and this engine (0.1.0) knows version 1: run a newer engine
 ```
 
 **The new engine refuses a project you haven't changed yet.** With `engine` still at the old version it stops with `engine_version_mismatch` and exit code 2, and nothing has been migrated. Do step 2.

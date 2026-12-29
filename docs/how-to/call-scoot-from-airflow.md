@@ -143,13 +143,16 @@ with DAG("adventure_works_sweep", schedule="0 5 * * 6", start_date=datetime(2026
 3. Ask how the run's task ended, with the run id that `airflow dags list-runs adventure_works` gives.
 
    ```
-   STATES_OUTPUT
+   $ airflow tasks states-for-dag-run adventure_works scheduled__2026-12-29T02:00:00+00:00
+   dag_id          | logical_date              | task_id      | state
+   ================+===========================+==============+========
+   adventure_works | 2026-12-29T02:00:00+00:00 | load_nightly | success
    ```
 
-4. Read the task's log in the Airflow UI. It holds what scoot printed, and its last line counts the pipelines.
+4. Read the task's log. It holds each line scoot printed, and the last of them counts the pipelines.
 
    ```
-   LOG_LAST_LINE
+   2026-12-29T10:35:37Z INFO - run 01a2c15e-9b5c-74cb-be09-45b81b70720e succeeded in 4.1 s: 2 succeeded
    ```
 
 ## Notes
@@ -172,6 +175,7 @@ with DAG("adventure_works_sweep", schedule="0 5 * * 6", start_date=datetime(2026
 
 - **Treat every non-zero exit code as failed.** Do not set `skip_on_exit_code`. Exit 1 means a pipeline run failed or a plan was blocked, and exit 2 means scoot could not do its job; both must fail the task, which is the DockerOperator's default.
 - **Retries with `--run-key` set to the Airflow run id.** `retries` reruns the task; the run key makes the rerun skip every pipeline that already succeeded. The key must be the same across one task's attempts and differ between schedules.
+- A retry's log names what it skipped, the run that loaded it and the key: `sales_territory skipped: already succeeded in run 01a2c160-123c-781f-a5fb-3c0a269ea38a at 2026-12-29T10:38:11Z under the run key "manual__2026-12-29T10:37:06.118871+00:00"`.
 - A constant key skips every pipeline after its first success.
 - Where the environment sets [`retention_days`](../reference/project-file.md#how-long-runs-are-kept), do not retry or clear a task older than that: its key is forgotten, and an `append` pipeline loads again.
 - **Staged ordering** is two tasks with different `--select`s, in the order you set.
@@ -197,6 +201,7 @@ with DAG("adventure_works_sweep", schedule="0 5 * * 6", start_date=datetime(2026
 ### Stopping, and the log
 
 - **Stopping.** Airflow stops the container with SIGTERM, then SIGKILL after 10 seconds. Scoot's stop takes about 5 seconds, so it records `interrupted` first; the next run marks interrupted any it did not.
+- A task marked failed while it runs is stopped that way, and its log ends with scoot's own account, which names the target and says it is as it was: `sales_order_header interrupted after 43.5 s`.
 - **The task log.** With `--log-format json` each log line is itself JSON, which the Airflow UI may show as one long string. The default text form is for people; parse neither text nor the UI, use the exit code.
 
 ## A developer on the server

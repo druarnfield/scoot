@@ -28,7 +28,7 @@ The **image** is a release as a container image, at `ghcr.io/druarnfield/scoot`.
    $ docker run --rm ghcr.io/druarnfield/scoot:0.3.0 doctor
    ok       engine_version engine: engine 0.3.0, DuckDB v2.0.1
    ok       ca_bundle /etc/ssl/certs/ca-certificates.crt: SSL_CERT_FILE: readable; holds 150 certificates
-   ok       temp_dir /tmp/scoot: writable; 928.1 GiB free
+   ok       temp_dir /tmp/scoot: writable; 927.1 GiB free
    ok       memory_limit engine: the DuckDB memory limit is 50.2 GiB (DuckDB's default, about 80% of the machine's memory, or of the limit of its container or cgroup)
    4 checks, 0 failed, 0 warnings.
    ```
@@ -162,7 +162,7 @@ environments:
 2. Read the last line. `doctor` checks the versions, every variable the project refers to, the environment's connection and every source, and writes nothing to a database: [the checks](../reference/doctor-checks.md) has each of them.
 
    ```
-   DOCTOR_LAST_LINE
+   19 checks, 0 failed, 0 warnings.
    ```
 
 The commands of the binary are the image's: `scoot run` where the image takes `run`.
