@@ -8,7 +8,7 @@ You write a small **project**: three YAML files that say where the data is, what
 
 - [Docker](https://docs.docker.com/get-started/get-docker/), running. The SQL Server and scoot both run in containers, and the first command that uses an image downloads it, which takes a few minutes.
 - [Git](https://git-scm.com/downloads).
-- A terminal with a shell such as bash or zsh. Give every command of this page in the same terminal window.
+- A terminal. The commands are written for bash or zsh: give every one of them in the same terminal window.
 
 ## 1. Clone the repository
 
@@ -66,7 +66,7 @@ Scoot runs from its image. Make `scoot` a short name for the long `docker run` c
 scoot() { docker run --rm --network container:scoot-tutorial-sql -e TUTORIAL_SQL_PASSWORD='Scoot-tutorial-1' -v "$PWD":/project:ro ghcr.io/druarnfield/scoot:0.3.0 "$@"; }
 ```
 
-The command joins the SQL Server's network, passes the password in a variable, and shows scoot your folder as `/project`. Try it:
+The command joins the SQL Server's network, passes the password in a variable, and shows scoot your folder as `/project`. Try it, and read the first line it prints:
 
 ```sh
 scoot --version
@@ -74,7 +74,6 @@ scoot --version
 
 ```text
 scoot 0.3.0
-duckdb v2.0.1
 ```
 
 ## 5. Write the project
