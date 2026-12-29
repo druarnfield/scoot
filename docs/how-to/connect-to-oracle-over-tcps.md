@@ -102,10 +102,10 @@ trust_server_certificate: true
 
 `native_encryption` and `data_integrity` ask for Oracle's own encryption and checksums. They are independent of `tcps`, and a server may require them over plain TCP.
 
-`ORA-12660` is the server refusing the level `native_encryption` or `data_integrity` asked for. Scoot reports it as could not connect and names both keys' values:
+`ORA-12660` is the server refusing the level `native_encryption` or `data_integrity` asked for. Scoot reports it as could not connect and names both keys' values, here for a source without `tcps`, at the listener's TCP port:
 
 ```
-FAILED   source_connects aw_oracle: could not connect to the Oracle server at erp-ora.example.internal:2484: the server refused the connection's native encryption or data integrity level (native_encryption: rejected, data_integrity: accepted): ORA-12660
+FAILED   source_connects aw_oracle: could not connect to the Oracle server at erp-ora.example.internal:1521: the server refused the connection's native encryption or data integrity level (native_encryption: rejected, data_integrity: accepted): ORA-12660
 ```
 
 A server that requires native encryption takes scoot's default, `accepted`. Leave both keys out for it.
