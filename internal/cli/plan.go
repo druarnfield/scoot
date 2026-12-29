@@ -20,11 +20,11 @@ func (a App) planCommand(ctx context.Context, args []string) (int, error) {
 	var key runKey
 	var fullRefresh, reread, sweep bool
 	var log logOptions
-	err := log.add(key.add(flags{
+	err := a.parse(log.add(key.add(flags{
 		"--project-dir": &projectDir, "--environment": &environment, "-e": &environment, "--format": &format,
 		"--select": &selectors, "--exclude": &excludes, "--full-refresh": &fullRefresh, "--reread": &reread, "--reread-from": &rereadFrom,
 		"--sweep": &sweep,
-	})).parse("plan", args)
+	})), "plan", args)
 	if err == nil {
 		err = key.check()
 	}

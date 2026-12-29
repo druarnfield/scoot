@@ -245,6 +245,9 @@ type App struct {
 
 	// log writes the log lines of the command being run.
 	log *logger
+	// flagsAsked, where set, is given the flags the command takes in place
+	// of running it: how Flags asks.
+	flagsAsked *[]string
 }
 
 // Main runs the scoot command against the process and the local engine, and
