@@ -38,7 +38,6 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 			"the clustered index":   {"clustered_index", "heap"},
 			"when to merge":         {"#### When merge is worth it, and which indexes to have", "about 1% of the rows or less", "locked", "](maintainers/merge-on-a-large-target.md)"},
 			"indexes for a merge":   {"Never start it with another column for the merge's sake", "one row in a thousand", "`(changed_at, 0)`"},
-			"the retention period":  {"`retention_days`", "at least 7", "pruning forgets run keys", "scoot cannot detect it", "first failure after that success", "also for a pipeline you have deleted"},
 			"selectors and tags":    {"--select", "--exclude", "tag:"},
 			"full refresh warning":  {"self-scoping", "--full-refresh", "recent"},
 			"re-runnable load":      {"re-run", "group replace"},
@@ -48,8 +47,12 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 			"read expressions":      {"SYS_EXTRACT_UTC", "XMLSERIALIZE", "CAST(col AS nvarchar(n))"},
 			"float grouping":        {"float", "real", "exactly as stored"},
 			"Oracle dates":          {"1582-10-15", "printed", "29 February"},
-			"SQL Server encryption": {"SQL Server connections are encrypted by default", "`encrypt`", "`certificate`", "`server_certificate`", "`tls_min`", "`strict` is tested against SQL Server 2022 on Windows only", "`.pem` or `.der`"},
+			"SQL Server encryption": {"`encrypt`", "`certificate`", "`server_certificate`", "`tls_min`", "`strict` is tested against SQL Server 2022 on Windows only", "`.pem` or `.der`"},
 			"Oracle encryption":     {"`tcps`", "`trust_server_certificate`", "`wallet`", "`native_encryption`", "`data_integrity`", "cwallet.sso", "never the login"},
+		}},
+		{"docs/reference/project-file.md", map[string][]string{
+			"the retention period":  {"`retention_days`", "at least 7", "pruning forgets run keys", "scoot cannot detect it", "first failure after that success", "also for a pipeline you have deleted"},
+			"SQL Server encryption": {"SQL Server connections are encrypted by default", "`encrypt`", "`certificate`", "`server_certificate`", "`tls_min`", "`strict` is tested against SQL Server 2022 on Windows only", "`.pem` or `.der`"},
 		}},
 		{"docs/operations.md", map[string][]string{
 			"most is read again":     {"the sweep reads most of the source again: 149,250 of the 150,000 rows", "not a warning", "unless the target must keep rows the source has purged"},
