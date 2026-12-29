@@ -39,6 +39,7 @@ Of [Connect to a SQL Server whose certificate is refused](../how-to/connect-to-a
 - Tested in CI on SQL Server 2019: a load under `encrypt: disable`, `encrypt: optional`, `tls_min` and `server_certificate`; on SQL Server 2017, as a source: `certificate`; on SQL Server 2022 on Windows with a security update (KB5136059), as the environment and a source: a load under `encrypt: strict` with `certificate`. `encrypt: strict` is not tested on Linux, where SQL Server 2017, 2019 and 2022 refuse it. Not tested: `tls_min` against a server that offers TLS 1.3 or that agrees a version below 1.2. `tls_min` above the server's is tested against a stand-in, since a real SQL Server 2019 on Linux may end other sessions after it.
 - SQL Server 2017 is tested as a source, in CI.
 - A chain with an intermediate CA, an expired or wildcard certificate and SQL Server 2016 as the server have not been tested.
+- Where the how-to page itself was followed, and what of it was not run: [its row](#the-how-to-pages).
 
 ## Operating an Oracle source
 
@@ -46,6 +47,7 @@ Of [Operating an Oracle source](operating-an-oracle-source.md):
 
 - Tested: Oracle XE 21, in CI. By hand, and not by CI: the read of every mapped type on an Oracle whose character set is not UTF-8, and a connect and the same read on one unpatched Oracle 19c. No 19c gates a release.
 - Encryption, tested on XE 21 in CI, with the server at its defaults: `tcps` with `SSL_CERT_FILE`, `trust_server_certificate`, `wallet`, and each native level over TCP and over TCPS. By hand, once, on the unpatched 19c: the three TCPS settings, `data_integrity` on its own and the `ORA-12660` refusal work. Not tested: a patched 19c, release 23 over TCPS, a client key in a wallet (mutual TLS), an expired certificate, and `native_encryption: rejected` against a 19c that asks for native encryption.
+- [Connect to Oracle over TCPS](../how-to/connect-to-oracle-over-tcps.md) was followed on XE 21 and on Oracle Free 26ai: [its row](#the-how-to-pages).
 
 ## Operating a SQL Server source
 

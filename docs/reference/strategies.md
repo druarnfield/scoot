@@ -23,7 +23,7 @@ Each strategy is all or nothing per pipeline run.
 
 A **group** is the rows sharing one combination of values in `group_by`; a NULL is a value like any other and matches itself.
 
-**A load that must be safe to re-run uses group replace or merge.** A second successful append of the same extract loads the rows twice, and scoot does not detect it.
+**A load that must be safe to re-run uses group replace or merge.** A second successful append of the same extract, by a pipeline that reads a table or a query, loads the rows twice, and scoot does not detect it.
 
 ## Group by float and real
 
