@@ -111,6 +111,6 @@ A statement that stands inside a sentence about something else stays in its sent
 | [Get past a broken or changed data file](../how-to/get-past-a-broken-or-changed-data-file.md) | not yet run |
 | [Find out why a pipeline began to fail](../how-to/find-out-why-a-pipeline-began-to-fail.md) | not yet run |
 | [Repair a collation changed by hand](../how-to/repair-a-collation-changed-by-hand.md) | not yet run |
-| Read an SSAS model in chunks | not yet run |
+| [Read an SSAS model in chunks](../how-to/read-an-ssas-model-in-chunks.md) | not yet run |
 | [Upgrade scoot](../how-to/upgrade-scoot.md) | not yet run |
 | [Call scoot from Airflow](../how-to/call-scoot-from-airflow.md) | not yet run |

@@ -1,15 +1,116 @@
 # Connect to Oracle over TCPS
 
-For the operator whose Oracle source is reached over TCPS: where a private CA goes, what the certificate must name, and what a refusal means. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
+For the operator whose Oracle source is reached over TCPS: how to turn it on, where the CA that signed the server's certificate goes, and what each refusal means.
 
-An Oracle connection is as the server and the author's settings make it. With no encryption key on the source it is plain TCP, and native network encryption and data integrity are on only if the server asks for them. The keys are in [Encrypting an Oracle connection](../reference/oracle-source.md#encrypting-an-oracle-connection). `doctor`'s `source_connects` says which setting is in force when a connection is not sure to be encrypted; that is information, and the check passes.
+You'll need:
 
-With `tcps: true` the server's certificate is checked against the CAs scoot trusts and against the source's `host`:
+- An Oracle whose listener has a TCPS address, and that address's port. It is not the port of the TCP address.
+- The name on the server's certificate, and the CA that signed it, as a PEM file or in an auto-login wallet. Ask the database's administrator for both.
+- A login that can read the table.
 
-- **A private CA** goes in the file `SSL_CERT_FILE` names, as in [Supplying a CA bundle](connect-to-a-sql-server-whose-certificate-is-refused.md#supplying-a-ca-bundle), or in a wallet: mount a directory that holds an auto-login `cwallet.sso`, **readable by user 65532**, and name it in `wallet`. The wallet's certificates replace the system's CAs and `SSL_CERT_FILE` for that source.
+An Oracle connection is as the server and the author's settings make it. With no encryption key on the source it is plain TCP, and native network encryption and data integrity are on only if the server asks for them. The keys are in [Encrypting an Oracle connection](../reference/oracle-source.md#encrypting-an-oracle-connection).
+
+## The project
+
+The examples read `ADVENTUREWORKS.SALES_TERRITORY`, a table of Microsoft's Adventure Works loaded into Oracle. The source already has the two keys that step 1 sets.
+
+```yaml
+# sources/adventure_works.yaml
+type: oracle
+host: {env: ADVENTURE_WORKS_HOST}
+port: 2484
+service_name: {env: ADVENTURE_WORKS_SERVICE}
+user: {env: ADVENTURE_WORKS_USER}
+password: {env: ADVENTURE_WORKS_PASSWORD}
+tcps: true
+```
+
+```yaml
+# pipelines/sales/sales_territory.yaml
+source: adventure_works
+table: ADVENTUREWORKS.SALES_TERRITORY
+target: sales.sales_territory
+strategy: full
+```
+
+## Connect
+
+1. Set `tcps: true` on the source, and set `port` to the listener's TCPS port. The file above uses 2484, a common choice; yours is whatever the listener has.
+
+2. Write `host` as the certificate names it. The certificate needs an alternative name equal to `host`, and Oracle has no `host_name_in_certificate`.
+
+3. Give scoot the CA, in one of the two ways under [Supply the CA](#supply-the-ca).
+
+4. Run `scoot doctor` in the project's folder. It connects without a run, and `source_connects` passes:
+
+   ```
+   ok       source_connects adventure_works: connected and answered a query
+   ```
+
+5. Run the pipeline:
+
+   ```
+   scoot run
+   ```
+
+With `tcps: true` the server's certificate is checked against the CAs scoot trusts and against the source's `host`. When the check fails, `doctor` and a run give the same reason: find it under [When the connection is refused](#when-the-connection-is-refused).
+
+## Supply the CA
+
+**In a file.** A private CA goes in the file `SSL_CERT_FILE` names, as in [Supplying a CA bundle](connect-to-a-sql-server-whose-certificate-is-refused.md#supplying-a-ca-bundle). The same file then serves every connection scoot makes.
+
+**In a wallet.** Mount a directory that holds an auto-login `cwallet.sso`, **readable by user 65532**, and name it in `wallet`:
+
+```yaml
+# part of a source file
+tcps: true
+wallet: /certs/oracle-wallet
+```
+
+- The wallet's certificates replace the system's CAs and `SSL_CERT_FILE` for that source.
 - A wallet that holds no certificate changes nothing: the system's CAs are used.
-- **The name must match.** The certificate needs an alternative name equal to `host`, with a wallet too. Oracle has no `host_name_in_certificate`: write `host` as the certificate names it.
-- **A certificate with only a common name** and no alternative names is refused. Only `trust_server_certificate: true` reaches that server.
-- **"The server closed the connection during the handshake"** with `tcps: true` most often means that `port` is the listener's TCP port.
+- The wallet is used only to trust the server's certificate. It is never the login, and a wallet that needs a password is not supported.
+
+## When the connection is refused
+
+Each refusal starts `could not connect to the Oracle server at`, and then gives its reason:
+
+| The reason says | What it means, and what to do |
+|---|---|
+| `x509: certificate signed by unknown authority` | Scoot has no CA that signed the certificate. [Supply the CA](#supply-the-ca), or add it to the wallet you named |
+| `x509: certificate is valid for <names>, not <host>`, or `doesn't contain any IP SANs` | **The name must match.** Write `host` as the certificate names it, with a wallet too |
+| `the server closed the connection during the handshake` | Most often `port` is the listener's TCP port. Set the TCPS port |
+| `read: connection reset by peer`, with `tcps` left out | `port` is the TCPS port, and the source does not have `tcps: true` |
+| `wallet: open ... no such file or directory` | `wallet` must be a directory that holds an auto-login `cwallet.sso` |
+
+A refused certificate looks like this:
+
+```
+FAILED   source_connects adventure_works: could not connect to the Oracle server at localhost:11524: its certificate was refused: x509: certificate signed by unknown authority; give the CA that signed it in the file SSL_CERT_FILE names or in a wallet, or set trust_server_certificate: true to accept the certificate without checking it
+```
+
+**A certificate with only a common name** and no alternative names is refused. Only `trust_server_certificate: true` reaches that server, and it skips the check of the certificate altogether:
+
+```yaml
+# part of a source file
+tcps: true
+trust_server_certificate: true
+```
+
+## Native encryption, with or without TCPS
+
+`native_encryption` and `data_integrity` ask for Oracle's own encryption and checksums. They are independent of `tcps`, and a server may require them over plain TCP.
 
 `ORA-12660` is the server refusing the level `native_encryption` or `data_integrity` asked for. Scoot reports it as could not connect and names both keys' values.
+
+When a connection is not sure to be encrypted, `doctor`'s `source_connects` says which setting is in force. That is information, and the check passes:
+
+```
+ok       source_connects adventure_works: connected and answered a query; tcps is false, so whether it is encrypted is up to the server and the levels in force: native_encryption: accepted, data_integrity: accepted
+```
+
+## Related
+
+- [An Oracle source](../reference/oracle-source.md): every key of the source file, and what `validate` refuses.
+- [Operating an Oracle source](../reference/operating-an-oracle-source.md): what scoot sets on every Oracle connection.
+- [What is tested](../reference/what-is-tested.md#operating-an-oracle-source): which Oracle versions and settings this was tested against.

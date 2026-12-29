@@ -76,6 +76,7 @@ For anyone who writes a scoot project or runs one: the pages there are, by what 
 - [Get past a broken or changed data file](how-to/get-past-a-broken-or-changed-data-file.md): the `scoot files` commands for a broken file, a changed file, a file to load again and a target whose list is missing.
 - [Install scoot](how-to/install-scoot.md): the image, the binary, and a server that cannot reach the registry.
 - [Load an encrypted workbook](how-to/load-an-encrypted-workbook.md): the key that gives scoot the password.
+- [Read an SSAS model in chunks](how-to/read-an-ssas-model-in-chunks.md): how to split a DAX or MDX statement by a column's values, and load only the periods you name.
 - [Recover from a failed or interrupted run](how-to/recover-from-a-failed-run.md): what the run left behind, and how to run it again.
 - [Repair a collation changed by hand](how-to/repair-a-collation-changed-by-hand.md): the statement that puts the column right.
 - [Upgrade scoot](how-to/upgrade-scoot.md): what to set, when to do it, and what the first run on the new engine does.
