@@ -2,7 +2,7 @@
 
 Settled with the owner on 29 December 2026. It is a spec of documents and of the tests that hold them, and changes nothing a run does. Words in the glossary (`GLOSSARY.md`) are used as defined there.
 
-**This spec waits on file sources.** It was written against the guides and the docs tests as they stand on `feat/file-sources` at `00dd55f`, which `main` does not have yet. Its tickets are cut from `main` after the three pull requests that split that branch have merged, and it is built before the release that brings file sources.
+**This spec follows file sources.** It was written against the guides and the docs tests as they stood on `feat/file-sources` at `00dd55f`. That work is on `main` since pull requests #460, #461, #462 and #467, which changed three sentences of the guides after `00dd55f` and no heading. Its tickets are cut from `main`, and it is built before the release that brings file sources.
 
 The pages follow Diátaxis: each page is one of tutorial, how-to guide, reference or explanation, and never mixes them.
 
