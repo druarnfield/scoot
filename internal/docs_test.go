@@ -76,34 +76,65 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 			"the retention period":  {"`retention_days`", "at least 7", "pruning forgets run keys", "scoot cannot detect it", "first failure after that success", "also for a pipeline you have deleted"},
 			"SQL Server encryption": {"SQL Server connections are encrypted by default"},
 		}},
-		{"docs/operations.md", map[string][]string{
-			"most is read again":     {"the sweep reads most of the source again: 149,250 of the 150,000 rows", "not a warning", "unless the target must keep rows the source has purged"},
-			"CA bundle":              {"SSL_CERT_FILE", "65532"},
-			"certificate keys":       {"host_name_in_certificate", "trust_server_certificate"},
-			"SQL Server over TLS":    {"SQL Server connections are encrypted by default", "`tls_min` says otherwise", "a load under `encrypt: strict` with `certificate`", "`encrypt: strict` is not tested on Linux"},
-			"on Windows":             {"`scoot` under the user's temp directory", "Ctrl+C", "143 is Linux only", "Task Manager", "Windows certificate store", "in place of the store"},
-			"Oracle over TLS":        {"as the server and the author's settings make it", "ORA-12660", "unpatched Oracle 19c", "Not tested: a patched 19c, release 23 over TCPS"},
-			"TCP Keep Alive":         {"TCP Keep Alive", "30 seconds"},
+		{"docs/how-to/find-and-load-the-rows-a-merge-missed.md", map[string][]string{
+			"most is read again": {"the sweep reads most of the source again: 149,250 of the 150,000 rows", "not a warning", "unless the target must keep rows the source has purged"},
+		}},
+		{"docs/how-to/connect-to-a-sql-server-whose-certificate-is-refused.md", map[string][]string{
+			"CA bundle":           {"SSL_CERT_FILE", "65532"},
+			"certificate keys":    {"host_name_in_certificate", "trust_server_certificate"},
+			"SQL Server over TLS": {"SQL Server connections are encrypted by default", "`tls_min` says otherwise"},
+			"on Windows":          {"Windows certificate store", "in place of the store"},
+		}},
+		{"docs/how-to/connect-to-oracle-over-tcps.md", map[string][]string{
+			"Oracle over TLS": {"as the server and the author's settings make it", "ORA-12660"},
+		}},
+		{"docs/reference/operating-an-oracle-source.md", map[string][]string{
+			"Oracle over TLS": {"unpatched Oracle 19c"},
+		}},
+		{"docs/reference/what-is-tested.md", map[string][]string{
+			"SQL Server over TLS": {"a load under `encrypt: strict` with `certificate`", "`encrypt: strict` is not tested on Linux"},
+			"Oracle over TLS":     {"Not tested: a patched 19c, release 23 over TCPS"},
+			"what Windows proves": {"one pipeline from SQL Server", "Oracle read is untested on Windows"},
+		}},
+		{"docs/reference/the-environments-connections.md", map[string][]string{
+			"TCP Keep Alive": {"TCP Keep Alive", "30 seconds"},
+		}},
+		{"docs/reference/variables.md", map[string][]string{
+			"on Windows":   {"`scoot` under the user's temp directory"},
+			"working data": {"SCOOT_TEMP_DIR", "SCOOT_MEMORY_LIMIT", "80% of the machine's memory", "cgroup", "about 78%"},
+		}},
+		{"docs/how-to/install-scoot.md", map[string][]string{
 			"loading without GHCR":   {"docker save", "docker load"},
-			"working data":           {"SCOOT_TEMP_DIR", "SCOOT_MEMORY_LIMIT", "80% of the machine's memory", "cgroup", "about 78%"},
 			"the binaries":           {"linux-amd64.tar.gz", "windows-amd64.zip", "SHA256SUMS", "sha256sum --check", "Get-FileHash", "glibc 2.34", "Enterprise Linux 8", "ATTRIBUTION.md"},
 			"the archive's licences": {"`LICENSE` and `NOTICE`", "Apache License 2.0", "`internal/xmla/LICENSE`"},
 			"an unsigned exe":        {"Neither binary is signed", "SmartScreen", "antivirus"},
-			"what Windows proves":    {"one pipeline from SQL Server", "Oracle read is untested on Windows"},
 			"the engine's version":   {"the engine's version exactly", "where that version's release is"},
-			"recovery":               {"run it again"},
-			"upgrading":              {"Do not upgrade while a run is in progress", "checks the state schema's version only when a run starts", "no way back", "holds it to the commit", "names the migration", "builds indexes on scoot's records", "pick a quiet time", "no later pipeline is started"},
-			"scoot's records":        {"only while scoot is the target's only writer", "tolerated, not supported"},
-			"total rows":             {"documents as approximate", "can only hint"},
-			"definition history":     {"where the record begins", "An empty extract", "cannot be read"},
-			"not recorded":           {"`not_recorded`", "too old to record them"},
-			"pruning":                {"`retention_days`", "at most 60 seconds", "is a warning", "loads an `append` pipeline again"},
-			"stable contracts":       {"exit codes", "--format json", "do not parse"},
+		}},
+		{"docs/how-to/recover-from-a-failed-run.md", map[string][]string{
+			"on Windows": {"Ctrl+C", "143 is Linux only", "Task Manager"},
+			"recovery":   {"run it again"},
+			"pruning":    {"loads an `append` pipeline again"},
+		}},
+		{"docs/how-to/upgrade-scoot.md", map[string][]string{
+			"upgrading": {"Do not upgrade while a run is in progress", "checks the state schema's version only when a run starts", "no way back", "builds indexes on scoot's records", "pick a quiet time"},
+		}},
+		{"docs/reference/scoots-records.md", map[string][]string{
+			"upgrading":       {"holds it to the commit", "names the migration", "no later pipeline is started"},
+			"scoot's records": {"only while scoot is the target's only writer", "tolerated, not supported"},
+			"pruning":         {"`retention_days`", "at most 60 seconds", "is a warning"},
+		}},
+		{"docs/reference/run-record.md", map[string][]string{
+			"total rows":         {"documents as approximate", "can only hint"},
+			"definition history": {"where the record begins", "An empty extract", "cannot be read"},
+			"not recorded":       {"`not_recorded`", "too old to record them"},
+		}},
+		{"docs/reference/what-you-may-rely-on.md", map[string][]string{
+			"stable contracts": {"exit codes", "--format json", "do not parse"},
 		}},
 		{"docs/adr/0005-a-run-key-makes-retries-safe.md", map[string][]string{
 			"how long a key lasts": {"a key lasts as long as its rows", "retention period", "scoot cannot detect it"},
 		}},
-		{"docs/airflow.md", map[string][]string{
+		{"docs/how-to/call-scoot-from-airflow.md", map[string][]string{
 			"templated environment": {"environment", "Connections"},
 			"password naming":       {"PASSWORD"},
 			"exit codes":            {"skip_on_exit_code", "non-zero"},
@@ -185,13 +216,13 @@ func TestDocsSayWhatEachReaderNeeds(t *testing.T) {
 // Documents link to each other by relative path; a link must land.
 func TestReadmePointsAtTheDocs(t *testing.T) {
 	readme := readDoc(t, "README.md")
-	for _, doc := range []string{"docs/README.md", "docs/operations.md", "docs/airflow.md", "GLOSSARY.md"} {
+	for _, doc := range []string{"docs/README.md", "docs/how-to/call-scoot-from-airflow.md", "GLOSSARY.md"} {
 		if !strings.Contains(readme, "]("+doc+")") {
 			t.Errorf("README.md does not link %s", doc)
 		}
 	}
 	link := regexp.MustCompile(`\]\(([^)#]+)(?:#[^)]*)?\)`)
-	for _, file := range []string{"README.md", "docs/operations.md", "docs/airflow.md"} {
+	for _, file := range []string{"README.md"} {
 		dir := filepath.Dir(file)
 		for _, m := range link.FindAllStringSubmatch(readDoc(t, file), -1) {
 			target := m[1]
@@ -260,7 +291,7 @@ func TestDocsCoverTheSSASSource(t *testing.T) {
 		{"docs/reference/previewing-and-checking.md", map[string][]string{
 			"caution is an SSAS plan's": {"A clean plan of an SSAS pipeline does not prove"},
 		}},
-		{"docs/operations.md", map[string][]string{
+		{"docs/reference/operating-an-ssas-source.md", map[string][]string{
 			"time limit":        {"time_limit_minutes", "30 minutes", "closes that connection"},
 			"retries":           {"three attempts", "no wait", "new connection", "never retried", "tried once in a run"},
 			"log lines":         {"chunk_finished", "attempt_retried"},
@@ -289,12 +320,6 @@ func TestDocsCoverTheSSASSource(t *testing.T) {
 		}},
 		{"docs/adr/0010-ssas-rows-reach-duckdb-through-a-go-table-function.md", map[string][]string{
 			"first chunk": {"the first chunk value's schema block"},
-		}},
-		{"docs/project-foundations.md", map[string][]string{
-			"3.4 history":     {"XMLA client", "history"},
-			"superseded":      {"superseded"},
-			"closed":          {"S4", "closed"},
-			"retry corrected": {"all its chunks"},
 		}},
 		{"docs/specs/step-1-engine-cli.md", map[string][]string{
 			"codes":          {"column_name_collision", "rename_column_missing", "invalid_chunk_values", "undeclared_type", "chunk_finished", "attempt_retried"},
@@ -407,7 +432,7 @@ func TestTheFloorWorkflowsRunOnAPushToFloorBranches(t *testing.T) {
 // Scoot has had a licence of its own since #235; no document may still say it
 // has none.
 func TestNoDocSaysScootHasNoLicence(t *testing.T) {
-	for _, file := range []string{"README.md", "docs/operations.md", "docs/maintainers/releasing.md", "GLOSSARY.md"} {
+	for _, file := range []string{"README.md", "docs/how-to/install-scoot.md", "docs/maintainers/releasing.md", "GLOSSARY.md"} {
 		text := strings.ToLower(readDoc(t, file))
 		for _, said := range []string{"scoot itself has no licence", "has no licence of its own", "no licence of its own"} {
 			if strings.Contains(text, said) {

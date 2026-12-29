@@ -45,7 +45,7 @@ It is semver, and the git tag is it with a `v` in front.
 ## Cutting a release
 
 1. Pick the version, by the rules above.
-2. Run the hand-run dev-server suite (spec, "Testing Decisions"). CI does not run it. No pipeline has been run from the Windows binary against the dev servers, and the operations guide says its Oracle read is untested on Windows: if a Windows machine that reaches them turns up, run one pipeline from Oracle and one from SQL Server there before the tag, and change that sentence.
+2. Run the hand-run dev-server suite (spec, "Testing Decisions"). CI does not run it. No pipeline has been run from the Windows binary against the dev servers, and [what is tested](../reference/what-is-tested.md#the-windows-binary) says its Oracle read is untested on Windows: if a Windows machine that reaches them turns up, run one pipeline from Oracle and one from SQL Server there before the tag, and change that sentence.
 3. **Close the migration**, if this is the first release to hold one: [its checksum is recorded](#closing-a-migration) before the tag, and [the text for its release notes](#what-the-release-notes-say-of-a-migration) is ready.
 4. If the workflow or the build has changed since the last release, or a migration is new in this one, make a rehearsal first ([below](#a-rehearsal)).
 5. Tag the commit on `main` and push the tag:

@@ -1,7 +1,7 @@
 """Runs the scoot project in ../project against the dev servers.
 
-Modelled on the example in docs/airflow.md: scoot's image through the
-DockerOperator, every connection value from an Airflow Connection, and the
+Modelled on the example in docs/how-to/call-scoot-from-airflow.md: scoot's
+image through the DockerOperator, every connection value from an Airflow Connection, and the
 Airflow run id as scoot's run key.
 """
 

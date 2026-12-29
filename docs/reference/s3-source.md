@@ -29,7 +29,7 @@ access_key_id: {env: ARCHIVE_KEY_ID}
 secret_access_key: {env: ARCHIVE_SECRET}
 ```
 
-**This first form is not tested.** With `endpoint` left out it asks Amazon's S3 for the bucket in the host name. That form has never read a file, and nor has Amazon's S3 itself: every `s3` test that reads a file runs against Versity Gateway in a container, with `endpoint` set and `path_style: true`, as in the example below. Try yours with `scoot doctor` and `scoot preview` before you rely on it. [What is tested](../operations.md#what-is-tested-of-file-sources).
+**This first form is not tested.** With `endpoint` left out it asks Amazon's S3 for the bucket in the host name. That form has never read a file, and nor has Amazon's S3 itself: every `s3` test that reads a file runs against Versity Gateway in a container, with `endpoint` set and `path_style: true`, as in the example below. Try yours with `scoot doctor` and `scoot preview` before you rely on it. [What is tested](what-is-tested.md#what-is-tested-of-file-sources).
 
 ```yaml
 # sources/store.yaml: a store of your own, by its URL

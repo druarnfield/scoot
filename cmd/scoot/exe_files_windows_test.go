@@ -192,8 +192,8 @@ func TestExeReadsSubfoldersOnPathsWithASpace(t *testing.T) {
 }
 
 // Two runs of one pipeline started together: one takes the target's lock,
-// and the other finds it held and fails at once with exit code 1, as the
-// operations guide says. The test holds the target table until the second
+// and the other finds it held and fails at once with exit code 1, as
+// docs/how-to/recover-from-a-failed-run.md says. The test holds the target table until the second
 // has ended, so the first cannot be over before the second asks.
 func TestExeTwoRunsTogetherLoadAFileOnce(t *testing.T) {
 	path := exe(t)

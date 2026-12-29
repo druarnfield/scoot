@@ -1,0 +1,19 @@
+# Operating an SSAS source
+
+For the operator: the time limit, the retries, the log lines, the failures and the trace of an SSAS source. Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
+
+- **Time limit.** `time_limit_minutes` (default 30 minutes, on the source or the pipeline) bounds each statement from the moment it is sent until its last row is read, including time spent waiting on DuckDB. It applies to each chunk's statement, to `plan`'s statement and to a values statement. Reaching it closes that connection's socket; nothing is sent to the server, so the query may keep running there.
+- **Retries.** A chunk, or an unchunked extract, is read in up to three attempts, each on a new connection with no wait between attempts.
+- Only a connection failure and a lock conflict from a processing commit (`0xC11C0009`) are retried.
+- A refused login, a bad response, any other server error (permission errors included), a cancel and the time limit are never retried, and a values statement is tried once.
+- A login the source refuses is tried once in a run: the pipelines that read the same source after it fail with the same error and do not connect, so a wrong password is one bad login and does not lock the account.
+- A source that could not be reached is tried again for each pipeline.
+- When a chunk's attempts are spent, the chunks in flight are cancelled and the extract fails naming the chunk value.
+- **Log lines.** Each finished chunk logs `chunk_finished` (its value, rows and seconds).
+- Each failed attempt that will be retried logs `attempt_retried`, a warning with that attempt's cause.
+- **A failed extract** is `extract_failed`. Its error carries the chunk value, the server's code in hex and its message, how many rows had arrived for a late error, the host and port and "after 3 attempts" for a connection failure, and the account and a hint for a refused login. For `0xC1180001` it says the database does not exist or the account has no role on it. It never holds the statement, a cell's value or the password.
+- The server's message and a chunk value can hold real model names, so never paste scoot's output into the tracker.
+- **`doctor`** reports one of five failures for an SSAS source, and a run that fails at the same step uses the same words: the SQL Server Browser on port 2382 cannot be reached ("cannot reach the SQL Server Browser"); the instance is unknown ("knows no Analysis Services instance named"); the instance is known but stopped ("is known to the SQL Server Browser but refused the connection"); the login is refused ("closed the connection during login"); the database cannot be opened ("could not be opened", code `0xC1180001`). It makes one attempt and retries nothing.
+- **The trace.** `SCOOT_XMLA_TRACE=/path` appends the plaintext of everything sent to and received from the server to that file, for run, plan and doctor. Scoot logs a warning at start: the file holds real names and data, including the statement and every cell. Never attach it to an issue. A file that cannot be opened fails the source. A slow disk slows the statement and counts against its time limit.
+- **`plan` and a values statement.** A pipeline whose chunk values come from a values statement is not free for `plan`: it runs that statement to its end to get a first chunk value, under the time limit, though its header still says no source rows were read.
+- **A pipeline run is retried whole.** There is no resume by chunk: a retry under a run key reads every chunk again.

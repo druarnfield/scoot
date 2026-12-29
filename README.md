@@ -9,8 +9,8 @@ The words used here (project, source, source kind, source query, driver, pipelin
 | You are | Read |
 |---|---|
 | Writing pipelines | [The reference pages](docs/README.md): the three file kinds, strategies, column overrides, the clustered index, selectors and tags, and what to cast in a query |
-| Running scoot on a server | [Operations](docs/operations.md): connecting with TLS, working data, installing the binary or loading the image, recovering from a failed run, and what you may rely on |
-| Calling scoot from Airflow | [Airflow](docs/airflow.md): one thin example DAG |
+| Running scoot on a server | [The how-to pages](docs/README.md#how-to): connecting with TLS, working data, installing the binary or loading the image, recovering from a failed run, and what you may rely on |
+| Calling scoot from Airflow | [Call scoot from Airflow](docs/how-to/call-scoot-from-airflow.md): one thin example DAG |
 | Changing scoot | [The step 1 spec](docs/specs/step-1-engine-cli.md), the [decision records](docs/adr/), and [how to test](docs/maintainers/testing.md), [benchmark](docs/maintainers/benchmarks.md), [change scoot's records](docs/maintainers/changing-the-records.md), [index the run record](docs/maintainers/run-record-indexes.md), [measure a merge](docs/maintainers/merge-on-a-large-target.md), [measure an Oracle fetch](docs/maintainers/oracle-rows-a-fetch.md) and [release](docs/maintainers/releasing.md), which also says how [the changed drivers](docs/maintainers/releasing.md#the-changed-drivers) are held |
 
 ## A project
@@ -71,9 +71,7 @@ $env:SCOOT_DEV_HOST = "sql01"   # and every other variable the project refers to
 
 Exit codes: 0 did its job and found nothing bad; 1 did its job and reports a problem (a failed pipeline run, a blocked plan); 2 could not do its job. SQL Server connections are encrypted by default, and an Oracle connection is as the server and the author's settings make it. Scoot writes only to targets it created, and retries nothing itself: recovery is running it again.
 
-`scoot run --sweep` has each merge that reads a table or a query past a watermark compare the key and the watermark column of every source row with its target first, and read again what is missing or different: the rows that arrived later than its overlap reaches. `scoot plan --sweep` previews it. It is refused beside `--full-refresh`, `--reread` and `--reread-from`. The [operations guide](docs/operations.md#finding-what-a-merge-missed) says when to run one.
-
-The project's [foundations document](docs/project-foundations.md) records where scoot came from and what was measured before it was built. [Scoot's records](docs/scoots-records.md) sets out what scoot is to record about its runs and targets, what that allows, and what is to be specified next.
+`scoot run --sweep` has each merge that reads a table or a query past a watermark compare the key and the watermark column of every source row with its target first, and read again what is missing or different: the rows that arrived later than its overlap reaches. `scoot plan --sweep` previews it. It is refused beside `--full-refresh`, `--reread` and `--reread-from`. [Find and load the rows a merge missed](docs/how-to/find-and-load-the-rows-a-merge-missed.md#finding-what-a-merge-missed) says when to run one.
 
 ## Licence
 

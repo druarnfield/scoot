@@ -7,11 +7,11 @@ import "testing"
 // (TestTheKeysAMergeFailsOverAreNotWrittenToScootsRecords and
 // TestTheValuesThatFailTheCheckAreNotWrittenToScootsRecords hold it).
 func TestTheDocumentsSayThatTheRecordsKeepNoValueARunFailedOver(t *testing.T) {
-	const operations, engine = "docs/operations.md", "docs/specs/step-1-engine-cli.md"
+	const fileSources, runRecord, engine = "docs/reference/operating-file-sources.md", "docs/reference/run-record.md", "docs/specs/step-1-engine-cli.md"
 	for _, doc := range []struct{ path, heading, says string }{
 		{fileSourcesSpec, "### 20. What a run logs, and `status`", "how many keys, which columns are the key"},
-		{operations, "## File sources", "how many keys, which columns are the key"},
-		{operations, "### What one run recorded", "none of the values it shows"},
+		{fileSources, "# Operating file sources", "how many keys, which columns are the key"},
+		{runRecord, "## What one run recorded", "none of the values it shows"},
 		{engine, "### 8. The check before writing (ADR 0002, \"Scoot checks the extract before writing\")", "none of the values"},
 	} {
 		section := docSection(t, doc.path, doc.heading)
@@ -25,8 +25,8 @@ func TestTheDocumentsSayThatTheRecordsKeepNoValueARunFailedOver(t *testing.T) {
 // documents that give the rule say it.
 func TestTheDocumentsSayThatFewerBytesMayBeATransferCutShort(t *testing.T) {
 	for path, heading := range map[string]string{
-		fileSourcesSpec:      "### 13. Reaching the files (ADR 0020)",
-		"docs/operations.md": "## File sources",
+		fileSourcesSpec: "### 13. Reaching the files (ADR 0020)",
+		"docs/reference/operating-file-sources.md":                                    "# Operating file sources",
 		"docs/adr/0020-go-fetches-a-remote-data-file-whole-before-duckdb-reads-it.md": "## Consequences",
 	} {
 		holds(t, path+", "+heading, docSection(t, path, heading), "transfer was cut short", "running again cures both")
@@ -37,8 +37,8 @@ func TestTheDocumentsSayThatFewerBytesMayBeATransferCutShort(t *testing.T) {
 // workbook's cell is recorded, and the chunk value of an SSAS extract is.
 func TestTheDocumentsSayWhatTheRecordsKeepOfAFileThatIsNotAsDeclared(t *testing.T) {
 	for path, heading := range map[string]string{
-		fileSourcesSpec:      "### 20. What a run logs, and `status`",
-		"docs/operations.md": "## File sources",
+		fileSourcesSpec: "### 20. What a run logs, and `status`",
+		"docs/reference/operating-file-sources.md": "# Operating file sources",
 	} {
 		section := docSection(t, path, heading)
 		holds(t, path+", "+heading, section, "how many columns the row taken for a header names", "the cell of a damaged workbook",

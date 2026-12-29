@@ -58,4 +58,4 @@ DAG files and the project in `infra/airflow/`, as the task needs. A DAG of your 
 
 ## What has been tried
 
-On 27 December 2026 the DAG ran to the end against the three servers: `validate`, then `run`, which loaded 2,650 rows from the SQL Server source and 66,904 from Oracle into `scoot_dev.landing` in 4.4 seconds. Not tried: a retry under the same run key, a task stopped from Airflow, and scoot's JSON log form in the UI. `docs/airflow.md` says the same.
+On 27 December 2026 the DAG ran to the end against the three servers: `validate`, then `run`, which loaded 2,650 rows from the SQL Server source and 66,904 from Oracle into `scoot_dev.landing` in 4.4 seconds. Not tried: a retry under the same run key, a task stopped from Airflow, and scoot's JSON log form in the UI. `docs/reference/what-is-tested.md` says the same.
