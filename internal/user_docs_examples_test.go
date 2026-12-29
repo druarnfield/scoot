@@ -17,11 +17,13 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/druarnfield/scoot/internal/engine"
 	"github.com/druarnfield/scoot/internal/engine/local"
+	"go.yaml.in/yaml/v4"
 )
 
 // docBlock is a fenced block of a page: its language, the line of the page
@@ -297,6 +299,17 @@ func fragmentTries(t *testing.T, kind, fragment string) [][]string {
 	return tries
 }
 
+// keyAndColon is a first line that sets a key, as YAML does.
+var keyAndColon = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*:(\s|$)`)
+
+// isYAMLMapping says whether a block's text reads as YAML that sets keys. A
+// line that a run prints, as "sweep: compared 150 rows: 1 missing", starts
+// like one and does not.
+func isYAMLMapping(text string) bool {
+	var mapping map[string]any
+	return yaml.Unmarshal([]byte(text), &mapping) == nil && len(mapping) > 0
+}
+
 // docExampleProblems is what is wrong with the examples of a page: a YAML
 // example that says neither which file it is nor what it is a part of, and
 // what scoot validate finds in those that do.
@@ -319,6 +332,10 @@ func docExampleProblems(t *testing.T, page, text string) []string {
 			continue
 		}
 		if block.lang != "yaml" {
+			if (keyAndColon.MatchString(first) && isYAMLMapping(block.text())) || fragmentMark.MatchString(first) {
+				problems = append(problems, where+": a block that is not fenced as yaml starts as YAML does, with "+strconv.Quote(first)+
+					": fence an example as yaml, so that it is validated. What a command prints is shown under the line that ran it, as \"$ scoot suggest book.xlsx\"")
+			}
 			continue
 		}
 		m := fragmentMark.FindStringSubmatch(first)
@@ -379,6 +396,13 @@ func TestDocsExampleRuleHoldsAnExampleToScootValidate(t *testing.T) {
 	}{
 		{"a page with no example", docPage(), ""},
 		{"a block that is not YAML", docPage(fenced("", "scoot validate"), fenced("sql", "SELECT 1")), ""},
+		{"an example in a block of no language", docPage(fenced("", "strategy: merge", "key: [order_id, line]")), "not fenced as yaml"},
+		{"an example fenced as yml", docPage(fenced("yml", "tcps: true")), "not fenced as yaml"},
+		{"an example in a block of another language, with a key and nothing after it", docPage(fenced("text", "csv:", "  delimiter: ';'")), "not fenced as yaml"},
+		{"part of a file in a block of no language", docPage(fenced("", "# part of a pipeline file", "strategy: merge")), "not fenced as yaml"},
+		{"a draft that a command prints, under the line that ran it", docPage(fenced("", "$ scoot suggest book.xlsx", "source:", "files: book.xlsx")), ""},
+		{"a line that a run prints, which starts with a word and a colon", docPage(fenced("", "sweep: compared 150,000 rows in 476 ms: 1 missing, 1 different", "rows the source no longer has: 2")), ""},
+		{"what a command prints, with a colon further on", docPage(fenced("", "orders  full  loaded: 3 rows"), fenced("json", "{\"name\": \"orders\"}")), ""},
 		{"a whole project", docPage(source, pipeline), ""},
 		{"a whole project file",
 			docPage(fenced("yaml", "# scoot_project.yaml", "name: finance_dw", "engine: 0.3.0", "default_environment: dev", "environments:", "  dev:",
