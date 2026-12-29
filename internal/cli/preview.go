@@ -52,7 +52,7 @@ func (a App) previewCommand(ctx context.Context, args []string) (int, error) {
 	projectDir, file, format, records := ".", "", formatText, ""
 	var allFiles, allRecords, table bool
 	var log logOptions
-	err := log.add(flags{"--project-dir": &projectDir, "--file": &file, "--all-files": &allFiles, "--table": &table, "--format": &format, "--records": &records, "--all-records": &allRecords}).parse("preview", args)
+	err := a.parse(log.add(flags{"--project-dir": &projectDir, "--file": &file, "--all-files": &allFiles, "--table": &table, "--format": &format, "--records": &records, "--all-records": &allRecords}), "preview", args)
 	if err == nil {
 		err = a.applyLog(log)
 	}

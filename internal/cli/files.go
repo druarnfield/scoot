@@ -46,7 +46,7 @@ func (a App) filesCommand(ctx context.Context, args []string) (int, error) {
 		takes["--dry-run"] = &dryRun
 	}
 	var log logOptions
-	err := log.add(takes).parse(command, args[2:])
+	err := a.parse(log.add(takes), command, args[2:])
 	if err == nil {
 		err = a.applyLog(log)
 	}

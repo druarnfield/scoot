@@ -38,6 +38,14 @@ For anyone who writes a scoot project or runs one: the pages there are, by what 
 - [A reread](reference/reread.md): what `scoot run --reread` and `--reread-from` read, what they refuse, and what a reread does over data files.
 - [The run record as `status` shows it](reference/run-record.md): what `scoot status` shows of the last runs, of one run and of one pipeline's history, line by line and field by field.
 - [An s3 source](reference/s3-source.md): every key of a source file of type `s3`, for S3 or for a store that speaks its protocol.
+- [`scoot doctor`](reference/scoot-doctor.md): every flag of `scoot doctor`, its exit codes and its JSON document.
+- [`scoot files`](reference/scoot-files.md): every flag of `scoot files list`, `forget` and `accept`, their exit codes and the JSON document of `list`.
+- [`scoot plan`](reference/scoot-plan.md): every flag of `scoot plan`, its exit codes and its JSON document.
+- [`scoot preview`](reference/scoot-preview.md): every flag of `scoot preview`, its exit codes and its JSON document.
+- [`scoot run`](reference/scoot-run.md): every flag of `scoot run`, its exit codes and what it prints.
+- [`scoot status`](reference/scoot-status.md): every flag of `scoot status`, its exit codes and its JSON document.
+- [`scoot suggest`](reference/scoot-suggest.md): every flag of `scoot suggest`, its exit codes and its JSON document.
+- [`scoot validate`](reference/scoot-validate.md): every flag of `scoot validate`, its exit codes and its JSON document.
 - [Scoot's records](reference/scoots-records.md): what scoot keeps in `_scoot`, what a record that cannot be read stops, how old runs are pruned, and what a run does when a newer engine migrates the records.
 - [Selectors and tags](reference/selectors.md): how `--select` and `--exclude` pick the pipelines of a run.
 - [An sftp source](reference/sftp-source.md): every key of a source file of type `sftp`, how it logs in and how it checks the server's key.

@@ -22,10 +22,10 @@ func (a App) statusCommand(ctx context.Context, args []string) (int, error) {
 	selectors, excludes := []string{}, []string{}
 	var log logOptions
 	var list statusList
-	err := log.add(list.add(flags{
+	err := a.parse(log.add(list.add(flags{
 		"--project-dir": &projectDir, "--environment": &environment, "-e": &environment, "--format": &format,
 		"--select": &selectors, "--exclude": &excludes, "--run": &runID,
-	})).parse("status", args)
+	})), "status", args)
 	if err == nil {
 		err = a.applyLog(log)
 	}

@@ -18,9 +18,9 @@ import (
 func (a App) doctorCommand(ctx context.Context, args []string) (int, error) {
 	projectDir, environment, format := "", "", formatText
 	var log logOptions
-	err := log.add(flags{
+	err := a.parse(log.add(flags{
 		"--project-dir": &projectDir, "--environment": &environment, "-e": &environment, "--format": &format,
-	}).parse("doctor", args)
+	}), "doctor", args)
 	if err == nil {
 		err = a.applyLog(log)
 	}
