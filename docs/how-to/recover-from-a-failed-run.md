@@ -6,6 +6,8 @@ Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
 
 You'll need the project, and the variables of its environment. To run it again you'll need the variables of its sources too.
 
+The commands here are written as the binary takes them, `scoot run`. [Install scoot](install-scoot.md) has how to get scoot, what a project needs before its first command, and how to give the image these commands.
+
 Scoot never runs a failed pipeline run again by itself. Within a pipeline run it tries two things up to three times: a statement sent to an SSAS source ([SSAS sources](../reference/operating-an-ssas-source.md)), and the fetch of a data file from an SFTP, FTP or S3 source ([file sources](../reference/operating-file-sources.md)). After a failed or interrupted run, find out what happened and run it again.
 
 The examples are a project of four pipelines that load tables of Adventure Works: `customers` and `order_lines` from a SQL Server source, `orders` and `products` from an Oracle source.

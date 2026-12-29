@@ -5,8 +5,10 @@ For the author whose folder gains a CSV file a day: a pipeline that loads each f
 You'll need:
 
 - A scoot project whose [environment](../reference/project-file.md) connects to your SQL Server.
-- A folder that the machine scoot runs on can read, with its path in the variable `SALES_SHARE_ROOT`.
+- A folder that the machine scoot runs on can read, with its path in the variable `SALES_SHARE_ROOT`. Here it is the folder that holds `sales-orders`.
 - The files in it. Here they are Adventure Works' sales orders, one file for each order date: `sales-orders/sales-orders-2022-05-30.csv`, `sales-orders/sales-orders-2022-05-31.csv` and so on, each with a header. They were made from Microsoft's Adventure Works for this guide; yours are your own.
+
+The commands here are written as the binary takes them, `scoot run`. [Install scoot](install-scoot.md) has how to get scoot, what a project needs before its first command, and how to give the image these commands.
 
 ## Write the source
 
@@ -47,7 +49,7 @@ columns:
   source_file: {from: file_name}
 ```
 
-`strategy: append` is what loads each file once: scoot keeps a list of the files it has loaded into the target, and a run reads only the matching files that aren't on it. `source_file` is a [file column](../reference/file-columns.md). It puts each row's file name beside the row, which you'll be glad of the day one file has to come out again.
+`strategy: append` is what loads each file once: scoot keeps a list of the files it has loaded into the target, and a run reads only the matching files that aren't on it. `source_file` is a [file column](../reference/file-columns.md). It puts each row's file name beside the row as scoot lists it under the root, `sales-orders/sales-orders-2022-05-30.csv`, which you'll be glad of the day one file has to come out again.
 
 ## Check it before you load anything
 
@@ -64,11 +66,11 @@ scoot preview sales_orders
 scoot run --select sales_orders
 ```
 
-The first run creates the table and loads every matching file. With three files in the folder, its closing line says it created the table with 52 rows, and ends `from 3 data files`.
+The first run creates the table and loads every matching file. With the files of 30 May to 1 June 2022 in the folder, three of them, the pipeline's closing line says it created the table with 52 rows, and ends `from 3 data files`. The run's own line follows it, and ends `1 succeeded`.
 
 ## Run it again when a file arrives
 
-Give the same command on whatever schedule suits you. With one new file in the folder, the closing line ends:
+Give the same command on whatever schedule suits you. With one new file in the folder, the pipeline's closing line ends:
 
 ```text
 1 new data file, 3 left out as loaded

@@ -7,6 +7,8 @@ You'll need:
 - The project, and the variables its environment and the pipeline's source read.
 - The name of the stopped pipeline. Here it is `sales_orders`, which appends Adventure Works' daily files `sales-orders/sales-orders-*.csv` to `staging.sales_orders` and keeps each row's file name in a column `source_file`: [Load a folder of CSV files, each once](load-a-folder-of-csv-files-each-once.md).
 
+The commands here are written as the binary takes them, `scoot run`. [Install scoot](install-scoot.md) has how to get scoot, what a project needs before its first command, and how to give the image these commands.
+
 Every command here changes scoot's list of loaded files and never the target's rows. Add `--dry-run` to `accept` or `forget` to see what it would change first.
 
 If the run failed for another reason, such as a server it couldn't reach, start at [Recover from a failed run](recover-from-a-failed-run.md).
@@ -28,7 +30,7 @@ scoot files accept sales_orders --file sales-orders/sales-orders-2022-06-03.csv
 scoot run --select sales_orders
 ```
 
-`accept` reads the file once, to record its bytes, and loads none of it. It prints a line for each file, and then how many it recorded:
+`accept` reads the file once, to record its bytes, and loads none of it. It prints a line for each file, and then how many it recorded. The run then succeeds, and loads the files that waited behind the broken one:
 
 ```text
 accepted sales-orders/sales-orders-2022-06-03.csv (962 bytes)
@@ -49,15 +51,17 @@ Under `append` a changed file stops the pipeline, because the rows of its old by
 
 It gives two ways out: put back the bytes that were loaded, or run with `--full-refresh`. `scoot files` has two more.
 
+The examples are of the file `sales-orders/sales-orders-2022-05-31.csv`, and you take one way or the other.
+
 **If the change doesn't matter, accept it:**
 
 ```sh
-scoot files accept sales_orders --file sales-orders/sales-orders-2022-06-01.csv
+scoot files accept sales_orders --file sales-orders/sales-orders-2022-05-31.csv
 ```
 
-`accept` records the bytes the file has now, and loads nothing. The target keeps the rows of the old bytes, and the file's row in the list keeps their number in `rows_loaded`.
+`accept` records the bytes the file has now, and loads nothing. The pipeline is no longer stopped, and its next run goes on as before. The target keeps the rows of the old bytes, and the file's row in the list keeps their number in `rows_loaded`.
 
-**If the new bytes are the right ones, take the old rows out and load the file again.** `forget` leaves a file's rows in the target, and the next run would load the file beside them, so delete them first:
+**If the new bytes are the right ones, take the old rows out and load the file again.** `forget` leaves a file's rows in the target, and the next run would load the file beside them, so delete them first, in the target's database with your own SQL client:
 
 ```sql
 DELETE FROM staging.sales_orders WHERE source_file = N'sales-orders/sales-orders-2022-05-31.csv';
@@ -68,7 +72,7 @@ scoot files forget sales_orders --file sales-orders/sales-orders-2022-05-31.csv
 scoot run --select sales_orders
 ```
 
-`forget` says how many rows the file gave, so you know what the `DELETE` should have taken:
+`forget` says how many rows the file gave, which is what the `DELETE` should have taken. It can't see that you deleted them, so its last line still says they stay:
 
 ```text
 forgot sales-orders/sales-orders-2022-05-31.csv (4 rows, run 01a2c14d-2811-7141-ab86-2b195f7c562d)
@@ -82,6 +86,7 @@ The 4 rows they gave stay in the target, and an append pipeline loads the files 
 
 ```sh
 scoot files forget sales_orders --file sales-orders/sales-orders-2022-05-31.csv
+scoot run --select sales_orders
 ```
 
 - **Under `append` the rows of a forgotten file stay in the target, and the next run loads the file beside them.** Delete them first, as above, or they are there twice.
@@ -99,7 +104,9 @@ scoot files accept sales_orders --file 'sales-orders/sales-orders-2022-05-*.csv'
 scoot plan --select sales_orders
 ```
 
-The first acceptance makes the list, and the pipeline is no longer stopped: **every matching file you left out is new to the next run.** `plan` shows which those are.
+The first acceptance makes the list, and the pipeline is no longer stopped: **every matching file you left out is new to the next run.** `plan` counts them, as `1 new`, and `scoot plan --select sales_orders --format json` names each under `file_set`.
+
+A file accepted this way has `0` under `ROWS` in the list, because scoot loaded none of its rows itself.
 
 ## To check what the list holds
 
@@ -107,6 +114,6 @@ The first acceptance makes the list, and the pipeline is no longer stopped: **ev
 scoot files list sales_orders
 ```
 
-Each file has a line with its rows, its bytes and the run that loaded it. An accepted file says `accepted by` and who, in place of a run.
+Each file has a line with its rows, its bytes and the run that loaded it. An accepted file says `accepted by` and who, in place of a run: the SQL Server login, and the name of the machine or container that gave the command.
 
 [Loaded files by hand](../reference/loaded-files-by-hand.md) has every rule of `scoot files`, and [scoot files](../reference/scoot-files.md) every flag and exit code.

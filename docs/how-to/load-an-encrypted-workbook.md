@@ -9,6 +9,8 @@ You'll need:
 - The workbook in it. Here it is Adventure Works' pay rates, `people/pay-rates.xlsx`: one sheet, with a title and a line above the header.
 - The workbook's password in the variable `PAY_RATES_PASSWORD`, exactly as it is typed into Excel. A line break or a space at its end counts as part of it.
 
+The commands here are written as the binary takes them, `scoot run`. [Install scoot](install-scoot.md) has how to get scoot, what a project needs before its first command, and how to give the image these commands.
+
 ## Write the source
 
 ```yaml

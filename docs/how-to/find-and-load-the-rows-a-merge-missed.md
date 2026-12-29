@@ -4,6 +4,8 @@ For the operator whose merge past a watermark has missed rows: a wider overlap f
 
 You'll need a merge that declares a `watermark` and has run at least once, and the variables of its project's environment and source. The examples use this pipeline, which reads the sales orders of Adventure Works from an Oracle source. They are the same orders as on [Load only changed rows](load-only-changed-rows.md), which reads them from SQL Server, where they are dated eleven years earlier.
 
+The commands here are written as the binary takes them, `scoot run`. [Install scoot](install-scoot.md) has how to get scoot, what a project needs before its first command, and how to give the image these commands.
+
 ```yaml
 # pipelines/orders.yaml
 source: aw_oracle

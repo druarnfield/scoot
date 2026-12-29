@@ -4,6 +4,8 @@ For the operator whose `plan` or `run` stopped with `collation_changed`: the sta
 
 You'll need the message, and a login that may alter the table in the target's database. [A collation changed by hand](../reference/strategies.md#a-collation-changed-by-hand) says when scoot stops for one.
 
+The commands here are written as the binary takes them, `scoot run`. [Install scoot](install-scoot.md) has how to get scoot, what a project needs before its first command, and how to give the image these commands.
+
 The examples are of a target `stg.orders` that holds the sales orders of Adventure Works.
 
 Not run for this page: a run that replaces the table for another change. [What is tested](../reference/what-is-tested.md#the-how-to-pages) has its row.

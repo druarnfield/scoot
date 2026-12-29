@@ -6,6 +6,8 @@ Words in **bold** are defined in the [glossary](../../GLOSSARY.md).
 
 You'll need a project whose environment scoot can reach, and a SQL Server or Oracle source with a login that can read the table. The table needs a key, and a column that rises whenever a row changes. The examples read `Sales.SalesOrderHeader` of Adventure Works from a SQL Server source: its key is `SalesOrderID`, and its `ModifiedDate` is that column.
 
+The commands here are written as the binary takes them, `scoot run`. [Install scoot](install-scoot.md) has how to get scoot, what a project needs before its first command, and how to give the image these commands.
+
 The dates in the output on this page are that source's.
 
 ## Write the pipeline

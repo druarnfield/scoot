@@ -4,6 +4,8 @@ For the operator whose pipeline has begun to fail: where `scoot status --history
 
 You'll need the project and the variables of its environment. No source is read, so a source's variables are not needed.
 
+The commands here are written as the binary takes them, `scoot run`. [Install scoot](install-scoot.md) has how to get scoot, what a project needs before its first command, and how to give the image these commands.
+
 The examples are of a pipeline `orders`, a merge that reads `ADVENTUREWORKS.SALES_ORDER_HEADER` of Adventure Works from an Oracle source.
 
 1. Ask for the pipeline's history. It shows that pipeline's pipeline runs, newest first.

@@ -14,7 +14,7 @@ Along the way you write a small **project**: three YAML files that say where the
 
 ## 1. Clone the repository
 
-The data file for this tutorial is in scoot's repository, so we start by cloning it:
+The data file for this tutorial is in scoot's repository, so we start by cloning it, in any folder you like:
 
 ```sh
 git clone https://github.com/druarnfield/scoot.git
@@ -30,7 +30,7 @@ Scoot needs a SQL Server to load into. Start one in a container named `scoot-tut
 docker run --name scoot-tutorial-sql -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD='Scoot-tutorial-1' -d mcr.microsoft.com/mssql/server:2022-latest
 ```
 
-Docker prints the new container's id, a long line of letters and digits. The server needs up to a minute to start.
+Docker prints the new container's id, a long line of letters and digits. The server needs up to a minute to start. If Docker says instead that the name is already in use, a container is left from an earlier try: remove it with `docker rm -f scoot-tutorial-sql` and give the command again.
 
 Scoot loads into a database that's already there, so we make one, named `adventure_works`:
 
@@ -38,7 +38,7 @@ Scoot loads into a database that's already there, so we make one, named `adventu
 docker exec scoot-tutorial-sql /opt/mssql-tools18/bin/sqlcmd -C -U sa -P 'Scoot-tutorial-1' -Q "CREATE DATABASE adventure_works"
 ```
 
-If it prints nothing, it worked. If it prints `Login timeout expired` or `Login failed`, the server is still starting: wait ten seconds and give the command again.
+If it prints nothing, it worked. If it prints `Login timeout expired` or `Login failed`, alone or among other lines, the server is still starting: wait ten seconds and give the command again.
 
 ## 3. Make a folder with the data file
 
@@ -80,7 +80,7 @@ scoot 0.3.0
 
 ## 5. Write the project
 
-The project is three files. Write each one in your folder with a text editor, under the name its first line gives.
+The project is three files. Write each one in your folder with a text editor, under the name its first line gives. That line is a comment, and stays in the file.
 
 The project file names the project and one **environment**, `dev`: the SQL Server and the database that scoot loads into. A password is never written in a file, so the file names the variable that holds it. The last line, `trust_server_certificate: true`, is there because the container's certificate is self-signed, and scoot refuses one it can't check.
 
@@ -276,7 +276,7 @@ You see that the file is loaded already, and that the table is as it was:
 scoot status
 ```
 
-You see the second run, which succeeded and read no rows:
+You see the second run, at your own times, which succeeded and read no rows:
 
 ```text
 scoot status   project first_csv_file   environment dev   1 pipeline

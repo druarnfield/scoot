@@ -8,6 +8,8 @@ You'll need:
 - The name on the server's certificate, and the CA that signed it, as a PEM file or in an auto-login wallet. Ask the database's administrator for both.
 - A login that can read the table.
 
+The commands here are written as the binary takes them, `scoot run`. [Install scoot](install-scoot.md) has how to get scoot, what a project needs before its first command, and how to give the image these commands.
+
 An Oracle connection is as the server and your settings make it. With no encryption key on the source it is plain TCP, and native network encryption and data integrity are on only if the server asks for them. The keys are in [Encrypting an Oracle connection](../reference/oracle-source.md#encrypting-an-oracle-connection).
 
 ## The project

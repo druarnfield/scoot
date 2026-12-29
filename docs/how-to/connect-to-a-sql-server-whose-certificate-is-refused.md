@@ -7,6 +7,8 @@ You'll need:
 - A project whose environment or SQL Server source names the server, and the variables it reads.
 - From the server's administrator, whichever of these the refusal asks for: the CA that signed the server's certificate, the name on the certificate, or the certificate itself.
 
+The commands here are written as the binary takes them, `scoot run`. [Install scoot](install-scoot.md) has how to get scoot, what a project needs before its first command, and how to give the image these commands.
+
 SQL Server connections are encrypted by default, and the server's certificate is checked. The six keys that change this are in [Encrypting a SQL Server connection](../reference/sqlserver-encryption.md), the same on the environment and on a SQL Server source. For Oracle, see [Connect to Oracle over TCPS](connect-to-oracle-over-tcps.md).
 
 ## The project
