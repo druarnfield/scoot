@@ -1,18 +1,18 @@
 # Load your first CSV file
 
-For someone who has never used scoot: in this tutorial you load a CSV file of 500 sales orders into a table on a SQL Server, and see that a second run does not load it twice. It takes about 20 minutes.
+For someone who has never used scoot: in this tutorial you load a CSV file of 500 sales orders into a table on a SQL Server, and see that a second run doesn't load it twice. It takes about 20 minutes.
 
-You write a small **project**: three YAML files that say where the data is, what to read and where it goes. The words in bold are scoot's own, and the [glossary](../../GLOSSARY.md) defines them.
+Along the way you write a small **project**: three YAML files that say where the data is, what to read and where it goes. The words in bold are scoot's own, and the [glossary](../../GLOSSARY.md) defines them.
 
 ## Before you start
 
-- [Docker](https://docs.docker.com/get-started/get-docker/), running. The SQL Server and scoot both run in containers, and the first command that uses an image downloads it, which takes a few minutes.
-- [Git](https://git-scm.com/downloads).
-- A terminal. The commands are written for bash or zsh: give every one of them in the same terminal window.
+- [Docker](https://docs.docker.com/get-started/get-docker/), running. The SQL Server and scoot both run in containers, so neither needs installing. The first command that uses an image downloads it, which takes a few minutes.
+- [Git](https://git-scm.com/downloads), to fetch the data file.
+- A terminal. The commands are written for bash or zsh. Give every one of them in the same window, because step 4 makes a short name that only that window knows.
 
 ## 1. Clone the repository
 
-The data file of this tutorial is in scoot's repository. Clone it:
+The data file for this tutorial is in scoot's repository, so we start by cloning it:
 
 ```sh
 git clone https://github.com/druarnfield/scoot.git
@@ -22,7 +22,7 @@ Git prints `Cloning into 'scoot'...` and makes a folder named `scoot`.
 
 ## 2. Start a SQL Server
 
-Start a SQL Server in a container named `scoot-tutorial-sql`:
+Scoot needs a SQL Server to load into. Start one in a container named `scoot-tutorial-sql`:
 
 ```sh
 docker run --name scoot-tutorial-sql -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD='Scoot-tutorial-1' -d mcr.microsoft.com/mssql/server:2022-latest
@@ -30,17 +30,17 @@ docker run --name scoot-tutorial-sql -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD='Scoo
 
 Docker prints the new container's id, a long line of letters and digits. The server needs up to a minute to start.
 
-Scoot loads into a database that is already there, so make one, named `adventure_works`:
+Scoot loads into a database that's already there, so we make one, named `adventure_works`:
 
 ```sh
 docker exec scoot-tutorial-sql /opt/mssql-tools18/bin/sqlcmd -C -U sa -P 'Scoot-tutorial-1' -Q "CREATE DATABASE adventure_works"
 ```
 
-It prints nothing when it has worked. If it prints `Login timeout expired` or `Login failed`, the server is still starting: wait ten seconds and give the command again.
+If it prints nothing, it worked. If it prints `Login timeout expired` or `Login failed`, the server is still starting: wait ten seconds and give the command again.
 
 ## 3. Make a folder with the data file
 
-Make a folder for your project beside the clone, go into it, and copy the data file from the clone:
+Make a folder for your project beside the clone, go into it, and copy the data file from the clone. The last command shows you the top of the file:
 
 ```sh
 mkdir -p first-csv-file/sources first-csv-file/pipelines first-csv-file/data
@@ -56,17 +56,17 @@ sales_order_id,revision_number,order_date,due_date,ship_date,status,online_order
 43659,10,2022-05-30 00:00:00.000,2022-06-11 00:00:00.000,2022-06-06 00:00:00.000,5,0,SO43659,PO522145787,10-4020-000676,29825,279,5,985,985,5,16281,105041Vi84182,,20565.6206,1971.5149,616.0984,23153.2339,,79B65321-39CA-4115-9CBA-8FE0903E12E6,2022-06-06 00:00:00.000
 ```
 
-The file was made from Microsoft's Adventure Works sample database: the first 500 orders of its table `SalesOrderHeader`, written as CSV with a header. Microsoft publishes the sample under the [MIT licence](first-csv-file/ADVENTURE-WORKS-LICENSE.txt).
+The file comes from Microsoft's Adventure Works sample database: the first 500 orders of its table `SalesOrderHeader`, written as CSV with a header. Microsoft publishes the sample under the [MIT licence](first-csv-file/ADVENTURE-WORKS-LICENSE.txt).
 
 ## 4. Give scoot a short name
 
-Scoot runs from its image. Make `scoot` a short name for the long `docker run` command:
+Scoot runs from its image, and the `docker run` command that does it is long. Make `scoot` a short name for it, so the commands that follow stay readable:
 
 ```sh
 scoot() { docker run --rm --network container:scoot-tutorial-sql -e TUTORIAL_SQL_PASSWORD='Scoot-tutorial-1' -v "$PWD":/project:ro ghcr.io/druarnfield/scoot:0.3.0 "$@"; }
 ```
 
-The command joins the SQL Server's network, passes the password in a variable, and shows scoot your folder as `/project`. Try it, and read the first line it prints:
+The short name joins the SQL Server's network, so scoot reaches the server at `localhost`. It also passes the password in a variable and shows scoot your folder as `/project`. Try it, and read the first line it prints:
 
 ```sh
 scoot --version
@@ -80,7 +80,7 @@ scoot 0.3.0
 
 The project is three files. Write each one in your folder with a text editor, under the name its first line gives.
 
-The project file names the project and one **environment**, `dev`: the SQL Server and the database that scoot loads into. The password is never written in a file, so the file names the variable that holds it.
+The project file names the project and one **environment**, `dev`: the SQL Server and the database that scoot loads into. A password is never written in a file, so the file names the variable that holds it. The last line, `trust_server_certificate: true`, is there because the container's certificate is self-signed, and scoot refuses one it can't check.
 
 ```yaml
 # scoot_project.yaml
@@ -96,7 +96,7 @@ environments:
     trust_server_certificate: true
 ```
 
-The **source** file says where the data is: a folder of files, as scoot sees it.
+The **source** file says where the data is: a folder of files, as scoot sees it. That's `/project/data`, because the short name shows scoot your folder as `/project`.
 
 ```yaml
 # sources/adventure_works.yaml
@@ -104,7 +104,7 @@ type: local
 root: /project/data
 ```
 
-The **pipeline** file says which file to read, which of its columns to load and with what types, and the **target** table they go to. Its **strategy**, `append`, adds the rows of each new file to the table.
+The **pipeline** file says which file to read, which of its columns to load and with what types, and the **target** table they go to. Its **strategy**, `append`, adds the rows of each new file to the table. Scoot guesses nothing from the file: a column you don't declare isn't loaded.
 
 ```yaml
 # pipelines/sales_orders.yaml
@@ -123,7 +123,7 @@ columns:
 
 ## 6. Check the files
 
-`validate` checks the three files without connecting to anything:
+`validate` checks the three files without connecting to anything, so it's the quick way to catch a slip of the keyboard:
 
 ```sh
 scoot validate
@@ -174,7 +174,7 @@ The first 1 of its 500 records, each value as the file has it and as it becomes:
 
 ## 8. Plan the run
 
-`plan` connects to the SQL Server and shows what a run would do, and writes nothing:
+`plan` connects to the SQL Server and shows what a run would do. It writes nothing, so you can give it as often as you like:
 
 ```sh
 scoot plan
@@ -209,13 +209,13 @@ Plan: 1 would run, 0 blocked, 0 skipped, 0 warnings.
 
 ## 9. Run it
 
-Load the file:
+The plan says one pipeline would run. Now load the file:
 
 ```sh
 scoot run
 ```
 
-You see one line for each thing the **run** did, ending with `1 succeeded`. Your times, and the id of your run, are your own:
+You see one line for each thing the **run** did, ending with `1 succeeded`. Your times and the id of your run will differ from these:
 
 ```text
 2026-12-29T05:21:28Z INFO - run 01a2c03f-0f90-7816-a889-8fdb00ce374f started: project first_csv_file, environment dev, 1 pipeline
@@ -231,7 +231,7 @@ You see one line for each thing the **run** did, ending with `1 succeeded`. Your
 
 ## 10. Look at the rows
 
-Ask the SQL Server for the first three orders of the new table:
+Let's see what landed. Ask the SQL Server for the first three orders of the new table:
 
 ```sh
 docker exec scoot-tutorial-sql /opt/mssql-tools18/bin/sqlcmd -C -U sa -P 'Scoot-tutorial-1' -d adventure_works -Q "SELECT TOP 3 sales_order_id, order_date, sales_order_number, total_due FROM sales.orders ORDER BY sales_order_id"
@@ -251,7 +251,7 @@ sales_order_id order_date       sales_order_number        total_due
 
 ## 11. Run it again
 
-Scoot records each data file it has loaded. Give the same command again:
+Run it a second time, with the same command. Nothing loads, and that's the point: scoot records each data file it has loaded.
 
 ```sh
 scoot run
@@ -285,9 +285,9 @@ sales_orders  succeeded  2026-12-29 05:21:32  456 ms    0        2026-12-29 05:2
 
 ## What you made
 
-You wrote a project of three files, checked it, previewed its data file, and loaded 500 orders into a table that scoot made. A second run loaded nothing, because the file was loaded already.
+You wrote a project of three files, checked it, previewed its data file, and loaded 500 orders into a table that scoot made. A second run loaded nothing, because scoot had recorded the file.
 
-When you are done, remove the SQL Server and its data:
+When you're done, remove the SQL Server and its data:
 
 ```sh
 docker rm -f scoot-tutorial-sql
